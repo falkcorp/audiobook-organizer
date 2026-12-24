@@ -594,7 +594,7 @@ type MockStore struct {
 	GetBookFilesNeedingDelugeImportCoreFunc func() ([]BookFileCore, error)
 	UpdateBookFileFunc                      func(id string, file *BookFile) error
 	UpdateBookFilesFunc                     func(ctx context.Context, files []*BookFile, afterRow func(i int, applied bool)) (int, error)
-	UpdateBookFileHashesFunc                func(id, originalHash, postMetadataHash, fileHash string) error
+	UpdateBookFileHashesFunc                func(id, originalHash, postMetadataHash, fileHash string, fileSize int64) error
 	GetBookFilesFunc                        func(bookID string) ([]BookFile, error)
 	GetBookFileByIDFunc                     func(bookID, fileID string) (*BookFile, error)
 	GetBookFileByPIDFunc                    func(itunesPID string) (*BookFile, error)
@@ -3843,9 +3843,9 @@ func (m *MockStore) ListAIJobs(typeFilter, statusFilter string, limit, offset in
 	return nil, nil
 }
 
-func (m *MockStore) UpdateBookFileHashes(id, originalHash, postMetadataHash, fileHash string) error {
+func (m *MockStore) UpdateBookFileHashes(id, originalHash, postMetadataHash, fileHash string, fileSize int64) error {
 	if m.UpdateBookFileHashesFunc != nil {
-		return m.UpdateBookFileHashesFunc(id, originalHash, postMetadataHash, fileHash)
+		return m.UpdateBookFileHashesFunc(id, originalHash, postMetadataHash, fileHash, fileSize)
 	}
 	return nil
 }

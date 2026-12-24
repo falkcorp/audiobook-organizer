@@ -32,7 +32,7 @@ func (r *recorder) AppendFileEvent(e database.FileEvent) error {
 // failingHashUpdater reports an error from UpdateBookFileHashes.
 type failingHashUpdater struct{ called bool }
 
-func (f *failingHashUpdater) UpdateBookFileHashes(id, orig, post, fileHash string) error {
+func (f *failingHashUpdater) UpdateBookFileHashes(id, orig, post, fileHash string, _ int64) error {
 	f.called = true
 	return errors.New("column update exploded")
 }

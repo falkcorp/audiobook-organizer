@@ -517,9 +517,9 @@ func (w *booksJobsStore) AuditMergeJournalSnapshots(idCap int) (database.MergeJo
 
 func (w *booksJobsStore) CheckSnapshotPins() error { return w.caps.planner.CheckSnapshotPins() }
 
-func (w *booksJobsStore) UpdateBookFileHashes(fileID, originalHash, postHash, fileHash string) error {
+func (w *booksJobsStore) UpdateBookFileHashes(fileID, originalHash, postHash, fileHash string, fileSize int64) error {
 	return w.gate.do(runless(), "UpdateBookFileHashes", kindRef(ops.ResBookFiles), func(context.Context) error {
-		return w.caps.hashes.UpdateBookFileHashes(fileID, originalHash, postHash, fileHash)
+		return w.caps.hashes.UpdateBookFileHashes(fileID, originalHash, postHash, fileHash, fileSize)
 	})
 }
 

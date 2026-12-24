@@ -20,7 +20,9 @@ type opaqueRecorder struct {
 func (r *opaqueRecorder) GetBookFileByPath(p string) (*database.BookFile, error) {
 	return r.live[p], nil
 }
-func (r *opaqueRecorder) UpdateBookFileHashes(string, string, string, string) error { return nil }
+func (r *opaqueRecorder) UpdateBookFileHashes(string, string, string, string, int64) error {
+	return nil
+}
 
 // retiredAwareRecorder reads like the production store: the plain getter
 // answers nil for a path only a retired row holds, and the retired-aware read

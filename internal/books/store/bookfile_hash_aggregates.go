@@ -17,12 +17,14 @@ package store
 // So a hash write can change the aggregate, but only through EQUALITY between
 // two rows' hashes. If neither the values a row held before nor the values it
 // holds now equal any hash a sibling holds, no pair of rows compares
-// differently than it did and the stored aggregate is still right. That is
-// the common case (a tag write gives every chapter a fresh, unique digest), so
-// UpdateBookFileHashes and SetBookFileHash only pay a recompute when a sibling
-// shares a value. A 50-chapter write-back of unrelated hashes still costs no
-// recompute; the book that holds a repoint pair costs one per write that
-// touches it.
+// differently than it did and the stored aggregate is still right. So a write
+// that changes only hashes pays a recompute only when a sibling shares a value.
+//
+// A tag write also records the file's new size (UpdateBookFileHashes'
+// fileSize). A size is summed into Book.FileSize, so a write that moves it
+// always recomputes, whatever the hashes did; that is one read of the book's
+// rows beside a full rewrite of an audio file. A rewrite that kept the size
+// (tag padding absorbed the edit) still costs none.
 //
 // Callers that write a whole chunk of one book's hashes and recompute once at
 // the end (backfill-file-hashes: ModifyBookFileDeferAggregates, then

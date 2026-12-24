@@ -316,7 +316,7 @@ func newLinkMock(rows ...database.BookFile) *linkMock {
 		forbid("UpdateBookFiles")
 		return 0, nil
 	}
-	m.UpdateBookFileHashesFunc = func(string, string, string, string) error { forbid("UpdateBookFileHashes"); return nil }
+	m.UpdateBookFileHashesFunc = func(string, string, string, string, int64) error { forbid("UpdateBookFileHashes"); return nil }
 	m.DeleteBookFileFunc = func(string) error { forbid("DeleteBookFile"); return nil }
 	m.DeleteBookFilesByIDsFunc = func([]database.BookFileRef) ([]database.BookFile, error) {
 		forbid("DeleteBookFilesByIDs")

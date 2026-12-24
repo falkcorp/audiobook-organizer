@@ -29189,16 +29189,16 @@ func (_c *MockStore_UpdateBookFile_Call) RunAndReturn(run func(id string, file *
 }
 
 // UpdateBookFileHashes provides a mock function for the type MockStore
-func (_mock *MockStore) UpdateBookFileHashes(id string, originalHash string, postMetadataHash string, fileHash string) error {
-	ret := _mock.Called(id, originalHash, postMetadataHash, fileHash)
+func (_mock *MockStore) UpdateBookFileHashes(id string, originalHash string, postMetadataHash string, fileHash string, fileSize int64) error {
+	ret := _mock.Called(id, originalHash, postMetadataHash, fileHash, fileSize)
 
 	if len(ret) == 0 {
 		panic("no return value specified for UpdateBookFileHashes")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(string, string, string, string) error); ok {
-		r0 = returnFunc(id, originalHash, postMetadataHash, fileHash)
+	if returnFunc, ok := ret.Get(0).(func(string, string, string, string, int64) error); ok {
+		r0 = returnFunc(id, originalHash, postMetadataHash, fileHash, fileSize)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -29215,11 +29215,12 @@ type MockStore_UpdateBookFileHashes_Call struct {
 //   - originalHash string
 //   - postMetadataHash string
 //   - fileHash string
-func (_e *MockStore_Expecter) UpdateBookFileHashes(id any, originalHash any, postMetadataHash any, fileHash any) *MockStore_UpdateBookFileHashes_Call {
-	return &MockStore_UpdateBookFileHashes_Call{Call: _e.mock.On("UpdateBookFileHashes", id, originalHash, postMetadataHash, fileHash)}
+//   - fileSize int64
+func (_e *MockStore_Expecter) UpdateBookFileHashes(id any, originalHash any, postMetadataHash any, fileHash any, fileSize any) *MockStore_UpdateBookFileHashes_Call {
+	return &MockStore_UpdateBookFileHashes_Call{Call: _e.mock.On("UpdateBookFileHashes", id, originalHash, postMetadataHash, fileHash, fileSize)}
 }
 
-func (_c *MockStore_UpdateBookFileHashes_Call) Run(run func(id string, originalHash string, postMetadataHash string, fileHash string)) *MockStore_UpdateBookFileHashes_Call {
+func (_c *MockStore_UpdateBookFileHashes_Call) Run(run func(id string, originalHash string, postMetadataHash string, fileHash string, fileSize int64)) *MockStore_UpdateBookFileHashes_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 string
 		if args[0] != nil {
@@ -29237,11 +29238,16 @@ func (_c *MockStore_UpdateBookFileHashes_Call) Run(run func(id string, originalH
 		if args[3] != nil {
 			arg3 = args[3].(string)
 		}
+		var arg4 int64
+		if args[4] != nil {
+			arg4 = args[4].(int64)
+		}
 		run(
 			arg0,
 			arg1,
 			arg2,
 			arg3,
+			arg4,
 		)
 	})
 	return _c
@@ -29252,7 +29258,7 @@ func (_c *MockStore_UpdateBookFileHashes_Call) Return(err error) *MockStore_Upda
 	return _c
 }
 
-func (_c *MockStore_UpdateBookFileHashes_Call) RunAndReturn(run func(id string, originalHash string, postMetadataHash string, fileHash string) error) *MockStore_UpdateBookFileHashes_Call {
+func (_c *MockStore_UpdateBookFileHashes_Call) RunAndReturn(run func(id string, originalHash string, postMetadataHash string, fileHash string, fileSize int64) error) *MockStore_UpdateBookFileHashes_Call {
 	_c.Call.Return(run)
 	return _c
 }

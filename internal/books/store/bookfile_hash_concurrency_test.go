@@ -32,12 +32,12 @@ func TestUpdateBookFileHashes_PanicReleasesStripe(t *testing.T) {
 				t.Fatal("the injected panic did not propagate")
 			}
 		}()
-		_ = s.UpdateBookFileHashes(f.ID, "", "post", "mid")
+		_ = s.UpdateBookFileHashes(f.ID, "", "post", "mid", 0)
 	}()
 	updateBookFileHashesReadHook = nil
 
 	done := make(chan error, 1)
-	go func() { done <- s.UpdateBookFileHashes(f.ID, "", "post", "after") }()
+	go func() { done <- s.UpdateBookFileHashes(f.ID, "", "post", "after", 0) }()
 	select {
 	case err := <-done:
 		if err != nil {
@@ -83,7 +83,7 @@ func TestUpdateBookFileHashes_ConcurrentFieldPatchIsNotReverted(t *testing.T) {
 	}
 	defer func() { updateBookFileHashesReadHook = nil }()
 
-	if err := s.UpdateBookFileHashes(f.ID, "", "post", "after"); err != nil {
+	if err := s.UpdateBookFileHashes(f.ID, "", "post", "after", 0); err != nil {
 		t.Fatalf("UpdateBookFileHashes: %v", err)
 	}
 	wg.Wait()

@@ -360,7 +360,7 @@ func WriteTagsSafe(path string, writeFn func(tmpPath string) error, opts WriteTa
 		// Step 7: record the completed write in the append-only ledger.
 		recordEvent(opts, database.FileEventTagsWritten, path, postHash, postSize, opts.Detail, "")
 
-		// Step 8: update the two hash columns. The bytes are already on disk, so
+		// Step 8: update the hash and size columns. The bytes are already on disk, so
 		// a failure here cannot fail the write — returning an error would invite
 		// the caller to retry and write the file twice. It must not be silent
 		// either: this used to be `_ =`, which is how the columns could drift
@@ -371,7 +371,8 @@ func WriteTagsSafe(path string, writeFn func(tmpPath string) error, opts WriteTa
 		// (a whole-file SHA-256). Leaving FileHash on the old bytes made the next
 		// rescan see a different hash for the same audio and treat the file as
 		// replaced. A hashing failure leaves FileHash as it was: the merge then
-		// keeps the audio-derived fields and asks for a re-read.
+		// keeps the audio-derived fields and asks for a re-read. The size goes with
+		// FileHash, so it is left as it was then too.
 		if opts.BookFileID != "" && opts.Store != nil {
 			identityHash, herr := filehash.BookFileHash(path)
 			if herr != nil {
@@ -379,7 +380,7 @@ func WriteTagsSafe(path string, writeFn func(tmpPath string) error, opts WriteTa
 				logger.New("fileops").Warn("WriteTagsSafe: identity hash not computed; file_hash left unchanged: book_file_id=%s path=%s error=%v",
 					logger.SanitizeLogValue(opts.BookFileID), logger.SanitizeLogValue(path), herr)
 			}
-			if uerr := opts.Store.UpdateBookFileHashes(opts.BookFileID, preIdentityHash, postHash, identityHash); uerr != nil {
+			if uerr := opts.Store.UpdateBookFileHashes(opts.BookFileID, preIdentityHash, postHash, identityHash, postSize); uerr != nil {
 				logger.New("fileops").Warn("WriteTagsSafe: hash columns not updated; file was written and the ledger holds the record: book_file_id=%s path=%s error=%v",
 					logger.SanitizeLogValue(opts.BookFileID), logger.SanitizeLogValue(path), uerr)
 			}

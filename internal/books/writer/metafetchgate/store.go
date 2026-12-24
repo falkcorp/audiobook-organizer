@@ -183,11 +183,11 @@ func (s *Store) UpdateBookFile(id string, f *database.BookFile) error {
 }
 
 // UpdateBookFileHashes takes the FILE row's id first (the store's
-// UpdateBookFileHashes(id, originalHash, postMetadataHash, fileHash)), so the
+// UpdateBookFileHashes(id, originalHash, postMetadataHash, fileHash, fileSize)), so the
 // subject is file(id); there is no book id argument.
-func (s *Store) UpdateBookFileHashes(id, originalHash, postMetadataHash, fileHash string) error {
+func (s *Store) UpdateBookFileHashes(id, originalHash, postMetadataHash, fileHash string, fileSize int64) error {
 	return s.do("UpdateBookFileHashes", file(id), func() error {
-		return s.innerStore.UpdateBookFileHashes(id, originalHash, postMetadataHash, fileHash)
+		return s.innerStore.UpdateBookFileHashes(id, originalHash, postMetadataHash, fileHash, fileSize)
 	})
 }
 

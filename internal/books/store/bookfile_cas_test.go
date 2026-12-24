@@ -613,7 +613,7 @@ func TestCAS_RetryExhaustion_ReturnsTypedConflict(t *testing.T) {
 			row.Title = "Batman: Hush"
 			return f.s.UpdateBookFile(f.file.ID, &row)
 		},
-		"UpdateBookFileHashes": func(f *casFixture) error { return f.s.UpdateBookFileHashes(f.file.ID, "", "", "gotham-hash-new") },
+		"UpdateBookFileHashes": func(f *casFixture) error { return f.s.UpdateBookFileHashes(f.file.ID, "", "", "gotham-hash-new", 0) },
 		"PatchBookFileFields": func(f *casFixture) error {
 			track := 9
 			_, _, err := f.s.PatchBookFileFields(f.book.ID, f.file.ID, BookFileFieldPatch{TrackNumber: &track})

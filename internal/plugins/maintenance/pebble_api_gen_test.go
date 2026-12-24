@@ -793,7 +793,7 @@ type pebbleAPI interface {
 	UpdateAuthorName(id int, name string) error
 	UpdateBook(id string, book *database.Book) (*database.Book, error)
 	UpdateBookFile(id string, file *database.BookFile) error
-	UpdateBookFileHashes(id string, originalHash string, postMetadataHash string, fileHash string) error
+	UpdateBookFileHashes(id string, originalHash string, postMetadataHash string, fileHash string, fileSize int64) error
 	UpdateBookFileScanCache(filePath string, mtime int64, size int64) (bool, error)
 	UpdateBookFiles(ctx context.Context, files []*database.BookFile, afterRow func(i int, applied bool)) (int, error)
 	UpdateBookRating(id string, req database.UpdateBookRatingRequest) error

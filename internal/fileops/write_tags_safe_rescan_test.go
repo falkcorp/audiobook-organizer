@@ -42,6 +42,7 @@ func TestWriteTagsSafe_ThenScannerRescan_KeepsAudioDerivedData(t *testing.T) {
 		BookID:              book.ID,
 		FilePath:            path,
 		FileHash:            firstHash,
+		FileSize:            int64(len("OLD-TAG-HEADER|identical-audio-payload")),
 		OriginalFileHash:    firstHash,
 		Duration:            database.Secs(3600),
 		Codec:               "aac",
@@ -71,6 +72,15 @@ func TestWriteTagsSafe_ThenScannerRescan_KeepsAudioDerivedData(t *testing.T) {
 	if newHash == firstHash {
 		t.Fatal("fixture error: the write did not change the bytes")
 	}
+	// The row and the book must carry the new length without waiting for a scan.
+	newSize := int64(len("NEW-LONGER-TAG-HEADER|identical-audio-payload"))
+	if rows, rerr := s.GetBookFiles(book.ID); rerr != nil || len(rows) != 1 || rows[0].FileSize != newSize {
+		t.Errorf("rows after the tag write = %+v, %v; want one with FileSize %d", rows, rerr, newSize)
+	}
+	if b, berr := s.GetBookByID(book.ID); berr != nil || b == nil || b.FileSize == nil || *b.FileSize != newSize {
+		t.Errorf("book after the tag write = %+v, %v; want FileSize %d", b, berr, newSize)
+	}
+
 	// The book_file_hash: secondary index must follow the new hash. The raw
 	// db.Set that UpdateBookFileHashes used before never refreshed it.
 	if byHash, herr := s.GetBookBySegmentFileHash(newHash); herr != nil || byHash == nil || byHash.ID != book.ID {

@@ -191,7 +191,7 @@ func jobsCalls(bookID string) map[string]func(w jobs.Store) {
 		"ModifyBookFileDeferAggregates":  func(w jobs.Store) { _, _ = asCaps(w).ModifyBookFileDeferAggregates(bookID, "f", noop) },
 		"MarkBookAggregatesBackfillDone": func(w jobs.Store) { _ = asCaps(w).MarkBookAggregatesBackfillDone() },
 		"DeleteSeriesIfUnreferenced":     func(w jobs.Store) { _, _ = asCaps(w).DeleteSeriesIfUnreferenced(1, "x", nil) },
-		"UpdateBookFileHashes":           func(w jobs.Store) { _ = asCaps(w).UpdateBookFileHashes("f", "a", "b", "c") },
+		"UpdateBookFileHashes":           func(w jobs.Store) { _ = asCaps(w).UpdateBookFileHashes("f", "a", "b", "c", 1) },
 
 		"AppendFileEvent":    func(w jobs.Store) { _ = asCaps(w).AppendFileEvent(database.FileEvent{Path: "/lib/y.m4b"}) },
 		"ClearUserPositions": func(w jobs.Store) { _ = asCaps(w).ClearUserPositions("u", bookID) },

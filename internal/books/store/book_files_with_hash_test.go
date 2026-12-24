@@ -83,7 +83,7 @@ func TestBookFilesWithHash_MatchesBruteForceAcrossWrites(t *testing.T) {
 
 	require.NoError(t, s.SetBookFileHash(fc.ID, "h3"))
 	check("SetBookFileHash")
-	require.NoError(t, s.UpdateBookFileHashes(fb.ID, "o2", "post", "h4"))
+	require.NoError(t, s.UpdateBookFileHashes(fb.ID, "o2", "post", "h4", 0))
 	check("UpdateBookFileHashes")
 
 	row, err := s.GetBookFileByID(c, fc.ID)

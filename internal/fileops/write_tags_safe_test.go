@@ -25,7 +25,7 @@ type noopStore struct {
 	returnErr    error
 }
 
-func (s *noopStore) UpdateBookFileHashes(fileID, originalHash, postHash, fileHash string) error {
+func (s *noopStore) UpdateBookFileHashes(fileID, originalHash, postHash, fileHash string, _ int64) error {
 	s.called = true
 	s.lastOriginal = originalHash
 	s.lastPost = postHash

@@ -162,15 +162,16 @@ type BookFileDeleter interface {
 // BookFileHashStore covers content hashing and hash-based lookup.
 type BookFileHashStore interface {
 	// UpdateBookFileHashes is a surgical update that records a tag write's
-	// hashes without touching any other BookFile fields. originalHash is
+	// hashes and new file size without touching any other BookFile fields. originalHash is
 	// filehash.BookFileHash of the PRE-write bytes (the same sampled kind as
 	// file_hash) for original_file_hash; postMetadataHash is the whole-file
 	// SHA-256 after the write; fileHash, when non-empty, replaces file_hash with
-	// filehash.BookFileHash of the rewritten bytes. It recomputes the owning
-	// book's aggregates when a hash moved onto or off a value a sibling row
+	// filehash.BookFileHash of the rewritten bytes, and a positive fileSize then
+	// replaces file_size with their length. It recomputes the owning
+	// book's aggregates when the size moved or a hash moved onto or off a value a sibling row
 	// holds (a repoint pair or a copy), since those pairings decide what
 	// Book.Duration and Book.FileSize count; unrelated hashes cost no recompute.
-	UpdateBookFileHashes(id, originalHash, postMetadataHash, fileHash string) error
+	UpdateBookFileHashes(id, originalHash, postMetadataHash, fileHash string, fileSize int64) error
 	// SetBookFileHash sets file_hash on a book_file row, mirroring what the
 	// scanner does on initial import. Also sets original_file_hash if it is
 	// currently empty. Used by extract-wav-clips to record the digest of a row
@@ -304,8 +305,9 @@ type BookFileHashUpdater interface {
 	// original_file_hash unless the row already holds a frozen sampled digest
 	// (first-write semantics). post_metadata_hash is always overwritten with
 	// the latest post-write whole-file SHA-256. fileHash, when non-empty,
-	// replaces file_hash so the next rescan recognises the bytes.
-	UpdateBookFileHashes(fileID, originalHash, postHash, fileHash string) error
+	// replaces file_hash so the next rescan recognises the bytes; fileSize is
+	// their length and, when positive, replaces file_size with it.
+	UpdateBookFileHashes(fileID, originalHash, postHash, fileHash string, fileSize int64) error
 }
 
 // BookSegmentStore covers the deprecated segment surface, kept until

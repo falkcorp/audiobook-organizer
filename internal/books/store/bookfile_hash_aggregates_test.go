@@ -112,7 +112,7 @@ func TestHashWriters_PairingHashRecomputesBookDuration(t *testing.T) {
 		{"UpdateBookFileHashes", func(s *PebbleStore, id, h string) error {
 			// The tag-write recorder's argument order: pre-write sampled digest,
 			// whole-file SHA-256, post-write sampled digest (the new file_hash).
-			return s.UpdateBookFileHashes(id, h, "post-metadata-sha", h)
+			return s.UpdateBookFileHashes(id, h, "post-metadata-sha", h, 0)
 		}},
 	}
 	for _, shape := range hashAggShapes {
@@ -133,10 +133,10 @@ func TestUpdateBookFileHashes_UnpairingHashRecomputesBookDuration(t *testing.T) 
 	for _, shape := range hashAggShapes {
 		t.Run(shape.name, func(t *testing.T) {
 			s, bookID, aID, _ := hashAggBook(t, shape)
-			require.NoError(t, s.UpdateBookFileHashes(aID, hashAggTwin, "sha-1", hashAggTwin))
+			require.NoError(t, s.UpdateBookFileHashes(aID, hashAggTwin, "sha-1", hashAggTwin, 0))
 			require.Equal(t, hashAggDur, hashAggBookDuration(t, s, bookID), "setup: paired")
 
-			require.NoError(t, s.UpdateBookFileHashes(aID, "", "sha-2", "hash-rewritten"))
+			require.NoError(t, s.UpdateBookFileHashes(aID, "", "sha-2", "hash-rewritten", 0))
 			wantOrigStillPaired := shape.name == "missing repoint twin by original hash"
 			if wantOrigStillPaired {
 				// OriginalFileHash is frozen once recorded (originalHashFrozen), so A
@@ -172,7 +172,7 @@ func TestHashWriters_UnrelatedHashesDoNotRecompute(t *testing.T) {
 		if i%2 == 0 {
 			require.NoError(t, s.SetBookFileHash(f.ID, fmt.Sprintf("set-%d", i)))
 		} else {
-			require.NoError(t, s.UpdateBookFileHashes(f.ID, fmt.Sprintf("orig-%d", i), fmt.Sprintf("sha-%d", i), fmt.Sprintf("fh-%d", i)))
+			require.NoError(t, s.UpdateBookFileHashes(f.ID, fmt.Sprintf("orig-%d", i), fmt.Sprintf("sha-%d", i), fmt.Sprintf("fh-%d", i), 0))
 		}
 	}
 	require.Zero(t, aggtest.CountInvocations(logs(), book.ID),
@@ -226,4 +226,41 @@ func TestDeferredHashBulkPath_RecomputesOncePerBook(t *testing.T) {
 	require.Equal(t, 1, aggtest.CountInvocations(logs(), bookID), "the caller's one recompute per book")
 	require.Equal(t, before-hashAggDur, hashAggBookDuration(t, s, bookID),
 		"the stored hashes pair A with its missing twin; the one recompute drops the duplicate")
+}
+
+// The size travels with the hash it belongs to: it lands with a new file_hash
+// and moves the book's total, and without one it is left alone, so the
+// scanner's size check still sees that the row describes older bytes.
+func TestUpdateBookFileHashes_SizeGoesWithFileHash(t *testing.T) {
+	s := openRescanStore(t)
+	book, err := s.CreateBook(&Book{Title: "Sizes", FilePath: "/lib/Sizes"})
+	require.NoError(t, err)
+	for i, size := range []int64{1000, 5000} {
+		require.NoError(t, s.CreateBookFile(&BookFile{
+			BookID: book.ID, FilePath: fmt.Sprintf("/lib/Sizes/%02d.m4b", i+1),
+			FileHash: fmt.Sprintf("h%d", i), FileSize: size, Duration: Secs(60 + i*30), TrackNumber: i + 1,
+		}))
+	}
+	files, err := s.GetBookFiles(book.ID)
+	require.NoError(t, err)
+	require.Len(t, files, 2)
+	id := files[0].ID
+	other := files[1].FileSize
+	check := func(size int64) {
+		t.Helper()
+		f, err := s.GetBookFileByID(book.ID, id)
+		require.NoError(t, err)
+		require.Equal(t, size, f.FileSize)
+		b, err := s.GetBookByID(book.ID)
+		require.NoError(t, err)
+		require.NotNil(t, b.FileSize)
+		require.Equal(t, size+other, *b.FileSize)
+	}
+	was := files[0].FileSize
+	require.NoError(t, s.UpdateBookFileHashes(id, "", "sha", "", was+7))
+	check(was)
+	require.NoError(t, s.UpdateBookFileHashes(id, "", "sha", "new-hash", 0))
+	check(was)
+	require.NoError(t, s.UpdateBookFileHashes(id, "", "sha", "newer-hash", was+7))
+	check(was + 7)
 }
