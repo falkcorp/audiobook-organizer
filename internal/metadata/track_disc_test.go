@@ -46,8 +46,8 @@ func TestBuildMetadataFromTaglibMap_TrackDisc(t *testing.T) {
 	if md.Album != "Cage of Souls" || md.Artist != "Adrian Tchaikovsky" {
 		t.Errorf("identity = %q/%q, want Cage of Souls/Adrian Tchaikovsky", md.Album, md.Artist)
 	}
-	if md.ASIN != "B0BTDSTWG9" {
-		t.Errorf("ASIN = %q, want B0BTDSTWG9", md.ASIN)
+	if md.FileTagASIN != "B0BTDSTWG9" || md.ASIN != "" {
+		t.Errorf("FileTagASIN = %q, ASIN = %q, want B0BTDSTWG9 and none", md.FileTagASIN, md.ASIN)
 	}
 }
 

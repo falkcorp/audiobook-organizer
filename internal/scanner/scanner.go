@@ -786,12 +786,21 @@ func classifySkipBook(files []string, cache map[string]database.ScanCacheEntry, 
 }
 
 // scannedNameIdentifiers reads an ASIN and an ISBN out of the names of the
-// book's files and its folder (internal/nameident), or nil when there are
-// none. The result is stored as Book.NameIdentifiers and never as the book's
-// ASIN/ISBN: a name is evidence of an edition, not proof of one.
+// book's files and its folder (internal/nameident), and an ASIN out of a
+// ripper's tag in its file, or nil when there are none. The result is stored as
+// Book.NameIdentifiers and never as the book's ASIN/ISBN: a name or a ripper's
+// tag is evidence of an edition, not proof of one. A tag and a name that
+// disagree name no ASIN.
 func scannedNameIdentifiers(b *Book) *database.NameIdentifiers {
 	paths := append(slices.Clone(scanFileSetFor(b)), b.FilePath)
 	f := nameident.Extract(paths...)
+	switch {
+	case b.FileTagASIN == "" || b.FileTagASIN == f.ASIN:
+	case f.ASIN == "":
+		f.ASIN, f.ASINSource = b.FileTagASIN, nameident.SourceFileTag
+	default:
+		f.ASIN, f.ASINSource = "", ""
+	}
 	if f.Empty() {
 		return nil
 	}
@@ -871,6 +880,7 @@ type Book struct {
 	AIConfidence     string
 	BookOrganizerID  string // Embedded AUDIOBOOK_ORGANIZER_ID for re-linking
 	ASIN             string
+	FileTagASIN      string // A ripper's ASIN tag: search evidence, never the book's ASIN
 	OpenLibraryID    string
 	HardcoverID      string
 	SegmentFiles     []string // For multi-file books grouped by album in mixed directories
@@ -2261,6 +2271,7 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 					if meta.ASIN != "" {
 						books[idx].ASIN = meta.ASIN
 					}
+					books[idx].FileTagASIN = meta.FileTagASIN
 					if meta.OpenLibraryID != "" {
 						books[idx].OpenLibraryID = meta.OpenLibraryID
 					}

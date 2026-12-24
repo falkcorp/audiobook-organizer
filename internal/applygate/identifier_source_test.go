@@ -24,7 +24,8 @@ func TestEvaluate_IdentifierSourceChangesNothing(t *testing.T) {
 
 	sources := []string{"", "title",
 		metafetch.SearchQuerySourceISBN, metafetch.SearchQuerySourceISBNFileName, metafetch.SearchQuerySourceISBNFolderName,
-		metafetch.SearchQuerySourceASINFileName, metafetch.SearchQuerySourceASINFolderName}
+		metafetch.SearchQuerySourceASINFileName, metafetch.SearchQuerySourceASINFolderName,
+		metafetch.SearchQuerySourceASINFileTag}
 	for _, tc := range []struct {
 		name  string
 		cand  metafetch.MetadataCandidate

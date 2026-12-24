@@ -69,11 +69,15 @@ type Metadata struct {
 	BookOrganizerID     string
 	OrganizerTagVersion string
 	ASIN                string
-	OpenLibraryID       string
-	HardcoverID         string
-	GoogleBooksID       string
-	Edition             string
-	PrintYear           string
+	// FileTagASIN is a plain ASIN / AUDIBLE_ASIN tag, as rippers write it. It
+	// says which edition the file came from and is evidence for the search,
+	// never the book's own ASIN (that is the AUDIOBOOK_ORGANIZER_ASIN tag).
+	FileTagASIN   string
+	OpenLibraryID string
+	HardcoverID   string
+	GoogleBooksID string
+	Edition       string
+	PrintYear     string
 	// UsedFilenameFallback indicates filename parsing filled metadata gaps.
 	UsedFilenameFallback bool
 	// AllTags is the LOSSLESS capture of every tag the file carries (all ID3
@@ -506,6 +510,7 @@ func BuildMetadataFromTag(m tag.Metadata, filePath string, metaLog logger.Logger
 	metadata.BookOrganizerID = cleanTagValue(getRawString(raw, "TXXX:"+TagBookID, TagBookID))
 	metadata.OrganizerTagVersion = cleanTagValue(getRawString(raw, "TXXX:"+TagVersion, TagVersion))
 	metadata.ASIN = cleanTagValue(getRawString(raw, "TXXX:"+TagASIN, TagASIN))
+	metadata.FileTagASIN, _ = CanonicalASIN(cleanTagValue(getRawString(raw, "TXXX:ASIN", "ASIN", "TXXX:AUDIBLE_ASIN", "AUDIBLE_ASIN")))
 	metadata.OpenLibraryID = cleanTagValue(getRawString(raw, "TXXX:"+TagOpenLibrary, TagOpenLibrary))
 	metadata.HardcoverID = cleanTagValue(getRawString(raw, "TXXX:"+TagHardcover, TagHardcover))
 	metadata.GoogleBooksID = cleanTagValue(getRawString(raw, "TXXX:"+TagGoogleBooks, TagGoogleBooks))

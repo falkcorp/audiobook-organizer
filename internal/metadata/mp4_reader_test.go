@@ -61,3 +61,25 @@ func TestTagReader_MP4ImplicitDataType(t *testing.T) {
 	require.Equal(t, "image/jpeg", m.Picture().MIMEType)
 	require.True(t, bytes.Equal(pic, m.Picture().Data))
 }
+
+// A plain ASIN tag, as rippers write it, is kept apart from the ASIN this app
+// writes: it is evidence of an edition, not the book's own identifier.
+func TestExtractMetadata_PlainASINTagIsEvidence(t *testing.T) {
+	text := func(s string) []byte { return mp4Data(1, []byte(s)) }
+	title := mp4Atom("\xa9nam", text("Batman Year One"))
+	for name, tc := range map[string]struct {
+		items           [][]byte
+		own, fromTheTag string
+	}{
+		"asin":         {[][]byte{mp4Freeform("com.apple.iTunes", "ASIN", text("B0GOTHAM99"))}, "", "B0GOTHAM99"},
+		"audible_asin": {[][]byte{mp4Freeform("com.apple.iTunes", "AUDIBLE_ASIN", text("B0GOTHAM99"))}, "", "B0GOTHAM99"},
+		"a word":       {[][]byte{mp4Freeform("com.apple.iTunes", "ASIN", text("Batmobiles"))}, "", ""},
+		"both": {[][]byte{mp4Freeform("com.apple.iTunes", "ASIN", text("B0GOTHAM99")),
+			mp4Freeform("com.apple.iTunes", TagASIN, text("B0WAYNE001"))}, "B0WAYNE001", "B0GOTHAM99"},
+	} {
+		m, err := ExtractMetadata(writeTaggedMP4(t, append([][]byte{title}, tc.items...)...), nil)
+		require.NoError(t, err, name)
+		require.Equal(t, tc.own, m.ASIN, name)
+		require.Equal(t, tc.fromTheTag, m.FileTagASIN, name)
+	}
+}

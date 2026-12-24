@@ -173,7 +173,8 @@ func BuildMetadataFromTaglibMap(tags map[string][]string, filePath string, metaL
 	// External IDs.
 	metadata.ISBN10 = normalizeISBN(get("ISBN10", "TXXX:ISBN10"))
 	metadata.ISBN13 = normalizeISBN(get("ISBN13", "TXXX:ISBN13", "ISBN"))
-	metadata.ASIN = get("ASIN", "TXXX:ASIN")
+	metadata.ASIN = get(TagASIN, "TXXX:"+TagASIN)
+	metadata.FileTagASIN, _ = CanonicalASIN(get("ASIN", "TXXX:ASIN", "AUDIBLE_ASIN", "TXXX:AUDIBLE_ASIN"))
 	metadata.OpenLibraryID = get("OPEN_LIBRARY_ID", "OPENLIBRARYID", "TXXX:OPEN_LIBRARY_ID")
 	metadata.HardcoverID = get("HARDCOVER_ID", "HARDCOVERID", "TXXX:HARDCOVER_ID")
 	metadata.GoogleBooksID = get("GOOGLE_BOOKS_ID", "GOOGLEBOOKSID", "TXXX:GOOGLE_BOOKS_ID")

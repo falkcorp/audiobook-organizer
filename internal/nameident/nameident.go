@@ -24,6 +24,9 @@ import (
 const (
 	SourceFileName   = "file_name"
 	SourceFolderName = "folder_name"
+	// SourceFileTag: an ASIN tag inside the file (metadata.FileTagASIN). Extract
+	// never returns it; the scanner adds it to what the names say.
+	SourceFileTag = "file_tag"
 )
 
 // Found is what Extract read out of a book's names. An empty field means

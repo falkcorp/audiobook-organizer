@@ -359,3 +359,13 @@ func TestSearchFingerprint_IdentifierQuestions(t *testing.T) {
 	require.NotEqual(t, pre.fingerprintWith(named.Title, false), before3, "fixture: the pre-2026-10-06 reading must differ")
 	assert.Equal(t, fingerprintPrior, svc2.matchSearchFingerprint(before3, named, idTitle, tagged, ""))
 }
+
+// An ASIN a ripper wrote into the file's tags is asked like a name's, and the
+// candidate says where it came from.
+func TestIdentifierStage_FileTagASINIsRecorded(t *testing.T) {
+	book := nameIDBook(&database.NameIdentifiers{ASIN: idNameASIN, ASINSource: "file_tag"})
+	run := idSearch(t, book, SearchOptions{}, idTitle, nil,
+		&metadata.BookMetadata{Title: "Batman: Year One", Author: idAuthor, ASIN: idNameASIN, DurationSec: 36000, CoverURL: "c"}, nil)
+	assert.Equal(t, SearchQuerySourceASINFileTag, candidateByASIN(t, run.resp, idNameASIN).SearchQuerySource)
+	assert.True(t, IsIdentifierSource(SearchQuerySourceASINFileTag))
+}

@@ -315,6 +315,7 @@ func TestCustomTagConsistency_ProvenanceFieldsCoverMetadata(t *testing.T) {
 		"HardcoverID":          true, // external ID, tracked separately
 		"OpenLibraryID":        true, // external ID, tracked separately
 		"GoogleBooksID":        true, // external ID, tracked separately
+		"FileTagASIN":          true, // search evidence, never the book's ASIN
 		"TrackNumber":          true, // positional, not a scored/provenance value
 		"TrackTotal":           true, // positional
 		"DiscNumber":           true, // positional
