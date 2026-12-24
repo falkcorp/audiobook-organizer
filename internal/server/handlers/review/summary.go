@@ -50,6 +50,11 @@ type SectionCount struct {
 type Source struct {
 	ID    string
 	Count func(ctx context.Context) SectionCount
+
+	// Warms marks a count that fills a cache the next one is served from. It may
+	// go on after the caller gave up, for up to summaryWarmTimeout: stopped at
+	// the caller's deadline, a slow first count would start over on every poll.
+	Warms bool
 }
 
 // Counted, Disabled and Unavailable build a source's answer.
@@ -66,6 +71,8 @@ func Unavailable(code, text string) SectionCount {
 const (
 	summarySourceTimeout = 5 * time.Second
 	summaryMaxAge        = 60 * time.Second
+	summaryWarmTimeout   = 2 * time.Minute
+	summarySlowSection   = time.Second
 )
 
 // Summary is the body of GET /review/summary.
@@ -174,7 +181,17 @@ func (s *summarySource) count(ctx context.Context) SectionCount {
 				done <- Unavailable("error", "This could not be counted.")
 			}
 		}()
-		done <- s.Count(ctx)
+		countCtx, cancel := ctx, context.CancelFunc(func() {})
+		if s.Warms {
+			countCtx, cancel = context.WithTimeout(context.WithoutCancel(ctx), summaryWarmTimeout)
+		}
+		defer cancel()
+		start := time.Now()
+		sec := s.Count(countCtx)
+		if took := time.Since(start); took >= summarySlowSection {
+			reviewLog.Info("review summary: section %s took %d ms", s.ID, took.Milliseconds())
+		}
+		done <- sec
 	}()
 	select {
 	case sec := <-done:

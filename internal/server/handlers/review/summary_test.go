@@ -76,6 +76,30 @@ func TestSummary_OneBadSourceIsUnavailable(t *testing.T) {
 	require.EqualValues(t, 3, calls.Load(), "metadata is counted again, the hung source is not started twice")
 }
 
+// The repairs count reads each trial's rows once and remembers the answer. Cut off
+// at the caller's deadline after a restart, it would never get to remember it.
+func TestSummary_AWarmingCountFinishesAfterTheCallerGaveUp(t *testing.T) {
+	var warm atomic.Bool
+	release := make(chan struct{})
+	h := NewSummary(Source{ID: "repairs", Warms: true, Count: func(ctx context.Context) SectionCount {
+		if !warm.Load() {
+			select {
+			case <-release:
+				warm.Store(true)
+			case <-ctx.Done():
+				return Unavailable("error", "cut off")
+			}
+		}
+		return Counted(3)
+	}})
+	h.timeout = 30 * time.Millisecond
+	require.Equal(t, "timeout", getSummary(t, h, audience.Everything, "").Sections[0].Reason.Code)
+	close(release)
+	require.Eventually(t, func() bool {
+		return getSummary(t, h, audience.Everything, "").TotalActionable == 3
+	}, 5*time.Second, 5*time.Millisecond)
+}
+
 // The counts include hidden books, so nobody but the owner is given one.
 func TestSummary_OthersGetNoCounts(t *testing.T) {
 	var calls atomic.Int32
