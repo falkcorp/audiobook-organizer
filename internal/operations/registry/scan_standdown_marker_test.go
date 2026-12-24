@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
@@ -38,66 +39,69 @@ func (s *slowMarkerStore) release() { s.unblockOnce.Do(func() { close(s.unblock)
 // through scanStandDownActive: before 2026-09-13 every op dispatch stalled
 // behind the disk sync on each release.
 func TestScanStandDown_SlowMarkerWriteDoesNotBlockGate(t *testing.T) {
-	ctx := t.Context()
-	store := newFakeStore()
-	r := registry.New(store, slog.Default(), 4, nil)
-	ms := &slowMarkerStore{
-		fakeSettingsStore: newFakeSettingsStore(),
-		entered:           make(chan struct{}),
-		unblock:           make(chan struct{}),
-	}
-	r.SetScanStandDownStore(ms)
-	started := make(chan struct{})
-	if err := r.RegisterOp(scanDef(started, nil)); err != nil {
-		t.Fatalf("RegisterOp: %v", err)
-	}
-	r.Start(ctx)
-	t.Cleanup(func() {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		store := newFakeStore()
+		r := registry.New(store, slog.Default(), 4, nil)
+		ms := &slowMarkerStore{
+			fakeSettingsStore: newFakeSettingsStore(),
+			entered:           make(chan struct{}),
+			unblock:           make(chan struct{}),
+		}
+		r.SetScanStandDownStore(ms)
+		started := make(chan struct{})
+		if err := r.RegisterOp(scanDef(started, nil)); err != nil {
+			t.Fatalf("RegisterOp: %v", err)
+		}
+		r.Start(ctx)
+		t.Cleanup(func() { shutdownInBubble(r) })
+		t.Cleanup(func() {
+			ms.release()
+			_ = r.Shutdown(t.Context())
+		})
+
+		release, err := r.AcquireScanStandDown(ctx, "holder-slow-disk", "test")
+		if err != nil {
+			t.Fatalf("AcquireScanStandDown: %v", err)
+		}
+		released := make(chan struct{})
+		go func() { release(); close(released) }()
+		select {
+		case <-ms.entered:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the last release never started clearing the marker")
+		}
+
+		// The clear is stuck in SetSetting. A gate reader must not wait for it.
+		valid := make(chan struct{})
+		go func() { _ = r.ScanStandDownValid("someone-else"); close(valid) }()
+		select {
+		case <-valid:
+		case <-time.After(time.Second):
+			t.Fatal("ScanStandDownValid blocked behind the marker write: scanGate.mu is held across the store Set")
+		}
+
+		// The dispatcher and worker pickup (both read scanStandDownActive) still
+		// start a library scan while the write is stuck.
+		if _, err := r.EnqueueOp(ctx, testScanDefID, nil); err != nil {
+			t.Fatalf("EnqueueOp: %v", err)
+		}
+		select {
+		case <-started:
+		case <-time.After(3 * time.Second):
+			t.Fatal("library.scan did not dispatch while the marker write was stuck")
+		}
+
 		ms.release()
-		_ = r.Shutdown(t.Context())
+		select {
+		case <-released:
+		case <-time.After(5 * time.Second):
+			t.Fatal("release did not return after the marker write finished")
+		}
+		if row, _ := ms.GetSetting("registry.scan_standdown"); row == nil || row.Value != "" {
+			t.Fatalf("marker after the last release = %+v; want cleared", row)
+		}
 	})
-
-	release, err := r.AcquireScanStandDown(ctx, "holder-slow-disk", "test")
-	if err != nil {
-		t.Fatalf("AcquireScanStandDown: %v", err)
-	}
-	released := make(chan struct{})
-	go func() { release(); close(released) }()
-	select {
-	case <-ms.entered:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the last release never started clearing the marker")
-	}
-
-	// The clear is stuck in SetSetting. A gate reader must not wait for it.
-	valid := make(chan struct{})
-	go func() { _ = r.ScanStandDownValid("someone-else"); close(valid) }()
-	select {
-	case <-valid:
-	case <-time.After(time.Second):
-		t.Fatal("ScanStandDownValid blocked behind the marker write: scanGate.mu is held across the store Set")
-	}
-
-	// The dispatcher and worker pickup (both read scanStandDownActive) still
-	// start a library scan while the write is stuck.
-	if _, err := r.EnqueueOp(ctx, testScanDefID, nil); err != nil {
-		t.Fatalf("EnqueueOp: %v", err)
-	}
-	select {
-	case <-started:
-	case <-time.After(3 * time.Second):
-		t.Fatal("library.scan did not dispatch while the marker write was stuck")
-	}
-
-	ms.release()
-	select {
-	case <-released:
-	case <-time.After(5 * time.Second):
-		t.Fatal("release did not return after the marker write finished")
-	}
-	if row, _ := ms.GetSetting("registry.scan_standdown"); row == nil || row.Value != "" {
-		t.Fatalf("marker after the last release = %+v; want cleared", row)
-	}
 }
 
 // TestScanStandDown_StaleClearNeverWipesNewerMarker: a clear decided before a
