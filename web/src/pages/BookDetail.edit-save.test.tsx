@@ -74,6 +74,25 @@ beforeEach(() => {
 });
 
 describe('BookDetail handleEditSave', () => {
+  it('shows the stored ASIN and saves an edit of it as a locked override', async () => {
+    vi.mocked(api.getBook).mockResolvedValue({
+      ...stored,
+      asin: 'B000000001',
+    } as unknown as api.Book);
+    renderPage();
+    const { dialog } = await openEditor();
+    const asin = within(dialog).getByLabelText('ASIN') as HTMLInputElement;
+    expect(asin.value).toBe('B000000001');
+
+    fireEvent.change(asin, { target: { value: 'B000000002' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: /^save/i }));
+
+    await waitFor(() => expect(api.updateBook).toHaveBeenCalled());
+    expect(sentPayload().overrides?.asin).toEqual({ value: 'B000000002', locked: true });
+    // Not also sent top-level: the override carries it.
+    expect('asin' in sentPayload()).toBe(false);
+  });
+
   // A refused save (400) keeps the dialog open with the user's edits and
   // shows the server's reason; it used to close the dialog, or reset the
   // form, and show a generic toast.

@@ -105,6 +105,27 @@ describe('MetadataEditDialog', () => {
     );
   });
 
+  // The backend has honoured an ASIN lock since the lock vocabulary existed;
+  // the dialog had no ASIN box, so there was no way to set one.
+  it('shows the stored ASIN and lets it be locked', async () => {
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    renderWithProviders(
+      <MetadataEditDialog
+        open
+        audiobook={{ ...book, asin: 'B000000001' }}
+        onClose={vi.fn()}
+        onSave={onSave}
+      />
+    );
+
+    expect((screen.getByLabelText('ASIN') as HTMLInputElement).value).toBe('B000000001');
+    fireEvent.click(screen.getByRole('button', { name: 'Lock ASIN' }));
+    fireEvent.click(screen.getByRole('button', { name: /^save/i }));
+
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    expect(onSave.mock.calls[0][2]).toEqual({ asin: true });
+  });
+
   it('does not mark a field dirty when its value returns to the original', async () => {
     const onSave = vi.fn().mockResolvedValue(undefined);
     renderWithProviders(

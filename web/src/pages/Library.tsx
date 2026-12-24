@@ -118,6 +118,7 @@ const convertApiBook = (book: api.Book): Audiobook => ({
   print_year: book.print_year,
   isbn10: book.isbn10,
   isbn13: book.isbn13,
+  asin: book.asin,
   duration_seconds: book.duration,
   cover_url: book.cover_url,
   file_path: book.file_path,
