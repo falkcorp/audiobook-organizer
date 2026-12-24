@@ -592,13 +592,16 @@ func (h *Handler) searchAudiobookMetadataImpl(c *gin.Context) {
 
 	resp, err := h.metadataFetchService.SearchMetadataForBookWithOptions(
 		id, body.Query, body.Author, body.Narrator, body.Series,
-		metafetch.SearchOptions{UseRerank: body.UseRerank, BypassProviderThrottle: true, BypassFetchCache: refresh},
+		metafetch.SearchOptions{UseRerank: body.UseRerank, BypassProviderThrottle: true, BypassFetchCache: refresh, SeriesQuestion: true},
 	)
 	if err != nil {
 		httputil.RespondWithError(c, 404, err.Error(), "NOT_FOUND")
 		return
 	}
 	respH := gin.H{"results": resp.Results, "query": resp.Query, "sources_tried": resp.SourcesTried, "sources_failed": resp.SourcesFailed}
+	if resp.SearchedSeries != "" {
+		respH["searched_series"] = resp.SearchedSeries
+	}
 	h.listCache.Set(cacheKey, respH)
 	h.respondCandidates(c, id, respH, nil)
 }

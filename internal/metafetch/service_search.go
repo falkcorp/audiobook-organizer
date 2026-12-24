@@ -198,6 +198,9 @@ func (mfs *Service) SearchMetadataForBookWithOptions(
 	id, query, author, narrator, series string,
 	opts SearchOptions,
 ) (*SearchMetadataResponse, error) {
+	if opts.SeriesQuestion {
+		return mfs.searchWithSeries(context.Background(), id, query, author, narrator, series, opts)
+	}
 	return mfs.searchMetadataForBook(context.Background(), nil, id, query, author, narrator, series, opts)
 }
 
@@ -1245,6 +1248,11 @@ func (mfs *Service) searchMetadataForBook(
 		searchFanoutLog.Error("search scoring: unexpected error (book %s): %v", logger.SanitizeLogValue(id), err)
 	}
 
+	volume := ""
+	if opts.inSeries != "" {
+		volume = seriesVolume(book)
+	}
+
 	seen := candidateSeen{}
 	var candidates []MetadataCandidate
 	var sourcesTried, sourcesAnswered, sourcesAsked []string
@@ -1261,6 +1269,12 @@ func (mfs *Service) searchMetadataForBook(
 			}
 
 			baseScore := baseScores[i]
+			baseLabel, baseDetail := baseTierLabel(baseTier), baseTierDetail(baseTier)
+			inSeries := opts.inSeries != "" && answersSeries(r, opts.inSeries)
+			if inSeries && baseScore < seriesQuestionBase {
+				baseScore = seriesQuestionBase
+				baseLabel, baseDetail = "Series search", "The result is in the series searched for; its title is not compared."
+			}
 
 			// Apply non-base adjustments (compilation, length, rich metadata). For
 			// non-F1 tiers, pass baseWordCount=0 so the length penalty is suppressed —
@@ -1271,7 +1285,7 @@ func (mfs *Service) searchMetadataForBook(
 				baseWordCount = len(searchWords)
 			}
 			adjusted, adjSteps := ApplyNonBaseAdjustmentsWithBreakdown(baseScore, r, baseWordCount, book.Title)
-			rec := newScoreRecorder(baseScore, baseTierLabel(baseTier), baseTierDetail(baseTier))
+			rec := newScoreRecorder(baseScore, baseLabel, baseDetail)
 			rec.adopt(adjSteps, adjusted)
 			score := rec.score
 
@@ -1356,6 +1370,10 @@ func (mfs *Service) searchMetadataForBook(
 					rec.mul("asin_match", "ASIN match (no boost)", 1.0,
 						"The result carries the book's own ASIN but names another series position, names none of the book's position or numbers, or agrees with the book on neither its title nor a runtime within 2%, so the ASIN earns it no boost: the stored ASIN may be a sibling's.")
 				}
+			}
+
+			if inSeries {
+				scoreSeriesAnswer(rec, r, volume, bookRuntime)
 			}
 
 			var transcriptionBoosted, transcriptionWithheld bool

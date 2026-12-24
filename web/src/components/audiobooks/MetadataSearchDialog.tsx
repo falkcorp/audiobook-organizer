@@ -34,6 +34,7 @@ import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import type { Book, MetadataCandidate } from '../../services/api';
 import * as api from '../../services/api';
 import { rankScoreOf } from './rankScore';
+import { SearchOutcomeNote, type SearchOutcome } from './SearchOutcomeNote';
 import { OwnerRejectedChip } from './OwnerRejectedChip';
 import { clearUnrejected } from './ownerRejected';
 import {
@@ -85,6 +86,7 @@ export function MetadataSearchDialog({
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [results, setResults] = useState<MetadataCandidate[]>([]);
   const [loading, setLoading] = useState(false);
+  const [outcome, setOutcome] = useState<SearchOutcome | null>(null);
   // Held as the candidate object, not a list index: the filter, the sort and
   // a re-search all reorder the list, and an index would then point at
   // another candidate.
@@ -154,10 +156,12 @@ export function MetadataSearchDialog({
       author?: string,
       narrator?: string,
       series?: string,
-      refresh?: boolean
+      refresh?: boolean,
+      anyAuthor = false
     ) => {
       if (!book?.id) return;
       setLoading(true);
+      setOutcome(null);
       try {
         const resp = await api.searchMetadataForBook(
           book.id,
@@ -166,9 +170,16 @@ export function MetadataSearchDialog({
           narrator || undefined,
           series || undefined,
           useRerank || undefined,
-          refresh
+          refresh,
+          anyAuthor ? { browse: true } : undefined
         );
         setResults(resp.results || []);
+        setOutcome({
+          query: searchQuery.trim(),
+          author: author || book.author_name || '',
+          searchedSeries: resp.searched_series,
+          anyAuthor,
+        });
         setSourcesTried(resp.sources_tried || []);
         setSourcesFailed(resp.sources_failed || {});
         // METADATA-CACHED-MATCHER: surface cache provenance so the user
@@ -191,11 +202,17 @@ export function MetadataSearchDialog({
         setLoading(false);
       }
     },
-    [book?.id, toast, useRerank]
+    [book?.id, book?.author_name, toast, useRerank]
   );
 
   const handleSearch = () => {
     doSearch(query, authorQuery, narratorQuery, seriesQuery);
+  };
+  // The per-book search keeps only this author's results. The browse search
+  // answers with everyone's.
+  const handleAnyAuthor = () => {
+    const title = outcome?.query || outcome?.searchedSeries || '';
+    doSearch(title, undefined, undefined, undefined, undefined, true);
   };
   // METADATA-CACHED-MATCHER: bypass the persistent cache so a user
   // explicitly asking for fresh metadata re-runs every source.
@@ -539,17 +556,12 @@ export function MetadataSearchDialog({
           </Box>
         )}
 
-        {!loading && results.length === 0 && (
-          <Typography
-            sx={{
-              color: 'text.secondary',
-              py: 4,
-              textAlign: 'center',
-            }}
-          >
-            No results found. Try a different search query, or paste an Audible ASIN (e.g.
-            B0XXXXXXXXX).
-          </Typography>
+        {!loading && (
+          <SearchOutcomeNote
+            outcome={outcome}
+            resultCount={results.length}
+            onAnyAuthor={handleAnyAuthor}
+          />
         )}
 
         {!loading && cacheBadge && (

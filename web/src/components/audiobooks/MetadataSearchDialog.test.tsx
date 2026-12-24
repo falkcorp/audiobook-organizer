@@ -475,3 +475,33 @@ describe('submitStagedApply — the detached background apply', () => {
     expect(onApplied).toHaveBeenCalledWith(theBook);
   });
 });
+
+describe('MetadataSearchDialog — what was asked', () => {
+  it('says the series was asked when the title matched nothing', async () => {
+    mockSearch.mockResolvedValue({ results: [plain], query: 'S', searched_series: 'Lantern by Night' });
+    renderDialog();
+    expect(
+      await screen.findByText(/Nothing matched "A Title", so these are from the series "Lantern by Night"/)
+    ).toBeInTheDocument();
+  });
+
+  it('an empty result names the author and offers results by any author', async () => {
+    searchReturns();
+    renderDialog();
+    expect(await screen.findByText(/No results found for "A Title" by An Author/)).toBeInTheDocument();
+
+    searchReturns(plain);
+    fireEvent.click(screen.getByRole('button', { name: 'Show results by any author' }));
+    expect(await screen.findByText(plain.title)).toBeInTheDocument();
+    expect(mockSearch).toHaveBeenLastCalledWith(
+      'b1', 'A Title', undefined, undefined, undefined, undefined, undefined, { browse: true }
+    );
+  });
+
+  it('says nothing about results while the search fails', async () => {
+    mockSearch.mockRejectedValue(new Error('down'));
+    renderDialog();
+    await waitFor(() => expect(toast).toHaveBeenCalledWith('down', 'error'));
+    expect(screen.queryByText(/No results found/)).not.toBeInTheDocument();
+  });
+});
