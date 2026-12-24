@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -18,6 +19,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/authorname"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/personname"
+	taglib "go.senan.xyz/taglib"
 )
 
 var yearPattern = regexp.MustCompile(`(\d{4})`)
@@ -916,6 +918,11 @@ func extractFromFilename(filePath string) (metadata Metadata) {
 
 // ExtractCoverArtBytes extracts embedded cover art from an audio file and returns
 // the raw image bytes and MIME type. Returns nil data if no cover art is found.
+//
+// dhowden/tag misses the picture of some MP4 files: a "----" tag it cannot use
+// makes it lose its place, so it reports no picture and no error, and a data
+// type it does not know fails the whole file. TagLib reads both, so it is asked
+// when the first reader fails, or finds no picture in an MP4.
 func ExtractCoverArtBytes(filePath string) (data []byte, mimeType string, err error) {
 	f, err := os.Open(filePath)
 	if err != nil {
@@ -923,19 +930,27 @@ func ExtractCoverArtBytes(filePath string) (data []byte, mimeType string, err er
 	}
 	defer f.Close()
 
-	m, err := tag.ReadFrom(f)
-	if err != nil {
-		return nil, "", fmt.Errorf("error reading tags: %w", err)
+	m, tagErr := tag.ReadFrom(f)
+	if tagErr == nil {
+		if pic := m.Picture(); pic != nil && len(pic.Data) > 0 {
+			mime := pic.MIMEType
+			if mime == "" {
+				mime = "image/jpeg"
+			}
+			return pic.Data, mime, nil
+		}
+		if m.Format() != tag.MP4 {
+			return nil, "", nil
+		}
 	}
-
-	pic := m.Picture()
-	if pic == nil || len(pic.Data) == 0 {
-		return nil, "", nil
+	if !startsBlank(f) {
+		// A TagLib failure adds nothing: the first reader's answer stands.
+		if img, tlErr := taglib.ReadImage(filePath); tlErr == nil && len(img) > 0 {
+			return img, http.DetectContentType(img), nil
+		}
 	}
-
-	mime := pic.MIMEType
-	if mime == "" {
-		mime = "image/jpeg"
+	if tagErr != nil {
+		return nil, "", fmt.Errorf("error reading tags: %w", tagErr)
 	}
-	return pic.Data, mime, nil
+	return nil, "", nil
 }
