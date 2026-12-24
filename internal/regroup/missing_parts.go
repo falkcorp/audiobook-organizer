@@ -15,8 +15,21 @@ var titlePartRe = regexp.MustCompile(`\pL.*\s-\s*(\d{1,4})$`)
 // ownNumber is the part number a file carried before anything was renamed or
 // renumbered, and how many parts it says there are (0 when it doesn't say).
 func ownNumber(b ShatterBook) (part, total int, ok bool) {
+	if part, total, ok := titleNumber(b); ok {
+		return part, total, true
+	}
 	original := baseNoExt(b.OriginalName)
-	for _, name := range []string{b.TagTitle, b.Title, original} {
+	if p, ok := numbered(original); ok {
+		return p.part, p.total, true
+	}
+	n, ok := fileTrackNum(original)
+	return n, 0, ok
+}
+
+// titleNumber is ownNumber from the titles alone. They come first: in folders with one
+// chapter each, every file can have had the same name.
+func titleNumber(b ShatterBook) (part, total int, ok bool) {
+	for _, name := range []string{b.TagTitle, b.Title} {
 		if p, ok := numbered(name); ok {
 			return p.part, p.total, true
 		}
@@ -27,8 +40,7 @@ func ownNumber(b ShatterBook) (part, total int, ok bool) {
 			return n, 0, true
 		}
 	}
-	n, ok := fileTrackNum(original)
-	return n, 0, ok
+	return 0, 0, false
 }
 
 // missingParts reports how many parts of a book are not among its files, going by the
@@ -113,11 +125,12 @@ func estimatedTotalSec(ev RecommendationEvidence, members []memberInfo) int {
 // sameFileTwice finds files that are second copies although their names now differ: the
 // same name before they were renamed, and the same length to the second. It returns the
 // first file that has one, and how many files are second copies. Tracks of a disc set
-// share names ("01.mp3" on each disc), so only files of one disc are compared, and a
-// name shared by many files of one length says nothing (maxAlike).
+// share names ("01.mp3" on each disc), and so do chapters with a folder each, so files
+// of another disc or with another number in their title are not copies. A name shared by many files of one length says nothing (maxAlike).
 func sameFileTwice(members []memberInfo) (a ShatterBook, copies int) {
 	type key struct {
 		disc int
+		part int // the number in the title, -1 when there is none
 		name string
 		sec  int
 	}
@@ -127,7 +140,10 @@ func sameFileTwice(members []memberInfo) (a ShatterBook, copies int) {
 		if m.book.OriginalName == "" || m.book.DurationSec <= 0 {
 			continue
 		}
-		k := key{name: strings.ToLower(m.book.OriginalName), sec: m.book.DurationSec}
+		k := key{part: -1, name: strings.ToLower(m.book.OriginalName), sec: m.book.DurationSec}
+		if part, _, ok := titleNumber(m.book); ok {
+			k.part = part
+		}
 		if m.structure == "disc" {
 			k.disc = m.num
 		}

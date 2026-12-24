@@ -26,6 +26,8 @@ func TestRecommend_LoosePiecesAreNotCombined(t *testing.T) {
 	for i, n := range []int{3, 9, 17, 18, 40} {
 		titled[i].Title = fmt.Sprintf("The Long Tide - %d", n)
 	}
+	chapters := originals(3000, "150.mp3", "150.mp3")
+	chapters[0].Title, chapters[1].Title = "The Long Tide - 1", "The Long Tide - 2"
 	unknown := originals(1000, "", "", "", "", "", "")
 	unknown[5].DurationSec = 0
 
@@ -47,6 +49,7 @@ func TestRecommend_LoosePiecesAreNotCombined(t *testing.T) {
 		{"too short for a book", originals(400, "", "", "", ""), ActionInsufficientEvidence},
 		{"one length unknown", unknown, ActionCombine},
 		{"one file under two names", originals(3000, "Tide.mp3", "Tide.mp3"), ActionVersionGroup},
+		{"two chapters that had one file name", chapters, ActionCombine},
 		{"one track twice", originals(3000, "Tide a.mp3", "Tide a.mp3", "Tide b.mp3"), ActionInsufficientEvidence},
 	}
 	for _, tc := range cases {
