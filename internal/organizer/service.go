@@ -545,6 +545,9 @@ func (orgSvc *Service) PerformOrganizeStats(ctx context.Context, req *Request, l
 	for outcome, n := range held {
 		stats.addCollision(outcome, n)
 	}
+	if req.KeepPlacedBooks && req.BookIDs != nil && scope == nil {
+		orgSvc.addLateFiles(ctx, allBooks, req, log)
+	}
 
 	return stats, organizeOutcomeError(stats)
 }
