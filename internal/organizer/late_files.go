@@ -29,9 +29,9 @@ const lateFileWindow = 72 * time.Hour
 
 const lateFileWorkers = 8
 
-// pathHistoryReader is the one read that proves which book a library copy was
+// PathHistoryReader is the one read that proves which book a library copy was
 // made from. It is not part of Store, which every organize caller implements.
-type pathHistoryReader interface {
+type PathHistoryReader interface {
 	GetBookPathHistory(bookID string) ([]database.BookPathChange, error)
 }
 
@@ -247,7 +247,7 @@ func (orgSvc *Service) addLateFilesToCopy(sourceID, root string, log logger.Logg
 // says it came from source's path or one of its files. Another edition in the
 // group is not it.
 func (orgSvc *Service) libraryCopyMadeFrom(source *database.Book, rows []database.BookFile, root string) (*database.Book, error) {
-	history, ok := orgSvc.db.(pathHistoryReader)
+	history, ok := database.AsCapability[PathHistoryReader](orgSvc.db)
 	if !ok || source.VersionGroupID == nil || *source.VersionGroupID == "" {
 		return nil, nil
 	}
