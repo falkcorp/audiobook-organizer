@@ -41,6 +41,26 @@ func withAppDirConfig(t *testing.T, root string) {
 	t.Cleanup(func() {
 		config.SetForTest(func(c *config.Config) { c.BackupDir, c.OpenLibraryDumpDir = prevBackup, prevDump })
 	})
+	got := appdirs.Current()
+	require.Equal(t, cowV1, got.BackupDir, "the backup dir the walkers will read")
+	require.Equal(t, cowV2, got.OpenLibraryDumpDir, "the dump dir the walkers will read")
+	requireAppDirsStable(t)
+}
+
+// requireAppDirsStable records what the walkers will read from appdirs.Current()
+// and fails the test if it reads differently when the test ends. These guard
+// tests have failed once under heavy load with app-dir files walked, cause
+// unknown; this separates "something else rewrote the global config during the
+// test" from "the walk itself was wrong". Call it after registering the config
+// restore: cleanups run last-in first-out, so the check sees the test's values.
+func requireAppDirsStable(t *testing.T) {
+	t.Helper()
+	want := appdirs.Current()
+	t.Cleanup(func() {
+		if got := appdirs.Current(); got != want {
+			t.Errorf("global config changed during an app-dir guard test: appdirs.Current() = %+v, was %+v", got, want)
+		}
+	})
 }
 
 // TestCalculateLibrarySizes_ExcludesAppDirs pins the library-size walk.
@@ -192,6 +212,7 @@ func TestStripMovementAtoms_SkipsAppDirs(t *testing.T) {
 						c.DatabasePath, c.PlaylistDir = prevDB, prevPlaylist
 					})
 				})
+				requireAppDirsStable(t)
 			}
 
 			for _, p := range []string{
