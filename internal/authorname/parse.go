@@ -42,8 +42,7 @@ import (
 // So the entry is defence in depth, not the load-bearing guard, and the honest
 // statement of its value is: it stops the placeholder at the earliest point, and
 // it is the guard that survives if a consumer's own clear is ever moved or
-// missed -- which has already happened once, in the scanner's AI nomination
-// gate (placeholderAuthors.is). Keep it; do not
+// missed -- which happened once, in a scanner gate since removed. Keep it; do not
 // cite it as the thing preventing the bug.
 //
 // The map is kept anyway, as the union of both copies. It is a statement about
