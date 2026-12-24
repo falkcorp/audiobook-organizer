@@ -405,9 +405,11 @@ func (h *Handler) ListAuthors(c *gin.Context) {
 // author-shaped reads were the whole-list ListAuthors and the per-author
 // /books and /aliases sub-resources. A drill-down page needs the author's own
 // row (name + counts + aliases) without downloading all ~20k of them, so this
-// serves one row out of the same cached list ListAuthors builds — the counts
-// therefore agree with the list by construction rather than by a second
-// implementation that could drift.
+// serves one row out of the cached list when there is one. Without it, the row
+// is worked out from this author's own books (AuthorWithCounts, which counts by
+// the list's rules): building the whole list for one row held this page for
+// almost 2 minutes after a restart (#5877), and every author write drops the
+// cached list.
 func (h *Handler) GetAuthor(c *gin.Context) {
 	authorID, err := strconv.Atoi(c.Param("id"))
 	if err != nil {
@@ -416,23 +418,20 @@ func (h *Handler) GetAuthor(c *gin.Context) {
 	}
 
 	resp, ok := h.authorsCache.Get("all")
-	if !ok {
-		built, buildErr := h.authorSeriesService.ListAuthorsWithCounts()
-		if buildErr != nil {
-			httputil.InternalError(c, "failed to list authors", buildErr)
+	if !ok || resp == nil {
+		author, err := h.authorSeriesService.AuthorWithCounts(authorID, audience.FromContext(c.Request.Context()))
+		if err != nil {
+			httputil.InternalError(c, "failed to get author", err)
 			return
 		}
-		h.authorsCache.Set("all", built)
-		resp = built
-	}
-	if resp != nil {
-		var ok bool
-		if resp, ok = h.narrowAuthors(c, resp); !ok {
+		if author == nil {
+			httputil.RespondWithNotFound(c, "author", c.Param("id"))
 			return
 		}
+		httputil.RespondWithOK(c, gin.H{"author": author})
+		return
 	}
-	if resp == nil {
-		httputil.RespondWithNotFound(c, "author", c.Param("id"))
+	if resp, ok = h.narrowAuthors(c, resp); !ok {
 		return
 	}
 

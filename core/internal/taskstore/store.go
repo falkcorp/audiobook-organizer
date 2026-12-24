@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"math"
 	"slices"
 	"time"
 
@@ -414,6 +415,51 @@ func (s *Store) DoneBefore(ctx context.Context, before time.Time, after []byte, 
 	}
 	return out, nil
 }
+
+// DoneNewest yields the done-index entries finished in [from, to), newest first;
+// a zero bound, or one the index's nanosecond keys cannot hold, is no bound. A
+// key that does not parse yields ErrMalformedKey and the walk goes on if the
+// consumer does; a storage failure yields its own error and ends it.
+func (s *Store) DoneNewest(ctx context.Context, from, to time.Time) iter.Seq2[DoneEntry, error] {
+	prefix := DoneIndexPrefix()
+	start, end := prefix, keys.PrefixEnd(prefix)
+	if from.After(minKeyTime) {
+		start = keys.Prefix(keys.Str(famIndex), keys.Str(ixDone), keys.Time(from))
+	}
+	if !to.IsZero() && to.Before(maxKeyTime) {
+		if !to.After(minKeyTime) {
+			return func(func(DoneEntry, error) bool) {} // before every entry
+		}
+		end = keys.Prefix(keys.Str(famIndex), keys.Str(ixDone), keys.Time(to))
+	}
+	return func(yield func(DoneEntry, error) bool) {
+		if bytes.Compare(start, end) >= 0 {
+			return
+		}
+		for kv, err := range s.ks.Scan(ctx, storage.ScanOptions{Start: start, End: end, KeysOnly: true, Reverse: true}) {
+			if err != nil {
+				yield(DoneEntry{}, err)
+				return
+			}
+			finished, id, err := ParseDoneIndexKey(kv.Key)
+			if err != nil {
+				if !yield(DoneEntry{}, err) {
+					return
+				}
+				continue
+			}
+			if !yield(DoneEntry{Key: slices.Clone(kv.Key), ID: id, Finished: finished}, nil) {
+				return
+			}
+		}
+	}
+}
+
+// minKeyTime and maxKeyTime are the first and last instants keys.Time holds.
+var (
+	minKeyTime = time.Unix(0, math.MinInt64)
+	maxKeyTime = time.Unix(0, math.MaxInt64)
+)
 
 // StateCounts counts the keys under each ix/state/<state>/ prefix: the
 // census is derived from the state index, never from a counter row

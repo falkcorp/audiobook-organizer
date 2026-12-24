@@ -378,12 +378,15 @@ func stageDebounce(ctx context.Context, st *taskstore.Store, b *storage.Batch, d
 	return putValue(st, b, key, merged)
 }
 
-// nativeRuns is NativeStores' RunStore (and its KindCounter).
+// nativeRuns is NativeStores' RunStore (and its KindCounter and TimelineLister).
 type nativeRuns struct {
 	st *taskstore.Store
 }
 
-var _ KindCounter = (*nativeRuns)(nil)
+var (
+	_ KindCounter    = (*nativeRuns)(nil)
+	_ TimelineLister = (*nativeRuns)(nil)
+)
 
 // NewBatch is an indexed batch over the c/tasks/ keyspace, for a build that
 // holds no other handle (WriteRuns' open, a test). It is indexed so that a
@@ -548,19 +551,20 @@ func listLimit(n int) int {
 	}
 }
 
-// runHead is what List filters and sorts a run row on. Decoding only this
+// runHead is what List and TimelineRuns filter and sort a run row on. Decoding only this
 // leaves a run's Params and Result, which hold most of a row's bytes, unread
 // for every row that is not on the page.
 type runHead struct {
-	ID      RunID
-	Kind    Kind
-	State   RunState
-	Parent  RunID
-	Created time.Time
+	ID       RunID
+	Kind     Kind
+	State    RunState
+	Parent   RunID
+	Created  time.Time
+	Finished time.Time
 }
 
 func headOf(r RunRecord) runHead {
-	return runHead{ID: r.ID, Kind: r.Kind, State: r.State, Parent: r.Parent, Created: r.Created}
+	return runHead{ID: r.ID, Kind: r.Kind, State: r.State, Parent: r.Parent, Created: r.Created, Finished: r.Finished}
 }
 
 // decodeHead is decodeRun for a runHead, under the same refusals of a row that
@@ -750,6 +754,121 @@ func listMatches(q RunQuery, h runHead) bool {
 		return false
 	}
 	return q.Since.IsZero() || !h.Created.Before(q.Since)
+}
+
+// TimelineRuns implements TimelineLister. The unfinished runs come from the state
+// index, then the finished ones from the done index, newest finish first. The
+// second walk stops at the window's start, or as soon as the page is full of runs
+// created after the entry it has reached: every entry left finished, and so was
+// created, no later than that one.
+//
+// The unfinished runs are read first so that a run finishing meanwhile is met
+// twice, and never missed.
+func (r *nativeRuns) TimelineRuns(ctx context.Context, q TimelineQuery, accept func(Kind) bool) iter.Seq2[RunRecord, error] {
+	return func(yield func(RunRecord, error) bool) {
+		limit := listLimit(q.Limit)
+		page := make([]runHead, 0, limit+1) // sorted by compareListed
+		seen := map[string]bool{}
+		// add reads the row of id into page. false ends the walk.
+		add := func(id string) bool {
+			if seen[id] {
+				return true
+			}
+			v, found, err := r.st.Get(ctx, taskstore.RunKey(id))
+			if err != nil {
+				yield(RunRecord{}, err)
+				return false
+			}
+			if !found {
+				return true // an index entry read before a concurrent delete
+			}
+			h, err := decodeHead(id, v)
+			if err != nil {
+				seen[id] = true
+				return yield(RunRecord{}, fmt.Errorf("run %s: %w", id, err))
+			}
+			if !timelineMatches(q, h) || !accept(h.Kind) {
+				return true
+			}
+			seen[id] = true
+			at, _ := slices.BinarySearchFunc(page, h, compareListed)
+			page = slices.Insert(page, at, h)
+			page = page[:min(limit, len(page))]
+			return true
+		}
+		wants := func(s RunState) bool { return len(q.States) == 0 || slices.Contains(q.States, s) }
+
+		for _, s := range unfinishedStates() {
+			if !wants(s) {
+				continue
+			}
+			for id, err := range r.st.IDs(ctx, taskstore.StateIndexPrefix(string(s))) {
+				if err != nil {
+					if !yield(RunRecord{}, indexError(err)) {
+						return
+					}
+					continue
+				}
+				if !add(id) {
+					return
+				}
+			}
+		}
+		if len(q.States) == 0 || slices.ContainsFunc(q.States, RunState.Terminal) {
+			for d, err := range r.st.DoneNewest(ctx, q.From, q.To) {
+				if err != nil {
+					if !yield(RunRecord{}, indexError(err)) {
+						return
+					}
+					continue
+				}
+				if len(page) == limit && page[limit-1].Created.After(d.Finished) {
+					break
+				}
+				if !add(d.ID) {
+					return
+				}
+			}
+		}
+
+		for _, h := range page {
+			rec, err := r.Get(ctx, h.ID)
+			switch {
+			case errors.Is(err, ErrRunNotFound):
+				continue
+			case errors.Is(err, ErrRunMalformed):
+				err = fmt.Errorf("run %s: %w", h.ID, err)
+			case err != nil:
+				yield(RunRecord{}, err)
+				return
+			case !timelineMatches(q, headOf(rec)):
+				continue
+			}
+			if !yield(rec, err) {
+				return
+			}
+		}
+	}
+}
+
+// indexError marks an index key that does not split as a malformed run, which a
+// listing hides; any other error is a storage failure and stays as it is.
+func indexError(err error) error {
+	if errors.Is(err, taskstore.ErrMalformedKey) {
+		return fmt.Errorf("%w: %w", ErrRunMalformed, err)
+	}
+	return err
+}
+
+// timelineMatches applies every TimelineQuery filter.
+func timelineMatches(q TimelineQuery, h runHead) bool {
+	if !listMatches(RunQuery{Kinds: q.Kinds, States: q.States}, h) {
+		return false
+	}
+	if h.Finished.IsZero() {
+		return true
+	}
+	return (q.From.IsZero() || !h.Finished.Before(q.From)) && (q.To.IsZero() || h.Finished.Before(q.To))
 }
 
 // Counts implements RunStore.Counts from the state index.

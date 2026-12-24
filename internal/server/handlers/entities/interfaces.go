@@ -11,6 +11,7 @@ package entities
 
 import (
 	"context"
+	"github.com/falkcorp/audiobook-organizer/internal/audience"
 
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -128,6 +129,8 @@ type WorkService interface {
 // by the cached author/series list handlers.
 type AuthorSeriesService interface {
 	ListAuthorsWithCounts() (*audiobooks.AuthorWithCountListResponse, error)
+	// AuthorWithCounts is one row of that list as aud sees it, nil when it has none.
+	AuthorWithCounts(authorID int, aud audience.Audience) (*audiobooks.AuthorWithCount, error)
 	ListSeriesWithCounts() (*audiobooks.SeriesWithCountsResponse, error)
 }
 
