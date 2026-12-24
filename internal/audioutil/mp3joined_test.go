@@ -72,9 +72,31 @@ func TestProbeDurationSeconds_JoinedMP3IsMeasuredWhole(t *testing.T) {
 	}
 }
 
+// A piece of a longer recording keeps the whole recording's length header.
+func TestProbeDurationSeconds_PieceOfALongerMP3IsMeasured(t *testing.T) {
+	ffmpegPath, _ := b4RequireFFmpeg(t)
+	for name, codec := range map[string][]string{"vbr": {"-q:a", "6"}, "cbr": {"-b:a", "64k"}} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			whole := noiseMP3(t, ffmpegPath, dir, "whole.mp3", 120, codec...)
+			p := filepath.Join(dir, "piece.mp3")
+			if err := os.WriteFile(p, whole[:len(whole)/4], 0o600); err != nil {
+				t.Fatal(err)
+			}
+			got, err := ProbeDurationSeconds(context.Background(), "", p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if math.Abs(got-30) > 1.5 {
+				t.Errorf("duration = %.3f, want about 30", got)
+			}
+		})
+	}
+}
+
 // An ordinary file must keep going to mediainfo/ffprobe: counting frames reads
 // the whole file, which a library-wide scan cannot afford.
-func TestJoinedMP3Duration_LeavesOtherFilesAlone(t *testing.T) {
+func TestMiscountedMP3Duration_LeavesOtherFilesAlone(t *testing.T) {
 	ffmpegPath, _ := b4RequireFFmpeg(t)
 	dir := t.TempDir()
 	noiseMP3(t, ffmpegPath, dir, "vbr.mp3", 30, "-q:a", "6")
@@ -84,8 +106,8 @@ func TestJoinedMP3Duration_LeavesOtherFilesAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, n := range []string{"vbr.mp3", "cbr.mp3", "noheader.mp3", "text.mp3", "missing.mp3"} {
-		if _, joined, err := joinedMP3Duration(context.Background(), filepath.Join(dir, n)); joined || err != nil {
-			t.Errorf("%s: joined = %v, err = %v, want the ordinary probe", n, joined, err)
+		if _, miscounted, err := miscountedMP3Duration(context.Background(), filepath.Join(dir, n)); miscounted || err != nil {
+			t.Errorf("%s: miscounted = %v, err = %v, want the ordinary probe", n, miscounted, err)
 		}
 	}
 }
