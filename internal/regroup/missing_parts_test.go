@@ -28,6 +28,14 @@ func TestRecommend_LoosePiecesAreNotCombined(t *testing.T) {
 	}
 	chapters := originals(3000, "150.mp3", "150.mp3")
 	chapters[0].Title, chapters[1].Title = "The Long Tide - 1", "The Long Tide - 2"
+	inFolders := func(sec int, ns ...int) []ShatterBook {
+		books := originals(sec, make([]string, len(ns))...)
+		for i, n := range ns {
+			books[i].FilePath = fmt.Sprintf("%sThe Long Tide - %d/The Long Tide.mp3", dir, n)
+			books[i].OriginalName, books[i].Title = "150.mp3", "The Long Tide"
+		}
+		return books
+	}
 	unknown := originals(1000, "", "", "", "", "", "")
 	unknown[5].DurationSec = 0
 
@@ -50,6 +58,9 @@ func TestRecommend_LoosePiecesAreNotCombined(t *testing.T) {
 		{"one length unknown", unknown, ActionCombine},
 		{"one file under two names", originals(3000, "Tide.mp3", "Tide.mp3"), ActionVersionGroup},
 		{"two chapters that had one file name", chapters, ActionCombine},
+		{"every chapter in its own folder", inFolders(3000, 1, 2, 3), ActionCombine},
+		{"two chapter folders of a longer book", inFolders(3000, 10, 109), ActionInsufficientEvidence},
+		{"the first chapter folders are missing", inFolders(3000, 3, 4, 5), ActionInsufficientEvidence},
 		{"one track twice", originals(3000, "Tide a.mp3", "Tide a.mp3", "Tide b.mp3"), ActionInsufficientEvidence},
 	}
 	for _, tc := range cases {

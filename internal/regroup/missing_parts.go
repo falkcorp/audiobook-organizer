@@ -4,6 +4,7 @@
 package regroup
 
 import (
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -26,15 +27,16 @@ func ownNumber(b ShatterBook) (part, total int, ok bool) {
 	return n, 0, ok
 }
 
-// titleNumber is ownNumber from the titles alone. They come first: in folders with one
-// chapter each, every file can have had the same name.
+// titleNumber is ownNumber from the titles and the file's own folder ("Bear Head - 12").
+// They come first: in folders with one chapter each, every file can have had the same
+// name.
 func titleNumber(b ShatterBook) (part, total int, ok bool) {
 	for _, name := range []string{b.TagTitle, b.Title} {
 		if p, ok := numbered(name); ok {
 			return p.part, p.total, true
 		}
 	}
-	for _, name := range []string{b.TagTitle, b.Title} {
+	for _, name := range []string{b.TagTitle, b.Title, filepath.Base(filepath.Dir(b.FilePath))} {
 		if m := titlePartRe.FindStringSubmatch(strings.TrimSpace(name)); m != nil {
 			n, _ := strconv.Atoi(m[1])
 			return n, 0, true
@@ -126,11 +128,11 @@ func estimatedTotalSec(ev RecommendationEvidence, members []memberInfo) int {
 // same name before they were renamed, and the same length to the second. It returns the
 // first file that has one, and how many files are second copies. Tracks of a disc set
 // share names ("01.mp3" on each disc), and so do chapters with a folder each, so files
-// of another disc or with another number in their title are not copies. A name shared by many files of one length says nothing (maxAlike).
+// of another disc or with another number in their title or folder are not copies. A name shared by many files of one length says nothing (maxAlike).
 func sameFileTwice(members []memberInfo) (a ShatterBook, copies int) {
 	type key struct {
 		disc int
-		part int // the number in the title, -1 when there is none
+		part int // titleNumber, -1 when there is none
 		name string
 		sec  int
 	}
