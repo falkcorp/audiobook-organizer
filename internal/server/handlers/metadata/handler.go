@@ -672,7 +672,9 @@ func (h *Handler) applyAudiobookMetadataImpl(c *gin.Context) {
 	var body struct {
 		Candidate metafetch.MetadataCandidate `json:"candidate"`
 		Fields    []string                    `json:"fields"`
-		WriteBack *bool                       `json:"write_back"`
+		// WriteBack false leaves the audio files alone (no tags, cover embed or
+		// rename); absent means true.
+		WriteBack *bool `json:"write_back"`
 		// OverrideASINConflict is the book ASIN the person confirmed applying
 		// a conflicting candidate over (the search's apply_check.book_asin).
 		// Without it, or once the book carries another ASIN, a candidate whose
@@ -759,7 +761,7 @@ func (h *Handler) applyAudiobookMetadataImpl(c *gin.Context) {
 		"book":    h.enrichBook(enrichedBook),
 		"source":  resp.Source,
 	}
-	if metafetch.AutoRenamePolicy() && !rename {
+	if metafetch.AutoRenamePolicy() && !rename && (body.WriteBack == nil || *body.WriteBack) {
 		// The library renames applied files, and this caller may not: the
 		// metadata and tags are written, the files keep their names.
 		out["rename_skipped"] = true

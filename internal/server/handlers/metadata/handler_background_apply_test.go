@@ -121,3 +121,32 @@ func TestApplyAudiobookMetadata_FileJobRunsInteractive(t *testing.T) {
 		t.Fatalf("want 200, got %d: %s", w.Code, w.Body.String())
 	}
 }
+
+// write_back=false leaves the audio files alone: no pool job, so no cover embed,
+// no rename and nothing a restart would replay as a full write, and no refusal
+// for a rename that will not run. The new cover image is still downloaded.
+func TestApplyAudiobookMetadata_WithoutWriteBackTouchesNoFiles(t *testing.T) {
+	for _, tc := range []struct{ name, cover string }{
+		{"a new cover", "https://covers.example/batman.jpg"},
+		{"no new cover", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, d := newHandler(t)
+			// A caller who may rename: the preflight and the job would both run.
+			h.SetPermissionHolds(organizerHolder)
+			d.store.EXPECT().GetBookByID("b1").Return(&database.Book{ID: "b1"}, nil)
+			d.mfs.EXPECT().ApplyMetadataCandidate("b1", mock.Anything, mock.Anything).
+				Return(&metafetch.FetchMetadataResponse{Message: "applied", Book: &database.Book{ID: "b1"}, PendingCoverURL: tc.cover}, nil)
+			if tc.cover != "" {
+				d.mfs.EXPECT().FinishApplyFileWork(mock.Anything, "b1", tc.cover, false, false, metafetch.Interactive, mock.Anything).
+					Return(nil).Once()
+			}
+
+			w := doReq(h.ApplyAudiobookMetadata, http.MethodPost, "/audiobooks/b1/apply-metadata",
+				map[string]any{"candidate": metafetch.MetadataCandidate{Title: "Hush"}, "write_back": false}, idParam("b1"))
+			if w.Code != http.StatusOK {
+				t.Fatalf("want 200, got %d: %s", w.Code, w.Body.String())
+			}
+		})
+	}
+}
