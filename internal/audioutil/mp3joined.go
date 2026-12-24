@@ -126,12 +126,12 @@ func id3v2Size(h []byte) int {
 	return n
 }
 
-// miscountedMP3Duration measures filePath when its length header describes
+// MiscountedMP3Duration measures filePath when its length header describes
 // clearly more or less audio than it holds: several MP3s joined end to end, or a
 // piece of a longer one. miscounted is false, with a nil error, for every other file, including one that
 // cannot be opened: the ordinary probe then reports that in its own words. An
 // error with miscounted true means the file could not be measured; the caller must not fall back to a reader known to be wrong about it.
-func miscountedMP3Duration(ctx context.Context, filePath string) (secs float64, miscounted bool, err error) {
+func MiscountedMP3Duration(ctx context.Context, filePath string) (secs float64, miscounted bool, err error) {
 	if !strings.EqualFold(filepath.Ext(filePath), ".mp3") {
 		return 0, false, nil
 	}

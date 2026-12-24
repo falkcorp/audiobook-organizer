@@ -5,6 +5,7 @@ package fingerprint
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
@@ -13,6 +14,8 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+
+	"github.com/falkcorp/audiobook-organizer/internal/audioutil"
 )
 
 // ErrFingerprintTooShort is returned when fpcalc decoded a file but the
@@ -107,9 +110,17 @@ func FileFingerprintLength(path string, lengthSec int) (*WholeFile, error) {
 		binary.LittleEndian.PutUint32(raw[i*4:], f)
 	}
 
+	// fpcalc repeats an MP3's length header, also one that is not about this
+	// file (audioutil.MiscountedMP3Duration). A file that cannot be counted keeps
+	// fpcalc's answer: the print itself is good.
+	durationSec := r.Duration
+	if secs, miscounted, err := audioutil.MiscountedMP3Duration(context.Background(), path); miscounted && err == nil {
+		durationSec = secs
+	}
+
 	return &WholeFile{
 		Raw:               raw,
-		DurationSec:       r.Duration,
+		DurationSec:       durationSec,
 		AnalysisLengthSec: lengthSec,
 	}, nil
 }

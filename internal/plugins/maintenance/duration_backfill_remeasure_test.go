@@ -6,6 +6,7 @@ package maintenance
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -93,6 +94,39 @@ func TestDurationRemeasure_ADisagreeingFingerprintLeavesTheRow(t *testing.T) {
 	require.Equal(t, 1, res.unresolved, "the book's total must be withheld")
 	require.Empty(t, res.changedBFs)
 	require.False(t, res.wouldChange)
+}
+
+// When the file's own length header is wrong, the fingerprint's length is that
+// header's: the frame count wins and corrects both.
+func TestDurationRemeasure_AFrameCountCorrectsTheFingerprintsLength(t *testing.T) {
+	orig := countMP3
+	t.Cleanup(func() { countMP3 = orig })
+	countMP3 = func(context.Context, string) (float64, bool, error) { return 200.2, true, nil }
+
+	for _, stored := range []int{100, 200} { // 200: only the fingerprint's length is wrong
+		store, book, _ := remeasureBook(t, 2000)
+		files, err := store.GetBookFiles("b1")
+		require.NoError(t, err)
+		files[0].Duration = database.Secs(stored)
+		store.GetBookFilesFunc = func(string) ([]database.BookFile, error) { return files, nil }
+
+		res := processBookForReextractOpts(t.Context(), store, book, durationBookOpts{remeasure: true}, &readWarnLimiter{})
+		require.Zero(t, res.fingerprintDisagrees)
+		require.Zero(t, res.unresolved)
+		require.Equal(t, 200, res.newDur)
+		rows, fresh := durationRowsUnderLock(store, "b1", res.changedBFs, res.countedBFs)
+		require.True(t, fresh)
+		require.Len(t, rows, 1)
+		sec, _ := rows[0].DurationSec()
+		require.Equal(t, 200, sec)
+		require.InDelta(t, 200, rows[0].AcoustIDFingerprintDurationSec, 0.01)
+	}
+
+	// A count that failed proves nothing about the header.
+	countMP3 = func(context.Context, string) (float64, bool, error) { return 0, true, errors.New("read") }
+	store, book, _ := remeasureBook(t, 2000)
+	res := processBookForReextractOpts(t.Context(), store, book, durationBookOpts{remeasure: true}, &readWarnLimiter{})
+	require.Equal(t, 1, res.fingerprintDisagrees)
 }
 
 // A row storing another file's size must not turn a right length into

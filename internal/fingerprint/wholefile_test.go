@@ -4,7 +4,11 @@
 package fingerprint
 
 import (
+	"bytes"
 	"encoding/binary"
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -299,5 +303,42 @@ func TestFileFingerprintLength_FpcalcMissing(t *testing.T) {
 	// ErrNotAvailable. Either is acceptable here.
 	if err != ErrNotAvailable && !strings.Contains(err.Error(), "fpcalc") {
 		t.Fatalf("unexpected error type: %v", err)
+	}
+}
+
+// fpcalc repeats an MP3's length header. A header left from a longer recording
+// must not become the fingerprint's length.
+func TestFileFingerprintLength_WrongMP3HeaderIsCounted(t *testing.T) {
+	const frames = 1000 // MPEG-2, 40 kbit/s, 16 kHz: 180 bytes and 36 ms each
+	frame := make([]byte, 180)
+	copy(frame, []byte{0xFF, 0xF3, 0x58, 0x64})
+	info := bytes.Clone(frame)
+	copy(info[21:], "Info")
+	binary.BigEndian.PutUint32(info[25:], 3)
+	binary.BigEndian.PutUint32(info[29:], 558_345)
+	binary.BigEndian.PutUint32(info[33:], 100_502_280)
+	dir := t.TempDir()
+	mp3 := filepath.Join(dir, "piece.mp3")
+	if err := os.WriteFile(mp3, append(info, bytes.Repeat(frame, frames)...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fp, err := EncodeCompressedFingerprint(make([]byte, 4*2*MinUsefulFingerprintFrames))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(dir, "fpcalc")
+	script := fmt.Sprintf("#!/bin/sh\necho '{\"duration\": 20100.4, \"fingerprint\": \"%s\"}'\n", fp)
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	prev := SetResolvedFpcalcPath(bin)
+	t.Cleanup(func() { SetResolvedFpcalcPath(prev) })
+
+	wf, err := FileFingerprintLength(mp3, DefaultAnalysisLengthSec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := frames * 0.036; wf.DurationSec < want-0.01 || wf.DurationSec > want+0.01 {
+		t.Fatalf("duration = %.3f, want %.3f", wf.DurationSec, want)
 	}
 }

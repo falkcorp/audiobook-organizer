@@ -106,7 +106,7 @@ func TestMiscountedMP3Duration_LeavesOtherFilesAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, n := range []string{"vbr.mp3", "cbr.mp3", "noheader.mp3", "text.mp3", "missing.mp3"} {
-		if _, miscounted, err := miscountedMP3Duration(context.Background(), filepath.Join(dir, n)); miscounted || err != nil {
+		if _, miscounted, err := MiscountedMP3Duration(context.Background(), filepath.Join(dir, n)); miscounted || err != nil {
 			t.Errorf("%s: miscounted = %v, err = %v, want the ordinary probe", n, miscounted, err)
 		}
 	}
