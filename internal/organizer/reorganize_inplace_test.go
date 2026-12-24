@@ -264,6 +264,7 @@ func TestReOrganizeInPlace_SingleFile_RowNamesAnotherPath(t *testing.T) {
 	}{
 		{"one row, its file is gone", []database.BookFile{{ID: "bf", FilePath: gone, FileSize: int64(len(audio)), Missing: true}}, true},
 		{"one row, its file is gone, other size", []database.BookFile{{ID: "bf", FilePath: gone, FileSize: 99}}, false},
+		{"one row, its file is gone, size unknown", []database.BookFile{{ID: "bf", FilePath: gone}}, false},
 		{"one row, its file is there", []database.BookFile{{ID: "bf", FilePath: there}}, false},
 		{"two rows, one still there", []database.BookFile{{ID: "bf", FilePath: gone, Missing: true}, {ID: "bf2", FilePath: there}}, false},
 	} {
@@ -321,6 +322,19 @@ func TestReOrganizeInPlace_SingleFile_RowNamesAnotherPath(t *testing.T) {
 				t.Fatalf("a refused move wrote rows: %+v", updated)
 			}
 		})
+	}
+}
+
+func TestIsCopyNameOf(t *testing.T) {
+	const target = "/lib/A/Book.m4b"
+	for path, want := range map[string]bool{
+		"/lib/A/Book_copy1.m4b": true, "/lib/A/Book_copy12.m4b": true,
+		target: false, "/lib/A/Book_copy.m4b": false, "/lib/A/Book_copy0.m4b": false, "/lib/A/Book_copy01.m4b": false,
+		"/lib/A/Book_copy-1.m4b": false, "/lib/A/Book_copy1.mp3": false, "/lib/B/Book_copy1.m4b": false, "/lib/A/Book_copy1_copy2.m4b": false,
+	} {
+		if got := isCopyNameOf(path, target); got != want {
+			t.Errorf("isCopyNameOf(%s) = %v, want %v", path, got, want)
+		}
 	}
 }
 

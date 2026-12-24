@@ -52,6 +52,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -227,6 +228,13 @@ func (orgSvc *Service) resolveOccupiedInPlace(book *database.Book, src, target s
 		log.Debug("organize: %s vs %s: %s — suffixing", src, target, reason)
 	}
 
+	// A file that already holds one of the occupied name's _copyN names stays
+	// there. Asking for the next free one would rename it on every run, because
+	// its own name is taken by itself: _copy1 to _copy2, and back.
+	if isCopyNameOf(src, target) {
+		res.Outcome, res.FinalTarget = OutcomeSuffixed, src
+		return res, nil
+	}
 	next, err := nextAvailableTargetPath(target)
 	if err != nil {
 		return nil, fmt.Errorf("cannot move %s -> %s: destination occupied by a different file and no free _copyN name: %w", src, target, err)
@@ -234,6 +242,22 @@ func (orgSvc *Service) resolveOccupiedInPlace(book *database.Book, src, target s
 	res.Outcome = OutcomeSuffixed
 	res.FinalTarget = next
 	return res, nil
+}
+
+// isCopyNameOf reports whether path is target with a _copyN suffix, the names
+// nextAvailableTargetPath gives out.
+func isCopyNameOf(path, target string) bool {
+	ext := filepath.Ext(target)
+	n, ok := strings.CutPrefix(path, strings.TrimSuffix(target, ext)+"_copy")
+	if !ok {
+		return false
+	}
+	n, ok = strings.CutSuffix(n, ext)
+	if !ok {
+		return false
+	}
+	i, err := strconv.Atoi(n)
+	return err == nil && i > 0 && strconv.Itoa(i) == n
 }
 
 type recordingVerdict int

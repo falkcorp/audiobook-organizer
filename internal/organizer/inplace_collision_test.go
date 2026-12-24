@@ -258,6 +258,30 @@ func TestInPlace_DifferentOccupant_Suffixes(t *testing.T) {
 	}
 }
 
+// A file already kept under a _copyN name beside a different occupant stays
+// there and is stamped organized; it used to be renamed to the next free number.
+func TestInPlace_CopyNameStays(t *testing.T) {
+	svc, store, root := setupInPlace(t)
+	b := addInPlaceBook(t, store, "book-b", "Title", filepath.Join(root, "incoming", "x.mp3"), filled(2000, 0x01), nil, 0)
+	target := targetFor(t, svc, b)
+	src := filepath.Join(filepath.Dir(target), "Title_copy1.mp3")
+	b = addInPlaceBook(t, store, "book-c", "Title", src, filled(2000, 0x03), nil, 0)
+	addInPlaceBook(t, store, "book-o", "Title", target, filled(9000, 0x02), nil, 0)
+
+	landing, err := svc.OrganizeOneBook(svc.newOrganizer(), b, &noopLogger{})
+	if err != nil {
+		t.Fatalf("OrganizeOneBook: %v", err)
+	}
+	if landing.Path != src {
+		t.Fatalf("path = %s, want it to stay at %s", landing.Path, src)
+	}
+	mustContent(t, src, filled(2000, 0x03))
+	stored, err := store.GetBookByID(b.ID)
+	if err != nil || stored.FilePath != src || stored.LibraryState == nil || *stored.LibraryState != "organized" {
+		t.Fatalf("stored = %+v, err %v", stored, err)
+	}
+}
+
 // Same size, different bytes, matching fingerprints and durations: the same
 // recording with rewritten tags. Adopted like the byte-identical case.
 func TestInPlace_SameRecordingConfirmed_Adopts(t *testing.T) {

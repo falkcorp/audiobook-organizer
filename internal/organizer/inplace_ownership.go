@@ -80,12 +80,13 @@ const (
 //
 //   - A row names src, the book has no rows at all, or src is a directory:
 //     nothing to decide ("", nil).
-//   - The book's only row names a path that is gone, and its size does not
-//     contradict src: the row drifted from its file, and its id is returned so
-//     the move repoints it.
-//   - Anything else is refused with OutcomeFileRecordMismatch. Until 2026-12-24
-//     the file was moved anyway and the book marked for a rescan, which did not
-//     bring the record back: 4 books were left without audio.
+//   - The book's only row names a path that is gone, and records exactly src's
+//     size: the row drifted from its file, and its id is returned so the move
+//     repoints it.
+//   - Anything else is refused with OutcomeFileRecordMismatch: the row may name
+//     the right file and the book's path the wrong one. Until 2026-12-24 the
+//     file was moved anyway and the book marked for a rescan, which left the
+//     two disagreeing. A scan on 2026-12-21 did that to 25 books.
 func (orgSvc *Service) rowForInPlaceFile(book *database.Book, src string, srcInfo os.FileInfo, target string) (string, error) {
 	if srcInfo == nil || srcInfo.IsDir() {
 		return "", nil
@@ -102,12 +103,9 @@ func (orgSvc *Service) rowForInPlaceFile(book *database.Book, src string, srcInf
 			return "", nil
 		}
 	}
-	if len(rows) == 1 && (rows[0].FileSize == 0 || rows[0].FileSize == srcInfo.Size()) {
-		// An empty path is a row that lost its file altogether. Only a
-		// confirmed absence counts: an unreadable path may still be the audio.
-		if rows[0].FilePath == "" {
-			return rows[0].ID, nil
-		}
+	if len(rows) == 1 && rows[0].FilePath != "" && rows[0].FileSize == srcInfo.Size() {
+		// Only a confirmed absence counts: an unreadable path may still be the
+		// audio.
 		if _, statErr := os.Stat(rows[0].FilePath); errors.Is(statErr, fs.ErrNotExist) {
 			return rows[0].ID, nil
 		}

@@ -18,9 +18,16 @@ Both now process their own folders and stop.
 #### Moving a file its records do not name
 
 Renaming a single-file library book used to move the file even when none of the
-book's file records named it, which left the book without audio. Such a move is
-now refused (`file_record_mismatch`), unless the book's only record points at a
-path that is gone, in which case the record follows the file.
+book's file records named it, so nothing pointed at the file afterwards. Such a
+move is now refused (`file_record_mismatch`), unless the book's only record
+points at a path that is gone and has exactly the file's size, in which case the
+record follows the file.
+
+#### Files renamed from one `_copy` number to another
+
+A library file kept as `name_copy1` beside a different `name` was renamed to
+`name_copy2` by the next organize run, and back by the one after. It now keeps
+its name.
 
 ### Changed
 
