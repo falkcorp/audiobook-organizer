@@ -16,6 +16,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
@@ -684,45 +685,47 @@ func TestUnordered_RestartsFromZero_And_RefusesContinue(t *testing.T) {
 // the production 2 s (asserted separately): the same code path, a window the
 // run actually spans.
 func TestLedgerWriteRateBounded(t *testing.T) {
-	if defaultCommitEvery != 2*time.Second {
-		t.Fatalf("the production ledger throttle is %s, want 2s", defaultCommitEvery)
-	}
-	store := newMemLedgerStore(t)
-	job, rc, cancel := openJob(t, seq(10_000), batchOpts{size: 50, workers: 8}, func(*ops.ItemRC, int) error {
-		time.Sleep(time.Millisecond)
-		return nil
-	})
-	defer cancel()
-	const every = 500 * time.Millisecond
-	start := time.Now()
-	sum, _, err := runBatch(rc.Context(), batchConfig{opID: "op", job: job, rc: rc, store: store, commitEvery: every})
-	if err != nil || sum.Done != 10_000 {
-		t.Fatalf("run: %v %+v", err, sum)
-	}
-	elapsed := time.Since(start)
-	at := store.commitAt
-	if limit := int(elapsed/every) + 2; len(at) > limit {
-		t.Fatalf("%d commits in %s, want at most %d", len(at), elapsed, limit)
-	}
-	// The throttle guarantees the spacing of the runner's own clock reads: a
-	// commit is allowed once now-lastCommit >= every, where now is read at the
-	// start of the commit and stored as the batch's Ledger.UpdatedAt. Compare
-	// those stamps, exactly. The wall time at which the fake store is entered
-	// adds a scheduling delay after that read (up to hundreds of ms under -race
-	// on a loaded agent) that differs from commit to commit, so entry times can
-	// legitimately sit closer than the interval (475 ms seen for 500 ms).
-	batches := store.commitCopy()
-	if len(batches) != len(at) {
-		t.Fatalf("%d commit batches but %d entry stamps", len(batches), len(at))
-	}
-	for i := 1; i < len(batches)-1; i++ { // the final commit is not throttled
-		if gap := batches[i].Ledger.UpdatedAt.Sub(batches[i-1].Ledger.UpdatedAt); gap < every {
-			t.Fatalf("commits %d and %d were decided %s apart, closer than %s", i-1, i, gap, every)
+	synctest.Test(t, func(t *testing.T) {
+		if defaultCommitEvery != 2*time.Second {
+			t.Fatalf("the production ledger throttle is %s, want 2s", defaultCommitEvery)
 		}
-	}
-	if store.committerCount() != 1 {
-		t.Fatalf("%d goroutines committed the ledger, want 1", store.committerCount())
-	}
+		store := newMemLedgerStore(t)
+		job, rc, cancel := openJob(t, seq(10_000), batchOpts{size: 50, workers: 8}, func(*ops.ItemRC, int) error {
+			time.Sleep(time.Millisecond)
+			return nil
+		})
+		defer cancel()
+		const every = 500 * time.Millisecond
+		start := time.Now()
+		sum, _, err := runBatch(rc.Context(), batchConfig{opID: "op", job: job, rc: rc, store: store, commitEvery: every})
+		if err != nil || sum.Done != 10_000 {
+			t.Fatalf("run: %v %+v", err, sum)
+		}
+		elapsed := time.Since(start)
+		at := store.commitAt
+		if limit := int(elapsed/every) + 2; len(at) > limit {
+			t.Fatalf("%d commits in %s, want at most %d", len(at), elapsed, limit)
+		}
+		// The throttle guarantees the spacing of the runner's own clock reads: a
+		// commit is allowed once now-lastCommit >= every, where now is read at the
+		// start of the commit and stored as the batch's Ledger.UpdatedAt. Compare
+		// those stamps, exactly. The wall time at which the fake store is entered
+		// adds a scheduling delay after that read (up to hundreds of ms under -race
+		// on a loaded agent) that differs from commit to commit, so entry times can
+		// legitimately sit closer than the interval (475 ms seen for 500 ms).
+		batches := store.commitCopy()
+		if len(batches) != len(at) {
+			t.Fatalf("%d commit batches but %d entry stamps", len(batches), len(at))
+		}
+		for i := 1; i < len(batches)-1; i++ { // the final commit is not throttled
+			if gap := batches[i].Ledger.UpdatedAt.Sub(batches[i-1].Ledger.UpdatedAt); gap < every {
+				t.Fatalf("commits %d and %d were decided %s apart, closer than %s", i-1, i, gap, every)
+			}
+		}
+		if store.committerCount() != 1 {
+			t.Fatalf("%d goroutines committed the ledger, want 1", store.committerCount())
+		}
+	})
 }
 
 // TestOnlyLedgerGoroutineWritesLedger: with 8 workers finishing chunks as
@@ -820,109 +823,115 @@ func TestCancelBetweenItems(t *testing.T) {
 }
 
 func TestFinishRunsAfterCancel(t *testing.T) {
-	finished := make(chan ops.Summary, 1)
-	var sawCanceled atomic.Bool
-	job, rc, cancel := openJob(t, seq(100), batchOpts{size: 10, workers: 2, finish: func(rc *ops.RC, s ops.Summary) {
-		sawCanceled.Store(rc.Canceled())
-		finished <- s
-	}}, func(irc *ops.ItemRC, i int) error {
-		if i == 25 {
-			<-irc.Context().Done()
-			return irc.Context().Err()
-		}
-		return nil
-	})
-	go func() {
-		time.Sleep(50 * time.Millisecond)
-		cancel()
-	}()
-	if _, _, err := runBatch(rc.Context(), batchConfig{opID: "op", job: job, rc: rc, commitEvery: -1}); !errors.Is(err, context.Canceled) {
-		t.Fatalf("err = %v", err)
-	}
-	select {
-	case s := <-finished:
-		if !s.Canceled || !sawCanceled.Load() || s.Done >= 100 {
-			t.Fatalf("Finish after cancel: %+v canceled=%v", s, sawCanceled.Load())
-		}
-	default:
-		t.Fatal("Finish did not run after the cancel")
-	}
-}
-
-func TestPauseGateHonored(t *testing.T) {
-	globalPauseGate.Pause("test", "t")
-	defer globalPauseGate.Resume()
-	var ran atomic.Int64
-	job, rc, cancel := openJob(t, seq(20), batchOpts{size: 5, workers: 4}, func(*ops.ItemRC, int) error {
-		ran.Add(1)
-		return nil
-	})
-	defer cancel()
-	done := make(chan error, 1)
-	go func() {
-		_, _, err := runBatch(rc.Context(), batchConfig{opID: "op", job: job, rc: rc, commitEvery: -1})
-		done <- err
-	}()
-	time.Sleep(100 * time.Millisecond)
-	if ran.Load() != 0 {
-		t.Fatalf("%d items ran while operations were paused", ran.Load())
-	}
-	globalPauseGate.Resume()
-	select {
-	case err := <-done:
-		if err != nil || ran.Load() != 20 {
-			t.Fatalf("after resume: %v, ran %d", err, ran.Load())
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("the run did not continue after the pause was lifted")
-	}
-}
-
-func TestStuckWorkerMarked(t *testing.T) {
-	store := newMemLedgerStore(t)
-	release := make(chan struct{})
-	job, rc, cancel := openJob(t, seq(8), batchOpts{size: 4, workers: 2, timeout: 30 * time.Millisecond},
-		func(_ *ops.ItemRC, i int) error {
-			if i == 5 {
-				<-release // ignores its deadline: the stuck worker
+	synctest.Test(t, func(t *testing.T) {
+		finished := make(chan ops.Summary, 1)
+		var sawCanceled atomic.Bool
+		job, rc, cancel := openJob(t, seq(100), batchOpts{size: 10, workers: 2, finish: func(rc *ops.RC, s ops.Summary) {
+			sawCanceled.Store(rc.Canceled())
+			finished <- s
+		}}, func(irc *ops.ItemRC, i int) error {
+			if i == 25 {
+				<-irc.Context().Done()
+				return irc.Context().Err()
 			}
 			return nil
 		})
-	defer cancel()
-	var mu sync.Mutex
-	stuckSeen := false
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		_, _, _ = runBatch(rc.Context(), batchConfig{opID: "op", job: job, rc: rc, store: store, commitEvery: 20 * time.Millisecond,
-			afterCommit: func(_ database.Ledger, p database.ProgressSnapshot) bool {
-				for _, w := range p.Workers {
-					if w.Stuck && w.Chunk == 1 {
-						mu.Lock()
-						stuckSeen = true
-						mu.Unlock()
-					}
-				}
-				return false
-			}})
-	}()
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		mu.Lock()
-		s := stuckSeen
-		mu.Unlock()
-		if s {
-			break
+		go func() {
+			time.Sleep(50 * time.Millisecond)
+			cancel()
+		}()
+		if _, _, err := runBatch(rc.Context(), batchConfig{opID: "op", job: job, rc: rc, commitEvery: -1}); !errors.Is(err, context.Canceled) {
+			t.Fatalf("err = %v", err)
 		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	close(release)
-	<-done
-	mu.Lock()
-	defer mu.Unlock()
-	if !stuckSeen {
-		t.Fatal("a worker past its item budget was never reported stuck")
-	}
+		select {
+		case s := <-finished:
+			if !s.Canceled || !sawCanceled.Load() || s.Done >= 100 {
+				t.Fatalf("Finish after cancel: %+v canceled=%v", s, sawCanceled.Load())
+			}
+		default:
+			t.Fatal("Finish did not run after the cancel")
+		}
+	})
+}
+
+func TestPauseGateHonored(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		globalPauseGate.Pause("test", "t")
+		defer globalPauseGate.Resume()
+		var ran atomic.Int64
+		job, rc, cancel := openJob(t, seq(20), batchOpts{size: 5, workers: 4}, func(*ops.ItemRC, int) error {
+			ran.Add(1)
+			return nil
+		})
+		defer cancel()
+		done := make(chan error, 1)
+		go func() {
+			_, _, err := runBatch(rc.Context(), batchConfig{opID: "op", job: job, rc: rc, commitEvery: -1})
+			done <- err
+		}()
+		time.Sleep(100 * time.Millisecond)
+		if ran.Load() != 0 {
+			t.Fatalf("%d items ran while operations were paused", ran.Load())
+		}
+		globalPauseGate.Resume()
+		select {
+		case err := <-done:
+			if err != nil || ran.Load() != 20 {
+				t.Fatalf("after resume: %v, ran %d", err, ran.Load())
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("the run did not continue after the pause was lifted")
+		}
+	})
+}
+
+func TestStuckWorkerMarked(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store := newMemLedgerStore(t)
+		release := make(chan struct{})
+		job, rc, cancel := openJob(t, seq(8), batchOpts{size: 4, workers: 2, timeout: 30 * time.Millisecond},
+			func(_ *ops.ItemRC, i int) error {
+				if i == 5 {
+					<-release // ignores its deadline: the stuck worker
+				}
+				return nil
+			})
+		defer cancel()
+		var mu sync.Mutex
+		stuckSeen := false
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			_, _, _ = runBatch(rc.Context(), batchConfig{opID: "op", job: job, rc: rc, store: store, commitEvery: 20 * time.Millisecond,
+				afterCommit: func(_ database.Ledger, p database.ProgressSnapshot) bool {
+					for _, w := range p.Workers {
+						if w.Stuck && w.Chunk == 1 {
+							mu.Lock()
+							stuckSeen = true
+							mu.Unlock()
+						}
+					}
+					return false
+				}})
+		}()
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			mu.Lock()
+			s := stuckSeen
+			mu.Unlock()
+			if s {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		close(release)
+		<-done
+		mu.Lock()
+		defer mu.Unlock()
+		if !stuckSeen {
+			t.Fatal("a worker past its item budget was never reported stuck")
+		}
+	})
 }
 
 func TestLabelRunsInWorkerWithoutRace(t *testing.T) {
