@@ -310,11 +310,11 @@ func ExternalIDFromField(field string) (source, id string, ok bool) {
 
 // revertableBookFields maps a metadata_update field name to the Book struct
 // field the revert engine restores it into by reflection. Every value must name
-// a string, *string, *int or *time.Time field of database.Book;
-// RestoreBookField handles exactly those four shapes, and
-// TestRevertableBookFields_* hold the map to them. A *time.Time field's key
-// must be its JSON name: its values are rendered by database.RenderBookField
-// (JSON, quotes included), which looks the field up by that name.
+// a string, *string, *int, *float64 or *time.Time field of database.Book;
+// RestoreBookField handles exactly those five shapes, and
+// TestRevertableBookFields_* hold the map to them. A *time.Time or *float64
+// field's key must be its JSON name: its values are rendered by
+// database.RenderBookField, which looks the field up by that name.
 var revertableBookFields = map[string]string{
 	"title":                  "Title",
 	"narrator":               "Narrator",
@@ -352,13 +352,36 @@ var revertableBookFields = map[string]string{
 	// database.RenderBookField writes it: a quoted RFC 3339 string). The
 	// revert clears it again, so the copy falls back to its created_at.
 	"added_at": "AddedAt",
+	// Changed or emptied, with the fields above, by a given list of details
+	// (maintenance.repair-junk-titles) on a book that carries another book's
+	// match.
+	"description":                "Description",
+	"genre":                      "Genre",
+	"print_year":                 "PrintYear",
+	"audiobook_release_year":     "AudiobookReleaseYear",
+	"metadata_source":            "MetadataSource",
+	"metadata_source_hash":       "MetadataSourceHash",
+	"audible_runtime_min":        "AudibleRuntimeMin",
+	"audible_rating_overall":     "AudibleRatingOverall",
+	"audible_rating_performance": "AudibleRatingPerformance",
+	"audible_rating_story":       "AudibleRatingStory",
+	"audible_rating_count":       "AudibleRatingCount",
+	"audible_num_reviews":        "AudibleNumReviews",
+	"google_rating_average":      "GoogleRatingAverage",
+	"google_rating_count":        "GoogleRatingCount",
 }
 
 // timePtrType is *time.Time, the one pointer-to-struct shape a revertable
 // field may have. Its values are JSON (database.RenderBookField), not plain
 // text, so both directions delegate to the store's renderer and the
-// compare-and-set compares exactly what the writer journaled.
-var timePtrType = reflect.TypeFor[*time.Time]()
+// compare-and-set compares exactly what the writer journaled. A *float64 goes
+// through it too, for one decimal form on both sides.
+var (
+	timePtrType  = reflect.TypeFor[*time.Time]()
+	floatPtrType = reflect.TypeFor[*float64]()
+)
+
+func storeRendered(t reflect.Type) bool { return t == timePtrType || t == floatPtrType }
 
 // IsRevertableBookField reports whether a metadata_update row for field names
 // a Book field the revert engine can restore.
@@ -369,7 +392,8 @@ func IsRevertableBookField(field string) bool {
 
 // RestoreBookField writes a metadata_update row's OldValue back into book.
 // OldValue "" restores the field's empty state: nil for a pointer field, ""
-// for a string field. A non-empty OldValue for an *int field must be a
+// for a string field, and a pointer to "" for the description, whose nil the
+// store reads as "not loaded" and answers with the stored text. A non-empty OldValue for an *int field must be a
 // decimal integer, and for a *time.Time field a JSON time as
 // database.RenderBookField writes it; anything else is an error and book is
 // left untouched, so the row is counted Failed rather than marked reverted.
@@ -382,15 +406,18 @@ func RestoreBookField(book *database.Book, field, oldValue string) error {
 	if !f.IsValid() {
 		return fmt.Errorf("invalid struct field: %s", name)
 	}
-	if f.Type() == timePtrType {
+	if storeRendered(f.Type()) {
 		if oldValue == "" {
 			f.Set(reflect.Zero(f.Type()))
 			return nil
 		}
 		if err := database.RestoreRenderedBookField(book, field, oldValue); err != nil {
-			return fmt.Errorf("field %s: old value %q is not a time: %w", field, oldValue, err)
+			return fmt.Errorf("field %s: old value %q is not a %s: %w", field, oldValue, f.Type().Elem(), err)
 		}
 		return nil
+	}
+	if field == "description" {
+		return database.RestoreRenderedBookField(book, field, oldValue)
 	}
 	if f.Kind() == reflect.String {
 		f.SetString(oldValue)
@@ -422,8 +449,8 @@ func RestoreBookField(book *database.Book, field, oldValue string) error {
 
 // CurrentBookField renders a revertable Book field the way metadata_update rows
 // record it: a string as is, a nil pointer as "", a *string as its value, an
-// *int in decimal and a *time.Time as database.RenderBookField does (JSON,
-// quotes included). CheckBookFieldCurrent compares it with the row's values.
+// *int in decimal, and a *time.Time (JSON, quotes included) or a *float64 as
+// database.RenderBookField does. CheckBookFieldCurrent compares it with the row's values.
 func CurrentBookField(book *database.Book, field string) (string, error) {
 	name, ok := revertableBookFields[field]
 	if !ok {
@@ -433,7 +460,7 @@ func CurrentBookField(book *database.Book, field string) (string, error) {
 	if !f.IsValid() {
 		return "", fmt.Errorf("invalid struct field: %s", name)
 	}
-	if f.Type() == timePtrType {
+	if storeRendered(f.Type()) {
 		return database.RenderBookField(book, field)
 	}
 	if f.Kind() == reflect.String {

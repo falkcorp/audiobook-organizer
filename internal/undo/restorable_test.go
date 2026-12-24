@@ -82,8 +82,8 @@ func TestNotRestorableLabel(t *testing.T) {
 	}
 }
 
-// Every revertable field must name a string, *string or *int field of Book —
-// the three shapes RestoreBookField writes. A bad entry would be classified
+// Every revertable field must name a string, *string, *int, *float64 or
+// *time.Time field of Book, the shapes RestoreBookField writes. A bad entry would be classified
 // restorable but fail at revert time (the string-only writer this replaced
 // panicked on an *int: SetString on an int Value), so the preflight would
 // promise a row the revert then counts as Failed.
@@ -100,14 +100,14 @@ func TestRevertableBookFields_NameRestorableFieldsOfBook(t *testing.T) {
 		case ft.Kind() == reflect.String:
 		case ft.Kind() == reflect.Pointer && ft.Elem().Kind() == reflect.String:
 		case ft.Kind() == reflect.Pointer && ft.Elem().Kind() == reflect.Int:
-		case ft == timePtrType:
+		case storeRendered(ft):
 			// Rendered by database.RenderBookField, which finds the field by
 			// its JSON name: the map key must be that name.
 			if got := strings.Split(f.Tag.Get("json"), ",")[0]; got != field {
-				t.Errorf("%s -> %s: a *time.Time field must be keyed by its JSON name %q", field, name, got)
+				t.Errorf("%s -> %s: a %s field must be keyed by its JSON name %q", field, name, ft, got)
 			}
 		default:
-			t.Errorf("%s -> %s: type %s, want string, *string, *int or *time.Time", field, name, ft)
+			t.Errorf("%s -> %s: type %s, want string, *string, *int, *float64 or *time.Time", field, name, ft)
 		}
 	}
 }
@@ -122,10 +122,13 @@ func TestRestoreBookField_RoundTripsEveryMappedField(t *testing.T) {
 		if f.Kind() == reflect.Pointer && f.Type().Elem().Kind() == reflect.Int {
 			old = "42"
 		}
-		if f.Type() == timePtrType {
-			// The quoted JSON time database.RenderBookField writes, checked
-			// below through the same renderer.
+		if storeRendered(f.Type()) {
+			// The quoted JSON time, or the decimal, database.RenderBookField
+			// writes, checked below through the same renderer.
 			old = `"2023-05-01T08:00:00-05:00"`
+			if f.Type() == floatPtrType {
+				old = "4.6"
+			}
 			if err := RestoreBookField(book, field, old); err != nil {
 				t.Errorf("%s: RestoreBookField(%q): %v", field, old, err)
 				continue
@@ -156,6 +159,13 @@ func TestRestoreBookField_RoundTripsEveryMappedField(t *testing.T) {
 
 		if err := RestoreBookField(book, field, ""); err != nil {
 			t.Errorf("%s: RestoreBookField(\"\"): %v", field, err)
+			continue
+		}
+		if field == "description" {
+			// nil would not empty it: the store puts the stored text back.
+			if f.IsNil() || f.Elem().String() != "" {
+				t.Errorf("description: \"\" restored as %v, want a pointer to \"\"", f.Interface())
+			}
 			continue
 		}
 		if f.Kind() == reflect.Pointer && !f.IsNil() {

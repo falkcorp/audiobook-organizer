@@ -581,7 +581,7 @@ func (f *junkTitleFixer) cachedIndexVia(st FixerStores) (*junkIndex, error) {
 // was found, skipped (fragment / possible_fragment / needs_manual /
 // user_locked / owner-manual) otherwise.
 //
-// With titles or chapters in its params (junkTitleParams) it plans those books
+// With titles, chapters or details in its params (junkTitleParams) it plans those books
 // only.
 func (f *junkTitleFixer) Plan(ctx context.Context, raw json.RawMessage, rep repairs.Reporter) ([]repairs.Row, error) {
 	given, err := parseJunkTitleParams(raw)
@@ -592,6 +592,11 @@ func (f *junkTitleFixer) Plan(ctx context.Context, raw json.RawMessage, rep repa
 		return nil, cerr
 	} else if len(chapters) > 0 {
 		return f.planGivenChapters(ctx, chapters)
+	}
+	if details, derr := parseGivenDetails(raw); derr != nil {
+		return nil, derr
+	} else if len(details) > 0 {
+		return f.planGivenDetails(ctx, details)
 	}
 	if len(given) > 0 {
 		return f.planGiven(ctx, given)
@@ -705,6 +710,16 @@ func (f *junkTitleFixer) Replan(ctx context.Context, raw json.RawMessage, planne
 		}
 		return repairs.Row{}, fmt.Errorf("%s: book %s is not in the plan's chapters", junkTitlesFixerID, planned.RowID)
 	}
+	if details, derr := parseGivenDetails(raw); derr != nil {
+		return repairs.Row{}, derr
+	} else if len(details) > 0 {
+		for _, g := range details {
+			if g.BookID == planned.RowID {
+				return f.evaluateGivenDetails(st, g)
+			}
+		}
+		return repairs.Row{}, fmt.Errorf("%s: book %s is not in the plan's details", junkTitlesFixerID, planned.RowID)
+	}
 	if len(given) > 0 {
 		for _, g := range given {
 			if g.BookID == planned.RowID {
@@ -750,13 +765,16 @@ type junkDecision struct {
 	// chapters is set only for a given list of file titles; the book's own
 	// title is then not written.
 	chapters []givenChapter
+	// details is set only for a given list of field changes.
+	details *givenDetailsWrite
 }
 
 // Writes implements repairs.Fixer: JournalStep (operations) and LockFields (field_states, and the
 // pre-migration preference blob it deletes: user_state), and CreateSeries (series) for a given title
-// that names a new one, and SetFileTitle (book_files) for given chapter names.
+// that names a new one, SetFileTitle (book_files) for given chapter names, and ModifyBookAndCredits
+// (authors) for given details that empty the narrator.
 func (f *junkTitleFixer) Writes() []ops.Resource {
-	return []ops.Resource{ops.ResSeries, ops.ResBookFiles, ops.ResFieldStates, ops.ResUserState, ops.ResOperations}
+	return []ops.Resource{ops.ResAuthors, ops.ResSeries, ops.ResBookFiles, ops.ResFieldStates, ops.ResUserState, ops.ResOperations}
 }
 
 // Apply writes the title, and only the title, while it is still the junk one
@@ -770,6 +788,9 @@ func (f *junkTitleFixer) Apply(ctx context.Context, w *repairs.Writer, fresh rep
 		return applyGivenChapters(w, d)
 	}
 	store := f.p.fixerStores(ctx).OpsStore()
+	if d.details != nil {
+		return applyGivenDetails(w, store, d)
+	}
 	if d.series != nil {
 		return f.applyGiven(w, store, d)
 	}
