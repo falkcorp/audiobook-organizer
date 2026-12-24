@@ -614,6 +614,7 @@ func appendScannedFilesToOwner(ctx context.Context, ownerID string, files []stri
 		present = append(present, statErr == nil)
 	}
 	applyTagPositionsIfTrusted(bfs, placements, ownerID, scanLog)
+	placeOnDiscFolders(bfs, placements, existing)
 	collides := false
 	for _, bf := range bfs {
 		if taken[slot{bf.DiscNumber, bf.TrackNumber}] {

@@ -120,6 +120,9 @@ const (
 	// ruleTimeRanges: a splitting tool's pieces whose names carry their place
 	// in one recording are one book (timeRangeBooks).
 	ruleTimeRanges
+	// ruleDiscFolders: sibling disc folders ("CD 1", "CD 2") are one book
+	// (joinDiscFolders).
+	ruleDiscFolders
 )
 
 // bookLengthSec is how long a file may be and still be a chapter of a

@@ -95,8 +95,9 @@ func IsChapterFolderFile(fp string) (parent, prefix string, ok bool) {
 }
 
 // discFolderRe matches a disc folder name: "CD1", "Disc 2", "Disk_03",
-// "My Book - CD 2". The rest before the marker is kept by DiscFolder.
-var discFolderRe = regexp.MustCompile(`(?i)^(.*?)[\s\-–_.(\[]*\b(?:cd|disc|disk)[\s_\-.]*(\d{1,3})[)\]]?\s*$`)
+// "My Book - CD 2", "Disc 1 of 3". The rest before the marker is kept by
+// DiscFolder.
+var discFolderRe = regexp.MustCompile(`(?i)^(.*?)[\s\-–_.(\[]*\b(?:cd|disc|disk)[\s_\-.]*(\d{1,3})(?:\s*of\s*\d{1,3})?[)\]]?\s*$`)
 
 // DiscFolder reports whether a folder name is a disc folder of a multi-disc
 // set ("CD1", "Disc 2", "My Book - Disc 3"): the disc number and the name
@@ -111,6 +112,42 @@ func DiscFolder(name string) (rest string, disc int, ok bool) {
 		return "", 0, false
 	}
 	return strings.Trim(m[1], " -–_.([)]"), n, true
+}
+
+// partFolderRe matches a folder named "Part N" and nothing else. "The Tower
+// Part 2" is a volume title, so a part marker after a name is not one.
+var partFolderRe = regexp.MustCompile(`(?i)^\s*(?:part|pt)[\s_\-.]*(\d{1,3})(?:\s*of\s*\d{1,3})?\s*$`)
+
+// PieceFolder reports whether a folder name is one piece of a book cut into
+// sibling folders: a disc folder (DiscFolder) or a bare "Part N". It returns
+// the piece's number and the name around the marker ("" for a bare one).
+func PieceFolder(name string) (rest string, n int, ok bool) {
+	if rest, n, ok = DiscFolder(name); ok {
+		return rest, n, true
+	}
+	m := partFolderRe.FindStringSubmatch(name)
+	if m == nil {
+		return "", 0, false
+	}
+	n, err := strconv.Atoi(m[1])
+	return "", n, err == nil && n > 0
+}
+
+// PieceWorkFolder returns the folder naming the work that the piece folder dir
+// belongs to: its parent ("Dune/CD 1", "Dune/Dune - CD 1"), or the path its own
+// name gives without the marker when the parent is named otherwise ("Frank
+// Herbert/Dune CD1" is ".../Frank Herbert/Dune", which need not exist). ok is
+// false when dir is not a piece folder.
+func PieceWorkFolder(dir string) (work string, ok bool) {
+	rest, _, ok := PieceFolder(filepath.Base(dir))
+	if !ok {
+		return "", false
+	}
+	parent := filepath.Dir(dir)
+	if rest == "" || PrefixInParent(parent, rest) {
+		return parent, true
+	}
+	return filepath.Join(parent, rest), true
 }
 
 // DiscFolderSiblings reports whether a and b are files in two different disc
