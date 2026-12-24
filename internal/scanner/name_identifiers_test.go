@@ -103,6 +103,37 @@ func TestSaveBookToDatabase_NameIdentifiersNeverFillCanonicalFields(t *testing.T
 		}
 	})
 
+	t.Run("a ripper's ASIN tag is evidence and replaces no ASIN", func(t *testing.T) {
+		p := write("Dark Victory", "Dark Victory.m4b")
+		scanned := func() *Book {
+			return &Book{FilePath: p, Title: "Dark Victory", Author: "Harvey Dent", FileTagASIN: "B0RIPPER01", Format: ".m4b", Duration: 100}
+		}
+		save(scanned())
+		b := read(p)
+		want := database.NameIdentifiers{ASIN: "B0RIPPER01", ASINSource: "file_tag"}
+		if b.ASIN != nil || b.NameIdentifiers == nil || *b.NameIdentifiers != want {
+			t.Fatalf("asin=%v NameIdentifiers=%+v, want none and %+v", b.ASIN, b.NameIdentifiers, want)
+		}
+		asin := "B0PERSON01"
+		b.ASIN = &asin
+		if _, err := store.UpdateBook(b.ID, b); err != nil {
+			t.Fatal(err)
+		}
+		save(scanned())
+		if got := read(p); got.ASIN == nil || *got.ASIN != asin {
+			t.Fatalf("rescan replaced the ASIN: %v", got.ASIN)
+		}
+	})
+
+	t.Run("a tag and a name that disagree name no ASIN", func(t *testing.T) {
+		p := write("Catwoman B0GOTHAM99", "Catwoman 9780000000019.m4b")
+		save(&Book{FilePath: p, Title: "Catwoman", Author: "Selina Kyle", FileTagASIN: "B0RIPPER01", Format: ".m4b", Duration: 100})
+		want := database.NameIdentifiers{ISBN13: "9780000000019", ISBNSource: "file_name"}
+		if b := read(p); b.NameIdentifiers == nil || *b.NameIdentifiers != want {
+			t.Fatalf("NameIdentifiers = %+v, want %+v", b.NameIdentifiers, want)
+		}
+	})
+
 	t.Run("no identifier in the names stores none", func(t *testing.T) {
 		p := write("Batman Year One (1986)", "Batman Year One.m4b")
 		save(&Book{FilePath: p, Title: "Batman Year One", Author: "Bruce Wayne", Format: ".m4b", Duration: 100})
@@ -133,5 +164,23 @@ func TestApplyScannerFields_NameIdentifiers(t *testing.T) {
 	applyScannerFields(dst, &database.Book{NameIdentifiers: fresh}, nil)
 	if dst.ASIN == nil || *dst.ASIN != "B0WAYNE001" || dst.NameIdentifiers != fresh {
 		t.Fatalf("overlay: asin=%v name=%+v", dst.ASIN, dst.NameIdentifiers)
+	}
+}
+
+// The scan carries a ripper's ASIN tag from the file to the book.
+func TestProcessBooksParallel_CarriesTheFileTagASIN(t *testing.T) {
+	store := withProcessBooksStore(t)
+	stubSaver(t, store)
+	ignoreMissingAudio(t)
+	p := filepath.Join(t.TempDir(), "Dark Victory.mp3")
+	if err := os.WriteFile(p, id3Frames([2]string{"TIT2", "Dark Victory"}, [2]string{"TXXX", "ASIN\x00B0RIPPER01"}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	books := []Book{{FilePath: p, Format: ".mp3"}}
+	if err := ProcessBooksParallel(context.Background(), books, 1, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if books[0].FileTagASIN != "B0RIPPER01" || books[0].ASIN != "" {
+		t.Fatalf("FileTagASIN = %q, ASIN = %q; want B0RIPPER01 and none", books[0].FileTagASIN, books[0].ASIN)
 	}
 }

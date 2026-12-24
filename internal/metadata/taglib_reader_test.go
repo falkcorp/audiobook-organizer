@@ -164,8 +164,22 @@ func TestBuildMetadataFromTaglibMap(t *testing.T) {
 				if m.ISBN10 != "0553293354" {
 					t.Errorf("ISBN10 = %q, want 0553293354", m.ISBN10)
 				}
-				if m.ASIN != "B00MW8EZJU" {
-					t.Errorf("ASIN = %q", m.ASIN)
+				if m.ASIN != "" || m.FileTagASIN != "B00MW8EZJU" {
+					t.Errorf("ASIN = %q, FileTagASIN = %q; want none and B00MW8EZJU", m.ASIN, m.FileTagASIN)
+				}
+			},
+		},
+		{
+			name: "the app's own ASIN tag is the book's ASIN",
+			tags: map[string][]string{
+				"TITLE":                    {"Book"},
+				"AUDIBLE_ASIN":             {"b00mw8ezju"},
+				"AUDIOBOOK_ORGANIZER_ASIN": {"B0WAYNE001"},
+			},
+			filePath: "/tmp/book.m4b",
+			check: func(t *testing.T, m Metadata) {
+				if m.ASIN != "B0WAYNE001" || m.FileTagASIN != "B00MW8EZJU" {
+					t.Errorf("ASIN = %q, FileTagASIN = %q", m.ASIN, m.FileTagASIN)
 				}
 			},
 		},

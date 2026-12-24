@@ -6,7 +6,8 @@ package metafetch
 // The search's IDENTIFIER STAGE (metadata PR D, 2026-11-30): before the title
 // fan-out of a book's primary search, look the book up directly by an
 // identifier it carries -- its own ISBN, or an ASIN/ISBN the scanner read out
-// of its file or folder names (Book.NameIdentifiers, internal/nameident).
+// of its file or folder names or a ripper's file tag (Book.NameIdentifiers,
+// internal/nameident).
 //
 // An identifier answer is EVIDENCE, not proof. It joins the pool through the
 // same scoring every title answer gets (mergeResults): no "Direct ASIN match"
@@ -51,13 +52,15 @@ const (
 	// book's file name / folder name.
 	SearchQuerySourceASINFileName   = "asin_file_name"
 	SearchQuerySourceASINFolderName = "asin_folder_name"
+	// SearchQuerySourceASINFileTag: an ASIN a ripper wrote into the file's tags.
+	SearchQuerySourceASINFileTag = "asin_file_tag"
 )
 
 // IsIdentifierSource reports whether s is an identifier-stage source.
 func IsIdentifierSource(s string) bool {
 	switch s {
 	case SearchQuerySourceISBN, SearchQuerySourceISBNFileName, SearchQuerySourceISBNFolderName,
-		SearchQuerySourceASINFileName, SearchQuerySourceASINFolderName:
+		SearchQuerySourceASINFileName, SearchQuerySourceASINFolderName, SearchQuerySourceASINFileTag:
 		return true
 	}
 	return false
@@ -68,6 +71,8 @@ func nameSource(kind, src string) string {
 	switch {
 	case kind == "asin" && src == nameident.SourceFileName:
 		return SearchQuerySourceASINFileName
+	case kind == "asin" && src == nameident.SourceFileTag:
+		return SearchQuerySourceASINFileTag
 	case kind == "asin":
 		return SearchQuerySourceASINFolderName
 	case src == nameident.SourceFileName:

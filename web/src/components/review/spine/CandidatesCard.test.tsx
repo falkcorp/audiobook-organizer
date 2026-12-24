@@ -607,5 +607,12 @@ describe('foundViaLabel for the identifier stage', () => {
         search_query: 'B0ARKHAM11',
       })
     ).toBe('Found via ASIN in file name (B0ARKHAM11)');
+    expect(
+      foundViaLabel({
+        ...cand('Hush', 0.9),
+        search_query_source: 'asin_file_tag',
+        search_query: 'B0RIPPER01',
+      })
+    ).toBe("Found via ASIN in the file's tags (B0RIPPER01)");
   });
 });

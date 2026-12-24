@@ -109,6 +109,7 @@ const FOUND_VIA_LABELS: Record<string, string> = {
   isbn_folder_name: 'Found via ISBN in folder name',
   asin_file_name: 'Found via ASIN in file name',
   asin_folder_name: 'Found via ASIN in folder name',
+  asin_file_tag: "Found via ASIN in the file's tags",
 };
 
 /** Identifier-stage sources: the chip also names the identifier asked. */
@@ -118,6 +119,7 @@ const IDENTIFIER_SOURCES = new Set([
   'isbn_folder_name',
   'asin_file_name',
   'asin_folder_name',
+  'asin_file_tag',
 ]);
 
 /**

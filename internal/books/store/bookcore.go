@@ -447,8 +447,8 @@ func (c *BookCore) ToBook() Book {
 
 // NameIdentifiers is what the scanner read out of a book's file and folder
 // names (Book.NameIdentifiers). Each kind is set only when every name that
-// carried one agreed; Source says where it was read ("file_name" or
-// "folder_name", internal/nameident).
+// carried one agreed; Source says where it was read ("file_name",
+// "folder_name" or, for an ASIN, a ripper's "file_tag"; internal/nameident).
 type NameIdentifiers struct {
 	ASIN       string `json:"asin,omitempty"`
 	ASINSource string `json:"asin_source,omitempty"`
