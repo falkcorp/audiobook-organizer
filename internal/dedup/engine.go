@@ -2291,10 +2291,13 @@ func identifiersConflict(a, b *database.Book) bool {
 // identifiersRuleOut reports whether a and b are different books by their identifiers,
 // for deciding if a pair is worth showing to a person. One Audible number is one
 // recording, whatever the ISBNs say: metadata sources give a recording its own ISBN or
-// the hardcover's. Merging without a person asks for more, see identifiersConflict.
+// the hardcover's. Titles naming different volumes are the exception, there the number
+// was matched to the wrong volume. Merging without a person asks for more, see
+// identifiersConflict.
 func identifiersRuleOut(a, b *database.Book) bool {
 	if a != nil && b != nil && a.ASIN != nil && b.ASIN != nil {
-		if asin := normalizeASIN(*a.ASIN); asin != "" && asin == normalizeASIN(*b.ASIN) {
+		if asin := normalizeASIN(*a.ASIN); asin != "" && asin == normalizeASIN(*b.ASIN) &&
+			!titleVolumesConflict(a.Title, b.Title) {
 			return false
 		}
 	}

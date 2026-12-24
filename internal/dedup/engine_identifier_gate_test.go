@@ -90,6 +90,27 @@ func TestUpsertExactCandidate_SameASINOutweighsISBN(t *testing.T) {
 	}
 }
 
+func TestIdentifiersRuleOut_SameASINDifferentVolumes(t *testing.T) {
+	for _, tt := range []struct {
+		a, b string
+		want bool
+	}{
+		{"Pilgrim", "Pilgrim 4", true},
+		{"Fluff", "Fluff, Book 2", true},
+		{"Fluff 2", "Fluff 3", true},
+		{"Fluff", "Fluff 1", false},
+		{"Fluff 02", "Fluff, Book 2", false},
+		{"Ancillary Justice", "Ancillary Justice (Imperial Radch, Book 3)", false},
+		{"A Memory Called Empire", "A Memory Called Empire", false},
+	} {
+		a := &database.Book{Title: tt.a, ASIN: new("B000000001"), ISBN13: new("9780000000011")}
+		b := &database.Book{Title: tt.b, ASIN: new("B000000001"), ISBN13: new("9780000000028")}
+		if got := identifiersRuleOut(a, b); got != tt.want || identifiersRuleOut(b, a) != got {
+			t.Errorf("%q vs %q: ruled out = %v, want %v", tt.a, tt.b, got, tt.want)
+		}
+	}
+}
+
 func TestUpsertExactCandidate_DropsConflictingIdentifiers(t *testing.T) {
 	engine, _, es := setupTestEngine(t)
 
