@@ -35,14 +35,15 @@ import (
 // It does not follow that it changes any CONSUMER's outcome, and mutation
 // testing showed it does not: delete the placeholder entry and both
 // internal/metadata and internal/scanner stay green, because each clears the
-// placeholder again downstream (metadata.go:733/:745, scanner.go:1713) via
-// IsPlaceholder(StripEditionSuffix(...)). Only this package's own unit tests
-// catch it.
+// placeholder again downstream (extractFromFilename in metadata,
+// extractInfoFromPath in scanner) via IsPlaceholderDecorated. Only this
+// package's own unit tests catch it.
 //
 // So the entry is defence in depth, not the load-bearing guard, and the honest
 // statement of its value is: it stops the placeholder at the earliest point, and
 // it is the guard that survives if a consumer's own clear is ever moved or
-// missed -- which has already happened once, at scanner.go:3024. Keep it; do not
+// missed -- which has already happened once, in the scanner's AI nomination
+// gate (placeholderAuthors.is). Keep it; do not
 // cite it as the thing preventing the bug.
 //
 // The map is kept anyway, as the union of both copies. It is a statement about
