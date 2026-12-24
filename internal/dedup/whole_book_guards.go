@@ -27,6 +27,7 @@
 package dedup
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -100,6 +101,26 @@ func titleNumbersConflict(a, b string) bool {
 		}
 	}
 	return false
+}
+
+var titleNumberRe = regexp.MustCompile(`(?i)(?:\b(?:book|bk|volume|vol|number|no|part|pt)\b\.?\s*)?#?\d+`)
+
+// titleVolumesConflict reports whether two titles name different volumes. On top of
+// titleNumbersConflict it catches a number on one side only, when nothing else differs:
+// "Pilgrim" vs "Pilgrim 4". A 1 is no conflict, the first volume often goes without it.
+func titleVolumesConflict(a, b string) bool {
+	na, nb := titleNumbers(a), titleNumbers(b)
+	if len(na) > 0 && len(nb) > 0 {
+		return titleNumbersConflict(a, b)
+	}
+	if one := append(na, nb...); len(one) == 0 || len(one) == 1 && one[0] == 1 {
+		return false
+	}
+	base := func(title string) string {
+		return strings.Join(strings.FieldsFunc(strings.ToLower(titleNumberRe.ReplaceAllString(title, " ")),
+			func(r rune) bool { return !unicode.IsLetter(r) }), " ")
+	}
+	return base(a) == base(b)
 }
 
 // titleIsAuthorName reports whether a title is just the author's name, the
