@@ -9,6 +9,7 @@ import (
 	"errors"
 	"log/slog"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
@@ -44,64 +45,73 @@ func requireCompletedAtT12(t *testing.T, store *fakeStore, opID, wantStatus stri
 }
 
 func TestTerminalCompletedAt_Completed(t *testing.T) {
-	ctx := t.Context()
-	store := newFakeStore()
-	bus := &t06TermBus{}
-	r := registry.New(store, slog.Default(), 1, bus)
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		store := newFakeStore()
+		bus := &t06TermBus{}
+		r := registry.New(store, slog.Default(), 1, bus)
 
-	def := makeValidDef("test.t12-completed")
-	def.Run = func(_ context.Context, _ json.RawMessage, _ registry.Reporter) error { return nil }
-	_ = r.RegisterOp(def)
-	r.Start(ctx)
+		def := makeValidDef("test.t12-completed")
+		def.Run = func(_ context.Context, _ json.RawMessage, _ registry.Reporter) error { return nil }
+		_ = r.RegisterOp(def)
+		r.Start(ctx)
+		t.Cleanup(func() { shutdownInBubble(r) })
 
-	opID, _ := r.EnqueueOp(ctx, "test.t12-completed", nil)
-	bus.waitTerminal(t, opID, 5*time.Second)
-	requireCompletedAtT12(t, store, opID, "completed")
+		opID, _ := r.EnqueueOp(ctx, "test.t12-completed", nil)
+		bus.waitTerminal(t, opID, 5*time.Second)
+		requireCompletedAtT12(t, store, opID, "completed")
+	})
 }
 
 func TestTerminalCompletedAt_Failed(t *testing.T) {
-	ctx := t.Context()
-	store := newFakeStore()
-	bus := &t06TermBus{}
-	r := registry.New(store, slog.Default(), 1, bus)
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		store := newFakeStore()
+		bus := &t06TermBus{}
+		r := registry.New(store, slog.Default(), 1, bus)
 
-	def := makeValidDef("test.t12-failed")
-	def.Run = func(_ context.Context, _ json.RawMessage, _ registry.Reporter) error {
-		return errors.New("boom")
-	}
-	_ = r.RegisterOp(def)
-	r.Start(ctx)
+		def := makeValidDef("test.t12-failed")
+		def.Run = func(_ context.Context, _ json.RawMessage, _ registry.Reporter) error {
+			return errors.New("boom")
+		}
+		_ = r.RegisterOp(def)
+		r.Start(ctx)
+		t.Cleanup(func() { shutdownInBubble(r) })
 
-	opID, _ := r.EnqueueOp(ctx, "test.t12-failed", nil)
-	bus.waitTerminal(t, opID, 5*time.Second)
-	requireCompletedAtT12(t, store, opID, "failed")
+		opID, _ := r.EnqueueOp(ctx, "test.t12-failed", nil)
+		bus.waitTerminal(t, opID, 5*time.Second)
+		requireCompletedAtT12(t, store, opID, "failed")
+	})
 }
 
 func TestTerminalCompletedAt_CanceledWhileRunning(t *testing.T) {
-	ctx := t.Context()
-	store := newFakeStore()
-	bus := &t06TermBus{}
-	r := registry.New(store, slog.Default(), 1, bus)
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		store := newFakeStore()
+		bus := &t06TermBus{}
+		r := registry.New(store, slog.Default(), 1, bus)
 
-	started := make(chan struct{})
-	def := makeValidDef("test.t12-canceled-running")
-	def.Run = func(runCtx context.Context, _ json.RawMessage, _ registry.Reporter) error {
-		close(started)
-		<-runCtx.Done()
-		return runCtx.Err()
-	}
-	_ = r.RegisterOp(def)
-	r.Start(ctx)
+		started := make(chan struct{})
+		def := makeValidDef("test.t12-canceled-running")
+		def.Run = func(runCtx context.Context, _ json.RawMessage, _ registry.Reporter) error {
+			close(started)
+			<-runCtx.Done()
+			return runCtx.Err()
+		}
+		_ = r.RegisterOp(def)
+		r.Start(ctx)
+		t.Cleanup(func() { shutdownInBubble(r) })
 
-	opID, _ := r.EnqueueOp(ctx, "test.t12-canceled-running", nil)
-	select {
-	case <-started:
-	case <-time.After(5 * time.Second):
-		t.Fatal("op did not start")
-	}
-	_ = r.Cancel(opID)
-	bus.waitTerminal(t, opID, 5*time.Second)
-	requireCompletedAtT12(t, store, opID, "canceled")
+		opID, _ := r.EnqueueOp(ctx, "test.t12-canceled-running", nil)
+		select {
+		case <-started:
+		case <-time.After(5 * time.Second):
+			t.Fatal("op did not start")
+		}
+		_ = r.Cancel(opID)
+		bus.waitTerminal(t, opID, 5*time.Second)
+		requireCompletedAtT12(t, store, opID, "canceled")
+	})
 }
 
 // TestTerminalCompletedAt_CanceledWhileQueued is the path behind the 73-day
@@ -110,21 +120,23 @@ func TestTerminalCompletedAt_CanceledWhileRunning(t *testing.T) {
 // SetOperationV2StatusIfQueued, which took none), so the stamp has to come
 // from the store. The fakeStore mirrors PebbleStore there.
 func TestTerminalCompletedAt_CanceledWhileQueued(t *testing.T) {
-	store := newFakeStore()
-	bus := &t06TermBus{}
-	r := registry.New(store, slog.Default(), 1, bus)
+	synctest.Test(t, func(t *testing.T) {
+		store := newFakeStore()
+		bus := &t06TermBus{}
+		r := registry.New(store, slog.Default(), 1, bus)
 
-	_ = r.RegisterOp(makeValidDef("test.t12-canceled-queued"))
-	// Not started: the op stays queued and is never dispatched.
-	opID, err := r.EnqueueOp(context.Background(), "test.t12-canceled-queued", nil)
-	if err != nil {
-		t.Fatalf("EnqueueOp: %v", err)
-	}
-	if err := r.Cancel(opID); err != nil {
-		t.Fatalf("Cancel: %v", err)
-	}
-	bus.waitTerminal(t, opID, 2*time.Second)
-	requireCompletedAtT12(t, store, opID, "canceled")
+		_ = r.RegisterOp(makeValidDef("test.t12-canceled-queued"))
+		// Not started: the op stays queued and is never dispatched.
+		opID, err := r.EnqueueOp(context.Background(), "test.t12-canceled-queued", nil)
+		if err != nil {
+			t.Fatalf("EnqueueOp: %v", err)
+		}
+		if err := r.Cancel(opID); err != nil {
+			t.Fatalf("Cancel: %v", err)
+		}
+		bus.waitTerminal(t, opID, 2*time.Second)
+		requireCompletedAtT12(t, store, opID, "canceled")
+	})
 }
 
 // TestTerminalCompletedAt_Abandoned covers the abandonment path: a run that
@@ -132,47 +144,50 @@ func TestTerminalCompletedAt_CanceledWhileQueued(t *testing.T) {
 // written "canceled" however slowly the Run unwinds. Since 05-PR4 that write
 // (and op.terminal) happens when the goroutine returns, not at abandonment.
 func TestTerminalCompletedAt_Abandoned(t *testing.T) {
-	ctx := t.Context()
-	store := newFakeStore()
-	bus := &t06TermBus{}
-	r := registry.NewWithOptions(store, slog.Default(), 2, registry.Options{
-		WatchdogInterval: 30 * time.Second,
-		AbandonedCap:     10,
-		AbandonGrace:     100 * time.Millisecond,
-		Bus:              bus,
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		store := newFakeStore()
+		bus := &t06TermBus{}
+		r := registry.NewWithOptions(store, slog.Default(), 2, registry.Options{
+			WatchdogInterval: 30 * time.Second,
+			AbandonedCap:     10,
+			AbandonGrace:     100 * time.Millisecond,
+			Bus:              bus,
+		})
+
+		release := make(chan struct{})
+		started := make(chan struct{})
+		def := makeValidDef("test.t12-dropped")
+		def.Run = func(_ context.Context, _ json.RawMessage, _ registry.Reporter) error {
+			close(started)
+			<-release // ignore ctx: forces the abandonment path
+			return nil
+		}
+		_ = r.RegisterOp(def)
+		r.Start(ctx)
+		t.Cleanup(func() { shutdownInBubble(r) })
+
+		opID, _ := r.EnqueueOp(ctx, "test.t12-dropped", nil)
+		select {
+		case <-started:
+		case <-time.After(5 * time.Second):
+			t.Fatal("op did not start")
+		}
+		_ = r.Cancel(opID)
+		deadline := time.Now().Add(5 * time.Second)
+		for r.ZombieCount() == 0 && time.Now().Before(deadline) {
+			time.Sleep(5 * time.Millisecond)
+		}
+		if r.ZombieCount() != 1 {
+			close(release)
+			t.Fatal("the run never became a zombie")
+		}
+		if got := store.statusOf(opID); got != "running" {
+			close(release)
+			t.Fatalf("status while the goroutine lives = %q, want running", got)
+		}
+		close(release)
+		bus.waitTerminal(t, opID, 5*time.Second)
+		requireCompletedAtT12(t, store, opID, "canceled")
 	})
-
-	release := make(chan struct{})
-	started := make(chan struct{})
-	def := makeValidDef("test.t12-dropped")
-	def.Run = func(_ context.Context, _ json.RawMessage, _ registry.Reporter) error {
-		close(started)
-		<-release // ignore ctx: forces the abandonment path
-		return nil
-	}
-	_ = r.RegisterOp(def)
-	r.Start(ctx)
-
-	opID, _ := r.EnqueueOp(ctx, "test.t12-dropped", nil)
-	select {
-	case <-started:
-	case <-time.After(5 * time.Second):
-		t.Fatal("op did not start")
-	}
-	_ = r.Cancel(opID)
-	deadline := time.Now().Add(5 * time.Second)
-	for r.ZombieCount() == 0 && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond)
-	}
-	if r.ZombieCount() != 1 {
-		close(release)
-		t.Fatal("the run never became a zombie")
-	}
-	if got := store.statusOf(opID); got != "running" {
-		close(release)
-		t.Fatalf("status while the goroutine lives = %q, want running", got)
-	}
-	close(release)
-	bus.waitTerminal(t, opID, 5*time.Second)
-	requireCompletedAtT12(t, store, opID, "canceled")
 }
