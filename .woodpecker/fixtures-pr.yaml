@@ -45,7 +45,7 @@
 # scripts/tests/test_go_shard_matrix.py fails if the two disagree.
 
 labels:
-  platform: darwin/arm64
+  host: u1
 
 when:
   # No path filter: a run started by hand always runs.

@@ -33,6 +33,7 @@ when:
   # pull request on GitHub-hosted runners (owner: GitHub first, U0/U1 spare
   # capacity). This pipeline stays for queuing a run by hand or by API.
   - event: [manual]
+    evaluate: 'RUN_FIXTURES != "1"'
 
 clone:
   - name: clone

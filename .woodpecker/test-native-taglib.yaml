@@ -42,6 +42,7 @@ when:
   # capacity allows; there is no global one-at-a-time cap. manual stays
   # so a pipeline can still be queued through the API.
   - event: [pull_request, manual]
+    evaluate: 'RUN_FIXTURES != "1"'
 
 clone:
   - name: clone
