@@ -453,6 +453,9 @@ type SearchMetadataResponse struct {
 	Query         string              `json:"query"`
 	SourcesTried  []string            `json:"sources_tried"`
 	SourcesFailed map[string]string   `json:"sources_failed,omitempty"`
+	// SearchedSeries is the series name asked instead of the title, "" for a
+	// search by title (SearchOptions.SeriesQuestion).
+	SearchedSeries string `json:"searched_series,omitempty"`
 	// SourcesAnswered names the sources whose query ladder completed without
 	// an error, throttle or cancel (a fetch-cache hit counts). Internal: it is
 	// what cacheSearchResponse records as a provider's "nothing" answer.
@@ -649,6 +652,15 @@ type SearchOptions struct {
 	// provider, from the fetch cache's rows for the same identity, so force
 	// re-asked nobody until those rows aged out.
 	BypassFetchCache bool
+
+	// SeriesQuestion lets the search ask by series: a series typed with no
+	// title is searched as such, and a search that finds nothing is asked
+	// again by the series (searchWithSeries). The search dialog sets it. The
+	// batch paths do not: their rows are the book's own title's answers.
+	SeriesQuestion bool
+	// inSeries is the series a series question asks for, set by
+	// searchWithSeries alone.
+	inSeries string
 }
 
 // coverEmbedLog logs the embed_cover_art gate.

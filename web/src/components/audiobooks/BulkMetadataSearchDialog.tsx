@@ -41,6 +41,7 @@ import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import type { Audiobook } from '../../types';
 import type { BookFile, MetadataCandidate } from '../../services/api';
 import * as api from '../../services/api';
+import { SearchOutcomeNote, type SearchOutcome } from './SearchOutcomeNote';
 import { rankScoreOf } from './rankScore';
 import { OwnerRejectedChip } from './OwnerRejectedChip';
 import { clearUnrejected } from './ownerRejected';
@@ -125,6 +126,7 @@ export function BulkMetadataSearchDialog({
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [results, setResults] = useState<MetadataCandidate[]>([]);
   const [loading, setLoading] = useState(false);
+  const [outcome, setOutcome] = useState<SearchOutcome | null>(null);
   const [previewCover, setPreviewCover] = useState<string | null>(null);
   const [expandedCard, setExpandedCard] = useState<number | null>(null);
   // Field ticks belong to ONE candidate: ticking a field on another card
@@ -219,12 +221,26 @@ export function BulkMetadataSearchDialog({
   const alreadyAppliedCount = books.filter((b) => isAppliedReviewStatus(b.metadata_review_status)).length;
   const currentStaged = currentBook ? staged.get(currentBook.id) : undefined;
 
+  // Read through a ref: the auto-search effect runs again whenever doSearch
+  // changes, so a parent passing a new toast each render must not change it.
+  const toastRef = useRef(toast);
+  useEffect(() => {
+    toastRef.current = toast;
+  }, [toast]);
+
   // Search when the current book changes
   const doSearch = useCallback(
-    async (searchQuery: string, author?: string, narrator?: string, series?: string) => {
+    async (
+      searchQuery: string,
+      author?: string,
+      narrator?: string,
+      series?: string,
+      anyAuthor = false
+    ) => {
       if (!currentBook?.id) return;
       const session = sessionRef.current;
       setLoading(true);
+      setOutcome(null);
       setResults([]);
       setExpandedCard(null);
       setFieldSelection({ candidate: null, fields: new Set() });
@@ -234,19 +250,36 @@ export function BulkMetadataSearchDialog({
           searchQuery,
           author || undefined,
           narrator || undefined,
-          series || undefined
+          series || undefined,
+          undefined,
+          undefined,
+          anyAuthor ? { browse: true } : undefined
         );
         if (session !== sessionRef.current) return;
         setResults(resp.results || []);
-      } catch {
+        setOutcome({
+          query: searchQuery.trim(),
+          author: author || currentBook.author || '',
+          searchedSeries: resp.searched_series,
+          anyAuthor,
+        });
+      } catch (err) {
         if (session !== sessionRef.current) return;
+        toastRef.current(err instanceof Error ? err.message : 'Search failed', 'error');
         setResults([]);
       } finally {
         if (session === sessionRef.current) setLoading(false);
       }
     },
-    [currentBook?.id]
+    [currentBook?.id, currentBook?.author]
   );
+
+  // The per-book search keeps only this author's results. The browse search
+  // answers with everyone's.
+  const handleAnyAuthor = () => {
+    const title = outcome?.query || outcome?.searchedSeries || '';
+    doSearch(title, undefined, undefined, undefined, true);
+  };
 
   // Auto-search when navigating to a new book
   useEffect(() => {
@@ -906,16 +939,12 @@ export function BulkMetadataSearchDialog({
           </Box>
         )}
 
-        {!loading && results.length === 0 && (
-          <Typography
-            sx={{
-              color: 'text.secondary',
-              py: 3,
-              textAlign: 'center',
-            }}
-          >
-            No results found. Try a different query or paste an Audible ASIN.
-          </Typography>
+        {!loading && (
+          <SearchOutcomeNote
+            outcome={outcome}
+            resultCount={results.length}
+            onAnyAuthor={handleAnyAuthor}
+          />
         )}
 
         {/* Source filter + sort */}

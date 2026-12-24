@@ -4181,6 +4181,9 @@ export function asinConflictOf(err: unknown): AsinConflictRefusal | null {
 export interface SearchMetadataResponse {
   results: MetadataCandidate[];
   query: string;
+  /** The series name the server asked instead of the title: the title box was
+   *  empty, or the title found nothing. Absent for a search by title. */
+  searched_series?: string;
   sources_tried?: string[];
   sources_failed?: Record<string, string>;
   /** METADATA-CACHED-MATCHER: true when the response came from the
