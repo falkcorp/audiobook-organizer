@@ -8,6 +8,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/authorcredit"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 )
 
 // This file is the READ capabilities the wrapper forwards.
@@ -125,6 +126,19 @@ func (s *Store) GetBooksByAuthorIDWithRoleCore(authorID int) ([]database.BookCor
 }
 
 // --- the file-work reads -------------------------------------------------
+
+// GetBookPathHistory is the inner store's path history of a book; empty when it
+// has none, which the organizer reads as "no proof where this copy came from"
+// and adds no late files to it.
+func (s *Store) GetBookPathHistory(bookID string) ([]database.BookPathChange, error) {
+	h, ok := database.AsCapability[organizer.PathHistoryReader](s.innerStore)
+	if !ok {
+		return nil, nil
+	}
+	return h.GetBookPathHistory(bookID)
+}
+
+var _ organizer.PathHistoryReader = (*Store)(nil)
 
 // retired resolves the inner store's retired-row reader, or the error the
 // database helpers return for a store without it.

@@ -29,6 +29,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/writer/writertest"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
+	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 )
 
 // class is what the wrapper does with a store capability.
@@ -109,6 +110,8 @@ var capabilities = []capability{
 		sinks: []string{"BookFileByPathIncludingRetired"},
 		methods: []string{"GetAllBookFilesCoreIncludingRetired", "GetBookFileByPIDIncludingRetired", "GetBookFileByPathIncludingRetired",
 			"GetBookFilesIncludingRetired", "GetRetiredBookFiles", "GetRetiredVersionsFromBook"}},
+	{name: "organizer path history", class: forwardedRead, has: has[organizer.PathHistoryReader],
+		sinks: []string{"AsCapability[PathHistoryReader]"}, methods: []string{"GetBookPathHistory"}},
 	{name: "database.FileHashHolderLookup", class: forwardedRead, has: has[database.FileHashHolderLookup],
 		sinks: []string{"BooksHoldingFileHash"}, methods: []string{"BooksByFileHash"}},
 	// GetSeriesByID is a metafetch.Store read, promoted: DropDanglingSeriesRef
@@ -664,6 +667,7 @@ type capInner struct {
 	filesCore       []database.BookFileCore
 	versions        []database.BookVersion
 	holders         []*database.Book
+	paths           []database.BookPathChange
 }
 
 func (c *capInner) rec(m string, a ...any) { c.calls = append(c.calls, m); c.args = a }
@@ -712,6 +716,10 @@ func (c *capInner) GetBookFileByPathIncludingRetired(p string) (*database.BookFi
 	c.rec("GetBookFileByPathIncludingRetired", p)
 	return c.file, c.fail
 }
+func (c *capInner) GetBookPathHistory(id string) ([]database.BookPathChange, error) {
+	c.rec("GetBookPathHistory", id)
+	return c.paths, c.fail
+}
 func (c *capInner) BooksByFileHash(h string) ([]*database.Book, error) {
 	c.rec("BooksByFileHash", h)
 	return c.holders, c.fail
@@ -739,6 +747,7 @@ func readCalls() []readCall {
 		{"GetRetiredVersionsFromBook", func(g *metafetchgate.Store) (any, error) { return g.GetRetiredVersionsFromBook("s1") }, []any{"s1"}, func(c *capInner) any { return c.versions }},
 		{"GetBookFileByPIDIncludingRetired", func(g *metafetchgate.Store) (any, error) { return g.GetBookFileByPIDIncludingRetired("pid1") }, []any{"pid1"}, func(c *capInner) any { return c.file }},
 		{"GetBookFileByPathIncludingRetired", func(g *metafetchgate.Store) (any, error) { return g.GetBookFileByPathIncludingRetired("/lib/x.m4b") }, []any{"/lib/x.m4b"}, func(c *capInner) any { return c.file }},
+		{"GetBookPathHistory", func(g *metafetchgate.Store) (any, error) { return g.GetBookPathHistory("b1") }, []any{"b1"}, func(c *capInner) any { return c.paths }},
 		{"BooksByFileHash", func(g *metafetchgate.Store) (any, error) { return g.BooksByFileHash("h") }, []any{"h"}, func(c *capInner) any { return c.holders }},
 	}
 }
@@ -754,6 +763,7 @@ func newCapInner() *capInner {
 		filesCore: []database.BookFileCore{{ID: "f3"}},
 		versions:  []database.BookVersion{{ID: "v1"}},
 		holders:   []*database.Book{{ID: "b2"}},
+		paths:     []database.BookPathChange{{BookID: "b1", ChangeType: "organize"}},
 	}
 }
 
@@ -804,6 +814,9 @@ func TestForwardedReadsOverAStoreWithoutTheCapabilityAreAMiss(t *testing.T) {
 	books, err := g.GetBooksByAuthorIDWithRoleCore(1)
 	require.NoError(t, err)
 	require.Empty(t, books)
+	paths, err := g.GetBookPathHistory("b1")
+	require.NoError(t, err)
+	require.Empty(t, paths)
 
 	for _, rc := range readCalls() {
 		switch rc.method {
