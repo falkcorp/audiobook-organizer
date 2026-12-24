@@ -19,6 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
+	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 )
 
 // streamCurrentItemEvents opens /operations/events as token, publishes one
@@ -68,4 +69,17 @@ func TestOperationEvents_CurrentItemNamingAUserNeedsUsersManage(t *testing.T) {
 		require.Contains(t, got, ordinary, "%s", id)
 		require.NotContains(t, got, activity.WithheldUserText, "%s: nothing is withheld from the admin", id)
 	}
+}
+
+// A label that names a hidden book reaches the owner and is blank for anyone
+// else. Not parallel: it swaps the process-wide config.
+func TestOperationEvents_CurrentItemNamingAHiddenBook(t *testing.T) {
+	f := newRepairsOpAccessFixture(t)
+	_, err := f.srv.storeForWiring().CreateBook(&database.Book{ID: "stream-hidden", Title: "Zebra Diary", FilePath: "/lib/zebra/a.m4b", HiddenFromOthers: true})
+	require.NoError(t, err)
+	mgr := opsManagerToken(t, f)
+	got := streamCurrentItemEvents(t, f, mgr, f.plainScan, "reading Zebra Diary", "reading Open Book")
+	require.NotContains(t, got, "Zebra")
+	require.Contains(t, got, "reading Open Book")
+	require.Contains(t, streamCurrentItemEvents(t, f, f.admin, f.plainScan, "reading Zebra Diary"), "reading Zebra Diary")
 }
