@@ -324,6 +324,15 @@ type Request struct {
 	// library copy, their version groups and the id the organized copy will
 	// be created under (Landing.CopyID).
 	LockBooksAgainstScan bool
+	// KeepPlacedBooks leaves a book where it is when it is already organized
+	// inside RootDir, even if its metadata now names another path; it is counted
+	// as OutcomeAlreadyPlaced. A book under RootDir that was never organized
+	// still gets its first placement. Set by the post-scan auto-organize hook:
+	// a scan reads files, and renaming the library because a pattern, a title or
+	// an occupied name differs is library.organize's job. On 2026-12-21 a scan
+	// batch renamed 200 placed books, 67 of them only from one _copyN name to
+	// another.
+	KeepPlacedBooks bool
 	// RequireReadableAudio holds back a book whose audio shows a recorded file
 	// fault: a present book_file whose duration probes failed (it has failed at
 	// least once, up to the ceiling database.DeepScanMaxAttempts), or no duration
@@ -514,7 +523,7 @@ func (orgSvc *Service) PerformOrganizeStats(ctx context.Context, req *Request, l
 	}
 
 	// Filter books that need organizing
-	booksToOrganize, alreadyCorrect, heldBack := orgSvc.filterBooksNeedingOrganization(allBooks, log, filterOptions{requireReadableAudio: req.RequireReadableAudio})
+	booksToOrganize, alreadyCorrect, heldBack := orgSvc.filterBooksNeedingOrganization(allBooks, log, filterOptions{requireReadableAudio: req.RequireReadableAudio, keepPlacedBooks: req.KeepPlacedBooks})
 
 	logMsg = fmt.Sprintf("Found %d books that need organizing, %d already correct (out of %d total)",
 		len(booksToOrganize), len(alreadyCorrect), len(allBooks))
@@ -727,6 +736,7 @@ type filterHeldBack struct {
 	placeholderTitle       int // OutcomePlaceholderSkipped
 	versionGroupUnreadable int // OutcomeVersionGroupUnreadable
 	unreadableAudio        int // OutcomeUnreadableAudio
+	alreadyPlaced          int // OutcomeAlreadyPlaced
 
 	// rootDir is the library root the filter judged every book against. The run
 	// reuses it (audioRecheck) so the filter and the per-book re-check agree on
@@ -740,6 +750,7 @@ func (h filterHeldBack) counts() map[string]int {
 	for outcome, n := range map[string]int{
 		OutcomePlaceholderSkipped:     h.placeholderTitle,
 		OutcomeVersionGroupUnreadable: h.versionGroupUnreadable,
+		OutcomeAlreadyPlaced:          h.alreadyPlaced,
 		OutcomeUnreadableAudio:        h.unreadableAudio,
 	} {
 		if n > 0 {
@@ -753,6 +764,8 @@ func (h filterHeldBack) counts() map[string]int {
 type filterOptions struct {
 	// requireReadableAudio is Request.RequireReadableAudio.
 	requireReadableAudio bool
+	// keepPlacedBooks is Request.KeepPlacedBooks.
+	keepPlacedBooks bool
 }
 
 // filterBooksNeedingOrganization is FilterBooksNeedingOrganization plus the
@@ -768,6 +781,7 @@ func (orgSvc *Service) filterBooksNeedingOrganization(allBooks []database.Book, 
 	skippedPlaceholderTitle := 0
 	skippedVersionGroupUnreadable := 0
 	skippedUnreadableAudio := 0
+	skippedAlreadyPlaced := 0
 	// candidates are the books that cleared every gate but the audio gate, in
 	// order. The audio gate runs over the ones outside RootDir afterwards on a
 	// bounded pool (audioGate.evaluate), because it reads the store for every one
@@ -827,6 +841,11 @@ func (orgSvc *Service) filterBooksNeedingOrganization(allBooks []database.Book, 
 			if !needsReOrganize {
 				// Already in correct location — collect for stamping, don't log individually
 				alreadyCorrect = append(alreadyCorrect, book)
+				continue
+			}
+			if opts.keepPlacedBooks && book.LibraryState != nil && *book.LibraryState == "organized" {
+				skippedAlreadyPlaced++
+				log.Debug("Organize: %s stays at %s: this run does not move organized books", book.ID, book.FilePath)
 				continue
 			}
 			log.Info("Organize: Book in RootDir needs re-organization: %s", book.Title)
@@ -945,6 +964,7 @@ func (orgSvc *Service) filterBooksNeedingOrganization(allBooks []database.Book, 
 		placeholderTitle:       skippedPlaceholderTitle,
 		versionGroupUnreadable: skippedVersionGroupUnreadable,
 		unreadableAudio:        skippedUnreadableAudio,
+		alreadyPlaced:          skippedAlreadyPlaced,
 		rootDir:                rootDir,
 	}
 }
@@ -1234,6 +1254,13 @@ func (orgSvc *Service) reOrganizeInPlace(book *database.Book, log logger.Logger)
 		return "", nil, err
 	}
 
+	// A file the book's records do not name is not moved: nothing would point
+	// at it afterwards. driftedRow is the one record that may follow it.
+	driftedRow, err := orgSvc.rowForInPlaceFile(book, oldPath, info, targetPath)
+	if err != nil {
+		return "", nil, err
+	}
+
 	// Create parent directory for target
 	parentDir := filepath.Dir(targetPath)
 	if err := os.MkdirAll(parentDir, 0775); err != nil {
@@ -1331,6 +1358,10 @@ func (orgSvc *Service) reOrganizeInPlace(book *database.Book, log logger.Logger)
 			case !info.IsDir() && bf.FilePath == oldPath:
 				// Single-file book: the row names the file that just moved.
 				newFilePath = targetPath
+			case driftedRow != "" && bf.ID == driftedRow:
+				// The row's own path was gone and this is the book's one file.
+				newFilePath = targetPath
+				bf.Missing = false
 			case info.IsDir() && strings.HasPrefix(bf.FilePath, oldPath+string(os.PathSeparator)):
 				// Directory book: rebase each track under the new directory.
 				// The trailing separator in the prefix keeps a sibling whose
@@ -1348,12 +1379,9 @@ func (orgSvc *Service) reOrganizeInPlace(book *database.Book, log logger.Logger)
 				rescanNeeded = true
 			}
 		}
-		// A single-file book whose row was ALREADY stale before this run (its
-		// FilePath had drifted from book.FilePath, a known divergence class) has
-		// no row matching oldPath, so the loop above rewrites nothing and the
-		// file just moved out from under a row that still points elsewhere. That
-		// is the very 404 this function exists to prevent, so flag it for the
-		// next scan to self-heal rather than returning a silent success. (A
+		// rowForInPlaceFile refused a file no row names before it moved, so this
+		// is a row that changed while the file moved: flag it for the next scan
+		// rather than returning a silent success. (A
 		// directory book with no matching row is left alone: its tracks may live
 		// outside oldPath by design, and MarkNeedsRescan on every such book would
 		// be noise.)

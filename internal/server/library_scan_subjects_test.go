@@ -78,7 +78,7 @@ func TestLibraryScanKinds_UseScanSubjects(t *testing.T) {
 
 func TestLibraryScanEnqueuesEveryFolder(t *testing.T) {
 	var got []string
-	err := enqueueScanFolders([]string{"a", "b", "c", "d", "e"}, 2, func(p processParams) error {
+	err := enqueueScanFolders([]string{"a", "b", "c", "d", "e"}, 2, false, func(p processParams) error {
 		if len(p.IDs) > 2 {
 			t.Fatal("batch too large")
 		}

@@ -58,12 +58,48 @@ const scanProcessKind tasks.Kind = "books.library.scan-process"
 
 type processParams struct {
 	IDs []string `json:"ids,omitempty"`
+	// MaxFolders bounds the whole chain of batches this run starts, its own IDs
+	// included. Zero drains the queue: every batch then starts the next until
+	// nothing is waiting.
+	MaxFolders int `json:"max_folders,omitempty"`
+	// SkipOrganize keeps the auto-organize hook off for the whole chain, so its
+	// folders are read without a book being copied or moved. It does not touch
+	// the auto_organize setting.
+	SkipOrganize bool `json:"skip_organize,omitempty"`
+}
+
+func decodeProcessParams(raw json.RawMessage) (processParams, error) {
+	p, err := t7DecodeNative[processParams](scanProcessKind, raw)
+	switch {
+	case err != nil:
+		return p, err
+	case p.MaxFolders < 0:
+		return p, fmt.Errorf("%s: max_folders must not be negative", scanProcessKind)
+	case p.MaxFolders > 0 && len(p.IDs) > p.MaxFolders:
+		return p, fmt.Errorf("%s: %d ids exceed max_folders %d", scanProcessKind, len(p.IDs), p.MaxFolders)
+	}
+	return p, nil
+}
+
+// next is the params of the batch that follows p, without its IDs, and how many
+// folders it may take. ok is false when p used up the chain's limit.
+func (p processParams) next(batch int) (next processParams, limit int, ok bool) {
+	next = processParams{SkipOrganize: p.SkipOrganize}
+	if p.MaxFolders == 0 {
+		return next, batch, true
+	}
+	next.MaxFolders = p.MaxFolders - len(p.IDs)
+	return next, min(batch, next.MaxFolders), next.MaxFolders > 0
 }
 
 func processKey(raw json.RawMessage) (string, error) {
-	p, err := t7DecodeNative[processParams](scanProcessKind, raw)
+	p, err := decodeProcessParams(raw)
 	if err != nil || len(p.IDs) > 0 {
 		return "", err
+	}
+	// A bounded start must not collapse into a queued unbounded one.
+	if p.MaxFolders > 0 || p.SkipOrganize {
+		return fmt.Sprintf("oldest:max=%d:skip_organize=%t", p.MaxFolders, p.SkipOrganize), nil
 	}
 	return "oldest", nil
 }
@@ -72,7 +108,7 @@ func processKey(raw json.RawMessage) (string, error) {
 // dispatch compute the batch's subjects before its first write. Include the
 // unchanged siblings too, since a new chapter may belong to their book.
 func (s *Server) processSubjects(raw json.RawMessage) ([]entity.Ref, error) {
-	p, err := t7DecodeNative[processParams](scanProcessKind, raw)
+	p, err := decodeProcessParams(raw)
 	if err != nil {
 		return nil, err
 	}
@@ -146,7 +182,7 @@ func (s *Server) scanProcessNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sc
 		if err := t7LiveOnly(rc, scanProcessKind); err != nil {
 			return nil, err
 		}
-		p, err := t7DecodeNative[processParams](scanProcessKind, raw)
+		p, err := decodeProcessParams(raw)
 		if err != nil {
 			return nil, err
 		}
@@ -191,6 +227,9 @@ func (r scanProcessResult) RunSummary() string {
 	if f := n("files_failed"); f > 0 {
 		parts = append(parts, fmt.Sprintf("%d files failed", f))
 	}
+	if limited, _ := r["folder_limit_reached"].(bool); limited {
+		parts = append(parts, "stopped at its folder limit")
+	}
 	if left, ok := r["files_left_after"]; ok && left != nil {
 		parts = append(parts, fmt.Sprintf("%d files left in the queue", n("files_left_after")))
 	}
@@ -226,6 +265,10 @@ func (s *Server) runPending(rc *tasks.RC, p processParams, out map[string]any) (
 		return errors.New("pending scanner unavailable")
 	}
 	ctx := rc.Context()
+	if p.SkipOrganize {
+		ctx = withoutAutoOrganize(ctx)
+		out["organize_skipped"] = true
+	}
 	// The timer and boot start an empty coordinator. While a chain of batches
 	// is already draining the queue (each batch enqueues the next), another
 	// coordinator would only start a second chain racing it for the same
@@ -248,7 +291,15 @@ func (s *Server) runPending(rc *tasks.RC, p processParams, out map[string]any) (
 		point = s.scanPoint(rc)
 		point.Record(out)
 		defer func() {
-			o := taskkit.Outcome{Written: count(out, "books_saved", "folders_done"), Attempted: count(out, "files"), Failed: count(out, "files_failed"), Err: runErr, Continue: chained}
+			more := chained
+			if !more && p.MaxFolders > 0 {
+				// A bounded batch can have siblings from the same discovery,
+				// which share its restore point: only the last one releases it.
+				// An unreadable run list keeps the point.
+				active, err := s.otherScanProcessActive(context.WithoutCancel(ctx), rc.RunID())
+				more = err != nil || active
+			}
+			o := taskkit.Outcome{Written: count(out, "books_saved", "folders_done"), Attempted: count(out, "files"), Failed: count(out, "files_failed"), Err: runErr, Continue: more}
 			folders := o
 			folders.Attempted = count(out, "folders_done", "folders_failed")
 			folders.Failed = count(out, "folders_failed")
@@ -338,15 +389,21 @@ func (s *Server) runPending(rc *tasks.RC, p processParams, out map[string]any) (
 	}
 	limit := 200
 	if s.pendingBatchSize != nil {
-		limit = s.pendingBatchSize()
+		if n := s.pendingBatchSize(); n > 0 {
+			limit = n
+		}
 	}
-	ids, err := scanner.PendingIDs(ctx, db, limit, skip)
-	if err != nil || len(ids) == 0 {
-
+	next, limit, ok := p.next(limit)
+	if !ok {
+		out["folder_limit_reached"] = true
+		return nil
+	}
+	next.IDs, err = scanner.PendingIDs(ctx, db, limit, skip)
+	if err != nil || len(next.IDs) == 0 {
 		return err
 	}
 	chained = true
-	_, err = rc.Enqueue(scanProcessKind, processParams{IDs: ids}, nextBatchPriority)
+	_, err = rc.Enqueue(scanProcessKind, next, nextBatchPriority)
 	return err
 }
 

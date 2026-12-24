@@ -213,7 +213,7 @@ func TestFolderAutoScan_QueuesTheFolderAndWritesNoBooks(t *testing.T) {
 	row, err := store.GetScanPending(t.Context(), id)
 	require.NoError(t, err)
 	require.NotNil(t, row, "the folder is in the pending queue")
-	require.Equal(t, []processParams{{IDs: []string{id}}}, queued)
+	require.Equal(t, []processParams{{IDs: []string{id}, MaxFolders: 1}}, queued)
 
 	// No book row was written by the run.
 	core, err := store.GetAllBooksCore(0, 0)

@@ -68,7 +68,53 @@ const (
 	// book's files. Moving in would leave one folder holding two books, which
 	// then neither can be moved out of. See reOrganizeMultiFileInPlace.
 	OutcomeTargetDirShared = "target_dir_shared"
+	// OutcomeFileRecordMismatch: the book's path names a file that none of its
+	// book_file rows names. See rowForInPlaceFile.
+	OutcomeFileRecordMismatch = "file_record_mismatch"
 )
+
+// rowForInPlaceFile checks, before the move, that the book's records can follow
+// the single file at src. Playback resolves the bytes through the book_file
+// row, so moving a file no row names leaves a book that plays nothing, or one
+// that plays another file while this one is stranded without a record.
+//
+//   - A row names src, the book has no rows at all, or src is a directory:
+//     nothing to decide ("", nil).
+//   - The book's only row names a path that is gone, and its size does not
+//     contradict src: the row drifted from its file, and its id is returned so
+//     the move repoints it.
+//   - Anything else is refused with OutcomeFileRecordMismatch. Until 2026-12-24
+//     the file was moved anyway and the book marked for a rescan, which did not
+//     bring the record back: 4 books were left without audio.
+func (orgSvc *Service) rowForInPlaceFile(book *database.Book, src string, srcInfo os.FileInfo, target string) (string, error) {
+	if srcInfo == nil || srcInfo.IsDir() {
+		return "", nil
+	}
+	rows, err := orgSvc.db.GetBookFiles(book.ID)
+	if err != nil {
+		return "", fmt.Errorf("cannot load book_files of %s before moving %s: %w", book.ID, src, err)
+	}
+	if len(rows) == 0 {
+		return "", nil
+	}
+	for i := range rows {
+		if rows[i].FilePath == src {
+			return "", nil
+		}
+	}
+	if len(rows) == 1 && (rows[0].FileSize == 0 || rows[0].FileSize == srcInfo.Size()) {
+		// An empty path is a row that lost its file altogether. Only a
+		// confirmed absence counts: an unreadable path may still be the audio.
+		if rows[0].FilePath == "" {
+			return rows[0].ID, nil
+		}
+		if _, statErr := os.Stat(rows[0].FilePath); errors.Is(statErr, fs.ErrNotExist) {
+			return rows[0].ID, nil
+		}
+	}
+	return "", &DestinationConflictError{Category: OutcomeFileRecordMismatch, Source: src, Target: target,
+		Reason: "none of the book's file records names this file, so the book would lose track of it; repair the record first"}
+}
 
 // refuseUnsafeInPlaceMove returns a *DestinationConflictError when moving src
 // to target would damage something the move does not own, and nil when the

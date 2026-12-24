@@ -1704,6 +1704,19 @@ func (s *Server) markDuplicatesFlaggedDirty(reason string) {
 // many times inside a single scan and must never take its own.
 func scanAutoOrganizeEnabled() bool { return config.AppConfig.AutoOrganize }
 
+type skipAutoOrganizeKey struct{}
+
+// withoutAutoOrganize marks a scan run whose books the hook below leaves where
+// they are (processParams.SkipOrganize).
+func withoutAutoOrganize(ctx context.Context) context.Context {
+	return context.WithValue(ctx, skipAutoOrganizeKey{}, true)
+}
+
+func autoOrganizeSkipped(ctx context.Context) bool {
+	skip, _ := ctx.Value(skipAutoOrganizeKey{}).(bool)
+	return skip
+}
+
 // scannedBookRow is the library row of a scanned book, nil when it has none. A
 // book of several files is stored under its folder once it has file rows, but
 // the scan hands an unchanged one over under its first file, where no book is
@@ -1732,6 +1745,10 @@ var autoOrganizeBackfillLockWait = 90 * time.Second
 
 func (server *Server) autoOrganizeScannedBooks(ctx context.Context, books []scanner.Book, l logger.Logger) {
 	if len(books) == 0 {
+		return
+	}
+	if autoOrganizeSkipped(ctx) {
+		l.Info("Auto-organize skipped for %d scanned books: this run was started with skip_organize", len(books))
 		return
 	}
 	if !scanAutoOrganizeEnabled() || libroot.Dir() == "" {
@@ -1875,7 +1892,7 @@ func (server *Server) autoOrganizeScannedBooks(ctx context.Context, books []scan
 	// the book is held. A book another run holds is skipped for the next
 	// organize, as library.organize skips it.
 	stats, err := server.organizeService.PerformOrganizeStats(ctx,
-		&organizer.Request{BookIDs: ids, OperationID: maintenanceplugin.OpIDFromContext(ctx), RequireReadableAudio: true, LockBooksAgainstScan: true}, l)
+		&organizer.Request{BookIDs: ids, OperationID: maintenanceplugin.OpIDFromContext(ctx), RequireReadableAudio: true, KeepPlacedBooks: true, LockBooksAgainstScan: true}, l)
 	if stats != nil {
 		// Organize runs as a hook inside library.scan, so its adopt / suffix /
 		// skip counts reach the operator only through the scan op's result.

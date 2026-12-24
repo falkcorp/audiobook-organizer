@@ -79,5 +79,5 @@ func TestPendingLibraryHandlers(t *testing.T) {
 	require.Equal(t, scanProcessKind, client.kind)
 	var p processParams
 	require.NoError(t, json.Unmarshal(client.request.Params, &p))
-	require.Equal(t, []string{id}, p.IDs)
+	require.Equal(t, processParams{IDs: []string{id}, MaxFolders: 1}, p, "a retry processes its folder, not the whole queue")
 }
