@@ -9,6 +9,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -85,47 +86,49 @@ func TestEnqueueOp_StartPrecondition(t *testing.T) {
 // and its manual-retry count. A retry the precondition allows re-queues the same
 // row as usual.
 func TestRetryInterrupted_StartPrecondition(t *testing.T) {
-	store := newFakeStore()
-	var seen []registry.EnqueueOptions
-	def := makeValidDef("test.retry-gated")
-	def.ResumePolicy = registry.ResumeDrop
-	def.StartPrecondition = func(_ context.Context, req registry.EnqueueOptions) error {
-		seen = append(seen, req)
-		if req.ActorUserID == "" {
-			return &registry.StartRefusedError{Reason: "no account to retry this for"}
+	synctest.Test(t, func(t *testing.T) {
+		store := newFakeStore()
+		var seen []registry.EnqueueOptions
+		def := makeValidDef("test.retry-gated")
+		def.ResumePolicy = registry.ResumeDrop
+		def.StartPrecondition = func(_ context.Context, req registry.EnqueueOptions) error {
+			seen = append(seen, req)
+			if req.ActorUserID == "" {
+				return &registry.StartRefusedError{Reason: "no account to retry this for"}
+			}
+			return nil
 		}
-		return nil
-	}
-	r := startedRetryRegistry(t, store, def)
+		r := startedRetryRegistry(t, store, def)
 
-	const firstActor = "01HZBATMAN00000000000000AA"
-	actor := firstActor
-	id := "01HZINTERRUPTED000000000000"
-	if err := store.InsertOperationV2(database.OperationV2Row{
-		ID: id, DefID: def.ID, Plugin: "test", Status: "interrupted_dropped", Params: `{}`,
-		QueuedAt: time.Now().UTC(), ActorUserID: &actor,
-	}); err != nil {
-		t.Fatal(err)
-	}
+		const firstActor = "01HZBATMAN00000000000000AA"
+		actor := firstActor
+		id := "01HZINTERRUPTED000000000000"
+		if err := store.InsertOperationV2(database.OperationV2Row{
+			ID: id, DefID: def.ID, Plugin: "test", Status: "interrupted_dropped", Params: `{}`,
+			QueuedAt: time.Now().UTC(), ActorUserID: &actor,
+		}); err != nil {
+			t.Fatal(err)
+		}
 
-	err := r.RetryInterrupted(t.Context(), id, "robin")
-	var refused *registry.StartRefusedError
-	if !errors.As(err, &refused) || refused.Reason != "no account to retry this for" {
-		t.Fatalf("a retry with no account: err = %v, want a StartRefusedError with its reason", err)
-	}
-	row := rowOf(t, store, id)
-	if row.Status != "interrupted_dropped" || row.ManualRetryCount != 0 || row.ActorUserID == nil || *row.ActorUserID != firstActor {
-		t.Errorf("a refused retry changed the row: status=%q manual_retry_count=%d actor=%v", row.Status, row.ManualRetryCount, row.ActorUserID)
-	}
+		err := r.RetryInterrupted(t.Context(), id, "robin")
+		var refused *registry.StartRefusedError
+		if !errors.As(err, &refused) || refused.Reason != "no account to retry this for" {
+			t.Fatalf("a retry with no account: err = %v, want a StartRefusedError with its reason", err)
+		}
+		row := rowOf(t, store, id)
+		if row.Status != "interrupted_dropped" || row.ManualRetryCount != 0 || row.ActorUserID == nil || *row.ActorUserID != firstActor {
+			t.Errorf("a refused retry changed the row: status=%q manual_retry_count=%d actor=%v", row.Status, row.ManualRetryCount, row.ActorUserID)
+		}
 
-	const retrier = "01HZGORDON000000000000000A"
-	if err := r.RetryInterrupted(t.Context(), id, "gordon", registry.WithActor(retrier)); err != nil {
-		t.Fatalf("a retry by an account: %v", err)
-	}
-	if last := seen[len(seen)-1]; last.ActorUserID != retrier {
-		t.Errorf("the precondition saw actor %q, want the retrying request's %q, not the row's", last.ActorUserID, retrier)
-	}
-	waitForRetryStatus(t, store, id, "completed")
+		const retrier = "01HZGORDON000000000000000A"
+		if err := r.RetryInterrupted(t.Context(), id, "gordon", registry.WithActor(retrier)); err != nil {
+			t.Fatalf("a retry by an account: %v", err)
+		}
+		if last := seen[len(seen)-1]; last.ActorUserID != retrier {
+			t.Errorf("the precondition saw actor %q, want the retrying request's %q, not the row's", last.ActorUserID, retrier)
+		}
+		waitForRetryStatus(t, store, id, "completed")
+	})
 }
 
 // TestValidateOpDef_StartPreconditionRefusesPathsThatBypassIt: a def may not
