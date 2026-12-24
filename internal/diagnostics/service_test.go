@@ -209,7 +209,7 @@ func TestSections_HonorsCanceledContext(t *testing.T) {
 	svc := NewService(setupDiagnosticsMocks(t), nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	for b, err := range svc.eachBook(ctx) {
+	for b, err := range svc.eachBook(ctx, nil) {
 		_ = b
 		assert.ErrorIs(t, err, context.Canceled)
 	}

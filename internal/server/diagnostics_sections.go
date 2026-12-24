@@ -10,6 +10,8 @@ import (
 	coredx "github.com/falkcorp/mediacore/health/diagnostics"
 	"github.com/falkcorp/mediacore/rbac"
 
+	"github.com/falkcorp/audiobook-organizer/internal/audience"
+	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/diagnostics"
 )
@@ -92,6 +94,12 @@ func (s *Server) diagnosticsNarrowing(v coredx.Viewer, table []ExportAtom) (diag
 		return true
 	}
 	n := diagnostics.Narrowing{Options: s.diagnosticsExportOptionsFor(holds)}
+	if !holds(auth.PermUsersManage) {
+		var err error
+		if n.Options.Hidden, err = s.booksHiddenFromExports(); err != nil {
+			return diagnostics.Narrowing{}, err
+		}
+	}
 	seen := map[rbac.Permission]bool{}
 	for _, a := range s.exportNarrowedTo(holds) {
 		for _, sc := range scopes[auth.Permission(a)] {
@@ -102,4 +110,20 @@ func (s *Server) diagnosticsNarrowing(v coredx.Viewer, table []ExportAtom) (diag
 		}
 	}
 	return n, nil
+}
+
+// booksHiddenFromExports is what a bundle for anyone but the library owner
+// leaves out. It is judged for a user nothing was shared with: the bundle may be
+// downloaded by another account that holds the same permissions.
+func (s *Server) booksHiddenFromExports() (*diagnostics.HiddenBooks, error) {
+	ctx := audience.WithResolver(context.Background(), func() audience.Audience { return audience.Clean })
+	hidden, err := audiobooks.HiddenFrom(ctx, s.storeForWiring())
+	if err != nil {
+		return nil, err
+	}
+	ex, err := audiobooks.ExcludedFrom(s.storeForWiring(), audience.Clean)
+	if err != nil {
+		return nil, err
+	}
+	return &diagnostics.HiddenBooks{Has: hidden.Has, ByAuthor: ex.CountedByAuthor(), BySeries: ex.CountedBySeries()}, nil
 }

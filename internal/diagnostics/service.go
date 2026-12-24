@@ -112,12 +112,32 @@ type missingFieldEntry struct {
 	MissingFields []string `json:"missing_fields"`
 }
 
+// HiddenBooks is what a bundle leaves out of the library: the books, and how
+// many of each author's and series' counted books they are.
+type HiddenBooks struct {
+	Has                func(bookID string) bool
+	ByAuthor, BySeries map[int]int
+}
+
+func (h *HiddenBooks) has(bookID string) bool { return h != nil && h.Has(bookID) }
+
+// rest is count without the hidden books of id in by (h.ByAuthor or
+// h.BySeries), and whether anything the reader may see is left of it.
+func rest(by map[int]int, id, count int) (int, bool) {
+	less := by[id]
+	return max(count-less, 0), less == 0 || count > less
+}
+
 // ExportOptions narrows what a bundle's books sections carry to what the person
 // who asked for it may read. The bundle is built by a task after the request is
 // gone, so the reader's permissions are resolved by the caller of Sections (the
 // run's viewer) and handed in as these functions; the zero value keeps
 // everything whole.
 type ExportOptions struct {
+	// Hidden is the books the reader may not see: the library, version and
+	// missing-field files leave them out, and authors.json and series.json the
+	// authors and series only they have. nil hides none.
+	Hidden *HiddenBooks
 	// Operation sees each operation row that would go into operations.json and
 	// returns the row to write (its result and params may be blanked) and
 	// whether to include it at all. nil keeps every row whole.

@@ -107,9 +107,12 @@ func buildPreviewReport(rows []database.OperationResult, hidden audiobooks.Hidde
 // Query params: limit, offset, verdict, reason, only_refusal.
 func (s *Server) serveBulkApplyPreviewReport(c *gin.Context, view tasks.RunView) {
 	ctx := c.Request.Context()
-	hidden, err := audiobooks.HiddenFrom(ctx, s.Ops())
-	if err != nil {
-		httputil.InternalError(c, "failed to read which books are hidden", err)
+	hidden, ok := s.booksHiddenFrom(c)
+	if !ok {
+		return
+	}
+	names, ok := s.namesHiddenFrom(c)
+	if !ok {
 		return
 	}
 	rows, err := runrecords.New(s.runRowsClient()).Results(ctx, string(view.ID))
@@ -126,6 +129,6 @@ func (s *Server) serveBulkApplyPreviewReport(c *gin.Context, view tasks.RunView)
 	if rep.UnreadableRows > 0 {
 		coreRunsLog.Warn("dry run %s: %d report rows did not decode", logger.SanitizeLogValue(string(view.ID)), rep.UnreadableRows)
 	}
-	rep.Operation = s.opTextFor(c, coreRunAsOperation(view, bulkApplyPreviewOpID))
+	rep.Operation = s.opTextFor(c, coreRunAsOperation(view, bulkApplyPreviewOpID), names)
 	c.JSON(http.StatusOK, gin.H{"data": rep})
 }

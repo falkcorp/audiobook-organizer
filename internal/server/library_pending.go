@@ -33,6 +33,10 @@ func (s *Server) listPendingFolders(c *gin.Context) {
 		c.AbortWithStatus(http.StatusInternalServerError)
 		return
 	}
+	hidden, ok := s.namesHiddenFrom(c)
+	if !ok {
+		return
+	}
 	n, files, err := db.CountScanPending(ctx)
 	if err != nil {
 		c.AbortWithStatus(http.StatusInternalServerError)
@@ -46,6 +50,9 @@ func (s *Server) listPendingFolders(c *gin.Context) {
 	items := make([]gin.H, 0, len(rows))
 	for _, r := range rows {
 		title, author := scanner.PendingFolderGuess(r.Folder, r.Root)
+		if hidden.Mentions(r.Folder, title, r.LastError) {
+			continue
+		}
 		items = append(items, gin.H{"id": r.ID, "folder": r.Folder, "title": title, "author": author, "file_count": r.FileCount, "total_bytes": r.TotalBytes, "first_seen": r.FirstSeen, "state": r.State, "last_error": r.LastError, "attempts": r.Attempts})
 	}
 	c.JSON(http.StatusOK, gin.H{"items": items, "total": n, "total_files": files, "next": next})

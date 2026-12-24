@@ -11,6 +11,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/audience"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/duplicates"
@@ -101,7 +102,7 @@ func TestJournalLists_StripWorksOnACopy(t *testing.T) {
 			Journals []merge.CombineJournal `json:"journals"`
 		} `json:"data"`
 	}
-	w := doReq(t, h.ListCombineJournals, http.MethodGet, "/merge/combine-journal", nil)
+	w := doReq(t, ownerAsks(h.ListCombineJournals), http.MethodGet, "/merge/combine-journal", nil)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	require.NotContains(t, w.Body.String(), listener)
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &cEnv))
@@ -117,7 +118,7 @@ func TestJournalLists_StripWorksOnACopy(t *testing.T) {
 			Journals []merge.SiblingMoveJournal `json:"journals"`
 		} `json:"data"`
 	}
-	w = doReq(t, h.ListSiblingMoveJournals, http.MethodGet, "/merge/sibling-journal", nil)
+	w = doReq(t, ownerAsks(h.ListSiblingMoveJournals), http.MethodGet, "/merge/sibling-journal", nil)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	require.NotContains(t, w.Body.String(), listener)
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &sEnv))
@@ -135,4 +136,12 @@ func TestJournalLists_StripWorksOnACopy(t *testing.T) {
 	require.Len(t, sibling[0].StateFollows[0].Progress, 1)
 	require.Len(t, sibling[0].Warnings, 2)
 	require.Contains(t, sibling[0].LastError, listener)
+}
+
+// ownerAsks is fn answering the library owner, from whom no book is hidden.
+func ownerAsks(fn gin.HandlerFunc) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Request = c.Request.WithContext(audience.WithResolver(c.Request.Context(), func() audience.Audience { return audience.Everything }))
+		fn(c)
+	}
 }

@@ -48,7 +48,7 @@ func (s *Server) startReconcileScan(c *gin.Context) {
 		// store holds no row to render, so answer with the run just started.
 		view = &database.Operation{ID: opID, Type: "reconcile_scan", Status: "queued", CreatedAt: time.Now().UTC()}
 	}
-	op := s.opTextFor(c, view)
+	op := s.opTextFor(c, view, nil) // just started: it has named no book yet
 	if op == nil {
 		httputil.InternalError(c, "failed to load enqueued operation",
 			fmt.Errorf("reconcile.scan %s not readable after enqueue", opID))
@@ -137,12 +137,16 @@ func (s *Server) latestReconcileScan(c *gin.Context) {
 	// preview is a nil *ReconcilePreviewResult when no scan is usable; gin.H would
 	// marshal that as null, but a typed nil in an interface is easy to misread, so
 	// the two shapes are spelled out.
-	body := gin.H{"operation": s.opTextFor(c, scan), "preview": nil, "latest_attempt": nil}
+	hidden, ok := s.namesHiddenFrom(c)
+	if !ok {
+		return
+	}
+	body := gin.H{"operation": s.opTextFor(c, scan, hidden), "preview": nil, "latest_attempt": nil}
 	if preview != nil {
-		body["preview"] = preview
+		body["preview"] = hidden.Redacted(preview)
 	}
 	if attempt != nil {
-		body["latest_attempt"] = s.opTextFor(c, attempt)
+		body["latest_attempt"] = s.opTextFor(c, attempt, hidden)
 	}
 	httputil.RespondWithOK(c, body)
 }
@@ -215,7 +219,7 @@ func (s *Server) startReconcile(c *gin.Context) {
 		// Under the tasks flip the run is core's, as in startReconcileScan.
 		view = &database.Operation{ID: opID, Type: reconcileApplyLegacyType, Status: "queued", CreatedAt: time.Now().UTC()}
 	}
-	op := s.opTextFor(c, view)
+	op := s.opTextFor(c, view, nil) // just started: it has named no book yet
 	if op == nil {
 		httputil.InternalError(c, "failed to load enqueued operation",
 			fmt.Errorf("reconcile.apply %s not readable after enqueue", opID))

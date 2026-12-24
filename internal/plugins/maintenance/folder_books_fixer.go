@@ -3612,10 +3612,10 @@ func (f *folderBooksFixer) joinTarget(store OpsStore, w *repairs.Writer, g fbGro
 	}
 }
 
-// fbMembersAddedAt is the date added a book built from members' files
-// inherits: the earliest of the members' (database.EarliestInheritedAddedAt).
-// A member that no longer exists is skipped.
-func fbMembersAddedAt(store OpsStore, members []string) (*time.Time, error) {
+// fbMemberBooks reads the folder-books whose files a created book is built
+// from; it inherits their earliest date added and their narrowest visibility.
+// A member that no longer exists is nil, which both skip.
+func fbMemberBooks(store OpsStore, members []string) ([]*database.Book, error) {
 	books := make([]*database.Book, 0, len(members))
 	for _, id := range members {
 		b, err := store.GetBookByID(id)
@@ -3624,7 +3624,7 @@ func fbMembersAddedAt(store OpsStore, members []string) (*time.Time, error) {
 		}
 		books = append(books, b)
 	}
-	return database.EarliestInheritedAddedAt(books...), nil
+	return books, nil
 }
 
 // applyGroup creates (or, on a resumed apply, finishes) one orphan group's
@@ -3709,7 +3709,7 @@ func (f *folderBooksFixer) applyGroup(store OpsStore, w *repairs.Writer, plan *f
 		// lists as added when the first of them was, not as new on
 		// AudioBooth's Recently Added. Read before the journal row, so a
 		// failed read leaves nothing half-written.
-		added, err := fbMembersAddedAt(store, plan.Members)
+		members, err := fbMemberBooks(store, plan.Members)
 		if err != nil {
 			return steps, err
 		}
@@ -3724,7 +3724,10 @@ func (f *folderBooksFixer) applyGroup(store OpsStore, w *repairs.Writer, plan *f
 		hidden := true
 		at := f.now().UTC()
 		nb := &database.Book{ID: target, Title: g.Title, AuthorID: g.AuthorID, FilePath: path, LibraryState: &state,
-			MarkedForDeletion: &hidden, MarkedForDeletionAt: &at, AddedAt: added}
+			MarkedForDeletion: &hidden, MarkedForDeletionAt: &at,
+			AddedAt: database.EarliestInheritedAddedAt(members...)}
+		// Hidden or explicit if any of them is: its files are theirs.
+		merge.NarrowVisibility(nb, members...)
 		if lk != nil {
 			// A non-primary version of the link target's group, explicit.
 			vg, notPrimary := gid, false

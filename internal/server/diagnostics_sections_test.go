@@ -24,6 +24,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/diagnostics"
 	"github.com/falkcorp/audiobook-organizer/internal/diagnostics/dxtest"
 )
@@ -137,6 +138,38 @@ func TestDiagnosticsSections_DownloadIsHeldToTheNarrowing(t *testing.T) {
 	for name := range b.Files {
 		assert.False(t, strings.HasPrefix(name, "books."), "%s written for a viewer without settings.manage", name)
 	}
+}
+
+// The library sections name no hidden book, nor an author only hidden books
+// have, to a reader who is not the owner.
+// Not parallel: it swaps the process-wide config.
+func TestDiagnosticsSections_LeaveOutHiddenBooks(t *testing.T) {
+	f := newRepairsOpAccessFixture(t)
+	store := f.srv.storeForWiring()
+	yes, group := true, "sections-group"
+	for _, name := range []string{"Open", "Zebra"} {
+		a, err := store.CreateAuthor(name + " Author")
+		require.NoError(t, err)
+		s, err := store.CreateSeries(name+" Saga", &a.ID)
+		require.NoError(t, err)
+		_, err = store.CreateBook(&database.Book{ID: "sections-" + name, Title: name + " Diary", FilePath: "/lib/" + name + "/a.m4b",
+			AuthorID: &a.ID, SeriesID: &s.ID, IsPrimaryVersion: &yes, VersionGroupID: &group, HiddenFromOthers: name == "Zebra"})
+		require.NoError(t, err)
+	}
+	read := func(scopes ...string) string {
+		var all strings.Builder
+		b := dxtest.Build(t, sectionsFor(f), scopes, diagnostics.SectionLibrary, diagnostics.SectionVersions, diagnostics.SectionMissingFields)
+		for _, body := range b.Files {
+			all.WriteString(body)
+		}
+		return all.String()
+	}
+	got := read(string(testScope(auth.PermSettingsManage)))
+	for _, open := range []string{"Open Diary", "Open Author", "Open Saga"} {
+		assert.Contains(t, got, open)
+	}
+	assert.NotContains(t, got, "Zebra")
+	assert.Contains(t, read(scopesFor(t, f, accountID(t, f, "admin"))...), "Zebra Diary", "the owner's bundle is whole")
 }
 
 // An atom is held only when the viewer holds every core scope the table maps

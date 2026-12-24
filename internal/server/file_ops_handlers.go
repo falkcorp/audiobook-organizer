@@ -34,10 +34,17 @@ func (s *Server) handleListPendingFileOps(c *gin.Context) {
 		return
 	}
 
+	hidden, ok := s.booksHiddenFrom(c)
+	if !ok {
+		return
+	}
 	jobs := pool.PendingJobs()
 	out := make([]pendingFileOp, 0, len(jobs))
 	store := s.Ops()
 	for _, j := range jobs {
+		if hidden.Has(j.BookID) {
+			continue
+		}
 		op := pendingFileOp{
 			BookID:    j.BookID,
 			OpType:    j.OpType,

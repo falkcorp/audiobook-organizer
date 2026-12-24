@@ -138,6 +138,10 @@ func (s *Server) handleExportCandidateFeedback(c *gin.Context) {
 		httputil.RespondWithBadRequest(c, "book_id may not contain ':' or '/'")
 		return
 	}
+	hidden, ok := s.namesHiddenFrom(c)
+	if !ok {
+		return
+	}
 	c.Header("Content-Type", "application/x-ndjson")
 	c.Header("Content-Disposition", `attachment; filename="candidate-feedback.jsonl"`)
 	c.Status(http.StatusOK)
@@ -152,6 +156,9 @@ func (s *Server) handleExportCandidateFeedback(c *gin.Context) {
 		self = u.ID
 	}
 	err := s.candidateFeedbackStore().Each(bookID, func(fb *database.CandidateFeedback) error {
+		if hidden.Has(fb.BookID) {
+			return nil
+		}
 		n++
 		if !seeAll && (self == "" || fb.UserID != self) {
 			fb.UserID, fb.Username = "", ""

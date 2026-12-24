@@ -43,8 +43,9 @@ type excludedKey struct {
 }
 
 type excludedEntry struct {
-	at time.Time
-	ex *Excluded
+	at  time.Time
+	gen uint64
+	ex  *Excluded
 }
 
 var excludedCache sync.Map // excludedKey -> excludedEntry
@@ -58,8 +59,9 @@ func ExcludedFrom(store any, aud audience.Audience) (*Excluded, error) {
 		return nil, nil
 	}
 	key := excludedKey{store: store, aud: aud}
+	gen, started := audienceGen.Load(), time.Now()
 	if v, ok := excludedCache.Load(key); ok {
-		if e := v.(excludedEntry); time.Since(e.at) < excludedTTL {
+		if e := v.(excludedEntry); e.gen == gen && time.Since(e.at) < excludedTTL {
 			return e.ex, nil
 		}
 	}
@@ -98,7 +100,7 @@ func ExcludedFrom(store any, aud audience.Audience) (*Excluded, error) {
 			ex.AuthorIDs[b.ID] = []int{*b.AuthorID}
 		}
 	}
-	excludedCache.Store(key, excludedEntry{at: time.Now(), ex: ex})
+	excludedCache.Store(key, excludedEntry{at: started, gen: gen, ex: ex})
 	return ex, nil
 }
 

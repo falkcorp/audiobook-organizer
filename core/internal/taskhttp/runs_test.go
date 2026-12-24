@@ -142,7 +142,7 @@ func TestRunGet(t *testing.T) {
 }
 
 func TestRunRows(t *testing.T) {
-	as := session("alfred", scopeView)
+	as := session("alfred", scopeView, scopeUsers)
 	g := newRig(t)
 	planRun(g, "run-plan")
 	for _, id := range []string{"cell-1", "cell-2", "cell-3"} {
@@ -177,12 +177,25 @@ func TestRunRows(t *testing.T) {
 	if len(b.Rows) != 1 || b.Rows[0].ID != "cell-3" || b.NextAfter != "" {
 		t.Fatalf("page 2 = %+v next %q", b.Rows, b.NextAfter)
 	}
+	// A row's text names what the run works on, so a viewer without
+	// core:users.view gets the row, its ids and its class and none of its text.
+	rec = g.do(req{method: "GET", path: "/runs/run-plan/rows?limit=1", as: session("alfred", scopeView)})
+	b.Rows, b.NextAfter = nil, ""
+	decode(t, rec, &b)
+	if len(b.Rows) != 1 || b.Rows[0].ID != "cell-1" || b.Rows[0].Class != "transfer" || b.Rows[0].Risk != "high" || len(b.Rows[0].Subjects) != 1 {
+		t.Fatalf("redacted row = %+v", b.Rows)
+	}
+	for _, text := range []string{"Move", "Joker", "guard report", "\"A\"", "\"B\""} {
+		if strings.Contains(rec.Body.String(), text) {
+			t.Fatalf("a caller without core:users.view reads %q: %s", text, rec.Body.String())
+		}
+	}
 	g.client.hidden["run-plan"] = true
 	wantProblem(t, g.do(req{method: "GET", path: "/runs/run-plan/rows", as: as}), 404, "tasks.run_not_found")
 }
 
 func TestRunItems(t *testing.T) {
-	as := session("alfred", scopeView)
+	as := session("alfred", scopeView, scopeUsers)
 	g := newRig(t)
 	g.client.add(view("run-1", kindSweep, tasks.StateFailed, "bruce"))
 	for i := 1; i <= 3; i++ {
@@ -207,6 +220,12 @@ func TestRunItems(t *testing.T) {
 	decode(t, rec, &b)
 	if len(b.Items) != 1 || b.Items[0].Outcome != "skipped:gone" {
 		t.Fatalf("outcome filter = %+v", b.Items)
+	}
+	rec = g.do(req{method: "GET", path: "/runs/run-1/items?limit=1", as: session("alfred", scopeView)})
+	b.Items, b.NextAfter = nil, ""
+	decode(t, rec, &b)
+	if len(b.Items) != 1 || b.Items[0].Key != "trophy-1" || b.Items[0].Error != "" {
+		t.Fatalf("without core:users.view = %+v, want the item without its error text", b.Items)
 	}
 	g.client.hidden["run-1"] = true
 	wantProblem(t, g.do(req{method: "GET", path: "/runs/run-1/items", as: as}), 404, "tasks.run_not_found")

@@ -27,6 +27,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/audience"
@@ -522,6 +523,10 @@ type Handler struct {
 	// attrIndexGen is the library generation the index was built at.
 	attrIndexGen perAudience[uint64]
 	attrIndexSF  singleflight.Group
+
+	// audienceEpoch counts AudienceChanged calls; it is part of every cached
+	// view but the owner's (cacheView).
+	audienceEpoch atomic.Uint64
 
 	// One background refresher per cache: an expired build is served while its
 	// refresher rebuilds it (cache_refresh.go).

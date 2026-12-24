@@ -50,7 +50,7 @@ func quarantineListCtx(srv *Server) *httptest.ResponseRecorder {
 	gin.SetMode(gin.TestMode)
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
-	c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/audiobooks/quarantined", nil)
+	c.Request = asOwner(httptest.NewRequest(http.MethodGet, "/api/v1/audiobooks/quarantined", nil))
 	srv.listQuarantinedBooks(c)
 	return w
 }

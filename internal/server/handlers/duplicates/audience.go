@@ -4,6 +4,7 @@
 package duplicates
 
 import (
+	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
@@ -14,6 +15,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
+	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 )
 
 type bookCountReader interface {
@@ -128,4 +130,30 @@ func withGroups(cached gin.H, groups any, n int) gin.H {
 	out := maps.Clone(cached)
 	out["groups"], out["count"] = groups, n
 	return out
+}
+
+// visibleJournals is the merge journals the caller may read: one that names a
+// hidden book anywhere (a book, a file, a warning) is not listed. On false the
+// 500 is written.
+func visibleJournals[J any](c *gin.Context, store any, journals []J) ([]J, bool) {
+	hidden, err := audiobooks.HiddenNamesFrom(c.Request.Context(), store)
+	if err != nil {
+		httputil.InternalError(c, "failed to apply book visibility", err)
+		return nil, false
+	}
+	if hidden == nil {
+		return journals, true
+	}
+	out := make([]J, 0, len(journals))
+	for _, j := range journals {
+		raw, err := json.Marshal(j)
+		if err != nil {
+			httputil.InternalError(c, "failed to apply book visibility", err)
+			return nil, false
+		}
+		if !hidden.Mentions(string(raw)) {
+			out = append(out, j)
+		}
+	}
+	return out, true
 }

@@ -96,12 +96,12 @@ func (t *table) compare(o int, a, b int32) int {
 // structs; the slices and Refusal inside them are shared and read-only.
 func (t *table) Select(q Query) Result {
 	needle := strings.ToLower(strings.TrimSpace(q.Search))
-	filtered := q.Files == FilesSingle || q.Files == FilesMulti || needle != ""
+	filtered := q.Files == FilesSingle || q.Files == FilesMulti || needle != "" || q.Hidden != nil
 	n := len(t.rows)
 	order := t.asc[orderOf(q.Sort)]
 	offset := max(q.Offset, 0)
 
-	// Without a Files or Search filter every count and the total are known up
+	// Without a Files, Search or Hidden filter every count and the total are known up
 	// front, so the pass below can stop as soon as the page is full.
 	var counts map[string]int
 	if filtered {
@@ -120,6 +120,9 @@ func (t *table) Select(q Query) Result {
 		}
 		row := &t.rows[i]
 		if filtered {
+			if q.Hidden != nil && q.Hidden(row.BookID) {
+				continue
+			}
 			if q.Files == FilesSingle && row.FileCount != 1 || q.Files == FilesMulti && row.FileCount < 2 {
 				continue
 			}

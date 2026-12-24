@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/falkcorp/audiobook-organizer/internal/audience"
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
@@ -169,7 +170,7 @@ func (h *VersionsHandler) ListAudiobookVersions(c *gin.Context) {
 		return
 	}
 
-	httputil.RespondWithOK(c, gin.H{"versions": books})
+	httputil.RespondWithOK(c, gin.H{"versions": visibleTo(c, books)})
 }
 
 // LinkAudiobookVersion links two audiobooks as versions of one work.
@@ -715,7 +716,14 @@ func (h *VersionsHandler) GetVersionGroup(c *gin.Context) {
 		return
 	}
 
-	httputil.RespondWithOK(c, gin.H{"audiobooks": books})
+	httputil.RespondWithOK(c, gin.H{"audiobooks": visibleTo(c, books)})
+}
+
+// visibleTo is books without the versions the caller may not see
+// (internal/audience).
+func visibleTo(c *gin.Context, books []database.Book) []database.Book {
+	aud := audience.FromContext(c.Request.Context())
+	return slices.DeleteFunc(books, func(b database.Book) bool { return !aud.Allows(&b) })
 }
 
 // SplitVersion moves selected segments from a book into a new version (a new book
@@ -892,6 +900,7 @@ func (h *VersionsHandler) SplitVersion(c *gin.Context) {
 	// The new book inherits the source's series link verbatim; a series since
 	// deleted is not carried onto a new row, which the store would refuse.
 	database.DropDanglingSeriesRef(h.store, versionBook, "versions.split-version")
+	versionBook.InheritAudience(sourceBook)
 	// Exactly the source's credits, in its order, or none when it has none:
 	// CreateBook would otherwise credit AuthorID, which the source's own
 	// guards (the owner's hands-off books, a person-locked author) may have
@@ -1178,6 +1187,7 @@ func (h *VersionsHandler) SplitSegmentsToBooks(c *gin.Context) {
 		// since deleted is not carried onto a new row, which the store would
 		// refuse.
 		database.DropDanglingSeriesRef(h.store, newBook, "versions.split-file")
+		newBook.InheritAudience(sourceBook)
 		// The source's credits, in order, written with the book row (none when
 		// the source has none; see InheritCredits).
 		newBook.InheritCredits(authors)
@@ -1310,6 +1320,7 @@ func (h *VersionsHandler) splitSegmentsToOneBook(c *gin.Context, sourceBook *dat
 	// The new book inherits the source's series link verbatim; a series since
 	// deleted is not carried onto a new row, which the store would refuse.
 	database.DropDanglingSeriesRef(h.store, oneBook, "versions.split-to-one")
+	oneBook.InheritAudience(sourceBook)
 	// The source's credits, in order, written with the book row (none when the
 	// source has none; see InheritCredits). Read before the create, so a read
 	// that fails leaves nothing to clean up.

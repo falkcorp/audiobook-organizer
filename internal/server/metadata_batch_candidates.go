@@ -12,7 +12,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -877,7 +879,11 @@ func (s *Server) handleGetOperationResults(c *gin.Context) {
 	} else {
 		op = metabatch.ResolveCandidateFetch(store, opID)
 	}
-	op = s.opTextFor(c, op)
+	hidden, ok := s.namesHiddenFrom(c)
+	if !ok {
+		return
+	}
+	op = s.opTextFor(c, op, hidden)
 	if op == nil {
 		httputil.RespondWithNotFound(c, "operation", opID)
 		return
@@ -888,6 +894,7 @@ func (s *Server) handleGetOperationResults(c *gin.Context) {
 		httputil.InternalError(c, "failed to get operation results", err)
 		return
 	}
+	allRaw = slices.DeleteFunc(allRaw, func(r database.OperationResult) bool { return hidden.Has(r.BookID) })
 	totalCount := len(allRaw)
 
 	// Global counts by Status field — no JSON unmarshal needed.
@@ -993,6 +1000,10 @@ func (s *Server) handleGetOperationResults(c *gin.Context) {
 func (s *Server) handleGetLatestMetadataFetch(c *gin.Context) {
 	const maxOps = 10
 	store := s.Ops()
+	hidden, ok := s.booksHiddenFrom(c)
+	if !ok {
+		return
+	}
 	// Look past runs that have no readable results before limiting the picker.
 	ops := metabatch.CandidateFetchOps(c.Request.Context(), store, s.coreTaskClient(), 5000)
 	type fetchOpSummary struct {
@@ -1028,6 +1039,7 @@ func (s *Server) handleGetLatestMetadataFetch(c *gin.Context) {
 			slog.Warn("list-metadata-fetches get results for", "op", op.ID, "err", err)
 			continue
 		}
+		results = slices.DeleteFunc(results, func(r database.OperationResult) bool { return hidden.Has(r.BookID) })
 		if len(results) == 0 {
 			continue
 		}
@@ -1492,6 +1504,17 @@ func (s *Server) handleListMetadataResults(c *gin.Context) {
 		httputil.InternalError(c, "failed to load metadata results", err)
 		return
 	}
+	hidden, ok := s.booksHiddenFrom(c)
+	if !ok {
+		return
+	}
+	// The cache's maps are shared between requests.
+	counts = maps.Clone(counts)
+	for id := range hidden {
+		if r, ok := latest[id]; ok {
+			counts[r.Status]--
+		}
+	}
 
 	// Optionally add an `unfetched` synthetic bucket. We populate the count
 	// without loading every book record (that's expensive); the actual rows
@@ -1504,7 +1527,7 @@ func (s *Server) handleListMetadataResults(c *gin.Context) {
 		allIDs, err := store.ListBookIDs()
 		if err == nil {
 			for _, id := range allIDs {
-				if _, ok := latest[id]; !ok {
+				if _, ok := latest[id]; !ok && !hidden.Has(id) {
 					unfetchedBookIDs = append(unfetchedBookIDs, id)
 				}
 			}
@@ -1529,7 +1552,7 @@ func (s *Server) handleListMetadataResults(c *gin.Context) {
 
 	all := make([]item, 0, len(latest))
 	for bookID, r := range latest {
-		if !keep(r.Status) {
+		if !keep(r.Status) || hidden.Has(bookID) {
 			continue
 		}
 		all = append(all, item{

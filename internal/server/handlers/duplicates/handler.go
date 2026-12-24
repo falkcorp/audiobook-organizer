@@ -245,6 +245,10 @@ func (h *Handler) ListCombineJournals(c *gin.Context) {
 	if !h.mayReadOthersUserData(c) {
 		journals = combineJournalsWithoutUserData(journals)
 	}
+	journals, ok := visibleJournals(c, h.store, journals)
+	if !ok {
+		return
+	}
 	httputil.RespondWithOK(c, gin.H{"journals": journals, "count": len(journals)})
 }
 
@@ -283,6 +287,10 @@ func (h *Handler) ListSiblingMoveJournals(c *gin.Context) {
 	}
 	if !h.mayReadOthersUserData(c) {
 		journals = siblingJournalsWithoutUserData(journals)
+	}
+	journals, ok := visibleJournals(c, h.store, journals)
+	if !ok {
+		return
 	}
 	httputil.RespondWithOK(c, gin.H{"journals": journals, "count": len(journals)})
 }

@@ -203,7 +203,7 @@ func TestListWorks_Success(t *testing.T) {
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest("GET", "/api/works", nil)
 	c, _ := gin.CreateTestContext(w)
-	c.Request = req
+	c.Request = asOwner(req)
 
 	h := newEntitiesHandler(server)
 	h.ListWorks(c)
@@ -282,7 +282,7 @@ func TestGetWork_Success(t *testing.T) {
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest("GET", "/api/works/1", nil)
 	c, _ := gin.CreateTestContext(w)
-	c.Request = req
+	c.Request = asOwner(req)
 	c.Params = append(c.Params, gin.Param{Key: "id", Value: "1"})
 
 	// Mock the GetWorkByID function

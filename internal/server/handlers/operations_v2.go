@@ -599,19 +599,21 @@ func (h *OperationsV2Handler) mayReadLogsOf(c *gin.Context, id string) bool {
 }
 
 // readableLogs is logs without the lines that carry other users' own data
-// (activity.NamesOthersUserLog) when the caller may not read it (users.manage).
+// (activity.NamesOthersUserLog), or that name a book hidden from the caller, when
+// the caller may not read them (users.manage).
 // It applies to the log of every operation, not only a Repairs one: the engine
 // writes "owner apply by user <id>" to its own run's log, and any other op may
 // log an account the same way. A line the caller may not read is dropped, not
 // blanked, so a withheld line leaves no row to count; a line that is kept is
 // served without the attributes that name a user (activity.WithoutUserAttrs).
 func (h *OperationsV2Handler) readableLogs(c *gin.Context, logs []database.OpLogV2Row) []database.OpLogV2Row {
-	if len(logs) == 0 || h.repairsAccess.For(c).MayReadUserData() {
+	reader := h.repairsAccess.For(c)
+	if len(logs) == 0 || reader.MayReadUserData() {
 		return logs
 	}
 	out := make([]database.OpLogV2Row, 0, len(logs))
 	for _, l := range logs {
-		if activity.NamesOthersUserLog("", l.Message) {
+		if activity.NamesOthersUserLog("", l.Message) || reader.NamesHiddenBook(l.Message, l.Attrs) {
 			continue
 		}
 		// A clean message can carry user_id, username or email as attributes.
@@ -1327,13 +1329,15 @@ func (f *opEventFilter) mayReceive(ev opsregistry.Event) bool {
 // other users' data. The event's payload is shared with every other stream, so
 // a redacted event carries a copy of it; any other event is returned as it is.
 func (f *opEventFilter) withoutUserText(ev opsregistry.Event) opsregistry.Event {
-	if ev.Name != "op.current_item" {
-		return ev
-	}
 	m, ok := ev.Payload.(map[string]any)
 	if !ok {
 		return ev
 	}
+	ev = f.withoutHiddenBooks(ev, m)
+	if ev.Name != "op.current_item" {
+		return ev
+	}
+	m, _ = ev.Payload.(map[string]any)
 	label, _ := m["label"].(string)
 	if !activity.NamesOthersUserLog("", label) {
 		return ev
@@ -1345,6 +1349,26 @@ func (f *opEventFilter) withoutUserText(ev opsregistry.Event) opsregistry.Event 
 	cp := make(map[string]any, len(m))
 	maps.Copy(cp, m)
 	cp["label"] = activity.WithheldUserText
+	return opsregistry.Event{Name: ev.Name, Payload: cp}
+}
+
+// withoutHiddenBooks is ev with each text that names a book hidden from the
+// caller blank, in a copy of its payload m, which every stream shares.
+func (f *opEventFilter) withoutHiddenBooks(ev opsregistry.Event, m map[string]any) opsregistry.Event {
+	var cp map[string]any
+	for k, v := range m {
+		s, ok := v.(string)
+		if !ok || !f.reader.NamesHiddenBook(s) {
+			continue
+		}
+		if cp == nil {
+			cp = maps.Clone(m)
+		}
+		cp[k] = ""
+	}
+	if cp == nil {
+		return ev
+	}
 	return opsregistry.Event{Name: ev.Name, Payload: cp}
 }
 

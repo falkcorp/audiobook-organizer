@@ -121,8 +121,9 @@ func riskName(r tasks.Risk) string {
 }
 
 // listRows: GET /runs/{id}/rows?after=&limit=: the plan rows of a Fixer plan
-// run, in row-ID order, named by Row.ID. after is the last ID read.
-func (s *Server) listRows(w http.ResponseWriter, r *http.Request, _ *auth.Principal) {
+// run, in row-ID order, named by Row.ID. after is the last ID read. Each row's text passes
+// tasks.RedactRow with the caller's checker.
+func (s *Server) listRows(w http.ResponseWriter, r *http.Request, p *auth.Principal) {
 	limit, bad := limitParam(r)
 	if bad != nil {
 		s.write(w, r, *bad)
@@ -149,6 +150,7 @@ func (s *Server) listRows(w http.ResponseWriter, r *http.Request, _ *auth.Princi
 			more = true
 			break
 		}
+		row = tasks.RedactRow(p.Perms, row)
 		d := rowDTO{
 			ID: id, Title: row.Title, Current: row.Current, Proposed: row.Proposed, Reason: row.Reason, Risk: riskName(row.Risk),
 			Class: row.Class, Evidence: row.Evidence, Hold: row.Hold, Retry: row.Retry, OwnerOnly: row.OwnerOnly,
@@ -175,7 +177,8 @@ type itemDTO struct {
 
 // listItems: GET /runs/{id}/items?outcome=&after=&limit=. outcome is a
 // prefix ("skipped" matches every skipped:<reason>); after is the last key.
-func (s *Server) listItems(w http.ResponseWriter, r *http.Request, _ *auth.Principal) {
+// An item's error passes tasks.RedactRunError; its key is an id.
+func (s *Server) listItems(w http.ResponseWriter, r *http.Request, p *auth.Principal) {
 	limit, bad := limitParam(r)
 	if bad != nil {
 		s.write(w, r, *bad)
@@ -199,7 +202,7 @@ func (s *Server) listItems(w http.ResponseWriter, r *http.Request, _ *auth.Princ
 			more = true
 			break
 		}
-		items = append(items, itemDTO{Key: e.Item.Key, Outcome: e.Item.Outcome, Error: e.Item.Error, Chunk: e.Item.Chunk})
+		items = append(items, itemDTO{Key: e.Item.Key, Outcome: e.Item.Outcome, Error: tasks.RedactRunError(p.Perms, e.Item.Error), Chunk: e.Item.Chunk})
 		last = e.Key
 	}
 	body := map[string]any{"items": items}

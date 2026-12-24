@@ -958,7 +958,7 @@ func (h *Handler) ListSoftDeletedAudiobooks(c *gin.Context) {
 	params := httputil.ParsePaginationParams(c)
 	olderThanDays := httputil.ParseQueryIntPtr(c, "older_than_days")
 
-	books, err := h.audiobookService.GetSoftDeletedBooks(c.Request.Context(), params.Limit, params.Offset, olderThanDays)
+	books, narrowedTotal, narrowed, err := h.trashPage(c, params.Limit, params.Offset, olderThanDays)
 	if err != nil {
 		httputil.InternalError(c, "failed to list deleted audiobooks", err)
 		return
@@ -967,10 +967,13 @@ func (h *Handler) ListSoftDeletedAudiobooks(c *gin.Context) {
 	// Exact total for pagination. This replaced a fetch-of-10,000-and-len()
 	// whose count silently saturated at 10,000 AND whose error was discarded —
 	// a failed count reported total 0, indistinguishable from an empty trash.
-	total, err := h.audiobookService.CountSoftDeletedBooks(c.Request.Context(), olderThanDays)
-	if err != nil {
-		httputil.InternalError(c, "failed to count deleted audiobooks", err)
-		return
+	total := narrowedTotal
+	if !narrowed {
+		total, err = h.audiobookService.CountSoftDeletedBooks(c.Request.Context(), olderThanDays)
+		if err != nil {
+			httputil.InternalError(c, "failed to count deleted audiobooks", err)
+			return
+		}
 	}
 
 	// Files an earlier purge pass decided to remove and did not finish. They are
@@ -1003,6 +1006,41 @@ func (h *Handler) ListSoftDeletedAudiobooks(c *gin.Context) {
 		// it (null before one has run). The listing never recomputes it.
 		"purge_breakdown": h.audiobookService.LastPurgeBreakdown(),
 	})
+}
+
+// trashReadPage is how many rows trashPage reads at a time: the most
+// GetSoftDeletedBooks returns.
+const trashReadPage = 10000
+
+// trashPage is one page of the trash. For the owner it is the store's page
+// (narrowed false: the store counts the rest). For anyone else the hidden books
+// come out first (internal/audience), so the page and the total are of what the
+// caller may see.
+func (h *Handler) trashPage(c *gin.Context, limit, offset int, olderThanDays *int) (books []database.Book, total int, narrowed bool, err error) {
+	ctx := c.Request.Context()
+	aud := audience.FromContext(ctx)
+	if aud == audience.Everything {
+		books, err = h.audiobookService.GetSoftDeletedBooks(ctx, limit, offset, olderThanDays)
+		return books, 0, false, err
+	}
+	var all []database.Book
+	for from := 0; ; from += trashReadPage {
+		rows, err := h.audiobookService.GetSoftDeletedBooks(ctx, trashReadPage, from, olderThanDays)
+		if err != nil {
+			return nil, 0, true, err
+		}
+		for i := range rows {
+			if aud.Allows(&rows[i]) {
+				all = append(all, rows[i])
+			}
+		}
+		if len(rows) < trashReadPage {
+			break
+		}
+	}
+	start := min(max(offset, 0), len(all))
+	end := min(start+limit, len(all))
+	return append([]database.Book{}, all[start:end]...), len(all), true, nil
 }
 
 var trashListLog = logger.New("audiobooks.trash")
@@ -1147,6 +1185,22 @@ func (h *Handler) ListWaitingPurgeFileRecords(c *gin.Context) {
 	if err != nil {
 		httputil.InternalError(c, "failed to list the waiting file records", err)
 		return
+	}
+	hidden, err := audiobookspkg.HiddenNamesFrom(c.Request.Context(), h.store)
+	if err != nil {
+		httputil.InternalError(c, "failed to apply book visibility", err)
+		return
+	}
+	if hidden != nil {
+		shown := res
+		shown.Paths = make([]string, 0, len(res.Paths))
+		for _, p := range res.Paths {
+			if !hidden.Mentions(p) {
+				shown.Paths = append(shown.Paths, p)
+			}
+		}
+		shown.Total -= len(res.Paths) - len(shown.Paths)
+		res = shown
 	}
 	httputil.RespondWithOK(c, res)
 }

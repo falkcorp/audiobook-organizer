@@ -4,6 +4,7 @@
 package server
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"time"
@@ -261,7 +262,13 @@ func (s *Server) newRepairsOpAccess(holds func(c *gin.Context, p auth.Permission
 	if s.store != nil {
 		ops = s.Ops()
 	}
-	return opaccess.NewRepairs(fixers, ops, holds)
+	return opaccess.NewRepairs(fixers, ops, holds).WithHiddenBooks(func(ctx context.Context, text string) bool {
+		if s.store == nil {
+			return false
+		}
+		hidden, err := s.hiddenBookNames(ctx)
+		return err != nil || hidden.Mentions(text)
+	})
 }
 
 // holdsAccess is the opaccess reader for a fixed permission set.

@@ -364,6 +364,41 @@ func (h *Handler) hiddenBooks(c *gin.Context) (audiobooks.HiddenSet, bool) {
 	return hidden, true
 }
 
+// visibleItemIDs is ids without the items that name a book the caller may not
+// see, in their order. On false the response is written.
+func (h *Handler) visibleItemIDs(c *gin.Context, ids []string) ([]string, bool) {
+	hidden, ok := h.hiddenBooks(c)
+	if !ok {
+		return nil, false
+	}
+	if len(hidden) == 0 {
+		return ids, true
+	}
+	out := make([]string, 0, len(ids))
+	for _, id := range ids {
+		item, err := h.store.GetReviewItem(id)
+		if err != nil {
+			httputil.InternalError(c, "failed to read review item", err)
+			return nil, false
+		}
+		if item == nil || !database.ReviewItemNamesAny(*item, hidden) {
+			out = append(out, id)
+		}
+	}
+	return out, true
+}
+
+// maySeeItem answers 404 and reports false when the item names a book the
+// caller may not see: the lists leave it out, so its id does not act either.
+func (h *Handler) maySeeItem(c *gin.Context, id string) bool {
+	visible, ok := h.visibleItemIDs(c, []string{id})
+	if ok && len(visible) == 0 {
+		httputil.RespondWithNotFound(c, "review item", id)
+		return false
+	}
+	return ok
+}
+
 // addActionCounts puts by_action into a GetReviewCount response when the caller asked
 // for it (?by=action): how many pending items the classifier suggests each action for,
 // by the rule ListReviewItems filters on. It decodes every pending payload, so the
@@ -596,6 +631,9 @@ func (h *Handler) ApproveReviewItem(c *gin.Context) {
 	}
 
 	id := c.Param("id")
+	if !h.maySeeItem(c, id) {
+		return
+	}
 	updated, chosen, note, err := h.approveOne(c.Request.Context(), id, strings.TrimSpace(req.Action),
 		ifUpdatedAtOf(req.IfUpdatedAt), h.applyGloballyEnabled())
 	if rej, ok := errors.AsType[*actionRejection](err); ok {
@@ -1120,6 +1158,9 @@ func (h *Handler) RejectReviewItem(c *gin.Context) {
 		return
 	}
 	id := c.Param("id")
+	if !h.maySeeItem(c, id) {
+		return
+	}
 	updated, err := h.rejectOne(id, ifUpdatedAtOf(req.IfUpdatedAt))
 	if rej, ok := errors.AsType[*actionRejection](err); ok {
 		httputil.RespondWithError(c, rej.status, rej.msg, rej.code)
@@ -1156,6 +1197,9 @@ func (h *Handler) AbandonApply(c *gin.Context) {
 		return
 	}
 	id := c.Param("id")
+	if !h.maySeeItem(c, id) {
+		return
+	}
 	// An apply that succeeded in this process and is waiting to be recorded holds a
 	// live claim, which the store refuses as in progress; say what it really is.
 	if _, ok := h.unrecordedToken(id); ok {
@@ -1305,7 +1349,17 @@ func (h *Handler) BulkReviewAction(c *gin.Context) {
 	}
 
 	ids := req.IDs
-	if len(ids) == 0 {
+	if len(ids) > 0 {
+		visible, ok := h.visibleItemIDs(c, ids)
+		if !ok {
+			return
+		}
+		ids = visible
+		if len(ids) == 0 {
+			httputil.RespondWithNotFound(c, "review item", strings.Join(req.IDs, ", "))
+			return
+		}
+	} else {
 		// Kind-scoped: act on every pending item of that Kind the caller can see.
 		hidden, ok := h.hiddenBooks(c)
 		if !ok {

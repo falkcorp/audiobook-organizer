@@ -146,13 +146,27 @@ func (h *Handler) serveItemFile(c *gin.Context, asAttachment bool) {
 //
 // What guards it: the session id is a freshly minted 122-bit UUID that is never
 // logged to a client-visible surface, is scoped to ONE book for ONE user, and stops
-// resolving when the session expires or is closed. It is a capability URL, and it is
+// resolving when the session expires, is closed, or its book is hidden from that
+// user. It is a capability URL, and it is
 // the narrowest one the protocol permits.
 func (h *Handler) PublicSessionTrack(c *gin.Context) {
 	session, ok := h.sessions.get(strings.TrimSpace(c.Param("id")))
 	if !ok {
 		respondError(c, http.StatusNotFound, "session not found")
 		return
+	}
+	if !session.SeesEverything {
+		book, err := h.library.GetBookByID(session.BookID)
+		if err != nil {
+			respondError(c, http.StatusServiceUnavailable, "could not load the book")
+			return
+		}
+		// A row that is gone (merged into another book mid-listen) says nothing
+		// about who may hear it, so the session plays on.
+		if book != nil && !h.audienceOfUser(session.UserID).Allows(book) {
+			respondError(c, http.StatusNotFound, "session not found")
+			return
+		}
 	}
 	// Tracks are 1-based (ABS indexes from 1), and Paths[0] is deliberately unused so
 	// the client-visible index maps straight onto the slice.

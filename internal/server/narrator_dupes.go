@@ -8,12 +8,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/gin-gonic/gin"
 
+	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -152,7 +155,7 @@ func (s *Server) afterNarratorMerge() {
 func (s *Server) listNarratorDuplicates(c *gin.Context) {
 	if s.dedupCache != nil && c.Query("refresh") == "" {
 		if cached, ok := s.dedupCache.Get(narratorDupesCacheKey); ok {
-			httputil.RespondWithOK(c, cached)
+			s.respondNarratorDuplicates(c, cached)
 			return
 		}
 	}
@@ -173,7 +176,32 @@ func (s *Server) listNarratorDuplicates(c *gin.Context) {
 	if s.dedupCache != nil {
 		s.dedupCache.Set(narratorDupesCacheKey, out)
 	}
-	httputil.RespondWithOK(c, out)
+	s.respondNarratorDuplicates(c, out)
+}
+
+// respondNarratorDuplicates answers found, the whole library's groups, without
+// the narrators only hidden books credit.
+func (s *Server) respondNarratorDuplicates(c *gin.Context, found gin.H) {
+	hidden, err := audiobooks.HiddenCreditsFrom(c.Request.Context(), s.storeForWiring())
+	if err != nil {
+		httputil.InternalError(c, "failed to apply book visibility", err)
+		return
+	}
+	if hidden == nil {
+		httputil.RespondWithOK(c, found)
+		return
+	}
+	groups, _ := found["groups"].([]narratormerge.Group)
+	out := make([]narratormerge.Group, 0, len(groups))
+	for _, g := range groups {
+		g.Variants = slices.DeleteFunc(slices.Clone(g.Variants), func(n narratormerge.Narrator) bool { return hidden.HidesNarrator(n.ID) })
+		if len(g.Variants) > 0 && !hidden.HidesNarrator(g.Canonical.ID) {
+			out = append(out, g)
+		}
+	}
+	shown := maps.Clone(found)
+	shown["groups"], shown["count"] = out, len(out)
+	httputil.RespondWithOK(c, shown)
 }
 
 // mergeNarrators handles POST /api/v1/narrators/merge: {keep_id, merge_ids}.

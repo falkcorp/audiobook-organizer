@@ -158,7 +158,8 @@ func TestActivityOpFacts_SourcesCacheKeyFollowsTheCaller(t *testing.T) {
 			ctx = auth.WithUser(ctx, &database.User{ID: user})
 		}
 		c.Request = req.WithContext(ctx)
-		return h.visibility(c).cacheKey(c)
+		v, _ := h.visibility(c)
+		return v.cacheKey(c)
 	}
 	if k := key("", auth.PermLibraryView); k != "" {
 		t.Fatalf("no user: key %q, want none", k)

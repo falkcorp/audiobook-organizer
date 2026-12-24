@@ -21,7 +21,7 @@ func TestHandleListPendingFileOps_NoPool(t *testing.T) {
 	srv := &Server{router: gin.New()}
 	srv.router.GET("/api/v1/file-ops/pending", srv.handleListPendingFileOps)
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/file-ops/pending", nil)
+	req := asOwner(httptest.NewRequest(http.MethodGet, "/api/v1/file-ops/pending", nil))
 	w := httptest.NewRecorder()
 	srv.router.ServeHTTP(w, req)
 
@@ -57,7 +57,7 @@ func TestHandleListPendingFileOps_PopulatedPool(t *testing.T) {
 	srv := &Server{router: gin.New(), fileIOPool: pool}
 	srv.router.GET("/api/v1/file-ops/pending", srv.handleListPendingFileOps)
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/file-ops/pending", nil)
+	req := asOwner(httptest.NewRequest(http.MethodGet, "/api/v1/file-ops/pending", nil))
 	w := httptest.NewRecorder()
 	srv.router.ServeHTTP(w, req)
 
@@ -104,7 +104,7 @@ func TestHandleListPendingFileOps_SortedByStartedAt(t *testing.T) {
 	srv := &Server{router: gin.New(), fileIOPool: pool}
 	srv.router.GET("/api/v1/file-ops/pending", srv.handleListPendingFileOps)
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/file-ops/pending", nil)
+	req := asOwner(httptest.NewRequest(http.MethodGet, "/api/v1/file-ops/pending", nil))
 	w := httptest.NewRecorder()
 	srv.router.ServeHTTP(w, req)
 

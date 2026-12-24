@@ -9,6 +9,7 @@
 package opaccess
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"time"
@@ -83,6 +84,9 @@ type Repairs struct {
 	recheck time.Duration
 	// now is the clock recheck is measured on; time.Now when nil.
 	now func() time.Time
+	// namesHidden, when set, answers whether text names a book the request's
+	// caller may not see (WithHiddenBooks).
+	namesHidden func(ctx context.Context, text string) bool
 }
 
 // FixerLookup is the part of *repairs.Registry the access check needs.
@@ -183,6 +187,14 @@ type Reader struct {
 // For binds the check to one request.
 func (a *Repairs) For(c *gin.Context) *Reader {
 	return &Reader{a: a, c: c, verdict: map[string]bool{}, opVerdict: map[string]opScope{}}
+}
+
+// WithHiddenBooks sets the way the check asks "does this text name a book the
+// caller may not see" (audiobooks.HiddenNames); it answers true when it cannot
+// tell. It returns a.
+func (a *Repairs) WithHiddenBooks(names func(ctx context.Context, text string) bool) *Repairs {
+	a.namesHidden = names
+	return a
 }
 
 // WithLiveHolds sets the way a stream asks "does the caller hold p now": the
@@ -555,14 +567,36 @@ func (r *Reader) MayReadUserData() bool {
 	return r.mayReadUserData()
 }
 
+// NamesHiddenBook reports whether any of texts names a book the caller may not
+// see. A caller who holds users.manage is the library owner and sees them all.
+// A reader made for no request is judged as a user nothing was shared with.
+func (r *Reader) NamesHiddenBook(texts ...string) bool {
+	if r == nil || r.a == nil || r.a.namesHidden == nil || r.MayReadUserData() {
+		return false
+	}
+	ctx := context.Background()
+	if r.c != nil && r.c.Request != nil {
+		ctx = r.c.Request.Context()
+	}
+	for _, s := range texts {
+		if s != "" && r.a.namesHidden(ctx, s) {
+			return true
+		}
+	}
+	return false
+}
+
 // UserText is s as the caller may read it: unchanged for a caller who holds
-// users.manage, and activity.WithheldUserText in its place when it names other
-// users' own data. It is for the free-text fields of an operation row (its
+// users.manage, activity.WithheldUserText in its place when it names other
+// users' own data, and empty when it names a book hidden from the caller. It is for the free-text fields of an operation row (its
 // error and progress message) that the row serves to every caller who may read
 // the row. An unwired check holds nothing, so such text is withheld.
 func (r *Reader) UserText(s string) string {
 	if s == "" || r.MayReadUserData() {
 		return s
+	}
+	if r.NamesHiddenBook(s) {
+		return ""
 	}
 	return activity.WithoutOthersUserText(s)
 }

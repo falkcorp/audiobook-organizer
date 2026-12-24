@@ -37,8 +37,8 @@ func TestListMetadataResults_PagesVisitEveryBookOnce(t *testing.T) {
 	page := func(offset int) []string {
 		w := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(w)
-		c.Request = httptest.NewRequest(http.MethodGet,
-			fmt.Sprintf("/api/v1/library/metadata-results?status=matched&limit=50&offset=%d", offset), nil)
+		c.Request = asOwner(httptest.NewRequest(http.MethodGet,
+			fmt.Sprintf("/api/v1/library/metadata-results?status=matched&limit=50&offset=%d", offset), nil))
 		s.handleListMetadataResults(c)
 		if w.Code != http.StatusOK {
 			t.Fatalf("offset %d: status %d: %s", offset, w.Code, w.Body.String())

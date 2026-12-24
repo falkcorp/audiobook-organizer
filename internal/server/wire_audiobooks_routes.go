@@ -98,7 +98,7 @@ func (s *Server) wireAudiobooksRoutes(
 	// editor's library.edit_metadata. So is letting a user see explicit books;
 	// the user's own switch can then only turn it off for themselves.
 	if audienceH := handlers.NewAudienceHandler(s.Ops()); audienceH != nil {
-		protected.POST("/audiobooks/audience", s.perm(auth.PermUsersManage), audienceH.SetBookAudience)
+		protected.POST("/audiobooks/audience", s.perm(auth.PermUsersManage), audienceH.OnChange(s.audienceChanged).SetBookAudience)
 		protected.GET("/content-preferences", s.perm(auth.PermLibraryView), audienceH.GetContentPreferences)
 		protected.PUT("/content-preferences", s.perm(auth.PermLibraryView), audienceH.PutContentPreferences)
 		// Who may see explicit books is the owner's call (2026-12-21).

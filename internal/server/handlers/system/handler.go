@@ -130,10 +130,17 @@ func (h *Handler) WithCoreRecentRuns(f func(ctx context.Context, limit int) []da
 
 // recentWithCore is recent merged with the caller's view of core's runs.
 func (h *Handler) recentWithCore(c *gin.Context, recent []database.Operation) []database.Operation {
-	if h.coreRecent == nil {
-		return recent
+	if h.coreRecent != nil {
+		recent = sysinfo.MergeRecent(recent, h.coreRecent(c.Request.Context(), sysinfo.RecentOperationsShown))
 	}
-	return sysinfo.MergeRecent(recent, h.coreRecent(c.Request.Context(), sysinfo.RecentOperationsShown))
+	userText := h.repairsAccess.For(c).UserText
+	for i := range recent {
+		recent[i].Message = userText(recent[i].Message)
+		if msg := recent[i].ErrorMessage; msg != nil {
+			recent[i].ErrorMessage = new(userText(*msg))
+		}
+	}
+	return recent
 }
 
 // WithClock installs the clock HealthCheck reads its `timestamp` from (nil
@@ -606,9 +613,12 @@ func (h *Handler) GetSystemLogs(c *gin.Context) {
 	// the diagnostics export and /system/activity-log use) is left out unless the
 	// caller holds users.manage, and the total counts only what is served.
 	mayRead := func(sysinfo.SystemLogEntry) bool { return true }
-	if !h.repairsAccess.For(c).MayReadUserData() {
+	if reader := h.repairsAccess.For(c); !reader.MayReadUserData() {
 		mayRead = func(e sysinfo.SystemLogEntry) bool {
-			if activity.NamesOthersUserLog("", e.Message) {
+			if activity.NamesOthersUserLog("", e.Message) || reader.NamesHiddenBook(e.Message) {
+				return false
+			}
+			if e.Details != nil && reader.NamesHiddenBook(*e.Details) {
 				return false
 			}
 			return e.Details == nil || !activity.NamesOthersUserLog("", *e.Details)
@@ -644,10 +654,10 @@ func (h *Handler) GetSystemActivityLog(c *gin.Context) {
 	// invite and auth subsystems' lines: other users' listening state and
 	// accounts. Without users.manage those lines and the user-id column are left
 	// out, by the predicate the diagnostics export and the activity filter use.
-	if !h.repairsAccess.For(c).MayReadUserData() {
+	if reader := h.repairsAccess.For(c); !reader.MayReadUserData() {
 		readable := make([]database.SystemActivityLog, 0, len(logs))
 		for _, l := range logs {
-			if activity.NamesOthersUserLog(l.Source, l.Message) {
+			if activity.NamesOthersUserLog(l.Source, l.Message) || reader.NamesHiddenBook(l.Message) {
 				continue
 			}
 			l.UserID = ""

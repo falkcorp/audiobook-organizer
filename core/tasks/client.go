@@ -249,6 +249,33 @@ func RedactRunError(who rbac.Checker, text string) string {
 	return text
 }
 
+// RedactRow is RedactRunView's rule on one Fixer plan row: its title, values,
+// reason, evidence and hold are free text about what the run works on, which
+// can name a user or something the app keeps from the caller, so they are blank
+// unless who holds core:users.view. The ids, the risk and the class stay, and so
+// do the keys of Current and Proposed (the definition's field names). A nil who
+// blanks unconditionally; row's own maps are never written to.
+func RedactRow(who rbac.Checker, row Row) Row {
+	if who != nil && who.Has(usersView) {
+		return row
+	}
+	row.Title, row.Reason, row.Evidence, row.Hold = "", "", nil, ""
+	row.Current, row.Proposed = blankValues(row.Current), blankValues(row.Proposed)
+	return row
+}
+
+// blankValues is a copy of m with every value empty; nil stays nil.
+func blankValues(m map[string]string) map[string]string {
+	if m == nil {
+		return nil
+	}
+	out := make(map[string]string, len(m))
+	for k := range m {
+		out[k] = ""
+	}
+	return out
+}
+
 // RunState is the state of a run as the executor and the API see it.
 // Terminal: succeeded, failed, timed_out, canceled, interrupted_dropped.
 // "held" is not a state (5T.3.11). NativeStores stores these values; the

@@ -98,8 +98,8 @@ func Sections(perm rbac.Requirement, resolve Resolve) []coredx.Section {
 		sec(SectionSystem, func(_ context.Context, ds *Service, _ Narrowing, w coredx.Writer) error {
 			return ds.writeSystemInfo(w)
 		}),
-		sec(SectionLibrary, func(ctx context.Context, ds *Service, _ Narrowing, w coredx.Writer) error {
-			return ds.writeLibrary(ctx, w)
+		sec(SectionLibrary, func(ctx context.Context, ds *Service, n Narrowing, w coredx.Writer) error {
+			return ds.writeLibrary(ctx, w, n.Options.Hidden)
 		}),
 		sec(SectionLogs, func(_ context.Context, ds *Service, n Narrowing, w coredx.Writer) error {
 			return ds.writeLogs(w, n.Options.Log)
@@ -107,11 +107,11 @@ func Sections(perm rbac.Requirement, resolve Resolve) []coredx.Section {
 		sec(SectionOperations, func(_ context.Context, ds *Service, n Narrowing, w coredx.Writer) error {
 			return ds.writeOperations(w, n.Options.Operation, n.Options.CoreRuns)
 		}),
-		sec(SectionVersions, func(ctx context.Context, ds *Service, _ Narrowing, w coredx.Writer) error {
-			return ds.writeVersionGroups(ctx, w)
+		sec(SectionVersions, func(ctx context.Context, ds *Service, n Narrowing, w coredx.Writer) error {
+			return ds.writeVersionGroups(ctx, w, n.Options.Hidden)
 		}),
-		sec(SectionMissingFields, func(ctx context.Context, ds *Service, _ Narrowing, w coredx.Writer) error {
-			return ds.writeMissingFields(ctx, w)
+		sec(SectionMissingFields, func(ctx context.Context, ds *Service, n Narrowing, w coredx.Writer) error {
+			return ds.writeMissingFields(ctx, w, n.Options.Hidden)
 		}),
 	}
 }
@@ -119,9 +119,9 @@ func Sections(perm rbac.Requirement, resolve Resolve) []coredx.Section {
 // bookPageSize is how many books one GetAllBooksCore page reads.
 const bookPageSize = 10000
 
-// eachBook pages through every book, stopping at the first error, which it
+// eachBook pages through every book but the hidden ones, stopping at the first error, which it
 // yields (with a zero book) as the last pair. A cancelled ctx is an error.
-func (ds *Service) eachBook(ctx context.Context) iter.Seq2[database.BookCore, error] {
+func (ds *Service) eachBook(ctx context.Context, hidden *HiddenBooks) iter.Seq2[database.BookCore, error] {
 	return func(yield func(database.BookCore, error) bool) {
 		for offset := 0; ; offset += bookPageSize {
 			if err := ctx.Err(); err != nil {
@@ -137,6 +137,9 @@ func (ds *Service) eachBook(ctx context.Context) iter.Seq2[database.BookCore, er
 				return
 			}
 			for _, b := range page {
+				if hidden.has(b.ID) {
+					continue
+				}
 				if !yield(b, nil) {
 					return
 				}
@@ -164,9 +167,9 @@ func (ds *Service) writeSystemInfo(w coredx.Writer) error {
 // series.json and batch.jsonl. batch.jsonl's request lines hold the whole
 // library, so the books are read once into the slim form it needs and
 // books.jsonl streams from that.
-func (ds *Service) writeLibrary(ctx context.Context, w coredx.Writer) error {
+func (ds *Service) writeLibrary(ctx context.Context, w coredx.Writer, hidden *HiddenBooks) error {
 	var slim []SlimBook
-	for b, err := range ds.eachBook(ctx) {
+	for b, err := range ds.eachBook(ctx, hidden) {
 		if err != nil {
 			return fmt.Errorf("list books: %w", err)
 		}
@@ -181,10 +184,13 @@ func (ds *Service) writeLibrary(ctx context.Context, w coredx.Writer) error {
 	}); err != nil {
 		return err
 	}
-	if err := ds.writeAuthors(w); err != nil {
+	if hidden == nil {
+		hidden = &HiddenBooks{}
+	}
+	if err := ds.writeAuthors(w, hidden.ByAuthor); err != nil {
 		return err
 	}
-	if err := ds.writeSeries(w); err != nil {
+	if err := ds.writeSeries(w, hidden.BySeries); err != nil {
 		return err
 	}
 	data, err := BuildBatchJSONL(exportCategory, "", slim, nil, nil)
@@ -194,7 +200,7 @@ func (ds *Service) writeLibrary(ctx context.Context, w coredx.Writer) error {
 	return w.File("batch.jsonl", bytes.NewReader(data))
 }
 
-func (ds *Service) writeAuthors(w coredx.Writer) error {
+func (ds *Service) writeAuthors(w coredx.Writer, hidden map[int]int) error {
 	authors, err := ds.db.GetAllAuthors()
 	if err != nil {
 		return err
@@ -207,14 +213,16 @@ func (ds *Service) writeAuthors(w coredx.Writer) error {
 	if err != nil {
 		fileCounts = map[int]int{}
 	}
-	result := make([]authorWithCounts, len(authors))
-	for i, a := range authors {
-		result[i] = authorWithCounts{Author: a, BookCount: bookCounts[a.ID], FileCount: fileCounts[a.ID]}
+	result := make([]authorWithCounts, 0, len(authors))
+	for _, a := range authors {
+		if n, ok := rest(hidden, a.ID, bookCounts[a.ID]); ok {
+			result = append(result, authorWithCounts{Author: a, BookCount: n, FileCount: fileCounts[a.ID]})
+		}
 	}
 	return w.JSON("authors.json", result)
 }
 
-func (ds *Service) writeSeries(w coredx.Writer) error {
+func (ds *Service) writeSeries(w coredx.Writer, hidden map[int]int) error {
 	series, err := ds.db.GetAllSeries()
 	if err != nil {
 		return err
@@ -227,9 +235,11 @@ func (ds *Service) writeSeries(w coredx.Writer) error {
 	if err != nil {
 		fileCounts = map[int]int{}
 	}
-	result := make([]seriesWithCounts, len(series))
-	for i, s := range series {
-		result[i] = seriesWithCounts{Series: s, BookCount: bookCounts[s.ID], FileCount: fileCounts[s.ID]}
+	result := make([]seriesWithCounts, 0, len(series))
+	for _, s := range series {
+		if n, ok := rest(hidden, s.ID, bookCounts[s.ID]); ok {
+			result = append(result, seriesWithCounts{Series: s, BookCount: n, FileCount: fileCounts[s.ID]})
+		}
 	}
 	return w.JSON("series.json", result)
 }
@@ -315,10 +325,10 @@ func (ds *Service) writeOperations(w coredx.Writer, redact func(database.Operati
 		"%d operation row(s) were left out of operations.json: the account that requested this export may not read them.\n", withheld)))
 }
 
-func (ds *Service) writeVersionGroups(ctx context.Context, w coredx.Writer) error {
+func (ds *Service) writeVersionGroups(ctx context.Context, w coredx.Writer, hidden *HiddenBooks) error {
 	groups := map[string][]SlimBook{}
 	var order []string
-	for b, err := range ds.eachBook(ctx) {
+	for b, err := range ds.eachBook(ctx, hidden) {
 		if err != nil {
 			return fmt.Errorf("list books: %w", err)
 		}
@@ -338,9 +348,9 @@ func (ds *Service) writeVersionGroups(ctx context.Context, w coredx.Writer) erro
 	return w.JSON("version_groups.json", result)
 }
 
-func (ds *Service) writeMissingFields(ctx context.Context, w coredx.Writer) error {
+func (ds *Service) writeMissingFields(ctx context.Context, w coredx.Writer, hidden *HiddenBooks) error {
 	missing := []missingFieldEntry{}
-	for b, err := range ds.eachBook(ctx) {
+	for b, err := range ds.eachBook(ctx, hidden) {
 		if err != nil {
 			return fmt.Errorf("list books: %w", err)
 		}

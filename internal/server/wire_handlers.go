@@ -87,6 +87,7 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	if core := s.operationsCoreRuns(); core != nil {
 		activityOpts = append(activityOpts, handlers.WithActivityCoreRuns(core))
 	}
+	activityOpts = append(activityOpts, handlers.WithActivityHiddenBooks(s.hiddenBookNames))
 	activityH := handlers.NewActivityHandler(s.activityService, s.storeForWiring(), activityOpts...)
 	// Typed-nil guard, as for mcFileIOPool below: s.opRegistry is a concrete
 	// pointer and a nil one boxed into the interface would pass the handler's
@@ -310,6 +311,7 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 		// row was restored (series_rename_ops.go).
 		s.revertOperation,
 	).WithRepairsOpAccess(repairsOps).
+		WithHiddenBooks(s.hiddenBookNames).
 		// Under the tasks flip an id with no v2 row may be a core run id
 		// (core_repairs_lane.go).
 		WithCoreRuns(s.operationsCoreRuns()).

@@ -4,6 +4,8 @@
 package opaccess
 
 import (
+	"context"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -34,4 +36,22 @@ func TestReader_UserText(t *testing.T) {
 	c, _ = ctxHolding()
 	require.Equal(t, activity.WithheldUserText, NewRepairs(fixers{}, noOps, nil).For(c).UserText(naming), "nil holds")
 	require.Equal(t, activity.WithheldUserText, (*Repairs)(nil).For(c).UserText(naming), "nil access")
+}
+
+// Text naming a book hidden from the caller is blank for them and whole for
+// whoever manages users, and a check with no such rule blanks nothing.
+func TestReader_UserText_HiddenBooks(t *testing.T) {
+	names := func(_ context.Context, text string) bool { return strings.Contains(text, "Invented Diary") }
+	const line = "cannot read Invented Diary"
+	read := func(perms ...auth.Permission) *Reader {
+		c, _ := ctxHolding()
+		return NewRepairs(fixers{}, noOps, holdsOnly(perms...)).WithHiddenBooks(names).For(c)
+	}
+	require.Empty(t, read(auth.PermLibraryView).UserText(line))
+	require.Equal(t, "cannot read it", read(auth.PermLibraryView).UserText("cannot read it"))
+	require.True(t, read(auth.PermLibraryView).NamesHiddenBook("fine", line))
+	require.Equal(t, line, read(auth.PermLibraryView, auth.PermUsersManage).UserText(line))
+	c, _ := ctxHolding()
+	require.Equal(t, line, NewRepairs(fixers{}, noOps, holdsOnly(auth.PermLibraryView)).For(c).UserText(line))
+	require.False(t, (*Repairs)(nil).For(c).NamesHiddenBook(line))
 }

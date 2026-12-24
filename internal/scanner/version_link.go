@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/merge"
 )
 
 // Same-folder version linking ("smart dedup").
@@ -479,6 +480,8 @@ func applySmartVersionLink(dbBook *database.Book, siblings []database.Book, pare
 	isPrimary := !incumbent && (elected == nil || !electedLanded)
 	dbBook.VersionGroupID = &groupID
 	dbBook.IsPrimaryVersion = &isPrimary
+	// Another copy of a book the owner hid is hidden too.
+	merge.NarrowVisibility(dbBook, cands...)
 	defaultLog.Info("Auto-linked version group %s for %q in %s (%d sibling(s) linked, new row primary=%t)",
 		groupID, dbBook.Title, parentDir, linked, isPrimary)
 }

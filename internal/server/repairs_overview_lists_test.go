@@ -91,7 +91,8 @@ type staleStore struct {
 	ops []database.Operation
 }
 
-func (s staleStore) GetRecentOperations(int) ([]database.Operation, error) { return s.ops, nil }
+func (s *staleStore) GetRecentOperations(int) ([]database.Operation, error) { return s.ops, nil }
+func (s *staleStore) Unwrap() database.Store                                { return s.Store }
 
 func newOverviewFixture(t *testing.T) *overviewFixture {
 	t.Helper()
@@ -129,7 +130,7 @@ func newOverviewFixture(t *testing.T) *overviewFixture {
 		return op
 	}
 	orig := base.srv.store
-	base.srv.store = staleStore{Store: orig, ops: []database.Operation{
+	base.srv.store = &staleStore{Store: orig, ops: []database.Operation{
 		stale(f.staleRepairs, repairs.ApplyOpID, `{"fixer_id":"`+base.defaultFixerID+`"}`),
 		stale(f.staleScoped, repairs.PlanOpID, `{"fixer_id":"`+scopedFixerID+`"}`),
 		stale(f.staleNoFixer, repairs.ApplyOpID, ``),
