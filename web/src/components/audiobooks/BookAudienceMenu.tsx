@@ -6,6 +6,7 @@ import { Button, Divider, ListItemText, Menu, MenuItem } from '@mui/material';
 import { VisibilityOff as VisibilityOffIcon } from '@mui/icons-material';
 import { setBookAudience, type BookAudienceChange } from '../../services/bookAudience';
 import { useToast } from '../toast/ToastProvider';
+import type { ContextMenuPosition } from '../common/contextMenu/useContextMenu';
 import { ShareBooksDialog } from './ShareBooksDialog';
 
 export interface BookAudienceMenuProps {
@@ -15,6 +16,11 @@ export interface BookAudienceMenuProps {
   onChanged?: () => void;
   /** For a single book: who it is shared with now (pre-ticks the share dialog). */
   sharedWith?: string[];
+  /**
+   * Render no button: the menu is open at this point of the window while it is
+   * set, for a right-click menu's Visibility item. onClose must clear it.
+   */
+  pointer?: { position: ContextMenuPosition | null; onClose: () => void };
 }
 
 const ACTIONS: { label: string; hint: string; change: BookAudienceChange }[] = [
@@ -50,14 +56,24 @@ const ACTIONS: { label: string; hint: string; change: BookAudienceChange }[] = [
  * caller who sees every book (content preferences' sees_everything); the
  * server refuses anyone else.
  */
-export const BookAudienceMenu = ({ bookIds, onChanged, sharedWith }: BookAudienceMenuProps) => {
+export const BookAudienceMenu = ({
+  bookIds,
+  onChanged,
+  sharedWith,
+  pointer,
+}: BookAudienceMenuProps) => {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [sharing, setSharing] = useState(false);
   const [busy, setBusy] = useState(false);
   const { toast } = useToast();
 
-  const apply = async (label: string, change: BookAudienceChange) => {
+  const closeMenu = () => {
     setAnchor(null);
+    pointer?.onClose();
+  };
+
+  const apply = async (label: string, change: BookAudienceChange) => {
+    closeMenu();
     setSharing(false);
     setBusy(true);
     try {
@@ -77,18 +93,29 @@ export const BookAudienceMenu = ({ bookIds, onChanged, sharedWith }: BookAudienc
 
   return (
     <>
-      <Button
-        size="small"
-        variant="outlined"
-        startIcon={<VisibilityOffIcon />}
-        onClick={(e) => setAnchor(e.currentTarget)}
-        disabled={busy || bookIds.length === 0 || bookIds.length > 1000}
-        title="Who can see these books"
-        aria-haspopup="menu"
+      {!pointer && (
+        <Button
+          size="small"
+          variant="outlined"
+          startIcon={<VisibilityOffIcon />}
+          onClick={(e) => setAnchor(e.currentTarget)}
+          disabled={busy || bookIds.length === 0 || bookIds.length > 1000}
+          title="Who can see these books"
+          aria-haspopup="menu"
+        >
+          Visibility
+        </Button>
+      )}
+      <Menu
+        {...(pointer
+          ? {
+              open: pointer.position !== null,
+              anchorReference: 'anchorPosition' as const,
+              anchorPosition: pointer.position ?? undefined,
+            }
+          : { open: anchor !== null, anchorEl: anchor })}
+        onClose={closeMenu}
       >
-        Visibility
-      </Button>
-      <Menu anchorEl={anchor} open={anchor !== null} onClose={() => setAnchor(null)}>
         {ACTIONS.map((a, i) => [
           i === 2 ? <Divider key={`d${i}`} /> : null,
           <MenuItem key={a.label} onClick={() => void apply(a.label, a.change)}>
@@ -98,7 +125,7 @@ export const BookAudienceMenu = ({ bookIds, onChanged, sharedWith }: BookAudienc
         <Divider />
         <MenuItem
           onClick={() => {
-            setAnchor(null);
+            closeMenu();
             setSharing(true);
           }}
         >

@@ -19,6 +19,12 @@ const signedIn = (permissions?: string[]) => ({
 });
 
 describe('holdsPermission', () => {
+  it('lets an administrator through: /me lists core:admin and not what it implies', () => {
+    expect(holdsPermission(signedIn(['core:admin']), LIBRARY_DELETE_PERMISSION)).toBe(true);
+    expect(holdsPermission(signedIn(['core:admin']), LIBRARY_ORGANIZE_PERMISSION)).toBe(true);
+    expect(holdsPermission(signedIn(['core:users.manage']), LIBRARY_DELETE_PERMISSION)).toBe(false);
+  });
+
   it('leaves the control alone when there is no auth information at all', () => {
     expect(holdsPermission(null, LIBRARY_DELETE_PERMISSION)).toBe(true);
   });

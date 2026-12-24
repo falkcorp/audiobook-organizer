@@ -31,23 +31,13 @@ import {
   ArrowDropDown as ArrowDropDownIcon,
 } from '@mui/icons-material';
 import { ColumnChooser } from '../audiobooks/ColumnChooser';
-import { BatchToolbar } from '../BatchToolbar';
-import { BookAudienceMenu } from '../audiobooks/BookAudienceMenu';
 import { ShowExplicitSwitch } from './ShowExplicitSwitch';
-import { useContentPreferences } from '../../hooks/useContentPreferences';
 import { useToast } from '../toast/ToastProvider';
-import type { Audiobook } from '../../types';
 import * as api from '../../services/api';
 import type { SavedFilterPreset } from '../../services/api';
 import { activityOpPath } from '../../lib/pagePaths';
 
 interface LibraryToolbarProps {
-  hasSelection: boolean;
-  selectedAudiobooks: Audiobook[];
-  batchRestoreInProgress: boolean;
-  selectedHasActive: boolean;
-  selectedHasDeleted: boolean;
-  selectedHasImport: boolean;
   organizeRunning: boolean;
   activeScanOp: api.Operation | null;
   activeOrganizeOp: api.Operation | null;
@@ -81,21 +71,8 @@ interface LibraryToolbarProps {
   onApplyPreset: (preset: SavedFilterPreset) => void;
   onRenamePreset: (preset: SavedFilterPreset) => void;
   onDeletePreset: (preset: SavedFilterPreset) => void;
-  onBatchEdit: () => void;
-  onFetchReview: () => Promise<void>;
   onFetchAllUnmatched: () => Promise<void>;
   onResumeReview: () => Promise<void>;
-  onSearchMetadata: () => void;
-  onSaveToFiles: () => void;
-  onOrganizeSelected: () => void;
-  /** Why merge/combine is blocked for this selection (a running operation covers some of it), or null. */
-  bookOpBlockedReason?: string | null;
-  onLinkAsVersions: () => void;
-  onCombineIntoOneBook: () => void;
-  onTagClick: () => void;
-  onRateClick: () => void;
-  onDeleteSelected: () => void;
-  onRestoreSelected: () => void;
   onManualImport: () => void;
   onManualPathImport: () => void;
   onImportFolder: () => void;
@@ -111,12 +88,6 @@ interface LibraryToolbarProps {
 }
 
 export const LibraryToolbar = ({
-  hasSelection,
-  selectedAudiobooks,
-  batchRestoreInProgress,
-  selectedHasActive,
-  selectedHasDeleted,
-  selectedHasImport,
   organizeRunning,
   activeScanOp,
   activeOrganizeOp,
@@ -138,20 +109,8 @@ export const LibraryToolbar = ({
   onApplyPreset,
   onRenamePreset,
   onDeletePreset,
-  onBatchEdit,
-  onFetchReview,
   onFetchAllUnmatched,
   onResumeReview,
-  onSearchMetadata,
-  onSaveToFiles,
-  onOrganizeSelected,
-  bookOpBlockedReason = null,
-  onLinkAsVersions,
-  onCombineIntoOneBook,
-  onTagClick,
-  onRateClick,
-  onDeleteSelected,
-  onRestoreSelected,
   onManualImport,
   onManualPathImport,
   onImportFolder,
@@ -164,7 +123,6 @@ export const LibraryToolbar = ({
   navigate,
   onAudienceChanged,
 }: LibraryToolbarProps) => {
-  const seesEverything = useContentPreferences().prefs?.sees_everything ?? false;
   const [presetsMenuAnchor, setPresetsMenuAnchor] = useState<null | HTMLElement>(null);
   const [rescanMenuAnchor, setRescanMenuAnchor] = useState<null | HTMLElement>(null);
   const presetsMenuOpen = Boolean(presetsMenuAnchor);
@@ -185,7 +143,7 @@ export const LibraryToolbar = ({
 
   return (
     <>
-      {/* Unified toolbar — sticky, shows library actions or batch actions based on selection */}
+      {/* The page's own actions. Those for selected books are in FloatingSelectionBar. */}
       <Box
         sx={{
           p: 1.5,
@@ -198,229 +156,195 @@ export const LibraryToolbar = ({
           borderRadius: 1,
         }}
       >
-        {hasSelection ? (
-          /* Batch actions mode */
-          <BatchToolbar
-            selectedCount={selectedAudiobooks.length}
-            onBatchEditClick={onBatchEdit}
-            onFetchReviewClick={onFetchReview}
-            onResumeReviewClick={onResumeReview}
-            onSearchMetadataClick={onSearchMetadata}
-            onSaveToFilesClick={onSaveToFiles}
-            onOrganizeSelectedClick={onOrganizeSelected}
-            bookOpBlockedReason={bookOpBlockedReason}
-            onLinkAsVersionsClick={onLinkAsVersions}
-            onCombineIntoOneBookClick={onCombineIntoOneBook}
-            onTagClick={onTagClick}
-            onRateClick={onRateClick}
-            onDeleteSelectedClick={onDeleteSelected}
-            onRestoreSelectedClick={onRestoreSelected}
-            batchRestoreInProgress={batchRestoreInProgress}
-            selectedHasActive={selectedHasActive}
-            selectedHasDeleted={selectedHasDeleted}
-            selectedHasImport={selectedHasImport}
-            selectedAudiobooksLength={selectedAudiobooks.length}
-            extraActions={
-              seesEverything ? (
-                <BookAudienceMenu
-                  bookIds={selectedAudiobooks.map((b) => b.id)}
-                  onChanged={onAudienceChanged}
-                />
-              ) : null
-            }
-          />
-        ) : (
-          /* Library actions mode */
-          <Stack
-            direction="row"
-            spacing={1}
-            sx={{
-              alignItems: 'center',
-              flexWrap: 'wrap',
-            }}
+        <Stack
+          direction="row"
+          spacing={1}
+          sx={{
+            alignItems: 'center',
+            flexWrap: 'wrap',
+          }}
+        >
+          <Typography variant="h6" sx={{ mr: 1 }}>
+            Library
+          </Typography>
+          <ShowExplicitSwitch onChanged={onAudienceChanged} />
+          <Button
+            startIcon={<UploadIcon />}
+            onClick={onManualImport}
+            variant="contained"
+            size="small"
           >
-            <Typography variant="h6" sx={{ mr: 1 }}>
-              Library
-            </Typography>
-            <ShowExplicitSwitch onChanged={onAudienceChanged} />
-            <Button
-              startIcon={<UploadIcon />}
-              onClick={onManualImport}
-              variant="contained"
-              size="small"
+            Import Files
+          </Button>
+          <Button
+            startIcon={<ManualImportIcon />}
+            onClick={onManualPathImport}
+            variant="outlined"
+            size="small"
+          >
+            Manual import
+          </Button>
+          <Button
+            startIcon={<ImportFolderIcon />}
+            onClick={onImportFolder}
+            variant="outlined"
+            size="small"
+          >
+            Import folder
+          </Button>
+          <Button
+            startIcon={<FilterListIcon />}
+            onClick={onFilterOpen}
+            variant="outlined"
+            size="small"
+          >
+            Filters
+            {getActiveFilterCount() > 0 && (
+              <Chip
+                label={getActiveFilterCount()}
+                size="small"
+                color="primary"
+                sx={{ ml: 0.5, height: 18 }}
+              />
+            )}
+          </Button>
+          <Button
+            startIcon={<BookmarkIcon />}
+            onClick={(e) => setPresetsMenuAnchor(e.currentTarget)}
+            variant="outlined"
+            size="small"
+          >
+            Presets
+            {savedPresets.length > 0 && (
+              <Chip
+                label={savedPresets.length}
+                size="small"
+                color="primary"
+                sx={{ ml: 0.5, height: 18 }}
+              />
+            )}
+          </Button>
+          <Menu anchorEl={presetsMenuAnchor} open={presetsMenuOpen} onClose={closePresetsMenu}>
+            <MenuItem
+              onClick={() => {
+                closePresetsMenu();
+                onSaveCurrentAsPreset();
+              }}
             >
-              Import Files
-            </Button>
-            <Button
-              startIcon={<ManualImportIcon />}
-              onClick={onManualPathImport}
-              variant="outlined"
-              size="small"
-            >
-              Manual import
-            </Button>
-            <Button
-              startIcon={<ImportFolderIcon />}
-              onClick={onImportFolder}
-              variant="outlined"
-              size="small"
-            >
-              Import folder
-            </Button>
-            <Button
-              startIcon={<FilterListIcon />}
-              onClick={onFilterOpen}
-              variant="outlined"
-              size="small"
-            >
-              Filters
-              {getActiveFilterCount() > 0 && (
-                <Chip
-                  label={getActiveFilterCount()}
-                  size="small"
-                  color="primary"
-                  sx={{ ml: 0.5, height: 18 }}
-                />
-              )}
-            </Button>
-            <Button
-              startIcon={<BookmarkIcon />}
-              onClick={(e) => setPresetsMenuAnchor(e.currentTarget)}
-              variant="outlined"
-              size="small"
-            >
-              Presets
-              {savedPresets.length > 0 && (
-                <Chip
-                  label={savedPresets.length}
-                  size="small"
-                  color="primary"
-                  sx={{ ml: 0.5, height: 18 }}
-                />
-              )}
-            </Button>
-            <Menu anchorEl={presetsMenuAnchor} open={presetsMenuOpen} onClose={closePresetsMenu}>
+              Save current filters as preset...
+            </MenuItem>
+            {savedPresets.length > 0 && <Divider />}
+            {savedPresets.map((preset) => (
               <MenuItem
+                key={preset.id}
                 onClick={() => {
                   closePresetsMenu();
-                  onSaveCurrentAsPreset();
+                  onApplyPreset(preset);
                 }}
               >
-                Save current filters as preset...
-              </MenuItem>
-              {savedPresets.length > 0 && <Divider />}
-              {savedPresets.map((preset) => (
-                <MenuItem
-                  key={preset.id}
-                  onClick={() => {
+                <ListItemText>{preset.name}</ListItemText>
+                <IconButton
+                  size="small"
+                  aria-label={`Rename ${preset.name}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
                     closePresetsMenu();
-                    onApplyPreset(preset);
+                    onRenamePreset(preset);
                   }}
                 >
-                  <ListItemText>{preset.name}</ListItemText>
-                  <IconButton
-                    size="small"
-                    aria-label={`Rename ${preset.name}`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      closePresetsMenu();
-                      onRenamePreset(preset);
-                    }}
-                  >
-                    <EditIcon fontSize="inherit" />
-                  </IconButton>
-                  <IconButton
-                    size="small"
-                    aria-label={`Delete ${preset.name}`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      closePresetsMenu();
-                      onDeletePreset(preset);
-                    }}
-                  >
-                    <CloseIcon fontSize="inherit" />
-                  </IconButton>
-                </MenuItem>
-              ))}
-            </Menu>
-            <ColumnChooser
-              visibleColumnIds={visibleColumnIds}
-              onToggleColumn={toggleColumn}
-              onResetDefaults={resetColumnsToDefaults}
-            />
-            <Button
-              variant="outlined"
-              size="small"
-              startIcon={organizeRunning ? <CircularProgress size={16} /> : undefined}
-              disabled={organizeRunning}
-              onClick={onOrganizeLibrary}
-            >
-              {organizeRunning ? 'Organizing…' : 'Organize Library'}
-            </Button>
-            <ButtonGroup variant="outlined" size="small" disabled={activeScanOp !== null}>
-              <Button
-                startIcon={activeScanOp !== null ? <CircularProgress size={16} /> : <RefreshIcon />}
-                onClick={onFullRescan}
-              >
-                {activeScanOp !== null ? 'Scanning…' : 'Full Rescan'}
-              </Button>
-              <Button
-                size="small"
-                onClick={(e) => setRescanMenuAnchor(e.currentTarget)}
-                aria-label="More rescan options"
-              >
-                <ArrowDropDownIcon fontSize="small" />
-              </Button>
-            </ButtonGroup>
-            <Menu
-              anchorEl={rescanMenuAnchor}
-              open={Boolean(rescanMenuAnchor)}
-              onClose={() => setRescanMenuAnchor(null)}
-            >
-              <MenuItem
-                onClick={() => {
-                  setRescanMenuAnchor(null);
-                  onScanEverything();
-                }}
-              >
-                <ListItemText
-                  primary="Scan Everything"
-                  secondary="Include the library root, but skip unchanged files (fast)"
-                />
+                  <EditIcon fontSize="inherit" />
+                </IconButton>
+                <IconButton
+                  size="small"
+                  aria-label={`Delete ${preset.name}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    closePresetsMenu();
+                    onDeletePreset(preset);
+                  }}
+                >
+                  <CloseIcon fontSize="inherit" />
+                </IconButton>
               </MenuItem>
-            </Menu>
-            <Button variant="outlined" size="small" onClick={onFetchAllUnmatched}>
-              Fetch Unmatched
+            ))}
+          </Menu>
+          <ColumnChooser
+            visibleColumnIds={visibleColumnIds}
+            onToggleColumn={toggleColumn}
+            onResetDefaults={resetColumnsToDefaults}
+          />
+          <Button
+            variant="outlined"
+            size="small"
+            startIcon={organizeRunning ? <CircularProgress size={16} /> : undefined}
+            disabled={organizeRunning}
+            onClick={onOrganizeLibrary}
+          >
+            {organizeRunning ? 'Organizing…' : 'Organize Library'}
+          </Button>
+          <ButtonGroup variant="outlined" size="small" disabled={activeScanOp !== null}>
+            <Button
+              startIcon={activeScanOp !== null ? <CircularProgress size={16} /> : <RefreshIcon />}
+              onClick={onFullRescan}
+            >
+              {activeScanOp !== null ? 'Scanning…' : 'Full Rescan'}
             </Button>
             <Button
-              variant="contained"
               size="small"
-              onClick={onResumeReview}
-              title="Open review dialog for books with cached metadata candidates"
+              onClick={(e) => setRescanMenuAnchor(e.currentTarget)}
+              aria-label="More rescan options"
             >
-              Review Matches
+              <ArrowDropDownIcon fontSize="small" />
             </Button>
-            <Button
-              startIcon={<DeleteSweepIcon />}
-              onClick={onPurgeOpen}
-              variant="outlined"
-              size="small"
-              color="secondary"
-              disabled={
-                softDeletedCount === 0 && pendingFileRemovals === 0 && waitingFileRecords === 0
-              }
+          </ButtonGroup>
+          <Menu
+            anchorEl={rescanMenuAnchor}
+            open={Boolean(rescanMenuAnchor)}
+            onClose={() => setRescanMenuAnchor(null)}
+          >
+            <MenuItem
+              onClick={() => {
+                setRescanMenuAnchor(null);
+                onScanEverything();
+              }}
             >
-              Purge Deleted
-              {softDeletedCount > 0
-                ? ` (${softDeletedCount})`
-                : pendingFileRemovals !== null && pendingFileRemovals > 0
-                  ? ` (${pendingFileRemovals} ${pendingFileRemovals === 1 ? 'file' : 'files'} left)`
-                  : waitingFileRecords !== null && waitingFileRecords > 0
-                    ? ` (${waitingFileRecords} ${waitingFileRecords === 1 ? 'file' : 'files'} waiting)`
-                    : ''}
-            </Button>
-          </Stack>
-        )}
+              <ListItemText
+                primary="Scan Everything"
+                secondary="Include the library root, but skip unchanged files (fast)"
+              />
+            </MenuItem>
+          </Menu>
+          <Button variant="outlined" size="small" onClick={onFetchAllUnmatched}>
+            Fetch Unmatched
+          </Button>
+          <Button
+            variant="contained"
+            size="small"
+            onClick={onResumeReview}
+            title="Open review dialog for books with cached metadata candidates"
+          >
+            Review Matches
+          </Button>
+          <Button
+            startIcon={<DeleteSweepIcon />}
+            onClick={onPurgeOpen}
+            variant="outlined"
+            size="small"
+            color="secondary"
+            disabled={
+              softDeletedCount === 0 && pendingFileRemovals === 0 && waitingFileRecords === 0
+            }
+          >
+            Purge Deleted
+            {softDeletedCount > 0
+              ? ` (${softDeletedCount})`
+              : pendingFileRemovals !== null && pendingFileRemovals > 0
+                ? ` (${pendingFileRemovals} ${pendingFileRemovals === 1 ? 'file' : 'files'} left)`
+                : waitingFileRecords !== null && waitingFileRecords > 0
+                  ? ` (${waitingFileRecords} ${waitingFileRecords === 1 ? 'file' : 'files'} waiting)`
+                  : ''}
+          </Button>
+        </Stack>
       </Box>
 
       {/* Active operations progress (always visible) */}

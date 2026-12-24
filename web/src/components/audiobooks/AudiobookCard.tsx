@@ -30,6 +30,8 @@ interface AudiobookCardProps {
   selectable?: boolean;
   selected?: boolean;
   onToggleSelect?: (audiobook: Audiobook, event?: React.MouseEvent) => void;
+  /** Right-click on a selected book. When set, it replaces the book's own menu there. */
+  onSelectionContextMenu?: (event: React.MouseEvent<HTMLElement>) => void;
   columns?: ColumnDefinition[];
   visibleColumnIds?: string[];
 }
@@ -45,6 +47,7 @@ export const AudiobookCard: React.FC<AudiobookCardProps> = ({
   selectable = false,
   selected = false,
   onToggleSelect,
+  onSelectionContextMenu,
   columns,
   visibleColumnIds,
 }) => {
@@ -70,7 +73,11 @@ export const AudiobookCard: React.FC<AudiobookCardProps> = ({
 
   return (
     <Card
-      onContextMenu={(e) => contextMenu.openAt(e, undefined)}
+      onContextMenu={(e) =>
+        selected && onSelectionContextMenu
+          ? onSelectionContextMenu(e)
+          : contextMenu.openAt(e, undefined)
+      }
       sx={[
         {
           height: '100%',

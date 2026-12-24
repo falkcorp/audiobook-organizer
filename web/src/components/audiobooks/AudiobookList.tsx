@@ -53,6 +53,8 @@ interface AudiobookListProps {
   onClick?: (audiobook: Audiobook) => void;
   selectedIds?: Set<string>;
   onToggleSelect?: (audiobook: Audiobook, event?: React.MouseEvent) => void;
+  /** Right-click on a selected book. When set, it replaces the book's own menu there. */
+  onSelectionContextMenu?: (event: React.MouseEvent<HTMLElement>) => void;
   onSelectAll?: () => void;
   columns?: ColumnDefinition[];
   columnWidths?: Record<string, number>;
@@ -80,6 +82,7 @@ export const AudiobookList: React.FC<AudiobookListProps> = ({
   onClick,
   selectedIds,
   onToggleSelect,
+  onSelectionContextMenu,
   onSelectAll,
   columns,
   columnWidths,
@@ -597,7 +600,13 @@ export const AudiobookList: React.FC<AudiobookListProps> = ({
                   hover
                   data-book-id={audiobook.id}
                   onClick={() => handleRowClick(audiobook)}
-                  onContextMenu={hasActions ? (e) => rowMenu.openAt(e, audiobook) : undefined}
+                  onContextMenu={
+                    onSelectionContextMenu && selectedIds?.has(audiobook.id)
+                      ? onSelectionContextMenu
+                      : hasActions
+                        ? (e) => rowMenu.openAt(e, audiobook)
+                        : undefined
+                  }
                   sx={[
                     {
                       contentVisibility: 'auto',

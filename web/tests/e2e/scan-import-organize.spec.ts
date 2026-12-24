@@ -687,9 +687,7 @@ test.describe('Scan/Import/Organize Workflow', () => {
       .getByRole('dialog', { name: 'Organize Selected Audiobooks' })
       .getByRole('button', { name: 'Close' })
       .click();
-    // Drive the filter from the URL rather than the Filters button: three books
-    // are still selected at this point, and BatchToolbar replaces the header row
-    // whenever a selection is active, so that button is not rendered.
+    // Drive the filter from the URL: it is the state under test, not the Filters button.
     await page.goto(libraryPath('state=imported'));
     await page.waitForLoadState('networkidle');
 

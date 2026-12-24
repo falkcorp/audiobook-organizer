@@ -24,6 +24,7 @@ import {
   addBooksToPlaylist,
   createPlaylist,
 } from '../../services/playlistApi';
+import { useToast } from '../toast/ToastProvider';
 
 interface AddToPlaylistDialogProps {
   open: boolean;
@@ -36,6 +37,7 @@ export default function AddToPlaylistDialog({ open, onClose, bookIds }: AddToPla
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [newName, setNewName] = useState('');
   const [loading, setLoading] = useState(false);
+  const { toast } = useToast();
 
   useEffect(() => {
     if (!open) return;
@@ -58,31 +60,28 @@ export default function AddToPlaylistDialog({ open, onClose, bookIds }: AddToPla
   const handleAdd = useCallback(async () => {
     setLoading(true);
     try {
-      // Create new playlist if name provided.
-      if (newName.trim()) {
-        await createPlaylist({
-          name: newName.trim(),
-          type: 'static',
-          book_ids: bookIds,
-        });
-        // Also add to any selected existing playlists.
-        for (const id of selected) {
-          await addBooksToPlaylist(id, bookIds);
-        }
-        onClose();
-        return;
+      const name = newName.trim();
+      if (name) {
+        await createPlaylist({ name, type: 'static', book_ids: bookIds });
       }
-      // Add to selected playlists.
       for (const id of selected) {
         await addBooksToPlaylist(id, bookIds);
       }
+      const lists = selected.size + (name ? 1 : 0);
+      toast(
+        `Added ${bookIds.length} book${bookIds.length === 1 ? '' : 's'} to ${lists} playlist${lists === 1 ? '' : 's'}.`,
+        'success'
+      );
       onClose();
-    } catch {
-      // TODO: surface error via toast
+    } catch (err) {
+      toast(
+        `Could not add to the playlist: ${err instanceof Error ? err.message : String(err)}`,
+        'error'
+      );
     } finally {
       setLoading(false);
     }
-  }, [bookIds, newName, onClose, selected]);
+  }, [bookIds, newName, onClose, selected, toast]);
 
   const canSubmit = selected.size > 0 || newName.trim().length > 0;
 

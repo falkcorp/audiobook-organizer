@@ -111,6 +111,8 @@ interface LibraryBookGridProps {
   handleParseWithAI: (book: Audiobook) => void;
   selectedIds: Set<string>;
   handleToggleSelect: (book: Audiobook, event?: React.MouseEvent) => void;
+  /** Right-click on a selected book, while several are selected. */
+  onSelectionContextMenu?: (event: React.MouseEvent<HTMLElement>) => void;
   columnDefs: ColumnDefinition[];
   columnWidths: Record<string, number>;
   handleColumnSortChange: (key: string, order: 'asc' | 'desc') => void;
@@ -202,6 +204,7 @@ export const LibraryBookGrid = ({
   handleParseWithAI,
   selectedIds,
   handleToggleSelect,
+  onSelectionContextMenu,
   columnDefs,
   columnWidths,
   handleColumnSortChange,
@@ -488,6 +491,7 @@ export const LibraryBookGrid = ({
             onParseWithAI={handleParseWithAI}
             selectedIds={selectedIds}
             onToggleSelect={handleToggleSelect}
+            onSelectionContextMenu={onSelectionContextMenu}
             columns={columnDefs}
             columnWidths={columnWidths}
             sortBy={sortBy}

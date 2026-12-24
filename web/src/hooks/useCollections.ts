@@ -19,6 +19,7 @@ import {
   removeBookFromCollection,
   updateCollection,
 } from '../services/collectionApi';
+import { listGrants } from '../utils/permissionList';
 
 export const COLLECTIONS_MANAGE_PERMISSION = BOOKS_PERMISSIONS.COLLECTIONS_MANAGE;
 
@@ -37,7 +38,7 @@ export function useCanManageCollections(): boolean {
   const { initialized, authEnabled, user } = useAuth();
   if (!initialized) return false;
   if (authEnabled === false) return true;
-  return user?.permissions?.includes(COLLECTIONS_MANAGE_PERMISSION) ?? false;
+  return listGrants(user?.permissions, COLLECTIONS_MANAGE_PERMISSION);
 }
 
 function messageOf(err: unknown, fallback: string): string {

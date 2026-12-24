@@ -27,6 +27,8 @@ interface BookGridProps {
   onParseWithAI?: (audiobook: Audiobook) => void;
   selectedIds?: Set<string>;
   onToggleSelect?: (audiobook: Audiobook, event?: React.MouseEvent) => void;
+  /** Right-click on a selected book. When set, it replaces the book's own menu there. */
+  onSelectionContextMenu?: (event: React.MouseEvent<HTMLElement>) => void;
   columns?: ColumnDefinition[];
   columnWidths?: Record<string, number>;
   sortBy?: string;
@@ -56,6 +58,7 @@ export const BookGrid: React.FC<BookGridProps> = ({
   onParseWithAI,
   selectedIds,
   onToggleSelect,
+  onSelectionContextMenu,
   columns,
   columnWidths,
   sortBy,
@@ -94,6 +97,7 @@ export const BookGrid: React.FC<BookGridProps> = ({
           onParseWithAI={onParseWithAI}
           selectedIds={selectedIds}
           onToggleSelect={onToggleSelect}
+          onSelectionContextMenu={onSelectionContextMenu}
           columns={columns}
           visibleColumnIds={visibleColumnIds}
         />
@@ -110,6 +114,7 @@ export const BookGrid: React.FC<BookGridProps> = ({
           onClick={onClick}
           selectedIds={selectedIds}
           onToggleSelect={onToggleSelect}
+          onSelectionContextMenu={onSelectionContextMenu}
           onSelectAll={onSelectAll}
           columns={columns}
           columnWidths={columnWidths}

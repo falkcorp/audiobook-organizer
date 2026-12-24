@@ -124,4 +124,10 @@ describe('keepNativeMenu', () => {
     const div = document.createElement('div');
     expect(keepNativeMenu({ shiftKey: false, target: div, currentTarget: div })).toBe(false);
   });
+
+  it('is false on a checkbox, which has no use for the browser menu', () => {
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    expect(keepNativeMenu({ shiftKey: false, target: box, currentTarget: box })).toBe(false);
+  });
 });
