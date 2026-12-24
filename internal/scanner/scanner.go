@@ -2009,7 +2009,7 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 		if threshold := config.AppConfig.MinBookSizeBytes; threshold > 0 {
 			if fi, statErr := os.Stat(filePath); statErr == nil && !fi.IsDir() && bookSizeOf(books[idx], fi) < threshold {
 				extractInfoFromPath(&books[idx])
-				books[idx].LibraryState = "suspicious"
+				books[idx].LibraryState = LibraryStateSuspicious
 				if skip, saveErr := saveCountedBook(ctx, &books[idx]); saveErr != nil {
 					if widened(saveErr) {
 						return
@@ -4794,6 +4794,17 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 		var beforeTitle string
 		var beforeAuthor *int
 		heldForTrash := false
+		// The size mark is about the whole book, and this scan may hold one
+		// chapter of it: a book over the floor never gets the mark, and loses
+		// one it has (its first scan saw only the files that had arrived).
+		// Nothing else takes the mark off, and it hides the book from listeners.
+		clearSuspicious := false
+		if isSuspicious(dbBook.LibraryState) || isSuspicious(existing.LibraryState) {
+			if over, ok := wholeBookOverFloor(getStore(), existing, book); ok && over {
+				clearSuspicious = true
+				dbBook.LibraryState = new(LibraryStateImported)
+			}
+		}
 		written, uerr := modifyBookRecorded(existing.ID, scanHistorySource, func(cur *database.Book) error {
 			locks := mergeLocks
 			heldKeys = nil
@@ -4805,6 +4816,9 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 			// once, and the run counter below is bumped once per book.
 			heldForTrash = libraryStateHeldForTrash(cur, dbBook)
 			kept = mergeScannedKeepingForeignEdits(cur, dbBook, locks, snap)
+			if clearSuspicious && isSuspicious(cur.LibraryState) && scannerMayChangeLibraryState(cur) {
+				cur.LibraryState = new(LibraryStateImported)
+			}
 			return nil
 		})
 		if uerr != nil {
