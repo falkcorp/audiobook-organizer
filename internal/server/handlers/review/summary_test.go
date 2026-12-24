@@ -55,6 +55,19 @@ func TestSummary_AddsUpAndCaches(t *testing.T) {
 	require.EqualValues(t, 6, calls.Load())
 }
 
+// A count that has answered is over: a refresh right behind it counts again. It
+// used to find the last count still marked as running now and then, and said the
+// section took too long.
+func TestSummary_ARefreshRightAfterACountIsNotRefused(t *testing.T) {
+	var calls atomic.Int32
+	h := NewSummary(fixed("metadata", Counted(7), &calls))
+	const rounds = 20000
+	for range rounds {
+		require.Equal(t, 7, h.summary(t.Context(), true).TotalActionable)
+	}
+	require.EqualValues(t, rounds, calls.Load())
+}
+
 // A source that panics or never answers costs its own section, not the page.
 func TestSummary_OneBadSourceIsUnavailable(t *testing.T) {
 	var calls atomic.Int32

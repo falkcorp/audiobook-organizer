@@ -174,23 +174,10 @@ func (s *summarySource) count(ctx context.Context) SectionCount {
 	}
 	done := make(chan SectionCount, 1)
 	go func() {
-		defer s.running.Store(false)
-		defer func() {
-			if r := recover(); r != nil {
-				reviewLog.Error("review summary: section %s panicked: %v\n%s", s.ID, r, debug.Stack())
-				done <- Unavailable("error", "This could not be counted.")
-			}
-		}()
-		countCtx, cancel := ctx, context.CancelFunc(func() {})
-		if s.Warms {
-			countCtx, cancel = context.WithTimeout(context.WithoutCancel(ctx), summaryWarmTimeout)
-		}
-		defer cancel()
-		start := time.Now()
-		sec := s.Count(countCtx)
-		if took := time.Since(start); took >= summarySlowSection {
-			reviewLog.Info("review summary: section %s took %d ms", s.ID, took.Milliseconds())
-		}
+		sec := s.run(ctx)
+		// Free before the answer is handed over: a caller who counts again right
+		// away must not find this count still marked as running.
+		s.running.Store(false)
 		done <- sec
 	}()
 	select {
@@ -201,6 +188,27 @@ func (s *summarySource) count(ctx context.Context) SectionCount {
 		reviewLog.Warn("review summary: section %s did not answer in time", s.ID)
 		return busy
 	}
+}
+
+// run counts the source once. A panic is answered as an unavailable section.
+func (s *summarySource) run(ctx context.Context) (sec SectionCount) {
+	defer func() {
+		if r := recover(); r != nil {
+			reviewLog.Error("review summary: section %s panicked: %v\n%s", s.ID, r, debug.Stack())
+			sec = Unavailable("error", "This could not be counted.")
+		}
+	}()
+	if s.Warms {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), summaryWarmTimeout)
+		defer cancel()
+	}
+	start := time.Now()
+	sec = s.Count(ctx)
+	if took := time.Since(start); took >= summarySlowSection {
+		reviewLog.Info("review summary: section %s took %d ms", s.ID, took.Milliseconds())
+	}
+	return sec
 }
 
 // Failed is Unavailable for an unexpected error, which is logged and not shown.
