@@ -21,6 +21,15 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 )
 
+// SearchQuerySourceSeriesVolume is the stand-in source of a candidate the
+// batch fetch found by the book's series and number, not by any name of the
+// book's own. The apply gate keeps it review-only (applygate.ReviewOnlySource).
+const SearchQuerySourceSeriesVolume = "series_volume"
+
+// LeastAppliableScore is the lowest score any unattended apply accepts
+// (applygate.MinScoreAudioConfirmed).
+const LeastAppliableScore = 0.85
+
 const (
 	// seriesQuestionBase is the least base score of an answer in the series
 	// asked for: its title need not share a word with the question.
@@ -34,8 +43,8 @@ const (
 // provider's series name does not ("Superhero by Night Series").
 var seriesWordRe = regexp.MustCompile(`(?i)[\s,:-]+series\s*$`)
 
-// seriesQuestionName is the series name to ask providers for.
-func seriesQuestionName(name string) string {
+// SeriesQuestionName is the series name to ask providers for.
+func SeriesQuestionName(name string) string {
 	name = strings.TrimSpace(name)
 	if s := strings.TrimSpace(seriesWordRe.ReplaceAllString(name, "")); s != "" {
 		return s
@@ -49,10 +58,10 @@ func seriesQuestionName(name string) string {
 // provider answered with nothing is asked again by the series typed, else the
 // book's own.
 func (mfs *Service) searchWithSeries(ctx context.Context, id, query, author, narrator, series string, opts SearchOptions) (*SearchMetadataResponse, error) {
-	name := seriesQuestionName(series)
+	name := SeriesQuestionName(series)
 	bySeries := func() (*SearchMetadataResponse, error) {
 		seriesOpts := opts
-		seriesOpts.inSeries = name
+		seriesOpts.InSeries = name
 		resp, err := mfs.searchMetadataForBook(ctx, nil, id, name, author, narrator, name, seriesOpts)
 		if resp != nil {
 			resp.SearchedSeries = name
@@ -98,7 +107,7 @@ func (mfs *Service) bookSeriesName(id string) string {
 	if err != nil || s == nil {
 		return ""
 	}
-	return seriesQuestionName(s.Name)
+	return SeriesQuestionName(s.Name)
 }
 
 // answersSeries reports whether r belongs to the series name.
@@ -109,17 +118,17 @@ func answersSeries(r metadata.BookMetadata, name string) bool {
 	}
 	for _, s := range []string{r.Series, r.SeriesSecondary} {
 		s, _ = splitCandidateSeries(s, "", r.Title)
-		if authorjunk.FoldKey(seriesQuestionName(s)) == want {
+		if authorjunk.FoldKey(SeriesQuestionName(s)) == want {
 			return true
 		}
 	}
 	return false
 }
 
-// seriesVolume is the book's number in its series: the stored one, else the
+// SeriesVolume is the book's number in its series: the stored one, else the
 // number written in front of the title in its file or folder name
 // ("05 Apex Predator.m4b"). "" when neither names one.
-func seriesVolume(book *database.Book) string {
+func SeriesVolume(book *database.Book) string {
 	if book.SeriesSequence != nil && *book.SeriesSequence > 0 {
 		return strconv.Itoa(*book.SeriesSequence)
 	}
@@ -137,6 +146,17 @@ func seriesVolume(book *database.Book) string {
 		return ""
 	}
 	return normPosition(m[1])
+}
+
+// isSeriesVolume reports whether r is volume opts.InSeriesVolume of the series
+// opts.InSeries by author, and runs within 2% of the book. An answer that does
+// not say one of them is not it: the titles agree on nothing, so nothing else
+// vouches for it.
+func isSeriesVolume(r metadata.BookMetadata, opts SearchOptions, author string, runtime localRuntime) bool {
+	_, pos := splitCandidateSeries(r.Series, r.SeriesPosition, r.Title)
+	return answersSeries(r, opts.InSeries) && normPosition(pos) == opts.InSeriesVolume &&
+		sharesPerson(r.Author, author) && runtime.Sec > 0 && r.DurationSec > 0 &&
+		durationDeltaRatio(runtime.Sec, r.DurationSec) <= positionOverrideTolerance
 }
 
 // volumeBeforeTitleRe: a one- to three-digit number right before the title,

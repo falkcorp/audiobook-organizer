@@ -342,9 +342,10 @@ type MetadataCandidate struct {
 	// ladder (metabatch.SearchRung) whose question found this candidate, and
 	// the title it asked: "transcribed_title", "title", "folder_title", ...
 	// Empty on a candidate no ladder produced (a dialog search, a row cached
-	// before 2026-11-29). The review row shows it. The apply gate does not
-	// key on it: it reads the row's identity and TranscriptDisagrees, so a
-	// candidate passes the same checks whichever stand-in found it.
+	// before 2026-11-29). The review row shows it. The apply gate keys on
+	// one value alone, SearchQuerySourceSeriesVolume (review-only); otherwise
+	// it reads the row's identity and TranscriptDisagrees, so a candidate
+	// passes the same checks whichever stand-in found it.
 	SearchQuerySource string `json:"search_query_source,omitempty"`
 	SearchQuery       string `json:"search_query,omitempty"`
 	// TranscriptDisagrees marks a candidate found by the transcript stand-in
@@ -658,9 +659,13 @@ type SearchOptions struct {
 	// again by the series (searchWithSeries). The search dialog sets it. The
 	// batch paths do not: their rows are the book's own title's answers.
 	SeriesQuestion bool
-	// inSeries is the series a series question asks for, set by
-	// searchWithSeries alone.
-	inSeries string
+	// InSeries is the series a series question asks for: its answers are
+	// scored by number and runtime, their titles not compared.
+	InSeries string
+	// InSeriesVolume, with InSeries, keeps only the answer that is this
+	// volume of the series, by the author asked, within 2% of the book's
+	// runtime (isSeriesVolume). The batch fetch's series rung sets it.
+	InSeriesVolume string
 }
 
 // coverEmbedLog logs the embed_cover_art gate.

@@ -412,6 +412,11 @@ func unfetchedCandidateBookIDs(ctx context.Context, store unfetchedSelectStore, 
 			// (TranscriptDisagrees): NoUsableCandidate counts those, the
 			// ladder does not, and a ladder cut short after such a primary
 			// would otherwise never get its own-title rung.
+			// The series rung, as the fetch adds it. Its reads are saved for a
+			// row that already has its answer.
+			if transcriptFirst && !metafetch.RungAnswered(entry, metafetch.SearchQuerySourceSeriesVolume, now) {
+				lad = metabatch.WithSeriesRung(store, b, liveAuthorHint(store, b), lad)
+			}
 			ladderOpen := transcriptFirst && len(lad.Rungs) > 1 && len(ladderChain) > 0 &&
 				!ladderRungsDone(entry, lad.Rungs, func(asked []metabatch.SearchRung) bool {
 					return ladderSatisfied(store, b, entry, asked)

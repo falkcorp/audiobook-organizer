@@ -160,6 +160,7 @@ const SEARCH_SOURCE: Record<string, string> = {
   folder_title: "the book's folder name",
   folder_volume: "the book's folder name and number",
   file_stem: "the file's name",
+  series_volume: "the book's series, for its number and length (the title differs)",
 };
 
 /**

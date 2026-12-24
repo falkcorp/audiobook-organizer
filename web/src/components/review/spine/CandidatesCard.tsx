@@ -100,6 +100,7 @@ const FOUND_VIA_LABELS: Record<string, string> = {
   folder_title: 'Found via folder name',
   folder_volume: 'Found via folder name and book number',
   file_stem: 'Found via file name',
+  series_volume: 'Found via series and book number: check the title',
   // The search's identifier stage: a direct lookup by an identifier. One read
   // out of a name is evidence, not proof, and the candidate was scored like
   // any other; the chip says where the identifier came from.

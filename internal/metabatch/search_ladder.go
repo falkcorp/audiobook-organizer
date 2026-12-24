@@ -91,6 +91,9 @@ type SearchRung struct {
 	// transcription's author for the transcript rung. "" means the book's
 	// tag author, which is what every other rung asks.
 	Author string
+	// Volume is set on the series rung alone (WithSeriesRung): Title is then
+	// a series name, and only this volume of it answers.
+	Volume string
 }
 
 // SearchLadder is the ordered stand-ins for one book. Rungs is empty when

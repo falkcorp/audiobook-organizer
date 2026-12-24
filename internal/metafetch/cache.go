@@ -1030,7 +1030,12 @@ func (mfs *Service) lockRow(bookID string) func() {
 // keepBetterReadings returns fresh less the records cached holds with a better
 // score, so a later stand-in question that finds the same record
 // with a lower score does not replace the better one. A cached reading marked
-// TranscriptDisagrees never beats a fresh one that is not.
+// TranscriptDisagrees never beats a fresh one that is not. Between a reading
+// found by one of the book's names and one found by its series
+// (SearchQuerySourceSeriesVolume), the name's is kept when its score could be
+// applied: the series one is review-only and would take that match away. Below
+// that the series one is kept: a folder named after the series finds the same
+// record, but scores it on a title that never matches.
 func keepBetterReadings(fresh, cached []json.RawMessage) []json.RawMessage {
 	held := map[string]MetadataCandidate{}
 	for _, r := range cached {
@@ -1044,7 +1049,18 @@ func keepBetterReadings(fresh, cached []json.RawMessage) []json.RawMessage {
 		var f MetadataCandidate
 		if json.Unmarshal(r, &f) == nil {
 			c, ok := held[candidateRowKey(f)]
-			if ok && c.Score > f.Score && (f.TranscriptDisagrees || !c.TranscriptDisagrees) {
+			bySeries := f.SearchQuerySource == SearchQuerySourceSeriesVolume
+			switch heldBySeries := c.SearchQuerySource == SearchQuerySourceSeriesVolume; {
+			case !ok:
+			case bySeries && !heldBySeries:
+				if c.Score >= LeastAppliableScore {
+					continue
+				}
+			case heldBySeries && !bySeries:
+				if f.Score < LeastAppliableScore {
+					continue
+				}
+			case c.Score > f.Score && (f.TranscriptDisagrees || !c.TranscriptDisagrees):
 				continue
 			}
 		}

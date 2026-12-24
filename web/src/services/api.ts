@@ -4063,7 +4063,7 @@ export interface MetadataCandidate {
   from_catalog?: boolean;
   /** Which stand-in question the batch fetch asked to find this candidate:
    *  'transcribed_title' (the audio intro's title), 'title' (the book's own),
-   *  'folder_volume', 'folder_title' or 'file_stem'. Absent on a row cached
+   *  'folder_volume', 'folder_title', 'file_stem' or 'series_volume'. Absent on a row cached
    *  before the ladder. */
   search_query_source?: string;
   /** The text that stand-in searched for. */

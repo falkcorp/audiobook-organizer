@@ -125,6 +125,6 @@ func TestSeriesVolume(t *testing.T) {
 		{"Quiet Predator", "/l/2015 Quiet Predator.m4b", nil, ""},
 		{"", "/l/05.m4b", nil, ""},
 	} {
-		assert.Equal(t, tc.want, seriesVolume(&database.Book{Title: tc.title, FilePath: tc.path, SeriesSequence: tc.seq}), tc.path)
+		assert.Equal(t, tc.want, SeriesVolume(&database.Book{Title: tc.title, FilePath: tc.path, SeriesSequence: tc.seq}), tc.path)
 	}
 }

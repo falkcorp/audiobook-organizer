@@ -6,7 +6,8 @@
 // Provider x stand-in order, binding:
 //
 //	stage 1  Audible + Audnexus (the chain)  every rung in order: transcript,
-//	                                         own title, folder, file stem; the
+//	                                         own title, folder, file stem, series
+//	                                         and number (WithSeriesRung); the
 //	                                         next rung only when the last one
 //	                                         left nothing usable that agrees
 //	stage 2  Open Library                    once per book, primary rung, only
@@ -178,6 +179,9 @@ func (s *Server) runLadderRest(ctx context.Context, mfs *metafetch.Service, in l
 		}
 		if metabatch.IsTranscribedSource(rung.Source) {
 			opts.StandInDisagrees = in.disagrees
+		}
+		if rung.Volume != "" {
+			opts.InSeries, opts.InSeriesVolume = rung.Title, rung.Volume
 		}
 		opts.CarryFrom(entry)
 		fetched, resp, err := mfs.FetchAndCacheWithResponse(ctx, in.limiter, in.book.ID, rung.Title, rungAuthor(rung, in.tagAuthor), "", "", opts)
