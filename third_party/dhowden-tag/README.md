@@ -12,7 +12,7 @@ A copy of [dhowden/tag](https://github.com/dhowden/tag) at `3d75831295e8`
 - A `----` tag the reader does not use (an owner it does not know, or no data)
   is skipped once. Upstream skips it twice, loses its place and returns whatever
   it had, without an error: title, author and cover could all be missing.
-- A tag whose data type the reader does not know is skipped. Upstream fails the
+- A tag that is empty, or whose data type the reader does not know, is skipped. Upstream fails the
   whole file.
 - A cover of data type 0 may be a JPEG, and any other tag of that type is
   skipped. Upstream knows only PNG there and fails the whole file.
