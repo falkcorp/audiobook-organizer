@@ -1222,20 +1222,7 @@ func (orgSvc *Service) reOrganizeInPlace(book *database.Book, log logger.Logger)
 	}
 
 	if oldPath == targetPath {
-		// Already in correct location — still stamp as organized. Written via
-		// modifyBook (column-scoped, under the book lock), not the in-memory
-		// `book` pointer directly — see that helper's doc comment.
-		organizedState := "organized"
-		book.LibraryState = &organizedState
-		now := time.Now()
-		book.LastOrganizedAt = &now
-		if err := orgSvc.modifyBook(book.ID, func(b *database.Book) error {
-			b.LibraryState = &organizedState
-			b.LastOrganizedAt = &now
-			return nil
-		}); err != nil {
-			log.Debug("Organize: failed to stamp already-in-place book %s: %s", book.ID, err.Error())
-		}
+		orgSvc.stampInPlace(book, log)
 		return targetPath, res, nil
 	}
 
@@ -1293,6 +1280,11 @@ func (orgSvc *Service) reOrganizeInPlace(book *database.Book, log logger.Logger)
 		if r.adopted() {
 			log.Debug("Organize: %s kept in place as a version of book %s (%s at %s)", oldPath, r.OccupantBookID, r.Outcome, targetPath)
 			return oldPath, res, nil
+		}
+		if r.FinalTarget == oldPath {
+			// Already beside the occupant under a _copyN name: nothing moves.
+			orgSvc.stampInPlace(book, log)
+			return oldPath, nil, nil
 		}
 		log.Debug("Organize: %s is occupied by a different file; moving to %s", targetPath, r.FinalTarget)
 		targetPath = r.FinalTarget
@@ -1405,6 +1397,23 @@ func (orgSvc *Service) reOrganizeInPlace(book *database.Book, log logger.Logger)
 
 	log.Info("Re-organized: %s → %s", oldPath, targetPath)
 	return targetPath, res, nil
+}
+
+// stampInPlace marks a book that is already where it belongs as organized.
+// Written via modifyBook (column-scoped, under the book lock), not the
+// in-memory book alone -- see that helper's doc comment.
+func (orgSvc *Service) stampInPlace(book *database.Book, log logger.Logger) {
+	organizedState := "organized"
+	book.LibraryState = &organizedState
+	now := time.Now()
+	book.LastOrganizedAt = &now
+	if err := orgSvc.modifyBook(book.ID, func(b *database.Book) error {
+		b.LibraryState = &organizedState
+		b.LastOrganizedAt = &now
+		return nil
+	}); err != nil {
+		log.Debug("Organize: failed to stamp already-in-place book %s: %s", book.ID, err.Error())
+	}
 }
 
 // cleanupEmptyParents removes empty directories from dir up to (but not
