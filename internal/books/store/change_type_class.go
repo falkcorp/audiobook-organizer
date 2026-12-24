@@ -159,6 +159,8 @@ var libraryDataLiteralChangeTypes = map[string]bool{
 	"organize_failed":  true,
 
 	ChangeTypeBookFileRepoint: true,
+	// One field of a file record (path, title, track, hash), before and after.
+	ChangeTypeBookFileModify: true,
 }
 
 // ClassifyChangeType reports whether changeType is classified, and if so

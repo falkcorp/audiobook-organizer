@@ -581,11 +581,17 @@ func (f *junkTitleFixer) cachedIndexVia(st FixerStores) (*junkIndex, error) {
 // was found, skipped (fragment / possible_fragment / needs_manual /
 // user_locked / owner-manual) otherwise.
 //
-// With titles in its params (junkTitleParams) it plans those books only.
+// With titles or chapters in its params (junkTitleParams) it plans those books
+// only.
 func (f *junkTitleFixer) Plan(ctx context.Context, raw json.RawMessage, rep repairs.Reporter) ([]repairs.Row, error) {
 	given, err := parseJunkTitleParams(raw)
 	if err != nil {
 		return nil, err
+	}
+	if chapters, cerr := parseGivenChapters(raw); cerr != nil {
+		return nil, cerr
+	} else if len(chapters) > 0 {
+		return f.planGivenChapters(ctx, chapters)
 	}
 	if len(given) > 0 {
 		return f.planGiven(ctx, given)
@@ -689,6 +695,16 @@ func (f *junkTitleFixer) Replan(ctx context.Context, raw json.RawMessage, planne
 		return repairs.Row{}, err
 	}
 	st := f.p.fixerStores(ctx)
+	if chapters, cerr := parseGivenChapters(raw); cerr != nil {
+		return repairs.Row{}, cerr
+	} else if len(chapters) > 0 {
+		for _, g := range chapters {
+			if g.BookID == planned.RowID {
+				return f.evaluateGivenChapters(st, g)
+			}
+		}
+		return repairs.Row{}, fmt.Errorf("%s: book %s is not in the plan's chapters", junkTitlesFixerID, planned.RowID)
+	}
 	if len(given) > 0 {
 		for _, g := range given {
 			if g.BookID == planned.RowID {
@@ -731,13 +747,16 @@ type junkDecision struct {
 	// series is set only for a given title that also moves the book's number
 	// into the series position.
 	series *givenSeriesMove
+	// chapters is set only for a given list of file titles; the book's own
+	// title is then not written.
+	chapters []givenChapter
 }
 
 // Writes implements repairs.Fixer: JournalStep (operations) and LockFields (field_states, and the
 // pre-migration preference blob it deletes: user_state), and CreateSeries (series) for a given title
-// that names a new one.
+// that names a new one, and SetFileTitle (book_files) for given chapter names.
 func (f *junkTitleFixer) Writes() []ops.Resource {
-	return []ops.Resource{ops.ResSeries, ops.ResFieldStates, ops.ResUserState, ops.ResOperations}
+	return []ops.Resource{ops.ResSeries, ops.ResBookFiles, ops.ResFieldStates, ops.ResUserState, ops.ResOperations}
 }
 
 // Apply writes the title, and only the title, while it is still the junk one
@@ -746,6 +765,9 @@ func (f *junkTitleFixer) Apply(ctx context.Context, w *repairs.Writer, fresh rep
 	d, ok := fresh.Detail.(*junkDecision)
 	if !ok || d == nil {
 		return fmt.Errorf("%s: row %s carries no decision", junkTitlesFixerID, fresh.RowID)
+	}
+	if d.chapters != nil {
+		return applyGivenChapters(w, d)
 	}
 	store := f.p.fixerStores(ctx).OpsStore()
 	if d.series != nil {

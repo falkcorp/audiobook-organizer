@@ -190,7 +190,7 @@ func (w *Writer) setFence(check func() error) { w.core.SetFence(check) }
 // Every write method of the Writer reaches beat: Modify, ModifyCredits,
 // SetPrimaryAuthor, SetUserState, AddBookTag, Recompute and LockWaiting
 // directly, and every journaled step (Journal, Step, JournalStep(s),
-// RepointBookFile, MoveBookFiles, SetTrackNumber, the iTunes-path clears,
+// RepointBookFile, MoveBookFiles, SetTrackNumber, SetFileTitle, the iTunes-path clears,
 // LockFields) through journalRow.
 func (w *Writer) beat(what string) error { return w.core.Gate(what) }
 

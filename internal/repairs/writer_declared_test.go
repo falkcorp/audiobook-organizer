@@ -48,6 +48,7 @@ func writeCalls(t *testing.T, w *Writer, book string) map[string]func() error {
 		"SupersedeChanges":        func() error { return w.SupersedeChanges("op-other", []string{"c1"}) },
 		"RepointBookFile":         func() error { return w.RepointBookFile(book, "f1", loc, loc) },
 		"SetTrackNumber":          func() error { return w.SetTrackNumber(book, "f1", 1, 2) },
+		"SetFileTitle":            func() error { return w.SetFileTitle(book, "f1", "a", "b") },
 		"ClearBookFileITunesPath": func() error { return w.ClearBookFileITunesPath(book, "f1", "/old") },
 		"ClearBookITunesPath":     func() error { return w.ClearBookITunesPath(book, "/old") },
 		"MoveBookFiles":           func() error { return w.MoveBookFiles([]string{"f1"}, book, book+"-other") },
