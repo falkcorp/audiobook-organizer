@@ -919,10 +919,8 @@ func extractFromFilename(filePath string) (metadata Metadata) {
 // ExtractCoverArtBytes extracts embedded cover art from an audio file and returns
 // the raw image bytes and MIME type. Returns nil data if no cover art is found.
 //
-// dhowden/tag misses the picture of some MP4 files: a "----" tag it cannot use
-// makes it lose its place, so it reports no picture and no error, and a data
-// type it does not know fails the whole file. TagLib reads both, so it is asked
-// when the first reader fails, or finds no picture in an MP4.
+// TagLib is asked when dhowden/tag cannot read the file, or finds no picture in
+// an MP4, where it has missed some that TagLib finds.
 func ExtractCoverArtBytes(filePath string) (data []byte, mimeType string, err error) {
 	f, err := os.Open(filePath)
 	if err != nil {

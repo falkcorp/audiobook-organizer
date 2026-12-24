@@ -57,6 +57,7 @@ RUN set -ex \
 COPY go.mod go.sum ./
 COPY core/go.mod core/go.sum ./core/
 COPY third_party/go-immutable-radix/go.mod third_party/go-immutable-radix/go.sum ./third_party/go-immutable-radix/
+COPY third_party/dhowden-tag/go.mod ./third_party/dhowden-tag/
 RUN for i in 1 2 3 4; do go mod download && break; [ "$i" = 4 ] && { echo "go mod download failed after 4 attempts" >&2; exit 1; }; sleep $((i*5)); done && go mod verify
 
 COPY . .
