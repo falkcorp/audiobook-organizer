@@ -875,7 +875,7 @@ smoke-create-books:
 	@echo "📚 Creating test audiobook fixtures..."
 	@bash scripts/create-test-audiobooks.sh
 
-## smoke-run-demo: Run the demo recording script (requires running server with media)
+## smoke-run-demo: Record the demo against its own throwaway server (builds first)
 smoke-run-demo:
 	@echo "🎬 Running demo recording script..."
 	@bash scripts/run_demo_recording.sh
