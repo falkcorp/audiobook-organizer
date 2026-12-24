@@ -27,6 +27,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/fingerprint"
 	"log/slog"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -109,78 +110,82 @@ func newBatchRegistryWithBookStore(store *fakeStore, bs registry.DepBookStore) *
 func TestBatch_FieldSet_ReadySubjectDispatched(t *testing.T) {
 	t.Parallel()
 
-	store := newFakeStore()
-	bs := newFakeBookStore()
-	bs.setBook(bookWithSig("book-a", "sig-abc"))
-	bs.setBook(bookWithoutSig("book-b"))
+	synctest.Test(t, func(t *testing.T) {
 
-	const defID = "test.fieldset-batch"
-	r := newBatchRegistryWithBookStore(store, bs)
-	def := batchFieldSetDef(defID, 50*time.Millisecond, 5*time.Second)
-	if err := r.RegisterOp(def); err != nil {
-		t.Fatalf("RegisterOp: %v", err)
-	}
+		store := newFakeStore()
+		bs := newFakeBookStore()
+		bs.setBook(bookWithSig("book-a", "sig-abc"))
+		bs.setBook(bookWithoutSig("book-b"))
 
-	ctx := t.Context()
-	r.Start(ctx)
-	defer func() {
-		if err := r.Shutdown(ctx); err != nil {
-			t.Logf("Shutdown: %v", err)
+		const defID = "test.fieldset-batch"
+		r := newBatchRegistryWithBookStore(store, bs)
+		def := batchFieldSetDef(defID, 50*time.Millisecond, 5*time.Second)
+		if err := r.RegisterOp(def); err != nil {
+			t.Fatalf("RegisterOp: %v", err)
 		}
-	}()
 
-	// Enqueue both subjects. Both get bucketed (requirements not checked at
-	// enqueue in the Batchable path — batchFire decides readiness).
-	paramsA, _ := json.Marshal(map[string]any{"book_id": "book-a"})
-	paramsB, _ := json.Marshal(map[string]any{"book_id": "book-b"})
-	if _, err := r.EnqueueOp(ctx, defID, json.RawMessage(paramsA)); err != nil {
-		t.Fatalf("EnqueueOp book-a: %v", err)
-	}
-	if _, err := r.EnqueueOp(ctx, defID, json.RawMessage(paramsB)); err != nil {
-		t.Fatalf("EnqueueOp book-b: %v", err)
-	}
+		ctx := t.Context()
+		r.Start(ctx)
+		t.Cleanup(func() { shutdownInBubble(r) })
+		defer func() {
+			if err := r.Shutdown(ctx); err != nil {
+				t.Logf("Shutdown: %v", err)
+			}
+		}()
 
-	// Wait for batchFire to dispatch. The batch window is 50ms so this
-	// should complete well within 2 seconds. Accept queued OR completed since
-	// the single worker may run the op before pollForOp first sees it.
-	var dispatched database.OperationV2Row
-	found, ok := pollForOp(t, store, func(op database.OperationV2Row) bool {
-		return op.DefID == defID && (op.Status == "queued" || op.Status == "completed")
-	}, 2*time.Second)
-	if !ok {
-		t.Fatal("batchFire did not dispatch any op within 2s — C1 bug: all subjects were re-bucketed (book store not wired)")
-	}
-	dispatched = found
+		// Enqueue both subjects. Both get bucketed (requirements not checked at
+		// enqueue in the Batchable path — batchFire decides readiness).
+		paramsA, _ := json.Marshal(map[string]any{"book_id": "book-a"})
+		paramsB, _ := json.Marshal(map[string]any{"book_id": "book-b"})
+		if _, err := r.EnqueueOp(ctx, defID, json.RawMessage(paramsA)); err != nil {
+			t.Fatalf("EnqueueOp book-a: %v", err)
+		}
+		if _, err := r.EnqueueOp(ctx, defID, json.RawMessage(paramsB)); err != nil {
+			t.Fatalf("EnqueueOp book-b: %v", err)
+		}
 
-	// The dispatched row must carry only book-a (book-b lacks book_sig_v1).
-	subs := subjectsFromParams(t, dispatched.Params)
-	if len(subs) != 1 {
-		t.Fatalf("expected 1 subject in dispatched op, got %d: %+v", len(subs), subs)
-	}
-	if subs[0].ID != "book-a" {
-		t.Fatalf("expected dispatched subject ID %q, got %q", "book-a", subs[0].ID)
-	}
-	if subs[0].Type != "book" {
-		t.Fatalf("expected subject type %q, got %q", "book", subs[0].Type)
-	}
+		// Wait for batchFire to dispatch. The batch window is 50ms so this
+		// should complete well within 2 seconds. Accept queued OR completed since
+		// the single worker may run the op before pollForOp first sees it.
+		var dispatched database.OperationV2Row
+		found, ok := pollForOp(t, store, func(op database.OperationV2Row) bool {
+			return op.DefID == defID && (op.Status == "queued" || op.Status == "completed")
+		}, 2*time.Second)
+		if !ok {
+			t.Fatal("batchFire did not dispatch any op within 2s — C1 bug: all subjects were re-bucketed (book store not wired)")
+		}
+		dispatched = found
 
-	// book-b must still be bucketed — poll to confirm it does NOT get dispatched.
-	// We give it a short window (200ms) because if re-bucketing fired it would
-	// show up quickly; absence after 200ms means it correctly stayed bucketed.
-	time.Sleep(200 * time.Millisecond)
-	store.mu.Lock()
-	bucketKey := defID + ":book:book-b"
-	_, stillBucketed := store.batchBucket[bucketKey]
-	store.mu.Unlock()
-	if !stillBucketed {
-		t.Errorf("expected book-b to remain bucketed (book_sig_v1 not set), but it was cleared")
-	}
+		// The dispatched row must carry only book-a (book-b lacks book_sig_v1).
+		subs := subjectsFromParams(t, dispatched.Params)
+		if len(subs) != 1 {
+			t.Fatalf("expected 1 subject in dispatched op, got %d: %+v", len(subs), subs)
+		}
+		if subs[0].ID != "book-a" {
+			t.Fatalf("expected dispatched subject ID %q, got %q", "book-a", subs[0].ID)
+		}
+		if subs[0].Type != "book" {
+			t.Fatalf("expected subject type %q, got %q", "book", subs[0].Type)
+		}
 
-	// Confirm only one op was dispatched total.
-	total := countOpsWithDef(store, defID)
-	if total != 1 {
-		t.Errorf("expected exactly 1 dispatched op row, got %d", total)
-	}
+		// book-b must still be bucketed — poll to confirm it does NOT get dispatched.
+		// We give it a short window (200ms) because if re-bucketing fired it would
+		// show up quickly; absence after 200ms means it correctly stayed bucketed.
+		time.Sleep(200 * time.Millisecond)
+		store.mu.Lock()
+		bucketKey := defID + ":book:book-b"
+		_, stillBucketed := store.batchBucket[bucketKey]
+		store.mu.Unlock()
+		if !stillBucketed {
+			t.Errorf("expected book-b to remain bucketed (book_sig_v1 not set), but it was cleared")
+		}
+
+		// Confirm only one op was dispatched total.
+		total := countOpsWithDef(store, defID)
+		if total != 1 {
+			t.Errorf("expected exactly 1 dispatched op row, got %d", total)
+		}
+	})
 }
 
 // curSigVersion returns a pointer to the current BookSignatureVersion.
