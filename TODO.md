@@ -8578,8 +8578,7 @@ somewhere only the outside world can wake it", not by "does this touch the disk"
       `TestRunItems_ParallelLastProgressUpdateSeesAllWork` (they block on a
       mutex, which is not durably blocking);
       `TestPropertyPluginRunningNeverNegative` (`rapid` calls `t.Deadline`);
-      `cancel_requeue_race_test.go` and `dispatch_shutdown_race_test.go` (they
-      exist to exercise real scheduling); and every Pebble-backed test.
+      and every Pebble-backed test.
       `time.Sleep`).** The single biggest remaining block. Every one of these
       tests drives the registry against `newFakeStore()`
       (`teststore_test.go:52`), a pure map-backed in-memory store — no Pebble, no

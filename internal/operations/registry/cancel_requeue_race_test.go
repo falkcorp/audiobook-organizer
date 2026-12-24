@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -70,61 +71,65 @@ func (s *claimDuringCancelStore) GetOperationV2(id string) (*database.OperationV
 // run's context is never canceled and the test fails on "the run's context was
 // not canceled".
 func TestCancel_RequeueClaimedByWorkerBeforeTheCancelWriteCancelsTheRun(t *testing.T) {
-	base := newFakeStore()
-	store := &claimDuringCancelStore{
-		fakeStore:  base,
-		target:     "op-requeued",
-		runStarted: make(chan struct{}),
-		timeout:    5 * time.Second,
-	}
-	r := registry.New(store, slog.Default(), 2, nil)
-	store.r = r
+	synctest.Test(t, func(t *testing.T) {
 
-	var runs atomic.Int32
-	ctxCanceled := make(chan struct{})
-	release := make(chan struct{})
-	def := makeValidDef("test.cancel.requeue")
-	def.Run = func(ctx context.Context, _ json.RawMessage, _ registry.Reporter) error {
-		runs.Add(1)
-		close(store.runStarted)
-		select {
-		case <-ctx.Done():
-			close(ctxCanceled)
-			return ctx.Err()
-		case <-release:
-			return nil
+		base := newFakeStore()
+		store := &claimDuringCancelStore{
+			fakeStore:  base,
+			target:     "op-requeued",
+			runStarted: make(chan struct{}),
+			timeout:    5 * time.Second,
 		}
-	}
-	if err := r.RegisterOp(def); err != nil {
-		t.Fatal(err)
-	}
-	r.Start(t.Context())
-	t.Cleanup(func() { close(release) })
+		r := registry.New(store, slog.Default(), 2, nil)
+		store.r = r
 
-	// A quiesced row nothing is running: Cancel's first compare-and-set (queued
-	// only) misses it and the persisted-row branch takes retryMu.
-	base.insertQueuedAtomic(database.OperationV2Row{
-		ID: store.target, DefID: def.ID, Plugin: def.Plugin,
-		Status: "interrupted_quiesced", QueuedAt: time.Now().UTC(),
+		var runs atomic.Int32
+		ctxCanceled := make(chan struct{})
+		release := make(chan struct{})
+		def := makeValidDef("test.cancel.requeue")
+		def.Run = func(ctx context.Context, _ json.RawMessage, _ registry.Reporter) error {
+			runs.Add(1)
+			close(store.runStarted)
+			select {
+			case <-ctx.Done():
+				close(ctxCanceled)
+				return ctx.Err()
+			case <-release:
+				return nil
+			}
+		}
+		if err := r.RegisterOp(def); err != nil {
+			t.Fatal(err)
+		}
+		r.Start(t.Context())
+		t.Cleanup(func() { shutdownInBubble(r) })
+		t.Cleanup(func() { close(release) })
+
+		// A quiesced row nothing is running: Cancel's first compare-and-set (queued
+		// only) misses it and the persisted-row branch takes retryMu.
+		base.insertQueuedAtomic(database.OperationV2Row{
+			ID: store.target, DefID: def.ID, Plugin: def.Plugin,
+			Status: "interrupted_quiesced", QueuedAt: time.Now().UTC(),
+		})
+		store.armed.Store(true)
+
+		if err := r.Cancel(store.target); err != nil {
+			t.Fatalf("Cancel: %v", err)
+		}
+		if got := runs.Load(); got != 1 {
+			t.Fatalf("Run called %d times, want 1 (the interleaving did not happen)", got)
+		}
+		select {
+		case <-ctxCanceled:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("the run's context was not canceled; row status is %q (Cancel overwrote the live run's status)",
+				base.statusOf(store.target))
+		}
+		awaitStatus(t, base, store.target, "canceled", 5*time.Second)
+		// The terminal write of the canceled run must not have resurrected it.
+		time.Sleep(50 * time.Millisecond)
+		if got := base.statusOf(store.target); got != "canceled" {
+			t.Fatalf("final status = %q, want canceled", got)
+		}
 	})
-	store.armed.Store(true)
-
-	if err := r.Cancel(store.target); err != nil {
-		t.Fatalf("Cancel: %v", err)
-	}
-	if got := runs.Load(); got != 1 {
-		t.Fatalf("Run called %d times, want 1 (the interleaving did not happen)", got)
-	}
-	select {
-	case <-ctxCanceled:
-	case <-time.After(5 * time.Second):
-		t.Fatalf("the run's context was not canceled; row status is %q (Cancel overwrote the live run's status)",
-			base.statusOf(store.target))
-	}
-	awaitStatus(t, base, store.target, "canceled", 5*time.Second)
-	// The terminal write of the canceled run must not have resurrected it.
-	time.Sleep(50 * time.Millisecond)
-	if got := base.statusOf(store.target); got != "canceled" {
-		t.Fatalf("final status = %q, want canceled", got)
-	}
 }

@@ -25,6 +25,7 @@ import (
 	"log/slog"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -177,22 +178,25 @@ func TestExecuteRun_ShutdownDuringPickupNeverRuns(t *testing.T) {
 // ResumeDrop op that never ran. No UpdateOperationV2Status expectation, so
 // any status write fails the test.
 func TestShutdown_ReleasesBufferedClaimWithoutStatus(t *testing.T) {
-	store := databasemocks.NewMockOpsV2Store(t)
-	store.EXPECT().UpsertOpDefinitionV2(mock.Anything).Return(nil).Maybe()
+	synctest.Test(t, func(t *testing.T) {
 
-	def := plainDef("test.plain") // ResumeDrop
-	r := New(store, slog.Default(), 1, nil)
-	require.NoError(t, r.RegisterOp(def))
-	plantStub(r, "op-buf", def)
-	r.nextRun <- queuedRunFor("op-buf", def)
+		store := databasemocks.NewMockOpsV2Store(t)
+		store.EXPECT().UpsertOpDefinitionV2(mock.Anything).Return(nil).Maybe()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	start := time.Now()
-	require.NoError(t, r.Shutdown(ctx), "Shutdown hit its timeout on a never-run claim")
-	require.Less(t, time.Since(start), 5*time.Second)
-	requireClaimReleased(t, r, "op-buf", def.Plugin)
-	require.Empty(t, r.nextRun)
+		def := plainDef("test.plain") // ResumeDrop
+		r := New(store, slog.Default(), 1, nil)
+		require.NoError(t, r.RegisterOp(def))
+		plantStub(r, "op-buf", def)
+		r.nextRun <- queuedRunFor("op-buf", def)
+
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		start := time.Now()
+		require.NoError(t, r.Shutdown(ctx), "Shutdown hit its timeout on a never-run claim")
+		require.Less(t, time.Since(start), 5*time.Second)
+		requireClaimReleased(t, r, "op-buf", def.Plugin)
+		require.Empty(t, r.nextRun)
+	})
 }
 
 // TestShutdown_TimeoutReleasesStubsAndInterruptsRuns: at the shutdown timeout
@@ -200,31 +204,34 @@ func TestShutdown_ReleasesBufferedClaimWithoutStatus(t *testing.T) {
 // released with no status write, while a real running handle is still marked
 // interrupted as before.
 func TestShutdown_TimeoutReleasesStubsAndInterruptsRuns(t *testing.T) {
-	store := databasemocks.NewMockOpsV2Store(t)
-	store.EXPECT().UpsertOpDefinitionV2(mock.Anything).Return(nil).Maybe()
-	store.EXPECT().UpdateOperationV2StatusIf("op-run", "running", "interrupted_dropped", mock.Anything, mock.Anything, mock.Anything).
-		Return(true, nil).Once()
+	synctest.Test(t, func(t *testing.T) {
 
-	def := plainDef("test.plain") // ResumeDrop
-	r := New(store, slog.Default(), 2, nil)
-	require.NoError(t, r.RegisterOp(def))
-	plantStub(r, "op-stub", def)
-	r.mu.Lock()
-	r.pluginRunning[def.Plugin]++
-	r.running["op-run"] = &runHandle{
-		id: "op-run", defID: def.ID, plugin: def.Plugin, resumePolicy: def.ResumePolicy,
-		cancel: func() {}, // a running op that ignores cancellation
-	}
-	r.mu.Unlock()
+		store := databasemocks.NewMockOpsV2Store(t)
+		store.EXPECT().UpsertOpDefinitionV2(mock.Anything).Return(nil).Maybe()
+		store.EXPECT().UpdateOperationV2StatusIf("op-run", "running", "interrupted_dropped", mock.Anything, mock.Anything, mock.Anything).
+			Return(true, nil).Once()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
-	defer cancel()
-	require.ErrorIs(t, r.Shutdown(ctx), context.DeadlineExceeded)
+		def := plainDef("test.plain") // ResumeDrop
+		r := New(store, slog.Default(), 2, nil)
+		require.NoError(t, r.RegisterOp(def))
+		plantStub(r, "op-stub", def)
+		r.mu.Lock()
+		r.pluginRunning[def.Plugin]++
+		r.running["op-run"] = &runHandle{
+			id: "op-run", defID: def.ID, plugin: def.Plugin, resumePolicy: def.ResumePolicy,
+			cancel: func() {}, // a running op that ignores cancellation
+		}
+		r.mu.Unlock()
 
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	require.NotContains(t, r.running, "op-stub", "the never-run claim must be released, not interrupted")
-	require.Contains(t, r.running, "op-run", "a real run stays registered until its goroutine exits")
+		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+		defer cancel()
+		require.ErrorIs(t, r.Shutdown(ctx), context.DeadlineExceeded)
+
+		r.mu.RLock()
+		defer r.mu.RUnlock()
+		require.NotContains(t, r.running, "op-stub", "the never-run claim must be released, not interrupted")
+		require.Contains(t, r.running, "op-run", "a real run stays registered until its goroutine exits")
+	})
 }
 
 // TestShutdown_TimeoutStampsAUserCanceledRunCanceled: a run the user canceled
@@ -233,28 +240,31 @@ func TestShutdown_TimeoutReleasesStubsAndInterruptsRuns(t *testing.T) {
 // status the next boot would resume, and the stamp is a compare-and-set from
 // "running" so it cannot overwrite a "canceled" Cancel already wrote.
 func TestShutdown_TimeoutStampsAUserCanceledRunCanceled(t *testing.T) {
-	store := databasemocks.NewMockOpsV2Store(t)
-	store.EXPECT().UpsertOpDefinitionV2(mock.Anything).Return(nil).Maybe()
-	store.EXPECT().UpdateOperationV2StatusIf("op-run", "running", "canceled", mock.Anything, mock.Anything, mock.Anything).
-		Return(true, nil).Once()
+	synctest.Test(t, func(t *testing.T) {
 
-	def := plainDef("test.plain")
-	def.ResumePolicy = ResumeRestart // would otherwise be stamped interrupted_quiesced
-	r := New(store, slog.Default(), 2, nil)
-	require.NoError(t, r.RegisterOp(def))
-	h := &runHandle{
-		id: "op-run", defID: def.ID, plugin: def.Plugin, resumePolicy: def.ResumePolicy,
-		cancel: func() {}, // a running op that ignores cancellation
-	}
-	h.userCanceled.Store(true)
-	r.mu.Lock()
-	r.pluginRunning[def.Plugin]++
-	r.running["op-run"] = h
-	r.mu.Unlock()
+		store := databasemocks.NewMockOpsV2Store(t)
+		store.EXPECT().UpsertOpDefinitionV2(mock.Anything).Return(nil).Maybe()
+		store.EXPECT().UpdateOperationV2StatusIf("op-run", "running", "canceled", mock.Anything, mock.Anything, mock.Anything).
+			Return(true, nil).Once()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
-	defer cancel()
-	require.ErrorIs(t, r.Shutdown(ctx), context.DeadlineExceeded)
+		def := plainDef("test.plain")
+		def.ResumePolicy = ResumeRestart // would otherwise be stamped interrupted_quiesced
+		r := New(store, slog.Default(), 2, nil)
+		require.NoError(t, r.RegisterOp(def))
+		h := &runHandle{
+			id: "op-run", defID: def.ID, plugin: def.Plugin, resumePolicy: def.ResumePolicy,
+			cancel: func() {}, // a running op that ignores cancellation
+		}
+		h.userCanceled.Store(true)
+		r.mu.Lock()
+		r.pluginRunning[def.Plugin]++
+		r.running["op-run"] = h
+		r.mu.Unlock()
+
+		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+		defer cancel()
+		require.ErrorIs(t, r.Shutdown(ctx), context.DeadlineExceeded)
+	})
 }
 
 // plantStub publishes a claim exactly as dispatchCycle does: a stub handle
