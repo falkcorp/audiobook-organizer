@@ -10594,7 +10594,7 @@ unrelated PR (#2888, scanner/metadata only — touches no file on that stack).
       `CountAudiobooks` is now `CountPrimaryAudiobooks`. The gauge help text
       was reworded 2026-09-11.
 
-- [ ] **DATABASE-RUNMIGRATIONS-TEST-COST** `internal/database`'s
+- [x] **DATABASE-RUNMIGRATIONS-TEST-COST** `internal/database`'s
       `-short` suite spends a large chunk of its wall-clock time re-running all
       60 `RunMigrations` migrations from a fresh Pebble store, once per test call.
       Found while profiling TASK-178 (`docs/agent-tasks/todo-completion`):
@@ -10628,6 +10628,11 @@ unrelated PR (#2888, scanner/metadata only — touches no file on that stack).
       need to adopt — real effort, and each adoption needs its own correctness
       check that no test depends on a freshly-computed (vs. copied) migration
       side effect.
+      ✅ DONE, checked 2026-12-23: no code change needed. The package is now
+      `internal/books/store`, `RunMigrations` no longer exists, and both helpers
+      named here open an in-memory filesystem (`NewPebbleStoreInMemory`). The
+      tests in the seven files listed (and `extra_coverage_test.go`), 106 in
+      all, sum to 0.39s under `-short`; the whole package takes 123s.
 
 - [x] **`dedup.series-dedup`'s apply path writes no undo-ledger rows and does
       not check for a running scan.** TASK-043 gave the op a dry run
@@ -11025,7 +11030,7 @@ unrelated PR (#2888, scanner/metadata only — touches no file on that stack).
       Introduced with the TASK-036 fix; the cost is inherent to the correct
       behaviour, not a regression.
 
-- [ ] **DEMO-RECORDING-BROKEN: `scripts/record_demo.js` fails at Phase 2 on `main` — the
+- [x] **DEMO-RECORDING-BROKEN: `scripts/record_demo.js` fails at Phase 2 on `main` — the
       import path it POSTs is not on the allow-list.** The script writes its fixture into a
       temp directory and POSTs that `file_path` to `/api/v1/import/file`, which routes
       through `ImportFile` (`internal/server/handlers/filesystem.go`) →
@@ -11043,6 +11048,13 @@ unrelated PR (#2888, scanner/metadata only — touches no file on that stack).
       server running as a different user (container, systemd unit) cannot read it even if the
       path is allowed. Prefer pointing the demo at a directory under an already-allowed prefix
       over widening the allow-list. Found by review on #2798.
+      ✅ DONE 2026-12-23: the causes had moved on from the ones above. The import
+      gate is now the registered library roots, every route needs a sign-in, and
+      the two operation routes the script used were gone. The wrapper now starts
+      its own server on an empty store with its own roots, signs in with the
+      bootstrap token, and the script starts core tasks and waits for them. A
+      headless run of all six phases passed. Still true: Organize moves nothing,
+      because the blank fixture file has no author.
 
 - [x] **OPS-V2-DISPATCH-RACE — `dispatchCycle` can start a brand-new run after `Shutdown()` has been entered.** ✅ DONE 2026-10-03 (branch fix/silent-failures-scanner-recover-dispatch-threshold): still live after #3694 (stubs have nil cancel, so Shutdown could not stop them, and `executeRun` never read the flag). `executeRun` now checks `shuttingDown` under `r.mu` before registering its handle and leaves the row queued; `dispatchCycle` re-checks in its claim block. Deterministic tests in `dispatch_shutdown_race_test.go` (both fail without the fix). Review round: `executeRun` also exits before `checkInfiniteRestart` once shutdown has begun; `Shutdown` releases claims still in `nextRun` (no status write), and its timeout path releases stubs instead of stamping never-run rows `interrupted_*`.
       `internal/operations/registry/dispatcher.go:36` reads `r.shuttingDown` once at
@@ -11337,12 +11349,15 @@ unrelated PR (#2888, scanner/metadata only — touches no file on that stack).
       field against both marshalers; it is deliberately scoped to the `scan`
       object because the rest of `BookFile` does not have that property today.
 
-- [ ] **RECORD-DEMO-TEMPDIR-LEAK: `scripts/record_demo.js` never removes the temp directory
+- [x] **RECORD-DEMO-TEMPDIR-LEAK: `scripts/record_demo.js` never removes the temp directory
       it creates.** There is no `rmSync`/`rmdirSync`/`unlinkSync` anywhere in the file; the only
       `finally` closes the browser. One directory leaks per run. Pre-existing — the old
       `mkdirSync` path leaked identically — and #2798 only changed how the path is chosen, not
       whether it is cleaned up. Low priority; fix alongside DEMO-RECORDING-BROKEN, since the
       script does not currently get far enough to matter.
+      ✅ DONE 2026-12-23: removed in the `finally`, which a failure now reaches
+      (the `catch` no longer calls `process.exit`). The wrapper also removes its
+      whole workspace on exit.
 
 - [x] **`regroup_apply.go` skips nil members when demoting, so it can still leave a
       double-primary group.** Same invariant as VG-DOUBLE-PRIMARY (TASK-042, fixed in
