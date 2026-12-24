@@ -125,8 +125,8 @@ func (r *forwardRecorder) UpdateBookFile(id string, f *database.BookFile) error 
 	r.rec("UpdateBookFile", id, f)
 	return r.fail
 }
-func (r *forwardRecorder) UpdateBookFileHashes(id, originalHash, postMetadataHash, fileHash string) error {
-	r.rec("UpdateBookFileHashes", id, originalHash, postMetadataHash, fileHash)
+func (r *forwardRecorder) UpdateBookFileHashes(id, originalHash, postMetadataHash, fileHash string, fileSize int64) error {
+	r.rec("UpdateBookFileHashes", id, originalHash, postMetadataHash, fileHash, fileSize)
 	return r.fail
 }
 func (r *forwardRecorder) PatchBookFileFields(bookID, fileID string, p database.BookFileFieldPatch) (*database.BookFile, *database.BookFile, error) {

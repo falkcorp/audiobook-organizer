@@ -124,7 +124,7 @@ func TestRetiredBookFilesWithHash_HashRewriteOfARetiredRowIsSeen(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, retired)
 
-	require.NoError(t, fx.ps.UpdateBookFileHashes(kept.ID, "", "", "h-rewritten"))
+	require.NoError(t, fx.ps.UpdateBookFileHashes(kept.ID, "", "", "h-rewritten", 0))
 	retired, _, err = fx.ps.RetiredBookFilesWithHash("h-rewritten")
 	require.NoError(t, err)
 	require.Len(t, retired, 1, "the row's new hash is found")

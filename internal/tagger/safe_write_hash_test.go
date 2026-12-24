@@ -23,7 +23,7 @@ func (r *pathRecorder) GetBookFileByPath(p string) (*database.BookFile, error) {
 	return nil, nil
 }
 
-func (r *pathRecorder) UpdateBookFileHashes(string, string, string, string) error { return nil }
+func (r *pathRecorder) UpdateBookFileHashes(string, string, string, string, int64) error { return nil }
 
 // TestHashOptions_RedirectRecordsOnLibraryCopyRow pins the one rule every
 // tagger write follows: hashes go on the row found at the path actually

@@ -237,7 +237,7 @@ func TestUpdateBookFileHashes_KindAndNoAggregateRecompute(t *testing.T) {
 		t.Fatalf("UpdateBook: %v", err)
 	}
 
-	if err := s.UpdateBookFileHashes(f.ID, "pre", "post-whole-sha", "post-sampled"); err != nil {
+	if err := s.UpdateBookFileHashes(f.ID, "pre", "post-whole-sha", "post-sampled", 0); err != nil {
 		t.Fatalf("UpdateBookFileHashes: %v", err)
 	}
 	got := onlyBookFile(t, s, book.ID)
@@ -251,7 +251,7 @@ func TestUpdateBookFileHashes_KindAndNoAggregateRecompute(t *testing.T) {
 		t.Errorf("a hash-only update recomputed the book aggregates (Duration = %v, want the untouched %d)", b2.Duration, stale)
 	}
 
-	if err := s.UpdateBookFileHashes(f.ID, "second-pre", "post-2", "post-sampled-2"); err != nil {
+	if err := s.UpdateBookFileHashes(f.ID, "second-pre", "post-2", "post-sampled-2", 0); err != nil {
 		t.Fatalf("UpdateBookFileHashes: %v", err)
 	}
 	if got := onlyBookFile(t, s, book.ID); got.OriginalFileHash != "pre" {
@@ -292,7 +292,7 @@ func TestHashIndex_UpdateOnOneOfTwoIdenticalFilesKeepsTheOwnersEntry(t *testing.
 	}
 
 	a := onlyBookFile(t, s, bookA.ID)
-	if err := s.UpdateBookFileHashes(a.ID, "", "post", "a-rewritten"); err != nil {
+	if err := s.UpdateBookFileHashes(a.ID, "", "post", "a-rewritten", 0); err != nil {
 		t.Fatalf("UpdateBookFileHashes: %v", err)
 	}
 	if got, _ := s.GetBookBySegmentFileHash("dup"); got == nil || got.ID != bookB.ID {

@@ -2946,7 +2946,12 @@ func (s *PebbleStore) moveBookFilesToBookBulkAttempt(rows *bookFileRowCache, mov
 //     non-empty it replaces file_hash. Without it a tag write left file_hash
 //     describing the OLD bytes, so the next rescan saw a different hash for
 //     the same audio and treated the file as replaced.
-func (s *PebbleStore) UpdateBookFileHashes(id, originalHash, postMetadataHash, fileHash string) error {
+//   - fileSize is the length of the bytes fileHash describes; when positive it
+//     replaces file_size, and the book's aggregates are recomputed if it moved.
+//     It is written only together with fileHash: the scanner's cheap change
+//     check compares the stored size with the file's, so a new size beside an
+//     old hash would hide the stale hash from every later scan.
+func (s *PebbleStore) UpdateBookFileHashes(id, originalHash, postMetadataHash, fileHash string, fileSize int64) error {
 	// The read and the write are one step under the row's stripe. The write
 	// puts back the whole row as read, so without the stripe a field another
 	// writer committed in between (a TranscribeStatus from a whole-row update,
@@ -2966,7 +2971,7 @@ func (s *PebbleStore) UpdateBookFileHashes(id, originalHash, postMetadataHash, f
 		}
 	}()
 	var err error
-	bookID, notify, err = s.updateBookFileHashesLocked(id, originalHash, postMetadataHash, fileHash)
+	bookID, notify, err = s.updateBookFileHashesLocked(id, originalHash, postMetadataHash, fileHash, fileSize)
 	notify = notify && bookFileApplied(err) // see updateBookFile
 	return err
 }
@@ -2976,7 +2981,7 @@ func (s *PebbleStore) UpdateBookFileHashes(id, originalHash, postMetadataHash, f
 // concurrent-writer test; nil in production.
 var updateBookFileHashesReadHook func()
 
-func (s *PebbleStore) updateBookFileHashesLocked(id, originalHash, postMetadataHash, fileHash string) (string, bool, error) {
+func (s *PebbleStore) updateBookFileHashesLocked(id, originalHash, postMetadataHash, fileHash string, fileSize int64) (string, bool, error) {
 	// Find the file across all books via the secondary id index. Each attempt
 	// reads the row afresh and re-applies the hashes to it: the file stripe does
 	// not serialise this read against writers that take none (batch upserts, a
@@ -3004,6 +3009,9 @@ func (s *PebbleStore) updateBookFileHashesLocked(id, originalHash, postMetadataH
 		}
 		if fileHash != "" {
 			bf.FileHash = fileHash
+			if fileSize > 0 {
+				bf.FileSize = fileSize
+			}
 		}
 
 		// Through updateBookFileOver, not a raw Set. FileHash and
@@ -3066,13 +3074,13 @@ func (s *PebbleStore) SetBookFileHash(id, hash string) error {
 	return uerr
 }
 
-// writeHashesOver commits a hash-only rewrite of old (read as raw) and reports
+// writeHashesOver commits a hash-and-size rewrite of old (read as raw) and reports
 // whether the book's aggregates need a recompute. The generic recompute is off
 // (updateBookFileOver's recomputeAggregates false): a hash write that changes
 // Duration, FileSize or BookID still triggers it there, but a hash alone does
 // so only when it can change an equality between two of the book's rows, which
-// hashWriteMovesAggregate decides. A write-back of fresh, unrelated hashes
-// across a 50-chapter book therefore still costs no recompute, while a hash
+// hashWriteMovesAggregate decides. Fresh, unrelated hashes at an unchanged size
+// therefore cost no recompute, while a new size, or a hash
 // that makes a missing row the repoint duplicate of a present one (or breaks
 // that pairing) leaves Book.Duration correct.
 func (s *PebbleStore) writeHashesOver(old *BookFile, raw []byte, bf *BookFile) (bool, error) {

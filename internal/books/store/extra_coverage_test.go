@@ -288,7 +288,7 @@ func TestSQLiteStore_UpdateAndSetBookFileHashes(t *testing.T) {
 	require.Len(t, files, 1)
 	fileID := files[0].ID
 
-	err = s.UpdateBookFileHashes(fileID, "orig-hash-1", "post-hash-1", "")
+	err = s.UpdateBookFileHashes(fileID, "orig-hash-1", "post-hash-1", "", 0)
 	require.NoError(t, err)
 
 	err = s.SetBookFileHash(fileID, "current-hash-1")

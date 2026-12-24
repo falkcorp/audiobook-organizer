@@ -127,8 +127,8 @@ func HashOptionsForPath(store BookFileHashRecorder, path string) WriteTagsSafeOp
 // RecordRewrite runs rewrite, which replaces the file at path by some means
 // other than WriteTagsSafe (an ffmpeg remux or transcode, the AtomicParsley/eyeD3/metaflac tag writers),
 // and records the new bytes' hashes on the book_file row at path: the sampled
-// digest before and after, and the whole-file SHA-256 after -- the three
-// WriteTagsSafe records. With no store, or no row at path, it only runs
+// digest before and after, the whole-file SHA-256 after and the new size --
+// what WriteTagsSafe records. With no store, or no row at path, it only runs
 // rewrite. A hashing or recording failure is logged at Warn and not returned:
 // the rewrite has already happened, and a stale hash costs one re-read on the
 // next scan.
@@ -151,8 +151,8 @@ func RecordRewrite(store BookFileHashRecorder, path string, rewrite func() error
 }
 
 // RecordCurrentHashes records the hashes of the bytes now at path on book_file
-// id: file_hash (the sampled digest) and post_metadata_hash (the whole-file
-// SHA-256). original_file_hash is left as stored. It is for a write whose
+// id: file_hash (the sampled digest), file_size and post_metadata_hash (the
+// whole-file SHA-256). original_file_hash is left as stored. It is for a write whose
 // by-path lookup could not find the row because the row named another path at
 // the time: the organizer tags the library copy of a protected source before
 // it repoints the row to that copy. Failures are logged at Warn and returned.
@@ -173,12 +173,12 @@ func recordHashes(store database.BookFileHashUpdater, id, pre, path string) erro
 		log.Warn("identity hash not computed after a rewrite; file_hash left unchanged: path=%s error=%v",
 			logger.SanitizeLogValue(path), postErr)
 	}
-	full, _, fullErr := ComputeFileHashAndSize(path)
+	full, size, fullErr := ComputeFileHashAndSize(path)
 	if fullErr != nil {
-		full = ""
+		full, size = "", 0
 		log.Warn("SHA-256 not computed after a rewrite: path=%s error=%v", logger.SanitizeLogValue(path), fullErr)
 	}
-	if err := store.UpdateBookFileHashes(id, pre, full, post); err != nil {
+	if err := store.UpdateBookFileHashes(id, pre, full, post, size); err != nil {
 		log.Warn("hash columns not updated after a rewrite; the file was written: book_file_id=%s path=%s error=%v",
 			logger.SanitizeLogValue(id), logger.SanitizeLogValue(path), err)
 		return err
