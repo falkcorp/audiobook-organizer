@@ -27,6 +27,7 @@ import (
 	"log/slog"
 	"slices"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -202,65 +203,68 @@ func TestEnqueueOp_DifferentParamsQueuesASecondOp(t *testing.T) {
 // ConcurrencyKey (Gate 3, dispatcher.go:107), and must run once it is released.
 // This is what makes queueing-instead-of-dropping safe.
 func TestEnqueueOp_SecondQueuedOpStartsOnlyAfterTheFirstCompletes(t *testing.T) {
-	ctx := t.Context()
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
 
-	store := newFakeStore()
-	r := registry.New(store, slog.Default(), 4, nil)
+		store := newFakeStore()
+		r := registry.New(store, slog.Default(), 4, nil)
 
-	started := make(chan struct{})
-	release := make(chan struct{})
-	runs := make(chan string, 4)
+		started := make(chan struct{})
+		release := make(chan struct{})
+		runs := make(chan string, 4)
 
-	def := makeDedupeDef(t, "test.dedupe-gate3", "t.gate3")
-	def.Run = func(runCtx context.Context, raw json.RawMessage, _ registry.Reporter) error {
-		var p dedupeParams
-		_ = json.Unmarshal(raw, &p)
-		if len(p.BookIDs) > 0 {
-			runs <- p.BookIDs[0]
-		}
-		if len(p.BookIDs) > 0 && p.BookIDs[0] == "a" {
-			close(started)
-			select {
-			case <-release:
-			case <-runCtx.Done():
+		def := makeDedupeDef(t, "test.dedupe-gate3", "t.gate3")
+		def.Run = func(runCtx context.Context, raw json.RawMessage, _ registry.Reporter) error {
+			var p dedupeParams
+			_ = json.Unmarshal(raw, &p)
+			if len(p.BookIDs) > 0 {
+				runs <- p.BookIDs[0]
 			}
+			if len(p.BookIDs) > 0 && p.BookIDs[0] == "a" {
+				close(started)
+				select {
+				case <-release:
+				case <-runCtx.Done():
+				}
+			}
+			return nil
 		}
-		return nil
-	}
-	if err := r.RegisterOp(def); err != nil {
-		t.Fatalf("RegisterOp: %v", err)
-	}
-	r.Start(ctx)
+		if err := r.RegisterOp(def); err != nil {
+			t.Fatalf("RegisterOp: %v", err)
+		}
+		r.Start(ctx)
+		t.Cleanup(func() { shutdownInBubble(r) })
 
-	first, err := r.EnqueueOp(ctx, def.ID, dedupeParams{BookIDs: []string{"a"}})
-	if err != nil {
-		t.Fatalf("first EnqueueOp: %v", err)
-	}
-	<-started
+		first, err := r.EnqueueOp(ctx, def.ID, dedupeParams{BookIDs: []string{"a"}})
+		if err != nil {
+			t.Fatalf("first EnqueueOp: %v", err)
+		}
+		<-started
 
-	second, err := r.EnqueueOp(ctx, def.ID, dedupeParams{BookIDs: []string{"b"}})
-	if err != nil {
-		t.Fatalf("second EnqueueOp: %v", err)
-	}
-	if second == first {
-		t.Fatalf("different params deduped onto the running op %s", first)
-	}
+		second, err := r.EnqueueOp(ctx, def.ID, dedupeParams{BookIDs: []string{"b"}})
+		if err != nil {
+			t.Fatalf("second EnqueueOp: %v", err)
+		}
+		if second == first {
+			t.Fatalf("different params deduped onto the running op %s", first)
+		}
 
-	// Gate 3 must hold it queued for as long as the first op runs.
-	assertStaysQueued(t, store, second, 400*time.Millisecond)
+		// Gate 3 must hold it queued for as long as the first op runs.
+		assertStaysQueued(t, store, second, 400*time.Millisecond)
 
-	close(release)
-	awaitStatus(t, store, first, "completed", 5*time.Second)
-	awaitStatus(t, store, second, "completed", 5*time.Second)
+		close(release)
+		awaitStatus(t, store, first, "completed", 5*time.Second)
+		awaitStatus(t, store, second, "completed", 5*time.Second)
 
-	close(runs)
-	var seen []string
-	for s := range runs {
-		seen = append(seen, s)
-	}
-	if len(seen) != 2 || seen[0] != "a" || seen[1] != "b" {
-		t.Errorf("run order = %v, want [a b] — both selections must run, first-enqueued first", seen)
-	}
+		close(runs)
+		var seen []string
+		for s := range runs {
+			seen = append(seen, s)
+		}
+		if len(seen) != 2 || seen[0] != "a" || seen[1] != "b" {
+			t.Errorf("run order = %v, want [a b] — both selections must run, first-enqueued first", seen)
+		}
+	})
 }
 
 // TestEnqueueOp_CronScheduledDefStillDedupesOnDefIDAlone pins the pile-up
