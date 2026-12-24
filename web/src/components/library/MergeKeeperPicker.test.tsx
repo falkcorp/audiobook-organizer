@@ -55,13 +55,13 @@ describe('MergeKeeperPicker', () => {
     );
     expect(within(rowA).queryByText('/lib/Dune/dune.m4b')).toBeNull();
     expect(within(rowB).getByTestId('merge-location-b')).toHaveTextContent('Folder: /imp');
-    expect(within(rowA).getByTestId('merge-kept-chip')).toHaveTextContent('Kept');
-    expect(within(rowB).getByTestId('merge-linked-chip')).toHaveTextContent('Linked as a version');
+    expect(within(rowA).getByTestId('merge-kept-chip')).toHaveTextContent('Listed');
+    expect(within(rowB).getByTestId('merge-linked-chip')).toHaveTextContent('Kept as a version');
     expect(screen.getAllByTestId('merge-kept-chip')).toHaveLength(1);
-    expect(screen.getByRole('radio', { name: 'Keep Dune' })).toBeChecked();
-    expect(screen.getByRole('radio', { name: 'Keep Dune (copy)' })).not.toBeChecked();
+    expect(screen.getByRole('radio', { name: 'List Dune' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'List Dune (copy)' })).not.toBeChecked();
     expect(await screen.findByTestId('merge-keeper-summary')).toHaveTextContent(
-      'Keeping Dune (12 files). The other 1 book is linked to it as alternate versions.'
+      'Listing Dune (12 files). The other 1 book stays in your library as a version of it.'
     );
     expect(api.getBookFiles).toHaveBeenCalledWith(
       'a',
@@ -72,7 +72,7 @@ describe('MergeKeeperPicker', () => {
   it('choosing another copy reports it', () => {
     const onChange = vi.fn();
     renderWithProviders(<MergeKeeperPicker books={books} keepId="a" onChange={onChange} />);
-    fireEvent.click(screen.getByRole('radio', { name: 'Keep Dune (copy)' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'List Dune (copy)' }));
     expect(onChange).toHaveBeenCalledWith('b');
   });
 

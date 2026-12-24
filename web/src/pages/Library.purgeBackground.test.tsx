@@ -88,7 +88,6 @@ vi.mock('../services/api', async (importOriginal) => {
     getSavedFilterPresets: vi.fn().mockResolvedValue([]),
     saveSavedFilterPresets: vi.fn().mockResolvedValue(undefined),
     getScopedTagFacets: vi.fn().mockResolvedValue({ facets: [] }),
-    linkBooks: vi.fn(),
     pollOperationV2: vi.fn(),
     getOperationResult: vi.fn(),
     getBookFiles: vi.fn().mockResolvedValue({ files: [], count: 1 }),

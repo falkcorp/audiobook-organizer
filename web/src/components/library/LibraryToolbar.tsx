@@ -90,7 +90,7 @@ interface LibraryToolbarProps {
   onOrganizeSelected: () => void;
   /** Why merge/combine is blocked for this selection (a running operation covers some of it), or null. */
   bookOpBlockedReason?: string | null;
-  onMergeAsVersions: () => void;
+  onLinkAsVersions: () => void;
   onCombineIntoOneBook: () => void;
   onTagClick: () => void;
   onRateClick: () => void;
@@ -146,7 +146,7 @@ export const LibraryToolbar = ({
   onSaveToFiles,
   onOrganizeSelected,
   bookOpBlockedReason = null,
-  onMergeAsVersions,
+  onLinkAsVersions,
   onCombineIntoOneBook,
   onTagClick,
   onRateClick,
@@ -209,7 +209,7 @@ export const LibraryToolbar = ({
             onSaveToFilesClick={onSaveToFiles}
             onOrganizeSelectedClick={onOrganizeSelected}
             bookOpBlockedReason={bookOpBlockedReason}
-            onMergeAsVersionsClick={onMergeAsVersions}
+            onLinkAsVersionsClick={onLinkAsVersions}
             onCombineIntoOneBookClick={onCombineIntoOneBook}
             onTagClick={onTagClick}
             onRateClick={onRateClick}

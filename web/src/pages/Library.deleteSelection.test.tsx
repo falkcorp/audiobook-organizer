@@ -4,7 +4,7 @@
 /**
  * Library: a book deleted from its row menu leaves the selection. The
  * selection is persisted, and a trashed row left in it used to be offered to
- * Merge as Versions as a loser; the selection count must not include it.
+ * Link as Versions; the selection count must not include it.
  */
 
 import { render, screen, waitFor, within } from '@testing-library/react';
@@ -86,7 +86,6 @@ vi.mock('../services/api', async (importOriginal) => {
     getSavedFilterPresets: vi.fn().mockResolvedValue([]),
     saveSavedFilterPresets: vi.fn().mockResolvedValue(undefined),
     getScopedTagFacets: vi.fn().mockResolvedValue({ facets: [] }),
-    linkBooks: vi.fn(),
     pollOperationV2: vi.fn(),
     getOperationResult: vi.fn(),
     getBookFiles: vi.fn().mockResolvedValue({ files: [], count: 1 }),

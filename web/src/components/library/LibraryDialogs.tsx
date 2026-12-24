@@ -99,7 +99,7 @@ interface LibraryDialogsProps {
   mergeInProgress: boolean;
   /** Set while a running merge or combine covers some of the selected books. */
   bookOpBlockedReason?: string | null;
-  handleMergeAsVersions: () => void;
+  handleLinkAsVersions: () => void;
   combineDialogOpen: boolean;
   setCombineDialogOpen: (open: boolean) => void;
   combineInProgress: boolean;
@@ -269,7 +269,7 @@ export const LibraryDialogs = ({
   setMergePrimaryId,
   mergeInProgress,
   bookOpBlockedReason = null,
-  handleMergeAsVersions,
+  handleLinkAsVersions,
   combineDialogOpen,
   setCombineDialogOpen,
   combineInProgress,
@@ -411,11 +411,11 @@ export const LibraryDialogs = ({
       maxWidth="sm"
       fullWidth
     >
-      <DialogTitle>Merge as Versions</DialogTitle>
+      <DialogTitle>Link as Versions</DialogTitle>
       <DialogContent>
         <Typography variant="body2" gutterBottom>
-          Merge {liveOnly(selectedAudiobooks).length} books into a version group. Pick the one copy
-          to keep; the others are linked to it as alternate versions:
+          Link {liveOnly(selectedAudiobooks).length} copies of one book. Pick the one to list; the
+          others stay in your library as its versions:
         </Typography>
         {liveOnly(selectedAudiobooks).length < selectedAudiobooks.length && (
           <Alert severity="warning" sx={{ mb: 1 }} data-testid="merge-trashed-excluded">
@@ -423,7 +423,7 @@ export const LibraryDialogs = ({
             {selectedAudiobooks.length - liveOnly(selectedAudiobooks).length === 1
               ? 'book is'
               : 'books are'}{' '}
-            in the trash and will not be merged.
+            in the trash and will not be linked.
           </Alert>
         )}
         {bookOpBlockedReason && (
@@ -445,7 +445,7 @@ export const LibraryDialogs = ({
         </Button>
         <Button
           variant="contained"
-          onClick={handleMergeAsVersions}
+          onClick={handleLinkAsVersions}
           disabled={
             mergeInProgress ||
             bookOpBlockedReason !== null ||
@@ -453,7 +453,7 @@ export const LibraryDialogs = ({
             !liveOnly(selectedAudiobooks).some((b) => b.id === mergePrimaryId)
           }
         >
-          {mergeInProgress ? 'Merging...' : 'Merge'}
+          {mergeInProgress ? 'Linking...' : 'Link'}
         </Button>
       </DialogActions>
     </Dialog>
@@ -497,7 +497,7 @@ export const LibraryDialogs = ({
         )}
         <Alert severity="warning" sx={{ mt: 1 }}>
           The other {Math.max(selectedAudiobooks.length - 1, 0)} entries will be deleted and their
-          files attached to the survivor. Unlike &quot;Merge as Versions&quot;, this produces ONE
+          files attached to the survivor. Unlike &quot;Link as Versions&quot;, this produces ONE
           book, not a version group. Files stay in place on disk.
         </Alert>
         <Typography variant="body2" sx={{ mt: 2, mb: 0.5, color: 'text.secondary' }}>

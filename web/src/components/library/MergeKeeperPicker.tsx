@@ -14,10 +14,10 @@ export interface MergeKeeperPickerProps {
 }
 
 /**
- * The choice of which book a "Merge as Versions" keeps. One radio per book, so
+ * The choice of which book a "Link as Versions" lists. One radio per book, so
  * exactly one is chosen; each row says what the book is (title, author, how
- * many files it owns and the folder they share) and whether it is the one kept. The keep book
- * stays as it is; every other book is linked to it as an alternate version.
+ * many files it owns and the folder they share) and whether it is the listed one. Every
+ * other book stays in the library as its version.
  */
 export function MergeKeeperPicker({ books, keepId, onChange }: MergeKeeperPickerProps) {
   const info = useBookFileInfo(books);
@@ -31,7 +31,7 @@ export function MergeKeeperPicker({ books, keepId, onChange }: MergeKeeperPicker
       <RadioGroup
         value={keepId}
         onChange={(e) => onChange(e.target.value)}
-        aria-label="Book to keep"
+        aria-label="Book to list"
         data-testid="merge-keeper-group"
       >
         {books.map((book) => {
@@ -53,7 +53,7 @@ export function MergeKeeperPicker({ books, keepId, onChange }: MergeKeeperPicker
             <FormControlLabel
               key={book.id}
               value={book.id}
-              control={<Radio slotProps={{ input: { 'aria-label': `Keep ${book.title}` } }} />}
+              control={<Radio slotProps={{ input: { 'aria-label': `List ${book.title}` } }} />}
               sx={{ alignItems: 'flex-start', mb: 1 }}
               label={
                 <Box data-testid={`merge-row-${book.id}`}>
@@ -66,7 +66,7 @@ export function MergeKeeperPicker({ books, keepId, onChange }: MergeKeeperPicker
                       size="small"
                       color={kept ? 'success' : 'default'}
                       variant={kept ? 'filled' : 'outlined'}
-                      label={kept ? 'Kept' : 'Linked as a version'}
+                      label={kept ? 'Listed' : 'Kept as a version'}
                       data-testid={kept ? 'merge-kept-chip' : 'merge-linked-chip'}
                     />
                   </Box>
@@ -95,10 +95,10 @@ export function MergeKeeperPicker({ books, keepId, onChange }: MergeKeeperPicker
       </RadioGroup>
       {keep && (
         <Alert severity="info" sx={{ mt: 1 }} data-testid="merge-keeper-summary">
-          Keeping <strong>{keep.title}</strong>
+          Listing <strong>{keep.title}</strong>
           {keepCount != null ? ` (${keepCount} files)` : ''}. The other {others}{' '}
-          {others === 1 ? 'book is' : 'books are'} linked to it as alternate versions. Files stay in
-          place.
+          {others === 1 ? 'book stays' : 'books stay'} in your library as{' '}
+          {others === 1 ? 'a version' : 'versions'} of it. Nothing goes to the trash.
         </Alert>
       )}
     </>

@@ -19,7 +19,7 @@ export interface BatchToolbarProps {
   onOrganizeSelectedClick: () => void;
   /** Why merge/combine is blocked for this selection (a running operation covers some of it), or null. */
   bookOpBlockedReason?: string | null;
-  onMergeAsVersionsClick: () => void;
+  onLinkAsVersionsClick: () => void;
   onCombineIntoOneBookClick: () => void;
   onTagClick: () => void;
   onRateClick: () => void;
@@ -43,7 +43,7 @@ export const BatchToolbar = ({
   onSaveToFilesClick,
   onOrganizeSelectedClick,
   bookOpBlockedReason = null,
-  onMergeAsVersionsClick,
+  onLinkAsVersionsClick,
   onCombineIntoOneBookClick,
   onTagClick,
   onRateClick,
@@ -129,10 +129,10 @@ export const BatchToolbar = ({
           size="small"
           variant="outlined"
           color="primary"
-          onClick={onMergeAsVersionsClick}
+          onClick={onLinkAsVersionsClick}
           disabled={selectedAudiobooksLength < 2 || bookOpBlockedReason !== null}
         >
-          Merge as Versions
+          Link as Versions
         </Button>
       </span>
       <span title={bookOpBlockedReason ?? undefined}>
@@ -144,7 +144,7 @@ export const BatchToolbar = ({
           disabled={selectedAudiobooksLength < 2 || bookOpBlockedReason !== null}
           title={
             bookOpBlockedReason ??
-            'Combine the selected single-file books into ONE multi-file book (moves all files onto one survivor, deletes the rest). Distinct from Merge as Versions.'
+            'Combine the selected single-file books into ONE multi-file book (moves all files onto one survivor, deletes the rest). Distinct from Link as Versions.'
           }
         >
           Combine into One Book
@@ -163,7 +163,9 @@ export const BatchToolbar = ({
           Tooltip wraps a span that does. */}
       <Tooltip
         title={
-          mayDelete ? '' : `You don't have permission to move books to the trash (${LIBRARY_DELETE_PERMISSION}).`
+          mayDelete
+            ? ''
+            : `You don't have permission to move books to the trash (${LIBRARY_DELETE_PERMISSION}).`
         }
       >
         <span>
