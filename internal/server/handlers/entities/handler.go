@@ -24,6 +24,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
+	"github.com/falkcorp/audiobook-organizer/internal/work"
 	"github.com/gin-gonic/gin"
 )
 
@@ -129,6 +130,14 @@ func (h *Handler) ListWorks(c *gin.Context) {
 		httputil.InternalError(c, "failed to list works", err)
 		return
 	}
+	hidden, ok := h.hiddenCredits(c)
+	if !ok {
+		return
+	}
+	if hidden != nil {
+		items := visibleWorks(hidden, resp.Items)
+		resp = &work.WorkListResponse{Items: items, Count: len(items)}
+	}
 	httputil.RespondWithOK(c, resp)
 }
 
@@ -152,6 +161,14 @@ func (h *Handler) GetWork(c *gin.Context) {
 	id := c.Param("id")
 	work, err := h.workService.GetWork(id)
 	if err != nil {
+		httputil.RespondWithNotFound(c, "work", id)
+		return
+	}
+	hidden, ok := h.hiddenCredits(c)
+	if !ok {
+		return
+	}
+	if hidden.HidesWork(id) {
 		httputil.RespondWithNotFound(c, "work", id)
 		return
 	}
@@ -208,9 +225,7 @@ func (h *Handler) ListWorkBooks(c *gin.Context) {
 		httputil.InternalError(c, "failed to list work books", err)
 		return
 	}
-	if books == nil {
-		books = []database.Book{}
-	}
+	books = allowedBooks(c, books)
 	httputil.RespondWithOK(c, gin.H{"items": books, "count": len(books)})
 }
 
@@ -239,6 +254,11 @@ func (h *Handler) ListWork(c *gin.Context) {
 		httputil.RespondWithInternalError(c, "failed to retrieve work book counts")
 		return
 	}
+	hidden, ok := h.hiddenCredits(c)
+	if !ok {
+		return
+	}
+	works = visibleWorks(hidden, works)
 
 	total := len(works)
 	start := min(params.Offset, total)
@@ -259,8 +279,8 @@ func (h *Handler) ListWork(c *gin.Context) {
 			"id":         work.ID,
 			"title":      work.Title,
 			"author_id":  work.AuthorID,
-			"book_count": counts[work.ID],
-			"books":      books,
+			"book_count": max(0, counts[work.ID]-hidden.WorkBooks(work.ID)),
+			"books":      allowedBooks(c, books),
 		})
 	}
 
@@ -292,13 +312,18 @@ func (h *Handler) GetWorkStats(c *gin.Context) {
 		httputil.RespondWithInternalError(c, "failed to retrieve work book counts")
 		return
 	}
+	hidden, ok := h.hiddenCredits(c)
+	if !ok {
+		return
+	}
+	works = visibleWorks(hidden, works)
 
 	totalWorks := len(works)
 	totalBooks := 0
 	worksWithMultipleEditions := 0
 
 	for _, work := range works {
-		bookCount := counts[work.ID]
+		bookCount := max(0, counts[work.ID]-hidden.WorkBooks(work.ID))
 		totalBooks += bookCount
 		if bookCount > 1 {
 			worksWithMultipleEditions++
@@ -1298,6 +1323,11 @@ func (h *Handler) ListNarrators(c *gin.Context) {
 		httputil.InternalError(c, "failed to list narrators", err)
 		return
 	}
+	hidden, ok := h.hiddenCredits(c)
+	if !ok {
+		return
+	}
+	narrators = visibleNarrators(hidden, narrators)
 	httputil.RespondWithOK(c, narrators)
 }
 
@@ -1312,6 +1342,11 @@ func (h *Handler) CountNarrators(c *gin.Context) {
 		httputil.InternalError(c, "failed to count narrators", err)
 		return
 	}
+	hidden, ok := h.hiddenCredits(c)
+	if !ok {
+		return
+	}
+	narrators = visibleNarrators(hidden, narrators)
 	httputil.RespondWithOK(c, gin.H{"count": len(narrators)})
 }
 
@@ -1344,6 +1379,56 @@ func visibleBooks(c *gin.Context, rows []database.BookCore) []database.Book {
 		}
 	}
 	return books
+}
+
+// allowedBooks is books without those the caller's audience may not see, never
+// nil.
+func allowedBooks(c *gin.Context, books []database.Book) []database.Book {
+	aud := audience.FromContext(c.Request.Context())
+	out := make([]database.Book, 0, len(books))
+	for i := range books {
+		if aud.Allows(&books[i]) {
+			out = append(out, books[i])
+		}
+	}
+	return out
+}
+
+// hiddenCredits is what the books hidden from the caller add to the work and
+// narrator lists, nil for the owner. On false the 500 is written.
+func (h *Handler) hiddenCredits(c *gin.Context) (*audiobooks.HiddenCredits, bool) {
+	hidden, err := audiobooks.HiddenCreditsFrom(c.Request.Context(), h.store)
+	if err != nil {
+		httputil.InternalError(c, "failed to apply book visibility", err)
+		return nil, false
+	}
+	return hidden, true
+}
+
+func visibleWorks(hidden *audiobooks.HiddenCredits, works []database.Work) []database.Work {
+	if hidden == nil {
+		return works
+	}
+	out := make([]database.Work, 0, len(works))
+	for _, w := range works {
+		if !hidden.HidesWork(w.ID) {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
+func visibleNarrators(hidden *audiobooks.HiddenCredits, narrators []database.Narrator) []database.Narrator {
+	if hidden == nil {
+		return narrators
+	}
+	out := make([]database.Narrator, 0, len(narrators))
+	for _, n := range narrators {
+		if !hidden.HidesNarrator(n.ID) {
+			out = append(out, n)
+		}
+	}
+	return out
 }
 
 // excludedFor is what the caller's audience may not see (internal/audience),

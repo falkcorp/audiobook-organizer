@@ -53,6 +53,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/scheduler"
 	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
+	abshandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/abs"
 	deduphandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/dedup"
 	operationshandlers "github.com/falkcorp/audiobook-organizer/internal/server/handlers/operations"
 	repairshandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/repairs"
@@ -271,7 +272,10 @@ type Server struct {
 	// dedupHandler is the dedup domain handler, kept for the
 	// books.dedup.candidate-merge kind's body (dedup_merge_job_on_core.go).
 	dedupHandler *deduphandler.Handler
-	listCache    *cache.Cache[gin.H]
+	// absHandler is the Audiobookshelf surface, nil while it is disabled. Kept so
+	// a change to who may see a book reaches its caches (audienceChanged).
+	absHandler *abshandler.Handler
+	listCache  *cache.Cache[gin.H]
 	// libGenWarnOnce keeps the "store has no generation counter" warning to a
 	// single line instead of one per list request.
 	libGenWarnOnce sync.Once

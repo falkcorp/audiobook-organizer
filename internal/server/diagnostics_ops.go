@@ -61,7 +61,7 @@ func (s *Server) diagnosticsExportOptionsFor(holds func(auth.Permission) bool) d
 				return l, true
 			}
 			l.UserID = ""
-			return l, !activity.NamesOthersUserLog(l.Source, l.Message)
+			return l, !activity.NamesOthersUserLog(l.Source, l.Message) && !reader.NamesHiddenBook(l.Message)
 		},
 	}
 }

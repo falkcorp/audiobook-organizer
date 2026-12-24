@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	audiobookspkg "github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/gin-gonic/gin"
@@ -47,6 +48,12 @@ func (h *Handler) ListAllUserTags(c *gin.Context) {
 		httputil.InternalError(c, "failed to list user tags", err)
 		return
 	}
+	hidden, err := audiobookspkg.HiddenCreditsFrom(c.Request.Context(), h.store)
+	if err != nil {
+		httputil.InternalError(c, "failed to apply book visibility", err)
+		return
+	}
+	tags = hidden.NarrowTags(tags)
 	if tags == nil {
 		tags = []database.TagWithCount{}
 	}

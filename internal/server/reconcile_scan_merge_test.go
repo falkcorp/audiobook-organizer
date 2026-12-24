@@ -60,7 +60,7 @@ func latestScanBody(t *testing.T, rows []database.OperationV2Row) map[string]any
 
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
-	c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/operations/reconcile/scan/latest", nil)
+	c.Request = asOwner(httptest.NewRequest(http.MethodGet, "/api/v1/operations/reconcile/scan/latest", nil))
 	srv.latestReconcileScan(c)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 

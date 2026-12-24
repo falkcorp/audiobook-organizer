@@ -52,7 +52,7 @@ func TestBulkMergeSplitBookCandidatesRejectsOverlapBeforeEnqueue(t *testing.T) {
 	request := httptest.NewRequest(http.MethodPost, "/bulk", strings.NewReader(`{"candidate_ids":["first","second"]}`))
 	request.Header.Set("Content-Type", "application/json")
 	recorder := httptest.NewRecorder()
-	router.ServeHTTP(recorder, request)
+	router.ServeHTTP(recorder, asOwner(request))
 
 	if recorder.Code != http.StatusBadRequest {
 		t.Fatalf("status: want %d, got %d: %s", http.StatusBadRequest, recorder.Code, recorder.Body.String())
@@ -75,7 +75,7 @@ func TestBulkMergeSplitBookCandidatesSnapshotsResolvedCandidate(t *testing.T) {
 	request := httptest.NewRequest(http.MethodPost, "/bulk", strings.NewReader(`{"candidate_ids":["candidate"],"dry_run":true}`))
 	request.Header.Set("Content-Type", "application/json")
 	recorder := httptest.NewRecorder()
-	router.ServeHTTP(recorder, request)
+	router.ServeHTTP(recorder, asOwner(request))
 
 	if recorder.Code != http.StatusAccepted {
 		t.Fatalf("status: want %d, got %d: %s", http.StatusAccepted, recorder.Code, recorder.Body.String())

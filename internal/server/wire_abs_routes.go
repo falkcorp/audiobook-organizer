@@ -641,6 +641,7 @@ func (s *Server) wireABSRoutes() error {
 	if err != nil {
 		return fmt.Errorf("abs: refusing to start: handler construction failed: %w", err)
 	}
+	s.absHandler = handler
 
 	// Warm the contributor cache in the background. Building it is a full-library
 	// scan (~6s here), so without this the FIRST request after every restart pays

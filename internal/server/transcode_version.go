@@ -176,6 +176,7 @@ func recordTranscodedVersion(ctx context.Context, store transcodeVersionStore, o
 	// since deleted is not carried onto a new row, which the store would refuse
 	// (and the transcode's record with it).
 	database.DropDanglingSeriesRef(store, nb, "transcode.m4b-record")
+	nb.InheritAudience(original)
 	// The output is the same book, so it is credited exactly as the original is:
 	// its ordered credits, or none when the original has none (a book the
 	// credits backfill's guards hold, such as the owner's hands-off books, is

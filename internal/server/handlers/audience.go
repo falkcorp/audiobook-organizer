@@ -34,6 +34,9 @@ type AudienceStore interface {
 // opt-in. See internal/audience for who then sees what.
 type AudienceHandler struct {
 	store AudienceStore
+	// changed runs after a write that may have changed who sees a book. Nil
+	// means nothing is cached.
+	changed func()
 }
 
 // NewAudienceHandler returns nil when the store lacks either capability, and
@@ -44,6 +47,14 @@ func NewAudienceHandler(store any) *AudienceHandler {
 		return nil
 	}
 	return &AudienceHandler{store: s}
+}
+
+// OnChange sets what runs once SetBookAudience has written, before it answers:
+// the server drops every cached answer to who sees which book, so a book just
+// hidden is gone from the next request of everyone else.
+func (h *AudienceHandler) OnChange(changed func()) *AudienceHandler {
+	h.changed = changed
+	return h
 }
 
 // SetBookAudienceRequest is the body of POST /api/v1/audiobooks/audience.
@@ -133,8 +144,34 @@ func (h *AudienceHandler) SetBookAudience(c *gin.Context) {
 		return
 	}
 
-	updated := make([]bookAudienceDTO, 0, len(ids))
-	var missing []string
+	updated, missing, failed, err := h.writeAudience(ids, &req, share, unshare)
+	if h.changed != nil {
+		// Also when a write failed: the ones before it landed, and the failed
+		// one may have.
+		h.changed()
+	}
+	if err != nil {
+		// Books already written stay written; the response says which.
+		httputil.RespondWithErrorFields(c, http.StatusInternalServerError,
+			"could not update book "+failed, "audience_write_failed",
+			map[string]any{"updated": updated, "not_found": missing})
+		return
+	}
+	if missing == nil {
+		missing = []string{}
+	}
+	httputil.RespondWithOK(c, gin.H{"updated": updated, "not_found": missing})
+}
+
+// writeAudience applies req to each book in turn and stops at the first write
+// that fails, naming the book.
+func (h *AudienceHandler) writeAudience(ids []string, req *SetBookAudienceRequest, share, unshare []string) (updated []bookAudienceDTO, missing []string, failed string, err error) {
+	if len(share) > 0 || len(unshare) > 0 {
+		// The next request resolves its viewer from the new shares, not a
+		// share index up to 30 s old.
+		defer audience.ForgetShares()
+	}
+	updated = make([]bookAudienceDTO, 0, len(ids))
 	for _, id := range ids {
 		book, err := h.store.ModifyBookPreservingUpdatedAt(id, func(b *database.Book) error {
 			if req.HiddenFromOthers != nil {
@@ -150,17 +187,13 @@ func (h *AudienceHandler) SetBookAudience(c *gin.Context) {
 			b.SharedWith = applyShares(b.SharedWith, share, unshare)
 			return nil
 		})
+		if err != nil {
+			return updated, missing, id, err
+		}
 		// (nil, nil) is the modifier's answer for a missing book.
-		if err == nil && book == nil {
+		if book == nil {
 			missing = append(missing, id)
 			continue
-		}
-		if err != nil {
-			// Books already written stay written; the response says which.
-			httputil.RespondWithErrorFields(c, http.StatusInternalServerError,
-				"could not update book "+id, "audience_write_failed",
-				map[string]any{"updated": updated, "not_found": missing})
-			return
 		}
 		updated = append(updated, bookAudienceDTO{
 			ID: book.ID, HiddenFromOthers: book.HiddenFromOthers,
@@ -168,15 +201,7 @@ func (h *AudienceHandler) SetBookAudience(c *gin.Context) {
 			SharedWith: nonNil(book.SharedWith),
 		})
 	}
-	if len(share) > 0 || len(unshare) > 0 {
-		// The next request resolves its viewer from the new shares, not a
-		// share index up to 30 s old.
-		audience.ForgetShares()
-	}
-	if missing == nil {
-		missing = []string{}
-	}
-	httputil.RespondWithOK(c, gin.H{"updated": updated, "not_found": missing})
+	return updated, missing, "", nil
 }
 
 // shareUsersMax bounds one request's share_with or unshare_with: a household

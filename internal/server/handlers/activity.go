@@ -4,6 +4,7 @@
 package handlers
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -19,6 +20,7 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
+	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
@@ -128,6 +130,21 @@ type ActivityHandler struct {
 	// facts remembers what never changes about an operation id across requests
 	// (activity_opfacts.go). nil remembers nothing.
 	facts *opFactCache
+	// hiddenBooks names the books a request's caller may not see. nil: no
+	// entry is judged by its book. See WithActivityHiddenBooks.
+	hiddenBooks func(context.Context) (*audiobooks.HiddenNames, error)
+}
+
+// WithActivityHiddenBooks leaves out of every activity read what names a book
+// the caller may not see (internal/audience): a row by its book id, summary or
+// tags, inside the store's scan so pages and totals are counted without it; a
+// digest's item, an op-log line and any part of a row's details on the way out.
+// When names fails the read answers 500 rather than serve the owner's rows.
+//
+// A digest's counts still include such rows: they are kept per operation and
+// say no name (activity_digest_aggregates.go).
+func WithActivityHiddenBooks(names func(context.Context) (*audiobooks.HiddenNames, error)) ActivityHandlerOption {
+	return func(h *ActivityHandler) { h.hiddenBooks = names }
 }
 
 // ActivityCoreRuns is what the activity handler asks core of a run id under the
@@ -278,16 +295,55 @@ type opVisibility struct {
 	// seeAll is mayReadOthersUserData: without it an entry that names a user, or
 	// carries one user's own data, is hidden (activity.NamesOthersUserData).
 	seeAll bool
+	// hidden names the books the caller may not see (nil: none).
+	hidden *audiobooks.HiddenNames
 }
 
 // visibility binds the check to c's request. It is never nil: without an
 // operation reader no operation is resolved (no Repairs run is hidden), but
-// other users' data still is.
-func (h *ActivityHandler) visibility(c *gin.Context) *opVisibility {
-	return &opVisibility{
-		h: h, ctx: requestContext(c), reader: h.repairsAccess.For(c), seen: map[string]opVerdict{}, failed: map[string]struct{}{},
-		coreKinds: map[string]struct{}{}, resolve: h.opRows != nil, seeAll: h.mayReadOthersUserData(c),
+// other users' data still is. false means which books the caller may see could
+// not be read, and the 500 is written.
+func (h *ActivityHandler) visibility(c *gin.Context) (*opVisibility, bool) {
+	var hidden *audiobooks.HiddenNames
+	if h.hiddenBooks != nil {
+		var err error
+		if hidden, err = h.hiddenBooks(requestContext(c)); err != nil {
+			httputil.InternalError(c, "failed to apply book visibility", err)
+			return nil, false
+		}
 	}
+	return &opVisibility{
+		hidden: hidden,
+		h:      h, ctx: requestContext(c), reader: h.repairsAccess.For(c), seen: map[string]opVerdict{}, failed: map[string]struct{}{},
+		coreKinds: map[string]struct{}{}, resolve: h.opRows != nil, seeAll: h.mayReadOthersUserData(c),
+	}, true
+}
+
+// namesHidden reports whether e names a book the caller may not see. Like
+// excludes it does not look at Details, which withoutHiddenBooks redacts.
+func (v *opVisibility) namesHidden(e database.ActivityEntry) bool {
+	return v.hidden.Has(e.BookID) || v.hidden.Mentions(e.Summary) || v.hidden.Mentions(e.Tags...)
+}
+
+// withoutHiddenBooks is details less every part that names a book the caller
+// may not see. The map passed in is not modified.
+func (v *opVisibility) withoutHiddenBooks(details map[string]any) map[string]any {
+	if v == nil || v.hidden == nil || len(details) == 0 {
+		return details
+	}
+	raw, err := json.Marshal(details)
+	if err != nil {
+		return nil // cannot be judged, so cannot be shown
+	}
+	kept := v.hidden.RedactJSON(raw)
+	if bytes.Equal(kept, raw) {
+		return details
+	}
+	var out map[string]any
+	if err := json.Unmarshal(kept, &out); err != nil {
+		return nil
+	}
+	return out
 }
 
 // verdict looks an operation up: its operations_v2 row first, then, when that is
@@ -419,7 +475,7 @@ func (v *opVisibility) cacheKey(c *gin.Context) string {
 	if !ok || u == nil || u.ID == "" {
 		return ""
 	}
-	return fmt.Sprintf("user=%s;scope=%s;seeAll=%t;resolve=%t", u.ID, v.reader.ScopeKey(), v.seeAll, v.resolve)
+	return fmt.Sprintf("user=%s;scope=%s;seeAll=%t;resolve=%t;hidden=%s", u.ID, v.reader.ScopeKey(), v.seeAll, v.resolve, v.hidden.Key())
 }
 
 // looksRepairs reports whether an entry says it belongs to the Repairs lane: its
@@ -456,7 +512,7 @@ func (v *opVisibility) excludesIn(e database.ActivityEntry, settled bool) bool {
 	if !v.seeAll && activity.NamesOthersUserData(e) {
 		return true
 	}
-	return v.hidesRepairs(e, settled)
+	return v.namesHidden(e) || v.hidesRepairs(e, settled)
 }
 
 // hidesRepairs is excludes without the user-data test: whether the entry belongs
@@ -640,12 +696,15 @@ func digestItemEntry(m map[string]any) database.ActivityEntry {
 	e.Type, _ = m["type"].(string)
 	e.Tier, _ = m["tier"].(string)
 	e.OperationID, _ = m["operation_id"].(string)
+	e.BookID, _ = m["book_id"].(string)
 	// The summary and the error details of the folded row decide whether it names
 	// a user (activity.NamesOthersUserData); the Source is gone, but the item's
 	// source: tag says it.
 	e.Summary, _ = m["summary"].(string)
-	if d, _ := m["details"].(string); d != "" {
-		e.Summary += " " + d
+	for _, k := range []string{"details", "book"} {
+		if d, _ := m[k].(string); d != "" {
+			e.Summary += " " + d
+		}
 	}
 	switch tags := m["tags"].(type) {
 	case []any:
@@ -895,7 +954,10 @@ func (h *ActivityHandler) ListActivity(c *gin.Context) {
 
 	// Repairs operations the caller may not read are hidden inside the store's
 	// scan, so the page and total are counted without them.
-	vis := h.visibility(c)
+	vis, ok := h.visibility(c)
+	if !ok {
+		return
+	}
 	filter.ExcludeEntry = vis.excludes
 
 	var (
@@ -933,6 +995,7 @@ func (h *ActivityHandler) ListActivity(c *gin.Context) {
 	// not read. Same count of rows, so total and paging are untouched.
 	for i := range entries {
 		entries[i] = vis.redactDigest(entries[i])
+		entries[i].Details = vis.withoutHiddenBooks(entries[i].Details)
 	}
 
 	// partial: the store stopped at its scan budget before filling the page or
@@ -970,7 +1033,10 @@ func (h *ActivityHandler) ListActivitySources(c *gin.Context) {
 	}
 	// Counts are of what the list would show this caller: Repairs operations they
 	// may not read, and other users' data, are not counted.
-	vis := h.visibility(c)
+	vis, ok := h.visibility(c)
+	if !ok {
+		return
+	}
 	filter.ExcludeEntry = vis.excludes
 	// The page polls this every few seconds; keyed by caller, the counts are
 	// reused for the store's cache TTL instead of rescanning and re-judging
@@ -1056,6 +1122,7 @@ func (h *ActivityHandler) operationActivity(ctx context.Context, vis *opVisibili
 	// Query returns entries newest-first; reverse for ASC chronological order.
 	out := make([]operationActivityEntry, 0, len(entries))
 	for _, entry := range slices.Backward(entries) {
+		entry.Details = vis.withoutHiddenBooks(entry.Details)
 		out = append(out, activityEntryToOperationEntry(entry))
 	}
 	return out, total, nil
@@ -1078,7 +1145,10 @@ func (h *ActivityHandler) ListOperationActivity(c *gin.Context) {
 	}
 	limit := parseOperationActivityLimit(c.Query("limit"))
 
-	vis := h.visibility(c)
+	vis, ok := h.visibility(c)
+	if !ok {
+		return
+	}
 	if !vis.require(c, opID) {
 		return
 	}
@@ -1146,7 +1216,10 @@ func (h *ActivityHandler) ListMergedOperationActivity(c *gin.Context) {
 	// Members the caller may not read (Repairs operations of a fixer they may not
 	// use) are left out of the read and out of operation_ids; a request that names
 	// only such members is a 403, as for the single read.
-	vis := h.visibility(c)
+	vis, ok := h.visibility(c)
+	if !ok {
+		return
+	}
 	if vis != nil {
 		readable := ids[:0:0]
 		for _, id := range ids {
@@ -1260,12 +1333,16 @@ func (h *ActivityHandler) operationActivityFromOpLogs(vis *opVisibility, opID st
 		if !vis.seeAll && activity.NamesOthersUserLog("", l.Message) {
 			continue
 		}
-		attrs := opLogAttrs(l.Attrs)
+		if vis.hidden.Mentions(l.Message) {
+			continue
+		}
+		stored := string(vis.hidden.RedactJSON([]byte(l.Attrs)))
+		attrs := opLogAttrs(stored)
 		opType, _ := attrs["def_id"].(string)
 		if vis.hidesOpLog(l.OperationID, opType) {
 			continue
 		}
-		details := l.Attrs
+		details := stored
 		if !vis.seeAll {
 			details = activity.WithoutUserAttrs(details)
 		}

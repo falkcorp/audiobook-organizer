@@ -3,7 +3,10 @@
 
 package store
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // bookMatchesSummaryFilter reports whether one book row satisfies every
 // predicate on f: primary version, deletion state, quarantine, library state,
@@ -115,6 +118,18 @@ func sharedWithUser(sharedWith []string, userID string) bool {
 // userID is never shared with.
 func (b *Book) IsSharedWith(userID string) bool {
 	return b != nil && sharedWithUser(b.SharedWith, userID)
+}
+
+// InheritAudience gives b, a book being made from src's own audio, src's
+// answer to who may see it. A create that builds its row field by field drops
+// these four otherwise, and the new row shows a hidden book to everyone.
+func (b *Book) InheritAudience(src *Book) {
+	b.HiddenFromOthers = src.HiddenFromOthers
+	b.Explicit, b.ExplicitSetBy = nil, src.ExplicitSetBy
+	if src.Explicit != nil {
+		b.Explicit = new(*src.Explicit)
+	}
+	b.SharedWith = slices.Clone(src.SharedWith)
 }
 
 // ExplicitSetByOwner is Book.ExplicitSetBy once the library owner set the

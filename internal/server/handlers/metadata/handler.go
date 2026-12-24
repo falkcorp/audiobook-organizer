@@ -46,11 +46,13 @@ import (
 	"maps"
 	"math"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/applycap"
 	"github.com/falkcorp/audiobook-organizer/internal/applygate"
+	"github.com/falkcorp/audiobook-organizer/internal/audience"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
 	"github.com/falkcorp/audiobook-organizer/internal/cache"
@@ -281,6 +283,11 @@ func (h *Handler) exportMetadataImpl(c *gin.Context) {
 		httputil.InternalError(c, "failed to get audiobooks", err)
 		return
 	}
+	aud := audience.FromContext(c.Request.Context())
+	books = slices.DeleteFunc(books, func(row database.BookCore) bool {
+		b := row.ToBook()
+		return !aud.Allows(&b)
+	})
 
 	// Export metadata
 	exportData, err := metadatapkg.ExportMetadata(books)

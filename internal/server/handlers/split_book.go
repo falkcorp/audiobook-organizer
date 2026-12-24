@@ -116,7 +116,12 @@ func (h *SplitBookHandler) MergeSplitBookCandidate(c *gin.Context) {
 		httputil.InternalError(c, "failed to load split-book candidate", err)
 		return
 	}
-	if cand == nil {
+	hidden, err := audiobooks.HiddenFrom(c.Request.Context(), h.mergeStore)
+	if err != nil {
+		httputil.InternalError(c, "failed to load split-book candidate", err)
+		return
+	}
+	if cand == nil || hidden.HasAny(cand.BookIDs...) {
 		httputil.RespondWithNotFound(c, "split_book_candidate", id)
 		return
 	}
@@ -198,6 +203,11 @@ func (h *SplitBookHandler) BulkMergeSplitBookCandidates(c *gin.Context) {
 		httputil.RespondWithBadRequest(c, "candidate_ids must not be empty")
 		return
 	}
+	hidden, err := audiobooks.HiddenFrom(c.Request.Context(), h.mergeStore)
+	if err != nil {
+		httputil.InternalError(c, "failed to load split-book candidate", err)
+		return
+	}
 	seenCandidates := make(map[string]struct{}, len(body.CandidateIDs))
 	seenBooks := make(map[string]string)
 	items := make([]dedup.BulkSplitBookMergeItem, 0, len(body.CandidateIDs))
@@ -216,7 +226,7 @@ func (h *SplitBookHandler) BulkMergeSplitBookCandidates(c *gin.Context) {
 			httputil.InternalError(c, "failed to load split-book candidate", err)
 			return
 		}
-		if candidate == nil {
+		if candidate == nil || hidden.HasAny(candidate.BookIDs...) {
 			httputil.RespondWithNotFound(c, "split_book_candidate", candidateID)
 			return
 		}

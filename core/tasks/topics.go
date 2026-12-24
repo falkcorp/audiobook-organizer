@@ -322,13 +322,7 @@ func RedactLogAppended(who rbac.Checker, l LogAppended) LogAppended {
 		return l
 	}
 	l.Message = ""
-	if l.Fields != nil {
-		blanked := make(map[string]string, len(l.Fields))
-		for k := range l.Fields {
-			blanked[k] = ""
-		}
-		l.Fields = blanked
-	}
+	l.Fields = blankValues(l.Fields)
 	return l
 }
 

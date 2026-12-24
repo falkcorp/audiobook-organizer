@@ -58,10 +58,15 @@ func (h *Handler) resolveAudience(c *gin.Context) audience.Audience {
 	if !found || u == nil {
 		return audience.Clean
 	}
-	on, err := audience.SeesExplicit(h.prefs, u.ID)
+	return h.audienceOfUser(u.ID)
+}
+
+// audienceOfUser is the audience of a user who is not the owner.
+func (h *Handler) audienceOfUser(userID string) audience.Audience {
+	on, err := audience.SeesExplicit(h.prefs, userID)
 	if err != nil {
-		audienceLog.Warn("abs: reading the explicit-content preference for user %s failed; serving the clean view: %v", u.ID, err)
+		audienceLog.Warn("abs: reading the explicit-content preference for user %s failed; serving the clean view: %v", userID, err)
 		return audience.Clean
 	}
-	return audience.For(false, on).WithShares(h.store, u.ID)
+	return audience.For(false, on).WithShares(h.store, userID)
 }

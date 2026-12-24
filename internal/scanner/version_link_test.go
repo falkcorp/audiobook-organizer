@@ -399,3 +399,22 @@ func TestSmartVersionLink_IncumbentOutsideCandidatesStillCounts(t *testing.T) {
 		t.Error("the incumbent primary lost its flag")
 	}
 }
+
+// A second copy found beside a book the owner hid holds the same book, so it
+// is hidden the same way.
+func TestSmartVersionLink_CopyOfAHiddenBookIsHidden(t *testing.T) {
+	dir := "/lib/Selina Kyle/Nine Lives"
+	siblings := []database.Book{{ID: "b1", Title: "Nine Lives", FilePath: dir + "/Nine Lives.mp3", Format: "mp3",
+		Duration: new(3600), HiddenFromOthers: true, SharedWith: []string{"u1"}}}
+	useVLStore(t, newVLStore(&siblings[0]))
+
+	newBook := &database.Book{Title: "Nine Lives", FilePath: dir + "/Nine Lives.m4b", Format: "m4b", Duration: new(3600)}
+	applySmartVersionLink(newBook, siblings, dir)
+
+	if newBook.VersionGroupID == nil {
+		t.Fatal("the copy did not join its sibling's version group")
+	}
+	if !newBook.HiddenFromOthers || len(newBook.SharedWith) != 1 {
+		t.Fatalf("the copy is hidden=%v shared=%v, want the sibling's", newBook.HiddenFromOthers, newBook.SharedWith)
+	}
+}

@@ -206,3 +206,26 @@ func TestRecordTranscodedVersion_OriginalWithNoCreditsGivesTheOutputNone(t *test
 	require.NoError(t, err)
 	require.Empty(t, got, "the output must not be credited what its original is not")
 }
+
+// The M4B record is the same book: a transcode must not show a hidden one.
+func TestRecordTranscodedVersion_OutputKeepsWhoMaySeeTheOriginal(t *testing.T) {
+	f := vptest.New(t)
+	orig := f.Book(t, vptest.Spec{ID: "orig", Group: "g", Primary: "true"})
+	yes := true
+	b, err := f.S.ModifyBook(orig, func(b *database.Book) error {
+		b.HiddenFromOthers, b.SharedWith = true, []string{"u1"}
+		b.Explicit, b.ExplicitSetBy = &yes, database.ExplicitSetByOwner
+		return nil
+	})
+	require.NoError(t, err)
+
+	nb, _, err := recordTranscodedVersion(context.Background(), f.S, b, "",
+		transcodeOutput(t, f.Root, "orig-out"), 128, f.Root, noLog)
+	require.NoError(t, err)
+	got, err := f.S.GetBookByID(nb.ID)
+	require.NoError(t, err)
+	require.True(t, got.HiddenFromOthers)
+	require.Equal(t, &yes, got.Explicit)
+	require.Equal(t, database.ExplicitSetByOwner, got.ExplicitSetBy)
+	require.Equal(t, []string{"u1"}, got.SharedWith)
+}

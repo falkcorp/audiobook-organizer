@@ -134,6 +134,10 @@ type Query struct {
 	Desc   bool
 	Offset int
 	Limit  int // 0 means every matching row
+
+	// Hidden, when set, reports the books the caller may not see: they are
+	// neither listed nor counted.
+	Hidden func(bookID string) bool
 }
 
 // Row is one book in the queue.

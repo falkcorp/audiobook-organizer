@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/chapterreview"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
@@ -37,6 +38,8 @@ const (
 type Handler struct {
 	// index is nil when the store cannot scan chapter sets; ListReview answers 503.
 	index *chapterreview.Index
+	// store says which books the caller may not see (audiobooks.HiddenFrom).
+	store Store
 }
 
 // Store is what the handler reads: the bulk library readers and the review item
@@ -60,6 +63,7 @@ func New(store Store) *Handler {
 	if sets == nil {
 		return h
 	}
+	h.store = store
 	h.index = chapterreview.NewIndex(chapterreview.Deps{Library: store, Reviews: store, Sets: sets}, chapterreview.DefaultTTL)
 	return h
 }
@@ -95,6 +99,14 @@ func (h *Handler) ListReview(c *gin.Context) {
 	q, ok := parseQuery(c)
 	if !ok {
 		return
+	}
+	hidden, err := audiobooks.HiddenFrom(c.Request.Context(), h.store)
+	if err != nil {
+		httputil.InternalError(c, "failed to apply book visibility", err)
+		return
+	}
+	if len(hidden) > 0 {
+		q.Hidden = hidden.Has
 	}
 	res, err := h.index.Query(c.Request.Context(), q)
 	if err != nil {

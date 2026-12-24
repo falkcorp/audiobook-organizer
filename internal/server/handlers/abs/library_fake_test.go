@@ -36,6 +36,8 @@ import (
 type fakeLibrary struct {
 	mu sync.Mutex
 
+	// bookErr, when set, makes GetBookByID fail.
+	bookErr error
 	// stateErr, when set, makes GetUserBookState fail: a transient read error
 	// (I/O, decode) as opposed to "no row yet" (nil, nil).
 	stateErr error
@@ -360,7 +362,16 @@ func (f *fakeLibrary) addOrphanNarrators(names ...string) {
 func (f *fakeLibrary) GetBookByID(id string) (*database.Book, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.bookErr != nil {
+		return nil, f.bookErr
+	}
 	return f.books[id], nil
+}
+
+func (f *fakeLibrary) setBookErr(err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.bookErr = err
 }
 
 func (f *fakeLibrary) GetBooksByIDs(ids []string) ([]database.Book, error) {

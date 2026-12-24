@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/audience"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
@@ -44,9 +45,14 @@ type playSession struct {
 	SyncID    string
 	StartedAt time.Time
 
+	// SeesEverything is whether the owner opened it (internal/audience). Anyone
+	// else's session is checked against the book on every track request: it must
+	// stop when the book is hidden from them.
+	SeesEverything bool
+
 	// Paths is the ordered on-disk path per track index (1-based), captured at
-	// session start so /public/session/:id/track/:index needs no DB access and no
-	// auth — it is a pure capability lookup.
+	// session start so /public/session/:id/track/:index needs no auth — it is a
+	// capability lookup.
 	Paths []string
 
 	// DurationSec is the session's authoritative duration: the sum of the track
@@ -213,16 +219,17 @@ func (h *Handler) Play(c *gin.Context) {
 
 	now := h.now()
 	session := &playSession{
-		ID:            sessionID,
-		UserID:        user.ID,
-		BookID:        book.ID,
-		SyncID:        view.SyncID,
-		StartedAt:     now,
-		Paths:         trackPaths(view),
-		DurationSec:   view.DurationSec,
-		CurrentTime:   currentTime,
-		TimeListening: 0,
-		UpdatedAt:     now,
+		ID:             sessionID,
+		UserID:         user.ID,
+		BookID:         book.ID,
+		SyncID:         view.SyncID,
+		StartedAt:      now,
+		SeesEverything: h.audienceOf(c) == audience.Everything,
+		Paths:          trackPaths(view),
+		DurationSec:    view.DurationSec,
+		CurrentTime:    currentTime,
+		TimeListening:  0,
+		UpdatedAt:      now,
 	}
 	h.sessions.put(session)
 

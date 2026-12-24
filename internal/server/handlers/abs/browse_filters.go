@@ -186,13 +186,14 @@ const absAttrIndexTTL = absSeriesBooksCacheTTL
 func (h *Handler) visibleAttrs(aud audience.Audience) (*visibleAttrIndex, error) {
 	gen, _ := database.LibraryGenerationOf(h.library)
 	genNow := gen.Value()
+	view := h.viewOf(aud)
 	h.attrIndexMu.Lock()
-	idx, at, builtGen := h.attrIndex[aud], h.attrIndexAt[aud], h.attrIndexGen[aud]
+	idx, at, builtGen := h.attrIndex[view], h.attrIndexAt[view], h.attrIndexGen[view]
 	h.attrIndexMu.Unlock()
 	if idx != nil && builtGen == genNow && h.now().Sub(at) < absAttrIndexTTL {
 		return idx, nil
 	}
-	v, err, _ := h.attrIndexSF.Do("attr-index/"+aud.String(), func() (any, error) {
+	v, err, _ := h.attrIndexSF.Do("attr-index/"+view.String(), func() (any, error) {
 		// Read the generation BEFORE building: a write racing the build then
 		// leaves the published index keyed to the older value, so the next
 		// request rebuilds rather than trusting a possibly-stale index.
@@ -202,9 +203,9 @@ func (h *Handler) visibleAttrs(aud audience.Audience) (*visibleAttrIndex, error)
 			return nil, err
 		}
 		h.attrIndexMu.Lock()
-		setAud(&h.attrIndex, aud, built)
-		setAud(&h.attrIndexAt, aud, h.now())
-		setAud(&h.attrIndexGen, aud, startGen)
+		setView(&h.attrIndex, view, built)
+		setView(&h.attrIndexAt, view, h.now())
+		setView(&h.attrIndexGen, view, startGen)
 		h.attrIndexMu.Unlock()
 		return built, nil
 	})

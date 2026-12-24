@@ -38,3 +38,26 @@ func TestFolderBooksFixer_CreatedBookKeepsTheFolderBooksDateAdded(t *testing.T) 
 	require.True(t, created.AddedAt.Equal(older), "AddedAt = %v, want the earliest folder-book's %v", created.AddedAt, older)
 	require.True(t, created.CreatedAt.After(newer), "its own created_at is the repair's")
 }
+
+// One of the folder-books was hidden: the work built from them holds its
+// audio, so it is hidden too.
+func TestFolderBooksFixer_CreatedBookKeepsTheNarrowestVisibility(t *testing.T) {
+	f := newGlobalRootFragFixture(t)
+	f.seedAlfredShelf(t, fbITunes, "endgame")
+	_, err := f.s.ModifyBook(f.ids["fb2"], func(b *database.Book) error {
+		b.HiddenFromOthers, b.SharedWith = true, []string{"u1"}
+		return nil
+	})
+	require.NoError(t, err)
+
+	row := f.fbSingleRow(t, "op-plan")
+	require.True(t, row.Applicable(), "skipped: %s %s", row.Skipped, row.SkipReason)
+	out := f.fbApply(t, "op-plan", "op-apply", []string{row.RowID})
+	require.Equal(t, 1, out.Applied, "%+v", out.Rows)
+
+	created, err := f.s.GetBookByFilePath(f.path(filepath.Join(fbITunes, "Alfred Pennyworth", "Zero Year")))
+	require.NoError(t, err)
+	require.NotNil(t, created)
+	require.True(t, created.HiddenFromOthers)
+	require.Equal(t, []string{"u1"}, created.SharedWith)
+}

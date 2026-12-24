@@ -4,6 +4,9 @@
 package server
 
 import (
+	"slices"
+
+	"github.com/falkcorp/audiobook-organizer/internal/audience"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/gin-gonic/gin"
@@ -63,6 +66,22 @@ func (s *Server) listQuarantinedBooks(c *gin.Context) {
 		return
 	}
 	params := httputil.ParsePaginationParams(c)
+	if aud := audience.FromContext(c.Request.Context()); aud != audience.Everything {
+		// The hidden books come out before the page is cut, so the page and the
+		// total are of what the caller may see.
+		all, err := s.Ops().GetQuarantinedBooks(0, 0)
+		if err != nil {
+			httputil.InternalError(c, "list quarantined books failed", err)
+			return
+		}
+		all = slices.DeleteFunc(all, func(b database.Book) bool { return !aud.Allows(&b) })
+		start := min(params.Offset, len(all))
+		httputil.RespondWithOK(c, struct {
+			Books []database.Book `json:"books"`
+			Total int             `json:"total"`
+		}{Books: append([]database.Book{}, all[start:min(start+params.Limit, len(all))]...), Total: len(all)})
+		return
+	}
 	books, err := s.Ops().GetQuarantinedBooks(params.Limit, params.Offset)
 	if err != nil {
 		httputil.InternalError(c, "list quarantined books failed", err)

@@ -4475,6 +4475,7 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 						// group rather than orphaning itself in a fresh one.
 						dbBook.VersionGroupID = &linkedGroup
 						dbBook.IsPrimaryVersion = joinPrimaryFlag(linkedGroup, groupID, newPrimary)
+						merge.NarrowVisibility(dbBook, existing)
 						linkedVersionGroup = linkedGroup
 						defaultLog.Info("Auto-linked hash-duplicate as version group %s (primary=%s): %s <-> %s",
 							linkedGroup, existing.FilePath, existing.FilePath, book.FilePath)
@@ -4540,6 +4541,7 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 					} else {
 						dbBook.VersionGroupID = &linkedGroup
 						dbBook.IsPrimaryVersion = joinPrimaryFlag(linkedGroup, groupID, newPrimary)
+						merge.NarrowVisibility(dbBook, matchedBook)
 						linkedVersionGroup = linkedGroup
 						defaultLog.Info("Multi-file dedup: linked %q as version group %s (%d/%d files matched)",
 							matchedBook.Title, linkedGroup, bestCount, len(book.SegmentFiles))

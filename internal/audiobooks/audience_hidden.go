@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/audience"
@@ -40,6 +41,7 @@ type hiddenStore interface {
 
 type hiddenEntry struct {
 	at  time.Time
+	gen uint64
 	set HiddenSet
 }
 
@@ -56,21 +58,28 @@ var hiddenCache sync.Map // excludedKey -> hiddenEntry
 // A store that cannot filter its summaries is an error, so the caller fails
 // closed.
 func HiddenFrom(ctx context.Context, store any) (HiddenSet, error) {
-	aud := audience.FromContext(ctx)
-	if aud == audience.Everything {
-		return nil, nil
-	}
+	return cachedFor(ctx, store, &hiddenCache, func(e hiddenEntry) (time.Time, uint64) { return e.at, e.gen },
+		func(key excludedKey, gen uint64) (hiddenEntry, error) {
+			at := time.Now()
+			sums, err := hiddenSummaries(store, key.aud)
+			if err != nil {
+				return hiddenEntry{}, err
+			}
+			set := make(HiddenSet, len(sums))
+			for i := range sums {
+				set[sums[i].ID] = struct{}{}
+			}
+			return hiddenEntry{at: at, gen: gen, set: set}, nil
+		}, func(e hiddenEntry) HiddenSet { return e.set })
+}
+
+// hiddenSummaries lists the books of store, trash included, aud may not see.
+func hiddenSummaries(store any, aud audience.Audience) ([]database.BookSummary, error) {
 	s, ok := database.AsCapability[hiddenStore](store)
 	if !ok {
 		return nil, fmt.Errorf("store cannot list the books an audience may not see")
 	}
-	key := excludedKey{store: store, aud: aud}
-	if v, ok := hiddenCache.Load(key); ok {
-		if e := v.(hiddenEntry); time.Since(e.at) < excludedTTL {
-			return e.set, nil
-		}
-	}
-	set := HiddenSet{}
+	var out []database.BookSummary
 	for _, trashed := range []bool{false, true} {
 		sums, err := s.GetAllBookSummariesFiltered(0, 0, database.BookSummaryFilter{
 			MarkedForDeletion: &trashed,
@@ -79,10 +88,49 @@ func HiddenFrom(ctx context.Context, store any) (HiddenSet, error) {
 		if err != nil {
 			return nil, err
 		}
-		for i := range sums {
-			set[sums[i].ID] = struct{}{}
+		out = append(out, sums...)
+	}
+	return out, nil
+}
+
+// audienceGen counts the changes to who may see what (ForgetHidden). A cached
+// answer is served only in the generation it was STARTED in, so a read that
+// began before a hide cannot put the old answer back after it.
+var audienceGen atomic.Uint64
+
+// ForgetHidden drops every cached answer to which books an audience may not
+// see, so the next request sees a hide, a share or an explicit mark that was
+// just written.
+func ForgetHidden() {
+	audienceGen.Add(1)
+	hiddenCache.Clear()
+	excludedCache.Clear()
+	namesCache.Clear()
+	creditsCache.Clear()
+}
+
+// cachedFor is build's answer for the audience ctx belongs to, kept in cache
+// for excludedTTL. The owner's is the zero V, without asking the store.
+func cachedFor[E, V any](ctx context.Context, store any, cache *sync.Map,
+	stamp func(E) (time.Time, uint64), build func(excludedKey, uint64) (E, error), value func(E) V,
+) (V, error) {
+	var none V
+	aud := audience.FromContext(ctx)
+	if aud == audience.Everything {
+		return none, nil
+	}
+	key := excludedKey{store: store, aud: aud}
+	gen := audienceGen.Load()
+	if v, ok := cache.Load(key); ok {
+		e := v.(E)
+		if at, g := stamp(e); g == gen && time.Since(at) < excludedTTL {
+			return value(e), nil
 		}
 	}
-	hiddenCache.Store(key, hiddenEntry{at: time.Now(), set: set})
-	return set, nil
+	e, err := build(key, gen)
+	if err != nil {
+		return none, err
+	}
+	cache.Store(key, e)
+	return value(e), nil
 }

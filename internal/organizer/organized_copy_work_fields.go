@@ -4,8 +4,6 @@
 package organizer
 
 import (
-	"slices"
-
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 )
@@ -56,10 +54,7 @@ func inheritWorkFields(dst, src *database.Book) {
 	dst.PageCount = src.PageCount
 	dst.NarratorsJSON = src.NarratorsJSON
 
-	dst.Explicit = src.Explicit
-	dst.ExplicitSetBy = src.ExplicitSetBy
-	dst.HiddenFromOthers = src.HiddenFromOthers
-	dst.SharedWith = slices.Clone(src.SharedWith)
+	dst.InheritAudience(src)
 
 	dst.MetadataReviewStatus = src.MetadataReviewStatus
 	dst.MetadataSource = src.MetadataSource

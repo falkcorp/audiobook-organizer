@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
@@ -533,7 +534,7 @@ func (s *Server) handleListTrashedVersions(c *gin.Context) {
 		httputil.InternalError(c, "list trashed versions", err)
 		return
 	}
-	respondVersionList(c, list)
+	s.respondVersionList(c, list)
 }
 
 // handleListPurgedVersions lists the Purged tab: versions whose files were
@@ -546,10 +547,17 @@ func (s *Server) handleListPurgedVersions(c *gin.Context) {
 		httputil.InternalError(c, "list purged versions", err)
 		return
 	}
-	respondVersionList(c, list)
+	s.respondVersionList(c, list)
 }
 
-func respondVersionList(c *gin.Context, list []database.BookVersion) {
+// respondVersionList answers list without the versions of books the caller may
+// not see.
+func (s *Server) respondVersionList(c *gin.Context, list []database.BookVersion) {
+	hidden, ok := s.booksHiddenFrom(c)
+	if !ok {
+		return
+	}
+	list = slices.DeleteFunc(list, func(v database.BookVersion) bool { return hidden.HasAny(v.BookID, v.RetiredFromBookID) })
 	if list == nil {
 		list = []database.BookVersion{}
 	}
@@ -567,6 +575,14 @@ func (s *Server) handleHardDeleteVersion(c *gin.Context) {
 
 	ver, err := s.Ops().GetBookVersion(versionID)
 	if err != nil || ver == nil {
+		httputil.RespondWithNotFound(c, "version", "")
+		return
+	}
+	hidden, ok := s.booksHiddenFrom(c)
+	if !ok {
+		return
+	}
+	if hidden.HasAny(ver.BookID, ver.RetiredFromBookID) {
 		httputil.RespondWithNotFound(c, "version", "")
 		return
 	}
@@ -611,6 +627,11 @@ func (s *Server) handleListSwapIncompleteBooks(c *gin.Context) {
 		httputil.InternalError(c, "list unfinished swaps", err)
 		return
 	}
+	hidden, ok := s.booksHiddenFrom(c)
+	if !ok {
+		return
+	}
+	books = slices.DeleteFunc(books, func(b versions.SwapIncompleteBook) bool { return hidden.Has(b.BookID) })
 	httputil.RespondWithOK(c, struct {
 		Books []versions.SwapIncompleteBook `json:"books"`
 		Count int                           `json:"count"`

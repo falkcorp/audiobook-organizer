@@ -33,8 +33,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -91,6 +93,10 @@ type Handler struct {
 	// must not widen to reach the v2 keyspace, so the controller closes over
 	// s.Ops() and passes RepairOpsV2MissingCompletedAt.
 	repairPhantomLive func() (int, error)
+
+	// hiddenBooks names the books a request's caller may not see. nil: nothing
+	// is withheld by book. See WithHiddenBooks.
+	hiddenBooks func(context.Context) (*audiobooks.HiddenNames, error)
 
 	// preflightUndo wraps undo.PreflightUndoConflictsFromChanges(s.Ops(),
 	// changes): the report over an operation's journal rows, which the
@@ -309,6 +315,29 @@ func (h *Handler) WithTombstoneSweepGuard(resolve func() sweep.FileGuard) *Handl
 func (h *Handler) WithRepairsOpAccess(a *opaccess.Repairs) *Handler {
 	h.repairsAccess = a
 	return h
+}
+
+// WithHiddenBooks leaves out of an operation's result, class lists, change
+// journal and undo report what names a book the caller may not see
+// (internal/audience). When names fails the route answers 500. The server's
+// wiring is pinned by TestWireHandlers_OperationsHideBooks.
+func (h *Handler) WithHiddenBooks(names func(context.Context) (*audiobooks.HiddenNames, error)) *Handler {
+	h.hiddenBooks = names
+	return h
+}
+
+// hiddenFor is the books c's caller may not see, nil when they see all. False
+// means that could not be read and the 500 is written.
+func (h *Handler) hiddenFor(c *gin.Context) (*audiobooks.HiddenNames, bool) {
+	if h.hiddenBooks == nil {
+		return nil, true
+	}
+	n, err := h.hiddenBooks(c.Request.Context())
+	if err != nil {
+		httputil.InternalError(c, "failed to apply book visibility", err)
+		return nil, false
+	}
+	return n, true
 }
 
 // mayReadOp is the repairs-op read check on the operation row, for a route
@@ -589,6 +618,12 @@ func (h *Handler) AuditFileConsistency(c *gin.Context) {
 		httputil.InternalError(c, "failed to audit file consistency", err)
 		return
 	}
+	hidden, ok := h.hiddenFor(c)
+	if !ok {
+		return
+	}
+	result.MissingFiles = slices.DeleteFunc(result.MissingFiles, func(line string) bool { return hidden.Mentions(line) })
+	result.Errors = slices.DeleteFunc(result.Errors, func(line string) bool { return hidden.Mentions(line) })
 	httputil.RespondWithOK(c, result)
 }
 
@@ -614,6 +649,29 @@ func (h *Handler) ListStaleOperations(c *gin.Context) {
 	// A Repairs row the caller may not read is not listed or counted: its type,
 	// status and message name the run (opaccess.Reader.ReadableLegacyOps).
 	stale = h.repairsAccess.For(c).ReadableLegacyOps(stale)
+	hidden, ok := h.hiddenFor(c)
+	if !ok {
+		return
+	}
+	if hidden != nil {
+		// The run stays listed (it is stuck whatever it worked on); what it
+		// says about a hidden book goes.
+		stale = slices.Clone(stale)
+		for i := range stale {
+			op := &stale[i]
+			if hidden.Mentions(op.Message) {
+				op.Message = ""
+			}
+			for _, text := range []**string{&op.FolderPath, &op.ErrorMessage} {
+				if *text != nil && hidden.Mentions(**text) {
+					*text = nil
+				}
+			}
+			if op.ResultData != nil {
+				op.ResultData = new(string(hidden.RedactJSON([]byte(*op.ResultData))))
+			}
+		}
+	}
 	httputil.RespondWithOK(c, gin.H{
 		"timeout_minutes": timeoutMinutes,
 		"count":           len(stale),
@@ -779,6 +837,14 @@ func (h *Handler) GetOperationClassList(c *gin.Context) {
 		httputil.InternalError(c, "failed to read class list", err)
 		return
 	}
+	hidden, ok := h.hiddenFor(c)
+	if !ok {
+		return
+	}
+	if hidden != nil {
+		// The page keeps its window and the class its count.
+		ids = slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return hidden.Mentions(id) })
+	}
 	httputil.RespondWithOK(c, ClassListPage{
 		OperationID: id, Class: class, Total: stored.ClassLists.Counts[class],
 		Offset: offset, Limit: limit, IDs: ids,
@@ -802,6 +868,11 @@ func (h *Handler) respondWithResult(c *gin.Context, stored *string) {
 		httputil.RespondWithOK(c, gin.H{"result_data": nil})
 		return
 	}
+	hidden, ok := h.hiddenFor(c)
+	if !ok {
+		return
+	}
+	stored = new(string(hidden.RedactJSON([]byte(*stored))))
 	var resultData json.RawMessage
 	if err := json.Unmarshal([]byte(*stored), &resultData); err != nil {
 		httputil.RespondWithOK(c, gin.H{"result_data": *stored})
@@ -826,7 +897,17 @@ func (h *Handler) GetOperationChanges(c *gin.Context) {
 		httputil.InternalError(c, "failed to get operation changes", err)
 		return
 	}
-	httputil.RespondWithOK(c, gin.H{"changes": r.ReadableChanges(changes)})
+	hidden, ok := h.hiddenFor(c)
+	if !ok {
+		return
+	}
+	readable := r.ReadableChanges(changes)
+	if hidden != nil {
+		readable = slices.DeleteFunc(slices.Clone(readable), func(ch *database.OperationChange) bool {
+			return hidden.Has(ch.BookID) || hidden.Mentions(ch.BookID, ch.OldValue, ch.NewValue)
+		})
+	}
+	httputil.RespondWithOK(c, gin.H{"changes": readable})
 }
 
 // mayUndoChanges is the per-row undo check shared by the preflight and the
@@ -896,7 +977,11 @@ func (h *Handler) UndoPreflightHandler(c *gin.Context) {
 		httputil.InternalError(c, "failed to check conflicts", err)
 		return
 	}
-	httputil.RespondWithOK(c, report)
+	hidden, ok := h.hiddenFor(c)
+	if !ok {
+		return
+	}
+	httputil.RespondWithOK(c, hidden.Redacted(report))
 }
 
 // RevertOperation undoes the restorable changes of a given operation.
@@ -930,12 +1015,17 @@ func (h *Handler) RevertOperation(c *gin.Context) {
 	if !h.mayUndoChanges(c, r, changes) {
 		return
 	}
+	// Read before anything is undone: a revert that ran must be able to answer.
+	hidden, ok := h.hiddenFor(c)
+	if !ok {
+		return
+	}
 	// An operation with no journal rows has nothing to write back, so there is
 	// nothing to gate against core's writers: it is answered in the request as
 	// HEAD answered it (an empty report), not by a run that would wait behind
 	// every writer to do nothing.
 	if h.revertRunner != nil && len(changes) > 0 {
-		h.revertAsRun(c, r, id)
+		h.revertAsRun(c, r, id, hidden)
 		return
 	}
 	release, ok := h.holdRevertWriteSet(c, id)
@@ -963,7 +1053,7 @@ func (h *Handler) RevertOperation(c *gin.Context) {
 		slog.Error("operation revert partially failed", "operation", logger.SanitizeLogValue(id),
 			"summary", result.Summary(), "err", err)
 		httputil.RespondWithError(c, http.StatusInternalServerError,
-			"failed to revert operation: "+result.Summary(), "REVERT_PARTIAL_FAILURE")
+			"failed to revert operation: "+revertSummary(result, hidden), "REVERT_PARTIAL_FAILURE")
 		return
 	case err != nil:
 		httputil.InternalError(c, "failed to revert operation", err)
@@ -973,14 +1063,29 @@ func (h *Handler) RevertOperation(c *gin.Context) {
 		httputil.InternalError(c, "failed to revert operation", errors.New("revert returned no result"))
 		return
 	}
-	httputil.RespondWithOK(c, revertResponse{Message: result.Summary(), Partial: result.Partial(), RevertResult: result})
+	respondReverted(c, result, hidden)
+}
+
+// revertSummary is result's summary, or only its counts when the notes in it
+// name a book the caller may not see.
+func revertSummary(result *audiobooks.RevertResult, hidden *audiobooks.HiddenNames) string {
+	if s := result.Summary(); !hidden.Mentions(s) {
+		return s
+	}
+	return fmt.Sprintf("operation reverted: %d of %d changes restored; notes about books you cannot see are left out",
+		result.Restored, result.Total)
+}
+
+func respondReverted(c *gin.Context, result *audiobooks.RevertResult, hidden *audiobooks.HiddenNames) {
+	httputil.RespondWithOK(c, hidden.Redacted(revertResponse{
+		Message: revertSummary(result, hidden), Partial: result.Partial(), RevertResult: result}))
 }
 
 // revertAsRun is RevertOperation's tail under the tasks flip: the revert runs
 // as a core run and its end maps onto the same answers the in-process revert
 // gives, plus 409 while a writer of the same tables runs and 202 when the run
 // outlasts the wait.
-func (h *Handler) revertAsRun(c *gin.Context, r *opaccess.Reader, id string) {
+func (h *Handler) revertAsRun(c *gin.Context, r *opaccess.Reader, id string, hidden *audiobooks.HiddenNames) {
 	run, err := h.revertRunner.RevertOperation(c.Request.Context(), id)
 	if err != nil {
 		if errors.Is(err, tasks.ErrNotPermitted) {
@@ -1001,18 +1106,22 @@ func (h *Handler) revertAsRun(c *gin.Context, r *opaccess.Reader, id string) {
 	case run.Pending:
 		c.JSON(http.StatusAccepted, gin.H{"message": "the revert is still running", "run_id": run.RunID})
 	case run.Refusal != "":
-		httputil.RespondWithConflict(c, run.Message)
+		msg := run.Message
+		if hidden.Mentions(msg) {
+			msg = "this operation cannot be reverted"
+		}
+		httputil.RespondWithConflict(c, msg)
 	case run.Failed && result != nil:
 		revertLog.Error("operation revert partially failed: operation %s run %s: %s", logger.SanitizeLogValue(id),
 			logger.SanitizeLogValue(run.RunID), logger.SanitizeLogValue(result.Summary()))
 		httputil.RespondWithError(c, http.StatusInternalServerError,
-			"failed to revert operation: "+result.Summary(), "REVERT_PARTIAL_FAILURE")
+			"failed to revert operation: "+revertSummary(result, hidden), "REVERT_PARTIAL_FAILURE")
 	case run.Failed:
 		httputil.InternalError(c, "failed to revert operation", errors.New(run.Message))
 	case result == nil:
 		httputil.InternalError(c, "failed to revert operation", errors.New("revert returned no result"))
 	default:
-		httputil.RespondWithOK(c, revertResponse{Message: result.Summary(), Partial: result.Partial(), RevertResult: result})
+		respondReverted(c, result, hidden)
 	}
 }
 

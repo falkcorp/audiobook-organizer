@@ -92,3 +92,9 @@ func (v strictVisibility) changes(b *database.Book) bool {
 		(cp.Explicit != nil && b.Explicit != nil && *cp.Explicit != *b.Explicit) ||
 		!slices.Equal(cp.SharedWith, b.SharedWith)
 }
+
+// NarrowVisibility gives a book made from sources, or joining them as another
+// copy, the narrowest visibility among them. Like a merge it only narrows b.
+func NarrowVisibility(b *database.Book, sources ...*database.Book) {
+	strictestVisibility(sources).tighten(b)
+}
