@@ -2228,7 +2228,7 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 			switch {
 			case books[idx].discWork != "":
 				bm, bmErr = discFoldersMetadata(&books[idx])
-			case books[idx].sharesDirectory:
+			case books[idx].sharesDirectory, fromAnotherBook(&books[idx], firstFile):
 				bm = sharedDirectoryMetadata(&books[idx])
 			default:
 				bm, bmErr = metadata.AssembleBookMetadataWith(dirPath, firstFile, fileCount, 0, FolderNameEvidence())
@@ -3208,9 +3208,8 @@ func applyTagPositionsIfTrusted(bfs []*database.BookFile, placements []metadata.
 // 76,267 books / 550,847 book_file rows).
 const (
 	// directoryBookFastSampleFiles is the historical sample: the first three
-	// files of a directory. It remains the whole check for a SMALL directory,
-	// where three of N really is most of N, so ordinary chapter folders are
-	// decided exactly as they were before.
+	// files of a directory. In a SMALL directory they must be tagged and agree,
+	// and the other files only must not name another album.
 	directoryBookFastSampleFiles = 3
 
 	// directoryBookFastSampleMaxDirFiles is how big a directory may be before
@@ -3977,6 +3976,17 @@ func groupFilesByRules(ctx context.Context, files []string, onFileScanned ...fun
 			} else if util.NormalizeString(album) != firstAlbum {
 				allSame = false
 				break
+			}
+		}
+		// The sample says what most of the folder is, not that nothing else is
+		// in it: a later file tagged with ANOTHER album is another book's, and
+		// goes to the rules below, as it always has in a bigger folder. Until
+		// 2026-12-24 three chapters that sorted first claimed every other book
+		// loose in a small author folder, under the author's name. An untagged
+		// file contradicts nothing and stays with the sample.
+		for i := directoryBookFastSampleFiles; allSame && i < len(files); i++ {
+			if album := quickReadAlbum(files[i]); album != "" && util.NormalizeString(album) != firstAlbum {
+				allSame = false
 			}
 		}
 		if allSame && firstAlbum != "" && len(files) > 1 {

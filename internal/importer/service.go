@@ -328,14 +328,18 @@ func (is *ImportService) ImportFile(req *ImportFileRequest) (*ImportFileResponse
 		return nil, err
 	}
 
-	// Extract metadata — use folder-aware assembly for generic part filenames.
+	// Extract metadata — use folder-aware assembly for generic part filenames,
+	// unless the folder is read by another book's file.
 	var meta metadata.Metadata
-	if metadata.IsGenericPartFilename(req.FilePath) {
-		dirPath := filepath.Dir(req.FilePath)
-		firstFile := metadata.FindFirstAudioFile(dirPath, exts)
-		if firstFile == "" {
-			firstFile = req.FilePath
+	dirPath := filepath.Dir(req.FilePath)
+	firstFile := req.FilePath
+	generic := metadata.IsGenericPartFilename(req.FilePath)
+	if generic {
+		if f := metadata.FindFirstAudioFile(dirPath, exts); f != "" {
+			firstFile = f
 		}
+	}
+	if generic && !scanner.TaggedAsAnotherBook(req.FilePath, firstFile) {
 		bm, bmErr := metadata.AssembleBookMetadataWith(dirPath, firstFile, 0, 0, scanner.FolderNameEvidence())
 		if bmErr != nil {
 			return nil, fmt.Errorf("failed to assemble metadata: %w", bmErr)
