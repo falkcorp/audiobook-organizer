@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
@@ -59,58 +60,60 @@ func (r *p2ProgReporter) snapshot() (count, max int) {
 // reported value must be <= N-1 (fix) — under the index-based bug it would
 // already be N (item N-1 reported N while item 0 was still running).
 func TestRunItems_ParallelProgressIsCompletionCount(t *testing.T) {
-	const n = 20
-	rep := &p2ProgReporter{}
-	items := make([]int, n)
-	for i := range items {
-		items[i] = i
-	}
-
-	release := make(chan struct{})
-	fn := func(_ context.Context, item int) error {
-		if item == 0 {
-			<-release // finishes last
+	synctest.Test(t, func(t *testing.T) {
+		const n = 20
+		rep := &p2ProgReporter{}
+		items := make([]int, n)
+		for i := range items {
+			items[i] = i
 		}
-		return nil
-	}
 
-	done := make(chan error, 1)
-	go func() {
-		done <- registry.RunItems(context.Background(), rep, items, fn,
-			registry.RunItemsOptions{Concurrency: n})
-	}()
-
-	// Wait until the N-1 non-blocking items have all reported completion.
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		count, _ := rep.snapshot()
-		if count >= n-1 {
-			break
+		release := make(chan struct{})
+		fn := func(_ context.Context, item int) error {
+			if item == 0 {
+				<-release // finishes last
+			}
+			return nil
 		}
-		if time.Now().After(deadline) {
-			t.Fatalf("only %d progress reports after 5s, wanted %d", count, n-1)
+
+		done := make(chan error, 1)
+		go func() {
+			done <- registry.RunItems(context.Background(), rep, items, fn,
+				registry.RunItemsOptions{Concurrency: n})
+		}()
+
+		// Wait until the N-1 non-blocking items have all reported completion.
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			count, _ := rep.snapshot()
+			if count >= n-1 {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("only %d progress reports after 5s, wanted %d", count, n-1)
+			}
+			time.Sleep(5 * time.Millisecond)
 		}
-		time.Sleep(5 * time.Millisecond)
-	}
 
-	// With item 0 still blocked, at most n-1 items have completed, so the
-	// highest progress value reported so far must not exceed n-1.
-	if _, max := rep.snapshot(); max > n-1 {
-		t.Errorf("progress reported %d with item 0 still running (only %d completed) — "+
-			"progress is tracking item index, not completion count", max, n-1)
-	}
+		// With item 0 still blocked, at most n-1 items have completed, so the
+		// highest progress value reported so far must not exceed n-1.
+		if _, max := rep.snapshot(); max > n-1 {
+			t.Errorf("progress reported %d with item 0 still running (only %d completed) — "+
+				"progress is tracking item index, not completion count", max, n-1)
+		}
 
-	close(release)
-	if err := <-done; err != nil {
-		t.Fatalf("RunItems returned error: %v", err)
-	}
+		close(release)
+		if err := <-done; err != nil {
+			t.Fatalf("RunItems returned error: %v", err)
+		}
 
-	// Final report must reach n and never exceed it.
-	count, max := rep.snapshot()
-	if count != n {
-		t.Errorf("expected %d progress reports total, got %d", n, count)
-	}
-	if max != n {
-		t.Errorf("final max progress: got %d want %d", max, n)
-	}
+		// Final report must reach n and never exceed it.
+		count, max := rep.snapshot()
+		if count != n {
+			t.Errorf("expected %d progress reports total, got %d", n, count)
+		}
+		if max != n {
+			t.Errorf("final max progress: got %d want %d", max, n)
+		}
+	})
 }
