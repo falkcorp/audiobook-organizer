@@ -78,37 +78,39 @@ func TestRetryInterrupted_ReRunsTheSameRowForEveryInterruptedStatus(t *testing.T
 	statuses := []string{"interrupted", "interrupted_quiesced", "interrupted_ask", "interrupted_restart", "interrupted_dropped"}
 	for _, status := range statuses {
 		t.Run(status, func(t *testing.T) {
-			store := newFakeStore()
-			var runs atomic.Int32
-			def := makeValidDef("test.retry-same-row")
-			def.ResumePolicy = registry.ResumeRestart
-			def.Run = func(_ context.Context, _ json.RawMessage, _ registry.Reporter) error {
-				runs.Add(1)
-				return nil
-			}
-			r := startedRetryRegistry(t, store, def)
+			synctest.Test(t, func(t *testing.T) {
+				store := newFakeStore()
+				var runs atomic.Int32
+				def := makeValidDef("test.retry-same-row")
+				def.ResumePolicy = registry.ResumeRestart
+				def.Run = func(_ context.Context, _ json.RawMessage, _ registry.Reporter) error {
+					runs.Add(1)
+					return nil
+				}
+				r := startedRetryRegistry(t, store, def)
 
-			id := insertOpV2(store, def.ID, "test", 1, status, `{"k":"v"}`)
-			before := opCount(store)
+				id := insertOpV2(store, def.ID, "test", 1, status, `{"k":"v"}`)
+				before := opCount(store)
 
-			if err := r.RetryInterrupted(t.Context(), id, "alice"); err != nil {
-				t.Fatalf("RetryInterrupted: %v", err)
-			}
-			waitForRetryStatus(t, store, id, "completed")
+				if err := r.RetryInterrupted(t.Context(), id, "alice"); err != nil {
+					t.Fatalf("RetryInterrupted: %v", err)
+				}
+				waitForRetryStatus(t, store, id, "completed")
 
-			if got := runs.Load(); got != 1 {
-				t.Errorf("Run called %d times, want 1", got)
-			}
-			if got := opCount(store); got != before {
-				t.Errorf("row count %d -> %d: a retry of an interrupted op must not mint a new row", before, got)
-			}
-			row := rowOf(t, store, id)
-			if row.ResumeCount != 0 {
-				t.Errorf("resume_count = %d, want 0: a manual retry is not an automatic restart", row.ResumeCount)
-			}
-			if row.ManualRetryCount != 1 {
-				t.Errorf("manual_retry_count = %d, want 1", row.ManualRetryCount)
-			}
+				if got := runs.Load(); got != 1 {
+					t.Errorf("Run called %d times, want 1", got)
+				}
+				if got := opCount(store); got != before {
+					t.Errorf("row count %d -> %d: a retry of an interrupted op must not mint a new row", before, got)
+				}
+				row := rowOf(t, store, id)
+				if row.ResumeCount != 0 {
+					t.Errorf("resume_count = %d, want 0: a manual retry is not an automatic restart", row.ResumeCount)
+				}
+				if row.ManualRetryCount != 1 {
+					t.Errorf("manual_retry_count = %d, want 1", row.ManualRetryCount)
+				}
+			})
 		})
 	}
 }
@@ -172,41 +174,43 @@ func TestRetryInterrupted_CheckpointHonoredExceptForRequeueDefs(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(map[registry.ResumePolicy]string{registry.ResumeRestart: "restart", registry.ResumeAsk: "ask", registry.ResumeRequeue: "requeue"}[tc.policy], func(t *testing.T) {
-			store := newFakeStore()
-			var mu sync.Mutex
-			var got map[string]any
-			def := makeValidDef("test.retry-checkpoint")
-			def.ResumePolicy = tc.policy
-			def.Run = func(_ context.Context, params json.RawMessage, _ registry.Reporter) error {
+			synctest.Test(t, func(t *testing.T) {
+				store := newFakeStore()
+				var mu sync.Mutex
+				var got map[string]any
+				def := makeValidDef("test.retry-checkpoint")
+				def.ResumePolicy = tc.policy
+				def.Run = func(_ context.Context, params json.RawMessage, _ registry.Reporter) error {
+					mu.Lock()
+					defer mu.Unlock()
+					_ = json.Unmarshal(params, &got)
+					return nil
+				}
+				r := startedRetryRegistry(t, store, def)
+
+				id := insertOpV2(store, def.ID, "test", 1, "interrupted_ask", `{"folder":"a"}`)
+				_ = store.UpsertOpStateV2(database.OpStateV2Row{
+					OperationID: id, StateBlob: []byte(`{"resume_offset":42}`), SchemaVersion: 2, WrittenAt: time.Now(),
+				})
+
+				if err := r.RetryInterrupted(t.Context(), id, "alice"); err != nil {
+					t.Fatalf("RetryInterrupted: %v", err)
+				}
+				waitForRetryStatus(t, store, id, "completed")
+
 				mu.Lock()
 				defer mu.Unlock()
-				_ = json.Unmarshal(params, &got)
-				return nil
-			}
-			r := startedRetryRegistry(t, store, def)
-
-			id := insertOpV2(store, def.ID, "test", 1, "interrupted_ask", `{"folder":"a"}`)
-			_ = store.UpsertOpStateV2(database.OpStateV2Row{
-				OperationID: id, StateBlob: []byte(`{"resume_offset":42}`), SchemaVersion: 2, WrittenAt: time.Now(),
+				if got["folder"] != "a" {
+					t.Errorf("original params lost: %v", got)
+				}
+				_, resumed := got["resume_offset"]
+				if resumed != tc.wantResume {
+					t.Errorf("resume_offset present = %v, want %v (params %v)", resumed, tc.wantResume, got)
+				}
+				if st, _ := store.GetOpStateV2(id); st != nil {
+					t.Errorf("checkpoint must be consumed or cleared by the retry, still present: %s", st.StateBlob)
+				}
 			})
-
-			if err := r.RetryInterrupted(t.Context(), id, "alice"); err != nil {
-				t.Fatalf("RetryInterrupted: %v", err)
-			}
-			waitForRetryStatus(t, store, id, "completed")
-
-			mu.Lock()
-			defer mu.Unlock()
-			if got["folder"] != "a" {
-				t.Errorf("original params lost: %v", got)
-			}
-			_, resumed := got["resume_offset"]
-			if resumed != tc.wantResume {
-				t.Errorf("resume_offset present = %v, want %v (params %v)", resumed, tc.wantResume, got)
-			}
-			if st, _ := store.GetOpStateV2(id); st != nil {
-				t.Errorf("checkpoint must be consumed or cleared by the retry, still present: %s", st.StateBlob)
-			}
 		})
 	}
 }
