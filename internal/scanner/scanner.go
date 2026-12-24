@@ -1268,6 +1268,10 @@ func writeBackSegmentScanCache(bookPath string, paths []string, scanLog logger.L
 	}
 }
 
+// readScanDir lists a folder whose files a scan is about to group. A seam for
+// the unreadable-folder test, which root's permissions would defeat.
+var readScanDir = os.ReadDir
+
 // ScanDirectoryParallel scans directory with parallel workers for improved performance.
 // If scanLog is nil, a default logger is used.
 func ScanDirectoryParallel(ctx context.Context, rootDir string, workers int, scanLog logger.Logger) ([]Book, error) {
@@ -1481,13 +1485,13 @@ func ScanDirectoryParallel(ctx context.Context, rootDir string, workers int, sca
 	semaphore := make(chan struct{}, workers)
 
 	// listDir lists the audio files directly in one folder that this scan may
-	// claim. ok is false when the folder cannot be read (counted and logged).
-	listDir := func(scanDir string) ([]string, bool) {
-		entries, err := os.ReadDir(scanDir)
+	// claim. A folder that cannot be read is counted and logged.
+	listDir := func(scanDir string) ([]string, error) {
+		entries, err := readScanDir(scanDir)
 		if err != nil {
 			walkErrCount.Add(1)
 			scanLog.Warn("scan walk: cannot read directory %s: %v (directory skipped)", scanDir, err)
-			return nil, false
+			return nil, err
 		}
 
 		// The directory's resolved form is taken once, so each file below is
@@ -1530,11 +1534,16 @@ func ScanDirectoryParallel(ctx context.Context, rootDir string, workers int, sca
 				audioFiles = append(audioFiles, path)
 			}
 		}
-		return audioFiles, true
+		return audioFiles, nil
 	}
 
 	// Sibling disc folders are one unit of work, so one worker sees the whole
 	// book (disc_folders.go).
+	//
+	// rootSetErr is set when rootDir is itself a folder of a set that could not
+	// be read whole. Nothing was read then, so the scan fails and a queued
+	// folder is tried again.
+	var rootSetErr error
 	units := scanUnits(ctx, rootDir, dirs, func(dir string) bool {
 		return !unfinished.covers(dir) && !pathutil.ShouldSkipDir(filepath.Dir(dir), dir, app)
 	})
@@ -1577,9 +1586,22 @@ func ScanDirectoryParallel(ctx context.Context, rootDir string, workers int, sca
 				if ctx.Err() != nil {
 					return
 				}
-				if audioFiles, ok := listDir(dir); ok {
-					lists = append(lists, audioFiles)
+				audioFiles, err := listDir(dir)
+				if err != nil {
+					// The folders of a set are pieces of one book. Read without
+					// one of them, the rest would be saved as a book each or as
+					// a book with a hole, so the set waits for the next scan.
+					if len(unit) > 1 {
+						scanLog.Warn("scan walk: %d sibling folders of %s left for the next scan", len(unit), filepath.Dir(dir))
+					}
+					if len(unit) > 1 && slices.Contains(unit, rootDir) {
+						mu.Lock()
+						rootSetErr = fmt.Errorf("read a sibling folder of %s: %w", rootDir, err)
+						mu.Unlock()
+					}
+					return
 				}
+				lists = append(lists, audioFiles)
 			}
 
 			// Group files into logical books using album tags.
@@ -1623,6 +1645,9 @@ func ScanDirectoryParallel(ctx context.Context, rootDir string, workers int, sca
 	// auto-organize", and the run unwinds so the registry sees a clean cancel.
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	if rootSetErr != nil {
+		return nil, rootSetErr
 	}
 
 	// Surface dropped-subtree count in the scan summary (R-5): each failure was

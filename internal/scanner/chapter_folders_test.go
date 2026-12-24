@@ -4,10 +4,15 @@
 package scanner
 
 import (
+	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
 )
 
 // chapterFolders is one file in each of n "<Book>/<Book> - N" folders.
@@ -83,4 +88,44 @@ func TestChapterFolders(t *testing.T) {
 		li.scan(perFolder)
 		require.Greater(t, len(li.books()), 1)
 	})
+}
+
+// TestSiblingFolders_OneUnreadable: a folder of a set that cannot be read must
+// leave the whole set for the next scan. For chapter folders it used to panic
+// (one list per readable folder, indexed by folder), and for discs it would
+// save the book with a hole in it.
+func TestSiblingFolders_OneUnreadable(t *testing.T) {
+	discs := []layoutFile{
+		{path: tideDir + "/CD 1/01.mp3", album: "The Copper Tide", sec: 300},
+		{path: tideDir + "/CD 2/01.mp3", album: "The Copper Tide", sec: 300},
+		{path: tideDir + "/CD 3/01.mp3", album: "The Copper Tide", sec: 300},
+	}
+	for name, files := range map[string][]layoutFile{"chapter folders": chapterFolders(3, 300, nil), "discs": discs} {
+		t.Run(name, func(t *testing.T) {
+			li := newLayoutImport(t)
+			li.add(files...)
+			broken := filepath.Dir(filepath.Join(li.root, files[2].path))
+			t.Cleanup(func() { readScanDir = os.ReadDir })
+			readScanDir = func(dir string) ([]os.DirEntry, error) {
+				if dir == broken {
+					return nil, os.ErrPermission
+				}
+				return os.ReadDir(dir)
+			}
+			// The whole tree: the rest of the library is still scanned.
+			books, err := ScanDirectoryParallel(context.Background(), li.root, 2, logger.New("test"))
+			require.NoError(t, err)
+			require.Empty(t, books)
+			// One queued folder: an error, so the queue keeps it.
+			ctx := context.WithValue(context.Background(), pendingDirectOnly{}, true)
+			_, err = ScanDirectoryParallel(ctx, filepath.Dir(filepath.Join(li.root, files[0].path)), 2, logger.New("test"))
+			require.ErrorIs(t, err, os.ErrPermission)
+
+			readScanDir = os.ReadDir
+			li.scan(false)
+			got := li.books()
+			require.Len(t, got, 1)
+			require.Len(t, got[0].Files, 3)
+		})
+	}
 }
