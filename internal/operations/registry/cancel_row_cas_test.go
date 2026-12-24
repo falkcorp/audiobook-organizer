@@ -600,19 +600,21 @@ func TestCancel_StoppedLiveRunSucceedsDespiteAStoreError(t *testing.T) {
 		{name: "row read fails", arm: func(s *interleaveStore) { s.failRead.Store(true) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			h := newCancelHarness(t, "test.cancel.store-error", registry.ResumeDrop)
-			s := h.store
-			h.insert("queued")
-			h.r.DispatchCycleForTest(t.Context())
-			recv(t, h.runStarted, "the run to start")
-			awaitStatus(t, s.fakeStore, s.target, "running", 5*time.Second)
+			synctest.Test(t, func(t *testing.T) {
+				h := newCancelHarness(t, "test.cancel.store-error", registry.ResumeDrop)
+				s := h.store
+				h.insert("queued")
+				h.r.DispatchCycleForTest(t.Context())
+				recv(t, h.runStarted, "the run to start")
+				awaitStatus(t, s.fakeStore, s.target, "running", 5*time.Second)
 
-			tc.arm(s)
-			if err := h.r.Cancel(s.target); err != nil {
-				t.Fatalf("Cancel = %v, want nil: the live run was already stopped", err)
-			}
-			recv(t, h.ctxDone, "the run's context to be canceled")
-			awaitStatus(t, s.fakeStore, s.target, "canceled", 5*time.Second)
+				tc.arm(s)
+				if err := h.r.Cancel(s.target); err != nil {
+					t.Fatalf("Cancel = %v, want nil: the live run was already stopped", err)
+				}
+				recv(t, h.ctxDone, "the run's context to be canceled")
+				awaitStatus(t, s.fakeStore, s.target, "canceled", 5*time.Second)
+			})
 		})
 	}
 }
@@ -777,34 +779,38 @@ func TestCancel_InTheReleaseGapOfACompletedRunKeepsCompleted(t *testing.T) {
 // user was told was canceled.
 func TestCancel_StoreErrorWithNoStoppedRunIsReturned(t *testing.T) {
 	t.Run("no handle, quiesced row, the cancel write fails", func(t *testing.T) {
-		h := newCancelHarness(t, "test.cancel.store-error-nohandle", registry.ResumeRestart)
-		s := h.store
-		h.insert("interrupted_quiesced")
-		s.failCancelIf.Store(true)
-		err := h.r.Cancel(s.target)
-		if !errors.Is(err, errStoreFlake) {
-			t.Fatalf("Cancel = %v, want an error wrapping the store failure", err)
-		}
-		if got := s.statusOf(s.target); got != "interrupted_quiesced" {
-			t.Fatalf("status = %q, want interrupted_quiesced (unchanged)", got)
-		}
+		synctest.Test(t, func(t *testing.T) {
+			h := newCancelHarness(t, "test.cancel.store-error-nohandle", registry.ResumeRestart)
+			s := h.store
+			h.insert("interrupted_quiesced")
+			s.failCancelIf.Store(true)
+			err := h.r.Cancel(s.target)
+			if !errors.Is(err, errStoreFlake) {
+				t.Fatalf("Cancel = %v, want an error wrapping the store failure", err)
+			}
+			if got := s.statusOf(s.target); got != "interrupted_quiesced" {
+				t.Fatalf("status = %q, want interrupted_quiesced (unchanged)", got)
+			}
+		})
 	})
 	t.Run("handle registered at the pickup gate, run never started", func(t *testing.T) {
-		// A full handle is registered before the claim, so finding one does
-		// not mean a run was stopped (review N4): its error is returned.
-		h := newCancelHarness(t, registry.ScanStandDownDefIDForTest, registry.ResumeRestart)
-		s := h.store
-		s.gateMode = gateWriteBefore
-		s.raiseGate.Store(true)
-		h.insert("queued")
-		h.r.DispatchCycleForTest(t.Context())
-		recv(t, s.gateArrived, "the worker to reach the pickup gate")
-		s.failCancelCAS.Store(true)
-		err := h.r.Cancel(s.target)
-		s.proceed()
-		if !errors.Is(err, errStoreFlake) {
-			t.Fatalf("Cancel = %v, want an error wrapping the store failure (no run was stopped)", err)
-		}
+		synctest.Test(t, func(t *testing.T) {
+			// A full handle is registered before the claim, so finding one does
+			// not mean a run was stopped (review N4): its error is returned.
+			h := newCancelHarness(t, registry.ScanStandDownDefIDForTest, registry.ResumeRestart)
+			s := h.store
+			s.gateMode = gateWriteBefore
+			s.raiseGate.Store(true)
+			h.insert("queued")
+			h.r.DispatchCycleForTest(t.Context())
+			recv(t, s.gateArrived, "the worker to reach the pickup gate")
+			s.failCancelCAS.Store(true)
+			err := h.r.Cancel(s.target)
+			s.proceed()
+			if !errors.Is(err, errStoreFlake) {
+				t.Fatalf("Cancel = %v, want an error wrapping the store failure (no run was stopped)", err)
+			}
+		})
 	})
 }
 
