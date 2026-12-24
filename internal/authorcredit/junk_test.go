@@ -106,3 +106,16 @@ func TestJunkReason_CreditsWordedAsAReader(t *testing.T) {
 		}
 	}
 }
+
+// "Rose/House (Unabridged)" was split at its slash, and the piece "Rose" stayed
+// the main author in front of Arkady Martine after an owner-picked apply.
+func TestJunkCredits_PieceOfASlashedName(t *testing.T) {
+	ctx := JunkContext{MatchAuthors: []string{"Arkady Martine"}, Names: []string{"Rose House", "Rose/House (Unabridged)"}}
+	require.Equal(t, []bool{true, true, false}, JunkCredits([]string{"Rose", "House", "Arkady Martine"}, ctx))
+	// One word of a name without a slash proves nothing.
+	require.Empty(t, junkReason("Rose", JunkContext{MatchAuthors: []string{"Arkady Martine"}, Names: []string{"Rose House"}}))
+	// A full name between slashes can be a real co-author.
+	require.Empty(t, junkReason("Peter Straub", JunkContext{MatchAuthors: []string{"Stephen King"}, Names: []string{"The Talisman/Peter Straub"}}))
+	// The match's own author stays, also as a piece.
+	require.Empty(t, junkReason("Plato", JunkContext{MatchAuthors: []string{"Plato"}, Names: []string{"Plato/Republic"}}))
+}
