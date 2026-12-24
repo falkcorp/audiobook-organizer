@@ -24,10 +24,12 @@ import (
 // guess whether a book is whole and what it is called do not run.
 //
 // With chapters it plans exactly those books and gives their files the names
-// listed (junk_title_chapters.go); titles and chapters do not go together.
+// listed (junk_title_chapters.go). With details it changes or empties the fields
+// listed (junk_title_details.go). The three do not go together.
 type junkTitleParams struct {
 	Titles   []givenTitle        `json:"titles,omitempty"`
 	Chapters []givenChapterNames `json:"chapters,omitempty"`
+	Details  []givenDetails      `json:"details,omitempty"`
 }
 
 // givenTitle is one retitle a person chose. From is the stored title they saw:
