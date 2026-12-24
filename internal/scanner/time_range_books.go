@@ -16,6 +16,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/trackseq"
+	"github.com/falkcorp/audiobook-organizer/internal/util"
 )
 
 // timeRangeBooks takes the recordings a splitting tool cut up
@@ -195,7 +196,26 @@ func fillInfoFromPath(book *Book) {
 	}
 }
 
-// sharedDirectoryMetadata is the metadata of a multi-file book whose folder
+// fromAnotherBook is TaggedAsAnotherBook for a single-file book and firstFile,
+// the file its folder is read by.
+func fromAnotherBook(book *Book, firstFile string) bool {
+	return len(book.SegmentFiles) <= 1 && TaggedAsAnotherBook(book.FilePath, firstFile)
+}
+
+// TaggedAsAnotherBook reports that firstFile, the first audio file of file's
+// folder, is tagged with a different album than file. The title and series read
+// from firstFile, and the folder's name, then say nothing about file's book:
+// "95.mp3" in an author's folder took the series of the author's first book, and
+// the author's name as its title. Without two album tags to compare it is false.
+func TaggedAsAnotherBook(file, firstFile string) bool {
+	if firstFile == file {
+		return false
+	}
+	own, other := quickReadAlbum(file), quickReadAlbum(firstFile)
+	return own != "" && other != "" && util.NormalizeString(own) != util.NormalizeString(other)
+}
+
+// sharedDirectoryMetadata is the metadata of a book whose folder
 // holds other books too, read from the book's own files. The folder names none
 // of them, and its first file is usually another book's.
 //
@@ -203,8 +223,12 @@ func fillInfoFromPath(book *Book) {
 // stripped, else the album they agree on, else empty: the caller then reads it
 // off the file name.
 func sharedDirectoryMetadata(book *Book) *metadata.AssembledMetadata {
-	bm := &metadata.AssembledMetadata{FileCount: len(book.SegmentFiles), TitleSource: metadata.TitleSourceUnknown}
-	first, title, album := metadata.AgreedFileTags(book.SegmentFiles)
+	files := book.SegmentFiles
+	if len(files) == 0 {
+		files = []string{book.FilePath}
+	}
+	bm := &metadata.AssembledMetadata{FileCount: len(files), TitleSource: metadata.TitleSourceUnknown}
+	first, title, album := metadata.AgreedFileTags(files)
 	if first == nil {
 		return bm
 	}
