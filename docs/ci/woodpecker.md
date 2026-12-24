@@ -31,7 +31,7 @@ workflows are left on pull requests, and one runs nightly from a cron
 | workflow | agent label | runs | why it is not on GitHub |
 |---|---|---|---|
 | `checks-lint` (manual only since 2026-12-14) | `host=u0` | `staticcheck` (one step, plus a cache-trim step), when started by hand | ci.yml's `Staticcheck` job runs it on every pull request on GitHub-hosted runners (owner 2026-12-14: GitHub first); this is spare capacity |
-| `race-nightly` (cron only) | `platform=darwin/arm64` | the whole `-race` suite on main's tip at 03:00 America/New_York: `make test-short-shard` 1/2, 2/2 and core/2, and `make test-fixtures` 1/3 to 3/3 (a six-entry matrix) | the merge queue no longer runs `-race` (owner 2026-11-20); this is the nightly sweep that replaces it, kept off U1 and off prod |
+| `race-nightly` (cron only) | `platform=darwin/arm64` | the whole `-race` suite on main's tip at 03:00 America/New_York: `make test-short-shard` and `make test-fixtures` over every shard ci.yml runs | the merge queue no longer runs `-race` (owner 2026-11-20); this is the nightly sweep that replaces it, kept off U1 and off prod |
 | `fixtures-pr` (since 2026-12-08) | `platform=darwin/arm64` (U1 until 2026-12-12) | `make test-fixtures FIXTURE_SHARD=K/16` (a sixteen-entry matrix), started by hand only since 2026-12-12: a manual pipeline with the variable `RUN_FIXTURES=1`, started by a Claude thread on the branch it wants tested; stale runs get cancelled. Each shard goes to whichever Mac agent has a free slot. Extra capacity only: pull requests run the fixture suite on GitHub-hosted runners first (ci.yml `Fixture Tests`, owner 2026-12-14: the included Actions minutes cover it); the repository variable `FIXTURES_ON_GITHUB` set to `false` skips it there | spare capacity, never a gate; never U1 (fan noise) and never `heavy`/`taglib`, which also match u0-local (prod) |
 | `test-native-taglib` | `taglib=true` | `go test -tags native_taglib -race` of `internal/metadata`, `internal/tagger` and `internal/metafetch`: the cgo tag writers the production binary uses, which no other workflow compiles. `scripts/ci/build_taglib_static.py` builds TagLib 2.0.2 once into `$CI_CACHE_ROOT/taglib/` (keyed by the TagLib and utfcpp versions) and copies it to `third_party/taglib`; no coverage line | needs a TagLib built on the host and a host with ffmpeg, ffprobe and fpcalc |
 
@@ -76,9 +76,10 @@ against the agent table below) are idle until a heavy workflow is added again.
 `.woodpecker/race-nightly.yaml` runs the whole race-detector suite on main
 every night, since the merge queue stopped running it (owner decision
 2026-11-20; ci.yml's `race` step in the `changes` job says what the queue
-skips). Six workflows from one matrix: the short suite as
-`make test-short-shard SHARD=1/2`, `2/2` and `core/2`, and the fixture tests
-as `make test-fixtures FIXTURE_SHARD=1/3` to `3/3`. Each has the repo's
+skips). One matrix runs the short suite (`make test-short-shard`) and the
+fixture tests (`make test-fixtures`) over the same shards as ci.yml, one
+workflow each. `scripts/tests/test_go_shard_matrix.py` fails when the lists
+differ from `scripts/ci/go_shard_matrix.py`. Each workflow has the repo's
 60-minute timeout and Go's 25m per-process timeout.
 
 - **Agents.** `labels: platform: darwin/arm64`. Woodpecker sets `platform` on
@@ -87,7 +88,7 @@ as `make test-fixtures FIXTURE_SHARD=1/3` to `3/3`. Each has the repo's
   equality with no OR, and `heavy` and `taglib` both match U1, so the platform
   label is the only one that keeps the run off U1 (its fans must stay quiet at
   night) and off U0/u0-local (prod: no decodes, and the fixture tests decode
-  audio). With six workflows and llm1's three slots it runs in two waves.
+  audio). It should end by about 05:00 America/New_York.
 - **Trigger.** `event: cron` with `cron: race-nightly` only. Not `manual`,
   because `make ci-woodpecker` starts manual pipelines and would pull the race
   suite into each one.

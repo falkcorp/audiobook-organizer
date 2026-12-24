@@ -12,8 +12,9 @@
 # a red gate nobody reacted to: on a schedule, read-only on the code, and it
 # files a deduplicated issue.
 #
-# It takes the newest status of each race-nightly context (the API lists a
-# commit's statuses newest first) and counts only those created at or after
+# It takes the newest status of each race-nightly context (the combined status
+# holds one per context; the plain list holds every update, several per
+# workflow, and no longer fits one page) and counts only those created at or after
 # 06:00 UTC today, so last night's run is the only one that can satisfy it
 # (03:00 America/New_York is 07:00 or 08:00 UTC). It reports when:
 #   * any of them ended failure or error (a test failed or raced, or the
@@ -58,9 +59,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PREFIX: ci/woodpecker/cron/race-nightly
-          # The matrix in .woodpecker/race-nightly.yaml has six entries. Keep
-          # this in step with it.
-          EXPECTED: '6'
+          # The number of matrix entries in .woodpecker/race-nightly.yaml
+          # (scripts/tests/test_go_shard_matrix.py checks it).
+          EXPECTED: '44'
         run: |
           set -euo pipefail
           # 06:00 UTC today: before the earliest 03:00 America/New_York start
@@ -72,11 +73,9 @@ jobs:
           sha=''
           latest='[]'
           for c in $(gh api "repos/$GITHUB_REPOSITORY/commits?sha=main&per_page=60" --jq '.[].sha'); do
-            rows=$(gh api "repos/$GITHUB_REPOSITORY/commits/$c/statuses?per_page=100" |
+            rows=$(gh api "repos/$GITHUB_REPOSITORY/commits/$c/status?per_page=100" |
               jq -c --arg p "$PREFIX" --arg since "$since" '
-                [.[] | select(.context | startswith($p))]
-                | reduce .[] as $s ({}; if has($s.context) then . else .[$s.context] = $s end)
-                | [.[]]
+                [.statuses[] | select(.context | startswith($p))]
                 | map(select(.created_at >= $since))
                 | map({context, state, target_url, created_at})')
             if [ "$rows" != '[]' ]; then

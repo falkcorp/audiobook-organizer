@@ -170,6 +170,22 @@ class MatrixScriptTest(unittest.TestCase):
         self.assertEqual(listed, gsm.fixture_shards())
         self.assertRegex(text, r"(?m)^labels:\n  platform: darwin/arm64$")
 
+    def test_race_nightly_runs_every_shard_and_its_watcher_expects_them(self) -> None:
+        text = (ROOT / ".woodpecker" / "race-nightly.yaml").read_text(encoding="utf-8")
+        args = re.findall(r"^\s+MAKE_ARGS: (.+)$", text, re.M)
+        self.assertEqual(
+            [m for a in args for m in re.findall(r" SHARD=(\S+)", a)], gsm.short_shards()
+        )
+        self.assertEqual(
+            [m for a in args for m in re.findall(r" FIXTURE_SHARD=(\S+)", a)],
+            gsm.fixture_shards(),
+        )
+        self.assertEqual(len(args), len(gsm.short_shards()) + len(gsm.fixture_shards()))
+        watch = (ROOT / ".github" / "workflows" / "race-nightly-watch.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertEqual(re.findall(r"^\s+EXPECTED: '(\d+)'$", watch, re.M), [str(len(args))])
+
     def test_core_coverage_profiles_are_one_per_core_shard(self) -> None:
         self.assertEqual(
             gsm.core_coverage_profiles("d"),
