@@ -24,16 +24,20 @@ import (
 // the FIRST frame's bitrate, which is wrong for any variable-bitrate file. Seen
 // on prod 2026-12-22: a 14.3 h book read as 7.0 h.
 //
-// The header also records how many bytes it describes, so a joined file is
-// recognised from its first few KB: far more audio follows than the header
-// covers. Only those files are measured here, by walking their frame headers;
-// every other file is left to mediainfo/ffprobe.
+// The opposite happens too: a piece cut from a longer recording, or a download
+// that stopped early, keeps the whole recording's header, and both tools repeat
+// it. Seen on prod 2026-12-23: a 31 min chapter read as 5.6 h.
+//
+// The header also records how many bytes it describes, so such a file is
+// recognised from its first few KB: it holds far more, or far fewer, bytes than
+// the header covers. Only those files are measured here, by walking their frame
+// headers; every other file is left to mediainfo/ffprobe.
 
-// mp3JoinedSlack is how many bytes past the length header's own count are
-// ordinary: trailing tags and padding. More than this and the frames are
+// mp3HeaderSlack is how many bytes more or fewer than the length header's own
+// count are ordinary: trailing tags and padding. Beyond it the frames are
 // counted. A file that only carries a large trailing tag is counted too and
 // comes out right, so the value trades read time, not correctness.
-const mp3JoinedSlack = 128 << 10
+const mp3HeaderSlack = 128 << 10
 
 // mp3WalkCheckEvery is how many bytes are read between context checks.
 const mp3WalkCheckEvery = 4 << 20
@@ -122,12 +126,12 @@ func id3v2Size(h []byte) int {
 	return n
 }
 
-// joinedMP3Duration measures filePath when it is several MP3s joined end to end.
-// joined is false, with a nil error, for every other file, including one that
+// miscountedMP3Duration measures filePath when its length header describes
+// clearly more or less audio than it holds: several MP3s joined end to end, or a
+// piece of a longer one. miscounted is false, with a nil error, for every other file, including one that
 // cannot be opened: the ordinary probe then reports that in its own words. An
-// error with joined true means the file is joined and could not be measured; the
-// caller must not fall back to a reader known to be wrong about it.
-func joinedMP3Duration(ctx context.Context, filePath string) (secs float64, joined bool, err error) {
+// error with miscounted true means the file could not be measured; the caller must not fall back to a reader known to be wrong about it.
+func miscountedMP3Duration(ctx context.Context, filePath string) (secs float64, miscounted bool, err error) {
 	if !strings.EqualFold(filepath.Ext(filePath), ".mp3") {
 		return 0, false, nil
 	}
@@ -144,23 +148,23 @@ func joinedMP3Duration(ctx context.Context, filePath string) (secs float64, join
 	if err != nil || !st.Mode().IsRegular() {
 		return 0, false, nil
 	}
-	if joined, err = mp3LooksJoined(fh, st.Size()); err != nil || !joined {
+	if miscounted, err = mp3HeaderIsOff(fh, st.Size()); err != nil || !miscounted {
 		return 0, false, nil
 	}
 	if _, err = fh.Seek(0, io.SeekStart); err != nil {
-		return 0, true, fmt.Errorf("measure joined mp3 %s: %w", filePath, err)
+		return 0, true, fmt.Errorf("count mp3 frames of %s: %w", filePath, err)
 	}
 	secs, err = walkMP3Duration(ctx, fh)
 	if err != nil {
-		return 0, true, fmt.Errorf("measure joined mp3 %s: %w", filePath, err)
+		return 0, true, fmt.Errorf("count mp3 frames of %s: %w", filePath, err)
 	}
 	return secs, true, nil
 }
 
-// mp3LooksJoined reports whether the file's first length header covers clearly
-// less audio than the file holds. A file with no length header, or one that
+// mp3HeaderIsOff reports whether the file's first length header covers clearly
+// less, or clearly more, audio than the file holds. A file with no length header, or one that
 // records no byte count, is not judged.
-func mp3LooksJoined(r *os.File, size int64) (bool, error) {
+func mp3HeaderIsOff(r *os.File, size int64) (bool, error) {
 	head := make([]byte, 4096)
 	var start int64
 	for range 4 { // more than one leading tag is rare but legal
@@ -185,7 +189,8 @@ func mp3LooksJoined(r *os.File, size int64) (bool, error) {
 			if !is {
 				continue
 			}
-			return covered > 0 && size-start-int64(i)-covered > mp3JoinedSlack, nil
+			extra := size - start - int64(i) - covered
+			return covered > 0 && (extra > mp3HeaderSlack || extra < -mp3HeaderSlack), nil
 		}
 		return false, nil
 	}
