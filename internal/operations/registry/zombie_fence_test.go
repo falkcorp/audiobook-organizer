@@ -881,66 +881,68 @@ func TestFence_RevokedOnEveryStopPath(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			h := newZombieHarness(t, 2, nil)
-			p := newFenceProbe()
-			def := makeValidDef("test.fence-stop")
-			def.Run = p.run
-			if tc.prep != nil {
-				tc.prep(&def, p)
-			}
-			if err := h.r.RegisterOp(def); err != nil {
-				t.Fatal(err)
-			}
-			h.start(t)
-			id, err := h.r.EnqueueOp(t.Context(), def.ID, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var fence opswriter.Fence
-			select {
-			case fence = <-p.fence:
-			case <-time.After(5 * time.Second):
-				t.Fatal("run did not start")
-			}
-			if tc.deadline {
-				// The expiry runs on the wall clock (context.WithTimeout), so a
-				// loaded machine can fire it before this goroutine is scheduled.
-				// Judge freshness at the instant the run started instead.
-				if p.entryRevoked && p.entryCtxErr == nil {
-					t.Fatalf("fence revoked on run entry while the run context was still live (epoch=%d)", fence.Epoch())
+			synctest.Test(t, func(t *testing.T) {
+				h := newZombieHarness(t, 2, nil)
+				p := newFenceProbe()
+				def := makeValidDef("test.fence-stop")
+				def.Run = p.run
+				if tc.prep != nil {
+					tc.prep(&def, p)
 				}
-				if p.entryCtxErr != nil {
-					t.Logf("deadline expired before the run started (%v); freshness check vacuous this iteration", p.entryCtxErr)
+				if err := h.r.RegisterOp(def); err != nil {
+					t.Fatal(err)
 				}
-				if fence.Epoch() == 0 {
-					t.Fatalf("fresh fence: epoch=0, want an epoch")
+				h.start(t)
+				id, err := h.r.EnqueueOp(t.Context(), def.ID, nil)
+				if err != nil {
+					t.Fatal(err)
 				}
-			} else if fence.Revoked() || fence.Epoch() == 0 {
-				t.Fatalf("fresh fence: revoked=%v epoch=%d, want valid with an epoch", fence.Revoked(), fence.Epoch())
-			}
-			tc.stop(t, h, id)
-			var at fenceAtDone
-			select {
-			case at = <-p.atDone:
-			case <-time.After(5 * time.Second):
-				t.Fatal("run never saw the stop")
-			}
-			if !errors.Is(at.check, opswriter.ErrFenced) {
-				t.Fatalf("Check() when the run saw the stop = %v, want ErrFenced", at.check)
-			}
-			if tc.ordered && !at.revoked {
-				t.Fatal("the run saw ctx.Done() before its fence was revoked")
-			}
-			deadline := time.Now().Add(time.Second)
-			for !fence.Revoked() && time.Now().Before(deadline) {
-				time.Sleep(time.Millisecond)
-			}
-			if !fence.Revoked() {
-				t.Fatal("fence not revoked after the stop")
-			}
-			if !errors.Is(fence.Check(), opswriter.ErrFenced) {
-				t.Fatalf("Check() = %v, want ErrFenced", fence.Check())
-			}
+				var fence opswriter.Fence
+				select {
+				case fence = <-p.fence:
+				case <-time.After(5 * time.Second):
+					t.Fatal("run did not start")
+				}
+				if tc.deadline {
+					// The expiry runs on the wall clock (context.WithTimeout), so a
+					// loaded machine can fire it before this goroutine is scheduled.
+					// Judge freshness at the instant the run started instead.
+					if p.entryRevoked && p.entryCtxErr == nil {
+						t.Fatalf("fence revoked on run entry while the run context was still live (epoch=%d)", fence.Epoch())
+					}
+					if p.entryCtxErr != nil {
+						t.Logf("deadline expired before the run started (%v); freshness check vacuous this iteration", p.entryCtxErr)
+					}
+					if fence.Epoch() == 0 {
+						t.Fatalf("fresh fence: epoch=0, want an epoch")
+					}
+				} else if fence.Revoked() || fence.Epoch() == 0 {
+					t.Fatalf("fresh fence: revoked=%v epoch=%d, want valid with an epoch", fence.Revoked(), fence.Epoch())
+				}
+				tc.stop(t, h, id)
+				var at fenceAtDone
+				select {
+				case at = <-p.atDone:
+				case <-time.After(5 * time.Second):
+					t.Fatal("run never saw the stop")
+				}
+				if !errors.Is(at.check, opswriter.ErrFenced) {
+					t.Fatalf("Check() when the run saw the stop = %v, want ErrFenced", at.check)
+				}
+				if tc.ordered && !at.revoked {
+					t.Fatal("the run saw ctx.Done() before its fence was revoked")
+				}
+				deadline := time.Now().Add(time.Second)
+				for !fence.Revoked() && time.Now().Before(deadline) {
+					time.Sleep(time.Millisecond)
+				}
+				if !fence.Revoked() {
+					t.Fatal("fence not revoked after the stop")
+				}
+				if !errors.Is(fence.Check(), opswriter.ErrFenced) {
+					t.Fatalf("Check() = %v, want ErrFenced", fence.Check())
+				}
+			})
 		})
 	}
 }
