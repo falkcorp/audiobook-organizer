@@ -47,6 +47,17 @@ type givenAuthor struct {
 	Confirmed     bool     `json:"confirmed,omitempty"`
 }
 
+var _ repairs.ITunesDatabaseOnlyRow = (*junkAuthorFixer)(nil)
+
+// ITunesDatabaseOnlyRow: a book a person listed is credited in the database
+// although it has a file under books/itunes, as the junk-title fixer does. The
+// apply writes credits, the main author, their lock and maybe an author record:
+// no file, no tag, no iTunes id. The source is written by junkAuthorRow and
+// read back from the plan, which no caller can write.
+func (f *junkAuthorFixer) ITunesDatabaseOnlyRow(row repairs.Row) bool {
+	return row.Proposed["source"] == junkAuthorSrcGiven
+}
+
 // checkGivenAuthors trims the list and refuses one that is incomplete, repeats
 // a book or changes nothing.
 func checkGivenAuthors(given []givenAuthor) error {
