@@ -73,7 +73,7 @@ func (s *Server) retryPendingFolder(c *gin.Context) {
 		c.AbortWithStatus(http.StatusInternalServerError)
 		return
 	}
-	raw, err := json.Marshal(processParams{IDs: []string{id}})
+	raw, err := json.Marshal(processParams{IDs: []string{id}, MaxFolders: 1})
 	if err == nil {
 		_, err = s.taskClient().Start(ctx, scanProcessKind, tasks.StartRequest{Params: raw})
 	}

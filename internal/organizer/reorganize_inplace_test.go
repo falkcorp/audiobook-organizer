@@ -4,6 +4,7 @@
 package organizer
 
 import (
+	"errors"
 	"fmt"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
@@ -248,49 +249,103 @@ func TestReOrganizeInPlace_DirectoryPrefix_DoesNotRewriteSibling(t *testing.T) {
 	}
 }
 
-// TestReOrganizeInPlace_SingleFile_StaleRow_MarksNeedsRescan covers the case a
-// reviewer flagged: a single-file book whose row FilePath had ALREADY drifted from
-// book.FilePath before this run. The move rewrites no row (none matches oldPath),
-// so the file lands somewhere no row points — the exact 404 this fix prevents. The
-// book must be flagged for rescan rather than returning a silent success.
-func TestReOrganizeInPlace_SingleFile_StaleRow_MarksNeedsRescan(t *testing.T) {
+// A single-file book whose one row does not name the book's file. When the
+// row's own path is gone it has only drifted, and the move repoints it. When it
+// names a file that is there, or its size contradicts the book's file, or the
+// book has several rows, the file is not moved: until 2026-12-24 it was, and no
+// row pointed at it afterwards.
+func TestReOrganizeInPlace_SingleFile_RowNamesAnotherPath(t *testing.T) {
+	const audio = "audio"
+	gone, there := "gone.mp3", "there.mp3"
+	for _, tc := range []struct {
+		name  string
+		rows  []database.BookFile
+		moved bool
+	}{
+		{"one row, its file is gone", []database.BookFile{{ID: "bf", FilePath: gone, FileSize: int64(len(audio)), Missing: true}}, true},
+		{"one row, its file is gone, other size", []database.BookFile{{ID: "bf", FilePath: gone, FileSize: 99}}, false},
+		{"one row, its file is there", []database.BookFile{{ID: "bf", FilePath: there}}, false},
+		{"two rows, one still there", []database.BookFile{{ID: "bf", FilePath: gone, Missing: true}, {ID: "bf2", FilePath: there}}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rootDir := t.TempDir()
+			libroot.SetForTest(t, rootDir)
+			config.ReplaceForTest(config.Config{FolderNamingPattern: "{author}/{title}", FileNamingPattern: "{title}"})
+			oldPath := filepath.Join(rootDir, "Old Folder", "old.mp3")
+			if err := os.MkdirAll(filepath.Dir(oldPath), 0775); err != nil {
+				t.Fatal(err)
+			}
+			for _, f := range []string{oldPath, filepath.Join(rootDir, there)} {
+				if err := os.WriteFile(f, []byte(audio), 0644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			rows := make([]database.BookFile, len(tc.rows))
+			for i, r := range tc.rows {
+				r.FilePath = filepath.Join(rootDir, r.FilePath)
+				rows[i] = r
+			}
+
+			book := &database.Book{ID: "book-stale", Title: "NewTitle", FilePath: oldPath, Author: &database.Author{Name: "NewAuthor"}}
+			store := newMockStore(t)
+			store.On("GetBookAuthors", mock.Anything).Return(nil, nil).Maybe()
+			store.On("GetBookByID", "book-stale").Return(book, nil).Maybe()
+			store.On("UpdateBook", "book-stale", mock.AnythingOfType("*store.Book")).Return(book, nil).Maybe()
+			store.On("GetBookFiles", "book-stale").Return(rows, nil)
+			var updated []database.BookFile
+			store.On("UpdateBookFile", mock.Anything, mock.Anything).Run(func(a mock.Arguments) {
+				updated = append(updated, *a.Get(1).(*database.BookFile))
+			}).Return(nil).Maybe()
+
+			target, err := NewService(store).ReOrganizeInPlace(book, &noopLogger{})
+			if tc.moved {
+				if err != nil {
+					t.Fatalf("ReOrganizeInPlace: %v", err)
+				}
+				if len(updated) != 1 || updated[0].ID != "bf" || updated[0].FilePath != target || updated[0].Missing {
+					t.Fatalf("the row must follow the file to %s, got %+v", target, updated)
+				}
+				if _, err := os.Stat(target); err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			var conflict *DestinationConflictError
+			if !errors.As(err, &conflict) || conflict.Category != OutcomeFileRecordMismatch {
+				t.Fatalf("err = %v, want %s", err, OutcomeFileRecordMismatch)
+			}
+			if _, err := os.Stat(oldPath); err != nil {
+				t.Fatalf("the refused file moved: %v", err)
+			}
+			if len(updated) != 0 {
+				t.Fatalf("a refused move wrote rows: %+v", updated)
+			}
+		})
+	}
+}
+
+// KeepPlacedBooks holds an organized library book at its path; one that was
+// never organized still gets its first placement, and without the option both
+// are moved.
+func TestFilter_KeepPlacedBooks(t *testing.T) {
 	rootDir := t.TempDir()
 	libroot.SetForTest(t, rootDir)
-	config.ReplaceForTest(config.Config{
-		FolderNamingPattern: "{author}/{title}",
-		FileNamingPattern:   "{title}",
-	})
-
-	oldDir := filepath.Join(rootDir, "Old Folder")
-	if err := os.MkdirAll(oldDir, 0775); err != nil {
-		t.Fatalf("setup: mkdir: %v", err)
+	config.ReplaceForTest(config.Config{FolderNamingPattern: "{author}/{title}", FileNamingPattern: "{title}", SupportedExtensions: []string{".mp3"}})
+	organized, imported := "organized", "imported"
+	books := []database.Book{
+		{ID: "placed", Title: "One", FilePath: filepath.Join(rootDir, "x", "one.mp3"), LibraryState: &organized, Author: &database.Author{Name: "A"}},
+		{ID: "new", Title: "Two", FilePath: filepath.Join(rootDir, "x", "two.mp3"), LibraryState: &imported, Author: &database.Author{Name: "A"}},
 	}
-	oldPath := filepath.Join(oldDir, "old.mp3")
-	if err := os.WriteFile(oldPath, []byte("audio"), 0644); err != nil {
-		t.Fatalf("setup: write: %v", err)
-	}
+	store := newMockStore(t)
+	store.On("GetBookAuthors", mock.Anything).Return(nil, nil).Maybe()
+	svc := NewService(store)
 
-	book := &database.Book{
-		ID:       "book-stale",
-		Title:    "NewTitle",
-		FilePath: oldPath,
-		Author:   &database.Author{Name: "NewAuthor"},
+	todo, _, held := svc.filterBooksNeedingOrganization(books, &noopLogger{}, filterOptions{keepPlacedBooks: true})
+	if len(todo) != 1 || todo[0].ID != "new" || held.counts()[OutcomeAlreadyPlaced] != 1 {
+		t.Fatalf("todo = %+v, held = %v", todo, held.counts())
 	}
-
-	mockStore := newMockStore(t)
-	mockStore.On("GetBookAuthors", mock.Anything).Return(nil, nil).Maybe()
-	mockStore.On("GetBookByID", "book-stale").Return(book, nil)
-	mockStore.On("UpdateBook", "book-stale", mock.AnythingOfType("*store.Book")).Return(book, nil)
-	// The one row's path does NOT match oldPath — it drifted earlier.
-	mockStore.On("GetBookFiles", "book-stale").Return([]database.BookFile{
-		{ID: "bf-stale", FilePath: filepath.Join(rootDir, "somewhere", "else.mp3")},
-	}, nil)
-	mockStore.On("MarkNeedsRescan", "book-stale").Return(nil)
-
-	svc := NewService(mockStore)
-	if _, err := svc.ReOrganizeInPlace(book, &noopLogger{}); err != nil {
-		t.Fatalf("ReOrganizeInPlace: %v", err)
+	todo, _, held = svc.filterBooksNeedingOrganization(books, &noopLogger{}, filterOptions{})
+	if len(todo) != 2 || held.counts()[OutcomeAlreadyPlaced] != 0 {
+		t.Fatalf("without the option: todo = %+v, held = %v", todo, held.counts())
 	}
-	mockStore.AssertCalled(t, "MarkNeedsRescan", "book-stale")
-	mockStore.AssertNotCalled(t, "UpdateBookFile", mock.Anything, mock.Anything)
 }

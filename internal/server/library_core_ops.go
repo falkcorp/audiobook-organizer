@@ -217,16 +217,24 @@ func (s *Server) discoverAndQueue(ctx context.Context, req *scanner.ScanRequest,
 			limit = n
 		}
 	}
-	return result, enqueueScanFolders(result.IDs, limit, enqueue)
+	// A scan of one folder (an import, a new import path) processes what it found
+	// there and stops. Only a library scan and the queue's own schedule go on to
+	// whatever else is waiting.
+	oneFolder := req.FolderPath != nil && *req.FolderPath != ""
+	return result, enqueueScanFolders(result.IDs, limit, oneFolder, enqueue)
 }
 
-func enqueueScanFolders(ids []string, limit int, enqueue func(processParams) error) error {
+func enqueueScanFolders(ids []string, limit int, bounded bool, enqueue func(processParams) error) error {
 	if limit <= 0 {
 		return errors.New("invalid scan batch size")
 	}
 	for len(ids) > 0 {
 		n := min(limit, len(ids))
-		if err := enqueue(processParams{IDs: ids[:n:n]}); err != nil {
+		p := processParams{IDs: ids[:n:n]}
+		if bounded {
+			p.MaxFolders = n
+		}
+		if err := enqueue(p); err != nil {
 			return err
 		}
 		ids = ids[n:]

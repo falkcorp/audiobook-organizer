@@ -83,7 +83,10 @@ const (
 	// back because their version group could not be read, so it could not tell
 	// whether the group already has a primary. The next run retries them.
 	OutcomeVersionGroupUnreadable = "version_group_unreadable"
-	OutcomeSkippedDurable         = "skipped_durable"
+	// OutcomeAlreadyPlaced counts organized library books whose metadata names
+	// another path, left where they are by Request.KeepPlacedBooks.
+	OutcomeAlreadyPlaced  = "already_placed"
+	OutcomeSkippedDurable = "skipped_durable"
 	// OutcomeUnreadableAudio counts books the filter held back under
 	// Request.RequireReadableAudio: a book_file with a recorded duration-probe
 	// failure, or no measured duration at all. Later runs offer them again; see
