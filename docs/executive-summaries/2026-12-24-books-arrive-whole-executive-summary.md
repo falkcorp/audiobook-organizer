@@ -35,3 +35,15 @@ search for.
 **The fix** — The library now recognises both kinds of set as one book, and takes the title from
 the folder or the book's own label when the file only names a disc, a narrator or a chapter.
 Numbered novels in one folder are still separate books.
+
+## The same book in two cuts, and one folder per chapter
+
+**What it was** — A folder with a book as one file and again as chapters became one book that
+played everything twice. A book kept in one folder per chapter became one book per chapter.
+
+**The fix** — The two cuts are stored as two versions of the book, with one of them listed. The
+chapter folders are read together. Lengths decide, so a series with one book per folder is still a
+series.
+
+**How we know the library is safe** — Tests repair books the way we did by hand (joining, linking
+and keeping them apart), then scan everything twice with the new rules, and nothing changes.
