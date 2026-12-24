@@ -324,10 +324,12 @@ func TestOpsMetrics_ProgressToItems(t *testing.T) {
 	}
 	for i, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := runProgress(t, fmt.Sprintf("test.otel-items-%d", i), tc.seq, nil)
-			if got != tc.want {
-				t.Errorf("items{processed} = %d, want %d (reports %v)", got, tc.want, tc.seq)
-			}
+			synctest.Test(t, func(t *testing.T) {
+				got := runProgress(t, fmt.Sprintf("test.otel-items-%d", i), tc.seq, nil)
+				if got != tc.want {
+					t.Errorf("items{processed} = %d, want %d (reports %v)", got, tc.want, tc.seq)
+				}
+			})
 		})
 	}
 }
