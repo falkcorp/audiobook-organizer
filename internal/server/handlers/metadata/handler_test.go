@@ -386,22 +386,6 @@ func TestApplyAudiobookMetadata_NoFileSequelSkipsRenamePreflight(t *testing.T) {
 	}
 }
 
-// write_back=false still runs the file I/O (and so the rename) in the
-// background job, so the preflight still runs.
-func TestApplyAudiobookMetadata_WriteBackOffStillRunsRenamePreflight(t *testing.T) {
-	h, d := newHandler(t)
-	// A caller who may rename: the rename preflight is part of what this test pins.
-	h.SetPermissionHolds(organizerHolder)
-	d.store.EXPECT().GetBookByID("b1").Return(&database.Book{ID: "b1"}, nil)
-	d.mfs.EXPECT().RenamePreflight("b1", mock.Anything, mock.Anything).
-		Return(fmt.Errorf("%w: planned target held by another file", metafetch.ErrApplyFileWorkWouldFail))
-	w := doReq(h.ApplyAudiobookMetadata, http.MethodPost, "/audiobooks/b1/apply-metadata",
-		map[string]any{"candidate": map[string]any{"title": "X"}, "write_back": false}, idParam("b1"))
-	if w.Code != http.StatusConflict {
-		t.Fatalf("want 409, got %d: %s", w.Code, w.Body.String())
-	}
-}
-
 func TestApplyAudiobookMetadata(t *testing.T) {
 	h, d := newHandler(t)
 	// A caller who may rename: the rename preflight is part of what this test pins.

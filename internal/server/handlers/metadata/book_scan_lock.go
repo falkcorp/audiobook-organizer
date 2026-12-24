@@ -302,8 +302,8 @@ func (h *Handler) applyCandidateCoreInner(ctx context.Context, id string, cand m
 	// The apply writes the database first; the rename runs afterwards in the
 	// background file-IO job. When that rename is known to fail, refuse here,
 	// before any write, so the book cannot end up with new metadata and its
-	// old file names (three books did on 2026-09-13). Gated on the pool: the
-	// job always runs the file I/O and write_back only decides the tag write.
+	// old file names (three books did on 2026-09-13). Gated on the pool, and on
+	// write_back: an apply that leaves the files alone renames nothing.
 	//
 	// mayRename is the entry's decision (metafetch.WithRename on ctx; a system
 	// caller made none and may rename as the policy says). An apply the entry
@@ -314,7 +314,8 @@ func (h *Handler) applyCandidateCoreInner(ctx context.Context, id string, cand m
 	if !decided {
 		mayRename = true
 	}
-	if h.fileIOPool != nil && mayRename {
+	shouldWriteBack := writeBack == nil || *writeBack
+	if h.fileIOPool != nil && mayRename && shouldWriteBack {
 		if perr := h.metadataFetchService.RenamePreflight(id, cand, fields); perr != nil {
 			return nil, &errRenameWouldFail{perr}
 		}
@@ -356,8 +357,22 @@ func (h *Handler) applyCandidateCoreInner(ctx context.Context, id string, cand m
 	// next candidate fetch rewrites it. Otherwise the row still answers for
 	// the book.
 
-	shouldWriteBack := writeBack == nil || *writeBack
-	if pool := h.fileIOPool; pool != nil {
+	switch pool := h.fileIOPool; {
+	case !shouldWriteBack:
+		// write_back=false touches no audio file: no cover embed, no rename, no
+		// tags. Until 2026-12-23 it only left out the tags, and an apply told to
+		// leave the files alone rewrote all 68 of a book's and moved one. The new
+		// cover image is still fetched (cover_url stays the old one until it is
+		// on disk), here and not in the pool: a restart replays a pool job as a
+		// full file write.
+		if resp.PendingCoverURL == "" {
+			break
+		}
+		err := h.metadataFetchService.FinishApplyFileWork(ctx, id, resp.PendingCoverURL, false, false, metafetch.Interactive, nil)
+		if _, err := metafetch.SplitCoverError(err); err != nil {
+			bookLockLog.Warn("cover-only apply work failed for book %s: %s", logger.SanitizeLogValue(id), logger.SanitizeLogValue(err.Error()))
+		}
+	case pool != nil:
 		mfs := h.metadataFetchService
 		pendingCover := resp.PendingCoverURL
 		// Interactive: the owner's own action on this one book, so a
@@ -373,7 +388,7 @@ func (h *Handler) applyCandidateCoreInner(ctx context.Context, id string, cand m
 			// already written, so a failure can only be logged.
 			// A single-book apply: ctx carries no backup opt-out, so the
 			// writes keep a .bak-* sibling when create_backups is on.
-			err := mfs.FinishApplyFileWork(ctx, id, pendingCover, true, shouldWriteBack, metafetch.Interactive, nil)
+			err := mfs.FinishApplyFileWork(ctx, id, pendingCover, true, true, metafetch.Interactive, nil)
 			// The download logs its own failure; this line is about the files.
 			if _, err := metafetch.SplitCoverError(err); err != nil {
 				bookLockLog.Warn("background apply file work failed for book %s: %s", logger.SanitizeLogValue(id), logger.SanitizeLogValue(err.Error()))

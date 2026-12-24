@@ -872,9 +872,10 @@ func (mfs *Service) ApplyMetadataFileIO(ctx context.Context, id string, intent F
 // applyMetadataFileIO is ApplyMetadataFileIO that also reports what the
 // pipeline did about tags, for FinishApplyFileWork's write-once guard. Its
 // callers have run lockLibraryCopy, and it writes the target that locked.
-// writeTags gates the tag write: false (a single apply with write_back=false)
-// still renames and embeds the cover but writes no tags, whatever
-// auto_write_tags_on_apply says. ApplyMetadataFileIO passes true.
+// writeTags gates the tag write: false still renames and embeds the cover but
+// writes no tags, whatever auto_write_tags_on_apply says, so it is not how an
+// apply leaves the files alone: write_back=false never gets here (fileIO is
+// false). ApplyMetadataFileIO passes true.
 func (mfs *Service) applyMetadataFileIO(ctx context.Context, id, targetID string, intent FetchIntent, writeTags bool, pt *ApplyPhaseTimings) (tagWriteResult, error) {
 	// The one place the entry's rename decision is read for this apply
 	// (rename_decision.go); runApplyPipeline is handed it.
