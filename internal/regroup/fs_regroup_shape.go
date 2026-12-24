@@ -803,6 +803,29 @@ func recommendAction(ev RecommendationEvidence, members []memberInfo,
 				folderAndFile(a.FilePath), folderAndFile(b.FilePath), humanRuntime(a.DurationSec), humanRuntime(b.DurationSec),
 				copies, n)
 		}
+		if a, copies := sameFileTwice(members); copies == n-1 {
+			return ActionVersionGroup, fmt.Sprintf(
+				"all %d members run the same length (%s) and were one file name before they were renamed (%q), "+
+					"so they are copies of one file, not parts of a book",
+				n, humanRuntime(a.DurationSec), filepath.Base(a.OriginalName))
+		} else if copies > 0 {
+			return ActionInsufficientEvidence, fmt.Sprintf(
+				"%d of the %d files here are second copies: they run the same length and had the same name before they "+
+					"were renamed (%q is one), and combining would keep both",
+				copies, n, filepath.Base(a.OriginalName))
+		}
+		if missing, highest, ok := missingParts(members); ok {
+			return ActionInsufficientEvidence, fmt.Sprintf(
+				"the files' own numbers go up to %d but %d of those are not here (%d files), "+
+					"so these look like loose pieces of a book, and combining would make an incomplete one",
+				highest, missing, n)
+		}
+		if total := estimatedTotalSec(ev, members); total < bookLengthSec {
+			return ActionInsufficientEvidence, fmt.Sprintf(
+				"the %d files run %s together, shorter than most books: "+
+					"a short story can be combined, but these may be loose pieces of a longer book",
+				n, humanRuntime(total))
+		}
 		return ActionCombine, fmt.Sprintf(
 			"all %d members with a known runtime are under 90 min (median %s) — "+
 				"chapter- or disc-length fragments of one book",

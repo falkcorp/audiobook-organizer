@@ -111,12 +111,13 @@ func TestRecommend_Ambiguous_DifferentLengths_Separate(t *testing.T) {
 	}
 }
 
-// 24 prod holds. Same folder shape, but every member is a 30-minute fragment.
+// 24 prod holds. Same folder shape, but every member is shorter than a book.
 func TestRecommend_Ambiguous_AllFragments_Combine(t *testing.T) {
+	const fiftyMin = 50 * 60
 	base := shatterRoot + "/Ian Tregillis/The Rising (Unabridged)/The Rising (Unabridged)"
 	books := []ShatterBook{
-		sbD("f1", base+"/01.mp3", thirtyMin),
-		sbD("f2", base+"/02.mp3", thirtyMin),
+		sbD("f1", base+"/01.mp3", fiftyMin),
+		sbD("f2", base+"/02.mp3", fiftyMin),
 	}
 	groups, _ := ClassifyShatteredFolders(books)
 	g := findGroup(t, groups, "The Rising (Unabridged)")
@@ -124,8 +125,8 @@ func TestRecommend_Ambiguous_AllFragments_Combine(t *testing.T) {
 		t.Fatalf("kind=%q, want %q", g.Kind, KindAmbiguous)
 	}
 	assertRec(t, g, ActionCombine)
-	if g.RecommendationEvidence.MedianKnownSec != thirtyMin {
-		t.Errorf("medianKnownSec=%d, want %d", g.RecommendationEvidence.MedianKnownSec, thirtyMin)
+	if g.RecommendationEvidence.MedianKnownSec != fiftyMin {
+		t.Errorf("medianKnownSec=%d, want %d", g.RecommendationEvidence.MedianKnownSec, fiftyMin)
 	}
 }
 
@@ -581,10 +582,10 @@ func TestRecommend_CopiedTracksAreNotCombined(t *testing.T) {
 		{"two marked copies, no original", map[string]int{"01_copy1.mp3": 240, "01_copy2.mp3": 240}, ActionInsufficientEvidence},
 		{"other format", map[string]int{"01.mp3": 240, "01.m4a": 240}, ActionInsufficientEvidence},
 		{"one copy among real tracks", map[string]int{"01.mp3": 240, "02.mp3": 300, "03.mp3": 280, "02_copy1.mp3": 300}, ActionInsufficientEvidence},
-		{"copy mark on another recording", map[string]int{"01.mp3": 240, "01_copy1.mp3": 400}, ActionCombine},
-		{"tracks of equal length", map[string]int{"01.mp3": 240, "02.mp3": 240}, ActionCombine},
-		{"a title ending in the word", map[string]int{"The Copy 1.mp3": 240, "The Copy 2.mp3": 900}, ActionCombine},
-		{"same name on two discs", map[string]int{"Disc 1/01.mp3": 240, "Disc 2/01.mp3": 240}, ActionCombine},
+		{"copy mark on another recording", map[string]int{"01.mp3": 3000, "01_copy1.mp3": 4000}, ActionCombine},
+		{"tracks of equal length", map[string]int{"01.mp3": 3000, "02.mp3": 3000}, ActionCombine},
+		{"a title ending in the word", map[string]int{"The Copy 1.mp3": 3000, "The Copy 2.mp3": 4000}, ActionCombine},
+		{"same name on two discs", map[string]int{"Disc 1/01.mp3": 3000, "Disc 2/01.mp3": 3000}, ActionCombine},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -606,16 +607,16 @@ func TestRecommend_OriginalNamesTellChaptersFromCopies(t *testing.T) {
 		sec            int
 	}
 	parts := make([]file, 0, 9)
-	parts = append(parts, file{"Cobra.mp3", "", 240})
+	parts = append(parts, file{"Cobra.mp3", "", 700})
 	for i := 1; i < 9; i++ {
-		parts = append(parts, file{fmt.Sprintf("Cobra_copy%d.mp3", i), "", 240})
+		parts = append(parts, file{fmt.Sprintf("Cobra_copy%d.mp3", i), "", 700})
 	}
 	cases := []struct {
 		name  string
 		files []file
 		want  string
 	}{
-		{"different chapters", []file{{"Cobra.mp3", "03 Cobra.mp3", 240}, {"Cobra_copy1.mp3", "04 Cobra.mp3", 240}}, ActionCombine},
+		{"different chapters", []file{{"Cobra.mp3", "01 Cobra.mp3", 3000}, {"Cobra_copy1.mp3", "02 Cobra.mp3", 3000}}, ActionCombine},
 		{"one chapter, two naming styles", []file{
 			{"Cobra 060 of 151.mp3", "Timothy Zahn - Cobra 060 of 151.mp3", 240},
 			{"Cobra 060 of 151_copy1.mp3", "60 Cobra 060 of 151.mp3", 240},
@@ -659,7 +660,7 @@ func copyMarkCase(t *testing.T, title string) {
 		rand.Shuffle(len(books), func(i, j int) { books[i], books[j] = books[j], books[i] })
 		groups, _ := ClassifyShatteredFolders(books)
 		g := findGroup(t, groups, "Misfiled")
-		if !strings.HasPrefix(title, g.SurvivorTitle) || g.SurvivorTitle == "" || g.RecommendedAction != ActionCombine {
+		if !strings.HasPrefix(title, g.SurvivorTitle) || g.SurvivorTitle == "" || g.RecommendedAction != ActionInsufficientEvidence {
 			t.Fatalf("run %d: title %q, action %q (%s)", run, g.SurvivorTitle, g.RecommendedAction, g.RecommendationReason)
 		}
 		for i, m := range g.Members {
