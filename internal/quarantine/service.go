@@ -25,6 +25,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/filehash"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
+	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 )
 
 // Path-history change types. changeQuarantine / changeUnquarantine record the
@@ -889,7 +890,9 @@ func relUnder(dir, p string) (string, bool) {
 }
 
 // AutoQuarantineFailedScans checks for books whose scan-fail counter has reached
-// the threshold and quarantines them automatically.
+// the threshold and quarantines them automatically. A non-empty folder limits
+// the pass to the books at or under it: the scan of one folder must not move
+// books elsewhere in the library.
 //
 // Each book is quarantined under its lock (internal/booklock: its core ref in
 // ctx's run, then its scan lock), taken for that book alone and released
@@ -901,7 +904,7 @@ func relUnder(dir, p string) (string, bool) {
 // aside; the second waits for those under one shared deadline
 // (autoQuarantineLockWait), so busy books cost that bound once, not each. A
 // book still held then is left for the next scan's pass.
-func (qs *QuarantineService) AutoQuarantineFailedScans(ctx context.Context) {
+func (qs *QuarantineService) AutoQuarantineFailedScans(ctx context.Context, folder string) {
 	if qs.store == nil {
 		return
 	}
@@ -957,7 +960,7 @@ func (qs *QuarantineService) AutoQuarantineFailedScans(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		if b.QuarantinedAt != nil {
+		if b.QuarantinedAt != nil || (folder != "" && !pathutil.IsWithin(b.FilePath, folder)) {
 			continue
 		}
 		n, err := qs.store.GetScanFailCount(database.ScanFailKey(b.FilePath))

@@ -136,7 +136,8 @@ func (ss *ScanService) PerformFastScan(ctx context.Context, req *ScanRequest, lo
 	if err != nil {
 		return out, err
 	}
-	if !full {
+	// A scan of one named folder stays in it (see withScanSetup).
+	if !full && !origin.explicit {
 		dirty, err := ss.db.GetDirtyBookFoldersContext(ctx)
 		if err != nil {
 			return out, err

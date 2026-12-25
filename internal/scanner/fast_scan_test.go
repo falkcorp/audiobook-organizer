@@ -146,5 +146,6 @@ func TestFastScanEmptyDirtyFolderIsNotAnUnreadableRoot(t *testing.T) {
 	result, err = ss.PerformFastScan(t.Context(), &ScanRequest{FolderPath: &dir}, newInfoRecorder())
 	require.NoError(t, err)
 	require.Equal(t, []string{dir}, result.RootUnreadable)
-	require.Zero(t, ss.SkippedDirtyFolders())
+	// It looks at no flagged folders, so the library scan's count stays.
+	require.Equal(t, int64(1), ss.SkippedDirtyFolders())
 }

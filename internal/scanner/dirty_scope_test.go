@@ -493,3 +493,64 @@ func TestRemovedDirtyBookFolderSkippedAcrossScans(t *testing.T) {
 	assert.Contains(t, rec.lines(), "Scanning folder: "+dir)
 	assert.Zero(t, ss.SkippedDirtyFolders())
 }
+
+// TestScan_OneFolderStaysInThatFolder: a manual import or a folder scan names
+// one folder. Books flagged needs_rescan elsewhere in the library must not join
+// it, in either scan, and the post-scan hook is told the folder. On 2026-12-24
+// an import of one folder took in 12,149 flagged ones.
+func TestScan_OneFolderStaysInThatFolder(t *testing.T) {
+	f := newScopeFixture(t)
+	named := mkdir(t, f.importPath, "Batman Year One")
+	flagged := []string{mkdir(t, f.importPath, "Hush"), mkdir(t, f.libraryRoot, "Knightfall")}
+	db := &fastFixture{dirty: flagged}
+	for _, dir := range append([]string{named}, flagged...) {
+		path := filepath.Join(dir, "book.mp3")
+		require.NoError(t, os.WriteFile(path, []byte("audio"), 0o600))
+	}
+	ss := f.apply(t)
+	ss.db = db
+	ss.cfg = config.Fixed(&config.Config{SupportedExtensions: []string{".mp3"}})
+	got, err := ss.PerformFastScan(t.Context(), &ScanRequest{FolderPath: &named}, newInfoRecorder())
+	require.NoError(t, err)
+	assert.Equal(t, 1, got.TotalOnDisk, "only the named folder is walked")
+
+	oldExts := config.Get().SupportedExtensions
+	config.SetForTest(func(c *config.Config) { c.SupportedExtensions = []string{".mp3"} })
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.SupportedExtensions = oldExts }) })
+	pebble, cleanup := setupPebbleStore(t)
+	t.Cleanup(cleanup)
+	SetStore(pebble)
+	t.Cleanup(func() { SetStore(nil) })
+	for _, dir := range flagged {
+		book, err := pebble.CreateBook(&database.Book{Title: filepath.Base(dir), FilePath: filepath.Join(dir, "book.mp3")})
+		require.NoError(t, err)
+		require.NoError(t, pebble.MarkNeedsRescan(book.ID))
+	}
+	scan := func(req *ScanRequest) (walked, organized, scopes []string) {
+		ss := NewScanService(pebble)
+		ss.cfg = f.source()
+		ss.PostScanFn = func(_ context.Context, folder string) { scopes = append(scopes, folder) }
+		ss.AutoOrganizeFn = func(_ context.Context, books []Book, _ logger.Logger) {
+			for i := range books {
+				organized = append(organized, books[i].FilePath)
+			}
+		}
+		rec := newInfoRecorder()
+		require.NoError(t, ss.PerformScan(t.Context(), req, rec))
+		for _, l := range rec.lines() {
+			if dir, ok := strings.CutPrefix(l, "Scanning folder: "); ok {
+				walked = append(walked, dir)
+			}
+		}
+		return walked, organized, scopes
+	}
+	walked, organized, scopes := scan(&ScanRequest{FolderPath: &named})
+	assert.Equal(t, []string{named}, walked)
+	assert.Equal(t, []string{filepath.Join(named, "book.mp3")}, organized, "only the named folder's book is handed to organize")
+	assert.Equal(t, []string{named}, scopes)
+
+	walked, organized, scopes = scan(&ScanRequest{})
+	assert.Subset(t, walked, flagged, "a library scan still takes in the flagged folders")
+	assert.Subset(t, organized, []string{filepath.Join(flagged[1], "book.mp3")})
+	assert.Equal(t, []string{""}, scopes)
+}
