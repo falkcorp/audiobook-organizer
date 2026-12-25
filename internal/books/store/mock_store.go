@@ -564,6 +564,7 @@ type MockStore struct {
 	GetScanCacheMapFunc                  func() (map[string]ScanCacheEntry, error)
 	UpdateScanCacheFunc                  func(bookID string, mtime int64, size int64) error
 	MarkNeedsRescanFunc                  func(bookID string) error
+	ForceBookRescanFunc                  func(bookID string) error
 	GetDirtyBookFoldersFunc              func() ([]string, error)
 	GetDirtyBookFoldersContextFunc       func(ctx context.Context) ([]string, error)
 	GetScanCacheEntriesFunc              func(context.Context, []string) (map[string]ScanCacheEntry, error)
@@ -2926,6 +2927,13 @@ func (m *MockStore) UpdateScanCache(bookID string, mtime int64, size int64) erro
 func (m *MockStore) MarkNeedsRescan(bookID string) error {
 	if m.MarkNeedsRescanFunc != nil {
 		return m.MarkNeedsRescanFunc(bookID)
+	}
+	return nil
+}
+
+func (m *MockStore) ForceBookRescan(bookID string) error {
+	if m.ForceBookRescanFunc != nil {
+		return m.ForceBookRescanFunc(bookID)
 	}
 	return nil
 }

@@ -485,9 +485,8 @@ func (p *PebbleStore) UpdateScanCache(bookID string, mtime int64, size int64) er
 // rescan-age window would be treated as settled. Marking a book for rescan by
 // hand would silently do nothing too.
 //
-// Multi-file books need no mirror: they have no scan-cache entry at all until the
-// per-file writer lands, so classifySkipFile reports cacheMiss and re-reads them
-// regardless, which is the same thing NeedsRescan would have forced.
+// Multi-file books are not mirrored: the flag brings their folders into the next
+// scan, which reads the files that changed. ForceBookRescan makes it read all.
 func (p *PebbleStore) MarkNeedsRescan(bookID string) error {
 	t := true
 	book, err := p.ModifyBook(bookID, func(book *Book) error {
@@ -543,14 +542,60 @@ func RecordedPathFolder(filePath string) string {
 	return filepath.Clean(filePath)
 }
 
-// GetDirtyBookFoldersContext is GetDirtyBookFolders with cancellation (every
-// scanCacheCtxEvery rows). It walks every book row during the scan's startup;
-// see GetScanCacheMapContext for why that has to be cancelable.
+// ForceBookRescan flags the book and every one of its live files, so the next
+// scan reads the book again even though nothing about it changed.
 //
-// The book_file read is a second step over the dirty books only, after the book
-// scan has finished, not a lookup inside the iterator callback, and costs one
-// prefix read per dirty book (not per book in the library).
-func (p *PebbleStore) GetDirtyBookFoldersContext(ctx context.Context) ([]string, error) {
+// MarkNeedsRescan is not enough for that: it flags the files only of a one-file
+// book, and the scan decides per file. For a book of several files it means
+// "look at this folder", and the flag goes once a scan found every file as it
+// was last read (ClearRescanFlagIfUntouched).
+//
+// The files are flagged before the book: a scan reads the flagged books before
+// the file stamps, so a book it sees flagged by this has its files flagged too.
+func (p *PebbleStore) ForceBookRescan(bookID string) error {
+	files, err := p.GetBookFiles(bookID)
+	if err != nil {
+		return err
+	}
+	t := true
+	for i := range files {
+		if err := p.stampFileScanCache(bookID, files[i].ID, func(row *BookFile) { row.NeedsRescan = &t }); err != nil {
+			return err
+		}
+	}
+	return p.MarkNeedsRescan(bookID)
+}
+
+// FlaggedBook is one book with NeedsRescan set, as a scan found it at its start.
+type FlaggedBook struct {
+	ID        string
+	UpdatedAt *time.Time
+	FilePath  string   // recorded path, which can be stale or empty
+	Files     []string // paths of its live file rows
+}
+
+// ClearRescanFlagIfUntouched clears the flag of a book whose files the scan
+// found unchanged. A book written since b was read keeps it: that write may be
+// a new flag for a change the scan's walk had already passed.
+func (p *PebbleStore) ClearRescanFlagIfUntouched(b FlaggedBook) (cleared bool, err error) {
+	f := false
+	_, err = p.ModifyBook(b.ID, func(book *Book) error {
+		cleared = false
+		same := book.UpdatedAt == nil && b.UpdatedAt == nil ||
+			book.UpdatedAt != nil && b.UpdatedAt != nil && book.UpdatedAt.Equal(*b.UpdatedAt)
+		if !same || !derefBool(book.NeedsRescan) {
+			return ErrSkipBookWrite
+		}
+		book.NeedsRescan = &f
+		cleared = true
+		return nil
+	})
+	return cleared && err == nil, err
+}
+
+// FlaggedBookFolders is the deduplicated list of folders to walk for books: the
+// folder of each recorded path, then the folders of the file rows.
+func FlaggedBookFolders(books []FlaggedBook) []string {
 	seen := make(map[string]struct{})
 	var dirs []string
 	add := func(dir string) {
@@ -559,7 +604,39 @@ func (p *PebbleStore) GetDirtyBookFoldersContext(ctx context.Context) ([]string,
 			dirs = append(dirs, dir)
 		}
 	}
-	var dirtyIDs []string
+	for i := range books {
+		if books[i].FilePath != "" {
+			add(RecordedPathFolder(books[i].FilePath))
+		}
+	}
+	for i := range books {
+		for _, path := range books[i].Files {
+			add(filepath.Dir(path))
+		}
+	}
+	return dirs
+}
+
+// GetDirtyBookFoldersContext is GetDirtyBookFolders with cancellation; see
+// GetFlaggedBooks.
+func (p *PebbleStore) GetDirtyBookFoldersContext(ctx context.Context) ([]string, error) {
+	books, err := p.GetFlaggedBooks(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return FlaggedBookFolders(books), nil
+}
+
+// GetFlaggedBooks returns the books with NeedsRescan set that are not in the
+// trash, checking ctx every scanCacheCtxEvery rows. It walks every book row
+// during the scan's startup; see GetScanCacheMapContext for why that has to be
+// cancelable.
+//
+// The book_file read is a second step over the flagged books only, after the
+// book scan has finished, not a lookup inside the iterator callback, and costs
+// one prefix read per flagged book (not per book in the library).
+func (p *PebbleStore) GetFlaggedBooks(ctx context.Context) ([]FlaggedBook, error) {
+	var flagged []FlaggedBook
 	n := 0
 	if err := forEachBookRow(p.db, func(rowID string, rowValue []byte) error {
 		n++
@@ -579,31 +656,28 @@ func (p *PebbleStore) GetDirtyBookFoldersContext(ctx context.Context) ([]string,
 		if !derefBool(book.NeedsRescan) || book.IsSoftDeleted() {
 			return nil
 		}
-		if book.FilePath != "" {
-			add(RecordedPathFolder(book.FilePath))
-		}
-		dirtyIDs = append(dirtyIDs, rowID)
+		flagged = append(flagged, FlaggedBook{ID: rowID, UpdatedAt: book.UpdatedAt, FilePath: book.FilePath})
 		return nil
 	}); err != nil {
 		return nil, err
 	}
-	for i, id := range dirtyIDs {
+	for i := range flagged {
 		if i%scanCacheCtxEvery == 0 {
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
 		}
-		files, err := p.GetBookFiles(id)
+		files, err := p.GetBookFiles(flagged[i].ID)
 		if err != nil {
 			return nil, err
 		}
 		for _, f := range files {
 			if f.FilePath != "" {
-				add(filepath.Dir(f.FilePath))
+				flagged[i].Files = append(flagged[i].Files, f.FilePath)
 			}
 		}
 	}
-	return dirs, nil
+	return flagged, nil
 }
 
 // RecordPathChange stores a path change record in PebbleDB.

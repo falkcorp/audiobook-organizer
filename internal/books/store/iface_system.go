@@ -73,6 +73,9 @@ type ScanCacheStore interface {
 	GetScanCacheEntries(ctx context.Context, paths []string) (map[string]ScanCacheEntry, error)
 	UpdateScanCache(bookID string, mtime int64, size int64) error
 	MarkNeedsRescan(bookID string) error
+	// ForceBookRescan flags the book and all its files, so the next scan reads
+	// a book of several files again even when none of them changed.
+	ForceBookRescan(bookID string) error
 	GetDirtyBookFolders() ([]string, error)
 	// GetDirtyBookFoldersContext is GetDirtyBookFolders that stops with ctx's
 	// error once ctx is done (same reason as GetScanCacheMapContext).

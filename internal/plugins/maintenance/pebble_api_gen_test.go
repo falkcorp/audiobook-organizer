@@ -20,7 +20,7 @@ import (
 	time "time"
 )
 
-// pebbleAPI is every exported method of *database.PebbleStore (826). Test fakes
+// pebbleAPI is every exported method of *database.PebbleStore (829). Test fakes
 // embed it instead of *database.PebbleStore; see tools/cmd/pebbleapi.
 type pebbleAPI interface {
 	AbandonReviewItemClaim(id string) (*database.ReviewItem, error)
@@ -97,6 +97,7 @@ type pebbleAPI interface {
 	ClearIdentDirty(bookID string, epoch uint64) (bool, error)
 	ClearIntentV3(id string, seq uint64) (err error)
 	ClearIntroTimeouts(bookID string, fileID string, sourceHash string) (bool, error)
+	ClearRescanFlagIfUntouched(b database.FlaggedBook) (cleared bool, err error)
 	ClearSyncMerge(loserBookID string, winnerBookID string) error
 	ClearSyncRedirect(loserBookID string) (winnerBookID string, cleared bool, err error)
 	ClearUserPositions(userID string, bookID string) error
@@ -235,6 +236,7 @@ type pebbleAPI interface {
 	FindPublisher(name string) (*database.Publisher, error)
 	FinishReviewItemApply(id string, token string) (*database.ReviewItem, error)
 	ForEachWork(ctx context.Context, visit func(database.Work) error) error
+	ForceBookRescan(bookID string) error
 	GetABSSession(id string) (*database.ABSSession, error)
 	GetABSSessionByRefreshHash(hash string) (*database.ABSSession, error)
 	GetAIJob(id string) (database.AIJob, error)
@@ -376,6 +378,7 @@ type pebbleAPI interface {
 	GetFingerprintWindowCoverage(ctx context.Context, deep bool, crit database.WindowCoverageCriteria, workers int) (*database.FingerprintWindowCoverage, error)
 	GetFingerprintWindowFailure(ref database.FingerprintWindowRef) (*database.FingerprintWindowFailure, error)
 	GetFingerprintWindows(ref database.FingerprintWindowRef) ([]database.FingerprintWindow, error)
+	GetFlaggedBooks(ctx context.Context) ([]database.FlaggedBook, error)
 	GetFolderDuplicatesCore() ([][]database.BookCore, error)
 	GetGenreCounts() (map[string]int, error)
 	GetGuestPolicyOutcome(inviteID string) (*database.GuestPolicyOutcome, error)

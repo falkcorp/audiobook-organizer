@@ -44,7 +44,7 @@ type AudiobookBookStore interface {
 	// ModifyBook is the column-scoped read-modify-write the reconcile and
 	// relocate handlers use for the book row (database.BookMutator.ModifyBook).
 	ModifyBook(id string, fn func(*database.Book) error) (*database.Book, error)
-	// MarkNeedsRescan flags the book for a full re-read by the next scan.
+	// ForceBookRescan flags the book and all its files for a full re-read by the next scan.
 	//
 	// This is the ONLY per-book forced rescan that is precise. The alternative --
 	// triggering library.scan with folder_path + force_update -- nils the scan
@@ -60,7 +60,7 @@ type AudiobookBookStore interface {
 	// classifySkipFile returns false for a book with NeedsRescan set while still
 	// skipping every unchanged sibling in that directory. Cost is one directory
 	// walk plus one book.
-	MarkNeedsRescan(bookID string) error
+	ForceBookRescan(bookID string) error
 }
 
 // AudiobookFileStore covers the book's files.
