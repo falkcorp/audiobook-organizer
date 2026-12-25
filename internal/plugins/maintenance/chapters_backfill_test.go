@@ -18,6 +18,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/audioutil"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/chaptersource"
+	"github.com/stretchr/testify/require"
 )
 
 // ── fixtures ────────────────────────────────────────────────────────────────
@@ -1363,4 +1364,47 @@ func TestIsDegenerateTimeline(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Remove undoes a fill for the named books: it deletes what came from the file
+// and nothing else, and a preview deletes nothing.
+func TestChaptersBackfill_Remove_UndoesAFillAndKeepsOtherSets(t *testing.T) {
+	if testing.Short() {
+		t.Skip("seeds a real PebbleStore; skipped in -short")
+	}
+	chbfStubFFprobe(t)
+	(&chbfProbeSpy{result: chbfChapters()}).install(t)
+	s := chbfStore(t)
+	filled := chbfSeedBook(t, s, "Batman: Hush", 1)
+	other := chbfSeedBook(t, s, "Batman: Year One", 1)
+	detected := chbfSeedBook(t, s, "The Killing Joke", 1)
+	require.NoError(t, s.SaveChaptersForBook(detected, []database.Chapter{
+		{ID: 0, EndSec: 10, Title: "One", Source: chaptersource.Detected},
+	}))
+	require.NoError(t, chbfRun(t, s, chaptersBackfillParams{Apply: true}))
+
+	count := func(id string) int {
+		chs, err := s.GetChaptersForBook(id)
+		require.NoError(t, err)
+		return len(chs)
+	}
+	want := len(chbfChapters())
+	require.Equal(t, want, count(filled))
+
+	named := []string{filled, detected}
+	require.NoError(t, chbfRun(t, s, chaptersBackfillParams{Remove: true, BookIDs: named}))
+	require.Equal(t, want, count(filled), "a preview removes nothing")
+
+	require.NoError(t, chbfRun(t, s, chaptersBackfillParams{Remove: true, BookIDs: named, Apply: true}))
+	require.Zero(t, count(filled))
+	require.Equal(t, 1, count(detected), "a set the job never wrote stays")
+	require.Equal(t, want, count(other), "a book that was not named stays")
+
+	require.Error(t, chbfRun(t, s, chaptersBackfillParams{Remove: true, Apply: true}), "never the whole library")
+	require.Error(t, chbfRun(t, s, chaptersBackfillParams{Remove: true, Overwrite: true, BookIDs: named, Apply: true}))
+	require.Equal(t, want, count(other))
+
+	// A restart that dropped Remove would fill the rest of the list instead.
+	rep := chbfRunSpying(t, s, chaptersBackfillParams{Remove: true, BookIDs: named, Apply: true})
+	require.True(t, rep.last(t).Remove)
 }
