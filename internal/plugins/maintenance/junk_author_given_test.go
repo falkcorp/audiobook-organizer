@@ -200,13 +200,61 @@ func TestDecodeJunkAuthorParams_GivenList(t *testing.T) {
 		"sole with list":    `{"books":[{"book_id":"a","from":"B","authors":["C"],"sole_author":true}]}`,
 		"empty name":        `{"books":[{"book_id":"a","from":"B","authors":["C"," "]}]}`,
 		"name twice":        `{"books":[{"book_id":"a","from":"B","authors":["C","C"]}]}`,
-		"keeps wrong name":  `{"books":[{"book_id":"a","from":"B","authors":["C","B"]}]}`,
+		"only the old name": `{"books":[{"book_id":"a","from":"B","authors":["B"]}]}`,
 		"no from, one name": `{"books":[{"book_id":"a","to":"C"}]}`,
 		"create without it": `{"books":[{"book_id":"a","from":"B","to":"C","create_missing":true}]}`,
 	} {
 		_, err := decodeJunkAuthorParams(json.RawMessage(raw))
 		require.Error(t, err, name)
 	}
+}
+
+// A right main author named in the list stays: the list adds the co-author the
+// book lacks, or puts the credits in order. A book that has the list already is
+// skipped. The revert puts every credit back.
+func TestJunkAuthorFixer_GivenAuthorListKeepsMain(t *testing.T) {
+	f := newJunkFixture(t)
+	feist, wurts, reader := f.author("Raymond E. Feist"), f.author("Janny Wurts"), f.author("Simon Vance")
+	book := func(title, author, co string) string {
+		return f.book(junkBookSpec{title: title, path: "/lib/" + title, author: author, coAuthor: co, narratorCredit: "Simon Vance"})
+	}
+	lacks := book("Daughter of the Empire", "Raymond E. Feist", "")
+	creates := book("Honored Enemy", "Raymond E. Feist", "")
+	swapped := book("Servant of the Empire", "Janny Wurts", "Raymond E. Feist")
+	moved := book("Mistress of the Empire", "Janny Wurts", "")
+	names := []string{"Raymond E. Feist", "Janny Wurts"}
+	list := []givenAuthor{
+		{BookID: lacks, From: names[0], Authors: names},
+		{BookID: creates, From: names[0], Authors: []string{names[0], "William R. Forstchen"}, CreateMissing: true},
+		{BookID: swapped, From: names[0], Authors: names},
+		{BookID: moved, From: names[0], Authors: names},
+	}
+	before := map[string][]int{}
+	for _, g := range list {
+		before[g.BookID] = f.credits(g.BookID)
+	}
+	res := f.givenRun(list, 3)
+	require.Contains(t, rowByID(res, lacks).Reason, "stays")
+	require.Equal(t, junkAuthorSkipAuthorMoved, rowByID(res, moved).Skipped)
+	forstchen := f.author("William R. Forstchen")
+	require.Equal(t, []int{feist, wurts, reader}, f.credits(lacks))
+	require.Equal(t, []int{feist, forstchen, reader}, f.credits(creates))
+	require.Equal(t, []int{feist, wurts, reader}, f.credits(swapped))
+	for _, id := range []string{lacks, creates, swapped} {
+		require.Equal(t, feist, *f.primary(id))
+	}
+
+	rev, err := audiobooks.NewRevertService(f.s).RevertOperation(junkTestOpID)
+	require.NoError(t, err)
+	require.Zero(t, rev.Failed)
+	for id, want := range before {
+		require.Equal(t, want, f.credits(id))
+	}
+	require.Equal(t, wurts, *f.primary(swapped))
+
+	require.NoError(t, f.s.SetBookAuthors(lacks, []database.BookAuthor{
+		{BookID: lacks, AuthorID: feist, Role: "author", Position: 0}, {BookID: lacks, AuthorID: wurts, Role: "co-author", Position: 1}}))
+	require.Equal(t, junkAuthorSkipSameAuthors, f.givenRunPlan(list[:1]).Rows[0].Skipped)
 }
 
 // givenRunPlan plans books as one list.

@@ -1324,6 +1324,9 @@ type junkAuthorBookDecision struct {
 	// Targets is the book's whole author credit afterwards (givenAuthor.Authors),
 	// Target first; ID 0 is a record Apply makes. Nil for every other row.
 	Targets []database.Author
+	// KeepsAuthor: Author is one of Targets. It is right and stays, where every
+	// other row takes it off the book.
+	KeepsAuthor bool
 	// Confirmed: a person says the targets are authors (givenAuthor.Confirmed).
 	Confirmed bool
 
@@ -2436,7 +2439,7 @@ func (f *junkAuthorFixer) Apply(ctx context.Context, w *repairs.Writer, fresh re
 		// Never onto the junk row itself (the store's name lookup ignores case),
 		// nor onto another name-alone junk row (the same verdict the plan used:
 		// idx.classifyName).
-		if t.ID == junkID || (!d.Confirmed && idx.classifyName(t.Name).Junk()) {
+		if (t.ID == junkID && !d.KeepsAuthor) || (!d.Confirmed && idx.classifyName(t.Name).Junk()) {
 			return fmt.Errorf("%w: book %s: target %q (id %d) is the junk row or junk itself", repairs.ErrChangedSincePlan, bookID, t.Name, t.ID)
 		}
 		// The plan's work test, against the index as it is now. A target created
@@ -2545,7 +2548,7 @@ func (f *junkAuthorFixer) createTarget(w *repairs.Writer, store OpsStore, d *jun
 		return nil, err
 	}
 	for _, row := range idx.byName[authorjunk.FoldKey(name)] {
-		if row.ID != d.Author.ID {
+		if row.ID != d.Author.ID || d.KeepsAuthor {
 			return nil, fmt.Errorf("%w: book %s: %q is spelled like existing author %q (id %d)", repairs.ErrChangedSincePlan, d.Book.ID, name, row.Name, row.ID)
 		}
 	}
