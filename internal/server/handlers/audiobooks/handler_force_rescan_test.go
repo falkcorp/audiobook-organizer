@@ -32,7 +32,7 @@ import (
 func TestForceRescanAudiobook_FlagsTheBook(t *testing.T) {
 	h, d := newHandler(t)
 	d.store.EXPECT().GetBookByID("b1").Return(&database.Book{ID: "b1"}, nil)
-	d.store.EXPECT().MarkNeedsRescan("b1").Return(nil)
+	d.store.EXPECT().ForceBookRescan("b1").Return(nil)
 
 	c, w := newCtx("POST", "/audiobooks/b1/force-rescan", nil, p("id", "b1"))
 	h.ForceRescanAudiobook(c)
@@ -40,7 +40,7 @@ func TestForceRescanAudiobook_FlagsTheBook(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("want 200, got %d (body %s)", w.Code, w.Body.String())
 	}
-	// The mock is strict: if MarkNeedsRescan were never called the expectation
+	// The mock is strict: if ForceBookRescan were never called the expectation
 	// would fail. Assert the response too, because a handler that returns 200
 	// without flagging anything is the failure mode that matters -- the caller
 	// believes the book will be re-read and it never will be.
@@ -57,7 +57,7 @@ func TestForceRescanAudiobook_FlagsTheBook(t *testing.T) {
 	}
 }
 
-// The load-bearing guard. A swallowed MarkNeedsRescan error is indistinguishable
+// The load-bearing guard. A swallowed ForceBookRescan error is indistinguishable
 // from success at the call site: the caller is told the book is queued and it
 // simply never gets re-read. Mutation-tested by replacing the error branch with
 // a fallthrough to RespondWithOK -- this test then fails, the happy-path test
@@ -65,13 +65,13 @@ func TestForceRescanAudiobook_FlagsTheBook(t *testing.T) {
 func TestForceRescanAudiobook_StoreErrorIsNotSwallowed(t *testing.T) {
 	h, d := newHandler(t)
 	d.store.EXPECT().GetBookByID("b1").Return(&database.Book{ID: "b1"}, nil)
-	d.store.EXPECT().MarkNeedsRescan("b1").Return(errString("pebble write failed"))
+	d.store.EXPECT().ForceBookRescan("b1").Return(errString("pebble write failed"))
 
 	c, w := newCtx("POST", "/audiobooks/b1/force-rescan", nil, p("id", "b1"))
 	h.ForceRescanAudiobook(c)
 
 	if w.Code == http.StatusOK {
-		t.Fatal("a failed MarkNeedsRescan returned 200: the caller is told the " +
+		t.Fatal("a failed ForceBookRescan returned 200: the caller is told the " +
 			"book is queued for a rescan that will never happen")
 	}
 	if w.Code != http.StatusInternalServerError {
@@ -79,7 +79,7 @@ func TestForceRescanAudiobook_StoreErrorIsNotSwallowed(t *testing.T) {
 	}
 }
 
-// A missing book must not be flagged -- MarkNeedsRescan has no expectation here,
+// A missing book must not be flagged -- ForceBookRescan has no expectation here,
 // so the strict mock fails the test if the handler calls it anyway.
 func TestForceRescanAudiobook_NotFoundDoesNotFlag(t *testing.T) {
 	h, d := newHandler(t)
@@ -95,7 +95,7 @@ func TestForceRescanAudiobook_NotFoundDoesNotFlag(t *testing.T) {
 
 // The scan's dirty-folder scope drops a folder outside every import path, the
 // library root and the iTunes root, so a flag on a book there is never acted
-// on. The handler must say so instead of answering 200: MarkNeedsRescan has no
+// on. The handler must say so instead of answering 200: ForceBookRescan has no
 // expectation, so the strict mock fails the test if it is called anyway.
 func TestForceRescanAudiobook_OutsideScanScopeIsRefusedAndNotFlagged(t *testing.T) {
 	h, d := newHandler(t)
@@ -120,7 +120,7 @@ func TestForceRescanAudiobook_InScopeIsFlagged(t *testing.T) {
 	h, d := newHandler(t)
 	h.SetDirtyFolderScope(func(string) (bool, error) { return true, nil })
 	d.store.EXPECT().GetBookByID("b1").Return(&database.Book{ID: "b1", FilePath: "/library/Gotham/Hush/hush.m4b"}, nil)
-	d.store.EXPECT().MarkNeedsRescan("b1").Return(nil)
+	d.store.EXPECT().ForceBookRescan("b1").Return(nil)
 
 	c, w := newCtx("POST", "/audiobooks/b1/force-rescan", nil, p("id", "b1"))
 	h.ForceRescanAudiobook(c)
@@ -188,7 +188,7 @@ func TestForceRescanAudiobook_UsesTheScansOwnScope(t *testing.T) {
 			h.SetDirtyFolderScope(ss.DirtyFolderInScope)
 			d.store.EXPECT().GetBookByID("b1").Return(&database.Book{ID: "b1", FilePath: filepath.Join(tc.dir, "Hush", "hush.m4b")}, nil)
 			if tc.wantCode == http.StatusOK {
-				d.store.EXPECT().MarkNeedsRescan("b1").Return(nil)
+				d.store.EXPECT().ForceBookRescan("b1").Return(nil)
 			} else {
 				d.store.EXPECT().GetBookFiles("b1").Return(nil, nil)
 			}
@@ -217,7 +217,7 @@ func TestForceRescanAudiobook_StaleFilePathWithInScopeBookFileIsFlagged(t *testi
 		{ID: "f2", BookID: "b1", FilePath: ""},
 		{ID: "f3", BookID: "b1", FilePath: "/library/Gotham/Hush/part2.m4b"},
 	}, nil)
-	d.store.EXPECT().MarkNeedsRescan("b1").Return(nil)
+	d.store.EXPECT().ForceBookRescan("b1").Return(nil)
 
 	c, w := newCtx("POST", "/audiobooks/b1/force-rescan", nil, p("id", "b1"))
 	h.ForceRescanAudiobook(c)
@@ -252,7 +252,7 @@ func TestForceRescanAudiobook_InScopeRecordedPathReadsNoFileRows(t *testing.T) {
 	h, d := newHandler(t)
 	h.SetDirtyFolderScope(func(string) (bool, error) { return true, nil })
 	d.store.EXPECT().GetBookByID("b1").Return(&database.Book{ID: "b1", FilePath: "/library/Gotham/Hush/hush.m4b"}, nil)
-	d.store.EXPECT().MarkNeedsRescan("b1").Return(nil)
+	d.store.EXPECT().ForceBookRescan("b1").Return(nil)
 
 	c, w := newCtx("POST", "/audiobooks/b1/force-rescan", nil, p("id", "b1"))
 	h.ForceRescanAudiobook(c)

@@ -135,16 +135,21 @@ func (ss *ScanService) PerformFastScan(ctx context.Context, req *ScanRequest, lo
 		return out, err
 	}
 	origin := rootOrigin(roots, req.FolderPath, false)
+	// A scan of one named folder stays in it (see withScanSetup). The flagged
+	// books are read before the cache: ForceBookRescan flags a book's files and
+	// then the book, so the files of a book seen here are flagged in the cache.
+	var flags *rescanFlags
+	var dirty []string
+	if !full && !origin.explicit {
+		if flags, dirty, err = ss.loadRescanFlags(ctx); err != nil {
+			return out, err
+		}
+	}
 	cache, err := ss.db.GetScanCacheMapContext(ctx)
 	if err != nil {
 		return out, err
 	}
-	// A scan of one named folder stays in it (see withScanSetup).
 	if !full && !origin.explicit {
-		dirty, err := ss.db.GetDirtyBookFoldersContext(ctx)
-		if err != nil {
-			return out, err
-		}
 		defer ss.reportSkippedDirty(origin, log)
 		if len(dirty) > 0 {
 			roots = ss.mergeDirtyFolders(roots, dirty, origin, log)
@@ -249,6 +254,7 @@ func (ss *ScanService) PerformFastScan(ctx context.Context, req *ScanRequest, lo
 			switch file.Reason {
 			case "":
 				out.KnownUnchanged++
+				flags.foundUnchanged(file.Path)
 				continue
 			case "new":
 				out.New++
@@ -273,6 +279,9 @@ func (ss *ScanService) PerformFastScan(ctx context.Context, req *ScanRequest, lo
 		if checkpoint != nil {
 			checkpoint(i)
 		}
+	}
+	if err := flags.clearSettled(ctx, log); err != nil {
+		return out, err
 	}
 	slices.Sort(out.IDs)
 	out.PendingFolders = len(out.IDs)

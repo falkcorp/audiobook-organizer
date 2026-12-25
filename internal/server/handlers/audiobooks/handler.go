@@ -1472,7 +1472,7 @@ const CodeOutsideScanScope = "OUTSIDE_SCAN_SCOPE"
 // ForceRescanAudiobook flags one book for a full re-read by the next scan.
 // POST /audiobooks/:id/force-rescan.
 //
-// This sets NeedsRescan, which classifySkipFile treats as "never skip" (it is
+// This sets NeedsRescan on the book and its files, which classifySkipFile treats as "never skip" (it is
 // checked before the rescan-age gate, so a forced rescan is never deferred), and
 // GetDirtyBookFolders then pulls the book's own folder into the
 // next scan, provided that directory is under an enabled import path, the
@@ -1532,7 +1532,7 @@ func (h *Handler) ForceRescanAudiobook(c *gin.Context) {
 			return
 		}
 	}
-	if markErr := store.MarkNeedsRescan(id); markErr != nil {
+	if markErr := store.ForceBookRescan(id); markErr != nil {
 		// Never swallow this. A silent failure here looks identical to success
 		// from the caller's side and the book would simply never be re-read.
 		httputil.InternalError(c, "failed to flag audiobook for rescan", markErr)
