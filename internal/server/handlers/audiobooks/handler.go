@@ -1474,7 +1474,7 @@ const CodeOutsideScanScope = "OUTSIDE_SCAN_SCOPE"
 //
 // This sets NeedsRescan, which classifySkipFile treats as "never skip" (it is
 // checked before the rescan-age gate, so a forced rescan is never deferred), and
-// GetDirtyBookFolders then pulls the book's immediate parent directory into the
+// GetDirtyBookFolders then pulls the book's own folder into the
 // next scan, provided that directory is under an enabled import path, the
 // library root or the iTunes media root. Unchanged siblings in that directory
 // are still skipped, so the cost is one directory walk plus this one book.
@@ -1555,7 +1555,7 @@ func (h *Handler) ForceRescanAudiobook(c *gin.Context) {
 // scope: the common case costs no extra read. This is a single-book route, so
 // the one GetBookFiles read is not an N+1.
 func (h *Handler) scanReachesBook(store AudiobooksStore, book *database.Book) (bool, error) {
-	inScope, err := h.dirtyFolderInScope(filepath.Dir(book.FilePath))
+	inScope, err := h.dirtyFolderInScope(database.RecordedPathFolder(book.FilePath))
 	if err != nil || inScope {
 		return inScope, err
 	}
