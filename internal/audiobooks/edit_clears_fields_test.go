@@ -133,8 +133,8 @@ func TestUpdateAudiobook_NullSeriesIDClearsTheSeries(t *testing.T) {
 }
 
 // The web editor clears a series by sending series_name "" at top level AND
-// an override {"value": "", "locked": true} for the dirty field. That path
-// records the override row itself; the column diff must not add a second.
+// an override {"value": "", "locked": true} for the dirty field. The one row
+// is the column diff's: the override row would not know the lost series name.
 func TestUpdateAudiobook_EditorSeriesClearRecordsOneRow(t *testing.T) {
 	store, book, _ := seriesFixture(t)
 
@@ -146,11 +146,11 @@ func TestUpdateAudiobook_EditorSeriesClearRecordsOneRow(t *testing.T) {
 		})
 	require.NoError(t, err)
 	requireSeriesGone(t, store, got)
-	// The override bookkeeping records the clear under the lock key
-	// (series_name, "override"/"user_edit") and suppresses the column row.
 	h := historyByField(t, store, book.ID)
-	require.Len(t, h[database.FieldKeySeriesName], 1, "override row: %+v", h)
-	require.Empty(t, h[database.HistoryFieldSeries], "series recorded twice: %+v", h)
+	require.Empty(t, h[database.FieldKeySeriesName], "series recorded twice: %+v", h)
+	require.Len(t, h[database.HistoryFieldSeries], 1, "series history: %+v", h)
+	require.Equal(t, database.ChangeTypeManual, h[database.HistoryFieldSeries][0].ChangeType)
+	require.Equal(t, `"Redshirts"`, *h[database.HistoryFieldSeries][0].PreviousValue)
 	st := fieldStates(t, store, book.ID)
 	require.True(t, st[database.FieldKeySeriesName].OverrideLocked)
 	require.False(t, st[database.FieldKeySeriesPosition].OverrideLocked, "series_position locked by the clear")
@@ -2004,4 +2004,32 @@ func requireDeletedSeriesIDRefused(t *testing.T) {
 	row, gerr := store.GetBookByID(book.ID)
 	require.NoError(t, gerr)
 	require.NotNil(t, row.SeriesID, "a refused edit leaves the book's series alone")
+}
+
+// The history row of an emptied field holds the value the book had, whichever
+// way the request spells the clear, and blank fields the editor sends along
+// record nothing. The write-back reads that row as the proof that the old
+// value may leave the files (metafetch clearedByHand).
+func TestUpdateAudiobook_ClearRecordsTheLostValue(t *testing.T) {
+	for name, payload := range map[string]map[string]any{
+		"top level": {"narrator": "", "publisher": ""},
+		"override":  {"publisher": "", "overrides": map[string]any{"narrator": map[string]any{"value": "", "locked": true}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			store, _, _ := seriesFixture(t)
+			book, err := store.CreateBook(&database.Book{Title: "Carol", FilePath: "/library/carol.m4b", Format: "m4b",
+				Narrator: new("read by narrator")})
+			require.NoError(t, err)
+			_, err = audiobooks.NewAudiobookUpdateService(store).UpdateAudiobook(context.Background(), book.ID, payload)
+			require.NoError(t, err)
+
+			h := historyByField(t, store, book.ID)
+			require.Len(t, h, 1, "%+v", h)
+			require.Len(t, h["narrator"], 1)
+			require.Equal(t, database.ChangeTypeManual, h["narrator"][0].ChangeType)
+			require.Equal(t, `"read by narrator"`, *h["narrator"][0].PreviousValue)
+			require.Equal(t, `""`, *h["narrator"][0].NewValue)
+			require.True(t, fieldStates(t, store, book.ID)[database.FieldKeyNarrator].OverrideLocked)
+		})
+	}
 }
