@@ -80,6 +80,12 @@ type bookGetter interface {
 	GetBookByID(string) (*database.Book, error)
 }
 
+// chapterCarrier is organizer's own unexported interface, matched by method set.
+type chapterCarrier interface {
+	GetChaptersForBook(string) ([]database.Chapter, error)
+	SaveChaptersForBook(string, []database.Chapter) error
+}
+
 // capabilities is every optional capability the code the wrapper's store reaches
 // resolves. TestEveryCapabilityTheConsumersResolveIsClassified fails on a
 // resolution site that is in none of the rows.
@@ -95,6 +101,11 @@ var capabilities = []capability{
 	// gated apply skips it and the explicit backfill does it instead.
 	{name: "database.BookModifierPreservingUpdatedAt", class: hiddenWrite, has: has[database.BookModifierPreservingUpdatedAt],
 		sinks: []string{"AsCapability[database.BookModifierPreservingUpdatedAt]"}},
+	// organize copying the source's chapters onto the library copy it creates.
+	// ensureLibraryCopy reaches it: a copy a gated run makes gets no chapters
+	// (organize logs it), and chapters-backfill reads them from the file.
+	{name: "organizer chapter carrier", class: hiddenWrite, has: has[chapterCarrier],
+		sinks: []string{"AsCapability[chapterCarrier]"}},
 
 	{name: "authorcredit alias lookup", class: forwardedRead, has: has[authorcredit.AliasFinder],
 		sinks: []string{"AsCapability[AliasFinder]"}, methods: []string{"FindAuthorByAlias"}},
