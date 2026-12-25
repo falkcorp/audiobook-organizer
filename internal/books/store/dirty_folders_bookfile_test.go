@@ -71,3 +71,20 @@ func TestGetDirtyBookFolders_LeavesOutTrashedBooks(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"/library/Live"}, dirs)
 }
+
+// A book named by its folder lists that folder, not the folder's parent, which
+// can be a whole library root.
+func TestGetDirtyBookFolders_FolderBookListsItsOwnFolder(t *testing.T) {
+	s := newScanCacheStore(t)
+
+	book, err := s.CreateBook(&Book{Title: "Hush Vol. 1", FilePath: "/library/Hush Vol. 1"})
+	require.NoError(t, err)
+	for _, name := range []string{"01.mp3", "02.mp3"} {
+		require.NoError(t, s.CreateBookFile(&BookFile{BookID: book.ID, FilePath: "/library/Hush Vol. 1/" + name}))
+	}
+	require.NoError(t, s.MarkNeedsRescan(book.ID))
+
+	dirs, err := s.GetDirtyBookFolders()
+	require.NoError(t, err)
+	assert.Equal(t, []string{"/library/Hush Vol. 1"}, dirs)
+}

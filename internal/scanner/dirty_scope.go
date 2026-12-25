@@ -165,6 +165,16 @@ func (s *dirtyFolderScope) classify(dir string) scopeVerdict {
 	return scopeOutsideRoot
 }
 
+// holdsRoot reports whether dir is a root or has one below it.
+func (s *dirtyFolderScope) holdsRoot(dir string) bool {
+	for _, r := range s.roots {
+		if pathutil.IsWithin(r.spelled, dir) || pathutil.IsWithin(r.resolved, dir) {
+			return true
+		}
+	}
+	return false
+}
+
 // contains reports whether dir is in scope (classify == scopeIn).
 func (s *dirtyFolderScope) contains(dir string) bool { return s.classify(dir) == scopeIn }
 
@@ -250,7 +260,9 @@ func (ss *ScanService) config() *config.Config {
 
 // mergeDirtyFolders appends to foldersToScan every dirty folder that is in
 // scope and not already listed, and logs how many were dropped, by reason, with
-// a sample. It returns the extended list.
+// a sample. It returns the extended list. A folder that holds a configured root
+// is marked in origin.directOnly, so one book lying loose in a root does not
+// walk the whole of it.
 func (ss *ScanService) mergeDirtyFolders(foldersToScan, dirtyFolders []string, origin scanRootOrigin, log logger.Logger) []string {
 	scope := newDirtyFolderScope(ss.dirtyScopeRoots(log), log.Warn)
 	kept, dropped := scope.partition(dirtyFolders)
@@ -284,8 +296,8 @@ func (ss *ScanService) mergeDirtyFolders(foldersToScan, dirtyFolders []string, o
 	probes.SetLimit(min(8, runtime.NumCPU()))
 	for i, dir := range candidates {
 		probes.Go(func() error {
-			_, err := os.Stat(dir)
-			missing[i] = os.IsNotExist(err)
+			fi, err := os.Stat(dir)
+			missing[i] = os.IsNotExist(err) || err == nil && !fi.IsDir()
 			return nil
 		})
 	}
@@ -295,6 +307,9 @@ func (ss *ScanService) mergeDirtyFolders(foldersToScan, dirtyFolders []string, o
 		if missing[i] {
 			origin.skipped.Add(1)
 			continue
+		}
+		if scope.holdsRoot(dir) {
+			origin.directOnly[filepath.Clean(dir)] = struct{}{}
 		}
 		foldersToScan = append(foldersToScan, dir)
 		added++

@@ -17,6 +17,8 @@ import (
 
 	"github.com/cockroachdb/pebble/v2"
 	"golang.org/x/sync/errgroup"
+
+	"github.com/falkcorp/audiobook-organizer/internal/audioext"
 )
 
 // GetScanCacheMap returns a map of file_path -> ScanCacheEntry built from
@@ -518,8 +520,8 @@ func (p *PebbleStore) MarkNeedsRescan(bookID string) error {
 }
 
 // GetDirtyBookFolders returns a deduplicated list of the folders of all books
-// that have NeedsRescan = true and are not in the trash: the parent of the book's recorded FilePath and
-// the parent of each of its live book_file rows.
+// that have NeedsRescan = true and are not in the trash: the folder of the book's recorded FilePath
+// (RecordedPathFolder) and the parent of each of its live book_file rows.
 //
 // The book_file rows are in the list because book.file_path goes stale (a book
 // moved or re-pointed keeps its old path on the row while its files live
@@ -528,6 +530,17 @@ func (p *PebbleStore) MarkNeedsRescan(bookID string) error {
 // list it always had.
 func (p *PebbleStore) GetDirtyBookFolders() ([]string, error) {
 	return p.GetDirtyBookFoldersContext(context.Background())
+}
+
+// RecordedPathFolder is the folder to walk for a book's recorded path: the
+// path's parent for a book named by a file, the path itself for a book named by
+// its folder. A folder book's parent is the author's folder or a whole library
+// root, so listing that walked every other book in it for one flagged book.
+func RecordedPathFolder(filePath string) string {
+	if audioext.DefaultSet().MatchPath(filePath) {
+		return filepath.Dir(filePath)
+	}
+	return filepath.Clean(filePath)
 }
 
 // GetDirtyBookFoldersContext is GetDirtyBookFolders with cancellation (every
@@ -540,11 +553,7 @@ func (p *PebbleStore) GetDirtyBookFolders() ([]string, error) {
 func (p *PebbleStore) GetDirtyBookFoldersContext(ctx context.Context) ([]string, error) {
 	seen := make(map[string]struct{})
 	var dirs []string
-	add := func(filePath string) {
-		if filePath == "" {
-			return
-		}
-		dir := filepath.Dir(filePath)
+	add := func(dir string) {
 		if _, ok := seen[dir]; !ok {
 			seen[dir] = struct{}{}
 			dirs = append(dirs, dir)
@@ -570,7 +579,9 @@ func (p *PebbleStore) GetDirtyBookFoldersContext(ctx context.Context) ([]string,
 		if !derefBool(book.NeedsRescan) || book.IsSoftDeleted() {
 			return nil
 		}
-		add(book.FilePath)
+		if book.FilePath != "" {
+			add(RecordedPathFolder(book.FilePath))
+		}
 		dirtyIDs = append(dirtyIDs, rowID)
 		return nil
 	}); err != nil {
@@ -587,7 +598,9 @@ func (p *PebbleStore) GetDirtyBookFoldersContext(ctx context.Context) ([]string,
 			return nil, err
 		}
 		for _, f := range files {
-			add(f.FilePath)
+			if f.FilePath != "" {
+				add(filepath.Dir(f.FilePath))
+			}
 		}
 	}
 	return dirs, nil

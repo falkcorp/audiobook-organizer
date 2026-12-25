@@ -613,6 +613,16 @@ type scanRootOrigin struct {
 	explicit bool
 	pending  bool
 	roots    map[string]struct{}
+	// directOnly holds the dirty folders that are a configured root or hold
+	// one. A flagged book lies loose in such a folder, and only the files
+	// directly in it are walked: the rest of the root is not that book's.
+	directOnly map[string]struct{}
+}
+
+// walksDirectOnly reports whether only the files directly in path are walked.
+func (o scanRootOrigin) walksDirectOnly(path string) bool {
+	_, ok := o.directOnly[filepath.Clean(path)]
+	return ok
 }
 
 type scanRootOriginKey struct{}
@@ -660,6 +670,7 @@ func scanModeLead(ctx context.Context) string {
 func rootOrigin(paths []string, explicit *string, pending bool) scanRootOrigin {
 	origin := scanRootOrigin{skipped: new(atomic.Int64), explicit: explicit != nil && *explicit != "", pending: pending}
 	if !pending {
+		origin.directOnly = map[string]struct{}{}
 		origin.roots = make(map[string]struct{}, len(paths))
 		for _, path := range paths {
 			origin.roots[filepath.Clean(path)] = struct{}{}
@@ -747,7 +758,11 @@ func (ss *ScanService) scanFolder(ctx context.Context, folderIdx int, folderPath
 	if workers < 1 {
 		workers = 4
 	}
-	books, err := ScanDirectoryParallel(ctx, folderPath, workers, progress.subStep(log.With("scanner"), folderLabel))
+	walkCtx := ctx
+	if origin.walksDirectOnly(folderPath) {
+		walkCtx = context.WithValue(ctx, pendingDirectOnly{}, true)
+	}
+	books, err := ScanDirectoryParallel(walkCtx, folderPath, workers, progress.subStep(log.With("scanner"), folderLabel))
 	if err != nil {
 		return fmt.Errorf("failed to scan folder: %w", err)
 	}
