@@ -4,6 +4,7 @@
 package maintenance
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -11,6 +12,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -34,6 +36,9 @@ const (
 	// size, because the folder is not this book's alone (or already right).
 	bfsClassFolder = "folder_and_size"
 	bfsClassSize   = "size_only"
+	// bfsClassCheck: the files may not be the parts of one book (bfsDoubt), so
+	// their sum may be wrong too. Graded for review.
+	bfsClassCheck = "check_files"
 )
 
 // bookFolderSizeFixer repairs books of several files that a rescan left with
@@ -53,6 +58,11 @@ const (
 // subfolder, no file of another book, no other book at that path. Otherwise a
 // book beside others would claim the folder, so only its size is set.
 //
+// WHICH NEED A LOOK. A book whose stored size is one file's may hold that whole
+// book twice, and then the sum is the wrong number: on 2026-12-25 about 100 of
+// 4,885 rows were such books, and 560 had files that are missing or have no
+// length. bfsDoubt puts those in their own class, graded for review.
+//
 // Apply writes the path (journaled, undoable) and then has the store recompute
 // size and duration from the rows. No file is moved, read or renamed.
 //
@@ -69,7 +79,8 @@ func (f *bookFolderSizeFixer) Title() string { return "Fix books showing one fil
 func (f *bookFolderSizeFixer) Description() string {
 	return "A rescan used to give a book made of several files the path and size of its first file. This lists " +
 		"those books. Apply points each one at its folder again, unless the folder also holds something else, and " +
-		"recalculates its size and length from its files. It moves and changes no files. Run the trial first."
+		"recalculates its size and length from its files. Books whose files may be copies, or are missing or have no " +
+		"length, are listed apart as check_files. It moves and changes no files. Run the trial first."
 }
 
 // Meta implements repairs.Fixer.
@@ -219,10 +230,65 @@ func bfsRow(store OpsStore, id, title string) (repairs.Row, error) {
 	if why != "" {
 		r.Evidence = append(r.Evidence, "the path stays: "+why)
 	}
+	if doubt := bfsDoubt(counted); doubt != "" {
+		r.Class, r.Risk = bfsClassCheck, repairs.RiskReview
+		r.Evidence = append(r.Evidence, "check the files first: "+doubt)
+	}
 	r.Detail = d
 	r.Fingerprint = bfsFingerprint(r, strings.Join([]string{d.oldPath, d.newPath,
 		strconv.FormatInt(d.oldSize, 10), strconv.FormatInt(total, 10), strconv.Itoa(len(files))}, "\n"))
 	return r, nil
+}
+
+// bfsDoubt says why the counted files may not be the parts of one book, or "".
+// It is a hint for the reader, not proof: parts cut to one length look like
+// copies when their tracks have no numbers.
+func bfsDoubt(files []database.BookFile) string {
+	type part struct {
+		track, disc, sec int
+		size             int64
+	}
+	parts := make([]part, 0, len(files))
+	var missing, noLength, sum, longest int
+	formats := map[string]bool{}
+	for i := range files {
+		sec, known := files[i].DurationSec()
+		if files[i].Missing {
+			missing++
+		} else if !known || sec <= 0 {
+			noLength++
+		}
+		formats[strings.ToLower(filepath.Ext(files[i].FilePath))] = true
+		sum, longest = sum+sec, max(longest, sec)
+		parts = append(parts, part{files[i].TrackNumber, files[i].DiscNumber, sec, files[i].FileSize})
+	}
+	near := func(a, b int64) bool { return max(a, b)-min(a, b) <= max(a, b)/100 }
+	switch {
+	case missing > 0:
+		return fmt.Sprintf("%d of them are missing", missing)
+	case noLength > 0:
+		return fmt.Sprintf("%d of them have no length", noLength)
+	case len(formats) > 1:
+		return "they are of different formats"
+	case len(parts) == 2 && (near(int64(parts[0].sec), int64(parts[1].sec)) || near(parts[0].size, parts[1].size)):
+		return "the two are alike, so one may be a copy"
+	case len(parts) > 2 && longest*5 >= (sum-longest)*4 && longest*4 <= (sum-longest)*5:
+		return "one is as long as all the others together, so it may be the whole book"
+	}
+	slices.SortFunc(parts, func(a, b part) int {
+		return cmp.Or(cmp.Compare(a.disc, b.disc), cmp.Compare(a.track, b.track), cmp.Compare(a.sec, b.sec))
+	})
+	twins := 0
+	for i := 1; i < len(parts); i++ {
+		a, b := parts[i-1], parts[i]
+		if a.disc == b.disc && a.track == b.track && b.sec-a.sec <= 1 {
+			twins++
+		}
+	}
+	if len(parts) > 2 && twins*3 >= len(parts) {
+		return "many of them come twice"
+	}
+	return ""
 }
 
 // bfsFolder is the folder the book's path should be, or "" and why it stays.
