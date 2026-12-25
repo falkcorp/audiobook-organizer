@@ -21,6 +21,9 @@ const junkAuthorSrcGiven = "given"
 // junkAuthorSkipAuthorMoved: the book is not credited to the author the person saw.
 const junkAuthorSkipAuthorMoved = "skipped_author_changed"
 
+// junkAuthorSkipSameAuthors: the book already has exactly the given list.
+const junkAuthorSkipSameAuthors = "skipped_same_authors"
+
 // givenAuthor is one author change a person chose: the book is credited to From
 // (usually its reader, or a publisher) and To, an existing author, wrote it.
 // The rules that guess whether From is a person and who the author is do not
@@ -33,7 +36,10 @@ const junkAuthorSkipAuthorMoved = "skipped_author_changed"
 // combined "A, B" beside A, a wrong main author beside the right credits).
 // Reader credits stay. CreateMissing, with Authors only, lets a name without a
 // record get one; without it a misspelt name is held, never created. From may
-// be left out with Authors: the row is for a book that has no author.
+// be left out with Authors: the row is for a book that has no author. From may
+// also be one of several Authors: that author is right and stays, and the list
+// adds the co-authors the book lacks or puts them in order. A book that already
+// has exactly the list is skipped.
 //
 // Confirmed says the wanted names are authors although a book or series is
 // called the same ("Shirtaloon"). They must have a record already.
@@ -80,8 +86,8 @@ func checkGivenAuthors(given []givenAuthor) error {
 		seen[g.BookID] = true
 		for j, name := range g.Authors {
 			name = strings.TrimSpace(name)
-			if name == "" || name == g.From || slices.Contains(g.Authors[:j], name) {
-				return fmt.Errorf("%s: book %s: authors[%d] %q is empty, listed twice or the name to replace", junkAuthorFixerID, g.BookID, j, name)
+			if name == "" || (name == g.From && len(g.Authors) == 1) || slices.Contains(g.Authors[:j], name) {
+				return fmt.Errorf("%s: book %s: authors[%d] %q is empty, listed twice or the only author and already named", junkAuthorFixerID, g.BookID, j, name)
 			}
 			g.Authors[j] = name
 		}
@@ -121,7 +127,7 @@ func evaluateGivenAuthor(store OpsStore, idx *junkAuthorIndex, g givenAuthor) (r
 	to := strings.Join(wanted, "; ")
 	d := &junkAuthorBookDecision{Book: database.BookCore{ID: g.BookID}, Author: database.Author{Name: g.From},
 		Decision: junkAuthorDecRelink, Source: junkAuthorSrcGiven, SoleAuthor: g.SoleAuthor,
-		Confirmed: g.Confirmed}
+		Confirmed: g.Confirmed, KeepsAuthor: g.From != "" && slices.Contains(g.Authors, g.From)}
 	row := func(skip, why string) (repairs.Row, error) {
 		d.Skip, d.SkipReason = skip, why
 		r := junkAuthorRow(d)
@@ -129,6 +135,9 @@ func evaluateGivenAuthor(store OpsStore, idx *junkAuthorIndex, g givenAuthor) (r
 		r.Reason = fmt.Sprintf("author given by a person: %q, not %q", to, g.From)
 		if g.From == "" {
 			r.Reason = fmt.Sprintf("author given by a person: %q; the book has none", to)
+		}
+		if d.KeepsAuthor {
+			r.Reason = fmt.Sprintf("author list given by a person: %q; %q stays", to, g.From)
 		}
 		for _, k := range []string{"class", "rule", "strength"} {
 			delete(r.Current, k)
@@ -209,11 +218,18 @@ func evaluateGivenAuthor(store OpsStore, idx *junkAuthorIndex, g givenAuthor) (r
 		if t.ID == 0 {
 			creates = append(creates, name)
 		}
+		if name == g.From {
+			t = d.Author // the record the book has, should two share the name
+		}
 		targets = append(targets, t)
 	}
 	d.Target = targets[0]
 	if len(g.Authors) > 0 {
 		d.Targets = targets
+		if len(creates) == 0 && b.AuthorID != nil && *b.AuthorID == targets[0].ID &&
+			sameCreditList(d.Credits, replaceAuthors(d.Credits, b.ID, targets)) {
+			return row(junkAuthorSkipSameAuthors, "the book already has exactly these authors")
+		}
 	}
 	r, err := row("", "")
 	if len(g.Authors) > 0 {
