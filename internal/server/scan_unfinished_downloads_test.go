@@ -193,6 +193,7 @@ func TestDelugeUnfinishedDownloads_HostileTorrentNamesCannotSuppressAScan(t *tes
 	prevExts := config.Snapshot().SupportedExtensions
 	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.SupportedExtensions = prevExts }) })
 	config.SetForTest(func(c *config.Config) { c.SupportedExtensions = []string{".mp3"} })
+	scanner.SetStore(nil) // an earlier test's server leaves its closed store behind
 	books, err := scanner.ScanDirectoryParallel(context.Background(), base, 2, logger.New("test"))
 	require.NoError(t, err)
 	found := false
