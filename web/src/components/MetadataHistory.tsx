@@ -43,6 +43,7 @@ const FIELD_LABELS: Record<string, string> = {
   isbn10: 'ISBN-10',
   isbn13: 'ISBN-13',
   narrator: 'Narrator',
+  series: 'Series',
   series_name: 'Series',
   series_position: 'Series Position',
   description: 'Description',

@@ -1010,6 +1010,13 @@ func (svc *AudiobookService) updateAudiobook(ctx context.Context, id string, req
 	if len(pendingHistory) > 0 {
 		mss := newMetadataStateSvc(svc.store)
 		for _, r := range pendingHistory {
+			// An emptied column gets the "manual" row below instead: that row
+			// holds the value the book had, which this one does not know, and
+			// it is what tells a clear from a blank nobody typed
+			// (metafetch clearedByHand).
+			if columnCleared(pre, updatedBook, r.field) {
+				continue
+			}
 			old := stateBefore[r.field].OverrideValue
 			if fmt.Sprintf("%v", old) == fmt.Sprintf("%v", r.new) {
 				continue
@@ -1069,6 +1076,24 @@ func (svc *AudiobookService) updateAudiobook(ctx context.Context, id string, req
 	}
 
 	return updatedBook, nil
+}
+
+// columnCleared reports whether the edit from before to after emptied the
+// column behind a lock-vocabulary field, i.e. whether the column diff records
+// the clear with the value that was lost.
+func columnCleared(before, after *database.Book, field string) bool {
+	if before == nil || after == nil {
+		return false
+	}
+	if field == database.FieldKeySeriesName {
+		return before.SeriesID != nil && after.SeriesID == nil
+	}
+	old, err := database.RenderBookField(before, field)
+	if err != nil || old == "" {
+		return false
+	}
+	now, err := database.RenderBookField(after, field)
+	return err == nil && now == ""
 }
 
 // editedNarrators is a narrator edit's cast, resolved before the commit.
