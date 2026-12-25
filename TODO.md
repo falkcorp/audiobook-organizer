@@ -12,6 +12,24 @@ into one of the curated sections below, is a normal direct edit.
 
 <!-- todo-insert-here -->
 
+- [ ] **LATE-FILES-RENUMBER** When the *first* disc arrives after the second was organized, the
+      names planned for it are already taken in the library copy, so `addLateFiles`
+      (`internal/organizer/late_files.go`) holds the files back with a warning. Rename the copy's
+      own files in the same step instead. Books that were already partial before this fix (late
+      files older than 72 hours) need a reviewed repair, not this automatic one.
+
+- [ ] **Stored M4B tag names lose their "©".** MP4 atoms start with the byte 0xA9 (`\xa9ART`), which is not valid UTF-8, so the JSON of `BookFile.RawTags` holds U+FFFD + `ART`. `authorevidence.artistKey` repairs that on read; `junkAuthorArtistTagKeys` and the narrator keys in `junk_author_fixer.go`, the artist keys in `author_strip_merge_relink.go` and `fragAlbumTagKeys` do not, so those rules ignore the artist, narrator and album tags of every M4B file. Fix it once in `NewFileTags` and on decode (`internal/books/store/file_tags.go`), then preview the junk-author repair again, because it gains evidence.
+
+- [ ] **WRITEBACK-INFERRED-SERIES** A book's series number (or series) is not written to its files when the reader already infers the same value from the title, album or comment: `filterTagsAgainst` compares with `metadata.Metadata`, which does not say whether `SERIES_INDEX`/`SERIES` is really in the file. Seen on prod 2026-12-25 with _The Lost Destroyer_: number 3 in the app, no `SERIES_INDEX` in its 50 files. Compare those two keys with the raw tags (`metadata.ReadRawTags`). Check first how many files a full write-back would then rewrite.
+
+- [ ] **Keep chapters on library copies made by a gated metadata run.** `resolve-production-authors` and `auto-match-transcribed` run the fetch service over `metafetchgate.Store`, which hides `SaveChaptersForBook`. When such a run makes a library copy of a book in a protected path (`ensureLibraryCopy`), organize logs a warning and the copy gets no chapters until `chapters-backfill` runs. Give the wrapper a gated `SaveChaptersForBook` with its row in `writer.MetafetchApplyRows`, and forward `GetChaptersForBook`.
+
+- [ ] Undo of an author merge, an author-to-narrator reclassify and a merge author carry restores the displayed author from the author link. Record the stored copy with `undo.NewCreditsSnapshot`, as the Repairs author fixers do, so a book whose displayed name differed from its link gets that name back.
+
+- [ ] Fill empty text fields in merges: `reconcile.MergeBookMetadata` and
+  `dedup_books` copy a reader, cover and other text only when the target is nil, so
+  a book holding "" (left by undos before 2026-12-25) never gets the value.
+
 - [ ] **RETIRE-HEAD-JOB-SYSTEM** Owner: approve or amend the plan to remove HEAD's job
       system (`docs/plans/2026-12-retire-head-job-system.md`, HANDOFF row 24) and
       answer its questions Q1-Q7. Q1 asks whether it replaces SDK plan steps 3-4. Q3
