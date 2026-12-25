@@ -166,10 +166,8 @@ func TestAutoFilledStatusFixer_ApplyWritesOnlyTheStatusAndIsUndoable(t *testing.
 	require.NoError(t, err)
 	undone, err := l.st.GetBookByID(l.plain)
 	require.NoError(t, err)
-	// The undo engine empties a *string to a pointer to "" (RestoreRenderedBookField
-	// says why), which says nothing exactly as nil does (MetadataRuledNothing).
-	require.NotNil(t, undone.MetadataReviewStatus)
-	assert.Empty(t, *undone.MetadataReviewStatus, "restored to no status")
+	require.Nil(t, before.MetadataReviewStatus)
+	assert.Nil(t, undone.MetadataReviewStatus, "restored to no status, as it was before")
 	assert.True(t, database.MetadataRuledNothing(undone.MetadataReviewStatus))
 	_, err = svc.UndoLastApply(l.pending)
 	require.NoError(t, err)
