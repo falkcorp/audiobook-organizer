@@ -1896,6 +1896,10 @@ func t6g2RestoreSubtests(t *testing.T) {
 		if got := f.writer.got(); !slices.Equal(got, []string{"SaveChaptersForBook:bat-3:2"}) {
 			t.Errorf("writes = %v, want only the book after the saved watermark", got)
 		}
+		// The run's own log names the book, so the fill can be undone from it.
+		if !slices.Contains(h.notes, "saved 2 chapters: bat-3") {
+			t.Errorf("run log = %q, want a line naming bat-3", h.notes)
+		}
 		raw, ok := h.CheckpointJSON("")
 		if !ok {
 			t.Fatal("no checkpoint written")

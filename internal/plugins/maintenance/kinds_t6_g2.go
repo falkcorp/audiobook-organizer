@@ -266,6 +266,10 @@ type t6g2Env struct {
 	// Summary sets what the finished run did, shown under it in the
 	// operations list (tasks.Progress.Summary). Nil off the native shell.
 	Summary func(msg string)
+	// Note appends a line to the run's own stored log, where the run page and
+	// the API show it. Log reaches only the server's log. Nil off the native
+	// shell. Use record for a line someone needs to find by run later.
+	Note func(msg string)
 	// Touch stamps the run's liveness without reporting progress.
 	Touch      func()
 	Checkpoint func(state any) error
@@ -363,6 +367,14 @@ func (e t6g2Env) summary(msg string) {
 	}
 }
 
+// record writes a line to the server's log and to the run's own stored log.
+func (e t6g2Env) record(level slog.Level, msg string) {
+	e.Log(level, msg)
+	if e.Note != nil {
+		e.Note(msg)
+	}
+}
+
 // countingProgress is e.Progress that also keeps the highest done count it
 // was handed, for the run's closing summary.
 func (e t6g2Env) countingProgress() (func(done, total int, msg string), func() int) {
@@ -409,6 +421,7 @@ func t6g2NativeEnvOf(rc *tasks.RC, deps t6g2Deps, par tasks.Parallelism, writes 
 			rc.Progress().Update(int64(done), t, msg)
 		},
 		Summary:    rc.SuccessSummary,
+		Note:       rc.Progress().Note,
 		Touch:      rc.Progress().Tick,
 		Checkpoint: rc.Checkpoint,
 		Continue:   tasks.ErrContinueInPlace,
