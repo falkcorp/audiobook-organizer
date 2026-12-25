@@ -43,13 +43,14 @@ func fakeFFmpeg(t *testing.T, body string) {
 }
 
 // fakeFFmpegOnly puts an ffmpeg first on PATH that runs body with $out set to
-// the output path (ffmpeg's last argument).
+// the output path (ffmpeg's last argument). The rest of PATH stays, because the
+// audio check needs the real ffprobe, wherever it is installed.
 func fakeFFmpegOnly(t *testing.T, body string) {
 	t.Helper()
 	bin := t.TempDir()
 	script := "#!/bin/sh\nfor out; do :; done\n" + body + "\n"
 	require.NoError(t, os.WriteFile(filepath.Join(bin, "ffmpeg"), []byte(script), 0o755))
-	t.Setenv("PATH", bin+":/bin:/usr/bin")
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
 func runTranscode(t *testing.T, id, bookPath string, files ...string) (string, error) {

@@ -680,8 +680,9 @@ def plan_calls(units: list[Unit], go_args: list[str]) -> list[Call]:
 # estimates the 10 s default, and core's own split lands with the two core
 # shards (F4-08 PR B, 2026-11-28).
 #
-# Where it fails: only on a pull_request run (and locally, with no
-# GITHUB_EVENT_NAME). A weight goes stale because of a pull request's code, so
+# Where it fails: only on a pull_request run (and locally, with no CI event).
+# Woodpecker names its event in CI_PIPELINE_EVENT: the nightly race run (cron)
+# runs on Macs, whose times these GitHub weights do not describe. A weight goes stale because of a pull request's code, so
 # that run is where it must bite; on a push to main, in the merge queue or on a
 # schedule a timing estimate must never turn the run red by itself, because
 # auto-revert acts on a red push run. There it is a warning annotation.
@@ -693,8 +694,9 @@ _DRIFT_FAILS_ON = frozenset({"pull_request", ""})
 
 def drift_fails() -> bool:
     """True when the drift guard fails the shard: a pull_request run, or a
-    local run with no GITHUB_EVENT_NAME."""
-    return os.environ.get("GITHUB_EVENT_NAME", "") in _DRIFT_FAILS_ON
+    local run with no CI event."""
+    event = os.environ.get("GITHUB_EVENT_NAME") or os.environ.get("CI_PIPELINE_EVENT", "")
+    return event in _DRIFT_FAILS_ON
 
 
 _OK_LINE = re.compile(r"^ok\s+(\S+)\s+([0-9.]+)s\b")

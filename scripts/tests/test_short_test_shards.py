@@ -695,6 +695,7 @@ class DriftGuardTest(unittest.TestCase):
     B = sts.Package(f"{MOD}/b", "b", True)
     CORE = sts.Package("example.com/core/k", "core/k", True, module=sts.CORE_DIR)
     event = "pull_request"
+    woodpecker_event = ""
 
     def run_with(self, units: list[sts.Unit], stdout: str) -> tuple[int, str, str]:
         def fake_run(cmd: list[str], **kwargs: object) -> mock.Mock:
@@ -709,7 +710,12 @@ class DriftGuardTest(unittest.TestCase):
             summary = os.path.join(d, "summary.md")
             stack.enter_context(
                 mock.patch.dict(
-                    os.environ, {"GITHUB_STEP_SUMMARY": summary, "GITHUB_EVENT_NAME": self.event}
+                    os.environ,
+                    {
+                        "GITHUB_STEP_SUMMARY": summary,
+                        "GITHUB_EVENT_NAME": self.event,
+                        "CI_PIPELINE_EVENT": self.woodpecker_event,
+                    },
                 )
             )
             stack.enter_context(mock.patch.object(sts.subprocess, "run", fake_run))
@@ -800,6 +806,14 @@ class DriftGuardTest(unittest.TestCase):
                 self.assertEqual(rc, want_rc, out)
                 self.assertIn(f"::{level}::a took 300s", out)
                 self.assertIn("**drift**", summary)
+
+    def test_the_woodpecker_race_run_warns_on_drift(self) -> None:
+        # Its Macs took 737 s for a 243 s weight (2026-12-25) and failed the run.
+        self.event = ""
+        self.woodpecker_event = "cron"
+        rc, out, _ = self.run_with([sts.Unit(self.A, 0, (), 100.0)], f"ok  \t{MOD}/a\t300.0s\n")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("::warning::a took 300s", out)
 
     def test_contention_needs_enough_packages_and_never_tightens(self) -> None:
         self.assertEqual(sts.contention([("a", 100.0, 251.0), ("b", 100.0, 120.0)]), 1.0)
