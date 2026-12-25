@@ -87,12 +87,13 @@ func newApplyBatchID() string {
 // incomplete (markApplyIncomplete) and ErrApplyHistoryIncomplete returned, so
 // UndoLastApply refuses it instead of undoing part of it or an older apply.
 func (mfs *Service) RecordApplyHistory(before, after *database.Book, credits *AuthorCredits, source string) (string, error) {
-	return mfs.recordApplyHistory(before, after, credits, source, "")
+	return mfs.recordApplyHistory(before, after, credits, nil, source, "")
 }
 
 // recordApplyHistory is RecordApplyHistory with the batch id fixed by the
-// caller (ApplyOptions.BatchID); "" draws a fresh one.
-func (mfs *Service) recordApplyHistory(before, after *database.Book, credits *AuthorCredits, source, fixedBatch string) (string, error) {
+// caller (ApplyOptions.BatchID); "" draws a fresh one. narrators is the
+// book_narrators join around the write (nil when not read).
+func (mfs *Service) recordApplyHistory(before, after *database.Book, credits *AuthorCredits, narrators *narratorCredits, source, fixedBatch string) (string, error) {
 	if before == nil || after == nil {
 		return "", nil
 	}
@@ -113,7 +114,7 @@ func (mfs *Service) recordApplyHistory(before, after *database.Book, credits *Au
 		return "", nil
 	}
 	batchID := batchOr()
-	if err := mfs.recordRows(before, after, changed, credits, source, batchID, "fetched"); err != nil {
+	if err := mfs.recordRows(before, after, changed, credits, narrators, source, batchID, "fetched"); err != nil {
 		mfs.markApplyIncomplete(after.ID, batchID, source)
 		return batchID, err
 	}
@@ -141,15 +142,15 @@ func changedForHistory(before, after *database.Book, credits *AuthorCredits) ([]
 // recordFieldRows records one history row of changeType per field that differs
 // between before and after. An error means at least one row is missing; the
 // caller decides what that costs.
-func (mfs *Service) recordFieldRows(before, after *database.Book, credits *AuthorCredits, source, batchID, changeType string) error {
+func (mfs *Service) recordFieldRows(before, after *database.Book, credits *AuthorCredits, narrators *narratorCredits, source, batchID, changeType string) error {
 	changed, err := changedForHistory(before, after, credits)
 	if err != nil {
 		return err
 	}
-	return mfs.recordRows(before, after, changed, credits, source, batchID, changeType)
+	return mfs.recordRows(before, after, changed, credits, narrators, source, batchID, changeType)
 }
 
-func (mfs *Service) recordRows(before, after *database.Book, changed []string, credits *AuthorCredits, source, batchID, changeType string) error {
+func (mfs *Service) recordRows(before, after *database.Book, changed []string, credits *AuthorCredits, narrators *narratorCredits, source, batchID, changeType string) error {
 	verb := "Applied"
 	if changeType == database.ChangeTypeApplyMerge {
 		verb = "Merge set"
@@ -195,6 +196,9 @@ func (mfs *Service) recordRows(before, after *database.Book, changed []string, c
 		default:
 			oldVal, _ = database.RenderBookField(before, jsonName)
 			newVal, _ = database.RenderBookField(after, jsonName)
+			if jsonName == historyFieldNarrator {
+				rec.PreviousRef, rec.NewRef = narrators.refs()
+			}
 		}
 		oldJSON, newJSON := jsonEncodeString(oldVal), jsonEncodeString(newVal)
 		rec.PreviousValue, rec.NewValue = &oldJSON, &newJSON
@@ -538,6 +542,10 @@ type UndoApplyResult struct {
 	// book_authors join changed since the apply (or was not recorded), so the
 	// join was left as it is.
 	AuthorCreditsLeft bool `json:"author_credits_left,omitempty"`
+	// NarratorCreditsLeft is set when narrator was reverted but its
+	// book_narrators credits were left: they changed since the apply, or the
+	// apply did not record them.
+	NarratorCreditsLeft bool `json:"narrator_credits_left,omitempty"`
 	// RevertedTo is the history row's pre-change value that UndoFieldChange
 	// put back, or found already back. Nil when nothing was restored.
 	RevertedTo *string `json:"reverted_to,omitempty"`
@@ -690,6 +698,7 @@ func (mfs *Service) undoRows(bookID, batchID, source, undoSource string, rows, h
 	res := &UndoApplyResult{BatchID: batchID, Source: source}
 	rows = mfs.dropUnrevertableAuthorRows(bookID, rows, res)
 	var restoredLocked []string
+	narratorsBefore, narratorsKnown := mfs.readNarratorCredits(bookID)
 	updated, err := mfs.db.ModifyBook(bookID, func(row *database.Book) error {
 		res.Reverted, res.ChangedSince, res.AlreadyRestored = nil, nil, nil
 		res.Failed = slices.Clone(res.authorRefused)
@@ -755,6 +764,12 @@ func (mfs *Service) undoRows(bookID, batchID, source, undoSource string, rows, h
 			continue
 		}
 		mfs.undoAuthorCredits(bookID, &rows[i], history, res)
+	}
+	for i := range rows {
+		if rows[i].Field == historyFieldNarrator &&
+			(slices.Contains(res.Reverted, historyFieldNarrator) || slices.Contains(res.AlreadyRestored, historyFieldNarrator)) {
+			mfs.undoNarratorCredits(bookID, &rows[i], narratorsBefore, narratorsKnown, res)
+		}
 	}
 
 	now := time.Now()
@@ -1072,6 +1087,7 @@ func (mfs *Service) UndoFieldChange(bookID, field string) (*UndoApplyResult, err
 	// A position is put back only into the series it was numbered in: the
 	// series row of the same batch names it.
 	env := undoEnv{seriesExists: mfs.seriesExists, pair: batchSeriesRow(sameBatch(history, latest))}
+	narratorsBefore, narratorsKnown := mfs.readNarratorCredits(bookID)
 	updated, err := mfs.db.ModifyBook(bookID, func(row *database.Book) error {
 		beforeUndo := *row
 		restored, lockErr := database.ApplyRespectingLocks(mfs.db, row, func(b *database.Book) {
@@ -1110,6 +1126,9 @@ func (mfs *Service) UndoFieldChange(bookID, field string) (*UndoApplyResult, err
 			// An add-only apply leaves author_id alone; its credits still go.
 			mfs.undoAuthorCredits(bookID, &rows[0], history, res)
 		}
+		if field == historyFieldNarrator {
+			mfs.undoNarratorCredits(bookID, &rows[0], narratorsBefore, narratorsKnown, res)
+		}
 		return res, nil
 	case outcome != undoReverted:
 		res.Failed = []string{field}
@@ -1120,6 +1139,9 @@ func (mfs *Service) UndoFieldChange(bookID, field string) (*UndoApplyResult, err
 	res.RevertedTo = rows[0].PreviousValue
 	if field == historyFieldAuthor {
 		mfs.undoAuthorCredits(bookID, &rows[0], history, res)
+	}
+	if field == historyFieldNarrator {
+		mfs.undoNarratorCredits(bookID, &rows[0], narratorsBefore, narratorsKnown, res)
 	}
 	if err := mfs.db.RecordMetadataChange(&database.MetadataChangeRecord{
 		BookID:        bookID,
@@ -1177,6 +1199,7 @@ func (mfs *Service) commitApplyUnderStripe(id string, before, book *database.Boo
 		}
 	}()
 	var mergedFields []string
+	narratorsBefore, narratorsKnown := mfs.readNarratorCredits(id)
 	updated, err := func() (*database.Book, error) {
 		if underStripe != nil {
 			defer database.LockMetadataState(id)()
@@ -1222,7 +1245,7 @@ func (mfs *Service) commitApplyUnderStripe(id string, before, book *database.Boo
 		mfs.markApplyIncomplete(id, incomplete, source)
 		return updated, fmt.Errorf("%w: %v", ErrApplyHistoryIncomplete, snapErr)
 	}
-	if _, herr := mfs.recordApplyHistory(before, written, credits, source, batchID); herr != nil {
+	if _, herr := mfs.recordApplyHistory(before, written, credits, mfs.narratorCreditsAfter(id, narratorsBefore, narratorsKnown), source, batchID); herr != nil {
 		return updated, herr
 	}
 	return updated, nil
