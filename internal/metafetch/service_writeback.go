@@ -973,6 +973,12 @@ func (mfs *Service) writeBackForBookTallied(ctx context.Context, id string, segm
 		year = *originalBook.PrintYear
 	}
 
+	// The fields a person emptied: their old values are removed from the files.
+	cleared, err := mfs.clearedTagKeys(originalID, originalBook, narratorStr)
+	if err != nil {
+		return 0, fmt.Errorf("write-back for book %s: %w", book.ID, err)
+	}
+
 	opConfig := fileops.OperationConfig{VerifyChecksums: true}
 
 	// --- Collect active book files ---
@@ -1089,6 +1095,7 @@ func (mfs *Service) writeBackForBookTallied(ctx context.Context, id string, segm
 				tagMap = filterTagsAgainst(bf.FilePath, cur, tagMap)
 			}
 			// curErr != nil keeps the historical safe fallback: write everything.
+			tagMap = withClearedTags(bf.FilePath, tagMap, cleared)
 			if len(tagMap) == 0 {
 				if !mfs.isProtectedPath(bf.FilePath) {
 					matchedN.Add(1)
@@ -1155,7 +1162,7 @@ func (mfs *Service) writeBackForBookTallied(ctx context.Context, id string, segm
 						skippedN.Add(1)
 						return
 					}
-					fm := FilterUnchangedTags(f, fullTagMap)
+					fm := withClearedTags(f, FilterUnchangedTags(f, fullTagMap), cleared)
 					if len(fm) == 0 {
 						matchedN.Add(1)
 						slog.Debug("write-back all tags match, skipping", "value", f)
@@ -1179,7 +1186,7 @@ func (mfs *Service) writeBackForBookTallied(ctx context.Context, id string, segm
 				})
 			} else {
 				pt.AddFiles(1)
-				fm := FilterUnchangedTags(target, fullTagMap)
+				fm := withClearedTags(target, FilterUnchangedTags(target, fullTagMap), cleared)
 				if len(fm) == 0 {
 					matchedN.Add(1)
 					slog.Debug("write-back all tags match, skipping", "path", target)
