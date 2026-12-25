@@ -242,7 +242,7 @@ func bfsRow(store OpsStore, id, title string) (repairs.Row, error) {
 
 // bfsDoubt says why the counted files may not be the parts of one book, or "".
 // It is a hint for the reader, not proof: parts cut to one length look like
-// copies when their tracks have no numbers.
+// copies. The cut-offs were set on the 4,885 rows of 2026-12-25.
 func bfsDoubt(files []database.BookFile) string {
 	type part struct {
 		track, disc, sec int
@@ -262,7 +262,7 @@ func bfsDoubt(files []database.BookFile) string {
 		sum, longest = sum+sec, max(longest, sec)
 		parts = append(parts, part{files[i].TrackNumber, files[i].DiscNumber, sec, files[i].FileSize})
 	}
-	near := func(a, b int64) bool { return max(a, b)-min(a, b) <= max(a, b)/100 }
+	apart := func(a, b int64) int64 { return max(a, b) - min(a, b) }
 	switch {
 	case missing > 0:
 		return fmt.Sprintf("%d of them are missing", missing)
@@ -270,22 +270,34 @@ func bfsDoubt(files []database.BookFile) string {
 		return fmt.Sprintf("%d of them have no length", noLength)
 	case len(formats) > 1:
 		return "they are of different formats"
-	case len(parts) == 2 && (near(int64(parts[0].sec), int64(parts[1].sec)) || near(parts[0].size, parts[1].size)):
+	case len(parts) == 2 && (apart(int64(parts[0].sec), int64(parts[1].sec)) <= 30 ||
+		apart(parts[0].size, parts[1].size) <= parts[0].size/2000):
 		return "the two are alike, so one may be a copy"
-	case len(parts) > 2 && longest*5 >= (sum-longest)*4 && longest*4 <= (sum-longest)*5:
-		return "one is as long as all the others together, so it may be the whole book"
+	// A short main file far longer than the rest is a book with its credits.
+	case len(parts) > 2 && longest*5 >= (sum-longest)*4 && (longest*4 <= (sum-longest)*5 || longest >= 5*3600):
+		return "one is about as long as all the others together, or longer, so it may be the whole book"
+	}
+	bySec := slices.SortedFunc(slices.Values(parts), func(a, b part) int { return cmp.Compare(a.sec, b.sec) })
+	for i := 1; i < len(bySec); i++ {
+		a, b := bySec[i-1], bySec[i]
+		if a.sec >= 4*3600 && b.sec-a.sec <= 1 && apart(a.size, b.size) <= b.size/100 {
+			return "two long ones are alike, so one may be a copy"
+		}
 	}
 	slices.SortFunc(parts, func(a, b part) int {
 		return cmp.Or(cmp.Compare(a.disc, b.disc), cmp.Compare(a.track, b.track), cmp.Compare(a.sec, b.sec))
 	})
-	twins := 0
+	numbers, twins := 1, 0
 	for i := 1; i < len(parts); i++ {
 		a, b := parts[i-1], parts[i]
-		if a.disc == b.disc && a.track == b.track && b.sec-a.sec <= 1 {
+		if a.disc != b.disc || a.track != b.track {
+			numbers++
+		} else if b.sec-a.sec <= 1 {
 			twins++
 		}
 	}
-	if len(parts) > 2 && twins*3 >= len(parts) {
+	// Files that share one track number are not numbered at all.
+	if len(parts) > 2 && numbers*2 >= len(parts) && twins*3 >= len(parts) {
 		return "many of them come twice"
 	}
 	return ""
