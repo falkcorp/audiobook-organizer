@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -165,5 +166,32 @@ func TestProbeChapters_JSONShape(t *testing.T) {
 	}
 	if parsed.Chapters[0].EndTime != "1386.057000" {
 		t.Errorf("EndTime = %q, want %q", parsed.Chapters[0].EndTime, "1386.057000")
+	}
+}
+
+// Marks without a length are dropped and the sound ones around them stay.
+func TestParseFFprobeChapters_DropsMarksWithoutLength(t *testing.T) {
+	got, err := parseFFprobeChapters([]byte(`{"chapters":[
+		{"id":0,"start_time":"0.000000","end_time":"0.000000","tags":{"title":"Opening"}},
+		{"id":1,"start_time":"0.000000","end_time":"44.5","tags":{"title":"One"}},
+		{"id":2,"start_time":"44.5","end_time":"44.522","tags":{"title":"Short"}},
+		{"id":3,"start_time":"44.522","end_time":"44.522","tags":{"title":"Two"}},
+		{"id":4,"start_time":"44.522","end_time":"90","tags":{"title":"Two"}},
+		{"id":5,"start_time":"319316777534.045410","end_time":"319316777534.045410"}]}`), "batman.m4b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Chapter{
+		{ID: 0, StartSec: 0, EndSec: 44.5, Title: "One"},
+		{ID: 1, StartSec: 44.5, EndSec: 44.522, Title: "Short"},
+		{ID: 2, StartSec: 44.522, EndSec: 90, Title: "Two"},
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("chapters = %+v, want %+v", got, want)
+	}
+
+	got, err = parseFFprobeChapters([]byte(`{"chapters":[{"id":0,"start_time":"5","end_time":"5"}]}`), "batman.m4b")
+	if err != nil || got != nil {
+		t.Errorf("only empty marks = %+v, %v, want no chapters and no error", got, err)
 	}
 }

@@ -47,6 +47,10 @@ type ffprobeChapter struct {
 // tags.title; if absent, it is left as the empty string and callers decide a
 // fallback (see SynthesizeChapters for the multi-file fallback-to-filename
 // case this mirrors in real ABS).
+//
+// A mark that ends where it starts, or before, is left out (see
+// parseFFprobeChapters), so a stored list never holds a chapter nobody can
+// play.
 func ProbeChapters(ctx context.Context, ffprobePath, filePath string) ([]Chapter, error) {
 	bin := ffprobePath
 	if bin == "" {
@@ -64,16 +68,22 @@ func ProbeChapters(ctx context.Context, ffprobePath, filePath string) ([]Chapter
 		return nil, fmt.Errorf("ffprobe chapters %s: %w: %s", filePath, err, stderr.String())
 	}
 
+	return parseFFprobeChapters(stdout.Bytes(), filePath)
+}
+
+// parseFFprobeChapters turns ffprobe's JSON into chapters and drops every mark
+// without a length. Files in the wild carry them as an empty double of the next
+// chapter, or as a junk last mark far past the end of the audio (one book has
+// one at 319,316,777,534 s in a 26-hour file). The chapters around such a mark
+// are sound, so the rest of the list is kept and its IDs close the gap.
+func parseFFprobeChapters(out []byte, filePath string) ([]Chapter, error) {
 	var parsed ffprobeChaptersOutput
-	if err := json.Unmarshal(stdout.Bytes(), &parsed); err != nil {
+	if err := json.Unmarshal(out, &parsed); err != nil {
 		return nil, fmt.Errorf("ffprobe chapters parse %s: %w", filePath, err)
 	}
 
-	if len(parsed.Chapters) == 0 {
-		return nil, nil
-	}
-
-	chapters := make([]Chapter, len(parsed.Chapters))
+	var chapters []Chapter
+	dropped := 0
 	for i, c := range parsed.Chapters {
 		start, err := strconv.ParseFloat(c.StartTime, 64)
 		if err != nil {
@@ -83,12 +93,16 @@ func ProbeChapters(ctx context.Context, ffprobePath, filePath string) ([]Chapter
 		if err != nil {
 			return nil, fmt.Errorf("ffprobe chapters %s: chapter %d end_time %q: %w", filePath, i, c.EndTime, err)
 		}
-		chapters[i] = Chapter{
-			ID:       c.ID,
+		if end <= start {
+			dropped++
+			continue
+		}
+		chapters = append(chapters, Chapter{
+			ID:       c.ID - dropped,
 			StartSec: start,
 			EndSec:   end,
 			Title:    c.Tags.Title,
-		}
+		})
 	}
 	return chapters, nil
 }
