@@ -156,3 +156,33 @@ func TestUndoLastApply_UnrecordedNarratorCreditsAreReported(t *testing.T) {
 	require.Equal(t, []string{name}, creditedNarrators(t, svc, book.ID))
 	require.True(t, res.NarratorCreditsLeft)
 }
+
+// A field that had no value goes back to no value, not to "". Merges fill a
+// reader or a cover only when the field is nil (reconcile.MergeBookMetadata),
+// so "" would keep the book from ever getting one from its other copy.
+func TestUndoLastApply_RestoresNoValueAsNil(t *testing.T) {
+	store, svc, book := narratorUndoFixture(t, "")
+	before, err := store.GetBookByID(book.ID)
+	require.NoError(t, err)
+	require.Nil(t, before.Narrator)
+	require.Nil(t, before.MetadataSource)
+	require.Nil(t, before.MetadataReviewStatus)
+	require.Nil(t, before.CoverURL)
+	_, err = svc.ApplyMetadataCandidate(book.ID, MetadataCandidate{Title: book.Title, Narrator: "John Reader",
+		Publisher: "Harbor Audio", Description: "A quiet place.", CoverURL: "https://covers.example/quiet.jpg", Source: "audible"}, nil)
+	require.NoError(t, err)
+
+	_, err = svc.UndoLastApply(book.ID)
+	require.NoError(t, err)
+	after, err := store.GetBookByID(book.ID)
+	require.NoError(t, err)
+	require.Nil(t, after.Narrator)
+	require.Nil(t, after.Publisher)
+	require.Nil(t, after.CoverURL)
+	require.Nil(t, after.MetadataSource)
+	require.Nil(t, after.MetadataReviewStatus)
+	// The store reads a nil description as "not loaded" and would keep the
+	// applied one, so this one is emptied instead.
+	require.NotNil(t, after.Description)
+	require.Empty(t, *after.Description)
+}
