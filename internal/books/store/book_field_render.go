@@ -123,7 +123,7 @@ func renderValue(f reflect.Value) (string, error) {
 
 // RestoreRenderedBookField sets the Book field named by its JSON name from a
 // rendered value. "" restores the empty state (nil for a pointer but
-// description and version_notes, the zero value otherwise). A value that does not parse as the field's type is an
+// the four text fields the store guards, the zero value otherwise). A value that does not parse as the field's type is an
 // error and the book is left untouched.
 func RestoreRenderedBookField(b *Book, jsonName, rendered string) error {
 	f, err := bookFieldByJSON(b, jsonName)
@@ -131,7 +131,8 @@ func RestoreRenderedBookField(b *Book, jsonName, rendered string) error {
 		return err
 	}
 	if rendered == "" {
-		// Description and VersionNotes are emptied to a pointer to "", not nil:
+		// Description, VersionNotes and the two signature texts (BookSigV1 and
+		// its mask) are emptied to a pointer to "", not nil:
 		// updateBookLockedMode reads a nil there as "stripped by the memdb
 		// projection" and puts the stored value back, so nil cannot clear
 		// them. "" renders the same as nil, so the compare-and-set still holds.
@@ -142,7 +143,8 @@ func RestoreRenderedBookField(b *Book, jsonName, rendered string) error {
 		// (GetBooksByMetadataSourceHash) reads any non-nil merged_into_book_id
 		// as merged, so an un-merged book holding "" would never be found as a
 		// duplicate again.
-		if jsonName == "description" || jsonName == "version_notes" {
+		switch jsonName {
+		case "description", "version_notes", "book_sig_v1", "book_sig_v1_mask":
 			empty := ""
 			f.Set(reflect.ValueOf(&empty))
 			return nil
