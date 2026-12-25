@@ -654,6 +654,46 @@ func TestCreditsBackfill_OwnerManualAndUserLockHeld(t *testing.T) {
 	}
 }
 
+// A person's author lock does not hold the refresh of a stale author object when
+// the lock names the linked author, as the lock a combine leaves does. A lock
+// that names somebody else, or nobody, and any other author write stay held.
+func TestCreditsBackfill_LockThatNamesTheLinkedAuthorAllowsTheRefresh(t *testing.T) {
+	f := newCBFixture(t)
+	bruce := f.author("Bruce Wayne")
+	selina := f.author("Selina Kyle")
+	stale := func(b *database.Book) {
+		b.AuthorID = new(bruce)
+		b.Author = &database.Author{ID: selina, Name: "Selina Kyle"}
+	}
+	for id, lock := range map[string]*string{
+		"cbl-agrees": new(`"Bruce Wayne"`), "cbl-other": new(`"Selina Kyle"`), "cbl-bare": nil, "cbl-renumber": new(`"Bruce Wayne"`),
+	} {
+		pos := 0
+		if id == "cbl-renumber" {
+			pos = 3 // the credits need a write too, so the lock holds the book
+		}
+		f.book(id, "Batman "+id, stale, ba(id, [2]int{bruce, pos}), nil)
+		if err := f.s.UpsertMetadataFieldState(&database.MetadataFieldState{BookID: id, Field: database.FieldKeyAuthorName, OverrideValue: lock, OverrideLocked: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res, err := f.run(creditsBackfillParams{Apply: true}, 2)
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if got := cbClassIDs(res, cbAuthorSnapshotRefreshed); !slices.Equal(got, []string{"cbl-agrees"}) {
+		t.Fatalf("%s = %v", cbAuthorSnapshotRefreshed, got)
+	}
+	if got := cbClassIDs(res, cbHeldUserLocked); !slices.Equal(got, []string{"cbl-bare", "cbl-other", "cbl-renumber"}) {
+		t.Fatalf("%s = %v", cbHeldUserLocked, got)
+	}
+	for id, want := range map[string]string{"cbl-agrees": "Bruce Wayne", "cbl-other": "Selina Kyle", "cbl-bare": "Selina Kyle", "cbl-renumber": "Selina Kyle"} {
+		if st := f.state(id); st.Author == nil || st.Author.Name != want {
+			t.Fatalf("%s shows %+v, want %s", id, st.Author, want)
+		}
+	}
+}
+
 func TestCreditsBackfill_DryRunWritesNothing(t *testing.T) {
 	f := newCBFixture(t)
 	ids := seedCBCensusFixture(f)

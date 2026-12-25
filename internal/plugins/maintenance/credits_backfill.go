@@ -27,6 +27,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/authorjunk"
 	"github.com/falkcorp/audiobook-organizer/internal/authorname"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/metastate"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
@@ -486,7 +487,8 @@ var creditsBackfillClasses = []cbClassDef{
 	{cbHeldUserLocked, cbKindHeld,
 		"The book's author field carries a user lock and the plan has an author-side write (any of the author " +
 			"write classes: a fill, a prepend, AuthorID from the join, a renumber, a snapshot refresh), whether or not " +
-			"it changes the author the book is filed under. The whole author side is held; the narrator side is " +
+			"it changes the author the book is filed under. One write is not held: a snapshot refresh alone, when the " +
+			"lock names the linked author, because the lock asks for that very name. Otherwise the whole author side is held; the narrator side is " +
 			"planned on its own. A lock a person sets after the plan (checked again right before the write) holds the " +
 			"whole book for this run; a re-run plans it with the lock in place."},
 	{cbHeldNarratorLocked, cbKindHeld,
@@ -3314,9 +3316,46 @@ func (r *cbRun) guard(book *database.Book, plan *cbPlan) (cbGuardDecision, error
 		}
 		userLocked := func(key string) bool { return locks.Locked(key) && !locks.RepairLocked(key) }
 		g.authorLocked = plan.authorWrite && userLocked(database.FieldKeyAuthorName)
+		if g.authorLocked {
+			agrees, err := r.refreshesLockedAuthor(book.ID, plan)
+			if err != nil {
+				return g, fmt.Errorf("read the author lock: %w", err)
+			}
+			g.authorLocked = !agrees
+		}
 		g.narratorLocked = plan.narratorWrite && userLocked(database.FieldKeyNarrator)
 	}
 	return g, nil
+}
+
+// refreshesLockedAuthor reports whether the author side of plan does nothing
+// but bring the stored author object in line with the linked author, and a
+// person's author lock names that very author. Such a write gives the book the
+// name the lock asks for, so the lock does not hold it: a combine locks the
+// author it sets, and until it wrote the object too, its books kept showing the
+// author from before. A lock without a value, or one that names somebody else,
+// says nothing about the linked author and holds as before.
+func (r *cbRun) refreshesLockedAuthor(bookID string, plan *cbPlan) (bool, error) {
+	if plan.snapshot == nil || !plan.snapChanged {
+		return false, nil
+	}
+	for _, class := range []string{cbAuthorFillFromAuthorID, cbAuthorFillFromSnapshot, cbAuthorIDPrepended,
+		cbAuthorIDFromJoin, cbAuthorPositionsRenumbered} {
+		if slices.Contains(plan.writes, class) {
+			return false, nil
+		}
+	}
+	states, err := r.env.store.GetMetadataFieldStates(bookID)
+	if err != nil {
+		return false, err
+	}
+	for _, st := range states {
+		if st.Field == database.FieldKeyAuthorName {
+			name, _ := metastate.Decode(st.OverrideValue).(string)
+			return strings.EqualFold(strings.TrimSpace(name), plan.snapshot.Name), nil
+		}
+	}
+	return false, nil
 }
 
 // holdAll moves every write of the plan to held under class.
@@ -3753,7 +3792,13 @@ func (r *cbRun) lockedSince(bookID string, plan *cbPlan) ([]string, error) {
 	userLocked := func(key string) bool { return locks.Locked(key) && !locks.RepairLocked(key) }
 	var held []string
 	if plan.authorWrite && userLocked(database.FieldKeyAuthorName) {
-		held = append(held, cbHeldUserLocked)
+		agrees, err := r.refreshesLockedAuthor(bookID, plan)
+		if err != nil {
+			return nil, err
+		}
+		if !agrees {
+			held = append(held, cbHeldUserLocked)
+		}
 	}
 	if plan.narratorWrite && userLocked(database.FieldKeyNarrator) {
 		held = append(held, cbHeldNarratorLocked)

@@ -284,12 +284,16 @@ func (f *CombineFillEmpty) Empty() bool {
 
 // CombineOverrideUndo records the survivor's metadata before an override.
 type CombineOverrideUndo struct {
-	Applied        CombineOverride       `json:"applied"`
-	TitleBefore    string                `json:"title_before"`
-	NarratorBefore *string               `json:"narrator_before,omitempty"`
-	AuthorIDBefore *int                  `json:"author_id_before,omitempty"`
-	AuthorsBefore  []database.BookAuthor `json:"authors_before,omitempty"`
-	AuthorIDAfter  *int                  `json:"author_id_after,omitempty"`
+	Applied        CombineOverride `json:"applied"`
+	TitleBefore    string          `json:"title_before"`
+	NarratorBefore *string         `json:"narrator_before,omitempty"`
+	AuthorIDBefore *int            `json:"author_id_before,omitempty"`
+	// AuthorBefore is the author object the book row stored beside
+	// AuthorIDBefore, nil when it stored none. Absent from a journal written
+	// before the field, whose combine left the object alone.
+	AuthorBefore  *database.Author      `json:"author_before,omitempty"`
+	AuthorsBefore []database.BookAuthor `json:"authors_before,omitempty"`
+	AuthorIDAfter *int                  `json:"author_id_after,omitempty"`
 	// AuthorCreated is true when the combine itself created the author row
 	// AuthorIDAfter names (database.MintAuthor reported it minted the row). It
 	// is written in the same journal write as AuthorIDAfter, before the author
@@ -2946,6 +2950,13 @@ func (ms *Service) applyUndo(j *CombineJournal, rp *retirePlans) (*CombineUndoRe
 			}
 			if o.AuthorIDAfter != nil {
 				b.AuthorID = o.AuthorIDBefore
+				// The stored object goes back only while it is the combine's
+				// author: an older combine never wrote it, so it still is the
+				// one from before. Without a recorded object it is cleared,
+				// and readers take the name from AuthorID.
+				if b.Author != nil && b.Author.ID == *o.AuthorIDAfter {
+					b.Author = o.AuthorBefore
+				}
 				changed = true
 			}
 			if !changed {
