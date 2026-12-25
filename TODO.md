@@ -39,8 +39,9 @@ into one of the curated sections below, is a normal direct edit.
   - Renaming or merging an author, narrator or series does not mark its books,
     so their files keep the old name. Marking them rewrites many files at once:
     needs the owner's OK first.
-  - Clearing a field leaves the old value in the file: `BuildFullTagMap` omits
-    empty values.
+  - Clearing only a series number, a year or a genre leaves the old value in
+    the file. The other fields are removed since 2026-12-25
+    (`metafetch/cleared_tags.go`).
   - An undo that only puts author credits back does not mark the book.
 
 - [ ] **SIDE-RECORDS-STORE-METHODS** After iTunes removal (HANDOFF row 19a), delete the five legacy store methods `CreateOperationResult`, `GetOperationResults`, `SaveOperationState`, `GetOperationState`, `DeleteOperationState` (Store interface, mocks, wrappers, `taskResultPrefix`/`taskStatePrefix`) and the unused `store` parameters in `internal/operations/state.go`. Level 5 (18i) retired the families, so on a level-5 store every Set is refused.

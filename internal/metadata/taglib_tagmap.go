@@ -74,7 +74,8 @@ func positiveIntTag(v any) (string, bool) {
 // A field missing from metadata is left out, never blanked: write-back passes
 // only the tags that differ from the file, so a missing album means the file's
 // album is already right. Until 2026-12-22 a series without an album wrote
-// ALBUM="", and changing only a book's series erased its album.
+// ALBUM="", and changing only a book's series erased its album. A property is
+// removed only when RemovePropertiesKey names it.
 func buildWriteTagMap(metadata map[string]any) map[string][]string {
 	tags := make(map[string][]string)
 
@@ -165,6 +166,13 @@ func buildWriteTagMap(metadata map[string]any) map[string][]string {
 		}
 	}
 	tags[TagVersion] = []string{CustomTagVersion}
+
+	// No values: both taglib writers remove such a property.
+	for _, prop := range removedProperties(metadata) {
+		if _, set := tags[prop]; !set {
+			tags[prop] = []string{}
+		}
+	}
 
 	return tags
 }

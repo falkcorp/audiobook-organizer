@@ -461,8 +461,14 @@ func BatchUpdateMetadata(updates []MetadataUpdate, store batchUpdateStore, valid
 // Use WriteMetadataToFileAtomic for that.
 func writeMetadataToFileInPlace(filePath string, metadata map[string]any, config fileops.OperationConfig) (native bool, err error) {
 	if taglibAvailable {
-		if err := writeMetadataWithTaglibInPlace(filePath, metadata, config); err == nil {
+		err := writeMetadataWithTaglibInPlace(filePath, metadata, config)
+		if err == nil {
 			return true, nil
+		}
+		// No CLI writer removes a tag: falling back would report a removal
+		// that did not happen.
+		if len(removedProperties(metadata)) > 0 {
+			return false, err
 		}
 		// Native failed; fall through to the CLI writers, which manage their own
 		// temp files and are safe to run against the caller's temp copy.

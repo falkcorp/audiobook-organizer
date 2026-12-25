@@ -898,6 +898,8 @@ func TestWriteBackMetadataForBook_SingleFile(t *testing.T) {
 	mockStore.On("GetAuthorByID", 42).Return(author, nil)
 	mockStore.On("GetBookNarrators", book.ID).Return([]database.BookNarrator{}, nil)
 	mockStore.On("GetBookFiles", book.ID).Return([]database.BookFile{}, nil)
+	// No field was emptied by hand.
+	mockStore.On("GetMetadataFieldStates", book.ID).Return([]database.MetadataFieldState{{BookID: book.ID, Field: "title"}}, nil)
 	mockStore.On("GetBookFileByPath", book.FilePath).Return((*database.BookFile)(nil), nil)
 	mockStore.On("RecordMetadataChange", mock.AnythingOfType("*store.MetadataChangeRecord")).Return(nil)
 	// isProtectedPath (SERVER-GLOBAL-STORE-AUDIT phase 4) consults
