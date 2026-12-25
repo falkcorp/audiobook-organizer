@@ -3079,6 +3079,7 @@ func (orgSvc *Service) createOrganizedVersion(book *database.Book, landing *Land
 	// demotion (and never before the rollback point: an identity repointed to a
 	// copy that is then deleted would be stranded on a deleted row).
 	orgSvc.followListenerIdentity(book.ID, createdBook.ID, bookFiles, newFiles, log)
+	orgSvc.copyChapters(book.ID, createdBook.ID, len(newFiles) == len(bookFiles), log)
 
 	// Update original book: set version group, mark as non-primary, update state.
 	// `book` here is a page-derived (GetAllBooksCore→ToBook, heavy-field-nil)
