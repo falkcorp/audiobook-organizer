@@ -367,6 +367,11 @@ func planFixerEntries() []planEntry {
 			l := newISLibrary(t)
 			return planCase{st: l.st, fx: newImportStateFixer(&Plugin{deps: fakeDeps{store: l.st}})}
 		}},
+		{id: bookFolderSizeFixerID, build: func(t *testing.T) planCase {
+			l := newBFSLibrary(t)
+			l.book("Hush", 3, true)
+			return planCase{st: l.st, fx: newBookFolderSizeFixer(&Plugin{deps: fakeDeps{store: l.st}})}
+		}},
 		{id: staleMergeMarksFixerID, build: func(t *testing.T) planCase {
 			l := newSMLibrary(t)
 			gone := l.add(smBook{state: "deleted", trashed: true, secs: hcHour})
