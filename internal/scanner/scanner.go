@@ -3328,6 +3328,13 @@ func createBookFiles(bookFilePath string, segmentFiles []string, scanLog logger.
 		// the desync; this is the path that REPAIRS the rows it already made.
 		if recovered := recoverNormalizedBookPath(bookFilePath); recovered != "" {
 			bookFilePathRecoveredCount.Add(1)
+			// The rows exist, as in the rescan branch below: the same check
+			// for files replaced in place.
+			if row, rerr := getStore().GetBookByFilePath(recovered); rerr == nil && row != nil {
+				if files, ferr := getStore().GetBookFiles(row.ID); ferr == nil {
+					refreshReplacedSameBookFiles(files, knownHashes, scanLog)
+				}
+			}
 			return recovered
 		}
 		return ""
@@ -4935,7 +4942,9 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 			// Assigned, not incremented: ModifyBook may run this more than
 			// once, and the run counter below is bumped once per book.
 			heldForTrash = libraryStateHeldForTrash(cur, dbBook)
+			stored := *cur
 			kept = mergeScannedKeepingForeignEdits(cur, dbBook, locks, snap)
+			keepWholeBookFields(cur, &stored, book)
 			if clearSuspicious && isSuspicious(cur.LibraryState) && scannerMayChangeLibraryState(cur) {
 				cur.LibraryState = new(LibraryStateImported)
 			}
@@ -5476,6 +5485,28 @@ func joinRacedRow(racedID, groupID string, primary *bool) (joined bool, heldGrou
 		joined = false
 	}
 	return joined, heldGroup, err
+}
+
+// keepWholeBookFields undoes, on a rescan, what the overlay took from ONE file of
+// a book of several. The walk names such a book by its first file, so the
+// scanned path, size and duration are that file's. The row holds the whole
+// book's: its folder (createBookFiles normalizes the path to it) and the totals
+// RecomputeBookAggregates derives from its file rows. On 2026-12-24 a rescan
+// turned a 56-file book's folder into "file 01" and its 490 MB into 9 MB.
+//
+// The path is kept only while the stored one is a folder above the scanned
+// file: a row at one of its files, or at a place the book left, still follows
+// the scan, and so does a book that shares its folder with others (a group the
+// walk split between its owners included).
+func keepWholeBookFields(cur, stored *database.Book, book *Book) {
+	if len(book.SegmentFiles) < 2 {
+		return
+	}
+	cur.FileSize, cur.Duration = stored.FileSize, stored.Duration
+	shared := book.sharesDirectory || book.handBack.bookID != ""
+	if !shared && stored.FilePath != book.FilePath && pathutil.IsWithin(book.FilePath, stored.FilePath) {
+		cur.FilePath = stored.FilePath
+	}
 }
 
 // applyScannerFields overlays the fields the scanner freshly derives from the
