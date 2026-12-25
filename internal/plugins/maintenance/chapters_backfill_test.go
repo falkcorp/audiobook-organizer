@@ -6,6 +6,7 @@ package maintenance
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -1407,4 +1408,22 @@ func TestChaptersBackfill_Remove_UndoesAFillAndKeepsOtherSets(t *testing.T) {
 	// A restart that dropped Remove would fill the rest of the list instead.
 	rep := chbfRunSpying(t, s, chaptersBackfillParams{Remove: true, BookIDs: named, Apply: true})
 	require.True(t, rep.last(t).Remove)
+}
+
+// A file that can't be read is named in the run's own log: it may be a book
+// that doesn't play.
+func TestChaptersBackfill_NamesUnreadableFilesInTheRunLog(t *testing.T) {
+	f := newT6G2Fakes(t)
+	t6g2ChaptersFixture(t, f, "bat-1")
+	(&chbfProbeSpy{err: errors.New("moov atom not found")}).install(t)
+	h, err := t6g2Seeded(t, f, t6g2KindChaptersBackfill, `{"book_ids":["bat-1"]}`, `{"apply":true,"book_ids":["bat-1"]}`)
+	require.NoError(t, err)
+	require.Condition(t, func() bool {
+		for _, n := range h.notes {
+			if strings.HasPrefix(n, "could not read bat-1: ") && strings.Contains(n, "moov atom not found") {
+				return true
+			}
+		}
+		return false
+	}, "run log = %q", h.notes)
 }

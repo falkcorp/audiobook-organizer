@@ -120,7 +120,7 @@ type chaptersBackfillParams struct {
 	// books instead of reading their files. Only a set that came from the file
 	// itself (chaptersource.Embedded, what this op writes) is deleted, so it can
 	// be filled again; a detected, provider or legacy set stays. Refused without
-	// BookIDs and together with Overwrite. The books a run wrote are in its log.
+	// BookIDs and together with Overwrite. The books a run wrote are in its own log.
 	Remove bool `json:"remove,omitempty"`
 
 	// ResumeFrom is the contiguous-completion watermark a previous attempt
@@ -577,7 +577,7 @@ func runChaptersBackfillCore(ctx context.Context, params chaptersBackfillParams,
 			// run where every probe failed cannot be mistaken for a library
 			// with no markers.
 			c.probeFailed.Add(1)
-			env.Log(slog.LevelWarn, fmt.Sprintf("ProbeChapters(%s): %v", path, perr))
+			env.record(slog.LevelWarn, fmt.Sprintf("could not read %s: %s: %v", id, path, perr))
 			return nil
 		}
 		if len(chs) < minPersistableChapters {
@@ -609,7 +609,7 @@ func runChaptersBackfillCore(ctx context.Context, params chaptersBackfillParams,
 				}
 				if derr := env.Writer.SaveChaptersForBook(id, nil); derr != nil {
 					c.persistFailed.Add(1)
-					env.Log(slog.LevelWarn, fmt.Sprintf("clear chapters(%s): %v", id, derr))
+					env.record(slog.LevelWarn, fmt.Sprintf("clear chapters(%s): %v", id, derr))
 					return nil
 				}
 				c.cleared.Add(1)
@@ -627,7 +627,7 @@ func runChaptersBackfillCore(ctx context.Context, params chaptersBackfillParams,
 			if replacing {
 				c.replaced.Add(1)
 			}
-			env.Log(slog.LevelInfo, fmt.Sprintf("would save %d chapters: %s", len(chs), id))
+			env.record(slog.LevelInfo, fmt.Sprintf("would save %d chapters: %s", len(chs), id))
 			return nil
 		}
 		if params.Limit > 0 && priorPersisted+c.persisted.Load() >= int64(params.Limit) {
@@ -644,11 +644,11 @@ func runChaptersBackfillCore(ctx context.Context, params chaptersBackfillParams,
 		}
 		if serr := env.Writer.SaveChaptersForBook(id, dbChapters); serr != nil {
 			c.persistFailed.Add(1)
-			env.Log(slog.LevelWarn, fmt.Sprintf("SaveChaptersForBook(%s): %v", id, serr))
+			env.record(slog.LevelWarn, fmt.Sprintf("SaveChaptersForBook(%s): %v", id, serr))
 			return nil
 		}
 		c.persisted.Add(1)
-		env.Log(slog.LevelInfo, fmt.Sprintf("saved %d chapters: %s", len(chs), id))
+		env.record(slog.LevelInfo, fmt.Sprintf("saved %d chapters: %s", len(chs), id))
 		if replacing {
 			c.replaced.Add(1)
 		}
@@ -686,16 +686,16 @@ func removeEmbeddedChapters(id string, apply bool, env t6g2Env, c *chaptersBackf
 	}
 	if !apply {
 		c.wouldClear.Add(1)
-		env.Log(slog.LevelInfo, fmt.Sprintf("would remove %d chapters: %s", len(stored), id))
+		env.record(slog.LevelInfo, fmt.Sprintf("would remove %d chapters: %s", len(stored), id))
 		return nil
 	}
 	if err := env.Writer.SaveChaptersForBook(id, nil); err != nil {
 		c.persistFailed.Add(1)
-		env.Log(slog.LevelWarn, fmt.Sprintf("remove chapters(%s): %v", id, err))
+		env.record(slog.LevelWarn, fmt.Sprintf("remove chapters(%s): %v", id, err))
 		return nil
 	}
 	c.cleared.Add(1)
-	env.Log(slog.LevelInfo, fmt.Sprintf("removed %d chapters: %s", len(stored), id))
+	env.record(slog.LevelInfo, fmt.Sprintf("removed %d chapters: %s", len(stored), id))
 	return nil
 }
 
