@@ -45,14 +45,19 @@ func (l *bfsLibrary) book(title string, n int, damaged bool) (id, dir string) {
 	require.NoError(l.t, err)
 	l.files(b.ID, dir, title, n)
 	if damaged {
-		size := bfsSize(1)
-		_, err = l.st.ModifyBook(b.ID, func(cur *database.Book) error {
-			cur.FilePath, cur.FileSize = filepath.Join(dir, title+" 01.mp3"), &size
-			return nil
-		})
-		require.NoError(l.t, err)
+		l.damage(b.ID, dir, title)
 	}
 	return b.ID, dir
+}
+
+func (l *bfsLibrary) damage(id, dir, title string) {
+	l.t.Helper()
+	size := bfsSize(1)
+	_, err := l.st.ModifyBook(id, func(cur *database.Book) error {
+		cur.FilePath, cur.FileSize = filepath.Join(dir, title+" 01.mp3"), &size
+		return nil
+	})
+	require.NoError(l.t, err)
 }
 
 func (l *bfsLibrary) files(bookID, dir, name string, n int) {
@@ -60,8 +65,9 @@ func (l *bfsLibrary) files(bookID, dir, name string, n int) {
 	for i := 1; i <= n; i++ {
 		path := filepath.Join(dir, fmt.Sprintf("%s %02d.mp3", name, i))
 		require.NoError(l.t, os.WriteFile(path, []byte("audio"), 0o600))
+		sec := 600 + 100*i
 		require.NoError(l.t, l.st.CreateBookFile(&database.BookFile{BookID: bookID, FilePath: path,
-			FileSize: bfsSize(i), TrackNumber: i, Format: "mp3", FileHash: fmt.Sprintf("%s-%d", name, i)}))
+			FileSize: bfsSize(i), TrackNumber: i, Duration: &sec, Format: "mp3", FileHash: fmt.Sprintf("%s-%d", name, i)}))
 	}
 }
 
@@ -140,4 +146,48 @@ func TestBookFolderSizeFixer(t *testing.T) {
 
 	_, rows = l.plan(f)
 	require.NotContains(t, rows, damaged, "a repaired book is not listed again")
+}
+
+// A book that holds itself twice also shows one file's size, but its files' sum
+// is no better.
+func TestBookFolderSizeDoubt(t *testing.T) {
+	file := func(name string, track, sec int, size int64) database.BookFile {
+		return database.BookFile{FilePath: "/b/" + name, TrackNumber: track, Duration: &sec, FileSize: size}
+	}
+	gone := file("2.mp3", 2, 900, 900)
+	gone.Missing = true
+	for name, tc := range map[string]struct {
+		files []database.BookFile
+		sure  bool
+	}{
+		"parts":                 {[]database.BookFile{file("1.mp3", 1, 900, 900), file("2.mp3", 2, 700, 700), file("3.mp3", 3, 800, 800)}, true},
+		"parts of equal length": {[]database.BookFile{file("1.mp3", 1, 900, 900), file("2.mp3", 2, 900, 900), file("3.mp3", 3, 900, 900)}, true},
+		"two uneven parts":      {[]database.BookFile{file("1.m4b", 1, 51246, 882), file("2.m4b", 2, 59132, 854)}, true},
+		"credits and the book":  {[]database.BookFile{file("0.mp3", 0, 30, 1), file("1.mp3", 1, 9000, 90), file("2.mp3", 2, 40, 1)}, true},
+		"two copies":            {[]database.BookFile{file("a.m4b", 0, 44413, 3574), file("b.m4b", 0, 44413, 3575)}, false},
+		"two formats":           {[]database.BookFile{file("a.m4b", 1, 9000, 900), file("b.mp3", 2, 5000, 300)}, false},
+		"whole beside parts":    {[]database.BookFile{file("a.mp3", 0, 1600, 160), file("1.mp3", 1, 900, 90), file("2.mp3", 2, 700, 70)}, false},
+		"every track twice": {[]database.BookFile{file("1.mp3", 1, 900, 90), file("2.mp3", 2, 700, 70),
+			file("1b.mp3", 1, 901, 95), file("2b.mp3", 2, 700, 75)}, false},
+		"a missing file": {[]database.BookFile{file("1.mp3", 1, 500, 500), gone}, false},
+		"no length":      {[]database.BookFile{file("1.mp3", 1, 500, 500), {FilePath: "/b/2.mp3", FileSize: 9}}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.Equal(t, tc.sure, bfsDoubt(tc.files) == "", bfsDoubt(tc.files))
+		})
+	}
+}
+
+func TestBookFolderSizeFixer_ListsDoubtfulBooksApart(t *testing.T) {
+	l := newBFSLibrary(t)
+	f := newBookFolderSizeFixer(&Plugin{deps: fakeDeps{store: l.st}})
+	id, dir := l.book("Hush", 3, false)
+	files, err := l.st.GetBookFiles(id)
+	require.NoError(t, err)
+	files[2].Duration = nil
+	require.NoError(t, l.st.UpdateBookFile(files[2].ID, &files[2]))
+	l.damage(id, dir, "Hush") // last: a file update recomputes the book's size
+	_, rows := l.plan(f)
+	require.Equal(t, bfsClassCheck, rows[id].Class)
+	require.Equal(t, repairs.RiskReview, rows[id].Risk)
 }
