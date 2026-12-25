@@ -689,6 +689,12 @@ func (h *Handler) applyAudiobookMetadataImpl(c *gin.Context) {
 		// the rename preflight and the database write. The Search Metadata
 		// dialog sends it so closing the dialog never waits on the apply.
 		Background bool `json:"background"`
+		// BookRowOnly limits the apply to the book row and its credits, which
+		// undo-last-apply takes back whole. A normal apply also titles tracks,
+		// numbers them, tags the book, fetches the cover and may merge another
+		// copy, none of which that undo reverts. It implies write_back false,
+		// and a new cover is not fetched.
+		BookRowOnly bool `json:"book_row_only"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
 		httputil.RespondWithBadRequest(c, "invalid request body")
@@ -718,7 +724,7 @@ func (h *Handler) applyAudiobookMetadataImpl(c *gin.Context) {
 	rename := h.mayOrganize(c)
 	q := QueuedApply{Kind: QueuedApplyCandidate, BookID: id,
 		Candidate: &body.Candidate, Fields: body.Fields, WriteBack: body.WriteBack,
-		OverrideASINConflict: body.OverrideASINConflict, Rename: &rename}
+		OverrideASINConflict: body.OverrideASINConflict, Rename: &rename, BookRowOnly: body.BookRowOnly}
 	if body.Background && h.queuedApply != nil {
 		// No op to hand it to (h.queuedApply nil) falls through to the
 		// synchronous apply: slower for the caller, never lost.
@@ -735,7 +741,7 @@ func (h *Handler) applyAudiobookMetadataImpl(c *gin.Context) {
 	}
 	defer hold.Release()
 
-	resp, err := h.applyCandidateCore(metafetch.WithRename(c.Request.Context(), rename), id, body.Candidate, body.Fields, body.WriteBack, "", body.OverrideASINConflict)
+	resp, err := h.applyCandidateCore(metafetch.WithRename(c.Request.Context(), rename), id, body.Candidate, body.Fields, body.WriteBack, "", body.OverrideASINConflict, body.BookRowOnly)
 	if err != nil {
 		if conflict, ok := errors.AsType[*errASINConflict](err); ok {
 			respondASINConflict(c, conflict)
@@ -764,7 +770,7 @@ func (h *Handler) applyAudiobookMetadataImpl(c *gin.Context) {
 		"book":    h.enrichBook(enrichedBook),
 		"source":  resp.Source,
 	}
-	if metafetch.AutoRenamePolicy() && !rename && (body.WriteBack == nil || *body.WriteBack) {
+	if metafetch.AutoRenamePolicy() && !rename && !body.BookRowOnly && (body.WriteBack == nil || *body.WriteBack) {
 		// The library renames applied files, and this caller may not: the
 		// metadata and tags are written, the files keep their names.
 		out["rename_skipped"] = true

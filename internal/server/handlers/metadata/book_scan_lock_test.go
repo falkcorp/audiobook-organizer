@@ -272,3 +272,35 @@ func TestBatchUpdate_NeverWaitsOrRefusesForAScan(t *testing.T) {
 		t.Fatalf("batch-update waited %s for the scanner", el)
 	}
 }
+
+// book_row_only asks for an apply that undo takes back whole: the book row,
+// its credits and their history, and no file work, whatever write_back says.
+func TestApplyAudiobookMetadata_BookRowOnly(t *testing.T) {
+	want := metafetch.ApplyOptions{AllowRetired: true, BookRowOnly: true, SkipHashElection: true, RequireHistory: true}
+	cand := metafetch.MetadataCandidate{Title: "Quiet Harbor", Narrator: "John Reader", Source: "audible"}
+	t.Run("request", func(t *testing.T) {
+		h, d := newHandler(t)
+		d.store.EXPECT().GetBookByID("b1").Return(&database.Book{ID: "b1"}, nil)
+		d.mfs.EXPECT().ApplyMetadataCandidateWithOptions("b1", mock.Anything, []string{"narrator"}, want).
+			Return(&metafetch.FetchMetadataResponse{Book: &database.Book{ID: "b1"}}, nil)
+		w := doReq(h.ApplyAudiobookMetadata, http.MethodPost, "/audiobooks/b1/apply-metadata",
+			map[string]any{"candidate": cand, "fields": []string{"narrator"}, "write_back": true, "book_row_only": true}, idParam("b1"))
+		if w.Code != http.StatusOK {
+			t.Fatalf("status %d: %s", w.Code, w.Body.String())
+		}
+	})
+	t.Run("queued behind a scan", func(t *testing.T) {
+		h, d := newHandler(t)
+		q := queuedCandidate()
+		q.BookRowOnly = true
+		queued := want
+		queued.BatchID = "apply-queued-own"
+		d.mfs.EXPECT().ApplyEditsSince("b1", int64(42), "apply-queued-own").Return(metafetch.QueuedApplyEdits{}, nil)
+		d.store.EXPECT().GetBookByID("b1").Return(&database.Book{ID: "b1"}, nil)
+		d.mfs.EXPECT().ApplyMetadataCandidateWithOptions("b1", mock.Anything, mock.Anything, queued).
+			Return(&metafetch.FetchMetadataResponse{}, nil)
+		if err := h.RunQueuedApply(context.Background(), q, nil); err != nil {
+			t.Fatalf("RunQueuedApply: %v", err)
+		}
+	})
+}
