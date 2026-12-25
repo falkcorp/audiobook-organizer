@@ -91,9 +91,12 @@ func (e *FolderAlreadyImportedError) Error() string {
 	for i, o := range e.Owners {
 		parts[i] = o.BookID + " (" + o.State + ")"
 	}
-	return fmt.Sprintf("%s: %d file(s) already have book_file rows, held by %s; "+
-		"remove or merge those books first (a soft-deleted or missing owner keeps its row until it is purged)",
-		ErrFolderAlreadyImported, e.Files, strings.Join(parts, ", "))
+	help := "remove or merge those books first (a soft-deleted or missing owner keeps its row until it is purged)"
+	if len(e.Owners) > 0 && !slices.ContainsFunc(e.Owners, func(o FolderOwner) bool { return o.State != "soft_deleted" }) {
+		help = "the files belong to a book in the trash: restore that book, or move new files to a folder of their own and import that"
+	}
+	return fmt.Sprintf("%s: %d file(s) already have book_file rows, held by %s; %s",
+		ErrFolderAlreadyImported, e.Files, strings.Join(parts, ", "), help)
 }
 
 // Is makes errors.Is(err, ErrFolderAlreadyImported) hold for every owner set.

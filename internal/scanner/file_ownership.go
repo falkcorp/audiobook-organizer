@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/chaptersource"
@@ -75,6 +76,18 @@ type ownershipSkip struct {
 	// appends them (appendScannedFilesToOwner) instead of creating a book.
 	AppendTo string
 	Unowned  []string
+	// trashedFiles are the files left alone because only trashed books have
+	// rows on them. newFiles (no row anywhere) and changedFiles (they do not
+	// fit their record, see trashedClaim) are the ones of that group a person
+	// may want to look at: they can be new audio.
+	trashedFiles           int
+	newFiles, changedFiles []string
+}
+
+// plainTrash reports a skip that needs nobody's attention: every file is a
+// trashed book's, as it was recorded.
+func (s *ownershipSkip) plainTrash() bool {
+	return s.trashedFiles > 0 && len(s.newFiles)+len(s.changedFiles) == 0
 }
 
 // fileOwnershipVerdict is checkFileOwnership's answer.
@@ -109,12 +122,16 @@ type fileOwnershipVerdict struct {
 	// ownerPaths, set with regroup, is each owning book's stored FilePath:
 	// the lookup key a book handed back keeps when it is one of its files.
 	ownerPaths map[string]string
+	// trashedFiles, newFiles, changedFiles: see ownershipSkip.
+	trashedFiles           int
+	newFiles, changedFiles []string
 }
 
 // asSkip is the record of the skip this verdict asks for; the caller returns it
 // beside errFileOwnedByOtherBook.
 func (v fileOwnershipVerdict) asSkip(path string) *ownershipSkip {
-	return &ownershipSkip{Path: path, Owners: v.owners, Reason: v.reason, AppendTo: v.appendTo, Unowned: v.unowned}
+	return &ownershipSkip{Path: path, Owners: v.owners, Reason: v.reason, AppendTo: v.appendTo, Unowned: v.unowned,
+		trashedFiles: v.trashedFiles, newFiles: v.newFiles, changedFiles: v.changedFiles}
 }
 
 // scannedFilesOf returns the files a scanned Book would claim: its segment
@@ -164,7 +181,7 @@ type ownerState int
 const (
 	ownerGone        ownerState = iota // dangling row: the book no longer exists
 	ownerLive                          // a live book
-	ownerSoftDeleted                   // soft-deleted (MarkedForDeletion), not yet purged
+	ownerSoftDeleted                   // in the trash (database.IsInTrash), not yet purged
 )
 
 // checkFileOwnership decides whether saveBookToDatabase may treat book as a
@@ -192,6 +209,8 @@ const (
 //     when any scanned file has a LIVE owner (the live book is the claim that
 //     matters; the soft-deleted one is on its way out), and counts otherwise
 //     (so a scan does not resurrect, as a new book, files the user deleted).
+//     When every owner is soft-deleted the scanned book is skipped, whatever
+//     the shape: see trashedOwnersVerdict.
 //  3. Proceed when no file is owned (a genuinely new book) or exactly one book
 //     owns every scanned file and all of its present (non-Missing) rows are
 //     among them -- the rescan of the same book. In both cases the book the
@@ -242,9 +261,26 @@ func checkFileOwnership(book *Book) (fileOwnershipVerdict, error) {
 			return fileOwnershipVerdict{}, fmt.Errorf("retired versions of book %s: %w", atPath.ID, serr)
 		}
 		if !shell {
-			return directoryBookArrivals(store, book, atPath)
+			if !database.IsInTrash(atPath) {
+				return directoryBookArrivals(store, book, atPath)
+			}
+			// Files the trash owns are left alone at the trashed book's own
+			// path too. Any other answer (a trashed book without rows) keeps
+			// the update of that book, which stays in the trash.
+			v, err := verdictByOwners(store, book, atPath)
+			if err != nil || v.trashedFiles > 0 {
+				return v, err
+			}
+			return fileOwnershipVerdict{}, nil
 		}
 	}
+	return verdictByOwners(store, book, atPath)
+}
+
+// verdictByOwners is steps 2 to 5 of checkFileOwnership: the verdict on book by
+// who owns its files. atPath is the book stored at book.FilePath, or nil.
+func verdictByOwners(store scannerStore, book *Book, atPath *database.Book) (fileOwnershipVerdict, error) {
+	segmentList := len(book.SegmentFiles) > 1
 	files, err := scannedFilesOf(book)
 	if err != nil {
 		return fileOwnershipVerdict{}, err
@@ -262,6 +298,8 @@ func checkFileOwnership(book *Book) (fileOwnershipVerdict, error) {
 	ownerPaths := make(map[string]string)   // bookID -> its stored FilePath
 	fileOwners := make(map[string][]string) // scanned file -> owning book IDs (live or soft-deleted)
 	retired := make(map[string][]retiredClaim)
+	claims := make(map[string][]trashedClaim)
+	trashedAt := make(map[string]time.Time) // trashed bookID -> when it was trashed
 	anyLive := false
 	for f := range scanned {
 		rows, err := database.BookFileRowsAtPath(store, f)
@@ -294,8 +332,11 @@ func checkFileOwnership(book *Book) (fileOwnershipVerdict, error) {
 				switch {
 				case b == nil:
 					st = ownerGone
-				case b.IsSoftDeleted():
+				case database.IsInTrash(b):
 					st = ownerSoftDeleted
+					if at := b.TrashedAt(); at != nil {
+						trashedAt[r.BookID] = *at
+					}
 				default:
 					st = ownerLive
 				}
@@ -306,6 +347,8 @@ func checkFileOwnership(book *Book) (fileOwnershipVerdict, error) {
 			}
 			if st == ownerLive {
 				anyLive = true
+			} else {
+				claims[f] = append(claims[f], trashedClaim{size: r.FileSize, trashedAt: trashedAt[r.BookID]})
 			}
 			fileOwners[f] = append(fileOwners[f], r.BookID)
 		}
@@ -355,6 +398,16 @@ func checkFileOwnership(book *Book) (fileOwnershipVerdict, error) {
 	}
 	slices.Sort(owners)
 
+	if !anyLive {
+		v := trashedOwnersVerdict(owners, unowned, len(scanned), claims)
+		if len(owners) > 1 {
+			// Still handed back per owner: the parts of trashed owners are
+			// refused, a file that is a rowless live book of its own is read.
+			v.regroup, v.ownerPaths = ownerOfEachFile(scanned, fileOwners, state, anyLive), ownerPaths
+		}
+		return v, nil
+	}
+
 	if len(owners) > 1 {
 		return fileOwnershipVerdict{skip: true, owners: owners, reason: "files are owned by several books",
 			regroup: ownerOfEachFile(scanned, fileOwners, state, anyLive), ownerPaths: ownerPaths}, nil
@@ -385,22 +438,78 @@ func checkFileOwnership(book *Book) (fileOwnershipVerdict, error) {
 			return fileOwnershipVerdict{skip: true, owners: []string{ownerID, atPath.ID},
 				reason: "a different book sits at this group's first file than the one owning its files"}, nil
 		}
-		if state[ownerID] == ownerLive {
-			return fileOwnershipVerdict{sameBook: ownerID}, nil
-		}
-		return fileOwnershipVerdict{}, nil
+		return fileOwnershipVerdict{sameBook: ownerID}, nil
 	}
 
 	// Staged arrival: the owner is whole inside the scanned set and the rest
 	// of the scanned files are new. Only files with NO rows qualify: a file
 	// held by a soft-deleted book is left to that book, not reassigned by an
 	// upsert, and a soft-deleted owner is never grown.
-	if softOnly == 0 && state[ownerID] == ownerLive {
+	if softOnly == 0 {
 		return fileOwnershipVerdict{skip: true, owners: owners, appendTo: ownerID, unowned: unowned,
 			reason: fmt.Sprintf("%d new file(s) arrived for an already-imported book; appending them to it", len(unowned))}, nil
 	}
 	return fileOwnershipVerdict{skip: true, owners: owners,
 		reason: "some files are owned by another book and some are not"}, nil
+}
+
+// trashedClaim is what a trashed book's row says about a file.
+type trashedClaim struct {
+	size      int64     // 0 when the row has none, which is common for old rows
+	trashedAt time.Time // zero when not recorded
+}
+
+// fits reports whether the file on disk can be the recorded one: it has the
+// recorded size or, without one, was not written after the book was trashed.
+func (c trashedClaim) fits(info os.FileInfo) bool {
+	if c.size > 0 {
+		return info.Size() == c.size
+	}
+	return c.trashedAt.IsZero() || !info.ModTime().After(c.trashedAt)
+}
+
+// trashedOwnersVerdict skips a scanned book whose only owners are in the trash.
+//
+// Until 2026-12-25 a group that was exactly one trashed book's files proceeded:
+// it was saved onto that book when the book's stored path was the scanned one,
+// and minted a NEW live book otherwise (a book stored at its folder, or at a
+// path it has left). That book got no book_file row either, since the row
+// writer keeps the owner of a row already at the path: it was listed and could
+// not be played.
+//
+// Files nobody has a row for are skipped with the group. They may be new audio
+// or a leftover of the trashed book, and a book made of them alone would be
+// neither; the skip counts them so that a person can decide. The same goes for
+// a file that does not fit its record (trashedClaim.fits): it can be other
+// audio, or the recorded audio after a tag write, and the two cannot be told
+// apart here.
+func trashedOwnersVerdict(owners, unowned []string, scanned int, claims map[string][]trashedClaim) fileOwnershipVerdict {
+	v := fileOwnershipVerdict{skip: true, owners: owners, trashedFiles: scanned - len(unowned), newFiles: unowned}
+	for f, recorded := range claims {
+		info, err := os.Stat(f)
+		if err == nil && !slices.ContainsFunc(recorded, func(c trashedClaim) bool { return c.fits(info) }) {
+			v.changedFiles = append(v.changedFiles, f)
+		}
+	}
+	slices.SortFunc(v.changedFiles, util.CompareNatural)
+	v.reason = fmt.Sprintf("left alone: %d file(s) belong to a trashed book", v.trashedFiles)
+	if n := len(v.newFiles); n > 0 {
+		v.reason += fmt.Sprintf("; %d new file(s) beside them were not imported: %s (move them to a folder of their own to import them)", n, pathList(v.newFiles))
+	}
+	if n := len(v.changedFiles); n > 0 {
+		v.reason += fmt.Sprintf("; %d file(s) changed since they were recorded and may be other audio; not imported: %s", n, pathList(v.changedFiles))
+	}
+	return v
+}
+
+// maxHeldPathsPerSkip bounds the paths one log line names.
+const maxHeldPathsPerSkip = 50
+
+func pathList(paths []string) string {
+	if n := len(paths) - maxHeldPathsPerSkip; n > 0 {
+		return strings.Join(paths[:maxHeldPathsPerSkip], "; ") + fmt.Sprintf("; and %d more", n)
+	}
+	return strings.Join(paths, "; ")
 }
 
 // ownerOfEachFile maps every scanned file to the one book that owns it under
@@ -507,9 +616,6 @@ func retiredOnlyVerdict(scanned map[string]struct{}, fileOwners map[string][]str
 // createBookFilesForBookWithAudio returns as soon as the book has any rows, so without
 // this those files never got rows. Files another book claims are left to it.
 func directoryBookArrivals(store scannerStore, book *Book, atPath *database.Book) (fileOwnershipVerdict, error) {
-	if atPath.IsSoftDeleted() {
-		return fileOwnershipVerdict{}, nil
-	}
 	info, err := os.Stat(book.FilePath)
 	if err != nil || !info.IsDir() {
 		return fileOwnershipVerdict{}, nil
@@ -663,6 +769,33 @@ type OwnershipSkips struct {
 	mu      sync.Mutex
 	total   int
 	samples []ownershipSkip
+	// trashedListed counts the plain-trash skips listed so far. They have a cap
+	// of their own: every scan meets the whole trash again, and it would push
+	// the skips that need attention out of the operation log.
+	trashedListed int
+	trash         TrashTally
+}
+
+// TrashTally is what a scan left alone because it belongs to trashed books, for
+// the run's result.
+type TrashTally struct {
+	// Files only trashed books have rows on.
+	Files int
+	// NewHeld are files without any row that the scan read as one book with
+	// such files. ChangedHeld are those of Files that no longer fit their row.
+	// Neither is imported, and either can be new audio.
+	NewHeld, ChangedHeld int
+	// Held names them, at most MaxFileFailureSamples.
+	Held []string
+}
+
+// Trash is the tally so far.
+func (c *OwnershipSkips) Trash() TrashTally {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	t := c.trash
+	t.Held = slices.Clone(t.Held)
+	return t
 }
 
 // Record counts e and lists it in scanLog while under the sample cap.
@@ -672,12 +805,31 @@ func (c *OwnershipSkips) Record(scanLog logger.Logger, e *ownershipSkip) {
 	}
 	c.mu.Lock()
 	c.total++
-	n := c.total
-	if n <= MaxFileFailureSamples {
+	c.trash.Files += e.trashedFiles
+	c.trash.NewHeld += len(e.newFiles)
+	c.trash.ChangedHeld += len(e.changedFiles)
+	for _, held := range [][]string{e.newFiles, e.changedFiles} {
+		c.trash.Held = append(c.trash.Held, held[:min(len(held), MaxFileFailureSamples-len(c.trash.Held))]...)
+	}
+	listed := false
+	if e.plainTrash() {
+		c.trashedListed++
+		listed = c.trashedListed <= MaxFileFailureSamples
+	} else if len(c.samples) < MaxFileFailureSamples {
 		c.samples = append(c.samples, *e)
+		listed = true
 	}
 	c.mu.Unlock()
-	if n <= MaxFileFailureSamples {
+	if listed && e.plainTrash() {
+		// Not "file_path": the import dialog lists every line with that key as
+		// an error, and this is none.
+		logger.LogWithAttrs(scanLog, slog.LevelInfo, "scan: left alone, belongs to a trashed book",
+			slog.String("trashed_path", e.Path),
+			slog.String("owners", strings.Join(e.Owners, ",")),
+			slog.Int("files", e.trashedFiles))
+		return
+	}
+	if listed {
 		logger.LogWithAttrs(scanLog, slog.LevelWarn, "scan: book not imported, see reason (its files belong to another book, its content is blocked or retired, or it is an unlisted iTunes file)",
 			slog.String("file_path", e.Path),
 			slog.String("owners", strings.Join(e.Owners, ",")),
@@ -698,10 +850,22 @@ func (c *OwnershipSkips) Total() int {
 // ReportSummary writes one warn line when any book was skipped.
 func (c *OwnershipSkips) ReportSummary(scanLog logger.Logger) {
 	c.mu.Lock()
-	total, listed := c.total, len(c.samples)
+	total, listed := c.total, len(c.samples)+min(c.trashedListed, MaxFileFailureSamples)
+	trashed, fresh, changed := c.trash.Files, c.trash.NewHeld, c.trash.ChangedHeld
 	c.mu.Unlock()
 	if total == 0 {
 		return
+	}
+	if trashed > 0 {
+		level := slog.LevelInfo
+		if fresh+changed > 0 {
+			level = slog.LevelWarn
+		}
+		logger.LogWithAttrs(scanLog, level,
+			fmt.Sprintf("scan summary: %d file(s) left alone, they belong to trashed books; %d new file(s) held back, read as one book with them; %d of them changed since they were recorded", trashed, fresh, changed),
+			slog.Int("files_trashed_book", trashed),
+			slog.Int("files_new_beside_trashed", fresh),
+			slog.Int("files_changed_trashed", changed))
 	}
 	logger.LogWithAttrs(scanLog, slog.LevelWarn,
 		fmt.Sprintf("scan summary: %d scanned book(s) not imported because their files already belong to another book, their content is blocked or retired, or they are unlisted iTunes files; %d listed individually", total, listed),
