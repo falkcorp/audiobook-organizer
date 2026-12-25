@@ -2849,11 +2849,19 @@ func (ms *Service) writeCombineOverride(primaryID string, plan *CombineOverrideU
 		dropAuthor(fmt.Sprintf("the author link could not be written: %v", err))
 		return warnings
 	}
-	// Also set AuthorID on the book row for backward compat. ModifyBook:
-	// only AuthorID is written, and its before-value comes from that row.
+	// Also set the author on the book row. ModifyBook: only AuthorID and the
+	// Author object are written, and their before-values come from that row.
+	// Both, because most readers show the stored object's name and look the
+	// id up only when there is none: a combine that set the id alone left the
+	// book under the name of the author it had before.
+	linked := database.Author{ID: authorID, Name: plan.Applied.Author}
+	if a, aerr := ms.db.GetAuthorByName(plan.Applied.Author); aerr == nil && a != nil && a.ID == authorID {
+		linked.Name = a.Name // an existing author may be spelled in another case
+	}
 	b, err := ms.db.ModifyBook(primaryID, func(b *database.Book) error {
-		plan.AuthorIDBefore = b.AuthorID
+		plan.AuthorIDBefore, plan.AuthorBefore = b.AuthorID, b.Author
 		b.AuthorID = &authorID
+		b.Author = &linked
 		return nil
 	})
 	if err != nil || b == nil {
