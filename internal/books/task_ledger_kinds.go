@@ -266,6 +266,7 @@ var taskLedgerKinds = []tasks.Kind{
 	"books.repairs.maintenance.audible-read-status",
 	"books.repairs.maintenance.author-named-series",
 	"books.repairs.maintenance.auto-filled-status",
+	"books.repairs.maintenance.book-folder-size",
 	"books.repairs.maintenance.hidden-copies",
 	"books.repairs.maintenance.import-library-state",
 	"books.repairs.maintenance.merge-cleanup",

@@ -233,6 +233,7 @@ var groups = []Group{
 		Summary: "Finds missing and moved files, relinks them, and repairs file records and permissions.",
 		Members: []Member{
 			on(rp("reconcile.missing-files")),
+			on(rp("maintenance.book-folder-size")),
 			on(mt("missing-file-repoint")),
 			on(mt("mark-missing-files")),
 			on(mt("recover-missing-files")),
