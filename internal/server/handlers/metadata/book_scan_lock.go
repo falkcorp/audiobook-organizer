@@ -89,6 +89,8 @@ type QueuedApply struct {
 	// the conflict against the book as it is then, and the override lifts it
 	// only while the book still carries that ASIN (asinConflictRefusal).
 	OverrideASINConflict string `json:"override_asin_conflict,omitempty"`
+	// BookRowOnly (QueuedApplyCandidate) is the request's book_row_only.
+	BookRowOnly bool `json:"book_row_only,omitempty"`
 }
 
 // ErrQueuedAlreadyApplied is returned by RunQueuedApply when the queued
@@ -276,13 +278,18 @@ func (e *errRenameWouldFail) Unwrap() error { return e.err }
 // so the request path and the queued path judge the book as it is when the
 // apply runs. An overridden apply is recorded as owner-reviewed over
 // asin_conflict in the change history.
-func (h *Handler) applyCandidateCore(ctx context.Context, id string, cand metafetch.MetadataCandidate, fields []string, writeBack *bool, batchID, overrideASIN string) (*metafetch.FetchMetadataResponse, error) {
-	resp, err := h.applyCandidateCoreInner(ctx, id, cand, fields, writeBack, batchID, overrideASIN)
+//
+// bookRowOnly limits the apply to what its history batch can undo
+// (ApplyOptions.BookRowOnly): the book row and its credits. It does no file
+// work whatever writeBack says, titles no track, fetches no cover and merges
+// no other copy of the record.
+func (h *Handler) applyCandidateCore(ctx context.Context, id string, cand metafetch.MetadataCandidate, fields []string, writeBack *bool, batchID, overrideASIN string, bookRowOnly bool) (*metafetch.FetchMetadataResponse, error) {
+	resp, err := h.applyCandidateCoreInner(ctx, id, cand, fields, writeBack, batchID, overrideASIN, bookRowOnly)
 	h.recordCandidateApply(ctx, id, err)
 	return resp, err
 }
 
-func (h *Handler) applyCandidateCoreInner(ctx context.Context, id string, cand metafetch.MetadataCandidate, fields []string, writeBack *bool, batchID, overrideASIN string) (*metafetch.FetchMetadataResponse, error) {
+func (h *Handler) applyCandidateCoreInner(ctx context.Context, id string, cand metafetch.MetadataCandidate, fields []string, writeBack *bool, batchID, overrideASIN string, bookRowOnly bool) (*metafetch.FetchMetadataResponse, error) {
 	overridden := false
 	if h.store != nil {
 		book, berr := h.store.GetBookByID(id)
@@ -314,7 +321,7 @@ func (h *Handler) applyCandidateCoreInner(ctx context.Context, id string, cand m
 	if !decided {
 		mayRename = true
 	}
-	shouldWriteBack := writeBack == nil || *writeBack
+	shouldWriteBack := !bookRowOnly && (writeBack == nil || *writeBack)
 	if h.fileIOPool != nil && mayRename && shouldWriteBack {
 		if perr := h.metadataFetchService.RenamePreflight(id, cand, fields); perr != nil {
 			return nil, &errRenameWouldFail{perr}
@@ -328,14 +335,20 @@ func (h *Handler) applyCandidateCoreInner(ctx context.Context, id string, cand m
 		// makes its history write required; the apply is the same hand-picked
 		// overwrite as ever (FillOnly false).
 		resp, err = h.metadataFetchService.ApplyMetadataCandidateWithOptions(id, cand, fields, metafetch.ApplyOptions{
-			BatchID: batchID, OwnerReviewed: true, GateOverride: applyReasonASINConflict, AllowRetired: true})
-		if errors.Is(err, metafetch.ErrApplyHistoryIncomplete) && resp != nil {
+			BatchID: batchID, OwnerReviewed: true, GateOverride: applyReasonASINConflict, AllowRetired: true,
+			BookRowOnly: bookRowOnly, SkipHashElection: bookRowOnly, RequireHistory: bookRowOnly})
+		if !bookRowOnly && errors.Is(err, metafetch.ErrApplyHistoryIncomplete) && resp != nil {
 			// The write stood; only its history did not. Finish the apply
 			// (the files must match the database) and say so.
 			bookLockLog.Error("ASIN-conflict override applied to book %s but its change history was not recorded: %s",
 				logger.SanitizeLogValue(id), logger.SanitizeLogValue(err.Error()))
 			err = nil
 		}
+	case bookRowOnly:
+		// A failed history write is an error here: the history is the undo
+		// this apply was asked for.
+		resp, err = h.metadataFetchService.ApplyMetadataCandidateWithOptions(id, cand, fields, metafetch.ApplyOptions{
+			BatchID: batchID, AllowRetired: true, BookRowOnly: true, SkipHashElection: true, RequireHistory: true})
 	case batchID == "":
 		resp, err = h.metadataFetchService.ApplyMetadataCandidate(id, cand, fields)
 	default:
@@ -559,7 +572,7 @@ func (h *Handler) RunQueuedApply(ctx context.Context, q QueuedApply, beat func(m
 			return err
 		}
 		ctx = QueuedRenameContext(ctx, q)
-		_, err := h.applyCandidateCore(ctx, q.BookID, *q.Candidate, q.Fields, q.WriteBack, q.ApplyBatchID, q.OverrideASINConflict)
+		_, err := h.applyCandidateCore(ctx, q.BookID, *q.Candidate, q.Fields, q.WriteBack, q.ApplyBatchID, q.OverrideASINConflict, q.BookRowOnly)
 		return err
 	case QueuedWriteBack:
 		_, err := h.writeBackCore(ctx, q.BookID, q.SegmentIDs, q.Rename != nil && *q.Rename)
