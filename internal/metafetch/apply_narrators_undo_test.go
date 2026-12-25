@@ -186,3 +186,39 @@ func TestUndoLastApply_RestoresNoValueAsNil(t *testing.T) {
 	require.NotNil(t, after.Description)
 	require.Empty(t, *after.Description)
 }
+
+// What the single-book apply's book_row_only relies on: with BookRowOnly the
+// tracks keep their titles and numbers, and undo takes back the reader text,
+// the credit and everything else. Without it the apply titles the tracks and
+// undo leaves them titled.
+func TestUndoLastApply_BookRowOnlyApplyLeavesNothingBehind(t *testing.T) {
+	for _, rowOnly := range []bool{true, false} {
+		store, svc, book := narratorUndoFixture(t, "")
+		require.NoError(t, store.CreateBookFile(&database.BookFile{BookID: book.ID, FilePath: book.FilePath, Format: "m4b", Title: "Side A"}))
+		tracks, err := store.GetBookFiles(book.ID)
+		require.NoError(t, err)
+
+		_, err = svc.ApplyMetadataCandidateWithOptions(book.ID,
+			MetadataCandidate{Title: book.Title, Narrator: "John Reader", Source: "audible"}, []string{"narrator"},
+			ApplyOptions{AllowRetired: true, BookRowOnly: rowOnly, SkipHashElection: rowOnly, RequireHistory: rowOnly})
+		require.NoError(t, err)
+		require.Equal(t, []string{"John Reader"}, creditedNarrators(t, svc, book.ID))
+		applied, err := store.GetBookFiles(book.ID)
+		require.NoError(t, err)
+
+		_, err = svc.UndoLastApply(book.ID)
+		require.NoError(t, err)
+		after, err := store.GetBookByID(book.ID)
+		require.NoError(t, err)
+		require.Nil(t, after.Narrator)
+		require.Empty(t, creditedNarrators(t, svc, book.ID))
+		undone, err := store.GetBookFiles(book.ID)
+		require.NoError(t, err)
+		if rowOnly {
+			require.Equal(t, tracks, applied)
+			require.Equal(t, tracks, undone)
+			continue
+		}
+		require.Equal(t, "Quiet Harbor", undone[0].Title, "control: a normal apply renames the track for good")
+	}
+}
