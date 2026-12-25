@@ -30,6 +30,10 @@ func noiseFile(t *testing.T, name string, codec ...string) string {
 	return path
 }
 
+// oggVorbis uses ffmpeg's own Vorbis encoder (stereo only, marked experimental):
+// Homebrew's ffmpeg has no libvorbis.
+var oggVorbis = []string{"-c:a", "vorbis", "-strict", "experimental", "-ac", "2"}
+
 // bigTag is larger than any padding, so writing it moves the audio of a file
 // whose tags come first.
 func bigTag(path string) error {
@@ -57,7 +61,7 @@ func TestWriteTagsSafe_RealTagWritesPassTheAudioCheck(t *testing.T) {
 		"low-rate.mp3":   {"-c:a", "libmp3lame", "-ar", "22050", "-b:a", "32k"},
 		"a.flac":         {"-c:a", "flac"},
 		"a.wav":          {"-c:a", "pcm_s16le"},
-		"a.ogg":          {"-c:a", "libvorbis"},
+		"a.ogg":          oggVorbis,
 		"a.opus":         {"-c:a", "libopus"},
 		"mp4-called.mp3": {"-c:a", "aac", "-f", "ipod"},
 	} {
@@ -153,7 +157,7 @@ func TestWriteTagsSafe_RefusesACopyWhoseAudioChanged(t *testing.T) {
 		"flac cut short": {"a.flac", []string{"-c:a", "flac"}, cut},
 		"flac one byte":  {"a.flac", []string{"-c:a", "flac"}, flip},
 		"wav one byte":   {"a.wav", []string{"-c:a", "pcm_s16le"}, flip},
-		"ogg cut short":  {"a.ogg", []string{"-c:a", "libvorbis"}, cut},
+		"ogg cut short":  {"a.ogg", oggVorbis, cut},
 		"opus one byte":  {"a.opus", []string{"-c:a", "libopus"}, flip},
 		"emptied":        {"a.m4b", m4b, func(p string) error { return os.Truncate(p, 0) }},
 	} {
