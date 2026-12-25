@@ -36,7 +36,10 @@ type junkTitleParams struct {
 // a book that holds another one by now is skipped. Series and Position, given
 // together, move a number out of the title into the series position.
 // NumberTitle says that To is a bare number on purpose (Peter Clines's "14"),
-// which is a chapter title otherwise.
+// which is a chapter title otherwise. RepairLock is the id of the earlier Repairs
+// operation whose lock holds the title now: the lock is there to stop machines, and
+// naming the operation says the person knows which repair they correct. No other
+// lock is replaced, a person's least of all.
 type givenTitle struct {
 	BookID      string `json:"book_id"`
 	From        string `json:"from"`
@@ -44,6 +47,7 @@ type givenTitle struct {
 	Series      string `json:"series,omitempty"`
 	Position    int    `json:"position,omitempty"`
 	NumberTitle bool   `json:"number_title,omitempty"`
+	RepairLock  string `json:"repair_lock,omitempty"`
 }
 
 // ownerApprovedTitleLists are the checksums (givenListSum) of the lists the
@@ -54,11 +58,16 @@ var ownerApprovedTitleLists = map[string]string{
 }
 
 // givenListSum identifies a list by its whole content: the sha256 of its
-// titles in book id order, fields tab-separated, one title a line.
+// titles in book id order, fields tab-separated, one title a line. A repair lock
+// to replace adds a field, so a list without one keeps the sum it was approved by.
 func givenListSum(given []givenTitle) string {
 	lines := make([]string, len(given))
 	for i, g := range given {
-		lines[i] = strings.Join([]string{g.BookID, g.From, g.To, g.Series, strconv.Itoa(g.Position)}, "\t")
+		fields := []string{g.BookID, g.From, g.To, g.Series, strconv.Itoa(g.Position)}
+		if g.RepairLock != "" {
+			fields = append(fields, g.RepairLock)
+		}
+		lines[i] = strings.Join(fields, "\t")
 	}
 	slices.Sort(lines)
 	sum := sha256.Sum256([]byte(strings.Join(lines, "\n")))
@@ -98,6 +107,7 @@ func parseJunkTitleParams(raw json.RawMessage) ([]givenTitle, error) {
 	for i := range p.Titles {
 		g := &p.Titles[i]
 		g.BookID, g.To, g.Series = strings.TrimSpace(g.BookID), strings.TrimSpace(g.To), strings.TrimSpace(g.Series)
+		g.RepairLock = strings.TrimSpace(g.RepairLock)
 		switch {
 		case g.BookID == "" || g.From == "" || g.To == "":
 			return nil, fmt.Errorf("%s: titles[%d] needs book_id, from and to", junkTitlesFixerID, i)
@@ -107,6 +117,8 @@ func parseJunkTitleParams(raw json.RawMessage) ([]givenTitle, error) {
 			return nil, fmt.Errorf("%s: book %s already has the title %q", junkTitlesFixerID, g.BookID, g.To)
 		case (g.Series == "") != (g.Position == 0) || g.Position < 0:
 			return nil, fmt.Errorf("%s: book %s needs both a series and a position above 0, or neither", junkTitlesFixerID, g.BookID)
+		case database.IsRepairLockSource(g.RepairLock):
+			return nil, fmt.Errorf("%s: book %s: repair_lock is the operation's id alone, not %q", junkTitlesFixerID, g.BookID, g.RepairLock)
 		case g.NumberTitle && strings.Trim(g.To, "0123456789") != "":
 			return nil, fmt.Errorf("%s: %q, given for book %s as a number title, is not a number", junkTitlesFixerID, g.To, g.BookID)
 		case !g.NumberTitle && metadata.ClassifyJunkTitle(g.To) != metadata.JunkNone:
@@ -140,7 +152,8 @@ func (f *junkTitleFixer) planGiven(ctx context.Context, given []givenTitle) ([]r
 
 // evaluateGiven decides one given title. It keeps every rule that protects the
 // book as it is now: the book must be live and still hold the title the person
-// saw, and a locked title is never rewritten. The framework's own guard
+// saw, and a locked title is never rewritten, except over the lock of the one
+// earlier repair the list names (givenTitle.RepairLock). The framework's own guard
 // (Doctor Who / Big Finish / Torchwood) runs on the row as on any other, unless
 // the whole list is one the owner approved for such books.
 func (f *junkTitleFixer) evaluateGiven(st FixerStores, g givenTitle, listSum string) (repairs.Row, error) {
@@ -179,7 +192,7 @@ func (f *junkTitleFixer) evaluateGiven(st FixerStores, g givenTitle, listSum str
 		return repairs.Row{}, fmt.Errorf("read field states of %s: %w", b.ID, err)
 	}
 	for i := range states {
-		if states[i].Field == database.FieldKeyTitle && states[i].HasUserOverride() {
+		if states[i].Field == database.FieldKeyTitle && states[i].HasUserOverride() && !isLockOfRepair(&states[i], g.RepairLock) {
 			return skip(lockHold(&states[i], "title"))
 		}
 	}
@@ -190,7 +203,9 @@ func (f *junkTitleFixer) evaluateGiven(st FixerStores, g givenTitle, listSum str
 	if err != nil {
 		return repairs.Row{}, fmt.Errorf("read field locks of %s: %w", b.ID, err)
 	}
-	if locked[database.FieldKeyTitle] {
+	if held, herr := titleHeld(store, b.ID, g.RepairLock); herr != nil {
+		return repairs.Row{}, fmt.Errorf("read field locks of %s: %w", b.ID, herr)
+	} else if held {
 		return skip(junkSkipUserLocked, "the title carries a user override; it is never rewritten")
 	}
 	if _, ok := ownerApprovedTitleLists[listSum]; ok {
@@ -200,10 +215,13 @@ func (f *junkTitleFixer) evaluateGiven(st FixerStores, g givenTitle, listSum str
 	}
 	r.Proposed = map[string]string{"title": g.To}
 	r.Reason = "title given by a person"
-	d := &junkDecision{bookID: b.ID, oldTitle: b.Title, newTitle: g.To}
+	d := &junkDecision{bookID: b.ID, oldTitle: b.Title, newTitle: g.To, repairLock: g.RepairLock}
 	r.Detail = d
+	if g.RepairLock != "" {
+		r.Reason += "; replaces the title locked by repair " + g.RepairLock
+	}
 	if g.Series == "" {
-		r.Fingerprint = junkFingerprint(r, "given")
+		r.Fingerprint = junkFingerprint(r, strings.TrimSpace("given "+g.RepairLock))
 		return r, nil
 	}
 	if locked[database.FieldKeySeriesName] || locked[database.FieldKeySeriesPosition] {
@@ -237,10 +255,38 @@ func (f *junkTitleFixer) evaluateGiven(st FixerStores, g givenTitle, listSum str
 	}
 	r.Current["series_position"] = intPtrString(b.SeriesSequence)
 	r.Proposed["series"], r.Proposed["series_position"] = g.Series, strconv.Itoa(g.Position)
-	r.Reason = "title, series and position given by a person"
-	r.Fingerprint = junkFingerprint(r, strings.Join([]string{"given", intPtrString(b.SeriesID),
+	r.Reason = strings.Replace(r.Reason, "title given", "title, series and position given", 1)
+	r.Fingerprint = junkFingerprint(r, strings.Join([]string{strings.TrimSpace("given " + g.RepairLock), intPtrString(b.SeriesID),
 		intPtrString(b.SeriesSequence), g.Series, strconv.Itoa(g.Position)}, "\n"))
 	return r, nil
+}
+
+// isLockOfRepair reports whether st carries the bare lock that operation opID set
+// (no person's override value, no person's lock). An empty opID names none.
+func isLockOfRepair(st *database.MetadataFieldState, opID string) bool {
+	return opID != "" && st.IsRepairLock() && st.LockSource == database.RepairLockSource(opID)
+}
+
+// titleHeld reports whether a lock keeps bookID's title from being written: any
+// lock or override, except the bare lock of the repair operation repairLock.
+func titleHeld(states titleStateReader, bookID, repairLock string) (bool, error) {
+	locks, err := database.LoadFieldLocks(states, bookID)
+	if err != nil || !locks.Locked(database.FieldKeyTitle) {
+		return false, err
+	}
+	if repairLock == "" || !locks.RepairLocked(database.FieldKeyTitle) {
+		return true, nil
+	}
+	rows, err := states.GetMetadataFieldStates(bookID)
+	if err != nil {
+		return false, err
+	}
+	for i := range rows {
+		if rows[i].Field == database.FieldKeyTitle {
+			return !isLockOfRepair(&rows[i], repairLock), nil
+		}
+	}
+	return true, nil
 }
 
 // givenSeriesMove is the series half of a given title.
@@ -317,7 +363,11 @@ func (f *junkTitleFixer) applyGiven(w *repairs.Writer, store OpsStore, d *junkDe
 			if lerr != nil {
 				return fmt.Errorf("read field locks of %s: %w", d.bookID, lerr)
 			}
-			if locked[database.FieldKeyTitle] || locked[database.FieldKeySeriesName] || locked[database.FieldKeySeriesPosition] {
+			held, lerr := titleHeld(store, d.bookID, d.repairLock)
+			if lerr != nil {
+				return fmt.Errorf("read field locks of %s: %w", d.bookID, lerr)
+			}
+			if held || locked[database.FieldKeySeriesName] || locked[database.FieldKeySeriesPosition] {
 				return fmt.Errorf("%w: the title or series is now locked", repairs.ErrChangedSincePlan)
 			}
 			id, pos := to, m.position

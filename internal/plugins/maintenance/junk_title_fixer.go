@@ -762,6 +762,9 @@ type junkDecision struct {
 	// series is set only for a given title that also moves the book's number
 	// into the series position.
 	series *givenSeriesMove
+	// repairLock is set only for a given title that replaces the one an earlier
+	// repair locked: that repair's operation id.
+	repairLock string
 	// chapters is set only for a given list of file titles; the book's own
 	// title is then not written.
 	chapters []givenChapter
@@ -794,7 +797,7 @@ func (f *junkTitleFixer) Apply(ctx context.Context, w *repairs.Writer, fresh rep
 	if d.series != nil {
 		return f.applyGiven(w, store, d)
 	}
-	return writeTitleOnly(w, store, d.bookID, d.oldTitle, d.newTitle)
+	return writeTitleOverRepairLock(w, store, d.bookID, d.oldTitle, d.newTitle, d.repairLock)
 }
 
 // titleStateReader reads a book's field provenance, rows and pre-migration
@@ -833,6 +836,13 @@ type titleStateReader = database.MetadataFieldStateReader
 // lock landing between this read and the commit still races; the window is
 // the width of one Pebble batch instead of a whole apply.
 func writeTitleOnly(w *repairs.Writer, states titleStateReader, bookID, oldTitle, newTitle string) error {
+	return writeTitleOverRepairLock(w, states, bookID, oldTitle, newTitle, "")
+}
+
+// writeTitleOverRepairLock is writeTitleOnly for a title that may carry the lock
+// of the earlier repair operation repairLock ("" for none). LockFields then takes
+// that lock over and journals whose it was, so the revert hands it back.
+func writeTitleOverRepairLock(w *repairs.Writer, states titleStateReader, bookID, oldTitle, newTitle, repairLock string) error {
 	if states == nil {
 		return fmt.Errorf("book %s: no field-state reader to check the title lock with", bookID)
 	}
@@ -844,11 +854,11 @@ func writeTitleOnly(w *repairs.Writer, states titleStateReader, bookID, oldTitle
 			if cur.Title != oldTitle {
 				return fmt.Errorf("%w: title is now %q", repairs.ErrChangedSincePlan, cur.Title)
 			}
-			locked, err := database.LockedUserFields(states, bookID)
+			held, err := titleHeld(states, bookID, repairLock)
 			if err != nil {
 				return fmt.Errorf("read field locks of %s: %w", bookID, err)
 			}
-			if locked[database.FieldKeyTitle] {
+			if held {
 				return fmt.Errorf("%w: the title is now locked", repairs.ErrChangedSincePlan)
 			}
 			cur.Title = newTitle

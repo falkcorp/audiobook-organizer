@@ -90,6 +90,7 @@ func TestParseJunkTitleParams(t *testing.T) {
 		"no series":    `{"titles":[{"book_id":"a","from":"1 - B","to":"B","position":3}]}`,
 		"no change":    `{"titles":[{"book_id":"a","from":"B","to":"B"}]}`,
 		"bare number":  `{"titles":[{"book_id":"a","from":"B","to":"14"}]}`,
+		"no operation": `{"titles":[{"book_id":"a","from":"1 - B","to":"B","repair_lock":"repair:"}]}`,
 		"not a number": `{"titles":[{"book_id":"a","from":"B","to":"Track 14","number_title":true}]}`,
 	} {
 		_, err := parseJunkTitleParams(json.RawMessage(raw))
@@ -130,10 +131,10 @@ func TestJunkTitleFixer_GivenSeriesAndOwnerList(t *testing.T) {
 	add("Taken", master.ID, 1002)
 	clash := add("1002 Orpheus", master.ID, 10)
 	given := []givenTitle{
-		{own, "1001 Runtime", "Runtime", "The War Master", 1001, false},
-		{fresh1, "101 The Calendar Man", "The Calendar Man", "Doctor Who: New Range", 101, false},
-		{fresh2, "102 The Top of the Tree", "The Top of the Tree", "Doctor Who: New Range", 102, false},
-		{clash, "1002 Orpheus", "Orpheus", "The War Master", 1002, false}}
+		{own, "1001 Runtime", "Runtime", "The War Master", 1001, false, ""},
+		{fresh1, "101 The Calendar Man", "The Calendar Man", "Doctor Who: New Range", 101, false, ""},
+		{fresh2, "102 The Top of the Tree", "The Top of the Tree", "Doctor Who: New Range", 102, false, ""},
+		{clash, "1002 Orpheus", "Orpheus", "The War Master", 1002, false, ""}}
 
 	f := newJunkTitleFixer(&Plugin{deps: fakeDeps{store: st}, standDownWait: noWait})
 	all, err := st.GetAllSeries()
@@ -203,5 +204,111 @@ func TestGivenListSum(t *testing.T) {
 	a, b := givenTitle{BookID: "a", From: "1", To: "B"}, givenTitle{BookID: "b", From: "2", To: "C", Series: "S", Position: 2}
 	require.Equal(t, givenListSum([]givenTitle{a, b}), givenListSum([]givenTitle{b, a}), "the order does not matter")
 	b.Position = 3
-	require.NotEqual(t, givenListSum([]givenTitle{a, b}), givenListSum([]givenTitle{a, {"b", "2", "C", "S", 2, false}}))
+	require.NotEqual(t, givenListSum([]givenTitle{a, b}), givenListSum([]givenTitle{a, {"b", "2", "C", "S", 2, false, ""}}))
+}
+
+// A title that an earlier repair locked can be replaced, but only by a list that
+// names that repair's operation. A person's lock is never replaced, whatever the
+// list names. The revert hands the title and the earlier lock back.
+func TestJunkTitleFixer_GivenTitleOverRepairLock(t *testing.T) {
+	st, err := database.NewPebbleStoreInMemory(t.TempDir())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = st.Close() })
+	author, err := st.CreateAuthor("Some Author")
+	require.NoError(t, err)
+	series, err := st.CreateSeries("The Best", &author.ID)
+	require.NoError(t, err)
+	add := func(title string, lock database.MetadataFieldState) string {
+		id := addJunkBook(t, st, title, &author.ID, "/lib/"+title+"/a.m4b")
+		lock.BookID, lock.Field, lock.OverrideLocked = id, database.FieldKeyTitle, true
+		require.NoError(t, st.UpsertMetadataFieldState(&lock))
+		return id
+	}
+	const earlier = "op-earlier"
+	byRepair := database.MetadataFieldState{LockSource: database.RepairLockSource(earlier)}
+	value := `"Mine"`
+	named, moves := add("Best {1.23gb}", byRepair), add("Best 3 {1.4gb}", byRepair)
+	unnamed, other := add("Not Named {2gb}", byRepair), add("Other {2gb}", byRepair)
+	person := add("Person {2gb}", database.MetadataFieldState{})
+	valued := add("Valued {2gb}", database.MetadataFieldState{LockSource: byRepair.LockSource, OverrideValue: &value})
+	late := add("Late {2gb}", byRepair)
+
+	raw, err := json.Marshal(junkTitleParams{Titles: []givenTitle{
+		{BookID: named, From: "Best {1.23gb}", To: "Best", RepairLock: earlier},
+		{BookID: moves, From: "Best 3 {1.4gb}", To: "Best Three", Series: "The Best", Position: 3, RepairLock: earlier},
+		{BookID: unnamed, From: "Not Named {2gb}", To: "Not Named"},
+		{BookID: other, From: "Other {2gb}", To: "Other", RepairLock: "op-another"},
+		{BookID: person, From: "Person {2gb}", To: "Person", RepairLock: earlier},
+		{BookID: valued, From: "Valued {2gb}", To: "Valued", RepairLock: earlier},
+		{BookID: late, From: "Late {2gb}", To: "Late", RepairLock: earlier}}})
+	require.NoError(t, err)
+	f := newJunkTitleFixer(&Plugin{deps: fakeDeps{store: st}, standDownWait: noWait})
+	res, err := repairs.RunPlan(context.Background(), f, raw, repairs.PlanDeps{Guard: st}, &fakeReporter{})
+	require.NoError(t, err)
+	skipped := map[string]string{}
+	for _, r := range res.Rows {
+		skipped[r.RowID] = r.Skipped
+	}
+	require.Equal(t, map[string]string{named: "", moves: "", unnamed: junkSkipRepairLocked, other: junkSkipRepairLocked,
+		person: junkSkipUserLocked, valued: junkSkipUserLocked, late: ""}, skipped)
+
+	// A person takes the title over between the preview and the apply.
+	require.NoError(t, st.UpsertMetadataFieldState(&database.MetadataFieldState{BookID: late, Field: database.FieldKeyTitle, OverrideLocked: true}))
+
+	const opID = "op-given-lock"
+	plan := roundTripPlan(t, res)
+	out, err := repairs.RunApply(context.Background(), f, &plan, "plan-1", []string{named, moves, unnamed, other, person, valued, late}, false,
+		repairs.ApplyDeps{Guard: st, OpID: opID, Writer: repairs.NewWriter(st, st, f.ID(), "bulk_update", "repairs-").
+			WithJournal(st, st, opID).WithFieldStates(st)}, &fakeReporter{})
+	require.NoError(t, err)
+	require.Equal(t, 2, out.Applied, "outcomes %v", out.ByOutcome)
+	state := func(id string) [2]string {
+		b, err := st.GetBookByID(id)
+		require.NoError(t, err)
+		rows, err := st.GetMetadataFieldStates(id)
+		require.NoError(t, err)
+		for i := range rows {
+			if rows[i].Field == database.FieldKeyTitle && rows[i].OverrideLocked {
+				return [2]string{b.Title, rows[i].LockSource}
+			}
+		}
+		return [2]string{b.Title, "no lock"}
+	}
+	require.Equal(t, [2]string{"Best", database.RepairLockSource(opID)}, state(named))
+	require.Equal(t, [2]string{"Best Three", database.RepairLockSource(opID)}, state(moves))
+	require.Equal(t, [2]string{"Late {2gb}", ""}, state(late))
+	require.Equal(t, [2]string{"Other {2gb}", byRepair.LockSource}, state(other))
+
+	rev, err := audiobooks.NewRevertService(st).RevertOperation(opID)
+	require.NoError(t, err)
+	require.Zero(t, rev.Failed, "%+v", rev)
+	require.Equal(t, [2]string{"Best {1.23gb}", byRepair.LockSource}, state(named), "the earlier repair owns its lock again")
+	require.Equal(t, [2]string{"Best 3 {1.4gb}", byRepair.LockSource}, state(moves))
+	b, err := st.GetBookByID(moves)
+	require.NoError(t, err)
+	require.Nil(t, b.SeriesID, "%v", series.ID)
+}
+
+// The late re-check inside the write refuses a lock the list does not name.
+func TestWriteGivenTitle_LockChangedLate(t *testing.T) {
+	st, err := database.NewPebbleStoreInMemory(t.TempDir())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = st.Close() })
+	id := addJunkBook(t, st, "Best {1.23gb}", nil, "/lib/b/a.m4b")
+	w := repairs.NewWriter(st, st, "x", "bulk_update", "repairs-").WithJournal(st, st, "op-w").WithFieldStates(st)
+	for _, lock := range []database.MetadataFieldState{{}, {LockSource: database.RepairLockSource("op-other")}} {
+		lock.BookID, lock.Field, lock.OverrideLocked = id, database.FieldKeyTitle, true
+		require.NoError(t, st.UpsertMetadataFieldState(&lock))
+		require.ErrorIs(t, writeTitleOverRepairLock(w, st, id, "Best {1.23gb}", "Best", "op-earlier"), repairs.ErrChangedSincePlan)
+	}
+	b, err := st.GetBookByID(id)
+	require.NoError(t, err)
+	require.Equal(t, "Best {1.23gb}", b.Title)
+}
+
+func TestGivenListSum_RepairLock(t *testing.T) {
+	a := givenTitle{BookID: "a", From: "1", To: "B"}
+	b := a
+	b.RepairLock = "op-1"
+	require.NotEqual(t, givenListSum([]givenTitle{a}), givenListSum([]givenTitle{b}), "an approved list does not cover replacing a lock")
 }
