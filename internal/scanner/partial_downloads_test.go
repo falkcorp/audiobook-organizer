@@ -414,6 +414,9 @@ func withProcessBooksStore(t *testing.T) *database.PebbleStore {
 	t.Helper()
 	store, cleanup := setupPebbleStore(t)
 	t.Cleanup(cleanup)
+	// Until the in-memory copy is loaded the store cannot say which files have
+	// a book, and the missing-audio check then leaves the file alone.
+	store.WaitForWarmup()
 	origStore := database.GetGlobalStore()
 	database.SetGlobalStore(store)
 	SetStore(store)
