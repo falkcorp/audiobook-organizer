@@ -39,6 +39,13 @@ type TitleRelinkCreditsSnapshot struct {
 	AuthorKnown bool             `json:"author_known,omitempty"`
 }
 
+// NewCreditsSnapshot is the before side of a credit move of book, whose credits
+// are the given ones. It records the display copy of the author too: that copy may
+// name someone else than AuthorID does, and a revert has to put it back as it was.
+func NewCreditsSnapshot(book *database.Book, credits []database.BookAuthor) TitleRelinkCreditsSnapshot {
+	return TitleRelinkCreditsSnapshot{AuthorID: book.AuthorID, Credits: credits, Author: book.Author, AuthorKnown: true}
+}
+
 // TitleRelinkCreditsMove is NewValue of a ChangeTypeTitleRelinkCredits row.
 type TitleRelinkCreditsMove struct {
 	FromAuthorID int `json:"from_author_id"`

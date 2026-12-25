@@ -1639,7 +1639,7 @@ func (f *combinedAuthorFixer) Apply(ctx context.Context, w *repairs.Writer, fres
 			pid := newPrimary.ID
 			afterID = &pid
 		}
-		snap, merr := json.Marshal(undo.TitleRelinkCreditsSnapshot{AuthorID: b.AuthorID, Credits: cur})
+		snap, merr := json.Marshal(undo.NewCreditsSnapshot(b, cur))
 		if merr != nil {
 			return nil, repairs.UndoEntry{}, fmt.Errorf("encode credits of %s: %w", id, merr)
 		}

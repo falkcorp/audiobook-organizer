@@ -1,0 +1,1 @@
+- [ ] Undo of an author merge, an author-to-narrator reclassify and a merge author carry restores the displayed author from the author link. Record the stored copy with `undo.NewCreditsSnapshot`, as the Repairs author fixers do, so a book whose displayed name differed from its link gets that name back.
