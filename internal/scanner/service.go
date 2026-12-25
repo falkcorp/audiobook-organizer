@@ -162,6 +162,10 @@ type ScanRequest struct {
 	// which would re-enter a scan over the same bad file.
 	OnFileFailures func(total int, sample []FileFailure)
 
+	// OnTrashTally, when non-nil, is called once at the end of the run, however
+	// it ends, if files were left alone because they belong to trashed books.
+	OnTrashTally func(TrashTally)
+
 	// OnOrganizeTally, when non-nil, is called once at the end of the run
 	// with the post-scan auto-organize outcome counts (see OrganizeTally), if
 	// there were any.
@@ -259,7 +263,12 @@ func (ss *ScanService) withScanSetup(ctx context.Context, opID string, req *Scan
 	if ownershipSkipsFrom(ctx) == nil {
 		skips := &OwnershipSkips{}
 		ctx = withOwnershipSkips(ctx, skips)
-		defer skips.ReportSummary(log)
+		defer func() {
+			skips.ReportSummary(log)
+			if t := skips.Trash(); req.OnTrashTally != nil && t.Files > 0 {
+				req.OnTrashTally(t)
+			}
+		}()
 	}
 	if organizeTallyFrom(ctx) == nil {
 		tally := &OrganizeTally{}

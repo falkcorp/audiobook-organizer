@@ -227,6 +227,7 @@ func (r scanProcessResult) RunSummary() string {
 	if f := n("files_failed"); f > 0 {
 		parts = append(parts, fmt.Sprintf("%d files failed", f))
 	}
+	parts = append(parts, trashSummary(n("new_files_held_back"), n("changed_files_held_back"), n("files_of_trashed_books"))...)
 	if limited, _ := r["folder_limit_reached"].(bool); limited {
 		parts = append(parts, "stopped at its folder limit")
 	}
@@ -234,6 +235,38 @@ func (r scanProcessResult) RunSummary() string {
 		parts = append(parts, fmt.Sprintf("%d files left in the queue", n("files_left_after")))
 	}
 	return strings.Join(parts, ", ")
+}
+
+// addTrashTally adds what a scan left alone for trashed books to a run's result.
+func addTrashTally(out map[string]any, t scanner.TrashTally) {
+	add := func(k string, n int) {
+		before, _ := out[k].(int)
+		out[k] = before + n
+	}
+	add("files_of_trashed_books", t.Files)
+	add("new_files_held_back", t.NewHeld)
+	add("changed_files_held_back", t.ChangedHeld)
+	if len(t.Held) > 0 {
+		before, _ := out["held_back_sample"].([]string)
+		held := append(before, t.Held...)
+		out["held_back_sample"] = held[:min(len(held), scanner.MaxFileFailureSamples)]
+	}
+}
+
+// trashSummary is the run summary's share of addTrashTally. New files come
+// first and by themselves: someone may be waiting for them.
+func trashSummary(newHeld, changedHeld, files int) []string {
+	var parts []string
+	if newHeld > 0 {
+		parts = append(parts, fmt.Sprintf("%d new files held back beside a trashed book (paths in the log)", newHeld))
+	}
+	if changedHeld > 0 {
+		parts = append(parts, fmt.Sprintf("%d changed files of trashed books held back (paths in the log)", changedHeld))
+	}
+	if files > 0 {
+		parts = append(parts, fmt.Sprintf("%d files left alone, they belong to trashed books", files))
+	}
+	return parts
 }
 
 // scanPoint follows the executor-stamped parent, never a point name
@@ -359,7 +392,7 @@ func (s *Server) runPending(rc *tasks.RC, p processParams, out map[string]any) (
 		}, OnFileFailures: func(n int, sample []scanner.FileFailure) {
 			out["files_failed"] = count(out, "files_failed") + n
 			out["files_failed_sample"] = sample
-		}, OnOrganizeTally: func(counts map[string]int) { out["organize_outcomes"] = counts }}
+		}, OnOrganizeTally: func(counts map[string]int) { out["organize_outcomes"] = counts }, OnTrashTally: func(t scanner.TrashTally) { addTrashTally(out, t) }}
 		// A full sweep marks even cache hits changed. Force the deep
 		// pipeline to honor that decision instead of skipping those files.
 		for _, row := range batch.Rows {

@@ -6,6 +6,7 @@ package server
 import (
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/scanner"
 	"github.com/stretchr/testify/require"
 )
 
@@ -17,4 +18,15 @@ func TestScanProcessRunSummaryReportsSavedBooks(t *testing.T) {
 		"folders_failed": 0, "files_left_after": 4,
 	}
 	require.Equal(t, "5 books saved (2 new) from 9 files in 3 folders, 4 files left in the queue", r.RunSummary())
+}
+
+// New files held back beside a trashed book are named apart from the trashed
+// book's own files, and several batches of a run add up.
+func TestScanProcessRunSummaryNamesFilesHeldBack(t *testing.T) {
+	r := scanProcessResult{"books_saved": 1, "books_created": 1, "files": 9, "folders_done": 3}
+	addTrashTally(r, scanner.TrashTally{Files: 4, NewHeld: 2, Held: []string{"/a", "/b"}})
+	addTrashTally(r, scanner.TrashTally{Files: 1, ChangedHeld: 1, Held: []string{"/c"}})
+	require.Equal(t, "1 books saved (1 new) from 9 files in 3 folders, 2 new files held back beside a trashed book (paths in the log), "+
+		"1 changed files of trashed books held back (paths in the log), 5 files left alone, they belong to trashed books", r.RunSummary())
+	require.Equal(t, []string{"/a", "/b", "/c"}, r["held_back_sample"])
 }

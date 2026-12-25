@@ -431,10 +431,40 @@ func TestImportFolder_RefusesFilesAlreadyInTheLibrary(t *testing.T) {
 				claimed.Owners[0].BookID != ownerID || claimed.Owners[0].State != state || claimed.Files != 1 {
 				t.Errorf("error = %+v, want one %s owner %s holding 1 file", claimed, state, ownerID)
 			}
+			if says := strings.Contains(err.Error(), "restore that book, or move new files to a folder of their own"); says != (state == "soft_deleted") {
+				t.Errorf("the refusal must say what helps with a trashed owner, and only then: %v", err)
+			}
 			if got := e.bookCount(); got != before {
 				t.Errorf("a refused import created %d book(s)", got-before)
 			}
 		})
+	}
+}
+
+// A single file imported by hand is not refused for a trashed book's row at its
+// path: the person named that file. It gets a book and a row of its own, and the
+// trashed book keeps its row.
+func TestImportFile_AtATrashedBooksPathGetsItsOwnRow(t *testing.T) {
+	e := newFolderEnv(t)
+	_, paths := e.folder("Hush", "Hush.mp3")
+	e.tags(map[string]metadata.Metadata{"Hush.mp3": {Title: "Hush"}})
+	trashed, err := e.store.CreateBook(&database.Book{Title: "Hush", FilePath: filepath.Join(filepath.Dir(paths[0]), "gone.mp3"), MarkedForDeletion: new(true)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.store.CreateBookFile(&database.BookFile{BookID: trashed.ID, FilePath: paths[0], TrackNumber: 1}); err != nil {
+		t.Fatal(err)
+	}
+
+	resp, err := e.svc.ImportFile(&ImportFileRequest{FilePath: paths[0]})
+	if err != nil {
+		t.Fatalf("import refused: %v", err)
+	}
+	for _, id := range []string{resp.ID, trashed.ID} {
+		rows, err := e.store.GetBookFiles(id)
+		if err != nil || len(rows) != 1 || rows[0].FilePath != paths[0] {
+			t.Errorf("book %s: rows %+v, err %v; want one row at the imported path", id, rows, err)
+		}
 	}
 }
 
