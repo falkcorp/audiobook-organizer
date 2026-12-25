@@ -65,8 +65,9 @@ type ScanService struct {
 	embedStore       *database.EmbeddingStore
 	// PostScanFn is an optional hook called after each non-batch scan
 	// completes, with the scan's context (its run's, so the hook's book locks
-	// are the run's).
-	PostScanFn     func(ctx context.Context)
+	// are the run's), and the folder it was limited to ("" for a library scan):
+	// the hook must stay in that folder too.
+	PostScanFn     func(ctx context.Context, folder string)
 	activityWriter *activity.Writer
 	// AutoOrganizeFn is an optional hook called after books are processed in a
 	// folder. The server layer wires in the auto-organize logic here to avoid
@@ -326,8 +327,11 @@ func (ss *ScanService) withScanSetup(ctx context.Context, opID string, req *Scan
 		}
 	}
 
-	// Add any folders that have books flagged needs_rescan.
-	if batch == nil && !forceUpdate && scanCache != nil {
+	// Add any folders that have books flagged needs_rescan. A scan of one named
+	// folder (a manual import) stays in that folder: its walk already reaches
+	// every flagged book below it, and the flagged books elsewhere wait for a
+	// library scan. On 2026-12-24 an import of one folder took in 12,149 others.
+	if batch == nil && !forceUpdate && scanCache != nil && !origin.explicit {
 		loadStart := time.Now()
 		dirtyFolders, err := ss.db.GetDirtyBookFoldersContext(ctx)
 		if cerr := startupCanceled(ctx, log, "dirty folders"); cerr != nil {
@@ -522,7 +526,11 @@ func (ss *ScanService) withScanSetup(ctx context.Context, opID string, req *Scan
 
 	ss.reportCompletion(int(discoveredBooks.Load()), int(processedFiles.Load()), stats, failures.Total(), log)
 	if ss.PostScanFn != nil {
-		ss.PostScanFn(ctx)
+		scope := ""
+		if origin.explicit {
+			scope = *req.FolderPath
+		}
+		ss.PostScanFn(ctx, scope)
 	}
 	return nil
 }
@@ -676,7 +684,8 @@ func (o scanRootOrigin) source(path string) string {
 	return "configured"
 }
 
-// SkippedDirtyFolders is the last incremental scan's count for Path Settings.
+// SkippedDirtyFolders is the last incremental library scan's count for Path
+// Settings. A scan of one folder looks at no flagged folders and leaves it.
 func (ss *ScanService) SkippedDirtyFolders() int64 { return ss.lastSkippedDirty.Load() }
 
 func (ss *ScanService) reportSkippedDirty(origin scanRootOrigin, log logger.Logger) {

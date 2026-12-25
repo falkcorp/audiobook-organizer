@@ -65,7 +65,7 @@ func TestAutoQuarantine_ReadErrorIsCountedNotTreatedAsZero(t *testing.T) {
 	}
 	before := snapshotAutoQuarantine()
 
-	NewQuarantineService(store, &config.Config{}, nil).AutoQuarantineFailedScans(t.Context())
+	NewQuarantineService(store, &config.Config{}, nil).AutoQuarantineFailedScans(t.Context(), "")
 
 	require.Equal(t, autoQuarantineCounters{read: 1}, before.delta())
 }
@@ -76,7 +76,7 @@ func TestAutoQuarantine_ListErrorIsCounted(t *testing.T) {
 	store := &autoQuarantineStore{listErr: errors.New("boom")}
 	before := snapshotAutoQuarantine()
 
-	NewQuarantineService(store, &config.Config{}, nil).AutoQuarantineFailedScans(t.Context())
+	NewQuarantineService(store, &config.Config{}, nil).AutoQuarantineFailedScans(t.Context(), "")
 
 	require.Equal(t, autoQuarantineCounters{list: 1}, before.delta())
 }
@@ -101,7 +101,7 @@ func TestAutoQuarantine_ABookAnotherJobHoldsIsLeftForTheNextPass(t *testing.T) {
 	before := autoQuarantineBusyCount.Load()
 	moves := snapshotAutoQuarantine()
 
-	NewQuarantineService(store, &config.Config{}, nil).AutoQuarantineFailedScans(run)
+	NewQuarantineService(store, &config.Config{}, nil).AutoQuarantineFailedScans(run, "")
 
 	require.Equal(t, int64(1), autoQuarantineBusyCount.Load()-before)
 	require.Equal(t, autoQuarantineCounters{}, moves.delta())
@@ -158,7 +158,7 @@ func TestAutoQuarantine_ACounterResetWhileWaitingIsNotQuarantined(t *testing.T) 
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		NewQuarantineService(store, &config.Config{}, nil).AutoQuarantineFailedScans(run)
+		NewQuarantineService(store, &config.Config{}, nil).AutoQuarantineFailedScans(run, "")
 	}()
 	<-store.firstCount
 	store.mu.Lock()
@@ -192,8 +192,30 @@ func TestAutoQuarantine_BusyBooksShareOneDeadline(t *testing.T) {
 	before := autoQuarantineBusyCount.Load()
 
 	start := time.Now()
-	NewQuarantineService(store, &config.Config{}, nil).AutoQuarantineFailedScans(run)
+	NewQuarantineService(store, &config.Config{}, nil).AutoQuarantineFailedScans(run, "")
 
 	require.Less(t, time.Since(start), 600*time.Millisecond, "each busy book waited its own deadline")
 	require.Equal(t, int64(5), autoQuarantineBusyCount.Load()-before)
+}
+
+// TestAutoQuarantine_OneFolderLeavesTheRestAlone: after a scan of one folder the
+// pass looks only at books under it. Every counter read here fails, so the
+// failed reads count the books looked at.
+func TestAutoQuarantine_OneFolderLeavesTheRestAlone(t *testing.T) {
+	store := &autoQuarantineStore{
+		books: []database.BookCore{
+			{ID: "b-in", FilePath: "/lib/hush/a.mp3"},
+			{ID: "b-sibling", FilePath: "/lib/hush 2/b.mp3"},
+			{ID: "b-out", FilePath: "/lib/c.mp3"},
+		},
+		readErr: map[string]error{},
+	}
+	for _, b := range store.books {
+		store.readErr[database.ScanFailKey(b.FilePath)] = errors.New("pebble: closed")
+	}
+	for folder, want := range map[string]int64{"/lib/hush": 1, "": 3} {
+		before := snapshotAutoQuarantine()
+		NewQuarantineService(store, &config.Config{}, nil).AutoQuarantineFailedScans(t.Context(), folder)
+		require.Equal(t, autoQuarantineCounters{read: want}, before.delta(), "folder %q", folder)
+	}
 }
