@@ -80,6 +80,12 @@ type bookGetter interface {
 	GetBookByID(string) (*database.Book, error)
 }
 
+// narratorCreditModifier is metafetch's own unexported interface, matched by
+// method set.
+type narratorCreditModifier interface {
+	ModifyBookNarrators(string, func([]database.BookNarrator) ([]database.BookNarrator, error)) ([]database.BookNarrator, error)
+}
+
 // chapterCarrier is organizer's own unexported interface, matched by method set.
 type chapterCarrier interface {
 	GetChaptersForBook(string) ([]database.Chapter, error)
@@ -101,6 +107,11 @@ var capabilities = []capability{
 	// gated apply skips it and the explicit backfill does it instead.
 	{name: "database.BookModifierPreservingUpdatedAt", class: hiddenWrite, has: has[database.BookModifierPreservingUpdatedAt],
 		sinks: []string{"AsCapability[database.BookModifierPreservingUpdatedAt]"}},
+	// metafetch's undo putting reader credits back. Only the undo routes and
+	// the operation revert reach it, on the bare store; behind the gate it
+	// leaves the credits and reports NarratorCreditsLeft.
+	{name: "metafetch narrator credit undo", class: hiddenWrite, has: has[narratorCreditModifier],
+		sinks: []string{"AsCapability[narratorCreditModifier]"}},
 	// organize copying the source's chapters onto the library copy it creates.
 	// ensureLibraryCopy reaches it: a copy a gated run makes gets no chapters
 	// (organize logs it), and chapters-backfill reads them from the file.
