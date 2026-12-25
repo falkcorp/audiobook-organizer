@@ -122,8 +122,8 @@ func renderValue(f reflect.Value) (string, error) {
 }
 
 // RestoreRenderedBookField sets the Book field named by its JSON name from a
-// rendered value. "" restores the empty state (nil for a pointer, the zero
-// value otherwise). A value that does not parse as the field's type is an
+// rendered value. "" restores the empty state (nil for a pointer but
+// description and version_notes, the zero value otherwise). A value that does not parse as the field's type is an
 // error and the book is left untouched.
 func RestoreRenderedBookField(b *Book, jsonName, rendered string) error {
 	f, err := bookFieldByJSON(b, jsonName)
@@ -131,19 +131,18 @@ func RestoreRenderedBookField(b *Book, jsonName, rendered string) error {
 		return err
 	}
 	if rendered == "" {
-		// The merge pointer is cleared to nil: the metadata_source_hash lookup
-		// (GetBooksByMetadataSourceHash) reads any non-nil pointer, "" included,
-		// as merged, so an un-merged book holding "" would never be found as a
-		// duplicate again.
-		if jsonName == "merged_into_book_id" {
-			f.Set(reflect.Zero(f.Type()))
-			return nil
-		}
-		// A *string is emptied to a pointer to "", not nil: updateBookLockedMode
-		// reads a nil Description/VersionNotes as "stripped by the memdb
+		// Description and VersionNotes are emptied to a pointer to "", not nil:
+		// updateBookLockedMode reads a nil there as "stripped by the memdb
 		// projection" and puts the stored value back, so nil cannot clear
 		// them. "" renders the same as nil, so the compare-and-set still holds.
-		if f.Kind() == reflect.Pointer && f.Type().Elem().Kind() == reflect.String {
+		//
+		// Every other pointer goes to nil, which readers do tell from "": a
+		// merge fills a reader or a cover only when it is nil
+		// (reconcile.MergeBookMetadata), and the metadata_source_hash lookup
+		// (GetBooksByMetadataSourceHash) reads any non-nil merged_into_book_id
+		// as merged, so an un-merged book holding "" would never be found as a
+		// duplicate again.
+		if jsonName == "description" || jsonName == "version_notes" {
 			empty := ""
 			f.Set(reflect.ValueOf(&empty))
 			return nil
