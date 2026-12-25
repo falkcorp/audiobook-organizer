@@ -116,6 +116,13 @@ type chaptersBackfillParams struct {
 	// none). Repair is per-book and deliberate, so the parameter is too.
 	Overwrite bool `json:"overwrite,omitempty"`
 
+	// Remove is the undo of a fill: it deletes the stored chapters of the named
+	// books instead of reading their files. Only a set that came from the file
+	// itself (chaptersource.Embedded, what this op writes) is deleted, so it can
+	// be filled again; a detected, provider or legacy set stays. Refused without
+	// BookIDs and together with Overwrite. The books a run wrote are in its log.
+	Remove bool `json:"remove,omitempty"`
+
 	// ResumeFrom is the contiguous-completion watermark a previous attempt
 	// reached: every item below it is provably finished. RunItems slices the
 	// work at this index. The registry merges checkpoint JSON back into params
@@ -244,7 +251,8 @@ const (
 		"extraction only ever ran on the scanner's new-book save path, so every book predating 2026-07-30 was " +
 		"never probed. Multi-file books are skipped deliberately: their persisted form is identical to the " +
 		"live synthesis and would go stale undetectably. Refuses to run when ffprobe is unavailable. " +
-		"DRY RUN unless {\"apply\": true}. Books that already have chapters are skipped unless " +
+		"Each book it writes, or would write, is named in the log. {\"remove\": true} with book_ids undoes " +
+		"a fill: it deletes the stored chapters that came from the file. Books that already have chapters are skipped unless " +
 		"{\"overwrite\": true} is set, which REPLACES the stored timeline and requires an explicit " +
 		"book_ids cohort — a stored timeline can be wrong, and every reader here tests only that it exists."
 )
@@ -307,7 +315,7 @@ func (c *chaptersBackfillCounters) summary(apply bool) string {
 		cleared = c.cleared.Load()
 	}
 	return fmt.Sprintf(
-		"examined=%d %s=%d (%d chapters, %d replacing existing) | %s=%d degenerate | skipped: multi-file=%d already-had=%d protected=%d no-path=%d | "+
+		"examined=%d %s=%d (%d chapters, %d replacing existing) | %s=%d | skipped: multi-file=%d already-had=%d protected=%d no-path=%d | "+
 			"no-markers=%d probe-failed=%d persist-failed=%d | recovered-via-book-path=%d",
 		c.examined.Load(), verb, n, c.chaptersWorked.Load(), c.replaced.Load(), clearVerb, cleared,
 		c.skipMultiFile.Load(), c.skipHasStored.Load(), c.skipProtected.Load(), c.skipNoPath.Load(),
@@ -359,6 +367,9 @@ func runChaptersBackfillCore(ctx context.Context, params chaptersBackfillParams,
 	if params.Overwrite && len(params.BookIDs) == 0 {
 		return t6g2NoResult{}, fmt.Errorf("refusing overwrite without book_ids: overwrite REPLACES stored chapter " +
 			"timelines and is a per-book repair, not a library-wide pass — pass an explicit book_ids list")
+	}
+	if params.Remove && (len(params.BookIDs) == 0 || params.Overwrite) {
+		return t6g2NoResult{}, fmt.Errorf("refusing remove: it deletes the stored chapters of the books named in book_ids, and does not combine with overwrite")
 	}
 	if params.Overwrite && !params.Apply {
 		env.Log(slog.LevelInfo, "overwrite requested on a DRY RUN — reporting what would be replaced, writing nothing")
@@ -451,6 +462,7 @@ func runChaptersBackfillCore(ctx context.Context, params chaptersBackfillParams,
 				Limit:            params.Limit,
 				BookIDs:          params.BookIDs,
 				Overwrite:        params.Overwrite,
+				Remove:           params.Remove,
 				ResumeFrom:       watermark,
 				AlreadyPersisted: int(priorPersisted + c.persisted.Load()),
 			})
@@ -478,6 +490,10 @@ func runChaptersBackfillCore(ctx context.Context, params chaptersBackfillParams,
 		if book == nil {
 			c.skipNoPath.Add(1)
 			return nil
+		}
+
+		if params.Remove {
+			return removeEmbeddedChapters(id, params.Apply, env, &c)
 		}
 
 		// Already extracted — idempotent, the same rule the scanner applies.
@@ -611,6 +627,7 @@ func runChaptersBackfillCore(ctx context.Context, params chaptersBackfillParams,
 			if replacing {
 				c.replaced.Add(1)
 			}
+			env.Log(slog.LevelInfo, fmt.Sprintf("would save %d chapters: %s", len(chs), id))
 			return nil
 		}
 		if params.Limit > 0 && priorPersisted+c.persisted.Load() >= int64(params.Limit) {
@@ -631,6 +648,7 @@ func runChaptersBackfillCore(ctx context.Context, params chaptersBackfillParams,
 			return nil
 		}
 		c.persisted.Add(1)
+		env.Log(slog.LevelInfo, fmt.Sprintf("saved %d chapters: %s", len(chs), id))
 		if replacing {
 			c.replaced.Add(1)
 		}
@@ -650,6 +668,35 @@ func runChaptersBackfillCore(ctx context.Context, params chaptersBackfillParams,
 		env.summary(chaptersBackfillRunSummary(int(c.persisted.Load()), int(c.cleared.Load())))
 	}
 	return t6g2NoResult{}, runErr
+}
+
+// removeEmbeddedChapters deletes one book's stored chapters when they came from
+// its file (params.Remove). The caller holds the book's lock.
+func removeEmbeddedChapters(id string, apply bool, env t6g2Env, c *chaptersBackfillCounters) error {
+	stored, err := env.Store.GetChaptersForBook(id)
+	if err != nil {
+		return fmt.Errorf("read chapters of %s: %w", id, err)
+	}
+	if len(stored) == 0 {
+		return nil
+	}
+	if database.ChapterSetSource(stored) != chaptersource.Embedded {
+		c.skipProtected.Add(1)
+		return nil
+	}
+	if !apply {
+		c.wouldClear.Add(1)
+		env.Log(slog.LevelInfo, fmt.Sprintf("would remove %d chapters: %s", len(stored), id))
+		return nil
+	}
+	if err := env.Writer.SaveChaptersForBook(id, nil); err != nil {
+		c.persistFailed.Add(1)
+		env.Log(slog.LevelWarn, fmt.Sprintf("remove chapters(%s): %v", id, err))
+		return nil
+	}
+	c.cleared.Add(1)
+	env.Log(slog.LevelInfo, fmt.Sprintf("removed %d chapters: %s", len(stored), id))
+	return nil
 }
 
 // t6g2ChaptersBackfillParallelism is HEAD's pool: one worker per CPU (one
