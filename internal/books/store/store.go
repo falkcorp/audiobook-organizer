@@ -1669,7 +1669,7 @@ type MetadataChangeRecord struct {
 	NewRef      *MetadataChangeRef `json:"new_ref,omitempty"`
 }
 
-// MetadataChangeRef is the id side of an author_name or series history row.
+// MetadataChangeRef is the id side of an author_name, series or narrator history row.
 type MetadataChangeRef struct {
 	AuthorID *int `json:"author_id,omitempty"`
 	SeriesID *int `json:"series_id,omitempty"`
@@ -1677,6 +1677,10 @@ type MetadataChangeRef struct {
 	// (an empty join and an unread one are different things to an undo).
 	BookAuthors      []BookAuthor `json:"book_authors,omitempty"`
 	BookAuthorsKnown bool         `json:"book_authors_known,omitempty"`
+	// BookNarrators is the book_narrators join of a narrator row, with the
+	// same known flag; rows written before 2026-12-25 do not carry it.
+	BookNarrators      []BookNarrator `json:"book_narrators,omitempty"`
+	BookNarratorsKnown bool           `json:"book_narrators_known,omitempty"`
 }
 
 // BookSnapshot represents an immutable snapshot of a book at a point in time.

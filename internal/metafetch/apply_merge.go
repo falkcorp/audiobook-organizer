@@ -342,7 +342,7 @@ func (mfs *Service) mergeOne(survivorID, hash, batchID string, ranked *database.
 	if after == nil {
 		return nil, fmt.Errorf("merge book %s into %s: %w", ranked.ID, survivorID, errMergeRowChanged)
 	}
-	if err := mfs.recordFieldRows(before, after, nil, mergeHistorySource, batchID, database.ChangeTypeApplyMerge); err != nil {
+	if err := mfs.recordFieldRows(before, after, nil, nil, mergeHistorySource, batchID, database.ChangeTypeApplyMerge); err != nil {
 		return nil, errors.Join(fmt.Errorf("merge book %s into %s not recorded, put back: %w", ranked.ID, survivorID, err),
 			mfs.putBack(before, after))
 	}
@@ -364,6 +364,7 @@ func (mfs *Service) fillMergeSurvivor(survivorID, batchID string, donors []*data
 		return err
 	}
 	var before *database.Book
+	narratorsBefore, narratorsKnown := mfs.readNarratorCredits(survivorID)
 	after, err := mfs.db.ModifyBook(survivorID, func(row *database.Book) error {
 		if row.IsRetired() {
 			return database.ErrSkipBookWrite
@@ -410,7 +411,7 @@ func (mfs *Service) fillMergeSurvivor(survivorID, batchID string, donors []*data
 		}
 		before = after
 	}
-	if err := mfs.recordFieldRows(before, after, credits, mergeHistorySource, batchID, database.ChangeTypeApplyMerge); err != nil {
+	if err := mfs.recordFieldRows(before, after, credits, mfs.narratorCreditsAfter(survivorID, narratorsBefore, narratorsKnown), mergeHistorySource, batchID, database.ChangeTypeApplyMerge); err != nil {
 		mfs.revertAuthorCredits(survivorID, credits, err)
 		return errors.Join(fmt.Errorf("fields filled on merge survivor %s not recorded, put back: %w", survivorID, err),
 			mfs.putBack(before, after))

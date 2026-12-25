@@ -251,6 +251,7 @@ func (h *Handler) UndoLastApply(c *gin.Context) {
 		"locked_fields":           res.Locked,
 		"failed_fields":           res.Failed,
 		"author_credits_left":     res.AuthorCreditsLeft,
+		"narrator_credits_left":   res.NarratorCreditsLeft,
 		"batch_id":                res.BatchID,
 	})
 }

@@ -1,0 +1,158 @@
+// file: internal/metafetch/apply_narrators_undo_test.go
+// guid: f558a2a1-6eeb-45c3-8df1-14172ac5a72e
+
+package metafetch
+
+import (
+	"testing"
+
+	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/stretchr/testify/require"
+)
+
+func narratorUndoFixture(t *testing.T, credit string) (*database.PebbleStore, *Service, *database.Book) {
+	t.Helper()
+	store, err := database.NewPebbleStore(t.TempDir())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = store.Close() })
+	b := &database.Book{Title: "Quiet Harbor", FilePath: "/library/quiet-harbor.m4b", Format: "m4b"}
+	if credit != "" {
+		b.Narrator = &credit
+	}
+	book, err := store.CreateBook(b)
+	require.NoError(t, err)
+	return store, NewService(store), book
+}
+
+func applyNarrator(t *testing.T, svc *Service, book *database.Book, narrator string) {
+	t.Helper()
+	_, err := svc.ApplyMetadataCandidate(book.ID, MetadataCandidate{Title: book.Title, Narrator: narrator, Source: "audible"}, []string{"narrator"})
+	require.NoError(t, err)
+	require.Equal(t, []string{narrator}, creditedNarrators(t, svc, book.ID), "the apply must credit the reader first")
+}
+
+func creditedNarrators(t *testing.T, svc *Service, bookID string) []string {
+	t.Helper()
+	rows, err := svc.db.GetBookNarrators(bookID)
+	require.NoError(t, err)
+	var out []string
+	for _, r := range rows {
+		n, err := svc.db.GetNarratorByID(r.NarratorID)
+		require.NoError(t, err)
+		require.NotNil(t, n)
+		out = append(out, n.Name)
+	}
+	return out
+}
+
+func setCredits(t *testing.T, store *database.PebbleStore, bookID string, names ...string) {
+	t.Helper()
+	var rows []database.BookNarrator
+	for i, name := range names {
+		n, err := store.CreateNarrator(name)
+		require.NoError(t, err)
+		role := "narrator"
+		if i > 0 {
+			role = "co-narrator"
+		}
+		rows = append(rows, database.BookNarrator{BookID: bookID, NarratorID: n.ID, Role: role, Position: i})
+	}
+	require.NoError(t, store.SetBookNarrators(bookID, rows))
+}
+
+// A book with no reader gets one from an apply. The store credits the reader
+// in book_narrators, which the book page and ABS prefer over the column, but
+// it ignores an emptied column. Undo must take the credit back itself, or the
+// page keeps showing the undone reader.
+func TestUndoLastApply_TakesBackTheNarratorCreditItAdded(t *testing.T) {
+	_, svc, book := narratorUndoFixture(t, "")
+	applyNarrator(t, svc, book, "John Reader")
+
+	res, err := svc.UndoLastApply(book.ID)
+	require.NoError(t, err)
+	require.Contains(t, res.Reverted, "narrator")
+	require.Empty(t, creditedNarrators(t, svc, book.ID))
+	require.False(t, res.NarratorCreditsLeft)
+}
+
+func TestUndoApplyBatch_TakesBackTheNarratorCreditItAdded(t *testing.T) {
+	store, svc, book := narratorUndoFixture(t, "")
+	applyNarrator(t, svc, book, "John Reader")
+	history, err := store.GetBookChangeHistory(book.ID, 100)
+	require.NoError(t, err)
+	require.NotEmpty(t, history)
+
+	_, err = svc.UndoApplyBatch(book.ID, history[0].BatchID)
+	require.NoError(t, err)
+	require.Empty(t, creditedNarrators(t, svc, book.ID))
+}
+
+func TestUndoFieldChange_TakesBackTheNarratorCreditItAdded(t *testing.T) {
+	_, svc, book := narratorUndoFixture(t, "")
+	applyNarrator(t, svc, book, "John Reader")
+
+	_, err := svc.UndoFieldChange(book.ID, "narrator")
+	require.NoError(t, err)
+	require.Empty(t, creditedNarrators(t, svc, book.ID))
+}
+
+// The credits can say more than the text did (here two readers beside a text
+// that names one). Undo restores the credits that were there, not a list made
+// from the text.
+func TestUndoLastApply_RestoresTheExactNarratorCredits(t *testing.T) {
+	store, svc, book := narratorUndoFixture(t, "Ann First")
+	setCredits(t, store, book.ID, "Ann First", "Bea Second")
+	applyNarrator(t, svc, book, "John Reader")
+
+	_, err := svc.UndoLastApply(book.ID)
+	require.NoError(t, err)
+	require.Equal(t, []string{"Ann First", "Bea Second"}, creditedNarrators(t, svc, book.ID))
+}
+
+// Credits changed since the apply are not the apply's to take back.
+func TestUndoLastApply_KeepsNarratorCreditsChangedSince(t *testing.T) {
+	store, svc, book := narratorUndoFixture(t, "")
+	applyNarrator(t, svc, book, "John Reader")
+	setCredits(t, store, book.ID, "John Reader", "Cal Later")
+
+	res, err := svc.UndoLastApply(book.ID)
+	require.NoError(t, err)
+	require.Equal(t, []string{"John Reader", "Cal Later"}, creditedNarrators(t, svc, book.ID))
+	require.True(t, res.NarratorCreditsLeft)
+}
+
+// The reader text was changed by hand since: neither it nor its credit moves.
+func TestUndoLastApply_KeepsAHandChangedNarrator(t *testing.T) {
+	store, svc, book := narratorUndoFixture(t, "")
+	applyNarrator(t, svc, book, "John Reader")
+	_, err := store.ModifyBook(book.ID, func(b *database.Book) error {
+		hand := "Dee Hand"
+		b.Narrator = &hand
+		return nil
+	})
+	require.NoError(t, err)
+
+	res, err := svc.UndoLastApply(book.ID)
+	require.NoError(t, err)
+	require.Contains(t, res.ChangedSince, "narrator")
+	require.Equal(t, []string{"Dee Hand"}, creditedNarrators(t, svc, book.ID))
+}
+
+// Rows written before the credits were recorded do not say which credits the
+// apply found, so undo leaves them and says so.
+func TestUndoLastApply_UnrecordedNarratorCreditsAreReported(t *testing.T) {
+	store, svc, book := narratorUndoFixture(t, "")
+	before, err := store.GetBookByID(book.ID)
+	require.NoError(t, err)
+	name := "John Reader"
+	after, err := store.ModifyBook(book.ID, func(b *database.Book) error { b.Narrator = &name; return nil })
+	require.NoError(t, err)
+	_, err = svc.RecordApplyHistory(before, after, nil, "audible")
+	require.NoError(t, err)
+
+	res, err := svc.UndoLastApply(book.ID)
+	require.NoError(t, err)
+	require.Contains(t, res.Reverted, "narrator")
+	require.Equal(t, []string{name}, creditedNarrators(t, svc, book.ID))
+	require.True(t, res.NarratorCreditsLeft)
+}
