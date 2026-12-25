@@ -2487,7 +2487,7 @@ func (f *junkAuthorFixer) Apply(ctx context.Context, w *repairs.Writer, fresh re
 		// while the book still has it. Never nil (an emptied junction is []).
 		after := make([]database.BookAuthor, len(next))
 		copy(after, next)
-		snap, merr := json.Marshal(undo.TitleRelinkCreditsSnapshot{AuthorID: book.AuthorID, Credits: cur})
+		snap, merr := json.Marshal(undo.NewCreditsSnapshot(book, cur))
 		if merr != nil {
 			return nil, repairs.UndoEntry{}, fmt.Errorf("encode credits of %s: %w", bookID, merr)
 		}
