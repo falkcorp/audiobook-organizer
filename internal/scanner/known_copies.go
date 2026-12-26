@@ -584,7 +584,21 @@ func holdKnownCopy(ctx context.Context, store scannerStore, book *Book, found *s
 	}
 	if personalImport(ctx) && k.hold != holdCopy {
 		// The person chose these files. They become a book of their own, not a
-		// version of a hidden or trashed one.
+		// version of a hidden or trashed one, and keep who may see those.
+		for _, id := range k.owners {
+			b, err := store.GetBookByID(id)
+			if err != nil {
+				return nil, fmt.Errorf("skipping import of %s: who may see book %s is undeterminable: %w", book.FilePath, id, err)
+			}
+			if b != nil {
+				found.narrowFrom = append(found.narrowFrom, b)
+			}
+		}
+		for _, b := range []*database.Book{found.byHash, found.bySegments} {
+			if b != nil {
+				found.narrowFrom = append(found.narrowFrom, b)
+			}
+		}
 		found.byHash, found.bySegments = nil, nil
 		return nil, nil
 	}

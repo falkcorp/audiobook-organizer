@@ -6,6 +6,7 @@ package scanner
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -319,4 +320,42 @@ func TestScan_RowsInANewFolderAndTheBooksOwnPathGone(t *testing.T) {
 	b, err := f.store.GetBookByID(id)
 	require.NoError(t, err)
 	require.Equal(t, filepath.Join(f.root, "Author/Captain"), b.FilePath, "the folder, not its first file")
+}
+
+// Importing a copy by hand does not show a book to people it is hidden from.
+func TestSave_ImportByHandKeepsWhoMaySeeTheBook(t *testing.T) {
+	five := []string{"01.mp3", "02.mp3", "03.mp3", "04.mp3", "05.mp3"}
+	for name, b := range map[string]database.Book{
+		"hidden":  {IsPrimaryVersion: new(false), VersionGroupID: new("vg-a")},
+		"trashed": {MarkedForDeletion: new(true)},
+		"alike":   {},
+	} {
+		for _, raced := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s raced=%v", name, raced), func(t *testing.T) {
+				f := newCopyFixture(t)
+				var own, in []string
+				for _, n := range five {
+					own = append(own, f.put(t, "library/"+n, "part "+n))
+					body := "part " + n
+					if name == "alike" && n == "05.mp3" {
+						body = "other"
+					}
+					in = append(in, f.put(t, "in/"+n, body))
+				}
+				b.HiddenFromOthers, b.Explicit = true, new(true)
+				b.FilePath = filepath.Join(f.root, "library")
+				f.own(t, b, own...)
+				if raced {
+					SetStore(&racedCreateStore{scannerStore: getStore(), target: in[0]})
+				}
+				require.Nil(t, f.save(t, WithPersonalImport(context.Background()), Book{FilePath: in[0], SegmentFiles: in, Title: "Hush", Format: ".mp3"}))
+				got, err := f.store.GetBookByFilePath(in[0])
+				require.NoError(t, err)
+				require.NotNil(t, got)
+				require.True(t, got.HiddenFromOthers)
+				require.NotNil(t, got.Explicit)
+				require.True(t, *got.Explicit)
+			})
+		}
+	}
 }

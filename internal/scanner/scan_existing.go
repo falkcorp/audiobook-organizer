@@ -49,6 +49,11 @@ type scanExisting struct {
 	segCount     int
 	segThreshold int
 
+	// narrowFrom are the books a file imported by hand is a copy of or looks
+	// like. It becomes a book of its own, but is shown to nobody they are
+	// hidden from.
+	narrowFrom []*database.Book
+
 	// retired is set when nothing above found a row -- or the row found by
 	// path or organizer ID is a retired shell, which is not the book -- and
 	// the scanned content is a retired version's content

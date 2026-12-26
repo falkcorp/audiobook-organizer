@@ -4761,6 +4761,14 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 				defaultLog.Info("book row for %s was created concurrently; merging into %s instead of creating a second row",
 					book.FilePath, raced.ID)
 				existing = raced
+				if len(found.narrowFrom) > 0 {
+					if _, err := getStore().ModifyBook(raced.ID, func(cur *database.Book) error {
+						merge.NarrowVisibility(cur, found.narrowFrom...)
+						return nil
+					}); err != nil {
+						return nil, fmt.Errorf("keep %s as restricted as the book it copies: %w", book.FilePath, err)
+					}
+				}
 
 				// Carry the version link across. A content-hash branch above
 				// (single-hash duplicate, or multi-file segment dedup) may
@@ -4846,6 +4854,7 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 					}
 				}
 
+				merge.NarrowVisibility(dbBook, found.narrowFrom...)
 				var createdBook *database.Book
 				createdBook, err = getStore().CreateBook(dbBook)
 				unlockVersionLink()
