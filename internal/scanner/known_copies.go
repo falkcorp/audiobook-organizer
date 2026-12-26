@@ -50,7 +50,9 @@ func (k *knownCopy) asSkip(path string, files []string) *ownershipSkip {
 
 // contentOwners are the books whose file on disk has one content hash, by what
 // the library shows of them.
-type contentOwners struct{ listed, hidden, trashed []string }
+// any adds those whose own file is gone or retired: they say nothing about a
+// copy, but the content is still shown to nobody they are hidden from.
+type contentOwners struct{ listed, hidden, trashed, any []string }
 
 // contentLookup answers contentOwners for a scanned file and its hash. A book
 // whose own file is gone does not count: the scanned file may be that file
@@ -86,7 +88,7 @@ func judgeContent(files, hashes []string, owners contentLookup, alike func() (*t
 			if o, err = owners(files[i], h); err != nil {
 				return nil, has, err
 			}
-			has = slices.Concat(has, o.listed, o.hidden, o.trashed)
+			has = append(has, o.any...)
 		}
 		switch {
 		case len(o.listed) > 0:
@@ -138,9 +140,11 @@ func storeContentOwners(store scannerStore, idx *listedTitles, byHash *database.
 		var out contentOwners
 		rows, err := store.BookFilesWithHash(hash)
 		if errors.Is(err, database.ErrBookFilesWithHashUnavailable) {
-			// memdb is still warming. The single-owner index is enough to know
-			// a copy, and an import must not fail for the warmup alone.
-			rows = nil
+			// memdb is still warming or is known to lack rows. The run's own
+			// read of the rows and the single-owner index stand in for it.
+			if rows, err = idx.rowsWithHash(store, hash); err != nil {
+				return out, err
+			}
 			b, lerr := store.GetBookBySegmentFileHash(hash)
 			if lerr != nil {
 				return out, fmt.Errorf("owner of content %s: %w", hash, lerr)
@@ -168,6 +172,7 @@ func storeContentOwners(store scannerStore, idx *listedTitles, byHash *database.
 		rows = append(rows, same...)
 		paths := map[string][]string{}
 		for _, r := range rows {
+			out.any = append(out.any, r.BookID)
 			if !r.Retired && !r.Missing && r.FilePath != "" {
 				paths[r.BookID] = append(paths[r.BookID], r.FilePath)
 			}
@@ -254,6 +259,12 @@ type listedTitles struct {
 	// read of them.
 	unhashed map[int64][]storedFile
 	hashes   map[string]string
+
+	// byHash holds every live row by its hashes. It is built only when the
+	// store's own index cannot answer.
+	byHashOnce sync.Once
+	byHashErr  error
+	byHash     map[string][]database.BookFile
 }
 
 type bookCut struct {
@@ -352,6 +363,29 @@ func (t *listedTitles) loadFilesLocked(store any, all []database.BookCore) error
 		}
 	}
 	return nil
+}
+
+// rowsWithHash is BookFilesWithHash for a run whose memdb cannot answer it.
+func (t *listedTitles) rowsWithHash(store any, hash string) ([]database.BookFile, error) {
+	t.byHashOnce.Do(func() {
+		t.byHash = map[string][]database.BookFile{}
+		v, ok := database.AsCapability[bookFileVisitor](store)
+		if !ok {
+			return
+		}
+		t.byHashErr = v.VisitBookFiles(func(f *database.BookFileCore) {
+			row := database.BookFile{BookID: f.BookID, FilePath: f.FilePath, Missing: f.Missing, Retired: f.Retired}
+			for _, h := range []string{f.FileHash, f.OriginalFileHash} {
+				if l := t.byHash[h]; h != "" && (len(l) == 0 || l[len(l)-1].FilePath != row.FilePath || l[len(l)-1].BookID != row.BookID) {
+					t.byHash[h] = append(l, row)
+				}
+			}
+		})
+	})
+	if t.byHashErr != nil {
+		return nil, fmt.Errorf("list files by content: %w", t.byHashErr)
+	}
+	return slices.Clone(t.byHash[hash]), nil
 }
 
 // tellingLengths reports that sorted lengths can identify a book: all are
