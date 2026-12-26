@@ -4,6 +4,7 @@
 package merge
 
 import (
+	"slices"
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -62,5 +63,23 @@ func TestMergeBooks_KeepsTheNarrowestVisibility(t *testing.T) {
 		require.NoError(t, err)
 		require.True(t, b.HiddenFromOthers, "book %s", id)
 		require.Equal(t, []string{"u1"}, b.SharedWith, "book %s", id)
+	}
+}
+
+// A book that is restricted itself never gains a user from a source's shares.
+func TestNarrowVisibility_KeepsTheBooksOwnLimits(t *testing.T) {
+	source := &database.Book{HiddenFromOthers: true, SharedWith: []string{"u1", "u2"}}
+	for _, tc := range []struct {
+		book database.Book
+		want []string
+	}{
+		{database.Book{}, []string{"u1", "u2"}},
+		{database.Book{HiddenFromOthers: true}, nil},
+		{database.Book{HiddenFromOthers: true, SharedWith: []string{"u2", "u3"}}, []string{"u2"}},
+	} {
+		NarrowVisibility(&tc.book, source)
+		if !tc.book.HiddenFromOthers || !slices.Equal(tc.book.SharedWith, tc.want) {
+			t.Errorf("hidden=%v shared=%v, want shared %v", tc.book.HiddenFromOthers, tc.book.SharedWith, tc.want)
+		}
 	}
 }

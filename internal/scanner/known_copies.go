@@ -42,6 +42,9 @@ type knownCopy struct {
 	hold   bookHold
 	owners []string
 	reason string
+	// all is every book that has the content of any of the files, whatever the
+	// verdict rests on, and the one they look like.
+	all []string
 }
 
 func (k *knownCopy) asSkip(path string, files []string) *ownershipSkip {
@@ -63,17 +66,24 @@ type contentLookup func(path, hash string) (contentOwners, error)
 //
 // hashes are the content hashes of files, in order ("" when one could not be
 // read). alike is asked only when the content does not settle it.
-func judgeNewBook(files, hashes []string, owners contentLookup, alike func() (*titleMatch, error)) (*knownCopy, error) {
-	var listed, hidden, trashed []string
+func judgeNewBook(files, hashes []string, owners contentLookup, alike func() (*titleMatch, error)) (k *knownCopy, err error) {
+	var listed, hidden, trashed, all []string
+	defer func() {
+		if k != nil {
+			all = append(all, k.owners...)
+			slices.Sort(all)
+			k.all = slices.Compact(all)
+		}
+	}()
 	nListed, nHidden, nTrashed := 0, 0, 0
 	var unknown []string
 	for i, h := range hashes {
 		var o contentOwners
 		if h != "" {
-			var err error
 			if o, err = owners(files[i], h); err != nil {
 				return nil, err
 			}
+			all = slices.Concat(all, o.listed, o.hidden, o.trashed)
 		}
 		switch {
 		case len(o.listed) > 0:
@@ -585,7 +595,7 @@ func holdKnownCopy(ctx context.Context, store scannerStore, book *Book, found *s
 	if personalImport(ctx) && k.hold != holdCopy {
 		// The person chose these files. They become a book of their own, not a
 		// version of a hidden or trashed one, and keep who may see those.
-		for _, id := range k.owners {
+		for _, id := range k.all {
 			b, err := store.GetBookByID(id)
 			if err != nil {
 				return nil, fmt.Errorf("skipping import of %s: who may see book %s is undeterminable: %w", book.FilePath, id, err)

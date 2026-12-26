@@ -67,6 +67,11 @@ func (v strictVisibility) tighten(b *database.Book) {
 	if !v.restricted || b == nil {
 		return
 	}
+	shared := v.sharedWith
+	if b.HiddenFromOthers || b.Explicit != nil && *b.Explicit {
+		// b is restricted itself: only users both sides share it with stay.
+		shared = slices.DeleteFunc(slices.Clone(shared), func(id string) bool { return !slices.Contains(b.SharedWith, id) })
+	}
 	if v.hidden {
 		b.HiddenFromOthers = true
 	}
@@ -74,9 +79,9 @@ func (v strictVisibility) tighten(b *database.Book) {
 		on := true
 		b.Explicit, b.ExplicitSetBy = &on, v.explicitSetBy
 	}
-	b.SharedWith = v.sharedWith
-	if b.SharedWith != nil {
-		b.SharedWith = slices.Clone(b.SharedWith)
+	b.SharedWith = nil
+	if len(shared) > 0 {
+		b.SharedWith = slices.Clone(shared)
 	}
 }
 
