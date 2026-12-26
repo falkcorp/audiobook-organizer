@@ -49,9 +49,9 @@ type scanExisting struct {
 	segCount     int
 	segThreshold int
 
-	// narrowFrom are the books a file imported by hand is a copy of or looks
-	// like. It becomes a book of its own, but is shown to nobody they are
-	// hidden from.
+	// narrowFrom are the books the new row is a copy of or looks like: a
+	// version it was linked to, or every owner of a file imported by hand. The
+	// row is shown to nobody they are hidden from.
 	narrowFrom []*database.Book
 
 	// retired is set when nothing above found a row -- or the row found by

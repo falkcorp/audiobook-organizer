@@ -359,3 +359,34 @@ func TestSave_ImportByHandKeepsWhoMaySeeTheBook(t *testing.T) {
 		}
 	}
 }
+
+// A trashed owner's restriction counts too, also when the verdict rests on a
+// hidden one.
+func TestSave_ImportByHandHeedsEveryOwner(t *testing.T) {
+	f := newCopyFixture(t)
+	p := f.put(t, "library/Hush.mp3", "audio")
+	f.own(t, database.Book{IsPrimaryVersion: new(false), VersionGroupID: new("vg-a")}, p)
+	f.own(t, database.Book{MarkedForDeletion: new(true), HiddenFromOthers: true, SharedWith: []string{"u1"}}, f.put(t, "old/Hush.mp3", "audio"))
+	in := f.put(t, "in/Hush.mp3", "audio")
+	require.Nil(t, f.save(t, WithPersonalImport(context.Background()), Book{FilePath: in, Title: "Hush", Format: ".mp3"}))
+	got, err := f.store.GetBookByFilePath(in)
+	require.NoError(t, err)
+	require.True(t, got.HiddenFromOthers)
+	require.Equal(t, []string{"u1"}, got.SharedWith)
+}
+
+// The version link of a moved file, when another run created the row first.
+func TestSave_RacedRowOfAMovedHiddenBookStaysHidden(t *testing.T) {
+	f := newCopyFixture(t)
+	old := f.put(t, "library/Hush.mp3", "audio")
+	h, err := ComputeFileHash(old)
+	require.NoError(t, err)
+	f.own(t, database.Book{FileHash: new(h), HiddenFromOthers: true}, old)
+	require.NoError(t, os.Remove(old))
+	in := f.put(t, "in/Hush.mp3", "audio")
+	SetStore(&racedCreateStore{scannerStore: getStore(), target: in})
+	require.Nil(t, f.save(t, context.Background(), Book{FilePath: in, Title: "Hush", Format: ".mp3"}))
+	got, err := f.store.GetBookByFilePath(in)
+	require.NoError(t, err)
+	require.True(t, got.HiddenFromOthers)
+}
