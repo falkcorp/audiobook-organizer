@@ -4,6 +4,7 @@
 package scanner
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -11,7 +12,9 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 )
@@ -21,17 +24,57 @@ import (
 // book_file rows to the new place (moveRowsWithRelink). A second COPY of the
 // same file changes nothing: the book stays at its own file.
 
+// errRootUnavailable: a path is not there, but neither is anything else of the
+// configured folder it lies in.
+var errRootUnavailable = errors.New("its library or import folder is empty or cannot be read; it may not be mounted")
+
 // pathGone reports whether path does not exist. Any other stat error is
-// returned: a share that blinked is not a file that moved.
+// returned: a share that blinked is not a file that moved. A share that is not
+// mounted leaves an empty folder behind, where every path reads as "does not
+// exist", so a path under a configured folder is gone only while that folder
+// has something in it.
 func pathGone(path string) (bool, error) {
 	_, err := os.Stat(path)
 	switch {
 	case err == nil:
 		return false, nil
-	case errors.Is(err, fs.ErrNotExist):
-		return true, nil
+	case !errors.Is(err, fs.ErrNotExist):
+		return false, err
 	}
-	return false, err
+	if root := configuredRootOf(path); root != "" && !hasEntries(root) {
+		return false, fmt.Errorf("%s: %w", root, errRootUnavailable)
+	}
+	return true, nil
+}
+
+// configuredRootOf is the deepest library, iTunes or import folder path lies
+// in, or "".
+func configuredRootOf(path string) string {
+	candidates := config.ConfiguredScanRoots()
+	if svc := roots.Installed(); svc != nil {
+		if paths, err := svc.List(context.Background()); err == nil {
+			for _, ip := range paths {
+				candidates = append(candidates, ip.Path)
+			}
+		}
+	}
+	best := ""
+	for _, r := range candidates {
+		if r = filepath.Clean(r); r != "." && len(r) > len(best) && pathutil.IsWithin(path, r) {
+			best = r
+		}
+	}
+	return best
+}
+
+func hasEntries(dir string) bool {
+	f, err := os.Open(dir)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	names, _ := f.Readdirnames(1)
+	return len(names) > 0
 }
 
 // relinkIsMove decides whether scanned, whose tag names stored, is that book's
@@ -41,7 +84,9 @@ func pathGone(path string) (bool, error) {
 //     same book in the same place;
 //   - the book's own rows are on the scanned files and none is at the stored
 //     path: an earlier scan pointed the book at a copy, and this puts it back
-//     on the file its rows describe.
+//     on the file its rows describe;
+//   - the stored path is a folder that is still there, but every file the book
+//     had in it is gone.
 func relinkIsMove(store scannerStore, stored *database.Book, scanned *Book) (bool, error) {
 	if stored.FilePath == "" {
 		return true, nil
@@ -61,17 +106,25 @@ func relinkIsMove(store scannerStore, stored *database.Book, scanned *Book) (boo
 	if err != nil {
 		return false, fmt.Errorf("book_files of %s: %w", stored.ID, err)
 	}
-	onScanned := false
+	onScanned, emptied := false, false
 	for _, r := range rows {
-		if r.FilePath == "" {
+		if r.FilePath == "" || r.Retired {
 			continue
 		}
 		if pathutil.IsWithin(r.FilePath, stored.FilePath) {
-			return false, nil
+			gone, err := pathGone(r.FilePath)
+			if err != nil {
+				return false, fmt.Errorf("book_file %s: %w", r.ID, err)
+			}
+			if !gone {
+				return false, nil
+			}
+			emptied = true
+			continue
 		}
 		onScanned = onScanned || slices.Contains(files, r.FilePath)
 	}
-	return onScanned, nil
+	return onScanned || emptied, nil
 }
 
 // moveRowsWithRelink points bookID's rows whose file is gone at the scanned

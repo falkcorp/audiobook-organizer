@@ -83,21 +83,20 @@ func TestRescan_LiveUnderFloorBookBecomesSuspicious(t *testing.T) {
 	require.False(t, database.IsInTrash(got))
 }
 
-// The scan still refreshes every other column of a trashed row: only the state
-// is held.
-func TestRescan_TrashedBookStillGetsItsFileColumnsRefreshed(t *testing.T) {
+// A scan writes nothing at all to a trashed row, not even its file columns.
+func TestRescan_TrashedBookIsNotWritten(t *testing.T) {
 	f := newScanLockFixture(t, "")
 	p := f.file(t, "gotham/knightfall.m4b", "tiny")
 	row, err := f.store.CreateBook(&database.Book{
 		Title: "Knightfall", FilePath: p, Format: "m4b", LibraryState: new("deleted"),
 	})
 	require.NoError(t, err)
-	require.Nil(t, row.FileSize)
+	row, err = f.store.GetBookByID(row.ID)
+	require.NoError(t, err)
 
 	got := rescanTinyFile(t, f, row)
 
-	require.NotNil(t, got.FileSize, "the scan stopped refreshing a trashed row's file columns")
-	require.Equal(t, "deleted", *got.LibraryState)
+	require.Equal(t, row, got, "the scan wrote to a trashed book")
 }
 
 // applyScannerFields in isolation: the scan-derived state never lands on a

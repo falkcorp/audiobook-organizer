@@ -474,3 +474,41 @@ func TestHeldBackBookWithATransientProbeFailureIsReleasedByTheHook(t *testing.T)
 	require.Equal(t, settled.FilePath, held.FilePath, "a row at the attempt ceiling is a settled fault: not moved")
 	require.Nil(t, held.VersionGroupID)
 }
+
+// The scan hands every book it looked at to the hook, those it left alone
+// included. A trashed one without a file row used to get that row here.
+func TestAutoOrganizeWritesNothingToATrashedBook(t *testing.T) {
+	store := autoOrganizeTestStore(t)
+	p := filepath.Join(t.TempDir(), "Some Author", "Hush.mp3")
+	tooltest.WriteSilentAudio(t, p, 3)
+	old := config.Snapshot()
+	t.Cleanup(func() { config.ReplaceForTest(old) })
+	root := t.TempDir()
+	config.SetForTest(func(c *config.Config) {
+		libroot.SetForTest(t, root)
+		c.AutoOrganize = true
+		c.OrganizationStrategy = "copy"
+		c.SupportedExtensions = []string{".mp3"}
+	})
+	for _, trash := range []database.Book{{MarkedForDeletion: new(true)}, {LibraryState: new("deleted")}} {
+		trash.Title, trash.FilePath, trash.Duration = "Hush", p, new(3)
+		row, err := store.CreateBook(&trash)
+		require.NoError(t, err)
+		before, err := store.GetBookByID(row.ID)
+		require.NoError(t, err)
+
+		srv := &Server{store: store, organizeService: newOrganizeServiceForTest(t, store)}
+		srv.autoOrganizeScannedBooks(context.Background(), []scanner.Book{{FilePath: p}}, logger.New("test"))
+
+		after, err := store.GetBookByID(row.ID)
+		require.NoError(t, err)
+		require.Equal(t, before, after)
+		files, err := store.GetBookFiles(row.ID)
+		require.NoError(t, err)
+		require.Empty(t, files)
+		entries, err := os.ReadDir(root)
+		require.NoError(t, err)
+		require.Empty(t, entries, "nothing was copied into the library")
+		require.NoError(t, store.DeleteBook(row.ID))
+	}
+}

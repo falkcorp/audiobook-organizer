@@ -24,9 +24,16 @@ func TestScanProcessRunSummaryReportsSavedBooks(t *testing.T) {
 // book's own files, and several batches of a run add up.
 func TestScanProcessRunSummaryNamesFilesHeldBack(t *testing.T) {
 	r := scanProcessResult{"books_saved": 1, "books_created": 1, "files": 9, "folders_done": 3}
-	addTrashTally(r, scanner.TrashTally{Files: 4, NewHeld: 2, Held: []string{"/a", "/b"}})
-	addTrashTally(r, scanner.TrashTally{Files: 1, ChangedHeld: 1, Held: []string{"/c"}})
+	addLeftAlone(r, scanner.LeftAlone{Files: 4, NewHeld: 2, Held: []string{"/a", "/b"}})
+	addLeftAlone(r, scanner.LeftAlone{Files: 1, ChangedHeld: 1, Held: []string{"/c"}})
 	require.Equal(t, "1 books saved (1 new) from 9 files in 3 folders, 2 new files held back beside a trashed book (paths in the log), "+
 		"1 changed files of trashed books held back (paths in the log), 5 files left alone, they belong to trashed books", r.RunSummary())
 	require.Equal(t, []string{"/a", "/b", "/c"}, r["held_back_sample"])
+}
+
+func TestScanProcessRunSummaryNamesRepeats(t *testing.T) {
+	r := scanProcessResult{"books_saved": 1, "files": 9, "folders_done": 3}
+	addLeftAlone(r, scanner.LeftAlone{Repeats: 3, Lookalikes: 2, Copies: 1})
+	require.Contains(t, r.RunSummary(), "2 new files held back, they look like files their books have (paths in the log), "+
+		"3 files not added, their books have them already, 1 copies of books stored elsewhere left alone")
 }

@@ -4322,6 +4322,18 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 			return &ownershipSkip{Path: book.FilePath, Owners: []string{found.copyOf.ID},
 				Reason: fmt.Sprintf("a second copy of book %s, which is still at %s", found.copyOf.ID, found.copyOf.FilePath)}, errFileOwnedByOtherBook
 		}
+		// A scan writes nothing to a trashed book, whichever way it was found:
+		// at the path, or by the ID tag of a file that moved.
+		for _, b := range []*database.Book{found.byPath, found.byOrgID} {
+			if database.IsInTrash(b) {
+				files, err := scannedFilesOf(book)
+				if err != nil {
+					return nil, err
+				}
+				return &ownershipSkip{Path: book.FilePath, Owners: []string{b.ID}, trashedFiles: len(files),
+					Reason: "left alone: it belongs to a trashed book; restore that book to use it"}, errFileOwnedByOtherBook
+			}
+		}
 		// The organizer-ID half of the handed-back check
 		// (refuseHandedBackPart ran the path and owner half before the hash
 		// step): the book the file's tag names must be the part's book too.
@@ -4560,6 +4572,20 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 				if rootDir != "" &&
 					pathutil.IsWithin(book.FilePath, rootDir) &&
 					!pathutil.IsWithin(existing.FilePath, rootDir) {
+					// The library copy becomes the book's file only when the
+					// book has lost its own. Until 2026-12-25 any copy did,
+					// and a book whose file was still in place silently
+					// pointed at a stray one.
+					moved := false
+					if !database.IsInTrash(existing) {
+						if moved, err = relinkIsMove(getStore(), existing, book); err != nil {
+							return nil, fmt.Errorf("skipping %s: whether its book moved is undeterminable: %w", book.FilePath, err)
+						}
+					}
+					if !moved {
+						return &ownershipSkip{Path: book.FilePath, Owners: []string{existing.ID}, copyKept: true,
+							Reason: fmt.Sprintf("a copy of book %s, which keeps its path %s", existing.ID, existing.FilePath)}, errFileOwnedByOtherBook
+					}
 					defaultLog.Debug("Promoting organized path for %s", existing.Title)
 				} else if alreadyLinked {
 					defaultLog.Debug("Already version-linked (group %s), skipping: %s", *existing.VersionGroupID, existing.FilePath)

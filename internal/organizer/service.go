@@ -798,7 +798,7 @@ func (orgSvc *Service) filterBooksNeedingOrganization(allBooks []database.Book, 
 		}
 
 		// Skip soft-deleted books
-		if book.IsSoftDeleted() {
+		if database.IsInTrash(&book) {
 			skippedDeleted++
 			continue
 		}

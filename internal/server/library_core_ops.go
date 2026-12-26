@@ -474,8 +474,8 @@ type libraryImportEnv struct {
 	t7Env
 	Store  libraryImportStore
 	Writer libraryScanWriter
-	// OnTrashTally takes what the scan left alone for trashed books; may be nil.
-	OnTrashTally func(scanner.TrashTally)
+	// OnLeftAlone takes what the scan left alone on purpose; may be nil.
+	OnLeftAlone func(scanner.LeftAlone)
 }
 
 // headLibraryImport is HEAD's import side: the path gate over books' roots
@@ -508,13 +508,13 @@ func libraryImportCore(ctx context.Context, p libraryImportParams, env libraryIm
 	ctx = logging.WithAttrs(ctx, slog.Any("", op))
 	logger.InfoCtx(ctx, "manual import starting", "path", cleanPath)
 
-	scanReq := &scanner.ScanRequest{FolderPath: &cleanPath, OnTrashTally: env.OnTrashTally}
+	scanReq := &scanner.ScanRequest{FolderPath: &cleanPath, OnLeftAlone: env.OnLeftAlone}
 	if env.Outcome != nil {
 		scanReq.OnBookCounts = func(processed, saved, _ int) { env.Outcome.Attempted = processed; env.Outcome.Written = saved }
 		scanReq.OnFileFailures = func(n int, _ []scanner.FileFailure) { env.Outcome.Failed = n }
 	}
 	log := operations.LoggerFromReporter(env.reporter())
-	err = env.Writer.PerformScan(ctx, scanReq, log)
+	err = env.Writer.PerformScan(scanner.WithPersonalImport(ctx), scanReq, log)
 	if err != nil {
 		op.SetStatus("failed")
 		logger.ErrorCtx(ctx, "manual import failed", "path", cleanPath, "err", err)
@@ -571,7 +571,7 @@ func (s *Server) libraryImportNative(deps t7Deps, sched func(tasks.Kind) *tasks.
 			var outcome taskkit.Outcome
 			out := map[string]any{}
 			err = libraryImportCore(rc.Context(), p, libraryImportEnv{Outcome: &outcome, t7Env: t7NativeEnv(rc), Store: deps.Store, Writer: w,
-				OnTrashTally: func(t scanner.TrashTally) { addTrashTally(out, t) }})
+				OnLeftAlone: func(t scanner.LeftAlone) { addLeftAlone(out, t) }})
 			point.Record(out)
 			outcome.Err = err
 			s.finishMap(rc, point, out, outcome)
