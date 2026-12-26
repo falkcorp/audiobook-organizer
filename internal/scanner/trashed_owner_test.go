@@ -107,9 +107,9 @@ func TestScan_FilesOfATrashedBookMintNoBook(t *testing.T) {
 			gotBook, gotRows := f.snapshot(t, id)
 			require.Equal(t, book, gotBook, "the scan changed the trashed book")
 			require.Equal(t, rows, gotRows, "the scan changed the trashed book's file rows")
-			require.Equal(t, tc.files, skips.trash.Files, "files left alone are not counted")
-			require.Zero(t, skips.trash.NewHeld)
-			require.Zero(t, skips.trash.ChangedHeld)
+			require.Equal(t, tc.files, skips.left.Files, "files left alone are not counted")
+			require.Zero(t, skips.left.NewHeld)
+			require.Zero(t, skips.left.ChangedHeld)
 		})
 	}
 }
@@ -128,12 +128,12 @@ func TestScan_NewFileBesideATrashedBooksFilesIsReported(t *testing.T) {
 	require.ElementsMatch(t, before, f.ids(t))
 	_, rows := f.snapshot(t, id)
 	require.Len(t, rows, 2, "a trashed book was grown")
-	require.Equal(t, 2, skips.trash.Files)
-	require.Equal(t, 1, skips.trash.NewHeld)
+	require.Equal(t, 2, skips.left.Files)
+	require.Equal(t, 1, skips.left.NewHeld)
 	require.Len(t, skips.samples, 1)
 	require.Contains(t, skips.samples[0].Reason, "1 new file(s)")
 	require.Contains(t, skips.samples[0].Reason, "Hush 3.mp3", "the log does not name the file")
-	require.Equal(t, []string{filepath.Join(f.dir, "Hush 3.mp3")}, skips.Trash().Held)
+	require.Equal(t, []string{filepath.Join(f.dir, "Hush 3.mp3")}, skips.LeftAlone().Held)
 }
 
 // Separate books in one flat folder: only the trashed one is left alone.
@@ -152,8 +152,8 @@ func TestScan_FlatFolderOneTrashedBookBlocksNoOther(t *testing.T) {
 
 			skips := f.run(t)
 
-			require.Equal(t, 1, skips.trash.Files)
-			require.Zero(t, skips.trash.NewHeld, "another book of the folder was held back")
+			require.Equal(t, 1, skips.left.Files)
+			require.Zero(t, skips.left.NewHeld, "another book of the folder was held back")
 			require.Len(t, f.ids(t), 2)
 			for _, p := range files[1:] {
 				b, err := f.store.GetBookByFilePath(p)
@@ -191,8 +191,8 @@ func TestScan_ChangedFileAtATrashedBooksPathIsReported(t *testing.T) {
 			skips := f.run(t)
 
 			require.ElementsMatch(t, before, f.ids(t))
-			require.Equal(t, 1, skips.trash.Files)
-			require.Equal(t, tc.want, skips.trash.ChangedHeld)
+			require.Equal(t, 1, skips.left.Files)
+			require.Equal(t, tc.want, skips.left.ChangedHeld)
 			require.Len(t, skips.samples, tc.want, "only a changed file needs attention")
 			if tc.want > 0 {
 				require.Contains(t, skips.samples[0].Reason, "may be other audio")
@@ -215,7 +215,7 @@ func TestScan_ChangedFileAtTheTrashedBooksOwnPath(t *testing.T) {
 	gotBook, gotRows := f.snapshot(t, id)
 	require.Equal(t, book, gotBook)
 	require.Equal(t, rows, gotRows)
-	require.Equal(t, 1, skips.trash.ChangedHeld)
+	require.Equal(t, 1, skips.left.ChangedHeld)
 }
 
 // A folder read as one book (no segment list) over the trashed book stored at it.
@@ -245,7 +245,7 @@ func TestScan_LabelOnlyTrashedOwnerIsTrashed(t *testing.T) {
 	book, _ := f.snapshot(t, id)
 	require.True(t, database.IsInTrash(&book), "fixture")
 
-	require.Equal(t, 1, f.run(t).trash.Files)
+	require.Equal(t, 1, f.run(t).left.Files)
 
 	got, _ := f.snapshot(t, id)
 	require.Equal(t, book, got)
@@ -256,7 +256,7 @@ func TestScan_NewFileInAFolderOfItsOwnIsImported(t *testing.T) {
 	f := newTrashedOwnerFixture(t)
 	f.book(t, database.Book{Title: "Hush", FilePath: f.dir, MarkedForDeletion: new(true)}, f.file(t, "Hush 1.mp3"))
 	p := f.file(t, "Hush 2.mp3")
-	require.Equal(t, 1, f.run(t).trash.NewHeld)
+	require.Equal(t, 1, f.run(t).left.NewHeld)
 	own := filepath.Join(t.TempDir(), "Hush 2.mp3")
 	require.NoError(t, os.Rename(p, own))
 	f.dir = filepath.Dir(own)
@@ -284,7 +284,7 @@ func TestScan_SeveralTrashedOwnersMintNoBook(t *testing.T) {
 	skips := f.run(t)
 
 	require.ElementsMatch(t, before, f.ids(t))
-	require.Equal(t, 1, skips.trash.Files)
+	require.Equal(t, 1, skips.left.Files)
 }
 
 // A hidden version outside the trash is a live owner: its rescan is not a
@@ -293,14 +293,14 @@ func TestScan_HiddenOrRestoredOwnerIsLive(t *testing.T) {
 	f := newTrashedOwnerFixture(t)
 	p := f.file(t, "Hush 1.mp3")
 	id := f.book(t, database.Book{Title: "Hush", FilePath: f.dir, IsPrimaryVersion: new(false), MarkedForDeletion: new(true)}, p)
-	require.Equal(t, 1, f.run(t).trash.Files)
+	require.Equal(t, 1, f.run(t).left.Files)
 
 	_, err := f.store.ModifyBook(id, func(b *database.Book) error { b.MarkedForDeletion = nil; return nil })
 	require.NoError(t, err)
 	skips := f.run(t)
 
 	require.Equal(t, []string{id}, f.ids(t), "only the restored book is there")
-	require.Zero(t, skips.trash.Files, "a restored book is still treated as trashed")
+	require.Zero(t, skips.left.Files, "a restored book is still treated as trashed")
 	require.Zero(t, skips.Total())
 	require.Equal(t, "Gotham Press", f.publisher(t, id), "the restored book was not read")
 }
@@ -316,6 +316,6 @@ func TestOwnershipSkips_TrashDoesNotCrowdOutOtherSkips(t *testing.T) {
 	c.Record(nil, &ownershipSkip{Path: "/live", Reason: "live"})
 
 	require.Equal(t, MaxFileFailureSamples+7, c.Total())
-	require.Equal(t, 2*(MaxFileFailureSamples+5)+1, c.trash.Files)
+	require.Equal(t, 2*(MaxFileFailureSamples+5)+1, c.left.Files)
 	require.Len(t, c.samples, 2)
 }

@@ -227,7 +227,7 @@ func (r scanProcessResult) RunSummary() string {
 	if f := n("files_failed"); f > 0 {
 		parts = append(parts, fmt.Sprintf("%d files failed", f))
 	}
-	parts = append(parts, trashSummary(n("new_files_held_back"), n("changed_files_held_back"), n("files_of_trashed_books"))...)
+	parts = append(parts, leftAloneSummary(n)...)
 	if limited, _ := r["folder_limit_reached"].(bool); limited {
 		parts = append(parts, "stopped at its folder limit")
 	}
@@ -237,8 +237,8 @@ func (r scanProcessResult) RunSummary() string {
 	return strings.Join(parts, ", ")
 }
 
-// addTrashTally adds what a scan left alone for trashed books to a run's result.
-func addTrashTally(out map[string]any, t scanner.TrashTally) {
+// addLeftAlone adds what a scan left alone on purpose to a run's result.
+func addLeftAlone(out map[string]any, t scanner.LeftAlone) {
 	add := func(k string, n int) {
 		before, _ := out[k].(int)
 		out[k] = before + n
@@ -246,6 +246,9 @@ func addTrashTally(out map[string]any, t scanner.TrashTally) {
 	add("files_of_trashed_books", t.Files)
 	add("new_files_held_back", t.NewHeld)
 	add("changed_files_held_back", t.ChangedHeld)
+	add("repeated_files_not_added", t.Repeats)
+	add("lookalike_files_held_back", t.Lookalikes)
+	add("copies_kept_apart", t.Copies)
 	if len(t.Held) > 0 {
 		before, _ := out["held_back_sample"].([]string)
 		held := append(before, t.Held...)
@@ -253,18 +256,21 @@ func addTrashTally(out map[string]any, t scanner.TrashTally) {
 	}
 }
 
-// trashSummary is the run summary's share of addTrashTally. New files come
-// first and by themselves: someone may be waiting for them.
-func trashSummary(newHeld, changedHeld, files int) []string {
+// leftAloneSummary is the run summary's share of addLeftAlone. Files that can be
+// new audio come first and by themselves: someone may be waiting for them.
+func leftAloneSummary(n func(key string) int) []string {
 	var parts []string
-	if newHeld > 0 {
-		parts = append(parts, fmt.Sprintf("%d new files held back beside a trashed book (paths in the log)", newHeld))
-	}
-	if changedHeld > 0 {
-		parts = append(parts, fmt.Sprintf("%d changed files of trashed books held back (paths in the log)", changedHeld))
-	}
-	if files > 0 {
-		parts = append(parts, fmt.Sprintf("%d files left alone, they belong to trashed books", files))
+	for _, r := range []struct{ key, text string }{
+		{"new_files_held_back", "%d new files held back beside a trashed book (paths in the log)"},
+		{"changed_files_held_back", "%d changed files of trashed books held back (paths in the log)"},
+		{"lookalike_files_held_back", "%d new files held back, they look like files their books have (paths in the log)"},
+		{"repeated_files_not_added", "%d files not added, their books have them already"},
+		{"copies_kept_apart", "%d copies of books stored elsewhere left alone"},
+		{"files_of_trashed_books", "%d files left alone, they belong to trashed books"},
+	} {
+		if c := n(r.key); c > 0 {
+			parts = append(parts, fmt.Sprintf(r.text, c))
+		}
 	}
 	return parts
 }
@@ -392,7 +398,7 @@ func (s *Server) runPending(rc *tasks.RC, p processParams, out map[string]any) (
 		}, OnFileFailures: func(n int, sample []scanner.FileFailure) {
 			out["files_failed"] = count(out, "files_failed") + n
 			out["files_failed_sample"] = sample
-		}, OnOrganizeTally: func(counts map[string]int) { out["organize_outcomes"] = counts }, OnTrashTally: func(t scanner.TrashTally) { addTrashTally(out, t) }}
+		}, OnOrganizeTally: func(counts map[string]int) { out["organize_outcomes"] = counts }, OnLeftAlone: func(t scanner.LeftAlone) { addLeftAlone(out, t) }}
 		// A full sweep marks even cache hits changed. Force the deep
 		// pipeline to honor that decision instead of skipping those files.
 		for _, row := range batch.Rows {

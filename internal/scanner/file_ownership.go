@@ -82,6 +82,12 @@ type ownershipSkip struct {
 	// may want to look at: they can be new audio.
 	trashedFiles           int
 	newFiles, changedFiles []string
+	// held are arrivals not appended to AppendTo: it has them already, or seems
+	// to (holdRepeats).
+	held []heldArrival
+	// copyKept is set when the file is a copy of the owner's, whose entry keeps
+	// its own path (scanner.go, the promotion of a copy in the library root).
+	copyKept bool
 }
 
 // plainTrash reports a skip that needs nobody's attention: every file is a
@@ -264,14 +270,18 @@ func checkFileOwnership(book *Book) (fileOwnershipVerdict, error) {
 			if !database.IsInTrash(atPath) {
 				return directoryBookArrivals(store, book, atPath)
 			}
-			// Files the trash owns are left alone at the trashed book's own
-			// path too. Any other answer (a trashed book without rows) keeps
-			// the update of that book, which stays in the trash.
+			// A trashed book's own path is left alone, whether it has rows for
+			// the files or not, and also when a live book owns them: what
+			// follows a save finds its book by path, and would write to the
+			// trashed one.
 			v, err := verdictByOwners(store, book, atPath)
-			if err != nil || v.trashedFiles > 0 {
+			if err != nil || v.skip {
 				return v, err
 			}
-			return fileOwnershipVerdict{}, nil
+			if book.handBack.bookID != "" {
+				return fileOwnershipVerdict{}, nil // refuseHandedBackPart answers
+			}
+			return trashedPathVerdict(book, atPath)
 		}
 	}
 	return verdictByOwners(store, book, atPath)
@@ -502,6 +512,31 @@ func trashedOwnersVerdict(owners, unowned []string, scanned int, claims map[stri
 	return v
 }
 
+// trashedPathVerdict skips a scanned book at the path of a trashed book none of
+// whose rows name the files. The path is the record then, with the book's own
+// size and the time it was trashed.
+//
+// Until 2026-12-25 the scan updated the trashed book here. It stayed in the
+// trash, but its fields were written on every scan.
+func trashedPathVerdict(book *Book, atPath *database.Book) (fileOwnershipVerdict, error) {
+	files, err := scannedFilesOf(book)
+	if err != nil {
+		return fileOwnershipVerdict{}, err
+	}
+	claims := map[string][]trashedClaim{}
+	if len(files) == 1 && files[0] == atPath.FilePath {
+		var c trashedClaim
+		if atPath.FileSize != nil {
+			c.size = *atPath.FileSize
+		}
+		if at := atPath.TrashedAt(); at != nil {
+			c.trashedAt = *at
+		}
+		claims[files[0]] = []trashedClaim{c}
+	}
+	return trashedOwnersVerdict([]string{atPath.ID}, nil, len(files), claims), nil
+}
+
 // maxHeldPathsPerSkip bounds the paths one log line names.
 const maxHeldPathsPerSkip = 50
 
@@ -656,6 +691,13 @@ func directoryBookArrivals(store scannerStore, book *Book, atPath *database.Book
 		reason: fmt.Sprintf("%d new file(s) arrived in the folder of an already-imported book; appending them to it", len(unowned))}, nil
 }
 
+// inFrozenITunes reports whether a book with rows, or a file that arrived for
+// it, is in the hands-off iTunes tree (errAppendFrozenITunes).
+func inFrozenITunes(rows []database.BookFile, files []string) bool {
+	return slices.ContainsFunc(files, pathutil.UnderFrozenITunesTree) ||
+		slices.ContainsFunc(rows, func(r database.BookFile) bool { return pathutil.UnderFrozenITunesTree(r.FilePath) })
+}
+
 // appendScannedFilesToOwner writes book_file rows for files that arrived after
 // ownerID was imported. createBookFilesForBookWithAudio cannot do this: it returns as
 // soon as the book has ANY rows (a rescan must not rebuild rows whose tag
@@ -681,13 +723,8 @@ func appendScannedFilesToOwner(ctx context.Context, ownerID string, files []stri
 	if err != nil {
 		return 0, fmt.Errorf("book_files of %s: %w", ownerID, err)
 	}
-	if slices.ContainsFunc(files, pathutil.UnderFrozenITunesTree) {
+	if inFrozenITunes(existing, files) {
 		return 0, errAppendFrozenITunes
-	}
-	for _, r := range existing {
-		if pathutil.UnderFrozenITunesTree(r.FilePath) {
-			return 0, errAppendFrozenITunes
-		}
 	}
 	type slot struct{ disc, track int }
 	taken := make(map[slot]bool, len(existing))
@@ -773,29 +810,72 @@ type OwnershipSkips struct {
 	// of their own: every scan meets the whole trash again, and it would push
 	// the skips that need attention out of the operation log.
 	trashedListed int
-	trash         TrashTally
+	left          LeftAlone
+	// heldListed counts the arrivals listed so far (listHeld).
+	heldListed int
 }
 
-// TrashTally is what a scan left alone because it belongs to trashed books, for
+// LeftAlone counts the files a scan did not import on purpose, by reason, for
 // the run's result.
-type TrashTally struct {
-	// Files only trashed books have rows on.
+type LeftAlone struct {
+	// Files are files of trashed books.
 	Files int
+	// Repeats are arrivals not added to a book that has the same audio already.
+	// Lookalikes only look like one of its files and can be new audio.
+	Repeats, Lookalikes int
+	// Copies are copies in the library folder of a book stored elsewhere. The
+	// book keeps its own path.
+	Copies int
 	// NewHeld are files without any row that the scan read as one book with
 	// such files. ChangedHeld are those of Files that no longer fit their row.
 	// Neither is imported, and either can be new audio.
 	NewHeld, ChangedHeld int
-	// Held names them, at most MaxFileFailureSamples.
+	// Held names the files that can be new audio, at most
+	// MaxFileFailureSamples.
 	Held []string
 }
 
-// Trash is the tally so far.
-func (c *OwnershipSkips) Trash() TrashTally {
+// Any reports whether anything was left alone.
+func (t LeftAlone) Any() bool { return t.Files+t.Repeats+t.Lookalikes+t.Copies > 0 }
+
+// LeftAlone is the tally so far.
+func (c *OwnershipSkips) LeftAlone() LeftAlone {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	t := c.trash
+	t := c.left
 	t.Held = slices.Clone(t.Held)
 	return t
+}
+
+// RecordHeld counts the arrivals of e that were not added to its book and lists
+// each while under the sample cap. The other arrivals of e were added, so the
+// scanned book itself is no skip.
+func (c *OwnershipSkips) RecordHeld(scanLog logger.Logger, e *ownershipSkip) {
+	for _, h := range e.held {
+		c.mu.Lock()
+		if h.unsure {
+			c.left.Lookalikes++
+			if len(c.left.Held) < MaxFileFailureSamples {
+				c.left.Held = append(c.left.Held, h.path)
+			}
+		} else {
+			c.left.Repeats++
+		}
+		c.heldListed++
+		listed := c.heldListed <= MaxFileFailureSamples
+		c.mu.Unlock()
+		if !listed {
+			scanLog.Debug("scan: not added to book %s (not listed in the op log): %s", e.AppendTo, h)
+			continue
+		}
+		level, msg := slog.LevelInfo, "scan: not added, the book has this file already"
+		if h.unsure {
+			level, msg = slog.LevelWarn, "scan: not added, it looks like a file the book has; import the file by hand to add it"
+		}
+		// Not "file_path": see Record.
+		logger.LogWithAttrs(scanLog, level, msg, slog.String("held_path", h.path), slog.String("like", h.like),
+			slog.String("why", h.why), slog.String("book", e.AppendTo))
+	}
 }
 
 // Record counts e and lists it in scanLog while under the sample cap.
@@ -803,13 +883,20 @@ func (c *OwnershipSkips) Record(scanLog logger.Logger, e *ownershipSkip) {
 	if scanLog == nil {
 		scanLog = logger.New("scanner")
 	}
+	if len(e.held) > 0 {
+		c.RecordHeld(scanLog, e)
+		return
+	}
 	c.mu.Lock()
 	c.total++
-	c.trash.Files += e.trashedFiles
-	c.trash.NewHeld += len(e.newFiles)
-	c.trash.ChangedHeld += len(e.changedFiles)
+	if e.copyKept {
+		c.left.Copies++
+	}
+	c.left.Files += e.trashedFiles
+	c.left.NewHeld += len(e.newFiles)
+	c.left.ChangedHeld += len(e.changedFiles)
 	for _, held := range [][]string{e.newFiles, e.changedFiles} {
-		c.trash.Held = append(c.trash.Held, held[:min(len(held), MaxFileFailureSamples-len(c.trash.Held))]...)
+		c.left.Held = append(c.left.Held, held[:min(len(held), MaxFileFailureSamples-len(c.left.Held))]...)
 	}
 	listed := false
 	if e.plainTrash() {
@@ -851,8 +938,20 @@ func (c *OwnershipSkips) Total() int {
 func (c *OwnershipSkips) ReportSummary(scanLog logger.Logger) {
 	c.mu.Lock()
 	total, listed := c.total, len(c.samples)+min(c.trashedListed, MaxFileFailureSamples)
-	trashed, fresh, changed := c.trash.Files, c.trash.NewHeld, c.trash.ChangedHeld
+	trashed, fresh, changed := c.left.Files, c.left.NewHeld, c.left.ChangedHeld
+	repeats, alike, copies := c.left.Repeats, c.left.Lookalikes, c.left.Copies
 	c.mu.Unlock()
+	if repeats+alike+copies > 0 {
+		level := slog.LevelInfo
+		if alike > 0 {
+			level = slog.LevelWarn
+		}
+		logger.LogWithAttrs(scanLog, level,
+			fmt.Sprintf("scan summary: %d new file(s) not added, their book has them already; %d more look like a file their book has and were held back; %d copies in the library folder of books stored elsewhere, which keep their path", repeats, alike, copies),
+			slog.Int("files_repeated", repeats),
+			slog.Int("files_lookalike", alike),
+			slog.Int("copies_kept_apart", copies))
+	}
 	if total == 0 {
 		return
 	}
@@ -888,7 +987,16 @@ func handleOwnershipSkip(ctx context.Context, se *ownershipSkip, skips *Ownershi
 		return false
 	}
 	if se.AppendTo != "" {
-		n, aerr := appendScannedFilesToOwner(ctx, se.AppendTo, se.Unowned, knownHashes, scanLog)
+		n, aerr := 0, holdRepeats(ctx, se, knownHashes)
+		if aerr == nil && len(se.Unowned) == 0 {
+			if skips != nil {
+				skips.Record(scanLog, se)
+			}
+			return true
+		}
+		if aerr == nil {
+			n, aerr = appendScannedFilesToOwner(ctx, se.AppendTo, se.Unowned, knownHashes, scanLog)
+		}
 		switch {
 		case errors.Is(aerr, errAppendFrozenITunes):
 			se.Reason = fmt.Sprintf("%d new file(s) arrived for an already-imported book in the iTunes-managed tree; they are not appended (iTunes owns that tree)", len(se.Unowned))
@@ -907,6 +1015,9 @@ func handleOwnershipSkip(ctx context.Context, se *ownershipSkip, skips *Ownershi
 			scanLog.Info("scan: appended %d newly arrived file(s) to book %s (%s)", n, se.AppendTo, logger.SanitizeLogValue(se.Path))
 			resynthesizeChaptersAfterAppend(ctx, se.AppendTo, se.Unowned, scanLog)
 			rearmOwnerForRescan(se.AppendTo, scanLog)
+			if skips != nil && len(se.held) > 0 {
+				skips.RecordHeld(scanLog, se)
+			}
 		}
 		return true
 	}

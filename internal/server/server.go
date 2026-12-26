@@ -1829,6 +1829,11 @@ func (server *Server) autoOrganizeScannedBooks(ctx context.Context, books []scan
 			notInDB++
 			continue
 		}
+		if database.IsInTrash(dbBook) {
+			// The scan hands over the books it left alone too. Nothing is
+			// written to a trashed one, not even a missing file row.
+			continue
+		}
 		// A book outside RootDir with no book_files is SKIPPED by
 		// FilterBooksNeedingOrganization ("rely on book_files to determine
 		// readiness"). The scan path only creates book_files for DIRECTORY and
