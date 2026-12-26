@@ -249,6 +249,10 @@ func addLeftAlone(out map[string]any, t scanner.LeftAlone) {
 	add("repeated_files_not_added", t.Repeats)
 	add("lookalike_files_held_back", t.Lookalikes)
 	add("copies_kept_apart", t.Copies)
+	add("books_not_imported_copy", t.CopyBooks)
+	add("books_not_imported_only_hidden", t.HiddenBooks)
+	add("books_not_imported_only_trashed", t.TrashedBooks)
+	add("books_not_imported_lookalike", t.AlikeBooks)
 	if len(t.Held) > 0 {
 		before, _ := out["held_back_sample"].([]string)
 		held := append(before, t.Held...)
@@ -264,6 +268,10 @@ func leftAloneSummary(n func(key string) int) []string {
 		{"new_files_held_back", "%d new files held back beside a trashed book (paths in the log)"},
 		{"changed_files_held_back", "%d changed files of trashed books held back (paths in the log)"},
 		{"lookalike_files_held_back", "%d new files held back, they look like files their books have (paths in the log)"},
+		{"books_not_imported_lookalike", "%d new books held back, they look like books the library has (paths in the log)"},
+		{"books_not_imported_only_hidden", "%d new books held back, only hidden books have their audio (paths in the log)"},
+		{"books_not_imported_only_trashed", "%d new books held back, only trashed books have their audio (paths in the log)"},
+		{"books_not_imported_copy", "%d copies of books the library has not imported"},
 		{"repeated_files_not_added", "%d files not added, their books have them already"},
 		{"copies_kept_apart", "%d copies of books stored elsewhere left alone"},
 		{"files_of_trashed_books", "%d files left alone, they belong to trashed books"},

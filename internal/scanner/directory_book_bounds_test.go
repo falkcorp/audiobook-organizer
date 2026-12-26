@@ -462,6 +462,9 @@ func TestSaveBookToDatabase_RacedMergeCarriesTheVersionLink(t *testing.T) {
 	})
 	require.NoError(t, err)
 
+	// The partner's file is gone: with it in place the copy is not imported.
+	require.NoError(t, os.Remove(partnerPath))
+
 	raced := &racedCreateStore{scannerStore: base, target: newPath}
 	SetStore(raced)
 	defer SetStore(nil)

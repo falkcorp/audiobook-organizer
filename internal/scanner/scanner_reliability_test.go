@@ -242,7 +242,7 @@ func TestRelScn_HashLookupPartialErrorStillFindsDuplicate(t *testing.T) {
 		ID:             "01EXISTING",
 		Title:          "Already Imported",
 		FilePath:       "/library/already-imported.m4b",
-		VersionGroupID: &groupID, // already version-linked → dedup path returns nil
+		VersionGroupID: &groupID, // already version-linked: skipped
 	}
 	created := false
 	mock := &database.MockStore{
@@ -267,8 +267,8 @@ func TestRelScn_HashLookupPartialErrorStillFindsDuplicate(t *testing.T) {
 		FilePath: "/import/duplicate-copy.m4b",
 		FileHash: "deadbeef",
 	}
-	if _, err := saveBookToDatabase(context.Background(), book); err != nil {
-		t.Fatalf("duplicate found via a healthy index should not error, got: %v", err)
+	if _, err := saveBookToDatabase(context.Background(), book); !errors.Is(err, errFileOwnedByOtherBook) {
+		t.Fatalf("a duplicate found via a healthy index is a skip, got: %v", err)
 	}
 	if created {
 		t.Fatal("already-version-linked duplicate must not be re-imported")

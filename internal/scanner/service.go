@@ -262,7 +262,7 @@ func (ss *ScanService) withScanSetup(ctx context.Context, opID string, req *Scan
 	// another book: one warn summary for the whole run, not one per chunk.
 	if ownershipSkipsFrom(ctx) == nil {
 		skips := &OwnershipSkips{}
-		ctx = withOwnershipSkips(ctx, skips)
+		ctx = withListedTitles(withOwnershipSkips(ctx, skips))
 		defer func() {
 			skips.ReportSummary(log)
 			if t := skips.LeftAlone(); req.OnLeftAlone != nil && t.Any() {

@@ -323,6 +323,9 @@ func holdRepeats(ctx context.Context, se *ownershipSkip, knownHashes map[string]
 	if err != nil {
 		return err
 	}
+	if add, held, err = holdCopiesOfOtherBooks(ctx, store, se.AppendTo, add, held, knownHashes); err != nil {
+		return err
+	}
 	if personalImport(ctx) {
 		held = slices.DeleteFunc(held, func(h heldArrival) bool {
 			if h.unsure {

@@ -106,7 +106,7 @@ func TestSaveBookToDatabase_UntaggedMove_CarriesSyncIdentity(t *testing.T) {
 
 // TestSaveBookToDatabase_SecondCopy_KeepsSyncIdentity: same hash, but the
 // predecessor's file is STILL on disk. That is a genuine second copy, not a
-// move — both books are real, so the identity must stay put on the original.
+// move: it is not imported, and the identity stays put on the original.
 func TestSaveBookToDatabase_SecondCopy_KeepsSyncIdentity(t *testing.T) {
 	store := syncMoveFixture(t)
 	ids := database.AsSyncIdentityStore(store)
@@ -127,9 +127,11 @@ func TestSaveBookToDatabase_SecondCopy_KeepsSyncIdentity(t *testing.T) {
 
 	secondPath := filepath.Join(dir, "second.mp3")
 	require.NoError(t, os.WriteFile(secondPath, []byte("audio"), 0o644))
-	requireSaved(t)(saveBookToDatabase(context.Background(), &Book{
+	skip, err := saveBookToDatabase(context.Background(), &Book{
 		FilePath: secondPath, Title: "Two Copies", Format: ".mp3", FileHash: hash,
-	}))
+	})
+	require.ErrorIs(t, err, errFileOwnedByOtherBook)
+	require.Equal(t, holdCopy, skip.hold)
 
 	stillFirst, has, err := ids.GetSyncIDForBook(firstID)
 	require.NoError(t, err)
@@ -138,8 +140,5 @@ func TestSaveBookToDatabase_SecondCopy_KeepsSyncIdentity(t *testing.T) {
 
 	second, err := store.GetBookByFilePath(secondPath)
 	require.NoError(t, err)
-	require.NotNil(t, second)
-	_, hasSecond, err := ids.GetSyncIDForBook(second.ID)
-	require.NoError(t, err)
-	require.False(t, hasSecond, "a second copy must not inherit the original's identity")
+	require.Nil(t, second, "a second copy is not imported")
 }
