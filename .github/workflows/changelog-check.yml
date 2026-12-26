@@ -88,7 +88,7 @@ jobs:
               echo "::notice::'[skip changelog]' in PR title — skipping."
               exit 0 ;;
           esac
-          git fetch --no-tags origin "${BASE_REF}"
+          scripts/ci/git_fetch_retry.sh --no-tags origin "${BASE_REF}"
           added="$(git diff --name-only --diff-filter=A "origin/${BASE_REF}...HEAD" \
             | { grep -E '^changelog\.d/.*\.md$' || true; } \
             | { grep -vE '^changelog\.d/(README\.md$|templates/)' || true; })"

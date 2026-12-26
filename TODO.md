@@ -14014,8 +14014,9 @@ step 4 propagates to the server package with no edit there.
       2026-08-10, but that is the same kind of evidence that `exit: 0` on the
       Drawer produced before it failed 10/10 on v6).
 
-- [ ] 🟡 **`batch-operations.spec.ts:100` [webkit] is an intermittent flake —
-      find its mechanism.** Observed 2026-08-10 failing once on `main`
+- [x] 🟡 **`batch-operations.spec.ts:100` [webkit] is an intermittent flake —
+      find its mechanism.** Found in #4365 (the test left page 2 while its request
+      was in flight) and fixed there. Observed 2026-08-10 failing once on `main`
       (`76269d57`) and once on the MUI v6 branch, and **passing** on a re-run of
       each. `main` is green: 556 passed / 0 failed / 8 skipped, exit 0.
 

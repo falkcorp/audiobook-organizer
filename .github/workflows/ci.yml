@@ -1622,7 +1622,7 @@ jobs:
           MERGE_GROUP_BASE: ${{ github.event.merge_group.base_sha }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          git fetch --no-tags --depth=1 origin main
+          scripts/ci/git_fetch_retry.sh --no-tags --depth=1 origin main
           git rev-parse --verify origin/main
           base="$MERGE_GROUP_BASE"
           if [ -z "$base" ] && [ "$EVENT_NAME" = pull_request ]; then
@@ -1632,7 +1632,7 @@ jobs:
             base=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq .merge_base_commit.sha)
           fi
           if [ -n "$base" ]; then
-            git fetch --no-tags --depth=1 origin "$base"
+            scripts/ci/git_fetch_retry.sh --no-tags --depth=1 origin "$base"
             git rev-parse --verify "$base^{commit}"
             echo "TASKLINT_SHRINK_BASE=$base" >> "$GITHUB_ENV"
           fi
@@ -1934,7 +1934,7 @@ jobs:
           MERGE_GROUP_BASE: ${{ github.event.merge_group.base_sha }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          git fetch --no-tags --depth=1 origin main
+          scripts/ci/git_fetch_retry.sh --no-tags --depth=1 origin main
           git rev-parse --verify origin/main
           base="$MERGE_GROUP_BASE"
           if [ -z "$base" ] && [ "$EVENT_NAME" = pull_request ]; then
@@ -1944,7 +1944,7 @@ jobs:
             base=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq .merge_base_commit.sha)
           fi
           if [ -n "$base" ]; then
-            git fetch --no-tags --depth=1 origin "$base"
+            scripts/ci/git_fetch_retry.sh --no-tags --depth=1 origin "$base"
             git rev-parse --verify "$base^{commit}"
             echo "TASKLINT_SHRINK_BASE=$base" >> "$GITHUB_ENV"
           fi
