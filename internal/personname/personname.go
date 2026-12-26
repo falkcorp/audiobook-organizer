@@ -71,6 +71,8 @@ var nameParticles = map[string]bool{
 	"del": true, "della": true, "di": true, "da": true, "dos": true,
 	"du": true, "den": true, "ter": true, "bin": true, "ibn": true,
 	"al": true, "el": true, "st.": true, "mac": true,
+	// Welsh "son of" and "daughter of": Dafydd ab Hugh, Rhys ap Gruffydd.
+	"ab": true, "ap": true, "ferch": true,
 }
 
 // structuralWords mark a volume/part token rather than a person. Without this

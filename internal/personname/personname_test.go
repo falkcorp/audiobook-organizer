@@ -113,3 +113,18 @@ func TestIsValidAuthor(t *testing.T) {
 		}
 	}
 }
+
+// The Welsh patronymic is a lowercase word inside a name. The author repair
+// refused to create "Dafydd ab Hugh" for want of it.
+func TestLooksLikePersonName_WelshPatronymic(t *testing.T) {
+	for _, name := range []string{"Dafydd ab Hugh", "Rhys ap Gruffydd", "Gwenllian ferch Gruffydd"} {
+		if !LooksLikePersonName(name) {
+			t.Errorf("LooksLikePersonName(%q) = false, want true", name)
+		}
+	}
+	for _, title := range []string{"ab Hugh", "Dafydd and Hugh"} {
+		if LooksLikePersonName(title) {
+			t.Errorf("LooksLikePersonName(%q) = true, want false", title)
+		}
+	}
+}
