@@ -443,3 +443,39 @@ func TestSave_AFailedVersionLinkKeepsTheBookHidden(t *testing.T) {
 		require.True(t, got.HiddenFromOthers, "several files: %v", several)
 	}
 }
+
+// coldIndexStore answers BookFilesWithHash as a store whose memdb is warming.
+type coldIndexStore struct{ scannerStore }
+
+func (s coldIndexStore) Unwrap() database.Store { return innerStore(s.scannerStore) }
+func (s coldIndexStore) BookFilesWithHash(string) ([]database.BookFile, error) {
+	return nil, database.ErrBookFilesWithHashUnavailable
+}
+
+// Every owner of the content counts for who may see the new row: one whose own
+// file is gone, and all of them while the store's index is not ready.
+func TestSave_EveryOwnerLimitsWhoSeesTheNewBook(t *testing.T) {
+	for _, cold := range []bool{false, true} {
+		for _, gone := range []bool{false, true} {
+			f := newCopyFixture(t)
+			first, second := f.put(t, "one/Hush.mp3", "audio"), f.put(t, "two/Hush.mp3", "audio")
+			trashed := func(hide bool) database.Book {
+				return database.Book{MarkedForDeletion: new(true), HiddenFromOthers: hide}
+			}
+			f.own(t, trashed(true), first)
+			f.own(t, trashed(false), second)
+			if gone {
+				require.NoError(t, os.Remove(first))
+			}
+			if cold {
+				SetStore(coldIndexStore{getStore()})
+			}
+			in := f.put(t, "in/Hush.mp3", "audio")
+			require.Nil(t, f.save(t, WithPersonalImport(context.Background()), Book{FilePath: in, Title: "Hush", Format: ".mp3"}))
+			got, err := f.store.GetBookByFilePath(in)
+			require.NoError(t, err)
+			require.NotNil(t, got)
+			require.True(t, got.HiddenFromOthers, "cold=%v gone=%v", cold, gone)
+		}
+	}
+}
