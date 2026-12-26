@@ -479,3 +479,15 @@ func TestSave_EveryOwnerLimitsWhoSeesTheNewBook(t *testing.T) {
 		}
 	}
 }
+
+// A retired row's book counts as an owner too, also while the index is cold.
+func TestStoreContentOwners_RetiredRows(t *testing.T) {
+	f := newRetiredScanFixture(t)
+	f.retiredRow(filepath.Join(f.root, "shell", "01.mp3"), "h-retired")
+	for name, store := range map[string]scannerStore{"warm": f.store, "cold": coldIndexStore{f.store}} {
+		o, err := storeContentOwners(store, &listedTitles{}, nil)(filepath.Join(f.root, "in.mp3"), "h-retired")
+		require.NoError(t, err)
+		require.Contains(t, o.any, f.holder.ID, name)
+		require.Empty(t, o.listed, name)
+	}
+}
