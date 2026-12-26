@@ -37,3 +37,11 @@ func TestScanProcessRunSummaryNamesRepeats(t *testing.T) {
 	require.Contains(t, r.RunSummary(), "2 new files held back, they look like files their books have (paths in the log), "+
 		"3 files not added, their books have them already, 1 copies of books stored elsewhere left alone")
 }
+
+func TestScanProcessRunSummaryNamesBooksNotImported(t *testing.T) {
+	r := scanProcessResult{"books_saved": 1, "files": 9, "folders_done": 3}
+	addLeftAlone(r, scanner.LeftAlone{CopyBooks: 7, HiddenBooks: 3, TrashedBooks: 2, AlikeBooks: 1})
+	require.Contains(t, r.RunSummary(), "1 new books held back, they look like books the library has (paths in the log), "+
+		"3 new books held back, only hidden books have their audio (paths in the log), "+
+		"2 new books held back, only trashed books have their audio (paths in the log), 7 copies of books the library has not imported")
+}

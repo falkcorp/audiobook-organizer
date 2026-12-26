@@ -170,11 +170,20 @@ func saveSegmentBook(t *testing.T, dir, wholeHash string, contents ...string) {
 	}
 }
 
+// loseFiles removes a book's folder, as after a move.
+func loseFiles(t *testing.T, dir string) {
+	t.Helper()
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // Multi-file match, matched book in a sibling of the root, new copy inside the
 // root: the new copy is the library copy and must be primary (site 3).
 func TestSaveBook_SegmentMatchInSiblingIsNotTheLibraryCopy(t *testing.T) {
 	env := setupBoundaryScanner(t)
 	matched := seedSegmentBook(t, env, filepath.Join(env.base, "lib2", "Book"), "seg-one-A", "seg-two-A")
+	loseFiles(t, filepath.Join(env.base, "lib2", "Book")) // with its files in place, the copy is not imported
 	newDir := filepath.Join(env.root, "Book")
 	saveSegmentBook(t, newDir, "whole-hash-A", "seg-one-A", "seg-two-A")
 
@@ -191,6 +200,7 @@ func TestSaveBook_SegmentMatchInSiblingIsNotTheLibraryCopy(t *testing.T) {
 func TestSaveBook_SegmentMatchNewCopyInSiblingIsNotPrimary(t *testing.T) {
 	env := setupBoundaryScanner(t)
 	matched := seedSegmentBook(t, env, filepath.Join(env.base, "src", "Book"), "seg-one-B", "seg-two-B")
+	loseFiles(t, filepath.Join(env.base, "src", "Book")) // with its files in place, the copy is not imported
 	newDir := filepath.Join(env.base, "lib2", "Book")
 	saveSegmentBook(t, newDir, "whole-hash-B", "seg-one-B", "seg-two-B")
 

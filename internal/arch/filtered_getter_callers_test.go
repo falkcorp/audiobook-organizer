@@ -60,6 +60,7 @@ var reviewedFilteredGetterCallers = map[string]string{
 	"pkg/ops/opstest/store.go|worldStore.GetBookFileByPath|GetBookFileByPath":                                  "Test fake delegating to its own in-memory store.",
 
 	// --- Deliberately live after the retired check.
+	"internal/scanner/known_copies.go|storeContentOwners|GetBookBySegmentFileHash":           "Asked only while memdb warms up, for a LIVE book that has the content. A nil answer is not read as free: the book is only not held back as a copy, and lookupScanExisting has already judged retired content (RetiredHoldersOfHash) before this runs.",
 	"internal/scanner/scan_existing.go|scanExisting.lookupSegments|GetBookBySegmentFileHash": "The live segment vote. A nil answer only means no LIVE book matches; it is not read as free: lookupScanExisting then calls lookupRetiredContent (RetiredHoldersOfHash on every segment hash) before the book may be imported as new, and skips the import on a retired match or on a check that cannot be answered.",
 	"internal/fileops/book_file_hash_recorder.go|BookFileRowAtPath|GetBookFileByPath":        "Best-effort hash recording after the retired-inclusive read (BookFileByPathIncludingRetired) cannot be answered by a store without the reader; the live row's hashes are still recorded. Nothing that gates a write calls it.",
 

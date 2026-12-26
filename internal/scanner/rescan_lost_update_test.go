@@ -141,6 +141,14 @@ type hashDupRaceStore struct {
 	scannerStore
 	once   sync.Once
 	onRead func(bookID string)
+	onLink func() // before the first book write, which is the version link
+}
+
+func (s *hashDupRaceStore) ModifyBook(id string, fn func(*database.Book) error) (*database.Book, error) {
+	if s.onLink != nil {
+		s.onLink()
+	}
+	return s.scannerStore.ModifyBook(id, fn)
 }
 
 // Unwrap opts the wrapper into database.AsCapability for the same reason as
@@ -205,6 +213,18 @@ func seedHashDupRace(t *testing.T, onRead func(base *database.PebbleStore, bookI
 	first, err := base.GetBookByFilePath(firstPath)
 	if err != nil || first == nil {
 		t.Fatalf("expected seeded book, err=%v", err)
+	}
+	// The first copy is gone, as after a move: with it in place the second is
+	// not imported, and nothing is linked.
+	if err := os.Remove(firstPath); err != nil {
+		t.Fatal(err)
+	}
+	// It is back by the time the group's primary is chosen (a share that came
+	// back): only a book whose file is there can be primary.
+	race.onLink = func() {
+		if err := os.WriteFile(firstPath, []byte("identical content"), 0o644); err != nil {
+			t.Error(err)
+		}
 	}
 	return base, first.ID, secondPath
 }

@@ -1584,15 +1584,17 @@ func TestSaveBookToDatabaseHashDedupAlreadyLinked(t *testing.T) {
 		VersionGroupID: &vgID,
 	}
 	store.EXPECT().GetBookByFileHash(mock.Anything).Return(existingBook, nil)
-	// Already linked — should return nil without creating new book
+	// Already linked, and its own file is gone: no new book, and the skip is
+	// reported instead of counting as saved.
 
 	tmp := t.TempDir()
 	fpath := filepath.Join(tmp, "dup.m4b")
 	require.NoError(t, os.WriteFile(fpath, []byte("data"), 0o644))
 
 	book := &Book{Title: "Dup Book", FilePath: fpath, Format: ".m4b"}
-	_, err := saveBookToDatabase(context.Background(), book)
-	assert.NoError(t, err) // silently skips already-linked
+	skip, err := saveBookToDatabase(context.Background(), book)
+	require.ErrorIs(t, err, errFileOwnedByOtherBook)
+	assert.Equal(t, []string{"dup-id"}, skip.Owners)
 }
 
 // ---------------------------------------------------------------------------
@@ -1867,4 +1869,5 @@ func TestIsValidAuthorExtraEdgeCases(t *testing.T) {
 func expectNoFileOwners(store *dbmocks.MockStore) {
 	store.EXPECT().BookFilesAtPath(mock.Anything).Return(nil, nil).Maybe()
 	store.EXPECT().BookFilesWithHash(mock.Anything).Return(nil, nil).Maybe()
+	store.EXPECT().GetAllBooksCore(mock.Anything, mock.Anything).Return(nil, nil).Maybe() // titles of listed books
 }

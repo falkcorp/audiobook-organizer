@@ -4344,6 +4344,17 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 		if skip, err := refuseNewFrozenITunesBook(ctx, book, found); skip != nil || err != nil {
 			return skip, err
 		}
+		// A new book whose audio the library has already is not imported.
+		// A copy in the library folder of a book stored outside it is judged
+		// where its path would be taken over, below.
+		if found.byPath == nil && found.byOwner == nil && found.byOrgID == nil && !copyOfOutsideBook(rootDir, book.FilePath, found.byHash) {
+			if skip, err := holdKnownCopy(ctx, getStore(), book, found, fileHash); skip != nil || err != nil {
+				if err != nil {
+					return nil, err
+				}
+				return skip, errFileOwnedByOtherBook
+			}
+		}
 		// An EXISTING row keeps its title, author, series and position
 		// whatever source the scanned value came from (a tag, the file name,
 		// the folder or the AI parse; scan_identity_hold.go), and the
@@ -4569,9 +4580,7 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 				// Check if these are already version-linked
 				alreadyLinked := existing.VersionGroupID != nil && *existing.VersionGroupID != ""
 
-				if rootDir != "" &&
-					pathutil.IsWithin(book.FilePath, rootDir) &&
-					!pathutil.IsWithin(existing.FilePath, rootDir) {
+				if copyOfOutsideBook(rootDir, book.FilePath, existing) {
 					// The library copy becomes the book's file only when the
 					// book has lost its own. Until 2026-12-25 any copy did,
 					// and a book whose file was still in place silently
@@ -4588,8 +4597,9 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 					}
 					defaultLog.Debug("Promoting organized path for %s", existing.Title)
 				} else if alreadyLinked {
-					defaultLog.Debug("Already version-linked (group %s), skipping: %s", *existing.VersionGroupID, existing.FilePath)
-					return nil, nil
+					// holdKnownCopy let it pass, so that book's file is gone.
+					// It is not a rescan of it either: said, not swallowed.
+					return linkedElsewhere(book, existing), errFileOwnedByOtherBook
 				} else {
 					// Link both records via version_group_id. Primary = the one in RootDir.
 					h := sha256.Sum256([]byte(existing.ID + "|" + book.FilePath))
@@ -4668,9 +4678,7 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 					// Version-link the new path to the matched book; same logic as step 2 above.
 					alreadyLinked := matchedBook.VersionGroupID != nil && *matchedBook.VersionGroupID != ""
 					if alreadyLinked {
-						defaultLog.Debug("Multi-file dedup: already version-linked (group %s), skipping: %s",
-							*matchedBook.VersionGroupID, book.FilePath)
-						return nil, nil
+						return linkedElsewhere(book, matchedBook), errFileOwnedByOtherBook
 					}
 					h2 := sha256.Sum256([]byte(matchedBook.ID + "|" + book.FilePath))
 					groupID := fmt.Sprintf("vg-%x", h2[:8])
@@ -4846,6 +4854,7 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 				// the whole point of the lock.
 				unlockPath()
 				if err == nil {
+					listedTitlesFrom(ctx).add(createdBook)
 					// The id is spent: a later create for this book (its row
 					// deleted and re-imported) mints and locks a fresh one.
 					book.newRowID = ""
@@ -5532,7 +5541,30 @@ func keepWholeBookFields(cur, stored *database.Book, book *Book) {
 	shared := book.sharesDirectory || book.handBack.bookID != ""
 	if !shared && stored.FilePath != book.FilePath && pathutil.IsWithin(book.FilePath, stored.FilePath) {
 		cur.FilePath = stored.FilePath
+		return
 	}
+	// The book's folder is gone and its rows are on files elsewhere (a repair, a
+	// move): it is at their folder now, not at the first of them.
+	if folder := wholeBookFolder(book); !shared && folder != "" && stored.FilePath != "" && !audioExts[strings.ToLower(filepath.Ext(stored.FilePath))] {
+		if gone, err := pathGone(stored.FilePath); err == nil && gone {
+			cur.FilePath = folder
+		}
+	}
+}
+
+// wholeBookFolder is the folder that holds every file of a book of several: the
+// work's folder when its discs have one each, "" when the files share none.
+func wholeBookFolder(book *Book) string {
+	if book.discWork != "" {
+		return book.discWork
+	}
+	folder := filepath.Dir(book.FilePath)
+	for _, f := range book.SegmentFiles {
+		if filepath.Dir(f) != folder {
+			return ""
+		}
+	}
+	return folder
 }
 
 // applyScannerFields overlays the fields the scanner freshly derives from the

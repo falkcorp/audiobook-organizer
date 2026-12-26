@@ -195,6 +195,9 @@ func TestSaveBookToDatabase_RenamedBookHoldsAgainstHashMatch(t *testing.T) {
 	before := f.counts()
 
 	renamed := f.write("book/Reparsed Title.m4b", "renamed book bytes")
+	if err := os.Remove(old); err != nil { // a rename, not a second copy
+		t.Fatal(err)
+	}
 	if _, err := saveBookToDatabase(context.Background(), reparsed(renamed)); err != nil {
 		t.Fatal(err)
 	}
