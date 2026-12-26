@@ -265,7 +265,7 @@ class Cli(Repo):
                     str(out),
                 ]
             )
-            self.assertIn("changed=true\ntag=v1.0.4\n", out.read_text())
+            self.assertEqual(out.read_text(), f"changed=true\ntag=v1.0.4\ncommit={self.sha[4]}\n")
             out.write_text("")
             rc.main(
                 [
