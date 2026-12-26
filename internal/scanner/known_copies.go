@@ -42,9 +42,6 @@ type knownCopy struct {
 	hold   bookHold
 	owners []string
 	reason string
-	// all is every book that has the content of any of the files, whatever the
-	// verdict rests on, and the one they look like.
-	all []string
 }
 
 func (k *knownCopy) asSkip(path string, files []string) *ownershipSkip {
@@ -66,24 +63,30 @@ type contentLookup func(path, hash string) (contentOwners, error)
 //
 // hashes are the content hashes of files, in order ("" when one could not be
 // read). alike is asked only when the content does not settle it.
-func judgeNewBook(files, hashes []string, owners contentLookup, alike func() (*titleMatch, error)) (k *knownCopy, err error) {
-	var listed, hidden, trashed, all []string
-	defer func() {
-		if k != nil {
-			all = append(all, k.owners...)
-			slices.Sort(all)
-			k.all = slices.Compact(all)
-		}
-	}()
+//
+// has is every book that has the content of any of the files, whatever the
+// verdict rests on, and the one they look like. A new row is shown to nobody
+// those are hidden from.
+func judgeNewBook(files, hashes []string, owners contentLookup, alike func() (*titleMatch, error)) (k *knownCopy, has []string, err error) {
+	k, has, err = judgeContent(files, hashes, owners, alike)
+	if k != nil {
+		has = append(has, k.owners...)
+	}
+	slices.Sort(has)
+	return k, slices.Compact(has), err
+}
+
+func judgeContent(files, hashes []string, owners contentLookup, alike func() (*titleMatch, error)) (k *knownCopy, has []string, err error) {
+	var listed, hidden, trashed []string
 	nListed, nHidden, nTrashed := 0, 0, 0
 	var unknown []string
 	for i, h := range hashes {
 		var o contentOwners
 		if h != "" {
 			if o, err = owners(files[i], h); err != nil {
-				return nil, err
+				return nil, has, err
 			}
-			all = slices.Concat(all, o.listed, o.hidden, o.trashed)
+			has = slices.Concat(has, o.listed, o.hidden, o.trashed)
 		}
 		switch {
 		case len(o.listed) > 0:
@@ -104,28 +107,28 @@ func judgeNewBook(files, hashes []string, owners contentLookup, alike func() (*t
 	if len(unknown) == 0 && n > 0 {
 		switch {
 		case nListed == n:
-			return &knownCopy{hold: holdCopy, owners: unique(listed), reason: "a copy of a book the library has; its files are left alone"}, nil
+			return &knownCopy{hold: holdCopy, owners: unique(listed), reason: "a copy of a book the library has; its files are left alone"}, has, nil
 		case nHidden > 0:
 			return &knownCopy{hold: holdHidden, owners: unique(append(hidden, listed...)),
-				reason: "only a hidden version has this audio, and no book of its version group is listed; show that one, or import the file by hand"}, nil
+				reason: "only a hidden version has this audio, and no book of its version group is listed; show that one, or import the file by hand"}, has, nil
 		default:
 			return &knownCopy{hold: holdTrashed, owners: unique(append(trashed, listed...)),
-				reason: "only a trashed book has this audio; restore that book, or import the file by hand"}, nil
+				reason: "only a trashed book has this audio; restore that book, or import the file by hand"}, has, nil
 		}
 	}
 	if n > 1 {
 		// Four in five is the bar the segment vote uses for "the same book".
 		if known := nListed; known > 0 && known*5 >= n*4 {
 			return &knownCopy{hold: holdAlike, owners: unique(listed),
-				reason: fmt.Sprintf("%d of %d files are copies of a listed book's; these are not: %s (import them by hand if they are new)", known, n, pathList(unknown))}, nil
+				reason: fmt.Sprintf("%d of %d files are copies of a listed book's; these are not: %s (import them by hand if they are new)", known, n, pathList(unknown))}, has, nil
 		}
 	}
 	m, err := alike()
 	if err != nil || m == nil {
-		return nil, err
+		return nil, has, err
 	}
 	return &knownCopy{hold: holdAlike, owners: []string{m.id},
-		reason: fmt.Sprintf("%s book %s, but other content; import it by hand if it is another recording", m.same, m.id)}, nil
+		reason: fmt.Sprintf("%s book %s, but other content; import it by hand if it is another recording", m.same, m.id)}, has, nil
 }
 
 // storeContentOwners is the contentLookup over the store. byHash is the book
@@ -585,17 +588,13 @@ func holdKnownCopy(ctx context.Context, store scannerStore, book *Book, found *s
 			return a.Name, nil
 		})
 	}
-	k, err := judgeNewBook(files, hashes, storeContentOwners(store, listedTitlesFrom(ctx), found.byHash), alike)
+	k, has, err := judgeNewBook(files, hashes, storeContentOwners(store, listedTitlesFrom(ctx), found.byHash), alike)
 	if err != nil {
 		return nil, fmt.Errorf("skipping import of %s: whether the library has it is undeterminable: %w", book.FilePath, err)
 	}
-	if k == nil {
-		return nil, nil
-	}
-	if personalImport(ctx) && k.hold != holdCopy {
-		// The person chose these files. They become a book of their own, not a
-		// version of a hidden or trashed one, and keep who may see those.
-		for _, id := range k.all {
+	if k == nil || personalImport(ctx) && k.hold != holdCopy {
+		// Imported, but shown to nobody the owners of its content are hidden from.
+		for _, id := range has {
 			b, err := store.GetBookByID(id)
 			if err != nil {
 				return nil, fmt.Errorf("skipping import of %s: who may see book %s is undeterminable: %w", book.FilePath, id, err)
@@ -609,7 +608,11 @@ func holdKnownCopy(ctx context.Context, store scannerStore, book *Book, found *s
 				found.narrowFrom = append(found.narrowFrom, b)
 			}
 		}
-		found.byHash, found.bySegments = nil, nil
+		if k != nil {
+			// The person chose these files. They become a book of their own, not
+			// a version of a hidden or trashed one.
+			found.byHash, found.bySegments = nil, nil
+		}
 		return nil, nil
 	}
 	return k.asSkip(book.FilePath, files), nil
