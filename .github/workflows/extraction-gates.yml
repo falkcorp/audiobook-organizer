@@ -415,7 +415,7 @@ jobs:
           if [ "$rc" -eq 0 ]; then exit 0; fi
           if [ "$rc" -ne 3 ]; then exit "$rc"; fi
           echo "::warning::the R0 release download failed; building the R0 binary from ${R0_TAG}"
-          git fetch --depth 1 origin "refs/tags/${R0_TAG}:refs/tags/${R0_TAG}"
+          scripts/ci/git_fetch_retry.sh --depth 1 origin "refs/tags/${R0_TAG}:refs/tags/${R0_TAG}"
           git worktree add --detach "${RUNNER_TEMP}/r0src" "${R0_TAG}"
           mkdir -p "${RUNNER_TEMP}/r0"
           (cd "${RUNNER_TEMP}/r0src" && go build -o "${RUNNER_TEMP}/r0/audiobook-organizer" .)
