@@ -186,6 +186,7 @@ func (f *junkFixture) index() *junkAuthorIndex {
 func TestJunkAuthorIndex_MintableRefusesJoinedAndBracketedNames(t *testing.T) {
 	idx := indexFrom(nil, nil, nil, nil, nil)
 	for name, want := range map[string]bool{
+		"Dafydd ab Hugh":                  true,
 		"Raymond L. Weil-Star Cross[1-5]": false,
 		"Raymond L. Weil-Star Cross":      false,
 		"Raymond L. Weil [1-5]":           false,
