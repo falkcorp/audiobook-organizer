@@ -369,23 +369,41 @@ func (t *listedTitles) loadFilesLocked(store any, all []database.BookCore) error
 func (t *listedTitles) rowsWithHash(store any, hash string) ([]database.BookFile, error) {
 	t.byHashOnce.Do(func() {
 		t.byHash = map[string][]database.BookFile{}
-		v, ok := database.AsCapability[bookFileVisitor](store)
+		v, ok := database.AsCapability[completeBookFileLister](store)
 		if !ok {
+			t.byHashErr = database.ErrBookFilesWithHashUnavailable
 			return
 		}
-		t.byHashErr = v.VisitBookFiles(func(f *database.BookFileCore) {
-			row := database.BookFile{BookID: f.BookID, FilePath: f.FilePath, Missing: f.Missing, Retired: f.Retired}
+		all, err := v.GetAllBookFilesCoreComplete()
+		t.byHashErr = err
+		for i := range all {
+			f := &all[i]
+			row := database.BookFile{BookID: f.BookID, FilePath: f.FilePath, Missing: f.Missing}
 			for _, h := range []string{f.FileHash, f.OriginalFileHash} {
 				if l := t.byHash[h]; h != "" && (len(l) == 0 || l[len(l)-1].FilePath != row.FilePath || l[len(l)-1].BookID != row.BookID) {
 					t.byHash[h] = append(l, row)
 				}
 			}
-		})
+		}
 	})
 	if t.byHashErr != nil {
 		return nil, fmt.Errorf("list files by content: %w", t.byHashErr)
 	}
-	return slices.Clone(t.byHash[hash]), nil
+	rows := slices.Clone(t.byHash[hash])
+	retired, _, err := database.RetiredHoldersOfHash(store, hash)
+	if err != nil {
+		return nil, fmt.Errorf("retired owners of content %s: %w", hash, err)
+	}
+	for _, r := range retired {
+		rows = append(rows, database.BookFile{BookID: r.BookID, Retired: true})
+	}
+	return rows, nil
+}
+
+// completeBookFileLister is the read of every live row that never answers from
+// a memdb known to lack some.
+type completeBookFileLister interface {
+	GetAllBookFilesCoreComplete() ([]database.BookFileCore, error)
 }
 
 // tellingLengths reports that sorted lengths can identify a book: all are
