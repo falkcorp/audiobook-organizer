@@ -390,3 +390,56 @@ func TestSave_RacedRowOfAMovedHiddenBookStaysHidden(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, got.HiddenFromOthers)
 }
+
+// A new book that shares some files with a hidden one is imported, but stays
+// hidden from the same people.
+func TestSave_PartOfAHiddenBookStaysHidden(t *testing.T) {
+	f := newCopyFixture(t)
+	f.own(t, database.Book{HiddenFromOthers: true, SharedWith: []string{"u1"}}, f.put(t, "library/01.mp3", "part 1"), f.put(t, "library/02.mp3", "part 2"))
+	in := []string{f.put(t, "in/01.mp3", "part 1"), f.put(t, "in/02.mp3", "new 2"), f.put(t, "in/03.mp3", "new 3")}
+	require.Nil(t, f.save(t, context.Background(), Book{FilePath: in[0], SegmentFiles: in, Title: "Hush", Format: ".mp3"}))
+	got, err := f.store.GetBookByFilePath(in[0])
+	require.NoError(t, err)
+	require.NotNil(t, got)
+	require.True(t, got.HiddenFromOthers)
+	require.Equal(t, []string{"u1"}, got.SharedWith)
+}
+
+// failingLinkStore refuses every change of a stored book, so a version link
+// does not land.
+type failingLinkStore struct{ scannerStore }
+
+func (s failingLinkStore) Unwrap() database.Store { return innerStore(s.scannerStore) }
+func (s failingLinkStore) ModifyBook(string, func(*database.Book) error) (*database.Book, error) {
+	return nil, errors.New("down")
+}
+
+func TestSave_AFailedVersionLinkKeepsTheBookHidden(t *testing.T) {
+	for _, several := range []bool{false, true} {
+		f := newCopyFixture(t)
+		own, in := []string{f.put(t, "library/01.mp3", "part 1")}, []string{f.put(t, "in/01.mp3", "part 1")}
+		if several {
+			own, in = append(own, f.put(t, "library/02.mp3", "part 2")), append(in, f.put(t, "in/02.mp3", "part 2"))
+		}
+		b := database.Book{HiddenFromOthers: true}
+		if !several {
+			h, err := ComputeFileHash(own[0])
+			require.NoError(t, err)
+			b.FileHash = new(h)
+		}
+		f.own(t, b, own...)
+		for _, p := range own {
+			require.NoError(t, os.Remove(p))
+		}
+		SetStore(failingLinkStore{getStore()})
+		scanned := Book{FilePath: in[0], Title: "Hush", Format: ".mp3"}
+		if several {
+			scanned.SegmentFiles = in
+		}
+		require.Nil(t, f.save(t, context.Background(), scanned))
+		got, err := f.store.GetBookByFilePath(in[0])
+		require.NoError(t, err)
+		require.NotNil(t, got)
+		require.True(t, got.HiddenFromOthers, "several files: %v", several)
+	}
+}

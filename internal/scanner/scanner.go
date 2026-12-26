@@ -4622,6 +4622,8 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 					if err := requirePathRowHeld(ctx, book.FilePath); err != nil {
 						return nil, err
 					}
+					// Whether or not the link lands, the new row has this content.
+					found.narrowFrom = append(found.narrowFrom, existing)
 					linkedGroup, ok := linkVersionGroup(existing.ID, groupID, existingPrimary)
 					if !ok {
 						// The link did not land, so there is no group to join.
@@ -4639,7 +4641,6 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 						dbBook.VersionGroupID = &linkedGroup
 						dbBook.IsPrimaryVersion = joinPrimaryFlag(linkedGroup, groupID, newPrimary)
 						merge.NarrowVisibility(dbBook, existing)
-						found.narrowFrom = append(found.narrowFrom, existing) // for a row another run created first
 						linkedVersionGroup = linkedGroup
 						defaultLog.Info("Auto-linked hash-duplicate as version group %s (primary=%s): %s <-> %s",
 							linkedGroup, existing.FilePath, existing.FilePath, book.FilePath)
@@ -4696,6 +4697,8 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 					if err := requirePathRowHeld(ctx, book.FilePath); err != nil {
 						return nil, err
 					}
+					// Whether or not the link lands, the new row has this content.
+					found.narrowFrom = append(found.narrowFrom, matchedBook)
 					linkedGroup, ok := linkVersionGroup(matchedBook.ID, groupID, matchedPrimary)
 					if !ok {
 						defaultLog.Warn("Multi-file dedup: not linking %s as a version of %s: the group write did not land",
@@ -4704,7 +4707,6 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 						dbBook.VersionGroupID = &linkedGroup
 						dbBook.IsPrimaryVersion = joinPrimaryFlag(linkedGroup, groupID, newPrimary)
 						merge.NarrowVisibility(dbBook, matchedBook)
-						found.narrowFrom = append(found.narrowFrom, matchedBook)
 						linkedVersionGroup = linkedGroup
 						defaultLog.Info("Multi-file dedup: linked %q as version group %s (%d/%d files matched)",
 							matchedBook.Title, linkedGroup, bestCount, len(book.SegmentFiles))
