@@ -26,11 +26,11 @@ not exist yet, so it is unmeasured, not passed) and ERROR (the measurement could
 ## Latest
 
 <!-- readiness:latest:start -->
-Night of 2026-12-22, commit `c9c3dccb2ab5`.
+Night of 2026-12-26, commit `6d0331b3d741`.
 
 | Criterion | Status | Measured |
 |---|---|---|
-| SC1 Public API stable across 3 consecutive core checkpoints | FAIL | 1 checkpoint(s) recorded, 4 needed for 3 pairs |
+| SC1 Public API stable across 3 consecutive core checkpoints | FAIL | 2 checkpoint(s) recorded, 4 needed for 3 pairs |
 | SC3 Second consumer builds against core with nothing but a dependency on it | PASS | builds, vets and tests in example.com/mediacore-smoke; internal import refused |
 | SC5 Coverage: total and per SDK package | PASS | total 83.7%, 0 of 66 SDK package(s) below 60% |
 | SC6 Every core contribution point is documented | PASS | the generated reference matches what core registers |
@@ -43,6 +43,7 @@ Night of 2026-12-22, commit `c9c3dccb2ab5`.
 <!-- readiness:history:start -->
 | Date | Commit | SC1 | SC3 | SC5 | SC6 | SC8 | SC9 |
 |---|---|---|---|---|---|---|---|
+| 2026-12-26 | `6d0331b3d741` | FAIL | PASS | PASS | PASS | PASS | PASS |
 | 2026-12-22 | `c9c3dccb2ab5` | FAIL | PASS | PASS | PASS | PASS | PASS |
 | 2026-12-21 | `114cefcf8846` | FAIL | PASS | PASS | PASS | PASS | PASS |
 | 2026-12-20 | `306a4696d42d` | FAIL | PASS | PASS | PASS | PASS | PASS |
