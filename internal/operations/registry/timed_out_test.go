@@ -20,6 +20,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/oklog/ulid/v2"
@@ -181,38 +182,40 @@ func TestTimeoutIsTimedOut(t *testing.T) {
 // operations_failed_total{type} and one ops.runs{outcome="timed_out"} (plus
 // its duration), and not a cancel in either family.
 func TestTimeoutCountsAsFailedLegacyAndTimedOutOtel(t *testing.T) {
-	g := newOtelRig(t)
-	const id = "test.timedout-counts"
-	def := makeValidDef(id)
-	def.Timeout = 10 * time.Millisecond
-	def.Run = func(ctx context.Context, _ json.RawMessage, _ registry.Reporter) error {
-		<-ctx.Done()
-		return ctx.Err()
-	}
-	if err := g.reg.RegisterOp(def); err != nil {
-		t.Fatal(err)
-	}
-	failedBefore := legacyCounter(t, "operations_failed_total", id)
-	canceledBefore := legacyCounter(t, "operations_canceled_total", id)
-	g.reg.Start(t.Context())
-	t.Cleanup(func() { _ = g.reg.Shutdown(context.Background()) })
-	opID, err := g.reg.EnqueueOp(t.Context(), id, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	awaitStatus(t, g.store, opID, "canceled", 5*time.Second)
-	waitForOtel(t, "runs{timed_out}", func() bool { return g.runOutcomes(t, id)["timed_out"] == 1 })
-	wantOutcomes(t, g, id, map[string]int64{"started": 1, "timed_out": 1})
-	if got := g.durationCount(t, id, "timed_out"); got != 1 {
-		t.Errorf("run.duration{timed_out} observations = %d, want 1", got)
-	}
-	if d := legacyCounter(t, "operations_failed_total", id) - failedBefore; d != 1 {
-		t.Errorf("operations_failed_total{type=%s} moved by %v, want 1", id, d)
-	}
-	if d := legacyCounter(t, "operations_canceled_total", id) - canceledBefore; d != 0 {
-		t.Errorf("operations_canceled_total{type=%s} moved by %v, want 0", id, d)
-	}
-	t.Logf("ops.runs{def_id=%s} = %v; operations_failed_total delta = 1", id, g.runOutcomes(t, id))
+	synctest.Test(t, func(t *testing.T) {
+		g := newOtelRig(t)
+		const id = "test.timedout-counts"
+		def := makeValidDef(id)
+		def.Timeout = 10 * time.Millisecond
+		def.Run = func(ctx context.Context, _ json.RawMessage, _ registry.Reporter) error {
+			<-ctx.Done()
+			return ctx.Err()
+		}
+		if err := g.reg.RegisterOp(def); err != nil {
+			t.Fatal(err)
+		}
+		failedBefore := legacyCounter(t, "operations_failed_total", id)
+		canceledBefore := legacyCounter(t, "operations_canceled_total", id)
+		g.reg.Start(t.Context())
+		t.Cleanup(func() { _ = g.reg.Shutdown(context.Background()) })
+		opID, err := g.reg.EnqueueOp(t.Context(), id, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		awaitStatus(t, g.store, opID, "canceled", 5*time.Second)
+		waitForOtel(t, "runs{timed_out}", func() bool { return g.runOutcomes(t, id)["timed_out"] == 1 })
+		wantOutcomes(t, g, id, map[string]int64{"started": 1, "timed_out": 1})
+		if got := g.durationCount(t, id, "timed_out"); got != 1 {
+			t.Errorf("run.duration{timed_out} observations = %d, want 1", got)
+		}
+		if d := legacyCounter(t, "operations_failed_total", id) - failedBefore; d != 1 {
+			t.Errorf("operations_failed_total{type=%s} moved by %v, want 1", id, d)
+		}
+		if d := legacyCounter(t, "operations_canceled_total", id) - canceledBefore; d != 0 {
+			t.Errorf("operations_canceled_total{type=%s} moved by %v, want 0", id, d)
+		}
+		t.Logf("ops.runs{def_id=%s} = %v; operations_failed_total delta = 1", id, g.runOutcomes(t, id))
+	})
 }
 
 // TestTimedOutZombieCountsOnceWhenItReturns: a timed-out run that ignores its
@@ -421,39 +424,41 @@ func TestZombieGaugeTracksCount(t *testing.T) {
 // the meter; read through the reader, the gauge drops to 0 at Shutdown while
 // the registry's own ZombieCount is still 1.
 func TestShutdownUnregistersZombieSource(t *testing.T) {
-	s := newStubbornRun()
-	g := newOtelRigWith(t, registry.Options{AbandonGrace: 50 * time.Millisecond, WatchdogInterval: time.Hour,
-		SweepInterval: time.Hour, AbandonedCap: 100})
-	t.Cleanup(s.releaseRun)
-	def := makeValidDef("test.timedout-zombie-unregister")
-	def.Run = s.run
-	if err := g.reg.RegisterOp(def); err != nil {
-		t.Fatal(err)
-	}
-	g.reg.Start(t.Context())
-	id, err := g.reg.EnqueueOp(t.Context(), def.ID, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	recv(t, s.started, "run to start")
-	if err := g.reg.Cancel(id); err != nil {
-		t.Fatal(err)
-	}
-	awaitZombieCount(t, g.reg, 1)
-	if got := g.zombies(t); got != 1 {
-		t.Fatalf("ops.zombies before Shutdown = %d, want 1", got)
-	}
-	sctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
-	defer cancel()
-	_ = g.reg.Shutdown(sctx)
-	if n := g.reg.ZombieCount(); n != 1 {
-		t.Fatalf("ZombieCount after Shutdown = %d, want 1 (the goroutine has not returned)", n)
-	}
-	if got := g.zombies(t); got != 0 {
-		t.Errorf("ops.zombies after Shutdown = %d, want 0: the registry's source is still registered", got)
-	}
-	s.releaseRun()
-	recv(t, s.finished, "the stubborn run to return")
+	synctest.Test(t, func(t *testing.T) {
+		s := newStubbornRun()
+		g := newOtelRigWith(t, registry.Options{AbandonGrace: 50 * time.Millisecond, WatchdogInterval: time.Hour,
+			SweepInterval: time.Hour, AbandonedCap: 100})
+		t.Cleanup(s.releaseRun)
+		def := makeValidDef("test.timedout-zombie-unregister")
+		def.Run = s.run
+		if err := g.reg.RegisterOp(def); err != nil {
+			t.Fatal(err)
+		}
+		g.reg.Start(t.Context())
+		id, err := g.reg.EnqueueOp(t.Context(), def.ID, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		recv(t, s.started, "run to start")
+		if err := g.reg.Cancel(id); err != nil {
+			t.Fatal(err)
+		}
+		awaitZombieCount(t, g.reg, 1)
+		if got := g.zombies(t); got != 1 {
+			t.Fatalf("ops.zombies before Shutdown = %d, want 1", got)
+		}
+		sctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+		defer cancel()
+		_ = g.reg.Shutdown(sctx)
+		if n := g.reg.ZombieCount(); n != 1 {
+			t.Fatalf("ZombieCount after Shutdown = %d, want 1 (the goroutine has not returned)", n)
+		}
+		if got := g.zombies(t); got != 0 {
+			t.Errorf("ops.zombies after Shutdown = %d, want 0: the registry's source is still registered", got)
+		}
+		s.releaseRun()
+		recv(t, s.finished, "the stubborn run to return")
+	})
 }
 
 // privateMeter is a recorder on its own meter provider, and a rig that reads
@@ -658,33 +663,35 @@ func TestBootSweepCountsStoppedRunsItFinishes(t *testing.T) {
 // force-dropped at pickup, before any attempt runs: one dropped, no started,
 // no duration. Mutation check: drop the force-drop's recordRunEnd.
 func TestForceDropCountsDropped(t *testing.T) {
-	g := newOtelRig(t)
-	const id = "test.timedout-force-drop"
-	var runs atomic.Int32
-	def := makeValidDef(id)
-	def.ResumePolicy = registry.ResumeRestart
-	def.Run = func(context.Context, json.RawMessage, registry.Reporter) error { runs.Add(1); return nil }
-	if err := g.reg.RegisterOp(def); err != nil {
-		t.Fatal(err)
-	}
-	// Enqueued and marked before Start, as TestWatchdog_InfiniteRestartForceDrop
-	// does, so the first dispatch already sees resume_count=3.
-	opID, err := g.reg.EnqueueOp(t.Context(), id, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	g.store.setResumeCount(opID, 3)
-	g.reg.Start(t.Context())
-	t.Cleanup(func() { _ = g.reg.Shutdown(context.Background()) })
-	awaitStatus(t, g.store, opID, "interrupted_dropped", 5*time.Second)
-	waitForOtel(t, "runs{dropped}", func() bool { return g.runOutcomes(t, id)["dropped"] == 1 })
-	wantOutcomes(t, g, id, map[string]int64{"dropped": 1})
-	if got := g.durationCount(t, id, "dropped"); got != 0 {
-		t.Errorf("run.duration{dropped} observations = %d, want 0", got)
-	}
-	if n := runs.Load(); n != 0 {
-		t.Errorf("Run called %d times, want 0", n)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		g := newOtelRig(t)
+		const id = "test.timedout-force-drop"
+		var runs atomic.Int32
+		def := makeValidDef(id)
+		def.ResumePolicy = registry.ResumeRestart
+		def.Run = func(context.Context, json.RawMessage, registry.Reporter) error { runs.Add(1); return nil }
+		if err := g.reg.RegisterOp(def); err != nil {
+			t.Fatal(err)
+		}
+		// Enqueued and marked before Start, as TestWatchdog_InfiniteRestartForceDrop
+		// does, so the first dispatch already sees resume_count=3.
+		opID, err := g.reg.EnqueueOp(t.Context(), id, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		g.store.setResumeCount(opID, 3)
+		g.reg.Start(t.Context())
+		t.Cleanup(func() { _ = g.reg.Shutdown(context.Background()) })
+		awaitStatus(t, g.store, opID, "interrupted_dropped", 5*time.Second)
+		waitForOtel(t, "runs{dropped}", func() bool { return g.runOutcomes(t, id)["dropped"] == 1 })
+		wantOutcomes(t, g, id, map[string]int64{"dropped": 1})
+		if got := g.durationCount(t, id, "dropped"); got != 0 {
+			t.Errorf("run.duration{dropped} observations = %d, want 0", got)
+		}
+		if n := runs.Load(); n != 0 {
+			t.Errorf("Run called %d times, want 0", n)
+		}
+	})
 }
 
 // TestScanQuiescedBeforeStartWithResumeDropCountsDropped: the scan
@@ -695,38 +702,41 @@ func TestForceDropCountsDropped(t *testing.T) {
 // gate itself is policy-generic.) Mutation check: drop the dropped count in
 // the pickup gate.
 func TestScanQuiescedBeforeStartWithResumeDropCountsDropped(t *testing.T) {
-	rec, g := privateMeter()
-	store := newInterleaveStore("op-target")
-	reg := registry.NewWithOptions(store, slog.Default(), 2, registry.Options{OpsMetrics: rec})
-	g.reg = reg
-	store.r = reg
-	var runs atomic.Int32
-	def := makeValidDef(registry.ScanStandDownDefIDForTest) // ResumeDrop
-	def.Run = func(context.Context, json.RawMessage, registry.Reporter) error { runs.Add(1); return nil }
-	if err := reg.RegisterOp(def); err != nil {
-		t.Fatal(err)
-	}
-	reg.Start(t.Context())
-	t.Cleanup(func() {
-		if store.releaseGate != nil {
-			store.releaseGate()
+	synctest.Test(t, func(t *testing.T) {
+		rec, g := privateMeter()
+		store := newInterleaveStore("op-target")
+		reg := registry.NewWithOptions(store, slog.Default(), 2, registry.Options{OpsMetrics: rec})
+		g.reg = reg
+		store.r = reg
+		var runs atomic.Int32
+		def := makeValidDef(registry.ScanStandDownDefIDForTest) // ResumeDrop
+		def.Run = func(context.Context, json.RawMessage, registry.Reporter) error { runs.Add(1); return nil }
+		if err := reg.RegisterOp(def); err != nil {
+			t.Fatal(err)
 		}
-		sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_ = reg.Shutdown(sctx)
+		reg.Start(t.Context())
+		t.Cleanup(func() { shutdownInBubble(reg) })
+		t.Cleanup(func() {
+			if store.releaseGate != nil {
+				store.releaseGate()
+			}
+			sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_ = reg.Shutdown(sctx)
+		})
+		store.raiseGate.Store(true)
+		store.insertQueuedAtomic(database.OperationV2Row{
+			ID: store.target, DefID: def.ID, Plugin: def.Plugin, Status: "queued", QueuedAt: time.Now().UTC(),
+		})
+		reg.DispatchCycleForTest(t.Context())
+		recv(t, store.gateRaised, "the scan gate to go up between claim and pickup")
+		awaitStatus(t, store.fakeStore, store.target, "interrupted_dropped", 5*time.Second)
+		waitForOtel(t, "runs{dropped}", func() bool { return g.runOutcomes(t, def.ID)["dropped"] == 1 })
+		wantOutcomes(t, g, def.ID, map[string]int64{"dropped": 1})
+		if n := runs.Load(); n != 0 {
+			t.Errorf("Run called %d times, want 0", n)
+		}
 	})
-	store.raiseGate.Store(true)
-	store.insertQueuedAtomic(database.OperationV2Row{
-		ID: store.target, DefID: def.ID, Plugin: def.Plugin, Status: "queued", QueuedAt: time.Now().UTC(),
-	})
-	reg.DispatchCycleForTest(t.Context())
-	recv(t, store.gateRaised, "the scan gate to go up between claim and pickup")
-	awaitStatus(t, store.fakeStore, store.target, "interrupted_dropped", 5*time.Second)
-	waitForOtel(t, "runs{dropped}", func() bool { return g.runOutcomes(t, def.ID)["dropped"] == 1 })
-	wantOutcomes(t, g, def.ID, map[string]int64{"dropped": 1})
-	if n := runs.Load(); n != 0 {
-		t.Errorf("Run called %d times, want 0", n)
-	}
 }
 
 // finalWriteFailingStore fails the worker's terminal write running ->
@@ -905,30 +915,33 @@ func (s *flakyFakeStore) GetOperationV2(id string) (*database.OperationV2Row, er
 // worker counts the end the row reads: canceled, once. Before the fix the
 // failed retry was counted nowhere.
 func TestCanceledRowThenFailedWriteCountsTheCancel(t *testing.T) {
-	rec, g := privateMeter()
-	store := &flakyFakeStore{fakeStore: newFakeStore()}
-	reg := registry.NewWithOptions(store, slog.Default(), 1, registry.Options{OpsMetrics: rec})
-	g.reg = reg
-	const id = "test.timedout-cancel-then-fail"
-	def := makeValidDef(id)
-	if err := reg.RegisterOp(def); err != nil {
-		t.Fatal(err)
-	}
-	canceledBefore := legacyCounter(t, "operations_canceled_total", id)
-	store.cancelThenFail.Store(true)
-	reg.Start(t.Context())
-	t.Cleanup(func() { _ = reg.Shutdown(context.Background()) })
-	opID, err := reg.EnqueueOp(t.Context(), id, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	awaitStatus(t, store.fakeStore, opID, "canceled", 5*time.Second)
-	waitForOtel(t, "runs{canceled}", func() bool { return g.runOutcomes(t, id)["canceled"] == 1 })
-	awaitNotRunning(t, reg, opID)
-	wantOutcomes(t, g, id, map[string]int64{"started": 1, "canceled": 1})
-	if d := legacyCounter(t, "operations_canceled_total", id) - canceledBefore; d != 1 {
-		t.Errorf("operations_canceled_total{type=%s} moved by %v, want 1", id, d)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		rec, g := privateMeter()
+		store := &flakyFakeStore{fakeStore: newFakeStore()}
+		reg := registry.NewWithOptions(store, slog.Default(), 1, registry.Options{OpsMetrics: rec})
+		g.reg = reg
+		const id = "test.timedout-cancel-then-fail"
+		def := makeValidDef(id)
+		if err := reg.RegisterOp(def); err != nil {
+			t.Fatal(err)
+		}
+		canceledBefore := legacyCounter(t, "operations_canceled_total", id)
+		store.cancelThenFail.Store(true)
+		reg.Start(t.Context())
+		t.Cleanup(func() { shutdownInBubble(reg) })
+		t.Cleanup(func() { _ = reg.Shutdown(context.Background()) })
+		opID, err := reg.EnqueueOp(t.Context(), id, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		awaitStatus(t, store.fakeStore, opID, "canceled", 5*time.Second)
+		waitForOtel(t, "runs{canceled}", func() bool { return g.runOutcomes(t, id)["canceled"] == 1 })
+		awaitNotRunning(t, reg, opID)
+		wantOutcomes(t, g, id, map[string]int64{"started": 1, "canceled": 1})
+		if d := legacyCounter(t, "operations_canceled_total", id) - canceledBefore; d != 1 {
+			t.Errorf("operations_canceled_total{type=%s} moved by %v, want 1", id, d)
+		}
+	})
 }
 
 // TestCanceledZombieUnreadableRowCountsTheCancel: a zombie whose stop was
@@ -938,45 +951,48 @@ func TestCanceledRowThenFailedWriteCountsTheCancel(t *testing.T) {
 // re-read fails. Not shutting down, the refusal can only be that cancel, so
 // the monitor counts the run's decided outcome, canceled, once.
 func TestCanceledZombieUnreadableRowCountsTheCancel(t *testing.T) {
-	rec, g := privateMeter()
-	store := &flakyFakeStore{fakeStore: newFakeStore()}
-	s := newStubbornRun()
-	reg := registry.NewWithOptions(store, slog.Default(), 2, registry.Options{
-		OpsMetrics: rec, AbandonGrace: 50 * time.Millisecond, WatchdogInterval: time.Hour, SweepInterval: time.Hour, AbandonedCap: 100,
-	})
-	g.reg = reg
-	t.Cleanup(func() {
-		store.failRead.Store(false)
+	synctest.Test(t, func(t *testing.T) {
+		rec, g := privateMeter()
+		store := &flakyFakeStore{fakeStore: newFakeStore()}
+		s := newStubbornRun()
+		reg := registry.NewWithOptions(store, slog.Default(), 2, registry.Options{
+			OpsMetrics: rec, AbandonGrace: 50 * time.Millisecond, WatchdogInterval: time.Hour, SweepInterval: time.Hour, AbandonedCap: 100,
+		})
+		g.reg = reg
+		t.Cleanup(func() {
+			store.failRead.Store(false)
+			s.releaseRun()
+			sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_ = reg.Shutdown(sctx)
+		})
+		const id = "test.timedout-zombie-unreadable"
+		def := makeValidDef(id)
+		def.Run = s.run
+		if err := reg.RegisterOp(def); err != nil {
+			t.Fatal(err)
+		}
+		reg.Start(t.Context())
+		t.Cleanup(func() { shutdownInBubble(reg) })
+		opID, err := reg.EnqueueOp(t.Context(), id, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		recv(t, s.started, "run to start")
+		if err := reg.Cancel(opID); err != nil {
+			t.Fatal(err)
+		}
+		awaitZombieCount(t, reg, 1)
+		if err := reg.Cancel(opID); err != nil {
+			t.Fatal(err)
+		}
+		awaitStatus(t, store.fakeStore, opID, "canceled", 5*time.Second)
+		store.failRead.Store(true)
 		s.releaseRun()
-		sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_ = reg.Shutdown(sctx)
+		awaitZombieCount(t, reg, 0)
+		store.failRead.Store(false)
+		wantOutcomes(t, g, id, map[string]int64{"started": 1, "canceled": 1})
 	})
-	const id = "test.timedout-zombie-unreadable"
-	def := makeValidDef(id)
-	def.Run = s.run
-	if err := reg.RegisterOp(def); err != nil {
-		t.Fatal(err)
-	}
-	reg.Start(t.Context())
-	opID, err := reg.EnqueueOp(t.Context(), id, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	recv(t, s.started, "run to start")
-	if err := reg.Cancel(opID); err != nil {
-		t.Fatal(err)
-	}
-	awaitZombieCount(t, reg, 1)
-	if err := reg.Cancel(opID); err != nil {
-		t.Fatal(err)
-	}
-	awaitStatus(t, store.fakeStore, opID, "canceled", 5*time.Second)
-	store.failRead.Store(true)
-	s.releaseRun()
-	awaitZombieCount(t, reg, 0)
-	store.failRead.Store(false)
-	wantOutcomes(t, g, id, map[string]int64{"started": 1, "canceled": 1})
 }
 
 // TestShutdownTimeoutStampFailsDependents: a run stamped as a timeout by

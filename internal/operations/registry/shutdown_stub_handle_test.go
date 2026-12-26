@@ -18,6 +18,7 @@ import (
 	"context"
 	"log/slog"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	databasemocks "github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
@@ -41,20 +42,22 @@ func insertStubHandle(r *Registry, opID string) {
 // TestShutdown_StubHandleNilCancel_NoPanic verifies Shutdown does not panic
 // when a stub handle (nil cancel) is present in r.running.
 func TestShutdown_StubHandleNilCancel_NoPanic(t *testing.T) {
-	store := databasemocks.NewMockOpsV2Store(t)
-	// The stub never drains, so Shutdown times out and marks it interrupted.
-	store.EXPECT().
-		UpdateOperationV2Status(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
-		Return(nil).Maybe()
+	synctest.Test(t, func(t *testing.T) {
+		store := databasemocks.NewMockOpsV2Store(t)
+		// The stub never drains, so Shutdown times out and marks it interrupted.
+		store.EXPECT().
+			UpdateOperationV2Status(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+			Return(nil).Maybe()
 
-	r := New(store, slog.Default(), 1, nil)
-	insertStubHandle(r, "stub-op")
+		r := New(store, slog.Default(), 1, nil)
+		insertStubHandle(r, "stub-op")
 
-	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
-	defer cancel()
+		ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+		defer cancel()
 
-	require.NotPanics(t, func() {
-		_ = r.Shutdown(ctx)
+		require.NotPanics(t, func() {
+			_ = r.Shutdown(ctx)
+		})
 	})
 }
 

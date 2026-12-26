@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -48,31 +49,33 @@ func (g *gatedRecorder) delivered() []string {
 // The 2026-09-11 incident in miniature: the store is wedged, and the op keeps
 // logging. Before the mirror, the first Record call never returned.
 func TestActivityMirror_RecordNeverBlocksOnAWedgedStore(t *testing.T) {
-	inner := newGatedRecorder(false)
-	m := newActivityMirror(inner, nil, 4)
+	synctest.Test(t, func(t *testing.T) {
+		inner := newGatedRecorder(false)
+		m := newActivityMirror(inner, nil, 4)
 
-	const n = 100
-	returned := make(chan struct{})
-	go func() {
-		for i := range n {
-			_ = m.Record(database.ActivityEntry{Summary: fmt.Sprint(i)})
+		const n = 100
+		returned := make(chan struct{})
+		go func() {
+			for i := range n {
+				_ = m.Record(database.ActivityEntry{Summary: fmt.Sprint(i)})
+			}
+			close(returned)
+		}()
+		select {
+		case <-returned:
+		case <-time.After(2 * time.Second):
+			t.Fatal("Record blocked behind a wedged store")
 		}
-		close(returned)
-	}()
-	select {
-	case <-returned:
-	case <-time.After(2 * time.Second):
-		t.Fatal("Record blocked behind a wedged store")
-	}
 
-	// One entry may be held by the drain goroutine, blocked in inner.Record,
-	// plus up to queue-size entries buffered; everything else was dropped.
-	assert.GreaterOrEqual(t, m.Dropped(), uint64(n-4-1))
+		// One entry may be held by the drain goroutine, blocked in inner.Record,
+		// plus up to queue-size entries buffered; everything else was dropped.
+		assert.GreaterOrEqual(t, m.Dropped(), uint64(n-4-1))
 
-	close(inner.release)
-	m.Stop()
-	assert.Equal(t, n, len(inner.delivered())+int(m.Dropped()),
-		"every entry is either delivered or counted as dropped")
+		close(inner.release)
+		m.Stop()
+		assert.Equal(t, n, len(inner.delivered())+int(m.Dropped()),
+			"every entry is either delivered or counted as dropped")
+	})
 }
 
 func TestActivityMirror_DeliversInOrderAndDrainsOnStop(t *testing.T) {

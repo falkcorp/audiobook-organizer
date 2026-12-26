@@ -24,6 +24,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -159,91 +160,95 @@ func (f *fakeBatchTimers) snapshot() []fakeBatchTimer {
 func TestBatch_50RapidEnqueues(t *testing.T) {
 	t.Parallel()
 
-	const window = 100 * time.Millisecond
-	timers := &fakeBatchTimers{}
-	store := newFakeStore()
-	r := registry.NewWithOptions(store, slog.Default(), 1, registry.Options{BatchAfterFunc: timers.afterFunc})
+	synctest.Test(t, func(t *testing.T) {
 
-	const defID = "test.batch-50"
-	def := batchableDef(defID, window, 5*time.Second)
-	if err := r.RegisterOp(def); err != nil {
-		t.Fatalf("RegisterOp: %v", err)
-	}
+		const window = 100 * time.Millisecond
+		timers := &fakeBatchTimers{}
+		store := newFakeStore()
+		r := registry.NewWithOptions(store, slog.Default(), 1, registry.Options{BatchAfterFunc: timers.afterFunc})
 
-	ctx := context.Background()
-	r.Start(ctx)
-	defer r.Shutdown(context.Background())
+		const defID = "test.batch-50"
+		def := batchableDef(defID, window, 5*time.Second)
+		if err := r.RegisterOp(def); err != nil {
+			t.Fatalf("RegisterOp: %v", err)
+		}
 
-	// Enqueue 50 distinct book subjects concurrently.
-	var wg sync.WaitGroup
-	for n := range 50 {
-		wg.Go(func() {
-			id, err := r.EnqueueOp(ctx, defID, paramsForBook(fmt.Sprintf("book-%03d", n)))
-			if err != nil {
-				t.Errorf("EnqueueOp[%d]: %v", n, err)
+		ctx := context.Background()
+		r.Start(ctx)
+		t.Cleanup(func() { shutdownInBubble(r) })
+		defer r.Shutdown(context.Background())
+
+		// Enqueue 50 distinct book subjects concurrently.
+		var wg sync.WaitGroup
+		for n := range 50 {
+			wg.Go(func() {
+				id, err := r.EnqueueOp(ctx, defID, paramsForBook(fmt.Sprintf("book-%03d", n)))
+				if err != nil {
+					t.Errorf("EnqueueOp[%d]: %v", n, err)
+				}
+				if id != "" {
+					t.Errorf("EnqueueOp[%d]: expected empty id for batchable op, got %q", n, id)
+				}
+			})
+		}
+		wg.Wait()
+
+		// Nothing dispatches until a window fires.
+		if n := countOpsWithDef(store, defID); n != 0 {
+			t.Fatalf("expected no row before the window fires, got %d", n)
+		}
+
+		// Every enqueue re-armed the window: 50 timers, each at most one window
+		// out, and only the newest still live.
+		armed := timers.snapshot()
+		if len(armed) != 50 {
+			t.Fatalf("expected 50 armed windows (one per enqueue), got %d", len(armed))
+		}
+		for i, tm := range armed {
+			if tm.delay > window {
+				t.Errorf("window %d armed %v out, want <= %v", i, tm.delay, window)
 			}
-			if id != "" {
-				t.Errorf("EnqueueOp[%d]: expected empty id for batchable op, got %q", n, id)
+			if last := i == len(armed)-1; tm.stopped == last {
+				t.Errorf("window %d: stopped=%v, want %v (only the newest stays live)", i, tm.stopped, !last)
 			}
-		})
-	}
-	wg.Wait()
-
-	// Nothing dispatches until a window fires.
-	if n := countOpsWithDef(store, defID); n != 0 {
-		t.Fatalf("expected no row before the window fires, got %d", n)
-	}
-
-	// Every enqueue re-armed the window: 50 timers, each at most one window
-	// out, and only the newest still live.
-	armed := timers.snapshot()
-	if len(armed) != 50 {
-		t.Fatalf("expected 50 armed windows (one per enqueue), got %d", len(armed))
-	}
-	for i, tm := range armed {
-		if tm.delay > window {
-			t.Errorf("window %d armed %v out, want <= %v", i, tm.delay, window)
 		}
-		if last := i == len(armed)-1; tm.stopped == last {
-			t.Errorf("window %d: stopped=%v, want %v (only the newest stays live)", i, tm.stopped, !last)
+
+		// A superseded window that already left the timer queue must not flush:
+		// the generation guard makes it a no-op.
+		armed[0].fire()
+		if n := countOpsWithDef(store, defID); n != 0 {
+			t.Fatalf("a superseded window flushed %d row(s); the generation guard should have dropped it", n)
 		}
-	}
 
-	// A superseded window that already left the timer queue must not flush:
-	// the generation guard makes it a no-op.
-	armed[0].fire()
-	if n := countOpsWithDef(store, defID); n != 0 {
-		t.Fatalf("a superseded window flushed %d row(s); the generation guard should have dropped it", n)
-	}
+		// The live window dispatches everything, once.
+		armed[len(armed)-1].fire()
 
-	// The live window dispatches everything, once.
-	armed[len(armed)-1].fire()
-
-	op, found := pollForOp(t, store, func(op database.OperationV2Row) bool {
-		return op.DefID == defID
-	}, 3*time.Second)
-	if !found {
-		t.Fatal("no dispatched row after firing the live window")
-	}
-	if n := countOpsWithDef(store, defID); n != 1 {
-		t.Errorf("expected exactly 1 dispatched row, got %d", n)
-	}
-
-	// The params must carry all 50 distinct subjects, all of type "book".
-	subs := subjectsFromParams(t, op.Params)
-	if len(subs) != 50 {
-		t.Errorf("expected 50 subjects in params, got %d: %v", len(subs), subs)
-	}
-	seen := make(map[string]bool, len(subs))
-	for _, s := range subs {
-		if s.Type != "book" {
-			t.Errorf("unexpected subject type %q (want %q)", s.Type, "book")
+		op, found := pollForOp(t, store, func(op database.OperationV2Row) bool {
+			return op.DefID == defID
+		}, 3*time.Second)
+		if !found {
+			t.Fatal("no dispatched row after firing the live window")
 		}
-		seen[s.ID] = true
-	}
-	if len(seen) != 50 {
-		t.Errorf("expected 50 distinct subject ids, got %d", len(seen))
-	}
+		if n := countOpsWithDef(store, defID); n != 1 {
+			t.Errorf("expected exactly 1 dispatched row, got %d", n)
+		}
+
+		// The params must carry all 50 distinct subjects, all of type "book".
+		subs := subjectsFromParams(t, op.Params)
+		if len(subs) != 50 {
+			t.Errorf("expected 50 subjects in params, got %d: %v", len(subs), subs)
+		}
+		seen := make(map[string]bool, len(subs))
+		for _, s := range subs {
+			if s.Type != "book" {
+				t.Errorf("unexpected subject type %q (want %q)", s.Type, "book")
+			}
+			seen[s.ID] = true
+		}
+		if len(seen) != 50 {
+			t.Errorf("expected 50 distinct subject ids, got %d", len(seen))
+		}
+	})
 }
 
 // TestBatch_50RapidEnqueues_EverySubjectDispatchedOnce is the real-timer
@@ -254,64 +259,68 @@ func TestBatch_50RapidEnqueues(t *testing.T) {
 func TestBatch_50RapidEnqueues_EverySubjectDispatchedOnce(t *testing.T) {
 	t.Parallel()
 
-	store := newFakeStore()
-	r := newBatchRegistry(store)
+	synctest.Test(t, func(t *testing.T) {
 
-	const defID = "test.batch-50-once"
-	if err := r.RegisterOp(batchableDef(defID, 50*time.Millisecond, 5*time.Second)); err != nil {
-		t.Fatalf("RegisterOp: %v", err)
-	}
+		store := newFakeStore()
+		r := newBatchRegistry(store)
 
-	ctx := context.Background()
-	r.Start(ctx)
-	defer r.Shutdown(context.Background())
+		const defID = "test.batch-50-once"
+		if err := r.RegisterOp(batchableDef(defID, 50*time.Millisecond, 5*time.Second)); err != nil {
+			t.Fatalf("RegisterOp: %v", err)
+		}
 
-	var wg sync.WaitGroup
-	for n := range 50 {
-		wg.Go(func() {
-			if _, err := r.EnqueueOp(ctx, defID, paramsForBook(fmt.Sprintf("book-%03d", n))); err != nil {
-				t.Errorf("EnqueueOp[%d]: %v", n, err)
+		ctx := context.Background()
+		r.Start(ctx)
+		t.Cleanup(func() { shutdownInBubble(r) })
+		defer r.Shutdown(context.Background())
+
+		var wg sync.WaitGroup
+		for n := range 50 {
+			wg.Go(func() {
+				if _, err := r.EnqueueOp(ctx, defID, paramsForBook(fmt.Sprintf("book-%03d", n))); err != nil {
+					t.Errorf("EnqueueOp[%d]: %v", n, err)
+				}
+			})
+		}
+		wg.Wait()
+
+		// dispatched returns every subject id across all rows, with repeats.
+		dispatched := func() []string {
+			store.mu.Lock()
+			defer store.mu.Unlock()
+			var ids []string
+			for _, op := range store.ops {
+				if op.DefID != defID {
+					continue
+				}
+				for _, s := range subjectsFromParams(t, op.Params) {
+					ids = append(ids, s.ID)
+				}
 			}
-		})
-	}
-	wg.Wait()
+			return ids
+		}
 
-	// dispatched returns every subject id across all rows, with repeats.
-	dispatched := func() []string {
-		store.mu.Lock()
-		defer store.mu.Unlock()
-		var ids []string
-		for _, op := range store.ops {
-			if op.DefID != defID {
-				continue
-			}
-			for _, s := range subjectsFromParams(t, op.Params) {
-				ids = append(ids, s.ID)
+		// 10s is a failure bound for a hung flush, not a tuned wait: the loop
+		// exits as soon as all 50 subjects have been dispatched.
+		deadline := time.Now().Add(10 * time.Second)
+		for len(dispatched()) < 50 && time.Now().Before(deadline) {
+			time.Sleep(10 * time.Millisecond)
+		}
+
+		ids := dispatched()
+		seen := make(map[string]int, len(ids))
+		for _, id := range ids {
+			seen[id]++
+		}
+		if len(ids) != 50 || len(seen) != 50 {
+			t.Errorf("expected 50 subjects dispatched once each, got %d dispatches over %d distinct subjects", len(ids), len(seen))
+		}
+		for id, c := range seen {
+			if c != 1 {
+				t.Errorf("subject %s dispatched %d times, want 1", id, c)
 			}
 		}
-		return ids
-	}
-
-	// 10s is a failure bound for a hung flush, not a tuned wait: the loop
-	// exits as soon as all 50 subjects have been dispatched.
-	deadline := time.Now().Add(10 * time.Second)
-	for len(dispatched()) < 50 && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
-
-	ids := dispatched()
-	seen := make(map[string]int, len(ids))
-	for _, id := range ids {
-		seen[id]++
-	}
-	if len(ids) != 50 || len(seen) != 50 {
-		t.Errorf("expected 50 subjects dispatched once each, got %d dispatches over %d distinct subjects", len(ids), len(seen))
-	}
-	for id, c := range seen {
-		if c != 1 {
-			t.Errorf("subject %s dispatched %d times, want 1", id, c)
-		}
-	}
+	})
 }
 
 // TestBatch_UnmetReqExcludedThenIncludedOnFlush verifies that:
@@ -321,86 +330,90 @@ func TestBatch_50RapidEnqueues_EverySubjectDispatchedOnce(t *testing.T) {
 func TestBatch_UnmetReqExcludedThenIncludedOnFlush(t *testing.T) {
 	t.Parallel()
 
-	store := newFakeStore()
-	r := newBatchRegistry(store)
+	synctest.Test(t, func(t *testing.T) {
 
-	const defID = "test.batch-req"
-	const prereqOpType = "prereq.op"
-	def := batchableDefWithReqs(defID, prereqOpType, 80*time.Millisecond, 5*time.Second)
-	if err := r.RegisterOp(def); err != nil {
-		t.Fatalf("RegisterOp: %v", err)
-	}
+		store := newFakeStore()
+		r := newBatchRegistry(store)
 
-	ctx := context.Background()
-	r.Start(ctx)
-	defer r.Shutdown(context.Background())
-
-	// Two subjects: "book-ready" has its prereq completed; "book-unready" does not.
-	// Set dep_rev=0 for both (the default). Mark prereq complete for "book-ready".
-	store.setCompletion("book", "book-ready", prereqOpType, 0)
-
-	_, _ = r.EnqueueOp(ctx, defID, paramsForBook("book-ready"))
-	_, _ = r.EnqueueOp(ctx, defID, paramsForBook("book-unready"))
-
-	// Wait for the first flush.
-	op1, found := pollForOp(t, store, func(op database.OperationV2Row) bool {
-		return op.DefID == defID
-	}, 3*time.Second)
-	if !found {
-		t.Fatal("timed out: no first dispatched row")
-	}
-
-	// First dispatch should contain only "book-ready".
-	subs1 := subjectsFromParams(t, op1.Params)
-	if len(subs1) != 1 || subs1[0].ID != "book-ready" {
-		t.Errorf("first dispatch: expected [book-ready], got %v", subs1)
-	}
-
-	// The unready subject must still be in the journal bucket.
-	entries, err := store.ListBatchBucket(defID)
-	if err != nil {
-		t.Fatalf("ListBatchBucket: %v", err)
-	}
-	found2 := false
-	for _, e := range entries {
-		if e.Sub.ID == "book-unready" {
-			found2 = true
-			break
+		const defID = "test.batch-req"
+		const prereqOpType = "prereq.op"
+		def := batchableDefWithReqs(defID, prereqOpType, 80*time.Millisecond, 5*time.Second)
+		if err := r.RegisterOp(def); err != nil {
+			t.Fatalf("RegisterOp: %v", err)
 		}
-	}
-	if !found2 {
-		t.Error("book-unready not found in journal bucket after first flush")
-	}
 
-	// Now satisfy the requirement for "book-unready".
-	store.setCompletion("book", "book-unready", prereqOpType, 0)
+		ctx := context.Background()
+		r.Start(ctx)
+		t.Cleanup(func() { shutdownInBubble(r) })
+		defer r.Shutdown(context.Background())
 
-	// Wait for a second flush that includes "book-unready".
-	var op2 database.OperationV2Row
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		store.mu.Lock()
-		for _, op := range store.ops {
-			if op.DefID != defID || op.ID == op1.ID {
-				continue
+		// Two subjects: "book-ready" has its prereq completed; "book-unready" does not.
+		// Set dep_rev=0 for both (the default). Mark prereq complete for "book-ready".
+		store.setCompletion("book", "book-ready", prereqOpType, 0)
+
+		_, _ = r.EnqueueOp(ctx, defID, paramsForBook("book-ready"))
+		_, _ = r.EnqueueOp(ctx, defID, paramsForBook("book-unready"))
+
+		// Wait for the first flush.
+		op1, found := pollForOp(t, store, func(op database.OperationV2Row) bool {
+			return op.DefID == defID
+		}, 3*time.Second)
+		if !found {
+			t.Fatal("timed out: no first dispatched row")
+		}
+
+		// First dispatch should contain only "book-ready".
+		subs1 := subjectsFromParams(t, op1.Params)
+		if len(subs1) != 1 || subs1[0].ID != "book-ready" {
+			t.Errorf("first dispatch: expected [book-ready], got %v", subs1)
+		}
+
+		// The unready subject must still be in the journal bucket.
+		entries, err := store.ListBatchBucket(defID)
+		if err != nil {
+			t.Fatalf("ListBatchBucket: %v", err)
+		}
+		found2 := false
+		for _, e := range entries {
+			if e.Sub.ID == "book-unready" {
+				found2 = true
+				break
 			}
-			subs := subjectsFromParams(t, op.Params)
-			for _, s := range subs {
-				if s.ID == "book-unready" {
-					op2 = op
-					break
+		}
+		if !found2 {
+			t.Error("book-unready not found in journal bucket after first flush")
+		}
+
+		// Now satisfy the requirement for "book-unready".
+		store.setCompletion("book", "book-unready", prereqOpType, 0)
+
+		// Wait for a second flush that includes "book-unready".
+		var op2 database.OperationV2Row
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			store.mu.Lock()
+			for _, op := range store.ops {
+				if op.DefID != defID || op.ID == op1.ID {
+					continue
+				}
+				subs := subjectsFromParams(t, op.Params)
+				for _, s := range subs {
+					if s.ID == "book-unready" {
+						op2 = op
+						break
+					}
 				}
 			}
+			store.mu.Unlock()
+			if op2.ID != "" {
+				break
+			}
+			time.Sleep(20 * time.Millisecond)
 		}
-		store.mu.Unlock()
-		if op2.ID != "" {
-			break
+		if op2.ID == "" {
+			t.Error("timed out: book-unready was not dispatched after requirement was satisfied")
 		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	if op2.ID == "" {
-		t.Error("timed out: book-unready was not dispatched after requirement was satisfied")
-	}
+	})
 }
 
 // TestBatch_MaxWaitForcesDispatch verifies that BatchMaxWait triggers a dispatch
@@ -408,51 +421,59 @@ func TestBatch_UnmetReqExcludedThenIncludedOnFlush(t *testing.T) {
 func TestBatch_MaxWaitForcesDispatch(t *testing.T) {
 	t.Parallel()
 
-	store := newFakeStore()
-	r := newBatchRegistry(store)
+	synctest.Test(t, func(t *testing.T) {
 
-	const defID = "test.batch-maxwait"
-	// BatchWindow = 200ms (debounce), BatchMaxWait = 300ms (hard cap).
-	// We'll keep tickling every 80ms so the window keeps re-arming, but
-	// MaxWait fires at 300ms.
-	bw := 200 * time.Millisecond
-	bmw := 300 * time.Millisecond
-	def := batchableDef(defID, bw, bmw)
-	if err := r.RegisterOp(def); err != nil {
-		t.Fatalf("RegisterOp: %v", err)
-	}
+		store := newFakeStore()
+		r := newBatchRegistry(store)
 
-	ctx := context.Background()
-	r.Start(ctx)
-	defer r.Shutdown(context.Background())
-
-	// Trickle in subjects every 80ms for 500ms (well past MaxWait).
-	// We expect a dispatch at ~300ms (MaxWait), not at 500+200ms (last trickle + window).
-	stop := make(chan struct{})
-	go func() {
-		for i := 0; ; i++ {
-			select {
-			case <-stop:
-				return
-			default:
-			}
-			_, _ = r.EnqueueOp(ctx, defID, paramsForBook(fmt.Sprintf("trickle-%03d", i)))
-			time.Sleep(80 * time.Millisecond)
+		const defID = "test.batch-maxwait"
+		// BatchWindow = 200ms (debounce), BatchMaxWait = 300ms (hard cap).
+		// We'll keep tickling every 80ms so the window keeps re-arming, but
+		// MaxWait fires at 300ms.
+		bw := 200 * time.Millisecond
+		bmw := 300 * time.Millisecond
+		def := batchableDef(defID, bw, bmw)
+		if err := r.RegisterOp(def); err != nil {
+			t.Fatalf("RegisterOp: %v", err)
 		}
-	}()
 
-	// The op should appear well within 2×MaxWait.
-	_, found := pollForOp(t, store, func(op database.OperationV2Row) bool {
-		return op.DefID == defID
-	}, 2*bmw)
-	close(stop)
-	if !found {
-		t.Fatal("timed out: MaxWait did not force a dispatch")
-	}
-	// Verify only one row so far (we may get more after stop, but at least one).
-	if n := countOpsWithDef(store, defID); n < 1 {
-		t.Errorf("expected at least 1 dispatched row, got %d", n)
-	}
+		ctx := context.Background()
+		r.Start(ctx)
+		t.Cleanup(func() { shutdownInBubble(r) })
+		defer r.Shutdown(context.Background())
+
+		// Trickle in subjects every 80ms for 500ms (well past MaxWait).
+		// We expect a dispatch at ~300ms (MaxWait), not at 500+200ms (last trickle + window).
+		stop := make(chan struct{})
+		var trickle sync.WaitGroup
+		trickle.Go(func() {
+			for i := 0; ; i++ {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				_, _ = r.EnqueueOp(ctx, defID, paramsForBook(fmt.Sprintf("trickle-%03d", i)))
+				time.Sleep(80 * time.Millisecond)
+			}
+		})
+
+		// The op should appear well within 2×MaxWait.
+		_, found := pollForOp(t, store, func(op database.OperationV2Row) bool {
+			return op.DefID == defID
+		}, 2*bmw)
+		close(stop)
+		// A bubble's clock stops when its root returns, so the trickler must
+		// have left its sleep first.
+		trickle.Wait()
+		if !found {
+			t.Fatal("timed out: MaxWait did not force a dispatch")
+		}
+		// Verify only one row so far (we may get more after stop, but at least one).
+		if n := countOpsWithDef(store, defID); n < 1 {
+			t.Errorf("expected at least 1 dispatched row, got %d", n)
+		}
+	})
 }
 
 // TestBatch_JournalSurvivesRestart verifies that batch buckets survive a simulated
@@ -460,58 +481,62 @@ func TestBatch_MaxWaitForcesDispatch(t *testing.T) {
 func TestBatch_JournalSurvivesRestart(t *testing.T) {
 	t.Parallel()
 
-	store := newFakeStore()
+	synctest.Test(t, func(t *testing.T) {
 
-	const defID = "test.batch-restart"
-	def := batchableDef(defID, 50*time.Millisecond, 5*time.Second)
+		store := newFakeStore()
 
-	// --- First registry: write journal entries directly, do NOT start (simulating
-	//     a crash mid-window). We write to the store directly so there's no timer. ---
-	_ = store.AddToBatchBucket(defID, database.OpSubject{Type: "book", ID: "book-persisted-1"})
-	_ = store.AddToBatchBucket(defID, database.OpSubject{Type: "book", ID: "book-persisted-2"})
+		const defID = "test.batch-restart"
+		def := batchableDef(defID, 50*time.Millisecond, 5*time.Second)
 
-	// Verify they are in the journal.
-	entries, err := store.ListBatchBucket(defID)
-	if err != nil {
-		t.Fatalf("ListBatchBucket: %v", err)
-	}
-	if len(entries) != 2 {
-		t.Fatalf("expected 2 journal entries before restart, got %d", len(entries))
-	}
+		// --- First registry: write journal entries directly, do NOT start (simulating
+		//     a crash mid-window). We write to the store directly so there's no timer. ---
+		_ = store.AddToBatchBucket(defID, database.OpSubject{Type: "book", ID: "book-persisted-1"})
+		_ = store.AddToBatchBucket(defID, database.OpSubject{Type: "book", ID: "book-persisted-2"})
 
-	// --- Second registry: fresh instance on the same store, should reload. ---
-	r2 := newBatchRegistry(store)
-	if err := r2.RegisterOp(def); err != nil {
-		t.Fatalf("r2.RegisterOp: %v", err)
-	}
-
-	ctx := context.Background()
-	r2.Start(ctx)
-	defer r2.Shutdown(context.Background())
-
-	// The batch reload should arm a timer and dispatch within 2×BatchWindow.
-	op, found := pollForOp(t, store, func(op database.OperationV2Row) bool {
-		return op.DefID == defID
-	}, 5*time.Second)
-	if !found {
-		t.Fatal("timed out: persisted subjects not dispatched after restart")
-	}
-
-	subs := subjectsFromParams(t, op.Params)
-	if len(subs) != 2 {
-		t.Errorf("expected 2 subjects from restart, got %d: %v", len(subs), subs)
-	}
-
-	// Check that both expected subjects appear.
-	subIDs := make(map[string]bool)
-	for _, s := range subs {
-		subIDs[s.ID] = true
-	}
-	for _, want := range []string{"book-persisted-1", "book-persisted-2"} {
-		if !subIDs[want] {
-			t.Errorf("subject %q missing from dispatched params", want)
+		// Verify they are in the journal.
+		entries, err := store.ListBatchBucket(defID)
+		if err != nil {
+			t.Fatalf("ListBatchBucket: %v", err)
 		}
-	}
+		if len(entries) != 2 {
+			t.Fatalf("expected 2 journal entries before restart, got %d", len(entries))
+		}
+
+		// --- Second registry: fresh instance on the same store, should reload. ---
+		r2 := newBatchRegistry(store)
+		if err := r2.RegisterOp(def); err != nil {
+			t.Fatalf("r2.RegisterOp: %v", err)
+		}
+
+		ctx := context.Background()
+		r2.Start(ctx)
+		t.Cleanup(func() { shutdownInBubble(r2) })
+		defer r2.Shutdown(context.Background())
+
+		// The batch reload should arm a timer and dispatch within 2×BatchWindow.
+		op, found := pollForOp(t, store, func(op database.OperationV2Row) bool {
+			return op.DefID == defID
+		}, 5*time.Second)
+		if !found {
+			t.Fatal("timed out: persisted subjects not dispatched after restart")
+		}
+
+		subs := subjectsFromParams(t, op.Params)
+		if len(subs) != 2 {
+			t.Errorf("expected 2 subjects from restart, got %d: %v", len(subs), subs)
+		}
+
+		// Check that both expected subjects appear.
+		subIDs := make(map[string]bool)
+		for _, s := range subs {
+			subIDs[s.ID] = true
+		}
+		for _, want := range []string{"book-persisted-1", "book-persisted-2"} {
+			if !subIDs[want] {
+				t.Errorf("subject %q missing from dispatched params", want)
+			}
+		}
+	})
 }
 
 // TestBatch_NonBatchableOpsUnaffected verifies that ops without Batchable=true
@@ -574,38 +599,42 @@ func TestBatch_RaceDetector(t *testing.T) {
 	}
 	t.Parallel()
 
-	store := newFakeStore()
-	r := newBatchRegistry(store)
+	synctest.Test(t, func(t *testing.T) {
 
-	const defID = "test.batch-race"
-	def := batchableDef(defID, 50*time.Millisecond, 500*time.Millisecond)
-	if err := r.RegisterOp(def); err != nil {
-		t.Fatalf("RegisterOp: %v", err)
-	}
+		store := newFakeStore()
+		r := newBatchRegistry(store)
 
-	ctx := context.Background()
-	r.Start(ctx)
-	defer r.Shutdown(context.Background())
+		const defID = "test.batch-race"
+		def := batchableDef(defID, 50*time.Millisecond, 500*time.Millisecond)
+		if err := r.RegisterOp(def); err != nil {
+			t.Fatalf("RegisterOp: %v", err)
+		}
 
-	var wg sync.WaitGroup
-	for n := range 100 {
-		wg.Go(func() {
-			_, _ = r.EnqueueOp(ctx, defID, paramsForBook(fmt.Sprintf("race-book-%03d", n)))
-		})
-	}
-	wg.Wait()
+		ctx := context.Background()
+		r.Start(ctx)
+		t.Cleanup(func() { shutdownInBubble(r) })
+		defer r.Shutdown(context.Background())
 
-	// At least one row dispatched, params parseable — no panic or data race.
-	op, found := pollForOp(t, store, func(op database.OperationV2Row) bool {
-		return op.DefID == defID
-	}, 3*time.Second)
-	if !found {
-		t.Fatal("race test: no dispatch observed")
-	}
-	subs := subjectsFromParams(t, op.Params)
-	if len(subs) == 0 {
-		t.Error("race test: dispatched row has no subjects")
-	}
+		var wg sync.WaitGroup
+		for n := range 100 {
+			wg.Go(func() {
+				_, _ = r.EnqueueOp(ctx, defID, paramsForBook(fmt.Sprintf("race-book-%03d", n)))
+			})
+		}
+		wg.Wait()
+
+		// At least one row dispatched, params parseable — no panic or data race.
+		op, found := pollForOp(t, store, func(op database.OperationV2Row) bool {
+			return op.DefID == defID
+		}, 3*time.Second)
+		if !found {
+			t.Fatal("race test: no dispatch observed")
+		}
+		subs := subjectsFromParams(t, op.Params)
+		if len(subs) == 0 {
+			t.Error("race test: dispatched row has no subjects")
+		}
+	})
 }
 
 // TestBatch_DefaultWindows verifies that zero BatchWindow/BatchMaxWait on a
@@ -708,87 +737,91 @@ func TestBatch_NoSubjectFallsThrough(t *testing.T) {
 func TestBatch_ShutdownWaitsForInFlightFire(t *testing.T) {
 	t.Parallel()
 
-	store := newFakeStore()
+	synctest.Test(t, func(t *testing.T) {
 
-	// insertReady is closed when InsertOperationV2 is first entered, signalling
-	// the test that the fire goroutine is in-flight.
-	insertReady := make(chan struct{})
-	// insertUnblock is closed by the test to let InsertOperationV2 proceed.
-	insertUnblock := make(chan struct{})
+		store := newFakeStore()
 
-	once := sync.Once{}
-	store.insertHook = func() {
-		// Signal only on the first call (the batched dispatch).
-		once.Do(func() {
-			close(insertReady)
-			<-insertUnblock // block until the test releases us
-		})
-	}
+		// insertReady is closed when InsertOperationV2 is first entered, signalling
+		// the test that the fire goroutine is in-flight.
+		insertReady := make(chan struct{})
+		// insertUnblock is closed by the test to let InsertOperationV2 proceed.
+		insertUnblock := make(chan struct{})
 
-	r := newBatchRegistry(store)
-
-	const defID = "test.batch-shutdown-race"
-	// Very short window so the timer fires quickly.
-	def := batchableDef(defID, 10*time.Millisecond, 500*time.Millisecond)
-	if err := r.RegisterOp(def); err != nil {
-		t.Fatalf("RegisterOp: %v", err)
-	}
-
-	ctx := context.Background()
-	r.Start(ctx)
-
-	// Enqueue one subject to arm the timer.
-	if _, err := r.EnqueueOp(ctx, defID, paramsForBook("shutdown-race-book")); err != nil {
-		t.Fatalf("EnqueueOp: %v", err)
-	}
-
-	// Wait until the fire goroutine is inside InsertOperationV2 (blocked by hook).
-	select {
-	case <-insertReady:
-	case <-time.After(3 * time.Second):
-		t.Fatal("timed out waiting for batchFire to reach InsertOperationV2")
-	}
-
-	// Now call Shutdown concurrently — it must NOT return until we release the
-	// fire goroutine, because fireWG.Wait() must block.
-	shutdownDone := make(chan error, 1)
-	go func() {
-		shutdownDone <- r.Shutdown(context.Background())
-	}()
-
-	// Give Shutdown a moment to reach fireWG.Wait() (it must be blocked there,
-	// not returned yet).
-	select {
-	case err := <-shutdownDone:
-		t.Fatalf("Shutdown returned before fire goroutine finished (err=%v) — fireWG not blocking", err)
-	case <-time.After(100 * time.Millisecond):
-		// Good: Shutdown is still blocked waiting for the in-flight fire.
-	}
-
-	// Release the fire goroutine.
-	close(insertUnblock)
-
-	// Shutdown must now complete within a reasonable timeout.
-	select {
-	case err := <-shutdownDone:
-		if err != nil {
-			t.Errorf("Shutdown returned error: %v", err)
+		once := sync.Once{}
+		store.insertHook = func() {
+			// Signal only on the first call (the batched dispatch).
+			once.Do(func() {
+				close(insertReady)
+				<-insertUnblock // block until the test releases us
+			})
 		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("Shutdown did not return after fire goroutine was released")
-	}
 
-	// Simulate DB close. Any InsertOperationV2 call after this point indicates
-	// a use-after-close bug.
-	store.closed.Store(true)
+		r := newBatchRegistry(store)
 
-	// Verify the insert that happened before close is recorded.
-	entries, _ := store.ListBatchBucket(defID)
-	// After a successful dispatch the journal is cleared.
-	_ = entries // may be empty (cleared) or non-empty (error path) — not the focus here
+		const defID = "test.batch-shutdown-race"
+		// Very short window so the timer fires quickly.
+		def := batchableDef(defID, 10*time.Millisecond, 500*time.Millisecond)
+		if err := r.RegisterOp(def); err != nil {
+			t.Fatalf("RegisterOp: %v", err)
+		}
 
-	// Sleep briefly to give any hypothetical late timer a chance to fire and
-	// call InsertOperationV2 (which would now return an error and set a detectable
-	// state). The real assertion is that no t.Error was triggered by the hook.
-	time.Sleep(50 * time.Millisecond)
+		ctx := context.Background()
+		r.Start(ctx)
+		t.Cleanup(func() { shutdownInBubble(r) })
+
+		// Enqueue one subject to arm the timer.
+		if _, err := r.EnqueueOp(ctx, defID, paramsForBook("shutdown-race-book")); err != nil {
+			t.Fatalf("EnqueueOp: %v", err)
+		}
+
+		// Wait until the fire goroutine is inside InsertOperationV2 (blocked by hook).
+		select {
+		case <-insertReady:
+		case <-time.After(3 * time.Second):
+			t.Fatal("timed out waiting for batchFire to reach InsertOperationV2")
+		}
+
+		// Now call Shutdown concurrently — it must NOT return until we release the
+		// fire goroutine, because fireWG.Wait() must block.
+		shutdownDone := make(chan error, 1)
+		go func() {
+			shutdownDone <- r.Shutdown(context.Background())
+		}()
+
+		// Give Shutdown a moment to reach fireWG.Wait() (it must be blocked there,
+		// not returned yet).
+		select {
+		case err := <-shutdownDone:
+			t.Fatalf("Shutdown returned before fire goroutine finished (err=%v) — fireWG not blocking", err)
+		case <-time.After(100 * time.Millisecond):
+			// Good: Shutdown is still blocked waiting for the in-flight fire.
+		}
+
+		// Release the fire goroutine.
+		close(insertUnblock)
+
+		// Shutdown must now complete within a reasonable timeout.
+		select {
+		case err := <-shutdownDone:
+			if err != nil {
+				t.Errorf("Shutdown returned error: %v", err)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatal("Shutdown did not return after fire goroutine was released")
+		}
+
+		// Simulate DB close. Any InsertOperationV2 call after this point indicates
+		// a use-after-close bug.
+		store.closed.Store(true)
+
+		// Verify the insert that happened before close is recorded.
+		entries, _ := store.ListBatchBucket(defID)
+		// After a successful dispatch the journal is cleared.
+		_ = entries // may be empty (cleared) or non-empty (error path) — not the focus here
+
+		// Sleep briefly to give any hypothetical late timer a chance to fire and
+		// call InsertOperationV2 (which would now return an error and set a detectable
+		// state). The real assertion is that no t.Error was triggered by the hook.
+		time.Sleep(50 * time.Millisecond)
+	})
 }

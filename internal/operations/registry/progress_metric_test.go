@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	dto "github.com/prometheus/client_model/go"
@@ -84,102 +85,108 @@ func b2waitGaugeAbsent(t *testing.T, g prometheus.Gatherer, name, opID string, t
 // audiobook_organizer_op_items_processed/_total, and once the op reaches a
 // terminal state ("completed") both series are gone.
 func TestProgressMetric_SetOnUpdateAndClearedOnTerminal(t *testing.T) {
-	reg := metricstest.Registry(t)
+	synctest.Test(t, func(t *testing.T) {
+		reg := metricstest.Registry(t)
 
-	store := newFakeStore()
-	bus := &t06TermBus{}
-	r := registry.New(store, slog.Default(), 1, bus)
+		store := newFakeStore()
+		bus := &t06TermBus{}
+		r := registry.New(store, slog.Default(), 1, bus)
 
-	release := make(chan struct{})
-	reported := make(chan struct{})
+		release := make(chan struct{})
+		reported := make(chan struct{})
 
-	def := makeValidDef("test.progress-metric-lifecycle")
-	def.Run = func(_ context.Context, _ json.RawMessage, rep registry.Reporter) error {
-		if err := rep.UpdateProgress(3, 10, "a third of the way"); err != nil {
-			return err
+		def := makeValidDef("test.progress-metric-lifecycle")
+		def.Run = func(_ context.Context, _ json.RawMessage, rep registry.Reporter) error {
+			if err := rep.UpdateProgress(3, 10, "a third of the way"); err != nil {
+				return err
+			}
+			close(reported)
+			<-release // hold the op "running" until the test has observed the gauge
+			return nil
 		}
-		close(reported)
-		<-release // hold the op "running" until the test has observed the gauge
-		return nil
-	}
-	if err := r.RegisterOp(def); err != nil {
-		t.Fatalf("RegisterOp: %v", err)
-	}
-	r.Start(context.Background())
+		if err := r.RegisterOp(def); err != nil {
+			t.Fatalf("RegisterOp: %v", err)
+		}
+		r.Start(context.Background())
+		t.Cleanup(func() { shutdownInBubble(r) })
 
-	opID, err := r.EnqueueOp(context.Background(), "test.progress-metric-lifecycle", nil)
-	if err != nil {
-		t.Fatalf("EnqueueOp: %v", err)
-	}
+		opID, err := r.EnqueueOp(context.Background(), "test.progress-metric-lifecycle", nil)
+		if err != nil {
+			t.Fatalf("EnqueueOp: %v", err)
+		}
 
-	select {
-	case <-reported:
-	case <-time.After(5 * time.Second):
-		t.Fatal("op never reported progress")
-	}
+		select {
+		case <-reported:
+		case <-time.After(5 * time.Second):
+			t.Fatal("op never reported progress")
+		}
 
-	if got, found := b2gaugeValue(t, reg, "audiobook_organizer_op_items_processed", opID); !found || got != 3 {
-		t.Fatalf("op_items_processed{op_id=%q} = %v, found=%v; want 3, true", opID, got, found)
-	}
-	if got, found := b2gaugeValue(t, reg, "audiobook_organizer_op_items_total", opID); !found || got != 10 {
-		t.Fatalf("op_items_total{op_id=%q} = %v, found=%v; want 10, true", opID, got, found)
-	}
+		if got, found := b2gaugeValue(t, reg, "audiobook_organizer_op_items_processed", opID); !found || got != 3 {
+			t.Fatalf("op_items_processed{op_id=%q} = %v, found=%v; want 3, true", opID, got, found)
+		}
+		if got, found := b2gaugeValue(t, reg, "audiobook_organizer_op_items_total", opID); !found || got != 10 {
+			t.Fatalf("op_items_total{op_id=%q} = %v, found=%v; want 10, true", opID, got, found)
+		}
 
-	close(release)
-	awaitStatus(t, store, opID, "completed", 5*time.Second)
-	bus.waitTerminal(t, opID, 5*time.Second)
+		close(release)
+		awaitStatus(t, store, opID, "completed", 5*time.Second)
+		bus.waitTerminal(t, opID, 5*time.Second)
 
-	b2waitGaugeAbsent(t, reg, "audiobook_organizer_op_items_processed", opID, 2*time.Second)
-	b2waitGaugeAbsent(t, reg, "audiobook_organizer_op_items_total", opID, 2*time.Second)
+		b2waitGaugeAbsent(t, reg, "audiobook_organizer_op_items_processed", opID, 2*time.Second)
+		b2waitGaugeAbsent(t, reg, "audiobook_organizer_op_items_total", opID, 2*time.Second)
+	})
 }
 
 // TestProgressMetric_ClearedOnCancel proves the cleanup path also fires on a
 // cancel-while-running terminal transition, not just normal completion.
 func TestProgressMetric_ClearedOnCancel(t *testing.T) {
-	reg := metricstest.Registry(t)
+	synctest.Test(t, func(t *testing.T) {
+		reg := metricstest.Registry(t)
 
-	store := newFakeStore()
-	bus := &t06TermBus{}
-	r := registry.New(store, slog.Default(), 1, bus)
+		store := newFakeStore()
+		bus := &t06TermBus{}
+		r := registry.New(store, slog.Default(), 1, bus)
 
-	started := make(chan struct{})
+		started := make(chan struct{})
 
-	def := makeValidDef("test.progress-metric-cancel")
-	def.Run = func(runCtx context.Context, _ json.RawMessage, rep registry.Reporter) error {
-		if err := rep.UpdateProgress(1, 0, "started"); err != nil {
-			return err
+		def := makeValidDef("test.progress-metric-cancel")
+		def.Run = func(runCtx context.Context, _ json.RawMessage, rep registry.Reporter) error {
+			if err := rep.UpdateProgress(1, 0, "started"); err != nil {
+				return err
+			}
+			close(started)
+			<-runCtx.Done() // honor cancellation promptly (not abandoned)
+			return runCtx.Err()
 		}
-		close(started)
-		<-runCtx.Done() // honor cancellation promptly (not abandoned)
-		return runCtx.Err()
-	}
-	if err := r.RegisterOp(def); err != nil {
-		t.Fatalf("RegisterOp: %v", err)
-	}
-	r.Start(context.Background())
+		if err := r.RegisterOp(def); err != nil {
+			t.Fatalf("RegisterOp: %v", err)
+		}
+		r.Start(context.Background())
+		t.Cleanup(func() { shutdownInBubble(r) })
 
-	opID, err := r.EnqueueOp(context.Background(), "test.progress-metric-cancel", nil)
-	if err != nil {
-		t.Fatalf("EnqueueOp: %v", err)
-	}
+		opID, err := r.EnqueueOp(context.Background(), "test.progress-metric-cancel", nil)
+		if err != nil {
+			t.Fatalf("EnqueueOp: %v", err)
+		}
 
-	select {
-	case <-started:
-	case <-time.After(5 * time.Second):
-		t.Fatal("op did not start")
-	}
+		select {
+		case <-started:
+		case <-time.After(5 * time.Second):
+			t.Fatal("op did not start")
+		}
 
-	if _, found := b2gaugeValue(t, reg, "audiobook_organizer_op_items_processed", opID); !found {
-		t.Fatalf("op_items_processed{op_id=%q} not set before cancel", opID)
-	}
+		if _, found := b2gaugeValue(t, reg, "audiobook_organizer_op_items_processed", opID); !found {
+			t.Fatalf("op_items_processed{op_id=%q} not set before cancel", opID)
+		}
 
-	if err := r.Cancel(opID); err != nil {
-		t.Fatalf("Cancel: %v", err)
-	}
+		if err := r.Cancel(opID); err != nil {
+			t.Fatalf("Cancel: %v", err)
+		}
 
-	awaitStatus(t, store, opID, "canceled", 5*time.Second)
-	bus.waitTerminal(t, opID, 5*time.Second)
+		awaitStatus(t, store, opID, "canceled", 5*time.Second)
+		bus.waitTerminal(t, opID, 5*time.Second)
 
-	b2waitGaugeAbsent(t, reg, "audiobook_organizer_op_items_processed", opID, 2*time.Second)
-	b2waitGaugeAbsent(t, reg, "audiobook_organizer_op_items_total", opID, 2*time.Second)
+		b2waitGaugeAbsent(t, reg, "audiobook_organizer_op_items_processed", opID, 2*time.Second)
+		b2waitGaugeAbsent(t, reg, "audiobook_organizer_op_items_total", opID, 2*time.Second)
+	})
 }

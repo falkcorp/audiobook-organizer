@@ -9,6 +9,7 @@ import (
 	"errors"
 	"log/slog"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
@@ -17,73 +18,82 @@ import (
 
 // TestWorker_SuccessfulRunSetsCompleted verifies the happy path.
 func TestWorker_SuccessfulRunSetsCompleted(t *testing.T) {
-	ctx := t.Context()
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
 
-	store := newFakeStore()
-	r := registry.New(store, slog.Default(), 1, nil)
+		store := newFakeStore()
+		r := registry.New(store, slog.Default(), 1, nil)
 
-	def := makeValidDef("test.w-success")
-	def.Run = func(_ context.Context, _ json.RawMessage, _ registry.Reporter) error {
-		return nil
-	}
-	_ = r.RegisterOp(def)
-	r.Start(ctx)
+		def := makeValidDef("test.w-success")
+		def.Run = func(_ context.Context, _ json.RawMessage, _ registry.Reporter) error {
+			return nil
+		}
+		_ = r.RegisterOp(def)
+		r.Start(ctx)
+		t.Cleanup(func() { shutdownInBubble(r) })
 
-	opID, _ := r.EnqueueOp(ctx, "test.w-success", nil)
-	awaitStatus(t, store, opID, "completed", 5*time.Second)
+		opID, _ := r.EnqueueOp(ctx, "test.w-success", nil)
+		awaitStatus(t, store, opID, "completed", 5*time.Second)
+	})
 }
 
 // TestWorker_RunReturningErrorSetsFailed verifies error path.
 func TestWorker_RunReturningErrorSetsFailed(t *testing.T) {
-	ctx := t.Context()
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
 
-	store := newFakeStore()
-	r := registry.New(store, slog.Default(), 1, nil)
+		store := newFakeStore()
+		r := registry.New(store, slog.Default(), 1, nil)
 
-	def := makeValidDef("test.w-fail")
-	def.Run = func(_ context.Context, _ json.RawMessage, _ registry.Reporter) error {
-		return errors.New("intentional error")
-	}
-	_ = r.RegisterOp(def)
-	r.Start(ctx)
+		def := makeValidDef("test.w-fail")
+		def.Run = func(_ context.Context, _ json.RawMessage, _ registry.Reporter) error {
+			return errors.New("intentional error")
+		}
+		_ = r.RegisterOp(def)
+		r.Start(ctx)
+		t.Cleanup(func() { shutdownInBubble(r) })
 
-	opID, _ := r.EnqueueOp(ctx, "test.w-fail", nil)
-	awaitStatus(t, store, opID, "failed", 5*time.Second)
+		opID, _ := r.EnqueueOp(ctx, "test.w-fail", nil)
+		awaitStatus(t, store, opID, "failed", 5*time.Second)
 
-	row, _ := store.GetOperationV2(opID)
-	if row == nil {
-		t.Fatal("op row not found")
-	}
-	if row.ErrorMessage == nil || *row.ErrorMessage == "" {
-		t.Error("expected non-empty error_message on failed op")
-	}
+		row, _ := store.GetOperationV2(opID)
+		if row == nil {
+			t.Fatal("op row not found")
+		}
+		if row.ErrorMessage == nil || *row.ErrorMessage == "" {
+			t.Error("expected non-empty error_message on failed op")
+		}
+	})
 }
 
 // TestWorker_PanicSetsFailed verifies that a panicking Run is caught and
 // the op is marked as failed.
 func TestWorker_PanicSetsFailed(t *testing.T) {
-	ctx := t.Context()
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
 
-	store := newFakeStore()
-	r := registry.New(store, slog.Default(), 1, nil)
+		store := newFakeStore()
+		r := registry.New(store, slog.Default(), 1, nil)
 
-	def := makeValidDef("test.w-panic")
-	def.Run = func(_ context.Context, _ json.RawMessage, _ registry.Reporter) error {
-		panic("intentional panic")
-	}
-	_ = r.RegisterOp(def)
-	r.Start(ctx)
+		def := makeValidDef("test.w-panic")
+		def.Run = func(_ context.Context, _ json.RawMessage, _ registry.Reporter) error {
+			panic("intentional panic")
+		}
+		_ = r.RegisterOp(def)
+		r.Start(ctx)
+		t.Cleanup(func() { shutdownInBubble(r) })
 
-	opID, _ := r.EnqueueOp(ctx, "test.w-panic", nil)
-	awaitStatus(t, store, opID, "failed", 5*time.Second)
+		opID, _ := r.EnqueueOp(ctx, "test.w-panic", nil)
+		awaitStatus(t, store, opID, "failed", 5*time.Second)
 
-	row, _ := store.GetOperationV2(opID)
-	if row == nil {
-		t.Fatal("op row not found")
-	}
-	if row.ErrorMessage == nil {
-		t.Error("expected error_message on panicked op")
-	}
+		row, _ := store.GetOperationV2(opID)
+		if row == nil {
+			t.Fatal("op row not found")
+		}
+		if row.ErrorMessage == nil {
+			t.Error("expected error_message on panicked op")
+		}
+	})
 }
 
 // --- Property test ---

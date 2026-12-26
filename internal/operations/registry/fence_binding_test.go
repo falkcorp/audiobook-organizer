@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opswriter"
@@ -38,46 +39,49 @@ func TestFence_ExecuteRunBindsTheFenceToTheRunContext(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			store := newFakeStore()
-			r := registry.New(store, slog.Default(), 2, nil)
+			synctest.Test(t, func(t *testing.T) {
+				store := newFakeStore()
+				r := registry.New(store, slog.Default(), 2, nil)
 
-			type probe struct{ bound, hasFence bool }
-			got := make(chan probe, 1)
-			def := makeValidDef("test.fence.binding")
-			def.Timeout = tc.timeout
-			def.Run = func(ctx context.Context, _ json.RawMessage, _ registry.Reporter) error {
-				f := opswriter.FenceFromContext(ctx)
-				got <- probe{
-					bound:    f.BoundToForTest(ctx.Done()),
-					hasFence: f.Epoch() != 0,
+				type probe struct{ bound, hasFence bool }
+				got := make(chan probe, 1)
+				def := makeValidDef("test.fence.binding")
+				def.Timeout = tc.timeout
+				def.Run = func(ctx context.Context, _ json.RawMessage, _ registry.Reporter) error {
+					f := opswriter.FenceFromContext(ctx)
+					got <- probe{
+						bound:    f.BoundToForTest(ctx.Done()),
+						hasFence: f.Epoch() != 0,
+					}
+					if tc.timeout > 0 {
+						<-ctx.Done() // run into the def timeout
+					}
+					return nil
 				}
-				if tc.timeout > 0 {
-					<-ctx.Done() // run into the def timeout
+				if err := r.RegisterOp(def); err != nil {
+					t.Fatal(err)
 				}
-				return nil
-			}
-			if err := r.RegisterOp(def); err != nil {
-				t.Fatal(err)
-			}
-			r.Start(t.Context())
+				r.Start(t.Context())
+				t.Cleanup(func() { shutdownInBubble(r) })
 
-			id, err := r.EnqueueOp(t.Context(), def.ID, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			select {
-			case p := <-got:
-				if !p.hasFence {
-					t.Fatal("the run context carries no fence")
+				id, err := r.EnqueueOp(t.Context(), def.ID, nil)
+				if err != nil {
+					t.Fatal(err)
 				}
-				if !p.bound {
-					t.Fatal("the run's fence is not bound to the run context's Done channel: " +
-						"a timeout or parent cancel would not fence the run until executeRun's revoke")
+				select {
+				case p := <-got:
+					if !p.hasFence {
+						t.Fatal("the run context carries no fence")
+					}
+					if !p.bound {
+						t.Fatal("the run's fence is not bound to the run context's Done channel: " +
+							"a timeout or parent cancel would not fence the run until executeRun's revoke")
+					}
+				case <-time.After(5 * time.Second):
+					t.Fatal("the run never started")
 				}
-			case <-time.After(5 * time.Second):
-				t.Fatal("the run never started")
-			}
-			awaitTerminal(t, store, id)
+				awaitTerminal(t, store, id)
+			})
 		})
 	}
 }

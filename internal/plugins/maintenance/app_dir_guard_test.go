@@ -42,6 +42,9 @@ func withPluginAppDirs(t *testing.T, root string, enabled bool) {
 		config.SetForTest(func(c *config.Config) { c.BackupDir = cowV1 })
 		cowV2 := filepath.Join(root, "openlibrary-dumps")
 		config.SetForTest(func(c *config.Config) { c.OpenLibraryDumpDir = cowV2 })
+		got := appdirs.Current()
+		require.Equal(t, cowV1, got.BackupDir, "the backup dir the walkers will read")
+		require.Equal(t, cowV2, got.OpenLibraryDumpDir, "the dump dir the walkers will read")
 	} else {
 		// Zero EVERY field appdirs.FromConfig reads, not just these two.
 		// backup.ResolveDir SYNTHESIZES "backups" when BackupDir is unset and
@@ -64,6 +67,23 @@ func withPluginAppDirs(t *testing.T, root string, enabled bool) {
 			c.BackupDir, c.OpenLibraryDumpDir = prevBackup, prevDump
 			c.DatabasePath, c.PlaylistDir = prevDB, prevPlaylist
 		})
+	})
+	requireAppDirsStable(t)
+}
+
+// requireAppDirsStable records what the walkers will read from appdirs.Current()
+// and fails the test if it reads differently when the test ends. These guard
+// tests have failed once under heavy load with app-dir files walked, cause
+// unknown; this separates "something else rewrote the global config during the
+// test" from "the walk itself was wrong". Call it after registering the config
+// restore: cleanups run last-in first-out, so the check sees the test's values.
+func requireAppDirsStable(t *testing.T) {
+	t.Helper()
+	want := appdirs.Current()
+	t.Cleanup(func() {
+		if got := appdirs.Current(); got != want {
+			t.Errorf("global config changed during an app-dir guard test: appdirs.Current() = %+v, was %+v", got, want)
+		}
 	})
 }
 

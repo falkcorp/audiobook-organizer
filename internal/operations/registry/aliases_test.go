@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/metrics/metricstest"
@@ -166,91 +167,97 @@ func TestAliases_EnqueueDedupesAgainstRowStoredUnderFormerID(t *testing.T) {
 // across the deploy that renamed it is persisted under the OLD ID. Resume must
 // still find the def and run it.
 func TestAliases_ResumeRestartsRowStoredUnderFormerID(t *testing.T) {
-	store := newFakeStore()
-	r := registry.NewWithOptions(store, slog.Default(), 2, registry.Options{
-		WatchdogInterval: 30 * time.Second,
-	})
-	ran := make(chan string, 1)
-	def := renamedDef("test.resume-renamed", "old.resume")
-	def.ResumePolicy = registry.ResumeRestart
-	def.Run = func(ctx context.Context, _ json.RawMessage, _ registry.Reporter) error {
+	synctest.Test(t, func(t *testing.T) {
+		store := newFakeStore()
+		r := registry.NewWithOptions(store, slog.Default(), 2, registry.Options{
+			WatchdogInterval: 30 * time.Second,
+		})
+		ran := make(chan string, 1)
+		def := renamedDef("test.resume-renamed", "old.resume")
+		def.ResumePolicy = registry.ResumeRestart
+		def.Run = func(ctx context.Context, _ json.RawMessage, _ registry.Reporter) error {
+			select {
+			case ran <- "ran":
+			default:
+			}
+			return nil
+		}
+		if err := r.RegisterOp(def); err != nil {
+			t.Fatalf("RegisterOp: %v", err)
+		}
+		before := deprecatedUses(t, "old.resume", "stored_row")
+
+		opID := insertRunningOp(store, "old.resume", "test", 1)
+		r.Start(t.Context())
+		t.Cleanup(func() { shutdownInBubble(r) })
+
 		select {
-		case ran <- "ran":
-		default:
+		case <-ran:
+		case <-time.After(5 * time.Second):
+			row, _ := store.GetOperationV2(opID)
+			status := "<missing>"
+			if row != nil {
+				status = row.Status
+			}
+			t.Fatalf("op stored under its former ID was not resumed within 5s (status=%s)", status)
 		}
-		return nil
-	}
-	if err := r.RegisterOp(def); err != nil {
-		t.Fatalf("RegisterOp: %v", err)
-	}
-	before := deprecatedUses(t, "old.resume", "stored_row")
-
-	opID := insertRunningOp(store, "old.resume", "test", 1)
-	r.Start(t.Context())
-
-	select {
-	case <-ran:
-	case <-time.After(5 * time.Second):
+		if got := deprecatedUses(t, "old.resume", "stored_row") - before; got < 1 {
+			t.Fatalf("resume of a former-ID row did not count toward the deprecation metric")
+		}
+		// The row itself is history: resume does not rewrite its def_id.
 		row, _ := store.GetOperationV2(opID)
-		status := "<missing>"
-		if row != nil {
-			status = row.Status
+		if row == nil || row.DefID != "old.resume" {
+			t.Fatalf("resumed row's stored def_id changed: %+v", row)
 		}
-		t.Fatalf("op stored under its former ID was not resumed within 5s (status=%s)", status)
-	}
-	if got := deprecatedUses(t, "old.resume", "stored_row") - before; got < 1 {
-		t.Fatalf("resume of a former-ID row did not count toward the deprecation metric")
-	}
-	// The row itself is history: resume does not rewrite its def_id.
-	row, _ := store.GetOperationV2(opID)
-	if row == nil || row.DefID != "old.resume" {
-		t.Fatalf("resumed row's stored def_id changed: %+v", row)
-	}
+	})
 }
 
 // ResumeRequeue replaces the interrupted row with a NEW one; the replacement is
 // written under the canonical ID.
 func TestAliases_ResumeRequeueWritesReplacementUnderCanonicalID(t *testing.T) {
-	store := newFakeStore()
-	r := registry.NewWithOptions(store, slog.Default(), 2, registry.Options{
-		WatchdogInterval: 30 * time.Second,
-	})
-	ran := make(chan struct{}, 1)
-	def := renamedDef("test.requeue-renamed", "old.requeue")
-	def.ResumePolicy = registry.ResumeRequeue
-	def.Run = func(context.Context, json.RawMessage, registry.Reporter) error {
-		select {
-		case ran <- struct{}{}:
-		default:
+	synctest.Test(t, func(t *testing.T) {
+		store := newFakeStore()
+		r := registry.NewWithOptions(store, slog.Default(), 2, registry.Options{
+			WatchdogInterval: 30 * time.Second,
+		})
+		ran := make(chan struct{}, 1)
+		def := renamedDef("test.requeue-renamed", "old.requeue")
+		def.ResumePolicy = registry.ResumeRequeue
+		def.Run = func(context.Context, json.RawMessage, registry.Reporter) error {
+			select {
+			case ran <- struct{}{}:
+			default:
+			}
+			return nil
 		}
-		return nil
-	}
-	if err := r.RegisterOp(def); err != nil {
-		t.Fatalf("RegisterOp: %v", err)
-	}
-	orig := insertRunningOp(store, "old.requeue", "test", 1)
-	r.Start(t.Context())
+		if err := r.RegisterOp(def); err != nil {
+			t.Fatalf("RegisterOp: %v", err)
+		}
+		orig := insertRunningOp(store, "old.requeue", "test", 1)
+		r.Start(t.Context())
+		t.Cleanup(func() { shutdownInBubble(r) })
 
-	select {
-	case <-ran:
-	case <-time.After(5 * time.Second):
-		t.Fatal("requeued replacement did not run within 5s")
-	}
-	store.mu.Lock()
-	defer store.mu.Unlock()
-	var replacements int
-	for id, row := range store.ops {
-		if id == orig {
-			continue
+		select {
+		case <-ran:
+		case <-time.After(5 * time.Second):
+			t.Fatal("requeued replacement did not run within 5s")
 		}
-		if row.DefID != "test.requeue-renamed" {
-			t.Errorf("replacement row %s has DefID %q, want the canonical test.requeue-renamed", id, row.DefID)
+		store.mu.Lock()
+		defer store.mu.Unlock()
+		var replacements int
+		for id, row := range store.ops {
+			if id == orig {
+				continue
+			}
+			if row.DefID != "test.requeue-renamed" {
+				t.Errorf("replacement row %s has DefID %q, want the canonical test.requeue-renamed", id, row.DefID)
+			}
+			replacements++
 		}
-		replacements++
-	}
-	if replacements != 1 {
-		t.Fatalf("found %d replacement rows, want 1", replacements)
-	}
+		if replacements != 1 {
+			t.Fatalf("found %d replacement rows, want 1", replacements)
+		}
+	})
 }
 
 // No alias may shadow a real ID, in either registration order, and no alias

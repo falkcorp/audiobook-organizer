@@ -26,6 +26,7 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
@@ -150,32 +151,35 @@ func TestLivenessMode_String(t *testing.T) {
 // not break dispatch. The validator runs on a path every op takes, so a mistake
 // here would disable the registry rather than tighten it.
 func TestRegisteredOpStillRuns(t *testing.T) {
-	ctx := t.Context()
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
 
-	r, store := newTestRegistry(t)
-	ran := make(chan struct{})
+		r, store := newTestRegistry(t)
+		ran := make(chan struct{})
 
-	def := makeValidDef("test.liveness-e2e")
-	def.Liveness = registry.LivenessManual
-	def.Run = func(_ context.Context, _ json.RawMessage, rep registry.Reporter) error {
-		_ = rep.UpdateProgress(1, 1, "done")
-		close(ran)
-		return nil
-	}
-	if err := r.RegisterOp(def); err != nil {
-		t.Fatalf("RegisterOp: %v", err)
-	}
-	r.Start(ctx)
+		def := makeValidDef("test.liveness-e2e")
+		def.Liveness = registry.LivenessManual
+		def.Run = func(_ context.Context, _ json.RawMessage, rep registry.Reporter) error {
+			_ = rep.UpdateProgress(1, 1, "done")
+			close(ran)
+			return nil
+		}
+		if err := r.RegisterOp(def); err != nil {
+			t.Fatalf("RegisterOp: %v", err)
+		}
+		r.Start(ctx)
+		t.Cleanup(func() { shutdownInBubble(r) })
 
-	opID, err := r.EnqueueOp(ctx, "test.liveness-e2e", nil)
-	if err != nil {
-		t.Fatalf("EnqueueOp: %v", err)
-	}
-	select {
-	case <-ran:
-	case <-time.After(5 * time.Second):
-		t.Fatal("declared op never ran")
-	}
-	awaitStatus(t, store, opID, "completed", 5*time.Second)
-	_ = slog.Default()
+		opID, err := r.EnqueueOp(ctx, "test.liveness-e2e", nil)
+		if err != nil {
+			t.Fatalf("EnqueueOp: %v", err)
+		}
+		select {
+		case <-ran:
+		case <-time.After(5 * time.Second):
+			t.Fatal("declared op never ran")
+		}
+		awaitStatus(t, store, opID, "completed", 5*time.Second)
+		_ = slog.Default()
+	})
 }

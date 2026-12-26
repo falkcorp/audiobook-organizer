@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
@@ -44,36 +45,39 @@ func awaitStart(t *testing.T, starts <-chan struct{}, what string) {
 // code: a scan re-queued after a stand-down (the resumed run) is found and
 // parked by the next acquire, just like a fresh one.
 func TestScanStandDown_ResumedScanParksOnSecondAcquire(t *testing.T) {
-	ctx := t.Context()
-	store := newFakeStore()
-	r := registry.New(store, slog.Default(), 4, nil)
-	starts := make(chan struct{}, 8)
-	if err := r.RegisterOp(countingScanDef(starts)); err != nil {
-		t.Fatalf("RegisterOp: %v", err)
-	}
-	r.Start(ctx)
-	scanID, err := r.EnqueueOp(ctx, testScanDefID, nil)
-	if err != nil {
-		t.Fatalf("EnqueueOp: %v", err)
-	}
-	awaitStart(t, starts, "first scan run")
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		store := newFakeStore()
+		r := registry.New(store, slog.Default(), 4, nil)
+		starts := make(chan struct{}, 8)
+		if err := r.RegisterOp(countingScanDef(starts)); err != nil {
+			t.Fatalf("RegisterOp: %v", err)
+		}
+		r.Start(ctx)
+		t.Cleanup(func() { shutdownInBubble(r) })
+		scanID, err := r.EnqueueOp(ctx, testScanDefID, nil)
+		if err != nil {
+			t.Fatalf("EnqueueOp: %v", err)
+		}
+		awaitStart(t, starts, "first scan run")
 
-	release1, err := r.AcquireScanStandDown(ctx, "holder-1", "apply")
-	if err != nil {
-		t.Fatalf("first acquire: %v", err)
-	}
-	awaitStatus(t, store, scanID, "interrupted_quiesced", 3*time.Second)
-	release1()
-	awaitStart(t, starts, "resumed scan run")
+		release1, err := r.AcquireScanStandDown(ctx, "holder-1", "apply")
+		if err != nil {
+			t.Fatalf("first acquire: %v", err)
+		}
+		awaitStatus(t, store, scanID, "interrupted_quiesced", 3*time.Second)
+		release1()
+		awaitStart(t, starts, "resumed scan run")
 
-	actx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	release2, err := r.AcquireScanStandDown(actx, "holder-2", "apply")
-	if err != nil {
-		t.Fatalf("second acquire did not park the resumed scan: %v", err)
-	}
-	awaitStatus(t, store, scanID, "interrupted_quiesced", 3*time.Second)
-	release2()
+		actx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		release2, err := r.AcquireScanStandDown(actx, "holder-2", "apply")
+		if err != nil {
+			t.Fatalf("second acquire did not park the resumed scan: %v", err)
+		}
+		awaitStatus(t, store, scanID, "interrupted_quiesced", 3*time.Second)
+		release2()
+	})
 }
 
 type fakeGate struct {

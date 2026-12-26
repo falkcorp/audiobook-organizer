@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -155,75 +156,79 @@ func waitForOtel(t *testing.T, what string, cond func() bool) {
 }
 
 func TestOpsMetrics_RunToCompletion(t *testing.T) {
-	g := newOtelRig(t)
-	const id = "test.otel-complete"
-	inRun, release := make(chan struct{}), make(chan struct{})
-	def := makeValidDef(id)
-	def.Run = func(_ context.Context, _ json.RawMessage, rep registry.Reporter) error {
-		_ = rep.UpdateProgress(10, 40, "")
-		close(inRun)
-		<-release
-		return nil
-	}
-	if err := g.reg.RegisterOp(def); err != nil {
-		t.Fatal(err)
-	}
-	g.reg.Start(t.Context())
-	t.Cleanup(func() { _ = g.reg.Shutdown(context.Background()) })
+	synctest.Test(t, func(t *testing.T) {
+		g := newOtelRig(t)
+		const id = "test.otel-complete"
+		inRun, release := make(chan struct{}), make(chan struct{})
+		def := makeValidDef(id)
+		def.Run = func(_ context.Context, _ json.RawMessage, rep registry.Reporter) error {
+			_ = rep.UpdateProgress(10, 40, "")
+			close(inRun)
+			<-release
+			return nil
+		}
+		if err := g.reg.RegisterOp(def); err != nil {
+			t.Fatal(err)
+		}
+		g.reg.Start(t.Context())
+		t.Cleanup(func() { _ = g.reg.Shutdown(context.Background()) })
 
-	opID, err := g.reg.EnqueueOp(t.Context(), id, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	<-inRun
-	if got := g.inflight(t, id); got != 1 {
-		t.Errorf("ops.inflight during the run = %d, want 1", got)
-	}
-	if got := g.counterValue(t, "audiobook_organizer.ops.runs", id, "started"); got != 1 {
-		t.Errorf("runs{started} = %d, want 1", got)
-	}
-	close(release)
-	awaitStatus(t, g.store, opID, "completed", 5*time.Second)
-	waitForOtel(t, "runs{completed}", func() bool {
-		return g.counterValue(t, "audiobook_organizer.ops.runs", id, "completed") == 1
+		opID, err := g.reg.EnqueueOp(t.Context(), id, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		<-inRun
+		if got := g.inflight(t, id); got != 1 {
+			t.Errorf("ops.inflight during the run = %d, want 1", got)
+		}
+		if got := g.counterValue(t, "audiobook_organizer.ops.runs", id, "started"); got != 1 {
+			t.Errorf("runs{started} = %d, want 1", got)
+		}
+		close(release)
+		awaitStatus(t, g.store, opID, "completed", 5*time.Second)
+		waitForOtel(t, "runs{completed}", func() bool {
+			return g.counterValue(t, "audiobook_organizer.ops.runs", id, "completed") == 1
+		})
+		if got := g.durationCount(t, id, "completed"); got != 1 {
+			t.Errorf("run.duration{completed} observations = %d, want 1", got)
+		}
+		if got := g.counterValue(t, "audiobook_organizer.ops.items", id, "processed"); got != 10 {
+			t.Errorf("items{processed} = %d, want 10", got)
+		}
+		waitForOtel(t, "ops.inflight back to 0", func() bool { return g.inflight(t, id) == 0 })
 	})
-	if got := g.durationCount(t, id, "completed"); got != 1 {
-		t.Errorf("run.duration{completed} observations = %d, want 1", got)
-	}
-	if got := g.counterValue(t, "audiobook_organizer.ops.items", id, "processed"); got != 10 {
-		t.Errorf("items{processed} = %d, want 10", got)
-	}
-	waitForOtel(t, "ops.inflight back to 0", func() bool { return g.inflight(t, id) == 0 })
 }
 
 func TestOpsMetrics_RunToFailure(t *testing.T) {
-	g := newOtelRig(t)
-	const id = "test.otel-failed"
-	def := makeValidDef(id)
-	def.Run = func(context.Context, json.RawMessage, registry.Reporter) error { return errors.New("boom") }
-	if err := g.reg.RegisterOp(def); err != nil {
-		t.Fatal(err)
-	}
-	g.reg.Start(t.Context())
-	t.Cleanup(func() { _ = g.reg.Shutdown(context.Background()) })
+	synctest.Test(t, func(t *testing.T) {
+		g := newOtelRig(t)
+		const id = "test.otel-failed"
+		def := makeValidDef(id)
+		def.Run = func(context.Context, json.RawMessage, registry.Reporter) error { return errors.New("boom") }
+		if err := g.reg.RegisterOp(def); err != nil {
+			t.Fatal(err)
+		}
+		g.reg.Start(t.Context())
+		t.Cleanup(func() { _ = g.reg.Shutdown(context.Background()) })
 
-	opID, err := g.reg.EnqueueOp(t.Context(), id, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	awaitStatus(t, g.store, opID, "failed", 5*time.Second)
-	waitForOtel(t, "runs{failed}", func() bool {
-		return g.counterValue(t, "audiobook_organizer.ops.runs", id, "failed") == 1
+		opID, err := g.reg.EnqueueOp(t.Context(), id, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		awaitStatus(t, g.store, opID, "failed", 5*time.Second)
+		waitForOtel(t, "runs{failed}", func() bool {
+			return g.counterValue(t, "audiobook_organizer.ops.runs", id, "failed") == 1
+		})
+		if got := g.counterValue(t, "audiobook_organizer.ops.runs", id, "started"); got != 1 {
+			t.Errorf("runs{started} = %d, want 1", got)
+		}
+		if got := g.counterValue(t, "audiobook_organizer.ops.runs", id, "completed"); got != 0 {
+			t.Errorf("runs{completed} = %d after a failed run, want 0", got)
+		}
+		if got := g.durationCount(t, id, "failed"); got != 1 {
+			t.Errorf("run.duration{failed} observations = %d, want 1", got)
+		}
 	})
-	if got := g.counterValue(t, "audiobook_organizer.ops.runs", id, "started"); got != 1 {
-		t.Errorf("runs{started} = %d, want 1", got)
-	}
-	if got := g.counterValue(t, "audiobook_organizer.ops.runs", id, "completed"); got != 0 {
-		t.Errorf("runs{completed} = %d after a failed run, want 0", got)
-	}
-	if got := g.durationCount(t, id, "failed"); got != 1 {
-		t.Errorf("run.duration{failed} observations = %d, want 1", got)
-	}
 }
 
 type progressReport struct{ current, total int }
@@ -319,10 +324,12 @@ func TestOpsMetrics_ProgressToItems(t *testing.T) {
 	}
 	for i, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := runProgress(t, fmt.Sprintf("test.otel-items-%d", i), tc.seq, nil)
-			if got != tc.want {
-				t.Errorf("items{processed} = %d, want %d (reports %v)", got, tc.want, tc.seq)
-			}
+			synctest.Test(t, func(t *testing.T) {
+				got := runProgress(t, fmt.Sprintf("test.otel-items-%d", i), tc.seq, nil)
+				if got != tc.want {
+					t.Errorf("items{processed} = %d, want %d (reports %v)", got, tc.want, tc.seq)
+				}
+			})
 		})
 	}
 }
@@ -331,32 +338,36 @@ func TestOpsMetrics_ProgressToItems(t *testing.T) {
 // 500/1000 from an earlier attempt, resumed at its checkpoint, counts only the
 // items this attempt adds.
 func TestOpsMetrics_ResumedAttemptDoesNotRecountCheckpoint(t *testing.T) {
-	got := runProgress(t, "test.otel-items-resume",
-		[]progressReport{{500, 1000}, {510, 1000}, {530, 1000}}, &progressReport{500, 1000})
-	if got != 30 {
-		t.Errorf("items{processed} = %d, want 30 (the checkpointed 500 must not count again)", got)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		got := runProgress(t, "test.otel-items-resume",
+			[]progressReport{{500, 1000}, {510, 1000}, {530, 1000}}, &progressReport{500, 1000})
+		if got != 30 {
+			t.Errorf("items{processed} = %d, want 30 (the checkpointed 500 must not count again)", got)
+		}
+	})
 }
 
 // TestOpsMetrics_AttemptRestartsBelowSeed: progress is not cleared on
 // requeue, so a row can carry 500/1000 into an attempt that starts again from
 // the bottom. Its first report starts a segment, so the rerun is counted.
 func TestOpsMetrics_AttemptRestartsBelowSeed(t *testing.T) {
-	// A manual retry of a ResumeRequeue def reruns from zero; RunItems'
-	// first report is offset+1 (here 1), never a 0 marker. 1..30 adds 29.
-	var fromZero []progressReport
-	for i := 1; i <= 30; i++ {
-		fromZero = append(fromZero, progressReport{i, 1000})
-	}
-	if got := runProgress(t, "test.otel-items-retry-zero", fromZero, &progressReport{500, 1000}); got != 29 {
-		t.Errorf("retry from zero: items{processed} = %d, want 29", got)
-	}
-	// A RunItems resume whose checkpoint (400) trails the flushed progress
-	// (500): items 401..500 are processed again and must count.
-	trailing := []progressReport{{401, 1000}, {450, 1000}, {520, 1000}}
-	if got := runProgress(t, "test.otel-items-trailing-ckpt", trailing, &progressReport{500, 1000}); got != 119 {
-		t.Errorf("trailing checkpoint: items{processed} = %d, want 119", got)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		// A manual retry of a ResumeRequeue def reruns from zero; RunItems'
+		// first report is offset+1 (here 1), never a 0 marker. 1..30 adds 29.
+		var fromZero []progressReport
+		for i := 1; i <= 30; i++ {
+			fromZero = append(fromZero, progressReport{i, 1000})
+		}
+		if got := runProgress(t, "test.otel-items-retry-zero", fromZero, &progressReport{500, 1000}); got != 29 {
+			t.Errorf("retry from zero: items{processed} = %d, want 29", got)
+		}
+		// A RunItems resume whose checkpoint (400) trails the flushed progress
+		// (500): items 401..500 are processed again and must count.
+		trailing := []progressReport{{401, 1000}, {450, 1000}, {520, 1000}}
+		if got := runProgress(t, "test.otel-items-trailing-ckpt", trailing, &progressReport{500, 1000}); got != 119 {
+			t.Errorf("trailing checkpoint: items{processed} = %d, want 119", got)
+		}
+	})
 }
 
 // progressTimeout is the ops.progress_timeout value for defID, and whether a
@@ -385,52 +396,54 @@ func (g *otelRig) progressTimeout(t *testing.T, defID string) (float64, bool) {
 // OpStalledV2 (age > max(timeout, 1800)) stays quiet. A def with no explicit
 // budget reports the watchdog default.
 func TestOpsMetrics_ProgressTimeoutLongBudget(t *testing.T) {
-	var nowNano atomic.Int64
-	nowNano.Store(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).UnixNano())
-	clock := func() time.Time { return time.Unix(0, nowNano.Load()) }
+	synctest.Test(t, func(t *testing.T) {
+		var nowNano atomic.Int64
+		nowNano.Store(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).UnixNano())
+		clock := func() time.Time { return time.Unix(0, nowNano.Load()) }
 
-	g := newOtelRigWith(t, registry.Options{LivenessNow: clock})
-	const id = "test.otel-long-budget"
-	started, release := make(chan struct{}), make(chan struct{})
-	def := makeValidDef(id)
-	def.Liveness = registry.LivenessNone
-	def.ProgressTimeout = 2 * time.Hour
-	def.Run = func(context.Context, json.RawMessage, registry.Reporter) error {
-		close(started)
-		<-release
-		return nil
-	}
-	if err := g.reg.RegisterOp(def); err != nil {
-		t.Fatal(err)
-	}
-	g.reg.Start(t.Context())
-	t.Cleanup(func() { _ = g.reg.Shutdown(context.Background()) })
-	opID, err := g.reg.EnqueueOp(t.Context(), id, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	<-started
-	waitForOtel(t, "attempt start stamped", func() bool {
-		_, ok := g.progressAge(t, id)
-		return ok
-	})
-	nowNano.Add(int64(40 * time.Minute))
-	age, _ := g.progressAge(t, id)
-	budget, ok := g.progressTimeout(t, id)
-	if !ok || budget != 7200 {
-		t.Errorf("progress_timeout = %v (point %v), want 7200", budget, ok)
-	}
-	if age != 2400 {
-		t.Errorf("progress_age 40m into a silent run = %v, want 2400", age)
-	}
-	if age > max(budget, 1800) {
-		t.Errorf("OpStalledV2 inputs would fire: age %v > max(timeout %v, 1800)", age, budget)
-	}
-	close(release)
-	awaitStatus(t, g.store, opID, "completed", 5*time.Second)
-	waitForOtel(t, "progress_timeout back to 0", func() bool {
-		v, ok := g.progressTimeout(t, id)
-		return ok && v == 0
+		g := newOtelRigWith(t, registry.Options{LivenessNow: clock})
+		const id = "test.otel-long-budget"
+		started, release := make(chan struct{}), make(chan struct{})
+		def := makeValidDef(id)
+		def.Liveness = registry.LivenessNone
+		def.ProgressTimeout = 2 * time.Hour
+		def.Run = func(context.Context, json.RawMessage, registry.Reporter) error {
+			close(started)
+			<-release
+			return nil
+		}
+		if err := g.reg.RegisterOp(def); err != nil {
+			t.Fatal(err)
+		}
+		g.reg.Start(t.Context())
+		t.Cleanup(func() { _ = g.reg.Shutdown(context.Background()) })
+		opID, err := g.reg.EnqueueOp(t.Context(), id, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		<-started
+		waitForOtel(t, "attempt start stamped", func() bool {
+			_, ok := g.progressAge(t, id)
+			return ok
+		})
+		nowNano.Add(int64(40 * time.Minute))
+		age, _ := g.progressAge(t, id)
+		budget, ok := g.progressTimeout(t, id)
+		if !ok || budget != 7200 {
+			t.Errorf("progress_timeout = %v (point %v), want 7200", budget, ok)
+		}
+		if age != 2400 {
+			t.Errorf("progress_age 40m into a silent run = %v, want 2400", age)
+		}
+		if age > max(budget, 1800) {
+			t.Errorf("OpStalledV2 inputs would fire: age %v > max(timeout %v, 1800)", age, budget)
+		}
+		close(release)
+		awaitStatus(t, g.store, opID, "completed", 5*time.Second)
+		waitForOtel(t, "progress_timeout back to 0", func() bool {
+			v, ok := g.progressTimeout(t, id)
+			return ok && v == 0
+		})
 	})
 }
 
@@ -440,58 +453,60 @@ func TestOpsMetrics_ProgressTimeoutLongBudget(t *testing.T) {
 // phase that reports a constant current (a database backup, a hash pass
 // pinned at total/total) is alive as long as it keeps reporting.
 func TestOpsMetrics_ProgressAge(t *testing.T) {
-	var nowNano atomic.Int64
-	nowNano.Store(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).UnixNano())
-	clock := func() time.Time { return time.Unix(0, nowNano.Load()) }
-	advance := func(d time.Duration) { nowNano.Add(int64(d)) }
+	synctest.Test(t, func(t *testing.T) {
+		var nowNano atomic.Int64
+		nowNano.Store(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).UnixNano())
+		clock := func() time.Time { return time.Unix(0, nowNano.Load()) }
+		advance := func(d time.Duration) { nowNano.Add(int64(d)) }
 
-	g := newOtelRigWith(t, registry.Options{LivenessNow: clock})
-	const id = "test.otel-age"
-	beat, beaten, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
-	reported := make(chan struct{})
-	def := makeValidDef(id)
-	// Keep the watchdog away from the jumped clock.
-	def.ProgressTimeout = 24 * time.Hour
-	def.Run = func(_ context.Context, _ json.RawMessage, rep registry.Reporter) error {
-		_ = rep.UpdateProgress(5, 10, "")
-		close(reported)
-		<-beat
-		_ = rep.UpdateProgress(5, 10, "still backing up") // heartbeat, same value
-		close(beaten)
-		<-release
-		return nil
-	}
-	if err := g.reg.RegisterOp(def); err != nil {
-		t.Fatal(err)
-	}
-	g.reg.Start(t.Context())
-	t.Cleanup(func() { _ = g.reg.Shutdown(context.Background()) })
-	opID, err := g.reg.EnqueueOp(t.Context(), id, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	<-reported
-	if age, ok := g.progressAge(t, id); !ok || age != 0 {
-		t.Errorf("progress_age right after a report = %v (point %v), want 0", age, ok)
-	}
-	advance(40 * time.Minute)
-	if age, _ := g.progressAge(t, id); age != 2400 {
-		t.Errorf("progress_age 40m after the last report = %v, want 2400", age)
-	}
-	close(beat)
-	<-beaten
-	if age, _ := g.progressAge(t, id); age != 0 {
-		t.Errorf("progress_age after a same-value heartbeat = %v, want 0", age)
-	}
-	advance(10 * time.Minute)
-	if age, _ := g.progressAge(t, id); age != 600 {
-		t.Errorf("progress_age 10m after the heartbeat = %v, want 600", age)
-	}
-	close(release)
-	awaitStatus(t, g.store, opID, "completed", 5*time.Second)
-	waitForOtel(t, "progress_age back to 0", func() bool {
-		age, ok := g.progressAge(t, id)
-		return ok && age == 0
+		g := newOtelRigWith(t, registry.Options{LivenessNow: clock})
+		const id = "test.otel-age"
+		beat, beaten, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
+		reported := make(chan struct{})
+		def := makeValidDef(id)
+		// Keep the watchdog away from the jumped clock.
+		def.ProgressTimeout = 24 * time.Hour
+		def.Run = func(_ context.Context, _ json.RawMessage, rep registry.Reporter) error {
+			_ = rep.UpdateProgress(5, 10, "")
+			close(reported)
+			<-beat
+			_ = rep.UpdateProgress(5, 10, "still backing up") // heartbeat, same value
+			close(beaten)
+			<-release
+			return nil
+		}
+		if err := g.reg.RegisterOp(def); err != nil {
+			t.Fatal(err)
+		}
+		g.reg.Start(t.Context())
+		t.Cleanup(func() { _ = g.reg.Shutdown(context.Background()) })
+		opID, err := g.reg.EnqueueOp(t.Context(), id, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		<-reported
+		if age, ok := g.progressAge(t, id); !ok || age != 0 {
+			t.Errorf("progress_age right after a report = %v (point %v), want 0", age, ok)
+		}
+		advance(40 * time.Minute)
+		if age, _ := g.progressAge(t, id); age != 2400 {
+			t.Errorf("progress_age 40m after the last report = %v, want 2400", age)
+		}
+		close(beat)
+		<-beaten
+		if age, _ := g.progressAge(t, id); age != 0 {
+			t.Errorf("progress_age after a same-value heartbeat = %v, want 0", age)
+		}
+		advance(10 * time.Minute)
+		if age, _ := g.progressAge(t, id); age != 600 {
+			t.Errorf("progress_age 10m after the heartbeat = %v, want 600", age)
+		}
+		close(release)
+		awaitStatus(t, g.store, opID, "completed", 5*time.Second)
+		waitForOtel(t, "progress_age back to 0", func() bool {
+			age, ok := g.progressAge(t, id)
+			return ok && age == 0
+		})
 	})
 }
 

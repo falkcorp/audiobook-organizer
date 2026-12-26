@@ -10,6 +10,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -92,94 +93,102 @@ func TestScanStandDown_NoRunningScan_AcquireRelease(t *testing.T) {
 }
 
 func TestScanStandDown_QuiescesRunningScanAndWaitsForPark(t *testing.T) {
-	ctx := t.Context()
-	store := newFakeStore()
-	r := registry.New(store, slog.Default(), 4, nil)
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		store := newFakeStore()
+		r := registry.New(store, slog.Default(), 4, nil)
 
-	started := make(chan struct{})
-	var exited atomic.Bool
-	if err := r.RegisterOp(scanDef(started, &exited)); err != nil {
-		t.Fatalf("RegisterOp: %v", err)
-	}
-	r.Start(ctx)
+		started := make(chan struct{})
+		var exited atomic.Bool
+		if err := r.RegisterOp(scanDef(started, &exited)); err != nil {
+			t.Fatalf("RegisterOp: %v", err)
+		}
+		r.Start(ctx)
+		t.Cleanup(func() { shutdownInBubble(r) })
 
-	scanID, err := r.EnqueueOp(ctx, testScanDefID, nil)
-	if err != nil {
-		t.Fatalf("EnqueueOp: %v", err)
-	}
-	<-started // scan is running and blocked on ctx
+		scanID, err := r.EnqueueOp(ctx, testScanDefID, nil)
+		if err != nil {
+			t.Fatalf("EnqueueOp: %v", err)
+		}
+		<-started // scan is running and blocked on ctx
 
-	release, err := r.AcquireScanStandDown(ctx, "holder-1", "apply")
-	if err != nil {
-		t.Fatalf("AcquireScanStandDown: %v", err)
-	}
-	// The load-bearing guarantee: Acquire only returns once the scan goroutine
-	// has truly exited (parked), so an apply can safely start writing.
-	if !exited.Load() {
-		t.Fatal("AcquireScanStandDown returned before the scan goroutine parked")
-	}
-	// The quiesced scan must be recorded resumable, not "canceled".
-	awaitStatus(t, store, scanID, "interrupted_quiesced", 3*time.Second)
+		release, err := r.AcquireScanStandDown(ctx, "holder-1", "apply")
+		if err != nil {
+			t.Fatalf("AcquireScanStandDown: %v", err)
+		}
+		// The load-bearing guarantee: Acquire only returns once the scan goroutine
+		// has truly exited (parked), so an apply can safely start writing.
+		if !exited.Load() {
+			t.Fatal("AcquireScanStandDown returned before the scan goroutine parked")
+		}
+		// The quiesced scan must be recorded resumable, not "canceled".
+		awaitStatus(t, store, scanID, "interrupted_quiesced", 3*time.Second)
 
-	// Releasing the last holder re-queues the scan from its checkpoint; the
-	// dispatcher then runs it again.
-	release()
-	awaitStatus(t, store, scanID, "running", 5*time.Second)
+		// Releasing the last holder re-queues the scan from its checkpoint; the
+		// dispatcher then runs it again.
+		release()
+		awaitStatus(t, store, scanID, "running", 5*time.Second)
+	})
 }
 
 func TestScanStandDown_BlocksNewScanWhileHeldThenDispatches(t *testing.T) {
-	ctx := t.Context()
-	store := newFakeStore()
-	r := registry.New(store, slog.Default(), 4, nil)
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		store := newFakeStore()
+		r := registry.New(store, slog.Default(), 4, nil)
 
-	if err := r.RegisterOp(scanDef(nil, nil)); err != nil {
-		t.Fatalf("RegisterOp: %v", err)
-	}
-	r.Start(ctx)
-
-	// Hold the gate BEFORE any scan exists.
-	release, err := r.AcquireScanStandDown(ctx, "holder-1", "apply")
-	if err != nil {
-		t.Fatalf("AcquireScanStandDown: %v", err)
-	}
-
-	scanID, err := r.EnqueueOp(ctx, testScanDefID, nil)
-	if err != nil {
-		t.Fatalf("EnqueueOp: %v", err)
-	}
-	// Gate 3.5: the scan must stay queued while the gate is held. Give the
-	// dispatcher several cycles to (wrongly) pick it up.
-	deadline := time.Now().Add(500 * time.Millisecond)
-	for time.Now().Before(deadline) {
-		if s := store.statusOf(scanID); s != "queued" {
-			t.Fatalf("scan dispatched while gate held: status=%s", s)
+		if err := r.RegisterOp(scanDef(nil, nil)); err != nil {
+			t.Fatalf("RegisterOp: %v", err)
 		}
-		time.Sleep(20 * time.Millisecond)
-	}
+		r.Start(ctx)
+		t.Cleanup(func() { shutdownInBubble(r) })
 
-	// Release → the scan is free to dispatch.
-	release()
-	awaitStatus(t, store, scanID, "running", 5*time.Second)
+		// Hold the gate BEFORE any scan exists.
+		release, err := r.AcquireScanStandDown(ctx, "holder-1", "apply")
+		if err != nil {
+			t.Fatalf("AcquireScanStandDown: %v", err)
+		}
+
+		scanID, err := r.EnqueueOp(ctx, testScanDefID, nil)
+		if err != nil {
+			t.Fatalf("EnqueueOp: %v", err)
+		}
+		// Gate 3.5: the scan must stay queued while the gate is held. Give the
+		// dispatcher several cycles to (wrongly) pick it up.
+		deadline := time.Now().Add(500 * time.Millisecond)
+		for time.Now().Before(deadline) {
+			if s := store.statusOf(scanID); s != "queued" {
+				t.Fatalf("scan dispatched while gate held: status=%s", s)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+
+		// Release → the scan is free to dispatch.
+		release()
+		awaitStatus(t, store, scanID, "running", 5*time.Second)
+	})
 }
 
 func TestScanStandDown_LeaseExpiryInvalidatesHolder(t *testing.T) {
-	store := newFakeStore()
-	r := registry.NewWithOptions(store, slog.Default(), 4,
-		registry.Options{ScanStandDownLease: 60 * time.Millisecond})
+	synctest.Test(t, func(t *testing.T) {
+		store := newFakeStore()
+		r := registry.NewWithOptions(store, slog.Default(), 4,
+			registry.Options{ScanStandDownLease: 60 * time.Millisecond})
 
-	release, err := r.AcquireScanStandDown(t.Context(), "holder-1", "apply")
-	if err != nil {
-		t.Fatalf("AcquireScanStandDown: %v", err)
-	}
-	defer release()
+		release, err := r.AcquireScanStandDown(t.Context(), "holder-1", "apply")
+		if err != nil {
+			t.Fatalf("AcquireScanStandDown: %v", err)
+		}
+		defer release()
 
-	if !r.ScanStandDownValid("holder-1") {
-		t.Fatal("expected valid immediately after acquire")
-	}
-	time.Sleep(120 * time.Millisecond)
-	if r.ScanStandDownValid("holder-1") {
-		t.Fatal("expected holder invalid after lease expiry")
-	}
+		if !r.ScanStandDownValid("holder-1") {
+			t.Fatal("expected valid immediately after acquire")
+		}
+		time.Sleep(120 * time.Millisecond)
+		if r.ScanStandDownValid("holder-1") {
+			t.Fatal("expected holder invalid after lease expiry")
+		}
+	})
 }
 
 func TestScanStandDown_RenewExtendsLeaseAndFailsAfterRelease(t *testing.T) {
@@ -243,40 +252,42 @@ func TestScanStandDown_MarkerPersistedAndClearedOnRelease(t *testing.T) {
 }
 
 func TestScanStandDown_BootConsultDefersScanResume(t *testing.T) {
-	ctx := t.Context()
-	store := newFakeStore()
-	settings := newFakeSettingsStore()
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		store := newFakeStore()
+		settings := newFakeSettingsStore()
 
-	// Simulate a reboot mid-apply: an interrupted_quiesced library.scan row plus
-	// a surviving stand-down marker naming it.
-	const scanID = "scan-op-1"
-	store.insertQueuedAtomic(database.OperationV2Row{
-		ID:     scanID,
-		DefID:  testScanDefID,
-		Plugin: "test",
-		Status: "interrupted_quiesced",
+		// Simulate a reboot mid-apply: an interrupted_quiesced library.scan row plus
+		// a surviving stand-down marker naming it.
+		const scanID = "scan-op-1"
+		store.insertQueuedAtomic(database.OperationV2Row{
+			ID:     scanID,
+			DefID:  testScanDefID,
+			Plugin: "test",
+			Status: "interrupted_quiesced",
+		})
+		marker, _ := json.Marshal(map[string]any{
+			"holder_op_id":           "holder-dead",
+			"scan_op_id":             scanID,
+			"lease_expiry_unix_nano": time.Now().Add(time.Minute).UnixNano(),
+		})
+		_ = settings.SetSetting("registry.scan_standdown", string(marker), "json")
+
+		r := registry.New(store, slog.Default(), 4, nil)
+		r.SetScanStandDownStore(settings)
+		if err := r.RegisterOp(scanDef(nil, nil)); err != nil {
+			t.Fatalf("RegisterOp: %v", err)
+		}
+		r.Start(ctx) // runs resumeAfterStartup
+
+		// The scan must NOT be resumed this boot; it stays interrupted_quiesced and
+		// the marker is cleared for the next boot to reconcile.
+		time.Sleep(300 * time.Millisecond)
+		if s := store.statusOf(scanID); s != "interrupted_quiesced" {
+			t.Fatalf("expected scan left interrupted_quiesced at boot, got %s", s)
+		}
+		if got, _ := settings.GetSetting("registry.scan_standdown"); got != nil && got.Value != "" {
+			t.Fatalf("expected marker cleared at boot, got %q", got.Value)
+		}
 	})
-	marker, _ := json.Marshal(map[string]any{
-		"holder_op_id":           "holder-dead",
-		"scan_op_id":             scanID,
-		"lease_expiry_unix_nano": time.Now().Add(time.Minute).UnixNano(),
-	})
-	_ = settings.SetSetting("registry.scan_standdown", string(marker), "json")
-
-	r := registry.New(store, slog.Default(), 4, nil)
-	r.SetScanStandDownStore(settings)
-	if err := r.RegisterOp(scanDef(nil, nil)); err != nil {
-		t.Fatalf("RegisterOp: %v", err)
-	}
-	r.Start(ctx) // runs resumeAfterStartup
-
-	// The scan must NOT be resumed this boot; it stays interrupted_quiesced and
-	// the marker is cleared for the next boot to reconcile.
-	time.Sleep(300 * time.Millisecond)
-	if s := store.statusOf(scanID); s != "interrupted_quiesced" {
-		t.Fatalf("expected scan left interrupted_quiesced at boot, got %s", s)
-	}
-	if got, _ := settings.GetSetting("registry.scan_standdown"); got != nil && got.Value != "" {
-		t.Fatalf("expected marker cleared at boot, got %q", got.Value)
-	}
 }

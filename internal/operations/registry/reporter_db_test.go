@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -64,31 +65,33 @@ func TestReporterDB_UpdateProgressWritesColumns(t *testing.T) {
 
 // TestReporterDB_LogFlushAfter100Entries verifies bulk-flush to op_logs_v2.
 func TestReporterDB_LogFlushAfter100Entries(t *testing.T) {
-	ctx := t.Context()
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
 
-	rep, store, opID := newTestReporter(t, ctx)
+		rep, store, opID := newTestReporter(t, ctx)
 
-	// Log 100 entries — should trigger an immediate flush.
-	for i := range 100 {
-		if err := rep.Log(slog.LevelInfo, "test message", slog.Int("i", i)); err != nil {
-			t.Fatalf("Log[%d]: %v", i, err)
+		// Log 100 entries — should trigger an immediate flush.
+		for i := range 100 {
+			if err := rep.Log(slog.LevelInfo, "test message", slog.Int("i", i)); err != nil {
+				t.Fatalf("Log[%d]: %v", i, err)
+			}
 		}
-	}
 
-	// Wait briefly for the flush goroutine to write.
-	deadline := time.Now().Add(500 * time.Millisecond)
-	var logCount int
-	for time.Now().Before(deadline) {
-		logCount = len(store.logsFor(opID))
-		if logCount >= 100 {
-			break
+		// Wait briefly for the flush goroutine to write.
+		deadline := time.Now().Add(500 * time.Millisecond)
+		var logCount int
+		for time.Now().Before(deadline) {
+			logCount = len(store.logsFor(opID))
+			if logCount >= 100 {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
 		}
-		time.Sleep(10 * time.Millisecond)
-	}
 
-	if logCount < 100 {
-		t.Errorf("expected at least 100 log rows, got %d", logCount)
-	}
+		if logCount < 100 {
+			t.Errorf("expected at least 100 log rows, got %d", logCount)
+		}
+	})
 }
 
 // TestReporterDB_ErrorLevelAlsoWritesOpError verifies that slog.LevelError
@@ -179,21 +182,23 @@ func TestReporterDB_CheckpointEncodesAndUpserts(t *testing.T) {
 
 // TestReporterDB_IsCanceledReturnsTrueAfterCtxCancel verifies IsCanceled().
 func TestReporterDB_IsCanceledReturnsTrueAfterCtxCancel(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
 
-	rep, _, _ := newTestReporter(t, ctx)
+		rep, _, _ := newTestReporter(t, ctx)
 
-	if rep.IsCanceled() {
-		t.Error("IsCanceled() should be false before cancel")
-	}
+		if rep.IsCanceled() {
+			t.Error("IsCanceled() should be false before cancel")
+		}
 
-	cancel()
-	// Give the cancel a moment to propagate.
-	time.Sleep(5 * time.Millisecond)
+		cancel()
+		// Give the cancel a moment to propagate.
+		time.Sleep(5 * time.Millisecond)
 
-	if !rep.IsCanceled() {
-		t.Error("IsCanceled() should be true after context cancel")
-	}
+		if !rep.IsCanceled() {
+			t.Error("IsCanceled() should be true after context cancel")
+		}
+	})
 }
 
 // TestReporterDB_RunPhaseUpdatesCurrentPhase verifies that RunPhase sets and
@@ -289,78 +294,82 @@ var _ interface {
 
 // TestReporterDB_LogFlushOnContextCancel verifies the final flush on ctx cancel.
 func TestReporterDB_LogFlushOnContextCancel(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
 
-	rep, store, opID := newTestReporter(t, ctx)
+		rep, store, opID := newTestReporter(t, ctx)
 
-	// Log a few entries (fewer than 100 so they don't auto-flush).
-	for range 5 {
-		_ = rep.Log(slog.LevelInfo, "pre-cancel message")
-	}
-
-	// Cancel context to trigger final flush.
-	cancel()
-
-	// Wait for the flush goroutine to write.
-	deadline := time.Now().Add(500 * time.Millisecond)
-	var logCount int
-	for time.Now().Before(deadline) {
-		logCount = len(store.logsFor(opID))
-		if logCount >= 5 {
-			break
+		// Log a few entries (fewer than 100 so they don't auto-flush).
+		for range 5 {
+			_ = rep.Log(slog.LevelInfo, "pre-cancel message")
 		}
-		time.Sleep(10 * time.Millisecond)
-	}
 
-	if logCount < 5 {
-		t.Errorf("expected 5 log rows after ctx cancel flush, got %d", logCount)
-	}
+		// Cancel context to trigger final flush.
+		cancel()
+
+		// Wait for the flush goroutine to write.
+		deadline := time.Now().Add(500 * time.Millisecond)
+		var logCount int
+		for time.Now().Before(deadline) {
+			logCount = len(store.logsFor(opID))
+			if logCount >= 5 {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+
+		if logCount < 5 {
+			t.Errorf("expected 5 log rows after ctx cancel flush, got %d", logCount)
+		}
+	})
 }
 
 // TestReporterDB_AttrsAreIncludedInLog verifies that Log encodes attrs into JSON.
 func TestReporterDB_AttrsAreIncludedInLog(t *testing.T) {
-	ctx := t.Context()
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
 
-	rep, store, opID := newTestReporter(t, ctx)
+		rep, store, opID := newTestReporter(t, ctx)
 
-	// Log with attrs, then flush by logging 100 more entries.
-	_ = rep.Log(slog.LevelInfo, "with attrs", slog.String("key", "value"), slog.Int("count", 42))
-	for range 99 {
-		_ = rep.Log(slog.LevelDebug, "filler")
-	}
-
-	deadline := time.Now().Add(500 * time.Millisecond)
-	var logs []database.OpLogV2Row
-	for time.Now().Before(deadline) {
-		logs = store.logsFor(opID)
-		if len(logs) >= 100 {
-			break
+		// Log with attrs, then flush by logging 100 more entries.
+		_ = rep.Log(slog.LevelInfo, "with attrs", slog.String("key", "value"), slog.Int("count", 42))
+		for range 99 {
+			_ = rep.Log(slog.LevelDebug, "filler")
 		}
-		time.Sleep(10 * time.Millisecond)
-	}
 
-	if len(logs) == 0 {
-		t.Fatal("no logs flushed")
-	}
-
-	// Find the "with attrs" entry.
-	var found bool
-	for _, l := range logs {
-		if l.Message == "with attrs" {
-			found = true
-			// Check attrs JSON contains our keys.
-			var m map[string]any
-			if err := json.Unmarshal([]byte(l.Attrs), &m); err != nil {
-				t.Errorf("attrs JSON invalid: %v", err)
+		deadline := time.Now().Add(500 * time.Millisecond)
+		var logs []database.OpLogV2Row
+		for time.Now().Before(deadline) {
+			logs = store.logsFor(opID)
+			if len(logs) >= 100 {
+				break
 			}
-			if _, ok := m["key"]; !ok {
-				t.Error("attrs JSON missing 'key'")
+			time.Sleep(10 * time.Millisecond)
+		}
+
+		if len(logs) == 0 {
+			t.Fatal("no logs flushed")
+		}
+
+		// Find the "with attrs" entry.
+		var found bool
+		for _, l := range logs {
+			if l.Message == "with attrs" {
+				found = true
+				// Check attrs JSON contains our keys.
+				var m map[string]any
+				if err := json.Unmarshal([]byte(l.Attrs), &m); err != nil {
+					t.Errorf("attrs JSON invalid: %v", err)
+				}
+				if _, ok := m["key"]; !ok {
+					t.Error("attrs JSON missing 'key'")
+				}
 			}
 		}
-	}
-	if !found {
-		t.Error("'with attrs' log entry not found")
-	}
+		if !found {
+			t.Error("'with attrs' log entry not found")
+		}
+	})
 }
 
 // TestReporter_TouchProgressFnCalledOnUpdate verifies that the touchProgressFn
@@ -409,49 +418,51 @@ func (e *opaqueErr) Error() string { return fmt.Sprintf("tried %v: %v", e.endpoi
 // This goes through the real Logger() -> fanout handler -> Log path, not just
 // the encoder.
 func TestReporterDB_ErrorAttrsLogTheirText(t *testing.T) {
-	ctx := t.Context()
-	rep, store, opID := newTestReporter(t, ctx)
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		rep, store, opID := newTestReporter(t, ctx)
 
-	wrapped := fmt.Errorf("Post \"http://127.0.0.1:1/x\": %w", context.DeadlineExceeded)
-	rep.Logger().Warn("batch failed",
-		"err", &opaqueErr{endpoints: []string{"http://192.0.2.10"}, err: wrapped},
-		"cause", wrapped,
-		slog.Group("nested", slog.Any("inner", wrapped)),
-		"plain", "text", "n", 7)
-	for range 99 {
-		_ = rep.Log(slog.LevelDebug, "filler")
-	}
-
-	var attrs string
-	deadline := time.Now().Add(2 * time.Second)
-	for attrs == "" && time.Now().Before(deadline) {
-		for _, l := range store.logsFor(opID) {
-			if l.Message == "batch failed" {
-				attrs = l.Attrs
-			}
+		wrapped := fmt.Errorf("Post \"http://127.0.0.1:1/x\": %w", context.DeadlineExceeded)
+		rep.Logger().Warn("batch failed",
+			"err", &opaqueErr{endpoints: []string{"http://192.0.2.10"}, err: wrapped},
+			"cause", wrapped,
+			slog.Group("nested", slog.Any("inner", wrapped)),
+			"plain", "text", "n", 7)
+		for range 99 {
+			_ = rep.Log(slog.LevelDebug, "filler")
 		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if attrs == "" {
-		t.Fatal("'batch failed' op log entry not found")
-	}
-	var m map[string]any
-	if err := json.Unmarshal([]byte(attrs), &m); err != nil {
-		t.Fatalf("attrs JSON invalid: %v (%s)", err, attrs)
-	}
-	if got, _ := m["err"].(string); got != `tried [http://192.0.2.10]: Post "http://127.0.0.1:1/x": context deadline exceeded` {
-		t.Errorf("err attr = %#v, want the error text", m["err"])
-	}
-	if got, _ := m["cause"].(string); got == "" {
-		t.Errorf("cause attr = %#v, want the error text", m["cause"])
-	}
-	nested, _ := m["nested"].(map[string]any)
-	if got, _ := nested["inner"].(string); got == "" {
-		t.Errorf("nested.inner = %#v, want the error text", m["nested"])
-	}
-	if m["plain"] != "text" || m["n"] != float64(7) {
-		t.Errorf("non-error attrs changed: %s", attrs)
-	}
+
+		var attrs string
+		deadline := time.Now().Add(2 * time.Second)
+		for attrs == "" && time.Now().Before(deadline) {
+			for _, l := range store.logsFor(opID) {
+				if l.Message == "batch failed" {
+					attrs = l.Attrs
+				}
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		if attrs == "" {
+			t.Fatal("'batch failed' op log entry not found")
+		}
+		var m map[string]any
+		if err := json.Unmarshal([]byte(attrs), &m); err != nil {
+			t.Fatalf("attrs JSON invalid: %v (%s)", err, attrs)
+		}
+		if got, _ := m["err"].(string); got != `tried [http://192.0.2.10]: Post "http://127.0.0.1:1/x": context deadline exceeded` {
+			t.Errorf("err attr = %#v, want the error text", m["err"])
+		}
+		if got, _ := m["cause"].(string); got == "" {
+			t.Errorf("cause attr = %#v, want the error text", m["cause"])
+		}
+		nested, _ := m["nested"].(map[string]any)
+		if got, _ := nested["inner"].(string); got == "" {
+			t.Errorf("nested.inner = %#v, want the error text", m["nested"])
+		}
+		if m["plain"] != "text" || m["n"] != float64(7) {
+			t.Errorf("non-error attrs changed: %s", attrs)
+		}
+	})
 }
 
 // logAttrsFor waits for the buffered op log entry with this message and returns
@@ -489,32 +500,34 @@ func (panickyErr) Error() string { panic("boom") }
 // caller down: errorText renders it the way slog's text handler does, and an
 // Error method that panics for another reason is reported rather than lost.
 func TestReporterDB_ATypedNilErrorAttrDoesNotPanic(t *testing.T) {
-	ctx := t.Context()
-	rep, store, opID := newTestReporter(t, ctx)
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		rep, store, opID := newTestReporter(t, ctx)
 
-	var typedNil *opaqueErr
-	var asError error = typedNil // != nil as an interface
-	rep.Logger().Warn("nil attrs",
-		"err", asError,
-		slog.Group("nested", slog.Any("inner", asError)),
-		"broken", panickyErr{},
-		"after", "still logged")
-	for range 99 {
-		_ = rep.Log(slog.LevelDebug, "filler")
-	}
+		var typedNil *opaqueErr
+		var asError error = typedNil // != nil as an interface
+		rep.Logger().Warn("nil attrs",
+			"err", asError,
+			slog.Group("nested", slog.Any("inner", asError)),
+			"broken", panickyErr{},
+			"after", "still logged")
+		for range 99 {
+			_ = rep.Log(slog.LevelDebug, "filler")
+		}
 
-	m := logAttrsFor(t, store, opID, "nil attrs")
-	if got, _ := m["err"].(string); got != "<nil>" {
-		t.Errorf("typed-nil err attr = %#v, want \"<nil>\"", m["err"])
-	}
-	nested, _ := m["nested"].(map[string]any)
-	if got, _ := nested["inner"].(string); got != "<nil>" {
-		t.Errorf("nested typed-nil = %#v, want \"<nil>\"", m["nested"])
-	}
-	if got, _ := m["broken"].(string); !strings.Contains(got, "PANIC=Error method: boom") {
-		t.Errorf("a panicking Error method = %#v, want the panic reported", m["broken"])
-	}
-	if m["after"] != "still logged" {
-		t.Errorf("attrs after the bad one were lost: %v", m)
-	}
+		m := logAttrsFor(t, store, opID, "nil attrs")
+		if got, _ := m["err"].(string); got != "<nil>" {
+			t.Errorf("typed-nil err attr = %#v, want \"<nil>\"", m["err"])
+		}
+		nested, _ := m["nested"].(map[string]any)
+		if got, _ := nested["inner"].(string); got != "<nil>" {
+			t.Errorf("nested typed-nil = %#v, want \"<nil>\"", m["nested"])
+		}
+		if got, _ := m["broken"].(string); !strings.Contains(got, "PANIC=Error method: boom") {
+			t.Errorf("a panicking Error method = %#v, want the panic reported", m["broken"])
+		}
+		if m["after"] != "still logged" {
+			t.Errorf("attrs after the bad one were lost: %v", m)
+		}
+	})
 }

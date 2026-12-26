@@ -10,6 +10,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -31,190 +32,202 @@ func awaitStatus(t *testing.T, store *fakeStore, opID, want string, timeout time
 
 // TestDispatcher_SingleOpRunsAndCompletes tests the happy path.
 func TestDispatcher_SingleOpRunsAndCompletes(t *testing.T) {
-	ctx := t.Context()
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
 
-	store := newFakeStore()
-	r := registry.New(store, slog.Default(), 2, nil)
+		store := newFakeStore()
+		r := registry.New(store, slog.Default(), 2, nil)
 
-	def := makeValidDef("test.single")
-	_ = r.RegisterOp(def)
-	r.Start(ctx)
+		def := makeValidDef("test.single")
+		_ = r.RegisterOp(def)
+		r.Start(ctx)
+		t.Cleanup(func() { shutdownInBubble(r) })
 
-	opID, err := r.EnqueueOp(ctx, "test.single", nil)
-	if err != nil {
-		t.Fatalf("EnqueueOp: %v", err)
-	}
-	awaitStatus(t, store, opID, "completed", 5*time.Second)
+		opID, err := r.EnqueueOp(ctx, "test.single", nil)
+		if err != nil {
+			t.Fatalf("EnqueueOp: %v", err)
+		}
+		awaitStatus(t, store, opID, "completed", 5*time.Second)
+	})
 }
 
 // TestDispatcher_SameConcurrencyKeySerializes verifies that two ops with the
 // same ConcurrencyKey do not run simultaneously.
 func TestDispatcher_SameConcurrencyKeySerializes(t *testing.T) {
-	ctx := t.Context()
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
 
-	store := newFakeStore()
-	r := registry.New(store, slog.Default(), 4, nil)
+		store := newFakeStore()
+		r := registry.New(store, slog.Default(), 4, nil)
 
-	var overlap atomic.Int64
-	var running atomic.Int64
-	var mu sync.Mutex
-	var maxOverlap int
+		var overlap atomic.Int64
+		var running atomic.Int64
+		var mu sync.Mutex
+		var maxOverlap int
 
-	barrier := make(chan struct{})
-	var barrierOnce sync.Once
+		barrier := make(chan struct{})
+		var barrierOnce sync.Once
 
-	def := makeValidDef("test.serial")
-	def.ConcurrencyKey = "same-key"
-	def.Run = func(runCtx context.Context, _ json.RawMessage, _ registry.Reporter) error {
-		cur := running.Add(1)
-		mu.Lock()
-		if int(cur) > maxOverlap {
-			maxOverlap = int(cur)
+		def := makeValidDef("test.serial")
+		def.ConcurrencyKey = "same-key"
+		def.Run = func(runCtx context.Context, _ json.RawMessage, _ registry.Reporter) error {
+			cur := running.Add(1)
+			mu.Lock()
+			if int(cur) > maxOverlap {
+				maxOverlap = int(cur)
+			}
+			mu.Unlock()
+			// Signal after first op starts.
+			barrierOnce.Do(func() { close(barrier) })
+			time.Sleep(30 * time.Millisecond)
+			running.Add(-1)
+			overlap.Add(int64(cur - 1)) // accumulate concurrent count above 1
+			return nil
 		}
-		mu.Unlock()
-		// Signal after first op starts.
-		barrierOnce.Do(func() { close(barrier) })
-		time.Sleep(30 * time.Millisecond)
-		running.Add(-1)
-		overlap.Add(int64(cur - 1)) // accumulate concurrent count above 1
-		return nil
-	}
-	_ = r.RegisterOp(def)
-	r.Start(ctx)
+		_ = r.RegisterOp(def)
+		r.Start(ctx)
+		t.Cleanup(func() { shutdownInBubble(r) })
 
-	op1, _ := r.EnqueueOp(ctx, "test.serial", nil)
-	// Wait for first to start before enqueuing second.
-	<-barrier
-	op2, _ := r.EnqueueOp(ctx, "test.serial", nil)
+		op1, _ := r.EnqueueOp(ctx, "test.serial", nil)
+		// Wait for first to start before enqueuing second.
+		<-barrier
+		op2, _ := r.EnqueueOp(ctx, "test.serial", nil)
 
-	awaitStatus(t, store, op1, "completed", 5*time.Second)
-	awaitStatus(t, store, op2, "completed", 5*time.Second)
+		awaitStatus(t, store, op1, "completed", 5*time.Second)
+		awaitStatus(t, store, op2, "completed", 5*time.Second)
 
-	mu.Lock()
-	defer mu.Unlock()
-	if maxOverlap > 1 {
-		t.Errorf("ops with same ConcurrencyKey ran concurrently (maxOverlap=%d)", maxOverlap)
-	}
+		mu.Lock()
+		defer mu.Unlock()
+		if maxOverlap > 1 {
+			t.Errorf("ops with same ConcurrencyKey ran concurrently (maxOverlap=%d)", maxOverlap)
+		}
+	})
 }
 
 // TestDispatcher_DifferentConcurrencyKeysRunConcurrently verifies that two ops
 // with different ConcurrencyKeys can overlap.
 func TestDispatcher_DifferentConcurrencyKeysRunConcurrently(t *testing.T) {
-	ctx := t.Context()
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
 
-	store := newFakeStore()
-	r := registry.New(store, slog.Default(), 4, nil)
+		store := newFakeStore()
+		r := registry.New(store, slog.Default(), 4, nil)
 
-	var running atomic.Int64
-	var maxOverlap atomic.Int64
+		var running atomic.Int64
+		var maxOverlap atomic.Int64
 
-	gate := make(chan struct{})
-	var gateOnce sync.Once
+		gate := make(chan struct{})
+		var gateOnce sync.Once
 
-	makeDef := func(id, key string) registry.OperationDef {
-		d := makeValidDef(id)
-		d.ConcurrencyKey = key
-		d.Run = func(runCtx context.Context, _ json.RawMessage, _ registry.Reporter) error {
-			cur := running.Add(1)
-			for {
-				old := maxOverlap.Load()
-				if cur <= old || maxOverlap.CompareAndSwap(old, cur) {
-					break
+		makeDef := func(id, key string) registry.OperationDef {
+			d := makeValidDef(id)
+			d.ConcurrencyKey = key
+			d.Run = func(runCtx context.Context, _ json.RawMessage, _ registry.Reporter) error {
+				cur := running.Add(1)
+				for {
+					old := maxOverlap.Load()
+					if cur <= old || maxOverlap.CompareAndSwap(old, cur) {
+						break
+					}
 				}
+				gateOnce.Do(func() { close(gate) })
+				// Hold until the other op is also running.
+				select {
+				case <-gate:
+				case <-runCtx.Done():
+				}
+				time.Sleep(10 * time.Millisecond)
+				running.Add(-1)
+				return nil
 			}
-			gateOnce.Do(func() { close(gate) })
-			// Hold until the other op is also running.
-			select {
-			case <-gate:
-			case <-runCtx.Done():
-			}
-			time.Sleep(10 * time.Millisecond)
-			running.Add(-1)
-			return nil
+			return d
 		}
-		return d
-	}
 
-	_ = r.RegisterOp(makeDef("test.concurrent-a", "key-a"))
-	_ = r.RegisterOp(makeDef("test.concurrent-b", "key-b"))
-	r.Start(ctx)
+		_ = r.RegisterOp(makeDef("test.concurrent-a", "key-a"))
+		_ = r.RegisterOp(makeDef("test.concurrent-b", "key-b"))
+		r.Start(ctx)
+		t.Cleanup(func() { shutdownInBubble(r) })
 
-	op1, _ := r.EnqueueOp(ctx, "test.concurrent-a", nil)
-	op2, _ := r.EnqueueOp(ctx, "test.concurrent-b", nil)
+		op1, _ := r.EnqueueOp(ctx, "test.concurrent-a", nil)
+		op2, _ := r.EnqueueOp(ctx, "test.concurrent-b", nil)
 
-	awaitStatus(t, store, op1, "completed", 5*time.Second)
-	awaitStatus(t, store, op2, "completed", 5*time.Second)
+		awaitStatus(t, store, op1, "completed", 5*time.Second)
+		awaitStatus(t, store, op2, "completed", 5*time.Second)
 
-	if maxOverlap.Load() < 2 {
-		// It's possible they ran serially if the scheduler didn't interleave.
-		// This is a timing-sensitive test; log a warning but don't hard-fail.
-		t.Logf("warning: different ConcurrencyKey ops did not overlap (maxOverlap=%d) — may be a race in test timing", maxOverlap.Load())
-	}
+		if maxOverlap.Load() < 2 {
+			// It's possible they ran serially if the scheduler didn't interleave.
+			// This is a timing-sensitive test; log a warning but don't hard-fail.
+			t.Logf("warning: different ConcurrencyKey ops did not overlap (maxOverlap=%d) — may be a race in test timing", maxOverlap.Load())
+		}
+	})
 }
 
 // TestDispatcher_PriorityOrderingHighBeforeLow verifies that a high-priority
 // op is dispatched before a low-priority op enqueued around the same time.
 func TestDispatcher_PriorityOrderingHighBeforeLow(t *testing.T) {
-	ctx := t.Context()
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
 
-	// Single worker so ordering is strict.
-	store := newFakeStore()
-	r := registry.New(store, slog.Default(), 1, nil)
+		// Single worker so ordering is strict.
+		store := newFakeStore()
+		r := registry.New(store, slog.Default(), 1, nil)
 
-	order := make([]string, 0, 2)
-	var mu sync.Mutex
-	makeOrderedDef := func(id string, prio registry.Priority) registry.OperationDef {
-		d := makeValidDef(id)
-		d.DefaultPriority = prio
-		d.Run = func(_ context.Context, _ json.RawMessage, _ registry.Reporter) error {
-			mu.Lock()
-			order = append(order, id)
-			mu.Unlock()
-			return nil
+		order := make([]string, 0, 2)
+		var mu sync.Mutex
+		makeOrderedDef := func(id string, prio registry.Priority) registry.OperationDef {
+			d := makeValidDef(id)
+			d.DefaultPriority = prio
+			d.Run = func(_ context.Context, _ json.RawMessage, _ registry.Reporter) error {
+				mu.Lock()
+				order = append(order, id)
+				mu.Unlock()
+				return nil
+			}
+			return d
 		}
-		return d
-	}
-	_ = r.RegisterOp(makeOrderedDef("test.prio-low", registry.PriorityLow))
-	_ = r.RegisterOp(makeOrderedDef("test.prio-high", registry.PriorityHigh))
+		_ = r.RegisterOp(makeOrderedDef("test.prio-low", registry.PriorityLow))
+		_ = r.RegisterOp(makeOrderedDef("test.prio-high", registry.PriorityHigh))
 
-	r.Start(ctx)
+		r.Start(ctx)
+		t.Cleanup(func() { shutdownInBubble(r) })
 
-	// Make BOTH ops visible to the dispatcher atomically (single store lock), so
-	// the first dispatch cycle that sees them orders them strictly by priority
-	// (DESC) and sends high to the worker first.
-	//
-	// The previous version enqueued them separately (low then high) via
-	// EnqueueOp against a deliberately-busy worker — racy (~25% flake under
-	// load): each EnqueueOp triggers a dispatch cycle, so the dispatcher claimed
-	// the low-priority op into the buffered (FIFO) nextRun channel before the
-	// high-priority op was even enqueued, and the worker then ran low first.
-	// Priority is only guaranteed among ops visible within ONE cycle; inserting
-	// both atomically makes that precondition deterministic. (Inserting directly
-	// rather than via EnqueueOp also sidesteps resumeAfterStartup, which would
-	// drop/requeue ops enqueued before Start.)
-	now := time.Now().UTC()
-	store.insertQueuedAtomic(
-		database.OperationV2Row{
-			ID: "op-prio-low", DefID: "test.prio-low", Plugin: "test",
-			Status: "queued", Priority: int(registry.PriorityLow), QueuedAt: now,
-		},
-		database.OperationV2Row{
-			ID: "op-prio-high", DefID: "test.prio-high", Plugin: "test",
-			Status: "queued", Priority: int(registry.PriorityHigh), QueuedAt: now,
-		},
-	)
+		// Make BOTH ops visible to the dispatcher atomically (single store lock), so
+		// the first dispatch cycle that sees them orders them strictly by priority
+		// (DESC) and sends high to the worker first.
+		//
+		// The previous version enqueued them separately (low then high) via
+		// EnqueueOp against a deliberately-busy worker — racy (~25% flake under
+		// load): each EnqueueOp triggers a dispatch cycle, so the dispatcher claimed
+		// the low-priority op into the buffered (FIFO) nextRun channel before the
+		// high-priority op was even enqueued, and the worker then ran low first.
+		// Priority is only guaranteed among ops visible within ONE cycle; inserting
+		// both atomically makes that precondition deterministic. (Inserting directly
+		// rather than via EnqueueOp also sidesteps resumeAfterStartup, which would
+		// drop/requeue ops enqueued before Start.)
+		now := time.Now().UTC()
+		store.insertQueuedAtomic(
+			database.OperationV2Row{
+				ID: "op-prio-low", DefID: "test.prio-low", Plugin: "test",
+				Status: "queued", Priority: int(registry.PriorityLow), QueuedAt: now,
+			},
+			database.OperationV2Row{
+				ID: "op-prio-high", DefID: "test.prio-high", Plugin: "test",
+				Status: "queued", Priority: int(registry.PriorityHigh), QueuedAt: now,
+			},
+		)
 
-	awaitStatus(t, store, "op-prio-low", "completed", 5*time.Second)
-	awaitStatus(t, store, "op-prio-high", "completed", 5*time.Second)
+		awaitStatus(t, store, "op-prio-low", "completed", 5*time.Second)
+		awaitStatus(t, store, "op-prio-high", "completed", 5*time.Second)
 
-	mu.Lock()
-	defer mu.Unlock()
-	if len(order) != 2 {
-		t.Fatalf("expected 2 ops to run, got %d: %v", len(order), order)
-	}
-	if order[0] != "test.prio-high" {
-		t.Errorf("expected high-priority op first, got order %v", order)
-	}
+		mu.Lock()
+		defer mu.Unlock()
+		if len(order) != 2 {
+			t.Fatalf("expected 2 ops to run, got %d: %v", len(order), order)
+		}
+		if order[0] != "test.prio-high" {
+			t.Errorf("expected high-priority op first, got order %v", order)
+		}
+	})
 }
 
 // staleSnapshotStore hands the dispatcher a queue snapshot that is out of
@@ -268,56 +281,59 @@ func (s *staleSnapshotStore) awaitCycles(t *testing.T, n int64) {
 func TestDispatcher_StaleSnapshotDoesNotRunAnOpAgain(t *testing.T) {
 	for _, now := range []string{"completed", "failed", "canceled", "running"} {
 		t.Run(now, func(t *testing.T) {
-			ctx := t.Context()
-			base := newFakeStore()
-			store := &staleSnapshotStore{fakeStore: base}
-			r := registry.New(store, slog.Default(), 2, nil)
+			synctest.Test(t, func(t *testing.T) {
+				ctx := t.Context()
+				base := newFakeStore()
+				store := &staleSnapshotStore{fakeStore: base}
+				r := registry.New(store, slog.Default(), 2, nil)
 
-			var runs atomic.Int64
-			def := makeValidDef("test.stale")
-			// A key and a plugin cap of one: a claim that is not released
-			// would block every later cycle and show up as a hang, not a pass.
-			def.ConcurrencyKey = "stale-key"
-			def.Run = func(context.Context, json.RawMessage, registry.Reporter) error {
-				runs.Add(1)
-				return nil
-			}
-			if err := r.RegisterOp(def); err != nil {
-				t.Fatalf("RegisterOp: %v", err)
-			}
-			r.SetPluginMaxConcurrent(def.Plugin, 1)
+				var runs atomic.Int64
+				def := makeValidDef("test.stale")
+				// A key and a plugin cap of one: a claim that is not released
+				// would block every later cycle and show up as a hang, not a pass.
+				def.ConcurrencyKey = "stale-key"
+				def.Run = func(context.Context, json.RawMessage, registry.Reporter) error {
+					runs.Add(1)
+					return nil
+				}
+				if err := r.RegisterOp(def); err != nil {
+					t.Fatalf("RegisterOp: %v", err)
+				}
+				r.SetPluginMaxConcurrent(def.Plugin, 1)
 
-			// Start first: a row already "running" at Start is an orphan from a
-			// previous process and the startup sweep would resolve it.
-			r.Start(ctx)
-			row := database.OperationV2Row{
-				ID: "op-stale", DefID: def.ID, Plugin: def.Plugin,
-				Status: now, QueuedAt: time.Now().UTC(),
-			}
-			base.insertQueuedAtomic(row)
-			store.listAsQueued(row)
-			store.awaitCycles(t, 3)
+				// Start first: a row already "running" at Start is an orphan from a
+				// previous process and the startup sweep would resolve it.
+				r.Start(ctx)
+				t.Cleanup(func() { shutdownInBubble(r) })
+				row := database.OperationV2Row{
+					ID: "op-stale", DefID: def.ID, Plugin: def.Plugin,
+					Status: now, QueuedAt: time.Now().UTC(),
+				}
+				base.insertQueuedAtomic(row)
+				store.listAsQueued(row)
+				store.awaitCycles(t, 3)
 
-			if got := runs.Load(); got != 0 {
-				t.Fatalf("an op whose row reads %q was run %d time(s) from a stale queue snapshot", now, got)
-			}
-			if got := base.statusOf("op-stale"); got != now {
-				t.Fatalf("row status changed from %q to %q", now, got)
-			}
+				if got := runs.Load(); got != 0 {
+					t.Fatalf("an op whose row reads %q was run %d time(s) from a stale queue snapshot", now, got)
+				}
+				if got := base.statusOf("op-stale"); got != now {
+					t.Fatalf("row status changed from %q to %q", now, got)
+				}
 
-			// The claim taken for the stale row was released: a really queued
-			// op behind the same key and plugin cap still runs.
-			live := database.OperationV2Row{
-				ID: "op-live", DefID: def.ID, Plugin: def.Plugin,
-				Status: "queued", QueuedAt: time.Now().UTC(),
-			}
-			base.insertQueuedAtomic(live)
-			store.listAsQueued(live)
-			awaitStatus(t, base, "op-live", "completed", 10*time.Second)
-			store.awaitCycles(t, 3)
-			if got := runs.Load(); got != 1 {
-				t.Fatalf("expected exactly one run (op-live), got %d", got)
-			}
+				// The claim taken for the stale row was released: a really queued
+				// op behind the same key and plugin cap still runs.
+				live := database.OperationV2Row{
+					ID: "op-live", DefID: def.ID, Plugin: def.Plugin,
+					Status: "queued", QueuedAt: time.Now().UTC(),
+				}
+				base.insertQueuedAtomic(live)
+				store.listAsQueued(live)
+				awaitStatus(t, base, "op-live", "completed", 10*time.Second)
+				store.awaitCycles(t, 3)
+				if got := runs.Load(); got != 1 {
+					t.Fatalf("expected exactly one run (op-live), got %d", got)
+				}
+			})
 		})
 	}
 }
@@ -398,46 +414,49 @@ func TestWorker_DoesNotRunAnOpItCouldNotMarkRunning(t *testing.T) {
 
 // TestDispatcher_MaxConcurrentCapsPlugin verifies per-plugin concurrency cap.
 func TestDispatcher_MaxConcurrentCapsPlugin(t *testing.T) {
-	ctx := t.Context()
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
 
-	store := newFakeStore()
-	r := registry.New(store, slog.Default(), 8, nil)
-	r.SetPluginMaxConcurrent("capped-plugin", 1)
+		store := newFakeStore()
+		r := registry.New(store, slog.Default(), 8, nil)
+		r.SetPluginMaxConcurrent("capped-plugin", 1)
 
-	var running atomic.Int64
-	var maxRunning atomic.Int64
+		var running atomic.Int64
+		var maxRunning atomic.Int64
 
-	runOnce := make(chan struct{})
-	var runOnceOnce sync.Once
+		runOnce := make(chan struct{})
+		var runOnceOnce sync.Once
 
-	def := makeValidDef("capped.op")
-	def.Plugin = "capped-plugin"
-	def.Run = func(runCtx context.Context, _ json.RawMessage, _ registry.Reporter) error {
-		cur := running.Add(1)
-		for {
-			old := maxRunning.Load()
-			if cur <= old || maxRunning.CompareAndSwap(old, cur) {
-				break
+		def := makeValidDef("capped.op")
+		def.Plugin = "capped-plugin"
+		def.Run = func(runCtx context.Context, _ json.RawMessage, _ registry.Reporter) error {
+			cur := running.Add(1)
+			for {
+				old := maxRunning.Load()
+				if cur <= old || maxRunning.CompareAndSwap(old, cur) {
+					break
+				}
 			}
+			runOnceOnce.Do(func() { close(runOnce) })
+			time.Sleep(40 * time.Millisecond)
+			running.Add(-1)
+			return nil
 		}
-		runOnceOnce.Do(func() { close(runOnce) })
-		time.Sleep(40 * time.Millisecond)
-		running.Add(-1)
-		return nil
-	}
-	_ = r.RegisterOp(def)
-	r.Start(ctx)
+		_ = r.RegisterOp(def)
+		r.Start(ctx)
+		t.Cleanup(func() { shutdownInBubble(r) })
 
-	// Enqueue 3 ops — only 1 should run at a time.
-	op1, _ := r.EnqueueOp(ctx, "capped.op", nil)
-	op2, _ := r.EnqueueOp(ctx, "capped.op", nil)
-	op3, _ := r.EnqueueOp(ctx, "capped.op", nil)
+		// Enqueue 3 ops — only 1 should run at a time.
+		op1, _ := r.EnqueueOp(ctx, "capped.op", nil)
+		op2, _ := r.EnqueueOp(ctx, "capped.op", nil)
+		op3, _ := r.EnqueueOp(ctx, "capped.op", nil)
 
-	awaitStatus(t, store, op1, "completed", 10*time.Second)
-	awaitStatus(t, store, op2, "completed", 10*time.Second)
-	awaitStatus(t, store, op3, "completed", 10*time.Second)
+		awaitStatus(t, store, op1, "completed", 10*time.Second)
+		awaitStatus(t, store, op2, "completed", 10*time.Second)
+		awaitStatus(t, store, op3, "completed", 10*time.Second)
 
-	if maxRunning.Load() > 1 {
-		t.Errorf("plugin concurrency cap violated: maxRunning=%d", maxRunning.Load())
-	}
+		if maxRunning.Load() > 1 {
+			t.Errorf("plugin concurrency cap violated: maxRunning=%d", maxRunning.Load())
+		}
+	})
 }

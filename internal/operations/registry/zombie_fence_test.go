@@ -13,6 +13,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opswriter"
@@ -148,182 +149,192 @@ func (h *zombieHarness) stayQueued(t *testing.T, id string, n int) {
 }
 
 func TestFence_NoWriteAfterCancel(t *testing.T) {
-	h := newZombieHarness(t, 2, nil)
-	s := newStubbornRun()
-	def := makeValidDef("test.fence-no-write")
-	def.Run = s.run
-	if err := h.r.RegisterOp(def); err != nil {
-		t.Fatal(err)
-	}
-	h.start(t, s.releaseRun)
-	id, err := h.r.EnqueueOp(t.Context(), def.ID, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	recv(t, s.started, "run to start")
-	deadline := time.Now().Add(5 * time.Second)
-	for s.writes.Load() < 3 && time.Now().Before(deadline) {
-		time.Sleep(time.Millisecond)
-	}
-	if err := h.r.Cancel(id); err != nil {
-		t.Fatal(err)
-	}
-	atCancel := s.writes.Load()
-	if atCancel < 3 {
-		t.Fatalf("writes before cancel = %d, want >= 3 (counted)", atCancel)
-	}
-	// At most the one write already past its fence check when Cancel
-	// revoked can still land; after that, nothing.
-	time.Sleep(20 * time.Millisecond)
-	settled := s.writes.Load()
-	if settled > atCancel+1 {
-		t.Fatalf("writes went from %d at cancel to %d: the fence did not stop the run", atCancel, settled)
-	}
-	time.Sleep(200 * time.Millisecond)
-	if got := s.writes.Load(); got != settled {
-		t.Fatalf("writes rose from %d to %d after Cancel returned", settled, got)
-	}
-	if h.r.ZombieCount() != 1 {
-		t.Errorf("ZombieCount = %d, want 1 (the run ignores ctx)", h.r.ZombieCount())
-	}
+	synctest.Test(t, func(t *testing.T) {
+		h := newZombieHarness(t, 2, nil)
+		s := newStubbornRun()
+		def := makeValidDef("test.fence-no-write")
+		def.Run = s.run
+		if err := h.r.RegisterOp(def); err != nil {
+			t.Fatal(err)
+		}
+		h.start(t, s.releaseRun)
+		id, err := h.r.EnqueueOp(t.Context(), def.ID, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		recv(t, s.started, "run to start")
+		deadline := time.Now().Add(5 * time.Second)
+		for s.writes.Load() < 3 && time.Now().Before(deadline) {
+			time.Sleep(time.Millisecond)
+		}
+		if err := h.r.Cancel(id); err != nil {
+			t.Fatal(err)
+		}
+		atCancel := s.writes.Load()
+		if atCancel < 3 {
+			t.Fatalf("writes before cancel = %d, want >= 3 (counted)", atCancel)
+		}
+		// At most the one write already past its fence check when Cancel
+		// revoked can still land; after that, nothing.
+		time.Sleep(20 * time.Millisecond)
+		settled := s.writes.Load()
+		if settled > atCancel+1 {
+			t.Fatalf("writes went from %d at cancel to %d: the fence did not stop the run", atCancel, settled)
+		}
+		time.Sleep(200 * time.Millisecond)
+		if got := s.writes.Load(); got != settled {
+			t.Fatalf("writes rose from %d to %d after Cancel returned", settled, got)
+		}
+		if h.r.ZombieCount() != 1 {
+			t.Errorf("ZombieCount = %d, want 1 (the run ignores ctx)", h.r.ZombieCount())
+		}
+	})
 }
 
 // Mutation check: put releaseRunHandle back in the genuine-abandonment branch
 // of executeRun (freeing the key at the grace) and step (c) goes red.
 func TestZombie_HoldsKeyUntilGoroutineExits(t *testing.T) {
-	h := newZombieHarness(t, 2, nil)
-	s := newStubbornRun()
-	def := makeValidDef("test.zombie-key")
-	def.ConcurrencyKey = "k"
-	def.Run = s.run
-	if err := h.r.RegisterOp(def); err != nil {
-		t.Fatal(err)
-	}
-	h.start(t, s.releaseRun)
-
-	first := h.zombify(t, def.ID, s)
-	// (a) the row still reads "running" (v3 stopping, checked by zombify);
-	// the dedupe skips it anyway (c).
-	// (b) the zombie is listed with its key.
-	z := h.r.Zombies()
-	if len(z) != 1 || z[0].OpID != first || z[0].Key != "k" || z[0].DefID != def.ID || z[0].Since.IsZero() {
-		t.Fatalf("Zombies() = %+v, want one entry for %s holding k", z, first)
-	}
-	// (c) a second enqueue gets a new id and stays queued behind the key.
-	second, err := h.r.EnqueueOp(t.Context(), def.ID, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if second == first {
-		t.Fatalf("second enqueue returned the zombie's id %s (C-3 dedupe regression)", first)
-	}
-	h.stayQueued(t, second, 20)
-	if n := s.calls.Load(); n != 1 {
-		t.Fatalf("Run called %d times while the zombie lives, want 1", n)
-	}
-	// (d) once the goroutine exits the key is released, and the second op
-	// is claimed by the very next dispatch pass.
-	s.releaseRun()
-	recv(t, s.finished, "zombie goroutine to return")
-	deadline := time.Now().Add(5 * time.Second)
-	for h.r.ZombieCount() != 0 && time.Now().Before(deadline) {
-		time.Sleep(time.Millisecond)
-	}
-	if n := h.r.ZombieCount(); n != 0 {
-		t.Fatalf("ZombieCount = %d after exit, want 0", n)
-	}
-	// The final status decided at abandonment lands when the goroutine
-	// returns, before the key is released.
-	if got := h.store.statusOf(first); got != "canceled" {
-		t.Fatalf("first row = %q after the zombie exited, want canceled", got)
-	}
-	// Ask who holds k, not whether k is held: the background dispatcher can
-	// claim second (and with it k) the moment the zombie frees it, while
-	// second's row still reads "queued" until its worker's compare-and-set.
-	// A key-set check could not tell that fresh claim from the zombie still
-	// holding k, and failed about 1 run in 20.
-	for key, holder := range h.r.HeldConcurrencyKeysForTest() {
-		if holder == first {
-			t.Fatalf("key %q still held by the zombie %s after its goroutine exited", key, first)
+	synctest.Test(t, func(t *testing.T) {
+		h := newZombieHarness(t, 2, nil)
+		s := newStubbornRun()
+		def := makeValidDef("test.zombie-key")
+		def.ConcurrencyKey = "k"
+		def.Run = s.run
+		if err := h.r.RegisterOp(def); err != nil {
+			t.Fatal(err)
 		}
-	}
-	h.r.DispatchCycleForTest(t.Context())
-	if !h.r.IsRunning(second) && h.store.statusOf(second) == "queued" {
-		t.Fatalf("op %s still unclaimed one dispatch pass after the zombie exited", second)
-	}
-	awaitStatus(t, h.store, second, "completed", 5*time.Second)
+		h.start(t, s.releaseRun)
+
+		first := h.zombify(t, def.ID, s)
+		// (a) the row still reads "running" (v3 stopping, checked by zombify);
+		// the dedupe skips it anyway (c).
+		// (b) the zombie is listed with its key.
+		z := h.r.Zombies()
+		if len(z) != 1 || z[0].OpID != first || z[0].Key != "k" || z[0].DefID != def.ID || z[0].Since.IsZero() {
+			t.Fatalf("Zombies() = %+v, want one entry for %s holding k", z, first)
+		}
+		// (c) a second enqueue gets a new id and stays queued behind the key.
+		second, err := h.r.EnqueueOp(t.Context(), def.ID, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if second == first {
+			t.Fatalf("second enqueue returned the zombie's id %s (C-3 dedupe regression)", first)
+		}
+		h.stayQueued(t, second, 20)
+		if n := s.calls.Load(); n != 1 {
+			t.Fatalf("Run called %d times while the zombie lives, want 1", n)
+		}
+		// (d) once the goroutine exits the key is released, and the second op
+		// is claimed by the very next dispatch pass.
+		s.releaseRun()
+		recv(t, s.finished, "zombie goroutine to return")
+		deadline := time.Now().Add(5 * time.Second)
+		for h.r.ZombieCount() != 0 && time.Now().Before(deadline) {
+			time.Sleep(time.Millisecond)
+		}
+		if n := h.r.ZombieCount(); n != 0 {
+			t.Fatalf("ZombieCount = %d after exit, want 0", n)
+		}
+		// The final status decided at abandonment lands when the goroutine
+		// returns, before the key is released.
+		if got := h.store.statusOf(first); got != "canceled" {
+			t.Fatalf("first row = %q after the zombie exited, want canceled", got)
+		}
+		// Ask who holds k, not whether k is held: the background dispatcher can
+		// claim second (and with it k) the moment the zombie frees it, while
+		// second's row still reads "queued" until its worker's compare-and-set.
+		// A key-set check could not tell that fresh claim from the zombie still
+		// holding k, and failed about 1 run in 20.
+		for key, holder := range h.r.HeldConcurrencyKeysForTest() {
+			if holder == first {
+				t.Fatalf("key %q still held by the zombie %s after its goroutine exited", key, first)
+			}
+		}
+		h.r.DispatchCycleForTest(t.Context())
+		if !h.r.IsRunning(second) && h.store.statusOf(second) == "queued" {
+			t.Fatalf("op %s still unclaimed one dispatch pass after the zombie exited", second)
+		}
+		awaitStatus(t, h.store, second, "completed", 5*time.Second)
+	})
 }
 
 func TestZombie_WriteSetStillBlocks(t *testing.T) {
-	h := newZombieHarness(t, 2, nil)
-	s := newStubbornRun()
-	za := makeValidDef("test.zombie-writes-a")
-	za.Writes = []registry.Resource{registry.ResBooks}
-	za.Run = s.run
-	b := makeValidDef("test.zombie-writes-b")
-	b.Writes = []registry.Resource{registry.ResBooks}
-	for _, d := range []registry.OperationDef{za, b} {
-		if err := h.r.RegisterOp(d); err != nil {
+	synctest.Test(t, func(t *testing.T) {
+		h := newZombieHarness(t, 2, nil)
+		s := newStubbornRun()
+		za := makeValidDef("test.zombie-writes-a")
+		za.Writes = []registry.Resource{registry.ResBooks}
+		za.Run = s.run
+		b := makeValidDef("test.zombie-writes-b")
+		b.Writes = []registry.Resource{registry.ResBooks}
+		for _, d := range []registry.OperationDef{za, b} {
+			if err := h.r.RegisterOp(d); err != nil {
+				t.Fatal(err)
+			}
+		}
+		h.start(t, s.releaseRun)
+		h.zombify(t, za.ID, s)
+		idB, err := h.r.EnqueueOp(t.Context(), b.ID, nil)
+		if err != nil {
 			t.Fatal(err)
 		}
-	}
-	h.start(t, s.releaseRun)
-	h.zombify(t, za.ID, s)
-	idB, err := h.r.EnqueueOp(t.Context(), b.ID, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	h.stayQueued(t, idB, 20)
-	s.releaseRun()
-	awaitStatus(t, h.store, idB, "completed", 5*time.Second)
+		h.stayQueued(t, idB, 20)
+		s.releaseRun()
+		awaitStatus(t, h.store, idB, "completed", 5*time.Second)
+	})
 }
 
 func TestZombie_FreesWorkerSlot(t *testing.T) {
-	h := newZombieHarness(t, 1, nil)
-	s := newStubbornRun()
-	za := makeValidDef("test.zombie-slot-a")
-	za.Run = s.run
-	b := makeValidDef("test.zombie-slot-b")
-	for _, d := range []registry.OperationDef{za, b} {
-		if err := h.r.RegisterOp(d); err != nil {
+	synctest.Test(t, func(t *testing.T) {
+		h := newZombieHarness(t, 1, nil)
+		s := newStubbornRun()
+		za := makeValidDef("test.zombie-slot-a")
+		za.Run = s.run
+		b := makeValidDef("test.zombie-slot-b")
+		for _, d := range []registry.OperationDef{za, b} {
+			if err := h.r.RegisterOp(d); err != nil {
+				t.Fatal(err)
+			}
+		}
+		h.start(t, s.releaseRun)
+		h.zombify(t, za.ID, s)
+		idB, err := h.r.EnqueueOp(t.Context(), b.ID, nil)
+		if err != nil {
 			t.Fatal(err)
 		}
-	}
-	h.start(t, s.releaseRun)
-	h.zombify(t, za.ID, s)
-	idB, err := h.r.EnqueueOp(t.Context(), b.ID, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	awaitStatus(t, h.store, idB, "completed", 5*time.Second)
-	if n := h.r.ZombieCount(); n != 1 {
-		t.Errorf("ZombieCount = %d, want 1: b must have run while the zombie was alive", n)
-	}
+		awaitStatus(t, h.store, idB, "completed", 5*time.Second)
+		if n := h.r.ZombieCount(); n != 1 {
+			t.Errorf("ZombieCount = %d, want 1: b must have run while the zombie was alive", n)
+		}
+	})
 }
 
 func TestZombie_ScanKeyUnchanged(t *testing.T) {
-	h := newZombieHarness(t, 2, nil)
-	s := newStubbornRun()
-	def := makeValidDef(registry.ScanStandDownDefIDForTest)
-	def.ConcurrencyKey = registry.ScanStandDownDefIDForTest
-	def.ResumePolicy = registry.ResumeRestart
-	def.Run = s.run
-	if err := h.r.RegisterOp(def); err != nil {
-		t.Fatal(err)
-	}
-	h.start(t, s.releaseRun)
-	zombieID := h.zombify(t, def.ID, s)
-	resumed, err := h.r.EnqueueOp(t.Context(), def.ID, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	h.stayQueued(t, resumed, 20)
-	held := h.r.HeldConcurrencyKeysForTest()
-	if len(held) != 1 || held[registry.ScanStandDownDefIDForTest] != zombieID {
-		t.Fatalf("held keys = %v, want exactly {%s: %s} (the zombie)", held, registry.ScanStandDownDefIDForTest, zombieID)
-	}
-	s.releaseRun()
-	awaitStatus(t, h.store, resumed, "completed", 5*time.Second)
+	synctest.Test(t, func(t *testing.T) {
+		h := newZombieHarness(t, 2, nil)
+		s := newStubbornRun()
+		def := makeValidDef(registry.ScanStandDownDefIDForTest)
+		def.ConcurrencyKey = registry.ScanStandDownDefIDForTest
+		def.ResumePolicy = registry.ResumeRestart
+		def.Run = s.run
+		if err := h.r.RegisterOp(def); err != nil {
+			t.Fatal(err)
+		}
+		h.start(t, s.releaseRun)
+		zombieID := h.zombify(t, def.ID, s)
+		resumed, err := h.r.EnqueueOp(t.Context(), def.ID, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.stayQueued(t, resumed, 20)
+		held := h.r.HeldConcurrencyKeysForTest()
+		if len(held) != 1 || held[registry.ScanStandDownDefIDForTest] != zombieID {
+			t.Fatalf("held keys = %v, want exactly {%s: %s} (the zombie)", held, registry.ScanStandDownDefIDForTest, zombieID)
+		}
+		s.releaseRun()
+		awaitStatus(t, h.store, resumed, "completed", 5*time.Second)
+	})
 }
 
 // TestZombie_CancelTwiceIsNoop: canceling a zombie again succeeds. On this
@@ -332,28 +343,30 @@ func TestZombie_ScanKeyUnchanged(t *testing.T) {
 // "canceled" at once, as before 05-PR4; with a recorded stop the row is left
 // to the goroutine's exit (TestZombieIsStoppingNotTerminal).
 func TestZombie_CancelTwiceIsNoop(t *testing.T) {
-	h := newZombieHarness(t, 2, nil)
-	s := newStubbornRun()
-	def := makeValidDef("test.zombie-cancel-twice")
-	def.Run = s.run
-	if err := h.r.RegisterOp(def); err != nil {
-		t.Fatal(err)
-	}
-	h.start(t, s.releaseRun)
-	id := h.zombify(t, def.ID, s)
-	for range 2 {
-		if err := h.r.Cancel(id); err != nil {
-			t.Fatalf("second cancel of a zombie: %v, want nil", err)
+	synctest.Test(t, func(t *testing.T) {
+		h := newZombieHarness(t, 2, nil)
+		s := newStubbornRun()
+		def := makeValidDef("test.zombie-cancel-twice")
+		def.Run = s.run
+		if err := h.r.RegisterOp(def); err != nil {
+			t.Fatal(err)
 		}
-	}
-	if got := h.store.statusOf(id); got != "canceled" {
-		t.Errorf("status = %q after repeated cancel of a zombie whose stop was not recorded, want canceled", got)
-	}
-	if n := h.r.ZombieCount(); n != 1 {
-		t.Errorf("ZombieCount = %d, want 1", n)
-	}
-	s.releaseRun()
-	awaitStatus(t, h.store, id, "canceled", 5*time.Second)
+		h.start(t, s.releaseRun)
+		id := h.zombify(t, def.ID, s)
+		for range 2 {
+			if err := h.r.Cancel(id); err != nil {
+				t.Fatalf("second cancel of a zombie: %v, want nil", err)
+			}
+		}
+		if got := h.store.statusOf(id); got != "canceled" {
+			t.Errorf("status = %q after repeated cancel of a zombie whose stop was not recorded, want canceled", got)
+		}
+		if n := h.r.ZombieCount(); n != 1 {
+			t.Errorf("ZombieCount = %d, want 1", n)
+		}
+		s.releaseRun()
+		awaitStatus(t, h.store, id, "canceled", 5*time.Second)
+	})
 }
 
 // The zombie a user is most likely to press Retry on is a scan a stand-down
@@ -361,38 +374,40 @@ func TestZombie_CancelTwiceIsNoop(t *testing.T) {
 // returns its row reads "running" (05-PR4), and Retry must still answer
 // ErrOpActive, not "not interrupted".
 func TestZombie_RetryRefused(t *testing.T) {
-	h := newZombieHarness(t, 2, nil)
-	s := newStubbornRun()
-	def := makeValidDef(registry.ScanStandDownDefIDForTest)
-	def.ResumePolicy = registry.ResumeRestart
-	def.Run = s.run
-	if err := h.r.RegisterOp(def); err != nil {
-		t.Fatal(err)
-	}
-	h.start(t, s.releaseRun)
-	id, err := h.r.EnqueueOp(t.Context(), def.ID, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	recv(t, s.started, "scan to start")
-	acquired := make(chan func(), 1)
-	go func() {
-		rel, aerr := h.r.AcquireScanStandDown(t.Context(), "holder-op", "test")
-		if aerr != nil {
-			rel = func() {}
+	synctest.Test(t, func(t *testing.T) {
+		h := newZombieHarness(t, 2, nil)
+		s := newStubbornRun()
+		def := makeValidDef(registry.ScanStandDownDefIDForTest)
+		def.ResumePolicy = registry.ResumeRestart
+		def.Run = s.run
+		if err := h.r.RegisterOp(def); err != nil {
+			t.Fatal(err)
 		}
-		acquired <- rel
-	}()
-	h.awaitZombie(t, id)
-	if err := h.r.RetryInterrupted(t.Context(), id, "tester"); !errors.Is(err, registry.ErrOpActive) {
-		t.Fatalf("retry of a live zombie = %v, want ErrOpActive", err)
-	}
-	if n := s.calls.Load(); n != 1 {
-		t.Fatalf("Run called %d times, want 1", n)
-	}
-	s.releaseRun()
-	rel := <-acquired
-	rel()
+		h.start(t, s.releaseRun)
+		id, err := h.r.EnqueueOp(t.Context(), def.ID, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		recv(t, s.started, "scan to start")
+		acquired := make(chan func(), 1)
+		go func() {
+			rel, aerr := h.r.AcquireScanStandDown(t.Context(), "holder-op", "test")
+			if aerr != nil {
+				rel = func() {}
+			}
+			acquired <- rel
+		}()
+		h.awaitZombie(t, id)
+		if err := h.r.RetryInterrupted(t.Context(), id, "tester"); !errors.Is(err, registry.ErrOpActive) {
+			t.Fatalf("retry of a live zombie = %v, want ErrOpActive", err)
+		}
+		if n := s.calls.Load(); n != 1 {
+			t.Fatalf("Run called %d times, want 1", n)
+		}
+		s.releaseRun()
+		rel := <-acquired
+		rel()
+	})
 }
 
 // A user Cancel of a zombie must reach its row: the zombie handle only means
@@ -403,48 +418,50 @@ func TestZombie_RetryRefused(t *testing.T) {
 // interrupted_quiesced row). The user's cancel must win over the quiesce
 // outcome decided at abandonment, and the scan must not run again.
 func TestZombie_CancelReachesALiveRow(t *testing.T) {
-	h := newZombieHarness(t, 2, nil)
-	s := newStubbornRun()
-	def := makeValidDef(registry.ScanStandDownDefIDForTest)
-	def.ResumePolicy = registry.ResumeRestart
-	def.Run = s.run
-	if err := h.r.RegisterOp(def); err != nil {
-		t.Fatal(err)
-	}
-	h.start(t, s.releaseRun)
-	id, _ := quiesceIntoZombie(t, h, s)
-	// The refused holder's release found the row still "running" and left it.
-	h.r.DispatchCycleForTest(t.Context())
-	if got := h.store.statusOf(id); got != "running" {
-		t.Fatalf("status after the holder was refused = %q, want running (no re-queue while the zombie lives)", got)
-	}
-
-	if err := h.r.Cancel(id); err != nil {
-		t.Fatalf("cancel of a zombie with a live row: %v", err)
-	}
-	if got := h.store.statusOf(id); got != "canceled" {
-		t.Fatalf("status after cancel = %q, want canceled (the user's cancel was lost)", got)
-	}
-
-	// Let the zombie exit: nothing may bring the canceled scan back.
-	s.releaseRun()
-	deadline := time.Now().Add(5 * time.Second)
-	for h.r.ZombieCount() != 0 && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond)
-	}
-	if n := h.r.ZombieCount(); n != 0 {
-		t.Fatalf("ZombieCount = %d after release, want 0", n)
-	}
-	for range 20 {
+	synctest.Test(t, func(t *testing.T) {
+		h := newZombieHarness(t, 2, nil)
+		s := newStubbornRun()
+		def := makeValidDef(registry.ScanStandDownDefIDForTest)
+		def.ResumePolicy = registry.ResumeRestart
+		def.Run = s.run
+		if err := h.r.RegisterOp(def); err != nil {
+			t.Fatal(err)
+		}
+		h.start(t, s.releaseRun)
+		id, _ := quiesceIntoZombie(t, h, s)
+		// The refused holder's release found the row still "running" and left it.
 		h.r.DispatchCycleForTest(t.Context())
-		time.Sleep(2 * time.Millisecond)
-	}
-	if got := h.store.statusOf(id); got != "canceled" {
-		t.Errorf("status after the zombie exited = %q, want canceled", got)
-	}
-	if n := s.calls.Load(); n != 1 {
-		t.Errorf("Run called %d times, want 1: the canceled scan ran again", n)
-	}
+		if got := h.store.statusOf(id); got != "running" {
+			t.Fatalf("status after the holder was refused = %q, want running (no re-queue while the zombie lives)", got)
+		}
+
+		if err := h.r.Cancel(id); err != nil {
+			t.Fatalf("cancel of a zombie with a live row: %v", err)
+		}
+		if got := h.store.statusOf(id); got != "canceled" {
+			t.Fatalf("status after cancel = %q, want canceled (the user's cancel was lost)", got)
+		}
+
+		// Let the zombie exit: nothing may bring the canceled scan back.
+		s.releaseRun()
+		deadline := time.Now().Add(5 * time.Second)
+		for h.r.ZombieCount() != 0 && time.Now().Before(deadline) {
+			time.Sleep(5 * time.Millisecond)
+		}
+		if n := h.r.ZombieCount(); n != 0 {
+			t.Fatalf("ZombieCount = %d after release, want 0", n)
+		}
+		for range 20 {
+			h.r.DispatchCycleForTest(t.Context())
+			time.Sleep(2 * time.Millisecond)
+		}
+		if got := h.store.statusOf(id); got != "canceled" {
+			t.Errorf("status after the zombie exited = %q, want canceled", got)
+		}
+		if n := s.calls.Load(); n != 1 {
+			t.Errorf("Run called %d times, want 1: the canceled scan ran again", n)
+		}
+	})
 }
 
 // TestZombie_QuiescedScanRequeuedAfterExit: a scan a stand-down quiesced, whose
@@ -455,24 +472,26 @@ func TestZombie_CancelReachesALiveRow(t *testing.T) {
 // the next boot. Mutation check: drop the resumeDroppedScanOnRelease call in
 // executeRun's exit monitor and the scan never runs again.
 func TestZombie_QuiescedScanRequeuedAfterExit(t *testing.T) {
-	h := newZombieHarness(t, 2, nil)
-	s := newStubbornRun()
-	def := makeValidDef(registry.ScanStandDownDefIDForTest)
-	def.ResumePolicy = registry.ResumeRestart
-	def.Run = s.run
-	if err := h.r.RegisterOp(def); err != nil {
-		t.Fatal(err)
-	}
-	h.start(t, s.releaseRun)
-	id, _ := quiesceIntoZombie(t, h, s)
-	if got := h.store.statusOf(id); got != "running" {
-		t.Fatalf("status after the holder was refused = %q, want running", got)
-	}
-	s.releaseRun()
-	awaitStatus(t, h.store, id, "completed", 5*time.Second)
-	if n := s.calls.Load(); n != 2 {
-		t.Fatalf("Run called %d times, want 2 (the quiesced scan resumed once)", n)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		h := newZombieHarness(t, 2, nil)
+		s := newStubbornRun()
+		def := makeValidDef(registry.ScanStandDownDefIDForTest)
+		def.ResumePolicy = registry.ResumeRestart
+		def.Run = s.run
+		if err := h.r.RegisterOp(def); err != nil {
+			t.Fatal(err)
+		}
+		h.start(t, s.releaseRun)
+		id, _ := quiesceIntoZombie(t, h, s)
+		if got := h.store.statusOf(id); got != "running" {
+			t.Fatalf("status after the holder was refused = %q, want running", got)
+		}
+		s.releaseRun()
+		awaitStatus(t, h.store, id, "completed", 5*time.Second)
+		if n := s.calls.Load(); n != 2 {
+			t.Fatalf("Run called %d times, want 2 (the quiesced scan resumed once)", n)
+		}
+	})
 }
 
 // A zombie still alive when Shutdown times out is "stopping" with a final
@@ -483,24 +502,27 @@ func TestZombie_QuiescedScanRequeuedAfterExit(t *testing.T) {
 // slotReleased branch and it is stamped interrupted_dropped from the
 // ResumePolicy -- a stopped run made resumable.
 func TestZombie_ShutdownTimeoutKeepsTerminalStatus(t *testing.T) {
-	h := newZombieHarness(t, 2, nil)
-	s := newStubbornRun()
-	defer s.releaseRun()
-	def := makeValidDef("test.zombie-shutdown")
-	def.Run = s.run
-	if err := h.r.RegisterOp(def); err != nil {
-		t.Fatal(err)
-	}
-	h.r.Start(t.Context())
-	id := h.zombify(t, def.ID, s)
-	sctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
-	defer cancel()
-	if err := h.r.Shutdown(sctx); err == nil {
-		t.Fatal("Shutdown returned nil; the zombie should have held the drain until the context expired")
-	}
-	if got := h.store.statusOf(id); got != "canceled" {
-		t.Fatalf("zombie row = %q after shutdown timeout, want canceled", got)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		h := newZombieHarness(t, 2, nil)
+		s := newStubbornRun()
+		defer s.releaseRun()
+		def := makeValidDef("test.zombie-shutdown")
+		def.Run = s.run
+		if err := h.r.RegisterOp(def); err != nil {
+			t.Fatal(err)
+		}
+		h.r.Start(t.Context())
+		t.Cleanup(func() { shutdownInBubble(h.r) })
+		id := h.zombify(t, def.ID, s)
+		sctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+		defer cancel()
+		if err := h.r.Shutdown(sctx); err == nil {
+			t.Fatal("Shutdown returned nil; the zombie should have held the drain until the context expired")
+		}
+		if got := h.store.statusOf(id); got != "canceled" {
+			t.Fatalf("zombie row = %q after shutdown timeout, want canceled", got)
+		}
+	})
 }
 
 // lockedBuffer is a bytes.Buffer safe for the registry's goroutines to log
@@ -529,41 +551,43 @@ func (b *lockedBuffer) lines(substr string) []string {
 }
 
 func TestZombie_WarnAfterTenMinutes(t *testing.T) {
-	logs := &lockedBuffer{}
-	h := newZombieHarness(t, 2, slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelWarn})))
-	s := newStubbornRun()
-	def := makeValidDef("test.zombie-warn")
-	def.Run = s.run
-	if err := h.r.RegisterOp(def); err != nil {
-		t.Fatal(err)
-	}
-	h.start(t, s.releaseRun)
-	id := h.zombify(t, def.ID, s)
-	const marker = "zombie op goroutine still alive"
-	step := func(d time.Duration, want int) {
-		t.Helper()
-		h.clk.Advance(d)
-		h.r.WatchdogCycleForTest()
-		if got := logs.lines(marker); len(got) != want {
-			t.Fatalf("after advancing %s: %d zombie warnings, want %d: %q", d, len(got), want, got)
+	synctest.Test(t, func(t *testing.T) {
+		logs := &lockedBuffer{}
+		h := newZombieHarness(t, 2, slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelWarn})))
+		s := newStubbornRun()
+		def := makeValidDef("test.zombie-warn")
+		def.Run = s.run
+		if err := h.r.RegisterOp(def); err != nil {
+			t.Fatal(err)
 		}
-	}
-	step(9*time.Minute+59*time.Second, 0) // +9m59s
-	step(time.Second, 1)                  // +10m
-	step(30*time.Second, 1)               // +10m30s
-	step(30*time.Second, 2)               // +11m
-	for _, l := range logs.lines(marker) {
-		if !strings.Contains(l, "level=WARN") || !strings.Contains(l, id) || !strings.Contains(l, def.ID) {
-			t.Errorf("warning lacks level, op id or def id: %q", l)
+		h.start(t, s.releaseRun)
+		id := h.zombify(t, def.ID, s)
+		const marker = "zombie op goroutine still alive"
+		step := func(d time.Duration, want int) {
+			t.Helper()
+			h.clk.Advance(d)
+			h.r.WatchdogCycleForTest()
+			if got := logs.lines(marker); len(got) != want {
+				t.Fatalf("after advancing %s: %d zombie warnings, want %d: %q", d, len(got), want, got)
+			}
 		}
-	}
-	// Eleven minutes without progress is past the default ProgressTimeout,
-	// but a zombie was already stopped: the watchdog must not strike it (or
-	// set userCanceled on it, which would turn a quiesce outcome into a
-	// cancel).
-	if n := len(h.store.strikesOfKind(id, "stuck")) + len(h.store.strikesOfKind(id, "never_reported")); n != 0 {
-		t.Errorf("the watchdog struck a zombie %d times", n)
-	}
+		step(9*time.Minute+59*time.Second, 0) // +9m59s
+		step(time.Second, 1)                  // +10m
+		step(30*time.Second, 1)               // +10m30s
+		step(30*time.Second, 2)               // +11m
+		for _, l := range logs.lines(marker) {
+			if !strings.Contains(l, "level=WARN") || !strings.Contains(l, id) || !strings.Contains(l, def.ID) {
+				t.Errorf("warning lacks level, op id or def id: %q", l)
+			}
+		}
+		// Eleven minutes without progress is past the default ProgressTimeout,
+		// but a zombie was already stopped: the watchdog must not strike it (or
+		// set userCanceled on it, which would turn a quiesce outcome into a
+		// cancel).
+		if n := len(h.store.strikesOfKind(id, "stuck")) + len(h.store.strikesOfKind(id, "never_reported")); n != 0 {
+			t.Errorf("the watchdog struck a zombie %d times", n)
+		}
+	})
 }
 
 // recvAcquire waits for a stand-down acquire to return. The bound is far below
@@ -584,53 +608,55 @@ func recvAcquire(t *testing.T, ch <-chan error, what string) error {
 // lease (the default 5m here), holds nothing, is refused the same way while the
 // zombie lives, and gets the gate once the goroutine has returned.
 func TestZombie_StandDownFailsFastWhenScanAbandoned(t *testing.T) {
-	h := newZombieHarness(t, 2, nil)
-	s := newStubbornRun()
-	def := makeValidDef(registry.ScanStandDownDefIDForTest)
-	def.ResumePolicy = registry.ResumeRestart
-	def.Run = s.run
-	if err := h.r.RegisterOp(def); err != nil {
-		t.Fatal(err)
-	}
-	h.start(t, s.releaseRun)
-
-	// Refused while waiting on the scan when it is abandoned.
-	id, aerr := quiesceIntoZombie(t, h, s)
-	if !strings.Contains(aerr.Error(), id) {
-		t.Errorf("error %q does not name the abandoned scan %s", aerr, id)
-	}
-	if h.r.ScanStandDownValid("holder-op") {
-		t.Error("the refused holder still holds the gate")
-	}
-	if h.r.RenewScanStandDown("holder-op") {
-		t.Error("the refused holder could renew its lease")
-	}
-
-	// Refused at once when the scan is already a zombie.
-	second := make(chan error, 1)
-	go func() {
-		rel, err := h.r.AcquireScanStandDown(t.Context(), "second-holder", "test")
-		if err == nil {
-			rel()
+	synctest.Test(t, func(t *testing.T) {
+		h := newZombieHarness(t, 2, nil)
+		s := newStubbornRun()
+		def := makeValidDef(registry.ScanStandDownDefIDForTest)
+		def.ResumePolicy = registry.ResumeRestart
+		def.Run = s.run
+		if err := h.r.RegisterOp(def); err != nil {
+			t.Fatal(err)
 		}
-		second <- err
-	}()
-	if err := recvAcquire(t, second, "the second acquire"); !errors.Is(err, registry.ErrScanCouldNotPark) {
-		t.Fatalf("acquire against a zombie scan = %v, want ErrScanCouldNotPark", err)
-	}
+		h.start(t, s.releaseRun)
 
-	// The goroutine returns: the quiesced scan resumes once, and the gate is
-	// free to take again.
-	s.releaseRun()
-	awaitStatus(t, h.store, id, "completed", 5*time.Second)
-	rel, err := h.r.AcquireScanStandDown(t.Context(), "third-holder", "test")
-	if err != nil {
-		t.Fatalf("acquire after the zombie exited: %v", err)
-	}
-	rel()
-	if n := s.calls.Load(); n != 2 {
-		t.Fatalf("Run called %d times, want 2 (the quiesced scan resumed once)", n)
-	}
+		// Refused while waiting on the scan when it is abandoned.
+		id, aerr := quiesceIntoZombie(t, h, s)
+		if !strings.Contains(aerr.Error(), id) {
+			t.Errorf("error %q does not name the abandoned scan %s", aerr, id)
+		}
+		if h.r.ScanStandDownValid("holder-op") {
+			t.Error("the refused holder still holds the gate")
+		}
+		if h.r.RenewScanStandDown("holder-op") {
+			t.Error("the refused holder could renew its lease")
+		}
+
+		// Refused at once when the scan is already a zombie.
+		second := make(chan error, 1)
+		go func() {
+			rel, err := h.r.AcquireScanStandDown(t.Context(), "second-holder", "test")
+			if err == nil {
+				rel()
+			}
+			second <- err
+		}()
+		if err := recvAcquire(t, second, "the second acquire"); !errors.Is(err, registry.ErrScanCouldNotPark) {
+			t.Fatalf("acquire against a zombie scan = %v, want ErrScanCouldNotPark", err)
+		}
+
+		// The goroutine returns: the quiesced scan resumes once, and the gate is
+		// free to take again.
+		s.releaseRun()
+		awaitStatus(t, h.store, id, "completed", 5*time.Second)
+		rel, err := h.r.AcquireScanStandDown(t.Context(), "third-holder", "test")
+		if err != nil {
+			t.Fatalf("acquire after the zombie exited: %v", err)
+		}
+		rel()
+		if n := s.calls.Load(); n != 2 {
+			t.Fatalf("Run called %d times, want 2 (the quiesced scan resumed once)", n)
+		}
+	})
 }
 
 // quiesceIntoZombie starts a scan, has a stand-down holder quiesce it into a
@@ -667,26 +693,29 @@ func quiesceIntoZombie(t *testing.T, h *zombieHarness, s *stubbornRun) (string, 
 // resumable; like the exit monitor (settleInterrupted) it must write
 // "canceled".
 func TestZombie_ShutdownSettlesALateUserCancel(t *testing.T) {
-	h := newZombieHarness(t, 2, nil)
-	s := newStubbornRun()
-	defer s.releaseRun()
-	def := makeValidDef(registry.ScanStandDownDefIDForTest)
-	def.ResumePolicy = registry.ResumeRestart
-	def.Run = s.run
-	if err := h.r.RegisterOp(def); err != nil {
-		t.Fatal(err)
-	}
-	h.r.Start(t.Context())
-	id, _ := quiesceIntoZombie(t, h, s)
-	if !h.r.MarkUserCanceledForTest(id) {
-		t.Fatal("no handle for the zombie")
-	}
-	sctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
-	defer cancel()
-	_ = h.r.Shutdown(sctx)
-	if got := h.store.statusOf(id); got != "canceled" {
-		t.Fatalf("zombie row = %q after shutdown, want canceled (the user's cancel)", got)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		h := newZombieHarness(t, 2, nil)
+		s := newStubbornRun()
+		defer s.releaseRun()
+		def := makeValidDef(registry.ScanStandDownDefIDForTest)
+		def.ResumePolicy = registry.ResumeRestart
+		def.Run = s.run
+		if err := h.r.RegisterOp(def); err != nil {
+			t.Fatal(err)
+		}
+		h.r.Start(t.Context())
+		t.Cleanup(func() { shutdownInBubble(h.r) })
+		id, _ := quiesceIntoZombie(t, h, s)
+		if !h.r.MarkUserCanceledForTest(id) {
+			t.Fatal("no handle for the zombie")
+		}
+		sctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+		defer cancel()
+		_ = h.r.Shutdown(sctx)
+		if got := h.store.statusOf(id); got != "canceled" {
+			t.Fatalf("zombie row = %q after shutdown, want canceled (the user's cancel)", got)
+		}
+	})
 }
 
 // TestZombie_ExitDuringShutdownLeavesQuiescedScan: a quiesced scan's zombie
@@ -694,41 +723,44 @@ func TestZombie_ShutdownSettlesALateUserCancel(t *testing.T) {
 // next boot resumes it. Re-queueing it from the exit monitor would publish a
 // run nobody starts and count a second resume for one restart.
 func TestZombie_ExitDuringShutdownLeavesQuiescedScan(t *testing.T) {
-	h := newZombieHarness(t, 2, nil)
-	s := newStubbornRun()
-	defer s.releaseRun()
-	def := makeValidDef(registry.ScanStandDownDefIDForTest)
-	def.ResumePolicy = registry.ResumeRestart
-	def.Run = s.run
-	if err := h.r.RegisterOp(def); err != nil {
-		t.Fatal(err)
-	}
-	h.r.Start(t.Context())
-	// The refused holder's release found the row "running".
-	id, _ := quiesceIntoZombie(t, h, s)
-	if got := h.store.statusOf(id); got != "running" {
-		t.Fatalf("status after the holder was refused = %q, want running", got)
-	}
-	done := make(chan error, 1)
-	go func() {
-		sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		done <- h.r.Shutdown(sctx)
-	}()
-	deadline := time.Now().Add(5 * time.Second)
-	for !h.r.ShuttingDownForTest() && time.Now().Before(deadline) {
-		time.Sleep(time.Millisecond)
-	}
-	s.releaseRun()
-	if err := <-done; err != nil {
-		t.Fatalf("Shutdown: %v", err)
-	}
-	if got := h.store.statusOf(id); got != "interrupted_quiesced" {
-		t.Fatalf("status after the zombie exited during shutdown = %q, want interrupted_quiesced (resumed by the next boot)", got)
-	}
-	if n := s.calls.Load(); n != 1 {
-		t.Fatalf("Run called %d times, want 1", n)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		h := newZombieHarness(t, 2, nil)
+		s := newStubbornRun()
+		defer s.releaseRun()
+		def := makeValidDef(registry.ScanStandDownDefIDForTest)
+		def.ResumePolicy = registry.ResumeRestart
+		def.Run = s.run
+		if err := h.r.RegisterOp(def); err != nil {
+			t.Fatal(err)
+		}
+		h.r.Start(t.Context())
+		t.Cleanup(func() { shutdownInBubble(h.r) })
+		// The refused holder's release found the row "running".
+		id, _ := quiesceIntoZombie(t, h, s)
+		if got := h.store.statusOf(id); got != "running" {
+			t.Fatalf("status after the holder was refused = %q, want running", got)
+		}
+		done := make(chan error, 1)
+		go func() {
+			sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			done <- h.r.Shutdown(sctx)
+		}()
+		deadline := time.Now().Add(5 * time.Second)
+		for !h.r.ShuttingDownForTest() && time.Now().Before(deadline) {
+			time.Sleep(time.Millisecond)
+		}
+		s.releaseRun()
+		if err := <-done; err != nil {
+			t.Fatalf("Shutdown: %v", err)
+		}
+		if got := h.store.statusOf(id); got != "interrupted_quiesced" {
+			t.Fatalf("status after the zombie exited during shutdown = %q, want interrupted_quiesced (resumed by the next boot)", got)
+		}
+		if n := s.calls.Load(); n != 1 {
+			t.Fatalf("Run called %d times, want 1", n)
+		}
+	})
 }
 
 // fenceProbeRun hands its fence to the test, then blocks until ctx ends and
@@ -824,19 +856,27 @@ func TestFence_RevokedOnEveryStopPath(t *testing.T) {
 				d.ResumePolicy = registry.ResumeRestart
 			},
 			stop: func(t *testing.T, h *zombieHarness, _ string) {
-				go func() {
+				var wg sync.WaitGroup
+				// t.Context is canceled before cleanups run, which ends a
+				// still-pending acquire.
+				t.Cleanup(wg.Wait)
+				wg.Go(func() {
 					if rel, err := h.r.AcquireScanStandDown(t.Context(), "holder-op", "test"); err == nil {
 						rel()
 					}
-				}()
+				})
 			}},
 		{name: "shutdown", ordered: true,
-			stop: func(_ *testing.T, h *zombieHarness, _ string) {
-				go func() {
+			stop: func(t *testing.T, h *zombieHarness, _ string) {
+				var wg sync.WaitGroup
+				// The bubble's clock stops when its root returns, so the
+				// drain has to finish first.
+				t.Cleanup(wg.Wait)
+				wg.Go(func() {
 					sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 					defer cancel()
 					_ = h.r.Shutdown(sctx)
-				}()
+				})
 			}},
 		{name: "lost stand-down lease", ordered: true,
 			prep: func(_ *registry.OperationDef, p *fenceProbeRun) { p.waitFence = true },
@@ -849,66 +889,68 @@ func TestFence_RevokedOnEveryStopPath(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			h := newZombieHarness(t, 2, nil)
-			p := newFenceProbe()
-			def := makeValidDef("test.fence-stop")
-			def.Run = p.run
-			if tc.prep != nil {
-				tc.prep(&def, p)
-			}
-			if err := h.r.RegisterOp(def); err != nil {
-				t.Fatal(err)
-			}
-			h.start(t)
-			id, err := h.r.EnqueueOp(t.Context(), def.ID, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var fence opswriter.Fence
-			select {
-			case fence = <-p.fence:
-			case <-time.After(5 * time.Second):
-				t.Fatal("run did not start")
-			}
-			if tc.deadline {
-				// The expiry runs on the wall clock (context.WithTimeout), so a
-				// loaded machine can fire it before this goroutine is scheduled.
-				// Judge freshness at the instant the run started instead.
-				if p.entryRevoked && p.entryCtxErr == nil {
-					t.Fatalf("fence revoked on run entry while the run context was still live (epoch=%d)", fence.Epoch())
+			synctest.Test(t, func(t *testing.T) {
+				h := newZombieHarness(t, 2, nil)
+				p := newFenceProbe()
+				def := makeValidDef("test.fence-stop")
+				def.Run = p.run
+				if tc.prep != nil {
+					tc.prep(&def, p)
 				}
-				if p.entryCtxErr != nil {
-					t.Logf("deadline expired before the run started (%v); freshness check vacuous this iteration", p.entryCtxErr)
+				if err := h.r.RegisterOp(def); err != nil {
+					t.Fatal(err)
 				}
-				if fence.Epoch() == 0 {
-					t.Fatalf("fresh fence: epoch=0, want an epoch")
+				h.start(t)
+				id, err := h.r.EnqueueOp(t.Context(), def.ID, nil)
+				if err != nil {
+					t.Fatal(err)
 				}
-			} else if fence.Revoked() || fence.Epoch() == 0 {
-				t.Fatalf("fresh fence: revoked=%v epoch=%d, want valid with an epoch", fence.Revoked(), fence.Epoch())
-			}
-			tc.stop(t, h, id)
-			var at fenceAtDone
-			select {
-			case at = <-p.atDone:
-			case <-time.After(5 * time.Second):
-				t.Fatal("run never saw the stop")
-			}
-			if !errors.Is(at.check, opswriter.ErrFenced) {
-				t.Fatalf("Check() when the run saw the stop = %v, want ErrFenced", at.check)
-			}
-			if tc.ordered && !at.revoked {
-				t.Fatal("the run saw ctx.Done() before its fence was revoked")
-			}
-			deadline := time.Now().Add(time.Second)
-			for !fence.Revoked() && time.Now().Before(deadline) {
-				time.Sleep(time.Millisecond)
-			}
-			if !fence.Revoked() {
-				t.Fatal("fence not revoked after the stop")
-			}
-			if !errors.Is(fence.Check(), opswriter.ErrFenced) {
-				t.Fatalf("Check() = %v, want ErrFenced", fence.Check())
-			}
+				var fence opswriter.Fence
+				select {
+				case fence = <-p.fence:
+				case <-time.After(5 * time.Second):
+					t.Fatal("run did not start")
+				}
+				if tc.deadline {
+					// The expiry runs on the wall clock (context.WithTimeout), so a
+					// loaded machine can fire it before this goroutine is scheduled.
+					// Judge freshness at the instant the run started instead.
+					if p.entryRevoked && p.entryCtxErr == nil {
+						t.Fatalf("fence revoked on run entry while the run context was still live (epoch=%d)", fence.Epoch())
+					}
+					if p.entryCtxErr != nil {
+						t.Logf("deadline expired before the run started (%v); freshness check vacuous this iteration", p.entryCtxErr)
+					}
+					if fence.Epoch() == 0 {
+						t.Fatalf("fresh fence: epoch=0, want an epoch")
+					}
+				} else if fence.Revoked() || fence.Epoch() == 0 {
+					t.Fatalf("fresh fence: revoked=%v epoch=%d, want valid with an epoch", fence.Revoked(), fence.Epoch())
+				}
+				tc.stop(t, h, id)
+				var at fenceAtDone
+				select {
+				case at = <-p.atDone:
+				case <-time.After(5 * time.Second):
+					t.Fatal("run never saw the stop")
+				}
+				if !errors.Is(at.check, opswriter.ErrFenced) {
+					t.Fatalf("Check() when the run saw the stop = %v, want ErrFenced", at.check)
+				}
+				if tc.ordered && !at.revoked {
+					t.Fatal("the run saw ctx.Done() before its fence was revoked")
+				}
+				deadline := time.Now().Add(time.Second)
+				for !fence.Revoked() && time.Now().Before(deadline) {
+					time.Sleep(time.Millisecond)
+				}
+				if !fence.Revoked() {
+					t.Fatal("fence not revoked after the stop")
+				}
+				if !errors.Is(fence.Check(), opswriter.ErrFenced) {
+					t.Fatalf("Check() = %v, want ErrFenced", fence.Check())
+				}
+			})
 		})
 	}
 }

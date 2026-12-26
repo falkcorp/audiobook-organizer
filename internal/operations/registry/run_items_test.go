@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
@@ -128,51 +129,55 @@ func TestRunItems_Parallel_AllSucceed(t *testing.T) {
 }
 
 func TestRunItems_Parallel_FailFast_CancelsRemaining(t *testing.T) {
-	r := &stubReporterForItems{}
-	items := make([]int, 100)
-	for i := range items {
-		items[i] = i
-	}
-	errBoom := errors.New("boom")
-	var count atomic.Int32
-	err := registry.RunItems(context.Background(), r, items, func(ctx context.Context, n int) error {
-		count.Add(1)
-		if n == 0 {
-			return errBoom
+	synctest.Test(t, func(t *testing.T) {
+		r := &stubReporterForItems{}
+		items := make([]int, 100)
+		for i := range items {
+			items[i] = i
 		}
-		// Simulate slow work — will be cancelled by ctx.Done()
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(500 * time.Millisecond):
-			return nil
+		errBoom := errors.New("boom")
+		var count atomic.Int32
+		err := registry.RunItems(context.Background(), r, items, func(ctx context.Context, n int) error {
+			count.Add(1)
+			if n == 0 {
+				return errBoom
+			}
+			// Simulate slow work — will be cancelled by ctx.Done()
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(500 * time.Millisecond):
+				return nil
+			}
+		}, registry.RunItemsOptions{Concurrency: 4, ErrMode: registry.ErrModeFail})
+		if err == nil {
+			t.Fatal("expected error")
 		}
-	}, registry.RunItemsOptions{Concurrency: 4, ErrMode: registry.ErrModeFail})
-	if err == nil {
-		t.Fatal("expected error")
-	}
-	if count.Load() >= 100 {
-		t.Fatalf("expected fewer than 100 items to run; got %d", count.Load())
-	}
+		if count.Load() >= 100 {
+			t.Fatalf("expected fewer than 100 items to run; got %d", count.Load())
+		}
+	})
 }
 
 func TestRunItems_PerItemTimeout(t *testing.T) {
-	r := &stubReporterForItems{}
-	items := []int{1}
-	err := registry.RunItems(context.Background(), r, items, func(ctx context.Context, n int) error {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(200 * time.Millisecond):
-			return nil
+	synctest.Test(t, func(t *testing.T) {
+		r := &stubReporterForItems{}
+		items := []int{1}
+		err := registry.RunItems(context.Background(), r, items, func(ctx context.Context, n int) error {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(200 * time.Millisecond):
+				return nil
+			}
+		}, registry.RunItemsOptions{PerItemTimeout: 10 * time.Millisecond})
+		if err == nil {
+			t.Fatal("expected a timeout error")
 		}
-	}, registry.RunItemsOptions{PerItemTimeout: 10 * time.Millisecond})
-	if err == nil {
-		t.Fatal("expected a timeout error")
-	}
-	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("expected DeadlineExceeded, got %v", err)
-	}
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("expected DeadlineExceeded, got %v", err)
+		}
+	})
 }
 
 func TestRunItems_ContextCancellation(t *testing.T) {

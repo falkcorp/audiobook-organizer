@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
@@ -60,19 +61,21 @@ func TestScanStandDownCheckpoint_SlowLoopLongerThanLeaseKeepsHold(t *testing.T) 
 // Without the per-item beat the same loop loses the hold: this is the failure
 // the checkpoint exists to prevent, measured against the real registry.
 func TestScanStandDownCheckpoint_LoopWithoutBeatLosesHold(t *testing.T) {
-	const lease = 100 * time.Millisecond
-	r := registry.NewWithOptions(newFakeStore(), slog.Default(), 1, registry.Options{ScanStandDownLease: lease})
-	hold, err := registry.HoldScanStandDown(t.Context(), r, &opReporter{id: "op-quiet"}, "quiet apply")
-	if err != nil {
-		t.Fatalf("HoldScanStandDown: %v", err)
-	}
-	time.Sleep(2 * lease)
-	if err := hold.Checkpoint(); !errors.Is(err, registry.ErrScanStandDownLost) {
-		t.Fatalf("checkpoint after a lapsed lease: want ErrScanStandDownLost, got %v", err)
-	}
-	if err := hold.Finish(nil); !errors.Is(err, registry.ErrScanStandDownLost) {
-		t.Fatalf("Finish must report the lost hold, got %v", err)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		const lease = 100 * time.Millisecond
+		r := registry.NewWithOptions(newFakeStore(), slog.Default(), 1, registry.Options{ScanStandDownLease: lease})
+		hold, err := registry.HoldScanStandDown(t.Context(), r, &opReporter{id: "op-quiet"}, "quiet apply")
+		if err != nil {
+			t.Fatalf("HoldScanStandDown: %v", err)
+		}
+		time.Sleep(2 * lease)
+		if err := hold.Checkpoint(); !errors.Is(err, registry.ErrScanStandDownLost) {
+			t.Fatalf("checkpoint after a lapsed lease: want ErrScanStandDownLost, got %v", err)
+		}
+		if err := hold.Finish(nil); !errors.Is(err, registry.ErrScanStandDownLost) {
+			t.Fatalf("Finish must report the lost hold, got %v", err)
+		}
+	})
 }
 
 // A lost hold stops the loop before the next write, in a hand-written loop and
@@ -125,63 +128,66 @@ func TestScanStandDownCheckpoint_LostHoldStopsBeforeNextWrite(t *testing.T) {
 // release must re-queue it; before the fix nothing recorded it and it stayed
 // parked until the next startup sweep.
 func TestScanStandDown_ScanDroppedAtPickupResumesOnRelease(t *testing.T) {
-	ctx := t.Context()
-	store := newFakeStore()
-	r := registry.New(store, slog.Default(), 1, nil)
-	starts := make(chan struct{}, 8)
-	if err := r.RegisterOp(countingScanDef(starts)); err != nil {
-		t.Fatalf("RegisterOp scan: %v", err)
-	}
-	blockerStarted, unblock := make(chan struct{}), make(chan struct{})
-	blocker := makeValidDef("test.blocker")
-	blocker.ConcurrencyKey = "test.blocker"
-	blocker.Run = func(context.Context, json.RawMessage, registry.Reporter) error {
-		close(blockerStarted)
-		<-unblock
-		return nil
-	}
-	if err := r.RegisterOp(blocker); err != nil {
-		t.Fatalf("RegisterOp blocker: %v", err)
-	}
-	r.Start(ctx)
-	if _, err := r.EnqueueOp(ctx, "test.blocker", nil); err != nil {
-		t.Fatalf("EnqueueOp blocker: %v", err)
-	}
-	<-blockerStarted // the only worker is busy from here on
-
-	scanID, err := r.EnqueueOp(ctx, testScanDefID, nil)
-	if err != nil {
-		t.Fatalf("EnqueueOp scan: %v", err)
-	}
-	// Wait until the dispatcher has claimed the scan (stub handle, no worker).
-	// LibraryScanRunning counts a claimed stub and registers nothing.
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		if r.LibraryScanRunning() {
-			break
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		store := newFakeStore()
+		r := registry.New(store, slog.Default(), 1, nil)
+		starts := make(chan struct{}, 8)
+		if err := r.RegisterOp(countingScanDef(starts)); err != nil {
+			t.Fatalf("RegisterOp scan: %v", err)
 		}
-		if time.Now().After(deadline) {
-			t.Fatal("dispatcher never claimed the scan")
+		blockerStarted, unblock := make(chan struct{}), make(chan struct{})
+		blocker := makeValidDef("test.blocker")
+		blocker.ConcurrencyKey = "test.blocker"
+		blocker.Run = func(context.Context, json.RawMessage, registry.Reporter) error {
+			close(blockerStarted)
+			<-unblock
+			return nil
 		}
-		time.Sleep(10 * time.Millisecond)
-	}
+		if err := r.RegisterOp(blocker); err != nil {
+			t.Fatalf("RegisterOp blocker: %v", err)
+		}
+		r.Start(ctx)
+		t.Cleanup(func() { shutdownInBubble(r) })
+		if _, err := r.EnqueueOp(ctx, "test.blocker", nil); err != nil {
+			t.Fatalf("EnqueueOp blocker: %v", err)
+		}
+		<-blockerStarted // the only worker is busy from here on
 
-	// A blocking holder arrives now: stubs have no goroutine to park, so it
-	// returns at once with the claimed scan still waiting for a worker.
-	release, err := r.AcquireScanStandDown(ctx, "holder-op", "apply")
-	if err != nil {
-		t.Fatalf("AcquireScanStandDown: %v", err)
-	}
-	close(unblock)
-	awaitStatus(t, store, scanID, "interrupted_quiesced", 3*time.Second)
-	select {
-	case <-starts:
-		t.Fatal("the scan ran while a holder held the stand-down")
-	case <-time.After(200 * time.Millisecond):
-	}
+		scanID, err := r.EnqueueOp(ctx, testScanDefID, nil)
+		if err != nil {
+			t.Fatalf("EnqueueOp scan: %v", err)
+		}
+		// Wait until the dispatcher has claimed the scan (stub handle, no worker).
+		// LibraryScanRunning counts a claimed stub and registers nothing.
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			if r.LibraryScanRunning() {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("dispatcher never claimed the scan")
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
 
-	release()
-	awaitStart(t, starts, "scan re-queued by the last release")
+		// A blocking holder arrives now: stubs have no goroutine to park, so it
+		// returns at once with the claimed scan still waiting for a worker.
+		release, err := r.AcquireScanStandDown(ctx, "holder-op", "apply")
+		if err != nil {
+			t.Fatalf("AcquireScanStandDown: %v", err)
+		}
+		close(unblock)
+		awaitStatus(t, store, scanID, "interrupted_quiesced", 3*time.Second)
+		select {
+		case <-starts:
+			t.Fatal("the scan ran while a holder held the stand-down")
+		case <-time.After(200 * time.Millisecond):
+		}
+
+		release()
+		awaitStart(t, starts, "scan re-queued by the last release")
+	})
 }
 
 // flakyGate renews okFor times, then reports the lease gone.

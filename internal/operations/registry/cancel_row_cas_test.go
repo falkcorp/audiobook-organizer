@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -299,40 +300,42 @@ func (h *cancelHarness) assertStaysCanceledAfterGateRelease(t *testing.T) {
 // context nobody waits on, and return success; the stand-down release then
 // re-queued the scan and it ran.
 func TestCancel_LostQueuedCASToThePickupGateCancelsTheQuiescedRow(t *testing.T) {
-	h := newCancelHarness(t, registry.ScanStandDownDefIDForTest, registry.ResumeRestart)
-	s := h.store
-	s.gateMode = gateWriteAfter
-	s.onRead = func() (*database.OperationV2Row, error) {
-		if err := s.fakeStore.ResetOperationV2ForResume(s.target); err != nil {
-			return nil, err
+	synctest.Test(t, func(t *testing.T) {
+		h := newCancelHarness(t, registry.ScanStandDownDefIDForTest, registry.ResumeRestart)
+		s := h.store
+		s.gateMode = gateWriteAfter
+		s.onRead = func() (*database.OperationV2Row, error) {
+			if err := s.fakeStore.ResetOperationV2ForResume(s.target); err != nil {
+				return nil, err
+			}
+			snapshot, err := s.fakeStore.GetOperationV2(s.target)
+			if err != nil {
+				return nil, err
+			}
+			s.raiseGate.Store(true)
+			h.r.DispatchCycleForTest(context.Background())
+			select {
+			case <-s.gateArrived:
+			case <-time.After(5 * time.Second):
+				return nil, context.DeadlineExceeded
+			}
+			return snapshot, nil
 		}
-		snapshot, err := s.fakeStore.GetOperationV2(s.target)
-		if err != nil {
-			return nil, err
-		}
-		s.raiseGate.Store(true)
-		h.r.DispatchCycleForTest(context.Background())
-		select {
-		case <-s.gateArrived:
-		case <-time.After(5 * time.Second):
-			return nil, context.DeadlineExceeded
-		}
-		return snapshot, nil
-	}
-	// A quiesced row nothing runs: Cancel's lock-free attempt misses it and
-	// the row loop takes retryMu and reads it (the hook).
-	h.insert("interrupted_quiesced")
-	s.armRead.Store(true)
+		// A quiesced row nothing runs: Cancel's lock-free attempt misses it and
+		// the row loop takes retryMu and reads it (the hook).
+		h.insert("interrupted_quiesced")
+		s.armRead.Store(true)
 
-	err := h.r.Cancel(s.target)
-	s.proceed()
-	if err != nil {
-		t.Fatalf("Cancel: %v", err)
-	}
-	if got := s.statusOf(s.target); got != "canceled" {
-		t.Fatalf("status right after Cancel = %q, want canceled (Cancel left the quiesced row live)", got)
-	}
-	h.assertStaysCanceledAfterGateRelease(t)
+		err := h.r.Cancel(s.target)
+		s.proceed()
+		if err != nil {
+			t.Fatalf("Cancel: %v", err)
+		}
+		if got := s.statusOf(s.target); got != "canceled" {
+			t.Fatalf("status right after Cancel = %q, want canceled (Cancel left the quiesced row live)", got)
+		}
+		h.assertStaysCanceledAfterGateRelease(t)
+	})
 }
 
 // TestCancel_WonQueuedCASIsNotOverwrittenByThePickupGate is the half of S1
@@ -341,36 +344,38 @@ func TestCancel_LostQueuedCASToThePickupGateCancelsTheQuiescedRow(t *testing.T) 
 // only then does the worker's pickup gate fire. Its write was unconditional:
 // it turned "canceled" back into interrupted_quiesced and scheduled a resume.
 func TestCancel_WonQueuedCASIsNotOverwrittenByThePickupGate(t *testing.T) {
-	h := newCancelHarness(t, registry.ScanStandDownDefIDForTest, registry.ResumeRestart)
-	s := h.store
-	s.gateMode = gateWriteBefore
-	s.beforeCAS = func() {
-		// The row is made queued only here, inside Cancel, so the background
-		// dispatcher cannot claim and run it before Cancel has looked for a
-		// handle (and found none).
-		if err := s.fakeStore.ResetOperationV2ForResume(s.target); err != nil {
-			panic(err)
+	synctest.Test(t, func(t *testing.T) {
+		h := newCancelHarness(t, registry.ScanStandDownDefIDForTest, registry.ResumeRestart)
+		s := h.store
+		s.gateMode = gateWriteBefore
+		s.beforeCAS = func() {
+			// The row is made queued only here, inside Cancel, so the background
+			// dispatcher cannot claim and run it before Cancel has looked for a
+			// handle (and found none).
+			if err := s.fakeStore.ResetOperationV2ForResume(s.target); err != nil {
+				panic(err)
+			}
+			s.raiseGate.Store(true)
+			h.r.DispatchCycleForTest(context.Background())
+			select {
+			case <-s.gateArrived:
+			case <-time.After(5 * time.Second):
+			}
 		}
-		s.raiseGate.Store(true)
-		h.r.DispatchCycleForTest(context.Background())
+		s.afterCAS = s.proceed
+		h.insert("interrupted_quiesced")
+		s.armCancelCAS.Store(true)
+
+		if err := h.r.Cancel(s.target); err != nil {
+			t.Fatalf("Cancel: %v", err)
+		}
 		select {
 		case <-s.gateArrived:
-		case <-time.After(5 * time.Second):
+		default:
+			t.Fatal("the worker never reached the pickup gate (the interleaving did not happen)")
 		}
-	}
-	s.afterCAS = s.proceed
-	h.insert("interrupted_quiesced")
-	s.armCancelCAS.Store(true)
-
-	if err := h.r.Cancel(s.target); err != nil {
-		t.Fatalf("Cancel: %v", err)
-	}
-	select {
-	case <-s.gateArrived:
-	default:
-		t.Fatal("the worker never reached the pickup gate (the interleaving did not happen)")
-	}
-	h.assertStaysCanceledAfterGateRelease(t)
+		h.assertStaysCanceledAfterGateRelease(t)
+	})
 }
 
 // TestCancel_LiveHandleAtThePickupGateStillCancelsTheRow covers the same flaw
@@ -380,23 +385,25 @@ func TestCancel_WonQueuedCASIsNotOverwrittenByThePickupGate(t *testing.T) {
 // the handle and returned; the gate then wrote interrupted_quiesced and the
 // stand-down release resumed the scan.
 func TestCancel_LiveHandleAtThePickupGateStillCancelsTheRow(t *testing.T) {
-	h := newCancelHarness(t, registry.ScanStandDownDefIDForTest, registry.ResumeRestart)
-	s := h.store
-	s.gateMode = gateWriteBefore
-	s.raiseGate.Store(true)
-	h.insert("queued")
-	h.r.DispatchCycleForTest(t.Context())
-	recv(t, s.gateArrived, "the worker to reach the pickup gate")
-	if !h.r.IsRunning(s.target) {
-		t.Fatal("no handle registered at the pickup gate")
-	}
+	synctest.Test(t, func(t *testing.T) {
+		h := newCancelHarness(t, registry.ScanStandDownDefIDForTest, registry.ResumeRestart)
+		s := h.store
+		s.gateMode = gateWriteBefore
+		s.raiseGate.Store(true)
+		h.insert("queued")
+		h.r.DispatchCycleForTest(t.Context())
+		recv(t, s.gateArrived, "the worker to reach the pickup gate")
+		if !h.r.IsRunning(s.target) {
+			t.Fatal("no handle registered at the pickup gate")
+		}
 
-	err := h.r.Cancel(s.target)
-	s.proceed()
-	if err != nil {
-		t.Fatalf("Cancel: %v", err)
-	}
-	h.assertStaysCanceledAfterGateRelease(t)
+		err := h.r.Cancel(s.target)
+		s.proceed()
+		if err != nil {
+			t.Fatalf("Cancel: %v", err)
+		}
+		h.assertStaysCanceledAfterGateRelease(t)
+	})
 }
 
 // TestCancel_WaitingDepsPromotedAndClaimedBeforeTheCancelWriteCancelsTheRun is
@@ -406,40 +413,42 @@ func TestCancel_LiveHandleAtThePickupGateStillCancelsTheRow(t *testing.T) {
 // unconditional "canceled" then overwrote a live run's status while its
 // context kept running with no userCanceled flag.
 func TestCancel_WaitingDepsPromotedAndClaimedBeforeTheCancelWriteCancelsTheRun(t *testing.T) {
-	h := newCancelHarness(t, "test.cancel.waiting-deps", registry.ResumeDrop)
-	s := h.store
-	s.onRead = func() (*database.OperationV2Row, error) {
-		snapshot, err := s.fakeStore.GetOperationV2(s.target)
-		if err != nil {
-			return nil, err
+	synctest.Test(t, func(t *testing.T) {
+		h := newCancelHarness(t, "test.cancel.waiting-deps", registry.ResumeDrop)
+		s := h.store
+		s.onRead = func() (*database.OperationV2Row, error) {
+			snapshot, err := s.fakeStore.GetOperationV2(s.target)
+			if err != nil {
+				return nil, err
+			}
+			if err := s.fakeStore.PromoteToQueued(s.target); err != nil {
+				return nil, err
+			}
+			h.r.DispatchCycleForTest(context.Background())
+			select {
+			case <-h.runStarted:
+			case <-time.After(5 * time.Second):
+				return nil, context.DeadlineExceeded
+			}
+			return snapshot, nil
 		}
-		if err := s.fakeStore.PromoteToQueued(s.target); err != nil {
-			return nil, err
-		}
-		h.r.DispatchCycleForTest(context.Background())
-		select {
-		case <-h.runStarted:
-		case <-time.After(5 * time.Second):
-			return nil, context.DeadlineExceeded
-		}
-		return snapshot, nil
-	}
-	h.insert("waiting_deps")
-	s.armRead.Store(true)
+		h.insert("waiting_deps")
+		s.armRead.Store(true)
 
-	if err := h.r.Cancel(s.target); err != nil {
-		t.Fatalf("Cancel: %v", err)
-	}
-	if got := h.runs.Load(); got != 1 {
-		t.Fatalf("Run called %d times, want 1 (the interleaving did not happen)", got)
-	}
-	select {
-	case <-h.ctxDone:
-	case <-time.After(5 * time.Second):
-		t.Fatalf("the run's context was not canceled; row status is %q (Cancel overwrote the live run's status)",
-			s.statusOf(s.target))
-	}
-	awaitStatus(t, s.fakeStore, s.target, "canceled", 5*time.Second)
+		if err := h.r.Cancel(s.target); err != nil {
+			t.Fatalf("Cancel: %v", err)
+		}
+		if got := h.runs.Load(); got != 1 {
+			t.Fatalf("Run called %d times, want 1 (the interleaving did not happen)", got)
+		}
+		select {
+		case <-h.ctxDone:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("the run's context was not canceled; row status is %q (Cancel overwrote the live run's status)",
+				s.statusOf(s.target))
+		}
+		awaitStatus(t, s.fakeStore, s.target, "canceled", 5*time.Second)
+	})
 }
 
 // TestCancel_RunFinishedBeforeTheReReadIsNotFound covers the no-handle re-read
@@ -448,39 +457,41 @@ func TestCancel_WaitingDepsPromotedAndClaimedBeforeTheCancelWriteCancelsTheRun(t
 // handle. The compare-and-set misses, the re-read finds a completed row, and
 // Cancel answers ErrOpNotFound without overwriting it.
 func TestCancel_RunFinishedBeforeTheReReadIsNotFound(t *testing.T) {
-	h := newCancelHarness(t, "test.cancel.finished", registry.ResumeDrop)
-	s := h.store
-	s.onRead = func() (*database.OperationV2Row, error) {
-		if err := s.fakeStore.ResetOperationV2ForResume(s.target); err != nil {
-			return nil, err
+	synctest.Test(t, func(t *testing.T) {
+		h := newCancelHarness(t, "test.cancel.finished", registry.ResumeDrop)
+		s := h.store
+		s.onRead = func() (*database.OperationV2Row, error) {
+			if err := s.fakeStore.ResetOperationV2ForResume(s.target); err != nil {
+				return nil, err
+			}
+			snapshot, err := s.fakeStore.GetOperationV2(s.target)
+			if err != nil {
+				return nil, err
+			}
+			h.r.DispatchCycleForTest(context.Background())
+			select {
+			case <-h.runStarted:
+			case <-time.After(5 * time.Second):
+				return nil, context.DeadlineExceeded
+			}
+			h.release <- struct{}{}
+			deadline := time.Now().Add(5 * time.Second)
+			for (h.r.IsRunning(s.target) || s.statusOf(s.target) != "completed") && time.Now().Before(deadline) {
+				time.Sleep(time.Millisecond)
+			}
+			return snapshot, nil
 		}
-		snapshot, err := s.fakeStore.GetOperationV2(s.target)
-		if err != nil {
-			return nil, err
-		}
-		h.r.DispatchCycleForTest(context.Background())
-		select {
-		case <-h.runStarted:
-		case <-time.After(5 * time.Second):
-			return nil, context.DeadlineExceeded
-		}
-		h.release <- struct{}{}
-		deadline := time.Now().Add(5 * time.Second)
-		for (h.r.IsRunning(s.target) || s.statusOf(s.target) != "completed") && time.Now().Before(deadline) {
-			time.Sleep(time.Millisecond)
-		}
-		return snapshot, nil
-	}
-	h.insert("interrupted_quiesced")
-	s.armRead.Store(true)
+		h.insert("interrupted_quiesced")
+		s.armRead.Store(true)
 
-	err := h.r.Cancel(s.target)
-	if !errors.Is(err, registry.ErrOpNotFound) {
-		t.Fatalf("Cancel = %v, want ErrOpNotFound (the run had already finished)", err)
-	}
-	if got := s.statusOf(s.target); got != "completed" {
-		t.Fatalf("status = %q, want completed (Cancel overwrote a finished row)", got)
-	}
+		err := h.r.Cancel(s.target)
+		if !errors.Is(err, registry.ErrOpNotFound) {
+			t.Fatalf("Cancel = %v, want ErrOpNotFound (the run had already finished)", err)
+		}
+		if got := s.statusOf(s.target); got != "completed" {
+			t.Fatalf("status = %q, want completed (Cancel overwrote a finished row)", got)
+		}
+	})
 }
 
 // TestCancel_StubAlongsideANonQueuedRow covers a dispatcher stub (claimed,
@@ -541,37 +552,39 @@ func TestCancel_StubAlongsideANonQueuedRow(t *testing.T) {
 // replaced "canceled" with interrupted_quiesced and the stand-down release
 // re-queued the scan the user had canceled.
 func TestCancel_BetweenTheRunsFinalStatusAndItsWriteKeepsTheRowCanceled(t *testing.T) {
-	h := newCancelHarness(t, registry.ScanStandDownDefIDForTest, registry.ResumeRestart)
-	s := h.store
-	var cancelErr error
-	canceled := make(chan struct{})
-	s.onGateWrite = func() {
-		cancelErr = h.r.Cancel(s.target)
-		close(canceled)
-	}
-	h.insert("queued")
-	h.r.DispatchCycleForTest(t.Context())
-	recv(t, h.runStarted, "the scan to start")
+	synctest.Test(t, func(t *testing.T) {
+		h := newCancelHarness(t, registry.ScanStandDownDefIDForTest, registry.ResumeRestart)
+		s := h.store
+		var cancelErr error
+		canceled := make(chan struct{})
+		s.onGateWrite = func() {
+			cancelErr = h.r.Cancel(s.target)
+			close(canceled)
+		}
+		h.insert("queued")
+		h.r.DispatchCycleForTest(t.Context())
+		recv(t, h.runStarted, "the scan to start")
 
-	release, err := h.r.AcquireScanStandDown(t.Context(), "holder-test", "test")
-	if err != nil {
-		t.Fatalf("AcquireScanStandDown: %v", err)
-	}
-	recv(t, canceled, "the cancel inside the worker's terminal write")
-	if cancelErr != nil {
-		t.Fatalf("Cancel: %v", cancelErr)
-	}
-	h.awaitReleased(t)
-	awaitStatus(t, s.fakeStore, s.target, "canceled", 5*time.Second)
-	release()
-	h.r.DispatchCycleForTest(t.Context())
-	time.Sleep(300 * time.Millisecond)
-	if got := h.runs.Load(); got != 1 {
-		t.Fatalf("Run called %d times, want 1: the canceled scan was resumed (status %q)", got, s.statusOf(s.target))
-	}
-	if got := s.statusOf(s.target); got != "canceled" {
-		t.Fatalf("final status = %q, want canceled", got)
-	}
+		release, err := h.r.AcquireScanStandDown(t.Context(), "holder-test", "test")
+		if err != nil {
+			t.Fatalf("AcquireScanStandDown: %v", err)
+		}
+		recv(t, canceled, "the cancel inside the worker's terminal write")
+		if cancelErr != nil {
+			t.Fatalf("Cancel: %v", cancelErr)
+		}
+		h.awaitReleased(t)
+		awaitStatus(t, s.fakeStore, s.target, "canceled", 5*time.Second)
+		release()
+		h.r.DispatchCycleForTest(t.Context())
+		time.Sleep(300 * time.Millisecond)
+		if got := h.runs.Load(); got != 1 {
+			t.Fatalf("Run called %d times, want 1: the canceled scan was resumed (status %q)", got, s.statusOf(s.target))
+		}
+		if got := s.statusOf(s.target); got != "canceled" {
+			t.Fatalf("final status = %q, want canceled", got)
+		}
+	})
 }
 
 // TestCancel_StoppedLiveRunSucceedsDespiteAStoreError: once Cancel has stopped
@@ -587,19 +600,21 @@ func TestCancel_StoppedLiveRunSucceedsDespiteAStoreError(t *testing.T) {
 		{name: "row read fails", arm: func(s *interleaveStore) { s.failRead.Store(true) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			h := newCancelHarness(t, "test.cancel.store-error", registry.ResumeDrop)
-			s := h.store
-			h.insert("queued")
-			h.r.DispatchCycleForTest(t.Context())
-			recv(t, h.runStarted, "the run to start")
-			awaitStatus(t, s.fakeStore, s.target, "running", 5*time.Second)
+			synctest.Test(t, func(t *testing.T) {
+				h := newCancelHarness(t, "test.cancel.store-error", registry.ResumeDrop)
+				s := h.store
+				h.insert("queued")
+				h.r.DispatchCycleForTest(t.Context())
+				recv(t, h.runStarted, "the run to start")
+				awaitStatus(t, s.fakeStore, s.target, "running", 5*time.Second)
 
-			tc.arm(s)
-			if err := h.r.Cancel(s.target); err != nil {
-				t.Fatalf("Cancel = %v, want nil: the live run was already stopped", err)
-			}
-			recv(t, h.ctxDone, "the run's context to be canceled")
-			awaitStatus(t, s.fakeStore, s.target, "canceled", 5*time.Second)
+				tc.arm(s)
+				if err := h.r.Cancel(s.target); err != nil {
+					t.Fatalf("Cancel = %v, want nil: the live run was already stopped", err)
+				}
+				recv(t, h.ctxDone, "the run's context to be canceled")
+				awaitStatus(t, s.fakeStore, s.target, "canceled", 5*time.Second)
+			})
 		})
 	}
 }
@@ -669,30 +684,32 @@ func TestCancel_StubDroppedByTheDispatcherPublishesOpTerminal(t *testing.T) {
 // Mutation check: drop the settleInterrupted call in the pickup
 // gate and the row stays interrupted_quiesced and the scan runs.
 func TestCancel_PickupGateHonorsAUserCancelItsOwnWriteRaced(t *testing.T) {
-	h := newCancelHarness(t, registry.ScanStandDownDefIDForTest, registry.ResumeRestart)
-	s := h.store
-	s.gateMode = gateWriteAfter
-	s.raiseGate.Store(true)
-	h.insert("queued")
-	h.r.DispatchCycleForTest(t.Context())
-	recv(t, s.gateArrived, "the pickup gate's write")
+	synctest.Test(t, func(t *testing.T) {
+		h := newCancelHarness(t, registry.ScanStandDownDefIDForTest, registry.ResumeRestart)
+		s := h.store
+		s.gateMode = gateWriteAfter
+		s.raiseGate.Store(true)
+		h.insert("queued")
+		h.r.DispatchCycleForTest(t.Context())
+		recv(t, s.gateArrived, "the pickup gate's write")
 
-	s.failRead.Store(true)
-	err := h.r.Cancel(s.target)
-	// Checked while the worker is still held after its write, so only Cancel
-	// could have written "canceled" by now.
-	got := s.statusOf(s.target)
-	s.proceed()
-	// The handle had not claimed its row, so no run was stopped and the store
-	// error is Cancel's to report (cancelStoreError). The flag it set still
-	// reaches the worker.
-	if !errors.Is(err, errStoreFlake) {
-		t.Fatalf("Cancel = %v, want the injected store error", err)
-	}
-	if got == "canceled" {
-		t.Fatal("Cancel wrote the row itself; the store flake did not happen, so the worker's re-check is untested")
-	}
-	h.assertStaysCanceledAfterGateRelease(t)
+		s.failRead.Store(true)
+		err := h.r.Cancel(s.target)
+		// Checked while the worker is still held after its write, so only Cancel
+		// could have written "canceled" by now.
+		got := s.statusOf(s.target)
+		s.proceed()
+		// The handle had not claimed its row, so no run was stopped and the store
+		// error is Cancel's to report (cancelStoreError). The flag it set still
+		// reaches the worker.
+		if !errors.Is(err, errStoreFlake) {
+			t.Fatalf("Cancel = %v, want the injected store error", err)
+		}
+		if got == "canceled" {
+			t.Fatal("Cancel wrote the row itself; the store flake did not happen, so the worker's re-check is untested")
+		}
+		h.assertStaysCanceledAfterGateRelease(t)
+	})
 }
 
 // TestCancel_InTheReleaseGapOfACompletedRunKeepsCompleted is review round 2's
@@ -703,54 +720,56 @@ func TestCancel_PickupGateHonorsAUserCancelItsOwnWriteRaced(t *testing.T) {
 // and the deps scheduler failed every dependent waiting on it. A run that
 // finished keeps its real outcome.
 func TestCancel_InTheReleaseGapOfACompletedRunKeepsCompleted(t *testing.T) {
-	h := newCancelHarness(t, "test.cancel.release-gap", registry.ResumeDrop)
-	s := h.store
-	bus := &recordingBus{}
-	h.r.SetBus(bus)
-	var cancelErr error
-	canceled := make(chan struct{})
-	s.finalWriteStatus = "completed"
-	s.onFinalWrite = func() {
-		cancelErr = h.r.Cancel(s.target)
-		close(canceled)
-	}
-	h.insert("queued")
-	h.r.DispatchCycleForTest(t.Context())
-	recv(t, h.runStarted, "the run to start")
-	h.release <- struct{}{}
-	recv(t, canceled, "the cancel inside the worker's final write")
-	if cancelErr != nil {
-		t.Fatalf("Cancel = %v, want nil (a cancel racing completion is not an error)", cancelErr)
-	}
-	h.awaitReleased(t)
-	awaitStatus(t, s.fakeStore, s.target, "completed", 5*time.Second)
-	if got := s.statusOf(s.target); got != "completed" {
-		t.Fatalf("final status = %q, want completed: the run's work completed", got)
-	}
-	// Review round 3 S2: a nil message means "leave unchanged", so the row
-	// kept the cancel's message under a completed status.
-	if row, _ := s.fakeStore.GetOperationV2(s.target); row.ErrorMessage != nil {
-		t.Fatalf("completed row keeps error_message %q from the cancel", *row.ErrorMessage)
-	}
-	// The last op.terminal the UI sees must be the real outcome.
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		bus.mu.Lock()
-		last := ""
-		for _, ev := range bus.events {
-			if p, ok := ev.payload.(map[string]any); ok && ev.name == "op.terminal" && p["op_id"] == s.target {
-				last, _ = p["status"].(string)
+	synctest.Test(t, func(t *testing.T) {
+		h := newCancelHarness(t, "test.cancel.release-gap", registry.ResumeDrop)
+		s := h.store
+		bus := &recordingBus{}
+		h.r.SetBus(bus)
+		var cancelErr error
+		canceled := make(chan struct{})
+		s.finalWriteStatus = "completed"
+		s.onFinalWrite = func() {
+			cancelErr = h.r.Cancel(s.target)
+			close(canceled)
+		}
+		h.insert("queued")
+		h.r.DispatchCycleForTest(t.Context())
+		recv(t, h.runStarted, "the run to start")
+		h.release <- struct{}{}
+		recv(t, canceled, "the cancel inside the worker's final write")
+		if cancelErr != nil {
+			t.Fatalf("Cancel = %v, want nil (a cancel racing completion is not an error)", cancelErr)
+		}
+		h.awaitReleased(t)
+		awaitStatus(t, s.fakeStore, s.target, "completed", 5*time.Second)
+		if got := s.statusOf(s.target); got != "completed" {
+			t.Fatalf("final status = %q, want completed: the run's work completed", got)
+		}
+		// Review round 3 S2: a nil message means "leave unchanged", so the row
+		// kept the cancel's message under a completed status.
+		if row, _ := s.fakeStore.GetOperationV2(s.target); row.ErrorMessage != nil {
+			t.Fatalf("completed row keeps error_message %q from the cancel", *row.ErrorMessage)
+		}
+		// The last op.terminal the UI sees must be the real outcome.
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			bus.mu.Lock()
+			last := ""
+			for _, ev := range bus.events {
+				if p, ok := ev.payload.(map[string]any); ok && ev.name == "op.terminal" && p["op_id"] == s.target {
+					last, _ = p["status"].(string)
+				}
 			}
+			bus.mu.Unlock()
+			if last == "completed" {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("last op.terminal = %q, want completed", last)
+			}
+			time.Sleep(time.Millisecond)
 		}
-		bus.mu.Unlock()
-		if last == "completed" {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("last op.terminal = %q, want completed", last)
-		}
-		time.Sleep(time.Millisecond)
-	}
+	})
 }
 
 // TestCancel_StoreErrorWithNoStoppedRunIsReturned pins the other half of
@@ -760,34 +779,38 @@ func TestCancel_InTheReleaseGapOfACompletedRunKeepsCompleted(t *testing.T) {
 // user was told was canceled.
 func TestCancel_StoreErrorWithNoStoppedRunIsReturned(t *testing.T) {
 	t.Run("no handle, quiesced row, the cancel write fails", func(t *testing.T) {
-		h := newCancelHarness(t, "test.cancel.store-error-nohandle", registry.ResumeRestart)
-		s := h.store
-		h.insert("interrupted_quiesced")
-		s.failCancelIf.Store(true)
-		err := h.r.Cancel(s.target)
-		if !errors.Is(err, errStoreFlake) {
-			t.Fatalf("Cancel = %v, want an error wrapping the store failure", err)
-		}
-		if got := s.statusOf(s.target); got != "interrupted_quiesced" {
-			t.Fatalf("status = %q, want interrupted_quiesced (unchanged)", got)
-		}
+		synctest.Test(t, func(t *testing.T) {
+			h := newCancelHarness(t, "test.cancel.store-error-nohandle", registry.ResumeRestart)
+			s := h.store
+			h.insert("interrupted_quiesced")
+			s.failCancelIf.Store(true)
+			err := h.r.Cancel(s.target)
+			if !errors.Is(err, errStoreFlake) {
+				t.Fatalf("Cancel = %v, want an error wrapping the store failure", err)
+			}
+			if got := s.statusOf(s.target); got != "interrupted_quiesced" {
+				t.Fatalf("status = %q, want interrupted_quiesced (unchanged)", got)
+			}
+		})
 	})
 	t.Run("handle registered at the pickup gate, run never started", func(t *testing.T) {
-		// A full handle is registered before the claim, so finding one does
-		// not mean a run was stopped (review N4): its error is returned.
-		h := newCancelHarness(t, registry.ScanStandDownDefIDForTest, registry.ResumeRestart)
-		s := h.store
-		s.gateMode = gateWriteBefore
-		s.raiseGate.Store(true)
-		h.insert("queued")
-		h.r.DispatchCycleForTest(t.Context())
-		recv(t, s.gateArrived, "the worker to reach the pickup gate")
-		s.failCancelCAS.Store(true)
-		err := h.r.Cancel(s.target)
-		s.proceed()
-		if !errors.Is(err, errStoreFlake) {
-			t.Fatalf("Cancel = %v, want an error wrapping the store failure (no run was stopped)", err)
-		}
+		synctest.Test(t, func(t *testing.T) {
+			// A full handle is registered before the claim, so finding one does
+			// not mean a run was stopped (review N4): its error is returned.
+			h := newCancelHarness(t, registry.ScanStandDownDefIDForTest, registry.ResumeRestart)
+			s := h.store
+			s.gateMode = gateWriteBefore
+			s.raiseGate.Store(true)
+			h.insert("queued")
+			h.r.DispatchCycleForTest(t.Context())
+			recv(t, s.gateArrived, "the worker to reach the pickup gate")
+			s.failCancelCAS.Store(true)
+			err := h.r.Cancel(s.target)
+			s.proceed()
+			if !errors.Is(err, errStoreFlake) {
+				t.Fatalf("Cancel = %v, want an error wrapping the store failure (no run was stopped)", err)
+			}
+		})
 	})
 }
 
@@ -814,62 +837,65 @@ func opTerminalStatuses(bus *recordingBus, id string) []string {
 // had -- but the stamp does not publish either, so the op's legacy twin and
 // the UI bell never heard the op had ended.
 func TestShutdown_StampedCanceledRunPublishesOpTerminal(t *testing.T) {
-	store := newFakeStore()
-	bus := &recordingBus{}
-	r := registry.NewWithOptions(store, slog.Default(), 2, registry.Options{
-		AbandonGrace: 10 * time.Second, // the run returns inside it
-		Bus:          bus,
+	synctest.Test(t, func(t *testing.T) {
+		store := newFakeStore()
+		bus := &recordingBus{}
+		r := registry.NewWithOptions(store, slog.Default(), 2, registry.Options{
+			AbandonGrace: 10 * time.Second, // the run returns inside it
+			Bus:          bus,
+		})
+		started := make(chan struct{})
+		release := make(chan struct{})
+		def := makeValidDef("test.cancel.shutdown-stamp")
+		def.ResumePolicy = registry.ResumeRestart
+		def.Run = func(ctx context.Context, _ json.RawMessage, _ registry.Reporter) error {
+			close(started)
+			<-release // ignores ctx: still unwinding when Shutdown times out
+			return ctx.Err()
+		}
+		if err := r.RegisterOp(def); err != nil {
+			t.Fatal(err)
+		}
+		r.Start(t.Context())
+		t.Cleanup(func() { shutdownInBubble(r) })
+		id, err := r.EnqueueOp(t.Context(), def.ID, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		recv(t, started, "the run to start")
+		awaitStatus(t, store, id, "running", 5*time.Second)
+		if err := r.Cancel(id); err != nil {
+			t.Fatalf("Cancel: %v", err)
+		}
+		if got := store.statusOf(id); got != "running" {
+			t.Fatalf("status after Cancel = %q, want running (Cancel leaves a live run's row to the run)", got)
+		}
+
+		// Release the run once Shutdown's stamp has landed.
+		go func() {
+			deadline := time.Now().Add(10 * time.Second)
+			for store.statusOf(id) != "canceled" && time.Now().Before(deadline) {
+				time.Sleep(time.Millisecond)
+			}
+			close(release)
+		}()
+		sctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+		defer cancel()
+		_ = r.Shutdown(sctx)
+
+		if got := store.statusOf(id); got != "canceled" {
+			t.Fatalf("final status = %q, want canceled", got)
+		}
+		got := opTerminalStatuses(bus, id)
+		if len(got) == 0 {
+			t.Fatal("no op.terminal published for a run that ended canceled")
+		}
+		for _, st := range got {
+			if st != "canceled" {
+				t.Fatalf("op.terminal statuses = %v, want only canceled", got)
+			}
+		}
 	})
-	started := make(chan struct{})
-	release := make(chan struct{})
-	def := makeValidDef("test.cancel.shutdown-stamp")
-	def.ResumePolicy = registry.ResumeRestart
-	def.Run = func(ctx context.Context, _ json.RawMessage, _ registry.Reporter) error {
-		close(started)
-		<-release // ignores ctx: still unwinding when Shutdown times out
-		return ctx.Err()
-	}
-	if err := r.RegisterOp(def); err != nil {
-		t.Fatal(err)
-	}
-	r.Start(t.Context())
-	id, err := r.EnqueueOp(t.Context(), def.ID, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	recv(t, started, "the run to start")
-	awaitStatus(t, store, id, "running", 5*time.Second)
-	if err := r.Cancel(id); err != nil {
-		t.Fatalf("Cancel: %v", err)
-	}
-	if got := store.statusOf(id); got != "running" {
-		t.Fatalf("status after Cancel = %q, want running (Cancel leaves a live run's row to the run)", got)
-	}
-
-	// Release the run once Shutdown's stamp has landed.
-	go func() {
-		deadline := time.Now().Add(10 * time.Second)
-		for store.statusOf(id) != "canceled" && time.Now().Before(deadline) {
-			time.Sleep(time.Millisecond)
-		}
-		close(release)
-	}()
-	sctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
-	defer cancel()
-	_ = r.Shutdown(sctx)
-
-	if got := store.statusOf(id); got != "canceled" {
-		t.Fatalf("final status = %q, want canceled", got)
-	}
-	got := opTerminalStatuses(bus, id)
-	if len(got) == 0 {
-		t.Fatal("no op.terminal published for a run that ended canceled")
-	}
-	for _, st := range got {
-		if st != "canceled" {
-			t.Fatalf("op.terminal statuses = %v, want only canceled", got)
-		}
-	}
 }
 
 // TestCancel_WorkerDoesNotPublishAStaleInterruptedStatus pins
@@ -881,31 +907,33 @@ func TestShutdown_StampedCanceledRunPublishesOpTerminal(t *testing.T) {
 // Mutation check: make the re-read in settleInterrupted never match and the
 // worker publishes interrupted_quiesced after "canceled".
 func TestCancel_WorkerDoesNotPublishAStaleInterruptedStatus(t *testing.T) {
-	h := newCancelHarness(t, registry.ScanStandDownDefIDForTest, registry.ResumeRestart)
-	s := h.store
-	bus := &recordingBus{}
-	h.r.SetBus(bus)
-	s.gateMode = gateWriteAfter
-	s.raiseGate.Store(true)
-	h.insert("queued")
-	h.r.DispatchCycleForTest(t.Context())
-	recv(t, s.gateArrived, "the pickup gate's write")
+	synctest.Test(t, func(t *testing.T) {
+		h := newCancelHarness(t, registry.ScanStandDownDefIDForTest, registry.ResumeRestart)
+		s := h.store
+		bus := &recordingBus{}
+		h.r.SetBus(bus)
+		s.gateMode = gateWriteAfter
+		s.raiseGate.Store(true)
+		h.insert("queued")
+		h.r.DispatchCycleForTest(t.Context())
+		recv(t, s.gateArrived, "the pickup gate's write")
 
-	if err := h.r.Cancel(s.target); err != nil {
-		t.Fatalf("Cancel: %v", err)
-	}
-	if got := s.statusOf(s.target); got != "canceled" {
-		t.Fatalf("status after Cancel = %q, want canceled", got)
-	}
-	s.proceed()
-	h.assertStaysCanceledAfterGateRelease(t)
-	got := opTerminalStatuses(bus, s.target)
-	if len(got) == 0 {
-		t.Fatal("no op.terminal published")
-	}
-	for _, st := range got {
-		if st == "interrupted_quiesced" {
-			t.Fatalf("op.terminal statuses = %v: the worker published a stale interrupted_quiesced over the cancel", got)
+		if err := h.r.Cancel(s.target); err != nil {
+			t.Fatalf("Cancel: %v", err)
 		}
-	}
+		if got := s.statusOf(s.target); got != "canceled" {
+			t.Fatalf("status after Cancel = %q, want canceled", got)
+		}
+		s.proceed()
+		h.assertStaysCanceledAfterGateRelease(t)
+		got := opTerminalStatuses(bus, s.target)
+		if len(got) == 0 {
+			t.Fatal("no op.terminal published")
+		}
+		for _, st := range got {
+			if st == "interrupted_quiesced" {
+				t.Fatalf("op.terminal statuses = %v: the worker published a stale interrupted_quiesced over the cancel", got)
+			}
+		}
+	})
 }

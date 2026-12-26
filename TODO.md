@@ -8593,7 +8593,17 @@ somewhere only the outside world can wake it", not by "does this touch the disk"
 
 ### Tier 1 — highest value, do next
 
-- [ ] **`internal/operations/registry` (24 test files, ~80 waits, ~5.7s of
+- [x] **`internal/operations/registry` (24 test files, ~80 waits, ~5.7s of
+      **Done 2026-12-24:** every fake-store test that waits now runs in a
+      `synctest.Test` bubble, except those listed here, which stay on real time:
+      `TestWorker_DoesNotRunAnOpItCouldNotMarkRunning` (the refused op is
+      re-offered with no timer, so the bubble never idles);
+      `TestRetryInterrupted_ConcurrentEnqueueCannotSlipASecondRunIn`,
+      `TestScanStandDown_StaleClearNeverWipesNewerMarker` and
+      `TestRunItems_ParallelLastProgressUpdateSeesAllWork` (they block on a
+      mutex, which is not durably blocking);
+      `TestPropertyPluginRunningNeverNegative` (`rapid` calls `t.Deadline`);
+      and every Pebble-backed test.
       `time.Sleep`).** The single biggest remaining block. Every one of these
       tests drives the registry against `newFakeStore()`
       (`teststore_test.go:52`), a pure map-backed in-memory store — no Pebble, no
@@ -8608,7 +8618,8 @@ somewhere only the outside world can wake it", not by "does this touch the disk"
       Exceptions inside the package: `promote_realstore_test.go` and
       `registry_pebble_race_test.go` use a real Pebble store — leave both alone.
 
-- [ ] **`internal/realtime/events_test.go` — the remaining 25 waits.** The 26s
+- [x] **`internal/realtime/events_test.go` — the remaining 25 waits.** The 26s
+      **Closed as moot 2026-12-23:** `internal/realtime` was deleted by the F6-03 events flip (5bdb1d69b). Its replacement `core/realtime` has heartbeat cells in `hub_synctest_test.go` and derives no client ID from `time.Now().UnixNano()`.
       heartbeat is already converted. The rest are 50–100ms handoffs and three
       tests that wait out a 100/200/300ms `context.WithTimeout`. Same package,
       already proven bubbleable, ~1s of wall clock plus a real determinism win.
@@ -8620,7 +8631,8 @@ somewhere only the outside world can wake it", not by "does this touch the disk"
       derivation must change. This is a real, currently-latent aliasing bug that
       only a bubble exposes.
 
-- [ ] **`internal/activity/batcher_test.go` (4 waits, 2.2s package).** Flush-timer
+- [x] **`internal/activity/batcher_test.go` (4 waits, 2.2s package).** Flush-timer
+      **Done** (#4859): the flush-timer and threshold tests run in `synctest.Test` bubbles.
       and item-count-threshold tests against an in-memory batcher. Small, clean,
       high-confidence.
 
@@ -8832,7 +8844,8 @@ Given `internal/server` is the slowest package in the suite (~275s), unlocking
 
 ### Testing
 
-- [ ] **Five goroutine bodies converted to `wg.Go` in #2992 have ZERO test
+- [x] **Five goroutine bodies converted to `wg.Go` in #2992 have ZERO test
+      **Done 2026-12-23:** stale. Re-measured with a coverage profile: the goroutine bodies now at `extract_wav_clips.go`, `scan_composer_tags.go` and `openlibrary.go` all execute, `scanComposerTagsJob.Run` is driven by two tests, and `fingerprint_rescan.go` no longer uses `wg.Go`.
       coverage, and one of them is a maintenance job entry point.** Measured at
       block level from the raw coverage profile (not enclosing-function
       percentage), execution count 0:
@@ -8854,7 +8867,8 @@ Given `internal/server` is the slowest package in the suite (~275s), unlocking
   `FilterBooksNeedingOrganization` return a confident success while organizing
   zero books.
 
-- [ ] **The `wg.Go` parameter-capture sites rest on review, not on tests.**
+- [x] **The `wg.Go` parameter-capture sites rest on review, not on tests.**
+      **Done 2026-12-23:** `goroutine_capture_test.go` (maintenance, both clip fan-outs) and `openlibrary_import_capture_test.go` (metafetch). Each was run against the hoisted-variable mutant and failed. `dispatcher.go` no longer starts goroutines over a loop.
       Mutation-testing #2992 ran three mutants; two were killed, and the survivor
       is the one that attacks the only semantics the PR actually changed: moving
       the hoisted locals *out* of the loop so every goroutine shares them (the
@@ -8946,7 +8960,16 @@ record why, so the next person does not re-evaluate it from zero.
   silent-failure defect independent of this test question — though note it would produce
   too FEW indexed files, not too many, so it does not by itself explain what was seen.
 
-- [ ] **Activity `Summarize` writes a summary row with an `OperationID` but no `act:op:` index entry.**
+  **2026-12-23, still open.** Cause not found. `TestBuildFileIndex_SkipsAppDirs` and
+  `BuildFileIndex` were removed with the iTunes importer. The guard tests in
+  `internal/server` and `internal/plugins/maintenance` now assert the app dirs the
+  walkers will read, before the walk and again at test end, so a repeat says whether
+  the global config was rewritten or the walk was wrong. Repro attempt
+  2026-12-24: the `SkipsAppDirs` test binaries of all seven packages that have
+  one, run concurrently, `-test.count=15`, load average about 40: no failure.
+
+- [x] **Activity `Summarize` writes a summary row with an `OperationID` but no `act:op:` index entry.**
+      **Done:** `Summarize` writes every index key `pactIndexKeysFor` derives for the summary, `act:op:` included, in the same batch.
       `PebbleActivityStore.Summarize` replaces a group of entries with one summary row carrying
       `OperationID: gk.opID`, but only `Record` writes index entries, so the summary is invisible to
       `Query` with an `OperationID` filter — that filter takes the `act:op:` index fast path, never the
