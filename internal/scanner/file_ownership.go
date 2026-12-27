@@ -231,7 +231,8 @@ const (
 //     is among the scanned files, and the remaining scanned files have no
 //     rows at all. That is the owner, grown -- a download that was scanned
 //     half-written. The verdict names the owner and the new files, and the
-//     caller appends rows for them instead of creating a book.
+//     caller appends rows for them instead of creating a book. Not when the
+//     owner is hidden and a listed book is stored there (listedBookInFrontOf).
 //     A RETIRED row (a version another book holds, database.BookFile.Retired)
 //     is not an owner and never reaches this step: it is collected per file,
 //     apart from the claim tally, and a scanned file whose only claims are
@@ -456,6 +457,14 @@ func verdictByOwners(store scannerStore, book *Book, atPath *database.Book) (fil
 	// held by a soft-deleted book is left to that book, not reassigned by an
 	// upsert, and a soft-deleted owner is never grown.
 	if softOnly == 0 {
+		front, err := listedBookInFrontOf(store, ownerID, files)
+		if err != nil {
+			return fileOwnershipVerdict{}, err
+		}
+		if front != "" {
+			return fileOwnershipVerdict{skip: true, owners: []string{ownerID, front},
+				reason: "new files arrived for a hidden version, but a listed book is stored at their path"}, nil
+		}
 		return fileOwnershipVerdict{skip: true, owners: owners, appendTo: ownerID, unowned: unowned,
 			reason: fmt.Sprintf("%d new file(s) arrived for an already-imported book; appending them to it", len(unowned))}, nil
 	}
@@ -685,6 +694,14 @@ func directoryBookArrivals(store scannerStore, book *Book, atPath *database.Book
 	}
 	if len(unowned) == 0 {
 		return fileOwnershipVerdict{}, nil
+	}
+	front, err := listedBookInFrontOf(store, atPath.ID, files)
+	if err != nil {
+		return fileOwnershipVerdict{}, err
+	}
+	if front != "" {
+		return fileOwnershipVerdict{skip: true, owners: []string{atPath.ID, front},
+			reason: "new files arrived for a hidden version, but a listed book is stored at their path"}, nil
 	}
 	slices.SortFunc(unowned, util.CompareNatural)
 	return fileOwnershipVerdict{skip: true, owners: []string{atPath.ID}, appendTo: atPath.ID, unowned: unowned,
