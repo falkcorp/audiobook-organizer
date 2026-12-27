@@ -1252,10 +1252,17 @@ func writeBackSegmentScanCache(bookPath string, paths []string, scanLog logger.L
 		}
 		scanCacheRearmCount.Add(1)
 	}()
+	trash := trashedOwners{}
 	for _, path := range paths {
 		fi, err := os.Stat(path)
 		if err != nil {
 			segmentStampErrCount.Add(1)
+			continue
+		}
+		if left, err := trash.rowAt(store, path); left || err != nil {
+			if err != nil {
+				segmentStampErrCount.Add(1)
+			}
 			continue
 		}
 		if fi.ModTime().Unix() > cutoff {
@@ -3590,7 +3597,7 @@ func createBookFiles(bookFilePath string, segmentFiles []string, scanLog logger.
 				return normalizedPath
 			}
 		}
-		if serr := getStore().BatchUpsertScannedBookFiles(rows); serr != nil {
+		if _, serr := upsertScannedRows(getStore(), rows); serr != nil {
 			scanLog.Warn("failed to batch upsert book files for book %s: %v", dbBook.ID, serr)
 		}
 	}
@@ -4783,6 +4790,9 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 				existing = raced
 				if len(found.narrowFrom) > 0 {
 					if _, err := getStore().ModifyBook(raced.ID, func(cur *database.Book) error {
+						if database.IsInTrash(cur) {
+							return database.ErrSkipBookWrite
+						}
 						merge.NarrowVisibility(cur, found.narrowFrom...)
 						return nil
 					}); err != nil {

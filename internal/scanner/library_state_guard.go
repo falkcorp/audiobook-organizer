@@ -70,9 +70,8 @@ func isSuspicious(state *string) bool { return state != nil && *state == Library
 // no audit of a restore. For a flag-trashed row the flag keeps it hidden, but
 // the overlay still destroys the label a restore reads its state back from.
 //
-// The scan still refreshes everything else about such a row (path, hash, size,
-// tags): only the state is held, because the state is the one column a scan
-// does not own for a row someone deliberately removed.
+// A scan writes nothing else to such a row either (modifyBookRecorded,
+// upsertScannedRows); this is the same rule for a row that is still in memory.
 func scannerMayChangeLibraryState(dst *database.Book) bool {
 	return !database.IsInTrash(dst)
 }

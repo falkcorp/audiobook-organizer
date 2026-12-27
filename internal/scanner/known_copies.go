@@ -802,8 +802,8 @@ func holdKnownCopy(ctx context.Context, store scannerStore, book *Book, found *s
 		q.seconds = book.fileMediaInfo.Duration
 	}
 	alike := func() (*titleMatch, error) {
-		if len(book.copyPaths) > 0 {
-			return nil, nil // split from its chapters on purpose, as a version
+		if joins, err := joinsItsOtherFiles(store, book); joins || err != nil {
+			return nil, err
 		}
 		return alikeBook(ctx, store, q)
 	}
@@ -840,6 +840,22 @@ func holdKnownCopy(ctx context.Context, store scannerStore, book *Book, found *s
 		return nil, nil
 	}
 	return k.asSkip(book.FilePath, files), nil
+}
+
+// joinsItsOtherFiles reports that the save will link book as a version of the one
+// that has the other files its folder was split into (splitWholeCopies). Without
+// such a book, book would be listed on its own, so a copy elsewhere counts.
+func joinsItsOtherFiles(store scannerStore, book *Book) (bool, error) {
+	if len(book.copyPaths) == 0 {
+		return false, nil
+	}
+	siblings, paths, err := sameTitleInFolder(store, book.Title, filepath.Dir(book.FilePath), book.copyPaths)
+	if err != nil {
+		return false, fmt.Errorf("versions of %s in its folder: %w", book.FilePath, err)
+	}
+	return slices.ContainsFunc(siblings, func(b database.Book) bool {
+		return versionLinkLive(&b) && slices.Contains(paths, b.FilePath)
+	}), nil
 }
 
 // copyOfOutsideBook reports that path is in the library folder and owner, a book

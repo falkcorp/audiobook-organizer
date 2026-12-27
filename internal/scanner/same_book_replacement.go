@@ -115,7 +115,7 @@ func refreshReplacedSameBookFiles(existing []database.BookFile, knownHashes map[
 	if len(rows) == 0 {
 		return
 	}
-	if err := getStore().BatchUpsertScannedBookFiles(rows); err != nil {
+	if _, err := upsertScannedRows(getStore(), rows); err != nil {
 		warnSampled(&sameBookRefreshErrCount, scanLog,
 			"same-book replacement refresh failed for %d file(s) of book %s: %v (rows still describe the old bytes)",
 			len(rows), rows[0].File.BookID, err)
