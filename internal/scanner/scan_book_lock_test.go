@@ -148,7 +148,7 @@ func TestScanBookLock_ApplyDuringScanWaitsAndIsNotReverted(t *testing.T) {
 func TestScanBookLock_ForeignEditBetweenReadAndMergeIsKept(t *testing.T) {
 	f := newScanLockFixture(t, "")
 	p := f.file(t, "a/book.m4b", "x-data")
-	x, err := f.store.CreateBook(&database.Book{Title: "Tagged Title", FilePath: p, Format: "m4b", Publisher: new("Old Pub")})
+	x, err := f.store.CreateBook(&database.Book{Title: "Tagged Title", FilePath: p, Format: "m4b"})
 	require.NoError(t, err)
 
 	var once sync.Once
@@ -169,7 +169,7 @@ func TestScanBookLock_ForeignEditBetweenReadAndMergeIsKept(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "Edited Mid-Scan", got.Title)
 	require.Equal(t, "Edited Narrator", *got.Narrator)
-	require.Equal(t, "Scanned Pub", *got.Publisher, "a field nobody else touched must still take the scan's value")
+	require.Equal(t, "Scanned Pub", *got.Publisher, "a gap nobody else filled must still take the scan's value")
 }
 
 // O-before-pending: the apply holds X across its (pending) file job. The scan
@@ -311,14 +311,15 @@ func TestScanBookLock_LibraryCopyBeforeItsRowIsNotPromotedOntoTheOriginal(t *tes
 
 // Amendment 2: the AI phase's re-save must be able to overlay what the MAIN
 // pass wrote (the snapshot is refreshed after each scanner write), while a
-// user edit made between the two saves is still kept.
+// user edit made between the two saves is still kept. The main pass writes a
+// stand-in here, the one value a later save may replace.
 func TestScanBookLock_AIPhaseSaveOverlaysMainPassButKeepsUserEdit(t *testing.T) {
 	f := newScanLockFixture(t, "")
 	p := f.file(t, "a/book.m4b", "x-data")
 	x, err := f.store.CreateBook(&database.Book{Title: "Old", FilePath: p, Format: "m4b"})
 	require.NoError(t, err)
 
-	b := &Book{FilePath: p, Title: "Main Pass Title", Author: "A. Author", Publisher: "Main Pub", Format: ".m4b"}
+	b := &Book{FilePath: p, Title: "Main Pass Title", Author: "A. Author", Publisher: "Unknown", Format: ".m4b"}
 	hold, outcome, _ := acquireScanBookLock(context.Background(), context.Background(), b, 1, true)
 	require.Equal(t, scanLockHeld, outcome)
 	requireSaved(t)(saveBookToDatabase(scanlock.WithHold(context.Background(), hold.scan), b))

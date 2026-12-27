@@ -103,11 +103,12 @@ func TestSaveBookToDatabase_RescanDoesNotRevertConcurrentWrite(t *testing.T) {
 	// The rescan. race.onRead fires inside it, enriching the row after the
 	// scanner has read it and before the scanner writes.
 	if _, err := saveBookToDatabase(context.Background(), &Book{
-		FilePath: filePath,
-		Title:    "Rescanned Title",
-		Format:   ".m4b",
-		Duration: 100,
-		Narrator: "Rescanned Narrator",
+		FilePath:  filePath,
+		Title:     "Rescanned Title",
+		Format:    ".m4b",
+		Duration:  100,
+		Narrator:  "Rescanned Narrator",
+		Publisher: "Rescan Press",
 	}); err != nil {
 		t.Fatalf("rescan saveBookToDatabase failed: %v", err)
 	}
@@ -124,13 +125,17 @@ func TestSaveBookToDatabase_RescanDoesNotRevertConcurrentWrite(t *testing.T) {
 	// concurrent column by skipping its own write would also pass the check
 	// above, so both halves are asserted.
 	// The title is identity: an existing row keeps it on a rescan
-	// (scan_identity_hold.go, 2026-10-06); the narrator is the scanner's
-	// own write that must land.
+	// (scan_identity_hold.go, 2026-10-06), and so is its narrator
+	// (2026-12-27); the publisher it did not have is the scanner's own write
+	// that must land.
 	if got.Title != "Original Title" {
 		t.Errorf("Title: want %q (held), got %q", "Original Title", got.Title)
 	}
-	if got.Narrator == nil || *got.Narrator != "Rescanned Narrator" {
-		t.Errorf("Narrator: want %q, got %v", "Rescanned Narrator", got.Narrator)
+	if got.Narrator == nil || *got.Narrator != "Original Narrator" {
+		t.Errorf("Narrator: want %q (held), got %v", "Original Narrator", got.Narrator)
+	}
+	if got.Publisher == nil || *got.Publisher != "Rescan Press" {
+		t.Errorf("Publisher: want %q (filled), got %v", "Rescan Press", got.Publisher)
 	}
 }
 
