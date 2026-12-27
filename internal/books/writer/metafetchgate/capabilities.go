@@ -4,7 +4,9 @@
 package metafetchgate
 
 import (
+	"errors"
 	"fmt"
+	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/authorcredit"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -35,7 +37,9 @@ import (
 //   - the retired-row reader and the file-hash holder lookup return the same
 //     error the database helpers return for a store without them
 //     (ErrRetiredReaderUnavailable, ErrNoFileHashHolderLookup), because their
-//     callers fail closed on a miss.
+//     callers fail closed on a miss;
+//   - the trash list returns an error too: an empty trash would let the
+//     organizer copy a book whose other version was thrown away.
 //
 // A hidden WRITE capability is not always "the write is skipped": the consumer
 // takes its own fallback, and that fallback is not always equivalent; a path
@@ -139,6 +143,18 @@ func (s *Store) GetBookPathHistory(bookID string) ([]database.BookPathChange, er
 }
 
 var _ organizer.PathHistoryReader = (*Store)(nil)
+
+// ListSoftDeletedBooks is the inner store's trash. A store that cannot list it
+// is an error, not an empty trash: the organizer holds a book it cannot judge.
+func (s *Store) ListSoftDeletedBooks(limit, offset int, olderThan *time.Time) ([]database.Book, error) {
+	l, ok := database.AsCapability[organizer.TrashLister](s.innerStore)
+	if !ok {
+		return nil, errors.New("metafetchgate: the inner store cannot list the trash")
+	}
+	return l.ListSoftDeletedBooks(limit, offset, olderThan)
+}
+
+var _ organizer.TrashLister = (*Store)(nil)
 
 // retired resolves the inner store's retired-row reader, or the error the
 // database helpers return for a store without it.
