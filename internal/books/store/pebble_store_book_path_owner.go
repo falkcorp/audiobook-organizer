@@ -23,8 +23,10 @@ func bookPathKey(path string) []byte {
 
 // bookPathKeyHeldByOther reports the id of a book other than id that
 // book:path:<path> currently names and that still owns it: its row exists,
-// is not soft-deleted, and its FilePath is still path. A key naming a gone,
-// trashed or moved-away book is stale and does not hold the path.
+// is not retired (trashed, or merged into another book), and its FilePath is
+// still path. A key naming a gone, retired or moved-away book is stale and does
+// not hold the path. Until 2026-12-27 a merged-away book held it, so a live book
+// moved onto that path was never what GetBookByFilePath returned.
 //
 // A row that cannot be decoded is treated as a live owner: the caller then
 // leaves the key alone, which loses nothing, where overwriting it would take
@@ -55,7 +57,7 @@ func (p *PebbleStore) bookPathKeyHeldByOther(path, id string) (string, error) {
 	if decErr != nil {
 		return owner, nil
 	}
-	if r.FilePath != path || markedForDeletionFlag(r.MarkedForDeletion) {
+	if r.FilePath != path || retiredRow(r.MarkedForDeletion, r.MergedIntoBookID) {
 		return "", nil
 	}
 	return owner, nil
@@ -86,6 +88,36 @@ func (p *PebbleStore) setBookPathKeyIfFree(batch *GatedBatch, path, id string) e
 		return nil
 	}
 	return batch.Set(bookPathKey(path), []byte(id), nil)
+}
+
+// currentBookAtPath returns the first book, in id order, that sits at path and
+// is not retired, or nil. It serves GetBookByFilePath when the single-valued
+// key does not name such a book: the key keeps naming a book that was merged
+// away or trashed after it took the path, and it is deleted when its owner
+// leaves a path another book also sits at.
+//
+// It answers only from the book_atpath index. Before that index is built the
+// alternative is a scan of every book row, which a per-file lookup cannot pay,
+// so the result is nil and the caller keeps the key's answer.
+func (p *PebbleStore) currentBookAtPath(path string) (*Book, error) {
+	built, err := p.bookAtPathIndexBuilt()
+	if err != nil || !built {
+		return nil, err
+	}
+	ids, err := p.bookIDsAtPathIndex(path, false)
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range ids {
+		b, err := p.GetBookByID(id)
+		if err != nil {
+			return nil, fmt.Errorf("read book %s at path %q: %w", id, path, err)
+		}
+		if b != nil && !b.IsRetired() && b.FilePath == path {
+			return b, nil
+		}
+	}
+	return nil, nil
 }
 
 // deleteBookPathKeyIfOwned stages a delete of book:path:<path> only when the

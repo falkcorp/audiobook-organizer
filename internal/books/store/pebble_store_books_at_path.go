@@ -14,9 +14,13 @@ import (
 )
 
 // bookAtPathRow is the part of a book row LiveBookIDsAtPath reads.
+// MergedIntoBookID is read only by the owner check of the single-valued path
+// key (bookPathKeyHeldByOther): LiveBookIDsAtPath counts a merged-away book as
+// live, because its row still sits at the path.
 type bookAtPathRow struct {
-	FilePath          string `json:"file_path"`
-	MarkedForDeletion *bool  `json:"marked_for_deletion,omitempty"`
+	FilePath          string  `json:"file_path"`
+	MarkedForDeletion *bool   `json:"marked_for_deletion,omitempty"`
+	MergedIntoBookID  *string `json:"merged_into_book_id,omitempty"`
 }
 
 // bookAtPathReadHook, when non-nil, is told which path served each
@@ -26,11 +30,9 @@ var bookAtPathReadHook func(viaIndex bool)
 // LiveBookIDsAtPath returns the id of every live (not soft-deleted) book whose
 // FilePath is exactly path, in id (key) order.
 //
-// It is the multi-valued counterpart of GetBookByFilePath, which reads the
-// single book:path:<path> index key. That key holds one id and the last writer
-// wins, and UpdateBook deletes it whenever any book moves off the path, so it
-// can name a soft-deleted book or nothing while a live book still sits there.
-// A caller that must know whether a path is free needs this instead.
+// It is the multi-valued counterpart of GetBookByFilePath, which answers with
+// at most one book and does not fail when the path index cannot be read. A
+// caller that must know whether a path is free needs this instead.
 //
 // Served from the book_atpath: index once its backfill sentinel exists, and
 // from a full scan of the book rows until then, so an incomplete index is
