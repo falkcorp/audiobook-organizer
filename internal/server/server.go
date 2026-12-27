@@ -1743,6 +1743,10 @@ func (server *Server) scannedBookRow(b *scanner.Book) (*database.Book, error) {
 // so tests can shorten it.
 var autoOrganizeBackfillLockWait = 90 * time.Second
 
+// autoOrganizeNow is the clock the hook ages a book by. A var so tests can
+// make a book old: CreateBook stamps created_at itself.
+var autoOrganizeNow = time.Now
+
 func (server *Server) autoOrganizeScannedBooks(ctx context.Context, books []scanner.Book, l logger.Logger) {
 	if len(books) == 0 {
 		return
@@ -1787,7 +1791,7 @@ func (server *Server) autoOrganizeScannedBooks(ctx context.Context, books []scan
 	// Counted, not just skipped. "Auto-organize complete: 0 organized" told
 	// an operator nothing about WHY zero — on 2026-08-11 it hid 588
 	// multi-file routing failures and 3,194 occupied-target collisions.
-	var lookupErrors, notInDB, backfilledFiles, backfillBusy int
+	var lookupErrors, notInDB, backfilledFiles, backfillBusy, leftUnplaced int
 	// holdBackfill takes one book's lock for the book_file backfill below:
 	// a try first, then a wait under one deadline shared by the whole loop
 	// (autoOrganizeBackfillLockWait), so busy books cost that bound once.
@@ -1841,6 +1845,10 @@ func (server *Server) autoOrganizeScannedBooks(ctx context.Context, books []scan
 			ids = append(ids, dbBook.ID)
 			continue
 		}
+		if !organizer.ScanMayPlace(dbBook, autoOrganizeNow()) {
+			leftUnplaced++
+			continue
+		}
 		// A book outside RootDir with no book_files is SKIPPED by
 		// FilterBooksNeedingOrganization ("rely on book_files to determine
 		// readiness"). The scan path only creates book_files for DIRECTORY and
@@ -1872,6 +1880,9 @@ func (server *Server) autoOrganizeScannedBooks(ctx context.Context, books []scan
 			backfillBusy++
 		}
 		ids = append(ids, dbBook.ID)
+	}
+	if leftUnplaced > 0 {
+		l.Info("Auto-organize: %d older book(s) without a library copy were left where they are; organize them by hand to copy them", leftUnplaced)
 	}
 	if backfillBusy > 0 {
 		l.Info("Auto-organize: %d book(s) were held by another job, so their file row was not checked; the next scan of them does", backfillBusy)

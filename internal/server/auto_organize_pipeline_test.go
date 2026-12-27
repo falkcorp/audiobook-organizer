@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 
@@ -19,6 +20,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/mediainfo"
+	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/tooltest"
 )
@@ -515,4 +517,63 @@ func TestAutoOrganizeWritesNothingToABookItDoesNotPlace(t *testing.T) {
 		require.Empty(t, entries, "nothing was copied into the library")
 		require.NoError(t, store.DeleteBook(row.ID))
 	}
+}
+
+// TestAutoOrganizeLeavesOlderBooksWhereTheyAre: a scan reads the folder of a
+// book that was imported long ago and never got a library copy. It used to be
+// copied then; only a book imported lately is, while a person's organize still
+// takes any.
+func TestAutoOrganizeLeavesOlderBooksWhereTheyAre(t *testing.T) {
+	if testing.Short() {
+		t.Skip("touches the filesystem, ffmpeg and the full organize pipeline")
+	}
+	store := autoOrganizeTestStore(t)
+	src, root := t.TempDir(), t.TempDir()
+	author, err := store.CreateAuthor("Some Author")
+	require.NoError(t, err)
+	old := config.Snapshot()
+	t.Cleanup(func() { config.ReplaceForTest(old) })
+	config.SetForTest(func(c *config.Config) {
+		libroot.SetForTest(t, root)
+		c.AutoOrganize = true
+		c.OrganizationStrategy = "copy"
+	})
+
+	var books []scanner.Book
+	mk := func(title string) *database.Book {
+		p := filepath.Join(src, title+".mp3")
+		tooltest.WriteSilentAudio(t, p, 3)
+		b, cerr := store.CreateBook(&database.Book{FilePath: p, Title: title, AuthorID: &author.ID, Duration: new(3)})
+		require.NoError(t, cerr)
+		books = append(books, scanner.Book{FilePath: p})
+		return b
+	}
+	placed := func(b *database.Book) bool {
+		got, gerr := store.GetBookByID(b.ID)
+		require.NoError(t, gerr)
+		return !organizer.AwaitsFirstPlacement(got)
+	}
+	srv := &Server{store: store, organizeService: newOrganizeServiceForTest(t, store)}
+	scanAfter := func(days int) {
+		autoOrganizeNow = func() time.Time { return time.Now().AddDate(0, 0, days) }
+		srv.autoOrganizeScannedBooks(context.Background(), books, logger.New("test"))
+	}
+	t.Cleanup(func() { autoOrganizeNow = time.Now })
+	one, two := mk("Hush"), mk("Year One")
+
+	scanAfter(9)
+	for _, b := range []*database.Book{one, two} {
+		require.False(t, placed(b), "an older book was copied because its folder was read")
+		files, ferr := store.GetBookFiles(b.ID)
+		require.NoError(t, ferr)
+		require.Empty(t, files, "nothing is written to it either")
+	}
+
+	_, err = srv.ensureSingleFileBookFile(one)
+	require.NoError(t, err)
+	require.NoError(t, srv.organizeService.PerformOrganize(context.Background(), &organizer.Request{BookIDs: []string{one.ID}}, logger.New("test")))
+	require.True(t, placed(one), "a person can still organize it")
+
+	scanAfter(5)
+	require.True(t, placed(two), "a book held back since its import is still placed")
 }
