@@ -245,11 +245,7 @@ func TestRescanOfSplitChapterFolder_DoesNotFreeze(t *testing.T) {
 //
 // The album row is tried at both paths an album book is found at: the folder
 // (createBookFilesForBookWithAudio normalizes a new album book's row there)
-// and its first file. A rescan by the album grouping as it was before the
-// fold existed moves a folder row to the first file, the group's lookup key
-// (the scan's upsert writes the scanned FilePath and the row recovery
-// returns early once the book has rows); the album book the scan gets back
-// is that same grouping, so it ends there too, and is otherwise untouched.
+// and its first file. It stays at either (pathStays).
 func TestRescanOfAlbumWithSplitSiblings_DoesNotFreeze(t *testing.T) {
 	for _, atFolder := range []bool{true, false} {
 		t.Run(fmt.Sprintf("album row at folder=%v", atFolder), func(t *testing.T) {
@@ -280,7 +276,6 @@ func TestRescanOfAlbumWithSplitSiblings_DoesNotFreeze(t *testing.T) {
 			require.NoError(t, f.store.MarkNeedsRescan(album))
 			require.NoError(t, f.store.MarkNeedsRescan(sibling["Hush 04.mp3"]))
 			paths0, owners0 := f.state(t)
-			paths0[album] = tagged[0]
 
 			require.Zero(t, f.scan(t), "the scan refused a book for its files' ownership")
 			require.False(t, f.needsRescan(t, album), "the album book was not re-read: its rescan flag is still set")

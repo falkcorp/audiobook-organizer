@@ -4851,7 +4851,7 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 				parentDir := filepath.Dir(book.FilePath)
 				unlockVersionLink := lockVersionLinkFor(dbBook, parentDir)
 				if versionLinkEligible(dbBook) {
-					siblings, lookupErr := getStore().GetBooksByTitleInDir(strings.ToLower(dbBook.Title), parentDir)
+					siblings, copyPaths, lookupErr := sameTitleInFolder(getStore(), dbBook.Title, parentDir, book.copyPaths)
 					if lookupErr != nil {
 						// Cannot tell whether this row has versions, so do not
 						// guess one. Leaving it ungrouped keeps it visible in the
@@ -4865,12 +4865,12 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 						// new row. A sibling the hold does not cover restarts
 						// the book with it locked, before any write
 						// (errScanLockWiden; no-op outside the worker).
-						if err := requireHeld(ctx, versionLinkWrites(dbBook, siblings, book.copyPaths...)...); err != nil {
+						if err := requireHeld(ctx, versionLinkWrites(dbBook, siblings, copyPaths...)...); err != nil {
 							unlockVersionLink()
 							unlockPath()
 							return nil, err
 						}
-						applySmartVersionLink(dbBook, siblings, parentDir, book.copyPaths...)
+						applySmartVersionLink(dbBook, siblings, parentDir, copyPaths...)
 					}
 				}
 
