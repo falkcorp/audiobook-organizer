@@ -134,6 +134,9 @@ const (
 	// ruleChapterFolders: "<Book>/<Book> - 1", "<Book> - 2" ... with one
 	// chapter in each are one book (joinDiscFolders).
 	ruleChapterFolders
+	// ruleLoosePieces: files that read as pieces of one book, and that no other
+	// rule could put together, are not a book each (markLoosePieces).
+	ruleLoosePieces
 )
 
 // bookLengthSec is how long a file may be and still be a chapter of a

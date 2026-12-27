@@ -711,7 +711,7 @@ func alikeBook(ctx context.Context, store scannerStore, q alikeQuery) (*titleMat
 // grouping could not put together.
 func heldAsPieces(book *Book) *knownCopy {
 	g := book.looseIn
-	if g == nil || !g.arePieces(diskArrivalProbe(nil).length) {
+	if g == nil || !g.arePieces(pieceLength) {
 		return nil
 	}
 	return &knownCopy{hold: holdPieces,
