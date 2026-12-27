@@ -100,13 +100,14 @@ func TestSaveBookToDatabase_RescanPreservesEnrichedFields(t *testing.T) {
 	// fields (Title, Narrator) AND carries NO author/series tag — the case that
 	// previously produced nil AuthorID/SeriesID and wiped the links.
 	rescan := &Book{
-		FilePath: filePath,
-		Title:    "Rescanned Title",
-		Author:   "", // no author tag
-		Series:   "", // no series tag
-		Format:   ".m4b",
-		Duration: 100,
-		Narrator: "Rescanned Narrator",
+		FilePath:  filePath,
+		Title:     "Rescanned Title",
+		Author:    "", // no author tag
+		Series:    "", // no series tag
+		Format:    ".m4b",
+		Duration:  100,
+		Narrator:  "Rescanned Narrator",
+		Publisher: "Rescan Press",
 	}
 	if _, err := saveBookToDatabase(context.Background(), rescan); err != nil {
 		t.Fatalf("rescan saveBookToDatabase failed: %v", err)
@@ -120,13 +121,17 @@ func TestSaveBookToDatabase_RescanPreservesEnrichedFields(t *testing.T) {
 
 	// Scanner-owned fields DID update.
 	// The title is identity: an existing row keeps it on a rescan
-	// (scan_identity_hold.go, 2026-10-06); the narrator is the scanner's
-	// own write that must land.
+	// (scan_identity_hold.go, 2026-10-06), and so is its narrator
+	// (2026-12-27); the publisher it did not have is the scanner's own write
+	// that must land.
 	if got.Title != "Original Title" {
 		t.Errorf("Title: want %q (held), got %q", "Original Title", got.Title)
 	}
-	if got.Narrator == nil || *got.Narrator != "Rescanned Narrator" {
-		t.Errorf("Narrator: want %q, got %v", "Rescanned Narrator", got.Narrator)
+	if got.Narrator == nil || *got.Narrator != "Original Narrator" {
+		t.Errorf("Narrator: want %q (held), got %v", "Original Narrator", got.Narrator)
+	}
+	if got.Publisher == nil || *got.Publisher != "Rescan Press" {
+		t.Errorf("Publisher: want %q (filled), got %v", "Rescan Press", got.Publisher)
 	}
 
 	// Author/Series links SURVIVED (the headline fix).
