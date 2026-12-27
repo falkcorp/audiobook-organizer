@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -236,4 +237,53 @@ func TestAlikeBook_NotTheEntryItself(t *testing.T) {
 	m, err = alikeBook(ctx, getStore(), q)
 	require.NoError(t, err)
 	require.Nil(t, m)
+}
+
+// A scan of a file the book has a row for leaves the path alone while what it
+// names is there, and follows the file once that is gone.
+func TestRescanLeavesThePathOfABookThatIsStillThere(t *testing.T) {
+	for _, tagged := range []bool{false, true} {
+		for _, tc := range []struct {
+			name, path string
+			gone, move bool
+			row        bool // the book has one for the file at its path too
+		}{
+			{name: "another file of the book", path: "a/Hush.m4b", row: true},
+			{name: "a copy the book has no row for", path: "a/Hush.m4b", move: true},
+			{name: "a file that is gone", path: "a/Hush.m4b", gone: true, move: true},
+			{name: "the folder of the file", path: "b"},
+			{name: "a folder the book has left", path: "c/", move: true},
+		} {
+			t.Run(fmt.Sprintf("%s, tagged %t", tc.name, tagged), func(t *testing.T) {
+				f := newCopyFixture(t)
+				own := f.put(t, "b/Hush.m4b", "own")
+				f.put(t, "a/Hush.m4b", "other")
+				f.put(t, "c/Year One.m4b", "year")
+				path := filepath.Join(f.root, tc.path)
+				id := f.own(t, database.Book{Title: "Hush", FilePath: path, FileSize: new(int64(77)), Format: "m4b"}, own)
+				if tc.row {
+					require.NoError(t, f.store.CreateBookFile(&database.BookFile{BookID: id, FilePath: path, TrackNumber: 2}))
+				}
+				if tc.gone {
+					require.NoError(t, os.Remove(path))
+				}
+				b := Book{FilePath: own, Title: "Hush", Format: ".m4b", Duration: 1234}
+				if tc.row {
+					b.FilePath, b.SegmentFiles = own, []string{own, path}
+				}
+				if tagged {
+					b.BookOrganizerID = id
+				}
+				require.Nil(t, f.save(t, context.Background(), b))
+				got, err := f.store.GetBookByID(id)
+				require.NoError(t, err)
+				if tc.move {
+					require.Equal(t, own, got.FilePath)
+					return
+				}
+				require.Equal(t, path, got.FilePath)
+				require.Equal(t, int64(77), *got.FileSize, "nor what describes the file there")
+			})
+		}
+	}
 }

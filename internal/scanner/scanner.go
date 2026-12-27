@@ -4515,6 +4515,10 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 				if ferr != nil {
 					return nil, ferr
 				}
+				stays, serr := pathStays(getStore(), existingByOrgID, book.FilePath)
+				if serr != nil {
+					return nil, serr
+				}
 				if err := moveRowsWithRelink(existingByOrgID.ID, files); err != nil {
 					return nil, fmt.Errorf("re-link book %s to %s: %w", existingByOrgID.ID, book.FilePath, err)
 				}
@@ -4524,7 +4528,7 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 				// writer committed since that read. A row already at the new path
 				// (another scan relinked it first) is left alone.
 				res, merr := modifyBookRecorded(existingByOrgID.ID, scanHistorySource, func(fresh *database.Book) error {
-					if fresh.FilePath == book.FilePath {
+					if fresh.FilePath == book.FilePath || stays && fresh.FilePath == oldPath {
 						return database.ErrSkipBookWrite
 					}
 					fresh.FilePath = book.FilePath
@@ -4992,6 +4996,10 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 				dbBook.LibraryState = new(LibraryStateImported)
 			}
 		}
+		stays, serr := pathStays(getStore(), existing, book.FilePath)
+		if serr != nil {
+			return nil, serr
+		}
 		written, uerr := modifyBookRecorded(existing.ID, scanHistorySource, func(cur *database.Book) error {
 			locks := mergeLocks
 			heldKeys = nil
@@ -5005,6 +5013,9 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 			stored := *cur
 			kept = mergeScannedKeepingForeignEdits(cur, dbBook, locks, snap)
 			keepWholeBookFields(cur, &stored, book)
+			if stays && stored.FilePath == existing.FilePath {
+				keepFileIdentity(cur, &stored)
+			}
 			if clearSuspicious && isSuspicious(cur.LibraryState) && scannerMayChangeLibraryState(cur) {
 				cur.LibraryState = new(LibraryStateImported)
 			}

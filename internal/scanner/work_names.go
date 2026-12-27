@@ -26,9 +26,10 @@ const (
 	// before it is read as an author, a series or a publisher.
 	maxNameLengths = 3
 	// workSlackPart is how far apart two copies of one recording are, as a
-	// share of their length: 0.47% was the most measured between a rip in
-	// parts and a single file (2026-12-26).
-	workSlackPart = 0.005
+	// share of their length: 0.7% was the most measured between two files of
+	// the same recording, 0.5% between a rip in parts and a single file
+	// (2026-12-26). It counts only beside a name and an author.
+	workSlackPart = 0.01
 )
 
 // workNames returns the names a book may go by: its title, its file name and

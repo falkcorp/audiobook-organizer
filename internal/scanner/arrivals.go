@@ -191,6 +191,10 @@ func (a *arrival) repeats(parts []bookPart, ownParts int) (*heldArrival, error) 
 		}
 	}
 	if unsure == nil && ownParts > 0 && a.seconds() >= arrivalWholeFileSec {
+		if like, why := a.namedLikeOne(parts[:ownParts]); why != "" {
+			doubt(like, why)
+			return unsure, nil
+		}
 		if why := a.wholeBook(parts[:ownParts]); why != "" {
 			like := ""
 			if ownParts == 1 {
@@ -239,6 +243,31 @@ func (a *arrival) wholeBook(own []bookPart) string {
 		return "as long as all files of the book together"
 	}
 	return ""
+}
+
+// namedLikeOne says how a repeats one of the book's files by name and about the
+// length, or, beside two or more numbered parts, has no number of its own and so
+// is no further part: the whole book again, or one part under another name. Both
+// take the name, never the length alone. A first pass allowed one second, and
+// copies encoded anew are up to 0.7% off (2026-12-26).
+func (a *arrival) namedLikeOne(own []bookPart) (like, why string) {
+	stem := func(p string) string { return strings.TrimSuffix(filepath.Base(p), filepath.Ext(p)) }
+	names := workNames(stem(a.path), "", "") // not the folder, which all parts share
+	numbered := len(own) >= 2
+	for i := range own {
+		p := &own[i]
+		numbered = numbered && a.name.samePlace(p.name) && len(p.name.numbers) > len(a.name.numbers)
+		if !a.name.mayBeSameNumber(p.name) || p.length <= 0 || max(a.length-p.length, p.length-a.length) > workSlack(p.length) {
+			continue
+		}
+		if slices.ContainsFunc(workNames(stem(p.path), "", ""), func(n string) bool { return slices.Contains(names, n) }) {
+			return p.path, "a name and about the length of"
+		}
+	}
+	if numbered {
+		return "", "no part number, beside numbered parts"
+	}
+	return "", ""
 }
 
 // partName is what a file's name and folder say about which part it is.
