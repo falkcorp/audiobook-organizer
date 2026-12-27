@@ -2,9 +2,9 @@
 // guid: a13c754a-0d7e-470b-8895-93a5b0ad4224
 
 /**
- * Compact rows: one line per repairs row (checkbox, title and author, a
- * one-line change summary, the reason headline, risk and result), with a
- * chevron that opens the rest -- full reason, class, members, evidence, and an
+ * Compact rows: one line per repairs row (checkbox, title, author, a one-line
+ * change summary, the reason headline, risk and result) in columns that sort
+ * and resize (RepairsColumns), with a chevron that opens the rest -- full reason, class, members, evidence, and an
  * owner row's own Apply button.
  *
  * The reason is rendered once: as the ellipsized headline while the row is
@@ -26,10 +26,11 @@ import {
   RowTitle,
   type RepairsViewProps,
 } from './RowParts';
+import { REPAIRS_ROW_GRID, RepairsColumns } from './RepairsColumns';
 import { changeSummary, classLabel, isSkippedFilter, rowReason } from './rowHelpers';
 import { useExpandedSet } from './useExpandedSet';
 
-const ELLIPSIS = { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } as const;
+const ELLIPSIS = { minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } as const;
 
 export function CompactRow({
   row,
@@ -53,45 +54,42 @@ export function CompactRow({
       data-expanded={expanded ? 'true' : 'false'}
       sx={{ borderBottom: 1, borderColor: 'divider' }}
     >
-      <Stack
-        direction="row"
-        spacing={1}
+      <Box
         onClick={onLineClick}
-        sx={{ alignItems: 'center', px: 1, minHeight: 40, cursor: 'pointer', '&:hover': { bgcolor: 'action.hover' } }}
+        sx={{ ...REPAIRS_ROW_GRID, minHeight: 40, cursor: 'pointer', '&:hover': { bgcolor: 'action.hover' } }}
       >
         {!skippedTab && (
-          <Box sx={{ width: 38, flexShrink: 0 }}>
+          <Box>
             <RowCheckbox row={row} repairs={repairs} />
           </Box>
         )}
-        <Box sx={{ flex: '2 1 0', minWidth: 0, ...ELLIPSIS }}>
+        <Box title={label} sx={ELLIPSIS}>
           <RowTitle row={row} />
-          {row.author && (
-            <Typography component="span" variant="body2" sx={{ color: 'text.secondary', ml: 1 }}>
-              {row.author}
-            </Typography>
-          )}
         </Box>
+        <Typography variant="body2" title={row.author} sx={{ color: 'text.secondary', ...ELLIPSIS }}>
+          {row.author}
+        </Typography>
         <Typography
           variant="body2"
           title={summary}
           data-testid={`repairs-row-summary-${row.row_id}`}
-          sx={{ flex: '2 1 0', minWidth: 0, ...ELLIPSIS }}
+          sx={ELLIPSIS}
         >
           {summary}
         </Typography>
-        <Typography
-          variant="body2"
-          title={reason}
-          sx={{ flex: '3 1 0', minWidth: 0, color: 'text.secondary', ...ELLIPSIS }}
-        >
+        <Typography variant="body2" title={reason} sx={{ color: 'text.secondary', ...ELLIPSIS }}>
           {!expanded && reason}
         </Typography>
-        <RiskChip risk={row.risk} />
-        {row.owner_applicable && row.skipped && (
-          <Chip size="small" color="secondary" variant="outlined" label="Owner apply" />
-        )}
-        {!skippedTab && outcome && <OutcomeChip result={outcome} />}
+        <Box sx={{ minWidth: 0 }}>
+          <RiskChip risk={row.risk} />
+        </Box>
+        <Stack direction="row" spacing={0.5} sx={{ minWidth: 0, overflow: 'hidden' }}>
+          {row.owner_applicable && row.skipped && (
+            <Chip size="small" color="secondary" variant="outlined" label="Owner apply" />
+          )}
+          {!skippedTab && outcome && <OutcomeChip result={outcome} />}
+        </Stack>
+        <span />
         <IconButton
           size="small"
           aria-expanded={expanded}
@@ -101,7 +99,7 @@ export function CompactRow({
         >
           {expanded ? <ExpandLessIcon fontSize="small" /> : <ExpandMoreIcon fontSize="small" />}
         </IconButton>
-      </Stack>
+      </Box>
       {expanded && (
         <Box sx={{ pl: skippedTab ? 2 : 6, pr: 2, pb: 1.5 }} data-testid={`repairs-row-detail-${row.row_id}`}>
           <Typography variant="body2" sx={{ wordBreak: 'break-word' }}>
@@ -128,15 +126,17 @@ export function RepairsCompactView({ repairs }: RepairsViewProps) {
   const { expanded, toggle } = useExpandedSet();
   return (
     <Box data-testid="repairs-compact">
-      {repairs.rows.map((row) => (
-        <CompactRow
-          key={row.row_id}
-          row={row}
-          repairs={repairs}
-          expanded={expanded.has(row.row_id)}
-          onToggle={toggle}
-        />
-      ))}
+      <RepairsColumns repairs={repairs} header>
+        {repairs.rows.map((row) => (
+          <CompactRow
+            key={row.row_id}
+            row={row}
+            repairs={repairs}
+            expanded={expanded.has(row.row_id)}
+            onToggle={toggle}
+          />
+        ))}
+      </RepairsColumns>
     </Box>
   );
 }

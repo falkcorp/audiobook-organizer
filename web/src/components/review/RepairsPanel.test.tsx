@@ -1273,6 +1273,38 @@ describe('RepairsPanel — view modes', () => {
     expect(screen.queryByTestId('repairs-row-holds-v2')).not.toBeInTheDocument();
   });
 
+  it('compact: a header sorts the whole list through the server, then clears', async () => {
+    const user = userEvent.setup();
+    const { unmount } = renderPanel('compact');
+    const lastQuery = () => vi.mocked(api.getRepairPlanRows).mock.lastCall![2];
+    await user.click(await screen.findByTestId('repairs-sort-reason'));
+    await waitFor(() => expect(lastQuery()).toMatchObject({ offset: 0, sort: { key: 'reason', dir: 'asc' } }));
+    await user.click(screen.getByTestId('repairs-sort-reason'));
+    await waitFor(() => expect(lastQuery().sort).toEqual({ key: 'reason', dir: 'desc' }));
+
+    // Remembered on the next visit.
+    unmount();
+    renderPanel('compact');
+    await user.click(await screen.findByTestId('repairs-sort-reason'));
+    await waitFor(() => expect(lastQuery().sort).toBeUndefined());
+  });
+
+  it('compact: a column resizes, is remembered, and resets on double-click', async () => {
+    const user = userEvent.setup();
+    const { unmount } = renderPanel('compact');
+    const columns = () =>
+      screen.getByTestId('repairs-columns-header').parentElement!.style.getPropertyValue('--repairs-columns');
+    const handle = await screen.findByTestId('repairs-col-resize-change');
+    const initial = columns();
+    handle.focus();
+    await user.keyboard('{ArrowRight}');
+    expect(columns()).toContain('124px');
+    unmount();
+    renderPanel('compact');
+    fireEvent.doubleClick(await screen.findByTestId('repairs-col-resize-change'));
+    expect(columns()).toBe(initial);
+  });
+
   it('compact: the chevron opens the full reason and the evidence', async () => {
     const user = userEvent.setup();
     renderPanel('compact');

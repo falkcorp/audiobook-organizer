@@ -469,7 +469,8 @@ func (h *Handler) StartPlan(c *gin.Context) {
 }
 
 // ListPlanRows implements GET /repairs/:fixer/plan/:op_id/rows
-// ?offset=&limit=&filter=applicable|skipped|skipped:<kind>&class=<row class>.
+// ?offset=&limit=&filter=applicable|skipped|skipped:<kind>&class=<row class>
+// &sort=title|author|change|reason|risk&dir=asc|desc.
 // The caller must hold every permission the fixer requires (fixerPermitted,
 // as the plan and apply routes do), checked before anything is read; the plan
 // must be a completed plan of this fixer (loadPlan), so another fixer's op id
@@ -495,6 +496,12 @@ func (h *Handler) ListPlanRows(c *gin.Context) {
 	if limit > MaxLimit {
 		limit = MaxLimit
 	}
+	dir := c.DefaultQuery("dir", "asc")
+	if dir != "asc" && dir != "desc" {
+		httputil.RespondWithValidationError(c, "dir", "must be asc or desc")
+		return
+	}
+	sort := repairs.RowSort{Key: c.Query("sort"), Desc: dir == "desc"}
 	opID := c.Param("op_id")
 	var plan *repairs.PlanResult
 	if h.core != nil {
@@ -515,12 +522,15 @@ func (h *Handler) ListPlanRows(c *gin.Context) {
 	}
 	var page *repairs.RowsPage
 	if err == nil {
-		page, err = plan.Page(opID, c.Query("filter"), c.Query("class"), offset, limit)
+		page, err = plan.SortedPage(opID, c.Query("filter"), c.Query("class"), sort, offset, limit)
 	}
 	switch {
 	case err == nil:
 	case errors.Is(err, repairs.ErrUnknownFilter):
 		httputil.RespondWithValidationError(c, "filter", err.Error())
+		return
+	case errors.Is(err, repairs.ErrUnknownSort):
+		httputil.RespondWithValidationError(c, "sort", err.Error())
 		return
 	case repairs.PlanNeedsRerun(err):
 		respondPlanNeedsRerun(c, err)

@@ -115,7 +115,7 @@ func TestBookFolderSizeFixer(t *testing.T) {
 	require.Equal(t, map[string]string{"file_path": dir, "file_size": fmt.Sprint(bfsThree)}, rows[damaged].Proposed)
 	for _, id := range []string{withSub, shared} {
 		require.Equal(t, bfsClassSize, rows[id].Class, "a folder that holds something else is not claimed")
-		require.NotContains(t, rows[id].Proposed, "file_path")
+		require.Equal(t, rows[id].Current["file_path"], rows[id].Proposed["file_path"], "the path stays, and the row says so")
 	}
 
 	// Another writer moved this one after the plan.

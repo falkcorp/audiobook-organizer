@@ -40,6 +40,7 @@ import {
   rowMembers,
   rowReason,
 } from './rowHelpers';
+import { RepairsSortControl } from './RepairsColumns';
 import { bookPath } from '../../../lib/pagePaths';
 
 /** How long a book or file fetch may take before it is reported as failed. */
@@ -406,6 +407,7 @@ export function RepairsDetailsView({ repairs }: RepairsViewProps) {
   const books = usePageBooks(repairs.rows);
   return (
     <Box data-testid="repairs-details">
+      <RepairsSortControl repairs={repairs} />
       {books.loading && (
         <Stack
           direction="row"
