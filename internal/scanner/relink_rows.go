@@ -127,6 +127,54 @@ func relinkIsMove(store scannerStore, stored *database.Book, scanned *Book) (boo
 	return onScanned || emptied, nil
 }
 
+// pathStays reports that a scan of the file or folder at scanned leaves the
+// path of its book, stored, as it is. A folder stays while it holds the scanned
+// files or a file the book has a row for; a file, while the book has a row for
+// it. A file it has none for is a copy an earlier scan pointed the book at, and
+// the path goes back to the recorded one (relinkIsMove).
+//
+// Until 2026-12-26 a folder that also held another book's files was replaced by
+// the first file the scan read in it, whatever number of files the book had.
+func pathStays(store scannerStore, stored *database.Book, scanned string) (bool, error) {
+	if stored.FilePath == "" || stored.FilePath == scanned {
+		return false, nil
+	}
+	info, err := os.Stat(stored.FilePath)
+	if err != nil {
+		if gone, gerr := pathGone(stored.FilePath); gerr != nil || !gone {
+			return false, fmt.Errorf("stored path of book %s: %w", stored.ID, errors.Join(err, gerr))
+		}
+		return false, nil
+	}
+	if info.IsDir() && pathutil.IsWithin(scanned, stored.FilePath) {
+		return true, nil
+	}
+	rows, err := store.GetBookFiles(stored.ID)
+	if err != nil {
+		return false, fmt.Errorf("book_files of %s: %w", stored.ID, err)
+	}
+	for _, r := range rows {
+		if r.FilePath == "" || r.Retired || !pathutil.IsWithin(r.FilePath, stored.FilePath) {
+			continue
+		}
+		if !info.IsDir() {
+			return true, nil
+		}
+		if gone, err := pathGone(r.FilePath); err != nil {
+			return false, fmt.Errorf("book_file %s: %w", r.ID, err)
+		} else if !gone {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// keepFileIdentity puts back what describes the file at the stored path.
+func keepFileIdentity(cur, stored *database.Book) {
+	cur.FilePath, cur.Format, cur.FileHash, cur.FileSize = stored.FilePath, stored.Format, stored.FileHash, stored.FileSize
+	cur.OriginalFileHash, cur.OrganizedFileHash, cur.Duration = stored.OriginalFileHash, stored.OrganizedFileHash, stored.Duration
+}
+
 // moveRowsWithRelink points bookID's rows whose file is gone at the scanned
 // files the book moved to. A book with one row and one scanned file pairs them
 // whatever the names; otherwise a row pairs with the one scanned file of the
