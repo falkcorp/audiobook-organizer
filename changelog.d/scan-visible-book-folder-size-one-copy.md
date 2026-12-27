@@ -4,3 +4,4 @@
 - When several books sit at one path, a scan now reads and updates the visible one, and new files go to it. It used to take whichever book the path lookup named, often a hidden copy.
 - A scan leaves books alone that were merged into another book, as it does trashed ones: it writes nothing to them, gives them no files and does not import their files again.
 - One organize run no longer makes two library copies of a book it was given twice, or of a book another run has just copied.
+- New files beside a hidden version stay without a record when a visible book is stored at their path. They used to go to the hidden one, where nobody would have seen them.
