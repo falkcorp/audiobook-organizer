@@ -65,7 +65,9 @@ type PendingProgress struct {
 	Failed   int `json:"folders_failed"`
 	// Deferred counts folders parked because they were not ready to read
 	// (PendingDeferral) or given back unfinished.
-	Deferred int             `json:"folders_deferred,omitempty"`
+	Deferred int `json:"folders_deferred,omitempty"`
+	// Arriving are those of Deferred with a new file that changed too recently.
+	Arriving int             `json:"folders_still_arriving,omitempty"`
 	Files    int             `json:"files"`
 	Total    int             `json:"total"`
 	Finished map[string]bool `json:"finished"`
@@ -125,6 +127,9 @@ func DrainPending(ctx context.Context, db database.ScanPendingStore, run string,
 			until, files := time.Now().Add(pendingRetryAfter), []database.ScanPendingFile(nil)
 			if ok {
 				until, files = d.Until, d.Files
+				if d.Arriving {
+					state.Arriving++
+				}
 			}
 			if e := db.DeferScanPending(ctx, row.ID, until, files); e != nil {
 				return e

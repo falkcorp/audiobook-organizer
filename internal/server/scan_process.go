@@ -227,6 +227,9 @@ func (r scanProcessResult) RunSummary() string {
 	if f := n("files_failed"); f > 0 {
 		parts = append(parts, fmt.Sprintf("%d files failed", f))
 	}
+	if f := n("folders_still_arriving"); f > 0 {
+		parts = append(parts, fmt.Sprintf("%d folders left for later, their files are still arriving", f))
+	}
 	parts = append(parts, leftAloneSummary(n)...)
 	if limited, _ := r["folder_limit_reached"].(bool); limited {
 		parts = append(parts, "stopped at its folder limit")
@@ -428,7 +431,7 @@ func (s *Server) runPending(rc *tasks.RC, p processParams, out map[string]any) (
 	if err != nil {
 		return err
 	}
-	out["folders_deferred"] = state.Deferred
+	out["folders_deferred"], out["folders_still_arriving"] = state.Deferred, state.Arriving
 	// Keep chaining while ready folders remain, even when this batch finished
 	// none of its own. A folder that was not ready is parked (NotBefore), so
 	// the next batch cannot pick it again and there is no tight loop. Stopping
