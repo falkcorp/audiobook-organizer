@@ -1833,9 +1833,10 @@ func (server *Server) autoOrganizeScannedBooks(ctx context.Context, books []scan
 			notInDB++
 			continue
 		}
-		if database.IsInTrash(dbBook) {
+		if database.IsInTrash(dbBook) || dbBook.IsRetired() {
 			// The scan hands over the books it left alone too. Nothing is
-			// written to a trashed one, not even a missing file row.
+			// written to a trashed or merged-away one, not even a missing file
+			// row, and it gives no files to a library copy.
 			continue
 		}
 		if !organizer.AwaitsFirstPlacement(dbBook) {

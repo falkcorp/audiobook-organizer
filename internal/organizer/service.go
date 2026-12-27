@@ -564,7 +564,15 @@ func (orgSvc *Service) PerformOrganizeStats(ctx context.Context, req *Request, l
 func (orgSvc *Service) loadCandidates(req *Request, scope *folderScope, progressLabel string, log logger.Logger) (books []database.Book, held heldBackByScope, err error) {
 	const fetchPageSize = 1000
 	if req.BookIDs != nil {
+		// A caller can name one book several times: a scan does, once for every
+		// group of files it read in a folder. Two workers would each make a
+		// library copy of it.
+		seen := make(map[string]bool, len(req.BookIDs))
 		for _, id := range req.BookIDs {
+			if seen[id] {
+				continue
+			}
+			seen[id] = true
 			book, getErr := orgSvc.db.GetBookByID(id)
 			if getErr != nil || book == nil {
 				log.Warn("Book %s not found, skipping", id)
@@ -1951,6 +1959,17 @@ func (orgSvc *Service) organizeBooksHeld(ctx context.Context, booksToOrganize []
 			}
 			listed := book
 			book = *fresh
+			if AwaitsFirstPlacement(&listed) && !AwaitsFirstPlacement(&book) {
+				// Another run brought it into the library (or hid or trashed it)
+				// after the filter chose it. A second copy is not wanted.
+				log.Info("Organize: %s skipped: it was placed or put away before its turn", book.ID)
+				statsMu.Lock()
+				stats.Skipped++
+				stats.addCollision(OutcomeAlreadyPlaced, 1)
+				statsMu.Unlock()
+				progressCounter.Add(1)
+				return
+			}
 			if recheck != nil && bookIsInLibrary(&listed, recheck.rootDir) && !bookIsInLibrary(&book, recheck.rootDir) {
 				// The filter saw this book inside the library and so did not
 				// gate it; it is outside now. Gate it as the filter would have.

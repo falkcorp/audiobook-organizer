@@ -74,7 +74,8 @@ func (f trashedOwnerFixture) snapshot(t *testing.T, id string) (database.Book, [
 	return *b, rows
 }
 
-// A scan used to mint a live book, without a single file row, for files whose
+// A scan leaves the files of a trashed or merged-away book alone. It used to
+// write to the merged one, and to mint a live book, without a single file row, for files whose
 // only records are a trashed book's, whenever that book's own path was not the
 // scanned one.
 func TestScan_FilesOfATrashedBookMintNoBook(t *testing.T) {
@@ -91,26 +92,33 @@ func TestScan_FilesOfATrashedBookMintNoBook(t *testing.T) {
 		{"three files, own path is the folder", 3, func(p []string) string { return filepath.Dir(p[0]) }},
 		{"three files, own path is the first file", 3, func(p []string) string { return p[0] }},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newTrashedOwnerFixture(t)
-			var files []string
-			for _, n := range names[:tc.files] {
-				files = append(files, f.file(t, n))
-			}
-			id := f.book(t, database.Book{Title: "Hush", FilePath: tc.own(files), MarkedForDeletion: new(true)}, files...)
-			book, rows := f.snapshot(t, id)
-			before := f.ids(t)
+		for kind, away := range map[string]database.Book{
+			"trashed":     {MarkedForDeletion: new(true)},
+			"merged away": {MergedIntoBookID: new("another-book"), IsPrimaryVersion: new(false)},
+		} {
+			t.Run(kind+"/"+tc.name, func(t *testing.T) {
+				f := newTrashedOwnerFixture(t)
+				var files []string
+				for _, n := range names[:tc.files] {
+					files = append(files, f.file(t, n))
+				}
+				away := away
+				away.Title, away.FilePath = "Hush", tc.own(files)
+				id := f.book(t, away, files...)
+				book, rows := f.snapshot(t, id)
+				before := f.ids(t)
 
-			skips := f.run(t)
+				skips := f.run(t)
 
-			require.ElementsMatch(t, before, f.ids(t), "the scan minted a book over a trashed book's files")
-			gotBook, gotRows := f.snapshot(t, id)
-			require.Equal(t, book, gotBook, "the scan changed the trashed book")
-			require.Equal(t, rows, gotRows, "the scan changed the trashed book's file rows")
-			require.Equal(t, tc.files, skips.left.Files, "files left alone are not counted")
-			require.Zero(t, skips.left.NewHeld)
-			require.Zero(t, skips.left.ChangedHeld)
-		})
+				require.ElementsMatch(t, before, f.ids(t), "the scan minted a book over a trashed book's files")
+				gotBook, gotRows := f.snapshot(t, id)
+				require.Equal(t, book, gotBook, "the scan changed the trashed book")
+				require.Equal(t, rows, gotRows, "the scan changed the trashed book's file rows")
+				require.Equal(t, tc.files, skips.left.Files, "files left alone are not counted")
+				require.Zero(t, skips.left.NewHeld)
+				require.Zero(t, skips.left.ChangedHeld)
+			})
+		}
 	}
 }
 
@@ -318,4 +326,57 @@ func TestOwnershipSkips_TrashDoesNotCrowdOutOtherSkips(t *testing.T) {
 	require.Equal(t, MaxFileFailureSamples+7, c.Total())
 	require.Equal(t, 2*(MaxFileFailureSamples+5)+1, c.left.Files)
 	require.Len(t, c.samples, 2)
+}
+
+// Two books sit at one folder: a hidden copy, which took the path first, and the
+// visible book. A new file goes to the visible one and the hidden copy is not
+// written. The scan used to take whichever book the path key named.
+func TestScan_SharedPathIsTheVisibleBooks(t *testing.T) {
+	for name, hidden := range map[string]database.Book{
+		"hidden version": {IsPrimaryVersion: new(false)},
+		"merged away":    {IsPrimaryVersion: new(false), MergedIntoBookID: new("another-book")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newTrashedOwnerFixture(t)
+			_, err := f.store.BackfillBookAtPathIndex(context.Background(), nil)
+			require.NoError(t, err)
+			files := []string{f.file(t, "Hush 1.mp3"), f.file(t, "Hush 2.mp3")}
+			hidden := hidden
+			hidden.Title, hidden.FilePath = "Hush", f.dir
+			old := f.book(t, hidden, files...)
+			shown := f.book(t, database.Book{Title: "Hush", FilePath: f.dir}, files...)
+			book, rows := f.snapshot(t, old)
+			added := f.file(t, "Hush 3.mp3")
+
+			scanOne(t, Book{FilePath: f.dir, Title: "Hush", Format: ".mp3"})
+
+			gotBook, gotRows := f.snapshot(t, old)
+			require.Equal(t, book, gotBook, "the scan wrote to the hidden copy")
+			require.Len(t, gotRows, len(rows), "the hidden copy got the new file")
+			_, shownRows := f.snapshot(t, shown)
+			require.Len(t, shownRows, 3)
+			require.Contains(t, []string{shownRows[0].FilePath, shownRows[1].FilePath, shownRows[2].FilePath}, added)
+		})
+	}
+}
+
+// A book stored at its folder keeps its total size and length when the scan
+// reads the folder as one item. It used to get the size of the folder's listing,
+// a few bytes.
+func TestRescan_FolderBookKeepsItsTotals(t *testing.T) {
+	f := newTrashedOwnerFixture(t)
+	files := []string{f.file(t, "Hush 1.mp3"), f.file(t, "Hush 2.mp3")}
+	id := f.book(t, database.Book{Title: "Hush", FilePath: f.dir}, files...)
+	_, err := f.store.ModifyBook(id, func(b *database.Book) error {
+		b.FileSize, b.Duration = new(int64(745725996)), new(39000)
+		return nil
+	})
+	require.NoError(t, err)
+
+	for _, path := range []string{f.dir, files[0]} {
+		scanOne(t, Book{FilePath: path, Title: "Hush", Format: ".mp3", FileHash: "of the first file", Duration: 600})
+		got, _ := f.snapshot(t, id)
+		require.Equal(t, int64(745725996), *got.FileSize, path)
+		require.Equal(t, 39000, *got.Duration, path)
+	}
 }

@@ -198,3 +198,31 @@ func TestGetBookByFilePath_FindsBookLeftBehindWithoutAKey(t *testing.T) {
 	require.Equal(t, guest.ID, pathOwner(t, s, path))
 	require.Equal(t, "", pathOwner(t, s, "/lib/Nothing.m4b"))
 }
+
+// Two current books at one path: the visible one is the answer, whichever of
+// them holds the key. With both hidden, or both visible, the key decides.
+func TestGetBookByFilePath_PrefersTheVisibleBook(t *testing.T) {
+	const path = "/lib/Shared.m4b"
+	s := setupTestPebbleStore(t)
+	_, err := s.BackfillBookAtPathIndex(context.Background(), nil)
+	require.NoError(t, err)
+	show := func(id string, visible bool) {
+		_, err := s.ModifyBook(id, func(b *Book) error { b.IsPrimaryVersion = &visible; return nil })
+		require.NoError(t, err)
+	}
+	owner, err := s.CreateBook(&Book{Title: "Owner", FilePath: path})
+	require.NoError(t, err)
+	guest, err := s.CreateBook(&Book{Title: "Guest", FilePath: path})
+	require.NoError(t, err)
+	require.Equal(t, owner.ID, pathOwner(t, s, path))
+
+	show(owner.ID, false)
+	require.Equal(t, owner.ID, pathKeyValue(t, s, path), "the key itself is not rewritten")
+	require.Equal(t, guest.ID, pathOwner(t, s, path))
+
+	show(guest.ID, false)
+	require.Equal(t, owner.ID, pathOwner(t, s, path))
+	show(owner.ID, true)
+	show(guest.ID, true)
+	require.Equal(t, owner.ID, pathOwner(t, s, path))
+}

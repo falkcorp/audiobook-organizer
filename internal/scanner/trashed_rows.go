@@ -9,12 +9,12 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 )
 
-// trashedOwners remembers which books are in the trash. A scan writes nothing to
+// trashedOwners remembers which books are put away (isPutAway). A scan writes nothing to
 // one, its file rows and their scan marks included, also when it reads those
 // files for another book of the same folder.
 type trashedOwners map[string]bool
 
-// rowAt reports that the row a write to path would land on is a trashed book's.
+// rowAt reports that the row a write to path would land on belongs to a book put away.
 func (t trashedOwners) rowAt(store scannerStore, path string) (bool, error) {
 	row, err := store.GetBookFileByPath(path)
 	if err != nil {
@@ -29,14 +29,14 @@ func (t trashedOwners) rowAt(store scannerStore, path string) (bool, error) {
 		if err != nil {
 			return false, fmt.Errorf("owner lookup %s for %s: %w", row.BookID, path, err)
 		}
-		in = b != nil && database.IsInTrash(b)
+		in = b != nil && isPutAway(b)
 		t[row.BookID] = in
 	}
 	return in, nil
 }
 
 // upsertScannedRows is BatchUpsertScannedBookFiles without the rows that a
-// trashed book holds. It returns the rows it wrote.
+// book put away holds. It returns the rows it wrote.
 func upsertScannedRows(store scannerStore, rows []database.ScannedBookFile) ([]database.ScannedBookFile, error) {
 	trash := trashedOwners{}
 	keep := make([]database.ScannedBookFile, 0, len(rows))
