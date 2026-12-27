@@ -8975,7 +8975,14 @@ export async function startRepairPlan(
 export async function getRepairPlanRows(
   fixerId: string,
   planOpId: string,
-  query: { filter: RepairRowsFilter; offset: number; limit: number; rowClass?: string },
+  query: {
+    filter: RepairRowsFilter;
+    offset: number;
+    limit: number;
+    rowClass?: string;
+    /** Orders the whole list before it is paged. */
+    sort?: { key: string; dir: 'asc' | 'desc' };
+  },
   opts?: { signal?: AbortSignal; timeoutMs?: number }
 ): Promise<RepairRowsPage> {
   const params = new URLSearchParams({
@@ -8984,6 +8991,10 @@ export async function getRepairPlanRows(
     limit: String(Math.min(query.limit, REPAIRS_ROWS_MAX_LIMIT)),
   });
   if (query.rowClass) params.set('class', query.rowClass);
+  if (query.sort) {
+    params.set('sort', query.sort.key);
+    params.set('dir', query.sort.dir);
+  }
   const response = await apiFetch(
     `${API_BASE}/repairs/${encodeURIComponent(fixerId)}/plan/${encodeURIComponent(planOpId)}/rows?${params.toString()}`,
     { signal: opts?.signal, timeoutMs: opts?.timeoutMs ?? REPAIRS_FETCH_TIMEOUT_MS }

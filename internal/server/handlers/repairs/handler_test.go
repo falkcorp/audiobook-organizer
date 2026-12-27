@@ -605,14 +605,16 @@ func TestListPlanRows_Errors(t *testing.T) {
 	r, _, _ := setup(t)
 	base := "/api/v1/repairs/"
 	cases := map[string]int{
-		base + "nope/plan/op-plan/rows":                                   http.StatusNotFound,
-		base + "version-group-primary-repair/plan/op-missing/rows":        http.StatusNotFound,
-		base + "other/plan/op-running/rows":                               http.StatusConflict,
-		base + "other/plan/op-plan/rows":                                  http.StatusBadRequest,
-		base + "version-group-primary-repair/plan/op-scan/rows":           http.StatusBadRequest,
-		base + "version-group-primary-repair/plan/op-plan/rows?limit=0":   http.StatusBadRequest,
-		base + "version-group-primary-repair/plan/op-plan/rows?offset=-1": http.StatusBadRequest,
-		base + "version-group-primary-repair/plan/op-plan/rows?filter=x":  http.StatusBadRequest,
+		base + "nope/plan/op-plan/rows":                                           http.StatusNotFound,
+		base + "version-group-primary-repair/plan/op-missing/rows":                http.StatusNotFound,
+		base + "other/plan/op-running/rows":                                       http.StatusConflict,
+		base + "other/plan/op-plan/rows":                                          http.StatusBadRequest,
+		base + "version-group-primary-repair/plan/op-scan/rows":                   http.StatusBadRequest,
+		base + "version-group-primary-repair/plan/op-plan/rows?limit=0":           http.StatusBadRequest,
+		base + "version-group-primary-repair/plan/op-plan/rows?sort=bogus":        http.StatusBadRequest,
+		base + "version-group-primary-repair/plan/op-plan/rows?sort=title&dir=up": http.StatusBadRequest,
+		base + "version-group-primary-repair/plan/op-plan/rows?offset=-1":         http.StatusBadRequest,
+		base + "version-group-primary-repair/plan/op-plan/rows?filter=x":          http.StatusBadRequest,
 	}
 	for path, want := range cases {
 		require.Equal(t, want, do(r, http.MethodGet, path, "").Code, path)

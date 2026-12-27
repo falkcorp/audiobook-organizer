@@ -363,6 +363,16 @@ const (
 // Filtering, counting and slicing run over the rows' index entries only
 // (refs); a stored plan then reads just the rows of the returned page.
 func (p *PlanResult) Page(planOpID, filter, class string, offset, limit int) (*RowsPage, error) {
+	return p.SortedPage(planOpID, filter, class, RowSort{}, offset, limit)
+}
+
+// SortedPage is Page with the matching rows in the order sort names, so a page
+// is a slice of the whole sorted list. A zero sort is RowID order. Sorting a
+// stored plan reads every matching row, not only the page's.
+func (p *PlanResult) SortedPage(planOpID, filter, class string, sort RowSort, offset, limit int) (*RowsPage, error) {
+	if err := sort.validate(); err != nil {
+		return nil, err
+	}
 	inScope := func(r *rowRef) bool { return true }
 	switch filter {
 	case FilterAll:
@@ -418,6 +428,11 @@ func (p *PlanResult) Page(planOpID, filter, class string, offset, limit int) (*R
 			continue
 		}
 		match = append(match, i)
+	}
+	if sort.Key != "" && offset < len(match) {
+		if err := p.sortMatches(refs, match, sort, isSkippedFilter(filter)); err != nil {
+			return nil, err
+		}
 	}
 	if offset < 0 {
 		offset = 0

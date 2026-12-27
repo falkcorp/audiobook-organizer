@@ -190,6 +190,15 @@ func bfsRow(store OpsStore, id, title string) (repairs.Row, error) {
 		return skip(bfsSkipGone, "the book is no longer in the library")
 	}
 	r.Title = b.Title
+	if b.AuthorID != nil {
+		a, err := store.GetAuthorByID(*b.AuthorID)
+		if err != nil {
+			return r, fmt.Errorf("read author of %s: %w", id, err)
+		}
+		if a != nil {
+			r.Author = a.Name
+		}
+	}
 	files, err := store.GetBookFiles(id)
 	if err != nil {
 		return r, fmt.Errorf("read files of %s: %w", id, err)
@@ -221,10 +230,9 @@ func bfsRow(store OpsStore, id, title string) (repairs.Row, error) {
 		return skip(bfsSkipFine, "the book's other files are copies; its size is right")
 	}
 	r.Current = map[string]string{"file_path": d.oldPath, "file_size": strconv.FormatInt(d.oldSize, 10)}
-	r.Proposed = map[string]string{"file_size": strconv.FormatInt(total, 10)}
-	if folder != "" {
-		r.Proposed["file_path"] = folder
-	}
+	// The path is proposed even when it stays: a field missing from Proposed
+	// reads as cleared.
+	r.Proposed = map[string]string{"file_path": d.newPath, "file_size": strconv.FormatInt(total, 10)}
 	r.Reason = fmt.Sprintf("the book has %d files but shows the size of one of them", len(files))
 	r.Evidence = []string{fmt.Sprintf("%d of its %d files count toward the total", len(counted), len(files))}
 	if why != "" {

@@ -15,6 +15,7 @@ import { Box, Button, Checkbox, Chip, IconButton, Stack, Typography } from '@mui
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import { CompactRow } from './RepairsCompactView';
+import { RepairsColumns, RepairsSortControl } from './RepairsColumns';
 import type { RepairsViewProps } from './RowParts';
 import { trialBlocksApply } from '../lanes/useRepairsLane';
 import {
@@ -121,16 +122,18 @@ function GroupSection({
         </IconButton>
       </Stack>
       {open ? (
-        <Box sx={{ pl: 2 }}>
-          {group.rows.map((row) => (
-            <CompactRow
-              key={row.row_id}
-              row={row}
-              repairs={repairs}
-              expanded={expandedRows.has(row.row_id)}
-              onToggle={onToggleRow}
-            />
-          ))}
+        <Box sx={{ pl: 2, overflowX: 'auto' }}>
+          <RepairsColumns repairs={repairs}>
+            {group.rows.map((row) => (
+              <CompactRow
+                key={row.row_id}
+                row={row}
+                repairs={repairs}
+                expanded={expandedRows.has(row.row_id)}
+                onToggle={onToggleRow}
+              />
+            ))}
+          </RepairsColumns>
         </Box>
       ) : (
         <Typography
@@ -152,6 +155,7 @@ export function RepairsGroupedView({ repairs }: RepairsViewProps) {
   const openRows = useExpandedSet();
   return (
     <Box data-testid="repairs-grouped">
+      <RepairsSortControl repairs={repairs} />
       <Typography variant="caption" component="div" sx={{ px: 2, py: 1, color: 'text.secondary' }}>
         Groups cover the rows on this page. Set Rows per page to 500 to group more.
       </Typography>

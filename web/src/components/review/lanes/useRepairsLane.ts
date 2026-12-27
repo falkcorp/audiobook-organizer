@@ -92,6 +92,7 @@ export const REPAIRS_POLL_INTERVAL_MS = 1500;
 /** Per-viewer conveniences only: which fixer was open, and the page size. */
 export const REPAIRS_FIXER_STORAGE_KEY = 'review-repairs-fixer';
 export const REPAIRS_PAGE_SIZE_STORAGE_KEY = 'review-repairs-page-size';
+export const REPAIRS_SORT_STORAGE_KEY = 'review-repairs-sort';
 
 function readStored(key: string): string | null {
   try {
@@ -138,6 +139,14 @@ export function parseRepairRowClass(raw: string | null | undefined): string | nu
   return isRepairToken(raw) ? raw : null;
 }
 
+/** The columns the server can sort a trial's rows by. */
+export const REPAIR_SORT_KEYS = ['title', 'author', 'change', 'reason', 'risk'] as const;
+export type RepairSortKey = (typeof REPAIR_SORT_KEYS)[number];
+export interface RepairRowsSort {
+  key: RepairSortKey;
+  dir: 'asc' | 'desc';
+}
+
 /**
  * What the URL says about this lane (`?fixer=`, `?filter=`, `?class=`). Null or
  * absent fields mean "nothing said": the fixer then stays the viewer's remembered
@@ -152,6 +161,13 @@ export interface RepairsUrlSeed {
 function initialPageSize(): number {
   const n = Number(readStored(REPAIRS_PAGE_SIZE_STORAGE_KEY));
   return (REPAIRS_PAGE_SIZES as readonly number[]).includes(n) ? n : REPAIRS_DEFAULT_PAGE_SIZE;
+}
+
+/** The remembered sort ("reason:desc"), or null for the trial's own order. */
+function initialSort(): RepairRowsSort | null {
+  const [key, dir] = (readStored(REPAIRS_SORT_STORAGE_KEY) ?? '').split(':');
+  const known = REPAIR_SORT_KEYS.find((k) => k === key);
+  return known && (dir === 'asc' || dir === 'desc') ? { key: known, dir } : null;
 }
 
 function errorMessage(err: unknown, fallback: string): string {
@@ -407,6 +423,9 @@ export interface RepairsLane {
   setRowClass: (c: string | null) => void;
   /** Move the lane to what a new URL says; see the hook. */
   applyUrlSeed: (seed: RepairsUrlSeed) => void;
+  /** Order of the whole list, not just the page; null is the trial's own order. */
+  sort: RepairRowsSort | null;
+  setSort: (s: RepairRowsSort | null) => void;
   offset: number;
   pageSize: number;
   setOffset: (offset: number) => void;
@@ -533,6 +552,7 @@ export function useRepairsLane(
   const [rowClass, setRowClassState] = useState<string | null>(seed.rowClass ?? null);
   const [offset, setOffset] = useState(0);
   const [pageSize, setPageSizeState] = useState<number>(initialPageSize);
+  const [sort, setSortState] = useState<RepairRowsSort | null>(initialSort);
   const [page, setPage] = useState<RepairRowsPage | null>(null);
   const [rowsLoading, setRowsLoading] = useState(false);
   const [rowsError, setRowsError] = useState<string | null>(null);
@@ -856,7 +876,7 @@ export function useRepairsLane(
       .getRepairPlanRows(
         selectedFixerId,
         planOpId,
-        { filter, offset, limit: pageSize, rowClass: rowClass ?? undefined },
+        { filter, offset, limit: pageSize, rowClass: rowClass ?? undefined, ...(sort ? { sort } : {}) },
         { signal: ctrl.signal }
       )
       .then((p) => {
@@ -882,7 +902,7 @@ export function useRepairsLane(
         if (!ctrl.signal.aborted) setRowsLoading(false);
       });
     return () => ctrl.abort();
-  }, [active, selectedFixerId, planOpId, filter, rowClass, offset, pageSize, rowsNonce, noteRowClasses]);
+  }, [active, selectedFixerId, planOpId, filter, rowClass, sort, offset, pageSize, rowsNonce, noteRowClasses]);
 
   const reloadRows = useCallback(() => setRowsNonce((n) => n + 1), []);
 
@@ -959,6 +979,12 @@ export function useRepairsLane(
     setPageSizeState(n);
     setOffset(0);
     writeStored(REPAIRS_PAGE_SIZE_STORAGE_KEY, String(n));
+  }, []);
+
+  const setSort = useCallback((s: RepairRowsSort | null) => {
+    setSortState(s);
+    setOffset(0);
+    writeStored(REPAIRS_SORT_STORAGE_KEY, s ? `${s.key}:${s.dir}` : '');
   }, []);
 
   const selectFixer = useCallback((id: string) => {
@@ -1376,6 +1402,8 @@ export function useRepairsLane(
     rowClass,
     setRowClass,
     applyUrlSeed,
+    sort,
+    setSort,
     offset,
     pageSize,
     setOffset,

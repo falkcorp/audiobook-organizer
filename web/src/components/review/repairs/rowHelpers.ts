@@ -7,6 +7,7 @@
  */
 
 import type { RepairRow, RepairRowMember } from '../../../services/api';
+import { formatFileSize } from '../spine/rowState';
 
 /** True for the skipped tab and for any one-kind view of it (owner rows are skipped rows). */
 export function isSkippedFilter(filter: string): boolean {
@@ -30,8 +31,10 @@ export function rowReason(row: RepairRow, skippedTab: boolean): string {
 
 const NONE = '(none)';
 
-function shown(v: string | undefined): string {
-  return v === undefined || v === '' ? NONE : v;
+/** A field's value as shown: sizes in bytes read as MB or GB. */
+function shown(v: string | undefined, key?: string): string {
+  if (v === undefined || v === '') return NONE;
+  return key === 'file_size' && /^\d+$/.test(v) ? formatFileSize(Number(v)) : v;
 }
 
 /** Every field the row names, current or proposed, sorted. */
@@ -51,18 +54,18 @@ export function changeSummary(row: RepairRow): string {
   if (keys.length === 0) return '—';
   const parts = keys
     .filter((k) => shown(cur[k]) !== shown(prop[k]))
-    .map((k) => `${k}: ${shown(cur[k])} → ${shown(prop[k])}`);
+    .map((k) => `${k}: ${shown(cur[k], k)} → ${shown(prop[k], k)}`);
   return parts.length > 0 ? parts.join('; ') : 'no change';
 }
 
 /** The value the Details "After" column shows for a field. */
 export function afterValue(row: RepairRow, key: string): string {
-  return shown(row.proposed?.[key]);
+  return shown(row.proposed?.[key], key);
 }
 
 /** The value the Details "Now" column shows for a field. */
 export function nowValue(row: RepairRow, key: string): string {
-  return shown(row.current?.[key]);
+  return shown(row.current?.[key], key);
 }
 
 /** Every book of the row; rows without member detail fall back to their ids. */
