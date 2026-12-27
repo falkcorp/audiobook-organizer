@@ -125,3 +125,63 @@ func TestOwnFolderFiles_WholeBookTwinsWithoutAnOwnFolderRow(t *testing.T) {
 	assert.Equal(t, []string{lib}, counted(624, 37_451))
 	assert.Len(t, counted(1248, 37_451), 2, "two halves of the stated runtime both count")
 }
+
+// Issue #5790: a book with no stated runtime, one good file and a row whose file
+// is gone. The row goes only when its name shows it was the same file.
+func TestOwnFolderFiles_DeadTwinOfTheOneGoodFile(t *testing.T) {
+	const good = "/lib/A/Tigana/Tigana - Guy Kay - read by Simon Vance.m4b"
+	type gone struct {
+		path        string
+		sec         int
+		track, disc int
+	}
+	for name, c := range map[string]struct {
+		runtimeMin int
+		here       string
+		hereSec    int
+		gone       gone
+		counted    int
+	}{
+		"old name in another folder":           {0, good, 90000, gone{"/new/Tigana/Tigana.mp3", 90002, 1, 0}, 1},
+		"its length was never measured":        {0, good, 90000, gone{"/new/Tigana/Tigana.mp3", 0, 0, 0}, 1},
+		"unmeasured, the runtime leaves a gap": {1490, good, 90000, gone{"/new/Tigana/Tigana.mp3", 0, 0, 0}, 1},
+		"the runtime says half is gone":        {3000, good, 90000, gone{"/new/Tigana/Tigana.mp3", 90000, 0, 0}, 2},
+		"another length":                       {0, good, 90000, gone{"/new/Tigana/Tigana.mp3", 45000, 0, 0}, 2},
+		"another title":                        {0, good, 90000, gone{"/new/Tigana/Ysabel.mp3", 90000, 0, 0}, 2},
+		"a part 0.6% longer":                   {0, good, 20000, gone{"/new/Tigana/Tigana.mp3", 20122, 0, 0}, 2},
+		"a combine numbered the rows":          {0, good, 90000, gone{"/new/Tigana/Tigana.mp3", 90000, 2, 0}, 1},
+		"another track, never measured":        {0, good, 90000, gone{"/new/Tigana/Tigana.mp3", 0, 2, 0}, 2},
+		"another disc number":                  {0, good, 90000, gone{"/new/Tigana/Tigana.mp3", 90000, 0, 2}, 2},
+		"equal parts, numbered":                {0, "/lib/A/B/B - 01.mp3", 4200, gone{"/lib/A/B/B - 02.mp3", 4200, 0, 0}, 2},
+		"equal parts, named":                   {0, "/lib/A/B/B.mp3", 4200, gone{"/lib/A/B/B - Part Two.mp3", 4200, 0, 0}, 2},
+		"equal parts, one name per folder":     {0, "/lib/A/B/Part 1/B.mp3", 4200, gone{"/lib/A/B/Part 2/B.mp3", 4200, 0, 0}, 2},
+		"the good file is under an hour":       {0, good, 3000, gone{"/new/Tigana/Tigana.mp3", 3000, 0, 0}, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			book := &Book{FilePath: c.here}
+			if c.runtimeMin > 0 {
+				book.AudibleRuntimeMin = &c.runtimeMin
+			}
+			dead := BookFile{ID: "gone", FilePath: c.gone.path, TrackNumber: c.gone.track, DiscNumber: c.gone.disc, Missing: true}
+			if c.gone.sec > 0 {
+				dead.Duration = Secs(c.gone.sec)
+			}
+			here := BookFile{ID: "here", FilePath: c.here, TrackNumber: 1, DiscNumber: 1, Duration: Secs(c.hereSec)}
+			counted := OwnFolderFiles(book, []BookFile{dead, here})
+			assert.Len(t, counted, c.counted)
+			assert.Contains(t, counted, here)
+
+			// The whole book offline: every row stays, whatever its name.
+			here.Missing = true
+			assert.Contains(t, OwnFolderFiles(book, []BookFile{dead, here}), here)
+		})
+	}
+
+	t.Run("a second good file keeps the row", func(t *testing.T) {
+		assert.Len(t, OwnFolderFiles(&Book{FilePath: "/lib/A/B"}, []BookFile{
+			{ID: "1", FilePath: "/lib/A/B/B.m4b", Duration: Secs(9000)},
+			{ID: "2", FilePath: "/lib/A/B/Epilogue.m4b", Duration: Secs(900)},
+			{ID: "3", FilePath: "/new/B/B.mp3", Missing: true},
+		}), 3)
+	})
+}
