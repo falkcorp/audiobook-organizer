@@ -5,6 +5,7 @@ package maintenance
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -201,4 +202,46 @@ func TestAuthorIDRepair_OwnerManualBooksAreHeld(t *testing.T) {
 	got, _, joins := l.state("dw")
 	require.Equal(t, deadAuthorID, got)
 	require.Equal(t, []int{tom}, joins)
+}
+
+// A book_ids run plans and writes only the named books and lists the ones it had
+// nothing to repair on. Merging duplicate author rows touches books nobody named,
+// so it cannot be part of such a run.
+func TestAuthorIDRepair_BookIDsLimitsTheRun(t *testing.T) {
+	l := newConflictLib(t)
+	bob := l.author("Bob Stone")
+	dead := deadAuthorID
+	repairBook(t, l.store, "picked", &dead, dead, bob)
+	repairBook(t, l.store, "other", &dead, dead, bob)
+	repairBook(t, l.store, "fine", &bob, bob)
+
+	const scope = `"skip_duplicates":true,"book_ids":["picked","fine","missing"]`
+	_, planned := l.repair(`{` + scope + `}`)
+	require.Len(t, planned, 1)
+	require.Contains(t, planned, "picked")
+
+	res, done := l.repair(`{"dry_run":false,` + scope + `}`)
+	require.Len(t, done, 1)
+	require.True(t, done["picked"].Applied)
+	require.Equal(t, []string{"fine", "missing"}, res.BookIDsUnaffected)
+	l.requireState("picked", bob, bob)
+	got, _, joins := l.state("other")
+	require.Equal(t, dead, got)
+	require.Equal(t, []int{dead, bob}, joins)
+
+	for _, params := range []string{
+		`{"book_ids":["picked"]}`,
+		`{"book_ids":["picked"],"skip_dangling":true,"skip_duplicates":true}`,
+		`{"book_ids":[],"skip_duplicates":true}`,
+	} {
+		_, err := New(&fakeDeps{store: l.store}).authorIDRepair(context.Background(), decodeRepairParams(t, params), &opIDReporter{id: "op-id-repair"})
+		require.ErrorContains(t, err, "book_ids", params)
+	}
+}
+
+func TestAuthorIDRepair_NativeParamsCarryBookIDs(t *testing.T) {
+	var np authorIDRepairNativeParams
+	require.NoError(t, json.Unmarshal([]byte(`{"skip_duplicates":true,"book_ids":["a"]}`), &np))
+	require.Equal(t, []string{"a"}, np.core().BookIDs)
+	require.True(t, np.core().SkipDuplicates)
 }

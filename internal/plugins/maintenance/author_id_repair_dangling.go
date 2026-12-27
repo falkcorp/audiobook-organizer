@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"runtime"
 	"slices"
 	"sort"
@@ -311,7 +312,8 @@ func authorUserLocked(store database.MetadataFieldStateReader, bookID string) (b
 	return locks.Locked(database.FieldKeyAuthorName) && !locks.RepairLocked(database.FieldKeyAuthorName), nil
 }
 
-// authorIDRepairDangling is phase (a). It reports whether it wrote anything.
+// authorIDRepairDangling is phase (a), over bookIDs or, when nil, the whole
+// library. It reports whether it wrote anything.
 //
 // Both passes are bounded pools partitioned BY BOOK: each item is one book, each
 // book appears once, and the only rows an item writes are its own book's, so no
@@ -320,10 +322,16 @@ func authorIDRepairDangling(
 	ctx context.Context,
 	env authorIDRepairEnv,
 	opID string,
+	bookIDs []string,
 	lists authority.Lookup,
 	lost func() bool,
 	res *authorIDRepairResult,
 ) (bool, error) {
+	// unseen is the requested books not yet found to need a repair.
+	unseen := make(map[string]bool, len(bookIDs))
+	for _, id := range bookIDs {
+		unseen[id] = true
+	}
 	store, dryRun := env.Store, !env.Live
 	idx, err := newAuthorIDIndex(store, lists)
 	if err != nil {
@@ -343,6 +351,9 @@ func authorIDRepairDangling(
 			return false, fmt.Errorf("author-id-repair: list books at offset %d: %w", offset, pErr)
 		}
 		for _, b := range page {
+			if bookIDs != nil && !unseen[b.ID] {
+				continue
+			}
 			res.BooksScanned++
 			if b.AuthorID == nil {
 				res.NilScalarBooks++
@@ -381,10 +392,12 @@ func authorIDRepairDangling(
 			continue
 		}
 		candidates = append(candidates, b)
+		delete(unseen, b.ID)
 		if !isLive(*b.AuthorID) {
 			ids[*b.AuthorID] = struct{}{}
 		}
 	}
+	res.BookIDsUnaffected = slices.Sorted(maps.Keys(unseen))
 	res.DanglingBooks, res.DanglingAuthorIDs = len(candidates), len(ids)
 	if len(candidates) == 0 {
 		return false, nil
