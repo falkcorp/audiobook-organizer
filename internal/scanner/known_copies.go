@@ -246,6 +246,7 @@ type titleMatch struct {
 	authorID *int
 	narrator string
 	group    string // version group
+	titled   bool   // it was found by its whole title
 	same     string // what it has in common with the scanned files, for the log
 }
 
@@ -674,6 +675,18 @@ func alikeBook(ctx context.Context, store scannerStore, q alikeQuery) (*titleMat
 	if len(q.files) == 1 && len(books)+len(works) == 0 {
 		return nil, nil
 	}
+	drop := func(m titleMatch) bool { return skip(&m) }
+	books, works = slices.DeleteFunc(books, drop), slices.DeleteFunc(works, drop)
+	authorName := func(id int) (string, error) {
+		a, err := store.GetAuthorByID(id)
+		if err != nil || a == nil {
+			return "", err
+		}
+		return a.Name, nil
+	}
+	if m, err := organizerCopy(q, books, authorName); m != nil || err != nil {
+		return m, err
+	}
 	seconds, lengths := q.total()
 	if seconds <= 0 {
 		return nil, nil
@@ -689,22 +702,53 @@ func alikeBook(ctx context.Context, store scannerStore, q alikeQuery) (*titleMat
 		}
 		slack += len(q.files) // each length is rounded
 	}
-	authorName := func(id int) (string, error) {
-		a, err := store.GetAuthorByID(id)
-		if err != nil || a == nil {
-			return "", err
-		}
-		return a.Name, nil
-	}
-	m, err := findAlike(slices.DeleteFunc(books, func(m titleMatch) bool { return skip(&m) }), q.files[0], q.author, q.narrator, seconds, slack, authorName)
+	m, err := findAlike(books, q.files[0], q.author, q.narrator, seconds, slack, authorName)
 	if m != nil || err != nil {
 		return m, err
 	}
-	m, err = findAlike(slices.DeleteFunc(works, func(m titleMatch) bool { return skip(&m) }), q.files[0], q.author, q.narrator, seconds, max(slack, workSlack(seconds)), authorName)
+	m, err = findAlike(works, q.files[0], q.author, q.narrator, seconds, max(slack, workSlack(seconds)), authorName)
+	if m == nil && err == nil && len(q.files) > 1 && slices.Max(lengths)-slices.Min(lengths) <= alikeSlack(slices.Min(lengths)) {
+		// A folder with one book two times: each file is the whole of it.
+		m, err = findAlike(works, q.files[0], q.author, q.narrator, lengths[0], workSlack(lengths[0]), authorName)
+	}
 	if m != nil {
 		m.same = "a name and about the length of"
 	}
 	return m, err
+}
+
+// organizerCopy returns the listed book that q's files are a second copy of by
+// the organizer's own mark: it adds _copyN only when the place for the same
+// author and title is taken. The lengths say nothing then, since a copy can be
+// a part of the book.
+func organizerCopy(q alikeQuery, books []titleMatch, authorName func(id int) (string, error)) (*titleMatch, error) {
+	name := filepath.Dir(q.files[0])
+	if len(q.files) == 1 {
+		name = strings.TrimSuffix(q.files[0], filepath.Ext(q.files[0]))
+	}
+	if !copySuffix.MatchString(name) || q.author == "" {
+		return nil, nil
+	}
+	for i := range books {
+		m := &books[i]
+		if m.authorID == nil {
+			continue
+		}
+		theirs, err := authorName(*m.authorID)
+		if err != nil {
+			return nil, err
+		}
+		if theirs == "" || !namesMayAgree(q.author, theirs) {
+			continue
+		}
+		if gone, err := pathGone(m.path); err != nil {
+			return nil, fmt.Errorf("file of book %s: %w", m.id, err)
+		} else if !gone {
+			m.same = "marked by the organizer as another copy of"
+			return m, nil
+		}
+	}
+	return nil, nil
 }
 
 // heldAsPieces is the answer for a file that reads as a piece of a book the
