@@ -37,6 +37,8 @@ const pendingFutureSlack = 24 * time.Hour
 type PendingDeferral struct {
 	Until time.Time
 	Files []database.ScanPendingFile
+	// Arriving: a new file in the folder changed too recently (stillArriving).
+	Arriving bool
 }
 
 func (d *PendingDeferral) Error() string {
@@ -135,37 +137,6 @@ func pendingSetReady(ctx context.Context, rows []database.ScanPending, set []int
 		}
 	}
 	return causes, ok
-}
-
-// siblingDiscSettling reports whether another disc folder of the book row's
-// folder belongs to holds a file that is new to the app and was written within
-// the last pendingSettle: that disc may still be copying, and it has no claimed
-// row in this batch whose snapshot would say so. claimed lists the folders the
-// batch did check.
-func siblingDiscSettling(ctx context.Context, folder string, claimed map[string]bool, now time.Time) bool {
-	cache := scanCacheFor(ctx)
-	for _, dir := range discSiblings(ctx, folder) {
-		if claimed[dir] {
-			continue
-		}
-		entries, err := os.ReadDir(dir)
-		if err != nil {
-			continue // the scan reports it
-		}
-		for _, e := range entries {
-			path := filepath.Join(dir, e.Name())
-			if e.IsDir() || !config.SupportedExtensionSet().MatchPath(path) {
-				continue
-			}
-			if _, known := cache[path]; known {
-				continue
-			}
-			if info, err := e.Info(); err == nil && info.ModTime().After(now.Add(-pendingSettle)) && !info.ModTime().After(now.Add(pendingFutureSlack)) {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 type pendingDirectOnly struct{}
@@ -280,12 +251,8 @@ func (b PendingBatch) process(ctx context.Context, scan func(context.Context, in
 	// them reads and saves the whole book.
 	sets := pendingSets(b.Rows)
 	jobs := make(chan []int, len(sets))
-	claimed := make(map[string]bool, len(b.Rows))
 	for _, set := range sets {
 		jobs <- set
-		for _, i := range set {
-			claimed[b.Rows[i].Folder] = true
-		}
 	}
 	close(jobs)
 	var wg sync.WaitGroup
@@ -307,8 +274,13 @@ func (b PendingBatch) process(ctx context.Context, scan func(context.Context, in
 				causes, ready := pendingSetReady(ctx, b.Rows, set, time.Now())
 				if ready {
 					var err error
-					if siblingDiscSettling(ctx, b.Rows[set[0]].Folder, claimed, time.Now()) {
-						err = &PendingDeferral{Until: time.Now().Add(pendingSettle)}
+					// Every disc folder of the book, queued or not.
+					dirs := discSiblings(ctx, b.Rows[set[0]].Folder)
+					for _, i := range set {
+						dirs = append(dirs, b.Rows[i].Folder)
+					}
+					if until, arriving := stillArriving(ctx, dirs, time.Now()); arriving {
+						err = &PendingDeferral{Until: until, Arriving: true}
 					} else {
 						done, err = scan(ctx, set[0])
 					}

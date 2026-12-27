@@ -10,6 +10,14 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// The files of a test are always new; the wait for them is tested in scanner.
+func init() { scanner.SetArrivalQuietForTesting(0) }
+
+func TestScanProcessRunSummaryNamesFoldersStillArriving(t *testing.T) {
+	r := scanProcessResult{"files": 4, "folders_done": 0, "folders_still_arriving": 1}
+	require.Equal(t, "0 books saved (0 new) from 4 files in 0 folders, 1 folders left for later, their files are still arriving", r.RunSummary())
+}
+
 // The batch line is built from the keys runPending writes. It read two keys
 // nothing filled, and printed "0 new books, 0 updated" for every batch.
 func TestScanProcessRunSummaryReportsSavedBooks(t *testing.T) {

@@ -182,6 +182,7 @@ func TestDiscFolders_QueuedTogether(t *testing.T) {
 		require.Len(t, li.books(), 1)
 	})
 	t.Run("a disc still being copied parks the others", func(t *testing.T) {
+		t.Cleanup(SetArrivalQuietForTesting(time.Hour))
 		li := newLayoutImport(t)
 		li.add(append(disc(book+"/CD 1", 1, nil), disc(book+"/CD 2", 1, nil)...)...)
 		got := run(li, row(li, book+"/CD 1")) // CD 2 was written just now
