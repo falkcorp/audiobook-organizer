@@ -781,14 +781,15 @@ func appendScannedFilesToOwner(ctx context.Context, ownerID string, files []stri
 	if err := takeOrphanRows(store, ownerID, files, scanLog); err != nil {
 		return 0, fmt.Errorf("append %d file(s) to %s: %w", len(rows), ownerID, err)
 	}
-	if err := store.BatchUpsertScannedBookFiles(rows); err != nil {
+	written, err := upsertScannedRows(store, rows)
+	if err != nil {
 		return 0, fmt.Errorf("append %d file(s) to %s: %w", len(rows), ownerID, err)
 	}
 	// The upsert sets BookID to the book each row really is on: a row another
 	// book gained at that path meanwhile stays there and is not an append.
 	n := 0
-	for _, bf := range bfs {
-		if bf.BookID == ownerID {
+	for _, r := range written {
+		if r.File.BookID == ownerID {
 			n++
 		}
 	}

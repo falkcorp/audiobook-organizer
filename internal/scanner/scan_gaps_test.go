@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -320,5 +321,78 @@ func TestAlikeBook_NamesThatNeedALook(t *testing.T) {
 			require.NotNil(t, m)
 			require.Equal(t, tc.want, m.id)
 		})
+	}
+}
+
+// A whole-book file beside its chapters comes in only as a version of the book
+// that has the chapters. Without one it is a book like any other.
+func TestSave_WholeFileBesideChapters(t *testing.T) {
+	for _, chaptersStored := range []bool{false, true} {
+		t.Run(fmt.Sprintf("chapters stored %t", chaptersStored), func(t *testing.T) {
+			f := newCopyFixture(t)
+			listed := f.own(t, database.Book{Title: "Wind and Truth", Duration: new(226113)}, f.put(t, "lib/Wind and Truth.m4b", "listed"))
+			whole := f.put(t, "shelf/Wind and Truth.m4b", "another rip")
+			chapters := []string{f.put(t, "shelf/Wind and Truth - 01.mp3", "1"), f.put(t, "shelf/Wind and Truth - 02.mp3", "2")}
+			if chaptersStored {
+				f.own(t, database.Book{Title: "Wind and Truth", Duration: new(226110)}, chapters...)
+			}
+			skip := f.save(t, withListedTitles(context.Background()), Book{FilePath: whole, Title: "Wind and Truth", Format: ".m4b", Duration: 226113, copyPaths: chapters})
+			if !chaptersStored {
+				require.NotNil(t, skip)
+				require.Equal(t, holdAlike, skip.hold)
+				require.Equal(t, []string{listed}, skip.Owners)
+				return
+			}
+			require.Nil(t, skip)
+			got, err := f.store.GetBookByFilePath(whole)
+			require.NoError(t, err)
+			require.NotNil(t, got)
+			require.NotEmpty(t, got.VersionGroupID)
+		})
+	}
+}
+
+// A listed book in a folder with another book's files re-reads their rows, but
+// not those of a trashed book.
+func TestScan_SharedFolderLeavesTheTrashedBookAlone(t *testing.T) {
+	for _, trashed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("trashed %t", trashed), func(t *testing.T) {
+			f := newCopyFixture(t)
+			p := f.put(t, "shelf/Small Favor - 01.mp3", "one")
+			other := f.own(t, database.Book{Title: "Small Favor", FilePath: filepath.Join(f.root, "gone"), MarkedForDeletion: &trashed}, p)
+			require.NoError(t, os.WriteFile(p, []byte("one, tagged anew"), 0o644))
+			require.NoError(t, os.Chtimes(p, time.Now(), time.Now().Add(-1000*time.Hour)))
+			before, rowsBefore := f.snapshot(t, other)
+			dir := filepath.Dir(p)
+			f.own(t, database.Book{Title: "Small Favor", FilePath: dir})
+			createBookFilesForBook(dir, nil, logger.New("test"), normalizeToDirectory)
+			writeBackSegmentScanCache(dir, []string{p}, logger.New("test"))
+			after, rows := f.snapshot(t, other)
+			require.Len(t, rows, 1)
+			if trashed {
+				require.Equal(t, before, after)
+				require.Equal(t, rowsBefore, rows)
+				return
+			}
+			require.Equal(t, int64(len("one, tagged anew")), rows[0].FileSize)
+			require.NotNil(t, rows[0].LastScanMtime)
+		})
+	}
+}
+
+// Content links a new book to an old one as its version, but never to one in
+// the trash.
+func TestLinkVersionGroup_NotATrashedBook(t *testing.T) {
+	for _, trashed := range []bool{false, true} {
+		f := newCopyFixture(t)
+		id := f.own(t, database.Book{MarkedForDeletion: &trashed}, f.put(t, "a/Hush.m4b", "a"))
+		before, _ := f.snapshot(t, id)
+		_, ok := linkVersionGroup(id, "vg-1", true)
+		require.Equal(t, !trashed, ok)
+		after, _ := f.snapshot(t, id)
+		require.Equal(t, trashed, after.VersionGroupID == nil)
+		if trashed {
+			require.Equal(t, before, after)
+		}
 	}
 }
