@@ -134,6 +134,8 @@ var capabilities = []capability{
 			"GetBookFilesIncludingRetired", "GetRetiredBookFiles", "GetRetiredVersionsFromBook"}},
 	{name: "organizer path history", class: forwardedRead, has: has[organizer.PathHistoryReader],
 		sinks: []string{"AsCapability[PathHistoryReader]"}, methods: []string{"GetBookPathHistory"}},
+	{name: "organizer trash list", class: forwardedRead, has: has[organizer.TrashLister],
+		sinks: []string{"AsCapability[TrashLister]"}, methods: []string{"ListSoftDeletedBooks"}},
 	{name: "database.FileHashHolderLookup", class: forwardedRead, has: has[database.FileHashHolderLookup],
 		sinks: []string{"BooksHoldingFileHash"}, methods: []string{"BooksByFileHash"}},
 	// GetSeriesByID is a metafetch.Store read, promoted: DropDanglingSeriesRef

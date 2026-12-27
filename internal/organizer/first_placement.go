@@ -22,9 +22,9 @@ func AwaitsFirstPlacement(b *database.Book) bool {
 	return b.LibraryState == nil || (*b.LibraryState != "organized" && *b.LibraryState != "organized_source")
 }
 
-// trashLister is the one read trashedGroups needs. It is not part of Store,
+// TrashLister is the one read trashedGroups needs. It is not part of Store,
 // which every organize caller implements.
-type trashLister interface {
+type TrashLister interface {
 	ListSoftDeletedBooks(limit, offset int, olderThan *time.Time) ([]database.Book, error)
 }
 
@@ -38,7 +38,7 @@ type trashedGroups struct {
 
 func (t *trashedGroups) has(group string) (bool, error) {
 	if t.groups == nil && t.err == nil {
-		lister, ok := database.AsCapability[trashLister](t.db)
+		lister, ok := database.AsCapability[TrashLister](t.db)
 		if !ok {
 			t.err = fmt.Errorf("this store cannot list the trash")
 			return false, t.err
