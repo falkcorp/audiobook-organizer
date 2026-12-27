@@ -335,6 +335,35 @@ func versionLinkWrites(dbBook *database.Book, siblings []database.Book, copyPath
 	return ids
 }
 
+// sameTitleInFolder returns the books titled title at a file in dir, and the one
+// stored at dir itself: a book of several files stands at its folder. paths are
+// copyPaths, with dir added when that book has a row for one of them.
+func sameTitleInFolder(store scannerStore, title, dir string, copyPaths []string) (books []database.Book, paths []string, err error) {
+	if books, err = store.GetBooksByTitleInDir(strings.ToLower(title), dir); err != nil {
+		return nil, nil, err
+	}
+	at, err := store.GetBookByFilePath(dir)
+	if err != nil {
+		return nil, nil, err
+	}
+	if at == nil || !strings.EqualFold(at.Title, title) {
+		return books, copyPaths, nil
+	}
+	if !slices.ContainsFunc(books, func(b database.Book) bool { return b.ID == at.ID }) {
+		books = append(books, *at)
+	}
+	for _, p := range copyPaths {
+		rows, err := database.BookFileRowsAtPath(store, p)
+		if err != nil {
+			return nil, nil, err
+		}
+		if slices.ContainsFunc(rows, func(r database.BookFile) bool { return !r.Retired && r.BookID == at.ID }) {
+			return books, append(slices.Clone(copyPaths), dir), nil
+		}
+	}
+	return books, copyPaths, nil
+}
+
 // applySmartVersionLink decides whether the row about to be created belongs
 // in a version group with any of its same-title, same-folder siblings, and
 // if so links them and elects exactly one primary.
