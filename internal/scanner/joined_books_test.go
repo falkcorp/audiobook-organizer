@@ -54,7 +54,7 @@ func (li *layoutImport) bookIDs() []string {
 func (li *layoutImport) scanAsBefore(perFolder bool) {
 	prev := disabledGroupingRules.Load()
 	defer disabledGroupingRules.Store(prev)
-	disabledGroupingRules.Store(prev | uint32(ruleDiscFolders|ruleNumberedAlbums|rulePartPair|ruleWholeCopy|ruleChapterFolders))
+	disabledGroupingRules.Store(prev | uint32(ruleDiscFolders|ruleNumberedAlbums|rulePartPair|ruleWholeCopy|ruleChapterFolders|ruleLoosePieces))
 	li.scan(perFolder)
 }
 

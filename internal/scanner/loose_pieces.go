@@ -30,6 +30,9 @@ const equalCutSlack = 0.02
 // Tangled Skein-01.mp3" to "-40.mp3", whose lengths the tag reader could not
 // tell, came in as forty books.
 func markLoosePieces(books []Book) {
+	if !groupingRuleOn(ruleLoosePieces) {
+		return
+	}
 	type key struct{ dir, text string }
 	groups := map[key][]int{}
 	for i := range books {
@@ -59,6 +62,15 @@ func markLoosePieces(books []Book) {
 func (g *pieceGroup) arePieces(length func(path string) int) bool {
 	g.once.Do(func() { g.pieces = readAsPieces(g.files, length) })
 	return g.pieces
+}
+
+// pieceLength is the length the grouping rules read, or, for a file their reader
+// cannot tell, the slower probe's.
+func pieceLength(path string) int {
+	if sec := chapterFileDurationSec(path); sec > 0 {
+		return sec
+	}
+	return diskArrivalProbe(nil).length(path)
 }
 
 // readAsPieces reports that files, named alike but for a number, are pieces of
