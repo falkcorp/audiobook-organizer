@@ -1370,19 +1370,45 @@ func (p *PebbleStore) GetBooksByIDs(ids []string) ([]Book, error) {
 	return books, nil
 }
 
+// GetBookByFilePath returns a book at path, preferring one that is not retired
+// (trashed or merged away). The book:path:<path> key names one book and can go
+// stale, so when it names no current book at path, the book_atpath index is
+// asked for one (currentBookAtPath). With none there, the answer is whatever the
+// key names, a retired book included: the scanner relies on finding a trashed
+// or merged-away book at its own path.
 func (p *PebbleStore) GetBookByFilePath(path string) (*Book, error) {
-	indexKey := []byte(fmt.Sprintf("book:path:%s", path))
-	value, closer, err := p.db.Get(indexKey)
-	if err == pebble.ErrNotFound {
+	named, err := p.bookNamedByPathKey(path)
+	if err != nil {
+		return nil, err
+	}
+	if named != nil && !named.IsRetired() && named.FilePath == path {
+		return named, nil
+	}
+	current, err := p.currentBookAtPath(path)
+	if err != nil {
+		// The index read fails for every path while any book row is
+		// undecodable. The key's answer is still the best one available.
+		bookPathOwnerLog.Warn("path %q: cannot look for a current book beside its lookup key: %v",
+			logger.SanitizeLogValue(path), err)
+		return named, nil
+	}
+	if current != nil {
+		return current, nil
+	}
+	return named, nil
+}
+
+// bookNamedByPathKey reads the book the single-valued path key names, or nil.
+func (p *PebbleStore) bookNamedByPathKey(path string) (*Book, error) {
+	value, closer, err := p.db.Get(bookPathKey(path))
+	if errors.Is(err, pebble.ErrNotFound) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	defer closer.Close()
-
 	id := string(value) // ULID string
-
+	closer.Close()
 	return p.GetBookByID(id)
 }
 
