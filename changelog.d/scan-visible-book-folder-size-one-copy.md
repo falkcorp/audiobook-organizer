@@ -5,3 +5,4 @@
 - A scan leaves books alone that were merged into another book, as it does trashed ones: it writes nothing to them, gives them no files and does not import their files again.
 - One organize run no longer makes two library copies of a book it was given twice, or of a book another run has just copied.
 - New files beside a hidden version stay without a record when a visible book is stored at their path. They used to go to the hidden one, where nobody would have seen them.
+- A scan that re-reads a changed file no longer replaces the narrator, publisher, language or ASIN a book has with what the file says. It fills them when they are missing or a stand-in like "unknown", as it already did for title, author and series. It used to undo corrections and gave dramatized editions the publisher and ASIN of the plain recording.

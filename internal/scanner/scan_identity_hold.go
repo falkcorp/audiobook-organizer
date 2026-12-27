@@ -15,6 +15,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/authorname"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/narratormerge"
 	"github.com/falkcorp/audiobook-organizer/internal/personname"
 )
 
@@ -39,6 +40,12 @@ import (
 // differs from the held one it is recorded as a proposal
 // (database.ScanIdentityProposal) for the reviewed fixer
 // maintenance.scan-proposed-identity, so nothing the file says is lost.
+//
+// Since 2026-12-27 the same holds for narrator, publisher, language and ASIN,
+// without a proposal (the file still says it, and its tags are on the file row).
+// In a rehearsal on a copy of the library, re-reading changed files put an
+// author in place of the narrator, undid repairs not yet written to the files,
+// and gave dramatized editions the publisher and ASIN of the plain recording.
 
 // scannedIdentity is what the scan read for a book's identity, captured
 // before any hold replaces it with the row's values.
@@ -205,8 +212,9 @@ func mergeHolds(a, b folderHold) folderHold {
 	return a
 }
 
-// identityMergeLocks returns locked plus the lock key of every identity field
-// cur (the row at write time) already holds, and that set alone as held. The
+// identityMergeLocks returns locked plus the lock key of every identity field,
+// narrator, publisher, language and ASIN cur (the row at write time) already
+// holds, and the identity fields alone as held. The
 // rescan overlay (applyScannerFields) skips locked keys, so it fills an
 // identity gap and never replaces a value. It runs inside ModifyBook, so it
 // reads only cur and g. It is the write-time half of the hold: the raced-row
@@ -240,12 +248,29 @@ func identityMergeLocks(locked map[string]bool, cur *database.Book, g identityGu
 	if held[database.FieldKeyTitle] && g.scanned.positionFromTitle && !database.SameIdentityText(g.scanned.Title, cur.Title) {
 		held[database.FieldKeySeriesPosition] = true
 	}
-	out := make(map[string]bool, len(locked)+len(held))
+	out := make(map[string]bool, len(locked)+len(held)+4)
 	maps.Copy(out, locked)
 	for k := range held {
 		out[k] = true
 	}
+	for key, stored := range map[string]*string{
+		database.FieldKeyNarrator: cur.Narrator, database.FieldKeyPublisher: cur.Publisher,
+		database.FieldKeyLanguage: cur.Language, database.FieldKeyASIN: cur.ASIN,
+	} {
+		if stored != nil && !isUnknownCredit(*stored) {
+			out[key] = true
+		}
+	}
 	return out, held
+}
+
+// isUnknownCredit reports a stored narrator, publisher, language or ASIN that
+// names nothing: empty, or a stand-in such as "Unknown", "read by narrator" or
+// "not specified". The scan may fill it.
+func isUnknownCredit(v string) bool {
+	v = strings.ToLower(strings.TrimSpace(v))
+	v = strings.TrimSpace(strings.TrimPrefix(v, "read by "))
+	return v == "" || v == "not specified" || narratormerge.IsPlaceholder(v)
 }
 
 // scanIdentityChanges lists each held field whose scanned value differs from
