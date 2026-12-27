@@ -253,6 +253,8 @@ func addLeftAlone(out map[string]any, t scanner.LeftAlone) {
 	add("books_not_imported_only_hidden", t.HiddenBooks)
 	add("books_not_imported_only_trashed", t.TrashedBooks)
 	add("books_not_imported_lookalike", t.AlikeBooks)
+	add("loose_pieces_held_back", t.LoosePieces)
+	add("stub_books_not_filled", t.StubBooks)
 	if len(t.Held) > 0 {
 		before, _ := out["held_back_sample"].([]string)
 		held := append(before, t.Held...)
@@ -269,6 +271,8 @@ func leftAloneSummary(n func(key string) int) []string {
 		{"changed_files_held_back", "%d changed files of trashed books held back (paths in the log)"},
 		{"lookalike_files_held_back", "%d new files held back, they look like files their books have (paths in the log)"},
 		{"books_not_imported_lookalike", "%d new books held back, they look like books the library has (paths in the log)"},
+		{"loose_pieces_held_back", "%d loose files held back, they look like pieces of one book (paths in the log)"},
+		{"stub_books_not_filled", "%d unfinished entries not filled up, the library lists the book whole elsewhere (paths in the log)"},
 		{"books_not_imported_only_hidden", "%d new books held back, only hidden books have their audio (paths in the log)"},
 		{"books_not_imported_only_trashed", "%d new books held back, only trashed books have their audio (paths in the log)"},
 		{"books_not_imported_copy", "%d copies of books the library has not imported"},

@@ -319,6 +319,13 @@ func holdRepeats(ctx context.Context, se *ownershipSkip, knownHashes map[string]
 	if inFrozenITunes(rows, se.Unowned) {
 		return errAppendFrozenITunes
 	}
+	if stub, err := stubGrowing(ctx, store, se.AppendTo, rows, se.Unowned, knownHashes); err != nil {
+		return err
+	} else if stub != nil {
+		stub.Path = se.Path
+		*se = *stub
+		return nil
+	}
 	add, held, err := sortArrivals(rows, se.Unowned, diskArrivalProbe(knownHashes))
 	if err != nil {
 		return err

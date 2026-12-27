@@ -286,10 +286,11 @@ func TestSave_ACopyOfABookStoredWithoutHashes(t *testing.T) {
 }
 
 func TestWithLengths(t *testing.T) {
+	none := func(*titleMatch) bool { return false }
 	idx := &listedTitles{cuts: map[int][]bookCut{4: {{titleMatch{id: "b"}, []int{100, 200, 300, 400}}}}}
-	require.Equal(t, "b", idx.withLengths([]int{401, 200, 99, 300}).id)
-	require.Nil(t, idx.withLengths([]int{402, 200, 100, 300}))
-	require.Nil(t, idx.withLengths([]int{100, 200, 300}))
+	require.Equal(t, "b", idx.withLengths([]int{401, 200, 99, 300}, none).id)
+	require.Nil(t, idx.withLengths([]int{402, 200, 100, 300}, none))
+	require.Nil(t, idx.withLengths([]int{100, 200, 300}, none))
 	require.False(t, tellingLengths([]int{300, 300, 300, 417}), "a rip cut by time")
 	require.False(t, tellingLengths([]int{0, 200, 300}))
 }

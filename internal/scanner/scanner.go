@@ -904,6 +904,10 @@ type Book struct {
 	// several books is one the organizer would move wholesale.
 	sharesDirectory bool
 
+	// looseIn is set on a single-file book whose folder has others named like it
+	// but for a number (markLoosePieces).
+	looseIn *pieceGroup
+
 	// timeRangeName is set on a book put together from a splitting tool's
 	// pieces (timeRangeBooks): the recording's name as the piece names give
 	// it. timeRange is set on every such book, named or not.
@@ -3848,7 +3852,9 @@ func groupFilesIntoBooks(ctx context.Context, files []string, onFileScanned ...f
 		return nil
 	}
 	markSharedDirectory(books)
-	return deferGroupsToOwnership(ctx, books)
+	books = deferGroupsToOwnership(ctx, books)
+	markLoosePieces(books)
+	return books
 }
 
 // markSharedDirectory marks every multi-file book of a folder that holds other
@@ -4343,6 +4349,12 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 		// Before any author, series, work or version link is written for it.
 		if skip, err := refuseNewFrozenITunesBook(ctx, book, found); skip != nil || err != nil {
 			return skip, err
+		}
+		// An entry without files is not filled with a book listed elsewhere.
+		if skip, err := stubAtItsPath(ctx, getStore(), book, found.byPath); err != nil {
+			return nil, fmt.Errorf("skipping import of %s: %w", book.FilePath, err)
+		} else if skip != nil {
+			return skip, errFileOwnedByOtherBook
 		}
 		// A new book whose audio the library has already is not imported.
 		// A copy in the library folder of a book stored outside it is judged
@@ -4867,7 +4879,7 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 				// the whole point of the lock.
 				unlockPath()
 				if err == nil {
-					listedTitlesFrom(ctx).add(createdBook)
+					listedTitlesFrom(ctx).add(createdBook, book.Author)
 					// The id is spent: a later create for this book (its row
 					// deleted and re-imported) mints and locks a fresh one.
 					book.newRowID = ""
