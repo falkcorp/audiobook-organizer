@@ -332,6 +332,10 @@ type Request struct {
 	// an occupied name differs is library.organize's job. On 2026-12-21 a scan
 	// batch renamed 200 placed books, 67 of them only from one _copyN name to
 	// another.
+	//
+	// It also limits the run to books that still wait for a first placement
+	// (AwaitsFirstPlacement): a hidden original, or a book that was organized
+	// before, gets no new library copy.
 	KeepPlacedBooks bool
 	// RequireReadableAudio holds back a book whose audio shows a recorded file
 	// fault: a present book_file whose duration probes failed (it has failed at
@@ -740,6 +744,7 @@ type filterHeldBack struct {
 	versionGroupUnreadable int // OutcomeVersionGroupUnreadable
 	unreadableAudio        int // OutcomeUnreadableAudio
 	alreadyPlaced          int // OutcomeAlreadyPlaced
+	copyInTrash            int // OutcomeCopyInTrash
 
 	// rootDir is the library root the filter judged every book against. The run
 	// reuses it (audioRecheck) so the filter and the per-book re-check agree on
@@ -754,6 +759,7 @@ func (h filterHeldBack) counts() map[string]int {
 		OutcomePlaceholderSkipped:     h.placeholderTitle,
 		OutcomeVersionGroupUnreadable: h.versionGroupUnreadable,
 		OutcomeAlreadyPlaced:          h.alreadyPlaced,
+		OutcomeCopyInTrash:            h.copyInTrash,
 		OutcomeUnreadableAudio:        h.unreadableAudio,
 	} {
 		if n > 0 {
@@ -785,6 +791,8 @@ func (orgSvc *Service) filterBooksNeedingOrganization(allBooks []database.Book, 
 	skippedVersionGroupUnreadable := 0
 	skippedUnreadableAudio := 0
 	skippedAlreadyPlaced := 0
+	skippedCopyInTrash := 0
+	trash := trashedGroups{db: orgSvc.db}
 	// candidates are the books that cleared every gate but the audio gate, in
 	// order. The audio gate runs over the ones outside RootDir afterwards on a
 	// bounded pool (audioGate.evaluate), because it reads the store for every one
@@ -801,6 +809,19 @@ func (orgSvc *Service) filterBooksNeedingOrganization(allBooks []database.Book, 
 		if database.IsInTrash(&book) {
 			skippedDeleted++
 			continue
+		}
+
+		// A scan reads books it does not own the fate of: the hidden original of
+		// a library copy somebody trashed, for one. Those keep their state.
+		if opts.keepPlacedBooks && !AwaitsFirstPlacement(&book) {
+			if !database.EffectiveIsPrimaryVersion(book.IsPrimaryVersion) {
+				continue
+			}
+			if !bookIsInLibrary(&book, rootDir) {
+				skippedAlreadyPlaced++
+				log.Debug("Organize: %s was organized before: this run makes no new library copy of it", book.ID)
+				continue
+			}
 		}
 
 		// Skip non-primary versions — unless they're the only version in their VG
@@ -828,6 +849,21 @@ func (orgSvc *Service) filterBooksNeedingOrganization(allBooks []database.Book, 
 				}
 				if hasPrimary {
 					continue // Has a primary version — skip this non-primary
+				}
+				// GetBooksByVersionGroup leaves trashed members out, so "no
+				// primary" may mean its library copy was thrown away. A new
+				// copy would bring that book back; restoring it is how to.
+				inTrash, trashErr := trash.has(*book.VersionGroupID)
+				if trashErr != nil {
+					skippedVersionGroupUnreadable++
+					log.Warn("Organize: skipping non-primary %s: could not read the trash for version group %s: %v",
+						book.ID, *book.VersionGroupID, trashErr)
+					continue
+				}
+				if inTrash {
+					skippedCopyInTrash++
+					log.Debug("Organize: skipping non-primary %s: another version of it is in the trash", book.ID)
+					continue
 				}
 				// No primary exists yet — allow organize to create one
 			} else {
@@ -968,6 +1004,7 @@ func (orgSvc *Service) filterBooksNeedingOrganization(allBooks []database.Book, 
 		versionGroupUnreadable: skippedVersionGroupUnreadable,
 		unreadableAudio:        skippedUnreadableAudio,
 		alreadyPlaced:          skippedAlreadyPlaced,
+		copyInTrash:            skippedCopyInTrash,
 		rootDir:                rootDir,
 	}
 }

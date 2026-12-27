@@ -1834,6 +1834,13 @@ func (server *Server) autoOrganizeScannedBooks(ctx context.Context, books []scan
 			// written to a trashed one, not even a missing file row.
 			continue
 		}
+		if !organizer.AwaitsFirstPlacement(dbBook) {
+			// Nor to one that is hidden or was organized before. It is still
+			// handed on: files that arrived late go to its library copy, and
+			// the organize filter makes no new copy of it.
+			ids = append(ids, dbBook.ID)
+			continue
+		}
 		// A book outside RootDir with no book_files is SKIPPED by
 		// FilterBooksNeedingOrganization ("rely on book_files to determine
 		// readiness"). The scan path only creates book_files for DIRECTORY and

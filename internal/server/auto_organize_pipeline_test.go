@@ -476,8 +476,9 @@ func TestHeldBackBookWithATransientProbeFailureIsReleasedByTheHook(t *testing.T)
 }
 
 // The scan hands every book it looked at to the hook, those it left alone
-// included. A trashed one without a file row used to get that row here.
-func TestAutoOrganizeWritesNothingToATrashedBook(t *testing.T) {
+// included. A trashed one without a file row used to get that row here, and so
+// did a hidden one and one that was organized before.
+func TestAutoOrganizeWritesNothingToABookItDoesNotPlace(t *testing.T) {
 	store := autoOrganizeTestStore(t)
 	p := filepath.Join(t.TempDir(), "Some Author", "Hush.mp3")
 	tooltest.WriteSilentAudio(t, p, 3)
@@ -490,7 +491,10 @@ func TestAutoOrganizeWritesNothingToATrashedBook(t *testing.T) {
 		c.OrganizationStrategy = "copy"
 		c.SupportedExtensions = []string{".mp3"}
 	})
-	for _, trash := range []database.Book{{MarkedForDeletion: new(true)}, {LibraryState: new("deleted")}} {
+	for _, trash := range []database.Book{
+		{MarkedForDeletion: new(true)}, {LibraryState: new("deleted")},
+		{IsPrimaryVersion: new(false)}, {LibraryState: new("organized_source")},
+	} {
 		trash.Title, trash.FilePath, trash.Duration = "Hush", p, new(3)
 		row, err := store.CreateBook(&trash)
 		require.NoError(t, err)
