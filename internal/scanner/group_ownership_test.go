@@ -155,6 +155,12 @@ func (f *splitFolderFixture) state(t *testing.T) (map[string]string, map[string]
 	return bookPaths, owners
 }
 
+func (f *splitFolderFixture) clearPublisher(t *testing.T, id string) {
+	t.Helper()
+	_, err := f.store.ModifyBook(id, func(b *database.Book) error { b.Publisher = nil; return nil })
+	require.NoError(t, err)
+}
+
 func (f *splitFolderFixture) needsRescan(t *testing.T, id string) bool {
 	t.Helper()
 	b, err := f.store.GetBookByID(id)
@@ -223,6 +229,7 @@ func TestRescanOfSplitChapterFolder_DoesNotFreeze(t *testing.T) {
 			require.Len(t, f.group(t), 1,
 				"an unchanged folder must be kept as the rules grouped it (the worker skips it): no ownership read")
 
+			f.clearPublisher(t, ids[2]) // a rescan fills a gap and replaces nothing
 			f.write(t, names[2], tc.album(2), "Wayne Enterprises", base.Add(time.Hour))
 			require.NoError(t, f.store.MarkNeedsRescan(ids[4]))
 
@@ -281,6 +288,7 @@ func TestRescanOfAlbumWithSplitSiblings_DoesNotFreeze(t *testing.T) {
 			require.False(t, f.needsRescan(t, album), "the album book was not re-read: its rescan flag is still set")
 			require.False(t, f.needsRescan(t, sibling["Hush 04.mp3"]), "the flagged sibling was not re-read: its rescan flag is still set")
 
+			f.clearPublisher(t, sibling["Hush 04.mp3"])
 			f.write(t, "Hush 04.mp3", "", "Wayne Enterprises", base.Add(time.Hour))
 
 			require.Zero(t, f.scan(t), "the second scan refused a book for its files' ownership")
