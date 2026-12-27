@@ -50,14 +50,9 @@ func TestGetFileSize(t *testing.T) {
 	})
 
 	t.Run("directory instead of file", func(t *testing.T) {
-		tmp := t.TempDir()
-		size, err := getFileSize(tmp)
-		if err != nil {
-			t.Fatalf("getFileSize on directory error: %v", err)
-		}
-		// Directory should have a size (even if 0 or small)
-		if size < 0 {
-			t.Errorf("expected non-negative size, got %d", size)
+		// What the disk reports for a folder is not the size of a book.
+		if size, err := getFileSize(t.TempDir()); err == nil {
+			t.Errorf("a folder has no size, got %d", size)
 		}
 	})
 }
