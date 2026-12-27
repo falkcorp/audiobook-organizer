@@ -95,7 +95,7 @@ type bookPart struct {
 func sortArrivals(rows []database.BookFile, files []string, probe arrivalProbe) (add []string, held []heldArrival, err error) {
 	var parts []bookPart
 	for _, r := range rows {
-		if r.Missing || r.Retired || r.FilePath == "" || slices.Contains(files, r.FilePath) {
+		if r.Retired || r.FilePath == "" || flaggedGone(r.Missing, r.FilePath) || slices.Contains(files, r.FilePath) {
 			continue
 		}
 		p := bookPart{path: r.FilePath, size: r.FileSize, name: partNameOf(r.FilePath)}

@@ -10,12 +10,14 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
+	"golang.org/x/sync/errgroup"
 )
 
 // bookHold is why a scan did not import a new book: the library has its audio
@@ -177,7 +179,7 @@ func storeContentOwners(store scannerStore, idx *listedTitles, byHash *database.
 		paths := map[string][]string{}
 		for _, r := range rows {
 			out.any = append(out.any, r.BookID)
-			if !r.Retired && !r.Missing && r.FilePath != "" {
+			if !r.Retired && r.FilePath != "" && !flaggedGone(r.Missing, r.FilePath) {
 				paths[r.BookID] = append(paths[r.BookID], r.FilePath)
 			}
 		}
@@ -382,10 +384,7 @@ func (t *listedTitles) loadFilesLocked(store any, all []database.BookCore) error
 	}
 	t.unhashed, t.hashes, t.cuts = map[int64][]storedFile{}, map[string]string{}, map[int][]bookCut{}
 	lengths := map[string][]int{}
-	if err := v.VisitBookFiles(func(f *database.BookFileCore) {
-		if f.Retired || f.Missing || f.FilePath == "" {
-			return
-		}
+	add := func(f *database.BookFileCore) {
 		if f.FileHash == "" && f.FileSize > 0 {
 			t.unhashed[f.FileSize] = append(t.unhashed[f.FileSize], storedFile{f.BookID, f.FilePath})
 		}
@@ -397,8 +396,34 @@ func (t *listedTitles) loadFilesLocked(store any, all []database.BookCore) error
 				listed[f.BookID] = b
 			}
 		}
+	}
+	var flagged []database.BookFileCore
+	if err := v.VisitBookFiles(func(f *database.BookFileCore) {
+		switch {
+		case f.Retired || f.FilePath == "":
+		case f.Missing:
+			flagged = append(flagged, *f)
+		default:
+			add(f)
+		}
 	}); err != nil {
 		return fmt.Errorf("list files: %w", err)
+	}
+	// Tens of thousands of rows are flagged, so the disk is asked in parallel.
+	gone := make([]bool, len(flagged))
+	var g errgroup.Group
+	g.SetLimit(runtime.NumCPU())
+	for i := range flagged {
+		g.Go(func() error {
+			gone[i] = flaggedGone(true, flagged[i].FilePath)
+			return nil
+		})
+	}
+	_ = g.Wait()
+	for i := range flagged {
+		if !gone[i] {
+			add(&flagged[i])
+		}
 	}
 	for id, l := range lengths {
 		if slices.Sort(l); tellingLengths(l) {

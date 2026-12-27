@@ -396,3 +396,38 @@ func TestLinkVersionGroup_NotATrashedBook(t *testing.T) {
 		}
 	}
 }
+
+// A row can stay flagged missing after its file is back. The file still counts:
+// for what a book owns and for what the library already has.
+func TestFlaggedMissingButThere(t *testing.T) {
+	for _, there := range []bool{true, false} {
+		t.Run(fmt.Sprintf("there %t", there), func(t *testing.T) {
+			f := newCopyFixture(t)
+			flag := func(id, path string) {
+				rows, err := f.store.GetBookFiles(id)
+				require.NoError(t, err)
+				for _, r := range rows {
+					if r.FilePath == path {
+						r.Missing = true
+						require.NoError(t, f.store.UpdateBookFile(r.ID, &r))
+					}
+				}
+				if !there {
+					require.NoError(t, os.Remove(path))
+				}
+			}
+			one, two := f.put(t, "lib/Hush - 01.mp3", "one"), f.put(t, "lib/Hush - 02.mp3", "two")
+			hush := f.own(t, database.Book{Title: "Hush", FilePath: filepath.Dir(one)}, one, two)
+			flag(hush, two)
+			v, err := checkFileOwnership(&Book{FilePath: one, Title: "Hush"})
+			require.NoError(t, err)
+			require.Equal(t, there, v.skip, v.reason)
+
+			dune := f.put(t, "lib2/Dune.m4b", "dune")
+			id := f.own(t, database.Book{Title: "Dune", Duration: new(40000)}, dune)
+			flag(id, dune)
+			skip := f.save(t, withListedTitles(context.Background()), Book{FilePath: f.put(t, "new/Dune again.m4b", "dune"), Title: "Dune again"})
+			require.Equal(t, there, skip != nil)
+		})
+	}
+}

@@ -92,7 +92,7 @@ func stubAtItsPath(ctx context.Context, store scannerStore, book *Book, at *data
 func stubGrowing(ctx context.Context, store scannerStore, ownerID string, rows []database.BookFile, arrived []string, known map[string]string) (*ownershipSkip, error) {
 	var own []string
 	for _, r := range rows {
-		if !r.Retired && !r.Missing && r.FilePath != "" {
+		if !r.Retired && r.FilePath != "" && !flaggedGone(r.Missing, r.FilePath) {
 			own = append(own, r.FilePath)
 		}
 	}

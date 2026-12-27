@@ -47,6 +47,18 @@ func pathGone(path string) (bool, error) {
 	return true, nil
 }
 
+// flaggedGone reports whether the file of a row flagged missing is gone. The
+// flag alone does not say so: it stays on a row whose file is back, and a book
+// then took a second copy of that file as new audio (2026-12-27, 1,592 rows). A
+// path that cannot be read counts as gone, as the flag says.
+func flaggedGone(missing bool, path string) bool {
+	if !missing {
+		return false
+	}
+	_, err := os.Stat(path)
+	return err != nil
+}
+
 // configuredRootOf is the deepest library, iTunes or import folder path lies
 // in, or "".
 func configuredRootOf(path string) string {
