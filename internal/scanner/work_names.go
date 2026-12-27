@@ -20,6 +20,8 @@ var (
 const (
 	// minWorkName is how many letters and digits a name needs to say anything.
 	minWorkName = 4
+	// minNameStart is the same for the start of a longer name.
+	minNameStart = 10
 	// maxNameLengths is how many books of different lengths may share a name
 	// before it is read as an author, a series or a publisher.
 	maxNameLengths = 3
@@ -53,6 +55,26 @@ func workNames(title, path, author string) []string {
 			}
 			if key := strings.Join(words, ""); len([]rune(key)) >= minWorkName && !slices.Contains(out, key) {
 				out = append(out, key)
+			}
+		}
+	}
+	return out
+}
+
+// longNames adds to names what the longer of them start with, from three words
+// on: "Spear of Destiny A LitRPG Dragonrider Adventure" is the listed "Spear of
+// Destiny". It is for asking the library, where a name of many books says
+// nothing, and not for the new books of a run, which cannot tell a series yet.
+func longNames(names []string, title, path string) []string {
+	out := slices.Clone(names)
+	for _, name := range []string{title, filepath.Base(path), filepath.Base(filepath.Dir(path))} {
+		name = bracketed.ReplaceAllString(copySuffix.ReplaceAllString(name, ""), " ")
+		for _, part := range nameBreak.Split(name, -1) {
+			words := strings.Fields(titleKey(leadNumber.ReplaceAllString(part, "")))
+			for n := 3; n < len(words); n++ {
+				if key := strings.Join(words[:n], ""); len([]rune(key)) >= minNameStart && !slices.Contains(out, key) {
+					out = append(out, key)
+				}
 			}
 		}
 	}

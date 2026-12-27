@@ -167,6 +167,7 @@ func TestStubIsNotFilledWithABookListedWhole(t *testing.T) {
 				if whole {
 					f.own(t, database.Book{Title: "Hyperion"}, there...)
 				}
+				f.own(t, database.Book{Title: "Hyperion", MarkedForDeletion: new(true)}, there...)
 				// Without a row the entry stands at its folder.
 				at, b := files[0], Book{FilePath: files[0], Title: "Hyperion", SegmentFiles: files}
 				if own == 0 {
@@ -197,6 +198,24 @@ func TestStubIsNotFilledWithABookListedWhole(t *testing.T) {
 			})
 		}
 	}
+}
+
+// A trashed book with the same bytes does not hide the listed one that only has
+// the name and the length.
+func TestStub_TheListedBookBesideATrashedCopy(t *testing.T) {
+	f := newCopyFixture(t)
+	p := f.put(t, "new/Spear of Destiny A LitRPG Adventure/Outlaws.mp3", "bytes")
+	f.own(t, database.Book{Title: "Trashed", MarkedForDeletion: new(true)}, f.put(t, "old/x.mp3", "bytes"))
+	f.own(t, database.Book{Title: "Spear of Destiny: Book 5", Duration: new(39954)}, f.put(t, "lib/y.mp3", "other"))
+	stub, err := f.store.CreateBook(&database.Book{Title: "01", FilePath: p})
+	require.NoError(t, err)
+	ctx := withListedTitles(context.Background())
+	m, err := alikeBook(ctx, getStore(), alikeQuery{files: []string{p}, title: "01", seconds: 40000, except: stub})
+	require.NoError(t, err)
+	require.NotNil(t, m)
+	k, err := wholeElsewhere(ctx, getStore(), stub, []string{p}, nil)
+	require.NoError(t, err)
+	require.Nil(t, k, "without a length only the content is left, and the trash has it")
 }
 
 // The entry's own length and version group say nothing about another book.

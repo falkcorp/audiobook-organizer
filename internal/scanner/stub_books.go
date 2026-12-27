@@ -20,6 +20,30 @@ func wholeElsewhere(ctx context.Context, store scannerStore, stub *database.Book
 	if personalImport(ctx) || len(files) == 0 || database.IsInTrash(stub) || !database.InLibraryDefaultView(stub) {
 		return nil, nil
 	}
+	q := alikeQuery{files: files, title: stub.Title, except: stub}
+	if stub.Narrator != nil {
+		q.narrator = *stub.Narrator
+	}
+	if stub.AuthorID != nil {
+		a, err := store.GetAuthorByID(*stub.AuthorID)
+		if err != nil {
+			return nil, fmt.Errorf("author of book %s: %w", stub.ID, err)
+		}
+		if a != nil {
+			q.author = a.Name
+		}
+	}
+	held := func(k *knownCopy) *ownershipSkip {
+		return &ownershipSkip{Path: files[0], Owners: append([]string{stub.ID}, k.owners...), hold: holdStub, heldFiles: files,
+			Reason: fmt.Sprintf("entry %s has one file or none, and its folder is a book the library lists whole: %s", stub.ID, k.reason)}
+	}
+	// First by names and lengths: a trashed book with the same bytes would end
+	// the comparison of contents before a listed one is found.
+	if m, err := alikeBook(ctx, store, q); err != nil {
+		return nil, fmt.Errorf("whether book %s is whole elsewhere: %w", stub.ID, err)
+	} else if m != nil {
+		return held(&knownCopy{owners: []string{m.id}, reason: m.same + " book " + m.id}), nil
+	}
 	hashes, probe := make([]string, len(files)), diskArrivalProbe(known)
 	for i, f := range files {
 		h, err := probe.hash(f)
@@ -34,28 +58,14 @@ func wholeElsewhere(ctx context.Context, store scannerStore, stub *database.Book
 		o.listed = slices.DeleteFunc(o.listed, func(id string) bool { return id == stub.ID })
 		return o, err
 	}
-	q := alikeQuery{files: files, title: stub.Title, except: stub}
-	if stub.Narrator != nil {
-		q.narrator = *stub.Narrator
-	}
-	if stub.AuthorID != nil {
-		a, err := store.GetAuthorByID(*stub.AuthorID)
-		if err != nil {
-			return nil, fmt.Errorf("author of book %s: %w", stub.ID, err)
-		}
-		if a != nil {
-			q.author = a.Name
-		}
-	}
-	k, _, err := judgeNewBook(files, hashes, others, func() (*titleMatch, error) { return alikeBook(ctx, store, q) })
+	k, _, err := judgeNewBook(files, hashes, others, func() (*titleMatch, error) { return nil, nil })
 	if err != nil {
 		return nil, fmt.Errorf("whether book %s is whole elsewhere: %w", stub.ID, err)
 	}
 	if k == nil || k.hold != holdCopy && k.hold != holdAlike {
 		return nil, nil
 	}
-	return &ownershipSkip{Path: files[0], Owners: append([]string{stub.ID}, k.owners...), hold: holdStub, heldFiles: files,
-		Reason: fmt.Sprintf("entry %s has one file or none, and its folder is a book the library lists whole: %s", stub.ID, k.reason)}, nil
+	return held(k), nil
 }
 
 // stubAtItsPath asks wholeElsewhere for a scanned book whose entry has no file
