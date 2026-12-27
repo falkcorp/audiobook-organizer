@@ -31,7 +31,8 @@ type TrashRestoreResult struct {
 	Restored bool
 	// RedirectFrom is the book the restored row's sync identity redirected
 	// to (its merge survivor), when the restore removed that redirect. Empty
-	// when there was none, or it was kept (the row is not ABS-listable).
+	// when there was none, it was kept (the row is not ABS-listable), or its
+	// target's sync record is gone.
 	RedirectFrom string
 }
 
@@ -85,6 +86,11 @@ type pendingRepairScanner interface {
 //     redirect back, or removes it, to match (reconcileRestoredRedirect);
 //  5. when the redirect is gone, drops the pending user-state repair records
 //     that would move the restored book's state onto its old survivor.
+//
+// A redirect that leads nowhere (SyncRedirect.Dangling: the survivor was
+// deleted, or the chain is broken) is removed on every restore, listable or not:
+// it forwards nobody, and once the row is listed its item would answer 404
+// (issue #5727). The rest of this comment is about redirects that lead to a book.
 //
 // The redirect is KEPT when the restored row will not be ABS-listable
 // (re-review of #3649, findings 1 and 2). The redirect is what forwards a
@@ -252,6 +258,15 @@ func RestoreFromTrashLocked(store TrashRestoreStore, id string, apply func(*data
 			fromGroup, gid = gid, target
 		}
 	}
+	dangling := false
+	if trashed {
+		redirect, err := ReadSyncRedirect(store, id)
+		if err != nil {
+			unlockGroup()
+			return res, err
+		}
+		dangling = redirect.Dangling
+	}
 	incumbent := ""
 	if gid != "" {
 		// The incumbent is read and the yield written under the group's lock
@@ -317,7 +332,7 @@ func RestoreFromTrashLocked(store TrashRestoreStore, id string, apply func(*data
 				return res, fmt.Errorf("restore %s: %w", id, err)
 			}
 		}
-		if listable(&preview) {
+		if dangling || listable(&preview) {
 			if res.RedirectFrom, err = clearRestoredRedirect(store, id); err != nil {
 				unlockGroup()
 				return res, err
@@ -393,7 +408,7 @@ func RestoreFromTrashLocked(store TrashRestoreStore, id string, apply func(*data
 		final = updated
 	}
 	if reconcileRestoredRedirect(store, &res, final, func(b *database.Book) bool {
-		return database.RestoredRowIsABSListable(b, files, env)
+		return dangling || database.RestoredRowIsABSListable(b, files, env)
 	}) {
 		dropRestoredPendingRepairs(store, id)
 	}
@@ -423,17 +438,18 @@ func handOffRestoredGroups(store TrashRestoreStore, before, after *database.Book
 	}
 }
 
-// reconcileRestoredRedirect re-runs the redirect decision on final, the row as
+// reconcileRestoredRedirect re-runs the redirect decision (release: whether the
+// row's redirect goes, because ABS lists the row or it leads nowhere) on final, the row as
 // the restore and its primary hand-off left it, which the hand-off, the
 // caller's apply or a concurrent writer may have left different from the
 // preview the decision ran on. A redirect removed
 // for a row that is not listable after all is put back; a row that turned
 // out listable has its redirect removed now. res.RedirectFrom is kept in step.
-// It reports whether the row is listable and no redirect is left on it, i.e.
+// It reports whether the redirect had to go and none is left on it, i.e.
 // whether the pending moves onto the old survivor are no longer owed.
-func reconcileRestoredRedirect(store any, res *TrashRestoreResult, final *database.Book, listable func(*database.Book) bool) bool {
+func reconcileRestoredRedirect(store any, res *TrashRestoreResult, final *database.Book, release func(*database.Book) bool) bool {
 	id := final.ID
-	if !listable(final) {
+	if !release(final) {
 		if res.RedirectFrom != "" {
 			mlog.Warn("restore from trash: book=%s is not ABS-listable after the restore and hand-off; putting its sync redirect to survivor=%s back",
 				logger.SanitizeLogValue(id), logger.SanitizeLogValue(res.RedirectFrom))

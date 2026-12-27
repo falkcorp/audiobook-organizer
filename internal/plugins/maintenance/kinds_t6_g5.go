@@ -763,7 +763,7 @@ func (w headT6g5Writer) SetLibraryStateOrganized(id, from string) (found, applie
 	if err != nil {
 		return false, false, err
 	}
-	return setLibraryStateOrganized(st.ModifyBook, id, from)
+	return setLibraryStateOrganizedListed(st, id, from)
 }
 
 func (s headT6g5Store) ListMetadataCacheKeys() ([]database.MetadataCacheSummary, error) {

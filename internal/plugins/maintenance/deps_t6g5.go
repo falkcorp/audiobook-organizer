@@ -345,12 +345,12 @@ func (w *booksT6G5Writer) UpdateBookFiles(ctx context.Context, files []*database
 	return n, err
 }
 
-// SetLibraryStateOrganized is setLibraryStateOrganized over the store's
+// SetLibraryStateOrganized is setLibraryStateOrganizedListed over the store's
 // ModifyBook, the one write of a compare-and-set, as HEAD's adapter is.
 func (w *booksT6G5Writer) SetLibraryStateOrganized(id, from string) (found, applied bool, err error) {
 	err = w.gate.do(runless(), "SetLibraryStateOrganized", bookRef(id), func(context.Context) error {
 		var e error
-		found, applied, e = setLibraryStateOrganized(w.src.ModifyBook, id, from)
+		found, applied, e = setLibraryStateOrganizedListed(w.src, id, from)
 		return e
 	})
 	return found, applied, err

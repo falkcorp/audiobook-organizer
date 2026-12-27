@@ -116,7 +116,7 @@ var rowsPinned = map[string]string{
 	"SetBookFileIntro":                    "book_files",
 	"SetBookNarrators":                    "books",
 	"SetFileProvExportCursor":             "file_provenance",
-	"SetLibraryStateOrganized":            "books metadata_cache indexes",
+	"SetLibraryStateOrganized":            "books indexes metadata_cache sync_identity user_state",
 	"SetRaw/authority_lists":              "authority_lists",
 	"SetRaw/cover_text":                   "cover_text",
 	"SetRaw/user_state":                   "user_state",

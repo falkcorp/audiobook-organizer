@@ -604,9 +604,13 @@ func (p *PebbleStore) unlinkSyncRedirect(loserSyncID string, loserItem *SyncItem
 // CurrentBookID), for the caller's log and for RecordSyncMerge to put the
 // redirect back if the restore that asked for this fails. cleared is false,
 // with a nil error, when the book has no sync item or its item does not
-// redirect. A redirect whose target record is missing is an error: the
-// winner's MergedFrom cannot be repaired, and a half-written un-merge would
-// leave ListSyncAliases disagreeing with ResolveSyncItem.
+// redirect.
+//
+// A redirect whose target record is missing, or that names its own item, is
+// cleared too, with winnerBookID "": there is no winner whose MergedFrom could
+// disagree. Until 2026-12-27 a missing target was an error, so the redirect
+// that made an item answer 404 (ErrSyncRedirectChainBroken) was the one that
+// could never be removed (issue #5727).
 //
 // It removes exactly one link: the loser's own redirect and its entry in that
 // winner's MergedFrom. Other losers of the same winner keep redirecting to it.
@@ -632,8 +636,17 @@ func (p *PebbleStore) ClearSyncRedirect(loserBookID string) (winnerBookID string
 	if err != nil {
 		return "", false, err
 	}
-	if winnerItem == nil {
-		return "", false, fmt.Errorf("sync item %s (redirect target of %s) missing", winnerSyncID, loserSyncID)
+	if winnerItem == nil || winnerSyncID == loserSyncID {
+		loserItem.RedirectTo = ""
+		loserItem.MergedFrom = slices.DeleteFunc(loserItem.MergedFrom, func(s string) bool { return s == loserSyncID })
+		data, err := json.Marshal(loserItem)
+		if err != nil {
+			return "", false, err
+		}
+		if err := p.db.Set(syncItemKey(loserSyncID), data, pebble.Sync); err != nil {
+			return "", false, err
+		}
+		return "", true, nil
 	}
 	if err := p.unlinkSyncRedirect(loserSyncID, loserItem, winnerSyncID, winnerItem); err != nil {
 		return "", false, err

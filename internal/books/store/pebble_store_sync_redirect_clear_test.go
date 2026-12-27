@@ -4,8 +4,12 @@
 package store
 
 import (
+	"encoding/json"
+	"errors"
 	"slices"
 	"testing"
+
+	"github.com/cockroachdb/pebble/v2"
 )
 
 // ClearSyncRedirect is the un-merge a trash restore needs: it removes the
@@ -138,5 +142,52 @@ func TestSyncID_ClearSyncRedirect_ChainMiddleRestored(t *testing.T) {
 	}
 	if aliases, err := store.ListSyncAliases(sync["b"]); err != nil || !slices.Equal(aliases, []string{sync["a"]}) {
 		t.Fatalf("aliases of B = %v, %v; want only A %s", aliases, err, sync["a"])
+	}
+}
+
+// Issue #5727: a redirect that leads nowhere (its target item is gone, or it
+// names its own item) makes the book's item answer 404, and nothing could remove
+// it. A loop between two items is cleared from the restored one's side.
+func TestSyncID_ClearSyncRedirect_BrokenChain(t *testing.T) {
+	for name, target := range map[string]func(self, other string) string{
+		"target record gone": func(string, string) string { return "01GONE0000000000000000GONE" },
+		"itself":             func(self, _ string) string { return self },
+		"a loop":             func(_, other string) string { return other },
+	} {
+		t.Run(name, func(t *testing.T) {
+			store := newPebbleStoreForSyncID(t)
+			self, err := store.MintOrGetSyncID("book-a")
+			if err != nil {
+				t.Fatal(err)
+			}
+			other, err := store.MintOrGetSyncID("book-b")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for id, to := range map[string]string{self: target(self, other), other: self} {
+				item, err := store.getSyncItem(id)
+				if err != nil {
+					t.Fatal(err)
+				}
+				item.RedirectTo = to
+				data, err := json.Marshal(item)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := store.db.Set(syncItemKey(id), data, pebble.Sync); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := store.ResolveSyncItem(self); !errors.Is(err, ErrSyncRedirectChainBroken) {
+				t.Fatalf("setup: the chain must be broken, got %v", err)
+			}
+
+			if _, cleared, err := store.ClearSyncRedirect("book-a"); err != nil || !cleared {
+				t.Fatalf("ClearSyncRedirect = (%v, %v), want cleared", cleared, err)
+			}
+			if it, err := store.ResolveSyncItem(self); err != nil || it == nil || it.SyncID != self {
+				t.Fatalf("the book must be its own item again: %+v, %v", it, err)
+			}
+		})
 	}
 }

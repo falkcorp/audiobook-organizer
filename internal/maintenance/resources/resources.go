@@ -154,8 +154,10 @@ func Table() map[string][]ops.Resource {
 		"ModifyBookPreservingUpdatedAt": bookW,
 		// PruneBookSnapshots deletes the book_ver:<id>:<nanos> snapshot rows, which
 		// the store-diff vocabulary files under books.
-		"PruneBookSnapshots":       {ops.ResBooks},
-		"SetLibraryStateOrganized": bookW,
+		"PruneBookSnapshots": {ops.ResBooks},
+		// The book write, plus the merge redirect of a book it makes visible and the
+		// pending user-state repairs onto that survivor (merge.MakeListed).
+		"SetLibraryStateOrganized": Union(bookW, []ops.Resource{ops.ResSyncIdentity, ops.ResUserState}),
 		// DeleteBook removes the book's author links, field-state row, embedding
 		// and dedup candidates and metadata cache with the book row (and its
 		// user_tag:book: rows, the only listening-state key it deletes); deleteBook

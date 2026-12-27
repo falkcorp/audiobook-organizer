@@ -93,7 +93,7 @@ func (j *backfillSyncIDsJob) Run(ctx context.Context, store maintenance.JobStore
 		}
 		if hadSyncID {
 			booksAlready.Add(1)
-			cleared, err := clearListedBookRedirect(ctx, store, syncStore, bookID, dryRun)
+			cleared, err := clearListedBookRedirect(ctx, store, bookID, dryRun)
 			if err != nil {
 				failures.Add(1)
 				logger.WarnCtx(ctx, "backfill-sync-ids: clear stale redirect failed", "book", bookID, "err", err)
@@ -167,18 +167,12 @@ type syncRedirectClearer interface {
 // cleared redirects, or was carried onto the organized copy of such a book. ABS
 // then counts the book but drops it from every list, and its id opens the wrong
 // book.
-func clearListedBookRedirect(ctx context.Context, store maintenance.JobStore, ids database.SyncIdentityStore, bookID string, dryRun bool) (bool, error) {
+func clearListedBookRedirect(ctx context.Context, store maintenance.JobStore, bookID string, dryRun bool) (bool, error) {
 	redirects := func() (bool, error) {
-		syncID, has, err := ids.GetSyncIDForBook(bookID)
-		if err != nil || !has {
+		// A broken chain counts: such a book is listed and its item answers 404.
+		redirect, err := merge.ReadSyncRedirect(store, bookID)
+		if err != nil || !redirect.Exists {
 			return false, err
-		}
-		item, err := ids.ResolveSyncItem(syncID)
-		if err != nil {
-			return false, err
-		}
-		if item == nil || item.SyncID == syncID {
-			return false, nil
 		}
 		b, err := store.GetBookByID(bookID)
 		if err != nil {

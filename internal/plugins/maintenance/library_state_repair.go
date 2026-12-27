@@ -13,6 +13,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
@@ -189,6 +190,9 @@ type libraryStateRepairModifier interface {
 	// re-asserting `from` and the organized-file hash on the row re-read under the
 	// write lock. found is false when the row does not exist; applied is false
 	// when the row's state or hash no longer qualifies (nothing is written).
+	//
+	// A merge redirect left on the book's Audiobookshelf item goes with the write
+	// when the book is listed as its own item from here on (merge.MakeListed).
 	SetLibraryStateOrganized(id, from string) (found, applied bool, err error)
 }
 
@@ -228,6 +232,31 @@ func setLibraryStateOrganized(modify func(id string, fn func(*database.Book) err
 	return row != nil, applied, nil
 }
 
+// libraryStateRepairStore is what setLibraryStateOrganizedListed needs.
+type libraryStateRepairStore interface {
+	merge.ListedBookStore
+	ModifyBook(id string, fn func(*database.Book) error) (*database.Book, error)
+}
+
+// setLibraryStateOrganizedListed is setLibraryStateOrganized through
+// merge.MakeListed: the write makes the book visible in Audiobookshelf, so a
+// merge redirect kept while it was "imported" would now hide it or answer 404
+// (issue #5727). Both shells' writers call this.
+func setLibraryStateOrganizedListed(store libraryStateRepairStore, id, from string) (found, applied bool, err error) {
+	err = merge.MakeListed(store, id, func(b *database.Book) {
+		organized := libStateOrganized
+		b.LibraryState = &organized
+	}, func() (bool, error) {
+		var e error
+		found, applied, e = setLibraryStateOrganized(store.ModifyBook, id, from)
+		return applied, e
+	})
+	if err != nil {
+		return false, false, err
+	}
+	return found, applied, nil
+}
+
 // libraryStateRepairKind is the native kind of maintenance.repair-library-state (F5-10).
 const libraryStateRepairKind tasks.Kind = "books.maintenance.repair-library-state"
 
@@ -264,8 +293,9 @@ func (p *Plugin) repairLibraryStateDef() sdk.OperationDef {
 			"outside its allowlist. DEFAULT DRY RUN: pass {\"dry_run\": false} to write.",
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.repair-library-state",
-		// Only book rows; no book_file row is read or written.
-		Writes: []sdk.Resource{sdk.ResBooks},
+		// Book rows, and the merge redirect of a book this makes visible
+		// (merge.MakeListed). No book_file row is written.
+		Writes: []sdk.Resource{sdk.ResBooks, sdk.Resource(ops.ResSyncIdentity), sdk.Resource(ops.ResUserState)},
 		// ResumeRequeue: an apply interrupted by a restart re-runs from the start.
 		// That is cheap and safe — a repaired row now reads "organized" and is
 		// simply not selected again, which is also what makes "re-run after a
@@ -308,9 +338,12 @@ func (p *Plugin) runRepairLibraryState(ctx context.Context, rawParams json.RawMe
 func (p *Plugin) libraryStateRepairKind(deps t6g5Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	// SetLibraryStateOrganized is a ModifyBook-shaped write: the books row and what
 	// a book write carries (the stale stamp, the ident: rows;
-	// the shared bookW row of kinds_resources.go).
+	// the shared bookW row of kinds_resources.go). The merge redirect it may remove
+	// touches the survivor's sync item and the pending user-state repairs too, so
+	// those two are not per item.
 	eff := tasks.Writes(tasks.Res("books", string(ops.ResBooks)),
-		tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes))).PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes))
+		tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes)),
+		tasks.Res("books", string(ops.ResSyncIdentity)), tasks.Res("books", string(ops.ResUserState))).PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes))
 	return tasks.Task(libraryStateRepairKind, tasks.TaskSpec[json.RawMessage, libraryStateRepairResult]{
 		Common: t6g5Common(p.repairLibraryStateDef(), libraryStateRepairKind, eff, sched),
 		Run: func(rc *tasks.RC, raw json.RawMessage) (libraryStateRepairResult, error) {
