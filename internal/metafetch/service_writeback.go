@@ -105,11 +105,27 @@ func (mfs *Service) BuildTagMap(
 	if year > 0 {
 		tagMap["year"] = year
 	}
-	tagMap["genre"] = "Audiobook"
+	tagMap["genre"] = defaultGenreTag
 	if track != "" {
 		tagMap["track"] = track
 	}
 	return tagMap
+}
+
+// defaultGenreTag is the genre written into a file that has none, for a book
+// with no genre stored. It never replaces a genre the file has
+// (filterTagsAgainst).
+const defaultGenreTag = "Audiobook"
+
+// setGenreTag puts the genres stored on book into tagMap in place of
+// defaultGenreTag.
+func setGenreTag(tagMap map[string]any, book *database.Book) {
+	if book.Genre == nil {
+		return
+	}
+	if genre := strings.TrimSpace(*book.Genre); genre != "" {
+		tagMap["genre"] = genre
+	}
 }
 
 // leadingTrackRe matches the track number, or several, in front of a title:
@@ -195,6 +211,7 @@ func (mfs *Service) BuildFullTagMap(
 	book *database.Book, albumTitle, trackTitle, artist, narrator string, year int, track string,
 ) map[string]any {
 	tagMap := mfs.BuildTagMap(albumTitle, trackTitle, artist, narrator, year, track)
+	setGenreTag(tagMap, book)
 
 	// Add fields that have standard or custom tag equivalents
 	if book.Language != nil && *book.Language != "" {
@@ -369,6 +386,9 @@ func filterTagsAgainst(filePath string, current metadata.Metadata, tagMap map[st
 				"hint", "add this key to currentVals in filterTagsAgainst or it rewrites the file on every run")
 			filtered[k] = v
 			continue
+		}
+		if k == "genre" && v == defaultGenreTag && cur != "" {
+			continue // the stand-in never replaces the file's own genre
 		}
 		newStr := fmt.Sprintf("%v", v)
 		if newStr != cur {
@@ -1241,6 +1261,7 @@ func (mfs *Service) writeBackForBookTallied(ctx context.Context, id string, segm
 					continue
 				}
 				tagMap := mfs.BuildTagMap(bookTitle, bookTitle, artistStr, narratorStr, year, "")
+				setGenreTag(tagMap, originalBook)
 				tagMap = FilterUnchangedTags(sib.FilePath, tagMap)
 				if len(tagMap) == 0 {
 					continue // tags already match, nothing to write

@@ -37,7 +37,10 @@ func BuildTagMetadata(book *database.Book, authorName, narratorStr string) map[s
 	meta := map[string]any{
 		"title": book.Title,
 		"album": book.Title,
-		"genre": "Audiobook",
+		"genre": "Audiobook", // written only into a file that has no genre
+	}
+	if book.Genre != nil && strings.TrimSpace(*book.Genre) != "" {
+		meta["genre"] = strings.TrimSpace(*book.Genre)
 	}
 	// The artist key is written to ARTIST and ALBUMARTIST
 	// (metadata.WriteTagProperties). Album Artist is the author (owner
