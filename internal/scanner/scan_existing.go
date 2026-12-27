@@ -103,7 +103,7 @@ func (e *scanExisting) lookupPathAndOwner(store scannerStore, path, sameBook str
 		if oerr != nil {
 			return fmt.Errorf("owner lookup %s failed: %w", sameBook, oerr)
 		}
-		if b != nil && !b.IsSoftDeleted() {
+		if b != nil && !isPutAway(b) {
 			e.byOwner = b
 		}
 	}

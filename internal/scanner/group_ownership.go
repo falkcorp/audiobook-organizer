@@ -152,8 +152,8 @@ func (t handBackTarget) refusal(e *scanExisting) string {
 	switch {
 	case resolved == nil:
 		return fmt.Sprintf("handed back to book %s, which owns no row of this file and sits at no path of it", t.bookID)
-	case resolved.IsSoftDeleted():
-		return fmt.Sprintf("handed back to book %s, which is in the trash", t.bookID)
+	case isPutAway(resolved):
+		return fmt.Sprintf("handed back to book %s, which is in the trash or merged away", t.bookID)
 	}
 	return ""
 }
@@ -308,7 +308,7 @@ func rowlessLiveBookAt(store scannerStore, path string) (*database.Book, error) 
 // retired claim still fails it.
 func liveBookAtWithRowsOnly(store scannerStore, path string, ownRow bool) (*database.Book, error) {
 	at, err := store.GetBookByFilePath(path)
-	if err != nil || at == nil || at.IsSoftDeleted() {
+	if err != nil || at == nil || isPutAway(at) {
 		return nil, err
 	}
 	rows, err := store.GetBookFiles(at.ID)

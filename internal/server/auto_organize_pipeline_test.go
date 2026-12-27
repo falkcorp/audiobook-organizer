@@ -496,6 +496,7 @@ func TestAutoOrganizeWritesNothingToABookItDoesNotPlace(t *testing.T) {
 	for _, trash := range []database.Book{
 		{MarkedForDeletion: new(true)}, {LibraryState: new("deleted")},
 		{IsPrimaryVersion: new(false)}, {LibraryState: new("organized_source")},
+		{MergedIntoBookID: new("another-book")},
 	} {
 		trash.Title, trash.FilePath, trash.Duration = "Hush", p, new(3)
 		row, err := store.CreateBook(&trash)

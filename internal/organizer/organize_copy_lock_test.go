@@ -201,3 +201,52 @@ func TestOrganizeCopyLock_AFreeBookIsTakenAfterTheDeadline(t *testing.T) {
 		rel()
 	}
 }
+
+// placedMeanwhile organizes a book, once, right before the run under test reads
+// it again under its lock.
+type placedMeanwhile struct {
+	*database.PebbleStore
+	id    string
+	reads int
+	place func()
+}
+
+func (s *placedMeanwhile) GetBookByID(id string) (*database.Book, error) {
+	if id == s.id {
+		if s.reads++; s.reads == 2 {
+			s.place()
+		}
+	}
+	return s.PebbleStore.GetBookByID(id)
+}
+
+// A scan names a book once for every group of files it read in its folder, and
+// two folders can name one book at the same time. The book gets one library copy.
+func TestOrganizeCopyLock_OneCopyPerBook(t *testing.T) {
+	t.Run("named several times", func(t *testing.T) {
+		fx := newFolderScopeFixture(t, "a")
+		before := fx.bookCount(t)
+		id := fx.books["a"]
+		stats, err := NewService(fx.store).PerformOrganizeStats(t.Context(),
+			&Request{BookIDs: []string{id, id, id}, LockBooksAgainstScan: true}, logger.New("test"))
+		require.NoError(t, err)
+		require.Equal(t, 1, stats.Organized)
+		require.Equal(t, before+1, fx.bookCount(t))
+	})
+	t.Run("placed by another run meanwhile", func(t *testing.T) {
+		fx := newFolderScopeFixture(t, "a")
+		before := fx.bookCount(t)
+		id := fx.books["a"]
+		s := &placedMeanwhile{PebbleStore: fx.store, id: id, place: func() {
+			_, err := NewService(fx.store).PerformOrganizeStats(t.Context(), &Request{BookIDs: []string{id}}, logger.New("test"))
+			require.NoError(t, err)
+			require.Equal(t, before+1, fx.bookCount(t))
+		}}
+		stats, err := NewService(s).PerformOrganizeStats(t.Context(),
+			&Request{BookIDs: []string{id}, LockBooksAgainstScan: true}, logger.New("test"))
+		require.NoError(t, err)
+		require.Zero(t, stats.Organized)
+		require.Equal(t, 1, stats.Collisions[OutcomeAlreadyPlaced])
+		require.Equal(t, before+1, fx.bookCount(t), "a second library copy was made")
+	})
+}

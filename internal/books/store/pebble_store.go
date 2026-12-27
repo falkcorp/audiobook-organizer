@@ -1370,18 +1370,23 @@ func (p *PebbleStore) GetBooksByIDs(ids []string) ([]Book, error) {
 	return books, nil
 }
 
-// GetBookByFilePath returns a book at path, preferring one that is not retired
-// (trashed or merged away). The book:path:<path> key names one book and can go
-// stale, so when it names no current book at path, the book_atpath index is
-// asked for one (currentBookAtPath). With none there, the answer is whatever the
-// key names, a retired book included: the scanner relies on finding a trashed
-// or merged-away book at its own path.
+// GetBookByFilePath returns a book at path: the visible one, else a hidden
+// version, else a retired one (trashed or merged away). Several books can sit at
+// one path, while the book:path:<path> key names only one of them and can go
+// stale, so unless it names a visible book at path the book_atpath index is
+// asked for a better one (currentBookAtPath). With no current book there, the
+// answer is whatever the key names, a retired book included: the scanner relies
+// on finding a trashed or merged-away book at its own path.
+//
+// A caller that must know EVERY book at path (may this file go?) needs
+// LiveBookIDsAtPath.
 func (p *PebbleStore) GetBookByFilePath(path string) (*Book, error) {
 	named, err := p.bookNamedByPathKey(path)
 	if err != nil {
 		return nil, err
 	}
-	if named != nil && !named.IsRetired() && named.FilePath == path {
+	isCurrent := named != nil && !named.IsRetired() && named.FilePath == path
+	if isCurrent && EffectiveIsPrimaryVersion(named.IsPrimaryVersion) {
 		return named, nil
 	}
 	current, err := p.currentBookAtPath(path)
@@ -1392,7 +1397,7 @@ func (p *PebbleStore) GetBookByFilePath(path string) (*Book, error) {
 			logger.SanitizeLogValue(path), err)
 		return named, nil
 	}
-	if current != nil {
+	if current != nil && (!isCurrent || EffectiveIsPrimaryVersion(current.IsPrimaryVersion)) {
 		return current, nil
 	}
 	return named, nil

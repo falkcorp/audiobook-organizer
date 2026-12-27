@@ -90,11 +90,12 @@ func (p *PebbleStore) setBookPathKeyIfFree(batch *GatedBatch, path, id string) e
 	return batch.Set(bookPathKey(path), []byte(id), nil)
 }
 
-// currentBookAtPath returns the first book, in id order, that sits at path and
-// is not retired, or nil. It serves GetBookByFilePath when the single-valued
-// key does not name such a book: the key keeps naming a book that was merged
-// away or trashed after it took the path, and it is deleted when its owner
-// leaves a path another book also sits at.
+// currentBookAtPath returns the first visible book, in id order, that sits at
+// path and is not retired, else the first hidden one, or nil. It serves
+// GetBookByFilePath when the single-valued key does not name a visible book: the
+// key keeps naming a book that was hidden, merged away or trashed after it took
+// the path, and it is deleted when its owner leaves a path another book also
+// sits at.
 //
 // It answers only from the book_atpath index. Before that index is built the
 // alternative is a scan of every book row, which a per-file lookup cannot pay,
@@ -108,16 +109,23 @@ func (p *PebbleStore) currentBookAtPath(path string) (*Book, error) {
 	if err != nil {
 		return nil, err
 	}
+	var hidden *Book
 	for _, id := range ids {
 		b, err := p.GetBookByID(id)
 		if err != nil {
 			return nil, fmt.Errorf("read book %s at path %q: %w", id, path, err)
 		}
-		if b != nil && !b.IsRetired() && b.FilePath == path {
+		if b == nil || b.IsRetired() || b.FilePath != path {
+			continue
+		}
+		if EffectiveIsPrimaryVersion(b.IsPrimaryVersion) {
 			return b, nil
 		}
+		if hidden == nil {
+			hidden = b
+		}
 	}
-	return nil, nil
+	return hidden, nil
 }
 
 // deleteBookPathKeyIfOwned stages a delete of book:path:<path> only when the

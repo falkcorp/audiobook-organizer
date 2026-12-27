@@ -4315,16 +4315,16 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 			return &ownershipSkip{Path: book.FilePath, Owners: []string{found.copyOf.ID},
 				Reason: fmt.Sprintf("a second copy of book %s, which is still at %s", found.copyOf.ID, found.copyOf.FilePath)}, errFileOwnedByOtherBook
 		}
-		// A scan writes nothing to a trashed book, whichever way it was found:
+		// A scan writes nothing to a book put away, whichever way it was found:
 		// at the path, or by the ID tag of a file that moved.
 		for _, b := range []*database.Book{found.byPath, found.byOrgID} {
-			if database.IsInTrash(b) {
+			if isPutAway(b) {
 				files, err := scannedFilesOf(book)
 				if err != nil {
 					return nil, err
 				}
 				return &ownershipSkip{Path: book.FilePath, Owners: []string{b.ID}, trashedFiles: len(files),
-					Reason: "left alone: it belongs to a trashed book; restore that book to use it"}, errFileOwnedByOtherBook
+					Reason: "left alone: it belongs to a trashed or merged-away book; restore that book to use it"}, errFileOwnedByOtherBook
 			}
 		}
 		// The organizer-ID half of the handed-back check
@@ -4589,7 +4589,7 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 					// and a book whose file was still in place silently
 					// pointed at a stray one.
 					moved := false
-					if !database.IsInTrash(existing) {
+					if !isPutAway(existing) {
 						if moved, err = relinkIsMove(getStore(), existing, book); err != nil {
 							return nil, fmt.Errorf("skipping %s: whether its book moved is undeterminable: %w", book.FilePath, err)
 						}
@@ -4770,7 +4770,7 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 				existing = raced
 				if len(found.narrowFrom) > 0 {
 					if _, err := getStore().ModifyBook(raced.ID, func(cur *database.Book) error {
-						if database.IsInTrash(cur) {
+						if isPutAway(cur) {
 							return database.ErrSkipBookWrite
 						}
 						merge.NarrowVisibility(cur, found.narrowFrom...)
@@ -5163,11 +5163,15 @@ func ComputeFileHash(filePath string) (string, error) {
 	return computeFileHash(filePath)
 }
 
-// getFileSize returns the size of a file in bytes
+// getFileSize returns the size of a file in bytes. A folder has none: what the
+// disk reports for one is the size of its listing, not of the audio in it.
 func getFileSize(filePath string) (int64, error) {
 	info, err := os.Stat(filePath)
 	if err != nil {
 		return 0, err
+	}
+	if !info.Mode().IsRegular() {
+		return 0, fmt.Errorf("%s is not a file", filePath)
 	}
 	return info.Size(), nil
 }
@@ -5485,12 +5489,18 @@ func joinRacedRow(racedID, groupID string, primary *bool) (joined bool, heldGrou
 // RecomputeBookAggregates derives from its file rows. On 2026-12-24 a rescan
 // turned a 56-file book's folder into "file 01" and its 490 MB into 9 MB.
 //
+// The same holds when the walk names the book by its folder, or by one file of a
+// book that has more: the row's totals stay.
+//
 // The path is kept only while the stored one is a folder above the scanned
 // file: a row at one of its files, or at a place the book left, still follows
 // the scan, and so does a book that shares its folder with others (a group the
 // walk split between its owners included).
 func keepWholeBookFields(cur, stored *database.Book, book *Book) {
 	if len(book.SegmentFiles) < 2 {
+		if isFolder(book.FilePath) || presentRows(stored.ID) > 1 {
+			cur.FileSize, cur.Duration = stored.FileSize, stored.Duration
+		}
 		return
 	}
 	cur.FileSize, cur.Duration = stored.FileSize, stored.Duration
@@ -5506,6 +5516,28 @@ func keepWholeBookFields(cur, stored *database.Book, book *Book) {
 			cur.FilePath = folder
 		}
 	}
+}
+
+func isFolder(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
+}
+
+// presentRows counts the files of a book that are not marked missing. A failed
+// read counts none: the scan then stores what it read, as for a book of one file.
+func presentRows(bookID string) int {
+	rows, err := getStore().GetBookFiles(bookID)
+	if err != nil {
+		defaultLog.Warn("could not count the files of book %s: %v", bookID, err)
+		return 0
+	}
+	n := 0
+	for i := range rows {
+		if !rows[i].Missing {
+			n++
+		}
+	}
+	return n
 }
 
 // wholeBookFolder is the folder that holds every file of a book of several: the

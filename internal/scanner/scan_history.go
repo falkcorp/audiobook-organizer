@@ -32,7 +32,7 @@ const (
 // returns an error (database.ErrSkipBookWrite included) records nothing. A
 // failed history write is logged, never returned: the row is written.
 //
-// A book in the trash is left as it is: res is the unchanged row and fn does
+// A book in the trash or merged away is left as it is: res is the unchanged row and fn does
 // not run.
 func modifyBookRecorded(id, source string, fn func(*database.Book) error) (*database.Book, error) {
 	st := getStore()
@@ -41,7 +41,7 @@ func modifyBookRecorded(id, source string, fn func(*database.Book) error) (*data
 	res, err := st.ModifyBook(id, func(cur *database.Book) error {
 		snapshot := *cur
 		wrote = false
-		if database.IsInTrash(cur) {
+		if isPutAway(cur) {
 			return database.ErrSkipBookWrite
 		}
 		if ferr := fn(cur); ferr != nil {

@@ -191,7 +191,7 @@ type ownerState int
 const (
 	ownerGone        ownerState = iota // dangling row: the book no longer exists
 	ownerLive                          // a live book
-	ownerSoftDeleted                   // in the trash (database.IsInTrash), not yet purged
+	ownerSoftDeleted                   // in the trash, not yet purged, or merged away (isPutAway)
 )
 
 // checkFileOwnership decides whether saveBookToDatabase may treat book as a
@@ -271,13 +271,13 @@ func checkFileOwnership(book *Book) (fileOwnershipVerdict, error) {
 			return fileOwnershipVerdict{}, fmt.Errorf("retired versions of book %s: %w", atPath.ID, serr)
 		}
 		if !shell {
-			if !database.IsInTrash(atPath) {
+			if !isPutAway(atPath) {
 				return directoryBookArrivals(store, book, atPath)
 			}
-			// A trashed book's own path is left alone, whether it has rows for
-			// the files or not, and also when a live book owns them: what
-			// follows a save finds its book by path, and would write to the
-			// trashed one.
+			// The path of a trashed or merged-away book is left alone, whether
+			// it has rows for the files or not, and also when a live book owns
+			// them: what follows a save finds its book by path, and would write
+			// to the one put away.
 			v, err := verdictByOwners(store, book, atPath)
 			if err != nil || v.skip {
 				return v, err
@@ -346,7 +346,7 @@ func verdictByOwners(store scannerStore, book *Book, atPath *database.Book) (fil
 				switch {
 				case b == nil:
 					st = ownerGone
-				case database.IsInTrash(b):
+				case isPutAway(b):
 					st = ownerSoftDeleted
 					if at := b.TrashedAt(); at != nil {
 						trashedAt[r.BookID] = *at
@@ -502,7 +502,7 @@ func trashedOwnersVerdict(owners, unowned []string, scanned int, claims map[stri
 		}
 	}
 	slices.SortFunc(v.changedFiles, util.CompareNatural)
-	v.reason = fmt.Sprintf("left alone: %d file(s) belong to a trashed book", v.trashedFiles)
+	v.reason = fmt.Sprintf("left alone: %d file(s) belong to a trashed or merged-away book", v.trashedFiles)
 	if n := len(v.newFiles); n > 0 {
 		v.reason += fmt.Sprintf("; %d new file(s) beside them were not imported: %s (move them to a folder of their own to import them)", n, pathList(v.newFiles))
 	}
