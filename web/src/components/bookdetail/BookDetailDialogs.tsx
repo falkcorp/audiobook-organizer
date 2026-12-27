@@ -475,7 +475,10 @@ export const BookDetailDialogs = ({
                 value: book?.narrators?.map((n) => n.name).join(' & ') || book?.narrator,
               },
               { label: 'Year', value: book?.audiobook_release_year || book?.print_year },
-              { label: 'Genre', value: 'Audiobook' },
+              {
+                label: 'Genre',
+                value: book?.genre || 'Audiobook (only where a file has no genre)',
+              },
               { label: 'Language', value: book?.language },
               { label: 'Publisher', value: book?.publisher },
               { label: 'Series', value: book?.series_name },
