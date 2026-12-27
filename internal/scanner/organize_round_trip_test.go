@@ -136,3 +136,51 @@ func TestImportOrganizeRescan(t *testing.T) {
 		})
 	}
 }
+
+// TestScanLeavesHiddenOriginalAlone: the library copy of an import is trashed,
+// as a duplicate is. Reading the import folder again must not bring the book
+// back: neither its hidden original nor a new library copy is listed.
+func TestScanLeavesHiddenOriginalAlone(t *testing.T) {
+	bothScans(t, "library copy trashed", func(t *testing.T, perFolder bool) {
+		li := newLayoutImport(t)
+		root := filepath.Join(t.TempDir(), "library")
+		require.NoError(t, os.MkdirAll(root, 0o755))
+		libroot.SetForTest(t, root)
+		strategy := config.Get().OrganizationStrategy
+		t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.OrganizationStrategy = strategy }) })
+		config.SetForTest(func(c *config.Config) { c.OrganizationStrategy = "copy" })
+
+		files := tideFiles("The Copper Tide - %02d.mp3", 6, 300, nil)
+		for i := range files {
+			files[i].artist = "Mara Quill"
+		}
+		li.add(files...)
+		li.scan(perFolder)
+		li.organizeAll()
+		require.Len(t, li.requireSound(), 1)
+
+		trash, yes := 0, true
+		for _, id := range li.bookIDs() {
+			b, err := li.store.GetBookByID(id)
+			require.NoError(t, err)
+			if database.EffectiveIsPrimaryVersion(b.IsPrimaryVersion) {
+				b.MarkedForDeletion = &yes
+				_, err = li.store.UpdateBook(id, b)
+				require.NoError(t, err)
+				trash++
+			}
+		}
+		require.Equal(t, 1, trash)
+		before := len(li.bookIDs())
+
+		li.scan(perFolder)
+		li.organizeAll()
+		require.Empty(t, li.requireSound(), "a trashed book is listed again")
+		require.Len(t, li.bookIDs(), before, "a new library copy was made")
+
+		// Nor does the library organize a person starts.
+		require.NoError(t, organizer.NewService(li.store).PerformOrganize(context.Background(), &organizer.Request{}, logger.New("test")))
+		require.Empty(t, li.requireSound(), "a trashed book is listed again")
+		require.Len(t, li.bookIDs(), before, "a new library copy was made")
+	})
+}

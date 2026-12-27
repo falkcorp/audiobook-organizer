@@ -86,7 +86,11 @@ const (
 	OutcomeVersionGroupUnreadable = "version_group_unreadable"
 	// OutcomeAlreadyPlaced counts organized library books whose metadata names
 	// another path, left where they are by Request.KeepPlacedBooks.
-	OutcomeAlreadyPlaced  = "already_placed"
+	OutcomeAlreadyPlaced = "already_placed"
+	// OutcomeCopyInTrash counts hidden books with no visible version left whose
+	// version group has a member in the trash: organizing one would bring the
+	// trashed book back.
+	OutcomeCopyInTrash    = "copy_in_trash"
 	OutcomeSkippedDurable = "skipped_durable"
 	// OutcomeUnreadableAudio counts books the filter held back under
 	// Request.RequireReadableAudio: a book_file with a recorded duration-probe
