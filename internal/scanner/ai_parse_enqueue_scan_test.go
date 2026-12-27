@@ -81,6 +81,7 @@ func TestProcessBooksParallelQueuesAICandidatesInsteadOfParsingInline(t *testing
 		if err != nil {
 			return nil, err
 		}
+		book.createdRowID = created.ID // as the real save does for a new book
 		return nil, store.CreateBookFile(&database.BookFile{
 			BookID: created.ID, FilePath: created.FilePath, TrackNumber: 1,
 		})
@@ -216,6 +217,7 @@ func TestProcessBooksParallelReportsFailedInlineAIPhase(t *testing.T) {
 		if err != nil {
 			return nil, err
 		}
+		book.createdRowID = created.ID // as the real save does for a new book
 		return nil, store.CreateBookFile(&database.BookFile{
 			BookID: created.ID, FilePath: created.FilePath, TrackNumber: 1,
 		})
