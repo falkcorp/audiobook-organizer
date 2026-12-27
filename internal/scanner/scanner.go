@@ -1931,19 +1931,6 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 	// library.ai-parse operation so the two paths cannot drift apart.
 	aiParser, aiEnabled := newAIParser(scanLog)
 
-	// Resolved once here rather than per book: the nomination gate runs inside
-	// the worker loop and this would otherwise be an extra store read for every
-	// book in the library. nil means the placeholder author has never been
-	// created in this database, in which case no row can point at it and the
-	// gate needs no exception.
-	//
-	// Guarded on aiEnabled because the gate is the only reader: a scan with AI
-	// parsing switched off must not pay for a store read it will never consult.
-	var placeholders *placeholderAuthors
-	if aiEnabled {
-		placeholders = newPlaceholderAuthors()
-	}
-
 	// Track books needing AI parsing for batch processing
 	var aiCandidates []int
 	var aiCandidatesMu sync.Mutex
@@ -2389,29 +2376,13 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 			}
 		}
 
-		// Mark books needing AI parsing for batch processing later.
-		// AI only fills EMPTY fields (title, author, series, narrator, publisher),
-		// so if the DB already has title+author from a previous scan, re-running AI
-		// would be a no-op. Skip to avoid thousands of redundant API calls on rescan.
+		// Mark books needing AI parsing for batch processing later. The save
+		// below withdraws every one that is not new.
 		if aiEnabled && (fallbackUsed || books[idx].Title == "" || books[idx].Author == "" || books[idx].Series == "") {
-			needsAI := true
-			if getStore() != nil {
-				if dbExisting, dbErr := getStore().GetBookByFilePath(books[idx].FilePath); dbErr == nil && dbExisting != nil {
-					// The placeholder is a real author row with a real,
-					// non-zero ID, so the bare non-nil check below used to
-					// pass for a book whose author is precisely unknown --
-					// which is the one case AI parsing exists to fix.
-					if dbExisting.Title != "" && rowHasRealAuthor(dbExisting.AuthorID, placeholders) {
-						needsAI = false
-					}
-				}
-			}
-			if needsAI {
-				nominatedForAI = true
-				aiCandidatesMu.Lock()
-				aiCandidates = append(aiCandidates, idx)
-				aiCandidatesMu.Unlock()
-			}
+			nominatedForAI = true
+			aiCandidatesMu.Lock()
+			aiCandidates = append(aiCandidates, idx)
+			aiCandidatesMu.Unlock()
 		}
 
 		// Fallback to filepath extraction if title/author still unknown
@@ -2460,6 +2431,18 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 			failures.Record(scanLog, FileFailure{Path: books[idx].FilePath, Stage: FileFailureStageSave, Reason: err.Error()})
 			errChan <- fmt.Errorf("failed to save book %s: %w", books[idx].FilePath, err)
 		} else {
+			// Only a book this scan created is asked about. A stored book keeps
+			// what it has: its blanks may be somebody's cleanup, and a guess from
+			// a file name does not belong in it unasked. Until 2026-12-27 a lookup
+			// by the book's first file decided this, which misses a stored book of
+			// several files (its path is its folder), so scans sent those to the
+			// LLM and saved them a second time with the answer.
+			if nominatedForAI && books[idx].createdRowID == "" {
+				nominatedForAI = false
+				aiCandidatesMu.Lock()
+				aiCandidates = slices.DeleteFunc(aiCandidates, func(i int) bool { return i == idx })
+				aiCandidatesMu.Unlock()
+			}
 			// Create segments for multi-file books grouped by album.
 			// Pass SegmentHashes (populated by saveBookToDatabase dedup loop)
 			// to avoid re-hashing each segment file (PERF-2b).
@@ -2522,9 +2505,8 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 			// restart, aborted by a permanent LLM failure, or stopped by the
 			// batch failure threshold. Stamping here would make the next scan
 			// skip the file at classifySkipFile -- which returns BEFORE the
-			// nomination check above -- so the book would never be
-			// re-nominated and would keep its empty fields permanently, with
-			// a healthy skip rate in the log.
+			// nomination check above. (Since only new books are nominated, a
+			// later scan does not nominate it again either.)
 			//
 			// So the AI phase owns the stamp for its own candidates and
 			// writes it once a parse has been ATTEMPTED for the book (see
@@ -2532,9 +2514,7 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 			// succeeded: a filename the LLM legitimately cannot parse must
 			// still stop being re-read, or it churns every scan forever.
 			// Anything that stops the phase short leaves the stamp unwritten,
-			// the next scan re-reads the file, and the nomination gate --
-			// which clears itself once the DB row has a title and an author
-			// -- decides whether to queue it again.
+			// and the next scan re-reads the file.
 			if !nominatedForAI {
 				writeBackScanCacheForRun(books[idx].FilePath, nil, scanLog, failures)
 				if len(books[idx].SegmentFiles) > 1 {
@@ -5202,76 +5182,6 @@ func nullablePtr(s string) *string {
 		return nil
 	}
 	return &s
-}
-
-// placeholderAuthors answers "is this author row the placeholder?" for the
-// duration of one scan.
-//
-// It resolves by NAME, from the row's own id, rather than by comparing against a
-// single id looked up once from the author:name: index. That distinction is load
-// bearing and was measured, not assumed: production carries TWO author rows both
-// named "Unknown Author" (54845 with no books, 54846 with 2,128), and the name
-// index can only point at one of them. A check keyed on whichever id
-// GetAuthorByName returns guards exactly one row and silently leaves every book
-// under the other one gated -- which, had the index named the empty row, would
-// have made this whole fix inert in production while every test still passed.
-//
-// Answers are cached because the gate runs once per book and author rows repeat
-// heavily; the mutex is required because the gate runs inside the scan's worker
-// pool.
-type placeholderAuthors struct {
-	mu    sync.Mutex
-	known map[int]bool
-}
-
-func newPlaceholderAuthors() *placeholderAuthors {
-	return &placeholderAuthors{known: make(map[int]bool)}
-}
-
-// is reports whether authorID is an author row carrying the placeholder name.
-//
-// An unreadable or missing row answers false: the gate's job is to decide
-// whether AI parsing is pointless, and "we could not tell" is not grounds for
-// skipping a book. It never CREATES the placeholder row -- doing so would mint,
-// on a database that had so far avoided it, the exact row this treats as absent.
-func (p *placeholderAuthors) is(authorID int) bool {
-	if p == nil {
-		return false
-	}
-	p.mu.Lock()
-	cached, ok := p.known[authorID]
-	p.mu.Unlock()
-	if ok {
-		return cached
-	}
-
-	result := false
-	if store := getStore(); store != nil {
-		if author, err := store.GetAuthorByID(authorID); err == nil && author != nil {
-			// Edition-stripped like the other three IsPlaceholder call sites
-			// (scanner.go extractInfoFromPath, metadata.go twice). This one was
-			// missed when those were fixed. It matters more than they do: this
-			// gate decides whether AI parsing is POINTLESS, so a decorated
-			// placeholder reading as a real author does not merely record a bad
-			// value, it permanently skips the book that most needs nominating.
-			result = authorname.IsPlaceholder(personname.StripEditionSuffix(author.Name))
-		}
-	}
-
-	p.mu.Lock()
-	p.known[authorID] = result
-	p.mu.Unlock()
-	return result
-}
-
-// rowHasRealAuthor reports whether a book row's scalar author is one that makes
-// AI parsing pointless. The placeholder does not count: a book filed under it is
-// exactly a book whose author still needs resolving.
-func rowHasRealAuthor(authorID *int, placeholders *placeholderAuthors) bool {
-	if authorID == nil || *authorID == 0 {
-		return false
-	}
-	return !placeholders.is(*authorID)
 }
 
 // resolveAuthorIDs resolves the book's author credit to the author rows it
