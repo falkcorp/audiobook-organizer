@@ -80,10 +80,17 @@ func TestScanService_SpecialCharsInFilenames(t *testing.T) {
 		}
 		env.CopyFixture(fixture, env.ImportDir, name)
 	}
+	// An exact copy of a new book is not imported: an empty "free" atom makes
+	// the second .m4b another file.
+	f, err := os.OpenFile(filepath.Join(env.ImportDir, specialNames[1]), os.O_APPEND|os.O_WRONLY, 0)
+	require.NoError(t, err)
+	_, err = f.WriteString("\x00\x00\x00\x08free")
+	require.NoError(t, err)
+	require.NoError(t, f.Close())
 
 	svc := scanner.NewScanService(env.Store)
 	folderPath := env.ImportDir
-	err := svc.PerformScan(context.Background(), &scanner.ScanRequest{
+	err = svc.PerformScan(context.Background(), &scanner.ScanRequest{
 		FolderPath: &folderPath,
 	}, logger.New("test"))
 	require.NoError(t, err)
