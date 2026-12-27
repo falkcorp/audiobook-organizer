@@ -36,11 +36,8 @@ func (p *answeringParser) ParseBatch(_ context.Context, names []string) ([]*aity
 // book again asks nothing and leaves its blanks blank, whether its path is its
 // folder (several files) or its one file.
 func TestAIParseAsksOnlyAboutNewBooks(t *testing.T) {
-	chapters := tideFiles("The Copper Tide - %02d.mp3", 6, 300, nil)
+	chapters := tideFiles("%02d - part.mp3", 6, 300, nil) // named by its folder, no series
 	single := []layoutFile{{path: "Mara Quill/Low Water/Low Water.m4b", title: "Low Water", artist: "Mara Quill", sec: 20000}}
-	for i := range chapters {
-		chapters[i].artist = "Mara Quill"
-	}
 	for _, c := range []struct {
 		name  string
 		files []layoutFile
@@ -53,6 +50,8 @@ func TestAIParseAsksOnlyAboutNewBooks(t *testing.T) {
 			require.Len(t, ids, 1)
 			before, err := li.store.GetBookByID(ids[0])
 			require.NoError(t, err)
+			require.NotEmpty(t, before.Title)
+			require.NotNil(t, before.AuthorID)
 
 			p := &answeringParser{}
 			SetAIParser(p)
