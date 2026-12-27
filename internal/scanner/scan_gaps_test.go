@@ -146,10 +146,15 @@ func TestClaim_SameBytesWithoutALength(t *testing.T) {
 func TestWithWorkName_ANameOfManyBooksIsNoWork(t *testing.T) {
 	idx := listedTitles{works: map[string][]titleMatch{}}
 	for i := range 4 {
-		b := database.Book{ID: fmt.Sprint(i), Title: "In Death", Duration: new(40000 + 3000*i)}
+		b := database.Book{ID: fmt.Sprint(i), Title: fmt.Sprintf("In Death - Book %d", i), Duration: new(40000 + 3000*i)}
 		idx.addWorkLocked(&b, "")
 		require.Equal(t, i < 3, len(idx.withWorkName([]string{"indeath"})) > 0)
 	}
+	b := database.Book{ID: "whole", Title: "In Death", Duration: new(90000)}
+	idx.addWorkLocked(&b, "")
+	got := idx.withWorkName([]string{"indeath"})
+	require.Len(t, got, 1, "but it is that book's own title")
+	require.Equal(t, "whole", got[0].id)
 }
 
 // An entry with no file, or one, is not filled with a book listed elsewhere,
@@ -285,5 +290,35 @@ func TestRescanLeavesThePathOfABookThatIsStillThere(t *testing.T) {
 				require.Equal(t, int64(77), *got.FileSize, "nor what describes the file there")
 			})
 		}
+	}
+}
+
+func TestAlikeBook_NamesThatNeedALook(t *testing.T) {
+	f := newCopyFixture(t)
+	author, err := f.store.CreateAuthor("Troy Osgood")
+	require.NoError(t, err)
+	listed := func(title string, sec int) string {
+		return f.own(t, database.Book{Title: title, AuthorID: &author.ID, Duration: &sec}, f.put(t, "lib/"+title+"/"+title+".m4b", title))
+	}
+	riot, twice, atopia := listed("Warbreakers Riot", 63917), listed("Kingdom Online", 22087), listed("The Atopia Chronicles", 51488)
+	for _, tc := range []struct {
+		name, want string
+		q          alikeQuery
+	}{
+		{"the title among the authors", riot, alikeQuery{files: []string{f.put(t, "a/x.m4b", "1")}, title: "Warbreakers Riot", author: "Warbreakers Riot, Troy Osgood", seconds: 64359}},
+		{"the organizer's copy of a part", atopia, alikeQuery{files: []string{f.put(t, "b/The Atopia Chronicles_copy1/1.mp3", "2"), f.put(t, "b/The Atopia Chronicles_copy1/2.mp3", "3")}, title: "The Atopia Chronicles", author: "Troy Osgood"}},
+		{"the same mark, another author", "", alikeQuery{files: []string{f.put(t, "c/Kingdom Online_copy1.m4b", "4")}, title: "Kingdom Online", author: "Jane Roe", seconds: 9000}},
+		{"the title of the book in that place", twice, alikeQuery{files: []string{f.put(t, "d/Kingdom Online_copy1.m4b", "5")}, title: "Kingdom Online", author: "Troy Osgood", seconds: 9000}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, err := alikeBook(withListedTitles(context.Background()), getStore(), tc.q)
+			require.NoError(t, err)
+			if tc.want == "" {
+				require.Nil(t, m)
+				return
+			}
+			require.NotNil(t, m)
+			require.Equal(t, tc.want, m.id)
+		})
 	}
 }

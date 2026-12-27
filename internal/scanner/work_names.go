@@ -47,12 +47,12 @@ func workNames(title, path, author string) []string {
 		dir = filepath.Dir(path)
 	}
 	names = append(names, filepath.Base(dir))
-	for _, name := range names {
+	for i, name := range names {
 		name = bracketed.ReplaceAllString(copySuffix.ReplaceAllString(name, ""), " ")
 		for _, part := range nameBreak.Split(name, -1) {
 			words := strings.Fields(titleKey(leadNumber.ReplaceAllString(part, "")))
-			if !slices.ContainsFunc(words, func(w string) bool { return !slices.Contains(authorWords, w) }) {
-				continue
+			if within(words, authorWords) && (i > 0 || within(authorWords, words)) {
+				continue // the author; a title is also named among several ("Warbreaker's Riot, Troy Osgood")
 			}
 			if key := strings.Join(words, ""); len([]rune(key)) >= minWorkName && !slices.Contains(out, key) {
 				out = append(out, key)
@@ -60,6 +60,11 @@ func workNames(title, path, author string) []string {
 		}
 	}
 	return out
+}
+
+// within reports that every one of words is among all.
+func within(words, all []string) bool {
+	return !slices.ContainsFunc(words, func(w string) bool { return !slices.Contains(all, w) })
 }
 
 // longNames adds to names what the longer of them start with, from three words
@@ -160,13 +165,16 @@ func (t *listedTitles) addWorkLocked(b *database.Book, author string) {
 	if b.Narrator != nil {
 		m.narrator = *b.Narrator
 	}
+	title := strings.Join(strings.Fields(titleKey(b.Title)), "")
 	for _, n := range workNames(b.Title, b.FilePath, author) {
+		m.titled = n == title
 		t.works[n] = append(t.works[n], m)
 	}
 }
 
-// withWorkName returns the books that share one of names, leaving out names so
-// many different books share that they name no work.
+// withWorkName returns the books that share one of names. Of a name so many
+// different books share that it names no work, only those with that very title
+// are left: "Wind and Truth" is stored in five cuts of different lengths.
 func (t *listedTitles) withWorkName(names []string) []titleMatch {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -180,6 +188,12 @@ func (t *listedTitles) withWorkName(names []string) []titleMatch {
 		}
 		if len(lengths) <= maxNameLengths {
 			out = append(out, t.works[n]...)
+			continue
+		}
+		for _, m := range t.works[n] {
+			if m.titled {
+				out = append(out, m)
+			}
 		}
 	}
 	return out
