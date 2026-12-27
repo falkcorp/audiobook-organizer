@@ -51,6 +51,7 @@ var reviewedFilteredGetterCallers = map[string]string{
 	"internal/server/server.go|Server.scannedBookRow|GetBookFileByPath":                                                 liveByIntent + "nil leaves the scanned book out of this auto-organize run (the safe direction): a first file only a retired version holds is no reason to move its book.",
 	"internal/scanner/orphan_rows.go|takeOrphanRows|GetBookFileByPath":                                                  liveByIntent + "nil only means there is no row to move; the upsert that follows matches live rows only, and a retired row is never moved.",
 	"internal/scanner/replaced_file_probe.go|storedBookFileAt|GetBookFileByPath":                                        liveByIntent + "nil only skips the replaced-file probe (the safe direction); the upsert it mirrors matches live rows only (retired rows are never an upsert match).",
+	"internal/scanner/trashed_rows.go|trashedOwners.rowAt|GetBookFileByPath":                                            liveByIntent + "it asks which live row the upsert or the scan mark would write, and both match live rows only; nil means no trashed book's row is written",
 
 	// --- Inside internal/books/store: the getter's own plumbing and live-row writers.
 	"internal/books/store/pebble_store_scancache.go|PebbleStore.UpdateBookFileScanCache|GetBookFileByPath":     liveByIntent + "Stamps mtime/size on the live row at the path; a retired row is not scanned, and no row is created from nil.",
