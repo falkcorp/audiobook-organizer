@@ -69,7 +69,7 @@ type OwnFolderSplit struct {
 	// Copies are the rows excluded from the sums: every row of a copy cluster
 	// except its keeper, inside or outside Dir, the parts of a book that is
 	// also there as one file (markPartsBesideWhole), and the missing rows of a
-	// book whose present rows are all of it (markDeadRows).
+	// book whose present rows are all of it (markDeadRows, markDeadTwins).
 	Copies []BookFile
 	// Others are the rows outside Dir that are not copies. They count.
 	Others []BookFile
@@ -176,6 +176,7 @@ func SplitOwnFolderFiles(book *Book, files []BookFile) OwnFolderSplit {
 	isCopy := markBookFileCopies(files, inside, slot, s.HasOwnBasis(), statedRuntimeSec(book))
 	markPartsBesideWhole(files, isCopy, slot, statedRuntimeSec(book))
 	markDeadRows(files, isCopy, slot, statedRuntimeSec(book))
+	markDeadTwins(files, isCopy, slot, statedRuntimeSec(book))
 	for i := range files {
 		switch {
 		case slot[i]:
@@ -734,6 +735,80 @@ func markDeadRows(files []BookFile, isCopy, slot []bool, wholeSec int) {
 		}
 	}
 }
+
+// markDeadTwins marks the missing rows that are an earlier copy of the book's one
+// present file, for the books markDeadRows cannot judge: those without a stated
+// runtime, and rows of unknown length when the runtime leaves a gap.
+//
+// The proof is what two parts of a book never share: one title that names no
+// part, in folders that name no different part either (deadTwin). Equal lengths
+// prove nothing, since a book cut in equal parts has them too. A stated runtime
+// the present file does not reach stops it: then something really is missing.
+func markDeadTwins(files []BookFile, isCopy, slot []bool, wholeSec int) {
+	present := -1
+	for i := range files {
+		if slot[i] || isCopy[i] || files[i].Missing {
+			continue
+		}
+		if present >= 0 {
+			return
+		}
+		present = i
+	}
+	if present < 0 {
+		return
+	}
+	sec, known := files[present].DurationSec()
+	if !known || sec < wholeFileCopyMinSec || wholeSec > 0 && !lastsAbout(sec, wholeSec) {
+		return
+	}
+	for i := range files {
+		if !slot[i] && !isCopy[i] && files[i].Missing && deadTwin(files[i], files[present]) {
+			isCopy[i] = true
+		}
+	}
+}
+
+// deadTwinSec is how far apart two measurements of one recording may be. Measured
+// 2026-12-27 over the 16 visible books without a stated runtime whose missing rows
+// all last about as long as the one present file: 15 agree within 2 s, and the
+// other is a second part 122 s (0.6%) longer than the first.
+const deadTwinSec = 2
+
+// deadTwin reports whether the missing row gone was an earlier copy of the file
+// here, which plays: one title without a part word or number of its own
+// (renamedTitle), folders that name no different part, no different disc or time
+// range, and one length when both are known. "B - 01" and "B - 02" stay two parts
+// even at one length: a book can be cut in two equal halves ("Curious Wine"), and
+// only a stated runtime tells those from a copy.
+//
+// The track numbers are asked only when gone was never measured. A combine stamps
+// 1..N on every row it is given, copies included (see renamedWholeFile).
+func deadTwin(gone, here BookFile) bool {
+	if gone.FilePath == "" || here.FilePath == "" || differentTimeRanges(gone.FilePath, here.FilePath) ||
+		differentNumbers(gone.DiscNumber, here.DiscNumber) {
+		return false
+	}
+	hereSec, _ := here.DurationSec()
+	if sec, known := gone.DurationSec(); known {
+		if max(sec-hereSec, hereSec-sec) > deadTwinSec {
+			return false
+		}
+	} else if differentNumbers(gone.TrackNumber, here.TrackNumber) {
+		return false
+	}
+	// The format may have changed, so the extension is not compared.
+	noExt := func(p string) string { return strings.TrimSuffix(p, filepath.Ext(p)) + ".x" }
+	marks := func(p string) []string {
+		return partWordRe.FindAllString(strings.ToLower(filepath.Base(filepath.Dir(p))), -1)
+	}
+	return renamedTitle(noExt(gone.FilePath), noExt(here.FilePath)) &&
+		slices.Equal(marks(gone.FilePath), marks(here.FilePath))
+}
+
+// differentNumbers reports whether two track or disc numbers are both set and
+// differ.
+func differentNumbers(a, b int) bool { return a > 0 && b > 0 && a != b }
 
 // runtimeRoundingSec is how far a runtime stated in minutes may be from the length
 // of the very same recording.
