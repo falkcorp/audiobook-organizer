@@ -281,10 +281,12 @@ func unconvertSchedule(t Target, in json.RawMessage, bad, unrep func(string) err
 		}
 		return mustJSON(map[string]any{"interval": min}), nil
 	case ConvertScheduleLibraryScan:
-		// The entry's enabled is its own row (periodic_enabled); a key turned
-		// off stops every trigger, which no HEAD setting says.
+		// The entry's enabled is its own row (periodic_enabled). A key turned
+		// off has no timer, which HEAD says with interval 0; refusing it left
+		// the default (every 6h) in HEAD's Config and logged an error on every
+		// start.
 		if !c.Enabled {
-			return nil, unrep("library_scan's schedule is always on in HEAD's reading; scan.periodic_enabled turns its timer off")
+			return mustJSON(map[string]any{"interval": 0}), nil
 		}
 		min, ok := wholeUnits(c.Every, minutesPerScheduleUnit)
 		if !ok {

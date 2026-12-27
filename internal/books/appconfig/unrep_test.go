@@ -8,10 +8,12 @@ import (
 	"encoding/json"
 	"log/slog"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 )
 
@@ -146,4 +148,59 @@ func TestEngine_ScheduleAtAnOlderPositionKeepsItsInterval(t *testing.T) {
 	if errs := logs.lines("ERROR"); len(errs) != 0 {
 		t.Errorf("errors logged: %v", errs)
 	}
+}
+
+// TestEngine_LibraryScanTurnedOff: a library_scan schedule that is off reads as
+// no timer, with no error. Turning the scan on and off again through the
+// settings switches the schedule and holds over a restart.
+func TestEngine_LibraryScanTurnedOff(t *testing.T) {
+	const key, periodic = "modules.books.scheduler.schedules.library_scan", "modules.books.scan.periodic_enabled"
+	f := newFake()
+	f.vals[key] = json.RawMessage(`{"enabled":false,"every":"24h","window":"nightly","order":19}`)
+	f.vals[periodic] = json.RawMessage(`false`)
+	// start is a restart: a new Engine over the same stored values.
+	start := func(enabled bool, interval int) *Engine {
+		t.Helper()
+		e, logs := loggedEngine(f)
+		if err := e.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if got := e.Snapshot().Scheduled.LibraryScan; got.Enabled != enabled || got.Interval != interval {
+			t.Fatalf("read %+v, want enabled %v, interval %d", got, enabled, interval)
+		}
+		if u := e.Unrepresentable(); len(u) != 0 {
+			t.Errorf("Unrepresentable = %v, want none", u)
+		}
+		if errs := logs.lines("ERROR"); len(errs) != 0 {
+			t.Errorf("errors logged: %v", errs)
+		}
+		return e
+	}
+	write := func(e *Engine, v string) {
+		t.Helper()
+		if _, err := e.Update(t.Context(), config.Actor{}, config.Update{Set: map[string]json.RawMessage{"scheduled.library_scan": json.RawMessage(v)}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stored := func(on bool, every string) {
+		t.Helper()
+		var s struct {
+			Enabled bool   `json:"enabled"`
+			Every   string `json:"every"`
+		}
+		if err := json.Unmarshal(f.vals[key], &s); err != nil {
+			t.Fatal(err)
+		}
+		if !s.Enabled || s.Every != every || string(f.vals[periodic]) != strconv.FormatBool(on) {
+			t.Fatalf("stored %s, periodic %s, want every %q and periodic %v", f.vals[key], f.vals[periodic], every, on)
+		}
+	}
+
+	e := start(false, 0)
+	write(e, `{"enabled":true,"interval":360,"on_startup":false}`)
+	stored(true, "6h")
+	e = start(true, 360)
+	write(e, `{"enabled":false,"interval":0,"on_startup":false}`)
+	stored(false, "")
+	start(false, 0)
 }
