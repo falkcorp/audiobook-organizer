@@ -670,7 +670,7 @@ func alikeBook(ctx context.Context, store scannerStore, q alikeQuery) (*titleMat
 		return q.except != nil && (m.id == q.except.ID ||
 			m.group != "" && q.except.VersionGroupID != nil && m.group == *q.except.VersionGroupID)
 	}
-	books, works := titles.withTitle(q.title), titles.withWorkName(q.names())
+	books, works := titles.withTitle(q.title), titles.withWorkName(longNames(q.names(), q.title, q.files[0]))
 	if len(q.files) == 1 && len(books)+len(works) == 0 {
 		return nil, nil
 	}
