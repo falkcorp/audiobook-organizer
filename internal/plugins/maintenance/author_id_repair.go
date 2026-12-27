@@ -78,6 +78,23 @@ type authorIDRepairParams struct {
 	// SkipDangling / SkipDuplicates run one phase alone.
 	SkipDangling   bool `json:"skip_dangling,omitempty"`
 	SkipDuplicates bool `json:"skip_duplicates,omitempty"`
+	// BookIDs limits phase (a) to these books, so a checked list can be applied
+	// without the rest of the plan. It needs skip_duplicates: merging author rows
+	// moves every book they credit. Present but empty is refused, never "all".
+	BookIDs []string `json:"book_ids,omitempty"`
+}
+
+// checkBookIDs refuses a book_ids list the run could not honor.
+func (p authorIDRepairParams) checkBookIDs() error {
+	switch {
+	case p.BookIDs == nil:
+		return nil
+	case len(p.BookIDs) == 0:
+		return fmt.Errorf("author-id-repair: book_ids is empty; leave it out to run on the whole library")
+	case p.SkipDangling || !p.SkipDuplicates:
+		return fmt.Errorf("author-id-repair: book_ids limits the missing-author phase only; set skip_duplicates and not skip_dangling")
+	}
+	return nil
 }
 
 // authorIDScalarChange is one phase-(a) repoint, planned or applied.
@@ -129,21 +146,24 @@ const (
 type authorIDRepairResult struct {
 	DryRun bool `json:"dry_run"`
 
-	BooksScanned        int                    `json:"books_scanned"`
-	NilScalarBooks      int                    `json:"nil_scalar_books_left_alone"`
-	DanglingBooks       int                    `json:"dangling_scalar_books"`
-	DanglingAuthorIDs   int                    `json:"distinct_dangling_author_ids"`
-	DanglingOutcomes    map[string]int         `json:"dangling_outcomes"`
-	UnknownAuthorID     int                    `json:"unknown_author_id"`
-	DanglingChanges     []authorIDScalarChange `json:"dangling_changes"`
-	DuplicateClusters   int                    `json:"duplicate_clusters"`
-	DuplicateRows       int                    `json:"duplicate_rows"`
-	ClusterSkips        map[string]int         `json:"cluster_skips"`
-	DuplicateOutcomes   map[string]int         `json:"duplicate_outcomes"`
-	DuplicateChanges    []authorIDMergeChange  `json:"duplicate_changes"`
-	UndoLedgerRows      int                    `json:"undo_ledger_rows"`
-	PhaseDanglingSkip   bool                   `json:"phase_dangling_skipped,omitempty"`
-	PhaseDuplicatesSkip bool                   `json:"phase_duplicates_skipped,omitempty"`
+	BooksScanned      int                    `json:"books_scanned"`
+	NilScalarBooks    int                    `json:"nil_scalar_books_left_alone"`
+	DanglingBooks     int                    `json:"dangling_scalar_books"`
+	DanglingAuthorIDs int                    `json:"distinct_dangling_author_ids"`
+	DanglingOutcomes  map[string]int         `json:"dangling_outcomes"`
+	UnknownAuthorID   int                    `json:"unknown_author_id"`
+	DanglingChanges   []authorIDScalarChange `json:"dangling_changes"`
+	// BookIDsUnaffected are the requested book_ids with nothing to repair, or
+	// with no such live book.
+	BookIDsUnaffected   []string              `json:"book_ids_unaffected,omitempty"`
+	DuplicateClusters   int                   `json:"duplicate_clusters"`
+	DuplicateRows       int                   `json:"duplicate_rows"`
+	ClusterSkips        map[string]int        `json:"cluster_skips"`
+	DuplicateOutcomes   map[string]int        `json:"duplicate_outcomes"`
+	DuplicateChanges    []authorIDMergeChange `json:"duplicate_changes"`
+	UndoLedgerRows      int                   `json:"undo_ledger_rows"`
+	PhaseDanglingSkip   bool                  `json:"phase_dangling_skipped,omitempty"`
+	PhaseDuplicatesSkip bool                  `json:"phase_duplicates_skipped,omitempty"`
 }
 
 // authorIDRepairHelp is the def's Description, which the native kind carries as
@@ -154,7 +174,7 @@ const authorIDRepairHelp = "Phase (a): a book whose main author or credit names 
 	"and one nothing names an author for goes to the 'Unknown Author' row (never cleared). User-locked authors, Doctor Who and Big Finish books, and books whose tags were never read are held. Phase (b): author rows sharing a normalized name are merged onto the id " +
 	"the name index resolves; each duplicate is deleted only after a re-read finds zero credits " +
 	"in both memdb and Pebble. Defaults to dry_run=true; pass dry_run=false to write. The op " +
-	"result lists every planned or applied change."
+	"result lists every planned or applied change. book_ids (with skip_duplicates) limits phase (a) to those books."
 
 // authorIDRepairKind is rule R3's kind for the def above.
 const authorIDRepairKind = tasks.Kind("books.maintenance.author-id-repair")
@@ -209,9 +229,14 @@ type authorIDRepairEnv struct {
 // authorIDRepairNativeParams are the native kind's params: HEAD's without
 // dry_run, which the run's mode carries (Live applies, Preview reports).
 type authorIDRepairNativeParams struct {
-	SampleLimit    int  `json:"sample_limit,omitempty"`
-	SkipDangling   bool `json:"skip_dangling,omitempty"`
-	SkipDuplicates bool `json:"skip_duplicates,omitempty"`
+	SampleLimit    int      `json:"sample_limit,omitempty"`
+	SkipDangling   bool     `json:"skip_dangling,omitempty"`
+	SkipDuplicates bool     `json:"skip_duplicates,omitempty"`
+	BookIDs        []string `json:"book_ids,omitempty"`
+}
+
+func (p authorIDRepairNativeParams) core() authorIDRepairParams {
+	return authorIDRepairParams{SampleLimit: p.SampleLimit, SkipDangling: p.SkipDangling, SkipDuplicates: p.SkipDuplicates, BookIDs: p.BookIDs}
 }
 
 // UnmarshalJSON refuses the keys the run's mode replaces (t6g1RefuseModeKeys).
@@ -270,9 +295,7 @@ func (p *Plugin) authorIDRepairNative(deps t6g1Deps, sched func(tasks.Kind) *tas
 			if deps.Stores.IDRepair != nil {
 				env.Store = deps.Stores.IDRepair
 			}
-			res, err := authorIDRepairCore(rc.Context(), authorIDRepairParams{
-				SampleLimit: np.SampleLimit, SkipDangling: np.SkipDangling, SkipDuplicates: np.SkipDuplicates,
-			}, env)
+			res, err := authorIDRepairCore(rc.Context(), np.core(), env)
 			if res == nil {
 				return authorIDRepairResult{}, err
 			}
@@ -286,6 +309,9 @@ func authorIDRepairCore(ctx context.Context, params authorIDRepairParams, env au
 	store := env.Store
 	if store == nil {
 		return nil, fmt.Errorf("database not initialized")
+	}
+	if err := params.checkBookIDs(); err != nil {
+		return nil, err
 	}
 	dryRun := !env.Live
 	sample := params.SampleLimit
@@ -333,7 +359,7 @@ func authorIDRepairCore(ctx context.Context, params authorIDRepairParams, env au
 	wrote := false
 
 	if !params.SkipDangling {
-		w, err := authorIDRepairDangling(ctx, env, opID, lists, lost, res)
+		w, err := authorIDRepairDangling(ctx, env, opID, params.BookIDs, lists, lost, res)
 		wrote = wrote || w
 		if err != nil {
 			return res, err
