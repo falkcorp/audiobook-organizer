@@ -428,20 +428,16 @@ func verdictByOwners(store scannerStore, book *Book, atPath *database.Book) (fil
 	}
 
 	// One owner. It is this same book only when every one of its PRESENT rows
-	// is among the scanned files: a row flagged Missing may be a file that has
-	// just reappeared, and one the scan did not emit at all is expected to be
-	// missing. Any present row outside the scanned set means the scanned files
-	// are a piece of a larger book.
+	// is among the scanned files; one flagged Missing whose file is gone is not
+	// expected there (flaggedGone). Any present row outside the scanned set
+	// means the scanned files are a piece of a larger book.
 	ownerID := owners[0]
 	rows, err := store.GetBookFiles(ownerID)
 	if err != nil {
 		return fileOwnershipVerdict{}, fmt.Errorf("book_files of owner %s: %w", ownerID, err)
 	}
 	for _, r := range rows {
-		if r.Missing {
-			continue
-		}
-		if _, ok := scanned[r.FilePath]; !ok {
+		if _, ok := scanned[r.FilePath]; !ok && !flaggedGone(r.Missing, r.FilePath) {
 			return fileOwnershipVerdict{skip: true, owners: owners,
 				reason: "the files are part of a larger book that owns other files too"}, nil
 		}

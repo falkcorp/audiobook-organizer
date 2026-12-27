@@ -25,6 +25,8 @@ type arrivalFile struct {
 	path, content string
 	length        int
 	gone          bool
+	// flagged sets the row's missing flag, whatever the disk says.
+	flagged bool
 }
 
 func sortCase(t *testing.T, own, arrived []arrivalFile) (add []string, held map[string]heldArrival) {
@@ -44,7 +46,7 @@ func sortCase(t *testing.T, own, arrived []arrivalFile) (add []string, held map[
 	}
 	for _, f := range own {
 		p := put(f)
-		r := database.BookFile{FilePath: p, FileSize: int64(len(f.content))}
+		r := database.BookFile{FilePath: p, FileSize: int64(len(f.content)), Missing: f.flagged}
 		if f.length > 0 {
 			require.NoError(t, r.SetMeasuredDuration(f.length))
 		}
@@ -111,6 +113,13 @@ func TestSortArrivals(t *testing.T) {
 			own:     []arrivalFile{{path: "Hush/Hush 2.m4b", content: "a", length: 9 * hour}},
 			arrived: []arrivalFile{{path: "Hush/Hush 2 - Jeph Loeb.m4b", content: "aa", length: 9 * hour}},
 			unsure:  []string{"Hush/Hush 2 - Jeph Loeb.m4b"}},
+		{name: "beside a file whose row is wrongly flagged missing",
+			own:     []arrivalFile{{path: "Hush/Hush.m4b", content: "a", length: 9*hour + 8, flagged: true}},
+			arrived: []arrivalFile{{path: "Hush/Hush - Jeph Loeb.m4b", content: "aa", length: 9 * hour}},
+			unsure:  []string{"Hush/Hush - Jeph Loeb.m4b"}},
+		{name: "beside a row flagged missing whose file is gone",
+			own:     []arrivalFile{{path: "Hush/Hush.m4b", content: "a", length: 9 * hour, flagged: true, gone: true}},
+			arrived: []arrivalFile{{path: "Hush/Hush - Jeph Loeb.m4b", content: "aa", length: 9 * hour}}},
 		{name: "a short file as long as the only file says nothing",
 			own:     []arrivalFile{{path: "Hush/Opening.mp3", content: "a", length: 60}},
 			arrived: []arrivalFile{{path: "Hush/Credits.mp3", content: "aa", length: 60}}},
