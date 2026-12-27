@@ -1237,6 +1237,7 @@ func TestSaveBookToDatabaseExistingBook(t *testing.T) {
 	SetStore(store)
 	t.Cleanup(func() { database.SetGlobalStore(origStore); SetStore(nil) })
 
+	store.EXPECT().GetBookFiles(mock.Anything).Return([]database.BookFile{{ID: "bf-1"}}, nil).Maybe()
 	tmp := t.TempDir()
 	fpath := filepath.Join(tmp, "test.m4b")
 	require.NoError(t, os.WriteFile(fpath, []byte("audio data"), 0o644))
@@ -1870,4 +1871,5 @@ func expectNoFileOwners(store *dbmocks.MockStore) {
 	store.EXPECT().BookFilesAtPath(mock.Anything).Return(nil, nil).Maybe()
 	store.EXPECT().BookFilesWithHash(mock.Anything).Return(nil, nil).Maybe()
 	store.EXPECT().GetAllBooksCore(mock.Anything, mock.Anything).Return(nil, nil).Maybe() // titles of listed books
+	store.EXPECT().GetAllAuthors().Return(nil, nil).Maybe()                               // and their authors
 }

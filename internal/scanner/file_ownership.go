@@ -835,6 +835,10 @@ type LeftAlone struct {
 	// AlikeBooks only look like a listed one. All but the first can be missed by
 	// someone.
 	CopyBooks, HiddenBooks, TrashedBooks, AlikeBooks int
+	// LoosePieces are files not imported as a book each: they read as pieces of
+	// one. StubBooks are entries with one file or none not filled up, since the
+	// library lists the book whole elsewhere.
+	LoosePieces, StubBooks int
 	// NewHeld are files without any row that the scan read as one book with
 	// such files. ChangedHeld are those of Files that no longer fit their row.
 	// Neither is imported, and either can be new audio.
@@ -849,7 +853,9 @@ func (t LeftAlone) Any() bool {
 	return t.Files+t.Repeats+t.Lookalikes+t.Copies+t.books() > 0
 }
 
-func (t LeftAlone) books() int { return t.CopyBooks + t.HiddenBooks + t.TrashedBooks + t.AlikeBooks }
+func (t LeftAlone) books() int {
+	return t.CopyBooks + t.HiddenBooks + t.TrashedBooks + t.AlikeBooks + t.LoosePieces + t.StubBooks
+}
 
 // LeftAlone is the tally so far.
 func (c *OwnershipSkips) LeftAlone() LeftAlone {
@@ -896,7 +902,8 @@ func (c *OwnershipSkips) RecordHeld(scanLog logger.Logger, e *ownershipSkip) {
 func (c *OwnershipSkips) recordHeldBook(scanLog logger.Logger, e *ownershipSkip) {
 	c.mu.Lock()
 	n := map[bookHold]*int{holdCopy: &c.left.CopyBooks, holdHidden: &c.left.HiddenBooks,
-		holdTrashed: &c.left.TrashedBooks, holdAlike: &c.left.AlikeBooks}[e.hold]
+		holdTrashed: &c.left.TrashedBooks, holdAlike: &c.left.AlikeBooks,
+		holdPieces: &c.left.LoosePieces, holdStub: &c.left.StubBooks}[e.hold]
 	*n++
 	listed := *n <= MaxFileFailureSamples
 	if e.hold != holdCopy && len(c.left.Held) < MaxFileFailureSamples {
@@ -991,10 +998,11 @@ func (c *OwnershipSkips) ReportSummary(scanLog logger.Logger) {
 			level = slog.LevelWarn
 		}
 		logger.LogWithAttrs(scanLog, level,
-			fmt.Sprintf("scan summary: %d new book(s) not imported, they are copies of listed books; %d whose audio only a hidden book has; %d whose audio only a trashed book has; %d that look like a listed book. An import by hand adds the last three kinds",
-				held.CopyBooks, held.HiddenBooks, held.TrashedBooks, held.AlikeBooks),
+			fmt.Sprintf("scan summary: %d new book(s) not imported, they are copies of listed books; %d whose audio only a hidden book has; %d whose audio only a trashed book has; %d that look like a listed book; %d loose file(s) that look like pieces of one book; %d entries with one file or none not filled up, the book is listed whole elsewhere. An import by hand adds all but the first kind",
+				held.CopyBooks, held.HiddenBooks, held.TrashedBooks, held.AlikeBooks, held.LoosePieces, held.StubBooks),
 			slog.Int("books_copy", held.CopyBooks), slog.Int("books_only_hidden", held.HiddenBooks),
-			slog.Int("books_only_trashed", held.TrashedBooks), slog.Int("books_lookalike", held.AlikeBooks))
+			slog.Int("books_only_trashed", held.TrashedBooks), slog.Int("books_lookalike", held.AlikeBooks),
+			slog.Int("files_loose_pieces", held.LoosePieces), slog.Int("books_stub", held.StubBooks))
 	}
 	if repeats+alike+copies > 0 {
 		level := slog.LevelInfo

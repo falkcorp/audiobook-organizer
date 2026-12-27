@@ -35,6 +35,10 @@ const (
 	// holdAlike: the title and length of a listed book, or most of its files.
 	// It may be another recording.
 	holdAlike
+	// holdPieces: loose files that read as pieces of one book.
+	holdPieces
+	// holdStub: they would complete an entry that repeats a listed book.
+	holdStub
 )
 
 // knownCopy is judgeNewBook's answer for a book the scan should not import.
@@ -241,6 +245,7 @@ type titleMatch struct {
 	seconds  int
 	authorID *int
 	narrator string
+	group    string // version group
 	same     string // what it has in common with the scanned files, for the log
 }
 
@@ -259,6 +264,11 @@ type listedTitles struct {
 	// read of them.
 	unhashed map[int64][]storedFile
 	hashes   map[string]string
+	// works holds the same books, and hidden versions of listed ones, by the
+	// names of workNames. claims and claimedHash are the new books of this run.
+	works       map[string][]titleMatch
+	claims      map[string][]*newClaim
+	claimedHash map[string]*newClaim
 
 	// byHash holds every live row by its hashes. It is built only when the
 	// store's own index cannot answer.
@@ -302,7 +312,7 @@ func (t *listedTitles) load(store any) error {
 	t.once.Do(func() {
 		t.mu.Lock()
 		defer t.mu.Unlock()
-		t.books = map[string][]titleMatch{}
+		t.books, t.works = map[string][]titleMatch{}, map[string][]titleMatch{}
 		lister, ok := database.AsCapability[coreBookLister](store)
 		if !ok {
 			return // no title check; contents are still compared
@@ -312,13 +322,42 @@ func (t *listedTitles) load(store any) error {
 			t.err = fmt.Errorf("list books: %w", err)
 			return
 		}
+		names := map[int]string{}
+		if as, ok := database.AsCapability[authorLister](store); ok {
+			authors, err := as.GetAllAuthors()
+			if err != nil {
+				t.err = fmt.Errorf("list authors: %w", err)
+				return
+			}
+			for _, a := range authors {
+				names[a.ID] = a.Name
+			}
+		}
+		listedGroup := map[string]bool{}
+		for i := range all {
+			if b := all[i].ToBook(); b.VersionGroupID != nil && database.InLibraryDefaultView(&b) && !database.IsInTrash(&b) {
+				listedGroup[*b.VersionGroupID] = true
+			}
+		}
 		for i := range all {
 			b := all[i].ToBook()
 			t.addLocked(&b)
+			listed := database.InLibraryDefaultView(&b) || b.VersionGroupID != nil && *b.VersionGroupID != "" && listedGroup[*b.VersionGroupID]
+			if listed && !database.IsInTrash(&b) {
+				author := ""
+				if b.AuthorID != nil {
+					author = names[*b.AuthorID]
+				}
+				t.addWorkLocked(&b, author)
+			}
 		}
 		t.err = t.loadFilesLocked(store, all)
 	})
 	return t.err
+}
+
+type authorLister interface {
+	GetAllAuthors() ([]database.Author, error)
 }
 
 // bookFileVisitor is the read of every live file row, without copying them.
@@ -335,6 +374,9 @@ func (t *listedTitles) loadFilesLocked(store any, all []database.BookCore) error
 	for i := range all {
 		if b := all[i].ToBook(); database.InLibraryDefaultView(&b) && !database.IsInTrash(&b) {
 			listed[b.ID] = titleMatch{id: b.ID}
+			if b.VersionGroupID != nil {
+				listed[b.ID] = titleMatch{id: b.ID, group: *b.VersionGroupID}
+			}
 		}
 	}
 	t.unhashed, t.hashes, t.cuts = map[int64][]storedFile{}, map[string]string{}, map[int][]bookCut{}
@@ -414,7 +456,8 @@ func tellingLengths(sorted []int) bool {
 
 // withLengths returns the listed book cut into files of the same lengths, each
 // within a second, or nil.
-func (t *listedTitles) withLengths(lengths []int) *titleMatch {
+// Books skip reports are passed over.
+func (t *listedTitles) withLengths(lengths []int, skip func(*titleMatch) bool) *titleMatch {
 	l := slices.Sorted(slices.Values(lengths))
 	if !tellingLengths(l) {
 		return nil
@@ -422,7 +465,7 @@ func (t *listedTitles) withLengths(lengths []int) *titleMatch {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for _, c := range t.cuts[len(l)] {
-		if slices.EqualFunc(l, c.lengths, func(a, b int) bool { return max(a-b, b-a) <= 1 }) {
+		if !skip(&c.book) && slices.EqualFunc(l, c.lengths, func(a, b int) bool { return max(a-b, b-a) <= 1 }) {
 			m := c.book
 			m.same = fmt.Sprintf("%d files of the same lengths as", len(l))
 			return &m
@@ -473,6 +516,9 @@ func (t *listedTitles) addLocked(b *database.Book) {
 		return
 	}
 	m := titleMatch{id: b.ID, path: b.FilePath, seconds: *b.Duration, authorID: b.AuthorID}
+	if b.VersionGroupID != nil {
+		m.group = *b.VersionGroupID
+	}
 	if b.Narrator != nil {
 		m.narrator = *b.Narrator
 	}
@@ -480,11 +526,14 @@ func (t *listedTitles) addLocked(b *database.Book) {
 }
 
 // add makes a book this run created known to the files that follow.
-func (t *listedTitles) add(b *database.Book) {
+func (t *listedTitles) add(b *database.Book, author string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.books != nil && b != nil && b.ID != "" {
 		t.addLocked(b)
+		if database.InLibraryDefaultView(b) && !database.IsInTrash(b) {
+			t.addWorkLocked(b, author)
+		}
 	}
 }
 
@@ -573,6 +622,113 @@ func namesMayAgree(a, b string) bool {
 	return slices.ContainsFunc(x, func(w string) bool { return slices.Contains(y, w) })
 }
 
+// alikeQuery is what alikeBook compares: the files of one book and what the
+// scan or its entry says of it. seconds is the length of a single file, 0 when
+// it is still to be read. except is the entry the files are for, if any.
+type alikeQuery struct {
+	files                   []string
+	title, author, narrator string
+	seconds                 int
+	except                  *database.Book
+}
+
+func (q *alikeQuery) names() []string {
+	path := q.files[0]
+	if len(q.files) > 1 {
+		path = filepath.Dir(path) // a part's own name names no work
+	}
+	return workNames(q.title, path, q.author)
+}
+
+// total is the length of all files, and of each; 0 when one cannot be read.
+func (q *alikeQuery) total() (seconds int, lengths []int) {
+	probe := diskArrivalProbe(nil)
+	if len(q.files) == 1 {
+		if q.seconds <= 0 {
+			q.seconds = probe.length(q.files[0])
+		}
+		return q.seconds, []int{q.seconds}
+	}
+	for _, f := range q.files {
+		l := probe.length(f)
+		if l <= 0 {
+			return 0, nil
+		}
+		seconds, lengths = seconds+l, append(lengths, l)
+	}
+	return seconds, lengths
+}
+
+// alikeBook returns the listed book q's files look like: by the lengths of its
+// parts, by title and length, or by one of its names and about its length.
+func alikeBook(ctx context.Context, store scannerStore, q alikeQuery) (*titleMatch, error) {
+	titles := listedTitlesFrom(ctx)
+	if err := titles.load(store); err != nil {
+		return nil, err
+	}
+	skip := func(m *titleMatch) bool {
+		return q.except != nil && (m.id == q.except.ID ||
+			m.group != "" && q.except.VersionGroupID != nil && m.group == *q.except.VersionGroupID)
+	}
+	books, works := titles.withTitle(q.title), titles.withWorkName(q.names())
+	if len(q.files) == 1 && len(books)+len(works) == 0 {
+		return nil, nil
+	}
+	seconds, lengths := q.total()
+	if seconds <= 0 {
+		return nil, nil
+	}
+	slack := alikeSlack(seconds)
+	if len(q.files) > 1 {
+		if m := titles.withLengths(lengths, skip); m != nil {
+			if gone, err := pathGone(m.path); err != nil {
+				return nil, fmt.Errorf("file of book %s: %w", m.id, err)
+			} else if !gone {
+				return m, nil
+			}
+		}
+		slack += len(q.files) // each length is rounded
+	}
+	authorName := func(id int) (string, error) {
+		a, err := store.GetAuthorByID(id)
+		if err != nil || a == nil {
+			return "", err
+		}
+		return a.Name, nil
+	}
+	m, err := findAlike(slices.DeleteFunc(books, func(m titleMatch) bool { return skip(&m) }), q.files[0], q.author, q.narrator, seconds, slack, authorName)
+	if m != nil || err != nil {
+		return m, err
+	}
+	m, err = findAlike(slices.DeleteFunc(works, func(m titleMatch) bool { return skip(&m) }), q.files[0], q.author, q.narrator, seconds, max(slack, workSlack(seconds)), authorName)
+	if m != nil {
+		m.same = "a name and about the length of"
+	}
+	return m, err
+}
+
+// heldAsPieces is the answer for a file that reads as a piece of a book the
+// grouping could not put together.
+func heldAsPieces(book *Book) *knownCopy {
+	g := book.looseIn
+	if g == nil || !g.arePieces(diskArrivalProbe(nil).length) {
+		return nil
+	}
+	return &knownCopy{hold: holdPieces,
+		reason: fmt.Sprintf("looks like one of %d pieces of one book in %s; import the folder by hand as one book", len(g.files), filepath.Dir(book.FilePath))}
+}
+
+// heldForClaim notes the new book for the rest of the run, or is the answer
+// when the same book is already on its way in from another place.
+func heldForClaim(ctx context.Context, q alikeQuery, hashes []string) *knownCopy {
+	seconds, _ := q.total()
+	first := listedTitlesFrom(ctx).claim(newClaim{path: q.files[0], author: q.author, narrator: q.narrator, seconds: seconds, hashes: hashes}, q.names())
+	if first == nil {
+		return nil
+	}
+	return &knownCopy{hold: holdAlike, reason: fmt.Sprintf("the same book as %s, which this scan imports; import it by hand if it is another recording", first.path)}
+}
+
 // holdKnownCopy is judgeNewBook for the save: nil when the book is imported.
 func holdKnownCopy(ctx context.Context, store scannerStore, book *Book, found *scanExisting, fileHash *string) (*ownershipSkip, error) {
 	files, err := scannedFilesOf(book)
@@ -597,52 +753,24 @@ func holdKnownCopy(ctx context.Context, store scannerStore, book *Book, found *s
 			book.SegmentHashes[f] = hashes[i] // the row writer uses it
 		}
 	}
+	q := alikeQuery{files: files, title: book.Title, author: book.Author, narrator: book.Narrator, seconds: book.Duration}
+	if q.seconds <= 0 && book.fileMediaInfo != nil {
+		q.seconds = book.fileMediaInfo.Duration
+	}
 	alike := func() (*titleMatch, error) {
 		if len(book.copyPaths) > 0 {
 			return nil, nil // split from its chapters on purpose, as a version
 		}
-		titles := listedTitlesFrom(ctx)
-		if err := titles.load(store); err != nil {
-			return nil, err
-		}
-		probe, books := diskArrivalProbe(nil), titles.withTitle(book.Title)
-		seconds, slack := 0, 0
-		if len(files) == 1 {
-			if seconds = book.Duration; seconds <= 0 && book.fileMediaInfo != nil {
-				seconds = book.fileMediaInfo.Duration
-			}
-			if len(books) > 0 && seconds <= 0 {
-				seconds = probe.length(files[0])
-			}
-		} else {
-			lengths := make([]int, len(files))
-			for i, f := range files {
-				if lengths[i] = probe.length(f); lengths[i] <= 0 {
-					return nil, nil // the total is unknown
-				}
-				seconds += lengths[i]
-			}
-			if m := titles.withLengths(lengths); m != nil {
-				if gone, err := pathGone(m.path); err != nil {
-					return nil, fmt.Errorf("file of book %s: %w", m.id, err)
-				} else if !gone {
-					return m, nil
-				}
-			}
-			slack = len(files) // each length is rounded
-		}
-		slack += alikeSlack(seconds)
-		return findAlike(books, files[0], book.Author, book.Narrator, seconds, slack, func(id int) (string, error) {
-			a, aerr := store.GetAuthorByID(id)
-			if aerr != nil || a == nil {
-				return "", aerr
-			}
-			return a.Name, nil
-		})
+		return alikeBook(ctx, store, q)
 	}
 	k, has, err := judgeNewBook(files, hashes, storeContentOwners(store, listedTitlesFrom(ctx), found.byHash), alike)
 	if err != nil {
 		return nil, fmt.Errorf("skipping import of %s: whether the library has it is undeterminable: %w", book.FilePath, err)
+	}
+	if k == nil && !personalImport(ctx) {
+		if k = heldAsPieces(book); k == nil && len(book.copyPaths) == 0 {
+			k = heldForClaim(ctx, q, hashes)
+		}
 	}
 	if k == nil || personalImport(ctx) && k.hold != holdCopy {
 		// Imported, but shown to nobody the owners of its content are hidden from.
