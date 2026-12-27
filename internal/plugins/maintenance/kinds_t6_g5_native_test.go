@@ -22,7 +22,9 @@ import (
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
@@ -770,6 +772,50 @@ func TestT6G5Native_RepairLibraryState(t *testing.T) {
 	assert.Equal(t, libStateOrganized, *got.LibraryState)
 	keys, _ := r.holds.snapshot()
 	assert.Empty(t, keys, "the repair takes no scan stand-down")
+}
+
+// Issue #5727: a book restored from the trash as "imported" keeps the redirect of
+// the merge that trashed it. When this repair lists the book, the redirect goes,
+// from both shells.
+func TestT6G5_RepairLibraryStateReleasesTheMergeRedirect(t *testing.T) {
+	for name, run := range map[string]func(t *testing.T, s *database.PebbleStore, root string){
+		"native": func(t *testing.T, s *database.PebbleStore, root string) {
+			r, d := t6g5RunNativeDiff(t, s, New(fakeDeps{store: s, root: root}), tasks.ModeLive, "maintenance.repair-library-state", "", "")
+			require.NoError(t, r.err)
+			r.requireStoreWritesWithin(t, d, string(ops.ResBooks), string(ops.ResSyncIdentity))
+		},
+		"head": func(t *testing.T, s *database.PebbleStore, root string) {
+			p := New(fakeDeps{store: s, root: root})
+			require.NoError(t, p.repairLibraryStateDef().Run(context.Background(), []byte(`{"dry_run":false}`), &resultReporter{}))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, root := newRepairPebble(t), t.TempDir()
+			prev := libroot.Dir()
+			config.SetForTest(func(*config.Config) { libroot.SetDirForTest(root) })
+			t.Cleanup(func() { config.SetForTest(func(*config.Config) { libroot.SetDirForTest(prev) }) })
+			const restored, survivor = "01BATMAN00000000000000LS03", "01BATMAN00000000000000LS04"
+			imported, organized, hash := libStateImported, libStateOrganized, "deadbeef"
+			path := filepath.Join(root, "Bruce Wayne", "Arkham City", "01.mp3")
+			_, err := s.CreateBook(&database.Book{ID: restored, Title: "Arkham City", FilePath: path, LibraryState: &imported, OrganizedFileHash: &hash})
+			require.NoError(t, err)
+			require.NoError(t, s.CreateBookFile(&database.BookFile{ID: "01ROWLS0000000000000000003", BookID: restored, FilePath: path}))
+			_, err = s.CreateBook(&database.Book{ID: survivor, Title: "Arkham City", FilePath: filepath.Join(root, "Bruce Wayne", "AC", "01.mp3"), LibraryState: &organized})
+			require.NoError(t, err)
+			syncID, err := s.MintOrGetSyncID(restored)
+			require.NoError(t, err)
+			require.NoError(t, s.RecordSyncMerge(restored, survivor))
+
+			run(t, s, root)
+
+			got, err := s.GetBookByID(restored)
+			require.NoError(t, err)
+			require.Equal(t, libStateOrganized, *got.LibraryState)
+			item, err := s.ResolveSyncItem(syncID)
+			require.NoError(t, err)
+			require.Equal(t, restored, item.CurrentBookID, "the listed book opens as itself")
+		})
+	}
 }
 
 // A native run of a kind that holds the scan refuses with no key configured

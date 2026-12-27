@@ -246,6 +246,14 @@ func TestBackfillSyncIDs_ClearsStaleRedirectOfListedBook(t *testing.T) {
 			require.NoError(t, store.RecordSyncMerge(id, winner))
 		}
 	}
+	// The last one's redirect leads nowhere, so its item answers 404 (issue #5727).
+	broken := stale[len(stale)-1]
+	brokenSync, _, err := store.GetSyncIDForBook(broken)
+	require.NoError(t, err)
+	require.NoError(t, store.SetRaw("sync_item:"+brokenSync,
+		[]byte(`{"sync_id":"`+brokenSync+`","current_book_id":"`+broken+`","redirect_to":"gone"}`)))
+	_, err = store.ResolveSyncItem(brokenSync)
+	require.ErrorIs(t, err, database.ErrSyncRedirectChainBroken)
 	resolves := func(id string) string {
 		syncID, _, err := store.GetSyncIDForBook(id)
 		require.NoError(t, err)
@@ -257,7 +265,7 @@ func TestBackfillSyncIDs_ClearsStaleRedirectOfListedBook(t *testing.T) {
 	require.NoError(t, err)
 
 	require.NoError(t, job.Run(t.Context(), store, &noopReporter{}, true))
-	for _, id := range stale {
+	for _, id := range stale[:len(stale)-1] {
 		require.Equal(t, winner, resolves(id), "a preview changes nothing")
 	}
 

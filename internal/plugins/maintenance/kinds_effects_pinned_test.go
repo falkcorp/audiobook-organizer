@@ -114,7 +114,7 @@ var t6KindEffectsPinned = map[tasks.Kind]t6EffectsPin{
 	"books.maintenance.recover-missing-files":              {writes: "book_files books files indexes metadata_cache", reads: "", deletes: ""},
 	"books.maintenance.regroup-shattered-ai":               {writes: "review_items", reads: "", deletes: ""},
 	"books.maintenance.relink-unlinked-books":              {writes: "book_files books indexes metadata_cache", reads: "", deletes: ""},
-	"books.maintenance.repair-library-state":               {writes: "books indexes metadata_cache", reads: "", deletes: ""},
+	"books.maintenance.repair-library-state":               {writes: "books indexes metadata_cache sync_identity user_state", reads: "", deletes: ""},
 	"books.maintenance.repair-merged-user-state":           {writes: "books indexes metadata_cache sync_identity user_state", reads: "", deletes: ""},
 	"books.maintenance.repair-transcribe-status":           {writes: "books indexes metadata_cache", reads: "", deletes: ""},
 	"books.maintenance.reparse-file-intros":                {writes: "book_files", reads: "", deletes: ""},
