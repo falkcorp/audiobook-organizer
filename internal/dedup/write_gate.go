@@ -130,8 +130,8 @@ func gatedValue[T any](ctx context.Context, method string, subject WriteSubject,
 	return out, err
 }
 
-// Subject helpers: the resource family names match pkg/ops (ResEmbeddings,
-// ResBooks, ResOperations) so the books gate can build its refs from them.
+// Subject helpers: the resource family names match bookres (Embeddings,
+// Books, Operations) so the books gate can build its refs from them.
 func embSubject(id string) WriteSubject  { return WriteSubject{Kind: "embeddings", ID: id} }
 func bookSubject(id string) WriteSubject { return WriteSubject{Kind: "books", ID: id} }
 func opSubject(id string) WriteSubject   { return WriteSubject{Kind: "operations", ID: id} }

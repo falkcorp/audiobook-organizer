@@ -21,13 +21,13 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/applygate"
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -491,34 +491,34 @@ type itunesCloneEnv struct {
 // three false, a live run must name exactly one. dry_run and dryRun, which
 // would carry the mode, are refused like every writing kind's.
 func (p *Plugin) itunesCloneIntoLibraryKind(deps t6g5Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
-	eff := tasks.Writes(tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResBookFiles)),
-		tasks.Res("books", string(ops.ResAuthors)), tasks.Res("books", string(ops.ResUserState)),
+	eff := tasks.Writes(tasks.Res("books", string(bookres.Books)), tasks.Res("books", string(bookres.BookFiles)),
+		tasks.Res("books", string(bookres.Authors)), tasks.Res("books", string(bookres.UserState)),
 		// sync_identity: the clone's copy takes over the source's sync id
 		// (merge.FollowVersionHandover, through CreateOrganizedVersion) and a rollback's
 		// carry moves it back (CarryStateBeforeHardDelete, CarryStateBetweenLiveBooks:
 		// MintOrGetSyncID, RecordSyncMerge); sync_item: / sync_file: / sync_alias_use rows.
-		tasks.Res("books", string(ops.ResSyncIdentity)),
+		tasks.Res("books", string(bookres.SyncIdentity)),
 		// files: a live apply reflinks audio into the library tree (CloneBookIntoLibrary,
 		// Reflink) and rollback removes those files, so a clone must not run beside
 		// another bytes-on-disk writer such as the empty-folder sweep.
-		tasks.Res("books", string(ops.ResFiles)),
+		tasks.Res("books", string(bookres.Files)),
 		// operations: CloneBookIntoLibrary reaches organizer.CreateOrganizedVersion,
 		// which journals every apply (RecordOperationChange, RecordPathChange) under
 		// the run's op ID, so a clone must not run beside another undo-journal writer.
-		tasks.Res("books", string(ops.ResOperations)),
+		tasks.Res("books", string(bookres.Operations)),
 		// fingerprint_index (DeleteBookFilesByIDs drops the file's fingerprint
 		// windows), field_states, embeddings and metadata_cache (DeleteBook removes
 		// them with the book row; ModifyBook stamps the cache stale): the rollback
 		// and repair paths call both. Traced per method in the seams note.
-		tasks.Res("books", string(ops.ResFingerprintIndex)), tasks.Res("books", string(ops.ResFieldStates)),
-		tasks.Res("books", string(ops.ResEmbeddings)), tasks.Res("books", string(ops.ResMetadataCache)),
+		tasks.Res("books", string(bookres.FingerprintIndex)), tasks.Res("books", string(bookres.FieldStates)),
+		tasks.Res("books", string(bookres.Embeddings)), tasks.Res("books", string(bookres.MetadataCache)),
 		// indexes: CreateBook (the clone's copy) and DeleteBook stage the ident: rows,
 		// the identification driver's derived state; `indexes` owns that family
 		// (kinds_resources.go).
-		tasks.Res("books", string(ops.ResIndexes))).
+		tasks.Res("books", string(bookres.Indexes))).
 		// PerItem(books): a writing run holds each group's books
 		// (icRunner.holdGroup) for the whole group.
-		PerItem(tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes)))
+		PerItem(tasks.Res("books", string(bookres.Books)), tasks.Res("books", string(bookres.MetadataCache)), tasks.Res("books", string(bookres.Indexes)))
 	c := t6g5Common(itunesCloneIntoLibraryKind, sched, tasks.Common{
 		Title: "Clone iTunes-only books into the library",
 		Help: "Finds groups and ungrouped books with active iTunes files but no library file on disk. " +

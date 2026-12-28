@@ -11,7 +11,7 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/stretchr/testify/require"
 
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 )
 
 // The book-keyed row resources. Every row of metadata_cache (a book's
@@ -37,16 +37,16 @@ import (
 // maxWholeKindBookKeyedWriters is, per book-keyed resource, how many
 // registered kinds may write it for their whole run. Lower a cap when a kind
 // is converted to PerItem; raising one needs the owner's OK.
-var maxWholeKindBookKeyedWriters = map[ops.Resource]int{
+var maxWholeKindBookKeyedWriters = map[bookres.Resource]int{
 	// acoustid.reset-all, maintenance.purge-empty-authors, operations.revert
 	// (WholeKind); metafetch.asin-backfill, metafetch.asin-backfill-books;
 	// metafetch.pcache-sweep (a batched delete across many books' pointer
 	// rows). scheduler.metadata-upgrade left 2026-12-22: its search runs under
 	// the book's lock.
-	ops.ResMetadataCache: 6,
+	bookres.MetadataCache: 6,
 	// acoustid.reset-all, maintenance.ident-index-rebuild,
 	// maintenance.purge-empty-authors, operations.revert (WholeKind).
-	ops.ResIndexes: 4,
+	bookres.Indexes: 4,
 }
 
 func TestBookKeyedRowsGuard_PerBookIsTheDefault(t *testing.T) {
@@ -136,9 +136,9 @@ func TestBookKeyedRowsGuard_CandidateFetchBesideMaintenance(t *testing.T) {
 // excludes a per-book writer (and is excluded by it): the import's files,
 // authors and series are held for its whole run.
 var importStillTakesTurns = map[tasks.Kind][]entity.Ref{
-	"books.maintenance.movement-atom-cleanup": {tasks.Res("books", string(ops.ResBookFiles)), tasks.Res("books", string(ops.ResFiles))},
-	"books.scheduler.metadata-upgrade": {tasks.Res("books", string(ops.ResBookFiles)), tasks.Res("books", string(ops.ResAuthors)),
-		tasks.Res("books", string(ops.ResSeries))},
+	"books.maintenance.movement-atom-cleanup": {tasks.Res("books", string(bookres.BookFiles)), tasks.Res("books", string(bookres.Files))},
+	"books.scheduler.metadata-upgrade": {tasks.Res("books", string(bookres.BookFiles)), tasks.Res("books", string(bookres.Authors)),
+		tasks.Res("books", string(bookres.Series))},
 }
 
 // TestBookKeyedRowsGuard_ScanBesidePerBookCacheWriters: a scan batch
@@ -161,14 +161,14 @@ func TestBookKeyedRowsGuard_ScanBesidePerBookCacheWriters(t *testing.T) {
 		}
 		return tasks.CommonOf(d).Effects
 	}
-	rows := []entity.Ref{tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes))}
+	rows := []entity.Ref{tasks.Res("books", string(bookres.MetadataCache)), tasks.Res("books", string(bookres.Indexes))}
 	require.NotNil(t, tasks.CommonOf(kinds["books.library.scan-process"]).Subjects, "scan-process no longer narrows with Subjects: update this test")
 	// A concrete batch's Subjects (internal/server processSubjects, pinned by
 	// TestScanProcessSubjects): its folders, the books already in them, and
 	// the keyed rows kind-wide.
 	batch := func(book string) []entity.Ref {
-		return append([]entity.Ref{tasks.ResID("books", string(ops.ResScanPending), "folder-"+book),
-			tasks.ResID("books", string(ops.ResBooks), book)}, rows...)
+		return append([]entity.Ref{tasks.ResID("books", string(bookres.ScanPending), "folder-"+book),
+			tasks.ResID("books", string(bookres.Books), book)}, rows...)
 	}
 	scans := map[tasks.Kind][]entity.Ref{
 		"books.library.scan-process": batch("owner"),
@@ -176,7 +176,7 @@ func TestBookKeyedRowsGuard_ScanBesidePerBookCacheWriters(t *testing.T) {
 	}
 	for scan, sw := range scans {
 		sp := effects(scan).PerItemSet()
-		for _, r := range append(slices.Clone(rows), tasks.Res("books", string(ops.ResBooks))) {
+		for _, r := range append(slices.Clone(rows), tasks.Res("books", string(bookres.Books))) {
 			require.Contains(t, effects(scan).PerItemSet(), r, "%s does not declare %v per item", scan, r)
 		}
 		for _, row := range rows {

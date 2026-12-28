@@ -18,11 +18,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/serverdecode"
 	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -67,10 +67,10 @@ type t6g4LiveCase struct {
 	headParams string
 	params     string
 	// want is the set of resources the run's writer calls must record, exactly.
-	want []ops.Resource
+	want []bookres.Resource
 	// unrecorded are declared resources the run writes outside the writer (a file
 	// on disk), so no writer call can record them.
-	unrecorded []ops.Resource
+	unrecorded []bookres.Resource
 	// widths, when set, is the distinct worker counts the native run's loops
 	// declare (the value each loop hands the host's CapWorkers), exactly: the
 	// parallelism the run actually used, not a number in a table.
@@ -427,7 +427,7 @@ func init() {
 		// the writer methods the run records; the table owns what each writes
 		want: t6RowsOf("CarryOverFingerprintWindows", "CreateOperationChange", "DeleteBookFilesByIDs", "RepointSyncFile"),
 		// the decisions TSVs under the library root
-		unrecorded: []ops.Resource{ops.ResFiles},
+		unrecorded: []bookres.Resource{bookres.Files},
 		seed: func(t *testing.T) *t6g4LiveEnv {
 			s := t6g4MemStore(t)
 			for _, id := range seedDupBooks(t, s, 2, 3) {
@@ -558,7 +558,7 @@ func init() {
 	// file (a write outside the writer, declared as files) and advances the cursor
 	// (a writer call, recorded as file_provenance).
 	t6g4LiveCases = append(t6g4LiveCases, t6g4LiveCase{
-		kind: fileProvenanceExportKind, want: t6RowsOf("SetFileProvExportCursor"), unrecorded: []ops.Resource{ops.ResFiles},
+		kind: fileProvenanceExportKind, want: t6RowsOf("SetFileProvExportCursor"), unrecorded: []bookres.Resource{bookres.Files},
 		seed: func(t *testing.T) *t6g4LiveEnv {
 			p, store, out := newExportFixture(t)
 			seedEvents(t, store, 3)
@@ -648,7 +648,7 @@ func init() {
 		// SetBookFileHash writes the row and notifies the aggregate recompute
 		want: t6RowsOf("SetBookFileHash"),
 		// the clips and hardlinks under the library root
-		unrecorded: []ops.Resource{ops.ResFiles},
+		unrecorded: []bookres.Resource{bookres.Files},
 		seed: func(t *testing.T) *t6g4LiveEnv {
 			t.Setenv(serverdecode.EnvVar, "true")
 			t6g4FFmpegShim(t)
@@ -695,7 +695,7 @@ func init() {
 		widths: func() []int { return []int{introTranscribePageConc} },
 		// the clips cut into the clip cache are written outside the writer
 		want:       t6RowsOf("ClearIntroTimeouts", "ModifyBook", "OpenWhisperJournal"),
-		unrecorded: []ops.Resource{ops.ResFiles},
+		unrecorded: []bookres.Resource{bookres.Files},
 		seed: func(t *testing.T) *t6g4LiveEnv {
 			orig := config.AppConfig.WhisperClipCacheDir
 			config.AppConfig.WhisperClipCacheDir = ""

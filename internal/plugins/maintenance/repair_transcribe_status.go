@@ -19,7 +19,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
 
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 )
 
 // Repairs transcribe_status rows that record a TRANSPORT failure rather than a
@@ -231,8 +231,8 @@ func (p *Plugin) repairTranscribeStatusNative(deps t6g6Deps, sched func(tasks.Ki
 	c.Help = repairTranscribeStatusHelp
 	// ModifyBook writes the books row, stamps the metadata cache stale on an identity
 	// change and stages the ident: rows (the shared row, kinds_resources.go).
-	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResMetadataCache)),
-		tasks.Res("books", string(ops.ResIndexes))).PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes))
+	c.Effects = tasks.Writes(tasks.Res("books", string(bookres.Books)), tasks.Res("books", string(bookres.MetadataCache)),
+		tasks.Res("books", string(bookres.Indexes))).PerItem(t6g3Res(bookres.Books), t6g3Res(bookres.MetadataCache), t6g3Res(bookres.Indexes))
 	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books.maintenance.repair-transcribe-status")

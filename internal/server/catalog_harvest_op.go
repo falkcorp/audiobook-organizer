@@ -21,6 +21,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/authority"
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/catalog"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
@@ -28,7 +29,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/metrics"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 const catalogHarvestOpID = "catalog.harvest-authors"
@@ -286,7 +286,7 @@ func (s *Server) catalogHarvestNative(deps t7Deps, sched func(tasks.Kind) *tasks
 		Perms:    t7Perms(auth.PermSettingsManage),
 		Ready:    []tasks.ReadySignal{t7SignalMemDB},
 	})
-	c.Effects = t7Writes(ops.ResCatalog, ops.ResIndexes).PerItem(t7Res(ops.ResIndexes)...)
+	c.Effects = t7Writes(bookres.Catalog, bookres.Indexes).PerItem(t7Res(bookres.Indexes)...)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {

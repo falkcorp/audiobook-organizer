@@ -13,12 +13,12 @@ import (
 	"github.com/falkcorp/mediacore/entity"
 	"github.com/falkcorp/mediacore/tasks"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/writer"
 	"github.com/falkcorp/audiobook-organizer/internal/books/writer/writertest"
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup/unified"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // Every gated write method the engine names has a row, and the table has no
@@ -94,7 +94,7 @@ func TestEngineKindWrites_FitEachKindsEffects(t *testing.T) {
 			var w *writertest.Writer
 			if k == "books.acoustid.scan" {
 				// internal/plugins/acoustid kinds_scan.go: Writes(embeddings).
-				w = writertest.ForSet(k, []entity.Ref{tasks.Res(writer.Module, string(ops.ResEmbeddings))}, tasks.ModeLive)
+				w = writertest.ForSet(k, []entity.Ref{tasks.Res(writer.Module, string(bookres.Embeddings))}, tasks.ModeLive)
 			} else {
 				w = writertest.New(byKind(t, defs, k), tasks.ModeLive)
 			}

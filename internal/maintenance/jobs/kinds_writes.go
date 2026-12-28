@@ -8,8 +8,8 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance/resources"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // jobTrace is what one job's Run writes, as store write methods plus one flag, so
@@ -129,10 +129,10 @@ var jobWritesDerivations atomic.Int32
 // disk. A Methods entry with no row in the table is a bug in the trace; it is an
 // error, not a panic, so a missing row refuses the kinds at registration instead
 // of crashing every boot of a binary that links this package.
-func deriveWrites(traces map[string]jobTrace, table map[string][]ops.Resource) (map[string][]ops.Resource, error) {
-	out := make(map[string][]ops.Resource, len(traces))
+func deriveWrites(traces map[string]jobTrace, table map[string][]bookres.Resource) (map[string][]bookres.Resource, error) {
+	out := make(map[string][]bookres.Resource, len(traces))
 	for id, tr := range traces {
-		rows := make([][]ops.Resource, 0, len(tr.Methods)+1)
+		rows := make([][]bookres.Resource, 0, len(tr.Methods)+1)
 		for _, m := range tr.Methods {
 			row, ok := table[m]
 			if !ok {
@@ -141,7 +141,7 @@ func deriveWrites(traces map[string]jobTrace, table map[string][]ops.Resource) (
 			rows = append(rows, row)
 		}
 		if tr.Files {
-			rows = append(rows, []ops.Resource{ops.ResFiles})
+			rows = append(rows, []bookres.Resource{bookres.Files})
 		}
 		out[id] = resources.Union(rows...)
 	}
@@ -149,13 +149,13 @@ func deriveWrites(traces map[string]jobTrace, table map[string][]ops.Resource) (
 }
 
 // deriveJobWrites is deriveWrites over the real traces and the shared table.
-func deriveJobWrites() (map[string][]ops.Resource, error) {
+func deriveJobWrites() (map[string][]bookres.Resource, error) {
 	jobWritesDerivations.Add(1)
 	return deriveWrites(jobTraces, resources.Table())
 }
 
 // writesDeriver is a derivation of every job's declared write set.
-type writesDeriver func() (map[string][]ops.Resource, error)
+type writesDeriver func() (map[string][]bookres.Resource, error)
 
 // jobWritesFor is every job's declared write set, derived on first use and not at
 // package init: nothing reads it until the kinds are built (Kinds, which F5-18

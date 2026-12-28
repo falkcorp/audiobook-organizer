@@ -7,8 +7,8 @@ import (
 	"context"
 	"encoding/json"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // gatedResultJournal is the whisper result journal with its writes stamped.
@@ -29,13 +29,13 @@ func (g gatedResultJournal) Lookup(contentKey string) (json.RawMessage, bool, er
 }
 
 func (g gatedResultJournal) Complete(contentKey, endpoint, model string, result any) error {
-	return g.gate.do(runless(), g.method, kindRef(ops.ResAIJournal), func(context.Context) error {
+	return g.gate.do(runless(), g.method, kindRef(bookres.AIJournal), func(context.Context) error {
 		return g.j.Complete(contentKey, endpoint, model, result)
 	})
 }
 
 func (g gatedResultJournal) Invalidate(contentKeys []string) error {
-	return g.gate.do(runless(), g.method, kindRef(ops.ResAIJournal), func(context.Context) error {
+	return g.gate.do(runless(), g.method, kindRef(bookres.AIJournal), func(context.Context) error {
 		return g.j.Invalidate(contentKeys)
 	})
 }

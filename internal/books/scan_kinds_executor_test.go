@@ -13,7 +13,7 @@ import (
 	"github.com/falkcorp/mediacore/tasks/taskstest/parity"
 	"github.com/stretchr/testify/require"
 
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 )
 
 // asRegistered gives a probe the dispatch-relevant declarations of a
@@ -49,10 +49,10 @@ func TestScanKinds_ARealExecutorQueuesTheImportBehindABatch(t *testing.T) {
 	}
 	batchSubjects := func(json.RawMessage) ([]entity.Ref, error) {
 		return []entity.Ref{
-			tasks.ResID("books", string(ops.ResScanPending), "folder"),
-			tasks.ResID("books", string(ops.ResBooks), "owner"),
-			tasks.Res("books", string(ops.ResMetadataCache)),
-			tasks.Res("books", string(ops.ResIndexes)),
+			tasks.ResID("books", string(bookres.ScanPending), "folder"),
+			tasks.ResID("books", string(bookres.Books), "owner"),
+			tasks.Res("books", string(bookres.MetadataCache)),
+			tasks.Res("books", string(bookres.Indexes)),
 		}, nil
 	}
 

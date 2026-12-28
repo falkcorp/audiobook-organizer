@@ -45,11 +45,11 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/audioguard"
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/runcap"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/library"
 	"github.com/falkcorp/mediacore/tasks"
 )
@@ -216,19 +216,19 @@ type mergeSamePathDupesEnv struct {
 // survivor, the undo journal, the losers' sync ids and their redirects); the preview is HEAD's dry run. The params decode into
 // HEAD's struct after the mode key (apply) is refused.
 func (p *Plugin) mergeSamePathDupesKind(deps t6g5Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
-	eff := tasks.Writes(tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResBookFiles)),
-		tasks.Res("books", string(ops.ResExternalIDs)), tasks.Res("books", string(ops.ResUserState)), tasks.Res("books", string(ops.ResOperations)),
+	eff := tasks.Writes(tasks.Res("books", string(bookres.Books)), tasks.Res("books", string(bookres.BookFiles)),
+		tasks.Res("books", string(bookres.ExternalIDs)), tasks.Res("books", string(bookres.UserState)), tasks.Res("books", string(bookres.Operations)),
 		// sync_identity: MergeBooks mints each loser a sync id and records the redirect
 		// to the survivor (MintOrGetSyncID, RecordSyncMerge, FollowMerge): sync_item: rows.
-		tasks.Res("books", string(ops.ResSyncIdentity)),
+		tasks.Res("books", string(bookres.SyncIdentity)),
 		// metadata_cache and indexes: MergeBooks re-authors every member through
 		// ModifyBook (the stale stamp on the cache row when the identity changes) and
 		// stages the ident: rows (`indexes`, kinds_resources.go).
 		// No authors: ModifyBook stages no author key since F5-18j (seams.d/F5-18j.md).
-		tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes))).
+		tasks.Res("books", string(bookres.MetadataCache)), tasks.Res("books", string(bookres.Indexes))).
 		// Each merge holds its group's books and their version groups
 		// (booklock.HoldGroups), so the kind waits only for those.
-		PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes))
+		PerItem(t6g3Res(bookres.Books), t6g3Res(bookres.MetadataCache), t6g3Res(bookres.Indexes))
 	return tasks.Task(mergeSamePathDupesKind, tasks.TaskSpec[json.RawMessage, mergeSamePathPlan]{
 		Common: t6g5Common(mergeSamePathDupesKind, sched, tasks.Common{
 			Title: "Merge duplicate books that share one audio file",

@@ -9,16 +9,14 @@ package opswriter
 
 import (
 	"context"
+	"errors"
 	"sync/atomic"
-
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // ErrFenced is returned by every write path of a run whose fence was revoked
 // (user cancel, timeout, watchdog kill, quiesce, shutdown, abandonment, lost
-// stand-down lease). The write it guards was not made. It is ops.ErrFenced,
-// so errors.Is matches across the SDK.
-var ErrFenced = ops.ErrFenced
+// stand-down lease). The write it guards was not made.
+var ErrFenced = errors.New("ops: run is fenced (canceled, abandoned or lease lost); write refused")
 
 // fenceState is shared by every copy of one Fence.
 type fenceState struct {

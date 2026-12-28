@@ -14,11 +14,11 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/entity"
 	"github.com/falkcorp/mediacore/tasks"
 )
@@ -38,16 +38,16 @@ const reasonScan = "scan batch: its folders' files, authors and series, narrowed
 // beside the per-book writers of these rows (metadata.candidate-fetch, the
 // maintenance fixers) and waits only for the books both touch, and still
 // waits for a whole-run writer of them (ident-index-rebuild, pcache-sweep).
-var scanBookRows = []ops.Resource{ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes}
+var scanBookRows = []bookres.Resource{bookres.Books, bookres.MetadataCache, bookres.Indexes}
 
 // scanKeyedRows are the scanBookRows that are not the book row: a batch's
 // Subjects name them kind-wide (processSubjects), and its books by id.
-var scanKeyedRows = []ops.Resource{ops.ResMetadataCache, ops.ResIndexes}
+var scanKeyedRows = []bookres.Resource{bookres.MetadataCache, bookres.Indexes}
 
 // scanProcessEffects is books.library.scan-process's Effects: the per-book
 // rows per item, everything else for the whole run, narrowed by Subjects.
 func scanProcessEffects() tasks.Effects {
-	whole := []ops.Resource{ops.ResBookFiles, ops.ResAuthors, ops.ResSeries, ops.ResFiles, ops.ResActivity, ops.ResEmbeddings, ops.ResScanPending}
+	whole := []bookres.Resource{bookres.BookFiles, bookres.Authors, bookres.Series, bookres.Files, bookres.Activity, bookres.Embeddings, bookres.ScanPending}
 	return t7Writes(append(slices.Clone(whole), scanBookRows...)...).
 		PerItem(t7Res(scanBookRows...)...).
 		WholeKindOf(reasonScan, t7Res(whole...)...)
@@ -112,7 +112,7 @@ func (s *Server) processSubjects(raw json.RawMessage) ([]entity.Ref, error) {
 		return nil, err
 	}
 	if len(p.IDs) == 0 {
-		return t7Res(ops.ResScanPending), nil
+		return t7Res(bookres.ScanPending), nil
 	}
 	db, ok := s.storeForWiring().(database.ScanPendingStore)
 	if !ok {
@@ -129,7 +129,7 @@ func (s *Server) processSubjects(raw json.RawMessage) ([]entity.Ref, error) {
 		if id == "" {
 			return nil, errors.New("empty folder id")
 		}
-		refs = append(refs, tasks.ResID("books", string(ops.ResScanPending), id))
+		refs = append(refs, tasks.ResID("books", string(bookres.ScanPending), id))
 		row, err := db.GetScanPending(context.Background(), id)
 		if err != nil {
 			return nil, err
@@ -155,7 +155,7 @@ func (s *Server) processSubjects(raw json.RawMessage) ([]entity.Ref, error) {
 			for _, file := range files {
 				if file.BookID != "" && !seen[file.BookID] {
 					seen[file.BookID] = true
-					refs = append(refs, tasks.ResID("books", string(ops.ResBooks), file.BookID))
+					refs = append(refs, tasks.ResID("books", string(bookres.Books), file.BookID))
 				}
 			}
 		}

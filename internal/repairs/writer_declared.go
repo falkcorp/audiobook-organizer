@@ -10,9 +10,9 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/books/writer"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance/resources"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // ErrUndeclaredWrite is returned by a Writer method that writes a resource the
@@ -24,7 +24,7 @@ var ErrUndeclaredWrite = errors.New("repairs: the fixer does not declare what th
 // perItemResources are the rows every fixer writes per item: the row's books,
 // and the metadata_cache and indexes rows keyed by them (fixerEffects). A
 // Writer method's rows among these need no declaration.
-var perItemResources = []ops.Resource{ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes}
+var perItemResources = []bookres.Resource{bookres.Books, bookres.MetadataCache, bookres.Indexes}
 
 // writerMethodStores is each write method of the Writer and the store methods
 // it calls, by their names in the shared row tables (internal/maintenance/
@@ -81,10 +81,10 @@ var writerMethodStores = map[string][]string{
 // RetireBookFiles and RehomeRetiredVersion re-key book_file rows from one book
 // to another, as MoveBookFilesToBook does; CreateBookVersion writes a version
 // row of the holder, which is the book's (books).
-var localStoreRows = map[string][]ops.Resource{
-	"RetireBookFiles":      resources.Union([]ops.Resource{ops.ResBookFiles}, perItemResources),
-	"RehomeRetiredVersion": resources.Union([]ops.Resource{ops.ResBookFiles}, perItemResources),
-	"CreateBookVersion":    {ops.ResBooks},
+var localStoreRows = map[string][]bookres.Resource{
+	"RetireBookFiles":      resources.Union([]bookres.Resource{bookres.BookFiles}, perItemResources),
+	"RehomeRetiredVersion": resources.Union([]bookres.Resource{bookres.BookFiles}, perItemResources),
+	"CreateBookVersion":    {bookres.Books},
 }
 
 // writerMethodRows is the resources each Writer write method writes: the
@@ -92,17 +92,17 @@ var localStoreRows = map[string][]ops.Resource{
 // makes its Writer method write every resource, so no declaration allows it
 // (fail closed); TestWriterMethodRows_EveryStoreMethodHasARow keeps that from
 // happening.
-var writerMethodRows = sync.OnceValue(func() map[string][]ops.Resource {
+var writerMethodRows = sync.OnceValue(func() map[string][]bookres.Resource {
 	rows := writer.SharedRows()
 	maps.Copy(rows, writer.MetafetchApplyRows())
 	maps.Copy(rows, localStoreRows)
-	out := make(map[string][]ops.Resource, len(writerMethodStores))
+	out := make(map[string][]bookres.Resource, len(writerMethodStores))
 	for m, stores := range writerMethodStores {
-		var res []ops.Resource
+		var res []bookres.Resource
 		for _, s := range stores {
 			row, ok := rows[s]
 			if !ok {
-				row = ops.Resources()
+				row = bookres.All()
 			}
 			res = resources.Union(res, row)
 		}
@@ -112,16 +112,16 @@ var writerMethodRows = sync.OnceValue(func() map[string][]ops.Resource {
 })
 
 // declaredWrites is a fixer's Writes as a set.
-type declaredWrites map[ops.Resource]bool
+type declaredWrites map[bookres.Resource]bool
 
 // missing is what method writes that d does not declare, per-item rows
 // aside. A method with no row misses everything.
-func (d declaredWrites) missing(method string) []ops.Resource {
+func (d declaredWrites) missing(method string) []bookres.Resource {
 	rows, ok := writerMethodRows()[method]
 	if !ok {
-		rows = ops.Resources()
+		rows = bookres.All()
 	}
-	var out []ops.Resource
+	var out []bookres.Resource
 	for _, r := range rows {
 		if !slices.Contains(perItemResources, r) && !d[r] {
 			out = append(out, r)
@@ -133,7 +133,7 @@ func (d declaredWrites) missing(method string) []ops.Resource {
 // allows reports whether d covers every row of method.
 func (d declaredWrites) allows(method string) bool { return len(d.missing(method)) == 0 }
 
-func declaredOf(res []ops.Resource) declaredWrites {
+func declaredOf(res []bookres.Resource) declaredWrites {
 	d := declaredWrites{}
 	for _, r := range res {
 		d[r] = true
@@ -145,7 +145,7 @@ func declaredOf(res []ops.Resource) declaredWrites {
 // fixer's Writes). RunApply and the native run set it for every fixer before
 // the first Apply; a Writer never declared (the metafetch backfills', the
 // version-group repair's) is not limited.
-func (w *Writer) declare(res []ops.Resource) {
+func (w *Writer) declare(res []bookres.Resource) {
 	d := declaredOf(res)
 	w.declared.Store(&d)
 }

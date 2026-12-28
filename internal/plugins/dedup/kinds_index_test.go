@@ -18,9 +18,9 @@ import (
 
 	"github.com/falkcorp/mediacore/tasks"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/fingerprint"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
@@ -200,14 +200,14 @@ func indexRows() []kindRow {
 			HeadID: "dedup.build-isbn-index", Title: "Build ISBN/ASIN secondary index",
 			HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
 			Priority: tasks.PriorityHigh, Timeout: 60 * time.Minute,
-			Writes:  []ops.Resource{ops.ResBooks, ops.ResSettings},
+			Writes:  []bookres.Resource{bookres.Books, bookres.Settings},
 			HeadKey: "dedup.build-isbn-index",
 		},
 		{
 			HeadID: "dedup.build-candidate-status-index", Title: "Build candidate status secondary index",
 			HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
 			Priority: tasks.PriorityLow, Timeout: 60 * time.Minute,
-			Writes: []ops.Resource{ops.ResEmbeddings, ops.ResSettings},
+			Writes: []bookres.Resource{bookres.Embeddings, bookres.Settings},
 			Par:    []string{"cpu"}, ParGot: []tasks.Parallelism{tasks.CPU()},
 			HeadKey: "dedup.build-candidate-status-index",
 		},
@@ -215,22 +215,22 @@ func indexRows() []kindRow {
 			HeadID: "dedup.bookfile-seg-drop", Title: "Drop AcoustID segment fields from BookFile values",
 			HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
 			Priority: tasks.PriorityLow, Timeout: 60 * time.Minute,
-			Writes:  []ops.Resource{ops.ResBookFiles, ops.ResSettings},
+			Writes:  []bookres.Resource{bookres.BookFiles, bookres.Settings},
 			HeadKey: "dedup.bookfile-seg-drop",
 		},
 		{
 			HeadID: "dedup.purge-legacy-fp-candidates", Title: "Purge legacy fingerprint candidates",
 			HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
 			Priority: tasks.PriorityHigh, Timeout: 30 * time.Minute, NoWarmup: true,
-			Writes:  []ops.Resource{ops.ResEmbeddings, ops.ResSettings},
-			Reads:   []ops.Resource{ops.ResBooks, ops.ResBookFiles},
+			Writes:  []bookres.Resource{bookres.Embeddings, bookres.Settings},
+			Reads:   []bookres.Resource{bookres.Books, bookres.BookFiles},
 			HeadKey: "dedup.purge-legacy-fp-candidates",
 		},
 		{
 			HeadID: "dedup.window-index-build", Title: "Build window-print index",
 			HeadResume: sdk.ResumeRestart, Resume: tasks.ResumeFromZero,
 			Priority: tasks.PriorityLow, Timeout: 180 * time.Minute,
-			Writes: []ops.Resource{ops.ResFingerprintIndex, ops.ResSettings},
+			Writes: []bookres.Resource{bookres.FingerprintIndex, bookres.Settings},
 			Par: []string{fmt.Sprintf("fixed(%d): one worker per CPU and never fewer than two, never the sequential default RunItems falls back to",
 				min(max(runtime.NumCPU(), 2), tasks.MaxFixed))},
 			ParGot:  []tasks.Parallelism{windowIndexBuildParallelism()},

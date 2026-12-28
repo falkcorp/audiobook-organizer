@@ -11,8 +11,8 @@ import (
 
 	"github.com/falkcorp/mediacore/tasks"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // The chain group (F5-04): lsh-index-build, and the two definitions that run
@@ -52,7 +52,7 @@ func (p *Plugin) lshIndexBuildNative(d ChainKindDeps, sched func(tasks.Kind) *ta
 	// Writes found: PutLSHEntries writes the fpidx: and fpidx_meta: rows
 	// (fingerprint_index) and SetLSHIndexBuilt writes the lsh_index_v1_done
 	// setting (settings). It reads the BookFile projection and the raw print.
-	c.Effects = tasks.Writes(res(ops.ResFingerprintIndex, ops.ResSettings)...).AlsoReads(res(ops.ResBookFiles)...)
+	c.Effects = tasks.Writes(res(bookres.FingerprintIndex, bookres.Settings)...).AlsoReads(res(bookres.BookFiles)...)
 	// HEAD Requeue: a restart runs it again from the start, and HasLSHIndex skips
 	// the files an earlier attempt indexed, so FromZero loses nothing.
 	c.Resume = tasks.ResumeFromZero

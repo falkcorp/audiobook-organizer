@@ -10,7 +10,7 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 )
 
 // The index group (F5-04): the definitions that backfill or prune secondary
@@ -77,11 +77,11 @@ func (p *Plugin) buildISBNIndexNative(d IndexKindDeps, sched func(tasks.Kind) *t
 	c.Help = buildISBNIndexHelp
 	// Writes found: ISBNIndexStore.WriteISBNIndexForBook writes the
 	// book:isbn10:/isbn13:/asin: rows, a row-family secondary index that belongs
-	// to its row family (books, per ops.ResIndexes' doc), and SetISBNIndexBuilt
+	// to its row family (books, per bookres.Indexes' doc), and SetISBNIndexBuilt
 	// is SetSetting (settings). The scan reads books (GetAllBooksCore).
 	// PerItem(books): each book is held for its re-read and its rows.
-	c.Effects = tasks.Writes(res(ops.ResBooks, ops.ResSettings)...).
-		PerItem(res(ops.ResBooks)...)
+	c.Effects = tasks.Writes(res(bookres.Books, bookres.Settings)...).
+		PerItem(res(bookres.Books)...)
 	// FromZero after a restart (HEAD was Drop): the body keeps no checkpoint; a re-run
 	// rescans the library and rewrites the same index rows (idempotent).
 	c.Resume = tasks.ResumeFromZero
@@ -123,7 +123,7 @@ func (p *Plugin) buildCandidateStatusIndexNative(d IndexKindDeps, sched func(tas
 	// at build_candidate_index.go:197), which is the same shared-DB row a settings
 	// read answers. The scan reads candidates there too. Settings was missing from
 	// the declaration (F5-18 A6d); HEAD has always written it.
-	c.Effects = tasks.Writes(res(ops.ResEmbeddings, ops.ResSettings)...)
+	c.Effects = tasks.Writes(res(bookres.Embeddings, bookres.Settings)...)
 	// HEAD Requeue: FromZero. The body reads no checkpoint; the rows are idempotent.
 	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
@@ -162,7 +162,7 @@ func (p *Plugin) bookfileSegDropNative(d IndexKindDeps, sched func(tasks.Kind) *
 	// Writes found: PebbleStore.SweepBookFileSegDrop rewrites book_file: rows and
 	// deletes their book_file_acoustid: index entries (book_files); SetSetting
 	// writes the done flag (settings).
-	c.Effects = tasks.Writes(res(ops.ResBookFiles, ops.ResSettings)...)
+	c.Effects = tasks.Writes(res(bookres.BookFiles, bookres.Settings)...)
 	// FromZero after a restart (HEAD was Drop): the sweep keeps no checkpoint;
 	// rewritten rows are fast-skipped on a re-run.
 	c.Resume = tasks.ResumeFromZero
@@ -206,7 +206,7 @@ func (p *Plugin) purgeLegacyFPNative(d IndexKindDeps, sched func(tasks.Kind) *ta
 	// Writes found: EmbeddingStore.ReclassifyCandidate flips a candidate's status
 	// (embeddings); SetSetting writes the done flag (settings). Reads: the book
 	// and book-file scans (GetAllBooksCore, GetBookByID, GetAllBookFilesCore).
-	c.Effects = tasks.Writes(res(ops.ResEmbeddings, ops.ResSettings)...).AlsoReads(res(ops.ResBooks, ops.ResBookFiles)...)
+	c.Effects = tasks.Writes(res(bookres.Embeddings, bookres.Settings)...).AlsoReads(res(bookres.Books, bookres.BookFiles)...)
 	// FromZero after a restart (HEAD was Drop): a status flip on pending rows, never a
 	// delete; rows already flipped no longer match on a re-run.
 	c.Resume = tasks.ResumeFromZero
@@ -249,7 +249,7 @@ func (p *Plugin) windowIndexBuildNative(d IndexKindDeps, sched func(tasks.Kind) 
 	// Writes found: PebbleStore.PutWindowIndex writes the fpwinidx: band rows and
 	// member list (fingerprint_index, as HEAD declares); SetWindowIndexBuilt is
 	// SetSetting (settings), which HEAD's declaration omits.
-	c.Effects = tasks.Writes(res(ops.ResFingerprintIndex, ops.ResSettings)...)
+	c.Effects = tasks.Writes(res(bookres.FingerprintIndex, bookres.Settings)...)
 	// HEAD Restart, but its Run reads no checkpoint on restart: FromZero. The
 	// coordinator's cross-row resume ruling (RULINGS-common.md:6) maps a v2 Restart
 	// to Continue only when HEAD reads its checkpoint; run-all does, this does not.

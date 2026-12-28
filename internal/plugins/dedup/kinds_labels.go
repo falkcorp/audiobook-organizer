@@ -10,9 +10,9 @@ import (
 
 	"github.com/falkcorp/mediacore/tasks"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // The labels group (F5-04): the definitions that build, rescore and calibrate
@@ -144,7 +144,7 @@ func (p *Plugin) mineGoldLabelsNative(d LabelKindDeps, sched func(tasks.Kind) *t
 	// Writes found: EmbeddingStore.UpsertLabeledExample writes dedup:label: rows,
 	// in the embedding store's keyspace (embeddings). Reads: the candidates'
 	// books and files through the memo adapter (GetBookByID, GetBookFiles).
-	c.Effects = tasks.Writes(res(ops.ResEmbeddings)...).AlsoReads(res(ops.ResBooks, ops.ResBookFiles)...)
+	c.Effects = tasks.Writes(res(bookres.Embeddings)...).AlsoReads(res(bookres.Books, bookres.BookFiles)...)
 	// FromZero after a restart (HEAD was Drop): no checkpoint; the upserts are
 	// idempotent, so a re-run simply mines again.
 	c.Resume = tasks.ResumeFromZero
@@ -187,7 +187,7 @@ func (p *Plugin) rebuildGoldLabelsNative(d LabelKindDeps, sched func(tasks.Kind)
 	// Writes found: EmbeddingStore.DeleteLabeledExamplesBySourceExcept and
 	// UpsertLabeledExample (dedup:label: rows, embeddings). Reads: candidates
 	// (embeddings) and the books and files the adapter reads.
-	c.Effects = tasks.Writes(res(ops.ResEmbeddings)...).AlsoReads(res(ops.ResBooks, ops.ResBookFiles)...)
+	c.Effects = tasks.Writes(res(bookres.Embeddings)...).AlsoReads(res(bookres.Books, bookres.BookFiles)...)
 	// FromZero after a restart (HEAD was Drop): the fresh set is written over
 	// the old rows before the stale ones are deleted, and is re-derived from
 	// current state, so a re-run after an interrupt anywhere computes and
@@ -227,7 +227,7 @@ func (p *Plugin) rescoreLabeledExamplesNative(d LabelKindDeps, sched func(tasks.
 	// Writes found: EmbeddingStore.UpsertLabeledExample (dedup:label: rows,
 	// embeddings). Reads: Engine.ScorePairsForBook reads the pair's books, files
 	// and authors (GetBookByID, GetBookFiles, GetAuthorByID) and the ISBN index.
-	c.Effects = tasks.Writes(res(ops.ResEmbeddings)...).AlsoReads(res(ops.ResBooks, ops.ResBookFiles, ops.ResAuthors, ops.ResIndexes)...)
+	c.Effects = tasks.Writes(res(bookres.Embeddings)...).AlsoReads(res(bookres.Books, bookres.BookFiles, bookres.Authors, bookres.Indexes)...)
 	// FromZero after a restart (HEAD was Drop): a deterministic recompute written with
 	// set-style upserts, so a re-run writes the same breakdowns.
 	c.Resume = tasks.ResumeFromZero
@@ -274,7 +274,7 @@ func (p *Plugin) calibrateCompositeNative(d LabelKindDeps, sched func(tasks.Kind
 	// dedup.signals.* blob (settings); Engine.ReloadScoreConfig re-bands every
 	// stored candidate (embeddings). Reads: the labeled examples and candidates
 	// are in the same embeddings keyspace.
-	c.Effects = tasks.Writes(res(ops.ResSettings, ops.ResEmbeddings)...)
+	c.Effects = tasks.Writes(res(bookres.Settings, bookres.Embeddings)...)
 	// FromZero after a restart (HEAD was Drop): a deterministic recompute; persisting
 	// the thresholds and re-banding are set-style, so a re-run lands the same state.
 	c.Resume = tasks.ResumeFromZero
@@ -317,12 +317,12 @@ func (p *Plugin) llmReviewNative(d LabelKindDeps, sched func(tasks.Kind) *tasks.
 	c.Title = "LLM review of candidates"
 	c.Help = llmReviewHelp
 	// Writes found: Engine.RunLLMReviewWithHooks submits a provider batch and
-	// writes its ai_jobs row; no ops.Res names ai_jobs, so this takes the nearest
+	// writes its ai_jobs row; no bookres constant names ai_jobs, so this takes the nearest
 	// valid name, embeddings, where the reviewed candidates live (the same
-	// stand-in the author dedup batch submit uses, ResReviewItems, in
+	// stand-in the author dedup batch submit uses, bookres.ReviewItems, in
 	// maintenance/dedup_ops.go). A review decision for the owner. Reads: the
 	// pair's books and authors (buildPairInput).
-	c.Effects = tasks.Writes(res(ops.ResEmbeddings)...).AlsoReads(res(ops.ResBooks, ops.ResAuthors)...)
+	c.Effects = tasks.Writes(res(bookres.Embeddings)...).AlsoReads(res(bookres.Books, bookres.Authors)...)
 	// HEAD Requeue: the pass keeps no checkpoint; a re-run lists the candidates
 	// again and skips every one an unsettled dedup review job already carries,
 	// so it pays for no second batch on them.

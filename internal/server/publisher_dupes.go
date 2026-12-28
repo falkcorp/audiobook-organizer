@@ -17,12 +17,12 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/publishermerge"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // The Publishers view of Review → Authors. A publisher is text on each book;
@@ -83,7 +83,7 @@ func (s *Server) publisherMergeNative() tasks.Definition {
 		Title: "Merge publisher names",
 		Help: "Folds the merged publishers into the kept one and writes its name on every book of theirs. " +
 			"Later imports that use an old spelling get the kept name. Undo from Activity puts every book and publisher back.",
-		Effects: t7HeldBookWrites(ops.ResOperations),
+		Effects: t7HeldBookWrites(bookres.Operations),
 		Perms: tasks.Permissions{
 			Start:          t7StartRequirement([]auth.Permission{auth.PermLibraryEditMetadata}),
 			Manage:         taskmanage.Requirement(),

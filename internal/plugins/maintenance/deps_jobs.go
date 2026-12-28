@@ -12,10 +12,10 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 
 	"github.com/falkcorp/audiobook-organizer/internal/authorcredit"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance/jobs"
 	"github.com/falkcorp/audiobook-organizer/internal/syncapi/progress"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // The books module's jobs.KindDeps (F5-18c): the store view one maintenance job
@@ -288,8 +288,8 @@ var jobsRefusedLabels = []string{
 	"ModifyBookNarrators", "ReplaceUserPositions", "RevertBookToVersion", "UpdateBookmarkTitle", "UpdateSeriesName",
 }
 
-func jobsRows() map[string][]ops.Resource {
-	rows := make(map[string][]ops.Resource, len(jobsWriteLabels))
+func jobsRows() map[string][]bookres.Resource {
+	rows := make(map[string][]bookres.Resource, len(jobsWriteLabels))
 	for _, l := range jobsWriteLabels {
 		if r, ok := t6WriterResources[l]; ok {
 			rows[l] = r
@@ -359,13 +359,13 @@ type booksJobsStore struct {
 var _ jobs.Store = (*booksJobsStore)(nil)
 
 func (w *booksJobsStore) SetRaw(key string, value []byte) error {
-	return w.gate.do(runless(), jobsRawLabel("SetRaw", key), kindRef(ops.ResOperations), func(context.Context) error {
+	return w.gate.do(runless(), jobsRawLabel("SetRaw", key), kindRef(bookres.Operations), func(context.Context) error {
 		return w.src.SetRaw(key, value)
 	})
 }
 
 func (w *booksJobsStore) DeleteRaw(key string) error {
-	return w.gate.do(runless(), jobsRawLabel("DeleteRaw", key), kindRef(ops.ResOperations), func(context.Context) error {
+	return w.gate.do(runless(), jobsRawLabel("DeleteRaw", key), kindRef(bookres.Operations), func(context.Context) error {
 		return w.src.DeleteRaw(key)
 	})
 }
@@ -447,7 +447,7 @@ func (w *booksJobsStore) RepointSyncFileToBook(oldBookID, newBookID, fileID stri
 }
 
 func (w *booksJobsStore) CreateBookmark(b progress.Bookmark) error {
-	return w.gate.do(runless(), "CreateBookmark", kindRef(ops.ResUserState), func(context.Context) error {
+	return w.gate.do(runless(), "CreateBookmark", kindRef(bookres.UserState), func(context.Context) error {
 		return w.caps.bookmarks.CreateBookmark(b)
 	})
 }
@@ -461,13 +461,13 @@ func (w *booksJobsStore) ListBookmarksForUser(userID string) ([]progress.Bookmar
 }
 
 func (w *booksJobsStore) UpdateBookmarkTitle(userID, itemID string, timeSec float64, newTitle string) error {
-	return w.gate.do(runless(), "UpdateBookmarkTitle", kindRef(ops.ResUserState), func(context.Context) error {
+	return w.gate.do(runless(), "UpdateBookmarkTitle", kindRef(bookres.UserState), func(context.Context) error {
 		return w.caps.bookmarks.UpdateBookmarkTitle(userID, itemID, timeSec, newTitle)
 	})
 }
 
 func (w *booksJobsStore) DeleteBookmark(userID, itemID string, timeSec float64) error {
-	return w.gate.do(runless(), "DeleteBookmark", kindRef(ops.ResUserState), func(context.Context) error {
+	return w.gate.do(runless(), "DeleteBookmark", kindRef(bookres.UserState), func(context.Context) error {
 		return w.caps.bookmarks.DeleteBookmark(userID, itemID, timeSec)
 	})
 }
@@ -489,13 +489,13 @@ func (w *booksJobsStore) IsBookAggregatesBackfillDone() bool {
 // resource a kind declares), so it runs unfenced and the job owns the mode: it
 // marks only after a live run, as it did.
 func (w *booksJobsStore) MarkBookAggregatesBackfillDone() error {
-	return w.gate.do(runless(), "MarkBookAggregatesBackfillDone", kindRef(ops.ResBooks), func(context.Context) error {
+	return w.gate.do(runless(), "MarkBookAggregatesBackfillDone", kindRef(bookres.Books), func(context.Context) error {
 		return w.caps.aggregates.MarkBookAggregatesBackfillDone()
 	})
 }
 
 func (w *booksJobsStore) DeleteSeriesIfUnreferenced(id int, expectName string, expectAuthorID *int) (deleted bool, err error) {
-	err = w.gate.do(runless(), "DeleteSeriesIfUnreferenced", kindRef(ops.ResSeries), func(context.Context) error {
+	err = w.gate.do(runless(), "DeleteSeriesIfUnreferenced", kindRef(bookres.Series), func(context.Context) error {
 		var e error
 		deleted, e = w.caps.seriesDel.DeleteSeriesIfUnreferenced(id, expectName, expectAuthorID)
 		return e
@@ -516,7 +516,7 @@ func (w *booksJobsStore) AuditMergeJournalSnapshots(idCap int) (database.MergeJo
 func (w *booksJobsStore) CheckSnapshotPins() error { return w.caps.planner.CheckSnapshotPins() }
 
 func (w *booksJobsStore) UpdateBookFileHashes(fileID, originalHash, postHash, fileHash string, fileSize int64) error {
-	return w.gate.do(runless(), "UpdateBookFileHashes", kindRef(ops.ResBookFiles), func(context.Context) error {
+	return w.gate.do(runless(), "UpdateBookFileHashes", kindRef(bookres.BookFiles), func(context.Context) error {
 		return w.caps.hashes.UpdateBookFileHashes(fileID, originalHash, postHash, fileHash, fileSize)
 	})
 }
@@ -528,13 +528,13 @@ func (w *booksJobsStore) AddBookUserTag(bookID, tag string) error {
 }
 
 func (w *booksJobsStore) BatchCreateBookFiles(files []*database.BookFile) error {
-	return w.gate.do(runless(), "BatchCreateBookFiles", kindRef(ops.ResBookFiles), func(context.Context) error {
+	return w.gate.do(runless(), "BatchCreateBookFiles", kindRef(bookres.BookFiles), func(context.Context) error {
 		return w.src.BatchCreateBookFiles(files)
 	})
 }
 
 func (w *booksJobsStore) CreateAuthor(name string) (out *database.Author, err error) {
-	err = w.gate.do(runless(), "CreateAuthor", kindRef(ops.ResAuthors), func(context.Context) error {
+	err = w.gate.do(runless(), "CreateAuthor", kindRef(bookres.Authors), func(context.Context) error {
 		var e error
 		out, e = w.src.CreateAuthor(name)
 		return e
@@ -543,13 +543,13 @@ func (w *booksJobsStore) CreateAuthor(name string) (out *database.Author, err er
 }
 
 func (w *booksJobsStore) CreateBookFile(file *database.BookFile) error {
-	return w.gate.do(runless(), "CreateBookFile", kindRef(ops.ResBookFiles), func(context.Context) error {
+	return w.gate.do(runless(), "CreateBookFile", kindRef(bookres.BookFiles), func(context.Context) error {
 		return w.src.CreateBookFile(file)
 	})
 }
 
 func (w *booksJobsStore) CreateOperationChange(change *database.OperationChange) error {
-	return w.gate.do(runless(), "CreateOperationChange", kindRef(ops.ResOperations), func(context.Context) error {
+	return w.gate.do(runless(), "CreateOperationChange", kindRef(bookres.Operations), func(context.Context) error {
 		return database.RecordOperationChange(w.src, change)
 	})
 }
@@ -561,13 +561,13 @@ func (w *booksJobsStore) DeleteBook(id string) error {
 }
 
 func (w *booksJobsStore) DeleteOperationWithLogs(id string) error {
-	return w.gate.do(runless(), "DeleteOperationWithLogs", kindRef(ops.ResOperations), func(context.Context) error {
+	return w.gate.do(runless(), "DeleteOperationWithLogs", kindRef(bookres.Operations), func(context.Context) error {
 		return w.src.DeleteOperationWithLogs(id)
 	})
 }
 
 func (w *booksJobsStore) DeleteRawBatch(keys []string) error {
-	return w.gate.do(runless(), "DeleteRawBatch", kindRef(ops.ResAuthorityLists), func(context.Context) error {
+	return w.gate.do(runless(), "DeleteRawBatch", kindRef(bookres.AuthorityLists), func(context.Context) error {
 		return w.src.DeleteRawBatch(keys)
 	})
 }
@@ -627,19 +627,19 @@ func (w *booksJobsStore) RecomputeBookAggregates(bookID string) error {
 }
 
 func (w *booksJobsStore) SetBookFileHash(id, hash string) error {
-	return w.gate.do(runless(), "SetBookFileHash", kindRef(ops.ResBookFiles), func(context.Context) error {
+	return w.gate.do(runless(), "SetBookFileHash", kindRef(bookres.BookFiles), func(context.Context) error {
 		return w.src.SetBookFileHash(id, hash)
 	})
 }
 
 func (w *booksJobsStore) SetSetting(key, value, typ string) error {
-	return w.gate.do(runless(), "SetSetting", kindRef(ops.ResSettings), func(context.Context) error {
+	return w.gate.do(runless(), "SetSetting", kindRef(bookres.Settings), func(context.Context) error {
 		return w.src.SetSetting(key, value, typ)
 	})
 }
 
 func (w *booksJobsStore) SetUserBookState(state *database.UserBookState) error {
-	return w.gate.do(runless(), "SetUserBookState", kindRef(ops.ResUserState), func(context.Context) error {
+	return w.gate.do(runless(), "SetUserBookState", kindRef(bookres.UserState), func(context.Context) error {
 		return w.src.SetUserBookState(state)
 	})
 }
@@ -660,7 +660,7 @@ func (w *booksJobsStore) UpdateBook(id string, book *database.Book) (out *databa
 }
 
 func (w *booksJobsStore) UpdateBookFile(id string, file *database.BookFile) error {
-	return w.gate.do(runless(), "UpdateBookFile", kindRef(ops.ResBookFiles), func(context.Context) error {
+	return w.gate.do(runless(), "UpdateBookFile", kindRef(bookres.BookFiles), func(context.Context) error {
 		return w.src.UpdateBookFile(id, file)
 	})
 }

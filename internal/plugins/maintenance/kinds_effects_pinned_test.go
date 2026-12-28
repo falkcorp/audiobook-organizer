@@ -33,7 +33,7 @@ import (
 // the other way.
 
 // t6EffectsPin is one kind's declared write, read and delete sets: space
-// separated pkg/ops resource names in module "books", in any order (the tests
+// separated bookres resource names in module "books", in any order (the tests
 // sort both sides before comparing, so a pinned entry never has to mirror the
 // order the code happens to build a set in).
 type t6EffectsPin struct{ writes, reads, deletes string }

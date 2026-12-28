@@ -26,6 +26,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/authorjunk"
 	"github.com/falkcorp/audiobook-organizer/internal/authorname"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metastate"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
@@ -33,7 +34,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 	"github.com/falkcorp/audiobook-organizer/internal/util"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/entity"
 	"github.com/falkcorp/mediacore/tasks"
 )
@@ -127,7 +127,7 @@ import (
 // invalidates its metadata candidates, so the next metadata run re-searches it
 // and spends Google Books quota (1,000 requests a day). The result reports
 // that as books_to_reidentify (class search_identity_changes), in a dry run
-// too. The op declares Writes: ResBooks (also in a dry run, like the other ops
+// too. The op declares Writes: bookres.Books (also in a dry run, like the other ops
 // that declare writes), so it is gated against other book writers.
 //
 // CONCURRENCY. Four phases over ids that are sorted and de-duplicated, so every
@@ -765,7 +765,7 @@ func t6g3CreditsCoreEnv(base t6g3Base, tags repairs.GuardTagReader, eng t6g3CBEn
 // creditsBackfillKind builds the native kind. HEAD declares a Preview, so it
 // runs in either mode; its apply param becomes the start request's mode. Writes
 // found: the book rows with their narrator joins and the narrator records it
-// creates and deletes (books: pkg/ops/effects.go has no narrator constant), the
+// creates and deletes (books: internal/books/bookres/bookres.go has no narrator constant), the
 // author joins a credits write replaces (authors: ModifyBookCredits takes book,
 // book_authors and book_narrators together), and the undo journal (operations:
 // the run writes it through CreateOperationChange). The class id lists are the
@@ -779,14 +779,14 @@ func (p *Plugin) creditsBackfillKind(deps t6g3Deps, sched func(tasks.Kind) *task
 	// metadata_cache and indexes: ModifyBookCredits re-authors the book (the stale
 	// stamp when the credits change the search identity, the ident: rows), the shared
 	// ModifyBookCredits row of kinds_resources.go.
-	eff := tasks.Writes(t6g3Res(ops.ResBooks), t6g3Res(ops.ResAuthors),
-		t6g3Res(ops.ResOperations), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes)).
-		AlsoReads(t6g3Res(ops.ResBooks), t6g3Res(ops.ResAuthors), t6g3Res(ops.ResSeries)).
+	eff := tasks.Writes(t6g3Res(bookres.Books), t6g3Res(bookres.Authors),
+		t6g3Res(bookres.Operations), t6g3Res(bookres.MetadataCache), t6g3Res(bookres.Indexes)).
+		AlsoReads(t6g3Res(bookres.Books), t6g3Res(bookres.Authors), t6g3Res(bookres.Series)).
 		// Every book write is one item holding that book's ref (write in
 		// t6g3RunCreditsBackfillRun), so the run dispatches beside a scan
 		// batch; a live apply then parks the batch (ScanProcessKey) before it
 		// plans, so nothing it reads or creates moves under it.
-		PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes))
+		PerItem(t6g3Res(bookres.Books), t6g3Res(bookres.MetadataCache), t6g3Res(bookres.Indexes))
 	return tasks.Task(t6g3CreditsBackfillKind, tasks.TaskSpec[json.RawMessage, creditsBackfillResult]{
 		Common: t6g3Common(t6g3CreditsBackfillKind, sched, tasks.Common{
 			Title: "Author/narrator credits backfill",
@@ -1568,7 +1568,7 @@ func t6g3RunCreditsBackfillRun(ctx context.Context, env creditsBackfillEnv, para
 				// The book's ref (the kind's PerItem(books) promise): a
 				// writer that holds it, a bulk apply or a merge, is waited for.
 				Refs: func(i int) []entity.Ref {
-					return []entity.Ref{tasks.ResID("books", string(ops.ResBooks), batch[i])}
+					return []entity.Ref{tasks.ResID("books", string(bookres.Books), batch[i])}
 				},
 			}, func(itemCtx context.Context, i int) error {
 				// Beat the lease and stop before this book's write once it is

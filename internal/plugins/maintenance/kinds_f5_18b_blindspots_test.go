@@ -12,12 +12,12 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/writer"
 	"github.com/falkcorp/audiobook-organizer/internal/books/writer/metafetchgate"
 	"github.com/falkcorp/audiobook-organizer/internal/books/writer/writertest"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // The F5-10 store-key diff (t6g5DiffStore) proves a write HAPPENED by comparing
@@ -29,7 +29,7 @@ import (
 
 // f518bGated is a metafetch.Store over s whose writes are fenced against the
 // declared resources (books module), with the writer to read back.
-func f518bGated(t *testing.T, s metafetch.Store, declared ...ops.Resource) (*metafetchgate.Store, *writertest.Writer) {
+func f518bGated(t *testing.T, s metafetch.Store, declared ...bookres.Resource) (*metafetchgate.Store, *writertest.Writer) {
 	t.Helper()
 	var set []entity.Ref
 	for _, r := range declared {
@@ -52,7 +52,7 @@ func TestF518b_BlindSpot_WriteThatChangesNoKey(t *testing.T) {
 	require.NoError(t, s.SetRaw(f518bCacheKey, []byte("same"))) // the ungated write
 	require.Zero(t, t6g5DiffStore(before, t6g5Snapshot(t, s)).changed, "the key diff sees nothing: it cannot be what catches this")
 
-	g, w := f518bGated(t, s, ops.ResBooks) // declares no metadata_cache
+	g, w := f518bGated(t, s, bookres.Books) // declares no metadata_cache
 	err := g.SetRaw(f518bCacheKey, []byte("same"))
 	require.ErrorIs(t, err, tasks.ErrOutsideEffects)
 	require.Contains(t, err.Error(), "books/metadata_cache")
@@ -61,7 +61,7 @@ func TestF518b_BlindSpot_WriteThatChangesNoKey(t *testing.T) {
 	require.NoError(t, gerr)
 	require.Equal(t, "same", string(v))
 
-	g, w = f518bGated(t, s, ops.ResMetadataCache)
+	g, w = f518bGated(t, s, bookres.MetadataCache)
 	require.NoError(t, g.SetRaw(f518bCacheKey, []byte("same")))
 	require.Equal(t, map[string]bool{"books/metadata_cache": true}, w.Stamped(), "declared, the same write is admitted and recorded")
 }
@@ -73,13 +73,13 @@ func TestF518b_BlindSpot_DeleteOfAnAbsentKey(t *testing.T) {
 	require.NoError(t, s.DeleteMetadataCache("bk-absent")) // the ungated write
 	require.Zero(t, t6g5DiffStore(before, t6g5Snapshot(t, s)).changed, "deleting nothing changes no key")
 
-	g, w := f518bGated(t, s, ops.ResBooks)
+	g, w := f518bGated(t, s, bookres.Books)
 	err := g.DeleteMetadataCache("bk-absent")
 	require.ErrorIs(t, err, tasks.ErrOutsideEffects)
 	require.Contains(t, err.Error(), "books/metadata_cache")
 	require.Empty(t, w.Writes())
 
-	g, w = f518bGated(t, s, ops.ResMetadataCache, ops.ResIndexes)
+	g, w = f518bGated(t, s, bookres.MetadataCache, bookres.Indexes)
 	require.NoError(t, g.DeleteMetadataCache("bk-absent"))
 	require.Equal(t, map[string]bool{"books/metadata_cache": true, "books/indexes": true}, w.Stamped())
 }
@@ -92,14 +92,14 @@ func TestF518b_BlindSpot_KeyCreatedAndDeletedInOneWindow(t *testing.T) {
 	require.NoError(t, s.DeleteRaw(f518bCacheKey))
 	require.Zero(t, t6g5DiffStore(before, t6g5Snapshot(t, s)).changed, "the window shows no key changed")
 
-	g, w := f518bGated(t, s, ops.ResBooks)
+	g, w := f518bGated(t, s, bookres.Books)
 	err := g.SetRaw(f518bCacheKey, []byte("scratch"))
 	require.ErrorIs(t, err, tasks.ErrOutsideEffects)
 	require.Empty(t, w.Writes())
 	after := t6g5Snapshot(t, s)
 	require.Equal(t, before, after, "a refused write never reached the store")
 
-	g, w = f518bGated(t, s, ops.ResMetadataCache)
+	g, w = f518bGated(t, s, bookres.MetadataCache)
 	before = t6g5Snapshot(t, s)
 	require.NoError(t, g.SetRaw(f518bCacheKey, []byte("scratch")))
 	require.NoError(t, g.DeleteRaw(f518bCacheKey))
@@ -114,13 +114,13 @@ func TestF518b_BlindSpot_KeyCreatedAndDeletedInOneWindow(t *testing.T) {
 // store stopped staging author_books_legacy rows); stamped with books alone a
 // kind that declares only books is let through.
 func TestF518b_OneTagPerWriteAdmitsWhatTheWholeRowRefuses(t *testing.T) {
-	declared := []entity.Ref{tasks.Res(writer.Module, string(ops.ResBooks))}
+	declared := []entity.Ref{tasks.Res(writer.Module, string(bookres.Books))}
 	legacy := tasks.Write{Name: "books.ModifyBook", Resource: declared[0], Subject: tasks.ResID(writer.Module, "books", "bk")}
 	require.NoError(t, tasks.CheckWrite("books.f518b", declared, legacy), "the old single-tag stamp admits it")
 
 	s := newRepairPebble(t)
 	repairBook(t, s, "bk", nil)
-	g, w := f518bGated(t, s, ops.ResBooks)
+	g, w := f518bGated(t, s, bookres.Books)
 	_, err := g.ModifyBook("bk", nil)
 	require.ErrorIs(t, err, tasks.ErrOutsideEffects)
 	for _, missing := range []string{"indexes", "metadata_cache"} {
@@ -233,7 +233,7 @@ func TestF518b_LegacyStaleSeriesRowWriteIsCoveredByTheBookRow(t *testing.T) {
 	shared := writer.SharedRows()
 	local := writer.MetafetchApplyRows()
 	for name, c := range map[string]struct {
-		row []ops.Resource
+		row []bookres.Resource
 		do  func(s *database.PebbleStore) error
 	}{
 		"ModifyBook (shared row)": {shared["ModifyBook"], func(s *database.PebbleStore) error {

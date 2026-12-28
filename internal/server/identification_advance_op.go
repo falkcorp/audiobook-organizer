@@ -21,6 +21,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/identification"
@@ -28,7 +29,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // Why this lives in internal/server and not in a plugin package (the spec
@@ -375,8 +375,8 @@ func (s *Server) identificationAdvanceNative(deps t7Deps, sched func(tasks.Kind)
 	// Every write is one book's, under that book's lock (identItemUnderBookLock),
 	// except the shared provider-answer rows the fetch fills (provider_answers),
 	// which no book's lock covers.
-	c.Effects = t7Writes(ops.ResMetadataCache, ops.ResIndexes, ops.ResProviderAnswers).
-		PerItem(t7Res(ops.ResMetadataCache, ops.ResIndexes)...)
+	c.Effects = t7Writes(bookres.MetadataCache, bookres.Indexes, bookres.ProviderAnswers).
+		PerItem(t7Res(bookres.MetadataCache, bookres.Indexes)...)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {

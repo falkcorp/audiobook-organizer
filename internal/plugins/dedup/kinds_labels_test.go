@@ -19,10 +19,10 @@ import (
 
 	"github.com/falkcorp/mediacore/tasks"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup/unified"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
@@ -230,7 +230,7 @@ func labelRows() []kindRow {
 			HeadID: "dedup.mine-gold-labels", Title: "Mine high-confidence dedup labels",
 			HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
 			Priority: tasks.PriorityNormal, Timeout: 60 * time.Minute,
-			Writes: []ops.Resource{ops.ResEmbeddings}, Reads: []ops.Resource{ops.ResBooks, ops.ResBookFiles},
+			Writes: []bookres.Resource{bookres.Embeddings}, Reads: []bookres.Resource{bookres.Books, bookres.BookFiles},
 			Par: []string{"cpu"}, ParGot: []tasks.Parallelism{tasks.CPU()},
 			HeadKey: "dedup.mine-gold-labels",
 		},
@@ -238,15 +238,15 @@ func labelRows() []kindRow {
 			HeadID: "dedup.rebuild-gold-labels", Title: "Rebuild mechanically-derived gold labels",
 			HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
 			Priority: tasks.PriorityNormal, Timeout: 60 * time.Minute,
-			Writes: []ops.Resource{ops.ResEmbeddings}, Reads: []ops.Resource{ops.ResBooks, ops.ResBookFiles},
+			Writes: []bookres.Resource{bookres.Embeddings}, Reads: []bookres.Resource{bookres.Books, bookres.BookFiles},
 			HeadKey: "dedup.rebuild-gold-labels",
 		},
 		{
 			HeadID: "dedup.rescore-labeled-examples", Title: "Rescore labeled examples (populate ScoreBreakdowns for calibration)",
 			HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
 			Priority: tasks.PriorityNormal, Timeout: 60 * time.Minute,
-			Writes: []ops.Resource{ops.ResEmbeddings},
-			Reads:  []ops.Resource{ops.ResBooks, ops.ResBookFiles, ops.ResAuthors, ops.ResIndexes},
+			Writes: []bookres.Resource{bookres.Embeddings},
+			Reads:  []bookres.Resource{bookres.Books, bookres.BookFiles, bookres.Authors, bookres.Indexes},
 			Par:    []string{"cpu"}, ParGot: []tasks.Parallelism{tasks.CPU()},
 			HeadKey: "dedup.rescore-labeled-examples",
 		},
@@ -254,14 +254,14 @@ func labelRows() []kindRow {
 			HeadID: "dedup.calibrate-composite", Title: "Calibrate composite scorer (report; apply gated)",
 			HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
 			Priority: tasks.PriorityNormal, Timeout: 30 * time.Minute,
-			Writes:  []ops.Resource{ops.ResSettings, ops.ResEmbeddings},
+			Writes:  []bookres.Resource{bookres.Settings, bookres.Embeddings},
 			HeadKey: "dedup.calibrate-composite",
 		},
 		{
 			HeadID: "dedup.llm-review", Title: "LLM review of candidates",
 			HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
 			Priority: tasks.PriorityLow, Timeout: 120 * time.Minute,
-			Writes: []ops.Resource{ops.ResEmbeddings}, Reads: []ops.Resource{ops.ResBooks, ops.ResAuthors},
+			Writes: []bookres.Resource{bookres.Embeddings}, Reads: []bookres.Resource{bookres.Books, bookres.Authors},
 			HeadKey: "dedup.llm-review",
 		},
 	}

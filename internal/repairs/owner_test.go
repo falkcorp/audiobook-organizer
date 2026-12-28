@@ -13,9 +13,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // ownerFixer lists "own" as an owner row (skipped, owner-applicable) and
@@ -350,4 +350,4 @@ func TestOwnerGrants_IssueOnlyForAccessOwner(t *testing.T) {
 
 // Writes implements Fixer: Modify, and the owner audit note the engine
 // journals for an owner row (journalOwnerApply: operations).
-func (f *ownerFixer) Writes() []ops.Resource { return []ops.Resource{ops.ResOperations} }
+func (f *ownerFixer) Writes() []bookres.Resource { return []bookres.Resource{bookres.Operations} }

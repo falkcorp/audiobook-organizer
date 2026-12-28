@@ -8,14 +8,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"go/ast"
-	"go/parser"
-	"go/token"
 	"log/slog"
-	"path/filepath"
 	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -24,11 +19,11 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance/resources"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/serverdecode"
 	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/tasks"
@@ -874,16 +869,16 @@ type t6g4Want struct {
 	// child (parent kind + ".batch") declares the same derived write set and holds
 	// only its batch. HEAD's v2 shell for the same ID is unchanged.
 	batchParent bool
-	// writes is the native write set, spelled with the pkg/ops constants (and
-	// checked against pkg/ops/effects.go by TestT6G4Kinds_EveryDeclaredResourceIsAPkgOpsConstant);
+	// writes is the native write set, spelled with the bookres constants (and
+	// checked against internal/books/bookres/bookres.go by TestT6G4Kinds_EveryDeclaredResourceIsABookresConstant);
 	// nil with readOnly true means "Declared ReadOnly".
-	writes []ops.Resource
+	writes []bookres.Resource
 	// calls are the writer methods the kind's core can call and outside the
 	// resources it writes without a writer call; writes is DERIVED from them by
 	// t6g4DeriveWrites (the sorted union of the shared table's rows for calls plus
 	// outside), never typed, so a row that widens widens the expectation.
 	calls    []string
-	outside  []ops.Resource
+	outside  []bookres.Resource
 	readOnly bool
 	// liveOnly: HEAD runs this only in an explicit live mode (rule R7).
 	liveOnly bool
@@ -914,7 +909,7 @@ func t6g4DeriveWrites(rows []t6g4Want) []t6g4Want {
 }
 
 // t6g4Expected is in file order (the order of t6g4Kinds). Write sets use only the
-// resource names pkg/ops defines; a store with no such name is not declared (see
+// resource names bookres defines; a store with no such name is not declared (see
 // the PR's Review decisions).
 var t6g4Expected = t6g4DeriveWrites([]t6g4Want{
 	{kind: aiDedupBatchKind, head: func(p *Plugin) sdk.OperationDef { return p.aiDedupBatchDef() },
@@ -922,29 +917,29 @@ var t6g4Expected = t6g4DeriveWrites([]t6g4Want{
 	{kind: dedupExactTriageKind, head: func(p *Plugin) sdk.OperationDef { return p.dedupExactTriageDef() },
 		resume: tasks.ResumeFromZero, calls: []string{"DedupTriageApply"}, helpReworded: true},
 	{kind: dedupeBookFileRowsKind, head: func(p *Plugin) sdk.OperationDef { return p.dedupeBookFileRowsDef() },
-		resume: tasks.ResumeFromZero, calls: []string{"CarryOverFingerprintWindows", "CreateOperationChange", "DeleteBookFilesByIDs", "RecomputeBookAggregates", "RepointSyncFile", "UpdateBookFile"}, outside: []ops.Resource{ops.ResFiles}, hasDependsOn: true, helpReworded: true},
+		resume: tasks.ResumeFromZero, calls: []string{"CarryOverFingerprintWindows", "CreateOperationChange", "DeleteBookFilesByIDs", "RecomputeBookAggregates", "RepointSyncFile", "UpdateBookFile"}, outside: []bookres.Resource{bookres.Files}, hasDependsOn: true, helpReworded: true},
 	{kind: durationBackfillKind, head: func(p *Plugin) sdk.OperationDef { return p.durationBackfillDef() },
 		resume: tasks.ResumeFromZero, calls: []string{"ModifyBook", "ModifyBookFileDeferAggregates", "ModifyBookFileReportingRecompute", "RecomputeBookAggregates", "UpdateBookFiles"}, helpReworded: true},
 	{kind: extractWAVClipsKind, head: func(p *Plugin) sdk.OperationDef { return p.extractWAVClipsDef() },
-		resume: tasks.ResumeContinue, yieldsNatively: true, batchParent: true, calls: []string{"SetBookFileHash"}, outside: []ops.Resource{ops.ResFiles}, liveOnly: true},
+		resume: tasks.ResumeContinue, yieldsNatively: true, batchParent: true, calls: []string{"SetBookFileHash"}, outside: []bookres.Resource{bookres.Files}, liveOnly: true},
 	{kind: fileIntroKind, head: func(p *Plugin) sdk.OperationDef { return p.fileIntroTranscribeDef() },
 		resume: tasks.ResumeContinue, yieldsNatively: true, batchParent: true, calls: []string{"SetBookFileIntro", "ClearBookFileIntro", "RecordIntroTimeout", "ClearIntroTimeouts", "ModifyBook"}, helpReworded: true},
 	{kind: fileProvenanceCaptureKind, head: func(p *Plugin) sdk.OperationDef { return p.fileProvenanceCaptureDef() },
 		resume: tasks.ResumeFromZero, calls: []string{"AppendFileEvent"}, timeout: 120 * time.Minute, helpReworded: true},
 	{kind: fileProvenanceExportKind, head: func(p *Plugin) sdk.OperationDef { return p.fileProvenanceExportDef() },
-		resume: tasks.ResumeFromZero, calls: []string{"SetFileProvExportCursor"}, outside: []ops.Resource{ops.ResFiles}, timeout: 120 * time.Minute, helpReworded: true},
+		resume: tasks.ResumeFromZero, calls: []string{"SetFileProvExportCursor"}, outside: []bookres.Resource{bookres.Files}, timeout: 120 * time.Minute, helpReworded: true},
 	{kind: filePathCollisionReportKind, head: func(p *Plugin) sdk.OperationDef { return p.filePathCollisionReportDef() },
 		resume: tasks.ResumeFromZero, readOnly: true},
 	{kind: fsRegroupKind, head: func(p *Plugin) sdk.OperationDef { return p.fsRegroupXMLDef() },
 		resume: tasks.ResumeContinue, headCheckpoints: true, calls: []string{"CreateBookFile", "FollowRetiredShell", "MarkOperationChangesReverted", "ModifyBook", "MoveBookFilesToBookBulk", "ReassignExternalID", "RecomputeBookAggregates", "UpdateBookFiles"}, helpReworded: true},
 	{kind: identIndexKind, head: func(p *Plugin) sdk.OperationDef { return p.identIndexRebuildDef() },
-		resume: tasks.ResumeFromZero, calls: []string{"RebuildIdentIndex"}, outside: []ops.Resource{ops.ResBooks}, helpReworded: true},
+		resume: tasks.ResumeFromZero, calls: []string{"RebuildIdentIndex"}, outside: []bookres.Resource{bookres.Books}, helpReworded: true},
 	{kind: integrityCheckKind, head: func(p *Plugin) sdk.OperationDef { return p.integrityCheckDef() },
 		resume: tasks.ResumeFromZero, readOnly: true},
 	{kind: introMigrateSingleFileKind, head: func(p *Plugin) sdk.OperationDef { return p.introMigrateSingleFileDef() },
 		resume: tasks.ResumeContinue, yieldsNatively: true, batchParent: true, calls: []string{"UpdateBookFile"}, helpReworded: true},
 	{kind: introTranscribeKind, head: func(p *Plugin) sdk.OperationDef { return p.introTranscribeDef() },
-		resume: tasks.ResumeFromZero, calls: []string{"ClearIntroTimeouts", "ModifyBook", "OpenWhisperJournal", "RecordIntroTimeout"}, outside: []ops.Resource{ops.ResFiles}, noLive: true, helpReworded: true},
+		resume: tasks.ResumeFromZero, calls: []string{"ClearIntroTimeouts", "ModifyBook", "OpenWhisperJournal", "RecordIntroTimeout"}, outside: []bookres.Resource{bookres.Files}, noLive: true, helpReworded: true},
 	// chapters-verify (F5-18 step 4c): HEAD declares no Writes, but its live run
 	// appends to and forgets from the whisper journal, which the native kind
 	// opens through the gated writer. FromZero (HEAD Requeue): the owner's
@@ -953,57 +948,13 @@ var t6g4Expected = t6g4DeriveWrites([]t6g4Want{
 		resume: tasks.ResumeFromZero, calls: []string{"OpenWhisperJournal"}, noLive: true, helpReworded: true},
 })
 
-// t6g4PkgOpsResources is pkg/ops's resource vocabulary: the string value of every
-// constant of type Resource declared in pkg/ops/effects.go, read from the source
-// with go/ast so it cannot drift from a hand-kept copy. (A coined name still
-// compiles as a bare string, so the vocabulary is checked by value, not by the
-// compiler.)
-func t6g4PkgOpsResources(t *testing.T) []ops.Resource {
-	t.Helper()
-	// go test runs in the package directory, and -trimpath only strips file
-	// names from the binary, not the working directory.
-	path := filepath.Join("..", "..", "..", "pkg", "ops", "effects.go")
-	f, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
-	if err != nil {
-		t.Fatalf("parse %s: %v", path, err)
-	}
-	var out []ops.Resource
-	for _, d := range f.Decls {
-		gd, ok := d.(*ast.GenDecl)
-		if !ok || gd.Tok != token.CONST {
-			continue
-		}
-		for _, sp := range gd.Specs {
-			vs := sp.(*ast.ValueSpec)
-			if id, ok := vs.Type.(*ast.Ident); !ok || id.Name != "Resource" {
-				continue
-			}
-			for _, v := range vs.Values {
-				lit, ok := v.(*ast.BasicLit)
-				if !ok || lit.Kind != token.STRING {
-					t.Fatalf("a Resource constant in %s is not a string literal: %T", path, v)
-				}
-				s, err := strconv.Unquote(lit.Value)
-				if err != nil {
-					t.Fatal(err)
-				}
-				out = append(out, ops.Resource(s))
-			}
-		}
-	}
-	if len(out) < 17 || !slices.Contains(out, ops.ResBooks) || !slices.Contains(out, ops.ResFiles) {
-		t.Fatalf("read %d Resource constants from %s (%v); the parse is wrong", len(out), path, out)
-	}
-	return out
-}
-
-// TestT6G4Kinds_EveryDeclaredResourceIsAPkgOpsConstant: every resource name any
+// TestT6G4Kinds_EveryDeclaredResourceIsABookresConstant: every resource name any
 // group-4 kind declares (writes, reads or deletes), every name in the spy map and
-// every name in the expected table is the value of a constant in pkg/ops. The
-// vocabulary is closed: a new name is a decision for the owner of pkg/ops, not
+// every name in the expected table is the value of a constant in bookres. The
+// vocabulary is closed: a new name is a decision for the owner of bookres, not
 // something a kind coins.
-func TestT6G4Kinds_EveryDeclaredResourceIsAPkgOpsConstant(t *testing.T) {
-	vocab := t6g4PkgOpsResources(t)
+func TestT6G4Kinds_EveryDeclaredResourceIsABookresConstant(t *testing.T) {
+	vocab := bookres.All()
 	deps, _ := fakeT6G4Deps(t)
 	for _, d := range t6g4KindsUnchecked(deps, nil) {
 		e := tasks.CommonOf(d).Effects
@@ -1018,22 +969,22 @@ func TestT6G4Kinds_EveryDeclaredResourceIsAPkgOpsConstant(t *testing.T) {
 			kinds = append(kinds, r.Kind)
 		}
 		for _, k := range kinds {
-			if !slices.Contains(vocab, ops.Resource(k)) {
-				t.Errorf("%s declares %q, which is not a pkg/ops Resource constant", d.Kind(), k)
+			if !slices.Contains(vocab, bookres.Resource(k)) {
+				t.Errorf("%s declares %q, which is not a bookres Resource constant", d.Kind(), k)
 			}
 		}
 	}
 	for m, rs := range t6g4WriterResource {
 		for _, r := range rs {
 			if !slices.Contains(vocab, r) {
-				t.Errorf("the spy map sends %s to %q, which is not a pkg/ops Resource constant", m, r)
+				t.Errorf("the spy map sends %s to %q, which is not a bookres Resource constant", m, r)
 			}
 		}
 	}
 	for _, w := range t6g4Expected {
 		for _, r := range w.writes {
 			if !slices.Contains(vocab, r) {
-				t.Errorf("the expected table gives %s the write %q, which is not a pkg/ops Resource constant", w.kind, r)
+				t.Errorf("the expected table gives %s the write %q, which is not a bookres Resource constant", w.kind, r)
 			}
 		}
 	}
@@ -1206,11 +1157,11 @@ func TestT6G4Kinds_MatchHEADDefs(t *testing.T) {
 			} else if got := t6g4WriteKinds(c.Effects); w.readOnly != c.Effects.IsReadOnly() || !slices.Equal(got, want) {
 				t.Errorf("Effects: readOnly=%v writes=%v, want readOnly=%v writes=%v", c.Effects.IsReadOnly(), got, w.readOnly, want)
 			}
-			// Every declared name (reads included) is a pkg/ops resource constant:
+			// Every declared name (reads included) is a bookres resource constant:
 			// the vocabulary is closed, a new name is a Review decision, not a coin.
 			for _, r := range append(c.Effects.WriteSet(), c.Effects.ReadSet()...) {
-				if !slices.Contains(t6g4PkgOpsResources(t), ops.Resource(r.Kind)) {
-					t.Errorf("Effects name %q, which is not a pkg/ops resource constant", r.Kind)
+				if !slices.Contains(bookres.All(), bookres.Resource(r.Kind)) {
+					t.Errorf("Effects name %q, which is not a bookres resource constant", r.Kind)
 				}
 			}
 			if head.ID != string(w.kind)[len("books."):] {
@@ -1402,7 +1353,7 @@ func TestT6G4Kinds_RefuseModeKeys(t *testing.T) {
 }
 
 // t6g4WriterResource is the spy's method-to-resource map: for every method of
-// t6g4Writer, the pkg/ops resources a call to it writes. It is this group's view
+// t6g4Writer, the bookres resources a call to it writes. It is this group's view
 // of t6WriterResources (kinds_resources.go), the one table of every converted
 // group, so a method that reaches two resources carries both: every book_file
 // method that notifies the aggregate recompute (SetBookFileHash, UpdateBookFile,
@@ -1421,7 +1372,7 @@ func t6g4WriterCalls(name string) bool { _, ok := t6g4WriterResource[name]; retu
 // TestT6G4Kinds_WriterSpyMapCoversInterface: every method of t6g4Writer has a
 // spy mapping, so a writer method added without one fails here rather than
 // slipping past the recorded-writes check; every mapped name is a real method
-// and a pkg/ops resource.
+// and a bookres resource.
 func TestT6G4Kinds_WriterSpyMapCoversInterface(t *testing.T) {
 	iface := reflect.TypeFor[t6g4Writer]()
 	seen := map[string]bool{}
@@ -1440,8 +1391,8 @@ func TestT6G4Kinds_WriterSpyMapCoversInterface(t *testing.T) {
 			t.Errorf("%s has a nil row: an empty row is an explicit empty list", name)
 		}
 		for _, res := range rs {
-			if !slices.Contains(t6g4PkgOpsResources(t), res) {
-				t.Errorf("%s maps to %q, not a pkg/ops resource", name, res)
+			if !slices.Contains(bookres.All(), res) {
+				t.Errorf("%s maps to %q, not a bookres resource", name, res)
 			}
 		}
 	}

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 )
 
 // rowsPinned is every row of Table(): the resources a
@@ -204,7 +204,7 @@ func TestTable_RowsAreNonNilAndFresh(t *testing.T) {
 			t.Errorf("Table[%s] is nil, want an explicit empty row", method)
 		}
 		if len(row) > 0 {
-			row[0] = ops.Resource("scribbled")
+			row[0] = bookres.Resource("scribbled")
 			if b[method][0] == "scribbled" {
 				t.Errorf("Table[%s] shares its backing array between calls", method)
 			}
@@ -215,8 +215,8 @@ func TestTable_RowsAreNonNilAndFresh(t *testing.T) {
 // TestUnion_SortedDeduplicatedNonNil pins the contract the jobs' derivation relies
 // on: a sorted, duplicate-free, non-nil result.
 func TestUnion_SortedDeduplicatedNonNil(t *testing.T) {
-	got := Union([]ops.Resource{ops.ResBooks, ops.ResAuthors}, nil, []ops.Resource{ops.ResBooks, ops.ResAuthors})
-	if want := []ops.Resource{ops.ResAuthors, ops.ResBooks}; !slices.Equal(got, want) {
+	got := Union([]bookres.Resource{bookres.Books, bookres.Authors}, nil, []bookres.Resource{bookres.Books, bookres.Authors})
+	if want := []bookres.Resource{bookres.Authors, bookres.Books}; !slices.Equal(got, want) {
 		t.Errorf("Union = %v, want %v", got, want)
 	}
 	if empty := Union(); empty == nil || len(empty) != 0 {

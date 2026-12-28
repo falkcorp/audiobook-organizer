@@ -19,10 +19,10 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	dbtest "github.com/falkcorp/audiobook-organizer/internal/books/store/storetest"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // ---- fakes ----
@@ -1309,4 +1309,4 @@ func TestGuardBooks_Credits(t *testing.T) {
 }
 
 // Writes implements Fixer: Modify only.
-func (f *trimFixer) Writes() []ops.Resource { return nil }
+func (f *trimFixer) Writes() []bookres.Resource { return nil }

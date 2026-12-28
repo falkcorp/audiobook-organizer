@@ -19,13 +19,13 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance/resources"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 	pathutil "github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"github.com/falkcorp/audiobook-organizer/internal/versions"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/tasks/taskstest"
 	"github.com/stretchr/testify/assert"
@@ -34,7 +34,7 @@ import (
 
 // --- recording fakes of t6g3Writer and t6g3Store (rule R10) ---
 
-// t6g3MethodResources maps each t6g3Writer write method to the pkg/ops/effects.go
+// t6g3MethodResources maps each t6g3Writer write method to the internal/books/bookres/bookres.go
 // resources it can write: this group's view of t6WriterResources
 // (kinds_resources.go), the one method table of every converted group, so a method
 // carries the same row here as in every other group (ModifyBook writes the books
@@ -613,7 +613,7 @@ type t6g3Want struct {
 // fails TestT6G3Kinds_MatchHEADDefs. A kind with neither is ReadOnly.
 type t6g3KindWrites struct {
 	calls   []string
-	outside []ops.Resource
+	outside []bookres.Resource
 }
 
 var t6g3KindCalls = map[string]t6g3KindWrites{
@@ -629,7 +629,7 @@ var t6g3KindCalls = map[string]t6g3KindWrites{
 	"maintenance.compact-activity-log":        {calls: []string{"CompactActivityEntries"}},
 	// The cover is stored under the covers directory (files), the book is stamped
 	// (ModifyBook) and the change journaled for the op revert.
-	"maintenance.folder-cover-backfill": {calls: []string{"ModifyBook", "CreateOperationChange"}, outside: []ops.Resource{ops.ResFiles}},
+	"maintenance.folder-cover-backfill": {calls: []string{"ModifyBook", "CreateOperationChange"}, outside: []bookres.Resource{bookres.Files}},
 	"maintenance.cover-text-read":       {calls: []string{"SetRaw"}},
 	"maintenance.credit-census":         {},
 	"maintenance.credits-backfill": {calls: []string{
@@ -643,7 +643,7 @@ func t6g3ExpectedWrites(t *testing.T, headID string) []string {
 	t.Helper()
 	kw, ok := t6g3KindCalls[headID]
 	require.True(t, ok, "t6g3KindCalls has no entry for %s", headID)
-	rows := [][]ops.Resource{kw.outside}
+	rows := [][]bookres.Resource{kw.outside}
 	for _, m := range kw.calls {
 		row, ok := t6g3MethodResources[m]
 		require.True(t, ok, "%s: calls %s, which has no row in t6g3MethodResources", headID, m)

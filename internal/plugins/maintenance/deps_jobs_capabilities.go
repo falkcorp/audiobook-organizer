@@ -8,9 +8,9 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/authorcredit"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/syncapi/progress"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // The capabilities of the jobs' store beyond jobs.Store (F5-18c, round 2).
@@ -231,7 +231,7 @@ func (w *booksJobsStore) TitleCacheKey() authorcredit.TitleKey { return w.caps.t
 // --- writes with a row in the shared table -------------------------------
 
 func (w *booksJobsStore) AppendFileEvent(e database.FileEvent) error {
-	return w.gate.do(runless(), "AppendFileEvent", kindRef(ops.ResFileProvenance), func(context.Context) error {
+	return w.gate.do(runless(), "AppendFileEvent", kindRef(bookres.FileProvenance), func(context.Context) error {
 		return w.caps.provenance.AppendFileEvent(e)
 	})
 }
@@ -243,7 +243,7 @@ func (w *booksJobsStore) ClearUserPositions(userID, bookID string) error {
 }
 
 func (w *booksJobsStore) CopyBookmarkIfAbsent(b progress.Bookmark) (copied bool, err error) {
-	err = w.gate.do(runless(), "CopyBookmarkIfAbsent", kindRef(ops.ResUserState), func(context.Context) error {
+	err = w.gate.do(runless(), "CopyBookmarkIfAbsent", kindRef(bookres.UserState), func(context.Context) error {
 		var e error
 		copied, e = w.caps.bookmarkCopier.CopyBookmarkIfAbsent(b)
 		return e
@@ -252,7 +252,7 @@ func (w *booksJobsStore) CopyBookmarkIfAbsent(b progress.Bookmark) (copied bool,
 }
 
 func (w *booksJobsStore) DeleteSeries(id int) error {
-	return w.gate.do(runless(), "DeleteSeries", kindRef(ops.ResSeries), func(context.Context) error {
+	return w.gate.do(runless(), "DeleteSeries", kindRef(bookres.Series), func(context.Context) error {
 		return w.caps.store.DeleteSeries(id)
 	})
 }
@@ -270,7 +270,7 @@ func (w *booksJobsStore) SetUserPositionAt(userID, bookID, segmentID string, pos
 }
 
 func (w *booksJobsStore) SweepExpiredMetrics() (deleted int64, err error) {
-	err = w.gate.do(runless(), "SweepExpiredMetrics", kindRef(ops.ResMetrics), func(context.Context) error {
+	err = w.gate.do(runless(), "SweepExpiredMetrics", kindRef(bookres.Metrics), func(context.Context) error {
 		var e error
 		deleted, e = w.caps.metrics.SweepExpiredMetrics()
 		return e
@@ -341,7 +341,7 @@ func (w *booksJobsStore) RevertBookToVersion(id string, ts time.Time) (out *data
 }
 
 func (w *booksJobsStore) UpdateSeriesName(id int, name string) error {
-	return w.gate.do(runless(), "UpdateSeriesName", kindRef(ops.ResSeries), func(context.Context) error {
+	return w.gate.do(runless(), "UpdateSeriesName", kindRef(bookres.Series), func(context.Context) error {
 		return w.caps.store.UpdateSeriesName(id, name)
 	})
 }

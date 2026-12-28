@@ -19,13 +19,13 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/masterlist"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // masterListImportFixerID is the Repairs-lane id of the master-list import
@@ -495,8 +495,8 @@ func (f *masterListImportFixer) Replan(ctx context.Context, _ json.RawMessage, p
 // Writes implements repairs.Fixer: SetUserStateChecked and JournalStep (user_state, operations), and the
 // read-elsewhere record it creates through its store (CreateElsewhere,
 // mlist:elsewhere:), which is the user's read state (user_state).
-func (f *masterListImportFixer) Writes() []ops.Resource {
-	return []ops.Resource{ops.ResUserState, ops.ResOperations}
+func (f *masterListImportFixer) Writes() []bookres.Resource {
+	return []bookres.Resource{bookres.UserState, bookres.Operations}
 }
 
 // Apply writes a row through the Writer: a matched row's user state (the Writer

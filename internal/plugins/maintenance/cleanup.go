@@ -15,13 +15,13 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/appdirs"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/transcode"
 	"github.com/falkcorp/audiobook-organizer/internal/versions"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -81,7 +81,7 @@ func runPurgeDeletedCore(ctx context.Context, env purgeDeletedEnv) (struct{}, er
 // Timeout are the stricter gate and longer budget the merged defs carried: the
 // purge deletes books and files, so the alias must not widen who can run it.
 func (p *Plugin) purgeDeletedKind(deps t6g3Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
-	eff := tasks.Writes(append(slices.Clone(t6g3PurgeWrites), t6g3Res(ops.ResActivity))...).PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes))
+	eff := tasks.Writes(append(slices.Clone(t6g3PurgeWrites), t6g3Res(bookres.Activity))...).PerItem(t6g3Res(bookres.Books), t6g3Res(bookres.MetadataCache), t6g3Res(bookres.Indexes))
 	return tasks.Task(t6g3PurgeDeletedKind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: t6g3Common(t6g3PurgeDeletedKind, sched, tasks.Common{
 			Title: "Purge soft-deleted books past retention",
@@ -148,7 +148,7 @@ func runTombstoneCleanupCore(_ context.Context, env tombstoneCleanupEnv) (tombst
 // tombstone_cleanup scheduler task enqueues this def. Permissions and the 1h
 // Timeout are the stricter gate and longer budget the merged def carried.
 func (p *Plugin) tombstoneCleanupKind(deps t6g3Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
-	eff := tasks.Writes(t6g3Res(ops.ResAuthors))
+	eff := tasks.Writes(t6g3Res(bookres.Authors))
 	return tasks.Task(t6g3TombstoneCleanupKind, tasks.TaskSpec[json.RawMessage, tombstoneCleanupResult]{
 		Common: t6g3Common(t6g3TombstoneCleanupKind, sched, tasks.Common{
 			Title: "Resolve author tombstone chains",
@@ -217,7 +217,7 @@ func runTempFileCleanupCore(_ context.Context, env tempFileCleanupEnv) (tempFile
 // budgets are the stricter gate and longer budgets the merged def carried: the
 // sweep deletes files, so the alias must not widen who can run it.
 func (p *Plugin) tempFileCleanupKind(deps t6g3Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
-	eff := tasks.Writes(t6g3Res(ops.ResFiles), t6g3Res(ops.ResActivity))
+	eff := tasks.Writes(t6g3Res(bookres.Files), t6g3Res(bookres.Activity))
 	return tasks.Task(t6g3TempFileCleanupKind, tasks.TaskSpec[json.RawMessage, tempFileCleanupResult]{
 		Common: t6g3Common(t6g3TempFileCleanupKind, sched, tasks.Common{
 			// LivenessNone requires an explicit budget
@@ -324,7 +324,7 @@ func runTranscodeTempCleanupCore(ctx context.Context, env transcodeTempCleanupEn
 // transcode_temp_cleanup scheduler task drives it) and shares temp-file-cleanup's
 // ConcurrencyKey, which serializes the two without deduping them.
 func (p *Plugin) transcodeTempCleanupKind(deps t6g3Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
-	eff := tasks.Writes(t6g3Res(ops.ResFiles))
+	eff := tasks.Writes(t6g3Res(bookres.Files))
 	return tasks.Task(t6g3TranscodeTempCleanupKind, tasks.TaskSpec[json.RawMessage, transcodeTempCleanupResult]{
 		Common: t6g3Common(t6g3TranscodeTempCleanupKind, sched, tasks.Common{
 			// LivenessNone requires an explicit budget
@@ -376,7 +376,7 @@ type cleanupActivityLogResult struct {
 // compaction, summarize, prune and index repair all rewrite the activity log
 // (activity).
 func (p *Plugin) cleanupActivityLogKind(deps t6g3Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
-	eff := tasks.Writes(t6g3Res(ops.ResActivity))
+	eff := tasks.Writes(t6g3Res(bookres.Activity))
 	return tasks.Task(t6g3CleanupActivityLogKind, tasks.TaskSpec[json.RawMessage, cleanupActivityLogResult]{
 		Common: t6g3Common(t6g3CleanupActivityLogKind, sched, tasks.Common{
 			// Raised from the 5m default on 2026-09-10, when every pass ran on
@@ -516,7 +516,7 @@ type cleanupOldBackupsResult struct {
 // (TestCleanupOldBackups_RequeueIsIdempotent, and
 // TestRunCleanupOldBackups_FailedRemoveIsLoggedNotCounted for the failed remove).
 func (p *Plugin) cleanupOldBackupsKind(deps t6g3Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
-	eff := tasks.Writes(t6g3Res(ops.ResFiles))
+	eff := tasks.Writes(t6g3Res(bookres.Files))
 	return tasks.Task(t6g3CleanupOldBackupsKind, tasks.TaskSpec[json.RawMessage, cleanupOldBackupsResult]{
 		Common: t6g3Common(t6g3CleanupOldBackupsKind, sched, tasks.Common{
 			// LivenessNone requires an explicit budget
@@ -786,7 +786,7 @@ type trashCleanupEnv struct {
 // trash_cleanup scheduler task enqueues this def. Permissions and the 1h
 // budgets are the stricter gate and longer budgets the merged def carried.
 func (p *Plugin) trashCleanupKind(deps t6g3Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
-	eff := tasks.Writes(t6g3TrashCleanupWrites...).PerItem(t6g3Res(ops.ResBooks))
+	eff := tasks.Writes(t6g3TrashCleanupWrites...).PerItem(t6g3Res(bookres.Books))
 	return tasks.Task(t6g3TrashCleanupKind, tasks.TaskSpec[json.RawMessage, TrashCleanupResult]{
 		Common: t6g3Common(t6g3TrashCleanupKind, sched, tasks.Common{
 			// LivenessNone requires an explicit budget

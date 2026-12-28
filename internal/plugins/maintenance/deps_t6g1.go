@@ -18,10 +18,10 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/applygate"
 	"github.com/falkcorp/audiobook-organizer/internal/authorevidence"
 	"github.com/falkcorp/audiobook-organizer/internal/authormerge"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/writer/metafetchgate"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // The books module's own t6g1Deps (F5-18 A6d), dark: nothing calls the builder
@@ -393,7 +393,7 @@ func (w *booksT6G1Writer) activityStore() (database.ActivityFilterIndexBackfille
 }
 
 func (w *booksT6G1Writer) ClearFilterIndexBackfillDone() error {
-	return w.gate.do(runless(), "ClearFilterIndexBackfillDone", kindRef(ops.ResActivity), func(context.Context) error {
+	return w.gate.do(runless(), "ClearFilterIndexBackfillDone", kindRef(bookres.Activity), func(context.Context) error {
 		a, err := w.activityStore()
 		if err != nil {
 			return err
@@ -403,7 +403,7 @@ func (w *booksT6G1Writer) ClearFilterIndexBackfillDone() error {
 }
 
 func (w *booksT6G1Writer) MarkFilterIndexBackfillDone() error {
-	return w.gate.do(runless(), "MarkFilterIndexBackfillDone", kindRef(ops.ResActivity), func(context.Context) error {
+	return w.gate.do(runless(), "MarkFilterIndexBackfillDone", kindRef(bookres.Activity), func(context.Context) error {
 		a, err := w.activityStore()
 		if err != nil {
 			return err
@@ -413,7 +413,7 @@ func (w *booksT6G1Writer) MarkFilterIndexBackfillDone() error {
 }
 
 func (w *booksT6G1Writer) BackfillFilterIndexWindow(ctx context.Context, from, to int64, openEnded bool) (int, error) {
-	return gatedValue(w.gate, "BackfillFilterIndexWindow", kindRef(ops.ResActivity), func() (int, error) {
+	return gatedValue(w.gate, "BackfillFilterIndexWindow", kindRef(bookres.Activity), func() (int, error) {
 		a, err := w.activityStore()
 		if err != nil {
 			return 0, err
@@ -423,7 +423,7 @@ func (w *booksT6G1Writer) BackfillFilterIndexWindow(ctx context.Context, from, t
 }
 
 func (w *booksT6G1Writer) ReconcileFilterIndexCoverage(ctx context.Context, progress database.FilterIndexProgress) (database.FilterIndexReconcileResult, error) {
-	return gatedValue(w.gate, "ReconcileFilterIndexCoverage", kindRef(ops.ResActivity), func() (database.FilterIndexReconcileResult, error) {
+	return gatedValue(w.gate, "ReconcileFilterIndexCoverage", kindRef(bookres.Activity), func() (database.FilterIndexReconcileResult, error) {
 		a, err := w.activityStore()
 		if err != nil {
 			return database.FilterIndexReconcileResult{}, err
@@ -440,7 +440,7 @@ func (w *booksT6G1Writer) ReconcileFilterIndexCoverage(ctx context.Context, prog
 // hands back the pruner with its deletions stamped too: the pruner outlives the
 // call, so a bare one would delete after the run was stopped (gatedPruner).
 func (w *booksT6G1Writer) AIJournalPruner(kind string) (t6g1JournalPruner, error) {
-	return gatedValue(w.gate, "AIJournalPruner", kindRef(ops.ResAIJournal), func() (t6g1JournalPruner, error) {
+	return gatedValue(w.gate, "AIJournalPruner", kindRef(bookres.AIJournal), func() (t6g1JournalPruner, error) {
 		j, err := resultjournal.New(w.src, kind)
 		if err != nil {
 			return nil, err
@@ -451,38 +451,38 @@ func (w *booksT6G1Writer) AIJournalPruner(kind string) (t6g1JournalPruner, error
 
 // gatedPruner is a journal pruner whose Prune is stamped under the row of the
 // call that opened it (the shared table has no row for the journal's own
-// methods), which is ops.ResAIJournal.
+// methods), which is bookres.AIJournal.
 type gatedPruner struct {
 	p    t6g1JournalPruner
 	gate booksGate
 }
 
 func (g gatedPruner) Prune(ctx context.Context, maxAge time.Duration) (int, error) {
-	return gatedValue(g.gate, "AIJournalPruner", kindRef(ops.ResAIJournal), func() (int, error) {
+	return gatedValue(g.gate, "AIJournalPruner", kindRef(bookres.AIJournal), func() (int, error) {
 		return g.p.Prune(ctx, maxAge)
 	})
 }
 
 func (w *booksT6G1Writer) CreateAuthor(name string) (*database.Author, error) {
-	return gatedValue(w.gate, "CreateAuthor", kindRef(ops.ResAuthors), func() (*database.Author, error) {
+	return gatedValue(w.gate, "CreateAuthor", kindRef(bookres.Authors), func() (*database.Author, error) {
 		return w.src.CreateAuthor(name)
 	})
 }
 
 func (w *booksT6G1Writer) DeleteAuthor(id int) error {
-	return w.gate.do(runless(), "DeleteAuthor", kindRef(ops.ResAuthors), func(context.Context) error {
+	return w.gate.do(runless(), "DeleteAuthor", kindRef(bookres.Authors), func(context.Context) error {
 		return w.src.DeleteAuthor(id)
 	})
 }
 
 func (w *booksT6G1Writer) DeleteRawBatch(keys []string) error {
-	return w.gate.do(runless(), "DeleteRawBatch", kindRef(ops.ResAuthorityLists), func(context.Context) error {
+	return w.gate.do(runless(), "DeleteRawBatch", kindRef(bookres.AuthorityLists), func(context.Context) error {
 		return w.src.DeleteRawBatch(keys)
 	})
 }
 
 func (w *booksT6G1Writer) SetRaw(key string, value []byte) error {
-	return w.gate.do(runless(), "SetRaw", kindRef(ops.ResAuthorityLists), func(context.Context) error {
+	return w.gate.do(runless(), "SetRaw", kindRef(bookres.AuthorityLists), func(context.Context) error {
 		return w.src.SetRaw(key, value)
 	})
 }
@@ -492,25 +492,25 @@ func (w *booksT6G1Writer) SetRaw(key string, value []byte) error {
 // both are stamped: a void that ran after the run was stopped would write past
 // the fence.
 func (w *booksT6G1Writer) JournalStep(opID string, row *database.OperationChange) (func() error, error) {
-	return gatedValue(w.gate, "JournalStep", kindRef(ops.ResOperations), func() (func() error, error) {
+	return gatedValue(w.gate, "JournalStep", kindRef(bookres.Operations), func() (func() error, error) {
 		void, err := authormerge.Step(w.src, opID, row)
 		if err != nil || void == nil {
 			return void, err
 		}
 		return func() error {
-			return w.gate.do(runless(), "JournalStep", kindRef(ops.ResOperations), func(context.Context) error { return void() })
+			return w.gate.do(runless(), "JournalStep", kindRef(bookres.Operations), func(context.Context) error { return void() })
 		}, nil
 	})
 }
 
 func (w *booksT6G1Writer) MergeDeleteAuthor(opID string, from, into database.Author) (authormerge.DeleteResult, error) {
-	return gatedValue(w.gate, "MergeDeleteAuthor", kindRef(ops.ResAuthors), func() (authormerge.DeleteResult, error) {
+	return gatedValue(w.gate, "MergeDeleteAuthor", kindRef(bookres.Authors), func() (authormerge.DeleteResult, error) {
 		return authormerge.MergeDelete(w.src, opID, from, into)
 	})
 }
 
 func (w *booksT6G1Writer) ModifyBookAuthors(bookID string, fn func([]database.BookAuthor) ([]database.BookAuthor, error)) ([]database.BookAuthor, error) {
-	return gatedValue(w.gate, "ModifyBookAuthors", kindRef(ops.ResAuthors), func() ([]database.BookAuthor, error) {
+	return gatedValue(w.gate, "ModifyBookAuthors", kindRef(bookres.Authors), func() ([]database.BookAuthor, error) {
 		return w.src.ModifyBookAuthors(bookID, fn)
 	})
 }
@@ -546,13 +546,13 @@ func (w *booksT6G1Writer) MoveCredits(opID string, m authormerge.CreditMove) (au
 // RecordOperationChange journals one change on the undo ledger, through the
 // classification check.
 func (w *booksT6G1Writer) RecordOperationChange(change *database.OperationChange) error {
-	return w.gate.do(runless(), "RecordOperationChange", kindRef(ops.ResOperations), func(context.Context) error {
+	return w.gate.do(runless(), "RecordOperationChange", kindRef(bookres.Operations), func(context.Context) error {
 		return database.RecordOperationChange(w.src, change)
 	})
 }
 
 func (w *booksT6G1Writer) RenameAuthorJournaled(opID string, author database.Author, name string) error {
-	return w.gate.do(runless(), "RenameAuthorJournaled", kindRef(ops.ResAuthors), func(context.Context) error {
+	return w.gate.do(runless(), "RenameAuthorJournaled", kindRef(bookres.Authors), func(context.Context) error {
 		return renameAuthorJournaled(w.src, opID, author, name)
 	})
 }

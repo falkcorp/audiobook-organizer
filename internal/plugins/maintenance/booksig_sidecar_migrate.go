@@ -13,8 +13,8 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -232,7 +232,7 @@ func t6g2BookSigSidecarMigrateMeta() t6g2Meta {
 		Kind:    t6g2KindBookSigSidecarMigrate,
 		Title:   t6g2BookSigSidecarMigrateTitle,
 		Help:    t6g2BookSigSidecarMigrateHelp,
-		Effects: tasks.Writes(t6g2Res(ops.ResBooks)...).PerItem(t6g3Res(ops.ResBooks)),
+		Effects: tasks.Writes(t6g2Res(bookres.Books)...).PerItem(t6g3Res(bookres.Books)),
 		// FromZero after a restart: safe to stop midway; rows already migrated are not
 		// candidates, and each row is one CAS-and-skip batch.
 		Resume:   tasks.ResumeFromZero,

@@ -17,7 +17,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 )
 
 // --- opchange_by_book: index rebuild op ---
@@ -161,7 +161,7 @@ func (p *Plugin) opChangeBookIndexNative(deps t6g6Deps, sched func(tasks.Kind) *
 	c := t6g6Common(opChangeBookIndexKind, sched)
 	c.Title = "Operation-journal by-book index rebuild"
 	c.Help = opChangeBookIndexHelp
-	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResOperations)))
+	c.Effects = tasks.Writes(tasks.Res("books", string(bookres.Operations)))
 	c.Resume = tasks.ResumeContinue
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books.maintenance.opchange-book-index")

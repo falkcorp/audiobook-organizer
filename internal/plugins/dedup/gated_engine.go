@@ -10,9 +10,9 @@ import (
 
 	"github.com/falkcorp/mediacore/tasks"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/books/writer"
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // The gated dedup engine (F5-18, TODO-F5-18-GATED-ENGINE): the live engine with
@@ -84,7 +84,7 @@ func engineGateRows() (writer.Rows, error) {
 	if !ok {
 		return nil, fmt.Errorf("dedup: no resource row for MergeBooks")
 	}
-	one := func(r ops.Resource) []ops.Resource { return []ops.Resource{r} }
+	one := func(r bookres.Resource) []bookres.Resource { return []bookres.Resource{r} }
 	rows := writer.Rows{}
 	for _, m := range []string{
 		dedupengine.WriteCanonicalizeCandidates, dedupengine.WriteDeleteCandidate,
@@ -96,11 +96,11 @@ func engineGateRows() (writer.Rows, error) {
 		dedupengine.WritePutMergeJournal, dedupengine.WriteCreateMergeJournal,
 		dedupengine.WriteCloseMergeJournal, dedupengine.WriteSubmitReviewJob,
 	} {
-		rows[m] = one(ops.ResEmbeddings)
+		rows[m] = one(bookres.Embeddings)
 	}
-	rows[dedupengine.WriteEnsureSingletonBookTag] = one(ops.ResBooks)
-	rows[dedupengine.WriteSaveCheckpoint] = one(ops.ResOperations)
-	rows[dedupengine.WriteClearCheckpoint] = one(ops.ResOperations)
+	rows[dedupengine.WriteEnsureSingletonBookTag] = one(bookres.Books)
+	rows[dedupengine.WriteSaveCheckpoint] = one(bookres.Operations)
+	rows[dedupengine.WriteClearCheckpoint] = one(bookres.Operations)
 	rows[dedupengine.WriteMergeBooks] = slices.Clone(mergeRow)
 	return rows, nil
 }

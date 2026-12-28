@@ -11,9 +11,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/tasks/taskstest"
 )
@@ -140,7 +140,7 @@ func TestBookCombineCore_WaitsOnlyForItsHeldBooks(t *testing.T) {
 // ident: rows the book writes stage and the survivor's dirty mark (indexes).
 func TestBookMergeAndCombineNative_DeclareBooksPerItem(t *testing.T) {
 	defs := t7ServerDefs(t, t7TestDeps(t))
-	perItem := t7Res(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)
+	perItem := t7Res(bookres.Books, bookres.MetadataCache, bookres.Indexes)
 	for _, id := range []string{dedupBookMergeOpID, dedupBookCombineOpID} {
 		eff := tasks.CommonOf(t7ByKind(t, defs, t7KindFor(id))).Effects
 		require.Equal(t, perItem, eff.PerItemSet(), id)

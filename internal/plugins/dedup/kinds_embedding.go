@@ -9,7 +9,7 @@ import (
 
 	"github.com/falkcorp/mediacore/tasks"
 
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 )
 
 // The embedding group (F5-04): the definitions that embed books and authors,
@@ -128,7 +128,7 @@ func (p *Plugin) cleanupOrphanEmbeddingsNative(d EmbeddingKindDeps, sched func(t
 	c.Help = cleanupOrphanEmbeddingsHelp
 	// Writes found: the delete pass calls EmbeddingStore.Delete, which removes
 	// emb:v:book:<id> rows (embeddings). The scan reads books and writes nothing.
-	c.Effects = tasks.Writes(res(ops.ResEmbeddings)...).AlsoReads(res(ops.ResBooks)...)
+	c.Effects = tasks.Writes(res(bookres.Embeddings)...).AlsoReads(res(bookres.Books)...)
 	// FromZero after a restart (HEAD was Drop): it deletes only rows proven orphaned,
 	// so a re-run finds fewer.
 	c.Resume = tasks.ResumeFromZero
@@ -170,7 +170,7 @@ func (p *Plugin) embedScanNative(d EmbeddingKindDeps, sched func(tasks.Kind) *ta
 	// write emb:v:book rows (embeddings). Reads: prepBookEmbed's GetBookByID,
 	// GetAuthorByID and GetSeriesByID (books, authors, series); the async
 	// submission only reads, but a non-OpenAI backend downgrades it to this path.
-	c.Effects = tasks.Writes(res(ops.ResEmbeddings)...).AlsoReads(res(ops.ResBooks, ops.ResAuthors, ops.ResSeries)...)
+	c.Effects = tasks.Writes(res(bookres.Embeddings)...).AlsoReads(res(bookres.Books, bookres.Authors, bookres.Series)...)
 	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books.dedup.embed-scan")
@@ -200,7 +200,7 @@ func (p *Plugin) embedAsyncNative(d EmbeddingKindDeps, sched func(tasks.Kind) *t
 	// Writes found: as embed-scan. The batch submission itself writes no local
 	// row (the poller ingests results later), but under a non-OpenAI backend the
 	// core downgrades to the synchronous EmbedBook path.
-	c.Effects = tasks.Writes(res(ops.ResEmbeddings)...).AlsoReads(res(ops.ResBooks, ops.ResAuthors, ops.ResSeries)...)
+	c.Effects = tasks.Writes(res(bookres.Embeddings)...).AlsoReads(res(bookres.Books, bookres.Authors, bookres.Series)...)
 	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books.dedup.embed-async")
@@ -244,7 +244,7 @@ func (p *Plugin) embReencodeNative(d EmbeddingKindDeps, sched func(tasks.Kind) *
 	c.Help = embReencodeHelp
 	// Writes found: ReencodeRows batch-sets the emb:v: rows (embeddings) and the
 	// done flag is a SetSetting (settings).
-	c.Effects = tasks.Writes(res(ops.ResEmbeddings, ops.ResSettings)...)
+	c.Effects = tasks.Writes(res(bookres.Embeddings, bookres.Settings)...)
 	// FromZero after a restart (HEAD was Drop): built for it; a re-run rescans from
 	// the beginning and skips rows already at v1 in O(1).
 	c.Resume = tasks.ResumeFromZero
@@ -289,7 +289,7 @@ func (p *Plugin) reembedEmbeddingsNative(d EmbeddingKindDeps, sched func(tasks.K
 	// Writes found: EmbeddingStore.Delete drops stale emb:v:book rows and
 	// Engine.EmbedBooks upserts the fresh ones (embeddings). Reads: the book list
 	// and prepBookEmbed's GetBookByID/GetAuthorByID/GetSeriesByID.
-	c.Effects = tasks.Writes(res(ops.ResEmbeddings)...).AlsoReads(res(ops.ResBooks, ops.ResAuthors, ops.ResSeries)...)
+	c.Effects = tasks.Writes(res(bookres.Embeddings)...).AlsoReads(res(bookres.Books, bookres.Authors, bookres.Series)...)
 	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books.dedup.reembed-embeddings")
@@ -339,7 +339,7 @@ func (p *Plugin) cleanupOrphanAuthorEmbeddingsNative(d EmbeddingKindDeps, sched 
 	c.Help = cleanupOrphanAuthorEmbeddingsHelp
 	// Writes found: the delete pass calls EmbeddingStore.Delete, which removes
 	// emb:v:author:<id> rows (embeddings). The scan reads authors.
-	c.Effects = tasks.Writes(res(ops.ResEmbeddings)...).AlsoReads(res(ops.ResAuthors)...)
+	c.Effects = tasks.Writes(res(bookres.Embeddings)...).AlsoReads(res(bookres.Authors)...)
 	// FromZero after a restart (HEAD was Drop): it deletes only rows proven orphaned,
 	// so a re-run finds fewer.
 	c.Resume = tasks.ResumeFromZero
@@ -382,7 +382,7 @@ func (p *Plugin) calibrateEmbeddingThresholdsNative(d EmbeddingKindDeps, sched f
 	c.Help = calibrateEmbeddingThresholdsHelp
 	// Read-only: ListLabeledExamples and EmbeddingStore.Get read the labeled
 	// dataset and emb:v:book rows (embeddings); the diagnostic sample reads books.
-	c.Effects = tasks.ReadOnly(res(ops.ResEmbeddings, ops.ResBooks)...)
+	c.Effects = tasks.ReadOnly(res(bookres.Embeddings, bookres.Books)...)
 	// FromZero after a restart (HEAD was Drop): read-only, so a re-run is just the report again.
 	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityNormal
@@ -424,7 +424,7 @@ func (p *Plugin) breakdownBackfillNative(d EmbeddingKindDeps, sched func(tasks.K
 	// as purge-stale's do. Reads: ListCandidates (embeddings) and
 	// Engine.ScorePairsForBook's GetBookByID, GetAuthorByID and GetBookFiles
 	// (books, authors, book_files).
-	c.Effects = tasks.Writes(res(ops.ResEmbeddings)...).AlsoReads(res(ops.ResBooks, ops.ResAuthors, ops.ResBookFiles)...)
+	c.Effects = tasks.Writes(res(bookres.Embeddings)...).AlsoReads(res(bookres.Books, bookres.Authors, bookres.BookFiles)...)
 	// FromZero after a restart (HEAD was Drop): the work list is candidates with no
 	// breakdown, so rows already scored drop out of a re-run; it writes scores only.
 	c.Resume = tasks.ResumeFromZero
@@ -467,7 +467,7 @@ func (p *Plugin) datasetBackfillNative(d EmbeddingKindDeps, sched func(tasks.Kin
 	// ReclassifyCandidate flips candidate status, both in the embedding store's
 	// keyspace (embeddings). Reads: the example builder's GetBook and
 	// GetBookFiles (books, book_files).
-	c.Effects = tasks.Writes(res(ops.ResEmbeddings)...).AlsoReads(res(ops.ResBooks, ops.ResBookFiles)...)
+	c.Effects = tasks.Writes(res(bookres.Embeddings)...).AlsoReads(res(bookres.Books, bookres.BookFiles)...)
 	// FromZero after a restart (HEAD was Drop): label writes are upserts and the apply
 	// only dismisses not_dup pending candidates, so a re-run is idempotent (it walks
 	// every pending candidate again).

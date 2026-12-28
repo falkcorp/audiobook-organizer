@@ -9,7 +9,7 @@ import (
 
 	"github.com/falkcorp/mediacore/tasks"
 
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 )
 
 // onlineLookupNative is the native acoustid.lookup-online kind. HEAD has no
@@ -26,8 +26,8 @@ func (p *Plugin) onlineLookupNative(d KindDeps, sched func(tasks.Kind) *tasks.Sc
 	// no Writes.
 	// PerItem(books): each file's save holds its book (booklock) for the
 	// re-read and the write; the slow decode or lookup runs unlocked.
-	c.Effects = tasks.Writes(res(ops.ResAuthors, ops.ResBookFiles, ops.ResBooks, ops.ResFingerprintIndex, ops.ResIndexes, ops.ResMetadataCache)...).
-		PerItem(res(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...)
+	c.Effects = tasks.Writes(res(bookres.Authors, bookres.BookFiles, bookres.Books, bookres.FingerprintIndex, bookres.Indexes, bookres.MetadataCache)...).
+		PerItem(res(bookres.Books, bookres.MetadataCache, bookres.Indexes)...)
 	// HEAD ResumeRequeue maps to FromZero: the pass skips files already stamped, so
 	// a re-run is cheap, but HEAD never read a checkpoint.
 	c.Resume = tasks.ResumeFromZero

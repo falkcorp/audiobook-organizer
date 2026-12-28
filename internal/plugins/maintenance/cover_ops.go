@@ -38,12 +38,12 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	coreai "github.com/falkcorp/mediacore/integrations/ai"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/covers"
 	"github.com/falkcorp/audiobook-organizer/internal/covertext"
 	"github.com/falkcorp/audiobook-organizer/internal/foldercover"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -261,7 +261,7 @@ const folderCoverBackfillOpID = "maintenance.folder-cover-backfill"
 // (the param, else twice the cores) and the shell hands that size to
 // tasks.RunItems as tasks.Fixed.
 func (p *Plugin) folderCoverBackfillKind(deps t6g3Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
-	eff := tasks.Writes(append(slices.Clone(t6g3ModifyBookWrites), t6g3Res(ops.ResFiles), t6g3Res(ops.ResOperations))...).PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes))
+	eff := tasks.Writes(append(slices.Clone(t6g3ModifyBookWrites), t6g3Res(bookres.Files), t6g3Res(bookres.Operations))...).PerItem(t6g3Res(bookres.Books), t6g3Res(bookres.MetadataCache), t6g3Res(bookres.Indexes))
 	c := t6g3Common(t6g3FolderCoverBackfillKind, sched, tasks.Common{
 		Title: "Fill missing covers from the library",
 		Help: "For books with no cover, uses the cover of another entry of the same book, else the picture inside the audio file, else the best cover image in the book's own folder " +
@@ -593,7 +593,7 @@ type coverTextReadEnv struct {
 // coverTextReadKind builds the native kind. HEAD declares a Preview, so it runs
 // in either mode. Writes found: the per-image text records and the per-book
 // image index, both raw-key records of the cover-text store (resource
-// cover_text, ops.ResCoverText: the store holds derived per-image reads, not
+// cover_text, bookres.CoverText: the store holds derived per-image reads, not
 // book metadata); the op never writes a book. The `workers` param and the
 // capacity-sized live pool are carried: the core sizes the pool and the native
 // shell gives that size to tasks.RunItems as a fixed parallelism, so a read
@@ -643,9 +643,9 @@ func (p *Plugin) coverTextReadKind(deps t6g3Deps, sched func(tasks.Kind) *tasks.
 }
 
 // t6g3CoverTextResource is the Effects resource of the cover-text records
-// (the `cover_text:` and `cover_text_book:` key families), the ops.ResCoverText
-// constant F5-06 added to pkg/ops/effects.go.
-const t6g3CoverTextResource = ops.ResCoverText
+// (the `cover_text:` and `cover_text_book:` key families), the bookres.CoverText
+// constant F5-06 added to internal/books/bookres/bookres.go.
+const t6g3CoverTextResource = bookres.CoverText
 
 // coverTextReadCore is the shared body of both shells.
 func coverTextReadCore(ctx context.Context, params coverOpParams, env coverTextReadEnv) error {

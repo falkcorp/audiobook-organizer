@@ -21,13 +21,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -528,7 +528,7 @@ func TestT6G5Native_MoveBookFileRows(t *testing.T) {
 		`{"moves":[{"row_id":"`+f.ch01+`","to_book_id":"`+f.dst+`"}]}`)
 	require.NoError(t, r.err)
 	r.requireWriter(t)
-	r.requireStoreWritesWithin(t, d, string(ops.ResBookFiles))
+	r.requireStoreWritesWithin(t, d, string(bookres.BookFiles))
 	r.requireHold(t)
 	var rep mbfReport
 	require.NoError(t, json.Unmarshal(r.out, &rep))
@@ -556,7 +556,7 @@ func TestT6G5Native_MarkMissingFiles(t *testing.T) {
 		`{"reportPath":"`+filepath.Join(dir, ".reports", "r.tsv")+`"}`)
 	require.NoError(t, r.err)
 	r.requireWriter(t)
-	r.requireStoreWritesWithin(t, d, string(ops.ResBookFiles))
+	r.requireStoreWritesWithin(t, d, string(bookres.BookFiles))
 	r.requireHold(t)
 	var plan markMissingPlan
 	require.NoError(t, json.Unmarshal(r.out, &plan))
@@ -585,7 +585,7 @@ func TestT6G5Native_MissingFileRepoint(t *testing.T) {
 		`{"reportPath":"`+filepath.Join(dir, ".reports", "r.tsv")+`"}`)
 	require.NoError(t, r.err)
 	r.requireWriter(t)
-	r.requireStoreWritesWithin(t, d, string(ops.ResBookFiles))
+	r.requireStoreWritesWithin(t, d, string(bookres.BookFiles))
 	r.requireHold(t)
 	var plan repointPlan
 	require.NoError(t, json.Unmarshal(r.out, &plan))
@@ -613,8 +613,8 @@ func TestT6G5Native_MergeSamePathDupes(t *testing.T) {
 		`{"reportPath":"`+filepath.Join(dir, ".reports", "r.tsv")+`"}`, t6g5MergeThroughStore(s))
 	require.NoError(t, r.err)
 	r.requireWriter(t)
-	r.requireStoreWritesWithin(t, d, string(ops.ResBooks))
-	r.requireMethodWrote(t, "MergeBooks", string(ops.ResBooks))
+	r.requireStoreWritesWithin(t, d, string(bookres.Books))
+	r.requireMethodWrote(t, "MergeBooks", string(bookres.Books))
 	keys, _ := r.holds.snapshot()
 	assert.Empty(t, keys, "the merge takes no scan stand-down (HEAD took none)")
 	var plan mergeSamePathPlan
@@ -668,9 +668,9 @@ func TestT6G5Native_MergeSamePathDupesCarriesIDsStateAndSiblings(t *testing.T) {
 		`{"reportPath":"`+filepath.Join(dir, ".reports", "r.tsv")+`"}`, t6g5MergeThroughStore(s))
 	require.NoError(t, r.err)
 	r.requireWriter(t)
-	r.requireStoreWritesWithin(t, d, string(ops.ResBooks), string(ops.ResExternalIDs), string(ops.ResUserState), string(ops.ResSyncIdentity), string(ops.ResOperations))
+	r.requireStoreWritesWithin(t, d, string(bookres.Books), string(bookres.ExternalIDs), string(bookres.UserState), string(bookres.SyncIdentity), string(bookres.Operations))
 	require.Equal(t, 1, r.spy.count("MergeBooks"), "the merge reached the writer")
-	r.requireMethodWrote(t, "MergeBooks", string(ops.ResBooks), string(ops.ResExternalIDs), string(ops.ResUserState), string(ops.ResSyncIdentity), string(ops.ResOperations))
+	r.requireMethodWrote(t, "MergeBooks", string(bookres.Books), string(bookres.ExternalIDs), string(bookres.UserState), string(bookres.SyncIdentity), string(bookres.Operations))
 }
 
 func TestT6G5Native_MetadataCacheReap(t *testing.T) {
@@ -692,8 +692,8 @@ func TestT6G5Native_MetadataCacheReap(t *testing.T) {
 		`{"reportPath":"`+filepath.Join(dir, ".reports", "r.tsv")+`"}`)
 	require.NoError(t, r.err)
 	r.requireWriter(t)
-	r.requireStoreWritesWithin(t, d, string(ops.ResMetadataCache))
-	assert.Equal(t, []string{string(ops.ResMetadataCache)}, d.resources, "the reap writes the metadata cache and nothing else")
+	r.requireStoreWritesWithin(t, d, string(bookres.MetadataCache))
+	assert.Equal(t, []string{string(bookres.MetadataCache)}, d.resources, "the reap writes the metadata cache and nothing else")
 	var plan reapPlan
 	require.NoError(t, json.Unmarshal(r.out, &plan))
 	assert.Equal(t, 1, plan.Reaped)
@@ -716,7 +716,7 @@ func TestT6G5Native_PurgeEmptyNarrators(t *testing.T) {
 	r, d := t6g5RunNativeDiff(t, s, New(fakeDeps{store: s, root: t.TempDir()}), tasks.ModeLive, "maintenance.purge-empty-narrators", t6g5ScanKey, "")
 	require.NoError(t, r.err)
 	r.requireWriter(t)
-	r.requireStoreWritesWithin(t, d, string(ops.ResBooks), string(ops.ResOperations))
+	r.requireStoreWritesWithin(t, d, string(bookres.Books), string(bookres.Operations))
 	r.requireHold(t)
 	var rep emptyNarratorReport
 	require.NoError(t, json.Unmarshal(r.out, &rep))
@@ -733,7 +733,7 @@ func TestT6G5Native_SplitJoinedNarrators(t *testing.T) {
 	r, d := t6g5RunNativeDiff(t, f.s, New(fakeDeps{store: f.s, root: t.TempDir()}), tasks.ModeLive, "maintenance.split-joined-narrators", t6g5ScanKey, "")
 	require.NoError(t, r.err)
 	r.requireWriter(t)
-	r.requireStoreWritesWithin(t, d, string(ops.ResBooks), string(ops.ResOperations))
+	r.requireStoreWritesWithin(t, d, string(bookres.Books), string(bookres.Operations))
 	r.requireHold(t)
 	var rep splitJoinedReport
 	require.NoError(t, json.Unmarshal(r.out, &rep))
@@ -759,8 +759,8 @@ func TestT6G5Native_RepairLibraryState(t *testing.T) {
 	r, d := t6g5RunNativeDiff(t, s, New(fakeDeps{store: s, root: root}), tasks.ModeLive, "maintenance.repair-library-state", "", "")
 	require.NoError(t, r.err)
 	r.requireWriter(t)
-	r.requireStoreWritesWithin(t, d, string(ops.ResBooks))
-	assert.Equal(t, []string{string(ops.ResBooks)}, d.resources, "this run changes the books resource and nothing else: its one write sets LibraryState, which trips no metadata-cache stale stamp (the declared row is wider by the one rule)")
+	r.requireStoreWritesWithin(t, d, string(bookres.Books))
+	assert.Equal(t, []string{string(bookres.Books)}, d.resources, "this run changes the books resource and nothing else: its one write sets LibraryState, which trips no metadata-cache stale stamp (the declared row is wider by the one rule)")
 	var res libraryStateRepairResult
 	require.NoError(t, json.Unmarshal(r.out, &res))
 	assert.False(t, res.DryRun)
@@ -782,7 +782,7 @@ func TestT6G5_RepairLibraryStateReleasesTheMergeRedirect(t *testing.T) {
 		"native": func(t *testing.T, s *database.PebbleStore, root string) {
 			r, d := t6g5RunNativeDiff(t, s, New(fakeDeps{store: s, root: root}), tasks.ModeLive, "maintenance.repair-library-state", "", "")
 			require.NoError(t, r.err)
-			r.requireStoreWritesWithin(t, d, string(ops.ResBooks), string(ops.ResSyncIdentity))
+			r.requireStoreWritesWithin(t, d, string(bookres.Books), string(bookres.SyncIdentity))
 		},
 		"head": func(t *testing.T, s *database.PebbleStore, root string) {
 			p := New(fakeDeps{store: s, root: root})
@@ -900,7 +900,7 @@ func TestT6G5Native_CloneApply(t *testing.T) {
 	// (t6g5SelfRecordKeys), so it cannot stand in for a must-write user_state, which
 	// is not asserted here: the call count below proves the record reached the
 	// writer, and the per-call check holds SetUserPreferenceForUser to its row.
-	r.requireStoreWritesWithin(t, d, string(ops.ResBooks), string(ops.ResBookFiles), string(ops.ResOperations))
+	r.requireStoreWritesWithin(t, d, string(bookres.Books), string(bookres.BookFiles), string(bookres.Operations))
 	r.requireHold(t)
 	var rep icReport
 	require.NoError(t, json.Unmarshal(r.out, &rep))
@@ -938,7 +938,7 @@ func TestT6G5Native_CloneMixedApplyReflinksThroughTheWriter(t *testing.T) {
 	require.Equal(t, icKindMixed, g.Kind)
 	require.Equal(t, icOutcomeApplied, g.Outcome, g.Reason+g.Error)
 	assert.Equal(t, 1, r.spy.count("Reflink"), "the iTunes file was cloned through the writer")
-	assert.Contains(t, r.spy.recorded(), string(ops.ResFiles), "the clone's bytes on disk are a recorded write")
+	assert.Contains(t, r.spy.recorded(), string(bookres.Files), "the clone's bytes on disk are a recorded write")
 	_, err := os.Stat(filepath.Join(f.root, "Author", "The Long Halloween", "02.mp3"))
 	require.NoError(t, err, "the clone landed in the library")
 }
@@ -970,7 +970,7 @@ func TestT6G5Native_CloneMixedFailureCleanupRemovesThroughTheWriter(t *testing.T
 	g := icGroup(t, &rep, "vg-f")
 	require.Equal(t, icOutcomeFailed, g.Outcome, g.Reason+g.Error)
 	assert.Equal(t, 1, r.spy.count("RemoveClonePath"), "the one clone already made was removed through the writer")
-	assert.Contains(t, r.spy.recorded(), string(ops.ResFiles))
+	assert.Contains(t, r.spy.recorded(), string(bookres.Files))
 	_, err := os.Stat(filepath.Join(f.root, "Author", "Book F", "02.mp3"))
 	assert.True(t, os.IsNotExist(err), "the half-made clone was cleaned up")
 }
@@ -997,7 +997,7 @@ func TestT6G5Native_CloneRollback(t *testing.T) {
 		`{"rollback":true,"group_ids":["vg-t"]}`)
 	require.NoError(t, r.err)
 	r.requireWriter(t)
-	r.requireStoreWritesWithin(t, d, string(ops.ResBooks), string(ops.ResBookFiles))
+	r.requireStoreWritesWithin(t, d, string(bookres.Books), string(bookres.BookFiles))
 	r.requireHold(t)
 	var rep icReport
 	require.NoError(t, json.Unmarshal(r.out, &rep))
@@ -1010,7 +1010,7 @@ func TestT6G5Native_CloneRollback(t *testing.T) {
 	assert.Positive(t, r.spy.count("SaveChaptersForBook"))
 	assert.Positive(t, r.spy.count("SetUserPreferenceForUser"), "the record was cleared through the writer")
 	assert.Equal(t, 2, r.spy.count("RemoveClonePath"), "the clone file and its emptied folder were removed through the writer")
-	assert.Contains(t, r.spy.recorded(), string(ops.ResFiles), "the removal is a recorded files write")
+	assert.Contains(t, r.spy.recorded(), string(bookres.Files), "the removal is a recorded files write")
 	_, statErr := os.Stat(cloneFilePath)
 	assert.True(t, os.IsNotExist(statErr), "the clone file is gone from the library")
 
@@ -1052,13 +1052,13 @@ func TestT6G5Native_CloneRollbackCarriesAFinishedReadersPlayCountMark(t *testing
 		`{"rollback":true,"group_ids":["vg-t"]}`)
 	require.NoError(t, r.err)
 	r.requireWriter(t)
-	r.requireStoreWritesWithin(t, d, string(ops.ResBooks), string(ops.ResBookFiles), string(ops.ResUserState))
+	r.requireStoreWritesWithin(t, d, string(bookres.Books), string(bookres.BookFiles), string(bookres.UserState))
 	var rep icReport
 	require.NoError(t, json.Unmarshal(r.out, &rep))
 	rb := icGroup(t, &rep, "vg-t")
 	require.Equal(t, icOutcomeRolled, rb.Outcome, "the rollback was not refused: "+rb.Error)
 	require.Equal(t, 1, r.spy.count("CarryStateBeforeHardDelete"), "the state carry reached the writer")
-	r.requireMethodWrote(t, "CarryStateBeforeHardDelete", string(ops.ResBooks), string(ops.ResUserState))
+	r.requireMethodWrote(t, "CarryStateBeforeHardDelete", string(bookres.Books), string(bookres.UserState))
 	tb, err := f.s.GetBookByID("T")
 	require.NoError(t, err)
 	require.NotNil(t, tb.ITunesPlayCountBumpedAt, "the finished reader's play-count mark landed on the source")
@@ -1099,13 +1099,13 @@ func TestT6G5Native_CloneRollbackFailureCarriesStateBackBetweenLiveBooks(t *test
 		`{"rollback":true,"group_ids":["vg-t"]}`)
 	require.NoError(t, r.err)
 	r.requireWriter(t)
-	r.requireStoreWritesWithin(t, d, string(ops.ResBooks), string(ops.ResBookFiles), string(ops.ResUserState))
+	r.requireStoreWritesWithin(t, d, string(bookres.Books), string(bookres.BookFiles), string(bookres.UserState))
 	var rep icReport
 	require.NoError(t, json.Unmarshal(r.out, &rep))
 	g := icGroup(t, &rep, "vg-t")
 	require.Equal(t, icOutcomeFailed, g.Outcome, "the rollback's last step failed: "+g.Error)
 	require.Equal(t, 1, r.spy.count("CarryStateBetweenLiveBooks"), "the state was moved back through the writer")
-	r.requireMethodWrote(t, "CarryStateBetweenLiveBooks", string(ops.ResBooks), string(ops.ResUserState))
+	r.requireMethodWrote(t, "CarryStateBetweenLiveBooks", string(bookres.Books), string(bookres.UserState))
 	cb, err := f.s.GetBookByID(cloneID)
 	require.NoError(t, err)
 	require.NotNil(t, cb.ITunesPlayCountBumpedAt)

@@ -11,10 +11,10 @@ import (
 
 	"github.com/falkcorp/mediacore/tasks"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/writer"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance/resources"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // The books module's own KindDeps for the AcoustID kinds (F5-18 A6), dark:
@@ -122,10 +122,10 @@ func booksKindRows() (writer.Rows, error) {
 	// ClearBookSignature is a ModifyBook (backfill.go:789), so it takes the whole
 	// book-write row (books, metadata_cache, indexes), not the books resource alone.
 	rows["ClearBookSignature"] = rows["ModifyBook"]
-	rows["ReplaceFingerprintWindows"] = []ops.Resource{ops.ResFingerprintIndex}
-	rows["RecordFingerprintWindowFailure"] = []ops.Resource{ops.ResFingerprintIndex}
-	rows["DeleteCandidates"] = []ops.Resource{ops.ResEmbeddings}
-	rows["ClearAllAcoustIDFingerprints"] = resources.Union(rows["UpdateBookFile"], []ops.Resource{ops.ResFingerprintIndex})
+	rows["ReplaceFingerprintWindows"] = []bookres.Resource{bookres.FingerprintIndex}
+	rows["RecordFingerprintWindowFailure"] = []bookres.Resource{bookres.FingerprintIndex}
+	rows["DeleteCandidates"] = []bookres.Resource{bookres.Embeddings}
+	rows["ClearAllAcoustIDFingerprints"] = resources.Union(rows["UpdateBookFile"], []bookres.Resource{bookres.FingerprintIndex})
 	return rows, nil
 }
 
@@ -164,25 +164,25 @@ type booksKindWriter struct {
 var errNoCandidateStore = errors.New("acoustid: no candidate store (embedding is disabled)")
 
 func (w *booksKindWriter) UpdateBookFile(id string, file *database.BookFile) error {
-	return w.gate.Err(context.Background(), "UpdateBookFile", writer.Ref(string(ops.ResBookFiles), id), func() error {
+	return w.gate.Err(context.Background(), "UpdateBookFile", writer.Ref(string(bookres.BookFiles), id), func() error {
 		return w.src.UpdateBookFile(id, file)
 	})
 }
 
 func (w *booksKindWriter) ModifyBook(id string, fn func(*database.Book) error) (*database.Book, error) {
-	return writer.Value(context.Background(), w.gate, "ModifyBook", writer.Ref(string(ops.ResBooks), id), func() (*database.Book, error) {
+	return writer.Value(context.Background(), w.gate, "ModifyBook", writer.Ref(string(bookres.Books), id), func() (*database.Book, error) {
 		return w.src.ModifyBook(id, fn)
 	})
 }
 
 func (w *booksKindWriter) ClearBookSignature(id string) error {
-	return w.gate.Err(context.Background(), "ClearBookSignature", writer.Ref(string(ops.ResBooks), id), func() error {
+	return w.gate.Err(context.Background(), "ClearBookSignature", writer.Ref(string(bookres.Books), id), func() error {
 		return w.src.ClearBookSignature(id)
 	})
 }
 
 func (w *booksKindWriter) ReplaceFingerprintWindows(ref database.FingerprintWindowRef, ws []database.FingerprintWindow) error {
-	return w.gate.Err(context.Background(), "ReplaceFingerprintWindows", writer.Ref(string(ops.ResFingerprintIndex), string(ref)), func() error {
+	return w.gate.Err(context.Background(), "ReplaceFingerprintWindows", writer.Ref(string(bookres.FingerprintIndex), string(ref)), func() error {
 		return w.src.ReplaceFingerprintWindows(ref, ws)
 	})
 }
@@ -192,7 +192,7 @@ func (w *booksKindWriter) RecordFingerprintWindowFailure(f *database.Fingerprint
 	if f != nil {
 		id = string(f.Ref)
 	}
-	return w.gate.Err(context.Background(), "RecordFingerprintWindowFailure", writer.Ref(string(ops.ResFingerprintIndex), id), func() error {
+	return w.gate.Err(context.Background(), "RecordFingerprintWindowFailure", writer.Ref(string(bookres.FingerprintIndex), id), func() error {
 		return w.src.RecordFingerprintWindowFailure(f)
 	})
 }
@@ -201,7 +201,7 @@ func (w *booksKindWriter) DeleteCandidates(ids []int64) (int, error) {
 	if w.cands == nil {
 		return 0, errNoCandidateStore
 	}
-	return writer.Value(context.Background(), w.gate, "DeleteCandidates", writer.Ref(string(ops.ResEmbeddings), ""), func() (int, error) {
+	return writer.Value(context.Background(), w.gate, "DeleteCandidates", writer.Ref(string(bookres.Embeddings), ""), func() (int, error) {
 		return w.cands.DeleteCandidates(ids)
 	})
 }
@@ -225,7 +225,7 @@ type gatedResetter struct {
 
 func (g gatedResetter) ClearAllAcoustIDFingerprints(ctx context.Context, batchSize int, progress func(processed, cleared, total int)) (int, int, error) {
 	var cleared, total int
-	err := g.gate.Err(ctx, "ClearAllAcoustIDFingerprints", writer.Ref(string(ops.ResFingerprintIndex), ""), func() error {
+	err := g.gate.Err(ctx, "ClearAllAcoustIDFingerprints", writer.Ref(string(bookres.FingerprintIndex), ""), func() error {
 		var e error
 		cleared, total, e = g.r.ClearAllAcoustIDFingerprints(ctx, batchSize, progress)
 		return e

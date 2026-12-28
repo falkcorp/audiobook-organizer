@@ -12,10 +12,10 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	dbtest "github.com/falkcorp/audiobook-organizer/internal/books/store/storetest"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // previewThatCouldApply is plan-only, and its Apply would succeed: the only
@@ -101,4 +101,4 @@ func TestRepairsOps_ApplyOpRefusesAPlanOnlyFixerBeforeReadingAnything(t *testing
 }
 
 // Writes implements repairs.Fixer: it writes nothing.
-func (f *previewThatCouldApply) Writes() []ops.Resource { return nil }
+func (f *previewThatCouldApply) Writes() []bookres.Resource { return nil }

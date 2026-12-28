@@ -18,10 +18,10 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/authormerge"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // The params for both ops are handlers.AIReviewOpParams and
@@ -349,7 +349,7 @@ func (s *Server) aiMergeApplyNative(deps t7Deps, sched func(tasks.Kind) *tasks.S
 		Perms:          t7Perms(auth.PermLibraryEditMetadata),
 		Ready:          []tasks.ReadySignal{t7SignalMemDB},
 	})
-	c.Effects = t7HeldBookWrites(ops.ResAuthors, ops.ResOperations)
+	c.Effects = t7HeldBookWrites(bookres.Authors, bookres.Operations)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {

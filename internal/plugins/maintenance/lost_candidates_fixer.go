@@ -16,10 +16,10 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // lostCandidatesFixerID is the Repairs-lane id of the lost-candidates fixer.
@@ -337,7 +337,9 @@ var errRefetchDeferred = errors.New("refetch deferred: the chain found nothing a
 // (metadata_cache:<id>, metadata_fetch_cache:<id>:, pcache:book:<id> and the
 // ident: rows the cache write stages) are the per-item metadata_cache and
 // indexes every fixer declares.
-func (f *lostCandidatesFixer) Writes() []ops.Resource { return []ops.Resource{ops.ResProviderAnswers} }
+func (f *lostCandidatesFixer) Writes() []bookres.Resource {
+	return []bookres.Resource{bookres.ProviderAnswers}
+}
 
 // Apply refetches the book's candidates. It writes nothing through w: the
 // candidate cache is not book data, and nothing is applied.

@@ -50,12 +50,12 @@ import (
 	"github.com/falkcorp/mediacore/entity"
 	"github.com/falkcorp/mediacore/tasks"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/scanlock"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // Ref is the core ref lock of one book.
-func Ref(id string) entity.Ref { return tasks.ResID("books", string(ops.ResBooks), id) }
+func Ref(id string) entity.Ref { return tasks.ResID("books", string(bookres.Books), id) }
 
 // Refs is the core ref locks of ids, for an item's ExclusiveRefs. ids should
 // already be sorted and unique (Set).

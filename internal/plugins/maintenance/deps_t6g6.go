@@ -11,9 +11,9 @@ import (
 
 	"github.com/falkcorp/mediacore/tasks"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/syncapi/progress"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // t6g6BootHost is what the server serves that is not a store row: the two activity
@@ -245,19 +245,19 @@ type booksT6G6Writer struct {
 }
 
 func (w *booksT6G6Writer) BatchCreateBookFiles(files []*database.BookFile) error {
-	return w.gate.do(runless(), "BatchCreateBookFiles", kindRef(ops.ResBookFiles), func(context.Context) error {
+	return w.gate.do(runless(), "BatchCreateBookFiles", kindRef(bookres.BookFiles), func(context.Context) error {
 		return w.src.BatchCreateBookFiles(files)
 	})
 }
 
 func (w *booksT6G6Writer) CreateBookFile(file *database.BookFile) error {
-	return w.gate.do(runless(), "CreateBookFile", kindRef(ops.ResBookFiles), func(context.Context) error {
+	return w.gate.do(runless(), "CreateBookFile", kindRef(bookres.BookFiles), func(context.Context) error {
 		return w.src.CreateBookFile(file)
 	})
 }
 
 func (w *booksT6G6Writer) UpdateBookFiles(ctx context.Context, files []*database.BookFile, afterRow func(i int, applied bool)) (n int, err error) {
-	err = w.gate.do(ctx, "UpdateBookFiles", kindRef(ops.ResBookFiles), func(ctx context.Context) error {
+	err = w.gate.do(ctx, "UpdateBookFiles", kindRef(bookres.BookFiles), func(ctx context.Context) error {
 		var e error
 		n, e = w.src.UpdateBookFiles(ctx, files, afterRow)
 		return e
@@ -304,25 +304,25 @@ func (w *booksT6G6Writer) RecomputeBookAggregates(bookID string) error {
 // CreateOperationChange goes through the classification check, as HEAD's body
 // did: an unclassified change type is refused before the store sees it.
 func (w *booksT6G6Writer) CreateOperationChange(change *database.OperationChange) error {
-	return w.gate.do(runless(), "CreateOperationChange", kindRef(ops.ResOperations), func(context.Context) error {
+	return w.gate.do(runless(), "CreateOperationChange", kindRef(bookres.Operations), func(context.Context) error {
 		return database.RecordOperationChange(w.src, change)
 	})
 }
 
 func (w *booksT6G6Writer) SetRaw(key string, value []byte) error {
-	return w.gate.do(runless(), "SetRaw", kindRef(ops.ResUserState), func(context.Context) error {
+	return w.gate.do(runless(), "SetRaw", kindRef(bookres.UserState), func(context.Context) error {
 		return w.src.SetRaw(key, value)
 	})
 }
 
 func (w *booksT6G6Writer) DeleteRaw(key string) error {
-	return w.gate.do(runless(), "DeleteRaw", kindRef(ops.ResUserState), func(context.Context) error {
+	return w.gate.do(runless(), "DeleteRaw", kindRef(bookres.UserState), func(context.Context) error {
 		return w.src.DeleteRaw(key)
 	})
 }
 
 func (w *booksT6G6Writer) UpsertReviewItem(item database.ReviewItem) (out database.ReviewItem, err error) {
-	err = w.gate.do(runless(), "UpsertReviewItem", kindRef(ops.ResReviewItems), func(context.Context) error {
+	err = w.gate.do(runless(), "UpsertReviewItem", kindRef(bookres.ReviewItems), func(context.Context) error {
 		var e error
 		out, e = w.src.UpsertReviewItem(item)
 		return e
@@ -331,7 +331,7 @@ func (w *booksT6G6Writer) UpsertReviewItem(item database.ReviewItem) (out databa
 }
 
 func (w *booksT6G6Writer) DeleteReviewItemIfPending(id string) (deleted bool, err error) {
-	err = w.gate.do(runless(), "DeleteReviewItemIfPending", kindRef(ops.ResReviewItems), func(context.Context) error {
+	err = w.gate.do(runless(), "DeleteReviewItemIfPending", kindRef(bookres.ReviewItems), func(context.Context) error {
 		d, e := srcCap[database.ReviewItemPendingDeleter](w.src, "DeleteReviewItemIfPending")
 		if e != nil {
 			return e
@@ -343,7 +343,7 @@ func (w *booksT6G6Writer) DeleteReviewItemIfPending(id string) (deleted bool, er
 }
 
 func (w *booksT6G6Writer) SetUserBookState(state *database.UserBookState) error {
-	return w.gate.do(runless(), "SetUserBookState", kindRef(ops.ResUserState), func(context.Context) error {
+	return w.gate.do(runless(), "SetUserBookState", kindRef(bookres.UserState), func(context.Context) error {
 		f, err := srcCap[interface {
 			SetUserBookState(*database.UserBookState) error
 		}](w.src, "SetUserBookState")
@@ -355,7 +355,7 @@ func (w *booksT6G6Writer) SetUserBookState(state *database.UserBookState) error 
 }
 
 func (w *booksT6G6Writer) SetUserPosition(userID, bookID, segmentID string, seconds float64) error {
-	return w.gate.do(runless(), "SetUserPosition", kindRef(ops.ResUserState), func(context.Context) error {
+	return w.gate.do(runless(), "SetUserPosition", kindRef(bookres.UserState), func(context.Context) error {
 		f, err := srcCap[interface {
 			SetUserPosition(string, string, string, float64) error
 		}](w.src, "SetUserPosition")
@@ -367,7 +367,7 @@ func (w *booksT6G6Writer) SetUserPosition(userID, bookID, segmentID string, seco
 }
 
 func (w *booksT6G6Writer) ClearUserPositions(userID, bookID string) error {
-	return w.gate.do(runless(), "ClearUserPositions", kindRef(ops.ResUserState), func(context.Context) error {
+	return w.gate.do(runless(), "ClearUserPositions", kindRef(bookres.UserState), func(context.Context) error {
 		f, err := srcCap[interface {
 			ClearUserPositions(string, string) error
 		}](w.src, "ClearUserPositions")
@@ -379,7 +379,7 @@ func (w *booksT6G6Writer) ClearUserPositions(userID, bookID string) error {
 }
 
 func (w *booksT6G6Writer) CompactActivityEntries(ctx context.Context, cutoff time.Time, progress database.CompactProgress) (res database.CompactResult, err error) {
-	err = w.gate.do(ctx, "CompactActivityEntries", kindRef(ops.ResActivity), func(ctx context.Context) error {
+	err = w.gate.do(ctx, "CompactActivityEntries", kindRef(bookres.Activity), func(ctx context.Context) error {
 		var e error
 		res, e = w.host.CompactActivityEntries(ctx, cutoff, progress)
 		return e
@@ -388,7 +388,7 @@ func (w *booksT6G6Writer) CompactActivityEntries(ctx context.Context, cutoff tim
 }
 
 func (w *booksT6G6Writer) RecompactActivityDigests(ctx context.Context) (res database.RecompactResult, err error) {
-	err = w.gate.do(ctx, "RecompactActivityDigests", kindRef(ops.ResActivity), func(ctx context.Context) error {
+	err = w.gate.do(ctx, "RecompactActivityDigests", kindRef(bookres.Activity), func(ctx context.Context) error {
 		var e error
 		res, e = w.host.RecompactActivityDigests(ctx)
 		return e
@@ -397,7 +397,7 @@ func (w *booksT6G6Writer) RecompactActivityDigests(ctx context.Context) (res dat
 }
 
 func (w *booksT6G6Writer) RebuildOpChangeByBookIndex(ctx context.Context, progress database.OpChangeIndexProgress) (res database.OpChangeByBookBackfillResult, err error) {
-	err = w.gate.do(ctx, "RebuildOpChangeByBookIndex", kindRef(ops.ResOperations), func(ctx context.Context) error {
+	err = w.gate.do(ctx, "RebuildOpChangeByBookIndex", kindRef(bookres.Operations), func(ctx context.Context) error {
 		b, e := srcCap[t6g6OpChangeIndexBuilder](w.src, "opchange_by_book index")
 		if e != nil {
 			return e
@@ -409,7 +409,7 @@ func (w *booksT6G6Writer) RebuildOpChangeByBookIndex(ctx context.Context, progre
 }
 
 func (w *booksT6G6Writer) EnsureOpChangeByBookIndexWith(ctx context.Context, opts database.OpChangeEnsureOptions) (res database.OpChangeByBookEnsureResult, err error) {
-	err = w.gate.do(ctx, "EnsureOpChangeByBookIndexWith", kindRef(ops.ResOperations), func(ctx context.Context) error {
+	err = w.gate.do(ctx, "EnsureOpChangeByBookIndexWith", kindRef(bookres.Operations), func(ctx context.Context) error {
 		b, e := srcCap[t6g6OpChangeIndexBuilder](w.src, "opchange_by_book index")
 		if e != nil {
 			return e
@@ -470,7 +470,7 @@ type gatedBookmarkWrites struct {
 }
 
 func (g gatedBookmarkWrites) CopyBookmarkIfAbsent(b progress.Bookmark) (copied bool, err error) {
-	err = g.gate.do(runless(), "CopyBookmarkIfAbsent", kindRef(ops.ResUserState), func(context.Context) error {
+	err = g.gate.do(runless(), "CopyBookmarkIfAbsent", kindRef(bookres.UserState), func(context.Context) error {
 		var e error
 		copied, e = g.s.CopyBookmarkIfAbsent(b)
 		return e
@@ -484,7 +484,7 @@ type gatedStampWriter struct {
 }
 
 func (g gatedStampWriter) SetUserPositionAt(userID, bookID, segmentID string, seconds float64, at time.Time) error {
-	return g.gate.do(runless(), "SetUserPositionAt", kindRef(ops.ResUserState), func(context.Context) error {
+	return g.gate.do(runless(), "SetUserPositionAt", kindRef(bookres.UserState), func(context.Context) error {
 		return g.s.SetUserPositionAt(userID, bookID, segmentID, seconds, at)
 	})
 }

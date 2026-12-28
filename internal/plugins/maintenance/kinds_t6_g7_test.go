@@ -37,7 +37,7 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/tasks/taskstest"
 
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 )
 
 // t6g7Recorder is the writer a test hands the kinds: it records the calls that
@@ -81,10 +81,10 @@ func t6g7WriterView() map[string][]string {
 	return out
 }
 
-// t6g7Eff is the sorted "books/<resource>" refs of the given pkg/ops constants.
+// t6g7Eff is the sorted "books/<resource>" refs of the given bookres constants.
 // Expected write sets are spelled with the constants, so a coined resource name
 // does not compile.
-func t6g7Eff(rs ...ops.Resource) []string {
+func t6g7Eff(rs ...bookres.Resource) []string {
 	out := make([]string, 0, len(rs))
 	for _, r := range rs {
 		out = append(out, "books/"+string(r))
@@ -656,7 +656,7 @@ func TestT6G7Kinds_Conformance(t *testing.T) {
 // the resources it writes without a writer call (bytes on disk and the like).
 type t6g7KindWrite struct {
 	writers []reflect.Type
-	outside []ops.Resource
+	outside []bookres.Resource
 }
 
 // t6g7KindWriters is each kind's writes, keyed by kind. A kind absent from it is
@@ -675,16 +675,16 @@ func t6g7KindWritersBuild() map[tasks.Kind]t6g7KindWrite {
 	add := func(head sdk.OperationDef, kw t6g7KindWrite) { m[tasks.Kind("books."+head.ID)] = kw }
 	add(p.reviewStatusIndexRepairDef(), t6g7KindWrite{writers: []reflect.Type{reflect.TypeFor[reviewStatusIndexRepairWriter]()}})
 	// A live series-phantom-repair also writes its report TSV: a file.
-	add(p.seriesPhantomRepairDef(), t6g7KindWrite{writers: []reflect.Type{reflect.TypeFor[seriesPhantomWriter]()}, outside: []ops.Resource{ops.ResFiles}})
+	add(p.seriesPhantomRepairDef(), t6g7KindWrite{writers: []reflect.Type{reflect.TypeFor[seriesPhantomWriter]()}, outside: []bookres.Resource{bookres.Files}})
 	add(p.versionGroupPrimaryRepairDef(), t6g7KindWrite{writers: []reflect.Type{reflect.TypeFor[vgPrimaryRepairWriter]()}})
 	// rewrite-path-prefix also writes its per-row report TSV, in Preview too: a file.
-	add(p.rewritePathPrefixDef(), t6g7KindWrite{writers: []reflect.Type{reflect.TypeFor[rewritePathPrefixWriter]()}, outside: []ops.Resource{ops.ResFiles}})
+	add(p.rewritePathPrefixDef(), t6g7KindWrite{writers: []reflect.Type{reflect.TypeFor[rewritePathPrefixWriter]()}, outside: []bookres.Resource{bookres.Files}})
 	// repoint-missing-to-folder-audio also writes its per-row report TSV, in Preview
 	// too: a file.
-	add(p.repointMissingToFolderAudioDef(), t6g7KindWrite{writers: []reflect.Type{reflect.TypeFor[rfWriter]()}, outside: []ops.Resource{ops.ResFiles}})
+	add(p.repointMissingToFolderAudioDef(), t6g7KindWrite{writers: []reflect.Type{reflect.TypeFor[rfWriter]()}, outside: []bookres.Resource{bookres.Files}})
 	// A live series-denumber also writes its candidate report and the .applied
 	// outcome report: files.
-	add(p.seriesDenumberDef(), t6g7KindWrite{writers: []reflect.Type{reflect.TypeFor[seriesDenumberWriter]()}, outside: []ops.Resource{ops.ResFiles}})
+	add(p.seriesDenumberDef(), t6g7KindWrite{writers: []reflect.Type{reflect.TypeFor[seriesDenumberWriter]()}, outside: []bookres.Resource{bookres.Files}})
 	add(p.repointUnrecordedRenamesDef(), t6g7KindWrite{writers: []reflect.Type{reflect.TypeFor[unrecordedRenameWriter]()}})
 	add(p.tagBackfillDef(), t6g7KindWrite{writers: []reflect.Type{reflect.TypeFor[tagBackfillWriter]()}})
 	add(p.userMergeDef(), t6g7KindWrite{writers: []reflect.Type{reflect.TypeFor[userMergeWriter]()}})
@@ -694,7 +694,7 @@ func t6g7KindWritersBuild() map[tasks.Kind]t6g7KindWrite {
 	add(p.reparseFileIntrosDef(), t6g7KindWrite{writers: []reflect.Type{reflect.TypeFor[reparseFileIntrosWriter]()}})
 	add(p.nameIdentifiersBackfillDef(), t6g7KindWrite{writers: []reflect.Type{reflect.TypeFor[nameIdentNativeWriter]()}})
 	// reports-prune os.Remove-s report files and writes no row: files only.
-	add(p.reportsPruneDef(), t6g7KindWrite{outside: []ops.Resource{ops.ResFiles}})
+	add(p.reportsPruneDef(), t6g7KindWrite{outside: []bookres.Resource{bookres.Files}})
 	return m
 }
 

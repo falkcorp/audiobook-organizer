@@ -26,9 +26,9 @@ import (
 	"github.com/falkcorp/mediacore/tasks/taskstest"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/writer"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // The real executor lives in core/internal/executor, which the root module may
@@ -1781,17 +1781,17 @@ func TestRepairsKinds_PlanOfErrorIsLogged(t *testing.T) {
 // covers.
 type sharedFixer struct{ *trimFixer }
 
-func (sharedFixer) Writes() []ops.Resource { return []ops.Resource{ops.ResProviderAnswers} }
+func (sharedFixer) Writes() []bookres.Resource { return []bookres.Resource{bookres.ProviderAnswers} }
 
 // perItemFixer lists a per-item resource among its Writes, which must not make
 // it kind-wide.
 type perItemFixer struct{ *trimFixer }
 
-func (perItemFixer) Writes() []ops.Resource {
-	return []ops.Resource{ops.ResBooks, ops.ResOperations, ops.ResOperations}
+func (perItemFixer) Writes() []bookres.Resource {
+	return []bookres.Resource{bookres.Books, bookres.Operations, bookres.Operations}
 }
 
-func refsOf(rs ...ops.Resource) []entity.Ref {
+func refsOf(rs ...bookres.Resource) []entity.Ref {
 	out := make([]entity.Ref, 0, len(rs))
 	for _, r := range rs {
 		out = append(out, tasks.Res("books", string(r)))
@@ -1806,18 +1806,18 @@ func refsOf(rs ...ops.Resource) []entity.Ref {
 // nothing else is declared: a fixer that writes only its books conflicts with
 // no run on anything else.
 func TestRepairsKinds_EffectsAreThePerItemRowsAndTheFixersWrites(t *testing.T) {
-	perItem := refsOf(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)
+	perItem := refsOf(bookres.Books, bookres.MetadataCache, bookres.Indexes)
 
 	plain := fixerEffects(&trimFixer{s: newMemStore()})
 	require.ElementsMatch(t, perItem, plain.WriteSet(), "a fixer that writes only its books declares only them")
 	require.ElementsMatch(t, perItem, plain.PerItemSet())
 
 	shared := fixerEffects(sharedFixer{&trimFixer{s: newMemStore()}})
-	require.ElementsMatch(t, refsOf(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes, ops.ResProviderAnswers), shared.WriteSet())
+	require.ElementsMatch(t, refsOf(bookres.Books, bookres.MetadataCache, bookres.Indexes, bookres.ProviderAnswers), shared.WriteSet())
 	require.ElementsMatch(t, perItem, shared.PerItemSet(), "a shared write is never per item: no book's lock covers it")
 
 	listed := fixerEffects(perItemFixer{&trimFixer{s: newMemStore()}})
-	require.ElementsMatch(t, refsOf(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes, ops.ResOperations), listed.WriteSet(),
+	require.ElementsMatch(t, refsOf(bookres.Books, bookres.MetadataCache, bookres.Indexes, bookres.Operations), listed.WriteSet(),
 		"a per-item resource in Writes stays per item, and a repeated one is declared once")
 	require.ElementsMatch(t, perItem, listed.PerItemSet())
 }
@@ -1842,17 +1842,17 @@ func TestWriterMethodRows_EveryStoreMethodHasARow(t *testing.T) {
 			_, inLocal := localStoreRows[s]
 			require.True(t, inShared || inLocal, "Writer.%s calls %s, which has no row", wm, s)
 		}
-		require.NotContains(t, writerMethodRows()[wm], ops.Resource(""), wm)
+		require.NotContains(t, writerMethodRows()[wm], bookres.Resource(""), wm)
 	}
 	// The journal is operations wherever a method journals.
 	for _, m := range []string{"Journal", "Step", "JournalStep", "JournalSteps", "RecordChange", "SupersedeChanges",
 		"RepointBookFile", "SetTrackNumber", "ClearBookFileITunesPath", "ClearBookITunesPath", "MoveBookFiles",
 		"RetireVersion", "RehomeRetiredVersion", "ModifyCredits", "ModifyBookAndCredits", "LockFields", "SetUserState", "AddBookTag"} {
-		require.Contains(t, writerMethodRows()[m], ops.ResOperations, "%s journals", m)
+		require.Contains(t, writerMethodRows()[m], bookres.Operations, "%s journals", m)
 	}
 	// What each surface writes beyond the books, by its store methods' rows.
-	beyond := func(m string) []ops.Resource {
-		var out []ops.Resource
+	beyond := func(m string) []bookres.Resource {
+		var out []bookres.Resource
 		for _, r := range writerMethodRows()[m] {
 			if !slices.Contains(perItemResources, r) {
 				out = append(out, r)
@@ -1863,14 +1863,14 @@ func TestWriterMethodRows_EveryStoreMethodHasARow(t *testing.T) {
 	require.Empty(t, beyond("Modify"))
 	require.Empty(t, beyond("Recompute"))
 	require.Empty(t, beyond("SetPrimaryAuthor"), "the primary-author scalars are the book row (ModifyBook)")
-	require.ElementsMatch(t, []ops.Resource{ops.ResBookFiles, ops.ResOperations}, beyond("RepointBookFile"))
-	require.ElementsMatch(t, []ops.Resource{ops.ResBookFiles, ops.ResOperations}, beyond("MoveBookFiles"))
-	require.ElementsMatch(t, []ops.Resource{ops.ResBookFiles, ops.ResOperations}, beyond("RetireVersion"))
-	require.ElementsMatch(t, []ops.Resource{ops.ResAuthors, ops.ResOperations}, beyond("ModifyCredits"))
-	require.ElementsMatch(t, []ops.Resource{ops.ResAuthors, ops.ResOperations}, beyond("ModifyBookAndCredits"))
-	require.ElementsMatch(t, []ops.Resource{ops.ResFieldStates, ops.ResUserState, ops.ResOperations}, beyond("LockFields"))
-	require.ElementsMatch(t, []ops.Resource{ops.ResUserState, ops.ResOperations}, beyond("SetUserState"))
-	require.ElementsMatch(t, []ops.Resource{ops.ResOperations}, beyond("AddBookTag"))
+	require.ElementsMatch(t, []bookres.Resource{bookres.BookFiles, bookres.Operations}, beyond("RepointBookFile"))
+	require.ElementsMatch(t, []bookres.Resource{bookres.BookFiles, bookres.Operations}, beyond("MoveBookFiles"))
+	require.ElementsMatch(t, []bookres.Resource{bookres.BookFiles, bookres.Operations}, beyond("RetireVersion"))
+	require.ElementsMatch(t, []bookres.Resource{bookres.Authors, bookres.Operations}, beyond("ModifyCredits"))
+	require.ElementsMatch(t, []bookres.Resource{bookres.Authors, bookres.Operations}, beyond("ModifyBookAndCredits"))
+	require.ElementsMatch(t, []bookres.Resource{bookres.FieldStates, bookres.UserState, bookres.Operations}, beyond("LockFields"))
+	require.ElementsMatch(t, []bookres.Resource{bookres.UserState, bookres.Operations}, beyond("SetUserState"))
+	require.ElementsMatch(t, []bookres.Resource{bookres.Operations}, beyond("AddBookTag"))
 }
 
 // Every exported method of the Writer is either a write method in
@@ -1904,4 +1904,4 @@ func TestWriterMethodRows_EveryWriteMethodIsListed(t *testing.T) {
 }
 
 // Writes implements Fixer: it writes nothing.
-func (f *pairFixer) Writes() []ops.Resource { return nil }
+func (f *pairFixer) Writes() []bookres.Resource { return nil }

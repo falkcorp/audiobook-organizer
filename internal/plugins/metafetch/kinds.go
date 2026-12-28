@@ -15,9 +15,9 @@ import (
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/tasks"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // Native books Task kinds for the metafetch plugin (F5-05, 05-tasks 5T.8.2
@@ -66,7 +66,7 @@ func kindCommon(kind tasks.Kind, sched func(tasks.Kind) *tasks.Schedule) tasks.C
 	return c
 }
 
-// res names books resources for an Effects value, from the pkg/ops constants
+// res names books resources for an Effects value, from the bookres constants
 // only (a literal name is a drift the resource-vocabulary test cannot see).
 // backfillSubjects narrows a per-book backfill run's DISPATCH write set to
 // the backfills' own claim (books/metafetch_backfill). Effects.Writes keeps
@@ -89,10 +89,10 @@ func kindCommon(kind tasks.Kind, sched func(tasks.Kind) *tasks.Schedule) tasks.C
 // The Subjects narrowing stays for the other tables they write (authors,
 // metadata_cache, indexes), which no per-book lock covers.
 func backfillSubjects(json.RawMessage) ([]entity.Ref, error) {
-	return res(ops.ResMetafetchBackfill), nil
+	return res(bookres.MetafetchBackfill), nil
 }
 
-func res(rs ...ops.Resource) []entity.Ref {
+func res(rs ...bookres.Resource) []entity.Ref {
 	out := make([]entity.Ref, len(rs))
 	for i, r := range rs {
 		out[i] = tasks.Res("books", string(r))
@@ -275,8 +275,8 @@ func (p *Plugin) asinBackfillNative(d KindDeps, sched func(tasks.Kind) *tasks.Sc
 	// and asinbackfill:isbnmiss: no-match markers (asin_misses). The metadata
 	// history rows RecordMetadataChange writes have no Table() row; they ride
 	// with the book (the HEAD declaration covered them under books).
-	c.Effects = tasks.Writes(res(ops.ResBooks, ops.ResAuthors, ops.ResMetadataCache, ops.ResIndexes, ops.ResProviderAnswers, ops.ResASINMisses, ops.ResMetafetchBackfill)...).PerItem(res(ops.ResBooks, ops.ResIndexes)...).
-		WholeKindOf(reasonASINPointerDuringLookup, res(ops.ResMetadataCache)...)
+	c.Effects = tasks.Writes(res(bookres.Books, bookres.Authors, bookres.MetadataCache, bookres.Indexes, bookres.ProviderAnswers, bookres.ASINMisses, bookres.MetafetchBackfill)...).PerItem(res(bookres.Books, bookres.Indexes)...).
+		WholeKindOf(reasonASINPointerDuringLookup, res(bookres.MetadataCache)...)
 	c.Subjects = backfillSubjects
 	// HEAD ResumeRestart with a page cursor: the registry merges the checkpoint
 	// into the params, so HEAD reads it on restart (R5: Continue).
@@ -341,8 +341,8 @@ func (p *Plugin) pcacheSweepNative(d KindDeps, sched func(tasks.Kind) *tasks.Sch
 	// DeleteRawBatch is authority_lists, which is the wrong family for pcache.
 	// Both are held for the whole run: one batch deletes the dead rows of many
 	// books at once, each re-judged right before it goes, with no per-book unit.
-	c.Effects = tasks.Writes(res(ops.ResMetadataCache, ops.ResProviderAnswers)...).
-		WholeKindOf(reasonPCacheSweepBatch, res(ops.ResMetadataCache)...)
+	c.Effects = tasks.Writes(res(bookres.MetadataCache, bookres.ProviderAnswers)...).
+		WholeKindOf(reasonPCacheSweepBatch, res(bookres.MetadataCache)...)
 	// FromZero after a restart (HEAD was Drop): each row is re-judged right before it
 	// is deleted, so the sweep is idempotent and a re-run deletes only what is still dead.
 	c.Resume = tasks.ResumeFromZero
@@ -379,7 +379,7 @@ func (p *Plugin) descriptionBackfillNative(d KindDeps, sched func(tasks.Kind) *t
 	c.Help = descBackfillHelp
 	// Writes: ModifyBook (the whole book row: books, authors, metadata_cache,
 	// indexes) and the metadata-history row that rides with the book.
-	c.Effects = tasks.Writes(res(ops.ResBooks, ops.ResAuthors, ops.ResMetadataCache, ops.ResIndexes, ops.ResMetafetchBackfill)...).PerItem(res(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...)
+	c.Effects = tasks.Writes(res(bookres.Books, bookres.Authors, bookres.MetadataCache, bookres.Indexes, bookres.MetafetchBackfill)...).PerItem(res(bookres.Books, bookres.MetadataCache, bookres.Indexes)...)
 	c.Subjects = backfillSubjects
 	// Continue from the page cursor. A run from zero is also safe: a rewritten
 	// book no longer holds a teaser and is skipped without a request.
@@ -424,7 +424,7 @@ func (p *Plugin) genreBackfillNative(d KindDeps, sched func(tasks.Kind) *tasks.S
 	c.Help = genreBackfillHelp
 	// Writes: ModifyBook (the whole book row: books, authors, metadata_cache,
 	// indexes) and the metadata-history row that rides with the book.
-	c.Effects = tasks.Writes(res(ops.ResBooks, ops.ResAuthors, ops.ResMetadataCache, ops.ResIndexes, ops.ResMetafetchBackfill)...).PerItem(res(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...)
+	c.Effects = tasks.Writes(res(bookres.Books, bookres.Authors, bookres.MetadataCache, bookres.Indexes, bookres.MetafetchBackfill)...).PerItem(res(bookres.Books, bookres.MetadataCache, bookres.Indexes)...)
 	c.Subjects = backfillSubjects
 	// Continue from the page cursor. A run from zero is also safe: a rewritten
 	// book already holds Audible's genres and is not written again.
@@ -469,7 +469,7 @@ func (p *Plugin) explicitBackfillNative(d KindDeps, sched func(tasks.Kind) *task
 	c.Help = explicitBackfillHelp
 	// Writes: ModifyBook (the whole book row: books, authors, metadata_cache,
 	// indexes) and the metadata-history row that rides with the book.
-	c.Effects = tasks.Writes(res(ops.ResBooks, ops.ResAuthors, ops.ResMetadataCache, ops.ResIndexes, ops.ResMetafetchBackfill)...).PerItem(res(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...)
+	c.Effects = tasks.Writes(res(bookres.Books, bookres.Authors, bookres.MetadataCache, bookres.Indexes, bookres.MetafetchBackfill)...).PerItem(res(bookres.Books, bookres.MetadataCache, bookres.Indexes)...)
 	c.Subjects = backfillSubjects
 	// Continue from the page cursor. A run from zero is also safe: a rewritten
 	// book already holds Audible's flag and is not written again.
@@ -514,7 +514,7 @@ func (p *Plugin) audibleFillNative(d KindDeps, sched func(tasks.Kind) *tasks.Sch
 	c.Help = audibleFillHelp
 	// Writes: ModifyBook (the whole book row: books, authors, metadata_cache,
 	// indexes) and the metadata-history row that rides with the book.
-	c.Effects = tasks.Writes(res(ops.ResBooks, ops.ResAuthors, ops.ResMetadataCache, ops.ResIndexes, ops.ResMetafetchBackfill)...).PerItem(res(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...)
+	c.Effects = tasks.Writes(res(bookres.Books, bookres.Authors, bookres.MetadataCache, bookres.Indexes, bookres.MetafetchBackfill)...).PerItem(res(bookres.Books, bookres.MetadataCache, bookres.Indexes)...)
 	c.Subjects = backfillSubjects
 	// Continue from the page cursor. A run from zero is also safe: a filled
 	// book lacks nothing Audible has, so asking again changes nothing.

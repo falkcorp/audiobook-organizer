@@ -11,8 +11,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/identification"
@@ -68,8 +68,8 @@ func (s *Server) identificationAdvanceDef() opsregistry.OperationDef {
 		// cache row; the reason and the mark are the driver's own). It does
 		// not write the book row, so it does not declare books.
 		Writes: []opsregistry.Resource{
-			opsregistry.Resource(ops.ResMetadataCache),
-			opsregistry.Resource(ops.ResIndexes),
+			opsregistry.Resource(bookres.MetadataCache),
+			opsregistry.Resource(bookres.Indexes),
 		},
 		Permissions:  []auth.Permission{auth.PermSettingsManage},
 		Capabilities: []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite, opsregistry.CapNetworkGeneric},

@@ -19,12 +19,12 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/tasks/taskstest"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/fingerprint"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
@@ -129,7 +129,7 @@ func chainRows() []kindRow {
 			HeadID: "dedup.lsh-index-build", Title: "Build LSH fingerprint index",
 			HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
 			Priority: tasks.PriorityLow, Timeout: 120 * time.Minute,
-			Writes: []ops.Resource{ops.ResFingerprintIndex, ops.ResSettings}, Reads: []ops.Resource{ops.ResBookFiles},
+			Writes: []bookres.Resource{bookres.FingerprintIndex, bookres.Settings}, Reads: []bookres.Resource{bookres.BookFiles},
 			Par: []string{"cpu"}, ParGot: []tasks.Parallelism{tasks.CPU()},
 			HeadKey: "dedup.lsh-index",
 		},

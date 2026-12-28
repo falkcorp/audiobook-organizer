@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/ai/resultjournal"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -150,7 +150,7 @@ func (p *Plugin) pruneAIJournalNative(deps t6g1Deps, sched func(tasks.Kind) *tas
 	c := t6g1Common(pruneAIJournalKind, sched)
 	c.Title = "Prune AI result journal"
 	c.Help = "Deletes journalled whisper transcription results older than ai_journal_retention_days (default 30; 0 keeps them forever). Transcripts on books are not touched."
-	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResAIJournal)))
+	c.Effects = tasks.Writes(tasks.Res("books", string(bookres.AIJournal)))
 	// FromZero after a restart: a time-based delete is idempotent; a re-run deletes
 	// whatever is still past the retention window.
 	c.Resume = tasks.ResumeFromZero

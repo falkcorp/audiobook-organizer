@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/titleutil"
@@ -68,7 +68,7 @@ func (p *Plugin) titleBackfillNative(deps t6g7Deps, sched func(tasks.Kind) *task
 	// rows and the author join (the shared row, kinds_resources.go).
 	// PreviewReads: the dry run is measured to write nothing
 	// (maintenance_previews_write_nothing_test.go).
-	c.Effects = tasks.Writes(t6g7Res(t6WriterResources["ModifyBook"]...)...).PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes)).PreviewReads()
+	c.Effects = tasks.Writes(t6g7Res(t6WriterResources["ModifyBook"]...)...).PerItem(t6g3Res(bookres.Books), t6g3Res(bookres.MetadataCache), t6g3Res(bookres.Indexes)).PreviewReads()
 	// FromZero after a restart: each retitle is a compare-and-write on the old title, so
 	// a re-run is the same as starting the op again by hand.
 	c.Resume = tasks.ResumeFromZero

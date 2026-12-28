@@ -38,6 +38,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/books/runrecords"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
@@ -52,7 +53,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/search"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	"github.com/falkcorp/audiobook-organizer/internal/tagger"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	logging "github.com/falkcorp/mediacore/log"
 	"github.com/falkcorp/mediacore/tasks"
 	ulid "github.com/oklog/ulid/v2"
@@ -919,8 +919,8 @@ func (s *Server) bulkMetadataFetchNative(deps t7Deps, sched func(tasks.Kind) *ta
 	// written while the book is held (bulkFetchHoldBook). provider_answers:
 	// the chain walk fills the shared pcache:q: rows, which no book's lock
 	// covers.
-	c.Effects = t7Writes(ops.ResOperations, ops.ResMetadataCache, ops.ResProviderAnswers).
-		PerItem(t7Res(ops.ResMetadataCache)...)
+	c.Effects = t7Writes(bookres.Operations, bookres.MetadataCache, bookres.ProviderAnswers).
+		PerItem(t7Res(bookres.MetadataCache)...)
 	// A chain's next link is a run of this same kind (EnqueueContinuation).
 	c.Enqueues = []tasks.Kind{kind}
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{

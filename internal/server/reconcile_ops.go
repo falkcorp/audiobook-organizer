@@ -26,11 +26,11 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/applycap"
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	"github.com/falkcorp/audiobook-organizer/internal/reconcile"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // Op ids of the reconcile definitions.
@@ -228,7 +228,7 @@ func (s *Server) reconcileApplyNative(deps t7Deps, sched func(tasks.Kind) *tasks
 	})
 	// PerItem(books): reconcile.ExecuteReconcile locks each match's book
 	// before applyMatch reads it and releases it after the match's last write.
-	c.Effects = t7HeldBookWrites(ops.ResBookFiles, ops.ResFiles, ops.ResOperations)
+	c.Effects = t7HeldBookWrites(bookres.BookFiles, bookres.Files, bookres.Operations)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, json.RawMessage]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (json.RawMessage, error) {

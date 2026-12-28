@@ -235,7 +235,7 @@ var layerOf = map[string]int{
 	"internal/metrics/metricstest":      3, // computed: max of imports=0, floored at 3
 	"internal/operations":               3, // computed: max of imports=0, floored at 3
 	"internal/operations/childop":       3, // computed: max of imports=2, floored at 3
-	"internal/operations/opswriter":     3, // computed: max of imports=3 (undo, pkg/ops), floored at 3
+	"internal/operations/opswriter":     0, // computed: imports no module package
 	"internal/opsmetrics":               3, // computed: max of imports=0, floored at 3
 	"internal/organizer":                3, // table: domain
 	"internal/playlist":                 3, // computed: max of imports=2, floored at 3
@@ -262,7 +262,6 @@ var layerOf = map[string]int{
 	"internal/versions":                 3, // table: domain
 	"internal/wirecontract":             0, // computed: imports no module package (test-only package)
 	"internal/work":                     3, // computed: max of imports=2, floored at 3
-	"pkg/ops":                           3, // computed: max of imports=3 (auth, undo), floored at 3
 
 	// Layer 4: jobs
 	"internal/authority/authoritybuild":        4, // computed: max of imports=4, floored at 3
@@ -270,15 +269,16 @@ var layerOf = map[string]int{
 	"internal/importer":                        4, // computed: max of imports=4, floored at 3
 	"internal/maintenance":                     3, // computed: max of imports=3, floored at 3
 	"internal/maintenance/jobs":                4, // family: jobs
-	"internal/maintenance/resources":           3, // computed: max of imports=3 (pkg/ops), floored at 3; the method-to-resource table both native-kind families read
+	"internal/maintenance/resources":           3, // computed; the method-to-resource table both native-kind families read
 	"internal/books/bookpage":                  3, // computed: max of imports=2, floored at 3
+	"internal/books/bookres":                   0, // leaf: the resource names
 	"internal/books/taskstart":                 0, // computed: imports no module package
 	"internal/books/taskstart/taskstarttest":   0, // computed: imports no module package; the recording task client for start tests
 	"internal/books/runrecords":                3, // per-run results over the books store
 	"internal/books/runrecords/runrecordstest": 3, // in-memory core run for result tests (imports runrecords=3)
 	"internal/books/sidecutover":               0, // 18i's level-5 cutover step (books composition, never imported by domain code)
 	"internal/wholebooks":                      0, // stdlib-only whole-book detector leaf
-	"internal/books/writer":                    3, // computed: max of imports=3 (internal/maintenance/resources, pkg/ops), floored at 3; the books module's gated write path (F5-18b)
+	"internal/books/writer":                    3, // computed: max of imports=3 (internal/maintenance/resources), floored at 3; the books module's gated write path (F5-18b)
 	"internal/books/writer/metafetchgate":      3, // computed: max of imports=3 (internal/metafetch, internal/books/writer, internal/books/store=2), floored at 3
 	"internal/books/writer/writertest":         0, // computed: imports no module package; the Effects-enforcing writer double (F5-18b)
 	"internal/metabatch":                       4, // computed: max of imports=4, floored at 3

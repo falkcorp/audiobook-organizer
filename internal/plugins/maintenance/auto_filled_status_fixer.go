@@ -16,10 +16,10 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // autoFilledStatusFixerID is the Repairs-lane id of the auto-filled status
@@ -347,7 +347,9 @@ func afFingerprint(r repairs.Row, extra string) string {
 }
 
 // Writes implements repairs.Fixer: Journal (operations) beside Modify.
-func (f *autoFilledStatusFixer) Writes() []ops.Resource { return []ops.Resource{ops.ResOperations} }
+func (f *autoFilledStatusFixer) Writes() []bookres.Resource {
+	return []bookres.Resource{bookres.Operations}
+}
 
 // Apply sets the book's review status to auto_filled, a compare-and-set on
 // the status the plan read (the same rule as the fetch's own commit guard:

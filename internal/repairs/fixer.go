@@ -30,8 +30,8 @@ import (
 	"log/slog"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // Risk values of a Row.
@@ -119,7 +119,7 @@ type Fixer interface {
 	//
 	// It is required, not optional, so a fixer cannot be added without saying
 	// what it writes. nil: Apply writes only its books, through Modify.
-	Writes() []ops.Resource
+	Writes() []bookres.Resource
 }
 
 // Reporter is what a fixer's Plan and Replan report to: the run's progress, the

@@ -17,11 +17,11 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/franchise"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // tagFranchiseFixerID is the Repairs-lane id of the franchise tagger.
@@ -515,7 +515,9 @@ func tfFingerprint(r repairs.Row, missing []string) string {
 }
 
 // Writes implements repairs.Fixer: AddBookTag: the book's tag rows (books), journaled (operations).
-func (f *tagFranchiseFixer) Writes() []ops.Resource { return []ops.Resource{ops.ResOperations} }
+func (f *tagFranchiseFixer) Writes() []bookres.Resource {
+	return []bookres.Resource{bookres.Operations}
+}
 
 // Apply adds the missing tags, each journaled under this run's source; a tag
 // the book gained since the re-plan is left alone (Writer.AddBookTag).

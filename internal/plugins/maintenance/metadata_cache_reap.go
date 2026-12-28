@@ -48,8 +48,8 @@ import (
 	"sync/atomic"
 
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/library"
 	"github.com/falkcorp/mediacore/tasks"
 )
@@ -181,8 +181,8 @@ func (p *Plugin) metadataCacheReapKind(deps t6g5Deps, sched func(tasks.Kind) *ta
 	// indexes: DeleteMetadataCache stages the ident: rows (commitMetadataCacheWrite),
 	// which `indexes` owns (kinds_resources.go).
 	// Both per item: each delete runs under its book's lock (runMetadataCacheReapCore).
-	eff := tasks.Writes(tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes))).
-		PerItem(tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes)))
+	eff := tasks.Writes(tasks.Res("books", string(bookres.MetadataCache)), tasks.Res("books", string(bookres.Indexes))).
+		PerItem(tasks.Res("books", string(bookres.MetadataCache)), tasks.Res("books", string(bookres.Indexes)))
 	return tasks.Task(metadataCacheReapKind, tasks.TaskSpec[json.RawMessage, reapPlan]{
 		Common: t6g5Common(metadataCacheReapKind, sched, tasks.Common{
 			Title: "Reap metadata cache rows whose book is gone",

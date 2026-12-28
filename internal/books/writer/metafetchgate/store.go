@@ -34,10 +34,10 @@ import (
 	"github.com/falkcorp/mediacore/entity"
 	"github.com/falkcorp/mediacore/tasks"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/writer"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // innerStore is the embedded field's name. The field is unexported on purpose:
@@ -68,9 +68,9 @@ func Wrap(ctx context.Context, inner metafetch.Store, gate *writer.Gate) *Store 
 	return &Store{innerStore: inner, ctx: ctx, gate: gate}
 }
 
-func book(id string) entity.Ref { return tasks.ResID(writer.Module, string(ops.ResBooks), id) }
-func file(id string) entity.Ref { return tasks.ResID(writer.Module, string(ops.ResBookFiles), id) }
-func of(r ops.Resource, id string) entity.Ref {
+func book(id string) entity.Ref { return tasks.ResID(writer.Module, string(bookres.Books), id) }
+func file(id string) entity.Ref { return tasks.ResID(writer.Module, string(bookres.BookFiles), id) }
+func of(r bookres.Resource, id string) entity.Ref {
 	return tasks.ResID(writer.Module, string(r), id)
 }
 
@@ -81,7 +81,7 @@ func (s *Store) do(method string, subject entity.Ref, call func() error) error {
 
 // rawMethod classifies a raw key into its qualified method name and the
 // resource its family is, or refuses.
-func (s *Store) rawMethod(method, key string) (string, ops.Resource, error) {
+func (s *Store) rawMethod(method, key string) (string, bookres.Resource, error) {
 	for _, f := range writer.RawFamilies() {
 		if strings.HasPrefix(key, f.Prefix) {
 			return writer.RawMethod(method, f.Prefix), f.Resource, nil
@@ -146,7 +146,7 @@ func (s *Store) SetBookNarrators(bookID string, n []database.BookNarrator) error
 // --- credits and series --------------------------------------------------
 
 func (s *Store) CreateAuthor(name string) (out *database.Author, err error) {
-	err = s.do("CreateAuthor", of(ops.ResAuthors, name), func() (e error) { out, e = s.innerStore.CreateAuthor(name); return })
+	err = s.do("CreateAuthor", of(bookres.Authors, name), func() (e error) { out, e = s.innerStore.CreateAuthor(name); return })
 	return out, err
 }
 
@@ -160,7 +160,7 @@ func (s *Store) ModifyBookAuthors(bookID string, fn func([]database.BookAuthor) 
 }
 
 func (s *Store) CreateSeries(name string, authorID *int) (out *database.Series, err error) {
-	err = s.do("CreateSeries", of(ops.ResSeries, name), func() (e error) { out, e = s.innerStore.CreateSeries(name, authorID); return })
+	err = s.do("CreateSeries", of(bookres.Series, name), func() (e error) { out, e = s.innerStore.CreateSeries(name, authorID); return })
 	return out, err
 }
 
@@ -175,7 +175,7 @@ func (s *Store) CreateBookFile(f *database.BookFile) error {
 }
 
 func (s *Store) BatchCreateBookFiles(fs []*database.BookFile) error {
-	return s.do("BatchCreateBookFiles", tasks.Res(writer.Module, string(ops.ResBookFiles)), func() error { return s.innerStore.BatchCreateBookFiles(fs) })
+	return s.do("BatchCreateBookFiles", tasks.Res(writer.Module, string(bookres.BookFiles)), func() error { return s.innerStore.BatchCreateBookFiles(fs) })
 }
 
 func (s *Store) UpdateBookFile(id string, f *database.BookFile) error {
@@ -237,21 +237,21 @@ func (s *Store) CreateOperationChange(c *database.OperationChange) error {
 	if c != nil {
 		id = c.ID
 	}
-	return s.do("CreateOperationChange", of(ops.ResOperations, id), func() error { return s.innerStore.CreateOperationChange(c) })
+	return s.do("CreateOperationChange", of(bookres.Operations, id), func() error { return s.innerStore.CreateOperationChange(c) })
 }
 
 // --- preferences and the raw key-value store -----------------------------
 
 func (s *Store) SetUserPreference(key, value string) error {
-	return s.do("SetUserPreference", of(ops.ResUserState, key), func() error { return s.innerStore.SetUserPreference(key, value) })
+	return s.do("SetUserPreference", of(bookres.UserState, key), func() error { return s.innerStore.SetUserPreference(key, value) })
 }
 
 func (s *Store) DeleteUserPreference(key string) error {
-	return s.do("DeleteUserPreference", of(ops.ResUserState, key), func() error { return s.innerStore.DeleteUserPreference(key) })
+	return s.do("DeleteUserPreference", of(bookres.UserState, key), func() error { return s.innerStore.DeleteUserPreference(key) })
 }
 
 func (s *Store) SetUserPreferenceForUser(userID, key, value string) error {
-	return s.do("SetUserPreferenceForUser", of(ops.ResUserState, key), func() error { return s.innerStore.SetUserPreferenceForUser(userID, key, value) })
+	return s.do("SetUserPreferenceForUser", of(bookres.UserState, key), func() error { return s.innerStore.SetUserPreferenceForUser(userID, key, value) })
 }
 
 // SetRaw is stamped by the key's family (writer.RawFamilies); a key in no

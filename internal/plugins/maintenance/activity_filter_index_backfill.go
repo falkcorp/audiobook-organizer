@@ -14,10 +14,10 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -178,7 +178,7 @@ func (p *Plugin) activityFilterIndexBackfillNative(deps t6g1Deps, sched func(tas
 	c := t6g1Common(activityFilterIndexBackfillKind, sched)
 	c.Title = "Backfill activity filter indexes"
 	c.Help = activityFilterIndexBackfillHelp
-	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResActivity)))
+	c.Effects = tasks.Writes(tasks.Res("books", string(bookres.Activity)))
 	// The run checkpoints its window watermark and restores it (rc.Restore).
 	c.Resume = tasks.ResumeContinue
 	c.Priority = tasks.PriorityLow

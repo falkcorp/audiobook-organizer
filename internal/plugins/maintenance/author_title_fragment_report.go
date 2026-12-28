@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/personname"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -230,7 +230,7 @@ func (p *Plugin) authorTitleFragmentNative(deps t6g1Deps, sched func(tasks.Kind)
 	c := t6g1Common(authorTitleFragmentKind, sched)
 	c.Title = "Author title-fragment scan"
 	c.Help = authorTitleFragmentHelp
-	c.Effects = tasks.ReadOnly(tasks.Res("books", string(ops.ResAuthors)))
+	c.Effects = tasks.ReadOnly(tasks.Res("books", string(bookres.Authors)))
 	// FromZero after a restart: read-only, so a re-run only repeats the same reads.
 	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow

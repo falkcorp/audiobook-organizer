@@ -7,8 +7,8 @@ import (
 	"reflect"
 	"slices"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance/resources"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // The method-to-resource table itself, with THE RULE and every traced row, is
@@ -31,8 +31,8 @@ var t6WriterResources = resources.Table()
 // writes go through. The view walks the returned interface's methods too (and
 // skips the getter), so a write that only exists behind a capability is in the
 // view and in every coverage test built from it.
-func t6WriterView(rename map[string]string, writers ...reflect.Type) map[string][]ops.Resource {
-	view := map[string][]ops.Resource{}
+func t6WriterView(rename map[string]string, writers ...reflect.Type) map[string][]bookres.Resource {
+	view := map[string][]bookres.Resource{}
 	for _, name := range t6WriterMethods(writers...) {
 		key := name
 		if q, ok := rename[name]; ok {

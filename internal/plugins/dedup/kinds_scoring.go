@@ -11,9 +11,9 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/runcap"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // The scoring group (F5-04): the definitions that drive the dedup engine's
@@ -125,7 +125,7 @@ func scoringStoreFor(kind tasks.Kind, d ScoringKindDeps) (scoringKindStore, erro
 }
 
 // scoringKinds lists the scoring group's native kinds in HEAD file order. The
-// two split-book kinds write split_book_candidate: rows, which ops.ResSplitBookCandidates
+// two split-book kinds write split_book_candidate: rows, which bookres.SplitBookCandidates
 // names.
 func scoringKinds(p *Plugin, d ScoringKindDeps, sched func(tasks.Kind) *tasks.Schedule) []tasks.Definition {
 	return []tasks.Definition{
@@ -153,10 +153,10 @@ func scoringKinds(p *Plugin, d ScoringKindDeps, sched func(tasks.Kind) *tasks.Sc
 // SetBookAuthors; TestBookWrites_TouchNoAuthorsFamilyKey is the store-side proof.
 // No merge path hard-deletes a book (the losers are soft-deleted through
 // ModifyBook), so Table row "DeleteBook" does not apply.
-var mergeWrites = []ops.Resource{
-	ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes,
-	ops.ResExternalIDs, ops.ResUserState, ops.ResSyncIdentity, ops.ResOperations,
-	ops.ResEmbeddings,
+var mergeWrites = []bookres.Resource{
+	bookres.Books, bookres.MetadataCache, bookres.Indexes,
+	bookres.ExternalIDs, bookres.UserState, bookres.SyncIdentity, bookres.Operations,
+	bookres.Embeddings,
 }
 
 // purgeStaleNative is the native dedup.purge-stale kind. HEAD runs it live only
@@ -168,7 +168,7 @@ func (p *Plugin) purgeStaleNative(d ScoringKindDeps, sched func(tasks.Kind) *tas
 	c.Help = "Deletes pending dedup candidates that are no longer valid (chapter files in same folder, same version-group, distinct series volumes)."
 	// Writes found: Engine.PurgeStaleCandidates deletes candidate rows, which live
 	// in the embedding store's keyspace (embeddings).
-	c.Effects = tasks.Writes(res(ops.ResEmbeddings)...)
+	c.Effects = tasks.Writes(res(bookres.Embeddings)...)
 	// FromZero after a restart (HEAD was Drop): it deletes only pending candidates
 	// that fail a fixed rule, so a re-run converges.
 	c.Resume = tasks.ResumeFromZero
@@ -208,8 +208,8 @@ func (p *Plugin) autoResolveNative(d ScoringKindDeps, sched func(tasks.Kind) *ta
 	// PerItem(books): each pair is a unit that holds both books and their
 	// version groups (booklock, through bookLocked) from the re-read through
 	// the merge and the winner's tag, so dispatch need not fence all books.
-	c.Effects = tasks.Writes(res(mergeWrites...)...).AlsoReads(res(ops.ResBookFiles)...).
-		PerItem(res(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...)
+	c.Effects = tasks.Writes(res(mergeWrites...)...).AlsoReads(res(bookres.BookFiles)...).
+		PerItem(res(bookres.Books, bookres.MetadataCache, bookres.Indexes)...)
 	c.Resume = tasks.ResumeContinue
 	c.Priority = tasks.PriorityHigh
 	c.ConcurrencyKey = tasks.Key(string(autoResolveKind))
@@ -253,8 +253,8 @@ func (p *Plugin) fullScanNative(d ScoringKindDeps, sched func(tasks.Kind) *tasks
 	// PerItem(books): every book write holds its own books (booklock, through
 	// bookLocked): a Layer-1 merge holds the pair and their version groups for
 	// the whole merge, a duration tag holds its one book.
-	c.Effects = tasks.Writes(res(mergeWrites...)...).AlsoReads(res(ops.ResBookFiles)...).
-		PerItem(res(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...)
+	c.Effects = tasks.Writes(res(mergeWrites...)...).AlsoReads(res(bookres.BookFiles)...).
+		PerItem(res(bookres.Books, bookres.MetadataCache, bookres.Indexes)...)
 	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key(string(fullScanKind))
@@ -289,7 +289,7 @@ func (p *Plugin) rescoreNative(d ScoringKindDeps, sched func(tasks.Kind) *tasks.
 	c.Help = "Recomputes every pending dedup candidate's band from its stored signals under the current score ladder. Queued automatically when dedup.signals changes; also runnable directly (equivalent to POST /api/v1/dedup/rescore {\"apply\":true})."
 	// Writes found: Engine.Rescore (apply) -> UpdateCandidateScores on the
 	// candidate rows (embeddings).
-	c.Effects = tasks.Writes(res(ops.ResEmbeddings)...)
+	c.Effects = tasks.Writes(res(bookres.Embeddings)...)
 	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityHigh
 	// Deliberately the scan's key (HEAD): a re-band and a scan never run at once.
@@ -321,7 +321,7 @@ func (p *Plugin) bookSignatureScanNative(d ScoringKindDeps, sched func(tasks.Kin
 	c.Help = "Runs a unified per-book fingerprint scan comparing book signatures."
 	// Writes found: Engine.BookSignatureScan -> upsertCandidateWithLiveLabel
 	// (candidate rows, embeddings). Reads the books' stored signatures.
-	c.Effects = tasks.Writes(res(ops.ResEmbeddings)...).AlsoReads(res(ops.ResBooks)...)
+	c.Effects = tasks.Writes(res(bookres.Embeddings)...).AlsoReads(res(bookres.Books)...)
 	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.Timeout = 120 * time.Minute
@@ -365,8 +365,8 @@ func (p *Plugin) drainStaleNative(d ScoringKindDeps, sched func(tasks.Kind) *tas
 	// (embeddings) and operations.SaveCheckpoint (the run's checkpoint,
 	// operations); the done-flag is SetSetting (settings). Reads: books,
 	// authors and book files for the gate chain.
-	c.Effects = tasks.Writes(res(ops.ResEmbeddings, ops.ResOperations, ops.ResSettings)...).
-		AlsoReads(res(ops.ResBooks, ops.ResAuthors, ops.ResBookFiles)...)
+	c.Effects = tasks.Writes(res(bookres.Embeddings, bookres.Operations, bookres.Settings)...).
+		AlsoReads(res(bookres.Books, bookres.Authors, bookres.BookFiles)...)
 	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityNormal
 	c.ConcurrencyKey = tasks.Key(string(drainStaleKind))
@@ -413,9 +413,9 @@ func (p *Plugin) quarantineChapterArtifactsNative(d ScoringKindDeps, sched func(
 	// (book_files).
 	// PerItem(books): each artifact holds itself and its version group
 	// (groupLocker) for the soft-delete and the hand-off.
-	c.Effects = tasks.Writes(res(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...).
-		AlsoReads(res(ops.ResBookFiles)...).
-		PerItem(res(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...)
+	c.Effects = tasks.Writes(res(bookres.Books, bookres.MetadataCache, bookres.Indexes)...).
+		AlsoReads(res(bookres.BookFiles)...).
+		PerItem(res(bookres.Books, bookres.MetadataCache, bookres.Indexes)...)
 	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityNormal
 	c.ConcurrencyKey = tasks.Key(string(quarantineChapterArtifactsKind))
@@ -480,8 +480,8 @@ func (p *Plugin) splitBookScanNative(d ScoringKindDeps, sched func(tasks.Kind) *
 	// Writes found: SplitBookStore.SaveAll replaces the split_book_candidate: rows
 	// (split_book_candidates). Reads: the detector loads every book and reads
 	// each book's author name (books, authors).
-	c.Effects = tasks.Writes(res(ops.ResSplitBookCandidates)...).
-		AlsoReads(res(ops.ResBooks, ops.ResAuthors)...)
+	c.Effects = tasks.Writes(res(bookres.SplitBookCandidates)...).
+		AlsoReads(res(bookres.Books, bookres.Authors)...)
 	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books.dedup.split-book-scan")
@@ -533,12 +533,12 @@ func (p *Plugin) splitBookBulkMergeNative(d ScoringKindDeps, sched func(tasks.Ki
 	// (a row errs wide, resources.go). It deviates from rule R7's verbatim mapping
 	// of a non-empty HEAD Writes, in the safe direction; the coordinator's
 	// sign-off on that deviation is still pending (seams.d/F5-04.md).
-	c.Effects = tasks.Writes(res(ops.ResBooks, ops.ResBookFiles, ops.ResMetadataCache,
-		ops.ResIndexes, ops.ResExternalIDs, ops.ResUserState, ops.ResSyncIdentity, ops.ResOperations,
-		ops.ResSplitBookCandidates)...).
+	c.Effects = tasks.Writes(res(bookres.Books, bookres.BookFiles, bookres.MetadataCache,
+		bookres.Indexes, bookres.ExternalIDs, bookres.UserState, bookres.SyncIdentity, bookres.Operations,
+		bookres.SplitBookCandidates)...).
 		// PerItem(books): each candidate holds its books and their version
 		// groups (groupLocker) for its whole merge.
-		PerItem(res(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...)
+		PerItem(res(bookres.Books, bookres.MetadataCache, bookres.Indexes)...)
 	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books.dedup.split-book-merge")

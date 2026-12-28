@@ -13,10 +13,10 @@ import (
 	"github.com/falkcorp/mediacore/library"
 	"github.com/falkcorp/mediacore/tasks"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/writer"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // The books module's own dependency values for the converted groups (F5-18c).
@@ -40,7 +40,7 @@ type booksGate struct{ g *writer.Gate }
 // write then refuses instead of dereferencing nil. The methods whose row is
 // empty never reach w (see writer.Gate.Do), so they work for a ReadOnly kind as
 // they did.
-func newBooksGate(w tasks.Writer, rows map[string][]ops.Resource) booksGate {
+func newBooksGate(w tasks.Writer, rows map[string][]bookres.Resource) booksGate {
 	return booksGate{g: writer.ForRun(w, writer.Rows(rows))}
 }
 
@@ -74,15 +74,15 @@ func srcCap[T any](src any, what string) (T, error) {
 // bookRef and kindRef are the subjects of a gated write: the entity
 // when the call names one, else the resource as a whole.
 func bookRef(id string) entity.Ref {
-	return tasks.ResID(writer.Module, string(ops.ResBooks), id)
+	return tasks.ResID(writer.Module, string(bookres.Books), id)
 }
 
-func kindRef(r ops.Resource) entity.Ref { return tasks.Res(writer.Module, string(r)) }
+func kindRef(r bookres.Resource) entity.Ref { return tasks.Res(writer.Module, string(r)) }
 
 // groupRows is a group's view of the shared method-to-resource table over the
 // group's writer interfaces, with the group's SetRaw rename (a different key
 // family per group). A method with no row is absent, which the gate refuses.
-func groupRows(rename map[string]string, writers ...reflect.Type) map[string][]ops.Resource {
+func groupRows(rename map[string]string, writers ...reflect.Type) map[string][]bookres.Resource {
 	return t6WriterView(rename, writers...)
 }
 

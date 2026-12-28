@@ -14,8 +14,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // ttlStandDown is a lease with the registry's renewal rule
@@ -224,4 +224,4 @@ func TestWriter_BeatLatchesALostLease(t *testing.T) {
 }
 
 // Writes implements Fixer: Modify only.
-func (f *chainFixer) Writes() []ops.Resource { return nil }
+func (f *chainFixer) Writes() []bookres.Resource { return nil }

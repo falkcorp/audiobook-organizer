@@ -11,17 +11,17 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/books/writer"
 	"github.com/falkcorp/audiobook-organizer/internal/books/writer/writertest"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
-func oneRow() writer.Rows { return writer.Rows{"M": {ops.ResBooks}} }
+func oneRow() writer.Rows { return writer.Rows{"M": {bookres.Books}} }
 
 func TestGate_ErrAndValueRunTheCallLiveAndNotWhenRefused(t *testing.T) {
 	ctx := context.Background()
-	subject := writer.Ref(string(ops.ResBooks), "b1")
-	declared := tasks.Writes(tasks.Res(writer.Module, string(ops.ResBooks))).WriteSet()
+	subject := writer.Ref(string(bookres.Books), "b1")
+	declared := tasks.Writes(tasks.Res(writer.Module, string(bookres.Books))).WriteSet()
 
 	t.Run("live", func(t *testing.T) {
 		g := writer.New(writertest.ForSet("k", declared, tasks.ModeLive), oneRow())
@@ -55,7 +55,7 @@ func TestGate_ErrAndValueRunTheCallLiveAndNotWhenRefused(t *testing.T) {
 func TestForRun_NilRunWriterRefusesInsteadOfPanicking(t *testing.T) {
 	g := writer.ForRun(nil, oneRow())
 	ran := false
-	err := g.Err(context.Background(), "M", writer.Ref(string(ops.ResBooks), "b1"), func() error { ran = true; return nil })
+	err := g.Err(context.Background(), "M", writer.Ref(string(bookres.Books), "b1"), func() error { ran = true; return nil })
 	require.ErrorIs(t, err, tasks.ErrOutsideEffects)
 	require.False(t, ran)
 }
