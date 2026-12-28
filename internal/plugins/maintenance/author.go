@@ -783,7 +783,7 @@ func (p *Plugin) resolveProductionAuthorsNative(deps t6g1Deps, sched func(tasks.
 	// ident: rows (indexes: the shared ModifyBook, CreateBook and DeleteBook
 	// rows, kinds_resources.go). operations is declared for the file-work path,
 	// not the apply: the organizer's undo journal writes through the gated store
-	// (CreateOperationChange, DeleteOperationState).
+	// (CreateOperationChange).
 	// PreviewReads: the dry run is measured to write nothing
 	// (maintenance_previews_write_nothing_test.go).
 	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResAuthors)), tasks.Res("books", string(ops.ResSeries)),

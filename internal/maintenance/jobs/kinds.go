@@ -136,12 +136,6 @@ type storeOperationRecordStore interface {
 	DeleteOperationWithLogs(id string) error
 }
 
-type storeOperationStateStore interface {
-	GetOperationState(opID string) ([]byte, error)
-	SaveOperationState(opID string, state []byte) error
-	DeleteOperationState(opID string) error
-}
-
 type storeUndoLedgerStore interface {
 	GetBookChanges(bookID string) ([]*database.OperationChange, error)
 	CreateOperationChange(change *database.OperationChange) error
@@ -149,7 +143,6 @@ type storeUndoLedgerStore interface {
 
 type storeOperationStore interface {
 	storeOperationRecordStore
-	storeOperationStateStore
 	storeUndoLedgerStore
 }
 

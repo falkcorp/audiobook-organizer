@@ -76,8 +76,7 @@ var _ GateableEngine = (*dedupengine.Engine)(nil)
 //     stand-in F5-04 records for the ai_jobs row (no ResAIJobs exists);
 //   - a singleton book tag is the book_tag: row, books (MetafetchApplyRows'
 //     AddBookTagWithSource and RemoveBookTagsByPrefix rows);
-//   - the drain checkpoint is an opstate: row, operations (shared
-//     SaveOperationState and DeleteOperationState rows);
+//   - the drain checkpoint is the run's own named checkpoint, operations;
 //   - the merge is the shared MergeBooks row.
 func engineGateRows() (writer.Rows, error) {
 	shared := writer.SharedRows()

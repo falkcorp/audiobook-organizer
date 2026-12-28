@@ -10,7 +10,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/dedup/dataset"
 	"github.com/falkcorp/audiobook-organizer/internal/fingerprint"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
-	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
 )
 
@@ -43,13 +42,6 @@ type dedupForwardedStores interface {
 	dataset.AdapterSource
 	merge.BookWriter
 	merge.UserProgressMerger
-}
-
-// dedupCheckpointStores is the op checkpoint/resume surface.
-type dedupCheckpointStores interface {
-	operations.OperationStateReader
-	operations.OperationStateWriter
-	operations.OperationStateDeleter
 }
 
 // dedupBookQueries is the plain book-read surface: given an id, a hash or a
@@ -161,7 +153,6 @@ type dedupSplitMergeStore interface {
 // internal/reconcile and internal/server/handlers.
 type Store interface {
 	dedupForwardedStores
-	dedupCheckpointStores
 	dedupBookReader
 	dedupBookWriter
 	dedupAuthorStore

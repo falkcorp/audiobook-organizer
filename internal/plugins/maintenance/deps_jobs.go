@@ -101,14 +101,13 @@ type jobsReadUserState interface {
 	GetBookUserTags(bookID string) ([]string, error)
 }
 
-// jobsReadOperations is the operation record, state and undo-ledger reads (storeOperationStore's reads).
+// jobsReadOperations is the operation record and undo-ledger reads (storeOperationStore's reads).
 type jobsReadOperations interface {
 	GetOperationByID(id string) (*database.Operation, error)
 	GetOperationV2(id string) (*database.OperationV2Row, error)
 	database.ReviewDecisionReader
 	GetOperationResults(operationID string) ([]database.OperationResult, error)
 	ListOperations(limit, offset int) ([]database.Operation, int, error)
-	GetOperationState(opID string) ([]byte, error)
 	GetBookChanges(bookID string) ([]*database.OperationChange, error)
 }
 
@@ -260,9 +259,9 @@ func titleKeyOf(src any) authorcredit.TitleKey {
 // writes, whose row depends on the key.
 var jobsWriteLabels = []string{
 	"AddBookUserTag", "BatchCreateBookFiles", "CreateAuthor", "CreateBookFile", "CreateOperationChange",
-	"CreateOperationResult", "DeleteBook", "DeleteOperationState", "DeleteOperationWithLogs", "DeleteRawBatch",
+	"CreateOperationResult", "DeleteBook", "DeleteOperationWithLogs", "DeleteRawBatch",
 	"ModifyBook", "ModifyBookAuthors", "ModifyBookFile", "MoveBookFilesToBook", "PruneBookSnapshots",
-	"ReassignExternalIDs", "RecomputeBookAggregates", "SaveOperationState",
+	"ReassignExternalIDs", "RecomputeBookAggregates",
 	"SetBookFileHash", "SetSetting", "SetUserBookState", "SetUserPosition", "UpdateBook", "UpdateBookFile",
 	// raw writes, by key family
 	"SetRaw/merge_journal", "SetRaw/group_redirect", "SetRaw/user_state",
@@ -568,12 +567,6 @@ func (w *booksJobsStore) DeleteBook(id string) error {
 	})
 }
 
-func (w *booksJobsStore) DeleteOperationState(opID string) error {
-	return w.gate.do(runless(), "DeleteOperationState", kindRef(ops.ResOperations), func(context.Context) error {
-		return w.src.DeleteOperationState(opID)
-	})
-}
-
 func (w *booksJobsStore) DeleteOperationWithLogs(id string) error {
 	return w.gate.do(runless(), "DeleteOperationWithLogs", kindRef(ops.ResOperations), func(context.Context) error {
 		return w.src.DeleteOperationWithLogs(id)
@@ -637,12 +630,6 @@ func (w *booksJobsStore) ReassignExternalIDs(oldBookID, newBookID string) error 
 func (w *booksJobsStore) RecomputeBookAggregates(bookID string) error {
 	return w.gate.do(runless(), "RecomputeBookAggregates", bookRef(bookID), func(context.Context) error {
 		return w.src.RecomputeBookAggregates(bookID)
-	})
-}
-
-func (w *booksJobsStore) SaveOperationState(opID string, state []byte) error {
-	return w.gate.do(runless(), "SaveOperationState", kindRef(ops.ResOperations), func(context.Context) error {
-		return w.src.SaveOperationState(opID, state)
 	})
 }
 

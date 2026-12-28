@@ -393,35 +393,6 @@ func TestCoverage_OperationResults(t *testing.T) {
 	assert.Len(t, completed, 1)
 }
 
-// --- Operation State Persistence ---
-
-func TestCoverage_OperationStatePersistence(t *testing.T) {
-	store := setupCoverageDB(t)
-
-	opID := "resumable-op-1"
-
-	// Save state
-	err := store.SaveOperationState(opID, []byte(`{"step": 5}`))
-	require.NoError(t, err)
-
-	// Get state
-	data, err := store.GetOperationState(opID)
-	require.NoError(t, err)
-	assert.Equal(t, `{"step": 5}`, string(data))
-
-	// Not found
-	data, err = store.GetOperationState("nonexistent")
-	require.NoError(t, err)
-	assert.Nil(t, data)
-
-	// Delete
-	err = store.DeleteOperationState(opID)
-	require.NoError(t, err)
-	data, err = store.GetOperationState(opID)
-	require.NoError(t, err)
-	assert.Nil(t, data)
-}
-
 // --- ListOperations ---
 
 func TestCoverage_ListOperations(t *testing.T) {

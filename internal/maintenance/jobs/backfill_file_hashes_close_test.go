@@ -55,16 +55,12 @@ func TestBackfillFileHashes_CloseFailureAfterSuccessFailsTheWholeRun(t *testing.
 	}
 	t.Cleanup(func() { hbOpenFile = prevOpen })
 
-	state := map[string][]byte{}
 	var summaries []any
 	ctx := maintenance.WithResultSetter(t.Context(), func(v any) error { summaries = append(summaries, v); return nil })
 	st := &database.MockStore{
 		GetAllBookFilesCoreFunc: func() ([]database.BookFileCore, error) {
 			return []database.BookFileCore{{ID: "f1", BookID: "b1", FilePath: filepath.Join(root, "Gotham", "Year One.m4b")}}, nil
 		},
-		SaveOperationStateFunc:   func(id string, data []byte) error { state[id] = data; return nil },
-		GetOperationStateFunc:    func(id string) ([]byte, error) { return state[id], nil },
-		DeleteOperationStateFunc: func(id string) error { delete(state, id); return nil },
 	}
 	const opID = "01CLOSEFAILS"
 	rep := &closeTestReporter{}
@@ -115,9 +111,6 @@ func TestBackfillFileHashes_ReportWriteFailureStopsTheRun(t *testing.T) {
 				{ID: "f2", BookID: "b1", FilePath: filepath.Join(root, "Gotham", "Hush.m4b")},
 			}, nil
 		},
-		SaveOperationStateFunc:   func(string, []byte) error { return nil },
-		GetOperationStateFunc:    func(string) ([]byte, error) { return nil, nil },
-		DeleteOperationStateFunc: func(string) error { return nil },
 	}
 	rep := &closeTestReporter{}
 

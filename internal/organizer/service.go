@@ -105,16 +105,10 @@ type OrganizerContributorStore interface {
 }
 
 // OrganizerAuditWriter records what an organize run did: the per-change rows,
-// the path history a move can be undone from, and the operation's own state.
-//
-// DeleteOperationState is declared here rather than embedding
-// operations.OperationStateDeleter so this package does not import
-// internal/operations for one signature. The method satisfies that interface
-// structurally, which is what the call to operations.ClearState needs.
+// and the path history a move can be undone from.
 type OrganizerAuditWriter interface {
 	CreateOperationChange(change *database.OperationChange) error
 	RecordPathChange(change *database.BookPathChange) error
-	DeleteOperationState(opID string) error
 }
 
 // Store is what the organizer service needs from the database: the set of
@@ -410,7 +404,7 @@ type Stats struct {
 func (orgSvc *Service) PerformOrganizeWithID(ctx context.Context, opID string, req *Request, log logger.Logger) error {
 	req.OperationID = opID
 	err := orgSvc.PerformOrganize(ctx, req, log)
-	_ = operations.ClearState(ctx, orgSvc.db, opID)
+	_ = operations.ClearState(ctx)
 	return err
 }
 

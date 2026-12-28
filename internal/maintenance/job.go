@@ -319,12 +319,6 @@ type jobOperationRecordStore interface {
 	DeleteOperationWithLogs(id string) error
 }
 
-type jobOperationStateStore interface {
-	GetOperationState(opID string) ([]byte, error)
-	SaveOperationState(opID string, state []byte) error
-	DeleteOperationState(opID string) error
-}
-
 // jobUndoLedgerStore reads one book's undo-ledger rows and writes one row.
 // backfill-merge-undo-pointers gives older merge journals their pointer rows
 // (merge.PointerBackfillStore); on this interface rather than reached by a
@@ -337,7 +331,6 @@ type jobUndoLedgerStore interface {
 
 type jobOperationStore interface {
 	jobOperationRecordStore
-	jobOperationStateStore
 	jobUndoLedgerStore
 }
 

@@ -258,10 +258,6 @@ func (s *Store) CreateOperationChange(c *database.OperationChange) error {
 	return s.do("CreateOperationChange", of(ops.ResOperations, id), func() error { return s.innerStore.CreateOperationChange(c) })
 }
 
-func (s *Store) DeleteOperationState(id string) error {
-	return s.do("DeleteOperationState", of(ops.ResOperations, id), func() error { return s.innerStore.DeleteOperationState(id) })
-}
-
 // --- preferences and the raw key-value store -----------------------------
 
 func (s *Store) SetUserPreference(key, value string) error {

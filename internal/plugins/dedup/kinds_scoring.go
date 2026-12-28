@@ -362,8 +362,8 @@ func (p *Plugin) drainStaleNative(d ScoringKindDeps, sched func(tasks.Kind) *tas
 		"those reason buckets and leave the rest pending. Idempotent: a versioned flag prevents " +
 		"re-running after an unfiltered apply."
 	// Writes found: Engine.DrainStaleCandidates (apply) -> ReclassifyCandidate
-	// (embeddings) and operations.SaveCheckpoint -> SaveOperationState (opstate:
-	// rows, operations); the done-flag is SetSetting (settings). Reads: books,
+	// (embeddings) and operations.SaveCheckpoint (the run's checkpoint,
+	// operations); the done-flag is SetSetting (settings). Reads: books,
 	// authors and book files for the gate chain.
 	c.Effects = tasks.Writes(res(ops.ResEmbeddings, ops.ResOperations, ops.ResSettings)...).
 		AlsoReads(res(ops.ResBooks, ops.ResAuthors, ops.ResBookFiles)...)
