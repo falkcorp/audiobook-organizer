@@ -149,6 +149,7 @@ TEST_HELPER_DIRS = {
     "dxtest",
     "aicalltest",
     "runrecordstest",
+    "previewtest",
 }
 EXCLUDED_PKG_NAMES = {"testutil", "conformance", "rapidgen"} | TEST_HELPER_DIRS
 
