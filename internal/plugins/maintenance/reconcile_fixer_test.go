@@ -21,10 +21,10 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/opswriter"
 	"github.com/falkcorp/audiobook-organizer/internal/reconcile"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 // The fixer reads the server's store through rmReader: database.Store must
@@ -46,7 +46,7 @@ func (s *rmWarmingStore) BookFilesAtPath(path string) ([]database.BookFile, erro
 }
 
 // rmFencedFiles is the book_file store of a run whose fence fires at its next
-// book_file write: ModifyBookFile refuses with opswriter.ErrFenced while
+// book_file write: ModifyBookFile refuses with tasks.ErrFenced while
 // fenced is set, as a stopped run's writer does.
 type rmFencedFiles struct {
 	pebbleAPI
@@ -55,7 +55,7 @@ type rmFencedFiles struct {
 
 func (s *rmFencedFiles) ModifyBookFile(bookID, fileID string, fn func(*database.BookFile) error) (*database.BookFile, error) {
 	if s.fenced.Load() {
-		return nil, fmt.Errorf("modify book_file %s: %w", fileID, opswriter.ErrFenced)
+		return nil, fmt.Errorf("modify book_file %s: %w", fileID, tasks.ErrFenced)
 	}
 	return s.pebbleAPI.ModifyBookFile(bookID, fileID, fn)
 }
@@ -1233,8 +1233,8 @@ func TestReconcileFixer_HashChangedBetweenPrecheckAndWriteIsRefused(t *testing.T
 	assert.Equal(t, "org-S", rmStr(b.OrganizedFileHash))
 }
 
-// TestReconcileFixer_FenceInTheBeatBeforeStepTwo (N-4): the run's fence is
-// revoked right after step 1, so step 2's writer beat refuses before any
+// TestReconcileFixer_FenceInTheBeatBeforeStepTwo (N-4): the run is
+// stopped right after step 1, so step 2's writer beat refuses before any
 // journal row of it is recorded. The row is canceled_skipped; a NEW op
 // finishes it and takes op-1's rows over (rmHandOff), so reverting op-1
 // first restores nothing and leaves book and row together at the matched
@@ -1252,12 +1252,13 @@ func TestReconcileFixer_FenceInTheBeatBeforeStepTwo(t *testing.T) {
 	res := f.plan(t)
 	planned := rmRow(t, res, id)
 
-	fence, revoke := opswriter.NewFence(1, nil)
-	books := &rmHookedBooks{pebbleAPI: f.s, after: revoke}
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	books := &rmHookedBooks{pebbleAPI: f.s, after: stop}
 	w1 := repairs.NewWriter(books, f.s, reconcileFixerID, "bulk_update", "repairs-").WithJournal(f.s, f.s, "op-1")
-	out, err := repairs.RunApply(opswriter.WithFence(context.Background(), fence), f.fx, res, "plan-1",
+	out, err := repairs.RunApply(ctx, f.fx, res, "plan-1",
 		[]string{planned.RowID}, false, repairs.ApplyDeps{Guard: f.s, Writer: w1, OpID: "op-1"}, &fakeReporter{})
-	require.NoError(t, err)
+	require.ErrorIs(t, err, context.Canceled)
 	require.Equal(t, repairs.OutcomeCanceledSkip, rmOutcomes(out)[planned.RowID], "%+v", out.Rows)
 	op1, err := f.s.GetOperationChanges("op-1")
 	require.NoError(t, err)
@@ -1281,7 +1282,7 @@ func TestReconcileFixer_FenceInTheBeatBeforeStepTwo(t *testing.T) {
 	assert.Equal(t, before, f.state(t, id))
 }
 
-// rmCutAtBeat runs op-1 with the run's fence revoked right after step 1, so
+// rmCutAtBeat runs op-1 with the run stopped right after step 1, so
 // step 2's writer beat refuses before its row is journaled: op-1 holds step
 // 1 only and the row is canceled_skipped. A filename match, both hashes set.
 func rmCutAtBeat(t *testing.T, f *rmFixture, name string) (id string, before rmState, res *repairs.PlanResult, planned repairs.Row) {
@@ -1301,12 +1302,13 @@ func rmCutAtBeatAs(t *testing.T, f *rmFixture, name, kind string) (id string, be
 	before = f.state(t, id)
 	res = f.plan(t)
 	planned = rmRow(t, res, id)
-	fence, revoke := opswriter.NewFence(1, nil)
-	books := &rmHookedBooks{pebbleAPI: f.s, after: revoke}
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	books := &rmHookedBooks{pebbleAPI: f.s, after: stop}
 	w1 := repairs.NewWriter(books, f.s, reconcileFixerID, "bulk_update", "repairs-").WithJournal(f.s, f.s, "op-1")
-	out, err := repairs.RunApply(opswriter.WithFence(context.Background(), fence), f.fx, res, "plan-1",
+	out, err := repairs.RunApply(ctx, f.fx, res, "plan-1",
 		[]string{planned.RowID}, false, repairs.ApplyDeps{Guard: f.s, Writer: w1, OpID: "op-1"}, &fakeReporter{})
-	require.NoError(t, err)
+	require.ErrorIs(t, err, context.Canceled)
 	require.Equal(t, repairs.OutcomeCanceledSkip, rmOutcomes(out)[planned.RowID], "%+v", out.Rows)
 	return id, before, res, planned
 }

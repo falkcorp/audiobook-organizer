@@ -179,9 +179,7 @@ func (w *Writer) ModifyBookAndCredits(bookID string, fn func(book *database.Book
 		return nil, fmt.Errorf("%w: book %s vanished", ErrChangedSincePlan, bookID)
 	}
 	w.writes.Add(1)
-	hist := w.core.History()
-	fields, _ := hist.RecordDiff(bookID, hist.NewBatchID(), before, after, w.journaledBook(bookID))
-	return fields, nil
+	return w.history.recordDiff(bookID, w.history.newBatchID(), before, after, w.journaledBook(bookID)), nil
 }
 
 // SetPrimaryAuthor rewrites bookID's primary AuthorID from `from` to `to`
@@ -236,15 +234,14 @@ func (w *Writer) SetPrimaryAuthorFrom(bookID string, from *int, to *database.Aut
 		return fmt.Errorf("%w: book %s vanished", ErrChangedSincePlan, bookID)
 	}
 	w.writes.Add(1)
-	hist := w.core.History()
-	batchID := hist.NewBatchID()
+	batchID := w.history.newBatchID()
 	now := time.Now()
-	hist.RecordField(bookID, "author_id", jsonString(intString(before)), jsonString(intString(after)), batchID, now)
+	w.history.recordField(bookID, "author_id", jsonString(intString(before)), jsonString(intString(after)), batchID, now)
 	marker := ChangeTypeApplyIncomplete
 	if w.journaledBook(bookID) {
 		marker = ChangeTypeApplyOpJournaled
 	}
-	if merr := hist.RecordMarker(bookID, marker, batchID, now); merr != nil {
+	if merr := w.history.recordMarker(bookID, marker, batchID, now); merr != nil {
 		w.log.Error("%s: undo-last-apply marker not recorded: book_id=%s batch_id=%s err=%s",
 			w.source, logger.SanitizeLogValue(bookID), batchID, logger.SanitizeLogValue(merr.Error()))
 	}

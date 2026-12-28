@@ -145,7 +145,7 @@ var libraryDataLiteralChangeTypes = map[string]bool{
 	"narrator_split":       true,
 	"narrator_delete":      true,
 	// repoint-book-file-rows journals the whole stored row; the location
-	// repoint below is the opswriter's narrower row.
+	// repoint below is the repairs writer's narrower row.
 	"book_file_repoint": true,
 	"book_file_delete":  true,
 	"file_path_update":  true,

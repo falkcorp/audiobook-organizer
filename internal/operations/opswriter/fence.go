@@ -1,15 +1,10 @@
 // file: internal/operations/opswriter/fence.go
 // guid: 284e13c1-70dc-4bab-909c-687f3fe04646
 
-// Package opswriter is the fenced, journaling Writer of operations v3
-// (sdk-api.md §3): every write checks the run's fence, writes an intent
-// before it touches the store, captures the previous value inside the
-// store's critical section, records history only after the write committed,
-// and then clears the intent. internal/repairs.Writer is a wrapper over it.
-//
-// The run fence lives here (moved from internal/operations/registry by
-// 05-PR5) because the Writer is what enforces it; the registry creates and
-// revokes one per run attempt.
+// Package opswriter holds the run fence of HEAD's registry: a write permit the
+// registry creates per run attempt and revokes when it stops the run. Its Writer
+// is gone (internal/repairs records its own writes, internal/repairs/writer_gate.go);
+// the fence goes with the registry (docs/plans/2026-12-retire-head-job-system.md).
 package opswriter
 
 import (
@@ -22,7 +17,7 @@ import (
 // ErrFenced is returned by every write path of a run whose fence was revoked
 // (user cancel, timeout, watchdog kill, quiesce, shutdown, abandonment, lost
 // stand-down lease). The write it guards was not made. It is ops.ErrFenced,
-// so errors.Is matches across the SDK, the Writer and internal/repairs.
+// so errors.Is matches across the SDK.
 var ErrFenced = ops.ErrFenced
 
 // fenceState is shared by every copy of one Fence.

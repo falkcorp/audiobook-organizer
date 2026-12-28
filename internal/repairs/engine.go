@@ -23,9 +23,9 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metrics"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/opswriter"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 // Op ids of the two framework operations.
@@ -724,16 +724,13 @@ func RunApply(ctx context.Context, f Fixer, plan *PlanResult, planOpID string, r
 		}()
 	}
 
-	// The run's write permit (registry fence): once the registry revokes it
-	// (cancel, timeout, watchdog kill, quiesce, shutdown, abandonment, lost
-	// lease) every Writer write is refused, so a run that does not stop when
-	// asked cannot keep writing. Installed whether or not a stand-down is
-	// held. Without a registry the ctx carries the zero Fence, never revoked.
+	// The run's write permit: once the run is stopped every Writer write is
+	// refused. Installed whether or not a stand-down is held.
 	deps.tracker = &booklock.Tracker{}
 	if deps.Writer != nil {
 		deps.Writer.trackBooks(f.ID(), deps.tracker)
 		defer deps.Writer.bookCheck.Store(nil)
-		deps.Writer.setFence(opswriter.FenceFromContext(ctx).Check)
+		deps.Writer.setFence(runFence(ctx))
 		defer deps.Writer.setFence(nil)
 		deps.Writer.setProvenance(ApplyProvenance{PlanOpID: planOpID, ActorUserID: deps.ActorUserID, ActorName: deps.ActorName})
 		defer deps.Writer.setProvenance(ApplyProvenance{})
@@ -970,7 +967,7 @@ func applyOne(ctx context.Context, f Fixer, params json.RawMessage, planned Row,
 				out.Outcome = OutcomeAborted
 				return out
 			}
-			if errors.Is(err, opswriter.ErrFenced) {
+			if errors.Is(err, tasks.ErrFenced) {
 				out.Outcome = OutcomeCanceledSkip
 				return out
 			}
@@ -989,7 +986,7 @@ func applyOne(ctx context.Context, f Fixer, params json.RawMessage, planned Row,
 			// keeps the fixer's account of how far the row got.
 			lost.Store(true)
 			out.Outcome = OutcomeAborted
-		case errors.Is(err, opswriter.ErrFenced):
+		case errors.Is(err, tasks.ErrFenced):
 			// The run was stopped (cancel, timeout, watchdog, quiesce,
 			// shutdown) and its fence refused a write mid-row. Checked before
 			// partial for the same reason as the lease case: canceled_skipped
