@@ -1151,8 +1151,13 @@ egress dial guard (EgressPolicy + Policy.Private, on the resolved address: no DN
 base.RoundTrip
 redirect (EgressConfigured / EgressSameHostOrPublic) to a host other than the request's →
     re-checked under the EgressPublicOnly rule before it is followed (SEC4-15)
-classify → breaker/hold/metrics update → retry if Class.Retryable() && attempt < MaxRetries && replayable
+classify → breaker/hold/metrics update → retry if Class.Retryable() && attempt < MaxRetries && replayable && resendable
 ```
+
+**Resendable (F7-02, security review N9).** An idempotent request (GET, HEAD, OPTIONS, TRACE, PUT, DELETE, or
+any method with an `Idempotency-Key` header) is always resendable. Any other request is resent only when
+nothing was written (`httptrace` saw neither `GotConn` nor `WroteRequest`) or when the server says it did not
+process it (429, or 503 with a Retry-After): retrying every Retryable class could run a write twice.
 
 ### M2.5 Error semantics
 

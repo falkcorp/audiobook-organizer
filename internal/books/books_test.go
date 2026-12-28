@@ -592,10 +592,9 @@ func TestTelemetry_TracerFromEnv(t *testing.T) {
 	for _, k := range app.CoreTaskKinds() {
 		opts.TaskStartCoRequirements = append(opts.TaskStartCoRequirements, tasks.StartCoRequirement{Kind: k, None: "no books module in this boot"})
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	// No books: the tracer is the App's, whatever modules it runs.
-	a, err := app.New(ctx, opts)
+	// No books: the tracer is the App's, whatever modules it runs. No deadline
+	// of its own: a loaded host is slow to open the store, and -timeout bounds it.
+	a, err := app.New(t.Context(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}

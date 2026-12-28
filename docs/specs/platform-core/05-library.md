@@ -181,7 +181,7 @@ type Manager interface {
 // its owner only" has an enforcement point the caller cannot spoof.
 type Scope interface {
 	Owner() storage.Owner
-	Roots(filter RootFilter) []*Root // roots the module owns or may read
+	Roots(filter RootFilter) []*ModuleRoot // roots the module owns or may read
 	FS(id RootID) (RootFS, error)    // = Root.FS(Owner()): read-only unless the module may write the root
 	Resolve(abs string) (Path, error)
 	Abs(p Path) (string, error)
@@ -223,6 +223,18 @@ func (r *Root) Mounted(ctx context.Context) error
 // owner-only-writable, refusing a symlink or a foreign-owned directory
 // (libroot.ensureReportsDir semantics, libroot.go:108-156).
 func (r *Root) AppDir(ctx context.Context, name string) (RootFS, error)
+
+// ModuleRoot is a Root as one module sees it, with the module's owner bound in
+// by the kernel. Root.FS(caller) and Root.AppDir(ctx, name) are core's: a module
+// holding a *Root could name another owner or another module's directory.
+type ModuleRoot struct{ /* unexported */ }
+func (r *ModuleRoot) ID() RootID
+func (r *ModuleRoot) Spec() RootSpec
+func (r *ModuleRoot) Disabled() error
+func (r *ModuleRoot) Usage(ctx context.Context) (Usage, error)
+func (r *ModuleRoot) Mounted(ctx context.Context) error
+func (r *ModuleRoot) FS() (RootFS, error)
+func (r *ModuleRoot) AppDir(ctx context.Context) (RootFS, error) // named for the owner; refused on a root it may not write
 
 type Usage struct{ Total, Avail uint64 } // Avail = Bavail (diskstats_unix.go:13-17)
 
@@ -608,7 +620,7 @@ they need an interactive session.
 |---|---|---|---|---|
 | `core.library.roots` | list of `RootSpec` (DB-backed) | empty | yes (supervisor reconcile) | admin |
 | `core.library.mappings` | list of `Mapping` (DB-backed) | empty | yes | interactive |
-| `core.library.protected_paths` | list of absolute paths (DB-backed): files under them are never moved or deleted, a static `ProtectionOracle` beside the download adapters' (§5L.3.3) | empty | yes | admin |
+| `core.library.protected_paths` | list of absolute paths (DB-backed): files under them are never moved or deleted, a static `ProtectionOracle` beside the download adapters' (§5L.3.3). A Move into a protected subtree is allowed; a Replace of a protected destination is refused | empty | yes | admin |
 | `core.library.transfer.workers` | int | 4 | yes | none |
 | `core.library.hash.max_bytes_per_sec` | int64 | 0 (unlimited) | yes | none |
 | `core.library.hash.workers_per_device` | int | `min(4, NumCPU)` | yes | none |
