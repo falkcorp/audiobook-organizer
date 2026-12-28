@@ -189,7 +189,11 @@ func titleBackfillCore(ctx context.Context, dryRun bool, env titleBackfillEnv) e
 		}
 		// u.book is Core (slim); retitleBook re-reads the full row and
 		// writes only Title, so nothing else on the row is disturbed.
-		err := booklock.Do(ctx, []string{u.book.ID}, func() error { return retitleBook(env.Writer, u.book.ID, u.book.Title, u.newTitle) })
+		release, err := booklock.Hold(ctx, u.book.ID)
+		if err == nil {
+			defer release()
+			err = retitleBook(env.Writer, u.book.ID, u.book.Title, u.newTitle)
+		}
 		switch {
 		case err == nil:
 			changed.Add(1)
