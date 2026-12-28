@@ -19,6 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	handlersmocks "github.com/falkcorp/audiobook-organizer/internal/server/handlers/mocks"
@@ -100,7 +101,7 @@ func TestStaleCachedBookIDs_MatchesTheSummaryStaleCount(t *testing.T) {
 	}, ids)
 
 	// The count the rail shows, from the same fixture.
-	h := handlers.NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	h := handlers.NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 	c, w := reviewCtx("all=true")
 	h.GetCacheReviewResults(c)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())

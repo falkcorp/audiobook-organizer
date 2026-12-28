@@ -122,7 +122,7 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	if l := s.activeOpsLister("library.scan"); l != nil {
 		mcScanActive = func() bool { return handlers.LibraryScanActive(l.ListActiveOperationsV2) }
 	}
-	metaCacheH := handlers.NewMetadataCacheHandler(s.storeForWiring(), s.metadataFetchService, mcFileIOPool, s.opRegistry, mcScanActive)
+	metaCacheH := handlers.NewMetadataCacheHandler(s.storeForWiring(), s.metadataFetchService, mcFileIOPool, s.starter(), mcScanActive)
 	if s.outcomeLedger != nil {
 		metaCacheH.SetOutcomes(s.outcomeLedger)
 	}
@@ -575,7 +575,7 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	// write-back enqueue, batch write-back enqueue, fields, rating PATCH).
 	// "write-back" here is the audio-tag write-back, not iTunes.
 	//
-	// metadataFetchService / opRegistry / fileIOPool are wire-time
+	// metadataFetchService / fileIOPool are wire-time
 	// interface snapshots, each typed-nil guarded so the in-method `!= nil` /
 	// `== nil` checks hold. enrichBook wraps the server-private
 	// enrichBookForResponseSingle (return type private → any).
@@ -585,10 +585,6 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	if s.metadataFetchService != nil {
 		mdMetaFetch = s.metadataFetchService
 	}
-	var mdOpRegistry metadatahandler.OperationsRegistry
-	if s.opRegistry != nil {
-		mdOpRegistry = s.opRegistry
-	}
 	var mdFileIOPool metadatahandler.FileIOPool
 	if s.fileIOPool != nil {
 		mdFileIOPool = s.fileIOPool
@@ -596,7 +592,7 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	metadataH := metadatahandler.New(
 		s.storeForWiring(),
 		mdMetaFetch,
-		mdOpRegistry,
+		s.starter(),
 		mdFileIOPool,
 		s.listCache,
 		func(b *database.Book) any { return s.enrichBookForResponseSingle(b) },

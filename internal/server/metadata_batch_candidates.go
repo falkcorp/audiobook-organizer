@@ -26,6 +26,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/books/runrecords"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -210,15 +211,6 @@ func (s *Server) handleBatchFetchCandidates(c *gin.Context) {
 
 	totalBooks := len(bookIDs)
 
-	// Return the id EnqueueOp minted. This used to mint a v1 operations row,
-	// stamp its id into the params, and DISCARD the v2 id — on a comment saying
-	// three v1 readers depended on it. One of the three, handleGetPendingReview,
-	// did not exist anywhere in the repo; the real readers are below and they all
-	// take whichever id the response carries.
-	//
-	// SaveOperationParams went with it. It existed so the restart path could
-	// recover the book list, and the v2 row already persists these params — Run
-	// receives them on a resumed run without anyone writing them twice.
 	params := metadataCandidateFetchOpParams{
 		BookIDs:    bookIDs,
 		TotalBooks: totalBooks,
@@ -229,7 +221,9 @@ func (s *Server) handleBatchFetchCandidates(c *gin.Context) {
 		// background.
 		Interactive: singleBookSearch(req, bookIDs),
 	}
-	opID, enqErr := s.opRegistry.EnqueueOp(c.Request.Context(), "metadata.candidate-fetch", params)
+	opID, enqErr := s.starter().Start(c.Request.Context(), taskstart.Request{
+		Kind: "books.metadata.candidate-fetch", Params: params, Route: "metadata-batch-fetch-candidates",
+	})
 	if enqErr != nil {
 		httputil.InternalError(c, "failed to enqueue operation", enqErr)
 		return
@@ -273,7 +267,11 @@ func (s *Server) startStaleRefetch(c *gin.Context, req batchFetchRequest) {
 		httputil.RespondWithInternalError(c, "metadata service not initialized")
 		return
 	}
-	opID, err := s.opRegistry.EnqueueOp(c.Request.Context(), "metadata.candidate-fetch", metadataCandidateFetchOpParams{Stale: true, Force: true})
+	opID, err := s.starter().Start(c.Request.Context(), taskstart.Request{
+		Kind:   "books.metadata.candidate-fetch",
+		Params: metadataCandidateFetchOpParams{Stale: true, Force: true},
+		Route:  "metadata-batch-fetch-candidates",
+	})
 	if err != nil {
 		httputil.InternalError(c, "failed to enqueue stale metadata refetch", err)
 		return

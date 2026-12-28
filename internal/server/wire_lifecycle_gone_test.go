@@ -12,6 +12,8 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart/taskstarttest"
+	"github.com/falkcorp/mediacore/tasks"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -169,6 +171,8 @@ func TestRetiredLifecycleRoutes_KeptRoutesNotGone(t *testing.T) {
 // (it used to point at the retired report route).
 func TestBulkApplyDryRun_ResponseShape(t *testing.T) {
 	f := setupCredGuardServer(t)
+	client := &taskstarttest.Client{Ref: tasks.RunRef{ID: "run-1"}}
+	f.srv.taskClient = client.Provider()
 	cases := []struct {
 		name, path string
 		body       map[string]any
@@ -189,5 +193,10 @@ func TestBulkApplyDryRun_ResponseShape(t *testing.T) {
 			assert.NotEmpty(t, resp.Data["note"])
 			assert.NotContains(t, resp.Data, "results_url")
 		})
+	}
+	started := client.Starts()
+	require.Len(t, started, len(cases))
+	for _, s := range started {
+		assert.Equal(t, tasks.Kind("books.metadata.bulk-apply-preview"), s.Kind, "a dry run starts the preview job, never an apply")
 	}
 }
