@@ -1,7 +1,6 @@
 # file: internal/arch/testdata/headjobs/registry.txt
 # guid: 463bf031-eeee-4b8e-8ea6-60e20f2e34b9
 # Shrink-only: see internal/arch/head_jobs_ratchet_test.go.
-internal/books/identity_user_merge_test.go
 internal/books/tasks_on_core.go
 internal/books/tasks_on_core_test.go
 internal/catalog/harvest.go
