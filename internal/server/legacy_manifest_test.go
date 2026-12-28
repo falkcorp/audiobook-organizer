@@ -156,7 +156,7 @@ func TestLegacyManifest_MatchesGinRoutes(t *testing.T) {
 				assert.Equal(t, limited[key], lr.RateClass == httpapi.RateDefault,
 					"%s: RateDefault iff the /api rate limiter is in the chain", key)
 			}
-			assert.Equal(t, 418, atoms, "permission-guarded routes after retiring the eleven iTunes endpoints, plus POST /api/v1/audiobooks/:id/chapters/copy-from, GET /api/v1/maintenance/fix-groups, GET/PUT /api/v1/content-permissions and GET /api/v1/narrators/duplicates + POST /api/v1/narrators/merge and GET /api/v1/review/summary, GET /api/v1/publishers/duplicates + POST /api/v1/publishers/merge, and POST /api/v1/audiobooks/progress-check, and POST /api/v1/feedback + GET /api/v1/feedback/status, less POST /api/v1/auth/temp-tokens")
+			assert.Equal(t, 386, atoms, "permission-guarded routes after deleting HEAD's 32 job routes and retiring the eleven iTunes endpoints, plus POST /api/v1/audiobooks/:id/chapters/copy-from, GET /api/v1/maintenance/fix-groups, GET/PUT /api/v1/content-permissions and GET /api/v1/narrators/duplicates + POST /api/v1/narrators/merge and GET /api/v1/review/summary, GET /api/v1/publishers/duplicates + POST /api/v1/publishers/merge, and POST /api/v1/audiobooks/progress-check, and POST /api/v1/feedback + GET /api/v1/feedback/status, less POST /api/v1/auth/temp-tokens")
 		})
 	}
 }
@@ -368,16 +368,11 @@ func mountBooksWith(t *testing.T, srv *Server, deps httpapi.Deps) (*httpapi.Rout
 // generalised are the generalised patterns of 05-http-api §4.8 and their
 // members; kept the routes that stay their own patterns.
 func generalised(abs bool) (map[string][]string, []string) {
-	gen := map[string][]string{
-		"/api/v1/operations/{p4}/{p5}": {"/api/v1/operations/:id/activity", "/api/v1/operations/:id/changes",
-			"/api/v1/operations/:id/result", "/api/v1/operations/:id/results"},
+	if !abs {
+		return map[string][]string{}, nil
 	}
-	kept := []string{"/api/v1/operations/v2/:id"}
-	if abs {
-		gen["/api/me/item/{p4}/{p5}"] = []string{"/api/me/item/:id/remove-from-continue-listening"}
-		kept = append(kept, "/api/me/item/listening-sessions/:id")
-	}
-	return gen, kept
+	return map[string][]string{"/api/me/item/{p4}/{p5}": {"/api/me/item/:id/remove-from-continue-listening"}},
+		[]string{"/api/me/item/listening-sessions/:id"}
 }
 
 // TestLegacyManifest_RegistersAsMuxPatterns: on the real engine, ABS off and
@@ -413,10 +408,11 @@ func TestLegacyManifest_RegistersAsMuxPatterns(t *testing.T) {
 			// 480 and 559 until GET /api/v1/review/summary;
 			// 482 and 561 until the temp-login and gin OAuth routes went;
 			// 478 and 557 until the publisher duplicates and merge routes;
-			// 480 and 559 until the feedback form's two routes.
-			want := 482
+			// 480 and 559 until the feedback form's two routes;
+			// 482 and 561 until HEAD's 32 job routes were deleted.
+			want := 450
 			if abs {
-				want = 561
+				want = 529
 			}
 			assert.Equal(t, want, n, "gin routes besides GET / (gin has had no GET / since the F9-03 shell flip)")
 			assert.Len(t, served, n)
@@ -440,11 +436,10 @@ func TestLegacyManifest_RegistersAsMuxPatterns(t *testing.T) {
 					assert.True(t, ok, "%s folded into an unexpected pattern %s", key, p)
 				}
 			}
-			assert.Equal(t, len(gen["/api/v1/operations/{p4}/{p5}"])+len(gen["/api/me/item/{p4}/{p5}"]), folded)
+			assert.Equal(t, len(gen["/api/me/item/{p4}/{p5}"]), folded)
 
 			// Go's overlap examples: both patterns of each pair match them.
-			overlaps := []string{"/api/v1/operations/v2/activity", "/api/v1/operations/v2/changes",
-				"/api/v1/operations/v2/result", "/api/v1/operations/v2/results"}
+			var overlaps []string
 			if abs {
 				overlaps = append(overlaps, "/api/me/item/listening-sessions/remove-from-continue-listening")
 			}
@@ -488,7 +483,7 @@ func TestLegacyMount_GeneralisedPatternAcceptsAnyMember(t *testing.T) {
 			assert.NotEqual(t, legacyNotFoundBody, w.Body.String(), "member %s", m)
 		}
 	}
-	for _, p := range []string{"/api/v1/operations/riddler/clues", "/api/me/item/riddler/clues"} {
+	for _, p := range []string{"/api/me/item/riddler/clues"} {
 		w := probe(h, http.MethodGet, p, "")
 		assert.Equal(t, http.StatusNotFound, w.Code, p)
 		assert.Equal(t, legacyNotFoundBody, w.Body.String(), p)
@@ -497,12 +492,10 @@ func TestLegacyMount_GeneralisedPatternAcceptsAnyMember(t *testing.T) {
 		w := probe(h, http.MethodGet, legacyConcretePath(k), "")
 		assert.Equal(t, http.StatusUnauthorized, w.Code, "kept %s: %s", k, w.Body.String())
 	}
-	// The kept route wins the overlap: GetOperationV2's chain (s.perm) runs.
-	sess, err := f.store.CreateSessionWithOrigin(f.adminID, "127.0.0.1", "test", time.Hour, database.SessionOriginPassword, 0)
-	require.NoError(t, err)
-	w := probe(h, http.MethodGet, "/api/v1/operations/v2/activity", sess.ID)
+	// The kept route wins the overlap: a gin chain runs and asks for a credential.
+	w := probe(h, http.MethodGet, "/api/me/item/listening-sessions/remove-from-continue-listening", "")
 	assert.NotEqual(t, legacyNotFoundBody, w.Body.String())
-	assert.NotEqual(t, http.StatusUnauthorized, w.Code)
+	assert.Equal(t, http.StatusUnauthorized, w.Code)
 }
 
 // TestLegacyMount_MuxAndGinAgreeOnEncodedSlash: a request with %2F in a
@@ -721,7 +714,7 @@ func TestCollidingNamespacesStillRedirect_VersionedLookalikes(t *testing.T) {
 		}
 	}
 	// HEAD's exclusions: still not redirected.
-	for _, p := range []string{"/api/v1/audiobooks", "/api/v3/ops/defs", "/api/metrics", "/api/me"} {
+	for _, p := range []string{"/api/v1/audiobooks", "/api/v3/anything", "/api/metrics", "/api/me"} {
 		_, ok := legacyAPIRedirect(http.MethodGet, p)
 		assert.False(t, ok, p)
 	}

@@ -153,64 +153,10 @@ func legacyManifest(absEnabled bool) []httpapi.LegacyRoute {
 // §8.2), so a route added without a reviewed row fails boot.
 func (s *Server) LegacyManifest() ([]httpapi.LegacyRoute, error) {
 	m := legacyManifest(config.AppConfig.ABSAPIEnabled)
-	// The rows the tasks flip deleted are nobody's.
-	m = slices.DeleteFunc(m, func(lr httpapi.LegacyRoute) bool {
-		return s.deletedAtTheTasksFlip(lr.Method, lr.GinPath)
-	})
 	if err := checkLegacyManifest(s.router.Routes(), m); err != nil {
 		return nil, err
 	}
 	return m, nil
-}
-
-// routesDeletedAtTheTasksFlip are HEAD's run and task routes the tasks flip
-// deletes (F5-18 step 5; spec 05-tasks route table): core's
-// /api/core/v1/tasks routes replace the v3 ops API, the v2 operations records,
-// the op-def catalog, the operator pause, the scheduler task list and the
-// maintenance-window run and status, and the system log (core's
-// /api/core/v1/system/logs reads the log journal). Under the flip gin does not register them
-// and the mount's manifest leaves them out, so a request answers 404.
-// PUT /api/v1/maintenance-window/config stays: it edits settings, not runs.
-var routesDeletedAtTheTasksFlip = []string{
-	"GET /api/v3/ops/defs",
-	"GET /api/v3/ops/defs/:id",
-	"POST /api/v3/ops/defs/:id/runs",
-	"GET /api/v3/ops/runs",
-	"POST /api/v3/ops/runs",
-	"GET /api/v3/ops/runs/:id",
-	"GET /api/v3/ops/runs/:id/rows",
-	"POST /api/v3/ops/runs/:id/cancel",
-	"POST /api/v3/ops/runs/:id/approve",
-	"GET /api/v3/ops/counts",
-	"GET /api/v3/ops/timeline",
-	"GET /api/v3/ops/events",
-	"GET /api/v1/op-defs",
-	"GET /api/v1/op-defs/:id",
-	"GET /api/v1/operations/timeline",
-	"GET /api/v1/operations/events",
-	"GET /api/v1/operations/v2/:id/logs/download",
-	"GET /api/v1/operations/v2/:id",
-	"DELETE /api/v1/operations/v2/:id",
-	"POST /api/v1/operations/v2/:id/retry",
-	"POST /api/v1/operations/v2/:id/finish",
-	"DELETE /api/v1/operations/v2/:id/record",
-	"POST /api/v1/operations/v2",
-	"POST /api/v1/operations/pause",
-	"GET /api/v1/operations/pause",
-	"POST /api/v1/operations/resume",
-	"GET /api/v1/tasks",
-	"POST /api/v1/tasks/:name/run",
-	"PUT /api/v1/tasks/:name",
-	"POST /api/v1/maintenance-window/run",
-	"GET /api/v1/maintenance-window/status",
-	"GET /api/v1/system/logs",
-}
-
-// deletedAtTheTasksFlip reports whether method and ginPath are a route the
-// tasks flip deleted (routesDeletedAtTheTasksFlip). Always false on a server
-// not under it: HEAD's own handler serves the path there.
-func (s *Server) deletedAtTheTasksFlip(method, ginPath string) bool {
-	return s.tasksOnCore != nil && slices.Contains(routesDeletedAtTheTasksFlip, method+" "+ginPath)
 }
 
 // checkLegacyManifest compares a gin route walk with a manifest.
@@ -701,8 +647,6 @@ func legacyManifestRows() []legacyRow {
 		{http.MethodGet, "/api/v1/library/metadata-results", pAtom("library.view"), fRated},
 		{http.MethodGet, "/api/v1/library/quick-queries", pAtom("library.view"), fRated},
 		{http.MethodPut, "/api/v1/maintenance-window/config", pAtom("settings.manage"), fRated},
-		{http.MethodPost, "/api/v1/maintenance-window/run", pAtom("settings.manage"), fRated},
-		{http.MethodGet, "/api/v1/maintenance-window/status", pAtom("settings.manage"), fRated},
 		{http.MethodGet, "/api/v1/maintenance/acoustid-stats", pAtom("settings.manage"), fRated},
 		{http.MethodGet, "/api/v1/maintenance/book-file-hash-stats", pAtom("settings.manage"), fRated},
 		{http.MethodGet, "/api/v1/maintenance/book-metadata-hash-stats", pAtom("settings.manage"), fRated},
@@ -749,8 +693,6 @@ func legacyManifestRows() []legacyRow {
 		{http.MethodGet, "/api/v1/narrators/count", pAtom("library.view"), fRated},
 		{http.MethodGet, "/api/v1/narrators/duplicates", pAtom("library.view"), fRated},
 		{http.MethodPost, "/api/v1/narrators/merge", pAtom("library.edit_metadata"), fRated},
-		{http.MethodGet, "/api/v1/op-defs", pAtom("library.view"), fRated},
-		{http.MethodGet, "/api/v1/op-defs/:id", pAtom("library.view"), fRated},
 		{http.MethodDelete, "/api/v1/openlibrary/data", pAtom("integrations.manage"), fRated},
 		{http.MethodPost, "/api/v1/openlibrary/download", pAtom("integrations.manage"), fRated},
 		{http.MethodPost, "/api/v1/openlibrary/import", pAtom("integrations.manage"), fRated},
@@ -775,28 +717,16 @@ func legacyManifestRows() []legacyRow {
 		{http.MethodPost, "/api/v1/operations/cleanup-version-groups", pAtom("settings.manage"), fRated},
 		{http.MethodPost, "/api/v1/operations/clear-stale", pAtom("settings.manage"), fRated},
 		{http.MethodPost, "/api/v1/operations/elect-missing-primaries", pAtom("settings.manage"), fRated},
-		{http.MethodGet, "/api/v1/operations/events", pAtom("library.view"), fRated},
 		{http.MethodPost, "/api/v1/operations/mark-broken-segments", pAtom("settings.manage"), fRated},
 		{http.MethodPost, "/api/v1/operations/merge-novg-duplicates", pAtom("settings.manage"), fRated},
 		{http.MethodPost, "/api/v1/operations/optimize-database", pAtom("settings.manage"), fRated},
-		{http.MethodGet, "/api/v1/operations/pause", pAtom("library.view"), fRated},
-		{http.MethodPost, "/api/v1/operations/pause", pAtom("settings.manage"), fRated},
 		{http.MethodGet, "/api/v1/operations/recent", pAtom("library.view"), fRated},
 		{http.MethodPost, "/api/v1/operations/reconcile", pAtom("settings.manage"), fRated},
 		{http.MethodPost, "/api/v1/operations/reconcile/scan", pAtom("scan.trigger"), fRated},
 		{http.MethodGet, "/api/v1/operations/reconcile/scan/latest", pAtom("library.view"), fRated},
-		{http.MethodPost, "/api/v1/operations/resume", pAtom("settings.manage"), fRated},
 		{http.MethodPost, "/api/v1/operations/set-internal-flag", pAtom("settings.manage"), fRated},
 		{http.MethodGet, "/api/v1/operations/stale", pAtom("library.view"), fRated},
 		{http.MethodPost, "/api/v1/operations/sweep-tombstones", pAtom("settings.manage"), fRated},
-		{http.MethodGet, "/api/v1/operations/timeline", pAtom("library.view"), fRated},
-		{http.MethodPost, "/api/v1/operations/v2", pAtom("scan.trigger"), fRated},
-		{http.MethodDelete, "/api/v1/operations/v2/:id", pAtom("settings.manage"), fRated},
-		{http.MethodGet, "/api/v1/operations/v2/:id", pAtom("library.view"), fRated},
-		{http.MethodPost, "/api/v1/operations/v2/:id/finish", pAtom("settings.manage"), fRated},
-		{http.MethodGet, "/api/v1/operations/v2/:id/logs/download", pAtom("library.view"), fRated | fNoCompress},
-		{http.MethodDelete, "/api/v1/operations/v2/:id/record", pAtom("settings.manage"), fRated},
-		{http.MethodPost, "/api/v1/operations/v2/:id/retry", pAtom("settings.manage"), fRated},
 		{http.MethodGet, "/api/v1/playlists", pAtom("library.view"), fRated},
 		{http.MethodPost, "/api/v1/playlists", pAuth, fRated},
 		{http.MethodDelete, "/api/v1/playlists/:id", pAuth, fRated},
@@ -847,13 +777,9 @@ func legacyManifestRows() []legacyRow {
 		{http.MethodGet, "/api/v1/signals/coverage", pAtom("settings.manage"), fRated},
 		{http.MethodGet, "/api/v1/system/activity-log", pAtom("settings.manage"), fRated},
 		{http.MethodGet, "/api/v1/system/announcements", pAtom("settings.manage"), fRated},
-		{http.MethodGet, "/api/v1/system/logs", pAtom("settings.manage"), fRated},
 		{http.MethodGet, "/api/v1/system/status", pAtom("settings.manage"), fRated},
 		{http.MethodGet, "/api/v1/system/storage", pAtom("settings.manage"), fRated},
 		{http.MethodGet, "/api/v1/tags", pAtom("library.view"), fRated},
-		{http.MethodGet, "/api/v1/tasks", pAtom("settings.manage"), fRated},
-		{http.MethodPut, "/api/v1/tasks/:name", pAtom("settings.manage"), fRated},
-		{http.MethodPost, "/api/v1/tasks/:name/run", pAtom("settings.manage"), fRated},
 		{http.MethodGet, "/api/v1/tools", pAtom("settings.manage"), fRated},
 		{http.MethodPost, "/api/v1/tools/:name/install", pAtom("settings.manage"), fRated | fInteractive},
 		{http.MethodGet, "/api/v1/tools/:name/status", pAtom("settings.manage"), fRated},
@@ -881,18 +807,6 @@ func legacyManifestRows() []legacyRow {
 		{http.MethodGet, "/api/v1/works/:id", pAtom("library.view"), fRated},
 		{http.MethodPut, "/api/v1/works/:id", pAtom("library.edit_metadata"), fRated},
 		{http.MethodGet, "/api/v1/works/:id/books", pAtom("library.view"), fRated},
-		{http.MethodGet, "/api/v3/ops/counts", pAtom("library.view"), fRated},
-		{http.MethodGet, "/api/v3/ops/defs", pAtom("library.view"), fRated},
-		{http.MethodGet, "/api/v3/ops/defs/:id", pAtom("library.view"), fRated},
-		{http.MethodPost, "/api/v3/ops/defs/:id/runs", pAtom("scan.trigger"), fRated},
-		{http.MethodGet, "/api/v3/ops/events", pAtom("library.view"), fRated},
-		{http.MethodGet, "/api/v3/ops/runs", pAtom("library.view"), fRated},
-		{http.MethodPost, "/api/v3/ops/runs", pAtom("scan.trigger"), fRated},
-		{http.MethodGet, "/api/v3/ops/runs/:id", pAtom("library.view"), fRated},
-		{http.MethodPost, "/api/v3/ops/runs/:id/approve", pAtom("library.view"), fRated},
-		{http.MethodPost, "/api/v3/ops/runs/:id/cancel", pAtom("library.view"), fRated},
-		{http.MethodGet, "/api/v3/ops/runs/:id/rows", pAtom("library.view"), fRated},
-		{http.MethodGet, "/api/v3/ops/timeline", pAtom("library.view"), fRated},
 		{http.MethodGet, "/auth/openid", pPublic, fABSOnly},
 		{http.MethodGet, "/auth/openid/browser", pPublic, fABSOnly},
 		{http.MethodPost, "/auth/openid/browser", pPublic, fABSOnly},

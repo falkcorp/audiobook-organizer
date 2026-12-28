@@ -1376,13 +1376,10 @@ func (p *Plugin) headChildDriver(parentID string) childDriver {
 			}
 			row, err := childop.Follow(ctx, p.opStatus, id, childop.Options{
 				Interval: p.runAllPoll(),
-				Paused:   p.operationsPaused,
 				OnObserve: func(o childop.Observation) {
 					switch o.Event {
 					case childop.EventQueued:
 						observe(childObservation{Event: childQueued})
-					case childop.EventPaused:
-						observe(childObservation{Event: childPaused})
 					default:
 						observe(childObservation{Event: childRunning, Current: o.Row.ProgressCurrent, Total: o.Row.ProgressTotal, Message: o.Row.ProgressMessage})
 					}

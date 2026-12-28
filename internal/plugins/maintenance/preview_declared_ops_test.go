@@ -11,6 +11,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
@@ -35,7 +36,7 @@ func TestPreviewBehaviour_CoverTextRead(t *testing.T) {
 			def := p.coverTextReadDef()
 			require.Contains(t, def.Capabilities, sdk.CapLibraryWrite)
 
-			params, err := def.Preview.Resolve(json.RawMessage(`{}`), tc.mode)
+			params, err := previewtest.Resolve(def.Preview, json.RawMessage(`{}`), tc.mode)
 			require.NoError(t, err)
 			require.NoError(t, def.Run(context.Background(), params, &fakeReporter{}))
 
@@ -68,7 +69,7 @@ func TestPreviewBehaviour_FileProvenanceExport(t *testing.T) {
 
 			body, err := json.Marshal(map[string]any{"path": out})
 			require.NoError(t, err)
-			params, err := def.Preview.Resolve(body, tc.mode)
+			params, err := previewtest.Resolve(def.Preview, body, tc.mode)
 			require.NoError(t, err)
 			require.NoError(t, def.Run(context.Background(), params, &fakeReporter{}))
 

@@ -11,7 +11,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -590,59 +589,6 @@ func TestCoverageDashboardStats(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// 10. POST /api/v1/operations/organize  (trigger organize)
-// ---------------------------------------------------------------------------
-
-func TestCoverageStartOrganize(t *testing.T) {
-	server, cleanup := setupTestServer(t)
-	defer cleanup()
-
-	t.Run("organize without params", func(t *testing.T) {
-		req := httptest.NewRequest(http.MethodPost, "/api/v1/operations/v2",
-			strings.NewReader(`{"def_id":"library.organize","params":{}}`))
-		req.Header.Set("Content-Type", "application/json")
-		w := httptest.NewRecorder()
-		server.router.ServeHTTP(w, req)
-
-		assert.Equal(t, http.StatusAccepted, w.Code)
-		var resp map[string]any
-		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-		// The v2 trigger answers {"op_id": ...} unwrapped. The retired
-		// POST /operations/organize answered {"id", "op_id"}, and the web client
-		// read .data.id off it — which is why it reported "Failed to start scan"
-		// for a scan that had started (#2500).
-		assert.NotEmpty(t, resp["op_id"])
-	})
-
-	t.Run("organize with folder_path", func(t *testing.T) {
-		tempDir := t.TempDir()
-		body, _ := json.Marshal(map[string]any{
-			"def_id": "library.organize",
-			"params": map[string]any{"folder_path": tempDir},
-		})
-		req := httptest.NewRequest(http.MethodPost, "/api/v1/operations/v2", bytes.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
-		w := httptest.NewRecorder()
-		server.router.ServeHTTP(w, req)
-
-		assert.Equal(t, http.StatusAccepted, w.Code)
-	})
-
-	t.Run("organize with priority", func(t *testing.T) {
-		body, _ := json.Marshal(map[string]any{
-			"def_id": "library.organize",
-			"params": map[string]any{"priority": 5},
-		})
-		req := httptest.NewRequest(http.MethodPost, "/api/v1/operations/v2", bytes.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
-		w := httptest.NewRecorder()
-		server.router.ServeHTTP(w, req)
-
-		assert.Equal(t, http.StatusAccepted, w.Code)
-	})
-}
-
-// ---------------------------------------------------------------------------
 // 11. GET /api/v1/operations/active  (deprecated — returns 410 Gone since UOS-14)
 // ---------------------------------------------------------------------------
 
@@ -901,40 +847,6 @@ func TestCoverageListSoftDeletedAudiobooks(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// Additional coverage: operations list
-// ---------------------------------------------------------------------------
-
-func TestCoverageOperationTimeline(t *testing.T) {
-	server, cleanup := setupTestServer(t)
-	defer cleanup()
-
-	// GET /operations listed the legacy table and was retired in #2500; the
-	// timeline is what replaced it. The window is explicit because the default
-	// is 15m, which would make "empty" pass for the wrong reason.
-	t.Run("timeline empty", func(t *testing.T) {
-		req := httptest.NewRequest(http.MethodGet, "/api/v1/operations/timeline?since=24h", nil)
-		w := httptest.NewRecorder()
-		server.router.ServeHTTP(w, req)
-
-		assert.Equal(t, http.StatusOK, w.Code)
-		var resp map[string]any
-		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-		data := resp["data"].(map[string]any)
-		assert.NotNil(t, data["operations"])
-	})
-
-	t.Run("timeline rejects a non-duration window", func(t *testing.T) {
-		// since= takes a Go duration. "30d" is not one, and silently treating an
-		// unparseable window as the default is how a filter comes to answer with
-		// something other than what was asked for.
-		req := httptest.NewRequest(http.MethodGet, "/api/v1/operations/timeline?since=30d", nil)
-		w := httptest.NewRecorder()
-		server.router.ServeHTTP(w, req)
-		assert.Equal(t, http.StatusBadRequest, w.Code)
-	})
-}
-
-// ---------------------------------------------------------------------------
 // Additional coverage: stale operations
 // ---------------------------------------------------------------------------
 
@@ -1133,26 +1045,6 @@ func TestCoverageSystemAnnouncements(t *testing.T) {
 	server.router.ServeHTTP(w, req)
 
 	assert.Equal(t, http.StatusOK, w.Code)
-}
-
-// ---------------------------------------------------------------------------
-// Additional coverage: scan operations
-// ---------------------------------------------------------------------------
-
-func TestCoverageScanOperations(t *testing.T) {
-	server, cleanup := setupTestServer(t)
-	defer cleanup()
-
-	t.Run("start scan", func(t *testing.T) {
-		req := httptest.NewRequest(http.MethodPost, "/api/v1/operations/v2",
-			strings.NewReader(`{"def_id":"library.scan","params":{}}`))
-		req.Header.Set("Content-Type", "application/json")
-		w := httptest.NewRecorder()
-		server.router.ServeHTTP(w, req)
-
-		// Should be 202 Accepted or may fail if no scan dirs configured
-		assert.Contains(t, []int{http.StatusAccepted, http.StatusBadRequest, http.StatusInternalServerError}, w.Code)
-	})
 }
 
 // ---------------------------------------------------------------------------

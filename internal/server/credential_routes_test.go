@@ -49,7 +49,6 @@ var exemptRoutes = map[string]string{
 	"PUT /api/v1/config": "protected keys refused by core protection through config.Facade",
 	// Data, not credentials or paths.
 	"PUT /api/v1/maintenance-window/config":                     "a time window and switches; names no path",
-	"POST /api/v1/maintenance-window/run":                       "runs the configured maintenance",
 	"POST /api/v1/maintenance/jobs/:job_id":                     "runs a built-in job",
 	"POST /api/v1/maintenance/wipe":                             "retired: admin-only 410 Gone stub, touches nothing",
 	"POST /api/v1/filesystem/exclude":                           "narrows what a scan reads; opens nothing new",
@@ -104,7 +103,6 @@ var exemptPrefixes = map[string]string{
 	"/api/v1/review/":          "review queue",
 	"/api/v1/merge/":           "merge journal lists and retired undo stubs",
 	"/api/v1/operations":       "operations on library data",
-	"/api/v3/ops/":             "operations on library data (the v3 twin of /api/v1/operations)",
 	"/api/v1/activity/":        "activity log maintenance",
 	"/api/v1/ai/":              "AI calls on library data",
 	"/api/v1/diagnostics/":     "diagnostics",

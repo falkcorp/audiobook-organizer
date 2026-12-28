@@ -15,6 +15,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	delugeclient "github.com/falkcorp/audiobook-organizer/internal/deluge"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 )
 
 // moveStorageDeluge is a Deluge Web UI that accepts a login and counts the
@@ -109,7 +110,7 @@ func TestPreviewBehaviour_PathUpdate(t *testing.T) {
 			p := &headPlugin{client: client, store: store}
 			def := p.pathUpdateDef()
 
-			params, err := def.Preview.Resolve(json.RawMessage(`{"book_id":"b1"}`), tc.mode)
+			params, err := previewtest.Resolve(def.Preview, json.RawMessage(`{"book_id":"b1"}`), tc.mode)
 			if err != nil {
 				t.Fatalf("Resolve(%s): %v", tc.mode, err)
 			}
@@ -130,7 +131,7 @@ func TestPreviewBehaviour_PathUpdate(t *testing.T) {
 // An omitted mode resolves to a preview, and dry_run=false decodes as live.
 func TestPathUpdate_ModeDefaults(t *testing.T) {
 	def := (&headPlugin{}).pathUpdateDef()
-	raw, err := def.Preview.Resolve(json.RawMessage(`{"book_id":"b1"}`), "")
+	raw, err := previewtest.Resolve(def.Preview, json.RawMessage(`{"book_id":"b1"}`), "")
 	if err != nil {
 		t.Fatal(err)
 	}

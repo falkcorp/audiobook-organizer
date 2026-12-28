@@ -1,8 +1,7 @@
 // file: internal/server/repairs_op_visibility_followup_test.go
 // guid: 3e8a51c7-b240-4d96-9f1a-7c05d2e8b463
 
-// The operations v3 routes (/api/v3/ops) and the activity log as the server
-// wires them, driven through the real router: a Repairs run (repairs.plan,
+// The activity log and the recent-operations panels as the server wires them, driven through the real router: a Repairs run (repairs.plan,
 // repairs.apply) and everything the activity log recorded about it is readable
 // only by a caller who holds the permissions of the run's fixer. Other runs and
 // their activity are unchanged for a viewer. Same fixture as
@@ -16,7 +15,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -29,24 +27,6 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 )
-
-// v3Page is the part of GET /api/v3/ops/runs a test reads.
-type v3Page struct {
-	Items []struct {
-		ID    string `json:"id"`
-		DefID string `json:"def_id"`
-	} `json:"items"`
-	NextCursor string `json:"next_cursor"`
-	Total      int    `json:"total"`
-}
-
-func (p v3Page) ids() []string {
-	out := make([]string, 0, len(p.Items))
-	for _, it := range p.Items {
-		out = append(out, it.ID)
-	}
-	return out
-}
 
 func decodeAs[T any](t *testing.T, w *httptest.ResponseRecorder) T {
 	t.Helper()
@@ -81,290 +61,6 @@ func (f *repairsOpAccessFixture) token(who string) string {
 }
 
 var allRoles = []string{"viewer", "editor", "admin"}
-
-// TestOpsV3_RunListLeavesOutWhatTheCallerMayNotRead: GET /api/v3/ops/runs lists
-// the repairs runs the caller may read and no others, its total counts only
-// those, and a page boundary never lands on (or leaks the id of) a hidden run.
-// Not parallel: it swaps the process-wide config.
-func TestOpsV3_RunListLeavesOutWhatTheCallerMayNotRead(t *testing.T) {
-	f := newRepairsOpAccessFixture(t)
-	for _, who := range allRoles {
-		want := f.readable(who)
-		page := decodeAs[v3Page](t, getAs(f.srv, f.token(who), "/api/v3/ops/runs?limit=100"))
-		require.ElementsMatch(t, want, page.ids(), who)
-		require.Equal(t, len(want), page.Total, "%s: total counts hidden runs", who)
-
-		// One run per page: every page holds one readable run (a hidden run
-		// never makes a short or empty page), and the walk meets each once.
-		var walked []string
-		cursor := ""
-		for range 10 {
-			path := "/api/v3/ops/runs?limit=1"
-			if cursor != "" {
-				path += "&cursor=" + url.QueryEscape(cursor)
-			}
-			w := getAs(f.srv, f.token(who), path)
-			p := decodeAs[v3Page](t, w)
-			require.Equal(t, len(want), p.Total, "%s: total moved while paging", who)
-			require.LessOrEqual(t, len(p.Items), 1, who)
-			walked = append(walked, p.ids()...)
-			if p.NextCursor == "" {
-				break
-			}
-			require.Len(t, p.Items, 1, "%s: a non-final page is empty or short: %s", who, w.Body.String())
-			cursor = p.NextCursor
-		}
-		require.ElementsMatch(t, want, walked, "%s: paged walk", who)
-	}
-
-	// A filter on the repairs definitions finds nothing for a viewer, and not
-	// a total that admits the runs exist.
-	p := decodeAs[v3Page](t, getAs(f.srv, f.viewer, "/api/v3/ops/runs?def_id="+repairs.ApplyOpID))
-	require.Empty(t, p.Items)
-	require.Zero(t, p.Total)
-}
-
-// TestOpsV3_RunListTotalStaysExactWhenHiddenRunsInterleave: with readable and
-// hidden repairs runs alternating in the index, a def_id + state listing (the
-// shape that makes the store judge every record) returns a total that is the
-// readable count on every page of every page size, each page is full until the
-// last, no page is empty, and the walk meets each readable run once and no hidden
-// one. The same listing for a viewer, who may read none of them, is empty with
-// total 0 and no cursor.
-// Not parallel: it swaps the process-wide config.
-func TestOpsV3_RunListTotalStaysExactWhenHiddenRunsInterleave(t *testing.T) {
-	f := newRepairsOpAccessFixture(t)
-	store, ok := f.srv.storeForWiring().(*database.PebbleStore)
-	require.True(t, ok)
-	now := time.Now().UTC()
-	var readable, hidden []string
-	for i := range 9 {
-		id, fixer := "op-inter-"+strconv.Itoa(i), f.defaultFixerID // the editor may read this fixer's runs
-		if i%2 == 1 {
-			fixer = scopedFixerID // settings.manage: not the editor
-			hidden = append(hidden, id)
-		} else {
-			readable = append(readable, id)
-		}
-		res := `{"fixer_id":"` + fixer + `"}`
-		require.NoError(t, store.InsertOperationV2(database.OperationV2Row{
-			ID: id, DefID: repairs.ApplyOpID, Plugin: "test", Status: "completed",
-			Params: `{"fixer_id":"` + fixer + `"}`, ResultData: &res,
-			QueuedAt: now.Add(time.Duration(i) * time.Second), CompletedAt: &now,
-		}))
-	}
-	// The fixture's own default-fixer apply run is readable to the editor too.
-	readable = append(readable, f.defaultApply)
-
-	base := "/api/v3/ops/runs?def_id=" + repairs.ApplyOpID + "&state=succeeded"
-	for _, size := range []int{1, 2, 3, 100} {
-		var walked []string
-		cursor := ""
-		for range 20 {
-			path := base + "&limit=" + strconv.Itoa(size)
-			if cursor != "" {
-				path += "&cursor=" + url.QueryEscape(cursor)
-			}
-			p := decodeAs[v3Page](t, getAs(f.srv, f.editor, path))
-			require.Equal(t, len(readable), p.Total, "limit %d: total is not the readable count", size)
-			require.NotEmpty(t, p.Items, "limit %d: an empty page (a hidden run took a slot)", size)
-			if p.NextCursor != "" {
-				require.Len(t, p.Items, size, "limit %d: a non-final page is short", size)
-			}
-			walked = append(walked, p.ids()...)
-			if p.NextCursor == "" {
-				break
-			}
-			cursor = p.NextCursor
-		}
-		require.ElementsMatch(t, readable, walked, "limit %d: walk", size)
-		for _, id := range hidden {
-			require.NotContains(t, walked, id, "limit %d", size)
-		}
-	}
-
-	p := decodeAs[v3Page](t, getAs(f.srv, f.viewer, base+"&limit=1"))
-	require.Empty(t, p.Items)
-	require.Zero(t, p.Total)
-	require.Empty(t, p.NextCursor)
-}
-
-// TestOpsV3_CountsCoverOnlyWhatTheCallerMayRead: the census a caller gets
-// matches the list it links to, for every grouping: no group reveals a hidden
-// run by its count, a group that only hidden runs fill is not there, and the
-// grand total equals the runs total.
-// Not parallel: it swaps the process-wide config.
-func TestOpsV3_CountsCoverOnlyWhatTheCallerMayRead(t *testing.T) {
-	f := newRepairsOpAccessFixture(t)
-	type counts struct {
-		Groups []struct {
-			Key   string `json:"key"`
-			Count int    `json:"count"`
-			Href  string `json:"href"`
-		} `json:"groups"`
-		Total int `json:"total"`
-	}
-	for _, who := range allRoles {
-		want := f.readable(who)
-		for _, by := range []string{"state", "def", "outcome"} {
-			c := decodeAs[counts](t, getAs(f.srv, f.token(who), "/api/v3/ops/counts?group_by="+by))
-			sum := 0
-			for _, g := range c.Groups {
-				sum += g.Count
-				list := decodeAs[v3Page](t, getAs(f.srv, f.token(who), g.Href))
-				require.Equal(t, g.Count, list.Total, "%s %s %s: count differs from its list", who, by, g.Key)
-				require.Len(t, list.Items, g.Count, "%s %s %s", who, by, g.Key)
-			}
-			require.Equal(t, len(want), sum, "%s %s: groups sum", who, by)
-			if by == "state" {
-				require.Equal(t, len(want), c.Total, "%s: total", who)
-			}
-			if who == "viewer" && by == "def" {
-				require.Len(t, c.Groups, 1, "the viewer's def census names only the plain def")
-				require.Equal(t, "library.scan", c.Groups[0].Key)
-			}
-		}
-	}
-}
-
-// TestOpsV3_RunReadsNeedTheFixersPermissions: a run and its rows are a 403 for
-// a caller who may not read the run (nothing of it in the refusal), a 200 for
-// one who may, and a plain run is a 200 for a viewer.
-// Not parallel: it swaps the process-wide config.
-func TestOpsV3_RunReadsNeedTheFixersPermissions(t *testing.T) {
-	f := newRepairsOpAccessFixture(t)
-	for _, who := range allRoles {
-		may := f.readable(who)
-		for _, id := range append(slices.Clone(f.allRepairsOps), f.plainScan) {
-			for _, path := range []string{"/api/v3/ops/runs/" + id, "/api/v3/ops/runs/" + id + "/rows"} {
-				w := getAs(f.srv, f.token(who), path)
-				if slices.Contains(may, id) {
-					require.Equal(t, http.StatusOK, w.Code, "%s %s: %s", who, path, w.Body.String())
-					continue
-				}
-				require.Equal(t, http.StatusForbidden, w.Code, "%s %s: %s", who, path, w.Body.String())
-				require.NotContains(t, w.Body.String(), secondaryUserID, "%s %s", who, path)
-			}
-		}
-	}
-}
-
-// TestOpsV3_TimelineLeavesOutWhatTheCallerMayNotRead: the timeline lists only
-// readable runs. Its defs half (a definition's last_run is null for a caller
-// who may not read the run it names) left with the repairs.plan and
-// repairs.apply HEAD defs at F5-18 step 4b.
-// Not parallel: it swaps the process-wide config.
-func TestOpsV3_TimelineLeavesOutWhatTheCallerMayNotRead(t *testing.T) {
-	f := newRepairsOpAccessFixture(t)
-	for _, who := range allRoles {
-		tl := decodeAs[v3Page](t, getAs(f.srv, f.token(who), "/api/v3/ops/timeline?limit=100"))
-		require.ElementsMatch(t, f.readable(who), tl.ids(), "%s: timeline", who)
-	}
-}
-
-// TestOpsV3_CancelNeedsToReadTheRun: a caller who may not read a Repairs run is
-// refused cancel with the Repairs refusal before anything about the run's state
-// is said; a caller who may reads past that check (the run is finished, so they
-// meet a different answer). Approve's check is in opsv3/access_test.go: the
-// router test sessions are not a verified approval method.
-// Not parallel: it swaps the process-wide config.
-func TestOpsV3_CancelNeedsToReadTheRun(t *testing.T) {
-	f := newRepairsOpAccessFixture(t)
-	post := func(token, path string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{}`))
-		req.Header.Set("Authorization", "Bearer "+token)
-		req.Header.Set("Content-Type", "application/json")
-		w := httptest.NewRecorder()
-		f.srv.router.ServeHTTP(w, req)
-		return w
-	}
-	const refusal = "Repairs fixer you may not use"
-	for _, action := range []string{"cancel"} {
-		for _, who := range []string{"viewer", "editor"} {
-			w := post(f.token(who), "/api/v3/ops/runs/"+f.scopedPlan+"/"+action)
-			require.Equal(t, http.StatusForbidden, w.Code, "%s %s: %s", who, action, w.Body.String())
-			require.Contains(t, w.Body.String(), refusal, "%s %s", who, action)
-		}
-		w := post(f.admin, "/api/v3/ops/runs/"+f.scopedPlan+"/"+action)
-		require.NotContains(t, w.Body.String(), refusal, "admin %s: %s", action, w.Body.String())
-	}
-}
-
-// TestWireHandlers_OpsV3RepairsAccessIsInstalled: the v3 handler was given the
-// check. Without it every repairs run is refused (fail closed), so an admin
-// reading a stated-fixer run through each v3 surface is the oracle that the
-// wiring passes the shared instance in.
-// Not parallel: it swaps the process-wide config.
-func TestWireHandlers_OpsV3RepairsAccessIsInstalled(t *testing.T) {
-	f := newRepairsOpAccessFixture(t)
-	for _, path := range []string{
-		"/api/v3/ops/runs/" + f.scopedPlan,
-		"/api/v3/ops/runs/" + f.scopedPlan + "/rows",
-	} {
-		w := getAs(f.srv, f.admin, path)
-		require.Equal(t, http.StatusOK, w.Code, "%s: %s", path, w.Body.String())
-	}
-	for _, path := range []string{"/api/v3/ops/runs?limit=100", "/api/v3/ops/timeline?limit=100"} {
-		p := decodeAs[v3Page](t, getAs(f.srv, f.admin, path))
-		require.Contains(t, p.ids(), f.scopedPlan, path)
-	}
-	// The same instance the Repairs routes and the generic handlers use.
-	require.Same(t, f.srv.repairsOpAccess(), f.srv.repairsOpAccess())
-}
-
-// v3EventsSeenBy opens /api/v3/ops/events as token, announces every seeded run,
-// and returns the stream once it has provably carried everything the caller may
-// see. The broker re-reads the dirty runs in one flush and publishes them in
-// that flush, in order; announcing the plain run a second time afterwards puts a
-// second copy of it behind every message of the first flush on the same
-// client queue, so seeing the second copy means the first flush was written.
-func v3EventsSeenBy(t *testing.T, f *repairsOpAccessFixture, token string) string {
-	t.Helper()
-	ctx, cancel := context.WithCancel(context.Background())
-	req := httptest.NewRequest(http.MethodGet, "/api/v3/ops/events", nil).WithContext(ctx)
-	req.Header.Set("Authorization", "Bearer "+token)
-	rec := &syncRecorder{hdr: http.Header{}}
-	done := make(chan struct{})
-	go func() { defer close(done); f.srv.router.ServeHTTP(rec, req) }()
-	require.Eventually(t, func() bool { return strings.Contains(rec.body(), ": heartbeat") },
-		5*time.Second, 5*time.Millisecond, "the stream never opened: %s", rec.body())
-
-	announce := func(ids ...string) {
-		for _, id := range ids {
-			require.NoError(t, f.srv.opHub.Publish(ctx, "op.updated", map[string]any{"op_id": id}))
-		}
-	}
-	announce(append(slices.Clone(f.allRepairsOps), f.plainScan)...)
-	plain := `"id":"` + f.plainScan + `"`
-	require.Eventually(t, func() bool { return strings.Contains(rec.body(), plain) },
-		5*time.Second, 5*time.Millisecond, "the first flush never arrived: %s", rec.body())
-	announce(f.plainScan)
-	require.Eventually(t, func() bool { return strings.Count(rec.body(), plain) >= 2 },
-		5*time.Second, 5*time.Millisecond, "the second flush never arrived: %s", rec.body())
-	cancel()
-	<-done
-	return rec.body()
-}
-
-// TestOpsV3_EventStreamLeavesOutWhatTheCallerMayNotRead: a viewer's v3 event
-// stream carries the plain run's events and none of a repairs run's, an editor's
-// carries its default-fixer run's but not the settings.manage one's, an admin's
-// carries every run whose fixer is stated.
-// Not parallel: it swaps the process-wide config.
-func TestOpsV3_EventStreamLeavesOutWhatTheCallerMayNotRead(t *testing.T) {
-	f := newRepairsOpAccessFixture(t)
-	for _, who := range allRoles {
-		body := v3EventsSeenBy(t, f, f.token(who))
-		for _, id := range append(slices.Clone(f.allRepairsOps), f.plainScan) {
-			if slices.Contains(f.readable(who), id) {
-				require.Contains(t, body, id, "%s: stream misses a readable run", who)
-			} else {
-				require.NotContains(t, body, id, "%s: stream names a run the caller may not read", who)
-			}
-		}
-		require.NotContains(t, body, secondaryUserID, who)
-	}
-}
 
 // ---- activity log ----
 
@@ -865,7 +561,7 @@ func TestPlanResultParams_NamingATargetUserNeedsUsersManage(t *testing.T) {
 			Params: `{"fixer_id":"` + fixer + `"}`, ResultData: &res,
 			QueuedAt: now, CompletedAt: &now,
 		}))
-		for _, route := range []string{"result", "v2 op"} {
+		for _, route := range []string{"result"} {
 			path := opReadPaths(id)[route]
 			for who, token := range map[string]string{"viewer": f.viewer, "editor": f.editor, "ops manager": mgr} {
 				w := getAs(f.srv, token, path)

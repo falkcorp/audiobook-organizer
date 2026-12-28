@@ -5,7 +5,6 @@ package server
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -101,12 +100,6 @@ func TestSites_PermHolds(t *testing.T) {
 			}
 			return w.head.permHolds()
 		},
-		"opsV3Authz.Holds": func(w *siteWorld, bridged bool) func(*gin.Context, auth.Permission) bool {
-			if bridged {
-				return w.core.opsV3Authz().Holds
-			}
-			return w.head.opsV3Authz().Holds
-		},
 	}
 	for site, holds := range holders {
 		t.Run(site+"/LegacyAuthGin leaves HEAD deciding", func(t *testing.T) {
@@ -159,52 +152,6 @@ func TestSites_PermHolds(t *testing.T) {
 		require.True(t, servermiddleware.HoldsPermission(w.store, ginOf(w.ctxOf(false, []auth.Permission{atom}, nil, nil)), auth.Permission(atom)))
 		require.False(t, servermiddleware.HoldsPermission(w.store, ginOf(w.ctxOf(false, nil, yes, yesC)), auth.Permission(atom)))
 	})
-}
-
-// TestSites_PermHoldsLive: a stream's recheck goes to core's Refresh under
-// core identity and can only narrow; HEAD's recheck against books' store is
-// what runs without an identity.
-func TestSites_PermHoldsLive(t *testing.T) {
-	const atom = "library.view"
-	w := newSiteWorld(t, true, true, atom)
-	yes, yesC := adoptPrincipal(coreauth.MethodSession, w.bruce, "test:"+atom)
-
-	holds := func(refresh func(context.Context, *coreauth.Principal) (*coreauth.Principal, error), ctx context.Context) bool {
-		w.id.Refresh = refresh
-		return w.core.permHoldsLive()(ginOf(ctx), auth.Permission(atom))
-	}
-	same := func(_ context.Context, p *coreauth.Principal) (*coreauth.Principal, error) { return p, nil }
-	require.True(t, holds(same, w.ctxOf(true, nil, yes, yesC)), "a principal that still stands holds what it opened with")
-
-	demoted := func(_ context.Context, p *coreauth.Principal) (*coreauth.Principal, error) {
-		np := *p
-		np.Perms = adoptChecker{"test:other"}
-		return &np, nil
-	}
-	require.False(t, holds(demoted, w.ctxOf(true, nil, yes, yesC)), "a role lowered after the stream opened: the fresh checker no longer holds the atom")
-
-	gone := func(context.Context, *coreauth.Principal) (*coreauth.Principal, error) {
-		return nil, coreauth.ErrInactiveUser
-	}
-	require.False(t, holds(gone, w.ctxOf(true, nil, yes, yesC)), "a disabled account stops holding")
-	require.False(t, holds(func(context.Context, *coreauth.Principal) (*coreauth.Principal, error) {
-		return nil, errors.New("store down")
-	}, w.ctxOf(true, nil, yes, yesC)), "a refresh that cannot answer fails closed")
-	require.False(t, holds(func(context.Context, *coreauth.Principal) (*coreauth.Principal, error) {
-		return &coreauth.Principal{Method: coreauth.MethodSession}, nil
-	}, w.ctxOf(true, nil, yes, yesC)), "a refreshed principal with no checker holds nothing")
-	require.False(t, holds(same, w.ctxOf(true, nil, nil, nil)), "no principal")
-
-	off, offC := adoptPrincipal(coreauth.MethodAuthDisabled, nil)
-	require.True(t, holds(same, w.ctxOf(true, nil, off, offC)), "auth off passes while core still answers it")
-	require.False(t, holds(gone, w.ctxOf(true, nil, off, offC)), "and stops once core refuses it")
-
-	// HEAD: the identity-free server never asks Refresh.
-	asked := false
-	w.id.Refresh = func(context.Context, *coreauth.Principal) (*coreauth.Principal, error) { asked = true; return yes, nil }
-	got := w.head.permHoldsLive()(ginOf(w.ctxOf(false, []auth.Permission{atom}, yes, yesC)), auth.Permission(atom))
-	require.False(t, asked, "HEAD's chain must not ask core")
-	require.False(t, got, "HEAD's recheck reads books' store, which holds no such user")
 }
 
 // TestSites_RunMaintenanceJob: the per-job permission check.

@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
@@ -49,10 +48,6 @@ func handlerWithStale(t *testing.T, stale []database.Operation, access *opaccess
 	store := operationsmocks.NewMockOperationsStore(t)
 	h := operations.New(
 		store,
-		operationsmocks.NewMockOperationsRegistry(t),
-		func() operations.Scheduler { return operationsmocks.NewMockScheduler(t) },
-		operationsmocks.NewMockScanCanceler(t),
-		operationsmocks.NewMockAIScanLister(t),
 		func(time.Duration) ([]database.Operation, error) { return stale, nil },
 		func() (int, error) { return 0, nil },
 		func([]*database.OperationChange) (*undo.UndoConflictReport, error) {
@@ -101,31 +96,5 @@ func TestListStaleOperations_LeavesOutRepairsRowsTheCallerMayNotRead(t *testing.
 		}
 		require.Equal(t, tc.want, got, name)
 		require.Equal(t, len(tc.want), body.Data.Count, "%s: the count says how many the caller may see", name)
-	}
-}
-
-// POST /operations/resume answers with the same lists as GET: settings.manage
-// does not imply every fixer's permissions, so the lists are filtered there too.
-func TestResumeOperations_PauseListsLeaveOutRepairsRuns(t *testing.T) {
-	rows := []database.OperationV2Row{
-		{ID: "op-robin-patrol", DefID: "library.scan", Status: "running"},
-		{ID: "op-batgirl-apply", DefID: repairs.ApplyOpID, Status: "running", Params: `{"fixer_id":"plain"}`},
-	}
-	for name, tc := range map[string]struct {
-		access *opaccess.Repairs
-		want   []string
-	}{
-		"manager without the fixer's permission": {repairsAccessHolding(auth.PermSettingsManage), []string{"library.scan"}},
-		"manager who may use the fixer":          {repairsAccessHolding(auth.PermSettingsManage, auth.PermLibraryEditMetadata), []string{"library.scan", repairs.ApplyOpID}},
-	} {
-		h, store := handlerWithStale(t, nil, tc.access)
-		store.EXPECT().ListOperationsV2Since(mock.Anything, mock.Anything).Return(rows, nil).Maybe()
-		w := run(http.MethodPost, "/operations/resume", "/operations/resume", nil, func(r *gin.Engine) {
-			r.POST("/operations/resume", h.ResumeOperations)
-		})
-		require.Equal(t, http.StatusOK, w.Code, name)
-		var body pauseStateBody
-		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body), name)
-		require.Equal(t, tc.want, body.Data.RunningNotPausable, name)
 	}
 }

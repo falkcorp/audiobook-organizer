@@ -44,7 +44,7 @@ func runnerRevertHandler(t *testing.T, runner operations.RevertRunner) *operatio
 	store := operationsmocks.NewMockOperationsStore(t)
 	store.EXPECT().GetOperationV2("op-1").Return(nil, nil)
 	store.EXPECT().GetOperationChanges("op-1").Return([]*database.OperationChange{{ID: "c1", OperationID: "op-1", ChangeType: "metadata_update"}}, nil)
-	return operations.New(store, nil, nil, nil, nil, nil, nil,
+	return operations.New(store, nil, nil,
 		func(changes []*database.OperationChange) (*undo.UndoConflictReport, error) { return nil, nil },
 		func(string, audiobooks.RevertActor) (*audiobooks.RevertResult, error) {
 			t.Fatal("the in-process revert ran beside the runner")
@@ -61,7 +61,7 @@ func TestRevertAsRun_NoChangesIsAnsweredWithoutARun(t *testing.T) {
 	store := operationsmocks.NewMockOperationsStore(t)
 	allowRevertReads(store)
 	runner := &fakeRevertRunner{}
-	h := operations.New(store, nil, nil, nil, nil, nil, nil,
+	h := operations.New(store, nil, nil,
 		func([]*database.OperationChange) (*undo.UndoConflictReport, error) { return nil, nil },
 		func(id string, _ audiobooks.RevertActor) (*audiobooks.RevertResult, error) {
 			return &audiobooks.RevertResult{OperationID: id}, nil

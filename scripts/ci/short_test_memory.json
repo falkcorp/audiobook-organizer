@@ -91,7 +91,6 @@
   "internal/server/handlers/metadata": 160,
   "internal/server/handlers/opaccess": 1760,
   "internal/server/handlers/operations": 140,
-  "internal/server/handlers/opsv3": 160,
   "internal/server/handlers/repairs": 120,
   "internal/server/handlers/review": 170,
   "internal/server/handlers/tools": 30,

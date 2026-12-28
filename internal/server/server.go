@@ -55,7 +55,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	abshandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/abs"
 	deduphandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/dedup"
-	operationshandlers "github.com/falkcorp/audiobook-organizer/internal/server/handlers/operations"
 	repairshandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/repairs"
 	systemhandlers "github.com/falkcorp/audiobook-organizer/internal/server/handlers/system"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
@@ -292,12 +291,6 @@ type Server struct {
 	scheduler       atomic.Pointer[scheduler.TaskScheduler]
 	aiScanStore     *database.AIScanStore
 	pipelineManager *aiscan.PipelineManager
-	// operationsHandler is the migrated operations-domain handler (instantiated
-	// in wireHandlers). getSystemLogs delegates its operation_id branch to
-	// operationsHandler.OperationLogsByID; routes are registered in the same
-	// wireHandlers call that populates this field, so it is never nil at request
-	// time.
-	operationsHandler *operationshandlers.Handler
 	// systemHandler is the migrated system-domain handler (instantiated in
 	// wireHandlers). The public /health routes are registered in
 	// setupRoutes (before the /api/* redirect middleware, so their pre-middleware
@@ -414,7 +407,7 @@ type Server struct {
 	// owned by the maintenance plugin.
 	repairFixers *repairs.Registry
 	// repairsOpAccessCheck is the one opaccess.Repairs every operations route
-	// shares (v1 handlers, /api/v3/ops, the activity reads): built on first use
+	// shares (v1 handlers, the activity reads): built on first use
 	// by repairsOpAccess, never twice.
 	repairsOpAccessCheck *opaccess.Repairs
 	repairsOpAccessOnce  sync.Once
@@ -438,10 +431,6 @@ type Server struct {
 	// on the one path where a real deployment happens and stays out of the
 	// way of tests that only construct.
 	opRegistrationErrs []error
-
-	// opHub is the UOS-06 SSE event bus for operations events.
-	// Created in NewServer, wired to opRegistry via SetBus before Start().
-	opHub *opsregistry.EventHub
 
 	// protectedPathCache holds the union of Deluge save_paths and
 	// config.ProtectedPaths. Consulted before any in-place tag write.
@@ -490,11 +479,6 @@ type Server struct {
 	// startHookRan is set when StartHook begins: from then on its stop path
 	// owns the teardown, and ReleaseUnstarted does nothing.
 	startHookRan atomic.Bool
-	// streamsClosing is closed by the pre-drain step (closeStreams), before
-	// the listener drains, so the long-lived event streams (the ops v2 events)
-	// end instead of holding the drain for its whole budget.
-	streamsClosing   chan struct{}
-	closeStreamsOnce sync.Once
 
 	// served is the App's Provider registry, bound once by AttachMetrics
 	// after app.New and before Run (R1-15: the Provider exists only once New
@@ -523,11 +507,6 @@ type Server struct {
 	guestKeyClaims guestKeyClaims
 	// mailSenderOverride replaces the SMTP sender (tests only).
 	mailSenderOverride imail.Sender
-	// opsV3Closing is closed when Shutdown begins (closeOpsV3Streams), before
-	// the HTTP server's graceful shutdown: an open /api/v3/ops/events stream
-	// would otherwise hold that shutdown for its whole 30s timeout.
-	opsV3Closing   chan struct{}
-	closeOpsV3Once sync.Once
 	// authorityEvidence holds the authority lists authorcredit reads, offered
 	// to it through authorcredit.SetAuthorityProvider (authority_evidence.go);
 	// Start primes its first load. releaseAuthorityProvider unregisters it.
@@ -1117,9 +1096,7 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 		flight:                 flightRec,
 		traceSnap:              flightRec,
 		shutdownArmed:          make(chan struct{}),
-		opsV3Closing:           make(chan struct{}),
 		stopped:                make(chan struct{}),
-		streamsClosing:         make(chan struct{}),
 		router:                 router,
 		identity:               so.identity,
 		accessVerifier:         so.accessVerifier,
@@ -1204,11 +1181,9 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 	// the services by buildServices (services.go), in one explicit sequence
 	// (R3-05 replaced the service container).
 	regCtx := context.Background()
-	opHub := opsregistry.NewEventHub()
-	server.opHub = opHub
 	// A nil logger is slog.Default(), the logger HEAD's init() registration
 	// gave the registry.
-	opRegistry, err := opsregistry.NewService(store, log, opHub)
+	opRegistry, err := opsregistry.NewService(store, log, opsregistry.NewEventHub())
 	if err != nil {
 		return fail(fmt.Errorf("NewServer: ops registry: %w", err))
 	}

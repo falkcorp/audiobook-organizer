@@ -5,9 +5,7 @@ package server
 
 import (
 	"context"
-	"net/http"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -36,102 +34,6 @@ func seriesNormalizeSession(t *testing.T, f *credGuardFixture, name string, perm
 	u, err := f.store.CreateUser("synthetic-"+name, name+"@example.test", "bcrypt", "x", []string{role.ID}, "active")
 	require.NoError(t, err)
 	return f.sessionFor(t, u.ID)
-}
-
-func TestSeriesNormalize_StartRoutesNeedOrganize(t *testing.T) {
-	f := setupCredGuardServerIdleRegistry(t)
-
-	tagEditor := seriesNormalizeSession(t, f, "tag-editor",
-		auth.PermLibraryView, auth.PermScanTrigger, auth.PermLibraryEditMetadata)
-	organizer := seriesNormalizeSession(t, f, "organizer",
-		auth.PermLibraryView, auth.PermScanTrigger, auth.PermLibraryEditMetadata, auth.PermLibraryOrganize)
-	seededEditor := func() string {
-		u, err := f.store.CreateUser("synthetic-seeded-editor", "seeded-editor@example.test", "bcrypt", "x", []string{auth.SeedRoleEditor}, "active")
-		require.NoError(t, err)
-		return f.sessionFor(t, u.ID)
-	}()
-
-	queued := func() int {
-		rows, err := f.store.ListOperationsV2Since(time.Time{}, 500)
-		require.NoError(t, err)
-		return len(rows)
-	}
-	const canonical = "dedup.series-normalize"
-	const former = "maintenance.series-normalize"
-	type route struct {
-		name  string
-		start func(token, id string) (int, string)
-	}
-	post := func(token, path, body string) (int, string) {
-		w := postJSONAs(f.srv, token, path, body)
-		return w.Code, w.Body.String()
-	}
-	routes := []route{
-		{"POST /api/v1/operations/v2", func(token, id string) (int, string) {
-			return post(token, "/api/v1/operations/v2", `{"def_id":"`+id+`"}`)
-		}},
-		{"POST /api/v3/ops/runs", func(token, id string) (int, string) {
-			return post(token, "/api/v3/ops/runs", `{"def":"`+id+`","mode":"live"}`)
-		}},
-		{"POST /api/v3/ops/defs/:id/runs", func(token, id string) (int, string) {
-			return post(token, "/api/v3/ops/defs/"+id+"/runs", `{"mode":"live"}`)
-		}},
-	}
-
-	// The custom role is refused on every route, by the canonical id and by the
-	// former id the registry still resolves, and nothing is queued.
-	before := queued()
-	for _, r := range routes {
-		for _, id := range []string{canonical, former} {
-			code, body := r.start(tagEditor, id)
-			assert.Equal(t, http.StatusForbidden, code, "%s %s by edit_metadata + scan.trigger: %s", r.name, id, body)
-			assert.Contains(t, body, "permission denied: library.organize", "%s %s", r.name, id)
-		}
-	}
-	require.Equal(t, before, queued(), "a refused start queued a run")
-
-	// A holder of library.organize starts it on every route, as do the seeded
-	// roles that hold it (editor, admin): no seeded role loses the start.
-	want := before
-	for _, r := range routes {
-		for who, token := range map[string]string{"organizer": organizer, "seeded editor": seededEditor, "admin": f.sessionToken} {
-			// A queued run of the same def may fold the next start into itself
-			// (dedupe), so each start names its own route's check only: the
-			// status is what is asserted, the queue is counted once below.
-			code, body := r.start(token, canonical)
-			assert.Equal(t, http.StatusAccepted, code, "%s by %s: %s", r.name, who, body)
-		}
-	}
-	assert.Greater(t, queued(), want, "the allowed starts queued a run")
-
-	// A retry replays the old run, and finish re-queues a waiting one: the same
-	// refusal. Their own route gate is settings.manage, so the roles below hold
-	// it and differ only in library.organize.
-	tagManager := seriesNormalizeSession(t, f, "tag-manager",
-		auth.PermLibraryView, auth.PermScanTrigger, auth.PermLibraryEditMetadata, auth.PermSettingsManage)
-	organizeManager := seriesNormalizeSession(t, f, "organize-manager",
-		auth.PermLibraryView, auth.PermScanTrigger, auth.PermLibraryEditMetadata, auth.PermSettingsManage, auth.PermLibraryOrganize)
-	now := time.Now().UTC()
-	require.NoError(t, f.store.InsertOperationV2(database.OperationV2Row{
-		ID: "op-sn-failed", DefID: canonical, Plugin: "dedup", Status: "failed", QueuedAt: now,
-	}))
-	require.NoError(t, f.store.InsertOperationV2(database.OperationV2Row{
-		ID: "op-sn-asking", DefID: canonical, Plugin: "dedup", Status: "interrupted_ask", QueuedAt: now,
-	}))
-	count := queued()
-	code, body := post(tagManager, "/api/v1/operations/v2/op-sn-failed/retry", `{}`)
-	assert.Equal(t, http.StatusForbidden, code, "retry by edit_metadata + settings.manage: %s", body)
-	assert.Contains(t, body, "permission denied: library.organize")
-	code, body = post(tagManager, "/api/v1/operations/v2/op-sn-asking/finish", `{}`)
-	assert.Equal(t, http.StatusForbidden, code, "finish by edit_metadata + settings.manage: %s", body)
-	assert.Contains(t, body, "permission denied: library.organize")
-	asking, err := f.store.GetOperationV2("op-sn-asking")
-	require.NoError(t, err)
-	assert.Equal(t, "interrupted_ask", asking.Status, "a refused finish re-queued the run")
-	assert.Equal(t, count, queued(), "a refused retry queued a run")
-
-	code, body = post(organizeManager, "/api/v1/operations/v2/op-sn-failed/retry", `{}`)
-	assert.Equal(t, http.StatusAccepted, code, "retry by an organizer: %s", body)
 }
 
 // A run enqueued with no principal (the scheduler's series_normalize task, the

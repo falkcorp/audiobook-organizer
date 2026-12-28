@@ -17,7 +17,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/internal/scheduler"
 )
 
 // TestCaptureStartConfig_IsASnapshot: StartHook's capture holds the settings as
@@ -266,36 +265,4 @@ func TestStopHook_PostListenBgWorkThatEndedBeforeTheRecheckIsNotAbandoned(t *tes
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	require.Empty(t, s.stopSteps(ctx))
-}
-
-// TestScheduler_StoreAndProviderLoadDoNotRace: afterListen stores the scheduler
-// on its own goroutine while request-time providers (the ones wire_handlers.go
-// hands the operations and scheduler handlers) load it. Under `-race` this
-// fails if the field is ever a plain pointer; the providers must also return
-// an untyped nil interface until the store, so the handlers' nil checks hold.
-func TestScheduler_StoreAndProviderLoadDoNotRace(t *testing.T) {
-	s := &Server{}
-	opsProvider := s.operationsSchedulerProvider()
-	handlersProvider := s.handlersSchedulerProvider()
-	require.True(t, opsProvider() == nil, "no scheduler yet: a nil interface, not a boxed nil pointer")
-	require.True(t, handlersProvider() == nil)
-
-	ts := scheduler.NewTaskScheduler(scheduler.SchedulerDeps{})
-	var wg sync.WaitGroup
-	start := make(chan struct{})
-	for range 4 {
-		wg.Go(func() {
-			<-start
-			for range 500 {
-				_ = opsProvider()
-				_ = handlersProvider()
-			}
-		})
-	}
-	close(start)
-	s.scheduler.Store(ts) // the late afterListen
-	wg.Wait()
-
-	require.NotNil(t, opsProvider(), "the provider sees the stored scheduler")
-	require.NotNil(t, handlersProvider())
 }

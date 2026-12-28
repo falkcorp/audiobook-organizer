@@ -33,4 +33,3 @@ internal/server/handlers/repairs/handler_test.go
 internal/server/metadata_ops.go
 internal/server/operation_revert_on_core.go
 internal/server/operation_revert_on_core_test.go
-internal/server/wire_ops_v3_routes.go

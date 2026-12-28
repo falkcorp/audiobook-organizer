@@ -26,11 +26,8 @@ import (
 // TestLibraryTranscodeOp_RegisteredOpCreatesVersion runs the REAL registered
 // library.transcode op (Server.RegisterLibraryTranscodeOp) through a started v2
 // operations registry, against real ffmpeg and a real Pebble store. Inputs are
-// generated tones. It enqueues with EnqueueOp, the call the production path
-// (POST /api/v1/operations/v2 {def_id:"library.transcode"} -> TriggerOperationV2
-// -> EnqueueOp) ends in; it does not go through the HTTP handler, the
-// defPermissionsHeld check, or the production registry hooks
-// (services.go). It replaces the old internal/transcode integration test
+// generated tones. It enqueues with EnqueueOp; it does not
+// go through the core task API or the production registry hooks (services.go). It replaces the old internal/transcode integration test
 // that re-implemented the op inline against the deleted v1 queue.
 //
 // The two cases pin the version-primary hand-off, which depends on the op

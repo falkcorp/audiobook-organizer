@@ -1515,30 +1515,6 @@ func TestSoftDeleteAudiobook(t *testing.T) {
 	assert.Contains(t, w.Body.String(), "soft deleted")
 }
 
-// TestGetOperationLogs tests the operation logs endpoint
-func TestGetOperationLogs(t *testing.T) {
-	server, cleanup := setupTestServer(t)
-	defer cleanup()
-
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/system/logs", nil)
-	w := httptest.NewRecorder()
-	server.router.ServeHTTP(w, req)
-
-	assert.Equal(t, http.StatusOK, w.Code)
-}
-
-// TestGetOperationLogsWithPagination tests logs with pagination
-func TestGetOperationLogsWithPagination(t *testing.T) {
-	server, cleanup := setupTestServer(t)
-	defer cleanup()
-
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/system/logs?page=1&page_size=10&search=scan", nil)
-	w := httptest.NewRecorder()
-	server.router.ServeHTTP(w, req)
-
-	assert.Equal(t, http.StatusOK, w.Code)
-}
-
 // TestListAudiobookVersions tests the version listing endpoint
 func TestListAudiobookVersions(t *testing.T) {
 	server, cleanup := setupTestServer(t)

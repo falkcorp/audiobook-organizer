@@ -949,10 +949,8 @@ func (s *Server) afterListen() {
 }
 
 // beforeDrain is the stop's first steps, which R1Listener.Shutdown runs before
-// the HTTP drain (HEAD's order): stop the scheduler, tickers and watchers, and
-// end the long-lived event streams so the
-// drain does not wait on them for its whole budget (the ops v2 and v3 event
-// streams). STOPPING=1 is the kernel's: it sends it at the first
+// the HTTP drain (HEAD's order): stop the scheduler, tickers and watchers.
+// STOPPING=1 is the kernel's: it sends it at the first
 // stop step, before the listener drains and so before this runs.
 func (s *Server) beforeDrain() {
 	if s.life.shutdown != nil {
@@ -964,40 +962,6 @@ func (s *Server) beforeDrain() {
 	// The shutdown frame the SPA's backdrop and a backup restore wait for is
 	// core.stream.closed.v1{reason: shutdown}, sent by core's realtime hub when
 	// the listener begins to drain (httpapi.ListenOptions.OnShutdown).
-
-	// End the event streams, or the graceful HTTP shutdown waits on them for
-	// its whole timeout.
-	s.closeStreams()
-}
-
-// closeStreams ends every long-lived event stream: the v3 operations streams
-// (closeOpsV3Streams) and the streams endStreamsOnShutdown wraps.
-func (s *Server) closeStreams() {
-	s.closeOpsV3Streams()
-	if s.streamsClosing != nil {
-		s.closeStreamsOnce.Do(func() { close(s.streamsClosing) })
-	}
-}
-
-// endStreamsOnShutdown is the middleware of a long-lived event-stream route
-// whose handler ends only when its request context does (the ops v2 events):
-// the request context is cancelled when closeStreams runs, before the listener
-// drains (R1-15).
-func (s *Server) endStreamsOnShutdown() gin.HandlerFunc {
-	return func(c *gin.Context) {
-		ctx, cancel := context.WithCancel(c.Request.Context())
-		defer cancel()
-		closing := s.streamsClosing
-		go func() {
-			select {
-			case <-closing:
-				cancel()
-			case <-ctx.Done():
-			}
-		}()
-		c.Request = c.Request.WithContext(ctx)
-		c.Next()
-	}
 }
 
 // Stopped is closed when StopHook has returned, or when StartHook failed
@@ -2738,8 +2702,8 @@ var versionedAPIPrefix = regexp.MustCompile(`^/api/(core|[a-z][a-z0-9]{1,15})/v[
 func legacyAPIRedirect(method, path string) (string, bool) {
 	if strings.HasPrefix(path, "/api/") &&
 		!strings.HasPrefix(path, "/api/v1/") &&
-		// /api/v3/ops is the operations v3 API: its own version, not a
-		// v1 path missing its prefix.
+		// /api/v3 is its own version (the retired operations v3 API), not a
+		// v1 path missing its prefix: it answers 404, never a redirect.
 		!strings.HasPrefix(path, "/api/v3/") &&
 		!strings.HasPrefix(path, "/api/metrics") &&
 		!absReservedPath(path) &&
@@ -2903,19 +2867,16 @@ func (s *Server) setupRoutes() error {
 			// still call *Server methods directly.
 			//
 			// UOS-14: /operations/active and /operations/recent are removed — return 410 Gone.
-			// Use GET /operations/timeline instead.
-			protected.GET("/operations/active", s.perm(auth.PermLibraryView), gone("GET /api/v1/operations/timeline"))
-			protected.GET("/operations/recent", s.perm(auth.PermLibraryView), gone("GET /api/v1/operations/timeline"))
-
-			// UOS-06 operations v2 routes (timeline, events, v2/:id, op-defs)
-			// are registered in wireHandlers via OperationsV2Handler.
+			// Use GET /api/core/v1/tasks/runs instead.
+			protected.GET("/operations/active", s.perm(auth.PermLibraryView), gone("GET /api/core/v1/tasks/runs"))
+			protected.GET("/operations/recent", s.perm(auth.PermLibraryView), gone("GET /api/core/v1/tasks/runs"))
 
 			protected.GET("/file-ops/pending", s.perm(auth.PermLibraryView), s.handleListPendingFileOps)
 			protected.GET("/operations/:id/results", s.perm(auth.PermLibraryView), s.handleGetOperationResults)
 			// settings.manage is what reconcile.apply declares: the route enforces the
 			// definition's permission (it was scan.trigger, which the seeded editor
-			// holds, so an editor could repoint books here while POST /operations/v2
-			// refused the same op). TestReconcileApplyRoute_NeedsSettingsManage.
+			// holds, so an editor could repoint books here while the generic
+			// start refused the same op). TestReconcileApplyRoute_NeedsSettingsManage.
 			protected.POST("/operations/reconcile", s.perm(auth.PermSettingsManage), s.startReconcile)
 			protected.POST("/operations/reconcile/scan", s.perm(auth.PermScanTrigger), s.startReconcileScan)
 			protected.GET("/operations/reconcile/scan/latest", s.perm(auth.PermLibraryView), s.latestReconcileScan)
@@ -2944,18 +2905,12 @@ func (s *Server) setupRoutes() error {
 			protected.GET("/audiobooks/:id/cover-history", s.perm(auth.PermLibraryView), gone(""))
 			protected.POST("/audiobooks/:id/cover-history/restore", s.perm(auth.PermLibraryEditMetadata), gone(""))
 
-			// Unified task/scheduler routes and the maintenance-window routes
-			// (GET /tasks, POST /tasks/:name/run, PUT /tasks/:name, POST
-			// /maintenance-window/run, GET /maintenance-window/status, PUT
-			// /maintenance-window/config) were migrated to operations.Handler
-			// and are now registered in wireHandlers (wire_handlers.go).
-
 			// Result-getter GETs (not job triggers — these poll async results)
 			protected.GET("/maintenance/scan-composer-tags/:id", s.perm(auth.PermSettingsManage), s.handleGetComposerScanResults)
 			// Retired with the repair-missing-files job (04-P14e, D27/D9): 410 behind the
 			// same permission gate so only an allowed caller learns it is gone.
 			protected.GET("/maintenance/repair-missing-files/:id", s.perm(auth.PermSettingsManage),
-				gone("the maintenance.missing-file-repoint or maintenance.recover-missing-files operation (POST /api/v1/operations/v2)"))
+				gone("the books.maintenance.missing-file-repoint or books.maintenance.recover-missing-files task (POST /api/core/v1/tasks/definitions/{kind}/runs)"))
 			// Hash stats endpoints
 			protected.GET("/maintenance/book-file-hash-stats", s.perm(auth.PermSettingsManage), s.handleGetBookFileHashStats)
 			protected.GET("/maintenance/book-metadata-hash-stats", s.perm(auth.PermSettingsManage), s.handleGetBookMetadataHashStats)
@@ -3053,18 +3008,6 @@ func (s *Server) setupRoutes() error {
 			s.registerDelugeRoutes(protected)
 			s.setupBenchRoutes(protected)
 		}
-	}
-
-	// Operations v3 API (/api/v3/ops/*): the same middleware chain as /api/v1,
-	// its own version prefix.
-	apiV3 := s.router.Group("/api/v3")
-	apiV3.Use(bodyLimitMiddleware)
-	protectedV3 := apiV3.Group("")
-	protectedV3.Use(authMiddleware)
-	// Under the tasks flip core's /api/core/v1/tasks routes replace every v3
-	// ops route (routesDeletedAtTheTasksFlip), so none is registered.
-	if s.tasksOnCore == nil {
-		s.wireOpsV3Routes(protectedV3)
 	}
 
 	// An unmatched path under one of the mount's prefixes is a JSON 404. The

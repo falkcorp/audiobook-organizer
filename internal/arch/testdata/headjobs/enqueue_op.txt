@@ -22,8 +22,6 @@ internal/server/handlers/filesystem.go 1
 internal/server/handlers/import_organize.go 1
 internal/server/handlers/metadata/handler.go 2
 internal/server/handlers/metadata_cache.go 2
-internal/server/handlers/operations_v2.go 2
-internal/server/handlers/opsv3/runs.go 1
 internal/server/handlers/repairs/handler.go 1
 internal/server/handlers/split_book.go 2
 internal/server/handlers/user_merge.go 1

@@ -4,21 +4,15 @@
 package server
 
 import (
-	"net/http"
-	"net/http/httptest"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
-	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
-	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
-	handlersmocks "github.com/falkcorp/audiobook-organizer/internal/server/handlers/mocks"
 )
 
 // twinMergeRows lists every pair of ops merged into one survivor. The loser's ID
@@ -65,32 +59,6 @@ func TestTwinMerge_AliasPermissionAndTimeout(t *testing.T) {
 			require.True(t, ok)
 			assert.Equal(t, row.perms, surv.Permissions)
 			assert.GreaterOrEqual(t, surv.Timeout, row.minTimeout)
-
-			// (d) a caller holding only scan.trigger is refused for both IDs, and
-			// EnqueueOp is never reached: the mock registers no EnqueueOp
-			// expectation, so mockery fails the test if the handler enqueues.
-			for _, id := range []string{row.survivor, row.loser} {
-				reg := handlersmocks.NewMockOperationsRegistry(t)
-				reg.EXPECT().Def(id).RunAndReturn(srv.opRegistry.Def)
-				h := handlers.NewOperationsV2Handler(nil, reg, nil, true)
-
-				gin.SetMode(gin.TestMode)
-				w := httptest.NewRecorder()
-				c, _ := gin.CreateTestContext(w)
-				c.Request = httptest.NewRequest(http.MethodPost, "/operations/v2",
-					strings.NewReader(`{"def_id":"`+id+`"}`))
-				c.Request.Header.Set("Content-Type", "application/json")
-				c.Request = c.Request.WithContext(auth.WithPermissions(c.Request.Context(),
-					[]auth.Permission{auth.PermScanTrigger}))
-				h.TriggerOperationV2(c)
-
-				assert.Equal(t, http.StatusForbidden, w.Code, "caller with only scan.trigger on %q", id)
-				// The body must name the survivor's permission. Without this the
-				// alias leg also passes against the pre-merge loser def, whose empty
-				// Permissions fall back to settings.manage and refuse scan.trigger too.
-				assert.Contains(t, w.Body.String(), string(row.perms[0]),
-					"403 on %q must come from the survivor's gate", id)
-			}
 		})
 	}
 }
@@ -145,25 +113,6 @@ func TestTwinMerge_RetiredIDsAndSurvivorPermissions(t *testing.T) {
 			for _, c := range row.caps {
 				assert.Contains(t, surv.Capabilities, c)
 			}
-
-			// A caller holding only scan.trigger is refused on the survivor and
-			// EnqueueOp is never reached (the mock sets no EnqueueOp expectation).
-			reg := handlersmocks.NewMockOperationsRegistry(t)
-			reg.EXPECT().Def(row.survivor).RunAndReturn(srv.opRegistry.Def)
-			h := handlers.NewOperationsV2Handler(nil, reg, nil, true)
-
-			gin.SetMode(gin.TestMode)
-			w := httptest.NewRecorder()
-			c, _ := gin.CreateTestContext(w)
-			c.Request = httptest.NewRequest(http.MethodPost, "/operations/v2",
-				strings.NewReader(`{"def_id":"`+row.survivor+`"}`))
-			c.Request.Header.Set("Content-Type", "application/json")
-			c.Request = c.Request.WithContext(auth.WithPermissions(c.Request.Context(),
-				[]auth.Permission{auth.PermScanTrigger}))
-			h.TriggerOperationV2(c)
-
-			assert.Equal(t, http.StatusForbidden, w.Code)
-			assert.Contains(t, w.Body.String(), string(row.perms[0]))
 		})
 	}
 }

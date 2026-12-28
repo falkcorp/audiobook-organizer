@@ -2,20 +2,9 @@
 // guid: 36cf7fbb-8b23-4edb-ad4b-079ab2bd6cf1
 
 // Unit tests for the operations-domain HTTP handlers. Each public method has at
-// least one test; happy paths plus key branches (stale-op clear, pause-state
-// store failure) are covered. The store is exercised through the generated
-// operationsmocks (which satisfy the narrow OperationsStore — a superset of
-// the real store); the registry / pipeline / scan-store deps use their
-// generated mocks, and the three injected funcs (collectStale / preflightUndo
-// / revert) are stubbed.
-//
-// The task/maintenance-window tests (ListTasks, RunTask, UpdateTaskConfig,
-// RunMaintenanceWindowNow, GetMaintenanceWindowStatus,
-// UpdateMaintenanceWindowConfig) moved to
-// internal/server/handlers/scheduler_admin_test.go along with the handler
-// methods they cover (TODO.md scheduler-config item). newTestHandler still
-// constructs a MockScheduler because operations.New's signature is unchanged
-// (see handler.go's package doc), but no remaining test here asserts on it.
+// least one test; happy paths plus key branches (stale-op clear, revert
+// refusals) are covered. The store is the generated operationsmocks one, and the
+// injected funcs (collectStale / preflightUndo / revert) are stubbed.
 
 package operations_test
 
@@ -42,21 +31,13 @@ import (
 
 // --- helpers ---
 
-func newTestHandler(t *testing.T) (*operations.Handler, *operationsmocks.MockOperationsStore, *operationsmocks.MockOperationsRegistry, *operationsmocks.MockScheduler, *operationsmocks.MockScanCanceler, *operationsmocks.MockAIScanLister) {
+func newTestHandler(t *testing.T) (*operations.Handler, *operationsmocks.MockOperationsStore) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	store := operationsmocks.NewMockOperationsStore(t)
-	reg := operationsmocks.NewMockOperationsRegistry(t)
-	sched := operationsmocks.NewMockScheduler(t)
-	pipe := operationsmocks.NewMockScanCanceler(t)
-	scans := operationsmocks.NewMockAIScanLister(t)
 
 	h := operations.New(
 		store,
-		reg,
-		func() operations.Scheduler { return sched },
-		pipe,
-		scans,
 		func(timeout time.Duration) ([]database.Operation, error) {
 			return []database.Operation{{ID: "stale-1", Status: "running"}}, nil
 		},
@@ -68,7 +49,7 @@ func newTestHandler(t *testing.T) (*operations.Handler, *operationsmocks.MockOpe
 			return &audiobooks.RevertResult{OperationID: id, Total: 1, Restored: 1}, nil
 		},
 	)
-	return h, store, reg, sched, pipe, scans
+	return h, store
 }
 
 // run wires a single route and serves one request, returning the recorder.
@@ -90,10 +71,6 @@ func run(method, routePath, reqPath string, body []byte, register func(r *gin.En
 	return w
 }
 
-// --- StartScan / StartOrganize / StartOptimize / StartTranscode ---
-
-// --- GetOperationStatus ---
-
 // --- ClearStaleOperations ---
 
 // This was _ClearsRunning, which fed three v1 rows in and expected the two live
@@ -101,7 +78,7 @@ func run(method, routePath, reqPath string, body []byte, register func(r *gin.En
 // is inverted: the handler must not consult the v1 keyspace at all. No v1
 // expectation is declared, so a mockery mock fails on either call.
 func TestClearStaleOperations_DoesNotTouchTheV1Keyspace(t *testing.T) {
-	h, store, _, _, _, _ := newTestHandler(t)
+	h, store := newTestHandler(t)
 
 	w := run(http.MethodPost, "/operations/clear-stale", "/operations/clear-stale", nil, func(r *gin.Engine) {
 		r.POST("/operations/clear-stale", h.ClearStaleOperations)
@@ -118,7 +95,7 @@ func TestClearStaleOperations_DoesNotTouchTheV1Keyspace(t *testing.T) {
 // --- OptimizeDatabase ---
 
 func TestOptimizeDatabase_NoBooks(t *testing.T) {
-	h, store, _, _, _, _ := newTestHandler(t)
+	h, store := newTestHandler(t)
 	store.EXPECT().GetAllBooksCore(0, 0).Return([]database.BookCore{}, nil)
 	w := run(http.MethodPost, "/operations/optimize-database", "/operations/optimize-database", nil, func(r *gin.Engine) {
 		r.POST("/operations/optimize-database", h.OptimizeDatabase)
@@ -129,7 +106,7 @@ func TestOptimizeDatabase_NoBooks(t *testing.T) {
 // --- SweepTombstones ---
 
 func TestSweepTombstones_Empty(t *testing.T) {
-	h, store, _, _, _, _ := newTestHandler(t)
+	h, store := newTestHandler(t)
 	store.EXPECT().ListBookTombstones(1000).Return(nil, nil)
 	w := run(http.MethodPost, "/operations/sweep-tombstones", "/operations/sweep-tombstones", nil, func(r *gin.Engine) {
 		r.POST("/operations/sweep-tombstones", h.SweepTombstones)
@@ -140,7 +117,7 @@ func TestSweepTombstones_Empty(t *testing.T) {
 // --- SetInternalFlag ---
 
 func TestSetInternalFlag_Sets(t *testing.T) {
-	h, store, _, _, _, _ := newTestHandler(t)
+	h, store := newTestHandler(t)
 	store.EXPECT().SetSetting("k", "v", "string").Return(nil)
 	w := run(http.MethodPost, "/operations/set-internal-flag", "/operations/set-internal-flag", []byte(`{"key":"k","value":"v"}`), func(r *gin.Engine) {
 		r.POST("/operations/set-internal-flag", h.SetInternalFlag)
@@ -149,7 +126,7 @@ func TestSetInternalFlag_Sets(t *testing.T) {
 }
 
 func TestSetInternalFlag_RequiresKey(t *testing.T) {
-	h, _, _, _, _, _ := newTestHandler(t)
+	h, _ := newTestHandler(t)
 	w := run(http.MethodPost, "/operations/set-internal-flag", "/operations/set-internal-flag", []byte(`{"value":"v"}`), func(r *gin.Engine) {
 		r.POST("/operations/set-internal-flag", h.SetInternalFlag)
 	})
@@ -159,7 +136,7 @@ func TestSetInternalFlag_RequiresKey(t *testing.T) {
 // --- AuditFileConsistency ---
 
 func TestAuditFileConsistency_Empty(t *testing.T) {
-	h, store, _, _, _, _ := newTestHandler(t)
+	h, store := newTestHandler(t)
 	store.EXPECT().GetAllBooksCore(0, 0).Return([]database.BookCore{}, nil)
 	w := run(http.MethodGet, "/operations/audit-files", "/operations/audit-files", nil, func(r *gin.Engine) {
 		r.GET("/operations/audit-files", h.AuditFileConsistency)
@@ -167,12 +144,10 @@ func TestAuditFileConsistency_Empty(t *testing.T) {
 	assert.Equal(t, http.StatusOK, w.Code)
 }
 
-// --- ListOperations ---
-
 // --- ListStaleOperations ---
 
 func TestListStaleOperations_UsesInjectedCollector(t *testing.T) {
-	h, _, _, _, _, _ := newTestHandler(t)
+	h, _ := newTestHandler(t)
 	w := run(http.MethodGet, "/operations/stale", "/operations/stale", nil, func(r *gin.Engine) {
 		r.GET("/operations/stale", h.ListStaleOperations)
 	})
@@ -181,8 +156,6 @@ func TestListStaleOperations_UsesInjectedCollector(t *testing.T) {
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 	assert.Equal(t, float64(1), resp["data"].(map[string]any)["count"])
 }
-
-// --- GetOperationLogs ---
 
 // --- GetOperationResult ---
 
@@ -214,7 +187,7 @@ func resultData(t *testing.T, w *httptest.ResponseRecorder) any {
 // The v2 arm: the id belongs to a v2-native op and there is no v1 twin at all.
 // Before this route learned the v2 keyspace, this 404'd.
 func TestGetOperationResult_ReadsTheV2Row(t *testing.T) {
-	h, store, _, _, _, _ := newTestHandler(t)
+	h, store := newTestHandler(t)
 	rd := `{"suggestions":[{"group_index":3}]}`
 	store.EXPECT().GetOperationV2("op-v2").Return(&database.OperationV2Row{ID: "op-v2", ResultData: &rd}, nil)
 
@@ -232,7 +205,7 @@ func TestGetOperationResult_ReadsTheV2Row(t *testing.T) {
 // 2026-09-07. Inverted rather than deleted: an id with no v2 row now 404s, and
 // the v1 keyspace is not consulted on the way there.
 func TestGetOperationResult_NoV2RowDoesNotFallBackToV1(t *testing.T) {
-	h, store, _, _, _, _ := newTestHandler(t)
+	h, store := newTestHandler(t)
 	store.EXPECT().GetOperationV2("op-1").Return(nil, nil)
 
 	w := getResult(t, h, "op-1")
@@ -246,7 +219,7 @@ func TestGetOperationResult_NoV2RowDoesNotFallBackToV1(t *testing.T) {
 // kept because "row exists, result is empty" and "no such row" must still stay
 // distinguishable: 200 with null, not 404.
 func TestGetOperationResult_V2RowWithNoResultDoesNotFallThroughToV1(t *testing.T) {
-	h, store, _, _, _, _ := newTestHandler(t)
+	h, store := newTestHandler(t)
 	store.EXPECT().GetOperationV2("op-running").Return(&database.OperationV2Row{ID: "op-running"}, nil)
 
 	w := getResult(t, h, "op-running")
@@ -261,7 +234,7 @@ func TestGetOperationResult_V2RowWithNoResultDoesNotFallThroughToV1(t *testing.T
 // a store failure into a 404 — telling the caller their result does not exist
 // when the truth is that we could not look. It surfaces as a 500.
 func TestGetOperationResult_V2LookupErrorIsNotReportedAsMissing(t *testing.T) {
-	h, store, _, _, _, _ := newTestHandler(t)
+	h, store := newTestHandler(t)
 	store.EXPECT().GetOperationV2("op-1").Return(nil, errors.New("pebble closed"))
 
 	w := getResult(t, h, "op-1")
@@ -273,7 +246,7 @@ func TestGetOperationResult_V2LookupErrorIsNotReportedAsMissing(t *testing.T) {
 // is echoed as a raw string rather than 500'd — a caller holding a mangled
 // result is better off than one holding an error.
 func TestGetOperationResult_UnparseablePayloadIsEchoedRaw(t *testing.T) {
-	h, store, _, _, _, _ := newTestHandler(t)
+	h, store := newTestHandler(t)
 	rd := `not json at all`
 	store.EXPECT().GetOperationV2("op-v2").Return(&database.OperationV2Row{ID: "op-v2", ResultData: &rd}, nil)
 
@@ -283,7 +256,7 @@ func TestGetOperationResult_UnparseablePayloadIsEchoedRaw(t *testing.T) {
 }
 
 func TestGetOperationResult_UnknownIDIsNotFound(t *testing.T) {
-	h, store, _, _, _, _ := newTestHandler(t)
+	h, store := newTestHandler(t)
 	store.EXPECT().GetOperationV2("nope").Return(nil, nil)
 
 	w := getResult(t, h, "nope")
@@ -293,7 +266,7 @@ func TestGetOperationResult_UnknownIDIsNotFound(t *testing.T) {
 // --- GetOperationChanges ---
 
 func TestGetOperationChanges_Success(t *testing.T) {
-	h, store, _, _, _, _ := newTestHandler(t)
+	h, store := newTestHandler(t)
 	store.EXPECT().GetOperationV2("op-1").Return(nil, nil)
 	store.EXPECT().GetOperationChanges("op-1").Return([]*database.OperationChange{{ID: "c1"}}, nil)
 	w := run(http.MethodGet, "/operations/:id/changes", "/operations/op-1/changes", nil, func(r *gin.Engine) {
@@ -313,7 +286,7 @@ func TestUndoPreflightHandler_UsesInjectedFunc(t *testing.T) {
 	rows := []*database.OperationChange{{ID: "c1", ChangeType: "metadata_update"}}
 	store.EXPECT().GetOperationChanges("op-1").Return(rows, nil).Once()
 	var got []*database.OperationChange
-	h := operations.New(store, nil, nil, nil, nil, nil, nil,
+	h := operations.New(store, nil, nil,
 		func(changes []*database.OperationChange) (*undo.UndoConflictReport, error) {
 			got = changes
 			return &undo.UndoConflictReport{TotalChanges: len(changes)}, nil
@@ -333,7 +306,7 @@ func TestUndoPreflightHandler_Error(t *testing.T) {
 	store := operationsmocks.NewMockOperationsStore(t)
 	store.EXPECT().GetOperationV2("op-1").Return(nil, nil)
 	store.EXPECT().GetOperationChanges("op-1").Return(nil, nil)
-	h := operations.New(store, nil, nil, nil, nil, nil, nil,
+	h := operations.New(store, nil, nil,
 		func(changes []*database.OperationChange) (*undo.UndoConflictReport, error) {
 			return nil, errors.New("boom")
 		},
@@ -356,7 +329,7 @@ func allowRevertReads(store *operationsmocks.MockOperationsStore) {
 }
 
 func TestRevertOperation_Success(t *testing.T) {
-	h, store, _, _, _, _ := newTestHandler(t)
+	h, store := newTestHandler(t)
 	allowRevertReads(store)
 	w := run(http.MethodPost, "/operations/:id/revert", "/operations/op-1/revert", nil, func(r *gin.Engine) {
 		r.POST("/operations/:id/revert", h.RevertOperation)
@@ -368,7 +341,7 @@ func TestRevertOperation_Error(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	store := operationsmocks.NewMockOperationsStore(t)
 	allowRevertReads(store)
-	h := operations.New(store, nil, nil, nil, nil, nil, nil,
+	h := operations.New(store, nil, nil,
 		func(changes []*database.OperationChange) (*undo.UndoConflictReport, error) { return nil, nil },
 		func(id string, _ audiobooks.RevertActor) (*audiobooks.RevertResult, error) {
 			return nil, errors.New("revert failed")
@@ -386,7 +359,7 @@ func newRevertHandler(t *testing.T, result *audiobooks.RevertResult, err error) 
 	gin.SetMode(gin.TestMode)
 	store := operationsmocks.NewMockOperationsStore(t)
 	allowRevertReads(store)
-	return operations.New(store, nil, nil, nil, nil, nil, nil,
+	return operations.New(store, nil, nil,
 		func(changes []*database.OperationChange) (*undo.UndoConflictReport, error) { return nil, nil },
 		func(id string, _ audiobooks.RevertActor) (*audiobooks.RevertResult, error) { return result, err },
 	)
@@ -475,7 +448,7 @@ func newClearStaleHandler(t *testing.T, v2Count int, v2Err error) *operations.Ha
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	store := operationsmocks.NewMockOperationsStore(t)
-	return operations.New(store, nil, nil, nil, nil, nil,
+	return operations.New(store, nil,
 		func() (int, error) { return v2Count, v2Err },
 		func(changes []*database.OperationChange) (*undo.UndoConflictReport, error) { return nil, nil },
 		func(id string, _ audiobooks.RevertActor) (*audiobooks.RevertResult, error) { return nil, nil },
@@ -558,7 +531,7 @@ func TestOptimizeDatabase_NarratorSplitKeepsMemDBLive(t *testing.T) {
 	book, err := store.CreateBook(&database.Book{Title: "Split Me", FilePath: "/optimize/split-me", Narrator: &credit})
 	require.NoError(t, err)
 
-	h := operations.New(store, nil, nil, nil, nil, nil, nil, nil, nil)
+	h := operations.New(store, nil, nil, nil, nil)
 	w := run(http.MethodPost, "/operations/optimize-database", "/operations/optimize-database", nil, func(r *gin.Engine) {
 		r.POST("/operations/optimize-database", h.OptimizeDatabase)
 	})

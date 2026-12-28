@@ -53,8 +53,6 @@ const (
 	EventProgress Event = iota
 	// EventQueued: the child has not started; reported on every poll.
 	EventQueued
-	// EventPaused: operations are paused by an operator; reported on every poll.
-	EventPaused
 )
 
 // Observation is one report to the parent.
@@ -67,9 +65,6 @@ type Observation struct {
 type Options struct {
 	// Interval between reads of the child row. Zero means DefaultInterval.
 	Interval time.Duration
-	// Paused reports whether an operator has paused operations
-	// (registry.OperationsPaused in production). Nil means never paused.
-	Paused func() bool
 	// OnObserve is called with every observation worth relaying as progress.
 	// Nil is allowed (Follow then only waits).
 	OnObserve func(Observation)
@@ -120,8 +115,6 @@ func Follow(ctx context.Context, r Reader, opID string, opts Options) (*database
 				return row, nil
 			case row.Status == "queued":
 				observe(Observation{Row: row, Event: EventQueued})
-			case opts.Paused != nil && opts.Paused():
-				observe(Observation{Row: row, Event: EventPaused})
 			default: // running (or any other live status)
 				if sig := Signature(row); sig != lastSig {
 					lastSig = sig

@@ -471,17 +471,6 @@ func (r *Registry) SetScanStandDownStore(s standDownPersister) {
 	r.mu.Lock()
 	r.scanStandDownStore = s
 	r.mu.Unlock()
-	// The operator pause marker rides the same persister rather than adding a
-	// second wiring call. Two setters would mean two chances to forget one, and
-	// a pause whose marker is not persisted silently resumes at the next
-	// deploy — which is exactly the failure the persistence exists to prevent.
-	// Wire the operator-pause persister onto the same store. This setter does
-	// NOT read it: the marker is restored in Start(), because a setter that
-	// performs a database read as a side effect surprises every caller that
-	// only wanted to wire a dependency — every test constructing a server with
-	// a strict mock store started failing on an unexpected GetSetting, which is
-	// the design telling on itself.
-	SetPauseStore(s)
 }
 
 // SetDepsScheduler wires the dependency scheduler. Must be called BEFORE
@@ -681,18 +670,6 @@ func (r *Registry) Start(ctx context.Context) {
 	r.mu.Lock()
 	r.notifyStopped = false
 	r.mu.Unlock()
-	// Restore an operator pause BEFORE resume/dispatch, so a held system does
-	// not process a single item between boot and the marker being read.
-	r.mu.RLock()
-	pauseStore := r.scanStandDownStore
-	r.mu.RUnlock()
-	if restored, err := RestorePauseState(pauseStore); err != nil {
-		r.logger.Warn("could not read the operations pause marker; starting unpaused", "err", err)
-	} else if restored {
-		st := OperationsPauseState()
-		r.logger.Warn("OPERATIONS ARE PAUSED — item dispatch is held until a resume",
-			"reason", st.Reason, "by", st.By, "since", st.Since)
-	}
 	// Write every def registered so far to op_definitions_v2 (RegisterOp
 	// writes the later ones), before resume reads the store.
 	r.persistRegisteredDefs()
@@ -819,9 +796,6 @@ func ValidateOpDef(def OperationDef) error {
 			"an op that never reports must state how long it may run in silence", def.ID)
 	}
 	if err := validatePreview(def); err != nil {
-		return err
-	}
-	if err := validateStartPrecondition(def); err != nil {
 		return err
 	}
 	return validateFormerIDs(def)
@@ -1023,28 +997,14 @@ func (r *Registry) EnqueueOp(ctx context.Context, defID string, params any, opts
 		rawParams = json.RawMessage("{}")
 	}
 
-	// Apply options. Read first: the start precondition below judges the request
-	// by them, and the dedupe further down compares the request's actor with the
+	// Apply options. Read first: the dedupe further down compares the request's actor with the
 	// active run's (DedupeSameActorOnly).
 	eopts := &EnqueueOptions{}
 	for _, opt := range opts {
 		opt(eopts)
 	}
 
-	// The definition's own start precondition (OperationDef.StartPrecondition).
-	// Before the batch and merge branches as well as the insert, so a refused
-	// start leaves nothing behind whichever of them it would have taken. Every
-	// route that starts an operation arrives here, so a refusal made here is
-	// made by all of them.
-	if def.StartPrecondition != nil {
-		if err := def.StartPrecondition(ctx, *eopts); err != nil {
-			return "", err
-		}
-	}
-
-	// Under the tasks flip core runs the op: forwarded after the precondition,
-	// so a start HEAD's definition refuses (the diagnostics export with no
-	// account, AUTH-OFF-EXPORT) is refused on core too.
+	// Under the tasks flip core runs the op.
 	if fwd := r.onCore.Load(); fwd != nil {
 		return r.enqueueOnCore(ctx, *fwd, defID, params, opts)
 	}

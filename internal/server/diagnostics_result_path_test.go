@@ -59,3 +59,16 @@ func TestOperationResult_ExportPathNeedsSettingsManage(t *testing.T) {
 	require.Contains(t, get(mgr, exportOp), zipPath, "settings.manage may download it, so it reads the path")
 	require.Contains(t, get(f.admin, exportOp), zipPath)
 }
+
+// setOpsManagerPermissions rewrites the permissions of the role opsManagerToken
+// made, which is what an admin lowering a user's role does.
+func setOpsManagerPermissions(t *testing.T, f *repairsOpAccessFixture, perms ...auth.Permission) {
+	t.Helper()
+	store, ok := f.srv.storeForWiring().(*database.PebbleStore)
+	require.True(t, ok)
+	role, err := store.GetRoleByID("role-ops-manager")
+	require.NoError(t, err)
+	require.NotNil(t, role)
+	role.Permissions = perms
+	require.NoError(t, store.UpdateRole(role))
+}

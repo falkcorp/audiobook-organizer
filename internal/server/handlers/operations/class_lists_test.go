@@ -55,7 +55,7 @@ func classListFixture(t *testing.T, withRows bool) (*operations.Handler, *operat
 	if withRows {
 		st = storeWithRows{mock, rows}
 	}
-	h := operations.New(st, nil, nil, nil, nil, nil, nil, nil, nil)
+	h := operations.New(st, nil, nil, nil, nil)
 	return h, mock, rows, ids
 }
 
@@ -166,7 +166,7 @@ func TestGetOperationClassList_ResultWithoutASummaryIsNotFound(t *testing.T) {
 	rd := `{"classes":[{"key":"x","book_ids":["b1"]}]}`
 	mock.EXPECT().GetOperationV2("op-census").Return(&database.OperationV2Row{ID: "op-census", ResultData: &rd}, nil)
 	mock.EXPECT().GetOperationV2("op-running").Return(&database.OperationV2Row{ID: "op-running"}, nil)
-	h := operations.New(storeWithRows{mock, dbtest.NewMemOpRows()}, nil, nil, nil, nil, nil, nil, nil, nil)
+	h := operations.New(storeWithRows{mock, dbtest.NewMemOpRows()}, nil, nil, nil, nil)
 
 	assert.Equal(t, http.StatusNotFound, getClassList(t, h, "op-census", "x", "").Code)
 	assert.Equal(t, http.StatusNotFound, getClassList(t, h, "op-running", "x", "").Code)
@@ -192,7 +192,7 @@ func TestGetOperationClassList_FollowsTheRepairsReadGate(t *testing.T) {
 	row := &database.OperationV2Row{ID: "op-repairs", DefID: repairs.ApplyOpID, Params: `{"fixer_id":"fixer.invented-gone"}`, ResultData: &rd}
 	mock.EXPECT().GetOperationV2("op-repairs").Return(row, nil)
 	holds := func(_ *gin.Context, p auth.Permission) bool { return p == auth.PermLibraryView }
-	h := operations.New(storeWithRows{mock, rows}, nil, nil, nil, nil, nil, nil, nil, nil).
+	h := operations.New(storeWithRows{mock, rows}, nil, nil, nil, nil).
 		WithRepairsOpAccess(opaccess.NewRepairs(noFixers{}, opRowsByID{rows: map[string]*database.OperationV2Row{"op-repairs": row}}, holds))
 
 	w := getClassList(t, h, "op-repairs", "x", "")

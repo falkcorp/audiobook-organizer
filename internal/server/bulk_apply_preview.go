@@ -53,7 +53,7 @@ const bulkApplyPreviewOpID = "metadata.bulk-apply-preview"
 
 // What the retired POST and GET /metadata/bulk-apply-preview stubs name.
 const (
-	bulkApplyPreviewGone       = `POST /api/v1/operations/v2 {"def_id":"metadata.bulk-apply-preview","params":{...}} (or POST /api/v1/metadata/batch-apply-candidates / POST /api/v1/audiobooks/metadata/batch-apply-cached, which are dry runs unless the body sends dry_run:false)`
+	bulkApplyPreviewGone       = `POST /api/core/v1/tasks/definitions/books.metadata.bulk-apply-preview/runs {"mode":"preview","params":{...}} (or POST /api/v1/metadata/batch-apply-candidates / POST /api/v1/audiobooks/metadata/batch-apply-cached, which are dry runs unless the body sends dry_run:false)`
 	bulkApplyPreviewReportGone = "GET /api/v1/operations/:id/results (the per-book report; the finished operation's message carries the summary)"
 )
 
@@ -583,7 +583,7 @@ func (s *Server) enqueueBulkApplyPreview(c *gin.Context, p bulkApplyPreviewParam
 	c.JSON(http.StatusAccepted, gin.H{"data": gin.H{
 		"op_id":   opID,
 		"dry_run": true,
-		"note":    "dry run: nothing was applied. The per-book report is GET /api/v1/operations/:id/results; the summary is the finished operation's message (GET /api/v1/operations/v2/:id). Send dry_run:false to apply.",
+		"note":    "dry run: nothing was applied. The per-book report is GET /api/v1/operations/:id/results; the summary is the finished operation's message (GET /api/core/v1/tasks/runs/{id}). Send dry_run:false to apply.",
 	}})
 }
 

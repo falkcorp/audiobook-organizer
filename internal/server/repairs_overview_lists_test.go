@@ -2,7 +2,7 @@
 // guid: 8b4e2d71-5c93-4a60-b7f2-e19d3a6c0845
 
 // The operations overview lists as the server wires them, driven through the
-// real router: every GET route under /operations and /op-defs that lists
+// real router: every GET route under /operations that lists
 // operation rows, or reports something derived from them (a definition id), must
 // leave out a Repairs operation (repairs.plan, repairs.apply) the caller may not
 // read. The walk over the wired routes is the guard: a list route added without a
@@ -13,7 +13,6 @@ package server
 
 import (
 	"net/http"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -24,7 +23,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 )
 
-// overviewKind says how a GET route under /operations or /op-defs relates to
+// overviewKind says how a GET route under /operations relates to
 // operation rows.
 type overviewKind int
 
@@ -32,37 +31,27 @@ const (
 	// kindList lists operation rows, or reports what is derived from them. It
 	// needs a driver in overviewDrivers.
 	kindList overviewKind = iota
-	// kindStream is the event stream, covered by
-	// TestRepairsOpData_EventStreamLeavesOutWhatTheCallerMayNotRead.
-	kindStream
 	// kindByID reads one operation by id, covered by
 	// TestRepairsOpData_ReadRoutesNeedTheFixersPermissions (403 for a hidden run).
 	kindByID
-	// kindNoRows serves no operation row and nothing derived from one: the
-	// registered definitions, or a fixed-purpose report.
+	// kindNoRows serves no operation row and nothing derived from one: a
+	// fixed-purpose report.
 	kindNoRows
 	// kindRetired answers 410.
 	kindRetired
 )
 
-// overviewRoutes classifies every GET route under /operations and /op-defs.
+// overviewRoutes classifies every GET route under /operations.
 // TestOperationsOverviewRoutes_EveryWiredGETIsClassified fails on a wired route
 // missing here, so the author of a new one has to decide which it is.
 var overviewRoutes = map[string]overviewKind{
-	"/api/v1/operations/timeline":               kindList,
-	"/api/v1/operations/pause":                  kindList,
 	"/api/v1/operations/stale":                  kindList,
-	"/api/v1/operations/events":                 kindStream,
-	"/api/v1/operations/v2/:id":                 kindByID,
-	"/api/v1/operations/v2/:id/logs/download":   kindByID,
 	"/api/v1/operations/:id/result":             kindByID,
 	"/api/v1/operations/:id/results":            kindByID, // metadata-fetch candidates, not a Repairs result
 	"/api/v1/operations/:id/changes":            kindByID,
 	"/api/v1/operations/:id/undo/preflight":     kindByID,
 	"/api/v1/operations/:id/class-lists/:class": kindByID,
 	"/api/v1/operations/:id/activity":           kindByID, // handlers/activity: its own visibility tests
-	"/api/v1/op-defs":                           kindNoRows,
-	"/api/v1/op-defs/:id":                       kindNoRows,
 	"/api/v1/operations/audit-files":            kindNoRows,
 	"/api/v1/operations/reconcile/scan/latest":  kindNoRows,
 	"/api/v1/operations/active":                 kindRetired,
@@ -70,18 +59,13 @@ var overviewRoutes = map[string]overviewKind{
 }
 
 // overviewFixture is the access fixture plus one operation of each shape the
-// overview lists read: running v2 rows (the pause lists read these) and v1 rows
-// old enough to be stale.
+// overview lists read: v1 rows old enough to be stale.
 type overviewFixture struct {
 	*repairsOpAccessFixture
-	runningPlain  string // running library.scan
-	runningDefApp string // running repairs.apply of the default-permission fixer
-	runningScoped string // running repairs.plan of the settings.manage fixer
-	runningNoFix  string // running repairs.apply that states no fixer
-	staleRepairs  string // stale v1 repairs.apply row of the default-permission fixer
-	staleScoped   string // stale v1 repairs.plan row of the settings.manage fixer
-	staleNoFixer  string // stale v1 repairs.apply row that states no fixer
-	stalePlain    string // stale v1 library.scan row
+	staleRepairs string // stale v1 repairs.apply row of the default-permission fixer
+	staleScoped  string // stale v1 repairs.plan row of the settings.manage fixer
+	staleNoFixer string // stale v1 repairs.apply row that states no fixer
+	stalePlain   string // stale v1 library.scan row
 }
 
 // staleStore serves a fixed v1 operations listing: a v1 row cannot be backdated
@@ -99,28 +83,12 @@ func newOverviewFixture(t *testing.T) *overviewFixture {
 	base := newRepairsOpAccessFixture(t)
 	f := &overviewFixture{
 		repairsOpAccessFixture: base,
-		runningPlain:           "op-running-plain-scan",
-		runningDefApp:          "op-running-repairs-apply-default",
-		runningScoped:          "op-running-repairs-plan-scoped",
-		runningNoFix:           "op-running-repairs-apply-nofixer",
 		staleRepairs:           "op-stale-repairs-apply-default",
 		staleScoped:            "op-stale-repairs-plan-scoped",
 		staleNoFixer:           "op-stale-repairs-apply-nofixer",
 		stalePlain:             "op-stale-plain-scan",
 	}
-	store, ok := base.srv.storeForWiring().(*database.PebbleStore)
-	require.True(t, ok)
 	now := time.Now().UTC()
-	running := func(id, def, params string) {
-		require.NoError(t, store.InsertOperationV2(database.OperationV2Row{
-			ID: id, DefID: def, Plugin: "test", Status: "running", Params: params, QueuedAt: now,
-		}))
-	}
-	running(f.runningPlain, "library.scan", `{}`)
-	running(f.runningDefApp, repairs.ApplyOpID, `{"fixer_id":"`+base.defaultFixerID+`"}`)
-	running(f.runningScoped, repairs.PlanOpID, `{"fixer_id":"`+scopedFixerID+`"}`)
-	running(f.runningNoFix, repairs.ApplyOpID, `{}`)
-
 	long := now.Add(-3 * time.Hour)
 	stale := func(id, typ, result string) database.Operation {
 		op := database.Operation{ID: id, Type: typ, Status: "running", CreatedAt: long, StartedAt: &long}
@@ -158,34 +126,6 @@ type overviewDriver struct {
 }
 
 var overviewDrivers = map[string]overviewDriver{
-	"/api/v1/operations/timeline": {
-		path: "/api/v1/operations/timeline?since=24h&limit=200",
-		hidden: func(f *overviewFixture) []string {
-			return append(slices.Clone(f.allRepairsOps), f.runningDefApp, f.runningScoped, f.runningNoFix)
-		},
-		visible:    func(f *overviewFixture) []string { return []string{f.plainScan, f.runningPlain} },
-		editorSees: func(f *overviewFixture) []string { return []string{f.defaultApply, f.runningDefApp} },
-		editorHides: func(f *overviewFixture) []string {
-			return []string{f.scopedPlan, f.runningScoped, f.noFixerApply, f.runningNoFix}
-		},
-		adminSees: func(f *overviewFixture) []string {
-			return []string{f.defaultApply, f.scopedPlan, f.runningDefApp, f.runningScoped}
-		},
-		adminHides: func(f *overviewFixture) []string { return []string{f.noFixerApply, f.runningNoFix} },
-	},
-	// The pause lists name definition ids taken from running rows: the id
-	// repairs.apply alone says a fixer is running. The default-permission
-	// fixer's apply is running, so an editor finds repairs.apply, and the
-	// settings.manage fixer's plan is running, so only the admin finds
-	// repairs.plan.
-	"/api/v1/operations/pause": {
-		path:        "/api/v1/operations/pause",
-		hidden:      func(*overviewFixture) []string { return []string{repairs.PlanOpID, repairs.ApplyOpID} },
-		visible:     func(*overviewFixture) []string { return []string{"library.scan"} },
-		editorSees:  func(*overviewFixture) []string { return []string{repairs.ApplyOpID} },
-		editorHides: func(*overviewFixture) []string { return []string{repairs.PlanOpID} },
-		adminSees:   func(*overviewFixture) []string { return []string{repairs.ApplyOpID, repairs.PlanOpID} },
-	},
 	"/api/v1/operations/stale": {
 		path: "/api/v1/operations/stale?timeout_minutes=30",
 		hidden: func(f *overviewFixture) []string {
@@ -200,7 +140,7 @@ var overviewDrivers = map[string]overviewDriver{
 }
 
 // TestOperationsOverviewRoutes_EveryWiredGETIsClassified is the guard: it walks
-// the routes the server wired. A GET route under /operations or /op-defs that
+// the routes the server wired. A GET route under /operations that
 // overviewRoutes does not name fails (the new route's author must say whether it
 // lists operation rows), and a list route with no driver fails, so one cannot
 // ship without a test that seeds a hidden Repairs run and asserts it is absent.
@@ -211,14 +151,14 @@ func TestOperationsOverviewRoutes_EveryWiredGETIsClassified(t *testing.T) {
 		if r.Method != http.MethodGet {
 			continue
 		}
-		if !strings.HasPrefix(r.Path, "/api/v1/operations") && !strings.HasPrefix(r.Path, "/api/v1/op-defs") {
+		if !strings.HasPrefix(r.Path, "/api/v1/operations") {
 			continue
 		}
 		seen[r.Path] = true
 		kind, ok := overviewRoutes[r.Path]
 		require.True(t, ok, "GET %s is wired under the operations overview but overviewRoutes does not classify it. "+
 			"If it lists operation rows (or a count or definition id derived from them), add a kindList entry, a driver in "+
-			"overviewDrivers, and filter through opaccess.Reader.ReadableOps; otherwise classify it.", r.Path)
+			"overviewDrivers, and filter through opaccess.Reader; otherwise classify it.", r.Path)
 		if kind == kindList {
 			_, driven := overviewDrivers[r.Path]
 			require.True(t, driven, "GET %s is a list route with no driver in overviewDrivers", r.Path)

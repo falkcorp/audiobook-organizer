@@ -19,7 +19,7 @@ import (
 // The task routes' reach through the composed app's root handler under the
 // tasks flip (F5-18), which the switch commit turned on for good. Flip commit
 // 5 mounted core's task server (core/kernel/task_routes.go) and deleted
-// HEAD's run and task routes (internal/server routesDeletedAtTheTasksFlip),
+// HEAD's run and task routes,
 // so this is the per-route reach table the mount had to bring (route reach
 // audit 2026-11-28, R1-R4):
 //

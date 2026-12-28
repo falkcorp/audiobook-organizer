@@ -44,7 +44,7 @@ type authOffRefusal struct {
 	path   func(f *credGuardFixture) string
 	body   any
 	want   int    // the status HEAD's handler answers
-	msg    string // its message, which names the handler's own check (handlers/auth.go, handlers/apikeys.go, handlers/opsv3/runs.go)
+	msg    string // its message, which names the handler's own check (handlers/auth.go, handlers/apikeys.go)
 }
 
 func authOffRefusals() []authOffRefusal {
@@ -58,8 +58,6 @@ func authOffRefusals() []authOffRefusal {
 		{"GET /auth/api-keys", http.MethodGet, func(*credGuardFixture) string { return "/api/v1/auth/api-keys" }, nil, http.StatusUnauthorized, "authentication required"},
 		{"GET /auth/api-keys/:id", http.MethodGet, func(f *credGuardFixture) string { return "/api/v1/auth/api-keys/" + f.targetKeyID }, nil, http.StatusUnauthorized, "authentication required"},
 		{"DELETE /auth/api-keys/:id", http.MethodDelete, func(f *credGuardFixture) string { return "/api/v1/auth/api-keys/" + f.targetKeyID }, nil, http.StatusUnauthorized, "authentication required"},
-		{"POST /ops/runs/:id/approve", http.MethodPost, func(*credGuardFixture) string { return "/api/v3/ops/runs/01M7R2REACHORACLE0000000000/approve" },
-			map[string]any{"decision": "approve", "method": "password"}, http.StatusForbidden, "approving needs a signed-in session"},
 	}
 }
 

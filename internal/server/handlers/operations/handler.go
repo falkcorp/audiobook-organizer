@@ -1,28 +1,17 @@
 // file: internal/server/handlers/operations/handler.go
 // guid: 1b7fbd86-cdda-4921-b2d0-786f5cadb438
 
-// Package operations hosts the background-operation HTTP handlers extracted
-// from the server package: the long-running scan / organize / optimize /
-// transcode starters, generic operation status / cancel / listing / logs /
-// result / changes / revert, and maintenance chores (optimize DB, sweep
-// tombstones, audit file consistency, clear stale, set internal flag).
+// Package operations hosts the HTTP handlers for what a finished background
+// operation left behind: its result, its changes, its undo report and the
+// revert, plus the maintenance chores (optimize DB, sweep tombstones, audit
+// file consistency, clear stale, set internal flag). Starting, listing,
+// cancelling and pausing runs is core's (/api/core/v1/tasks/*).
 //
-// The task-scheduler endpoints (list/run/configure tasks) and the
-// maintenance-window endpoints (trigger/inspect/configure) used to live here
-// too; they moved to handlers.SchedulerHandler (TODO.md scheduler-config
-// item) so that retiring the v1 operations-record surface below does not read
-// as "delete task scheduling" — those routes are scheduler
-// configuration/control, not operation records. The getScheduler dependency
-// and Scheduler interface below are unused by any handler method as of that
-// move; left as-is (not touched here — see the PR that made this comment
-// change for why) since removing them would mean changing New's signature and
-// every call site, which is out of scope for a purely mechanical extraction.
-//
-// Dependencies that lived on the *Server receiver are reached through narrow
-// interfaces (OperationsStore, OperationsRegistry, Scheduler, ScanCanceler,
-// AIScanLister) and three injected funcs (collectStale, preflightUndo, revert)
-// that wrap server-private helpers, so package operations never imports package
-// server. preflightUndo wraps undo.PreflightUndoConflictsFromChanges and revert wraps
+// Dependencies that lived on the *Server receiver are reached through the
+// narrow OperationsStore and injected funcs (collectStale, repairPhantomLive,
+// preflightUndo, revert) that wrap server-private helpers, so package
+// operations never imports package server. preflightUndo wraps
+// undo.PreflightUndoConflictsFromChanges and revert wraps
 // audiobooks.NewRevertService(...).RevertOperation; both consume a full
 // database.Store opaquely, so the controller closes over s.Ops() rather than
 // the handler enumerating "methods used".
@@ -49,7 +38,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/opaccess"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 	"github.com/falkcorp/audiobook-organizer/internal/sweep"
@@ -61,26 +49,7 @@ import (
 
 // Handler hosts the operations-domain HTTP endpoints.
 type Handler struct {
-	store    OperationsStore
-	registry OperationsRegistry
-	// getScheduler resolves the scheduler lazily, at request time. The
-	// *Server.scheduler field is assigned in Start() — AFTER NewServer →
-	// setupRoutes → wireHandlers runs — so snapshotting it at wire time would
-	// always capture nil (the old s.listTasks/s.runTask methods read s.scheduler
-	// at call time, which this preserves). The provider closure performs the
-	// typed-nil guard so a nil *scheduler.TaskScheduler is never boxed into a
-	// non-nil interface (which would defeat the in-method nil checks).
-	//
-	// Unread since the six task/maintenance-window methods moved to
-	// handlers.SchedulerHandler (TODO.md scheduler-config item, 2026-08-22),
-	// and its reader resolveScheduler was deleted on 2026-10-09 (01-P3). The
-	// field stays because removing it means narrowing New's getScheduler param,
-	// which cascades to every operations.New call site (wire_handlers.go,
-	// handlers_integration_test.go). Drop getScheduler and Scheduler together
-	// when the v1-operations-record retirement touches New's signature anyway.
-	getScheduler func() Scheduler
-	pipeline     ScanCanceler
-	scanStore    AIScanLister
+	store OperationsStore
 
 	// collectStale wraps the server-private *Server.collectStaleOperations,
 	// which also stays in package server (called from server_lifecycle.go). The
@@ -118,14 +87,10 @@ type Handler struct {
 	// WithRepairsOpAccess.
 	repairsAccess *opaccess.Repairs
 
-	// revertGate holds the write-set of the operation being reverted, so the
-	// revert runs under the same exclusion the dispatcher gives the operation
-	// itself (see WithRevertWriteGate). Nil means a revert is not gated.
-	revertGate RevertWriteGate
-
 	// revertRunner runs a revert as a core task run under the tasks flip (see
-	// WithRevertRunner). When set it replaces revertGate and revert: the run
-	// declares its writes, so core's executor keeps writers off it.
+	// WithRevertRunner). When set it replaces revert for an operation with
+	// journal rows: the run declares its writes, so core's executor keeps
+	// writers off it.
 	revertRunner RevertRunner
 
 	// tombstoneGuard resolves, at request time, the guard that lets
@@ -177,45 +142,8 @@ func coreRunRefused(c *gin.Context, id string, err error) bool {
 	return true
 }
 
-// RevertWriteGate is the slice of the operations registry a revert needs to
-// run under the write-set gate. *opsregistry.Registry satisfies it.
-type RevertWriteGate interface {
-	// WriteSetOfDef is the write-set the operation definition declares (none
-	// for an unregistered def or one that declares no Writes).
-	WriteSetOfDef(defID string) []opsregistry.Resource
-	// HoldWriteSet claims writes for holderID until release is called, refusing
-	// with a *opsregistry.WriteSetConflict while a running operation or another
-	// hold declares an overlapping write.
-	HoldWriteSet(holderID, reason string, writes []opsregistry.Resource) (release func(), err error)
-}
-
-// WithRevertWriteGate installs the write-set gate a revert runs under. A revert
-// is an HTTP request, not a dispatched operation, so the dispatcher's write-set
-// gate (Gate 3b) never saw it: a revert of a series-denumber run could rewrite
-// books and series beside dedup.series-prune, a series merge or a rename, and
-// the dispatcher would start those beside it. With the gate installed, the
-// revert claims the write-set its operation's definition declares: it is refused
-// with 409 while a running operation (or another revert) declares an
-// overlapping write, and while it runs the dispatcher defers every operation
-// whose Writes overlap. An operation whose definition declares no Writes is not
-// gated, exactly as the dispatcher treats it.
-//
-// A setter rather than a New parameter, like WithRepairsOpAccess, because New
-// already has nine and a dozen call sites. Unlike that one, omitting it does not
-// refuse: reverts of every operation would stop in every test that builds the
-// handler by hand. The server's wiring is pinned by
-// TestWireHandlers_RevertWriteGateIsInstalled, which fails if the gate is
-// missing. The scan stand-down is deliberately not taken here: HTTP requests
-// coordinate with the scanner per book, not by standing the scan down
-// (registry/scan_standdown_hold.go).
-func (h *Handler) WithRevertWriteGate(g RevertWriteGate) *Handler {
-	h.revertGate = g
-	return h
-}
-
 // RevertRunner runs the revert of an operation as a core task run
-// (books.operations.revert) under the tasks flip, where HEAD's registry and
-// its write-set gate no longer run anything. The run declares the writes, so
+// (books.operations.revert). The run declares the writes, so
 // core's executor defers every writer while it runs and defers the run while
 // a writer runs.
 type RevertRunner interface {
@@ -258,40 +186,6 @@ const (
 func (h *Handler) WithRevertRunner(r RevertRunner) *Handler {
 	h.revertRunner = r
 	return h
-}
-
-// holdRevertWriteSet claims the write-set of operation id's definition for the
-// length of the revert. It answers false, having written the response, when the
-// revert must not run: 409 while another writer holds an overlapping write-set
-// (naming it), 500 when the gate cannot say. The returned release is never nil.
-func (h *Handler) holdRevertWriteSet(c *gin.Context, id string) (release func(), ok bool) {
-	noop := func() {}
-	if h.revertGate == nil {
-		return noop, true
-	}
-	row, err := h.store.GetOperationV2(id)
-	if err != nil {
-		httputil.InternalError(c, "failed to get operation", err)
-		return noop, false
-	}
-	if row == nil {
-		return noop, true
-	}
-	writes := h.revertGate.WriteSetOfDef(row.DefID)
-	if len(writes) == 0 {
-		return noop, true
-	}
-	release, err = h.revertGate.HoldWriteSet("revert:"+id, "the revert of operation "+id, writes)
-	if err != nil {
-		if conflict, ok := errors.AsType[*opsregistry.WriteSetConflict](err); ok {
-			httputil.RespondWithConflict(c, "this operation cannot be reverted right now: "+conflict.Error()+
-				", which it also writes. Try again when that finishes.")
-			return noop, false
-		}
-		httputil.InternalError(c, "failed to reserve the operation's write-set for the revert", err)
-		return noop, false
-	}
-	return release, true
 }
 
 // WithTombstoneSweepGuard installs the resolver for the guard the tombstone
@@ -372,15 +266,9 @@ type revertResponse struct {
 	*audiobooks.RevertResult
 }
 
-// New constructs an operations Handler from its dependencies. getScheduler is a
-// lazy provider (see the field doc) rather than a plain Scheduler value because
-// *Server.scheduler is populated after wire time.
+// New constructs an operations Handler from its dependencies.
 func New(
 	store OperationsStore,
-	registry OperationsRegistry,
-	getScheduler func() Scheduler,
-	pipeline ScanCanceler,
-	scanStore AIScanLister,
 	collectStale func(timeout time.Duration) ([]database.Operation, error),
 	repairPhantomLive func() (int, error),
 	preflightUndo func(changes []*database.OperationChange) (*undo.UndoConflictReport, error),
@@ -388,10 +276,6 @@ func New(
 ) *Handler {
 	return &Handler{
 		store:             store,
-		registry:          registry,
-		getScheduler:      getScheduler,
-		pipeline:          pipeline,
-		scanStore:         scanStore,
 		collectStale:      collectStale,
 		repairPhantomLive: repairPhantomLive,
 		preflightUndo:     preflightUndo,
@@ -1043,11 +927,6 @@ func (h *Handler) RevertOperation(c *gin.Context) {
 		h.revertAsRun(c, r, id, hidden)
 		return
 	}
-	release, ok := h.holdRevertWriteSet(c, id)
-	if !ok {
-		return
-	}
-	defer release()
 	result, err := h.revert(id, requestRevertActor(c))
 	// The report's merge warnings name users and what they were listening to;
 	// only a caller who may manage users reads them (the operation has already

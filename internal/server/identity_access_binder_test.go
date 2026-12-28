@@ -221,12 +221,12 @@ func requireABSRefusesAccessOnly(t *testing.T) {
 // The refusal of an Access-only request (a valid, allow-listed assertion and no
 // core principal) is an explicit check, not the storage claim: over a store
 // that would resolve alfred to an active books admin and admit every write,
-// /api/v1, /api/v3 and the ABS surface still answer 401, and books' store is
+// /api/v1 and the ABS surface still answer 401, and books' store is
 // never asked to resolve, link or create anyone. The check holding it is the
 // bridge's principal requirement (requireAuth).
 func TestIdentityAccessBinder_AccessOnlyIsRefusedByCheckNotByStorage(t *testing.T) {
 	fx := newAccessBinderFixtureWith(t, true)
-	for _, path := range []string{"/api/v1/auth/me", "/api/v3/ops/defs"} {
+	for _, path := range []string{"/api/v1/auth/me", "/api/v1/audiobooks"} {
 		rec := identityServe(fx.srv.router, binderRequest(path, binderAlfredJWT), nil, nil)
 		require.Equal(t, http.StatusUnauthorized, rec.Code, "%s: an Access-only request with no core principal: %s", path, rec.Body.String())
 	}

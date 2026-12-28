@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -27,7 +28,7 @@ func TestPreviewBehaviour_VersionGroupPrimaryRepair(t *testing.T) {
 		t.Run(tc.mode, func(t *testing.T) {
 			f := newVGRepairFixture(t)
 			f.seed(t)
-			raw, err := def.Preview.Resolve(json.RawMessage(`{"group_ids":["vg-double"]}`), tc.mode)
+			raw, err := previewtest.Resolve(def.Preview, json.RawMessage(`{"group_ids":["vg-double"]}`), tc.mode)
 			require.NoError(t, err)
 			params, err := parseVGPrimaryRepairParams(raw)
 			require.NoError(t, err)

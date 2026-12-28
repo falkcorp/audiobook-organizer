@@ -148,17 +148,6 @@ var v3ByName = func() map[V3]Props {
 // (zero Props), the same safe direction as Classify.
 func ClassifyV3(s V3) Props { return v3ByName[s] }
 
-// AllV3 returns the ten v3 states in table order. tools/cmd/opsgen emits
-// the web's RunState union from it; the database tests derive the reachable
-// set from Next instead (reachableV3States there).
-func AllV3() []V3 {
-	out := make([]V3, len(v3Table))
-	for i, e := range v3Table {
-		out[i] = e.state
-	}
-	return out
-}
-
 // StopTerminal is the state a stopping run reaches when its goroutine
 // returns: user -> canceled, timeout and watchdog -> timed_out, quiesce and
 // shutdown -> interrupted.

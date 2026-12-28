@@ -41,9 +41,8 @@ func (h *Handler) mayOrganize(c *gin.Context) bool {
 // requireFileMoveStart refuses (403, written) a start of defID that asks to
 // move files when the caller lacks library.organize, and reports whether the
 // start may go on. params is what the run will carry; the question of whether it
-// asks for a move is opaccess.FileMoveStartPermissions', the one rule the
-// generic start routes ask too, so a request through the metadata route and the
-// same request through POST /operations/v2 cannot be judged differently.
+// asks for a move is opaccess.FileMoveStartPermissions', the one rule every
+// start of these defs asks.
 func (h *Handler) requireFileMoveStart(c *gin.Context, defID string, params any) bool {
 	raw, err := json.Marshal(params)
 	if err != nil {

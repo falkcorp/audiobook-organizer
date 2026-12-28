@@ -78,7 +78,7 @@ func (r *Reader) mayHold(p auth.Permission) bool {
 	if r == nil || r.a == nil || r.a.holds == nil {
 		return false
 	}
-	return r.held(p)
+	return r.a.holds(r.c, p)
 }
 
 // ServedResult is the stored result of row as the result route may serve it to

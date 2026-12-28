@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -25,7 +26,6 @@ import (
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/scanlock"
 	metadatahandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/metadata"
-	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/opaccess"
 )
 
 // asCaller runs one batch-apply-candidates request as a caller holding exactly
@@ -245,14 +245,13 @@ func TestMergeBatchApplyQueuedParams_KeepsRenameDecisionsApart(t *testing.T) {
 	assert.False(t, *out.Rename)
 }
 
-// ── a generic start with no rename param, end to end ─────────────────────────
+// ── a stored rename decision, end to end ────────────────────────────────────
 
-// The generic routes stamp the caller's decision into the params of an apply
-// start that carries none (opaccess.StampApplyRename). These tests take params as
-// the stamp writes them for a caller without library.organize, decode them as the
-// op does, and follow them to where the file work is decided, with
-// auto_rename_on_apply ON: nothing may rename. The same params stamped for a
-// caller who may organize leave the setting to decide.
+// The metadata routes write the caller's decision into the params of an apply
+// start. These tests take params as the routes write them for a caller without
+// library.organize, decode them as the op does, and follow them to where the file
+// work is decided, with auto_rename_on_apply ON: nothing may rename. The same
+// params for a caller who may organize leave the setting to decide.
 
 func policyRenamesFor(t *testing.T) {
 	t.Helper()
@@ -273,7 +272,7 @@ func TestStampedCachedApplyStart_RunDoesNotRenameForACallerWhoMayNot(t *testing.
 		{"organizer", true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			stamped := opaccess.StampApplyRename(opaccess.BatchApplyCachedDefID, []byte(`{"book_ids":["b1"]}`), tc.mayOrganize)
+			stamped := fmt.Appendf(nil, `{"book_ids":["b1"],"rename":%t}`, tc.mayOrganize)
 			var params batchApplyOpParams
 			require.NoError(t, json.Unmarshal(stamped, &params))
 			require.NotNil(t, params.Rename, "the run carries the caller's decision")
@@ -311,8 +310,7 @@ func TestStampedQueuedApplyStart_RunDoesNotRenameForACallerWhoMayNot(t *testing.
 			{"organizer", true, true},
 		} {
 			t.Run(kind+"/"+tc.name, func(t *testing.T) {
-				stamped := opaccess.StampApplyRename(opaccess.ApplyWhenScannedDefID,
-					[]byte(`{"kind":"`+kind+`","book_id":"b1","operation_id":"op1"}`), tc.mayOrganize)
+				stamped := fmt.Appendf(nil, `{"kind":%q,"book_id":"b1","operation_id":"op1","rename":%t}`, kind, tc.mayOrganize)
 				var params applyWhenScannedParams
 				require.NoError(t, json.Unmarshal(stamped, &params))
 				require.NotNil(t, params.QueuedApply.Rename, "the run carries the caller's decision")
@@ -337,31 +335,4 @@ func TestStampedQueuedApplyStart_RunDoesNotRenameForACallerWhoMayNot(t *testing.
 			})
 		}
 	}
-}
-
-// The ops v3 start decides from the server's own Holds: with auth off every
-// permission is held, so an install without auth gets rename:true stamped (the
-// setting then decides, as before) and does not silently stop renaming; with
-// auth on, a caller holding only library.edit_metadata gets rename:false.
-func TestOpsV3AuthzHoldsDecidesTheStampedRename(t *testing.T) {
-	stampFor := func(ctx context.Context) bool {
-		holds := (&Server{}).opsV3Authz().Holds(ginOf(ctx), auth.PermLibraryOrganize)
-		stamped := opaccess.StampApplyRename(opaccess.BatchApplyCachedDefID, []byte(`{"book_ids":["b1"]}`), holds)
-		var p batchApplyOpParams
-		require.NoError(t, json.Unmarshal(stamped, &p))
-		require.NotNil(t, p.Rename)
-		return *p.Rename
-	}
-
-	orig := config.Snapshot()
-	t.Cleanup(func() { config.ReplaceForTest(orig) })
-
-	config.SetForTest(func(c *config.Config) { c.EnableAuth = false })
-	assert.True(t, stampFor(context.Background()), "auth off holds every permission")
-
-	config.SetForTest(func(c *config.Config) { c.EnableAuth = true })
-	editOnly := auth.WithPermissions(context.Background(), []auth.Permission{auth.PermLibraryEditMetadata})
-	assert.False(t, stampFor(editOnly), "an edit-only caller must not be stamped as allowed")
-	organizer := auth.WithPermissions(context.Background(), []auth.Permission{auth.PermLibraryEditMetadata, auth.PermLibraryOrganize})
-	assert.True(t, stampFor(organizer))
 }

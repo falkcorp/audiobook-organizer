@@ -6,9 +6,6 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"net/http"
-	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
@@ -65,20 +62,7 @@ func TestLibraryOrganizeOp_UnusableFolderPathRecordsAFailedRun(t *testing.T) {
 	// Registered after defer cleanup() so it runs first (LIFO): no pebble: closed panics.
 	defer func() { _ = server.opRegistry.Shutdown(context.Background()) }()
 
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/operations/v2",
-		strings.NewReader(`{"def_id":"library.organize","params":{"folder_path":"relative/x"}}`))
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	server.router.ServeHTTP(w, req)
-	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
-
-	var resp map[string]any
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	opID, ok := resp["id"].(string)
-	if !ok {
-		opID, ok = resp["op_id"].(string)
-	}
-	require.True(t, ok, "response should contain id or op_id, got: %v", resp)
+	opID := enqueueOpJSON(t, server, "library.organize", `{"folder_path":"relative/x"}`)
 	testutil.WaitForOp(t, env.Store, opID, 15*time.Second)
 
 	row, err := env.Store.GetOperationV2(opID)

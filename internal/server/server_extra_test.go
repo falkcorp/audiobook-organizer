@@ -230,42 +230,6 @@ func TestImportPathEndpoints(t *testing.T) {
 	require.Equal(t, http.StatusNoContent, w.Code)
 }
 
-func TestOperationEndpointsErrors(t *testing.T) {
-	server, cleanup := setupTestServer(t)
-	defer cleanup()
-
-	// opRegistry is always initialized in NewServer — scan/organize return 202 Accepted.
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/operations/v2",
-		strings.NewReader(`{"def_id":"library.scan","params":{}}`))
-	w := httptest.NewRecorder()
-	server.router.ServeHTTP(w, req)
-	require.Equal(t, http.StatusAccepted, w.Code)
-
-	req = httptest.NewRequest(http.MethodPost, "/api/v1/operations/v2",
-		strings.NewReader(`{"def_id":"library.organize","params":{}}`))
-	w = httptest.NewRecorder()
-	server.router.ServeHTTP(w, req)
-	require.Equal(t, http.StatusAccepted, w.Code)
-
-	// /operations/active returns 410 Gone since UOS-14
-	req = httptest.NewRequest(http.MethodGet, "/api/v1/operations/active", nil)
-	w = httptest.NewRecorder()
-	server.router.ServeHTTP(w, req)
-	require.Equal(t, http.StatusGone, w.Code)
-
-	// Cancel now goes through the v2 route. TASK-115: registry.Cancel
-	// distinguishes "nothing to cancel" (returns registry.ErrOpNotFound)
-	// from "cancelled" (returns nil), and CancelOperationV2 translates the
-	// former into 404. This route now answers 404 — not the old 204 — for
-	// an id it has never heard of; the legacy DELETE /operations/:id route
-	// (out of scope, being retired separately) still force-updates and
-	// answers 204 regardless, since it tolerates any Cancel error.
-	req = httptest.NewRequest(http.MethodDelete, "/api/v1/operations/v2/bad-id", nil)
-	w = httptest.NewRecorder()
-	server.router.ServeHTTP(w, req)
-	require.Equal(t, http.StatusNotFound, w.Code)
-}
-
 func TestImportFileErrors(t *testing.T) {
 	server, cleanup := setupTestServer(t)
 	defer cleanup()
@@ -292,26 +256,6 @@ func TestImportFileErrors(t *testing.T) {
 	w = httptest.NewRecorder()
 	server.router.ServeHTTP(w, req)
 	require.Equal(t, http.StatusBadRequest, w.Code)
-}
-
-func TestSystemLogsEndpoints(t *testing.T) {
-	server, cleanup := setupTestServer(t)
-	defer cleanup()
-
-	folder := "/tmp"
-	op, err := database.GetGlobalStore().CreateOperation("log-op", "scan", &folder)
-	require.NoError(t, err)
-	require.NoError(t, database.GetGlobalStore().AddOperationLog(op.ID, "info", "hello", nil))
-
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/system/logs?level=info", nil)
-	w := httptest.NewRecorder()
-	server.router.ServeHTTP(w, req)
-	require.Equal(t, http.StatusOK, w.Code)
-
-	req = httptest.NewRequest(http.MethodGet, "/api/v1/system/logs?operation_id=log-op", nil)
-	w = httptest.NewRecorder()
-	server.router.ServeHTTP(w, req)
-	require.Equal(t, http.StatusOK, w.Code)
 }
 
 func TestAIEndpoints(t *testing.T) {

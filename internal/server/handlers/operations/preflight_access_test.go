@@ -66,7 +66,7 @@ func TestUndoPreflightHandler_OpStoreErrorIs500(t *testing.T) {
 			{ID: "c1", OperationID: tc.rowOp, ChangeType: undo.ChangeTypeBookFileMove},
 		}, nil)
 		built := false
-		h := operations.New(store, nil, nil, nil, nil, nil, nil,
+		h := operations.New(store, nil, nil,
 			func([]*database.OperationChange) (*undo.UndoConflictReport, error) {
 				built = true
 				return &undo.UndoConflictReport{}, nil

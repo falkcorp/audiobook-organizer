@@ -5,9 +5,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -19,7 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestOrganizeService_ViaHTTP(t *testing.T) {
+func TestLibraryOrganizeOp_OrganizesTheLibrary(t *testing.T) {
 	env, cleanup := testutil.SetupIntegration(t)
 	defer cleanup()
 
@@ -51,7 +48,7 @@ func TestOrganizeService_ViaHTTP(t *testing.T) {
 	require.NoError(t, bookFile.SetMeasuredDuration(3600))
 	require.NoError(t, env.Store.CreateBookFile(bookFile))
 
-	// Trigger organize via HTTP. NewServer constructs the registry but
+	// Start organize. NewServer constructs the registry but
 	// doesn't Start its worker pool (Container.Start does that during
 	// Server.Start, which we don't call here). Start it explicitly so
 	// the enqueued op actually runs.
@@ -61,21 +58,7 @@ func TestOrganizeService_ViaHTTP(t *testing.T) {
 		// registered after defer cleanup() → runs first (LIFO) to avoid pebble: closed panics.
 		defer func() { _ = server.opRegistry.Shutdown(context.Background()) }()
 	}
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/operations/v2",
-		strings.NewReader(`{"def_id":"library.organize","params":{}}`))
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	server.router.ServeHTTP(w, req)
-	assert.Equal(t, http.StatusAccepted, w.Code)
-
-	// Wait for operation
-	var resp map[string]any
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	opID, ok := resp["id"].(string)
-	if !ok {
-		opID, ok = resp["op_id"].(string)
-	}
-	require.True(t, ok, "response should contain id or op_id, got: %v", resp)
+	opID := enqueueOpJSON(t, server, "library.organize", `{}`)
 	testutil.WaitForOp(t, env.Store, opID, 15*time.Second)
 
 	// Verify book was organized — now creates a new version record

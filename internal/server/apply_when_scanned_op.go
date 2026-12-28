@@ -47,7 +47,7 @@ const applyWhenScannedOpID = "metadata.apply-when-scanned"
 
 // organizeWhenScannedOpID is the same op for a single-book organize, as its
 // own def so it carries the organize route's permission. An op def's
-// Permissions are static, and POST /operations/v2 lets any caller holding
+// Permissions are static, and a generic start lets any caller holding
 // them enqueue the def with ANY params: were organize a kind of
 // metadata.apply-when-scanned, a caller with library.edit_metadata but not
 // library.organize could organize books through it. Each def refuses the

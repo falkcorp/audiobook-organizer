@@ -6,12 +6,8 @@ package server
 import (
 	"context"
 	"slices"
-	"strings"
-	"time"
 
 	"github.com/gin-gonic/gin"
-
-	coreauth "github.com/falkcorp/mediacore/auth"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
@@ -106,126 +102,6 @@ func (s *Server) permHoldsHead() repairshandler.PermissionCheck {
 	}
 }
 
-// permHoldsLive is permHolds for a request that outlives its permission check:
-// an event stream, which stays open for hours. It answers permHolds' question
-// (the permissions the request was authenticated with, which for an API key are
-// already narrowed to the key's scopes) and then asks the account's current
-// roles, so a caller whose role was lowered, or whose account was disabled or
-// removed after the stream opened, stops holding what it lost. It can only
-// narrow: a permission granted after the stream opened is not held until the
-// caller reconnects. Auth disabled and a first run hold everything, as
-// permHolds does.
-func (s *Server) permHoldsLive() repairshandler.PermissionCheck {
-	connected := s.permHolds()
-	authOn := config.Snapshot().EnableAuth
-	store := s.storeForWiring()
-	return func(c *gin.Context, p auth.Permission) bool {
-		// Under core identity (F4-08 B7) the recheck is core's: the principal is
-		// re-resolved (Identity.Refresh), so a disabled, removed or demoted
-		// account stops holding what it lost, as HEAD's recheck below did
-		// against books' store, which is no longer the account record.
-		if held, bridged := authbridge.HeldLive(c.Request.Context(), string(p)); bridged {
-			return held
-		}
-		if !authOn {
-			return connected(c, p)
-		}
-		// The account count is read only for a request with no user on it (a
-		// first run): an authenticated request has users by definition, and the
-		// count walks the whole user keyspace.
-		u, ok := auth.UserFromContext(c.Request.Context())
-		if !ok || u == nil {
-			return connected(c, p)
-		}
-		if !auth.Can(c.Request.Context(), p) {
-			return false
-		}
-		fresh, err := store.GetUserByID(u.ID)
-		if err != nil || fresh == nil {
-			return false
-		}
-		if status := strings.ToLower(strings.TrimSpace(fresh.Status)); status != "" && status != "active" {
-			return false
-		}
-		return slices.Contains(servermiddleware.EffectivePermissionsFor(store, fresh), p)
-	}
-}
-
-// liveRecheckTTL is the shortest time between two live questions an open event
-// stream puts to the store about its caller (opaccess.Repairs.WithLiveRecheck).
-// It is also how long a role lowered after a stream opened keeps being served,
-// and a disabled account or revoked key keeps its stream open.
-const liveRecheckTTL = 5 * time.Second
-
-// sessionStillStands reports whether the credential a request came in on still
-// stands, for a stream that outlives it: its account exists and is active, the
-// API key it came in on (if any) is not revoked, inactive or expired, and the
-// session (if any) is not revoked or expired. It fails closed, a store failure
-// included: the stream ends and the client reconnects, which re-authenticates
-// it. Auth disabled, and a first run with no accounts yet, stand.
-func (s *Server) sessionStillStands() func(c *gin.Context) bool {
-	// Under core identity (F4-08 B10b2) the question goes to core: the
-	// principal stage 12 bound is re-resolved (Identity.Refresh), which fails
-	// when its user is disabled or removed, its session or key is gone or
-	// expired, its credential epoch moved, or an extension's token ended, and
-	// answers for the auth-disabled principal too, so books' EnableAuth is not
-	// read. Books' store is no longer the account record there, so HEAD's reads
-	// below would answer about rows M3 deletes. It fails closed: no principal
-	// is not a first run (HEAD's no-accounts bypass reads books' user count),
-	// it is a request core did not authenticate. Identity is the wiring's
-	// (WithIdentity), never the request's.
-	if id := s.identity; id != nil {
-		return func(c *gin.Context) bool {
-			p, ok := coreauth.PrincipalFrom(c.Request.Context())
-			if !ok || p == nil || id.Refresh == nil {
-				return false
-			}
-			np, err := id.Refresh(c.Request.Context(), p)
-			return err == nil && np != nil
-		}
-	}
-	if !config.Snapshot().EnableAuth {
-		return func(*gin.Context) bool { return true }
-	}
-	store := s.storeForWiring()
-	return func(c *gin.Context) bool {
-		u, ok := auth.UserFromContext(c.Request.Context())
-		if !ok || u == nil {
-			n, err := store.CountUsers()
-			return err == nil && n == 0
-		}
-		fresh, err := store.GetUserByID(u.ID)
-		if err != nil || fresh == nil {
-			return false
-		}
-		if status := strings.ToLower(strings.TrimSpace(fresh.Status)); status != "" && status != "active" {
-			return false
-		}
-		if key, ok := servermiddleware.CurrentAPIKey(c); ok {
-			k, err := store.GetAPIKey(key.ID)
-			if err != nil || k == nil || k.Status == "revoked" || k.Status == "inactive" {
-				return false
-			}
-			if _, _, refused := servermiddleware.APIKeyExpiryRefusal(k, time.Now()); refused {
-				return false
-			}
-		}
-		if sess, ok := servermiddleware.CurrentSession(c); ok {
-			freshSess, err := store.GetSession(sess.ID)
-			if err != nil || freshSess == nil || freshSess.Revoked || time.Now().After(freshSess.ExpiresAt) {
-				return false
-			}
-			// An open stream outlives the request that authenticated it, so a
-			// password change or reset after it opened must end it too: the
-			// session's stamp against the user's epoch, both freshly read.
-			if !freshSess.CredentialsCurrent(fresh) {
-				return false
-			}
-		}
-		return true
-	}
-}
-
 // repairsOpAccess is the check the generic operations routes apply to a
 // Repairs operation's data (result, logs, change journal, listings): the
 // caller must hold the op's fixer's permissions, as the Repairs routes require
@@ -236,10 +112,7 @@ func (s *Server) sessionStillStands() func(c *gin.Context) bool {
 // route family cannot be left on a stale or differently built check.
 func (s *Server) repairsOpAccess() *opaccess.Repairs {
 	s.repairsOpAccessOnce.Do(func() {
-		s.repairsOpAccessCheck = s.newRepairsOpAccess(s.permHolds()).
-			WithLiveHolds(s.permHoldsLive()).
-			WithLiveSession(s.sessionStillStands()).
-			WithLiveRecheck(liveRecheckTTL, nil)
+		s.repairsOpAccessCheck = s.newRepairsOpAccess(s.permHolds())
 	})
 	return s.repairsOpAccessCheck
 }
