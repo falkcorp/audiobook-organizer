@@ -218,47 +218,41 @@ func (s *Server) libraryAIParseNative(deps t7Deps, sched func(tasks.Kind) *tasks
 	})
 }
 
-// RegisterLibraryAIParseOp registers the "library.ai-parse" v2 OperationDef and
-// wires the scanner's enqueue hook to it.
+// RegisterLibraryAIParseOp registers HEAD's "library.ai-parse" def and wires
+// the scanner's enqueue hook to it. Only the HEAD-mode test fixtures call it;
+// production wires the hook in wireOpRegistry.
 //
-// Registration and wiring live together on purpose. The hook is a package-level
-// variable in internal/scanner, so if it were set anywhere else a future edit
-// could unregister the op and leave the hook pointing at an EnqueueOp call that
-// fails for every scan -- which the scan would absorb by parsing inline, i.e.
-// silently reverting to the blocking behaviour this op exists to remove.
+// Gated on reg being the server's OWN registry, because writing a process
+// global from a registration function is otherwise a trap: op_params_decode_test.go
+// and friends register every op against a zero-value &Server{} and a throwaway
+// registry, and an ungated assignment would leave the live hook pointing at a
+// dead test registry for the rest of the package's test binary.
 func (s *Server) RegisterLibraryAIParseOp(reg *opsregistry.Registry) error {
 	if err := reg.RegisterOp(s.libraryAIParseDef()); err != nil {
 		return err
 	}
-
-	// Wire the scanner hook now that the op is registered and enqueueable.
-	//
-	// Registration and wiring live together on purpose. The hook is a
-	// package-level variable in internal/scanner, so if it were set anywhere
-	// else a future edit could unregister the op and leave the hook pointing at
-	// an EnqueueOp call that fails for every scan -- which the scan absorbs by
-	// parsing inline, i.e. silently reverting to the blocking behaviour this op
-	// exists to remove.
-	//
-	// Gated on this being the server's OWN registry, because writing a process
-	// global from a registration function is otherwise a trap: op_params_decode_test.go
-	// and friends register every op against a zero-value &Server{} and a throwaway
-	// registry, and an ungated assignment would leave the live hook pointing at a
-	// dead test registry for the rest of the package's test binary.
-	//
-	// The skip is logged rather than silent. A future change to how server.go
-	// hands registrars their registry would stop the wiring, and the only symptom
-	// would be scans quietly going back to blocking on the LLM -- a regression
-	// with no error anywhere. This line is what makes that visible.
 	if s.opRegistry == nil || s.opRegistry != reg {
 		logger.WarnCtx(context.Background(), "library.ai-parse registered without wiring the scanner enqueue hook (not the server's own registry); scans will parse AI candidates inline")
 		return nil
 	}
-	// The enqueue context is deliberately NOT the scan's ctx. Enqueuing is a
-	// short database write, but the scan's context is canceled the moment the
-	// scan is canceled -- and a canceled scan is exactly when the last folder's
-	// candidates would be lost. Detaching keeps the queued work alive past the
-	// scan that nominated it.
+	wireAIParseQueue(reg)
+	return nil
+}
+
+// wireAIParseQueue makes scans queue their AI filename parsing as
+// library.ai-parse runs instead of parsing inside the scan. Unwired, nothing
+// errors: every scan holds its key through a sequence of LLM round trips. That
+// is what production did from the tasks flip, which stopped calling the
+// registrar that used to be the only place to wire this, until wireOpRegistry
+// called it directly.
+//
+// The enqueue context is deliberately NOT the scan's ctx. Enqueuing is a
+// short database write, but the scan's context is canceled the moment the
+// scan is canceled -- and a canceled scan is exactly when the last folder's
+// candidates would be lost. Detaching keeps the queued work alive past the
+// scan that nominated it. It also makes the start the module's own (the books
+// system actor), not a child of the scan's run.
+func wireAIParseQueue(reg *opsregistry.Registry) {
 	scanner.SetEnqueueAIParse(func(_ context.Context, books []scanner.AIParseCandidate) error {
 		enqCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
@@ -273,7 +267,6 @@ func (s *Server) RegisterLibraryAIParseOp(reg *opsregistry.Registry) error {
 			"op_id", opID, "books", len(books))
 		return nil
 	})
-	return nil
 }
 
 func libraryAiParseOpRunSummary(parsed, discarded int) string {

@@ -49,6 +49,7 @@ func repairsPermServer(t *testing.T, enableAuth, withUsers bool) (srv *Server, e
 // with no rows.
 func repairsLaneServer(t *testing.T, enableAuth, withUsers bool) (srv *Server, editorToken, adminToken string) {
 	t.Helper()
+	restoreEnqueueHook(t) // a server on core wires the scanner's process global
 	return repairsPermServerWith(t, enableAuth, withUsers,
 		WithTasksOnCore(func(context.Context, string, json.RawMessage, opsregistry.EnqueueOptions) (string, error) {
 			return "", errors.New("repairs permission test: nothing forwards")

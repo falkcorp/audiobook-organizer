@@ -582,6 +582,7 @@ func (s *Server) wireOpRegistry() {
 		if err := s.opRegistry.SetTasksOnCore(s.tasksOnCore); err != nil {
 			panic(fmt.Sprintf("server: forward HEAD enqueues to core: %v", err))
 		}
+		wireAIParseQueue(s.opRegistry)
 	}
 	if s.activityService != nil {
 		s.opRegistry.SetActivityRecorder(s.activityService)
