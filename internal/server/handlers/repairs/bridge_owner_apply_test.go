@@ -4,7 +4,6 @@
 package repairs
 
 import (
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -17,7 +16,6 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/cfaccess"
-	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 )
 
@@ -52,12 +50,12 @@ func TestOwnerApply_CoreAdminIsAFurtherRefusalUnderCoreIdentity(t *testing.T) {
 		scopes []rbac.Permission
 		want   int
 	}{
-		{"legacy: a core principal without core:admin changes nothing", false, nil, http.StatusAccepted},
-		{"core identity: the principal holds core:admin", true, []rbac.Permission{rbac.CoreAdmin, edit}, http.StatusAccepted},
+		{"legacy: a core principal without core:admin changes nothing", false, nil, http.StatusConflict},
+		{"core identity: the principal holds core:admin", true, []rbac.Permission{rbac.CoreAdmin, edit}, http.StatusConflict},
 		{"core identity: the role holds but the principal lacks core:admin", true, []rbac.Permission{edit}, http.StatusForbidden},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			inner, enq, _ := ownerSetup(t, caller)
+			inner, core := ownerSetup(t, caller)
 			var id *authbridge.Identity
 			if tc.bound {
 				id = bridgeIdentity(t, string(auth.PermLibraryEditMetadata))
@@ -70,12 +68,12 @@ func TestOwnerApply_CoreAdminIsAFurtherRefusalUnderCoreIdentity(t *testing.T) {
 			})
 			outer.Any("/*any", gin.WrapH(inner))
 			w := ownerPost(outer, ownerPath, body, browserHdrs)
-			require.Equal(t, tc.want, w.Code, w.Body.String())
-			if tc.want == http.StatusAccepted {
-				require.Len(t, enq.calls, 1)
-			} else {
-				require.Empty(t, enq.calls, "a refused owner apply enqueues nothing")
+			if tc.want == http.StatusConflict {
+				requireOwnerAdmitted(t, w, core)
+				return
 			}
+			require.Equal(t, tc.want, w.Code, w.Body.String())
+			requireNothingRan(t, core)
 		})
 	}
 }
@@ -96,7 +94,7 @@ func TestOwnerApply_CoreIdentityProofIsThePrincipals(t *testing.T) {
 		ownerMail string
 		want      int
 	}{
-		{"the Access owner", cfaccess.CoreMethod, coreauth.AssuranceOwner, testOwnerEmail, http.StatusAccepted},
+		{"the Access owner", cfaccess.CoreMethod, coreauth.AssuranceOwner, testOwnerEmail, http.StatusConflict},
 		{"an Access user who is not the owner", cfaccess.CoreMethod, 0, testOwnerEmail, http.StatusForbidden},
 		{"a session whatever its assurance", coreauth.MethodSession, coreauth.AssuranceOwner, testOwnerEmail, http.StatusForbidden},
 		{"a password session, no assurance", coreauth.MethodSession, 0, testOwnerEmail, http.StatusForbidden},
@@ -105,14 +103,14 @@ func TestOwnerApply_CoreIdentityProofIsThePrincipals(t *testing.T) {
 	} {
 		// The legacy context claims HEAD's whole proof in one run, and the method
 		// the bridge would map a core principal to in the other: neither may
-		// change the decision or the method the op records.
+		// change the decision.
 		for _, legacy := range []auth.Method{auth.MethodCFAccess, auth.MethodSession} {
 			t.Run(tc.name+"/legacy "+string(legacy), func(t *testing.T) {
 				caller := ownerCaller{method: legacy, user: ownerUser}
 				if legacy == auth.MethodCFAccess {
 					caller.accessEmail = testOwnerEmail
 				}
-				inner, enq, grants := ownerSetupWithEmail(t, caller, tc.ownerMail)
+				inner, core := ownerSetupWithEmail(t, caller, tc.ownerMail)
 				id := bridgeIdentity(t, string(auth.PermLibraryEditMetadata))
 				outer := gin.New()
 				outer.Use(func(c *gin.Context) {
@@ -121,23 +119,12 @@ func TestOwnerApply_CoreIdentityProofIsThePrincipals(t *testing.T) {
 				})
 				outer.Any("/*any", gin.WrapH(inner))
 				w := ownerPost(outer, ownerPath, body, browserHdrs)
-				require.Equal(t, tc.want, w.Code, w.Body.String())
-				if tc.want != http.StatusAccepted {
-					require.Empty(t, enq.calls, "a refused owner apply enqueues nothing")
+				if tc.want == http.StatusConflict {
+					requireOwnerAdmitted(t, w, core)
 					return
 				}
-				require.Len(t, enq.calls, 1)
-				// The grant and the op record HEAD's method name and the configured
-				// owner e-mail, and the apply's own redemption accepts them once.
-				require.Equal(t, string(auth.MethodCFAccess), enq.calls[0].actorMethod)
-				require.True(t, enq.calls[0].ownerApply)
-				var p repairs.ApplyParams
-				require.NoError(t, json.Unmarshal(enq.calls[0].params, &p))
-				who := repairs.OwnerRedeemer{ActorUserID: enq.calls[0].actor,
-					IsOwner: func(e string) bool { return auth.IsOwnerEmail(e, testOwnerEmail) }}
-				a := repairs.ResolveOwnerApproval(grants, p, who)
-				require.Empty(t, a.Refused)
-				require.Equal(t, string(auth.MethodCFAccess), a.AuthMethod)
+				require.Equal(t, tc.want, w.Code, w.Body.String())
+				requireNothingRan(t, core)
 			})
 		}
 	}
@@ -159,7 +146,7 @@ func TestOwnerStatus_CoreIdentityAgreesWithApply(t *testing.T) {
 		{"a session", coreauth.MethodSession, 0, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			inner, _, _ := ownerSetup(t, caller)
+			inner, _ := ownerSetup(t, caller)
 			id := bridgeIdentity(t, string(auth.PermLibraryEditMetadata))
 			outer := gin.New()
 			outer.Use(func(c *gin.Context) {

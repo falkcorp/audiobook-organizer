@@ -107,7 +107,7 @@ func (a opActorIdentity) options() []opsregistry.EnqueueOption {
 	}
 	opts := []opsregistry.EnqueueOption{opsregistry.WithActor(a.userID)}
 	if a.authMethod != "" {
-		opts = append(opts, opsregistry.WithActorAuthMethod(a.authMethod))
+		opts = append(opts, headops.WithActorAuthMethod(a.authMethod))
 	}
 	if a.permissions != nil {
 		opts = append(opts, headops.WithActorPermissions(a.permissions))

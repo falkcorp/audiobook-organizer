@@ -340,7 +340,7 @@ func TestFolderBooksOwner_AHardHoldWithdrawsTheOwnerRow(t *testing.T) {
 			require.Zero(t, res.OwnerApplicable)
 			out := f.fbOwnerApply(t, "op-plan", "op-owner", []string{row.RowID})
 			require.Zero(t, out.Applied)
-			require.Equal(t, repairs.OutcomeOwnerRefused, fbOutcome(out, row.RowID).Outcome)
+			require.Equal(t, repairrun.OutcomeOwnerRefused, fbOutcome(out, row.RowID).Outcome)
 			require.True(t, f.live(t, "fb"))
 		})
 	}
@@ -500,7 +500,7 @@ func TestFolderBooksOwner_SingleShelfRowWithAHardHoldIsNotOffered(t *testing.T) 
 	require.Zero(t, res.OwnerApplicable)
 	out := f.fbOwnerApply(t, "op-plan", "op-owner", []string{row.RowID})
 	require.Zero(t, out.Applied)
-	require.Equal(t, repairs.OutcomeOwnerRefused, fbOutcome(out, row.RowID).Outcome)
+	require.Equal(t, repairrun.OutcomeOwnerRefused, fbOutcome(out, row.RowID).Outcome)
 	require.True(t, f.live(t, "fb"))
 }
 

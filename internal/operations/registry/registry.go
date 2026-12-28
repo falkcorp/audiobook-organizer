@@ -1210,7 +1210,6 @@ func (r *Registry) EnqueueOp(ctx context.Context, defID string, params any, opts
 		ActorUserID:      actorUserID,
 		ActorAuthMethod:  eopts.ActorAuthMethod,
 		ActorPermissions: eopts.ActorPermissions,
-		OwnerApply:       eopts.OwnerApply,
 		TraceID:          traceID,
 		SpanID:           spanID,
 		ParentSpanID:     parentSpanID,

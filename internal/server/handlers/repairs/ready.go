@@ -21,7 +21,7 @@ func planReady(plan, apply *OpRef) bool {
 }
 
 // readyCache remembers, per fixer, the verdict for one pair of runs. Finished
-// runs never change, and under core a plan's summary costs a read of all its
+// runs never change, and a plan's summary costs a read of all its
 // rows, which a 60-second badge poll must not repeat.
 type readyCache struct {
 	mu   sync.Mutex
@@ -36,7 +36,7 @@ type readyVerdict struct {
 // CountReady is how many fixers GET /repairs marks Ready. It checks no
 // permission: only the owner's queue summary calls it.
 func (h *Handler) CountReady(ctx context.Context) (int, error) {
-	if h.ops == nil || h.fixers == nil {
+	if h.settings == nil || h.fixers == nil {
 		return 0, nil
 	}
 	n := 0
@@ -73,13 +73,8 @@ func (h *Handler) fixerReady(ctx context.Context, id string) bool {
 	if ok && was.plan == now.plan && was.last == now.last && was.apply == now.apply {
 		return was.ready
 	}
-	ref := func(key string) *OpRef {
-		if h.core != nil {
-			return h.coreRef(ctx, id, key)
-		}
-		return h.headRef(key, func(string) string { return "" })
-	}
-	// Under core the completed-plan pointer moves when the newest plan is read
+	ref := func(key string) *OpRef { return h.coreRef(ctx, id, key) }
+	// The completed-plan pointer moves when the newest plan is read
 	// (coreRef), so read that first, as ListFixers does.
 	last := ref(repairs.LastPlanKey(id))
 	plan := ref(repairs.LastCompletedPlanKey(id))
@@ -102,7 +97,7 @@ func (h *Handler) fixerReady(ctx context.Context, id string) bool {
 
 // pointer is the run id a last-run setting names, or "".
 func (h *Handler) pointer(key string) string {
-	st, err := h.ops.GetSetting(key)
+	st, err := h.settings.GetSetting(key)
 	if err != nil || st == nil {
 		return ""
 	}

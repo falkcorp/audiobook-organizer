@@ -11,19 +11,19 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 // Ready on the list and CountReady for the summary are the same answer, and an
 // apply takes the fixer off both until a newer trial completes.
 func TestReady_ListAndCountAgree(t *testing.T) {
-	r, _, ops := setup(t)
+	r, core, settings := setup(t)
 	const id = "version-group-primary-repair"
 	reg := repairs.NewRegistry()
 	require.NoError(t, reg.Register(stubFixer{id: id, group: repairs.GroupVersions, rank: 1}))
 	require.NoError(t, reg.Register(stubFixer{id: "other", group: repairs.GroupDuplicates, rank: 1}))
-	h := New(reg, &fakeEnqueuer{}, ops)
+	h := New(reg, core, settings)
 
 	check := func(want bool, why string) {
 		t.Helper()
@@ -43,18 +43,16 @@ func TestReady_ListAndCountAgree(t *testing.T) {
 		require.Equal(t, n, c, why)
 	}
 
-	check(false, "no completed trial is recorded")
-	ops.settings[repairs.LastCompletedPlanKey(id)] = "op-plan"
 	check(true, "a completed trial with rows to apply")
 
-	planned := ops.rows["op-plan"].QueuedAt
-	ops.rows["op-apply"] = &database.OperationV2Row{ID: "op-apply", DefID: repairs.ApplyOpID, Status: "completed", QueuedAt: planned.Add(time.Minute)}
-	ops.settings[repairs.LastApplyKey(id)] = "op-apply"
+	planned := core.runs["op-plan"].Created
+	core.runs["op-apply"] = tasks.RunView{ID: "op-apply", Kind: coreKind(id), Mode: tasks.ModeLive,
+		State: tasks.StateSucceeded, Created: planned.Add(time.Minute), PlanRef: "op-plan"}
+	settings.settings[repairs.LastApplyKey(id)] = "op-apply"
 	check(false, "applied from")
 
-	ops.addPlan(t, "op-plan-2", id, planned.Add(2*time.Minute), planRows(8))
-	ops.settings[repairs.LastPlanKey(id)] = "op-plan-2"
-	ops.settings[repairs.LastCompletedPlanKey(id)] = "op-plan-2"
+	core.addPlanAs(t, "op-plan-2", id, planned.Add(2*time.Minute), planRows(8))
+	settings.settings[repairs.LastPlanKey(id)] = "op-plan-2"
 	check(true, "a newer trial found more")
 }
 

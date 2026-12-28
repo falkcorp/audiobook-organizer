@@ -9,23 +9,7 @@
 // source: wire.go
 
 /**
- * PlanParams are the params of repairs.plan.
- */
-export interface PlanParams {
-  fixer_id: string;
-  params?: unknown;
-  /**
-   * AfterApplyOpID names the repairs.apply run that started this plan to
-   * refresh the trial its writes made stale. It changes nothing about the
-   * plan; it makes the params unique to that apply so the registry's
-   * byte-identical dedupe cannot hand the apply a plan that began before its
-   * writes (and so still lists the rows it just applied).
-   */
-  after_apply_op_id?: string;
-}
-/**
- * PlanResult is the result of repairs.plan: its summary is the stored op result
- * and every row (uncapped) is stored beside it.
+ * PlanResult is a fixer's plan: its summary and every row (uncapped).
  */
 export interface PlanResult {
   fixer_id: string;
@@ -52,14 +36,6 @@ export interface PlanResult {
    * (Row.OwnerApplicable); the owner_applicable filter pages them.
    */
   owner_applicable?: number /* int */;
-  /**
-   * RowStore names where the plan's rows are stored: PlanRowStoreV2 means
-   * beside the operation (SavePlan), one key per row under PlanRowPrefix. A
-   * stored plan without it is the older shape (every row inside the
-   * operation's result), and one marked "op_rows.v1" kept its rows without
-   * the prefix; both are refused with ErrPlanLegacyFormat: run the plan again.
-   */
-  row_store?: string;
 }
 /**
  * RowsPage is one page of a stored plan.
@@ -365,7 +341,7 @@ export interface RowHoldAction {
   op_id: string;
   /**
    * Params are the operation's parameters, as its params JSON object, sent
-   * to the op as is (the same shape as PlanParams.Params).
+   * to the op as is.
    */
   params?: unknown;
   /**

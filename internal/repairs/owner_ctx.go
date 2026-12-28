@@ -5,16 +5,24 @@ package repairs
 
 import "context"
 
-// The owner-apply marker: applyOne puts it on the ctx it hands a fixer's
-// Replan and Apply, for the one row the owner's click named. A fixer that
-// writes a row it lists as skipped (a row held back from a plain apply that
-// the owner may apply himself) writes it only when OwnerApplyFor names that
-// row AND its own re-plan still marks the row owner-applicable. A plain
-// apply, a retry and a bulk selection never carry the marker, so a fixer
-// that checks it fails closed.
+// OWNER APPLY (owner decision 2026-10-06). Some rows a fixer lists as
+// manual-only are ones the owner may apply himself, by clicking Apply on the
+// row after reading its preview (Row.OwnerApplyReason). The fixer marks such a
+// row at plan time (Row.OwnerApplicable); the row stays skipped, so no bulk
+// selection, scheduled run or plain apply ever writes it. A folder-books row on
+// which every hold is one the owner may resolve is the live case (owner
+// decisions 2026-11-03 and 2026-11-04).
 //
-// (Removed in 0e7e60346 with its last reader, the fragment fixer's owner
-// rows; the folder-books fixer is its reader again.)
+// No task kind can start such an apply yet, so the route refuses it
+// (handlers/repairs OwnerApply). One that does must bind the run to the owner's
+// own click: a verified Cloudflare Access sign-in as owner_email, for one row of
+// one plan, used once, and never carried by params a caller can write, a retry
+// or a resume (owner decision 2026-10-07 and its review).
+//
+// The marker on ctx is the fixer's half: a fixer that writes such a row writes
+// it only when OwnerApplyFor names that row AND its own re-plan still marks the
+// row owner-applicable. A plain apply never carries the marker, so a fixer that
+// checks it fails closed.
 
 type ownerApplyKey struct{}
 
