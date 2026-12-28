@@ -38,27 +38,6 @@ type previewTwoFamilies struct {
 	DryRun bool `json:"dry_run"`
 }
 
-type previewStringApply struct {
-	Apply string `json:"apply"`
-}
-
-type previewEmbedded struct {
-	previewDryRunParams
-	Other string `json:"other"`
-}
-
-type previewUntagged struct {
-	DryRun bool
-}
-
-type previewCaseVariant struct {
-	Apply bool `json:"APPLY"`
-}
-
-type previewNoModeKey struct {
-	Limit int `json:"limit"`
-}
-
 type previewOneOf struct {
 	Apply    bool     `json:"apply"`
 	Rollback bool     `json:"rollback"`

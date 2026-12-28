@@ -17,10 +17,6 @@ type previewDryRunParams struct {
 	Limit       int   `json:"limit"`
 }
 
-type previewSnakeOnly struct {
-	DryRun *bool `json:"dry_run,omitempty"`
-}
-
 type previewApplyParams struct {
 	Apply bool `json:"apply"`
 }

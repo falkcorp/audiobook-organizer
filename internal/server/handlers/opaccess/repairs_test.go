@@ -9,7 +9,6 @@ import (
 	"net/http/httptest"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -438,12 +437,6 @@ func TestReader_MayReadFixer(t *testing.T) {
 	require.True(t, r.MayReadFixer(repairs.ApplyOpID, "plain"))
 	require.False(t, r.MayReadFixer(repairs.PlanOpID, "gone"))
 }
-
-// fakeClock is a clock a test moves by hand.
-type fakeClock struct{ t time.Time }
-
-func (f *fakeClock) now() time.Time          { return f.t }
-func (f *fakeClock) advance(d time.Duration) { f.t = f.t.Add(d) }
 
 // TestReader_ReadableLegacyOps: a row of the retired v1 table states no params,
 // so a Repairs row's fixer comes from its stored result alone.

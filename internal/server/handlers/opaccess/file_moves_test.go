@@ -114,8 +114,6 @@ func TestFileMoveStartPermissions_UnstatedApplyRenameIsARequest(t *testing.T) {
 	}
 }
 
-func ptr[T any](v T) *T { return &v }
-
 // A security review's probes, as stored params. Each holds two keys that differ
 // only in case: encoding/json reads the later one as sent, and the other one
 // once a map has sorted the object (the registry's checkpoint merge on a

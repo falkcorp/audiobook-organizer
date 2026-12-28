@@ -12,8 +12,6 @@ import (
 
 	"github.com/falkcorp/mediacore/tasks"
 
-	"github.com/falkcorp/audiobook-organizer/internal/auth"
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 )
 
@@ -26,15 +24,6 @@ import (
 // scan.trigger but not library.organize, the role the permission review found
 // able to reorganize books on disk. Not parallel: the fixture swaps the
 // process-wide config.
-
-func seriesNormalizeSession(t *testing.T, f *credGuardFixture, name string, perms ...auth.Permission) string {
-	t.Helper()
-	role, err := f.store.CreateRole(&database.Role{ID: "synthetic-" + name, Name: "synthetic-" + name, Permissions: perms})
-	require.NoError(t, err)
-	u, err := f.store.CreateUser("synthetic-"+name, name+"@example.test", "bcrypt", "x", []string{role.ID}, "active")
-	require.NoError(t, err)
-	return f.sessionFor(t, u.ID)
-}
 
 // A run enqueued with no principal (the scheduler's series_normalize task, the
 // maintenance window) is not asked for any permission: the check is in the
