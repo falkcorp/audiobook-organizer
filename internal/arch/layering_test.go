@@ -272,6 +272,8 @@ var layerOf = map[string]int{
 	"internal/maintenance/jobs":                4, // family: jobs
 	"internal/maintenance/resources":           3, // computed: max of imports=3 (pkg/ops), floored at 3; the method-to-resource table both native-kind families read
 	"internal/books/bookpage":                  3, // computed: max of imports=2, floored at 3
+	"internal/books/taskstart":                 0, // computed: imports no module package
+	"internal/books/taskstart/taskstarttest":   0, // computed: imports no module package; the recording task client for start tests
 	"internal/books/runrecords":                3, // per-run results over the books store
 	"internal/books/runrecords/runrecordstest": 3, // in-memory core run for result tests (imports runrecords=3)
 	"internal/books/sidecutover":               0, // 18i's level-5 cutover step (books composition, never imported by domain code)

@@ -13,6 +13,7 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	dedupplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/dedup"
 	metafetchplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/metafetch"
 )
@@ -76,21 +77,18 @@ func TestASINBackfillOnCore_StartsTheHeldFollowOnAndReadsQueued(t *testing.T) {
 func TestASINBackfillOnCore_NoClientRefuses(t *testing.T) {
 	a := asinBackfillOnCore{client: func() tasks.Client { return nil }}
 	_, err := a.start(context.Background(), []string{"b1"})
-	require.ErrorIs(t, err, errNoTaskClientForASIN)
+	require.ErrorIs(t, err, taskstart.ErrNoClient)
 	_, err = a.waiting()
-	require.ErrorIs(t, err, errNoTaskClientForASIN)
+	require.ErrorIs(t, err, taskstart.ErrNoClient)
 }
 
 // A dedup.signals save's re-band starts one live books.dedup.rescore run with
 // the plugin's params (HEAD enqueued dedup.rescore through its registry).
-func TestStartLiveOnCore_DedupRescore(t *testing.T) {
+func TestDedupRescoreStart_ParamsCarryNoModeKey(t *testing.T) {
 	c := &asinClient{}
 	params := dedupplugin.RescoreRunParams("dedup.signals changed", "fp-1")
-	id, err := startLiveOnCore(context.Background(), func() tasks.Client { return c }, dedupplugin.RescoreKind, params)
+	id, err := taskstart.New(func() tasks.Client { return c }).Start(t.Context(), taskstart.Request{Kind: dedupplugin.RescoreKind, Params: params})
 	require.NoError(t, err)
 	require.Equal(t, "run-1", id)
-	require.Equal(t, dedupplugin.RescoreKind, c.kind)
-	require.Equal(t, tasks.ModeRequestLive, c.req.Mode)
-	require.Equal(t, tasks.TriggerManual, c.req.Trigger)
 	require.JSONEq(t, string(params), string(c.req.Params))
 }
