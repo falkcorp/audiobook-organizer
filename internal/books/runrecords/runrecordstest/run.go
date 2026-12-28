@@ -30,6 +30,7 @@ type Run struct {
 
 	mu   sync.Mutex
 	rows map[tasks.RunID][]tasks.Row
+	runs map[tasks.RunID]tasks.RunView
 }
 
 // New is a run with id over ctx.
@@ -55,6 +56,16 @@ func (r *Run) put(id tasks.RunID, row tasks.Row) {
 		return
 	}
 	r.rows[id] = append(rows, row)
+}
+
+// SeedRun files v as a run the client answers Get for.
+func (r *Run) SeedRun(v tasks.RunView) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.runs == nil {
+		r.runs = map[tasks.RunID]tasks.RunView{}
+	}
+	r.runs[v.ID] = v
 }
 
 // RC is the run's context handle.
@@ -94,11 +105,21 @@ func (r *Run) Results(id string) []database.OperationResult {
 	return out
 }
 
-// Client is the tasks client a run's body reads rows through: only
-// RunRecords.Rows and Row answer.
+// Client is the tasks client a run's body reads through: only Get (of the runs
+// SeedRun filed) and RunRecords' Rows and Row answer.
 type Client struct {
 	tasks.Client
 	r *Run
+}
+
+// Get is the view SeedRun filed for id.
+func (c Client) Get(_ context.Context, id tasks.RunID) (tasks.RunView, error) {
+	c.r.mu.Lock()
+	defer c.r.mu.Unlock()
+	if v, ok := c.r.runs[id]; ok {
+		return v, nil
+	}
+	return tasks.RunView{}, tasks.ErrRunNotFound
 }
 
 // Rows streams run id's rows.

@@ -199,3 +199,28 @@ func TestGetOperationClassList_FollowsTheRepairsReadGate(t *testing.T) {
 	assert.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
 	assert.NotContains(t, w.Body.String(), "b1")
 }
+
+// A run on core has no operation row: its summary comes from the run's result
+// and its lists from the run's own rows, for a caller who may view the run.
+func TestGetOperationClassList_PagesACoreRun(t *testing.T) {
+	h, store := newTestHandler(t)
+	rows := dbtest.NewMemOpRows()
+	sum, err := database.SaveClassLists(rows, "run-1", map[string][]string{"filled": {"book-a", "book-b", "book-c"}})
+	require.NoError(t, err)
+	result, err := json.Marshal(map[string]any{"class_lists": sum})
+	require.NoError(t, err)
+	h.WithCoreRuns(fakeCoreRuns{
+		results: map[string]json.RawMessage{"run-1": result},
+		refused: map[string]bool{"run-2": true},
+		rows:    rows,
+	})
+	for _, id := range []string{"run-1", "run-2", "run-none"} {
+		store.EXPECT().GetOperationV2(id).Return(nil, nil)
+	}
+
+	page := decodeClassListPage(t, getClassList(t, h, "run-1", "filled", "offset=1&limit=2"))
+	assert.Equal(t, 3, page.Total)
+	assert.Equal(t, []string{"book-b", "book-c"}, page.IDs)
+	assert.Equal(t, http.StatusForbidden, getClassList(t, h, "run-2", "filled", "").Code)
+	assert.Equal(t, http.StatusNotFound, getClassList(t, h, "run-none", "filled", "").Code)
+}

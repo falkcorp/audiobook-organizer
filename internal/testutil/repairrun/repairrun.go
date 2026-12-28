@@ -58,6 +58,8 @@ type Deps struct {
 	Enqueue func(tasks.Kind, any) (tasks.RunRef, error)
 	// Log is the run's logger, where a fixer's Reporter.Log goes; nil drops it.
 	Log *slog.Logger
+	// Client answers for the other runs a fixer asks about (KindDeps.Client).
+	Client func() tasks.Client
 }
 
 // fencedCtx is a run's context that asks beat each time it is asked whether
@@ -86,7 +88,7 @@ func kind(f repairs.Fixer, d Deps, rows repairs.PlannedRows) (*spec, tasks.Kind,
 		bind = func(ctx context.Context) context.Context { return ctx }
 	}
 	def := repairs.Kinds([]repairs.Fixer{f}, repairs.KindDeps{
-		Guard: d.Guard, Tags: d.Tags, Series: d.Series, PlanRows: rows, BindStores: bind, Concurrency: d.Concurrency,
+		Guard: d.Guard, Tags: d.Tags, Series: d.Series, PlanRows: rows, Client: d.Client, BindStores: bind, Concurrency: d.Concurrency,
 		NewWriter: func(context.Context, tasks.RunID, repairs.Fixer) (*repairs.Writer, error) { return d.Writer, nil },
 		Scopes: func(a auth.Permission) ([]rbac.Permission, bool) {
 			return []rbac.Permission{rbac.Permission("test:" + string(a))}, true

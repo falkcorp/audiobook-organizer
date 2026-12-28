@@ -6,6 +6,7 @@ package jobs_test
 import (
 	"context"
 	"encoding/json"
+	"github.com/falkcorp/mediacore/tasks"
 	"testing"
 	"time"
 
@@ -162,6 +163,35 @@ func TestRevertMetadataFetchJob_ResolvesV2FetchOperations(t *testing.T) {
 	}
 }
 
+// A fetch started since jobs moved to core has a run and no operation row.
+func TestRevertMetadataFetchJob_ResolvesCoreFetchRuns(t *testing.T) {
+	started := time.Now().Add(-time.Hour)
+	for kind, want := range map[tasks.Kind]string{
+		"books.library.bulk-metadata-fetch": "", "books.retired.maintenance.bulk-fetch-metadata": "",
+		"books.library.scan": "not a bulk metadata fetch",
+	} {
+		t.Run(string(kind), func(t *testing.T) {
+			store, updated := revertStore(t, nil, nil)
+			ctx := context.Background()
+			run := runrecordstest.New(ctx, "run-revert")
+			run.Seed("run-fetch", database.OperationResult{BookID: "book-1", Status: "updated"})
+			run.SeedRun(tasks.RunView{ID: "run-fetch", Kind: kind, Created: started, Started: started})
+			j, err := maintenance.Get("revert-metadata-fetch")
+			require.NoError(t, err)
+
+			err = j.Run(maintenance.WithRawParams(run.Ctx(ctx), json.RawMessage(`{"fetch_op_ids":["run-fetch"]}`)), store, &noopReporter{}, false)
+			if want != "" {
+				require.ErrorContains(t, err, want)
+				assert.Nil(t, *updated)
+				return
+			}
+			require.NoError(t, err)
+			require.NotNil(t, *updated)
+			assert.Equal(t, "Original Title", (*updated).Title)
+		})
+	}
+}
+
 // The guard that stops a revert being aimed at an unrelated operation. Its v1
 // form (op.Type != "bulk_metadata_fetch") is load-bearing, so the v2 arm must
 // carry an equivalent or the fix would have widened what a revert can touch.
@@ -187,6 +217,6 @@ func TestRevertMetadataFetchJob_UnknownOperationIsAnError(t *testing.T) {
 
 	err := runRevertWithIDs(t, store, "does-not-exist")
 	require.Error(t, err, "an unresolvable id must not be silently skipped")
-	assert.Contains(t, err.Error(), "not found in either operations keyspace")
+	assert.Contains(t, err.Error(), "not found among the runs")
 	assert.Nil(t, *updated)
 }

@@ -63,6 +63,11 @@ type OpRowStore interface {
 	// (There is no scan of the rows themselves: a reader pages through the
 	// index and reads the rows it needs with GetOpRows.)
 	ScanOpRowIndex(opID string, fn func(rowID string, index []byte) error) error
+	OpRowReader
+}
+
+// OpRowReader is the keyed read of an operation's rows.
+type OpRowReader interface {
 	// GetOpRows returns the Data of each id in rowIDs, aligned with it; the
 	// entry of an id that has no row is nil. The slices are the caller's.
 	GetOpRows(opID string, rowIDs []string) ([][]byte, error)

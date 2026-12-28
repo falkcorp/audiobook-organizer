@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/falkcorp/mediacore/tasks"
 	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
@@ -257,6 +258,45 @@ func TestRetiredApply_TailFinishNamesTheRetireOpsUserNotTheFinishers(t *testing.
 	require.Equal(t, decisions.SourceHuman, hist[0].Source)
 	require.Equal(t, "user-alfred", hist[0].ActorUserID)
 	require.Equal(t, "plan-cut", hist[0].PlanOpID)
+}
+
+// The retire of an apply run core holds names that run's user and plan: such a
+// run has no operation row.
+func TestRetiredApply_TailFinishReadsACoreRunsUserAndPlan(t *testing.T) {
+	rf := newRetiredFixture(t)
+	rf.enableApply()
+	rf.seedApplyLibrary()
+	res := rf.planAll()
+	orig := rf.f.retireWriterFor
+	rf.f.retireWriterFor = func(ctx context.Context, w *repairs.Writer) (retireWriter, error) {
+		inner, err := orig(ctx, w)
+		return cutAfterRetireRows{inner}, err
+	}
+	shell := rf.ids["would-retire"]
+	rf.applyRowsAs(rf.f, res, []string{shell}, "run-cut", "plan-cut", "user-alfred")
+	rf.f.retireWriterFor = orig
+	rf.client = applyRunClient{runs: map[tasks.RunID]tasks.RunView{"run-cut": {PlanRef: "plan-cut", Actor: tasks.Actor{UserID: "user-alfred"}}}}
+	out := rf.applyRowsAs(rf.f, rf.planAll(), []string{shell}, "run-fresh", "plan-fresh", "user-selina")
+	require.Equal(t, 1, out.Applied, "%v %+v", out.ByOutcome, out.Rows)
+
+	hist := rf.retiredHistory("would-retire")
+	require.Len(t, hist, 1)
+	require.Equal(t, decisions.SourceHuman, hist[0].Source)
+	require.Equal(t, "user-alfred", hist[0].ActorUserID)
+	require.Equal(t, "plan-cut", hist[0].PlanOpID)
+}
+
+// applyRunClient answers Get for the runs it holds.
+type applyRunClient struct {
+	tasks.Client
+	runs map[tasks.RunID]tasks.RunView
+}
+
+func (c applyRunClient) Get(_ context.Context, id tasks.RunID) (tasks.RunView, error) {
+	if v, ok := c.runs[id]; ok {
+		return v, nil
+	}
+	return tasks.RunView{}, tasks.ErrRunNotFound
 }
 
 // When the retire op's row is gone (a discarded op) its record is automatic

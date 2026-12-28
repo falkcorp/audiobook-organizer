@@ -38,6 +38,8 @@ func (s *Server) repairsCoreLane() repairshandler.CoreLane {
 	return coreRepairsLane{client: s.taskClient, rows: s.taskRows}
 }
 
+var errNoRunRecords = errors.New("server: the module's task client cannot read a run's rows")
+
 var errNoPlanApprover = errors.New("server: the module's task client cannot approve a plan")
 
 func (l coreRepairsLane) Start(ctx context.Context, kind tasks.Kind, req tasks.StartRequest) (tasks.RunRef, error) {
@@ -123,6 +125,29 @@ func (r coreOpRuns) VisibleKind(ctx context.Context, id string) (string, error) 
 		return "", err
 	}
 	return string(v.Kind), nil
+}
+
+// Rows reads the run's rows by id, as the caller.
+func (r coreOpRuns) Rows(ctx context.Context, id string, rowIDs []string) ([][]byte, error) {
+	v, err := r.get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	records, ok := r.lane.client().(tasks.RunRecords)
+	if !ok {
+		return nil, errNoRunRecords
+	}
+	out := make([][]byte, len(rowIDs))
+	for i, rowID := range rowIDs {
+		row, found, err := records.Row(ctx, v.ID, rowID)
+		if err != nil {
+			return nil, err
+		}
+		if found {
+			out[i] = row.State
+		}
+	}
+	return out, nil
 }
 
 // Result is the run's stored result and the HEAD definition it is served

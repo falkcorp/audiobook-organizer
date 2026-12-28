@@ -293,6 +293,7 @@ func listsFixture(t *testing.T) taskListInputs {
 			Guard:    store,
 			Stores:   store,
 			PlanRows: listsPlanRows{},
+			Client:   func() tasks.Client { return nil },
 			BindStores: func(ctx context.Context) context.Context {
 				return repairs.WithStores[maintenance.FixerStores](ctx, listsFixerStores{})
 			},

@@ -6,6 +6,7 @@ package repairs
 import (
 	"context"
 	"fmt"
+	"github.com/falkcorp/mediacore/tasks"
 	"sync/atomic"
 	"time"
 
@@ -105,9 +106,10 @@ type Writer struct {
 	// waits; zero means defaultLockRenewEvery. Tests shorten it.
 	lockRenewEvery time.Duration
 
-	// provenance is the run's plan op and actor (writer_provenance.go); set by
-	// the run.
+	// provenance is the run's plan op and actor (writer_provenance.go), runs
+	// what ProvenanceOf reads another run through; both set by the run.
 	provenance atomic.Pointer[ApplyProvenance]
+	runs       func() tasks.Client
 
 	writes    atomic.Int64
 	journaled atomic.Int64

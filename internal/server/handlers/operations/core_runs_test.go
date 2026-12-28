@@ -17,6 +17,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/opaccess"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/operations"
 	operationsmocks "github.com/falkcorp/audiobook-organizer/internal/server/handlers/operations/mocks"
@@ -29,6 +30,14 @@ type fakeCoreRuns struct {
 	results map[string]json.RawMessage
 	refused map[string]bool
 	defs    map[string]string // run id -> HEAD def id; "" when absent
+	rows    database.OpRowReader
+}
+
+func (f fakeCoreRuns) Rows(ctx context.Context, id string, rowIDs []string) ([][]byte, error) {
+	if err := f.Visible(ctx, id); err != nil {
+		return nil, err
+	}
+	return f.rows.GetOpRows(id, rowIDs)
 }
 
 func (f fakeCoreRuns) Visible(_ context.Context, id string) error {

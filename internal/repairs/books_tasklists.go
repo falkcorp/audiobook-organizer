@@ -76,6 +76,8 @@ type BooksTaskInputs struct {
 	UserState UserStateStore
 	// PlanRows reads the planned rows of an apply run's plan (the kernel's).
 	PlanRows PlannedRows
+	// Client is the module's task client (KindDeps.Client).
+	Client func() tasks.Client
 	// BindStores puts the fixer stores on a context (KindDeps.BindStores).
 	BindStores func(ctx context.Context) context.Context
 	// Scopes resolves a HEAD permission atom to its native scopes.
@@ -97,7 +99,7 @@ func BooksTaskLists(in BooksTaskInputs) ([]tasks.Definition, error) {
 		set  bool
 	}{
 		{"Fixers", len(in.Fixers) > 0}, {"Guard", in.Guard != nil}, {"Stores", in.Stores != nil},
-		{"PlanRows", in.PlanRows != nil}, {"BindStores", in.BindStores != nil},
+		{"PlanRows", in.PlanRows != nil}, {"Client", in.Client != nil}, {"BindStores", in.BindStores != nil},
 		{"Scopes", in.Scopes != nil}, {"StandDownKey", in.StandDownKey != ""},
 	} {
 		if !c.set {
@@ -114,6 +116,7 @@ func BooksTaskLists(in BooksTaskInputs) ([]tasks.Definition, error) {
 		Series:       in.Series,
 		NewWriter:    newBooksWriter(in),
 		PlanRows:     in.PlanRows,
+		Client:       in.Client,
 		BindStores:   in.BindStores,
 		Scopes:       in.Scopes,
 		StandDownKey: in.StandDownKey,

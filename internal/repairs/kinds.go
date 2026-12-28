@@ -91,6 +91,9 @@ type KindDeps struct {
 	NewWriter func(ctx context.Context, run tasks.RunID, f Fixer) (*Writer, error)
 	// PlanRows reads the planned rows of an apply run's plan (PlannedRows).
 	PlanRows PlannedRows
+	// Client reads another apply run's view, for Writer.ProvenanceOf. Without it
+	// that call reports the run as not found.
+	Client func() tasks.Client
 	// BindStores puts the fixer stores (WithStores) on a context. The fixers
 	// read their stores from the context, never from what they captured
 	// (conversion rule 3), so this is what hands them the shell's. Required:
@@ -814,6 +817,7 @@ func (k *repairKind) newRunState(rc *tasks.RC) (*runState, error) {
 			prov.PlanOpID = plan
 		}
 		w.setProvenance(prov)
+		w.runs = k.deps.Client
 		if SkipsScanStandDown(f) {
 			w.restrictToNothing()
 		} else if k.deps.StandDownKey == "" {

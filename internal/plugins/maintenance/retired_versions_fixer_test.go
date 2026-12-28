@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/mediacore/tasks"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -34,6 +35,8 @@ type retiredFixture struct {
 	// ctx is the context every plan and apply of the fixture runs under; nil
 	// is context.Background(). shellOnly sets it.
 	ctx context.Context
+	// client is the tasks client an apply reads other runs through.
+	client tasks.Client
 }
 
 // cx is the fixture's context.
