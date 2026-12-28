@@ -55,19 +55,6 @@ func (p *Bar) Start(message string) {
 	_ = p.r.UpdateProgress(0, p.total, p.format(0, message))
 }
 
-// Step advances the cursor by one and reports (cur, total). Use this when
-// you're iterating through the N units of work in order.
-func (p *Bar) Step(message string) {
-	if p == nil || p.r == nil {
-		return
-	}
-	p.cur++
-	if p.cur > p.n+1 {
-		p.cur = p.n + 1
-	}
-	_ = p.r.UpdateProgress(p.cur, p.total, p.format(p.cur, message))
-}
-
 // StepN jumps directly to the i-th unit of N. Useful when callbacks come
 // with their own (processed, total) pair from a deeper loop (e.g. Pebble
 // bulk operations). i is 1-based; passing i == 0 reports the Start frame.
@@ -103,12 +90,6 @@ func (p *Bar) Done(message string) {
 	p.cur = p.total
 	_ = p.r.UpdateProgress(p.total, p.total, p.format(p.total, message))
 }
-
-// N returns the original unit count (excluding start/finalize/done).
-func (p *Bar) N() int { return p.n }
-
-// Total returns the wire total (N + 2).
-func (p *Bar) Total() int { return p.total }
 
 // format appends a "(pct%)" suffix to the supplied message. We compute the
 // percentage from cur/total so the displayed percent always agrees with
