@@ -149,8 +149,8 @@ type Origin interface {
 }
 
 // Adapted wraps an executor-native definition so the catalog can hold it
-// next to native ones. internal/operations/registry.FromV2 is the only
-// intended caller; c carries the v2 def's title, help, permission and
+// next to native ones. Its caller, the old registry's FromV2, is deleted, and
+// this goes with the rest of the old engine; c carries the v2 def's title, help, permission and
 // exclusive key so the catalog can list it. Its behaviour is the executor's
 // and does not change.
 func Adapted(id string, c Common, origin Origin) Definition {

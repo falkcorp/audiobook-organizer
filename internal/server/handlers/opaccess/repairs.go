@@ -304,8 +304,7 @@ func (r *Reader) MayReadChange(ch *database.OperationChange) bool {
 //   - its Source, when that is a registered fixer's id: the fixer's
 //     permissions.
 //   - its Source, when that names no registered fixer: a v3 op stamps its
-//     definition id there too (registry's v3 adapter via
-//     opswriter.NewBookHistory), and that history is library.view data, so
+//     definition id there too (opswriter.NewBookHistory), and that history is library.view data, so
 //     such a row is readable -- unless it carries user data, which only
 //     repairs.Writer writes: then the fixer's scope is unknown and every
 //     permission is needed (fixerPermitted). A removed fixer's rows other

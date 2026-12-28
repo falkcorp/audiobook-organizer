@@ -30,8 +30,8 @@ var readOnlyJobReasons = map[string]string{
 // OperationDef.Writes, so the dispatcher's write-set gate (Gate 3b) could see
 // the job. It is the same set the job's tasks.Effects carries (effectsFor):
 // derived from the store write methods the job's code reaches (jobWritesFor),
-// never typed per job. The names are the ops.Resource names, which the
-// registry's own v3 adapter casts to opsregistry.Resource one for one.
+// never typed per job. The names are the ops.Resource names, the
+// same strings as opsregistry.Resource.
 //
 // It lives in this test file, not in production code, on purpose: the one
 // production caller would be registerMaintenanceJobOp (internal/server/

@@ -86,7 +86,7 @@ func (h *BookHistory) Rows() int { return int(h.rows.Load()) }
 func (h *BookHistory) Failed() int { return int(h.failed.Load()) }
 
 // BatchPrefix is the batch prefix of every metadata history batch a v3
-// run's Writer records (registry newV3Writer). RowApplied trusts a batch as
+// run's Writer records. RowApplied trusts a batch as
 // the run's own only by this prefix (standsIn), so the two must not drift.
 func BatchPrefix(opID string) string { return "op-" + opID + "-" }
 

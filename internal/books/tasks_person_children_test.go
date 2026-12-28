@@ -32,9 +32,8 @@ import (
 // AuthRequired scope (systemPerms). Every one of these children's Start asks for
 // the settings.manage expansion, which names the AuthRequired core:system.manage,
 // so before the checked-children record a person's run could enqueue none of them
-// (11 of 11 refused, owner and settings.manage person alike, while HEAD admits all
-// of them: v3Host.Enqueue, internal/operations/registry/v3_adapter.go, passes only
-// WithParent).
+// (11 of 11 refused, owner and settings.manage person alike, while HEAD admitted
+// all of them: its enqueue passed only WithParent).
 //
 // The rule now reads the person: at the person's start the executor checks every
 // declared child (and what those declare) against the person's OWN checker and
