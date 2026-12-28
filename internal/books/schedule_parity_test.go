@@ -1188,7 +1188,7 @@ var scheduledKindsGolden = []tasks.Kind{
 
 // TestScheduleFor_KindListMatchesConversions: ScheduledKinds() is the golden
 // list, and each kind is declared by exactly one non-test file under
-// internal/plugins, internal/server or internal/scheduler, in one of the forms
+// internal/plugins, internal/server or internal/books/metaupgrade, in one of the forms
 // the conversions use: the literal "books.<id>", tasks.Kind("books." + with
 // "<id>", or t7KindFor( with "<id>".
 func TestScheduleFor_KindListMatchesConversions(t *testing.T) {
@@ -1199,7 +1199,7 @@ func TestScheduleFor_KindListMatchesConversions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	decls := kindDeclarations(t, filepath.Join(wd, "..", ".."), "internal/plugins", "internal/server", "internal/scheduler")
+	decls := kindDeclarations(t, filepath.Join(wd, "..", ".."), "internal/plugins", "internal/server", "internal/books/metaupgrade")
 	for _, k := range scheduledKindsGolden {
 		if in := decls[k]; len(in) != 1 {
 			t.Errorf("%s is declared by %d files, want 1: %v", k, len(in), in)

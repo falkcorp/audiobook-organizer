@@ -76,7 +76,6 @@ metadata.candidate-fetch	preview
 openlibrary.download	no-mode
 openlibrary.import	no-mode
 reconcile.apply	no-mode
-scheduler.metadata-upgrade	no-mode
 catalog.harvest-authors	preview
 identification.advance	preview
 collections.refresh-relative-dynamic	preview

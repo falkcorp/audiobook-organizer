@@ -452,8 +452,8 @@ func unknownAuthor(store unknownAuthorStore) (*database.Author, error) {
 // fallback DeleteAuthor applies at the store level. A nil here is logged and
 // the write refused rather than silently clearing.
 //
-// Third copy of this logic, after internal/scheduler/extra_ops.go:382-410 and
-// internal/plugins/maintenance/author.go:221-246. Those two agree; this handler
+// Third copy of this logic, after the old scheduler's (since deleted) and
+// internal/plugins/maintenance/author.go:221-246. Those two agreed; this handler
 // was the one that had drifted, which is what the "keep in sync" comment on the
 // scheduler copy was meant to prevent and did not.
 //

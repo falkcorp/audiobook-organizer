@@ -6,17 +6,17 @@ package scanner
 // LibraryScanParams is the JSON wire shape of the "library.scan" v2 operation.
 //
 // It lives here, in the domain package, rather than next to the OperationDef in
-// internal/server, because BOTH internal/server and internal/scheduler enqueue
-// library.scan while internal/server imports internal/scheduler -- so the
-// scheduler can never import the server back.
+// internal/server, so that every starter of library.scan shares one type,
+// including packages internal/server imports. The old task scheduler (removed
+// 2026-12-28) was one of those.
 //
-// Until 2026-08-24 the scheduler worked around that cycle with its own
+// Until 2026-08-24 that scheduler worked around that cycle with its own
 // `type libraryScanParams struct{}`. That empty struct had no fields and so
 // could not drift; it was correct precisely because {} was the wire shape the
 // incremental scan wanted. The weekly full sweep needs real fields, and adding
 // them to a local copy is what would have reintroduced the drift risk: the copy
 // would be coupled to the real type only by JSON tags, with nothing to fail if
-// they diverged. internal/scheduler's own comment on the dedup params records
+// they diverged. The scheduler's own comment on the dedup params records
 // that shape going wrong -- seriesPruneOpParams simultaneously declared a
 // legacy_op_id the op had stopped reading and omitted Detail, which the real
 // type has. That one was caught before it changed any behaviour; a silent

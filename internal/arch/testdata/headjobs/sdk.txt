@@ -221,5 +221,4 @@ internal/plugins/metafetch/head_shells_test.go
 internal/plugins/metafetch/kinds_env_test.go
 internal/plugins/metafetch/kinds_test.go
 internal/plugins/metafetch/pcache_sweep_test.go
-internal/scheduler/extra_ops.go
 internal/server/duplicates_ops.go

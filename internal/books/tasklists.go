@@ -11,13 +11,13 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/books/metaupgrade"
 	"github.com/falkcorp/audiobook-organizer/internal/plugins/acoustid"
 	"github.com/falkcorp/audiobook-organizer/internal/plugins/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/plugins/deluge"
 	"github.com/falkcorp/audiobook-organizer/internal/plugins/maintenance"
 	"github.com/falkcorp/audiobook-organizer/internal/plugins/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
-	"github.com/falkcorp/audiobook-organizer/internal/scheduler"
 	"github.com/falkcorp/audiobook-organizer/internal/server"
 )
 
@@ -43,7 +43,7 @@ type taskListInputs struct {
 	// error by name.
 	DedupEnabled bool
 	Dedup        dedup.BooksTaskInputs
-	Scheduler    scheduler.BooksTaskInputs
+	MetaUpgrade  metaupgrade.Inputs
 	Repairs      repairs.BooksTaskInputs
 	// ServerT7 is internal/server's own kinds (server.T7TaskLists).
 	ServerT7 server.T7TaskInputs
@@ -112,9 +112,9 @@ func bookTaskLists(in taskListInputs) ([]tasks.Definition, error) {
 		out = append(out, l...)
 	}
 
-	sc := in.Scheduler
-	sc.Schedules = in.Schedules
-	l, err = scheduler.BooksTaskLists(sc)
+	mu := in.MetaUpgrade
+	mu.Schedules = in.Schedules
+	l, err = metaupgrade.BooksTaskLists(mu)
 	if err != nil {
 		return nil, fmt.Errorf("books task lists: %w", err)
 	}

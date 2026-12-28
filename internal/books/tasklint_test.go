@@ -29,7 +29,6 @@ func tasklintPackages() []string {
 		aboModule + "/internal/plugins/maintenance",
 		aboModule + "/internal/plugins/metafetch",
 		aboModule + "/internal/repairs",
-		aboModule + "/internal/scheduler",
 		aboModule + "/internal/server",
 	}
 }
