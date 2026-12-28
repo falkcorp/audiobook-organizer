@@ -12,9 +12,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance/jobs"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance/resources"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -336,7 +336,7 @@ func TestJobWrites_BadTraceIsAnErrorNotAPanic(t *testing.T) {
 				t.Fatalf("a missing row panicked: %v", r)
 			}
 		}()
-		_, err = jobs.DeriveWrites(bad, map[string][]ops.Resource{"UpdateBookFile": {ops.ResBookFiles}})
+		_, err = jobs.DeriveWrites(bad, map[string][]bookres.Resource{"UpdateBookFile": {bookres.BookFiles}})
 	}()
 	if err == nil || !strings.Contains(err.Error(), "NoSuchStoreMethod") || !strings.Contains(err.Error(), "enrich-book-files") {
 		t.Fatalf("DeriveWrites error = %v, want one naming the job and the method", err)
@@ -413,7 +413,7 @@ func TestJobWrites_NoDerivationAtPackageInit(t *testing.T) {
 }
 
 // jobWritesPinned is every job's declared write set typed by hand: space
-// separated pkg/ops resource names. The other tests derive the expectation from
+// separated bookres resource names. The other tests derive the expectation from
 // the table, so a resource dropped from a row shrinks the declaration and the
 // expectation together and nothing fails (the header of
 // internal/plugins/maintenance/kinds_effects_pinned_test.go has the F5-11 case).

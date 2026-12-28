@@ -16,11 +16,11 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // bookFolderSizeFixerID is the Repairs-lane id of the folder-and-size fixer.
@@ -93,7 +93,9 @@ func (f *bookFolderSizeFixer) Meta() repairs.Meta {
 }
 
 // Writes implements repairs.Fixer: Journal (operations) and Recompute beside Modify.
-func (f *bookFolderSizeFixer) Writes() []ops.Resource { return []ops.Resource{ops.ResOperations} }
+func (f *bookFolderSizeFixer) Writes() []bookres.Resource {
+	return []bookres.Resource{bookres.Operations}
+}
 
 func (f *bookFolderSizeFixer) store(ctx context.Context) (OpsStore, error) {
 	st := f.p.fixerStores(ctx)

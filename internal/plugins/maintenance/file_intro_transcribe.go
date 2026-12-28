@@ -17,12 +17,12 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
 )
@@ -490,9 +490,9 @@ func (p *Plugin) fileIntroTranscribeKind(deps t6g4Deps, sched *tasks.Schedule) t
 		// cut held book_files and books for the whole days-long run, and queued
 		// acoustid.backfill behind it. Every child now holds only its batch's rows (plus metadata_cache and indexes kind-wide), see
 		// fileIntroBatchKind. The run's counters (the stats:transcribe-files key)
-		// have no pkg/ops constant and are written outside the gated writer, by the
+		// have no bookres constant and are written outside the gated writer, by the
 		// parent (see t6g4StatsSink).
-		Effects:  tasks.Writes(t6g4Res(ops.ResBookFiles, ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...).PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes)),
+		Effects:  tasks.Writes(t6g4Res(bookres.BookFiles, bookres.Books, bookres.MetadataCache, bookres.Indexes)...).PerItem(t6g3Res(bookres.Books), t6g3Res(bookres.MetadataCache), t6g3Res(bookres.Indexes)),
 		Subjects: batchParentHolds,
 		Perms:    taskkit.Scheduled(tasks.Permissions{Start: t6g4StartRequirement(), Manage: taskmanage.Requirement()}, sched),
 		// The batch child is all the sweep enqueues (batch_sweep.go newBatchHost).

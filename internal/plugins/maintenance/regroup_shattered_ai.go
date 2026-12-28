@@ -51,7 +51,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"github.com/falkcorp/audiobook-organizer/internal/regroup"
 
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 )
 
 // regroupParams configures the regroup scan. The op never changes books or files
@@ -221,7 +221,7 @@ func (p *Plugin) regroupShatteredAINative(deps t6g6Deps, sched func(tasks.Kind) 
 	c := t6g6Common(regroupShatteredAIKind, sched)
 	c.Title = "Regroup shattered books (review-queue producer)"
 	c.Help = regroupShatteredAIHelp
-	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResReviewItems)))
+	c.Effects = tasks.Writes(tasks.Res("books", string(bookres.ReviewItems)))
 	// FromZero after a restart: holds are upserted on a stable DedupKey, so a re-run
 	// never duplicates a hold or resurfaces one a human decided.
 	c.Resume = tasks.ResumeFromZero

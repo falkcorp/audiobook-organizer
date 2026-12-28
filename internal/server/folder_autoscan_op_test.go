@@ -18,13 +18,13 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/tooltest"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // autoScanFake is a folderAutoScanWriter whose discovery returns a canned
@@ -152,10 +152,10 @@ func TestFolderAutoScanNative_IsADiscoveryKind(t *testing.T) {
 
 	require.Equal(t, []tasks.Kind{scanProcessKind}, c.Enqueues)
 	require.Empty(t, c.ConcurrencyKey, "scans of different folders may discover at once")
-	for _, r := range []ops.Resource{ops.ResLibraryScan, ops.ResScanPending, ops.ResActivity} {
+	for _, r := range []bookres.Resource{bookres.LibraryScan, bookres.ScanPending, bookres.Activity} {
 		require.True(t, tasks.Covers(c.Effects.WriteSet(), tasks.Res("books", string(r))), "%s", r)
 	}
-	for _, r := range []ops.Resource{ops.ResBooks, ops.ResBookFiles, ops.ResAuthors, ops.ResSeries, ops.ResFiles, ops.ResEmbeddings} {
+	for _, r := range []bookres.Resource{bookres.Books, bookres.BookFiles, bookres.Authors, bookres.Series, bookres.Files, bookres.Embeddings} {
 		require.False(t, tasks.Covers(c.Effects.WriteSet(), tasks.Res("books", string(r))), "%s: discovery writes no catalog table", r)
 	}
 	subjects, err := c.Subjects(nil)

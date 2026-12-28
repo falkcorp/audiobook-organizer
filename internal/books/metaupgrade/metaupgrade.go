@@ -19,13 +19,13 @@ import (
 	"github.com/falkcorp/mediacore/entity"
 	"github.com/falkcorp/mediacore/tasks"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
 	"github.com/falkcorp/audiobook-organizer/internal/books/writer"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance/resources"
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // Kind is the metadata upgrade's task kind.
@@ -70,16 +70,16 @@ type Inputs struct {
 //
 // It is the one source of both the kind's Effects and the gated row of its write,
 // so the two cannot drift.
-var upgradeWrites = []ops.Resource{
-	ops.ResBooks, ops.ResAuthors, ops.ResSeries, ops.ResBookFiles, ops.ResMetadataCache,
-	ops.ResFieldStates, ops.ResIndexes, ops.ResOperations, ops.ResProviderAnswers,
+var upgradeWrites = []bookres.Resource{
+	bookres.Books, bookres.Authors, bookres.Series, bookres.BookFiles, bookres.MetadataCache,
+	bookres.FieldStates, bookres.Indexes, bookres.Operations, bookres.ProviderAnswers,
 }
 
 func upgradeRows() writer.Rows {
 	return writer.Rows{"RunUpgrade": resources.Union(upgradeWrites)}
 }
 
-func refs(rs ...ops.Resource) []entity.Ref {
+func refs(rs ...bookres.Resource) []entity.Ref {
 	out := make([]entity.Ref, 0, len(rs))
 	for _, r := range rs {
 		out = append(out, tasks.Res("books", string(r)))
@@ -118,7 +118,7 @@ func definition(in Inputs) tasks.Definition {
 		// answer-cache pointer row runs under the book's own lock, so the sweep
 		// waits only for the book it is about to write, and a scan batch only for
 		// the books both touch. provider_answers is shared by design.
-		Effects: tasks.Writes(refs(upgradeWrites...)...).PerItem(refs(ops.ResBooks, ops.ResIndexes, ops.ResMetadataCache)...),
+		Effects: tasks.Writes(refs(upgradeWrites...)...).PerItem(refs(bookres.Books, bookres.Indexes, bookres.MetadataCache)...),
 		// Starting it asks for what managing a run does: settings.manage's scopes.
 		Perms: tasks.Permissions{Start: taskmanage.Requirement(), Manage: taskmanage.Requirement()},
 		// From zero: an upgraded book is no longer eligible and the sweep persists
@@ -185,7 +185,7 @@ func run(rc *tasks.RC, in Inputs) (metabatch.UpgradeResult, error) {
 	p.Start("Scanning for books with upgradeable metadata sources...")
 	ctx := rc.Context()
 	rc.Log().InfoContext(ctx, "Scanning for books with upgradeable metadata sources...")
-	res, err := writer.Value(ctx, writer.ForRun(rc.Writer(), upgradeRows()), "RunUpgrade", writer.Ref(string(ops.ResBooks), ""),
+	res, err := writer.Value(ctx, writer.ForRun(rc.Writer(), upgradeRows()), "RunUpgrade", writer.Ref(string(bookres.Books), ""),
 		func() (*metabatch.UpgradeResult, error) {
 			// 0: the sweep bounds itself by the configured bulk-apply cap.
 			return in.Upgrader.RunUpgrade(ctx, 0, progress)

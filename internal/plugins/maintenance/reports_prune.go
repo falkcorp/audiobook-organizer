@@ -16,9 +16,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/library"
 	"github.com/falkcorp/mediacore/tasks"
 )
@@ -118,7 +118,7 @@ func (p *Plugin) reportsPruneNative(deps t6g7Deps, sched func(tasks.Kind) *tasks
 	c.Title = "Prune old op reports"
 	c.Help = reportsPruneHelp
 	// The prune os.Remove-s report files under {root}/.reports and writes no row.
-	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResFiles)))
+	c.Effects = tasks.Writes(tasks.Res("books", string(bookres.Files)))
 	// FromZero after a restart: retention is recomputed from the files that remain, so
 	// a re-run removes only what is still past it.
 	c.Resume = tasks.ResumeFromZero

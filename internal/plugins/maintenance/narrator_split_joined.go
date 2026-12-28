@@ -17,11 +17,11 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/authormerge"
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/runcap"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 	"github.com/falkcorp/audiobook-organizer/internal/util"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -444,14 +444,14 @@ type splitJoinedNarratorsEnv struct {
 // splitJoinedNarratorsKind builds the native kind. It writes narrator rows and
 // each book's credits and row in one commit (ModifyBookCredits, which carries
 // the author, cache and index rows of a book write), and their undo-ledger rows;
-// pkg/ops has no narrator constant, so those count as books. HEAD declares none.
+// bookres has no narrator constant, so those count as books. HEAD declares none.
 // The params decode into HEAD's struct after the mode key (apply) is refused.
 func (p *Plugin) splitJoinedNarratorsKind(deps t6g5Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	// Each book is rewritten with it held (internal/booklock), so the kind runs
 	// beside the scan and waits only for the book it is writing.
 	// PreviewReads: the dry run is measured to write nothing
 	// (maintenance_previews_write_nothing_test.go).
-	eff := tasks.Writes(tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResAuthors)), tasks.Res("books", string(ops.ResOperations)), tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes))).PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes)).PreviewReads()
+	eff := tasks.Writes(tasks.Res("books", string(bookres.Books)), tasks.Res("books", string(bookres.Authors)), tasks.Res("books", string(bookres.Operations)), tasks.Res("books", string(bookres.MetadataCache)), tasks.Res("books", string(bookres.Indexes))).PerItem(t6g3Res(bookres.Books), t6g3Res(bookres.MetadataCache), t6g3Res(bookres.Indexes)).PreviewReads()
 	return tasks.Task(splitJoinedNarratorsKind, tasks.TaskSpec[json.RawMessage, splitJoinedReport]{
 		Common: t6g5Common(splitJoinedNarratorsKind, sched, tasks.Common{
 			Title: "Split joined narrators",

@@ -13,9 +13,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/catalog"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // harvestMarkStore is the slice of the store harvestMarksIdentDirty reaches:
@@ -85,7 +85,7 @@ func TestHarvestMarksIdentDirty_MarksUnderTheBookLock(t *testing.T) {
 // (indexes), per item, beside the catalog it writes for its whole run.
 func TestCatalogHarvestNative_DeclaresTheIdentMarksPerItem(t *testing.T) {
 	eff := tasks.CommonOf((&Server{}).catalogHarvestNative(t7Deps{}, nil)).Effects
-	require.True(t, slices.Contains(eff.WriteSet(), t7Res(ops.ResIndexes)[0]), "the hook writes ident:dirty: rows (indexes)")
-	require.Equal(t, t7Res(ops.ResIndexes), eff.PerItemSet())
-	require.True(t, slices.Contains(eff.WriteSet(), t7Res(ops.ResCatalog)[0]))
+	require.True(t, slices.Contains(eff.WriteSet(), t7Res(bookres.Indexes)[0]), "the hook writes ident:dirty: rows (indexes)")
+	require.Equal(t, t7Res(bookres.Indexes), eff.PerItemSet())
+	require.True(t, slices.Contains(eff.WriteSet(), t7Res(bookres.Catalog)[0]))
 }

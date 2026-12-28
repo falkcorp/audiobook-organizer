@@ -23,6 +23,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/authorjunk"
 	"github.com/falkcorp/audiobook-organizer/internal/authorname"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
@@ -33,7 +34,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/util"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"golang.org/x/sync/errgroup"
 	"golang.org/x/text/unicode/norm"
 )
@@ -779,8 +779,8 @@ type junkDecision struct {
 // pre-migration preference blob it deletes: user_state), and CreateSeries (series) for a given title
 // that names a new one, SetFileTitle (book_files) for given chapter names, and ModifyBookAndCredits
 // (authors) for given details that empty the narrator.
-func (f *junkTitleFixer) Writes() []ops.Resource {
-	return []ops.Resource{ops.ResAuthors, ops.ResSeries, ops.ResBookFiles, ops.ResFieldStates, ops.ResUserState, ops.ResOperations}
+func (f *junkTitleFixer) Writes() []bookres.Resource {
+	return []bookres.Resource{bookres.Authors, bookres.Series, bookres.BookFiles, bookres.FieldStates, bookres.UserState, bookres.Operations}
 }
 
 // Apply writes the title, and only the title, while it is still the junk one

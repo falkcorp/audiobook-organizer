@@ -14,10 +14,10 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/operations"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // operationRevertKind is the kind POST /operations/:id/revert runs under the
@@ -68,7 +68,7 @@ func (s *Server) operationRevertNative() tasks.Definition {
 		Title: "Revert an operation",
 		Help: "Undoes the restorable changes an operation journaled. Started by POST /api/v1/operations/:id/revert; " +
 			"it declares every books resource, so it never runs beside another writer.",
-		Effects: t7Writes(ops.Resources()...).WholeKind(reasonRevertJournal),
+		Effects: t7Writes(bookres.All()...).WholeKind(reasonRevertJournal),
 		Perms: tasks.Permissions{
 			Start:          t7StartRequirement([]auth.Permission{auth.PermLibraryOrganize}),
 			Manage:         taskmanage.Requirement(),

@@ -28,8 +28,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -74,7 +74,7 @@ type clearApplyRenameFailuresEnv struct{ t6g3Base }
 // SetUserPreferenceForUser blanks a record in the _system preference keyspace
 // (user_state); the op never touches a file or a book_file row.
 func (p *Plugin) clearApplyRenameFailuresKind(deps t6g3Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
-	eff := tasks.Writes(t6g3Res(ops.ResUserState))
+	eff := tasks.Writes(t6g3Res(bookres.UserState))
 	return tasks.Task(t6g3ClearApplyRenameFailuresKind, tasks.TaskSpec[json.RawMessage, clearApplyRenameFailuresResult]{
 		Common: t6g3Common(t6g3ClearApplyRenameFailuresKind, sched, tasks.Common{
 			ProgressTimeout: 10 * time.Minute,

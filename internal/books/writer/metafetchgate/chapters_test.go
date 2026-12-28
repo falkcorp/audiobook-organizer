@@ -10,12 +10,12 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/writer"
 	"github.com/falkcorp/audiobook-organizer/internal/books/writer/metafetchgate"
 	"github.com/falkcorp/audiobook-organizer/internal/books/writer/writertest"
 	"github.com/falkcorp/audiobook-organizer/internal/chaptersource"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // The organizer copies a book's chapters onto the library copy a gated run
@@ -29,7 +29,7 @@ func TestSaveChaptersForBook_IsGated(t *testing.T) {
 	require.NoError(t, err)
 	rows, err := metafetchgate.Rows()
 	require.NoError(t, err)
-	books := []entity.Ref{tasks.Res(writer.Module, string(ops.ResBooks))}
+	books := []entity.Ref{tasks.Res(writer.Module, string(bookres.Books))}
 	chapters := []database.Chapter{{Title: "One", EndSec: 10, Source: chaptersource.Embedded}, {Title: "Two", StartSec: 10, EndSec: 20, Source: chaptersource.Embedded}}
 
 	refused := metafetchgate.Wrap(t.Context(), db, writer.New(writertest.ForSet("books.none", nil, tasks.ModeLive), rows))

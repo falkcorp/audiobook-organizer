@@ -24,11 +24,11 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // folderAutoScanOpParams holds the parameters for a library.folder-auto-scan run.
@@ -185,7 +185,7 @@ func (s *Server) folderAutoScanNative(deps t7Deps, sched func(tasks.Kind) *tasks
 		Perms: t7Perms(auth.PermScanTrigger),
 		Ready: []tasks.ReadySignal{t7SignalMemDB},
 	})
-	c.Effects = t7Writes(ops.ResLibraryScan, ops.ResScanPending, ops.ResActivity)
+	c.Effects = t7Writes(bookres.LibraryScan, bookres.ScanPending, bookres.Activity)
 	c.Subjects = fastScanSubjects
 	c.Enqueues = []tasks.Kind{scanProcessKind}
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, map[string]any]{

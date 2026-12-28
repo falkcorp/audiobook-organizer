@@ -14,6 +14,7 @@ import (
 	"github.com/falkcorp/mediacore/entity"
 	"github.com/falkcorp/mediacore/tasks"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -22,7 +23,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/sweep"
 	"github.com/falkcorp/audiobook-organizer/internal/transcode"
 	"github.com/falkcorp/audiobook-organizer/internal/versions"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // t6g3Source is the store the group-3 builder reads and writes through. The
@@ -299,7 +299,7 @@ type booksT6G3Writer struct {
 }
 
 func (w *booksT6G3Writer) RunAutoPurgeSoftDeleted(ctx context.Context, opID string) error {
-	return w.gate.do(ctx, "RunAutoPurgeSoftDeleted", kindRef(ops.ResBooks), func(ctx context.Context) error {
+	return w.gate.do(ctx, "RunAutoPurgeSoftDeleted", kindRef(bookres.Books), func(ctx context.Context) error {
 		return w.host.RunAutoPurgeSoftDeleted(ctx, opID)
 	})
 }
@@ -307,11 +307,11 @@ func (w *booksT6G3Writer) RunAutoPurgeSoftDeleted(ctx context.Context, opID stri
 // ActivityFlushOp has no error result: a refusal is logged and nothing is
 // flushed (see gateQuiet).
 func (w *booksT6G3Writer) ActivityFlushOp(opID string) {
-	gateQuiet(w.gate, "ActivityFlushOp", kindRef(ops.ResActivity), func() { w.host.ActivityFlushOp(opID) })
+	gateQuiet(w.gate, "ActivityFlushOp", kindRef(bookres.Activity), func() { w.host.ActivityFlushOp(opID) })
 }
 
 func (w *booksT6G3Writer) ResolveTombstoneChains() (n int, err error) {
-	err = w.gate.do(runless(), "ResolveTombstoneChains", kindRef(ops.ResAuthors), func(context.Context) error {
+	err = w.gate.do(runless(), "ResolveTombstoneChains", kindRef(bookres.Authors), func(context.Context) error {
 		var e error
 		n, e = w.src.ResolveTombstoneChains()
 		return e
@@ -320,7 +320,7 @@ func (w *booksT6G3Writer) ResolveTombstoneChains() (n int, err error) {
 }
 
 func (w *booksT6G3Writer) CleanupTrashedVersions(ctx context.Context) (res versions.CleanupResult, err error) {
-	err = w.gate.do(ctx, "CleanupTrashedVersions", kindRef(ops.ResFiles), func(ctx context.Context) error {
+	err = w.gate.do(ctx, "CleanupTrashedVersions", kindRef(bookres.Files), func(ctx context.Context) error {
 		var e error
 		res, e = w.host.CleanupTrashedVersions(ctx)
 		return e
@@ -329,12 +329,12 @@ func (w *booksT6G3Writer) CleanupTrashedVersions(ctx context.Context) (res versi
 }
 
 func (w *booksT6G3Writer) CleanupOrphanedTempFiles(rootDir string, opID string) (n int) {
-	gateQuiet(w.gate, "CleanupOrphanedTempFiles", kindRef(ops.ResFiles), func() { n = w.host.CleanupOrphanedTempFiles(rootDir, opID) })
+	gateQuiet(w.gate, "CleanupOrphanedTempFiles", kindRef(bookres.Files), func() { n = w.host.CleanupOrphanedTempFiles(rootDir, opID) })
 	return n
 }
 
 func (w *booksT6G3Writer) CleanupStaleTempFiles(root string, app pathutil.AppDirs, maxAge time.Duration) (n int) {
-	gateQuiet(w.gate, "CleanupStaleTempFiles", kindRef(ops.ResFiles), func() {
+	gateQuiet(w.gate, "CleanupStaleTempFiles", kindRef(bookres.Files), func() {
 		n = transcode.CleanupStaleTempFiles(root, app, maxAge, false)
 	})
 	return n
@@ -344,7 +344,7 @@ func (w *booksT6G3Writer) RemoveOldBackupFiles(ctx context.Context, root string,
 	match func(name string) (time.Time, bool), maxAge time.Duration,
 	log func(level slog.Level, msg string, kv ...any),
 ) (n int, err error) {
-	err = w.gate.do(ctx, "RemoveOldBackupFiles", kindRef(ops.ResFiles), func(ctx context.Context) error {
+	err = w.gate.do(ctx, "RemoveOldBackupFiles", kindRef(bookres.Files), func(ctx context.Context) error {
 		var e error
 		n, e = sweep.RemoveOldBackupFiles(ctx, root, app, match, maxAge, log)
 		return e
@@ -353,7 +353,7 @@ func (w *booksT6G3Writer) RemoveOldBackupFiles(ctx context.Context, root string,
 }
 
 func (w *booksT6G3Writer) CompactActivityEntries(ctx context.Context, cutoff time.Time, progress database.CompactProgress) (res database.CompactResult, err error) {
-	err = w.gate.do(ctx, "CompactActivityEntries", kindRef(ops.ResActivity), func(ctx context.Context) error {
+	err = w.gate.do(ctx, "CompactActivityEntries", kindRef(bookres.Activity), func(ctx context.Context) error {
 		var e error
 		res, e = w.host.CompactActivityEntries(ctx, cutoff, progress)
 		return e
@@ -362,7 +362,7 @@ func (w *booksT6G3Writer) CompactActivityEntries(ctx context.Context, cutoff tim
 }
 
 func (w *booksT6G3Writer) MaintainActivityLog(ctx context.Context, changeDays, debugDays int) (summarized, pruned int, orphans int64, err error) {
-	err = w.gate.do(ctx, "MaintainActivityLog", kindRef(ops.ResActivity), func(ctx context.Context) error {
+	err = w.gate.do(ctx, "MaintainActivityLog", kindRef(bookres.Activity), func(ctx context.Context) error {
 		var e error
 		summarized, pruned, orphans, e = w.host.MaintainActivityLog(ctx, changeDays, debugDays)
 		return e
@@ -371,7 +371,7 @@ func (w *booksT6G3Writer) MaintainActivityLog(ctx context.Context, changeDays, d
 }
 
 func (w *booksT6G3Writer) SetUserPreferenceForUser(userID, key, value string) error {
-	return w.gate.do(runless(), "SetUserPreferenceForUser", kindRef(ops.ResUserState), func(context.Context) error {
+	return w.gate.do(runless(), "SetUserPreferenceForUser", kindRef(bookres.UserState), func(context.Context) error {
 		return w.src.SetUserPreferenceForUser(userID, key, value)
 	})
 }
@@ -386,7 +386,7 @@ func (w *booksT6G3Writer) ModifyBook(id string, fn func(*database.Book) error) (
 }
 
 func (w *booksT6G3Writer) SetRaw(key string, value []byte) error {
-	return w.gate.do(runless(), "SetRaw", kindRef(ops.ResCoverText), func(context.Context) error {
+	return w.gate.do(runless(), "SetRaw", kindRef(bookres.CoverText), func(context.Context) error {
 		return w.src.SetRaw(key, value)
 	})
 }
@@ -404,7 +404,7 @@ func (w *booksT6G3Writer) ModifyBookCredits(bookID string, fn func(book *databas
 }
 
 func (w *booksT6G3Writer) CreateNarrator(name string) (n *database.Narrator, err error) {
-	err = w.gate.do(runless(), "CreateNarrator", kindRef(ops.ResAuthors), func(context.Context) error {
+	err = w.gate.do(runless(), "CreateNarrator", kindRef(bookres.Authors), func(context.Context) error {
 		var e error
 		n, e = w.src.CreateNarrator(name)
 		return e
@@ -413,23 +413,23 @@ func (w *booksT6G3Writer) CreateNarrator(name string) (n *database.Narrator, err
 }
 
 func (w *booksT6G3Writer) DeleteNarrator(id int) error {
-	return w.gate.do(runless(), "DeleteNarrator", kindRef(ops.ResAuthors), func(context.Context) error {
+	return w.gate.do(runless(), "DeleteNarrator", kindRef(bookres.Authors), func(context.Context) error {
 		return w.src.DeleteNarrator(id)
 	})
 }
 
 func (w *booksT6G3Writer) CreateOperationChange(change *database.OperationChange) error {
-	return w.gate.do(runless(), "CreateOperationChange", kindRef(ops.ResOperations), func(context.Context) error {
+	return w.gate.do(runless(), "CreateOperationChange", kindRef(bookres.Operations), func(context.Context) error {
 		return database.RecordOperationChange(w.src, change)
 	})
 }
 
 func (w *booksT6G3Writer) InvalidateAuthorsCache() {
-	gateQuiet(w.gate, "InvalidateAuthorsCache", kindRef(ops.ResAuthors), func() { w.host.InvalidateAuthorsCache() })
+	gateQuiet(w.gate, "InvalidateAuthorsCache", kindRef(bookres.Authors), func() { w.host.InvalidateAuthorsCache() })
 }
 
 func (w *booksT6G3Writer) ReplaceOpRowsPrefix(opID, rowPrefix string, n int, at func(i int) (database.OpRow, error)) error {
-	return w.gate.do(runless(), "ReplaceOpRowsPrefix", kindRef(ops.ResOperations), func(context.Context) error {
+	return w.gate.do(runless(), "ReplaceOpRowsPrefix", kindRef(bookres.Operations), func(context.Context) error {
 		rows, err := g3Cap[database.OpRowStore](w.src, "operation row store")
 		if err != nil {
 			return err
@@ -439,7 +439,7 @@ func (w *booksT6G3Writer) ReplaceOpRowsPrefix(opID, rowPrefix string, n int, at 
 }
 
 func (w *booksT6G3Writer) SaveClassLists(opID string, lists map[string][]string) (sum *database.ClassListSummary, err error) {
-	err = w.gate.do(runless(), "SaveClassLists", kindRef(ops.ResOperations), func(context.Context) error {
+	err = w.gate.do(runless(), "SaveClassLists", kindRef(bookres.Operations), func(context.Context) error {
 		rows, e := g3Cap[database.OpRowStore](w.host.OperationQueueStore(), "operation row store (database.OpRowStore) to keep the class id lists")
 		if e != nil {
 			return e
@@ -451,7 +451,7 @@ func (w *booksT6G3Writer) SaveClassLists(opID string, lists map[string][]string)
 }
 
 func (w *booksT6G3Writer) ClearClassLists(opID string) error {
-	return w.gate.do(runless(), "ClearClassLists", kindRef(ops.ResOperations), func(context.Context) error {
+	return w.gate.do(runless(), "ClearClassLists", kindRef(bookres.Operations), func(context.Context) error {
 		rows, err := g3Cap[database.OpRowStore](w.host.OperationQueueStore(), "operation row store")
 		if err != nil {
 			return err

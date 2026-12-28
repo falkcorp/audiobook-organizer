@@ -9,7 +9,7 @@ import (
 
 	"github.com/falkcorp/mediacore/tasks"
 
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 )
 
 // fingerprintRescanNative is the native acoustid.fingerprint-rescan kind. HEAD
@@ -29,9 +29,9 @@ func (p *Plugin) fingerprintRescanNative(d KindDeps, sched func(tasks.Kind) *tas
 	// report of ineligible files is bytes on disk (files). HEAD declares no Writes.
 	// PerItem(books): each file's save holds its book (booklock) for the
 	// re-read and the write; the slow decode or lookup runs unlocked.
-	c.Effects = tasks.Writes(res(ops.ResAuthors, ops.ResBookFiles, ops.ResBooks, ops.ResFiles,
-		ops.ResFingerprintIndex, ops.ResIndexes, ops.ResMetadataCache)...).
-		PerItem(res(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...)
+	c.Effects = tasks.Writes(res(bookres.Authors, bookres.BookFiles, bookres.Books, bookres.Files,
+		bookres.FingerprintIndex, bookres.Indexes, bookres.MetadataCache)...).
+		PerItem(res(bookres.Books, bookres.MetadataCache, bookres.Indexes)...)
 	// FromZero after a restart (HEAD was Drop): without force, files already
 	// fingerprinted are skipped; with force a re-run recomputes all of them, which
 	// costs time but writes the same values (plus one extra ineligible report).

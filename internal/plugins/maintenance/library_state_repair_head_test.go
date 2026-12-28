@@ -8,8 +8,8 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
@@ -37,7 +37,7 @@ func (p *Plugin) repairLibraryStateDef() sdk.OperationDef {
 		ConcurrencyKey:  "maintenance.repair-library-state",
 		// Book rows, and the merge redirect of a book this makes visible
 		// (merge.MakeListed). No book_file row is written.
-		Writes: []sdk.Resource{sdk.ResBooks, sdk.Resource(ops.ResSyncIdentity), sdk.Resource(ops.ResUserState)},
+		Writes: []sdk.Resource{sdk.ResBooks, sdk.Resource(bookres.SyncIdentity), sdk.Resource(bookres.UserState)},
 		// ResumeRequeue: an apply interrupted by a restart re-runs from the start.
 		// That is cheap and safe — a repaired row now reads "organized" and is
 		// simply not selected again, which is also what makes "re-run after a

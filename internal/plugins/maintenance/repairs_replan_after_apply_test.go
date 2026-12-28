@@ -17,11 +17,11 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	dbtest "github.com/falkcorp/audiobook-organizer/internal/books/store/storetest"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
@@ -738,4 +738,4 @@ func TestRepairsPlanRegistry_AfterApplyOpIDKeepsARefreshFromFoldingIntoARunningP
 }
 
 // Writes implements repairs.Fixer: it writes nothing.
-func (f *refreshFixer) Writes() []ops.Resource { return nil }
+func (f *refreshFixer) Writes() []bookres.Resource { return nil }

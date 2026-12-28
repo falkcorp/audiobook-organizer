@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/applygate"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
@@ -28,7 +29,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 	"github.com/falkcorp/audiobook-organizer/internal/util"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // versionTwinFixerID is the Repairs-lane id of the version twin fixer.
@@ -1559,8 +1559,8 @@ func vtHistorySource(d *vtDetail) string {
 // authors) and the series it resolves (CreateSeries: series). The candidate
 // copy and re-rank write the primary's own cache row (metadata_cache, per
 // item).
-func (f *versionTwinFixer) Writes() []ops.Resource {
-	return []ops.Resource{ops.ResAuthors, ops.ResSeries, ops.ResOperations}
+func (f *versionTwinFixer) Writes() []bookres.Resource {
+	return []bookres.Resource{bookres.Authors, bookres.Series, bookres.Operations}
 }
 
 // Apply writes one fresh row: the twin's record applied to the primary, or

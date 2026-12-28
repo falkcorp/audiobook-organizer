@@ -163,7 +163,7 @@ func oracleNoun(name string) string {
 		return "user_state"
 	case strings.Contains(name, "FileEvent"):
 		// The provenance ledger (file_prov:* keys) is its own resource, not a
-		// book_files row: ops.ResFileProvenance, named by the kind it declares.
+		// book_files row: bookres.FileProvenance, named by the kind it declares.
 		return "file_provenance"
 	case strings.Contains(name, "BookFile"):
 		return "book_files"

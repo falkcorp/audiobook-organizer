@@ -27,9 +27,9 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 
 	"github.com/falkcorp/audiobook-organizer/internal/audioutil"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/walkresume"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/entity"
 	"github.com/falkcorp/mediacore/rbac"
@@ -608,10 +608,10 @@ type t6g2Row struct {
 	// union of the shared table's rows for calls plus outside, and a kind with
 	// neither is ReadOnly. reads is AlsoReads.
 	calls   []string
-	outside []ops.Resource
+	outside []bookres.Resource
 	// writes is the derived expected write set (nil: ReadOnly), set by derive.
-	writes []ops.Resource
-	reads  []ops.Resource
+	writes []bookres.Resource
+	reads  []bookres.Resource
 	// workers is HEAD's worker count and parPrefix the rule R4 spelling;
 	// parPrefix "" means HEAD's body has no RunItems loop.
 	workers   int
@@ -676,7 +676,7 @@ func t6g2Rows() []t6g2Row {
 		},
 		{
 			def: (*Plugin).bookHashIndexRepairDef, kind: t6g2KindBookHashIndexRepair, resume: tasks.ResumeFromZero,
-			calls: []string{"RepairBookHashIndex"}, reads: []ops.Resource{ops.ResBooks}, params: `{}`,
+			calls: []string{"RepairBookHashIndex"}, reads: []bookres.Resource{bookres.Books}, params: `{}`,
 			wantLive: []string{"RepairBookHashIndex"},
 		},
 		{
@@ -686,7 +686,7 @@ func t6g2Rows() []t6g2Row {
 		},
 		{
 			def: (*Plugin).bookFileAcoustIDIndexRepairDef, kind: t6g2KindBookFileAcoustIDIndexRepair, resume: tasks.ResumeContinue,
-			calls: []string{"DeleteOrphanBookFileAcoustIDEntries"}, reads: []ops.Resource{ops.ResBookFiles}, workers: runtime.NumCPU(), parPrefix: "cpu",
+			calls: []string{"DeleteOrphanBookFileAcoustIDEntries"}, reads: []bookres.Resource{bookres.BookFiles}, workers: runtime.NumCPU(), parPrefix: "cpu",
 			params: `{}`,
 			arrange: func(t *testing.T, f *t6g2Fakes) {
 				f.store.acoustid = []database.BookFileAcoustIDEntry{{}}
@@ -739,7 +739,7 @@ func t6g2Rows() []t6g2Row {
 		},
 		{
 			def: (*Plugin).authorBooksLegacyRetireDef, kind: t6g2KindAuthorBooksLegacyRetire, resume: tasks.ResumeFromZero,
-			calls: []string{"RetireAuthorBooksLegacy"}, reads: []ops.Resource{ops.ResBooks, ops.ResAuthors}, params: `{}`,
+			calls: []string{"RetireAuthorBooksLegacy"}, reads: []bookres.Resource{bookres.Books, bookres.Authors}, params: `{}`,
 			wantLive: []string{"RetireAuthorBooksLegacy"},
 		},
 	}
@@ -753,7 +753,7 @@ func t6g2Rows() []t6g2Row {
 // derive is the write set the row's kind must declare: the sorted union of the
 // shared table's rows for every writer method the kind can call, plus the
 // resources it writes outside the writer; nil for a kind with neither (ReadOnly).
-func (r t6g2Row) derive() []ops.Resource {
+func (r t6g2Row) derive() []bookres.Resource {
 	if len(r.calls) == 0 && len(r.outside) == 0 {
 		return nil
 	}
@@ -943,7 +943,7 @@ func TestT6G2Kinds_MatchHEADDefs(t *testing.T) {
 			}
 
 			// Effects (rule R7).
-			res := func(names []ops.Resource) []string {
+			res := func(names []bookres.Resource) []string {
 				out := make([]string, len(names))
 				for i, n := range names {
 					out[i] = tasks.Res("books", string(n)).String()
@@ -1044,7 +1044,7 @@ func TestT6G2Kinds_MatchHEADDefs(t *testing.T) {
 
 	// Every name a kind declares (writes, reads, deletes), every row's expected
 	// resources and every name in the traced touch map is a Resource constant of
-	// pkg/ops/effects.go. The constants are read from that file's syntax tree, not
+	// internal/books/bookres/bookres.go. The constants are read from that file's syntax tree, not
 	// retyped here: an untyped string literal compiles wherever a Resource is
 	// wanted, so only a comparison against the declared set catches a coined name.
 	t.Run("effects use the shared vocabulary", func(t *testing.T) {
@@ -1058,7 +1058,7 @@ func TestT6G2Kinds_MatchHEADDefs(t *testing.T) {
 			for label, set := range map[string][]entity.Ref{"writes": e.WriteSet(), "reads": e.ReadSet(), "deletes": e.DeleteSet()} {
 				for _, x := range set {
 					if !valid[x.String()] {
-						t.Errorf("%s %s %s, which is not a pkg/ops Resource constant", d.Kind(), label, x)
+						t.Errorf("%s %s %s, which is not a bookres Resource constant", d.Kind(), label, x)
 					}
 				}
 			}
@@ -1066,14 +1066,14 @@ func TestT6G2Kinds_MatchHEADDefs(t *testing.T) {
 		for _, r := range t6g2Rows() {
 			for _, n := range append(slices.Clone(r.writes), r.reads...) {
 				if !slices.Contains(names, string(n)) {
-					t.Errorf("%s: test row names %q, which is not a pkg/ops Resource constant", r.kind, n)
+					t.Errorf("%s: test row names %q, which is not a bookres Resource constant", r.kind, n)
 				}
 			}
 		}
 		for method, res := range t6g2Touches {
 			for _, n := range res {
 				if !slices.Contains(names, string(n)) {
-					t.Errorf("t6g2Touches[%s] names %q, which is not a pkg/ops Resource constant", method, n)
+					t.Errorf("t6g2Touches[%s] names %q, which is not a bookres Resource constant", method, n)
 				}
 			}
 		}
@@ -1117,7 +1117,7 @@ func TestT6G2Kinds_MatchHEADDefs(t *testing.T) {
 		// shared row of t6WriterResources for one that is (UpdateBookFile,
 		// ModifyBook), so a widened row has to be claimed here too.
 		evidence := []struct {
-			res      []ops.Resource // nil = a link of the chain, no resource of its own
+			res      []bookres.Resource // nil = a link of the chain, no resource of its own
 			file, fn string
 			callee   string
 		}{
@@ -1125,13 +1125,13 @@ func TestT6G2Kinds_MatchHEADDefs(t *testing.T) {
 			{nil, svc, "QuarantineBook", "relocate"},
 			{nil, svc, "relocate", "moveNoClobber"},
 			{nil, svc, "relocate", "repointRow"},
-			{[]ops.Resource{ops.ResFiles}, svc, "moveNoClobber", "Rename"},
+			{[]bookres.Resource{bookres.Files}, svc, "moveNoClobber", "Rename"},
 			{t6WriterResources["UpdateBookFile"], svc, "repointRow", "UpdateBookFile"},
-			{[]ops.Resource{ops.ResBooks}, svc, "QuarantineBook", "RecordPathChange"},
+			{[]bookres.Resource{bookres.Books}, svc, "QuarantineBook", "RecordPathChange"},
 			{t6WriterResources["ModifyBook"], svc, "QuarantineBook", "ModifyBook"},
-			{[]ops.Resource{ops.ResSettings}, srv, "quarantineKnownBadFiles", "SetSetting"},
+			{[]bookres.Resource{bookres.Settings}, srv, "quarantineKnownBadFiles", "SetSetting"},
 		}
-		claimed := map[ops.Resource]bool{}
+		claimed := map[bookres.Resource]bool{}
 		for _, e := range evidence {
 			if !t6g2CallsIn(t, e.file, e.fn)[e.callee] {
 				t.Errorf("%s no longer calls %s: the quarantine trace is stale", e.fn, e.callee)
@@ -1140,7 +1140,7 @@ func TestT6G2Kinds_MatchHEADDefs(t *testing.T) {
 				claimed[r] = true
 			}
 		}
-		entry := map[ops.Resource]bool{}
+		entry := map[bookres.Resource]bool{}
 		for _, n := range t6g2Touches["QuarantineKnownBadFiles"] {
 			entry[n] = true
 		}
@@ -1185,12 +1185,12 @@ func t6g2CallsIn(t *testing.T, path, fn string) map[string]bool {
 	return calls
 }
 
-// t6g2OpsVocabulary is every Resource constant declared in pkg/ops/effects.go,
+// t6g2OpsVocabulary is every Resource constant declared in internal/books/bookres/bookres.go,
 // read from the file's syntax tree. It is not a hand-typed copy: a constant added
 // there is in the set the moment it is added.
 func t6g2OpsVocabulary(t *testing.T) []string {
 	t.Helper()
-	path := filepath.Join("..", "..", "..", "pkg", "ops", "effects.go")
+	path := filepath.Join("..", "..", "books", "bookres", "bookres.go")
 	f, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
 	if err != nil {
 		t.Fatalf("parse %s: %v", path, err)
@@ -1222,9 +1222,9 @@ func t6g2OpsVocabulary(t *testing.T) []string {
 			}
 		}
 	}
-	// ResBooks and ResFiles are the floor: an empty or tiny parse would make
+	// bookres.Books and bookres.Files are the floor: an empty or tiny parse would make
 	// every comparison against it pass or fail for the wrong reason.
-	for _, want := range []string{string(ops.ResBooks), string(ops.ResBookFiles), string(ops.ResFiles), string(ops.ResSettings)} {
+	for _, want := range []string{string(bookres.Books), string(bookres.BookFiles), string(bookres.Files), string(bookres.Settings)} {
 		if !slices.Contains(names, want) {
 			t.Fatalf("parsed %d Resource constants from %s, none is %q", len(names), path, want)
 		}

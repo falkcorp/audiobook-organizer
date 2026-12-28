@@ -15,11 +15,11 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/writer/writertest"
 	"github.com/falkcorp/audiobook-organizer/internal/chaptersource"
 	"github.com/falkcorp/audiobook-organizer/internal/walkresume"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // booksGateRecorder is a tasks.Writer that records every Write it is given and
@@ -398,7 +398,7 @@ func TestBooksT6G2_AuthorBooksLegacyRetireIsACapabilityCheckThenOneGatedWrite(t 
 	stamps := rec.stamps()
 	require.Len(t, stamps, 1)
 	require.Len(t, stamps[0].Resources, 1)
-	require.Equal(t, string(ops.ResAuthors), stamps[0].Resources[0].Kind)
+	require.Equal(t, string(bookres.Authors), stamps[0].Resources[0].Kind)
 
 	refused := &booksGateRecorder{refuse: tasks.ErrOutsideEffects}
 	_, err = deps.NewWriter(refused).RetireAuthorBooksLegacy(context.Background(), nil)

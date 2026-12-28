@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/tasks/taskstest"
 )
@@ -59,7 +59,7 @@ func t6g4RealHost(kind tasks.Kind, within time.Duration, w tasks.Writer) (*t6g4H
 
 // t6g4SameResources fails unless the resources the recorded calls wrote are
 // exactly want, in any order.
-func t6g4SameResources(t *testing.T, rec *t6g4Calls, want ...ops.Resource) {
+func t6g4SameResources(t *testing.T, rec *t6g4Calls, want ...bookres.Resource) {
 	t.Helper()
 	got := t6g4RecordedResources(t, rec.all())
 	w := make([]string, len(want))
@@ -150,9 +150,9 @@ func init() {
 				t.Errorf("the run called %s, which is not among the writer methods the kind can call %v", m, canCall)
 			}
 		}
-		var declared []ops.Resource
+		var declared []bookres.Resource
 		for _, r := range decl.WriteSet() {
-			declared = append(declared, ops.Resource(r.Kind))
+			declared = append(declared, bookres.Resource(r.Kind))
 		}
 		slices.Sort(declared)
 		if want := t6RowsOf(canCall...); !slices.Equal(declared, want) {
@@ -204,9 +204,9 @@ func TestAIDedupBatchKind_LiveRunBuildsItsWriterFromRCAndRecordsReviewItems(t *t
 	if pr.newWriterCalls != 1 || pr.handed != tasks.Writer(run) {
 		t.Errorf("NewWriter called %d time(s) with %v, want once with this run's rc.Writer()", pr.newWriterCalls, pr.handed)
 	}
-	t6g4SameResources(t, pr.store.rec, ops.ResReviewItems)
+	t6g4SameResources(t, pr.store.rec, bookres.ReviewItems)
 	declared := tasks.CommonOf(def).Effects.WriteSet()
-	if len(declared) != 1 || declared[0].Kind != string(ops.ResReviewItems) {
+	if len(declared) != 1 || declared[0].Kind != string(bookres.ReviewItems) {
 		t.Errorf("declared write set = %v, want exactly review_items", declared)
 	}
 }
@@ -218,7 +218,7 @@ func t6g4NoStatsThroughTheWriter(t *testing.T, rec *t6g4Calls) {
 	t.Helper()
 	for _, name := range rec.all() {
 		if strings.HasPrefix(name, "Put") && strings.HasSuffix(name, "Stats") {
-			t.Errorf("%s went through the gated writer; the stats keys have no pkg/ops resource and must bypass it", name)
+			t.Errorf("%s went through the gated writer; the stats keys have no bookres resource and must bypass it", name)
 		}
 	}
 }

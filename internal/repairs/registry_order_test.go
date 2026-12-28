@@ -8,7 +8,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/stretchr/testify/require"
 )
 
@@ -104,4 +104,4 @@ func TestGroups_Order(t *testing.T) {
 }
 
 // Writes implements Fixer: it writes nothing.
-func (metaFixer) Writes() []ops.Resource { return nil }
+func (metaFixer) Writes() []bookres.Resource { return nil }

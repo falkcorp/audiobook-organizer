@@ -10,7 +10,7 @@ import (
 
 	"github.com/falkcorp/mediacore/tasks"
 
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 )
 
 // WindowBackfillNativeParams are the native kind's parameters: HEAD's
@@ -65,11 +65,11 @@ func (p *Plugin) windowBackfillNative(d KindDeps, sched func(tasks.Kind) *tasks.
 	// RecordFingerprintWindowFailure. Neither has a row in
 	// internal/maintenance/resources.Table(); the table maps the same key family
 	// (fpwin:, through CarryOverFingerprintWindows) to fingerprint_index, the one
-	// pkg/ops resource for fingerprint-derived state, so that is declared. It is
+	// bookres resource for fingerprint-derived state, so that is declared. It is
 	// not books or book_files: HEAD says the op writes no row of either, and the
 	// concurrency key already keeps it from the other fingerprint writers
 	// (seams.d/F5-05.md).
-	c.Effects = tasks.Writes(res(ops.ResFingerprintIndex)...)
+	c.Effects = tasks.Writes(res(bookres.FingerprintIndex)...)
 	// HEAD ResumeRestart: the body reads its checkpoint on restart (the last
 	// checkpoint, the caller's params plus the cursor, is re-dispatched as the
 	// params), so the native kind continues from it.

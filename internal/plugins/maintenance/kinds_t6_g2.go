@@ -15,11 +15,11 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/walkresume"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/tasks"
 )
@@ -60,7 +60,7 @@ var t6g2SettingsManageScopes = []rbac.Permission{
 func t6g2StartRequirement() rbac.Requirement { return rbac.AllOf(t6g2SettingsManageScopes...) }
 
 // t6g2Res is rule R7's resource spelling: tasks.Res("books", kind) per name.
-func t6g2Res(kinds ...ops.Resource) []tasks.Resource {
+func t6g2Res(kinds ...bookres.Resource) []tasks.Resource {
 	out := make([]tasks.Resource, len(kinds))
 	for i, k := range kinds {
 		out[i] = tasks.Res("books", string(k))

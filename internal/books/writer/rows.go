@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance/resources"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // SharedRows is the stack-wide method-to-resource table
@@ -50,29 +50,29 @@ func SharedRows() Rows { return Rows(resources.Table()) }
 // fails if a row ever differs from the shared one, so the day they move there
 // is a deletion, not a reconciliation.
 func MetafetchApplyRows() Rows {
-	bookW := []ops.Resource{ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes}
-	fileRow := resources.Union([]ops.Resource{ops.ResBookFiles}, bookW)
+	bookW := []bookres.Resource{bookres.Books, bookres.MetadataCache, bookres.Indexes}
+	fileRow := resources.Union([]bookres.Resource{bookres.BookFiles}, bookW)
 	return Rows{
-		"AddBookTagWithSource":     {ops.ResBooks},
-		"RemoveBookTagsByPrefix":   {ops.ResBooks},
-		"CreateSeries":             {ops.ResSeries},
-		"UpsertMetadataFieldState": {ops.ResFieldStates},
-		"DeleteMetadataFieldState": {ops.ResFieldStates},
-		"RecordMetadataChange":     {ops.ResBooks},
-		"PutMetadataCache":         {ops.ResMetadataCache, ops.ResIndexes},
-		"RecordPathChange":         {ops.ResBooks},
+		"AddBookTagWithSource":     {bookres.Books},
+		"RemoveBookTagsByPrefix":   {bookres.Books},
+		"CreateSeries":             {bookres.Series},
+		"UpsertMetadataFieldState": {bookres.FieldStates},
+		"DeleteMetadataFieldState": {bookres.FieldStates},
+		"RecordMetadataChange":     {bookres.Books},
+		"PutMetadataCache":         {bookres.MetadataCache, bookres.Indexes},
+		"RecordPathChange":         {bookres.Books},
 		"SetLastWrittenAt":         slices.Clone(bookW),
-		"MarkNeedsRescan":          resources.Union([]ops.Resource{ops.ResBookFiles}, bookW),
+		"MarkNeedsRescan":          resources.Union([]bookres.Resource{bookres.BookFiles}, bookW),
 		"PatchBookFileFields":      fileRow,
-		"SetUserPreference":        {ops.ResUserState},
-		"DeleteUserPreference":     {ops.ResUserState},
+		"SetUserPreference":        {bookres.UserState},
+		"DeleteUserPreference":     {bookres.UserState},
 	}
 }
 
 // RawFamily is a key family of the raw key-value store and the resource it is.
 type RawFamily struct {
 	Prefix   string
-	Resource ops.Resource
+	Resource bookres.Resource
 }
 
 // RawFamilies are the raw key families metafetch's apply writes through
@@ -99,10 +99,10 @@ type RawFamily struct {
 // none of the three is refused like any unknown key.
 func RawFamilies() []RawFamily {
 	return []RawFamily{
-		{"metadata_fetch_cache:", ops.ResMetadataCache},
-		{"pcache:book:", ops.ResMetadataCache},
-		{"pcache:q:", ops.ResProviderAnswers},
-		{"pcache:asin:", ops.ResProviderAnswers},
+		{"metadata_fetch_cache:", bookres.MetadataCache},
+		{"pcache:book:", bookres.MetadataCache},
+		{"pcache:q:", bookres.ProviderAnswers},
+		{"pcache:asin:", bookres.ProviderAnswers},
 	}
 }
 
@@ -111,7 +111,7 @@ func RawRows() Rows {
 	rows := Rows{}
 	for _, f := range RawFamilies() {
 		for _, m := range []string{"SetRaw", "DeleteRaw", "DeleteRawBatch"} {
-			rows[RawMethod(m, f.Prefix)] = []ops.Resource{f.Resource}
+			rows[RawMethod(m, f.Prefix)] = []bookres.Resource{f.Resource}
 		}
 	}
 	return rows
@@ -144,6 +144,6 @@ func Merge(tables ...Rows) (Rows, error) {
 	return out, nil
 }
 
-func sameSet(a, b []ops.Resource) bool {
+func sameSet(a, b []bookres.Resource) bool {
 	return slices.Equal(resources.Union(a), resources.Union(b))
 }

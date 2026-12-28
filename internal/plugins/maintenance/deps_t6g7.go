@@ -12,12 +12,12 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 
 	"github.com/falkcorp/audiobook-organizer/internal/applygate"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	"github.com/falkcorp/audiobook-organizer/internal/usermerge"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // The books module's own t6g7Deps (F5-18 A6), dark: nothing calls the builder
@@ -405,19 +405,19 @@ type booksT6G7Writer struct {
 }
 
 func (w *booksT6G7Writer) BatchUpsertBookFiles(files []*database.BookFile) error {
-	return w.gate.do(runless(), "BatchUpsertBookFiles", kindRef(ops.ResBookFiles), func(context.Context) error {
+	return w.gate.do(runless(), "BatchUpsertBookFiles", kindRef(bookres.BookFiles), func(context.Context) error {
 		return w.src.BatchUpsertBookFiles(files)
 	})
 }
 
 func (w *booksT6G7Writer) CreateOperationChange(change *database.OperationChange) error {
-	return w.gate.do(runless(), "CreateOperationChange", kindRef(ops.ResOperations), func(context.Context) error {
+	return w.gate.do(runless(), "CreateOperationChange", kindRef(bookres.Operations), func(context.Context) error {
 		return database.RecordOperationChange(w.src, change)
 	})
 }
 
 func (w *booksT6G7Writer) CreateSeries(name string, authorID *int) (s *database.Series, err error) {
-	err = w.gate.do(runless(), "CreateSeries", kindRef(ops.ResSeries), func(context.Context) error {
+	err = w.gate.do(runless(), "CreateSeries", kindRef(bookres.Series), func(context.Context) error {
 		var e error
 		s, e = w.src.CreateSeries(name, authorID)
 		return e
@@ -426,7 +426,7 @@ func (w *booksT6G7Writer) CreateSeries(name string, authorID *int) (s *database.
 }
 
 func (w *booksT6G7Writer) DeleteSeriesIfUnreferenced(id int, expectName string, expectAuthorID *int) (deleted bool, err error) {
-	err = w.gate.do(runless(), "DeleteSeriesIfUnreferenced", kindRef(ops.ResSeries), func(context.Context) error {
+	err = w.gate.do(runless(), "DeleteSeriesIfUnreferenced", kindRef(bookres.Series), func(context.Context) error {
 		d, e := srcCap[database.SeriesUnreferencedDeleter](w.src, "check-and-delete series writer")
 		if e != nil {
 			return e
@@ -487,7 +487,7 @@ func (w *booksT6G7Writer) ModifyBookFile(bookID, fileID string, fn func(*databas
 }
 
 func (w *booksT6G7Writer) RebuildReviewStatusIndex(apply bool) (rep database.ReviewStatusIndexRepair, err error) {
-	err = w.gate.do(runless(), "RebuildReviewStatusIndex", kindRef(ops.ResReviewItems), func(context.Context) error {
+	err = w.gate.do(runless(), "RebuildReviewStatusIndex", kindRef(bookres.ReviewItems), func(context.Context) error {
 		r, e := srcCap[database.ReviewStatusIndexRepairer](w.src, "review-status index repairer")
 		if e != nil {
 			return e
@@ -499,25 +499,25 @@ func (w *booksT6G7Writer) RebuildReviewStatusIndex(apply bool) (rep database.Rev
 }
 
 func (w *booksT6G7Writer) RecordMetadataChange(rec *database.MetadataChangeRecord) error {
-	return w.gate.do(runless(), "RecordMetadataChange", kindRef(ops.ResBooks), func(context.Context) error {
+	return w.gate.do(runless(), "RecordMetadataChange", kindRef(bookres.Books), func(context.Context) error {
 		return w.src.RecordMetadataChange(rec)
 	})
 }
 
 func (w *booksT6G7Writer) RecordPathChange(change *database.BookPathChange) error {
-	return w.gate.do(runless(), "RecordPathChange", kindRef(ops.ResBooks), func(context.Context) error {
+	return w.gate.do(runless(), "RecordPathChange", kindRef(bookres.Books), func(context.Context) error {
 		return w.src.RecordPathChange(change)
 	})
 }
 
 func (w *booksT6G7Writer) SetUserPreferenceForUser(userID, key, value string) error {
-	return w.gate.do(runless(), "SetUserPreferenceForUser", kindRef(ops.ResUserState), func(context.Context) error {
+	return w.gate.do(runless(), "SetUserPreferenceForUser", kindRef(bookres.UserState), func(context.Context) error {
 		return w.src.SetUserPreferenceForUser(userID, key, value)
 	})
 }
 
 func (w *booksT6G7Writer) UpdateBookFiles(ctx context.Context, files []*database.BookFile, afterRow func(i int, applied bool)) (n int, err error) {
-	err = w.gate.do(ctx, "UpdateBookFiles", kindRef(ops.ResBookFiles), func(ctx context.Context) error {
+	err = w.gate.do(ctx, "UpdateBookFiles", kindRef(bookres.BookFiles), func(ctx context.Context) error {
 		var e error
 		n, e = w.src.UpdateBookFiles(ctx, files, afterRow)
 		return e
@@ -526,7 +526,7 @@ func (w *booksT6G7Writer) UpdateBookFiles(ctx context.Context, files []*database
 }
 
 func (w *booksT6G7Writer) RunBulkWriteBack(ctx context.Context, opID string, bookIDs []string, doRename bool, startIdx int, progress operations.ProgressReporter) error {
-	return w.gate.do(ctx, "RunBulkWriteBack", kindRef(ops.ResBooks), func(ctx context.Context) error {
+	return w.gate.do(ctx, "RunBulkWriteBack", kindRef(bookres.Books), func(ctx context.Context) error {
 		if w.writeBack == nil {
 			return errT6g7NoWriteBack
 		}
@@ -535,7 +535,7 @@ func (w *booksT6G7Writer) RunBulkWriteBack(ctx context.Context, opID string, boo
 }
 
 func (w *booksT6G7Writer) ApplyUserMerge(ctx context.Context, req usermerge.ApplyRequest, prog usermerge.Progress) (j *usermerge.Journal, err error) {
-	err = w.gate.do(ctx, "ApplyUserMerge", kindRef(ops.ResUserState), func(ctx context.Context) error {
+	err = w.gate.do(ctx, "ApplyUserMerge", kindRef(bookres.UserState), func(ctx context.Context) error {
 		if w.merge == nil {
 			return errT6g7NoUserMerge
 		}
@@ -547,7 +547,7 @@ func (w *booksT6G7Writer) ApplyUserMerge(ctx context.Context, req usermerge.Appl
 }
 
 func (w *booksT6G7Writer) ResumeUserMerge(ctx context.Context, journalID string, prog usermerge.Progress) (j *usermerge.Journal, err error) {
-	err = w.gate.do(ctx, "ResumeUserMerge", kindRef(ops.ResUserState), func(ctx context.Context) error {
+	err = w.gate.do(ctx, "ResumeUserMerge", kindRef(bookres.UserState), func(ctx context.Context) error {
 		if w.merge == nil {
 			return errT6g7NoUserMerge
 		}
@@ -559,7 +559,7 @@ func (w *booksT6G7Writer) ResumeUserMerge(ctx context.Context, journalID string,
 }
 
 func (w *booksT6G7Writer) UndoUserMerge(ctx context.Context, req usermerge.UndoRequest, prog usermerge.Progress) (j *usermerge.Journal, err error) {
-	err = w.gate.do(ctx, "UndoUserMerge", kindRef(ops.ResUserState), func(ctx context.Context) error {
+	err = w.gate.do(ctx, "UndoUserMerge", kindRef(bookres.UserState), func(ctx context.Context) error {
 		if w.merge == nil {
 			return errT6g7NoUserMerge
 		}

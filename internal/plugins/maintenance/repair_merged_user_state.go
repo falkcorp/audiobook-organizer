@@ -42,7 +42,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/syncapi/progress"
 
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 )
 
 type repairMergedUserStateParams struct {
@@ -294,13 +294,13 @@ func (p *Plugin) repairMergedUserStateNative(deps t6g6Deps, sched func(tasks.Kin
 	// (sync_identity), which are not user state. ModifyBook also stamps the metadata
 	// cache stale on an identity change and stages the ident: rows (metadata_cache
 	// and indexes: the shared row of ModifyBook, kinds_resources.go).
-	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResUserState)),
-		tasks.Res("books", string(ops.ResSyncIdentity)), tasks.Res("books", string(ops.ResMetadataCache)),
-		tasks.Res("books", string(ops.ResIndexes))).
+	c.Effects = tasks.Writes(tasks.Res("books", string(bookres.Books)), tasks.Res("books", string(bookres.UserState)),
+		tasks.Res("books", string(bookres.SyncIdentity)), tasks.Res("books", string(bookres.MetadataCache)),
+		tasks.Res("books", string(bookres.Indexes))).
 		// Each move holds its stranded book and the survivor it writes
 		// (merge.RepairMergedUserState, internal/booklock), so the kind waits
 		// only for those. The bookmark copies are keyed by sync item, not book.
-		PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes))
+		PerItem(t6g3Res(bookres.Books), t6g3Res(bookres.MetadataCache), t6g3Res(bookres.Indexes))
 	// FromZero after a restart: the state merge is idempotent (finished is sticky, the
 	// newest position wins) and bookmarks are copied only if absent.
 	c.Resume = tasks.ResumeFromZero

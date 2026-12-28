@@ -12,8 +12,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -332,4 +332,4 @@ func TestApply_FencedWritesNeverRenewTheLease(t *testing.T) {
 }
 
 // Writes implements Fixer: Modify only.
-func (f *partitionFixer) Writes() []ops.Resource { return nil }
+func (f *partitionFixer) Writes() []bookres.Resource { return nil }

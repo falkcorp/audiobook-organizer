@@ -12,8 +12,8 @@ import (
 
 	"github.com/falkcorp/mediacore/tasks"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance/resources"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // The effects oracle (F5-04 review m5). A kind's declared write set used to be
@@ -37,7 +37,7 @@ import (
 //   - oracleReads: a recorded call that writes nothing.
 
 // tableRow is Table's row for a store method, failing the test if there is none.
-func tableRow(t *testing.T, method string) []ops.Resource {
+func tableRow(t *testing.T, method string) []bookres.Resource {
 	t.Helper()
 	rows, ok := resources.Table()[method]
 	require.True(t, ok, "resources.Table has no row for %s", method)
@@ -45,10 +45,10 @@ func tableRow(t *testing.T, method string) []ops.Resource {
 }
 
 // oracleWriters maps a recorded writer-surface call word to what it writes.
-func oracleWriters(t *testing.T) map[string][]ops.Resource {
+func oracleWriters(t *testing.T) map[string][]bookres.Resource {
 	t.Helper()
 	settings := tableRow(t, "SetSetting")
-	return map[string][]ops.Resource{
+	return map[string][]bookres.Resource{
 		// Main-keyspace store methods: the maintenance writer table's own rows.
 		"ModifyBook": tableRow(t, "ModifyBook"),
 		"SetSetting": settings,
@@ -56,37 +56,37 @@ func oracleWriters(t *testing.T) map[string][]ops.Resource {
 		// soft-delete, the sources' files moved to the keep (book_files), the
 		// carried external ids, listening state and sync ids, and the undo
 		// journal: Table "MergeBooks" plus the file move.
-		"MergeSplitBookClusterRechecked": resources.Union(tableRow(t, "MergeBooks"), []ops.Resource{ops.ResBookFiles}),
+		"MergeSplitBookClusterRechecked": resources.Union(tableRow(t, "MergeBooks"), []bookres.Resource{bookres.BookFiles}),
 		// split_book_candidate: rows (SplitBookCandidateStore Save/Delete): the
 		// resource this PR added for them.
-		"SaveAll":         {ops.ResSplitBookCandidates},
-		"DeleteCandidate": {ops.ResSplitBookCandidates},
+		"SaveAll":         {bookres.SplitBookCandidates},
+		"DeleteCandidate": {bookres.SplitBookCandidates},
 		// Candidate, label and embedding rows share the embedding keyspace
 		// (seams.d/F5-04.md): EmbeddingStore.Delete (emb:v:book, emb:v:author),
 		// the labeled-example and candidate writers, the candidate-status index
 		// rows (dedup:s:), the f16 re-encode and the flags kept beside them.
-		"Delete":                       {ops.ResEmbeddings},
-		"Upsert":                       {ops.ResEmbeddings},
-		"UpsertLabeledExample":         {ops.ResEmbeddings},
-		"ReclassifyCandidate":          {ops.ResEmbeddings},
-		"Reclassify":                   {ops.ResEmbeddings},
-		"UpdateCandidateScores":        {ops.ResEmbeddings},
-		"SyncCandidateWrites":          {ops.ResEmbeddings},
-		"WriteStatus":                  {ops.ResEmbeddings},
-		"SetCandidateStatusIndexBuilt": {ops.ResEmbeddings},
-		"ReencodeRows":                 {ops.ResEmbeddings},
+		"Delete":                       {bookres.Embeddings},
+		"Upsert":                       {bookres.Embeddings},
+		"UpsertLabeledExample":         {bookres.Embeddings},
+		"ReclassifyCandidate":          {bookres.Embeddings},
+		"Reclassify":                   {bookres.Embeddings},
+		"UpdateCandidateScores":        {bookres.Embeddings},
+		"SyncCandidateWrites":          {bookres.Embeddings},
+		"WriteStatus":                  {bookres.Embeddings},
+		"SetCandidateStatusIndexBuilt": {bookres.Embeddings},
+		"ReencodeRows":                 {bookres.Embeddings},
 		// The ISBN/ASIN secondary index rows live with the book rows, the flag in
 		// settings.
-		"WriteISBN":         {ops.ResBooks},
+		"WriteISBN":         {bookres.Books},
 		"SetISBNIndexBuilt": settings,
 		// The window-print and LSH indexes: fpwinidx:, fpidx: and fpidx_meta: rows,
 		// and their built flags in settings.
-		"PutWindow":           {ops.ResFingerprintIndex},
+		"PutWindow":           {bookres.FingerprintIndex},
 		"SetWindowIndexBuilt": settings,
-		"PutLSHEntries":       {ops.ResFingerprintIndex},
+		"PutLSHEntries":       {bookres.FingerprintIndex},
 		"SetLSHIndexBuilt":    settings,
 		// The segment-field drop rewrites BookFile values.
-		"Sweep": {ops.ResBookFiles},
+		"Sweep": {bookres.BookFiles},
 		// Persisting a calibrated band config writes the config settings.
 		"PersistBandThresholds": settings,
 	}
@@ -108,9 +108,9 @@ var oracleReads = map[string]bool{
 
 // observedWrites is the resources a probe's calls wrote, by the oracle, and the
 // writer-surface call words it saw. It fails on a call word nobody classified.
-func observedWrites(t *testing.T, pr writeProbe, writers map[string][]ops.Resource) (got []ops.Resource, words []string) {
+func observedWrites(t *testing.T, pr writeProbe, writers map[string][]bookres.Resource) (got []bookres.Resource, words []string) {
 	t.Helper()
-	seen := map[ops.Resource]bool{}
+	seen := map[bookres.Resource]bool{}
 	for _, call := range pr.Calls() {
 		word, _, _ := strings.Cut(call, " ")
 		switch rs, isWriter := writers[word]; {
@@ -133,7 +133,7 @@ func observedWrites(t *testing.T, pr writeProbe, writers map[string][]ops.Resour
 
 // requireDeclaredCoversObserved: every resource an observed write touched is in
 // the kind's declared write set.
-func requireDeclaredCoversObserved(t *testing.T, def tasks.Definition, kind tasks.Kind, observed []ops.Resource) {
+func requireDeclaredCoversObserved(t *testing.T, def tasks.Definition, kind tasks.Kind, observed []bookres.Resource) {
 	t.Helper()
 	declared := map[string]bool{}
 	for _, s := range refStrings2(tasks.CommonOf(def).Effects.WriteSet()) {

@@ -22,13 +22,13 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/aiscan"
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/errhandling"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/entities"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // scanApplyStore is what applying a result needs: the shared author merge and the
@@ -619,7 +619,7 @@ func (s *Server) aiScanApplyNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sc
 		ConcurrencyKey: "books.entities.author-merge",
 		Perms:          t7Perms(auth.PermLibraryEditMetadata),
 	})
-	c.Effects = t7HeldBookWrites(ops.ResAuthors, ops.ResOperations, ops.ResAIScans)
+	c.Effects = t7HeldBookWrites(bookres.Authors, bookres.Operations, bookres.AIScans)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, scanApplyReport]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (scanApplyReport, error) {

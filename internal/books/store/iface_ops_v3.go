@@ -77,8 +77,7 @@ type WorkerProgress struct {
 }
 
 // ProgressSnapshot is the typed progress of sdk-api.md section 7 (the brief
-// calls it section 6), defined here so pkg/ops (05-PR5) can type-alias it and
-// there is one definition.
+// calls it section 6).
 type ProgressSnapshot struct {
 	Phase     string           `json:"phase"`
 	Phases    []string         `json:"phases"`     // declared order

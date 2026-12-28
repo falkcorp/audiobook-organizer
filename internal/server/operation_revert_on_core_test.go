@@ -15,8 +15,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/operations"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // revertFakeClient answers Get from a script of views, one per call (the last
@@ -145,7 +145,7 @@ func TestOperationRevertNative_WritesEveryBooksResource(t *testing.T) {
 	assert.Empty(t, tasks.Problems(d))
 	c := tasks.CommonOf(d)
 	var want []string
-	for _, r := range ops.Resources() {
+	for _, r := range bookres.All() {
 		want = append(want, string(r))
 	}
 	var got []string

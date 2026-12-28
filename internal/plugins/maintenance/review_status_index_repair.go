@@ -12,8 +12,8 @@ import (
 
 	"github.com/falkcorp/mediacore/tasks"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // Repairing the review-item status index.
@@ -81,7 +81,7 @@ func (p *Plugin) reviewStatusIndexRepairNative(deps t6g7Deps, sched func(tasks.K
 	c := t6g7Common(reviewStatusIndexRepairKind, sched)
 	c.Title = "Repair review-queue status index"
 	c.Help = reviewStatusIndexRepairHelp
-	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResReviewItems)))
+	c.Effects = tasks.Writes(tasks.Res("books", string(bookres.ReviewItems)))
 	// FromZero after a restart: the rebuild is one synced batch and idempotent, so a
 	// re-run from scratch is the correct resume.
 	c.Resume = tasks.ResumeFromZero

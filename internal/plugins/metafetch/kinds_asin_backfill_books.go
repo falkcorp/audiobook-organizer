@@ -11,8 +11,8 @@ import (
 	"github.com/falkcorp/mediacore/entity"
 	"github.com/falkcorp/mediacore/tasks"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // asinBackfillBooksKind is the ASIN/ISBN follow-on a metadata apply starts for
@@ -85,8 +85,8 @@ func (p *Plugin) asinBackfillBooksNative(d KindDeps, _ func(tasks.Kind) *tasks.S
 	// apply instead of the Activity page's System section.
 	c.Notify = tasks.NotifyAlert
 	// The walk's write set (asinBackfillNative): the same body.
-	c.Effects = tasks.Writes(res(ops.ResBooks, ops.ResAuthors, ops.ResMetadataCache, ops.ResIndexes, ops.ResProviderAnswers, ops.ResASINMisses, ops.ResMetafetchBackfill)...).PerItem(res(ops.ResBooks, ops.ResIndexes)...).
-		WholeKindOf(reasonASINPointerDuringLookup, res(ops.ResMetadataCache)...)
+	c.Effects = tasks.Writes(res(bookres.Books, bookres.Authors, bookres.MetadataCache, bookres.Indexes, bookres.ProviderAnswers, bookres.ASINMisses, bookres.MetafetchBackfill)...).PerItem(res(bookres.Books, bookres.Indexes)...).
+		WholeKindOf(reasonASINPointerDuringLookup, res(bookres.MetadataCache)...)
 	c.Subjects = backfillSubjects
 	// A run of book ids takes no checkpoint; a restart re-checks them all.
 	c.Resume = tasks.ResumeFromZero

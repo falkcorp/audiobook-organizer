@@ -10,9 +10,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // declaredFixture is a Writer with every surface wired over one Pebble store,
@@ -114,18 +114,18 @@ func TestWriter_RefusesAWriteItsFixerDidNotDeclare(t *testing.T) {
 // the credits, the same call gets past the check.
 func TestWriter_DeclarationCoversExactlyItsResources(t *testing.T) {
 	w, st, book := declaredFixture(t)
-	w.declare([]ops.Resource{ops.ResOperations})
+	w.declare([]bookres.Resource{bookres.Operations})
 	require.NoError(t, w.Journal(book, "metadata_update", "title", "a", "b"))
 	_, err := w.ModifyCredits(book, func(cur []database.BookAuthor) ([]database.BookAuthor, UndoEntry, error) {
 		t.Error("an undeclared credit write ran")
 		return cur, UndoEntry{}, nil
 	})
 	require.ErrorIs(t, err, ErrUndeclaredWrite)
-	require.ErrorContains(t, err, string(ops.ResAuthors))
+	require.ErrorContains(t, err, string(bookres.Authors))
 	err = w.LockFields(book, database.FieldKeySeriesName)
 	require.ErrorIs(t, err, ErrUndeclaredWrite, "LockFields also writes field_states and user_state")
 
-	w.declare([]ops.Resource{ops.ResOperations, ops.ResAuthors})
+	w.declare([]bookres.Resource{bookres.Operations, bookres.Authors})
 	ran := false
 	_, err = w.ModifyCredits(book, func(cur []database.BookAuthor) ([]database.BookAuthor, UndoEntry, error) {
 		ran = true

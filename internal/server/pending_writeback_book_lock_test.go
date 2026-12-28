@@ -13,9 +13,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/scanlock"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/tasks/taskstest"
 )
@@ -78,7 +78,7 @@ func TestPendingWriteBack_EachBookWaitsForItsOwnLockOnly(t *testing.T) {
 		p.books[id] = database.Book{ID: id, MetadataUpdatedAt: &now, LastWrittenAt: &before}
 	}
 	h := &t7Host{FakeRun: taskstest.NewFakeRun(context.Background(), "books.library.write-back-pending"), mode: tasks.ModeLive}
-	releaseCore, err := h.FakeRun.LockRefs(context.Background(), tasks.ResID("books", string(ops.ResBooks), "b1"))
+	releaseCore, err := h.FakeRun.LockRefs(context.Background(), tasks.ResID("books", string(bookres.Books), "b1"))
 	require.NoError(t, err)
 	scanHold, err := scanlock.Books.LockSet(context.Background(), []string{"b2"})
 	require.NoError(t, err)

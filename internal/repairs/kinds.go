@@ -22,8 +22,8 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // This file is the native-shell half of the repairs framework (05-tasks
@@ -563,7 +563,7 @@ func (k *repairKind) apply(ic *tasks.ItemRC, w tasks.Writer, params json.RawMess
 	}
 	err := w.Do(ctx, tasks.Write{
 		Name:     "books.repairs." + f.ID(),
-		Resource: tasks.Res("books", string(ops.ResBooks)),
+		Resource: tasks.Res("books", string(bookres.Books)),
 		Subject:  subject,
 	}, func(ctx context.Context) ([]tasks.Change, error) {
 		// The repairs.Writer journals what it writes itself (history rows,

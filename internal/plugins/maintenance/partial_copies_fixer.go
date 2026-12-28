@@ -22,6 +22,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/deluge"
 	"github.com/falkcorp/audiobook-organizer/internal/filehash"
@@ -29,7 +30,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // partialCopiesFixerID is the Repairs-lane id of the partial-download-copies
@@ -350,7 +350,7 @@ func (f *partialCopiesFixer) NoScanStandDown() bool { return true }
 func (f *partialCopiesFixer) PlanOnly() bool { return true }
 
 // Writes implements repairs.Fixer: nothing: it is plan-only and its Apply refuses.
-func (f *partialCopiesFixer) Writes() []ops.Resource { return nil }
+func (f *partialCopiesFixer) Writes() []bookres.Resource { return nil }
 
 // Apply refuses: this release is the preview.
 func (f *partialCopiesFixer) Apply(_ context.Context, _ *repairs.Writer, fresh repairs.Row) error {

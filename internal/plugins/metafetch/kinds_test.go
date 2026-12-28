@@ -21,9 +21,9 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/tasks/taskstest"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
@@ -48,9 +48,9 @@ type kindRow struct {
 	Priority tasks.Priority
 	// Timeout is HEAD's Timeout, carried unchanged.
 	Timeout time.Duration
-	// Writes is the native write set as pkg/ops constants; ReadOnly is
+	// Writes is the native write set as bookres constants; ReadOnly is
 	// tasks.ReadOnly (no write set).
-	Writes   []ops.Resource
+	Writes   []bookres.Resource
 	ReadOnly bool
 	// Par is the parallelism String() of each pool the body runs (rule R4).
 	Par []string
@@ -81,7 +81,7 @@ func metafetchRows() []kindRow {
 			// backfills' dispatch claim (backfillSubjects), which Effects must cover.
 			// provider_answers: the Audible lookups fill the shared answer rows
 			// (pcache:q:, pcache:asin:), split from metadata_cache 2026-12-22.
-			Writes:   []ops.Resource{ops.ResBooks, ops.ResAuthors, ops.ResMetadataCache, ops.ResIndexes, ops.ResASINMisses, ops.ResMetafetchBackfill, ops.ResProviderAnswers},
+			Writes:   []bookres.Resource{bookres.Books, bookres.Authors, bookres.MetadataCache, bookres.Indexes, bookres.ASINMisses, bookres.MetafetchBackfill, bookres.ProviderAnswers},
 			Par:      []string{"fixed(4): Audible's token bucket is the throttle; workers param, default 4, clamped 1..8"},
 			HeadKey:  "metafetch.asin-backfill",
 			NotWhile: []tasks.Kind{"books.catalog.harvest-authors", "books.identification.advance"},
@@ -92,7 +92,7 @@ func metafetchRows() []kindRow {
 			Priority: tasks.PriorityLow,
 			// The books' pointer rows (metadata_cache) and the shared answer
 			// rows they point at (provider_answers).
-			Writes:  []ops.Resource{ops.ResMetadataCache, ops.ResProviderAnswers},
+			Writes:  []bookres.Resource{bookres.MetadataCache, bookres.ProviderAnswers},
 			Par:     []string{"fixed(8): store-bound point-gets; the metadata-cache reaper's resolve figure"},
 			HeadKey: "metafetch.pcache-sweep",
 		},
@@ -127,7 +127,7 @@ func byKind(t *testing.T, defs []tasks.Definition, kind tasks.Kind) tasks.Defini
 	return nil
 }
 
-func refStrings(rs []ops.Resource) []string {
+func refStrings(rs []bookres.Resource) []string {
 	out := make([]string, 0, len(rs))
 	for _, r := range rs {
 		out = append(out, "books/"+string(r))

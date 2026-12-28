@@ -27,6 +27,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/applygate"
 	"github.com/falkcorp/audiobook-organizer/internal/authorjunk"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/linkintegrity"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -37,7 +38,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 	"github.com/falkcorp/audiobook-organizer/internal/util"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // --- Repairs lane: junk authors ---
@@ -2363,8 +2363,8 @@ func (f *junkAuthorFixer) Replan(ctx context.Context, raw json.RawMessage, plann
 // (the book row), and the author rows it mints and deletes through its store
 // (MintAuthor, DeleteAuthor: authors). LockFields for a given author (field_states, and the
 // pre-migration preference blob it deletes: user_state).
-func (f *junkAuthorFixer) Writes() []ops.Resource {
-	return []ops.Resource{ops.ResAuthors, ops.ResFieldStates, ops.ResUserState, ops.ResOperations}
+func (f *junkAuthorFixer) Writes() []bookres.Resource {
+	return []bookres.Resource{bookres.Authors, bookres.FieldStates, bookres.UserState, bookres.Operations}
 }
 
 // Apply writes one fresh row through w: an author row created first when the

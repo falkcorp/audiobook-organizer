@@ -13,9 +13,9 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -339,7 +339,7 @@ func t6g2BookFileAcoustIDIndexRepairMeta() t6g2Meta {
 		Kind:     t6g2KindBookFileAcoustIDIndexRepair,
 		Title:    t6g2BookFileAcoustIDIndexRepairTitle,
 		Help:     t6g2BookFileAcoustIDIndexRepairHelp,
-		Effects:  tasks.Writes(t6g2Res(ops.ResBookFiles)...).AlsoReads(t6g2Res(ops.ResBookFiles)...),
+		Effects:  tasks.Writes(t6g2Res(bookres.BookFiles)...).AlsoReads(t6g2Res(bookres.BookFiles)...),
 		Resume:   tasks.ResumeContinue,
 		Priority: tasks.PriorityLow,
 		Timeout:  60 * time.Minute,

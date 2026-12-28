@@ -15,9 +15,9 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/books/writer"
 	"github.com/falkcorp/audiobook-organizer/internal/books/writer/writertest"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // allRows is every row the gated writers read: the shared table, metafetch's
@@ -29,7 +29,7 @@ func allRows(t testing.TB) writer.Rows {
 	return rows
 }
 
-func refsOf(row []ops.Resource) []entity.Ref {
+func refsOf(row []bookres.Resource) []entity.Ref {
 	out := make([]entity.Ref, 0, len(row))
 	for _, r := range row {
 		out = append(out, tasks.Res(writer.Module, string(r)))
@@ -37,7 +37,7 @@ func refsOf(row []ops.Resource) []entity.Ref {
 	return out
 }
 
-func sortedNames(row []ops.Resource) []string {
+func sortedNames(row []bookres.Resource) []string {
 	out := make([]string, len(row))
 	for i, r := range row {
 		out[i] = string(r)
@@ -46,7 +46,7 @@ func sortedNames(row []ops.Resource) []string {
 	return slices.Compact(out)
 }
 
-var subject = tasks.ResID(writer.Module, string(ops.ResBooks), "bk-1")
+var subject = tasks.ResID(writer.Module, string(bookres.Books), "bk-1")
 
 // TestGate_EveryRowIsFencedOnEveryResource (F5-18b O17, proves 1): for EVERY
 // row of the stack's method-to-resource tables, a kind that declares the whole
@@ -106,9 +106,9 @@ func TestGate_EveryRowIsFencedOnEveryResource(t *testing.T) {
 // permit, see Gate.Do; F5-18c decides what each group does about it); a
 // Preview of a stamped method records the intent and never calls fn.
 func TestGate_UnknownEmptyAndPreview(t *testing.T) {
-	rows := writer.Rows{"Known": {ops.ResBooks}, "Quiet": {}}
+	rows := writer.Rows{"Known": {bookres.Books}, "Quiet": {}}
 	t.Run("unknown method", func(t *testing.T) {
-		w := writertest.ForSet("books.k", refsOf([]ops.Resource{ops.ResBooks}), tasks.ModeLive)
+		w := writertest.ForSet("books.k", refsOf([]bookres.Resource{bookres.Books}), tasks.ModeLive)
 		called := false
 		err := writer.New(w, rows).Do(t.Context(), "Mystery", subject, func(context.Context) ([]tasks.Change, error) { called = true; return nil, nil })
 		require.ErrorIs(t, err, writer.ErrNoRow)
@@ -140,7 +140,7 @@ func TestGate_UnknownEmptyAndPreview(t *testing.T) {
 		require.ErrorIs(t, err, boom)
 	})
 	t.Run("preview records and does not call fn", func(t *testing.T) {
-		w := writertest.ForSet("books.k", refsOf([]ops.Resource{ops.ResBooks}), tasks.ModePreview)
+		w := writertest.ForSet("books.k", refsOf([]bookres.Resource{bookres.Books}), tasks.ModePreview)
 		called := false
 		err := writer.New(w, rows).Do(t.Context(), "Known", subject, func(context.Context) ([]tasks.Change, error) { called = true; return nil, nil })
 		require.ErrorIs(t, err, tasks.ErrPreview)
@@ -157,7 +157,7 @@ func TestGate_UnknownEmptyAndPreview(t *testing.T) {
 // The stamp is the row sorted and without repeats, named for the method, so the
 // recorded intent does not depend on a row's literal order.
 func TestGate_StampIsSortedWholeRowNamedForTheMethod(t *testing.T) {
-	g := writer.New(nil, writer.Rows{"M": {ops.ResIndexes, ops.ResBooks, ops.ResIndexes, ops.ResAuthors}})
+	g := writer.New(nil, writer.Rows{"M": {bookres.Indexes, bookres.Books, bookres.Indexes, bookres.Authors}})
 	w, ok := g.Stamp("M", subject)
 	require.True(t, ok)
 	require.Equal(t, "books.M", w.Name)
@@ -171,11 +171,11 @@ func TestGate_StampIsSortedWholeRowNamedForTheMethod(t *testing.T) {
 // Rows from two tables merge when they agree and fail when a method has two
 // different rows; the shared table and metafetch's rows must agree today.
 func TestMerge_And_MetafetchApplyRows_AgreeWithTheSharedTable(t *testing.T) {
-	_, err := writer.Merge(writer.Rows{"X": {ops.ResBooks}}, writer.Rows{"X": {ops.ResBooks}})
+	_, err := writer.Merge(writer.Rows{"X": {bookres.Books}}, writer.Rows{"X": {bookres.Books}})
 	require.NoError(t, err)
-	_, err = writer.Merge(writer.Rows{"X": {ops.ResBooks, ops.ResIndexes}}, writer.Rows{"X": {ops.ResIndexes, ops.ResBooks}})
+	_, err = writer.Merge(writer.Rows{"X": {bookres.Books, bookres.Indexes}}, writer.Rows{"X": {bookres.Indexes, bookres.Books}})
 	require.NoError(t, err, "rows are compared as sets")
-	_, err = writer.Merge(writer.Rows{"X": {ops.ResBooks}}, writer.Rows{"X": {ops.ResBooks, ops.ResIndexes}})
+	_, err = writer.Merge(writer.Rows{"X": {bookres.Books}}, writer.Rows{"X": {bookres.Books, bookres.Indexes}})
 	require.Error(t, err)
 
 	shared := writer.SharedRows()
@@ -196,10 +196,10 @@ func TestMerge_And_MetafetchApplyRows_AgreeWithTheSharedTable(t *testing.T) {
 func TestRawRows_AreQualifiedByFamily(t *testing.T) {
 	require.Equal(t, "SetRaw/metadata_fetch_cache", writer.RawMethod("SetRaw", "metadata_fetch_cache:"))
 	rows := writer.RawRows()
-	require.Equal(t, []ops.Resource{ops.ResProviderAnswers}, rows["DeleteRaw/pcache:q"])
-	require.Equal(t, []ops.Resource{ops.ResProviderAnswers}, rows["SetRaw/pcache:asin"])
-	require.Equal(t, []ops.Resource{ops.ResMetadataCache}, rows["SetRaw/pcache:book"])
-	require.Equal(t, []ops.Resource{ops.ResMetadataCache}, rows["SetRaw/metadata_fetch_cache"])
+	require.Equal(t, []bookres.Resource{bookres.ProviderAnswers}, rows["DeleteRaw/pcache:q"])
+	require.Equal(t, []bookres.Resource{bookres.ProviderAnswers}, rows["SetRaw/pcache:asin"])
+	require.Equal(t, []bookres.Resource{bookres.MetadataCache}, rows["SetRaw/pcache:book"])
+	require.Equal(t, []bookres.Resource{bookres.MetadataCache}, rows["SetRaw/metadata_fetch_cache"])
 	require.NotContains(t, rows, "SetRaw/metadata_rejection", "metafetch's apply never raw-writes a rejection (round 2, m4)")
 	require.Len(t, rows, 3*len(writer.RawFamilies()))
 }
@@ -207,8 +207,8 @@ func TestRawRows_AreQualifiedByFamily(t *testing.T) {
 // Concurrent calls (a run's worker pool) are safe and each is admitted or
 // refused on its own row; run with -race.
 func TestGate_ConcurrentCalls(t *testing.T) {
-	rows := writer.Rows{"A": {ops.ResBooks, ops.ResIndexes}, "B": {ops.ResSeries}}
-	declared := refsOf([]ops.Resource{ops.ResBooks, ops.ResIndexes}) // not series
+	rows := writer.Rows{"A": {bookres.Books, bookres.Indexes}, "B": {bookres.Series}}
+	declared := refsOf([]bookres.Resource{bookres.Books, bookres.Indexes}) // not series
 	w := writertest.ForSet("books.k", declared, tasks.ModeLive)
 	g := writer.New(w, rows)
 	var wg sync.WaitGroup
@@ -256,7 +256,7 @@ func TestMetafetchApplyRows_ModifyBookRulePinned(t *testing.T) {
 	for _, m := range []string{"SetLastWrittenAt"} {
 		require.ElementsMatch(t, modify, local[m], "%s is a ModifyBook call", m)
 	}
-	withFile := append([]ops.Resource{ops.ResBookFiles}, modify...)
+	withFile := append([]bookres.Resource{bookres.BookFiles}, modify...)
 	for _, m := range []string{"MarkNeedsRescan", "PatchBookFileFields"} {
 		require.ElementsMatch(t, withFile, local[m], "%s is a ModifyBook call and a file-row write", m)
 	}

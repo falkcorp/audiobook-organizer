@@ -232,6 +232,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/authorname"
 	"github.com/falkcorp/audiobook-organizer/internal/boilerplate"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
@@ -244,7 +245,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -8411,8 +8411,8 @@ func changedRow(planned repairs.Row, why string) repairs.Row {
 // (user_state), the user collections it was in (collections), its sync id
 // (sync_identity), its external ids (ReassignExternalID, external_ids) and the
 // combine journal (operations).
-func (f *fragmentFixer) Writes() []ops.Resource {
-	return []ops.Resource{ops.ResBookFiles, ops.ResAuthors, ops.ResOperations, ops.ResUserState, ops.ResCollections, ops.ResSyncIdentity, ops.ResExternalIDs}
+func (f *fragmentFixer) Writes() []bookres.Resource {
+	return []bookres.Resource{bookres.BookFiles, bookres.Authors, bookres.Operations, bookres.UserState, bookres.Collections, bookres.SyncIdentity, bookres.ExternalIDs}
 }
 
 // Apply writes one fresh row. It takes merge.LockMergeRMW for the whole row

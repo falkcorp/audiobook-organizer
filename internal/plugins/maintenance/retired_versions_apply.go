@@ -16,13 +16,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/decisions"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // The Apply of the retired-versions fixer (retire plan sections 5 and 8; PR 7
@@ -671,8 +671,8 @@ func retiredApplyErr(err error) error {
 // operations), and the external-id mappings it moves through its store
 // (ReassignExternalID: external_ids). The applied-decision records it keeps
 // (decision:) are no declared resource of any kind.
-func (f *retiredVersionsFixer) Writes() []ops.Resource {
-	return []ops.Resource{ops.ResBookFiles, ops.ResOperations, ops.ResExternalIDs}
+func (f *retiredVersionsFixer) Writes() []bookres.Resource {
+	return []bookres.Resource{bookres.BookFiles, bookres.Operations, bookres.ExternalIDs}
 }
 
 // Apply retires one row (see the file comment). fresh is a row from Replan: its

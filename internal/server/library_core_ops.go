@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
@@ -26,7 +27,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/transcode"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/entity"
 	logging "github.com/falkcorp/mediacore/log"
 	"github.com/falkcorp/mediacore/tasks"
@@ -211,14 +211,14 @@ type libraryScanNativeParams struct {
 // libraryScanResources are what a scan writes: the library rows it creates and
 // updates, the files its organize hook moves, its activity entries and the
 // dedup candidates it files.
-func libraryScanResources() []ops.Resource {
-	return []ops.Resource{ops.ResBooks, ops.ResBookFiles, ops.ResAuthors, ops.ResSeries, ops.ResFiles, ops.ResActivity, ops.ResEmbeddings, ops.ResLibraryScan}
+func libraryScanResources() []bookres.Resource {
+	return []bookres.Resource{bookres.Books, bookres.BookFiles, bookres.Authors, bookres.Series, bookres.Files, bookres.Activity, bookres.Embeddings, bookres.LibraryScan}
 }
 
 // fastScanSubjects is the dispatch claim of every scan kind: discovery holds the
 // scan claim and publishes pending records, but does not write catalog tables.
 func fastScanSubjects(json.RawMessage) ([]entity.Ref, error) {
-	return t7Res(ops.ResLibraryScan, ops.ResScanPending), nil
+	return t7Res(bookres.LibraryScan, bookres.ScanPending), nil
 }
 
 // libraryScanYields: both scan kinds may be quiesced by a stand-down (core's
@@ -321,7 +321,7 @@ func libraryScanCommon(kind tasks.Kind, sched func(tasks.Kind) *tasks.Schedule) 
 func (s *Server) libraryScanNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(libraryScanOpID)
 	c := libraryScanCommon(kind, sched)
-	c.Effects = t7Writes(ops.ResLibraryScan, ops.ResScanPending, ops.ResActivity)
+	c.Effects = t7Writes(bookres.LibraryScan, bookres.ScanPending, bookres.Activity)
 	c.Subjects = fastScanSubjects
 	c.Enqueues = []tasks.Kind{scanProcessKind}
 	c.Yields = libraryScanYields
@@ -350,7 +350,7 @@ func (s *Server) libraryScanFullNative(deps t7Deps, sched func(tasks.Kind) *task
 	c := libraryScanCommon(libraryScanFullKind, sched)
 	c.Title = "Full Library Scan"
 	c.Help = "Discover every supported file under the library root and import paths for background processing."
-	c.Effects = t7Writes(ops.ResLibraryScan, ops.ResScanPending, ops.ResActivity)
+	c.Effects = t7Writes(bookres.LibraryScan, bookres.ScanPending, bookres.Activity)
 	c.Subjects = fastScanSubjects
 	c.Enqueues = []tasks.Kind{scanProcessKind}
 	c.Yields = libraryScanYields
@@ -456,7 +456,7 @@ const reasonScannerImport = "runs the folder scanner: its files, authors and ser
 // each book under its lock, and the closing auto-quarantine pass (PostScanFn)
 // quarantines each book under its lock.
 func libraryImportEffects() tasks.Effects {
-	whole := slices.DeleteFunc(libraryScanResources(), func(r ops.Resource) bool { return slices.Contains(scanBookRows, r) })
+	whole := slices.DeleteFunc(libraryScanResources(), func(r bookres.Resource) bool { return slices.Contains(scanBookRows, r) })
 	return t7Writes(append(whole, scanBookRows...)...).
 		PerItem(t7Res(scanBookRows...)...).
 		WholeKindOf(reasonScannerImport, t7Res(whole...)...)
@@ -700,7 +700,7 @@ func (s *Server) libraryOrganizeNative(deps t7Deps, sched func(tasks.Kind) *task
 	// its book and cache writes stage (indexes), per item like the book. The
 	// FetchMetadataFirst fetch also fills the shared provider-answer rows
 	// (provider_answers), which no book's lock covers.
-	c.Effects = t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResAuthors, ops.ResSeries, ops.ResFiles, ops.ResMetadataCache, ops.ResIndexes, ops.ResProviderAnswers, ops.ResActivity).PerItem(t7Res(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...)
+	c.Effects = t7Writes(bookres.Books, bookres.BookFiles, bookres.Authors, bookres.Series, bookres.Files, bookres.MetadataCache, bookres.Indexes, bookres.ProviderAnswers, bookres.Activity).PerItem(t7Res(bookres.Books, bookres.MetadataCache, bookres.Indexes)...)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, map[string]any]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (map[string]any, error) {
@@ -927,7 +927,7 @@ func (s *Server) libraryTranscodeNative(deps t7Deps, sched func(tasks.Kind) *tas
 	// Per item: the run writes its book, its version group and the book it
 	// creates for the output under their lock (libraryTranscodeCore,
 	// lockApplyBookWith), and their keyed rows with them (t7HeldBookWrites).
-	c.Effects = t7HeldBookWrites(ops.ResBookFiles, ops.ResFiles)
+	c.Effects = t7HeldBookWrites(bookres.BookFiles, bookres.Files)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {

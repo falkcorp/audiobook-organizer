@@ -26,7 +26,7 @@ import (
 	"github.com/falkcorp/mediacore/entity"
 	"github.com/falkcorp/mediacore/tasks"
 
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 )
 
 // Module is the books module's name in a resource ref.
@@ -36,7 +36,7 @@ const Module = "books"
 // resources one call of it can write. A method with no entry is unknown; an
 // entry with no resources is a method that writes no Effects resource (see
 // Gate.Do for what that lets through).
-type Rows map[string][]ops.Resource
+type Rows map[string][]bookres.Resource
 
 // ErrNoRow refuses a write whose method has no row: the gate cannot say what it
 // writes, so it does not let it through. It is returned wrapped together with
@@ -102,7 +102,7 @@ func (g *Gate) Do(ctx context.Context, method string, subject entity.Ref, fn fun
 }
 
 // refs is the row as books resource refs, sorted and without repeats.
-func refs(row []ops.Resource) []entity.Ref {
+func refs(row []bookres.Resource) []entity.Ref {
 	out := make([]entity.Ref, 0, len(row))
 	for _, r := range row {
 		out = append(out, tasks.Res(Module, string(r)))

@@ -10,9 +10,9 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/aicall"
 	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/cache"
 	"github.com/falkcorp/audiobook-organizer/internal/server"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/module"
 	"github.com/falkcorp/mediacore/tasks"
 )
@@ -103,7 +103,7 @@ func aiParsingEnabled(acc module.ConfigReads) func() bool {
 }
 
 // aiRes is a books resource.
-func aiRes(rs ...ops.Resource) []tasks.Resource {
+func aiRes(rs ...bookres.Resource) []tasks.Resource {
 	out := make([]tasks.Resource, len(rs))
 	for i, r := range rs {
 		out[i] = tasks.Res("books", string(r))
@@ -122,15 +122,15 @@ func (m *booksModule) aiBatchTasks(srv *server.Server) []tasks.Definition {
 	return aicall.BatchTasks(*m.aiCaps, aicall.BatchDeps{
 		// Verdicts update the candidates and may auto-merge a pair.
 		DedupVerdicts: sinks.DedupVerdicts,
-		DedupEffects:  tasks.Writes(aiRes(ops.ResReviewItems, ops.ResBooks, ops.ResBookFiles)...),
+		DedupEffects:  tasks.Writes(aiRes(bookres.ReviewItems, bookres.Books, bookres.BookFiles)...),
 		// The library-wide author dedup lands as a completed AI scan.
 		AuthorDedupSink:    sinks.AuthorDedupSink,
-		AuthorDedupEffects: tasks.Writes(aiRes(ops.ResAIScans)...),
+		AuthorDedupEffects: tasks.Writes(aiRes(bookres.AIScans)...),
 		ScanSink:           sinks.ScanSink,
-		ScanEffects:        tasks.Writes(aiRes(ops.ResAIScans)...),
+		ScanEffects:        tasks.Writes(aiRes(bookres.AIScans)...),
 		EmbedUpsert:        sinks.EmbedUpsert,
-		EmbedEffects:       tasks.Writes(aiRes(ops.ResEmbeddings)...),
+		EmbedEffects:       tasks.Writes(aiRes(bookres.Embeddings)...),
 		DiagnosticsSink:    sinks.DiagnosticsSink,
-		DiagnosticsEffects: tasks.Writes(aiRes(ops.ResAIJournal)...),
+		DiagnosticsEffects: tasks.Writes(aiRes(bookres.AIJournal)...),
 	})
 }

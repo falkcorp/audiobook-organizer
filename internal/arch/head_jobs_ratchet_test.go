@@ -41,24 +41,16 @@ var updateHeadJobs = flag.Bool("update-headjobs", false, "shrink testdata/headjo
 const headJobsDir = "testdata/headjobs"
 
 // headJobsPackages are the packages the plan deletes or empties, and the list
-// each one's importers (tests included) are held in. pkg/ops has two lists,
-// split by headJobsUse.
+// each one's importers (tests included) are held in.
 var headJobsPackages = map[string]string{
 	"internal/operations/registry":  "registry.txt",
 	"internal/operations/opswriter": "opswriter.txt",
 	"internal/opsmetrics":           "opsmetrics.txt",
 	"internal/walkresume":           "walkresume.txt",
 	"pkg/plugin/sdk":                "sdk.txt",
-	"pkg/ops":                       "ops_sdk.txt",
 }
 
-const (
-	// opsVocabularyList holds the files that take only the resource names from
-	// pkg/ops: they move to a books package by codemod (PR 8). ops_sdk.txt holds
-	// the files that use the v3 authoring SDK, which is deleted (PR 11).
-	opsVocabularyList = "ops_resources.txt"
-	enqueueOpList     = "enqueue_op.txt"
-)
+const enqueueOpList = "enqueue_op.txt"
 
 // headJobsUse is what one file takes from HEAD's job system.
 type headJobsUse struct {
@@ -90,9 +82,6 @@ func headJobsUseOf(name string, src []byte) (headJobsUse, error) {
 		if !ok {
 			continue
 		}
-		if pkg == "pkg/ops" && onlyOpsResources(f, imp) {
-			list = opsVocabularyList
-		}
 		u.lists = append(u.lists, list)
 	}
 	ast.Inspect(f, func(n ast.Node) bool {
@@ -102,35 +91,6 @@ func headJobsUseOf(name string, src []byte) (headJobsUse, error) {
 		return true
 	})
 	return u, nil
-}
-
-// onlyOpsResources reports whether every name f takes through imp is the
-// Resource type or one of its Res constants. A dot or blank import is not.
-func onlyOpsResources(f *ast.File, imp *ast.ImportSpec) bool {
-	alias := "ops"
-	if imp.Name != nil {
-		alias = imp.Name.Name
-	}
-	if alias == "." || alias == "_" {
-		return false
-	}
-	only := true
-	ast.Inspect(f, func(n ast.Node) bool {
-		sel, ok := n.(*ast.SelectorExpr)
-		if !ok {
-			return true
-		}
-		if id, ok := sel.X.(*ast.Ident); ok && id.Name == alias && !isOpsResourceName(sel.Sel.Name) {
-			only = false
-		}
-		return only
-	})
-	return only
-}
-
-func isOpsResourceName(name string) bool {
-	rest, ok := strings.CutPrefix(name, "Res")
-	return name == "Resource" || (ok && rest != "" && rest[0] >= 'A' && rest[0] <= 'Z')
 }
 
 // headJobsTree is every .go file of the root module with something to list, by
@@ -290,7 +250,7 @@ func TestHeadJobs_ImportersOnlyShrink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	lists := map[string]map[string]int{opsVocabularyList: {}}
+	lists := map[string]map[string]int{}
 	for _, l := range headJobsPackages {
 		lists[l] = map[string]int{}
 	}
@@ -331,17 +291,14 @@ func TestHeadJobs_EnqueueOpSitesOnlyShrink(t *testing.T) {
 }
 
 func TestHeadJobs_UseOf(t *testing.T) {
-	const imp = `import ops "` + modulePath + `/pkg/ops"` + "\n"
+	const imp = "import _ \"" + modulePath + "/pkg/plugin/sdk\"\n"
 	for _, tc := range []struct {
 		name, file, src string
 		lists           []string
 		enqueues        int
 	}{
-		{"resources only", "internal/gotham/a.go", "package a\n" + imp + "var _ ops.Resource = ops.ResBooks\n", []string{opsVocabularyList}, 0},
-		{"the SDK", "internal/gotham/a.go", "package a\n" + imp + "var _ = ops.ResBooks\nvar _ ops.TaskSpec\n", []string{"ops_sdk.txt"}, 0},
-		{"a name that only starts like one", "internal/gotham/a.go", "package a\n" + imp + "var _ = ops.Resume\n", []string{"ops_sdk.txt"}, 0},
-		{"blank import", "internal/gotham/a.go", "package a\nimport _ \"" + modulePath + "/pkg/ops\"\n", []string{"ops_sdk.txt"}, 0},
-		{"its own external test", "pkg/ops/a_test.go", "package ops_test\n" + imp + "var _ ops.TaskSpec\n", nil, 0},
+		{"blank import", "internal/gotham/a.go", "package a\n" + imp, []string{"sdk.txt"}, 0},
+		{"its own external test", "pkg/plugin/sdk/a_test.go", "package sdk_test\n" + imp, nil, 0},
 		{"tagged file, call and method value", "internal/gotham/a.go",
 			"//go:build never\n\npackage a\nfunc f(r R) { r.EnqueueOp(); g := r.EnqueueOp; g() }\n", nil, 2},
 	} {

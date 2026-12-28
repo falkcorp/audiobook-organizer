@@ -9,7 +9,7 @@ import (
 
 	"github.com/falkcorp/mediacore/tasks"
 
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 )
 
 // scanNative is the native acoustid.scan kind. HEAD has no preview and the
@@ -26,7 +26,7 @@ func (p *Plugin) scanNative(d KindDeps, sched func(tasks.Kind) *tasks.Schedule) 
 	// F5-04 declares as embeddings for every dedup candidate and label write. The
 	// scan reads books, book_files and the LSH index and writes no other family.
 	// HEAD declares no Writes.
-	c.Effects = tasks.Writes(res(ops.ResEmbeddings)...)
+	c.Effects = tasks.Writes(res(bookres.Embeddings)...)
 	// FromZero after a restart (HEAD was Drop): the body keeps no checkpoint, and the
 	// scan only upserts candidates and labels, so a re-run is the same as the next scan.
 	c.Resume = tasks.ResumeFromZero

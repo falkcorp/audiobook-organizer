@@ -14,13 +14,13 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/library"
 	"github.com/falkcorp/mediacore/rbac"
@@ -62,10 +62,10 @@ func t6g4StartRequirement() rbac.Requirement {
 	return rbac.AllOf(t6g4SettingsManageScopes...)
 }
 
-// t6g4Res is rule R7's res(s) = tasks.Res("books", s). It takes the pkg/ops
-// constants by convention; a bare string converts to ops.Resource, so
-// TestT6G4Kinds_EveryDeclaredResourceIsAPkgOpsConstant is what closes the vocabulary.
-func t6g4Res(resources ...ops.Resource) []tasks.Resource {
+// t6g4Res is rule R7's res(s) = tasks.Res("books", s). It takes the bookres
+// constants by convention; a bare string converts to bookres.Resource, so
+// TestT6G4Kinds_EveryDeclaredResourceIsABookresConstant is what closes the vocabulary.
+func t6g4Res(resources ...bookres.Resource) []tasks.Resource {
 	out := make([]tasks.Resource, len(resources))
 	for i, r := range resources {
 		out[i] = tasks.Res("books", string(r))
@@ -75,20 +75,20 @@ func t6g4Res(resources ...ops.Resource) []tasks.Resource {
 
 // t6g4ResProvenance is the resource the file-provenance ledger (the file_prov
 // keyspace the capture and export kinds append to) is declared as:
-// ops.ResFileProvenance ("file_provenance"), the constant F5-06 added. The
+// bookres.FileProvenance ("file_provenance"), the constant F5-06 added. The
 // capture and export Effects follow it; the tests spell the resource
 // independently, so a wrong value here fails a test.
-const t6g4ResProvenance = ops.ResFileProvenance
+const t6g4ResProvenance = bookres.FileProvenance
 
 // t6g4IntroTranscribeWrites is transcribe-book-intros' declared write set.
-// ResAIJournal is the whisper result journal it also writes (OpenWhisperJournal).
-// ResFiles is the clips it cuts into the clip cache (bytes on disk, written
+// bookres.AIJournal is the whisper result journal it also writes (OpenWhisperJournal).
+// bookres.Files is the clips it cuts into the clip cache (bytes on disk, written
 // outside the writer). The Effects, the expected table and the parity case
 // follow this variable; the spy map names the journal's resource itself.
-// ResMetadataCache and ResIndexes are what its ModifyBook calls can write besides
+// bookres.MetadataCache and bookres.Indexes are what its ModifyBook calls can write besides
 // the books row (the stale stamp on an identity change, the ident: rows), the
 // shared ModifyBook row of t6WriterResources.
-var t6g4IntroTranscribeWrites = []ops.Resource{ops.ResBooks, ops.ResBookFiles, ops.ResAIJournal, ops.ResFiles, ops.ResMetadataCache, ops.ResIndexes}
+var t6g4IntroTranscribeWrites = []bookres.Resource{bookres.Books, bookres.BookFiles, bookres.AIJournal, bookres.Files, bookres.MetadataCache, bookres.Indexes}
 
 // ---- the group's two interfaces and its dependency value (rule R10) ----
 
@@ -296,7 +296,7 @@ type t6g4TranscribeWrites interface {
 //
 // It is deliberately NOT part of t6g4Writer. A write through the writer is gated:
 // the writer checks the resource it touches against the kind's declared write
-// set, and these two keys have no pkg/ops Resource constant to declare, so a
+// set, and these two keys have no bookres Resource constant to declare, so a
 // gated write would be refused once F5-18 wires the real writer over rc.Writer()
 // and the counters would silently stop being written (both accumulators log a
 // failed flush and carry on). They are monitoring aggregates a run derives from

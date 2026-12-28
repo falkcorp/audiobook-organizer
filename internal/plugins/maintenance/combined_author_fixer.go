@@ -18,13 +18,13 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/authorcredit"
 	"github.com/falkcorp/audiobook-organizer/internal/authorevidence"
 	"github.com/falkcorp/audiobook-organizer/internal/authority"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/personname"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // --- Repairs lane: combined author credits ---
@@ -1496,8 +1496,8 @@ func combinedRewrite(cur []database.BookAuthor, bookID string, recIDs []int, tar
 // Writes implements repairs.Fixer: ModifyCredits and RecordChange (authors, operations), SetPrimaryAuthor
 // (the book row), and the author rows it mints and deletes through its store
 // (MintAuthor, DeleteAuthor: authors).
-func (f *combinedAuthorFixer) Writes() []ops.Resource {
-	return []ops.Resource{ops.ResAuthors, ops.ResOperations}
+func (f *combinedAuthorFixer) Writes() []bookres.Resource {
+	return []bookres.Resource{bookres.Authors, bookres.Operations}
 }
 
 // Apply writes one fresh row: the parts resolved (an author created only when

@@ -14,13 +14,13 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
 	"github.com/falkcorp/audiobook-organizer/internal/chapterverify"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -723,8 +723,8 @@ func (p *Plugin) chaptersVerifyNativeKind(deps t6g4Deps, sched *tasks.Schedule) 
 		Help:  chaptersVerifyNativeHelp,
 		// HEAD declared no Writes (it writes no book, file or chapter row). The
 		// whisper journal entries it appends and forgets are a write of
-		// ops.ResAIJournal, and the gated writer refuses an undeclared one.
-		Effects: tasks.Writes(t6g4Res(ops.ResAIJournal)...),
+		// bookres.AIJournal, and the gated writer refuses an undeclared one.
+		Effects: tasks.Writes(t6g4Res(bookres.AIJournal)...),
 		Perms:   taskkit.Scheduled(tasks.Permissions{Start: t6g4StartRequirement(), Manage: taskmanage.Requirement()}, sched),
 		// FromZero: a verdict lives only in the run's result and nothing else is
 		// written but journal entries, so a run cut off by a restart re-runs the

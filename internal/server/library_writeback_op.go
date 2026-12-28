@@ -17,9 +17,9 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // bulkWriteBackOpParams is the JSON params for the library.bulk-write-back op.
@@ -172,7 +172,7 @@ func (s *Server) bulkWriteBackNative(deps t7Deps, sched func(tasks.Kind) *tasks.
 	t7GuardFileMoves(&c.Perms, kind)
 	// PerItem(books): runBulkWriteBack locks each book (and the version copies
 	// its rename may write) before reading or writing it.
-	c.Effects = t7HeldBookWrites(ops.ResBookFiles, ops.ResFiles)
+	c.Effects = t7HeldBookWrites(bookres.BookFiles, bookres.Files)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, map[string]any]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (map[string]any, error) {

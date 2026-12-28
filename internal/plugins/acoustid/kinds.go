@@ -14,8 +14,8 @@ import (
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/tasks"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // Native books Task kinds for the acoustid plugin (F5-05, 05-tasks 5T.8.2 group
@@ -92,9 +92,9 @@ func kindCommon(kind tasks.Kind, sched func(tasks.Kind) *tasks.Schedule, noWarmu
 	return c
 }
 
-// res names books resources for an Effects value, from the pkg/ops constants
+// res names books resources for an Effects value, from the bookres constants
 // only (a literal name is a drift the resource-vocabulary test cannot see).
-func res(rs ...ops.Resource) []entity.Ref {
+func res(rs ...bookres.Resource) []entity.Ref {
 	out := make([]entity.Ref, len(rs))
 	for i, r := range rs {
 		out[i] = tasks.Res("books", string(r))

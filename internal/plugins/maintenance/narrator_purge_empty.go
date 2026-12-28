@@ -13,9 +13,9 @@ import (
 
 	"github.com/oklog/ulid/v2"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/util"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -173,12 +173,12 @@ type purgeEmptyNarratorsEnv struct {
 
 // purgeEmptyNarratorsKind builds the native kind. Writes found: the narrator
 // rows and their book links (DeleteNarrator) and the undo-ledger rows
-// (RecordOperationChange), declared as books and operations (pkg/ops has no
+// (RecordOperationChange), declared as books and operations (bookres has no
 // narrator constant);
 // HEAD declares none. The params decode into HEAD's struct after the mode key
 // (apply) is refused.
 func (p *Plugin) purgeEmptyNarratorsKind(deps t6g5Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
-	eff := tasks.Writes(tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResOperations))).WholeKind(reasonUnlinkedEntityPurge)
+	eff := tasks.Writes(tasks.Res("books", string(bookres.Books)), tasks.Res("books", string(bookres.Operations))).WholeKind(reasonUnlinkedEntityPurge)
 	return tasks.Task(purgeEmptyNarratorsKind, tasks.TaskSpec[json.RawMessage, emptyNarratorReport]{
 		Common: t6g5Common(purgeEmptyNarratorsKind, sched, tasks.Common{
 			Title: "Purge empty narrators",

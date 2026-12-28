@@ -14,11 +14,11 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	deduphandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // dedupMergeJobKind is the review queue's merge as a run (owner, 2026-12-20:
@@ -138,7 +138,7 @@ func (s *Server) afterDedupMerge(_ []string) {
 // held book's lock covers them: kind-wide, as the dedup plugin's merge kinds
 // declare it (mergeWrites).
 func t7BookMergeEffects() tasks.Effects {
-	return t7HeldBookWrites(ops.ResBookFiles, ops.ResExternalIDs, ops.ResUserState, ops.ResSyncIdentity, ops.ResOperations, ops.ResEmbeddings)
+	return t7HeldBookWrites(bookres.BookFiles, bookres.ExternalIDs, bookres.UserState, bookres.SyncIdentity, bookres.Operations, bookres.Embeddings)
 }
 
 // lockBooksForMerge is the merge lock of every dedup merge kind (the candidate

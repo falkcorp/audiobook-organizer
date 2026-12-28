@@ -16,9 +16,9 @@ import (
 	"github.com/falkcorp/mediacore/entity"
 	"github.com/falkcorp/mediacore/tasks"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/writer"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // Per-batch child runs for the long whole-library jobs (F5-18h; O24, O25, O37).
@@ -120,7 +120,7 @@ func (s batchScope) validate() error {
 }
 
 func bookFileRef(id string) entity.Ref {
-	return tasks.ResID(writer.Module, string(ops.ResBookFiles), id)
+	return tasks.ResID(writer.Module, string(bookres.BookFiles), id)
 }
 
 // subjects is the child's write set: the batch's book rows and book_file rows,
@@ -210,8 +210,8 @@ func batchRequireParent(rc *tasks.RC) error {
 // then waits for the short child, where it waited for the whole run at HEAD.
 func batchCacheRefs() []entity.Ref {
 	return []entity.Ref{
-		tasks.Res("books", string(ops.ResMetadataCache)),
-		tasks.Res("books", string(ops.ResIndexes)),
+		tasks.Res("books", string(bookres.MetadataCache)),
+		tasks.Res("books", string(bookres.Indexes)),
 	}
 }
 

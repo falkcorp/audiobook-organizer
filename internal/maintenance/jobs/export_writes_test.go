@@ -4,7 +4,7 @@
 package jobs
 
 import (
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -29,7 +29,7 @@ func JobWritesDerivations() int { return int(jobWritesDerivations.Load()) }
 
 // DeriveWrites is deriveWrites over the given traces (method lists only) and
 // table, for the tests that feed it a bad trace.
-func DeriveWrites(traces map[string][]string, table map[string][]ops.Resource) (map[string][]ops.Resource, error) {
+func DeriveWrites(traces map[string][]string, table map[string][]bookres.Resource) (map[string][]bookres.Resource, error) {
 	in := make(map[string]jobTrace, len(traces))
 	for id, methods := range traces {
 		in[id] = jobTrace{Methods: methods}
@@ -43,5 +43,5 @@ func DeriveWrites(traces map[string][]string, table map[string][]ops.Resource) (
 // would have seen the failure, and the swap and the read raced. Nothing global
 // changes here.
 func KindsWithFailingWrites(err error) ([]tasks.Definition, error) {
-	return Kinds(KindDeps{writes: func() (map[string][]ops.Resource, error) { return nil, err }}, nil)
+	return Kinds(KindDeps{writes: func() (map[string][]bookres.Resource, error) { return nil, err }}, nil)
 }

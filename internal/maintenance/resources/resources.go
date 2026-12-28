@@ -3,9 +3,9 @@
 
 // Package resources is the ONE method-to-resource table of the native
 // maintenance kinds: for a store (or writer) method name, everything that method
-// can write, as pkg/ops resource kinds.
+// can write, as bookres resource kinds.
 //
-// It lives in its own leaf package, importing only pkg/ops, so the two families
+// It lives in its own leaf package, importing only bookres, so the two families
 // of native kinds can read the same rows without importing each other:
 // internal/plugins/maintenance (the converted groups, through t6WriterResources)
 // and internal/maintenance/jobs (the legacy jobs' kinds, through jobWrites).
@@ -17,13 +17,13 @@ package resources
 import (
 	"slices"
 
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 )
 
 // Union is the sorted, de-duplicated union of the given rows, as a new
 // non-nil slice.
-func Union(rows ...[]ops.Resource) []ops.Resource {
-	out := []ops.Resource{}
+func Union(rows ...[]bookres.Resource) []bookres.Resource {
+	out := []bookres.Resource{}
 	for _, row := range rows {
 		for _, r := range row {
 			if !slices.Contains(out, r) {
@@ -129,87 +129,87 @@ func Union(rows ...[]ops.Resource) []ops.Resource {
 // writer interfaces is split by family (SetRaw/authority_lists, SetRaw/cover_text,
 // SetRaw/user_state). A group's view maps its interface's method to the qualified
 // row with the rename argument of t6WriterView (internal/plugins/maintenance).
-func Table() map[string][]ops.Resource {
+func Table() map[string][]bookres.Resource {
 	// bookW is everything ModifyBook can write (THE RULE above): the books row,
 	// the stale stamp (metadata_cache) and the ident: rows (indexes). Every method
 	// that reaches ModifyBook carries it whole. No authors since F5-18j: the
 	// store no longer stages author_books_legacy: rows (see the traced rows).
-	bookW := []ops.Resource{ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes}
+	bookW := []bookres.Resource{bookres.Books, bookres.MetadataCache, bookres.Indexes}
 	// fileRow is a file-row method that recomputes the books aggregate: its own
 	// book_files row plus BOOKW.
-	fileRow := Union([]ops.Resource{ops.ResBookFiles}, bookW)
-	rows := map[string][]ops.Resource{
+	fileRow := Union([]bookres.Resource{bookres.BookFiles}, bookW)
+	rows := map[string][]bookres.Resource{
 		// --- book rows and their derived state -----------------------------
 		// CreateBook stages the ident: rows and the author credit row it derives
 		// from Book.Authors or AuthorID (book_authors:<id> and the author_books:
 		// keys, the authors resource, the same batch SetBookAuthors writes); a new
 		// book has no cache row to stamp and, since F5-18j, no author_books_legacy:
 		// row.
-		"CreateBook":              {ops.ResBooks, ops.ResIndexes, ops.ResAuthors},
+		"CreateBook":              {bookres.Books, bookres.Indexes, bookres.Authors},
 		"ModifyBook":              bookW,
 		"UpdateBook":              bookW,
 		"RecomputeBookAggregates": bookW,
-		"SaveChaptersForBook":     {ops.ResBooks},
+		"SaveChaptersForBook":     {bookres.Books},
 		// ModifyBook with the UpdatedAt stamp left alone: the same chain, so the same row.
 		"ModifyBookPreservingUpdatedAt": bookW,
 		// PruneBookSnapshots deletes the book_ver:<id>:<nanos> snapshot rows, which
 		// the store-diff vocabulary files under books.
-		"PruneBookSnapshots": {ops.ResBooks},
+		"PruneBookSnapshots": {bookres.Books},
 		// The book write, plus the merge redirect of a book it makes visible and the
 		// pending user-state repairs onto that survivor (merge.MakeListed).
-		"SetLibraryStateOrganized": Union(bookW, []ops.Resource{ops.ResSyncIdentity, ops.ResUserState}),
+		"SetLibraryStateOrganized": Union(bookW, []bookres.Resource{bookres.SyncIdentity, bookres.UserState}),
 		// DeleteBook removes the book's author links, field-state row, embedding
 		// and dedup candidates and metadata cache with the book row (and its
 		// user_tag:book: rows, the only listening-state key it deletes); deleteBook
 		// stages the ident: rows.
-		"DeleteBook":          {ops.ResBooks, ops.ResAuthors, ops.ResFieldStates, ops.ResEmbeddings, ops.ResMetadataCache, ops.ResUserState, ops.ResIndexes},
-		"DeleteMetadataCache": {ops.ResMetadataCache, ops.ResIndexes},
+		"DeleteBook":          {bookres.Books, bookres.Authors, bookres.FieldStates, bookres.Embeddings, bookres.MetadataCache, bookres.UserState, bookres.Indexes},
+		"DeleteMetadataCache": {bookres.MetadataCache, bookres.Indexes},
 		// MergeBooks: ModifyBook / SoftDeleteBook on every member (the whole bookW
 		// row: its closures set no Title, AuthorID or ASIN today, so no cache is
 		// stamped today, but the method calls ModifyBook and THE RULE gives it the
 		// ModifyBook row), the losers' external ids, their listening state
 		// following the survivor, their sync ids and redirects, the undo journal
 		// and the sibling-move journal, and MarkIdentDirtyBestEffort.
-		"MergeBooks": Union(bookW, []ops.Resource{ops.ResExternalIDs, ops.ResUserState, ops.ResSyncIdentity, ops.ResOperations}),
+		"MergeBooks": Union(bookW, []bookres.Resource{bookres.ExternalIDs, bookres.UserState, bookres.SyncIdentity, bookres.Operations}),
 		// The clone creates the copy (CreateBook: books, ident:), copies the
 		// source's credit list (SetBookAuthors: authors), creates its files
 		// (book_files, and the bytes: files), hands over the source's sync id and
 		// listening state, and journals the clone. Its rollback runs DeleteBook on
 		// the new id, which also removes the field-state row, the embedding and the
 		// metadata cache.
-		"CloneBookIntoLibrary": {ops.ResBooks, ops.ResBookFiles, ops.ResFiles, ops.ResAuthors, ops.ResUserState, ops.ResSyncIdentity, ops.ResOperations, ops.ResIndexes, ops.ResMetadataCache, ops.ResFieldStates, ops.ResEmbeddings},
+		"CloneBookIntoLibrary": {bookres.Books, bookres.BookFiles, bookres.Files, bookres.Authors, bookres.UserState, bookres.SyncIdentity, bookres.Operations, bookres.Indexes, bookres.MetadataCache, bookres.FieldStates, bookres.Embeddings},
 		// updateBookLockedMode: the books row, the junction (authors), the stale
 		// stamp and the ident: rows.
-		"ModifyBookCredits": {ops.ResBooks, ops.ResAuthors, ops.ResMetadataCache, ops.ResIndexes},
+		"ModifyBookCredits": {bookres.Books, bookres.Authors, bookres.MetadataCache, bookres.Indexes},
 		// The carry moves listening state (user_state), follows the absorbed
 		// book's sync id onto the survivor (sync_identity) and, when the loser was
 		// finished, stamps the play-count mark on the winner's book row through
 		// ModifyBook (the whole bookW row).
-		"CarryStateBeforeHardDelete": Union(bookW, []ops.Resource{ops.ResUserState, ops.ResSyncIdentity}),
-		"CarryStateBetweenLiveBooks": Union(bookW, []ops.Resource{ops.ResUserState, ops.ResSyncIdentity}),
-		"CarryStateThenHardDelete":   Union(bookW, []ops.Resource{ops.ResUserState, ops.ResSyncIdentity}),
+		"CarryStateBeforeHardDelete": Union(bookW, []bookres.Resource{bookres.UserState, bookres.SyncIdentity}),
+		"CarryStateBetweenLiveBooks": Union(bookW, []bookres.Resource{bookres.UserState, bookres.SyncIdentity}),
+		"CarryStateThenHardDelete":   Union(bookW, []bookres.Resource{bookres.UserState, bookres.SyncIdentity}),
 		"HardDeleteWithoutUserState": {},
 		// fs-regroup-xml's retire: carries a retired shell's listening state
 		// and sync identity onto the book it is retired into
 		// (merge.FollowAbsorbedJournaled: position, progress and bookmark rows,
 		// the pending-repair record, the sync-item redirect) and journals the
 		// user_state_follow row its revert reads. It never writes a book row.
-		"FollowRetiredShell": {ops.ResUserState, ops.ResSyncIdentity, ops.ResOperations},
+		"FollowRetiredShell": {bookres.UserState, bookres.SyncIdentity, bookres.Operations},
 		// --- narrators, authors, credits --------------------------------------
-		"CreateNarrator":   {ops.ResBooks},
-		"DeleteNarrator":   {ops.ResBooks},
-		"SetBookNarrators": {ops.ResBooks},
-		"AddAuthorASIN":    {ops.ResAuthors}, // author row and author_asin reverse index
-		"CreateAuthor":     {ops.ResAuthors},
+		"CreateNarrator":   {bookres.Books},
+		"DeleteNarrator":   {bookres.Books},
+		"SetBookNarrators": {bookres.Books},
+		"AddAuthorASIN":    {bookres.Authors}, // author row and author_asin reverse index
+		"CreateAuthor":     {bookres.Authors},
 		// CreateSeries writes series:<id> and its series:name: index row in one batch
 		// (and the in-memory series index); it takes no book lock and writes no book.
-		"CreateSeries": {ops.ResSeries},
+		"CreateSeries": {bookres.Series},
 		// DeleteSeries removes series:<id> and its series:name: index row.
-		"DeleteSeries":           {ops.ResSeries},
-		"ModifyBookAuthors":      {ops.ResAuthors},
-		"SetBookAuthors":         {ops.ResAuthors},
-		"RenameAuthorJournaled":  {ops.ResAuthors, ops.ResOperations},
-		"ResolveTombstoneChains": {ops.ResAuthors},
+		"DeleteSeries":           {bookres.Series},
+		"ModifyBookAuthors":      {bookres.Authors},
+		"SetBookAuthors":         {bookres.Authors},
+		"RenameAuthorJournaled":  {bookres.Authors, bookres.Operations},
+		"ResolveTombstoneChains": {bookres.Authors},
 		// InvalidateAuthorsCache drops an in-memory cache and writes nothing; the
 		// tombstone chain pass that calls it declares authors through
 		// ResolveTombstoneChains.
@@ -218,7 +218,7 @@ func Table() map[string][]ops.Resource {
 		// and its series:name: index row) behind a count of the book rows that name
 		// the series, taken under every book write lock. It takes those locks and
 		// writes no book row: the books resource is not in its row.
-		"DeleteSeriesIfUnreferenced": {ops.ResSeries},
+		"DeleteSeriesIfUnreferenced": {bookres.Series},
 		// --- book_file rows -----------------------------------------------------
 		"CreateBookFile": fileRow,
 		"UpdateBookFile": fileRow,
@@ -232,95 +232,95 @@ func Table() map[string][]ops.Resource {
 		"SetBookFileHash":         fileRow,
 		"MoveBookFilesToBook":     fileRow,
 		"MoveBookFilesToBookBulk": fileRow,
-		"DeleteBookFilesByIDs":    Union(fileRow, []ops.Resource{ops.ResFingerprintIndex}),
+		"DeleteBookFilesByIDs":    Union(fileRow, []bookres.Resource{bookres.FingerprintIndex}),
 		"BatchCreateBookFiles":    fileRow,
 		// UpdateBookFileHashes rewrites the bf row and its book_file_hash: index and,
 		// when a hash changed, defers notifyBookFileChange (pebble_store_bookfiles.go),
 		// which recomputes the books aggregate through ModifyBook: a file-row method.
 		"UpdateBookFileHashes": fileRow,
 		// A scan skip says which files on disk have no row on purpose.
-		"AddScanSkips":    {ops.ResBookFiles},
-		"RemoveScanSkips": {ops.ResBookFiles},
+		"AddScanSkips":    {bookres.BookFiles},
+		"RemoveScanSkips": {bookres.BookFiles},
 		// The intro and timeout methods leave the books aggregate to the caller.
-		"ClearBookFileIntro": {ops.ResBookFiles},
-		"ClearIntroTimeouts": {ops.ResBookFiles},
-		"RecordIntroTimeout": {ops.ResBookFiles},
-		"SetBookFileIntro":   {ops.ResBookFiles},
+		"ClearBookFileIntro": {bookres.BookFiles},
+		"ClearIntroTimeouts": {bookres.BookFiles},
+		"RecordIntroTimeout": {bookres.BookFiles},
+		"SetBookFileIntro":   {bookres.BookFiles},
 		// ReparseBookFileIntro rewrites the intro parse of one bf row under the row's
 		// lock (writeIntroRow, as SetBookFileIntro) and mirrors it into memdb.
-		"ReparseBookFileIntro":                {ops.ResBookFiles},
-		"ModifyBookFileDeferAggregates":       {ops.ResBookFiles},
+		"ReparseBookFileIntro":                {bookres.BookFiles},
+		"ModifyBookFileDeferAggregates":       {bookres.BookFiles},
 		"ModifyBookFileReportingRecompute":    fileRow,
-		"CarryOverFingerprintWindows":         {ops.ResFingerprintIndex},
-		"DeleteOrphanBookFileAcoustIDEntries": {ops.ResBookFiles},
+		"CarryOverFingerprintWindows":         {bookres.FingerprintIndex},
+		"DeleteOrphanBookFileAcoustIDEntries": {bookres.BookFiles},
 		// RetireAuthorBooksLegacy deletes the author_books_legacy: rows (F5-18j),
 		// which the store-key vocabulary files under authors; it writes no book
 		// or credit row.
-		"RetireAuthorBooksLegacy": {ops.ResAuthors},
+		"RetireAuthorBooksLegacy": {bookres.Authors},
 		// --- files on disk -------------------------------------------------------
-		"Reflink":                  {ops.ResFiles},
-		"RemoveClonePath":          {ops.ResFiles},
-		"CleanupOrphanedTempFiles": {ops.ResActivity, ops.ResFiles},
-		"CleanupStaleTempFiles":    {ops.ResFiles},
-		"RemoveOldBackupFiles":     {ops.ResFiles},
+		"Reflink":                  {bookres.Files},
+		"RemoveClonePath":          {bookres.Files},
+		"CleanupOrphanedTempFiles": {bookres.Activity, bookres.Files},
+		"CleanupStaleTempFiles":    {bookres.Files},
+		"RemoveOldBackupFiles":     {bookres.Files},
 		// --- external ids, user state, sync ids ---------------------------------
-		"ReassignExternalID": {ops.ResExternalIDs},
+		"ReassignExternalID": {bookres.ExternalIDs},
 		// ReassignExternalIDs (plural) moves every ext_id: row of one book to
 		// another: the primary rows and both reverse-key families.
-		"ReassignExternalIDs":      {ops.ResExternalIDs},
-		"BackfillExternalIDs":      {ops.ResExternalIDs, ops.ResSettings},
-		"SetUserPreferenceForUser": {ops.ResUserState},
-		"SetRaw/user_state":        {ops.ResUserState},
-		"DeleteRaw":                {ops.ResUserState},
+		"ReassignExternalIDs":      {bookres.ExternalIDs},
+		"BackfillExternalIDs":      {bookres.ExternalIDs, bookres.Settings},
+		"SetUserPreferenceForUser": {bookres.UserState},
+		"SetRaw/user_state":        {bookres.UserState},
+		"DeleteRaw":                {bookres.UserState},
 		// AddBookUserTag writes user_tag:book:<id> only (SetBookUserTags) and asks
 		// the search index to reindex; CreateBookmark writes bookmark: rows.
-		"AddBookUserTag":       {ops.ResUserState},
-		"CreateBookmark":       {ops.ResUserState},
-		"SetUserBookState":     {ops.ResUserState},
-		"SetUserPosition":      {ops.ResUserState},
-		"SetUserPositionAt":    {ops.ResUserState},
-		"ClearUserPositions":   {ops.ResUserState},
-		"CopyBookmarkIfAbsent": {ops.ResUserState},
-		"MintOrGetSyncID":      {ops.ResSyncIdentity},
-		"RecordSyncMerge":      {ops.ResSyncIdentity},
+		"AddBookUserTag":       {bookres.UserState},
+		"CreateBookmark":       {bookres.UserState},
+		"SetUserBookState":     {bookres.UserState},
+		"SetUserPosition":      {bookres.UserState},
+		"SetUserPositionAt":    {bookres.UserState},
+		"ClearUserPositions":   {bookres.UserState},
+		"CopyBookmarkIfAbsent": {bookres.UserState},
+		"MintOrGetSyncID":      {bookres.SyncIdentity},
+		"RecordSyncMerge":      {bookres.SyncIdentity},
 		// The sync-file rows (sync_file:<id>, sync_file:lookup:, sync_file:book:).
-		"MintOrGetSyncFileID":   {ops.ResSyncIdentity},
-		"ClearSyncRedirect":     {ops.ResSyncIdentity},
-		"RepointSyncFileToBook": {ops.ResSyncIdentity},
-		"RepointSyncFile":       {ops.ResSyncIdentity},
+		"MintOrGetSyncFileID":   {bookres.SyncIdentity},
+		"ClearSyncRedirect":     {bookres.SyncIdentity},
+		"RepointSyncFileToBook": {bookres.SyncIdentity},
+		"RepointSyncFile":       {bookres.SyncIdentity},
 		// --- undo journal, review items, journals, stores of one resource ----------
-		"RecordOperationChange": {ops.ResOperations},
+		"RecordOperationChange": {bookres.Operations},
 		// RecordMetadataChange writes one metadata_change:<book>:<field>:<ns> row
 		// (pebble_store_metadata.go): the history of a book lives on the book's own
 		// key space, so books, as RecordPathChange does. It writes no book row.
-		"RecordMetadataChange": {ops.ResBooks},
+		"RecordMetadataChange": {bookres.Books},
 		// RecordPathChange writes one path_history:<book>:<ts> row
 		// (pebble_store_scancache.go): the move ledger of a book, on the book's own
 		// key space. It writes no book row.
-		"RecordPathChange": {ops.ResBooks},
+		"RecordPathChange": {bookres.Books},
 		// The v1 operation rows: op_result:<op>:<book>, operation:<id> and operationlog:<id>:*.
-		"DeleteOperationWithLogs":       {ops.ResOperations},
-		"CreateOperationChange":         {ops.ResOperations},
-		"JournalStep":                   {ops.ResOperations},
-		"MarkOperationChangesReverted":  {ops.ResOperations},
-		"RebuildOpChangeByBookIndex":    {ops.ResOperations},
-		"EnsureOpChangeByBookIndexWith": {ops.ResOperations},
-		"UpsertReviewItem":              {ops.ResReviewItems},
-		"DeleteReviewItemIfPending":     {ops.ResReviewItems},
-		"SubmitAuthorDedupJob":          {ops.ResReviewItems},
+		"DeleteOperationWithLogs":       {bookres.Operations},
+		"CreateOperationChange":         {bookres.Operations},
+		"JournalStep":                   {bookres.Operations},
+		"MarkOperationChangesReverted":  {bookres.Operations},
+		"RebuildOpChangeByBookIndex":    {bookres.Operations},
+		"EnsureOpChangeByBookIndexWith": {bookres.Operations},
+		"UpsertReviewItem":              {bookres.ReviewItems},
+		"DeleteReviewItemIfPending":     {bookres.ReviewItems},
+		"SubmitAuthorDedupJob":          {bookres.ReviewItems},
 		// RebuildReviewStatusIndex deletes stale and writes missing
 		// review_item:status:* rows in one batch (review_store.go); with apply
 		// false it writes nothing, but the row is the method's widest call.
-		"RebuildReviewStatusIndex": {ops.ResReviewItems},
-		"DedupTriageApply":         {ops.ResEmbeddings},
-		"AIJournalPruner":          {ops.ResAIJournal},
-		"OpenWhisperJournal":       {ops.ResAIJournal},
-		"RebuildIdentIndex":        {ops.ResIndexes},
-		"AppendFileEvent":          {ops.ResFileProvenance},
-		"SetFileProvExportCursor":  {ops.ResFileProvenance},
-		"SetRaw/authority_lists":   {ops.ResAuthorityLists},
-		"DeleteRawBatch":           {ops.ResAuthorityLists},
-		"SetRaw/cover_text":        {ops.ResCoverText},
+		"RebuildReviewStatusIndex": {bookres.ReviewItems},
+		"DedupTriageApply":         {bookres.Embeddings},
+		"AIJournalPruner":          {bookres.AIJournal},
+		"OpenWhisperJournal":       {bookres.AIJournal},
+		"RebuildIdentIndex":        {bookres.Indexes},
+		"AppendFileEvent":          {bookres.FileProvenance},
+		"SetFileProvExportCursor":  {bookres.FileProvenance},
+		"SetRaw/authority_lists":   {bookres.AuthorityLists},
+		"DeleteRawBatch":           {bookres.AuthorityLists},
+		"SetRaw/cover_text":        {bookres.CoverText},
 		// The merge package's raw keys are three families on one SetRaw/DeleteRaw
 		// interface, so a caller names the family: the combine journal and its
 		// undo-applied record (merge:combine-journal:, merge:combine-undo-applied:)
@@ -331,30 +331,30 @@ func Table() map[string][]ops.Resource {
 		// interface, and a caller that cannot say which gets no row. The bare
 		// DeleteRaw row above is the user_state keys, which is what the converted
 		// groups' interfaces delete; the jobs name the family they mean.
-		"SetRaw/merge_journal":     {ops.ResOperations},
-		"SetRaw/group_redirect":    {ops.ResBooks},
-		"DeleteRaw/user_state":     {ops.ResUserState},
-		"DeleteRaw/merge_journal":  {ops.ResOperations},
-		"DeleteRaw/group_redirect": {ops.ResBooks},
+		"SetRaw/merge_journal":     {bookres.Operations},
+		"SetRaw/group_redirect":    {bookres.Books},
+		"DeleteRaw/user_state":     {bookres.UserState},
+		"DeleteRaw/merge_journal":  {bookres.Operations},
+		"DeleteRaw/group_redirect": {bookres.Books},
 		// retention-and-hygiene's sweep of the dead book:series: and book:author:
 		// indexes, which keyfamilies.go registers as children of the book: family.
-		"DeleteRaw/dead_book_index": {ops.ResBooks},
+		"DeleteRaw/dead_book_index": {bookres.Books},
 		// The settings row and the metrics store.
-		"SetSetting":          {ops.ResSettings},
-		"SweepExpiredMetrics": {ops.ResMetrics},
+		"SetSetting":          {bookres.Settings},
+		"SweepExpiredMetrics": {bookres.Metrics},
 		// MarkBookAggregatesBackfillDone writes system:backfill:book_aggregates_v1_done,
 		// an index backfill marker the store maintains itself and the storediff map
 		// excludes as no kind's resource: an explicit empty row.
 		"MarkBookAggregatesBackfillDone": {},
 		// The activity store.
-		"ActivityFlushOp":              {ops.ResActivity},
-		"CompactActivityEntries":       {ops.ResActivity},
-		"MaintainActivityLog":          {ops.ResActivity},
-		"RecompactActivityDigests":     {ops.ResActivity},
-		"BackfillFilterIndexWindow":    {ops.ResActivity},
-		"MarkFilterIndexBackfillDone":  {ops.ResActivity},
-		"ClearFilterIndexBackfillDone": {ops.ResActivity},
-		"ReconcileFilterIndexCoverage": {ops.ResActivity},
+		"ActivityFlushOp":              {bookres.Activity},
+		"CompactActivityEntries":       {bookres.Activity},
+		"MaintainActivityLog":          {bookres.Activity},
+		"RecompactActivityDigests":     {bookres.Activity},
+		"BackfillFilterIndexWindow":    {bookres.Activity},
+		"MarkFilterIndexBackfillDone":  {bookres.Activity},
+		"ClearFilterIndexBackfillDone": {bookres.Activity},
+		"ReconcileFilterIndexCoverage": {bookres.Activity},
 		// The run's own rows (opv2:row:) and the judged markers are op rows, not an
 		// Effects resource: mapped, with no resource.
 		"ReplaceOpRowsPrefix": {},
@@ -362,10 +362,10 @@ func Table() map[string][]ops.Resource {
 		"ClearClassLists":     {},
 		// The pass index keys of the books group: by-book keys of one book row
 		// (book_atpath, book_hash, the signature sidecar), all books.
-		"RepairBookHashIndex":     {ops.ResBooks},
-		"RebuildBookAtPathIndex":  {ops.ResBooks},
-		"BackfillBookAtPathIndex": {ops.ResBooks},
-		"MigrateBookSigToSidecar": {ops.ResBooks},
+		"RepairBookHashIndex":     {bookres.Books},
+		"RebuildBookAtPathIndex":  {bookres.Books},
+		"BackfillBookAtPathIndex": {bookres.Books},
+		"MigrateBookSigToSidecar": {bookres.Books},
 	}
 	addComposites(rows)
 	return rows
@@ -374,7 +374,7 @@ func Table() map[string][]ops.Resource {
 // addComposites adds the rows of the group-level writer methods whose
 // chain is several base rows. Each is built from the base rows it reaches, so
 // the chain is stated once and a widened base row widens the composite.
-func addComposites(rows map[string][]ops.Resource) {
+func addComposites(rows map[string][]bookres.Resource) {
 	// The purge (audiobooks.PurgeSoftDeletedUnattended): the carry
 	// (merge.CarryStateThenHardDelete(Locked)) and then store DeleteBook per book,
 	// plus what the purge itself writes: the books row it retires, the external ids
@@ -386,22 +386,22 @@ func addComposites(rows map[string][]ops.Resource) {
 	// and the delete are one source with F5-10's rows: a purge excludes every kind
 	// that writes what they write.
 	rows["RunAutoPurgeSoftDeleted"] = Union(
-		[]ops.Resource{ops.ResBooks, ops.ResExternalIDs, ops.ResFiles},
+		[]bookres.Resource{bookres.Books, bookres.ExternalIDs, bookres.Files},
 		rows["CarryStateThenHardDelete"], rows["DeleteBook"])
 	// Trash cleanup (versions.CleanupTrashedVersions) does NOT go through the
 	// carry or DeleteBook: its store surface (versions.TrashedVersionCleaner) writes
 	// version rows (UpdateBookVersion: books), the purge unlinks the version's files
 	// (files), and the merge-stop streak counter is a raw key
 	// (versions:trash_cleanup:merge_stop_streak) kept like a setting (settings).
-	rows["CleanupTrashedVersions"] = Union([]ops.Resource{ops.ResBooks, ops.ResFiles, ops.ResSettings})
+	rows["CleanupTrashedVersions"] = Union([]bookres.Resource{bookres.Books, bookres.Files, bookres.Settings})
 	// The author merge writers (internal/authormerge): DeleteAuthor and
 	// MergeDeleteAuthor run the store's deleteAuthor, whose
 	// repointPrimaryScalarsBeforeDelete calls ModifyBook on every book whose
 	// primary author is the one deleted; MoveCredits writes through
 	// ModifyBookCredits (or SetBookAuthors plus ModifyBook) and journals the move.
-	rows["DeleteAuthor"] = Union([]ops.Resource{ops.ResAuthors}, rows["ModifyBook"])
-	rows["MergeDeleteAuthor"] = Union([]ops.Resource{ops.ResAuthors, ops.ResOperations}, rows["ModifyBook"])
-	rows["MoveCredits"] = Union([]ops.Resource{ops.ResOperations}, rows["ModifyBookCredits"], rows["SetBookAuthors"])
+	rows["DeleteAuthor"] = Union([]bookres.Resource{bookres.Authors}, rows["ModifyBook"])
+	rows["MergeDeleteAuthor"] = Union([]bookres.Resource{bookres.Authors, bookres.Operations}, rows["ModifyBook"])
+	rows["MoveCredits"] = Union([]bookres.Resource{bookres.Operations}, rows["ModifyBookCredits"], rows["SetBookAuthors"])
 	// RunBulkWriteBack (server.runBulkWriteBack, delegated through
 	// maintenance.Deps) is one opaque pass per book: the rename step moves the
 	// files (files) and repoints their rows through the book write (the
@@ -411,7 +411,7 @@ func addComposites(rows map[string][]ops.Resource) {
 	// rename records or clears its rename_path_write_failure: preference key
 	// (user_state, as repoint-unrecorded-renames' SetUserPreferenceForUser row).
 	rows["RunBulkWriteBack"] = Union(
-		[]ops.Resource{ops.ResFiles, ops.ResFileProvenance, ops.ResActivity, ops.ResOperations, ops.ResUserState},
+		[]bookres.Resource{bookres.Files, bookres.FileProvenance, bookres.Activity, bookres.Operations, bookres.UserState},
 		rows["ModifyBook"], rows["UpdateBookFile"])
 	// The user-merge service's three writes (internal/usermerge) move one account
 	// into another, in families: listening state and preferences (ubs:, upos:,
@@ -421,20 +421,20 @@ func addComposites(rows map[string][]ops.Resource) {
 	// (auth_credentials), the merged-away account's sessions, which it revokes
 	// (auth_sessions), the retire step on the account rows (users) and the merge
 	// journal that records every step (operations).
-	userMerge := []ops.Resource{ops.ResUserState, ops.ResCollections, ops.ResAuthCredentials,
-		ops.ResAuthSessions, ops.ResUsers, ops.ResOperations}
+	userMerge := []bookres.Resource{bookres.UserState, bookres.Collections, bookres.AuthCredentials,
+		bookres.AuthSessions, bookres.Users, bookres.Operations}
 	rows["ApplyUserMerge"] = userMerge
 	rows["ResumeUserMerge"] = userMerge
 	rows["UndoUserMerge"] = userMerge
 	// F5-07's boot-time writers.
 	rows["StripMovementAtoms"] = Union(
-		[]ops.Resource{ops.ResFiles, ops.ResSettings, ops.ResFileProvenance}, rows["UpdateBookFile"])
-	rows["RemuxMalformedM4BFiles"] = Union([]ops.Resource{ops.ResFiles, ops.ResSettings}, rows["UpdateBookFile"])
-	rows["TranscodeMalformedM4BFiles"] = Union([]ops.Resource{ops.ResFiles, ops.ResSettings}, rows["UpdateBookFile"])
+		[]bookres.Resource{bookres.Files, bookres.Settings, bookres.FileProvenance}, rows["UpdateBookFile"])
+	rows["RemuxMalformedM4BFiles"] = Union([]bookres.Resource{bookres.Files, bookres.Settings}, rows["UpdateBookFile"])
+	rows["TranscodeMalformedM4BFiles"] = Union([]bookres.Resource{bookres.Files, bookres.Settings}, rows["UpdateBookFile"])
 	// QuarantineBook renames the files into .failed/ (files), repoints each
 	// book_file row through UpdateBookFile, records the move with RecordPathChange
 	// (path history lives on the book's key space: books) and calls ModifyBook;
 	// then the done flag (settings).
 	rows["QuarantineKnownBadFiles"] = Union(
-		[]ops.Resource{ops.ResFiles, ops.ResSettings, ops.ResBooks}, rows["UpdateBookFile"], rows["ModifyBook"])
+		[]bookres.Resource{bookres.Files, bookres.Settings, bookres.Books}, rows["UpdateBookFile"], rows["ModifyBook"])
 }

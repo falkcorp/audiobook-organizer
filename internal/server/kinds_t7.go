@@ -22,11 +22,11 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/errhandling"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/opaccess"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // Native books Task kinds for conversion group T7, the internal/server op
@@ -785,7 +785,7 @@ func (a headT7Activity) LogActivityBatch(opID, batchType, source string, item ac
 }
 
 // t7Res maps HEAD resource names to refs (rule R7: res(s) = tasks.Res("books", s)).
-func t7Res(rs ...ops.Resource) []entity.Ref {
+func t7Res(rs ...bookres.Resource) []entity.Ref {
 	out := make([]entity.Ref, 0, len(rs))
 	for _, r := range rs {
 		out = append(out, tasks.Res("books", string(r)))
@@ -794,7 +794,7 @@ func t7Res(rs ...ops.Resource) []entity.Ref {
 }
 
 // t7Writes is the Effects of a kind that writes rs (rule R7).
-func t7Writes(rs ...ops.Resource) tasks.Effects { return tasks.Writes(t7Res(rs...)...) }
+func t7Writes(rs ...bookres.Resource) tasks.Effects { return tasks.Writes(t7Res(rs...)...) }
 
 // t7HeldBookWrites is the Effects of a kind that writes rs and writes each book
 // only while holding it (internal/booklock): the book row and every row keyed
@@ -802,8 +802,8 @@ func t7Writes(rs ...ops.Resource) tasks.Effects { return tasks.Writes(t7Res(rs..
 // metadata_cache, and its ident: rows, indexes; ModifyBook's row in
 // internal/maintenance/resources), all per item. The rest of rs stays
 // kind-wide.
-func t7HeldBookWrites(rs ...ops.Resource) tasks.Effects {
-	held := []ops.Resource{ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes}
+func t7HeldBookWrites(rs ...bookres.Resource) tasks.Effects {
+	held := []bookres.Resource{bookres.Books, bookres.MetadataCache, bookres.Indexes}
 	return t7Writes(append(slices.Clone(held), rs...)...).PerItem(t7Res(held...)...)
 }
 

@@ -10,9 +10,9 @@ import (
 	"github.com/falkcorp/mediacore/entity"
 	"github.com/falkcorp/mediacore/tasks"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // The native dedup.check-book kind (F5-18, on core's Debounce.Requires). It is the
@@ -96,8 +96,8 @@ func (p *Plugin) checkBookNative(d ScoringKindDeps, _ func(tasks.Kind) *tasks.Sc
 	// books (booklock, through bookLocked) — a Layer-1 merge the pair and their
 	// version groups for the whole merge, a duration tag its one book — so a
 	// check waits only for the books it actually writes.
-	c.Effects = tasks.Writes(res(mergeWrites...)...).AlsoReads(res(ops.ResBookFiles)...).
-		PerItem(res(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...)
+	c.Effects = tasks.Writes(res(mergeWrites...)...).AlsoReads(res(bookres.BookFiles)...).
+		PerItem(res(bookres.Books, bookres.MetadataCache, bookres.Indexes)...)
 	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key(string(checkBookKind))

@@ -34,7 +34,7 @@ func tasklintPackages() []string {
 }
 
 // tasklintOptions is ABO's run. LegacyDefinitions makes HEAD's definition
-// forms (v2 OperationDef, the pkg/ops specs) definitions for writer-bypass and
+// form (v2 OperationDef) a definition for writer-bypass and
 // store-capture, as oplint's probe-v2 did; F5-18 deletes it with HEAD's engine.
 // ListFuncs counts books' list functions as registration roots until the flip
 // makes ABO's first Registrar.Tasks call (05-tasks §5T.8.2 rule 4).
@@ -47,9 +47,6 @@ func tasklintOptions() tasklint.Options {
 		ListFuncs:     true,
 		LegacyDefinitions: []string{
 			aboModule + "/internal/operations/registry.OperationDef",
-			aboModule + "/pkg/ops.TaskSpec",
-			aboModule + "/pkg/ops.BatchSpec",
-			aboModule + "/pkg/ops.FixerSpec",
 		},
 	}
 }

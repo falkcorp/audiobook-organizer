@@ -26,10 +26,10 @@ import (
 	"github.com/falkcorp/mediacore/tasks/taskstest"
 
 	"github.com/falkcorp/audiobook-organizer/internal/acoustid"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/fingerprint"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
@@ -270,7 +270,7 @@ type kindRow struct {
 	// HeadWrites is what HEAD declares (only acoustid.backfill declares any).
 	HeadWrites []sdk.Resource
 	// Writes is the native write set, sorted.
-	Writes []ops.Resource
+	Writes []bookres.Resource
 	// Par is the prefix of String() of each pool the body runs, in body order;
 	// ParGot is the same list from the code's own parallelism functions.
 	Par     []string
@@ -286,23 +286,23 @@ var settingsManageLiteral = []rbac.Permission{
 }
 
 func kindRows() []kindRow {
-	fp := []ops.Resource{ops.ResAuthors, ops.ResBookFiles, ops.ResBooks, ops.ResFingerprintIndex, ops.ResIndexes, ops.ResMetadataCache}
+	fp := []bookres.Resource{bookres.Authors, bookres.BookFiles, bookres.Books, bookres.FingerprintIndex, bookres.Indexes, bookres.MetadataCache}
 	return []kindRow{
 		{HeadID: "acoustid.scan", Title: "AcoustID fingerprint scan", HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
 			Priority: tasks.PriorityLow, Timeout: 6 * time.Hour, HeadTimeout: 6 * time.Hour,
-			Writes: []ops.Resource{ops.ResEmbeddings}, HeadKey: "acoustid.fingerprint"},
+			Writes: []bookres.Resource{bookres.Embeddings}, HeadKey: "acoustid.fingerprint"},
 		{HeadID: "acoustid.backfill", Title: "AcoustID backfill", HeadResume: sdk.ResumeRestart, Resume: tasks.ResumeContinue,
 			Priority: tasks.PriorityLow, Timeout: 24 * time.Hour, HeadTimeout: 24 * time.Hour,
 			HeadWrites: []sdk.Resource{sdk.ResBooks, sdk.ResBookFiles},
-			Writes:     []ops.Resource{ops.ResBookFiles, ops.ResBooks, ops.ResIndexes, ops.ResMetadataCache},
+			Writes:     []bookres.Resource{bookres.BookFiles, bookres.Books, bookres.Indexes, bookres.MetadataCache},
 			Par:        []string{"fixed(4): "}, ParGot: []tasks.Parallelism{backfillParallelism(4)}, HeadKey: "acoustid.fingerprint"},
 		{HeadID: "acoustid.fingerprint-rescan", Title: "Fingerprint rescan", HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
 			Priority: tasks.PriorityLow, Timeout: 12 * time.Hour, HeadTimeout: 12 * time.Hour,
-			Writes: []ops.Resource{ops.ResAuthors, ops.ResBookFiles, ops.ResBooks, ops.ResFiles, ops.ResFingerprintIndex, ops.ResIndexes, ops.ResMetadataCache},
+			Writes: []bookres.Resource{bookres.Authors, bookres.BookFiles, bookres.Books, bookres.Files, bookres.FingerprintIndex, bookres.Indexes, bookres.MetadataCache},
 			Par:    []string{"fixed(4): "}, ParGot: []tasks.Parallelism{fingerprintRescanParallelism(4)}, HeadKey: "acoustid.fingerprint"},
 		{HeadID: "acoustid.reset-all", Title: "Reset all AcoustID fingerprints", HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
 			Priority: tasks.PriorityHigh, Timeout: 2 * time.Hour, HeadTimeout: 2 * time.Hour,
-			Writes: []ops.Resource{ops.ResAuthors, ops.ResBookFiles, ops.ResBooks, ops.ResEmbeddings, ops.ResFingerprintIndex, ops.ResIndexes, ops.ResMetadataCache},
+			Writes: []bookres.Resource{bookres.Authors, bookres.BookFiles, bookres.Books, bookres.Embeddings, bookres.FingerprintIndex, bookres.Indexes, bookres.MetadataCache},
 			Par:    []string{"cpu", "sequential: "}, ParGot: []tasks.Parallelism{resetAllSlowParallelism(), resetAllChunkParallelism()}, HeadKey: "acoustid.fingerprint"},
 		{HeadID: "acoustid.lsh-backfill", Title: "Backfill LSH fingerprint index", HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
 			Priority: tasks.PriorityLow, Timeout: 2 * time.Hour, HeadTimeout: 2 * time.Hour,
@@ -315,7 +315,7 @@ func kindRows() []kindRow {
 			Writes: fp, Par: []string{"fixed(4): "}, ParGot: []tasks.Parallelism{durationRepairParallelism(4)}, HeadKey: "acoustid.fingerprint"},
 		{HeadID: "acoustid.window-backfill", Title: "AcoustID window backfill", HeadResume: sdk.ResumeRestart, Resume: tasks.ResumeContinue,
 			Priority: tasks.PriorityLow, Timeout: tasks.MaxTimeout, HeadTimeout: 72 * time.Hour,
-			Writes: []ops.Resource{ops.ResFingerprintIndex},
+			Writes: []bookres.Resource{bookres.FingerprintIndex},
 			Par:    []string{"fixed(4): ", "fixed(32): "}, ParGot: []tasks.Parallelism{windowParallelism(4), windowPlanParallelism()}, HeadKey: "acoustid.fingerprint"},
 	}
 }
@@ -342,7 +342,7 @@ func byKind(t *testing.T, defs []tasks.Definition, kind tasks.Kind) tasks.Defini
 	return nil
 }
 
-func refStrings(rs []ops.Resource) []string {
+func refStrings(rs []bookres.Resource) []string {
 	out := make([]string, 0, len(rs))
 	for _, r := range rs {
 		out = append(out, "books/"+string(r))

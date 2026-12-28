@@ -12,10 +12,10 @@ import (
 	"github.com/cockroachdb/pebble/v2"
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/writer"
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // splitMergeChainCalls are the store calls MergeSplitBookClusterWithOptions makes
@@ -39,7 +39,7 @@ var splitMergeChainCalls = []string{
 // writes it. M4 (sync_identity dropped) and a re-added authors are both a diff.
 func TestBooksSplitMergeRow_IsExactlyTheFamiliesTheChainWrites(t *testing.T) {
 	shared := writer.SharedRows()
-	want := map[ops.Resource]bool{}
+	want := map[bookres.Resource]bool{}
 	for _, call := range splitMergeChainCalls {
 		row, ok := shared[call]
 		require.True(t, ok, "the shared table has no row for %s", call)
@@ -59,8 +59,8 @@ func TestBooksSplitMergeRow_IsExactlyTheFamiliesTheChainWrites(t *testing.T) {
 	sort.Strings(wantNames)
 	sort.Strings(gotNames)
 	require.Equal(t, wantNames, gotNames)
-	require.NotContains(t, gotNames, string(ops.ResAuthors))
-	require.NotContains(t, gotNames, string(ops.ResSplitBookCandidates))
+	require.NotContains(t, gotNames, string(bookres.Authors))
+	require.NotContains(t, gotNames, string(bookres.SplitBookCandidates))
 }
 
 // authorFamilyKeys is every stored key under the authors resource: author:,

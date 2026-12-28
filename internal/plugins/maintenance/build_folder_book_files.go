@@ -59,7 +59,7 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
@@ -678,7 +678,7 @@ func t6g2BuildFolderBookFilesMeta() t6g2Meta {
 		Help:  t6g2BuildFolderBookFilesHelp,
 		// BatchCreateBookFiles recomputes the books aggregate: the shared row of
 		// t6WriterResources, not a retyped list (kinds_resources.go).
-		Effects: tasks.Writes(t6g2Res(t6WriterResources["BatchCreateBookFiles"]...)...).PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes)),
+		Effects: tasks.Writes(t6g2Res(t6WriterResources["BatchCreateBookFiles"]...)...).PerItem(t6g3Res(bookres.Books), t6g3Res(bookres.MetadataCache), t6g3Res(bookres.Indexes)),
 		// HEAD: ResumeRestart. Continue: the body restores the books an
 		// interrupted apply spent against limit (run_cap.go).
 		Resume:   tasks.ResumeContinue,

@@ -23,10 +23,10 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/errhandling"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/entities"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // authorReclassifyOpParams is the wire shape, defined once in package entities.
@@ -156,7 +156,7 @@ func (s *Server) authorReclassifyNative(deps t7Deps, sched func(tasks.Kind) *tas
 		ConcurrencyKey: "books.entities.author-merge",
 		Perms:          t7Perms(auth.PermLibraryEditMetadata),
 	})
-	c.Effects = t7HeldBookWrites(ops.ResAuthors, ops.ResOperations)
+	c.Effects = t7HeldBookWrites(bookres.Authors, bookres.Operations)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {

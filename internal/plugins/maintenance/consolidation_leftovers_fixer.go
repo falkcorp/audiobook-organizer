@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/audioguard"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/itunesguard"
@@ -29,7 +30,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/library"
 )
 
@@ -1180,8 +1180,8 @@ func (f *consolidationLeftoversFixer) Replan(ctx context.Context, _ json.RawMess
 // (user_state), the user collections it was in (collections), its sync id
 // (sync_identity), its external ids (ReassignExternalID, external_ids) and the
 // combine journal (operations).
-func (f *consolidationLeftoversFixer) Writes() []ops.Resource {
-	return []ops.Resource{ops.ResBookFiles, ops.ResOperations, ops.ResUserState, ops.ResCollections, ops.ResSyncIdentity, ops.ResExternalIDs}
+func (f *consolidationLeftoversFixer) Writes() []bookres.Resource {
+	return []bookres.Resource{bookres.BookFiles, bookres.Operations, bookres.UserState, bookres.Collections, bookres.SyncIdentity, bookres.ExternalIDs}
 }
 
 // Apply writes one fresh row under merge.LockMergeRMW: re-plan and compare

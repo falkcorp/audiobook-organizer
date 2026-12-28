@@ -12,12 +12,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup/unified"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -564,7 +564,7 @@ func (p *Plugin) dedupExactTriageKind(deps t6g4Deps, sched *tasks.Schedule) task
 		Help:  "Classifies all pending exact-layer dedup candidates into 6 populations (genuine/stale/stub/fragment/title_leak/unknown) and reports counts. A preview (the default) deletes nothing. Started in live mode, it dismisses every purgeable candidate (stale/stub) via a status update; genuine/fragment/title_leak/unknown candidates are never touched.",
 		// Dismissing a candidate is a status update on a dedup candidate row,
 		// which lives in the embedding store.
-		Effects: tasks.Writes(t6g4Res(ops.ResEmbeddings)...),
+		Effects: tasks.Writes(t6g4Res(bookres.Embeddings)...),
 		Perms:   taskkit.Scheduled(tasks.Permissions{Start: t6g4StartRequirement(), Manage: taskmanage.Requirement()}, sched),
 		// FromZero after a restart: apply only sets pending candidates to dismissed, so a
 		// re-run skips the ones already dismissed.

@@ -16,7 +16,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/runrecords"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -319,7 +319,7 @@ func startRequirement(job maintenance.MaintenanceJob) rbac.Requirement {
 // writes is the derivation of the per-job sets (jobWritesFor, unless a test
 // passes another).
 //
-// Resource kinds (tasks.Res("books", kind)) are the pkg/ops constants.
+// Resource kinds (tasks.Res("books", kind)) are the bookres constants.
 func effectsFor(writes writesDeriver, jobID string) (tasks.Effects, error) {
 	all, err := writes()
 	if err != nil {
@@ -362,8 +362,8 @@ func effectsFor(writes writesDeriver, jobID string) (tasks.Effects, error) {
 		// book write stages in the same batch (its metadata_cache stamp and
 		// its ident: rows, internal/booklock), so those are per item too when
 		// the job writes them.
-		per := []tasks.Resource{tasks.Res("books", string(ops.ResBooks))}
-		for _, r := range []ops.Resource{ops.ResMetadataCache, ops.ResIndexes} {
+		per := []tasks.Resource{tasks.Res("books", string(bookres.Books))}
+		for _, r := range []bookres.Resource{bookres.MetadataCache, bookres.Indexes} {
 			if slices.Contains(ws, r) {
 				per = append(per, tasks.Res("books", string(r)))
 			}

@@ -11,8 +11,8 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -193,7 +193,7 @@ func t6g2BookHashIndexRepairMeta() t6g2Meta {
 		Kind:    t6g2KindBookHashIndexRepair,
 		Title:   t6g2BookHashIndexRepairTitle,
 		Help:    t6g2BookHashIndexRepairHelp,
-		Effects: tasks.Writes(t6g2Res(ops.ResBooks)...).AlsoReads(t6g2Res(ops.ResBooks)...).WholeKind(reasonWholeIndexPass),
+		Effects: tasks.Writes(t6g2Res(bookres.Books)...).AlsoReads(t6g2Res(bookres.Books)...).WholeKind(reasonWholeIndexPass),
 		// ResumeRestart at HEAD, but nothing here ever checkpoints: a restart
 		// verifies by reading again, so the kind says it runs from zero.
 		Resume:   tasks.ResumeFromZero,

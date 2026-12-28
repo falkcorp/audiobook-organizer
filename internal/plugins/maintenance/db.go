@@ -13,7 +13,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 
 	"github.com/falkcorp/mediacore/storage"
 	"github.com/falkcorp/mediacore/tasks"
@@ -161,7 +161,7 @@ func auxStoreCompactDefEvery(aux StoreOptimizer, sched *tasks.Schedule, interval
 	c := t6g1Common(auxStoreCompactKind, func(tasks.Kind) *tasks.Schedule { return sched })
 	c.Title = "Compact the AI scan and OpenLibrary stores"
 	c.Help = "Compacts books' separate AI scan database and OpenLibrary cache, logging what the engine is doing as it goes. A store that has no database of its own is skipped."
-	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResAuxStores)))
+	c.Effects = tasks.Writes(tasks.Res("books", string(bookres.AuxStores)))
 	// FromZero after a restart: compaction is idempotent; a re-run only costs time.
 	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow

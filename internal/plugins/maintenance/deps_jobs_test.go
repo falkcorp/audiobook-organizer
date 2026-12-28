@@ -14,12 +14,12 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/writer"
 	"github.com/falkcorp/audiobook-organizer/internal/books/writer/writertest"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance/jobs"
 	"github.com/falkcorp/audiobook-organizer/internal/syncapi/progress"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // bareJobsStore is a jobs.Store with no capability the jobs reach: embedding
@@ -95,18 +95,18 @@ func TestBooksJobsDeps_BuildRefusesASourceWithoutTheCapabilities(t *testing.T) {
 func TestBooksJobsStore_RawWritesAreRoutedByKeyFamily(t *testing.T) {
 	cases := []struct {
 		verb, key string
-		row       []ops.Resource
+		row       []bookres.Resource
 	}{
-		{"SetRaw", "merge:combine-journal:j1", []ops.Resource{ops.ResOperations}},
-		{"SetRaw", "merge:combine-undo-applied:j1", []ops.Resource{ops.ResOperations}},
-		{"SetRaw", "merge:group-redirect:g1", []ops.Resource{ops.ResBooks}},
-		{"SetRaw", "merge_user_state_pending:a:b", []ops.Resource{ops.ResUserState}},
-		{"SetRaw", "merge:survivor-reconcile:a:b", []ops.Resource{ops.ResUserState}},
-		{"DeleteRaw", "merge:combine-undo-applied:j1", []ops.Resource{ops.ResOperations}},
-		{"DeleteRaw", "merge:group-redirect:g1", []ops.Resource{ops.ResBooks}},
-		{"DeleteRaw", "merge_user_state_pending:a:b", []ops.Resource{ops.ResUserState}},
-		{"DeleteRaw", "book:series:dead", []ops.Resource{ops.ResBooks}},
-		{"DeleteRaw", "book:author:dead", []ops.Resource{ops.ResBooks}},
+		{"SetRaw", "merge:combine-journal:j1", []bookres.Resource{bookres.Operations}},
+		{"SetRaw", "merge:combine-undo-applied:j1", []bookres.Resource{bookres.Operations}},
+		{"SetRaw", "merge:group-redirect:g1", []bookres.Resource{bookres.Books}},
+		{"SetRaw", "merge_user_state_pending:a:b", []bookres.Resource{bookres.UserState}},
+		{"SetRaw", "merge:survivor-reconcile:a:b", []bookres.Resource{bookres.UserState}},
+		{"DeleteRaw", "merge:combine-undo-applied:j1", []bookres.Resource{bookres.Operations}},
+		{"DeleteRaw", "merge:group-redirect:g1", []bookres.Resource{bookres.Books}},
+		{"DeleteRaw", "merge_user_state_pending:a:b", []bookres.Resource{bookres.UserState}},
+		{"DeleteRaw", "book:series:dead", []bookres.Resource{bookres.Books}},
+		{"DeleteRaw", "book:author:dead", []bookres.Resource{bookres.Books}},
 	}
 	for _, c := range cases {
 		require.Equal(t, c.row, t6WriterResources[jobsRawLabel(c.verb, c.key)], "%s %s", c.verb, c.key)

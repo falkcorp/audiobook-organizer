@@ -24,6 +24,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/applycap"
 	"github.com/falkcorp/audiobook-organizer/internal/applygate"
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
@@ -33,7 +34,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/scanlock"
 	"github.com/falkcorp/audiobook-organizer/internal/tagger"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/entity"
 	"github.com/falkcorp/mediacore/tasks"
 )
@@ -571,7 +571,7 @@ func batchApplyCore(ctx context.Context, p batchApplyOpParams, env batchApplyEnv
 		ids := lockSet(id)
 		refs := make([]entity.Ref, len(ids))
 		for i, b := range ids {
-			refs[i] = tasks.ResID("books", string(ops.ResBooks), b)
+			refs[i] = tasks.ResID("books", string(bookres.Books), b)
 		}
 		return refs
 	}
@@ -1080,7 +1080,7 @@ func batchApplyOverlay(p, ck batchApplyOpParams) batchApplyOpParams {
 // batch, internal/maintenance/resources), and the change history. Shared by
 // every kind that runs the apply path, with t7ApplyPathPerItem.
 func t7ApplyPathWrites() tasks.Effects {
-	return t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResAuthors, ops.ResSeries, ops.ResFiles, ops.ResMetadataCache, ops.ResIndexes, ops.ResActivity)
+	return t7Writes(bookres.Books, bookres.BookFiles, bookres.Authors, bookres.Series, bookres.Files, bookres.MetadataCache, bookres.Indexes, bookres.Activity)
 }
 
 // t7ApplyPathPerItem is what an apply-path kind writes per item: the book row
@@ -1089,7 +1089,7 @@ func t7ApplyPathWrites() tasks.Effects {
 // apply path writes a book only while holding it (internal/booklock), and a
 // book's lock covers its rows of all three.
 func t7ApplyPathPerItem() []entity.Ref {
-	return t7Res(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)
+	return t7Res(bookres.Books, bookres.MetadataCache, bookres.Indexes)
 }
 
 // batchApplyNative is the native books.metadata.batch-apply-cached kind. HEAD

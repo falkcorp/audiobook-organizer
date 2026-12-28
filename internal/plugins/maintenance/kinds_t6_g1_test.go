@@ -15,7 +15,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -24,8 +23,8 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/applygate"
 	"github.com/falkcorp/audiobook-organizer/internal/authormerge"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/tasks/taskstest"
@@ -315,38 +314,12 @@ func TestT6G1Kinds_WriterResourceMapCoversEveryWriterMethod(t *testing.T) {
 	}
 }
 
-// t6g1OpsVocabulary is every Resource constant pkg/ops/effects.go declares,
-// read from the source with go/ast, so adding a constant needs no edit here and
-// a name that is only a string literal in a kind is not in the set. The count pin
-// is deliberate: it catches a constant written without the Resource type, which
-// the enumeration skips, so adding a constant means bumping the count here.
-func t6g1OpsVocabulary(t *testing.T) map[string]bool {
-	t.Helper()
-	fset := token.NewFileSet()
-	file, err := parser.ParseFile(fset, filepath.Join("..", "..", "..", "pkg", "ops", "effects.go"), nil, 0)
-	require.NoError(t, err)
+// t6g1Vocabulary is every books resource name.
+func t6g1Vocabulary() map[string]bool {
 	valid := map[string]bool{}
-	for _, d := range file.Decls {
-		gd, ok := d.(*ast.GenDecl)
-		if !ok || gd.Tok != token.CONST {
-			continue
-		}
-		for _, sp := range gd.Specs {
-			vs := sp.(*ast.ValueSpec)
-			if id, ok := vs.Type.(*ast.Ident); !ok || id.Name != "Resource" {
-				continue
-			}
-			for _, v := range vs.Values {
-				if lit, ok := v.(*ast.BasicLit); ok && lit.Kind == token.STRING {
-					name, err := strconv.Unquote(lit.Value)
-					require.NoError(t, err)
-					valid[name] = true
-				}
-			}
-		}
+	for _, r := range bookres.All() {
+		valid[string(r)] = true
 	}
-	require.Contains(t, valid, string(ops.ResBooks), "the enumeration found no Resource constants")
-	require.Len(t, valid, 35, "pkg/ops declares a different number of Resource constants; update the count with the new constant")
 	return valid
 }
 
@@ -390,29 +363,29 @@ func t6AllNativeKinds(t *testing.T) []tasks.Definition {
 }
 
 // Every name in every native kind's declared Effects (write, read and delete
-// sets) of the whole package, and in t6g1WriterResources, is a pkg/ops Resource
+// sets) of the whole package, and in t6g1WriterResources, is a bookres Resource
 // constant, compared by VALUE: a literal that merely compiles, such as
 // "aux_stores", or one that spells a constant's value by hand, is not a constant
-// of pkg/ops and is caught here. The source scan that forbids the literal
+// of bookres and is caught here. The source scan that forbids the literal
 // spelling itself is TestT6G1Kinds_EffectsNamesAreConstantsNotLiterals, which
 // walks every non-test file of the package.
-func TestT6Kinds_EffectsUseOnlyOpsResources(t *testing.T) {
-	valid := t6g1OpsVocabulary(t)
+func TestT6Kinds_EffectsUseOnlyBookResources(t *testing.T) {
+	valid := t6g1Vocabulary()
 	for _, d := range t6AllNativeKinds(t) {
 		c := tasks.CommonOf(d)
 		for _, r := range slices.Concat(c.Effects.WriteSet(), c.Effects.ReadSet(), c.Effects.DeleteSet()) {
 			require.Equal(t, "books", r.Module, "%s", d.Kind())
-			require.True(t, valid[r.Kind], "%s declares %q, which is not a pkg/ops resource constant", d.Kind(), r.Kind)
+			require.True(t, valid[r.Kind], "%s declares %q, which is not a bookres resource constant", d.Kind(), r.Kind)
 		}
 	}
 	for method, res := range t6g1WriterResources {
 		for _, r := range res {
-			require.True(t, valid[r], "t6g1WriterResources[%s] names %q, which is not a pkg/ops resource constant", method, r)
+			require.True(t, valid[r], "t6g1WriterResources[%s] names %q, which is not a bookres resource constant", method, r)
 		}
 	}
 	for kind, o := range t6g1OutsideWriterSeam {
 		for _, r := range o.res {
-			require.True(t, valid[r], "t6g1OutsideWriterSeam[%s] names %q, which is not a pkg/ops resource constant", kind, r)
+			require.True(t, valid[r], "t6g1OutsideWriterSeam[%s] names %q, which is not a bookres resource constant", kind, r)
 		}
 	}
 }
@@ -489,13 +462,13 @@ var t6g1OutsideWriterSeam = map[tasks.Kind]struct {
 	why string
 }{
 	resolveProductionAuthorsKind: {
-		res: []string{string(ops.ResBooks), string(ops.ResAuthors), string(ops.ResSeries), string(ops.ResBookFiles),
-			string(ops.ResOperations), string(ops.ResMetadataCache), string(ops.ResFieldStates), string(ops.ResIndexes)},
+		res: []string{string(bookres.Books), string(bookres.Authors), string(bookres.Series), string(bookres.BookFiles),
+			string(bookres.Operations), string(bookres.MetadataCache), string(bookres.FieldStates), string(bookres.Indexes)},
 		why: "every write is metafetch's apply behind the fetcher, built over the run's writer; no writer group is involved",
 	},
 	autoMatchTranscribedKind: {
-		res: []string{string(ops.ResBooks), string(ops.ResAuthors), string(ops.ResBookFiles),
-			string(ops.ResOperations), string(ops.ResMetadataCache), string(ops.ResFieldStates), string(ops.ResIndexes)},
+		res: []string{string(bookres.Books), string(bookres.Authors), string(bookres.BookFiles),
+			string(bookres.Operations), string(bookres.MetadataCache), string(bookres.FieldStates), string(bookres.Indexes)},
 		why: "every write is metafetch's apply behind the runners, built over the run's writer; no writer group is involved",
 	},
 }
@@ -600,12 +573,12 @@ func t6g1SortedKeys(m map[string]bool) []string {
 	return out
 }
 
-// Every Effects resource name in this package is a pkg/ops constant, written
-// string(ops.ResX): a string literal for the name would be invisible to the
+// Every Effects resource name in this package is a bookres constant, written
+// string(bookres.X): a string literal for the name would be invisible to the
 // vocabulary check's rename safety and to a search for who declares a resource.
 // A package-level constant that is itself a raw string literal ("user_state")
 // and is passed to tasks.Res is the same literal one step removed, and equally
-// fails: it would duplicate a pkg/ops constant's value without being that
+// fails: it would duplicate a bookres constant's value without being that
 // constant.
 func TestT6G1Kinds_EffectsNamesAreConstantsNotLiterals(t *testing.T) {
 	files, err := filepath.Glob("*.go")
@@ -660,9 +633,9 @@ func TestT6G1Kinds_EffectsNamesAreConstantsNotLiterals(t *testing.T) {
 				}
 			}
 			_, lit := arg.(*ast.BasicLit)
-			require.False(t, lit, "%s: tasks.Res names its resource with a string literal; use string(ops.ResX)", fset.Position(call.Pos()))
+			require.False(t, lit, "%s: tasks.Res names its resource with a string literal; use string(bookres.X)", fset.Position(call.Pos()))
 			if id, ok := arg.(*ast.Ident); ok {
-				require.False(t, rawStringConsts[id.Name], "%s: tasks.Res names its resource with %s, a constant defined as a raw string; use string(ops.ResX)", fset.Position(call.Pos()), id.Name)
+				require.False(t, rawStringConsts[id.Name], "%s: tasks.Res names its resource with %s, a constant defined as a raw string; use string(bookres.X)", fset.Position(call.Pos()), id.Name)
 			}
 			return true
 		})
