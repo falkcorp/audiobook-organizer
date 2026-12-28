@@ -6,7 +6,10 @@ package kernel
 import (
 	"bytes"
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -97,4 +100,32 @@ func TestJournal_OffWithoutTheSwitch(t *testing.T) {
 
 func contains(s []string, v string) bool {
 	return slices.Contains(s, v)
+}
+
+// TestJournal_LogRouteServedAnswers: the mounted system-log route behind the
+// real stages: an admin reads it; no credential, a session without
+// core:system.manage and the auth-disabled principal are refused.
+func TestJournal_LogRouteServedAnswers(t *testing.T) {
+	const logs = "/api/core/v1/system/logs"
+	check := func(name string, rec *httptest.ResponseRecorder, want int, code string) {
+		t.Helper()
+		if rec.Code != want || !strings.Contains(rec.Body.String(), code) {
+			t.Errorf("%s = %d %s, want %d %s", name, rec.Code, rec.Body, want, code)
+		}
+	}
+
+	h, c, _ := mountConfig(t, true)
+	c.TasksBoot = true
+	k := h.mustBoot(c)
+	fx := &mountFx{k: k, h: k.Handler()}
+	_, admin := fx.user(t, "u-lucius", "admin")
+	_, viewer := fx.user(t, "u-grayson", "viewer")
+	check("admin", fx.do(http.MethodGet, logs, withCookie(admin)), http.StatusOK, `"items"`)
+	check("viewer", fx.do(http.MethodGet, logs, withCookie(viewer)), http.StatusForbidden, "permission_denied")
+	check("no credential", fx.do(http.MethodGet, logs, nil), http.StatusUnauthorized, "authentication_required")
+
+	hOff, cOff := offConfig(t, offPosture{listen: "127.0.0.1:0"})
+	cOff.TasksBoot = true
+	off := &mountFx{h: hOff.mustBoot(cOff).Handler()}
+	check("authentication off", off.do(http.MethodGet, logs, nil), http.StatusForbidden, "interactive_required")
 }

@@ -109,7 +109,7 @@ func TestCoreBackend_ReadWriteAndErrors(t *testing.T) {
 			t.Fatalf("Get %s after the whole-key-space DeleteRange = %v, want ErrNotFound", k, err)
 		}
 	}
-	parts, err := core.Admin().Census(context.Background())
+	parts, err := core.Admin().Census(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

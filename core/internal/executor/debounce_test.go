@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"reflect"
 	"runtime"
 	"slices"
 	"strconv"
@@ -21,6 +22,7 @@ import (
 
 	"github.com/falkcorp/mediacore/entity"
 	"github.com/falkcorp/mediacore/health"
+	"github.com/falkcorp/mediacore/internal/taskstore"
 	"github.com/falkcorp/mediacore/metrics"
 	"github.com/falkcorp/mediacore/storage"
 	"github.com/falkcorp/mediacore/tasks"
@@ -1062,4 +1064,36 @@ func subjectIDsInOrder(refs []entity.Ref) []string {
 		out[i] = r.ID
 	}
 	return out
+}
+
+// TestDebounce_RestoreSweepDropsTheFlushRunAndKeepsHeldRows: a restored store
+// can hold a Debounce kind's unfinished run and rows still being held. The sweep
+// ends the run interrupted_dropped, as any system-started one, and leaves the
+// rows: they are subjects that still want a check, and the next boot reloads them.
+func TestDebounce_RestoreSweepDropsTheFlushRunAndKeepsHeldRows(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t, []tasks.Definition{debounceKind("gotham.clues", time.Hour, 2*time.Hour)}, withFlushStart)
+		h.hold("gotham.clues", "glove", "cufflink")
+		held := h.heldRowsOf("gotham.clues")
+		if len(held) != 2 {
+			t.Fatalf("%d held rows before the sweep, want 2", len(held))
+		}
+		f := &sweepFx{t: t, stores: h.stores, ks: h.ks, st: taskstore.New(h.ks), now: time.Now(), kind: "gotham.clues"}
+		run := f.put(tasks.StateQueued, tasks.Actor{AuthMethod: systemMethod, System: "gotham"}, "debounce")
+
+		counts, err := SweepRestoredRuns(context.Background(), f.deps())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if counts[CountRunsDropped] != 1 {
+			t.Errorf("counts = %v, want one dropped run", counts)
+		}
+		got, err := h.stores.Runs.Get(context.Background(), run)
+		if err != nil || got.State != tasks.StateInterruptedDropped || got.Reason != ReasonRestoreDropped {
+			t.Errorf("the flush run after the sweep: %s %q (%v), want interrupted_dropped with the restore reason", got.State, got.Reason, err)
+		}
+		if after := h.heldRowsOf("gotham.clues"); !reflect.DeepEqual(after, held) {
+			t.Errorf("held rows after the sweep = %+v, want %+v", after, held)
+		}
+	})
 }

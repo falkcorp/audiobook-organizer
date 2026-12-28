@@ -450,7 +450,7 @@ func runKind(t *testing.T, d tasks.Definition, mode tasks.Mode, w tasks.Writer, 
 }
 
 // runKindOn runs d on h.
-func runKindOn(t *testing.T, d tasks.Definition, h *kindHost, params string) error {
+func runKindOn(t *testing.T, d tasks.Definition, h tasks.RunHost, params string) error {
 	t.Helper()
 	r, ok := d.(interface {
 		ExecutorRunners() (func(json.RawMessage) (any, error), *tasks.TaskSpec[any, json.RawMessage], *tasks.BatchSpec[any, any, json.RawMessage], *tasks.FixerSpec[any, any])

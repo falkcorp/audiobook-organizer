@@ -152,7 +152,8 @@ func (f *fakeSurface) CompactionStats() storage.CompactionStats {
 	return f.stats[i]
 }
 
-func (f *fakeSurface) Census(ctx context.Context) ([]storage.CensusEntry, error) {
+func (f *fakeSurface) Census(ctx context.Context, progress func(uint64)) ([]storage.CensusEntry, error) {
+	progress(4096)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -262,8 +263,8 @@ func TestStorageKinds_CensusDeclaration(t *testing.T) {
 	if c.Resume != tasks.ResumeFromZero {
 		t.Errorf("Resume = %v, want ResumeFromZero (a pass recounts and overwrites)", c.Resume)
 	}
-	if c.Timeout != CensusTimeout || c.ProgressTimeout != CensusTimeout {
-		t.Errorf("Timeout %v ProgressTimeout %v, want both %v: Admin.Census reports no progress, so the watchdog gap is the attempt's own limit", c.Timeout, c.ProgressTimeout, CensusTimeout)
+	if c.Timeout != CensusTimeout || c.ProgressTimeout != CensusProgressTimeout {
+		t.Errorf("Timeout %v ProgressTimeout %v, want %v and %v", c.Timeout, c.ProgressTimeout, CensusTimeout, CensusProgressTimeout)
 	}
 }
 

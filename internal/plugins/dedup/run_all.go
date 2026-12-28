@@ -336,6 +336,13 @@ func runAllCore(ctx context.Context, env runAllEnv, st runAllState, resuming boo
 					last = time.Now()
 				}
 				save(e)
+				if force && e.FlushCheckpoint != nil {
+					// The child exists: a hard stop before the checkpoint's own
+					// flush would start it a second time on resume.
+					if err := e.FlushCheckpoint(); err != nil {
+						e.Logger.Warn("dedup.run-all: checkpoint flush failed", "error", err)
+					}
+				}
 			}
 			return runChainChild(ctx, chainEnv{kindEnv: e, Children: env.Children}, chainChild{
 				Label: step.Label, DefID: step.DefID, StepID: step.ID, Head: head,

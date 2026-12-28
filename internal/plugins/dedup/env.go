@@ -54,6 +54,10 @@ type kindEnv struct {
 	// Checkpoint saves state for the run's resume (rc.Checkpoint). Nil in a HEAD
 	// shell, whose cores that checkpoint do so through their own Reporter.
 	Checkpoint func(state any) error
+	// FlushCheckpoint makes the last Checkpoint durable now (rc.FlushCheckpoints);
+	// Checkpoint alone may be held in memory for a while. Nil in a HEAD shell,
+	// whose checkpoints are written at once.
+	FlushCheckpoint func() error
 	// Restore loads the state Checkpoint saved into v and reports whether there
 	// was any (rc.Restore). Nil in a HEAD shell.
 	Restore func(v any) (bool, error)
@@ -156,8 +160,8 @@ func nativeEnv(rc *tasks.RC) kindEnv {
 		Logger:     rc.Log(),
 		OpID:       string(rc.RunID()),
 		Items:      nativeItems(rc),
-		Checkpoint: rc.Checkpoint,
-		Restore:    rc.Restore,
+		Checkpoint: rc.Checkpoint, FlushCheckpoint: rc.FlushCheckpoints,
+		Restore: rc.Restore,
 	}
 	e.Reporter = reporterSink{
 		progress:   e.Progress,
