@@ -50,7 +50,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/metrics"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
-	"github.com/falkcorp/audiobook-organizer/internal/scheduler"
 	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	abshandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/abs"
@@ -518,13 +517,6 @@ type Server struct {
 	// acoustidPlugin is the AcoustID plugin NewServer built, nil without a
 	// dedup engine.
 	acoustidPlugin *acoustidplugin.Plugin
-
-	// extraOpsRegistrar holds the ExtraOpsRegistrar for the one scheduler op
-	// (scheduler.metadata-upgrade), extracted from the server (SERVER-THIN-RESIDUAL).
-	// Constructed early (before opRegistrars loop) with empty deps; deps are
-	// filled in after all services are wired so closures see correct values
-	// at run time.
-	extraOpsRegistrar *scheduler.ExtraOpsRegistrar
 
 	// externalURL is the public-facing origin set from ServerConfig.ExternalURL.
 	// Used by handlers that build absolute links (e.g. temp-login tokens).
@@ -1250,15 +1242,6 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 
 	// The ops registry is started in Server.Start (server_lifecycle.go), with
 	// the other services, where the bgCtx is available.
-
-	// SERVER-THIN-RESIDUAL: build the ExtraOpsRegistrar before the opRegistrars
-	// loop so the scheduler op's registrar (head_op_registrars_test.go, the
-	// HEAD-mode test fixtures only since F5-18 step 4b) can delegate to it. The services adoptServices set are available now;
-	// closures see the updated values at op run time.
-	server.extraOpsRegistrar = scheduler.NewExtraOpsRegistrar(store, scheduler.ExtraOpsDeps{
-		MetadataFetchService: server.metadataFetchService,
-		ScanStandDown:        server,
-	})
 
 	// Every op registration path runs through registerAll. Production
 	// registers no HEAD op def since the tasks flip (F5-18 step 4b); only this

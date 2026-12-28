@@ -43,7 +43,7 @@ type bookReader interface {
 }
 
 // Store is the metabatch consumer slice. Exported so a caller that constructs a
-// MetadataUpgradeService (internal/scheduler) can name this instead of reaching
+// MetadataUpgradeService (internal/server) can name this instead of reaching
 // for database.Store.
 type Store interface {
 	operationResultReader

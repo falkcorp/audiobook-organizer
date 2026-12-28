@@ -76,7 +76,6 @@
   "internal/remux": 110,
   "internal/repairs": 190,
   "internal/scanner": 280,
-  "internal/scheduler": 150,
   "internal/search": 170,
   "internal/searchcache": 50,
   "internal/seqnum": 70,

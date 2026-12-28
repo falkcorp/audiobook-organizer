@@ -75,7 +75,7 @@ func taskInputsFrom(deps module.Deps, srv *server.Server) (taskListInputs, error
 		Acoustid:     si.Acoustid,
 		DedupEnabled: si.DedupEnabled,
 		Dedup:        si.Dedup,
-		Scheduler:    si.Scheduler,
+		MetaUpgrade:  si.MetaUpgrade,
 		Repairs:      si.Repairs,
 		ServerT7:     si.T7,
 	}
@@ -84,7 +84,7 @@ func taskInputsFrom(deps module.Deps, srv *server.Server) (taskListInputs, error
 	in.Maintenance.StandDownKey = scanStandDownKey
 	in.Maintenance.ScanProcessKey = scanProcessStandDownKey
 	in.Held.StandDownKey = scanStandDownKey
-	in.Scheduler.StandDownKey = scanStandDownKey
+	in.MetaUpgrade.StandDownKey = scanStandDownKey
 	in.Repairs.PlanRows = deps.TaskRows
 	in.Repairs.StandDownKey = scanStandDownKey
 	in.ServerT7.StandDownKey = scanStandDownKey

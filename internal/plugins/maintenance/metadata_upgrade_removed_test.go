@@ -9,7 +9,7 @@ import (
 )
 
 // The metadata upgrade has ONE registration, scheduler.metadata-upgrade
-// (internal/scheduler/extra_ops.go), which answers to this plugin's old ID as
+// (internal/books/metaupgrade), which answers to this plugin's old ID as
 // a FormerID. The maintenance plugin must not register a second def for it:
 // two defs with separate ConcurrencyKeys could run over the same books at once.
 func TestMaintenancePlugin_DoesNotRegisterMetadataUpgrade(t *testing.T) {

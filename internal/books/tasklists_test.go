@@ -22,6 +22,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/audiobook-organizer/internal/applygate"
+	"github.com/falkcorp/audiobook-organizer/internal/books/metaupgrade"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
@@ -37,7 +38,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/plugins/maintenance"
 	"github.com/falkcorp/audiobook-organizer/internal/plugins/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
-	"github.com/falkcorp/audiobook-organizer/internal/scheduler"
 	"github.com/falkcorp/audiobook-organizer/internal/server"
 	"github.com/falkcorp/audiobook-organizer/internal/versions"
 	"github.com/falkcorp/audiobook-organizer/internal/walkresume"
@@ -282,7 +282,7 @@ func listsFixture(t *testing.T) taskListInputs {
 			Engine:     eng,
 			Config:     config.Get,
 		},
-		Scheduler: scheduler.BooksTaskInputs{
+		MetaUpgrade: metaupgrade.Inputs{
 			Upgrader:     listsUpgrader{},
 			StandDownKey: tasks.Key("books.library.scan"),
 		},
@@ -686,7 +686,7 @@ func TestF5_EveryBuiltListIsCarried(t *testing.T) {
 		"metafetch":         "books.metafetch.asin-backfill",
 		"deluge":            "books.deluge.centralize",
 		"acoustid":          "books.acoustid.reset-all",
-		"scheduler":         "books.scheduler.metadata-upgrade",
+		"metaupgrade":       "books.scheduler.metadata-upgrade",
 		"repairs":           "books.repairs.folder-books",
 		"maintenance g7":    "books.maintenance.reports-prune",
 	} {

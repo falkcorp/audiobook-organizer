@@ -68,7 +68,7 @@ var darkNames = []darkName{
 		"internal/plugins/deluge/books_tasklists.go",
 		"internal/plugins/metafetch/books_tasklists.go",
 		"internal/plugins/maintenance/deps_gate.go",
-		"internal/scheduler/books_tasklists.go",
+		"internal/books/metaupgrade/metaupgrade.go",
 		"internal/server/books_t7_deps.go",
 	}},
 }
