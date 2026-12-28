@@ -625,6 +625,9 @@ func lockScanBookSet(ctx, waitCtx context.Context, ids []string, round int, path
 		context.AfterFunc(waitCtx, cancel)
 		return true
 	}
+	// last is the one more try after the time is up: a worker may have let go
+	// between the try and the look at who holds the book.
+	last := false
 	for {
 		core, ok, err := booklock.TryCore(ctx, ids...)
 		if err != nil {
@@ -639,7 +642,11 @@ func lockScanBookSet(ctx, waitCtx context.Context, ids []string, round int, path
 				return nil, scanLockBusy
 			}
 			if !more() {
-				return nil, stop()
+				if last || ctx.Err() != nil {
+					return nil, stop()
+				}
+				last = true
+				continue
 			}
 			if core, err = coreBeating(ctx, waitCtx, ids, path); err != nil {
 				if waitCtx.Err() != nil && more() {
@@ -658,7 +665,11 @@ func lockScanBookSet(ctx, waitCtx context.Context, ids []string, round int, path
 		// Try first, THEN wait: with the shared deadline already past,
 		// LockSetIdle's select could pick ctx.Done over a free key.
 		if !more() {
-			return nil, stop()
+			if last || ctx.Err() != nil {
+				return nil, stop()
+			}
+			last = true
+			continue
 		}
 		scan, err := lockSetIdleBeating(ctx, waitCtx, ids, path)
 		if err != nil {
