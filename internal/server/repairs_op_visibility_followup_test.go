@@ -520,17 +520,6 @@ func opsManagerToken(t *testing.T, f *repairsOpAccessFixture) string {
 	return sess.ID
 }
 
-func postJSONAs(srv *Server, token, path, body string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
-	w := httptest.NewRecorder()
-	srv.router.ServeHTTP(w, req)
-	return w
-}
-
 // TestPlanResultParams_NamingATargetUserNeedsUsersManage: a plan whose params
 // name a target user (repairs.PlanResult.Params carries target_user_id into the
 // op's result_data and its params) is read only by a caller who holds users.manage,
