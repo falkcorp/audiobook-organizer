@@ -1,11 +1,13 @@
-// file: pkg/plugin/sdk/progress.go
+// file: internal/operations/progressbar/progressbar.go
 // guid: 7b3a9c1e-2d4f-4e6a-8b9c-1a2b3c4d5e6f
 
-package sdk
+// Package progressbar reports a job's progress as real counts that always
+// advance, even when there is nothing to do.
+package progressbar
 
 import "fmt"
 
-// Progress is a thin wrapper around Reporter that:
+// Bar is a thin wrapper around a Sink that:
 //
 //  1. Always uses real (current, total) counts — never the lying
 //     `(pct, 100)` pattern.
@@ -21,32 +23,31 @@ import "fmt"
 //	step 1..N        per-item work          (i,   N+2)   1 <= i <= N
 //	step N+1         "Finalizing …"         (N+1, N+2)
 //	step N+2         "Done"                 (N+2, N+2)
-type Progress struct {
-	r     ProgressSink
+type Bar struct {
+	r     Sink
 	n     int // number of real units of work
 	total int // n + 2
 	cur   int // most recently reported current
 }
 
-// ProgressSink is the one Reporter method Progress uses. Taking it rather than
-// the whole Reporter lets a caller that holds only a progress callback (a native
-// task's RC) use the helper too; every Reporter satisfies it.
-type ProgressSink interface {
+// Sink is the one method a Bar uses, so a caller that holds only a progress
+// callback (a native task's RC) can use it.
+type Sink interface {
 	UpdateProgress(current, total int, message string) error
 }
 
-// NewProgress returns a helper that reserves a start + n + finalize + done
+// New returns a helper that reserves a start + n + finalize + done
 // step schedule. Negative n is clamped to 0, so the worst case still has
 // total == 2 — never 0/0.
-func NewProgress(r ProgressSink, n int) *Progress {
+func New(r Sink, n int) *Bar {
 	if n < 0 {
 		n = 0
 	}
-	return &Progress{r: r, n: n, total: n + 2}
+	return &Bar{r: r, n: n, total: n + 2}
 }
 
 // Start emits the initial "starting" frame at (0, total).
-func (p *Progress) Start(message string) {
+func (p *Bar) Start(message string) {
 	if p == nil || p.r == nil {
 		return
 	}
@@ -56,7 +57,7 @@ func (p *Progress) Start(message string) {
 
 // Step advances the cursor by one and reports (cur, total). Use this when
 // you're iterating through the N units of work in order.
-func (p *Progress) Step(message string) {
+func (p *Bar) Step(message string) {
 	if p == nil || p.r == nil {
 		return
 	}
@@ -70,7 +71,7 @@ func (p *Progress) Step(message string) {
 // StepN jumps directly to the i-th unit of N. Useful when callbacks come
 // with their own (processed, total) pair from a deeper loop (e.g. Pebble
 // bulk operations). i is 1-based; passing i == 0 reports the Start frame.
-func (p *Progress) StepN(i int, message string) {
+func (p *Bar) StepN(i int, message string) {
 	if p == nil || p.r == nil {
 		return
 	}
@@ -86,7 +87,7 @@ func (p *Progress) StepN(i int, message string) {
 
 // Finalize emits the penultimate frame at (total-1, total) — the cleanup
 // or "writing results" phase.
-func (p *Progress) Finalize(message string) {
+func (p *Bar) Finalize(message string) {
 	if p == nil || p.r == nil {
 		return
 	}
@@ -95,7 +96,7 @@ func (p *Progress) Finalize(message string) {
 }
 
 // Done emits the final frame at (total, total).
-func (p *Progress) Done(message string) {
+func (p *Bar) Done(message string) {
 	if p == nil || p.r == nil {
 		return
 	}
@@ -104,15 +105,15 @@ func (p *Progress) Done(message string) {
 }
 
 // N returns the original unit count (excluding start/finalize/done).
-func (p *Progress) N() int { return p.n }
+func (p *Bar) N() int { return p.n }
 
 // Total returns the wire total (N + 2).
-func (p *Progress) Total() int { return p.total }
+func (p *Bar) Total() int { return p.total }
 
 // format appends a "(pct%)" suffix to the supplied message. We compute the
 // percentage from cur/total so the displayed percent always agrees with
 // what the UI would render from the same (current, total) tuple.
-func (p *Progress) format(cur int, msg string) string {
+func (p *Bar) format(cur int, msg string) string {
 	if p.total <= 0 {
 		return msg
 	}

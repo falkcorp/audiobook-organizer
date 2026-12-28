@@ -14,7 +14,6 @@ import (
 	"sync"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/tasks"
 
@@ -289,10 +288,8 @@ type t6g1Hold struct {
 	Release func()
 }
 
-// t6g1ProgressSink adapts an env.Progress hook to the sdk.Reporter that
-// sdk.NewProgress takes; NewProgress only calls UpdateProgress.
+// t6g1ProgressSink is an env.Progress hook as a progressbar.Sink.
 type t6g1ProgressSink struct {
-	sdk.Reporter
 	fn func(current, total int, msg string)
 }
 

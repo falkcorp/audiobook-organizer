@@ -403,7 +403,7 @@ func t6g3LiveOnly(kind tasks.Kind, rc *tasks.RC) error {
 	return nil
 }
 
-// t6g3ProgressStart and t6g3ProgressDone are sdk.NewProgress(reporter, 0)'s
+// t6g3ProgressStart and t6g3ProgressDone are progressbar.New(reporter, 0)'s
 // Start and Done frames: (0, 2) and (2, 2) with a "(pct%)" suffix.
 func t6g3ProgressStart(env t6g3Base, msg string) { env.Progress(0, 2, msg+" (0%)") }
 func t6g3ProgressDone(env t6g3Base, msg string)  { env.Progress(2, 2, msg+" (100%)") }

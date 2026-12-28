@@ -11,8 +11,8 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
+	"github.com/falkcorp/audiobook-organizer/internal/operations/progressbar"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -62,7 +62,7 @@ func (p *Plugin) integrityCheckKind(deps t6g4Deps, sched *tasks.Schedule) tasks.
 func (p *Plugin) runIntegrityCheckCore(ctx context.Context, _ struct{}, env integrityCheckEnv) (integrityCheckResult, error) {
 	rep := env.reporter(ctx)
 	_ = rep.Log(slog.LevelInfo, "Starting file integrity scan")
-	scanProg := sdk.NewProgress(rep, 0)
+	scanProg := progressbar.New(rep, 0)
 	scanProg.Start("Scanning book_files for hash mismatches...")
 
 	flagged, totalFiles, err := findIntegrityMismatches(ctx, env.Store)

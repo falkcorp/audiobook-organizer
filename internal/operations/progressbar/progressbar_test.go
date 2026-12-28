@@ -1,11 +1,9 @@
-// file: pkg/plugin/sdk/progress_test.go
+// file: internal/operations/progressbar/progressbar_test.go
 // guid: 9d4e1f2a-3b5c-4d6e-8f7a-1b2c3d4e5f60
 
-package sdk
+package progressbar
 
 import (
-	"context"
-	"log/slog"
 	"strings"
 	"testing"
 )
@@ -16,28 +14,18 @@ type recordedFrame struct {
 	message string
 }
 
-type fakeReporter struct {
+type fakeSink struct {
 	frames []recordedFrame
 }
 
-func (f *fakeReporter) UpdateProgress(current, total int, message string) error {
+func (f *fakeSink) UpdateProgress(current, total int, message string) error {
 	f.frames = append(f.frames, recordedFrame{current, total, message})
 	return nil
 }
 
-func (f *fakeReporter) Log(slog.Level, string, ...slog.Attr) error { return nil }
-func (f *fakeReporter) Logger() *slog.Logger                       { return slog.Default() }
-func (f *fakeReporter) Checkpoint(any) error                       { return nil }
-func (f *fakeReporter) IsCanceled() bool                           { return false }
-func (f *fakeReporter) RunPhase(_ context.Context, _ string, fn func(context.Context, Reporter) error) error {
-	return fn(context.Background(), f)
-}
-func (f *fakeReporter) Trigger(context.Context, string, any) error { return nil }
-func (f *fakeReporter) SetCurrentItem(string)                      {}
-
-func TestProgress_ZeroItemsStillAdvances(t *testing.T) {
-	r := &fakeReporter{}
-	p := NewProgress(r, 0)
+func TestBar_ZeroItemsStillAdvances(t *testing.T) {
+	r := &fakeSink{}
+	p := New(r, 0)
 	p.Start("starting")
 	p.Finalize("finalizing")
 	p.Done("done")
@@ -58,9 +46,9 @@ func TestProgress_ZeroItemsStillAdvances(t *testing.T) {
 	}
 }
 
-func TestProgress_StepIncrements(t *testing.T) {
-	r := &fakeReporter{}
-	p := NewProgress(r, 3)
+func TestBar_StepIncrements(t *testing.T) {
+	r := &fakeSink{}
+	p := New(r, 3)
 	p.Start("start")
 	p.Step("a")
 	p.Step("b")
@@ -79,9 +67,9 @@ func TestProgress_StepIncrements(t *testing.T) {
 	}
 }
 
-func TestProgress_StepNClamps(t *testing.T) {
-	r := &fakeReporter{}
-	p := NewProgress(r, 10)
+func TestBar_StepNClamps(t *testing.T) {
+	r := &fakeSink{}
+	p := New(r, 10)
 	p.StepN(15, "way past end") // should clamp to 10
 	if r.frames[0].current != 10 {
 		t.Errorf("StepN clamp: got %d want 10", r.frames[0].current)
@@ -92,9 +80,9 @@ func TestProgress_StepNClamps(t *testing.T) {
 	}
 }
 
-func TestProgress_LargeNUsesTwoDecimals(t *testing.T) {
-	r := &fakeReporter{}
-	p := NewProgress(r, 308857)
+func TestBar_LargeNUsesTwoDecimals(t *testing.T) {
+	r := &fakeSink{}
+	p := New(r, 308857)
 	p.StepN(1088, "Clearing fingerprints 1088/308857 (cleared=1088)")
 	msg := r.frames[0].message
 	if !strings.Contains(msg, "%") {
@@ -105,9 +93,9 @@ func TestProgress_LargeNUsesTwoDecimals(t *testing.T) {
 	}
 }
 
-func TestProgress_SmallNUsesZeroDecimals(t *testing.T) {
-	r := &fakeReporter{}
-	p := NewProgress(r, 5)
+func TestBar_SmallNUsesZeroDecimals(t *testing.T) {
+	r := &fakeSink{}
+	p := New(r, 5)
 	p.StepN(2, "step 2/5")
 	msg := r.frames[0].message
 	if strings.Contains(msg, ".") {
@@ -115,8 +103,8 @@ func TestProgress_SmallNUsesZeroDecimals(t *testing.T) {
 	}
 }
 
-func TestProgress_NilSafe(t *testing.T) {
-	var p *Progress
+func TestBar_NilSafe(t *testing.T) {
+	var p *Bar
 	// Should not panic on any method.
 	p.Start("x")
 	p.Step("x")
@@ -124,15 +112,15 @@ func TestProgress_NilSafe(t *testing.T) {
 	p.Finalize("x")
 	p.Done("x")
 
-	r2 := &fakeReporter{}
-	p2 := &Progress{r: nil, n: 1, total: 3}
+	r2 := &fakeSink{}
+	p2 := &Bar{r: nil, n: 1, total: 3}
 	_ = r2
 	p2.Start("x") // r nil — should no-op without panic
 }
 
-func TestProgress_NegativeNClampedToZero(t *testing.T) {
-	r := &fakeReporter{}
-	p := NewProgress(r, -10)
+func TestBar_NegativeNClampedToZero(t *testing.T) {
+	r := &fakeSink{}
+	p := New(r, -10)
 	if p.Total() != 2 {
 		t.Errorf("negative n should clamp to 0 (total=2), got total=%d", p.Total())
 	}

@@ -40,9 +40,9 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
+	"github.com/falkcorp/audiobook-organizer/internal/operations/progressbar"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	logging "github.com/falkcorp/mediacore/log"
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/gin-gonic/gin"
@@ -947,7 +947,7 @@ func authorDedupScanCore(ctx context.Context, env dedupScanEnv) (authorDedupScan
 	logger.InfoCtx(ctx, "author duplicate scan starting")
 	// We don't know the final count until authors load; start with N=0
 	// and reset to a real N once we know it.
-	sp := sdk.NewProgress(progress, 0)
+	sp := progressbar.New(progress, 0)
 	sp.Start("Fetching authors...")
 	_ = progress.Log("info", "Fetching authors...", nil)
 
@@ -959,7 +959,7 @@ func authorDedupScanCore(ctx context.Context, env dedupScanEnv) (authorDedupScan
 	}
 	logger.InfoCtx(ctx, "authors loaded", "count", len(authors))
 	// Re-create the helper now that we know N = len(authors).
-	sp = sdk.NewProgress(progress, len(authors))
+	sp = progressbar.New(progress, len(authors))
 	sp.Start(fmt.Sprintf("Loaded %d authors, fetching book counts...", len(authors)))
 
 	bookCounts, err := env.Store.GetAllAuthorBookCounts()

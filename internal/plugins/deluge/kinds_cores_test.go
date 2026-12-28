@@ -168,7 +168,7 @@ func TestDelugeCores_CentralizeParity(t *testing.T) {
 		wantTail  string
 		// wantTotals is the literal set of positive progress denominators: 2 is
 		// the opening "Loading" frame (before the groups are known), then the
-		// pool's unit is the group and sdk.Progress adds a start and a done step
+		// pool's unit is the group and progressbar.Bar adds a start and a done step
 		// around it, so N groups report against N+2. Both shells share the core,
 		// so only a literal catches a drift of both.
 		wantTotals []int
