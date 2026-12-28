@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	handlersmocks "github.com/falkcorp/audiobook-organizer/internal/server/handlers/mocks"
 	"github.com/gin-gonic/gin"
@@ -135,7 +136,7 @@ func TestClearMetadataNoMatch_DoesNotRevertConcurrentColumns(t *testing.T) {
 		d := 4242
 		b.Duration = &d
 	}
-	h := handlers.NewMetadataCacheHandler(store, handlersmocks.NewMockMetadataCacheFetchService(t), nil, nil, nil)
+	h := handlers.NewMetadataCacheHandler(store, handlersmocks.NewMockMetadataCacheFetchService(t), nil, taskstart.Starter{}, nil)
 
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
@@ -159,7 +160,7 @@ func TestClearMetadataNoMatch_DoesNotRevertConcurrentColumns(t *testing.T) {
 func TestClearMetadataNoMatch_MissingBookIs404(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	store := newLostUpdateCacheStore()
-	h := handlers.NewMetadataCacheHandler(store, handlersmocks.NewMockMetadataCacheFetchService(t), nil, nil, nil)
+	h := handlers.NewMetadataCacheHandler(store, handlersmocks.NewMockMetadataCacheFetchService(t), nil, taskstart.Starter{}, nil)
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
 	c.Request = httptest.NewRequest(http.MethodPost, "/audiobooks/gone/clear-no-match", nil)

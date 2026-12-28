@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	audiobookshandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/audiobooks"
@@ -103,14 +104,11 @@ func (s *Server) writeEditToFiles(ctx context.Context, bookID string) error {
 }
 
 // queueBatchEditWriteBack is the audiobookshandler.BatchWriteBack of the batch
-// edit endpoints: one metadata.batch-save job for the edited books, which shows
+// edit endpoints: one books.metadata.batch-save job for the edited books, which shows
 // its progress and failures like the "save to files" button's. Books under a
 // protected path are left out, as a single edit leaves them: the job would make
 // a library copy of each. "" with no error means there was nothing to queue.
 func (s *Server) queueBatchEditWriteBack(ctx context.Context, bookIDs []string) (string, error) {
-	if s.opRegistry == nil {
-		return "", errors.New("operation registry not initialized")
-	}
 	st := s.storeForWiring()
 	if st == nil {
 		return "", errors.New("no store")
@@ -129,5 +127,5 @@ func (s *Server) queueBatchEditWriteBack(ctx context.Context, bookIDs []string) 
 	if len(ids) == 0 {
 		return "", nil
 	}
-	return s.opRegistry.EnqueueOp(ctx, batchSaveOpID, batchSaveOpParams{BookIDs: ids})
+	return s.starter().Start(ctx, taskstart.Request{Kind: "books.metadata.batch-save", Params: batchSaveOpParams{BookIDs: ids}})
 }

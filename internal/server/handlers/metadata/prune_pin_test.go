@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/cache"
 	metadatahandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/metadata"
 )
@@ -30,7 +31,7 @@ func realPruneHandler(t *testing.T) (*metadatahandler.Handler, *database.PebbleS
 	t.Cleanup(func() { _ = s.Close() })
 	es := database.NewEmbeddingStoreFromStore(s)
 	require.NotNil(t, es)
-	h := metadatahandler.New(s, nil, nil, nil, cache.New[gin.H]("prune-pin-test", time.Minute),
+	h := metadatahandler.New(s, nil, taskstart.Starter{}, nil, cache.New[gin.H]("prune-pin-test", time.Minute),
 		func(b *database.Book) any { return gin.H{"id": b.ID} },
 		func(string) bool { return false },
 		nil)

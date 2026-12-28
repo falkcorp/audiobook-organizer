@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
@@ -47,7 +48,7 @@ func TestApply_PinFromAStaleReviewSnapshotIsRefused(t *testing.T) {
 	}
 	put(shownCand)
 
-	h := handlers.NewMetadataCacheHandler(store, metafetch.NewService(store), nil, nil, nil)
+	h := handlers.NewMetadataCacheHandler(store, metafetch.NewService(store), nil, taskstart.Starter{}, nil)
 	serve := func() metabatch.CandidateResult {
 		w := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(w)

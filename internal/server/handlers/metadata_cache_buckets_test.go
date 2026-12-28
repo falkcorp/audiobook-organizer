@@ -32,6 +32,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	handlersmocks "github.com/falkcorp/audiobook-organizer/internal/server/handlers/mocks"
@@ -117,7 +118,7 @@ func TestGetCacheReviewResults_BucketsAndStaleness(t *testing.T) {
 	preserved.LastEmptyFetchAt = &now
 	svc.EXPECT().GetCachedCandidates("preserved").Return(preserved, true, nil)
 
-	h := handlers.NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	h := handlers.NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 	c, w := reviewCtx("limit=0&offset=0")
 	h.GetCacheReviewResults(c)
 

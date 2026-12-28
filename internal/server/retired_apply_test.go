@@ -19,9 +19,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart/taskstarttest"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 // A retired book is one the library has put away: in the trash
@@ -220,23 +222,19 @@ func newRetiredServerFixture(t *testing.T, s *Server) retiredServerFixture {
 func fetchHandlerParams(t *testing.T, s *Server, body string) (metadataCandidateFetchOpParams, int) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
+	client := &taskstarttest.Client{Ref: tasks.RunRef{ID: "run-1"}}
+	s.taskClient = client.Provider()
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
 	c.Request = httptest.NewRequest(http.MethodPost, "/metadata/batch-fetch-candidates", bytes.NewBufferString(body))
 	c.Request.Header.Set("Content-Type", "application/json")
 	s.handleBatchFetchCandidates(c)
 	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
-	var resp struct {
-		Data struct {
-			OperationID string `json:"operation_id"`
-		} `json:"data"`
-	}
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	row, err := s.storeForWiring().GetOperationV2(resp.Data.OperationID)
-	require.NoError(t, err)
-	require.NotNil(t, row)
+	got := client.Starts()
+	require.Len(t, got, 1)
+	require.Equal(t, candidateFetchKind, got[0].Kind)
 	var params metadataCandidateFetchOpParams
-	require.NoError(t, json.Unmarshal([]byte(row.Params), &params))
+	require.NoError(t, json.Unmarshal(got[0].Req.Params, &params))
 	return params, w.Code
 }
 
@@ -285,9 +283,6 @@ func TestRetiredFetch_StaleListDropsRetiredBooks(t *testing.T) {
 	defer cleanup()
 	quietFetchService(s)
 	fx := newRetiredServerFixture(t, s)
-	// Select before the request: the handler enqueues a real refetch, and once
-	// that run searches the live book its cache row is fresh, so a selection
-	// read after it raced the run and came back empty in loaded CI shards.
 	ids, err := handlers.StaleCachedBookIDs(t.Context(), s.storeForWiring(), s.metadataFetchService)
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []string{fx.live}, ids, "stale refetch list")

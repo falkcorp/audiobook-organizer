@@ -31,7 +31,7 @@ func (s *Server) RegisterLibraryAIParseOp(reg *opsregistry.Registry) error {
 		logger.WarnCtx(context.Background(), "library.ai-parse registered without wiring the scanner enqueue hook (not the server's own registry); scans will parse AI candidates inline")
 		return nil
 	}
-	wireAIParseQueue(reg)
+	wireAIParseQueue(s.starter())
 	return nil
 }
 

@@ -19,6 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	"github.com/falkcorp/audiobook-organizer/internal/testutil"
@@ -235,7 +236,7 @@ func TestReviewLane_MarksOwnerRejectedCandidate(t *testing.T) {
 	}))
 	require.NoError(t, store.SetRaw("rejected_candidate:"+book.ID+":Audible|Synthetic Field Notes 3", []byte("1")))
 
-	h := handlers.NewMetadataCacheHandler(store, metafetch.NewService(store), nil, nil, nil)
+	h := handlers.NewMetadataCacheHandler(store, metafetch.NewService(store), nil, taskstart.Starter{}, nil)
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
 	// The lane's detail fetch for the rows it shows (ids=), which is where a
@@ -282,7 +283,7 @@ func TestReviewPage_MarksOwnerRejectedCandidate(t *testing.T) {
 	kept := seed("Synthetic Field Notes 4")
 	require.NoError(t, store.SetRaw("rejected_candidate:"+rejected.ID+":Audible|Synthetic Field Notes 3", []byte("1")))
 
-	h := handlers.NewMetadataCacheHandler(store, metafetch.NewService(store), nil, nil, nil)
+	h := handlers.NewMetadataCacheHandler(store, metafetch.NewService(store), nil, taskstart.Starter{}, nil)
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
 	c.Request = httptest.NewRequest(http.MethodGet, "/x?view=page&limit=50", nil)

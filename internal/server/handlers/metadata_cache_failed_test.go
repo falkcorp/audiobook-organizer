@@ -10,6 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/outcomes"
 )
 
@@ -38,7 +39,7 @@ var _ outcomes.Reader = fakeFailedReader{}
 func TestReview_FailedChipsCountAndListTheSameRows(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	store, svc := goldenReviewStore(t)
-	h := NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	h := NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 	h.SetOutcomes(fakeFailedReader{failed: map[outcomes.Stage]map[string]outcomes.Reason{
 		outcomes.StageTagWrite:         {goldenBookID(1): outcomes.ReasonWriteError, goldenBookID(2): outcomes.ReasonPartialFailure},
 		outcomes.StageVerifyAfterWrite: {goldenBookID(2): outcomes.ReasonVerifyMismatch},

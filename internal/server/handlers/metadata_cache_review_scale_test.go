@@ -23,6 +23,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 )
@@ -289,7 +290,7 @@ func facetInt(t testing.TB, facets map[string]any, key string) int {
 func TestReviewPage_SameRowsAndCountsAsAll(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	store, svc := reviewSeed(t, 300)
-	h := NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	h := NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 
 	all, _ := serveReview(t, h, "all=true")
 	idx, _, _ := servePage(t, h, pageAll)
@@ -368,7 +369,7 @@ func TestReviewPage_SameRowsAndCountsAsAll(t *testing.T) {
 func TestMetadataCache_PageViewOmitsScoreBreakdown(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	store, svc := reviewSeed(t, 120)
-	h := NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	h := NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 
 	idx, _, _ := servePage(t, h, pageAll)
 	require.Positive(t, len(idx.Data.Results))
@@ -389,7 +390,7 @@ func TestMetadataCache_PageViewOmitsScoreBreakdown(t *testing.T) {
 func TestMetadataCache_DetailViewKeepsScoreBreakdown(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	store, svc := reviewSeed(t, 120)
-	h := NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	h := NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 
 	idx, _, _ := servePage(t, h, pageAll)
 	require.GreaterOrEqual(t, len(idx.Data.Results), 3)
@@ -419,7 +420,7 @@ func TestMetadataCache_DetailViewKeepsScoreBreakdown(t *testing.T) {
 func TestMetadataCache_PageViewDoesNotMutateSnapshot(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	store, svc := reviewSeed(t, 120)
-	h := NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	h := NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 
 	first, _, firstBytes := servePage(t, h, pageAll)
 	all, _ := serveReview(t, h, "all=true")
@@ -443,7 +444,7 @@ func TestMetadataCache_PageViewDoesNotMutateSnapshot(t *testing.T) {
 func TestReviewSnapshot_StatusIsLive(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	store, svc := reviewSeed(t, 60)
-	h := NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	h := NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 	before, _ := serveReview(t, h, "all=true")
 	var target string
 	for _, r := range before.Data.Results {
@@ -528,7 +529,7 @@ func BenchmarkReviewLoad(b *testing.B) {
 		}
 		b.ReportMetric(float64(len(prev.rows)), "rows")
 	})
-	h := NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	h := NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 	_, _ = serveReview(b, h, "limit=1") // build the snapshot once
 	// view=page is what the lane loads, so it is what is timed; the listing
 	// shapes ("all=true", ids=) stay for the numbers other callers see. A
@@ -579,7 +580,7 @@ func firstIDs(b *testing.B, h *MetadataCacheHandler, n int) string {
 // counter -- without it the snapshot would rebuild only on marks and age.
 func TestReviewSnapshot_RealStoreResolvesTheWriteCounter(t *testing.T) {
 	store, svc := reviewSeed(t, 3)
-	h := NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	h := NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 	require.NotNil(t, h.reviewSnap.gen)
 	before := h.reviewSnap.gen()
 	require.NoError(t, store.PutMetadataCache(&database.MetadataCandidateCache{BookID: "x"}))

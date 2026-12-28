@@ -12,6 +12,8 @@ import (
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart/taskstarttest"
+	"github.com/falkcorp/mediacore/tasks"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -32,6 +34,8 @@ func TestBatchWriteBackEndpoint_MissingBookIDs(t *testing.T) {
 func TestBatchWriteBackEndpoint_ReturnsSummary(t *testing.T) {
 	server, cleanup := setupTestServer(t)
 	defer cleanup()
+	client := &taskstarttest.Client{Ref: tasks.RunRef{ID: "run-1"}}
+	server.taskClient = client.Provider()
 
 	store := database.GetGlobalStore()
 	book, err := store.CreateBook(&database.Book{
@@ -69,7 +73,8 @@ func TestBatchWriteBackEndpoint_ReturnsSummary(t *testing.T) {
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &wrapper))
 	resp := wrapper.Data
 
-	assert.NotEmpty(t, resp.OperationID)
+	assert.Equal(t, "run-1", resp.OperationID)
+	assert.Equal(t, []string{`books.metadata.batch-save live {"book_ids":["` + book.ID + `","missing-id"],"organize":false,"force":false}`}, client.Lines())
 	assert.Equal(t, 2, resp.BookCount)
 	assert.Contains(t, resp.Message, "2 books")
 }

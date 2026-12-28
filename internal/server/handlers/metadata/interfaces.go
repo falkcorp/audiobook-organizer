@@ -36,7 +36,6 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // MetadataEntityResolver resolves author and series names to rows, creating them if absent.
@@ -235,14 +234,6 @@ type MetadataFetchService interface {
 	QueuedApplyHistory
 	MetadataWriteBacker
 	MetadataMatchMarker
-}
-
-// OperationsRegistry is the narrow operations-registry subset the
-// handleBulkWriteBack / batchWriteBackAudiobooks triggers require: only
-// EnqueueOp. The variadic opts param is preserved so the concrete
-// *opsregistry.Registry satisfies the interface.
-type OperationsRegistry interface {
-	EnqueueOp(ctx context.Context, defID string, params any, opts ...opsregistry.EnqueueOption) (string, error)
 }
 
 // FileIOPool is the narrow *server.FileIOPool subset used by

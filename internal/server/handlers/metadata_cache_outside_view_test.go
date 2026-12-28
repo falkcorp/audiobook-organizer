@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 )
 
 // A cache row whose book is trashed or quarantined is outside the library's
@@ -22,7 +23,7 @@ import (
 func TestGetCacheReviewResults_OutOfScopeBooksHaveTheirOwnChip(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	store, svc := reviewSeed(t, 60)
-	h := NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	h := NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 
 	before, _ := serveReview(t, h, "all=true")
 	var pending, applied string

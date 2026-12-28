@@ -14,9 +14,10 @@ import (
 	"github.com/gin-gonic/gin"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/metadata"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart/taskstarttest"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 // TestBatchFetchCandidates_StaleStartsWithoutResolving pins the 2026-12-17
@@ -31,11 +32,9 @@ func TestBatchFetchCandidates_StaleStartsWithoutResolving(t *testing.T) {
 	defer cleanup()
 	store := s.storeForWiring()
 
-	// No live provider: the enqueued op may start running in the background,
-	// and it must not reach the network.
-	mfs := metafetch.NewService(store)
-	mfs.SetOverrideSources([]metadata.MetadataSource{&countingSource{name: "SrcA"}})
-	s.metadataFetchService = mfs
+	s.metadataFetchService = metafetch.NewService(store)
+	client := &taskstarttest.Client{Ref: tasks.RunRef{ID: "run-1"}}
+	s.taskClient = client.Provider()
 
 	old := time.Now().Add(-2 * database.MetadataCacheTTL)
 	b, err := store.CreateBook(&database.Book{Title: "Stale", FilePath: "/lib/Stale/b.m4b"})
@@ -61,15 +60,15 @@ func TestBatchFetchCandidates_StaleStartsWithoutResolving(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if resp.Data.OperationID == "" || resp.Data.BookCount != 0 {
-		t.Fatalf("response = %+v, want an operation id and no count (the run selects)", resp.Data)
+	if resp.Data.OperationID != "run-1" || resp.Data.BookCount != 0 {
+		t.Fatalf("response = %+v, want the run's id and no count (the run selects)", resp.Data)
 	}
-	row, err := store.GetOperationV2(resp.Data.OperationID)
-	if err != nil || row == nil {
-		t.Fatalf("GetOperationV2(%s): %v", resp.Data.OperationID, err)
+	got := client.Starts()
+	if len(got) != 1 || got[0].Kind != candidateFetchKind || got[0].Req.Route != "metadata-batch-fetch-candidates" {
+		t.Fatalf("starts = %q, want one candidate fetch through the route's arm", client.Lines())
 	}
 	var params metadataCandidateFetchOpParams
-	if err := json.Unmarshal([]byte(row.Params), &params); err != nil {
+	if err := json.Unmarshal(got[0].Req.Params, &params); err != nil {
 		t.Fatalf("decode params: %v", err)
 	}
 	if !params.Stale || !params.Force || len(params.BookIDs) != 0 {

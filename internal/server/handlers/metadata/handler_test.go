@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -27,13 +28,15 @@ import (
 	"github.com/stretchr/testify/mock"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart/taskstarttest"
 	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
 	"github.com/falkcorp/audiobook-organizer/internal/cache"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	metadatahandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/metadata"
 	metadatamocks "github.com/falkcorp/audiobook-organizer/internal/server/handlers/metadata/mocks"
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 func init() { gin.SetMode(gin.TestMode) }
@@ -49,7 +52,7 @@ type recorders struct {
 type testDeps struct {
 	store *metadatamocks.MockMetadataStore
 	mfs   *metadatamocks.MockMetadataFetchService
-	reg   *metadatamocks.MockOperationsRegistry
+	reg   *taskstarttest.Client
 	pool  *metadatamocks.MockFileIOPool
 	cache *cache.Cache[gin.H]
 	rec   *recorders
@@ -75,7 +78,7 @@ func newHandler(t *testing.T, opts ...func(*cfg)) (*metadatahandler.Handler, tes
 	// No owner rejections unless a test says otherwise (applygate.ReasonOwnerRejected).
 	store.EXPECT().ScanPrefix(mock.Anything).Return(nil, nil).Maybe()
 	mfs := metadatamocks.NewMockMetadataFetchService(t)
-	reg := metadatamocks.NewMockOperationsRegistry(t)
+	reg := &taskstarttest.Client{Ref: tasks.RunRef{ID: "op-1"}}
 	pool := metadatamocks.NewMockFileIOPool(t)
 	lc := cache.New[gin.H]("meta-test", time.Minute)
 	rec := &recorders{protectedPaths: map[string]bool{}}
@@ -84,9 +87,9 @@ func newHandler(t *testing.T, opts ...func(*cfg)) (*metadatahandler.Handler, tes
 	if cf.hasMFS {
 		mfsArg = mfs
 	}
-	var regArg metadatahandler.OperationsRegistry
+	var regArg taskstart.Starter
 	if cf.hasReg {
-		regArg = reg
+		regArg = taskstart.New(reg.Provider())
 	}
 	var poolArg metadatahandler.FileIOPool
 	if cf.hasPool {
@@ -588,17 +591,22 @@ func TestHandleBulkWriteBack_Enqueue202(t *testing.T) {
 	d.store.EXPECT().GetAllBooksCore(0, 0).Return([]database.BookCore{
 		{ID: "b1", FilePath: "/x/a.m4b", LibraryState: new("organized")},
 	}, nil)
-	d.reg.EXPECT().EnqueueOp(mock.Anything, "library.bulk-write-back", mock.Anything).Return("op-123", nil)
 	w := doReq(h.HandleBulkWriteBack, http.MethodPost, "/audiobooks/bulk-write-back",
 		map[string]any{}, nil)
 	if w.Code != http.StatusAccepted {
 		t.Fatalf("want 202, got %d: %s", w.Code, w.Body.String())
 	}
+	want := []string{`books.library.bulk-write-back live {"book_ids":["b1"],"rename":false} route=audiobooks-bulk-write-back`}
+	if got := d.reg.Lines(); !slices.Equal(got, want) {
+		t.Fatalf("starts = %q, want %q", got, want)
+	}
 }
 
-func TestHandleBulkWriteBack_NoRegistry(t *testing.T) {
+func TestHandleBulkWriteBack_NoTaskClient(t *testing.T) {
 	h, d := newHandler(t, noReg)
-	_ = d
+	d.store.EXPECT().GetAllBooksCore(0, 0).Return([]database.BookCore{
+		{ID: "b1", FilePath: "/x/a.m4b", LibraryState: new("organized")},
+	}, nil)
 	w := doReq(h.HandleBulkWriteBack, http.MethodPost, "/audiobooks/bulk-write-back",
 		map[string]any{}, nil)
 	if w.Code != http.StatusInternalServerError {
@@ -606,16 +614,11 @@ func TestHandleBulkWriteBack_NoRegistry(t *testing.T) {
 	}
 }
 
-// The handler must hand back the id EnqueueOp minted, NOT one it minted itself.
-// The absence of a CreateOperation expectation is half the assertion: the mock
-// is strict, so a reintroduced v1 write fails this test rather than passing
-// silently. The returned id is the other half — a handler that enqueued
-// correctly but still returned its own id is the #2747 bug, and it would
-// satisfy the mock while leaving the client polling an id that resolves
-// nowhere.
-func TestBatchWriteBackAudiobooks_ReturnsEnqueuedOpID(t *testing.T) {
+// The answer carries the run's id. The params are pinned as sent:
+// batchSaveOpParams here is a cross-package MIRROR of server.batchSaveOpParams
+// coupled only by JSON tags, so the compiler cannot see the two drift apart.
+func TestBatchWriteBackAudiobooks_StartsTheSave(t *testing.T) {
 	h, d := newHandler(t)
-	d.reg.EXPECT().EnqueueOp(mock.Anything, "metadata.batch-save", mock.Anything).Return("op-1", nil)
 	w := doReq(h.BatchWriteBackAudiobooks, http.MethodPost, "/audiobooks/batch-write-back",
 		map[string]any{"book_ids": []string{"b1", "b2"}}, nil)
 	if w.Code != http.StatusOK {
@@ -624,35 +627,9 @@ func TestBatchWriteBackAudiobooks_ReturnsEnqueuedOpID(t *testing.T) {
 	if !strings.Contains(w.Body.String(), `"operation_id":"op-1"`) {
 		t.Fatalf("must return the enqueued id op-1, got %s", w.Body.String())
 	}
-}
-
-// The params must not carry a legacy_op_id. batchSaveOpParams here is a
-// cross-package MIRROR of server.batchSaveOpParams coupled only by JSON tags —
-// the compiler cannot see the two drift apart, and they already did once: the
-// server side dropped LegacyOpID while this copy kept it, silently marshalling
-// "legacy_op_id":"" on every request. Only a marshalled check catches that, so
-// capture the params the handler actually passed rather than mock.Anything.
-func TestBatchWriteBackAudiobooks_ParamsCarryNoLegacyOpID(t *testing.T) {
-	h, d := newHandler(t)
-	var gotParams any
-	d.reg.EXPECT().EnqueueOp(mock.Anything, "metadata.batch-save", mock.Anything).
-		RunAndReturn(func(_ context.Context, _ string, params any,
-			_ ...opsregistry.EnqueueOption) (string, error) {
-			gotParams = params
-			return "op-1", nil
-		})
-	doReq(h.BatchWriteBackAudiobooks, http.MethodPost, "/audiobooks/batch-write-back",
-		map[string]any{"book_ids": []string{"b1", "b2"}}, nil)
-
-	raw, err := json.Marshal(gotParams)
-	if err != nil {
-		t.Fatalf("params must marshal: %v", err)
-	}
-	if bytes.Contains(raw, []byte("legacy_op_id")) {
-		t.Fatalf("params must not carry legacy_op_id, got %s", raw)
-	}
-	if !bytes.Contains(raw, []byte("book_ids")) {
-		t.Fatalf("params lost book_ids: %s", raw)
+	want := []string{`books.metadata.batch-save live {"book_ids":["b1","b2"],"organize":false,"force":false}`}
+	if got := d.reg.Lines(); !slices.Equal(got, want) {
+		t.Fatalf("starts = %q, want %q", got, want)
 	}
 }
 
@@ -660,8 +637,7 @@ func TestBatchWriteBackAudiobooks_ParamsCarryNoLegacyOpID(t *testing.T) {
 // behind it.
 func TestBatchWriteBackAudiobooks_EnqueueFailureIs500(t *testing.T) {
 	h, d := newHandler(t)
-	d.reg.EXPECT().EnqueueOp(mock.Anything, "metadata.batch-save", mock.Anything).
-		Return("", errors.New("queue down"))
+	d.reg.Err = errors.New("queue down")
 	w := doReq(h.BatchWriteBackAudiobooks, http.MethodPost, "/audiobooks/batch-write-back",
 		map[string]any{"book_ids": []string{"b1", "b2"}}, nil)
 	if w.Code != http.StatusInternalServerError {

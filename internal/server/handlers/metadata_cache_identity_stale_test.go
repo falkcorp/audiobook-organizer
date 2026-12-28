@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 )
 
 // TestGetCacheReviewResults_RetitledPendingBookIsIdentityStale: a retitle
@@ -28,7 +29,7 @@ import (
 func TestGetCacheReviewResults_RetitledPendingBookIsIdentityStale(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	store, svc := reviewSeed(t, 60)
-	h := NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	h := NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 	ctx := context.Background()
 
 	before, _ := serveReview(t, h, "all=true")

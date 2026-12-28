@@ -19,6 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	handlersmocks "github.com/falkcorp/audiobook-organizer/internal/server/handlers/mocks"
@@ -131,7 +132,7 @@ func unreviewableFixture(t *testing.T, allowFileReads bool) *handlers.MetadataCa
 		Candidates: []json.RawMessage{json.RawMessage(`"not an object"`)},
 	}, true, nil)
 
-	return handlers.NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	return handlers.NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 }
 
 func TestGetCacheReviewResults_UnreviewableBucketMatchesTheChips(t *testing.T) {
@@ -231,7 +232,7 @@ func TestGetCacheReviewResults_RejectsUnknownBucket(t *testing.T) {
 	store.EXPECT().GetRaw(mock.Anything).Return(nil, nil).Maybe() // authority lists: no known people
 	store.EXPECT().GetBookFilesForIDsCore(mock.Anything).Return(map[string][]database.BookFileCore{}, nil).Maybe()
 	svc := handlersmocks.NewMockMetadataCacheFetchService(t)
-	h := handlers.NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	h := handlers.NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 	c, w := reviewCtx("bucket=everything")
 	h.GetCacheReviewResults(c)
 	assert.Equal(t, http.StatusBadRequest, w.Code)

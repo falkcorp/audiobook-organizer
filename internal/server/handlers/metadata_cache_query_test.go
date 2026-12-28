@@ -31,6 +31,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/applycap"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
@@ -176,7 +177,7 @@ func goldenIDList(is ...int) string {
 func TestReviewQuery_ListingsByteIdentical(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	store, svc := goldenReviewStore(t)
-	h := NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	h := NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 	print := os.Getenv("REVIEW_GOLDEN_PRINT") != ""
 	for q, want := range reviewGoldenHashes {
 		code, body, _ := serveReviewRaw(t, h, q)
@@ -197,7 +198,7 @@ func TestReviewQuery_ListingsByteIdentical(t *testing.T) {
 func TestReviewList_ViewIndexIs410(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	store, svc := goldenReviewStore(t)
-	h := NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	h := NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 	reg := metricstest.Registry(t)
 	before := reviewRequestCount(t, reg, metrics.ReviewViewGone)
 	queries := []string{"view=index", "all=true&view=index", "view=index&ids=" + goldenIDList(1, 4)}
@@ -244,7 +245,7 @@ func reviewRequestCount(t testing.TB, g prometheus.Gatherer, view string) uint64
 func TestReviewList_ViewPageUnchanged(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	store, svc := goldenReviewStore(t)
-	h := NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	h := NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 	for _, q := range []string{"view=page&limit=5", "view=page&ids=all", "all=true", "limit=5&offset=3"} {
 		code, body, _ := serveReviewRaw(t, h, q)
 		require.Equal(t, http.StatusOK, code, "%s: %s", q, body)
@@ -716,7 +717,7 @@ func servePage(t testing.TB, h *MetadataCacheHandler, query string) (pageResp, h
 func TestReviewQuery_IDsAllAfterPageHitsLRU(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	store, svc := goldenReviewStore(t)
-	h := NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	h := NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 
 	p1, _, _ := servePage(t, h, "hide_applied=true&limit=5")
 	afterPage := h.reviewQuery.evaluations.Load()
@@ -746,7 +747,7 @@ func TestReviewQuery_IDsAllAfterPageHitsLRU(t *testing.T) {
 func TestReviewQuery_WriteMissesLRU(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	store, svc := goldenReviewStore(t)
-	h := NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	h := NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 	h.reviewSnap.minInterval = 0 // the write's rebuild starts at once
 	const query = "hide_applied=true"
 
@@ -817,7 +818,7 @@ func countBuilds(c *reviewSnapshotCache) *atomic.Int64 {
 func TestReviewQuery_NoBuildFromFilter(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	store, svc := goldenReviewStore(t)
-	h := NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	h := NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 	h.reviewSnap.minInterval = 0 // a rebuild, if anything asked for one, would start at once
 	servePage(t, h, "")          // the cold start: the one request that may wait on a build
 	builds := countBuilds(h.reviewSnap)
@@ -909,7 +910,7 @@ func TestReviewQuery_OverlayBoundedAt2000(t *testing.T) {
 func TestReviewQuery_PageCarriesGeneration(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	store, svc := goldenReviewStore(t)
-	h := NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	h := NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 	want := fmt.Sprintf("%d.%d", store.MetadataCacheGeneration(), store.LibraryGeneration().Value())
 	page, hdr, _ := servePage(t, h, "limit=2")
 	require.Equal(t, want, page.Data.Generation)
@@ -933,7 +934,7 @@ func TestReviewQuery_PageCarriesGeneration(t *testing.T) {
 func TestReviewQuery_BadFieldIs400(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	store, svc := goldenReviewStore(t)
-	h := NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	h := NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 	for q, want := range map[string]string{
 		"q=author:smith":         "author: only title: filters apply here",
 		"q=ident:missing":        "ident: only title: filters apply here",
@@ -981,7 +982,7 @@ func TestReviewQuery_BadFieldIs400(t *testing.T) {
 func TestReviewQuery_MinConfidenceAcceptsTheLaneLevels(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	store, svc := goldenReviewStore(t)
-	h := NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	h := NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 	all, _, _ := servePage(t, h, "limit=500")
 	// The threshold applies to matched rows only (score*100 >= threshold), so
 	// at each level the list is every row that is not matched plus the matched
@@ -1045,7 +1046,7 @@ func serveIDsWithPins(t *testing.T, h *MetadataCacheHandler, query string) (pins
 func TestReviewQuery_IDsAllPinsAreThePagePins(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	store, svc := goldenReviewStore(t)
-	h := NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	h := NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 
 	for _, filter := range []string{"", "chip=total", "bucket=unreviewable"} {
 		page, _, _ := servePage(t, h, "limit=500&"+filter)
@@ -1085,7 +1086,7 @@ func TestReviewQuery_IDsAllPinsAreThePagePins(t *testing.T) {
 func TestReviewQuery_IDsAllPinsOmittedPastTheApplyCap(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	store, svc := goldenReviewStore(t)
-	h := NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	h := NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 	prev := config.Get().BulkApplyMaxItems
 	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.BulkApplyMaxItems = prev }) })
 
@@ -1129,7 +1130,7 @@ func reviewQueryError400(t *testing.T, h *MetadataCacheHandler, q string) (strin
 func TestReviewQuery_LimitsRefuseQuickly(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	store, svc := goldenReviewStore(t)
-	h := NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	h := NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 	for _, tc := range []struct{ name, q, want string }{
 		{"(.*){1000}", `/(.*){1000}/`, "too complex to run over the library"},
 		{"(?:.?){1000}zzz", `/(?:.?){1000}zzz/`, "too complex to run over the library"},
@@ -1246,7 +1247,7 @@ func TestReviewQuery_BudgetStopsNearLimit(t *testing.T) {
 func TestReviewQuery_BudgetIs400AndNotCached(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	store, svc := goldenReviewStore(t)
-	h := NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	h := NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 	saved := reviewPatternBudget
 	reviewPatternBudget = 0 // spent before it starts
 	t.Cleanup(func() { reviewPatternBudget = saved })
@@ -1278,7 +1279,7 @@ func TestReviewQuery_BudgetIs400AndNotCached(t *testing.T) {
 func TestReviewQuery_PatternSlotsFullIs503(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	store, svc := goldenReviewStore(t)
-	h := NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	h := NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 	restore := querygrammar.SetPatternSlotsForTesting(1, 20*time.Millisecond)
 	defer restore()
 	release, err := querygrammar.AcquirePatternSlot(context.Background())
@@ -1302,7 +1303,7 @@ func TestReviewQuery_PatternSlotsFullIs503(t *testing.T) {
 func TestReviewQuery_ConcurrentIdenticalRequestsShareOneEvaluation(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	store, svc := goldenReviewStore(t)
-	h := NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	h := NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 	servePage(t, h, "chip=total") // the cold start
 	before := h.reviewQuery.evaluations.Load()
 
@@ -1332,7 +1333,7 @@ func TestReviewQuery_ConcurrentIdenticalRequestsShareOneEvaluation(t *testing.T)
 func TestReviewQuery_400BodyDoesNotEchoTheValue(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	store, svc := goldenReviewStore(t)
-	h := NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	h := NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 	unclosed := "/" + strings.Repeat("ab", 101)                        // 203 bytes
 	complexRe := "/(?:\\pL?){245}zzz" + strings.Repeat("q", 222) + "/" // 240 bytes
 	badParen := "/(" + strings.Repeat("c", 238) + "/"                  // 241 bytes
@@ -1443,7 +1444,7 @@ func TestReviewSearchFields_MatchSearchParser(t *testing.T) {
 func TestReviewPage_CarriesTheApplyCap(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	store, svc := goldenReviewStore(t)
-	h := NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	h := NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 	prev := config.Get().BulkApplyMaxItems
 	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.BulkApplyMaxItems = prev }) })
 
@@ -1468,7 +1469,7 @@ func TestReviewPage_CarriesTheApplyCap(t *testing.T) {
 func TestReviewPage_CountsUnderPageAndIDsAll(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	store, svc := goldenReviewStore(t)
-	h := NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	h := NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 	reg := metricstest.Registry(t)
 	page, ids := reviewRequestCount(t, reg, metrics.ReviewViewPage), reviewRequestCount(t, reg, metrics.ReviewViewIDsAll)
 
@@ -1524,7 +1525,7 @@ type selectionResp struct {
 func TestReviewQuery_BucketAnyIsRefusedOnThePage(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	store, svc := goldenReviewStore(t)
-	h := NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	h := NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 	for _, q := range []string{"view=page&bucket=any", "view=page&ids=all&bucket=any"} {
 		code, body, _ := serveReviewRaw(t, h, q)
 		require.Equal(t, http.StatusBadRequest, code, string(body))
@@ -1539,7 +1540,7 @@ func TestReviewQuery_BucketAnyIsRefusedOnThePage(t *testing.T) {
 func TestReviewSelectionCheck_ClassifiesTheSelectionAgainstTheFilter(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	store, svc := goldenReviewStore(t)
-	h := NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	h := NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 	reviewable, _, _ := servePage(t, h, "ids=all")
 	unreviewable, _, _ := servePage(t, h, "ids=all&bucket=unreviewable")
 	require.GreaterOrEqual(t, len(reviewable.Data.IDs), 2)
@@ -1564,7 +1565,7 @@ func TestReviewSelectionCheck_ClassifiesTheSelectionAgainstTheFilter(t *testing.
 func TestReviewSelectionCheck_ReviewableBucketUsesTheFullFilterAndLeavesOthersUnknown(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	store, svc := goldenReviewStore(t)
-	h := NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	h := NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 	all, _, _ := servePage(t, h, "ids=all")
 	unreviewable, _, _ := servePage(t, h, "ids=all&bucket=unreviewable")
 	filtered, _, _ := servePage(t, h, "ids=all&hide_no_match=true")
@@ -1593,7 +1594,7 @@ func TestReviewSelectionCheck_ReviewableBucketUsesTheFullFilterAndLeavesOthersUn
 func TestReviewSelectionCheck_RefusalsAndMetric(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	store, svc := goldenReviewStore(t)
-	h := NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	h := NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 	reg := metricstest.Registry(t)
 	prev := config.Get().BulkApplyMaxItems
 	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.BulkApplyMaxItems = prev }) })
@@ -1642,7 +1643,7 @@ func titleOfID(t testing.TB, h *MetadataCacheHandler, id string) string {
 func TestReviewPage_IDsAllCarriesTheApplyCap(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	store, svc := goldenReviewStore(t)
-	h := NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	h := NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 	prev := config.Get().BulkApplyMaxItems
 	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.BulkApplyMaxItems = prev }) })
 	config.SetForTest(func(c *config.Config) { c.BulkApplyMaxItems = 37 })
@@ -1676,7 +1677,7 @@ func (f *scanFakeStore) ScanPrefix(prefix string) ([]database.KVPair, error) {
 func TestReviewPage_RejectionScanOnlyForPagesWithReviewableRows(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	store, svc := goldenReviewStore(t)
-	h := NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	h := NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 	fake := &scanFakeStore{MetadataCacheBookStore: store}
 	h.store = fake
 	unavailable := func(query string) bool {
@@ -1953,7 +1954,7 @@ func TestReviewQuery_ThresholdsMonotonicWithHideMultiBook(t *testing.T) {
 
 func TestReviewList_ClientGone(t *testing.T) {
 	store, svc := goldenReviewStore(t)
-	h := NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	h := NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 	for _, q := range []string{"view=page", "view=page&ids=all", "all=true"} {
 		w := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(w)

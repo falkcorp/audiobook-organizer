@@ -17,6 +17,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	dbmocks "github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart/taskstarttest"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
@@ -26,6 +27,7 @@ import (
 	audiobookshandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/audiobooks"
 	metadatahandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/tooltest"
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 type editServer struct {
@@ -162,14 +164,16 @@ func TestQueueBatchEditWriteBack(t *testing.T) {
 	inLibrary := e.book(t, filepath.Join(e.dir, "a.mp3"))
 	protected := e.book(t, filepath.Join(imports, "b.mp3"))
 
+	client := &taskstarttest.Client{Ref: tasks.RunRef{ID: "run-1"}}
+	e.taskClient = client.Provider()
 	id, err := e.queueBatchEditWriteBack(t.Context(), []string{inLibrary.ID, protected.ID, "gone", inLibrary.ID})
 	require.NoError(t, err)
-	var p batchSaveOpParams
-	require.Equal(t, batchSaveOpID, e.queued(t, id, &p))
-	require.Equal(t, []string{inLibrary.ID}, p.BookIDs)
-	require.False(t, p.Organize)
+	require.Equal(t, "run-1", id)
+	want := []string{`books.metadata.batch-save live {"book_ids":["` + inLibrary.ID + `"],"organize":false,"force":false}`}
+	require.Equal(t, want, client.Lines())
 
 	id, err = e.queueBatchEditWriteBack(t.Context(), []string{protected.ID})
 	require.NoError(t, err)
 	require.Empty(t, id)
+	require.Equal(t, want, client.Lines(), "nothing more was started")
 }
