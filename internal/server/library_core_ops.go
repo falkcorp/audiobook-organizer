@@ -89,7 +89,7 @@ const (
 
 // libraryScanFullKind is the one native kind with no HEAD definition: the full
 // sweep HEAD's library_scan_full task enqueues as library.scan with force_update
-// and include_root_dir set (internal/scheduler/full_sweep.go).
+// and include_root_dir set (books.library.scan-full's schedule).
 const libraryScanFullKind = tasks.Kind("books.library.scan-full")
 
 // libraryScanDef is HEAD's definition of library.scan. Its Run is the v2 shell.

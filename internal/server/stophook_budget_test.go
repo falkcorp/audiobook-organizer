@@ -29,7 +29,7 @@ func (w wedgedStopper) Stop(context.Context) error {
 
 // TestStopHook_WedgedStepsStayWithinTheBudget (R1-15 review m2): a stop step
 // whose API takes no deadline (the file I/O pool, the services' Stops,
-// the scheduler's tasks) cannot hold StopHook past the kernel's shutdown
+// the background tasks) cannot hold StopHook past the kernel's shutdown
 // budget. Each case wedges one step on a channel the test closes only in
 // Cleanup. StopHook must return by the deadline (plus scheduling slack) and
 // close Stopped, where it used to wait for the step however long it took.
@@ -52,7 +52,7 @@ func TestStopHook_WedgedStepsStayWithinTheBudget(t *testing.T) {
 		{"services", func(t *testing.T, s *Server, release chan struct{}) {
 			s.services = &serviceLifecycle{steps: []serviceStep{{name: "wedged", stop: wedgedStopper{release: release}.Stop}}}
 		}},
-		{"scheduler tasks", func(t *testing.T, s *Server, release chan struct{}) {
+		{"background tasks", func(t *testing.T, s *Server, release chan struct{}) {
 			s.life.backgroundWG.Go(func() { <-release })
 		}},
 	}
@@ -225,7 +225,7 @@ func TestStopHook_NoCleanStopMarkerAfterAnAbandonedStep(t *testing.T) {
 		{name: "service stop failed", add: func(chan struct{}) *serviceStep {
 			return &serviceStep{name: "failing", stop: failingStopper{}.Stop}
 		}},
-		{name: "scheduler tasks", set: func(t *testing.T, s *Server, release chan struct{}) {
+		{name: "background tasks", set: func(t *testing.T, s *Server, release chan struct{}) {
 			s.life.backgroundWG.Go(func() { <-release })
 		}},
 	}

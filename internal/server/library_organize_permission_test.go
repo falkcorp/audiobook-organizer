@@ -88,8 +88,7 @@ func TestLibraryOrganize_SeededRolesFollowTheSeed(t *testing.T) {
 	}
 }
 
-// A system-initiated run (the library_organize schedule's TriggerFn,
-// internal/scheduler/tasks.go) enqueues with context.Background(): no user, no
+// A system-initiated run (no user behind it) enqueues with context.Background(): no user, no
 // permission set. Def permissions are enforced by the HTTP handlers, not by
 // EnqueueOp, so it must still enqueue. This runs the REAL registry's EnqueueOp
 // against the real def; nothing is stubbed above the store.

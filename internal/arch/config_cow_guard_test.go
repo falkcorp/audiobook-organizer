@@ -374,7 +374,7 @@ var cowTestWriteCeiling = map[string]int{
 	"internal/reconcile":                  40,
 	"internal/remux":                      20,
 	"internal/scanner":                    273,
-	"internal/scheduler":                  78,
+	"internal/scheduler":                  2,
 	"internal/server":                     410,
 	"internal/server/handlers":            56,
 	"internal/server/handlers/abs":        6,

@@ -18,11 +18,10 @@ into one of the curated sections below, is a normal direct edit.
       own files in the same step instead. Books that were already partial before this fix (late
       files older than 72 hours) need a reviewed repair, not this automatic one.
 
-- [ ] **RETIRE-HEAD-JOB-SYSTEM** Owner: approve or amend the plan to remove HEAD's job
-      system (`docs/plans/2026-12-retire-head-job-system.md`, HANDOFF row 24) and
-      answer its questions Q1-Q7. Q1 asks whether it replaces SDK plan steps 3-4. Q3
-      asks who removes the `opv2:`/`opv3:` store code and which oldest version may
-      upgrade. No code moves until then.
+- [ ] **RETIRE-HEAD-JOB-SYSTEM** Remove HEAD's job system
+      (`docs/plans/2026-12-retire-head-job-system.md`, issue #5933). Approved
+      2026-12-27 with the recommended answers to Q1-Q7; the plan's status line says
+      which PRs are done.
 
 - [ ] **DELUGE-FUZZY-LOOKUP-DEAD** `GetBookFileByAcoustIDFuzzy` has answered "no
       match" on every warmed store since the fingerprint segments left the
@@ -972,7 +971,7 @@ into one of the curated sections below, is a normal direct edit.
       that asserts the identity rows and `c/auth/` are byte-identical after the refusal. The
       tripwire is the comment in `TestManifest_FlipDeclaresM2M7M8`.
 
-- [ ] **MAINT-CLAIM-GAPS** Two gaps left open by the maintenance run-now fold change (the fixes for the double pass and the claim race), both deliberately deferred:
+- [x] **MAINT-CLAIM-GAPS** (closed 2026-12-28: HEAD's window checker and status read are deleted; core's scheduler runs the nightly window.) Two gaps left open by the maintenance run-now fold change (the fixes for the double pass and the claim race), both deliberately deferred:
   - **Nightly check ignores an active run, and a fold does not claim today.** The nightly checker (`runScheduledMaintenance`, `internal/scheduler/maintenance.go:557`) never looks for an active maintenance run, and a "Run Maintenance Now" that folds into one (`RunMaintenanceWindow`, `internal/scheduler/maintenance.go:584`, the `found` branch) does not mark today as taken. So: run-now at 00:30 folds into the previous night's still-running pass, then the window opens at 01:00 and the checker, seeing today unclaimed, queues a normal nightly pass behind it. The two run one after the other, not together, which is no different from before the fold change. Options: the checker skips its claim while a maintenance run is active (it would call `activeMaintenanceOp`, `internal/scheduler/maintenance.go:448`, under the lock it already holds), or a fold claims today.
   - **The status line can say "running" when run-now would start a new run.** `IsMaintenanceRunning` (`internal/scheduler/maintenance.go:217`, through `hasActiveV2Op`, `internal/scheduler/maintenance.go:228`) counts a "running" row with no live handle in this process (a crash leftover) and a stopping run as running, while run-now deliberately does not fold into either (`activeMaintenanceOp`). So `GET /maintenance-window/status` can report `currently_running: true` while pressing run-now starts a fresh pass. This predates the fold change. Fix by having the status read use the same test as the fold (share `activeMaintenanceOp`'s filter), so the two cannot disagree.
 
@@ -4129,7 +4128,7 @@ into one of the curated sections below, is a normal direct edit.
       job, and since 2026-11-18 no longer in `frontend-ci.yml`, which sets `skip-tests`). Add
       `npm run typecheck` (about 2 s on TS 7) to the frontend test job there.
 
-- [ ] **WINDOW-QUIESCED-SCAN-OVERLAP** A maintenance window
+- [x] **WINDOW-QUIESCED-SCAN-OVERLAP** (closed 2026-12-28: the window op and `scheduler.WaitForOperation` are deleted; core's window runs its members.) A maintenance window
       (`internal/server/scheduler_maintenance_window_op.go:186`) stops waiting
       on a child as soon as it reads `interrupted_quiesced`
       (`scheduler.WaitForOperation`, `internal/scheduler/scheduler.go:607`; the
@@ -8604,8 +8603,9 @@ somewhere only the outside world can wake it", not by "does this touch the disk"
 
 - [ ] `internal/metadata/circuitbreaker_test.go` — open/half-open/closed state
       transitions are pure timer logic. Ideal shape.
-- [ ] `internal/scheduler/periodic_library_scan_test.go`, `full_sweep_test.go` —
-      interval scheduling; check for a real store first.
+- [x] `internal/scheduler/periodic_library_scan_test.go`, `full_sweep_test.go` —
+      interval scheduling; check for a real store first. (closed 2026-12-28: both
+      were deleted with HEAD's scheduler.)
 - [ ] `internal/metrics/metrics_test.go`, `internal/plugin/events_test.go`,
       `internal/cache/cache_test.go`, `internal/tools/embed_queue_test.go` —
       small, in-memory, debounce/TTL shapes.

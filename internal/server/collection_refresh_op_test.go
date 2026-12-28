@@ -126,16 +126,16 @@ func TestCollectionRefreshOp_ClosedIndexDryRunIsPrefixed(t *testing.T) {
 	assert.True(t, strings.HasPrefix(rep.logs[0], "dry run: search index not open"), rep.logs[0])
 }
 
-// The server must hand the scheduler its collectionsRefreshPending hook. A nil
+// The server must hand books' schedules its collectionsRefreshPending hook. A nil
 // hook means "always enqueue", so a dropped wiring line would silently bring
 // back the hourly enqueue; with no open index the real hook says false.
-func TestSchedulerDeps_WiresCollectionsRefreshPending(t *testing.T) {
+func TestScheduleHooks_WiresCollectionsRefreshPending(t *testing.T) {
 	store, err := database.NewPebbleStoreInMemory(t.TempDir())
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
 	srv := newTestServer(t, store)
 
-	deps := srv.schedulerDeps()
+	deps := srv.ScheduleHooks()
 	require.NotNil(t, deps.CollectionsRefreshPending, "nil would mean always enqueue")
 	pending, err := deps.CollectionsRefreshPending()
 	require.NoError(t, err)

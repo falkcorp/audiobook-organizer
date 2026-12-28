@@ -206,7 +206,7 @@ type Server struct {
 	// accessAllowList is WithAccessAllowList's value (keepGuestPolicyEmail).
 	accessAllowList func() (string, error)
 	// tasksOnCore is WithTasksOnCore's value: set, HEAD's op registry forwards
-	// every enqueue to core's executor and HEAD's scheduler is not started.
+	// every enqueue to core's executor.
 	tasksOnCore opsregistry.StartForward
 	// taskClient is WithTasksOnCore's client getter: the module's task
 	// client, read per call (the kernel binds it at P7). nil off the flip.
@@ -281,14 +281,9 @@ type Server struct {
 	facetsCache    *cache.Cache[gin.H]
 	// facetsFlight shares one library-wide facets build between the startup
 	// warmer and concurrent handler misses (buildFacetsResponse).
-	facetsFlight flight.Group[gin.H]
-	authorsCache *cache.Cache[*audiobookspkg.AuthorWithCountListResponse]
-	seriesCache  *cache.Cache[*audiobookspkg.SeriesWithCountsResponse]
-	// scheduler is assigned by afterListen, on its own goroutine, after the
-	// routes were wired, and read per request by the lazy providers (wire_*.go)
-	// and by the maintenance-window op: an atomic pointer, not a plain field,
-	// so those reads need no lock and do not race the assignment.
-	scheduler       atomic.Pointer[scheduler.TaskScheduler]
+	facetsFlight    flight.Group[gin.H]
+	authorsCache    *cache.Cache[*audiobookspkg.AuthorWithCountListResponse]
+	seriesCache     *cache.Cache[*audiobookspkg.SeriesWithCountsResponse]
 	aiScanStore     *database.AIScanStore
 	pipelineManager *aiscan.PipelineManager
 	// systemHandler is the migrated system-domain handler (instantiated in
@@ -903,9 +898,8 @@ func WithAccessAllowList(read func() (string, error)) ServerOption {
 
 // WithTasksOnCore is the F5-18 tasks flip's server half: ABO's runs are core's,
 // so HEAD's op registry forwards every EnqueueOp to fwd (which starts the def's
-// native kind) instead of writing HEAD's retired op families, its dispatcher
-// does not start, and HEAD's task scheduler does not start either (core's
-// scheduler fires the native kinds' schedules; both would double every run).
+// native kind) instead of writing HEAD's retired op families, and its dispatcher does not start
+// (core runs the native kinds; both would double every run).
 // A bridge until step 4 rewires the callers and deletes HEAD's engine.
 func WithTasksOnCore(fwd opsregistry.StartForward) ServerOption {
 	return func(o *serverOptions) { o.tasksOnCore = fwd }

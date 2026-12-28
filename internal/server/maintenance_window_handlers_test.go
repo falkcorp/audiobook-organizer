@@ -13,14 +13,13 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/internal/scheduler"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-// setupMaintenanceTestServer creates a minimal Server with a real PebbleStore
-// and a wired TaskScheduler, then returns it ready for HTTP testing.
+// setupMaintenanceTestServer creates a minimal Server with a real PebbleStore,
+// ready for HTTP testing.
 func setupMaintenanceTestServer(t *testing.T) *Server {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
@@ -36,14 +35,7 @@ func setupMaintenanceTestServer(t *testing.T) *Server {
 		store.Close()
 	})
 
-	srv := newTestServer(t, store)
-	srv.scheduler.Store(scheduler.NewTaskScheduler(scheduler.SchedulerDeps{
-		Store:               func() scheduler.SchedulerStore { return srv.storeForWiring() },
-		OpRegistry:          srv.opRegistry,
-		HasMetadataFetchSvc: func() bool { return false },
-		HasActivitySvc:      func() bool { return false },
-	}))
-	return srv
+	return newTestServer(t, store)
 }
 
 func TestUpdateMaintenanceWindowConfig_Valid(t *testing.T) {
