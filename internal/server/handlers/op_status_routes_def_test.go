@@ -15,6 +15,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	databasemocks "github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/opaccess"
 )
@@ -30,7 +31,7 @@ func TestAIResults_AnotherOperationsIdIsNotFound(t *testing.T) {
 	store.EXPECT().GetOperationV2("op-other").Return(&database.OperationV2Row{
 		ID: "op-other", DefID: "repairs.apply", Status: "running", ProgressMessage: otherOpMessage,
 	}, nil)
-	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, nil)
+	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, taskstart.Starter{})
 	c, w := newDiagCtx(http.MethodGet, "/diagnostics/ai-results/op-other", "",
 		gin.Params{{Key: "operationId", Value: "op-other"}})
 	h.GetAIResults(c)
@@ -57,7 +58,7 @@ func TestAIResults_ProgressMessageGoesThroughTheTextRule(t *testing.T) {
 		store.EXPECT().GetOperationV2("op-ai").Return(&database.OperationV2Row{
 			ID: "op-ai", DefID: handlers.DiagnosticsAIDefID, Status: "running", ProgressMessage: ownRunMessage,
 		}, nil)
-		return handlers.NewDiagnosticsHandler(store, nil, nil, nil, nil)
+		return handlers.NewDiagnosticsHandler(store, nil, nil, nil, taskstart.Starter{})
 	}
 	read := func(h *handlers.DiagnosticsHandler) string {
 		c, w := newDiagCtx(http.MethodGet, "/diagnostics/ai-results/op-ai", "",
@@ -79,7 +80,7 @@ func TestAIRoutes_AStoreFailureIsA500AndAMissingRowA404(t *testing.T) {
 	run := func(t *testing.T, row *database.OperationV2Row, err error, call func(*handlers.DiagnosticsHandler) int) int {
 		store := databasemocks.NewMockStore(t)
 		store.EXPECT().GetOperationV2("op-ai").Return(row, err)
-		return call(handlers.NewDiagnosticsHandler(store, nil, nil, nil, nil))
+		return call(handlers.NewDiagnosticsHandler(store, nil, nil, nil, taskstart.Starter{}))
 	}
 	results := func(h *handlers.DiagnosticsHandler) int {
 		c, w := newDiagCtx(http.MethodGet, "/diagnostics/ai-results/op-ai", "", gin.Params{{Key: "operationId", Value: "op-ai"}})

@@ -20,6 +20,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/audience"
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/cache"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
@@ -82,7 +83,7 @@ type Handler struct {
 	store               EntitiesStore
 	workService         WorkService
 	authorSeriesService AuthorSeriesService
-	registry            OperationsRegistry
+	start               taskstart.Starter
 
 	// Concrete caches (spec cache exception): the exact T matches the
 	// server-package field types.
@@ -103,7 +104,7 @@ func New(
 	store EntitiesStore,
 	workService WorkService,
 	authorSeriesService AuthorSeriesService,
-	registry OperationsRegistry,
+	start taskstart.Starter,
 	authorsCache *cache.Cache[*audiobooks.AuthorWithCountListResponse],
 	seriesCache *cache.Cache[*audiobooks.SeriesWithCountsResponse],
 	dedupCache *cache.Cache[gin.H],
@@ -113,7 +114,7 @@ func New(
 		store:               store,
 		workService:         workService,
 		authorSeriesService: authorSeriesService,
-		registry:            registry,
+		start:               start,
 		authorsCache:        authorsCache,
 		seriesCache:         seriesCache,
 		dedupCache:          dedupCache,
@@ -734,7 +735,7 @@ func (h *Handler) MergeAuthors(c *gin.Context) {
 		KeepName:   keepAuthor.Name,
 		HonorLocks: req.HonorLocks,
 	}
-	opID, ok := h.enqueueEntityOp(c, "entities.author-merge", params)
+	opID, ok := h.startEntityJob(c, taskstart.Request{Kind: "books.entities.author-merge", Params: params})
 	if !ok {
 		return
 	}
@@ -946,7 +947,7 @@ func (h *Handler) ReclassifyAuthorAsNarrator(c *gin.Context) {
 		return
 	}
 
-	opID, ok := h.enqueueEntityOp(c, AuthorReclassifyOpID, AuthorReclassifyOpParams{AuthorID: authorID})
+	opID, ok := h.startEntityJob(c, taskstart.Request{Kind: "books.entities.author-reclassify", Params: AuthorReclassifyOpParams{AuthorID: authorID}})
 	if !ok {
 		return
 	}
@@ -982,7 +983,7 @@ func (h *Handler) ResolveProductionAuthor(c *gin.Context) {
 		AuthorID:       authorID,
 		ProdAuthorName: author.Name,
 	}
-	opID, ok := h.enqueueEntityOp(c, "entities.resolve-production-author", params)
+	opID, ok := h.startEntityJob(c, taskstart.Request{Kind: "books.entities.resolve-production-author", Params: params})
 	if !ok {
 		return
 	}
@@ -1127,7 +1128,7 @@ func (h *Handler) enqueueSeriesRename(c *gin.Context, seriesID int, name string)
 		return
 	}
 	params := seriesRenameOpParams{SeriesID: seriesID, Name: name}
-	opID, ok := h.enqueueEntityOp(c, seriesRenameOpID, params)
+	opID, ok := h.startEntityJob(c, taskstart.Request{Kind: "books.entities.series-rename", Params: params})
 	if !ok {
 		return
 	}
@@ -1138,16 +1139,10 @@ func (h *Handler) enqueueSeriesRename(c *gin.Context, seriesID int, name string)
 	})
 }
 
-// enqueueEntityOp enqueues opType with params on the operations registry and
-// answers 500 itself when it cannot: when the handler was built without a
-// registry (a nil interface would otherwise panic on the call) or when the
-// enqueue fails. It returns the op id and true on success.
-func (h *Handler) enqueueEntityOp(c *gin.Context, opType string, params any) (string, bool) {
-	if h.registry == nil {
-		httputil.InternalError(c, "failed to enqueue operation", fmt.Errorf("%s: operations registry is not configured", opType))
-		return "", false
-	}
-	opID, err := h.registry.EnqueueOp(c.Request.Context(), opType, params)
+// startEntityJob starts r and answers 500 itself when it cannot. It returns the
+// run id and true on success.
+func (h *Handler) startEntityJob(c *gin.Context, r taskstart.Request) (string, bool) {
+	opID, err := h.start.Start(c.Request.Context(), r)
 	if err != nil {
 		httputil.InternalError(c, "failed to enqueue operation", err)
 		return "", false

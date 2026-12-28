@@ -18,6 +18,8 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/audience"
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart/taskstarttest"
 	"github.com/falkcorp/audiobook-organizer/internal/cache"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/entities"
 	entitiesmocks "github.com/falkcorp/audiobook-organizer/internal/server/handlers/entities/mocks"
@@ -33,7 +35,7 @@ type deps struct {
 	store        *entitiesmocks.MockEntitiesStore
 	workSvc      *entitiesmocks.MockWorkService
 	authorSeries *entitiesmocks.MockAuthorSeriesService
-	registry     *entitiesmocks.MockOperationsRegistry
+	client       *taskstarttest.Client
 	authorsCache *cache.Cache[*audiobooks.AuthorWithCountListResponse]
 	seriesCache  *cache.Cache[*audiobooks.SeriesWithCountsResponse]
 	dedupCache   *cache.Cache[gin.H]
@@ -88,7 +90,7 @@ func newHandler(t *testing.T) (*entities.Handler, *deps) {
 		store:        entitiesmocks.NewMockEntitiesStore(t),
 		workSvc:      entitiesmocks.NewMockWorkService(t),
 		authorSeries: entitiesmocks.NewMockAuthorSeriesService(t),
-		registry:     entitiesmocks.NewMockOperationsRegistry(t),
+		client:       &taskstarttest.Client{},
 		authorsCache: cache.NewWithLimit[*audiobooks.AuthorWithCountListResponse]("authors-test", time.Hour, 1),
 		seriesCache:  cache.NewWithLimit[*audiobooks.SeriesWithCountsResponse]("series-test", time.Hour, 1),
 		dedupCache:   cache.NewWithLimit[gin.H]("dedup-test", time.Hour, 16),
@@ -105,7 +107,7 @@ func newHandler(t *testing.T) (*entities.Handler, *deps) {
 		entitiesStoreWithRefs{MockEntitiesStore: d.store, d: d},
 		d.workSvc,
 		d.authorSeries,
-		d.registry,
+		taskstart.New(d.client.Provider()),
 		d.authorsCache,
 		d.seriesCache,
 		d.dedupCache,
@@ -126,7 +128,7 @@ func newHandlerWithoutRefCounters(t *testing.T) (*entities.Handler, *deps) {
 		store:        entitiesmocks.NewMockEntitiesStore(t),
 		workSvc:      entitiesmocks.NewMockWorkService(t),
 		authorSeries: entitiesmocks.NewMockAuthorSeriesService(t),
-		registry:     entitiesmocks.NewMockOperationsRegistry(t),
+		client:       &taskstarttest.Client{},
 		authorsCache: cache.NewWithLimit[*audiobooks.AuthorWithCountListResponse]("authors-test", time.Hour, 1),
 		seriesCache:  cache.NewWithLimit[*audiobooks.SeriesWithCountsResponse]("series-test", time.Hour, 1),
 		dedupCache:   cache.NewWithLimit[gin.H]("dedup-test", time.Hour, 16),
@@ -135,7 +137,7 @@ func newHandlerWithoutRefCounters(t *testing.T) (*entities.Handler, *deps) {
 		d.store,
 		d.workSvc,
 		d.authorSeries,
-		d.registry,
+		taskstart.New(d.client.Provider()),
 		d.authorsCache,
 		d.seriesCache,
 		d.dedupCache,
@@ -382,7 +384,7 @@ func TestSplitCompositeAuthor_NotComposite(t *testing.T) {
 func TestMergeAuthors(t *testing.T) {
 	h, d := newHandler(t)
 	d.store.EXPECT().GetAuthorByID(1).Return(&database.Author{ID: 1, Name: "Keep"}, nil)
-	d.registry.EXPECT().EnqueueOp(mock.Anything, "entities.author-merge", mock.Anything).Return("v2op1", nil)
+	d.client.Ref.ID = "v2op1"
 	c, w := newCtx(http.MethodPost, "/authors/merge", `{"keep_id":1,"merge_ids":[2,3]}`, nil)
 	h.MergeAuthors(c)
 	assert.Equal(t, http.StatusAccepted, w.Code)
@@ -399,21 +401,18 @@ func TestMergeAuthors(t *testing.T) {
 func TestMergeAuthors_PassesHonorLocksThrough(t *testing.T) {
 	for name, tc := range map[string]struct {
 		body string
-		want func(*bool) bool
+		want string
 	}{
-		"absent":   {`{"keep_id":1,"merge_ids":[2]}`, func(b *bool) bool { return b == nil }},
-		"explicit": {`{"keep_id":1,"merge_ids":[2],"honor_locks":false}`, func(b *bool) bool { return b != nil && !*b }},
+		"absent":   {`{"keep_id":1,"merge_ids":[2]}`, ``},
+		"explicit": {`{"keep_id":1,"merge_ids":[2],"honor_locks":false}`, `,"honor_locks":false`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h, d := newHandler(t)
 			d.store.EXPECT().GetAuthorByID(1).Return(&database.Author{ID: 1, Name: "Keep"}, nil)
-			d.registry.EXPECT().EnqueueOp(mock.Anything, "entities.author-merge",
-				mock.MatchedBy(func(p entities.AuthorMergeOpParams) bool {
-					return p.KeepID == 1 && len(p.MergeIDs) == 1 && p.KeepName == "Keep" && tc.want(p.HonorLocks)
-				})).Return("v2op1", nil)
 			c, w := newCtx(http.MethodPost, "/authors/merge", tc.body, nil)
 			h.MergeAuthors(c)
 			assert.Equal(t, http.StatusAccepted, w.Code)
+			assert.Equal(t, []string{`books.entities.author-merge live {"keep_id":1,"merge_ids":[2],"keep_name":"Keep"` + tc.want + `}`}, d.client.Lines())
 		})
 	}
 }
@@ -608,8 +607,7 @@ func TestDeleteAuthorAlias(t *testing.T) {
 func TestReclassifyAuthorAsNarrator(t *testing.T) {
 	h, d := newHandler(t)
 	d.store.EXPECT().GetAuthorByID(5).Return(&database.Author{ID: 5, Name: "Reader"}, nil)
-	d.registry.EXPECT().EnqueueOp(mock.Anything, "entities.author-reclassify", entities.AuthorReclassifyOpParams{AuthorID: 5}).
-		Return("v2op-reclass", nil)
+	d.client.Ref.ID = "v2op-reclass"
 	c, w := newCtx(http.MethodPost, "/authors/5/reclassify-as-narrator", "", idParam("5"))
 	h.ReclassifyAuthorAsNarrator(c)
 	require.Equal(t, http.StatusAccepted, w.Code)
@@ -623,6 +621,7 @@ func TestReclassifyAuthorAsNarrator(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 	assert.Equal(t, "v2op-reclass", resp.Data.ID)
+	assert.Equal(t, []string{`books.entities.author-reclassify live {"author_id":5}`}, d.client.Lines())
 	assert.Equal(t, "entities.author-reclassify", resp.Data.Type)
 	assert.Equal(t, "queued", resp.Data.Status)
 }
@@ -630,7 +629,7 @@ func TestReclassifyAuthorAsNarrator(t *testing.T) {
 func TestReclassifyAuthorAsNarrator_EnqueueFailureIs500(t *testing.T) {
 	h, d := newHandler(t)
 	d.store.EXPECT().GetAuthorByID(5).Return(&database.Author{ID: 5, Name: "Reader"}, nil)
-	d.registry.EXPECT().EnqueueOp(mock.Anything, "entities.author-reclassify", mock.Anything).Return("", fmt.Errorf("queue full"))
+	d.client.Err = fmt.Errorf("queue full")
 	c, w := newCtx(http.MethodPost, "/authors/5/reclassify-as-narrator", "", idParam("5"))
 	h.ReclassifyAuthorAsNarrator(c)
 	assert.Equal(t, http.StatusInternalServerError, w.Code)
@@ -715,28 +714,18 @@ func TestGetSeriesBooks(t *testing.T) {
 	assert.Equal(t, 1, d.enrichCalls)
 }
 
-// seriesRenameParams matches the params EnqueueOp receives by their JSON
-// encoding, which is what the server-side op decodes. A tag drift between the
-// two mirrored structs fails here.
-func seriesRenameParams(want string) any {
-	return mock.MatchedBy(func(p any) bool {
-		b, err := json.Marshal(p)
-		return err == nil && string(b) == want
-	})
-}
-
 // PUT /series/:id/name no longer writes: it enqueues entities.series-rename
 // and answers 202 with the op id. No UpdateSeriesName expectation is set, so
 // a synchronous write fails the mock.
 func TestRenameSeries(t *testing.T) {
 	h, d := newHandler(t)
 	d.store.EXPECT().GetSeriesByID(5).Return(&database.Series{ID: 5, Name: "Old"}, nil)
-	d.registry.EXPECT().EnqueueOp(mock.Anything, "entities.series-rename",
-		seriesRenameParams(`{"series_id":5,"name":"New"}`)).Return("v2rename1", nil)
+	d.client.Ref.ID = "v2rename1"
 	c, w := newCtx(http.MethodPut, "/series/5/name", `{"name":"  New  "}`, idParam("5"))
 	h.RenameSeries(c)
 	assert.Equal(t, http.StatusAccepted, w.Code)
 	assert.Contains(t, w.Body.String(), `"id":"v2rename1"`)
+	assert.Equal(t, []string{`books.entities.series-rename live {"series_id":5,"name":"New"}`}, d.client.Lines())
 	assert.Contains(t, w.Body.String(), `"type":"entities.series-rename"`)
 	assert.Contains(t, w.Body.String(), `"status":"queued"`)
 }
@@ -759,7 +748,7 @@ func TestRenameSeries_UnknownSeries(t *testing.T) {
 func TestRenameSeries_EnqueueFails(t *testing.T) {
 	h, d := newHandler(t)
 	d.store.EXPECT().GetSeriesByID(5).Return(&database.Series{ID: 5, Name: "Old"}, nil)
-	d.registry.EXPECT().EnqueueOp(mock.Anything, "entities.series-rename", mock.Anything).Return("", fmt.Errorf("queue full"))
+	d.client.Err = fmt.Errorf("queue full")
 	c, w := newCtx(http.MethodPut, "/series/5/name", `{"name":"New"}`, idParam("5"))
 	h.RenameSeries(c)
 	assert.Equal(t, http.StatusInternalServerError, w.Code)
@@ -837,12 +826,12 @@ func TestBulkDeleteSeries_SkipsReferencedSeries(t *testing.T) {
 func TestUpdateSeriesName(t *testing.T) {
 	h, d := newHandler(t)
 	d.store.EXPECT().GetSeriesByID(5).Return(&database.Series{ID: 5, Name: "Old"}, nil)
-	d.registry.EXPECT().EnqueueOp(mock.Anything, "entities.series-rename",
-		seriesRenameParams(`{"series_id":5,"name":"New"}`)).Return("v2rename2", nil)
+	d.client.Ref.ID = "v2rename2"
 	c, w := newCtx(http.MethodPatch, "/series/5", `{"name":"New"}`, idParam("5"))
 	h.UpdateSeriesName(c)
 	assert.Equal(t, http.StatusAccepted, w.Code)
 	assert.Contains(t, w.Body.String(), `"id":"v2rename2"`)
+	assert.Equal(t, []string{`books.entities.series-rename live {"series_id":5,"name":"New"}`}, d.client.Lines())
 }
 
 func TestUpdateSeriesName_EmptyName(t *testing.T) {
@@ -1512,12 +1501,11 @@ func TestReclassifyAuthorAsNarrator_RefusesDeleteWhileStillLinked(t *testing.T) 
 	assert.ErrorIs(t, err, database.ErrAuthorStillLinked)
 }
 
-// A handler built without an operations registry answers 500 from the
-// enqueue paths instead of panicking on the nil interface.
-func TestRenameSeries_NilRegistryIs500(t *testing.T) {
+// A handler whose task client is not up yet answers 500.
+func TestRenameSeries_NoTaskClientIs500(t *testing.T) {
 	store := entitiesmocks.NewMockEntitiesStore(t)
 	store.EXPECT().GetSeriesByID(5).Return(&database.Series{ID: 5, Name: "Old"}, nil)
-	h := entities.New(store, nil, nil, nil, nil, nil, nil, nil)
+	h := entities.New(store, nil, nil, taskstart.Starter{}, nil, nil, nil, nil)
 	c, w := newCtx(http.MethodPut, "/series/5/name", `{"name":"New"}`, idParam("5"))
 	require.NotPanics(t, func() { h.RenameSeries(c) })
 	assert.Equal(t, http.StatusInternalServerError, w.Code)

@@ -93,3 +93,10 @@ func ParseDryRun(opID string, raw json.RawMessage) (bool, error) {
 	}
 	return opmode.ResolveDryRun(opID, p.DryRun, p.DryRunCamel)
 }
+
+// Live returns a pointer to false: the explicit live flag HEAD's automated
+// callers set on a params struct so its run did not fall to the preview default.
+func Live() *bool {
+	f := false
+	return &f
+}

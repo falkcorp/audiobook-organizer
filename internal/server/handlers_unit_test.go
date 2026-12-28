@@ -20,9 +20,11 @@ import (
 	audiobookspkg "github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart/taskstarttest"
 	"github.com/falkcorp/audiobook-organizer/internal/cache"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/system"
+	"github.com/falkcorp/mediacore/tasks"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -895,9 +897,9 @@ func TestHandler_RenameSeries_Success(t *testing.T) {
 	// The rename is queued, not written: no UpdateSeriesName expectation, so a
 	// synchronous write fails the mock.
 	mockStore.EXPECT().GetSeriesByID(10).Return(&database.Series{ID: 10, Name: "Old Series Name"}, nil)
-	reg := &fakeSeriesRenameRegistry{}
+	client := &taskstarttest.Client{Ref: tasks.RunRef{ID: "op-series-rename"}}
 
-	router.PUT("/series/:id/rename", newEntitiesHandlerWithRegistry(srv, reg).RenameSeries)
+	router.PUT("/series/:id/rename", newEntitiesHandlerWithClient(srv, client).RenameSeries)
 
 	body, _ := json.Marshal(map[string]string{"name": "New Series Name"})
 	req := httptest.NewRequest("PUT", "/series/10/rename", bytes.NewReader(body))
@@ -906,7 +908,7 @@ func TestHandler_RenameSeries_Success(t *testing.T) {
 	router.ServeHTTP(w, req)
 
 	assert.Equal(t, http.StatusAccepted, w.Code)
-	assert.Equal(t, "entities.series-rename", reg.defID)
+	assert.Equal(t, []string{`books.entities.series-rename live {"series_id":10,"name":"New Series Name"}`}, client.Lines())
 	assert.Contains(t, w.Body.String(), `"id":"op-series-rename"`)
 }
 
@@ -944,9 +946,9 @@ func TestHandler_UpdateSeriesName_Success(t *testing.T) {
 	srv, mockStore, router := setupHandlerTest(t)
 
 	mockStore.EXPECT().GetSeriesByID(10).Return(&database.Series{ID: 10, Name: "Old Name"}, nil)
-	reg := &fakeSeriesRenameRegistry{}
+	client := &taskstarttest.Client{Ref: tasks.RunRef{ID: "op-series-rename"}}
 
-	router.PATCH("/series/:id/name", newEntitiesHandlerWithRegistry(srv, reg).UpdateSeriesName)
+	router.PATCH("/series/:id/name", newEntitiesHandlerWithClient(srv, client).UpdateSeriesName)
 
 	body, _ := json.Marshal(map[string]string{"name": "Updated Name"})
 	req := httptest.NewRequest("PATCH", "/series/10/name", bytes.NewReader(body))
@@ -955,7 +957,7 @@ func TestHandler_UpdateSeriesName_Success(t *testing.T) {
 	router.ServeHTTP(w, req)
 
 	assert.Equal(t, http.StatusAccepted, w.Code)
-	assert.Equal(t, "entities.series-rename", reg.defID)
+	assert.Equal(t, []string{`books.entities.series-rename live {"series_id":10,"name":"Updated Name"}`}, client.Lines())
 	assert.Contains(t, w.Body.String(), `"id":"op-series-rename"`)
 }
 

@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 )
 
 func newCensusHandlerStore(t *testing.T) *database.PebbleStore {
@@ -34,7 +35,7 @@ func callDBCensus(t *testing.T, store diagnosticsStore, rawQuery string) map[str
 	c, _ := gin.CreateTestContext(w)
 	c.Request = httptest.NewRequest(http.MethodGet, "/diagnostics/db-census?"+rawQuery, nil)
 
-	NewDiagnosticsHandler(store, nil, nil, nil, nil).GetDBCensus(c)
+	NewDiagnosticsHandler(store, nil, nil, nil, taskstart.Starter{}).GetDBCensus(c)
 
 	require.Equal(t, http.StatusOK, w.Code, "body %s", w.Body.String())
 	var envelope map[string]any
@@ -93,6 +94,6 @@ func TestGetDBCensus_NonPebbleStoreIsAnError(t *testing.T) {
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
 	c.Request = httptest.NewRequest(http.MethodGet, "/diagnostics/db-census", nil)
-	NewDiagnosticsHandler(censusStoreStub{}, nil, nil, nil, nil).GetDBCensus(c)
+	NewDiagnosticsHandler(censusStoreStub{}, nil, nil, nil, taskstart.Starter{}).GetDBCensus(c)
 	require.Equal(t, http.StatusInternalServerError, w.Code)
 }

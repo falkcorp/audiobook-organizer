@@ -1360,7 +1360,7 @@ func (p *Plugin) headChildDriver(parentID string) childDriver {
 			// as its own dry-run default.
 			var params any = labelRefinementChildParams{}
 			if mode == childLive {
-				params = opmode.DryRunParams{DryRun: opmode.Live()}
+				params = opmode.DryRunParams{DryRun: headparams.Live()}
 			}
 			return p.registry.EnqueueOp(ctx, defID, params, opts...)
 		},

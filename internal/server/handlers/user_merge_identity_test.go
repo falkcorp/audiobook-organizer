@@ -17,6 +17,7 @@ import (
 	"github.com/falkcorp/mediacore/storage"
 	"github.com/gin-gonic/gin"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 	"github.com/falkcorp/audiobook-organizer/internal/usermerge"
 )
@@ -96,7 +97,7 @@ func idMergeRig(t *testing.T) (*mergeRig, *idCore) {
 		t.Fatal(err)
 	}
 	r.svc = svc
-	r.h.SetUserMerge(svc, r.enq, r.grants)
+	r.h.SetUserMerge(svc, taskstart.New(r.client.Provider()), r.grants)
 	return r, core
 }
 
@@ -166,15 +167,15 @@ func TestUserMergeRoutes_ApplyUnderIdentityPutsTheRequestsPrincipalInTheGrantOnl
 	if w.Code != http.StatusAccepted {
 		t.Fatalf("apply under identity: %d %s, want 202", w.Code, w.Body.String())
 	}
-	if len(r.enq.calls) != 1 {
-		t.Fatalf("enqueued %d operations", len(r.enq.calls))
+	if len(r.client.Lines()) != 1 {
+		t.Fatalf("enqueued %d operations", len(r.client.Lines()))
 	}
 	// The enqueued parameters (stored, shown, logged) hold a token and no principal.
-	params, _ := json.Marshal(r.enq.calls[0].params)
+	params := r.client.Starts()[0].Req.Params
 	if strings.Contains(string(params), idCredential) {
 		t.Errorf("the principal reached the operation's parameters: %s", params)
 	}
-	tok, _ := r.enq.calls[0].params["grant"].(string)
+	tok := grantToken(t, params)
 	if tok == "" {
 		t.Fatalf("no grant token in %s", params)
 	}
@@ -197,7 +198,7 @@ func TestUserMergeRoutes_ApplyUnderIdentityWithoutAPrincipalIsForbidden(t *testi
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("apply without a principal: %d %s, want 403", w.Code, w.Body.String())
 	}
-	if len(r.enq.calls) != 0 {
+	if len(r.client.Lines()) != 0 {
 		t.Errorf("an operation was enqueued without a principal")
 	}
 }
@@ -226,7 +227,7 @@ func TestUserMergeRoutes_CoreRefusalsAnswerWithTheirCode(t *testing.T) {
 			if w.Code != http.StatusConflict || problemCode(t, w.Body.Bytes()) != code {
 				t.Errorf("apply: %d %s, want 409 %s", w.Code, w.Body.String(), code)
 			}
-			if len(r.enq.calls) != 0 {
+			if len(r.client.Lines()) != 0 {
 				t.Errorf("a refused merge was enqueued")
 			}
 		})
@@ -262,7 +263,7 @@ func (stubTooLarge) BuildPlan(context.Context, usermerge.PlanRequest) (*usermerg
 
 func TestUserMergeRoutes_TooLargeIs409MergeTooLargeOnPreviewAndApply(t *testing.T) {
 	r, _ := idMergeRig(t)
-	r.h.SetUserMerge(stubTooLarge{r.svc}, r.enq, r.grants)
+	r.h.SetUserMerge(stubTooLarge{r.svc}, taskstart.New(r.client.Provider()), r.grants)
 	r.idEngine(t, true)
 	for _, action := range []string{"preview", "apply"} {
 		body := map[string]any{"digest": "x"}
@@ -271,7 +272,7 @@ func TestUserMergeRoutes_TooLargeIs409MergeTooLargeOnPreviewAndApply(t *testing.
 			t.Errorf("%s: %d %s, want 409 %s", action, w.Code, w.Body.String(), usermerge.ProblemMergeTooLarge)
 		}
 	}
-	if len(r.enq.calls) != 0 {
+	if len(r.client.Lines()) != 0 {
 		t.Errorf("an oversized merge was enqueued")
 	}
 }

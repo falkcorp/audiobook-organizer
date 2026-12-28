@@ -18,7 +18,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"log/slog"
 	"strconv"
 	"strings"
@@ -26,12 +25,12 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
 	"github.com/falkcorp/audiobook-organizer/internal/util"
 	cphttp "github.com/falkcorp/mediacore/integrations/providerhttp"
 	"github.com/gin-gonic/gin"
@@ -238,12 +237,6 @@ const (
 // a run whose suggestions were never stored has not succeeded.
 type SaveResultFunc func(payload any) error
 
-// OperationsRegistry is the part of the operations registry AIHandler and
-// DiagnosticsHandler use: they only start runs.
-type OperationsRegistry interface {
-	EnqueueOp(ctx context.Context, defID string, params any, opts ...opsregistry.EnqueueOption) (string, error)
-}
-
 // AIHandler hosts the AI HTTP endpoints. Fields are narrow dependency
 // interfaces (plus an injected enrich function) so the handler is fully
 // mockable and package handlers never imports package server.
@@ -252,7 +245,7 @@ type AIHandler struct {
 	scanStore  AIScanStore              // AI scan persistence
 	pipeline   AIPipeline               // scan pipeline manager (start/cancel)
 	updater    AudiobookUpdater         // audiobook update service (parse-with-ai)
-	registry   OperationsRegistry       // shared ops registry (EnqueueOp only)
+	start      taskstart.Starter        // starts the scan and apply jobs
 	enrichBook func(*database.Book) any // wraps server.enrichBookForResponseSingle
 	parser     AIParser                 // books' AI layer (never nil: AIParserOrDisabled)
 	// testAI checks that the configured AI endpoints answer (POST
@@ -279,7 +272,7 @@ func NewAIHandler(
 	scanStore AIScanStore,
 	pipeline AIPipeline,
 	updater AudiobookUpdater,
-	registry OperationsRegistry,
+	start taskstart.Starter,
 	enrichBook func(*database.Book) any,
 	parser AIParser,
 	testAI func(ctx context.Context) error,
@@ -289,7 +282,7 @@ func NewAIHandler(
 		scanStore:  scanStore,
 		pipeline:   pipeline,
 		updater:    updater,
-		registry:   registry,
+		start:      start,
 		enrichBook: enrichBook,
 		parser:     AIParserOrDisabled(parser),
 		testAI:     testAI,
@@ -574,10 +567,6 @@ func (h *AIHandler) StartScan(c *gin.Context) {
 			return
 		}
 	}
-	if h.registry == nil {
-		httputil.RespondWithInternalError(c, "operations registry not configured")
-		return
-	}
 	var req struct {
 		Mode string `json:"mode"`
 	}
@@ -602,8 +591,9 @@ func (h *AIHandler) StartScan(c *gin.Context) {
 		return
 	}
 
-	opID, err := h.registry.EnqueueOp(c.Request.Context(), "ai.author-scan",
-		aiAuthorScanOpParams{ScanID: scan.ID})
+	opID, err := h.start.Start(c.Request.Context(), taskstart.Request{
+		Kind: "books.ai.author-scan", Params: aiAuthorScanOpParams{ScanID: scan.ID},
+	})
 	if err != nil {
 		// The scan row already exists and is not finished: left alone it would
 		// read as a running scan and refuse every later start. Cancel it.
@@ -790,10 +780,6 @@ func (h *AIHandler) ApplyScanResults(c *gin.Context) {
 		httputil.RespondWithNotFound(c, "scan store", "")
 		return
 	}
-	if h.registry == nil {
-		httputil.RespondWithInternalError(c, "operations registry not configured")
-		return
-	}
 	scanID, err := strconv.Atoi(c.Param("id"))
 	if err != nil {
 		httputil.RespondWithBadRequest(c, "invalid scan ID")
@@ -801,8 +787,7 @@ func (h *AIHandler) ApplyScanResults(c *gin.Context) {
 	}
 	var req struct {
 		ResultIDs []int `json:"result_ids"`
-		// DryRun is optional and absent means a LIVE apply: unlike the op's own
-		// default, the person pressing Apply asked for the merge.
+		// DryRun is optional and absent means a LIVE apply: the person pressing Apply asked for the merge.
 		DryRun *bool `json:"dry_run"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -880,11 +865,11 @@ func (h *AIHandler) ApplyScanResults(c *gin.Context) {
 		return
 	}
 
-	params := AIScanApplyOpParams{ScanID: scanID, ResultIDs: ids, DryRun: req.DryRun}
-	if params.DryRun == nil {
-		params.DryRun = opmode.Live()
-	}
-	opID, err := h.registry.EnqueueOp(c.Request.Context(), AIScanApplyDefID, params)
+	opID, err := h.start.Start(c.Request.Context(), taskstart.Request{
+		Kind:    "books.ai.author-scan-apply",
+		Params:  AIScanApplyOpParams{ScanID: scanID, ResultIDs: ids},
+		Preview: req.DryRun != nil && *req.DryRun,
+	})
 	if err != nil {
 		httputil.InternalError(c, "failed to enqueue the AI scan apply operation", err)
 		return

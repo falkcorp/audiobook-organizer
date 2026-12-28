@@ -14,6 +14,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 )
 
 // The Pebble section of /db-health is gated on a CAPABILITY, not on an error
@@ -77,7 +78,7 @@ func callDBHealthQuery(t *testing.T, store diagnosticsStore, rawQuery string) []
 	c, _ := gin.CreateTestContext(w)
 	c.Request = httptest.NewRequest(http.MethodGet, "/db-health?"+rawQuery, nil)
 
-	NewDiagnosticsHandler(store, nil, nil, nil, nil).GetDBHealth(c)
+	NewDiagnosticsHandler(store, nil, nil, nil, taskstart.Starter{}).GetDBHealth(c)
 
 	if w.Code != http.StatusOK {
 		t.Fatalf("got %d, want 200 — body %s", w.Code, w.Body.String())

@@ -15,6 +15,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/cache"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/entities"
 	entitiesmocks "github.com/falkcorp/audiobook-organizer/internal/server/handlers/entities/mocks"
@@ -115,7 +116,7 @@ func TestSplitSeries_DoesNotRevertConcurrentColumns(t *testing.T) {
 	h := entities.New(store,
 		entitiesmocks.NewMockWorkService(t),
 		entitiesmocks.NewMockAuthorSeriesService(t),
-		entitiesmocks.NewMockOperationsRegistry(t),
+		taskstart.Starter{},
 		cache.NewWithLimit[*audiobooks.AuthorWithCountListResponse]("authors-lu", time.Hour, 1),
 		cache.NewWithLimit[*audiobooks.SeriesWithCountsResponse]("series-lu", time.Hour, 1),
 		cache.NewWithLimit[gin.H]("dedup-lu", time.Hour, 16),

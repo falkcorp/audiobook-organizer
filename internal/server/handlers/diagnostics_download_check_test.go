@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 )
 
@@ -53,7 +54,7 @@ func TestApplySuggestions_OnlyACompletedAIRunAnswers(t *testing.T) {
 				code, body = -1, "panicked past the checks"
 			}
 		}()
-		h := handlers.NewDiagnosticsHandler(&sequencedOpStore{rows: []*database.OperationV2Row{op}}, nil, nil, nil, nil)
+		h := handlers.NewDiagnosticsHandler(&sequencedOpStore{rows: []*database.OperationV2Row{op}}, nil, nil, nil, taskstart.Starter{})
 		c, w := newDiagCtx(http.MethodPost, "/diagnostics/apply-suggestions",
 			`{"operation_id":"`+op.ID+`","approved_suggestion_ids":["s1"]}`, nil)
 		h.ApplySuggestions(c)

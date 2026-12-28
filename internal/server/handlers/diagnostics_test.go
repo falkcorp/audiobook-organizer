@@ -12,10 +12,13 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	databasemocks "github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart/taskstarttest"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	handlersmocks "github.com/falkcorp/audiobook-organizer/internal/server/handlers/mocks"
+	"github.com/falkcorp/mediacore/tasks"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -45,8 +48,8 @@ func newDiagCtx(method, path, body string, params gin.Params) (*gin.Context, *ht
 func TestDiagnosticsHandler_SubmitAI_NoAI_400(t *testing.T) {
 	store := databasemocks.NewMockStore(t)
 	for name, h := range map[string]*handlers.DiagnosticsHandler{
-		"unwired":   handlers.NewDiagnosticsHandler(store, nil, nil, nil, nil),
-		"not ready": handlers.NewDiagnosticsHandler(store, nil, nil, nil, nil).WithAIReady(func() bool { return false }),
+		"unwired":   handlers.NewDiagnosticsHandler(store, nil, nil, nil, taskstart.Starter{}),
+		"not ready": handlers.NewDiagnosticsHandler(store, nil, nil, nil, taskstart.Starter{}).WithAIReady(func() bool { return false }),
 	} {
 		c, w := newDiagCtx(http.MethodPost, "/diagnostics/submit-ai", `{}`, nil)
 		h.SubmitAI(c)
@@ -64,23 +67,17 @@ func aiReady() bool { return true }
 // run is now the diagnostics.ai-analyze op and the id must be that op's.
 func TestDiagnosticsHandler_SubmitAI_ReturnsEnqueuedOpID(t *testing.T) {
 	store := databasemocks.NewMockStore(t)
-	reg := handlersmocks.NewMockOperationsRegistry(t)
 
 	const enqueuedID = "01JENQUEUED00000000DIAGAI"
-	reg.EXPECT().EnqueueOp(mock.Anything, handlers.DiagnosticsAIDefID,
-		mock.MatchedBy(func(p any) bool {
-			// The category and description the caller sent must reach the op —
-			// they select the prompt and are the whole point of the request.
-			params, ok := p.(handlers.DiagnosticsAIOpParams)
-			return ok && params.Category == "metadata" && params.Description == "why so many dupes"
-		})).Return(enqueuedID, nil)
+	client := &taskstarttest.Client{Ref: tasks.RunRef{ID: enqueuedID}}
 
-	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, reg).WithAIReady(aiReady)
+	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, taskstart.New(client.Provider())).WithAIReady(aiReady)
 	c, w := newDiagCtx(http.MethodPost, "/diagnostics/submit-ai",
 		`{"category":"metadata","description":"why so many dupes"}`, nil)
 	h.SubmitAI(c)
 
 	assert.Equal(t, http.StatusAccepted, w.Code)
+	assert.Equal(t, []string{`books.diagnostics.ai-analyze live {"category":"metadata","description":"why so many dupes"} route=diagnostics-submit-ai`}, client.Lines())
 
 	var body struct {
 		Data struct {
@@ -99,18 +96,14 @@ func TestDiagnosticsHandler_SubmitAI_ReturnsEnqueuedOpID(t *testing.T) {
 // op to guess.
 func TestDiagnosticsHandler_SubmitAI_EmptyCategoryDefaultsToGeneral(t *testing.T) {
 	store := databasemocks.NewMockStore(t)
-	reg := handlersmocks.NewMockOperationsRegistry(t)
-	reg.EXPECT().EnqueueOp(mock.Anything, handlers.DiagnosticsAIDefID,
-		mock.MatchedBy(func(p any) bool {
-			params, ok := p.(handlers.DiagnosticsAIOpParams)
-			return ok && params.Category == "general"
-		})).Return("op-1", nil)
+	client := &taskstarttest.Client{Ref: tasks.RunRef{ID: "op-1"}}
 
-	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, reg).WithAIReady(aiReady)
+	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, taskstart.New(client.Provider())).WithAIReady(aiReady)
 	c, w := newDiagCtx(http.MethodPost, "/diagnostics/submit-ai", `{}`, nil)
 	h.SubmitAI(c)
 
 	assert.Equal(t, http.StatusAccepted, w.Code)
+	assert.Equal(t, []string{`books.diagnostics.ai-analyze live {"category":"general","description":""} route=diagnostics-submit-ai`}, client.Lines())
 }
 
 // TestDiagnosticsHandler_SubmitAI_EnqueueFailureIs500 pins that a failed enqueue
@@ -118,11 +111,9 @@ func TestDiagnosticsHandler_SubmitAI_EmptyCategoryDefaultsToGeneral(t *testing.T
 // way — it answered 202 and then lost the work in a goroutine.
 func TestDiagnosticsHandler_SubmitAI_EnqueueFailureIs500(t *testing.T) {
 	store := databasemocks.NewMockStore(t)
-	reg := handlersmocks.NewMockOperationsRegistry(t)
-	reg.EXPECT().EnqueueOp(mock.Anything, handlers.DiagnosticsAIDefID, mock.Anything).
-		Return("", assert.AnError)
+	client := &taskstarttest.Client{Err: assert.AnError}
 
-	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, reg).WithAIReady(aiReady)
+	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, taskstart.New(client.Provider())).WithAIReady(aiReady)
 	c, w := newDiagCtx(http.MethodPost, "/diagnostics/submit-ai", `{"category":"general"}`, nil)
 	h.SubmitAI(c)
 
@@ -137,7 +128,7 @@ func TestDiagnosticsHandler_GetAIResults_NotFound(t *testing.T) {
 	// (TestAIRoutes_AStoreFailureIsA500AndAMissingRowA404).
 	store.EXPECT().GetOperationV2("missing").Return(nil, nil)
 
-	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, nil)
+	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, taskstart.Starter{})
 	c, w := newDiagCtx(http.MethodGet, "/diagnostics/ai-results/missing", "",
 		gin.Params{{Key: "operationId", Value: "missing"}})
 	h.GetAIResults(c)
@@ -155,7 +146,7 @@ func TestDiagnosticsHandler_GetAIResults_ReadsTheV2Row(t *testing.T) {
 		Return(&database.OperationV2Row{ID: "op-1", DefID: handlers.DiagnosticsAIDefID, Status: "completed", ResultData: new(rd)}, nil)
 	store.AssertNotCalled(t, "GetOperationByID", mock.Anything)
 
-	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, nil)
+	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, taskstart.Starter{})
 	c, w := newDiagCtx(http.MethodGet, "/diagnostics/ai-results/op-1", "",
 		gin.Params{{Key: "operationId", Value: "op-1"}})
 	h.GetAIResults(c)
@@ -175,7 +166,7 @@ func TestDiagnosticsHandler_GetAIResults_NotCompleted_200(t *testing.T) {
 			ID: "op-1", DefID: handlers.DiagnosticsAIDefID, Status: "running", ProgressMessage: "Batch b-9: in_progress (poll 3/288)",
 		}, nil)
 
-	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, nil)
+	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, taskstart.Starter{})
 	c, w := newDiagCtx(http.MethodGet, "/diagnostics/ai-results/op-1", "",
 		gin.Params{{Key: "operationId", Value: "op-1"}})
 	h.GetAIResults(c)
@@ -196,7 +187,7 @@ func TestDiagnosticsHandler_GetAIResults_CompletedWithNoResult_IsEmptyNot500(t *
 	store.EXPECT().GetOperationV2("op-1").
 		Return(&database.OperationV2Row{ID: "op-1", DefID: handlers.DiagnosticsAIDefID, Status: "completed"}, nil)
 
-	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, nil)
+	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, taskstart.Starter{})
 	c, w := newDiagCtx(http.MethodGet, "/diagnostics/ai-results/op-1", "",
 		gin.Params{{Key: "operationId", Value: "op-1"}})
 	h.GetAIResults(c)
@@ -209,7 +200,7 @@ func TestDiagnosticsHandler_GetAIResults_CompletedWithNoResult_IsEmptyNot500(t *
 
 func TestDiagnosticsHandler_ApplySuggestions_MissingFields_400(t *testing.T) {
 	store := databasemocks.NewMockStore(t)
-	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, nil)
+	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, taskstart.Starter{})
 	// Missing required operation_id / approved_suggestion_ids.
 	c, w := newDiagCtx(http.MethodPost, "/diagnostics/apply-suggestions", `{}`, nil)
 	h.ApplySuggestions(c)
@@ -221,7 +212,7 @@ func TestDiagnosticsHandler_ApplySuggestions_OperationNotFound(t *testing.T) {
 	store := databasemocks.NewMockStore(t)
 	store.EXPECT().GetOperationV2("op-x").Return(nil, nil)
 
-	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, nil)
+	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, taskstart.Starter{})
 	c, w := newDiagCtx(http.MethodPost, "/diagnostics/apply-suggestions",
 		`{"operation_id":"op-x","approved_suggestion_ids":["s1"]}`, nil)
 	h.ApplySuggestions(c)
@@ -238,7 +229,7 @@ func TestDiagnosticsHandler_ApplySuggestions_MergeVersions(t *testing.T) {
 		Return(&database.OperationV2Row{ID: "op-1", DefID: handlers.DiagnosticsAIDefID, Status: "completed", ResultData: new(rd)}, nil)
 	mergeSvc.EXPECT().MergeBooks([]string{"b1", "b2"}, "b1").Return(nil, nil)
 
-	h := handlers.NewDiagnosticsHandler(store, mergeSvc, nil, nil, nil)
+	h := handlers.NewDiagnosticsHandler(store, mergeSvc, nil, nil, taskstart.Starter{})
 	c, w := newDiagCtx(http.MethodPost, "/diagnostics/apply-suggestions",
 		`{"operation_id":"op-1","approved_suggestion_ids":["s1"]}`, nil)
 	h.ApplySuggestions(c)
@@ -262,7 +253,7 @@ func TestDiagnosticsHandler_ApplySuggestions_MergeVersionsReportsSiblingOperatio
 	mergeSvc.EXPECT().MergeBooks([]string{"b1", "b2"}, "b1").
 		Return(&merge.Result{PrimaryID: "b1", SiblingJournalID: "S1", SiblingOperationID: "op-sib"}, nil)
 
-	h := handlers.NewDiagnosticsHandler(store, mergeSvc, nil, nil, nil)
+	h := handlers.NewDiagnosticsHandler(store, mergeSvc, nil, nil, taskstart.Starter{})
 	c, w := newDiagCtx(http.MethodPost, "/diagnostics/apply-suggestions",
 		`{"operation_id":"op-1","approved_suggestion_ids":["s1"]}`, nil)
 	h.ApplySuggestions(c)
@@ -275,7 +266,7 @@ func TestDiagnosticsHandler_ApplySuggestions_MergeVersionsReportsSiblingOperatio
 
 // TestDiagnosticsHandler_GetDBHealth_NilStore_500 covers the nil-store guard.
 func TestDiagnosticsHandler_GetDBHealth_NilStore_500(t *testing.T) {
-	h := handlers.NewDiagnosticsHandler(nil, nil, nil, nil, nil)
+	h := handlers.NewDiagnosticsHandler(nil, nil, nil, nil, taskstart.Starter{})
 	c, w := newDiagCtx(http.MethodGet, "/diagnostics/db-health", "", nil)
 	h.GetDBHealth(c)
 
@@ -298,7 +289,7 @@ func TestDiagnosticsHandler_GetDBHealth_MockStore(t *testing.T) {
 	store.EXPECT().CountPrefix("metadata_fetch_cache:").Return(int64(7), nil)
 	store.EXPECT().CountPrefix("pcache:").Return(int64(3), nil)
 
-	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, nil)
+	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, taskstart.Starter{})
 	c, w := newDiagCtx(http.MethodGet, "/diagnostics/db-health", "", nil)
 	h.GetDBHealth(c)
 

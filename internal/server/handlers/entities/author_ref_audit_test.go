@@ -12,6 +12,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	dbtest "github.com/falkcorp/audiobook-organizer/internal/books/store/storetest"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/entities"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -149,7 +150,7 @@ func joinIDs(ids ...int) string {
 
 func auditRequest(t *testing.T, store entities.EntitiesStore, ids string) (int, []byte) {
 	t.Helper()
-	h := entities.New(store, nil, nil, nil, nil, nil, nil, nil)
+	h := entities.New(store, nil, nil, taskstart.Starter{}, nil, nil, nil, nil)
 	c, w := newCtx(http.MethodGet, "/authors/ref-audit?ids="+ids, "", nil)
 	h.AuditAuthorRefs(c)
 	return w.Code, w.Body.Bytes()

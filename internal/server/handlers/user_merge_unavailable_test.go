@@ -76,8 +76,8 @@ func TestUserMergeRoutes_ApplyIsUnavailableUnderIdentity(t *testing.T) {
 			}
 		}
 	}
-	if len(r.enq.calls) != 0 {
-		t.Fatalf("a refused apply enqueued %d operation(s)", len(r.enq.calls))
+	if len(r.client.Lines()) != 0 {
+		t.Fatalf("a refused apply enqueued %d operation(s)", len(r.client.Lines()))
 	}
 	if u, _ := r.store.GetUserByID(r.absorbed.ID); u.MergedIntoUserID != "" || u.Status != "active" {
 		t.Errorf("a refused apply changed the absorbed account: %+v", u)
@@ -106,8 +106,8 @@ func TestUserMergeRoutes_ResumeIsPermanentUnderIdentity(t *testing.T) {
 			t.Errorf("resume %s under identity: %s, want code %s", jid, w.Body.String(), usermerge.ProblemMergePermanent)
 		}
 	}
-	if len(r.enq.calls) != 0 {
-		t.Fatalf("a refused resume enqueued %d operation(s)", len(r.enq.calls))
+	if len(r.client.Lines()) != 0 {
+		t.Fatalf("a refused resume enqueued %d operation(s)", len(r.client.Lines()))
 	}
 	w, _ := r.do(t, http.MethodPost, "/users/merges/j-applying/undo", nil)
 	if w.Code != http.StatusConflict || problemCode(t, w.Body.Bytes()) != usermerge.ProblemMergePermanent {
@@ -124,7 +124,7 @@ func TestUserMergeRoutes_WithoutIdentityPreviewAndApplyAreHeads(t *testing.T) {
 	if w, _ := r.do(t, http.MethodPost, r.mergePath("apply"), map[string]any{"digest": digest}); w.Code != http.StatusAccepted {
 		t.Fatalf("apply without identity: %d %s, want 202", w.Code, w.Body.String())
 	}
-	if len(r.enq.calls) != 1 {
-		t.Fatalf("enqueued %d operations, want 1", len(r.enq.calls))
+	if len(r.client.Lines()) != 1 {
+		t.Fatalf("enqueued %d operations, want 1", len(r.client.Lines()))
 	}
 }
