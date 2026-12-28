@@ -250,8 +250,11 @@ func TestDeliver_IntegrationsDisabledKeepsEntryPending(t *testing.T) {
 	}
 
 	off.Store(false)
-	r.clock.advance(2 * time.Minute)
-	eventually(t, "the failed send and its retry once the switch is back", func() bool { return r.fake.Sent() == 2 })
+	// Stepped, not one jump: an attempt that read the switch just before it came
+	// back can take its new wait from the clock after a single jump.
+	eventuallyStepping(t, r.clock, 2*time.Minute, "the failed send and its retry once the switch is back", func() bool {
+		return r.fake.Sent() == 2
+	})
 	stays(t, "never dead-lettered", 150*time.Millisecond, func() bool { return len(r.dead()) == 0 })
 }
 
