@@ -25,7 +25,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/tasks"
@@ -105,54 +104,6 @@ func (d *doneSet) remaining(all []string) []string {
 // the resumed run ask Google about books the selection put off.
 func candidateFetchCheckpointState(all []string, done *doneSet, total int, googleCapped []string) metadataCandidateFetchOpParams {
 	return metadataCandidateFetchOpParams{BookIDs: done.remaining(all), TotalBooks: total, GoogleCappedBookIDs: googleCapped}
-}
-
-// candidateFetchDef is the "metadata.candidate-fetch" v2 OperationDef. The HTTP handler enqueues this def and returns the id
-// EnqueueOp minted; Run writes OperationResult rows under that same id.
-//
-// It used to mint a separate v1 operations row first and key results on that,
-// which meant the id the client held resolved at one endpoint and not the
-// other.
-func (s *Server) candidateFetchDef() opsregistry.OperationDef {
-	return opsregistry.OperationDef{
-		ID:              candidateFetchOpID,
-		Liveness:        opsregistry.LivenessManual,
-		Plugin:          "metadata",
-		DisplayName:     "Fetch Metadata Candidates",
-		Description:     "Fetch and cache metadata candidates for a set of audiobooks (rate-limited, parallel). Results are stored as OperationResult rows for review.",
-		DefaultPriority: opsregistry.PriorityNormal,
-		Cancellable:     true,
-		Timeout:         8 * time.Hour,
-		// ResumeRestart, not ResumeDrop. Dropping was only ever survivable because
-		// resumeInterruptedMetadataFetch re-enqueued the remainder by hand off the
-		// v1 interrupted-ops list; with the v1 row gone that hand-rolled path goes
-		// with it, and leaving ResumeDrop would mean an 8-hour fetch interrupted by
-		// a restart silently never resumes.
-		//
-		// RESUME AUDIT 2026-09-11 (a): keep ResumeRestart, and back it with a
-		// real checkpoint. Run now persists the remaining book ids every
-		// candidateFetchCheckpointEvery completions and once more on cancel, as
-		// a done-set (workers finish out of order, so a count or a last-id
-		// cursor would skip stragglers). resumeRestart overlays that onto the
-		// row's params, so the resumed run is handed only the unfinished tail
-		// and never re-issues a provider call for a fetched book. The
-		// result-row filter below stays as a second, independent guard.
-		ResumePolicy:   opsregistry.ResumeRestart,
-		ConcurrencyKey: candidateFetchOpID,
-		// The author-catalog harvest and the identification driver share
-		// Audible's token bucket. DependsOn is one-directional, so each op
-		// lists the other.
-		DependsOn:    []string{catalogHarvestOpID, identificationAdvanceOpID},
-		Permissions:  []auth.Permission{auth.PermLibraryEditMetadata},
-		Capabilities: []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite, opsregistry.CapNetworkGeneric},
-		Run:          s.runMetadataCandidateFetchOp,
-	}
-}
-
-// RegisterMetadataCandidateFetchOp registers the "metadata.candidate-fetch" v2
-// OperationDef.
-func (s *Server) RegisterMetadataCandidateFetchOp(reg *opsregistry.Registry) error {
-	return reg.RegisterOp(s.candidateFetchDef())
 }
 
 // candidateFetchReads is the reads the fetch makes through its env: its own
@@ -562,23 +513,6 @@ func candidateFetchCore(ctx context.Context, p metadataCandidateFetchOpParams, e
 	return nil
 }
 
-// runMetadataCandidateFetchOp is the Run body of metadata.candidate-fetch. It is
-// a named method rather than a closure so the resume test can drive it with a
-// recording reporter and a cancelled context.
-func (s *Server) runMetadataCandidateFetchOp(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
-	var p metadataCandidateFetchOpParams
-	if len(rawParams) > 0 {
-		if err := json.Unmarshal(rawParams, &p); err != nil {
-			return fmt.Errorf("metadata-candidate-fetch: decode params: %w", err)
-		}
-	}
-	h := headCandidateFetch{s: s}
-	return candidateFetchCore(ctx, p, candidateFetchEnv{
-		t7Env: t7HeadCheckpointing(t7HeadEnv(reporter, true), reporter), Store: h, Writer: h,
-		LogOutcome: func(r CandidateResult) { logCandidateOutcome(reporter, r) },
-	})
-}
-
 // headCandidateFetch is HEAD's side of both interfaces: the server's store and
 // the engine the fetch ran through before the conversion.
 type headCandidateFetch struct{ s *Server }
@@ -608,10 +542,6 @@ func (h headCandidateFetch) SelectUnfetched(ctx context.Context) (unfetchedSelec
 		return unfetchedSelection{}, fmt.Errorf("metadata-candidate-fetch: select unfetched books: %w", err)
 	}
 	return sel, nil
-}
-
-func (h headCandidateFetch) CreateOperationResult(result *database.OperationResult) error {
-	return h.s.storeForWiring().CreateOperationResult(result)
 }
 
 func (h headCandidateFetch) MarkIdentDirty(bookID, reason string) bool {
@@ -665,16 +595,47 @@ func (s *Server) candidateFetchNative(deps t7Deps, sched func(tasks.Kind) *tasks
 	return s.fetchNative(deps, sched, candidateFetchKind)
 }
 
+// fetchNative builds the candidate fetch and the stale refetch over it. The HTTP
+// handler starts the kind and returns the run's id; the run writes its
+// OperationResult rows under that same id.
+//
+// It used to mint a separate v1 operations row first and key results on that,
+// which meant the id the client held resolved at one endpoint and not the
+// other.
 func (s *Server) fetchNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule, kind tasks.Kind) tasks.Definition {
-	head := s.candidateFetchDef()
+	c := t7Common(kind, sched, tasks.Common{
+		Title:    "Fetch Metadata Candidates",
+		Help:     "Fetch and cache metadata candidates for a set of audiobooks (rate-limited, parallel). Results are stored as OperationResult rows for review.",
+		Priority: tasks.PriorityNormal,
+		Timeout:  8 * time.Hour,
+		// ResumeContinue, not ResumeDrop. Dropping was only ever survivable because
+		// resumeInterruptedMetadataFetch re-enqueued the remainder by hand off the
+		// v1 interrupted-ops list; with the v1 row gone that hand-rolled path goes
+		// with it, and leaving ResumeDrop would mean an 8-hour fetch interrupted by
+		// a restart silently never resumes.
+		//
+		// RESUME AUDIT 2026-09-11 (a): keep resuming, and back it with a
+		// real checkpoint. Run now persists the remaining book ids every
+		// candidateFetchCheckpointEvery completions and once more on cancel, as
+		// a done-set (workers finish out of order, so a count or a last-id
+		// cursor would skip stragglers). resumeRestart overlays that onto the
+		// row's params, so the resumed run is handed only the unfinished tail
+		// and never re-issues a provider call for a fetched book. The
+		// result-row filter below stays as a second, independent guard.
+		Resume:         tasks.ResumeContinue,
+		ConcurrencyKey: tasks.Key("books." + candidateFetchOpID),
+		// The author-catalog harvest and the identification driver share
+		// Audible's token bucket. NotWhile is one-directional, so each op
+		// lists the other.
+		NotWhile: []tasks.Kind{"books.catalog.harvest-authors", "books.identification.advance"},
+		Perms:    t7Perms(auth.PermLibraryEditMetadata),
+		Ready:    []tasks.ReadySignal{t7SignalMemDB},
+	})
 	if kind == staleRefetchKind {
-		// Keep the original concurrency key to serialize both selectors.
-		head.ID = "metadata.stale-refetch"
-		head.DisplayName = "Refresh stale metadata candidates"
-		head.Description = "Refresh expired candidate rows using background provider budgets."
+		// It keeps the fetch's concurrency key, which serializes both selectors.
+		c.Title = "Refresh stale metadata candidates"
+		c.Help = "Refresh expired candidate rows using background provider budgets."
 	}
-	c := t7Common(head, sched)
-	c.Resume = t7Resume(opsregistry.ResumeRestart, true)
 	// operations: the result rows. metadata_cache and indexes: each book's
 	// candidate row, per-source fetch rows and pointer row, and the ident:
 	// rows their writes and the safety net's marks stage, all written while

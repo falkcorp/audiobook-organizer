@@ -16,8 +16,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // purgeSoftDeletedOpID is the manual "Purge soft-deleted" operation behind
@@ -184,61 +182,22 @@ func (h headPurgeSoftDeleted) RunPurge(ctx context.Context, opts audiobooks.Purg
 	return h.svc.RunPurge(ctx, opts)
 }
 
-// purgeSoftDeletedDef is HEAD's definition. Its Run is the v2 shell.
-func (s *Server) purgeSoftDeletedDef() opsregistry.OperationDef {
-	return opsregistry.OperationDef{
-		ID:              purgeSoftDeletedOpID,
-		Preview:         opsregistry.PreviewSpec{Params: PurgeSoftDeletedOpParams{}},
-		Liveness:        opsregistry.LivenessManual,
-		Plugin:          "library",
-		DisplayName:     "Purge soft-deleted books on demand (dry run by default)",
-		Description:     "Permanently removes soft-deleted books from the trash. A book is purged only when it owns no book_file rows, is not the retired shell of a combine that can still be undone, and has no listening state it cannot carry to a live version. Dry run by default: reports how many would be purged and how many are kept, by reason, and changes nothing. A real run must be given the trashed_before the preview returned and takes no book trashed after it. The result breaks the trash down by reason.",
-		DefaultPriority: opsregistry.PriorityNormal,
-		Cancellable:     true,
-		Timeout:         2 * time.Hour,
-		// Nothing to resume from: the next run reclassifies the trash.
-		ResumePolicy:   opsregistry.ResumeRestart,
-		ConcurrencyKey: purgeSoftDeletedOpID,
-		Writes:         []opsregistry.Resource{opsregistry.Resource("books")},
-		Permissions:    []auth.Permission{auth.PermLibraryDelete},
-		Capabilities:   []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite, opsregistry.CapFilesWrite},
-		Run:            s.runPurgeSoftDeletedOp,
-	}
-}
-
-// RegisterPurgeSoftDeletedOp registers library.purge-soft-deleted.
-func (s *Server) RegisterPurgeSoftDeletedOp(reg *opsregistry.Registry) error {
-	return reg.RegisterOp(s.purgeSoftDeletedDef())
-}
-
-func (s *Server) runPurgeSoftDeletedOp(ctx context.Context, raw json.RawMessage, reporter opsregistry.Reporter) error {
-	var p PurgeSoftDeletedOpParams
-	if len(raw) > 0 {
-		if err := json.Unmarshal(raw, &p); err != nil {
-			return fmt.Errorf("%s: decode params: %w", purgeSoftDeletedOpID, err)
-		}
-	}
-	dryRun, err := opmode.ResolveDryRun(purgeSoftDeletedOpID, p.DryRun, p.DryRunCamel)
-	if err != nil {
-		return err
-	}
-	env := purgeSoftDeletedEnv{t7Env: t7HeadEnv(reporter, !dryRun)}
-	if s.audiobookService != nil {
-		h := headPurgeSoftDeleted{w: s.activityWriter, svc: s.audiobookService}
-		env.Store, env.Writer = h, h
-	}
-	_, err = purgeSoftDeletedCore(ctx, purgeSoftDeletedNativeParams{
-		DeleteFiles: p.DeleteFiles, OlderThanDays: p.OlderThanDays, TrashedBefore: p.TrashedBefore,
-	}, env)
-	return err
-}
-
 // purgeSoftDeletedNative is the native books.library.purge-soft-deleted kind.
 // Preview classifies the trash through the read side; Live deletes through the
 // writer. It returns the capped result HEAD stored with ReporterSetResult.
 func (s *Server) purgeSoftDeletedNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(purgeSoftDeletedOpID)
-	c := t7Common(s.purgeSoftDeletedDef(), sched)
+	c := t7Common(kind, sched, tasks.Common{
+		Title:    "Purge soft-deleted books on demand (dry run by default)",
+		Help:     "Permanently removes soft-deleted books from the trash. A book is purged only when it owns no book_file rows, is not the retired shell of a combine that can still be undone, and has no listening state it cannot carry to a live version. Dry run by default: reports how many would be purged and how many are kept, by reason, and changes nothing. A real run must be given the trashed_before the preview returned and takes no book trashed after it. The result breaks the trash down by reason.",
+		Priority: tasks.PriorityNormal,
+		Timeout:  2 * time.Hour,
+		// Nothing to resume from: the next run reclassifies the trash.
+		Resume:         tasks.ResumeFromZero,
+		ConcurrencyKey: tasks.Key("books." + purgeSoftDeletedOpID),
+		Perms:          t7Perms(auth.PermLibraryDelete),
+		Ready:          []tasks.ReadySignal{t7SignalMemDB},
+	})
 	// Per item: each purge unit (a version group's trashed books, or one
 	// ungrouped book) runs under its books' lock, the group's live members
 	// included (audiobooks.RunPurge), and its DeleteBook removes the book's

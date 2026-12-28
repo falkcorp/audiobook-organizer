@@ -9,9 +9,10 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/runcap"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
+
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
 
 func (p *Plugin) splitJoinedNarratorsDef() sdk.OperationDef {
@@ -57,7 +58,7 @@ func (p *Plugin) runSplitJoinedNarrators(ctx context.Context, rawParams json.Raw
 	// and the dry run's per-book preview are what the owner reviews, and until
 	// 2026-09-23 this discarded them, so GET /operations/:id/result had
 	// nothing and the preview existed only in memory.
-	if serr := registry.ReporterSetResult(reporter, report); serr != nil {
+	if serr := headops.ReporterSetResult(reporter, report); serr != nil {
 		reporter.Logger().Warn("split-joined-narrators: report not persisted", "err", serr)
 	}
 	return err

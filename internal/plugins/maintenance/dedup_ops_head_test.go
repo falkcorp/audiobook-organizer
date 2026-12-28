@@ -9,8 +9,9 @@ import (
 	"fmt"
 	"time"
 
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
+
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
 
 func (p *Plugin) aiDedupBatchDef() sdk.OperationDef {
@@ -68,5 +69,5 @@ func (p *Plugin) runAIDedupBatchHEAD(ctx context.Context, raw json.RawMessage, r
 	if err != nil {
 		return err
 	}
-	return opsregistry.ReporterSetResult(reporter, res)
+	return headops.ReporterSetResult(reporter, res)
 }

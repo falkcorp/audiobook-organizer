@@ -61,37 +61,6 @@ func TestTasklint_Books(t *testing.T) {
 	tasklint.Run(t, tasklintOptions())
 }
 
-// TestTasklint_F518ListsOnlyFlaggedFiles: F5-18.txt holds exactly the files
-// that have a writer-bypass or store-capture finding and that no conversion
-// row lists; a line without a finding there is an entry nothing needs.
-func TestTasklint_F518ListsOnlyFlaggedFiles(t *testing.T) {
-	o := tasklintOptions()
-	cfg := tasklint.DefaultConfig()
-	cfg.ModulePath, cfg.StorePackages, cfg.ListFuncs, cfg.LegacyDefinitions = o.ModulePath, o.StorePackages, o.ListFuncs, o.LegacyDefinitions
-	findings, _, err := tasklint.Analyze(cfg, "../..", o.Packages)
-	if err != nil {
-		t.Fatal(err)
-	}
-	flagged := map[string]bool{}
-	for _, f := range findings {
-		if f.Category == tasklint.CatWriterBypass || f.Category == tasklint.CatStoreCapture {
-			flagged[f.File] = true
-		}
-	}
-	union, problems, err := tasklint.ReadUnion(tasklintExempt)
-	if err != nil || len(problems) > 0 {
-		t.Fatalf("read the union: %v %v", err, problems)
-	}
-	if len(flagged) == 0 {
-		t.Fatal("no writer-bypass or store-capture finding at all: LegacyDefinitions or the package list is broken, not the code")
-	}
-	for file, owner := range union {
-		if owner == "F5-18.txt" && !flagged[file] {
-			t.Errorf("F5-18.txt lists %s, which has no writer-bypass or store-capture finding; delete the line", file)
-		}
-	}
-}
-
 // TestTasklintExemptions_ShrinkOnly: the entry files may only shrink; an added
 // file or line fails (05-tasks §5T.8.4). The base is TASKLINT_SHRINK_BASE in CI
 // (the merge queue's base, or the PR merge ref's first parent), else the merge

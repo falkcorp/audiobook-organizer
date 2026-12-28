@@ -19,6 +19,8 @@ import (
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
+
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
 
 // HEAD's v2 op shells for this plugin, kept as test fixtures only. The tasks
@@ -382,7 +384,7 @@ func headEnvBase(rep opsregistry.Reporter, live bool) kindEnv {
 		Canceled:  rep.IsCanceled,
 		Logger:    rep.Logger(),
 		Items:     headItems(rep),
-		SetResult: func(v any) error { return opsregistry.ReporterSetResult(rep, v) },
+		SetResult: func(v any) error { return headops.ReporterSetResult(rep, v) },
 		Touch:     func() { opsregistry.TouchLiveness(rep) },
 	}
 }

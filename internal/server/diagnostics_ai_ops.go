@@ -22,7 +22,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/diagnostics"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	coreai "github.com/falkcorp/mediacore/integrations/ai"
 )
@@ -318,7 +317,11 @@ func (h headDiagnosticsAIStore) CollectDiagnosticsBooks() ([]database.BookCore, 
 	return h.s.diagnosticsServiceOrNew().CollectAllBooks()
 }
 
-// diagnosticsAIDef is HEAD's definition. Its Run is the v2 shell.
+// diagnosticsAINative is the native books.diagnostics.ai-analyze kind. It reads
+// the library and submits to the OpenAI batch API; it writes no store row, so it
+// is declared ReadOnly. It returns the result HEAD stored with ReporterSetResult.
+// A resumed run reads back the batch id it checkpointed and polls that batch
+// (ResumeContinue) rather than submitting a second paid one.
 //
 // The run polls its own batch to completion rather than handing that job to
 // BatchPoller. That is not a style choice: BatchPoller's completion path found
@@ -328,17 +331,14 @@ func (h headDiagnosticsAIStore) CollectDiagnosticsBooks() ([]database.BookCore, 
 // two sibling batch producers (maintenance/dedup_ops.go and aiscan/pipeline.go)
 // already poll their own batches; this makes all three consistent and lets the
 // scan be deleted.
-func (s *Server) diagnosticsAIDef() opsregistry.OperationDef {
-	return opsregistry.OperationDef{
-		ID:              handlers.DiagnosticsAIDefID,
-		Liveness:        opsregistry.LivenessManual,
-		Plugin:          "diagnostics",
-		DisplayName:     "AI Diagnostics Analysis",
-		Description:     "Submits a diagnostics export as an AI batch and collects the analysis.",
-		DefaultPriority: opsregistry.PriorityNormal,
-		Cancellable:     true,
-		// A batch may legitimately run for 24h, so the op has to outlive it.
-		Timeout: 25 * time.Hour,
+func (s *Server) diagnosticsAINative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
+	kind := t7KindFor(handlers.DiagnosticsAIDefID)
+	c := t7Common(kind, sched, tasks.Common{
+		Title:    "AI Diagnostics Analysis",
+		Help:     "Submits a diagnostics export as an AI batch and collects the analysis.",
+		Priority: tasks.PriorityNormal,
+		// A batch may legitimately run for 24h; this is the kernel's ceiling.
+		Timeout: tasks.MaxTimeout,
 		// Set explicitly for the reason recorded on diagnostics.export: the
 		// watchdog's default is 5 minutes, which silently overrides a longer
 		// Timeout. The poll loop below reports once per interval, so three
@@ -350,39 +350,11 @@ func (s *Server) diagnosticsAIDef() opsregistry.OperationDef {
 		// second one and orphaning the first one's results. A run killed
 		// before the batch existed has no checkpoint and starts over, which
 		// submits nothing twice.
-		ResumePolicy:   opsregistry.ResumeRestart,
-		ConcurrencyKey: handlers.DiagnosticsAIDefID,
-		Permissions:    []auth.Permission{auth.PermSettingsManage},
-		Capabilities:   []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapNetworkOpenAI},
-		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
-			var p handlers.DiagnosticsAIOpParams
-			if len(rawParams) > 0 {
-				if err := json.Unmarshal(rawParams, &p); err != nil {
-					return fmt.Errorf("diagnostics.ai-analyze: decode params: %w", err)
-				}
-			}
-			env := diagnosticsAIEnv{t7Env: t7HeadCheckpointing(t7HeadEnv(reporter, true), reporter), Store: headDiagnosticsAIStore{s: s},
-				Batch: func() (diagnosticsAIBatchAPI, error) { return diagnosticsAIBatchFor(s) }}
-			_, err := diagnosticsAICore(ctx, p, env)
-			return err
-		},
-	}
-}
-
-// RegisterDiagnosticsAIOp registers the "diagnostics.ai-analyze" v2 OperationDef.
-func (s *Server) RegisterDiagnosticsAIOp(reg *opsregistry.Registry) error {
-	return reg.RegisterOp(s.diagnosticsAIDef())
-}
-
-// diagnosticsAINative is the native books.diagnostics.ai-analyze kind. It reads
-// the library and submits to the OpenAI batch API; it writes no store row, so it
-// is declared ReadOnly. It returns the result HEAD stored with ReporterSetResult.
-// A resumed run reads back the batch id it checkpointed and polls that batch
-// (ResumeContinue) rather than submitting a second paid one.
-func (s *Server) diagnosticsAINative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
-	kind := t7KindFor(handlers.DiagnosticsAIDefID)
-	c := t7Common(s.diagnosticsAIDef(), sched)
-	c.Resume = t7Resume(opsregistry.ResumeRestart, true)
+		Resume:         tasks.ResumeContinue,
+		ConcurrencyKey: tasks.Key("books." + handlers.DiagnosticsAIDefID),
+		Perms:          t7Perms(auth.PermSettingsManage),
+		Ready:          []tasks.ReadySignal{t7SignalMemDB},
+	})
 	c.Effects = tasks.ReadOnly()
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, map[string]any]{
 		Common: c,

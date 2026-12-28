@@ -29,7 +29,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/reconcile"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
@@ -98,60 +97,6 @@ func reconcileSaver(env t7Env, saved *json.RawMessage) reconcile.SaveResultFunc 
 	}
 }
 
-// RegisterReconcileScanOpV2 registers the "reconcile.scan" v2 OperationDef.
-func (s *Server) RegisterReconcileScanOpV2(reg *opsregistry.Registry) error {
-	return reg.RegisterOp(s.reconcileScanDef())
-}
-
-// reconcileScanDef is HEAD's definition of reconcile.scan. Its Run is the v2 shell.
-func (s *Server) reconcileScanDef() opsregistry.OperationDef {
-	return opsregistry.OperationDef{
-		ID: reconcileScanOpID,
-		// Merged 2026-10-14 (04-P14c, D27): the nightly maintenance op of the other
-		// name did the same scan and is gone. Its alias was dropped 2026-10-31
-		// after a soak in which nothing used it and prod stored no run under it
-		// (P14C-SOAK).
-		Liveness:        opsregistry.LivenessManual,
-		Plugin:          "reconcile",
-		DisplayName:     "Reconcile Scan",
-		Description:     "Scan for books with missing files and match them to untracked files on disk.",
-		DefaultPriority: opsregistry.PriorityNormal,
-		Cancellable:     true,
-		// 3h is the retired nightly op's budget, the larger of the two: the scan
-		// stats every book path and hashes every untracked file, which on a large
-		// library over network storage outran the survivor's old 2h.
-		Timeout: 3 * time.Hour,
-		// ResumeRequeue: read-only; a re-run overwrites the saved match result.
-		ResumePolicy:   opsregistry.ResumeRequeue,
-		ConcurrencyKey: "reconcile.scan",
-		Permissions:    []auth.Permission{auth.PermSettingsManage},
-		// CapFilesRead: the scan stats book paths, walks the library, import and
-		// iTunes trees, and reads files to hash them. The retired op declared it;
-		// this def did not.
-		Capabilities: []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapFilesRead},
-		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
-			// The retired nightly op was enqueued with no params at all, and its id
-			// still resolves here, so an empty payload is a valid call.
-			var p reconcileScanOpParams
-			if len(rawParams) > 0 {
-				if err := json.Unmarshal(rawParams, &p); err != nil {
-					return fmt.Errorf("reconcile.scan: decode params: %w", err)
-				}
-			}
-			if s.storeForWiring() == nil {
-				return fmt.Errorf("reconcile.scan: database not initialized")
-			}
-			h := s.headReconcile()
-			_, err := reconcileScanCore(ctx, reconcileScanEnv{
-				t7Env:    t7HeadEnv(reporter, true),
-				Store:    h,
-				Activity: h.headT7Activity,
-			})
-			return err
-		},
-	}
-}
-
 // reconcileScanCore is the body of reconcile.scan, shared by HEAD's shell and the
 // native kind. It returns the result the engine saved (nil when it failed before
 // saving one).
@@ -183,7 +128,20 @@ func reconcileScanCore(ctx context.Context, env reconcileScanEnv) (json.RawMessa
 // is ReadOnly. The result the engine saves is returned by the Task.
 func (s *Server) reconcileScanNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(reconcileScanOpID)
-	c := t7Common(s.reconcileScanDef(), sched)
+	c := t7Common(kind, sched, tasks.Common{
+		Title:    "Reconcile Scan",
+		Help:     "Scan for books with missing files and match them to untracked files on disk.",
+		Priority: tasks.PriorityNormal,
+		// 3h is the retired nightly op's budget, the larger of the two: the scan
+		// stats every book path and hashes every untracked file, which on a large
+		// library over network storage outran the survivor's old 2h.
+		Timeout: 3 * time.Hour,
+		// ResumeFromZero: read-only; a re-run overwrites the saved match result.
+		Resume:         tasks.ResumeFromZero,
+		ConcurrencyKey: "books.reconcile.scan",
+		Perms:          t7Perms(auth.PermSettingsManage),
+		Ready:          []tasks.ReadySignal{t7SignalMemDB},
+	})
 	// HEAD's button route needs only scan.trigger; keep that access (owner decision 2026-12-06).
 	c.Perms.Start = rbac.AllOf("books:scan")
 	c.Effects = tasks.ReadOnly()
@@ -212,48 +170,6 @@ func reconcileScanSummary(runErr error) string {
 		return "Reconcile scan canceled"
 	default:
 		return fmt.Sprintf("Reconcile scan failed: %v", runErr)
-	}
-}
-
-// RegisterReconcileApplyOp registers the "reconcile.apply" v2 OperationDef.
-func (s *Server) RegisterReconcileApplyOp(reg *opsregistry.Registry) error {
-	return reg.RegisterOp(s.reconcileApplyDef())
-}
-
-// reconcileApplyDef is HEAD's definition of reconcile.apply. Its Run is the v2 shell.
-func (s *Server) reconcileApplyDef() opsregistry.OperationDef {
-	return opsregistry.OperationDef{
-		ID:              reconcileApplyOpID,
-		Liveness:        opsregistry.LivenessManual,
-		Plugin:          "reconcile",
-		DisplayName:     "Reconcile Apply",
-		Description:     "Apply a set of confirmed file-to-book reconcile matches: each book and its file row are repointed at the matched file already on disk. No file is moved, copied or deleted, and no row is deleted.",
-		DefaultPriority: opsregistry.PriorityNormal,
-		Cancellable:     true,
-		Timeout:         1 * time.Hour,
-		// ResumeRequeue: a book already at its path is nothing to apply, a stranded match is
-		// finished from the earlier journal, and stale reads are refused.
-		ResumePolicy:   opsregistry.ResumeRequeue,
-		ConcurrencyKey: "reconcile.apply",
-		Permissions:    []auth.Permission{auth.PermSettingsManage},
-		Capabilities:   []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite, opsregistry.CapFilesWrite},
-		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
-			var p reconcileApplyOpParams
-			if err := json.Unmarshal(rawParams, &p); err != nil {
-				return fmt.Errorf("reconcile.apply: decode params: %w", err)
-			}
-			if err := reconcileApplyPrecheck(p); err != nil {
-				return err
-			}
-			if s.storeForWiring() == nil {
-				return fmt.Errorf("reconcile.apply: database not initialized")
-			}
-			_, err := reconcileApplyCore(ctx, p, reconcileApplyEnv{
-				t7Env:  t7HeadEnv(reporter, true),
-				Writer: s.headReconcile(),
-			})
-			return err
-		},
 	}
 }
 
@@ -298,7 +214,18 @@ func reconcileApplyCore(ctx context.Context, p reconcileApplyOpParams, env recon
 // repoints, their book_file rows, the files it moves and the undo journal.
 func (s *Server) reconcileApplyNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(reconcileApplyOpID)
-	c := t7Common(s.reconcileApplyDef(), sched)
+	c := t7Common(kind, sched, tasks.Common{
+		Title:    "Reconcile Apply",
+		Help:     "Apply a set of confirmed file-to-book reconcile matches: each book and its file row are repointed at the matched file already on disk. No file is moved, copied or deleted, and no row is deleted.",
+		Priority: tasks.PriorityNormal,
+		Timeout:  1 * time.Hour,
+		// ResumeFromZero: a book already at its path is nothing to apply, a stranded match is
+		// finished from the earlier journal, and stale reads are refused.
+		Resume:         tasks.ResumeFromZero,
+		ConcurrencyKey: "books.reconcile.apply",
+		Perms:          t7Perms(auth.PermSettingsManage),
+		Ready:          []tasks.ReadySignal{t7SignalMemDB},
+	})
 	// PerItem(books): reconcile.ExecuteReconcile locks each match's book
 	// before applyMatch reads it and releases it after the match's last write.
 	c.Effects = t7HeldBookWrites(ops.ResBookFiles, ops.ResFiles, ops.ResOperations)

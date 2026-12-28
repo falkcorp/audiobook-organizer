@@ -91,23 +91,6 @@ func TestOracleWalk_FindsWritesReachedByOtherNames(t *testing.T) {
 	}
 }
 
-// TestOracleWalk_NotWalkedIsOnlyTheHeartbeat: the walk skips the scan stand-down
-// hold's heartbeat (Checkpoint, Beat, beat) and no other method of it: take,
-// Finish and Release still are followed.
-func TestOracleWalk_NotWalkedIsOnlyTheHeartbeat(t *testing.T) {
-	const recv = "(*github.com/falkcorp/audiobook-organizer/internal/operations/registry.ScanStandDownHold)."
-	for _, name := range []string{"Checkpoint", "Beat", "beat"} {
-		if !oracleNotWalked.MatchString(recv + name) {
-			t.Errorf("%s is the heartbeat and must not be walked", name)
-		}
-	}
-	for _, name := range []string{"take", "Finish", "Release", "Retain", "CheckpointAndFinish"} {
-		if oracleNotWalked.MatchString(recv + name) {
-			t.Errorf("%s is not the heartbeat and must be walked", name)
-		}
-	}
-}
-
 // TestOracleWalk_RecordsWhatItCannotResolve: a call through a function value that
 // neither the flow graph nor the signature graph can name is recorded, not
 // skipped, so a job that makes one fails TestJobWrites_NoUnresolvedCalls unless

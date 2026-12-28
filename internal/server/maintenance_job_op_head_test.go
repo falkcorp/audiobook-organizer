@@ -22,6 +22,8 @@ import (
 	maintjobs "github.com/falkcorp/audiobook-organizer/internal/maintenance/jobs"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
 
 // maintenanceJobOpParams is what a maintenance run carries in its v2 row.
@@ -239,7 +241,7 @@ func (s *Server) registerMaintenanceJobOp(reg *opsregistry.Registry, job mainten
 			// GET /operations/:id/result serves; ReporterSetResult errors rather
 			// than dropping it when the reporter cannot persist results.
 			ctx = maintenance.WithResultSetter(ctx, func(v any) error {
-				return opsregistry.ReporterSetResult(reporter, v)
+				return headops.ReporterSetResult(reporter, v)
 			})
 
 			progress := registryProgressAdapter{r: reporter}

@@ -17,7 +17,7 @@ import (
 // grant change gets a run of its own, as HEAD's sameActorAndPermissions gave it.
 func TestBulkMetadataFetchKind_FoldsOnlyIntoTheSameActorAndGrants(t *testing.T) {
 	s := &Server{}
-	c := t7Common(s.bulkMetadataFetchDef(nil), func(tasks.Kind) *tasks.Schedule { return nil })
+	c := tasks.CommonOf(s.bulkMetadataFetchNative(t7Deps{}, func(tasks.Kind) *tasks.Schedule { return nil }))
 	if !c.Dedupe.SameActorOnly {
 		t.Fatal("the bulk metadata fetch kind lost Dedupe.SameActorOnly: a start by another account or after a grant change could be folded into the first account's run")
 	}

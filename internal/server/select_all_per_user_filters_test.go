@@ -19,6 +19,8 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/search"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
 
 // A select-all on a view filtered by a per-user term resolves against the
@@ -311,7 +313,7 @@ func TestBulkFetchOp_IdenticalPerUserSelectionsFromTwoUsersGetTheirOwnRuns(t *te
 	params := map[string]any{"selection": operations.SelectionSpec{Filter: &operations.FilterSpec{
 		FieldFilters: []operations.FieldFilter{{Field: "read_status", Value: "unstarted"}}}}}
 	as := func(userID string) []opsregistry.EnqueueOption {
-		return []opsregistry.EnqueueOption{opsregistry.WithActor(userID), opsregistry.WithActorPermissions([]string{"library.edit_metadata"})}
+		return []opsregistry.EnqueueOption{opsregistry.WithActor(userID), headops.WithActorPermissions([]string{"library.edit_metadata"})}
 	}
 	enqueue := func(userID string) string {
 		t.Helper()

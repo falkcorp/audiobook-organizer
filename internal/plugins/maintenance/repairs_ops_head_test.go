@@ -24,6 +24,8 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
+
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
 
 // The two operations behind the Repairs lane of /review. They are generic:
@@ -137,7 +139,7 @@ func (p *Plugin) runRepairsPlan(ctx context.Context, raw json.RawMessage, report
 	if err := repairs.SavePlan(rows, opID, res); err != nil {
 		return fmt.Errorf("%s: plan not persisted: %w", repairs.PlanOpID, err)
 	}
-	if err := registry.ReporterSetResult(reporter, res); err != nil {
+	if err := headops.ReporterSetResult(reporter, res); err != nil {
 		if cerr := repairs.ClearPlanRows(rows, opID); cerr != nil {
 			reporter.Logger().Warn("repairs.plan: plan rows not cleared after a failed summary write", "err", cerr)
 		}
@@ -335,7 +337,7 @@ func (p *Plugin) runRepairsApply(ctx context.Context, raw json.RawMessage, repor
 	// The per-row report is written before any error returns, the lost-lease
 	// abort included, so the operator sees exactly which rows were written.
 	if res != nil {
-		if serr := registry.ReporterSetResult(reporter, res); serr != nil {
+		if serr := headops.ReporterSetResult(reporter, res); serr != nil {
 			if runErr == nil {
 				return fmt.Errorf("%s: result not persisted: %w", repairs.ApplyOpID, serr)
 			}

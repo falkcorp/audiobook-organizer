@@ -12,8 +12,9 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
+
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
 
 // reparseFileIntrosParams: dry_run omitted means PREVIEW (opmode.ResolveDryRun).
@@ -80,7 +81,7 @@ func (p *Plugin) runReparseFileIntros(ctx context.Context, rawParams json.RawMes
 		env.writer = w
 	}
 	res, err := runReparseFileIntros(ctx, env, dryRun)
-	if serr := registry.ReporterSetResult(reporter, res); serr != nil {
+	if serr := headops.ReporterSetResult(reporter, res); serr != nil {
 		_ = reporter.Log(slog.LevelWarn, fmt.Sprintf("could not persist result data: %v", serr))
 	}
 	return err

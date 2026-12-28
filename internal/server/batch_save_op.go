@@ -21,7 +21,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 	"github.com/falkcorp/audiobook-organizer/internal/tagger"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
@@ -105,17 +104,6 @@ func mergeBatchSaveQueuedParams(existing, incoming json.RawMessage) (json.RawMes
 		Force:    current.Force,
 	})
 	return merged, err == nil, err
-}
-
-// summarizeBatchSaveQueued reports the size of a queued batch save. Like
-// bulk-write-back and unlike batch-apply-cached these params carry no
-// OriginalTotal, so there is no prior-attempt half to report.
-func summarizeBatchSaveQueued(params json.RawMessage) (int, int, string) {
-	p, ok := decodeQueuedParams[batchSaveOpParams](params)
-	if !ok {
-		return 0, 0, ""
-	}
-	return formatQueuedBookSummary(0, len(p.BookIDs), "save")
 }
 
 // batchSaveOpID is HEAD's def ID for the batch tag save.
@@ -306,9 +294,14 @@ func (h headBatchSave) OrganizeAfterWriteBack(bookID, operationID string) (bool,
 	return h.s.organizeAfterWriteBack(bookID, operationID, log2)
 }
 
-// batchSaveDef is the "metadata.batch-save" v2 OperationDef.
-// BatchWriteBackAudiobooks enqueues here and returns this run's v2 id; it no
-// longer pre-creates a v1 op record.
+// batchSaveNative is the native books.metadata.batch-save kind. HEAD runs it only
+// live (no preview), so a Preview run is refused. Its pool is HEAD's file-write
+// worker count (writeBackWorkers); it keeps no checkpoint, so after a restart it
+// re-runs from the start, which skips books already written (UpdatedAt <=
+// LastWrittenAt) unless force is set, and rewrites identical tags if it is.
+//
+// BatchWriteBackAudiobooks starts it and returns the run's id; it no longer
+// pre-creates a v1 op record.
 //
 // Per-book failures are reported with progress.Log, NOT store.AddOperationLog.
 // The two are different keyspaces: AddOperationLog writes "operationlog:<id>:",
@@ -317,54 +310,21 @@ func (h headBatchSave) OrganizeAfterWriteBack(bookID, operationID string) (bool,
 // there are unreachable by every API, while the v2 readers (GetOperationV2,
 // GetOperationLogs, /system/logs) all read "opv2:log:<id>:" via GetOpLogsV2.
 // dbReporter.Log holds logMu, so this is safe from the worker pool.
-func (s *Server) batchSaveDef() opsregistry.OperationDef {
-	return opsregistry.OperationDef{
-		ID:              batchSaveOpID,
-		Liveness:        opsregistry.LivenessRunItems,
-		Plugin:          "metadata",
-		DisplayName:     "Batch Save to Files",
-		Description:     "Write metadata from database back to audio file tags for a set of books, with optional re-organize.",
-		DefaultPriority: opsregistry.PriorityNormal,
-		Cancellable:     true,
-		Timeout:         4 * time.Hour,
-		// ResumeRequeue: books already written are skipped unless force is set, tag writes
-		// are set-values, and organize adopts a book that already landed, so a re-run is safe.
-		ResumePolicy:      opsregistry.ResumeRequeue,
-		ConcurrencyKey:    batchSaveOpID,
-		MergeQueuedParams: mergeBatchSaveQueuedParams,
-		SummarizeQueued:   summarizeBatchSaveQueued,
-		Permissions:       []auth.Permission{auth.PermLibraryEditMetadata},
-		Capabilities:      []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite, opsregistry.CapFilesWrite},
-		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
-			var p batchSaveOpParams
-			if len(rawParams) > 0 {
-				if err := json.Unmarshal(rawParams, &p); err != nil {
-					return fmt.Errorf("batch-save: decode params: %w", err)
-				}
-			}
-			return batchSaveCore(ctx, p, batchSaveEnv{
-				t7Env:     t7HeadEnv(reporter, true),
-				Writer:    headBatchSave{s: s},
-				StandDown: s.t7HeadMetadataStandDown(reporter),
-				LockBook:  s.lockApplyBook,
-			})
-		},
-	}
-}
-
-// RegisterBatchSaveToFilesOp registers the "metadata.batch-save" v2 OperationDef.
-func (s *Server) RegisterBatchSaveToFilesOp(reg *opsregistry.Registry) error {
-	return reg.RegisterOp(s.batchSaveDef())
-}
-
-// batchSaveNative is the native books.metadata.batch-save kind. HEAD runs it only
-// live (no preview), so a Preview run is refused. Its pool is HEAD's file-write
-// worker count (writeBackWorkers); it keeps no checkpoint, so after a restart it
-// re-runs from the start, which skips books already written (UpdatedAt <=
-// LastWrittenAt) unless force is set, and rewrites identical tags if it is.
 func (s *Server) batchSaveNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(batchSaveOpID)
-	c := t7Common(s.batchSaveDef(), sched)
+	c := t7Common(kind, sched, tasks.Common{
+		Title:    "Batch Save to Files",
+		Help:     "Write metadata from database back to audio file tags for a set of books, with optional re-organize.",
+		Priority: tasks.PriorityNormal,
+		Timeout:  4 * time.Hour,
+		// ResumeFromZero: books already written are skipped unless force is set, tag writes
+		// are set-values, and organize adopts a book that already landed, so a re-run is safe.
+		Resume:         tasks.ResumeFromZero,
+		ConcurrencyKey: tasks.Key("books." + batchSaveOpID),
+		Perms:          t7Perms(auth.PermLibraryEditMetadata),
+		Dedupe:         tasks.DedupePolicy{Merge: mergeBatchSaveQueuedParams},
+		Ready:          []tasks.ReadySignal{t7SignalMemDB},
+	})
 	t7GuardFileMoves(&c.Perms, kind)
 	c.Effects = t7HeldBookWrites(ops.ResBookFiles, ops.ResFiles, ops.ResActivity)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{

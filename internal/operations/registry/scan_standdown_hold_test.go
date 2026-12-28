@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
 
 // countingScanDef is a library.scan def that signals every start (so a resumed
@@ -109,7 +111,7 @@ func (o *opReporter) Log(slog.Level, string, ...slog.Attr) error {
 
 func TestHoldScanStandDown_RefusesWhenScanDoesNotPark(t *testing.T) {
 	gate := &fakeGate{acquireErr: errors.New("scan stand-down: scan did not park within 5m0s")}
-	_, err := registry.HoldScanStandDown(t.Context(), gate, &opReporter{id: "op-1"}, "metadata.batch-apply-cached apply")
+	_, err := headops.HoldScanStandDown(t.Context(), gate, &opReporter{id: "op-1"}, "metadata.batch-apply-cached apply")
 	if err == nil || !strings.Contains(err.Error(), "library scan is running") || !strings.Contains(err.Error(), "did not park") {
 		t.Fatalf("want a clear refusal naming the scan, got %v", err)
 	}
@@ -118,7 +120,7 @@ func TestHoldScanStandDown_RefusesWhenScanDoesNotPark(t *testing.T) {
 func TestHoldScanStandDown_LostLeaseCancelsAndFinishReportsIt(t *testing.T) {
 	gate := &fakeGate{renewOK: true}
 	rep := &opReporter{id: "op-1"}
-	hold, err := registry.HoldScanStandDown(t.Context(), gate, rep, "x apply")
+	hold, err := headops.HoldScanStandDown(t.Context(), gate, rep, "x apply")
 	if err != nil {
 		t.Fatalf("HoldScanStandDown: %v", err)
 	}
@@ -147,14 +149,14 @@ func TestHoldScanStandDown_LostLeaseCancelsAndFinishReportsIt(t *testing.T) {
 
 func TestHoldScanStandDown_NoOpIDOrGateIsUngated(t *testing.T) {
 	gate := &fakeGate{acquireErr: errors.New("must not be called")}
-	hold, err := registry.HoldScanStandDown(t.Context(), gate, &opReporter{}, "x apply")
+	hold, err := headops.HoldScanStandDown(t.Context(), gate, &opReporter{}, "x apply")
 	if err != nil || hold.Held() {
 		t.Fatalf("no op id: want ungated hold, got held=%v err=%v", hold != nil && hold.Held(), err)
 	}
 	if err := hold.Finish(nil); err != nil {
 		t.Fatalf("Finish: %v", err)
 	}
-	hold, err = registry.HoldScanStandDown(t.Context(), nil, &opReporter{id: "op"}, "x apply")
+	hold, err = headops.HoldScanStandDown(t.Context(), nil, &opReporter{id: "op"}, "x apply")
 	if err != nil || hold.Held() {
 		t.Fatalf("nil gate: want ungated hold, got err=%v", err)
 	}

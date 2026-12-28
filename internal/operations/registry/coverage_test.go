@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
 
 // --- Reporter stub tests ---
@@ -93,7 +95,7 @@ func TestEnqueueOptions_WithActorPermissions_EmptySetIsKeptNotDropped(t *testing
 	_ = r.RegisterOp(makeValidDef("test.perms"))
 
 	emptyID, err := r.EnqueueOp(context.Background(), "test.perms", nil,
-		registry.WithActor("user-123"), registry.WithActorPermissions(nil))
+		registry.WithActor("user-123"), headops.WithActorPermissions(nil))
 	if err != nil {
 		t.Fatalf("EnqueueOp: %v", err)
 	}

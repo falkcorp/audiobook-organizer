@@ -33,7 +33,7 @@ var userIDJSONKeys = map[string]struct{}{
 }
 
 // resultTypesWithUserIDs is every Go type some operation stores as its result
-// (registry.ReporterSetResult and the SetResult helpers) that has a user-id
+// (headops.ReporterSetResult and the SetResult helpers) that has a user-id
 // field, with the definition id whose result it is. Each definition must be
 // gated: listed in ResultUserDataDefs (only users.manage reads its result) or
 // in the Repairs lane (IsRepairsOp: only a caller who may use its fixer does).
