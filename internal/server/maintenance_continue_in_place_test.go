@@ -90,7 +90,7 @@ func runYieldProbe(t *testing.T, p yieldProbe) (summaries int, runErr error) {
 func TestMaintenanceOp_YieldSummaryFollowsTheRegistrysDecision(t *testing.T) {
 	yield := fmt.Errorf("probe: %w", maintenance.ErrContinueInPlace)
 	restart := maintenance.RestartPolicy()
-	drop := maintenance.DefaultPolicy() // ResumeDrop: the registry cannot restart it in place
+	fromZero := maintenance.DefaultPolicy() // the registry cannot restart it in place
 
 	cases := []struct {
 		name      string
@@ -102,7 +102,7 @@ func TestMaintenanceOp_YieldSummaryFollowsTheRegistrysDecision(t *testing.T) {
 		{"honoured yield", yieldProbe{result: yield, policy: restart, progressed: true}, 0, opsregistry.ErrContinueInPlace},
 		{"yield without progress", yieldProbe{result: yield, policy: restart, progressed: false}, 1, opsregistry.ErrContinueInPlace},
 		{"yield after the context ended", yieldProbe{result: yield, policy: restart, progressed: true, cancelled: true}, 1, opsregistry.ErrContinueInPlace},
-		{"yield from a job that does not resume in place", yieldProbe{result: yield, policy: drop, progressed: true}, 1, opsregistry.ErrContinueInPlace},
+		{"yield from a job that does not resume in place", yieldProbe{result: yield, policy: fromZero, progressed: true}, 1, opsregistry.ErrContinueInPlace},
 		{"ordinary failure", yieldProbe{result: errors.New("probe: broke"), policy: restart, progressed: true}, 1, nil},
 	}
 	for _, tc := range cases {
@@ -115,7 +115,7 @@ func TestMaintenanceOp_YieldSummaryFollowsTheRegistrysDecision(t *testing.T) {
 			}
 			require.Error(t, err)
 			if tc.wantErrIs != nil {
-				assert.True(t, errors.Is(err, tc.wantErrIs), "the sentinel reaches the registry unchanged")
+				assert.True(t, errors.Is(err, tc.wantErrIs), "the yield reaches the registry as its own sentinel")
 			}
 		})
 	}

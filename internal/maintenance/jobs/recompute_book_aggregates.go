@@ -294,9 +294,8 @@ func (j *recomputeBookAggregatesJob) runViaInterface(
 	return setAggregateSummary(ctx, len(bookIDs), updated, skipped, failed, dryRun)
 }
 
-// Policy: ResumeRestart because this job checkpoints via
+// Policy: tasks.ResumeContinue because this job checkpoints via
 // operations.SaveCheckpoint, so a resumed run has real progress to reload.
-// PR-2 moves it to reporter.Checkpoint; the policy is unchanged by that move.
 func (j *recomputeBookAggregatesJob) Policy() maintenance.ExecutionPolicy {
 	return maintenance.RestartPolicy()
 }

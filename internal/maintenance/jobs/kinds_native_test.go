@@ -260,10 +260,22 @@ func (nopReporter) SetTotal(int)                {}
 func (nopReporter) Increment()                  {}
 func (nopReporter) Log(string, string, *string) {}
 
+// headRestartJobs is the jobs whose policy was ResumeRestart at HEAD; every
+// other job was ResumeRequeue.
+var headRestartJobs = map[string]bool{
+	"backfill-file-hashes":      true,
+	"bulk-deluge-import":        true,
+	"cleanup-empty-folders":     true,
+	"recompute-book-aggregates": true,
+	"refetch-missing-authors":   true,
+	"retention-and-hygiene":     true,
+	"scan-composer-tags":        true,
+}
+
 // headWrapperDef is the definition HEAD's wrapper (server
 // registerMaintenanceJobOp) built for job, frozen as the last HEAD's rule when
 // F5-18 step 4b took the wrapper out of the server's registration: the job's
-// name and description, its policy's resume, timeout and key (the def ID when
+// name and description, its resume (headRestartJobs), its policy's timeout and key (the def ID when
 // it declares none), a preview exactly when the job advertises dry_run=true,
 // and settings.manage unless the job names its own permission.
 func headWrapperDef(job maintenance.MaintenanceJob) (def opsregistry.OperationDef, previews bool) {
@@ -277,12 +289,16 @@ func headWrapperDef(job maintenance.MaintenanceJob) (def opsregistry.OperationDe
 	if key == "" {
 		key = id
 	}
+	resume := opsregistry.ResumeRequeue
+	if headRestartJobs[job.ID()] {
+		resume = opsregistry.ResumeRestart
+	}
 	return opsregistry.OperationDef{
 		ID:             id,
 		DisplayName:    job.Name(),
 		Description:    job.Description(),
 		Timeout:        policy.Timeout,
-		ResumePolicy:   policy.ResumePolicy,
+		ResumePolicy:   resume,
 		ConcurrencyKey: key,
 		Permissions:    []auth.Permission{required},
 	}, jobs.AdvertisedDryRunDefault(job)

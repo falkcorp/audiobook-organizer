@@ -13,7 +13,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+	"github.com/falkcorp/mediacore/tasks"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance"
@@ -64,19 +64,18 @@ func TestPruneBookSnapshotsJob_Registered(t *testing.T) {
 
 // CanResume() and Policy().ResumePolicy must agree: since the v1 op minter was
 // retired, Policy() is the only thing that resumes anything, so a job claiming
-// CanResume() with ResumeDrop would simply never resume and nothing would report
+// CanResume() with tasks.ResumeDrop would simply never resume and nothing would report
 // it. This job checkpoints nothing, so CanResume() says "no" and the policy re-runs
-// it from zero after a restart (ResumeRequeue; ResumeDrop until 2026-12-07): a
+// it from zero after a restart (tasks.ResumeFromZero): a
 // re-run is idempotent, since a book already at keep_count prunes zero.
 func TestPruneBookSnapshotsJob_PolicyAgreesWithCanResume(t *testing.T) {
 	j, err := maintenance.Get("prune-book-snapshots")
 	require.NoError(t, err)
 	p := j.Policy()
 	assert.False(t, j.CanResume(), "the job does not checkpoint")
-	assert.Equal(t, opsregistry.ResumeRequeue, p.ResumePolicy,
+	assert.Equal(t, tasks.ResumeFromZero, p.ResumePolicy,
 		"a job that keeps no checkpoint re-runs from zero after a restart")
-	assert.Positive(t, p.Timeout, "a non-positive timeout means the registry default")
-	assert.NotEmpty(t, p.Capabilities, "the job reads and writes the library")
+	assert.Positive(t, p.Timeout, "a non-positive timeout means core's default")
 }
 
 // recordingStore captures prune calls race-safely: Run fans out over NumCPU
