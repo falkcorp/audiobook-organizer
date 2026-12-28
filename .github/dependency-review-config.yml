@@ -134,6 +134,17 @@ allow-dependencies-licenses:
   - pkg:npm/@csstools/css-syntax-patches-for-csstree
   - pkg:npm/argparse
   - pkg:npm/uri-js
+  # This repo's own web packages (core/web/packages), under the repo's own
+  # license, PolyForm-Noncommercial-1.0.0. They depend on each other by version,
+  # so every core version bump shows them as changed dependencies. Named here
+  # rather than allowing the license, which would let third-party noncommercial
+  # code in. Both purl spellings, as above.
+  - pkg:npm/%40mediacore/api-client
+  - pkg:npm/@mediacore/api-client
+  - pkg:npm/%40mediacore/shell
+  - pkg:npm/@mediacore/shell
+  - pkg:npm/%40mediacore/ui-kit
+  - pkg:npm/@mediacore/ui-kit
 
 # Deny specific packages
 # deny-packages:
