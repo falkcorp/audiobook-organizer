@@ -264,9 +264,9 @@ func setDeadPrefixSweepDone(store retentionFlagStore, flagName string) error {
 	return store.SetSetting(flagName, "true", "boolean")
 }
 
-// Policy: ResumeRestart because this job checkpoints via
-// operations.SaveCheckpoint, so a resumed run has real progress to reload.
-// PR-2 moves it to reporter.Checkpoint; the policy is unchanged by that move.
+// Policy: the default (tasks.ResumeFromZero). The job saves no checkpoint its Run
+// restores, so a run cut off by a restart starts again from the top; every sweep
+// skips what an earlier attempt already removed.
 func (j *retentionAndHygieneJob) Policy() maintenance.ExecutionPolicy {
-	return maintenance.RestartPolicy()
+	return maintenance.DefaultPolicy()
 }

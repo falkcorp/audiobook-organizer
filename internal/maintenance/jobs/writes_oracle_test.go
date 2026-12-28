@@ -2022,7 +2022,7 @@ func TestJobWrites_MatchSSAOracle(t *testing.T) {
 // TestKindShell_ResumeContinueMeansCheckpoint: a kind resumes (ResumeContinue)
 // exactly when the code of its job restores a checkpoint, and every other job
 // that HEAD restarts runs again from zero. The set of checkpointing jobs is
-// read from the code, not from checkpointingJobs.
+// read from the code, not from the jobs' policies.
 func TestKindShell_ResumeContinueMeansCheckpoint(t *testing.T) {
 	derived := oracleJobs(t)
 	for _, d := range oracleKinds(t) {

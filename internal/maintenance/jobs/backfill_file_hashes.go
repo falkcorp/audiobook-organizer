@@ -1467,20 +1467,19 @@ func (j *backfillFileHashesJob) Run(ctx context.Context, store maintenance.JobSt
 // not by the next attempt of this one: a pause and its restart do not give the
 // rows a second go. The summary's "retried next run" means that.
 //
-// Policy: ResumeRestart because a restarted run resumes exactly: the progress
+// Policy: tasks.ResumeContinue because a restarted run resumes exactly: the progress
 // record is the per-run report (every row the run reached is listed in it) plus
 // the hashes already stored, which a rerun of the same operation reads back and
 // skips. The checkpoint (operations.SaveCheckpoint) is only a "started" marker
 // that lets the summary say a run was resumed when no earlier report survives; it
-// carries no row index. PR-2 moves the marker to reporter.Checkpoint; the policy
-// is unchanged by that move.
+// carries no row index.
 //
 // The 4h Timeout stays what the registry makes it: a per-attempt cap that kills a
 // run that is stuck. It is not sized to the library, because the library only
 // grows: a prod dry run over 791,451 rows was cancelled by it at 307,328 and
 // could never have finished (about 21 rows/s). Instead the run watches its own
 // deadline and, between chunks, returns maintenance.ErrContinueInPlace (see
-// yieldDue); ResumeRestart is what makes the registry honour that, restarting the
+// yieldDue); ResumeContinue is what makes core honour that, restarting the
 // same operation from its report with a fresh timeout.
 func (j *backfillFileHashesJob) Policy() maintenance.ExecutionPolicy {
 	return maintenance.RestartPolicy()
