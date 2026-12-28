@@ -46,14 +46,14 @@ const (
 	// CompactTimeout is HEAD's maintenance.db-optimize timeout.
 	CompactTimeout = 2 * time.Hour
 
-	// CensusTimeout is HEAD's maintenance.db-census-exact timeout. It is also
-	// the kind's ProgressTimeout: storage.Admin.Census is one blocking call
-	// that reports nothing while it counts, so the only silence the watchdog
-	// can be given is the attempt's own limit. A census that wedges is still
-	// ended by Timeout; it is not ended earlier. A heartbeat from a side
-	// goroutine would stamp liveness without work behind it, which is the
-	// masking storage.Moved exists to prevent.
+	// CensusTimeout is HEAD's maintenance.db-census-exact timeout.
 	CensusTimeout = 12 * time.Hour
+
+	// CensusProgressTimeout ends a census that stopped counting, so a wedged pass
+	// does not hold KeyStorageExclusive (compaction and backup wait on it) until
+	// CensusTimeout. A pass reports every few thousand keys; the room is for a
+	// disk that is busy or a long run of deleted keys, which count nothing.
+	CensusProgressTimeout = 15 * time.Minute
 )
 
 // Surface is the part of *storage.Admin the kinds use. A nil Surface yields
@@ -61,7 +61,7 @@ const (
 type Surface interface {
 	Compact(ctx context.Context, start, end []byte) error
 	CompactionStats() storage.CompactionStats
-	Census(ctx context.Context) ([]storage.CensusEntry, error)
+	Census(ctx context.Context, progress func(keys uint64)) ([]storage.CensusEntry, error)
 }
 
 var _ Surface = (*storage.Admin)(nil)
@@ -197,7 +197,7 @@ func CensusTask(s Surface, sink CensusSink, o Options) tasks.Definition {
 		Perms:           tasks.Permissions{Start: rbac.Need("core:system.manage"), Manage: rbac.Need("core:tasks.manage")},
 		Resume:          tasks.ResumeFromZero,
 		Timeout:         CensusTimeout,
-		ProgressTimeout: CensusTimeout,
+		ProgressTimeout: CensusProgressTimeout,
 		ConcurrencyKey:  KeyStorageExclusive,
 		Run:             run,
 	})
@@ -205,7 +205,9 @@ func CensusTask(s Surface, sink CensusSink, o Options) tasks.Definition {
 
 func census(rc *tasks.RC, s Surface, sink CensusSink, now func() time.Time) (CensusResult, error) {
 	ctx := rc.Context()
-	entries, err := s.Census(ctx)
+	entries, err := s.Census(ctx, func(keys uint64) {
+		rc.Progress().Note(fmt.Sprintf("Counted %d keys", keys))
+	})
 	if err != nil {
 		return CensusResult{}, fmt.Errorf("storagetasks: census: %w", err)
 	}

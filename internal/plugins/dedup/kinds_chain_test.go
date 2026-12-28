@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"sync"
@@ -781,5 +782,45 @@ func TestDedupChain_AwaitPanicIsReportedAsTheWaitsError(t *testing.T) {
 		require.ErrorContains(t, err, "panicked: kernel gone")
 	case <-time.After(10 * time.Second):
 		t.Fatal("a panic in Await left the run waiting")
+	}
+}
+
+// flushHost notes, at every durable flush, the child the last checkpoint named
+// and how many waits had begun.
+type flushHost struct {
+	*kindHost
+	child string
+	calls []string
+	err   error
+}
+
+func (h *flushHost) Checkpoint(name string, v any) error {
+	if s, ok := v.(runAllState); ok {
+		h.child = s.ChildOpID
+	}
+	return h.kindHost.Checkpoint(name, v)
+}
+
+func (h *flushHost) FlushCheckpoints() error {
+	h.calls = append(h.calls, fmt.Sprintf("%s before wait %d", h.child, len(h.awaitedIDs())+1))
+	return h.err
+}
+
+// The child's id is durable before the wait on it begins: a hard stop during the
+// wait resumes on that child and starts no second one.
+func TestDedupChain_RunAllMakesTheChildDurableBeforeTheWait(t *testing.T) {
+	setEmbeddings(t, true)
+	for _, flushErr := range []error{nil, errors.New("pebble closed")} {
+		_, d := newChainSpy()
+		def := (&Plugin{}).runAllNative(d, nil)
+		h := &flushHost{kindHost: newKindHost(def, tasks.ModeLive, &sentinelWriter{}), err: flushErr}
+		require.NoError(t, runKindOn(t, def, h, ""), "a failed flush is logged, not fatal")
+		require.NotEmpty(t, enqueuedIDs(h.kindHost))
+		for i, id := range enqueuedIDs(h.kindHost) {
+			require.Contains(t, h.calls, fmt.Sprintf("%s before wait %d", id, i+1))
+		}
+		if flushErr != nil {
+			require.Contains(t, h.logged(), "checkpoint flush failed")
+		}
 	}
 }

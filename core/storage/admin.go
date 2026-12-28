@@ -246,6 +246,16 @@ func (a *Admin) EstimateDiskUsage(start, end []byte) (uint64, error) {
 	return n, nil
 }
 
+const (
+	// censusIterAge is how long one census iterator stays open
+	// (core.storage.snapshot_max_age's default; an iterator pins files as a
+	// snapshot does).
+	censusIterAge = 30 * time.Second
+	// censusStride is how many keys pass between a census's checks: the context,
+	// the iterator's age and the progress report.
+	censusStride = 4096
+)
+
 // CensusEntry is one partition of the store: a keyspace, a claim interval of
 // one owner, or the keys no owner holds.
 type CensusEntry struct {
@@ -259,8 +269,18 @@ type CensusEntry struct {
 
 // Census is the exact per-partition count of the store, partitioned by
 // claims and keyspaces (§5S.9.1; the mechanism holds no key name). Every key
-// is counted once.
-func (a *Admin) Census(ctx context.Context) ([]CensusEntry, error) {
+// that is there for the whole pass is counted once. The pass is not one snapshot:
+// it reopens its iterator every censusIterAge, so a long count does not pin the
+// tables a compaction replaced, and a key written or deleted meanwhile may or may
+// not be counted.
+//
+// progress, when not nil, gets the keys counted so far, every censusStride keys,
+// on the calling goroutine; a pass that stops counting stops calling it.
+func (a *Admin) Census(ctx context.Context, progress func(keys uint64)) ([]CensusEntry, error) {
+	return a.census(ctx, progress, censusIterAge)
+}
+
+func (a *Admin) census(ctx context.Context, progress func(keys uint64), maxAge time.Duration) ([]CensusEntry, error) {
 	db := a.db
 	release, err := db.lease()
 	if err != nil {
@@ -274,13 +294,31 @@ func (a *Admin) Census(ctx context.Context) ([]CensusEntry, error) {
 	type part struct{ start, end string }
 	counts := map[part]*CensusEntry{}
 	var order []part
-	n := 0
+	var n uint64
+	opened := time.Now()
 	for ok := it.First(); ok; ok = it.Next() {
-		if n++; n%4096 == 0 {
+		if n > 0 && n%censusStride == 0 {
 			if err := ctx.Err(); err != nil {
 				return nil, errors.Join(err, it.Close())
 			}
+			if progress != nil {
+				progress(n)
+			}
+			if time.Since(opened) >= maxAge {
+				next := bytes.Clone(it.Key())
+				if err := errors.Join(it.Error(), it.Close()); err != nil {
+					return nil, fmt.Errorf("storage: census: %w", err)
+				}
+				if it, err = db.engine().DB().NewIter(nil); err != nil {
+					return nil, fmt.Errorf("storage: census: %w", err)
+				}
+				opened = time.Now()
+				if !it.SeekGE(next) {
+					break
+				}
+			}
 		}
+		n++
 		k := it.Key()
 		e := db.partitionOf(k)
 		p := part{string(e.Start), string(e.End)}

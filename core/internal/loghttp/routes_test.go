@@ -321,11 +321,11 @@ func TestLogRoute_CursorPagesNewestFirst(t *testing.T) {
 	}
 }
 
-// TestLogRoute_AuthOffAnswers401: runs now: the route needs
-// core:system.manage and the catalog marks that scope AuthRequired, which is
-// what makes the router's chain refuse the auth-disabled principal with 401
-// before the handler runs (05-rbac §4.11). The booted cell needs stage 13.
-func TestLogRoute_AuthOffAnswers401(t *testing.T) {
+// TestLogRoute_ScopeIsAuthRequired: the route needs core:system.manage and the
+// catalog marks that scope AuthRequired, which is what makes the router's chain
+// refuse the auth-disabled principal before the handler runs (05-rbac §4.11).
+// The served answers are core/kernel's TestJournal_LogRouteServedAnswers.
+func TestLogRoute_ScopeIsAuthRequired(t *testing.T) {
 	r := httpapi.NewRouter(httpapi.Options{}, httpapi.Deps{Log: discard()})
 	if err := Register(r.CoreGroup(), Deps{Journal: &fakeJournal{}}); err != nil {
 		t.Fatal(err)
@@ -345,8 +345,4 @@ func TestLogRoute_AuthOffAnswers401(t *testing.T) {
 	if !ok || !spec.AuthRequired {
 		t.Fatalf("catalog entry for %s = %+v (found %v), want AuthRequired", permManage, spec, ok)
 	}
-
-	t.Run("booted_auth_disabled_answers_401", func(t *testing.T) {
-		t.Skip("needs stage 13: F4-08")
-	})
 }

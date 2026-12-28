@@ -69,21 +69,6 @@ func TestJournal_RequiresSystemManage(t *testing.T) {
 		}
 	})
 
-	// Stage-13 table: the router answers, the handler is never reached.
-	for _, c := range []struct {
-		name  string
-		p     *auth.Principal
-		want  int
-		wantC string
-	}{
-		{"system_view_only_gets_403", principal("u-dick", "core:system.view"), http.StatusForbidden, "permission_denied"},
-		{"no_principal_gets_401", nil, http.StatusUnauthorized, "authentication_required"},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			t.Skip("needs stage 13: F4-08")
-		})
-	}
-
 	// The event half (F6-05, 05-logging §10 "from F6, with realtime"): the same
 	// permission on the journal's live tail. A hub built here plays the kernel's
 	// part (F6-03); the principals carry real compiled checkers, so
