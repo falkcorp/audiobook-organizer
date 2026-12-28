@@ -5,7 +5,6 @@ package handlers_test
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -14,6 +13,7 @@ import (
 	coreauth "github.com/falkcorp/mediacore/auth"
 	"github.com/falkcorp/mediacore/storage"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/usermerge"
 )
 
@@ -56,14 +56,14 @@ func TestUserMergeRoutes_UndoUnderIdentityPutsThePrincipalInTheGrant(t *testing.
 	if w.Code != http.StatusAccepted {
 		t.Fatalf("undo of an identity-era merge: %d %s, want 202", w.Code, w.Body.String())
 	}
-	if len(r.enq.calls) != 1 {
-		t.Fatalf("enqueued %d operations", len(r.enq.calls))
+	if len(r.client.Lines()) != 1 {
+		t.Fatalf("enqueued %d operations", len(r.client.Lines()))
 	}
-	params, _ := json.Marshal(r.enq.calls[0].params)
+	params := r.client.Starts()[0].Req.Params
 	if strings.Contains(string(params), idCredential) {
 		t.Errorf("the principal reached the operation's parameters: %s", params)
 	}
-	tok, _ := r.enq.calls[0].params["grant"].(string)
+	tok := grantToken(t, params)
 	gr, err := r.grants.Redeem(tok, r.actor.ID, usermerge.Grant{Action: usermerge.ActionUndo, JournalID: "j-id"})
 	if err != nil {
 		t.Fatalf("redeem: %v", err)
@@ -107,8 +107,8 @@ func TestUserMergeRoutes_UndoRefusalsAnswerWithTheirCodeAndEnqueueNothing(t *tes
 					t.Errorf("the answer carries %q: %s", leak, w.Body.String())
 				}
 			}
-			if len(r.enq.calls) != 0 {
-				t.Errorf("a refused undo enqueued %d operation(s)", len(r.enq.calls))
+			if len(r.client.Lines()) != 0 {
+				t.Errorf("a refused undo enqueued %d operation(s)", len(r.client.Lines()))
 			}
 		})
 	}
@@ -122,7 +122,7 @@ func TestUserMergeRoutes_UndoUnderIdentityWithAPendingSweepIs409SweepPending(t *
 	if w.Code != http.StatusConflict || problemCode(t, w.Body.Bytes()) != usermerge.CodeSweepPending {
 		t.Fatalf("undo: %d %s, want 409 %s", w.Code, w.Body.String(), usermerge.CodeSweepPending)
 	}
-	if len(r.enq.calls) != 0 {
+	if len(r.client.Lines()) != 0 {
 		t.Error("a refused undo enqueued an operation")
 	}
 }
@@ -135,7 +135,7 @@ func TestUserMergeRoutes_UndoUnderIdentityWithoutAPrincipalIsForbidden(t *testin
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("undo without a principal: %d %s, want 403", w.Code, w.Body.String())
 	}
-	if len(r.enq.calls) != 0 {
+	if len(r.client.Lines()) != 0 {
 		t.Error("an operation was enqueued without a principal")
 	}
 }
@@ -151,8 +151,8 @@ func TestUserMergeRoutes_ResumeUnderIdentityIsOnlyForAPendingSweep(t *testing.T)
 	if w.Code != http.StatusAccepted {
 		t.Fatalf("resume of a pending sweep: %d %s, want 202", w.Code, w.Body.String())
 	}
-	if len(r.enq.calls) != 1 {
-		t.Fatalf("enqueued %d operations", len(r.enq.calls))
+	if len(r.client.Lines()) != 1 {
+		t.Fatalf("enqueued %d operations", len(r.client.Lines()))
 	}
 	for _, jid := range []string{"j-clean", "j-preflip"} {
 		w, _ := r.do(t, http.MethodPost, "/users/merges/"+jid+"/resume", nil)
@@ -160,8 +160,8 @@ func TestUserMergeRoutes_ResumeUnderIdentityIsOnlyForAPendingSweep(t *testing.T)
 			t.Errorf("resume %s: %d %s, want 409 %s", jid, w.Code, w.Body.String(), usermerge.ProblemMergePermanent)
 		}
 	}
-	if len(r.enq.calls) != 1 {
-		t.Errorf("a permanent resume enqueued an operation (%d in all)", len(r.enq.calls))
+	if len(r.client.Lines()) != 1 {
+		t.Errorf("a permanent resume enqueued an operation (%d in all)", len(r.client.Lines()))
 	}
 }
 
@@ -174,7 +174,7 @@ func TestUserMergeRoutes_UndoOfAPreFlipJournalUnderIdentityStaysPermanent(t *tes
 	if w.Code != http.StatusConflict || problemCode(t, w.Body.Bytes()) != usermerge.ProblemMergePermanent {
 		t.Fatalf("undo: %d %s, want 409 %s", w.Code, w.Body.String(), usermerge.ProblemMergePermanent)
 	}
-	if len(r.enq.calls) != 0 {
+	if len(r.client.Lines()) != 0 {
 		t.Error("an operation was enqueued")
 	}
 }
@@ -188,14 +188,14 @@ func (noGuard) CheckAction(usermerge.Action, string) error { return nil }
 
 func TestUserMergeRoutes_TheResumePredicateAloneRefusesACleanIdentityJournal(t *testing.T) {
 	r, _ := idMergeRig(t)
-	r.h.SetUserMerge(noGuard{r.svc}, r.enq, r.grants)
+	r.h.SetUserMerge(noGuard{r.svc}, taskstart.New(r.client.Provider()), r.grants)
 	r.idEngine(t, true)
 	r.identityJournal(t, "j-clean", false)
 	w, _ := r.do(t, http.MethodPost, "/users/merges/j-clean/resume", nil)
 	if w.Code != http.StatusConflict {
 		t.Fatalf("resume of a clean identity journal with the service gate open: %d %s, want 409", w.Code, w.Body.String())
 	}
-	if len(r.enq.calls) != 0 {
-		t.Errorf("enqueued %d operation(s)", len(r.enq.calls))
+	if len(r.client.Lines()) != 0 {
+		t.Errorf("enqueued %d operation(s)", len(r.client.Lines()))
 	}
 }

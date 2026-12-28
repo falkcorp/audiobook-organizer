@@ -10,6 +10,7 @@ import (
 	"net/http"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/fixgroups"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
@@ -17,6 +18,7 @@ import (
 	maintjobs "github.com/falkcorp/audiobook-organizer/internal/maintenance/jobs"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
 	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
+	"github.com/falkcorp/mediacore/tasks"
 	"github.com/gin-gonic/gin"
 )
 
@@ -213,6 +215,20 @@ func (s *Server) runMaintenanceJob(c *gin.Context) {
 		return
 	}
 
+	// A job with an apply switch (repoint-version-primary) writes only on
+	// apply=true AND dry_run=false, so a missing or false apply is a preview.
+	// The kind reads one mode, so the pair is resolved here.
+	var apply *bool
+	if raw, ok := params["apply"]; ok {
+		if err := json.Unmarshal(raw, &apply); err != nil {
+			httputil.RespondWithBadRequest(c, "invalid request body: apply must be a boolean")
+			return
+		}
+	}
+	if (apply != nil && !*apply) || (apply == nil && maintjobs.DeclaresApplyKey(job)) {
+		dryRun = true
+	}
+
 	// A job that can tell a request is unsafe before it runs says so here,
 	// with the resolved dry_run: merge-chapter-groups refuses a real merge
 	// that carries no reviewed group list. The job re-checks in Run.
@@ -223,72 +239,23 @@ func (s *Server) runMaintenanceJob(c *gin.Context) {
 		}
 	}
 
-	// Enqueue the run. This mints a v2 operations row and nothing else.
-	//
-	// It used to mint a v1 row FIRST -- store.CreateOperation, plus
-	// operations.SaveParams to persist the resolved dry_run, plus a
-	// DeleteOperationWithLogs to clean the row up again when the enqueue merged
-	// into an already-active run and left it twinned to nothing. All of that is
-	// gone with the row.
-	//
-	// The comment justifying that row said it existed "so it appears in active
-	// operations / activity bell". Neither half held any longer: /operations/active
-	// and /operations/recent answer 410 Gone and the UI reads core's
-	// task runs, while the activity bell writes ActivityEntry rows keyed
-	// by an operation id STRING with no foreign key to any operations row -- so the
-	// bell follows the id this run reports, which is now its own v2 id.
-	//
-	// Persisting dry_run separately is likewise unnecessary: the v2 row HAS a params
-	// field, and both registry resume paths preserve it verbatim (resumeRestart
-	// updates the row in place, resumeRequeue copies row.Params onto the new row).
-	// A restart mid-run therefore resumes with the operator's actual choice instead
-	// of reconstructing it, which is what the v1 row could never do -- database.Operation
-	// has no params field, and that gap is what turned an interrupted PREVIEW into a
-	// real mutation before #2419 worked around it.
-	// Overlay the two keys the dispatcher OWNS onto the operator's object and
-	// enqueue that, rather than marshalling a fixed struct.
-	//
 	// job_id is the dispatcher's to set; a client cannot rename the run it asked
-	// for. dry_run is written back RESOLVED, because maintjobs.AdvertisedDryRunDefault may
-	// have supplied it — a body with no dry_run must persist the advertised
-	// default, not an absent key, so that both resume paths (which copy
-	// row.Params verbatim) restore the operator's effective choice rather than
-	// falling to Go's zero value, which is the DESTRUCTIVE one. That is the
-	// property #2419 worked around and the v2 params field now provides directly.
-	//
-	// force is deliberately NOT overlaid: it has no dispatcher-side default, so
-	// it flows through as an ordinary operator key like every other custom
-	// parameter. maintenanceJobOpParams is still the shape the Run closure
-	// DECODES (job_id, dry_run, force); it is simply no longer the shape this
-	// route ENCODES, which is what made it a filter.
+	// for. The mode is the start's own field, RESOLVED above (a body with no
+	// dry_run runs the advertised default), so both spellings leave the params:
+	// two requests that differ only in spelling are the same run. Every other
+	// key, force included, reaches the job as the operator sent it.
 	params["job_id"], _ = json.Marshal(jobID)
-	params["dry_run"], _ = json.Marshal(dryRun)
-	// The camelCase alias has been folded into the resolved dry_run above.
-	// Dropping it keeps one canonical key on the persisted row, so a resume or
-	// requeue reads exactly one mode and two requests that differ only in
-	// spelling dedupe as the same run.
-	delete(params, "dryRun")
-
-	// encoding/json marshals map keys in sorted order, so this byte shape is
-	// deterministic run to run — which EnqueueOp's dedupe requires, since
-	// legacy_op_id is gone and that comparison is now exact bytes.
-	//
-	// Two bounded effects, both in the safe direction. Across the deploy, a
-	// request arriving while a PRE-deploy run is still in flight compares
-	// sorted-key bytes against that run's struct-order bytes, does not match, and
-	// queues a second run instead of merging — the same window #2965 accepted for
-	// dropping legacy_op_id, and it closes when the last pre-deploy run finishes.
-	// Going forward, two requests for the same job with DIFFERENT custom params
-	// now differ and queue instead of merging, which is required: a run asking to
-	// revert operations A and B must not be silently swallowed by an in-flight run
-	// reverting C. The per-job ConcurrencyKey still serializes them either way.
-	enqParams, marshalErr := json.Marshal(params)
-	if marshalErr != nil {
-		httputil.RespondWithBadRequest(c, "invalid request body: "+marshalErr.Error())
-		return
+	for k := range params {
+		if taskstart.IsModeKey(k) {
+			delete(params, k)
+		}
 	}
 
-	v2OpID, err := s.opRegistry.EnqueueOp(c.Request.Context(), maintenanceOpID(jobID), json.RawMessage(enqParams))
+	runID, err := s.starter().Start(c.Request.Context(), taskstart.Request{
+		// The kind every job is registered as (jobs.Kinds; kinds_test.go pins
+		// it).
+		Kind: tasks.Kind("books.maintenance." + jobID), Params: params, Preview: dryRun,
+	})
 	if err != nil {
 		httputil.RespondWithConflict(c, err.Error())
 		return
@@ -296,7 +263,7 @@ func (s *Server) runMaintenanceJob(c *gin.Context) {
 
 	httputil.RespondWithSuccess(c, http.StatusAccepted, struct {
 		OperationID string `json:"operation_id"`
-	}{OperationID: v2OpID})
+	}{OperationID: runID})
 }
 
 // listFixGroups is GET /api/v1/maintenance/fix-groups: the grouped fix

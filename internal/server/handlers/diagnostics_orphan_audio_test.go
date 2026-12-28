@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary/vptest"
 )
@@ -21,7 +22,7 @@ import (
 func TestDiagnosticsHandler_ApplySuggestions_DeleteOrphanKeepsRealAudio(t *testing.T) {
 	apply := func(t *testing.T, f *vptest.Fixture, id string) string {
 		store := diagOpStore{PebbleStore: f.S, op: diagSuggestionOp(`{"id":"s1","action":"delete_orphan","book_ids":["` + id + `"]}`)}
-		h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, nil)
+		h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, taskstart.Starter{})
 		c, w := newDiagCtx(http.MethodPost, "/diagnostics/apply-suggestions",
 			`{"operation_id":"op-1","approved_suggestion_ids":["s1"]}`, nil)
 		h.ApplySuggestions(c)

@@ -199,14 +199,12 @@ func TestGuard_DryRunParamsAcceptBothSpellings(t *testing.T) {
 //   - a READER of a stored result or advertised default, never of a request.
 var allowSingleSpelling = map[string]string{
 	// Senders.
-	"internal/server/handlers/audiobooks/handler.go:purgeOpParams": "sender; DryRun is never omitted (see its comment); library.purge-soft-deleted accepts both spellings",
 
 	// HTTP request bodies.
 	"internal/server/handlers/repairs/handler.go:ApplyRequest":                     "HTTP request body of POST /repairs/:fixer/apply; omitted previews; the handler forwards an explicit dry_run to repairs.apply",
 	"internal/metabatch/candidates.go:BatchApplyRequest":                           "HTTP request body; omitted previews (metadata.bulk-apply-preview)",
 	"internal/server/handlers/dedup/manual_candidates.go:manualCandidatesRequest":  "HTTP request body; omitted previews",
 	"internal/server/handlers/split_book.go:bulkSplitBookMergeRequest":             "HTTP request body; omitted previews",
-	"internal/server/handlers/user_merge.go:mergeParams":                           "HTTP request body; omitted previews",
 	"internal/server/handlers/ai.go:func ApplyScanResults":                         "HTTP request body; omitted previews",
 	"internal/server/handlers/metadata_cache.go:func BatchApplyFromCache":          "HTTP request body; omitted previews",
 	"internal/server/handlers/duplicates/handler.go:func DeduplicateSeriesHandler": "HTTP request body; omitted previews; forwarded into dedup.series-dedup, which accepts both spellings",

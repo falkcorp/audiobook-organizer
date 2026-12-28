@@ -147,7 +147,7 @@ func TestMetadataFetchOpsRequireEditMetadata(t *testing.T) {
 // one, so the interface's wiring in registerMaintenanceJobOp is exercised with
 // this fake instead.
 type permissionAwareProbeJob struct {
-	customParamsProbeJob
+	dryRunProbeJob
 	perm string
 }
 

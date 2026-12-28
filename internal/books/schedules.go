@@ -112,7 +112,7 @@ var scheduleGateInputs = []config.Path{
 
 // scheduleMode is the run mode a scheduled start takes. HEAD's TriggerFn
 // params decide it: an op that resolves an absent dry_run as a preview and
-// was sent none ran a preview; dry_run=false (opmode.Live()) ran live; a
+// was sent none ran a preview; dry_run=false ran live; a
 // read-only kind states none (05-tasks §5T.3.1).
 type scheduleMode uint8
 

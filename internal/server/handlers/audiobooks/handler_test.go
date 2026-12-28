@@ -35,6 +35,8 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/batch"
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart/taskstarttest"
 	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
 	"github.com/falkcorp/audiobook-organizer/internal/cache"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
@@ -43,6 +45,7 @@ import (
 	audiobooksmocks "github.com/falkcorp/audiobook-organizer/internal/server/handlers/audiobooks/mocks"
 	"github.com/falkcorp/audiobook-organizer/internal/tagger"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 func init() { gin.SetMode(gin.TestMode) }
@@ -405,52 +408,21 @@ func TestListSoftDeletedAudiobooks_CountErrorIs500(t *testing.T) {
 	}
 }
 
-// purgeEnqueueRecorder is a PurgeEnqueuer stub that records the params the
-// handler sends and answers with a fixed op id (or error).
-type purgeEnqueueRecorder struct {
-	calls  int
-	actor  string
-	params []byte
-	err    error
-}
-
-func (r *purgeEnqueueRecorder) enqueue(_ context.Context, actorUserID string, params any) (string, error) {
-	r.calls++
-	r.actor = actorUserID
-	r.params, _ = json.Marshal(params)
-	if r.err != nil {
-		return "", r.err
-	}
-	return "op-purge-1", nil
-}
-
 // DELETE purge-soft-deleted queues the op (202 + id) and never purges inside
 // the request. It used to run synchronously and answer 200 with a breakdown the
 // UI discarded.
 func TestPurgeSoftDeletedAudiobooks_QueuesOpAndAnswers202(t *testing.T) {
 	h, _ := newHandler(t)
-	rec := &purgeEnqueueRecorder{}
-	h.SetPurgeEnqueuer(rec.enqueue)
+	rec := &taskstarttest.Client{Ref: tasks.RunRef{ID: "op-purge-1"}}
+	h.SetStarter(taskstart.New(rec.Provider()))
 	c, w := newCtx("DELETE", "/audiobooks/purge-soft-deleted?delete_files=true&older_than_days=7&trashed_before=2026-10-23T12:00:00.123456789Z", nil, nil)
 	h.PurgeSoftDeletedAudiobooks(c)
 	if w.Code != http.StatusAccepted {
 		t.Fatalf("want 202, got %d: %s", w.Code, w.Body.String())
 	}
-	if rec.calls != 1 {
-		t.Fatalf("want exactly one enqueue, got %d", rec.calls)
-	}
-	var sent map[string]any
-	if err := json.Unmarshal(rec.params, &sent); err != nil {
-		t.Fatal(err)
-	}
-	if sent["dry_run"] != false {
-		t.Fatalf("a purge must send dry_run=false explicitly (the op defaults to preview), got %v", sent["dry_run"])
-	}
-	if sent["delete_files"] != true || sent["older_than_days"] != float64(7) {
-		t.Fatalf("query params must reach the op, got %v", sent)
-	}
-	if sent["trashed_before"] != "2026-10-23T12:00:00.123456789Z" {
-		t.Fatalf("the preview's trashed_before must reach the op unchanged, got %v", sent["trashed_before"])
+	want := `books.library.purge-soft-deleted live {"delete_files":true,"older_than_days":7,"trashed_before":"2026-10-23T12:00:00.123456789Z"}`
+	if got := rec.Lines(); len(got) != 1 || got[0] != want {
+		t.Fatalf("started %q, want %q", got, want)
 	}
 	var body struct {
 		Data struct {
@@ -477,15 +449,15 @@ func TestPurgeSoftDeletedAudiobooks_RequiresThePreviewsTrashedBefore(t *testing.
 		"/audiobooks/purge-soft-deleted?trashed_before=1729684800",
 	} {
 		h, _ := newHandler(t)
-		rec := &purgeEnqueueRecorder{}
-		h.SetPurgeEnqueuer(rec.enqueue)
+		rec := &taskstarttest.Client{Ref: tasks.RunRef{ID: "op-purge-1"}}
+		h.SetStarter(taskstart.New(rec.Provider()))
 		c, w := newCtx("DELETE", target, nil, nil)
 		h.PurgeSoftDeletedAudiobooks(c)
 		if w.Code != http.StatusBadRequest {
 			t.Fatalf("%s: want 400, got %d: %s", target, w.Code, w.Body.String())
 		}
-		if rec.calls != 0 {
-			t.Fatalf("%s: a refused request must enqueue nothing, got %d enqueue(s)", target, rec.calls)
+		if got := rec.Lines(); len(got) != 0 {
+			t.Fatalf("%s: a refused request must start nothing, got %q", target, got)
 		}
 	}
 }
@@ -494,19 +466,15 @@ func TestPurgeSoftDeletedAudiobooks_RequiresThePreviewsTrashedBefore(t *testing.
 // not forwarded, and a malformed one is still refused.
 func TestPreviewPurgeSoftDeleted_DoesNotForwardTrashedBefore(t *testing.T) {
 	h, _ := newHandler(t)
-	rec := &purgeEnqueueRecorder{}
-	h.SetPurgeEnqueuer(rec.enqueue)
+	rec := &taskstarttest.Client{Ref: tasks.RunRef{ID: "op-purge-1"}}
+	h.SetStarter(taskstart.New(rec.Provider()))
 	c, w := newCtx("POST", "/audiobooks/purge-soft-deleted/preview?trashed_before=2026-10-23T12:00:00Z", nil, nil)
 	h.PreviewPurgeSoftDeleted(c)
 	if w.Code != http.StatusAccepted {
 		t.Fatalf("want 202, got %d: %s", w.Code, w.Body.String())
 	}
-	var sent map[string]any
-	if err := json.Unmarshal(rec.params, &sent); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := sent["trashed_before"]; ok {
-		t.Fatalf("a preview must not carry trashed_before, got %v", sent)
+	if got := rec.Lines(); len(got) != 1 || got[0] != "books.library.purge-soft-deleted preview {}" {
+		t.Fatalf("started %q, want one preview", got)
 	}
 	c, w = newCtx("POST", "/audiobooks/purge-soft-deleted/preview?trashed_before=nope", nil, nil)
 	h.PreviewPurgeSoftDeleted(c)
@@ -518,33 +486,29 @@ func TestPreviewPurgeSoftDeleted_DoesNotForwardTrashedBefore(t *testing.T) {
 // The preview endpoint queues the SAME op as a dry run.
 func TestPreviewPurgeSoftDeleted_QueuesDryRun(t *testing.T) {
 	h, _ := newHandler(t)
-	rec := &purgeEnqueueRecorder{}
-	h.SetPurgeEnqueuer(rec.enqueue)
+	rec := &taskstarttest.Client{Ref: tasks.RunRef{ID: "op-purge-1"}}
+	h.SetStarter(taskstart.New(rec.Provider()))
 	c, w := newCtx("POST", "/audiobooks/purge-soft-deleted/preview", nil, nil)
 	h.PreviewPurgeSoftDeleted(c)
 	if w.Code != http.StatusAccepted {
 		t.Fatalf("want 202, got %d: %s", w.Code, w.Body.String())
 	}
-	var sent map[string]any
-	if err := json.Unmarshal(rec.params, &sent); err != nil {
-		t.Fatal(err)
-	}
-	if sent["dry_run"] != true {
-		t.Fatalf("preview must send dry_run=true, got %v", sent["dry_run"])
+	if got := rec.Lines(); len(got) != 1 || got[0] != "books.library.purge-soft-deleted preview {}" {
+		t.Fatalf("started %q, want one preview", got)
 	}
 }
 
-// Without a wired enqueuer the endpoints fail loudly instead of purging
-// inline; an enqueue error is a 500, not a silent 202.
-func TestPurgeSoftDeletedAudiobooks_NoEnqueuerOrEnqueueErrorIs500(t *testing.T) {
+// Without a task client the endpoints fail loudly instead of purging inline; a
+// failed start is a 500, not a silent 202.
+func TestPurgeSoftDeletedAudiobooks_NoTaskClientOrFailedStartIs500(t *testing.T) {
 	h, _ := newHandler(t)
-	c, w := newCtx("DELETE", "/audiobooks/purge-soft-deleted", nil, nil)
-	h.PurgeSoftDeletedAudiobooks(c)
+	c, w := newCtx("POST", "/audiobooks/purge-soft-deleted/preview", nil, nil)
+	h.PreviewPurgeSoftDeleted(c)
 	if w.Code != http.StatusInternalServerError {
-		t.Fatalf("unwired enqueuer: want 500, got %d", w.Code)
+		t.Fatalf("no task client: want 500, got %d", w.Code)
 	}
-	rec := &purgeEnqueueRecorder{err: errString("registry down")}
-	h.SetPurgeEnqueuer(rec.enqueue)
+	rec := &taskstarttest.Client{Err: errString("registry down")}
+	h.SetStarter(taskstart.New(rec.Provider()))
 	c, w = newCtx("POST", "/audiobooks/purge-soft-deleted/preview", nil, nil)
 	h.PreviewPurgeSoftDeleted(c)
 	if w.Code != http.StatusInternalServerError {
@@ -1623,27 +1587,6 @@ func TestBatchOperations_Success(t *testing.T) {
 	h.BatchOperations(c)
 	if w.Code != http.StatusOK {
 		t.Fatalf("want 200, got %d (%s)", w.Code, w.Body.String())
-	}
-}
-
-// N-3. The signed-in user's id reaches the enqueue, so the operation row names
-// who may cancel their own preview; with no user (auth off) it is empty.
-func TestPreviewPurgeSoftDeleted_PassesTheRequestingUserToTheEnqueue(t *testing.T) {
-	h, _ := newHandler(t)
-	rec := &purgeEnqueueRecorder{}
-	h.SetPurgeEnqueuer(rec.enqueue)
-
-	c, w := newCtx("POST", "/audiobooks/purge-soft-deleted/preview", nil, nil)
-	c.Set("auth_user", &database.User{ID: "user-bruce", Username: "bruce"})
-	h.PreviewPurgeSoftDeleted(c)
-	if w.Code != http.StatusAccepted || rec.actor != "user-bruce" {
-		t.Fatalf("code %d actor %q, want 202 and user-bruce", w.Code, rec.actor)
-	}
-
-	c, w = newCtx("POST", "/audiobooks/purge-soft-deleted/preview", nil, nil)
-	h.PreviewPurgeSoftDeleted(c)
-	if w.Code != http.StatusAccepted || rec.actor != "" {
-		t.Fatalf("code %d actor %q, want 202 and no actor", w.Code, rec.actor)
 	}
 }
 

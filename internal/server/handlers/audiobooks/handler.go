@@ -63,6 +63,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
 	"github.com/falkcorp/audiobook-organizer/internal/cache"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
@@ -101,8 +102,8 @@ type Handler struct {
 	audiobookService AudiobookService
 	audiobookUpdater AudiobookUpdater
 
-	// enqueuePurge queues the manual purge operation (SetPurgeEnqueuer).
-	enqueuePurge PurgeEnqueuer
+	// start starts the manual purge (SetStarter).
+	start taskstart.Starter
 
 	metadataStateService MetadataStateService
 	metadataFetchService MetadataFetchService
@@ -1249,24 +1250,15 @@ func (h *Handler) ForgetWaitingPurgeFileRecords(c *gin.Context) {
 	}
 }
 
-// PurgeEnqueuer queues the manual purge operation and returns its id. The
-// server wires it to the operations registry (SetPurgeEnqueuer). actorUserID is
-// the signed-in user who asked ("" when authentication is off): it is stored on
-// the operation row, which is what lets that user cancel their own preview
-// (DELETE /audiobooks/purge-soft-deleted/preview/:id) without settings.manage.
-type PurgeEnqueuer func(ctx context.Context, actorUserID string, params any) (opID string, err error)
-
-// SetPurgeEnqueuer wires the manual purge operation's enqueue. Without it the
-// purge endpoints answer 500, rather than purging inside the request.
-func (h *Handler) SetPurgeEnqueuer(fn PurgeEnqueuer) { h.enqueuePurge = fn }
+// SetStarter wires the task client the manual purge is started through. Without
+// it the purge endpoints answer 500, rather than purging inside the request.
+func (h *Handler) SetStarter(start taskstart.Starter) { h.start = start }
 
 // purgeOpParams is the body of the library.purge-soft-deleted op (the server's
-// PurgeSoftDeletedOpParams). The mode is always sent: DryRun is never omitted,
-// so neither endpoint depends on the op's omitted-means-preview default.
+// PurgeSoftDeletedOpParams). The run mode is the start's, not a param.
 type purgeOpParams struct {
-	DeleteFiles   bool  `json:"delete_files,omitempty"`
-	OlderThanDays *int  `json:"older_than_days,omitempty"`
-	DryRun        *bool `json:"dry_run"`
+	DeleteFiles   bool `json:"delete_files,omitempty"`
+	OlderThanDays *int `json:"older_than_days,omitempty"`
 	// TrashedBefore is the instant the preview returned (RFC 3339): the purge
 	// takes no book trashed after it. Sent only by DELETE.
 	TrashedBefore *time.Time `json:"trashed_before,omitempty"`
@@ -1297,10 +1289,6 @@ func (h *Handler) PreviewPurgeSoftDeleted(c *gin.Context) {
 }
 
 func (h *Handler) enqueuePurgeOp(c *gin.Context, dryRun bool) {
-	if h.enqueuePurge == nil {
-		httputil.RespondWithInternalError(c, "operation registry not initialized")
-		return
-	}
 	var olderThanDays *int
 	if raw := c.Query("older_than_days"); raw != "" {
 		if days, err := strconv.Atoi(raw); err == nil && days > 0 {
@@ -1326,16 +1314,13 @@ func (h *Handler) enqueuePurgeOp(c *gin.Context, dryRun bool) {
 	params := purgeOpParams{
 		DeleteFiles:   c.Query("delete_files") == "true",
 		OlderThanDays: olderThanDays,
-		DryRun:        &dryRun,
 	}
 	if !dryRun {
 		params.TrashedBefore = trashedBefore
 	}
-	actorUserID := ""
-	if u, ok := servermiddleware.CurrentUser(c); ok && u != nil {
-		actorUserID = u.ID
-	}
-	opID, err := h.enqueuePurge(c.Request.Context(), actorUserID, params)
+	opID, err := h.start.Start(c.Request.Context(), taskstart.Request{
+		Kind: "books.library.purge-soft-deleted", Params: params, Preview: dryRun,
+	})
 	if err != nil {
 		httputil.InternalError(c, "failed to enqueue the purge operation", err)
 		return

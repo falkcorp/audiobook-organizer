@@ -68,8 +68,8 @@ func TestMergeRoutes_ActorNeedsTheAdminRoleAndCoreAdmin(t *testing.T) {
 					t.Errorf("%s %s = %d, allowed=%v", c.method, c.path, w.Code, tc.allowed)
 				}
 			}
-			if !tc.allowed && len(r.enq.calls) != 0 {
-				t.Errorf("a refused actor enqueued %d operation(s)", len(r.enq.calls))
+			if !tc.allowed && len(r.client.Lines()) != 0 {
+				t.Errorf("a refused actor enqueued %d operation(s)", len(r.client.Lines()))
 			}
 		})
 	}

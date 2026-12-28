@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/usermerge"
 )
 
@@ -25,7 +26,7 @@ func (r *mergeRig) flipped(t *testing.T, flipped bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.h.SetUserMerge(svc, r.enq, r.grants)
+	r.h.SetUserMerge(svc, taskstart.New(r.client.Provider()), r.grants)
 }
 
 func (r *mergeRig) journal(t *testing.T, id, raw string) {
@@ -74,8 +75,8 @@ func TestUserMergeRoutes_FlippedJournalActionsArePermanent(t *testing.T) {
 	if w, _ := r.do(t, http.MethodPost, "/users/merges/j-nope/undo", nil); w.Code != http.StatusNotFound {
 		t.Errorf("a journal that does not exist after the flip: %d, want 404", w.Code)
 	}
-	if len(r.enq.calls) != 0 {
-		t.Fatalf("a permanent merge enqueued %d operation(s)", len(r.enq.calls))
+	if len(r.client.Lines()) != 0 {
+		t.Fatalf("a permanent merge enqueued %d operation(s)", len(r.client.Lines()))
 	}
 }
 

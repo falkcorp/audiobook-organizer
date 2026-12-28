@@ -12,6 +12,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/applycap"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	databasemocks "github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	"github.com/stretchr/testify/assert"
@@ -65,7 +66,7 @@ func TestDiagnosticsHandler_ApplySuggestions_CountsBookWritesNotSuggestionIDs(t 
 	// mock has no merge/update expectations, so any write fails the test.
 	store := databasemocks.NewMockStore(t)
 	store.EXPECT().GetOperationV2("op1").Return(diagOpWithSuggestions(t, 2, 3, "merge_versions"), nil).Once()
-	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, nil)
+	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, taskstart.Starter{})
 	c, w := newDiagCtx(http.MethodPost, "/diagnostics/apply-suggestions", applySuggestionsBody(t, "s0", "s1"), nil)
 	h.ApplySuggestions(c)
 
@@ -82,7 +83,7 @@ func TestDiagnosticsHandler_ApplySuggestions_ExactlyTheCapReachesTheApplyLoop(t 
 	// know: the loop runs (proving the gate admitted it) and every item lands
 	// in "failed" without touching the store.
 	store.EXPECT().GetOperationV2("op1").Return(diagOpWithSuggestions(t, 5, 1, "not-an-action"), nil).Once()
-	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, nil)
+	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, taskstart.Starter{})
 	c, w := newDiagCtx(http.MethodPost, "/diagnostics/apply-suggestions", applySuggestionsBody(t, "s0", "s1", "s2", "s3", "s4"), nil)
 	h.ApplySuggestions(c)
 
@@ -96,7 +97,7 @@ func TestDiagnosticsHandler_ApplySuggestions_UnmatchedIDsDoNotCount(t *testing.T
 	// One stored suggestion with one book; the request approves it plus 100
 	// ids that match nothing. Only the one real book write counts.
 	store.EXPECT().GetOperationV2("op1").Return(diagOpWithSuggestions(t, 1, 1, "not-an-action"), nil).Once()
-	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, nil)
+	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, taskstart.Starter{})
 	approved := []string{"s0"}
 	for i := range 100 {
 		approved = append(approved, "ghost-"+strconv.Itoa(i))
@@ -112,7 +113,7 @@ func TestDiagnosticsHandler_ApplySuggestions_ZeroConfigIsTheDefaultCap(t *testin
 	store := databasemocks.NewMockStore(t)
 	// One suggestion carrying Default+1 books: refused under the default cap.
 	store.EXPECT().GetOperationV2("op1").Return(diagOpWithSuggestions(t, 1, applycap.Default+1, "merge_versions"), nil).Once()
-	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, nil)
+	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, taskstart.Starter{})
 	c, w := newDiagCtx(http.MethodPost, "/diagnostics/apply-suggestions", applySuggestionsBody(t, "s0"), nil)
 	h.ApplySuggestions(c)
 

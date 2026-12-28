@@ -4,7 +4,6 @@
 package handlers
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -15,15 +14,10 @@ import (
 	"github.com/gin-gonic/gin"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/plugins/maintenance"
 )
-
-// CompactionEnqueuer is the one registry method the compaction handler needs.
-type CompactionEnqueuer interface {
-	EnqueueOp(ctx context.Context, defID string, params any, opts ...opsregistry.EnqueueOption) (string, error)
-}
 
 // ActiveOperationsLister is the one ops-store method the compaction handler
 // needs: the set of queued/running op rows, to tell a fresh enqueue from a
@@ -44,15 +38,14 @@ type ActiveOperationsLister interface {
 // sibling, was retired in 01-P81g; the digest recompaction op is started by
 // core's start route as its native kind since the tasks flip.)
 type ActivityCompactHandler struct {
-	enqueuer CompactionEnqueuer     // nil when the registry is not initialised
-	active   ActiveOperationsLister // nil when the store does not expose ops v2
+	start  taskstart.Starter
+	active ActiveOperationsLister // nil when the store does not expose ops v2
 }
 
-// NewActivityCompactHandler constructs the handler. Either dependency may be
-// nil; the handler answers 500 (registry) or degrades to never reporting 409
-// (lister) rather than panicking.
-func NewActivityCompactHandler(enqueuer CompactionEnqueuer, active ActiveOperationsLister) *ActivityCompactHandler {
-	return &ActivityCompactHandler{enqueuer: enqueuer, active: active}
+// NewActivityCompactHandler constructs the handler. A nil lister
+// degrades to never reporting 409.
+func NewActivityCompactHandler(start taskstart.Starter, active ActiveOperationsLister) *ActivityCompactHandler {
+	return &ActivityCompactHandler{start: start, active: active}
 }
 
 // CompactStartedResponse is the 202 body's data envelope.
@@ -80,13 +73,8 @@ type CompactStartedResponse struct {
 //     "3", 1e3: "must be a whole number of days"); negative ("must be zero
 //     or positive"); above maintenance.MaxCompactDays or too large for an
 //     int64 ("must be between 0 and 36500"); or a malformed body.
-//   - 500 — registry unavailable or the enqueue failed.
+//   - 500 — the job could not be started.
 func (h *ActivityCompactHandler) CompactActivity(c *gin.Context) {
-	if h.enqueuer == nil {
-		httputil.RespondWithInternalError(c, "operations registry not initialized")
-		return
-	}
-
 	// older_than_days is decoded raw and classified here rather than bound
 	// into an int: a missing or null field must not silently become 0, and the
 	// int decode reported 1.75 and 99999999999999999999 as the same error.
@@ -103,7 +91,25 @@ func (h *ActivityCompactHandler) CompactActivity(c *gin.Context) {
 		return
 	}
 
-	h.enqueue(c, maintenance.CompactActivityLogDefID, "activity compaction", maintenance.CompactActivityLogParams{OlderThanDays: days})
+	const defID, what = maintenance.CompactActivityLogDefID, "activity compaction"
+	before := h.activeOpIDs(defID)
+	opID, err := h.start.Start(c.Request.Context(), taskstart.Request{
+		Kind: "books.maintenance.compact-activity-log", Params: maintenance.CompactActivityLogParams{OlderThanDays: days},
+	})
+	if err != nil {
+		httputil.InternalError(c, "enqueue "+what+" failed", err)
+		return
+	}
+	if status, seen := before[opID]; seen {
+		httputil.RespondWithConflict(c, fmt.Sprintf("%s is already %s (operation %s)", what, status, opID))
+		return
+	}
+
+	c.JSON(http.StatusAccepted, gin.H{"data": CompactStartedResponse{
+		OperationID: opID,
+		DefID:       defID,
+		Status:      "queued",
+	}})
 }
 
 var integerLiteral = regexp.MustCompile(`^-?[0-9]+$`)
@@ -130,28 +136,6 @@ func parseOlderThanDays(raw json.RawMessage) (int, string) {
 		return 0, rangeMsg
 	}
 	return int(n), ""
-}
-
-// enqueue enqueues defID with params and answers 409 if the registry deduped
-// the request onto a run that was already active, else 202 with the new op id.
-func (h *ActivityCompactHandler) enqueue(c *gin.Context, defID, what string, params any) {
-	before := h.activeOpIDs(defID)
-
-	opID, err := h.enqueuer.EnqueueOp(c.Request.Context(), defID, params)
-	if err != nil {
-		httputil.InternalError(c, "enqueue "+what+" failed", err)
-		return
-	}
-	if status, seen := before[opID]; seen {
-		httputil.RespondWithConflict(c, fmt.Sprintf("%s is already %s (operation %s)", what, status, opID))
-		return
-	}
-
-	c.JSON(http.StatusAccepted, gin.H{"data": CompactStartedResponse{
-		OperationID: opID,
-		DefID:       defID,
-		Status:      "queued",
-	}})
 }
 
 // activeOpIDs returns id → status for every queued/running row of defID.

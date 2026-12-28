@@ -24,7 +24,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/fingerprint"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headparams"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
@@ -480,7 +480,7 @@ func TestDedupChain_RunAllThrottlesTheCheckpointWhileAChildRuns(t *testing.T) {
 		p, _, ops, _ := newRunAllPlugin(t, true)
 		ops.byDef["dedup.full-scan"] = rows
 		rep := &runAllReporter{}
-		params := mustJSON(t, runAllState{DryRun: opmode.Live(), Plan: []string{"find"}})
+		params := mustJSON(t, runAllState{DryRun: headparams.Live(), Plan: []string{"find"}})
 		require.NoError(t, p.runRunAll(context.Background(), params, rep))
 		rep.mu.Lock()
 		defer rep.mu.Unlock()

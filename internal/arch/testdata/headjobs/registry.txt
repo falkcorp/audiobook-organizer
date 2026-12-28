@@ -118,18 +118,10 @@ internal/server/entities_ops_retired_test.go
 internal/server/fetch_intent_callers_test.go
 internal/server/folder_autoscan_op_head_test.go
 internal/server/handlers/activity.go
-internal/server/handlers/activity_compact.go
-internal/server/handlers/activity_compact_test.go
 internal/server/handlers/activity_type_alias_test.go
-internal/server/handlers/ai.go
-internal/server/handlers/entities/interfaces.go
-internal/server/handlers/entities/mocks/mock_operations_registry.go
-internal/server/handlers/mocks/mock_operations_registry.go
 internal/server/handlers/opaccess/file_moves.go
 internal/server/handlers/repairs/handler.go
 internal/server/handlers/repairs/handler_test.go
-internal/server/handlers/user_merge.go
-internal/server/handlers/user_merge_test.go
 internal/server/head_op_registrars_test.go
 internal/server/identification_advance_op.go
 internal/server/identification_advance_op_head_test.go
@@ -186,7 +178,6 @@ internal/server/services_test.go
 internal/server/stophook_budget_test.go
 internal/server/transcode_integration_test.go
 internal/server/transcode_resume_test.go
-internal/server/wire_handlers.go
 internal/server/write_op_modes_test.go
 internal/testutil/headops/headops.go
 internal/testutil/headops/headops_test.go

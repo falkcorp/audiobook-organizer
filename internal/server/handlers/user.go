@@ -16,6 +16,7 @@ import (
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
@@ -79,11 +80,11 @@ type UserHandler struct {
 	// too, so invite tokens are listed as before. Defaults to true, so a
 	// handler nobody configured hides them.
 	authEnabled bool
-	// merge, mergeEnqueuer and mergeGrants serve the account-merge routes
+	// merge, mergeStart and mergeGrants serve the account-merge routes
 	// (SetUserMerge). nil answers 503.
-	merge         UserMergeService
-	mergeEnqueuer UserMergeEnqueuer
-	mergeGrants   *usermerge.Grants
+	merge       UserMergeService
+	mergeStart  taskstart.Starter
+	mergeGrants *usermerge.Grants
 }
 
 // NewUserHandler constructs a UserHandler backed by the given UserStore.

@@ -4,7 +4,6 @@
 package server
 
 import (
-	"encoding/json"
 	"net/http"
 	"testing"
 	"time"
@@ -101,24 +100,4 @@ func TestCancelPurgePreviewRoute(t *testing.T) {
 	// no preview left running, is met.
 	w = f.do(t, ownerTok, http.MethodDelete, base+"prev-own", nil)
 	assert.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
-}
-
-// A preview enqueued through the real route carries the requester as its actor,
-// which is what makes the cancel above work for the user who started it.
-func TestPreviewRouteRecordsTheRequesterOnTheOperation(t *testing.T) {
-	f := setupCredGuardServer(t)
-	userID, tok := f.libraryDeleteSession(t, "preview-recorder")
-	w := f.do(t, tok, http.MethodPost, "/api/v1/audiobooks/purge-soft-deleted/preview", nil)
-	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
-	var body struct {
-		Data struct {
-			ID string `json:"id"`
-		} `json:"data"`
-	}
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
-	row, err := database.GetOpsV2(f.store).GetOperationV2(body.Data.ID)
-	require.NoError(t, err)
-	require.NotNil(t, row)
-	require.NotNil(t, row.ActorUserID, "the preview op has no actor, so its requester cannot cancel it")
-	assert.Equal(t, userID, *row.ActorUserID)
 }

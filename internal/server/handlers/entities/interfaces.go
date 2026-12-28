@@ -4,18 +4,16 @@
 // Narrow dependency interfaces for the entities domain handlers (authors,
 // series, narrators, works). Each interface lists only the methods the
 // handlers actually call so package entities stays decoupled from the concrete
-// service / store / registry implementations and avoids importing package
+// service / store implementations and avoids importing package
 // server (which would create an import cycle).
 
 package entities
 
 import (
-	"context"
 	"github.com/falkcorp/audiobook-organizer/internal/audience"
 
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/work"
 )
 
@@ -132,12 +130,4 @@ type AuthorSeriesService interface {
 	// AuthorWithCounts is one row of that list as aud sees it, nil when it has none.
 	AuthorWithCounts(authorID int, aud audience.Audience) (*audiobooks.AuthorWithCount, error)
 	ListSeriesWithCounts() (*audiobooks.SeriesWithCountsResponse, error)
-}
-
-// OperationsRegistry is the narrow operations-registry subset the entities
-// handlers require. Only EnqueueOp is called (author-merge,
-// resolve-production-author and series-rename). The variadic opts param is preserved so the
-// concrete *opsregistry.Registry satisfies the interface.
-type OperationsRegistry interface {
-	EnqueueOp(ctx context.Context, defID string, params any, opts ...opsregistry.EnqueueOption) (string, error)
 }

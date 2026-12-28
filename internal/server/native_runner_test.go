@@ -8,7 +8,9 @@ import (
 	"encoding/json"
 	"testing"
 
+	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart/taskstarttest"
+	maintjobs "github.com/falkcorp/audiobook-organizer/internal/maintenance/jobs"
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/tasks/taskstest"
 	"github.com/oklog/ulid/v2"
@@ -18,19 +20,26 @@ import (
 // nativeRunner is a task client that runs the native kind a handler starts, in
 // the Start call, over the server's real store: for tests that follow a request
 // into the job. Core's own part (permissions, dedupe, queueing, locks) is not
-// here. Errs holds how each run ended.
+// here. Errs and Results hold how each run ended.
 type nativeRunner struct {
 	taskstarttest.Client
 	t    *testing.T
 	defs []tasks.Definition
 	Errs map[tasks.RunID]error
+	// Results is what each run returned.
+	Results map[tasks.RunID]any
 }
 
 // runNatively makes srv start its jobs on a nativeRunner.
 func runNatively(t *testing.T, srv *Server) *nativeRunner {
 	t.Helper()
 	defs, _ := booksT7Lists(T7TaskInputs{Server: srv, StandDownKey: "books.library.scan"})
-	n := &nativeRunner{t: t, defs: defs, Errs: map[tasks.RunID]error{}}
+	jobs, err := maintjobs.Kinds(maintjobs.KindDeps{NewStore: func(tasks.Writer) maintjobs.Store {
+		st, _ := database.AsCapability[maintjobs.Store](srv.storeForWiring())
+		return st
+	}}, nil)
+	require.NoError(t, err)
+	n := &nativeRunner{t: t, defs: append(defs, jobs...), Errs: map[tasks.RunID]error{}, Results: map[tasks.RunID]any{}}
 	srv.taskClient = func() tasks.Client { return n }
 	return n
 }
@@ -57,7 +66,7 @@ func (n *nativeRunner) Start(ctx context.Context, kind tasks.Kind, req tasks.Sta
 	}
 	id := tasks.RunID(ulid.Make().String())
 	h := &nativeHost{t7Host: &t7Host{FakeRun: taskstest.NewFakeRun(context.Background(), kind), mode: mode, w: openWriter{}}, id: id}
-	_, n.Errs[id] = task.Run(tasks.NewRC(h), p)
+	n.Results[id], n.Errs[id] = task.Run(tasks.NewRC(h), p)
 	return tasks.RunRef{ID: id}, nil
 }
 

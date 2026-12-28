@@ -6,16 +6,19 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart/taskstarttest"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance"
 	maintjobs "github.com/falkcorp/audiobook-organizer/internal/maintenance/jobs"
+	"github.com/falkcorp/mediacore/tasks"
 	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/require"
 )
 
 // ---------------------------------------------------------------------------
@@ -58,67 +61,6 @@ func (j *dryRunProbeJob) Run(_ context.Context, _ maintenance.JobStore, _ mainte
 	j.runs = append(j.runs, dryRun)
 	j.mu.Unlock()
 	return nil
-}
-
-// awaitRun blocks until the job has been run at least once and returns the
-// dryRun value of the first run. Failing here means the request never reached
-// Run at all, which is a different defect from resolving the wrong value — so
-// it is reported separately rather than folded into the value assertion.
-func (j *dryRunProbeJob) awaitRun(t *testing.T) bool {
-	t.Helper()
-	deadline := time.Now().Add(20 * time.Second)
-	for time.Now().Before(deadline) {
-		j.mu.Lock()
-		n := len(j.runs)
-		var first bool
-		if n > 0 {
-			first = j.runs[0]
-		}
-		j.mu.Unlock()
-		if n > 0 {
-			return first
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatalf("job %q never ran within 20s", j.id)
-	return false
-}
-
-var (
-	// Advertises dry_run:true — the 21-of-37 case the fix is about.
-	probeAdvertisesTrue = &dryRunProbeJob{
-		id: "test-probe-advertises-dry-run-true",
-		params: struct {
-			DryRun bool `json:"dry_run"`
-		}{DryRun: true},
-		canResume: true,
-	}
-	// Advertises dry_run:false — must be untouched by the fix.
-	probeAdvertisesFalse = &dryRunProbeJob{
-		id: "test-probe-advertises-dry-run-false",
-		params: struct {
-			DryRun bool `json:"dry_run"`
-		}{DryRun: false},
-		canResume: true,
-	}
-	// Advertises no dry_run key at all — the reader must not invent one.
-	probeAdvertisesNothing = &dryRunProbeJob{
-		id: "test-probe-advertises-no-dry-run",
-		params: struct {
-			Limit int `json:"limit"`
-		}{Limit: 5},
-		canResume: true,
-	}
-)
-
-func init() {
-	// maintenance.Register panics on a duplicate ID and has no Unregister, so
-	// these are registered exactly once for the package's whole test run.
-	// maintenance.All() has a single production caller (listMaintenanceJobs),
-	// and no test asserts a job count, so the extra entries are inert.
-	maintenance.Register(probeAdvertisesTrue)
-	maintenance.Register(probeAdvertisesFalse)
-	maintenance.Register(probeAdvertisesNothing)
 }
 
 // ---------------------------------------------------------------------------
@@ -265,170 +207,75 @@ func postMaintenanceJob(t *testing.T, s *Server, jobID, body string) *httptest.R
 	return w
 }
 
-func TestRunMaintenanceJob_ResolvesDryRunFromTheAdvertisedDefault(t *testing.T) {
-	tests := []struct {
-		name  string
-		job   *dryRunProbeJob
-		body  string
-		want  bool
-		notes string
-	}{
-		{
-			name:  "advertises true, no body at all",
-			job:   probeAdvertisesTrue,
-			body:  "",
-			want:  true,
-			notes: "the regression: this used to resolve to false and mutate",
-		},
-		{
-			name: "advertises true, empty JSON object",
-			job:  probeAdvertisesTrue,
-			body: `{}`,
-			want: true,
-		},
-		{
-			name:  "advertises true, explicit false",
-			job:   probeAdvertisesTrue,
-			body:  `{"dry_run": false}`,
-			want:  false,
-			notes: "an explicit apply still applies — callers that mean it say so",
-		},
-		{
-			name: "advertises true, explicit true",
-			job:  probeAdvertisesTrue,
-			body: `{"dry_run": true}`,
-			want: true,
-		},
-		{
-			name:  "advertises false, no body at all",
-			job:   probeAdvertisesFalse,
-			body:  "",
-			want:  false,
-			notes: "unchanged by the fix",
-		},
-		{
-			name: "advertises false, explicit true",
-			job:  probeAdvertisesFalse,
-			body: `{"dry_run": true}`,
-			want: true,
-		},
-		{
-			name:  "advertises no dry_run key, no body at all",
-			job:   probeAdvertisesNothing,
-			body:  "",
-			want:  false,
-			notes: "the reader must not invent a default the job never published",
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			server, cleanup := setupTestServer(t)
-			defer cleanup()
-			if server.opRegistry == nil {
-				t.Skip("ops registry not wired in this build")
-			}
-
-			// Each subtest gets a fresh recording window on the shared probe.
-			tc.job.mu.Lock()
-			tc.job.runs = nil
-			tc.job.mu.Unlock()
-
-			w := postMaintenanceJob(t, server, tc.job.ID(), tc.body)
-			if w.Code != http.StatusAccepted {
-				t.Fatalf("status = %d, want 202; body = %s", w.Code, w.Body.String())
-			}
-
-			if got := tc.job.awaitRun(t); got != tc.want {
-				t.Fatalf("job ran with dryRun=%v, want %v (%s)", got, tc.want, tc.notes)
-			}
+// The run route starts the job's native kind. The mode is the request's dry_run
+// in either spelling, or, when it is omitted, the default the job ADVERTISES
+// (the catalogue publishes it, so ignoring it would turn a promised preview into
+// a real mutation). job_id is the route's own, no mode key is left in the
+// params, and every other key reaches the job as it was sent.
+func TestRunMaintenanceJob_StartsTheNativeKind(t *testing.T) {
+	server, cleanup := setupTestServer(t)
+	defer cleanup()
+	const (
+		cleanSer = "books.maintenance.cleanup-series " // advertises dry_run=true
+		relink   = "books.maintenance.relink-report "  // advertises dry_run=false
+		repoint  = "books.maintenance.repoint-version-primary "
+		chapters = "books.maintenance.scan-chapter-groups " // advertises no dry_run
+	)
+	for _, tc := range []struct{ job, body, want string }{
+		{"cleanup-series", ``, cleanSer + `preview {"job_id":"cleanup-series"}`},
+		{"cleanup-series", "\n  ", cleanSer + `preview {"job_id":"cleanup-series"}`},
+		{"cleanup-series", `{}`, cleanSer + `preview {"job_id":"cleanup-series"}`},
+		{"cleanup-series", `{"dry_run":null}`, cleanSer + `preview {"job_id":"cleanup-series"}`},
+		{"cleanup-series", `{"dry_run":true}`, cleanSer + `preview {"job_id":"cleanup-series"}`},
+		{"cleanup-series", `{"dry_run":false}`, cleanSer + `live {"job_id":"cleanup-series"}`},
+		{"cleanup-series", `{"dryRun":false}`, cleanSer + `live {"job_id":"cleanup-series"}`},
+		{"cleanup-series", `{"dryRun":false,"dry_run":false}`, cleanSer + `live {"job_id":"cleanup-series"}`},
+		{"repoint-version-primary", `{"dry_run":false,"apply":false}`, repoint + `preview {"job_id":"repoint-version-primary"}`},
+		{"repoint-version-primary", `{"dry_run":true,"apply":true}`, repoint + `preview {"job_id":"repoint-version-primary"}`},
+		{"repoint-version-primary", `{"dry_run":false,"apply":true}`, repoint + `live {"job_id":"repoint-version-primary"}`},
+		{"repoint-version-primary", `{"apply":true}`, repoint + `preview {"job_id":"repoint-version-primary"}`},
+		{"repoint-version-primary", `{"dry_run":false}`, repoint + `preview {"job_id":"repoint-version-primary"}`},
+		{"repoint-version-primary", ``, repoint + `preview {"job_id":"repoint-version-primary"}`},
+		{"relink-report", ``, relink + `live {"job_id":"relink-report"}`},
+		{"relink-report", `{"dry_run":true}`, relink + `preview {"job_id":"relink-report"}`},
+		{"scan-chapter-groups", ``, chapters + `live {"job_id":"scan-chapter-groups"}`},
+		{"cleanup-series", `{"dry_run":false,"force":true,"job_id":"dedup-books","fetch_op_ids":["op-a","op-b"],"keep_count":3}`,
+			cleanSer + `live {"fetch_op_ids":["op-a","op-b"],"force":true,"job_id":"cleanup-series","keep_count":3}`},
+	} {
+		t.Run(tc.job+" "+tc.body, func(t *testing.T) {
+			client := &taskstarttest.Client{Ref: tasks.RunRef{ID: "run-1"}}
+			server.taskClient = client.Provider()
+			w := postMaintenanceJob(t, server, tc.job, tc.body)
+			require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+			require.Contains(t, w.Body.String(), `"operation_id":"run-1"`)
+			require.Equal(t, []string{tc.want}, client.Lines())
 		})
 	}
 }
 
-// TestRunMaintenanceJob_MalformedBodyIsRejected locks in the behavior the *bool
-// change had to preserve: a body that fails to parse is a 400, not a silent
-// fall-through to the destructive default.
-func TestRunMaintenanceJob_MalformedBodyIsRejected(t *testing.T) {
+// A body the route cannot read as a mode is a 400 that starts nothing: read as
+// "false" it would be a real run of a job somebody asked to preview.
+func TestRunMaintenanceJob_AnUnreadableBodyStartsNothing(t *testing.T) {
 	server, cleanup := setupTestServer(t)
 	defer cleanup()
-
-	probeAdvertisesTrue.mu.Lock()
-	probeAdvertisesTrue.runs = nil
-	probeAdvertisesTrue.mu.Unlock()
-
-	w := postMaintenanceJob(t, server, probeAdvertisesTrue.ID(), `{"dry_run":`)
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want 400; body = %s", w.Code, w.Body.String())
+	client := &taskstarttest.Client{}
+	server.taskClient = client.Provider()
+	for _, body := range []string{
+		`{"dry_run":`, `{"dry_run": true,}`, `{"dry_run": "true"}`, `{"dry_run": 1}`, `{"dryRun": "false"}`,
+		`["dry_run"]`, `"dry_run"`, `{"dry_run": false, "apply": "yes"}`, `{"dry_run": true, "dryRun": false}`,
+	} {
+		w := postMaintenanceJob(t, server, "cleanup-series", body)
+		require.Equal(t, http.StatusBadRequest, w.Code, "%s: %s", body, w.Body.String())
 	}
-
-	// Nothing should have been enqueued. Give a real (if short) window so this
-	// asserts absence rather than merely racing the worker.
-	time.Sleep(500 * time.Millisecond)
-	probeAdvertisesTrue.mu.Lock()
-	n := len(probeAdvertisesTrue.runs)
-	probeAdvertisesTrue.mu.Unlock()
-	if n != 0 {
-		t.Fatalf("job ran %d time(s) despite a 400 response", n)
-	}
+	require.Empty(t, client.Lines())
 }
 
-// TestRunMaintenanceJob_PersistsResolvedDryRun asserts the value is written
-// where a resume can find it. Without this the resume path has no record of the
-// operator's choice and falls back to a guess.
-//
-// It reads the v2 row's params, not a v1 params blob. Retiring the v1 minter
-// removed the operations.SaveParams call this used to check, and that is a
-// STRENGTHENING rather than a loss: the v1 row carried no params field at all,
-// which is the whole reason a side-table blob existed, whereas the v2 row stores
-// params natively and both registry resume paths carry them across verbatim.
-func TestRunMaintenanceJob_PersistsResolvedDryRun(t *testing.T) {
+// A start core refuses is a 409 with its reason.
+func TestRunMaintenanceJob_ARefusedStartIs409(t *testing.T) {
 	server, cleanup := setupTestServer(t)
 	defer cleanup()
-
-	probeAdvertisesTrue.mu.Lock()
-	probeAdvertisesTrue.runs = nil
-	probeAdvertisesTrue.mu.Unlock()
-
-	w := postMaintenanceJob(t, server, probeAdvertisesTrue.ID(), "")
-	if w.Code != http.StatusAccepted {
-		t.Fatalf("status = %d, want 202; body = %s", w.Code, w.Body.String())
-	}
-	var resp struct {
-		Data struct {
-			OperationID string `json:"operation_id"`
-		} `json:"data"`
-		OperationID string `json:"operation_id"`
-	}
-	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("decode response %s: %v", w.Body.String(), err)
-	}
-	opID := resp.Data.OperationID
-	if opID == "" {
-		opID = resp.OperationID
-	}
-	if opID == "" {
-		t.Fatalf("no operation_id in response %s", w.Body.String())
-	}
-
-	row, err := server.Ops().GetOperationV2(opID)
-	if err != nil {
-		t.Fatalf("GetOperationV2(%q): %v", opID, err)
-	}
-	if row == nil {
-		t.Fatalf("the id returned to the caller (%q) resolves to no v2 operation row", opID)
-	}
-	if row.Params == "" {
-		t.Fatal("no params persisted on the operation; a restart would resume on a guess")
-	}
-	var saved maintenanceJobOpParams
-	if err := json.Unmarshal([]byte(row.Params), &saved); err != nil {
-		t.Fatalf("decode v2 params %s: %v", row.Params, err)
-	}
-	if saved.JobID != probeAdvertisesTrue.ID() {
-		t.Errorf("persisted JobID = %q, want %q", saved.JobID, probeAdvertisesTrue.ID())
-	}
-	if !saved.DryRun {
-		t.Error("persisted DryRun = false, want true (the advertised default that was applied)")
-	}
+	server.taskClient = (&taskstarttest.Client{Err: errors.New("the kind is switched off")}).Provider()
+	w := postMaintenanceJob(t, server, "cleanup-series", "")
+	require.Equal(t, http.StatusConflict, w.Code)
+	require.Contains(t, w.Body.String(), "switched off")
 }
