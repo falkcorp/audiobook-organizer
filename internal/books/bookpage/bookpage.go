@@ -1,45 +1,41 @@
-// file: pkg/plugin/sdk/iterate.go
+// file: internal/books/bookpage/bookpage.go
 // guid: a1b2c3d4-e5f6-7890-abcd-ef0123456789
 
-package sdk
+// Package bookpage walks every book in the library page by page.
+package bookpage
 
 import (
 	"context"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/operations/progressbar"
 )
 
-// BookStore is the narrow interface PageBooks needs — a paginated book reader.
+// Store is the paginated reader Each needs.
 //
-// GetAllBooksFullFrom (not GetAllBooksCore): PageBooks's callback hands full
-// database.Book values to arbitrary external plugins (the public SDK
-// contract), so the internal fetch must always return full-fidelity rows —
-// under prod's memdb-backed default, GetAllBooksCore/GetAllBooks would return
-// heavy-field-nil'd (Description/BookSig*/Author/Series) projections here,
-// silently breaking any plugin that reads those fields. GetAllBooksFullFrom
-// bypasses memdb and reads the authoritative Pebble row directly (see
-// server_search.go's backfill loop for the same cursor pattern).
-type BookStore interface {
+// GetAllBooksFullFrom, not GetAllBooksCore: on the memdb-backed store the
+// latter returns rows without their heavy fields (Description, BookSig*,
+// Author, Series), and a visitor that reads one would silently see it empty.
+// GetAllBooksFullFrom reads the authoritative Pebble row.
+type Store interface {
 	GetAllBooksFullFrom(afterID string, limit int) ([]database.Book, error)
 }
 
-// PageBooks calls fn for every book in the library, paging at pageSize.
+const keepaliveEvery = 60 * time.Second
+
+// Each calls fn for every book in the library, paging at pageSize.
 //
-// During each blocking GetAllBooksFullFrom call, a keepalive goroutine fires
-// reporter.UpdateProgress every 60s so the stuck-op watchdog does not cancel
-// the operation while the DB read is in progress (Scenario B: memdb rebuild or
-// raidz2 full scan taking longer than ProgressTimeout).
-//
-// With the in-memory atomic clock fix in place, those UpdateProgress stamps
-// are lock-free and instant even under PebbleDB compaction.
+// While a page is being read, sink gets a keepalive every keepaliveEvery, so
+// the run is not taken for stuck when the read is slow (a memdb rebuild, a cold
+// disk). It stops with the read: fn reports its own progress.
 //
 // pageSize of 0 defaults to 500. fn returning a non-nil error stops iteration
 // and that error is returned; context cancellation is also checked between pages.
-func PageBooks(
+func Each(
 	ctx context.Context,
-	store BookStore,
-	reporter Reporter,
+	store Store,
+	sink progressbar.Sink,
 	pageSize int,
 	fn func(database.Book) error,
 ) error {
@@ -57,7 +53,7 @@ func PageBooks(
 		// we never over-stamp progress while fn is doing real work.
 		stop := make(chan struct{})
 		go func() {
-			ticker := time.NewTicker(60 * time.Second)
+			ticker := time.NewTicker(keepaliveEvery)
 			defer ticker.Stop()
 			for {
 				select {
@@ -66,7 +62,7 @@ func PageBooks(
 				case <-ctx.Done():
 					return
 				case <-ticker.C:
-					_ = reporter.UpdateProgress(0, 0, "")
+					_ = sink.UpdateProgress(0, 0, "")
 				}
 			}
 		}()

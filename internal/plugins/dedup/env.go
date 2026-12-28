@@ -12,6 +12,7 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
+	"github.com/falkcorp/audiobook-organizer/internal/operations/progressbar"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
@@ -48,7 +49,7 @@ type kindEnv struct {
 	// native shell, whose Task returns the result instead.
 	SetResult func(v any) error
 	// Reporter is the sdk.Reporter the shared helpers that take one
-	// (sdk.NewProgress) are handed: HEAD's own Reporter, or a sink over Progress
+	// (progressbar.New) are handed: HEAD's own Reporter, or a sink over Progress
 	// for a native run.
 	Reporter sdk.Reporter
 	// Checkpoint saves state for the run's resume (rc.Checkpoint). Nil in a HEAD
@@ -146,7 +147,7 @@ func nativeEnv(rc *tasks.RC) kindEnv {
 			}
 			rc.Progress().Update(int64(current), t, msg)
 			// A report at current == total is the kind's closing line
-			// (sdk.Progress.Done, or "Complete — …"). Make it the run's
+			// (progressbar.Bar.Done, or "Complete — …"). Make it the run's
 			// summary, so the runner's generic counts don't replace the
 			// batch id, dry-run note or target model it carries.
 			if total > 0 && current == total && msg != "" {
@@ -174,7 +175,7 @@ func nativeEnv(rc *tasks.RC) kindEnv {
 }
 
 // reporterSink is the sdk.Reporter a native shell hands the shared helpers
-// that take one (sdk.NewProgress). Every method is backed by the run's own
+// that take one (progressbar.New). Every method is backed by the run's own
 // hooks or, where the run has none, is a plain no-op or a refusal, so a helper
 // that reaches a method the sink does not carry fails loudly instead of
 // dereferencing a nil embedded Reporter. It implements
@@ -242,9 +243,9 @@ func (s reporterSink) TouchLiveness() {
 	}
 }
 
-// newProgress is sdk.NewProgress over the env's reporter.
-func newProgress(env kindEnv, n int) *sdk.Progress {
-	return sdk.NewProgress(env.Reporter, n)
+// newProgress is progressbar.New over the env's reporter.
+func newProgress(env kindEnv, n int) *progressbar.Bar {
+	return progressbar.New(env.Reporter, n)
 }
 
 // errNeed refuses a run whose owner left a dependency unset, before the core

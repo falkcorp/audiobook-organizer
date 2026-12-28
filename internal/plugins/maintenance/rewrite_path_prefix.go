@@ -99,10 +99,10 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance/resources"
+	"github.com/falkcorp/audiobook-organizer/internal/operations/progressbar"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/runcap"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -708,7 +708,7 @@ func rewritePathPrefixPlanCore(ctx context.Context, params rewritePathPrefixPara
 	// Label closure reads are atomics, because run_items.go invokes Label INSIDE
 	// each worker goroutine.
 	var refusedCount, okCount atomic.Int64
-	prog := sdk.NewProgress(env.Reporter, len(plans))
+	prog := progressbar.New(env.Reporter, len(plans))
 	prog.Start(fmt.Sprintf("Checking %d book(s) under %s…", len(plans), params.OldPrefix))
 
 	err = env.Items(ctx, rewritePathPrefixParallelism(), len(plans), t6g7ItemsOptions{

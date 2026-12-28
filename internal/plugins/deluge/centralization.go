@@ -369,7 +369,7 @@ func centralizeCore(ctx context.Context, env centralizeEnv) (centralizeResult, e
 
 	runErr := env.Items(ctx, centralizeParallelism(), len(groups), kindItemsOptions{
 		Collect: true,
-		// sdk.Progress reserves a start and a done step around the N units
+		// progressbar.Bar reserves a start and a done step around the N units
 		// (total = N+2), so the pool reports against the same denominator
 		// and the bar never changes units between Start, the pool and Done.
 		ProgressTotal: len(groups) + 2,

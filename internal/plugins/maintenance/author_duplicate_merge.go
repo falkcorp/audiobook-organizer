@@ -13,9 +13,9 @@ import (
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/operations/progressbar"
 	"github.com/falkcorp/audiobook-organizer/internal/util"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -208,7 +208,7 @@ func authorDuplicateMergeCore(ctx context.Context, names []string, env authorDup
 				"(this op only merges names it is explicitly given)", dryRun, len(names))
 		log.Info("author-duplicate-merge: no usable names supplied, nothing to do",
 			"dry_run", dryRun, "names_listed", len(names), "name_outcomes", nameOutcomes)
-		prog := sdk.NewProgress(t6g1ProgressSink{fn: env.Progress}, 0)
+		prog := progressbar.New(t6g1ProgressSink{fn: env.Progress}, 0)
 		prog.Start(summary)
 		prog.Done(summary)
 		env.summary("no usable author names supplied")
@@ -285,7 +285,7 @@ func authorDuplicateMergeCore(ctx context.Context, names []string, env authorDup
 	booksRelinked := 0
 	ledgerRows := 0
 
-	prog := sdk.NewProgress(t6g1ProgressSink{fn: env.Progress}, len(wantedOrder))
+	prog := progressbar.New(t6g1ProgressSink{fn: env.Progress}, len(wantedOrder))
 	prog.Start(fmt.Sprintf("Merging %d operator-listed author group(s) (dry_run=%v)", len(wantedOrder), dryRun))
 
 	// Deliberately SEQUENTIAL, against the repo's default preference for a worker

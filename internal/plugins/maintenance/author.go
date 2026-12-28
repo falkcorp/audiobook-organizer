@@ -20,8 +20,8 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
+	"github.com/falkcorp/audiobook-organizer/internal/operations/progressbar"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -397,7 +397,7 @@ func authorSplitScanCore(ctx context.Context, env authorSplitEnv) (retErr error)
 
 	// Classification: pure name splitting, no store call, so it stays one loop.
 	total := len(authors)
-	prog := sdk.NewProgress(t6g1ProgressSink{fn: env.Progress}, total)
+	prog := progressbar.New(t6g1ProgressSink{fn: env.Progress}, total)
 	prog.Start(fmt.Sprintf("Scanning %d authors for composite names...", total))
 	var composites []authorSplitComposite
 	for i, author := range authors {
@@ -611,7 +611,7 @@ func authorSplitScanCore(ctx context.Context, env authorSplitEnv) (retErr error)
 // the list is what an operator reviews before passing dry_run=false. It loops
 // over the composites alone (a short list next to the library) and costs two
 // indexed reads each, so it stays sequential.
-func previewAuthorSplit(ctx context.Context, store authorSplitStore, env t6g1Env, prog *sdk.Progress, composites []authorSplitComposite) error {
+func previewAuthorSplit(ctx context.Context, store authorSplitStore, env t6g1Env, prog *progressbar.Bar, composites []authorSplitComposite) error {
 	errCount := 0
 	wouldSplit, wouldCreate, wouldRelink := 0, 0, 0
 	for _, c := range composites {
@@ -855,7 +855,7 @@ func resolveProductionAuthorsCore(ctx context.Context, env resolveProductionEnv)
 	env.Log(slog.LevelInfo, fmt.Sprintf("Found %d production company authors", len(prodAuthors)))
 	total := len(prodAuthors)
 	lookupFailed := 0
-	prog := sdk.NewProgress(t6g1ProgressSink{fn: env.Progress}, total)
+	prog := progressbar.New(t6g1ProgressSink{fn: env.Progress}, total)
 	prog.Start(fmt.Sprintf("Listing books for %d production companies", total))
 
 	// The work list, built sequentially: production companies are few and each

@@ -9,7 +9,7 @@
 // zero times, leaving the operation log silent for however long the
 // CPU-heavy scoring pass took (observed: 25+ minutes on a ~29K-book
 // library, 100% CPU, zero log output). These tests confirm both phases now
-// report progress through their own sdk.Progress tracker, and that the
+// report progress through their own progressbar.Bar tracker, and that the
 // progress messages carry a rate/ETA suffix.
 
 package dedup
@@ -154,7 +154,7 @@ func TestRunFullScan_ReportsBothPhasesDistinctly(t *testing.T) {
 // TestRunFullScan_EmptyLibraryStillReportsBothTrackers verifies that even
 // with zero books (FullScan's progress callback never fires because
 // total<=0 guards it), runFullScan still creates both the "scan" and
-// "score" fallback trackers so the op doesn't panic on a nil *sdk.Progress
+// "score" fallback trackers so the op doesn't panic on a nil *progressbar.Bar
 // and still emits a completion message.
 func TestRunFullScan_EmptyLibraryStillReportsBothTrackers(t *testing.T) {
 	es := newTestEmbeddingStorePurge(t)

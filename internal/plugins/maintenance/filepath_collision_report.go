@@ -15,8 +15,8 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
+	"github.com/falkcorp/audiobook-organizer/internal/operations/progressbar"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -257,7 +257,7 @@ func t6g4BuildFilePathCollisionReport(ctx context.Context, store filePathCollisi
 	var emptyPath atomic.Int64
 
 	if len(items) > 0 {
-		prog := sdk.NewProgress(reporter, len(items))
+		prog := progressbar.New(reporter, len(items))
 		prog.Start(fmt.Sprintf("Scanning %d book(s) across %d shard(s) for FilePath collisions…", len(books), len(items)))
 
 		err = base.Each(ctx, len(items), t6g4EachOpts{
@@ -326,7 +326,7 @@ func t6g4BuildFilePathCollisionReport(ctx context.Context, store filePathCollisi
 	}
 
 	if len(items) > 0 {
-		sdk.NewProgress(reporter, len(items)).Done("REPORT ONLY (nothing modified) — " + report.summary())
+		progressbar.New(reporter, len(items)).Done("REPORT ONLY (nothing modified) — " + report.summary())
 	} else {
 		_ = reporter.UpdateProgress(0, 0, "REPORT ONLY (nothing modified) — "+report.summary())
 	}

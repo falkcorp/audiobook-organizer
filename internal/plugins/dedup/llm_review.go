@@ -11,8 +11,8 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
+	"github.com/falkcorp/audiobook-organizer/internal/operations/progressbar"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // llmReviewKind is rule R3's native kind for dedup.llm-review. HEAD's FormerIDs
@@ -57,7 +57,7 @@ func llmReviewCore(ctx context.Context, env llmReviewEnv) (llmReviewResult, erro
 
 	// H9 (2026-07 error-correction sweep): the total pair count isn't known
 	// until RunLLMReviewWithHooks lists ambiguous candidates internally, so the
-	// sdk.Progress bar is constructed lazily on the first callback instead
+	// progress bar is constructed lazily on the first callback instead
 	// of up front with a placeholder n=0 (which made StepN a no-op). Without
 	// this, the op reported nothing between "starting" and "job submitted" --
 	// indistinguishable from a hang.
@@ -67,7 +67,7 @@ func llmReviewCore(ctx context.Context, env llmReviewEnv) (llmReviewResult, erro
 	// Heartbeat, which stamps the liveness clock and never touches the bar: the
 	// watchdog budget is the 5-minute default, not the retired 2h one, and a
 	// (0, 0) phase frame through onProgress would pin the bar at n=0.
-	var prog *sdk.Progress
+	var prog *progressbar.Bar
 	hooks := dedupengine.LLMReviewHooks{
 		Progress: func(current, total int, message string) {
 			if prog == nil {

@@ -280,7 +280,7 @@ func TestRunCentralization_RunsItemsConcurrently(t *testing.T) {
 		}
 	}
 	// One progress unit from Start to Done: the pool's groups (here a book
-	// each) plus sdk.Progress's start and done steps, never files for some
+	// each) plus progressbar.Bar's start and done steps, never files for some
 	// frames and groups for others. The only other denominator is the
 	// "loading" frame sent before the count is known.
 	for total := range rep.totals {

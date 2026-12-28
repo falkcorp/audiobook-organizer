@@ -15,8 +15,8 @@ import (
 	"github.com/oklog/ulid/v2"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/operations/progressbar"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -453,7 +453,7 @@ func purgeEmptyAuthorsCore(ctx context.Context, params purgeEmptyAuthorsParams, 
 		authorNames[a.ID] = a.Name
 	}
 	env.Progress(2, 3, fmt.Sprintf("Deleting %d empty authors…", len(eligible)))
-	prog := sdk.NewProgress(t6g1ProgressSink{fn: env.Progress}, len(eligible))
+	prog := progressbar.New(t6g1ProgressSink{fn: env.Progress}, len(eligible))
 	prog.Start(fmt.Sprintf("Deleting %d empty authors…", len(eligible)))
 	for i, id := range eligible {
 		if err := ctx.Err(); err != nil {

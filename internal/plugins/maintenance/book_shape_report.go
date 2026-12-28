@@ -1134,7 +1134,7 @@ func writeBookShapeReport(path string, findings []bookShapeFinding) error {
 	return library.WriteReportFile(path, []byte(b.String()), library.FileMode)
 }
 
-// t6g2StageProgress is sdk.Progress over an env: the same frames (Start at
+// t6g2StageProgress is progressbar.Bar over an env: the same frames (Start at
 // (0, n+2), Done at (n+2, n+2)) and "(pct%)" suffix, so HEAD's reports read as
 // before.
 type t6g2StageProgress struct {

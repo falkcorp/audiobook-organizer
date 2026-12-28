@@ -15,8 +15,8 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/childop"
+	"github.com/falkcorp/audiobook-organizer/internal/operations/progressbar"
 	"github.com/falkcorp/audiobook-organizer/internal/serverdecode"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // optimizeHelp is the def's Description, which the native kind carries as its Help.
@@ -35,7 +35,7 @@ const optimizeProgressTimeout = tempFileCleanupProgressTimeout + 5*time.Minute
 // child running longer than the 5-minute default ProgressTimeout (a fingerprint
 // rescan or acoustid.scan routinely does) got the SWEEP reaped while the child
 // was healthy -- the same bug class as dedup.drain-stale (#3600).
-func relayChildProgress(prog *sdk.Progress, i, total int, name string) func(childop.Observation) {
+func relayChildProgress(prog *progressbar.Bar, i, total int, name string) func(childop.Observation) {
 	head := fmt.Sprintf("Running child op %d/%d: %s", i+1, total, name)
 	return func(o childop.Observation) {
 		switch o.Event {
