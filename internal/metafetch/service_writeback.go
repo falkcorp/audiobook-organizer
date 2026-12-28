@@ -4,6 +4,7 @@
 package metafetch
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -329,6 +330,18 @@ func withGuessedTags(path string, tagMap, filtered map[string]any) map[string]an
 		}
 	}
 	return filtered
+}
+
+// lacksTitleTag reports whether the file is known to hold no title tag. A file
+// TagLib cannot open counts as having one, so its title is left alone.
+func lacksTitleTag(path string) bool {
+	raw, err := metadata.ReadRawTags(path)
+	if err != nil {
+		writeBackLog.Warn("write-back: cannot check whether %s holds a title: %s",
+			logger.SanitizeLogValue(path), logger.SanitizeLogValue(err.Error()))
+		return false
+	}
+	return !holdsAny(raw, guessableTags["title"])
 }
 
 // holdsAny reports whether raw has a value for one of props.
@@ -1079,6 +1092,7 @@ func (mfs *Service) writeBackForBookTallied(ctx context.Context, id string, segm
 	// number, so the tags are read here, once, and kept for the writes below.
 	type fileTags struct {
 		track fileTrack
+		title string // the record's title, "" when it says nothing about the file
 		cur   metadata.Metadata
 		err   error
 	}
@@ -1102,8 +1116,12 @@ func (mfs *Service) writeBackForBookTallied(ctx context.Context, id string, segm
 			trackNumberLog.Warn("book %s (%s) is missing parts: its %d files keep their own track numbers",
 				book.ID, logger.SanitizeLogValue(book.Title), totalTracks)
 		}
+		replaceable := replaceableSegmentTitles(activeFiles, originalBook.Title)
 		for i := range activeFiles {
 			read[i].track = tracks[i]
+			if !replaceable[i] {
+				read[i].title = strings.TrimSpace(activeFiles[i].Title)
+			}
 			tagsOf[activeFiles[i].ID] = &read[i]
 		}
 	}
@@ -1163,6 +1181,11 @@ func (mfs *Service) writeBackForBookTallied(ctx context.Context, id string, segm
 			segTitle := generated
 			if curErr == nil {
 				segTitle = chapterTitleFor(cur.Title, generated, bookTitle)
+				if segTitle == "" && lacksTitleTag(bf.FilePath) {
+					// cur.Title came from the file name or the album, so there
+					// is no title to keep.
+					segTitle = cmp.Or(own.title, generated)
+				}
 			}
 
 			tagMap := mfs.BuildFullTagMap(book, bookTitle, segTitle, artistStr, narratorStr, year, own.track.tag)
