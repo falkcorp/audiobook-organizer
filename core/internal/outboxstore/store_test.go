@@ -445,7 +445,7 @@ func TestDead_StoreListCountDelete(t *testing.T) {
 	if _, ok, err := s.LoadDead(ctx, del, consumer, topic, 5); err != nil || !ok {
 		t.Fatalf("LoadDead of the letter to delete: %v %v", ok, err)
 	}
-	if found, err := s.StageDeleteDead(ctx, del, consumer, topic, 5); err != nil || !found {
+	if found, _, err := s.StageDeleteDead(ctx, del, consumer, topic, 5, false); err != nil || !found {
 		t.Fatalf("StageDeleteDead = %v, %v", found, err)
 	}
 	must(t, del.Commit(ctx, storage.Sync))

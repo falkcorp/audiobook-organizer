@@ -189,7 +189,9 @@ func newAPI(base string, op Operator, cat events.Catalog, rec audit.Logger, opts
 
 // OutboxDeadLetter is one dead-lettered message. Error is the token that says
 // why it died (permanent, schema, mode_unset, panic, timeout, error), never an
-// error text. The message's payload and key are not part of it.
+// error text; it is "unreadable", with only the consumer, topic and seq to go by,
+// for a letter whose stored row does not decode (it can be discarded, not
+// retried). The message's payload and key are not part of it.
 type OutboxDeadLetter struct {
 	Consumer       string    `json:"consumer"`
 	Topic          string    `json:"topic"`
@@ -653,6 +655,8 @@ func mapError(err error, gone *httpapi.Error) error {
 	switch {
 	case errors.Is(err, outbox.ErrDeadNotFound), errors.Is(err, outbox.ErrUnknownConsumer):
 		return gone
+	case errors.Is(err, outbox.ErrDeadUnreadable):
+		return httpapi.Conflict("conflict", "the stored dead letter cannot be read, so it cannot be retried; discard it")
 	case errors.Is(err, outbox.ErrDeadConflict):
 		return httpapi.Conflict("conflict", "the dead letter changed under the operation; list it again")
 	case errors.Is(err, outbox.ErrUnknownTopic), errors.Is(err, outbox.ErrNotDurable), errors.Is(err, outbox.ErrBadPartitions),

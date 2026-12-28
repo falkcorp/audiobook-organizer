@@ -456,13 +456,16 @@ func (r *relay) maintain(ctx context.Context) {
 }
 
 // RefreshStatus recomputes the status the gauges and core.outbox report. The
-// relay calls it every 15 seconds; operator actions call it after they change
-// anything. It is also the audit of the dead-letter counters: it checks them
-// against the letters once per call, repairs a counter that is wrong (loudly),
+// relay calls it every 15 seconds. It is also the audit of the dead-letter
+// counters: it checks them against the letters once per call, repairs a counter that is wrong (loudly),
 // and builds the status from the counts it just published, so the gauges and
 // the health component never carry two different readings of one refresh.
-func (o *Outbox) RefreshStatus(ctx context.Context) {
-	dead, err := o.syncDead(ctx, true)
+func (o *Outbox) RefreshStatus(ctx context.Context) { o.refreshStatus(ctx, true) }
+
+// refreshStatus is RefreshStatus; without audit it takes the counters as they
+// are (one that does not decode is still repaired).
+func (o *Outbox) refreshStatus(ctx context.Context, audit bool) {
+	dead, err := o.syncDead(ctx, audit)
 	if err == nil {
 		var st Status
 		if st, err = o.status(ctx, dead); err == nil {

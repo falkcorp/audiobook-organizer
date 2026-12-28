@@ -6,6 +6,8 @@ package outbox_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -365,24 +367,75 @@ func TestOutbox_DeadTopicRefusals(t *testing.T) {
 	}
 }
 
-// DeadTopic and the operations report a store problem as one: a key (sorting before the letter) inside the
-// consumer's own dead/ range that is not a dead-letter key stops the read, and
-// the caller is told so rather than that the letter is not there.
-func TestOutbox_DeadTopicReportsAStoreProblem(t *testing.T) {
+// A damaged row among the dead letters hides nothing and blocks nothing: a key
+// that is no letter's is skipped, a letter that does not decode is listed as
+// unreadable between its neighbours (page by page too), cannot be retried, and
+// can be discarded, after which the count is right again.
+func TestOutbox_DamagedDeadLettersCanBeListedAndDiscarded(t *testing.T) {
 	ctx := context.Background()
 	r := newRig(t, rigOpts{noExec: true, register: consumeInto(&recorder{}, consumerN)})
-	seedDead(t, r, consumerN, 9, true)
-	stray := append(outboxstore.DeadPrefix(consumerN), "a-stray"...)
-	r.putRaw(stray, []byte("not a dead letter"))
-	if topic, err := r.ob.DeadTopic(ctx, consumerN, 9); err == nil || errors.Is(err, outbox.ErrDeadNotFound) || topic != "" {
-		t.Fatalf("DeadTopic with a stray key = %q, %v; want the store's error, not ErrDeadNotFound", topic, err)
+	for seq := uint64(7); seq <= 9; seq++ {
+		plantLetter(t, r, seq, 1)
 	}
-	for _, op := range []func() (string, error){
-		func() (string, error) { return r.ob.RetryDead(ctx, consumerN, 9) },
-		func() (string, error) { return r.ob.DiscardDead(ctx, consumerN, 9) },
-	} {
-		if topic, err := op(); err == nil || errors.Is(err, outbox.ErrDeadNotFound) || topic != "" {
-			t.Fatalf("an operation with a stray key = %q, %v; want the store's error", topic, err)
+	r.putRaw(append(outboxstore.DeadPrefix(consumerN), "a-stray"...), []byte("not a dead letter"))
+	r.ob.RefreshStatus(ctx) // counts all three under their partition
+	r.putRaw(outboxstore.DeadKey(consumerN, noticeName, 8), []byte(`j{"v":1,"id":`))
+
+	var got []string
+	for after := ""; ; {
+		page, next, err := r.ob.ListDead(ctx, after, 1)
+		must(t, err)
+		for _, d := range page {
+			got = append(got, fmt.Sprintf("%s/%d/%s", d.Topic, d.Seq, d.Token))
 		}
+		if next == "" {
+			break
+		}
+		after = next
+	}
+	want := []string{noticeName + "/7/error", noticeName + "/8/" + outbox.TokenUnreadable, noticeName + "/9/error"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("ListDead = %v, want %v", got, want)
+	}
+
+	if topic, err := r.ob.RetryDead(ctx, consumerN, 8); !errors.Is(err, outbox.ErrDeadUnreadable) || topic != "" {
+		t.Fatalf("RetryDead of an unreadable letter = %q, %v, want ErrDeadUnreadable", topic, err)
+	}
+	if topic, err := r.ob.DiscardDead(ctx, consumerN, 8); err != nil || topic != noticeName {
+		t.Fatalf("DiscardDead of an unreadable letter = %q, %v", topic, err)
+	}
+	if n := counterSum(t, r); n != 2 {
+		t.Fatalf("the counters say %d letters after the discard, want 2", n)
+	}
+	if topic, err := r.ob.RetryDead(ctx, consumerN, 9); err != nil || topic != noticeName {
+		t.Fatalf("RetryDead beside a stray key = %q, %v", topic, err)
+	}
+	if n := counterSum(t, r); n != 1 {
+		t.Fatalf("the counters say %d letters after the retry, want 1", n)
+	}
+}
+
+// Working through many dead letters does not count the ones that are left each
+// time: what the counting reads per operation does not grow with the letters
+// stored.
+func TestOutbox_DeadOperationsDoNotCountEveryLetter(t *testing.T) {
+	const letters, ops = 300, 10
+	ctx := context.Background()
+	r := newRig(t, rigOpts{noExec: true, register: consumeInto(&recorder{}, consumerN)})
+	for seq := uint64(1); seq <= letters; seq++ {
+		plantLetter(t, r, seq, int(seq%4))
+	}
+	r.ob.RefreshStatus(ctx)
+	before := r.ob.KeysScanned()
+	for seq := uint64(1); seq <= ops; seq++ {
+		if _, err := r.ob.DiscardDead(ctx, consumerN, seq); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if read := r.ob.KeysScanned() - before; read >= letters {
+		t.Fatalf("%d discards read %d keys to count over %d letters, want a few counter rows each", ops, read, letters)
+	}
+	if n := counterSum(t, r); n != letters-ops {
+		t.Fatalf("the counters say %d letters, want %d", n, letters-ops)
 	}
 }

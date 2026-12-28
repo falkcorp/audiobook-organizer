@@ -37,7 +37,7 @@ func deleteDead(t testing.TB, s *outboxstore.Store, consumer string, seq uint64)
 	ctx := context.Background()
 	b := s.OpenBatch()
 	defer b.Close()
-	found, err := s.StageDeleteDead(ctx, b, consumer, topic, seq)
+	found, _, err := s.StageDeleteDead(ctx, b, consumer, topic, seq, false)
 	must(t, err)
 	must(t, b.Commit(ctx, storage.Sync))
 	return found
