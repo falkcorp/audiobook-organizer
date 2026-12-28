@@ -120,36 +120,6 @@ func TestReconcileV2RowAsOperation_PreservesTheResponseShape(t *testing.T) {
 	}
 }
 
-// This test used to be _ResolvesFromEitherKeyspace and asserted that a v1-keyed
-// id still resolved through the GetOperationByID fallback. That fallback was
-// removed on 2026-09-07 with the rest of the v1 reads, so the assertion is
-// inverted rather than deleted: an id minted before the v1 minter was retired on
-// 2026-08-23 now resolves to nil, and that is the accepted, authorized cost of
-// dropping v1 history. Keeping the case (rather than dropping it) is what makes
-// a silent re-introduction of the fallback fail here.
-func TestReconcileOperationView_ResolvesV2AndNoLongerV1(t *testing.T) {
-	store := &reconcileIndexStore{
-		v2ByID: map[string]*database.OperationV2Row{
-			"v2": {ID: "v2", DefID: reconcileScanDefIDV2, Status: "queued"},
-		},
-		v1ByID: map[string]*database.Operation{
-			"v1": {ID: "v1", Type: reconcileScanLegacyType, Status: "completed"},
-		},
-	}
-	if op := reconcileOperationView(store, "v2", reconcileScanLegacyType); op == nil || op.ID != "v2" {
-		t.Errorf("a v2-keyed run must resolve, got %+v", op)
-	}
-	if op := reconcileOperationView(store, "v1", reconcileScanLegacyType); op != nil {
-		t.Errorf("a v1-keyed run must no longer resolve, got %+v", op)
-	}
-	if store.v1Calls != 0 {
-		t.Errorf("the v1 keyspace must not be consulted at all, got %d calls", store.v1Calls)
-	}
-	if op := reconcileOperationView(store, "nope", reconcileScanLegacyType); op != nil {
-		t.Errorf("an unknown id must resolve to nil, got %+v", op)
-	}
-}
-
 // THE TRUNCATION TRAP. ListOperationsV2Since sorts StartedAt DESC NULLS LAST and
 // truncates before this code filters by DefID, so a QUEUED scan (StartedAt nil)
 // sorts last and is dropped first. Passing the caller's limit through would mean

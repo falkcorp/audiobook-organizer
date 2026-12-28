@@ -32,7 +32,7 @@ import (
 //   - `{}` (preview, the default; owner rule 2026-09-25): the read-only verify;
 //     reports how many journal rows have no entry, writes nothing.
 //   - `{"ensure": true}`: EnsureOpChangeByBookIndex, the boot path. Boot
-//     enqueues it on EVERY start (Server.startBackfills, bootOps; 04-P7
+//     starts it EVERY time (server bootOps; 04-P7
 //     replaced the opchange-index-backfill goroutine): the resumable backfill,
 //     then the resumable verify, then a rebuild if the verify is not clean. The
 //     index is trusted only at the end of a clean verify pass that reached the

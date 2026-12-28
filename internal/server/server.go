@@ -1344,10 +1344,8 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 	server.fileIOPool = NewFileIOPool(4)
 	server.fileIOPool.SetStore(store)
 
-	// ScanEnqueuer stays inline: OrganizeService lives in this package and
-	// ScanEnqueuer captures server.opRegistry.
 	server.organizeService.ScanEnqueuer = func(ctx context.Context) error {
-		_, err := server.opRegistry.EnqueueOp(ctx, "library.scan", nil)
+		_, err := server.starter().Start(ctx, taskstart.Request{Kind: "books.library.scan"})
 		return err
 	}
 

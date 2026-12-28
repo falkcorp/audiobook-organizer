@@ -8,7 +8,6 @@
 package handlers
 
 import (
-	"context"
 	"errors"
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
@@ -17,15 +16,8 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/gin-gonic/gin"
 )
-
-// SplitBookOpEnqueuer is the op registry as the filesystem and import handlers
-// use it.
-type SplitBookOpEnqueuer interface {
-	EnqueueOp(ctx context.Context, defID string, params any, opts ...opsregistry.EnqueueOption) (string, error)
-}
 
 // SplitBookCandidateStore is the narrow interface for reading and managing
 // persisted split-book candidate clusters.

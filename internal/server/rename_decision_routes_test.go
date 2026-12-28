@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -21,11 +20,12 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart/taskstarttest"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/scanlock"
 	metadatahandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/metadata"
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 // asCaller runs one batch-apply-candidates request as a caller holding exactly
@@ -103,10 +103,8 @@ func TestBatchApplyCandidates_QueuedBookCarriesTheDecidedRename(t *testing.T) {
 
 			store := newOpsFake(t)
 			store.EXPECT().CountUsers().Return(2, nil)
-			reg := opsregistry.New(store, slog.New(slog.DiscardHandler), 1, nil)
-			s := &Server{store: store, opRegistry: reg}
-			serveResults(s, &resultLog{})
-			require.NoError(t, s.RegisterApplyWhenScannedOp(reg))
+			client := &taskstarttest.Client{Ref: tasks.RunRef{ID: "run-1"}}
+			s := &Server{store: store, taskClient: func() tasks.Client { return resultRunClient{Client: client, rec: &resultLog{}} }}
 			scan, err := scanlock.Books.LockSet(context.Background(), []string{"b1"})
 			require.NoError(t, err)
 			defer scan.Release()
@@ -128,16 +126,16 @@ func TestBatchApplyCandidates_QueuedBookCarriesTheDecidedRename(t *testing.T) {
 			}
 			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 			require.Len(t, resp.Data.QueuedOperationIDs, 1, w.Body.String())
-			row, err := store.GetOperationV2(resp.Data.QueuedOperationIDs[0])
-			require.NoError(t, err)
-			require.NotNil(t, row)
+			starts := client.Starts()
+			require.Len(t, starts, 1)
+			require.Equal(t, tasks.Kind("books.metadata.apply-when-scanned"), starts[0].Kind)
 			var params struct {
 				Kind   string `json:"kind"`
 				Rename *bool  `json:"rename"`
 			}
-			require.NoError(t, json.Unmarshal([]byte(row.Params), &params))
+			require.NoError(t, json.Unmarshal(starts[0].Req.Params, &params))
 			assert.Equal(t, "op-result-candidate", params.Kind)
-			require.NotNil(t, params.Rename, "the queued apply must carry the decision: %s", row.Params)
+			require.NotNil(t, params.Rename, "the queued apply must carry the decision: %s", starts[0].Req.Params)
 			assert.Equal(t, tc.wantRename, *params.Rename)
 		})
 	}
@@ -311,12 +309,12 @@ func TestStampedQueuedApplyStart_RunDoesNotRenameForACallerWhoMayNot(t *testing.
 		} {
 			t.Run(kind+"/"+tc.name, func(t *testing.T) {
 				stamped := fmt.Appendf(nil, `{"kind":%q,"book_id":"b1","operation_id":"op1","rename":%t}`, kind, tc.mayOrganize)
-				var params applyWhenScannedParams
+				var params metadatahandler.QueuedApply
 				require.NoError(t, json.Unmarshal(stamped, &params))
-				require.NotNil(t, params.QueuedApply.Rename, "the run carries the caller's decision")
+				require.NotNil(t, params.Rename, "the run carries the caller's decision")
 
 				// the context the queued run applies with
-				ctx := metadatahandler.QueuedRenameContext(context.Background(), params.QueuedApply)
+				ctx := metadatahandler.QueuedRenameContext(context.Background(), params)
 				assert.Equal(t, tc.wantRename, metafetch.RenameFor(ctx))
 
 				// and the file work it hands to the pool records the same decision

@@ -5,8 +5,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
-	"log/slog"
 	"os/exec"
 	"path/filepath"
 	"testing"
@@ -16,16 +14,13 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	dbmocks "github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart/taskstarttest"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/scanlock"
 	audiobookshandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/audiobooks"
-	metadatahandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/tooltest"
 	"github.com/falkcorp/mediacore/tasks"
 )
@@ -33,8 +28,7 @@ import (
 type editServer struct {
 	*Server
 	store *database.PebbleStore
-	ops   *dbmocks.MockStore // the registry's
-	dir   string             // the folder of the book, inside the library
+	dir   string // the folder of the book, inside the library
 }
 
 func newEditServer(t *testing.T) editServer {
@@ -49,12 +43,8 @@ func newEditServer(t *testing.T) editServer {
 	t.Cleanup(func() { _ = store.Close() })
 	pool := NewFileIOPool(1)
 	t.Cleanup(pool.Stop)
-	ops := newOpsFake(t)
-	reg := opsregistry.New(ops, slog.New(slog.DiscardHandler), 1, nil)
-	s := &Server{store: store, metadataFetchService: metafetch.NewService(store), fileIOPool: pool, opRegistry: reg}
-	require.NoError(t, reg.RegisterOp(s.batchSaveDef()))
-	require.NoError(t, s.RegisterApplyWhenScannedOp(reg))
-	return editServer{Server: s, store: store, ops: ops, dir: dir}
+	s := &Server{store: store, metadataFetchService: metafetch.NewService(store), fileIOPool: pool}
+	return editServer{Server: s, store: store, dir: dir}
 }
 
 func (e editServer) book(t *testing.T, path string, files ...string) *database.Book {
@@ -65,16 +55,6 @@ func (e editServer) book(t *testing.T, path string, files ...string) *database.B
 		require.NoError(t, e.store.CreateBookFile(&database.BookFile{BookID: b.ID, FilePath: f, TrackNumber: i + 1}))
 	}
 	return b
-}
-
-// queued returns the one op waiting in the registry, with its params.
-func (e editServer) queued(t *testing.T, id string, params any) string {
-	t.Helper()
-	row, err := e.ops.GetOperationV2(id)
-	require.NoError(t, err)
-	require.NotNil(t, row)
-	require.NoError(t, json.Unmarshal([]byte(row.Params), params))
-	return row.DefID
 }
 
 // Issue 5592 through the server's own write: every file of a multi-file book
@@ -134,16 +114,10 @@ func TestWriteEditToFiles_QueuesBehindTheScan(t *testing.T) {
 	require.NoError(t, err)
 	defer hold.Release()
 
+	client := &taskstarttest.Client{Ref: tasks.RunRef{ID: "run-1"}}
+	e.taskClient = client.Provider()
 	require.ErrorIs(t, e.writeEditToFiles(t.Context(), b.ID), audiobookshandler.ErrWriteBackPending)
-	rows, err := e.ops.ListQueuedOperationsV2()
-	require.NoError(t, err)
-	require.Len(t, rows, 1)
-	var p applyWhenScannedParams
-	require.Equal(t, applyWhenScannedOpID, e.queued(t, rows[0].ID, &p))
-	require.Equal(t, metadatahandler.QueuedWriteBack, p.Kind)
-	require.Equal(t, b.ID, p.BookID)
-	require.NotNil(t, p.Rename)
-	require.False(t, *p.Rename)
+	require.Equal(t, []string{`books.metadata.apply-when-scanned live {"kind":"write-back","book_id":"` + b.ID + `","rename":false}`}, client.Lines())
 }
 
 // A bulk edit's books go to one save-to-files job, each once and without an

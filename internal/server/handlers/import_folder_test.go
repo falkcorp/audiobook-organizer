@@ -20,11 +20,12 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
 	"github.com/falkcorp/audiobook-organizer/internal/importer"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 type fakeFolderImporter struct {
@@ -61,20 +62,21 @@ func doImportFolder(t *testing.T, imp *fakeFolderImporter, pub topics.Publisher,
 
 // orgEnqueuer records the operations a handler queues.
 type orgEnqueuer struct {
-	defs   []string
-	params []any
+	tasks.Client
+	defs   []tasks.Kind
+	params []json.RawMessage
 	opID   string
 	err    error
 }
 
-func (e *orgEnqueuer) EnqueueOp(_ context.Context, defID string, params any, _ ...opsregistry.EnqueueOption) (string, error) {
-	e.defs = append(e.defs, defID)
-	e.params = append(e.params, params)
-	return e.opID, e.err
+func (e *orgEnqueuer) Start(_ context.Context, kind tasks.Kind, req tasks.StartRequest) (tasks.RunRef, error) {
+	e.defs = append(e.defs, kind)
+	e.params = append(e.params, req.Params)
+	return tasks.RunRef{ID: tasks.RunID(e.opID)}, e.err
 }
 
 // doImportFolderOrganizing is doImportFolder with the organize wiring spelled
-// out. enq is a typed-nil-safe parameter: pass nil for "no registry".
+// out. enq is a typed-nil-safe parameter: pass nil for "no task client".
 func doImportFolderOrganizing(t *testing.T, imp *fakeFolderImporter, pub topics.Publisher, enq *orgEnqueuer, rootDir string, autoOrganize func() bool, body string) *httptest.ResponseRecorder {
 	t.Helper()
 	return doImportFolderAs(t, imp, pub, enq, rootDir, autoOrganize, holdsAll, body)
@@ -94,11 +96,11 @@ func doImportFolderAs(t *testing.T, imp *fakeFolderImporter, pub topics.Publishe
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	var opEnqueuer handlers.SplitBookOpEnqueuer
+	var start taskstart.Starter
 	if enq != nil {
-		opEnqueuer = enq
+		start = taskstart.New(func() tasks.Client { return enq })
 	}
-	r.POST("/import/folder", handlers.NewImportFolderHandler(imp, pub, opEnqueuer, rootDir, autoOrganize, holds).ImportFolder)
+	r.POST("/import/folder", handlers.NewImportFolderHandler(imp, pub, start, rootDir, autoOrganize, holds).ImportFolder)
 	req := httptest.NewRequest(http.MethodPost, "/import/folder", bytes.NewBufferString(body))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
@@ -288,7 +290,7 @@ func TestImportFolderHandler_OrganizeFlagIsTriState(t *testing.T) {
 				t.Fatal(err)
 			}
 			if tc.wantEnqueue {
-				if len(enq.defs) != 1 || enq.defs[0] != "library.organize" || got.Data.OperationID != "op-1" {
+				if len(enq.defs) != 1 || enq.defs[0] != "books.library.organize" || got.Data.OperationID != "op-1" {
 					t.Errorf("enqueued %v, body %s", enq.defs, w.Body)
 				}
 			} else if len(enq.defs) != 0 || got.Data.OperationID != "" || got.Data.Skipped != "" {
@@ -314,11 +316,11 @@ func TestImportFolderHandler_OrganizeSkippedIsReported(t *testing.T) {
 			t.Errorf("enqueued %v, body %s", enq.defs, w.Body)
 		}
 	})
-	t.Run("no registry", func(t *testing.T) {
+	t.Run("no task client", func(t *testing.T) {
 		w := doImportFolderOrganizing(t, &fakeFolderImporter{resp: organizeResp()}, nil, nil, "/library", auto, body)
 		var got organizeBody
 		_ = json.Unmarshal(w.Body.Bytes(), &got)
-		if w.Code != http.StatusCreated || got.Data.Skipped != "operation registry unavailable" {
+		if w.Code != http.StatusCreated || got.Data.Skipped != "enqueue failed" {
 			t.Errorf("status %d, body %s", w.Code, w.Body)
 		}
 	})
@@ -373,7 +375,7 @@ func TestImportFolderHandler_ExplicitOrganizeNeedsTheOrganizePermission(t *testi
 	})
 	t.Run("with the permission, explicit true organizes", func(t *testing.T) {
 		enq, got, code := run(t, holdsOnly(auth.PermScanTrigger, auth.PermLibraryOrganize), false, `{"folder_path":"/d","organize":true}`)
-		if code != http.StatusCreated || len(enq.defs) != 1 || enq.defs[0] != "library.organize" ||
+		if code != http.StatusCreated || len(enq.defs) != 1 || enq.defs[0] != "books.library.organize" ||
 			got.Data.OperationID != "op-1" || got.Data.Skipped != "" {
 			t.Errorf("status %d, enqueued %v, body %+v", code, enq.defs, got.Data)
 		}

@@ -13,9 +13,10 @@ import (
 	"testing"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
+	"github.com/falkcorp/mediacore/tasks"
 	"github.com/gin-gonic/gin"
 )
 
@@ -27,20 +28,29 @@ import (
 
 type autoscanStore struct{ handlers.FilesystemStore }
 
+// autoscanEnqueuer is a task client that records the last start.
 type autoscanEnqueuer struct {
+	tasks.Client
 	returnID  string
 	returnErr error
-	gotDefID  string
-	gotParams any
+	gotDefID  tasks.Kind
+	gotParams json.RawMessage
 	calls     int
 }
 
-func (e *autoscanEnqueuer) EnqueueOp(ctx context.Context, defID string, params any,
-	opts ...opsregistry.EnqueueOption) (string, error) {
+func (e *autoscanEnqueuer) Start(_ context.Context, kind tasks.Kind, req tasks.StartRequest) (tasks.RunRef, error) {
 	e.calls++
-	e.gotDefID = defID
-	e.gotParams = params
-	return e.returnID, e.returnErr
+	e.gotDefID = kind
+	e.gotParams = req.Params
+	return tasks.RunRef{ID: tasks.RunID(e.returnID)}, e.returnErr
+}
+
+// starter starts jobs on e; a nil e is a server whose task client is not up.
+func (e *autoscanEnqueuer) starter() taskstart.Starter {
+	if e == nil {
+		return taskstart.Starter{}
+	}
+	return taskstart.New(func() tasks.Client { return e })
 }
 
 func addImportPath(t *testing.T, enq *autoscanEnqueuer) *httptest.ResponseRecorder {
@@ -50,7 +60,7 @@ func addImportPath(t *testing.T, enq *autoscanEnqueuer) *httptest.ResponseRecord
 	// roots service.
 	roots.InstallForTest(t)
 	h := handlers.NewFilesystemHandler(
-		autoscanStore{}, nil, enq, nil, "/library", func() bool { return false }, nil,
+		autoscanStore{}, nil, enq.starter(), nil, "/library", func() bool { return false }, nil,
 		func(*gin.Context) config.Actor { return roots.TestActor },
 	)
 	body, _ := json.Marshal(map[string]any{"path": t.TempDir(), "name": "New"})
@@ -64,14 +74,8 @@ func addImportPath(t *testing.T, enq *autoscanEnqueuer) *httptest.ResponseRecord
 
 // ---------------------------------------------------------------------------
 
-// THE REGRESSION. AddImportPath used to mint its own v1 operations row and
-// return that id as scan_operation_id, discarding the one EnqueueOp returned.
-// The client polls this id through api.getOperationStatus, which resolves
-// against /operations/v2 only — so the poll could never complete and the folder
-// list never refreshed its book count.
-//
-// Nothing covered this before: a mutation returning a hard-coded wrong id here
-// survived the entire suite.
+// scan_operation_id is the id of the scan the handler started: the client polls
+// it to refresh the folder's book count.
 func TestAddImportPath_ReturnsTheEnqueuedOpID(t *testing.T) {
 	enq := &autoscanEnqueuer{returnID: "01JENQUEUED000000000SCAN"}
 	w := addImportPath(t, enq)
@@ -82,11 +86,11 @@ func TestAddImportPath_ReturnsTheEnqueuedOpID(t *testing.T) {
 	if enq.calls != 1 {
 		t.Fatalf("expected exactly 1 enqueue, got %d", enq.calls)
 	}
-	if enq.gotDefID != "library.folder-auto-scan" {
+	if enq.gotDefID != "books.library.folder-auto-scan" {
 		t.Errorf("wrong def enqueued: %q", enq.gotDefID)
 	}
 	if !strings.Contains(w.Body.String(), enq.returnID) {
-		t.Fatalf("scan_operation_id must be the id EnqueueOp returned (%s), got %s",
+		t.Fatalf("scan_operation_id must be the id the start returned (%s), got %s",
 			enq.returnID, w.Body.String())
 	}
 }
@@ -110,28 +114,29 @@ func TestAddImportPath_ParamsCarryNoLegacyOpID(t *testing.T) {
 	}
 }
 
-// An enqueue failure still answers 201 rather than 500ing: the folder WAS
-// created and the caller must hear about it.
-//
-// It does NOT fall through to the synchronous-scan branch, which is gated on
-// h.opEnqueuer == nil — with a non-nil enqueuer that errors, control skips both
-// branches and lands on the bare RespondWithCreated. So no scan runs at all;
-// assert that no scan_operation_id is advertised for a run that never queued.
-func TestAddImportPath_EnqueueFailureStillReturnsTheFolder(t *testing.T) {
-	enq := &autoscanEnqueuer{returnErr: context.DeadlineExceeded}
-	w := addImportPath(t, enq)
-
-	if w.Code != http.StatusCreated {
-		t.Fatalf("want 201, got %d: %s", w.Code, w.Body.String())
-	}
-	if strings.Contains(w.Body.String(), "scan_operation_id") {
-		t.Fatalf("must not advertise a scan id for an op that failed to queue: %s", w.Body.String())
+// A failed start still answers 201 rather than 500: the folder WAS created and
+// the caller must hear about it. No scan runs, so no scan_operation_id is
+// advertised, whether core refused the start or the task client is not up.
+func TestAddImportPath_StartFailureStillReturnsTheFolder(t *testing.T) {
+	for name, enq := range map[string]*autoscanEnqueuer{
+		"refused":        {returnErr: context.DeadlineExceeded},
+		"no task client": nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := addImportPath(t, enq)
+			if w.Code != http.StatusCreated {
+				t.Fatalf("want 201, got %d: %s", w.Code, w.Body.String())
+			}
+			if strings.Contains(w.Body.String(), "scan_operation_id") {
+				t.Fatalf("must not advertise a scan id for a scan that did not start: %s", w.Body.String())
+			}
+		})
 	}
 }
 
 func TestListImportPathsIncludesSkippedDirtyFolders(t *testing.T) {
 	roots.InstallForTest(t)
-	h := handlers.NewFilesystemHandler(autoscanStore{}, nil, nil, nil, "/library", nil, nil, nil)
+	h := handlers.NewFilesystemHandler(autoscanStore{}, nil, taskstart.Starter{}, nil, "/library", nil, nil, nil)
 	h.SkippedDirtyFolders = func() int64 { return 42 }
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)

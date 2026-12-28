@@ -11,7 +11,9 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart/taskstarttest"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
+	"github.com/falkcorp/mediacore/tasks"
 	"github.com/gin-gonic/gin"
 
 	"context"
@@ -104,14 +106,7 @@ func TestImportPaths_ListNilAndRemoveInvalidID(t *testing.T) {
 
 // TestAddImportPath_Returns201 verifies the happy-path through the real router:
 // creating an import path returns 201 Created and hands back the id of the
-// folder scan that was actually enqueued.
-//
-// Until 2026-08-22 this test made CreateOperation return an error so the handler
-// short-circuited before enqueuing, which made it a 201-only smoke test that
-// never reached the registry. AddImportPath no longer mints a v1 row at all, so
-// the enqueue always runs and InsertOperationV2 is the write to intercept.
-// Capturing the row here is what proves the def id and the id contract end to
-// end; handlers.TestAddImportPath_* cover the same seam at unit grain.
+// folder scan the handler started.
 func TestAddImportPath_Returns201(t *testing.T) {
 	origCfg := config.Snapshot()
 	t.Cleanup(func() { config.ReplaceForTest(origCfg) })
@@ -125,18 +120,13 @@ func TestAddImportPath_Returns201(t *testing.T) {
 	store := dbmocks.NewMockStore(t)
 	store.EXPECT().SetRootDir(mock.Anything).Return()
 
-	var enqueued database.OperationV2Row
-	store.EXPECT().InsertOperationV2(mock.Anything).
-		RunAndReturn(func(row database.OperationV2Row) error {
-			enqueued = row
-			return nil
-		}).Once()
-
 	server, cleanup := setupTestServerWithStore(t, store)
 	defer cleanup()
 	// The import path is books' import root (R19): the add writes
 	// core.library.roots and the root's rootscan row, not the store.
 	tr := asRootsAdmin(t, server)
+	client := &taskstarttest.Client{Ref: tasks.RunRef{ID: "run-1"}}
+	server.taskClient = client.Provider()
 
 	body := bytes.NewBufferString(`{"path":"` + importDir + `","name":"Test Import"}`)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/import-paths", body)
@@ -145,10 +135,9 @@ func TestAddImportPath_Returns201(t *testing.T) {
 	server.router.ServeHTTP(w, req)
 
 	require.Equal(t, http.StatusCreated, w.Code)
-	require.Equal(t, "library.folder-auto-scan", enqueued.DefID)
+	require.Len(t, client.Starts(), 1)
+	require.Equal(t, tasks.Kind("books.library.folder-auto-scan"), client.Starts()[0].Kind)
 
-	// The id in the body must be the one the registry keyed the row under. The
-	// client polls it via /operations/v2, so a different id can never resolve.
 	// httputil.RespondWithCreated wraps the payload in a {"data": …} envelope.
 	var resp struct {
 		Data struct {
@@ -156,8 +145,7 @@ func TestAddImportPath_Returns201(t *testing.T) {
 		} `json:"data"`
 	}
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	require.Equal(t, enqueued.ID, resp.Data.ScanOperationID,
-		"scan_operation_id must be the enqueued op id, not a separately minted one")
+	require.Equal(t, "run-1", resp.Data.ScanOperationID)
 
 	added, err := tr.ByPath(context.Background(), importDir)
 	require.NoError(t, err, "the import path is registered as books' import root")

@@ -16,12 +16,12 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/importer"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
-	"github.com/falkcorp/audiobook-organizer/internal/scanner"
 	coreconfig "github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/library"
 	"github.com/gin-gonic/gin"
@@ -59,14 +59,11 @@ type FilesystemStore interface {
 
 // FilesystemHandler handles filesystem-browse, exclusion CRUD,
 // import-path CRUD, and on-demand file-import HTTP endpoints.
-//
-// opEnqueuer reuses SplitBookOpEnqueuer from split_book.go — both
-// are in the same package, and the op-registry signature is identical.
 type FilesystemHandler struct {
 	SkippedDirtyFolders func() int64 // optional last incremental scan summary
 	store               FilesystemStore
 	fileImporter        FileImporter
-	opEnqueuer          SplitBookOpEnqueuer // may be nil
+	start               taskstart.Starter
 	publisher           topics.Publisher
 	rootDir             string
 	// autoOrganize reads the library's auto_organize setting NOW. It is a func
@@ -97,7 +94,7 @@ func (h *FilesystemHandler) autoOrganizeOn() bool {
 }
 
 // NewFilesystemHandler constructs a FilesystemHandler.
-// opEnqueuer may be nil; the handler falls back to a synchronous scan. holds is
+// start starts the new folder's scan and an imported file's organize. holds is
 // how POST /import/file asks whether the caller may organize (the route itself
 // only requires scan.trigger); nil means the caller may not. configActor is
 // who an import-path add or remove writes core.library.roots as; nil refuses
@@ -105,7 +102,7 @@ func (h *FilesystemHandler) autoOrganizeOn() bool {
 func NewFilesystemHandler(
 	store FilesystemStore,
 	fileImporter FileImporter,
-	opEnqueuer SplitBookOpEnqueuer,
+	start taskstart.Starter,
 	publisher topics.Publisher,
 	rootDir string,
 	autoOrganize func() bool,
@@ -115,7 +112,7 @@ func NewFilesystemHandler(
 	return &FilesystemHandler{
 		store:        store,
 		fileImporter: fileImporter,
-		opEnqueuer:   opEnqueuer,
+		start:        start,
 		publisher:    publisher,
 		rootDir:      rootDir,
 		autoOrganize: autoOrganize,
@@ -278,75 +275,21 @@ func (h *FilesystemHandler) AddImportPath(c *gin.Context) {
 	}
 	folder := importPathView(created)
 
-	// Auto-scan via the v2 op registry when available.
-	if folder.Enabled && h.opEnqueuer != nil {
-		// Return the id EnqueueOp minted. The client polls this through
-		// api.getOperationStatus, which resolves against /operations/v2 only, so
-		// the separately-minted v1 id this used to hand back could never complete
-		// the poll — the folder list never refreshed its book count.
+	if folder.Enabled {
 		folderPath := folder.Path
 		params := folderAutoScanParams{
 			FolderPath: folderPath,
 			FolderID:   folder.ID,
 		}
-		opID, enqErr := h.opEnqueuer.EnqueueOp(c.Request.Context(), "library.folder-auto-scan", params)
+		opID, enqErr := h.start.Start(c.Request.Context(), taskstart.Request{Kind: "books.library.folder-auto-scan", Params: params})
 		if enqErr == nil {
 			httputil.RespondWithCreated(c, gin.H{"import_path": folder, "scan_operation_id": opID})
 			return
 		}
-		// The folder WAS created, so this still answers 201 — but the scan the
-		// caller asked for is not running and no id is advertised for it. That
-		// used to be swallowed silently on the one path whose whole purpose is
-		// starting a scan; the synchronous fallback below cannot cover it, being
-		// gated on opEnqueuer being nil rather than on the enqueue failing.
+		// The folder WAS created, so this still answers 201, with no id for
+		// the scan that is not running.
 		slog.Warn("folder auto-scan enqueue failed; folder created without a scan",
 			"folder_id", folder.ID, "path", logger.SanitizeLogValue(folder.Path), "err", enqErr)
-	}
-
-	// Fallback: synchronous scan when op registry is unavailable.
-	//
-	// folder.Path is the value the roots service stored from cleanPath above,
-	// i.e. the output of library.CleanAbsolutePath, which rejects any
-	// relative path and any path whose filepath.Clean form differs from the
-	// input (so no traversal sequence survives). It deliberately does NOT
-	// confine the path to a root: an import root is by design an arbitrary
-	// absolute directory chosen by the operator, and the access control on this
-	// value is authn/authz on POST /api/v1/import-paths, not containment.
-	// CodeQL does not model that barrier, so suppress the false positive.
-	if folder.Enabled && h.opEnqueuer == nil {
-		// CodeQL go/path-injection: verified false positive, DISMISSED via the
-		// code-scanning API. folder.Path is the value CleanAbsolutePath already
-		// produced (it requires an absolute path and rejects any path whose
-		// Clean differs), and the route requires auth.PermSettingsManage. This
-		// site rests on authn/authz plus that normalization, and deliberately
-		// does not claim filesystem containment.
-		if _, statErr := os.Stat(folder.Path); statErr == nil {
-			books, scanErr := scanner.ScanDirectory(c.Request.Context(), folder.Path, nil)
-			if scanErr == nil {
-				if len(books) > 0 {
-					_ = scanner.ProcessBooks(books, nil)
-					// Auto-organize is NOT performed on this fallback. Until
-					// 2026-09-02 it ran its own inline loop here -- OrganizeBook
-					// then UpdateBook of FilePath -- which was a fourth copy of
-					// the organize path and, like the other three, never wrote
-					// or repointed a single book_file row: the book pointed at
-					// the library copy while its rows still named the source.
-					// The row-writing path is library.organize
-					// (Service.CommitLanding -> CreateOrganizedVersion), and it
-					// needs the operation registry this branch exists to do
-					// without. Decline loudly, the way enqueueImportOrganize
-					// below already does, rather than move audio with no rows.
-					if h.autoOrganizeOn() {
-						slog.Warn("folder auto-organize skipped: the operation registry is unavailable and the synchronous fallback does not organize; run library.organize once the registry is up",
-							"folder_id", folder.ID, "path", logger.SanitizeLogValue(folder.Path), "books", len(books))
-					}
-				}
-				folder.BookCount = len(books)
-				now := time.Now()
-				folder.LastScan = &now
-				_ = roots.Installed().RecordScan(c.Request.Context(), folder.ID, len(books), now)
-			}
-		}
 	}
 
 	httputil.RespondWithCreated(c, gin.H{"import_path": folder})
@@ -447,7 +390,7 @@ func (h *FilesystemHandler) ImportFile(c *gin.Context) {
 // enqueueImportOrganize queues a library.organize run for one freshly-imported
 // book; see importOrganizer.enqueue, which both import handlers share.
 func (h *FilesystemHandler) enqueueImportOrganize(c *gin.Context, explicit bool, bookID string, authorResolved bool) (string, string) {
-	return importOrganizer{opEnqueuer: h.opEnqueuer, rootDir: h.rootDir, holds: h.holds}.enqueue(c, explicit, bookID, authorResolved)
+	return importOrganizer{start: h.start, rootDir: h.rootDir, holds: h.holds}.enqueue(c, explicit, bookID, authorResolved)
 }
 
 // -----------------------------------------------------------------------

@@ -44,7 +44,7 @@ func OpenStore(cfg *config.Config, mainStore any) (*database.PebbleActivityStore
 	//
 	// The rollback guard for the source/type/level filter indexes (rows a
 	// rolled-back build wrote without filter keys) is not run from here:
-	// Server.startBackfills enqueues it as
+	// books' boot schedule starts it as
 	// maintenance.activity-filter-index-backfill {"reconcile": true} (04-P6),
 	// where it shows on the Operations page, can be cancelled, and waits for
 	// the store's warmup. The store remembers the seen-through mark as of this

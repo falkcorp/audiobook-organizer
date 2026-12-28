@@ -19,10 +19,12 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart/taskstarttest"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/scanlock"
 	metadatahandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/metadata"
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 // waitingRunner is the queued apply's single-book runner with the real wait
@@ -65,23 +67,17 @@ func (r *waitingRunner) RunQueuedOrganize(ctx context.Context, bookID string, be
 // Run swapped for a body that holds book-1's scan lock the way the scanner
 // does, so its ConcurrencyKey, Writes and priority are production's.
 func TestApplyWhenScanned_RunsDuringARunningScanAsSoonAsTheBookFrees(t *testing.T) {
-	runsDuringScan(t, applyWhenScannedOpID, func(ctx context.Context, s *Server) error {
-		_, err := s.EnqueueApplyWhenScanned(ctx, metadatahandler.QueuedApply{Kind: metadatahandler.QueuedFetch, BookID: "book-1"})
-		return err
-	})
+	runsDuringScan(t, applyWhenScannedOpID, metadatahandler.QueuedApply{Kind: metadatahandler.QueuedFetch, BookID: "book-1"})
 }
 
 // The same property for library.organize-when-scanned, which differs from
 // the metadata def in ID and Plugin ("library"): a gate keyed on either must
 // not hold the queued organize behind library.scan.
 func TestOrganizeWhenScanned_RunsDuringARunningScanAsSoonAsTheBookFrees(t *testing.T) {
-	runsDuringScan(t, organizeWhenScannedOpID, func(ctx context.Context, s *Server) error {
-		_, err := s.EnqueueOrganizeWhenScanned(ctx, "book-1")
-		return err
-	})
+	runsDuringScan(t, organizeWhenScannedOpID, metadatahandler.QueuedApply{Kind: metadatahandler.QueuedOrganize, BookID: "book-1"})
 }
 
-func runsDuringScan(t *testing.T, opID string, enqueue func(context.Context, *Server) error) {
+func runsDuringScan(t *testing.T, opID string, q metadatahandler.QueuedApply) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -133,7 +129,9 @@ func runsDuringScan(t *testing.T, opID string, enqueue func(context.Context, *Se
 	}
 	require.True(t, reg.LibraryScanRunning())
 
-	require.NoError(t, enqueue(ctx, s))
+	live := false
+	_, err = reg.EnqueueOp(ctx, opID, applyWhenScannedParams{QueuedApply: q, DryRun: &live})
+	require.NoError(t, err)
 	select {
 	case <-runner.dispatched:
 	case <-time.After(10 * time.Second):
@@ -166,10 +164,8 @@ func TestBatchApplyCandidates_QueuesTheBookTheScannerHoldsInsteadOf409(t *testin
 	defer func() { batchBookLockWait = old }()
 
 	store := newOpsFake(t)
-	reg := opsregistry.New(store, slog.New(slog.DiscardHandler), 1, nil)
-	s := &Server{store: store, opRegistry: reg}
-	serveResults(s, &resultLog{})
-	require.NoError(t, s.RegisterApplyWhenScannedOp(reg))
+	client := &taskstarttest.Client{Ref: tasks.RunRef{ID: "run-1"}}
+	s := &Server{store: store, taskClient: func() tasks.Client { return resultRunClient{Client: client, rec: &resultLog{}} }}
 
 	scan, err := scanlock.Books.LockSet(context.Background(), []string{"b1"})
 	require.NoError(t, err)
@@ -196,8 +192,9 @@ func TestBatchApplyCandidates_QueuesTheBookTheScannerHoldsInsteadOf409(t *testin
 	got := resp.Data
 	require.Equal(t, 1, got.QueuedCount, w.Body.String())
 	require.Equal(t, []string{"b1"}, got.QueuedBookIDs)
-	require.Len(t, got.QueuedOperationIDs, 1)
-	require.NotEmpty(t, got.QueuedOperationIDs[0])
+	require.Equal(t, []string{"run-1"}, got.QueuedOperationIDs)
+	require.Len(t, client.Starts(), 1)
+	require.Equal(t, tasks.Kind("books.metadata.apply-when-scanned"), client.Starts()[0].Kind)
 	// b2 has no stored candidate: processed (skipped), not held back by b1.
 	require.Equal(t, 1, got.Skipped)
 }
@@ -347,4 +344,14 @@ func TestApplyWhenScanned_ReviewLeavesFetchIntact(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "reviewer", decisions[book.ID].Actor)
 	require.False(t, decisions[book.ID].At.IsZero())
+}
+
+// A queued organize starts its own kind, which carries the organize permission.
+func TestEnqueueOrganizeWhenScanned_StartsTheOrganizeKind(t *testing.T) {
+	client := &taskstarttest.Client{Ref: tasks.RunRef{ID: "run-1"}}
+	s := &Server{taskClient: client.Provider()}
+	id, err := s.EnqueueOrganizeWhenScanned(t.Context(), "book-1")
+	require.NoError(t, err)
+	require.Equal(t, "run-1", id)
+	require.Equal(t, []string{`books.library.organize-when-scanned live {"kind":"organize","book_id":"book-1"}`}, client.Lines())
 }

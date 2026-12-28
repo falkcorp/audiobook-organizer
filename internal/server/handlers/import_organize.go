@@ -7,6 +7,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 )
 
@@ -15,13 +16,13 @@ import (
 const organizeDeniedReason = "permission denied: " + string(auth.PermLibraryOrganize)
 
 // importOrganizer is what an import endpoint needs to queue library.organize for
-// a book it just created: the operation registry and the library root. It is
+// a book it just created: how a job is started and the library root. It is
 // shared by POST /api/v1/import/file (FilesystemHandler) and
-// POST /api/v1/import/folder (ImportFolderHandler) so the author, root and
-// registry guards below are written once and cannot drift between the two.
+// POST /api/v1/import/folder (ImportFolderHandler) so the author and
+// root guards below are written once and cannot drift between the two.
 type importOrganizer struct {
-	opEnqueuer SplitBookOpEnqueuer // may be nil
-	rootDir    string
+	start   taskstart.Starter
+	rootDir string
 	// holds answers whether the caller holds a permission. nil holds nothing:
 	// a handler the server did not wire never organizes on a caller's say-so.
 	holds PermissionHolds
@@ -43,10 +44,8 @@ type importOrganizer struct {
 // The book is identified by ID, never by path: OrganizeOneBook os.Renames the
 // file under RootDir, so a FilePath captured before the run is stale after it.
 //
-// There is deliberately NO synchronous fallback for a nil enqueuer, unlike the
-// import-path creation in FilesystemHandler.AddImportPath. A nil enqueuer and a failed enqueue mean the same
-// thing here — the import succeeded, the organize did not happen — and both are
-// reported rather than inferred.
+// A failed start is reported, not inferred: the import succeeded, the organize
+// did not happen.
 func (o importOrganizer) enqueue(c *gin.Context, explicit bool, bookID string, authorResolved bool) (string, string) {
 	importLog := logger.New("import")
 	if explicit && (o.holds == nil || !o.holds(c, auth.PermLibraryOrganize)) {
@@ -77,30 +76,23 @@ func (o importOrganizer) enqueue(c *gin.Context, explicit bool, bookID string, a
 		importLog.Warn("organize requested for book %s but root_dir is not set", logger.SanitizeLogValue(bookID))
 		return "", "root_dir is not configured"
 	}
-	if o.opEnqueuer == nil {
-		importLog.Warn("organize requested for book %s but the operation registry is unavailable", logger.SanitizeLogValue(bookID))
-		return "", "operation registry unavailable"
-	}
-	opID, err := o.opEnqueuer.EnqueueOp(c.Request.Context(), "library.organize", libraryOrganizeParams{
+	opID, err := o.start.Start(c.Request.Context(), taskstart.Request{Kind: "books.library.organize", Params: libraryOrganizeParams{
 		BookIDs: []string{bookID},
 		// An omitted organize followed the auto_organize setting, so no one chose
 		// this book and the audio gate holds it if its audio is bad; an explicit
 		// organize:true is a person's request and is not gated (see
 		// server.organizeEnforcesAudioGate).
 		RequireReadableAudio: !explicit,
-	})
+	}})
 	if err != nil {
 		importLog.Warn("organize enqueue failed for book %s; the book was imported but not organized: %s",
 			logger.SanitizeLogValue(bookID), logger.SanitizeLogValue(err.Error()))
 		return "", "enqueue failed"
 	}
 	if opID == "" {
-		// EnqueueOp returns ("", nil) for a Batchable def, whose id is assigned
-		// at flush time (internal/operations/registry/registry.go:621).
-		// library.organize is not Batchable today, so this cannot fire -- but
-		// this handler's whole contract is "never advertise an organize that
-		// did not happen", and an empty organize_operation_id would do exactly
-		// that if the def ever gained the flag.
+		// Core answers no id when it holds a start to join a later run (a
+		// Debounce kind). library.organize is not one today, but an empty
+		// organize_operation_id would advertise an organize nobody can follow.
 		importLog.Warn("organize enqueued for book %s with no op id; not advertising one", logger.SanitizeLogValue(bookID))
 		return "", "organize queued without a trackable id"
 	}
