@@ -4,8 +4,8 @@
 // Tests for the dedup-domain handlers. The embedding store is exercised through
 // a REAL pebble-backed *database.EmbeddingStore (it is a concrete db type the
 // handler holds by pointer, not an interface — it cannot be mocked). The
-// surrounding deps (DedupStore, MergeService, DedupEngine, OperationsRegistry)
-// are generated mocks; publishEvent / markDuplicatesFlaggedDirty are stub funcs
+// surrounding deps (DedupStore, MergeService, DedupEngine) are
+// generated mocks and the task client records its starts; publishEvent / markDuplicatesFlaggedDirty are stub funcs
 // that record their invocations. There is at least one test per public method.
 
 package deduphandler_test
@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -26,6 +27,8 @@ import (
 	"github.com/stretchr/testify/mock"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart/taskstarttest"
 	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
@@ -33,6 +36,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	deduphandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/dedup"
 	dedupmocks "github.com/falkcorp/audiobook-organizer/internal/server/handlers/dedup/mocks"
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 func init() { gin.SetMode(gin.TestMode) }
@@ -45,7 +49,7 @@ type testDeps struct {
 	seriesBooks  *dedupmocks.MockSeriesBooksStore
 	merge        *dedupmocks.MockMergeService
 	engine       *dedupmocks.MockDedupEngine
-	reg          *dedupmocks.MockOperationsRegistry
+	reg          *taskstarttest.Client
 	publishedN   *int
 	dirtyReasons *[]string
 }
@@ -72,7 +76,7 @@ func newHandler(t *testing.T, opts ...func(*handlerCfg)) (*deduphandler.Handler,
 	seriesBooksMock := dedupmocks.NewMockSeriesBooksStore(t)
 	mergeMock := dedupmocks.NewMockMergeService(t)
 	engineMock := dedupmocks.NewMockDedupEngine(t)
-	regMock := dedupmocks.NewMockOperationsRegistry(t)
+	regMock := &taskstarttest.Client{Ref: tasks.RunRef{ID: "op-123"}}
 
 	publishedN := 0
 	dirtyReasons := []string{}
@@ -82,9 +86,9 @@ func newHandler(t *testing.T, opts ...func(*handlerCfg)) (*deduphandler.Handler,
 		embedArg = es
 	}
 
-	var regArg deduphandler.OperationsRegistry
+	var regArg taskstart.Starter
 	if cfg.hasReg {
-		regArg = regMock
+		regArg = taskstart.New(regMock.Provider())
 	}
 	var mergeArg deduphandler.MergeService
 	if cfg.hasMerge {
@@ -835,71 +839,39 @@ func TestDismissDedupCandidate_BadID(t *testing.T) {
 
 // ───────────────────────── scan triggers (enqueue 202) ──────────────────────
 
-func expectEnqueue(d testDeps) {
-	d.reg.EXPECT().EnqueueOp(mock.Anything, mock.Anything, mock.Anything).Return("op-123", nil).Maybe()
-}
-
-func TestTriggerDedupScan(t *testing.T) {
-	h, d := newHandler(t)
-	expectEnqueue(d)
-	w := doReq(t, h.TriggerDedupScan, http.MethodPost, "/api/v1/dedup/scan", nil, nil)
-	if w.Code != http.StatusAccepted {
-		t.Fatalf("status=%d want 202; body=%s", w.Code, w.Body.String())
+func TestScanTriggers_StartTheirKinds(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		fn    func(*deduphandler.Handler) gin.HandlerFunc
+		want  []string
+		reply string
+	}{
+		{"scan", func(h *deduphandler.Handler) gin.HandlerFunc { return h.TriggerDedupScan }, []string{"books.dedup.full-scan live"}, `"op_id":"op-123"`},
+		{"llm", func(h *deduphandler.Handler) gin.HandlerFunc { return h.TriggerDedupLLM }, []string{"books.dedup.llm-review live"}, `"op_id":"op-123"`},
+		{"acoustid", func(h *deduphandler.Handler) gin.HandlerFunc { return h.TriggerDedupAcoustID }, []string{"books.acoustid.scan live"}, `"op_id":"op-123"`},
+		{"reset acoustid", func(h *deduphandler.Handler) gin.HandlerFunc { return h.ResetAcoustIDFingerprints },
+			[]string{"books.acoustid.reset-all live", `books.acoustid.fingerprint-rescan live {"force":true,"scope":"all"}`}, `"rescan_op_id":"op-123"`},
+		{"purge stale", func(h *deduphandler.Handler) gin.HandlerFunc { return h.PurgeStaleCandidates }, []string{"books.dedup.purge-stale live"}, `"op_id":"op-123"`},
+		{"embed", func(h *deduphandler.Handler) gin.HandlerFunc { return h.TriggerEmbedScan }, []string{"books.dedup.embed-scan live"}, `"op_id":"op-123"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, d := newHandler(t)
+			w := doReq(t, tc.fn(h), http.MethodPost, "/", nil, nil)
+			if w.Code != http.StatusAccepted || !strings.Contains(w.Body.String(), tc.reply) {
+				t.Fatalf("status=%d want 202 with %s; body=%s", w.Code, tc.reply, w.Body.String())
+			}
+			if got := d.reg.Lines(); !slices.Equal(got, tc.want) {
+				t.Fatalf("starts = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 
-func TestTriggerDedupScan_NoRegistry(t *testing.T) {
+func TestTriggerDedupScan_NoTaskClient(t *testing.T) {
 	h, _ := newHandler(t, noReg)
 	w := doReq(t, h.TriggerDedupScan, http.MethodPost, "/api/v1/dedup/scan", nil, nil)
 	if w.Code != http.StatusInternalServerError {
 		t.Fatalf("status=%d want 500; body=%s", w.Code, w.Body.String())
-	}
-}
-
-func TestTriggerDedupLLM(t *testing.T) {
-	h, d := newHandler(t)
-	expectEnqueue(d)
-	w := doReq(t, h.TriggerDedupLLM, http.MethodPost, "/api/v1/dedup/scan-llm", nil, nil)
-	if w.Code != http.StatusAccepted {
-		t.Fatalf("status=%d want 202; body=%s", w.Code, w.Body.String())
-	}
-}
-
-func TestTriggerDedupAcoustID(t *testing.T) {
-	h, d := newHandler(t)
-	expectEnqueue(d)
-	w := doReq(t, h.TriggerDedupAcoustID, http.MethodPost, "/api/v1/dedup/scan-acoustid", nil, nil)
-	if w.Code != http.StatusAccepted {
-		t.Fatalf("status=%d want 202; body=%s", w.Code, w.Body.String())
-	}
-}
-
-func TestResetAcoustIDFingerprints(t *testing.T) {
-	h, d := newHandler(t)
-	// Two enqueues: reset-all then fingerprint-rescan.
-	d.reg.EXPECT().EnqueueOp(mock.Anything, "acoustid.reset-all", mock.Anything).Return("reset-1", nil).Once()
-	d.reg.EXPECT().EnqueueOp(mock.Anything, "acoustid.fingerprint-rescan", mock.Anything).Return("rescan-1", nil).Once()
-	w := doReq(t, h.ResetAcoustIDFingerprints, http.MethodPost, "/api/v1/dedup/reset-acoustid", nil, nil)
-	if w.Code != http.StatusAccepted {
-		t.Fatalf("status=%d want 202; body=%s", w.Code, w.Body.String())
-	}
-}
-
-func TestPurgeStaleCandidates(t *testing.T) {
-	h, d := newHandler(t)
-	expectEnqueue(d)
-	w := doReq(t, h.PurgeStaleCandidates, http.MethodPost, "/api/v1/dedup/purge-stale", nil, nil)
-	if w.Code != http.StatusAccepted {
-		t.Fatalf("status=%d want 202; body=%s", w.Code, w.Body.String())
-	}
-}
-
-func TestTriggerEmbedScan(t *testing.T) {
-	h, d := newHandler(t)
-	expectEnqueue(d)
-	w := doReq(t, h.TriggerEmbedScan, http.MethodPost, "/api/v1/dedup/embed", nil, nil)
-	if w.Code != http.StatusAccepted {
-		t.Fatalf("status=%d want 202; body=%s", w.Code, w.Body.String())
 	}
 }
 

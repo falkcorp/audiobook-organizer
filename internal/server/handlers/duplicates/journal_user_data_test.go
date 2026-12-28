@@ -13,6 +13,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/audience"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/duplicates"
 	duplicatesmocks "github.com/falkcorp/audiobook-organizer/internal/server/handlers/duplicates/mocks"
@@ -48,7 +49,7 @@ func TestJournalLists_StripOtherUsersData(t *testing.T) {
 		"check refuses":      {func(*gin.Context) bool { return false }, false},
 		"check allows":       {func(*gin.Context) bool { return true }, true},
 	} {
-		h := duplicates.New(f.S, nil, nil, nil, func() duplicates.MergeService { return ms }, nil)
+		h := duplicates.New(f.S, nil, taskstart.Starter{}, nil, func() duplicates.MergeService { return ms }, nil)
 		if tc.check != nil {
 			h = h.WithOthersUserDataAccess(tc.check)
 		}
@@ -68,7 +69,7 @@ func TestJournalLists_StripOtherUsersData(t *testing.T) {
 			require.NotContains(t, body, `"progress"`, "%s %s", name, url)
 		}
 	}
-	w := doReq(t, duplicates.New(f.S, nil, nil, nil, func() duplicates.MergeService { return ms }, nil).ListCombineJournals,
+	w := doReq(t, duplicates.New(f.S, nil, taskstart.Starter{}, nil, func() duplicates.MergeService { return ms }, nil).ListCombineJournals,
 		http.MethodGet, "/merge/combine-journal", nil)
 	require.Contains(t, w.Body.String(), "invented library warning", "a warning naming no user stays")
 }
@@ -95,7 +96,7 @@ func TestJournalLists_StripWorksOnACopy(t *testing.T) {
 	ms := duplicatesmocks.NewMockMergeService(t)
 	ms.EXPECT().ListCombineJournals(50).Return(combine, nil)
 	ms.EXPECT().ListSiblingMoveJournals(50).Return(sibling, nil)
-	h := duplicates.New(nil, nil, nil, nil, func() duplicates.MergeService { return ms }, nil)
+	h := duplicates.New(nil, nil, taskstart.Starter{}, nil, func() duplicates.MergeService { return ms }, nil)
 
 	var cEnv struct {
 		Data struct {

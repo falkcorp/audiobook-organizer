@@ -221,7 +221,6 @@ packages:
       EmbeddingStore:
       MergeService:
       DedupEngine:
-      OperationsRegistry:
   github.com/falkcorp/audiobook-organizer/internal/server/handlers/duplicates:
     config:
       dir: internal/server/handlers/duplicates/mocks
@@ -231,7 +230,6 @@ packages:
       DuplicatesStore:
       MergeService:
       MetadataFetchService:
-      OperationsRegistry:
   github.com/falkcorp/audiobook-organizer/internal/server/handlers/audiobooks:
     config:
       dir: internal/server/handlers/audiobooks/mocks

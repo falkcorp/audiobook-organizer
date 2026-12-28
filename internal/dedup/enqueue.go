@@ -5,27 +5,19 @@ package dedup
 
 import (
 	"context"
-	"fmt"
 
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
+	"github.com/falkcorp/mediacore/tasks"
 )
 
-// CheckBookOpID is the batchable per-book dedup op defined in
-// internal/plugins/dedup/check_book.go.
-const CheckBookOpID = "dedup.check-book"
+// CheckBookKind is the batched per-book dedup check, defined in
+// internal/plugins/dedup/kinds_check_book.go.
+const CheckBookKind tasks.Kind = "books.dedup.check-book"
 
-// OpEnqueuer is the one registry method EnqueueCheckBook needs. Both
-// *registry.Registry and sdk.Registry satisfy it.
-type OpEnqueuer interface {
-	EnqueueOp(ctx context.Context, defID string, params any, opts ...registry.EnqueueOption) (string, error)
-}
-
-// EnqueueCheckBook enqueues dedup.check-book for one book. The op is
-// Batchable, so the registry coalesces bursts of these into one run whose
-// params it builds itself; callers only ever send the single-book shape.
-func EnqueueCheckBook(ctx context.Context, reg OpEnqueuer, bookID string) error {
-	if _, err := reg.EnqueueOp(ctx, CheckBookOpID, map[string]any{"book_id": bookID}); err != nil {
-		return fmt.Errorf("enqueue %s for %s: %w", CheckBookOpID, bookID, err)
-	}
-	return nil
+// EnqueueCheckBook starts CheckBookKind for one book. The kind debounces: core
+// folds a burst of these into one run over every book in it, so callers only
+// ever send the single-book shape.
+func EnqueueCheckBook(ctx context.Context, start taskstart.Starter, bookID string) error {
+	_, err := start.Start(ctx, taskstart.Request{Kind: CheckBookKind, Params: map[string]any{"book_id": bookID}})
+	return err
 }

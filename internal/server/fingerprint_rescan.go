@@ -6,6 +6,7 @@ package server
 import (
 	"net/http"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/fingerprint"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/gin-gonic/gin"
@@ -67,23 +68,13 @@ func (s *Server) triggerFingerprintRescan(c *gin.Context) {
 		return
 	}
 
-	if s.opRegistry == nil {
-		httputil.RespondWithInternalError(c, "operation registry not initialized")
-		return
-	}
-
-	// Convert request to UOS operation params. Pass the MAP directly —
-	// Registry.EnqueueOp does its own json.Marshal. If we pre-marshaled
-	// to []byte here, EnqueueOp would marshal the byte slice itself,
-	// producing a base64 string that fails Unmarshal on the worker
-	// side ("failed to unmarshal params").
 	params := map[string]any{
 		"scope":    scope,
 		"book_ids": req.BookIDs,
 		"force":    req.Force,
 	}
 
-	opID, err := s.opRegistry.EnqueueOp(c.Request.Context(), "acoustid.fingerprint-rescan", params)
+	opID, err := s.starter().Start(c.Request.Context(), taskstart.Request{Kind: "books.acoustid.fingerprint-rescan", Params: params})
 	if err != nil {
 		httputil.InternalError(c, "failed to enqueue fingerprint-rescan", err)
 		return

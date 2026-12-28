@@ -20,6 +20,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
 	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/foldernames"
@@ -218,7 +219,7 @@ type Service struct {
 	// tests and for a non-Pebble store).
 	provenance     database.FileProvenanceRecorder
 	dedupEngine    *dedup.Engine
-	opEnqueuer     dedup.OpEnqueuer                // nil = post-apply dedup check runs in a goroutine
+	start          taskstart.Starter               // post-apply dedup check, with dedup.on_import_via_scheduler on
 	metadataScorer aitypes.MetadataCandidateScorer // optional; nil = fallback to F1
 	llmScorer      aitypes.MetadataCandidateScorer // optional; nil = no LLM rerank tier
 	// safeWriteDeps guards tag/cover writes against Deluge-protected paths.
@@ -1201,8 +1202,8 @@ func (mfs *Service) RunApplyPipelineRenameOnly(ctx context.Context, id string, _
 	organizer.ClearApplyRenameFailure(mfs.db, id)
 
 	// Trigger dedup check after metadata apply
-	if mfs.dedupEngine != nil && config.AppConfig.Dedup.OnImportViaScheduler && mfs.opEnqueuer != nil {
-		if err := dedup.EnqueueCheckBook(context.Background(), mfs.opEnqueuer, id); err != nil {
+	if mfs.dedupEngine != nil && config.AppConfig.Dedup.OnImportViaScheduler {
+		if err := dedup.EnqueueCheckBook(context.Background(), mfs.start, id); err != nil {
 			logger.WarnCtx(context.Background(), "dedup re-check enqueue failed after metadata apply", "id", id, "error", err)
 		}
 	} else if mfs.dedupEngine != nil {

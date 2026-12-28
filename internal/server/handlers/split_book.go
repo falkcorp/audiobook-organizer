@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"net/http"
 	"slices"
 
@@ -20,8 +21,8 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// SplitBookOpEnqueuer is the narrow interface required to trigger a
-// split-book scan operation via the UOS registry.
+// SplitBookOpEnqueuer is the op registry as the filesystem and import handlers
+// use it.
 type SplitBookOpEnqueuer interface {
 	EnqueueOp(ctx context.Context, defID string, params any, opts ...opsregistry.EnqueueOption) (string, error)
 }
@@ -36,28 +37,28 @@ type SplitBookCandidateStore interface {
 
 // SplitBookHandler handles the split-book deduplication HTTP endpoints.
 //
-// opEnqueuer and candStore may be nil when not wired (e.g. in tests or
-// when the embedding store is unavailable). Handlers check for nil and
-// return 503 gracefully.
+// candStore may be nil when not wired (e.g. in tests or when the embedding
+// store is unavailable). Handlers check for nil and return 503 gracefully.
 type SplitBookHandler struct {
-	opEnqueuer SplitBookOpEnqueuer     // may be nil
+	start      taskstart.Starter
 	candStore  SplitBookCandidateStore // may be nil
 	mergeStore dedup.Store             // required by MergeSplitBookClusterRechecked
 }
 
 // NewSplitBookHandler constructs a SplitBookHandler.
-func NewSplitBookHandler(op SplitBookOpEnqueuer, cands SplitBookCandidateStore, store dedup.Store) *SplitBookHandler {
-	return &SplitBookHandler{opEnqueuer: op, candStore: cands, mergeStore: store}
+func NewSplitBookHandler(start taskstart.Starter, cands SplitBookCandidateStore, store dedup.Store) *SplitBookHandler {
+	return &SplitBookHandler{start: start, candStore: cands, mergeStore: store}
+}
+
+// bulkSplitBookMergeParams are the params of books.dedup.split-book-bulk-merge.
+type bulkSplitBookMergeParams struct {
+	Items []dedup.BulkSplitBookMergeItem `json:"items"`
 }
 
 // TriggerSplitBookScan handles POST /api/v1/dedup/split-book-scan.
-// Delegates to the UOS registry to enqueue the dedup.split-book-scan op.
+// Starts books.dedup.split-book-scan.
 func (h *SplitBookHandler) TriggerSplitBookScan(c *gin.Context) {
-	if h.opEnqueuer == nil {
-		httputil.RespondWithInternalError(c, "operation registry not initialized")
-		return
-	}
-	opID, err := h.opEnqueuer.EnqueueOp(c.Request.Context(), "dedup.split-book-scan", nil)
+	opID, err := h.start.Start(c.Request.Context(), taskstart.Request{Kind: "books.dedup.split-book-scan"})
 	if err != nil {
 		httputil.InternalError(c, "failed to enqueue split-book scan", err)
 		return
@@ -190,8 +191,8 @@ type bulkSplitBookMergeRequest struct {
 // queues exactly one durable batch. The operation receives snapshots rather
 // than bare IDs so a rescan cannot change queued repair work.
 func (h *SplitBookHandler) BulkMergeSplitBookCandidates(c *gin.Context) {
-	if h.opEnqueuer == nil || h.candStore == nil {
-		httputil.RespondWithServiceUnavailable(c, "split-book operation or candidate store not available")
+	if h.candStore == nil {
+		httputil.RespondWithServiceUnavailable(c, "split-book store not available")
 		return
 	}
 	var body bulkSplitBookMergeRequest
@@ -261,7 +262,11 @@ func (h *SplitBookHandler) BulkMergeSplitBookCandidates(c *gin.Context) {
 	if body.DryRun != nil {
 		dryRun = *body.DryRun
 	}
-	opID, err := h.opEnqueuer.EnqueueOp(c.Request.Context(), "dedup.split-book-bulk-merge", dedup.BulkSplitBookMergeParams{Items: items, DryRun: &dryRun})
+	opID, err := h.start.Start(c.Request.Context(), taskstart.Request{
+		Kind:    "books.dedup.split-book-bulk-merge",
+		Params:  bulkSplitBookMergeParams{Items: items},
+		Preview: dryRun,
+	})
 	if err != nil {
 		httputil.InternalError(c, "failed to enqueue split-book bulk merge", err)
 		return

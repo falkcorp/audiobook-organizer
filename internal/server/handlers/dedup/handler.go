@@ -14,7 +14,7 @@
 // package server (it is shared with other domains). As a result package deduphandler never imports package server.
 //
 // The store and the embedding store are WIRE-TIME SNAPSHOTS (assigned once in
-// New, never swapped after that). opRegistry / mergeService / dedupEngine are
+// New, never swapped after that). mergeService / dedupEngine are
 // also interface snapshots taken at wire time (assigned once in registry_wire,
 // before setupRoutes, and never swapped), each guarded against typed-nil boxing
 // by the controller.
@@ -45,6 +45,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/applycap"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -86,10 +87,8 @@ type Handler struct {
 	// EmbeddingStore is a clean db type under heavy multi-method use.
 	embeddingStore *database.EmbeddingStore
 
-	// opRegistry backs the scan-trigger endpoints. Interface snapshot guarded by
-	// the controller against typed-nil boxing so the in-method `== nil` guards
-	// (mirroring the old `s.opRegistry == nil` checks) hold.
-	opRegistry OperationsRegistry
+	// start backs the scan-trigger endpoints.
+	start taskstart.Starter
 
 	// mergeService backs the merge / bulk-merge / cluster / series endpoints.
 	// Interface snapshot, typed-nil guarded by the controller.
@@ -171,7 +170,7 @@ func New(
 	store DedupStore,
 	seriesBooks SeriesBooksStore,
 	embeddingStore *database.EmbeddingStore,
-	opRegistry OperationsRegistry,
+	start taskstart.Starter,
 	mergeService MergeService,
 	dedupEngine DedupEngine,
 	events topics.Publisher,
@@ -181,7 +180,7 @@ func New(
 		store:                      store,
 		seriesBooks:                seriesBooks,
 		embeddingStore:             embeddingStore,
-		opRegistry:                 opRegistry,
+		start:                      start,
 		mergeService:               mergeService,
 		dedupEngine:                dedupEngine,
 		events:                     events,
@@ -2463,13 +2462,9 @@ func (h *Handler) RejectDedupCandidate(c *gin.Context) {
 }
 
 // TriggerDedupScan handles POST /api/v1/dedup/scan.
-// Delegates to the UOS registry (dedup.full-scan op) since UOS-09.
+// Starts books.dedup.full-scan.
 func (h *Handler) TriggerDedupScan(c *gin.Context) {
-	if h.opRegistry == nil {
-		httputil.RespondWithInternalError(c, "operation registry not initialized")
-		return
-	}
-	opID, err := h.opRegistry.EnqueueOp(c.Request.Context(), "dedup.full-scan", nil)
+	opID, err := h.start.Start(c.Request.Context(), taskstart.Request{Kind: "books.dedup.full-scan"})
 	if err != nil {
 		httputil.InternalError(c, "failed to enqueue dedup scan", err)
 		return
@@ -2478,13 +2473,9 @@ func (h *Handler) TriggerDedupScan(c *gin.Context) {
 }
 
 // TriggerDedupLLM handles POST /api/v1/dedup/scan-llm.
-// Delegates to the UOS registry (dedup.llm-review op) since UOS-09.
+// Starts books.dedup.llm-review.
 func (h *Handler) TriggerDedupLLM(c *gin.Context) {
-	if h.opRegistry == nil {
-		httputil.RespondWithInternalError(c, "operation registry not initialized")
-		return
-	}
-	opID, err := h.opRegistry.EnqueueOp(c.Request.Context(), "dedup.llm-review", nil)
+	opID, err := h.start.Start(c.Request.Context(), taskstart.Request{Kind: "books.dedup.llm-review"})
 	if err != nil {
 		httputil.InternalError(c, "failed to enqueue LLM review", err)
 		return
@@ -2493,13 +2484,9 @@ func (h *Handler) TriggerDedupLLM(c *gin.Context) {
 }
 
 // TriggerDedupAcoustID handles POST /api/v1/dedup/scan-acoustid.
-// Delegates to the UOS registry (acoustid.scan op) since UOS-09.
+// Starts books.acoustid.scan.
 func (h *Handler) TriggerDedupAcoustID(c *gin.Context) {
-	if h.opRegistry == nil {
-		httputil.RespondWithInternalError(c, "operation registry not initialized")
-		return
-	}
-	opID, err := h.opRegistry.EnqueueOp(c.Request.Context(), "acoustid.scan", nil)
+	opID, err := h.start.Start(c.Request.Context(), taskstart.Request{Kind: "books.acoustid.scan"})
 	if err != nil {
 		httputil.InternalError(c, "failed to enqueue acoustid scan", err)
 		return
@@ -2508,23 +2495,19 @@ func (h *Handler) TriggerDedupAcoustID(c *gin.Context) {
 }
 
 // ResetAcoustIDFingerprints handles POST /api/v1/dedup/reset-acoustid.
-// Enqueues acoustid.reset-all (clears every stored fingerprint + drops
+// Starts books.acoustid.reset-all (clears every stored fingerprint + drops
 // acoustid-layer dedup candidates) immediately followed by a forced
-// fingerprint rescan over the whole library. Both ops share the
-// "acoustid.fingerprint" concurrency key so the rescan queues behind the
+// fingerprint rescan over the whole library. Both kinds share one
+// concurrency key so the rescan queues behind the
 // reset and runs sequentially.
 func (h *Handler) ResetAcoustIDFingerprints(c *gin.Context) {
-	if h.opRegistry == nil {
-		httputil.RespondWithInternalError(c, "operation registry not initialized")
-		return
-	}
-	resetID, err := h.opRegistry.EnqueueOp(c.Request.Context(), "acoustid.reset-all", nil)
+	resetID, err := h.start.Start(c.Request.Context(), taskstart.Request{Kind: "books.acoustid.reset-all"})
 	if err != nil {
 		httputil.InternalError(c, "failed to enqueue acoustid reset", err)
 		return
 	}
 	rescanParams := map[string]any{"scope": "all", "force": true}
-	rescanID, err := h.opRegistry.EnqueueOp(c.Request.Context(), "acoustid.fingerprint-rescan", rescanParams)
+	rescanID, err := h.start.Start(c.Request.Context(), taskstart.Request{Kind: "books.acoustid.fingerprint-rescan", Params: rescanParams})
 	if err != nil {
 		// Reset already enqueued; rescan failure is non-fatal — surface it
 		// in the response so the operator can re-run rescan manually.
@@ -2544,16 +2527,12 @@ func (h *Handler) ResetAcoustIDFingerprints(c *gin.Context) {
 }
 
 // PurgeStaleCandidates handles POST /api/v1/dedup/purge-stale.
-// Enqueues the dedup.purge-stale UOS op so the cleanup shows up in the
+// Starts books.dedup.purge-stale so the cleanup shows up in the
 // bell with proper start/end log lines, instead of silently running and
 // returning a count. Engine.PurgeStaleCandidates still does the actual
 // work — see internal/plugins/dedup/purge_stale.go.
 func (h *Handler) PurgeStaleCandidates(c *gin.Context) {
-	if h.opRegistry == nil {
-		httputil.RespondWithInternalError(c, "operation registry not initialized")
-		return
-	}
-	opID, err := h.opRegistry.EnqueueOp(c.Request.Context(), "dedup.purge-stale", nil)
+	opID, err := h.start.Start(c.Request.Context(), taskstart.Request{Kind: "books.dedup.purge-stale"})
 	if err != nil {
 		httputil.InternalError(c, "failed to enqueue dedup purge-stale", err)
 		return
@@ -2562,13 +2541,9 @@ func (h *Handler) PurgeStaleCandidates(c *gin.Context) {
 }
 
 // TriggerEmbedScan handles POST /api/v1/dedup/embed.
-// Delegates to the UOS registry (dedup.embed-scan op) since UOS-07.
+// Starts books.dedup.embed-scan.
 func (h *Handler) TriggerEmbedScan(c *gin.Context) {
-	if h.opRegistry == nil {
-		httputil.RespondWithInternalError(c, "operation registry not initialized")
-		return
-	}
-	opID, err := h.opRegistry.EnqueueOp(c.Request.Context(), "dedup.embed-scan", nil)
+	opID, err := h.start.Start(c.Request.Context(), taskstart.Request{Kind: "books.dedup.embed-scan"})
 	if err != nil {
 		httputil.InternalError(c, "failed to enqueue embed scan", err)
 		return

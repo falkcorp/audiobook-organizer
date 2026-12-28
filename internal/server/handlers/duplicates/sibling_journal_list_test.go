@@ -11,6 +11,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/duplicates"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary/vptest"
@@ -27,7 +28,7 @@ func TestListSiblingMoveJournals_LimitCap(t *testing.T) {
 		require.NoError(t, f.S.SetRaw("merge:sibling-journal:"+id, data))
 	}
 	ms := merge.NewService(f.S)
-	h := duplicates.New(f.S, nil, nil, nil,
+	h := duplicates.New(f.S, nil, taskstart.Starter{}, nil,
 		func() duplicates.MergeService { return ms }, nil)
 	count := func(url string) int {
 		w := doReq(t, h.ListSiblingMoveJournals, http.MethodGet, url, nil)

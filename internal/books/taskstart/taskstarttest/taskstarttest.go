@@ -20,6 +20,29 @@ type Started struct {
 	Req  tasks.StartRequest
 }
 
+// String is the start in one line for an assertion: the kind, the mode, the
+// params, and what else the request names.
+func (s Started) String() string {
+	mode := "unset"
+	switch s.Req.Mode {
+	case tasks.ModeRequestLive:
+		mode = "live"
+	case tasks.ModeRequestPreview:
+		mode = "preview"
+	}
+	out := string(s.Kind) + " " + mode
+	if s.Req.Params != nil {
+		out += " " + string(s.Req.Params)
+	}
+	if s.Req.PlanRef != "" {
+		out += " plan=" + string(s.Req.PlanRef)
+	}
+	if s.Req.Route != "" {
+		out += " route=" + s.Req.Route
+	}
+	return out
+}
+
 // Client records every Start and answers it with Ref and Err. Any other
 // method panics.
 type Client struct {
@@ -47,4 +70,13 @@ func (c *Client) Starts() []Started {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return append([]Started(nil), c.starts...)
+}
+
+// Lines is every recorded start as a String, oldest first; nil for none.
+func (c *Client) Lines() []string {
+	var out []string
+	for _, s := range c.Starts() {
+		out = append(out, s.String())
+	}
+	return out
 }

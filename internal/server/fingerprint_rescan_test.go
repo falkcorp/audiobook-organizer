@@ -11,17 +11,16 @@ import (
 	"testing"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart/taskstarttest"
+	"github.com/falkcorp/audiobook-organizer/internal/fingerprint"
+	"github.com/falkcorp/mediacore/tasks"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 // newRescanTestServer wires a Server with the bare minimum to exercise
-// the request-validation paths of triggerFingerprintRescan. We do NOT wire
-// up an operations queue here — the validation guard rejects requests
-// before the queue is touched, so the queue-nil path is what we assert on
-// happy bodies. (End-to-end queue exercise is covered by the larger
-// integration suites.)
+// triggerFingerprintRescan; a test that starts a job sets taskClient.
 func newRescanTestServer(t *testing.T) (*Server, *gin.Engine) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
@@ -57,14 +56,27 @@ func TestFingerprintRescan_RejectsUnknownScope(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, w.Code, "body=%s", w.Body.String())
 }
 
-func TestFingerprintRescan_DefaultsToMissingScope(t *testing.T) {
-	// Empty body should default to scope=missing and pass validation.
-	// The handler then trips on a missing operation queue (500), which
-	// proves we got past validation. Either way, validation must not
-	// reject with 400.
-	_, router := newRescanTestServer(t)
-	w := postRescanJSON(t, router, struct{}{})
-	assert.NotEqual(t, http.StatusBadRequest, w.Code,
-		"empty body should default scope=missing, not bad-request; got %d body=%s",
-		w.Code, w.Body.String())
+// An empty body starts a rescan of the files missing a fingerprint, and the
+// request's scope, ids and force reach the kind as sent.
+func TestFingerprintRescan_StartsTheKind(t *testing.T) {
+	if !fingerprint.Available() {
+		t.Skip("no fingerprint backend on this machine")
+	}
+	for name, tc := range map[string]struct {
+		body any
+		want string
+	}{
+		"empty body": {struct{}{}, `books.acoustid.fingerprint-rescan live {"book_ids":null,"force":false,"scope":"missing"}`},
+		"books":      {FingerprintRescanRequest{Scope: scopeBooks, BookIDs: []string{"b1"}, Force: true}, `books.acoustid.fingerprint-rescan live {"book_ids":["b1"],"force":true,"scope":"books"}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, router := newRescanTestServer(t)
+			client := &taskstarttest.Client{Ref: tasks.RunRef{ID: "run-1"}}
+			srv.taskClient = client.Provider()
+			w := postRescanJSON(t, router, tc.body)
+			require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+			require.Contains(t, w.Body.String(), `"op_id":"run-1"`)
+			require.Equal(t, []string{tc.want}, client.Lines())
+		})
+	}
 }

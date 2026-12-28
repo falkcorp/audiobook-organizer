@@ -61,7 +61,7 @@ func (s *Server) wireDedupRescoreStarter(p *dedupplugin.Plugin) {
 	if p == nil || s.tasksOnCore == nil || s.taskClient == nil {
 		return
 	}
-	start := taskstart.New(s.taskClient)
+	start := s.starter()
 	p.SetRescoreStarter(func(ctx context.Context, params json.RawMessage) (string, error) {
 		return start.Start(ctx, taskstart.Request{Kind: dedupplugin.RescoreKind, Params: params})
 	})
