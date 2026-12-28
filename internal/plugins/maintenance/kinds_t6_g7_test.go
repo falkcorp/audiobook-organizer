@@ -990,6 +990,7 @@ func t6g7WriteCases() []t6g7WriteCase {
 					"01BATBOOK00000000000000H1": {ID: "01BATBOOK00000000000000H1", Title: "(3/12) Hush"},
 				}
 			},
+			caps: []int{max(min(runtime.NumCPU(), 8), 1)},
 			live: []string{"ModifyBook 01BATBOOK00000000000000H1 title=Hush"},
 		},
 		{
@@ -1278,6 +1279,30 @@ func TestT6G7Kinds_TitleBackfillLeavesATitleChangedUnderneath(t *testing.T) {
 	_, err := runT6G7Kind(t, def, tasks.ModeLive, &t6g7GateWriter{name: "gotham"}, "")
 	require.NoError(t, err)
 	require.Empty(t, p.rec.snapshot(), "a title changed underneath was overwritten")
+}
+
+// The pooled retitle pass writes every book that needs it, once, and counts the
+// ones it left alone.
+func TestT6G7Kinds_TitleBackfillRetitlesEveryBookOnce(t *testing.T) {
+	const n = 200
+	p := newT6G7Probe(t)
+	st := &t6g7TestStore{}
+	p.store, p.rec.books = st, map[string]*database.Book{}
+	var want []string
+	for i := range n {
+		id, title := fmt.Sprintf("01BATBOOK%017d", i), fmt.Sprintf("(1/9) Hush %d", i)
+		st.cores = append(st.cores, database.BookCore{ID: id, Title: title})
+		if i%10 == 0 {
+			title = "Hush (curated)"
+		} else {
+			want = append(want, fmt.Sprintf("ModifyBook %s title=Hush %d", id, i))
+		}
+		p.rec.books[id] = &database.Book{ID: id, Title: title}
+	}
+	def := t6g7ByKind(t, (&Plugin{}).t6g7Kinds(p.deps(), nil), titleBackfillKind)
+	_, err := runT6G7Kind(t, def, tasks.ModeLive, &t6g7GateWriter{name: "gotham"}, "")
+	require.NoError(t, err)
+	require.ElementsMatch(t, want, p.rec.snapshot())
 }
 
 // No books, no hold: HEAD returned before taking the scan stand-down, so a run

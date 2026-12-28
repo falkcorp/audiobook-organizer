@@ -140,7 +140,7 @@ type t6g7ItemsOptions struct {
 	// running counters. Called inside the worker goroutines, so it reads them
 	// atomically. The native pool cannot carry it: tasks.ItemsOptions.Label is
 	// pure (the item only), so a counter label is dropped natively (a recorded
-	// seam in seams.d/F5-12.md: the title-repair, tag-backfill, version-group-primary-repair,
+	// seam in seams.d/F5-12.md: the title-repair, title-backfill, tag-backfill, version-group-primary-repair,
 	// rewrite-path-prefix and repoint-missing-to-folder-audio loops).
 	Label func(i, total int) string
 	// PureLabel is HEAD's label for a loop whose label reads only the item index

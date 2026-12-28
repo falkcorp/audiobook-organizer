@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync/atomic"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
@@ -57,9 +58,7 @@ type titleBackfillEnv struct {
 // titleBackfillNative is the native kind. Preview is the dry run HEAD's default
 // was; Live writes the stripped titles.
 //
-// The retitle loop is sequential, as HEAD's was: one ModifyBook per book that
-// needs a new title, in listing order. Parallelism is Sequential to keep R4's
-// 1:1; a pool over disjoint books is the follow-up in todo.d.
+// The retitle pass runs title-repair's pool, one book an item.
 func (p *Plugin) titleBackfillNative(deps t6g7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	c := t6g7Common(titleBackfillKind, sched)
 	c.Title = "Strip chapter prefixes from book titles"
@@ -173,38 +172,42 @@ func titleBackfillCore(ctx context.Context, dryRun bool, env titleBackfillEnv) e
 	env.Progress(0, toChange,
 		fmt.Sprintf("Phase 2/2: updating %d titles…", toChange))
 
-	var changed, changedUnder, errCount int
-	for i, u := range toUpdate {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-
+	// One item is one book, held by its booklock for the write, so no two workers
+	// touch the same row.
+	var changed, changedUnder, errCount atomic.Int64
+	err = env.Items(ctx, titleRepairParallelism(), toChange, t6g7ItemsOptions{
+		Label: func(i, t int) string {
+			return fmt.Sprintf("Phase 2/2: updated %d/%d titles", changed.Load(), t)
+		},
+	}, func(ctx context.Context, i int) error {
+		u := toUpdate[i]
 		env.Log(slog.LevelInfo, fmt.Sprintf(
 			"book %s: %q → %q", u.book.ID, u.book.Title, u.newTitle))
-
-		if !dryRun {
-			// u.book is Core (slim); retitleBook re-reads the full row and
-			// writes only Title, so nothing else on the row is disturbed.
-			if err := booklock.Do(ctx, []string{u.book.ID}, func() error { return retitleBook(env.Writer, u.book.ID, u.book.Title, u.newTitle) }); err != nil {
-				if ctx.Err() != nil {
-					return ctx.Err()
-				}
-				if errors.Is(err, errRetitleChangedUnderneath) {
-					changedUnder++
-					env.Log(slog.LevelInfo, fmt.Sprintf(
-						"book %s: title changed underneath, not retitled: %v", u.book.ID, err))
-					continue
-				}
-				errCount++
-				env.Log(slog.LevelWarn, fmt.Sprintf(
-					"book %s: retitle failed: %v", u.book.ID, err))
-				continue
-			}
+		if dryRun {
+			changed.Add(1)
+			return nil
 		}
-		changed++
-
-		env.Progress(i+1, toChange,
-			fmt.Sprintf("Phase 2/2: updated %d/%d titles", i+1, toChange))
+		// u.book is Core (slim); retitleBook re-reads the full row and
+		// writes only Title, so nothing else on the row is disturbed.
+		err := booklock.Do(ctx, []string{u.book.ID}, func() error { return retitleBook(env.Writer, u.book.ID, u.book.Title, u.newTitle) })
+		switch {
+		case err == nil:
+			changed.Add(1)
+		case ctx.Err() != nil:
+			return ctx.Err()
+		case errors.Is(err, errRetitleChangedUnderneath):
+			changedUnder.Add(1)
+			env.Log(slog.LevelInfo, fmt.Sprintf(
+				"book %s: title changed underneath, not retitled: %v", u.book.ID, err))
+		default:
+			errCount.Add(1)
+			env.Log(slog.LevelWarn, fmt.Sprintf(
+				"book %s: retitle failed: %v", u.book.ID, err))
+		}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
 
 	suffix := ""
@@ -212,17 +215,17 @@ func titleBackfillCore(ctx context.Context, dryRun bool, env titleBackfillEnv) e
 		suffix = " (dry run — no writes)"
 	}
 	result := fmt.Sprintf("Scanned %d books: %d titles updated, %d skipped, %d changed underneath, %d errors%s",
-		scanned, changed, skipped, changedUnder, errCount, suffix)
+		scanned, changed.Load(), skipped, changedUnder.Load(), errCount.Load(), suffix)
 	env.Log(slog.LevelInfo, result)
 	env.Progress(toChange, toChange, result)
 
-	if errCount > 0 {
-		return fmt.Errorf("%d retitle errors (see op log for details)", errCount)
+	if n := errCount.Load(); n > 0 {
+		return fmt.Errorf("%d retitle errors (see op log for details)", n)
 	}
 	if dryRun {
 		env.summary(fmt.Sprintf("%d titles would be updated", toChange))
 	} else {
-		env.summary(titleBackfillRunSummary(changed, skipped))
+		env.summary(titleBackfillRunSummary(int(changed.Load()), skipped))
 	}
 	return nil
 }
