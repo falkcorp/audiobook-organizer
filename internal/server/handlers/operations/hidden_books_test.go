@@ -56,7 +56,7 @@ func TestOperationReads_LeaveOutHiddenBooks(t *testing.T) {
 	}, nil)
 
 	path := "/lib/zd/zd-one.m4b"
-	h := operations.New(storeWithRows{mock, rows}, nil, nil, nil, nil,
+	h := operations.New(storeWithRows{mock, rows},
 		func(time.Duration) ([]database.Operation, error) {
 			return []database.Operation{{ID: "stale-1", Message: "reading Zebra Diary", FolderPath: &path}}, nil
 		}, nil,

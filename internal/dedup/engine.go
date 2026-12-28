@@ -476,7 +476,7 @@ func (de *Engine) ReloadScoreConfig(ctx context.Context, cfg unified.ScoreConfig
 // operator should prefer them:
 //
 //  1. The OPERATION (internal/plugins/dedup/rescore_op.go), reachable via
-//     POST /api/v1/operations/v2. It shares dedup.full-scan's ConcurrencyKey,
+//     POST /api/core/v1/tasks/definitions/books.dedup.rescore/runs. It shares dedup.full-scan's ConcurrencyKey,
 //     so it waits for a running scan instead of interleaving writes with it,
 //     and it shows up in the operations UI with progress and a red/green
 //     outcome. This is the one to use.
@@ -484,7 +484,7 @@ func (de *Engine) ReloadScoreConfig(ctx context.Context, cfg unified.ScoreConfig
 //     same work INLINE in the request and does NOT take the scan's key. It is
 //     the fallback for when the ops registry is unavailable — which is exactly
 //     one of the cases these messages are reporting.
-const RescoreRemedy = `queue it as an operation: POST /api/v1/operations/v2 {"def_id":"dedup.rescore","params":{"apply":true}} — or, if you need it inline, POST /api/v1/dedup/rescore {"apply":true}`
+const RescoreRemedy = `queue it as an operation: POST /api/core/v1/tasks/definitions/books.dedup.rescore/runs {"mode":"live"} — or, if you need it inline, POST /api/v1/dedup/rescore {"apply":true}`
 
 // HydrateStats is the full per-bucket accounting for one HydrateChromem run.
 //

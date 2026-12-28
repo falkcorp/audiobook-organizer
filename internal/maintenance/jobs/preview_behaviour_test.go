@@ -11,6 +11,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 )
 
 // TestPreviewBehaviour_RepointVersionPrimary runs the job on what
@@ -46,7 +47,7 @@ func TestPreviewBehaviour_RepointVersionPrimary(t *testing.T) {
 		t.Run(tc.mode, func(t *testing.T) {
 			s := ddRealStore(t)
 			imported, twins := rvpSeedRun(t, s, "/lib/imported/Saga", "Saga", 3, "vg")
-			raw, err := spec.Resolve(json.RawMessage(`{}`), tc.mode)
+			raw, err := previewtest.Resolve(spec, json.RawMessage(`{}`), tc.mode)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -14,6 +14,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/regroup"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 )
 
 // countingReviewStore counts the review-queue writes the regroup op makes.
@@ -65,7 +66,7 @@ func TestPreviewBehaviour_RegroupShatteredAI(t *testing.T) {
 			p := &Plugin{deps: fakeDeps{store: store}}
 			def := p.regroupShatteredAIDef()
 
-			params, err := def.Preview.Resolve(json.RawMessage(`{}`), tc.mode)
+			params, err := previewtest.Resolve(def.Preview, json.RawMessage(`{}`), tc.mode)
 			if err != nil {
 				t.Fatalf("Resolve(%s): %v", tc.mode, err)
 			}

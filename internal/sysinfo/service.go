@@ -23,13 +23,7 @@ import (
 // here and almost none of them used.
 type SystemServiceStore interface {
 	GetDashboardStats() (*database.DashboardStats, error)
-	GetOperationLogs(operationID string) ([]database.OperationLog, error)
 	ListOperationsV2Since(since time.Time, limit int) ([]database.OperationV2Row, error)
-
-	// GetRecentOperations is the retired v1 reader. It is kept for
-	// CollectSystemLogs alone — see the comment at that call site for why
-	// repointing it to v2 would not fix anything.
-	GetRecentOperations(limit int) ([]database.Operation, error)
 }
 
 // Recent operations on the dashboard: Shown is how many are listed, Window how
@@ -45,11 +39,6 @@ const (
 // plan params, its error text naming a target user, its actor) from a caller
 // who may not run its fixer.
 type OperationReadCheck func(row *database.OperationV2Row) bool
-
-// LogReadCheck reports whether the caller may read one log entry. The server
-// passes a check that refuses an entry naming other users' own data to a caller
-// without users.manage (activity.NamesOthersUserLog on its message and details).
-type LogReadCheck func(entry SystemLogEntry) bool
 
 // RecentOperations is the dashboard's "Recent Operations" panel, shared by
 // GET /system/status and GET /dashboard. This read the v1 `operation:` keyspace
@@ -196,14 +185,6 @@ type SystemRuntimeStatus struct {
 
 type SystemOperationsInfo struct {
 	Recent []database.Operation `json:"recent"`
-}
-
-type SystemLogEntry struct {
-	OperationID string    `json:"operation_id"`
-	Timestamp   time.Time `json:"timestamp"`
-	Level       string    `json:"level"`
-	Message     string    `json:"message"`
-	Details     *string   `json:"details,omitempty"`
 }
 
 // CollectSystemStatus gathers system status information. mayRead decides which
@@ -356,103 +337,4 @@ func (ss *SystemService) PaginateLogs(logs []database.OperationLog, page, pageSi
 // GetFormattedUptime returns uptime as a formatted string
 func (ss *SystemService) GetFormattedUptime(startTime time.Time) string {
 	return time.Since(startTime).String()
-}
-
-// CollectSystemLogs gathers logs for recent operations with filtering and
-// pagination. mayRead decides which entries the caller may read: it is applied
-// before the entries are counted and sliced, so total and the page agree with
-// what the caller sees. A nil mayRead serves none, so a caller that forgets to
-// say who is asking gets an empty list, not every line.
-func (ss *SystemService) CollectSystemLogs(level, search string, limit, offset int, mayRead LogReadCheck) ([]SystemLogEntry, int, error) {
-	if ss.db == nil {
-		return nil, 0, fmt.Errorf("database not initialized")
-	}
-
-	if limit <= 0 {
-		limit = 100
-	}
-	if offset < 0 {
-		offset = 0
-	}
-
-	// ⚠️ DELIBERATELY STILL ON THE v1 READER. Repointing this to v2 would look
-	// like a fix and change nothing, so it is left alone until the real fix.
-	//
-	// This walks operation ids only to call GetOperationLogs(op.ID), which reads
-	// the `operationlog:` keyspace. That keyspace has no writer: AddOperationLog
-	// was called only from logger.OperationLogger, which was only constructed by
-	// logger.ForOperation, and ForOperation had zero production callers (the
-	// logger package deleted both on 2026-10-18). Ops log through the activity
-	// store instead (see the note at server/batch_save_op.go:99, which spells
-	// out that the two are different keyspaces). Verified against production
-	// 2026-09-07: GET /system/logs returns {"logs":null,"total":0}.
-	//
-	// So the System Logs page is already empty, and it is empty for a reason
-	// that has nothing to do with which keyspace supplies the ids. Feeding it
-	// fresh v2 ids would return logs for none of them either. The real fix is
-	// to source this endpoint from the activity store; filed separately.
-	operations, err := ss.db.GetRecentOperations(50)
-	if err != nil {
-		return nil, 0, fmt.Errorf("failed to fetch operations")
-	}
-
-	var allLogs []SystemLogEntry
-	searchLower := strings.ToLower(search)
-
-	for _, op := range operations {
-		logs, err := ss.db.GetOperationLogs(op.ID)
-		if err != nil {
-			continue
-		}
-
-		for _, logEntry := range logs {
-			if level != "" && logEntry.Level != level {
-				continue
-			}
-
-			if searchLower != "" {
-				found := strings.Contains(strings.ToLower(logEntry.Message), searchLower)
-				if !found && logEntry.Details != nil {
-					found = strings.Contains(strings.ToLower(*logEntry.Details), searchLower)
-				}
-				if !found {
-					continue
-				}
-			}
-
-			entry := SystemLogEntry{
-				OperationID: op.ID,
-				Timestamp:   logEntry.CreatedAt,
-				Level:       logEntry.Level,
-				Message:     logEntry.Message,
-				Details:     logEntry.Details,
-			}
-			if mayRead == nil || !mayRead(entry) {
-				continue
-			}
-			allLogs = append(allLogs, entry)
-		}
-	}
-
-	// Newest first. This runs over the FULL collected set before the
-	// offset/limit slice below, so it sorts the whole collected population
-	// rather than one page. That population is bounded -- GetRecentOperations
-	// caps it at 50 operations above -- but each operation contributes all of
-	// its log entries, so the set being sorted is much larger than 50 and is not
-	// bounded by the caller's page size.
-	sort.SliceStable(allLogs, func(a, b int) bool {
-		return allLogs[a].Timestamp.After(allLogs[b].Timestamp)
-	})
-
-	total := len(allLogs)
-	start := offset
-	end := offset + limit
-	if start > total {
-		start = total
-	}
-	if end > total {
-		end = total
-	}
-
-	return allLogs[start:end], total, nil
 }

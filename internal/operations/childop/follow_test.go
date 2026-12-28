@@ -37,14 +37,13 @@ func row(status string, cur, total int, msg string) *database.OperationV2Row {
 	return &database.OperationV2Row{Status: status, ProgressCurrent: cur, ProgressTotal: total, ProgressMessage: msg}
 }
 
-func follow(t *testing.T, r Reader, paused func() bool) (*database.OperationV2Row, []Observation, error) {
+func follow(t *testing.T, r Reader) (*database.OperationV2Row, []Observation, error) {
 	t.Helper()
 	var obs []Observation
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	final, err := Follow(ctx, r, "child", Options{
 		Interval:  time.Millisecond,
-		Paused:    paused,
 		OnObserve: func(o Observation) { obs = append(obs, o) },
 	})
 	return final, obs, err
@@ -56,7 +55,7 @@ func TestFollow_ReturnsTerminalRow(t *testing.T) {
 		"interrupted_ask", "interrupted_restart", "interrupted",
 	} {
 		r := &scriptReader{rows: []*database.OperationV2Row{row("running", 1, 2, "a"), row(status, 2, 2, "")}}
-		final, _, err := follow(t, r, nil)
+		final, _, err := follow(t, r)
 		if err != nil || final == nil || final.Status != status {
 			t.Fatalf("%s: got row %+v err %v", status, final, err)
 		}
@@ -73,7 +72,7 @@ func TestFollow_RunningReportsOnlyChanges(t *testing.T) {
 		row("running", 2, 10, "two"), // message moved: one report
 		row("completed", 10, 10, ""),
 	}}
-	_, obs, err := follow(t, r, nil)
+	_, obs, err := follow(t, r)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,26 +92,19 @@ func TestFollow_LastProgressAtIsAChange(t *testing.T) {
 	a, b := row("running", 1, 10, "x"), row("running", 1, 10, "x")
 	a.LastProgressAt, b.LastProgressAt = &t1, &t2
 	r := &scriptReader{rows: []*database.OperationV2Row{a, b, row("completed", 1, 1, "")}}
-	_, obs, _ := follow(t, r, nil)
+	_, obs, _ := follow(t, r)
 	if len(obs) != 2 {
 		t.Fatalf("want 2 reports, got %d", len(obs))
 	}
 }
 
-// Queued and paused rows do not change, and must be relayed on every poll.
-func TestFollow_QueuedAndPausedReportEveryPoll(t *testing.T) {
+// Queued rows do not change, and must be relayed on every poll.
+func TestFollow_QueuedReportsEveryPoll(t *testing.T) {
 	q := row("queued", 0, 0, "")
 	r := &scriptReader{rows: []*database.OperationV2Row{q, q, q, row("completed", 1, 1, "")}}
-	_, obs, _ := follow(t, r, nil)
+	_, obs, _ := follow(t, r)
 	if len(obs) != 3 || obs[0].Event != EventQueued {
 		t.Fatalf("queued: want 3 EventQueued, got %+v", obs)
-	}
-
-	run := row("running", 3, 10, "parked")
-	r = &scriptReader{rows: []*database.OperationV2Row{run, run, run, run, row("completed", 1, 1, "")}}
-	_, obs, _ = follow(t, r, func() bool { return true })
-	if len(obs) != 4 || obs[0].Event != EventPaused {
-		t.Fatalf("paused: want 4 EventPaused, got %+v", obs)
 	}
 }
 
@@ -122,7 +114,7 @@ func TestFollow_ReadErrorsAreSilent(t *testing.T) {
 		rows:  []*database.OperationV2Row{nil, row("running", 0, 1, ""), row("running", 0, 1, ""), row("completed", 1, 1, "")},
 		errAt: map[int]bool{1: true},
 	}
-	final, obs, err := follow(t, r, nil)
+	final, obs, err := follow(t, r)
 	if err != nil || final.Status != "completed" {
 		t.Fatalf("got %+v %v", final, err)
 	}

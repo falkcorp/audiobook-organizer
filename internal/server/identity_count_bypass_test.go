@@ -22,7 +22,7 @@ import (
 // would all open on it. Under core identity none may (F4-08 fix-forward; the
 // sites #5061 shipped with the count bypass reachable).
 
-// TestCountBypass_UnmarkedContextHoldsNothing: permHolds and the ops v3 Holds
+// TestCountBypass_UnmarkedContextHoldsNothing: permHolds
 // on a server under core identity, asked about a context the identity's Bind
 // did not mark, hold nothing; HEAD's chain on the same empty store holds
 // everything (its first-run bypass), which is the branch they must not reach.
@@ -31,8 +31,6 @@ func TestCountBypass_UnmarkedContextHoldsNothing(t *testing.T) {
 	anon := ginOf(context.Background())
 	require.True(t, w.head.permHolds()(anon, auth.PermLibraryView), "precondition: HEAD's first-run bypass holds on an empty store")
 	assert.False(t, w.core.permHolds()(anon, auth.PermLibraryView), "permHolds took HEAD's first-run bypass under core identity")
-	assert.False(t, w.core.opsV3Authz().Holds(ginOf(context.Background()), auth.PermLibraryView),
-		"the ops v3 Holds took HEAD's first-run bypass under core identity")
 }
 
 // TestCountBypass_ConfigFirstRunIsClosed: under core identity there is no
@@ -43,15 +41,6 @@ func TestCountBypass_ConfigFirstRunIsClosed(t *testing.T) {
 	require.False(t, config.Snapshot().SetupComplete, "precondition: setup is not complete")
 	require.True(t, w.head.configFirstRun(), "precondition: HEAD's window is open on an empty store")
 	assert.False(t, w.core.configFirstRun(), "the first-run config window opened under core identity")
-}
-
-// TestCountBypass_SessionStillStandsAsksCore: the stream recheck under core
-// identity is core's Refresh; with no principal it does not stand, whatever
-// books' (empty) user count says, where HEAD's no-accounts allowance would.
-func TestCountBypass_SessionStillStandsAsksCore(t *testing.T) {
-	w := newSiteWorld(t, false, true)
-	require.True(t, w.head.sessionStillStands()(ginOf(context.Background())), "precondition: HEAD stands on an empty store")
-	assert.False(t, w.core.sessionStillStands()(ginOf(w.ctxOf(true, nil, nil, nil))), "a stream with no principal stood under core identity")
 }
 
 // TestSeedRolesAndTokens_WritesNoRetiredRowUnderCoreIdentity: under core

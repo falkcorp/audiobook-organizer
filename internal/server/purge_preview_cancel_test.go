@@ -51,8 +51,7 @@ func (f *credGuardFixture) opStatus(t *testing.T, id string) string {
 }
 
 // N-3. DELETE /audiobooks/purge-soft-deleted/preview/:id lets the user who
-// started a preview cancel it with library.delete alone (the generic cancel
-// needs settings.manage). It refuses another user's preview, a real purge and
+// started a preview cancel it with library.delete alone. It refuses another user's preview, a real purge and
 // any other operation, and leaves their rows as they were.
 func TestCancelPurgePreviewRoute(t *testing.T) {
 	// Idle registry: the rows below are stored as "queued" and must still read
@@ -69,12 +68,8 @@ func TestCancelPurgePreviewRoute(t *testing.T) {
 	f.queuedPurgeRow(t, "other-op", "maintenance.purge-deleted", `{"dry_run":true}`, ownerID)
 	f.queuedPurgeRow(t, "no-actor", purgeSoftDeletedOpID, `{"dry_run":true}`, "")
 
-	// The generic cancel is refused for this user: that is why the route exists.
-	w := f.do(t, ownerTok, http.MethodDelete, "/api/v1/operations/v2/prev-own", nil)
-	require.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
-
 	// Permission: library.delete is required.
-	w = f.do(t, onlyOrganize, http.MethodDelete, base+"prev-own", nil)
+	w := f.do(t, onlyOrganize, http.MethodDelete, base+"prev-own", nil)
 	assert.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
 
 	// Someone else's preview: 403, and it stays queued.

@@ -67,11 +67,6 @@ func TestOperationResult_UserDataResultsNeedUsersManage(t *testing.T) {
 	w := getAs(f.srv, f.viewer, "/api/v1/operations/"+scanID+"/result")
 	require.Equal(t, 200, w.Code, "an ordinary op's result stays a library.view read: %s", w.Body.String())
 	require.Contains(t, w.Body.String(), `"scanned":3`)
-
-	// The op row itself (state, progress, timing) is not user data.
-	w = getAs(f.srv, f.viewer, "/api/v1/operations/v2/"+repairID)
-	require.Equal(t, 200, w.Code, w.Body.String())
-	require.NotContains(t, w.Body.String(), listener)
 }
 
 // TestResultUserDataDefs_AreRegisteredDefs pins that every definition id the

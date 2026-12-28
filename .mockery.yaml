@@ -181,12 +181,10 @@ packages:
       PlaylistStore:
       VersionsStore:
       OperationsRegistry:
-      OperationsEventHub:
       AIScanStore:
       AIPipeline:
       AudiobookUpdater:
       MergeService:
-      Scheduler:
   github.com/falkcorp/audiobook-organizer/internal/server/handlers/entities:
     config:
       dir: internal/server/handlers/entities/mocks
@@ -204,10 +202,6 @@ packages:
       pkgname: operationsmocks
     interfaces:
       OperationsStore:
-      OperationsRegistry:
-      Scheduler:
-      ScanCanceler:
-      AIScanLister:
   github.com/falkcorp/audiobook-organizer/internal/server/handlers/system:
     config:
       dir: internal/server/handlers/system/mocks
@@ -216,7 +210,6 @@ packages:
     interfaces:
       SystemStore:
       SystemService:
-      OperationLogsProvider:
   github.com/falkcorp/audiobook-organizer/internal/server/handlers/dedup:
     config:
       dir: internal/server/handlers/dedup/mocks

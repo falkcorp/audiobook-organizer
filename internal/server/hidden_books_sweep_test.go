@@ -212,12 +212,11 @@ func TestNoReadNamesAHiddenBook(t *testing.T) {
 	defer web.Close()
 	paths := map[string]string{ // extra spellings of a route: another run, a filter
 		"/api/v1/operations/op-metadata.candidate-fetch/results":  "/api/v1/operations/:id/results",
-		"/api/v1/system/logs?operation_id=op-library.scan":        "/api/v1/system/logs?operation_id",
 		"/api/v1/library/metadata-results?include_unfetched=true": "/api/v1/library/metadata-results?include_unfetched",
 	}
 	asked, leaks, owners := 0, []string{}, []string{}
 	for _, r := range f.srv.router.Routes() {
-		if r.Method != http.MethodGet || !(strings.HasPrefix(r.Path, "/api/v1/") || strings.HasPrefix(r.Path, "/api/v3/")) || strings.Contains(r.Path, "*") {
+		if r.Method != http.MethodGet || !strings.HasPrefix(r.Path, "/api/v1/") || strings.Contains(r.Path, "*") {
 			continue
 		}
 		segs := strings.Split(r.Path, "/")
@@ -262,8 +261,8 @@ func TestNoReadNamesAHiddenBook(t *testing.T) {
 		"/api/v1/audiobooks/soft-deleted": `"total":1`, "/api/v1/audiobooks/quarantined": `"total":0`, "/api/v1/works": `"count":1`,
 		"/api/v1/work": `"book_count":1`, "/api/v1/work/stats": `"total_works":1`, "/api/v1/narrators/count": `"count":1`,
 		"/api/v1/tags": `{"tag":"shared-tag","count":2}`, "/api/v1/narrators": "Olive Openreader", "/api/v1/library/pending": "/lib/in/Open Book",
-		"/api/v1/operations/reconcile/scan/latest": "Open Book", "/api/v1/operations/v2/op-library.scan": "read Open Book",
-		"/api/v3/ops/runs/op-library.scan/rows": "Open Book is gone", "/api/v1/merge/sibling-journal": `"count":0`,
+		"/api/v1/operations/reconcile/scan/latest": "Open Book",
+		"/api/v1/merge/sibling-journal":            `"count":0`,
 	} {
 		code, body := f.get(t, web.URL, f.member, path)
 		require.Equal(t, http.StatusOK, code, "%s: %s", path, body)
@@ -272,9 +271,7 @@ func TestNoReadNamesAHiddenBook(t *testing.T) {
 	code, _ := f.get(t, web.URL, f.member, "/api/v1/works/"+f.ids["works"])
 	require.Equal(t, http.StatusNotFound, code, "a work with only hidden books is not found")
 	for _, route := range []string{"/api/v1/activity", "/api/v1/tags", "/api/v1/file-ops/pending", "/api/v1/merge/combine-journal", "/api/v1/merge/sibling-journal",
-		"/api/v1/library/pending", "/api/v1/metadata/candidate-feedback", "/api/v1/operations/:id/changes", "/api/v1/operations/:id/results", "/api/v1/narrators/duplicates",
-		"/api/v1/operations/v2/:id", "/api/v1/operations/v2/:id/logs/download", "/api/v1/operations/timeline", "/api/v1/system/logs?operation_id",
-		"/api/v3/ops/runs", "/api/v3/ops/runs/:id", "/api/v3/ops/runs/:id/rows"} {
+		"/api/v1/library/pending", "/api/v1/metadata/candidate-feedback", "/api/v1/operations/:id/changes", "/api/v1/operations/:id/results", "/api/v1/narrators/duplicates"} {
 		require.Contains(t, owners, route, "the seeded hidden data reaches this route, so its silence for others means something")
 	}
 

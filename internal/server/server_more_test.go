@@ -542,13 +542,11 @@ func TestRetiredLegacyOperationRoutesAreGone(t *testing.T) {
 	retired := []struct {
 		method, path, replacedBy string
 	}{
-		{http.MethodGet, "/api/v1/operations", "GET /operations/timeline"},
-		{http.MethodGet, "/api/v1/operations/op-1/status", "GET /operations/v2/:id"},
-		{http.MethodGet, "/api/v1/operations/op-1/logs?tail=1", "GET /operations/v2/:id?limit="},
-		{http.MethodDelete, "/api/v1/operations/op-1", "DELETE /operations/v2/:id"},
-		// Deleted from the dead v1 keyspace by status and answered 200 with the
-		// count (SV-01); the v2 delete is per-row.
-		{http.MethodDelete, "/api/v1/operations/history?status=completed", "DELETE /operations/v2/:id/record"},
+		{http.MethodGet, "/api/v1/operations", "GET /api/core/v1/tasks/runs"},
+		{http.MethodGet, "/api/v1/operations/op-1/status", "GET /api/core/v1/tasks/runs/{id}"},
+		{http.MethodGet, "/api/v1/operations/op-1/logs?tail=1", "GET /api/core/v1/tasks/runs/{id}/log"},
+		{http.MethodDelete, "/api/v1/operations/op-1", "POST /api/core/v1/tasks/runs/{id}/cancel"},
+		{http.MethodDelete, "/api/v1/operations/history?status=completed", "DELETE /api/core/v1/tasks/runs/{id}"},
 	}
 
 	for _, rt := range retired {
@@ -786,30 +784,7 @@ func TestStartScanOperation(t *testing.T) {
 
 	roots.AddImportRootForTest(t, importDir, "Import")
 
-	body, err := json.Marshal(map[string]any{
-		"def_id": "library.scan",
-		"params": map[string]any{"force_update": true},
-	})
-	require.NoError(t, err)
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/operations/v2", bytes.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	server.router.ServeHTTP(w, req)
-	require.Equal(t, http.StatusAccepted, w.Code)
-
-	// startScan returns {"op_id": "...", "id": "..."} (no `data` envelope).
-	// Read the flat field; the old `Data database.Operation` shape was a
-	// vestige of an earlier handler version and produced an empty ID,
-	// which is why this test was on the SERVER-THIN-8 baseline list.
-	var resp struct {
-		OpID string `json:"op_id"`
-		ID   string `json:"id"`
-	}
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	opID := resp.OpID
-	if opID == "" {
-		opID = resp.ID
-	}
+	opID := enqueueOpJSON(t, server, "library.scan", `{"force_update":true}`)
 	waitForOperationStatus(t, opID, 10*time.Second)
 }
 
@@ -835,22 +810,7 @@ func TestStartOrganizeOperation(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/operations/v2",
-		strings.NewReader(`{"def_id":"library.organize","params":{}}`))
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	server.router.ServeHTTP(w, req)
-	require.Equal(t, http.StatusAccepted, w.Code)
-
-	var resp struct {
-		OpID string `json:"op_id"`
-		ID   string `json:"id"`
-	}
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	opID := resp.OpID
-	if opID == "" {
-		opID = resp.ID
-	}
+	opID := enqueueOpJSON(t, server, "library.organize", `{}`)
 	waitForOperationStatus(t, opID, 10*time.Second)
 	waitForQueueIdle(t, server, 10*time.Second)
 }

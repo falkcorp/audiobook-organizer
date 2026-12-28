@@ -53,7 +53,7 @@ var _ operations.CoreRuns = fakeCoreRuns{}
 // Under the flip a run id names no v2 row: the result comes from core, as the
 // caller may view it.
 func TestGetOperationResult_ReadsACoreRun(t *testing.T) {
-	h, store, _, _, _, _ := newTestHandler(t)
+	h, store := newTestHandler(t)
 	h.WithCoreRuns(fakeCoreRuns{
 		results: map[string]json.RawMessage{"run-1": json.RawMessage(`{"merged":3}`), "run-2": nil},
 		refused: map[string]bool{"run-3": true},
@@ -79,7 +79,7 @@ func TestGetOperationResult_ReadsACoreRun(t *testing.T) {
 func TestRevertOperation_RefusesACoreRunTheCallerMayNotView(t *testing.T) {
 	store := operationsmocks.NewMockOperationsStore(t)
 	store.EXPECT().GetOperationV2("op-1").Return(nil, nil)
-	h := operations.New(store, nil, nil, nil, nil, nil, nil, nil,
+	h := operations.New(store, nil, nil, nil,
 		func(string, audiobooks.RevertActor) (*audiobooks.RevertResult, error) {
 			t.Fatal("reverted a run the caller may not view")
 			return nil, nil
@@ -101,7 +101,7 @@ func TestGetOperationResult_CoreRunUnderItsDefinitionsRules(t *testing.T) {
 		holds := func(_ *gin.Context, p auth.Permission) bool { return slices.Contains(tc.perms, p) }
 		store := operationsmocks.NewMockOperationsStore(t)
 		store.EXPECT().GetOperationV2("merge-run").Return(nil, nil)
-		h := operations.New(store, nil, nil, nil, nil, nil, nil, nil, nil).
+		h := operations.New(store, nil, nil, nil, nil).
 			WithRepairsOpAccess(opaccess.NewRepairs(noFixers{}, opRowsByID{}, holds)).
 			WithCoreRuns(fakeCoreRuns{
 				results: map[string]json.RawMessage{"merge-run": json.RawMessage(`{"absorbed_user_id":"u2"}`)},

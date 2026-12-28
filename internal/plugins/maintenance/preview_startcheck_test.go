@@ -9,11 +9,12 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // TestPreviewStartChecks: the start-time refusals three ops declare on their
-// Preview, through the same Resolve /api/v3/ops calls. Each refused case used
+// Preview, through previewtest.Resolve. Each refused case used
 // to be queued and then either do nothing (series-phantom-repair's report
 // mode on a live run) or fail at run time (opchange ensure beside the
 // injected dry_run), or pick a write kind the caller never chose
@@ -68,6 +69,6 @@ func TestPreviewStartChecks(t *testing.T) {
 // previewResolver is d.Preview.Resolve over string params.
 func previewResolver(d sdk.OperationDef) func(string, string) (json.RawMessage, error) {
 	return func(params, mode string) (json.RawMessage, error) {
-		return d.Preview.Resolve(json.RawMessage(params), mode)
+		return previewtest.Resolve(d.Preview, json.RawMessage(params), mode)
 	}
 }

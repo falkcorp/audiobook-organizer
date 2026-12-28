@@ -6,7 +6,6 @@ package sysinfo
 import (
 	"errors"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 
@@ -133,51 +132,5 @@ func TestRecentOperations(t *testing.T) {
 	failing := recentRowsStore{err: errors.New("store down")}
 	if got := RecentOperations(failing, time.Now(), notRepairs); got == nil || len(got) != 0 {
 		t.Errorf("a store error serves an empty, non-nil list, got %+v", got)
-	}
-}
-
-// CollectSystemLogs applies the caller's read check before counting and
-// slicing, so the total and every page agree with what the caller may read, and
-// a nil check serves nothing.
-func TestCollectSystemLogs_MayRead(t *testing.T) {
-	base := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
-	store := &database.MockStore{
-		GetRecentOperationsFunc: func(int) ([]database.Operation, error) {
-			return []database.Operation{{ID: "op-year-one"}}, nil
-		},
-		GetOperationLogsFunc: func(string) ([]database.OperationLog, error) {
-			var logs []database.OperationLog
-			for i := range 6 {
-				msg := "scan Year One " + strconv.Itoa(i)
-				if i%2 == 1 {
-					msg = "merge for user 01INVENTEDUSER " + strconv.Itoa(i)
-				}
-				logs = append(logs, database.OperationLog{Level: "info", Message: msg, CreatedAt: base.Add(time.Duration(i) * time.Minute)})
-			}
-			return logs, nil
-		},
-	}
-	svc := NewSystemService(store, "test", nil)
-	notUsers := func(e SystemLogEntry) bool { return !strings.Contains(e.Message, "user") }
-
-	got, total, err := svc.CollectSystemLogs("", "", 2, 0, notUsers)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if total != 3 || len(got) != 2 {
-		t.Fatalf("total=%d page=%d, want 3 and 2: the filter runs before the count and the slice", total, len(got))
-	}
-	got, _, _ = svc.CollectSystemLogs("", "", 2, 2, notUsers)
-	if len(got) != 1 || strings.Contains(got[0].Message, "user") {
-		t.Fatalf("second page = %+v, want the one remaining readable line", got)
-	}
-
-	got, total, _ = svc.CollectSystemLogs("", "", 10, 0, func(SystemLogEntry) bool { return true })
-	if total != 6 || len(got) != 6 {
-		t.Fatalf("an allow-all check serves every line, got total=%d page=%d", total, len(got))
-	}
-	got, total, _ = svc.CollectSystemLogs("", "", 10, 0, nil)
-	if total != 0 || len(got) != 0 {
-		t.Fatalf("a nil check must serve nothing, got total=%d page=%d", total, len(got))
 	}
 }

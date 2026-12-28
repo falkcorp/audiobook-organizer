@@ -23,7 +23,7 @@ const (
 
 // retiredCatalogReviewRoutes are the routes retired by 01-P81j with the exact
 // gone() body each answers. guard is the permission the original route required.
-// The other D73 rows of that brief (op-defs/:id, ai/capabilities,
+// The other D73 rows of that brief (ai/capabilities,
 // ai/endpoints/status, tools/:name/status) were kept by the owner and are in
 // the kept-routes test below.
 var retiredCatalogReviewRoutes = []struct {
@@ -140,7 +140,6 @@ func TestRetiredCatalogReviewRoutes_KeptRoutesNotGone(t *testing.T) {
 		wantCode              int
 		wantBody              string
 	}{
-		{http.MethodGet, "/api/v1/op-defs/:id", "/api/v1/op-defs/catalog.coverage-report", http.StatusOK, "catalog.coverage-report"},
 		// Kept, on core's router (R8): this server has none (no WithAI), so
 		// they answer 503, not 410.
 		{http.MethodGet, "/api/v1/ai/capabilities", "/api/v1/ai/capabilities", http.StatusServiceUnavailable, ""},

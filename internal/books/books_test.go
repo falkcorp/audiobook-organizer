@@ -339,7 +339,7 @@ func TestManifest_SPermRoutesCarryAtomRequirement(t *testing.T) {
 					}
 				}
 			}
-			if atoms < 400 {
+			if atoms < 350 {
 				t.Errorf("only %d s.perm(atom) rows; the manifest walk is broken", atoms)
 			}
 			slices.Sort(masterList)
@@ -374,51 +374,12 @@ func TestManifest_SPermRoutesCarryAtomRequirement(t *testing.T) {
 				}
 			}
 			// Core serves HEAD's exact OAuth paths on its fixed group
-			// (httpapi.CoreExactPatterns), so no manifest row may name one: every
-			// row the App did not mount is a route the tasks flip deleted, and
-			// nothing else is missing.
+			// (httpapi.CoreExactPatterns), so no manifest row may name one, and
+			// the App mounts every other row.
 			coreExact := map[string]bool{}
 			for _, p := range httpapi.CoreExactPatterns() {
 				coreExact[p] = true
 			}
-			// Pin the deleted routes independently of the server's route filter:
-			// the tasks flip's 31
-			// run and task routes plus GET /api/v1/system/logs (F5-18 step 5).
-			deletedAt := map[string]bool{
-				"GET /api/v3/ops/defs":                        true,
-				"GET /api/v3/ops/defs/:id":                    true,
-				"POST /api/v3/ops/defs/:id/runs":              true,
-				"GET /api/v3/ops/runs":                        true,
-				"POST /api/v3/ops/runs":                       true,
-				"GET /api/v3/ops/runs/:id":                    true,
-				"GET /api/v3/ops/runs/:id/rows":               true,
-				"POST /api/v3/ops/runs/:id/cancel":            true,
-				"POST /api/v3/ops/runs/:id/approve":           true,
-				"GET /api/v3/ops/counts":                      true,
-				"GET /api/v3/ops/timeline":                    true,
-				"GET /api/v3/ops/events":                      true,
-				"GET /api/v1/op-defs":                         true,
-				"GET /api/v1/op-defs/:id":                     true,
-				"GET /api/v1/operations/timeline":             true,
-				"GET /api/v1/operations/events":               true,
-				"GET /api/v1/operations/v2/:id/logs/download": true,
-				"GET /api/v1/operations/v2/:id":               true,
-				"DELETE /api/v1/operations/v2/:id":            true,
-				"POST /api/v1/operations/v2/:id/retry":        true,
-				"POST /api/v1/operations/v2/:id/finish":       true,
-				"DELETE /api/v1/operations/v2/:id/record":     true,
-				"POST /api/v1/operations/v2":                  true,
-				"POST /api/v1/operations/pause":               true,
-				"GET /api/v1/operations/pause":                true,
-				"POST /api/v1/operations/resume":              true,
-				"GET /api/v1/tasks":                           true,
-				"POST /api/v1/tasks/:name/run":                true,
-				"PUT /api/v1/tasks/:name":                     true,
-				"POST /api/v1/maintenance-window/run":         true,
-				"GET /api/v1/maintenance-window/status":       true,
-				"GET /api/v1/system/logs":                     true,
-			}
-			deleted := 0
 			for _, lr := range recorded {
 				key := lr.Method + " " + lr.GinPath
 				if mountedKeys[key] {
@@ -428,17 +389,10 @@ func TestManifest_SPermRoutesCarryAtomRequirement(t *testing.T) {
 					t.Errorf("%s is core's own route and is back in the manifest", key)
 					continue
 				}
-				if deletedAt[key] {
-					deleted++
-					continue
-				}
 				t.Errorf("the App did not mount %s, and core does not serve it", key)
 			}
-			if deleted != len(deletedAt) {
-				t.Errorf("%d of the %d routes the flip deletes are in the manifest and unmounted", deleted, len(deletedAt))
-			}
-			if mounted+deleted != len(recorded) {
-				t.Errorf("the App mounted %d legacy routes and the flip deleted %d, want the manifest's %d", mounted, deleted, len(recorded))
+			if mounted != len(recorded) {
+				t.Errorf("the App mounted %d legacy routes, want the manifest's %d", mounted, len(recorded))
 			}
 			// 03 R6 over the whole booted router, the resolved requirements
 			// included.

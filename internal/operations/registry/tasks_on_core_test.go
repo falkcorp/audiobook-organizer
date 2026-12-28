@@ -89,37 +89,3 @@ func TestTasksOnCore_UnregisteredDefReachesTheForward(t *testing.T) {
 		t.Fatalf("EnqueueOp = %q, %v; forward saw %q %s", id, err, gotDef, gotParams)
 	}
 }
-
-// TestTasksOnCore_StartPreconditionRefusesBeforeTheForward: a definition's
-// StartPrecondition still judges the start under the forward, and a refusal
-// reaches neither core nor the caller as anything but the precondition's error.
-func TestTasksOnCore_StartPreconditionRefusesBeforeTheForward(t *testing.T) {
-	r, _ := newTestRegistry(t)
-	errNoAccount := errors.New("no account to build the export for")
-	def := makeValidDef("arkham.export")
-	def.StartPrecondition = func(_ context.Context, o registry.EnqueueOptions) error {
-		if o.ActorUserID == "" {
-			return errNoAccount
-		}
-		return nil
-	}
-	if err := r.RegisterOp(def); err != nil {
-		t.Fatal(err)
-	}
-	calls := 0
-	if err := r.SetTasksOnCore(func(context.Context, string, json.RawMessage, registry.EnqueueOptions) (string, error) {
-		calls++
-		return "run-arkham", nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.EnqueueOp(context.Background(), "arkham.export", nil); !errors.Is(err, errNoAccount) {
-		t.Fatalf("EnqueueOp with no actor = %v, want the precondition's refusal", err)
-	}
-	if calls != 0 {
-		t.Fatalf("a refused start reached the forward %d times", calls)
-	}
-	if id, err := r.EnqueueOp(context.Background(), "arkham.export", nil, registry.WithActor("oracle")); err != nil || id != "run-arkham" || calls != 1 {
-		t.Fatalf("EnqueueOp with an actor = %q, %v (forward calls %d)", id, err, calls)
-	}
-}

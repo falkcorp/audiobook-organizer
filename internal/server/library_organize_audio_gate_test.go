@@ -8,11 +8,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -168,8 +165,8 @@ func TestLibraryOrganizeHoldsBackSettledAudioFaultsUnlessAPersonPickedTheBook(t 
 	require.False(t, touched(nightlyHeld), "organizing one picked book must not release the others")
 }
 
-// The parameter has to survive the real enqueue path (the operations endpoint,
-// the registry's stored params, the def's decode), not just a direct call of the
+// The parameter has to survive the real enqueue path (the
+// registry's stored params, the def's decode), not just a direct call of the
 // core: import's auto_organize reaches the gate only through it. Two books are
 // at a settled audio fault; the run that asks for the gate leaves its book where
 // it is, and the same request without the parameter (a person's pick) organizes
@@ -205,19 +202,7 @@ func TestLibraryOrganizeOp_RequireReadableAudioParamReachesTheGateThroughTheRegi
 
 	enqueue := func(params string) string {
 		t.Helper()
-		req := httptest.NewRequest(http.MethodPost, "/api/v1/operations/v2",
-			strings.NewReader(fmt.Sprintf(`{"def_id":"library.organize","params":%s}`, params)))
-		req.Header.Set("Content-Type", "application/json")
-		w := httptest.NewRecorder()
-		server.router.ServeHTTP(w, req)
-		require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
-		var resp map[string]any
-		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-		opID, ok := resp["id"].(string)
-		if !ok {
-			opID, ok = resp["op_id"].(string)
-		}
-		require.True(t, ok, "response should contain id or op_id, got: %v", resp)
+		opID := enqueueOpJSON(t, server, "library.organize", params)
 		testutil.WaitForOp(t, env.Store, opID, 30*time.Second)
 		row, gerr := env.Store.GetOperationV2(opID)
 		require.NoError(t, gerr)

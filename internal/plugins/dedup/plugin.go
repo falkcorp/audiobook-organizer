@@ -32,12 +32,10 @@ type Plugin struct {
 	// register.go from the plugin store; nil makes that op fail with a clear
 	// error rather than run blind.
 	opStatus opStatusReader
-	// runAllPollInterval, rescorePreviewFn and operationsPausedFn are test seams for dedup.run-all;
-	// zero/nil mean the production poll cadence, Engine.Rescore(apply=false)
-	// and registry.OperationsPaused.
+	// runAllPollInterval and rescorePreviewFn are test seams for dedup.run-all;
+	// zero/nil mean the production poll cadence and Engine.Rescore(apply=false).
 	runAllPollInterval time.Duration
 	rescorePreviewFn   func(context.Context) (dedupengine.RescoreResult, error)
-	operationsPausedFn func() bool
 }
 
 // SetRescoreStarter wires how a dedup.signals save starts its live re-band

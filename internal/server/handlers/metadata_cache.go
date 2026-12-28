@@ -868,8 +868,7 @@ func (h *MetadataCacheHandler) GetCacheReviewResults(c *gin.Context) {
 			}
 		}
 	}
-	// truncated follows GET /operations/timeline's convention (operations_v2.go:
-	// `matched > len(resp)`): true when this response is not the whole
+	// truncated is true when this response is not the whole
 	// reviewable set -- rows exist before the offset or after the page. It is
 	// computed from the slice bounds, not len(results), because the build loop
 	// below drops a row whose book vanished mid-request, and that must not make a
@@ -1516,7 +1515,7 @@ func (h *MetadataCacheHandler) BatchApplyFromCache(c *gin.Context) {
 				"dry_run":    true,
 				"requested":  len(body.BookIDs),
 				"write_back": shouldWriteBack,
-				"note":       "dry run: nothing was applied. The summary is the finished operation's message (GET /api/v1/operations/v2/:id). Send dry_run:false to apply.",
+				"note":       "dry run: nothing was applied. The summary is the finished operation's message (GET /api/core/v1/tasks/runs/{id}). Send dry_run:false to apply.",
 			},
 		})
 		return
@@ -1528,7 +1527,6 @@ func (h *MetadataCacheHandler) BatchApplyFromCache(c *gin.Context) {
 	// that one look, so a request that carries one alongside other books is a
 	// bulk apply wearing a row pin. Refuse it rather than let the lift reach
 	// books nobody reviewed individually. The dry run above never reads pins.
-	// The generic start routes hold the same line (opaccess.RowPinnedBulkRefusal).
 	// The op itself does not: its queued-run merge joins separate single-book
 	// row clicks into one run on purpose (batch_apply_op.go).
 	if len(body.BookIDs) > 1 {

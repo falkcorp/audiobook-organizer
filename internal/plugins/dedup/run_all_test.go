@@ -573,27 +573,6 @@ func TestRunAll_QueuedFirstStepCheckpointsNonZeroHighWater(t *testing.T) {
 	t.Fatalf("no step-0 checkpoint with progress > 0: checkpoints=%v progress=%v", rep.checkpoints, rep.ckptProgress)
 }
 
-func TestRunAll_OperatorPauseKeepsParentAlive(t *testing.T) {
-	p, _, ops, _ := newRunAllPlugin(t, true)
-	p.operationsPausedFn = func() bool { return true }
-	same := database.OperationV2Row{Status: "running", ProgressCurrent: 3, ProgressTotal: 10}
-	ops.byDef["dedup.full-scan"] = []database.OperationV2Row{same, same, same, {Status: "completed"}}
-	rep := &runAllReporter{}
-	if err := p.runRunAll(context.Background(), mustJSON(t, runAllState{DryRun: opmode.Live(), Plan: []string{"find"}}), rep); err != nil {
-		t.Fatal(err)
-	}
-	paused := 0
-	for _, pr := range rep.progress {
-		if strings.Contains(pr.msg, "paused by an operator") {
-			paused++
-		}
-	}
-	// An unchanged row would report nothing; under a pause every poll reports.
-	if paused < 3 {
-		t.Fatalf("paused progress reports = %d, want one per poll (3)", paused)
-	}
-}
-
 // Preview (the default for `{}`) must write nothing: no child op is enqueued,
 // no checkpoint names a child, and only the read-only rescore preview runs.
 func TestRunAll_PreviewWritesNothing(t *testing.T) {

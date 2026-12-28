@@ -55,7 +55,7 @@ func allowedTransitions() map[transitionKey]V3 {
 // events, and requires Next to accept exactly the listed transitions.
 func TestNextIsClosedSet(t *testing.T) {
 	allowed := allowedTransitions()
-	froms := append([]V3{"", "bogus"}, AllV3()...)
+	froms := append([]V3{"", "bogus"}, allV3()...)
 	events := append([]Event{EvMigrate, EvV2Write, "bogus"}, AllEvents...)
 	reasons := append([]string{"", "bogus"}, StopReasons...)
 	seen := 0
@@ -104,10 +104,10 @@ func TestClassifyV3PinsEveryState(t *testing.T) {
 		V3TimedOut:         finished,
 		V3Dropped:          finished,
 	}
-	if len(AllV3()) != 10 || len(want) != 10 {
-		t.Fatalf("the v3 table has %d states, want ten", len(AllV3()))
+	if len(allV3()) != 10 || len(want) != 10 {
+		t.Fatalf("the v3 table has %d states, want ten", len(allV3()))
 	}
-	for _, s := range AllV3() {
+	for _, s := range allV3() {
 		if got := ClassifyV3(s); got != want[s] {
 			t.Errorf("ClassifyV3(%q) = %+v, want %+v", s, got, want[s])
 		}
@@ -153,7 +153,7 @@ func TestToV2EveryState(t *testing.T) {
 		}
 		covered[c.s] = true
 	}
-	for _, s := range AllV3() {
+	for _, s := range allV3() {
 		if !covered[s] {
 			t.Errorf("state %q has no ToV2 row", s)
 		}
@@ -280,7 +280,7 @@ func TestInferEvent(t *testing.T) {
 // façade still names that move decide_retry (a v2 Retry write must not be
 // recorded as a finish-only dispatch).
 func TestDecideFinishIsOnlyForAwaitingDecision(t *testing.T) {
-	for _, from := range AllV3() {
+	for _, from := range allV3() {
 		got, err := Next(from, EvDecideFinish, "")
 		if from == V3AwaitingDecision {
 			if err != nil || got != V3Queued {
@@ -295,4 +295,13 @@ func TestDecideFinishIsOnlyForAwaitingDecision(t *testing.T) {
 	if ev, _, ok := InferEvent(V3AwaitingDecision, V3Queued); !ok || ev != EvDecideRetry {
 		t.Errorf("InferEvent(awaiting_decision, queued) = (%s, %v), want decide_retry", ev, ok)
 	}
+}
+
+// allV3 returns the ten v3 states in table order.
+func allV3() []V3 {
+	out := make([]V3, len(v3Table))
+	for i, e := range v3Table {
+		out[i] = e.state
+	}
+	return out
 }

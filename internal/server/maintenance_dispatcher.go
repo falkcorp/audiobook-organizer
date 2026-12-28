@@ -233,8 +233,8 @@ func (s *Server) runMaintenanceJob(c *gin.Context) {
 	//
 	// The comment justifying that row said it existed "so it appears in active
 	// operations / activity bell". Neither half held any longer: /operations/active
-	// and /operations/recent answer 410 Gone and the UI reads the v2-only
-	// /operations/timeline, while the activity bell writes ActivityEntry rows keyed
+	// and /operations/recent answer 410 Gone and the UI reads core's
+	// task runs, while the activity bell writes ActivityEntry rows keyed
 	// by an operation id STRING with no foreign key to any operations row -- so the
 	// bell follows the id this run reports, which is now its own v2 id.
 	//

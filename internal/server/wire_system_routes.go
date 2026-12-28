@@ -8,7 +8,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	system "github.com/falkcorp/audiobook-organizer/internal/server/handlers/system"
 	"github.com/gin-gonic/gin"
-	"net/http"
 )
 
 // wireSystemRoutes registers the system domain routes on the protected group.
@@ -26,11 +25,6 @@ func (s *Server) wireSystemRoutes(
 	protected.GET("/system/status", s.perm(auth.PermSettingsManage), systemH.GetSystemStatus)
 	protected.GET("/system/announcements", s.perm(auth.PermSettingsManage), systemH.GetSystemAnnouncements)
 	protected.GET("/system/storage", s.perm(auth.PermSettingsManage), systemH.GetSystemStorage)
-	// Under the tasks flip GET /api/core/v1/system/logs (the core log journal)
-	// replaces it (routesDeletedAtTheTasksFlip).
-	if !s.deletedAtTheTasksFlip(http.MethodGet, "/api/v1/system/logs") {
-		protected.GET("/system/logs", s.perm(auth.PermSettingsManage), systemH.GetSystemLogs)
-	}
 	protected.GET("/system/activity-log", s.perm(auth.PermSettingsManage), systemH.GetSystemActivityLog)
 	// POST /system/reset and /system/factory-reset are gone: the reset runs only
 	// offline, through `audiobook-organizer storage reset`, with the service stopped.

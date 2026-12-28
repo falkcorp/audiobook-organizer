@@ -21,7 +21,7 @@ const (
 	lifecycleGoneSimilarBody       = `{"error":"gone","message":"this endpoint has been removed; use GET /api/v1/audiobooks?search=author:... (the library search takes the same author: and series: terms) instead"}`
 	// The two bulk-apply-preview stubs carry JSON and ":id" in their message,
 	// so their expected bodies are built the way gone() builds them.
-	lifecycleGoneBulkPreviewBody = "POST /api/v1/operations/v2 {\"def_id\":\"metadata.bulk-apply-preview\",\"params\":{...}} (or POST /api/v1/metadata/batch-apply-candidates / POST /api/v1/audiobooks/metadata/batch-apply-cached, which are dry runs unless the body sends dry_run:false)"
+	lifecycleGoneBulkPreviewBody = "POST /api/core/v1/tasks/definitions/books.metadata.bulk-apply-preview/runs {\"mode\":\"preview\",\"params\":{...}} (or POST /api/v1/metadata/batch-apply-candidates / POST /api/v1/audiobooks/metadata/batch-apply-cached, which are dry runs unless the body sends dry_run:false)"
 	lifecycleGoneBulkReportBody  = "GET /api/v1/operations/:id/results (the per-book report; the finished operation's message carries the summary)"
 )
 

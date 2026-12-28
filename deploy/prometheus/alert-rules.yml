@@ -182,7 +182,7 @@ groups:
             been active for at least 30 minutes with zero items processed
             in that window — likely wedged rather than merely slow. Check
             `journalctl -u audiobook-organizer` and GET
-            /api/v1/operations/v2/{{ $labels.op_id }} for the last log line.
+            /api/core/v1/tasks/runs/{{ $labels.op_id }}/log for the last log line.
 
       # OTel replacement for AudiobookOrganizerOpStalled (11-PR4). Fires per
       # def_id when the most idle executing run of that def has been silent

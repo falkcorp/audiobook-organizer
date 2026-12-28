@@ -39,14 +39,10 @@ type Identity struct {
 	// (address, user agent, proxy trust). Core's throttle keys on it, so the
 	// handlers never build one from gin's own client address.
 	Client func(*http.Request) coreauth.ClientInfo
-	// Refresh re-resolves a principal held by a request that outlives its
-	// permission check (an event stream), as core.auth Service.Refresh does:
-	// it fails when the principal no longer stands (user disabled or removed,
+	// Refresh re-resolves a principal, as core.auth Service.Refresh does: it
+	// fails when the principal no longer stands (user disabled or removed,
 	// session or key gone, epoch moved) and otherwise returns the principal
-	// with a fresh checker, so a role lowered after the stream opened stops
-	// being held. HEAD answered the same question from books' own store
-	// (permHoldsLive); under core identity that store is no longer the
-	// account's record, so the question goes to core.
+	// with a fresh checker. The user merge asks it (usermerge.CoreIdentity).
 	Refresh func(context.Context, *coreauth.Principal) (*coreauth.Principal, error)
 	// Access resolves a verified Cloudflare Access person on the ABS surface
 	// (single sign-on, Mode A, and the A7 app hand-off's hop 2) through core's
@@ -260,7 +256,7 @@ func Held(ctx context.Context, atom string) (held, bridged bool) {
 }
 
 // HeldOrAuthOff is Held for a site whose HEAD code holds every permission when
-// auth is off (middleware.RequirePermission's s.perm, the ops v3 Holds): the
+// auth is off (middleware.RequirePermission's s.perm): the
 // auth-disabled principal passes and any other caller is judged as Held does.
 // HEAD read books' EnableAuth for this; core's reading is the principal.
 func HeldOrAuthOff(ctx context.Context, atom string) (held, bridged bool) {
@@ -269,29 +265,4 @@ func HeldOrAuthOff(ctx context.Context, atom string) (held, bridged bool) {
 		return false, false
 	}
 	return b.AuthOff(ctx) || b.Can(ctx, atom), true
-}
-
-// HeldLive is HeldOrAuthOff for a request that outlives its permission check:
-// the principal is first re-resolved through the identity's Refresh, so an
-// account that was disabled, removed or demoted after the request began stops
-// holding what it lost (HEAD's permHoldsLive recheck against books' store). A
-// refusal, a nil Refresh or a refreshed principal without a checker fails
-// closed. The auth-disabled principal is passed to Refresh like any other:
-// core answers it afresh while the mode is on and refuses it once it is off.
-// Refresh can only narrow what the stream was opened with, never widen it.
-func HeldLive(ctx context.Context, atom string) (held, bridged bool) {
-	id, ok := IdentityFrom(ctx)
-	if !ok {
-		return false, false
-	}
-	p, ok := coreauth.PrincipalFrom(ctx)
-	if !ok || id.Refresh == nil {
-		return false, true
-	}
-	np, err := id.Refresh(ctx, p)
-	if err != nil || np == nil || np.Perms == nil {
-		return false, true
-	}
-	fresh := rbac.WithChecker(coreauth.WithPrincipal(ctx, np), np.Perms)
-	return id.Bridge.AuthOff(fresh) || id.Bridge.Can(fresh, atom), true
 }

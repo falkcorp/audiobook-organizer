@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	coreauth "github.com/falkcorp/mediacore/auth"
@@ -15,7 +14,6 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	handlersmocks "github.com/falkcorp/audiobook-organizer/internal/server/handlers/mocks"
 )
@@ -86,55 +84,4 @@ func TestBridgeSites_APIKeyList_ShowAllIsJudgedByTheWorld(t *testing.T) {
 			}
 		})
 	}
-}
-
-// defPermissionsHeld: the legacy cases keep HEAD's wiring flag; under core
-// identity the flag is not read and the auth-disabled principal is the "off".
-func TestBridgeSites_TriggerOperationV2_PerDefPermissionIsJudgedByTheWorld(t *testing.T) {
-	def := opsregistry.OperationDef{ID: "maintenance.cleanup", Permissions: []auth.Permission{auth.PermSettingsManage}}
-	const body = `{"def_id":"maintenance.cleanup"}`
-	scope := bridgeScope(string(auth.PermSettingsManage))
-
-	run := func(t *testing.T, enforce, bound bool, method coreauth.Method, scopes []rbac.Permission, headPerms []auth.Permission, wantOK bool) {
-		t.Helper()
-		registry := handlersmocks.NewMockOperationsRegistry(t)
-		registry.EXPECT().Def("maintenance.cleanup").Return(def, true).Maybe()
-		if wantOK {
-			registry.EXPECT().EnqueueOp(mock.Anything, "maintenance.cleanup", mock.Anything).Return("op1", nil)
-		}
-		h := handlers.NewOperationsV2Handler(nil, registry, nil, enforce)
-		c, w := newOpsV2Ctx(http.MethodPost, "/operations/v2", body, nil)
-		if len(headPerms) > 0 {
-			withCallerPerms(c, headPerms...)
-		}
-		var id = bridgeIdentity(t, string(auth.PermSettingsManage))
-		if !bound {
-			id = nil
-		}
-		if bound || len(scopes) > 0 {
-			bindCore(c, id, method, scopes...)
-		}
-		h.TriggerOperationV2(c)
-		if wantOK {
-			require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
-		} else {
-			require.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
-		}
-	}
-
-	t.Run("legacy: enforcePerms false opens the gate whatever a core principal holds", func(t *testing.T) {
-		run(t, false, false, coreauth.MethodSession, nil, nil, true)
-	})
-	t.Run("legacy: enforcePerms true judges HEAD's permission set", func(t *testing.T) {
-		run(t, true, false, coreauth.MethodSession, nil, []auth.Permission{auth.PermSettingsManage}, true)
-		run(t, true, false, coreauth.MethodSession, []rbac.Permission{scope}, nil, false)
-	})
-	t.Run("core identity: the principal's checker decides, enforcePerms is not read", func(t *testing.T) {
-		run(t, false, true, coreauth.MethodSession, []rbac.Permission{scope}, nil, true)
-		run(t, false, true, coreauth.MethodSession, nil, []auth.Permission{auth.PermSettingsManage}, false)
-		run(t, true, true, coreauth.MethodSession, nil, nil, false)
-	})
-	t.Run("core identity: the auth-disabled principal is the open gate", func(t *testing.T) {
-		run(t, true, true, coreauth.MethodAuthDisabled, nil, nil, true)
-	})
 }

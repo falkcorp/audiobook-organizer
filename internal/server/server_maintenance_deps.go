@@ -32,7 +32,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/childop"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	maintenanceplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/maintenance"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/sweep"
@@ -1292,7 +1291,6 @@ func (s *Server) WaitForOp(ctx context.Context, opID string, onObserve func(chil
 		return fmt.Errorf("database not initialized")
 	}
 	row, err := childop.Follow(ctx, store, opID, childop.Options{
-		Paused:    opsregistry.OperationsPaused,
 		OnObserve: onObserve,
 	})
 	if err != nil {

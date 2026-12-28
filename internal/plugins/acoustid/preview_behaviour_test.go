@@ -14,6 +14,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/fingerprint"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 )
 
 // TestPreviewBehaviour_FingerprintDurationRepair runs the op on what
@@ -54,7 +55,7 @@ func TestPreviewBehaviour_FingerprintDurationRepair(t *testing.T) {
 			}
 			p := &headPlugin{store: store}
 			def := p.durationBackfillDef()
-			raw, err := def.Preview.Resolve(json.RawMessage(`{}`), tc.mode)
+			raw, err := previewtest.Resolve(def.Preview, json.RawMessage(`{}`), tc.mode)
 			if err != nil {
 				t.Fatal(err)
 			}

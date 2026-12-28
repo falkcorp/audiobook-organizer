@@ -845,11 +845,6 @@ func (b *batchRun) runChunk(w int, ch *leasedChunk) {
 			continue
 		}
 		label := ch.set.Label(i)
-		if globalPauseGate.IsPaused() {
-			if err := globalPauseGate.Wait(b.workCtx, b.cfg.rep, label); err != nil {
-				return
-			}
-		}
 		b.leases.set(w, func(r *workerRow) { r.itemIndex, r.item, r.heartbeat = j, label, b.now() })
 		b.leases.mu.Lock()
 		b.leases.current = label

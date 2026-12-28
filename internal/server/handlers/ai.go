@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"log/slog"
 	"strconv"
 	"strings"
@@ -236,6 +237,12 @@ const (
 // error is returned rather than logged: the payload IS the review's output, and
 // a run whose suggestions were never stored has not succeeded.
 type SaveResultFunc func(payload any) error
+
+// OperationsRegistry is the part of the operations registry AIHandler and
+// DiagnosticsHandler use: they only start runs.
+type OperationsRegistry interface {
+	EnqueueOp(ctx context.Context, defID string, params any, opts ...opsregistry.EnqueueOption) (string, error)
+}
 
 // AIHandler hosts the AI HTTP endpoints. Fields are narrow dependency
 // interfaces (plus an injected enrich function) so the handler is fully
