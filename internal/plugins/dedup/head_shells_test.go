@@ -16,59 +16,63 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"log/slog"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/opswriter"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/internal/operations/runcap"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/state"
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/childop"
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/headparams"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
+
 	"github.com/falkcorp/mediacore/tasks"
 
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
+
+// opStarter starts another op, for the shells that start children.
+type opStarter interface {
+	EnqueueOp(ctx context.Context, defID string, params any, opts ...headops.EnqueueOption) (string, error)
+}
+
+// chainPlugin is the Plugin of the shells that start other ops: with where they
+// start them and where they read the started ops' rows.
+type chainPlugin struct {
+	*Plugin
+	registry opStarter
+	opStatus opStatusReader
+	// runAllPollInterval and rescorePreviewFn replace the poll cadence and
+	// Engine.Rescore(apply=false); zero/nil keep them.
+	runAllPollInterval time.Duration
+	rescorePreviewFn   func(context.Context) (dedupengine.RescoreResult, error)
+}
+
+// opStatusReader reads a started op's row.
+type opStatusReader interface {
+	GetOperationV2(id string) (*database.OperationV2Row, error)
+}
 
 // autoResolveDef defines the dedup.auto-resolve operation: the Tier-1 (Band
 // CERTAIN) confidence-tiered auto-merge pass from the 02-dedup consultancy
 // design. It is dry-run by default and — for apply=true — gated behind the
 // dedup.auto_resolve_enabled kill switch and a max_merges cap. See
 // dedup.Engine.AutoResolveCertain for the eligibility rules and safety rails.
-func (p *Plugin) autoResolveDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:          "dedup.auto-resolve",
-		Preview:     sdk.PreviewSpec{Params: autoResolveParams{}},
-		Liveness:    sdk.LivenessManual,
-		Plugin:      "dedup",
-		DisplayName: "Auto-resolve CERTAIN dedup candidates (Tier 1)",
-		Description: "Dry-run by default: reports which Band-CERTAIN dedup candidates WOULD auto-merge (≥2 primary signals or a whole-book-signature true_dup label). apply=true performs the merges, gated by the dedup.auto_resolve_enabled kill switch, and stops after max_merges successful merges (it is not bound to a reviewed dry run).",
-		// ResumeRestart with a checkpoint of the merges spent against max_merges
-		// (runcap): the merges themselves are replay-safe (a pair with a
-		// trashed book is skipped, MergeJournaled journals first), but the cap
-		// restarted at a re-run, so a run killed after N merges could do N +
-		// max_merges in all. The resumed attempt merges only what is left.
-		ResumePolicy:    sdk.ResumeRestart,
-		DefaultPriority: sdk.PriorityHigh,
-		ConcurrencyKey:  "dedup.auto-resolve",
-		Cancellable:     true,
-		Timeout:         30 * time.Minute,
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead,
-			sdk.CapLibraryWrite,
-		},
-		Run: p.runAutoResolve,
+func (p *Plugin) autoResolveDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "dedup.auto-resolve",
+		Preview: previewtest.PreviewSpec{Params: autoResolveParams{}},
+		Timeout: 30 * time.Minute,
+		Run:     p.runAutoResolve,
 	}
 }
 
 // runAutoResolve is the v2 shell: HEAD's Run over autoResolveCore.
-func (p *Plugin) runAutoResolve(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runAutoResolve(ctx context.Context, raw json.RawMessage, reporter taskkit.Reporter) error {
 	if p.engine == nil {
 		return fmt.Errorf("dedup engine not available")
 	}
@@ -95,26 +99,16 @@ func (p *Plugin) runAutoResolve(ctx context.Context, raw json.RawMessage, report
 	return err
 }
 
-func (p *Plugin) bookSignatureScanDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "dedup.book-signature-scan",
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "dedup",
-		DisplayName:     "Book signature scan",
-		Description:     "Runs a unified per-book fingerprint scan comparing book signatures.",
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		Timeout:         120 * time.Minute,
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead,
-			sdk.CapLibraryWrite,
-		},
-		Run: p.runBookSignatureScan,
+func (p *Plugin) bookSignatureScanDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "dedup.book-signature-scan",
+		Timeout: 120 * time.Minute,
+		Run:     p.runBookSignatureScan,
 	}
 }
 
 // runBookSignatureScan is the v2 shell: HEAD's Run over bookSignatureScanCore.
-func (p *Plugin) runBookSignatureScan(ctx context.Context, _ json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runBookSignatureScan(ctx context.Context, _ json.RawMessage, reporter taskkit.Reporter) error {
 	if p.engine == nil {
 		return fmt.Errorf("dedup engine not available")
 	}
@@ -127,30 +121,18 @@ func (p *Plugin) runBookSignatureScan(ctx context.Context, _ json.RawMessage, re
 }
 
 // bookfileSegDropDef returns the OperationDef for dedup.bookfile-seg-drop.
-func (p *Plugin) bookfileSegDropDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "dedup.bookfile-seg-drop",
-		Preview:         sdk.PreviewSpec{Params: bookfileSegDropParams{}},
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "dedup",
-		DisplayName:     "Drop AcoustID segment fields from BookFile values",
-		Description:     bookfileSegDropHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "dedup.bookfile-seg-drop",
-		Cancellable:     true,
-		Timeout:         60 * time.Minute,
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead,
-			sdk.CapLibraryWrite,
-		},
-		Run: p.runBookfileSegDrop,
+func (p *Plugin) bookfileSegDropDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "dedup.bookfile-seg-drop",
+		Preview: previewtest.PreviewSpec{Params: bookfileSegDropParams{}},
+		Timeout: 60 * time.Minute,
+		Run:     p.runBookfileSegDrop,
 	}
 }
 
 // runBookfileSegDrop is the v2 shell: HEAD's Run (capability resolution, params)
 // over bookfileSegDropCore.
-func (p *Plugin) runBookfileSegDrop(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runBookfileSegDrop(ctx context.Context, rawParams json.RawMessage, reporter taskkit.Reporter) error {
 	// Resolve the narrow interface through any decorator chain — only
 	// *PebbleStore satisfies it, and the registry hands this plugin the server's
 	// search-indexing decorator, which embeds database.Store and so cannot
@@ -175,27 +157,18 @@ func (p *Plugin) runBookfileSegDrop(ctx context.Context, rawParams json.RawMessa
 }
 
 // breakdownBackfillDef returns the OperationDef for dedup.breakdown-backfill.
-func (p *Plugin) breakdownBackfillDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "dedup.breakdown-backfill",
-		Preview:         sdk.PreviewSpec{Params: breakdownBackfillParams{}},
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "dedup",
-		DisplayName:     "Backfill ScoreBreakdowns onto pre-T015 pending candidates",
-		Description:     breakdownBackfillHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityNormal,
-		ConcurrencyKey:  "dedup.breakdown-backfill",
-		Cancellable:     true,
-		Timeout:         60 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runBreakdownBackfill,
+func (p *Plugin) breakdownBackfillDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "dedup.breakdown-backfill",
+		Preview: previewtest.PreviewSpec{Params: breakdownBackfillParams{}},
+		Timeout: 60 * time.Minute,
+		Run:     p.runBreakdownBackfill,
 	}
 }
 
 // runBreakdownBackfill wires the plugin's engine + store into the testable
 // runner.
-func (p *Plugin) runBreakdownBackfill(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runBreakdownBackfill(ctx context.Context, rawParams json.RawMessage, reporter taskkit.Reporter) error {
 	if p.engine == nil {
 		return fmt.Errorf("dedup engine not available")
 	}
@@ -207,30 +180,18 @@ func (p *Plugin) runBreakdownBackfill(ctx context.Context, rawParams json.RawMes
 
 // buildCandidateStatusIndexDef returns the OperationDef for the
 // dedup.build-candidate-status-index op (INIT-2 T4).
-func (p *Plugin) buildCandidateStatusIndexDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "dedup.build-candidate-status-index",
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "dedup",
-		DisplayName:     "Build candidate status secondary index",
-		Description:     buildCandidateStatusIndexHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "dedup.build-candidate-status-index",
-		Cancellable:     true,
-		Timeout:         60 * time.Minute,
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead,
-			sdk.CapLibraryWrite,
-		},
-		Run: p.runBuildCandidateStatusIndex,
+func (p *Plugin) buildCandidateStatusIndexDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "dedup.build-candidate-status-index",
+		Timeout: 60 * time.Minute,
+		Run:     p.runBuildCandidateStatusIndex,
 	}
 }
 
 // runBuildCandidateStatusIndex is the v2 shell: HEAD's Run over
 // buildCandidateStatusIndexCore. The embedding store is both the read store and
 // the writer, as at HEAD.
-func (p *Plugin) runBuildCandidateStatusIndex(ctx context.Context, _ json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runBuildCandidateStatusIndex(ctx context.Context, _ json.RawMessage, reporter taskkit.Reporter) error {
 	if p.embeddingStore == nil {
 		return fmt.Errorf("embedding store not available")
 	}
@@ -243,30 +204,18 @@ func (p *Plugin) runBuildCandidateStatusIndex(ctx context.Context, _ json.RawMes
 }
 
 // buildISBNIndexDef returns the OperationDef for dedup.build-isbn-index.
-func (p *Plugin) buildISBNIndexDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "dedup.build-isbn-index",
-		Preview:         sdk.PreviewSpec{Params: buildISBNIndexParams{}},
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "dedup",
-		DisplayName:     "Build ISBN/ASIN secondary index",
-		Description:     buildISBNIndexHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityHigh,
-		ConcurrencyKey:  "dedup.build-isbn-index",
-		Cancellable:     true,
-		Timeout:         60 * time.Minute,
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead,
-			sdk.CapLibraryWrite,
-		},
-		Run: p.runBuildISBNIndex,
+func (p *Plugin) buildISBNIndexDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "dedup.build-isbn-index",
+		Preview: previewtest.PreviewSpec{Params: buildISBNIndexParams{}},
+		Timeout: 60 * time.Minute,
+		Run:     p.runBuildISBNIndex,
 	}
 }
 
 // runBuildISBNIndex is the v2 shell: HEAD's Run (nil checks, capability
 // resolution, params) over buildISBNIndexCore.
-func (p *Plugin) runBuildISBNIndex(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runBuildISBNIndex(ctx context.Context, rawParams json.RawMessage, reporter taskkit.Reporter) error {
 	if p.store == nil {
 		return fmt.Errorf("main store not available")
 	}
@@ -299,27 +248,18 @@ func (p *Plugin) runBuildISBNIndex(ctx context.Context, rawParams json.RawMessag
 }
 
 // calibrateCompositeDef returns the OperationDef for dedup.calibrate-composite.
-func (p *Plugin) calibrateCompositeDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "dedup.calibrate-composite",
-		Preview:         sdk.PreviewSpec{Params: calibrateCompositeParams{}},
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "dedup",
-		DisplayName:     "Calibrate composite scorer (report; apply gated)",
-		Description:     calibrateCompositeHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityNormal,
-		ConcurrencyKey:  "dedup.calibrate-composite",
-		Cancellable:     true,
-		Timeout:         30 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runCalibrateComposite,
+func (p *Plugin) calibrateCompositeDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "dedup.calibrate-composite",
+		Preview: previewtest.PreviewSpec{Params: calibrateCompositeParams{}},
+		Timeout: 30 * time.Minute,
+		Run:     p.runCalibrateComposite,
 	}
 }
 
 // runCalibrateComposite is the v2 shell: HEAD's Run (nil checks, params) over
 // calibrateCompositeCore. dedup.label-refinement starts it as a child.
-func (p *Plugin) runCalibrateComposite(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runCalibrateComposite(ctx context.Context, rawParams json.RawMessage, reporter taskkit.Reporter) error {
 	if p.embeddingStore == nil {
 		return fmt.Errorf("embedding store not available")
 	}
@@ -349,27 +289,18 @@ func (p *Plugin) runCalibrateComposite(ctx context.Context, rawParams json.RawMe
 
 // calibrateEmbeddingThresholdsDef returns the OperationDef for
 // dedup.calibrate-embedding-thresholds.
-func (p *Plugin) calibrateEmbeddingThresholdsDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "dedup.calibrate-embedding-thresholds",
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "dedup",
-		DisplayName:     "Calibrate embedding thresholds (report only)",
-		Description:     calibrateEmbeddingThresholdsHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityNormal,
-		ConcurrencyKey:  "dedup.calibrate-embedding-thresholds",
-		Cancellable:     true,
-		Timeout:         30 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead},
-		Run:             p.runCalibrateEmbeddingThresholds,
+func (p *Plugin) calibrateEmbeddingThresholdsDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "dedup.calibrate-embedding-thresholds",
+		Timeout: 30 * time.Minute,
+		Run:     p.runCalibrateEmbeddingThresholds,
 	}
 }
 
 // runCalibrateEmbeddingThresholds is the v2 shell: HEAD's nil check and params
 // over calibrateEmbeddingThresholdsCore. It is read-only: it reads the labeled
 // dataset and the embedding store and reports; it never writes.
-func (p *Plugin) runCalibrateEmbeddingThresholds(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runCalibrateEmbeddingThresholds(ctx context.Context, rawParams json.RawMessage, reporter taskkit.Reporter) error {
 	if p.embeddingStore == nil {
 		return fmt.Errorf("embedding store not available")
 	}
@@ -397,41 +328,11 @@ func (p *Plugin) runCalibrateEmbeddingThresholds(ctx context.Context, rawParams 
 }
 
 // checkBookDef returns the OperationDef for dedup.check-book.
-func (p *Plugin) checkBookDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:          "dedup.check-book",
-		Liveness:    sdk.LivenessManual,
-		Plugin:      "dedup",
-		DisplayName: "Dedup check (per-book)",
-		Description: "Runs a per-book dedup check after import, coalescing burst enqueues " +
-			"into a single batch. Requires the book audio signature to be set (book_sig_v1), " +
-			"ensuring fingerprinting has completed before dedup analysis runs.",
+func (p *Plugin) checkBookDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID: "dedup.check-book",
 
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "dedup.check-book",
-		Cancellable:     true,
-		Timeout:         checkBookDefaultTimeout, // what a def with none got from the registry
-
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead,
-			sdk.CapLibraryWrite,
-		},
-
-		// Requires: book_sig_v1 being set guarantees that per-file AcoustID fingerprinting
-		// has been aggregated into the whole-book signature. No discrete fingerprint UOS op
-		// exists at the per-book level, so ReqFieldSet is the correct dependency gate.
-		// Metadata is synchronous in the import pipeline — no separate op requirement needed.
-		Requires: []opsregistry.Requirement{
-			{Kind: opsregistry.ReqFieldSet, Field: "book_sig_v1"},
-		},
-
-		// Batchable: true — burst enqueues from the import path are coalesced by the
-		// M3 batch engine. BatchWindow and BatchMaxWait are left at zero to use registry
-		// defaults (5s window, 60s hard cap).
-		Batchable: true,
-
-		NotifyLevel: opsregistry.NotifyActivity, // background op; no bell badge needed
+		Timeout: checkBookDefaultTimeout, // what a def with none got from the registry
 
 		Run: p.runCheckBook,
 	}
@@ -441,7 +342,7 @@ func (p *Plugin) checkBookDef() sdk.OperationDef {
 // params payload produced by the M3 batch engine and calls engine.CheckBook for
 // each subject, logging warnings on error. Context cancellation is honoured
 // between books so the op can be cancelled cleanly mid-batch.
-func (p *Plugin) runCheckBook(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runCheckBook(ctx context.Context, raw json.RawMessage, reporter taskkit.Reporter) error {
 	if p.engine == nil {
 		return fmt.Errorf("dedup engine not available")
 	}
@@ -450,27 +351,18 @@ func (p *Plugin) runCheckBook(ctx context.Context, raw json.RawMessage, reporter
 
 // cleanupOrphanAuthorEmbeddingsDef returns the OperationDef for
 // dedup.cleanup-orphan-author-embeddings.
-func (p *Plugin) cleanupOrphanAuthorEmbeddingsDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "dedup.cleanup-orphan-author-embeddings",
-		Preview:         sdk.PreviewSpec{Params: cleanupOrphanAuthorEmbeddingsParams{}},
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "dedup",
-		DisplayName:     "Clean up orphaned author embeddings",
-		Description:     cleanupOrphanAuthorEmbeddingsHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityNormal,
-		ConcurrencyKey:  "dedup.cleanup-orphan-author-embeddings",
-		Cancellable:     true,
-		Timeout:         10 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runCleanupOrphanAuthorEmbeddings,
+func (p *Plugin) cleanupOrphanAuthorEmbeddingsDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "dedup.cleanup-orphan-author-embeddings",
+		Preview: previewtest.PreviewSpec{Params: cleanupOrphanAuthorEmbeddingsParams{}},
+		Timeout: 10 * time.Minute,
+		Run:     p.runCleanupOrphanAuthorEmbeddings,
 	}
 }
 
 // runCleanupOrphanAuthorEmbeddings is the v2 shell: HEAD's nil checks and params
 // over cleanupOrphanAuthorEmbeddingsCore.
-func (p *Plugin) runCleanupOrphanAuthorEmbeddings(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runCleanupOrphanAuthorEmbeddings(ctx context.Context, rawParams json.RawMessage, reporter taskkit.Reporter) error {
 	if p.embeddingStore == nil {
 		return fmt.Errorf("embedding store not available")
 	}
@@ -494,27 +386,18 @@ func (p *Plugin) runCleanupOrphanAuthorEmbeddings(ctx context.Context, rawParams
 
 // cleanupOrphanEmbeddingsDef returns the OperationDef for
 // dedup.cleanup-orphan-embeddings.
-func (p *Plugin) cleanupOrphanEmbeddingsDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "dedup.cleanup-orphan-embeddings",
-		Preview:         sdk.PreviewSpec{Params: cleanupOrphanEmbeddingsParams{}},
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "dedup",
-		DisplayName:     "Clean up orphaned book embeddings",
-		Description:     cleanupOrphanEmbeddingsHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityNormal,
-		ConcurrencyKey:  "dedup.cleanup-orphan-embeddings",
-		Cancellable:     true,
-		Timeout:         30 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runCleanupOrphanEmbeddings,
+func (p *Plugin) cleanupOrphanEmbeddingsDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "dedup.cleanup-orphan-embeddings",
+		Preview: previewtest.PreviewSpec{Params: cleanupOrphanEmbeddingsParams{}},
+		Timeout: 30 * time.Minute,
+		Run:     p.runCleanupOrphanEmbeddings,
 	}
 }
 
 // runCleanupOrphanEmbeddings is the v2 shell: HEAD's Run (params, nil checks and
 // the result write, none) over cleanupOrphanEmbeddingsCore.
-func (p *Plugin) runCleanupOrphanEmbeddings(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runCleanupOrphanEmbeddings(ctx context.Context, rawParams json.RawMessage, reporter taskkit.Reporter) error {
 	if p.embeddingStore == nil {
 		return fmt.Errorf("embedding store not available")
 	}
@@ -537,26 +420,17 @@ func (p *Plugin) runCleanupOrphanEmbeddings(ctx context.Context, rawParams json.
 }
 
 // datasetBackfillDef returns the OperationDef for dedup.dataset-backfill.
-func (p *Plugin) datasetBackfillDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "dedup.dataset-backfill",
-		Preview:         sdk.PreviewSpec{Params: datasetBackfillParams{}},
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "dedup",
-		DisplayName:     "Backfill dedup tuning dataset",
-		Description:     datasetBackfillHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityNormal,
-		ConcurrencyKey:  "dedup.dataset-backfill",
-		Cancellable:     true,
-		Timeout:         60 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runDatasetBackfill,
+func (p *Plugin) datasetBackfillDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "dedup.dataset-backfill",
+		Preview: previewtest.PreviewSpec{Params: datasetBackfillParams{}},
+		Timeout: 60 * time.Minute,
+		Run:     p.runDatasetBackfill,
 	}
 }
 
 // runDatasetBackfill implements the dedup.dataset-backfill op.
-func (p *Plugin) runDatasetBackfill(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runDatasetBackfill(ctx context.Context, rawParams json.RawMessage, reporter taskkit.Reporter) error {
 	if p.embeddingStore == nil {
 		return fmt.Errorf("embedding store not available")
 	}
@@ -566,35 +440,17 @@ func (p *Plugin) runDatasetBackfill(ctx context.Context, rawParams json.RawMessa
 	return runDatasetBackfillWith(ctx, p.embeddingStore, p.store, rawParams, reporter)
 }
 
-func (p *Plugin) drainStaleDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:          "dedup.drain-stale",
-		Preview:     sdk.PreviewSpec{Params: drainStaleParams{}},
-		Liveness:    sdk.LivenessManual,
-		Plugin:      "dedup",
-		DisplayName: "Drain stale exact candidates",
-		Description: "Re-evaluates pending exact-layer dedup candidates against today's emission " +
-			"gates (CONS-16 duration-ms, CONS-17 title-leak, and pairs resting only on a placeholder " +
-			"title such as \"Unknown Title\" or \"read by narrator\"), and reports counts/samples by " +
-			"rejection reason. Dry-run by default; pass apply=true " +
-			"to soft-reclassify would-purge rows to stale-drain. Pass reasons=[...] to clear only " +
-			"those reason buckets and leave the rest pending. Idempotent: a versioned flag prevents " +
-			"re-running after an unfiltered apply.",
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityNormal,
-		ConcurrencyKey:  "dedup.drain-stale",
-		Cancellable:     true,
-		Timeout:         60 * time.Minute,
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead,
-			sdk.CapLibraryWrite,
-		},
-		Run: p.runDrainStale,
+func (p *Plugin) drainStaleDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "dedup.drain-stale",
+		Preview: previewtest.PreviewSpec{Params: drainStaleParams{}},
+		Timeout: 60 * time.Minute,
+		Run:     p.runDrainStale,
 	}
 }
 
 // runDrainStale is the v2 shell: HEAD's Run over drainStaleCore.
-func (p *Plugin) runDrainStale(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runDrainStale(ctx context.Context, rawParams json.RawMessage, reporter taskkit.Reporter) error {
 	if p.engine == nil {
 		return fmt.Errorf("dedup engine not available")
 	}
@@ -622,31 +478,19 @@ func (p *Plugin) runDrainStale(ctx context.Context, rawParams json.RawMessage, r
 }
 
 // embReencodeDef returns the OperationDef for dedup.emb-reencode.
-func (p *Plugin) embReencodeDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "dedup.emb-reencode",
-		Preview:         sdk.PreviewSpec{Params: embReencodeParams{}},
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "dedup",
-		DisplayName:     "Re-encode embeddings to float16+zstd (T021)",
-		Description:     embReencodeHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow, // background maintenance
-		ConcurrencyKey:  "dedup.emb-reencode",
-		Cancellable:     true,
+func (p *Plugin) embReencodeDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "dedup.emb-reencode",
+		Preview: previewtest.PreviewSpec{Params: embReencodeParams{}},
 		// Re-encoding 50K × 3KB blobs at ~10K rows/s is a ~5-second op; 30 min is generous.
 		Timeout: 30 * time.Minute,
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead,
-			sdk.CapLibraryWrite,
-		},
-		Run: p.runEmbReencode,
+		Run:     p.runEmbReencode,
 	}
 }
 
 // runEmbReencode is the v2 shell: HEAD's nil checks and params over
 // embReencodeCore.
-func (p *Plugin) runEmbReencode(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runEmbReencode(ctx context.Context, rawParams json.RawMessage, reporter taskkit.Reporter) error {
 	if p.embeddingStore == nil {
 		return fmt.Errorf("embedding store not available")
 	}
@@ -669,20 +513,11 @@ func (p *Plugin) runEmbReencode(ctx context.Context, rawParams json.RawMessage, 
 	return err
 }
 
-func (p *Plugin) embedAsyncDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "dedup.embed-async",
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "dedup",
-		DisplayName:     "Embed books async (batch API) [deprecated — use embed-scan with async:true]",
-		Description:     embedAsyncHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "dedup.embed-async",
-		Cancellable:     false,
-		Timeout:         10 * time.Minute,
-		Schedule:        nil, // manual invocation only — nightly cron retired; OpenAI Batch API is quota-dead under the Ollama cutover, see docs/status/2026-07-02-local-cutover-and-matching.md
-		Run:             p.runEmbedAsync,
+func (p *Plugin) embedAsyncDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "dedup.embed-async",
+		Timeout: 10 * time.Minute,
+		Run:     p.runEmbedAsync,
 	}
 }
 
@@ -690,28 +525,20 @@ func (p *Plugin) embedAsyncDef() sdk.OperationDef {
 // embedScanCore with async=true) over HEAD's env. Keeping this as a named
 // method (not an inline closure) preserves the method expression stored in
 // OperationDef.Run so sdk.Registry can identify and invoke it correctly.
-func (p *Plugin) runEmbedAsync(ctx context.Context, _ json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runEmbedAsync(ctx context.Context, _ json.RawMessage, reporter taskkit.Reporter) error {
 	_, err := embedAsyncCore(ctx, p.headEmbedScanEnv(true, reporter))
 	return err
 }
 
-func (p *Plugin) embedScanDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "dedup.embed-scan",
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "dedup",
-		DisplayName:     "Embed all books",
-		Description:     embedScanHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "dedup.embed-scan",
-		Cancellable:     true,
-		Timeout:         120 * time.Minute,
-		Run:             p.runEmbedScan,
+func (p *Plugin) embedScanDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "dedup.embed-scan",
+		Timeout: 120 * time.Minute,
+		Run:     p.runEmbedScan,
 	}
 }
 
-func (p *Plugin) runEmbedScan(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runEmbedScan(ctx context.Context, raw json.RawMessage, reporter taskkit.Reporter) error {
 	var params EmbedScanParams
 	if len(raw) > 0 {
 		// Unmarshal errors are non-fatal: unknown keys are ignored and missing
@@ -723,7 +550,7 @@ func (p *Plugin) runEmbedScan(ctx context.Context, raw json.RawMessage, reporter
 
 // runEmbedScanMode is the v2 shell shared by dedup.embed-scan and
 // dedup.embed-async: HEAD's nil-engine refusal over embedScanCore.
-func (p *Plugin) runEmbedScanMode(ctx context.Context, async bool, reporter sdk.Reporter) error {
+func (p *Plugin) runEmbedScanMode(ctx context.Context, async bool, reporter taskkit.Reporter) error {
 	_, err := embedScanCore(ctx, p.headEmbedScanEnv(async, reporter))
 	return err
 }
@@ -731,7 +558,7 @@ func (p *Plugin) runEmbedScanMode(ctx context.Context, async bool, reporter sdk.
 // headEmbedScanEnv is HEAD's env for both embed shells. A plugin with no engine
 // hands the core a nil Engine (not a typed-nil *Engine in the interface), which
 // the core refuses with HEAD's message.
-func (p *Plugin) headEmbedScanEnv(async bool, reporter sdk.Reporter) embedScanEnv {
+func (p *Plugin) headEmbedScanEnv(async bool, reporter taskkit.Reporter) embedScanEnv {
 	env := embedScanEnv{
 		kindEnv: headEnv(reporter, true),
 		Async:   async,
@@ -743,29 +570,16 @@ func (p *Plugin) headEmbedScanEnv(async bool, reporter sdk.Reporter) embedScanEn
 	return env
 }
 
-func (p *Plugin) fullScanDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "dedup.full-scan",
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "dedup",
-		DisplayName:     "Full dedup scan",
-		Description:     "Runs a full embedding-based dedup scan, purging stale candidates first.",
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "dedup.full-scan",
-		Cancellable:     true,
-		Timeout:         120 * time.Minute,
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead,
-			sdk.CapLibraryWrite,
-			sdk.CapNetworkOpenAI,
-		},
-		Run: p.runFullScan,
+func (p *Plugin) fullScanDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "dedup.full-scan",
+		Timeout: 120 * time.Minute,
+		Run:     p.runFullScan,
 	}
 }
 
 // runFullScan is the v2 shell: HEAD's Run over fullScanCore.
-func (p *Plugin) runFullScan(ctx context.Context, _ json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runFullScan(ctx context.Context, _ json.RawMessage, reporter taskkit.Reporter) error {
 	if p.engine == nil {
 		return fmt.Errorf("dedup engine not available")
 	}
@@ -777,32 +591,19 @@ func (p *Plugin) runFullScan(ctx context.Context, _ json.RawMessage, reporter sd
 	return err
 }
 
-func (p *Plugin) labelRefinementDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:             LabelRefinementDefID,
-		Liveness:       sdk.LivenessManual,
-		Plugin:         "dedup",
-		DisplayName:    "Label refinement (report only)",
-		Description:    labelRefinementHelp,
-		ResumePolicy:   sdk.ResumeRequeue,
-		ConcurrencyKey: LabelRefinementDefID,
-		Cancellable:    true,
+func (p *Plugin) labelRefinementDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID: LabelRefinementDefID,
 		// The old scheduler chain's bound: it exceeds the sum of the children's
 		// own timeouts (rebuild-gold-labels 60m + calibrate-composite 30m) plus
 		// slack for queueing behind other work on their concurrency keys.
-		Timeout:         2 * time.Hour,
-		ProgressTimeout: 15 * time.Minute,
-		// Same gate the generic operations endpoint falls back to for dedup ops
-		// that declare none; explicit so it cannot drift.
-		Permissions: []auth.Permission{auth.PermSettingsManage},
-		// Read-only: the children are dry-run and declare their own capabilities.
-		Capabilities: []sdk.Capability{sdk.CapLibraryRead},
-		Run:          p.runLabelRefinement,
+		Timeout: 2 * time.Hour,
+		Run:     (&chainPlugin{Plugin: p}).runLabelRefinement,
 	}
 }
 
 // runLabelRefinement is HEAD's v2 shell over labelRefinementCore.
-func (p *Plugin) runLabelRefinement(ctx context.Context, _ json.RawMessage, rep sdk.Reporter) error {
+func (p *chainPlugin) runLabelRefinement(ctx context.Context, _ json.RawMessage, rep taskkit.Reporter) error {
 	if p.registry == nil {
 		return fmt.Errorf("%s: operation registry not available", LabelRefinementDefID)
 	}
@@ -814,61 +615,17 @@ func (p *Plugin) runLabelRefinement(ctx context.Context, _ json.RawMessage, rep 
 	return err
 }
 
-func (p *Plugin) llmReviewDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID: "dedup.llm-review",
-		// maintenance.dedup-llm-review was a second registration of this same
-		// engine review in the maintenance namespace, removed 2026-09-25
-		// (naming audit class 8). scheduler.dedup-llm-review was a third, the
-		// scheduler task's copy, retired 2026-10-14 (04-P14b, D54); both IDs
-		// resolve here. Soak: todo.d/2026-10-14-p14b-alias-soak.md.
-		FormerIDs:   []string{"maintenance.dedup-llm-review", "scheduler.dedup-llm-review"},
-		Liveness:    sdk.LivenessManual,
-		Plugin:      "dedup",
-		DisplayName: "LLM review of candidates",
-		Description: llmReviewHelp,
-		// Re-run from the start after a restart (native: ResumeFromZero). The
-		// review lists pending ambiguous candidates and leaves out every one a
-		// dedup review job not yet settled already carries
-		// (ai.DedupReviewInFlightCandidates), so a run killed after or during
-		// its submit is re-run without paying for a second batch on its pairs.
-		ResumePolicy: sdk.ResumeRequeue,
-		// The retired scheduler def was cancellable; this one declared no value,
-		// which the registry reads as "reject Cancel" (04-P14b). RunLLMReviewWithHooks
-		// checks ctx between listing pages, between the two listings, at the top
-		// of every build-loop iteration and before the batch is submitted. ctx
-		// also reaches the submit's HTTP calls: a cancel during the submit aborts
-		// the call in flight. During the file upload the aijob is marked failed;
-		// during the batch create it stays pending (the batch may already exist
-		// at OpenAI) until ReconcileOrphans / WriteOffUnlinked settles it. Only
-		// the aijob row write ignores ctx.
-		Cancellable: true,
-		// Same gate the retired scheduler def declared. Before 04-P14b this def
-		// declared none and fell back to settings.manage, so this line is the
-		// explicit form of the effective gate. Through the generic operations
-		// endpoint it changes nobody's access; POST /dedup/scan-llm is gated by
-		// scan.trigger and enqueues this op directly, and that gate is unchanged.
-		Permissions: []auth.Permission{auth.PermSettingsManage},
-		// Serialize against itself like every other write-declaring dedup op.
-		// Without a key the scheduler can start a second review while the
-		// first is mid-flight, both holding CapLibraryWrite over the same
-		// candidates. runLLMReview has no internal partitioning that would
-		// make two concurrent runs disjoint.
-		ConcurrencyKey:  "dedup.llm-review",
-		DefaultPriority: sdk.PriorityLow,
-		Timeout:         120 * time.Minute,
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead,
-			sdk.CapLibraryWrite,
-			sdk.CapNetworkOpenAI,
-		},
-		Run: p.runLLMReview,
+func (p *Plugin) llmReviewDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "dedup.llm-review",
+		Timeout: 120 * time.Minute,
+		Run:     p.runLLMReview,
 	}
 }
 
 // runLLMReview is the v2 shell: HEAD's Run (the engine nil check) over
 // llmReviewCore.
-func (p *Plugin) runLLMReview(ctx context.Context, _ json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runLLMReview(ctx context.Context, _ json.RawMessage, reporter taskkit.Reporter) error {
 	if p.engine == nil {
 		return fmt.Errorf("dedup engine not available")
 	}
@@ -886,29 +643,17 @@ func (p *Plugin) runLLMReview(ctx context.Context, _ json.RawMessage, reporter s
 //   - Timeout 120m: a full library rebuild on a 15K-file corpus with 64 bands
 //     each needs ~1 M Pebble writes; benchmarking shows ~10 min on a cold NVMe,
 //     leaving 10× headroom for slow disks.
-func (p *Plugin) lshIndexBuildDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "dedup.lsh-index-build",
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "dedup",
-		DisplayName:     "Build LSH fingerprint index",
-		Description:     "Builds the fpidx: secondary index over whole-file AcoustID fingerprints, enabling fast near-duplicate lookup without a full O(N) scan.",
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "dedup.lsh-index",
-		Cancellable:     true,
-		Timeout:         120 * time.Minute,
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead,
-			sdk.CapLibraryWrite,
-		},
-		Run: p.runLSHIndexBuild,
+func (p *Plugin) lshIndexBuildDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "dedup.lsh-index-build",
+		Timeout: 120 * time.Minute,
+		Run:     (&chainPlugin{Plugin: p}).runLSHIndexBuild,
 	}
 }
 
 // runLSHIndexBuild is the v2 shell: HEAD's Run (the capability lookup, the
 // params, none) over lshIndexBuildCore.
-func (p *Plugin) runLSHIndexBuild(ctx context.Context, _ json.RawMessage, reporter sdk.Reporter) error {
+func (p *chainPlugin) runLSHIndexBuild(ctx context.Context, _ json.RawMessage, reporter taskkit.Reporter) error {
 	// Obtain the LSH-capable store through the decorator chain. The concrete
 	// *PebbleStore satisfies LSHIndexStore; SQLite and mock stores may not. The
 	// registry hands this plugin the server's search-indexing decorator, so a
@@ -935,27 +680,18 @@ func (p *Plugin) runLSHIndexBuild(ctx context.Context, _ json.RawMessage, report
 	return err
 }
 
-func (p *Plugin) mineGoldLabelsDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "dedup.mine-gold-labels",
-		Preview:         sdk.PreviewSpec{Params: mineGoldLabelsParams{}},
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "dedup",
-		DisplayName:     "Mine high-confidence dedup labels",
-		Description:     mineGoldLabelsHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityNormal,
-		ConcurrencyKey:  "dedup.mine-gold-labels",
-		Cancellable:     true,
-		Timeout:         60 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runMineGoldLabels,
+func (p *Plugin) mineGoldLabelsDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "dedup.mine-gold-labels",
+		Preview: previewtest.PreviewSpec{Params: mineGoldLabelsParams{}},
+		Timeout: 60 * time.Minute,
+		Run:     p.runMineGoldLabels,
 	}
 }
 
 // runMineGoldLabels is the v2 shell: HEAD's Run (nil checks, params) over
 // mineGoldLabelsCore.
-func (p *Plugin) runMineGoldLabels(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runMineGoldLabels(ctx context.Context, rawParams json.RawMessage, reporter taskkit.Reporter) error {
 	if p.embeddingStore == nil {
 		return fmt.Errorf("embedding store not available")
 	}
@@ -975,31 +711,18 @@ func (p *Plugin) runMineGoldLabels(ctx context.Context, rawParams json.RawMessag
 }
 
 // purgeLegacyFPDef returns the OperationDef for dedup.purge-legacy-fp-candidates.
-func (p *Plugin) purgeLegacyFPDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "dedup.purge-legacy-fp-candidates",
-		Preview:         sdk.PreviewSpec{Params: purgeLegacyFPParams{}},
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "dedup",
-		DisplayName:     "Purge legacy fingerprint candidates",
-		Description:     purgeLegacyFPHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityHigh, // user-triggered, runs fast
-		NoWarmupWait:    true,             // so it does not wait out the post-restart warmup
-		ConcurrencyKey:  "dedup.purge-legacy-fp-candidates",
-		Cancellable:     true,
-		Timeout:         30 * time.Minute,
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead,
-			sdk.CapLibraryWrite,
-		},
-		Run: p.runPurgeLegacyFP,
+func (p *Plugin) purgeLegacyFPDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "dedup.purge-legacy-fp-candidates",
+		Preview: previewtest.PreviewSpec{Params: purgeLegacyFPParams{}},
+		Timeout: 30 * time.Minute,
+		Run:     p.runPurgeLegacyFP,
 	}
 }
 
 // runPurgeLegacyFP is the v2 shell: HEAD's Run (nil checks, params) over
 // purgeLegacyFPCore.
-func (p *Plugin) runPurgeLegacyFP(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runPurgeLegacyFP(ctx context.Context, rawParams json.RawMessage, reporter taskkit.Reporter) error {
 	if p.embeddingStore == nil {
 		return fmt.Errorf("embedding store not available")
 	}
@@ -1035,29 +758,16 @@ func (p *Plugin) runPurgeLegacyFP(ctx context.Context, rawParams json.RawMessage
 // every user-triggered backend action to show up in the bell. The previous
 // version (PR #1200) was a sync HTTP handler that silently returned a
 // count, so the bell never knew anything happened.
-func (p *Plugin) purgeStaleDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "dedup.purge-stale",
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "dedup",
-		DisplayName:     "Cleanup stale dedup candidates",
-		Description:     "Deletes pending dedup candidates that are no longer valid (chapter files in same folder, same version-group, distinct series volumes).",
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityHigh, // user-triggered, finishes in seconds
-		NoWarmupWait:    true,             // so it does not wait out the post-restart warmup
-		ConcurrencyKey:  "dedup.purge-stale",
-		Cancellable:     true,
-		Timeout:         10 * time.Minute,
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead,
-			sdk.CapLibraryWrite,
-		},
-		Run: p.runPurgeStale,
+func (p *Plugin) purgeStaleDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "dedup.purge-stale",
+		Timeout: 10 * time.Minute,
+		Run:     p.runPurgeStale,
 	}
 }
 
 // runPurgeStale is the v2 shell: HEAD's Run over purgeStaleCore.
-func (p *Plugin) runPurgeStale(ctx context.Context, _ json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runPurgeStale(ctx context.Context, _ json.RawMessage, reporter taskkit.Reporter) error {
 	if p.engine == nil {
 		return fmt.Errorf("dedup engine not available")
 	}
@@ -1065,28 +775,18 @@ func (p *Plugin) runPurgeStale(ctx context.Context, _ json.RawMessage, reporter 
 	return err
 }
 
-func (p *Plugin) quarantineChapterArtifactsDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:          "dedup.quarantine-chapter-artifacts",
-		Preview:     sdk.PreviewSpec{Params: quarantineChapterParams{}},
-		Liveness:    sdk.LivenessRunItems,
-		Plugin:      "dedup",
-		DisplayName: "Quarantine chapter-file artifacts",
-		Description: "Soft-deletes single short books whose generic title collides with many others " +
-			"(idents/credits/intros the scanner imported as standalone books). Dry-run by default.",
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityNormal,
-		ConcurrencyKey:  "dedup.quarantine-chapter-artifacts",
-		Cancellable:     true,
-		Timeout:         60 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runQuarantineChapterArtifacts,
+func (p *Plugin) quarantineChapterArtifactsDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "dedup.quarantine-chapter-artifacts",
+		Preview: previewtest.PreviewSpec{Params: quarantineChapterParams{}},
+		Timeout: 60 * time.Minute,
+		Run:     p.runQuarantineChapterArtifacts,
 	}
 }
 
 // runQuarantineChapterArtifacts is the v2 shell: HEAD's Run over
 // quarantineChapterArtifactsCore.
-func (p *Plugin) runQuarantineChapterArtifacts(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runQuarantineChapterArtifacts(ctx context.Context, rawParams json.RawMessage, reporter taskkit.Reporter) error {
 	if p.store == nil {
 		return fmt.Errorf("main store not available")
 	}
@@ -1105,31 +805,18 @@ func (p *Plugin) runQuarantineChapterArtifacts(ctx context.Context, rawParams js
 	return err
 }
 
-func (p *Plugin) rebuildGoldLabelsDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:          "dedup.rebuild-gold-labels",
-		Preview:     sdk.PreviewSpec{Params: rebuildGoldLabelsParams{}},
-		Liveness:    sdk.LivenessManual,
-		Plugin:      "dedup",
-		DisplayName: "Rebuild mechanically-derived gold labels",
-		Description: rebuildGoldLabelsHelp,
-		// ResumeRequeue: the fresh set is written before the stale rows are
-		// deleted and is re-derived from current state, so a from-zero re-run
-		// after an interrupt anywhere writes the same set and deletes the same
-		// stale rows.
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityNormal,
-		ConcurrencyKey:  "dedup.rebuild-gold-labels",
-		Cancellable:     true,
-		Timeout:         60 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runRebuildGoldLabels,
+func (p *Plugin) rebuildGoldLabelsDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "dedup.rebuild-gold-labels",
+		Preview: previewtest.PreviewSpec{Params: rebuildGoldLabelsParams{}},
+		Timeout: 60 * time.Minute,
+		Run:     p.runRebuildGoldLabels,
 	}
 }
 
 // runRebuildGoldLabels is the v2 shell: HEAD's Run (nil checks, params) over
 // rebuildGoldLabelsCore. dedup.label-refinement starts it as a child.
-func (p *Plugin) runRebuildGoldLabels(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runRebuildGoldLabels(ctx context.Context, rawParams json.RawMessage, reporter taskkit.Reporter) error {
 	if p.embeddingStore == nil {
 		return fmt.Errorf("embedding store not available")
 	}
@@ -1149,33 +836,21 @@ func (p *Plugin) runRebuildGoldLabels(ctx context.Context, rawParams json.RawMes
 }
 
 // reembedEmbeddingsDef returns the OperationDef for dedup.reembed-embeddings.
-func (p *Plugin) reembedEmbeddingsDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "dedup.reembed-embeddings",
-		Preview:         sdk.PreviewSpec{Params: reembedEmbeddingsParams{}},
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "dedup",
-		DisplayName:     "Re-embed corpus (embedding model change)",
-		Description:     reembedEmbeddingsHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "dedup.reembed-embeddings",
-		Cancellable:     true,
+func (p *Plugin) reembedEmbeddingsDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "dedup.reembed-embeddings",
+		Preview: previewtest.PreviewSpec{Params: reembedEmbeddingsParams{}},
 		// Re-embedding the full corpus through a CPU-bound local backend can run
 		// for hours; allow generous headroom. Cancellation + resume cover the
 		// case where it genuinely needs longer.
 		Timeout: 12 * time.Hour,
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead,
-			sdk.CapLibraryWrite,
-		},
-		Run: p.runReembedEmbeddings,
+		Run:     p.runReembedEmbeddings,
 	}
 }
 
 // runReembedEmbeddings is the v2 shell: HEAD's nil checks over
 // reembedEmbeddingsCore.
-func (p *Plugin) runReembedEmbeddings(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runReembedEmbeddings(ctx context.Context, rawParams json.RawMessage, reporter taskkit.Reporter) error {
 	if p.engine == nil {
 		return fmt.Errorf("dedup engine not available (embeddings disabled?)")
 	}
@@ -1207,27 +882,18 @@ func (p *Plugin) runReembedEmbeddings(ctx context.Context, rawParams json.RawMes
 
 // rescoreLabeledExamplesDef returns the OperationDef for
 // dedup.rescore-labeled-examples.
-func (p *Plugin) rescoreLabeledExamplesDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "dedup.rescore-labeled-examples",
-		Preview:         sdk.PreviewSpec{Params: rescoreLabeledExamplesParams{}},
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "dedup",
-		DisplayName:     "Rescore labeled examples (populate ScoreBreakdowns for calibration)",
-		Description:     rescoreLabeledExamplesHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityNormal,
-		ConcurrencyKey:  "dedup.rescore-labeled-examples",
-		Cancellable:     true,
-		Timeout:         60 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runRescoreLabeledExamples,
+func (p *Plugin) rescoreLabeledExamplesDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "dedup.rescore-labeled-examples",
+		Preview: previewtest.PreviewSpec{Params: rescoreLabeledExamplesParams{}},
+		Timeout: 60 * time.Minute,
+		Run:     p.runRescoreLabeledExamples,
 	}
 }
 
 // runRescoreLabeledExamples wires the plugin's engine + store into the testable
 // runner.
-func (p *Plugin) runRescoreLabeledExamples(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runRescoreLabeledExamples(ctx context.Context, rawParams json.RawMessage, reporter taskkit.Reporter) error {
 	if p.engine == nil {
 		return fmt.Errorf("dedup engine not available")
 	}
@@ -1237,33 +903,17 @@ func (p *Plugin) runRescoreLabeledExamples(ctx context.Context, rawParams json.R
 	return runRescoreLabeledExamplesWith(ctx, p.engine, p.embeddingStore, rawParams, reporter)
 }
 
-func (p *Plugin) rescoreDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "dedup.rescore",
-		Preview:         sdk.PreviewSpec{Params: RescoreParams{}},
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "dedup",
-		DisplayName:     "Re-band dedup candidates",
-		Description:     "Recomputes every pending dedup candidate's band from its stored signals under the current score ladder. Queued automatically when dedup.signals changes; also runnable directly (equivalent to POST /api/v1/dedup/rescore {\"apply\":true}).",
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityHigh,
-		// Deliberately the SCAN's key, not a key of its own: dedup.full-scan
-		// writes the same candidate rows this re-bands, and a scan that lands
-		// mid-re-band bands its rows under whichever ladder it snapshotted at
-		// its start. Sharing the key serializes them.
-		ConcurrencyKey: "dedup.full-scan",
-		Cancellable:    true,
-		Timeout:        60 * time.Minute,
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead,
-			sdk.CapLibraryWrite,
-		},
-		Run: p.runRescore,
+func (p *Plugin) rescoreDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "dedup.rescore",
+		Preview: previewtest.PreviewSpec{Params: RescoreParams{}},
+		Timeout: 60 * time.Minute,
+		Run:     p.runRescore,
 	}
 }
 
 // runRescore is the v2 shell: HEAD's Run over rescoreCore.
-func (p *Plugin) runRescore(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runRescore(ctx context.Context, raw json.RawMessage, reporter taskkit.Reporter) error {
 	if p.engine == nil {
 		return fmt.Errorf("dedup engine not available")
 	}
@@ -1280,30 +930,18 @@ func (p *Plugin) runRescore(ctx context.Context, raw json.RawMessage, reporter s
 	return err
 }
 
-func (p *Plugin) runAllDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:           RunAllDefID,
-		Preview:      sdk.PreviewSpec{Params: runAllState{}},
-		Liveness:     sdk.LivenessManual,
-		Plugin:       "dedup",
-		DisplayName:  "Find all duplicates",
-		Description:  runAllHelp,
-		ResumePolicy: sdk.ResumeRestart,
-		// One run at a time. No DedupeQueuedRuns: see DEDUPE in the file comment.
-		ConcurrencyKey:  RunAllDefID,
-		DefaultPriority: sdk.PriorityLow,
-		Cancellable:     true,
+func (p *Plugin) runAllDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      RunAllDefID,
+		Preview: previewtest.PreviewSpec{Params: runAllState{}},
 		// Sum of the children's own timeouts (2h + 6h + 2h + 2h) plus time
 		// queued behind other work on their concurrency keys.
-		Timeout:         24 * time.Hour,
-		ProgressTimeout: 15 * time.Minute,
-		// Writes through its children; see MODE in the file comment.
-		Capabilities: []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:          p.runRunAll,
+		Timeout: 24 * time.Hour,
+		Run:     (&chainPlugin{Plugin: p}).runRunAll,
 	}
 }
 
-func (p *Plugin) runAllPoll() time.Duration {
+func (p *chainPlugin) runAllPoll() time.Duration {
 	if p.runAllPollInterval > 0 {
 		return p.runAllPollInterval
 	}
@@ -1312,7 +950,7 @@ func (p *Plugin) runAllPoll() time.Duration {
 
 // runRunAll is HEAD's v2 shell: decode the params and hand runAllCore the run's
 // reporter, the registry-backed child driver and the rescore preview.
-func (p *Plugin) runRunAll(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
+func (p *chainPlugin) runRunAll(ctx context.Context, raw json.RawMessage, reporter taskkit.Reporter) error {
 	if p.registry == nil {
 		return fmt.Errorf("%s: operation registry not available", RunAllDefID)
 	}
@@ -1348,13 +986,13 @@ func (p *Plugin) runRunAll(ctx context.Context, raw json.RawMessage, reporter sd
 // child only when its row changed, and a queued or operator-paused child on every
 // poll, so this op's watchdog sees exactly what the child shows and a wedged
 // child leaves this op silent too.
-func (p *Plugin) headChildDriver(parentID string) childDriver {
+func (p *chainPlugin) headChildDriver(parentID string) childDriver {
 	return childDriver{
 		NoID: "the registry returned no operation id",
 		Start: func(ctx context.Context, defID string, mode childMode) (string, error) {
-			var opts []sdk.EnqueueOption
+			var opts []headops.EnqueueOption
 			if parentID != "" {
-				opts = append(opts, sdk.WithParent(parentID))
+				opts = append(opts, headops.WithParent(parentID))
 			}
 			// Live, explicitly, for run-all (see MODE in the file comment); the
 			// report-only chain enqueues with empty params, which each child reads
@@ -1399,26 +1037,16 @@ func (p *Plugin) headChildDriver(parentID string) childDriver {
 	}
 }
 
-func (p *Plugin) splitBookBulkMergeDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "dedup.split-book-bulk-merge",
-		Preview:         sdk.PreviewSpec{Params: dedupengine.BulkSplitBookMergeParams{}},
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "dedup",
-		DisplayName:     "Merge reviewed split-book candidates",
-		Description:     splitBookBulkMergeHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "dedup.split-book-merge",
-		Cancellable:     true,
-		Timeout:         60 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Writes:          []sdk.Resource{sdk.ResBooks, sdk.ResBookFiles},
-		Run:             p.runSplitBookBulkMerge,
+func (p *Plugin) splitBookBulkMergeDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "dedup.split-book-bulk-merge",
+		Preview: previewtest.PreviewSpec{Params: dedupengine.BulkSplitBookMergeParams{}},
+		Timeout: 60 * time.Minute,
+		Run:     p.runSplitBookBulkMerge,
 	}
 }
 
-func (p *Plugin) runSplitBookBulkMerge(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runSplitBookBulkMerge(ctx context.Context, raw json.RawMessage, reporter taskkit.Reporter) error {
 	var params dedupengine.BulkSplitBookMergeParams
 	if err := json.Unmarshal(raw, &params); err != nil {
 		return fmt.Errorf("split-book bulk merge params: %w", err)
@@ -1453,26 +1081,15 @@ func (p *Plugin) runSplitBookBulkMerge(ctx context.Context, raw json.RawMessage,
 // persists the resulting candidates to the Pebble split-book keyspace
 // so the HTTP list endpoint and the merge-split-books CLI can consume
 // them.
-func (p *Plugin) splitBookScanDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "dedup.split-book-scan",
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "dedup",
-		DisplayName:     "Split-book backfill scan",
-		Description:     splitBookScanHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "dedup.split-book-scan",
-		Cancellable:     true,
-		Timeout:         60 * time.Minute,
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead,
-		},
-		Run: p.runSplitBookScan,
+func (p *Plugin) splitBookScanDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "dedup.split-book-scan",
+		Timeout: 60 * time.Minute,
+		Run:     p.runSplitBookScan,
 	}
 }
 
-func (p *Plugin) runSplitBookScan(ctx context.Context, _ json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runSplitBookScan(ctx context.Context, _ json.RawMessage, reporter taskkit.Reporter) error {
 	if p.store == nil {
 		return fmt.Errorf("split-book scan: store not available")
 	}
@@ -1509,29 +1126,18 @@ func (p *Plugin) runSplitBookScan(ctx context.Context, _ json.RawMessage, report
 //     is indexed, and only by a live run. Until then the window collector
 //     stays off.
 //   - Reads stored prints only; never decodes audio.
-func (p *Plugin) windowIndexBuildDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              windowIndexBuildOpID,
-		Preview:         sdk.PreviewSpec{Params: windowIndexBuildParams{}},
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "dedup",
-		DisplayName:     "Build window-print index",
-		Description:     windowIndexBuildHelp,
-		ResumePolicy:    sdk.ResumeRestart,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "dedup.window-index",
-		Cancellable:     true,
-		Timeout:         180 * time.Minute,
-		Permissions:     []auth.Permission{auth.PermSettingsManage},
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Writes:          []sdk.Resource{sdk.ResFingerprintIndex},
-		Run:             p.runWindowIndexBuild,
+func (p *Plugin) windowIndexBuildDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      windowIndexBuildOpID,
+		Preview: previewtest.PreviewSpec{Params: windowIndexBuildParams{}},
+		Timeout: 180 * time.Minute,
+		Run:     p.runWindowIndexBuild,
 	}
 }
 
 // runWindowIndexBuild is the v2 shell: HEAD's Run (params, the dry_run
 // resolution, the capability lookup) over windowIndexBuildCore.
-func (p *Plugin) runWindowIndexBuild(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runWindowIndexBuild(ctx context.Context, raw json.RawMessage, reporter taskkit.Reporter) error {
 	var params windowIndexBuildParams
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &params); err != nil {
@@ -1550,7 +1156,7 @@ func (p *Plugin) runWindowIndexBuild(ctx context.Context, raw json.RawMessage, r
 		kindEnv: headEnv(reporter, !dryRun),
 		Store:   store,
 		Writer:  store,
-		Fence:   func(ctx context.Context) error { return opswriter.FenceFromContext(ctx).Check() },
+		Fence:   func(context.Context) error { return nil },
 	})
 	return err
 }
@@ -1560,8 +1166,8 @@ func (p *Plugin) runWindowIndexBuild(ctx context.Context, raw json.RawMessage, r
 // this does not, so the op-ID ledger guard (internal/server
 // TestOpIDs_NoRenameWithoutAlias) can enumerate the plugin's IDs and FormerIDs
 // from a zero-value Plugin. Keep Register's list and this one the same list.
-func (p *Plugin) OperationDefs() []sdk.OperationDef {
-	return []sdk.OperationDef{
+func (p *Plugin) OperationDefs() []headops.OperationDef {
+	return []headops.OperationDef{
 		p.embedScanDef(),
 		p.embedAsyncDef(),
 		p.fullScanDef(),
@@ -1600,15 +1206,15 @@ func (p *Plugin) OperationDefs() []sdk.OperationDef {
 // headItems is HEAD's pool: taskkit.RunItems over the indexes with the worker
 // count the parallelism names (RunItems clamps below 1 up to 1, so a Sequential
 // parallelism is the plain loop it was).
-func headItems(rep sdk.Reporter) kindItemsFunc {
+func headItems(rep taskkit.Reporter) kindItemsFunc {
 	return func(ctx context.Context, par tasks.Parallelism, n int, o kindItemsOptions, fn func(ctx context.Context, i int) error) error {
 		idx := make([]int, n)
 		for i := range idx {
 			idx[i] = i
 		}
-		mode := opsregistry.ErrModeFail
+		mode := taskkit.ErrModeFail
 		if o.Collect {
-			mode = opsregistry.ErrModeCollect
+			mode = taskkit.ErrModeCollect
 		}
 		lbl := o.Label
 		if lbl == nil {
@@ -1620,7 +1226,7 @@ func headItems(rep sdk.Reporter) kindItemsFunc {
 		}
 		return headops.RunItems(ctx, rep, idx, func(ctx context.Context, i int) error {
 			return fn(ctx, i)
-		}, opsregistry.RunItemsOptions{
+		}, taskkit.ItemsOptions{
 			Concurrency:    workers,
 			ErrMode:        mode,
 			ProgressOffset: o.ProgressBase,
@@ -1631,7 +1237,7 @@ func headItems(rep sdk.Reporter) kindItemsFunc {
 }
 
 // headEnv fills the env from HEAD's Reporter.
-func headEnv(rep opsregistry.Reporter, live bool) kindEnv {
+func headEnv(rep taskkit.Reporter, live bool) kindEnv {
 	return kindEnv{
 		Live: live,
 		Progress: func(current, total int, msg string) {
@@ -1654,7 +1260,7 @@ func runBreakdownBackfillWith(
 	scorer pairScorer,
 	store candidateBackfillStore,
 	rawParams json.RawMessage,
-	reporter sdk.Reporter,
+	reporter taskkit.Reporter,
 ) error {
 	var params breakdownBackfillParams
 	if len(rawParams) > 0 {
@@ -1673,7 +1279,7 @@ func runBreakdownBackfillWith(
 
 // runCheckBookWith is HEAD's shell over checkBookCore. It accepts a bookChecker
 // so tests can inject a fake without constructing a real engine.
-func runCheckBookWith(ctx context.Context, checker bookChecker, raw json.RawMessage, reporter sdk.Reporter) error {
+func runCheckBookWith(ctx context.Context, checker bookChecker, raw json.RawMessage, reporter taskkit.Reporter) error {
 	var params checkBookParams
 	if err := json.Unmarshal(raw, &params); err != nil {
 		return fmt.Errorf("dedup.check-book: unmarshal params: %w", err)
@@ -1700,7 +1306,7 @@ func runCheckBookWith(ctx context.Context, checker bookChecker, raw json.RawMess
 // input order, so the result is identical to what the sequential loop
 // produced regardless of which worker finished first. The Label closure
 // reads nothing shared either; RunItems invokes it inside the workers.
-func (p *Plugin) scanOrphanEmbeddings(ctx context.Context, reporter sdk.Reporter, embeddings []database.Embedding) (cleanupOrphanReport, error) {
+func (p *Plugin) scanOrphanEmbeddings(ctx context.Context, reporter taskkit.Reporter, embeddings []database.Embedding) (cleanupOrphanReport, error) {
 	return scanOrphanEmbeddingsVia(ctx, headEnv(reporter, false), headEmbeddingReads{emb: p.embeddingStore, books: p.store}, embeddings)
 }
 
@@ -1711,7 +1317,7 @@ func runDatasetBackfillWith(
 	embStore datasetBackfillEmbeddingStore,
 	mainStore pluginStore,
 	rawParams json.RawMessage,
-	reporter sdk.Reporter,
+	reporter taskkit.Reporter,
 ) error {
 	// --- Parse params ---
 	var params datasetBackfillParams
@@ -1731,7 +1337,7 @@ func runDatasetBackfillWith(
 // computeRebuildDiff is the v2 entry to the diff for the unit tests: the diff
 // itself (the deliverable of dry-run) is directly testable, not just
 // observable via log lines. Its only side effects are reads.
-func (p *Plugin) computeRebuildDiff(ctx context.Context, reporter sdk.Reporter, existing []database.LabeledExample) (rebuildReport, error) {
+func (p *Plugin) computeRebuildDiff(ctx context.Context, reporter taskkit.Reporter, existing []database.LabeledExample) (rebuildReport, error) {
 	h := headRebuildGoldLabels{emb: p.embeddingStore, store: p.store}
 	return rebuildGoldLabelsDiff(ctx, rebuildGoldLabelsEnv{kindEnv: headEnv(reporter, false), Store: h}, existing)
 }
@@ -1750,7 +1356,7 @@ func (p *Plugin) computeRebuildDiff(ctx context.Context, reporter sdk.Reporter, 
 // order the sequential loop produced regardless of which worker finished
 // first. The Label closure reads nothing shared either; RunItems invokes it
 // inside the workers.
-func scanReembedCandidates(ctx context.Context, reporter sdk.Reporter, books []database.BookCore, targetModel string, embeddings bookEmbeddingGetter) (reembedScanResult, error) {
+func scanReembedCandidates(ctx context.Context, reporter taskkit.Reporter, books []database.BookCore, targetModel string, embeddings bookEmbeddingGetter) (reembedScanResult, error) {
 	return scanReembedCandidatesVia(ctx, headEnv(reporter, false), books, targetModel, embeddings)
 }
 
@@ -1761,7 +1367,7 @@ func runRescoreLabeledExamplesWith(
 	scorer pairScorer,
 	store labeledExampleStore,
 	rawParams json.RawMessage,
-	reporter sdk.Reporter,
+	reporter taskkit.Reporter,
 ) error {
 	var params rescoreLabeledExamplesParams
 	if len(rawParams) > 0 {
@@ -1777,9 +1383,9 @@ func runRescoreLabeledExamplesWith(
 
 // headPhase is HEAD's phase wrapper: Reporter.RunPhase, so the Operations page
 // shows which step is running, with the env over that phase's reporter.
-func headPhase(reporter sdk.Reporter) phaseFunc {
+func headPhase(reporter taskkit.Reporter) phaseFunc {
 	return func(ctx context.Context, id string, fn func(ctx context.Context, env kindEnv) error) error {
-		return reporter.RunPhase(ctx, id, func(ctx context.Context, rep opsregistry.Reporter) error {
+		return reporter.RunPhase(ctx, id, func(ctx context.Context, rep taskkit.Reporter) error {
 			env := headEnv(rep, true)
 			env.Checkpoint = rep.Checkpoint
 			return fn(ctx, env)
@@ -1790,17 +1396,17 @@ func headPhase(reporter sdk.Reporter) phaseFunc {
 // mockRegistry is a test double for sdk.Registry that records both
 // registered ops and enqueued ops.
 type mockRegistry struct {
-	registeredOps  []sdk.OperationDef
+	registeredOps  []headops.OperationDef
 	enqueuedDefs   []string
 	enqueuedParams []any
 }
 
-func (m *mockRegistry) RegisterOp(op sdk.OperationDef) error {
+func (m *mockRegistry) RegisterOp(op headops.OperationDef) error {
 	m.registeredOps = append(m.registeredOps, op)
 	return nil
 }
 
-func (m *mockRegistry) EnqueueOp(_ context.Context, defID string, params any, _ ...sdk.EnqueueOption) (string, error) {
+func (m *mockRegistry) EnqueueOp(_ context.Context, defID string, params any, _ ...headops.EnqueueOption) (string, error) {
 	m.enqueuedDefs = append(m.enqueuedDefs, defID)
 	m.enqueuedParams = append(m.enqueuedParams, params)
 	return "fake-op-id", nil

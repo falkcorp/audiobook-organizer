@@ -358,7 +358,7 @@ func TestRelocationFollowUp_RegisterInstallsOnlyThroughThePredicate(t *testing.T
 						viaHelper = true
 					}
 				case *ast.SelectorExpr:
-					if fun.Sel.Name == "SetRelocationOutbox" && !(name == "tasks_flip.go" && fn.Name.Name == "installRelocationOutbox") {
+					if fun.Sel.Name == "SetRelocationOutbox" && !(name == "relocation_follow_up.go" && fn.Name.Name == "installRelocationOutbox") {
 						strays = append(strays, fmt.Sprintf("%s:%d (%s)", name, fset.Position(c.Pos()).Line, fn.Name.Name))
 					}
 				}

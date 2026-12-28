@@ -7,42 +7,25 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/operations/runcap"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
 
-func (p *Plugin) splitJoinedNarratorsDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:          "maintenance.split-joined-narrators",
-		Preview:     sdk.PreviewSpec{Params: splitJoinedNarratorsParams{}},
-		Liveness:    sdk.LivenessManual,
-		Plugin:      "maintenance",
-		DisplayName: "Split joined narrators",
-		Description: "Finds narrator entries that are a whole cast in one name (\"A, B & C\"), relinks every " +
-			"book crediting one to the individual people, and deletes the joined entry once nothing links " +
-			"it. \"Surname, Given\" names are left whole. DRY-RUN BY DEFAULT: pass apply=true to write. " +
-			"limit caps books rewritten per run. Holds the scan stand-down on apply. Idempotent.",
-		// ResumeRestart with a checkpoint (run_cap.go): the writes are
-		// idempotent (CreateNarrator gets or creates by name, each book is
-		// re-read and skipped when nothing changes), but a rewritten book leaves
-		// BooksLinkingNarrators, so a plain re-run took the NEXT limit books,
-		// for up to twice the approved count. A resume takes what limit has
-		// left. The native kind derives ResumeContinue from this (t6g5Resume).
-		ResumePolicy:    sdk.ResumeRestart,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.split-joined-narrators",
-		Cancellable:     true,
-		Timeout:         30 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runSplitJoinedNarrators,
+func (p *Plugin) splitJoinedNarratorsDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "maintenance.split-joined-narrators",
+		Preview: previewtest.PreviewSpec{Params: splitJoinedNarratorsParams{}},
+		Timeout: 30 * time.Minute,
+		Run:     p.runSplitJoinedNarrators,
 	}
 }
 
-func (p *Plugin) runSplitJoinedNarrators(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runSplitJoinedNarrators(ctx context.Context, rawParams json.RawMessage, reporter taskkit.Reporter) error {
 	resume, rawParams, err := headRunCap(rawParams, reporter)
 	if err != nil {
 		return err
@@ -67,7 +50,7 @@ func (p *Plugin) runSplitJoinedNarrators(ctx context.Context, rawParams json.Raw
 // splitJoinedNarratorsResumed is the v2 shell: HEAD's "database not
 // initialized" check, then the shared core. resume is what an interrupted
 // earlier attempt of the run spent of Limit (zero for a fresh run).
-func (p *Plugin) splitJoinedNarratorsResumed(ctx context.Context, params splitJoinedNarratorsParams, reporter sdk.Reporter, resume runcap.Resume) (splitJoinedReport, error) {
+func (p *Plugin) splitJoinedNarratorsResumed(ctx context.Context, params splitJoinedNarratorsParams, reporter taskkit.Reporter, resume runcap.Resume) (splitJoinedReport, error) {
 	if p.deps.OpsStore() == nil {
 		return splitJoinedReport{}, fmt.Errorf("database not initialized")
 	}

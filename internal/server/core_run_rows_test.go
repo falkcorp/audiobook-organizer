@@ -18,7 +18,6 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // viewClient is a tasks.Client whose Get answers from views (ErrRunNotFound
@@ -69,9 +68,6 @@ func (c *viewClient) Runs(_ context.Context, q tasks.RunQuery) iter.Seq2[tasks.R
 
 func flipServerWithClient(c tasks.Client, rows TaskRows) *Server {
 	return &Server{
-		tasksOnCore: func(context.Context, string, json.RawMessage, opsregistry.EnqueueOptions) (string, error) {
-			return "", nil
-		},
 		taskClient: func() tasks.Client { return c },
 		taskRows:   func() TaskRows { return rows },
 	}

@@ -7,31 +7,20 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"time"
-
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
-func (p *Plugin) bookShapeReportDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "maintenance.book-shape-report",
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "maintenance",
-		DisplayName:     t6g2BookShapeReportTitle,
-		Description:     t6g2BookShapeReportHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.book-shape-report",
-		Cancellable:     true,
-		Timeout:         2 * time.Hour,
-		// 🔴 READ ONLY. CapLibraryWrite is never requested, so a write cannot be
-		// authorized even if a future edit tried to make one.
-		Capabilities: []sdk.Capability{sdk.CapLibraryRead},
-		Run:          p.runBookShapeReport,
+func (p *Plugin) bookShapeReportDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "maintenance.book-shape-report",
+		Timeout: 2 * time.Hour,
+		Run:     p.runBookShapeReport,
 	}
 }
 
-func (p *Plugin) runBookShapeReport(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runBookShapeReport(ctx context.Context, rawParams json.RawMessage, reporter taskkit.Reporter) error {
 	store := p.deps.OpsStore()
 	if store == nil {
 		return fmt.Errorf("database not initialized")

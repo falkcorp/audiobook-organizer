@@ -6,6 +6,8 @@ package server
 import (
 	"context"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"log/slog"
 	"strings"
 	"testing"
@@ -14,7 +16,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	dbmocks "github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
 	"github.com/falkcorp/audiobook-organizer/internal/cache"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -323,11 +325,11 @@ func (s *seriesPhasedRefCountStore) GetAllSeriesBookRefCounts() (map[int]int, er
 // is a silent no-op. These tests are at the op boundary on purpose — a test of
 // MergeSeries alone cannot observe it, which is exactly how it survived.
 
-func seriesMergeOpTestReg(t *testing.T) *opsregistry.Registry {
+func seriesMergeOpTestReg(t *testing.T) *headops.Registry {
 	t.Helper()
 	m := dbmocks.NewMockStore(t)
 	m.EXPECT().UpsertOpDefinitionV2(mock.Anything).Return(nil).Maybe()
-	return opsregistry.New(m, slog.New(slog.DiscardHandler), 1, nil)
+	return headops.New()
 }
 
 // seriesMergeOpReporter is the minimum Reporter the op needs. The embedded
@@ -335,7 +337,7 @@ func seriesMergeOpTestReg(t *testing.T) *opsregistry.Registry {
 // panics loudly rather than passing silently — which is what we want from a
 // test whose subject is "what does this op report".
 type seriesMergeOpReporter struct {
-	opsregistry.Reporter
+	taskkit.Reporter
 	logs []seriesMergeOpLogLine
 	// cancelAfter, when > 0, makes IsCanceled start returning true after that many
 	// checks: a cancel that lands part-way through a run.

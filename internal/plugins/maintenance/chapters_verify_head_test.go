@@ -7,6 +7,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"log/slog"
 	"time"
 
@@ -14,7 +16,6 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
 	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
@@ -37,31 +38,12 @@ func chaptersVerifyStartCheck(params map[string]json.RawMessage, _ bool) error {
 	return checkChaptersVerifyCohort(limit, ids)
 }
 
-func (p *Plugin) chaptersVerifyDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:          chaptersVerifyID,
-		Preview:     sdk.PreviewSpec{Params: chaptersVerifyHeadParams{}, StartCheck: chaptersVerifyStartCheck},
-		Liveness:    sdk.LivenessRunItems,
-		Plugin:      "maintenance",
-		DisplayName: "Check chapter boundaries against the narration",
-		Description: chaptersVerifyHelpBody + " dry_run defaults to true: a run that states no mode plans the windows and reports their " +
-			"cost, and calls no worker. A live run refuses to start while no worker can take timed path jobs.",
-		// ResumeRequeue: a verdict lives only in this run's result, so a run cut
-		// off by a restart re-runs the cohort from the start. That is cheap and
-		// safe: it writes nothing but journal entries, and every window already
-		// transcribed is served from the whisper journal, so the repeat asks the
-		// pool for only what is left. (Drop until the native kind, F5-18 step 4c.)
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  chaptersVerifyID,
-		// NO Writes declaration, on purpose, as on fileIntroTranscribeDef: the op
-		// writes no book, file or chapter row, only whisper journal entries, so
-		// the dispatcher's write-set gate has nothing to hold it behind.
-		Cancellable:     true,
-		Timeout:         6 * time.Hour,
-		ProgressTimeout: 30 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite, sdk.CapFilesRead},
-		Run:             p.runChaptersVerify,
+func (p *Plugin) chaptersVerifyDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      chaptersVerifyID,
+		Preview: previewtest.PreviewSpec{Params: chaptersVerifyHeadParams{}, StartCheck: chaptersVerifyStartCheck},
+		Timeout: 6 * time.Hour,
+		Run:     p.runChaptersVerify,
 	}
 }
 
@@ -73,13 +55,13 @@ type chaptersVerifyHeadParams struct {
 
 // chaptersVerifyHeadEnv fills the engine part of env from HEAD's reporter: the
 // mode, log, progress, liveness and HEAD's taskkit.RunItems loop.
-func chaptersVerifyHeadEnv(env chaptersVerifyEnv, reporter sdk.Reporter, live bool) chaptersVerifyEnv {
+func chaptersVerifyHeadEnv(env chaptersVerifyEnv, reporter taskkit.Reporter, live bool) chaptersVerifyEnv {
 	env.t6g4Base = t6g4HeadBase(reporter, live, nil, nil)
 	return env
 }
 
 // runChaptersVerifyHead decodes HEAD's params, resolves the mode and runs the core.
-func runChaptersVerifyHead(ctx context.Context, params chaptersVerifyHeadParams, env chaptersVerifyEnv, reporter sdk.Reporter) (chaptersVerifyResult, error) {
+func runChaptersVerifyHead(ctx context.Context, params chaptersVerifyHeadParams, env chaptersVerifyEnv, reporter taskkit.Reporter) (chaptersVerifyResult, error) {
 	dryRun, err := opmode.ResolveDryRun(chaptersVerifyID, params.DryRun, params.DryRunCamel)
 	if err != nil {
 		return chaptersVerifyResult{DryRun: true, Skipped: map[string]int{}, Outcomes: map[string]int{}, Rows: []chaptersVerifyRow{}}, err
@@ -87,7 +69,7 @@ func runChaptersVerifyHead(ctx context.Context, params chaptersVerifyHeadParams,
 	return runChaptersVerifyCore(ctx, params.chaptersVerifyParams, chaptersVerifyHeadEnv(env, reporter, !dryRun))
 }
 
-func (p *Plugin) runChaptersVerify(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runChaptersVerify(ctx context.Context, raw json.RawMessage, reporter taskkit.Reporter) error {
 	var params chaptersVerifyHeadParams
 	if len(raw) > 0 && string(raw) != "null" {
 		if err := json.Unmarshal(raw, &params); err != nil {

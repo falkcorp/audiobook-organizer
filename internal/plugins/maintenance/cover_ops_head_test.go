@@ -8,10 +8,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 func parseCoverOpParams(opID string, raw json.RawMessage) (coverOpParams, bool, error) {
@@ -29,35 +30,10 @@ func parseCoverOpParams(opID string, raw json.RawMessage) (coverOpParams, bool, 
 	return p, dry, nil
 }
 
-func (p *Plugin) folderCoverBackfillDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:          "maintenance.folder-cover-backfill",
-		Preview:     sdk.PreviewSpec{Params: coverOpParams{}},
-		Liveness:    sdk.LivenessRunItems,
-		Plugin:      "maintenance",
-		DisplayName: "Fill missing covers from the library",
-		Description: "For books with no cover, uses the cover of another entry of the same book, else the picture inside the audio file, else the best cover image in the book's own folder " +
-			"(.jpg/.jpeg/.png/.bmp/.webp/.gif, any case; named cover/folder/front/album/artwork first, then the largest; " +
-			"images under 200 px or named back/spine/disc/etc. are skipped; BMP is stored as JPEG). Never replaces a cover or touches a locked one, and in a folder shared by several books " +
-			"only an image named after the book's own file is used. " +
-			"Default dry-run previews; set dry_run=false to apply (refused while a library scan runs).",
-		// ResumeRequeue: it never replaces a cover, so books covered before the restart are
-		// skipped on a re-run.
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.folder-cover-backfill",
-		Writes:          []sdk.Resource{sdk.ResBooks},
-		Cancellable:     true,
-		Timeout:         120 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runFolderCoverBackfill,
-	}
-}
-
 // runFolderCoverBackfill is the v2 shell of maintenance.folder-cover-backfill.
 //
 // HEAD's registry keeps no result of its own, so the fills are only in the log.
-func (p *Plugin) runFolderCoverBackfill(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runFolderCoverBackfill(ctx context.Context, raw json.RawMessage, reporter taskkit.Reporter) error {
 	params, dryRun, err := parseCoverOpParams(folderCoverBackfillOpID, raw)
 	if err != nil {
 		return err
@@ -72,33 +48,17 @@ func (p *Plugin) runFolderCoverBackfill(ctx context.Context, raw json.RawMessage
 	return err
 }
 
-func (p *Plugin) coverTextReadDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:          "maintenance.cover-text-read",
-		Preview:     sdk.PreviewSpec{Params: coverOpParams{}},
-		Liveness:    sdk.LivenessRunItems,
-		Plugin:      "maintenance",
-		DisplayName: "Read cover text (vision)",
-		Description: "A vision model on the AI pool reads the text on every cover image each book has (its local cover, " +
-			"its embedded cover, its folder cover): title, subtitle, authors, narrators, series and number, publisher and " +
-			"any other printed text. The text is STORED per image and shown on the book page; no book metadata is changed. " +
-			"Needs ai_endpoints_routing on and a pool row ticked for llm.cover_art_vision with the vision feature. " +
-			"Resumable: images already read with the current prompt are skipped (force=true re-reads). " +
-			"Default dry-run counts the images; set dry_run=false to read them.",
-		// ResumeRequeue: images already read with the current prompt are skipped, so a
-		// re-run pays only for the rest (force=true re-reads every image).
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.cover-text-read",
-		Cancellable:     true,
-		Timeout:         24 * time.Hour,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runCoverTextRead,
+func (p *Plugin) coverTextReadDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "maintenance.cover-text-read",
+		Preview: previewtest.PreviewSpec{Params: coverOpParams{}},
+		Timeout: 24 * time.Hour,
+		Run:     p.runCoverTextRead,
 	}
 }
 
 // runCoverTextRead is the v2 shell of maintenance.cover-text-read.
-func (p *Plugin) runCoverTextRead(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runCoverTextRead(ctx context.Context, raw json.RawMessage, reporter taskkit.Reporter) error {
 	params, dryRun, err := parseCoverOpParams(coverTextReadOpID, raw)
 	if err != nil {
 		return err

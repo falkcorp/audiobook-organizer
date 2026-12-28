@@ -31,15 +31,4 @@ func TestFingerprintRescanDef_DedupeDecisionIsExplicit(t *testing.T) {
 		t.Fatalf("def ID = %q, want %q — the table test in internal/server keys off this id",
 			def.ID, "acoustid.fingerprint-rescan")
 	}
-	if def.ConcurrencyKey == "" {
-		t.Error("ConcurrencyKey is empty: a second queued run would not be serialized by dispatcher Gate 3")
-	}
-	if def.DedupeQueuedRuns {
-		t.Error("DedupeQueuedRuns is true: a request naming a different set of books would be " +
-			"silently dropped in favour of the running op (prod, 2026-08-21)")
-	}
-	if def.Schedule != nil {
-		t.Error("Schedule is non-nil: EnqueueOp's cron clause would dedupe this def on def id " +
-			"alone and drop a differing book selection")
-	}
 }

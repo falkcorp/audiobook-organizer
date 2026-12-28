@@ -10,12 +10,11 @@ package acoustid
 
 import (
 	"context"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/fingerprint"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // backfillBook fingerprints the eligible files of one book, each in its own
@@ -43,7 +42,7 @@ func (p *headPlugin) backfillBook(ctx context.Context, b database.Book, tally *b
 // A named function rather than a literal at the call site so that a test runs
 // the real options instead of a hand-written copy of them: dropping Concurrency
 // here is exactly the regression that made this op sequential for months.
-func backfillRunOptions(offset, total int, tally *backfillTally) registry.RunItemsOptions {
+func backfillRunOptions(offset, total int, tally *backfillTally) taskkit.ItemsOptions {
 	return registryItemsOptions(backfillParallelism(backfillWorkers()), backfillItemsOptions(offset, total, tally))
 }
 
@@ -51,7 +50,7 @@ func backfillRunOptions(offset, total int, tally *backfillTally) registry.RunIte
 // cursor, running each page through a RunItems pool and checkpointing the
 // cursor once the page has fully drained. Split out of runBackfill so tests can
 // drive it without a dedup engine or an fpcalc binary.
-func (p *headPlugin) backfillPages(ctx context.Context, reporter sdk.Reporter, state BackfillParams, tally *backfillTally) error {
+func (p *headPlugin) backfillPages(ctx context.Context, reporter taskkit.Reporter, state BackfillParams, tally *backfillTally) error {
 	return backfillPagesCore(ctx, state, tally, p.headBackfillEnv(reporter))
 }
 
@@ -63,12 +62,12 @@ func (p *headPlugin) backfillPages(ctx context.Context, reporter sdk.Reporter, s
 // (WorkerHub.checkpointMark): the server lane passes a leased item by skipping
 // it, so the raw watermark can run ahead of work that is not done.
 func windowRunOptions(workers, done, total, tier int, items []windowItem, params WindowBackfillParams,
-	reporter sdk.Reporter, tally *windowTally, capMark func(int) int) registry.RunItemsOptions {
+	reporter taskkit.Reporter, tally *windowTally, capMark func(int) int) taskkit.ItemsOptions {
 	return registryItemsOptions(windowParallelism(workers), windowItemsOptions(done, total, tier, items, params,
 		func(state any) error { return reporter.Checkpoint(state) }, tally, capMark))
 }
 
-func (p *headPlugin) planWindowBackfill(ctx context.Context, reporter sdk.Reporter, versions *fingerprint.ToolVersionInfo) (*windowPlan, error) {
+func (p *headPlugin) planWindowBackfill(ctx context.Context, reporter taskkit.Reporter, versions *fingerprint.ToolVersionInfo) (*windowPlan, error) {
 	return planWindowBackfillVia(ctx, p.store, headItems(reporter), p.windowHooks(WindowKindDeps{}), versions)
 }
 

@@ -267,17 +267,16 @@ func scanRepoRoot(t *testing.T) string {
 }
 
 // loadResultCallers type-checks the non-test packages that can store a result:
-// the ones importing the operations registry or internal/maintenance, the two
-// homes of the setters.
+// the ones importing internal/maintenance or core's tasks, the two homes of the
+// setters.
 func loadResultCallers(t *testing.T, root string) []*packages.Package {
 	t.Helper()
 	homes := []string{
-		modulePathForScan + "/internal/operations/registry",
 		modulePathForScan + "/internal/maintenance",
 		coreTasksPkg,
 	}
 	list, err := packages.Load(&packages.Config{Mode: packages.NeedName | packages.NeedImports, Dir: root},
-		"./internal/...", "./pkg/...")
+		"./internal/...")
 	if err != nil {
 		t.Fatalf("list packages: %v", err)
 	}
@@ -294,7 +293,7 @@ func loadResultCallers(t *testing.T, root string) []*packages.Package {
 		}
 	}
 	if len(paths) == 0 {
-		t.Fatal("found no package that imports the registry: the package listing is broken")
+		t.Fatal("found no package that imports a setter home: the package listing is broken")
 	}
 	// typedload, not packages.Load: it type-checks on one goroutine (see its doc).
 	pkgs, err := typedload.Load(&packages.Config{

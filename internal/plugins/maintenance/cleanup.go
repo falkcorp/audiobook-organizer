@@ -1027,30 +1027,6 @@ func runTrashCleanupCore(ctx context.Context, env trashCleanupEnv) (TrashCleanup
 
 // ----- helpers -----
 
-type opIDKey struct{}
-
-// WithOpID returns a context carrying the operation ID for use by run functions.
-//
-// The only production caller is the run-context decorator installed in
-// internal/server (op_run_context.go). If that wiring is ever removed, every
-// `if operationID != ""` guard in this package goes quiet and the ops stop
-// recording undo history — silently, with no error and a successful-looking
-// result. TestOpRunContextDecorator_CarriesOpIDForMaintenanceOps exists to fail
-// if that happens.
-func WithOpID(ctx context.Context, id string) context.Context {
-	return context.WithValue(ctx, opIDKey{}, id)
-}
-
-// OpIDFromContext returns the operation ID carried by ctx, or "" if none is
-// present. Exported so the wiring that supplies it can be tested from the
-// package that installs it; ops inside this package use ctxOpID.
-func OpIDFromContext(ctx context.Context) string {
-	if v, ok := ctx.Value(opIDKey{}).(string); ok {
-		return v
-	}
-	return ""
-}
-
 func purgeDeletedRunSummary() string {
 	return "checked deleted books for permanent removal"
 }

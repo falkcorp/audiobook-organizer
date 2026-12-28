@@ -9,8 +9,6 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 type previewDryRunParams struct {
@@ -48,27 +46,27 @@ type previewOneOf struct {
 func TestPreviewSpec_ResolveWritesEveryModeKey(t *testing.T) {
 	cases := []struct {
 		name   string
-		spec   registry.PreviewSpec
+		spec   PreviewSpec
 		params string
 		mode   string
 		want   map[string]any
 	}{
-		{"dry_run preview", registry.PreviewSpec{Params: previewSnakeOnly{}}, `{}`, "preview", map[string]any{"dry_run": true}},
-		{"dry_run live", registry.PreviewSpec{Params: previewSnakeOnly{}}, `{}`, "live", map[string]any{"dry_run": false}},
-		{"both spellings written", registry.PreviewSpec{Params: previewDryRunParams{}}, `{"limit":3}`, "live",
+		{"dry_run preview", PreviewSpec{Params: previewSnakeOnly{}}, `{}`, "preview", map[string]any{"dry_run": true}},
+		{"dry_run live", PreviewSpec{Params: previewSnakeOnly{}}, `{}`, "live", map[string]any{"dry_run": false}},
+		{"both spellings written", PreviewSpec{Params: previewDryRunParams{}}, `{"limit":3}`, "live",
 			map[string]any{"dry_run": false, "dryRun": false, "limit": float64(3)}},
-		{"apply preview", registry.PreviewSpec{Params: previewApplyParams{}}, `{}`, "preview", map[string]any{"apply": false}},
-		{"live live", registry.PreviewSpec{Params: previewLiveParams{}}, `{}`, "live", map[string]any{"live": true}},
-		{"two families preview", registry.PreviewSpec{Params: previewTwoFamilies{}}, `{}`, "preview", map[string]any{"apply": false, "dry_run": true}},
-		{"two families live", registry.PreviewSpec{Params: previewTwoFamilies{}}, `{}`, "live", map[string]any{"apply": true, "dry_run": false}},
-		{"omitted mode, no keys, is a preview", registry.PreviewSpec{Params: previewTwoFamilies{}}, `{}`, "", map[string]any{"apply": false, "dry_run": true}},
-		{"omitted mode follows a stated key", registry.PreviewSpec{Params: previewTwoFamilies{}}, `{"apply":true}`, "", map[string]any{"apply": true, "dry_run": false}},
-		{"omitted mode follows stated keys that agree", registry.PreviewSpec{Params: previewTwoFamilies{}}, `{"apply":true,"dry_run":false}`, "", map[string]any{"apply": true, "dry_run": false}},
-		{"LiveOneOf preview writes all false", registry.PreviewSpec{Params: previewOneOf{}, LiveOneOf: []string{"apply", "rollback", "repair"}}, `{"group_ids":["g"]}`, "preview",
+		{"apply preview", PreviewSpec{Params: previewApplyParams{}}, `{}`, "preview", map[string]any{"apply": false}},
+		{"live live", PreviewSpec{Params: previewLiveParams{}}, `{}`, "live", map[string]any{"live": true}},
+		{"two families preview", PreviewSpec{Params: previewTwoFamilies{}}, `{}`, "preview", map[string]any{"apply": false, "dry_run": true}},
+		{"two families live", PreviewSpec{Params: previewTwoFamilies{}}, `{}`, "live", map[string]any{"apply": true, "dry_run": false}},
+		{"omitted mode, no keys, is a preview", PreviewSpec{Params: previewTwoFamilies{}}, `{}`, "", map[string]any{"apply": false, "dry_run": true}},
+		{"omitted mode follows a stated key", PreviewSpec{Params: previewTwoFamilies{}}, `{"apply":true}`, "", map[string]any{"apply": true, "dry_run": false}},
+		{"omitted mode follows stated keys that agree", PreviewSpec{Params: previewTwoFamilies{}}, `{"apply":true,"dry_run":false}`, "", map[string]any{"apply": true, "dry_run": false}},
+		{"LiveOneOf preview writes all false", PreviewSpec{Params: previewOneOf{}, LiveOneOf: []string{"apply", "rollback", "repair"}}, `{"group_ids":["g"]}`, "preview",
 			map[string]any{"apply": false, "rollback": false, "repair": false, "group_ids": []any{"g"}}},
-		{"LiveOneOf live keeps the caller's one switch", registry.PreviewSpec{Params: previewOneOf{}, LiveOneOf: []string{"apply", "rollback", "repair"}}, `{"rollback":true}`, "live",
+		{"LiveOneOf live keeps the caller's one switch", PreviewSpec{Params: previewOneOf{}, LiveOneOf: []string{"apply", "rollback", "repair"}}, `{"rollback":true}`, "live",
 			map[string]any{"rollback": true}},
-		{"LiveOneOf omitted mode follows a true switch", registry.PreviewSpec{Params: previewOneOf{}, LiveOneOf: []string{"apply", "rollback", "repair"}}, `{"repair":true}`, "",
+		{"LiveOneOf omitted mode follows a true switch", PreviewSpec{Params: previewOneOf{}, LiveOneOf: []string{"apply", "rollback", "repair"}}, `{"repair":true}`, "",
 			map[string]any{"repair": true}},
 	}
 	for _, tc := range cases {
@@ -85,31 +83,31 @@ func TestPreviewSpec_ResolveWritesEveryModeKey(t *testing.T) {
 }
 
 func TestPreviewSpec_ResolveRefuses(t *testing.T) {
-	oneOf := registry.PreviewSpec{Params: previewOneOf{}, LiveOneOf: []string{"apply", "rollback", "repair"}}
+	oneOf := PreviewSpec{Params: previewOneOf{}, LiveOneOf: []string{"apply", "rollback", "repair"}}
 	cases := []struct {
 		name    string
-		spec    registry.PreviewSpec
+		spec    PreviewSpec
 		params  string
 		mode    string
 		wantErr string
 	}{
-		{"undeclared", registry.PreviewSpec{}, `{}`, "live", "no preview declared"},
-		{"bad mode", registry.PreviewSpec{Params: previewApplyParams{}}, `{}`, "commit", "mode must be"},
-		{"not an object", registry.PreviewSpec{Params: previewApplyParams{}}, `[1]`, "live", "JSON object"},
-		{"mode contradicts key", registry.PreviewSpec{Params: previewApplyParams{}}, `{"apply":true}`, "preview", "contradicts apply"},
-		{"mode contradicts dry_run", registry.PreviewSpec{Params: previewSnakeOnly{}}, `{"dry_run":true}`, "live", "contradicts dry_run"},
-		{"keys disagree", registry.PreviewSpec{Params: previewTwoFamilies{}}, `{"apply":true,"dry_run":true}`, "", "disagree"},
-		{"spellings disagree", registry.PreviewSpec{Params: previewDryRunParams{}}, `{"dry_run":true,"dryRun":false}`, "", "disagree"},
-		{"key not bool", registry.PreviewSpec{Params: previewApplyParams{}}, `{"apply":"yes"}`, "", "true or false"},
-		{"key null", registry.PreviewSpec{Params: previewApplyParams{}}, `{"apply":null}`, "", "true or false"},
-		{"unread mode key", registry.PreviewSpec{Params: previewApplyParams{}}, `{"dry_run":false}`, "live", "does not read dry_run"},
-		{"case variant of a mode key", registry.PreviewSpec{Params: previewApplyParams{}}, `{"APPLY":true}`, "preview", "only in case"},
-		{"case variant of dry_run", registry.PreviewSpec{Params: previewSnakeOnly{}}, `{"DRY_RUN":false}`, "preview", "only in case"},
+		{"undeclared", PreviewSpec{}, `{}`, "live", "no preview declared"},
+		{"bad mode", PreviewSpec{Params: previewApplyParams{}}, `{}`, "commit", "mode must be"},
+		{"not an object", PreviewSpec{Params: previewApplyParams{}}, `[1]`, "live", "JSON object"},
+		{"mode contradicts key", PreviewSpec{Params: previewApplyParams{}}, `{"apply":true}`, "preview", "contradicts apply"},
+		{"mode contradicts dry_run", PreviewSpec{Params: previewSnakeOnly{}}, `{"dry_run":true}`, "live", "contradicts dry_run"},
+		{"keys disagree", PreviewSpec{Params: previewTwoFamilies{}}, `{"apply":true,"dry_run":true}`, "", "disagree"},
+		{"spellings disagree", PreviewSpec{Params: previewDryRunParams{}}, `{"dry_run":true,"dryRun":false}`, "", "disagree"},
+		{"key not bool", PreviewSpec{Params: previewApplyParams{}}, `{"apply":"yes"}`, "", "true or false"},
+		{"key null", PreviewSpec{Params: previewApplyParams{}}, `{"apply":null}`, "", "true or false"},
+		{"unread mode key", PreviewSpec{Params: previewApplyParams{}}, `{"dry_run":false}`, "live", "does not read dry_run"},
+		{"case variant of a mode key", PreviewSpec{Params: previewApplyParams{}}, `{"APPLY":true}`, "preview", "only in case"},
+		{"case variant of dry_run", PreviewSpec{Params: previewSnakeOnly{}}, `{"DRY_RUN":false}`, "preview", "only in case"},
 		{"case variant of a LiveOneOf switch", oneOf, `{"Rollback":true}`, "preview", "only in case"},
 		{"LiveOneOf live with none", oneOf, `{}`, "live", "exactly one"},
 		{"LiveOneOf live with two", oneOf, `{"apply":true,"repair":true}`, "live", "exactly one"},
 		{"LiveOneOf preview with one true", oneOf, `{"rollback":true}`, "preview", "contradicts rollback"},
-		{"StartCheck", registry.PreviewSpec{Params: previewApplyParams{}, StartCheck: func(_ map[string]json.RawMessage, live bool) error {
+		{"StartCheck", PreviewSpec{Params: previewApplyParams{}, StartCheck: func(_ map[string]json.RawMessage, live bool) error {
 			if live {
 				return errors.New("nope")
 			}
@@ -122,7 +120,7 @@ func TestPreviewSpec_ResolveRefuses(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 				t.Fatalf("want error containing %q, got %v", tc.wantErr, err)
 			}
-			if _, ok := errors.AsType[*registry.ModeError](err); !ok {
+			if _, ok := errors.AsType[*ModeError](err); !ok {
 				t.Fatalf("error %T is not a *ModeError", err)
 			}
 		})
@@ -134,7 +132,7 @@ func TestPreviewSpec_ResolveRefuses(t *testing.T) {
 func TestPreviewSpec_StartCheckSeesResolvedParams(t *testing.T) {
 	var seen map[string]json.RawMessage
 	var seenLive bool
-	spec := registry.PreviewSpec{Params: previewTwoFamilies{}, StartCheck: func(m map[string]json.RawMessage, live bool) error {
+	spec := PreviewSpec{Params: previewTwoFamilies{}, StartCheck: func(m map[string]json.RawMessage, live bool) error {
 		seen, seenLive = m, live
 		return nil
 	}}

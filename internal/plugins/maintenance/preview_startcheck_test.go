@@ -5,12 +5,12 @@ package maintenance
 
 import (
 	"encoding/json"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // TestPreviewStartChecks: the start-time refusals three ops declare on their
@@ -67,7 +67,7 @@ func TestPreviewStartChecks(t *testing.T) {
 }
 
 // previewResolver is d.Preview.Resolve over string params.
-func previewResolver(d sdk.OperationDef) func(string, string) (json.RawMessage, error) {
+func previewResolver(d headops.OperationDef) func(string, string) (json.RawMessage, error) {
 	return func(params, mode string) (json.RawMessage, error) {
 		return previewtest.Resolve(d.Preview, json.RawMessage(params), mode)
 	}

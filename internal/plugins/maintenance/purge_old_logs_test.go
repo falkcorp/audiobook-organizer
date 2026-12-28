@@ -10,7 +10,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 )
 
 // purgeProgressReporter records UpdateProgress calls; Log goes to the embedded
@@ -40,25 +39,6 @@ type purgeDeps struct {
 func (d purgeDeps) LogRetentionDays() int { return d.days }
 func (d purgeDeps) PruneOldLogs(ctx context.Context, days int, onProgress func(string, int, int)) (int, error) {
 	return d.prune(ctx, days, onProgress)
-}
-
-func TestPurgeOldLogsOp_IsCancellableAndReportsManually(t *testing.T) {
-	def := (&Plugin{}).purgeOldLogsDef()
-	if !def.Cancellable {
-		t.Error("purge-old-logs must be Cancellable: the prune checks ctx between chunks")
-	}
-	if def.Liveness.String() != "manual" {
-		t.Errorf("Liveness = %s, want manual: the op calls UpdateProgress after every chunk", def.Liveness)
-	}
-	// The scan heartbeat cannot fire while one iterator step skips a long
-	// tombstone run, so the silence budget stays at the old 30 minutes.
-	if def.ProgressTimeout < 30*time.Minute {
-		t.Errorf("ProgressTimeout = %s, want at least 30m", def.ProgressTimeout)
-	}
-	if strings.Contains(strings.ToLower(def.Description), "operation changes") ||
-		!strings.Contains(def.Description, "Never touches undo history") {
-		t.Errorf("Description = %q: it must say the purge never touches undo history", def.Description)
-	}
 }
 
 func TestPurgeOldLogsOp_ReportsEachChunk(t *testing.T) {

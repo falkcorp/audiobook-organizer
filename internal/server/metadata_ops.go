@@ -635,7 +635,7 @@ func (s *Server) resolveFilterToBookIDs(ctx context.Context, f operations.Filter
 		ids = append(ids, b.ID)
 	}
 	if f.OnlyUnmatched {
-		matched := metabatch.LatestMatchedBookIDs(ctx, s.Ops(), s.runRowsClient())
+		matched := metabatch.LatestMatchedBookIDs(ctx, s.Ops(), s.coreTaskClient())
 		filtered := ids[:0]
 		for _, id := range ids {
 			if !matched[id] {
@@ -653,36 +653,6 @@ func (s *Server) resolveFilterToBookIDs(ctx context.Context, f operations.Filter
 // resolved to zero IDs asked for something narrower and must fetch nothing.
 func bulkFetchSelectionIsWholeLibrary(sel operations.SelectionSpec) bool {
 	return sel.Filter == nil && len(sel.BookIDs) == 0
-}
-
-// opActorIdentity is who an operation row says enqueued it, as the registry
-// recorded it from the verified request (servermiddleware.ActorOptions).
-type opActorIdentity struct {
-	userID      string
-	authMethod  string
-	permissions []string // nil when the row recorded no set
-}
-
-// opActor reads the actor recorded on operation row opID. A zero identity with a
-// nil error means no user enqueued it (or opID is unknown, e.g. a test reporter);
-// an error means the row could not be read, which the caller reports only if the
-// answer mattered.
-func (s *Server) opActor(opID string) (opActorIdentity, error) {
-	if opID == "" {
-		return opActorIdentity{}, nil
-	}
-	ops := database.GetOpsV2(s.Ops())
-	if ops == nil {
-		return opActorIdentity{}, errors.New("operation store cannot read this run's row")
-	}
-	row, err := ops.GetOperationV2(opID)
-	if err != nil {
-		return opActorIdentity{}, fmt.Errorf("read operation %s: %w", opID, err)
-	}
-	if row == nil || row.ActorUserID == nil {
-		return opActorIdentity{}, nil
-	}
-	return opActorIdentity{userID: *row.ActorUserID, authMethod: row.ActorAuthMethod, permissions: row.ActorPermissions}, nil
 }
 
 // refuseUnscopedPerUserTerms is resolveFilterToBookIDs's guard for a call with no
@@ -711,8 +681,6 @@ const bulkMetadataFetchOpID = "library.bulk-metadata-fetch"
 type bulkFetchOpStore interface {
 	// Ready reports whether the library store is initialized.
 	Ready() bool
-	// OpActor is the user the run acts for, read off its operation row.
-	OpActor(opID string) (opActorIdentity, error)
 	// ResolveFilter resolves a selection's filter to book ids for viewerID.
 	ResolveFilter(ctx context.Context, f operations.FilterSpec, viewerID string) ([]string, error)
 }
@@ -727,8 +695,9 @@ type bulkFetchOpWriter interface {
 	FetchForBookIDs(ctx context.Context, opID string, bookIDs []string, params operations.BulkMetadataFetchParams, progress operations.ProgressReporter) (incomplete bool, err error)
 	// FetchAll fetches the whole library (runBulkMetadataFetchAll).
 	FetchAll(ctx context.Context, opID string, params operations.BulkMetadataFetchParams, progress operations.ProgressReporter) (incomplete bool, err error)
-	// EnqueueContinuation queues the chain's next link, acting for the same user.
-	EnqueueContinuation(ctx context.Context, next bulkMetadataFetchV2Params, actor opActorIdentity) (string, error)
+	// EnqueueContinuation queues the chain's next link, a child run that acts for
+	// the same user.
+	EnqueueContinuation(ctx context.Context, next bulkMetadataFetchV2Params) (string, error)
 }
 
 // bulkMetadataFetchEnv is what the shared core takes from its shell (rules R2, R10).
@@ -737,6 +706,8 @@ type bulkMetadataFetchEnv struct {
 	Store     bulkFetchOpStore
 	Writer    bulkFetchOpWriter
 	StandDown t7StandDown
+	// ActorUserID is the user the run acts for; empty when none started it.
+	ActorUserID string
 }
 
 // bulkMetadataFetchCore is the body of library.bulk-metadata-fetch, shared by
@@ -777,17 +748,11 @@ func bulkMetadataFetchCore(ctx context.Context, p bulkMetadataFetchV2Params, env
 
 	progress := env.reporter()
 
-	// The user this run acts for, read off the operation row (stamped from the
-	// verified request at enqueue, never from params a caller could write). A
-	// selection that carries a per-user filter is judged against that user's
-	// listening rows; without one it is refused (resolveFilterToBookIDs).
-	actor, actorErr := env.Store.OpActor(env.OpID)
+	// A selection that carries a per-user filter is judged against the listening
+	// rows of the user the run acts for (the run's own actor, never a param a
+	// caller could write); without one it is refused (resolveFilterToBookIDs).
 	bookIDs, err := operations.ResolveBookIDs(p.Selection, func(f operations.FilterSpec) ([]string, error) {
-		ids, rerr := retryWhileSearchBusy(ctx, func() ([]string, error) { return env.Store.ResolveFilter(ctx, f, actor.userID) })
-		if rerr != nil && actorErr != nil {
-			rerr = fmt.Errorf("%w (the requesting user could not be read from the operation row: %v)", rerr, actorErr)
-		}
-		return ids, rerr
+		return retryWhileSearchBusy(ctx, func() ([]string, error) { return env.Store.ResolveFilter(ctx, f, env.ActorUserID) })
 	})
 	if err != nil {
 		return fmt.Errorf("bulk_metadata_fetch: resolve selection: %w", err)
@@ -825,10 +790,9 @@ func bulkMetadataFetchCore(ctx context.Context, p bulkMetadataFetchV2Params, env
 		return nil
 	}
 	next := nextContinuationParams(p, runKey)
-	// The continuation re-resolves the same selection, so it must act for the
-	// same user: an op enqueued with no actor would refuse a per-user filter
-	// on its second link.
-	nextID, eerr := env.Writer.EnqueueContinuation(ctx, next, actor)
+	// The continuation re-resolves the same selection, so it acts for the same
+	// user, as a child run does.
+	nextID, eerr := env.Writer.EnqueueContinuation(ctx, next)
 	if eerr != nil {
 		// Not fatal to THIS run -- the books it did fetch are cached and
 		// ledgered -- but it does end the chain, so say so loudly rather
@@ -855,8 +819,6 @@ type headBulkFetch struct {
 }
 
 func (h headBulkFetch) Ready() bool { return h.s.storeForWiring() != nil }
-
-func (h headBulkFetch) OpActor(opID string) (opActorIdentity, error) { return h.s.opActor(opID) }
 
 func (h headBulkFetch) ResolveFilter(ctx context.Context, f operations.FilterSpec, viewerID string) ([]string, error) {
 	return h.s.resolveFilterToBookIDs(ctx, f, viewerID)
@@ -906,7 +868,7 @@ func (s *Server) bulkMetadataFetchNative(deps t7Deps, sched func(tasks.Kind) *ta
 		ConcurrencyKey: tasks.Key("books." + bulkMetadataFetchOpID),
 		Perms:          t7Perms(auth.PermLibraryEditMetadata),
 		// A selection with a per-user filter (read_status, progress_pct, last_played)
-		// is judged by the rows of the user who enqueued the run (opActor). The
+		// is judged by the rows of the user who enqueued the run (rc.Actor). The
 		// ConcurrencyKey dedupe folds a byte-identical request into the active run,
 		// so without this user B's identical selection would be handed user A's run
 		// and judged by A's rows. Same mechanism as the diagnostics export.
@@ -939,10 +901,11 @@ func (s *Server) bulkMetadataFetchNative(deps t7Deps, sched func(tasks.Kind) *ta
 				return struct{}{}, err
 			}
 			return struct{}{}, bulkMetadataFetchCore(runrecords.WithRun(rc.Context(), rc, s.coreTaskClient()), p, bulkMetadataFetchEnv{
-				t7Env:     t7NativeEnv(rc),
-				Store:     deps.Store,
-				Writer:    w,
-				StandDown: t7NativeStandDown(rc, deps.StandDownKey),
+				t7Env:       t7NativeEnv(rc),
+				Store:       deps.Store,
+				Writer:      w,
+				StandDown:   t7NativeStandDown(rc, deps.StandDownKey),
+				ActorUserID: rc.Actor().UserID,
 			})
 		},
 	})

@@ -23,24 +23,6 @@ package store
 // relied on the `store != nil` loop condition to catch it on the next pass, which
 // worked but only by accident of ordering; AsCapability rejects it explicitly.
 
-// GetOpsV2 resolves the OpsV2Store capability from store, walking any Unwrap()
-// decorator chain. Returns nil if store is nil or no layer satisfies OpsV2Store.
-//
-// Use this instead of scattering `store.(database.OpsV2Store)` type assertions.
-//
-// Takes `any`, not Store, for the same reason GetAIJobs below does: the only
-// thing it does with the argument is hand it to AsCapability, which takes `any`
-// precisely because a decorator hides capability methods from a static type.
-// Declaring Store here imposed 398 methods on every caller to satisfy a call
-// that constrains nothing -- and it was the last such declaration pinning
-// Server.Store() at the full interface.
-func GetOpsV2(store any) OpsV2Store {
-	if v2, ok := AsCapability[OpsV2Store](store); ok {
-		return v2
-	}
-	return nil
-}
-
 // GetAIJobs resolves the AIJobsStore capability from store, walking any Unwrap()
 // decorator chain. Returns nil if store is nil or no layer satisfies AIJobsStore.
 //

@@ -27,10 +27,9 @@ type ProgressReporter interface {
 
 // LoggerFromReporter adapts a ProgressReporter to the logger.Logger interface
 // that the long-running services (scanner, organizer, reconcile, iTunes import)
-// take, so their UpdateProgress calls reach the operations registry.
+// take, so their UpdateProgress calls reach the run.
 //
-// This carries the ops registry's liveness signal. The watchdog
-// (internal/operations/registry/watchdog.go) cancels any op that goes
+// This carries the run's liveness signal. The task runner cancels any run that goes
 // ProgressTimeout — 5 minutes by default — without a progress stamp, and when an
 // op has NEVER stamped one it measures from StartedAt instead. An operation that
 // cannot report progress is therefore not merely un-observable: it is killed at

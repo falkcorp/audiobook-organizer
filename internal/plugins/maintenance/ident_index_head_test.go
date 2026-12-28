@@ -7,40 +7,27 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
-func (p *Plugin) identIndexRebuildDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:          database.IdentIndexRebuildOpID,
-		Preview:     sdk.PreviewSpec{Params: opmode.DryRunParams{}},
-		Liveness:    sdk.LivenessManual,
-		Plugin:      "maintenance",
-		DisplayName: "Identification index rebuild",
-		Description: "Manual rebuild of the book identification index (ident:state: and ident:by: rows and " +
-			"their in-memory counts) that the Library's ident: filter and the review summary's ident_counts " +
-			"read. Every boot already builds or reconciles it and retries a failure, so this is the manual " +
-			"handle for the same repair. Preview by default: reports the books whose state is wrong, the " +
-			"orphan rows and keys, and the counter drift, writes nothing. With dry_run=false it rebuilds; " +
-			"ident: queries answer 503 while a from-scratch rebuild runs. Writes ident: rows only, never " +
-			"book or metadata cache rows.",
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.ident-index",
-		Cancellable:     true,
-		Timeout:         30 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runIdentIndexRebuild,
+func (p *Plugin) identIndexRebuildDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      database.IdentIndexRebuildOpID,
+		Preview: previewtest.PreviewSpec{Params: opmode.DryRunParams{}},
+		Timeout: 30 * time.Minute,
+		Run:     p.runIdentIndexRebuild,
 	}
 }
 
 // runIdentIndexRebuild is the v2 shell around runIdentIndexRebuildCore (rule R2
 // item 2).
-func (p *Plugin) runIdentIndexRebuild(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runIdentIndexRebuild(ctx context.Context, raw json.RawMessage, reporter taskkit.Reporter) error {
 	var params opmode.DryRunParams
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &params); err != nil {

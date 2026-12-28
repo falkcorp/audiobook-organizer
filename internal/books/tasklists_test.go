@@ -899,8 +899,8 @@ func TestF5_NoOpBindStoresRefusesByName(t *testing.T) {
 // TestF5_NoHEADScheduledKindIsNotYetBuilt is the flip's own gate on notYetBuilt:
 // every kind in it is one HEAD runs today (a schedule, or an operation the UI
 // starts) that the native lists do not carry yet, so the native registration
-// cannot be the one production runs while any is left. The F5-18 switch commit
-// turned tasksFlipOn on for good, so the table must stay empty.
+// cannot be the one production runs while any is left. Production runs the
+// native registration, so the table must stay empty.
 func TestF5_NoHEADScheduledKindIsNotYetBuilt(t *testing.T) {
 	scheduled := map[tasks.Kind]bool{}
 	for _, k := range ScheduledKinds() {

@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -18,7 +19,6 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	delugeclient "github.com/falkcorp/audiobook-organizer/internal/deluge"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // --- test reporter (mirrors internal/plugins/acoustid/lsh_backfill_test.go) --
@@ -32,7 +32,7 @@ func (r *centralizationTestReporter) Log(slog.Level, string, ...slog.Attr) error
 func (r *centralizationTestReporter) Logger() *slog.Logger { return slog.Default() }
 func (r *centralizationTestReporter) Checkpoint(any) error { return nil }
 func (r *centralizationTestReporter) IsCanceled() bool     { return false }
-func (r *centralizationTestReporter) RunPhase(ctx context.Context, _ string, fn func(context.Context, sdk.Reporter) error) error {
+func (r *centralizationTestReporter) RunPhase(ctx context.Context, _ string, fn func(context.Context, taskkit.Reporter) error) error {
 	return fn(ctx, r)
 }
 func (r *centralizationTestReporter) Trigger(context.Context, string, any) error { return nil }

@@ -6,13 +6,13 @@ package maintenance
 import (
 	"context"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"sort"
 	"strings"
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // combineKVFake is an OpsStore that answers only the raw-key reads the check
@@ -31,7 +31,7 @@ type combineKVDeps struct {
 func (d combineKVDeps) OpsStore() OpsStore { return d.kv }
 
 // runCombineCheck runs the HEAD shell over kv, the path the engine takes.
-func runCombineCheck(kv *combineKVFake, rep sdk.Reporter) error {
+func runCombineCheck(kv *combineKVFake, rep taskkit.Reporter) error {
 	return (&Plugin{deps: combineKVDeps{kv: kv}}).runCombineJournalCheck(context.Background(), nil, rep)
 }
 
@@ -45,20 +45,6 @@ func (k *combineKVFake) ScanPrefix(prefix string) ([]database.KVPair, error) {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
 	return out, nil
-}
-
-// The check is report-only and read-only: it names the op the purge's refusal
-// points at, and requests no write capability.
-func TestCombineJournalCheck_DefIsReadOnlyAndNamedByTheRefusal(t *testing.T) {
-	def := (&Plugin{}).combineJournalCheckDef()
-	if def.ID != merge.CombineJournalCheckOp {
-		t.Fatalf("op id %q is not the one the purge refusal names (%q)", def.ID, merge.CombineJournalCheckOp)
-	}
-	for _, c := range def.Capabilities {
-		if c == sdk.CapLibraryWrite {
-			t.Fatal("the check must not request a write capability")
-		}
-	}
 }
 
 func TestCombineJournalCheck_ListsEveryUnreadableRowByKey(t *testing.T) {

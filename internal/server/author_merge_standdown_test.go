@@ -104,7 +104,7 @@ func authorGone(t *testing.T, st *database.PebbleStore, id int) bool {
 
 func runGatedAuthorMerge(t *testing.T, s *Server, gate *recordingStandDown, rep interface{ OpID() string }, p entities.AuthorMergeOpParams) error {
 	t.Helper()
-	s.scanStandDownGateOverride = gate
+	gateScans(s, gate)
 	def := relinkOpDef(t, s.RegisterAuthorMergeOp, "entities.author-merge")
 	raw, err := json.Marshal(p)
 	require.NoError(t, err)
@@ -245,7 +245,7 @@ func TestAuthorMergeOp_AbortsOnALostStandDownLease(t *testing.T) {
 
 // ---- ai.author-scan-apply ----------------------------------------------------
 
-func (f *applyFixture) gated(gate *recordingStandDown) { f.s.scanStandDownGateOverride = gate }
+func (f *applyFixture) gated(gate *recordingStandDown) { gateScans(f.s, gate) }
 
 // ONE hold spans every result of the run (a hold keyed by the op id cannot be
 // re-taken after its first release), and it outlives the last result's mark.

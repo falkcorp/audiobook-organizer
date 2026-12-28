@@ -32,7 +32,7 @@ type coreRepairsLane struct {
 // repairsCoreLane is the Repairs lane's core handle under the tasks flip; nil
 // off the flip, or without both handles.
 func (s *Server) repairsCoreLane() repairshandler.CoreLane {
-	if s.tasksOnCore == nil || s.taskClient == nil || s.taskRows == nil {
+	if s.taskClient == nil || s.taskRows == nil {
 		return nil
 	}
 	return coreRepairsLane{client: s.taskClient, rows: s.taskRows}
@@ -94,7 +94,7 @@ type coreOpRuns struct {
 
 // operationsCoreRuns is the operation routes' core handle; nil off the flip.
 func (s *Server) operationsCoreRuns() operations.CoreRuns {
-	if s.tasksOnCore == nil || s.taskClient == nil || s.taskRows == nil {
+	if s.taskClient == nil || s.taskRows == nil {
 		return nil
 	}
 	return coreOpRuns{points: s.restorePoints, lane: coreRepairsLane{client: s.taskClient, rows: s.taskRows}, settings: s.storeForWiring()}

@@ -8,13 +8,11 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
-
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
 
 // t7HeadEnv fills the env from HEAD's Reporter.
-func t7HeadEnv(rep opsregistry.Reporter, live bool) t7Env {
+func t7HeadEnv(rep taskkit.Reporter, live bool) t7Env {
 	return t7Env{
 		Live: live,
 		Log: func(level slog.Level, msg string, attrs ...slog.Attr) {
@@ -43,21 +41,21 @@ func t7HeadEnv(rep opsregistry.Reporter, live bool) t7Env {
 // five checkpointing defs: this serves four (library.scan, batch-apply-cached,
 // bulk-write-back, candidate-fetch). The fifth, catalog.harvest-authors, sets
 // env.Checkpoint itself in its shell, because what it saves is HEAD's params.
-func t7HeadCheckpointing(e t7Env, rep opsregistry.Reporter) t7Env {
+func t7HeadCheckpointing(e t7Env, rep taskkit.Reporter) t7Env {
 	e.Checkpoint = func(state any) error { return rep.Checkpoint(state) }
 	return e
 }
 
 // t7HeadErrMode maps the pool's error mode onto taskkit.RunItems's.
-func t7HeadErrMode(o t7ItemsOptions) opsregistry.ErrMode {
+func t7HeadErrMode(o t7ItemsOptions) taskkit.ErrMode {
 	if o.CollectErrors {
-		return opsregistry.ErrModeCollect
+		return taskkit.ErrModeCollect
 	}
-	return opsregistry.ErrModeFail
+	return taskkit.ErrModeFail
 }
 
 // t7HeadItems is HEAD's pool: taskkit.RunItems over the indexes.
-func t7HeadItems(rep opsregistry.Reporter) t7ItemsFunc {
+func t7HeadItems(rep taskkit.Reporter) t7ItemsFunc {
 	return func(ctx context.Context, n int, o t7ItemsOptions, fn func(ctx context.Context, i int) error) error {
 		idx := make([]int, n)
 		for i := range idx {
@@ -69,7 +67,7 @@ func t7HeadItems(rep opsregistry.Reporter) t7ItemsFunc {
 		}
 		return headops.RunItems(ctx, rep, idx, func(ctx context.Context, i int) error {
 			return fn(ctx, i)
-		}, opsregistry.RunItemsOptions{
+		}, taskkit.ItemsOptions{
 			Concurrency:       o.Concurrency,
 			PerItemTimeout:    o.ItemTimeout,
 			ErrMode:           t7HeadErrMode(o),
@@ -87,7 +85,7 @@ func t7HeadItems(rep opsregistry.Reporter) t7ItemsFunc {
 // t7HeadMetadataStandDown is HEAD's acquire for the metadata-applying ops:
 // headops.HoldScanStandDown over the server's scan gate, keyed by the run's
 // own id and renewed on every progress stamp.
-func (s *Server) t7HeadMetadataStandDown(rep opsregistry.Reporter) t7StandDown {
+func (s *Server) t7HeadMetadataStandDown(rep taskkit.Reporter) t7StandDown {
 	return func(ctx context.Context, reason string) (t7Hold, error) {
 		hold, err := s.holdMetadataScanStandDown(ctx, rep, reason)
 		if err != nil {

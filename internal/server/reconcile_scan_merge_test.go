@@ -8,7 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -24,16 +24,13 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/internal/reconcile"
 )
 
 // 04-P14c merged maintenance.reconcile-scan (the nightly run) into reconcile.scan.
 // Its alias was dropped 2026-10-31 (P14C-SOAK): nothing used it during the soak
 // and prod stored no run under it, so a row under that id is not a scan.
-
-// formerReconcileScanID is the retired nightly op's id, whose alias is gone.
-const formerReconcileScanID = "maintenance.reconcile-scan"
 
 // scanPayload returns a ReconcilePreviewResult JSON with one unmatched record,
 // the shape both the nightly and the manual run store.
@@ -53,7 +50,7 @@ func scanPayload(t *testing.T, bookID string) string {
 // whose store lists rows, and returns the decoded JSON body.
 func latestScanBody(t *testing.T, rows []database.OperationV2Row) map[string]any {
 	t.Helper()
-	srv, _, _ := bootRegisteredOpIDs(t)
+	srv := bootMockStoreServer(t)
 	store, ok := srv.store.(*mocks.MockStore)
 	require.True(t, ok, "the boot helper hands the server a MockStore")
 	store.EXPECT().ListOperationsV2Since(mock.Anything, mock.Anything).Return(rows, nil).Maybe()
@@ -212,45 +209,9 @@ func TestLatestReconcileScan_NoUsableScanAnswersWithTheNewestRun(t *testing.T) {
 	assert.Nil(t, empty["latest_attempt"])
 }
 
-func TestRecentReconcileScans_MatchesOnCanonicalID(t *testing.T) {
-	now := time.Now()
-	store := &reconcileIndexStore{v2: []database.OperationV2Row{
-		{ID: "scan", DefID: reconcileScanDefIDV2, Status: "completed", QueuedAt: now},
-		{ID: "nightly", DefID: formerReconcileScanID, Status: "completed", QueuedAt: now},
-		{ID: "unrelated", DefID: "library.scan", Status: "completed", QueuedAt: now},
-	}}
-	srv, _, _ := bootRegisteredOpIDs(t)
-
-	got := recentReconcileScans(store, 50, srv.opRegistry.CanonicalDefID)
-	require.Len(t, got, 1, "the retired id's alias is gone, so its row is not a scan")
-	assert.Equal(t, "scan", got[0].ID)
-}
-
-// The survivor must keep what the retired op declared: the larger timeout and the
-// file-read capability (the scan stats and hashes files). The alias went with the
-// soak (P14C-SOAK).
-func TestReconcileScanOp_CarriesLoserBehaviour(t *testing.T) {
-	srv, _, aliases := bootRegisteredOpIDs(t)
-
-	def, ok := srv.opRegistry.Def(reconcileScanDefIDV2)
-	require.True(t, ok)
-	assert.GreaterOrEqual(t, def.Timeout, 3*time.Hour, "the retired op's 180 minutes is the larger budget")
-	assert.Contains(t, def.Capabilities, opsregistry.CapFilesRead)
-	assert.Contains(t, def.Capabilities, opsregistry.CapLibraryRead)
-	assert.NotContains(t, aliases, formerReconcileScanID)
-	assert.True(t, def.Cancellable, "Cancel is honored: the body checks ctx at every phase")
-	// A reconcile scan interrupted by a deploy re-runs from the start (it was
-	// dropped until 2026-12-07): it is read-only and a re-run overwrites the saved
-	// match result. The def says so, and (since the registry's old
-	// "reconcile_scan" special case was removed) the def is the only thing that does.
-	assert.Equal(t, opsregistry.ResumeRequeue, def.ResumePolicy)
-	assert.Equal(t, opsregistry.LivenessManual, def.Liveness)
-
-}
-
 // touchCountingReporter counts liveness stamps separately from progress frames.
 type touchCountingReporter struct {
-	opsregistry.Reporter
+	taskkit.Reporter
 	touch func()
 }
 
@@ -265,7 +226,7 @@ func (r touchCountingReporter) OpID() string { return "op-scan" }
 // preview saved (the strict store mock fails on any unexpected write), and a call with no params at all (what the retired op was
 // enqueued with, and what an alias caller may still send) must not fail to decode.
 func TestReconcileScanOp_RunStampsLivenessAndHonorsCancel(t *testing.T) {
-	srv, _, _ := bootRegisteredOpIDs(t)
+	srv := bootMockStoreServer(t)
 	store, ok := srv.store.(*mocks.MockStore)
 	require.True(t, ok)
 	store.EXPECT().GetAllBooksCore(mock.Anything, mock.Anything).Return([]database.BookCore{
@@ -274,7 +235,7 @@ func TestReconcileScanOp_RunStampsLivenessAndHonorsCancel(t *testing.T) {
 
 	store.EXPECT().UpdateOpProgressV2(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
 
-	def, ok := srv.opRegistry.Def(reconcileScanDefIDV2)
+	def, ok := headShells(t, srv).Def(reconcileScanDefIDV2)
 	require.True(t, ok)
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -284,7 +245,7 @@ func TestReconcileScanOp_RunStampsLivenessAndHonorsCancel(t *testing.T) {
 	// (taskkit.TouchLiveness): UpdateProgress goes to the embedded reporter,
 	// so progress frames cannot be mistaken for the heartbeat.
 	rep := touchCountingReporter{
-		Reporter: opsregistry.NewDBReporterForTest(ctx, "op-scan", reconcileScanDefIDV2, "reconcile", "", "", store, nil, slog.New(slog.DiscardHandler)),
+		Reporter: &sdReporter{id: "op-scan"},
 		touch: func() {
 			touches.Add(1)
 			cancel() // the first heartbeat is the stat worker's; cancel from there
@@ -326,16 +287,16 @@ func TestReconcileScanSummary(t *testing.T) {
 // The error the op returns carries one prefix: the def's. RunReconcileScan used
 // to add "reconcile scan failed:" on top of a message that already said so.
 func TestReconcileScanOp_RunReturnsAFailureWithASinglePrefix(t *testing.T) {
-	srv, _, _ := bootRegisteredOpIDs(t)
+	srv := bootMockStoreServer(t)
 	store, ok := srv.store.(*mocks.MockStore)
 	require.True(t, ok)
 	store.EXPECT().GetAllBooksCore(mock.Anything, mock.Anything).Return(nil, errors.New("boom")).Maybe()
 	store.EXPECT().UpdateOpProgressV2(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
 
-	def, ok := srv.opRegistry.Def(reconcileScanDefIDV2)
+	def, ok := headShells(t, srv).Def(reconcileScanDefIDV2)
 	require.True(t, ok)
 	ctx := context.Background()
-	rep := opsregistry.NewDBReporterForTest(ctx, "op-fail", reconcileScanDefIDV2, "reconcile", "", "", store, nil, slog.New(slog.DiscardHandler))
+	rep := &sdReporter{id: "op-fail"}
 
 	srv.activityWriter = activity.NewWriter(nil, 16)
 	err := def.Run(ctx, nil, rep)
@@ -372,7 +333,7 @@ func TestLatestReconcileScan_FixerDepPicksTheEndpointsScan(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			srv, _, _ := bootRegisteredOpIDs(t)
+			srv := bootMockStoreServer(t)
 			store, ok := srv.store.(*mocks.MockStore)
 			require.True(t, ok)
 			store.EXPECT().ListOperationsV2Since(mock.Anything, mock.Anything).Return(tc.rows, nil).Maybe()

@@ -23,7 +23,6 @@ import (
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup/unified"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // buildPluginWithEngine wires a Plugin with a real engine over the given stores.
@@ -76,8 +75,6 @@ func TestDrainStaleOp_Metadata(t *testing.T) {
 	p := &Plugin{}
 	def := p.drainStaleDef()
 	assert.Equal(t, "dedup.drain-stale", def.ID)
-	assert.Contains(t, def.Capabilities, sdk.CapLibraryRead)
-	assert.Contains(t, def.Capabilities, sdk.CapLibraryWrite)
 
 	// Default apply is false (dry-run) when params are empty.
 	var params drainStaleParams

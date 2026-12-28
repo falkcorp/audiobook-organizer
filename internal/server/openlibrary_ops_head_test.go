@@ -7,40 +7,27 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"time"
-
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // RegisterOLDownloadOp registers the "openlibrary.download" v2 OperationDef.
-func (s *Server) RegisterOLDownloadOp(reg *opsregistry.Registry) error {
+func (s *Server) RegisterOLDownloadOp(reg *headops.Registry) error {
 	return reg.RegisterOp(s.olDownloadDef())
 }
 
 // RegisterOLImportOp registers the "openlibrary.import" v2 OperationDef.
-func (s *Server) RegisterOLImportOp(reg *opsregistry.Registry) error {
+func (s *Server) RegisterOLImportOp(reg *headops.Registry) error {
 	return reg.RegisterOp(s.olImportDef())
 }
 
 // olDownloadDef is HEAD's definition; its rationale is on olDownloadNative.
-func (s *Server) olDownloadDef() opsregistry.OperationDef {
-	return opsregistry.OperationDef{
-		ID:              olDownloadOpID,
-		Liveness:        opsregistry.LivenessManual,
-		Plugin:          "openlibrary",
-		DisplayName:     "OpenLibrary Dump Download",
-		Description:     "Download OpenLibrary data dump files (editions, authors, works).",
-		DefaultPriority: opsregistry.PriorityNormal,
-		Cancellable:     true,
-		Timeout:         8 * time.Hour,
-		// ResumeRequeue: a re-run overwrites the same target file and the downloader resumes
-		// the bytes with a Range request.
-		ResumePolicy:   opsregistry.ResumeRequeue,
-		ConcurrencyKey: olDownloadOpID,
-		Permissions:    []auth.Permission{auth.PermSettingsManage},
-		Capabilities:   []opsregistry.Capability{opsregistry.CapNetworkOpenLibrary, opsregistry.CapFilesWrite},
-		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
+func (s *Server) olDownloadDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      olDownloadOpID,
+		Timeout: 8 * time.Hour,
+		Run: func(ctx context.Context, rawParams json.RawMessage, reporter taskkit.Reporter) error {
 			var p olDownloadOpParams
 			if len(rawParams) > 0 {
 				if err := json.Unmarshal(rawParams, &p); err != nil {
@@ -57,23 +44,11 @@ func (s *Server) olDownloadDef() opsregistry.OperationDef {
 }
 
 // olImportDef is HEAD's definition; its rationale is on olImportNative.
-func (s *Server) olImportDef() opsregistry.OperationDef {
-	return opsregistry.OperationDef{
-		ID:              olImportOpID,
-		Liveness:        opsregistry.LivenessManual,
-		Plugin:          "openlibrary",
-		DisplayName:     "OpenLibrary Dump Import",
-		Description:     "Import OpenLibrary data dump files into the local search store.",
-		DefaultPriority: opsregistry.PriorityNormal,
-		Cancellable:     true,
-		Timeout:         12 * time.Hour,
-		// ResumeRequeue: ImportDump skips lines already processed and upserts, so a re-run
-		// continues the import.
-		ResumePolicy:   opsregistry.ResumeRequeue,
-		ConcurrencyKey: olImportOpID,
-		Permissions:    []auth.Permission{auth.PermSettingsManage},
-		Capabilities:   []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite, opsregistry.CapFilesRead},
-		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
+func (s *Server) olImportDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      olImportOpID,
+		Timeout: 12 * time.Hour,
+		Run: func(ctx context.Context, rawParams json.RawMessage, reporter taskkit.Reporter) error {
 			var p olImportOpParams
 			if len(rawParams) > 0 {
 				if err := json.Unmarshal(rawParams, &p); err != nil {

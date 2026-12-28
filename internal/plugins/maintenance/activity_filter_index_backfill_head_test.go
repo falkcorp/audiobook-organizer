@@ -7,9 +7,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"time"
-
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
@@ -51,24 +50,15 @@ import (
 // idempotent (its writes are Sets of the exact bytes Record writes) and its last
 // commit is synced before the item returns, so the watermark never names a
 // window whose writes could be lost.
-func (p *Plugin) activityFilterIndexBackfillDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              ActivityFilterIndexBackfillDefID,
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "maintenance",
-		DisplayName:     "Backfill activity filter indexes",
-		Description:     activityFilterIndexBackfillHelp,
-		ResumePolicy:    sdk.ResumeRestart,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.cleanup-activity-log",
-		Cancellable:     true,
-		Timeout:         6 * time.Hour,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runActivityFilterIndexBackfill,
+func (p *Plugin) activityFilterIndexBackfillDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      ActivityFilterIndexBackfillDefID,
+		Timeout: 6 * time.Hour,
+		Run:     p.runActivityFilterIndexBackfill,
 	}
 }
 
-func (p *Plugin) runActivityFilterIndexBackfill(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runActivityFilterIndexBackfill(ctx context.Context, raw json.RawMessage, reporter taskkit.Reporter) error {
 	var params activityFilterIndexBackfillParams
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &params); err != nil {

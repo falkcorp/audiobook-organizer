@@ -8,13 +8,13 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
-	sdk "github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // ---------------------------------------------------------------------------
@@ -289,7 +289,7 @@ func (stubReporter) Log(slog.Level, string, ...slog.Attr) error {
 func (stubReporter) Logger() *slog.Logger { return slog.Default() }
 func (stubReporter) Checkpoint(any) error { return nil }
 func (stubReporter) IsCanceled() bool     { return false }
-func (stubReporter) RunPhase(ctx context.Context, _ string, fn func(context.Context, sdk.Reporter) error) error {
+func (stubReporter) RunPhase(ctx context.Context, _ string, fn func(context.Context, taskkit.Reporter) error) error {
 	return fn(ctx, stubReporter{})
 }
 func (stubReporter) Trigger(context.Context, string, any) error { return nil }

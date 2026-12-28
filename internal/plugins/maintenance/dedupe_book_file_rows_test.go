@@ -4,9 +4,7 @@
 package maintenance
 
 import (
-	"slices"
 	"testing"
-	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/fingerprint"
@@ -165,28 +163,6 @@ func TestMergeMissingFields_NoChangeWhenNothingToSalvage(t *testing.T) {
 	}
 }
 
-// 🔴 THE PRODUCTION-RUN REGRESSION. The first full run was cancelled at book
-// 19/194 by the registry watchdog:
-//
-//	registry: strike recorded kind=stuck message="no progress for 5m12s"
-//	registry: canceling stuck op
-//
-// The op reported progress only once per book, and one book's deletes took
-// longer than the watchdog's 5-minute default — so a healthy op was
-// indistinguishable from a hung one. The declared override must survive, or the
-// op silently reverts to being killable mid-run.
-func TestDedupeBookFileRowsDef_DeclaresAGenerousProgressTimeout(t *testing.T) {
-	def := (&Plugin{}).dedupeBookFileRowsDef()
-	if def.ProgressTimeout <= 5*time.Minute {
-		t.Fatalf("ProgressTimeout = %v, want > 5m (the watchdog default) — a slow "+
-			"but healthy book must not be cancelled as 'stuck'", def.ProgressTimeout)
-	}
-	// The op must still be bounded overall; an unbounded op can wedge a worker slot.
-	if def.Timeout <= def.ProgressTimeout {
-		t.Fatalf("Timeout (%v) must exceed ProgressTimeout (%v)", def.Timeout, def.ProgressTimeout)
-	}
-}
-
 // A single row is returned untouched — nothing to choose, nothing to delete.
 func TestRankKeeper_SingleRowUnchanged(t *testing.T) {
 	rows := []database.BookFile{{ID: "only", Duration: database.Secs(42)}}
@@ -206,19 +182,6 @@ func TestRankKeeper_DoesNotMutateInput(t *testing.T) {
 	_ = rankKeeper(rows, nil)
 	if rows[0].ID != "aaa" || rows[1].ID != "zzz" {
 		t.Fatalf("input slice was reordered: %s, %s", rows[0].ID, rows[1].ID)
-	}
-}
-
-// DependsOn is defence in depth for the scan guard: dispatcher Gate 4 defers
-// DISPATCH while library.scan is RUNNING. It is not the real guard — it cannot
-// see a QUEUED scan and it cannot be conditional on params.Apply — but its
-// absence would remove the only protection a dry-run-then-apply operator gets
-// before the op's own body runs.
-func TestDedupeBookFileRowsDef_DependsOnLibraryScan(t *testing.T) {
-	def := (&Plugin{}).dedupeBookFileRowsDef()
-	found := slices.Contains(def.DependsOn, "library.scan")
-	if !found {
-		t.Fatalf("DependsOn = %v, must contain \"library.scan\"", def.DependsOn)
 	}
 }
 

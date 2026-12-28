@@ -7,32 +7,23 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/serverdecode"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
-func (p *Plugin) extractWAVClipsDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "maintenance.extract-wav-clips",
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "maintenance",
-		DisplayName:     "Extract WAV clips for transcription cache",
-		Description:     "Extracts the first 90 seconds of each book's first audio file and saves the result in {library}/.wav-cache/{hash}.wav. Also hashes the source file with the canonical book_files.file_hash digest (internal/filehash), persists it to BookFile.FileHash only when that row has none, and creates a content-stable hardlink so the transcription cache survives organize path changes.",
-		ResumePolicy:    sdk.ResumeRestart,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.extract-wav-clips",
-		Cancellable:     true,
-		Timeout:         24 * time.Hour,
-		ProgressTimeout: 10 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapFilesRead, sdk.CapFilesWrite},
-		Run:             p.runExtractWAVClips,
+func (p *Plugin) extractWAVClipsDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "maintenance.extract-wav-clips",
+		Timeout: 24 * time.Hour,
+		Run:     p.runExtractWAVClips,
 	}
 }
 
 // runExtractWAVClips is the v2 shell around runExtractWAVClipsCore (rule R2 item 2).
-func (p *Plugin) runExtractWAVClips(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runExtractWAVClips(ctx context.Context, rawParams json.RawMessage, reporter taskkit.Reporter) error {
 	if err := serverdecode.Check("maintenance.extract-wav-clips"); err != nil {
 		return err
 	}

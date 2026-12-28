@@ -7,11 +7,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"runtime"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // bookSigSidecarMigrateParams controls the migration. DryRun defaults to true:
@@ -30,26 +32,16 @@ type bookSigSidecarMigrateParams struct {
 	Limit int `json:"limit"`
 }
 
-func (p *Plugin) bookSigSidecarMigrateDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              t6g2BookSigSidecarMigrateID,
-		Preview:         sdk.PreviewSpec{Params: bookSigSidecarMigrateParams{}},
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "maintenance",
-		DisplayName:     t6g2BookSigSidecarMigrateTitle,
-		Description:     t6g2BookSigSidecarMigrateHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  t6g2BookSigSidecarMigrateID,
-		Cancellable:     true,
-		Timeout:         90 * time.Minute,
-		Schedule:        nil,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runBookSigSidecarMigrate,
+func (p *Plugin) bookSigSidecarMigrateDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      t6g2BookSigSidecarMigrateID,
+		Preview: previewtest.PreviewSpec{Params: bookSigSidecarMigrateParams{}},
+		Timeout: 90 * time.Minute,
+		Run:     p.runBookSigSidecarMigrate,
 	}
 }
 
-func (p *Plugin) runBookSigSidecarMigrate(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runBookSigSidecarMigrate(ctx context.Context, raw json.RawMessage, reporter taskkit.Reporter) error {
 	var params bookSigSidecarMigrateParams
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &params); err != nil {

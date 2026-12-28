@@ -13,9 +13,6 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
-
-	"github.com/falkcorp/audiobook-organizer/internal/auth"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // retentionDeps reports a chosen backup retention on top of a real temp root.
@@ -103,16 +100,7 @@ func TestCleanupOldBackups_DefMergeContract(t *testing.T) {
 	def := New(fakeDeps{}).cleanupOldBackupsDef()
 
 	require.Equal(t, "maintenance.cleanup-old-backups", def.ID)
-	require.Equal(t, []string{"scheduler.cleanup-old-backups"}, def.FormerIDs)
-	require.Equal(t, []auth.Permission{auth.PermSettingsManage}, def.Permissions)
 	require.GreaterOrEqual(t, def.Timeout, time.Hour)
-	require.GreaterOrEqual(t, def.ProgressTimeout, time.Hour)
-	require.Equal(t, sdk.ResumeRequeue, def.ResumePolicy)
-	// The sweep removes files only; it declares no DB write set (see the def's
-	// comment), so a Writes entry appearing here is a decision to revisit, not
-	// an accident to keep.
-	require.Empty(t, def.Writes)
-	require.True(t, def.Cancellable)
 }
 
 // TestCleanupOldBackups_RequeueIsIdempotent backs ResumeRequeue: an interrupted

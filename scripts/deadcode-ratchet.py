@@ -58,7 +58,7 @@ the analysis is TWO deadcode runs, each in its own module context:
 `-filter` REPLACES deadcode's default (the loaded module's own packages), so
 each run names its filter explicitly, anchored:
 `github.com/falkcorp/mediacore/(internal|kernel)` for core. Core's exported
-packages are SDK surface and out of scope, as `pkg/` is. A filter naming only
+packages are SDK surface and out of scope. A filter naming only
 core's trees would drop every root finding, and `--prune` would then empty the
 baseline, which is the silent re-baseline this gate exists to prevent.
 
@@ -105,7 +105,7 @@ That is what keeps core's identifiers `core/`-prefixed in the one
 scripts/deadcode-baseline.txt (there is no separate core baseline) and keeps
 the baseline format unchanged.
 
-Excluded from the set: pkg/ (public SDK, exported on purpose), test files,
+Excluded from the set: test files,
 test helper packages (testutil, conformance, rapidgen and the explicit
 TEST_HELPER_DIRS list), mock_store.go, and any name containing `ForTest` (test
 seams).
@@ -129,7 +129,6 @@ DEADCODE_TOOLS_VERSION = "v0.51.0"  # keep equal to tools/deadcode/go.mod (a tes
 INSTALL_TIMEOUT_S = 300
 RUN_TIMEOUT_S = 1800
 LINE_RE = re.compile(r"^(?P<file>[^:\s]+):\d+:\d+: unreachable func: (?P<name>\S+)\s*$")
-EXCLUDED_DIR_PREFIXES = ("pkg/",)
 # Test-helper package directories, listed explicitly. A `*test` suffix match
 # would also drop a production package such as a future internal/latest/.
 # Update this list when a new test-helper package is added.
@@ -232,8 +231,6 @@ def excluded(file: str, name: str) -> bool:
     if file.endswith("_test.go") or file.endswith("mock_store.go"):
         return True
     if "ForTest" in name:
-        return True
-    if file.startswith(EXCLUDED_DIR_PREFIXES):
         return True
     return any(part in EXCLUDED_PKG_NAMES for part in file.split("/")[:-1])
 

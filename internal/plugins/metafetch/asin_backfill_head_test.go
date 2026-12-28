@@ -4,13 +4,7 @@
 package metafetch
 
 import (
-	"time"
-
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-)
-
-const (
-	asinBackfillCheckpointInterval = 15 * time.Minute
 )
 
 // headASINBackfillWriter is HEAD's writes for the core: the store's ModifyBook,

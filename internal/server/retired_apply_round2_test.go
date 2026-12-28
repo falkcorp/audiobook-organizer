@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"sync"
 	"testing"
 
@@ -15,7 +16,6 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // Round 2 of the retired-book guard: one rule for who may write a retired book
@@ -192,7 +192,7 @@ func (r *capturingReporter) last() string {
 	return r.msgs[len(r.msgs)-1]
 }
 
-var _ opsregistry.Reporter = (*capturingReporter)(nil)
+var _ taskkit.Reporter = (*capturingReporter)(nil)
 
 // The cached batch apply op, end to end on a real store: a retired book among
 // the ids is counted "retired 1" in the summary (not "apply failed"), and
@@ -204,7 +204,7 @@ func TestRetiredApply_BatchApplyOpCountsRetiredBooks(t *testing.T) {
 			defer cleanup()
 			store := s.storeForWiring()
 			s.metadataFetchService = metafetch.NewService(store)
-			s.scanStandDownGateOverride = &sdGate{}
+			gateScans(s, &sdGate{})
 			b := database.Book{Title: fixtureTitle, FilePath: "/lib/" + fixtureTitle + "/b.m4b"}
 			shape.retire(&b)
 			got, err := store.CreateBook(&b)

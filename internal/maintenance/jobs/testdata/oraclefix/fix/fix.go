@@ -469,21 +469,6 @@ func applyTo(fn func()) { fn() }
 // helper's parameter, so the call through it is the caller-outside-the-walk's.
 func ViaOnlyAsValue() func(func()) { return applyTo }
 
-// opsSink stands in for the operations registry's own store: the op-error rows
-// a run's reporter persists for every run.
-type opsSink interface{ InsertOpErrorV2(msg string) error }
-
-type runReporter struct{ ops opsSink }
-
-// Log is the reporter persisting its own log line.
-func (r *runReporter) Log(msg string) { _ = r.ops.InsertOpErrorV2(msg) }
-
-// ViaReporterOwn logs through the run's reporter.
-func ViaReporterOwn(r *runReporter) { r.Log("Joker escaped Arkham") }
-
-// ViaJobWritesOpErrors makes the same store call from job code.
-func ViaJobWritesOpErrors(s opsSink) { _ = s.InsertOpErrorV2("Joker escaped Arkham") }
-
 // jokerError is a module type implementing an interface declared outside the
 // module whose method, named like no write, writes.
 type jokerError struct{ s *store.Store }

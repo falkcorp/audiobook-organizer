@@ -22,10 +22,10 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/books/kindrename"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/opaccess"
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/gin-gonic/gin"
@@ -106,8 +106,7 @@ type operationActivityEntry = OperationActivityEntry
 // ActivityHandler handles activity-log HTTP endpoints.
 type ActivityHandler struct {
 	svc      ActivityService
-	opsStore ActivityOpsStore    // may be nil
-	opDefs   ActivityOpDefLookup // may be nil: ?type= is then matched literally
+	opsStore ActivityOpsStore // may be nil
 	// othersUserData reports whether the caller may read other users' own
 	// data (users.manage). nil: no caller may (activity.WithoutOthersUserData
 	// applies to everyone). See WithActivityOthersUserData.
@@ -178,23 +177,8 @@ type ActivityRunReader interface {
 	GetRunV3(id string) (*database.RunRecord, error)
 }
 
-// ActivityOpDefLookup resolves an operation def ID -- canonical or a former ID
-// of a renamed op -- to its def. *opsregistry.Registry implements it.
-type ActivityOpDefLookup interface {
-	Def(id string) (opsregistry.OperationDef, bool)
-}
-
-var _ ActivityOpDefLookup = (*opsregistry.Registry)(nil)
-
 // ActivityHandlerOption configures an ActivityHandler.
 type ActivityHandlerOption func(*ActivityHandler)
-
-// WithActivityOpDefs makes the ?type= filter alias-aware: a type that names an
-// operation def matches the def's canonical ID and every former ID. Pass nil
-// (or omit the option) to match ?type= literally.
-func WithActivityOpDefs(defs ActivityOpDefLookup) ActivityHandlerOption {
-	return func(h *ActivityHandler) { h.opDefs = defs }
-}
 
 // WithActivityOthersUserData installs the check that keeps the Details of an
 // entry that carry other users' listening state (activity.WithoutOthersUserData:
@@ -778,71 +762,37 @@ func NewActivityHandler(svc ActivityService, opsStore ActivityOpsStore, opts ...
 	return h
 }
 
-// activityTypeSpellings returns the type filter for a ?type= value. An op's
-// activity entries carry the def ID they were recorded under
-// (reporter_db.go writes Type: defID), and rows are never rewritten, so a
-// renamed op's history is split: rows from before the rename carry a former
-// ID, rows after it the canonical one. When asked names a registered def --
-// by either spelling -- the filter is the canonical ID plus every former ID, so
-// both spellings return the whole history. Anything else (a non-op type, or no registry) is matched
-// literally.
-func (h *ActivityHandler) activityTypeSpellings(asked string) (typ string, aliases []string) {
-	if asked == "" || h.opDefs == nil {
-		return asked, nil
-	}
-	def, ok := h.opDefs.Def(asked)
+// activityTypeSpellings returns the type filter for a ?type= value. A job's
+// activity entries carry the name it ran under and are never rewritten, so its
+// history is split: rows from before jobs moved to core carry a def ID, rows after
+// it the kind. When asked is a job by any of its names, the filter is the kind plus
+// every former ID, so each spelling returns the whole history. Anything else is
+// matched literally.
+func activityTypeSpellings(asked string) (typ string, aliases []string) {
+	names, ok := kindrename.Spellings(asked)
 	if !ok {
 		return asked, nil
 	}
-	if asked != def.ID {
-		if nr, ok := h.opDefs.(deprecatedDefIDNoter); ok {
-			nr.NoteDeprecatedDefIDUse(asked, opsregistry.AliasEntryActivityFilter)
-		}
-	}
-	return def.ID, append([]string(nil), def.FormerIDs...)
+	return names[0], names[1:]
 }
 
-// deprecatedDefIDNoter is implemented by *opsregistry.Registry. It is asserted
-// rather than added to the interface opDefs has, so the test fakes of that
-// interface need not grow a method only the deprecation metric uses.
-type deprecatedDefIDNoter interface {
-	NoteDeprecatedDefIDUse(given, entry string)
-}
-
-// The production wiring (wire_handlers.go) passes s.opRegistry, a
-// *opsregistry.Registry. Pin that it satisfies the assertion above, so a
-// rename of the method cannot silently turn the activity filter count off.
-var _ deprecatedDefIDNoter = (*opsregistry.Registry)(nil)
-
-// activityDefTagPrefix is the tag reporter_db.go puts on every op activity row:
-// "def:" + the def ID the run was recorded under.
+// activityDefTagPrefix is the tag every job activity row carries: "def:" + the
+// name the run was recorded under.
 const activityDefTagPrefix = "def:"
 
-// activityTagSpellings is activityTypeSpellings for one ?tags= value. A
-// def:<id> tag names the op ID a row ran under, which is never rewritten, so a
-// renamed op's rows carry def:<former ID> before the rename and def:<canonical
-// ID> after it. When asked is def:<id> and id names a registered def -- by
-// either spelling -- the tag becomes def:<canonical> with every def:<former>
-// as an alias, so the one AND term matches both halves of the history.
-// Anything else (a non-def tag, an unknown def, or no registry) is literal.
-func (h *ActivityHandler) activityTagSpellings(asked string) (tag string, aliases []string) {
+// activityTagSpellings is activityTypeSpellings for one ?tags= value: a def:<name>
+// tag that names a job becomes def:<kind> with every def:<former ID> as an alias, so
+// the one AND term matches the whole history. Any other tag is literal.
+func activityTagSpellings(asked string) (tag string, aliases []string) {
 	id, isDef := strings.CutPrefix(asked, activityDefTagPrefix)
-	if !isDef || id == "" || h.opDefs == nil {
+	if !isDef {
 		return asked, nil
 	}
-	def, ok := h.opDefs.Def(id)
-	if !ok {
-		return asked, nil
+	name, former := activityTypeSpellings(id)
+	for _, f := range former {
+		aliases = append(aliases, activityDefTagPrefix+f)
 	}
-	if id != def.ID {
-		if nr, ok := h.opDefs.(deprecatedDefIDNoter); ok {
-			nr.NoteDeprecatedDefIDUse(id, opsregistry.AliasEntryActivityFilter)
-		}
-	}
-	for _, former := range def.FormerIDs {
-		aliases = append(aliases, activityDefTagPrefix+former)
-	}
-	return activityDefTagPrefix + def.ID, aliases
+	return activityDefTagPrefix + name, aliases
 }
 
 // ListActivity handles GET /api/v1/activity.
@@ -879,7 +829,7 @@ func (h *ActivityHandler) ListActivity(c *gin.Context) {
 	filter.Limit = params.Limit
 	filter.Offset = params.Offset
 
-	filter.Type, filter.TypeAliases = h.activityTypeSpellings(c.Query("type"))
+	filter.Type, filter.TypeAliases = activityTypeSpellings(c.Query("type"))
 	filter.Tier = c.Query("tier")
 	filter.Level = c.Query("level")
 	filter.OperationID = c.Query("operation_id")
@@ -909,7 +859,7 @@ func (h *ActivityHandler) ListActivity(c *gin.Context) {
 			if tag == "" {
 				continue
 			}
-			tag, aliases := h.activityTagSpellings(tag)
+			tag, aliases := activityTagSpellings(tag)
 			if slices.Contains(filter.Tags, tag) {
 				continue // both spellings of one op asked for: one term
 			}
@@ -949,7 +899,7 @@ func (h *ActivityHandler) ListActivity(c *gin.Context) {
 			}
 			// Same resolution as ?tags=: hiding def:<id> hides the op's rows
 			// under every spelling it ran under.
-			tag, aliases := h.activityTagSpellings(tag)
+			tag, aliases := activityTagSpellings(tag)
 			if slices.Contains(filter.ExcludeTags, tag) {
 				continue // both spellings of one op asked for: one entry
 			}

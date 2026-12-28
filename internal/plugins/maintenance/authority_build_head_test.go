@@ -7,38 +7,26 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
 
-func (p *Plugin) authorityBuildDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:          authorityBuildOpID,
-		Preview:     sdk.PreviewSpec{Params: authorityBuildParams{}},
-		Liveness:    sdk.LivenessRunItems,
-		Plugin:      "maintenance",
-		DisplayName: "Authority lists: build",
-		Description: authorityBuildHelp,
-		// ResumeRequeue: a preview rebuild is idempotent and cheap. A live apply cut
-		// off part-way is refused on re-run by the plan digest (it hashes each key's
-		// prior value), so it fails cleanly and needs a fresh preview, never a double write.
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  authorityBuildOpID,
-		Cancellable:     true,
-		Timeout:         2 * time.Hour,
-		// No Schedule: manual trigger only in PR 1.
-		Capabilities: []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite, sdk.CapFilesRead},
-		Run:          p.runAuthorityBuild,
+func (p *Plugin) authorityBuildDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      authorityBuildOpID,
+		Preview: previewtest.PreviewSpec{Params: authorityBuildParams{}},
+		Timeout: 2 * time.Hour,
+		Run:     p.runAuthorityBuild,
 	}
 }
 
-func (p *Plugin) runAuthorityBuild(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runAuthorityBuild(ctx context.Context, raw json.RawMessage, reporter taskkit.Reporter) error {
 	var params authorityBuildParams
 	if err := decodeStrictParams(raw, &params); err != nil {
 		return fmt.Errorf("%s: invalid params: %w", authorityBuildOpID, err)

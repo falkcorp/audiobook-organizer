@@ -7,30 +7,20 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"time"
-
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
-func (p *Plugin) versionGroupPrimaryReportDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "maintenance.version-group-primary-report",
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "maintenance",
-		DisplayName:     "Version-group primary report",
-		Description:     versionGroupPrimaryReportHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.version-group-primary-report",
-		Cancellable:     true,
-		Timeout:         10 * time.Minute,
-		// No Schedule: manual trigger only.
-		Capabilities: []sdk.Capability{sdk.CapLibraryRead},
-		Run:          p.runVersionGroupPrimaryReport,
+func (p *Plugin) versionGroupPrimaryReportDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "maintenance.version-group-primary-report",
+		Timeout: 10 * time.Minute,
+		Run:     p.runVersionGroupPrimaryReport,
 	}
 }
 
-func (p *Plugin) runVersionGroupPrimaryReport(ctx context.Context, _ json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runVersionGroupPrimaryReport(ctx context.Context, _ json.RawMessage, reporter taskkit.Reporter) error {
 	store := p.deps.OpsStore()
 	if store == nil {
 		return fmt.Errorf("database not initialized")

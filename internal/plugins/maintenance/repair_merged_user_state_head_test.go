@@ -32,33 +32,25 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
-func (p *Plugin) repairMergedUserStateDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              merge.UserStateRepairOpID,
-		Preview:         sdk.PreviewSpec{Params: repairMergedUserStateParams{}},
-		Liveness:        sdk.LivenessNone,
-		ProgressTimeout: 30 * time.Minute,
-		Plugin:          "maintenance",
-		DisplayName:     "Repair user state stranded by merges",
-		Description:     repairMergedUserStateHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  merge.UserStateRepairOpID,
-		Cancellable:     true,
-		Timeout:         30 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runRepairMergedUserState,
+func (p *Plugin) repairMergedUserStateDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      merge.UserStateRepairOpID,
+		Preview: previewtest.PreviewSpec{Params: repairMergedUserStateParams{}},
+		Timeout: 30 * time.Minute,
+		Run:     p.runRepairMergedUserState,
 	}
 }
 
-func (p *Plugin) runRepairMergedUserState(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runRepairMergedUserState(ctx context.Context, rawParams json.RawMessage, reporter taskkit.Reporter) error {
 	var params repairMergedUserStateParams
 	if len(rawParams) > 0 {
 		if err := json.Unmarshal(rawParams, &params); err != nil {
@@ -68,7 +60,7 @@ func (p *Plugin) runRepairMergedUserState(ctx context.Context, rawParams json.Ra
 	return p.repairMergedUserState(ctx, params, reporter)
 }
 
-func (p *Plugin) repairMergedUserState(ctx context.Context, params repairMergedUserStateParams, reporter sdk.Reporter) error {
+func (p *Plugin) repairMergedUserState(ctx context.Context, params repairMergedUserStateParams, reporter taskkit.Reporter) error {
 	env := repairMergedUserStateEnv{t6g6Env: t6g6HeadEnv(reporter, params.Apply)}
 	// A nil store leaves the env's halves nil (a typed-nil adapter would hide it),
 	// so the core's "no store" check still fires.

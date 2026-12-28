@@ -16,7 +16,6 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // Tests for the review of PR #4195 (credits backfill). Fixtures: Batman
@@ -422,15 +421,6 @@ func TestCreditsBackfillReview_LimitCohortIsTheFirstEligibleIDsInBothModes(t *te
 		if len(f.state(id).Authors) != 0 {
 			t.Fatalf("apply wrote %s beyond the limit", id)
 		}
-	}
-}
-
-// S4: the op declares a books write, so the dispatcher's write-set gate keeps
-// it apart from other book-writing ops.
-func TestCreditsBackfillReview_DeclaresABooksWrite(t *testing.T) {
-	def := (&Plugin{}).creditsBackfillDef()
-	if !slices.Contains(def.Writes, sdk.ResBooks) {
-		t.Fatalf("Writes = %v, want books", def.Writes)
 	}
 }
 

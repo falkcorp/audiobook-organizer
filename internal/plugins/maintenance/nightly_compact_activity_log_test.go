@@ -133,9 +133,6 @@ func TestNightlyCompact_RunUsesInjectedClock(t *testing.T) {
 
 func TestNightlyCompactDef_Shape(t *testing.T) {
 	def := New(fakeDeps{}).nightlyCompactActivityLogDef()
-	if def.ConcurrencyKey != "maintenance.cleanup-activity-log" {
-		t.Errorf("ConcurrencyKey = %q; must share the cleanup key", def.ConcurrencyKey)
-	}
 	if def.Timeout != 6*time.Hour {
 		t.Errorf("Timeout = %s, want 6h", def.Timeout)
 	}

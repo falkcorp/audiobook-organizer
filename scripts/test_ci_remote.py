@@ -196,7 +196,6 @@ class ShardingTest(unittest.TestCase):
             "staticcheck",
             "errcheck-ratchet",
             "deadcode-ratchet",
-            "sdkguard",
             "bench-check",
             "pprof-check",
             "fmt-check",

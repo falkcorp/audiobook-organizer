@@ -43,7 +43,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
-	"github.com/falkcorp/audiobook-organizer/internal/opsmetrics"
 	"github.com/falkcorp/audiobook-organizer/internal/plugins/deluge"
 	"github.com/falkcorp/audiobook-organizer/internal/server"
 	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
@@ -417,6 +416,11 @@ func (m *booksModule) Register(r *module.Registrar) error {
 		// and dedup's on-import check over them.
 		r.Topics(topics.Specs()...)
 		r.Subscribe(dedupOnImport(m.srv.Load))
+		r.Subscribe(traceStuckRun(func() {
+			if s := m.srv.Load(); s != nil {
+				s.TraceWatchdogStop()
+			}
+		}))
 	}
 	if derivedIndexesOn() {
 		// Books' derived indexes (derived_flip.go), before the no-storage
@@ -432,16 +436,7 @@ func (m *booksModule) Register(r *module.Registrar) error {
 	// so the identity the server is built under (below) reads the handle from
 	// r.Deps() after this call, never from a copy taken before it.
 	r.AuthMethod(auth.MethodSpec{Method: absAuthMethod})
-	if tasksFlipOn() {
-		// Core's executor serves the audiobook_organizer_ops_* families under the
-		// <ns>.ops scope, so HEAD's recorder must not claim them: before the server
-		// below builds the registry that reads opsmetrics.Default. Late is a boot
-		// error, not a quiet half-owned set of families.
-		if err := opsmetrics.Retire(); err != nil {
-			return fmt.Errorf("books: retire HEAD's ops metrics for the tasks flip: %w", err)
-		}
-		registerTaskFlip(r, m)
-	}
+	registerTaskFlip(r, m)
 	// The memdb sort indexes and the counts-cache interval are read once, as
 	// the store opens. cmd's initConfig set them from the operator layers;
 	// the booted store's effective values (a stored one included) win here.
@@ -531,26 +526,22 @@ func (m *booksModule) Register(r *module.Registrar) error {
 	if err := server.ValidateABSConfig(config.Snapshot()); err != nil {
 		return fmt.Errorf("%w: %w", errABSMisconfigured, err)
 	}
-	// The registry's and the flight recorder's logger is the module logger: it
-	// reaches the journal, the log file and the per-op log store, but its
-	// records are not Process, so the registry's per-run info lines (enqueued,
-	// dispatched, started, finished) do not each become a system Activity row.
-	// The op's own rows come from the registry's activity mirror. Passing nil
-	// would capture slog.Default(), the process logger the Activity tap feeds.
+	// The flight recorder's logger is the module logger: it reaches the journal and
+	// the log file, but its records are not Process, so they do not become system
+	// Activity rows. Passing nil would capture slog.Default(), the process logger the
+	// Activity tap feeds.
 	deps := r.Deps()
 	srvOpts := []server.ServerOption{server.WithLogger(deps.Log), server.WithStartExtender(extendStart)}
-	if tasksFlipOn() {
-		// HEAD's launch routes and subscribers still call EnqueueOp: under the
-		// flip each one starts the native kind on core (tasks_on_core.go).
-		client := func() tasks.Client {
-			if wrap := m.wrapTasks.Load(); wrap != nil {
-				return (*wrap)(r.Deps().Tasks)
-			}
-			return r.Deps().Tasks
+	// The server's routes and subscribers start jobs through books' task client,
+	// read per call: the kernel binds it at P7.
+	client := func() tasks.Client {
+		if wrap := m.wrapTasks.Load(); wrap != nil {
+			return (*wrap)(r.Deps().Tasks)
 		}
-		srvOpts = append(srvOpts, server.WithTasksOnCore(startOnCore(client)), server.WithTaskClient(client),
-			server.WithTaskRows(func() server.TaskRows { return r.Deps().TaskRows }))
+		return r.Deps().Tasks
 	}
+	srvOpts = append(srvOpts, server.WithTaskClient(client),
+		server.WithTaskRows(func() server.TaskRows { return r.Deps().TaskRows }))
 	if m.cloudflareHTTP != nil {
 		srvOpts = append(srvOpts, server.WithCloudflareHTTPClient(m.cloudflareHTTP))
 	}
@@ -617,15 +608,13 @@ func (m *booksModule) Register(r *module.Registrar) error {
 	// Books' sections of core's diagnostics bundle: HEAD's whole export zip,
 	// narrowed per bundle to what its viewer may read (F8-04a).
 	r.Diagnostics(m.diagnosticsSections()...)
-	if tasksFlipOn() {
-		// The task definitions, over the server just built: the services their
-		// inputs read exist from NewServer on, and Register is still P6, so the
-		// kernel checks the kinds against Manifest.TaskLedger at P7. Books'
-		// AI batch apply tasks, over the server's sinks (ai_flip.go), ride the
-		// same call.
-		if err := registerTaskLists(r, srv, m.aiBatchTasks(srv)...); err != nil {
-			return err
-		}
+	// The task definitions, over the server just built: the services their
+	// inputs read exist from NewServer on, and Register is still P6, so the
+	// kernel checks the kinds against Manifest.TaskLedger at P7. Books'
+	// AI batch apply tasks, over the server's sinks (ai_flip.go), ride the
+	// same call.
+	if err := registerTaskLists(r, srv, m.aiBatchTasks(srv)...); err != nil {
+		return err
 	}
 	// The Activity Log's copy of core runs' log lines (05-events §5E.13): what
 	// HEAD's registry mirror wrote before the flip deleted it. Its drain runs
@@ -780,12 +769,12 @@ func (m *booksModule) hnswClaimHook(store *database.PebbleStore) module.Hook {
 }
 
 // taskLogMirror subscribes the Activity Log's mirror of core run log lines
-// (core.task.log-appended.v1) under the tasks flip, over srv's activity
-// service, or returns nil when there is no flip or no service. The kind of
+// (core.task.log-appended.v1) over srv's activity service, or returns nil when
+// there is no service. The kind of
 // each run comes from books' task client.
 func taskLogMirror(r *module.Registrar, srv *server.Server) *activity.TaskLogMirror {
 	svc := srv.ActivityService()
-	if !tasksFlipOn() || svc == nil {
+	if svc == nil {
 		return nil
 	}
 	kinds := func(ctx context.Context, run tasks.RunID) (tasks.Kind, error) {

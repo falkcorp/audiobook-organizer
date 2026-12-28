@@ -6,7 +6,6 @@ package dedup
 import (
 	"context"
 	"errors"
-	"slices"
 	"strings"
 	"testing"
 
@@ -124,21 +123,6 @@ func TestLLMReviewOp_FailsWhenEngineFails(t *testing.T) {
 	err = p.llmReviewDef().Run(context.Background(), nil, &runAllReporter{})
 	if err == nil || !strings.Contains(err.Error(), "LLM review:") || !strings.Contains(err.Error(), "embedStore") {
 		t.Fatalf("err = %v, want a wrapped \"LLM review: ... embedStore\" error", err)
-	}
-}
-
-// Both retired IDs resolve to this def, and it keeps the cancel contract the
-// scheduler copy had. Mutation check: drop either FormerIDs entry or the
-// Cancellable line.
-func TestLLMReviewDef_KeepsAliasesAndCancel(t *testing.T) {
-	def := (&Plugin{}).llmReviewDef()
-	for _, old := range []string{"maintenance.dedup-llm-review", "scheduler.dedup-llm-review"} {
-		if !slices.Contains(def.FormerIDs, old) {
-			t.Errorf("FormerIDs %v is missing %q", def.FormerIDs, old)
-		}
-	}
-	if !def.Cancellable {
-		t.Error("dedup.llm-review must stay cancellable, as the retired scheduler def was")
 	}
 }
 

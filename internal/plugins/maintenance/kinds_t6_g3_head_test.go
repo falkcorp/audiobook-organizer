@@ -7,17 +7,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"log/slog"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	pathutil "github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"github.com/falkcorp/audiobook-organizer/internal/sweep"
 	"github.com/falkcorp/audiobook-organizer/internal/transcode"
 	"github.com/falkcorp/audiobook-organizer/internal/versions"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // headT6g3Writer is t6g3Writer over HEAD's dependencies: each method calls what
@@ -323,7 +323,7 @@ func (s headT6g3Store) rawKV() (combineJournalKV, error) {
 
 // t6g3HeadItems is HEAD's loop: taskkit.RunItems over the indexes with the
 // def's own worker count (workers 0 or 1 is sequential, as there).
-func t6g3HeadItems(ctx context.Context, reporter sdk.Reporter, workers int) t6g3ItemsFunc {
+func t6g3HeadItems(ctx context.Context, reporter taskkit.Reporter, workers int) t6g3ItemsFunc {
 	return func(n int, o t6g3ItemsOpts, fn func(ctx context.Context, i int) error) error {
 		idx := make([]int, n)
 		for i := range idx {
@@ -333,9 +333,9 @@ func t6g3HeadItems(ctx context.Context, reporter sdk.Reporter, workers int) t6g3
 		if lbl == nil {
 			lbl = o.PureLabel
 		}
-		opts := opsregistry.RunItemsOptions{Concurrency: workers, PerItemTimeout: o.ItemTimeout, Label: lbl}
+		opts := taskkit.ItemsOptions{Concurrency: workers, PerItemTimeout: o.ItemTimeout, Label: lbl}
 		if o.Collect {
-			opts.ErrMode = opsregistry.ErrModeCollect
+			opts.ErrMode = taskkit.ErrModeCollect
 		}
 		return headops.RunItems(ctx, reporter, idx, func(ctx context.Context, i int) error { return fn(ctx, i) }, opts)
 	}
@@ -343,7 +343,7 @@ func t6g3HeadItems(ctx context.Context, reporter sdk.Reporter, workers int) t6g3
 
 // t6g3HeadBase fills the base the way HEAD's shells do: from the reporter and
 // the plugin's dependencies.
-func (p *Plugin) t6g3HeadBase(ctx context.Context, reporter sdk.Reporter, live bool) t6g3Base {
+func (p *Plugin) t6g3HeadBase(ctx context.Context, reporter taskkit.Reporter, live bool) t6g3Base {
 	store := p.deps.OpsStore()
 	return t6g3Base{
 		Live:     live,

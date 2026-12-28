@@ -84,7 +84,7 @@ func (a coreActiveOps) ListActiveOperationsV2() ([]database.OperationV2Row, erro
 func (s *Server) activeOpsLister(defIDs ...string) interface {
 	ListActiveOperationsV2() ([]database.OperationV2Row, error)
 } {
-	if s.tasksOnCore != nil && s.taskRows != nil {
+	if s.taskRows != nil {
 		return newCoreActiveOps(s.taskRows, defIDs...)
 	}
 	if st := s.storeForWiring(); st != nil {

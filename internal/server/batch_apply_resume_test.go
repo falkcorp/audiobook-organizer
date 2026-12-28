@@ -7,20 +7,19 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"log/slog"
 	"slices"
 	"sync"
 	"testing"
-
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // ckptRecorder captures what the op checkpoints. Only the three methods
 // RunItems actually calls are implemented; the embedded interface supplies the
 // rest and panics loudly if this test ever starts depending on one of them.
 type ckptRecorder struct {
-	opsregistry.Reporter
+	taskkit.Reporter
 	mu     sync.Mutex
 	states []batchApplyOpParams
 }
@@ -101,9 +100,9 @@ func TestBatchApplyCheckpoint_OutOfOrderCompletionKeepsTheGap(t *testing.T) {
 			}
 			return nil
 		},
-		opsregistry.RunItemsOptions{
+		taskkit.ItemsOptions{
 			Concurrency:     4,
-			ErrMode:         opsregistry.ErrModeCollect,
+			ErrMode:         taskkit.ErrModeCollect,
 			CheckpointEvery: 1,
 			CheckpointStateFn: func(_ context.Context, watermark int) error {
 				st := batchApplyCheckpointState(ids, true, len(ids), watermark, nil, nil, "", nil)
@@ -217,9 +216,9 @@ func TestBatchApplyCheckpoint_FailedBookStillLeavesTheSet(t *testing.T) {
 				}
 				return nil
 			},
-			opsregistry.RunItemsOptions{
+			taskkit.ItemsOptions{
 				Concurrency:     1,
-				ErrMode:         opsregistry.ErrModeCollect,
+				ErrMode:         taskkit.ErrModeCollect,
 				CheckpointEvery: 1,
 				CheckpointStateFn: func(_ context.Context, watermark int) error {
 					return rec.Checkpoint(batchApplyCheckpointState(ids, true, len(ids), watermark, nil, nil, "", nil))

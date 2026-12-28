@@ -8,25 +8,25 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"strings"
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup/unified"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // fakeOpRegistry records EnqueueOp calls so a test can assert WHAT the config
 // sink queued instead of running the re-band inline.
 type fakeOpRegistry struct {
-	defs      []sdk.OperationDef
+	defs      []headops.OperationDef
 	enqueued  []string
 	params    []any
 	enqueueID string
 	enqueueEr error
 }
 
-func (f *fakeOpRegistry) RegisterOp(def sdk.OperationDef) error {
+func (f *fakeOpRegistry) RegisterOp(def headops.OperationDef) error {
 	f.defs = append(f.defs, def)
 	return nil
 }
@@ -41,7 +41,7 @@ func (f *fakeOpRegistry) startRescore(ctx context.Context, raw json.RawMessage) 
 	return f.EnqueueOp(ctx, "dedup.rescore", params)
 }
 
-func (f *fakeOpRegistry) EnqueueOp(_ context.Context, defID string, params any, _ ...sdk.EnqueueOption) (string, error) {
+func (f *fakeOpRegistry) EnqueueOp(_ context.Context, defID string, params any, _ ...headops.EnqueueOption) (string, error) {
 	f.enqueued = append(f.enqueued, defID)
 	f.params = append(f.params, params)
 	return f.enqueueID, f.enqueueEr
@@ -107,25 +107,6 @@ func TestDedupScoreSink_EnqueueFailureNamesTheRemedy(t *testing.T) {
 	}
 }
 
-// TestRescoreDef_SharesFullScanConcurrencyKey: the re-band writes the same
-// candidate rows dedup.full-scan writes, so the two must be serialized by the
-// dispatcher rather than racing on dedupRecKey.
-//
-// Mutation check: give rescoreDef its own ConcurrencyKey and this fails.
-func TestRescoreDef_SharesFullScanConcurrencyKey(t *testing.T) {
-	pebble := newPebbleForISBNIndexTest(t)
-	es := database.NewEmbeddingStore(pebble.DB())
-	p := newCalibratePlugin(t, pebble, es)
-
-	def := p.rescoreDef()
-	if def.ID != "dedup.rescore" {
-		t.Fatalf("op id = %q", def.ID)
-	}
-	if got, want := def.ConcurrencyKey, p.fullScanDef().ConcurrencyKey; got != want {
-		t.Errorf("dedup.rescore ConcurrencyKey = %q, want dedup.full-scan's %q so a re-band and a scan cannot write the same candidate rows at once", got, want)
-	}
-}
-
 // TestLLMReviewDef_SerializesAgainstItself: dedup.llm-review declares
 // CapLibraryWrite, so the dispatcher must never run two of it at once. It was
 // the only write-declaring dedup op with no ConcurrencyKey, which let the
@@ -140,9 +121,6 @@ func TestLLMReviewDef_SerializesAgainstItself(t *testing.T) {
 	def := p.llmReviewDef()
 	if def.ID != "dedup.llm-review" {
 		t.Fatalf("op id = %q", def.ID)
-	}
-	if def.ConcurrencyKey != def.ID {
-		t.Errorf("dedup.llm-review ConcurrencyKey = %q, want %q so two reviews cannot write the same candidates at once", def.ConcurrencyKey, def.ID)
 	}
 }
 

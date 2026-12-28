@@ -30,7 +30,6 @@ internal/foo/a.go:20:14: unreachable func: T.Method
 internal/foo/a_test.go:5:6: unreachable func: HelperInTest
 internal/foo/b.go:5:6: unreachable func: ResetForTest
 internal/foo/c.go:5:6: unreachable func: SetXForTesting
-pkg/sdk/s.go:5:6: unreachable func: Exported
 internal/testutil/t.go:5:6: unreachable func: Make
 internal/books/store/storetest/t.go:5:6: unreachable func: Make
 internal/versionprimary/vptest/t.go:5:6: unreachable func: Make
@@ -66,7 +65,7 @@ class TestDirAllowListTest(unittest.TestCase):
     def test_every_existing_test_helper_dir_is_listed(self):
         root = Path(__file__).resolve().parent.parent
         found = set()
-        for base in ("internal", "pkg", "cmd", "tools"):
+        for base in ("internal", "cmd", "tools"):
             for dirpath, dirnames, _ in os.walk(root / base):
                 for d in dirnames:
                     if d.endswith("test") and any(

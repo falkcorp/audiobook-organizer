@@ -12,39 +12,6 @@ import (
 )
 
 var (
-	operationStarted = prometheus.NewCounterVec(prometheus.CounterOpts{
-		Namespace: "audiobook_organizer",
-		Name:      "operations_started_total",
-		Help:      "Total number of operations started by type",
-	}, []string{"type"})
-	operationCompleted = prometheus.NewCounterVec(prometheus.CounterOpts{
-		Namespace: "audiobook_organizer",
-		Name:      "operations_completed_total",
-		Help:      "Total number of operations successfully completed by type",
-	}, []string{"type"})
-	operationFailed = prometheus.NewCounterVec(prometheus.CounterOpts{
-		Namespace: "audiobook_organizer",
-		Name:      "operations_failed_total",
-		Help:      "Total number of operations failed by type",
-	}, []string{"type"})
-	operationCanceled = prometheus.NewCounterVec(prometheus.CounterOpts{
-		Namespace: "audiobook_organizer",
-		Name:      "operations_canceled_total",
-		Help:      "Total number of operations canceled by type",
-	}, []string{"type"})
-	// operationDuration is one observation per finished run attempt, labelled by
-	// the op's def_id (library.scan, repairs.apply, maintenance.*, ...). The
-	// buckets span 0.1s..24h: ops here run anywhere from a sub-second config
-	// poke to a multi-hour dedup.full-scan, and the former 50ms..3.4s ladder
-	// (never observed -- the helpers below were defined but not called until
-	// 2026-10-03) would have put every real op in +Inf.
-	operationDuration = prometheus.NewHistogramVec(prometheus.HistogramOpts{
-		Namespace: "audiobook_organizer",
-		Name:      "operation_duration_seconds",
-		Help:      "Histogram of operation run-attempt durations in seconds by op def_id (type)",
-		Buckets:   []float64{0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300, 600, 1800, 3600, 7200, 14400, 43200, 86400},
-	}, []string{"type"})
-
 	booksGauge = prometheus.NewGauge(prometheus.GaugeOpts{
 		Namespace: "audiobook_organizer",
 		Name:      "books_total",
@@ -84,18 +51,6 @@ var (
 		Name:      "sort_by_requested_total",
 		Help:      "Library list requests by requested sort_by field (known field, \"default\" when omitted, \"other\" when unrecognised)",
 	}, []string{"field"})
-	// operationDeprecatedDefIDTotal counts every time a former (renamed) op ID
-	// arrived at the operations registry and was resolved to its canonical
-	// def (registry/aliases.go). It is the removal signal for an alias: zero
-	// increments for an alias over a long enough window means nothing still
-	// sends or stores that spelling. Both labels are BOUNDED: "alias" is only
-	// ever a key of the registry's alias table (never a raw request string),
-	// and "entry" is a fixed enum naming where the ID came in.
-	operationDeprecatedDefIDTotal = prometheus.NewCounterVec(prometheus.CounterOpts{
-		Namespace: "audiobook_organizer",
-		Name:      "operation_deprecated_def_id_total",
-		Help:      "Former (renamed) operation def IDs resolved to their canonical def, by alias and by entry point (enqueue, stored_row, retry, subprocess, timeline_filter)",
-	}, []string{"alias", "entry"})
 	// searchCachePatchCapRebuildsTotal counts search-result cache lookups that
 	// skipped the incremental patch and rebuilt because more books changed
 	// since the entry was built than searchcache's MaxPatchChanged cap
@@ -231,32 +186,6 @@ var (
 		Help:      "Total times generateTargetPath produced a path already claimed by a DIFFERENT book within the same organize run (detection-only; the fix is deferred — see docs/plans/DECISIONS-PENDING.md row 11)",
 	})
 
-	// opItemsProcessed/opItemsTotal export per-operation *progress* while an op
-	// is still running (OPS-5 op-stall detection). Unlike the started/completed/
-	// failed/canceled counters above (count of ops by type, only incremented at
-	// lifecycle edges), these gauges reflect the in-flight ProgressReporter.
-	// UpdateProgress(current, total, ...) state so a wedged-but-still-"running"
-	// op (e.g. the 2026-07-05 dedup.full-scan 3hr hang, or the 9hr Pebble
-	// write-stall freeze — both only noticed by a human watching the UI) can be
-	// alerted on via rate(op_items_processed) == 0 for a sustained window.
-	//
-	// Labeled by {op_id, op_type} rather than just {op_type} because the alert
-	// needs to identify the *specific* wedged run, not just its type. This is
-	// bounded cardinality in practice: only currently in-flight ops have a
-	// series at all — ClearOpProgress deletes both series the instant an op
-	// reaches a terminal state (see registry.publishOpTerminal), so historical
-	// op_ids never accumulate.
-	opItemsProcessed = prometheus.NewGaugeVec(prometheus.GaugeOpts{
-		Namespace: "audiobook_organizer",
-		Name:      "op_items_processed",
-		Help:      "Current items-processed count for an in-flight operation, by op_id and op_type. Deleted once the op reaches a terminal state.",
-	}, []string{"op_id", "op_type"})
-	opItemsTotal = prometheus.NewGaugeVec(prometheus.GaugeOpts{
-		Namespace: "audiobook_organizer",
-		Name:      "op_items_total",
-		Help:      "Total items expected for an in-flight operation (0 if not yet known), by op_id and op_type. Deleted once the op reaches a terminal state.",
-	}, []string{"op_id", "op_type"})
-
 	// absListeningStatsReadFailures counts listening-stats read failures in the ABS
 	// handler. The read gracefully reports 0 total time instead of 5xx, so this counter
 	// makes the silent failure observable (ABS-N6). No labels: this counts one specific
@@ -282,13 +211,11 @@ func Register(reg prometheus.Registerer) error {
 		return errors.New("metrics: Register needs a registry")
 	}
 	collectors := []prometheus.Collector{
-		operationStarted, operationCompleted, operationFailed, operationCanceled, operationDuration,
 		booksGauge, searchIndexDocsGauge, opChangeByBookIndexTrustedGauge, opsV2TimelineIndexTrustedGauge, searchCachePatchCapRebuildsTotal, searchCacheRebuildsTotal, foldersGauge, memoryAllocGauge, goroutinesGauge, mergeUserStatePendingGauge,
 		catalogHarvestAuthorsGauge, catalogEntriesStaleGauge,
-		opActivityMirrorDroppedTotal, sortByRequestedTotal, operationDeprecatedDefIDTotal,
+		opActivityMirrorDroppedTotal, sortByRequestedTotal,
 		cacheHits, cacheMisses, cacheSets, cacheInvalidations, cacheEvictions, cacheSize, cacheGetDuration,
 		organizeTargetPathCollision,
-		opItemsProcessed, opItemsTotal,
 		absListeningStatsReadFailures,
 		pebbleCollectorInstance,
 	}
@@ -316,22 +243,6 @@ func Register(reg prometheus.Registerer) error {
 // row 11). It does not influence which books organize or how.
 func RecordOrganizeTargetPathCollision() {
 	organizeTargetPathCollision.Inc()
-}
-
-// IncOperationDeprecatedDefID counts one resolution of a former op ID to its
-// canonical def. alias must be a key of the registry's alias table and entry
-// one of its fixed entry names; see operationDeprecatedDefIDTotal.
-func IncOperationDeprecatedDefID(alias, entry string) {
-	operationDeprecatedDefIDTotal.WithLabelValues(alias, entry).Inc()
-}
-
-// Operation lifecycle helpers
-func IncOperationStarted(opType string)   { operationStarted.WithLabelValues(opType).Inc() }
-func IncOperationCompleted(opType string) { operationCompleted.WithLabelValues(opType).Inc() }
-func IncOperationFailed(opType string)    { operationFailed.WithLabelValues(opType).Inc() }
-func IncOperationCanceled(opType string)  { operationCanceled.WithLabelValues(opType).Inc() }
-func ObserveOperationDuration(opType string, d time.Duration) {
-	operationDuration.WithLabelValues(opType).Observe(d.Seconds())
 }
 
 // Gauges
@@ -394,26 +305,6 @@ func SetCatalogEntriesStale(n int) { catalogEntriesStaleGauge.Set(float64(n)) }
 func SetFolders(n int)        { foldersGauge.Set(float64(n)) }
 func SetMemoryAlloc(b uint64) { memoryAllocGauge.Set(float64(b)) }
 func SetGoroutines(n int)     { goroutinesGauge.Set(float64(n)) }
-
-// SetOpProgress records the current/total items-processed progress for an
-// in-flight operation (OPS-5 op-stall detection). Call on every
-// ProgressReporter.UpdateProgress. opType should be the op's def_id (stable
-// type identifier), not a free-form message, to keep cardinality bounded.
-func SetOpProgress(opID, opType string, current, total int) {
-	opItemsProcessed.WithLabelValues(opID, opType).Set(float64(current))
-	opItemsTotal.WithLabelValues(opID, opType).Set(float64(total))
-}
-
-// ClearOpProgress deletes the per-op progress gauge series for opID/opType.
-// Call exactly once when an operation reaches a terminal state (completed,
-// failed, canceled, or interrupted) — without this, op_items_processed and
-// op_items_total would accumulate one label-series per historical op_id
-// forever (unbounded cardinality growth). Safe to call even if no series was
-// ever set for this opID (no-op).
-func ClearOpProgress(opID, opType string) {
-	opItemsProcessed.DeleteLabelValues(opID, opType)
-	opItemsTotal.DeleteLabelValues(opID, opType)
-}
 
 // Cache helpers
 func RecordCacheHit(cache string)          { cacheHits.WithLabelValues(cache).Inc() }

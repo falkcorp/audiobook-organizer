@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"io"
 	"log/slog"
 	"os"
@@ -26,7 +27,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/fingerprint"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/tooltest"
 	"github.com/falkcorp/audiobook-organizer/internal/tools"
 )
@@ -52,7 +53,7 @@ func (r *wbReporter) Logger() *slog.Logger                       { return slog.N
 func (r *wbReporter) IsCanceled() bool                           { return false }
 func (r *wbReporter) Trigger(context.Context, string, any) error { return nil }
 func (r *wbReporter) SetCurrentItem(string)                      {}
-func (r *wbReporter) RunPhase(ctx context.Context, _ string, fn func(context.Context, registry.Reporter) error) error {
+func (r *wbReporter) RunPhase(ctx context.Context, _ string, fn func(context.Context, taskkit.Reporter) error) error {
 	return fn(ctx, r)
 }
 func (r *wbReporter) Checkpoint(state any) error {
@@ -258,15 +259,11 @@ func TestWindowWorkers_ExplicitAndClamped(t *testing.T) {
 func TestWindowBackfill_DefUsesFingerprintKey(t *testing.T) {
 	def := (&headPlugin{}).windowBackfillDef()
 	require.Equal(t, "acoustid.window-backfill", def.ID)
-	require.Equal(t, "acoustid.fingerprint", def.ConcurrencyKey)
-	require.NotEqual(t, "library.scan", def.ConcurrencyKey)
 	require.NotNil(t, def.Run)
-	require.NoError(t, registry.ValidateOpDef(def))
 
 	// Register publishes it, and no two of the plugin's defs share an ID.
 	seen := map[string]bool{}
 	for _, d := range (&headPlugin{}).OperationDefs() {
-		require.NoError(t, registry.ValidateOpDef(d), d.ID)
 		require.False(t, seen[d.ID], "duplicate def %s", d.ID)
 		seen[d.ID] = true
 	}

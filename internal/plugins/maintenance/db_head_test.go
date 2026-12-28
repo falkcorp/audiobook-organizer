@@ -5,63 +5,23 @@ package maintenance
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
-
 	"github.com/falkcorp/mediacore/storage"
 )
-
-// dbOptimizeDef is the only registration of the database compaction.
-// scheduler.db-optimize ran the same compaction under its own ID and
-// ConcurrencyKey until 2026-10-10, so the two could compact the same stores at
-// once; it resolves here as a FormerID, and the db_optimize scheduler task
-// enqueues this def. Permissions and the 2h Timeout are the stricter gate and
-// longer budget the merged def carried (a full main-store compaction measured
-// 28m31s on production).
-func (p *Plugin) dbOptimizeDef() sdk.OperationDef {
-	sched := "0 2 * * 0" // 02:00 every Sunday
-	return sdk.OperationDef{
-		ID:              "maintenance.db-optimize",
-		FormerIDs:       []string{"scheduler.db-optimize"},
-		Permissions:     []auth.Permission{auth.PermSettingsManage},
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "maintenance",
-		DisplayName:     "Optimize database",
-		Description:     "Runs VACUUM/ANALYZE/WAL-checkpoint on all database stores.",
-		ResumePolicy:    sdk.ResumeDrop,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.db-optimize",
-		Cancellable:     false,
-		Timeout:         2 * time.Hour,
-		Schedule:        &sched,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runDBOptimize,
-	}
-}
-
-func (p *Plugin) runDBOptimize(ctx context.Context, _ json.RawMessage, reporter sdk.Reporter) error {
-	store := p.deps.OpsStore()
-	if store == nil {
-		return fmt.Errorf("database not initialized")
-	}
-	runDBOptimizeSteps(ctx, store, p.deps, reporter, storage.DefaultInterval)
-	return nil
-}
 
 // runDBOptimizeSteps compacts the main, AI-scan and OpenLibrary stores, each
 // through storage.RunStep so the op log shows what Pebble is doing
 // every interval and a before/after line when each store finishes. Before
 // 2026-10-02 the only lines were "Compacting main database..." and, ~28
 // minutes later, "Main database optimized in ...".
-func runDBOptimizeSteps(ctx context.Context, store compactableStore, aux StoreOptimizer, reporter sdk.Reporter, interval time.Duration) {
+func runDBOptimizeSteps(ctx context.Context, store compactableStore, aux StoreOptimizer, reporter taskkit.Reporter, interval time.Duration) {
 	storesOptimized := 0
 	const storesTotal = 3
 	startTotal := time.Now()
@@ -131,7 +91,7 @@ type compactableStore interface {
 	CompactionStats() database.CompactionStats
 }
 
-func optimizeMainWithHeartbeat(ctx context.Context, store compactableStore, reporter sdk.Reporter, storesTotal int, interval time.Duration) error {
+func optimizeMainWithHeartbeat(ctx context.Context, store compactableStore, reporter taskkit.Reporter, storesTotal int, interval time.Duration) error {
 	res := storage.RunStep(ctx, reporter, storage.Step{
 		Label:    fmt.Sprintf("Compacting main database (1/%d)", storesTotal),
 		Run:      store.Optimize,

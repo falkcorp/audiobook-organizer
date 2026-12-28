@@ -7,48 +7,29 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"time"
-
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // RegisterAuthorMergeOp registers the "entities.author-merge" v2 OperationDef.
-func (s *Server) RegisterAuthorMergeOp(reg *opsregistry.Registry) error {
+func (s *Server) RegisterAuthorMergeOp(reg *headops.Registry) error {
 	return reg.RegisterOp(s.authorMergeDef())
 }
 
 // RegisterResolveProductionAuthorOp registers the
 // "entities.resolve-production-author" v2 OperationDef.
-func (s *Server) RegisterResolveProductionAuthorOp(reg *opsregistry.Registry) error {
+func (s *Server) RegisterResolveProductionAuthorOp(reg *headops.Registry) error {
 	return reg.RegisterOp(s.resolveProductionAuthorDef())
 }
 
 // authorMergeDef is HEAD's definition; its rationale is on authorMergeNative.
-func (s *Server) authorMergeDef() opsregistry.OperationDef {
-	return opsregistry.OperationDef{
-		ID:              authorMergeOpID,
-		Liveness:        opsregistry.LivenessManual,
-		Plugin:          "entities",
-		DisplayName:     "Author Merge",
-		Description:     "Merge one or more author records into a single canonical author, relinking all associated books.",
-		DefaultPriority: opsregistry.PriorityNormal,
-		Cancellable:     true,
-		// Interactive: a person triggered this merge and is waiting on it, so it does
-		// not wait out the post-restart startup warmup (see NoWarmupWait).
-		NoWarmupWait: true,
-		Timeout:      2 * time.Hour,
-		// ResumeRequeue (was ResumeDrop, RESUME AUDIT 2026-09-11 (b); re-audited
-		// 2026-12-07): a re-run from zero cannot double-merge. mergeAuthorsInto reads
-		// the tombstone and skips, with no writes, an id already merged into keep; a
-		// partly merged author lists only its remaining books, so no ledger row repeats.
-		ResumePolicy:   opsregistry.ResumeRequeue,
-		ConcurrencyKey: authorMergeOpID,
-		Permissions:    []auth.Permission{auth.PermLibraryEditMetadata},
-		Capabilities:   []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite},
-		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
+func (s *Server) authorMergeDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      authorMergeOpID,
+		Timeout: 2 * time.Hour,
+		Run: func(ctx context.Context, rawParams json.RawMessage, reporter taskkit.Reporter) error {
 			var p authorMergeOpParams
 			if len(rawParams) > 0 {
 				if err := json.Unmarshal(rawParams, &p); err != nil {
@@ -90,26 +71,11 @@ func (s *Server) holdAuthorMergeStandDown(ctx context.Context, opID, reason stri
 }
 
 // resolveProductionAuthorDef is HEAD's definition; its rationale is on resolveProductionAuthorNative.
-func (s *Server) resolveProductionAuthorDef() opsregistry.OperationDef {
-	return opsregistry.OperationDef{
-		ID:              resolveProductionAuthorOpID,
-		Liveness:        opsregistry.LivenessManual,
-		Plugin:          "entities",
-		DisplayName:     "Resolve Production Author",
-		Description:     "Attempt to discover real authors for books attributed to a production company via metadata lookups and AI cover analysis.",
-		DefaultPriority: opsregistry.PriorityNormal,
-		Cancellable:     true,
-		Timeout:         2 * time.Hour,
-		// ResumeRequeue (was ResumeDrop, RESUME AUDIT 2026-09-11 (b)): the work list
-		// is derived at run time (every book still attributed to the production
-		// company), so a re-run after a restart skips the books an earlier attempt
-		// resolved. The cost is one more metadata lookup and paid AI cover call per
-		// book that failed, bounded to one extra attempt per restart.
-		ResumePolicy:   opsregistry.ResumeRequeue,
-		ConcurrencyKey: resolveProductionAuthorOpID,
-		Permissions:    []auth.Permission{auth.PermLibraryEditMetadata},
-		Capabilities:   []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite, opsregistry.CapNetworkGeneric},
-		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
+func (s *Server) resolveProductionAuthorDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      resolveProductionAuthorOpID,
+		Timeout: 2 * time.Hour,
+		Run: func(ctx context.Context, rawParams json.RawMessage, reporter taskkit.Reporter) error {
 			var p resolveProductionAuthorOpParams
 			if len(rawParams) > 0 {
 				if err := json.Unmarshal(rawParams, &p); err != nil {

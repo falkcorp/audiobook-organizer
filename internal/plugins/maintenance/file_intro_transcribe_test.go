@@ -18,7 +18,6 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // ---- selection (pure) -------------------------------------------------------
@@ -1100,27 +1099,6 @@ func TestFileIntroClear_DonorCopyDoesNotLetItsClearUndoTheDonorsBookFill(t *test
 }
 
 // ---- definition ---------------------------------------------------------------
-
-func TestFileIntroDef_Shape(t *testing.T) {
-	def := New(fakeDeps{}).fileIntroTranscribeDef()
-	if def.ID != "maintenance.transcribe-file-intros" || !def.Cancellable {
-		t.Fatalf("def: %+v", def)
-	}
-	// A multi-day op must not hold the dispatcher's write-set gate (it would keep
-	// acoustid.backfill queued for the whole run); it still has to be a writer.
-	if len(def.Writes) != 0 {
-		t.Fatalf("op declares Writes %v; see the comment on the def", def.Writes)
-	}
-	var writes bool
-	for _, c := range def.Capabilities {
-		if c == sdk.CapLibraryWrite {
-			writes = true
-		}
-	}
-	if !writes {
-		t.Fatal("op must declare library.write so v3 treats it as a writer")
-	}
-}
 
 // ---- review-round behaviour ---------------------------------------------------
 

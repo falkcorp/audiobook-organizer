@@ -6,10 +6,10 @@ package acoustid
 import (
 	"context"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"testing"
 
 	"github.com/falkcorp/audiobook-organizer/internal/serverdecode"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // With ALLOW_SERVER_DECODE unset the rescan must refuse before it reads the
@@ -18,7 +18,7 @@ import (
 func TestFingerprintRescan_RefusesWithoutServerDecode(t *testing.T) {
 	t.Setenv(serverdecode.EnvVar, "")
 	p := &headPlugin{}
-	var rep sdk.Reporter
+	var rep taskkit.Reporter
 	err := p.runFingerprintRescan(context.Background(), nil, rep)
 	if !errors.Is(err, serverdecode.ErrRefused) {
 		t.Fatalf("err = %v, want ErrRefused", err)

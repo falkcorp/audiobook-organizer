@@ -6,9 +6,9 @@ package maintenance
 import (
 	"context"
 	"encoding/json"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"time"
-
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // recompactActivityDigestsDef is the admin "recompact digests" action.
@@ -33,25 +33,15 @@ import (
 //
 // CONCURRENCY. Shares cleanup-activity-log's key so it never rewrites a digest
 // that compaction is building at the same moment.
-func (p *Plugin) recompactActivityDigestsDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              RecompactActivityDigestsDefID,
-		Liveness:        sdk.LivenessNone,
-		ProgressTimeout: 60 * time.Minute,
-		Plugin:          "maintenance",
-		DisplayName:     "Recompact activity digests",
-		Description:     recompactActivityDigestsHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.cleanup-activity-log",
-		Cancellable:     true,
-		Timeout:         60 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runRecompactActivityDigests,
+func (p *Plugin) recompactActivityDigestsDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      RecompactActivityDigestsDefID,
+		Timeout: 60 * time.Minute,
+		Run:     p.runRecompactActivityDigests,
 	}
 }
 
-func (p *Plugin) runRecompactActivityDigests(ctx context.Context, _ json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runRecompactActivityDigests(ctx context.Context, _ json.RawMessage, reporter taskkit.Reporter) error {
 	env := recompactActivityDigestsEnv{
 		t6g6Env: t6g6HeadEnv(reporter, true),
 		Writer:  t6g6HeadWriter{deps: p.deps},

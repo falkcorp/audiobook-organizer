@@ -15,12 +15,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// A fatal server step (opRegistrationGate) still aborts Start, runs through
+// A fatal server step (services.Start) still aborts Start, runs through
 // the table books supplied, and records no /health token.
 func TestStart_FatalStepUsesSuppliedRunnerAndRecordsNoToken(t *testing.T) {
 	steps, err := standaloneStartup()
 	require.NoError(t, err)
-	s := &Server{opRegistrationErrs: []error{errors.New("registry: RegisterOp(x): boom")}}
+	s := serverWhoseServicesFail()
 
 	err = s.Start(ServerConfig{StartupSteps: steps})
 	require.Error(t, err, "a fatal step must stop Start")
@@ -82,4 +82,11 @@ func TestHealth_ReportsDegradedStartupStepsThroughWiring(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Contains(t, get(), TokenSearchIndex)
+}
+
+// serverWhoseServicesFail is a server whose first fatal start step fails.
+func serverWhoseServicesFail() *Server {
+	return &Server{services: &serviceLifecycle{steps: []serviceStep{{
+		name: "arkham", start: func(context.Context) error { return errors.New("boom") },
+	}}}}
 }

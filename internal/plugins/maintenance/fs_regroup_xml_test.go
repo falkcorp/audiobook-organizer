@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"os"
 	"path/filepath"
 	"slices"
@@ -28,7 +29,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/operations/runcap"
 	"github.com/falkcorp/audiobook-organizer/internal/regroup"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
+
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -1108,26 +1109,6 @@ func TestFsRegroupApply_MemberRowsChangedAfterPlanSkipsGroup(t *testing.T) {
 	fsRequireUntouched(t, s, ids, before, "op-gained")
 }
 
-// F5: fs-regroup-xml and every op that repoints or rewrites book_file rows
-// declare overlapping write-sets, so the dispatcher never runs them together
-// (a repoint between fs-regroup-xml's path lookup and its row create would
-// put two rows on one file).
-func TestFsRegroupXML_WriteSetExcludesBookFileWriters(t *testing.T) {
-	p := &Plugin{}
-	fs := p.fsRegroupXMLDef()
-	if !slices.Contains(fs.Writes, sdk.ResBookFiles) || !slices.Contains(fs.Writes, sdk.ResBooks) {
-		t.Fatalf("fs-regroup-xml Writes = %v, want books and book_files", fs.Writes)
-	}
-	for _, def := range []sdk.OperationDef{
-		p.missingFileRepointDef(), p.recoverMissingFilesDef(), p.mergeSamePathDupesDef(), p.dedupeBookFileRowsDef(),
-		p.repointMissingToFolderAudioDef(),
-	} {
-		if !slices.Contains(def.Writes, sdk.ResBookFiles) {
-			t.Errorf("%s declares Writes %v, want book_files so it cannot run beside fs-regroup-xml", def.ID, def.Writes)
-		}
-	}
-}
-
 // F6: a member row outside a "<prefix> - N" chapter folder cannot be numbered
 // and could collide with a chapter's track. GroupShatteredBooks only admits
 // single-file chapter books and the planner requires a member's one row to be
@@ -1723,7 +1704,7 @@ func (f fsStoreFollower) FollowRetiredShell(opID, shellID, survivorID string, sl
 // the group loop is taskkit.RunItems over the same reporter the apply reports
 // to. It is the one place the tests name that pairing.
 func fsApplyPlan(ctx context.Context, store fsRepairStore, scan ScanController, queue OpQueueReader,
-	plan *fsRepairPlan, params fsRegroupParams, reporter sdk.Reporter,
+	plan *fsRepairPlan, params fsRegroupParams, reporter taskkit.Reporter,
 ) (fsRepairResult, error) {
 	return t6g4ApplyFSRepairPlan(ctx, store, fsStoreFollower{src: store}, scan, queue, t6g4RunEachHEAD(reporter), plan, params, reporter)
 }

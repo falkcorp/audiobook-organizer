@@ -38,7 +38,7 @@ func Attributes() []attribute.Key {
 }
 
 // Bucket lists: HEAD's for the two histograms that exist at HEAD
-// (internal/telemetry/views.go's run.duration and schedule_lag lists), so
+// (its run.duration and schedule_lag lists), so
 // the `le` values do not change; ref_lock_wait is new and takes a
 // lock-wait shaped list (milliseconds to ten minutes).
 func runDurationBuckets() []float64 {

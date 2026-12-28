@@ -198,8 +198,8 @@ func (h headDedupOps) InvalidateSeriesCache() { h.s.InvalidateSeriesCache() }
 
 func (h headDedupOps) PreviewSeriesDedup(ctx context.Context, opID string, progress dedup.ProgressReporter) (dedup.SeriesDedupResult, error) {
 	// The dry run acquires no stand-down and journals nothing: the controller
-	// and the opID only matter to an apply.
-	return dedup.DedupSeries(ctx, h.s.storeForWiring(), opID, h.s, progress, true)
+	// (nil here) and the opID only matter to an apply.
+	return dedup.DedupSeries(ctx, h.s.storeForWiring(), opID, nil, progress, true)
 }
 
 func (h headDedupOps) ApplySeriesDedup(ctx context.Context, opID string, scan dedup.ScanStandDownController, progress dedup.ProgressReporter) (dedup.SeriesDedupResult, error) {

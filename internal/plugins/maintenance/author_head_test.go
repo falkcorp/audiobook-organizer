@@ -6,38 +6,25 @@ package maintenance
 import (
 	"context"
 	"encoding/json"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/headparams"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
-func (p *Plugin) authorSplitScanDef() sdk.OperationDef {
-	sched := "0 2 * * 1" // 02:00 every Monday
-	return sdk.OperationDef{
-		ID:              "maintenance.author-split-scan",
-		Preview:         sdk.PreviewSpec{Params: opmode.DryRunParams{}},
-		FormerIDs:       []string{"scheduler.author-split-scan"},
-		Permissions:     []auth.Permission{auth.PermSettingsManage},
-		Writes:          []sdk.Resource{sdk.ResBooks, sdk.ResAuthors},
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "maintenance",
-		DisplayName:     "Author split scan",
-		Description:     authorSplitScanHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.author-split-scan",
-		Cancellable:     true,
-		Timeout:         2 * time.Hour,
-		Schedule:        &sched,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runAuthorSplitScan,
+func (p *Plugin) authorSplitScanDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "maintenance.author-split-scan",
+		Preview: previewtest.PreviewSpec{Params: opmode.DryRunParams{}},
+		Timeout: 2 * time.Hour,
+		Run:     p.runAuthorSplitScan,
 	}
 }
 
-func (p *Plugin) runAuthorSplitScan(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) (retErr error) {
+func (p *Plugin) runAuthorSplitScan(ctx context.Context, raw json.RawMessage, reporter taskkit.Reporter) (retErr error) {
 	dryRun, err := headparams.ParseDryRun("maintenance.author-split-scan", raw)
 	if err != nil {
 		return err
@@ -56,32 +43,16 @@ func (p *Plugin) runAuthorSplitScan(ctx context.Context, raw json.RawMessage, re
 	return authorSplitScanCore(ctx, env)
 }
 
-func (p *Plugin) resolveProductionAuthorsDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "maintenance.resolve-production-authors",
-		Preview:         sdk.PreviewSpec{Params: opmode.DryRunParams{}},
-		FormerIDs:       []string{"scheduler.resolve-production-authors"},
-		Permissions:     []auth.Permission{auth.PermSettingsManage},
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "maintenance",
-		DisplayName:     "Resolve production company authors",
-		Description:     resolveProductionAuthorsHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.resolve-production-authors",
-		Cancellable:     true,
-		Timeout:         2 * time.Hour,
-		Schedule:        nil,
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead, sdk.CapLibraryWrite,
-			sdk.CapNetworkAudible, sdk.CapNetworkGeneric, sdk.CapNetworkOpenAI,
-		},
-		Writes: []sdk.Resource{sdk.ResBooks, sdk.ResAuthors, sdk.ResSeries},
-		Run:    p.runResolveProductionAuthors,
+func (p *Plugin) resolveProductionAuthorsDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "maintenance.resolve-production-authors",
+		Preview: previewtest.PreviewSpec{Params: opmode.DryRunParams{}},
+		Timeout: 2 * time.Hour,
+		Run:     p.runResolveProductionAuthors,
 	}
 }
 
-func (p *Plugin) runResolveProductionAuthors(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) (retErr error) {
+func (p *Plugin) runResolveProductionAuthors(ctx context.Context, raw json.RawMessage, reporter taskkit.Reporter) (retErr error) {
 	dryRun, err := headparams.ParseDryRun("maintenance.resolve-production-authors", raw)
 	if err != nil {
 		return err

@@ -19,8 +19,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
-
 	"github.com/falkcorp/audiobook-organizer/internal/walkresume"
 )
 
@@ -284,50 +282,6 @@ func TestBootOps_ReturnPromptlyWhenCancelledMidRun(t *testing.T) {
 				t.Fatal("the op did not return within 2s of its ctx being cancelled")
 			}
 		})
-	}
-}
-
-// The registry's warmup gate (D44) is what makes these ops wait for the memdb
-// warmup now that boot enqueues them; a def that opted out would read a cold
-// store at boot. Their policies are pinned too. 04-P6 made the three that can
-// resume ResumeRestart (they checkpoint a cursor and yield before their
-// deadline); the transcode is ResumeRequeue (ResumeAsk until 2026-12-07, an
-// owner decision): a re-run re-encodes only files taglib still cannot read, and
-// each file goes to a temp file then an atomic rename. The opchange rebuild is ResumeRestart (04-P7) because its
-// verify yields with ErrContinueInPlace, which the registry honours only for a
-// def that resumes in place. Every Timeout is pinned unchanged: the yield, not
-// a longer timeout, is what lets a big first run finish.
-func TestBootOpDefs_WaitForWarmupAndKeepTheirPolicies(t *testing.T) {
-	p := New(fakeDeps{})
-	for _, tc := range []struct {
-		def     sdk.OperationDef
-		resume  sdk.ResumePolicy
-		timeout time.Duration
-	}{
-		{p.externalIDBackfillDef(), sdk.ResumeRestart, 30 * time.Minute},
-		{p.movementAtomCleanupDef(), sdk.ResumeRestart, 60 * time.Minute},
-		{p.malformedM4BRemuxDef(), sdk.ResumeRestart, 120 * time.Minute},
-		{p.malformedM4BTranscodeDef(), sdk.ResumeRequeue, 6 * time.Hour},
-		// 04-P7: boot enqueues it with {"ensure": true}. Its warmup wait
-		// lives here, in the dispatcher, since the goroutine's own wait was
-		// deleted.
-		{p.opChangeBookIndexRebuildDef(), sdk.ResumeRestart, 60 * time.Minute},
-	} {
-		if tc.def.NoWarmupWait {
-			t.Errorf("%s: NoWarmupWait must be false so the dispatcher holds it until warmup", tc.def.ID)
-		}
-		if tc.def.ResumePolicy != tc.resume {
-			t.Errorf("%s: ResumePolicy = %v, want %v", tc.def.ID, tc.def.ResumePolicy, tc.resume)
-		}
-		if tc.def.Timeout != tc.timeout {
-			t.Errorf("%s: Timeout = %v, want %v (04-P6 keeps the timeouts; the ops yield and resume instead)", tc.def.ID, tc.def.Timeout, tc.timeout)
-		}
-		if !tc.def.Cancellable {
-			t.Errorf("%s: Cancellable = false, but the run honours ctx and boot enqueues it; it must be cancellable", tc.def.ID)
-		}
-		if tc.def.DefaultPriority != sdk.PriorityLow {
-			t.Errorf("%s: DefaultPriority = %v, want PriorityLow so boot runs never get ahead of a user's op", tc.def.ID, tc.def.DefaultPriority)
-		}
 	}
 }
 

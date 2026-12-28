@@ -4,15 +4,11 @@
 package server
 
 import (
-	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/mediacore/tasks"
-
-	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 )
 
 // dedup.series-normalize reorganizes every book whose series it changes, so
@@ -24,17 +20,6 @@ import (
 // scan.trigger but not library.organize, the role the permission review found
 // able to reorganize books on disk. Not parallel: the fixture swaps the
 // process-wide config.
-
-// A run enqueued with no principal (the scheduler's series_normalize task, the
-// maintenance window) is not asked for any permission: the check is in the
-// routes, not in EnqueueOp.
-func TestSeriesNormalize_SystemEnqueueIsNotAsked(t *testing.T) {
-	f := setupCredGuardServerIdleRegistry(t)
-	require.NotNil(t, f.srv.opRegistry)
-	id, err := f.srv.opRegistry.EnqueueOp(context.Background(), "dedup.series-normalize", dedup.SeriesNormalizeParams{})
-	require.NoError(t, err)
-	require.NotEmpty(t, id)
-}
 
 // The native kind takes its Start requirement from the definition's
 // permissions, so the core task API's generic start (and its decide route,

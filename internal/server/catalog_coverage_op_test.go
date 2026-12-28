@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"slices"
 	"strings"
 	"sync"
@@ -20,7 +21,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/authorjunk"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/catalog"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // coverageReporter records the logs and the last progress message.
@@ -352,8 +352,8 @@ func TestCatalogCoverage_RunsConcurrently(t *testing.T) {
 			wantUncovered++
 		}
 	}
-	var seen []opsregistry.RunItemsOptions
-	catalogCoverageOptsObserver = func(o opsregistry.RunItemsOptions) { seen = append(seen, o) }
+	var seen []taskkit.ItemsOptions
+	catalogCoverageOptsObserver = func(o taskkit.ItemsOptions) { seen = append(seen, o) }
 	t.Cleanup(func() { catalogCoverageOptsObserver = nil })
 
 	rep, err := runCoverage(t, ps, ps, cat)
@@ -486,30 +486,6 @@ func TestCatalogCoverage_RunsThroughServerWiring(t *testing.T) {
 	if res.BooksConsidered != 2 || res.BooksCovered != 1 || res.BooksUncovered != 1 || res.CatalogAuthorBlocks != 1 {
 		t.Fatalf("considered=%d covered=%d uncovered=%d blocks=%d; want 2/1/1/1",
 			res.BooksConsidered, res.BooksCovered, res.BooksUncovered, res.CatalogAuthorBlocks)
-	}
-
-	// The def the server registered declares what the review asked for.
-	def, ok := s.OpRegistry().Def(catalogCoverageOpID)
-	if !ok {
-		t.Fatalf("%s is not registered on the server", catalogCoverageOpID)
-	}
-	if !slices.Contains(def.DependsOn, catalogHarvestOpID) {
-		t.Errorf("DependsOn = %v; want it to include %s", def.DependsOn, catalogHarvestOpID)
-	}
-	// Both directions: DependsOn is one-way, so the harvest must name the
-	// report too or a harvest could start under a running report.
-	harvest, ok := s.OpRegistry().Def(catalogHarvestOpID)
-	if !ok {
-		t.Fatalf("%s is not registered on the server", catalogHarvestOpID)
-	}
-	if !slices.Contains(harvest.DependsOn, catalogCoverageOpID) {
-		t.Errorf("%s DependsOn = %v; want it to include %s", catalogHarvestOpID, harvest.DependsOn, catalogCoverageOpID)
-	}
-	if !slices.Contains(def.Reads, opsregistry.ResCatalog) || len(def.Writes) != 0 {
-		t.Errorf("Reads = %v Writes = %v; want a catalog reader that writes nothing", def.Reads, def.Writes)
-	}
-	if !strings.Contains(def.Description, "upper bound") {
-		t.Errorf("description does not say the covered count is an upper bound: %q", def.Description)
 	}
 }
 

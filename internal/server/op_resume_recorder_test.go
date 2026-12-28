@@ -5,12 +5,11 @@ package server
 
 import (
 	"encoding/json"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"maps"
 	"sync"
 	"testing"
-
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // resumeRecorder is a Reporter for the interrupt-then-resume tests. It records
@@ -20,7 +19,7 @@ import (
 // methods the ops under test call are implemented; the embedded interface
 // supplies the rest and panics loudly if a test starts depending on one.
 type resumeRecorder struct {
-	opsregistry.Reporter
+	taskkit.Reporter
 	opID string
 
 	mu         sync.Mutex

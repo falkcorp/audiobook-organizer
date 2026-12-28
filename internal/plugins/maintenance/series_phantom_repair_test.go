@@ -16,7 +16,6 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // The fixture: one real series with one book, and two PHANTOM series ids —
@@ -431,28 +430,6 @@ func TestSeriesPhantomRepair_RefusesToRunWithoutTheUnfilteredCount(t *testing.T)
 	require.Nil(t, res)
 	require.Contains(t, err.Error(), "unfiltered reference counts")
 	requireFixtureUntouched(t, s, fx)
-}
-
-func TestSeriesPhantomRepairDef_IsRegisteredAndDeclaresItsWrites(t *testing.T) {
-	p := &Plugin{}
-	def := p.seriesPhantomRepairDef()
-	require.Equal(t, "maintenance.series-phantom-repair", def.ID)
-	require.Contains(t, def.Description, "dry-run by default")
-	require.Contains(t, def.Description, "Nothing is ever deleted")
-	reg := &phantomCaptureRegistry{}
-	require.NoError(t, p.Register(reg))
-	require.Contains(t, reg.ids, def.ID, "op must be registered in plugin.go")
-}
-
-type phantomCaptureRegistry struct{ ids []string }
-
-func (r *phantomCaptureRegistry) RegisterOp(def sdk.OperationDef) error {
-	r.ids = append(r.ids, def.ID)
-	return nil
-}
-
-func (r *phantomCaptureRegistry) EnqueueOp(context.Context, string, any, ...sdk.EnqueueOption) (string, error) {
-	return "", nil
 }
 
 // phantomStaleReadStore answers GetBookByID with a stale copy for one book, so

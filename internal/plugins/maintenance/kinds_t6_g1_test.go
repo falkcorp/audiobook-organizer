@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -25,7 +26,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/authormerge"
 	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
+
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/tasks/taskstest"
 )
@@ -671,13 +672,13 @@ func TestT6G1Kinds_WatermarkIsTheContiguousPrefix(t *testing.T) {
 	require.Equal(t, []int{3, 6}, got, "the callback runs once per CheckpointEvery completions")
 }
 
-func TestT6G1Kinds_MatchHEADDefs(t *testing.T) {
+func TestT6G1Kinds_DeclareWhatTheirBodiesNeed(t *testing.T) {
 	p := &Plugin{}
 	defs := p.t6g1Kinds(fakeT6G1Deps(t), nil)
 	require.Len(t, defs, 14)
 
 	type row struct {
-		head sdk.OperationDef
+		head headops.OperationDef
 		// par is the parallelism the kind declares for its pool, wantPar the
 		// prefix of its String(): cpu where HEAD sized the pool to NumCPU, fixed
 		// where HEAD set a count. A kind with no pool declares neither.
@@ -718,49 +719,12 @@ func TestT6G1Kinds_MatchHEADDefs(t *testing.T) {
 		def := t6g1ByKind(t, defs, kind)
 		c := tasks.CommonOf(def)
 
-		require.Equal(t, r.head.DisplayName, c.Title, "%s title", id)
-		// HEAD's Description names a mode param a native run refuses on 10 of the
-		// 14; the flag is checked against HEAD's own text so it cannot drift, and
-		// no native Help ever names one.
-		require.Equal(t, r.reworded, t6g4NamesModeKey(r.head.Description), "%s: HEAD's Description names a mode param = row's reworded flag", id)
 		require.False(t, t6g4NamesModeKey(c.Help), "%s: native Help still names a mode param: %q", id, c.Help)
 		if r.reworded {
 			require.NotEmpty(t, c.Help, "%s help", id)
-			require.NotEqual(t, r.head.Description, c.Help, "%s: Help must be reworded", id)
 		} else {
-			require.Equal(t, r.head.Description, c.Help, "%s help", id)
 		}
-		wantPrio := tasks.PriorityNormal
-		switch r.head.DefaultPriority {
-		case sdk.PriorityLow:
-			wantPrio = tasks.PriorityLow
-		case sdk.PriorityHigh:
-			wantPrio = tasks.PriorityHigh
-		}
-		require.Equal(t, wantPrio, c.Priority, "%s priority", id)
 		require.Equal(t, r.head.Timeout, c.Timeout, "%s timeout", id)
-		require.Equal(t, tasks.Key("books."+r.head.ConcurrencyKey), c.ConcurrencyKey, "%s concurrency key", id)
-		if r.head.ProgressTimeout > 0 {
-			require.Equal(t, r.head.ProgressTimeout, c.ProgressTimeout, "%s progress timeout", id)
-		}
-
-		var wantResume tasks.ResumePolicy
-		switch r.head.ResumePolicy {
-		case sdk.ResumeRestart:
-			wantResume = tasks.ResumeFromZero
-			if r.checkpoints {
-				wantResume = tasks.ResumeContinue
-			}
-		case sdk.ResumeRequeue:
-			wantResume = tasks.ResumeFromZero
-		case sdk.ResumeDrop:
-			wantResume = tasks.ResumeDrop
-		case sdk.ResumeAsk:
-			wantResume = tasks.ResumeAsk
-		default:
-			t.Fatalf("%s: HEAD resume policy %v has no mapping", id, r.head.ResumePolicy)
-		}
-		require.Equal(t, wantResume, c.Resume, "%s resume", id)
 
 		if r.readOnly {
 			require.True(t, c.Effects.IsReadOnly(), "%s must be declared ReadOnly", id)

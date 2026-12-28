@@ -21,7 +21,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"math"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -44,7 +43,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metrics"
-	"github.com/falkcorp/audiobook-organizer/internal/opsmetrics"
 	"github.com/falkcorp/audiobook-organizer/internal/server"
 	"github.com/falkcorp/audiobook-organizer/internal/telemetry"
 	"github.com/falkcorp/mediacore/app"
@@ -80,7 +78,14 @@ var inScopePrefixes = []string{"audiobook_organizer_", "ai_", "http_server_"}
 // <namespace>_ai_* is core's AI router (core/integrations/ai/testdata/
 // series.golden), which replaced HEAD's ai.* and ai_dispatch.* families at the
 // F7-09 flip; TestAIDashboardUsesGoldenNames reads that golden.
-var coreOwnedPrefixes = []string{"audiobook_organizer_kernel_", "audiobook_organizer_config_", "audiobook_organizer_ai_"}
+//
+// <namespace>_ops_* is core's executor (core/kernel/testdata/ops_series.golden),
+// which owns job runs since the tasks flip. booksOpsGauge is the one family under
+// that prefix that is books' own.
+var coreOwnedPrefixes = []string{"audiobook_organizer_kernel_", "audiobook_organizer_config_", "audiobook_organizer_ai_", "audiobook_organizer_ops_"}
+
+// booksOpsGauge is books' gauge of calls abandoned past their deadline.
+const booksOpsGauge = "audiobook_organizer_ops_abandoned_calls"
 
 // targetInfo is the OTel exporter's resource family; it is in scope but not in
 // the golden (it carries the resource, not an instrument).
@@ -176,7 +181,6 @@ var seedingTable = buildSeedingTable()
 func buildSeedingTable() []seedRow {
 	pebble := once(seedPebble)
 	stage2 := once(seedStage2)
-	opsSeed := once(seedOpsMetrics)
 	parseResult := once(seedParseResults)
 	pebbleRow := func(name string) seedRow {
 		return seedRow{"audiobook_organizer_pebble_" + name, "metrics.SetPebbleSource(main, fixedSample)", pebble}
@@ -187,16 +191,10 @@ func buildSeedingTable() []seedRow {
 		{"audiobook_organizer_log_journal_write_errors_total", "app.New in TestMain: the same bridge observes the journal tap's write errors at zero while no tap is wired (F5-18 wires one)", do(func() {})},
 		{"audiobook_organizer_log_journal_lag_seconds", "app.New in TestMain: the same bridge observes the journal tap's lag at zero while no tap is wired (F5-18 wires one)", do(func() {})},
 		{"audiobook_organizer_memdb_fallback_reads_total", "(&database.PebbleStore{UseMemDB: true}).GetBooksByMetadataSourceHashInMemory on an unpublished memdb", once(seedMemdbFallback)},
-		{"audiobook_organizer_operations_started_total", "metrics.IncOperationStarted", do(func() { metrics.IncOperationStarted("contract") })},
-		{"audiobook_organizer_operations_completed_total", "metrics.IncOperationCompleted", do(func() { metrics.IncOperationCompleted("contract") })},
-		{"audiobook_organizer_operations_failed_total", "metrics.IncOperationFailed", do(func() { metrics.IncOperationFailed("contract") })},
-		{"audiobook_organizer_operations_canceled_total", "metrics.IncOperationCanceled", do(func() { metrics.IncOperationCanceled("contract") })},
-		{"audiobook_organizer_operation_duration_seconds", "metrics.ObserveOperationDuration", do(func() { metrics.ObserveOperationDuration("contract", time.Second) })},
 		{"audiobook_organizer_books_total", "metrics.SetBooks", do(func() { metrics.SetBooks(1) })},
 		{"audiobook_organizer_search_index_docs_total", "metrics.SetSearchIndexDocs", do(func() { metrics.SetSearchIndexDocs(1) })},
 		{"audiobook_organizer_op_activity_mirror_dropped_total", "metrics.IncOpActivityMirrorDropped", do(metrics.IncOpActivityMirrorDropped)},
 		{"audiobook_organizer_sort_by_requested_total", "metrics.IncSortByRequested", do(func() { metrics.IncSortByRequested("title") })},
-		{"audiobook_organizer_operation_deprecated_def_id_total", "metrics.IncOperationDeprecatedDefID", do(func() { metrics.IncOperationDeprecatedDefID("old", "new") })},
 		{"audiobook_organizer_search_cache_patch_cap_rebuilds_total", "metrics.IncSearchCachePatchCapRebuild", do(metrics.IncSearchCachePatchCapRebuild)},
 		{"audiobook_organizer_search_cache_rebuilds_total", "metrics.IncSearchCacheRebuild", do(metrics.IncSearchCacheRebuild)},
 		{"audiobook_organizer_opchange_by_book_index_trusted", "metrics.SetOpChangeByBookIndexTrusted", do(func() { metrics.SetOpChangeByBookIndexTrusted(true) })},
@@ -215,24 +213,13 @@ func buildSeedingTable() []seedRow {
 		{"audiobook_organizer_cache_size", "metrics.SetCacheSize", do(func() { metrics.SetCacheSize("contract", 1) })},
 		{"audiobook_organizer_cache_get_duration_seconds", "metrics.ObserveCacheGetDuration", do(func() { metrics.ObserveCacheGetDuration("contract", time.Microsecond) })},
 		{"audiobook_organizer_organize_target_path_collision_total", "metrics.RecordOrganizeTargetPathCollision", do(metrics.RecordOrganizeTargetPathCollision)},
-		{"audiobook_organizer_op_items_processed", "metrics.SetOpProgress", do(func() { metrics.SetOpProgress("contract-op", "contract", 1, 2) })},
-		{"audiobook_organizer_op_items_total", "metrics.SetOpProgress", do(func() { metrics.SetOpProgress("contract-op", "contract", 1, 2) })},
 		{"audiobook_organizer_abs_listening_stats_read_failures_total", "metrics.IncABSListeningStatsReadFailures", do(metrics.IncABSListeningStatsReadFailures)},
 
 		{"audiobook_organizer_metadata_fetch_total", "metrics.IncMetadataFetch", do(func() { metrics.IncMetadataFetch("contract", "api") })},
 		{"audiobook_organizer_review_index_request_seconds", "metrics.ObserveReviewIndexRequest", do(func() { metrics.ObserveReviewIndexRequest("contract", time.Second) })},
 		{"audiobook_organizer_number_leading_titles", "metrics.SetNumberLeadingTitles", do(func() { metrics.SetNumberLeadingTitles(1) })},
 
-		{"audiobook_organizer_ops_runs_total", "opsmetrics Started and Finished", opsSeed},
-		{"audiobook_organizer_ops_run_duration_seconds", "opsmetrics Finished", opsSeed},
-		{"audiobook_organizer_ops_items_total", "opsmetrics Items", opsSeed},
-		{"audiobook_organizer_ops_inflight", "opsmetrics RegisterInflight", opsSeed},
-		{"audiobook_organizer_ops_progress_age_seconds", "opsmetrics RegisterInflight", opsSeed},
-		{"audiobook_organizer_ops_progress_timeout_seconds", "opsmetrics RegisterInflight", opsSeed},
-		{"audiobook_organizer_ops_zombies", "opsmetrics RegisterZombies", opsSeed},
-		{"audiobook_organizer_ops_abandoned_calls", "abandonedcalls.Default().Register", once(seedAbandonedCalls)},
-		{"audiobook_organizer_ops_schedule_lag_seconds", "opsmetrics ScheduleLag", opsSeed},
-		{"audiobook_organizer_ops_schedule_missed_total", "opsmetrics ScheduleMissed", opsSeed},
+		{booksOpsGauge, "abandonedcalls.Default().Register", once(seedAbandonedCalls)},
 
 		{"ai_parse_results_total", "aitypes.RecordParseResult", parseResult},
 
@@ -306,28 +293,6 @@ func seedMemdbFallback() error {
 	if _, err := s.GetBooksByMetadataSourceHashInMemory("contract"); !errors.Is(err, database.ErrMemDBNotReady) {
 		return fmt.Errorf("memdb fallback seed: err %v, want ErrMemDBNotReady", err)
 	}
-	return nil
-}
-
-// seedOpsMetrics records one point on every instrument the v2 registry wires.
-// The in-flight callback is never unregistered: the source lives as long as
-// the test process.
-func seedOpsMetrics() error {
-	opsmetrics.RegisterDefID("contract")
-	r := opsmetrics.Default()
-	r.Started("contract")
-	if !r.Finished("contract", opsmetrics.OutcomeCompleted, time.Second) {
-		return fmt.Errorf("ops seed: Finished(completed) recorded nothing")
-	}
-	r.Items("contract", opsmetrics.ItemsProcessed, 1)
-	r.RegisterInflight(func() map[opsmetrics.InflightKey]opsmetrics.InflightStat {
-		return map[opsmetrics.InflightKey]opsmetrics.InflightStat{
-			{DefID: "contract", Plugin: "contract"}: {Runs: 1, ProgressAge: time.Second, ProgressTimeout: time.Minute},
-		}
-	})
-	r.RegisterZombies(func() int64 { return 1 })
-	r.ScheduleLag("contract", time.Second)
-	r.ScheduleMissed("contract", 1)
 	return nil
 }
 
@@ -481,7 +446,7 @@ func scrape(t *testing.T) map[string]*scrapedFamily {
 // the global meter provider, so one scrape carries both halves.
 func TestContractScrapesServedHandler(t *testing.T) {
 	got := scrape(t)
-	for _, name := range []string{"audiobook_organizer_operations_started_total", "http_server_request_duration_seconds", targetInfo} {
+	for _, name := range []string{"audiobook_organizer_books_total", "http_server_request_duration_seconds", targetInfo} {
 		if _, ok := got[name]; !ok {
 			t.Errorf("the served handler does not expose %s", name)
 		}
@@ -579,7 +544,7 @@ func inScope(name string) bool {
 		return true
 	}
 	for _, p := range coreOwnedPrefixes {
-		if strings.HasPrefix(name, p) {
+		if strings.HasPrefix(name, p) && name != booksOpsGauge {
 			return false
 		}
 	}
@@ -873,16 +838,7 @@ var ourInstruments = []instrumentSpec{
 	{name: "audiobook_organizer.log.redactions", kind: kindCounter, keys: []attribute.Key{telemetry.Kind}},
 	{name: "audiobook_organizer.log.journal_write_errors", kind: kindCounter},
 	{name: "audiobook_organizer.log.journal_lag", kind: kindGauge, unit: "s"},
-	{name: "audiobook_organizer.ops.runs", kind: kindCounter, unit: "{run}", keys: []attribute.Key{telemetry.DefID, telemetry.Outcome}},
-	{name: "audiobook_organizer.ops.run.duration", kind: kindHistogram, unit: "s", keys: []attribute.Key{telemetry.DefID, telemetry.Outcome}},
-	{name: "audiobook_organizer.ops.items", kind: kindCounter, unit: "{item}", keys: []attribute.Key{telemetry.DefID, telemetry.Outcome}},
-	{name: "audiobook_organizer.ops.inflight", kind: kindGauge, unit: "{run}", keys: []attribute.Key{telemetry.DefID, telemetry.Plugin}},
-	{name: "audiobook_organizer.ops.progress_age", kind: kindGauge, unit: "s", keys: []attribute.Key{telemetry.DefID, telemetry.Plugin}},
-	{name: "audiobook_organizer.ops.progress_timeout", kind: kindGauge, unit: "s", keys: []attribute.Key{telemetry.DefID, telemetry.Plugin}},
-	{name: "audiobook_organizer.ops.zombies", kind: kindGauge, unit: "{run}"},
 	{name: "audiobook_organizer.ops.abandoned_calls", kind: kindGauge, unit: "{call}", keys: []attribute.Key{telemetry.Source}},
-	{name: "audiobook_organizer.ops.schedule_lag", kind: kindHistogram, unit: "s", keys: []attribute.Key{telemetry.DefID}},
-	{name: "audiobook_organizer.ops.schedule_missed", kind: kindCounter, unit: "{run}", keys: []attribute.Key{telemetry.DefID}},
 	{name: "ai.parse_results", kind: kindCounter, unit: "{result}", keys: []attribute.Key{telemetry.Task, telemetry.Accepted}},
 }
 
@@ -902,11 +858,6 @@ func checkInstrument(spec instrumentSpec) []string {
 	}
 	if spec.unit == "1" {
 		problems = append(problems, `unit "1" makes the exporter append "_ratio"; use a bracket unit such as "{book}"`)
-	}
-	if spec.kind == kindHistogram {
-		if _, ok := telemetry.HistogramBuckets()[spec.name]; !ok {
-			problems = append(problems, "histogram has no entry in internal/telemetry/views.go histogramBuckets")
-		}
 	}
 	allowed := telemetry.AttributeKeys()
 	for _, k := range spec.keys {
@@ -984,11 +935,9 @@ func TestInstrumentNames(t *testing.T) {
 		"counter ending in _total": {name: "audiobook_organizer.books.removed_total", kind: kindCounter, unit: "{book}"},
 		`unit "1"`:                 {name: "audiobook_organizer.books.share", kind: kindGauge, unit: "1"},
 		"key outside attr.go":      {name: "audiobook_organizer.books.removed", kind: kindCounter, keys: []attribute.Key{"book_id"}},
-		"legacy op_id key":         {name: "audiobook_organizer.ops.items", kind: kindGauge, unit: "{item}", keys: []attribute.Key{telemetry.OpID}},
 		"HTTP semconv key":         {name: "audiobook_organizer.http.hits", kind: kindCounter, keys: []attribute.Key{telemetry.HTTPRoute}},
 		"no prefix":                {name: "books.removed", kind: kindCounter},
 		"uppercase":                {name: "audiobook_organizer.Books.removed", kind: kindCounter},
-		"histogram with no view":   {name: "audiobook_organizer.books.scan.duration", kind: kindHistogram, unit: "s"},
 		"five attributes":          {name: "audiobook_organizer.books.removed", kind: kindCounter, keys: []attribute.Key{telemetry.Outcome, telemetry.Reason, telemetry.Kind, telemetry.Class, telemetry.Phase}},
 	}
 	for _, why := range slices.Sorted(maps.Keys(bad)) {
@@ -996,11 +945,11 @@ func TestInstrumentNames(t *testing.T) {
 			t.Errorf("rule check accepted the bad spec %q (%+v)", why, bad[why])
 		}
 	}
-	good := instrumentSpec{name: "audiobook_organizer.ops.schedule_lag", kind: kindHistogram, unit: "s", keys: []attribute.Key{telemetry.DefID}}
+	good := instrumentSpec{name: "audiobook_organizer.fixer.duration", kind: kindHistogram, unit: "s", keys: []attribute.Key{telemetry.Fixer}}
 	if p := checkInstrument(good); len(p) > 0 {
 		t.Errorf("rule check rejected a valid spec: %v", p)
 	}
-	if got, want := exportedName(good), "audiobook_organizer_ops_schedule_lag_seconds"; got != want {
+	if got, want := exportedName(good), "audiobook_organizer_fixer_duration_seconds"; got != want {
 		t.Errorf("exportedName = %q, want %q", got, want)
 	}
 
@@ -1035,68 +984,17 @@ func TestInstrumentNames(t *testing.T) {
 // ---------------------------------------------------------------------------
 // Views
 
-// viewKeyFor finds the views-table entry whose exported name is family.
-func viewKeyFor(family string, views map[string][]float64) (string, bool) {
-	for key := range views {
-		base := strings.ReplaceAll(key, ".", "_")
-		if family == base || family == base+"_seconds" || family == base+"_bytes" {
-			return key, true
-		}
-	}
-	return "", false
-}
-
-// TestEveryHistogramHasAView: every histogram family in the golden has an
-// entry in the views table, and every OTel one is on the seeded scrape with
-// exactly that entry's bounds. Since R1-10 the table reaches the OTel
-// histograms as creation advice at each call site
-// (metric.WithExplicitBucketBoundaries(telemetry.HistogramBuckets()[...])), not
-// as provider views, so the served scrape is the only place the applied
-// bounds can be read; core's stage 2 gives its three http_server_*
-// histograms the same bounds (the semconv advice and the SDK default).
-func TestEveryHistogramHasAView(t *testing.T) {
-	views := telemetry.HistogramBuckets()
-	fams := scrape(t)
-	for _, r := range mustGolden(t) {
-		if r.typ != "histogram" {
-			continue
-		}
-		key, ok := viewKeyFor(r.name, views)
-		if !ok {
-			t.Errorf("histogram %s (source %s) has no entry in internal/telemetry/views.go histogramBuckets", r.name, r.source)
-			continue
-		}
-		if r.source == sourceClientGolang {
-			continue
-		}
-		f, ok := fams[r.name]
-		if !ok {
-			t.Errorf("OTel histogram %s is not on the seeded scrape: its applied bounds cannot be checked", r.name)
-			continue
-		}
-		var want []string
-		for _, b := range views[key] {
-			want = append(want, strconv.FormatFloat(b, 'g', -1, 64))
-		}
-		if got := leText(f); !slices.Equal(got, want) {
-			t.Errorf("histogram %s: served le [%s], views table %q says [%s]", r.name, strings.Join(got, ","), key, strings.Join(want, ","))
-		}
-	}
-}
-
 // TestHistogramBucketsPinned: the `le` text of every histogram family is
-// pinned in testdata/histogram_buckets.golden, a file independent of
-// internal/telemetry/views.go. Both the live scrape and the views table must
-// match it, so neither a constructor edit nor a views.go edit (which is what
-// shapes the OTel scrape) can move a bucket without changing the
-// pinned file in the same PR. Dashboards and recording rules select buckets
+// pinned in testdata/histogram_buckets.golden. The live scrape must match it, so
+// an edit to a histogram's boundaries cannot move a bucket without changing the
+// pinned file in the same PR, and an OTel histogram must be on the seeded
+// scrape, the only place its applied boundaries can be read. Dashboards and recording rules select buckets
 // by their `le` string, so the text is compared, not just the value.
 func TestHistogramBucketsPinned(t *testing.T) {
 	pinned, err := readPinnedBuckets()
 	if err != nil {
 		t.Fatalf("read %s: %v", bucketsPath, err)
 	}
-	views := telemetry.HistogramBuckets()
 	fams := scrape(t)
 	histograms := map[string]bool{}
 	for _, r := range mustGolden(t) {
@@ -1114,21 +1012,8 @@ func TestHistogramBucketsPinned(t *testing.T) {
 				t.Errorf("histogram %s: /metrics le [%s], %s pins [%s]",
 					r.name, strings.Join(got, ","), bucketsPath, strings.Join(want, ","))
 			}
-		}
-		key, ok := viewKeyFor(r.name, views)
-		if !ok {
-			continue // TestEveryHistogramHasAView reports it
-		}
-		var got []string
-		for _, b := range views[key] {
-			if math.IsInf(b, 0) || math.IsNaN(b) {
-				t.Errorf("views table %q has a non-finite bound %v", key, b)
-			}
-			got = append(got, strconv.FormatFloat(b, 'g', -1, 64))
-		}
-		if !slices.Equal(got, want) {
-			t.Errorf("views table %q: [%s], %s pins %s at [%s]",
-				key, strings.Join(got, ","), bucketsPath, r.name, strings.Join(want, ","))
+		} else if r.source != sourceClientGolang {
+			t.Errorf("OTel histogram %s is not on the seeded scrape: its applied bounds cannot be checked", r.name)
 		}
 	}
 	for name := range pinned {

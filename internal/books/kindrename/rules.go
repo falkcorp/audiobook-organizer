@@ -21,7 +21,10 @@
 package kindrename
 
 import (
-	"encoding/json"
+	"maps"
+	"slices"
+	"sync"
+
 	"errors"
 	"fmt"
 
@@ -48,8 +51,6 @@ const (
 	// well-formed ID found in a store map to books.retired.<id>: history
 	// only, never registered.
 	RuleRetired
-	// RuleInvalid: an ID that fails the kind grammar. Its run is quarantined.
-	RuleInvalid
 )
 
 func (r Rule) String() string {
@@ -64,16 +65,14 @@ func (r Rule) String() string {
 		return "4 (books kind)"
 	case RuleRetired:
 		return "5 (retired)"
-	case RuleInvalid:
-		return "6 (invalid)"
 	default:
 		return fmt.Sprintf("rule(%d)", uint8(r))
 	}
 }
 
-// Marker names a run-level rule: the map cannot decide the kind from the ID
-// alone, so the entry carries a marker and Target.ForRun applies it to the
-// run's own params.
+// Marker says that an entry's Kind is not the whole answer: a run of the ID had
+// its kind decided by its own params. The jobs cutover applied these rules to
+// the stored runs (v0.235.0); the map keeps the markers as its record of them.
 type Marker uint8
 
 const (
@@ -94,7 +93,7 @@ const (
 type Target struct {
 	// Kind is the kind the ID maps to; empty when Marker is a repairs marker
 	// (the fixer ID names it per run) and the scan's non-full kind for
-	// MarkerLibraryScan (ForRun picks the full sweep's).
+	// MarkerLibraryScan (a full sweep's run became FullSweepKind).
 	Kind tasks.Kind
 	// Rule is the rule that produced the entry. An alias entry is RuleAlias
 	// with the Kind and Marker of the ID it aliases.
@@ -176,112 +175,38 @@ func Lookup(defID string) (Target, bool) {
 	return t, ok
 }
 
-// Resolve applies rules 1-6 to a HEAD def ID: the generated entry when there
-// is one, else rule 5 (a well-formed ID is kept as books.retired.<id>), else
-// rule 6 (an error wrapping ErrInvalidKind: quarantine the run).
-func Resolve(defID string) (Target, error) {
-	if t, ok := defTargets[defID]; ok {
-		return t, nil
+// Spellings returns every name a job's records may carry: its kind first, then the
+// HEAD def IDs that became it, sorted. name is any one of them. ok is false for a
+// name that is no job's, and for a repairs ID, whose kind each run names.
+func Spellings(name string) (names []string, ok bool) {
+	kind := tasks.Kind(name)
+	if t, known := defTargets[name]; known {
+		kind = t.Kind
 	}
-	k, err := retiredKind(defID)
-	if err != nil {
-		return Target{Rule: RuleInvalid}, err
+	ids := formerIDs()[kind]
+	if kind == "" || len(ids) == 0 {
+		return nil, false
 	}
-	return Target{Kind: k, Rule: RuleRetired}, nil
+	return append([]string{string(kind)}, ids...), true
 }
+
+// formerIDs is defTargets by kind.
+var formerIDs = sync.OnceValue(func() map[tasks.Kind][]string {
+	out := make(map[tasks.Kind][]string, len(defTargets))
+	for _, id := range slices.Sorted(maps.Keys(defTargets)) {
+		out[defTargets[id].Kind] = append(out[defTargets[id].Kind], id)
+	}
+	return out
+})
 
 // RetiredKind is rule 5's kind for a HEAD def ID: books.retired.<id>, or an
 // error wrapping ErrInvalidKind when the result fails the kind grammar.
-func RetiredKind(defID string) (tasks.Kind, error) { return retiredKind(defID) }
-
-func retiredKind(defID string) (tasks.Kind, error) {
+func RetiredKind(defID string) (tasks.Kind, error) {
 	k, err := tasks.ParseKind(RetiredKindPrefix + defID)
 	if err != nil {
 		return "", fmt.Errorf("%w: def ID %q: %v", ErrInvalidKind, defID, err)
 	}
 	return k, nil
-}
-
-// RunTarget is a run's kind, mode and plan reference once a Target's
-// run-level rule has been applied to the run's params.
-type RunTarget struct {
-	Kind tasks.Kind
-	// Mode is ModePreview for a repairs plan and for a run whose params ask
-	// for a dry run (HEAD writes dry_run back resolved), ModeLive otherwise
-	// (a repairs apply is always Live).
-	Mode tasks.Mode
-	// PlanRef is the plan run a repairs apply names; empty otherwise.
-	PlanRef tasks.RunID
-}
-
-// runParams are the params keys the run-level rules read.
-type runParams struct {
-	FixerID        *string `json:"fixer_id"`
-	PlanOpID       *string `json:"plan_op_id"`
-	DryRun         *bool   `json:"dry_run"`
-	DryRunCamel    *bool   `json:"dryRun"`
-	ForceUpdate    *bool   `json:"force_update"`
-	IncludeRootDir *bool   `json:"include_root_dir"`
-}
-
-// ForRun applies the target's run-level rule, if it has one, to the run's
-// stored params. A run whose params cannot be decoded keeps the entry's own
-// answer where there is one (the full-sweep test then reads false and the
-// dry-run test reads live) and is refused where the rule needs a param (a
-// repairs run with no usable fixer_id), with an error wrapping
-// ErrInvalidKind.
-func (t Target) ForRun(params json.RawMessage) (RunTarget, error) {
-	var p runParams
-	decoded := len(params) == 0 || json.Unmarshal(params, &p) == nil
-	rt := RunTarget{Kind: t.Kind, Mode: tasks.ModeLive}
-	if p.dryRun() {
-		rt.Mode = tasks.ModePreview
-	}
-	switch t.Marker {
-	case MarkerRepairsPlan, MarkerRepairsApply:
-		if !decoded || p.FixerID == nil {
-			return RunTarget{}, fmt.Errorf("%w: a %s run without a readable fixer_id", ErrInvalidKind, repairsName(t.Marker))
-		}
-		k, err := tasks.ParseKind(RepairsKindPrefix + *p.FixerID)
-		if *p.FixerID == "stale-itunes-path" {
-			k, err = RetiredKind("repairs.stale-itunes-path")
-		}
-		if err != nil {
-			return RunTarget{}, fmt.Errorf("%w: fixer_id %q: %v", ErrInvalidKind, *p.FixerID, err)
-		}
-		rt.Kind = k
-		if t.Marker == MarkerRepairsPlan {
-			rt.Mode = tasks.ModePreview
-		} else {
-			rt.Mode = tasks.ModeLive
-			if p.PlanOpID != nil {
-				rt.PlanRef = tasks.RunID(*p.PlanOpID)
-			}
-		}
-	case MarkerLibraryScan:
-		rt.Kind = ScanKind
-		if decoded && p.fullSweep() {
-			rt.Kind = FullSweepKind
-		}
-	}
-	return rt, nil
-}
-
-func repairsName(m Marker) string {
-	if m == MarkerRepairsPlan {
-		return RepairsPlanID
-	}
-	return RepairsApplyID
-}
-
-func (p runParams) dryRun() bool {
-	return (p.DryRun != nil && *p.DryRun) || (p.DryRunCamel != nil && *p.DryRunCamel)
-}
-
-// fullSweep is the params HEAD's library_scan_full task enqueues: force_update
-// and include_root_dir both true, whoever started the run.
-func (p runParams) fullSweep() bool {
-	return p.ForceUpdate != nil && *p.ForceUpdate && p.IncludeRootDir != nil && *p.IncludeRootDir
 }
 
 // SchedulerTarget is where a scheduler task name's clock goes.

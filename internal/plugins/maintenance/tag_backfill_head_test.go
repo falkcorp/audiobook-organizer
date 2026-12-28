@@ -26,31 +26,24 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
-func (p *Plugin) tagBackfillDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "maintenance.tag-backfill",
-		Preview:         sdk.PreviewSpec{Params: tagBackfillParams{}},
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "maintenance",
-		DisplayName:     "Backfill lossless file tags (RawTags + track/disc)",
-		Description:     tagBackfillHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.tag-backfill",
-		Cancellable:     true,
-		Timeout:         120 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runTagBackfill,
+func (p *Plugin) tagBackfillDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "maintenance.tag-backfill",
+		Preview: previewtest.PreviewSpec{Params: tagBackfillParams{}},
+		Timeout: 120 * time.Minute,
+		Run:     p.runTagBackfill,
 	}
 }
 
-func (p *Plugin) runTagBackfill(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runTagBackfill(ctx context.Context, raw json.RawMessage, reporter taskkit.Reporter) error {
 	var params tagBackfillParams
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &params); err != nil {

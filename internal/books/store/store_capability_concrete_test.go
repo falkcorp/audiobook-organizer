@@ -146,12 +146,6 @@ func TestCapabilityFamiliesDifferInVisibility(t *testing.T) {
 		t.Error("AsBookmarkStore failed to resolve through the decorator")
 	}
 
-	// Both helpers must still resolve through the decorator regardless of which
-	// family they belong to — consolidating them onto AsCapability must not have
-	// changed their observable behaviour.
-	if GetOpsV2(wrapped) == nil {
-		t.Error("GetOpsV2 failed to resolve through the decorator")
-	}
 	if GetAIJobs(wrapped) == nil {
 		t.Error("GetAIJobs failed to resolve through the decorator")
 	}

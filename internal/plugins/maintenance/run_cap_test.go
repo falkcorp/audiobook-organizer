@@ -6,6 +6,7 @@ package maintenance
 import (
 	"context"
 	"encoding/json"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"os"
 	"path/filepath"
 	"sync"
@@ -13,7 +14,6 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/operations/runcap"
 	sdn "github.com/falkcorp/audiobook-organizer/internal/seriesdenumber"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // The report writers' overwrite forms, for the tests that write a fresh report.
@@ -36,7 +36,7 @@ func writeMergeReport(path string, decisions []mergeGroupDecision) error {
 }
 
 // splitJoinedNarrators is a fresh run of the v2 shell (no earlier attempt).
-func (p *Plugin) splitJoinedNarrators(ctx context.Context, params splitJoinedNarratorsParams, reporter sdk.Reporter) (splitJoinedReport, error) {
+func (p *Plugin) splitJoinedNarrators(ctx context.Context, params splitJoinedNarratorsParams, reporter taskkit.Reporter) (splitJoinedReport, error) {
 	return p.splitJoinedNarratorsResumed(ctx, params, reporter, runcap.Resume{})
 }
 

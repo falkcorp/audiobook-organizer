@@ -78,7 +78,7 @@ const diagnosticsCoreRunLimit = 100
 // for a requester with users.manage; a Repairs fixer run only for one who may
 // read every fixer's runs. A run is a row of DefID = its kind.
 func (s *Server) diagnosticsCoreRuns(everyRepairs, seesUsers bool) func() ([]database.OperationV2Row, error) {
-	if s.tasksOnCore == nil || s.taskRows == nil {
+	if s.taskRows == nil {
 		return nil
 	}
 	return func() ([]database.OperationV2Row, error) {

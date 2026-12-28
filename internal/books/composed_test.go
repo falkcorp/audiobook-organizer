@@ -57,7 +57,7 @@ const freshProcessEnv = "BOOKS_TEST_FRESH_PROCESS"
 // A fresh process is what production has, one App per process, and what the
 // recorders need: OTel's global delegate binds every instrument made before
 // the first SetMeterProvider to the first provider set, and ABO's recorders
-// (opsmetrics.Default, the AI instruments) are made once per process, so in
+// (the AI instruments) are made once per process, so in
 // a shared test binary a later App would not get them.
 func inFreshProcess(t *testing.T, env ...string) (parent bool, output string) {
 	t.Helper()
@@ -835,7 +835,7 @@ func TestComposedBoot_EveryStepAsksForStartTime(t *testing.T) {
 		"service build chromemstore", "service postinit audiobook",
 		"kernel: boot P7", "kernel: boot P8", "kernel: run mark checkpoint served",
 		"kernel: hook start books.repairs", "books boot repairs",
-		"kernel: hook start books.server", "books server start", "opRegistrationGate", "services.Start",
+		"kernel: hook start books.server", "books server start", "services.Start",
 		"searchindex",
 		// The HNSW snapshot import is the derived hnsw index's Load, at Run
 		// step (3a), after the hooks started (F7-09 ruling R27): the kernel
@@ -878,7 +878,7 @@ func TestComposedBoot_EveryStepAsksForStartTime(t *testing.T) {
 	for _, name := range []string{"audiobook", "dedup", "activitywriter"} {
 		require.Contains(t, built, name)
 	}
-	for _, step := range []string{"service start opregistry", "service start activitywriter"} {
+	for _, step := range []string{"service start activitywriter"} {
 		require.Contains(t, atReady, step)
 	}
 

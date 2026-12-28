@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"slices"
 	"strings"
 	"sync"
@@ -15,9 +16,8 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // Tests for the second adversarial review of PR #4195 (credits backfill).
@@ -26,7 +26,7 @@ import (
 
 // runEnv runs the scan with an env the caller built (a scan controller, a
 // wrapped store or modifier) over this fixture.
-func (f *cbFixture) runEnv(ctx context.Context, env creditsBackfillEnv, params creditsBackfillParams, rep sdk.Reporter) (*creditsBackfillResult, error) {
+func (f *cbFixture) runEnv(ctx context.Context, env creditsBackfillEnv, params creditsBackfillParams, rep taskkit.Reporter) (*creditsBackfillResult, error) {
 	f.t.Helper()
 	return f.runEnvScan(ctx, env, params, rep, nil)
 }
@@ -34,7 +34,7 @@ func (f *cbFixture) runEnv(ctx context.Context, env creditsBackfillEnv, params c
 // runEnvScan is runEnv with the scan stand-down controller the engine holds
 // through (nil: no interlock). The controller belongs to the engine, not to the
 // env, so it is passed here.
-func (f *cbFixture) runEnvScan(ctx context.Context, env creditsBackfillEnv, params creditsBackfillParams, rep sdk.Reporter, scan ScanController) (*creditsBackfillResult, error) {
+func (f *cbFixture) runEnvScan(ctx context.Context, env creditsBackfillEnv, params creditsBackfillParams, rep taskkit.Reporter, scan ScanController) (*creditsBackfillResult, error) {
 	f.t.Helper()
 	env.opID = rep.(interface{ OpID() string }).OpID()
 	if env.workers == 0 {
@@ -173,7 +173,7 @@ func TestCreditsBackfill_LostStandDownIsReportedAsTheCause(t *testing.T) {
 	}
 	res, err := f.runEnvScan(context.Background(), env, creditsBackfillParams{Apply: true}, &cbReporter{id: cbTestOpID},
 		&cbWriteLeaseScan{writes: writes, afterWrites: 2})
-	if !errors.Is(err, registry.ErrScanStandDownLost) {
+	if !errors.Is(err, taskkit.ErrScanStandDownLost) {
 		t.Fatalf("err = %v, want it to wrap registry.ErrScanStandDownLost", err)
 	}
 	if strings.Contains(err.Error(), "context canceled") {

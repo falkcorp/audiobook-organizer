@@ -11,9 +11,8 @@ import (
 	"log/slog"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/internal/walkresume"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // headT6G2Env is the env of a v2 run: the reporter's own methods. It leaves
@@ -21,7 +20,7 @@ import (
 // acoustid and chapters shells), because the resume-restart guard reads
 // reporter.Checkpoint calls to tell a def that checkpoints from one that does
 // not.
-func headT6G2Env(p *Plugin, reporter sdk.Reporter) t6g2Env {
+func headT6G2Env(p *Plugin, reporter taskkit.Reporter) t6g2Env {
 	return t6g2Env{
 		Log:    func(l slog.Level, m string, a ...slog.Attr) { _ = reporter.Log(l, m, a...) },
 		Logger: reporter.Logger(),
@@ -30,7 +29,7 @@ func headT6G2Env(p *Plugin, reporter sdk.Reporter) t6g2Env {
 			_ = reporter.UpdateProgress(done, total, msg)
 		},
 		Touch:    func() { taskkit.TouchLiveness(reporter) },
-		Continue: opsregistry.ErrContinueInPlace,
+		Continue: headops.ErrContinueInPlace,
 		NewYieldDue: func(ctx context.Context) func() bool {
 			return newYieldDue(ctx, bootYieldMargin)
 		},
@@ -42,17 +41,17 @@ func headT6G2Env(p *Plugin, reporter sdk.Reporter) t6g2Env {
 
 // headT6G2Items is HEAD's pool: taskkit.RunItems over an index slice, with
 // the shell's worker count (Concurrency is set; it defaults to one).
-func headT6G2Items(r sdk.Reporter, workers int) t6g2Items {
+func headT6G2Items(r taskkit.Reporter, workers int) t6g2Items {
 	return func(ctx context.Context, n int, loop t6g2Loop, fn func(context.Context, int) error) error {
 		idx := make([]int, n)
 		for i := range idx {
 			idx[i] = i
 		}
-		mode := opsregistry.ErrModeFail
+		mode := taskkit.ErrModeFail
 		if loop.Collect {
-			mode = opsregistry.ErrModeCollect
+			mode = taskkit.ErrModeCollect
 		}
-		return headops.RunItems(ctx, r, idx, fn, opsregistry.RunItemsOptions{
+		return headops.RunItems(ctx, r, idx, fn, taskkit.ItemsOptions{
 			Concurrency:       workers,
 			ErrMode:           mode,
 			Label:             loop.Label,

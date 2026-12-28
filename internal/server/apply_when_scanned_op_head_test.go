@@ -10,14 +10,15 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
 	metadatahandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/metadata"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"time"
-
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // RegisterApplyWhenScannedOp registers metadata.apply-when-scanned and
 // library.organize-when-scanned.
-func (s *Server) RegisterApplyWhenScannedOp(reg *opsregistry.Registry) error {
+func (s *Server) RegisterApplyWhenScannedOp(reg *headops.Registry) error {
 	if err := reg.RegisterOp(s.applyWhenScannedDef()); err != nil {
 		return err
 	}
@@ -25,13 +26,13 @@ func (s *Server) RegisterApplyWhenScannedOp(reg *opsregistry.Registry) error {
 }
 
 // applyWhenScannedDef is metadata.apply-when-scanned.
-func (s *Server) applyWhenScannedDef() opsregistry.OperationDef {
+func (s *Server) applyWhenScannedDef() headops.OperationDef {
 	return s.whenScannedDef(applyWhenScannedOpID, "metadata", applyWhenScannedTitle, applyWhenScannedHelp,
 		auth.PermLibraryEditMetadata, acceptsApplyKind)
 }
 
 // organizeWhenScannedDef is library.organize-when-scanned.
-func (s *Server) organizeWhenScannedDef() opsregistry.OperationDef {
+func (s *Server) organizeWhenScannedDef() headops.OperationDef {
 	return s.whenScannedDef(organizeWhenScannedOpID, "library", organizeWhenScannedTitle, organizeWhenScannedHelp,
 		auth.PermLibraryOrganize, acceptsOrganizeKind)
 }
@@ -39,26 +40,12 @@ func (s *Server) organizeWhenScannedDef() opsregistry.OperationDef {
 // whenScannedDef is one of the two queued-behind-the-scan defs. accepts says
 // which kinds this def runs; any other kind fails before anything is read or
 // written, so the def's permission always matches what it does.
-func (s *Server) whenScannedDef(opID, plugin, display, desc string, perm auth.Permission, accepts func(kind string) bool) opsregistry.OperationDef {
-	return opsregistry.OperationDef{
-		ID:              opID,
-		Preview:         opsregistry.PreviewSpec{Params: applyWhenScannedParams{}},
-		Plugin:          plugin,
-		DisplayName:     display,
-		Description:     desc,
-		DefaultPriority: opsregistry.PriorityHigh,
-		Cancellable:     true,
-		// Survives a restart: the user was told the change is queued.
-		ResumePolicy: opsregistry.ResumeRequeue,
-		Liveness:     opsregistry.LivenessManual,
-		// The wait beats every 30s; the apply itself is one uninterruptible
-		// call (a multi-file tag write-back can take minutes), so the gap
-		// allowed after the last beat is wider than the 5m default.
-		ProgressTimeout: 20 * time.Minute,
-		Timeout:         6 * time.Hour,
-		Permissions:     []auth.Permission{perm},
-		Capabilities:    []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite, opsregistry.CapFilesWrite},
-		Run: func(ctx context.Context, raw json.RawMessage, reporter opsregistry.Reporter) error {
+func (s *Server) whenScannedDef(opID, plugin, display, desc string, perm auth.Permission, accepts func(kind string) bool) headops.OperationDef {
+	return headops.OperationDef{
+		ID:      opID,
+		Preview: previewtest.PreviewSpec{Params: applyWhenScannedParams{}},
+		Timeout: 6 * time.Hour,
+		Run: func(ctx context.Context, raw json.RawMessage, reporter taskkit.Reporter) error {
 			var p applyWhenScannedParams
 			if err := json.Unmarshal(raw, &p); err != nil {
 				return fmt.Errorf("%s: decode params: %w", opID, err)

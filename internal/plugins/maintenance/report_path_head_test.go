@@ -8,7 +8,7 @@ import (
 	"io/fs"
 
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
+
 	"github.com/falkcorp/mediacore/library"
 )
 
@@ -39,7 +39,7 @@ func (p *Plugin) resolveReportPath(explicit, fileName string) (string, error) {
 // opReportFileName is "<prefix>-<opID>.tsv", the per-run report name the
 // repoint/recover/mark/merge/reap ops use. A reporter that carries no op ID
 // (direct calls in tests) yields "<prefix>-unknown-op.tsv".
-func opReportFileName(reporter sdk.Reporter, prefix string) string {
+func opReportFileName(reporter taskkit.Reporter, prefix string) string {
 	name := taskkit.OpID(reporter)
 	if name == "" {
 		name = "unknown-op"

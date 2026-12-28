@@ -558,32 +558,6 @@ func (s *Server) BackupRetentionDays() int {
 	return config.EffectiveBackupRetentionDays()
 }
 
-// ---- scan stand-down (maintenance.ScanController) ----
-//
-// These delegate to the operations registry's scan stand-down control (PR #3080)
-// so a write op can quiesce a running library.scan for its apply phase. Unlike
-// EnqueueOp, a nil registry is NOT an error here: no registry means no scanner to
-// race, so the safe degraded answer is "granted, nothing to stand down" — a no-op
-// release and, for renew/valid, true (the lease can't be lost because there is
-// none). That keeps ops running unchanged in test/degraded contexts while still
-// enforcing the interlock wherever a real scanner exists.
-
-// AcquireScanStandDown implements maintenance.ScanController.
-func (s *Server) AcquireScanStandDown(ctx context.Context, holderOpID, reason string) (func(), error) {
-	if s.opRegistry == nil {
-		return func() {}, nil
-	}
-	return s.opRegistry.AcquireScanStandDown(ctx, holderOpID, reason)
-}
-
-// RenewScanStandDown implements maintenance.ScanController.
-func (s *Server) RenewScanStandDown(holderOpID string) bool {
-	if s.opRegistry == nil {
-		return true
-	}
-	return s.opRegistry.RenewScanStandDown(holderOpID)
-}
-
 // triageLoadBooks reads every book the candidates name, plus its live file
 // rows, on a pool of runtime.NumCPU() workers. books[id] is nil for a failed or
 // missing lookup; files has an entry only for a book whose file read worked.
@@ -633,14 +607,6 @@ func (s *Server) triageLoadBooks(ctx context.Context, candidates []database.Dedu
 	}
 	_ = g.Wait()
 	return books, files, lookupErrs, firstLookupErr
-}
-
-// ScanStandDownValid implements maintenance.ScanController.
-func (s *Server) ScanStandDownValid(holderOpID string) bool {
-	if s.opRegistry == nil {
-		return true
-	}
-	return s.opRegistry.ScanStandDownValid(holderOpID)
 }
 
 // DedupTriageExactPending implements maintenance.ServerDeps. It pages all

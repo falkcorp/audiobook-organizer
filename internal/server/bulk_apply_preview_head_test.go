@@ -25,17 +25,16 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"time"
-
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // runBulkApplyPreview runs the core on a reporter and the three collaborators the
 // dry-run tests fake separately.
 func runBulkApplyPreview(
 	ctx context.Context,
-	reporter opsregistry.Reporter,
+	reporter taskkit.Reporter,
 	svc previewSummarySvc,
 	books claimBookReader,
 	results *resultLog,
@@ -48,34 +47,16 @@ func runBulkApplyPreview(
 }
 
 // RegisterBulkApplyPreviewOp registers "metadata.bulk-apply-preview".
-func (s *Server) RegisterBulkApplyPreviewOp(reg *opsregistry.Registry) error {
+func (s *Server) RegisterBulkApplyPreviewOp(reg *headops.Registry) error {
 	return reg.RegisterOp(s.bulkApplyPreviewDef())
 }
 
 // bulkApplyPreviewDef is HEAD's definition; its rationale is on bulkApplyPreviewNative.
-func (s *Server) bulkApplyPreviewDef() opsregistry.OperationDef {
-	return opsregistry.OperationDef{
-		ID:              bulkApplyPreviewOpID,
-		Liveness:        opsregistry.LivenessRunItems,
-		Plugin:          "metadata",
-		DisplayName:     "Preview Bulk Metadata Apply (dry run)",
-		Description:     "Dry run of a bulk metadata apply: works out, for each book, the candidate it would take, the certainty gate's verdict, the field changes and any rename, without applying anything. The finished operation's message gives the counts.",
-		DefaultPriority: opsregistry.PriorityNormal,
-		Cancellable:     true,
-		Timeout:         4 * time.Hour,
-		// Requeue, not Restart: the preview holds no checkpoint state and writes
-		// nothing to the library, so a run cut off by a restart is simply
-		// replaced by a fresh one. Unspecified is refused by the registry, and
-		// a refused registration stops the server from starting at all.
-		ResumePolicy: opsregistry.ResumeRequeue,
-		// Its own key: a preview never waits behind a real apply, and never
-		// merges into one (it declares no MergeQueuedParams).
-		ConcurrencyKey: bulkApplyPreviewOpID,
-		Permissions:    []auth.Permission{auth.PermLibraryView},
-		// Read-only: no CapLibraryWrite, no CapFilesWrite, and no scan
-		// stand-down hold — a preview can run while a scan does.
-		Capabilities: []opsregistry.Capability{opsregistry.CapLibraryRead},
-		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
+func (s *Server) bulkApplyPreviewDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      bulkApplyPreviewOpID,
+		Timeout: 4 * time.Hour,
+		Run: func(ctx context.Context, rawParams json.RawMessage, reporter taskkit.Reporter) error {
 			var p bulkApplyPreviewParams
 			if len(rawParams) > 0 {
 				if err := json.Unmarshal(rawParams, &p); err != nil {

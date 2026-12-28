@@ -7,44 +7,23 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/entities"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"time"
-
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // RegisterAuthorReclassifyOp registers the "entities.author-reclassify" v2 OperationDef.
-func (s *Server) RegisterAuthorReclassifyOp(reg *opsregistry.Registry) error {
+func (s *Server) RegisterAuthorReclassifyOp(reg *headops.Registry) error {
 	return reg.RegisterOp(s.authorReclassifyDef())
 }
 
 // authorReclassifyDef is HEAD's definition; its rationale is on authorReclassifyNative.
-func (s *Server) authorReclassifyDef() opsregistry.OperationDef {
-	return opsregistry.OperationDef{
-		ID:              entities.AuthorReclassifyOpID,
-		Liveness:        opsregistry.LivenessManual,
-		Plugin:          "entities",
-		DisplayName:     "Author Reclassify as Narrator",
-		Description:     "Turn an author into a narrator of the same name: every book credited to the author gains a narrator credit and loses the author credit, and the author record is deleted. Undoable.",
-		DefaultPriority: opsregistry.PriorityNormal,
-		// Interactive: a person pressed the button and is waiting on it.
-		NoWarmupWait: true,
-		Timeout:      time.Hour,
-		// ResumeRequeue (was ResumeDrop, RESUME AUDIT 2026-10-30): a re-run after a
-		// restart finds the author gone (a clean 404-shaped failure, no writes) or
-		// half moved; moved books no longer link to it, so only the rest are moved
-		// and journaled, and the narrator is find-or-create.
-		ResumePolicy: opsregistry.ResumeRequeue,
-		// The SAME key as entities.author-merge and ai.author-scan-apply: all three
-		// rewrite book_authors and delete authors, and the registry serializes runs
-		// that share a key, so a reclassify cannot interleave with a merge on the
-		// same rows.
-		ConcurrencyKey: "entities.author-merge",
-		Permissions:    []auth.Permission{auth.PermLibraryEditMetadata},
-		Capabilities:   []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite},
-		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
+func (s *Server) authorReclassifyDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      entities.AuthorReclassifyOpID,
+		Timeout: time.Hour,
+		Run: func(ctx context.Context, rawParams json.RawMessage, reporter taskkit.Reporter) error {
 			var p authorReclassifyOpParams
 			if len(rawParams) > 0 {
 				if err := json.Unmarshal(rawParams, &p); err != nil {

@@ -58,7 +58,7 @@ func (a asinBackfillOnCore) waiting() (bool, error) {
 // wireDedupRescoreStarter lets a dedup.signals save start its live
 // books.dedup.rescore re-band on core (HEAD: the plugin's registry EnqueueOp).
 func (s *Server) wireDedupRescoreStarter(p *dedupplugin.Plugin) {
-	if p == nil || s.tasksOnCore == nil || s.taskClient == nil {
+	if p == nil || s.taskClient == nil {
 		return
 	}
 	start := s.starter()
@@ -71,7 +71,7 @@ func (s *Server) wireDedupRescoreStarter(p *dedupplugin.Plugin) {
 // Without the tasks flip's task client there is nothing to start, and the
 // service keeps no queue (a metadata apply then only skips the enqueue).
 func (s *Server) wireASINBackfillQueue(p *metafetchplugin.Plugin) {
-	if p == nil || s.tasksOnCore == nil || s.taskClient == nil {
+	if p == nil || s.taskClient == nil {
 		return
 	}
 	a := asinBackfillOnCore{client: s.taskClient}

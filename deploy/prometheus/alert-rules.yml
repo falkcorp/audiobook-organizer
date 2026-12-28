@@ -15,42 +15,14 @@
 groups:
   - name: audiobook-organizer
     rules:
-      # OPS-5: operation wedges/failures were previously only noticed by a
-      # human. audiobook_organizer_operations_failed_total already exists
-      # (internal/metrics/metrics.go, IncOperationFailed) — alert on its
-      # rate rather than duplicating the counter. Threshold of 0.1/s
-      # sustained for 10m is conservative: on a single-instance deployment
-      # doing periodic imports/scans/dedup, transient failures are common,
-      # but a sustained ~6/min failure rate across a 10m window indicates a
-      # real regression (e.g. a bad importer run, a wedged op type) rather
-      # than isolated noise. Tune down as real-world false-positive/negative
-      # rates are observed.
-      # Since 05-PR2 operations_failed_total also counts runs stopped by
-      # their def's Timeout (they were counted as canceled before), so this
-      # rule now fires on timeouts too, as the V2 rule below does.
-      # Soak until 2026-11-09; then delete in a follow-up PR (the V2 rule
-      # below reads the OTel family audiobook_organizer_ops_runs_total).
-      - alert: AudiobookOrganizerOpFailuresHigh
-        expr: rate(audiobook_organizer_operations_failed_total[15m]) > 0.1
-        for: 10m
-        labels:
-          severity: warning
-        annotations:
-          summary: "audiobook-organizer operation failure rate is high"
-          description: >-
-            Operation failure rate has exceeded 0.1/s (sustained over 15m)
-            for at least 10 minutes. Check `journalctl -u
-            audiobook-organizer` and the Operations tab for the failing op
-            type(s).
-
-      # OTel twin of AudiobookOrganizerOpFailuresHigh (11-PR4). Counts runs in
-      # audiobook_organizer_ops_runs_total (plural "ops"). A run stopped by its
-      # def's Timeout is outcome=timed_out (05-PR2; it was outcome=canceled
-      # before) and counts as a failure here, as it now does in the old
-      # operations_failed_total.
-      # Summed by def_id so it keeps the old rule's per-operation threshold
-      # (the old rule fires per op_type series) and def_id lands on the alert.
-      # Soak until 2026-11-09 beside the old rule, then keep only this one.
+      # OPS-5: job failures were previously only noticed by a human. Counts runs
+      # in audiobook_organizer_ops_runs_total, core's executor. A run stopped by
+      # its kind's Timeout is outcome=timed_out and counts as a failure here.
+      # 0.1/s sustained for 10m is conservative: on a single instance doing
+      # periodic imports, scans and dedup, transient failures are common, but
+      # ~6/min across a 10m window is a real regression rather than noise.
+      # Summed by def_id, so the threshold is per kind and def_id lands on the
+      # alert.
       - alert: AudiobookOrganizerOpFailuresHighV2
         expr: sum by (def_id) (rate(audiobook_organizer_ops_runs_total{outcome=~"failed|timed_out"}[15m])) > 0.1
         for: 10m
@@ -139,64 +111,18 @@ groups:
             /var/lib/audiobook-organizer for at least 10 minutes. Requires
             node_exporter scraping the host (see prerequisite note above).
 
-      # OP-STALL (2026-07-17 devops follow-up, T12 item 2; finalized TODO #36):
-      # "op active but making no progress" — the class of incident behind the
-      # 3+ hour dedup.full-scan hang (docs/audits/2026-07-05-concurrency-
-      # single-threaded-hotspots.md) and the 9hr Pebble write-stall freeze
-      # (project_concurrency_followups_jul5). Both were only noticed by a
-      # human watching the UI, not by an alert.
-      #
-      # The exporter now exists: internal/metrics/metrics.go's
-      # audiobook_organizer_op_items_processed{op_id,op_type} gauge is set on
-      # every ProgressReporter.UpdateProgress call (internal/operations/
-      # registry/reporter_db.go, dbReporter.UpdateProgress ->
-      # metrics.SetOpProgress) and deleted the instant the op reaches a
-      # terminal state (registry.publishOpTerminal -> metrics.ClearOpProgress
-      # — the single choke point every terminal transition already routes
-      # through). Because the series only exists while an op is in flight, no
-      # separate "op_active" gauge is needed: the expr below implicitly
-      # requires the op to still be running simply by referencing a series
-      # that stops existing the moment it isn't. A companion
-      # audiobook_organizer_op_items_total{op_id,op_type} gauge is also
-      # exported (same lifecycle) so percent-complete is computable
-      # (op_items_processed / op_items_total) even though it isn't needed by
-      # this rule.
-      #
-      # rate() over a gauge is valid here because, within one op_id's
-      # lifetime, "current" is monotonically non-decreasing (a real progress
-      # counter) and the series is deleted rather than reset to 0 on
-      # completion — so there is never an in-series counter-reset for rate()
-      # to misinterpret.
-      # Soak until 2026-11-09; then delete in a follow-up PR (see
-      # AudiobookOrganizerOpStalledV2 below, which reads per-def series
-      # instead of this per-run gauge).
-      - alert: AudiobookOrganizerOpStalled
-        expr: rate(audiobook_organizer_op_items_processed[30m]) == 0
-        for: 30m
-        labels:
-          severity: warning
-        annotations:
-          summary: "audiobook-organizer operation appears stalled"
-          description: >-
-            An operation ({{ $labels.op_type }}, {{ $labels.op_id }}) has
-            been active for at least 30 minutes with zero items processed
-            in that window — likely wedged rather than merely slow. Check
-            `journalctl -u audiobook-organizer` and GET
-            /api/core/v1/tasks/runs/{{ $labels.op_id }}/log for the last log line.
-
-      # OTel replacement for AudiobookOrganizerOpStalled (11-PR4). Fires per
-      # def_id when the most idle executing run of that def has been silent
+      # "op active but making no progress" (OPS-5): the class of incident behind
+      # the 3+ hour dedup.full-scan hang (docs/audits/2026-07-05-concurrency-
+      # single-threaded-hotspots.md), which only a human watching the UI noticed.
+      # Fires per def_id when the most idle executing run of that def has been silent
       # for longer than that def's own silence budget, with a 30-minute floor.
-      # audiobook_organizer_ops_progress_age_seconds is read from the
-      # registry's in-memory runHandle.lastProgressAt, the clock the stuck-op
-      # watchdog uses, at scrape time. Every UpdateProgress stamps it,
+      # audiobook_organizer_ops_progress_age_seconds is the clock core's
+      # stuck-run watchdog uses, read at scrape time. Every progress report stamps it,
       # including a heartbeat that repeats the same value. So a phase that
       # reports a constant current is alive while it keeps reporting: a
       # database backup at 0/0, or a hash pass pinned at total/total. Item
       # throughput (rate of ops_items_total) cannot see those phases and
-      # would fire on them. (That counter is audiobook_organizer_ops_items_total,
-      # plural "ops", NOT the legacy per-run gauge
-      # audiobook_organizer_op_items_total.)
+      # would fire on them.
       # A run that has not reported yet in this attempt is aged from the
       # attempt's start. A run claimed by the dispatcher but not yet picked
       # up by a worker has no age and cannot fire this rule.
@@ -216,8 +142,7 @@ groups:
       # only rides out a missed scrape or a restart, and the alert fires about
       # 5 minutes after the budget (or the 30m floor) is exceeded.
       # Unit tests: alert-rules.test.yml (promtool test rules), run by
-      # internal/opsmetrics TestPromRules_Promtool when promtool is on PATH.
-      # Soak until 2026-11-09 beside the old rule.
+      # internal/telemetrypolicy TestPromRules_Promtool when promtool is on PATH.
       - alert: AudiobookOrganizerOpStalledV2
         expr: >-
           max by (def_id) (audiobook_organizer_ops_progress_age_seconds)

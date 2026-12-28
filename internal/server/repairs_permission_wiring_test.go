@@ -10,8 +10,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"iter"
 	"net/http"
 	"net/http/httptest"
@@ -29,7 +27,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -57,9 +55,6 @@ func repairsLaneServer(t *testing.T, enableAuth, withUsers bool) (srv *Server, e
 // that holds no rows.
 func repairsLaneOptions(client func() tasks.Client) []ServerOption {
 	return []ServerOption{
-		WithTasksOnCore(func(context.Context, string, json.RawMessage, opsregistry.EnqueueOptions) (string, error) {
-			return "", errors.New("repairs permission test: nothing forwards")
-		}),
 		WithTaskClient(client),
 		WithTaskRows(func() TaskRows { return repairsPermRows{} }),
 	}
@@ -101,9 +96,6 @@ func repairsPermServerWith(t *testing.T, enableAuth, withUsers bool, opts ...Ser
 	}
 	srv = newTestServerWith(t, store, opts...)
 	t.Cleanup(func() {
-		if srv.opRegistry != nil {
-			_ = srv.opRegistry.Shutdown(context.Background())
-		}
 		if srv.fileIOPool != nil {
 			srv.fileIOPool.Stop()
 		}

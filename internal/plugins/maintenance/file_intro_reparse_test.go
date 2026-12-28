@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"reflect"
 	"strings"
 	"sync"
@@ -16,9 +17,7 @@ import (
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
 	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // Invented text only: Batman titles, Batman characters.
@@ -290,7 +289,7 @@ func (q reparseQueue) ListActiveOperationsV2() ([]database.OperationV2Row, error
 	return q.active, q.err
 }
 
-func newReparseEnv(s *reparseFakeStore, rep sdk.Reporter) reparseFileIntrosEnv {
+func newReparseEnv(s *reparseFakeStore, rep taskkit.Reporter) reparseFileIntrosEnv {
 	return reparseFileIntrosEnv{reads: s, writer: s, queue: reparseQueue{}, reporter: rep, workers: 4, now: rpClock}
 }
 
@@ -1049,19 +1048,6 @@ func TestReparseFileIntros_ReportsTheWriteVolume(t *testing.T) {
 	}
 }
 
-// The op's description tells the operator a live run is not recommended yet.
-func TestReparseFileIntrosDef_DescriptionWarnsAboutALiveRun(t *testing.T) {
-	d := (&Plugin{}).reparseFileIntrosDef().Description
-	for _, want := range []string{"NOT recommended", "something reads the field", "bytes"} {
-		if !strings.Contains(d, want) {
-			t.Errorf("description lacks %q: %s", want, d)
-		}
-	}
-	if strings.Contains(strings.ToLower(d), "resumable") || strings.Contains(d, "continues after") {
-		t.Errorf("description still claims a resume position: %s", d)
-	}
-}
-
 // The writer's decision is made on the row as it is when the write happens. A
 // concurrent change of the text between the op's read and the write is judged
 // afresh and counted from the fresh decision.
@@ -1188,47 +1174,6 @@ func TestReparseFileIntros_SamplesAreBoundedDeterministicAndFileIdsOnly(t *testi
 		if strings.Contains(string(raw), leak) {
 			t.Errorf("the op result contains %q: %s", leak, raw)
 		}
-	}
-}
-
-// The op declares what the registry and the architecture guards read.
-func TestReparseFileIntrosDef(t *testing.T) {
-	def := (&Plugin{}).reparseFileIntrosDef()
-	if def.ID != "maintenance.reparse-file-intros" {
-		t.Errorf("ID = %q", def.ID)
-	}
-	if def.ResumePolicy != sdk.ResumeRestart || def.Run == nil || !def.Cancellable {
-		t.Errorf("resume=%v run-nil=%v cancellable=%v", def.ResumePolicy, def.Run == nil, def.Cancellable)
-	}
-	caps := map[sdk.Capability]bool{}
-	for _, c := range def.Capabilities {
-		caps[c] = true
-	}
-	if !caps[sdk.CapLibraryRead] || !caps[sdk.CapLibraryWrite] {
-		t.Errorf("capabilities = %v", def.Capabilities)
-	}
-	// The description says what the op does NOT do.
-	for _, want := range []string{"NOTHING else is written", "IntroParse", "dry_run defaults to true"} {
-		if !strings.Contains(def.Description, want) {
-			t.Errorf("description does not say %q", want)
-		}
-	}
-	// dry_run omitted means preview, spelled either way.
-	var p reparseFileIntrosParams
-	if err := json.Unmarshal([]byte(`{}`), &p); err != nil {
-		t.Fatal(err)
-	}
-	if dry, err := opmode.ResolveDryRun(reparseFileIntrosID, p.DryRun, p.DryRunCamel); err != nil || !dry {
-		t.Errorf("omitted dry_run resolves to %v (err %v), want preview", dry, err)
-	}
-	// A checkpoint or job record written by the keyed round of this op still carries
-	// resume_after_* fields; they are ignored, and dry_run=false still means live.
-	p = reparseFileIntrosParams{}
-	if err := json.Unmarshal([]byte(`{"dry_run": false, "resume_after_book_id": "b1", "resume_after_file_id": "f7"}`), &p); err != nil {
-		t.Fatal(err)
-	}
-	if dry, err := opmode.ResolveDryRun(reparseFileIntrosID, p.DryRun, p.DryRunCamel); err != nil || dry {
-		t.Errorf("dry_run=false parsed as dry=%v err=%v", dry, err)
 	}
 }
 

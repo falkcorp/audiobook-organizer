@@ -4,10 +4,10 @@
 package maintenance
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // sdkToOpsAdapter wraps sdk.Reporter so that existing server helpers that
@@ -17,11 +17,11 @@ import (
 //   - v1 ProgressReporter: Log(level string, message string, details *string) error
 //   - v2 sdk.Reporter:     Log(level slog.Level, message string, attrs ...slog.Attr) error
 type sdkToOpsAdapter struct {
-	r sdk.Reporter
+	r taskkit.Reporter
 }
 
 // newOpsAdapter creates a v1 ProgressReporter backed by a v2 sdk.Reporter.
-func newOpsAdapter(r sdk.Reporter) operations.ProgressReporter {
+func newOpsAdapter(r taskkit.Reporter) operations.ProgressReporter {
 	return &sdkToOpsAdapter{r: r}
 }
 

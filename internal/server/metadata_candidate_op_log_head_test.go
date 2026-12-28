@@ -4,13 +4,12 @@
 package server
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
-
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // logCandidateOutcome writes one book's outcome line to the op log.
-func logCandidateOutcome(reporter opsregistry.Reporter, r CandidateResult) {
+func logCandidateOutcome(reporter taskkit.Reporter, r CandidateResult) {
 	logCandidateOutcomeVia(func(level slog.Level, msg string, attrs ...slog.Attr) {
 		_ = reporter.Log(level, msg, attrs...)
 	}, r)

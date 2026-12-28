@@ -23,6 +23,7 @@ package dedup
 import (
 	"context"
 	"encoding/json"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"testing"
 
@@ -31,7 +32,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // ─── test helpers ────────────────────────────────────────────────────────────
@@ -56,7 +56,7 @@ func newTestEmbeddingStorePurge(t *testing.T) *database.EmbeddingStore {
 // sdk.Reporter is an alias for registry.Reporter which requires Logger() *slog.Logger.
 type mockReporter struct{}
 
-var _ sdk.Reporter = (*mockReporter)(nil)
+var _ taskkit.Reporter = (*mockReporter)(nil)
 
 func (m *mockReporter) UpdateProgress(current, total int, message string) error { return nil }
 func (m *mockReporter) IsCanceled() bool                                        { return false }
@@ -65,7 +65,7 @@ func (m *mockReporter) Log(level slog.Level, message string, attrs ...slog.Attr)
 	return nil
 }
 func (m *mockReporter) Checkpoint(state any) error { return nil }
-func (m *mockReporter) RunPhase(ctx context.Context, name string, fn func(context.Context, sdk.Reporter) error) error {
+func (m *mockReporter) RunPhase(ctx context.Context, name string, fn func(context.Context, taskkit.Reporter) error) error {
 	return fn(ctx, m)
 }
 func (m *mockReporter) Trigger(ctx context.Context, eventName string, payload any) error {
@@ -337,7 +337,7 @@ func purgeFPStore() *database.MockStore {
 	}
 }
 
-func runPurgeApply(t *testing.T, p *Plugin, rep sdk.Reporter) {
+func runPurgeApply(t *testing.T, p *Plugin, rep taskkit.Reporter) {
 	t.Helper()
 	params, err := json.Marshal(purgeLegacyFPParams{Apply: true, CutoverDate: "2099-01-01T00:00:00Z"})
 	require.NoError(t, err)

@@ -30,7 +30,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/outcomes"
-	maintenanceplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/maintenance"
 	"github.com/falkcorp/audiobook-organizer/internal/scanlock"
 	"github.com/falkcorp/audiobook-organizer/internal/tagger"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
@@ -1022,7 +1021,7 @@ type headBatchApplyRun struct {
 }
 
 func (r *headBatchApplyRun) WriteFiles(ctx context.Context, id string, check func() error, pt *metafetch.ApplyPhaseTimings) error {
-	ctx = outcomes.WithOpID(ctx, maintenanceplugin.OpIDFromContext(ctx))
+	ctx = outcomes.WithOpID(ctx, string(tasks.RunIDFrom(ctx)))
 	return r.svc.FinishApplyFileWorkTimed(tagger.WithoutBackup(ctx), id, "", true, true, metafetch.Unattended, check, pt)
 }
 func (r *headBatchApplyRun) Unreadable() int { return r.claims.Unreadable() }
@@ -1034,7 +1033,7 @@ func (r *headBatchApplyRun) Skip(id string, pin *metafetch.CandidatePin) (applyR
 func (r *headBatchApplyRun) Apply(ctx context.Context, id string, a batchApplyArgs) applyOutcome {
 	// Stamp the running operation on every ledger entry this book's apply writes
 	// (candidate_apply here, tag_write/cover/rename in the file work below).
-	ctx = outcomes.WithOpID(ctx, maintenanceplugin.OpIDFromContext(ctx))
+	ctx = outcomes.WithOpID(ctx, string(tasks.RunIDFrom(ctx)))
 	out := applyCachedCandidateForBookPhased(ctx, r.svc, r.books, id, a.WriteBack, a.Check, a.Timings, r.claims, a.Pin, a.Mode, a.Batch)
 
 	r.refusals.Settle(id, out, a.HadPrior, a.Pin)

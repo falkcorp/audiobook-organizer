@@ -7,38 +7,26 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/applygate"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
 
-func (p *Plugin) authorPathLinkDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:          "maintenance.author-path-link",
-		Preview:     sdk.PreviewSpec{Params: authorPathLinkParams{}},
-		Liveness:    sdk.LivenessManual,
-		Plugin:      "maintenance",
-		DisplayName: "Link path-derived authors to author rows",
-		Description: authorPathLinkHelp,
-		// Idempotent: a linked book has a non-nil scalar and is out of the
-		// population, so a restart re-plans from current state.
-		ResumePolicy:    sdk.ResumeRestart,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.author-path-link",
-		Writes:          []sdk.Resource{sdk.ResBooks, sdk.ResAuthors},
-		Reads:           []sdk.Resource{sdk.ResBooks, sdk.ResAuthors},
-		Cancellable:     true,
-		Timeout:         2 * time.Hour,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runAuthorPathLink,
+func (p *Plugin) authorPathLinkDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "maintenance.author-path-link",
+		Preview: previewtest.PreviewSpec{Params: authorPathLinkParams{}},
+		Timeout: 2 * time.Hour,
+		Run:     p.runAuthorPathLink,
 	}
 }
 
-func (p *Plugin) runAuthorPathLink(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runAuthorPathLink(ctx context.Context, rawParams json.RawMessage, reporter taskkit.Reporter) error {
 	var params authorPathLinkParams
 	if len(rawParams) > 0 {
 		if err := json.Unmarshal(rawParams, &params); err != nil {
@@ -60,7 +48,7 @@ func (p *Plugin) runAuthorPathLink(ctx context.Context, rawParams json.RawMessag
 	return err
 }
 
-func (p *Plugin) authorPathLink(ctx context.Context, params authorPathLinkParams, reporter sdk.Reporter) (*authorPathLinkResult, error) {
+func (p *Plugin) authorPathLink(ctx context.Context, params authorPathLinkParams, reporter taskkit.Reporter) (*authorPathLinkResult, error) {
 	store := p.deps.OpsStore()
 	if store == nil {
 		return nil, fmt.Errorf("database not initialized")

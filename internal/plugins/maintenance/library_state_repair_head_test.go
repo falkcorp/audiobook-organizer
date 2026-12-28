@@ -7,10 +7,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
@@ -23,30 +23,11 @@ func (p libraryStateRepairParams) dryRun() bool {
 	return dry
 }
 
-func (p *Plugin) repairLibraryStateDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:          "maintenance.repair-library-state",
-		Preview:     sdk.PreviewSpec{Params: libraryStateRepairParams{}},
-		Plugin:      "maintenance",
-		DisplayName: "Repair stale library_state on already-organized books",
-		Description: "Writes library_state=\"organized\" on books that are already under RootDir and " +
-			"carry organized_file_hash but whose state was stamped back to the scanner's creation " +
-			"default. Moves NO files. Never touches organized_source, iTunes paths, or a state " +
-			"outside its allowlist. DEFAULT DRY RUN: pass {\"dry_run\": false} to write.",
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.repair-library-state",
-		// Book rows, and the merge redirect of a book this makes visible
-		// (merge.MakeListed). No book_file row is written.
-		Writes: []sdk.Resource{sdk.ResBooks, sdk.Resource(bookres.SyncIdentity), sdk.Resource(bookres.UserState)},
-		// ResumeRequeue: an apply interrupted by a restart re-runs from the start.
-		// That is cheap and safe — a repaired row now reads "organized" and is
-		// simply not selected again, which is also what makes "re-run after a
-		// partial apply finishes the rest" true.
-		ResumePolicy: sdk.ResumeRequeue,
-		Liveness:     sdk.LivenessRunItems,
-		Cancellable:  true,
-		Capabilities: []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run: func(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) repairLibraryStateDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "maintenance.repair-library-state",
+		Preview: previewtest.PreviewSpec{Params: libraryStateRepairParams{}},
+		Run: func(ctx context.Context, raw json.RawMessage, reporter taskkit.Reporter) error {
 			return p.runRepairLibraryState(ctx, raw, reporter)
 		},
 	}
@@ -54,7 +35,7 @@ func (p *Plugin) repairLibraryStateDef() sdk.OperationDef {
 
 // runRepairLibraryState is the v2 shell: HEAD's strict params decode and mode
 // resolution, then the shared core.
-func (p *Plugin) runRepairLibraryState(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runRepairLibraryState(ctx context.Context, rawParams json.RawMessage, reporter taskkit.Reporter) error {
 	var params libraryStateRepairParams
 	if err := decodeStrictParams(rawParams, &params); err != nil {
 		return fmt.Errorf("repair-library-state: decode params: %w", err)
@@ -74,7 +55,7 @@ func (p *Plugin) runRepairLibraryState(ctx context.Context, rawParams json.RawMe
 	return p.finishLibraryStateRepair(reporter, &res)
 }
 
-func (p *Plugin) finishLibraryStateRepair(reporter sdk.Reporter, res *libraryStateRepairResult) error {
+func (p *Plugin) finishLibraryStateRepair(reporter taskkit.Reporter, res *libraryStateRepairResult) error {
 	if err := headops.ReporterSetResult(reporter, res); err != nil {
 		reporter.Logger().Debug("repair-library-state: result not persisted", "err", err)
 	}

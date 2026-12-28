@@ -7,49 +7,30 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
 
-func (p *Plugin) itunesCloneIntoLibraryDef() sdk.OperationDef {
-	return sdk.OperationDef{
+func (p *Plugin) itunesCloneIntoLibraryDef() headops.OperationDef {
+	return headops.OperationDef{
 		ID: "itunes.clone-into-library",
 		// apply, rollback and repair are three kinds of write and Run refuses
 		// more than one; with none it is a dry run. A preview writes all three
 		// false; a live run must name exactly one itself.
-		Preview: sdk.PreviewSpec{Params: icParams{}, LiveOneOf: []string{"apply", "rollback", "repair"}},
-		// Renamed 2026-09-25 (naming audit class 8): every iTunes op lives in itunes.*, whichever Go package implements it.
-		FormerIDs:   []string{"maintenance.itunes-clone-into-library"},
-		Liveness:    sdk.LivenessManual,
-		Plugin:      "maintenance",
-		DisplayName: "Clone iTunes-only books into the library",
-		Description: "Finds groups and ungrouped books with active iTunes files but no library file on disk. " +
-			"Creates an organized version by reflink, reuses byte-identical files and clones beside conflicts. " +
-			"Use the reported group_ids (including book:<id> for singletons) for both apply and rollback. " +
-			"Explicit mixed books get " +
-			"only the iTunes-side files cloned into that folder. DRY-RUN BY DEFAULT: apply=true needs group_ids " +
-			"and refuses while library.scan runs; rollback=true with group_ids reverses a clone from its record; " +
-			"repair=true with group_ids copies a missing chapter table onto an existing clone and re-runs the " +
-			"primary hand-off.",
-		// ResumeRequeue: apply re-plans every group from fresh rows and skips finished ones
-		// (no longer held, or destinations exist); rollback and repair skip what is done.
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "itunes.clone-into-library",
-		Cancellable:     true,
-		Timeout:         4 * time.Hour,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runITunesCloneIntoLibrary,
+		Preview: previewtest.PreviewSpec{Params: icParams{}, LiveOneOf: []string{"apply", "rollback", "repair"}},
+		Timeout: 4 * time.Hour,
+		Run:     p.runITunesCloneIntoLibrary,
 	}
 }
 
-func (p *Plugin) runITunesCloneIntoLibrary(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runITunesCloneIntoLibrary(ctx context.Context, raw json.RawMessage, reporter taskkit.Reporter) error {
 	var params icParams
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &params); err != nil {
@@ -67,7 +48,7 @@ func (p *Plugin) runITunesCloneIntoLibrary(ctx context.Context, raw json.RawMess
 
 // itunesCloneIntoLibrary is the v2 shell: HEAD's nil-store check and runner,
 // then the shared core.
-func (p *Plugin) itunesCloneIntoLibrary(ctx context.Context, params icParams, rootDir string, reporter sdk.Reporter) (*icReport, error) {
+func (p *Plugin) itunesCloneIntoLibrary(ctx context.Context, params icParams, rootDir string, reporter taskkit.Reporter) (*icReport, error) {
 	opsStore, vps := p.deps.OpsStore(), p.deps.VersionPrimaryStore()
 	if opsStore == nil || vps == nil {
 		return nil, fmt.Errorf("database not initialized")

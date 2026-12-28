@@ -7,30 +7,22 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
-func (p *Plugin) orphanBookFilesRepointPlanDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "maintenance.orphan-book-files-repoint-plan",
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "maintenance",
-		DisplayName:     "Orphan book_file repoint plan (dry run)",
-		Description:     orphanBookFilesRepointPlanHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.orphan-book-files-repoint-plan",
-		Cancellable:     true,
-		Timeout:         30 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead},
-		Run:             p.runOrphanBookFilesRepointPlan,
+func (p *Plugin) orphanBookFilesRepointPlanDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "maintenance.orphan-book-files-repoint-plan",
+		Timeout: 30 * time.Minute,
+		Run:     p.runOrphanBookFilesRepointPlan,
 	}
 }
 
-func (p *Plugin) runOrphanBookFilesRepointPlan(ctx context.Context, _ json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runOrphanBookFilesRepointPlan(ctx context.Context, _ json.RawMessage, reporter taskkit.Reporter) error {
 	ops := p.deps.OpsStore()
 	if ops == nil {
 		return fmt.Errorf("database not initialized")

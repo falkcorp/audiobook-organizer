@@ -7,32 +7,25 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // RegisterCatalogHarvestOp registers catalog.harvest-authors. It is
 // registered whether or not catalog.enabled is set (the op-id ledger needs
 // the def to exist); Run refuses while the flag is off.
-func (s *Server) RegisterCatalogHarvestOp(reg *opsregistry.Registry) error {
+func (s *Server) RegisterCatalogHarvestOp(reg *headops.Registry) error {
 	catalogHarvestLog.Info("startup: catalog.enabled=%v (author catalog op and /catalog routes are %s)",
 		config.AppConfig.Catalog.Enabled, map[bool]string{true: "live", false: "refusing"}[config.AppConfig.Catalog.Enabled])
 	return reg.RegisterOp(s.catalogHarvestDef())
 }
-
-// catalogHarvestMinCheckpointInterval arms the watchdog's uncheckpointed
-// strike (ResumeRestart + nonzero interval). Sized from the worst case: the
-// run checkpoints after an author finishes, and one author is at most 40
-// listing pages plus owned-ASIN lookups at a per-worker share of the
-// sub-limiter, plus up to 5 minutes of Retry-After backoff per throttled
-// request. 30 minutes covers that without striking a healthy run.
-const catalogHarvestMinCheckpointInterval = 30 * time.Minute
 
 // catalogHarvestParams are the op's params. Every field is optional.
 //
@@ -58,55 +51,16 @@ type catalogHarvestParams struct {
 }
 
 // catalogHarvestDef is HEAD's definition; its rationale is on catalogHarvestNative.
-func (s *Server) catalogHarvestDef() opsregistry.OperationDef {
-	return opsregistry.OperationDef{
-		ID:          catalogHarvestOpID,
-		Preview:     opsregistry.PreviewSpec{Params: catalogHarvestParams{}},
-		Liveness:    opsregistry.LivenessRunItems,
-		Plugin:      "catalog",
-		DisplayName: "Harvest Author Catalogs",
-		Description: "Lists every Audible title by each owned author into the author catalog (cat:* keys only; never touches books or files). Dry run by default: census and estimates only.",
-		// Expected WARNs (not an outage): a legitimately empty first harvest
-		// -- never-harvested authors whose Audible listing really is empty --
-		// trips the zero-total breaker, or leaves the run too small to judge,
-		// on every run until those authors' empty streak spans
-		// catalog.ZeroTotalAcceptWindow (7 days). With a daily schedule that
-		// is a breaker-trip WARN per day for up to 7 days. The message splits
-		// the zero answers into first-time and repeat-zero: a run whose zeros
-		// are mostly repeat-zero is those empty authors working through their
-		// window; an outage shows up as first-time zeros from authors that
-		// have entries on file.
-		//
-		// Cancellable: an author interrupted mid-listing is recorded partial
-		// and retried next run.
-		Cancellable:     true,
-		DefaultPriority: opsregistry.PriorityLow,
-		Timeout:         24 * time.Hour,
-		// Resume skips by per-author state, not by slice position: the
-		// author list is rebuilt from the library on every start, so an
-		// index into it would point at a different author after any import.
-		ResumePolicy:          opsregistry.ResumeRestart,
-		MinCheckpointInterval: catalogHarvestMinCheckpointInterval,
-		ConcurrencyKey:        "catalog.harvest",
-		// The harvest, metadata.candidate-fetch, metafetch.asin-backfill
-		// and identification.advance all spend Audible's token bucket;
-		// NotWhile is one-directional ("must not be running for THIS op to
-		// start"), so each of the others carries the reverse entry for
-		// catalog.harvest-authors.
-		//
-		// catalog.coverage-report is listed too: it reads the author blocks
-		// this op writes and itself depends on this op, so each refuses to
-		// start while the other runs (the write-set gate does not consult
-		// Reads, so NotWhile is the only way to hold the harvest back).
-		DependsOn:    []string{"metadata.candidate-fetch", "metafetch.asin-backfill", identificationAdvanceOpID, catalogCoverageOpID},
-		Writes:       []opsregistry.Resource{opsregistry.ResCatalog},
-		Permissions:  []auth.Permission{auth.PermSettingsManage},
-		Capabilities: []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite, opsregistry.CapNetworkAudible},
-		Run:          s.runCatalogHarvestOp,
+func (s *Server) catalogHarvestDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      catalogHarvestOpID,
+		Preview: previewtest.PreviewSpec{Params: catalogHarvestParams{}},
+		Timeout: 24 * time.Hour,
+		Run:     s.runCatalogHarvestOp,
 	}
 }
 
-func (s *Server) runCatalogHarvestOp(ctx context.Context, raw json.RawMessage, reporter opsregistry.Reporter) error {
+func (s *Server) runCatalogHarvestOp(ctx context.Context, raw json.RawMessage, reporter taskkit.Reporter) error {
 	cfg := config.AppConfig.Catalog
 	if err := catalogHarvestStart(cfg); err != nil {
 		return err
@@ -136,7 +90,7 @@ func (s *Server) runCatalogHarvestOp(ctx context.Context, raw json.RawMessage, r
 // error's hold itself, so the harvest no longer writes one.
 //
 // It is HEAD's shell over catalogHarvestCore.
-func runCatalogHarvest(ctx context.Context, reporter opsregistry.Reporter, store database.Store, cat *database.CatalogStore,
+func runCatalogHarvest(ctx context.Context, reporter taskkit.Reporter, store database.Store, cat *database.CatalogStore,
 	lister metadata.AuthorLister, held func() bool, p catalogHarvestParams, dryRun bool, cfg config.CatalogConfig) error {
 	h := headCatalogHarvest{store: store, cat: cat, lister: lister, held: held, reporter: reporter}
 	env := catalogHarvestEnv{t7Env: t7HeadEnv(reporter, !dryRun), Store: h, Writer: h}

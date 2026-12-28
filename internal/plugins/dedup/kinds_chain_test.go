@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"log/slog"
 	"strings"
 	"sync"
@@ -20,13 +21,11 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/tasks/taskstest"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/fingerprint"
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/headparams"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // chainSpy is the reads, writer and rescore a test hands the chain kinds. It
@@ -122,31 +121,6 @@ func chainFakeDeps(t *testing.T) ChainKindDeps {
 	t.Helper()
 	_, d := newChainSpy()
 	return d
-}
-
-func chainRows() []kindRow {
-	return []kindRow{
-		{
-			HeadID: "dedup.lsh-index-build", Title: "Build LSH fingerprint index",
-			HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
-			Priority: tasks.PriorityLow, Timeout: 120 * time.Minute,
-			Writes: []bookres.Resource{bookres.FingerprintIndex, bookres.Settings}, Reads: []bookres.Resource{bookres.BookFiles},
-			Par: []string{"cpu"}, ParGot: []tasks.Parallelism{tasks.CPU()},
-			HeadKey: "dedup.lsh-index",
-		},
-		{
-			HeadID: "dedup.run-all", Title: "Find all duplicates",
-			HeadResume: sdk.ResumeRestart, Resume: tasks.ResumeContinue, HeadReadsCheckpoint: true,
-			Priority: tasks.PriorityLow, Timeout: 24 * time.Hour, ReadOnly: true,
-			HeadKey: "dedup.run-all",
-		},
-		{
-			HeadID: "dedup.label-refinement", Title: "Label refinement (report only)",
-			HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
-			Priority: tasks.PriorityLow, Timeout: 2 * time.Hour, ReadOnly: true,
-			HeadKey: "dedup.label-refinement",
-		},
-	}
 }
 
 func chainWriteProbes(t *testing.T) []writeProbe {
@@ -282,7 +256,7 @@ func TestDedupChain_LSHFansOutOverTheCPUPool(t *testing.T) {
 }
 
 func TestDedupChain_LSHHeadShellNeedsAnLSHStore(t *testing.T) {
-	err := (&Plugin{}).runLSHIndexBuild(context.Background(), nil, &mockReporter{})
+	err := (&chainPlugin{Plugin: &Plugin{}}).runLSHIndexBuild(context.Background(), nil, &mockReporter{})
 	require.ErrorContains(t, err, "store does not implement LSHIndexStore")
 }
 
@@ -469,7 +443,7 @@ func TestDedupChain_ARunWithNoIDIsRefusedInEachShellsWords(t *testing.T) {
 // noIDRegistry accepts every enqueue and returns no operation id.
 type noIDRegistry struct{ *runAllRegistry }
 
-func (noIDRegistry) EnqueueOp(context.Context, string, any, ...sdk.EnqueueOption) (string, error) {
+func (noIDRegistry) EnqueueOp(context.Context, string, any, ...headops.EnqueueOption) (string, error) {
 	return "", nil
 }
 

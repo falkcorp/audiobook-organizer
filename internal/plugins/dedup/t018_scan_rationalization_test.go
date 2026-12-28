@@ -17,25 +17,25 @@ package dedup
 import (
 	"context"
 	"encoding/json"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"strings"
 	"testing"
 
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // ─── helpers shared with other tests ─────────────────────────────────────────
 
 // findOp returns the OperationDef with the given ID from the list, or an empty
 // def if not found.
-func findOp(ops []sdk.OperationDef, id string) (sdk.OperationDef, bool) {
+func findOp(ops []headops.OperationDef, id string) (headops.OperationDef, bool) {
 	for _, op := range ops {
 		if op.ID == id {
 			return op, true
 		}
 	}
-	return sdk.OperationDef{}, false
+	return headops.OperationDef{}, false
 }
 
 // ─── Criterion 1: both IDs registered, async has deprecation note ─────────────
@@ -67,16 +67,6 @@ func TestT018_BothOpIDsRegistered(t *testing.T) {
 		t.Error("dedup.embed-async has nil Run")
 	}
 
-	// Spec: embed-async must carry a deprecation notice so UI/ops teams
-	// can identify it as the legacy path.
-	if !strings.Contains(strings.ToLower(embedAsync.DisplayName), "deprecat") {
-		t.Errorf("dedup.embed-async DisplayName should contain 'deprecated', got: %q", embedAsync.DisplayName)
-	}
-
-	// embed-scan must NOT have a deprecation notice (it is the current path).
-	if strings.Contains(strings.ToLower(embedScan.DisplayName), "deprecat") {
-		t.Errorf("dedup.embed-scan DisplayName should NOT contain 'deprecated', got: %q", embedScan.DisplayName)
-	}
 }
 
 // ─── Criterion 2: embed-async delegates with async=true ──────────────────────

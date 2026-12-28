@@ -6,7 +6,6 @@ package maintenance
 import (
 	"context"
 	"errors"
-	"slices"
 	"strings"
 	"testing"
 
@@ -75,26 +74,4 @@ func TestRecompactActivityDigests_FailureIsSurfacedWithPartialCounters(t *testin
 	if joined := strings.Join(rep.logs, "\n"); !strings.Contains(joined, "FAILED after recompacting 2 digest(s)") {
 		t.Errorf("log missing the failure line; got:\n%s", joined)
 	}
-}
-
-// TestRecompactActivityDigests_DefIsRegistered pins the wiring: the handler
-// enqueues by RecompactActivityDigestsDefID, so a def that is not registered
-// turns every admin request into a 500 with no op behind it.
-func TestRecompactActivityDigests_DefIsRegistered(t *testing.T) {
-	p := New(fakeDeps{})
-	def := p.recompactActivityDigestsDef()
-	if def.ID != RecompactActivityDigestsDefID {
-		t.Fatalf("def id = %q, want %q", def.ID, RecompactActivityDigestsDefID)
-	}
-	if def.ConcurrencyKey != p.cleanupActivityLogDef().ConcurrencyKey {
-		t.Errorf("concurrency key = %q, want the nightly cleanup's so the two never rewrite the same digest at once", def.ConcurrencyKey)
-	}
-	reg := &phantomCaptureRegistry{}
-	if err := p.Register(reg); err != nil {
-		t.Fatalf("register: %v", err)
-	}
-	if slices.Contains(reg.ids, RecompactActivityDigestsDefID) {
-		return
-	}
-	t.Errorf("Register did not register %q; got %v", RecompactActivityDigestsDefID, reg.ids)
 }

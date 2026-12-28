@@ -3,12 +3,6 @@
 
 package taskkit
 
-// Progress is pkg/plugin/sdk's Progress, moved here at the tasks flip (F5-18
-// step 4b) so the native kinds report bar progress without importing the
-// plugin SDK, which the engine deletion removes with HEAD's registry. Its
-// behaviour is unchanged: the sink is the kind env's Progress hook
-// (ProgressFunc).
-
 import "fmt"
 
 // Progress is a thin wrapper around a progress sink that:

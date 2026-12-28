@@ -8,66 +8,29 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"log/slog"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
 
-func (p *Plugin) creditsBackfillDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:          creditsBackfillOpID,
-		Preview:     sdk.PreviewSpec{Params: creditsBackfillParams{}},
-		Liveness:    sdk.LivenessRunItems,
-		Plugin:      "maintenance",
-		DisplayName: "Author/narrator credits backfill",
-		Description: "DRY RUN unless {\"apply\": true}. Fills and repairs the book_authors / book_narrators credit lists " +
-			"from the flat fields so every list reader sees the same credits: an empty join gets Book.AuthorID (or the " +
-			"Book.Author snapshot), a missing AuthorID is put first, positions are renumbered with AuthorID as the " +
-			"tie-breaker, an empty narrator junction gets util.CleanNarratorCredit(Narrator) (or NarratorsJSON), and a " +
-			"missing AuthorID or stale snapshot is set from the join. Never creates an author; creates a narrator from a " +
-			"split credit only with allow:[\"narrator_new_from_split\"]. Dangling, tombstoned and combined ids, non-people " +
-			"narrator credits and junction/column disagreements are listed for review, not written. Doctor Who / Big " +
-			"Finish / Torchwood books are held. Every write is journaled " +
-			"(pre-image of both lists and the four flat fields) and undone by the operation's revert. book_ids and limit " +
-			"apply a cohort first (the first limit eligible ids in sorted order, dry run and apply alike; a book_ids run still plans the whole library, so spellings are counted over all of it). The result " +
-			"(GET /operations/:id/result) carries every class's count and before/after samples, and each class's book ids " +
-			"are paged from GET /operations/:id/class-lists/:class; books_to_reidentify counts the " +
-			"books whose AuthorID change makes the store re-identify them (provider quota). Declares a books write, so " +
-			"the dispatcher runs it alone against other book-writing operations (scan, organize, metadata apply), a dry " +
-			"run included (the registry declares writes per operation, not per mode); a full apply can hold that gate " +
-			"for hours.",
-		// ResumeRestart: every item is idempotent (a written book plans clean),
-		// so a restart re-runs the pass and writes only what is left; the
-		// written lists of earlier attempts come back from the journal.
-		ResumePolicy:    sdk.ResumeRestart,
-		DefaultPriority: sdk.PriorityLow,
-		// Shares the census's key: a census running while the backfill writes
-		// would count a half-written library.
-		ConcurrencyKey: "maintenance.credit-census",
-		Reads:          []sdk.Resource{sdk.ResBooks, sdk.ResAuthors},
-		// Writes is declared for the op, not per mode: the registry has no
-		// per-mode resource set. A DRY RUN therefore also holds the books write
-		// slot, and while a preview runs (a full library read pass) the
-		// dispatcher keeps the other book-writing operations (scan, organize,
-		// metadata apply) waiting, although the preview writes nothing. Only an
-		// apply takes the scan stand-down.
-		Writes:      []sdk.Resource{sdk.ResBooks},
-		Cancellable: true,
+func (p *Plugin) creditsBackfillDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      creditsBackfillOpID,
+		Preview: previewtest.PreviewSpec{Params: creditsBackfillParams{}},
 		// A full apply rewrites ~55k book rows (one synced batch each); the
 		// read pass alone is the census's cost. Generous, and a timeout loses
 		// nothing: the re-run is idempotent.
-		Timeout:      12 * time.Hour,
-		Capabilities: []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:          p.runCreditsBackfill,
+		Timeout: 12 * time.Hour,
+		Run:     p.runCreditsBackfill,
 	}
 }
 
 // runCreditsBackfill is the v2 shell of maintenance.credits-backfill.
-func (p *Plugin) runCreditsBackfill(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runCreditsBackfill(ctx context.Context, raw json.RawMessage, reporter taskkit.Reporter) error {
 	var params creditsBackfillParams
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &params); err != nil {
@@ -93,7 +56,7 @@ func (p *Plugin) runCreditsBackfill(ctx context.Context, raw json.RawMessage, re
 	}
 	base := p.t6g3HeadBase(ctx, reporter, params.Apply)
 	base.OpID = taskkit.OpID(reporter)
-	env := t6g3CreditsCoreEnv(base, repairsGuardTags(p.deps), headT6g3CBEngine{ctx: ctx, reporter: reporter, scan: p.deps})
+	env := t6g3CreditsCoreEnv(base, repairsGuardTags(p.deps), headT6g3CBEngine{ctx: ctx, reporter: reporter, scan: p.scans()})
 	env.StoreResult = func(res *creditsBackfillResult) error {
 		return headops.ReporterSetResult(reporter, res)
 	}
@@ -104,7 +67,7 @@ func (p *Plugin) runCreditsBackfill(ctx context.Context, raw json.RawMessage, re
 // headT6g3CBEngine is t6g3CBEngine over HEAD's reporter and the registry's stand-down.
 type headT6g3CBEngine struct {
 	ctx      context.Context
-	reporter sdk.Reporter
+	reporter taskkit.Reporter
 	scan     ScanController
 }
 

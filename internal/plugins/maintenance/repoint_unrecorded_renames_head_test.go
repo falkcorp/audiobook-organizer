@@ -28,11 +28,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"log/slog"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 type repointUnrecordedRenamesParams struct {
@@ -40,26 +42,16 @@ type repointUnrecordedRenamesParams struct {
 	Apply bool `json:"apply"`
 }
 
-func (p *Plugin) repointUnrecordedRenamesDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "maintenance.repoint-unrecorded-renames",
-		Preview:         sdk.PreviewSpec{Params: repointUnrecordedRenamesParams{}},
-		Liveness:        sdk.LivenessRunItems,
-		ProgressTimeout: 10 * time.Minute,
-		Plugin:          "maintenance",
-		DisplayName:     "Repoint unrecorded renames",
-		Description:     repointUnrecordedRenamesHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.repoint-unrecorded-renames",
-		Cancellable:     true,
-		Timeout:         30 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runRepointUnrecordedRenames,
+func (p *Plugin) repointUnrecordedRenamesDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "maintenance.repoint-unrecorded-renames",
+		Preview: previewtest.PreviewSpec{Params: repointUnrecordedRenamesParams{}},
+		Timeout: 30 * time.Minute,
+		Run:     p.runRepointUnrecordedRenames,
 	}
 }
 
-func (p *Plugin) runRepointUnrecordedRenames(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runRepointUnrecordedRenames(ctx context.Context, rawParams json.RawMessage, reporter taskkit.Reporter) error {
 	var params repointUnrecordedRenamesParams
 	if len(rawParams) > 0 {
 		if err := json.Unmarshal(rawParams, &params); err != nil {

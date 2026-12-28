@@ -141,7 +141,7 @@ func TestRecentReconcileScans_QueuedScanSurvivesACrowdedOpsTable(t *testing.T) {
 		ID: "queued-scan", DefID: reconcileScanDefIDV2, Status: "queued", QueuedAt: now,
 	})
 
-	got := recentReconcileScans(&reconcileIndexStore{v2: rows}, 50, nil)
+	got := recentReconcileScans(&reconcileIndexStore{v2: rows}, 50)
 	if len(got) != 1 || got[0].ID != "queued-scan" {
 		t.Fatalf("a queued reconcile scan must survive a crowded ops table, got %d rows", len(got))
 	}
@@ -156,7 +156,7 @@ func TestRecentReconcileScans_ListsScansNewestFirstExcludingOtherDefs(t *testing
 			{ID: "old", DefID: reconcileScanDefIDV2, Status: "completed", QueuedAt: now.Add(-time.Hour)},
 		},
 	}
-	got := recentReconcileScans(store, 50, nil)
+	got := recentReconcileScans(store, 50)
 	if len(got) != 2 {
 		t.Fatalf("want exactly the 2 reconcile SCANS (apply excluded), got %d", len(got))
 	}

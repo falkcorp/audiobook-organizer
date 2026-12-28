@@ -4,16 +4,13 @@
 package testutil
 
 import (
-	"context"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -103,21 +100,6 @@ func SetupIntegration(t *testing.T) (*IntegrationEnv, func()) {
 		// no-ops instead of panics; activity loss during teardown is acceptable.
 		scanner.SetScanHooks(nil)
 
-		// Ordered teardown: drain any op registries still running against THIS
-		// store BEFORE closing it. Each server test is responsible for its own
-		// deferred opRegistry.Shutdown, but any test that forgets leaks a
-		// running registry whose background goroutines (deps sweep ticker,
-		// dispatcher cycle, dbReporter progress/log flushes) keep touching the
-		// store for the remainder of the package run and panic
-		// "pebble: closed" minutes after this Close
-		// (PEBBLE-CLOSED-SWEEPTICK-RESIDUAL family). Scoped to this store, so
-		// parallel tests with their own stores are unaffected.
-		drainCtx, drainCancel := context.WithTimeout(context.Background(), 30*time.Second)
-		if n := opsregistry.ShutdownAllForStore(drainCtx, store); n > 0 {
-			t.Logf("testutil: drained %d leaked op registry(ies) before store close — add a deferred opRegistry.Shutdown to the owning test", n)
-		}
-		drainCancel()
-
 		database.SetGlobalStore(nil)
 		scanner.SetStore(nil)
 		store.Close()
@@ -165,28 +147,6 @@ func FindRepoRoot(t *testing.T) string {
 		}
 		dir = parent
 	}
-}
-
-// WaitForOp polls until an operation completes or times out.
-//
-// Checks v2 first (operations enqueued via opRegistry.EnqueueOp land
-// in the operations_v2 table) and falls back to v1 for legacy paths.
-// Pass a database.Store (which embeds OpsV2Store) so v2 lookups work;
-// the parameter type stays OperationStore for source-compat.
-func WaitForOp(t *testing.T, store database.OperationStore, opID string, timeout time.Duration) {
-	t.Helper()
-	require.Eventually(t, func() bool {
-		if v2, ok := store.(database.OpsV2Store); ok {
-			if row, err := v2.GetOperationV2(opID); err == nil && row != nil {
-				switch row.Status {
-				case "completed", "failed", "canceled":
-					return true
-				}
-			}
-		}
-		op, err := store.GetOperationByID(opID)
-		return err == nil && op != nil && (op.Status == "completed" || op.Status == "failed")
-	}, timeout, 100*time.Millisecond)
 }
 
 // CopyFile copies a file from src to dst.

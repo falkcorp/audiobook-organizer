@@ -7,36 +7,25 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/applygate"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
-func (p *Plugin) autoMatchTranscribedDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:           "maintenance.auto-match-transcribed",
-		Preview:      sdk.PreviewSpec{Params: autoMatchTranscribedParams{}},
-		Liveness:     sdk.LivenessRunItems,
-		Plugin:       "maintenance",
-		DisplayName:  "Auto-match transcribed books",
-		Description:  autoMatchTranscribedHelp,
-		ResumePolicy: sdk.ResumeRestart,
-		// This op APPLIES metadata candidates to books (ApplyTranscriptionCandidate),
-		// so it reads and writes the library. It declared no Capabilities at all until
-		// 2026-08-20 — permission enforcement had nothing to gate on. The gap survived
-		// because TestMaintenancePlugin_AllOpsHaveCapabilities was t.Skip'd.
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.auto-match-transcribed",
-		Cancellable:     true,
-		Timeout:         12 * time.Hour,
-		Run:             p.runAutoMatchTranscribed,
+func (p *Plugin) autoMatchTranscribedDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "maintenance.auto-match-transcribed",
+		Preview: previewtest.PreviewSpec{Params: autoMatchTranscribedParams{}},
+		Timeout: 12 * time.Hour,
+		Run:     p.runAutoMatchTranscribed,
 	}
 }
 
-func (p *Plugin) runAutoMatchTranscribed(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runAutoMatchTranscribed(ctx context.Context, rawParams json.RawMessage, reporter taskkit.Reporter) error {
 	store := p.deps.OpsStore()
 	if store == nil {
 		return fmt.Errorf("database not initialized")

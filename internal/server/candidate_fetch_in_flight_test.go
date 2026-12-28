@@ -5,15 +5,12 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"iter"
 	"testing"
 
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/stretchr/testify/require"
-
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 type fetchRows struct {
@@ -40,9 +37,6 @@ func (f *fetchRows) List(_ context.Context, q tasks.RunQuery) iter.Seq2[tasks.Ru
 
 func flipServerWithRows(rows TaskRows) *Server {
 	return &Server{
-		tasksOnCore: func(context.Context, string, json.RawMessage, opsregistry.EnqueueOptions) (string, error) {
-			return "", nil
-		},
 		taskRows: func() TaskRows { return rows },
 	}
 }

@@ -14,8 +14,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 )
 
 // repairReviewStatusIndex decodes the params and runs the core on HEAD's store,
@@ -32,7 +31,7 @@ func (p *Plugin) repairReviewStatusIndex(ctx context.Context, rawParams json.Raw
 }
 
 // buildUnknownAuthorAudit is HEAD's sweep entry: the core over HEAD's store and reporter.
-func buildUnknownAuthorAudit(ctx context.Context, store unknownAuthorAuditStore, params unknownAuthorAuditParams, reporter sdk.Reporter) (unknownAuthorAuditReport, error) {
+func buildUnknownAuthorAudit(ctx context.Context, store unknownAuthorAuditStore, params unknownAuthorAuditParams, reporter taskkit.Reporter) (unknownAuthorAuditReport, error) {
 	return unknownAuthorAuditCore(ctx, params, unknownAuthorAuditEnv{t6g7Env: t6g7HeadEnv(reporter, false), Store: store})
 }
 
@@ -43,7 +42,7 @@ func planRewritePathPrefix(
 	store rewritePathPrefixStore,
 	scan ScanController,
 	params rewritePathPrefixParams,
-	reporter sdk.Reporter,
+	reporter taskkit.Reporter,
 ) (rewritePathPrefixPlan, error) {
 	return rewritePathPrefixPlanCore(ctx, params, rewritePathPrefixHeadEnv(store, scan, !params.dryRun(), reporter))
 }

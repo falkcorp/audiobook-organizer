@@ -7,14 +7,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"time"
-
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // RegisterBatchSaveToFilesOp registers the "metadata.batch-save" v2 OperationDef.
-func (s *Server) RegisterBatchSaveToFilesOp(reg *opsregistry.Registry) error {
+func (s *Server) RegisterBatchSaveToFilesOp(reg *headops.Registry) error {
 	return reg.RegisterOp(s.batchSaveDef())
 }
 
@@ -30,25 +29,11 @@ func summarizeBatchSaveQueued(params json.RawMessage) (int, int, string) {
 }
 
 // batchSaveDef is HEAD's definition; its rationale is on batchSaveNative.
-func (s *Server) batchSaveDef() opsregistry.OperationDef {
-	return opsregistry.OperationDef{
-		ID:              batchSaveOpID,
-		Liveness:        opsregistry.LivenessRunItems,
-		Plugin:          "metadata",
-		DisplayName:     "Batch Save to Files",
-		Description:     "Write metadata from database back to audio file tags for a set of books, with optional re-organize.",
-		DefaultPriority: opsregistry.PriorityNormal,
-		Cancellable:     true,
-		Timeout:         4 * time.Hour,
-		// ResumeRequeue: books already written are skipped unless force is set, tag writes
-		// are set-values, and organize adopts a book that already landed, so a re-run is safe.
-		ResumePolicy:      opsregistry.ResumeRequeue,
-		ConcurrencyKey:    batchSaveOpID,
-		MergeQueuedParams: mergeBatchSaveQueuedParams,
-		SummarizeQueued:   summarizeBatchSaveQueued,
-		Permissions:       []auth.Permission{auth.PermLibraryEditMetadata},
-		Capabilities:      []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite, opsregistry.CapFilesWrite},
-		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
+func (s *Server) batchSaveDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      batchSaveOpID,
+		Timeout: 4 * time.Hour,
+		Run: func(ctx context.Context, rawParams json.RawMessage, reporter taskkit.Reporter) error {
 			var p batchSaveOpParams
 			if len(rawParams) > 0 {
 				if err := json.Unmarshal(rawParams, &p); err != nil {

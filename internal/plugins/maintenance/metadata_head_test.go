@@ -6,36 +6,22 @@ package maintenance
 import (
 	"context"
 	"encoding/json"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"time"
-
-	"github.com/falkcorp/audiobook-organizer/internal/auth"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // metadataRefreshDef is HEAD's definition; its rationale is on metadataRefreshKind.
-func (p *Plugin) metadataRefreshDef() sdk.OperationDef {
-	sched := "0 6 * * *" // 06:00 daily
-	return sdk.OperationDef{
-		ID:              "maintenance.metadata-refresh",
-		FormerIDs:       []string{"scheduler.metadata-refresh"},
-		Permissions:     []auth.Permission{auth.PermSettingsManage},
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "maintenance",
-		DisplayName:     "Metadata refresh scan",
-		Description:     "Counts and logs books with incomplete metadata (no author or no title). Read-only: it fetches and changes nothing.",
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.metadata-refresh",
-		Cancellable:     true,
-		Timeout:         4 * time.Hour,
-		Schedule:        &sched,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapNetworkGeneric},
-		Run:             p.runMetadataRefresh,
+func (p *Plugin) metadataRefreshDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "maintenance.metadata-refresh",
+		Timeout: 4 * time.Hour,
+		Run:     p.runMetadataRefresh,
 	}
 }
 
 // runMetadataRefresh is the v2 shell of maintenance.metadata-refresh.
-func (p *Plugin) runMetadataRefresh(ctx context.Context, _ json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runMetadataRefresh(ctx context.Context, _ json.RawMessage, reporter taskkit.Reporter) error {
 	env := runMetadataRefreshEnv{t6g5Base: p.t6g5HeadBase(ctx, reporter, true), Hold: p.t6g5HeadHold(reporter)}
 	_, err := runMetadataRefreshCore(ctx, struct{}{}, env)
 	return err

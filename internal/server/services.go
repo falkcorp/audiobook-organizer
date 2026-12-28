@@ -5,6 +5,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -22,15 +23,14 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	acoustidplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/acoustid"
 	dedupplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/dedup"
 	metafetchplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/quarantine"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
-	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/opaccess"
 	"github.com/falkcorp/audiobook-organizer/internal/sysinfo"
 	"github.com/falkcorp/audiobook-organizer/internal/work"
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 // resolveVectorBackend maps a configured embedding.vector_backend value onto
@@ -132,7 +132,6 @@ type serviceInputs struct {
 	cfg    *config.Config
 	layer  *aicall.Layer    // books' AI layer (WithAI), nil without AI
 	events topics.Publisher // books' publisher (WithBookEvents)
-	ops    *opsregistry.Registry
 	// activityStore, when non-nil, is the activity log's store; otherwise it
 	// is opened over the main store when cfg.DatabasePath is set
 	// (activityStoreOverrideForTest).
@@ -302,7 +301,7 @@ func buildServices(in serviceInputs) (*services, error) {
 	step("work")
 	sv.work = work.NewWorkService(store)
 
-	sv.lifecycle = sv.newLifecycle(in.ops, in.extend)
+	sv.lifecycle = sv.newLifecycle(in.extend)
 	return sv, nil
 }
 
@@ -352,15 +351,8 @@ func (sv *services) postInit(ctx context.Context, extend func(string)) error {
 
 // newLifecycle lists the services that start or stop, in build order: Start
 // runs it forward, Stop in reverse.
-func (sv *services) newLifecycle(ops *opsregistry.Registry, extend func(string)) *serviceLifecycle {
+func (sv *services) newLifecycle(extend func(string)) *serviceLifecycle {
 	l := &serviceLifecycle{extend: extend}
-	if ops != nil {
-		l.steps = append(l.steps, serviceStep{
-			name:  "opregistry",
-			start: func(ctx context.Context) error { ops.Start(ctx); return nil },
-			stop:  ops.Shutdown,
-		})
-	}
 	if sv.dedup != nil {
 		l.steps = append(l.steps, serviceStep{name: "dedup", stop: sv.dedup.Stop})
 	}
@@ -567,59 +559,50 @@ func (s *Server) adoptServices(sv *services) {
 	}
 	if sv.aiScanStore != nil {
 		s.aiScanStore = sv.aiScanStore
-		wireScanApplyClaims(sv.aiScanStore, s.opRegistry)
+		wireScanApplyClaims(sv.aiScanStore, s.taskClient)
 	}
 	s.services = sv.lifecycle
 }
 
-// wireOpRegistry configures the ops registry NewServer built, before it starts.
-func (s *Server) wireOpRegistry() {
-	if s.opRegistry == nil {
-		return
-	}
-	if s.tasksOnCore != nil {
-		// SetTasksOnCore refuses only a nil forward, which this branch excludes.
-		if err := s.opRegistry.SetTasksOnCore(s.tasksOnCore); err != nil {
-			panic(fmt.Sprintf("server: forward HEAD enqueues to core: %v", err))
-		}
-		wireAIParseQueue(s.starter())
-	}
-	if s.activityService != nil {
-		s.opRegistry.SetActivityRecorder(s.activityService)
-	}
-	// Decorates every run's context with the op ID, both as a slog attribute
-	// and in the form maintenance.OpIDFromContext reads. See
-	// opRunContextDecorator in op_run_context.go for why the second one
-	// matters: without it the ops that record undo history recorded nothing.
-	s.opRegistry.SetRunContextDecorator(opRunContextDecorator)
-	// An automatic resume (the boot sweep, a scan stand-down's release) has no
-	// caller to ask and merges the checkpoint through a map, so a file-moving
-	// run whose stored params hold two keys differing only in case is failed
-	// rather than replayed (opaccess.StoredParamsRefusal).
-	s.opRegistry.SetResumeParamsGuard(opaccess.StoredParamsRefusal)
-	// A stuck or never_reported watchdog strike asks the runtime flight
-	// recorder for a snapshot.
-	s.opRegistry.SetWatchdogStrikeHook(s.requestWatchdogTrace)
-	// Coalesce metadata-apply bursts: the scan a stand-down parked is
-	// re-queued only after this grace (read live at each last release).
-	s.opRegistry.SetScanStandDownGraceFunc(func() time.Duration {
-		return time.Duration(config.AppConfig.ScanStandDownGraceSeconds) * time.Second
-	})
-}
-
 // wireScanApplyClaims makes an ai.author-scan-apply claim hold its scan only
-// while the claiming operation runs in this process, and drops the claims the
-// previous process left: a run that died without releasing used to hold its scan
-// for the whole three-hour TTL (database.AIScanApplyClaimTTL), refusing every
-// apply and supersede of it. Without a registry the TTL alone still applies.
-func wireScanApplyClaims(store *database.AIScanStore, reg *opsregistry.Registry) {
-	if reg == nil {
+// while the claiming run is running, and drops the claims the previous process
+// left: a run that died without releasing used to hold its scan for the whole
+// three-hour TTL (database.AIScanApplyClaimTTL), refusing every apply and
+// supersede of it. Without a task client the TTL alone applies.
+func wireScanApplyClaims(store *database.AIScanStore, client func() tasks.Client) {
+	if client == nil {
 		return
 	}
-	store.SetApplyRunLiveness(reg.IsRunning)
+	store.SetApplyRunLiveness(func(opID string) bool { return scanApplyRunLive(client(), opID) })
 	if n, err := store.ClearDeadApplyClaims(); err != nil {
 		logger.New("aiscan").Warn("could not clear the scan-apply claims of runs that are not running: %v", err)
 	} else if n > 0 {
 		logger.New("aiscan").Info("cleared %d scan-apply claim(s) of runs that are not running", n)
 	}
+}
+
+// scanApplyRunTimeout bounds one liveness read of a claiming run: the store asks
+// while it holds its apply lock.
+const scanApplyRunTimeout = 5 * time.Second
+
+// scanApplyRunLive reports whether the claiming run opID is running or still
+// stopping. A nil client is a process whose task runner has not started, so no
+// run is live. An unreadable run counts as live: the claim then holds until its
+// TTL, where answering "dead" would let a scan be superseded under a run that is
+// merging its results.
+func scanApplyRunLive(client tasks.Client, opID string) bool {
+	if client == nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), scanApplyRunTimeout)
+	defer cancel()
+	v, err := client.Get(ctx, tasks.RunID(opID))
+	if errors.Is(err, tasks.ErrRunNotFound) {
+		return false
+	}
+	if err != nil {
+		logger.New("aiscan").Warn("could not read run %s, which holds a scan for its apply: %v", opID, err)
+		return true
+	}
+	return v.State == tasks.StateRunning || v.State == tasks.StateStopping
 }

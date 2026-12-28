@@ -11,7 +11,6 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/ai/resultjournal"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 type journalPruneDeps struct {
@@ -109,38 +108,4 @@ func TestPruneAIJournal_CancelledContext(t *testing.T) {
 	if v, _ := s.GetRaw("aijournal:whisper:old"); v == nil {
 		t.Fatal("cancelled-before-start run deleted an entry")
 	}
-}
-
-func TestPruneAIJournalDef_Shape(t *testing.T) {
-	def := New(fakeDeps{}).pruneAIJournalDef()
-	if def.ID != "maintenance.prune-ai-journal" {
-		t.Errorf("ID = %q", def.ID)
-	}
-	if def.ConcurrencyKey != PruneAIJournalDefID {
-		t.Errorf("ConcurrencyKey = %q", def.ConcurrencyKey)
-	}
-	if def.ResumePolicy != sdk.ResumeRequeue || !def.Cancellable {
-		t.Errorf("ResumePolicy=%v Cancellable=%v; want requeue + cancellable", def.ResumePolicy, def.Cancellable)
-	}
-	reg := &capRegistry{}
-	if err := New(nil).Register(reg); err != nil {
-		t.Fatal(err)
-	}
-	if !reg.ids[PruneAIJournalDefID] {
-		t.Fatal("prune-ai-journal is not registered by the maintenance plugin")
-	}
-}
-
-type capRegistry struct{ ids map[string]bool }
-
-func (c *capRegistry) RegisterOp(def sdk.OperationDef) error {
-	if c.ids == nil {
-		c.ids = map[string]bool{}
-	}
-	c.ids[def.ID] = true
-	return nil
-}
-
-func (c *capRegistry) EnqueueOp(context.Context, string, any, ...sdk.EnqueueOption) (string, error) {
-	return "", nil
 }

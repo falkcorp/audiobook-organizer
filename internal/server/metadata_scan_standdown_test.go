@@ -7,11 +7,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"log/slog"
 	"sync/atomic"
 	"testing"
 
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/stretchr/testify/require"
 )
 
@@ -48,14 +49,14 @@ func (r *sdReporter) Checkpoint(any) error                       { return nil }
 func (r *sdReporter) IsCanceled() bool                           { return false }
 func (r *sdReporter) Trigger(context.Context, string, any) error { return nil }
 func (r *sdReporter) SetCurrentItem(string)                      {}
-func (r *sdReporter) RunPhase(ctx context.Context, _ string, fn func(context.Context, opsregistry.Reporter) error) error {
+func (r *sdReporter) RunPhase(ctx context.Context, _ string, fn func(context.Context, taskkit.Reporter) error) error {
 	return fn(ctx, r)
 }
 
-func runGatedOp(t *testing.T, gate *sdGate, opID string, register func(*Server, *opsregistry.Registry) error, params any) error {
+func runGatedOp(t *testing.T, gate *sdGate, opID string, register func(*Server, *headops.Registry) error, params any) error {
 	t.Helper()
 	reg := capOpReg(t)
-	require.NoError(t, register(&Server{scanStandDownGateOverride: gate}, reg))
+	require.NoError(t, register(gateScans(&Server{}, gate), reg))
 	def, ok := reg.Def(opID)
 	require.True(t, ok, "op %s not registered", opID)
 	body, err := json.Marshal(params)
@@ -71,7 +72,7 @@ func TestMetadataOps_RefuseWhileScanHoldsTheLibrary(t *testing.T) {
 	withBulkApplyCapServer(t, 100)
 	cases := []struct {
 		opID     string
-		register func(*Server, *opsregistry.Registry) error
+		register func(*Server, *headops.Registry) error
 		params   any
 	}{
 		{"metadata.batch-apply-cached", (*Server).RegisterBatchApplyFromCacheOp, batchApplyOpParams{BookIDs: []string{"b1"}}},

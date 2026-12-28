@@ -8,17 +8,14 @@
 // Every v2 classifier that used to keep its own status list now asks this
 // package (the v1 operation: keyspace's isResumableOpStatus in
 // pebble_store_operations.go is left to the v1 retirement):
-// database.isTerminalV2Status /
-// isResumableV2Status, registry.isTerminalStatus /
-// isInterruptedStatus / IsInterruptedStatus, scheduler.isTerminalOpV2Status,
+// database.isTerminalV2Status / isResumableV2Status,
 // childop.IsTerminal, the pause handler's isTerminalOpStatus, dedup.run-all's
 // resume check, and on the web
 // side every predicate in web/src/generated/ops.ts (regenerate with
 // `make generate-ops`; `make ci` fails when that file is stale).
 //
 // This package imports only the standard library on purpose: internal/books/store
-// and internal/operations/registry both import it, and both sit in the
-// pkg/plugin/sdk closure that tools/cmd/sdkguard ratchets.
+// imports it.
 package state
 
 import "strings"
@@ -161,15 +158,3 @@ func IsTerminal(s string) bool { return Classify(s).Terminal }
 
 // IsResumable reports Classify(s).Resumable.
 func IsResumable(s string) bool { return Classify(s).Resumable }
-
-// WithProp returns, in table order, every known status for which pick returns
-// true. The registry builds its Discard allowlist from it.
-func WithProp(pick func(Props) bool) []string {
-	var out []string
-	for _, e := range table {
-		if pick(e.props) {
-			out = append(out, string(e.state))
-		}
-	}
-	return out
-}

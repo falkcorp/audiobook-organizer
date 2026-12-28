@@ -14,7 +14,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // fakeCensusRunner records how it was called.
@@ -126,9 +125,7 @@ func TestDBCensusExact_CooldownRefusesBackToBackRuns(t *testing.T) {
 func TestDBCensusExact_IsRegistered(t *testing.T) {
 	def := (&Plugin{}).dbCensusExactDef()
 	require.Equal(t, dbCensusExactOpID, def.ID)
-	require.Nil(t, def.Schedule, "manual op")
 	require.NotNil(t, def.Run)
-	require.Contains(t, def.Capabilities, sdk.CapLibraryWrite)
 }
 
 func TestDBCensusExact_RestartParamDiscardsProgress(t *testing.T) {

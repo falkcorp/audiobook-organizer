@@ -6,6 +6,7 @@ package acoustid
 import (
 	"context"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"io"
 	"log/slog"
 	"os"
@@ -20,7 +21,6 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/fingerprint"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // captureReporter is the minimum registry.Reporter (== sdk.Reporter) needed to
@@ -39,7 +39,7 @@ func (r *captureReporter) IsCanceled() bool                           { return f
 func (r *captureReporter) Trigger(context.Context, string, any) error { return nil }
 func (r *captureReporter) SetCurrentItem(string)                      {}
 
-func (r *captureReporter) RunPhase(ctx context.Context, _ string, fn func(context.Context, registry.Reporter) error) error {
+func (r *captureReporter) RunPhase(ctx context.Context, _ string, fn func(context.Context, taskkit.Reporter) error) error {
 	return fn(ctx, r)
 }
 
@@ -505,20 +505,5 @@ func TestFingerprintLengthSec_DefaultReproducesStoredPrints(t *testing.T) {
 		if got := fingerprintLengthSec(); got != want {
 			t.Errorf("fingerprint_length_sec=%d → -length %d, want %d", cfg, got, want)
 		}
-	}
-}
-
-// fix (d): the def no longer carries the cron string nothing read, but keeps
-// the one effect it had — EnqueueOp deduping a second request on def id.
-func TestBackfillDef_NoDeadScheduleNoSilentDedupe(t *testing.T) {
-	def := (&headPlugin{}).backfillDef()
-	if def.Schedule != nil {
-		t.Errorf("Schedule = %q; OperationDef.Schedule is never evaluated — schedule via the TaskScheduler", *def.Schedule)
-	}
-	if def.DedupeQueuedRuns {
-		t.Error("DedupeQueuedRuns is an audited opt-in (op_dedupe_decision_test.go); acoustid.backfill is not on that list")
-	}
-	if def.ConcurrencyKey == "" {
-		t.Error("ConcurrencyKey is empty: a second backfill would run concurrently with the first")
 	}
 }

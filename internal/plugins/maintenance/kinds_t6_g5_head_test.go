@@ -11,22 +11,19 @@ import (
 	"log/slog"
 	"os"
 
-	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
-	"github.com/falkcorp/mediacore/rbac"
 
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
 
 // t6g5HeadItems is HEAD's loop: taskkit.RunItems over the indexes with the
 // loop's own worker count (0 or 1 is sequential, as there).
-func t6g5HeadItems(reporter sdk.Reporter) t6g5ItemsFunc {
+func t6g5HeadItems(reporter taskkit.Reporter) t6g5ItemsFunc {
 	return func(ctx context.Context, n int, o t6g5ItemsOpts, fn func(ctx context.Context, i int) error) error {
 		idx := make([]int, n)
 		for i := range idx {
@@ -36,9 +33,9 @@ func t6g5HeadItems(reporter sdk.Reporter) t6g5ItemsFunc {
 		if lbl == nil {
 			lbl = o.PureLabel
 		}
-		opts := opsregistry.RunItemsOptions{Concurrency: o.Pool.Workers, Label: lbl}
+		opts := taskkit.ItemsOptions{Concurrency: o.Pool.Workers, Label: lbl}
 		if o.Collect {
-			opts.ErrMode = opsregistry.ErrModeCollect
+			opts.ErrMode = taskkit.ErrModeCollect
 		}
 		return headops.RunItems(ctx, reporter, idx, func(ctx context.Context, i int) error { return fn(ctx, i) }, opts)
 	}
@@ -46,7 +43,7 @@ func t6g5HeadItems(reporter sdk.Reporter) t6g5ItemsFunc {
 
 // t6g5HeadBase fills the base the way HEAD's shells do: from the reporter and
 // the plugin's dependencies.
-func (p *Plugin) t6g5HeadBase(ctx context.Context, reporter sdk.Reporter, live bool) t6g5Base {
+func (p *Plugin) t6g5HeadBase(ctx context.Context, reporter taskkit.Reporter, live bool) t6g5Base {
 	b := t6g5ReporterBase(ctx, reporter, live)
 	// The plugin's stores are resolved here, once, and the adapters answer from
 	// what they hold: an adapter that reached for p.deps on every call would
@@ -60,7 +57,7 @@ func (p *Plugin) t6g5HeadBase(ctx context.Context, reporter sdk.Reporter, live b
 // t6g5ReporterBase is the base without a writer or a store: the reporter-derived
 // part both t6g5HeadBase and a test building a core's env around its own fake
 // store need.
-func t6g5ReporterBase(ctx context.Context, reporter sdk.Reporter, live bool) t6g5Base {
+func t6g5ReporterBase(ctx context.Context, reporter taskkit.Reporter, live bool) t6g5Base {
 	return t6g5Base{
 		Live:     live,
 		Log:      func(level slog.Level, msg string) { _ = reporter.Log(level, msg) },
@@ -73,7 +70,7 @@ func t6g5ReporterBase(ctx context.Context, reporter sdk.Reporter, live bool) t6g
 
 // t6g5HeadOpID is the operation ID HEAD's report names carry: the reporter's,
 // else the run context's.
-func t6g5HeadOpID(ctx context.Context, reporter sdk.Reporter) string {
+func t6g5HeadOpID(ctx context.Context, reporter taskkit.Reporter) string {
 	if id := taskkit.OpID(reporter); id != "" {
 		return id
 	}
@@ -82,13 +79,13 @@ func t6g5HeadOpID(ctx context.Context, reporter sdk.Reporter) string {
 
 // t6g5HeadLease is HEAD's acquire: the scan controller the plugin holds,
 // keyed by the operation's own ID.
-func (p *Plugin) t6g5HeadLease(reporter sdk.Reporter) t6g5LeaseFunc {
-	return t6g5HeadLeaseOn(p.deps, reporter)
+func (p *Plugin) t6g5HeadLease(reporter taskkit.Reporter) t6g5LeaseFunc {
+	return t6g5HeadLeaseOn(p.scans(), reporter)
 }
 
 // t6g5HeadLeaseOn is HEAD's acquire over a scan controller of the caller's
 // own (nil holds nothing, as in acquireScanStandDownForApply).
-func t6g5HeadLeaseOn(scan ScanController, reporter sdk.Reporter) t6g5LeaseFunc {
+func t6g5HeadLeaseOn(scan ScanController, reporter taskkit.Reporter) t6g5LeaseFunc {
 	return func(ctx context.Context, reason string) (t6g5Lease, error) {
 		holderID, held, release, err := acquireScanStandDownForApply(ctx, scan, reporter, reason)
 		if err != nil {
@@ -103,27 +100,14 @@ func t6g5HeadLeaseOn(scan ScanController, reporter sdk.Reporter) t6g5LeaseFunc {
 
 // t6g5HeadHold is HEAD's hold (headops.HoldScanStandDown over the plugin's
 // scan controller).
-func (p *Plugin) t6g5HeadHold(reporter sdk.Reporter) t6g5HoldFunc {
+func (p *Plugin) t6g5HeadHold(reporter taskkit.Reporter) t6g5HoldFunc {
 	return func(ctx context.Context, reason string) (t6g5Held, error) {
-		h, err := headops.HoldScanStandDown(ctx, p.deps, reporter, reason)
+		h, err := headops.HoldScanStandDown(ctx, p.scans(), reporter, reason)
 		if err != nil {
 			return t6g5Held{}, err
 		}
 		return t6g5Held{Ctx: h.Context(), Progress: newOpsAdapter(h.Reporter()), Finish: h.Finish}, nil
 	}
-}
-
-// t6g5StartRequirement is rule R6: HEAD's empty permission list is its default
-// settings.manage, and so is an explicit settings.manage. Any other atom has no
-// row here and yields the zero requirement, which registration refuses (fail
-// closed) rather than starting on a guessed scope.
-func t6g5StartRequirement(def sdk.OperationDef) rbac.Requirement {
-	for _, perm := range def.Permissions {
-		if perm != auth.PermSettingsManage {
-			return rbac.Requirement{}
-		}
-	}
-	return rbac.AllOf(t6g5SettingsManageScopes()...)
 }
 
 // headT6g5Writer is t6g5Writer over HEAD's dependencies: each method calls what

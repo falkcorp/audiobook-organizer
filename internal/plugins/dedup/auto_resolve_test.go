@@ -23,7 +23,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup/unified"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // autoResolveMockStore holds two copies of one book, each with a file on disk: an
@@ -74,8 +73,6 @@ func TestAutoResolveOp_Metadata(t *testing.T) {
 	p := &Plugin{}
 	def := p.autoResolveDef()
 	assert.Equal(t, "dedup.auto-resolve", def.ID)
-	assert.Contains(t, def.Capabilities, sdk.CapLibraryRead)
-	assert.Contains(t, def.Capabilities, sdk.CapLibraryWrite)
 
 	var params autoResolveParams
 	require.NoError(t, json.Unmarshal([]byte(`{}`), &params))

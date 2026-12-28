@@ -37,17 +37,6 @@ func (s *Server) startReconcileScan(c *gin.Context) {
 	httputil.RespondWithSuccess(c, http.StatusAccepted, s.startedReconcile(c, opID, reconcileScanLegacyType))
 }
 
-// canonicalDefIDFunc returns the registry's def-id canonicalizer, or the identity
-// function before the registry exists, so list helpers can take one nil-safe
-// argument.
-func (s *Server) canonicalDefIDFunc() func(string) string {
-	if s.opRegistry == nil {
-		return func(id string) string { return id }
-	}
-
-	return s.opRegistry.CanonicalDefID
-}
-
 // reconcileScanLog is the subsystem logger for the reconcile HTTP adapters.
 var reconcileScanLog = logger.New("server.reconcile")
 

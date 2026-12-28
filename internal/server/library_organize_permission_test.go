@@ -4,18 +4,14 @@
 package server
 
 import (
-	"context"
-	"log/slog"
 	"slices"
 	"testing"
 
-	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	dbmocks "github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/tasks"
 )
@@ -25,26 +21,6 @@ import (
 // a role that could start a scan could also reorganize the library. These tests
 // write the expected permission out in full (not derived from the def) so they
 // fail if the def regresses.
-
-func organizeTestRegistry(t *testing.T) *opsregistry.Registry {
-	t.Helper()
-	m := dbmocks.NewMockStore(t)
-	m.EXPECT().UpsertOpDefinitionV2(mock.Anything).Return(nil).Maybe()
-	m.EXPECT().ListActiveOperationsV2().Return(nil, nil).Maybe()
-	reg := opsregistry.New(m, slog.New(slog.DiscardHandler), 1, nil)
-	// registration never dereferences the Server (see maintenance_job_op_test.go)
-	require.NoError(t, (&Server{}).RegisterLibraryOrganizeOp(reg))
-	return reg
-}
-
-func TestLibraryOrganizeDefRequiresLibraryOrganize(t *testing.T) {
-	def, ok := organizeTestRegistry(t).Def("library.organize")
-	require.True(t, ok)
-	// Both, in this order: scan.trigger keeps the native kind's books:scan floor
-	// (t7StartRequirement derives the requirement from this list), and
-	// library.organize is what makes it refuse a scan-only caller.
-	require.Equal(t, []auth.Permission{auth.PermScanTrigger, auth.PermLibraryOrganize}, def.Permissions)
-}
 
 // seededRolePermissions is the permission set auth.SeedRoles gives each seed
 // role, read by running the real seeding against a recording store, so this
@@ -72,8 +48,7 @@ func seededRolePermissions(t *testing.T) map[string][]auth.Permission {
 // narrowed custom roles that hold scan.trigger without library.organize, not
 // the seeded ones. The viewer and fp-worker roles never could start one.
 func TestLibraryOrganize_SeededRolesFollowTheSeed(t *testing.T) {
-	def, ok := organizeTestRegistry(t).Def("library.organize")
-	require.True(t, ok)
+	organize := []auth.Permission{auth.PermScanTrigger, auth.PermLibraryOrganize}
 	roles := seededRolePermissions(t)
 	for role, want := range map[string]bool{
 		auth.SeedRoleAdmin: true, auth.SeedRoleEditor: true, auth.SeedRoleViewer: false, auth.SeedRoleFPWorker: false,
@@ -81,33 +56,11 @@ func TestLibraryOrganize_SeededRolesFollowTheSeed(t *testing.T) {
 		perms, ok := roles[role]
 		require.True(t, ok, "%s is not seeded", role)
 		holdsAll := true
-		for _, p := range def.Permissions {
+		for _, p := range organize {
 			holdsAll = holdsAll && slices.Contains(perms, p)
 		}
 		require.Equal(t, want, holdsAll, "%s may start an organize", role)
 	}
-}
-
-// A system-initiated run (no user behind it) enqueues with context.Background(): no user, no
-// permission set. Def permissions are enforced by the HTTP handlers, not by
-// EnqueueOp, so it must still enqueue. This runs the REAL registry's EnqueueOp
-// against the real def; nothing is stubbed above the store.
-func TestLibraryOrganizeEnqueue_SystemRunIsNotPermissionGated(t *testing.T) {
-	m := dbmocks.NewMockStore(t)
-	m.EXPECT().UpsertOpDefinitionV2(mock.Anything).Return(nil).Maybe()
-	m.EXPECT().ListActiveOperationsV2().Return(nil, nil).Maybe()
-	var inserted int
-	m.EXPECT().InsertOperationV2(mock.Anything).RunAndReturn(func(database.OperationV2Row) error {
-		inserted++
-		return nil
-	}).Maybe()
-	reg := opsregistry.New(m, slog.New(slog.DiscardHandler), 1, nil)
-	require.NoError(t, (&Server{}).RegisterLibraryOrganizeOp(reg))
-
-	id, err := reg.EnqueueOp(context.Background(), "library.organize", libraryOrganizeParams{})
-	require.NoError(t, err, "a run with no principal behind it (the schedule) must not be refused")
-	require.NotEmpty(t, id)
-	require.Equal(t, 1, inserted)
 }
 
 // The native kind carries the same requirements as route scopes, and its

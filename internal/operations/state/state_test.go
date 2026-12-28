@@ -128,16 +128,3 @@ func TestSettledIsTerminalOrInterrupted(t *testing.T) {
 		}
 	}
 }
-
-func TestWithProp(t *testing.T) {
-	got := WithProp(func(p Props) bool { return p.Terminal })
-	want := []string{"completed", "failed", "canceled", "interrupted_dropped"}
-	if len(got) != len(want) {
-		t.Fatalf("WithProp(Terminal) = %v, want %v", got, want)
-	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Fatalf("WithProp(Terminal) = %v, want %v", got, want)
-		}
-	}
-}

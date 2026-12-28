@@ -6,7 +6,7 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"log/slog"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,7 +19,6 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // entities.resolve-production-author loops over every book credited to a
@@ -167,7 +166,7 @@ func runResolve(t *testing.T, src metadata.MetadataSource, withCover bool, wrap 
 	fake := &fakeCoverAI{}
 	s.aiParserOverride = fake
 
-	reg := opsregistry.New(store, slog.New(slog.DiscardHandler), 1, nil)
+	reg := headops.New()
 	require.NoError(t, s.RegisterResolveProductionAuthorOp(reg))
 	def, ok := reg.Def("entities.resolve-production-author")
 	require.True(t, ok)

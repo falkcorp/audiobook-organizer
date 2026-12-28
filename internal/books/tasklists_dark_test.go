@@ -17,9 +17,8 @@ import (
 )
 
 // The book task lists are reachable from one place: registerTaskLists, which
-// Register calls only with tasksFlipOn (F5-18 commit 2). A6 built the lists, and
-// no other caller may reach them or the builders they are made of, so a native
-// kind cannot be registered by a stray one, or with the predicate off.
+// Register calls. No other caller may reach them or the builders they are made of,
+// so a native kind cannot be registered by a stray one.
 //
 // This is a source scan, not a reachability argument, and it is the only proof
 // of darkness: scripts/deadcode-ratchet.py is not a second one. The ratchet fails

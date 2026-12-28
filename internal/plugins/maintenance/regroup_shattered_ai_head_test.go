@@ -35,35 +35,25 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
-func (p *Plugin) regroupShatteredAIDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "maintenance.regroup-shattered-ai",
-		Preview:         sdk.PreviewSpec{Params: regroupParams{}},
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "maintenance",
-		DisplayName:     "Regroup shattered books (review-queue producer)",
-		Description:     regroupShatteredAIHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.regroup-shattered-ai",
-		Cancellable:     true,
-		Timeout:         120 * time.Minute,
-		// Never writes books or files; with dry_run=false it writes review-queue
-		// rows (upsert and delete), which are library data, hence CapLibraryWrite.
-		// The book/file apply path is PR-B2.
-		Capabilities: []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:          p.runRegroupShatteredAI,
+func (p *Plugin) regroupShatteredAIDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "maintenance.regroup-shattered-ai",
+		Preview: previewtest.PreviewSpec{Params: regroupParams{}},
+		Timeout: 120 * time.Minute,
+		Run:     p.runRegroupShatteredAI,
 	}
 }
 
-func (p *Plugin) runRegroupShatteredAI(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runRegroupShatteredAI(ctx context.Context, raw json.RawMessage, reporter taskkit.Reporter) error {
 	params := regroupParams{}
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &params); err != nil {

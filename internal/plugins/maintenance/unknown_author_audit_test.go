@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 func runUnknownAuthorAudit(t *testing.T, books []database.BookCore, params unknownAuthorAuditParams) unknownAuthorAuditReport {
@@ -188,8 +187,5 @@ func TestUnknownAuthorAudit_DefIsReadOnly(t *testing.T) {
 	def := (&Plugin{}).unknownAuthorAuditDef()
 	if def.ID != "maintenance.unknown-author-audit" {
 		t.Errorf("ID = %q", def.ID)
-	}
-	if len(def.Capabilities) != 1 || def.Capabilities[0] != sdk.CapLibraryRead {
-		t.Errorf("Capabilities = %v, want only CapLibraryRead", def.Capabilities)
 	}
 }

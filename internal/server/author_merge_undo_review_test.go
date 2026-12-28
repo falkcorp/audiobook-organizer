@@ -7,7 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log/slog"
+	"github.com/falkcorp/mediacore/tasks"
 	"testing"
 
 	audiobookspkg "github.com/falkcorp/audiobook-organizer/internal/audiobooks"
@@ -16,8 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	dbmocks "github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/entities"
 )
@@ -352,23 +351,35 @@ func TestRevertOperation_AnUndoneAuthorMergeDropsTheAuthorCaches(t *testing.T) {
 	require.Zero(t, f.s.dedupCache.Len(), "dedup cache dropped")
 }
 
-// The server wires the scan-apply claim to the operations registry: a claim left
-// by a run that is not running (the previous process, a crashed run) is cleared at
-// startup and does not hold the scan, where it used to refuse every apply of it
-// for three hours.
-func TestWireScanApplyClaims_AClaimOfARunThatIsNotRunningDoesNotHoldTheScan(t *testing.T) {
+// The server wires the scan-apply claim to the task runner: a claim left by a run
+// that is not running (the previous process, a crashed run) is cleared at startup
+// and does not hold the scan, where it used to refuse every apply of it for three
+// hours; the claim of a run that is running holds.
+func TestWireScanApplyClaims_OnlyARunningRunsClaimHoldsTheScan(t *testing.T) {
 	f := newApplyFixture(t)
 	require.NoError(t, f.scanStore.ClaimScanForApply(f.scan.ID, "op-previous-process"))
-	m := dbmocks.NewMockStore(t)
-	reg := opsregistry.New(m, slog.New(slog.DiscardHandler), 1, nil)
 
-	wireScanApplyClaims(f.scanStore, reg)
+	client := &viewClient{views: []tasks.RunView{
+		{ID: "op-live", State: tasks.StateRunning}, {ID: "op-finished", State: tasks.StateSucceeded}}}
+	wireScanApplyClaims(f.scanStore, func() tasks.Client { return client })
 
 	got, err := f.scanStore.GetScan(f.scan.ID)
 	require.NoError(t, err)
 	require.Empty(t, got.ApplyingOpID, "cleared at startup")
 	require.NoError(t, f.scanStore.ClaimScanForApply(f.scan.ID, "op-crashed"))
-	require.NoError(t, f.scanStore.ClaimScanForApply(f.scan.ID, "op-next"), "op-crashed is not running, so it holds nothing")
+	require.NoError(t, f.scanStore.ClaimScanForApply(f.scan.ID, "op-finished"), "op-crashed is not running, so it holds nothing")
+	require.NoError(t, f.scanStore.ClaimScanForApply(f.scan.ID, "op-live"), "op-finished has ended, so it holds nothing")
+	require.Error(t, f.scanStore.ClaimScanForApply(f.scan.ID, "op-next"), "op-live is running and holds the scan")
+}
+
+func TestScanApplyRunLive(t *testing.T) {
+	require.False(t, scanApplyRunLive(nil, "op"), "no task runner yet, so nothing runs")
+	c := &viewClient{views: []tasks.RunView{{ID: "stopping", State: tasks.StateStopping}, {ID: "queued", State: tasks.StateQueued}},
+		denied: map[tasks.RunID]bool{"unreadable": true}}
+	require.True(t, scanApplyRunLive(c, "stopping"), "it may still be writing")
+	require.False(t, scanApplyRunLive(c, "queued"))
+	require.False(t, scanApplyRunLive(c, "gone"))
+	require.True(t, scanApplyRunLive(c, "unreadable"), "could not look is not dead")
 }
 
 // noMergeDeleteStore is a Store without the AuthorMergeDeleter capability:

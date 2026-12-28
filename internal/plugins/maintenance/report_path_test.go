@@ -7,13 +7,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"maps"
 	"os"
 	"path/filepath"
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
+
 	"github.com/stretchr/testify/require"
 )
 
@@ -150,7 +151,7 @@ type noTouchStore struct{ database.Store }
 
 type reportOpCase struct {
 	name string
-	run  func(*Plugin, context.Context, json.RawMessage, sdk.Reporter) error
+	run  func(*Plugin, context.Context, json.RawMessage, taskkit.Reporter) error
 	file string // expected default report name with a reporter that has no op ID
 	// base is params the op needs before it gets as far as its report path
 	// (required fields), merged into every run of it.

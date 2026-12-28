@@ -177,20 +177,15 @@ func Options(mod module.Module, in ServeInputs) (app.Options, error) {
 		UIPlaceholder:         in.UIPlaceholder,
 		UIOptions:             m.uiOptions(),
 	}
-	// The kernel's tasks switch rides books' one predicate, so core's kinds and
-	// books' registrations cannot be on apart (tasks_flip.go).
-	ao.TasksBoot = tasksFlipOn()
-	// Set whatever the flip says (design task-start-app-corequirement 3.3):
-	// every row names a known kind either way, and P7 refuses a boot that
-	// registers a kind with no row.
+	ao.TasksBoot = true
+	// P7 refuses a boot that registers a kind with no row
+	// (design task-start-app-corequirement 3.3).
 	ao.TaskStartCoRequirements = taskStartCoRequirements()
-	if tasksFlipOn() {
-		// core.diagnostics.export is native: books contributes its sections
-		// (Register, diagnostics_sections.go). The two late-owner kinds,
-		// release-holds and batch-poll, run on their native bodies under the
-		// integrations switch (integrations_flip.go).
-		ao.DiagnosticsRoots = diagnosticsRoots
-	}
+	// core.diagnostics.export is native: books contributes its sections
+	// (Register, diagnostics_sections.go). The two late-owner kinds,
+	// release-holds and batch-poll, run on their native bodies under the
+	// integrations switch (integrations_flip.go).
+	ao.DiagnosticsRoots = diagnosticsRoots
 	// The backup switch rides books' one predicate (backup_flip.go): core
 	// backup, its routes and kinds, and books' step before a restore's intent.
 	if backupFlipOn() {

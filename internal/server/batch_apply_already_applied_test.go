@@ -6,6 +6,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"strings"
 	"sync"
@@ -14,7 +15,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/applygate"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // appliedBooks is fakeBooks with b1 already applied under status.
@@ -215,7 +215,7 @@ func (r *previewTestReporter) Checkpoint(any) error                       { retu
 func (r *previewTestReporter) IsCanceled() bool                           { return false }
 func (r *previewTestReporter) Trigger(context.Context, string, any) error { return nil }
 func (r *previewTestReporter) SetCurrentItem(string)                      {}
-func (r *previewTestReporter) RunPhase(ctx context.Context, _ string, fn func(context.Context, opsregistry.Reporter) error) error {
+func (r *previewTestReporter) RunPhase(ctx context.Context, _ string, fn func(context.Context, taskkit.Reporter) error) error {
 	return fn(ctx, r)
 }
 

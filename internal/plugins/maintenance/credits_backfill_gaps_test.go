@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"slices"
 	"strings"
 	"sync"
@@ -15,7 +16,7 @@ import (
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 )
 
@@ -244,7 +245,7 @@ func TestCreditsBackfill_LostStandDownFilesTheBooksItNeverWrote(t *testing.T) {
 	}
 	res, err := f.runEnvScan(context.Background(), env, creditsBackfillParams{Apply: true}, &cbReporter{id: cbTestOpID},
 		&cbWriteLeaseScan{writes: writes, afterWrites: 2})
-	if !errors.Is(err, registry.ErrScanStandDownLost) {
+	if !errors.Is(err, taskkit.ErrScanStandDownLost) {
 		t.Fatalf("err = %v, want the lost stand-down", err)
 	}
 	disp := cbAssertOneDisposition(t, res, ids)
@@ -727,7 +728,7 @@ func TestCreditsBackfill_LostStandDownLeavesTheOperationUnjudged(t *testing.T) {
 		workers: 1,
 	}
 	if _, err := f.runEnvScan(context.Background(), env, creditsBackfillParams{Apply: true}, &cbReporter{id: "01LOSTONE"},
-		&cbWriteLeaseScan{writes: writes, afterWrites: 1}); !errors.Is(err, registry.ErrScanStandDownLost) {
+		&cbWriteLeaseScan{writes: writes, afterWrites: 1}); !errors.Is(err, taskkit.ErrScanStandDownLost) {
 		t.Fatalf("err = %v, want the lost stand-down", err)
 	}
 	env = creditsBackfillEnv{store: cbFaultStore{creditsBackfillStore: f.s, reads: reads}, mod: f.s, workers: 1}

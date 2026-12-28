@@ -796,16 +796,11 @@ jobs:
   # name is not yet load-bearing anywhere — the job had not been added to the
   # required-checks list, so nothing referenced it by name.
   #
-  # Both gates below existed only in the local Makefile (`make sdkguard`, and
-  # `sdkguard` as a prerequisite of `make ci`). Neither appeared in any workflow
-  # — before this job, `grep -rn 'sdkguard' .github/workflows/` matched only
-  # prose inside comments. The result was a gate that had been failing for 33
-  # days on a green main: internal/audioutil leaked into the SDK dep tree on
-  # 2026-07-18, internal/syncapi/progress on 07-30, internal/cache on 08-11, and
-  # every "Continuous Integration ✅" in between was reporting on a run that
-  # never executed the check.
+  # The gates below existed only in the local Makefile, as prerequisites of
+  # `make ci`, and in no workflow: "Continuous Integration" was green on trees
+  # that failed them.
   #
-  # The bench build is the same failure with a different mechanism: nine
+  # The bench build: nine
   # cmd/dedup_bench_*.go files plus internal/server/bench.go sit behind
   # `//go:build bench`, so `go build ./...` and `make ci` both skip them. On
   # 2026-04-18, b6fe7c5a "refactor: extract internal/dedup package from server"
@@ -814,8 +809,7 @@ jobs:
   # compiled them, so the tree did not build under -tags bench for the next four
   # months and no run ever said so.
   #
-  # gofmt is the third instance of the same oversight, found while fixing the
-  # first two: `grep -rn 'gofmt' .github/workflows/ Makefile` returned ZERO hits,
+  # gofmt is another instance of the same oversight: `grep -rn 'gofmt' .github/workflows/ Makefile` returned ZERO hits,
   # and 43 files across 24 packages had drifted out of shape as a result. The
   # sweep that fixed them landed in the same change that added this step — a
   # format gate cannot precede its own sweep without being red on 43 pre-existing
@@ -823,7 +817,7 @@ jobs:
   #
   # Reports without blocking, for the same reason as interface-width above: main
   # has no required status checks, and auto-revert.yml is what makes a red gate
-  # consequential. A PR that re-breaks sdkguard, the bench build or gofmt merges
+  # consequential. A PR that re-breaks the bench build or gofmt merges
   # anyway -- and then this job fails on main, and the merge gets reverted.
   repo-guards:
     name: Repo Guards
@@ -922,17 +916,9 @@ jobs:
           path: ~/apt-debs-repo-guards
           key: apt-debs-repo-guards-${{ hashFiles('scripts/ci/apt_cached_install.sh', 'scripts/ci/apt_install.sh', 'scripts/ci/apt_watchdog.py') }}-${{ steps.aptkey.outputs.suffix }}-${{ steps.aptkey.outputs.image }}
 
-      # Fails in BOTH directions against tools/cmd/sdkguard/internal-deps.txt: a
-      # new internal package in the SDK's dep tree, or a stale entry that is no
-      # longer a dependency. The fix for legitimate growth is
-      # `go run ./tools/cmd/sdkguard/main.go -update`, which rewrites that
-      # tracked file so the change is reviewable in the PR diff.
-      - name: SDK internal-dependency ratchet
-        run: make sdkguard
-
       # Both steps invoke the same make targets a contributor runs locally,
       # rather than restating the commands here. That is the point of the whole
-      # change: `make ci` gained bench-check alongside sdkguard, so local and CI
+      # change: `make ci` runs bench-check too, so local and CI
       # enforce one contract and neither can drift into checking less than the
       # other. See the Makefile for why bench-check is not `build-bench`.
       - name: Typecheck bench-tagged code
@@ -1603,40 +1589,6 @@ jobs:
         with:
           submodules: recursive
 
-      # internal/books' TestTasklintExemptions_ShrinkOnly (F2-17, 05-tasks
-      # §5T.8.4) diffs the tasklint exemption list against a base commit and
-      # fails under CI=true without one. The default checkout stays depth 1;
-      # this fetches only the base, at depth 1, and names it in
-      # TASKLINT_SHRINK_BASE: merge_group.base_sha in the merge queue, and on a
-      # pull request the first parent of the merge ref, read from the raw
-      # commit because the shallow boundary hides it from rev-parse. A push has
-      # neither, so the test falls back to origin/main, which is HEAD there.
-      # A workflow_dispatch run (the race=false rehearsal of the merge queue)
-      # on a branch that is behind main has no base of its own either; it
-      # takes the branch's merge base with main from the compare API, so an
-      # exemption main removed after the branch point does not read as one
-      # the branch added (rehearsal run 44793448411 failed exactly that way).
-      - name: Fetch the tasklint shrink-only base
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          MERGE_GROUP_BASE: ${{ github.event.merge_group.base_sha }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          scripts/ci/git_fetch_retry.sh --no-tags --depth=1 origin main
-          git rev-parse --verify origin/main
-          base="$MERGE_GROUP_BASE"
-          if [ -z "$base" ] && [ "$EVENT_NAME" = pull_request ]; then
-            base=$(git cat-file -p HEAD | awk '/^parent /{print $2; exit}')
-          fi
-          if [ -z "$base" ] && [ "$EVENT_NAME" = workflow_dispatch ]; then
-            base=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq .merge_base_commit.sha)
-          fi
-          if [ -n "$base" ]; then
-            scripts/ci/git_fetch_retry.sh --no-tags --depth=1 origin "$base"
-            git rev-parse --verify "$base^{commit}"
-            echo "TASKLINT_SHRINK_BASE=$base" >> "$GITHUB_ENV"
-          fi
-
       - name: Set up Go (no built-in cache)
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -1914,40 +1866,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: recursive
-
-      # internal/books' TestTasklintExemptions_ShrinkOnly (F2-17, 05-tasks
-      # §5T.8.4) diffs the tasklint exemption list against a base commit and
-      # fails under CI=true without one. The default checkout stays depth 1;
-      # this fetches only the base, at depth 1, and names it in
-      # TASKLINT_SHRINK_BASE: merge_group.base_sha in the merge queue, and on a
-      # pull request the first parent of the merge ref, read from the raw
-      # commit because the shallow boundary hides it from rev-parse. A push has
-      # neither, so the test falls back to origin/main, which is HEAD there.
-      # A workflow_dispatch run (the race=false rehearsal of the merge queue)
-      # on a branch that is behind main has no base of its own either; it
-      # takes the branch's merge base with main from the compare API, so an
-      # exemption main removed after the branch point does not read as one
-      # the branch added (rehearsal run 44793448411 failed exactly that way).
-      - name: Fetch the tasklint shrink-only base
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          MERGE_GROUP_BASE: ${{ github.event.merge_group.base_sha }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          scripts/ci/git_fetch_retry.sh --no-tags --depth=1 origin main
-          git rev-parse --verify origin/main
-          base="$MERGE_GROUP_BASE"
-          if [ -z "$base" ] && [ "$EVENT_NAME" = pull_request ]; then
-            base=$(git cat-file -p HEAD | awk '/^parent /{print $2; exit}')
-          fi
-          if [ -z "$base" ] && [ "$EVENT_NAME" = workflow_dispatch ]; then
-            base=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq .merge_base_commit.sha)
-          fi
-          if [ -n "$base" ]; then
-            scripts/ci/git_fetch_retry.sh --no-tags --depth=1 origin "$base"
-            git rev-parse --verify "$base^{commit}"
-            echo "TASKLINT_SHRINK_BASE=$base" >> "$GITHUB_ENV"
-          fi
 
       - name: Set up Go (no built-in cache)
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0

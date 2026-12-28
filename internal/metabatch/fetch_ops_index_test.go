@@ -172,7 +172,6 @@ func TestCandidateFetchOps_CoreStates(t *testing.T) {
 		got := metabatch.CandidateFetchOps(t.Context(), &fetchIndexStore{}, client, 1)
 		require.Len(t, got, 1)
 		require.Equal(t, status, got[0].Status, state)
-		require.Equal(t, !state.Terminal(), metabatch.IsActiveFetchStatus(got[0].Status), state)
 	}
 }
 
@@ -269,25 +268,6 @@ func TestCandidateFetchOps_QueriesTheV2Keyspace(t *testing.T) {
 
 // CandidateFetchBookIDs and its tests were removed on 2026-09-19: the batch-
 // fetch guard now reads ActiveCandidateFetchBookIDs (active_fetch_test.go).
-
-// ---------------------------------------------------------------------------
-// IsActiveFetchStatus — two status vocabularies
-// ---------------------------------------------------------------------------
-
-// v1 queues at "pending", v2 at "queued". A guard that knew only one spelling
-// would let a second fetch re-request every book the first had queued.
-func TestIsActiveFetchStatus_SpansBothVocabularies(t *testing.T) {
-	for _, s := range []string{"pending", "queued", "running"} {
-		if !metabatch.IsActiveFetchStatus(s) {
-			t.Errorf("%q must count as active", s)
-		}
-	}
-	for _, s := range []string{"completed", "failed", "canceled", "interrupted", ""} {
-		if metabatch.IsActiveFetchStatus(s) {
-			t.Errorf("%q must not count as active", s)
-		}
-	}
-}
 
 // ---------------------------------------------------------------------------
 // ResolveCandidateFetch — an id from either era must resolve
@@ -428,8 +408,8 @@ func TestCandidateFetchOps_QueuedRunSurvivesACrowdedOpsTable(t *testing.T) {
 		t.Fatalf("a queued fetch must survive a crowded ops table; got %+v (store was asked for limit=%d)",
 			got, store.gotV2Limit)
 	}
-	if !metabatch.IsActiveFetchStatus(got[0].Status) {
-		t.Errorf("the queued fetch must read as active, got %q", got[0].Status)
+	if got[0].Status != "queued" {
+		t.Errorf("the queued fetch must read as queued, got %q", got[0].Status)
 	}
 }
 

@@ -254,7 +254,7 @@ func TestStageRunV3KeepsIndexesConsistent(t *testing.T) {
 	def := func() string { return fmt.Sprintf("test.def-%02d", rng.IntN(50)) }
 	v2Statuses := []string{"queued", "running", "completed", "failed", "canceled", "interrupted_quiesced",
 		"interrupted_ask", "interrupted_dropped", "waiting_deps", "interrupted", "interrupted_restart", "made_up"}
-	allDiscard := append(state.WithProp(func(state.Props) bool { return true }), "queued", "running", "waiting_deps", "made_up")
+	allDiscard := v2Statuses
 
 	for i := 1; i <= 10000; i++ {
 		id := pick()

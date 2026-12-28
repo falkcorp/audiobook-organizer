@@ -6,6 +6,7 @@ package dedup
 import (
 	"context"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"strings"
 	"sync"
@@ -16,8 +17,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/mediacore/tasks"
-
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // envRecorder is a reporter that keeps every progress message.
@@ -42,7 +41,7 @@ func (r *envRecorder) messages() []string {
 	return append([]string(nil), r.msgs...)
 }
 
-var _ sdk.Reporter = (*envRecorder)(nil)
+var _ taskkit.Reporter = (*envRecorder)(nil)
 
 func anyMessageContains(msgs []string, sub string) bool {
 	for _, m := range msgs {

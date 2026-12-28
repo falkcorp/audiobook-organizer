@@ -18,11 +18,8 @@ import (
 
 // F5-04: the engine-neutral half of the dedup plugin's dark conversion. Every
 // definition has one shared core taking (ctx, params, env) and two shells over
-// it: HEAD's v2 Run (this file's headEnv) and the native books kind
-// (kinds*.go, nativeEnv). The core reaches the run only through the env it is
-// handed, so the same body serves both engines. This file imports the sdk (HEAD's
-// Reporter) so that no kinds*.go file has to: the T5 gate is that the native
-// shells do not import pkg/plugin/sdk (05-tasks 5T.8.2).
+// it: the tests' and the native books kind (kinds*.go, nativeEnv). The core reaches the run only through the env it is
+// handed, so the tests' run shells (head_shells_test.go) drive the same body.
 
 // kindEnv is what every core takes from its shell besides the stores, the
 // writer and the engine (each definition's own env struct embeds it and adds

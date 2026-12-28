@@ -85,10 +85,7 @@ func reconcileV2RowAsOperation(row *database.OperationV2Row, legacyType string) 
 // later rename keep appearing; a literal compare would hide every one of them
 // the moment the old def stopped being registered. nil means ids are compared
 // as stored.
-func recentReconcileScans(store reconcileOpLister, limit int, canonical func(string) string) []*database.Operation {
-	if canonical == nil {
-		canonical = func(id string) string { return id }
-	}
+func recentReconcileScans(store reconcileOpLister, limit int) []*database.Operation {
 	if limit <= 0 {
 		limit = 200
 	}
@@ -100,7 +97,7 @@ func recentReconcileScans(store reconcileOpLister, limit int, canonical func(str
 	if rows, err := store.ListOperationsV2Since(time.Time{}, storeScanBound); err == nil {
 		for i := range rows {
 			row := rows[i]
-			if canonical(row.DefID) != reconcileScanDefIDV2 || seen[row.ID] {
+			if row.DefID != reconcileScanDefIDV2 || seen[row.ID] {
 				continue
 			}
 			seen[row.ID] = true

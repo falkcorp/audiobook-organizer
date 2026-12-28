@@ -24,7 +24,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // cleanupOrphanAuthorMockStore returns a MockStore whose GetAllAuthors
@@ -72,8 +71,6 @@ func TestCleanupOrphanAuthorEmbeddingsOp_Metadata(t *testing.T) {
 	p := &Plugin{}
 	def := p.cleanupOrphanAuthorEmbeddingsDef()
 	assert.Equal(t, "dedup.cleanup-orphan-author-embeddings", def.ID)
-	assert.Contains(t, def.Capabilities, sdk.CapLibraryRead)
-	assert.Contains(t, def.Capabilities, sdk.CapLibraryWrite)
 
 	var params cleanupOrphanAuthorEmbeddingsParams
 	require.NoError(t, json.Unmarshal([]byte(`{}`), &params))

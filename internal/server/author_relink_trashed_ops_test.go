@@ -7,6 +7,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"log/slog"
 	"strconv"
 	"strings"
@@ -21,7 +23,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	dbmocks "github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
 	"github.com/falkcorp/audiobook-organizer/internal/cache"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 )
 
@@ -33,8 +35,8 @@ import (
 // sweep and the memdb behave as in production.
 
 type relinkOpReporter struct {
-	opsregistry.Reporter // nil: any method not overridden below panics
-	logs                 []string
+	taskkit.Reporter // nil: any method not overridden below panics
+	logs             []string
 }
 
 // OpID gives the merges an operation to journal their undo rows under: a merge
@@ -63,11 +65,11 @@ func (r *relinkOpReporter) logged(substr string) bool {
 	return false
 }
 
-func relinkOpDef(t *testing.T, register func(*opsregistry.Registry) error, id string) opsregistry.OperationDef {
+func relinkOpDef(t *testing.T, register func(*headops.Registry) error, id string) headops.OperationDef {
 	t.Helper()
 	m := dbmocks.NewMockStore(t)
 	m.EXPECT().UpsertOpDefinitionV2(mock.Anything).Return(nil).Maybe()
-	reg := opsregistry.New(m, slog.New(slog.DiscardHandler), 1, nil)
+	reg := headops.New()
 	require.NoError(t, register(reg))
 	def, ok := reg.Def(id)
 	require.True(t, ok, "op %s not registered", id)

@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"testing"
 	"time"
 
@@ -30,7 +31,7 @@ func TestAuthorScanOp_FailsWhenBookCountsFail(t *testing.T) {
 		},
 		GetAllAuthorBookCountsFunc: func() (map[int]int, error) { return nil, countErr },
 	}}
-	reg := w3decodeReg(t)
+	reg := headops.New()
 	require.NoError(t, s.RegisterAuthorDedupScanOp(reg))
 	def, ok := reg.Def("dedup.author-scan")
 	require.True(t, ok)
@@ -52,7 +53,7 @@ func TestAuthorScanOp_SucceedsAndCachesGroups(t *testing.T) {
 		},
 		dedupCache: cache.NewWithLimit[gin.H]("dedup-test", time.Hour, 10),
 	}
-	reg := w3decodeReg(t)
+	reg := headops.New()
 	require.NoError(t, s.RegisterAuthorDedupScanOp(reg))
 	def, ok := reg.Def("dedup.author-scan")
 	require.True(t, ok)

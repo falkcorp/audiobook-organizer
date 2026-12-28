@@ -308,7 +308,7 @@ type t6g1LiveCase struct {
 	standDown bool
 	// fetchOnly: every write goes through the fetcher or runner built over the
 	// run's writer, which the writer-method spies cannot see, so there is no
-	// recorded write to compare with the WriteSet (MatchHEADDefs pins those).
+	// recorded write to compare with the WriteSet (TestT6G1Kinds_DeclareWhatTheirBodiesNeed pins those).
 	fetchOnly bool
 	// cpu: the kind's pool is declared tasks.CPU(), so a live run takes CPU
 	// slots; every other pool is Fixed and takes none.

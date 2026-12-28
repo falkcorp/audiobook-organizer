@@ -4,9 +4,9 @@
 package server
 
 import (
+	"github.com/falkcorp/mediacore/tasks"
 	"net/http"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -28,76 +28,17 @@ func (f *credGuardFixture) libraryDeleteSession(t *testing.T, name string) (user
 	return u.ID, f.sessionFor(t, u.ID)
 }
 
-// queuedPurgeRow stores a queued operation row the way the enqueue does.
-func (f *credGuardFixture) queuedPurgeRow(t *testing.T, id, defID, params, actor string) {
-	t.Helper()
-	row := database.OperationV2Row{
-		ID: id, DefID: defID, Plugin: "library", Status: "queued", Params: params,
-		QueuedAt: time.Now().UTC(), TraceID: id, SpanID: id,
-	}
-	if actor != "" {
-		row.ActorUserID = &actor
-	}
-	require.NoError(t, database.GetOpsV2(f.store).InsertOperationV2(row))
-}
-
-func (f *credGuardFixture) opStatus(t *testing.T, id string) string {
-	t.Helper()
-	row, err := database.GetOpsV2(f.store).GetOperationV2(id)
-	require.NoError(t, err)
-	require.NotNil(t, row)
-	return row.Status
-}
-
-// N-3. DELETE /audiobooks/purge-soft-deleted/preview/:id lets the user who
-// started a preview cancel it with library.delete alone. It refuses another user's preview, a real purge and
-// any other operation, and leaves their rows as they were.
-func TestCancelPurgePreviewRoute(t *testing.T) {
-	// Idle registry: the rows below are stored as "queued" and must still read
-	// "queued" when asserted; a live dispatcher would run them.
-	f := setupCredGuardServerIdleRegistry(t)
-	ownerID, ownerTok := f.libraryDeleteSession(t, "preview-owner")
-	_, otherTok := f.libraryDeleteSession(t, "preview-other")
+// N-3. DELETE /audiobooks/purge-soft-deleted/preview/:id takes library.delete
+// alone; what it then agrees to cancel is TestCancelPurgePreviewOnCore's.
+func TestCancelPurgePreviewRoute_TakesLibraryDelete(t *testing.T) {
+	f := setupCredGuardServer(t)
+	_, tok := f.libraryDeleteSession(t, "preview-owner")
 	onlyOrganize := f.exactPermGoneSession(t, "preview-organize", auth.PermLibraryOrganize)
-	const base = "/api/v1/audiobooks/purge-soft-deleted/preview/"
+	f.srv.taskClient = func() tasks.Client { return &purgeRunsClient{} }
+	const path = "/api/v1/audiobooks/purge-soft-deleted/preview/gone"
 
-	f.queuedPurgeRow(t, "prev-own", purgeSoftDeletedOpID, `{"dry_run":true,"delete_files":true}`, ownerID)
-	f.queuedPurgeRow(t, "prev-default", purgeSoftDeletedOpID, `{"delete_files":true}`, ownerID)
-	f.queuedPurgeRow(t, "real-purge", purgeSoftDeletedOpID, `{"dry_run":false,"trashed_before":"2026-10-26T00:00:00Z"}`, ownerID)
-	f.queuedPurgeRow(t, "other-op", "maintenance.purge-deleted", `{"dry_run":true}`, ownerID)
-	f.queuedPurgeRow(t, "no-actor", purgeSoftDeletedOpID, `{"dry_run":true}`, "")
-
-	// Permission: library.delete is required.
-	w := f.do(t, onlyOrganize, http.MethodDelete, base+"prev-own", nil)
+	w := f.do(t, onlyOrganize, http.MethodDelete, path, nil)
 	assert.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
-
-	// Someone else's preview: 403, and it stays queued.
-	w = f.do(t, otherTok, http.MethodDelete, base+"prev-own", nil)
-	assert.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
-	assert.Equal(t, "queued", f.opStatus(t, "prev-own"))
-
-	// A real purge, another operation and an unknown id are not previews: 404,
-	// even for the user who started the purge.
-	for _, id := range []string{"real-purge", "other-op", "no-such-op"} {
-		w = f.do(t, ownerTok, http.MethodDelete, base+id, nil)
-		assert.Equal(t, http.StatusNotFound, w.Code, "%s: %s", id, w.Body.String())
-	}
-	assert.Equal(t, "queued", f.opStatus(t, "real-purge"), "a real purge is never cancelled here")
-	assert.Equal(t, "queued", f.opStatus(t, "other-op"))
-
-	// A row with no recorded actor is not provably this user's.
-	w = f.do(t, ownerTok, http.MethodDelete, base+"no-actor", nil)
-	assert.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
-
-	// The requester cancels their own preview, one that says dry_run and one
-	// that leaves it to the op's preview default.
-	for _, id := range []string{"prev-own", "prev-default"} {
-		w = f.do(t, ownerTok, http.MethodDelete, base+id, nil)
-		assert.Equal(t, http.StatusNoContent, w.Code, "%s: %s", id, w.Body.String())
-		assert.Equal(t, "canceled", f.opStatus(t, id))
-	}
-	// Cancelling again (the preview already ended) still answers 204: the goal,
-	// no preview left running, is met.
-	w = f.do(t, ownerTok, http.MethodDelete, base+"prev-own", nil)
-	assert.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+	w = f.do(t, tok, http.MethodDelete, path, nil)
+	assert.Equal(t, http.StatusNotFound, w.Code, "past the permission: %s", w.Body.String())
 }

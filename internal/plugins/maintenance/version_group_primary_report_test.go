@@ -5,12 +5,11 @@ package maintenance
 
 import (
 	"context"
-	"reflect"
 	"strings"
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
+
 	"github.com/oklog/ulid/v2"
 	"github.com/stretchr/testify/require"
 )
@@ -112,21 +111,4 @@ func TestVersionGroupPrimaryReport_WritesNothing(t *testing.T) {
 	p := &Plugin{deps: &fakeDeps{store: store}}
 	require.NoError(t, p.runVersionGroupPrimaryReport(context.Background(), nil, &fakeReporter{}))
 	require.Zero(t, writes, "report-only op attempted writes")
-}
-
-func TestVersionGroupPrimaryReport_DefIsManualReadOnlyAndRegistered(t *testing.T) {
-	def := (&Plugin{}).versionGroupPrimaryReportDef()
-	require.Nil(t, def.Schedule, "report op must have no schedule")
-	require.True(t, reflect.DeepEqual(def.Capabilities, []sdk.Capability{sdk.CapLibraryRead}))
-	require.Equal(t, sdk.LivenessManual, def.Liveness)
-
-	reg := &phantomCaptureRegistry{}
-	require.NoError(t, New(fakeDeps{}).Register(reg))
-	found := 0
-	for _, id := range reg.ids {
-		if id == "maintenance.version-group-primary-report" {
-			found++
-		}
-	}
-	require.Equal(t, 1, found)
 }

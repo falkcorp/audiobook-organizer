@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"log/slog"
 	"strings"
 	"sync"
@@ -17,9 +19,8 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/headparams"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // ── fakes ────────────────────────────────────────────────────────────────────
@@ -69,7 +70,7 @@ func (r *runAllReporter) Checkpoint(state any) error {
 	return nil
 }
 func (r *runAllReporter) IsCanceled() bool { return false }
-func (r *runAllReporter) RunPhase(ctx context.Context, name string, fn func(context.Context, opsregistry.Reporter) error) error {
+func (r *runAllReporter) RunPhase(ctx context.Context, name string, fn func(context.Context, taskkit.Reporter) error) error {
 	r.mu.Lock()
 	r.phases = append(r.phases, name)
 	r.mu.Unlock()
@@ -110,14 +111,14 @@ type runAllRegistry struct {
 	children *runAllOps
 }
 
-func (r *runAllRegistry) RegisterOp(sdk.OperationDef) error { return nil }
-func (r *runAllRegistry) EnqueueOp(_ context.Context, defID string, params any, opts ...sdk.EnqueueOption) (string, error) {
+func (r *runAllRegistry) RegisterOp(headops.OperationDef) error { return nil }
+func (r *runAllRegistry) EnqueueOp(_ context.Context, defID string, params any, opts ...headops.EnqueueOption) (string, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if defID == r.failDef {
 		return "", errors.New("unknown defID")
 	}
-	var o opsregistry.EnqueueOptions
+	var o headops.EnqueueOptions
 	for _, f := range opts {
 		f(&o)
 	}
@@ -180,7 +181,7 @@ func (o *runAllOps) GetOperationV2(id string) (*database.OperationV2Row, error) 
 	return &row, nil
 }
 
-func newRunAllPlugin(t *testing.T, embeddings bool) (*Plugin, *runAllRegistry, *runAllOps, *int) {
+func newRunAllPlugin(t *testing.T, embeddings bool) (*chainPlugin, *runAllRegistry, *runAllOps, *int) {
 	t.Helper()
 	prev := config.Get().Dedup.EmbeddingsEnabled
 	config.SetForTest(func(c *config.Config) { c.Dedup.EmbeddingsEnabled = embeddings })
@@ -189,7 +190,8 @@ func newRunAllPlugin(t *testing.T, embeddings bool) (*Plugin, *runAllRegistry, *
 	ops := newRunAllOps()
 	reg := &runAllRegistry{children: ops}
 	previews := 0
-	p := &Plugin{
+	p := &chainPlugin{
+		Plugin:             &Plugin{},
 		registry:           reg,
 		opStatus:           ops,
 		runAllPollInterval: time.Millisecond,
@@ -218,25 +220,6 @@ var allChildDefs = []string{"dedup.embed-scan", "acoustid.scan", "dedup.full-sca
 // ── tests ────────────────────────────────────────────────────────────────────
 
 func TestRunAll_Def(t *testing.T) {
-	def := (&Plugin{}).runAllDef()
-	if def.ID != RunAllDefID || def.ResumePolicy != sdk.ResumeRestart || def.Liveness != sdk.LivenessManual {
-		t.Fatalf("def = %s resume=%v liveness=%v", def.ID, def.ResumePolicy, def.Liveness)
-	}
-	// DedupeQueuedRuns would collapse a live press onto a running preview.
-	if def.DedupeQueuedRuns || def.ConcurrencyKey == "" {
-		t.Fatalf("want a ConcurrencyKey and no DedupeQueuedRuns, got %v / %q", def.DedupeQueuedRuns, def.ConcurrencyKey)
-	}
-	// It writes through its children, so it must declare the write (which puts
-	// it under the write_op_modes.golden preview rule).
-	writes := false
-	for _, c := range def.Capabilities {
-		if c == sdk.CapLibraryWrite {
-			writes = true
-		}
-	}
-	if !writes {
-		t.Fatal("dedup.run-all must declare library.write")
-	}
 	found := false
 	for _, d := range (&Plugin{}).OperationDefs() {
 		if d.ID == RunAllDefID {
@@ -630,7 +613,7 @@ func TestRunAll_LiveRunsChildrenInApplyMode(t *testing.T) {
 }
 
 func TestRunAll_NoOpStoreFailsClearly(t *testing.T) {
-	p := &Plugin{registry: &runAllRegistry{}}
+	p := &chainPlugin{Plugin: &Plugin{}, registry: &runAllRegistry{}}
 	if err := p.runRunAll(context.Background(), liveJSON, &runAllReporter{}); err == nil ||
 		!strings.Contains(err.Error(), "operation store") {
 		t.Fatalf("err = %v", err)

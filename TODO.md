@@ -65,7 +65,7 @@ into one of the curated sections below, is a normal direct edit.
 
 - [ ] **STALE-BOOK-FILE-PATHS** Compare missing metadata paths against book file rows and mount availability on a library copy. Report stale references separately from offline roots before proposing repairs.
 
-- [ ] **SDK-RETIREMENT** owner: approve plan [Retiring the books plugin SDK](docs/plans/2026-12-plugin-sdk-retirement.md).
+- [x] **SDK-RETIREMENT** [Retiring the books plugin SDK](docs/plans/2026-12-plugin-sdk-retirement.md): done with step 11 of the job-system removal (2026-12-28).
 
 - [ ] **OPSV3-BOOT-RECONCILE** `PebbleStore.ReconcileOpsV3WithV2` (rebuild the
       opv3 records a rolled-back binary left stale) has no production caller.
@@ -4099,7 +4099,7 @@ into one of the curated sections below, is a normal direct edit.
       single-file rows, which are all the pre-fix imports, cannot hit it. The
       relink pass decides it as its `same_book_version` class.
 
-- [ ] **OPSMETRICS-SOAK-CLEANUP** After the soak ends on 2026-11-09, delete the legacy
+- [x] **OPSMETRICS-SOAK-CLEANUP** After the soak ends on 2026-11-09, delete the legacy
       per-run gauges `op_items_processed` / `op_items_total` and their
       `metrics.SetOpProgress` / `metrics.ClearOpProgress` helpers
       (`internal/metrics/metrics.go`), the old alerts

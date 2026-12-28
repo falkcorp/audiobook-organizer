@@ -8,7 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log/slog"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -20,7 +20,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	dbmocks "github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/internal/reconcile"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/mock"
@@ -106,11 +106,11 @@ func TestMergeBatchApplyQueuedParams_CountsUniqueIDs(t *testing.T) {
 
 // --- op Run gates ---------------------------------------------------------
 
-func capOpReg(t *testing.T) *opsregistry.Registry {
+func capOpReg(t *testing.T) *headops.Registry {
 	t.Helper()
 	m := dbmocks.NewMockStore(t)
 	m.EXPECT().UpsertOpDefinitionV2(mock.Anything).Return(nil).Maybe()
-	return opsregistry.New(m, slog.New(slog.DiscardHandler), 1, nil)
+	return headops.New()
 }
 
 // capRunOp registers one op on a zero-value Server and invokes its REAL Run.
@@ -119,7 +119,7 @@ func capOpReg(t *testing.T) *opsregistry.Registry {
 //
 //	*applycap.ExceededError      → stopped at the gate
 //	"... not initialized" error  → got past the gate into the dependency check
-func capRunOp(t *testing.T, opID string, register func(*Server, *opsregistry.Registry) error, params any) error {
+func capRunOp(t *testing.T, opID string, register func(*Server, *headops.Registry) error, params any) error {
 	t.Helper()
 	reg := capOpReg(t)
 	require.NoError(t, register(&Server{}, reg))

@@ -5,16 +5,12 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"log/slog"
-	"path/filepath"
 	"testing"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // wedgedStopper is a service whose Stop ignores its context and
@@ -154,43 +150,6 @@ func TestStopHook_WritesTheCleanStopMarkerLast(t *testing.T) {
 	}
 }
 
-// wedgedOpRegistry is an operations registry running one op that ignores its
-// context until release closes, so Shutdown's drain times out.
-func wedgedOpRegistry(t *testing.T, release chan struct{}) *opsregistry.Registry {
-	t.Helper()
-	store, err := database.NewPebbleStoreInMemory(filepath.Join(t.TempDir(), "db"))
-	if err != nil {
-		t.Fatalf("NewPebbleStoreInMemory: %v", err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
-	reg := opsregistry.New(store, slog.New(slog.DiscardHandler), 1, nil)
-	started := make(chan struct{})
-	if err := reg.RegisterOp(opsregistry.OperationDef{
-		ID:           "test.wedged-op",
-		Liveness:     opsregistry.LivenessManual,
-		Plugin:       "test",
-		DisplayName:  "wedged op",
-		ResumePolicy: opsregistry.ResumeDrop,
-		Run: func(context.Context, json.RawMessage, opsregistry.Reporter) error {
-			close(started)
-			<-release
-			return nil
-		},
-	}); err != nil {
-		t.Fatalf("RegisterOp: %v", err)
-	}
-	reg.Start(t.Context())
-	if _, err := reg.EnqueueOp(context.Background(), "test.wedged-op", map[string]any{}); err != nil {
-		t.Fatalf("EnqueueOp: %v", err)
-	}
-	select {
-	case <-started:
-	case <-time.After(10 * time.Second):
-		t.Fatal("the wedged op never started")
-	}
-	return reg
-}
-
 // TestStopHook_NoCleanStopMarkerAfterAnAbandonedStep (MAJOR-2): a stop step
 // left running at its share of the budget, or failed, may leave a writer
 // running, so the marker is not written although the snapshot on disk is the
@@ -203,9 +162,6 @@ func TestStopHook_NoCleanStopMarkerAfterAnAbandonedStep(t *testing.T) {
 		add  func(release chan struct{}) *serviceStep
 		set  func(t *testing.T, s *Server, release chan struct{})
 	}{
-		{name: "ops registry", set: func(t *testing.T, s *Server, release chan struct{}) {
-			s.opRegistry = wedgedOpRegistry(t, release)
-		}},
 		{name: "background goroutines", set: func(t *testing.T, s *Server, release chan struct{}) {
 			s.bgWG.Go("arkham-backfill", func() { <-release })
 		}},

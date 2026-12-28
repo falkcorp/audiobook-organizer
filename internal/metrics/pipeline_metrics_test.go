@@ -111,22 +111,6 @@ func TestPipelineMetrics_AppearInScrape(t *testing.T) {
 	}
 }
 
-// TestOperationDurationBuckets_ReachADay pins the widened ladder: an op that
-// ran for an hour must land in a finite bucket.
-func TestOperationDurationBuckets_ReachADay(t *testing.T) {
-	operationDuration.Reset()
-	t.Cleanup(operationDuration.Reset)
-	h := scrapeHandler(t)
-	ObserveOperationDuration("dedup.full-scan", time.Hour)
-
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
-	body := rec.Body.String()
-	if !strings.Contains(body, `audiobook_organizer_operation_duration_seconds_bucket{type="dedup.full-scan",le="86400"} 1`) {
-		t.Errorf("no le=86400 bucket holding the 1h observation; body excerpt:\n%s", excerpt(body, "operation_duration_seconds_bucket"))
-	}
-}
-
 // scrapeHandler is a /metrics handler over a fresh registry Register filled.
 func scrapeHandler(t *testing.T) http.Handler {
 	t.Helper()

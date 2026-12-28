@@ -95,10 +95,10 @@ All under the `audiobook_organizer_` namespace; defined in
 | `review_index_request_seconds` | histogram, 0.1–120 s | `view` = `page` (`view=page`, the Review lane's request; the 3s target) \| `ids_all` (`view=page&ids=all`) \| `full` (listing, no view) \| `gone` (retired `view=index`, 410; `index` before 2026-10-19) \| `selection` (POST `.../review/selection`, the selection check) | `handlers.getCacheReviewPage` (defer, every exit), `handlers.ReviewSelectionCheck` and `handlers.GetCacheReviewResults` (defer) |
 | `number_leading_titles` | gauge | — | `PebbleStore.countPrimaryBooksScan`, same pass as `books_total`; predicate `titleutil.IsNumberLeadingTitle` |
 | `metadata_fetch_total` | counter | `provider`, `source` = `cache_hit` \| `cache_miss` \| `network` \| `error` | cache_hit/miss: `metafetch` fetch-cache checks (`service_fetch.go`, `search_fanout.go`, `source_chain_walk.go`); network/error: `metadata.ProtectedSource.recordOutcome`, `metafetch.lookupASIN` |
-| `operation_duration_seconds` | histogram, 0.1 s–24 h | `type` (op def_id) | `registry/worker.go` `recordRunMetrics`, both completion paths |
-| `operations_{started,completed,failed,canceled}_total` | counter | `type` | same |
+| `ops_runs_total` | counter | `def_id`, `outcome` | core's executor |
+| `ops_progress_age_seconds` | gauge | `def_id`, `module` | core's executor |
 | `ops_run_duration_seconds` | histogram, 0.1 s–24 h | `def_id` (task kind; `books.repairs.<fixer>` for a repairs fixer), `outcome` | core's executor |
-| `books_total`, `search_index_docs_total`, `op_items_processed` | gauge | — / `op_id`,`op_type` | pre-existing |
+| `books_total`, `search_index_docs_total` | gauge | — | pre-existing |
 
 
 ## Datasource binding

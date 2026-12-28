@@ -199,7 +199,7 @@ func (s *Server) mergePublishers(c *gin.Context) {
 		httputil.RespondWithBadRequest(c, err.Error())
 		return
 	}
-	if s.tasksOnCore == nil || s.taskClient == nil {
+	if s.taskClient == nil {
 		httputil.RespondWithError(c, http.StatusServiceUnavailable, "the task runner is not available", "unavailable")
 		return
 	}

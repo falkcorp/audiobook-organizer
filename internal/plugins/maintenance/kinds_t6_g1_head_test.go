@@ -9,21 +9,18 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
-
 	"github.com/falkcorp/audiobook-organizer/internal/ai/resultjournal"
 	"github.com/falkcorp/audiobook-organizer/internal/authormerge"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
 
 // t6g1HeadHold is HEAD's hold (headops.HoldScanStandDown over the plugin's
 // scan controller).
-func (p *Plugin) t6g1HeadHold(rep sdk.Reporter) func(ctx context.Context, reason string) (t6g1Held, error) {
+func (p *Plugin) t6g1HeadHold(rep taskkit.Reporter) func(ctx context.Context, reason string) (t6g1Held, error) {
 	return func(ctx context.Context, reason string) (t6g1Held, error) {
-		h, err := headops.HoldScanStandDown(ctx, p.deps, rep, reason)
+		h, err := headops.HoldScanStandDown(ctx, p.scans(), rep, reason)
 		if err != nil {
 			return t6g1Held{}, err
 		}
@@ -39,7 +36,7 @@ func (p *Plugin) t6g1HeadHold(rep sdk.Reporter) func(ctx context.Context, reason
 }
 
 // t6g1HeadItems is HEAD's pool: taskkit.RunItems over the indexes.
-func t6g1HeadItems(rep sdk.Reporter) t6g1ItemsFunc {
+func t6g1HeadItems(rep taskkit.Reporter) t6g1ItemsFunc {
 	return func(ctx context.Context, n int, o t6g1ItemsOptions, fn func(ctx context.Context, i int) error) error {
 		idx := make([]int, n)
 		for i := range idx {
@@ -51,7 +48,7 @@ func t6g1HeadItems(rep sdk.Reporter) t6g1ItemsFunc {
 		}
 		return headops.RunItems(ctx, rep, idx, func(ctx context.Context, i int) error {
 			return fn(ctx, i)
-		}, opsregistry.RunItemsOptions{
+		}, taskkit.ItemsOptions{
 			Concurrency:       o.Concurrency,
 			ProgressOffset:    o.ProgressBase,
 			ProgressTotal:     o.ProgressTotal,
@@ -65,7 +62,7 @@ func t6g1HeadItems(rep sdk.Reporter) t6g1ItemsFunc {
 }
 
 // t6g1HeadEnv fills the env from HEAD's Reporter.
-func t6g1HeadEnv(rep opsregistry.Reporter, live bool) t6g1Env {
+func t6g1HeadEnv(rep taskkit.Reporter, live bool) t6g1Env {
 	return t6g1Env{
 		Live: live,
 		Log: func(level slog.Level, msg string, attrs ...slog.Attr) {
@@ -90,14 +87,14 @@ func (f t6g1HeadFetcher) FetchByTitle(ctx context.Context, bookID string) (*int,
 
 // t6g1HeadStandDown is HEAD's stand-down (acquireScanStandDownForApply over the
 // plugin's scan controller).
-func (p *Plugin) t6g1HeadStandDown(rep sdk.Reporter) func(ctx context.Context, reason string) (t6g1Hold, error) {
+func (p *Plugin) t6g1HeadStandDown(rep taskkit.Reporter) func(ctx context.Context, reason string) (t6g1Hold, error) {
 	return func(ctx context.Context, reason string) (t6g1Hold, error) {
-		holderID, held, release, err := acquireScanStandDownForApply(ctx, p.deps, rep, reason)
+		holderID, held, release, err := acquireScanStandDownForApply(ctx, p.scans(), rep, reason)
 		if err != nil {
 			return t6g1Hold{}, err
 		}
 		return t6g1Hold{
-			Lost:    func() bool { return scanStandDownLostForApply(p.deps, holderID, held) },
+			Lost:    func() bool { return scanStandDownLostForApply(p.scans(), holderID, held) },
 			Release: release,
 		}, nil
 	}

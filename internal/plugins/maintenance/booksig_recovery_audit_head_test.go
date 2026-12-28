@@ -7,10 +7,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // bookSigRecoveryAuditParams controls the audit/restore. DryRun defaults to
@@ -23,29 +25,16 @@ type bookSigRecoveryAuditParams struct {
 	DryRunSnake *bool `json:"dry_run,omitempty"`
 }
 
-func (p *Plugin) bookSigRecoveryAuditDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              t6g2BookSigRecoveryAuditID,
-		Preview:         sdk.PreviewSpec{Params: bookSigRecoveryAuditParams{}},
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "maintenance",
-		DisplayName:     t6g2BookSigRecoveryAuditTitle,
-		Description:     t6g2BookSigRecoveryAuditHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  t6g2BookSigRecoveryAuditID,
-		Cancellable:     true,
-		Timeout:         60 * time.Minute,
-		Schedule:        nil,
-		// Apply mode (dryRun=false) writes recovered fields back, so this op
-		// needs both read and write capabilities; the dry-run path itself
-		// never writes.
-		Capabilities: []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:          p.runBookSigRecoveryAudit,
+func (p *Plugin) bookSigRecoveryAuditDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      t6g2BookSigRecoveryAuditID,
+		Preview: previewtest.PreviewSpec{Params: bookSigRecoveryAuditParams{}},
+		Timeout: 60 * time.Minute,
+		Run:     p.runBookSigRecoveryAudit,
 	}
 }
 
-func (p *Plugin) runBookSigRecoveryAudit(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runBookSigRecoveryAudit(ctx context.Context, raw json.RawMessage, reporter taskkit.Reporter) error {
 	var params bookSigRecoveryAuditParams
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &params); err != nil {

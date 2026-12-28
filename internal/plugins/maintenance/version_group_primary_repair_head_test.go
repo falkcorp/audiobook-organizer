@@ -7,34 +7,26 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"log/slog"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
 
-func (p *Plugin) versionGroupPrimaryRepairDef() sdk.OperationDef {
-	return sdk.OperationDef{
+func (p *Plugin) versionGroupPrimaryRepairDef() headops.OperationDef {
+	return headops.OperationDef{
 		ID: "maintenance.version-group-primary-repair",
 		// AnyFamilyWrites: Run writes when apply OR dry_run==false says so
 		// (vgPrimaryRepairParams.resolveWrite), not only when both do.
-		Preview:         sdk.PreviewSpec{Params: vgPrimaryRepairParams{}, AnyFamilyWrites: true},
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "maintenance",
-		DisplayName:     "Version-group primary repair",
-		Description:     vgPrimaryRepairHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.version-group-primary-repair",
-		Cancellable:     true,
-		Timeout:         2 * time.Hour,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runVersionGroupPrimaryRepair,
+		Preview: previewtest.PreviewSpec{Params: vgPrimaryRepairParams{}, AnyFamilyWrites: true},
+		Timeout: 2 * time.Hour,
+		Run:     p.runVersionGroupPrimaryRepair,
 	}
 }
 
@@ -50,7 +42,7 @@ func parseVGPrimaryRepairParams(rawParams json.RawMessage) (vgPrimaryRepairParam
 	return params, nil
 }
 
-func (p *Plugin) runVersionGroupPrimaryRepair(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runVersionGroupPrimaryRepair(ctx context.Context, rawParams json.RawMessage, reporter taskkit.Reporter) error {
 	params, err := parseVGPrimaryRepairParams(rawParams)
 	if err != nil {
 		return err
@@ -71,21 +63,21 @@ func (p *Plugin) runVersionGroupPrimaryRepair(ctx context.Context, rawParams jso
 }
 
 func (p *Plugin) versionGroupPrimaryRepair(ctx context.Context, st vgPrimaryStores, params vgPrimaryRepairParams, rootDir string,
-	prober versionprimary.ChapterProber, reporter sdk.Reporter) (*vgRepairReport, error) {
+	prober versionprimary.ChapterProber, reporter taskkit.Reporter) (*vgRepairReport, error) {
 	return versionGroupPrimaryRepairIn(ctx, st, params, rootDir, prober,
 		func(live bool) t6g7Env { return t6g7HeadEnv(reporter, live) }, p.vgPrimaryHeadStandDown(reporter))
 }
 
 // vgPrimaryHeadStandDown is HEAD's stand-down for an apply: the scan is paused
 // through the stand-down.
-func (p *Plugin) vgPrimaryHeadStandDown(rep sdk.Reporter) func(ctx context.Context, reason string) (t6g7Hold, error) {
+func (p *Plugin) vgPrimaryHeadStandDown(rep taskkit.Reporter) func(ctx context.Context, reason string) (t6g7Hold, error) {
 	return func(ctx context.Context, reason string) (t6g7Hold, error) {
-		opID, held, release, err := acquireScanStandDownForApply(ctx, p.deps, rep, reason)
+		opID, held, release, err := acquireScanStandDownForApply(ctx, p.scans(), rep, reason)
 		if err != nil {
 			return t6g7Hold{}, err
 		}
 		return t6g7Hold{
-			Lost:    func() bool { return scanStandDownLostForApply(p.deps, opID, held) },
+			Lost:    func() bool { return scanStandDownLostForApply(p.scans(), opID, held) },
 			Release: release,
 		}, nil
 	}

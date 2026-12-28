@@ -114,7 +114,7 @@ func countClientGolangFamiliesScanned(root string) (int, map[string]int, int, er
 	per := map[string]int{}
 	total, scanned := 0, 0
 	fset := token.NewFileSet()
-	for _, top := range []string{"internal", "pkg", "cmd"} {
+	for _, top := range []string{"internal", "cmd"} {
 		dir := filepath.Join(root, top)
 		if _, err := os.Stat(dir); os.IsNotExist(err) {
 			continue
@@ -241,7 +241,7 @@ import "github.com/prometheus/client_golang/prometheus/promauto"
 var g = promauto.NewGauge(promauto.Opts{})
 var h = promauto.With(nil).NewHistogram(nil)
 `)
-	writeFixture(t, root, "pkg/c/c.go", `package c
+	writeFixture(t, root, "cmd/c/c.go", `package c
 import "github.com/prometheus/client_golang/prometheus"
 func newPebbleDesc(name string) any { return prometheus.NewDesc(name, "", nil, nil) }
 var d = newPebbleDesc("x")
@@ -276,7 +276,7 @@ func TestRatchetCounter_FixtureTree(t *testing.T) {
 	if got != 5 {
 		t.Fatalf("fixture count = %d, want 5 (per file: %v)", got, per)
 	}
-	want := map[string]int{"internal/a/a.go": 1, "internal/b/b.go": 2, "pkg/c/c.go": 2}
+	want := map[string]int{"internal/a/a.go": 1, "internal/b/b.go": 2, "cmd/c/c.go": 2}
 	for f, n := range want {
 		if per[f] != n {
 			t.Errorf("%s: got %d, want %d", f, per[f], n)

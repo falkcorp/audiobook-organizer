@@ -6,6 +6,7 @@ package server
 import (
 	"context"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"strconv"
 	"testing"
 
@@ -14,7 +15,6 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // These pin what the two series write ops REPORT when they leave series behind.
@@ -344,7 +344,7 @@ func lockedBookStore() seriesRefCountingStore {
 	return store
 }
 
-func runSeriesMergeOp(t *testing.T, s *Server, params string, rep opsregistry.Reporter) error {
+func runSeriesMergeOp(t *testing.T, s *Server, params string, rep taskkit.Reporter) error {
 	t.Helper()
 	reg := seriesMergeOpTestReg(t)
 	require.NoError(t, s.RegisterSeriesMergeOp(reg))

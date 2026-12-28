@@ -25,38 +25,23 @@ import (
 	"errors"
 	"fmt"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"log/slog"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
 	"github.com/falkcorp/audiobook-organizer/internal/usermerge"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
 
-func (p *Plugin) userMergeDef() sdk.OperationDef {
-	return sdk.OperationDef{
+func (p *Plugin) userMergeDef() headops.OperationDef {
+	return headops.OperationDef{
 		ID:      UserMergeOpID,
-		Preview: sdk.PreviewSpec{Params: userMergeParams{}},
-		// LivenessNone plus ProgressTimeout: the merge holds process-local locks
-		// (the merge serialization lock and per-book stripes), so the watchdog
-		// must not reap it while it runs, and it never runs isolated.
-		Liveness:        sdk.LivenessNone,
-		ProgressTimeout: 30 * time.Minute,
-		Plugin:          "maintenance",
-		DisplayName:     "Merge one user into another",
-		Description:     userMergeHelp,
-		// A resumed run would merge without the click that started it; an
-		// interrupted merge is resumed from the Users page.
-		ResumePolicy:    sdk.ResumeDrop,
-		DefaultPriority: sdk.PriorityHigh,
-		ConcurrencyKey:  UserMergeOpID,
-		Cancellable:     true,
-		Timeout:         2 * time.Hour,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runUserMerge,
+		Preview: previewtest.PreviewSpec{Params: userMergeParams{}},
+		Timeout: 2 * time.Hour,
+		Run:     p.runUserMerge,
 	}
 }
 
@@ -75,7 +60,7 @@ func (w userMergeHeadWriter) UndoUserMerge(ctx context.Context, req usermerge.Un
 	return w.svc.Undo(ctx, req, prog)
 }
 
-func (p *Plugin) runUserMerge(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runUserMerge(ctx context.Context, raw json.RawMessage, reporter taskkit.Reporter) error {
 	var params userMergeParams
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &params); err != nil {

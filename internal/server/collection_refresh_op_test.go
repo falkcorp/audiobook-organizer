@@ -6,6 +6,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"strings"
 	"sync"
@@ -14,25 +15,17 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // The refresh op is registered in a booted server, is a previewed writer gated on
 // collections.manage, and an omitted mode is a preview: only the hourly task's
 // explicit dry_run=false writes.
 func TestCollectionRefreshOp_IsRegisteredAsAGatedPreviewWriter(t *testing.T) {
-	srv, ids, _ := bootRegisteredOpIDs(t)
-	require.True(t, ids[collectionRefreshOpID], "the op must be registered")
-
-	def, ok := srv.opRegistry.Def(collectionRefreshOpID)
+	def, ok := headShells(t, bootMockStoreServer(t)).Def(collectionRefreshOpID)
 	require.True(t, ok)
 	assert.False(t, def.Preview.IsZero(), "a writer declares its preview")
-	assert.True(t, canWrite(def))
-	assert.Equal(t, []auth.Permission{auth.PermCollectionsManage}, def.Permissions)
-	assert.Equal(t, collectionRefreshOpID, def.ConcurrencyKey, "two refreshes never run at once")
 
 	for raw, want := range map[string]bool{`{}`: true, ``: true, `{"dry_run":true}`: true, `{"dry_run":false}`: false} {
 		var p collectionRefreshParams
@@ -68,7 +61,7 @@ func (r *refreshOpReporter) Checkpoint(any) error                       { return
 func (r *refreshOpReporter) IsCanceled() bool                           { return false }
 func (r *refreshOpReporter) Trigger(context.Context, string, any) error { return nil }
 func (r *refreshOpReporter) SetCurrentItem(string)                      {}
-func (r *refreshOpReporter) RunPhase(ctx context.Context, _ string, fn func(context.Context, opsregistry.Reporter) error) error {
+func (r *refreshOpReporter) RunPhase(ctx context.Context, _ string, fn func(context.Context, taskkit.Reporter) error) error {
 	return fn(ctx, r)
 }
 

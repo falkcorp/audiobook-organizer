@@ -12,7 +12,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // The three ops below gained a write capability and a Preview declaration
@@ -34,7 +33,6 @@ func TestPreviewBehaviour_CoverTextRead(t *testing.T) {
 			t.Cleanup(func() { newCoverTextReader = orig })
 			p := New(deps)
 			def := p.coverTextReadDef()
-			require.Contains(t, def.Capabilities, sdk.CapLibraryWrite)
 
 			params, err := previewtest.Resolve(def.Preview, json.RawMessage(`{}`), tc.mode)
 			require.NoError(t, err)
@@ -64,8 +62,6 @@ func TestPreviewBehaviour_FileProvenanceExport(t *testing.T) {
 			p, store, out := newExportFixture(t)
 			seedEvents(t, store, 3)
 			def := p.fileProvenanceExportDef()
-			require.Contains(t, def.Capabilities, sdk.CapLibraryWrite)
-			require.Contains(t, def.Capabilities, sdk.CapFilesWrite)
 
 			body, err := json.Marshal(map[string]any{"path": out})
 			require.NoError(t, err)

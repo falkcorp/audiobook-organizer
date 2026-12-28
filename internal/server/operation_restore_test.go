@@ -13,7 +13,7 @@ import (
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	coreauth "github.com/falkcorp/mediacore/auth"
 	"github.com/falkcorp/mediacore/backup"
@@ -94,9 +94,7 @@ func TestRestoreOperation(t *testing.T) {
 	rows := revertFakeRows{recs: []tasks.RunRecord{{RunView: run, Result: raw}, {RunView: tasks.RunView{ID: "later", Started: now.Add(time.Minute)}}, {RunView: tasks.RunView{ID: "early", Started: now.Add(time.Minute)}}, {RunView: rev, Result: json.RawMessage(`{"result":{"failed":1}}`)}}}
 	store := offerStore{changes: map[string][]*database.OperationChange{"run": {{ID: "file", ChangeType: "tag_write"}}, "later": {{CreatedSeq: 11}}, "early": {{CreatedSeq: 9}}}}
 	restarts := 0
-	s := &Server{store: store, restorePoints: p, restoreRestart: func(string) { restarts++ }, taskClient: func() tasks.Client { return client }, taskRows: func() TaskRows { return rows }, tasksOnCore: func(context.Context, string, json.RawMessage, registry.EnqueueOptions) (string, error) {
-		panic("unexpected start")
-	}}
+	s := &Server{store: store, restorePoints: p, restoreRestart: func(string) { restarts++ }, taskClient: func() tasks.Client { return client }, taskRows: func() TaskRows { return rows }}
 	var who *coreauth.Principal
 	router := gin.New()
 	router.Use(func(c *gin.Context) {

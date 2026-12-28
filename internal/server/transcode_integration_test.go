@@ -6,35 +6,29 @@
 package server
 
 import (
-	"context"
+	"encoding/json"
 	"fmt"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/internal/testutil"
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/tooltest"
 )
 
-// TestLibraryTranscodeOp_RegisteredOpCreatesVersion runs the REAL registered
-// library.transcode op (Server.RegisterLibraryTranscodeOp) through a started v2
-// operations registry, against real ffmpeg and a real Pebble store. Inputs are
-// generated tones. It enqueues with EnqueueOp; it does not
-// go through the core task API or the production registry hooks (services.go). It replaces the old internal/transcode integration test
-// that re-implemented the op inline against the deleted v1 queue.
+// TestLibraryTranscode_CreatesVersion runs the real books.library.transcode
+// kind against real ffmpeg and a real Pebble store. Inputs are generated tones.
 //
-// The two cases pin the version-primary hand-off, which depends on the op
+// The two cases pin the version-primary hand-off, which depends on the run
 // passing config.AppConfig.RootDir into recordTranscodedVersion: an organized
 // original under the library root hands the primary to the M4B; an unorganized
 // one leaves the group held with no primary.
-func TestLibraryTranscodeOp_RegisteredOpCreatesVersion(t *testing.T) {
+func TestLibraryTranscode_CreatesVersion(t *testing.T) {
 	tooltest.RequireAll(t, "ffmpeg", "ffprobe")
 
 	for _, tc := range []struct {
@@ -81,37 +75,15 @@ func TestLibraryTranscodeOp_RegisteredOpCreatesVersion(t *testing.T) {
 				}))
 			}
 
-			reg := opsregistry.New(env.Store, slog.New(slog.DiscardHandler), 1, nil)
-			s := &Server{store: env.Store, opRegistry: reg}
-			require.NoError(t, s.RegisterLibraryTranscodeOp(reg))
-			ctx, cancel := context.WithCancel(context.Background())
-			t.Cleanup(cancel)
-			reg.Start(ctx)
-			t.Cleanup(func() {
-				shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 30*time.Second)
-				defer shutdownCancel()
-				if err := reg.Shutdown(shutdownCtx); err != nil {
-					t.Logf("registry shutdown: %v", err)
-				}
-			})
-
-			opID, err := reg.EnqueueOp(ctx, "library.transcode", libraryTranscodeParams{
+			params, err := json.Marshal(libraryTranscodeParams{
 				BookID:       created.ID,
 				OutputFormat: "m4b",
 				Bitrate:      64,
 				KeepOriginal: true,
 			})
-			require.NoError(t, err, "EnqueueOp should accept library.transcode")
-
-			testutil.WaitForOp(t, env.Store, opID, 5*time.Minute)
-			row, err := env.Store.GetOperationV2(opID)
 			require.NoError(t, err)
-			require.NotNil(t, row)
-			errMsg := ""
-			if row.ErrorMessage != nil {
-				errMsg = *row.ErrorMessage
-			}
-			require.Equal(t, "completed", row.Status, "op should complete; error: %s", errMsg)
+			_, _, err = runKindJSON(t, &Server{store: env.Store}, "books.library.transcode", string(params))
+			require.NoError(t, err)
 
 			// Original: now a member of a version group, noted as the original format.
 			original, err := env.Store.GetBookByID(created.ID)

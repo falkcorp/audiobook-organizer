@@ -61,11 +61,8 @@ func (c *candidateFetchRunBooks) addTo(out map[string]bool) {
 // set: the caller must not read "could not look" as "nothing is running".
 // Without the flip it is HEAD's active-operations index.
 func (s *Server) activeCandidateFetchBookIDs(ctx context.Context) (map[string]bool, error) {
-	if s.tasksOnCore == nil || s.taskRows == nil {
-		if s.opRegistry == nil {
-			return map[string]bool{}, nil
-		}
-		return metabatch.ActiveCandidateFetchBookIDs(s.Ops(), s.opRegistry.IsRunning)
+	if s.taskRows == nil {
+		return map[string]bool{}, nil
 	}
 	rows := s.taskRows()
 	if rows == nil {

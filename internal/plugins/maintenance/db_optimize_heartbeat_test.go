@@ -29,6 +29,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"strings"
 	"sync"
@@ -39,8 +40,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // heartbeatReporter records what UpdateProgress was told, which the package's
@@ -65,13 +64,13 @@ func (r *heartbeatReporter) Log(_ slog.Level, _ string, _ ...slog.Attr) error { 
 func (r *heartbeatReporter) Logger() *slog.Logger                             { return slog.Default() }
 func (r *heartbeatReporter) Checkpoint(_ any) error                           { return nil }
 func (r *heartbeatReporter) IsCanceled() bool                                 { return false }
-func (r *heartbeatReporter) RunPhase(_ context.Context, _ string, fn func(context.Context, registry.Reporter) error) error {
+func (r *heartbeatReporter) RunPhase(_ context.Context, _ string, fn func(context.Context, taskkit.Reporter) error) error {
 	return fn(context.Background(), r)
 }
 func (r *heartbeatReporter) Trigger(_ context.Context, _ string, _ any) error { return nil }
 func (r *heartbeatReporter) SetCurrentItem(_ string)                          {}
 
-var _ sdk.Reporter = (*heartbeatReporter)(nil)
+var _ taskkit.Reporter = (*heartbeatReporter)(nil)
 
 // compactStub stands in for the store. Optimize blocks until release is closed,
 // exactly like a long compaction, so the heartbeat has something to tick over.

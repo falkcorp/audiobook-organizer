@@ -6,16 +6,15 @@ package dedup
 import (
 	"context"
 	"encoding/json"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"log/slog"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // The two children, in order, each enqueued with an EMPTY body (no apply key),
@@ -106,7 +105,7 @@ func TestLabelRefinementCancelStopsFollowing(t *testing.T) {
 // cancellable, report-only capabilities, the old chain's 2h bound, and listed in
 // OperationDefs so the op-id ledger sees it.
 func TestLabelRefinementDefShape(t *testing.T) {
-	var found *sdk.OperationDef
+	var found *headops.OperationDef
 	for _, d := range (&Plugin{}).OperationDefs() {
 		if d.ID == LabelRefinementDefID {
 			d := d
@@ -115,23 +114,6 @@ func TestLabelRefinementDefShape(t *testing.T) {
 	}
 	if found == nil {
 		t.Fatal("dedup.label-refinement missing from OperationDefs")
-	}
-	if len(found.Permissions) != 1 || found.Permissions[0] != auth.PermSettingsManage {
-		t.Errorf("Permissions = %v, want [settings.manage]", found.Permissions)
-	}
-	if found.ProgressTimeout < 15*time.Minute {
-		t.Errorf("ProgressTimeout = %v, want >= 15m: Follow only relays progress the child writes", found.ProgressTimeout)
-	}
-	if found.Liveness != sdk.LivenessManual || found.ResumePolicy != sdk.ResumeRequeue {
-		t.Errorf("Liveness = %v, ResumePolicy = %v, want LivenessManual and ResumeRequeue", found.Liveness, found.ResumePolicy)
-	}
-	if !found.Cancellable || found.Timeout != 2*time.Hour || found.ConcurrencyKey != LabelRefinementDefID {
-		t.Errorf("def = %+v", *found)
-	}
-	for _, c := range found.Capabilities {
-		if c != sdk.CapLibraryRead {
-			t.Errorf("capability %v: the parent must be read-only", c)
-		}
 	}
 	b, _ := json.Marshal(labelRefinementChildParams{})
 	if string(b) != "{}" {
@@ -157,7 +139,7 @@ func (r *lrReporter) Log(_ slog.Level, msg string, _ ...slog.Attr) error {
 	return nil
 }
 
-func (r *lrReporter) RunPhase(ctx context.Context, name string, fn func(context.Context, opsregistry.Reporter) error) error {
+func (r *lrReporter) RunPhase(ctx context.Context, name string, fn func(context.Context, taskkit.Reporter) error) error {
 	r.lmu.Lock()
 	r.phaseNames = append(r.phaseNames, name)
 	r.lmu.Unlock()

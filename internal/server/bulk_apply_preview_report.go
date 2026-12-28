@@ -115,7 +115,7 @@ func (s *Server) serveBulkApplyPreviewReport(c *gin.Context, view tasks.RunView)
 	if !ok {
 		return
 	}
-	rows, err := runrecords.New(s.runRowsClient()).Results(ctx, string(view.ID))
+	rows, err := runrecords.New(s.coreTaskClient()).Results(ctx, string(view.ID))
 	if err != nil {
 		httputil.InternalError(c, "failed to get the dry run's report", err)
 		return

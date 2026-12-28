@@ -25,7 +25,7 @@ import (
 // submit-ai.
 type routeArm struct {
 	kind  tasks.Kind
-	defID string // the HEAD op def the route enqueues (startOnCore's key)
+	defID string // the HEAD op def the route enqueued
 	route string
 	atom  string // the HEAD route gate
 }
@@ -42,18 +42,6 @@ var routeArms = map[string]routeArm{
 	"series-deduplicate":         {"books.dedup.series-dedup", "dedup.series-dedup", "POST /api/v1/series/deduplicate", "library.edit_metadata"},
 	"audiobooks-bulk-write-back": {"books.library.bulk-write-back", "library.bulk-write-back", "POST /api/v1/audiobooks/bulk-write-back", "library.edit_metadata"},
 	"diagnostics-submit-ai":      {"books.diagnostics.ai-analyze", "diagnostics.ai-analyze", "POST /api/v1/diagnostics/submit-ai", "settings.manage"},
-}
-
-// routeArmForDef is the arm a HEAD def's one request caller stands for, by def
-// ID and the kind the def resolved to (an arm names one kind): startOnCore names it on the start, and the executor honours it only for
-// a request principal (the module's own system actor's start drops it).
-func routeArmForDef(defID string, kind tasks.Kind) string {
-	for name, a := range routeArms {
-		if a.defID == defID && a.kind == kind {
-			return name
-		}
-	}
-	return ""
 }
 
 // atomRoute is the route requirement of HEAD's atom name (Atom.Route).

@@ -22,7 +22,7 @@ const repoRoot = "../.."
 
 // scannedDirs are the trees whose non-test Go files may declare a family; the
 // same scope as the brief's constructor count.
-var scannedDirs = []string{"internal", "pkg", "cmd"}
+var scannedDirs = []string{"internal", "cmd"}
 
 const (
 	promPkg     = "github.com/prometheus/client_golang/prometheus"

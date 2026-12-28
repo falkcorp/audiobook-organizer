@@ -20,7 +20,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/franchise"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
 	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
+
 	"github.com/stretchr/testify/require"
 )
 
@@ -752,8 +752,5 @@ func TestChaptersVerify_DefDeclaration(t *testing.T) {
 	def := (&Plugin{}).chaptersVerifyDef()
 	require.Equal(t, chaptersVerifyID, def.ID)
 	require.NotNil(t, def.Run)
-	require.Contains(t, def.Description, "dry_run defaults to true")
-	require.Contains(t, def.Description, "WRITES NO CHAPTER")
-	require.Equal(t, sdk.ResumeRequeue, def.ResumePolicy)
 	var _ chapterverify.Transcriber = transcribe.TranscribeByPathBatch
 }

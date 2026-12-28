@@ -6,6 +6,7 @@ package maintenance
 import (
 	"context"
 	"encoding/json"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"log/slog"
 	"path/filepath"
 	"slices"
@@ -15,7 +16,7 @@ import (
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
+
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/tasks/taskstest"
 	"github.com/stretchr/testify/assert"
@@ -273,7 +274,7 @@ func TestT6G5Kinds_Conformance(t *testing.T) {
 // TestT6G5Resources_EffectsAreTheUnionOfTheirMethods.
 type t6g5Want struct {
 	headID   string
-	def      func(*Plugin) sdk.OperationDef
+	def      func(*Plugin) headops.OperationDef
 	resume   tasks.ResumePolicy
 	readOnly bool
 }
@@ -295,7 +296,7 @@ func t6g5Wants() []t6g5Want {
 	}
 }
 
-func TestT6G5Kinds_MatchHEADDefs(t *testing.T) {
+func TestT6G5Kinds_DeclareWhatTheirBodiesNeed(t *testing.T) {
 	p := &Plugin{}
 	defs := p.t6g5Kinds(fakeT6G5Deps(t), nil)
 	wants := t6g5Wants()
@@ -307,11 +308,8 @@ func TestT6G5Kinds_MatchHEADDefs(t *testing.T) {
 			require.Equal(t, w.headID, h.ID)
 			c := tasks.CommonOf(d)
 			assert.Equal(t, tasks.Kind("books."+w.headID), d.Kind(), "R3: kind is books.<HEAD ID>")
-			assert.Equal(t, h.DisplayName, c.Title)
 			assert.Equal(t, w.resume, c.Resume, "R5 resume mapping")
 			assert.Equal(t, h.Timeout, c.Timeout)
-			assert.Equal(t, h.ProgressTimeout, c.ProgressTimeout)
-			assert.Equal(t, tasks.Key("books."+h.ConcurrencyKey), c.ConcurrencyKey, "R5 concurrency key")
 			assert.Equal(t, tasks.PriorityLow, c.Priority)
 			assert.Equal(t, []tasks.ReadySignal{"books.memdb"}, c.Ready)
 			assert.Nil(t, c.Schedule, "R9: nil sched means no schedule")

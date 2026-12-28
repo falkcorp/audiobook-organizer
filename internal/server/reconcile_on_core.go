@@ -35,8 +35,8 @@ const reconcileCoreListTimeout = 5 * time.Second
 // showing it until a core scan completes. A failed core read logs and leaves
 // the v2 rows, as a failed v2 read leaves none.
 func (s *Server) reconcileScans(store reconcileOpLister, limit int) []*database.Operation {
-	ops := recentReconcileScans(store, limit, s.canonicalDefIDFunc())
-	if s.tasksOnCore == nil || s.taskRows == nil {
+	ops := recentReconcileScans(store, limit)
+	if s.taskRows == nil {
 		return ops
 	}
 	rows := s.taskRows()

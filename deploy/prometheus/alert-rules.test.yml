@@ -3,7 +3,7 @@
 #
 # promtool unit tests for alert-rules.yml:
 #   promtool test rules deploy/prometheus/alert-rules.test.yml
-# internal/opsmetrics TestPromRules_Promtool runs this when promtool is on
+# internal/telemetrypolicy TestPromRules_Promtool runs this when promtool is on
 # PATH. The name does not end in "rules.yml", so the check-rules glob there
 # does not read it as a rule file.
 #
@@ -20,14 +20,14 @@ tests:
   - interval: 1m
     input_series:
       # A LivenessNone def with a 2h budget, silent for the whole window.
-      - series: 'audiobook_organizer_ops_progress_age_seconds{def_id="example.2h-def",plugin="example"}'
+      - series: 'audiobook_organizer_ops_progress_age_seconds{def_id="example.2h-def",module="example"}'
         values: '0+60x150'
-      - series: 'audiobook_organizer_ops_progress_timeout_seconds{def_id="example.2h-def",plugin="example"}'
+      - series: 'audiobook_organizer_ops_progress_timeout_seconds{def_id="example.2h-def",module="example"}'
         values: '7200+0x150'
       # A def on the default 5m budget, silent for the whole window.
-      - series: 'audiobook_organizer_ops_progress_age_seconds{def_id="library.scan",plugin="scanner"}'
+      - series: 'audiobook_organizer_ops_progress_age_seconds{def_id="library.scan",module="scanner"}'
         values: '0+60x150'
-      - series: 'audiobook_organizer_ops_progress_timeout_seconds{def_id="library.scan",plugin="scanner"}'
+      - series: 'audiobook_organizer_ops_progress_timeout_seconds{def_id="library.scan",module="scanner"}'
         values: '300+0x150'
     alert_rule_test:
       # 60m into a 2h budget: healthy, quiet. The default def, 30m past its

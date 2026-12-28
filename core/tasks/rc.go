@@ -231,6 +231,16 @@ func hostFrom(ctx context.Context) RunHost {
 	return h
 }
 
+// RunIDFrom is the ID of the run ctx descends from (RC.Context), or "" outside a
+// run. It is for code a run reaches through a seam that carries only the ctx,
+// such as a hook that stamps the rows it writes; a body has rc.RunID.
+func RunIDFrom(ctx context.Context) RunID {
+	if h := hostFrom(ctx); h != nil {
+		return h.RunID()
+	}
+	return ""
+}
+
 // RC is one run's context: what a definition's body receives.
 type RC struct {
 	closingSummary string

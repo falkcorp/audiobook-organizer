@@ -14,20 +14,10 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 )
-
-func TestEmbedAsyncDef_ScheduleIsNil(t *testing.T) {
-	t.Parallel()
-	p := &Plugin{}
-	def := p.embedAsyncDef()
-
-	assert.Nil(t, def.Schedule,
-		"embedAsyncDef().Schedule must be nil — nightly cron should be retired")
-}
 
 func TestRunEmbedAsync_SkipsWhenOllamaBaseURLConfigured(t *testing.T) {
 	// Save and restore config

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"os"
 	"path/filepath"
 	"sync"
@@ -18,7 +19,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/internal/remux"
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/tooltest"
 	"github.com/falkcorp/audiobook-organizer/internal/walkresume"
@@ -160,7 +161,7 @@ func TestBootOps_YieldBecomesContinueInPlace(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			p := New(&resumeDeps{err: fmt.Errorf("walk: %w", walkresume.ErrYield)})
 			err := tc.run(p, context.Background(), nil, &ckptReporter{})
-			if !errors.Is(err, opsregistry.ErrContinueInPlace) {
+			if !errors.Is(err, headops.ErrContinueInPlace) {
 				t.Fatalf("err = %v, want one wrapping registry.ErrContinueInPlace", err)
 			}
 		})

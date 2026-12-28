@@ -6,12 +6,13 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 type pendingParams struct {
@@ -19,22 +20,12 @@ type pendingParams struct {
 	DryRunCamel *bool `json:"dryRun,omitempty"`
 }
 
-func (s *Server) pendingWriteBackDef() opsregistry.OperationDef {
-	return opsregistry.OperationDef{
-		ID:              pendingWriteBackID,
-		Plugin:          "library",
-		Preview:         opsregistry.PreviewSpec{Params: pendingParams{}},
-		Liveness:        opsregistry.LivenessManual,
-		DisplayName:     "Write pending metadata",
-		Description:     "Write changed metadata to audiobook files during maintenance.",
-		DefaultPriority: opsregistry.PriorityNormal,
-		Cancellable:     true,
-		Timeout:         6 * time.Hour,
-		ResumePolicy:    opsregistry.ResumeRestart,
-		ConcurrencyKey:  pendingWriteBackID,
-		Permissions:     []auth.Permission{auth.PermLibraryEditMetadata, auth.PermLibraryOrganize},
-		Capabilities:    []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite, opsregistry.CapFilesWrite},
-		Run: func(ctx context.Context, raw json.RawMessage, rep opsregistry.Reporter) error {
+func (s *Server) pendingWriteBackDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      pendingWriteBackID,
+		Preview: previewtest.PreviewSpec{Params: pendingParams{}},
+		Timeout: 6 * time.Hour,
+		Run: func(ctx context.Context, raw json.RawMessage, rep taskkit.Reporter) error {
 			var params pendingParams
 			if len(raw) > 0 {
 				if err := json.Unmarshal(raw, &params); err != nil {

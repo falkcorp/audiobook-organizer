@@ -109,8 +109,8 @@ func TestManifest_FlipNeedsADatabase(t *testing.T) {
 
 // TestFlips_OnForGood: every flip predicate the shape stands for is on.
 func TestFlips_OnForGood(t *testing.T) {
-	if !identityOn() || !tasksFlipOn() || !integrationsFlipOn() {
-		t.Fatalf("identity %v, tasks %v, integrations %v: every R2 flip is on for good", identityOn(), tasksFlipOn(), integrationsFlipOn())
+	if !identityOn() || !integrationsFlipOn() {
+		t.Fatalf("identity %v, integrations %v: every R2 flip is on for good", identityOn(), integrationsFlipOn())
 	}
 }
 

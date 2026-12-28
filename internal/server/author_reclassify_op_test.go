@@ -14,9 +14,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	audiobookspkg "github.com/falkcorp/audiobook-organizer/internal/audiobooks"
-	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/entities"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 )
@@ -65,13 +64,13 @@ func (g *reclassifyTestGate) snapshot() []string {
 }
 
 // runReclassifyOp runs the registered op against the world's store and returns its
-// error. s.scanStandDownGateOverride is set to gate when non-nil.
+// error, gated by gate when non-nil.
 func runReclassifyOp(t *testing.T, s *Server, gate *reclassifyTestGate, opID string, authorID int) error {
 	t.Helper()
 	if gate != nil {
-		s.scanStandDownGateOverride = gate
+		gateScans(s, gate)
 	} else {
-		s.scanStandDownGateOverride = &reclassifyTestGate{}
+		gateScans(s, &reclassifyTestGate{})
 	}
 	def := relinkOpDef(t, s.RegisterAuthorReclassifyOp, entities.AuthorReclassifyOpID)
 	raw, err := json.Marshal(entities.AuthorReclassifyOpParams{AuthorID: authorID})
@@ -88,17 +87,6 @@ func changeTypes(t *testing.T, st database.OperationChangeStore, opID string) ma
 		out[r.ChangeType]++
 	}
 	return out
-}
-
-func TestAuthorReclassifyOp_DeclaresCapabilitiesPermissionAndTheMergeKey(t *testing.T) {
-	def := relinkOpDef(t, newRelinkOpServer(newRelinkOpStore(t)).RegisterAuthorReclassifyOp, entities.AuthorReclassifyOpID)
-	require.Equal(t, []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite}, def.Capabilities)
-	require.Equal(t, []auth.Permission{auth.PermLibraryEditMetadata}, def.Permissions,
-		"the op is gated by the permission the route already required")
-	require.Equal(t, "entities.author-merge", def.ConcurrencyKey,
-		"it rewrites book_authors and deletes authors, so it serializes with the merge")
-	require.Equal(t, opsregistry.ResumeRequeue, def.ResumePolicy,
-		"a re-run after a restart finds the author gone or only the unmoved books still linked")
 }
 
 // The reason the route became an op: the delete and the moved credits are journaled

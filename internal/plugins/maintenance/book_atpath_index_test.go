@@ -15,7 +15,6 @@ import (
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 type fakeAtPathVerifier struct {
@@ -333,9 +332,6 @@ func TestBookAtPathBackfill_NilStoreFails(t *testing.T) {
 // the store's callbacks, not only at start and end: a first build on a large
 // library otherwise sits silent past the watchdog's 5 minutes. Both modes.
 func TestBookAtPathBackfill_ManualLivenessStamps(t *testing.T) {
-	if def := (&Plugin{}).bookAtPathIndexBackfillDef(); def.Liveness != sdk.LivenessManual {
-		t.Fatalf("liveness = %v, want manual", def.Liveness)
-	}
 	for _, raw := range []string{`{"if_needed":true}`, `{}`} {
 		f := &fakeAtPathBuilder{}
 		report := func(ctx context.Context, progress database.BookAtPathProgress) (database.BookAtPathBackfillResult, error) {

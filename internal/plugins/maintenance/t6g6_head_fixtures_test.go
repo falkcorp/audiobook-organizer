@@ -5,10 +5,10 @@ package maintenance
 
 import (
 	"context"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // t6g6OrphanFixture gives a test store the retired-inclusive file list the Via
@@ -28,7 +28,7 @@ func (s t6g6RecoverFixture) AllBookFilesCoreIncludingRetired() ([]database.BookF
 
 // t6g6TestPlanRecover builds the env a HEAD-shaped run hands the recover core
 // (head env, store for reads and writes, scan stand-down) and plans over it.
-func t6g6TestPlanRecover(ctx context.Context, store recoverStore, scan ScanController, rootDir string, params recoverMissingParams, reporter sdk.Reporter) (recoverPlan, error) {
+func t6g6TestPlanRecover(ctx context.Context, store recoverStore, scan ScanController, rootDir string, params recoverMissingParams, reporter taskkit.Reporter) (recoverPlan, error) {
 	env := recoverMissingFilesEnv{
 		t6g6Env: t6g6HeadEnv(reporter, params.Apply),
 		Store:   t6g6RecoverFixture{store},

@@ -7,39 +7,25 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
-func (p *Plugin) introMigrateSingleFileDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "maintenance.intro-migrate-single-file",
-		Preview:         sdk.PreviewSpec{Params: introMigrateParams{}},
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "maintenance",
-		DisplayName:     "Migrate intro transcripts to single-file books",
-		Description:     "Tier 0 of the per-file intro backfill. Copies the book-level intro transcript onto the book's one BookFile row, for the ~33,780 single-file books (75.3% of the library). Zero GPU: it is a copy, not a transcription. Multi-file books are deliberately refused because the book-level transcript does not record which file produced it and the silence-retry path may have used file 2. Defaults to dry_run=true; pass dry_run=false to write.",
-		ResumePolicy:    sdk.ResumeRestart,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.intro-migrate-single-file",
-		// UpdateBookFile whole-row write-back on BookFile rows (reads Books).
-		Writes:      []sdk.Resource{sdk.ResBookFiles},
-		Reads:       []sdk.Resource{sdk.ResBooks},
-		Cancellable: true,
-		Timeout:     2 * time.Hour,
-		// Pure DB work, no Whisper: pages complete in seconds, so the default
-		// 5-minute no-progress watchdog is generous already. Left explicit so a
-		// future change that adds I/O here has to think about it.
-		ProgressTimeout: 5 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runIntroMigrateSingleFile,
+func (p *Plugin) introMigrateSingleFileDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "maintenance.intro-migrate-single-file",
+		Preview: previewtest.PreviewSpec{Params: introMigrateParams{}},
+		Timeout: 2 * time.Hour,
+		Run:     p.runIntroMigrateSingleFile,
 	}
 }
 
 // runIntroMigrateSingleFile is the v2 shell around runIntroMigrateSingleFileCore (rule R2 item 2).
-func (p *Plugin) runIntroMigrateSingleFile(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runIntroMigrateSingleFile(ctx context.Context, rawParams json.RawMessage, reporter taskkit.Reporter) error {
 	store := p.deps.OpsStore()
 	if store == nil {
 		return fmt.Errorf("database not initialized")

@@ -34,30 +34,22 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"time"
-
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
-func (p *Plugin) relinkUnlinkedBooksDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "maintenance.relink-unlinked-books",
-		Preview:         sdk.PreviewSpec{Params: relinkParams{}},
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "maintenance",
-		DisplayName:     "Relink unlinked books (detect · repair)",
-		Description:     relinkUnlinkedBooksHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityNormal,
-		ConcurrencyKey:  "maintenance.relink-unlinked-books",
-		Cancellable:     true,
-		Timeout:         120 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapFilesRead, sdk.CapLibraryWrite},
-		Run:             p.runRelinkUnlinkedBooks,
+func (p *Plugin) relinkUnlinkedBooksDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "maintenance.relink-unlinked-books",
+		Preview: previewtest.PreviewSpec{Params: relinkParams{}},
+		Timeout: 120 * time.Minute,
+		Run:     p.runRelinkUnlinkedBooks,
 	}
 }
 
-func (p *Plugin) runRelinkUnlinkedBooks(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runRelinkUnlinkedBooks(ctx context.Context, raw json.RawMessage, reporter taskkit.Reporter) error {
 	params := relinkParams{}
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &params); err != nil {

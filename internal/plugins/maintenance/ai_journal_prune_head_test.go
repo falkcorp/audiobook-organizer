@@ -7,9 +7,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"time"
-
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
@@ -39,25 +38,15 @@ import (
 // transcribe-book-intros, and a race there is harmless -- an entry written
 // after the cutoff is fresh and kept; one deleted just before a Lookup is a
 // miss and the clip is transcribed again.
-func (p *Plugin) pruneAIJournalDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              PruneAIJournalDefID,
-		Liveness:        sdk.LivenessNone,
-		ProgressTimeout: time.Hour, // LivenessNone requires an explicit budget
-		Plugin:          "maintenance",
-		DisplayName:     "Prune AI result journal",
-		Description:     "Deletes journalled whisper transcription results older than ai_journal_retention_days (default 30; 0 keeps them forever). Transcripts on books are not touched.",
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  PruneAIJournalDefID,
-		Cancellable:     true,
-		Timeout:         time.Hour,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runPruneAIJournal,
+func (p *Plugin) pruneAIJournalDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      PruneAIJournalDefID,
+		Timeout: time.Hour,
+		Run:     p.runPruneAIJournal,
 	}
 }
 
-func (p *Plugin) runPruneAIJournal(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runPruneAIJournal(ctx context.Context, raw json.RawMessage, reporter taskkit.Reporter) error {
 	var params PruneAIJournalParams
 	if len(raw) > 0 && string(raw) != "null" {
 		if err := json.Unmarshal(raw, &params); err != nil {

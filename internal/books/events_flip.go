@@ -12,6 +12,7 @@ import (
 	"github.com/falkcorp/mediacore/events"
 	"github.com/falkcorp/mediacore/integrations/notify"
 	"github.com/falkcorp/mediacore/module"
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 // Books' book events on core (F7-09 flip stage 4b). HEAD's plugin event bus,
@@ -26,6 +27,9 @@ import (
 // dedupOnImportSubscription is the subscription name of dedup's on-import
 // check.
 const dedupOnImportSubscription = "books.dedup-on-import"
+
+// traceStuckRunSubscription is the subscription name of traceStuckRun.
+const traceStuckRunSubscription = "books.trace-stuck-run"
 
 // bookEventsPublisher is the server's publisher (server.WithBookEvents). It
 // reads Deps.Events and Deps.Notify on every publish, because the kernel binds
@@ -48,4 +52,19 @@ func dedupOnImport(srv func() *server.Server) events.Subscription {
 				s.DedupOnImport(e.Payload.BookID)
 			}
 		})
+}
+
+// traceStuckRun is the subscription that saves a flight-recorder trace when
+// core's watchdog ends a run that reported nothing for its progress timeout:
+// the trace still holds what the process was doing while the run was stuck.
+func traceStuckRun(trace func()) events.Subscription {
+	return events.On(tasks.FinishedTopic(), traceStuckRunSubscription, onStuckRun(trace))
+}
+
+func onStuckRun(trace func()) events.Handler[tasks.RunPayload] {
+	return func(_ context.Context, e events.Envelope[tasks.RunPayload]) {
+		if e.Payload.Reason == tasks.ReasonWatchdog {
+			trace()
+		}
+	}
 }

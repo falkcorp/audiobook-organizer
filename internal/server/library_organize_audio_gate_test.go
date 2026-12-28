@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 
@@ -196,19 +195,11 @@ func TestLibraryOrganizeOp_RequireReadableAudioParamReachesTheGateThroughTheRegi
 	picked := mk("Knightfall")
 
 	server := newTestServer(t, env.Store)
-	require.NotNil(t, server.opRegistry)
-	server.opRegistry.Start(context.Background())
-	defer func() { _ = server.opRegistry.Shutdown(context.Background()) }()
-
-	enqueue := func(params string) string {
+	organize := func(params string) any {
 		t.Helper()
-		opID := enqueueOpJSON(t, server, "library.organize", params)
-		testutil.WaitForOp(t, env.Store, opID, 30*time.Second)
-		row, gerr := env.Store.GetOperationV2(opID)
-		require.NoError(t, gerr)
-		require.NotNil(t, row)
-		require.Equal(t, "completed", row.Status, "organize run must finish cleanly")
-		return opID
+		_, res, rerr := runKindJSON(t, server, "books.library.organize", params)
+		require.NoError(t, rerr, "organize run must finish cleanly")
+		return res
 	}
 	moved := func(orig *database.Book) bool {
 		t.Helper()
@@ -219,30 +210,29 @@ func TestLibraryOrganizeOp_RequireReadableAudioParamReachesTheGateThroughTheRegi
 			(got.LibraryState != nil && *got.LibraryState != "" && *got.LibraryState != "imported")
 	}
 
-	enqueue(fmt.Sprintf(`{"book_ids":[%q],"require_readable_audio":true}`, gated.ID))
+	organize(fmt.Sprintf(`{"book_ids":[%q],"require_readable_audio":true}`, gated.ID))
 	require.False(t, moved(gated), "a run enqueued with require_readable_audio organized a book the audio gate holds back")
 
 	// A bulk run (no book ids) is gated too, and the books it holds back are on
 	// the stored result of the op, by reason: that is what tells an operator why a
 	// nightly run organized nothing.
-	bulkID := enqueue(`{}`)
+	bulk := organize(`{}`)
 	require.False(t, moved(gated))
 	require.False(t, moved(picked))
-	bulkRow, err := env.Store.GetOperationV2(bulkID)
+	bulkJSON, err := json.Marshal(bulk)
 	require.NoError(t, err)
-	require.NotNil(t, bulkRow.ResultData, "the organize op must store its counts as its result")
 	var bulkResult struct {
 		Organized int            `json:"organized"`
 		Failed    int            `json:"failed"`
 		HeldTotal int            `json:"held_total"`
 		Held      map[string]int `json:"held"`
 	}
-	require.NoError(t, json.Unmarshal([]byte(*bulkRow.ResultData), &bulkResult), *bulkRow.ResultData)
-	require.Equal(t, 2, bulkResult.HeldTotal, *bulkRow.ResultData)
-	require.Equal(t, map[string]int{organizer.OutcomeUnreadableAudio: 2}, bulkResult.Held, *bulkRow.ResultData)
-	require.Zero(t, bulkResult.Organized+bulkResult.Failed, *bulkRow.ResultData)
+	require.NoError(t, json.Unmarshal(bulkJSON, &bulkResult), string(bulkJSON))
+	require.Equal(t, 2, bulkResult.HeldTotal, string(bulkJSON))
+	require.Equal(t, map[string]int{organizer.OutcomeUnreadableAudio: 2}, bulkResult.Held, string(bulkJSON))
+	require.Zero(t, bulkResult.Organized+bulkResult.Failed, string(bulkJSON))
 
-	enqueue(fmt.Sprintf(`{"book_ids":[%q]}`, picked.ID))
+	organize(fmt.Sprintf(`{"book_ids":[%q]}`, picked.ID))
 	require.True(t, moved(picked), "an explicit pick without the parameter must organize the book, or the check above proves nothing")
 }
 

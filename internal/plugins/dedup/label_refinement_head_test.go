@@ -29,9 +29,7 @@ package dedup
 
 import (
 	"context"
-
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 )
 
 // headOuterPhase is HEAD's label-refinement phase wrapper: Reporter.RunPhase for
@@ -39,9 +37,9 @@ import (
 // the phase's reporter. HEAD's label-refinement ignored the phase reporter and
 // reported and logged through the outer one, so a step's lines carry no `phase`
 // attribute (dedup.run-all, by contrast, logs through its phase reporters).
-func headOuterPhase(rep sdk.Reporter, outer kindEnv) phaseFunc {
+func headOuterPhase(rep taskkit.Reporter, outer kindEnv) phaseFunc {
 	return func(ctx context.Context, id string, fn func(ctx context.Context, env kindEnv) error) error {
-		return rep.RunPhase(ctx, id, func(ctx context.Context, _ opsregistry.Reporter) error {
+		return rep.RunPhase(ctx, id, func(ctx context.Context, _ taskkit.Reporter) error {
 			return fn(ctx, outer)
 		})
 	}

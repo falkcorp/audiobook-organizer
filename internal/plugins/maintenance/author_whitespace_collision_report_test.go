@@ -12,7 +12,6 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/util"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // collisionMutations records every write the op could attempt. The op is
@@ -147,36 +146,5 @@ func TestAuthorWhitespaceCollision_FailsWhenCountsFail(t *testing.T) {
 	p := newCollisionPlugin(authors, nil, refs, errors.New("memdb incomplete"), &muts)
 	if err := p.runAuthorWhitespaceCollisionReport(context.Background(), nil, &fakeReporter{}); err == nil {
 		t.Fatal("op must fail rather than report zero book counts")
-	}
-}
-
-func TestAuthorWhitespaceCollision_DefIsManualReadOnly(t *testing.T) {
-	def := (&Plugin{}).authorWhitespaceCollisionReportDef()
-	if def.Schedule != nil {
-		t.Fatal("report op must have no schedule")
-	}
-	if !reflect.DeepEqual(def.Capabilities, []sdk.Capability{sdk.CapLibraryRead}) {
-		t.Fatalf("report op must request CapLibraryRead only, got %v", def.Capabilities)
-	}
-	if def.Liveness != sdk.LivenessManual {
-		t.Fatalf("report op must be manual, got %v", def.Liveness)
-	}
-}
-
-// TestAuthorWhitespaceCollision_Registered: the op is registered exactly once,
-// so it can be triggered by hand; the def test above pins that it has no schedule.
-func TestAuthorWhitespaceCollision_Registered(t *testing.T) {
-	reg := &phantomCaptureRegistry{}
-	if err := New(fakeDeps{}).Register(reg); err != nil {
-		t.Fatalf("register: %v", err)
-	}
-	found := 0
-	for _, id := range reg.ids {
-		if id == "maintenance.author-whitespace-collision-report" {
-			found++
-		}
-	}
-	if found != 1 {
-		t.Fatalf("op registered %d times, want 1", found)
 	}
 }

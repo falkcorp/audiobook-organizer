@@ -11,9 +11,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
+
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -30,7 +32,7 @@ func resetApplyRefusals(ctx context.Context, kv database.RawKVStore, bookIDs []s
 // that op's params travel through MergeQueuedParams and the checkpoint overlay,
 // where a "reset" key would survive a resume and change what a restarted batch
 // does.
-func (s *Server) RegisterBatchApplyRefusalsResetOp(reg *opsregistry.Registry) error {
+func (s *Server) RegisterBatchApplyRefusalsResetOp(reg *headops.Registry) error {
 	return reg.RegisterOp(s.batchApplyRefusalsResetDef())
 }
 
@@ -45,23 +47,12 @@ type batchApplyRefusalsResetParams struct {
 }
 
 // batchApplyRefusalsResetDef is HEAD's definition; its rationale is on batchApplyRefusalsResetNative.
-func (s *Server) batchApplyRefusalsResetDef() opsregistry.OperationDef {
-	return opsregistry.OperationDef{
-		ID:              batchApplyRefusalsResetOpID,
-		Liveness:        opsregistry.LivenessManual,
-		Plugin:          "metadata",
-		DisplayName:     "Forget Remembered Apply Refusals",
-		Description:     "Forget the structural refusals the cached-metadata batch apply remembers, so those books are evaluated again. dry_run (default) only counts them; book_ids limits the reset.",
-		DefaultPriority: opsregistry.PriorityLow,
-		Cancellable:     true,
-		Timeout:         30 * time.Minute,
-		// ResumeRequeue: a delete-only pass; a re-run pages the keys that are left.
-		ResumePolicy:   opsregistry.ResumeRequeue,
-		ConcurrencyKey: batchApplyRefusalsResetOpID,
-		Preview:        opsregistry.PreviewSpec{Params: batchApplyRefusalsResetParams{}},
-		Permissions:    []auth.Permission{auth.PermLibraryEditMetadata},
-		Capabilities:   []opsregistry.Capability{opsregistry.CapLibraryWrite},
-		Run: func(ctx context.Context, raw json.RawMessage, reporter opsregistry.Reporter) error {
+func (s *Server) batchApplyRefusalsResetDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      batchApplyRefusalsResetOpID,
+		Timeout: 30 * time.Minute,
+		Preview: previewtest.PreviewSpec{Params: batchApplyRefusalsResetParams{}},
+		Run: func(ctx context.Context, raw json.RawMessage, reporter taskkit.Reporter) error {
 			var p batchApplyRefusalsResetParams
 			if len(raw) > 0 {
 				if err := json.Unmarshal(raw, &p); err != nil {

@@ -64,64 +64,23 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"runtime"
 	"time"
-
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
-func (p *Plugin) chaptersBackfillDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:          t6g2ChaptersBackfillID,
-		Preview:     sdk.PreviewSpec{Params: chaptersBackfillParams{}},
-		Liveness:    sdk.LivenessRunItems,
-		Plugin:      "maintenance",
-		DisplayName: t6g2ChaptersBackfillTitle,
-		Description: t6g2ChaptersBackfillHelp,
-		// ResumeRestart, not Drop. This op has the longest Timeout in the
-		// codebase (24h) and re-enumerates the whole library, so an interrupted
-		// run used to throw away a day of ffprobe work. Every item is
-		// self-contained — it probes and persists inside the item function and
-		// accumulates nothing that a later phase consumes — and it is
-		// explicitly idempotent, skipping any book that already has stored
-		// chapters. Those two properties are what make a watermark safe here;
-		// they are exactly what maintenance.duration-backfill lacks, which is
-		// why that op stays on Drop.
-		//
-		// The overwrite parameter removes the skip, so re-reading this comment
-		// literally it no longer holds for such a run. The watermark is still
-		// safe there for a different reason: a re-probe of the same container
-		// yields the same markers, so a book re-processed after a restart is
-		// written the identical timeline it was written before. Idempotency is
-		// the property that matters, and overwrite preserves it; the skip was
-		// only ever the cheap way of achieving it. Overwrite is additionally
-		// confined to an explicit book_ids cohort, which bounds any re-work to
-		// the size of that list.
-		ResumePolicy:    sdk.ResumeRestart,
-		DefaultPriority: sdk.PriorityLow,
-		// This key serialises chapters-backfill with itself only: no other op
-		// declares it (probe-directory-books' own key is
-		// maintenance.relink-unlinked-books), so it shares no lane with the
-		// other whole-library probe op despite the name.
-		ConcurrencyKey: "maintenance.probe-directory-books",
-		Cancellable:    true,
-		Timeout:        24 * time.Hour,
-		// No Writes resources declared: this op writes only the chapters:
-		// keyspace, never a Book or BookFile row, so the dispatcher's write-set
-		// gate has nothing to serialize it against. Declaring ResBooks here
-		// would misdescribe it and needlessly block it behind every book writer.
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead,
-			sdk.CapLibraryWrite,
-			sdk.CapFilesRead,
-			sdk.CapFilesExecute,
-			sdk.CapSubprocessSpawn,
-		},
-		Run: p.runChaptersBackfill,
+func (p *Plugin) chaptersBackfillDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      t6g2ChaptersBackfillID,
+		Preview: previewtest.PreviewSpec{Params: chaptersBackfillParams{}},
+		Timeout: 24 * time.Hour,
+		Run:     p.runChaptersBackfill,
 	}
 }
 
-func (p *Plugin) runChaptersBackfill(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runChaptersBackfill(ctx context.Context, raw json.RawMessage, reporter taskkit.Reporter) error {
 	params := chaptersBackfillParams{}
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &params); err != nil {
