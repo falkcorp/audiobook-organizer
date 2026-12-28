@@ -26,7 +26,9 @@ import (
 
 // DeadLetter is one dead-lettered message as an operator sees it. The payload
 // is the message's own; the token names why it died (permanent, schema,
-// mode_unset, panic, timeout, error), never an error text.
+// mode_unset, panic, timeout, error), never an error text; it is
+// TokenUnreadable, with only Consumer, Topic and Seq set beside it, for a letter
+// whose stored row does not decode, which can be discarded but not retried.
 type DeadLetter struct {
 	Consumer       string
 	Topic          string
@@ -42,7 +44,13 @@ type DeadLetter struct {
 	Attempts       int
 }
 
+// TokenUnreadable is DeadLetter.Token of a letter this build cannot decode.
+const TokenUnreadable = "unreadable"
+
 func deadLetter(r outboxstore.DeadRow) DeadLetter {
+	if r.Err != nil {
+		return DeadLetter{Consumer: r.Consumer, Topic: r.Topic, Seq: r.Seq, Token: TokenUnreadable}
+	}
 	d := r.Dead
 	return DeadLetter{Consumer: r.Consumer, Topic: r.Topic, Seq: r.Seq, Partition: d.Part, Key: d.Msg.Key,
 		IdempotencyKey: d.Msg.ID, Producer: d.Msg.Producer, Payload: d.Msg.Payload, StagedAt: d.Msg.StagedAt,
@@ -114,21 +122,24 @@ func (o *Outbox) missingDead(ctx context.Context, consumer string) error {
 	return ErrDeadNotFound
 }
 
-// changed wakes the relay and refreshes status after an operator action.
-func (o *Outbox) changed(ctx context.Context) {
+// changed wakes the relay and refreshes status after an operator action. The
+// refresh reads the dead-letter counters, not the letters, so clearing many
+// letters one by one does not scan all that are left each time; the relay's own
+// refresh keeps auditing them. audit asks for the scan: the action deleted a
+// letter it could not count.
+func (o *Outbox) changed(ctx context.Context, audit bool) {
 	o.opsEpoch.Add(1)
 	o.Wake()
-	o.RefreshStatus(ctx)
+	o.refreshStatus(ctx, audit)
 }
 
 // DeadTopic is the topic of the dead letter RetryDead or DiscardDead would act
 // on for (consumer, seq): the first letter of the consumer at that seq in key
-// order, found as the operations find it, by the consumer's keys alone and
-// decoding only that letter. ErrUnknownConsumer or ErrDeadNotFound when there is
-// none. A route calls it to name the letter before the operation runs; the
+// order, found as the operations find it, by the consumer's keys alone.
+// ErrUnknownConsumer or ErrDeadNotFound when there is none. A route calls it to name the letter before the operation runs; the
 // operation returns the topic of the letter it actually took.
 func (o *Outbox) DeadTopic(ctx context.Context, consumer string, seq uint64) (string, error) {
-	topic, _, found, err := o.store.FindDead(ctx, consumer, seq)
+	topic, found, err := o.store.FindDead(ctx, consumer, seq)
 	if err != nil {
 		return "", err
 	}
@@ -144,28 +155,29 @@ func (o *Outbox) DeadTopic(ctx context.Context, consumer string, seq uint64) (st
 // consumer of the topic acks it without running). It is delivered at the end
 // of the stream under a new seq, so it does not return to its key's original
 // position. ErrUnknownConsumer or ErrDeadNotFound when there is nothing to
-// retry. It returns the topic of the letter it took, read in the batch that
-// took it.
+// retry, ErrDeadUnreadable when the letter does not decode. It returns the topic
+// of the letter it took, read in the batch that took it.
 func (o *Outbox) RetryDead(ctx context.Context, consumer string, seq uint64) (topic string, err error) {
-	topic, err = o.mutateDead(ctx, consumer, seq, true)
+	topic, _, err = o.mutateDead(ctx, consumer, seq, true)
 	if err == nil {
-		o.changed(ctx)
+		o.changed(ctx, false)
 	}
 	return topic, err
 }
 
-// DiscardDead deletes one dead letter for good and returns its topic.
+// DiscardDead deletes one dead letter for good and returns its topic. A letter
+// that does not decode can be discarded like any other: its key names it.
 func (o *Outbox) DiscardDead(ctx context.Context, consumer string, seq uint64) (topic string, err error) {
-	topic, err = o.mutateDead(ctx, consumer, seq, false)
+	topic, counted, err := o.mutateDead(ctx, consumer, seq, false)
 	if err == nil {
-		o.changed(ctx)
+		o.changed(ctx, !counted)
 	}
 	return topic, err
 }
 
 // mutateDead is RetryDead and DiscardDead. The letter is read through the
-// batch with GetForUpdate (LoadDead), so the commit carries a precondition on
-// the letter itself on every path: of two operators on one letter, or an
+// batch with GetForUpdate (LoadDead, StageDeleteDead), so the commit carries a
+// precondition on the letter itself on every path: of two operators on one letter, or an
 // operator racing the relay, the second commit fails with ErrConflict, and
 // RetryOnConflict re-reads, which finds the letter gone (ErrDeadNotFound, the
 // answer for an operator that lost). The batch also bumps the letter's pair
@@ -175,17 +187,19 @@ func (o *Outbox) DiscardDead(ctx context.Context, consumer string, seq uint64) (
 // a cursor row.
 //
 // The topic returned is the letter's, and only when the operation committed.
-func (o *Outbox) mutateDead(ctx context.Context, consumer string, seq uint64, restage bool) (string, error) {
-	topic, _, found, err := o.store.FindDead(ctx, consumer, seq)
+// counted is false when a discarded letter did not decode, so its pair's counter
+// was not lowered with it.
+func (o *Outbox) mutateDead(ctx context.Context, consumer string, seq uint64, restage bool) (topic string, counted bool, err error) {
+	topic, found, err := o.store.FindDead(ctx, consumer, seq)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	if !found {
-		return "", o.missingDead(ctx, consumer)
+		return "", false, o.missingDead(ctx, consumer)
 	}
 	if restage {
 		if _, err := o.topic(topic); err != nil {
-			return "", fmt.Errorf("outbox: cannot retry into %s: %w", topic, err)
+			return "", false, fmt.Errorf("outbox: cannot retry into %s: %w", topic, err)
 		}
 	}
 	err = storage.RetryOnConflict(ctx, settleAttempts, func(ctx context.Context) (err error) {
@@ -194,15 +208,21 @@ func (o *Outbox) mutateDead(ctx context.Context, consumer string, seq uint64, re
 		}
 		b := o.store.OpenBatch()
 		defer closeBatch(b, &err)
-		cur, ok, err := o.store.LoadDead(ctx, b, consumer, topic, seq)
-		if err != nil {
-			return err
-		}
-		if !ok {
-			return ErrDeadNotFound
+		var cur outboxstore.Dead
+		if restage {
+			var ok bool
+			var row *outboxstore.RowError
+			if cur, ok, err = o.store.LoadDead(ctx, b, consumer, topic, seq); errors.As(err, &row) {
+				return fmt.Errorf("%w: %w", ErrDeadUnreadable, err)
+			} else if err != nil {
+				return err
+			}
+			if !ok {
+				return ErrDeadNotFound
+			}
 		}
 		// The delete lowers the letter's pair counter in this same batch.
-		if found, err := o.store.StageDeleteDead(ctx, b, consumer, topic, seq); err != nil {
+		if found, counted, err = o.store.StageDeleteDead(ctx, b, consumer, topic, seq, !restage); err != nil {
 			return err
 		} else if !found {
 			return ErrDeadNotFound
@@ -224,12 +244,12 @@ func (o *Outbox) mutateDead(ctx context.Context, consumer string, seq uint64, re
 		return b.Commit(ctx, storage.Sync)
 	})
 	if errors.Is(err, storage.ErrConflict) {
-		return "", fmt.Errorf("%w: %s at seq %d", ErrDeadConflict, consumer, seq)
+		return "", false, fmt.Errorf("%w: %s at seq %d", ErrDeadConflict, consumer, seq)
 	}
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
-	return topic, nil
+	return topic, counted, nil
 }
 
 // PurgeBacklog advances every cursor of consumer to its topic's head and
@@ -258,7 +278,7 @@ func (o *Outbox) PurgeBacklog(ctx context.Context, consumer string) (skipped int
 			return skipped, err
 		}
 	}
-	o.changed(ctx)
+	o.changed(ctx, false)
 	return skipped, nil
 }
 

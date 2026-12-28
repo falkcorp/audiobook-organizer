@@ -647,11 +647,13 @@ func (s *Store) scanCursors(ctx context.Context, skip bool) (out []CursorRow, ba
 
 // ---- dead letters
 
-// DeadRow is one decoded dead letter.
+// DeadRow is one dead letter. Err is set, and Dead is zero, for a letter that
+// does not decode.
 type DeadRow struct {
 	Consumer, Topic string
 	Seq             uint64
 	Dead            Dead
+	Err             error
 }
 
 // GetDead reads one dead letter; false when there is none.
@@ -672,8 +674,10 @@ func (s *Store) GetDead(ctx context.Context, consumer, topic string, seq uint64)
 
 // ScanDead returns up to limit dead letters after the key `after` (nil: from
 // the start), in key order, and the key to pass as `after` for the next page
-// (nil when this page reached the end). A row that fails to decode ends the
-// page with the error.
+// (nil when this page reached the end). A letter that does not decode is
+// returned with Err set and its key's fields only, so one damaged row never
+// hides the letters after it. A key under dead/ that is no letter's is skipped:
+// DeadCounts counts those.
 func (s *Store) ScanDead(ctx context.Context, after []byte, limit int) ([]DeadRow, []byte, error) {
 	root := DeadRoot()
 	start := root
@@ -682,25 +686,27 @@ func (s *Store) ScanDead(ctx context.Context, after []byte, limit int) ([]DeadRo
 	}
 	var out []DeadRow
 	var last []byte
-	for kv, serr := range s.ks.Scan(ctx, storage.ScanOptions{Start: start, End: keys.PrefixEnd(root), Limit: limit}) {
+	for kv, serr := range s.ks.Scan(ctx, storage.ScanOptions{Start: start, End: keys.PrefixEnd(root)}) {
 		if serr != nil {
 			return out, nil, serr
 		}
 		c, t, seq, perr := ParseDeadKey(kv.Key)
 		if perr != nil {
-			return out, nil, perr
+			continue
 		}
-		d, derr := deadCodec().Decode(kv.Value)
-		if derr != nil {
-			return out, nil, rowErr(fmt.Sprintf("dead row %s/%s/%d", c, t, seq), derr)
+		row := DeadRow{Consumer: c, Topic: t, Seq: seq}
+		if d, derr := deadCodec().Decode(kv.Value); derr != nil {
+			row.Err = rowErr(fmt.Sprintf("dead row %s/%s/%d", c, t, seq), derr)
+		} else {
+			row.Dead = d
 		}
-		out = append(out, DeadRow{Consumer: c, Topic: t, Seq: seq, Dead: d})
+		out = append(out, row)
 		last = append(last[:0], kv.Key...)
+		if limit > 0 && len(out) == limit {
+			return out, last, nil
+		}
 	}
-	if len(out) < limit || limit <= 0 {
-		return out, nil, nil
-	}
-	return out, last, nil
+	return out, nil, nil
 }
 
 // DeadCounts counts the dead letters by consumer (keys only). A key that is not
@@ -940,24 +946,20 @@ func (s *Store) RepairDeadCounts(ctx context.Context) (DeadCountRepair, error) {
 
 // FindDead finds the dead letter of consumer at seq, whatever its topic: a
 // consumer reads one topic, but an operator names only the consumer and the
-// seq. It scans the consumer's dead-letter keys only.
-func (s *Store) FindDead(ctx context.Context, consumer string, seq uint64) (topic string, d Dead, found bool, err error) {
+// seq. It scans the consumer's dead-letter keys only and decodes no letter, so
+// one that does not decode is found like any other; a key there that is no
+// letter's is skipped.
+func (s *Store) FindDead(ctx context.Context, consumer string, seq uint64) (topic string, found bool, err error) {
 	pre := DeadPrefix(consumer)
 	for kv, serr := range s.ks.Scan(ctx, storage.ScanOptions{Start: pre, End: keys.PrefixEnd(pre), KeysOnly: true}) {
 		if serr != nil {
-			return "", Dead{}, false, serr
+			return "", false, serr
 		}
-		_, t, sq, perr := ParseDeadKey(kv.Key)
-		if perr != nil {
-			return "", Dead{}, false, perr
+		if _, t, sq, perr := ParseDeadKey(kv.Key); perr == nil && sq == seq {
+			return t, true, nil
 		}
-		if sq != seq {
-			continue
-		}
-		d, ok, err := s.GetDead(ctx, consumer, t, seq)
-		return t, d, ok, err
 	}
-	return "", Dead{}, false, nil
+	return "", false, nil
 }
 
 // LoadDead reads the dead letter at (consumer, topic, seq) through b with
@@ -985,24 +987,29 @@ func (s *Store) LoadDead(ctx context.Context, b *storage.Batch, consumer, topic 
 // write and fails at commit; a read here also names the letter's partition, which
 // is the counter's shard), so a caller that called LoadDead first has read it
 // twice, which costs nothing and keeps the first read's precondition. It
-// reports whether the letter was there; a letter that does not decode is an
-// error, because it names no shard to lower.
-func (s *Store) StageDeleteDead(ctx context.Context, b *storage.Batch, consumer, topic string, seq uint64) (found bool, err error) {
+// reports whether the letter was there. A letter that does not decode names no
+// shard to lower: with discard it is deleted and counted is false, and the caller
+// has the counters rebuilt from the letters (RepairDeadCounts); without, it is
+// an error.
+func (s *Store) StageDeleteDead(ctx context.Context, b *storage.Batch, consumer, topic string, seq uint64, discard bool) (found, counted bool, err error) {
 	b.Bind(s.ks)
 	key := DeadKey(consumer, topic, seq)
 	raw, err := b.GetForUpdate(ctx, s.ks, key)
 	if errors.Is(err, storage.ErrNotFound) {
-		return false, nil
+		return false, false, nil
 	}
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	d, err := deadCodec().Decode(raw)
+	if err != nil && !discard {
+		return false, false, rowErr(fmt.Sprintf("dead row %s/%s/%d", consumer, topic, seq), err)
+	}
+	if derr := b.In(s.ks).Delete(key); derr != nil {
+		return false, false, derr
+	}
 	if err != nil {
-		return false, rowErr(fmt.Sprintf("dead row %s/%s/%d", consumer, topic, seq), err)
+		return true, false, nil
 	}
-	if err := b.In(s.ks).Delete(key); err != nil {
-		return false, err
-	}
-	return true, s.bumpDeadCount(ctx, b, consumer, topic, d.Part, -1)
+	return true, true, s.bumpDeadCount(ctx, b, consumer, topic, d.Part, -1)
 }

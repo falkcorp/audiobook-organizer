@@ -81,6 +81,9 @@ var (
 	ErrNoRuns             = errors.New("outbox: no task executor is bound")
 	ErrUnknownConsumer    = errors.New("outbox: consumer unknown")
 	ErrDeadNotFound       = errors.New("outbox: no such dead letter")
+	// ErrDeadUnreadable: the stored dead letter does not decode, so there is no
+	// message to retry; it can be discarded.
+	ErrDeadUnreadable = errors.New("outbox: the dead letter cannot be read")
 	// ErrDeadConflict: the dead letter, or its pair's dead-letter counter, kept
 	// changing under the operation (other operators acting on it, or the relay
 	// dead-lettering another message of the same pair); list it again and retry

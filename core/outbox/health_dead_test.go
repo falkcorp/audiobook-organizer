@@ -174,7 +174,7 @@ func TestOutbox_OverlappingRecountsCannotPublishAnOlderCountLast(t *testing.T) {
 	// The letter is removed behind the held recount's back, counter and all.
 	st := outboxstore.New(r.outKS)
 	b := st.OpenBatch()
-	found, err := st.StageDeleteDead(ctx, b, consumerN, noticeName, 7)
+	found, _, err := st.StageDeleteDead(ctx, b, consumerN, noticeName, 7, false)
 	must(t, err)
 	if !found {
 		t.Fatal("the seeded dead letter is not there to remove")
