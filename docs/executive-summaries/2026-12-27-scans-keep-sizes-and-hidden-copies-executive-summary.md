@@ -12,6 +12,8 @@
 - A book can no longer get two library copies from one run.
 - A scan no longer replaces a narrator, publisher, language or Audible number that a book already
   has. It only fills in missing ones, so corrections stay.
+- A scan no longer takes a very short book out of Audiobookshelf. Hiding a book is for a person to
+  decide.
 - The faults were found in tests on a copy of the library's records, with automatic scans
   switched off.
 

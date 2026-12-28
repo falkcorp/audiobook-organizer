@@ -76,16 +76,17 @@ func scannerMayChangeLibraryState(dst *database.Book) bool {
 	return !database.IsInTrash(dst)
 }
 
-// scanDerivedLibraryState is the state the scan wants dst to carry, or nil when
-// it has none to impose. A state the scan genuinely derived (today only
-// "suspicious") wins; the bare "imported" creation default never overwrites a
-// state already on the row (see applyScannerFields), but a row with no state
-// yet still gets it.
+// scanDerivedLibraryState is the state the scan wants dst, a row that exists, to
+// carry, or nil when it has none to impose. The "imported" creation default
+// never overwrites a state already on the row (see applyScannerFields), but a
+// row with no state yet still gets it.
+//
+// "suspicious" is for the row the scan creates (saveBookToDatabase's create) and
+// is never put on one that exists: it takes a listed book out of Audiobookshelf,
+// and hiding a book is a person's decision. Until 2026-12-27 a rescan did that
+// to every listed book under MinBookSizeBytes, short works included.
 func scanDerivedLibraryState(dst, scanned *database.Book) *string {
-	if scanned.LibraryState == nil {
-		return nil
-	}
-	if dst.LibraryState != nil && *scanned.LibraryState == LibraryStateImported {
+	if scanned.LibraryState == nil || dst.LibraryState != nil || isSuspicious(scanned.LibraryState) {
 		return nil
 	}
 	return scanned.LibraryState

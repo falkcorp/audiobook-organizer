@@ -423,27 +423,6 @@ func TestApplyScannerFields_RescanDoesNotRevertOrganizedState(t *testing.T) {
 	}
 }
 
-// The guard must not block a state the scan GENUINELY derived. "suspicious" is
-// set by the MinBookSizeBytes path and flows through this same overlay, so a
-// blanket refusal would silently stop flagging undersized files.
-func TestApplyScannerFields_DerivedStateStillWins(t *testing.T) {
-	dst := curated()
-	organized := "organized"
-	dst.LibraryState = &organized
-
-	scanned := scannedTags()
-	derived := "suspicious"
-	scanned.LibraryState = &derived
-
-	applyScannerFields(dst, scanned, map[string]bool{})
-
-	if dst.LibraryState == nil || *dst.LibraryState != "suspicious" {
-		t.Errorf("a scan-derived state was blocked: got %v, want \"suspicious\" -- the "+
-			"guard is refusing indiscriminately instead of refusing only the default",
-			dst.LibraryState)
-	}
-}
-
 // A row that has no state yet must still receive the default, or newly scanned
 // books would land with a nil state and fall out of every state-filtered view.
 func TestApplyScannerFields_EmptyStateStillGetsDefault(t *testing.T) {
