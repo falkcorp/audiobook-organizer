@@ -63,7 +63,7 @@ func TestListFixers_LastRunErrorNamingAUserNeedsUsersManage(t *testing.T) {
 // wired is an access check whose caller holds every permission except, unless
 // holdsUsersManage, users.manage.
 func wired(holdsUsersManage bool) *opaccess.Repairs {
-	return opaccess.NewRepairs(nil, nil, func(_ *gin.Context, p auth.Permission) bool {
+	return opaccess.NewRepairs(nil, func(_ *gin.Context, p auth.Permission) bool {
 		return p != auth.PermUsersManage || holdsUsersManage
 	})
 }

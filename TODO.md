@@ -17046,7 +17046,10 @@ book and is most likely to go looking for another by the same author.
       The scheduler now writes no legacy rows at all, so the question is moot for
       it either way.
 
-- [ ] **`ClearStaleOperations` is still wired, deliberately.** `POST
+- [x] **Done 2026-12-28 (step 12 of the job-system retirement):** the button, the
+      route and the handler are removed; since the tasks flip it only read a
+      keyspace no job writes.
+      **`ClearStaleOperations` is still wired, deliberately.** `POST
       /operations/clear-stale` force-marks pending/running/queued legacy rows as
       `failed`. It is the only broom for the ~183 historical rows stranded before
       the bridge landed, so deleting it now would remove the only tool for them.

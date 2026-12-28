@@ -49,7 +49,9 @@ var sweepSays = []string{"Zebra", "zqhidden", "sweep-hidden", "Zed Hiddenauthor"
 
 func newHiddenSweep(t *testing.T) *hiddenSweep {
 	t.Helper()
-	srv, _, admin := repairsPermServer(t, true, true)
+	runs := &accessRuns{}
+	srv, _, admin := repairsPermServerWith(t, true, true, runs.options()...)
+	runs.srv = srv
 	store, ok := srv.storeForWiring().(*database.PebbleStore)
 	require.True(t, ok)
 	perms := []string{}
@@ -125,10 +127,10 @@ func newHiddenSweep(t *testing.T) *hiddenSweep {
 
 	result := func(def string) {
 		body := `{"books":[{"book_id":"` + sweepHidden + `"},{"title":"Zebra Diary"},{"title":"Open Book"}]}`
-		id := "op-" + def
-		require.NoError(t, store.InsertOperationV2(database.OperationV2Row{ID: id, DefID: def, Plugin: "test", Status: "completed",
-			Params: "{}", ResultData: &body, QueuedAt: now, CompletedAt: &now, ProgressMessage: "at Zebra Diary", ErrorMessage: new("cannot read /lib/zqhidden/" + sweepHidden + ".m4b")}))
-		require.NoError(t, store.PutItemOutcomesV3(id, []database.ItemOutcome{{Key: sweepOpen, Outcome: "failed", Error: "Open Book is gone"}, {Key: sweepHidden, Outcome: "failed", Error: "Zebra Diary is gone"}}))
+		id := "op-" + strings.ReplaceAll(def, ".", "-")
+		run := endedRun(t, id, def, now, body)
+		run.Current, run.Error = "at Zebra Diary", "cannot read /lib/zqhidden/"+sweepHidden+".m4b"
+		runs.add(run)
 		for _, book := range []string{sweepOpen, sweepHidden} {
 			rj, err := json.Marshal(map[string]any{"book": map[string]any{"id": book, "title": map[string]string{sweepOpen: "Open Book", sweepHidden: "Zebra Diary"}[book]}, "status": "matched"})
 			require.NoError(t, err)
@@ -138,11 +140,6 @@ func newHiddenSweep(t *testing.T) *hiddenSweep {
 			require.NoError(t, srv.activityService.Record(database.ActivityEntry{Timestamp: now, Tier: "change", Type: "x", Level: "info",
 				Source: "x", OperationID: id, BookID: book, Summary: "touched " + book}))
 		}
-		require.NoError(t, store.AppendOpLogsV2([]database.OpLogV2Row{
-			{OperationID: id, Level: "info", Message: "read Open Book", CreatedAt: now},
-			{OperationID: id, Level: "info", Message: "read Zebra Diary", CreatedAt: now},
-			{OperationID: id, Level: "info", Message: "read one", Attrs: `{"path":"/lib/zqhidden/` + sweepHidden + `.m4b"}`, CreatedAt: now},
-		}))
 	}
 	result("library.scan")
 	result("metadata.candidate-fetch")
@@ -176,7 +173,7 @@ func newHiddenSweep(t *testing.T) *hiddenSweep {
 
 	audiobooks.ForgetHidden()
 	return &hiddenSweep{srv: srv, store: store, admin: admin, member: sess.ID, ids: map[string]string{
-		"works": hiddenWork.ID, "work": mixedWork.ID, "version-groups": group, "operations": "op-library.scan", "v2": "op-library.scan", "runs": "op-library.scan",
+		"works": hiddenWork.ID, "work": mixedWork.ID, "version-groups": group, "operations": "op-library-scan", "v2": "op-library-scan", "runs": "op-library-scan",
 		"authors": fmt.Sprint(openAuthor.ID),
 	}}
 }
@@ -211,7 +208,7 @@ func TestNoReadNamesAHiddenBook(t *testing.T) {
 	web := httptest.NewServer(f.srv.router)
 	defer web.Close()
 	paths := map[string]string{ // extra spellings of a route: another run, a filter
-		"/api/v1/operations/op-metadata.candidate-fetch/results":  "/api/v1/operations/:id/results",
+		"/api/v1/operations/op-metadata-candidate-fetch/results":  "/api/v1/operations/:id/results",
 		"/api/v1/library/metadata-results?include_unfetched=true": "/api/v1/library/metadata-results?include_unfetched",
 	}
 	asked, leaks, owners := 0, []string{}, []string{}
@@ -252,7 +249,7 @@ func TestNoReadNamesAHiddenBook(t *testing.T) {
 	for _, path := range []string{"/api/v1/audiobooks/" + sweepOpen + "/versions", "/api/v1/version-groups/sweep-group", "/api/v1/metadata/export",
 		"/api/v1/audiobooks/trashed-versions", "/api/v1/audiobooks/purged-versions", "/api/v1/audiobooks/swap-incomplete", "/api/v1/file-ops/pending",
 		"/api/v1/library/metadata-results?include_unfetched=true", "/api/v1/metadata/candidate-feedback", "/api/v1/merge/combine-journal", "/api/v1/operations/audit-files",
-		"/api/v1/operations/op-library.scan/changes"} {
+		"/api/v1/operations/op-library-scan/changes"} {
 		code, body := f.get(t, web.URL, f.member, path)
 		require.Equal(t, http.StatusOK, code, "%s: %s", path, body)
 		require.Contains(t, body, sweepOpen, path)

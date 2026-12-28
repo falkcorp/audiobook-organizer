@@ -312,10 +312,7 @@ func LatestFetchResults(ctx context.Context, store operationResultReader, client
 // answer; it reads every pre-index source runrecords knows.
 func latestFetchResultsScanned(ctx context.Context, store operationResultReader, client RunLister) map[string]database.OperationResult {
 	latest := map[string]database.OperationResult{}
-	// Spans both keyspaces — see CandidateFetchOps. This gates OnlyUnmatched,
-	// so a v2-only scan would report every historically-matched book as
-	// unmatched and re-fetch the lot.
-	for _, op := range CandidateFetchOps(ctx, store, client, 5000) {
+	for _, op := range CandidateFetchOps(ctx, client, 5000) {
 		results, err := ReviewedResults(ctx, client, store, op.ID)
 		if err != nil {
 			continue

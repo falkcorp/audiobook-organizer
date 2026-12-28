@@ -80,13 +80,6 @@ type activityPartialQuerier interface {
 
 var _ activityPartialQuerier = (*activity.Service)(nil)
 
-// ActivityOpsStore is the narrow interface for op-log fallback in
-// ListOperationActivity. It may be nil when the backing store does not
-// implement OpsV2.
-type ActivityOpsStore interface {
-	GetOpLogsV2(opID string, limit int) ([]database.OpLogV2Row, error)
-}
-
 // OperationActivityEntry is the unified response shape for a single
 // chronological event inside an operation transcript.
 // Exported so tests outside the handlers package can unmarshal the response.
@@ -105,26 +98,19 @@ type operationActivityEntry = OperationActivityEntry
 
 // ActivityHandler handles activity-log HTTP endpoints.
 type ActivityHandler struct {
-	svc      ActivityService
-	opsStore ActivityOpsStore // may be nil
+	svc ActivityService
 	// othersUserData reports whether the caller may read other users' own
 	// data (users.manage). nil: no caller may (activity.WithoutOthersUserData
 	// applies to everyone). See WithActivityOthersUserData.
 	othersUserData func(*gin.Context) bool
 
-	// repairsAccess and opRows decide, per operation, whether the caller may read
-	// the activity of a Repairs operation (see WithActivityRepairsAccess). opRows
-	// nil means no operation can be resolved, so every operation is judged as one
-	// with no record (by its entries' own type and tags: an entry that looks like
-	// Repairs is hidden); repairsAccess nil with opRows set refuses every Repairs
-	// operation. opRuns is the v3 run lookup for an operation whose v2 row is
-	// missing.
+	// repairsAccess holds the caller's scopes (see WithActivityRepairsAccess).
 	repairsAccess *opaccess.Repairs
-	opRows        ActivityOperationReader
-	opRuns        ActivityRunReader // may be nil
-	// coreRuns judges an operation id that names neither record: under the tasks
-	// flip a run is core's, and its activity entries (the Activity Log mirror's)
-	// carry its run id. nil: no core lookup (off the flip).
+	// coreRuns decides, per operation, whether the caller may read its activity:
+	// an operation is a core run, and core's view rule for its kind judges it.
+	// nil means no operation can be resolved, so every one is judged as one with
+	// no record (by its entries' own type and tags: an entry that looks like
+	// Repairs is hidden).
 	coreRuns ActivityCoreRuns
 	// facts remembers what never changes about an operation id across requests
 	// (activity_opfacts.go). nil remembers nothing.
@@ -154,27 +140,11 @@ type ActivityCoreRuns interface {
 	Visible(ctx context.Context, id string) error
 }
 
-// WithActivityCoreRuns judges an operation id with no v2 row or v3 run as a
-// core run (ActivityCoreRuns). Without it such an id is unknown, and its
-// entries are judged by their own type and tags.
+// WithActivityCoreRuns judges an operation id as a core run
+// (ActivityCoreRuns). Without it every id is unknown, and its entries are
+// judged by their own type and tags.
 func WithActivityCoreRuns(core ActivityCoreRuns) ActivityHandlerOption {
 	return func(h *ActivityHandler) { h.coreRuns = core }
-}
-
-// ActivityOperationReader is what the activity handler reads of an operation to
-// tell whether it is a Repairs one: its operations_v2 row, whose definition and
-// params say which fixer it belongs to. database.Store implements it. It is
-// separate from ActivityOpsStore, which is mocked and read only for log
-// fallbacks.
-type ActivityOperationReader interface {
-	GetOperationV2(id string) (*database.OperationV2Row, error)
-}
-
-// ActivityRunReader is the same read through the operation's v3 run record, for
-// an operation whose v2 row is missing. The PebbleStore implements it (it is not
-// part of database.Store); nil means no v3 lookup.
-type ActivityRunReader interface {
-	GetRunV3(id string) (*database.RunRecord, error)
 }
 
 // ActivityHandlerOption configures an ActivityHandler.
@@ -209,11 +179,10 @@ func withoutOthersUserData(entries []database.ActivityEntry, seeAll bool) {
 // operation's fixer, as every other read of those operations does (opaccess).
 // The engine's log lines for an owner apply carry the owner's user id, and an
 // activity row is tied to its operation by id only (the slog "system" rows carry
-// no def tag), so each read resolves the operation from its operations_v2 row
-// and, when that is gone, its v3 run record (runs may be nil: no v3 lookup):
+// no def tag), so each read asks core about the operation (WithActivityCoreRuns):
 //
 //   - GET /operations/:id/activity answers 403 for an operation the caller may
-//     not read, before querying anything (the op-log fallback included);
+//     not read, before querying anything;
 //   - POST /operations/activity/merged leaves such members out of the read and of
 //     operation_ids, and answers 403 when every member is one;
 //   - GET /activity leaves their rows (and the Summarize rows naming them) out
@@ -231,7 +200,7 @@ func withoutOthersUserData(entries []database.ActivityEntry, seeAll bool) {
 //     totals left out (aggregates_withheld) unless nothing can be hidden from the
 //     caller (activity_digest_aggregates.go).
 //
-// An operation with neither record is not assumed harmless: an entry of it whose
+// An operation core has no run of is not assumed harmless: an entry of it whose
 // type or def: tag names repairs.plan or repairs.apply is hidden (an entry with
 // no operation id at all too), so a pruned record fails closed; its plain log
 // lines carry nothing to tell them apart and are shown. So is an operation whose
@@ -239,14 +208,14 @@ func withoutOthersUserData(entries []database.ActivityEntry, seeAll bool) {
 // test, and the failure is logged once per operation per request, rather than
 // hiding every row of an unrelated operation from every caller.
 //
-// Without the option (not wired) no operation can be resolved, so every one is
+// Without a core reader no operation can be resolved, so every one is
 // treated as an operation with no record: an entry whose type or def: tag names
 // repairs.plan or repairs.apply is hidden, as for a pruned record, rather than
 // shown. An unwired handler therefore fails closed for what it can recognise,
 // not open; the server's wiring is pinned by
 // TestWireHandlers_ActivityRepairsAccessIsInstalled.
-func WithActivityRepairsAccess(a *opaccess.Repairs, rows ActivityOperationReader, runs ActivityRunReader) ActivityHandlerOption {
-	return func(h *ActivityHandler) { h.repairsAccess, h.opRows, h.opRuns = a, rows, runs }
+func WithActivityRepairsAccess(a *opaccess.Repairs) ActivityHandlerOption {
+	return func(h *ActivityHandler) { h.repairsAccess = a }
 }
 
 // opVerdict is what one request learned about an operation id: known says a
@@ -299,7 +268,7 @@ func (h *ActivityHandler) visibility(c *gin.Context) (*opVisibility, bool) {
 	return &opVisibility{
 		hidden: hidden,
 		h:      h, ctx: requestContext(c), reader: h.repairsAccess.For(c), seen: map[string]opVerdict{}, failed: map[string]struct{}{},
-		coreKinds: map[string]struct{}{}, resolve: h.opRows != nil, seeAll: h.mayReadOthersUserData(c),
+		coreKinds: map[string]struct{}{}, resolve: h.coreRuns != nil, seeAll: h.mayReadOthersUserData(c),
 	}, true
 }
 
@@ -330,25 +299,22 @@ func (v *opVisibility) withoutHiddenBooks(details map[string]any) map[string]any
 	return out
 }
 
-// verdict looks an operation up: its operations_v2 row first, then, when that is
-// gone, its v3 run record (the two are mirrors, and a pruned or never-mirrored
-// half must not decide for the other). known is false only when neither exists.
-// A lookup that fails is an error and is asked again next time.
+// verdict asks core about an operation. known is false only when core has no run
+// of that id. A lookup that fails is an error and is asked again next time.
 //
-// What never changes is remembered across requests (h.facts): an operation
-// whose record names a definition that is not Repairs is readable by everyone,
-// and a core run's kind is fixed, so a run of a kind this request already saw
-// one of is visible without being read.
+// What never changes is remembered across requests (h.facts): a run's kind is
+// fixed, so a run of a kind this request already saw one of is visible without
+// being read.
 //
 // settled says the caller knows id is an operation of a day already folded into
 // a daily digest. A record is written when its operation starts, so an id of a
 // day that old that names none now never will: that absence is remembered too
-// (opFactGone). Without it a digest page read all three stores again for every
+// (opFactGone). Without it a digest page asked again for every
 // pruned operation of every day on every load (the "Could not load daily
 // digests" 15s timeout, 2026-12-20). A live row's id is not settled: its record
 // may not be written yet. The remembered absence answers settled lookups only;
-// every other ask (a live row, an op-log line, a per-operation route's
-// require/denied) reads the stores, so a gate never rests on what a digest
+// every other ask (a live row, a per-operation route's require/denied)
+// reads the store, so a gate never rests on what a digest
 // page concluded.
 func (v *opVisibility) verdict(id string, settled bool) (opVerdict, error) {
 	v.mu.Lock()
@@ -358,10 +324,6 @@ func (v *opVisibility) verdict(id string, settled bool) (opVerdict, error) {
 	}
 	fact, cached := v.h.facts.get(id)
 	switch {
-	case cached && fact.kind == opFactPlain:
-		r := opVerdict{known: true, ok: true}
-		v.seen[id] = r
-		return r, nil
 	case cached && fact.kind == opFactGone && settled:
 		r := opVerdict{}
 		v.seen[id] = r
@@ -372,52 +334,19 @@ func (v *opVisibility) verdict(id string, settled bool) (opVerdict, error) {
 			v.seen[id] = r
 			return r, nil
 		}
-		// Neither record existed when the run was first resolved; a core run
-		// never gains one, so only core is asked.
-		r, err := v.coreVerdict(id)
-		if err != nil {
-			return opVerdict{}, err
-		}
-		v.seen[id] = r
-		return r, nil
 	}
-	var r opVerdict
-	row, err := v.h.opRows.GetOperationV2(id)
+	r, err := v.coreVerdict(id)
 	if err != nil {
 		return opVerdict{}, err
 	}
-	if row != nil {
-		r = opVerdict{known: true, ok: v.reader.MayRead(row)}
-		if !opaccess.IsRepairsOp(row.DefID) {
-			v.h.facts.put(id, opFact{kind: opFactPlain})
-		}
-	} else {
-		if v.h.opRuns != nil {
-			rec, err := v.h.opRuns.GetRunV3(id)
-			if err != nil {
-				return opVerdict{}, err
-			}
-			if rec != nil {
-				r = opVerdict{known: true, ok: v.reader.MayReadRun(rec)}
-				if !opaccess.IsRepairsOp(rec.DefID) {
-					v.h.facts.put(id, opFact{kind: opFactPlain})
-				}
-			}
-		}
-		if !r.known {
-			if r, err = v.coreVerdict(id); err != nil {
-				return opVerdict{}, err
-			}
-			if !r.known && settled {
-				v.h.facts.put(id, opFact{kind: opFactGone})
-			}
-		}
+	if !r.known && settled {
+		v.h.facts.put(id, opFact{kind: opFactGone})
 	}
 	v.seen[id] = r
 	return r, nil
 }
 
-// coreVerdict asks core about a run id neither record holds, as the request's
+// coreVerdict asks core about a run id, as the request's
 // caller (v.mu held). A run core shows names its kind when the handle can
 // (ActivityCoreRunKinds); the kind is remembered for good and, for this request,
 // as one the caller may view.
@@ -524,26 +453,6 @@ func (v *opVisibility) hidesRepairs(e database.ActivityEntry, settled bool) bool
 		return looksRepairs(e)
 	})
 	return hide || (!named && looksRepairs(e))
-}
-
-// hidesOpLog reports whether an op-log line of operation id (defID is the
-// definition the line names, "" when it names none) is withheld from the caller:
-// the operation has a record the caller may not read, or it has none (or it
-// cannot be read) and the line says it belongs to the Repairs lane. The same
-// verdict excludes gives an activity row; without a resolver every operation is
-// one with no record, so only the definition the line names decides.
-func (v *opVisibility) hidesOpLog(id, defID string) bool {
-	if v == nil {
-		return false
-	}
-	if !v.resolve {
-		return opaccess.IsRepairsOp(defID)
-	}
-	r, err := v.lookup(id, false)
-	if err != nil || !r.known {
-		return opaccess.IsRepairsOp(defID)
-	}
-	return !r.ok
 }
 
 // lookup is verdict for the activity listing, where a failed read must not decide
@@ -753,9 +662,8 @@ func (v *opVisibility) require(c *gin.Context, id string) bool {
 }
 
 // NewActivityHandler constructs an ActivityHandler.
-// opsStore may be nil when the backing store does not implement OpsV2.
-func NewActivityHandler(svc ActivityService, opsStore ActivityOpsStore, opts ...ActivityHandlerOption) *ActivityHandler {
-	h := &ActivityHandler{svc: svc, opsStore: opsStore, facts: newOpFactCache()}
+func NewActivityHandler(svc ActivityService, opts ...ActivityHandlerOption) *ActivityHandler {
+	h := &ActivityHandler{svc: svc, facts: newOpFactCache()}
 	for _, o := range opts {
 		o(h)
 	}
@@ -1041,13 +949,11 @@ func parseOperationActivityLimit(raw string) int {
 }
 
 // operationActivity is the one transcript read: the newest `limit` activity
-// log entries for opID in chronological order, or the op-log v2 rows when the
-// activity log holds nothing for it. Both HTTP readers go through here so the
-// fallback rule cannot drift between a single op and a group of them.
+// log entries for opID in chronological order. Both HTTP readers go through
+// here.
 //
 // The returned slice is never nil. total is the activity log's own count for
-// the op (which can exceed len(entries) once limit bites) or, on the fallback
-// path, the number of op-log rows returned.
+// the op (which can exceed len(entries) once limit bites).
 //
 // seeAll is mayReadOthersUserData: without it an entry's Details that carry
 // other users' own data are withheld (activity.WithoutOthersUserData).
@@ -1056,44 +962,24 @@ func (h *ActivityHandler) operationActivity(ctx context.Context, vis *opVisibili
 	if err != nil {
 		return nil, 0, err
 	}
-	// The op-log fallback is for an operation the activity log holds nothing
-	// for. It is decided BEFORE the visibility filter: when the log held rows
-	// and the filter dropped every one, the caller may not read them, and the
-	// op-log lines of the same operation are no more theirs (the fallback would
-	// hand back exactly what the filter just withheld).
-	loggedNothing := len(entries) == 0
 	withoutOthersUserData(entries, seeAll)
 	// The op is readable (the caller checked), but a digest row for it can also
 	// name another operation the caller may not read.
 	entries, dropped := vis.keep(entries)
 	total -= dropped
-	if len(entries) == 0 {
-		if !loggedNothing {
-			return []operationActivityEntry{}, max(total, 0), nil
-		}
-		opLogEntries, opLogErr := h.operationActivityFromOpLogs(vis, opID, limit)
-		if opLogErr != nil {
-			return nil, 0, opLogErr
-		}
-		if opLogEntries != nil {
-			return opLogEntries, len(opLogEntries), nil
-		}
-		return []operationActivityEntry{}, total, nil
-	}
 	// Query returns entries newest-first; reverse for ASC chronological order.
 	out := make([]operationActivityEntry, 0, len(entries))
 	for _, entry := range slices.Backward(entries) {
 		entry.Details = vis.withoutHiddenBooks(entry.Details)
 		out = append(out, activityEntryToOperationEntry(entry))
 	}
-	return out, total, nil
+	return out, max(total, 0), nil
 }
 
 // ListOperationActivity handles GET /api/v1/operations/:id/activity.
 //
 // Returns all activity log entries for the given operation ID, ordered by
-// timestamp ASC (oldest first). Falls back to op-log v2 rows when the
-// activity log has no entries for that operation.
+// timestamp ASC (oldest first).
 func (h *ActivityHandler) ListOperationActivity(c *gin.Context) {
 	if h.svc == nil {
 		httputil.RespondWithInternalError(c, "activity log not available")
@@ -1273,53 +1159,6 @@ func dedupeOperationIDs(raw []string) []string {
 	return out
 }
 
-// operationActivityFromOpLogs fetches op-log v2 rows as a fallback when the
-// activity log has no entries for an operation. Returns nil (not an error)
-// when opsStore is nil or returns no rows.
-func (h *ActivityHandler) operationActivityFromOpLogs(vis *opVisibility, opID string, limit int) ([]operationActivityEntry, error) {
-	if h.opsStore == nil {
-		return nil, nil
-	}
-	logs, err := h.opsStore.GetOpLogsV2(opID, limit)
-	if err != nil {
-		return nil, err
-	}
-	if len(logs) == 0 {
-		return []operationActivityEntry{}, nil
-	}
-	out := make([]operationActivityEntry, 0, len(logs))
-	for _, l := range logs {
-		// The op-log rows are the source of the activity rows mirrored from them,
-		// so a line that names a user is withheld here as it is there.
-		if !vis.seeAll && activity.NamesOthersUserLog("", l.Message) {
-			continue
-		}
-		if vis.hidden.Mentions(l.Message) {
-			continue
-		}
-		stored := string(vis.hidden.RedactJSON([]byte(l.Attrs)))
-		attrs := opLogAttrs(stored)
-		opType, _ := attrs["def_id"].(string)
-		if vis.hidesOpLog(l.OperationID, opType) {
-			continue
-		}
-		details := stored
-		if !vis.seeAll {
-			details = activity.WithoutUserAttrs(details)
-		}
-		out = append(out, operationActivityEntry{
-			Timestamp:     l.CreatedAt,
-			Level:         l.Level,
-			OperationID:   l.OperationID,
-			OperationType: opType,
-			Message:       l.Message,
-			Details:       details,
-			Tags:          operationLogTags(l.OperationID, l.Level, opType, attrs),
-		})
-	}
-	return out, nil
-}
-
 // POST /api/v1/activity/compact and POST /api/v1/admin/recompact-digests moved
 // to ActivityCompactHandler (activity_compact.go) on 2026-09-10: each enqueues
 // its maintenance op instead of doing the work inside the request.
@@ -1342,37 +1181,6 @@ func activityEntryToOperationEntry(e database.ActivityEntry) operationActivityEn
 		Details:       details,
 		Tags:          e.Tags,
 	}
-}
-
-func opLogAttrs(raw string) map[string]any {
-	if raw == "" || raw == "{}" {
-		return map[string]any{}
-	}
-	var attrs map[string]any
-	if err := json.Unmarshal([]byte(raw), &attrs); err != nil {
-		return map[string]any{}
-	}
-	return attrs
-}
-
-func operationLogTags(opID, level, opType string, attrs map[string]any) []string {
-	entry := database.ActivityEntry{
-		Tier:        "info",
-		Type:        opType,
-		Level:       level,
-		OperationID: opID,
-		Details:     attrs,
-		Tags:        []string{"operation"},
-	}
-	if plugin, ok := attrs["plugin"].(string); ok {
-		entry.Source = plugin
-		entry.Tags = append(entry.Tags, "plugin:"+plugin)
-	}
-	if opType != "" {
-		entry.Tags = append(entry.Tags, "def:"+opType)
-	}
-	activity.EnrichTags(&entry)
-	return entry.Tags
 }
 
 // requestContext is c's request context, or Background for a context with no

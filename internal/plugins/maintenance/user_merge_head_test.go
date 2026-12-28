@@ -77,7 +77,7 @@ func (p *Plugin) runUserMerge(ctx context.Context, raw json.RawMessage, reporter
 		Writer: userMergeHeadWriter{svc: svc},
 		Grants: usermerge.DefaultGrants,
 		Actor: func() (string, bool, error) {
-			reader, ok := p.deps.OperationQueueStore().(interface {
+			reader, ok := any(p.deps.OpsStore()).(interface {
 				GetOperationV2(id string) (*database.OperationV2Row, error)
 			})
 			if !ok || opID == "" {

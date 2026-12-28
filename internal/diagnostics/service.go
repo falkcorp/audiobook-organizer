@@ -138,17 +138,11 @@ type ExportOptions struct {
 	// missing-field files leave them out, and authors.json and series.json the
 	// authors and series only they have. nil hides none.
 	Hidden *HiddenBooks
-	// Operation sees each operation row that would go into operations.json and
-	// returns the row to write (its result and params may be blanked) and
-	// whether to include it at all. nil keeps every row whole.
-	Operation func(database.OperationV2Row) (database.OperationV2Row, bool)
-	// Log sees each server log row that would go into logs.json, as Operation
-	// does for operation rows. nil keeps every row whole.
+	// Log sees each server log row that would go into logs.json and returns the
+	// row to write and whether to include it at all. nil keeps every row whole.
 	Log func(database.SystemActivityLog) (database.SystemActivityLog, bool)
-	// CoreRuns lists the newest task runs that are core's under the tasks flip
-	// (F5-18), which the v2 store never holds, already narrowed to what the
-	// export's requester may read. Written beside the v2 rows, after Operation
-	// judges those. nil: none. A failed listing is said in the bundle, not fatal.
+	// CoreRuns lists the newest task runs for operations.json, already narrowed
+	// to what the export's requester may read. nil: none. A failed listing is said in the bundle, not fatal.
 	CoreRuns func() ([]database.OperationV2Row, error)
 }
 

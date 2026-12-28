@@ -208,18 +208,6 @@ func (w *t6g3RecWriter) CreateOperationChange(*database.OperationChange) error {
 	return nil
 }
 func (w *t6g3RecWriter) InvalidateAuthorsCache() { w.note("InvalidateAuthorsCache") }
-func (w *t6g3RecWriter) ReplaceOpRowsPrefix(_, prefix string, _ int, _ func(int) (database.OpRow, error)) error {
-	w.note("ReplaceOpRowsPrefix:" + prefix)
-	return nil
-}
-func (w *t6g3RecWriter) SaveClassLists(string, map[string][]string) (*database.ClassListSummary, error) {
-	w.note("SaveClassLists")
-	return &database.ClassListSummary{}, nil
-}
-func (w *t6g3RecWriter) ClearClassLists(string) error {
-	w.note("ClearClassLists")
-	return nil
-}
 
 var _ t6g3Writer = (*t6g3RecWriter)(nil)
 
@@ -331,18 +319,6 @@ func (s *t6g3ForwardSpy) InvalidateAuthorsCache() {
 	s.note("InvalidateAuthorsCache")
 	s.inner.InvalidateAuthorsCache()
 }
-func (s *t6g3ForwardSpy) ReplaceOpRowsPrefix(opID, prefix string, n int, at func(int) (database.OpRow, error)) error {
-	s.note("ReplaceOpRowsPrefix:" + prefix)
-	return s.inner.ReplaceOpRowsPrefix(opID, prefix, n, at)
-}
-func (s *t6g3ForwardSpy) SaveClassLists(opID string, lists map[string][]string) (*database.ClassListSummary, error) {
-	s.note("SaveClassLists")
-	return s.inner.SaveClassLists(opID, lists)
-}
-func (s *t6g3ForwardSpy) ClearClassLists(opID string) error {
-	s.note("ClearClassLists")
-	return s.inner.ClearClassLists(opID)
-}
 
 // t6g3FakeStore answers the group's reads from fixtures.
 type t6g3FakeStore struct {
@@ -350,8 +326,6 @@ type t6g3FakeStore struct {
 	root  string
 	prefs []database.UserPreferenceKV
 	raw   map[string][]byte
-	// active is what the operation queue lists.
-	active []database.OperationV2Row
 }
 
 func (s *t6g3FakeStore) RootDir() string                           { return s.root }
@@ -371,27 +345,13 @@ func (s *t6g3FakeStore) GetMetadataFieldStates(string) ([]database.MetadataField
 	return nil, nil
 }
 func (s *t6g3FakeStore) GetUserPreference(string) (*database.UserPreference, error) { return nil, nil }
-func (s *t6g3FakeStore) ListActiveOperationsV2() ([]database.OperationV2Row, error) {
-	return s.active, nil
-}
-func (s *t6g3FakeStore) GetAllSeries() ([]database.Series, error) { return nil, nil }
+func (s *t6g3FakeStore) GetAllSeries() ([]database.Series, error)                   { return nil, nil }
 func (s *t6g3FakeStore) GetOperationChanges(string) ([]*database.OperationChange, error) {
 	return nil, nil
 }
-func (s *t6g3FakeStore) Can(c t6g3Capability) bool {
-	return c == t6g3CapOpsLister
-}
+func (s *t6g3FakeStore) Can(t6g3Capability) bool { return false }
 func (s *t6g3FakeStore) GetNarratorByName(string) (*database.Narrator, error) {
 	return nil, errT6g3NoCapability
-}
-func (s *t6g3FakeStore) ListOperationsV2Since(time.Time, int) ([]database.OperationV2Row, error) {
-	return nil, nil
-}
-func (s *t6g3FakeStore) GetOpRows(string, []string) ([][]byte, error) {
-	return nil, errT6g3NoCapability
-}
-func (s *t6g3FakeStore) ScanOpRowIndex(string, func(string, []byte) error) error {
-	return errT6g3NoCapability
 }
 func (s *t6g3FakeStore) GetAllNarratorRefs() (database.NarratorRefs, error) {
 	return database.NarratorRefs{}, errT6g3NoCapability
@@ -976,22 +936,6 @@ func TestT6G3_CompactActivityLogRequiresItsAge(t *testing.T) {
 	_, err := t6g3Run(t, d, rc, "")
 	require.Error(t, err, "HEAD refuses a run with no older_than_days")
 	assert.Empty(t, f.writer.called())
-}
-
-func TestT6G3_FolderCoverRefusesALiveRunWhileAScanRuns(t *testing.T) {
-	f := newT6G3Fake(t)
-	f.store.active = []database.OperationV2Row{{ID: "op-scan", DefID: "library.scan", Status: "running"}}
-	d := t6g3KindByName(t, (&Plugin{}).t6g3Kinds(f.deps(), nil), "maintenance.folder-cover-backfill")
-	_, rc := newT6G3Host(d.Kind(), tasks.ModeLive, &t6g3Gate{})
-	_, err := t6g3Run(t, d, rc, "")
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "library.scan is running")
-	assert.Empty(t, f.writer.called())
-
-	// The same scan does not refuse a preview.
-	_, prc := newT6G3Host(d.Kind(), tasks.ModePreview, &t6g3Gate{})
-	_, err = t6g3Run(t, d, prc, "")
-	require.NoError(t, err)
 }
 
 func TestT6G3_CoverTextReadNeedsACapableReaderWhenLive(t *testing.T) {

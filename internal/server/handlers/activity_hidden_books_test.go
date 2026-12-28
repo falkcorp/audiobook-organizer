@@ -43,10 +43,6 @@ func hiddenNamesOf(store any) func(context.Context) (*audiobooks.HiddenNames, er
 	}
 }
 
-type opLogRows []database.OpLogV2Row
-
-func (r opLogRows) GetOpLogsV2(string, int) ([]database.OpLogV2Row, error) { return r, nil }
-
 // TestActivity_LeavesOutHiddenBooks: no activity read names a book hidden from
 // the caller, whichever part of the row says it, and the owner's reads are
 // whole.
@@ -67,12 +63,7 @@ func TestActivity_LeavesOutHiddenBooks(t *testing.T) {
 				map[string]any{"type": "x", "summary": "item-title", "book": "Zebra Diary"},
 			}}},
 	}}
-	opLogs := opLogRows{
-		{OperationID: "logged", Message: "line-open", Attrs: `{"book_id":"open-1"}`},
-		{OperationID: "logged", Message: "line-title Zebra Diary", Attrs: "{}"},
-		{OperationID: "logged", Message: "line-attrs", Attrs: `{"path":"/lib/zd/zd-one.m4b"}`},
-	}
-	h := NewActivityHandler(log, opLogs, WithActivityHiddenBooks(hiddenNamesOf(hiddenBookStore(t))))
+	h := NewActivityHandler(log, WithActivityHiddenBooks(hiddenNamesOf(hiddenBookStore(t))))
 	r := gin.New()
 	r.GET("/activity", h.ListActivity)
 	r.GET("/activity/sources", h.ListActivitySources)
@@ -94,11 +85,7 @@ func TestActivity_LeavesOutHiddenBooks(t *testing.T) {
 		{http.MethodGet, "/activity/sources", "", []string{`"source":"a","count":3`}, []string{`"source":"b"`}},
 		{http.MethodGet, "/operations/op/activity", "", []string{"row-open", "row-details"}, []string{"row-id", "row-title", "row-file", "row-tag"}},
 		{http.MethodPost, "/operations/activity/merged", `{"ids":["op"]}`, []string{"row-open", "row-details"}, []string{"row-id", "row-title", "row-file", "row-tag"}},
-		{http.MethodGet, "/operations/logged/activity", "", []string{"line-open", "line-attrs"}, []string{"line-title"}},
 	} {
-		if tc.path == "/operations/logged/activity" {
-			log.entries = nil
-		}
 		theirs, owners := do(audience.Clean, tc.method, tc.path, tc.body), do(audience.Everything, tc.method, tc.path, tc.body)
 		for _, s := range tc.shown {
 			require.Contains(t, theirs, s, tc.path)
@@ -116,7 +103,7 @@ func TestActivity_LeavesOutHiddenBooks(t *testing.T) {
 // in its place.
 func TestActivity_HiddenBooksUnreadableFailsClosed(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	h := NewActivityHandler(&fakeActivityLog{entries: []database.ActivityEntry{{Summary: "row-open"}}}, nil,
+	h := NewActivityHandler(&fakeActivityLog{entries: []database.ActivityEntry{{Summary: "row-open"}}},
 		WithActivityHiddenBooks(func(context.Context) (*audiobooks.HiddenNames, error) { return nil, errors.New("down") }))
 	r := gin.New()
 	r.GET("/activity", h.ListActivity)

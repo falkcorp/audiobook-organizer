@@ -119,19 +119,20 @@ func (h *Handler) WithRepairsOpAccess(a *opaccess.Repairs) *Handler {
 }
 
 // WithCoreRecentRuns installs the reader of core's most recent task runs the
-// caller may view (under the tasks flip, F5-18): the recent-operations panels of
-// GET /system/status and the dashboard merge them with the v2 window
-// (sysinfo.MergeRecent). Nil: the v2 window alone.
+// caller may view: what the recent-operations panels of
+// GET /system/status and the dashboard serve. Nil: an empty panel.
 func (h *Handler) WithCoreRecentRuns(f func(ctx context.Context, limit int) []database.Operation) *Handler {
 	h.coreRecent = f
 	return h
 }
 
-// recentWithCore is recent merged with the caller's view of core's runs.
-func (h *Handler) recentWithCore(c *gin.Context, recent []database.Operation) []database.Operation {
+// recentOperations is the recent-operations panel as the caller may read it.
+func (h *Handler) recentOperations(c *gin.Context) []database.Operation {
+	var runs []database.Operation
 	if h.coreRecent != nil {
-		recent = sysinfo.MergeRecent(recent, h.coreRecent(c.Request.Context(), sysinfo.RecentOperationsShown))
+		runs = h.coreRecent(c.Request.Context(), sysinfo.RecentOperationsShown)
 	}
+	recent := sysinfo.RecentOperations(runs)
 	userText := h.repairsAccess.For(c).UserText
 	for i := range recent {
 		recent[i].Message = userText(recent[i].Message)
@@ -490,13 +491,13 @@ func (h *Handler) authenticatedDegraded() ([]string, []PostureToken) {
 func (h *Handler) GetSystemStatus(c *gin.Context) {
 	// The recent-operations panel is judged per caller: a Repairs operation the
 	// caller may not read is left out and no operation's result_data is served.
-	status, err := h.systemSvc.CollectSystemStatus(h.repairsAccess.For(c).MayRead)
+	status, err := h.systemSvc.CollectSystemStatus()
 	if err != nil {
 		httputil.InternalError(c, "failed to get system status", err)
 		return
 	}
 	if status != nil {
-		status.Operations.Recent = h.recentWithCore(c, status.Operations.Recent)
+		status.Operations.Recent = h.recentOperations(c)
 	}
 
 	// BrokenFileCount is now populated by CollectSystemStatus via LibraryStats.BrokenFiles
@@ -625,10 +626,6 @@ func (h *Handler) GetSystemActivityLog(c *gin.Context) {
 	httputil.RespondWithOK(c, gin.H{"items": logs, "count": len(logs)})
 }
 
-// RecentOperationsWindow is how many of the newest operations GET /dashboard
-// reads to find the ones it lists (sysinfo.RecentOperations).
-const RecentOperationsWindow = sysinfo.RecentOperationsWindow
-
 // GetDashboard returns dashboard statistics. The store handles caching
 // internally (PebbleDB: stats:library key with 10-min TTL; SQLite: SQL
 // aggregation directly). Implements GET /dashboard.
@@ -651,7 +648,7 @@ func (h *Handler) GetDashboard(c *gin.Context) {
 	// though no frontend code reads `recent_operations` from this endpoint
 	// (grepped 2026-10-25: the Dashboard page reads /system/status): it is a
 	// public response field, and serving correct data costs one call.
-	recentOps := h.recentWithCore(c, sysinfo.RecentOperations(store, time.Now(), h.repairsAccess.For(c).MayRead))
+	recentOps := h.recentOperations(c)
 
 	// Try to read broken file count from underlying store (PebbleStore)
 	brokenFileCount := 0

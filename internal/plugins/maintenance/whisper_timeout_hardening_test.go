@@ -20,7 +20,7 @@ import (
 
 // Tests for the review round on the whisper hang fix: which file a timeout is
 // charged to, one strike per run, the worker-fault breaker, partial results
-// that settle before a batch-level error, the write gate, and strike clearing.
+// that settle before a batch-level error and strike clearing.
 // Fixtures are synthetic (Gotham comic titles, throwaway temp paths).
 
 var silentAnswer = transcribe.BatchResult{}
@@ -504,54 +504,6 @@ func TestBookPage_ABookMissingFromAnErrorFreeResponseIsDeferred(t *testing.T) {
 	}
 }
 
-// ---- S7: the strike is a book_file write, so it waits for a library scan ----
-
-func TestBookPage_TheStrikeWaitsForTheWriteGate(t *testing.T) {
-	t.Setenv(serverdecode.EnvVar, "")
-	fx := newIntroFx(t)
-	b := fx.book("Hush")
-	id, _ := fx.file(b, "01.m4b", 1, "hu-1", false)
-	var calls atomic.Int32
-	swapPathSeams(t, true, "", answerEvery(&calls, transcribe.BatchResult{Error: decoderTimeoutText}, nil))
-
-	var gateCalls, strikesAtGate atomic.Int32
-	fx.bookPageAs(t, "run-gated", false, func(a *transcribeStatsAccum) {
-		a.gate = func(context.Context) error {
-			gateCalls.Add(1)
-			strikesAtGate.Store(int32(fx.row(b, id).IntroTimeouts))
-			return nil
-		}
-	}, b)
-	if gateCalls.Load() != 1 || strikesAtGate.Load() != 0 {
-		t.Fatalf("the gate must be passed once, BEFORE the strike is written: calls=%d strikes-at-gate=%d", gateCalls.Load(), strikesAtGate.Load())
-	}
-	if r := fx.row(b, id); r.IntroTimeouts != 1 {
-		t.Fatalf("strike not recorded after the gate opened: %+v", r)
-	}
-}
-
-func TestBookPage_AFailedWriteGateDefersTheBookWithoutAStrike(t *testing.T) {
-	t.Setenv(serverdecode.EnvVar, "")
-	fx := newIntroFx(t)
-	b := fx.book("Hush")
-	id, _ := fx.file(b, "01.m4b", 1, "hu-1", false)
-	var calls atomic.Int32
-	swapPathSeams(t, true, "", answerEvery(&calls, transcribe.BatchResult{Error: decoderTimeoutText}, nil))
-
-	_, accum, logs := fx.bookPageAs(t, "run-gated", false, func(a *transcribeStatsAccum) {
-		a.gate = func(context.Context) error { return errors.New("run cancelled") }
-	}, b)
-	if r := fx.row(b, id); r.IntroTimeouts != 0 {
-		t.Fatalf("a strike was written through a failed gate: %+v", r)
-	}
-	if st := accum.snapshot(); st.Deferred != 1 {
-		t.Fatalf("stats: %+v", st)
-	}
-	if !strings.Contains(logs, "write gate closed") {
-		t.Fatalf("log:\n%s", logs)
-	}
-}
-
 // ---- S8: a transcript clears the file's strikes -----------------------------
 
 func TestBookPage_ATranscriptClearsTheFilesStrikes(t *testing.T) {
@@ -582,23 +534,6 @@ func TestBookPage_ARetryFailedTranscriptClearsAPermanentVerdict(t *testing.T) {
 	r := fx.row(b, id)
 	if r.IntroTimeouts != 0 || (r.TranscribeStatus != nil && *r.TranscribeStatus == statusTranscribeTimeout) {
 		t.Fatalf("the verdict must not outlive a transcript of the same bytes: %+v", r)
-	}
-}
-
-func TestBookPage_AFailedWriteGateLeavesTheStrikesInPlace(t *testing.T) {
-	t.Setenv(serverdecode.EnvVar, "")
-	fx := newIntroFx(t)
-	b := fx.book("Year One")
-	id, _ := fx.file(b, "01.m4b", 1, "y1-1", false)
-	fx.strike(b, id, "y1-1", 1)
-	var calls atomic.Int32
-	swapPathSeams(t, true, "", answerEvery(&calls, transcribe.BatchResult{Text: goodIntro}, nil))
-
-	fx.bookPageAs(t, "run-gated", false, func(a *transcribeStatsAccum) {
-		a.gate = func(context.Context) error { return errors.New("run cancelled") }
-	}, b)
-	if r := fx.row(b, id); r.IntroTimeouts != 1 {
-		t.Fatalf("clearing is a book_file write and must go through the gate: %+v", r)
 	}
 }
 

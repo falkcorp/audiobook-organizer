@@ -284,8 +284,7 @@ func (p *Plugin) fsRegroupXMLKind(deps t6g4Deps, sched *tasks.Schedule) tasks.De
 		Priority:       tasks.PriorityLow,
 		ConcurrencyKey: tasks.Key("books.maintenance.fs-regroup-xml"),
 		Timeout:        120 * time.Minute,
-		// HEAD refuses an apply while a library scan is queued or running
-		// (refuseWhileLibraryScanActive); natively a scan that is running holds the run.
+		// A library scan that is running holds the run at dispatch.
 		NotWhile: nativeScanNotWhile(),
 		Schedule: sched,
 		Ready:    []tasks.ReadySignal{t6g4SignalMemDB},
@@ -335,11 +334,7 @@ func (p *Plugin) runFSRegroupXMLCore(ctx context.Context, params fsRegroupParams
 		env.Progress(3, 3, msg)
 		return fsRegroupResult{DryRun: true, Summary: msg}, nil
 	}
-	var queue OpQueueReader
-	if env.Store.HasOperationQueue() {
-		queue = env.Store
-	}
-	res, err := t6g4ApplyFSRepairPlan(ctx, t6g4FSRegroupView{env.Store, env.Writer}, env.Writer, env.Scan, queue, env.Each, plan, params, reporter)
+	res, err := t6g4ApplyFSRepairPlan(ctx, t6g4FSRegroupView{env.Store, env.Writer}, env.Writer, env.Scan, env.Each, plan, params, reporter)
 	msg := res.String()
 	env.Progress(3, 3, msg)
 	return fsRegroupResult{
@@ -1000,28 +995,6 @@ func (r fsRepairResult) String() string {
 		r.Skipped, r.Errors, r.HandOffsRefused, r.StandDownLost)
 }
 
-// refuseWhileLibraryScanActive fails closed unless the queue shows no
-// library.scan queued or running. The stand-down alone does not cover a scan
-// that resumed after a restart, so this point-in-time check comes first (same
-// shape as dedupe_book_file_rows.go). opName prefixes the error so the
-// operator sees which op refused.
-func refuseWhileLibraryScanActive(queue OpQueueReader, opName string) error {
-	if queue == nil {
-		return fmt.Errorf("%s: cannot verify no library.scan is active; refusing to apply", opName)
-	}
-	active, err := queue.ListActiveOperationsV2()
-	if err != nil {
-		return fmt.Errorf("%s: cannot list active operations; refusing to apply: %w", opName, err)
-	}
-	for _, op := range active {
-		if op.DefID == "library.scan" && (op.Status == "running" || op.Status == "queued") {
-			return fmt.Errorf("%s: library.scan is %s (op %s); refusing to apply — a scan rewrites the "+
-				"rows this op changes. If that row is a stale zombie, clear it rather than bypassing this check", opName, op.Status, op.ID)
-		}
-	}
-	return nil
-}
-
 type fsApplier struct {
 	store fsRepairStore
 	// follow carries each retired shell's listening state and sync identity
@@ -1065,7 +1038,7 @@ func (a *fsApplier) journalRow(bookID, changeType, field, oldV, newV string) (*d
 // tasks.RunItems), so the apply exists once for both shells. It never runs a
 // layout move: asking for that category returns fsLayoutApplyRefusal. follow
 // carries each retired shell's listening state; nil keeps every shell.
-func t6g4ApplyFSRepairPlan(ctx context.Context, store fsRepairStore, follow fsShellFollower, scan ScanController, queue OpQueueReader,
+func t6g4ApplyFSRepairPlan(ctx context.Context, store fsRepairStore, follow fsShellFollower, scan ScanController,
 	each func(ctx context.Context, n int, o t6g4EachOpts, fn func(ctx context.Context, i int) error) error,
 	plan *fsRepairPlan, params fsRegroupParams, reporter taskkit.Reporter,
 ) (fsRepairResult, error) {
@@ -1101,9 +1074,6 @@ func t6g4ApplyFSRepairPlan(ctx context.Context, store fsRepairStore, follow fsSh
 		// No gate taken: parking a days-long scan for zero writes costs for nothing.
 		_ = reporter.Log(slog.LevelInfo, "fs-regroup-xml: nothing to apply")
 		return res, nil
-	}
-	if err := refuseWhileLibraryScanActive(queue, "fs-regroup-xml"); err != nil {
-		return res, err
 	}
 	holderID, held, release, err := acquireScanStandDownForApply(ctx, scan, reporter, "fs-regroup-xml apply")
 	if err != nil {

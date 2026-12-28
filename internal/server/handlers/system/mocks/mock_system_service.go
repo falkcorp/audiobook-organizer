@@ -46,8 +46,8 @@ func (_m *MockSystemService) EXPECT() *MockSystemService_Expecter {
 }
 
 // CollectSystemStatus provides a mock function for the type MockSystemService
-func (_mock *MockSystemService) CollectSystemStatus(mayRead sysinfo.OperationReadCheck) (*sysinfo.SystemStatus, error) {
-	ret := _mock.Called(mayRead)
+func (_mock *MockSystemService) CollectSystemStatus() (*sysinfo.SystemStatus, error) {
+	ret := _mock.Called()
 
 	if len(ret) == 0 {
 		panic("no return value specified for CollectSystemStatus")
@@ -55,18 +55,18 @@ func (_mock *MockSystemService) CollectSystemStatus(mayRead sysinfo.OperationRea
 
 	var r0 *sysinfo.SystemStatus
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(sysinfo.OperationReadCheck) (*sysinfo.SystemStatus, error)); ok {
-		return returnFunc(mayRead)
+	if returnFunc, ok := ret.Get(0).(func() (*sysinfo.SystemStatus, error)); ok {
+		return returnFunc()
 	}
-	if returnFunc, ok := ret.Get(0).(func(sysinfo.OperationReadCheck) *sysinfo.SystemStatus); ok {
-		r0 = returnFunc(mayRead)
+	if returnFunc, ok := ret.Get(0).(func() *sysinfo.SystemStatus); ok {
+		r0 = returnFunc()
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).(*sysinfo.SystemStatus)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(sysinfo.OperationReadCheck) error); ok {
-		r1 = returnFunc(mayRead)
+	if returnFunc, ok := ret.Get(1).(func() error); ok {
+		r1 = returnFunc()
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -79,20 +79,13 @@ type MockSystemService_CollectSystemStatus_Call struct {
 }
 
 // CollectSystemStatus is a helper method to define mock.On call
-//   - mayRead sysinfo.OperationReadCheck
-func (_e *MockSystemService_Expecter) CollectSystemStatus(mayRead any) *MockSystemService_CollectSystemStatus_Call {
-	return &MockSystemService_CollectSystemStatus_Call{Call: _e.mock.On("CollectSystemStatus", mayRead)}
+func (_e *MockSystemService_Expecter) CollectSystemStatus() *MockSystemService_CollectSystemStatus_Call {
+	return &MockSystemService_CollectSystemStatus_Call{Call: _e.mock.On("CollectSystemStatus")}
 }
 
-func (_c *MockSystemService_CollectSystemStatus_Call) Run(run func(mayRead sysinfo.OperationReadCheck)) *MockSystemService_CollectSystemStatus_Call {
+func (_c *MockSystemService_CollectSystemStatus_Call) Run(run func()) *MockSystemService_CollectSystemStatus_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 sysinfo.OperationReadCheck
-		if args[0] != nil {
-			arg0 = args[0].(sysinfo.OperationReadCheck)
-		}
-		run(
-			arg0,
-		)
+		run()
 	})
 	return _c
 }
@@ -102,7 +95,7 @@ func (_c *MockSystemService_CollectSystemStatus_Call) Return(systemStatus *sysin
 	return _c
 }
 
-func (_c *MockSystemService_CollectSystemStatus_Call) RunAndReturn(run func(mayRead sysinfo.OperationReadCheck) (*sysinfo.SystemStatus, error)) *MockSystemService_CollectSystemStatus_Call {
+func (_c *MockSystemService_CollectSystemStatus_Call) RunAndReturn(run func() (*sysinfo.SystemStatus, error)) *MockSystemService_CollectSystemStatus_Call {
 	_c.Call.Return(run)
 	return _c
 }

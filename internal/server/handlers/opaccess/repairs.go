@@ -11,7 +11,6 @@ package opaccess
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 
 	"github.com/gin-gonic/gin"
 
@@ -65,7 +64,6 @@ import (
 // book's history from admins too.
 type Repairs struct {
 	fixers FixerLookup
-	ops    OpLookup
 	holds  func(c *gin.Context, p auth.Permission) bool
 	// namesHidden, when set, answers whether text names a book the request's
 	// caller may not see (WithHiddenBooks).
@@ -77,18 +75,12 @@ type FixerLookup interface {
 	Get(id string) (repairs.Fixer, bool)
 }
 
-// OpLookup reads an operation row: (nil, nil) when there is none. It is how
-// MayReadChange scopes a journal row that names no fixer.
-type OpLookup interface {
-	GetOperationV2(id string) (*database.OperationV2Row, error)
-}
-
 // NewRepairs builds the check. holds reports whether the request's
 // caller holds a permission and writes nothing (server.permHolds: every
-// permission is held with auth disabled and on a first run). A nil fixers,
-// ops or holds leaves the check unwired, which fails closed.
-func NewRepairs(fixers FixerLookup, ops OpLookup, holds func(c *gin.Context, p auth.Permission) bool) *Repairs {
-	return &Repairs{fixers: fixers, ops: ops, holds: holds}
+// permission is held with auth disabled and on a first run). A nil fixers
+// or holds leaves the check unwired, which fails closed.
+func NewRepairs(fixers FixerLookup, holds func(c *gin.Context, p auth.Permission) bool) *Repairs {
+	return &Repairs{fixers: fixers, holds: holds}
 }
 
 // IsRepairsOp reports whether defID is one of the Repairs lane's operations.
@@ -122,16 +114,6 @@ func RowFixerID(row *database.OperationV2Row) string {
 	return fixerIDOf(row.Params, row.ResultData)
 }
 
-// RunFixerID is RowFixerID for an operations v3 run record.
-func RunFixerID(rec *database.RunRecord) string {
-	var result *string
-	if len(rec.Result) > 0 {
-		r := string(rec.Result)
-		result = &r
-	}
-	return fixerIDOf(string(rec.Params), result)
-}
-
 // Reader answers, for one request, whether the caller may read the data of
 // an operation row or a change-journal row. It remembers the verdict per
 // fixer, because a journal can hold hundreds of repairs rows and
@@ -140,17 +122,13 @@ type Reader struct {
 	a       *Repairs
 	c       *gin.Context
 	verdict map[string]bool
-	// opVerdict is unstampedOpVerdict per operation id.
-	opVerdict map[string]opScope
 	// userData caches mayReadUserData: nil until asked.
 	userData *bool
-	// lookupErr is the first op-row read that failed (unstampedOpVerdict).
-	lookupErr error
 }
 
 // For binds the check to one request.
 func (a *Repairs) For(c *gin.Context) *Reader {
-	return &Reader{a: a, c: c, verdict: map[string]bool{}, opVerdict: map[string]opScope{}}
+	return &Reader{a: a, c: c, verdict: map[string]bool{}}
 }
 
 // WithHiddenBooks sets the way the check asks "does this text name a book the
@@ -192,14 +170,6 @@ func (r *Reader) ReadableLegacyOps(ops []database.Operation) []database.Operatio
 		}
 	}
 	return out
-}
-
-// MayReadRun is MayRead for an operations v3 run record.
-func (r *Reader) MayReadRun(rec *database.RunRecord) bool {
-	if rec == nil || !IsRepairsOp(rec.DefID) {
-		return true
-	}
-	return r.MayReadFixer(rec.DefID, RunFixerID(rec))
 }
 
 // MayReadEveryRepairsOp reports whether the caller may read every Repairs
@@ -334,65 +304,12 @@ func (r *Reader) MayUndoChange(ch *database.OperationChange) bool {
 		}
 		return true
 	}
-	switch r.unstampedOpVerdict(ch.OperationID) {
-	case opRepairsReadable:
-		return true
-	case opRepairsRefused, opUnreadable:
-		return false
-	}
-	// No op row, or one that is not a Repairs op.
+	// A row that names no fixer.
 	if userData {
 		return r.fixerPermitted("")
 	}
 	return true
 }
-
-// opScope is what a journal row's op row says about a row that names no
-// fixer.
-type opScope int
-
-const (
-	// opNotRepairs: no op row, or one that is not a Repairs op.
-	opNotRepairs opScope = iota
-	// opRepairsReadable: a Repairs op the caller may read (MayRead).
-	opRepairsReadable
-	// opRepairsRefused: a Repairs op the caller may not read.
-	opRepairsRefused
-	// opUnreadable: the op row could not be read (fail closed).
-	opUnreadable
-)
-
-// unstampedOpVerdict reads operation id's row once per request and scopes it.
-func (r *Reader) unstampedOpVerdict(id string) opScope {
-	if id == "" {
-		return opNotRepairs
-	}
-	if v, ok := r.opVerdict[id]; ok {
-		return v
-	}
-	v := opNotRepairs
-	row, err := r.a.ops.GetOperationV2(id)
-	switch {
-	case err != nil:
-		v = opUnreadable
-		if r.lookupErr == nil {
-			r.lookupErr = fmt.Errorf("read operation %s: %w", id, err)
-		}
-	case row != nil && IsRepairsOp(row.DefID):
-		v = opRepairsRefused
-		if r.MayRead(row) {
-			v = opRepairsReadable
-		}
-	}
-	r.opVerdict[id] = v
-	return v
-}
-
-// LookupError is the first op-row read that failed while checking rows with
-// no Source, or nil. Such a row is refused (fail closed); a route that refuses
-// a whole response on one refused row checks this first, so a store failure
-// answers 500 rather than a 403 that blames the caller's permissions.
-func (r *Reader) LookupError() error { return r.lookupErr }
 
 // MayReadUserData is mayReadUserData for a route outside this package that
 // serves free text a user's own data can sit in (the revert report's merge
@@ -462,7 +379,7 @@ func (r *Reader) ReadableChanges(changes []*database.OperationChange) []*databas
 }
 
 func (r *Reader) wired() bool {
-	return r.a != nil && r.a.fixers != nil && r.a.ops != nil && r.a.holds != nil
+	return r.a != nil && r.a.fixers != nil && r.a.holds != nil
 }
 
 // fixerPermitted reports whether the caller holds every permission fixer id

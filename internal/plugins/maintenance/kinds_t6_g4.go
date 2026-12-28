@@ -109,7 +109,7 @@ type t6g4Store interface {
 // t6g4StoreReadsB is the second half of t6g4Store's composition; it exists only
 // to keep every declared interface at or under the width ratchet's 8 entries.
 type t6g4StoreReadsB interface {
-	t6g4OpQueueReads
+	t6g4OpJournalReads
 	t6g4FileIntroReads
 	t6g4RegroupReads
 	t6g4DurationReads
@@ -240,15 +240,11 @@ type t6g4BookFileWrites interface {
 	UpdateBookFile(id string, file *database.BookFile) error
 }
 
-// t6g4OpQueueReads is the active-operation listing the file-row dedup consults
-// before it applies (a library.scan rewrites the rows it deletes).
-// HasOperationQueue is false where HEAD's OperationQueueStore() returned nil.
-// GetOperationChanges is its restore mode's read of an earlier run's journal.
-type t6g4OpQueueReads interface {
+// t6g4OpJournalReads is the file-row dedup's restore mode's read of an earlier
+// run's journal, and the rows it looks for at a path.
+type t6g4OpJournalReads interface {
 	GetOperationChanges(operationID string) ([]*database.OperationChange, error)
 	BookFilesAtPath(path string) ([]database.BookFile, error)
-	HasOperationQueue() bool
-	ListActiveOperationsV2() ([]database.OperationV2Row, error)
 }
 
 // t6g4DedupeRowsWrites are the file-row dedup's writes beyond UpdateBookFile: the

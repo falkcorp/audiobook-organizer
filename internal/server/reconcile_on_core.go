@@ -27,57 +27,31 @@ var reconcileScanKind = func() tasks.Kind {
 const reconcileCoreListTimeout = 5 * time.Second
 
 // reconcileScans is every reconcile scan GET /operations/reconcile/scan/latest
-// and the reconcile.missing-files fixer choose from, newest first. Under the
-// tasks flip the scans are core runs of books.reconcile.scan (the nightly one
-// and the button's), which HEAD's v2 operation store never sees, so they are
-// read from core's run store and merged with the v2 rows the store still holds
-// from before the flip: a library whose last good scan predates the flip keeps
-// showing it until a core scan completes. A failed core read logs and leaves
-// the v2 rows, as a failed v2 read leaves none.
-func (s *Server) reconcileScans(store reconcileOpLister, limit int) []*database.Operation {
-	ops := recentReconcileScans(store, limit)
+// and the reconcile.missing-files fixer choose from, newest first: core's runs
+// of books.reconcile.scan (the nightly one and the button's). A failed read logs
+// and answers none.
+func (s *Server) reconcileScans(limit int) []*database.Operation {
 	if s.taskRows == nil {
-		return ops
+		return nil
 	}
 	rows := s.taskRows()
 	if rows == nil {
-		return ops
+		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), reconcileCoreListTimeout)
 	defer cancel()
-	var core []*database.Operation
+	var out []*database.Operation
 	for rec, err := range rows.List(ctx, tasks.RunQuery{
 		Kinds:     []tasks.Kind{reconcileScanKind},
 		RunFilter: tasks.RunFilter{Limit: limit},
 	}) {
 		if err != nil {
 			coreRunsLog.Warn("reconcile: reading core scan runs failed: %s", logger.SanitizeLogValue(err.Error()))
-			core = nil
-			break
+			return nil
 		}
-		core = append(core, reconcileRunAsOperation(rec, reconcileScanLegacyType))
-	}
-	return mergeReconcileScans(ops, core, limit)
-}
-
-// mergeReconcileScans joins two newest-first lists into one, newest first,
-// dropping a repeated id and keeping at most limit.
-func mergeReconcileScans(a, b []*database.Operation, limit int) []*database.Operation {
-	out := make([]*database.Operation, 0, len(a)+len(b))
-	seen := make(map[string]bool, len(a)+len(b))
-	for _, l := range [][]*database.Operation{a, b} {
-		for _, op := range l {
-			if op == nil || seen[op.ID] {
-				continue
-			}
-			seen[op.ID] = true
-			out = append(out, op)
-		}
+		out = append(out, reconcileRunAsOperation(rec, reconcileScanLegacyType))
 	}
 	sortOperationsNewestFirst(out)
-	if limit > 0 && len(out) > limit {
-		out = out[:limit]
-	}
 	return out
 }
 

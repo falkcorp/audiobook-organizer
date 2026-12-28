@@ -11,7 +11,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/opaccess"
 	"github.com/falkcorp/audiobook-organizer/internal/usermerge"
@@ -26,7 +25,6 @@ import (
 // they have listening state on, positions, bookmarks) went to every viewer.
 func TestOperationResult_UserDataResultsNeedUsersManage(t *testing.T) {
 	f := newRepairsOpAccessFixture(t)
-	store := f.srv.storeForWiring()
 	now := time.Now().UTC()
 	const (
 		listener = "01INVENTEDLISTENER000000A"
@@ -36,11 +34,7 @@ func TestOperationResult_UserDataResultsNeedUsersManage(t *testing.T) {
 	)
 	insert := func(id, def, result string) {
 		t.Helper()
-		res := result
-		require.NoError(t, store.InsertOperationV2(database.OperationV2Row{
-			ID: id, DefID: def, Plugin: "test", Status: "completed", Params: `{}`,
-			ResultData: &res, QueuedAt: now, CompletedAt: &now,
-		}))
+		f.runs.add(endedRun(t, id, def, now, result))
 	}
 	insert(repairID, merge.UserStateRepairOpID,
 		`{"apply":false,"items":[{"kind":"state","user_id":"`+listener+`","from_book_id":"book-invented-year-one","to_book_id":"book-invented-hush","positions":3,"bookmarks":2}]}`)

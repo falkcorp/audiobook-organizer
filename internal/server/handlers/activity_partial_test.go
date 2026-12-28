@@ -45,7 +45,7 @@ func TestListActivity_ReportsPartial(t *testing.T) {
 				Total:   1, Partial: partial,
 			},
 		}
-		h := handlers.NewActivityHandler(svc, nil)
+		h := handlers.NewActivityHandler(svc)
 		w := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(w)
 		c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/activity?source=scanner", nil)
@@ -72,7 +72,7 @@ func TestListActivity_TooDeepOffsetIs400(t *testing.T) {
 		MockActivityService: handlersmocks.NewMockActivityService(t),
 		err:                 fmt.Errorf("query: %w", database.ErrActivityOffsetTooDeep),
 	}
-	h := handlers.NewActivityHandler(svc, nil)
+	h := handlers.NewActivityHandler(svc)
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
 	c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/activity?source=x&offset=200000", nil)

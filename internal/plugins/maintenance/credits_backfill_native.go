@@ -40,8 +40,6 @@ import (
 //     result it returns beside its error (core, F5-18d O5). A judgement is
 //     durable only once the judging run ends with a stored result; HEAD wrote
 //     each marker as it judged.
-//
-// HEAD's shell keeps its v2 ledger (cbOpsLedger) unchanged.
 
 // cbRunStore is what the native credits kind needs of the tasks run store
 // (tasks.RunStore has all three; F5-18 passes the kernel's NativeStores.Runs).
@@ -53,8 +51,7 @@ type cbRunStore interface {
 
 // cbRunListPage is the page size of the run listing: core's clamp
 // (tasks.RunFilter.Limit). The listing pages to the end and is never capped,
-// because a cap would drop the oldest runs, the unsafe direction (as
-// cbOpsLedger.others says of the v2 listing).
+// because a cap would drop the oldest runs, the unsafe direction.
 const cbRunListPage = 1000
 
 // --- O10: the class id lists as the run's own rows ---
@@ -271,7 +268,7 @@ func (l *nativeCBLedger) judgedSources() map[string]string {
 }
 
 // nativeCBFingerprint is the state of a run's record a judgement of its
-// leftovers is good for (cbSourceFingerprint's native twin). Every claim of a
+// leftovers is good for (seedLeftovers). Every claim of a
 // new attempt bumps Attempt and FenceEpoch, an abandon bumps FenceEpoch, an
 // operator's resume re-queues the run and so changes State and then Attempt,
 // progress moves Done, and the end stamps Finished: a run that runs again after

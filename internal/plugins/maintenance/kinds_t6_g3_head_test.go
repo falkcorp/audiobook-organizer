@@ -134,34 +134,6 @@ func (w headT6g3Writer) CreateOperationChange(change *database.OperationChange) 
 
 func (w headT6g3Writer) InvalidateAuthorsCache() { w.p.deps.InvalidateAuthorsCache() }
 
-// ReplaceOpRowsPrefix writes through the ops store's row store, as the judged
-// markers always did.
-func (w headT6g3Writer) ReplaceOpRowsPrefix(opID, rowPrefix string, n int, at func(i int) (database.OpRow, error)) error {
-	rows, ok := database.AsCapability[database.OpRowStore](w.store)
-	if !ok {
-		return fmt.Errorf("%w: no operation row store", errT6g3NoCapability)
-	}
-	return rows.ReplaceOpRowsPrefix(opID, rowPrefix, n, at)
-}
-
-// SaveClassLists and ClearClassLists write through the operation queue's row
-// store, as the result's class lists always did.
-func (w headT6g3Writer) SaveClassLists(opID string, lists map[string][]string) (*database.ClassListSummary, error) {
-	rows, ok := database.AsCapability[database.OpRowStore](w.p.deps.OperationQueueStore())
-	if !ok {
-		return nil, fmt.Errorf("%w: the operation store %T cannot keep the class id lists (database.OpRowStore)", errT6g3NoCapability, w.p.deps.OperationQueueStore())
-	}
-	return database.SaveClassLists(rows, opID, lists)
-}
-
-func (w headT6g3Writer) ClearClassLists(opID string) error {
-	rows, ok := database.AsCapability[database.OpRowStore](w.p.deps.OperationQueueStore())
-	if !ok {
-		return fmt.Errorf("%w: no operation row store", errT6g3NoCapability)
-	}
-	return database.ClearClassLists(rows, opID)
-}
-
 // errT6g3NoStore is HEAD's "database not initialized".
 var errT6g3NoStore = errors.New("database not initialized")
 
@@ -191,29 +163,12 @@ func (s headT6g3Store) ActivityLogRetentionDebugDays() int {
 	return s.p.deps.ActivityLogRetentionDebugDays()
 }
 
-// ListActiveOperationsV2 reads HEAD's operation queue. HEAD may have none
-// (OperationQueueStore() is nil), which the cover op's scan check treats as
-// "cannot verify": errT6g3NoCapability says so.
-func (s headT6g3Store) ListActiveOperationsV2() ([]database.OperationV2Row, error) {
-	queue := s.p.deps.OperationQueueStore()
-	if queue == nil {
-		return nil, fmt.Errorf("%w: no operation queue", errT6g3NoCapability)
-	}
-	return queue.ListActiveOperationsV2()
-}
-
 // Can answers from HEAD's stores: the optional reads resolve through
 // database.AsCapability, as the credits backfill always resolved them.
 func (s headT6g3Store) Can(c t6g3Capability) bool {
 	switch c {
 	case t6g3CapNameIndex:
 		_, ok := database.AsCapability[narratorByNameReader](s.OpsStore)
-		return ok
-	case t6g3CapOpsLister:
-		_, ok := database.AsCapability[database.OperationsV2SinceLister](s.OpsStore)
-		return ok
-	case t6g3CapOpRows:
-		_, ok := database.AsCapability[database.OpRowStore](s.OpsStore)
 		return ok
 	}
 	return false
@@ -239,30 +194,6 @@ func (s headT6g3Store) GetNarratorByName(name string) (*database.Narrator, error
 		return nil, err
 	}
 	return r.GetNarratorByName(name)
-}
-
-func (s headT6g3Store) ListOperationsV2Since(since time.Time, limit int) ([]database.OperationV2Row, error) {
-	r, err := headCap[database.OperationsV2SinceLister](s, "operation lister (OperationsV2SinceLister)")
-	if err != nil {
-		return nil, err
-	}
-	return r.ListOperationsV2Since(since, limit)
-}
-
-func (s headT6g3Store) GetOpRows(opID string, rowIDs []string) ([][]byte, error) {
-	r, err := headCap[database.OpRowStore](s, "operation row store")
-	if err != nil {
-		return nil, err
-	}
-	return r.GetOpRows(opID, rowIDs)
-}
-
-func (s headT6g3Store) ScanOpRowIndex(opID string, fn func(rowID string, index []byte) error) error {
-	r, err := headCap[database.OpRowStore](s, "operation row store")
-	if err != nil {
-		return err
-	}
-	return r.ScanOpRowIndex(opID, fn)
 }
 
 func (s headT6g3Store) GetAllNarratorRefs() (database.NarratorRefs, error) {

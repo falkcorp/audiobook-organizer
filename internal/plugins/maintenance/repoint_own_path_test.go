@@ -137,7 +137,7 @@ func TestRepointOwnPath_ITunes(t *testing.T) {
 	row := &store.rows["b1"][0]
 	row.FilePath, row.ITunesPath, row.ITunesPersistentID = filepath.Join(itunes, "gone.m4b"), "file://localhost/gone.m4b", "PID1"
 	run := func(roots ...string) rfBookResult {
-		return rfOnly(t, rfRunEnv(t, rfEnv{store: store, rootDir: root, itunesRoots: roots, queue: fsQueue{}}, false))
+		return rfOnly(t, rfRunEnv(t, rfEnv{store: store, rootDir: root, itunesRoots: roots}, false))
 	}
 
 	require.Equal(t, "itunes-path", run(itunes, root).Reason)

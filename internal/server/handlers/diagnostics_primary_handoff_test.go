@@ -19,15 +19,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary/vptest"
 )
 
-// diagOpStore is a real PebbleStore that serves one canned diagnostics
-// operation.
-type diagOpStore struct {
-	*database.PebbleStore
-	op *database.OperationV2Row
-}
-
-func (s diagOpStore) GetOperationV2(string) (*database.OperationV2Row, error) { return s.op, nil }
-
 // A delete_orphan suggestion that marks a group's primary deleted hands the
 // flag on to the group's library copy.
 func TestDiagnosticsHandler_ApplySuggestions_DeleteOrphanHandsPrimaryOn(t *testing.T) {
@@ -38,8 +29,8 @@ func TestDiagnosticsHandler_ApplySuggestions_DeleteOrphanHandsPrimaryOn(t *testi
 	inc := f.Book(t, vptest.Spec{ID: "inc", Group: "g", Primary: "true"})
 	next := f.Book(t, vptest.Spec{ID: "next", Group: "g", Primary: "false"})
 
-	store := diagOpStore{PebbleStore: f.S, op: diagSuggestionOp(`{"id":"s1","action":"delete_orphan","book_ids":["` + inc + `"]}`)}
-	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, taskstart.Starter{})
+	h := handlers.NewDiagnosticsHandler(f.S, nil, nil, nil, taskstart.Starter{}).
+		WithCoreRuns(oneRun(diagSuggestionOp(`{"id":"s1","action":"delete_orphan","book_ids":["` + inc + `"]}`)))
 	c, w := newDiagCtx(http.MethodPost, "/diagnostics/apply-suggestions",
 		`{"operation_id":"op-1","approved_suggestion_ids":["s1"]}`, nil)
 	h.ApplySuggestions(c)
@@ -62,8 +53,8 @@ func TestDiagnosticsHandler_ApplySuggestions_MergeVersionsSiblingMoveIsUndoable(
 	l := f.Book(t, vptest.Spec{ID: "l", Group: "G", Primary: "true"})
 	ls := f.Book(t, vptest.Spec{ID: "ls", Group: "G", Primary: "false"})
 
-	store := diagOpStore{PebbleStore: f.S, op: diagSuggestionOp(`{"id":"s1","action":"merge_versions","book_ids":["` + l + `","` + k + `"],"primary_id":"` + k + `"}`)}
-	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, taskstart.Starter{})
+	h := handlers.NewDiagnosticsHandler(f.S, nil, nil, nil, taskstart.Starter{}).
+		WithCoreRuns(oneRun(diagSuggestionOp(`{"id":"s1","action":"merge_versions","book_ids":["` + l + `","` + k + `"],"primary_id":"` + k + `"}`)))
 	c, w := newDiagCtx(http.MethodPost, "/diagnostics/apply-suggestions",
 		`{"operation_id":"op-1","approved_suggestion_ids":["s1"]}`, nil)
 	h.ApplySuggestions(c)
@@ -101,8 +92,8 @@ func TestDiagnosticsHandler_ApplySuggestions_DeleteOrphanStampsTheTrashTime(t *t
 	require.NoError(t, err)
 
 	before := time.Now()
-	store := diagOpStore{PebbleStore: f.S, op: diagSuggestionOp(`{"id":"s1","action":"delete_orphan","book_ids":["` + id + `"]}`)}
-	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, taskstart.Starter{})
+	h := handlers.NewDiagnosticsHandler(f.S, nil, nil, nil, taskstart.Starter{}).
+		WithCoreRuns(oneRun(diagSuggestionOp(`{"id":"s1","action":"delete_orphan","book_ids":["` + id + `"]}`)))
 	c, w := newDiagCtx(http.MethodPost, "/diagnostics/apply-suggestions",
 		`{"operation_id":"op-1","approved_suggestion_ids":["s1"]}`, nil)
 	h.ApplySuggestions(c)

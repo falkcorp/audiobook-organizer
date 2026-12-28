@@ -21,7 +21,6 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
 
@@ -124,11 +123,11 @@ func TestDiagnosticsHandler_SubmitAI_EnqueueFailureIs500(t *testing.T) {
 
 func TestDiagnosticsHandler_GetAIResults_NotFound(t *testing.T) {
 	store := databasemocks.NewMockStore(t)
-	// A row that does not exist is a 404; a store failure is a 500
+	// A run that does not exist is a 404; a store failure is a 500
 	// (TestAIRoutes_AStoreFailureIsA500AndAMissingRowA404).
-	store.EXPECT().GetOperationV2("missing").Return(nil, nil)
 
-	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, taskstart.Starter{})
+	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, taskstart.Starter{}).
+		WithCoreRuns(oneRun(nil))
 	c, w := newDiagCtx(http.MethodGet, "/diagnostics/ai-results/missing", "",
 		gin.Params{{Key: "operationId", Value: "missing"}})
 	h.GetAIResults(c)
@@ -136,17 +135,15 @@ func TestDiagnosticsHandler_GetAIResults_NotFound(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, w.Code)
 }
 
-// TestDiagnosticsHandler_GetAIResults_ReadsTheV2Row is the guard that fails if
-// the lookup is pointed back at the legacy keyspace: the run writes its result
-// to its own v2 row, so a GetOperationByID reader would find nothing.
-func TestDiagnosticsHandler_GetAIResults_ReadsTheV2Row(t *testing.T) {
+// TestDiagnosticsHandler_GetAIResults_ReadsTheCoreRun is the guard that fails if
+// the lookup is pointed back at the legacy keyspace: the run's result is on its
+// core run, so a GetOperationByID reader would find nothing.
+func TestDiagnosticsHandler_GetAIResults_ReadsTheCoreRun(t *testing.T) {
 	store := databasemocks.NewMockStore(t)
 	rd := `{"suggestions":[{"id":"s1","action":"merge_versions"}],"raw_responses":[{"custom_id":"c1"}]}`
-	store.EXPECT().GetOperationV2("op-1").
-		Return(&database.OperationV2Row{ID: "op-1", DefID: handlers.DiagnosticsAIDefID, Status: "completed", ResultData: new(rd)}, nil)
-	store.AssertNotCalled(t, "GetOperationByID", mock.Anything)
 
-	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, taskstart.Starter{})
+	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, taskstart.Starter{}).
+		WithCoreRuns(oneRun(&database.OperationV2Row{ID: "op-1", DefID: handlers.DiagnosticsAIDefID, Status: "completed", ResultData: new(rd)}))
 	c, w := newDiagCtx(http.MethodGet, "/diagnostics/ai-results/op-1", "",
 		gin.Params{{Key: "operationId", Value: "op-1"}})
 	h.GetAIResults(c)
@@ -157,16 +154,15 @@ func TestDiagnosticsHandler_GetAIResults_ReadsTheV2Row(t *testing.T) {
 }
 
 // TestDiagnosticsHandler_GetAIResults_NotCompleted_200 reports a run still in
-// flight, carrying the v2 row's progress message so the client has something to
-// show. ProgressMessage is the v2 field; the legacy row called it Message.
+// flight, carrying the run's progress message so the client has something to
+// show.
 func TestDiagnosticsHandler_GetAIResults_NotCompleted_200(t *testing.T) {
 	store := databasemocks.NewMockStore(t)
-	store.EXPECT().GetOperationV2("op-1").
-		Return(&database.OperationV2Row{
-			ID: "op-1", DefID: handlers.DiagnosticsAIDefID, Status: "running", ProgressMessage: "Batch b-9: in_progress (poll 3/288)",
-		}, nil)
 
-	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, taskstart.Starter{})
+	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, taskstart.Starter{}).
+		WithCoreRuns(oneRun(&database.OperationV2Row{
+			ID: "op-1", DefID: handlers.DiagnosticsAIDefID, Status: "running", ProgressMessage: "Batch b-9: in_progress (poll 3/288)",
+		}))
 	c, w := newDiagCtx(http.MethodGet, "/diagnostics/ai-results/op-1", "",
 		gin.Params{{Key: "operationId", Value: "op-1"}})
 	h.GetAIResults(c)
@@ -184,10 +180,9 @@ func TestDiagnosticsHandler_GetAIResults_NotCompleted_200(t *testing.T) {
 // suggestion list rather than failing.
 func TestDiagnosticsHandler_GetAIResults_CompletedWithNoResult_IsEmptyNot500(t *testing.T) {
 	store := databasemocks.NewMockStore(t)
-	store.EXPECT().GetOperationV2("op-1").
-		Return(&database.OperationV2Row{ID: "op-1", DefID: handlers.DiagnosticsAIDefID, Status: "completed"}, nil)
 
-	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, taskstart.Starter{})
+	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, taskstart.Starter{}).
+		WithCoreRuns(oneRun(&database.OperationV2Row{ID: "op-1", DefID: handlers.DiagnosticsAIDefID, Status: "completed"}))
 	c, w := newDiagCtx(http.MethodGet, "/diagnostics/ai-results/op-1", "",
 		gin.Params{{Key: "operationId", Value: "op-1"}})
 	h.GetAIResults(c)
@@ -210,9 +205,9 @@ func TestDiagnosticsHandler_ApplySuggestions_MissingFields_400(t *testing.T) {
 
 func TestDiagnosticsHandler_ApplySuggestions_OperationNotFound(t *testing.T) {
 	store := databasemocks.NewMockStore(t)
-	store.EXPECT().GetOperationV2("op-x").Return(nil, nil)
 
-	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, taskstart.Starter{})
+	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, taskstart.Starter{}).
+		WithCoreRuns(oneRun(nil))
 	c, w := newDiagCtx(http.MethodPost, "/diagnostics/apply-suggestions",
 		`{"operation_id":"op-x","approved_suggestion_ids":["s1"]}`, nil)
 	h.ApplySuggestions(c)
@@ -225,11 +220,10 @@ func TestDiagnosticsHandler_ApplySuggestions_MergeVersions(t *testing.T) {
 	mergeSvc := handlersmocks.NewMockMergeService(t)
 
 	rd := `{"suggestions":[{"id":"s1","action":"merge_versions","book_ids":["b1","b2"],"primary_id":"b1"}]}`
-	store.EXPECT().GetOperationV2("op-1").
-		Return(&database.OperationV2Row{ID: "op-1", DefID: handlers.DiagnosticsAIDefID, Status: "completed", ResultData: new(rd)}, nil)
 	mergeSvc.EXPECT().MergeBooks([]string{"b1", "b2"}, "b1").Return(nil, nil)
 
-	h := handlers.NewDiagnosticsHandler(store, mergeSvc, nil, nil, taskstart.Starter{})
+	h := handlers.NewDiagnosticsHandler(store, mergeSvc, nil, nil, taskstart.Starter{}).
+		WithCoreRuns(oneRun(&database.OperationV2Row{ID: "op-1", DefID: handlers.DiagnosticsAIDefID, Status: "completed", ResultData: new(rd)}))
 	c, w := newDiagCtx(http.MethodPost, "/diagnostics/apply-suggestions",
 		`{"operation_id":"op-1","approved_suggestion_ids":["s1"]}`, nil)
 	h.ApplySuggestions(c)
@@ -248,12 +242,11 @@ func TestDiagnosticsHandler_ApplySuggestions_MergeVersionsReportsSiblingOperatio
 	mergeSvc := handlersmocks.NewMockMergeService(t)
 
 	rd := `{"suggestions":[{"id":"s1","action":"merge_versions","book_ids":["b1","b2"],"primary_id":"b1"}]}`
-	store.EXPECT().GetOperationV2("op-1").
-		Return(&database.OperationV2Row{ID: "op-1", DefID: handlers.DiagnosticsAIDefID, Status: "completed", ResultData: new(rd)}, nil)
 	mergeSvc.EXPECT().MergeBooks([]string{"b1", "b2"}, "b1").
 		Return(&merge.Result{PrimaryID: "b1", SiblingJournalID: "S1", SiblingOperationID: "op-sib"}, nil)
 
-	h := handlers.NewDiagnosticsHandler(store, mergeSvc, nil, nil, taskstart.Starter{})
+	h := handlers.NewDiagnosticsHandler(store, mergeSvc, nil, nil, taskstart.Starter{}).
+		WithCoreRuns(oneRun(&database.OperationV2Row{ID: "op-1", DefID: handlers.DiagnosticsAIDefID, Status: "completed", ResultData: new(rd)}))
 	c, w := newDiagCtx(http.MethodPost, "/diagnostics/apply-suggestions",
 		`{"operation_id":"op-1","approved_suggestion_ids":["s1"]}`, nil)
 	h.ApplySuggestions(c)

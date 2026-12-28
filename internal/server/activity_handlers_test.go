@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -41,7 +40,7 @@ func setupActivityTestRouter(t *testing.T) (*gin.Engine, func()) {
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
 
-	h := handlers.NewActivityHandler(svc, nil)
+	h := handlers.NewActivityHandler(svc)
 	router.GET("/api/v1/activity", h.ListActivity)
 
 	cleanup := func() {
@@ -85,7 +84,7 @@ func TestListActivity_WithFilters(t *testing.T) {
 	svc := activity.NewService(store)
 	gin.SetMode(gin.TestMode)
 	filterRouter := gin.New()
-	h := handlers.NewActivityHandler(svc, nil)
+	h := handlers.NewActivityHandler(svc)
 	filterRouter.GET("/api/v1/activity", h.ListActivity)
 
 	now := time.Now().UTC()
@@ -139,7 +138,7 @@ func TestListActivity_SearchParam(t *testing.T) {
 	svc := activity.NewService(store)
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	h := handlers.NewActivityHandler(svc, nil)
+	h := handlers.NewActivityHandler(svc)
 	r.GET("/api/v1/activity", h.ListActivity)
 
 	now := time.Now().UTC()
@@ -187,7 +186,7 @@ func TestListActivitySources(t *testing.T) {
 	svc := activity.NewService(store)
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	h := handlers.NewActivityHandler(svc, nil)
+	h := handlers.NewActivityHandler(svc)
 	r.GET("/api/v1/activity/sources", h.ListActivitySources)
 
 	now := time.Now().UTC()
@@ -235,70 +234,12 @@ func TestListActivitySources(t *testing.T) {
 // operationActivityEntry mirrors the handler-package type for JSON unmarshaling in tests.
 type operationActivityEntry = handlers.OperationActivityEntry
 
-// TestListOperationActivity_FallbackToOpLogs verifies that when the activity
-// store has no rows for an operation, the handler falls back to op_logs_v2 and
-// returns those entries with the correct shape and tags.
-func TestListOperationActivity_FallbackToOpLogs(t *testing.T) {
-	dir := t.TempDir()
-
-	// Main store: PebbleStore implements OpsV2Store (has op_logs_v2 in Pebble).
-	sqlStore, err := database.NewPebbleStoreInMemory(filepath.Join(dir, "main.pebble"))
-	require.NoError(t, err)
-	defer sqlStore.Close()
-
-	// Activity service backed by a fresh empty store — no entries for the op.
-	actStore := newTestPebbleActivityStore(t)
-	actSvc := activity.NewService(actStore)
-
-	opID := "test-fallback-op-001"
-	now := time.Now().UTC().Truncate(time.Second)
-	require.NoError(t, sqlStore.AppendOpLogsV2([]database.OpLogV2Row{
-		{OperationID: opID, Level: "info", Message: "started processing", CreatedAt: now},
-		{OperationID: opID, Level: "debug", Message: "processing item 1", CreatedAt: now.Add(time.Second)},
-	}))
-
-	gin.SetMode(gin.TestMode)
-	h := handlers.NewActivityHandler(actSvc, sqlStore)
-	r := gin.New()
-	r.GET("/api/v1/operations/:id/activity", h.ListOperationActivity)
-
-	w := httptest.NewRecorder()
-	req, _ := http.NewRequest(http.MethodGet, "/api/v1/operations/"+opID+"/activity", nil)
-	r.ServeHTTP(w, req)
-
-	assert.Equal(t, http.StatusOK, w.Code)
-
-	var resp struct {
-		Data struct {
-			OperationID string                   `json:"operation_id"`
-			Entries     []operationActivityEntry `json:"entries"`
-			Total       int                      `json:"total"`
-		} `json:"data"`
-	}
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-
-	assert.Equal(t, opID, resp.Data.OperationID)
-	require.Len(t, resp.Data.Entries, 2)
-	assert.Equal(t, "started processing", resp.Data.Entries[0].Message)
-	assert.Equal(t, "info", resp.Data.Entries[0].Level)
-
-	// Tags should include an op: tag for the operation ID.
-	hasOpTag := false
-	for _, tag := range resp.Data.Entries[0].Tags {
-		if strings.HasPrefix(tag, "op:") {
-			hasOpTag = true
-		}
-	}
-	assert.True(t, hasOpTag, "expected op: tag in fallback entry tags")
-	assert.Equal(t, 2, resp.Data.Total)
-}
-
 func TestListOperationActivity_WithRecordedEntries(t *testing.T) {
 	store := newTestPebbleActivityStore(t)
 
 	svc := activity.NewService(store)
 	gin.SetMode(gin.TestMode)
-	h := handlers.NewActivityHandler(svc, nil)
+	h := handlers.NewActivityHandler(svc)
 	r := gin.New()
 	r.GET("/api/v1/operations/:id/activity", h.ListOperationActivity)
 
@@ -379,23 +320,16 @@ func TestListOperationActivity_WithRecordedEntries(t *testing.T) {
 	assert.True(t, hasOpTag)
 }
 
-// mergedActivityFixture builds a handler whose activity log holds entries for
-// opA only and whose op-log v2 store holds rows for opB only, so a merged read
-// has to take the activity path for one member and the fallback for the other.
-// Timestamps interleave on purpose: A0 < B1 < A2.
+// mergedActivityFixture builds a handler whose activity log holds entries of two
+// operations. Timestamps interleave on purpose: A0 < B1 < A2.
 func mergedActivityFixture(t *testing.T) (*gin.Engine, string, string, time.Time) {
 	t.Helper()
-	dir := t.TempDir()
-	mainStore, err := database.NewPebbleStoreInMemory(filepath.Join(dir, "main.pebble"))
-	require.NoError(t, err)
-	t.Cleanup(func() { mainStore.Close() })
-
 	actStore := newTestPebbleActivityStore(t)
 	actSvc := activity.NewService(actStore)
 
 	opA, opB := "merged-op-a", "merged-op-b"
 	base := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
-	_, err = actStore.Record(database.ActivityEntry{
+	_, err := actStore.Record(database.ActivityEntry{
 		Timestamp: base, Tier: "change", Type: "ai-parse", Level: "info",
 		Source: "scanner", OperationID: opA, Summary: "A first",
 	})
@@ -405,12 +339,14 @@ func mergedActivityFixture(t *testing.T) (*gin.Engine, string, string, time.Time
 		Source: "scanner", OperationID: opA, Summary: "A last",
 	})
 	require.NoError(t, err)
-	require.NoError(t, mainStore.AppendOpLogsV2([]database.OpLogV2Row{
-		{OperationID: opB, Level: "info", Message: "B only", CreatedAt: base.Add(time.Second)},
-	}))
+	_, err = actStore.Record(database.ActivityEntry{
+		Timestamp: base.Add(time.Second), Tier: "change", Type: "ai-parse", Level: "info",
+		Source: "scanner", OperationID: opB, Summary: "B only",
+	})
+	require.NoError(t, err)
 
 	gin.SetMode(gin.TestMode)
-	h := handlers.NewActivityHandler(actSvc, mainStore)
+	h := handlers.NewActivityHandler(actSvc)
 	r := gin.New()
 	r.POST("/api/v1/operations/activity/merged", h.ListMergedOperationActivity)
 	return r, opA, opB, base
@@ -439,8 +375,7 @@ func postMergedActivity(t *testing.T, r *gin.Engine, body string) (*httptest.Res
 }
 
 // TestListMergedOperationActivity_ChronologicalAcrossMembers proves the merged
-// feed is one timeline: entries from the activity log and from the op-log
-// fallback interleave by timestamp, each still labelled with its own op id.
+// feed is one timeline: the members' entries interleave by timestamp, each still labelled with its own op id.
 func TestListMergedOperationActivity_ChronologicalAcrossMembers(t *testing.T) {
 	r, opA, opB, _ := mergedActivityFixture(t)
 

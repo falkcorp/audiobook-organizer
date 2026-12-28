@@ -167,7 +167,6 @@ packages:
       CacheMetadataStore:
       ReadingStore:
       ActivityService:
-      ActivityOpsStore:
       UserStore:
       SplitBookCandidateStore:
       MetadataCacheBookStore:

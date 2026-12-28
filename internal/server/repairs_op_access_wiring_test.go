@@ -6,7 +6,7 @@
 // readable only by a caller who holds the op's fixer's permissions, however it
 // is reached (result, change journal, undo report, and a book's change journal
 // and changelog). A
-// fixer's journal rows stay scoped after the op row is discarded. Journal rows
+// fixer's journal rows stay scoped after its run is gone. Journal rows
 // that carry other users' own data (listening state, playlists) are readable
 // only by a caller who may manage users, whoever may run the fixer. Other
 // operations are unchanged for a viewer.
@@ -25,17 +25,18 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/store/storetest"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 const (
 	opScopedPlan    = "op-repairs-plan-scoped"     // fixer needing settings.manage
 	opDefaultApply  = "op-repairs-apply-default"   // fixer needing library.edit_metadata
-	opNoFixerApply  = "op-repairs-apply-nofixer"   // a repairs op that states no fixer
 	opUnknownFixer  = "op-repairs-apply-unknown"   // a fixer this build does not register
 	opPlainScan     = "op-plain-scan"              // not a repairs op
-	opDiscarded     = "op-repairs-apply-discarded" // a repairs apply whose op row was discarded
+	opDiscarded     = "op-repairs-apply-discarded" // a repairs apply whose run is gone
 	opV3Plain       = "op-v3-plain-history"        // a v3 op whose journal rows carry its def id as Source
 	opDiscardedOld  = "op-repairs-apply-prestamp"  // a discarded repairs apply journaled before Source stamping
 	opDiscardedGone = "op-repairs-apply-removed"   // a discarded repairs apply of a fixer this build removed
@@ -47,8 +48,8 @@ const (
 	// caller does not see one cannot pass because a different row is missing.
 	listenerUnstampedFollow = "invented-listener-unstamped-follow"   // user_state_follow, Source ""
 	listenerRemovedFixer    = "invented-listener-removed-fixer"      // user_state_follow, Source a removed fixer
-	listenerDiscardedOld    = "invented-listener-prestamp-discard"   // user_state_follow, Source "", op row gone
-	listenerDiscardedGone   = "invented-listener-removed-discard"    // user_state_follow, Source a removed fixer, op row gone
+	listenerDiscardedOld    = "invented-listener-prestamp-discard"   // user_state_follow, Source "", run gone
+	listenerDiscardedGone   = "invented-listener-removed-discard"    // user_state_follow, Source a removed fixer, run gone
 	playlistOfAnotherUser   = "invented-playlist-of-another-user"    // user_content_follow, playlist kind
 	fixerFileMove           = "/invented/library/moved-by-fixer.m4b" // book_file_move stamped by the default fixer
 	scopedUnstampedTitle    = "Invented Scoped Prestamp Title"       // metadata_update, Source "", scoped repairs op
@@ -58,20 +59,23 @@ const (
 // line and (for the repairs ones) a body naming secondaryUserID, and returns
 // the server with a session for each role.
 type repairsOpAccessFixture struct {
-	srv                        *Server
-	viewer, editor, admin      string
-	defaultFixerID             string
-	scopedPlan, defaultApply   string
-	noFixerApply, unknownFixer string
-	plainScan                  string
-	discarded                  string
-	bookID                     string
-	allRepairsOps              []string
+	srv                      *Server
+	viewer, editor, admin    string
+	defaultFixerID           string
+	scopedPlan, defaultApply string
+	unknownFixer             string
+	plainScan                string
+	discarded                string
+	bookID                   string
+	allRepairsOps            []string
+	runs                     *accessRuns
 }
 
 func newRepairsOpAccessFixture(t *testing.T, opts ...ServerOption) *repairsOpAccessFixture {
 	t.Helper()
-	srv, editor, admin := repairsPermServerWith(t, true, true, opts...)
+	runs := &accessRuns{}
+	srv, editor, admin := repairsPermServerWith(t, true, true, append(runs.options(), opts...)...)
+	runs.srv = srv
 	store, ok := srv.storeForWiring().(*database.PebbleStore)
 	require.True(t, ok, "the test server runs on a PebbleStore")
 	vu, err := store.CreateUser("viewer", "viewer@x.test", "bcrypt", "hash", []string{auth.SeedRoleViewer}, "active")
@@ -97,21 +101,12 @@ func newRepairsOpAccessFixture(t *testing.T, opts ...ServerOption) *repairsOpAcc
 	body := func(fixer string) string {
 		return `{"fixer_id":"` + fixer + `","results":[{"row_id":"r1","owner_user_id":"` + secondaryUserID + `"}]}`
 	}
-	insert := func(id, def, params, result string) {
-		res := result
-		require.NoError(t, store.InsertOperationV2(database.OperationV2Row{
-			ID: id, DefID: def, Plugin: "test", Status: "completed", Params: params,
-			ResultData: &res, QueuedAt: now, CompletedAt: &now,
-		}))
-		require.NoError(t, store.AppendOpLogsV2([]database.OpLogV2Row{{
-			OperationID: id, Level: "info", Message: "row ran for " + secondaryUserID, CreatedAt: now,
-		}}))
-	}
-	insert(opScopedPlan, repairs.PlanOpID, `{"fixer_id":"`+scopedFixerID+`"}`, body(scopedFixerID))
-	insert(opDefaultApply, repairs.ApplyOpID, `{"fixer_id":"`+defaultFixer+`"}`, body(defaultFixer))
-	insert(opNoFixerApply, repairs.ApplyOpID, `{}`, `{"results":[{"owner_user_id":"`+secondaryUserID+`"}]}`)
-	insert(opUnknownFixer, repairs.ApplyOpID, `{"fixer_id":"fixer.removed-since"}`, body("fixer.removed-since"))
-	insert(opPlainScan, "library.scan", `{}`, `{"scanned":3}`)
+	runs.add(
+		repairsRun(opScopedPlan, scopedFixerID, now, body(scopedFixerID)),
+		repairsRun(opDefaultApply, defaultFixer, now, body(defaultFixer)),
+		repairsRun(opUnknownFixer, "fixer.removed-since", now, body("fixer.removed-since")),
+		endedRun(t, opPlainScan, "library.scan", now, `{"scanned":3}`),
+	)
 
 	// The change journal on one book. A user-state row is what the Audible
 	// read-status fixer writes (repairs.Writer.SetUserState): one user's state
@@ -131,21 +126,15 @@ func newRepairsOpAccessFixture(t *testing.T, opts ...ServerOption) *repairsOpAcc
 	journal("chg-plain-title", opPlainScan, "metadata_update", "title", "Invented Old Title", "Invented New Title", "")
 	journal("chg-v3-narrator", opV3Plain, "metadata_update", "narrator", "", "Invented Narrator", "library.scan")
 
-	// A completed repairs apply that was discarded (registry.Discard runs
-	// DeleteOperationV2): the op row goes, its journal stays.
-	insert(opDiscarded, repairs.ApplyOpID, `{"fixer_id":"`+defaultFixer+`"}`, body(defaultFixer))
+	// A completed repairs apply whose run is gone; its journal stays.
 	journal("chg-discarded-user-state", opDiscarded, undo.ChangeTypeUserBookStateSet, undo.UserStateField(secondaryUserID),
 		state("in_progress"), state("finished"), defaultFixer)
-	_, deleted, err := store.DeleteOperationV2(opDiscarded, []string{"completed"})
-	require.NoError(t, err)
-	require.True(t, deleted)
 
 	// Rows journaled before Source stamping (2026-10-03), as the fragment
 	// consolidation apply of 2026-10-01 left thousands of: user_state_follow
 	// with no Source under the default fixer's apply, a follow under the
 	// removed fixer's op naming it, a playlist carry, a file move the default
-	// fixer stamped, and an unstamped metadata row of the scoped fixer's op,
-	// which only its op row scopes.
+	// fixer stamped, and an unstamped metadata row of the scoped fixer's op.
 	follow := func(listener string) string {
 		return `{"sync_redirected":false,"progress":[{"user_id":"` + listener + `","absorbed_state":{"user_id":"` + listener + `","status":"finished"}}]}`
 	}
@@ -162,34 +151,20 @@ func newRepairsOpAccessFixture(t *testing.T, opts ...ServerOption) *repairsOpAcc
 
 	// A discarded apply from before Source stamping: its only row is an
 	// unstamped follow and nothing names its fixer any more.
-	insert(opDiscardedOld, repairs.ApplyOpID, `{"fixer_id":"`+defaultFixer+`"}`, body(defaultFixer))
 	journal("chg-follow-prestamp-discarded", opDiscardedOld, undo.ChangeTypeUserStateFollow, undo.SurvivorField("book-invented-survivor"),
 		"", follow(listenerDiscardedOld), "")
-	_, deleted, err = store.DeleteOperationV2(opDiscardedOld, []string{"completed"})
-	require.NoError(t, err)
-	require.True(t, deleted)
 
 	// A discarded apply of a fixer this build no longer registers: its only
-	// row is a follow stamped with that fixer's id, and no op row is left to
+	// row is a follow stamped with that fixer's id, and no run is left to
 	// refuse on first.
-	insert(opDiscardedGone, repairs.ApplyOpID, `{"fixer_id":"fixer.removed-since"}`, body("fixer.removed-since"))
 	journal("chg-follow-removed-discarded", opDiscardedGone, undo.ChangeTypeUserStateFollow, undo.SurvivorField("book-invented-survivor"),
 		"", follow(listenerDiscardedGone), "fixer.removed-since")
-	_, deleted, err = store.DeleteOperationV2(opDiscardedGone, []string{"completed"})
-	require.NoError(t, err)
-	require.True(t, deleted)
-	gone, err := store.GetOperationV2(opDiscarded)
-	require.NoError(t, err)
-	require.Nil(t, gone, "the discarded op has no row")
-	kept, err := store.GetOperationChanges(opDiscarded)
-	require.NoError(t, err)
-	require.Len(t, kept, 1, "the discard keeps the op's journal")
-
 	return &repairsOpAccessFixture{
 		srv: srv, viewer: vs.ID, editor: editor, admin: admin, defaultFixerID: defaultFixer,
-		scopedPlan: opScopedPlan, defaultApply: opDefaultApply, noFixerApply: opNoFixerApply,
+		scopedPlan: opScopedPlan, defaultApply: opDefaultApply,
 		unknownFixer: opUnknownFixer, plainScan: opPlainScan, discarded: opDiscarded, bookID: journalBookID,
-		allRepairsOps: []string{opScopedPlan, opDefaultApply, opNoFixerApply, opUnknownFixer},
+		allRepairsOps: []string{opScopedPlan, opDefaultApply, opUnknownFixer},
+		runs:          runs,
 	}
 }
 
@@ -229,7 +204,6 @@ func TestRepairsOpData_ReadRoutesNeedTheFixersPermissions(t *testing.T) {
 	}{
 		{"viewer", f.viewer, f.scopedPlan, false},
 		{"viewer", f.viewer, f.defaultApply, false},
-		{"viewer", f.viewer, f.noFixerApply, false},
 		{"viewer", f.viewer, f.unknownFixer, false},
 		{"viewer", f.viewer, f.plainScan, true},
 		{"editor", f.editor, f.defaultApply, true},
@@ -238,7 +212,6 @@ func TestRepairsOpData_ReadRoutesNeedTheFixersPermissions(t *testing.T) {
 		{"admin", f.admin, f.scopedPlan, true},
 		{"admin", f.admin, f.defaultApply, true},
 		{"admin", f.admin, f.unknownFixer, true},
-		{"admin", f.admin, f.noFixerApply, false},
 		{"admin", f.admin, f.plainScan, true},
 	} {
 		for route, path := range opReadPaths(tc.op) {
@@ -269,29 +242,29 @@ func TestRepairsOpData_ReadRoutesNeedTheFixersPermissions(t *testing.T) {
 }
 
 // TestRepairsOpData_ClassListsFollowTheResultReadGate: the paged class-list
-// route (GET /operations/:id/class-lists/:class) reads ids out of op rows
-// stored beside any operation, through the real store the server wires, and
+// route (GET /operations/:id/class-lists/:class) reads ids out of the run's own
+// rows and
 // answers the same callers as GET /operations/:id/result: a repairs op's rows
 // are refused (403, no id in the body) to a caller who may not read its
 // result, and a plain op's are served to a viewer.
 // Not parallel: it swaps the process-wide config.
 func TestRepairsOpData_ClassListsFollowTheResultReadGate(t *testing.T) {
 	f := newRepairsOpAccessFixture(t)
-	store, ok := f.srv.storeForWiring().(*database.PebbleStore)
-	require.True(t, ok)
+	lists := storetest.NewMemOpRows()
+	f.runs.stored = lists
 	const marker = "book-invented-class-list-id"
 	for _, op := range append([]string{f.plainScan}, f.allRepairsOps...) {
-		row, err := store.GetOperationV2(op)
-		require.NoError(t, err)
-		require.NotNil(t, row)
+		rec, ok := f.runs.find(tasks.RunID(op))
+		require.True(t, ok)
 		var result map[string]any
-		require.NoError(t, json.Unmarshal([]byte(*row.ResultData), &result))
-		sum, err := database.SaveClassLists(store, op, map[string][]string{"x": {marker + "-1", marker + "-2", marker + "-3"}})
+		require.NoError(t, json.Unmarshal(rec.Result, &result))
+		sum, err := database.SaveClassLists(lists, op, map[string][]string{"x": {marker + "-1", marker + "-2", marker + "-3"}})
 		require.NoError(t, err)
 		result["class_lists"] = sum
-		data, err := json.Marshal(result)
+		rec.Result, err = json.Marshal(result)
 		require.NoError(t, err)
-		require.NoError(t, store.SetOperationV2Result(op, string(data)))
+		f.runs.remove(op)
+		f.runs.add(rec)
 	}
 	for _, tc := range []struct {
 		who, token string
@@ -306,7 +279,6 @@ func TestRepairsOpData_ClassListsFollowTheResultReadGate(t *testing.T) {
 		{"editor", f.editor, f.unknownFixer, false},
 		{"admin", f.admin, f.scopedPlan, true},
 		{"admin", f.admin, f.unknownFixer, true},
-		{"admin", f.admin, f.noFixerApply, false},
 	} {
 		w := getAs(f.srv, tc.token, "/api/v1/operations/"+tc.op+"/class-lists/x?offset=1&limit=2")
 		if tc.allowed {
@@ -344,7 +316,7 @@ func requireReadShape(t *testing.T, route string, w *httptest.ResponseRecorder, 
 // change journal (GET /audiobooks/:id/changes) and changelog
 // (/audiobooks/:id/changelog) keep the book's ordinary history, including a v3
 // op's rows stamped with its def id, for everyone. A Repairs fixer's library
-// rows (a stamped file move, an unstamped row whose op row names a fixer) need
+// rows (a stamped file move) need
 // the fixer's permissions. Rows that carry other users' own data -- the
 // read-status fixer's user state, user_state_follow stamped, unstamped or
 // naming a removed fixer, a playlist carry -- need users.manage as well, so
@@ -358,14 +330,13 @@ func TestRepairsOpData_BookJournalLeavesOutWhatTheCallerMayNotRead(t *testing.T)
 	for _, route := range []string{"changes", "changelog"} {
 		path := "/api/v1/audiobooks/" + f.bookID + "/" + route
 		for _, tc := range []struct {
-			who, token     string
-			seesFixerRows  bool // the default fixer's file move
-			seesScopedRows bool // the settings.manage fixer's unstamped row
-			seesUserData   bool
+			who, token    string
+			seesFixerRows bool // the default fixer's file move
+			seesUserData  bool
 		}{
-			{"viewer", f.viewer, false, false, false},
-			{"editor", f.editor, true, false, false},
-			{"admin", f.admin, true, true, true},
+			{"viewer", f.viewer, false, false},
+			{"editor", f.editor, true, false},
+			{"admin", f.admin, true, true},
 		} {
 			w := getAs(f.srv, tc.token, path)
 			require.Equal(t, http.StatusOK, w.Code, "%s %s: %s", tc.who, route, w.Body.String())
@@ -385,7 +356,7 @@ func TestRepairsOpData_BookJournalLeavesOutWhatTheCallerMayNotRead(t *testing.T)
 				}
 			}
 			requireSeen(tc.seesFixerRows, fixerFileMove, "the default fixer's file move")
-			requireSeen(tc.seesScopedRows, scopedUnstampedTitle, "the scoped fixer's unstamped row (its op row scopes it)")
+			requireSeen(true, scopedUnstampedTitle, "an unstamped library row names no fixer to ask")
 			for _, marker := range userData {
 				requireSeen(tc.seesUserData, marker, "a user-data row")
 			}
@@ -440,14 +411,14 @@ func TestRepairsOpData_DiscardedOpJournalStaysScoped(t *testing.T) {
 // routes, a row carrying other users' own data is withheld from every caller
 // without users.manage, stamped or not.
 //
-//   - The default fixer's apply (op row present): a viewer is refused the op;
+//   - The default fixer's apply (its run is stored): a viewer is refused the op;
 //     the editor reads its file move but none of its user state, unstamped
 //     follow or playlist carry, and is refused the undo report (it would
 //     offer an undo of those rows); the admin reads every row.
 //   - The removed fixer's op: its follow row names a fixer this build does not
 //     register; only the admin reads the op and the row.
 //   - A discarded apply from before Source stamping: its unstamped follow row
-//     has no op row to name its fixer, so it needs every permission: the
+//     has no run to name its fixer, so it needs every permission: the
 //     viewer and the editor get its changes empty and its undo report
 //     refused; the admin gets both.
 //   - A discarded apply of a removed fixer: its follow row names a fixer this

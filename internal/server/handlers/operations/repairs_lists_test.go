@@ -31,13 +31,9 @@ type fixerSet map[string]repairs.Fixer
 
 func (m fixerSet) Get(id string) (repairs.Fixer, bool) { f, ok := m[id]; return f, ok }
 
-type noOpRows struct{}
-
-func (noOpRows) GetOperationV2(string) (*database.OperationV2Row, error) { return nil, nil }
-
 // repairsAccessHolding is the access check for a caller who holds exactly held.
 func repairsAccessHolding(held ...auth.Permission) *opaccess.Repairs {
-	return opaccess.NewRepairs(fixerSet{"plain": scopedFixer{}}, noOpRows{}, func(_ *gin.Context, p auth.Permission) bool {
+	return opaccess.NewRepairs(fixerSet{"plain": scopedFixer{}}, func(_ *gin.Context, p auth.Permission) bool {
 		return slices.Contains(held, p)
 	})
 }
@@ -49,7 +45,6 @@ func handlerWithStale(t *testing.T, stale []database.Operation, access *opaccess
 	h := operations.New(
 		store,
 		func(time.Duration) ([]database.Operation, error) { return stale, nil },
-		func() (int, error) { return 0, nil },
 		func([]*database.OperationChange) (*undo.UndoConflictReport, error) {
 			return &undo.UndoConflictReport{}, nil
 		},

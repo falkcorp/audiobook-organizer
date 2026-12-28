@@ -616,7 +616,7 @@ func TestBatchScope_ClearChildTouchesOnlyItsBatch(t *testing.T) {
 	res, err := (&Plugin{}).t6g4ClearFileIntros(rc.Context(), fileIntroClearIO{
 		reads: clearFixtureReads{cores: cores}, writes: w, writable: true, each: base.Each,
 		scope: map[string]string{"f-in": "bk-in", "f-not-this-run": "bk-in"},
-	}, &fakeQueue{}, base.reporter(rc.Context()), "run-joker", false)
+	}, base.reporter(rc.Context()), "run-joker", false)
 	if err != nil {
 		t.Fatal(err)
 	}

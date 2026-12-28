@@ -104,7 +104,7 @@ func TestFsRegroupFragments_WholeBooksRefused(t *testing.T) {
 	require.Empty(t, fsGroupsOf(fsPlan(t, s), fsCatFragments), "a 9 h member was planned as a chapter")
 
 	// And a plan made before the length was known does not apply.
-	_, err = fsApplyPlan(context.Background(), s, nil, fsQueue{}, stale, fsRegroupParams{}, &opIDReporter{id: "op-whole"})
+	_, err = fsApplyPlan(context.Background(), s, nil, stale, fsRegroupParams{}, &opIDReporter{id: "op-whole"})
 	require.NoError(t, err)
 	for _, id := range ids {
 		b, err := s.GetBookByID(id)

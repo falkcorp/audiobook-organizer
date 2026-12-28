@@ -13,7 +13,6 @@ import (
 	"time"
 	"unicode"
 
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -177,11 +176,6 @@ func (p *PlanResult) normalize() {
 			p.Rows[i].BookIDs = []string{}
 		}
 	}
-}
-
-// OpReader reads a stored operation row.
-type OpReader interface {
-	GetOperationV2(id string) (*database.OperationV2Row, error)
 }
 
 // Plan-loading errors, so the HTTP layer can map them to status codes.

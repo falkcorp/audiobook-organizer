@@ -96,9 +96,8 @@ func typeNamesAccounts(t string) bool {
 // whose text does (withoutUserAttrs), at any depth. The activity store keeps the
 // attributes of a log line as Details (the Writer copies every slog attribute,
 // reporter.Log mirrors every attribute of an operation log line), so a row with
-// a clean summary and a "user_id", "email" or "owner" detail is served as the
-// same line is on the operation log routes (WithoutUserAttrs): without it. e is
-// not modified: a Details map that loses a key is copied first.
+// a clean summary and a "user_id", "email" or "owner" detail is served without
+// it. e is not modified: a Details map that loses a key is copied first.
 func WithoutOthersUserData(e database.ActivityEntry) database.ActivityEntry {
 	if len(e.Details) == 0 {
 		return e
@@ -132,7 +131,7 @@ const TagUserData = "user-data"
 // "survivor_id" and "absorbed_id". A key is matched case-insensitively on any of
 // them, so a new "<something>_user" key is covered without being listed. One
 // list serves both readings of a log line: the attributes of a line
-// (userAttrKey, WithoutUserAttrs) and the text the Writer renders from them
+// (userAttrKey, withoutUserAttrs) and the text the Writer renders from them
 // (userTextPattern's id-bearing alternative), so the two cannot drift apart.
 // "uid" is a token, not a fragment ("guid" holds it); see userAttrKey.
 var userAttrKeyParts = []string{"user", "email", "account", "actor", "owner", "listener", "login", "survivor", "absorbed"}
@@ -357,13 +356,13 @@ func dropsUserAttr(k string, v any) bool {
 }
 
 // NamesUserAttr reports whether the log attribute (key, v) carries a user's own
-// data, which is to say whether WithoutUserAttrs would remove or alter anything
+// data, which is to say whether withoutUserAttrs would remove or alter anything
 // of it: its key names a user and its value is not a count or a flag
 // (dropsUserAttr), or v is text that names a user (NamesOthersUserLog), or v is
 // a map or list (Go values as json.Unmarshal builds them: map[string]any and
 // []any) holding such an entry or text at any depth. A caller that decides
 // whether to show a line at all, not just which attributes of it, uses this so
-// it hides at least what WithoutUserAttrs would have redacted.
+// it hides at least what withoutUserAttrs would have redacted.
 func NamesUserAttr(key string, v any) bool {
 	if dropsUserAttr(key, v) {
 		return true
@@ -408,31 +407,6 @@ func withoutUserAttrValue(v any) (out any, keep bool) {
 func withoutUserAttrs(attrs map[string]any) map[string]any {
 	cleaned, _ := withoutUserAttrValue(attrs)
 	return cleaned.(map[string]any)
-}
-
-// WithoutUserAttrs returns raw, the JSON attributes of one operation log line
-// ("{}" when there are none), without what names a user: every attribute whose
-// key names one (userAttrKey) and every value whose text does (NamesUserText),
-// at any depth. A line's message can be clean while "user_id", "username" or
-// "email" ride along as attributes, so a caller who may not read other users'
-// data (users.manage) is served the line through this. Attributes that are not
-// a JSON object are kept only when their text names no user.
-func WithoutUserAttrs(raw string) string {
-	if raw == "" || raw == "{}" {
-		return raw
-	}
-	var attrs map[string]any
-	if err := json.Unmarshal([]byte(raw), &attrs); err != nil {
-		if NamesOthersUserLog("", raw) {
-			return "{}"
-		}
-		return raw
-	}
-	b, err := json.Marshal(withoutUserAttrs(attrs))
-	if err != nil {
-		return "{}"
-	}
-	return string(b)
 }
 
 // NamesOthersUserData reports whether entry e carries other users' own data, so

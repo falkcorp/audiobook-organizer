@@ -48,7 +48,6 @@ func (f *fragFixture) newLiveBook(t *testing.T, name string) string {
 // survivor's rows onto x and retires the survivor into x.
 func (f *fragFixture) otherFixerRetiresSurvivor(t *testing.T, survivor, x string) {
 	t.Helper()
-	f.applyOp("op-other", "some-other-fixer")
 	w := repairs.NewWriter(f.s, f.s, "some-other-fixer", "bulk_update", "repairs-").WithJournal(f.s, f.s, "op-other")
 	rows, err := f.s.GetBookFiles(survivor)
 	require.NoError(t, err)
@@ -255,7 +254,6 @@ func (f *fragFixture) forgeRecord(t *testing.T, r repairs.Row, op, survivor stri
 	rec, err := json.Marshal(fragPlanRecord{RowID: r.RowID, Fingerprint: r.Fingerprint, Dir: plan.Dir, Key: plan.Key,
 		Survivor: survivor, BookIDs: r.BookIDs, Proposed: proposed, PlannedAt: at, State: raw})
 	require.NoError(t, err)
-	f.applyOp(op, fragFixerID)
 	w := f.fragWriter(t, op)
 	require.NoError(t, w.Journal(survivor, undo.ChangeTypeRepairPlanRecord, fragRecordField(r.RowID), "", string(rec)))
 }
@@ -462,7 +460,6 @@ func TestFragmentFixer_HeldRowActionsClearTheHold(t *testing.T) {
 		ids := f.looseGroup(t, "lib/Walk", "Chap", 8, func(int) bool { return true })
 		r := rowWithBooks(t, f.plan(t, "op-plan"), ids)
 		plan := r.Detail.(*fragGroupPlan)
-		f.applyOp("op-cut", fragFixerID)
 		w := f.fragWriter(t, "op-cut")
 		moved := 0
 		for _, m := range plan.Members {

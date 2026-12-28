@@ -15,28 +15,17 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	dbtest "github.com/falkcorp/audiobook-organizer/internal/books/store/storetest"
-	"github.com/falkcorp/audiobook-organizer/internal/repairs"
-	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/opaccess"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/operations"
 	operationsmocks "github.com/falkcorp/audiobook-organizer/internal/server/handlers/operations/mocks"
 )
 
-// storeWithRows is the operations store plus the row-store capability the real
-// store has.
-type storeWithRows struct {
-	*operationsmocks.MockOperationsStore
-	database.OpRowStore
-}
-
 // classListFixture stores two classes under op-1 the way the credits backfill
 // does and returns the handler, the rows and the ids it stored.
-func classListFixture(t *testing.T, withRows bool) (*operations.Handler, *operationsmocks.MockOperationsStore, *dbtest.MemOpRows, []string) {
+func classListFixture(t *testing.T) (*operations.Handler, *dbtest.MemOpRows, []string) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
-	mock := operationsmocks.NewMockOperationsStore(t)
 	rows := dbtest.NewMemOpRows()
 	ids := make([]string, 2500)
 	for i := range ids {
@@ -49,14 +38,9 @@ func classListFixture(t *testing.T, withRows bool) (*operations.Handler, *operat
 	require.NoError(t, err)
 	result, err := json.Marshal(map[string]any{"class_lists": sum, "counts": sum.Counts})
 	require.NoError(t, err)
-	rd := string(result)
-	mock.EXPECT().GetOperationV2("op-1").Return(&database.OperationV2Row{ID: "op-1", DefID: "maintenance.credits-backfill", ResultData: &rd}, nil).Maybe()
-	var st operations.OperationsStore = mock
-	if withRows {
-		st = storeWithRows{mock, rows}
-	}
-	h := operations.New(st, nil, nil, nil, nil)
-	return h, mock, rows, ids
+	h := operations.New(operationsmocks.NewMockOperationsStore(t), nil, nil, nil).
+		WithCoreRuns(fakeCoreRuns{results: map[string]json.RawMessage{"op-1": result}, rows: rows})
+	return h, rows, ids
 }
 
 func getClassList(t *testing.T, h *operations.Handler, id, class, query string) *httptest.ResponseRecorder {
@@ -82,7 +66,7 @@ func decodeClassListPage(t *testing.T, w *httptest.ResponseRecorder) operations.
 // A class's ids are served a page at a time from the rows stored beside the
 // operation, so every count in the (small) stored result still clicks through.
 func TestGetOperationClassList_PagesAClassFromTheStoredRows(t *testing.T) {
-	h, _, _, ids := classListFixture(t, true)
+	h, _, ids := classListFixture(t)
 
 	w := getClassList(t, h, "op-1", "narrator_fill_from_column", "offset=995&limit=10")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
@@ -112,7 +96,7 @@ func TestGetOperationClassList_PagesAClassFromTheStoredRows(t *testing.T) {
 }
 
 func TestGetOperationClassList_RefusesWhatItCannotServe(t *testing.T) {
-	h, mock, rows, _ := classListFixture(t, true)
+	h, rows, _ := classListFixture(t)
 
 	for name, tc := range map[string]struct {
 		id, class, query string
@@ -125,9 +109,6 @@ func TestGetOperationClassList_RefusesWhatItCannotServe(t *testing.T) {
 		"limit text":     {"op-1", "held_itunes", "limit=many", http.StatusBadRequest},
 		"unknown op row": {"nope", "held_itunes", "", http.StatusNotFound},
 	} {
-		if tc.id == "nope" {
-			mock.EXPECT().GetOperationV2("nope").Return(nil, nil).Once()
-		}
 		w := getClassList(t, h, tc.id, tc.class, tc.query)
 		assert.Equal(t, tc.want, w.Code, "%s: %s", name, w.Body.String())
 	}
@@ -145,7 +126,7 @@ func TestGetOperationClassList_RefusesWhatItCannotServe(t *testing.T) {
 // counts can match. The route answers 409 (run it again), never ids that belong
 // to another attempt.
 func TestGetOperationClassList_RowsOfAnotherAttemptAreA409(t *testing.T) {
-	h, _, rows, ids := classListFixture(t, true)
+	h, rows, ids := classListFixture(t)
 	_, err := database.SaveClassLists(rows, "op-1", map[string][]string{
 		"narrator_fill_from_column": slices.Concat([]string{"dick-grayson"}, ids[1:]),
 		"held_itunes":               nil,
@@ -162,48 +143,19 @@ func TestGetOperationClassList_RowsOfAnotherAttemptAreA409(t *testing.T) {
 // lists inline, or any other operation) has nothing to page.
 func TestGetOperationClassList_ResultWithoutASummaryIsNotFound(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	mock := operationsmocks.NewMockOperationsStore(t)
-	rd := `{"classes":[{"key":"x","book_ids":["b1"]}]}`
-	mock.EXPECT().GetOperationV2("op-census").Return(&database.OperationV2Row{ID: "op-census", ResultData: &rd}, nil)
-	mock.EXPECT().GetOperationV2("op-running").Return(&database.OperationV2Row{ID: "op-running"}, nil)
-	h := operations.New(storeWithRows{mock, dbtest.NewMemOpRows()}, nil, nil, nil, nil)
+	h := operations.New(operationsmocks.NewMockOperationsStore(t), nil, nil, nil).WithCoreRuns(fakeCoreRuns{results: map[string]json.RawMessage{
+		"op-census":  json.RawMessage(`{"classes":[{"key":"x","book_ids":["b1"]}]}`),
+		"op-running": nil,
+	}})
 
 	assert.Equal(t, http.StatusNotFound, getClassList(t, h, "op-census", "x", "").Code)
 	assert.Equal(t, http.StatusNotFound, getClassList(t, h, "op-running", "x", "").Code)
 }
 
-// A store that cannot keep op rows answers 503 rather than an empty page.
-func TestGetOperationClassList_StoreWithoutRowsIs503(t *testing.T) {
-	h, _, _, _ := classListFixture(t, false)
-	w := getClassList(t, h, "op-1", "held_itunes", "")
-	assert.Equal(t, http.StatusServiceUnavailable, w.Code, w.Body.String())
-}
-
-// The same read gate as GET /operations/:id/result: a Repairs operation the
-// caller may not read is refused before any row is read.
-func TestGetOperationClassList_FollowsTheRepairsReadGate(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	mock := operationsmocks.NewMockOperationsStore(t)
-	rows := dbtest.NewMemOpRows()
-	sum, err := database.SaveClassLists(rows, "op-repairs", map[string][]string{"x": {"b1"}})
-	require.NoError(t, err)
-	result, _ := json.Marshal(map[string]any{"class_lists": sum})
-	rd := string(result)
-	row := &database.OperationV2Row{ID: "op-repairs", DefID: repairs.ApplyOpID, Params: `{"fixer_id":"fixer.invented-gone"}`, ResultData: &rd}
-	mock.EXPECT().GetOperationV2("op-repairs").Return(row, nil)
-	holds := func(_ *gin.Context, p auth.Permission) bool { return p == auth.PermLibraryView }
-	h := operations.New(storeWithRows{mock, rows}, nil, nil, nil, nil).
-		WithRepairsOpAccess(opaccess.NewRepairs(noFixers{}, opRowsByID{rows: map[string]*database.OperationV2Row{"op-repairs": row}}, holds))
-
-	w := getClassList(t, h, "op-repairs", "x", "")
-	assert.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
-	assert.NotContains(t, w.Body.String(), "b1")
-}
-
 // A run on core has no operation row: its summary comes from the run's result
 // and its lists from the run's own rows, for a caller who may view the run.
 func TestGetOperationClassList_PagesACoreRun(t *testing.T) {
-	h, store := newTestHandler(t)
+	h, _ := newTestHandler(t)
 	rows := dbtest.NewMemOpRows()
 	sum, err := database.SaveClassLists(rows, "run-1", map[string][]string{"filled": {"book-a", "book-b", "book-c"}})
 	require.NoError(t, err)
@@ -214,9 +166,6 @@ func TestGetOperationClassList_PagesACoreRun(t *testing.T) {
 		refused: map[string]bool{"run-2": true},
 		rows:    rows,
 	})
-	for _, id := range []string{"run-1", "run-2", "run-none"} {
-		store.EXPECT().GetOperationV2(id).Return(nil, nil)
-	}
 
 	page := decodeClassListPage(t, getClassList(t, h, "run-1", "filled", "offset=1&limit=2"))
 	assert.Equal(t, 3, page.Total)

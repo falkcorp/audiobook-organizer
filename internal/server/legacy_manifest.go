@@ -715,7 +715,6 @@ func legacyManifestRows() []legacyRow {
 		{http.MethodGet, "/api/v1/operations/audit-files", pAtom("settings.manage"), fRated},
 		{http.MethodPost, "/api/v1/operations/backfill-scan-cache", pAtom("settings.manage"), fRated},
 		{http.MethodPost, "/api/v1/operations/cleanup-version-groups", pAtom("settings.manage"), fRated},
-		{http.MethodPost, "/api/v1/operations/clear-stale", pAtom("settings.manage"), fRated},
 		{http.MethodPost, "/api/v1/operations/elect-missing-primaries", pAtom("settings.manage"), fRated},
 		{http.MethodPost, "/api/v1/operations/mark-broken-segments", pAtom("settings.manage"), fRated},
 		{http.MethodPost, "/api/v1/operations/merge-novg-duplicates", pAtom("settings.manage"), fRated},

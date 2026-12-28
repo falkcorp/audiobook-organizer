@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/mediacore/library"
 	"github.com/falkcorp/mediacore/tasks"
@@ -88,18 +87,14 @@ const reportsPruneHelp = "Removes old per-run TSV reports from the library's .re
 // reportsPruneKind is rule R3's kind for the def above.
 const reportsPruneKind = tasks.Kind("books.maintenance.reports-prune")
 
-// reportsPruneStore is the one read the prune makes: the operations whose
-// reports it must leave alone.
-type reportsPruneStore interface {
-	ListActiveOperationsV2() ([]database.OperationV2Row, error)
-}
-
 // reportsPruneEnv is what the core takes from its shell. The prune deletes
 // report files from disk and writes no store row, so it has no writer: the
 // deletion is the kind's declared `files` effect.
 type reportsPruneEnv struct {
 	t6g7Env
-	Store reportsPruneStore
+	// LiveRunIDs is the ids of the runs that have not ended, whose reports the
+	// prune leaves alone.
+	LiveRunIDs func() (map[string]struct{}, error)
 	// RootDir is the library root (HEAD: deps.RootDir()).
 	RootDir func() string
 }
@@ -137,10 +132,7 @@ func (p *Plugin) reportsPruneNative(deps t6g7Deps, sched func(tasks.Kind) *tasks
 				return ReportsPruneResult{}, err
 			}
 			live := rc.Mode() == tasks.ModeLive
-			env := reportsPruneEnv{t6g7Env: t6g7NativeEnv(rc), RootDir: deps.RootDir}
-			if deps.Store != nil {
-				env.Store = deps.Store
-			}
+			env := reportsPruneEnv{t6g7Env: t6g7NativeEnv(rc), RootDir: deps.RootDir, LiveRunIDs: deps.LiveRunIDs}
 			return reportsPruneCore(rc.Context(), in.KeepPerKind, in.MaxAgeDays, !live, env)
 		},
 	})
@@ -156,8 +148,7 @@ func reportsPruneCore(ctx context.Context, keepParam, ageParam *int, dryRun bool
 	if ageParam != nil {
 		ageDays = *ageParam
 	}
-	// Floors: keep 0 or age 0 would let a report of a run that is paused or
-	// awaiting resume (not in the active queue) be removed.
+	// Floors: keep 0 or age 0 would remove the report of a run that just ended.
 	if keep < 1 {
 		return ReportsPruneResult{}, fmt.Errorf("reports-prune: keep_per_kind must be at least 1, got %d", keep)
 	}
@@ -166,16 +157,12 @@ func reportsPruneCore(ctx context.Context, keepParam, ageParam *int, dryRun bool
 	}
 
 	root := env.RootDir()
-	if env.Store == nil {
+	if env.LiveRunIDs == nil {
 		return ReportsPruneResult{}, errors.New("reports-prune: cannot verify which operations are running; refusing")
 	}
-	active, err := env.Store.ListActiveOperationsV2()
+	live, err := env.LiveRunIDs()
 	if err != nil {
-		return ReportsPruneResult{}, fmt.Errorf("reports-prune: cannot list active operations; refusing: %w", err)
-	}
-	live := make(map[string]struct{}, len(active))
-	for _, op := range active {
-		live[op.ID] = struct{}{}
+		return ReportsPruneResult{}, fmt.Errorf("reports-prune: cannot list the running operations; refusing: %w", err)
 	}
 
 	res, perr := pruneReportsDir(ctx, root, reportsPruneOpts{

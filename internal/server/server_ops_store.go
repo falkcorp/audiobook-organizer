@@ -76,7 +76,6 @@ type serverOperationStore interface {
 	database.ReviewDecisionStore
 	serverOperationReader
 	serverOperationWriter
-	serverOperationV2Store
 }
 
 // serverAuthStore: Users, sessions and API keys.
@@ -291,30 +290,6 @@ type serverOperationWriter interface {
 	UpdateOperationError(id string, errorMessage string) error
 	UpdateOperationResultData(id string, resultData string) error
 	UpdateOperationStatus(id string, status string, progress int, total int, message string) error
-}
-
-// serverOperationV2Store: The v2 registry row. Kept apart from the v1 pair so the
-// kill-v1 migration can delete one without unpicking the other.
-type serverOperationV2Store interface {
-	GetOperationV2(id string) (*database.OperationV2Row, error)
-	// Two independent consumers, both for the same reason: metadata
-	// candidate-fetch (metabatch.CandidateFetchOps) and reconcile
-	// (recentReconcileScans) discover runs by LISTING, and their v1
-	// GetRecentOperations/ListOperations scans only see rows the handlers no
-	// longer write. Removing either consumer does not make this method dead.
-	ListOperationsV2Since(since time.Time, limit int) ([]database.OperationV2Row, error)
-	// ListActiveOperationsV2 backs the AI author-review's same-mode guard, which
-	// used to scan v1 rows for a "pending"/"running" twin. Status-scoped by the
-	// store, so callers cannot drift out of sync with the registry's own notion
-	// of which statuses count as active.
-	ListActiveOperationsV2() ([]database.OperationV2Row, error)
-	UpdateOperationV2Status(id string, status string, startedAt *time.Time, completedAt *time.Time, errMsg *string) error
-	// RepairOpsV2MissingCompletedAt backs the v2 half of POST
-	// /operations/clear-stale (wire_handlers.go). It stamps completed_at on rows
-	// that hold a terminal status with completed_at null -- rows that are dead to
-	// the worker but read as in-flight to ListOperationsV2Since above, which is
-	// what puts them in the UI's Active Operations panel with no way to clear.
-	RepairOpsV2MissingCompletedAt() (int, error)
 }
 
 // serverUserStore: User rows and per-user preferences.

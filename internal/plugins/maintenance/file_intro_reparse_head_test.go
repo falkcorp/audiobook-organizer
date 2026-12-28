@@ -56,7 +56,7 @@ func (p *Plugin) runReparseFileIntros(ctx context.Context, rawParams json.RawMes
 	if err != nil {
 		return err
 	}
-	env := reparseFileIntrosEnv{reads: store, queue: p.deps.OperationQueueStore(), reporter: reporter}
+	env := reparseFileIntrosEnv{reads: store, reporter: reporter}
 	if w, ok := database.AsCapability[database.BookFileIntroReparser](store); ok {
 		env.writer = w
 	}

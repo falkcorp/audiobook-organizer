@@ -44,9 +44,9 @@ func (p *Plugin) runCreditsBackfill(ctx context.Context, raw json.RawMessage, re
 	// The class id lists are stored beside the operation, not in its result
 	// (t6g3PersistCreditsBackfillResult), so the store must be able to keep them:
 	// found out here, before an apply writes a book, not after hours of it.
-	if _, ok := database.AsCapability[database.OpRowStore](p.deps.OperationQueueStore()); !ok {
+	if _, ok := database.AsCapability[database.OpRowStore](p.deps.OpsStore()); !ok {
 		return fmt.Errorf("credits backfill: the operation store %T cannot keep the class id lists (database.OpRowStore)",
-			p.deps.OperationQueueStore())
+			p.deps.OpsStore())
 	}
 	if params.Apply {
 		if _, ok := database.AsCapability[database.BookCreditsModifier](ops); !ok {
@@ -57,6 +57,11 @@ func (p *Plugin) runCreditsBackfill(ctx context.Context, raw json.RawMessage, re
 	base := p.t6g3HeadBase(ctx, reporter, params.Apply)
 	base.OpID = taskkit.OpID(reporter)
 	env := t6g3CreditsCoreEnv(base, repairsGuardTags(p.deps), headT6g3CBEngine{ctx: ctx, reporter: reporter, scan: p.scans()})
+	env.ClassLists = headCBClassLists{ops.(database.OpRowStore)}
+	env.Ledger = &cbMemLedger{}
+	if d, ok := p.deps.(t6g3CBDeps); ok && d.ledger != nil {
+		env.Ledger = d.ledger
+	}
 	env.StoreResult = func(res *creditsBackfillResult) error {
 		return headops.ReporterSetResult(reporter, res)
 	}
@@ -107,4 +112,16 @@ func (h headT6g3CBHold) Release() { h.h.Release() }
 
 func (h headT6g3CBHold) Items(workers int) t6g3ItemsFunc {
 	return t6g3HeadItems(h.h.Context(), h.h.Reporter(), workers)
+}
+
+// headCBClassLists keeps the run's class id lists in an OpRowStore, as the
+// native kind keeps them in its own run rows (runClassLists).
+type headCBClassLists struct{ rows database.OpRowStore }
+
+func (c headCBClassLists) SaveClassLists(opID string, lists map[string][]string) (*database.ClassListSummary, error) {
+	return database.SaveClassLists(c.rows, opID, lists)
+}
+
+func (c headCBClassLists) ClearClassLists(opID string) error {
+	return database.ClearClassLists(c.rows, opID)
 }

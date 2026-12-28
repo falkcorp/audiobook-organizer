@@ -8,14 +8,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/mediacore/tasks"
 )
@@ -105,36 +103,6 @@ func TestDiagnosticsSections_AScopedKeyNarrowsTheBundle(t *testing.T) {
 
 	opsJSON, _ = exportFiles(t, f, admin.ID, auth.PermSettingsManage)
 	assert.NotContains(t, opsJSON, opDefaultApply, "a Repairs run of a fixer the key's scope does not cover is left out")
-	assert.Contains(t, opsJSON, opScopedPlan, "one whose fixer needs only settings.manage stays")
-}
-
-// TestOperationRow_KeepsAnEmptyActorPermissionSetApartFromNone: the stored op
-// row tells a recorded empty set (a request that held nothing) from a row that
-// recorded none (written before 2026-10-26), through the store round trip.
-func TestOperationRow_KeepsAnEmptyActorPermissionSetApartFromNone(t *testing.T) {
-	f := newRepairsOpAccessFixture(t)
-	store := f.srv.storeForWiring()
-	actor := "01JBRUCEWAYNE00000000000A"
-
-	emptyID := seedExportOpWithPerms(t, store, "op-export-empty-set", &actor, []string{})
-	row, err := store.GetOperationV2(emptyID)
-	require.NoError(t, err)
-	require.NotNil(t, row)
-	require.NotNil(t, row.ActorPermissions, "a recorded empty set reads back as an empty set, not as none")
-	assert.Empty(t, row.ActorPermissions)
-
-	noneID := seedExportOpWithPerms(t, store, "op-export-no-set", &actor, nil)
-	row, err = store.GetOperationV2(noneID)
-	require.NoError(t, err)
-	require.NotNil(t, row)
-	assert.Nil(t, row.ActorPermissions, "a row that recorded no set reads back as none")
-}
-
-func seedExportOpWithPerms(t *testing.T, store database.Store, id string, actor *string, perms []string) string {
-	t.Helper()
-	require.NoError(t, store.InsertOperationV2(database.OperationV2Row{
-		ID: id, DefID: "diagnostics.export", Plugin: "diagnostics", Status: "running",
-		Params: `{"category":"general"}`, ActorUserID: actor, ActorPermissions: perms, QueuedAt: time.Now().UTC(),
-	}))
-	return id
+	assert.NotContains(t, opsJSON, opScopedPlan, "a fixer's runs are listed only for a reader of every fixer's")
+	assert.Contains(t, opsJSON, opPlainScan, "a run that is not a Repairs run stays")
 }

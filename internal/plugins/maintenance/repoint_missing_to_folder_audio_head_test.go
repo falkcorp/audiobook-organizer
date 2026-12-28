@@ -111,7 +111,6 @@ type rfEnv struct {
 	rootDir     string
 	itunesRoots []string
 	scan        ScanController
-	queue       OpQueueReader
 	// itunesPathFor maps a library file path to the iTunes location recorded
 	// in itunes_path, or "" when no mapping covers it. nil means no mapping.
 	itunesPathFor func(string) string
@@ -152,7 +151,7 @@ func (p *Plugin) runRepointMissingToFolderAudio(ctx context.Context, raw json.Ra
 		return fmt.Errorf("%s: %w", rfOpName, err)
 	}
 	env := rfEnv{store: store, rootDir: p.deps.RootDir(), itunesRoots: roots,
-		scan: p.scans(), queue: p.deps.OperationQueueStore(),
+		scan: p.scans(),
 		// The same mapping organize, path-reconcile, path-repair and
 		// recompute-itunes-paths write itunes_path with.
 		itunesPathFor: rfProductionITunesPathFor()}
@@ -173,7 +172,7 @@ func repointMissingToFolderAudio(ctx context.Context, env rfEnv, params rfParams
 	}
 	ce := rfCoreEnv{
 		t6g7Env: t6g7HeadEnv(reporter, !dryRun),
-		Reads:   env.store, Queue: env.queue, RootDir: env.rootDir,
+		Reads:   env.store, RootDir: env.rootDir,
 		ITunesRoots: env.itunesRoots, ITunesPathFor: env.itunesPathFor, ProbeLog: env.probeLog,
 	}
 	if !dryRun {

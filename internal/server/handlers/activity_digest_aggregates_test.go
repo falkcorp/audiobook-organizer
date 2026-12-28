@@ -17,7 +17,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
-	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/opaccess"
 )
 
 // A daily digest states counts, original_count, tag_counts and a summary that
@@ -108,16 +107,13 @@ func digestRow(t *testing.T, dd database.DigestDetails) database.ActivityEntry {
 
 func digestRouter(entries ...database.ActivityEntry) *gin.Engine {
 	gin.SetMode(gin.TestMode)
-	rows := v2Rows{
-		aggScanOp:       {ID: aggScanOp, DefID: "library.scan"},
-		aggPlainOp:      {ID: aggPlainOp, DefID: repairs.ApplyOpID, Params: `{"fixer_id":"plain.fixer"}`},
-		aggRestrictedOp: {ID: aggRestrictedOp, DefID: repairs.ApplyOpID, Params: `{"fixer_id":"restricted.fixer"}`},
-	}
-	holds := func(c *gin.Context, p auth.Permission) bool { return auth.Can(c.Request.Context(), p) }
-	h := NewActivityHandler(&fakeActivityLog{entries: entries}, opLogs{},
-		WithActivityRepairsAccess(opaccess.NewRepairs(activityFixers{
-			"plain.fixer": plainFixer{}, "restricted.fixer": restrictedFixer{},
-		}, rows, holds), rows, nil),
+	h := NewActivityHandler(&fakeActivityLog{entries: entries},
+		WithActivityRepairsAccess(testRepairsAccess()),
+		WithActivityCoreRuns(runRows{
+			aggScanOp:       {kind: "books.library.scan"},
+			aggPlainOp:      {kind: "books.repairs.apply", fixer: "plain.fixer"},
+			aggRestrictedOp: {kind: "books.repairs.apply", fixer: "restricted.fixer"},
+		}),
 		WithActivityOthersUserData(func(c *gin.Context) bool { return auth.Can(c.Request.Context(), auth.PermUsersManage) }),
 	)
 	r := gin.New()
@@ -271,7 +267,7 @@ func TestActivity_LegacyDigestThatIsCompleteAndHidesNothingIsServedWhole(t *test
 // (its own type or def: tag), for every caller, and keeps the rest.
 func TestActivity_DigestWithoutAnOperationReaderDropsTheRepairsLookingShare(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	h := NewActivityHandler(&fakeActivityLog{entries: []database.ActivityEntry{digestRow(t, versionOneDetails())}}, opLogs{})
+	h := NewActivityHandler(&fakeActivityLog{entries: []database.ActivityEntry{digestRow(t, versionOneDetails())}})
 	r := gin.New()
 	r.Use(func(c *gin.Context) {
 		c.Request = c.Request.WithContext(auth.WithPermissions(c.Request.Context(), strings.Split(c.GetHeader("X-Perms"), ",")))

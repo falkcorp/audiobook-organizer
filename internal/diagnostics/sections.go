@@ -105,7 +105,7 @@ func Sections(perm rbac.Requirement, resolve Resolve) []coredx.Section {
 			return ds.writeLogs(w, n.Options.Log)
 		}),
 		sec(SectionOperations, func(_ context.Context, ds *Service, n Narrowing, w coredx.Writer) error {
-			return ds.writeOperations(w, n.Options.Operation, n.Options.CoreRuns)
+			return ds.writeOperations(w, n.Options.CoreRuns)
 		}),
 		sec(SectionVersions, func(ctx context.Context, ds *Service, n Narrowing, w coredx.Writer) error {
 			return ds.writeVersionGroups(ctx, w, n.Options.Hidden)
@@ -283,46 +283,20 @@ func (ds *Service) writeLogs(w coredx.Writer, redact func(database.SystemActivit
 		"%d log line(s) from the last 24 hours were left out of logs.json: they name a user or come from a user-data subsystem, and the account that requested this export may not read them.\n", withheld)))
 }
 
-// writeOperations writes operations.json: the newest 100 v2 operation rows,
-// each through redact (nil keeps every row whole), then coreRuns' rows (nil:
-// none). A failed core listing is said in operations_core_error.txt, not
-// fatal; rows redact leaves out are counted and said in
-// operations_withheld.txt.
-func (ds *Service) writeOperations(w coredx.Writer, redact func(database.OperationV2Row) (database.OperationV2Row, bool), coreRuns func() ([]database.OperationV2Row, error)) error {
-	ops, err := ds.db.ListOperationsV2Since(time.Time{}, 100)
-	if err != nil {
-		ops = []database.OperationV2Row{}
-	}
-	withheld := 0
-	if redact != nil {
-		kept := make([]database.OperationV2Row, 0, len(ops))
-		for _, op := range ops {
-			if op, keep := redact(op); keep {
-				kept = append(kept, op)
-			} else {
-				withheld++
-			}
-		}
-		ops = kept
-	}
-	if coreRuns != nil {
-		runs, cerr := coreRuns()
-		if cerr != nil {
-			if err := w.File("operations_core_error.txt", strings.NewReader("listing core task runs failed: "+cerr.Error()+"\n")); err != nil {
+// writeOperations writes operations.json: runs' rows (nil: none). A failed
+// listing is said in operations_core_error.txt, not fatal.
+func (ds *Service) writeOperations(w coredx.Writer, runs func() ([]database.OperationV2Row, error)) error {
+	ops := []database.OperationV2Row{}
+	if runs != nil {
+		rows, err := runs()
+		if err != nil {
+			if err := w.File("operations_core_error.txt", strings.NewReader("listing core task runs failed: "+err.Error()+"\n")); err != nil {
 				return err
 			}
 		}
-		ops = append(ops, runs...)
+		ops = append(ops, rows...)
 	}
-	if err := w.JSON("operations.json", ops); err != nil {
-		return err
-	}
-	if withheld == 0 {
-		return nil
-	}
-	coredx.OmitRows(w, withheld)
-	return w.File("operations_withheld.txt", strings.NewReader(fmt.Sprintf(
-		"%d operation row(s) were left out of operations.json: the account that requested this export may not read them.\n", withheld)))
+	return w.JSON("operations.json", ops)
 }
 
 func (ds *Service) writeVersionGroups(ctx context.Context, w coredx.Writer, hidden *HiddenBooks) error {

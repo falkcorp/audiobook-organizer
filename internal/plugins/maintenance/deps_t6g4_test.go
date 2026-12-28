@@ -24,7 +24,6 @@ import (
 type g4HostSpy struct{ root string }
 
 func (h g4HostSpy) RootDir() string                                   { return h.root }
-func (h g4HostSpy) OperationQueueStore() OpQueueReader                { return nil }
 func (h g4HostSpy) HasDedupEngine() bool                              { return false }
 func (h g4HostSpy) HasAIParsing() bool                                { return false }
 func (h g4HostSpy) FileProvenanceStore() database.FileProvenanceStore { return nil }

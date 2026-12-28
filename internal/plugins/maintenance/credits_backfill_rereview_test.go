@@ -40,6 +40,9 @@ func (f *cbFixture) runEnvScan(ctx context.Context, env creditsBackfillEnv, para
 	if env.workers == 0 {
 		env.workers = 1
 	}
+	if env.ledger == nil {
+		env.ledger = f.ledger
+	}
 	// The run over HEAD's engine, as the HEAD shell builds it.
 	env.eng = headT6g3CBEngine{ctx: ctx, reporter: rep, scan: scan}
 	return t6g3RunCreditsBackfillRun(ctx, env, params)

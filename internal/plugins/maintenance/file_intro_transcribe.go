@@ -65,40 +65,13 @@ const (
 // so tests do not wait 30 s.
 var fileIntroPauseInterval = 30 * time.Second
 
-// fileIntroPauseMaxListErrors is how many consecutive queue-listing failures a
-// paused run tolerates before it gives up. Failing open (running through a
-// scan) is the one wrong answer, so it stops instead.
-const fileIntroPauseMaxListErrors = 10
-
-// fileIntroBusyOps are the operations the run will not write alongside: both
-// rewrite book_file rows in bulk. The scheduler cannot do this for us (see the
-// Writes note on the def), so the run refuses to start while one is active and
-// re-checks immediately before every batch of writes.
-//
-// The set is the ops that start the scanner's batch upsert: library.scan,
-// library.import (its scanner.ScanRequest path) and library.folder-auto-scan,
-// plus the bulk metadata apply. library.scan and library.folder-auto-scan only
-// DISCOVER files into the pending queue now; the batch upsert itself
-// (ProcessBooksParallel) runs in the books.library.scan-process runs they queue,
-// which are NOT in this set. Pausing for the discovering op is kept as it was;
-// whether a run should also wait for scan-process, which can drain for days, is
-// the owner's call.
-// itunes.import is NOT here: it creates rows with CreateBookFile and edits them
-// with UpdateBookFile, which read under the row's lock, so it cannot erase an
-// intro result between a read and a commit.
-var fileIntroBusyOps = map[string]bool{
-	"library.scan":                true,
-	"library.import":              true,
-	"library.folder-auto-scan":    true,
-	"metadata.batch-apply-cached": true,
-}
-
-// fileIntroNativeNotWhile is fileIntroBusyOps as the native kinds the rename map
-// gives them (books.<id>), plus the full sweep's kind, which shares the scan's
-// body and key (05-tasks 5T.8.2 rename map rule 4). Literals, not a map lookup:
-// this package may not import the cutover tree; TestFileIntroNotWhile_MatchesTheBusyOps
-// holds the two together, so an op added to fileIntroBusyOps fails it until the
-// kind is added here.
+// fileIntroNativeNotWhile is the kinds the file-intro ops do not start beside:
+// each starts the scanner's work or applies metadata in bulk. The scan and the
+// folder auto-scan only DISCOVER files; the book_file writes happen in the
+// books.library.scan-process runs they queue. Those, the import and the bulk
+// apply claim book_files as a whole in their Effects, and so do the file-intro
+// kinds, so core never runs one of them beside an intro write, whichever
+// started first.
 func fileIntroNativeNotWhile() []tasks.Kind {
 	return []tasks.Kind{
 		"books.library.scan", "books.library.scan-full", "books.library.import",
@@ -532,10 +505,6 @@ func (p *Plugin) runFileIntroTranscribeCore(ctx context.Context, params fileIntr
 	store := env.Store
 	dryRun := !env.Live
 	reporter := env.reporter(ctx)
-	var queue OpQueueReader
-	if store.HasOperationQueue() {
-		queue = store
-	}
 	var owners map[string]string // nil outside a batch: every file is in scope
 	if params.batch != nil {
 		owners = params.batch.fileOwners()
@@ -543,7 +512,7 @@ func (p *Plugin) runFileIntroTranscribeCore(ctx context.Context, params fileIntr
 	if params.ClearRunID != "" {
 		cleared, err := p.t6g4ClearFileIntros(ctx, fileIntroClearIO{
 			reads: store, writes: newHeldIntroWriter(context.WithoutCancel(ctx), env.Writer), writable: store.FileIntroWritesAvailable(), each: env.Each, scope: owners,
-		}, queue, reporter, params.ClearRunID, dryRun)
+		}, reporter, params.ClearRunID, dryRun)
 		return fileIntroResult{DryRun: dryRun, RunID: params.ClearRunID, Cleared: &cleared}, err
 	}
 
@@ -599,23 +568,6 @@ func (p *Plugin) runFileIntroTranscribeCore(ctx context.Context, params fileIntr
 	if !store.FileIntroWritesAvailable() {
 		return res, fmt.Errorf("%s: the store does not support per-file intro writes", fileIntroOpID)
 	}
-	// A live run refuses to start while a scan or bulk apply is running (see
-	// fileIntroWaitWhileBusy for why); the preview above never reaches here.
-	//
-	// Native parents wait at dispatch, including on resume. A child may be
-	// enqueued just as a legacy scan starts, so it still waits on that queue.
-	if params.batch != nil {
-		if err := waitWhileScanBusy(ctx, fileIntroOpID, queue, func(def string) {
-			env.Progress(base, base+1, mark+"paused — "+def+" is running; resumes when it finishes")
-		}); err != nil {
-			return res, err
-		}
-	} else if !resumed {
-		if err := fileIntroRefuseIfBusy(queue); err != nil {
-			return res, err
-		}
-	}
-
 	runID := env.OpID
 	if runID == "" {
 		runID = "run-" + time.Now().UTC().Format(time.RFC3339)
@@ -681,7 +633,7 @@ func (p *Plugin) runFileIntroTranscribeCore(ctx context.Context, params fileIntr
 	w := &fileIntroWorker{
 		// Every write holds its book (newHeldIntroWriter) for that write
 		// only, never across a clip's extraction or its whisper call.
-		store: store, writer: newHeldIntroWriter(context.WithoutCancel(ctx), env.Writer), queue: queue, reporter: reporter, accum: accum,
+		store: store, writer: newHeldIntroWriter(context.WithoutCancel(ctx), env.Writer), reporter: reporter, accum: accum,
 		runID: runID, onlyMissing: onlyMissing,
 	}
 	batches := chunkFileIntroGroups(groups, fileIntroBatchGroups)
@@ -803,7 +755,7 @@ var fileIntroCallMargin = func() time.Duration {
 }
 
 // fileIntroYieldMargin is how close to its deadline a native attempt gets before
-// it stops starting batches, stops waiting (scan-busy pause, outage retry) and
+// it stops starting batches, stops waiting (the outage retry) and
 // yields (tasks.ErrContinueInPlace) to a fresh attempt. It is a minute beyond
 // the call margin, so a batch is never started in the span where its whisper
 // call would be cut at once. It is computed once, at init, from the call margin
@@ -927,8 +879,7 @@ func (l *fileIntroBatchLoop) shouldYield() bool {
 // progress; the caller resets the bar to the exact prefix.
 //
 // The margin is checked before a batch starts, and by the batch's own waits
-// (the scan-busy pause before the whisper call and at the write gate, and the
-// outage retry sleep): a wait that would go on inside the margin returns
+// (the outage retry sleep): a wait that would go on inside the margin returns
 // errFileIntroYieldNow, and the batch is skipped like one that never started
 // (not done, not failed; results already answered but not yet written are
 // dropped and re-sent by the next attempt, at most one batch of whisper work
@@ -1063,7 +1014,6 @@ func previewFileIntros(reporter taskkit.Reporter, sel fileIntroSelection, onlyMi
 type fileIntroWorker struct {
 	store       fileIntroWorkerReads
 	writer      fileIntroWorkerWrites
-	queue       OpQueueReader
 	reporter    taskkit.Reporter
 	accum       *fileIntroAccum
 	runID       string
@@ -1079,9 +1029,8 @@ type fileIntroWorker struct {
 	// reporter is not required to be goroutine-safe.
 	progressMu sync.Mutex
 	// giveUp, when set (the native run, with a yield margin), reports that the
-	// run is inside its margin: the scan-busy pause and the outage retry sleep
-	// then stop waiting and the batch is left for the next attempt. nil (HEAD)
-	// waits as long as it always did.
+	// run is inside its margin: the outage retry sleep then stops waiting and
+	// the batch is left for the next attempt. nil waits as long as it needs.
 	giveUp func() bool
 	// callMargin and batchZeroDone bound the whisper call (see boundCall): zero
 	// and nil (HEAD) never cut a call.
@@ -1153,144 +1102,11 @@ func (w *fileIntroWorker) progress(msg string) {
 	_ = w.reporter.UpdateProgress(int(w.batchesDone.Load()), max(w.batchesTotal, 1), msg)
 }
 
-// fileIntroBusyDef returns the DefID of the first queued or running operation
-// the run must not write alongside, or "" when none is.
-func fileIntroBusyDef(active []database.OperationV2Row) string {
-	for _, op := range active {
-		if fileIntroBusyOps[op.DefID] && (op.Status == "running" || op.Status == "queued") {
-			return op.DefID
-		}
-	}
-	return ""
-}
-
-// fileIntroRefuseIfBusy is the START gate: a live run (or a clear) refuses to
-// begin while a scan or bulk apply is queued or running, and refuses when the
-// queue cannot be read. A point-in-time check, like the dedupe op's; the
-// per-batch write gate (fileIntroWaitWhileBusy before every write batch) is
-// what covers a scan that starts later.
-func fileIntroRefuseIfBusy(queue OpQueueReader) error {
-	if queue == nil {
-		return fmt.Errorf("%s: cannot verify no library scan is active; refusing to run", fileIntroOpID)
-	}
-	active, err := queue.ListActiveOperationsV2()
-	if err != nil {
-		return fmt.Errorf("%s: cannot list active operations; refusing to run: %w", fileIntroOpID, err)
-	}
-	if def := fileIntroBusyDef(active); def != "" {
-		return fmt.Errorf("%s: %s is queued or running; refusing to start — a scan rewrites book_file rows with a "+
-			"read-modify-write that can erase an intro result written between its read and its commit. Run this op "+
-			"when the scan has finished. If that row is a stale zombie with no live handle, clear it rather than "+
-			"bypassing this check", fileIntroOpID, def)
-	}
-	return nil
-}
-
-// waitWhileScanBusy blocks while a library scan or a bulk metadata apply
-// is queued or running. It selects on ctx.Done in every wait, calls onWait (may
-// be nil) with the blocking def each tick so the caller can re-announce itself
-// to the watchdog, and fails (never proceeds) when the queue cannot be read
-// repeatedly.
-//
-// WHY THIS GATES WRITES, not just batch starts: the scanner's batch upsert reads
-// the stored book_file row WITHOUT the per-file lock SetBookFileIntro and
-// ClearBookFileIntro take, then commits bare-row-plus-old-values. A result
-// committed between that read and that commit is wiped (transcript, done marker
-// and run id), and a cleared group can come back with its stale run id. The op
-// therefore calls this immediately before every batch of writes. It narrows the
-// race to the milliseconds between this return and the writes that follow it; it
-// does not remove it, because only a lock the scanner also takes could.
-//
-// opID names the calling op in the errors. Both transcribe ops use it: the
-// per-file op around every write batch, the per-book op around the book_file
-// writes it makes (timeout strikes).
-func waitWhileScanBusy(ctx context.Context, opID string, queue OpQueueReader, onWait func(def string)) error {
-	return waitWhileScanBusyUnless(ctx, opID, queue, onWait, nil)
-}
-
 // errFileIntroYieldNow is what a wait of the native transcribe-file-intros run
 // returns when it would have to keep waiting but the run is inside its yield
 // margin: the batch is left for the next attempt (not failed, not completed).
 // HEAD never sees it, because HEAD passes no giveUp.
 var errFileIntroYieldNow = errors.New("transcribe-file-intros: inside the yield margin; the batch is left for the next attempt")
-
-// waitWhileScanBusyUnless is waitWhileScanBusy with an optional bound: when
-// giveUp is non-nil and reports true while a scan or bulk apply is still
-// running, the wait ends with errFileIntroYieldNow instead of continuing. It is
-// asked only when the wait would otherwise go on, so a batch that finds no scan
-// running is never dropped for being inside the margin. A nil giveUp is the
-// unbounded wait HEAD always had.
-func waitWhileScanBusyUnless(ctx context.Context, opID string, queue OpQueueReader, onWait func(def string), giveUp func() bool) error {
-	if queue == nil {
-		return fmt.Errorf("%s: cannot verify no library scan is active; refusing to run", opID)
-	}
-	listErrs := 0
-	for {
-		// A cancelled run writes nothing more: check before reading the queue,
-		// not only while waiting, so a cancel that lands between two checks does
-		// not let the caller go on to write.
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		active, err := queue.ListActiveOperationsV2()
-		if err != nil {
-			listErrs++
-			if listErrs >= fileIntroPauseMaxListErrors {
-				return fmt.Errorf("%s: cannot list active operations (%d tries): %w", opID, listErrs, err)
-			}
-		} else {
-			listErrs = 0
-			busy := fileIntroBusyDef(active)
-			if busy == "" {
-				return nil
-			}
-			if giveUp != nil && giveUp() {
-				return errFileIntroYieldNow
-			}
-			if onWait != nil {
-				onWait(busy)
-			}
-		}
-		t := time.NewTimer(fileIntroPauseInterval)
-		select {
-		case <-ctx.Done():
-			t.Stop()
-			return ctx.Err()
-		case <-t.C:
-		}
-	}
-}
-
-// scanBusyNow is the non-blocking form of the gate: nil when no scan or bulk
-// apply is queued or running right now, an error naming it otherwise, and an
-// error when the queue cannot be read (a write that cannot be shown safe is not
-// made). The caller defers what it would have written.
-func scanBusyNow(opID string, queue OpQueueReader) error {
-	if queue == nil {
-		return fmt.Errorf("%s: cannot verify no library scan is active", opID)
-	}
-	active, err := queue.ListActiveOperationsV2()
-	if err != nil {
-		return fmt.Errorf("%s: cannot list active operations: %w", opID, err)
-	}
-	if def := fileIntroBusyDef(active); def != "" {
-		return fmt.Errorf("%s: %s is running", opID, def)
-	}
-	return nil
-}
-
-// fileIntroWaitWhileBusy is waitWhileScanBusy for the per-file op.
-func fileIntroWaitWhileBusy(ctx context.Context, queue OpQueueReader, onWait func(def string)) error {
-	return waitWhileScanBusy(ctx, fileIntroOpID, queue, onWait)
-}
-
-// waitWhileBusy is the per-file op's scan gate (waitWhileScanBusyUnless with the
-// worker's giveUp, nil for HEAD) announcing the pause in the op's progress line.
-func (w *fileIntroWorker) waitWhileBusy(ctx context.Context) error {
-	return waitWhileScanBusyUnless(ctx, fileIntroOpID, w.queue, func(def string) {
-		w.progress(introLiveMarker + "paused — " + def + " is running; resumes when it finishes")
-	}, w.giveUp)
-}
 
 // sleepOrYield waits d, ctx-aware. With no giveUp it is one timer (HEAD's wait,
 // unchanged); with one it waits in fileIntroPauseInterval slices and returns
@@ -1466,9 +1282,6 @@ func (w *fileIntroWorker) callWhisper(ctx context.Context, jobs map[string]fileI
 
 // runBatch handles one batch of groups and returns how many files it settled.
 func (w *fileIntroWorker) runBatch(ctx context.Context, groups []fileIntroGroup) (int, error) {
-	if err := w.waitWhileBusy(ctx); err != nil {
-		return 0, err
-	}
 	log := w.reporter.Logger()
 	settled := 0
 
@@ -1600,14 +1413,6 @@ func (w *fileIntroWorker) runBatch(ctx context.Context, groups []fileIntroGroup)
 		}
 	}
 
-	// WRITE GATE. The whisper call above can take minutes, so the check at the
-	// top of this function is stale by now: a scan may have started meanwhile.
-	// Hold the results (a few files' worth of text) until none is running, then
-	// write at once. Nothing is lost if the run is cancelled here: the files are
-	// still undone and the next run picks them up.
-	if err := w.waitWhileBusy(ctx); err != nil {
-		return settled, err
-	}
 	for gi, g := range groups {
 		gr := results[gi]
 		n, err := w.applyGroup(g, gr)

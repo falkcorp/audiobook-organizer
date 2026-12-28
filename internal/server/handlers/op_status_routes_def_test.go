@@ -4,6 +4,7 @@
 package handlers_test
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"slices"
@@ -28,10 +29,10 @@ const otherOpMessage = "moving state for user 01INVENTEDOTHEROP00000A"
 // reaches the body.
 func TestAIResults_AnotherOperationsIdIsNotFound(t *testing.T) {
 	store := databasemocks.NewMockStore(t)
-	store.EXPECT().GetOperationV2("op-other").Return(&database.OperationV2Row{
-		ID: "op-other", DefID: "repairs.apply", Status: "running", ProgressMessage: otherOpMessage,
-	}, nil)
-	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, taskstart.Starter{})
+	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, taskstart.Starter{}).
+		WithCoreRuns(oneRun(&database.OperationV2Row{
+			ID: "op-other", DefID: "repairs.apply", Status: "running", ProgressMessage: otherOpMessage,
+		}))
 	c, w := newDiagCtx(http.MethodGet, "/diagnostics/ai-results/op-other", "",
 		gin.Params{{Key: "operationId", Value: "op-other"}})
 	h.GetAIResults(c)
@@ -44,7 +45,7 @@ const ownRunMessage = "importing for user_id=01INVENTEDOWNRUN000000A"
 
 // opAccessHolding is an op-text reader whose caller holds exactly perms.
 func opAccessHolding(perms ...auth.Permission) *opaccess.Repairs {
-	return opaccess.NewRepairs(nil, nil, func(_ *gin.Context, p auth.Permission) bool {
+	return opaccess.NewRepairs(nil, func(_ *gin.Context, p auth.Permission) bool {
 		return slices.Contains(perms, p)
 	})
 }
@@ -55,10 +56,10 @@ func opAccessHolding(perms ...auth.Permission) *opaccess.Repairs {
 func TestAIResults_ProgressMessageGoesThroughTheTextRule(t *testing.T) {
 	newHandler := func(t *testing.T) *handlers.DiagnosticsHandler {
 		store := databasemocks.NewMockStore(t)
-		store.EXPECT().GetOperationV2("op-ai").Return(&database.OperationV2Row{
-			ID: "op-ai", DefID: handlers.DiagnosticsAIDefID, Status: "running", ProgressMessage: ownRunMessage,
-		}, nil)
-		return handlers.NewDiagnosticsHandler(store, nil, nil, nil, taskstart.Starter{})
+		return handlers.NewDiagnosticsHandler(store, nil, nil, nil, taskstart.Starter{}).
+			WithCoreRuns(oneRun(&database.OperationV2Row{
+				ID: "op-ai", DefID: handlers.DiagnosticsAIDefID, Status: "running", ProgressMessage: ownRunMessage,
+			}))
 	}
 	read := func(h *handlers.DiagnosticsHandler) string {
 		c, w := newDiagCtx(http.MethodGet, "/diagnostics/ai-results/op-ai", "",
@@ -79,8 +80,8 @@ func TestAIRoutes_AStoreFailureIsA500AndAMissingRowA404(t *testing.T) {
 	boom := errors.New("pebble: batcave read failed")
 	run := func(t *testing.T, row *database.OperationV2Row, err error, call func(*handlers.DiagnosticsHandler) int) int {
 		store := databasemocks.NewMockStore(t)
-		store.EXPECT().GetOperationV2("op-ai").Return(row, err)
-		return call(handlers.NewDiagnosticsHandler(store, nil, nil, nil, taskstart.Starter{}))
+		return call(handlers.NewDiagnosticsHandler(store, nil, nil, nil, taskstart.Starter{}).
+			WithCoreRuns(func(context.Context, string, string) (*database.OperationV2Row, error) { return row, err }))
 	}
 	results := func(h *handlers.DiagnosticsHandler) int {
 		c, w := newDiagCtx(http.MethodGet, "/diagnostics/ai-results/op-ai", "", gin.Params{{Key: "operationId", Value: "op-ai"}})

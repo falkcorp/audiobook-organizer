@@ -408,7 +408,7 @@ func TestDuplicateCopies_BoxSetLookupUnavailableAtApplyRefuses(t *testing.T) {
 	d, a, _ := ubik(t)
 	r := rowOf(t, d.planFor(t, dcFixerID, "op-plan", nil), a)
 	require.True(t, r.Applicable(), r.SkipReason)
-	d.p.deps = scanDeps{root: d.root, store: dcNoHashLookup{d.s}, labels: d.labels, scan: &scriptedScan{renewsLeft: -1}, ops: d.ops}
+	d.p.deps = scanDeps{root: d.root, store: dcNoHashLookup{d.s}, labels: d.labels, scan: &scriptedScan{renewsLeft: -1}}
 	out := d.applyFor(t, dcFixerID, "op-plan", "op-apply", []string{r.RowID})
 	require.Zero(t, out.Applied)
 	ab, err := d.s.GetBookByID(a)

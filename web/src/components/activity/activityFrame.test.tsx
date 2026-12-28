@@ -71,7 +71,6 @@ function fakeBindings(over: Partial<ActivityBindings> = {}): ActivityBindings {
     operations: {
       cancel: vi.fn().mockResolvedValue(undefined),
       discard: vi.fn().mockResolvedValue(undefined),
-      clearStale: vi.fn().mockResolvedValue(undefined),
       retry: vi.fn().mockResolvedValue({ id: 'new-id-0000', mode: 'requeued_new' }),
       finish: vi.fn().mockResolvedValue(undefined),
       logs: vi.fn().mockResolvedValue([]),

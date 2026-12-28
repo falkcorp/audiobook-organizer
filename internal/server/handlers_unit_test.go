@@ -23,7 +23,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart/taskstarttest"
 	"github.com/falkcorp/audiobook-organizer/internal/cache"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
-	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/system"
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -111,73 +110,12 @@ func TestHandler_HealthCheck_DBError(t *testing.T) {
 
 // =============== getOperationLogs ===============
 
-// =============== getOperationResult ===============
-
-func TestHandler_GetOperationResult_WithData(t *testing.T) {
-	srv, mockStore, router := setupHandlerTest(t)
-
-	resultData := `{"files_processed":10}`
-	// v2 is the only keyspace this route reads as of 2026-09-07. It used to fall
-	// back to GetOperationByID, and these three tests pinned that arm; the
-	// fallback went with the rest of the v1 reads once UpdateOperationResultData
-	// lost its last production writer (#3103), leaving it able to serve only
-	// pre-2026-08-23 rows in a keyspace being deleted.
-	mockStore.EXPECT().GetOperationV2("op-1").Return(
-		&database.OperationV2Row{ID: "op-1", Status: "completed", ResultData: &resultData}, nil)
-
-	router.GET("/operations/:id/result", newOperationsHandler(srv).GetOperationResult)
-
-	req := httptest.NewRequest("GET", "/operations/op-1/result", nil)
-	w := httptest.NewRecorder()
-	router.ServeHTTP(w, req)
-
-	assert.Equal(t, http.StatusOK, w.Code)
-	var resp map[string]any
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	data := resp["data"].(map[string]any)
-	assert.NotNil(t, data["result_data"])
-}
-
-func TestHandler_GetOperationResult_NoData(t *testing.T) {
-	srv, mockStore, router := setupHandlerTest(t)
-
-	// A row that exists but carries no result is still 200 — the run happened and
-	// simply produced no payload, which is not the same as "no such operation".
-	mockStore.EXPECT().GetOperationV2("op-1").Return(
-		&database.OperationV2Row{ID: "op-1", Status: "completed", ResultData: nil}, nil)
-
-	router.GET("/operations/:id/result", newOperationsHandler(srv).GetOperationResult)
-
-	req := httptest.NewRequest("GET", "/operations/op-1/result", nil)
-	w := httptest.NewRecorder()
-	router.ServeHTTP(w, req)
-
-	assert.Equal(t, http.StatusOK, w.Code)
-}
-
-func TestHandler_GetOperationResult_NotFound(t *testing.T) {
-	srv, mockStore, router := setupHandlerTest(t)
-
-	// Absent from v2 is now absent, full stop — there is no second keyspace left
-	// to consult before answering 404.
-	mockStore.EXPECT().GetOperationV2("nope").Return(nil, nil)
-
-	router.GET("/operations/:id/result", newOperationsHandler(srv).GetOperationResult)
-
-	req := httptest.NewRequest("GET", "/operations/nope/result", nil)
-	w := httptest.NewRecorder()
-	router.ServeHTTP(w, req)
-
-	assert.Equal(t, http.StatusNotFound, w.Code)
-}
-
 // =============== getOperationChanges ===============
 
 func TestHandler_GetOperationChanges_Success(t *testing.T) {
 	srv, mockStore, router := setupHandlerTest(t)
 
 	changes := []*database.OperationChange{{ID: "c1", OperationID: "op-1"}}
-	mockStore.EXPECT().GetOperationV2("op-1").Return(nil, nil)
 	mockStore.EXPECT().GetOperationChanges("op-1").Return(changes, nil)
 
 	router.GET("/operations/:id/changes", newOperationsHandler(srv).GetOperationChanges)
@@ -399,12 +337,6 @@ func TestHandler_GetDashboard_Success(t *testing.T) {
 		StateDistribution:  map[string]int{"new": 50, "organized": 50},
 	}
 	mockStore.EXPECT().GetDashboardStats().Return(stats, nil)
-	// `recentOperations` moved off GetRecentOperations (the v1 `operation:`
-	// keyspace) on 2026-09-07: nothing has minted a v1 row since the minter was
-	// retired 2026-08-23, so it was serving five rows from mid-August with
-	// nothing to mark them stale.
-	mockStore.EXPECT().ListOperationsV2Since(time.Time{}, system.RecentOperationsWindow).Return(nil, nil)
-
 	router.GET("/dashboard", newSystemHandler(srv).GetDashboard)
 
 	req := httptest.NewRequest("GET", "/dashboard", nil)

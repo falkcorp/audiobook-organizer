@@ -2605,7 +2605,7 @@ func (s *Server) setupRoutes() error {
 			//
 			// NOTE: the operations-domain routes (GET /operations,
 			// /operations/stale, POST /operations/{scan,organize,transcode,
-			// optimize,clear-stale,optimize-database,sweep-tombstones,
+			// optimize,optimize-database,sweep-tombstones,
 			// set-internal-flag}, GET /operations/audit-files, GET
 			// /operations/:id/{status,logs,result,changes}, GET
 			// /operations/:id/undo/preflight, DELETE /operations/:id, DELETE

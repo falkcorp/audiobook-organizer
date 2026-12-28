@@ -35,7 +35,6 @@ type FixerStores interface {
 // off them.
 type FixerBookStores interface {
 	OpsStore() OpsStore
-	OperationQueueStore() OpQueueReader
 	VersionPrimaryStore() VersionPrimaryStore
 	IngestVersionStore() versions.IngestStore
 	FragmentRepairReader() FragmentRepairReader

@@ -35,11 +35,11 @@ func TestReader_MayReadResult(t *testing.T) {
 		"ordinary op, viewer":      {"library.scan", []auth.Permission{auth.PermLibraryView}, true},
 	} {
 		c, _ := ctxHolding()
-		r := NewRepairs(fixers{}, noOps, holdsOnly(tc.held...)).For(c)
+		r := NewRepairs(fixers{}, holdsOnly(tc.held...)).For(c)
 		require.Equal(t, tc.want, r.MayReadResult(row(tc.def)), name)
 	}
 	c, _ := ctxHolding()
-	require.True(t, NewRepairs(fixers{}, noOps, holdsOnly()).For(c).MayReadResult(nil), "no row")
+	require.True(t, NewRepairs(fixers{}, holdsOnly()).For(c).MayReadResult(nil), "no row")
 
 	// Unwired (nil *Repairs): fail closed for a user-data result, open for the rest.
 	var unwired *Repairs
@@ -54,7 +54,7 @@ func TestReader_RequireResultAndWithoutResult(t *testing.T) {
 	row := database.OperationV2Row{ID: "op", DefID: merge.UserStateRepairOpID, Params: `{"apply":true}`, ResultData: new(`{"items":[1]}`)}
 
 	c, w := ctxHolding()
-	r := NewRepairs(fixers{}, noOps, holdsOnly(auth.PermLibraryView)).For(c)
+	r := NewRepairs(fixers{}, holdsOnly(auth.PermLibraryView)).For(c)
 	require.False(t, r.RequireResult(&row))
 	require.Contains(t, []int{401, 403}, w.Code, "refused (RespondPermissionDenied: 401 with no user on the context, 403 for a signed-in caller)")
 	got := r.WithoutResult(row)
@@ -65,7 +65,7 @@ func TestReader_RequireResultAndWithoutResult(t *testing.T) {
 	require.Equal(t, `{"apply":true}`, row.Params)
 
 	c, w = ctxHolding()
-	r = NewRepairs(fixers{}, noOps, holdsOnly(auth.PermLibraryView, auth.PermUsersManage)).For(c)
+	r = NewRepairs(fixers{}, holdsOnly(auth.PermLibraryView, auth.PermUsersManage)).For(c)
 	require.True(t, r.RequireResult(&row))
 	require.Equal(t, 200, w.Code)
 	require.Equal(t, row, r.WithoutResult(row))

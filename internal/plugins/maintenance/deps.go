@@ -426,10 +426,6 @@ type StoreProvider interface {
 type opsStoreProvider interface {
 	// OpsStore is the common path: 92 methods, used by most of the sites.
 	OpsStore() OpsStore
-	// OperationQueueStore serves the dedupe-book-file-rows scan guard: an apply
-	// run must refuse while library.scan is queued or running, because a scan
-	// concurrently rewrites the same book_file rows that op deletes.
-	OperationQueueStore() OpQueueReader
 	// VersionPrimaryStore serves version-group-primary-repair: the chapter
 	// table (the fallback when ffprobe cannot read a file) and the metadata
 	// history its apply records after each write.
@@ -607,31 +603,13 @@ type BookTagReader interface {
 }
 
 // VersionPrimaryStore is what version-group-primary-repair needs beyond
-// OpsStore. Its own accessor, like OpQueueReader, because OpsStore and
+// OpsStore. Its own accessor because OpsStore and
 // opsRecordsAndQueue are both at the interfacebloat cap of 8. Both methods
 // are part of database.Store, so the production decorator forwards them and
 // a plain `return s.store` is correct.
 type VersionPrimaryStore interface {
 	database.ChapterReader
 	RecordMetadataChange(record *database.MetadataChangeRecord) error
-}
-
-// OpQueueReader is the single method the dedupe repair needs to see whether a
-// library scan is in flight.
-//
-// It is its OWN accessor rather than a method on OpsStore because OpsStore is
-// already at the interfacebloat cap of 8 embeds (.golangci.yml
-// settings.interfacebloat.max) -- the same mechanical reason MetadataCacheStore
-// and FileProvenanceStore have their own accessors. Adding it to OpsStore or to
-// opsHousekeeping would break the lint gate, and widening the 55-method common
-// path for one caller is what those accessors exist to avoid.
-//
-// Unlike FileProvenanceStore, this needs no database.AsCapability resolution:
-// ListActiveOperationsV2 is part of database.Store (via operationsStore ->
-// OpsV2Store), so the production decorator forwards it like any other Store
-// method and a plain `return s.store` is correct.
-type OpQueueReader interface {
-	ListActiveOperationsV2() ([]database.OperationV2Row, error)
 }
 
 // MetadataRunners runs the metadata enrichment and write-back operations.

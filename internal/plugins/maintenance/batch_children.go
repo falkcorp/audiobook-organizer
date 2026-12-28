@@ -296,10 +296,6 @@ func (p *Plugin) fileIntroBatchParent(rc *tasks.RC, base t6g4Base, in fileIntroN
 		return p.runFileIntroTranscribeCore(rc.Context(), params, fileIntroEnv{t6g4Base: base})
 	}
 	store := base.Store
-	var queue OpQueueReader
-	if store.HasOperationQueue() {
-		queue = store
-	}
 	runID := string(rc.RunID())
 	host := newBatchHost(rc, base, fileIntroBatchChildKind)
 	childParams := func(batch int, books []batchBook) any {
@@ -312,13 +308,6 @@ func (p *Plugin) fileIntroBatchParent(rc *tasks.RC, base t6g4Base, in fileIntroN
 
 	if !store.FileIntroWritesAvailable() {
 		return fileIntroResult{}, fmt.Errorf("%s: the store does not support per-file intro writes", fileIntroOpID)
-	}
-	// A live run refuses to start while a scan or bulk apply is running; a
-	// resumed attempt and every child wait instead (see runFileIntroTranscribeCore).
-	if !rc.Resumed() {
-		if err := fileIntroRefuseIfBusy(queue); err != nil {
-			return fileIntroResult{}, err
-		}
 	}
 
 	cores, err := store.GetAllBookFilesCore()

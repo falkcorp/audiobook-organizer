@@ -26,6 +26,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 func decodeAs[T any](t *testing.T, w *httptest.ResponseRecorder) T {
@@ -36,9 +37,8 @@ func decodeAs[T any](t *testing.T, w *httptest.ResponseRecorder) T {
 	return v
 }
 
-// whoMayRead is what each seeded op's fixer allows, per role. The op that
-// states no fixer is readable by no one, and the unknown-fixer op needs the
-// fallback set (admins only).
+// whoMayRead is what each seeded op's fixer allows, per role; the unknown-fixer op
+// needs every permission (admins only).
 func (f *repairsOpAccessFixture) readable(who string) []string {
 	switch who {
 	case "viewer":
@@ -371,31 +371,19 @@ func TestActivity_CompactedDigestLeavesOutWhatTheCallerMayNotRead(t *testing.T) 
 // Not parallel: it swaps the process-wide config.
 func TestDashboard_RecentOperationsLeaveOutRepairsRuns(t *testing.T) {
 	f := newRepairsOpAccessFixture(t)
-	store, ok := f.srv.storeForWiring().(*database.PebbleStore)
-	require.True(t, ok)
-
-	// A failed settings.manage-fixer run, the newest operation of all, whose
-	// error text and actor name the target user; and five more behind it, so the
-	// five newest operations are all repairs runs a viewer may not read.
+	// A failed settings.manage-fixer run, the newest of all, whose error text
+	// and actor name the target user; and five more behind it, so the five
+	// newest runs are all repairs runs a viewer may not read.
 	const failedID = "op-repairs-apply-failed"
 	now := time.Now().UTC()
-	errText := "apply failed for target_user_id=" + secondaryUserID
-	actor := secondaryUserID
 	hidden := []string{failedID}
-	require.NoError(t, store.InsertOperationV2(database.OperationV2Row{
-		ID: failedID, DefID: repairs.ApplyOpID, Plugin: "test", Status: "failed",
-		Params: `{"fixer_id":"` + scopedFixerID + `"}`, ErrorMessage: &errText, ActorUserID: &actor,
-		QueuedAt: now.Add(10 * time.Minute),
-	}))
+	failed := repairsRun(failedID, scopedFixerID, now.Add(10*time.Minute), "")
+	failed.State, failed.Error, failed.Actor.UserID = tasks.StateFailed, "apply failed for target_user_id="+secondaryUserID, secondaryUserID
+	f.runs.add(failed)
 	for i := range 5 {
 		id := "op-repairs-plan-newer-" + strconv.Itoa(i)
 		hidden = append(hidden, id)
-		res := `{"params":{"target_user_id":"` + secondaryUserID + `"}}`
-		require.NoError(t, store.InsertOperationV2(database.OperationV2Row{
-			ID: id, DefID: repairs.PlanOpID, Plugin: "test", Status: "completed",
-			Params: `{"fixer_id":"` + scopedFixerID + `"}`, ResultData: &res,
-			QueuedAt: now.Add(time.Duration(2+i) * time.Minute), CompletedAt: &now,
-		}))
+		f.runs.add(repairsRun(id, scopedFixerID, now.Add(time.Duration(2+i)*time.Minute), `{"params":{"target_user_id":"`+secondaryUserID+`"}}`))
 	}
 
 	type dash struct {
@@ -453,20 +441,12 @@ func TestSystemStatus_RecentOperationsLeaveOutRepairsRuns(t *testing.T) {
 	const ars = "maintenance.audible-read-status"
 	f := newRepairsOpAccessFixture(t)
 	mgr := opsManagerToken(t, f)
-	store, ok := f.srv.storeForWiring().(*database.PebbleStore)
-	require.True(t, ok)
-
 	now := time.Now().UTC()
 	hidden := []string{}
 	for i := range 6 {
 		id := "op-ars-plan-newer-" + strconv.Itoa(i)
 		hidden = append(hidden, id)
-		res := `{"params":{"target_user_id":"` + secondaryUserID + `"}}`
-		require.NoError(t, store.InsertOperationV2(database.OperationV2Row{
-			ID: id, DefID: repairs.PlanOpID, Plugin: "test", Status: "completed",
-			Params: `{"fixer_id":"` + ars + `"}`, ResultData: &res,
-			QueuedAt: now.Add(time.Duration(2+i) * time.Minute), CompletedAt: &now,
-		}))
+		f.runs.add(repairsRun(id, ars, now.Add(time.Duration(2+i)*time.Minute), `{"params":{"target_user_id":"`+secondaryUserID+`"}}`))
 	}
 
 	type status struct {
@@ -533,9 +513,6 @@ func opsManagerToken(t *testing.T, f *repairsOpAccessFixture) string {
 func TestPlanResultParams_NamingATargetUserNeedsUsersManage(t *testing.T) {
 	f := newRepairsOpAccessFixture(t)
 	mgr := opsManagerToken(t, f)
-	store, ok := f.srv.storeForWiring().(*database.PebbleStore)
-	require.True(t, ok)
-
 	now := time.Now().UTC()
 	for _, fixer := range []string{"maintenance.audible-read-status", "master-list-import"} {
 		plan, err := json.Marshal(repairs.PlanResult{
@@ -543,13 +520,8 @@ func TestPlanResultParams_NamingATargetUserNeedsUsersManage(t *testing.T) {
 			PlannedAt: now, Total: 3, Applicable: 2, SkippedByKind: map[string]int{},
 		})
 		require.NoError(t, err)
-		res := string(plan)
 		id := "op-plan-" + strings.ReplaceAll(fixer, ".", "-")
-		require.NoError(t, store.InsertOperationV2(database.OperationV2Row{
-			ID: id, DefID: repairs.PlanOpID, Plugin: "test", Status: "completed",
-			Params: `{"fixer_id":"` + fixer + `"}`, ResultData: &res,
-			QueuedAt: now, CompletedAt: &now,
-		}))
+		f.runs.add(repairsRun(id, fixer, now, string(plan)))
 		for _, route := range []string{"result"} {
 			path := opReadPaths(id)[route]
 			for who, token := range map[string]string{"viewer": f.viewer, "editor": f.editor, "ops manager": mgr} {

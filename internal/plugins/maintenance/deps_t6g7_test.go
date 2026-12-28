@@ -62,6 +62,7 @@ func g7Inputs(t *testing.T) (G7Inputs, *g7FakeMerge, *atomic.Int32, string) {
 		},
 		RootDir:               func() string { return t.TempDir() },
 		StandDownKey:          "books.gotham-watch",
+		LiveRunIDs:            func() (map[string]struct{}, error) { return nil, nil },
 		InvalidateSeriesCache: func() {},
 		SupportedExtensions:   func() []string { return []string{".m4b"} },
 	}, merge, wb, id

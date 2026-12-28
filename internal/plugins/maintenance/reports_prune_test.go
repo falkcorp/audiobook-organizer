@@ -10,8 +10,6 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
-
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 )
 
 type reportsPruneQueue struct {
@@ -19,22 +17,21 @@ type reportsPruneQueue struct {
 	err error
 }
 
-func (q reportsPruneQueue) ListActiveOperationsV2() ([]database.OperationV2Row, error) {
-	var rows []database.OperationV2Row
+func (q reportsPruneQueue) liveRunIDs() (map[string]struct{}, error) {
+	live := map[string]struct{}{}
 	for _, id := range q.ids {
-		rows = append(rows, database.OperationV2Row{ID: id, Status: "running"})
+		live[id] = struct{}{}
 	}
-	return rows, q.err
+	return live, q.err
 }
 
 type reportsPruneDeps struct {
 	fakeDeps
 	root string
-	q    OpQueueReader
+	q    *reportsPruneQueue
 }
 
-func (d reportsPruneDeps) RootDir() string                    { return d.root }
-func (d reportsPruneDeps) OperationQueueStore() OpQueueReader { return d.q }
+func (d reportsPruneDeps) RootDir() string { return d.root }
 
 // seedReport writes name under dir with the given age and returns its path.
 func seedReport(t *testing.T, dir, name string, age time.Duration, size int) string {
@@ -267,7 +264,7 @@ func TestReportsPrune_OpModes(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			root, doomed := seedOpFixture(t)
-			p := New(reportsPruneDeps{root: root, q: reportsPruneQueue{}})
+			p := New(reportsPruneDeps{root: root, q: &reportsPruneQueue{}})
 			rep := &resultReporter{}
 			err := p.runReportsPrune(context.Background(), json.RawMessage(tc.params), rep)
 			if (err != nil) != tc.wantErr {
@@ -288,7 +285,7 @@ func TestReportsPrune_OpModes(t *testing.T) {
 
 func TestReportsPrune_LiveRunAndQueueFailures(t *testing.T) {
 	root, doomed := seedOpFixture(t)
-	live := New(reportsPruneDeps{root: root, q: reportsPruneQueue{ids: []string{"4"}}})
+	live := New(reportsPruneDeps{root: root, q: &reportsPruneQueue{ids: []string{"4"}}})
 	if err := live.runReportsPrune(context.Background(), json.RawMessage(`{"dry_run":false}`), &resultReporter{}); err != nil {
 		t.Fatal(err)
 	}
@@ -297,7 +294,7 @@ func TestReportsPrune_LiveRunAndQueueFailures(t *testing.T) {
 	}
 	for name, d := range map[string]reportsPruneDeps{
 		"nil queue":   {root: root},
-		"queue error": {root: root, q: reportsPruneQueue{err: os.ErrInvalid}},
+		"queue error": {root: root, q: &reportsPruneQueue{err: os.ErrInvalid}},
 	} {
 		if err := New(d).runReportsPrune(context.Background(), json.RawMessage(`{"dry_run":false}`), &resultReporter{}); err == nil {
 			t.Errorf("%s: want refusal", name)

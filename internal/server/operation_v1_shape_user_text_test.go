@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 // The reconcile scan read and the candidate-fetch results serve a stored
@@ -23,17 +23,14 @@ import (
 func TestV1ShapeOperations_TextNamingAUserNeedsUsersManage(t *testing.T) {
 	f := newRepairsOpAccessFixture(t)
 	mgr := opsManagerToken(t, f)
-	store := f.srv.storeForWiring()
 	now := time.Now().UTC()
 	const marker = "01INVENTEDV1SHAPEUSER000A"
 	userErr := "merge failed: user_id=" + marker + " could not be moved"
 	userMsg := "moving state for user " + marker
 	for id, def := range map[string]string{"op-reconcile-scan": "reconcile.scan", "op-candidate-fetch": "metadata.candidate-fetch"} {
-		e := userErr
-		require.NoError(t, store.InsertOperationV2(database.OperationV2Row{
-			ID: id, DefID: def, Plugin: "test", Status: "failed", Params: `{}`,
-			ErrorMessage: &e, ProgressMessage: userMsg, QueuedAt: now, CompletedAt: &now,
-		}))
+		run := endedRun(t, id, def, now, "")
+		run.State, run.Error, run.Current = tasks.StateFailed, userErr, userMsg
+		f.runs.add(run)
 	}
 
 	for name, path := range map[string]string{

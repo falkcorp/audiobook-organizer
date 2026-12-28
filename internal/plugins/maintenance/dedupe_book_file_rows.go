@@ -383,37 +383,6 @@ func (p *Plugin) runDedupeBookFileRowsCore(ctx context.Context, params DedupeBoo
 	log.Info("dedupe-book-file-rows: starting", "apply", params.Apply, "limit", params.Limit,
 		"book_ids", len(scope), "cross_folder", params.CrossFolder, "remove_row_ids", len(params.RemoveRowIDs))
 
-	// 🔴 FAIL CLOSED. A library.scan rewrites the same book_file rows this op
-	// deletes, so a concurrent scan can resurrect a row we just collapsed or
-	// mutate the keeper mid-flight. Applies refuse; a dry run is read-only and is
-	// allowed through so an operator can still take the census during a scan.
-	//
-	// This is a POINT-IN-TIME check, not a lock: a scan enqueued one second later
-	// is not caught. DependsOn (dedupeBookFileRowsDef) narrows that window at
-	// dispatch. The op is not scan-proof; it is scan-aware.
-	if params.Apply {
-		if !store.HasOperationQueue() {
-			return dedupeBookFileRowsResult{}, fmt.Errorf("dedupe-book-file-rows: cannot verify no library.scan is active; refusing to apply")
-		}
-		active, aerr := store.ListActiveOperationsV2()
-		if aerr != nil {
-			// Fail CLOSED: an unreadable queue is not proof of an idle queue.
-			return dedupeBookFileRowsResult{}, fmt.Errorf("dedupe-book-file-rows: cannot list active operations; refusing to apply: %w", aerr)
-		}
-		for _, op := range active {
-			if op.DefID == "library.scan" && (op.Status == "running" || op.Status == "queued") {
-				// A ZOMBIE 'running' ROW WITH NO LIVE HANDLE ALSO LANDS HERE, and
-				// that is the safe direction — say so, or the next operator reads
-				// this as the op being broken instead of the queue being stale.
-				return dedupeBookFileRowsResult{}, fmt.Errorf(
-					"dedupe-book-file-rows: library.scan is %s (op %s); refusing to apply — a running scan "+
-						"rewrites the rows this op deletes. If that scan is a stale/zombie row with no live "+
-						"handle, clear it before re-running rather than bypassing this check",
-					op.Status, op.ID)
-			}
-		}
-	}
-
 	if params.RestoreFromOp != "" {
 		return dedupeBookFileRowsResult{RemoveNamedOnly: true}, p.finishRestoreNamedRows(t6g4DedupeRowsView{store, w}, params, reportPath, env.reporter(ctx))
 	}

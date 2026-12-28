@@ -13,7 +13,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 
@@ -115,11 +114,6 @@ func (j *mergeChapterGroupsJob) Run(ctx context.Context, store maintenance.JobSt
 	p.DryRun = dryRun
 	if !dryRun && len(p.Groups) == 0 {
 		return errChapterMergeNoGroups
-	}
-	if !dryRun {
-		if err := refuseDuringLibraryScan(store, j.ID()); err != nil {
-			return err
-		}
 	}
 	bs, ok := store.(chapterBlockerStore)
 	if !ok {
@@ -659,56 +653,3 @@ func (j *mergeChapterGroupsJob) Policy() maintenance.ExecutionPolicy {
 // chapterLibraryScanKey is library.scan's ConcurrencyKey
 // (internal/server/library_core_ops.go).
 const chapterLibraryScanKey = "library.scan"
-
-// chapterActiveOpsStore is what the scan guard reads. database.Store (and so
-// any Store-embedding decorator) has it.
-type chapterActiveOpsStore interface {
-	ListActiveOperationsV2() ([]database.OperationV2Row, error)
-}
-
-// refuseDuringLibraryScan fails a real merge while a library.scan is
-// running: the ConcurrencyKey keeps the dispatcher from starting both, and
-// this covers any path into Run that did not go through it. It fails CLOSED:
-// a store that cannot list operations is not proof that no scan runs. A
-// zombie "running" scan row (silent past chapterZombieScanAfter) is ignored
-// with a warning, the way the registry skips rows with no live handle.
-func refuseDuringLibraryScan(store maintenance.JobStore, opName string) error {
-	qs, ok := store.(chapterActiveOpsStore)
-	if !ok {
-		return fmt.Errorf("%s: cannot verify that no library.scan is running; refusing to write", opName)
-	}
-	active, err := qs.ListActiveOperationsV2()
-	if err != nil {
-		return fmt.Errorf("%s: cannot list active operations; refusing to write: %w", opName, err)
-	}
-	now := time.Now()
-	for _, op := range active {
-		if op.DefID != chapterLibraryScanKey || op.Status != "running" {
-			continue
-		}
-		last := op.QueuedAt
-		for _, t := range []*time.Time{op.StartedAt, op.LastProgressAt} {
-			if t != nil && t.After(last) {
-				last = *t
-			}
-		}
-		if now.Sub(last) > chapterZombieScanAfter {
-			chapterLog.Warn("merge-chapter-groups: ignoring library.scan row %s: running but silent for %s (a zombie row; the registry skips it too)",
-				logger.SanitizeLogValue(op.ID), now.Sub(last).Round(time.Second))
-			continue
-		}
-		return fmt.Errorf("merge-chapter-groups: library.scan is running (op %s); refusing to merge during a scan", op.ID)
-	}
-	return nil
-}
-
-// chapterZombieScanAfter is how long a "running" library.scan row may be
-// silent (no start, no progress stamp) before this guard treats it as a
-// zombie. The registry's own test for a zombie is "no live run handle"
-// (registry.hasLiveHandle), which a job cannot see; the observable
-// equivalent is the watchdog: a live run that reports no progress for its
-// ProgressTimeout (library.scan uses the 5-minute default) is canceled and
-// leaves "running". So a row silent for 3x that long has no live run behind
-// it. Serialization against a LIVE scan does not depend on this guard at
-// all: the shared ConcurrencyKey (dispatcher Gate 3) keeps the two apart.
-const chapterZombieScanAfter = 15 * time.Minute

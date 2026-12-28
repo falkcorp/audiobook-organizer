@@ -8,7 +8,6 @@ package maintenance
 // the guard's tag reader, which the native kinds read too.
 
 import (
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 )
 
@@ -16,7 +15,6 @@ import (
 // versions) do so through a type assertion on the queue store. Production
 // hands them a database.Store, so pin that database.Store has the method: an
 // assertion whose method is missing there would fail only in prod.
-var _ repairs.OpReader = database.Store(nil)
 
 // guardTagSource is the one accessor repairsGuardTags reads. An operation
 // passes its deps; a fixer passes the stores the shell bound (FixerStores), so

@@ -159,12 +159,6 @@ func (h headT6G4Store) GetFileHistory(bookFileID string) ([]database.FileEvent, 
 	return h.prov.GetFileHistory(bookFileID)
 }
 
-func (h headT6G4Store) HasOperationQueue() bool { return h.deps.OperationQueueStore() != nil }
-
-func (h headT6G4Store) ListActiveOperationsV2() ([]database.OperationV2Row, error) {
-	return h.deps.OperationQueueStore().ListActiveOperationsV2()
-}
-
 func (h headT6G4Store) RootDir() string { return h.deps.RootDir() }
 
 func (h headT6G4Store) HasDedupEngine() bool { return h.deps.HasDedupEngine() }

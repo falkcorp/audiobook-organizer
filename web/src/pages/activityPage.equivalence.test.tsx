@@ -52,7 +52,6 @@ vi.mock('../services/api', async (importOriginal) => ({
   discardOperation: vi.fn().mockResolvedValue(undefined),
   finishOperation: vi.fn(),
   retryOperation: vi.fn(),
-  clearStaleOperations: vi.fn().mockResolvedValue(undefined),
   revertOperation: vi.fn(),
 }));
 

@@ -72,7 +72,6 @@ vi.mock('../services/api', async (importOriginal) => ({
   retryOperation: vi
     .fn()
     .mockResolvedValue({ id: 'op-requeued-1234', status: 'queued', mode: 'requeued_new' }),
-  clearStaleOperations: vi.fn().mockResolvedValue(undefined),
   revertOperation: vi.fn().mockResolvedValue(undefined),
 }));
 

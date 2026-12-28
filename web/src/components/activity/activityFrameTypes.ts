@@ -122,7 +122,6 @@ export interface ActivityRetryResult {
 export interface ActivityOperationActions {
   cancel(id: string): Promise<unknown>;
   discard(id: string): Promise<unknown>;
-  clearStale(): Promise<unknown>;
   retry(id: string): Promise<ActivityRetryResult>;
   finish(id: string): Promise<unknown>;
   /** The log lines of a run, oldest first. */

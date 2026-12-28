@@ -47,7 +47,6 @@ type Store interface {
 	ScanPrefix(prefix string) ([]database.KVPair, error)
 	ListUserSessions(userID string) ([]database.Session, error)
 	RevokeSession(id string) error
-	ListActiveOperationsV2() ([]database.OperationV2Row, error)
 }
 
 // ABSSessionRevoker is the optional ABS-session capability (a store without an

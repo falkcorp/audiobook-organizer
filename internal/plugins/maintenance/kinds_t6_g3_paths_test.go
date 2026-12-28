@@ -43,8 +43,6 @@ type t6g3CBStore struct {
 	mod database.BookCreditsModifier
 	// failClear makes the class lists' clear (a replace with no rows) fail.
 	failClear error
-	// failMark makes the judged-marker write fail.
-	failMark error
 	// onGetBook, set before the run starts, is called on every book read (a
 	// test stops the run's context from inside its work).
 	onGetBook func()
@@ -100,9 +98,6 @@ func (s *t6g3CBStore) ReplaceOpRowsPrefix(opID, prefix string, n int, at func(in
 	if n == 0 && prefix == database.ClassListRowPrefix && s.failClear != nil {
 		return s.failClear
 	}
-	if prefix == cbSwept && s.failMark != nil {
-		return s.failMark
-	}
 	return s.pebbleAPI.ReplaceOpRowsPrefix(opID, prefix, n, at)
 }
 
@@ -122,6 +117,7 @@ func t6g3HasCall(calls []string, prefix string) bool {
 type t6g3CBDeps struct {
 	fakeDeps
 	invalidations *atomic.Int32
+	ledger        *cbMemLedger
 }
 
 func (d t6g3CBDeps) InvalidateAuthorsCache() { d.invalidations.Add(1) }
@@ -129,7 +125,7 @@ func (d t6g3CBDeps) InvalidateAuthorsCache() { d.invalidations.Add(1) }
 func newT6G3CBHead(f *cbFixture, mod database.BookCreditsModifier) (*Plugin, *t6g3CBStore, *atomic.Int32) {
 	rec := &t6g3CBStore{pebbleAPI: f.s, mod: mod}
 	inval := &atomic.Int32{}
-	return New(t6g3CBDeps{store: rec, invalidations: inval}), rec, inval
+	return New(t6g3CBDeps{store: rec, invalidations: inval, ledger: f.ledger}), rec, inval
 }
 
 // --- the HEAD shell of the credits backfill (maintenance.credits-backfill) ---
@@ -264,21 +260,6 @@ func (w *t6g3CBRecWriter) CreateOperationChange(c *database.OperationChange) err
 func (w *t6g3CBRecWriter) InvalidateAuthorsCache() {
 	w.note("InvalidateAuthorsCache")
 	w.t6g3ForwardSpy.InvalidateAuthorsCache()
-}
-
-func (w *t6g3CBRecWriter) ReplaceOpRowsPrefix(opID, prefix string, n int, at func(int) (database.OpRow, error)) error {
-	w.note("ReplaceOpRowsPrefix:" + prefix)
-	return w.t6g3ForwardSpy.ReplaceOpRowsPrefix(opID, prefix, n, at)
-}
-
-func (w *t6g3CBRecWriter) SaveClassLists(opID string, lists map[string][]string) (*database.ClassListSummary, error) {
-	w.note("SaveClassLists")
-	return w.t6g3ForwardSpy.SaveClassLists(opID, lists)
-}
-
-func (w *t6g3CBRecWriter) ClearClassLists(opID string) error {
-	w.note("ClearClassLists")
-	return w.t6g3ForwardSpy.ClearClassLists(opID)
 }
 
 // t6g3CBNative is the credits backfill's owner-declared dependencies over a real
@@ -639,8 +620,7 @@ func TestT6G3_CoverTextReadNativePoolIsTheWorkersParamOrTheCapacity(t *testing.T
 }
 
 // t6g3CoverGateStore holds each book-files read at a barrier, which is where
-// foldercover starts work on a book, and reports an empty operation queue (no
-// scan), so a live folder-cover run is allowed.
+// foldercover starts work on a book.
 type t6g3CoverGateStore struct {
 	t6g3Store
 	b *t6g3Barrier
@@ -649,10 +629,6 @@ type t6g3CoverGateStore struct {
 func (s *t6g3CoverGateStore) GetBookFiles(id string) ([]database.BookFile, error) {
 	s.b.pass()
 	return s.t6g3Store.GetBookFiles(id)
-}
-
-func (s *t6g3CoverGateStore) ListActiveOperationsV2() ([]database.OperationV2Row, error) {
-	return nil, nil
 }
 
 // A live native folder-cover run hands NewWriter this run's rc.Writer(), writes
@@ -974,9 +950,9 @@ func TestT6G3_CreditsBackfillHeadShellWarnsWhenClassListsAreNotCleared(t *testin
 // fails, the run warns, naming the operation and carrying the store's error.
 func TestT6G3_CreditsBackfillHeadShellWarnsWhenAJudgedMarkerIsNotWritten(t *testing.T) {
 	f, rec := cbLeftoverFixture(t, false)
-	cbSeedOtherOp(t, f, cbCrashedOp, creditsBackfillOpID, "failed", rec)
-	p, st, _ := newT6G3CBHead(f, nil)
-	st.failMark = errors.New("marker refused")
+	cbSeedOtherOp(t, f, cbCrashedOp, rec)
+	p, _, _ := newT6G3CBHead(f, nil)
+	f.ledger.markErr = errors.New("marker refused")
 	rep := &t6g3AttrReporter{id: cbLeftoverOp}
 	require.NoError(t, p.creditsBackfillDef().Run(context.Background(), json.RawMessage(`{"apply":true}`), rep))
 	line, ok := t6g3FindLine(rep.snapshot(), "could not mark operation's leftovers judged")

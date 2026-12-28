@@ -22,7 +22,6 @@ import (
 // applyErr is fragFixture.apply without requiring success.
 func (f *fragFixture) applyErr(t *testing.T, planOpID, opID string, rowIDs []string) (*repairs.ApplyResult, error) {
 	t.Helper()
-	f.applyOp(opID, fragFixerID)
 	return f.ops.apply(t, f.p, fragFixerID, planOpID, opID, rowIDs)
 }
 

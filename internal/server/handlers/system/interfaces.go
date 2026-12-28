@@ -12,8 +12,6 @@
 package system
 
 import (
-	"time"
-
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/sysinfo"
 )
@@ -48,11 +46,6 @@ type SystemAuthorStore interface {
 type SystemAuditReader interface {
 	// activity log
 	GetSystemActivityLogs(source string, limit int) ([]database.SystemActivityLog, error) // SystemActivityStore
-
-	// operation history. This was GetRecentOperations, which reads the v1
-	// `operation:` keyspace; nothing has minted a v1 row since 2026-08-23, so it
-	// served a two-week-old snapshot. Swapped 2026-09-07.
-	ListOperationsV2Since(since time.Time, limit int) ([]database.OperationV2Row, error) // OpV2QueryStore
 }
 
 // SystemHashBlocklistStore manages the do-not-import hash blocklist.
@@ -100,5 +93,5 @@ type SystemStore interface {
 // SystemService is the narrow *sysinfo.SystemService subset used by
 // getSystemStatus.
 type SystemService interface {
-	CollectSystemStatus(mayRead sysinfo.OperationReadCheck) (*sysinfo.SystemStatus, error)
+	CollectSystemStatus() (*sysinfo.SystemStatus, error)
 }

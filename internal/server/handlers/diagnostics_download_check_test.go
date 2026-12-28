@@ -4,6 +4,7 @@
 package handlers_test
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"testing"
@@ -15,27 +16,24 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 )
 
-// sequencedOpStore answers GetOperationV2 with rows in order (the last one
-// repeats) and counts the reads, so a test can tell which read a handler used
-// and how many it made. database.Store is embedded, nil: any other method panics,
-// which is the point of a store that is only asked for the operation row. The
-// one exception is GetBookByID, the first read an apply of suggestions makes
-// once its checks pass: it fails with an error, so a handler that wrongly lets a
-// request through answers with an error status the test can assert on instead of
+// oneRun is a core-run reader that holds op alone, under its own id and kind.
+func oneRun(op *database.OperationV2Row) handlers.CoreRunRow {
+	return func(_ context.Context, id, defID string) (*database.OperationV2Row, error) {
+		if op == nil || op.ID != id || op.DefID != defID {
+			return nil, nil
+		}
+		return op, nil
+	}
+}
+
+// uncheckedStore is a database.Store (embedded, nil: any other method panics)
+// whose GetBookByID, the first read an apply of suggestions makes once its
+// checks pass, fails with an error: a handler that wrongly lets a request
+// through answers with an error status the test can assert on instead of
 // crashing the test binary inside the merge service.
-type sequencedOpStore struct {
-	database.Store
-	rows  []*database.OperationV2Row
-	reads int
-}
+type uncheckedStore struct{ database.Store }
 
-func (s *sequencedOpStore) GetOperationV2(string) (*database.OperationV2Row, error) {
-	i := min(s.reads, len(s.rows)-1)
-	s.reads++
-	return s.rows[i], nil
-}
-
-func (s *sequencedOpStore) GetBookByID(string) (*database.Book, error) {
+func (uncheckedStore) GetBookByID(string) (*database.Book, error) {
 	return nil, errors.New("not wired: the request got past the checks it should have stopped at")
 }
 
@@ -54,7 +52,8 @@ func TestApplySuggestions_OnlyACompletedAIRunAnswers(t *testing.T) {
 				code, body = -1, "panicked past the checks"
 			}
 		}()
-		h := handlers.NewDiagnosticsHandler(&sequencedOpStore{rows: []*database.OperationV2Row{op}}, nil, nil, nil, taskstart.Starter{})
+		h := handlers.NewDiagnosticsHandler(uncheckedStore{}, nil, nil, nil, taskstart.Starter{}).
+			WithCoreRuns(oneRun(op))
 		c, w := newDiagCtx(http.MethodPost, "/diagnostics/apply-suggestions",
 			`{"operation_id":"`+op.ID+`","approved_suggestion_ids":["s1"]}`, nil)
 		h.ApplySuggestions(c)

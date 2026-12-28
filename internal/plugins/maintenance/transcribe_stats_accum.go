@@ -4,7 +4,6 @@
 package maintenance
 
 import (
-	"context"
 	"log/slog"
 	"sync"
 	"time"
@@ -72,21 +71,6 @@ type transcribeStatsAccum struct {
 	// a whisper request is outstanding (see tickWhileWaiting). Set once before
 	// the pages start.
 	heartbeat func(msg string)
-	// gate, when set, returns nil only when no library scan is running right now
-	// (it does not wait) and an error when one is or that cannot be established.
-	// The per-book op calls it, once per page, before a book_file write (a
-	// timeout strike), which a scan's unlocked batch upsert could otherwise race;
-	// on an error the write is deferred. Set once before the pages start; nil runs
-	// ungated.
-	gate func(ctx context.Context) error
-}
-
-// gateWrite asks the write gate whether a book_file write may be made now; nil when none is set.
-func (a *transcribeStatsAccum) gateWrite(ctx context.Context) error {
-	if a.gate == nil {
-		return nil
-	}
-	return a.gate(ctx)
 }
 
 // beat reports liveness through the run's heartbeat; a no-op when none is set.

@@ -18,11 +18,8 @@ import (
 //
 // WHY. A class-based result (maintenance.credits-backfill: every class with
 // every book id, so that every count clicks through) is 5-12 MB at library
-// scale. Stored in the operation's own row it was read whole by
-// GetOperationV2, by the /system/status poll (ListRecentOperationsV2 decodes
-// every row of the last hour), by the boot scan and by the diagnostics bundle,
-// and the v3 mirror stored it a second time. The repairs plan moved a 39 MB
-// plan out for the same reason (internal/repairs/planstore.go). The result keeps
+// scale. Stored in the operation's own record it is read whole by every
+// listing. The result keeps
 // the summary and the counts (a ClassListSummary under "class_lists"); the ids
 // live here, through OpRowStore, and are read a page at a time.
 //

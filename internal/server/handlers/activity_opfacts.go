@@ -23,13 +23,9 @@ type ActivityCoreRunKinds interface {
 type opFactKind uint8
 
 const (
-	// opFactPlain: an operations_v2 row or v3 run exists whose definition is not
-	// a Repairs one. MayRead and MayReadRun answer true for it for every caller,
-	// and a record's definition never changes, so no request reads it again.
-	opFactPlain opFactKind = iota + 1
-	// opFactCore: neither record exists and core has a run of kind. Whether the
+	// opFactCore: core has a run of kind. Whether the
 	// caller sees it is still core's call per request (opVisibility.coreKinds).
-	opFactCore
+	opFactCore opFactKind = iota + 1
 	// opFactGone: no record anywhere for an id of a day already folded into a
 	// daily digest (opVisibility.verdict's settled). Records are written when an
 	// operation starts and pruned later, never written after, so the id stays

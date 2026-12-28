@@ -21,8 +21,8 @@ import (
 // audio no file record names, is not trashed on it.
 func TestDiagnosticsHandler_ApplySuggestions_DeleteOrphanKeepsRealAudio(t *testing.T) {
 	apply := func(t *testing.T, f *vptest.Fixture, id string) string {
-		store := diagOpStore{PebbleStore: f.S, op: diagSuggestionOp(`{"id":"s1","action":"delete_orphan","book_ids":["` + id + `"]}`)}
-		h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, taskstart.Starter{})
+		h := handlers.NewDiagnosticsHandler(f.S, nil, nil, nil, taskstart.Starter{}).
+			WithCoreRuns(oneRun(diagSuggestionOp(`{"id":"s1","action":"delete_orphan","book_ids":["` + id + `"]}`)))
 		c, w := newDiagCtx(http.MethodPost, "/diagnostics/apply-suggestions",
 			`{"operation_id":"op-1","approved_suggestion_ids":["s1"]}`, nil)
 		h.ApplySuggestions(c)

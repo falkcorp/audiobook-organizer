@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -267,23 +268,52 @@ func TestCreditsBackfill_LostStandDownFilesTheBooksItNeverWrote(t *testing.T) {
 
 const cbCrashedOp = "01CRASHEDOP"
 
-// cbInsertOtherOp inserts an operation row of the given definition and status.
-func cbInsertOtherOp(t *testing.T, f *cbFixture, opID, defID, status string, completedAt *time.Time) {
-	t.Helper()
-	queued := time.Now().Add(-2 * time.Hour).UTC()
-	if err := f.s.InsertOperationV2(database.OperationV2Row{
-		ID: opID, DefID: defID, Plugin: "maintenance", Status: status, QueuedAt: queued, StartedAt: &queued, CompletedAt: completedAt,
-	}); err != nil {
-		t.Fatalf("insert operation %s: %v", opID, err)
-	}
+// cbMemLedger is the run's cbLedger in memory: the other runs whose leftovers an
+// apply must judge, and the state each was judged in (nativeCBLedger over the
+// run store is tested on its own).
+type cbMemLedger struct {
+	ops     map[string]cbSourceOp
+	judged  map[string]string
+	listErr error
+	markErr error
 }
 
-// cbSeedOtherOp inserts an operation row of the given definition and status and
+func (l *cbMemLedger) others(own string) ([]cbSourceOp, error) {
+	if l.listErr != nil {
+		return nil, l.listErr
+	}
+	var out []cbSourceOp
+	for _, id := range slices.Sorted(maps.Keys(l.ops)) {
+		if op := l.ops[id]; id != own && l.judged[id] != op.fingerprint {
+			out = append(out, op)
+		}
+	}
+	return out, nil
+}
+
+func (l *cbMemLedger) markJudged(src cbSourceOp) error {
+	if l.markErr != nil {
+		return l.markErr
+	}
+	if l.judged == nil {
+		l.judged = map[string]string{}
+	}
+	l.judged[src.id] = src.fingerprint
+	return nil
+}
+
+// cbInsertOtherOp adds a run that did not complete to the fixture's ledger.
+func cbInsertOtherOp(t *testing.T, f *cbFixture, opID string, endedAt *time.Time) {
+	t.Helper()
+	f.ledger.ops[opID] = cbSourceOp{id: opID, endedAt: endedAt, fingerprint: "attempt-1"}
+}
+
+// cbSeedOtherOp adds a run that did not complete and
 // journals a narrator_create_intent row for "Renee Montoya" under it one second
 // before rec was created, the way CreateNarrator follows its intent.
-func cbSeedOtherOp(t *testing.T, f *cbFixture, opID, defID, status string, rec *database.Narrator) {
+func cbSeedOtherOp(t *testing.T, f *cbFixture, opID string, rec *database.Narrator) {
 	t.Helper()
-	cbInsertOtherOp(t, f, opID, defID, status, nil)
+	cbInsertOtherOp(t, f, opID, nil)
 	cbSeedRow(t, f, rec.CreatedAt.Add(-time.Second), database.OperationChange{
 		OperationID: opID,
 		ChangeType:  undo.ChangeTypeNarratorCreateIntent, FieldName: "narrator", NewValue: "Renee Montoya",
@@ -295,23 +325,19 @@ func cbSeedOtherOp(t *testing.T, f *cbFixture, opID, defID, status string, rec *
 // for a preexisting one: nobody creates her, so the split book goes to review,
 // and the record, which nothing links, is deleted under the new operation.
 func TestCreditsBackfill_RecordACrashedOperationLeftIsNotPreexisting(t *testing.T) {
-	for _, status := range []string{"failed", "canceled", "interrupted", "interrupted_quiesced", "running", "queued", "waiting_deps"} {
-		t.Run(status, func(t *testing.T) {
-			f, rec := cbLeftoverFixture(t, false)
-			cbSeedOtherOp(t, f, cbCrashedOp, creditsBackfillOpID, status, rec)
-			res := cbLeftoverRun(t, f)
-			cbWantLeftoverDeleted(t, f, res)
-			// The delete row says whose journal named the record.
-			rows, err := f.s.GetOperationChanges(cbLeftoverOp)
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, c := range rows {
-				if c.ChangeType == "narrator_delete" && !strings.Contains(c.NewValue, "source_op="+cbCrashedOp) {
-					t.Errorf("narrator_delete NewValue = %q, want it to name %s", c.NewValue, cbCrashedOp)
-				}
-			}
-		})
+	f, rec := cbLeftoverFixture(t, false)
+	cbSeedOtherOp(t, f, cbCrashedOp, rec)
+	res := cbLeftoverRun(t, f)
+	cbWantLeftoverDeleted(t, f, res)
+	// The delete row says whose journal named the record.
+	rows, err := f.s.GetOperationChanges(cbLeftoverOp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range rows {
+		if c.ChangeType == "narrator_delete" && !strings.Contains(c.NewValue, "source_op="+cbCrashedOp) {
+			t.Errorf("narrator_delete NewValue = %q, want it to name %s", c.NewValue, cbCrashedOp)
+		}
 	}
 }
 
@@ -320,7 +346,7 @@ func TestCreditsBackfill_RecordACrashedOperationLeftIsNotPreexisting(t *testing.
 // it, and it is kept.
 func TestCreditsBackfill_RecordACrashedOperationLeftIsKeptWhenACreatorCreditsIt(t *testing.T) {
 	f, rec := cbLeftoverFixture(t, true)
-	cbSeedOtherOp(t, f, cbCrashedOp, creditsBackfillOpID, "failed", rec)
+	cbSeedOtherOp(t, f, cbCrashedOp, rec)
 	res := cbLeftoverRun(t, f)
 	if res.NarratorsCreated != 1 || res.UnusedNarratorsDeleted != 0 {
 		t.Errorf("created=%d deleted=%d, want 1/0", res.NarratorsCreated, res.UnusedNarratorsDeleted)
@@ -348,22 +374,6 @@ func cbWantPreexisting(t *testing.T, f *cbFixture, rec *database.Narrator, res *
 	}
 }
 
-// Controls: an operation that completed cleaned up after itself, and another
-// kind of operation's journal is not this op's business, so the record stays an
-// ordinary preexisting one the split book links to.
-func TestCreditsBackfill_RecordOfACompletedOrForeignOperationStaysPreexisting(t *testing.T) {
-	for _, tc := range []struct{ name, def, status string }{
-		{"completed", creditsBackfillOpID, "completed"},
-		{"other definition", "maintenance.credit-census", "failed"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f, rec := cbLeftoverFixture(t, false)
-			cbSeedOtherOp(t, f, cbCrashedOp, tc.def, tc.status, rec)
-			cbWantPreexisting(t, f, rec, cbLeftoverRun(t, f))
-		})
-	}
-}
-
 // A failed operation's intent row is read at every later apply, and must not
 // condemn a record of the same name made LATER by something else (the narrator
 // sync for an imported book, say): the record was created long after the
@@ -371,7 +381,7 @@ func TestCreditsBackfill_RecordOfACompletedOrForeignOperationStaysPreexisting(t 
 func TestCreditsBackfill_RecordMadeAfterTheCrashedOperationEndedStaysPreexisting(t *testing.T) {
 	t.Run("long after its intent row", func(t *testing.T) {
 		f, rec := cbLeftoverFixture(t, false)
-		cbInsertOtherOp(t, f, cbCrashedOp, creditsBackfillOpID, "failed", nil)
+		cbInsertOtherOp(t, f, cbCrashedOp, nil)
 		cbSeedRow(t, f, rec.CreatedAt.Add(-time.Hour), database.OperationChange{
 			OperationID: cbCrashedOp, ChangeType: undo.ChangeTypeNarratorCreateIntent, FieldName: "narrator", NewValue: "Renee Montoya",
 		})
@@ -380,7 +390,7 @@ func TestCreditsBackfill_RecordMadeAfterTheCrashedOperationEndedStaysPreexisting
 	t.Run("after the operation row says it ended", func(t *testing.T) {
 		f, rec := cbLeftoverFixture(t, false)
 		ended := rec.CreatedAt.Add(-time.Hour)
-		cbInsertOtherOp(t, f, cbCrashedOp, creditsBackfillOpID, "failed", &ended)
+		cbInsertOtherOp(t, f, cbCrashedOp, &ended)
 		// The intent row is just before the record (inside the row window), but
 		// the operation ended an hour before the record existed.
 		cbSeedRow(t, f, rec.CreatedAt.Add(-time.Second), database.OperationChange{
@@ -401,7 +411,7 @@ func TestCreditsBackfill_RecordMadeAfterTheCrashedOperationEndedStaysPreexisting
 func TestCreditsBackfill_RecordOlderThanTheCrashedOperationStaysPreexisting(t *testing.T) {
 	t.Run("intent", func(t *testing.T) {
 		f, rec := cbLeftoverFixture(t, false)
-		cbInsertOtherOp(t, f, cbCrashedOp, creditsBackfillOpID, "failed", nil)
+		cbInsertOtherOp(t, f, cbCrashedOp, nil)
 		cbSeedRow(t, f, rec.CreatedAt.Add(time.Hour), database.OperationChange{
 			OperationID: cbCrashedOp, ChangeType: undo.ChangeTypeNarratorCreateIntent, FieldName: "narrator", NewValue: "Renee Montoya",
 		})
@@ -409,7 +419,7 @@ func TestCreditsBackfill_RecordOlderThanTheCrashedOperationStaysPreexisting(t *t
 	})
 	t.Run("created_narrators", func(t *testing.T) {
 		f, rec := cbLeftoverFixture(t, false)
-		cbInsertOtherOp(t, f, cbCrashedOp, creditsBackfillOpID, "failed", nil)
+		cbInsertOtherOp(t, f, cbCrashedOp, nil)
 		cbSeedCreatedRow(t, f, cbCrashedOp, rec.CreatedAt.Add(time.Hour), rec, true)
 		cbWantPreexisting(t, f, rec, cbLeftoverRun(t, f))
 	})
@@ -423,14 +433,14 @@ func TestCreditsBackfill_RecordOlderThanTheCrashedOperationStaysPreexisting(t *t
 func TestCreditsBackfill_CreatedNarratorsRowOfACrashedOperation(t *testing.T) {
 	t.Run("leftover", func(t *testing.T) {
 		f, rec := cbLeftoverFixture(t, false)
-		cbInsertOtherOp(t, f, cbCrashedOp, creditsBackfillOpID, "failed", nil)
+		cbInsertOtherOp(t, f, cbCrashedOp, nil)
 		cbSeedFirstRow(t, f, cbCrashedOp, rec.CreatedAt.Add(-time.Hour))
 		cbSeedCreatedRow(t, f, cbCrashedOp, rec.CreatedAt.Add(time.Second), rec, true)
 		cbWantLeftoverDeleted(t, f, cbLeftoverRun(t, f))
 	})
 	t.Run("row long before the record", func(t *testing.T) {
 		f, rec := cbLeftoverFixture(t, false)
-		cbInsertOtherOp(t, f, cbCrashedOp, creditsBackfillOpID, "failed", nil)
+		cbInsertOtherOp(t, f, cbCrashedOp, nil)
 		cbSeedFirstRow(t, f, cbCrashedOp, rec.CreatedAt.Add(-2*time.Hour))
 		cbSeedCreatedRow(t, f, cbCrashedOp, rec.CreatedAt.Add(-time.Hour), rec, true)
 		cbWantPreexisting(t, f, rec, cbLeftoverRun(t, f))
@@ -438,7 +448,7 @@ func TestCreditsBackfill_CreatedNarratorsRowOfACrashedOperation(t *testing.T) {
 	t.Run("operation ended before the record", func(t *testing.T) {
 		f, rec := cbLeftoverFixture(t, false)
 		ended := rec.CreatedAt.Add(-time.Hour)
-		cbInsertOtherOp(t, f, cbCrashedOp, creditsBackfillOpID, "failed", &ended)
+		cbInsertOtherOp(t, f, cbCrashedOp, &ended)
 		cbSeedFirstRow(t, f, cbCrashedOp, rec.CreatedAt.Add(-2*time.Hour))
 		cbSeedCreatedRow(t, f, cbCrashedOp, rec.CreatedAt.Add(time.Second), rec, true)
 		cbWantPreexisting(t, f, rec, cbLeftoverRun(t, f))
@@ -455,13 +465,13 @@ func TestCreditsBackfill_LeftoverWindowBoundaries(t *testing.T) {
 		seed func(t *testing.T, f *cbFixture, rec *database.Narrator, gap time.Duration)
 	}{
 		{"intent row", func(t *testing.T, f *cbFixture, rec *database.Narrator, gap time.Duration) {
-			cbInsertOtherOp(t, f, cbCrashedOp, creditsBackfillOpID, "failed", nil)
+			cbInsertOtherOp(t, f, cbCrashedOp, nil)
 			cbSeedRow(t, f, rec.CreatedAt.Add(-gap), database.OperationChange{
 				OperationID: cbCrashedOp, ChangeType: undo.ChangeTypeNarratorCreateIntent, FieldName: "narrator", NewValue: "Renee Montoya",
 			})
 		}},
 		{"created_narrators row", func(t *testing.T, f *cbFixture, rec *database.Narrator, gap time.Duration) {
-			cbInsertOtherOp(t, f, cbCrashedOp, creditsBackfillOpID, "failed", nil)
+			cbInsertOtherOp(t, f, cbCrashedOp, nil)
 			cbSeedFirstRow(t, f, cbCrashedOp, rec.CreatedAt.Add(-time.Hour))
 			cbSeedCreatedRow(t, f, cbCrashedOp, rec.CreatedAt.Add(-gap), rec, true)
 		}},
@@ -469,7 +479,7 @@ func TestCreditsBackfill_LeftoverWindowBoundaries(t *testing.T) {
 			// The intent row is a second before the record; the operation ended
 			// gap before the record existed.
 			ended := rec.CreatedAt.Add(-gap)
-			cbInsertOtherOp(t, f, cbCrashedOp, creditsBackfillOpID, "failed", &ended)
+			cbInsertOtherOp(t, f, cbCrashedOp, &ended)
 			cbSeedRow(t, f, rec.CreatedAt.Add(-time.Second), database.OperationChange{
 				OperationID: cbCrashedOp, ChangeType: undo.ChangeTypeNarratorCreateIntent, FieldName: "narrator", NewValue: "Renee Montoya",
 			})
@@ -493,7 +503,7 @@ func TestCreditsBackfill_LeftoverWindowBoundaries(t *testing.T) {
 // leftover.
 func TestCreditsBackfill_LinkedRecordOfACrashedOperationIsNotALeftover(t *testing.T) {
 	f, rec := cbLeftoverFixture(t, false)
-	cbSeedOtherOp(t, f, cbCrashedOp, creditsBackfillOpID, "failed", rec)
+	cbSeedOtherOp(t, f, cbCrashedOp, rec)
 	alfred := f.author("Alfred Pennyworth")
 	f.narrators[rec.ID] = true
 	f.book("bystander", "Gotham Central: Soft Targets", func(b *database.Book) { b.AuthorID = new(alfred) }, ba("bystander", [2]int{alfred, 0}), nil)
@@ -511,16 +521,11 @@ func TestCreditsBackfill_LinkedRecordOfACrashedOperationIsNotALeftover(t *testin
 
 // --- fail closed -------------------------------------------------------------
 
-// cbNoListerStore hides everything but the backfill store's own surface, so the
-// store cannot list operations.
-type cbNoListerStore struct{ creditsBackfillStore }
-
 // cbFaultStore wraps the store and fails one read, so the apply must refuse
 // rather than decide without it. Unwrap lets the capabilities (link counts,
 // row sets) through.
 type cbFaultStore struct {
 	creditsBackfillStore
-	listErr    error
 	changesOp  string // GetOperationChanges fails for this operation id
 	changesErr error
 	nameErr    error // the FIRST GetNarratorByName fails: the leftover search's lookup, not a later one
@@ -531,13 +536,6 @@ type cbFaultStore struct {
 func (s cbFaultStore) Unwrap() database.Store {
 	st, _ := s.creditsBackfillStore.(database.Store)
 	return st
-}
-
-func (s cbFaultStore) ListOperationsV2Since(since time.Time, limit int) ([]database.OperationV2Row, error) {
-	if s.listErr != nil {
-		return nil, s.listErr
-	}
-	return s.creditsBackfillStore.(database.OperationsV2SinceLister).ListOperationsV2Since(since, limit)
 }
 
 func (s cbFaultStore) GetOperationChanges(opID string) ([]*database.OperationChange, error) {
@@ -585,26 +583,26 @@ func cbRefusedApply(t *testing.T, f *cbFixture, store creditsBackfillStore, want
 // refuses to start, before anything is written.
 func TestCreditsBackfill_ApplyFailsClosedWhenOperationsCannotBeListed(t *testing.T) {
 	f, _ := cbLeftoverFixture(t, true)
-	cbRefusedApply(t, f, cbNoListerStore{f.s}, "cannot list operations")
-	cbRefusedApply(t, f, cbFaultStore{creditsBackfillStore: f.s, listErr: errors.New("injected list failure")}, "injected list failure")
+	f.ledger.listErr = errors.New("injected list failure")
+	cbRefusedApply(t, f, f.s, "injected list failure")
 }
 
 func TestCreditsBackfill_ApplyFailsClosedWhenAnotherOperationsJournalCannotBeRead(t *testing.T) {
 	f, rec := cbLeftoverFixture(t, true)
-	cbSeedOtherOp(t, f, cbCrashedOp, creditsBackfillOpID, "failed", rec)
+	cbSeedOtherOp(t, f, cbCrashedOp, rec)
 	cbRefusedApply(t, f, cbFaultStore{creditsBackfillStore: f.s, changesOp: cbCrashedOp, changesErr: errors.New("injected journal failure")}, "injected journal failure")
 }
 
 func TestCreditsBackfill_ApplyFailsClosedWhenAnIntentNameCannotBeLookedUp(t *testing.T) {
 	f, rec := cbLeftoverFixture(t, true)
-	cbSeedOtherOp(t, f, cbCrashedOp, creditsBackfillOpID, "failed", rec)
+	cbSeedOtherOp(t, f, cbCrashedOp, rec)
 	cbRefusedApply(t, f, cbFaultStore{creditsBackfillStore: f.s, nameErr: errors.New("injected lookup failure"), nameCalls: &atomic.Int64{}}, "injected lookup failure")
 }
 
 func TestCreditsBackfill_ApplyFailsClosedOnARowItCannotRead(t *testing.T) {
 	t.Run("credits_backfill row that does not decode", func(t *testing.T) {
 		f, rec := cbLeftoverFixture(t, true)
-		cbInsertOtherOp(t, f, cbCrashedOp, creditsBackfillOpID, "failed", nil)
+		cbInsertOtherOp(t, f, cbCrashedOp, nil)
 		cbSeedRow(t, f, rec.CreatedAt, database.OperationChange{
 			OperationID: cbCrashedOp, BookID: "z-solo", ChangeType: undo.ChangeTypeCreditsBackfill, FieldName: "book_credits",
 			OldValue: "{not json", NewValue: "{not json",
@@ -614,7 +612,7 @@ func TestCreditsBackfill_ApplyFailsClosedOnARowItCannotRead(t *testing.T) {
 	})
 	t.Run("row whose id is not a ULID", func(t *testing.T) {
 		f, rec := cbLeftoverFixture(t, true)
-		cbInsertOtherOp(t, f, cbCrashedOp, creditsBackfillOpID, "failed", nil)
+		cbInsertOtherOp(t, f, cbCrashedOp, nil)
 		if err := f.s.CreateOperationChange(&database.OperationChange{
 			ID: "not-a-ulid", OperationID: cbCrashedOp, ChangeType: undo.ChangeTypeNarratorCreateIntent, FieldName: "narrator", NewValue: rec.Name,
 		}); err != nil {
@@ -639,7 +637,7 @@ func cbJournalReads(reads *sync.Map, opID string) int64 {
 // (its row changes) is read again.
 func TestCreditsBackfill_JudgedOperationIsNotReadAgainUntilItChanges(t *testing.T) {
 	f, rec := cbLeftoverFixture(t, false)
-	cbSeedOtherOp(t, f, cbCrashedOp, creditsBackfillOpID, "failed", rec)
+	cbSeedOtherOp(t, f, cbCrashedOp, rec)
 	reads := &sync.Map{}
 	run := func(opID string) {
 		t.Helper()
@@ -660,51 +658,12 @@ func TestCreditsBackfill_JudgedOperationIsNotReadAgainUntilItChanges(t *testing.
 		t.Errorf("second apply read the judged journal again (%d reads), want it skipped", got)
 	}
 	// The operation is resumed and cut off again: its row changed.
-	if err := f.s.ResetOperationV2ForResume(cbCrashedOp); err != nil {
-		t.Fatal(err)
-	}
-	now := time.Now()
-	if err := f.s.UpdateOperationV2Status(cbCrashedOp, "failed", nil, &now, nil); err != nil {
-		t.Fatal(err)
-	}
+	op := f.ledger.ops[cbCrashedOp]
+	op.fingerprint = "attempt-2"
+	f.ledger.ops[cbCrashedOp] = op
 	run("01SWEEPTHREE")
 	if got := cbJournalReads(reads, cbCrashedOp); got != 2 {
 		t.Errorf("third apply read the changed operation's journal %d times in all, want 2", got)
-	}
-}
-
-// Discarding a judged operation (registry.Discard, DeleteOperationV2) removes
-// its judged marker with its row, and the operation is no longer listed, so no
-// orphaned marker is left for a reader to trip over. (The journal rows stay.)
-func TestCreditsBackfill_DiscardedOperationLeavesNoJudgedMarker(t *testing.T) {
-	f, rec := cbLeftoverFixture(t, false)
-	cbSeedOtherOp(t, f, cbCrashedOp, creditsBackfillOpID, "failed", rec)
-	reads := &sync.Map{}
-	run := func(opID string) {
-		t.Helper()
-		env := creditsBackfillEnv{store: cbFaultStore{creditsBackfillStore: f.s, reads: reads}, mod: f.s, opID: opID, workers: 2}
-		if _, err := f.runEnv(context.Background(), env, creditsBackfillParams{Apply: true}, &cbReporter{id: opID}); err != nil {
-			t.Fatalf("apply %s: %v", opID, err)
-		}
-	}
-	run("01DISCARDONE")
-	markers, ok := database.AsCapability[database.OpRowStore](f.s)
-	if !ok {
-		t.Fatal("store keeps no op rows")
-	}
-	// GetOpRows answers one slot per id asked for; a missing row is a nil slot.
-	if got, err := markers.GetOpRows(cbCrashedOp, []string{cbSwept}); err != nil || len(got) != 1 || got[0] == nil {
-		t.Fatalf("judged marker = %q, err %v, want the marker written by the first apply", got, err)
-	}
-	if _, deleted, err := f.s.DeleteOperationV2(cbCrashedOp, []string{"failed"}); err != nil || !deleted {
-		t.Fatalf("discard: deleted=%v err=%v", deleted, err)
-	}
-	if got, err := markers.GetOpRows(cbCrashedOp, []string{cbSwept}); err != nil || len(got) != 1 || got[0] != nil {
-		t.Errorf("after the discard the judged marker is %q (err %v), want it gone", got, err)
-	}
-	run("01DISCARDTWO")
-	if got := cbJournalReads(reads, cbCrashedOp); got != 1 {
-		t.Errorf("the discarded operation's journal was read %d times in all, want 1 (only before the discard)", got)
 	}
 }
 
@@ -712,7 +671,7 @@ func TestCreditsBackfill_DiscardedOperationLeavesNoJudgedMarker(t *testing.T) {
 // does not mark the operation judged, so the next apply reads it again.
 func TestCreditsBackfill_LostStandDownLeavesTheOperationUnjudged(t *testing.T) {
 	f, rec := cbLeftoverFixture(t, false)
-	cbSeedOtherOp(t, f, cbCrashedOp, creditsBackfillOpID, "failed", rec)
+	cbSeedOtherOp(t, f, cbCrashedOp, rec)
 	// Give the run books to write so the lease can be lost after the first.
 	bruce := f.author("Bruce Wayne")
 	f.narrators[rec.ID] = true // f.book drops every record the fixture has not registered

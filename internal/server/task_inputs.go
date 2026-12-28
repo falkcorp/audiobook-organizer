@@ -161,6 +161,7 @@ func (s *Server) TaskInputs() (TaskInputs, error) {
 			},
 			G5Host: s,
 			G7: maintenanceplugin.G7Inputs{
+				LiveRunIDs:            s.liveRunIDs,
 				Reads:                 store,
 				Writes:                store,
 				UserMerge:             s.UserMerge(),

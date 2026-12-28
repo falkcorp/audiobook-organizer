@@ -4,12 +4,11 @@
 // Package operations hosts the HTTP handlers for what a finished background
 // operation left behind: its result, its changes, its undo report and the
 // revert, plus the maintenance chores (optimize DB, sweep tombstones, audit
-// file consistency, clear stale, set internal flag). Starting, listing,
+// file consistency, set internal flag). Starting, listing,
 // cancelling and pausing runs is core's (/api/core/v1/tasks/*).
 //
 // Dependencies that lived on the *Server receiver are reached through the
-// narrow OperationsStore and injected funcs (collectStale, repairPhantomLive,
-// preflightUndo, revert) that wrap server-private helpers, so package
+// narrow OperationsStore and injected funcs (collectStale, preflightUndo, revert) that wrap server-private helpers, so package
 // operations never imports package server. preflightUndo wraps
 // undo.PreflightUndoConflictsFromChanges and revert wraps
 // audiobooks.NewRevertService(...).RevertOperation; both consume a full
@@ -55,13 +54,6 @@ type Handler struct {
 	// which also stays in package server (called from server_lifecycle.go). The
 	// controller passes s.collectStaleOperations.
 	collectStale func(timeout time.Duration) ([]database.Operation, error)
-
-	// repairPhantomLive stamps completed_at on v2 operation rows that hold a
-	// terminal status with completed_at null. Injected for the same reason
-	// collectStale is: this package's store handle is the v1 OperationsStore and
-	// must not widen to reach the v2 keyspace, so the controller closes over
-	// s.Ops() and passes RepairOpsV2MissingCompletedAt.
-	repairPhantomLive func() (int, error)
 
 	// hiddenBooks names the books a request's caller may not see. nil: nothing
 	// is withheld by book. See WithHiddenBooks.
@@ -247,28 +239,17 @@ func (h *Handler) hiddenFor(c *gin.Context) (*audiobooks.HiddenNames, bool) {
 	return n, true
 }
 
-// mayReadOp is the repairs-op read check on the operation row, for a route
-// that has an op id and has not loaded its row: false means the response is
-// written (403, or 500 when the row cannot be read, which fails closed). An id
-// with no v2 row passes this check, and that is not enough on its own for a
-// route that serves the change journal: registry.Discard deletes the op row
-// and keeps the journal, so those routes also check every journal row
-// (opaccess.Reader.MayReadChange), which needs no op row.
-func (h *Handler) mayReadOp(c *gin.Context, r *opaccess.Reader, id string) bool {
-	row, err := h.store.GetOperationV2(id)
-	if err != nil {
-		httputil.InternalError(c, "failed to get operation", err)
-		return false
+// mayReadOp is core's view rule for run id: false means the response is written.
+// An id with no run (a discarded one, or one from before runs were core's)
+// passes, and that is not enough on its own for a route that serves the change
+// journal, which outlives its run: those routes also check every journal row
+// (opaccess.Reader.MayReadChange).
+func (h *Handler) mayReadOp(c *gin.Context, id string) bool {
+	if h.core == nil {
+		return true
 	}
-	// Under the flip an id with no v2 row may be a core run: core's view rule
-	// for its kind decides. A journal with no run at all (a discarded run, or a
-	// v2 op whose row is gone) is judged by its rows, as before.
-	if row == nil && h.core != nil {
-		if err := h.core.Visible(c.Request.Context(), id); err != nil && !errors.Is(err, tasks.ErrRunNotFound) {
-			return !coreRunRefused(c, id, err)
-		}
-	}
-	return r.Require(row)
+	err := h.core.Visible(c.Request.Context(), id)
+	return errors.Is(err, tasks.ErrRunNotFound) || !coreRunRefused(c, id, err)
 }
 
 // revertResponse is the POST /operations/:id/revert success body. Partial is
@@ -283,67 +264,20 @@ type revertResponse struct {
 func New(
 	store OperationsStore,
 	collectStale func(timeout time.Duration) ([]database.Operation, error),
-	repairPhantomLive func() (int, error),
 	preflightUndo func(changes []*database.OperationChange) (*undo.UndoConflictReport, error),
 	revert func(id string, actor audiobooks.RevertActor) (*audiobooks.RevertResult, error),
 ) *Handler {
 	return &Handler{
-		store:             store,
-		collectStale:      collectStale,
-		repairPhantomLive: repairPhantomLive,
-		preflightUndo:     preflightUndo,
-		revert:            revert,
+		store:         store,
+		collectStale:  collectStale,
+		preflightUndo: preflightUndo,
+		revert:        revert,
 	}
 }
 
 // --- Operation starters ---
 
 // --- Operation status / cancel ---
-
-// ClearStaleOperations repairs operation rows that are stuck reading as
-// in-flight. Implements POST /operations/clear-stale.
-//
-// What it does: stamps completed_at on v2 rows that already hold a TERMINAL
-// status. It does not terminate anything — the operation is already over — it
-// only fixes rows the UI cannot otherwise clear.
-//
-// v2 rows in a LIVE status (queued/running/waiting_deps/interrupted_quiesced)
-// are NOT touched. Those belong to the scheduler and the startup resume sweep,
-// which decide per-op whether to restart, requeue, or drop them; a button that
-// force-failed them would silently discard work that was going to resume.
-//
-// HISTORY, because this handler has been wrong in both directions. Until
-// 2026-09-07 it was v1-only, so pressing it against a stuck v2 row returned
-// {"cleared":0} and did nothing at all; #3102 added the v2 half. The v1 half —
-// which force-failed pending/running/queued rows in the `operation:` keyspace —
-// was removed on 2026-09-07 with the rest of the v1 reads. Nothing has minted a
-// v1 row since that minter was retired on 2026-08-23, so it could only ever act
-// on pre-retirement rows, and the keyspace holding them is being deleted.
-func (h *Handler) ClearStaleOperations(c *gin.Context) {
-	if h.store == nil {
-		httputil.RespondWithInternalError(c, "database not initialized")
-		return
-	}
-
-	v2Repaired := 0
-	if h.repairPhantomLive != nil {
-		n, repairErr := h.repairPhantomLive()
-		if repairErr != nil {
-			httputil.InternalError(c, "failed to repair stuck operations", repairErr)
-			return
-		}
-		v2Repaired = n
-	}
-
-	// "cleared" is the client-facing field — web/src/services/api.ts declares the
-	// response as {cleared: number} and reads nothing else — so it keeps its name
-	// even though only one half now contributes to it. "v1_failed" was dropped
-	// with the v1 half; "v2_repaired" stays for anyone reading the raw response.
-	httputil.RespondWithOK(c, gin.H{
-		"cleared":     v2Repaired,
-		"v2_repaired": v2Repaired,
-	})
-}
 
 // --- Maintenance chores ---
 
@@ -584,71 +518,36 @@ func (h *Handler) ListStaleOperations(c *gin.Context) {
 
 // GetOperationResult implements GET /operations/:id/result.
 //
-// This is the only route that serves a completed run's payload: rowToResponse
-// (operations_v2_handlers.go) deliberately omits ResultData because the same
-// function renders the op LIST, where result blobs would balloon every row. So
-// an op whose result this cannot reach has no reader at all.
-//
-// THE V1 FALLBACK WAS REMOVED ON 2026-09-07, AND ITS OWN EXIT CONDITION IS WHY.
-// The comment that stood here said: "Do not narrow this back to one keyspace
-// until the last UpdateOperationResultData caller is gone — maintenance/
-// dedup_ops.go, maintenance/reconcile.go, itunes/path_repair.go, batch_poller.go
-// and diagnostics.go were all still writing v1 on 2026-08-23." #3103 moved every
-// one of those to ReporterSetResult / SetOperationV2Result, and a policy test in
-// internal/plugins/maintenance keeps them there. Re-verified before deleting:
-// `git grep UpdateOperationResultData` on main returns the interface
-// declarations, the PebbleStore implementation, and nothing else — zero
-// production writers. batch_poller.go and diagnostics.go do not mention it at
-// all, so that half of the claim had already expired unnoticed.
-//
-// Reading a result stored on a pre-2026-08-23 v1 row is the accepted cost, in
-// line with the rest of the v1 purge.
+// The run lists never carry a result, so a run whose result this cannot reach
+// has no reader at all.
 func (h *Handler) GetOperationResult(c *gin.Context) {
 	id := c.Param("id")
 
-	row, err := h.store.GetOperationV2(id)
-	if err != nil {
-		httputil.InternalError(c, "failed to get operation", err)
-		return
-	}
-	if row == nil && h.core != nil {
-		res, defID, err := h.core.Result(c.Request.Context(), id)
-		if coreRunRefused(c, id, err) {
-			return
-		}
-		// Core's view rule decided who may see the run (a Repairs fixer's
-		// included); what the result route adds is per definition, as for a v2
-		// row: a result naming users only with users.manage, and the redactions
-		// of ServedResult.
-		reader := h.repairsAccess.For(c)
-		if res == nil {
-			httputil.RespondWithOK(c, gin.H{"result_data": nil})
-			return
-		}
-		data := string(res)
-		view := &database.OperationV2Row{ID: id, DefID: defID, ResultData: &data}
-		if !reader.MayReadResult(view) {
-			servermiddleware.RespondPermissionDenied(c, auth.PermUsersManage)
-			return
-		}
-		h.respondWithResult(c, reader.ServedResult(view))
-		return
-	}
-	if row == nil {
+	if h.core == nil {
 		httputil.RespondWithNotFound(c, "operation", id)
 		return
 	}
-	// RequireResult adds the second scope to the Repairs read check: an op whose
-	// result names users (opaccess.ResultUserDataDefs: the merged-user-state
-	// repair's items[], the user merge's account ids and row counts) is
-	// served only to a caller who holds users.manage.
-	reader := h.repairsAccess.For(c)
-	if !reader.RequireResult(row) {
+	res, defID, err := h.core.Result(c.Request.Context(), id)
+	if coreRunRefused(c, id, err) {
 		return
 	}
-	// A diagnostics export's result names the archive's path on the server's
-	// disk; ServedResult leaves it out for a caller who cannot download it.
-	h.respondWithResult(c, reader.ServedResult(row))
+	// Core's view rule decided who may see the run (a Repairs fixer's
+	// included); what the result route adds is per definition: a result naming
+	// users (opaccess.ResultUserDataDefs) only with users.manage, and the
+	// redactions of ServedResult (a diagnostics export's result names the
+	// archive's path on the server's disk).
+	reader := h.repairsAccess.For(c)
+	if res == nil {
+		httputil.RespondWithOK(c, gin.H{"result_data": nil})
+		return
+	}
+	data := string(res)
+	view := &database.OperationV2Row{ID: id, DefID: defID, ResultData: &data}
+	if !reader.MayReadResult(view) {
+		servermiddleware.RespondPermissionDenied(c, auth.PermUsersManage)
+		return
+	}
+	h.respondWithResult(c, reader.ServedResult(view))
 }
 
 // Paging of GET /operations/:id/class-lists/:class.
@@ -699,30 +598,13 @@ func (h *Handler) GetOperationClassList(c *gin.Context) {
 	}
 	limit = min(limit, ClassListMaxLimit)
 
-	row, err := h.store.GetOperationV2(id)
-	if err != nil {
-		httputil.InternalError(c, "failed to get operation", err)
+	if h.core == nil {
+		httputil.RespondWithNotFound(c, "operation", id)
 		return
 	}
-	var result []byte
-	rows, hasRows := database.AsCapability[database.OpRowReader](h.store)
-	switch {
-	case row != nil:
-		if !h.repairsAccess.For(c).Require(row) {
-			return
-		}
-		if row.ResultData != nil {
-			result = []byte(*row.ResultData)
-		}
-	case h.core != nil:
-		// Core's view rule for the run's kind decides who may read it.
-		res, _, err := h.core.Result(c.Request.Context(), id)
-		if coreRunRefused(c, id, err) {
-			return
-		}
-		result, rows, hasRows = res, coreRunRows{ctx: c.Request.Context(), core: h.core}, true
-	default:
-		httputil.RespondWithNotFound(c, "operation", id)
+	// Core's view rule for the run's kind decides who may read it.
+	result, _, err := h.core.Result(c.Request.Context(), id)
+	if coreRunRefused(c, id, err) {
 		return
 	}
 	var stored struct {
@@ -736,11 +618,7 @@ func (h *Handler) GetOperationClassList(c *gin.Context) {
 		httputil.RespondWithNotFound(c, "class lists of operation", id)
 		return
 	}
-	if !hasRows {
-		httputil.RespondWithServiceUnavailable(c, "the operation store cannot keep class lists")
-		return
-	}
-	ids, err := stored.ClassLists.Page(rows, id, class, offset, limit)
+	ids, err := stored.ClassLists.Page(coreRunRows{ctx: c.Request.Context(), core: h.core}, id, class, offset, limit)
 	switch {
 	case err == nil:
 	case errors.Is(err, database.ErrClassListUnknown):
@@ -805,7 +683,7 @@ func (h *Handler) respondWithResult(c *gin.Context, stored *string) {
 func (h *Handler) GetOperationChanges(c *gin.Context) {
 	id := c.Param("id")
 	r := h.repairsAccess.For(c)
-	if !h.mayReadOp(c, r, id) {
+	if !h.mayReadOp(c, id) {
 		return
 	}
 	changes, err := h.store.GetOperationChanges(id)
@@ -831,16 +709,11 @@ func (h *Handler) GetOperationChanges(c *gin.Context) {
 // (opaccess.Reader.MayUndoChange: the row's fixer's permissions, plus
 // users.manage for a row that carries one user's own data). It needs no op row
 // and so still refuses the rows of a discarded Repairs op. False means the
-// response is written: 500 when a row was refused because its op row could not
-// be read (a store failure, not the caller's permissions), 403 otherwise.
+// 403 is written.
 func (h *Handler) mayUndoChanges(c *gin.Context, r *opaccess.Reader, changes []*database.OperationChange) bool {
 	for _, ch := range changes {
 		if r.MayUndoChange(ch) {
 			continue
-		}
-		if err := r.LookupError(); err != nil {
-			httputil.InternalError(c, "failed to check operation changes", err)
-			return false
 		}
 		httputil.RespondWithForbidden(c, "permission denied: this operation's changes belong to a Repairs fixer you may not use")
 		return false
@@ -853,7 +726,7 @@ func (h *Handler) mayUndoChanges(c *gin.Context, r *opaccess.Reader, changes []*
 func (h *Handler) RequireRestoreAccess(c *gin.Context) bool {
 	id := c.Param("id")
 	r := h.repairsAccess.For(c)
-	if !h.mayReadOp(c, r, id) {
+	if !h.mayReadOp(c, id) {
 		return false
 	}
 	changes, err := h.store.GetOperationChanges(id)
@@ -877,7 +750,7 @@ func (h *Handler) RequireRestoreAccess(c *gin.Context) bool {
 func (h *Handler) UndoPreflightHandler(c *gin.Context) {
 	id := c.Param("id")
 	r := h.repairsAccess.For(c)
-	if !h.mayReadOp(c, r, id) {
+	if !h.mayReadOp(c, id) {
 		return
 	}
 	changes, err := h.store.GetOperationChanges(id)
@@ -920,7 +793,7 @@ func (h *Handler) RevertOperation(c *gin.Context) {
 	// answers with a per-row report, so a caller who may not use the op's
 	// fixer neither reverts it nor reads it.
 	r := h.repairsAccess.For(c)
-	if !h.mayReadOp(c, r, id) {
+	if !h.mayReadOp(c, id) {
 		return
 	}
 	changes, err := h.store.GetOperationChanges(id)

@@ -39,24 +39,8 @@ func nativeScanGuardCases() []nativeScanGuardCase {
 		{"fs-regroup-xml", fsRegroupKind, func() tasks.Definition { return p.fsRegroupXMLKind(t6g4Deps{}, nil) }, scans},
 		{"itunes-clone-into-library", itunesCloneIntoLibraryKind, func() tasks.Definition { return p.itunesCloneIntoLibraryKind(t6g5Deps{}, nil) }, scans},
 		{"repoint-missing-to-folder-audio", rfKind, func() tasks.Definition { return p.repointMissingToFolderAudioNative(t6g7Deps{}, nil) }, scans},
-		{"transcribe-file-intros", fileIntroKind, func() tasks.Definition { return p.fileIntroTranscribeKind(t6g4Deps{}, nil) }, fileIntroBusyKinds()},
+		{"transcribe-file-intros", fileIntroKind, func() tasks.Definition { return p.fileIntroTranscribeKind(t6g4Deps{}, nil) }, fileIntroNativeNotWhile()},
 	}
-}
-
-// fileIntroBusyKinds is fileIntroBusyOps through the rename map (a kind per def
-// ID), plus the full sweep, which shares the scan's body and key.
-func fileIntroBusyKinds() []tasks.Kind {
-	var out []tasks.Kind
-	for id := range fileIntroBusyOps {
-		tgt, ok := kindrename.Lookup(id)
-		if !ok {
-			panic("fileIntroBusyOps names " + id + ", which the rename map does not know")
-		}
-		out = append(out, tgt.Kind)
-	}
-	out = append(out, kindrename.FullSweepKind)
-	slices.Sort(out)
-	return out
 }
 
 func sortedKinds(in []tasks.Kind) []tasks.Kind {
@@ -65,12 +49,17 @@ func sortedKinds(in []tasks.Kind) []tasks.Kind {
 	return out
 }
 
-// The guard literals are the rename map's kinds. A kind renamed there, or an op
-// added to fileIntroBusyOps, fails here instead of leaving a native kind unguarded.
+// The guard literals are the rename map's kinds. A kind renamed there
+// fails here instead of leaving a native kind unguarded.
 func TestNativeScanNotWhile_PinnedToTheRenameMap(t *testing.T) {
 	require.Equal(t, []tasks.Kind{kindrename.ScanKind, kindrename.FullSweepKind}, nativeScanNotWhile())
-	require.Equal(t, fileIntroBusyKinds(), sortedKinds(fileIntroNativeNotWhile()),
-		"fileIntroNativeNotWhile must be fileIntroBusyOps as kinds plus the full sweep")
+	want := []tasks.Kind{kindrename.FullSweepKind}
+	for _, id := range []string{"library.scan", "library.import", "library.folder-auto-scan", "metadata.batch-apply-cached"} {
+		tgt, ok := kindrename.Lookup(id)
+		require.True(t, ok, id)
+		want = append(want, tgt.Kind)
+	}
+	require.ElementsMatch(t, want, fileIntroNativeNotWhile())
 	// Each call is a fresh slice: a definition cannot alias another's guard.
 	a, b := nativeScanNotWhile(), nativeScanNotWhile()
 	a[0] = "books.gotham.mutated"

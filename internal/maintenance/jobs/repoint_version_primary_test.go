@@ -482,10 +482,6 @@ type rvpTwinStore struct {
 	done       bool
 }
 
-func (f *rvpTwinStore) ListActiveOperationsV2() ([]database.OperationV2Row, error) {
-	return f.inner.ListActiveOperationsV2()
-}
-
 func (f *rvpTwinStore) ModifyBook(id string, fn func(*database.Book) error) (*database.Book, error) {
 	if id == f.twinID && !f.done {
 		f.done = true
@@ -686,30 +682,6 @@ func TestRepointVersionPrimary_ScanFlippedStateMidRunIsNotWritten(t *testing.T) 
 	})
 }
 
-// rvpBlindStore is a JobStore that cannot answer "is a library.scan running?".
-type rvpBlindStore struct{ maintenance.JobStore }
-
-// TestRepointVersionPrimary_RefusesWithoutScanProof: the guard fails CLOSED. A
-// scan is what reverts library_state organized->imported (PR #3097), the very
-// field this job's predicate keys on, so "cannot tell" must mean "do not write".
-// A dry run is unaffected — it writes nothing.
-func TestRepointVersionPrimary_RefusesWithoutScanProof(t *testing.T) {
-	s := ddRealStore(t)
-	imported, _ := rvpSeedRun(t, s, "/lib/imported/Saga", "Saga", 2, "vg")
-	blind := &rvpBlindStore{JobStore: s}
-
-	if _, err := rvpTryRun(t, blind, `{"apply":true}`, false); err == nil ||
-		!strings.Contains(err.Error(), "library.scan") {
-		t.Fatalf("apply without scan proof was allowed: %v", err)
-	}
-	if got := rvpFlag(t, s, imported[0].ID); got != "false" {
-		t.Fatalf("refused run still wrote: flag=%s", got)
-	}
-	if dry := rvpRun(t, blind, `{}`, true); dry.Counts[bucketWouldRepoint] != 2 {
-		t.Fatalf("dry run should not need scan proof: %+v", dry.Counts)
-	}
-}
-
 // rvpFailingStore fails or subverts ModifyBook for one book id, so the
 // half-written-pair paths can be exercised against a real store.
 type rvpFailingStore struct {
@@ -724,14 +696,6 @@ type rvpFailingStore struct {
 	// promoted row.
 	blockSecondCallTo string
 	calls             map[string]int
-}
-
-// ListActiveOperationsV2 must be forwarded explicitly: maintenance.JobStore does
-// not declare it, so a wrapper that only embeds the interface loses it and the
-// scan guard refuses the write. That is the guard failing CLOSED, and
-// TestRepointVersionPrimary_RefusesWithoutScanProof pins it.
-func (f *rvpFailingStore) ListActiveOperationsV2() ([]database.OperationV2Row, error) {
-	return f.inner.ListActiveOperationsV2()
 }
 
 func (f *rvpFailingStore) ModifyBook(id string, fn func(*database.Book) error) (*database.Book, error) {

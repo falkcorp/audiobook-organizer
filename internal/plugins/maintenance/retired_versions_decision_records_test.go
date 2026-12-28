@@ -5,10 +5,8 @@ package maintenance
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"testing"
-	"time"
 
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/stretchr/testify/require"
@@ -176,21 +174,6 @@ func TestRetiredApply_TailFinishWritesTheAppliedRecordACutOffRetireMissed(t *tes
 	require.Equal(t, rf.ids["primary"], hist[0].Snapshot.Current["target_id"])
 }
 
-// storeApplyOp stores the row of a finished repairs.apply op: the plan it
-// applied (in its params) and the user it was enqueued for ("": none).
-func (rf *retiredFixture) storeApplyOp(id, planOpID, actorUserID string) {
-	rf.t.Helper()
-	params, err := json.Marshal(repairs.ApplyParams{FixerID: rf.f.ID(), PlanOpID: planOpID})
-	require.NoError(rf.t, err)
-	now := time.Now()
-	row := database.OperationV2Row{ID: id, DefID: repairs.ApplyOpID, Plugin: "maintenance", Status: "completed",
-		Params: string(params), QueuedAt: now, CompletedAt: &now}
-	if actorUserID != "" {
-		row.ActorUserID = &actorUserID
-	}
-	require.NoError(rf.t, rf.st.InsertOperationV2(row))
-}
-
 // An apply enqueued by a user records that user and the plan op it applied, so
 // the `applied` record reads as the user's decision.
 func TestRetiredApply_AppliedRecordNamesTheUserAndThePlanOp(t *testing.T) {
@@ -227,41 +210,9 @@ func TestRetiredApply_SystemApplyIsRecordedAsAutomatic(t *testing.T) {
 	require.Equal(t, "plan-joker", hist[0].PlanOpID)
 }
 
-// A fresh plan finishes the tail of a retire an earlier op (op-cut) cut off,
-// and writes the record that op missed. The record is the retire op's, so it
-// names the retire op's user and plan, read from its row, and not the user who
-// ran the op that finished it.
-func TestRetiredApply_TailFinishNamesTheRetireOpsUserNotTheFinishers(t *testing.T) {
-	rf := newRetiredFixture(t)
-	rf.enableApply()
-	rf.seedApplyLibrary()
-	res := rf.planAll()
-	orig := rf.f.retireWriterFor
-	rf.f.retireWriterFor = func(ctx context.Context, w *repairs.Writer) (retireWriter, error) {
-		inner, err := orig(ctx, w)
-		return cutAfterRetireRows{inner}, err
-	}
-	shell := rf.ids["would-retire"]
-	rf.applyRowsAs(rf.f, res, []string{shell}, "op-cut", "plan-cut", "user-alfred")
-	require.Empty(t, rf.retiredHistory("would-retire"), "the cut-off came before the record")
-	rf.storeApplyOp("op-cut", "plan-cut", "user-alfred")
-
-	rf.f.retireWriterFor = orig
-	fresh := rf.planAll()
-	require.Equal(t, retCatTailPending, rf.retiredPlanRow(fresh, "would-retire").Class)
-	out := rf.applyRowsAs(rf.f, fresh, []string{shell}, "op-fresh", "plan-fresh", "user-selina")
-	require.Equal(t, 1, out.Applied, "%v %+v", out.ByOutcome, out.Rows)
-
-	hist := rf.retiredHistory("would-retire")
-	require.Len(t, hist, 1)
-	require.Equal(t, "op-cut", hist[0].Snapshot.Current["op_id"])
-	require.Equal(t, decisions.SourceHuman, hist[0].Source)
-	require.Equal(t, "user-alfred", hist[0].ActorUserID)
-	require.Equal(t, "plan-cut", hist[0].PlanOpID)
-}
-
-// The retire of an apply run core holds names that run's user and plan: such a
-// run has no operation row.
+// A fresh plan finishes the tail of a retire an earlier run cut off, and writes
+// the record that run missed, naming the retiring run's user and plan (read from
+// core), not the user who finished it.
 func TestRetiredApply_TailFinishReadsACoreRunsUserAndPlan(t *testing.T) {
 	rf := newRetiredFixture(t)
 	rf.enableApply()

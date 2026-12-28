@@ -47,10 +47,10 @@ func TestRevertOperation_MergeWarningsThatNameAUserNeedUsersManage(t *testing.T)
 		}
 		store := operationsmocks.NewMockOperationsStore(t)
 		allowRevertReads(store)
-		h := operations.New(store, nil, nil,
+		h := operations.New(store, nil,
 			func([]*database.OperationChange) (*undo.UndoConflictReport, error) { return nil, nil },
 			func(string, audiobooks.RevertActor) (*audiobooks.RevertResult, error) { return result(), nil },
-		).WithRepairsOpAccess(opaccess.NewRepairs(noFixers{}, opRowsByID{}, holds))
+		).WithRepairsOpAccess(opaccess.NewRepairs(noFixers{}, holds))
 		w := postRevert(h)
 		require.Equal(t, http.StatusOK, w.Code, "%s: %s", name, w.Body.String())
 		body := w.Body.String()

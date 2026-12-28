@@ -50,7 +50,7 @@ type G7CatalogReads interface {
 	GetAllSeriesBookCounts() (map[int]int, error)
 }
 
-// G7AuxReads is the group's reads of single series, chapters, field states, preferences and operations.
+// G7AuxReads is the group's reads of single series, chapters, field states, and preferences.
 type G7AuxReads interface {
 	GetAllPreferencesForUser(string) ([]database.UserPreferenceKV, error)
 	GetChaptersForBook(string) ([]database.Chapter, error)
@@ -58,7 +58,6 @@ type G7AuxReads interface {
 	GetSeriesByID(int) (*database.Series, error)
 	GetSeriesByName(string, *int) (*database.Series, error)
 	GetUserPreference(string) (*database.UserPreference, error)
-	ListActiveOperationsV2() ([]database.OperationV2Row, error)
 }
 
 // G7Reads is the library store's reads the group's cores make that every store
@@ -146,6 +145,8 @@ type G7Inputs struct {
 	SupportedExtensions func() []string
 	AgreedChapterTitle  func(dir string) (agreed string, multi bool)
 	ChapterProber       func() (versionprimary.ChapterProber, error)
+	// LiveRunIDs is the ids of the task runs that have not ended.
+	LiveRunIDs func() (map[string]struct{}, error)
 }
 
 // errT6g7NoUserMerge is HEAD's refusal of a user-merge run on a store that has no
@@ -165,6 +166,7 @@ func newT6G7Deps(in G7Inputs) t6g7Deps {
 		InvalidateSeriesCache: in.InvalidateSeriesCache,
 		AgreedChapterTitle:    in.AgreedChapterTitle,
 		ChapterProber:         in.ChapterProber,
+		LiveRunIDs:            in.LiveRunIDs,
 	}
 	if d.AgreedChapterTitle == nil && in.SupportedExtensions != nil {
 		d.AgreedChapterTitle = func(dir string) (string, bool) {
@@ -346,10 +348,6 @@ func (s *booksT6G7Store) GetSeriesByName(name string, authorID *int) (*database.
 
 func (s *booksT6G7Store) GetUserPreference(key string) (*database.UserPreference, error) {
 	return s.reads.GetUserPreference(key)
-}
-
-func (s *booksT6G7Store) ListActiveOperationsV2() ([]database.OperationV2Row, error) {
-	return s.reads.ListActiveOperationsV2()
 }
 
 func (s *booksT6G7Store) ListSoftDeletedBooks(limit, offset int, olderThan *time.Time) ([]database.Book, error) {

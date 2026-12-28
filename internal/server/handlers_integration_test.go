@@ -32,7 +32,6 @@ func newOperationsHandler(s *Server) *operations.Handler {
 	return operations.New(
 		s.storeForWiring(),
 		s.collectStaleOperations,
-		func() (int, error) { return s.Ops().RepairOpsV2MissingCompletedAt() },
 		func(changes []*database.OperationChange) (*undo.UndoConflictReport, error) {
 			return undo.PreflightUndoConflictsFromChanges(s.storeForWiring(), changes)
 		},

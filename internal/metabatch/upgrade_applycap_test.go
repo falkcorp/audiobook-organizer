@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"testing"
-	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/applycap"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -22,11 +21,8 @@ type capStubStore struct {
 	tagLookups int
 }
 
-func (s *capStubStore) ScanPrefix(string) ([]database.KVPair, error)          { return nil, nil }
-func (s *capStubStore) GetRecentOperations(int) ([]database.Operation, error) { return nil, nil }
-func (s *capStubStore) ListOperationsV2Since(time.Time, int) ([]database.OperationV2Row, error) {
-	return nil, nil
-}
+func (s *capStubStore) ScanPrefix(string) ([]database.KVPair, error)           { return nil, nil }
+func (s *capStubStore) GetRecentOperations(int) ([]database.Operation, error)  { return nil, nil }
 func (s *capStubStore) GetBooksByVersionGroup(string) ([]database.Book, error) { return nil, nil }
 func (s *capStubStore) GetBookByID(string) (*database.Book, error) {
 	return nil, errors.New("must not be reached")

@@ -11,7 +11,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"maps"
-	"math"
 	"runtime"
 	"slices"
 	"sort"
@@ -199,10 +198,7 @@ import (
 // class or two, usually filing_author_changes or search_identity_changes, and
 // any census-derived review or held class), so a full apply over the 55,000 book
 // census lists roughly 150,000 to 300,000 ids: about 5-9 MB, up to 12 MB. Kept
-// in the operation's own opv2 row that was read whole by GetOperationV2, by the
-// /system/status poll (ListRecentOperationsV2 decodes every row of the last
-// hour), by the boot scan and by the diagnostics bundle, and the v3 mirror
-// stored it a second time. So the lists are stored as op rows
+// in the run's own result, every reader of the run would read it whole. So the lists are stored as op rows
 // (database.OpRowStore, the way internal/repairs/planstore.go keeps a plan's
 // rows; database.SaveClassLists, one row per 1,000 ids, in its own row
 // namespace, tagged with the save's attempt nonce) and the operation's
@@ -742,14 +738,12 @@ type t6g3CreditsBackfillCoreEnv struct {
 	// StoreResult keeps the summary beyond the return value (HEAD: the
 	// reporter's result slot). Nil: the return value is the result.
 	StoreResult func(res *creditsBackfillResult) error
-	// ClassLists keeps the result's class id lists. Nil: the run's Writer,
-	// which keeps them as op rows beside the v2 operation (HEAD). The native
-	// kind keeps them as its own run rows (runClassLists), never through the
-	// Writer, so a Preview keeps them without an unfenced write.
+	// ClassLists keeps the result's class id lists. They are
+	// the run's own rows (runClassLists), never a write through the Writer, so
+	// a Preview keeps them without an unfenced write.
 	ClassLists t6g3CBResultWriter
 	// Ledger finds the other runs whose leftovers an apply judges and records
-	// the judgement. Nil: HEAD's v2 operation ledger (cbOpsLedger); the native
-	// kind passes its run-store ledger (nativeCBLedger).
+	// the judgement (nativeCBLedger). An apply needs it.
 	Ledger cbLedger
 }
 
@@ -982,11 +976,7 @@ func creditsBackfillCore(ctx context.Context, params creditsBackfillParams, env 
 	if params.Apply && res.Counts != nil && res.BooksToWrite > 0 {
 		env.Writer.InvalidateAuthorsCache()
 	}
-	var lists t6g3CBResultWriter = env.Writer
-	if env.ClassLists != nil {
-		lists = env.ClassLists
-	}
-	summary, serr := t6g3PersistCreditsBackfillResult(lists, env.OpID, res, env.StoreResult, env.Log)
+	summary, serr := t6g3PersistCreditsBackfillResult(env.ClassLists, env.OpID, res, env.StoreResult, env.Log)
 	if serr != nil {
 		if err == nil {
 			return nil, fmt.Errorf("store credits backfill result: %w", serr)
@@ -1067,8 +1057,7 @@ type creditsBackfillEnv struct {
 	// and worker pool. headT6g3CBEngine fills it from the HEAD reporter;
 	// the core's callers fill it themselves.
 	eng t6g3CBEngine
-	// ledger is where the other runs and the judgements live (nil: HEAD's v2
-	// operation ledger over store, cbOpsLedger).
+	// ledger is where the other runs and the judgements live. An apply needs it.
 	ledger cbLedger
 }
 
@@ -1120,11 +1109,6 @@ func (v t6g3CBStoreView) CreateNarrator(name string) (*database.Narrator, error)
 	return v.w.CreateNarrator(name)
 }
 func (v t6g3CBStoreView) DeleteNarrator(id int) error { return v.w.DeleteNarrator(id) }
-
-// ReplaceOpRowsPrefix completes database.OpRowStore with the writer's.
-func (v t6g3CBStoreView) ReplaceOpRowsPrefix(opID, rowPrefix string, n int, at func(i int) (database.OpRow, error)) error {
-	return v.w.ReplaceOpRowsPrefix(opID, rowPrefix, n, at)
-}
 
 // t6g3CBLacks reports whether store is a t6g3CBStoreView whose reader lacks c. A store
 // that is not one (a test's) is probed by database.AsCapability as it always was.
@@ -1771,7 +1755,7 @@ func (r *cbRun) seedLeftovers() error {
 	if err := r.leftoverCandidates(own, "this operation", cand); err != nil {
 		return err
 	}
-	others, err := r.ledger().others(r.env.opID)
+	others, err := r.env.ledger.others(r.env.opID)
 	if err != nil {
 		return err
 	}
@@ -1851,7 +1835,7 @@ type cbSourceOp struct {
 	// Nothing the operation did is later than this.
 	endedAt *time.Time
 	// fingerprint says which state of the operation's row a judgement was made
-	// against (cbSourceFingerprint); "" for this operation.
+	// against (nativeCBFingerprint); "" for this operation.
 	fingerprint string
 }
 
@@ -1937,108 +1921,6 @@ func (r *cbRun) leftoverCandidates(src cbSourceOp, whose string, cand map[int]da
 	return nil
 }
 
-// cbSwept is the id of the one row, in a source operation's row set
-// (database.OpRowStore), that says an apply has judged its leftovers.
-//
-// The marker is deliberately NOT cleared when the operation is reverted
-// (audiobooks.RevertService, one handler for every operation type, which does
-// not touch the operation's row). A revert puts the credit lists back and leaves
-// the records the backfill created in place (revertCreditsBackfill), so the
-// books that credited them lose their links and the records turn unlinked: the
-// shape of a leftover. A judged operation is skipped exactly so that this
-// question is not re-opened for "a record that was credited and has since lost
-// its book" (cbOpsLedger.others). Clearing the marker on revert would make
-// the next apply delete those records as leftovers of the reverted operation,
-// without any of the checks purge-empty-narrators applies, and the revert's own
-// contract is that the empty records are that operation's to remove. A
-// failed operation that is reverted and later resumed or retried changes its row,
-// and that already invalidates the marker (cbSourceFingerprint). Discarding
-// the operation deletes its row set with it, marker included
-// (database.OpRowStore), so there is no orphan to clear there either.
-const cbSwept = "credits-backfill-leftovers-judged"
-
-// cbSourceFingerprint is the state of an operation's row a judgement of its
-// leftovers is good for. An operation that is resumed or retried afterwards
-// changes it (a resume clears CompletedAt and counts, a retry counts, progress
-// moves LastProgressAt), so what it creates next is judged again.
-func cbSourceFingerprint(row database.OperationV2Row) string {
-	stamp := func(t *time.Time) int64 {
-		if t == nil {
-			return 0
-		}
-		return t.UnixNano()
-	}
-	return fmt.Sprintf("%s|resume=%d|retry=%d|retryat=%d|started=%d|completed=%d|progress=%d",
-		row.Status, row.ResumeCount, row.ManualRetryCount, row.ResumeCountAtManualRetry,
-		stamp(row.StartedAt), stamp(row.CompletedAt), stamp(row.LastProgressAt))
-}
-
-// others (cbOpsLedger) is the OTHER credits-backfill operations whose last
-// attempt did not complete and whose leftovers no apply has judged yet: every
-// operation of this definition but this one whose status is not "completed"
-// (failed, canceled, interrupted, running, queued or waiting). The dispatcher
-// runs two of them one at a time (both declare a books write under one
-// concurrency key), so a row that still reads "running" is a run a crash or a
-// restart cut off, not one that is writing now. A completed operation is not
-// listed: it either credited the records it created or deleted them again.
-//
-// An operation an earlier apply judged is skipped while its row is as it was then
-// (cbSourceFingerprint): the set of failed and canceled operations only grows,
-// and re-reading every journal of every one of them at every apply is a cost
-// that grows with it, and keeps re-opening the question for a record that was
-// credited and has since lost its book.
-//
-// The listing is the whole operation history (ListOperationsV2Since with no
-// lower bound and no cap, which decodes every operation row once per apply): a
-// cap would drop the oldest operations silently, which is the unsafe direction.
-// Scale: one opv2 row per operation of any plugin ever recorded, none of them
-// pruned (only a person discarding an operation deletes one). The count was not
-// measured for this change (no production query was made); it is assumed to be
-// thousands, not millions, from one install's run rate over its lifetime, and each
-// row is small now that the class lists live in op rows rather than in the row
-// (see RESULT SIZE). The cost is one pass of that many JSON decodes per apply,
-// paid before any book is read; if the history grows by an order of magnitude,
-// measure ListOperationsV2Since here before adding a cap, and index by DefID
-// rather than cap.
-// A store that cannot list operations stops the apply (fail closed), and so
-// does a marker that cannot be read. A discarded operation (registry.Discard)
-// is gone from this listing although its journal rows stay, and so is a
-// completed operation that was reverted afterwards (its status reads completed);
-// the records only such a journal names are not found here.
-func (l cbOpsLedger) others(own string) ([]cbSourceOp, error) {
-	lister, ok := database.AsCapability[database.OperationsV2SinceLister](l.store)
-	if !ok || t6g3CBLacks(l.store, t6g3CapOpsLister) {
-		return nil, fmt.Errorf("cannot find the records other credits-backfill operations left: store is %T, which cannot list operations (OperationsV2SinceLister)", l.store)
-	}
-	rows, err := lister.ListOperationsV2Since(time.Time{}, math.MaxInt)
-	if err != nil {
-		return nil, fmt.Errorf("list operations for the records other credits-backfill operations left: %w", err)
-	}
-	markers, _ := database.AsCapability[database.OpRowStore](l.store)
-	if t6g3CBLacks(l.store, t6g3CapOpRows) {
-		markers = nil
-	}
-	var out []cbSourceOp
-	for _, row := range rows {
-		if row.DefID != creditsBackfillOpID || row.ID == own || row.Status == "completed" {
-			continue
-		}
-		src := cbSourceOp{id: row.ID, endedAt: row.CompletedAt, fingerprint: cbSourceFingerprint(row)}
-		if markers != nil {
-			got, gerr := markers.GetOpRows(row.ID, []string{cbSwept})
-			if gerr != nil {
-				return nil, fmt.Errorf("read the judged marker of operation %s: %w%s", row.ID, gerr, cbDiscardRemedy(row.ID))
-			}
-			if len(got) == 1 && got[0] != nil && string(got[0]) == src.fingerprint {
-				continue
-			}
-		}
-		out = append(out, src)
-	}
-	slices.SortFunc(out, func(a, b cbSourceOp) int { return strings.Compare(a.id, b.id) })
-	return out, nil
-}
-
 // markLeftoversJudged marks each other operation seedLeftovers read as judged,
 // once every record it named has been settled: credited by a write, found linked,
 // or deleted. An operation one of whose records the cleanup could not settle (the
@@ -2046,7 +1928,7 @@ func (l cbOpsLedger) others(own string) ([]cbSourceOp, error) {
 // next apply reads it again. A marker that cannot be written is only logged: the
 // next apply reads the journal again, which is the safe direction.
 func (r *cbRun) markLeftoversJudged() {
-	l := r.ledger()
+	l := r.env.ledger
 	for _, src := range r.judged {
 		settled := true
 		for id, srcs := range r.leftoverSrc {
@@ -2063,33 +1945,6 @@ func (r *cbRun) markLeftoversJudged() {
 				slog.String("operation", src.id), slog.String("error", err.Error()))
 		}
 	}
-}
-
-// ledger is the run's cbLedger: the env's, or HEAD's v2 operation ledger over
-// the run's store.
-func (r *cbRun) ledger() cbLedger {
-	if r.env.ledger != nil {
-		return r.env.ledger
-	}
-	return cbOpsLedger{store: r.env.store}
-}
-
-// cbOpsLedger is cbLedger over HEAD's v2 operations: the listing of the
-// credits-backfill definition's rows (others) and a marker op row under each
-// judged operation (markJudged). Unchanged from HEAD's otherCreditsBackfillOps
-// and markLeftoversJudged.
-type cbOpsLedger struct{ store creditsBackfillStore }
-
-// markJudged writes src's marker under src's id. A store that keeps no op rows
-// keeps no marker, as before: the next apply reads the journal again.
-func (l cbOpsLedger) markJudged(src cbSourceOp) error {
-	markers, ok := database.AsCapability[database.OpRowStore](l.store)
-	if !ok || t6g3CBLacks(l.store, t6g3CapOpRows) {
-		return nil
-	}
-	return markers.ReplaceOpRowsPrefix(src.id, cbSwept, 1, func(int) (database.OpRow, error) {
-		return database.OpRow{ID: cbSwept, Data: []byte(src.fingerprint)}, nil
-	})
 }
 
 // recordNamed is the record holding exactly this name (the store's name index

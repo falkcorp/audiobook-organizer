@@ -200,28 +200,6 @@ type diagnosticsStore interface {
 	// ApplySuggestions writes Title / SeriesID from an AI suggestion; the
 	// user's field locks on the target book win over the suggestion.
 	database.MetadataFieldStateReader
-
-	diagnosticsOperationStore
-}
-
-// diagnosticsOperationStore is the operation bookkeeping the diagnostics
-// endpoints do while a long run is in flight.
-//
-// One method, because every diagnostics flow is now a registered OperationDef
-// whose op is created by EnqueueOp and whose result is written by its own
-// reporter: the export op, and — since diagnostics.ai-analyze replaced the bare
-// goroutine that used to drive a legacy row by hand — the AI flow as well.
-// GetOperationV2 reads that row back for DownloadExport, GetAIResults and
-// ApplySuggestions alike.
-//
-// The five legacy methods that stood here (CreateOperation, GetOperationByID and
-// the three status/result/error writers) went with that goroutine. A previous
-// note warned that they did not share a single owner — the writers were
-// SubmitAI's, but GetOperationByID was read by GetAIResults and ApplySuggestions
-// — and that they would nonetheless retire together, since all three handlers
-// read rows SubmitAI minted. They did.
-type diagnosticsOperationStore interface {
-	GetOperationV2(id string) (*database.OperationV2Row, error)
 }
 
 type DiagnosticsHandler struct {
@@ -240,25 +218,21 @@ type DiagnosticsHandler struct {
 	// aiReady is SubmitAI's precondition (WithAIReady); nil refuses.
 	aiReady func() bool
 
-	// coreRun reads an AI analysis run that is core's under the tasks flip
-	// (WithCoreRuns). Nil: v2 rows only.
+	// coreRun reads an AI analysis run (WithCoreRuns). Nil: every run is absent.
 	coreRun CoreRunRow
 }
 
-// WithCoreRuns lets the AI results and apply routes answer for a core
-// diagnostics.ai-analyze run, whose id names no v2 row under the tasks flip.
+// WithCoreRuns gives the AI results and apply routes their reader of
+// diagnostics.ai-analyze runs.
 func (h *DiagnosticsHandler) WithCoreRuns(f CoreRunRow) *DiagnosticsHandler {
 	h.coreRun = f
 	return h
 }
 
-// aiRun is the AI analysis run opID: its v2 row, else under the tasks flip its
-// core run. A run of another definition is returned as is, for the caller's
-// DefID check.
+// aiRun is the AI analysis run opID, nil when core has none the caller may see.
 func (h *DiagnosticsHandler) aiRun(ctx context.Context, opID string) (*database.OperationV2Row, error) {
-	op, err := h.store.GetOperationV2(opID)
-	if err != nil || op != nil || h.coreRun == nil {
-		return op, err
+	if h.coreRun == nil {
+		return nil, nil
 	}
 	return h.coreRun(ctx, opID, DiagnosticsAIDefID)
 }

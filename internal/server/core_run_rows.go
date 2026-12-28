@@ -52,14 +52,12 @@ func (s *Server) coreRunView(ctx context.Context, id, defID string) (*tasks.RunV
 	return &v, nil
 }
 
-// coreRunRow is the HEAD route's view of a core task run under the tasks flip:
-// run id as a v2 row of defID, read as the request's caller (ctx), so core's
+// coreRunRow is a books route's view of a core task run: run id as a row of defID, read as the request's caller (ctx), so core's
 // view rule for the run's kind decides. It answers (nil, nil) for a run that
 // does not exist, that the caller may not view, or whose kind is not defID's
-// (rule R3 by kindrename.Lookup), which a route answers as it answers an absent
-// v2 row. Off the flip it is (nil, nil) for every id.
+// (rule R3 by kindrename.Lookup), which a route answers as not found.
 //
-// The row carries what the HEAD routes read: status (corerun.Status), progress,
+// The row carries what the routes read: status (corerun.Status), progress,
 // the current item as the progress message, params, result, error and times.
 func (s *Server) coreRunRow(ctx context.Context, id, defID string) (*database.OperationV2Row, error) {
 	if s.taskRows == nil {
@@ -116,8 +114,8 @@ func (s *Server) coreRunRow(ctx context.Context, id, defID string) (*database.Op
 // (system.Handler.WithCoreRecentRuns). Client.Runs reads as the caller in ctx,
 // so core's view rule leaves out the kinds the caller may not view; the
 // current-item text, which may name a user, is blanked by core for a caller
-// without the right to see it (RedactRunView). A failed read is an empty list:
-// the panel shows the v2 window rather than failing the status call.
+// without the right to see it (RedactRunView). A failed read is an empty
+// list rather than a failed status call.
 func (s *Server) coreRecentRuns(ctx context.Context, limit int) []database.Operation {
 	c := s.coreTaskClient()
 	if c == nil {
@@ -134,7 +132,7 @@ func (s *Server) coreRecentRuns(ctx context.Context, limit int) []database.Opera
 	return out
 }
 
-// coreRecentRunsHook is coreRecentRuns as a handler option: nil off the flip.
+// coreRecentRunsHook is coreRecentRuns as a handler option: nil without a task client.
 func (s *Server) coreRecentRunsHook() func(ctx context.Context, limit int) []database.Operation {
 	if s.taskClient == nil {
 		return nil
@@ -142,5 +140,5 @@ func (s *Server) coreRecentRunsHook() func(ctx context.Context, limit int) []dat
 	return s.coreRecentRuns
 }
 
-// coreRunsLog logs the core-run fallbacks the HEAD routes read under the tasks flip.
+// coreRunsLog logs the core-run reads of books' routes.
 var coreRunsLog = logger.New("server.core-runs")

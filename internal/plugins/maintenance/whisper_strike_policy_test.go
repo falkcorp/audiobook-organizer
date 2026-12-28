@@ -387,7 +387,7 @@ func TestProcessTranscribePage_UploadModeWorkerMisconfiguredIsDeferredNotWhisper
 	}
 }
 
-// ---- NN2 / NN9: cancellation and the non-blocking gate ----------------------
+// ---- NN2 / NN9: cancellation ----------------------
 
 func TestBookPage_ACancelledRunDiscardsThePageAndWritesNothing(t *testing.T) {
 	t.Setenv(serverdecode.EnvVar, "")
@@ -403,12 +403,10 @@ func TestBookPage_ACancelledRunDiscardsThePageAndWritesNothing(t *testing.T) {
 		}
 		return out, nil
 	})
-	var gates atomic.Int32
 
 	books := []database.Book{*fx.bookRow(b)}
 	rootDir, _ := noClipWrites(t)
 	accum := newTranscribeStatsAccum(nil, "run-cancel", 1, time.Now())
-	accum.gate = func(context.Context) error { gates.Add(1); return nil }
 	n := fx.p.processTranscribePage(ctx, fx.s, slog.Default(), books, rootDir, nil, accum, false, false, pageJournal{}, extractRemote)
 
 	if n != 0 {
@@ -422,41 +420,5 @@ func TestBookPage_ACancelledRunDiscardsThePageAndWritesNothing(t *testing.T) {
 	}
 	if st := accum.snapshot(); st.Deferred != 1 {
 		t.Fatalf("the page must be counted deferred: %+v", st)
-	}
-}
-
-func TestWaitWhileScanBusy_ACancelledContextReturnsBeforeReadingTheQueue(t *testing.T) {
-	q := &fakeQueue{}
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	if err := waitWhileScanBusy(ctx, "test-op", q, nil); !errors.Is(err, context.Canceled) {
-		t.Fatalf("err = %v, want context.Canceled", err)
-	}
-	if q.calls != 0 {
-		t.Fatalf("the queue was read %d times after the cancel", q.calls)
-	}
-}
-
-func TestScanBusyNow_NeverWaits(t *testing.T) {
-	busy := &scanQueue{busy: true}
-	start := time.Now()
-	err := scanBusyNow("test-op", busy)
-	if err == nil || !strings.Contains(err.Error(), "running") {
-		t.Fatalf("a running scan must be reported: %v", err)
-	}
-	if busy.busyPolls != 1 {
-		t.Fatalf("one poll, no waiting: %d polls", busy.busyPolls)
-	}
-	if time.Since(start) > fileIntroPauseInterval*20 {
-		t.Fatalf("scanBusyNow waited %s", time.Since(start))
-	}
-	if err := scanBusyNow("test-op", &scanQueue{}); err != nil {
-		t.Fatalf("an idle queue is not busy: %v", err)
-	}
-	if err := scanBusyNow("test-op", &fakeQueue{failN: 1}); err == nil {
-		t.Fatal("an unreadable queue must refuse the write")
-	}
-	if err := scanBusyNow("test-op", nil); err == nil {
-		t.Fatal("no queue means the write cannot be shown safe")
 	}
 }

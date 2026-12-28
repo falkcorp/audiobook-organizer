@@ -52,7 +52,7 @@ func TestListActivity_TypeFilterIsAliasAware(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			svc := &filterCapture{MockActivityService: handlersmocks.NewMockActivityService(t)}
-			h := handlers.NewActivityHandler(svc, nil)
+			h := handlers.NewActivityHandler(svc)
 			w := httptest.NewRecorder()
 			c, _ := gin.CreateTestContext(w)
 			c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/activity?type="+tc.query, nil)
@@ -91,7 +91,7 @@ func TestListActivity_DefTagFilterIsAliasAware(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			svc := &filterCapture{MockActivityService: handlersmocks.NewMockActivityService(t)}
-			h := handlers.NewActivityHandler(svc, nil)
+			h := handlers.NewActivityHandler(svc)
 			w := httptest.NewRecorder()
 			c, _ := gin.CreateTestContext(w)
 			c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/activity?tags="+url.QueryEscape(tc.tags), nil)
@@ -129,7 +129,7 @@ func TestListActivity_DefExcludeTagFilterIsAliasAware(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			svc := &filterCapture{MockActivityService: handlersmocks.NewMockActivityService(t)}
-			h := handlers.NewActivityHandler(svc, nil)
+			h := handlers.NewActivityHandler(svc)
 			w := httptest.NewRecorder()
 			c, _ := gin.CreateTestContext(w)
 			c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/activity?exclude_tags="+url.QueryEscape(tc.exclude), nil)

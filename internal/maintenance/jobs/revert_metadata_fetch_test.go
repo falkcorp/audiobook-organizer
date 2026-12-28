@@ -91,14 +91,13 @@ func TestRevertMetadataFetchJob_MissingFetchOpIDsIsAnError(t *testing.T) {
 // revertStore builds the MockStore the v2 cases share: a fetch that updated one
 // book, whose pre-fetch title the revert should restore. Only the operation
 // LOOKUP varies between them, which is the thing under test.
-func revertStore(t *testing.T, v2 *database.OperationV2Row, v1 *database.Operation) (*database.MockStore, **database.Book) {
+func revertStore(t *testing.T) (*database.MockStore, **database.Book) {
 	t.Helper()
 	prev, _ := json.Marshal("Original Title")
 	prevStr := string(prev)
 	updated := new(*database.Book)
 	return &database.MockStore{
-		GetOperationV2Func:   func(string) (*database.OperationV2Row, error) { return v2, nil },
-		GetOperationByIDFunc: func(string) (*database.Operation, error) { return v1, nil },
+		GetOperationByIDFunc: func(string) (*database.Operation, error) { return nil, nil },
 		GetBookByIDFunc: func(id string) (*database.Book, error) {
 			return &database.Book{ID: id, Title: "Fetched Title"}, nil
 		},
@@ -136,33 +135,6 @@ func runRevertWithIDs(t *testing.T, store *database.MockStore, ids string) error
 	return j.Run(ctx, store, &noopReporter{}, false)
 }
 
-// THE case this job was broken on. Every id a user can paste today is a v2 id —
-// the v1 minter was retired 2026-08-23 — and until 2026-09-07 the job resolved
-// operations through GetOperationByID alone, which answers (nil, nil) for a v2
-// id. The loop's `continue` swallowed it, bookIDSet stayed empty, and the job
-// reported success having reverted nothing.
-//
-// Note what the fixture withholds: GetOperationByIDFunc returns nil. The
-// pre-existing TestRevertMetadataFetchJob_FetchOpIDsArriveOnRawParams returns a
-// v1 operation for ANY id, so it passed throughout the outage — a green test
-// only reaches what its fixture contains.
-func TestRevertMetadataFetchJob_ResolvesV2FetchOperations(t *testing.T) {
-	started := time.Now().Add(-time.Hour)
-	for _, defID := range []string{"library.bulk-metadata-fetch", "maintenance.bulk-fetch-metadata"} {
-		t.Run(defID, func(t *testing.T) {
-			store, updated := revertStore(t, &database.OperationV2Row{
-				ID: "fetch-op-v2", DefID: defID,
-				QueuedAt: started, StartedAt: &started,
-			}, nil)
-
-			require.NoError(t, runRevertWithIDs(t, store, "fetch-op-v2"))
-			require.NotNil(t, *updated,
-				"the job never wrote a book — a v2-keyed fetch op did not resolve")
-			assert.Equal(t, "Original Title", (*updated).Title)
-		})
-	}
-}
-
 // A fetch started since jobs moved to core has a run and no operation row.
 func TestRevertMetadataFetchJob_ResolvesCoreFetchRuns(t *testing.T) {
 	started := time.Now().Add(-time.Hour)
@@ -171,7 +143,7 @@ func TestRevertMetadataFetchJob_ResolvesCoreFetchRuns(t *testing.T) {
 		"books.library.scan": "not a bulk metadata fetch",
 	} {
 		t.Run(string(kind), func(t *testing.T) {
-			store, updated := revertStore(t, nil, nil)
+			store, updated := revertStore(t)
 			ctx := context.Background()
 			run := runrecordstest.New(ctx, "run-revert")
 			run.Seed("run-fetch", database.OperationResult{BookID: "book-1", Status: "updated"})
@@ -192,28 +164,13 @@ func TestRevertMetadataFetchJob_ResolvesCoreFetchRuns(t *testing.T) {
 	}
 }
 
-// The guard that stops a revert being aimed at an unrelated operation. Its v1
-// form (op.Type != "bulk_metadata_fetch") is load-bearing, so the v2 arm must
-// carry an equivalent or the fix would have widened what a revert can touch.
-func TestRevertMetadataFetchJob_RejectsNonFetchV2Operation(t *testing.T) {
-	started := time.Now().Add(-time.Hour)
-	store, updated := revertStore(t, &database.OperationV2Row{
-		ID: "scan-op", DefID: "library.scan", QueuedAt: started, StartedAt: &started,
-	}, nil)
-
-	err := runRevertWithIDs(t, store, "scan-op")
-	require.Error(t, err, "a library.scan id must not be revertible as a metadata fetch")
-	assert.Contains(t, err.Error(), "not a bulk metadata fetch")
-	assert.Nil(t, *updated, "nothing may be written when the guard rejects the op")
-}
-
-// An id present in NEITHER keyspace is now a hard error. It used to `continue`,
+// An id nothing knows is a hard error. It used to `continue`,
 // which meant a typo'd or aged-out id silently shrank the revert's scope while
 // the job still reported success. A revert is destructive and its scope is
 // decided here, so there is no safe default for "I could not find one of the
 // operations you named".
 func TestRevertMetadataFetchJob_UnknownOperationIsAnError(t *testing.T) {
-	store, updated := revertStore(t, nil, nil)
+	store, updated := revertStore(t)
 
 	err := runRevertWithIDs(t, store, "does-not-exist")
 	require.Error(t, err, "an unresolvable id must not be silently skipped")

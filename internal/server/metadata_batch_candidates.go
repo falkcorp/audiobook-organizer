@@ -1006,7 +1006,7 @@ func (s *Server) handleGetLatestMetadataFetch(c *gin.Context) {
 		return
 	}
 	// Look past runs that have no readable results before limiting the picker.
-	ops := metabatch.CandidateFetchOps(c.Request.Context(), store, s.coreTaskClient(), 5000)
+	ops := metabatch.CandidateFetchOps(c.Request.Context(), s.coreTaskClient(), 5000)
 	type fetchOpSummary struct {
 		ID           string    `json:"id"`
 		Type         string    `json:"type"`

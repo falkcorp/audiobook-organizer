@@ -42,7 +42,6 @@ vi.mock('../services/api', async (importOriginal) => ({
   discardOperation: vi.fn(),
   finishOperation: vi.fn(),
   retryOperation: vi.fn(),
-  clearStaleOperations: vi.fn(),
   revertOperation: vi.fn(),
 }));
 vi.mock('../services/versionApi', async (importOriginal) => ({ ...(await importOriginal<typeof import('../services/versionApi')>()),  getUndoPreflight: vi.fn() }));

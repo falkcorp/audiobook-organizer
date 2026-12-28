@@ -34,9 +34,6 @@ func diagSuggestionOp(suggestions string) *database.OperationV2Row {
 func TestDiagnosticsHandler_ApplySuggestions_LockedTitleIsSkippedNotOverwritten(t *testing.T) {
 	store := databasemocks.NewMockStore(t)
 	seriesID := 4
-	store.EXPECT().GetOperationV2("op-1").Return(diagSuggestionOp(
-		`{"id":"s1","action":"fix_metadata","book_ids":["b1"],"fix":"{\"title\":\"AI Title\"}"},`+
-			`{"id":"s2","action":"reassign_series","book_ids":["b1"],"fix":"{\"series_id\":9}"}`), nil)
 	// The same book twice: once per suggestion, each a ModifyBook over a
 	// fresh copy of the stored row.
 	written := diagExpectModifyBook(store, func() *database.Book {
@@ -44,7 +41,10 @@ func TestDiagnosticsHandler_ApplySuggestions_LockedTitleIsSkippedNotOverwritten(
 	}, 2)
 	store.EXPECT().GetMetadataFieldStates("b1").Return(diagLockedRow("b1", database.FieldKeyTitle), nil).Times(2)
 
-	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, taskstart.Starter{})
+	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, taskstart.Starter{}).
+		WithCoreRuns(oneRun(diagSuggestionOp(
+			`{"id":"s1","action":"fix_metadata","book_ids":["b1"],"fix":"{\"title\":\"AI Title\"}"},` +
+				`{"id":"s2","action":"reassign_series","book_ids":["b1"],"fix":"{\"series_id\":9}"}`)))
 	c, w := newDiagCtx(http.MethodPost, "/diagnostics/apply-suggestions",
 		`{"operation_id":"op-1","approved_suggestion_ids":["s1","s2"]}`, nil)
 	h.ApplySuggestions(c)
@@ -86,14 +86,14 @@ func diagExpectModifyBook(store *databasemocks.MockStore, seed func() *database.
 func TestDiagnosticsHandler_ApplySuggestions_LockedSeriesBlocksReassign(t *testing.T) {
 	store := databasemocks.NewMockStore(t)
 	seriesID := 4
-	store.EXPECT().GetOperationV2("op-1").Return(diagSuggestionOp(
-		`{"id":"s2","action":"reassign_series","book_ids":["b1"],"fix":"{\"series_id\":9}"}`), nil)
 	written := diagExpectModifyBook(store, func() *database.Book {
 		return &database.Book{ID: "b1", Title: "User Title", SeriesID: &seriesID}
 	}, 1)
 	store.EXPECT().GetMetadataFieldStates("b1").Return(diagLockedRow("b1", database.FieldKeySeriesName), nil)
 
-	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, taskstart.Starter{})
+	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, taskstart.Starter{}).
+		WithCoreRuns(oneRun(diagSuggestionOp(
+			`{"id":"s2","action":"reassign_series","book_ids":["b1"],"fix":"{\"series_id\":9}"}`)))
 	c, w := newDiagCtx(http.MethodPost, "/diagnostics/apply-suggestions",
 		`{"operation_id":"op-1","approved_suggestion_ids":["s2"]}`, nil)
 	h.ApplySuggestions(c)
@@ -107,15 +107,15 @@ func TestDiagnosticsHandler_ApplySuggestions_LockedSeriesBlocksReassign(t *testi
 
 func TestDiagnosticsHandler_ApplySuggestions_LockReadErrorFailsTheSuggestion(t *testing.T) {
 	store := databasemocks.NewMockStore(t)
-	store.EXPECT().GetOperationV2("op-1").Return(diagSuggestionOp(
-		`{"id":"s1","action":"fix_metadata","book_ids":["b1"],"fix":"{\"title\":\"AI Title\"}"}`), nil)
 	store.EXPECT().GetMetadataFieldStates("b1").Return(nil, errors.New("pebble: closed"))
 	// The lock read happens inside the ModifyBook callback, under the row
 	// lock; it fails closed there, so the callback errors and nothing is
 	// written (the helper records a write only when the callback returns nil).
 	written := diagExpectModifyBook(store, func() *database.Book { return &database.Book{ID: "b1", Title: "Old"} }, 1)
 
-	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, taskstart.Starter{})
+	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, taskstart.Starter{}).
+		WithCoreRuns(oneRun(diagSuggestionOp(
+			`{"id":"s1","action":"fix_metadata","book_ids":["b1"],"fix":"{\"title\":\"AI Title\"}"}`)))
 	c, w := newDiagCtx(http.MethodPost, "/diagnostics/apply-suggestions",
 		`{"operation_id":"op-1","approved_suggestion_ids":["s1"]}`, nil)
 	h.ApplySuggestions(c)

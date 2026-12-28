@@ -415,7 +415,6 @@ func TestRelinkPreFixImports_ConcurrentApplySameBookAndTorrent(t *testing.T) {
 		fresh = append(fresh, r)
 	}
 	w := repairs.NewWriter(f.s, f.s, relinkPreFixFixerID, "bulk_update", "repairs-").WithJournal(f.s, f.s, "op-apply")
-	f.applyOp("op-apply", relinkPreFixFixerID)
 	var wg sync.WaitGroup
 	errs := make([]error, len(fresh))
 	for i := range fresh {

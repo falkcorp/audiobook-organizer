@@ -45,7 +45,6 @@ func (h *g5TestHost) RunMetadataRefreshScan(context.Context, operations.Progress
 	h.scans.Add(1)
 	return nil
 }
-func (h *g5TestHost) OperationQueueStore() OpQueueReader { return h.s }
 func (h *g5TestHost) PlanLibraryClone(*database.Book, []database.BookFile) ([]string, error) {
 	return nil, nil
 }

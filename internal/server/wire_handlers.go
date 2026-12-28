@@ -70,22 +70,15 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	activityOpts := []handlers.ActivityHandlerOption{handlers.WithActivityOthersUserData(s.othersUserDataAccess())}
 	// The same Repairs access check the operations routes use (one instance per
 	// server): the activity of a Repairs operation is its fixer's data too.
-	// Both records an operation has (operations_v2 row, v3 run) are read, so a
-	// missing half cannot make a Repairs operation look like an unknown one.
-	var activityRuns handlers.ActivityRunReader
-	if runs, ok := database.AsCapability[handlers.ActivityRunReader](s.storeForWiring()); ok {
-		activityRuns = runs
-	}
-	activityOpts = append(activityOpts, handlers.WithActivityRepairsAccess(s.repairsOpAccess(), s.storeForWiring(), activityRuns))
-	// Under the tasks flip a run is core's: its Activity Log mirror entries carry
-	// a run id neither record holds, so core's view rule judges it.
+	activityOpts = append(activityOpts, handlers.WithActivityRepairsAccess(s.repairsOpAccess()))
+	// An operation is a core run, so core's view rule for its kind judges it.
 	if core := s.operationsCoreRuns(); core != nil {
 		activityOpts = append(activityOpts, handlers.WithActivityCoreRuns(core))
 	}
 	activityOpts = append(activityOpts, handlers.WithActivityHiddenBooks(s.hiddenBookNames))
-	activityH := handlers.NewActivityHandler(s.activityService, s.storeForWiring(), activityOpts...)
+	activityH := handlers.NewActivityHandler(s.activityService, activityOpts...)
 	// The 409 for a compaction already queued or running reads the def's active
-	// runs: core's under the tasks flip (activeOpsLister).
+	// runs (activeOpsLister).
 	activityCompactH := handlers.NewActivityCompactHandler(s.starter(), s.activeOpsLister(maintenanceplugin.CompactActivityLogDefID))
 	readingH := handlers.NewReadingHandler(s.storeForWiring())
 	splitBookH := handlers.NewSplitBookHandler(s.starter(), splitBookCands, s.storeForWiring())
@@ -214,11 +207,6 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	operationsH := operations.New(
 		s.storeForWiring(),
 		s.collectStaleOperations,
-		// repairPhantomLive: the v2 half of Clear Stale. s.Ops() is the v2-capable
-		// store; the handler holds only the v1 OperationsStore.
-		func() (int, error) {
-			return s.Ops().RepairOpsV2MissingCompletedAt()
-		},
 		func(changes []*database.OperationChange) (*undo.UndoConflictReport, error) {
 			return undo.PreflightUndoConflictsFromChanges(s.storeForWiring(), changes)
 		},
