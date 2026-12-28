@@ -105,7 +105,6 @@ func withCachedImportPaths(books bookReader) bookReader {
 // metadataResultsReader is what the cache refresh reads from the books store;
 // the results themselves come from the core runs.
 type metadataResultsReader interface {
-	metabatch.CandidateFetchOpLister
 	database.ReviewDecisionReader
 }
 

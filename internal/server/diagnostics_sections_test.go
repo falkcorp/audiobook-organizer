@@ -65,28 +65,24 @@ func TestDiagnosticsSections_LogsWithholdUserLinesWithoutUsersManage(t *testing.
 	assert.Contains(t, logsJSON, secondaryUserID, "users.manage reads every line")
 }
 
-// operations.json: a Repairs run is listed only for a reader who may use its
-// fixer, as every operations route lists it, and a row left out is said in
-// operations_withheld.txt. The scoped fixer needs settings.manage, the default
-// one library.edit_metadata (repairs.DefaultPermission).
+// operations.json: a Repairs run is listed only for a reader who may read every
+// fixer's runs (diagnosticsCoreRuns); every other run is listed for all.
 // Not parallel: it swaps the process-wide config.
-func TestDiagnosticsSections_RepairsRunsFollowTheFixersPermissions(t *testing.T) {
+func TestDiagnosticsSections_RepairsRunsNeedEveryFixersPermissions(t *testing.T) {
 	f := newRepairsOpAccessFixture(t)
-	settings := string(testScope(auth.PermSettingsManage))
-	edit := string(testScope(auth.PermLibraryEditMetadata))
-	ops := func(scopes ...string) (string, string) {
+	ops := func(scopes ...string) string {
 		b := dxtest.Build(t, sectionsFor(f), scopes, diagnostics.SectionOperations)
-		return b.Files[diagnostics.SectionOperations+"/operations.json"], b.Files[diagnostics.SectionOperations+"/operations_withheld.txt"]
+		return b.Files[diagnostics.SectionOperations+"/operations.json"]
 	}
 
-	got, withheld := ops(settings)
-	assert.Contains(t, got, opScopedPlan, "settings.manage reads the run of a fixer that needs it")
-	assert.NotContains(t, got, opDefaultApply, "a run of a fixer that needs library.edit_metadata reached a reader without it")
+	got := ops(string(testScope(auth.PermSettingsManage)), string(testScope(auth.PermLibraryEditMetadata)))
 	assert.Contains(t, got, opPlainScan, "a run that is not a Repairs run stays")
-	assert.Contains(t, withheld, "operation row(s) were left out", "the omission is said")
+	assert.NotContains(t, got, opScopedPlan)
+	assert.NotContains(t, got, opDefaultApply)
 
-	got, _ = ops(settings, edit)
-	assert.Contains(t, got, opDefaultApply, "library.edit_metadata reads the default fixer's run")
+	got = ops(scopesFor(t, f, accountID(t, f, "admin"))...)
+	assert.Contains(t, got, opScopedPlan)
+	assert.Contains(t, got, opDefaultApply)
 }
 
 // The bundle records, on every books section, the core scopes of the

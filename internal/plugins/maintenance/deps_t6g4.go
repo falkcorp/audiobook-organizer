@@ -25,7 +25,6 @@ import (
 // where the subsystem is not wired.
 type t6g4BootHost interface {
 	RootDir() string
-	OperationQueueStore() OpQueueReader
 	HasDedupEngine() bool
 	HasAIParsing() bool
 	DedupTriageExactPending(ctx context.Context, apply bool) (*TriageReport, error)
@@ -245,16 +244,6 @@ func (s *booksT6G4Store) GetFileHistory(bookFileID string) ([]database.FileEvent
 		return nil, err
 	}
 	return p.GetFileHistory(bookFileID)
-}
-
-func (s *booksT6G4Store) HasOperationQueue() bool { return s.host.OperationQueueStore() != nil }
-
-func (s *booksT6G4Store) ListActiveOperationsV2() ([]database.OperationV2Row, error) {
-	q := s.host.OperationQueueStore()
-	if q == nil {
-		return nil, fmt.Errorf("no operation queue")
-	}
-	return q.ListActiveOperationsV2()
 }
 
 func (s *booksT6G4Store) RootDir() string      { return s.host.RootDir() }

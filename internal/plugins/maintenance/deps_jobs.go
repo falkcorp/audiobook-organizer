@@ -104,7 +104,6 @@ type jobsReadUserState interface {
 // jobsReadOperations is the operation record and undo-ledger reads (storeOperationStore's reads).
 type jobsReadOperations interface {
 	GetOperationByID(id string) (*database.Operation, error)
-	GetOperationV2(id string) (*database.OperationV2Row, error)
 	database.ReviewDecisionReader
 	ListOperations(limit, offset int) ([]database.Operation, int, error)
 	GetBookChanges(bookID string) ([]*database.OperationChange, error)

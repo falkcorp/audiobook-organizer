@@ -97,7 +97,7 @@ func TestListActivity_CancelledScanDoesNotReturn200(t *testing.T) {
 		Return(nil, 0, context.Canceled).
 		Once()
 
-	h := handlers.NewActivityHandler(svc, nil)
+	h := handlers.NewActivityHandler(svc)
 	c, w := newActivityCancelCtx(http.MethodGet, "/api/v1/activity?limit=5")
 	h.ListActivity(c)
 
@@ -120,7 +120,7 @@ func TestListActivitySources_CancelledScanDoesNotReturn200(t *testing.T) {
 		Return(nil, context.Canceled).
 		Once()
 
-	h := handlers.NewActivityHandler(svc, nil)
+	h := handlers.NewActivityHandler(svc)
 	c, w := newActivityCancelCtx(http.MethodGet, "/api/v1/activity/sources")
 	h.ListActivitySources(c)
 
@@ -150,7 +150,7 @@ func TestListOperationActivity_CancelledScanDoesNotReturn200(t *testing.T) {
 
 	// opsStore is deliberately nil: if the handler ever reached the fallback,
 	// that is a behaviour change this test should surface rather than mask.
-	h := handlers.NewActivityHandler(svc, nil)
+	h := handlers.NewActivityHandler(svc)
 	c, w := newActivityCancelCtx(http.MethodGet, "/api/v1/operations/op-123/activity")
 	c.Params = gin.Params{{Key: "id", Value: "op-123"}}
 	h.ListOperationActivity(c)
@@ -173,7 +173,7 @@ func TestListActivity_RealErrorStillReturns500(t *testing.T) {
 		Return(nil, 0, assert.AnError).
 		Once()
 
-	h := handlers.NewActivityHandler(svc, nil)
+	h := handlers.NewActivityHandler(svc)
 	c, w := newActivityCancelCtx(http.MethodGet, "/api/v1/activity?limit=5")
 	h.ListActivity(c)
 

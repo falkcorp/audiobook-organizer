@@ -58,7 +58,7 @@ func TestReparseFileIntros_AgainstThePebbleStore(t *testing.T) {
 	if !ok {
 		t.Fatal("the Pebble store does not offer the re-parse writer")
 	}
-	env := reparseFileIntrosEnv{reads: s, writer: w, queue: reparseQueue{}, reporter: &fakeReporter{}, workers: 3}
+	env := reparseFileIntrosEnv{reads: s, writer: w, reporter: &fakeReporter{}, workers: 3}
 	ctx := context.Background()
 
 	snapshot := func() []database.BookFile {
@@ -162,7 +162,7 @@ func TestReparseFileIntros_TranscriptOnlyRowsAgainstThePebbleStore(t *testing.T)
 	if !ok {
 		t.Fatal("the Pebble store does not offer the re-parse writer")
 	}
-	env := reparseFileIntrosEnv{reads: s, writer: w, queue: reparseQueue{}, reporter: &fakeReporter{}, workers: 2}
+	env := reparseFileIntrosEnv{reads: s, writer: w, reporter: &fakeReporter{}, workers: 2}
 	res, err := runReparseFileIntros(context.Background(), env, false)
 	if err != nil {
 		t.Fatal(err)
@@ -237,7 +237,7 @@ func TestReparseFileIntros_ARehomedRowIsClassifiedAgainstThePebbleStore(t *testi
 			t.Errorf("MoveBookFilesToBook: %v", err)
 		}
 	}}
-	env := reparseFileIntrosEnv{reads: reads, writer: w, queue: reparseQueue{}, reporter: &fakeReporter{}, workers: 1}
+	env := reparseFileIntrosEnv{reads: reads, writer: w, reporter: &fakeReporter{}, workers: 1}
 
 	res, err := runReparseFileIntros(context.Background(), env, false)
 	if err != nil {

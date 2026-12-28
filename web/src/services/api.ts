@@ -3192,17 +3192,6 @@ export async function finishOperation(id: string): Promise<FinishResult> {
   };
 }
 
-export async function clearStaleOperations(): Promise<{ cleared: number }> {
-  const response = await apiFetch(`${API_BASE}/operations/clear-stale`, {
-    method: 'POST',
-  });
-  if (!response.ok) {
-    throw await buildApiError(response, 'Failed to clear stale operations');
-  }
-  const body = await response.json();
-  return body.data;
-}
-
 /**
  * Body of a successful POST /operations/:id/revert. `partial` is true when
  * some change rows were left un-reverted: `failed` restores, or

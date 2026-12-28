@@ -69,7 +69,6 @@ func (f *lfFixture) planLF(t *testing.T, opID string) *repairs.PlanResult {
 
 func (f *lfFixture) applyLF(t *testing.T, planOpID, opID string, rowIDs []string) *repairs.ApplyResult {
 	t.Helper()
-	f.applyOp(opID, leftoverFixerID)
 	res, err := f.ops.apply(t, f.p, leftoverFixerID, planOpID, opID, rowIDs)
 	require.NoError(t, err)
 	return res

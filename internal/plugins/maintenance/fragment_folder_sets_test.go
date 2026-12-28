@@ -1065,7 +1065,7 @@ func TestFragmentFixer_ChapterSetRecheckListsLibraryOncePerApply(t *testing.T) {
 	f := newFragFixture(t)
 	rows, _, _ := threeSets(t, f)
 	cs := &countingFragStore{pebbleAPI: f.s}
-	f.p = &Plugin{deps: scanDeps{fakeDeps: fakeDeps{store: cs}, scan: &scriptedScan{renewsLeft: -1}, ops: f.ops}}
+	f.p = &Plugin{deps: scanDeps{fakeDeps: fakeDeps{store: cs}, scan: &scriptedScan{renewsLeft: -1}}}
 	out := f.apply(t, "op-plan", "op-apply", rows)
 	require.Equal(t, 3, out.Applied, "%+v", out.Rows)
 	require.EqualValues(t, 1, cs.fileLists.Load(), "3 rows, one whole-library listing")
@@ -1226,7 +1226,7 @@ func (failingFilesStore) GetAllBookFilesCoreComplete() ([]database.BookFileCore,
 func TestFragmentFixer_ChapterSetRecheckFailsClosed(t *testing.T) {
 	f := newFragFixture(t)
 	rows, frags, _ := threeSets(t, f)
-	f.p = &Plugin{deps: scanDeps{fakeDeps: fakeDeps{store: failingFilesStore{f.s}}, scan: &scriptedScan{renewsLeft: -1}, ops: f.ops}}
+	f.p = &Plugin{deps: scanDeps{fakeDeps: fakeDeps{store: failingFilesStore{f.s}}, scan: &scriptedScan{renewsLeft: -1}}}
 	out := f.apply(t, "op-plan", "op-apply", rows[:1])
 	require.Zero(t, out.Applied, "%+v", out.Rows)
 	require.Equal(t, 1, out.Failed, "%+v", out.Rows)

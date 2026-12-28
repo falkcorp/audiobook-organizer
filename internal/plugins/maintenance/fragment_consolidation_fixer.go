@@ -2276,9 +2276,6 @@ type fragPlanJournal struct {
 	// demote / handOff are each book's newest un-reverted demote and
 	// hand-off note ids (anyone's, as resumeHandOff reads them).
 	demote, handOff map[string]string
-	// opFixer answers, for a move journaled before rows carried their
-	// fixer (Source ""), which fixer's apply op wrote it.
-	ops repairs.OpReader
 	// owner is the live library's book_file owner by row id.
 	owner map[string]string
 	// merged is each book's newest un-reverted book_merged_into row from
@@ -2298,30 +2295,8 @@ type fragMove struct{ target, from, row, source, op string }
 
 // unrecordedOurs reports whether move m may be a run of this fixer that
 // left no plan record: stamped with this fixer, or written before the stamp
-// existed by an op that is gone (a discarded run: unknown, so held) or that
-// names this fixer. A legacy move whose op names another fixer (a
-// folder-books or duplicate-copies fold) is that fixer's business.
-func (pj *fragPlanJournal) unrecordedOurs(m fragMove, cache map[string]bool) bool {
-	switch m.source {
-	case fragFixerID:
-		return true
-	case "":
-	default:
-		return false
-	}
-	if v, ok := cache[m.op]; ok {
-		return v
-	}
-	ours := true
-	if pj.ops != nil {
-		if row, err := pj.ops.GetOperationV2(m.op); err == nil && row != nil {
-			var p repairs.ApplyParams
-			ours = row.DefID == repairs.ApplyOpID && json.Unmarshal([]byte(row.Params), &p) == nil && p.FixerID == fragFixerID
-		}
-	}
-	cache[m.op] = ours
-	return ours
-}
+// existed (unknown, so held).
+func unrecordedOurs(m fragMove) bool { return m.source == fragFixerID || m.source == "" }
 
 // scanPlanJournal reads the journal once for continueInterrupted.
 func (f *fragmentFixer) scanPlanJournal(ctx context.Context, lib *fragLibrary, hist FragmentRepairReader) (*fragPlanJournal, error) {
@@ -2366,8 +2341,7 @@ func (f *fragmentFixer) scanPlanJournal(ctx context.Context, lib *fragLibrary, h
 	}
 	pj := &fragPlanJournal{mergedInto: map[string]string{}, mergedID: map[string]string{},
 		demote: map[string]string{}, handOff: map[string]string{}}
-	ours := newFragJournalVia(f.p.fixerStores(ctx))
-	pj.ops = ours.ops
+	ours := newFragJournal()
 	pj.owner = owner
 	pj.merged = map[string]*database.OperationChange{}
 	pj.revertible = map[string]bool{}
@@ -3052,13 +3026,12 @@ func (f *fragmentFixer) continueInterrupted(ctx context.Context, lib *fragLibrar
 		}
 	}
 	emptied := map[string]bool{}
-	legacyOps := map[string]bool{}
 	for _, m := range pj.moves {
 		if b, ok := lib.books[m.from]; ok && !b.SoftDeleted && b.FilePath != "" && len(lib.files[m.from]) == 0 &&
 			!out.exclude[m.from] && (only == nil || only[m.from]) {
 			emptied[m.from] = true
 		}
-		if recorded[m.target] || out.exclude[m.target] || !pj.unrecordedOurs(m, legacyOps) {
+		if recorded[m.target] || out.exclude[m.target] || !unrecordedOurs(m) {
 			continue
 		}
 		for _, r := range lib.files[m.target] {
@@ -7494,9 +7467,6 @@ func pinnedRolesDiffer(plan *fragGroupPlan, st fragGroupState) string {
 // writes (they predate the plan that continues them).
 type fragJournal struct {
 	byBook map[string][]*database.OperationChange
-	ops    repairs.OpReader
-	// opOurs caches the op-row fallback (ourChange) per operation id.
-	opOurs map[string]bool
 	// rowOps are this row's apply operations (forRow); nil until set.
 	rowOps map[string]bool
 }
@@ -7534,13 +7504,9 @@ type opChangeIndexReporter interface {
 // renewals.
 const fragJournalBeatEvery = 20000
 
-// newFragJournal is an empty journal view wired to the op-row reader.
-func newFragJournalVia(st FixerStores) *fragJournal {
-	jr := &fragJournal{byBook: map[string][]*database.OperationChange{}, opOurs: map[string]bool{}}
-	if r, ok := st.OperationQueueStore().(repairs.OpReader); ok {
-		jr.ops = r
-	}
-	return jr
+// newFragJournal is an empty journal view.
+func newFragJournal() *fragJournal {
+	return &fragJournal{byBook: map[string][]*database.OperationChange{}}
 }
 
 // loadJournal reads the journal rows of books ids: one GetBookChanges per
@@ -7552,7 +7518,7 @@ func newFragJournalVia(st FixerStores) *fragJournal {
 // goes rather than let a long journal outlast it.
 func (f *fragmentFixer) loadJournal(ctx context.Context, hist FragmentRepairReader, ids map[string]bool, beat func(string) error) (*fragJournal, error) {
 	st := f.p.fixerStores(ctx)
-	jr := newFragJournalVia(st)
+	jr := newFragJournal()
 	tick := func(what string) error {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -7607,7 +7573,7 @@ func (f *fragmentFixer) scanJournalVia(st FixerStores, hist FragmentRepairReader
 	if !ok {
 		return nil, fmt.Errorf("%s: the store cannot scan the operation journal", fragFixerID)
 	}
-	jr := newFragJournalVia(st)
+	jr := newFragJournal()
 	n := 0
 	err := sc.ScanOperationChanges(func(c *database.OperationChange) error {
 		if n++; n%fragJournalBeatEvery == 0 {
@@ -7648,41 +7614,14 @@ func (jr *fragJournal) forRow(survivor, rowID string, plannedAt time.Time) *frag
 }
 
 // ourChange reports whether journal row c was written by an apply run of
-// this fixer. The row's own Source (repairs.Writer.Journal stamps the
-// fixer id) decides when set: fragFixerID is ours, any other fixer is not.
-// The operation row is NOT the evidence for those rows: registry.Discard
-// deletes a failed or interrupted op's row (exactly how a cut-off apply
-// ends) and keeps its journal, so an op-row lookup would disown our own
-// half-finished retire.
-//
-// A row with no Source (written before the field existed) falls back to the
-// op row: a repairs apply whose params name fragFixerID. A missing op row is
-// never ours, so a discarded legacy run refuses the row (plan again) rather
-// than guess. The journal row is written BEFORE the write it describes, so
-// either way the attribution survives a process that dies right after the
-// write (the Writer's history rows, which carry the fixer id too, are
-// written after it and can be missing).
-func (jr *fragJournal) ourChange(c *database.OperationChange) bool {
-	switch c.Source {
-	case fragFixerID:
-		return true
-	case "":
-	default:
-		return false
-	}
-	if v, ok := jr.opOurs[c.OperationID]; ok {
-		return v
-	}
-	ours := false
-	if jr.ops != nil {
-		if row, err := jr.ops.GetOperationV2(c.OperationID); err == nil && row != nil && row.DefID == repairs.ApplyOpID {
-			var p repairs.ApplyParams
-			ours = json.Unmarshal([]byte(row.Params), &p) == nil && p.FixerID == fragFixerID
-		}
-	}
-	jr.opOurs[c.OperationID] = ours
-	return ours
-}
+// this fixer: the row's own Source (repairs.Writer.Journal stamps the fixer
+// id) is fragFixerID. A row with no Source (written before the field existed)
+// is never ours, so its book is refused (plan again) rather than guessed at.
+// The journal row is written BEFORE the write it describes, so the
+// attribution survives a process that dies right after the write (the
+// Writer's history rows, which carry the fixer id too, are written after it
+// and can be missing).
+func (jr *fragJournal) ourChange(c *database.OperationChange) bool { return c.Source == fragFixerID }
 
 // ourRows returns book id's un-reverted journal rows of type changeType
 // written by any apply run of this fixer, at any time.

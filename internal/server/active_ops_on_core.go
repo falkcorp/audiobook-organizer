@@ -21,9 +21,8 @@ const coreActiveOpsTimeout = 5 * time.Second
 // coreActiveOps answers ListActiveOperationsV2 from core's queued, waiting and
 // running runs of the kinds the given HEAD def IDs map to, as v2 rows under the
 // def ID (rule R3 by kindrename.Lookup; library.scan also takes the full
-// sweep's books.library.scan-full, which shares its body and key). Under the
-// tasks flip HEAD's active index holds no run, so a caller that asks "is a run
-// of this def active" reads this instead. A failed read is an error.
+// sweep's books.library.scan-full, which shares its body and key). A failed read
+// is an error.
 type coreActiveOps struct {
 	rows func() TaskRows
 	defs map[tasks.Kind]string
@@ -79,16 +78,13 @@ func (a coreActiveOps) ListActiveOperationsV2() ([]database.OperationV2Row, erro
 	return out, nil
 }
 
-// activeOpsLister is what a HEAD caller asking about defIDs' active runs reads:
-// core's runs under the tasks flip, HEAD's index without it.
+// activeOpsLister is what a route asking about defIDs' active runs reads: nil
+// when the server has no task run store.
 func (s *Server) activeOpsLister(defIDs ...string) interface {
 	ListActiveOperationsV2() ([]database.OperationV2Row, error)
 } {
 	if s.taskRows != nil {
 		return newCoreActiveOps(s.taskRows, defIDs...)
-	}
-	if st := s.storeForWiring(); st != nil {
-		return st
 	}
 	return nil
 }

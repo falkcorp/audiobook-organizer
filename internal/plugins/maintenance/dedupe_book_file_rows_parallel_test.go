@@ -13,7 +13,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 
@@ -224,48 +223,6 @@ func (s *journalFailStore) CreateOperationChange(_ *database.OperationChange) er
 	return errors.New("journal is down")
 }
 
-// seedActiveOp puts an op row into the ACTIVE set the way the store actually
-// maintains it.
-//
-// 🔴 DO NOT "SIMPLIFY" THIS TO A SINGLE InsertOperationV2 WITH Status:"running".
-// InsertOperationV2 writes the opv2:act: index ONLY for a queued row
-// (pebble_store_ops_v2.go), and ListActiveOperationsV2 iterates exactly that
-// index -- so a row inserted directly as "running" is INVISIBLE to the guard,
-// and a refusal test written that way passes only when the guard is broken.
-// The running state is reached the way production reaches it: queued, then a
-// status transition.
-func seedActiveOp(t *testing.T, s *database.PebbleStore, id, defID, status string) {
-	t.Helper()
-	if err := s.InsertOperationV2(database.OperationV2Row{
-		ID:       id,
-		DefID:    defID,
-		Plugin:   "library",
-		Status:   "queued",
-		QueuedAt: time.Now(),
-	}); err != nil {
-		t.Fatalf("InsertOperationV2(%s): %v", id, err)
-	}
-	if status != "queued" {
-		now := time.Now()
-		if err := s.UpdateOperationV2Status(id, status, &now, nil, nil); err != nil {
-			t.Fatalf("UpdateOperationV2Status(%s, %s): %v", id, status, err)
-		}
-	}
-	// Prove the round-trip rather than assuming it: if the fixture does not
-	// actually appear in the active list, every guard assertion below is vacuous.
-	active, err := s.ListActiveOperationsV2()
-	if err != nil {
-		t.Fatalf("ListActiveOperationsV2: %v", err)
-	}
-	for _, row := range active {
-		if row.ID == id && row.Status == status && row.DefID == defID {
-			return
-		}
-	}
-	t.Fatalf("fixture op %s (%s/%s) is not in ListActiveOperationsV2 (%d rows) — the guard tests would be vacuous",
-		id, defID, status, len(active))
-}
-
 // newDupStore builds a warmed PebbleStore holding `books` books of `copies`
 // identical rows each.
 func newDupStore(t *testing.T, books, copies int) (*database.PebbleStore, []string) {
@@ -443,96 +400,6 @@ func TestDedupeBookFileRows_JournalFailureLeavesRowsIntact(t *testing.T) {
 	if !strings.Contains(summary, "deleted 0 ") {
 		t.Fatalf("summary must report 0 deletions; logged:\n%s", summary)
 	}
-}
-
-// The in-run refusal, running case. A scan rewrites the very rows this op
-// deletes, so an apply during one can resurrect a collapsed row or mutate a
-// keeper mid-flight.
-func TestDedupeBookFileRows_ApplyRefusesWhileLibraryScanRunning(t *testing.T) {
-	if testing.Short() {
-		t.Skip("seeds a real PebbleStore; skipped in -short")
-	}
-	const books, copies = 4, 3
-
-	s, bookIDs := newDupStore(t, books, copies)
-	seedActiveOp(t, s, "scan-1", "library.scan", "running")
-
-	p := &Plugin{deps: rootDirDeps{fakeDeps: fakeDeps{store: s}, root: t.TempDir()}}
-	raw, _ := json.Marshal(DedupeBookFileRowsParams{Apply: true})
-
-	err := p.runDedupeBookFileRows(context.Background(), raw, &concurrentReporter{})
-	if err == nil {
-		t.Fatal("apply proceeded while library.scan was running; it must refuse")
-	}
-	if !strings.Contains(err.Error(), "library.scan") || !strings.Contains(err.Error(), "refusing to apply") {
-		t.Fatalf("refusal message %q must name library.scan and say it is refusing to apply", err.Error())
-	}
-	assertRowCounts(t, s, bookIDs, copies)
-}
-
-// The in-run refusal, QUEUED case — the one dispatcher Gate 4 structurally
-// cannot see, because it only defers dispatch while a named def is RUNNING.
-func TestDedupeBookFileRows_ApplyRefusesWhileLibraryScanQueued(t *testing.T) {
-	if testing.Short() {
-		t.Skip("seeds a real PebbleStore; skipped in -short")
-	}
-	const books, copies = 4, 3
-
-	s, bookIDs := newDupStore(t, books, copies)
-	seedActiveOp(t, s, "scan-q", "library.scan", "queued")
-
-	p := &Plugin{deps: rootDirDeps{fakeDeps: fakeDeps{store: s}, root: t.TempDir()}}
-	raw, _ := json.Marshal(DedupeBookFileRowsParams{Apply: true})
-
-	err := p.runDedupeBookFileRows(context.Background(), raw, &concurrentReporter{})
-	if err == nil {
-		t.Fatal("apply proceeded while library.scan was queued; it must refuse")
-	}
-	if !strings.Contains(err.Error(), "library.scan") || !strings.Contains(err.Error(), "refusing to apply") {
-		t.Fatalf("refusal message %q must name library.scan and say it is refusing to apply", err.Error())
-	}
-	assertRowCounts(t, s, bookIDs, copies)
-}
-
-// ANTI-OVER-SUPPRESSION. A guard that refused on ANY active op — or simply on
-// every apply — would pass both refusal tests above. This is the known-good
-// input that must still go through.
-func TestDedupeBookFileRows_ApplyProceedsWhenOnlyAnUnrelatedOpIsActive(t *testing.T) {
-	if testing.Short() {
-		t.Skip("seeds a real PebbleStore; skipped in -short")
-	}
-	const books, copies = 4, 3
-
-	s, bookIDs := newDupStore(t, books, copies)
-	seedActiveOp(t, s, "title-1", "maintenance.title-repair", "running")
-
-	p := &Plugin{deps: rootDirDeps{fakeDeps: fakeDeps{store: s}, root: t.TempDir()}}
-	raw, _ := json.Marshal(DedupeBookFileRowsParams{Apply: true})
-
-	if err := p.runDedupeBookFileRows(context.Background(), raw, &concurrentReporter{}); err != nil {
-		t.Fatalf("an unrelated active op must not block the apply: %v", err)
-	}
-	assertRowCounts(t, s, bookIDs, 1)
-}
-
-// The guard is APPLY-ONLY. A dry run is read-only, and blocking it would remove
-// the operator's only way to take a census while a long scan runs.
-func TestDedupeBookFileRows_DryRunIsAllowedDuringALibraryScan(t *testing.T) {
-	if testing.Short() {
-		t.Skip("seeds a real PebbleStore; skipped in -short")
-	}
-	const books, copies = 4, 3
-
-	s, bookIDs := newDupStore(t, books, copies)
-	seedActiveOp(t, s, "scan-2", "library.scan", "running")
-
-	p := &Plugin{deps: rootDirDeps{fakeDeps: fakeDeps{store: s}, root: t.TempDir()}}
-	raw, _ := json.Marshal(DedupeBookFileRowsParams{Apply: false})
-
-	if err := p.runDedupeBookFileRows(context.Background(), raw, &concurrentReporter{}); err != nil {
-		t.Fatalf("dry run must be allowed during a library.scan: %v", err)
-	}
-	assertRowCounts(t, s, bookIDs, copies)
 }
 
 // IDEMPOTENCY. `git revert` does not restore data, so the op's own re-runnability

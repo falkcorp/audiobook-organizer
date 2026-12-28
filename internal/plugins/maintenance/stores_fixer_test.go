@@ -78,14 +78,6 @@ func (d tripDeps) OpsStore() OpsStore {
 	return d.ServerDeps.OpsStore()
 }
 
-func (d tripDeps) OperationQueueStore() OpQueueReader {
-	d.hit("OperationQueueStore")
-	if d.ServerDeps == nil {
-		return nil
-	}
-	return d.ServerDeps.OperationQueueStore()
-}
-
 func (d tripDeps) VersionPrimaryStore() VersionPrimaryStore {
 	d.hit("VersionPrimaryStore")
 	if d.ServerDeps == nil {
@@ -212,8 +204,7 @@ func (s recStores) rec(name string) {
 	s.hits[name]++
 }
 
-func (s recStores) OpsStore() OpsStore                 { s.rec("OpsStore"); return nil }
-func (s recStores) OperationQueueStore() OpQueueReader { s.rec("OperationQueueStore"); return nil }
+func (s recStores) OpsStore() OpsStore { s.rec("OpsStore"); return nil }
 func (s recStores) VersionPrimaryStore() VersionPrimaryStore {
 	s.rec("VersionPrimaryStore")
 	return nil
@@ -252,12 +243,12 @@ var _ FixerStores = recStores{}
 func TestPluginFixerStores_IsThePluginsDepsAccessorForAccessor(t *testing.T) {
 	log := &tripLog{}
 	typ := reflect.TypeFor[FixerStores]()
-	require.Equal(t, 15, typ.NumMethod(), "the accessors the fixers read their stores through")
+	require.Equal(t, 14, typ.NumMethod(), "the accessors the fixers read their stores through")
 	pf := pluginFixerStores{ServerDeps: tripDeps{log: log}}
 	for method := range typ.Methods() {
 		reflect.ValueOf(pf).MethodByName(method.Name).Call(nil)
 	}
-	require.Equal(t, 15, log.count(), "pluginFixerStores is the plugin's deps, accessor for accessor")
+	require.Equal(t, 14, log.count(), "pluginFixerStores is the plugin's deps, accessor for accessor")
 }
 
 // Retired-versions' Apply reaches its stores in four places beyond its Plan: the
@@ -387,10 +378,6 @@ func (s recordingStores) rec(name string) {
 	s.mu.Unlock()
 }
 func (s recordingStores) OpsStore() OpsStore { s.rec("OpsStore"); return s.FixerStores.OpsStore() }
-func (s recordingStores) OperationQueueStore() OpQueueReader {
-	s.rec("OperationQueueStore")
-	return s.FixerStores.OperationQueueStore()
-}
 func (s recordingStores) VersionPrimaryStore() VersionPrimaryStore {
 	s.rec("VersionPrimaryStore")
 	return s.FixerStores.VersionPrimaryStore()

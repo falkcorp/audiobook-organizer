@@ -280,17 +280,8 @@ func (r reparseReader) GetBookFileByID(b, f string) (*database.BookFile, error) 
 	return r.s.GetBookFileByID(b, f)
 }
 
-type reparseQueue struct {
-	active []database.OperationV2Row
-	err    error
-}
-
-func (q reparseQueue) ListActiveOperationsV2() ([]database.OperationV2Row, error) {
-	return q.active, q.err
-}
-
 func newReparseEnv(s *reparseFakeStore, rep taskkit.Reporter) reparseFileIntrosEnv {
-	return reparseFileIntrosEnv{reads: s, writer: s, queue: reparseQueue{}, reporter: rep, workers: 4, now: rpClock}
+	return reparseFileIntrosEnv{reads: s, writer: s, reporter: rep, workers: 4, now: rpClock}
 }
 
 // intro is one stored per-file intro row.
@@ -525,7 +516,7 @@ func wantMixed(t *testing.T, res reparseFileIntrosResult) {
 func TestReparseFileIntros_PreviewWritesNothingAndReports(t *testing.T) {
 	s := newReparseFakeStore()
 	seedMixed(s)
-	// A preview needs neither a writer nor a quiet queue.
+	// A preview needs no writer.
 	env := reparseFileIntrosEnv{reads: reparseReader{s}, reporter: &fakeReporter{}, workers: 4}
 
 	res, err := runReparseFileIntros(context.Background(), env, true)
@@ -610,46 +601,20 @@ func TestReparseFileIntros_LiveMatchesPreviewWritesOnlyTheParseAndIsIdempotent(t
 	}
 }
 
-// A live run refuses to start unless it can write and the queue is clear. A
-// preview never needs either.
-func TestReparseFileIntros_LiveStartGates(t *testing.T) {
+// A live run refuses to start unless it can write. A preview does not need to.
+func TestReparseFileIntros_LiveNeedsAWriter(t *testing.T) {
 	s := newReparseFakeStore()
 	seedMixed(s)
 	ctx := context.Background()
 
-	noWriter := reparseFileIntrosEnv{reads: reparseReader{s}, queue: reparseQueue{}, reporter: &fakeReporter{}}
+	noWriter := reparseFileIntrosEnv{reads: reparseReader{s}, reporter: &fakeReporter{}}
 	if _, err := runReparseFileIntros(ctx, noWriter, false); err == nil || !strings.Contains(err.Error(), "does not support") {
 		t.Errorf("no writer: err = %v", err)
-	}
-	noQueue := newReparseEnv(s, &fakeReporter{})
-	noQueue.queue = nil
-	if _, err := runReparseFileIntros(ctx, noQueue, false); err == nil || !strings.Contains(err.Error(), "cannot verify") {
-		t.Errorf("nil queue: err = %v", err)
-	}
-	// The unreadable-queue and busy cases are bounded: without the start gate the
-	// run would go on into the per-chunk scan wait, which retries the queue on its
-	// pause interval, so the missing gate would show as a minutes-long wait and
-	// not as a failure. A bounded context turns the wait into an error that does
-	// not carry the gate's message.
-	bctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	broken := newReparseEnv(s, &fakeReporter{})
-	broken.queue = reparseQueue{err: errors.New("queue down")}
-	if _, err := runReparseFileIntros(bctx, broken, false); err == nil || !strings.Contains(err.Error(), "refusing to run") {
-		t.Errorf("unreadable queue: err = %v", err)
-	}
-	busy := newReparseEnv(s, &fakeReporter{})
-	busy.queue = reparseQueue{active: []database.OperationV2Row{{DefID: "library.scan", Status: "running"}}}
-	if _, err := runReparseFileIntros(bctx, busy, false); err == nil || !strings.Contains(err.Error(), "library.scan") {
-		t.Errorf("scan running: err = %v", err)
 	}
 	if n := s.totalWrites(); n != 0 {
 		t.Fatalf("a refused run wrote %d rows", n)
 	}
-	// The same busy queue does not stop a preview.
-	prev := newReparseEnv(s, &fakeReporter{})
-	prev.queue = busy.queue
-	if _, err := runReparseFileIntros(ctx, prev, true); err != nil {
+	if _, err := runReparseFileIntros(ctx, noWriter, true); err != nil {
 		t.Errorf("preview refused: %v", err)
 	}
 }
@@ -1100,7 +1065,7 @@ func TestReparseFileIntros_SelectionAndVanishedRows(t *testing.T) {
 	}
 
 	gone := &vanishingReads{reparseFakeStore: s, vanish: rpKey("b1", "f02")}
-	env := reparseFileIntrosEnv{reads: gone, writer: s, queue: reparseQueue{}, reporter: &fakeReporter{}, workers: 2}
+	env := reparseFileIntrosEnv{reads: gone, writer: s, reporter: &fakeReporter{}, workers: 2}
 	res, err := runReparseFileIntros(context.Background(), env, false)
 	if err != nil {
 		t.Fatal(err)
@@ -1290,68 +1255,6 @@ func TestReparseFileIntros_ChunksRunInParallel(t *testing.T) {
 	if got := s.maxInflight.Load(); got < 2 {
 		t.Errorf("at most %d writes in flight at once with 4 workers and 4 chunks, want at least 2", got)
 	}
-}
-
-// A live run waits before every chunk's writes while a scan runs, and writes
-// nothing while the queue reports it. The start gate sees a clear queue first.
-func TestReparseFileIntros_WaitsForAScanBeforeEveryChunk(t *testing.T) {
-	old := fileIntroPauseInterval
-	fileIntroPauseInterval = time.Millisecond
-	t.Cleanup(func() { fileIntroPauseInterval = old })
-
-	s := newReparseFakeStore()
-	seedMany(s, reparseChunkSize*3)
-	q := &flippingQueue{}
-	s.onWrite = func() {
-		if q.busyNow() {
-			q.sawWriteWhileBusy.Store(true)
-		}
-	}
-	env := newReparseEnv(s, &fakeReporter{})
-	env.queue = q
-	env.workers = 3
-
-	if _, err := runReparseFileIntros(context.Background(), env, false); err != nil {
-		t.Fatal(err)
-	}
-	if q.sawWriteWhileBusy.Load() {
-		t.Error("a write was committed while a scan was reported running")
-	}
-	if q.busyAnswers.Load() == 0 {
-		t.Fatal("the queue never reported busy: the test did not exercise the wait")
-	}
-	if s.totalWrites() != reparseChunkSize*3 {
-		t.Errorf("writes = %d, want every file once the scan finished", s.totalWrites())
-	}
-}
-
-// flippingQueue answers clear to the start gate, then busy for a while, then clear
-// again, and says whether it is currently reporting busy.
-type flippingQueue struct {
-	mu                sync.Mutex
-	calls             int
-	busy              bool
-	busyAnswers       atomic.Int64
-	sawWriteWhileBusy atomic.Bool
-}
-
-func (q *flippingQueue) ListActiveOperationsV2() ([]database.OperationV2Row, error) {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	q.calls++
-	// call 1 is the start gate; calls 2..6 report a running scan.
-	q.busy = q.calls >= 2 && q.calls <= 6
-	if q.busy {
-		q.busyAnswers.Add(1)
-		return []database.OperationV2Row{{DefID: "library.scan", Status: "running"}}, nil
-	}
-	return nil, nil
-}
-
-func (q *flippingQueue) busyNow() bool {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	return q.busy
 }
 
 // A group that reuses a donor's result copies the donor's classification, as a

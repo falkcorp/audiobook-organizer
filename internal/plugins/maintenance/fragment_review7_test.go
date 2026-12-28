@@ -37,7 +37,6 @@ func (f *fragFixture) cutRunRecorded(t *testing.T, op string) bool {
 func (f *fragFixture) cutAt(t *testing.T, r repairs.Row, at int) (cut, more bool) {
 	t.Helper()
 	cs := &cutStore{pebbleAPI: f.s, at: at}
-	f.applyOp("op-cut", fragFixerID)
 	w := repairs.NewWriter(cs, cs, fragFixerID, "bulk_update", "repairs-").WithJournal(cs, cs, "op-cut").WithCredits(cs)
 	err := newFragmentFixer(f.p).Apply(context.Background(), w, r)
 	if !cs.hit {
@@ -74,7 +73,6 @@ func TestFragmentFixer_SurvivorRetiredByAnotherFixer(t *testing.T) {
 				xp := f.file(t, fmt.Sprintf("lib/Other/x%d.mp3", at), 5000)
 				x := f.book(t, fmt.Sprintf("x%d", at), "Another edition", xp, nil)
 				f.row(t, fmt.Sprintf("xr%d", at), x, xp, "x.mp3", 5000, 3600, 0)
-				f.applyOp("op-other", "some-other-fixer")
 				w := repairs.NewWriter(f.s, f.s, "some-other-fixer", "bulk_update", "repairs-").WithJournal(f.s, f.s, "op-other")
 				rows, err := f.s.GetBookFiles(survivor)
 				require.NoError(t, err)

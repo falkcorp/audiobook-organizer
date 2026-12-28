@@ -12,9 +12,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// NamesUserAttr is true exactly where WithoutUserAttrs would have removed or
+// NamesUserAttr is true exactly where withoutUserAttrs would have removed or
 // altered the attribute: the one key rule, applied at any depth.
-func TestNamesUserAttr_MatchesWhatWithoutUserAttrsRemoves(t *testing.T) {
+func TestNamesUserAttr_MatchesWhatTheCleanerRemoves(t *testing.T) {
 	rows := []struct {
 		name string
 		key  string
@@ -39,13 +39,10 @@ func TestNamesUserAttr_MatchesWhatWithoutUserAttrsRemoves(t *testing.T) {
 		t.Run(r.name, func(t *testing.T) {
 			var v any
 			require.NoError(t, json.Unmarshal([]byte(r.raw), &v))
-			line := `{"` + r.key + `":` + r.raw + `}`
-			var before, after any
-			require.NoError(t, json.Unmarshal([]byte(line), &before))
-			require.NoError(t, json.Unmarshal([]byte(WithoutUserAttrs(line)), &after))
-			redacted := !reflect.DeepEqual(before, after)
+			before := map[string]any{r.key: v}
+			redacted := !reflect.DeepEqual(before, withoutUserAttrs(before))
 			assert.Equal(t, redacted, NamesUserAttr(r.key, v),
-				"NamesUserAttr must agree with WithoutUserAttrs on %s", line)
+				"NamesUserAttr must agree with withoutUserAttrs on %v", before)
 		})
 	}
 }

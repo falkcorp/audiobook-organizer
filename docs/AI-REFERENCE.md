@@ -252,7 +252,6 @@ All routes are under `/api/v1/` via Gin. Auth middleware on `protected` group.
 | GET | `/operations/:id/logs` | `getOperationLogs` |
 | GET | `/operations/:id/changes` | `getOperationChanges` |
 | POST | `/operations/:id/revert` | `revertOperation` |
-| POST | `/operations/clear-stale` | `clearStaleOperations` |
 
 ### iTunes
 | Method | Path | Handler |

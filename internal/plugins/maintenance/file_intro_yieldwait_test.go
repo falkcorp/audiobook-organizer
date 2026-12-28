@@ -10,48 +10,17 @@ import (
 	"testing"
 	"time"
 
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
-// Review N1: the waits of the native transcribe-file-intros run (the scan-busy
-// pause before the whisper call and at the write gate, and the outage retry
-// sleep) stop at the yield margin, and the whisper call itself ends at the call
+// Review N1: the waits of the native transcribe-file-intros run (the outage
+// retry sleep) stop at the yield margin, and the whisper call itself ends at the call
 // margin (N16, file_intro_round4_test.go), so a wait does not carry a native run
 // to its timeout, which is terminal. The two exceptions are documented on
 // fileIntroBatchLoop.run: nothing is bounded until this attempt's batch 0 is
 // done, and a scan that outlasts a whole attempt found by a resumed attempt.
 // HEAD passes no giveUp and waits as it always did.
-
-func TestFileIntroYieldWait_PauseGivesUpInsideTheMarginOnlyWhileBusy(t *testing.T) {
-	orig := fileIntroPauseInterval
-	fileIntroPauseInterval = time.Millisecond
-	t.Cleanup(func() { fileIntroPauseInterval = orig })
-
-	// A scan that never ends: without giveUp this wait would not return.
-	q := &fakeQueue{busyN: 1 << 20, defID: "library.scan", status: "running"}
-	w := newWorkerForPause(q)
-	var asked atomic.Int32
-	w.giveUp = func() bool { return asked.Add(1) > 3 }
-	done := make(chan error, 1)
-	go func() { done <- w.waitWhileBusy(context.Background()) }()
-	select {
-	case err := <-done:
-		if !errors.Is(err, errFileIntroYieldNow) {
-			t.Fatalf("err = %v, want errFileIntroYieldNow", err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("the pause did not give up inside the margin")
-	}
-
-	// Not busy: inside the margin or not, the batch is never dropped for it.
-	free := newWorkerForPause(&fakeQueue{})
-	free.giveUp = func() bool { return true }
-	if err := free.waitWhileBusy(context.Background()); err != nil {
-		t.Fatalf("a batch that finds no scan running must go on: %v", err)
-	}
-}
 
 // fileIntroOutageErr is the recognized network failure of a dead pool.
 func fileIntroOutageErr() error {
@@ -79,7 +48,7 @@ func TestFileIntroYieldWait_OutageRetrySleepGivesUpInsideTheMargin(t *testing.T)
 				calls.Add(1)
 				return nil, fileIntroOutageErr()
 			}
-			w := newWorkerForPause(&fakeQueue{})
+			w := (&fileIntroWorker{reporter: &lastProgressReporter{}})
 			start := time.Now()
 			w.giveUp = func() bool { return tc.giveUp(start) }
 			type ret struct {
@@ -116,7 +85,7 @@ func TestFileIntroYieldWait_WithoutGiveUpTheOutageIsRetriedToTheLimit(t *testing
 		calls.Add(1)
 		return nil, fileIntroOutageErr()
 	}
-	_, err := newWorkerForPause(&fakeQueue{}).callWhisper(context.Background(), map[string]fileIntroJob{"f1": {Path: "/lib/a.m4b"}})
+	_, err := (&fileIntroWorker{reporter: &lastProgressReporter{}}).callWhisper(context.Background(), map[string]fileIntroJob{"f1": {Path: "/lib/a.m4b"}})
 	if !errors.Is(err, errFileIntroOutage) || errors.Is(err, errFileIntroYieldNow) {
 		t.Fatalf("err = %v, want errFileIntroOutage", err)
 	}
@@ -150,80 +119,6 @@ func TestFileIntroYieldWait_AGivenUpBatchIsSkippedNotFailedNorCounted(t *testing
 	}
 	if n := afterCalls.Load(); n != 1 {
 		t.Fatalf("afterBatch ran %d times, want 1 (a given-up batch settled nothing)", n)
-	}
-}
-
-// The scenario of the review: a batch parked at the write gate behind a library
-// scan when the run enters its margin must yield with a cursor, not wait the
-// attempt out.
-func TestFileIntroYieldWait_ABatchParkedAtTheWriteGateYieldsWithACursor(t *testing.T) {
-	fx := newIntroFx(t)
-	q := &scanQueue{}
-	fx.p = New(queueDeps{store: fx.s, q: q})
-	paths := fx.yieldFiles(fileIntroBatchGroups + 1) // batch 0: eight files, batch 1: the last one
-	lastPath := paths[len(paths)-1]
-
-	// Batch 1's whisper call returns only after batch 0 has written its rows,
-	// and starts a scan on the way out: batch 1 reaches its write gate behind a
-	// scan that never ends, while batch 0 is already done.
-	inner := fileIntroWhisperFn
-	fileIntroWhisperFn = func(ctx context.Context, jobs map[string]fileIntroJob, prog func(int, int)) (map[string]fileIntroWhisperResult, error) {
-		out, err := inner(ctx, jobs, prog)
-		for _, j := range jobs {
-			if j.Path != lastPath {
-				continue
-			}
-			deadline := time.Now().Add(10 * time.Second)
-			for time.Now().Before(deadline) {
-				cores, _ := fx.s.GetAllBookFilesCore()
-				n := 0
-				for i := range cores {
-					if cores[i].HasIntroResult() {
-						n++
-					}
-				}
-				if n >= fileIntroBatchGroups {
-					break
-				}
-				time.Sleep(2 * time.Millisecond)
-			}
-			q.setBusy(true)
-		}
-		return out, err
-	}
-
-	ck := &memCheckpoint{}
-	type ret struct {
-		err error
-	}
-	done := make(chan ret, 1)
-	go func() {
-		_, err := fx.yieldRun(shortDeadline(t), fx.yieldEnv(&fileIntroRep{id: "run-wait-1"}, ck, nil, fileIntroYieldMargin), true)
-		done <- ret{err}
-	}()
-	select {
-	case r := <-done:
-		if !errors.Is(r.err, tasks.ErrContinueInPlace) {
-			t.Fatalf("a batch parked behind a scan inside the margin must yield, got %v", r.err)
-		}
-	case <-time.After(30 * time.Second):
-		t.Fatal("the run waited behind the scan instead of yielding")
-	}
-	cur := ck.cursor(t)
-	if cur.DoneBatches != 1 || cur.Last == nil {
-		t.Fatalf("cursor: %+v, want one completed batch and its last group", cur)
-	}
-	var parked *database.BookFile
-	for _, id := range mustAllBooks(t, fx) {
-		for _, f := range mustFiles(t, fx.s, id) {
-			if f.FilePath == lastPath {
-				f := f
-				parked = &f
-			}
-		}
-	}
-	if parked == nil || parked.HasIntroResult() {
-		t.Fatalf("the parked batch's file must be left undone for the next attempt: %+v", parked)
 	}
 }
 

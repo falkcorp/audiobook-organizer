@@ -66,7 +66,6 @@ type jobsAuthorReads interface {
 
 type jobsMergeReads interface {
 	GetUserByID(id string) (*database.User, error)
-	ListActiveOperationsV2() ([]database.OperationV2Row, error)
 	ListUserPlaylists(playlistType string, limit, offset int) ([]database.UserPlaylist, int, error)
 	LiveBookPathsUnderDir(dir string) (map[string]string, error)
 }
@@ -159,10 +158,6 @@ func (w *booksJobsStore) GetFolderDuplicatesCore() ([][]database.BookCore, error
 
 func (w *booksJobsStore) GetUserByID(id string) (*database.User, error) {
 	return w.caps.store.GetUserByID(id)
-}
-
-func (w *booksJobsStore) ListActiveOperationsV2() ([]database.OperationV2Row, error) {
-	return w.caps.store.ListActiveOperationsV2()
 }
 
 func (w *booksJobsStore) ListUserPlaylists(playlistType string, limit, offset int) ([]database.UserPlaylist, int, error) {

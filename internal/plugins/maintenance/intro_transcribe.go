@@ -36,8 +36,7 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 )
 
-// introTranscribeOpID is the per-book op's registry id (error prefixes, the
-// write gate).
+// introTranscribeOpID is the per-book op's registry id (error prefixes).
 const introTranscribeOpID = "maintenance.transcribe-book-intros"
 
 // bookIntroHeartbeat is the liveness tick the per-book op sends while a whisper
@@ -466,17 +465,6 @@ func (p *Plugin) runIntroTranscribeCore(ctx context.Context, params introTranscr
 	// processed is written by concurrent page goroutines, so it uses atomic arithmetic.
 	var processed atomic.Int64
 	accum.heartbeat = bookIntroHeartbeat(reporter)
-	// A timeout strike is a write to a book_file row, which a library scan's
-	// unlocked batch upsert can race (see waitWhileScanBusy). The book op does
-	// not wait for the scan: it checks once per page, and while one is running it
-	// defers the strike (the book is simply retried next run) instead of holding
-	// the page, and its liveness beat, for as long as the scan lasts. A host with
-	// no queue reader runs ungated, as this op always has.
-	if store.HasOperationQueue() {
-		accum.gate = func(context.Context) error {
-			return scanBusyNow(introTranscribeOpID, store)
-		}
-	}
 	pageStore := t6g4NewIntroPageStore(context.WithoutCancel(ctx), store, env.Writer)
 
 	// RunItems drives the page loop with introTranscribePageConc pages in flight
@@ -1331,9 +1319,6 @@ func (p *Plugin) processTranscribePage(
 	}
 
 	now := time.Now()
-	// gate answers once per page whether a library scan is running, and is asked
-	// only when the page has a book_file write to make.
-	gate := sync.OnceValue(func() error { return accum.gateWrite(ctx) })
 	bookByID := make(map[string]database.Book, len(books))
 	for _, b := range books {
 		bookByID[b.ID] = b
@@ -1549,8 +1534,7 @@ func (p *Plugin) processTranscribePage(
 	// A cancelled run writes nothing: whatever the pool answered before the cancel
 	// is discarded (the books are retried by the next run), the same as the
 	// per-file op. Applying a half-finished page after the operator stopped the
-	// run is the surprising choice, and the strike writes below would go on to
-	// wait on the scan gate with nobody listening.
+	// run is the surprising choice.
 	if ctx.Err() != nil {
 		log.Warn("transcribe: run cancelled during the whisper call, page discarded (no status written)", "jobs", len(submitted))
 		accum.recordDeferred(len(submitted))
@@ -1940,7 +1924,7 @@ func (p *Plugin) processTranscribePage(
 			// The worker killed its decoder on this clip, or it died holding it.
 			// Counted per file (the file that clip came from), and permanent only
 			// at the strike limit; see recordBookTimeout.
-			outcome, held := p.recordBookTimeout(ctx, store, log, &book, sentRef[bookID], result, now, accum, gate)
+			outcome, held := p.recordBookTimeout(ctx, store, log, &book, sentRef[bookID], result, now, accum)
 			if outcome != bookTimeoutHeldResult {
 				continue
 			}
@@ -1999,7 +1983,7 @@ func (p *Plugin) processTranscribePage(
 			// The audio decoded after all: strikes counted against these bytes
 			// (by this op or the per-file one) are evidence the file no longer
 			// supports.
-			p.clearFileTimeouts(store, log, bookID, sentRef[bookID], gate)
+			p.clearFileTimeouts(store, log, bookID, sentRef[bookID])
 		}
 	}
 
@@ -2261,9 +2245,6 @@ func (h heldIntroResult) silent() bool {
 // has nowhere to keep a strike, so it can never become permanent here: it is
 // deferred and logged, and every run will send it again. The worker's own
 // deadline bounds the cost of each attempt, which is why that is tolerable.
-//
-// gate answers whether a book_file write may be made now (no scan running); it
-// is asked at most once per page by the caller.
 func (p *Plugin) recordBookTimeout(
 	ctx context.Context,
 	store transcribePageStore,
@@ -2272,21 +2253,12 @@ func (p *Plugin) recordBookTimeout(
 		Warn(string, ...any)
 	},
 	book *database.Book, ref audioFileRef, result transcribe.BatchResult, now time.Time, accum *transcribeStatsAccum,
-	gate func() error,
 ) (bookTimeoutOutcome, heldIntroResult) {
 	errText := result.Error
 	intros, hasCap := database.AsCapability[database.BookFileIntroStore](store)
 	if !hasCap || ref.BookFileID == "" || ref.StoredHash == "" {
 		log.Warn("transcribe: transcribe_timeout but no book_file row/hash to count strikes on, book deferred (no status written)",
 			"book_id", book.ID, "has_row", ref.BookFileID != "", "has_hash", ref.StoredHash != "", "has_capability", hasCap)
-		accum.recordDeferred(1)
-		return bookTimeoutDone, heldIntroResult{}
-	}
-	// The strike is a book_file write; a library scan can race it, so while one
-	// is running the book is deferred instead of the page waiting for the scan.
-	if err := gate(); err != nil {
-		log.Warn("transcribe: write gate closed, transcribe_timeout strike not recorded, book deferred",
-			"book_id", book.ID, "file_id", ref.BookFileID, "err", err.Error())
 		accum.recordDeferred(1)
 		return bookTimeoutDone, heldIntroResult{}
 	}
@@ -2335,22 +2307,18 @@ func (p *Plugin) recordBookTimeout(
 // clearFileTimeouts drops the timeout strikes on the file whose audio just
 // produced a transcript (and a transcribe_timeout verdict they led to). It only
 // acts when the ref shows strikes counted against the bytes that were sent, and
-// is best-effort: a failure, or a scan running, leaves the strikes for the next
+// is best-effort: a failure leaves the strikes for the next
 // run's success.
 func (p *Plugin) clearFileTimeouts(
 	store transcribePageStore,
 	log interface{ Warn(string, ...any) },
-	bookID string, ref audioFileRef, gate func() error,
+	bookID string, ref audioFileRef,
 ) {
 	if ref.BookFileID == "" || ref.StoredHash == "" || ref.IntroTimeouts == 0 || ref.IntroTimeoutHash != ref.StoredHash {
 		return
 	}
 	intros, ok := database.AsCapability[database.BookFileIntroStore](store)
 	if !ok {
-		return
-	}
-	if err := gate(); err != nil {
-		log.Warn("transcribe: write gate closed, timeout strikes left in place", "book_id", bookID, "file_id", ref.BookFileID, "err", err.Error())
 		return
 	}
 	if _, err := intros.ClearIntroTimeouts(bookID, ref.BookFileID, ref.StoredHash); err != nil {

@@ -622,13 +622,6 @@ func TestBuildPlan_Refusals(t *testing.T) {
 	// An undecodable row of the absorbed account refuses.
 	f.put("ubs:"+f.b.ID+":broken", "not json")
 	refusal("undecodable state", f.svc, f.planReq(), "cannot read")
-
-	// A queued operation naming the absorbed account refuses.
-	if err := f.s.InsertOperationV2(database.OperationV2Row{ID: "op1", DefID: "maintenance.something", Status: "queued",
-		Params: `{"user_id":"` + f.b.ID + `"}`, QueuedAt: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
-	refusal("active op", f.svc, f.planReq(), "queued or running")
 }
 
 // The _system pseudo-user only attributes background work. It must be refused on

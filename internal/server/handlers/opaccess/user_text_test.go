@@ -24,17 +24,17 @@ func TestReader_UserText(t *testing.T) {
 	users := []auth.Permission{auth.PermLibraryView, auth.PermUsersManage}
 
 	c, _ := ctxHolding()
-	r := NewRepairs(fixers{}, noOps, holdsOnly(view...)).For(c)
+	r := NewRepairs(fixers{}, holdsOnly(view...)).For(c)
 	require.Equal(t, activity.WithheldUserText, r.UserText(naming))
 	require.Equal(t, plain, r.UserText(plain))
 	require.Empty(t, r.UserText(""))
 
 	c, _ = ctxHolding()
-	r = NewRepairs(fixers{}, noOps, holdsOnly(users...)).For(c)
+	r = NewRepairs(fixers{}, holdsOnly(users...)).For(c)
 	require.Equal(t, naming, r.UserText(naming), "users.manage reads it whole")
 
 	c, _ = ctxHolding()
-	require.Equal(t, activity.WithheldUserText, NewRepairs(fixers{}, noOps, nil).For(c).UserText(naming), "nil holds")
+	require.Equal(t, activity.WithheldUserText, NewRepairs(fixers{}, nil).For(c).UserText(naming), "nil holds")
 	require.Equal(t, activity.WithheldUserText, (*Repairs)(nil).For(c).UserText(naming), "nil access")
 }
 
@@ -45,13 +45,13 @@ func TestReader_UserText_HiddenBooks(t *testing.T) {
 	const line = "cannot read Invented Diary"
 	read := func(perms ...auth.Permission) *Reader {
 		c, _ := ctxHolding()
-		return NewRepairs(fixers{}, noOps, holdsOnly(perms...)).WithHiddenBooks(names).For(c)
+		return NewRepairs(fixers{}, holdsOnly(perms...)).WithHiddenBooks(names).For(c)
 	}
 	require.Empty(t, read(auth.PermLibraryView).UserText(line))
 	require.Equal(t, "cannot read it", read(auth.PermLibraryView).UserText("cannot read it"))
 	require.True(t, read(auth.PermLibraryView).NamesHiddenBook("fine", line))
 	require.Equal(t, line, read(auth.PermLibraryView, auth.PermUsersManage).UserText(line))
 	c, _ := ctxHolding()
-	require.Equal(t, line, NewRepairs(fixers{}, noOps, holdsOnly(auth.PermLibraryView)).For(c).UserText(line))
+	require.Equal(t, line, NewRepairs(fixers{}, holdsOnly(auth.PermLibraryView)).For(c).UserText(line))
 	require.False(t, (*Repairs)(nil).For(c).NamesHiddenBook(line))
 }

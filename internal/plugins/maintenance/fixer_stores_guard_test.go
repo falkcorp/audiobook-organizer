@@ -90,7 +90,7 @@ func TestFixerStores_NoFixerReachesAStoreExceptThroughTheShell(t *testing.T) {
 	sort.Strings(registered)
 	require.Equal(t, registered, rep.Fixers, "the fixer types the pass analysed are not the registry's")
 	require.GreaterOrEqual(t, rep.Roots, 2*len(registered), "the pass found too few entry methods; it would pass on nothing")
-	require.Len(t, rep.Accessors, 15, "FixerStores changed: review the accessors against the guard")
+	require.Len(t, rep.Accessors, 14, "FixerStores changed: review the accessors against the guard")
 
 	allow := readFixerStoresAllowlist(t, filepath.Join("testdata", "fixer_stores_allowlist.txt"))
 

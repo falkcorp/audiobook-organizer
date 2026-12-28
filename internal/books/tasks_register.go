@@ -160,7 +160,7 @@ func memdbWatch(probe func(context.Context) health.Result, rep health.Reporters,
 //   - the subsystem or message (activity.NamesOthersUserLog);
 //   - an attribute whose key names a user and whose value is not a count or a
 //     flag, at any depth through groups (activity.NamesUserAttr, the one key
-//     rule WithoutUserAttrs applies too), so user_id=42 and an opaque owner are
+//     rule WithoutOthersUserData applies too), so user_id=42 and an opaque owner are
 //     caught though neither value looks like user text;
 //   - an attribute whose value, flattened to "key=value" text, names a user.
 //

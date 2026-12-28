@@ -1618,30 +1618,6 @@ export async function setupMockApiRoutes(
       return route.fulfill(coreTimelineBody(timeline));
     }
 
-    // Clear stale ops: drops every terminal op from the timeline, matching the
-    // server behaviour the Activity page's "Clear Stale" button relies on.
-    if (pathname === '/api/v1/operations/clear-stale' && method === 'POST') {
-      const ops = mockState.operations as { timeline?: Array<Record<string, unknown>> };
-      const before = (ops.timeline || []).length;
-      // Must match the real terminal set in services/api.ts. 'interrupted_quiesced'
-      // was missing here: it is the status three of the four resume policies produce,
-      // and it became common once shutdown started recording interrupted runs as
-      // resumable rather than as plain cancels.
-      const TERMINAL = [
-        'completed',
-        'failed',
-        'canceled',
-        'interrupted_dropped',
-        'interrupted_restart',
-        'interrupted_quiesced',
-      ];
-      ops.timeline = (ops.timeline || []).filter(
-        (op) => !TERMINAL.includes(String(op.status))
-      );
-      const cleared = before - ops.timeline.length;
-      return route.fulfill(jsonResponse({ cleared, data: { cleared } }));
-    }
-
     // Cancel an operation: api.cancelOperation issues core's
     // POST /tasks/runs/<id>/cancel, then the page re-fetches the timeline, so
     // drop the row here. Specs that track no timeline row get the same 200.

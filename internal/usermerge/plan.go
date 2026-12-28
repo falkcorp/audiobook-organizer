@@ -448,22 +448,10 @@ func summarize(u *database.User) AccountSummary {
 
 // refuseForActiveOps refuses while a queued or running operation names the
 // absorbed account (in its params or as its actor): it would write under an id
-// the merge is about to retire. The merge's own operation is exempt. Both HEAD's
-// active index and core's live runs (WithActiveRuns) are read; a failed read of
-// either is an error, never "nothing is running".
+// the merge is about to retire. The merge's own operation is exempt. It reads
+// core's live runs (WithActiveRuns); a failed read is an error, never "nothing is
+// running".
 func (s *Service) refuseForActiveOps(p *Plan, absorbedID string) error {
-	rows, err := s.store.ListActiveOperationsV2()
-	if err != nil {
-		return fmt.Errorf("list active operations: %w", err)
-	}
-	for _, r := range rows {
-		if r.DefID == OpDefID {
-			continue
-		}
-		if (r.ActorUserID != nil && *r.ActorUserID == absorbedID) || strings.Contains(r.Params, absorbedID) {
-			p.Refusals = append(p.Refusals, fmt.Sprintf("operation %s (%s) is queued or running for the account to merge away; wait for it or cancel it", r.ID, r.DefID))
-		}
-	}
 	if s.activeRuns == nil {
 		return nil
 	}

@@ -14,7 +14,6 @@ import (
 
 // operationResultReader is all LatestMatchedBookIDs reads.
 type operationResultReader interface {
-	CandidateFetchOpLister
 	database.ReviewDecisionReader
 }
 

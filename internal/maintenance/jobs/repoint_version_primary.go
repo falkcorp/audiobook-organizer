@@ -135,20 +135,15 @@ func (j *repointVersionPrimaryJob) Description() string {
 // and a demote on the same pair — a correctness property, not a nicety. So
 // self-exclusion wins the field.
 //
-// What still guarantees the scan interlock, in two layers:
-//
-//  1. refuseDuringLibraryScan on the apply path (Run), failing CLOSED: a store
-//     that cannot list active operations refuses the write. That covers a scan
-//     already running when this job starts.
-//  2. The hazard the key was really bought for is a scan starting MID-RUN and
-//     reverting library_state organized->imported under this job (PR #3097),
-//     because library_state is what the predicate keys on. Lane serialization
-//     would have prevented that only at op granularity; instead BOTH write
-//     closures in applyPair re-assert the library_state they classified on,
-//     against the row ModifyBook re-read under its write lock. A row a scan
-//     flipped is then skipped and reported as drifted rather than written from a
-//     stale snapshot — a strictly stronger guarantee than the lane, because it
-//     holds per row and at the instant of the write.
+// What keeps a run right beside a scan is the write itself, not a refusal at the
+// start. The hazard is a scan reverting library_state organized->imported under
+// this job (PR #3097), because library_state is what the predicate keys on. BOTH
+// write closures in applyPair re-assert the library_state they classified on,
+// against the row ModifyBook re-read under its write lock. A row a scan flipped
+// is then skipped and reported as drifted rather than written from a stale
+// snapshot. That holds per row and at the instant of the write, so the run may
+// start while a scan runs; its Effects claim the books it writes per item, which
+// keeps the two off the same book.
 func (j *repointVersionPrimaryJob) Policy() maintenance.ExecutionPolicy {
 	p := maintenance.DefaultPolicy()
 	p.Params = repointVersionPrimaryParams{}
@@ -332,13 +327,6 @@ func (j *repointVersionPrimaryJob) Run(ctx context.Context, store maintenance.Jo
 		return err
 	}
 	write := p.Apply && !dryRun
-	if write {
-		// Fails CLOSED, like merge-chapter-groups: a store that cannot list
-		// active operations is not proof that no scan is running.
-		if err := refuseDuringLibraryScan(store, j.ID()); err != nil {
-			return err
-		}
-	}
 	p.DryRun = !write
 	p.DryRunCamel = false
 

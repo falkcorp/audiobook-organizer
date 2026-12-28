@@ -29,7 +29,7 @@ func postRevertAs(t *testing.T, user *database.User) (audiobooks.RevertActor, bo
 	allowRevertReads(store)
 	var got audiobooks.RevertActor
 	called := false
-	h := operations.New(store, nil, nil,
+	h := operations.New(store, nil,
 		func(changes []*database.OperationChange) (*undo.UndoConflictReport, error) { return nil, nil },
 		func(id string, actor audiobooks.RevertActor) (*audiobooks.RevertResult, error) {
 			got, called = actor, true

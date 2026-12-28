@@ -137,13 +137,11 @@ func TestRetiredFetch_HandlerOnlyUnmatchedEarlyReturnCountsRetired(t *testing.T)
 	fx := newRetiredServerFixture(t, s)
 
 	// A finished candidate-fetch run whose ledger says the live book matched.
-	store := s.storeForWiring()
-	results := resultsOf(s)
 	now := time.Now().UTC()
-	require.NoError(t, store.InsertOperationV2(database.OperationV2Row{
-		ID: "op-matched-before", DefID: metabatch.CandidateFetchDefID, Plugin: "metadata", Status: "completed",
-		Params: `{}`, QueuedAt: now, CompletedAt: &now,
-	}))
+	runs := &accessRuns{srv: s, anyone: true}
+	s.taskClient = func() tasks.Client { return runs }
+	runs.add(endedRun(t, "op-matched-before", metabatch.CandidateFetchDefID, now, ""))
+	results := resultsOf(s)
 	require.NoError(t, results.CreateOperationResult(&database.OperationResult{
 		OperationID: "op-matched-before", BookID: fx.live, Status: "matched", CreatedAt: now,
 	}))

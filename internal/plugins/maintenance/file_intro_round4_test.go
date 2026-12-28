@@ -6,7 +6,6 @@ package maintenance
 import (
 	"context"
 	"errors"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -257,101 +256,6 @@ func TestFileIntroYieldWait_AnOutageSleepThatGivesUpWritesNothingForTheBatch(t *
 	if cur := ck.cursor(t); cur.DoneBatches != 1 {
 		t.Fatalf("cursor %+v, want 1 batch done", cur)
 	}
-}
-
-// ---- N17: a resumed attempt is not refused behind a scan ----------------------
-
-// A fresh start behind a running scan refuses (HEAD). A resumed attempt is never
-// refused for one: the native kind's NotWhile holds it at dispatch
-// (TestFileIntroNotWhile_AContinuedAttemptBehindAScanDoesNotStartAndBurnsNoClock),
-// and the per-batch write gate still covers a scan that starts later. The core no
-// longer has a wait of its own at the start; what it does keep is this.
-func TestFileIntroResume_AResumedAttemptIsNotRefusedBehindAScanWhereAFreshStartIs(t *testing.T) {
-	t.Run("fresh start keeps HEAD's refusal", func(t *testing.T) {
-		fx := newIntroFx(t)
-		q := &scanQueue{busy: true}
-		fx.p = New(queueDeps{store: fx.s, q: q})
-		fx.yieldFiles(fileIntroBatchGroups)
-		_, err := fx.yieldRun(context.Background(), fx.yieldEnv(&fileIntroRep{id: "run-fresh"}, &memCheckpoint{}, nil, fileIntroYieldMargin), true)
-		if err == nil || !strings.Contains(err.Error(), "refusing to start") {
-			t.Fatalf("a fresh start behind a running scan must refuse, got %v", err)
-		}
-	})
-
-	t.Run("resumed attempt is not refused and continues once the scan clears", func(t *testing.T) {
-		fx := newIntroFx(t)
-		fileIntroSlots = func() int { return 1 }
-		q := &scanQueue{}
-		fx.p = New(queueDeps{store: fx.s, q: q})
-		paths := fx.yieldFiles(2*fileIntroBatchGroups + 1)
-		ck := &memCheckpoint{}
-
-		// Attempt 1 yields at the margin with the queue idle.
-		if _, err := fx.yieldRun(shortDeadline(t), fx.yieldEnv(&fileIntroRep{id: "run-resume-scan"}, ck, nil, fileIntroYieldMargin), true); !errors.Is(err, tasks.ErrContinueInPlace) {
-			t.Fatalf("attempt 1 should yield, got %v", err)
-		}
-
-		// Attempt 2 starts while a scan is running, which clears after a few
-		// polls. A refusal would end the run failed here.
-		q.mu.Lock()
-		q.busy, q.busyPolls, q.clearAfter = true, 0, 4
-		q.mu.Unlock()
-		prog := &yieldProgress{}
-		res, err := fx.yieldRun(context.Background(), fx.yieldEnv(&fileIntroRep{id: "run-resume-scan-2"}, ck, prog, fileIntroYieldMargin), true)
-		if err != nil {
-			t.Fatalf("a resumed attempt must not be refused behind a scan, got %v", err)
-		}
-		if n := q.polls(); n < 4 {
-			t.Fatalf("the scan was polled busy %d times, want at least 4: the batch gate did not hold the writes behind it", n)
-		}
-		if res.RunID != "run-resume-scan" || res.Stats == nil || !res.Stats.Done || res.Stats.Attempted != len(paths) {
-			t.Fatalf("the continued run did not finish: %+v stats=%+v", res, res.Stats)
-		}
-		// The run's own start no longer waits. A wait there announced itself as
-		// (batches done, done+1): here (1, 2), where the batch gate's pause carries the
-		// real batch total (3 batches: 2*fileIntroBatchGroups+1 files, one group
-		// each, one already done). So a pause announced with total 2 is the start wait.
-		prog.mu.Lock()
-		defer prog.mu.Unlock()
-		sawBatchGate := false
-		for i, m := range prog.msgs {
-			if !strings.Contains(m, "paused") {
-				continue
-			}
-			sawBatchGate = true
-			if prog.tot[i] == prog.done[i]+1 {
-				t.Fatalf("the resumed attempt waited at its start (progress %d/%d %q); NotWhile holds it at dispatch now", prog.done[i], prog.tot[i], m)
-			}
-		}
-		if !sawBatchGate {
-			t.Fatal("no pause was announced at all: the per-batch gate did not hold the writes behind the scan")
-		}
-		// The wait did not move the bar backwards.
-		for _, d := range prog.done {
-			if d < 1 {
-				t.Fatalf("progress fell to %d during the wait, below the 1 batch already done", d)
-			}
-		}
-	})
-
-	t.Run("a cancelled run leaves a resumed attempt held at the batch gate", func(t *testing.T) {
-		fx := newIntroFx(t)
-		fileIntroSlots = func() int { return 1 }
-		q := &scanQueue{}
-		fx.p = New(queueDeps{store: fx.s, q: q})
-		fx.yieldFiles(2*fileIntroBatchGroups + 1)
-		ck := &memCheckpoint{}
-		if _, err := fx.yieldRun(shortDeadline(t), fx.yieldEnv(&fileIntroRep{id: "run-resume-cancel"}, ck, nil, fileIntroYieldMargin), true); !errors.Is(err, tasks.ErrContinueInPlace) {
-			t.Fatalf("attempt 1 should yield, got %v", err)
-		}
-		q.setBusy(true) // never clears
-		ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
-		defer cancel()
-		_, err := fx.yieldRun(ctx, fx.yieldEnv(&fileIntroRep{id: "run-resume-cancel"}, ck, nil, fileIntroYieldMargin), true)
-		if !errors.Is(err, context.DeadlineExceeded) {
-			t.Fatalf("the gate is bounded by the run's context only, got %v", err)
-		}
-	})
 }
 
 // ---- N22: the cursor follows the completed prefix ----------------------------

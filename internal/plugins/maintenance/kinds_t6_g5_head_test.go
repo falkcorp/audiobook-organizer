@@ -504,10 +504,6 @@ func (s headT6g5Store) BookFileRowsAtPathStrict(path string) ([]database.BookFil
 	return database.BookFileRowsAtPathStrict(lk, path)
 }
 
-func (s headT6g5Store) RefuseWhileLibraryScanActive(opName string) error {
-	return refuseWhileLibraryScanActive(s.p.deps.OperationQueueStore(), opName)
-}
-
 func (s headT6g5Store) PlanLibraryClone(book *database.Book, files []database.BookFile) ([]string, error) {
 	return s.p.deps.PlanLibraryClone(book, files)
 }

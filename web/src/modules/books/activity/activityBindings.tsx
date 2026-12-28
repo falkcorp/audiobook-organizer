@@ -46,7 +46,6 @@ export const booksActivityBindings: ActivityBindings = {
   operations: {
     cancel: (id) => api.cancelOperation(id),
     discard: (id) => api.discardOperation(id),
-    clearStale: () => api.clearStaleOperations(),
     retry: (id) => api.retryOperation(id),
     finish: (id) => api.finishOperation(id),
     logs: (id) => api.getOperationLogs(id),

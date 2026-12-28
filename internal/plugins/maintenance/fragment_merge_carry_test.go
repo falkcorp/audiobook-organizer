@@ -1157,7 +1157,6 @@ func (s commitHookStore) ModifyBookNarrators(id string, fn func([]database.BookN
 // sits in the carry's write path).
 func (f *fragFixture) writerOn(t *testing.T, s database.Store, opID string) *repairs.Writer {
 	t.Helper()
-	f.applyOp(opID, fragFixerID)
 	return repairs.NewWriter(s, f.s, fragFixerID, "bulk_update", "repairs-").WithJournal(f.s, f.s, opID).WithCredits(s)
 }
 

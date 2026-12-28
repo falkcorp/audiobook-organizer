@@ -23,76 +23,20 @@ import (
 // here and almost none of them used.
 type SystemServiceStore interface {
 	GetDashboardStats() (*database.DashboardStats, error)
-	ListOperationsV2Since(since time.Time, limit int) ([]database.OperationV2Row, error)
 }
 
-// Recent operations on the dashboard: Shown is how many are listed, Window how
-// many of the newest are read to find them, so a run of operations the caller
-// may not read does not leave a short list.
-const (
-	RecentOperationsShown  = 5
-	RecentOperationsWindow = 50
-)
-
-// OperationReadCheck reports whether the caller may see an operation row. The
-// server passes opaccess.Reader.MayRead, which hides a Repairs operation (its
-// plan params, its error text naming a target user, its actor) from a caller
-// who may not run its fixer.
-type OperationReadCheck func(row *database.OperationV2Row) bool
+// RecentOperationsShown is how many operations the dashboard lists.
+const RecentOperationsShown = 5
 
 // RecentOperations is the dashboard's "Recent Operations" panel, shared by
-// GET /system/status and GET /dashboard. This read the v1 `operation:` keyspace
-// until 2026-09-07, and nothing has minted a v1 row since that minter was
-// retired on 2026-08-23, so the panel had been frozen for two weeks, showing the
-// same five pre-retirement runs with nothing to indicate the list was stale.
-//
-// database.ListRecentOperationsV2 returns what ListOperationsV2Since with a zero
-// `since` (all history, started_at DESC NULLS LAST) returns, but reads a small
-// recent window instead of decoding every operation row ever written -- which
-// is what the zero-since call did on every status request (5.5-6 s on
-// production, 2026-10-06). row.DefID is the wire `type` here (unlike the fixed
-// constants the reconcile endpoints pass) because the panel displays the def
-// name in a chip rather than keying behaviour off it.
-//
-// Both routes need only library.view, so what they serve is limited to what
-// that role may know of an operation: a row mayRead refuses is left out (the
-// first RecentOperationsShown readable of the newest RecentOperationsWindow are
-// returned), and result_data is dropped for every operation -- it is a
-// per-operation payload (a plan, a row-by-row apply report) and the panel shows
-// a name, a status and a time; the operation's own result route serves it to
-// the callers who may read it. A nil mayRead serves no operations. It never
-// returns nil, and a store error serves an empty list.
-func RecentOperations(store database.OperationsV2SinceLister, now time.Time, mayRead OperationReadCheck) []database.Operation {
-	recent := []database.Operation{}
-	if mayRead == nil {
-		return recent
-	}
-	rows, err := database.ListRecentOperationsV2(store, RecentOperationsWindow, now)
-	if err != nil {
-		return recent
-	}
-	for i := range rows {
-		if len(recent) == RecentOperationsShown {
-			break
-		}
-		if !mayRead(&rows[i]) {
-			continue
-		}
-		op := rows[i].AsLegacyOperation(rows[i].DefID)
-		op.ResultData = nil
-		recent = append(recent, *op)
-	}
-	return recent
-}
-
-// MergeRecent joins the panel's v2 operations with core's runs (under the tasks
-// flip every new run is core's, which the v2 window never holds): newest first,
-// at most RecentOperationsShown, result_data dropped as for the v2 rows. The
-// caller passes only core runs the asker may view.
-func MergeRecent(v2, core []database.Operation) []database.Operation {
-	out := make([]database.Operation, 0, len(v2)+len(core))
-	out = append(out, v2...)
-	for _, op := range core {
+// GET /system/status and GET /dashboard: runs newest first, at most
+// RecentOperationsShown. The caller passes only runs the asker may view. Both
+// routes need only library.view, so result_data is dropped: it is a
+// per-operation payload the run's own result route serves to the callers who
+// may read it. It never returns nil.
+func RecentOperations(runs []database.Operation) []database.Operation {
+	out := make([]database.Operation, 0, len(runs))
+	for _, op := range runs {
 		op.ResultData = nil
 		out = append(out, op)
 	}
@@ -187,11 +131,9 @@ type SystemOperationsInfo struct {
 	Recent []database.Operation `json:"recent"`
 }
 
-// CollectSystemStatus gathers system status information. mayRead decides which
-// recent operations the caller may see (see OperationReadCheck): nil serves
-// none, so a caller that forgets to say who is asking gets an empty panel, not
-// every operation.
-func (ss *SystemService) CollectSystemStatus(mayRead OperationReadCheck) (*SystemStatus, error) {
+// CollectSystemStatus gathers system status information. Operations.Recent is
+// empty: the route fills it with what its caller may view (RecentOperations).
+func (ss *SystemService) CollectSystemStatus() (*SystemStatus, error) {
 	if ss.db == nil {
 		return nil, fmt.Errorf("database not initialized")
 	}
@@ -208,10 +150,6 @@ func (ss *SystemService) CollectSystemStatus(mayRead OperationReadCheck) (*Syste
 	if dbStats == nil {
 		dbStats = &database.LibraryStats{}
 	}
-
-	// The dashboard's "Recent Operations" panel; see RecentOperations for what
-	// it reads, why it reads a window, and what it leaves out.
-	recentOps := RecentOperations(ss.db, time.Now(), mayRead)
 
 	var memStats runtime.MemStats
 	runtime.ReadMemStats(&memStats)
@@ -271,7 +209,7 @@ func (ss *SystemService) CollectSystemStatus(mayRead OperationReadCheck) (*Syste
 			Arch:         runtime.GOARCH,
 		},
 		Operations: SystemOperationsInfo{
-			Recent: recentOps,
+			Recent: []database.Operation{},
 		},
 		AppUptimeSeconds:    time.Since(ss.startTime).Seconds(),
 		SystemUptimeSeconds: GetSystemUptimeSeconds(),

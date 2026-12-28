@@ -47,8 +47,6 @@ func TestOperationReads_LeaveOutHiddenBooks(t *testing.T) {
 	stored, err := json.Marshal(map[string]any{"class_lists": sum, "books": []any{
 		map[string]any{"book_id": "hidden-1", "was": "x"}, map[string]any{"title": "Zebra Diary"}, map[string]any{"title": "Open Book"}}})
 	require.NoError(t, err)
-	rd := string(stored)
-	mock.EXPECT().GetOperationV2("op-1").Return(&database.OperationV2Row{ID: "op-1", DefID: "library.organize", ResultData: &rd}, nil)
 	mock.EXPECT().GetOperationChanges("op-1").Return([]*database.OperationChange{
 		{ID: "c1", OperationID: "op-1", BookID: "open-1", ChangeType: "metadata_update", NewValue: "Open Book"},
 		{ID: "c2", OperationID: "op-1", BookID: "hidden-1", ChangeType: "metadata_update", NewValue: "changed"},
@@ -56,13 +54,14 @@ func TestOperationReads_LeaveOutHiddenBooks(t *testing.T) {
 	}, nil)
 
 	path := "/lib/zd/zd-one.m4b"
-	h := operations.New(storeWithRows{mock, rows},
+	h := operations.New(mock,
 		func(time.Duration) ([]database.Operation, error) {
 			return []database.Operation{{ID: "stale-1", Message: "reading Zebra Diary", FolderPath: &path}}, nil
-		}, nil,
+		},
 		func([]*database.OperationChange) (*undo.UndoConflictReport, error) {
 			return &undo.UndoConflictReport{TotalChanges: 3, BookDeleted: []undo.UndoConflictItem{{BookID: "hidden-1"}, {BookID: "open-1"}}}, nil
 		}, nil).
+		WithCoreRuns(fakeCoreRuns{results: map[string]json.RawMessage{"op-1": stored}, defs: map[string]string{"op-1": "library.organize"}, rows: rows}).
 		WithHiddenBooks(func(ctx context.Context) (*audiobooks.HiddenNames, error) {
 			return audiobooks.HiddenNamesFrom(ctx, books)
 		})

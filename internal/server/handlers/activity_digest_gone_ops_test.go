@@ -4,6 +4,7 @@
 package handlers
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"sync"
@@ -15,21 +16,20 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/opaccess"
 )
 
-// countingRows is v2Rows that counts reads per id.
+// countingRows is runRows that counts reads per id.
 type countingRows struct {
-	v2Rows
+	runRows
 	mu    sync.Mutex
 	reads map[string]int
 }
 
-func (c *countingRows) GetOperationV2(id string) (*database.OperationV2Row, error) {
+func (c *countingRows) Visible(ctx context.Context, id string) error {
 	c.mu.Lock()
 	c.reads[id]++
 	c.mu.Unlock()
-	return c.v2Rows.GetOperationV2(id)
+	return c.runRows.Visible(ctx, id)
 }
 
 func (c *countingRows) count(id string) int {
@@ -51,13 +51,12 @@ func TestActivity_DigestOperationWithNoRecordIsReadOnce(t *testing.T) {
 	live := database.ActivityEntry{Tier: "change", Type: "system", OperationID: "op-not-yet-written", Summary: "LIVE-ROW"}
 
 	gin.SetMode(gin.TestMode)
-	rows := &countingRows{v2Rows: v2Rows{
-		aggScanOp:  {ID: aggScanOp, DefID: "library.scan"},
-		aggPlainOp: {ID: aggPlainOp, DefID: "repairs.apply", Params: `{"fixer_id":"plain.fixer"}`},
+	rows := &countingRows{runRows: runRows{
+		aggScanOp:  {kind: "books.library.scan"},
+		aggPlainOp: {kind: "books.repairs.apply", fixer: "plain.fixer"},
 	}, reads: map[string]int{}}
-	holds := func(c *gin.Context, p auth.Permission) bool { return auth.Can(c.Request.Context(), p) }
-	h := NewActivityHandler(&fakeActivityLog{entries: []database.ActivityEntry{digestRow(t, dd), live}}, opLogs{},
-		WithActivityRepairsAccess(opaccess.NewRepairs(activityFixers{"plain.fixer": plainFixer{}}, rows, holds), rows, nil),
+	h := NewActivityHandler(&fakeActivityLog{entries: []database.ActivityEntry{digestRow(t, dd), live}},
+		WithActivityRepairsAccess(testRepairsAccess()), WithActivityCoreRuns(rows),
 	)
 	r := gin.New()
 	r.Use(func(c *gin.Context) {

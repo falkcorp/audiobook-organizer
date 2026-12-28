@@ -65,16 +65,6 @@ func (f *fragFixture) journalPlanRecord(t *testing.T, w *repairs.Writer, r repai
 	require.NoError(t, w.Journal(plan.SurvivorID, undo.ChangeTypeRepairPlanRecord, fragRecordField(r.RowID), "", rec))
 }
 
-// discardOp deletes op id's row, as registry.Discard does for a failed or
-// interrupted apply (PebbleStore.DeleteOperationV2): the op's journal
-// (opchange rows) stays. The fixture's op rows live in planOps, the store
-// the fixer's attribution reads.
-func (f *fragFixture) discardOp(id string) {
-	f.ops.mu.Lock()
-	defer f.ops.mu.Unlock()
-	delete(f.ops.rows, id)
-}
-
 // requireOneLiveBookHoldsAll: of the row's books, only survivor is live,
 // and it holds every row the plan listed.
 func (f *fragFixture) requireOneLiveBookHoldsAll(t *testing.T, planned repairs.Row, survivor string) {
@@ -116,7 +106,6 @@ func TestFragmentFixer_DiscardedApplyStillAttributes(t *testing.T) {
 	f := newFragFixture(t)
 	planned, survivor, others, otherRows := f.looseCut(t)
 	f.moveAndRetire(t, f.fragWriter(t, "op-cut"), fragFixerID, survivor, others, otherRows, 2)
-	f.discardOp("op-cut")
 
 	got, err := newFragmentFixer(f.p).Replan(context.Background(), nil, planned, nil)
 	require.NoError(t, err)
@@ -128,13 +117,11 @@ func TestFragmentFixer_DiscardedApplyStillAttributes(t *testing.T) {
 }
 
 // TestFragmentFixer_AnotherFixersSourceIsNotOurs: a journal row stamped by
-// another fixer is never this fixer's, even when its op row claims to be a
-// fragment-consolidation apply: the row's own Source decides.
+// another fixer is never this fixer's.
 func TestFragmentFixer_AnotherFixersSourceIsNotOurs(t *testing.T) {
 	t.Parallel()
 	f := newFragFixture(t)
 	planned, survivor, others, otherRows := f.looseCut(t)
-	f.applyOp("op-x", fragFixerID) // the op row says ours
 	w := repairs.NewWriter(f.s, f.s, "some-other-fixer", "bulk_update", "repairs-").WithJournal(f.s, f.s, "op-x")
 	f.moveAndRetire(t, w, "some-other-fixer", survivor, others, otherRows, 1)
 
@@ -153,42 +140,24 @@ func (l legacyJournal) CreateOperationChange(c *database.OperationChange) error 
 	return l.PebbleStore.CreateOperationChange(c)
 }
 
-// TestFragmentFixer_LegacyJournalRowsFallBackToTheOpRow: a journal row with
-// no Source is attributed by its op row; with the op row gone it is not
-// ours (a missing op row never is), and the row is planned again rather
-// than guessed at.
-func TestFragmentFixer_LegacyJournalRowsFallBackToTheOpRow(t *testing.T) {
+// TestFragmentFixer_LegacyJournalRowsAreNotOurs: a journal row with no Source
+// is nobody's, so the row is planned again rather than guessed at.
+func TestFragmentFixer_LegacyJournalRowsAreNotOurs(t *testing.T) {
 	t.Parallel()
-	for _, discarded := range []bool{false, true} {
-		name := "op row present: ours"
-		if discarded {
-			name = "op row discarded: refused"
-		}
-		t.Run(name, func(t *testing.T) {
-			f := newFragFixture(t)
-			planned, survivor, others, otherRows := f.looseCut(t)
-			f.applyOp("op-legacy", fragFixerID)
-			w := repairs.NewWriter(f.s, f.s, fragFixerID, "bulk_update", "repairs-").WithJournal(f.s, legacyJournal{f.s}, "op-legacy")
-			f.moveAndRetire(t, w, fragFixerID, survivor, others, otherRows, 1)
-			cs, err := f.s.GetBookChanges(others[0])
-			require.NoError(t, err)
-			require.NotEmpty(t, cs)
-			for _, c := range cs {
-				require.Empty(t, c.Source, "a legacy row")
-			}
-			if discarded {
-				f.discardOp("op-legacy")
-			}
-			got, err := newFragmentFixer(f.p).Replan(context.Background(), nil, planned, nil)
-			require.NoError(t, err)
-			if !discarded {
-				require.Equal(t, planned.Fingerprint, got.Fingerprint, "reason=%q", got.Reason)
-				return
-			}
-			require.NotEqual(t, planned.Fingerprint, got.Fingerprint)
-			require.Contains(t, got.Reason, "not by a "+fragFixerID+" apply")
-		})
+	f := newFragFixture(t)
+	planned, survivor, others, otherRows := f.looseCut(t)
+	w := repairs.NewWriter(f.s, f.s, fragFixerID, "bulk_update", "repairs-").WithJournal(f.s, legacyJournal{f.s}, "op-legacy")
+	f.moveAndRetire(t, w, fragFixerID, survivor, others, otherRows, 1)
+	cs, err := f.s.GetBookChanges(others[0])
+	require.NoError(t, err)
+	require.NotEmpty(t, cs)
+	for _, c := range cs {
+		require.Empty(t, c.Source, "a legacy row")
 	}
+	got, err := newFragmentFixer(f.p).Replan(context.Background(), nil, planned, nil)
+	require.NoError(t, err)
+	require.NotEqual(t, planned.Fingerprint, got.Fingerprint)
+	require.Contains(t, got.Reason, "not by a "+fragFixerID+" apply")
 }
 
 // noScanHist is a FragmentRepairReader without ScanOperationChanges (and
@@ -259,7 +228,6 @@ func TestFragmentFixer_JournalFallbackWithoutScanner(t *testing.T) {
 		f := newFragFixture(t)
 		planned, survivor, others, otherRows := f.looseCut(t)
 		h := setup(t, f)
-		f.applyOp("op-x", "some-other-fixer")
 		w := repairs.NewWriter(f.s, f.s, "some-other-fixer", "bulk_update", "repairs-").WithJournal(f.s, f.s, "op-x")
 		f.moveAndRetire(t, w, "some-other-fixer", survivor, others, otherRows, 1)
 		got, err := newFragmentFixer(f.p).Replan(context.Background(), nil, planned, nil)
@@ -305,7 +273,6 @@ func TestFragmentFixer_ForeignCrownIsAChange(t *testing.T) {
 		}
 		r, plan := f.p7Plan(t, dir)
 		require.NotContains(t, []string{orig[0], orig[2], orig[4]}, plan.SurvivorID)
-		f.applyOp("op-cut", fragFixerID)
 		w := repairs.NewWriter(f.s, f.s, fragFixerID, "bulk_update", "repairs-").WithJournal(f.s, journal(f.s), "op-cut")
 		f.journalPlanRecord(t, w, r)
 		var m fragGroupMember
@@ -518,7 +485,6 @@ func TestFragmentFixer_AnotherRetireFixerFinishesOurHandOff(t *testing.T) {
 		&merge.SliceMapping{OffsetSeconds: m.Offset, Mappable: true})
 	require.Error(t, err)
 
-	f.applyOp("op-dc", dcFixerID)
 	wdc := repairs.NewWriter(f.s, f.s, dcFixerID, "bulk_update", "repairs-").WithJournal(f.s, f.s, "op-dc")
 	require.NoError(t, resumeHandOff(context.Background(), f.p, f.s, wdc, dcFixerID, orig[2], plan.SurvivorID, handOffRules{}))
 	require.True(t, handoffJournaled(t, f.s, "op-dc", orig[2]), "the other fixer journaled the hand-off")
@@ -620,32 +586,26 @@ func TestFragmentFixer_UnreadablePlanRecordIsHeld(t *testing.T) {
 
 // TestFragmentFixer_LegacyMoveHoldsOnlyOurOrUnknownRuns: a row moved by a
 // run that left no plan record holds the folder's new rows when the move is
-// this fixer's or of unknown origin (written before rows named their fixer,
-// with the op gone), never when its op names another fixer.
+// this fixer's or of unknown origin (written before rows named their fixer),
+// never when it names another fixer.
 func TestFragmentFixer_LegacyMoveHoldsOnlyOurOrUnknownRuns(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name, source, opFixer string
-		discard, held         bool
+		name, source string
+		held         bool
 	}{
-		{"stamped with this fixer", fragFixerID, fragFixerID, false, true},
-		{"legacy, op names this fixer", "", fragFixerID, false, true},
-		{"legacy, op discarded", "", fragFixerID, true, true},
-		{"legacy, op names another fixer", "", "folder-books", false, false},
-		{"stamped with another fixer", "folder-books", "folder-books", false, false},
+		{"stamped with this fixer", fragFixerID, true},
+		{"legacy", "", true},
+		{"stamped with another fixer", "folder-books", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFragFixture(t)
 			ids := f.looseGroup(t, "lib/Walk", "Chap", 6, func(int) bool { return true })
-			f.applyOp("op-old", tc.opFixer)
 			w := repairs.NewWriter(f.s, f.s, tc.source, "bulk_update", "repairs-").WithJournal(f.s, f.s, "op-old")
 			rows, err := f.s.GetBookFiles(ids[5])
 			require.NoError(t, err)
 			require.Len(t, rows, 1)
 			require.NoError(t, w.MoveBookFiles([]string{rows[0].ID}, ids[5], ids[4]))
-			if tc.discard {
-				f.discardOp("op-old")
-			}
 			res := f.plan(t, "op-plan")
 			r := rowWithBooks(t, res, ids[:4])
 			if tc.held {

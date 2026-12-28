@@ -12,7 +12,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 )
 
@@ -40,7 +39,7 @@ func postAs(srv *Server, token, path string) *httptest.ResponseRecorder {
 // role holds, and it rewrites what an op wrote and answers with a per-row
 // report. Before the gate an editor could revert the Audible read-status apply
 // (a users.manage fixer) and read its report. Pins: the editor is refused on
-// the op, and on a discarded op whose row is gone (the journal's rows are the
+// the op, and on an op whose run is gone (the journal's rows are the
 // check there), with nothing changed; the admin reverts it; an ordinary op
 // still reverts for the editor.
 // Not parallel: it swaps the process-wide config.
@@ -56,10 +55,7 @@ func TestRevertOperation_RepairsFixerOpsNeedTheFixersPermissions(t *testing.T) {
 	require.NoError(t, err)
 	seed := func(opID, bookID, fixer string, keepRow bool) {
 		if keepRow {
-			require.NoError(t, store.InsertOperationV2(database.OperationV2Row{
-				ID: opID, DefID: repairs.ApplyOpID, Plugin: "test", Status: "completed",
-				Params: `{"fixer_id":"` + fixer + `"}`, QueuedAt: now, CompletedAt: &now,
-			}))
+			f.runs.add(repairsRun(opID, fixer, now, `{}`))
 		}
 		require.NoError(t, store.SetUserBookState(&database.UserBookState{
 			UserID: reader.ID, BookID: bookID, Status: database.UserBookStatusFinished,
@@ -80,12 +76,9 @@ func TestRevertOperation_RepairsFixerOpsNeedTheFixersPermissions(t *testing.T) {
 	seed(opArsApply, revertBookID+"-a", arsFixerID, true)
 	seed(opArsApplyDiscarded, revertBookID+"-b", arsFixerID, false)
 
-	// An apply whose journal is empty has no row to refuse on: the op row alone
+	// An apply whose journal is empty has no row to refuse on: the run alone
 	// must (a 403, not the 409 "nothing to revert" that confirms the op exists).
-	require.NoError(t, store.InsertOperationV2(database.OperationV2Row{
-		ID: opArsApplyEmpty, DefID: repairs.ApplyOpID, Plugin: "test", Status: "completed",
-		Params: `{"fixer_id":"` + arsFixerID + `"}`, QueuedAt: now, CompletedAt: &now,
-	}))
+	f.runs.add(repairsRun(opArsApplyEmpty, arsFixerID, now, `{}`))
 	w0 := postAs(f.srv, f.editor, "/api/v1/operations/"+opArsApplyEmpty+"/revert")
 	require.Equal(t, http.StatusForbidden, w0.Code, "editor reverting an op with no journal rows: %s", w0.Body.String())
 
@@ -114,10 +107,7 @@ func TestRevertOperation_RepairsFixerOpsNeedTheFixersPermissions(t *testing.T) {
 	// op, and a default-permission fixer's op that holds no user data.
 	w := postAs(f.srv, f.editor, "/api/v1/operations/"+f.plainScan+"/revert")
 	require.NotEqual(t, http.StatusForbidden, w.Code, "a plain op is not a repairs op: %s", w.Body.String())
-	require.NoError(t, store.InsertOperationV2(database.OperationV2Row{
-		ID: opDefaultLibraryOnly, DefID: repairs.ApplyOpID, Plugin: "test", Status: "completed",
-		Params: `{"fixer_id":"` + f.defaultFixerID + `"}`, QueuedAt: now, CompletedAt: &now,
-	}))
+	f.runs.add(repairsRun(opDefaultLibraryOnly, f.defaultFixerID, now, `{}`))
 	require.NoError(t, store.CreateOperationChange(&database.OperationChange{
 		ID: "chg-" + opDefaultLibraryOnly, OperationID: opDefaultLibraryOnly, BookID: revertBookID + "-c",
 		ChangeType: undo.ChangeTypeBookFileMove, FieldName: "book_file:file-invented-2",
@@ -139,10 +129,7 @@ func TestRevertOperation_UserStateRowsNeedUsersManage(t *testing.T) {
 	store, ok := f.srv.storeForWiring().(*database.PebbleStore)
 	require.True(t, ok)
 	now := time.Now().UTC()
-	require.NoError(t, store.InsertOperationV2(database.OperationV2Row{
-		ID: opDefaultUserRow, DefID: repairs.ApplyOpID, Plugin: "test", Status: "completed",
-		Params: `{"fixer_id":"` + f.defaultFixerID + `"}`, QueuedAt: now, CompletedAt: &now,
-	}))
+	f.runs.add(repairsRun(opDefaultUserRow, f.defaultFixerID, now, `{}`))
 	follow := `{"sync_redirected":false,"progress":[{"user_id":"user-invented-selina","absorbed_state":{"user_id":"user-invented-selina","status":"finished"}}]}`
 	for _, ch := range []*database.OperationChange{
 		{ID: "chg-ur-move", OperationID: opDefaultUserRow, BookID: revertBookID + "-d", ChangeType: undo.ChangeTypeBookFileMove,

@@ -10,7 +10,8 @@ import (
 	"testing"
 	"time"
 
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/mediacore/tasks"
 	ulid "github.com/oklog/ulid/v2"
 )
 
@@ -24,30 +25,25 @@ import (
 // would 404 every historical run while its results sat intact in the store; the
 // routes have no frontend consumer, so nothing else would have caught it.
 func TestLookupMaintenanceResultOp_ResolvesBothKeyspaces(t *testing.T) {
-	server, cleanup := setupTestServer(t)
+	runs := &accessRuns{}
+	server, cleanup := setupTestServer(t, runs.options()...)
 	defer cleanup()
+	runs.srv = server
+	ctx := auth.WithPermissions(context.Background(), auth.All())
 
-	t.Run("v2 row minted by the current dispatcher", func(t *testing.T) {
+	t.Run("core run", func(t *testing.T) {
 		opID := ulid.Make().String()
-		if err := server.storeForWiring().InsertOperationV2(database.OperationV2Row{
-			ID:              opID,
-			DefID:           maintenanceOpID("scan-composer-tags"),
-			Plugin:          "maintenance",
-			Status:          "completed",
-			ProgressCurrent: 7,
-			ProgressTotal:   9,
-			QueuedAt:        time.Now().UTC(),
-		}); err != nil {
-			t.Fatalf("InsertOperationV2: %v", err)
-		}
+		run := endedRun(t, opID, maintenanceOpID("scan-composer-tags"), time.Now().UTC(), "")
+		run.Done, run.Total = 7, 9
+		runs.add(run)
 
-		got, err := server.lookupMaintenanceResultOp(context.Background(), opID, "scan-composer-tags",
+		got, err := server.lookupMaintenanceResultOp(ctx, opID, "scan-composer-tags",
 			"composer_tag_scan", "maintenance:scan-composer-tags")
 		if err != nil {
-			t.Fatalf("lookup of a v2 maintenance row failed: %v", err)
+			t.Fatalf("lookup of a core run failed: %v", err)
 		}
 		if got.Status != "completed" || got.Progress != 7 || got.Total != 9 {
-			t.Fatalf("v2 row projected as %+v, want {completed 7 9}", got)
+			t.Fatalf("core run projected as %+v, want {completed 7 9}", got)
 		}
 	})
 
@@ -64,7 +60,7 @@ func TestLookupMaintenanceResultOp_ResolvesBothKeyspaces(t *testing.T) {
 				t.Fatalf("UpdateOperationStatus: %v", err)
 			}
 
-			got, err := server.lookupMaintenanceResultOp(context.Background(), opID, "scan-composer-tags",
+			got, err := server.lookupMaintenanceResultOp(ctx, opID, "scan-composer-tags",
 				"composer_tag_scan", "maintenance:scan-composer-tags")
 			if err != nil {
 				t.Fatalf("lookup of a historical v1 row failed: %v", err)
@@ -82,24 +78,6 @@ func TestLookupMaintenanceResultOp_ResolvesBothKeyspaces(t *testing.T) {
 func TestLookupMaintenanceResultOp_WrongJobIsNotNotFound(t *testing.T) {
 	server, cleanup := setupTestServer(t)
 	defer cleanup()
-
-	t.Run("v2 row for a different job", func(t *testing.T) {
-		opID := ulid.Make().String()
-		if err := server.storeForWiring().InsertOperationV2(database.OperationV2Row{
-			ID:       opID,
-			DefID:    maintenanceOpID("cleanup-empty-folders"),
-			Plugin:   "maintenance",
-			Status:   "completed",
-			QueuedAt: time.Now().UTC(),
-		}); err != nil {
-			t.Fatalf("InsertOperationV2: %v", err)
-		}
-		_, err := server.lookupMaintenanceResultOp(context.Background(), opID, "scan-composer-tags",
-			"composer_tag_scan", "maintenance:scan-composer-tags")
-		if !errors.Is(err, errMaintenanceOpWrongJob) {
-			t.Fatalf("a v2 row for another job returned %v, want errMaintenanceOpWrongJob", err)
-		}
-	})
 
 	t.Run("v1 row for a different job", func(t *testing.T) {
 		opID := ulid.Make().String()
@@ -126,16 +104,14 @@ func TestLookupMaintenanceResultOp_WrongJobIsNotNotFound(t *testing.T) {
 	})
 }
 
-// failingOperationV2Store poisons exactly one read -- GetOperationV2 -- and
-// delegates the other 397 methods to the real store, so the v1 fallback below
-// still behaves authentically and the arm cannot pass for the wrong reason.
-type failingOperationV2Store struct {
-	database.Store
+// failingRuns is a task client whose every read fails.
+type failingRuns struct {
+	tasks.Client
 	err error
 }
 
-func (f *failingOperationV2Store) GetOperationV2(string) (*database.OperationV2Row, error) {
-	return nil, f.err
+func (f failingRuns) Get(context.Context, tasks.RunID) (tasks.RunView, error) {
+	return tasks.RunView{}, f.err
 }
 
 // A BROKEN STORE IS NOT A MISSING OPERATION. lookupMaintenanceResultOp reads two
@@ -153,16 +129,17 @@ func TestLookupMaintenanceResultOp_StoreFailureIsNotNotFound(t *testing.T) {
 	defer cleanup()
 
 	errBoom := errors.New("pebble: read failed")
-	server.store = &failingOperationV2Store{Store: server.store, err: errBoom}
+	server.taskClient = func() tasks.Client { return failingRuns{err: errBoom} }
+	server.taskRows = func() TaskRows { return &memRuns{} }
 
 	_, err := server.lookupMaintenanceResultOp(context.Background(), ulid.Make().String(), "scan-composer-tags",
 		"composer_tag_scan", "maintenance:scan-composer-tags")
 
 	if err == nil {
-		t.Fatal("a failing v2 store returned no error at all")
+		t.Fatal("a failing run read returned no error at all")
 	}
 	if errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("a failing v2 store reported as not-found (%v); the route would answer 404 for a broken database", err)
+		t.Fatalf("a failing run read reported as not-found (%v); the route would answer 404 for a broken database", err)
 	}
 	if !errors.Is(err, errBoom) {
 		t.Fatalf("the underlying store error was not wrapped: got %v, want it to wrap %v", err, errBoom)

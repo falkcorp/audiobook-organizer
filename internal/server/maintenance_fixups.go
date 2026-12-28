@@ -99,14 +99,7 @@ type maintenanceResultOp struct {
 var errMaintenanceOpWrongJob = errors.New("operation belongs to a different job")
 
 // lookupMaintenanceResultOp resolves opID to the run that produced the results
-// stored under it, looking in BOTH operations keyspaces.
-//
-// V2 IS TRIED FIRST because it is the only keyspace new runs land in:
-// runMaintenanceJob mints a v2 row and nothing else, and returns that row's id
-// to the caller, so every id an operator can have obtained since the retirement
-// resolves on the first lookup.
-//
-// UNDER THE TASKS FLIP a run is core's (coreRunRow), read next.
+// stored under it: core's run (coreRunRow), else the v1 row of an old one.
 //
 // THE V1 FALLBACK IS NOT VESTIGIAL. These are operator-facing curl surfaces with
 // no frontend consumer, reached by pasting an operation id from a past run, and
@@ -123,31 +116,9 @@ func (s *Server) lookupMaintenanceResultOp(ctx context.Context, opID, jobID stri
 		return maintenanceResultOp{}, fmt.Errorf("database not initialized")
 	}
 
-	// Both stores distinguish a miss from a failure the same way: (nil, nil)
-	// means "no such row", (nil, err) means the lookup itself broke. Check the
-	// error FIRST and propagate it. Folding the two together -- the shape this
-	// code had on its first pass -- answers a Pebble failure with 404 "operation
-	// not found", which reads to an operator as "your id is wrong" and sends
-	// them hunting for a bad id instead of a sick database.
-	row, err := store.GetOperationV2(opID)
-	if err != nil {
-		slog.Error("maintenance result lookup failed reading the v2 operations store",
-			"opID", logger.SanitizeLogValue(opID), "jobID", jobID, "error", err)
-		return maintenanceResultOp{}, fmt.Errorf("reading v2 operation %s: %w", opID, err)
-	}
-	if row != nil {
-		if row.DefID != maintenanceOpID(jobID) {
-			return maintenanceResultOp{}, errMaintenanceOpWrongJob
-		}
-		return maintenanceResultOp{
-			Status:   row.Status,
-			Progress: row.ProgressCurrent,
-			Total:    row.ProgressTotal,
-		}, nil
-	}
-
-	// Under the tasks flip a run is core's, and its results are stored under
-	// its run id (runrecords.Put) as a v2 run's were under its op id.
+	// A run's results are stored under its run id (runrecords.Put). A failed
+	// lookup is propagated, never answered as "no such row": a 404 would send
+	// the operator hunting for a bad id instead of a sick database.
 	core, err := s.coreRunRow(ctx, opID, maintenanceOpID(jobID))
 	if err != nil {
 		return maintenanceResultOp{}, fmt.Errorf("reading run %s: %w", opID, err)

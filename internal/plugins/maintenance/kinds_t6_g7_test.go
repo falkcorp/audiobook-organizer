@@ -328,8 +328,6 @@ type t6g7TestStore struct {
 	reviewIndex database.ReviewStatusIndexRepair
 	// cores is what GetAllBooksCore answers.
 	cores []database.BookCore
-	// active are the ids of the operations ListActiveOperationsV2 answers.
-	active []string
 	// allFiles is what GetAllBookFilesCore answers.
 	allFiles []database.BookFileCore
 	// admin is the one user id ActorIsAdmin answers true for.
@@ -347,10 +345,6 @@ type t6g7TestStore struct {
 	series       []database.Series
 	trashed      []database.Book
 	seriesByName map[string]*database.Series
-	// scanStatus, when set, adds a library.scan operation in that status to what
-	// ListActiveOperationsV2 answers; activeErr fails the read.
-	scanStatus string
-	activeErr  error
 	// atPathUnbuilt reports the book_atpath index as not built.
 	atPathUnbuilt bool
 	// counts, members, perSeriesRefs and authors are the series-denumber reads;
@@ -451,20 +445,6 @@ func (s *t6g7TestStore) GetAllBookFilesCore() ([]database.BookFileCore, error) {
 }
 func (s *t6g7TestStore) GetMetadataFieldStates(id string) ([]database.MetadataFieldState, error) {
 	return s.states[id], nil
-}
-
-func (s *t6g7TestStore) ListActiveOperationsV2() ([]database.OperationV2Row, error) {
-	if s.activeErr != nil {
-		return nil, s.activeErr
-	}
-	rows := make([]database.OperationV2Row, 0, len(s.active)+1)
-	for _, id := range s.active {
-		rows = append(rows, database.OperationV2Row{ID: id})
-	}
-	if s.scanStatus != "" {
-		rows = append(rows, database.OperationV2Row{ID: "01BATSCAN000000000000000S1", DefID: "library.scan", Status: s.scanStatus})
-	}
-	return rows, nil
 }
 
 func (s *t6g7TestStore) ActorIsAdmin(id string) (bool, error) { return id == s.admin, nil }
@@ -1198,14 +1178,15 @@ func TestT6G7Kinds_VersionGroupPrimaryReportCountsAndWritesNothing(t *testing.T)
 
 // reports-prune deletes files from disk through no writer: Live removes the
 // stale report and leaves the live run's, Preview counts and removes nothing, the
-// retention floors refuse, and a missing queue refuses before anything goes.
+// retention floors refuse, and a missing run listing refuses before anything goes.
 func TestT6G7Kinds_ReportsPruneRemovesOnlyWhenLive(t *testing.T) {
 	run := func(t *testing.T, mode tasks.Mode, params string, active ...string) (root, doomed string, res ReportsPruneResult, err error) {
 		root, doomed = seedOpFixture(t)
 		p := newT6G7Probe(t)
 		p.root = root
-		p.store = &t6g7TestStore{active: active}
-		def := t6g7ByKind(t, (&Plugin{}).t6g7Kinds(p.deps(), nil), reportsPruneKind)
+		deps := p.deps()
+		deps.LiveRunIDs = reportsPruneQueue{ids: active}.liveRunIDs
+		def := t6g7ByKind(t, (&Plugin{}).t6g7Kinds(deps, nil), reportsPruneKind)
 		h, err := runT6G7Kind(t, def, mode, nil, params)
 		if h != nil && len(h.result) > 0 {
 			require.NoError(t, json.Unmarshal(h.result, &res))
@@ -1243,9 +1224,7 @@ func TestT6G7Kinds_ReportsPruneRemovesOnlyWhenLive(t *testing.T) {
 	root, doomed := seedOpFixture(t)
 	p := newT6G7Probe(t)
 	p.root = root
-	deps := p.deps()
-	deps.Store = nil
-	def := t6g7ByKind(t, (&Plugin{}).t6g7Kinds(deps, nil), reportsPruneKind)
+	def := t6g7ByKind(t, (&Plugin{}).t6g7Kinds(p.deps(), nil), reportsPruneKind)
 	_, err = runT6G7Kind(t, def, tasks.ModeLive, nil, `{}`)
 	require.ErrorContains(t, err, "cannot verify which operations are running")
 	require.True(t, exists(doomed))
@@ -2145,7 +2124,6 @@ func runFolderAudioKind(t *testing.T, p *t6g7Probe, mode tasks.Mode, params stri
 func TestT6G7Kinds_RepointFolderAudioPreviewPlansAndWritesNoRow(t *testing.T) {
 	p := newT6G7Probe(t)
 	seedFolderAudioRig(t, p, 2)
-	p.store.(*t6g7TestStore).scanStatus = "running"
 	rep, h, err := runFolderAudioKind(t, p, tasks.ModePreview, `{"reportPath":"audit.tsv"}`)
 	require.NoError(t, err)
 	require.True(t, rep.DryRun)
@@ -2191,31 +2169,6 @@ func TestT6G7Kinds_RepointFolderAudioLiveWritesEachBookThroughTheWriter(t *testi
 	require.True(t, h.released, "stand-down released")
 	caps := h.workerCaps()
 	require.ElementsMatch(t, []int{24, 4, 4}, caps, "the stat sweep, the plan and the write, each on its own pool")
-}
-
-// A library scan that is running (or whose queue cannot be read) refuses the
-// apply before it takes the stand-down or writes: a scan rewrites the rows this
-// op changes. The per-row report of what was planned is still left behind.
-func TestT6G7Kinds_RepointFolderAudioLiveRefusesWhileAScanRuns(t *testing.T) {
-	for name, tc := range map[string]struct {
-		mutate func(*t6g7TestStore)
-		want   string
-	}{
-		"running": {func(s *t6g7TestStore) { s.scanStatus = "running" }, "library.scan is running"},
-		"queued":  {func(s *t6g7TestStore) { s.scanStatus = "queued" }, "library.scan is queued"},
-		"unread":  {func(s *t6g7TestStore) { s.activeErr = errors.New("queue down") }, "cannot list active operations"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			p := newT6G7Probe(t)
-			seedFolderAudioRig(t, p, 1)
-			tc.mutate(p.store.(*t6g7TestStore))
-			_, h, err := runFolderAudioKind(t, p, tasks.ModeLive, `{}`)
-			require.ErrorContains(t, err, tc.want)
-			require.Empty(t, p.rec.snapshot(), "rows were written beside a scan")
-			require.Empty(t, h.standDowns, "the stand-down was taken before the refusal")
-			require.Len(t, rppReports(t, p), 1, "the plan's report is left behind")
-		})
-	}
 }
 
 // A book whose row changed between the plan and the write is skipped, not
@@ -2352,7 +2305,7 @@ func TestRepointFolderAudioCore_StopsWritingWhenTheLeaseLapses(t *testing.T) {
 		seedFolderAudioRig(t, p, 3)
 		return p, rfCoreEnv{
 			t6g7Env: t6g7HeadEnv(&fakeReporter{}, true),
-			Reads:   p.store, Writer: p.rec, Queue: p.store, RootDir: p.root,
+			Reads:   p.store, Writer: p.rec, RootDir: p.root,
 		}
 	}
 

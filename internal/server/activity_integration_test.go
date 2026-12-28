@@ -26,7 +26,7 @@ func TestActivity_Integration_RecordAndHTTPQuery(t *testing.T) {
 	svc := activity.NewService(store)
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	h := handlers.NewActivityHandler(svc, nil)
+	h := handlers.NewActivityHandler(svc)
 	r.GET("/api/v1/activity", h.ListActivity)
 
 	// Simulate an iTunes sync writing activity

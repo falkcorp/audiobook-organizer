@@ -23,10 +23,9 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/versions"
 )
 
-// g3HostSpy is the server side of the group: configuration, the operation queue
+// g3HostSpy is the server side of the group: configuration
 // and the purge, flush and compact passes. It counts every pass it runs.
 type g3HostSpy struct {
-	queue OpQueueReader
 	calls atomic.Int32
 }
 
@@ -36,7 +35,6 @@ func (h *g3HostSpy) ActivityLogNightlyCompactionEnabled() bool { return false }
 func (h *g3HostSpy) ActivityLogCompactionDays() int            { return 0 }
 func (h *g3HostSpy) ActivityLogRetentionChangeDays() int       { return 0 }
 func (h *g3HostSpy) ActivityLogRetentionDebugDays() int        { return 0 }
-func (h *g3HostSpy) OperationQueueStore() OpQueueReader        { return h.queue }
 func (h *g3HostSpy) RunAutoPurgeSoftDeleted(context.Context, string) error {
 	h.calls.Add(1)
 	return nil
@@ -58,30 +56,10 @@ func (h *g3HostSpy) CompactActivityEntries(context.Context, time.Time, database.
 }
 func (h *g3HostSpy) InvalidateAuthorsCache() { h.calls.Add(1) }
 
-// g3SpySrc is a real store that counts the marker write, so a run that reaches
-// ReplaceOpRowsPrefix is seen even though the method's row is empty.
-type g3SpySrc struct {
-	pebbleAPI
-	// replaced counts the judged-marker writes (prefix cbSwept); classLists counts
-	// every other ReplaceOpRowsPrefix, which is the class-list result rows that
-	// SaveClassLists keeps through the same row store.
-	replaced, classLists atomic.Int32
-}
-
-func (s *g3SpySrc) ReplaceOpRowsPrefix(opID, prefix string, n int, at func(int) (database.OpRow, error)) error {
-	if prefix == cbSwept {
-		s.replaced.Add(1)
-	} else {
-		s.classLists.Add(1)
-	}
-	return s.pebbleAPI.ReplaceOpRowsPrefix(opID, prefix, n, at)
-}
-
-func g3Fixture(t *testing.T) (*g3SpySrc, *g3HostSpy, string) {
+func g3Fixture(t *testing.T) (pebbleAPI, *g3HostSpy, string) {
 	t.Helper()
 	s, id := g2Fixture(t)
-	src := &g3SpySrc{pebbleAPI: s}
-	return src, &g3HostSpy{queue: src}, id
+	return s, &g3HostSpy{}, id
 }
 
 // g3WriterCalls is one call of every method of t6g3Writer, by method name.
@@ -121,11 +99,6 @@ func g3WriterCalls(bookID string) map[string]func(w t6g3Writer) {
 			_ = w.CreateOperationChange(&database.OperationChange{OperationID: "op", BookID: bookID, ChangeType: "metadata_update"})
 		},
 		"InvalidateAuthorsCache": func(w t6g3Writer) { w.InvalidateAuthorsCache() },
-		"ReplaceOpRowsPrefix": func(w t6g3Writer) {
-			_ = w.ReplaceOpRowsPrefix("op", cbSwept, 0, func(int) (database.OpRow, error) { return database.OpRow{}, nil })
-		},
-		"SaveClassLists":  func(w t6g3Writer) { _, _ = w.SaveClassLists("op", map[string][]string{"a": {"1"}}) },
-		"ClearClassLists": func(w t6g3Writer) { _ = w.ClearClassLists("op") },
 	}
 }
 
@@ -205,36 +178,25 @@ func TestBooksT6G3Writer_EveryKindsCallsAreAdmittedByItsOwnEffects(t *testing.T)
 	}
 }
 
-// TestBooksT6G3Writer_EmptyRowMethodsStayUnfencedAndTheCoreOwnsTheMode pins the
-// decision for the methods whose row is empty. Control: the builder's own
-// ReplaceOpRowsPrefix reaches the store in a Preview run (the gate does not stop
-// it). Proof: a Preview run of the one core that calls it does not reach it,
-// because the core derives Apply from the run's mode.
-func TestBooksT6G3Writer_EmptyRowMethodsStayUnfencedAndTheCoreOwnsTheMode(t *testing.T) {
+// A Preview run of the credits backfill makes no write through the writer, and
+// keeps its class lists as the run's own rows.
+func TestBooksT6G3Writer_PreviewKeepsItsClassListsInTheRunStore(t *testing.T) {
 	src, host, _ := g3Fixture(t)
 	runs := runningCBRuns(t)
 	deps := newT6G3Deps(src, host, nil, "", runs)
-	calls := g3WriterCalls("x")
 
 	def := t6g1ByKind3(t, deps, "books.maintenance.credits-backfill")
-	preview := writertest.New(def, tasks.ModePreview)
-	calls["ReplaceOpRowsPrefix"](deps.NewWriter(preview))
-	require.EqualValues(t, 1, src.replaced.Load(), "control: the gate does not fence an empty-row method")
-	require.Empty(t, preview.Writes())
-
-	src.replaced.Store(0)
 	run := writertest.New(def, tasks.ModePreview)
 	_, rc := newT6G3Host(def.Kind(), tasks.ModePreview, run)
 	raw, err := t6g3Run(t, def, rc, "")
 	require.NoError(t, err)
 	require.NoError(t, run.RequireClean())
-	require.EqualValues(t, 0, src.replaced.Load(), "a Preview run of the credits backfill wrote a judged marker")
+	require.Empty(t, run.Writes())
 	// The result's class lists ARE stored by a preview (the owner reads the
 	// preview's classes from them), but as the run's own rows in the tasks run
-	// store (F5-18d, O10), not through the writer's unfenced op-row methods.
+	// store (F5-18d, O10), not through the writer.
 	// This fixture has no book in any class, so the summary is the proof the
 	// lists were kept (the census tests in kinds_t6_g3_paths_test.go count rows).
-	require.Zero(t, src.classLists.Load(), "the preview run stored its class lists through the writer")
 	var res creditsBackfillResult
 	require.NoError(t, json.Unmarshal(raw, &res))
 	require.NotNil(t, res.ClassLists, "the preview run did not keep its class lists")

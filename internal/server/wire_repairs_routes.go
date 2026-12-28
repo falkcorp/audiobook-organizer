@@ -124,13 +124,7 @@ func (s *Server) newRepairsOpAccess(holds func(c *gin.Context, p auth.Permission
 	if s.repairFixers != nil {
 		fixers = s.repairFixers
 	}
-	// The op lookup scopes a journal row journaled before Source stamping by
-	// its op row. Same typed-nil care: no store leaves the check unwired.
-	var ops opaccess.OpLookup
-	if s.store != nil {
-		ops = s.Ops()
-	}
-	return opaccess.NewRepairs(fixers, ops, holds).WithHiddenBooks(func(ctx context.Context, text string) bool {
+	return opaccess.NewRepairs(fixers, holds).WithHiddenBooks(func(ctx context.Context, text string) bool {
 		if s.store == nil {
 			return false
 		}

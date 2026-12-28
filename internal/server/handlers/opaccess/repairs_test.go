@@ -4,7 +4,6 @@
 package opaccess
 
 import (
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -31,27 +30,6 @@ func (f scopedFixer) RequiredPermissions() []auth.Permission { return f.perms }
 type fixers map[string]repairs.Fixer
 
 func (m fixers) Get(id string) (repairs.Fixer, bool) { f, ok := m[id]; return f, ok }
-
-// opRows is an OpLookup over a fixed set of op rows; an id in fail errors.
-type opRows struct {
-	rows  map[string]*database.OperationV2Row
-	fail  map[string]bool
-	reads map[string]int
-}
-
-func (o *opRows) GetOperationV2(id string) (*database.OperationV2Row, error) {
-	if o.reads == nil {
-		o.reads = map[string]int{}
-	}
-	o.reads[id]++
-	if o.fail[id] {
-		return nil, errors.New("invented store failure")
-	}
-	return o.rows[id], nil
-}
-
-// noOps is an OpLookup with no op rows at all.
-var noOps = &opRows{}
 
 func ctxHolding() (*gin.Context, *httptest.ResponseRecorder) {
 	gin.SetMode(gin.TestMode)
@@ -104,7 +82,7 @@ func TestReader_MayRead(t *testing.T) {
 		"unknown fixer, admin":                                {row(repairs.ApplyOpID, `{"fixer_id":"gone"}`, nil), everything, true},
 	} {
 		c, _ := ctxHolding()
-		got := NewRepairs(reg, noOps, holdsOnly(tc.held...)).For(c).MayRead(tc.row)
+		got := NewRepairs(reg, holdsOnly(tc.held...)).For(c).MayRead(tc.row)
 		require.Equal(t, tc.want, got, name)
 	}
 }
@@ -122,31 +100,25 @@ func TestReader_RetiredFixersKeepTheirScope(t *testing.T) {
 		"maintenance.relink-stale-series",
 		"dedup.split-books",
 	} {
-		ops := &opRows{rows: map[string]*database.OperationV2Row{
-			"op-apply": {ID: "op-apply", DefID: repairs.ApplyOpID, Params: `{"fixer_id":"` + id + `"}`},
-		}}
 		apply := &database.OperationV2Row{ID: "op-apply", DefID: repairs.ApplyOpID, Params: `{"fixer_id":"` + id + `"}`}
 		meta := &database.OperationChange{ChangeType: "metadata_update", Source: id}
 		move := &database.OperationChange{ChangeType: undo.ChangeTypeBookFileMove, Source: id}
-		unstamped := &database.OperationChange{ChangeType: "metadata_update", OperationID: "op-apply"}
 
 		c, _ := ctxHolding()
-		editor := NewRepairs(reg, ops, holdsOnly(edit...)).For(c)
+		editor := NewRepairs(reg, holdsOnly(edit...)).For(c)
 		require.True(t, editor.MayRead(apply), "%s: an editor reads its past apply", id)
 		// A row stamped with an unregistered Source is not scoped to a fixer
 		// (MayUndoChange), so it was readable before and still is.
 		require.True(t, editor.MayReadChange(meta), "%s: an editor reads its history rows", id)
-		require.True(t, editor.MayReadChange(unstamped), "%s: an unstamped row is read through its op", id)
 		require.True(t, editor.MayUndoChange(move), "%s: an editor reverts its file move", id)
 
 		c, _ = ctxHolding()
-		viewer := NewRepairs(reg, ops, holdsOnly(view...)).For(c)
+		viewer := NewRepairs(reg, holdsOnly(view...)).For(c)
 		require.False(t, viewer.MayRead(apply), "%s: a viewer still may not", id)
-		require.False(t, viewer.MayReadChange(unstamped), "%s: a viewer still may not read an unstamped row through its op", id)
 	}
 
 	c, _ := ctxHolding()
-	require.False(t, NewRepairs(reg, noOps, holdsOnly(edit...)).For(c).MayRead(
+	require.False(t, NewRepairs(reg, holdsOnly(edit...)).For(c).MayRead(
 		&database.OperationV2Row{ID: "op", DefID: repairs.ApplyOpID, Params: `{"fixer_id":"maintenance.never-listed"}`}),
 		"an unlisted unregistered id stays admin-only")
 }
@@ -160,9 +132,8 @@ func TestReader_FailsClosedWhenUnwired(t *testing.T) {
 	c, w := ctxHolding()
 	for name, a := range map[string]*Repairs{
 		"nil check":    nil,
-		"nil fixers":   NewRepairs(nil, noOps, all),
-		"nil ops":      NewRepairs(fixers{"plain": scopedFixer{}}, nil, all),
-		"nil holds":    NewRepairs(fixers{"plain": scopedFixer{}}, noOps, nil),
+		"nil fixers":   NewRepairs(nil, all),
+		"nil holds":    NewRepairs(fixers{"plain": scopedFixer{}}, nil),
 		"zero checker": {},
 	} {
 		require.False(t, a.For(c).MayRead(apply), name)
@@ -175,7 +146,7 @@ func TestReader_FailsClosedWhenUnwired(t *testing.T) {
 // The verdict for a fixer is asked once per request, not once per row.
 func TestReader_AsksOncePerFixer(t *testing.T) {
 	asked := 0
-	a := NewRepairs(fixers{"plain": scopedFixer{}}, noOps, func(*gin.Context, auth.Permission) bool { asked++; return true })
+	a := NewRepairs(fixers{"plain": scopedFixer{}}, func(*gin.Context, auth.Permission) bool { asked++; return true })
 	c, _ := ctxHolding()
 	r := a.For(c)
 	row := &database.OperationV2Row{DefID: repairs.PlanOpID, Params: `{"fixer_id":"plain"}`}
@@ -186,8 +157,7 @@ func TestReader_AsksOncePerFixer(t *testing.T) {
 }
 
 // MayReadChange: a row whose Source is a registered fixer is scoped to that
-// fixer; a row with no Source is scoped by its op row while that exists; a
-// user-data row (undo.IsUserDataChangeType) also needs users.manage, and
+// fixer; a user-data row (undo.IsUserDataChangeType) also needs users.manage, and
 // every permission when its fixer is unknown or unnamed; every other row,
 // including one whose Source is a v3 op definition id, is readable.
 func TestReader_MayReadChange(t *testing.T) {
@@ -195,19 +165,8 @@ func TestReader_MayReadChange(t *testing.T) {
 		"plain":  scopedFixer{}, // default: library.edit_metadata
 		"scoped": scopedFixer{perms: []auth.Permission{auth.PermSettingsManage, auth.PermLibraryEditMetadata}},
 	}
-	ops := &opRows{
-		rows: map[string]*database.OperationV2Row{
-			"op-plain-apply": {ID: "op-plain-apply", DefID: repairs.ApplyOpID, Params: `{"fixer_id":"plain"}`},
-			"op-nofixer":     {ID: "op-nofixer", DefID: repairs.ApplyOpID, Params: `{}`},
-			"op-scan":        {ID: "op-scan", DefID: "library.scan"},
-		},
-		fail: map[string]bool{"op-unreadable": true},
-	}
 	change := func(changeType, source string) *database.OperationChange {
 		return &database.OperationChange{ID: "c", OperationID: "op-gone", BookID: "b", ChangeType: changeType, Source: source}
-	}
-	under := func(changeType, opID string) *database.OperationChange {
-		return &database.OperationChange{ID: "c", OperationID: opID, BookID: "b", ChangeType: changeType}
 	}
 	userState := undo.ChangeTypeUserBookStateSet
 	follow := undo.ChangeTypeUserStateFollow
@@ -260,23 +219,9 @@ func TestReader_MayReadChange(t *testing.T) {
 		"content follow, registered fixer, editor":        {change(content, "plain"), edit, false},
 		"content follow, registered fixer, admin":         {change(content, "plain"), everything, true},
 		"owner apply note, registered fixer, editor":      {change(undo.ChangeTypeRepairOwnerApply, "plain"), edit, false},
-
-		// A row with no Source is scoped by its op row while that exists.
-		"unstamped row of a repairs op, viewer":           {under("metadata_update", "op-plain-apply"), view, false},
-		"unstamped row of a repairs op, editor":           {under("metadata_update", "op-plain-apply"), edit, true},
-		"unstamped row of a fixerless repairs op, admin":  {under("metadata_update", "op-nofixer"), everything, false},
-		"unstamped row of a plain op, viewer":             {under("metadata_update", "op-scan"), view, true},
-		"unstamped row, op row unreadable, admin":         {under("metadata_update", "op-unreadable"), everything, false},
-		"unstamped row, no op id, viewer":                 {under("metadata_update", ""), view, true},
-		"unstamped follow of a repairs op, editor":        {under(follow, "op-plain-apply"), edit, false},
-		"unstamped follow of a repairs op, editor+users":  {under(follow, "op-plain-apply"), editUsers, true},
-		"unstamped follow of a plain op, editor+users":    {under(follow, "op-scan"), editUsers, false},
-		"unstamped follow of a plain op, admin":           {under(follow, "op-scan"), everything, true},
-		"unstamped follow, op row unreadable, admin":      {under(follow, "op-unreadable"), everything, false},
-		"unstamped follow of a fixerless repairs op, adm": {under(follow, "op-nofixer"), everything, false},
 	} {
 		c, _ := ctxHolding()
-		got := NewRepairs(reg, ops, holdsOnly(tc.held...)).For(c).MayReadChange(tc.ch)
+		got := NewRepairs(reg, holdsOnly(tc.held...)).For(c).MayReadChange(tc.ch)
 		require.Equal(t, tc.want, got, name)
 	}
 }
@@ -288,9 +233,6 @@ func TestReader_MayReadChange(t *testing.T) {
 // refused its user-data rows (the revert used to let him undo them).
 func TestReader_MayUndoChange(t *testing.T) {
 	reg := fixers{"plain": scopedFixer{}}
-	ops := &opRows{rows: map[string]*database.OperationV2Row{
-		"op-plain-apply": {ID: "op-plain-apply", DefID: repairs.ApplyOpID, Params: `{"fixer_id":"plain"}`},
-	}}
 	view := []auth.Permission{auth.PermLibraryView}
 	edit := []auth.Permission{auth.PermLibraryView, auth.PermLibraryEditMetadata}
 	editUsers := append([]auth.Permission{auth.PermUsersManage}, edit...)
@@ -304,25 +246,18 @@ func TestReader_MayUndoChange(t *testing.T) {
 		"stamped content follow, editor":    {&database.OperationChange{ChangeType: undo.ChangeTypeUserContentFollow, Source: "plain"}, edit, false},
 		"stamped file move, editor":         {&database.OperationChange{ChangeType: undo.ChangeTypeBookFileMove, Source: "plain"}, edit, true},
 		"stamped follow, viewer":            {&database.OperationChange{ChangeType: undo.ChangeTypeUserStateFollow, Source: "plain"}, view, false},
-		"unstamped follow of op, editor":    {&database.OperationChange{ChangeType: undo.ChangeTypeUserStateFollow, OperationID: "op-plain-apply"}, edit, false},
-		"unstamped follow of op, ed+users":  {&database.OperationChange{ChangeType: undo.ChangeTypeUserStateFollow, OperationID: "op-plain-apply"}, editUsers, true},
-		"unstamped follow of op, viewer":    {&database.OperationChange{ChangeType: undo.ChangeTypeUserStateFollow, OperationID: "op-plain-apply"}, view, false},
 		"unstamped follow, no op, editor":   {&database.OperationChange{ChangeType: undo.ChangeTypeUserStateFollow, OperationID: "op-gone"}, edit, false},
 		"removed fixer's follow, editor":    {&database.OperationChange{ChangeType: undo.ChangeTypeUserStateFollow, Source: "gone"}, edit, false},
 		"unstamped metadata, no op, viewer": {&database.OperationChange{ChangeType: "metadata_update", OperationID: "op-gone"}, view, true},
 	} {
 		c, _ := ctxHolding()
-		r := NewRepairs(reg, ops, holdsOnly(tc.held...)).For(c)
+		r := NewRepairs(reg, holdsOnly(tc.held...)).For(c)
 		require.Equal(t, tc.want, r.MayUndoChange(tc.ch), name)
 	}
 }
 
-// An op row is read once per request however many of its rows are checked,
-// and users.manage is asked once.
-func TestReader_MayReadChangeReadsEachOpOnce(t *testing.T) {
-	ops := &opRows{rows: map[string]*database.OperationV2Row{
-		"op-plain-apply": {ID: "op-plain-apply", DefID: repairs.ApplyOpID, Params: `{"fixer_id":"plain"}`},
-	}}
+// users.manage is asked once per request however many rows are checked.
+func TestReader_MayReadChangeAsksUsersManageOnce(t *testing.T) {
 	askedUsers := 0
 	holds := func(_ *gin.Context, p auth.Permission) bool {
 		if p == auth.PermUsersManage {
@@ -331,12 +266,11 @@ func TestReader_MayReadChangeReadsEachOpOnce(t *testing.T) {
 		return true
 	}
 	c, _ := ctxHolding()
-	r := NewRepairs(fixers{"plain": scopedFixer{}}, ops, holds).For(c)
+	r := NewRepairs(fixers{"plain": scopedFixer{}}, holds).For(c)
 	for range 40 {
-		require.True(t, r.MayReadChange(&database.OperationChange{OperationID: "op-plain-apply", ChangeType: "metadata_update"}))
-		require.True(t, r.MayReadChange(&database.OperationChange{OperationID: "op-plain-apply", ChangeType: undo.ChangeTypeUserStateFollow}))
+		require.True(t, r.MayReadChange(&database.OperationChange{Source: "plain", ChangeType: "metadata_update"}))
+		require.True(t, r.MayReadChange(&database.OperationChange{Source: "plain", ChangeType: undo.ChangeTypeUserStateFollow}))
 	}
-	require.Equal(t, 1, ops.reads["op-plain-apply"])
 	require.Equal(t, 1, askedUsers)
 }
 
@@ -348,9 +282,8 @@ func TestReader_MayReadChangeFailsClosedWhenUnwired(t *testing.T) {
 	c, _ := ctxHolding()
 	for name, a := range map[string]*Repairs{
 		"nil check":    nil,
-		"nil fixers":   NewRepairs(nil, noOps, all),
-		"nil ops":      NewRepairs(fixers{"plain": scopedFixer{}}, nil, all),
-		"nil holds":    NewRepairs(fixers{"plain": scopedFixer{}}, noOps, nil),
+		"nil fixers":   NewRepairs(nil, all),
+		"nil holds":    NewRepairs(fixers{"plain": scopedFixer{}}, nil),
 		"zero checker": {},
 	} {
 		r := a.For(c)
@@ -365,7 +298,7 @@ func TestReader_MayReadChangeFailsClosedWhenUnwired(t *testing.T) {
 
 // ReadableChanges keeps the readable rows in order and never answers nil.
 func TestReader_ReadableChanges(t *testing.T) {
-	a := NewRepairs(fixers{"plain": scopedFixer{}}, noOps, holdsOnly(auth.PermLibraryView))
+	a := NewRepairs(fixers{"plain": scopedFixer{}}, holdsOnly(auth.PermLibraryView))
 	c, _ := ctxHolding()
 	r := a.For(c)
 	require.NotNil(t, r.ReadableChanges(nil))
@@ -382,54 +315,11 @@ func TestReader_ReadableChanges(t *testing.T) {
 	require.Equal(t, []string{"1", "3"}, ids)
 }
 
-// A row refused because its op row could not be read leaves the error on the
-// reader (LookupError), so a route can answer 500 rather than blame the
-// caller's permissions. A refusal for permissions leaves none.
-func TestReader_LookupError(t *testing.T) {
-	ops := &opRows{
-		rows: map[string]*database.OperationV2Row{
-			"op-plain-apply": {ID: "op-plain-apply", DefID: repairs.ApplyOpID, Params: `{"fixer_id":"plain"}`},
-		},
-		fail: map[string]bool{"op-unreadable": true},
-	}
-	c, _ := ctxHolding()
-	r := NewRepairs(fixers{"plain": scopedFixer{}}, ops, holdsOnly(auth.PermLibraryView)).For(c)
-	require.False(t, r.MayUndoChange(&database.OperationChange{OperationID: "op-plain-apply", ChangeType: "metadata_update"}))
-	require.NoError(t, r.LookupError(), "a permission refusal is not a lookup error")
-	require.False(t, r.MayUndoChange(&database.OperationChange{OperationID: "op-unreadable", ChangeType: "metadata_update"}))
-	require.False(t, r.MayReadChange(&database.OperationChange{OperationID: "op-unreadable", ChangeType: "metadata_update"}))
-	require.ErrorContains(t, r.LookupError(), "invented store failure")
-}
-
-// The v3 run record states its fixer the way a v2 row does (params, else
-// result), and the two surfaces give one verdict.
-func TestReader_MayReadRunAgreesWithRows(t *testing.T) {
-	reg := fixers{"scoped": scopedFixer{perms: []auth.Permission{auth.PermSettingsManage}}}
-	edit := []auth.Permission{auth.PermLibraryView, auth.PermLibraryEditMetadata}
-	admin := []auth.Permission{auth.PermLibraryView, auth.PermLibraryEditMetadata, auth.PermSettingsManage}
-	for name, tc := range map[string]struct {
-		rec  *database.RunRecord
-		held []auth.Permission
-		want bool
-	}{
-		"nil":                       {nil, edit, true},
-		"non-repairs":               {&database.RunRecord{DefID: "library.scan"}, nil, true},
-		"params, editor":            {&database.RunRecord{DefID: repairs.PlanOpID, Params: []byte(`{"fixer_id":"scoped"}`)}, edit, false},
-		"params, admin":             {&database.RunRecord{DefID: repairs.PlanOpID, Params: []byte(`{"fixer_id":"scoped"}`)}, admin, true},
-		"result only, admin":        {&database.RunRecord{DefID: repairs.ApplyOpID, Result: []byte(`{"fixer_id":"scoped"}`)}, admin, true},
-		"no fixer, admin":           {&database.RunRecord{DefID: repairs.ApplyOpID, Params: []byte(`{}`)}, admin, false},
-		"unparseable params, admin": {&database.RunRecord{DefID: repairs.ApplyOpID, Params: []byte(`nope`)}, admin, false},
-	} {
-		c, _ := ctxHolding()
-		require.Equal(t, tc.want, NewRepairs(reg, noOps, holdsOnly(tc.held...)).For(c).MayReadRun(tc.rec), name)
-	}
-}
-
 // The fixer-level verdict the event broker carries on a message: a fixer id of
 // a non-repairs def is never asked about, and an empty fixer of a repairs def is
 // refused.
 func TestReader_MayReadFixer(t *testing.T) {
-	a := NewRepairs(fixers{"plain": scopedFixer{}}, noOps, holdsOnly(auth.PermLibraryEditMetadata))
+	a := NewRepairs(fixers{"plain": scopedFixer{}}, holdsOnly(auth.PermLibraryEditMetadata))
 	c, _ := ctxHolding()
 	r := a.For(c)
 	require.True(t, r.MayReadFixer("library.scan", ""))
@@ -457,11 +347,11 @@ func TestReader_ReadableLegacyOps(t *testing.T) {
 		return out
 	}
 	c, _ := ctxHolding()
-	viewer := NewRepairs(reg, noOps, holdsOnly(auth.PermLibraryView)).For(c)
+	viewer := NewRepairs(reg, holdsOnly(auth.PermLibraryView)).For(c)
 	require.Equal(t, []string{"scan"}, ids(viewer.ReadableLegacyOps(ops)))
-	edit := NewRepairs(reg, noOps, holdsOnly(auth.PermLibraryView, auth.PermLibraryEditMetadata)).For(c)
+	edit := NewRepairs(reg, holdsOnly(auth.PermLibraryView, auth.PermLibraryEditMetadata)).For(c)
 	require.Equal(t, []string{"scan", "plain"}, ids(edit.ReadableLegacyOps(ops)))
-	all := NewRepairs(reg, noOps, holdsOnly(auth.All()...)).For(c)
+	all := NewRepairs(reg, holdsOnly(auth.All()...)).For(c)
 	require.Equal(t, []string{"scan", "plain", "scoped"}, ids(all.ReadableLegacyOps(ops)))
 	require.NotNil(t, viewer.ReadableLegacyOps(nil))
 }
@@ -473,9 +363,9 @@ func TestReader_ReadableLegacyOps(t *testing.T) {
 func TestReader_MayReadEveryRepairsOp(t *testing.T) {
 	reg := fixers{"plain": scopedFixer{}, "scoped": scopedFixer{perms: []auth.Permission{auth.PermSettingsManage}}}
 	c, _ := ctxHolding()
-	require.True(t, NewRepairs(reg, noOps, holdsOnly(auth.All()...)).For(c).MayReadEveryRepairsOp())
-	require.False(t, NewRepairs(reg, noOps, holdsOnly(auth.PermLibraryView, auth.PermLibraryEditMetadata, auth.PermSettingsManage)).For(c).MayReadEveryRepairsOp())
-	require.False(t, NewRepairs(reg, noOps, holdsOnly(auth.PermLibraryView)).For(c).MayReadEveryRepairsOp())
+	require.True(t, NewRepairs(reg, holdsOnly(auth.All()...)).For(c).MayReadEveryRepairsOp())
+	require.False(t, NewRepairs(reg, holdsOnly(auth.PermLibraryView, auth.PermLibraryEditMetadata, auth.PermSettingsManage)).For(c).MayReadEveryRepairsOp())
+	require.False(t, NewRepairs(reg, holdsOnly(auth.PermLibraryView)).For(c).MayReadEveryRepairsOp())
 	var unwired *Repairs
 	require.False(t, unwired.For(c).MayReadEveryRepairsOp())
 	var nilReader *Reader

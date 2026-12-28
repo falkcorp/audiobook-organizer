@@ -1075,15 +1075,6 @@ export function ActivityLogFrame({ bindings }: { bindings: ActivityBindings }) {
     });
   };
 
-  const handleClearStale = async () => {
-    try {
-      await operations.clearStale();
-      await loadActiveOpsFromServer();
-    } catch (err) {
-      console.error('Failed to clear stale operations', err);
-    }
-  };
-
   // Per-op manual refresh: forces a server fetch for just this op's progress
   // / status without waiting for the auto-refresh tick. Useful when the user
   // has Auto-refresh OFF but wants the truth on one op. Offered only on rows
@@ -2167,9 +2158,6 @@ export function ActivityLogFrame({ bindings }: { bindings: ActivityBindings }) {
                 }}
               >
                 Expand All
-              </Button>
-              <Button size="small" variant="outlined" onClick={handleClearStale}>
-                Clear Stale
               </Button>
             </Stack>
           </Stack>

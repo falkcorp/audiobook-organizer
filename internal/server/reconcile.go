@@ -91,12 +91,7 @@ func (s *Server) latestReconcileScan(c *gin.Context) {
 		return
 	}
 
-	// Find the most recent reconcile scans, newest first: core's runs under the
-	// tasks flip and the v2 rows (reconcileScans). No v1 row is read: nothing has
-	// minted one since the minter was retired. v2 rows are matched on the
-	// registry's canonical def id so the nightly runs recorded under the id this
-	// scan absorbed (04-P14c) still appear.
-	ops := s.reconcileScans(store, 200)
+	ops := s.reconcileScans(200)
 
 	scan, preview, attempt := pickLatestReconcileScan(ops)
 	if scan == nil {
@@ -130,7 +125,7 @@ func (s *Server) LatestReconcileScan() (maintenanceplugin.ReconcileScan, error) 
 	if store == nil {
 		return maintenanceplugin.ReconcileScan{}, errors.New("database not initialized")
 	}
-	scan, preview, attempt := pickLatestReconcileScan(s.reconcileScans(store, 200))
+	scan, preview, attempt := pickLatestReconcileScan(s.reconcileScans(200))
 	var out maintenanceplugin.ReconcileScan
 	if scan == nil || preview == nil {
 		// No usable scan. scan, when set, is the newest run (in flight, or

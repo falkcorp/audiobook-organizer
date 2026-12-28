@@ -41,13 +41,6 @@ type operationsContributorStore interface {
 
 type operationsRecordStore interface {
 	GetOperationByID(id string) (*database.Operation, error)
-	// GetOperationV2 backs GetOperationResult's v2 lookup. The result route is
-	// the only place a completed run's payload is readable — rowToResponse
-	// (operations_v2_handlers.go) deliberately omits ResultData because the same
-	// function renders the LIST, where result blobs would balloon every row — so
-	// an op that writes its result to the v2 row and not here has no reader at
-	// all. Adding this is what lets a def stop minting a v1 row.
-	GetOperationV2(id string) (*database.OperationV2Row, error)
 	GetOperationChanges(operationID string) ([]*database.OperationChange, error)
 	GetRecentOperations(limit int) ([]database.Operation, error)
 	UpdateOperationStatus(id, status string, progress, total int, message string) error

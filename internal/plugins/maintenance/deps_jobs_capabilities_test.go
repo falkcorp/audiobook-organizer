@@ -80,10 +80,9 @@ var jobCapabilityRows = map[string]capRow{
 
 	// the chapter-group job's own narrow interfaces, and the dedup store it
 	// asserts its store to
-	"assert dedup.Store":                {capImplemented, "merge-chapter-groups asserts its store to the whole dedup.Store"},
-	"assert jobs.chapterActiveOpsStore": {capImplemented, "ListActiveOperationsV2, a read"},
-	"assert jobs.chapterBlockerStore":   {capImplemented, "merge.UserProgressMerger + ListUserPlaylists + GetBookAuthors"},
-	"assert jobs.chapterDirLister":      {capImplemented, "LiveBookPathsUnderDir, a read"},
+	"assert dedup.Store":              {capImplemented, "merge-chapter-groups asserts its store to the whole dedup.Store"},
+	"assert jobs.chapterBlockerStore": {capImplemented, "merge.UserProgressMerger + ListUserPlaylists + GetBookAuthors"},
+	"assert jobs.chapterDirLister":    {capImplemented, "LiveBookPathsUnderDir, a read"},
 
 	// the other jobs' capabilities
 	"AsCapability[jobs.aggregatesBackfillMarker]":                {capImplemented, "recompute-book-aggregates"},
@@ -317,7 +316,7 @@ var jobsCapabilityReads = []string{
 	"GetBookSnapshots", "GetBooksByAuthorIDCore", "GetBooksByAuthorIDWithRoleCore", "GetBooksByMetadataSourceHash",
 	"GetBooksBySeriesIDsAllVersions", "GetDuplicateBooks", "GetDuplicateBooksByMetadataCore", "GetFolderDuplicatesCore",
 	"GetRetiredBookFiles", "GetRetiredVersionsFromBook", "GetSyncFileID", "GetSyncIDForBook", "GetUserByID",
-	"HasRetiredVersions", "IsBookAggregatesBackfillDone", "ListActiveOperationsV2", "ListBookmarks",
+	"HasRetiredVersions", "IsBookAggregatesBackfillDone", "ListBookmarks",
 	"ListBookmarksForUser", "ListSyncAliases", "ListSyncFilesForBook", "ListUserPlaylists", "ListUsersStrict",
 	"LiveBookPathsUnderDir", "PlanBookSnapshotPrune", "ResolveSyncItem", "ScanOperationChanges", "SeriesDeleteReady",
 }

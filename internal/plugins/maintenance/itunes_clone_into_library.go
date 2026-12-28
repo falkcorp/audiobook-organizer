@@ -433,9 +433,6 @@ type icStoreReader interface {
 	// BookFileRowsAtPathStrict is database.BookFileRowsAtPathStrict over the
 	// store: the complete multi-row lookup, an error when it cannot be had.
 	BookFileRowsAtPathStrict(path string) ([]database.BookFile, error)
-	// RefuseWhileLibraryScanActive errors while a library.scan is queued or
-	// running, or when that cannot be verified (refuseWhileLibraryScanActive).
-	RefuseWhileLibraryScanActive(opName string) error
 }
 
 // icStoreWriter is the writes the core makes: the store's, the cloner's, the
@@ -636,9 +633,6 @@ func itunesCloneCore(ctx context.Context, params icParams, env itunesCloneEnv) (
 
 	lease := t6g5Lease{Lost: func() bool { return false }, Release: func() {}}
 	if writes {
-		if err := env.Reads.RefuseWhileLibraryScanActive("itunes-clone-into-library"); err != nil {
-			return report, err
-		}
 		var sdErr error
 		lease, sdErr = env.Lease(ctx, "itunes-clone-into-library")
 		if sdErr != nil {

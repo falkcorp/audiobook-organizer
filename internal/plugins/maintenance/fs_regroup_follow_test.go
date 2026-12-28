@@ -70,7 +70,7 @@ func TestFsRegroupDuplicates_RetiredShellsCarryStateAndSyncIdentity(t *testing.T
 	plan := fsPlan(t, s)
 	require.Len(t, fsGroupsOf(plan, fsCatDuplicates), 1, plan.summary())
 	g := &fsGuardStore{pebbleAPI: s}
-	res, err := fsApplyPlan(context.Background(), g, nil, fsQueue{}, plan, fsRegroupParams{}, &opIDReporter{id: "op-dup-follow"})
+	res, err := fsApplyPlan(context.Background(), g, nil, plan, fsRegroupParams{}, &opIDReporter{id: "op-dup-follow"})
 	require.NoError(t, err, res.String())
 	require.Equal(t, 3, res.ShellsSoftDeleted, res.String())
 
@@ -123,7 +123,7 @@ func TestFsRegroupFragments_RetiredShellsRedirectToTheSurvivor(t *testing.T) {
 	frag := fsGroupsOf(plan, fsCatFragments)
 	require.Len(t, frag, 1, plan.summary())
 	survivor := frag[0].SurvivorID
-	res, err := fsApplyPlan(context.Background(), g, nil, fsQueue{}, plan, fsRegroupParams{}, &opIDReporter{id: "op-frag-follow"})
+	res, err := fsApplyPlan(context.Background(), g, nil, plan, fsRegroupParams{}, &opIDReporter{id: "op-frag-follow"})
 	require.NoError(t, err, res.String())
 	require.Equal(t, 2, res.ShellsSoftDeleted, res.String())
 	for _, id := range ids {
@@ -150,7 +150,7 @@ func TestFsRegroupApply_ShellIsKeptWhenItsStateCannotFollow(t *testing.T) {
 			_, shells := seedDuplicates(t, s, "/lib/Kevin J. Anderson/Metal Swarm")
 			plan := fsPlan(t, s)
 			rep := &opIDReporter{id: "op-keep"}
-			res, err := t6g4ApplyFSRepairPlan(context.Background(), &fsGuardStore{pebbleAPI: s}, follow, nil, fsQueue{},
+			res, err := t6g4ApplyFSRepairPlan(context.Background(), &fsGuardStore{pebbleAPI: s}, follow, nil,
 				t6g4RunEachHEAD(rep), plan, fsRegroupParams{}, rep)
 			if _, failing := follow.(*fsFailingFollower); failing {
 				require.ErrorContains(t, err, "3 errors")

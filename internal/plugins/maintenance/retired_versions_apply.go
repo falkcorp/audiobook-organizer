@@ -950,32 +950,7 @@ func (f *retiredVersionsFixer) retireOpProvenance(ctx context.Context, w *repair
 			logger.SanitizeLogValue(opID), err)
 		return repairs.ApplyProvenance{}
 	}
-	st := f.p.fixerStores(ctx)
-	if st == nil {
-		return repairs.ApplyProvenance{}
-	}
-	reader, ok := st.OperationQueueStore().(repairs.OpReader)
-	if !ok {
-		return repairs.ApplyProvenance{}
-	}
-	row, err := reader.GetOperationV2(opID)
-	if err != nil {
-		retiredApplyLog.Error("retired-versions: provenance of retire op %s not read, its applied record will be automatic: %v",
-			logger.SanitizeLogValue(opID), err)
-		return repairs.ApplyProvenance{}
-	}
-	if row == nil {
-		return repairs.ApplyProvenance{}
-	}
-	var prov repairs.ApplyProvenance
-	var params repairs.ApplyParams
-	if json.Unmarshal([]byte(row.Params), &params) == nil {
-		prov.PlanOpID = params.PlanOpID
-	}
-	if row.ActorUserID != nil {
-		prov.ActorUserID = *row.ActorUserID
-	}
-	return prov
+	return repairs.ApplyProvenance{}
 }
 
 // finishRetire is steps 4 to 6: the shell's external ids, its merged-into link

@@ -26,11 +26,8 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
 
 	"github.com/falkcorp/audiobook-organizer/internal/reconcile"
+	"github.com/falkcorp/mediacore/tasks"
 )
-
-// 04-P14c merged maintenance.reconcile-scan (the nightly run) into reconcile.scan.
-// Its alias was dropped 2026-10-31 (P14C-SOAK): nothing used it during the soak
-// and prod stored no run under it, so a row under that id is not a scan.
 
 // scanPayload returns a ReconcilePreviewResult JSON with one unmatched record,
 // the shape both the nightly and the manual run store.
@@ -47,13 +44,11 @@ func scanPayload(t *testing.T, bookID string) string {
 }
 
 // latestScanBody drives GET /operations/reconcile/scan/latest against a server
-// whose store lists rows, and returns the decoded JSON body.
-func latestScanBody(t *testing.T, rows []database.OperationV2Row) map[string]any {
+// whose core lists rows, and returns the decoded JSON body.
+func latestScanBody(t *testing.T, rows []tasks.RunRecord) map[string]any {
 	t.Helper()
 	srv := bootMockStoreServer(t)
-	store, ok := srv.store.(*mocks.MockStore)
-	require.True(t, ok, "the boot helper hands the server a MockStore")
-	store.EXPECT().ListOperationsV2Since(mock.Anything, mock.Anything).Return(rows, nil).Maybe()
+	withRuns(srv, rows)
 
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
@@ -69,6 +64,18 @@ func latestScanBody(t *testing.T, rows []database.OperationV2Row) map[string]any
 	return body
 }
 
+// withRuns makes recs the runs srv's core lists.
+func withRuns(srv *Server, recs []tasks.RunRecord) {
+	runs := &memRuns{}
+	runs.add(recs...)
+	srv.taskRows = func() TaskRows { return runs }
+}
+
+// scanRun is a run of kind created at at, with result ("" for none).
+func scanRun(id string, kind tasks.Kind, state tasks.RunState, at time.Time, result string) tasks.RunRecord {
+	return tasks.RunRecord{RunView: tasks.RunView{ID: tasks.RunID(id), Kind: kind, State: state, Created: at}, Result: json.RawMessage(result)}
+}
+
 func opID(t *testing.T, body map[string]any) string {
 	t.Helper()
 	op, ok := body["operation"].(map[string]any)
@@ -81,16 +88,16 @@ func TestLatestReconcileScan_NewestScanWinsAndApplyRowsNeverCount(t *testing.T) 
 	now := time.Now()
 	old := scanPayload(t, "book-old")
 	fresh := scanPayload(t, "book-fresh")
-	rows := []database.OperationV2Row{
-		{ID: "manual-old", DefID: reconcileScanDefIDV2, Status: "completed", QueuedAt: now.Add(-2 * time.Hour), ResultData: &old},
-		{ID: "nightly-new", DefID: reconcileScanDefIDV2, Status: "completed", QueuedAt: now, ResultData: &fresh},
-		{ID: "apply-newer", DefID: reconcileApplyDefIDV2, Status: "completed", QueuedAt: now.Add(time.Hour)},
+	rows := []tasks.RunRecord{
+		scanRun("manual-old", reconcileScanKind, tasks.StateSucceeded, now.Add(-2*time.Hour), old),
+		scanRun("nightly-new", reconcileScanKind, tasks.StateSucceeded, now, fresh),
+		scanRun("apply-newer", "books.reconcile.apply", tasks.StateSucceeded, now.Add(time.Hour), ""),
 	}
 	body := latestScanBody(t, rows)
 	assert.Equal(t, "nightly-new", opID(t, body), "the newest scan wins; apply rows never count")
 
 	// And the reverse: the other run, made newer, wins.
-	rows[0].QueuedAt, rows[1].QueuedAt = now, now.Add(-2*time.Hour)
+	rows[0].Created, rows[1].Created = now, now.Add(-2*time.Hour)
 	assert.Equal(t, "manual-old", opID(t, latestScanBody(t, rows)))
 }
 
@@ -118,9 +125,9 @@ func attemptStatus(body map[string]any) string {
 func TestLatestReconcileScan_NewerCanceledRunDoesNotHideTheLastGoodScan(t *testing.T) {
 	now := time.Now()
 	good := scanPayload(t, "book-good")
-	body := latestScanBody(t, []database.OperationV2Row{
-		{ID: "manual-good", DefID: reconcileScanDefIDV2, Status: "completed", QueuedAt: now.Add(-20 * time.Hour), ResultData: &good},
-		{ID: "nightly-canceled", DefID: reconcileScanDefIDV2, Status: "canceled", QueuedAt: now},
+	body := latestScanBody(t, []tasks.RunRecord{
+		scanRun("manual-good", reconcileScanKind, tasks.StateSucceeded, now.Add(-20*time.Hour), good),
+		scanRun("nightly-canceled", reconcileScanKind, tasks.StateCanceled, now, ""),
 	})
 
 	assert.Equal(t, "manual-good", opID(t, body), "operation is the scan whose preview is returned")
@@ -135,10 +142,12 @@ func TestLatestReconcileScan_NewerCanceledRunDoesNotHideTheLastGoodScan(t *testi
 func TestLatestReconcileScan_NewerFailedAndInterruptedRunsAreReportedToo(t *testing.T) {
 	now := time.Now()
 	good := scanPayload(t, "book-good")
-	for _, status := range []string{"failed", "interrupted_dropped", "interrupted_quiesced"} {
-		body := latestScanBody(t, []database.OperationV2Row{
-			{ID: "good", DefID: reconcileScanDefIDV2, Status: "completed", QueuedAt: now.Add(-time.Hour), ResultData: &good},
-			{ID: "newer", DefID: reconcileScanDefIDV2, Status: status, QueuedAt: now},
+	for state, status := range map[tasks.RunState]string{
+		tasks.StateFailed: "failed", tasks.StateInterruptedDropped: "failed", tasks.StateInterruptedQuiesced: "running",
+	} {
+		body := latestScanBody(t, []tasks.RunRecord{
+			scanRun("good", reconcileScanKind, tasks.StateSucceeded, now.Add(-time.Hour), good),
+			scanRun("newer", reconcileScanKind, state, now, ""),
 		})
 		assert.Equal(t, "good", opID(t, body), status)
 		assert.NotNil(t, body["preview"], status)
@@ -153,9 +162,9 @@ func TestLatestReconcileScan_NewerFailedAndInterruptedRunsAreReportedToo(t *test
 func TestLatestReconcileScan_RunningScanArrivesAsTheAttemptBesideTheGoodPreview(t *testing.T) {
 	now := time.Now()
 	good := scanPayload(t, "book-good")
-	body := latestScanBody(t, []database.OperationV2Row{
-		{ID: "good", DefID: reconcileScanDefIDV2, Status: "completed", QueuedAt: now.Add(-time.Hour), ResultData: &good},
-		{ID: "live", DefID: reconcileScanDefIDV2, Status: "running", QueuedAt: now},
+	body := latestScanBody(t, []tasks.RunRecord{
+		scanRun("good", reconcileScanKind, tasks.StateSucceeded, now.Add(-time.Hour), good),
+		scanRun("live", reconcileScanKind, tasks.StateRunning, now, ""),
 	})
 	assert.Equal(t, "good", opID(t, body))
 	assert.NotNil(t, body["preview"])
@@ -170,9 +179,9 @@ func TestLatestReconcileScan_UnreadableNewestResultFallsBackToAnOlderScan(t *tes
 	now := time.Now()
 	good := scanPayload(t, "book-good")
 	bad := "{not json"
-	body := latestScanBody(t, []database.OperationV2Row{
-		{ID: "older-good", DefID: reconcileScanDefIDV2, Status: "completed", QueuedAt: now.Add(-3 * time.Hour), ResultData: &good},
-		{ID: "newest-corrupt", DefID: reconcileScanDefIDV2, Status: "completed", QueuedAt: now, ResultData: &bad},
+	body := latestScanBody(t, []tasks.RunRecord{
+		scanRun("older-good", reconcileScanKind, tasks.StateSucceeded, now.Add(-3*time.Hour), good),
+		scanRun("newest-corrupt", reconcileScanKind, tasks.StateSucceeded, now, bad),
 	})
 	assert.Equal(t, "older-good", opID(t, body))
 	assert.NotNil(t, body["preview"])
@@ -183,9 +192,9 @@ func TestLatestReconcileScan_UnreadableNewestResultFallsBackToAnOlderScan(t *tes
 func TestLatestReconcileScan_NewestGoodScanHasNoAttempt(t *testing.T) {
 	now := time.Now()
 	older, newest := scanPayload(t, "book-old"), scanPayload(t, "book-new")
-	body := latestScanBody(t, []database.OperationV2Row{
-		{ID: "older", DefID: reconcileScanDefIDV2, Status: "completed", QueuedAt: now.Add(-time.Hour), ResultData: &older},
-		{ID: "newest", DefID: reconcileScanDefIDV2, Status: "completed", QueuedAt: now, ResultData: &newest},
+	body := latestScanBody(t, []tasks.RunRecord{
+		scanRun("older", reconcileScanKind, tasks.StateSucceeded, now.Add(-time.Hour), older),
+		scanRun("newest", reconcileScanKind, tasks.StateSucceeded, now, newest),
 	})
 	assert.Equal(t, "newest", opID(t, body))
 	assert.Nil(t, body["latest_attempt"], "nothing is newer than the scan being shown")
@@ -195,9 +204,9 @@ func TestLatestReconcileScan_NewestGoodScanHasNoAttempt(t *testing.T) {
 // preview, and no separate attempt (the operation field already is that run).
 func TestLatestReconcileScan_NoUsableScanAnswersWithTheNewestRun(t *testing.T) {
 	now := time.Now()
-	body := latestScanBody(t, []database.OperationV2Row{
-		{ID: "old-failed", DefID: reconcileScanDefIDV2, Status: "failed", QueuedAt: now.Add(-time.Hour)},
-		{ID: "live", DefID: reconcileScanDefIDV2, Status: "running", QueuedAt: now},
+	body := latestScanBody(t, []tasks.RunRecord{
+		scanRun("old-failed", reconcileScanKind, tasks.StateFailed, now.Add(-time.Hour), ""),
+		scanRun("live", reconcileScanKind, tasks.StateRunning, now, ""),
 	})
 	assert.Equal(t, "live", opID(t, body))
 	assert.Nil(t, body["preview"])
@@ -315,28 +324,26 @@ func TestLatestReconcileScan_FixerDepPicksTheEndpointsScan(t *testing.T) {
 	nightly := scanPayload(t, "book-nightly")
 	cases := []struct {
 		name              string
-		rows              []database.OperationV2Row
+		rows              []tasks.RunRecord
 		wantOp, wantTry   string
 		wantTryStatus     string
 		wantPreviewBookID string
 	}{
-		{"one completed scan", []database.OperationV2Row{
-			{ID: "nightly-run", DefID: reconcileScanDefIDV2, Status: "completed", QueuedAt: now, ResultData: &nightly},
+		{"one completed scan", []tasks.RunRecord{
+			scanRun("nightly-run", reconcileScanKind, tasks.StateSucceeded, now, nightly),
 		}, "nightly-run", "", "", "book-nightly"},
-		{"newer canceled run beside the good scan", []database.OperationV2Row{
-			{ID: "good", DefID: reconcileScanDefIDV2, Status: "completed", QueuedAt: now.Add(-time.Hour), ResultData: &good},
-			{ID: "canceled", DefID: reconcileScanDefIDV2, Status: "canceled", QueuedAt: now},
+		{"newer canceled run beside the good scan", []tasks.RunRecord{
+			scanRun("good", reconcileScanKind, tasks.StateSucceeded, now.Add(-time.Hour), good),
+			scanRun("canceled", reconcileScanKind, tasks.StateCanceled, now, ""),
 		}, "good", "canceled", "canceled", "book-good"},
-		{"only a running scan", []database.OperationV2Row{
-			{ID: "live", DefID: reconcileScanDefIDV2, Status: "running", QueuedAt: now},
+		{"only a running scan", []tasks.RunRecord{
+			scanRun("live", reconcileScanKind, tasks.StateRunning, now, ""),
 		}, "", "live", "running", ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := bootMockStoreServer(t)
-			store, ok := srv.store.(*mocks.MockStore)
-			require.True(t, ok)
-			store.EXPECT().ListOperationsV2Since(mock.Anything, mock.Anything).Return(tc.rows, nil).Maybe()
+			withRuns(srv, tc.rows)
 
 			got, err := srv.LatestReconcileScan()
 			require.NoError(t, err)

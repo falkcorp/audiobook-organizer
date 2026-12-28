@@ -29,7 +29,6 @@ import (
 type G5ReadHost interface {
 	G5Settings
 	RunMetadataRefreshScan(ctx context.Context, progress operations.ProgressReporter) error
-	OperationQueueStore() OpQueueReader
 	PlanLibraryClone(book *database.Book, files []database.BookFile) ([]string, error)
 	LibraryITunesPath(path string) string
 	BookTagReader() BookTagReader
@@ -249,10 +248,6 @@ func (s *booksT6G5Store) NarratorRefCounts() (database.NarratorRefs, error) {
 
 func (s *booksT6G5Store) PlanLibraryClone(book *database.Book, files []database.BookFile) ([]string, error) {
 	return s.host.PlanLibraryClone(book, files)
-}
-
-func (s *booksT6G5Store) RefuseWhileLibraryScanActive(opName string) error {
-	return refuseWhileLibraryScanActive(s.host.OperationQueueStore(), opName)
 }
 
 func (s *booksT6G5Store) RootDir() string {

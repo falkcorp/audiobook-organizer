@@ -590,7 +590,6 @@ type t6g7StoreMetadata interface {
 	reviewStatusIndexRepairStore
 	unknownAuthorAuditStore
 	versionGroupPrimaryReportStore
-	reportsPruneStore
 	titleBackfillStore
 	titleRepairStore
 	userMergeStore
@@ -614,7 +613,7 @@ type t6g7StoreRepairA interface {
 type t6g7StoreRepairB interface {
 	rfReads
 	seriesDenumberReads
-	reparseFileIntrosNativeReads
+	reparseFileIntrosReads
 	nameIdentNativeReads
 }
 
@@ -657,6 +656,8 @@ type t6g7Deps struct {
 	// writer it wraps belongs to that run's executor, which is why this is a
 	// constructor and not a field of the store (conversion rule 3).
 	NewWriter func(tasks.Writer) t6g7Writer
+	// LiveRunIDs is the ids of the task runs that have not ended.
+	LiveRunIDs func() (map[string]struct{}, error)
 	// RootDir is the library root.
 	RootDir func() string
 	// AgreedChapterTitle is the CONS-17b all-chapters-agree read of a directory's

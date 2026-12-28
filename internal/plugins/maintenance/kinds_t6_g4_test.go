@@ -277,18 +277,8 @@ func (zeroT6G4Store) HasDedupEngine() bool {
 func (zeroT6G4Store) GetOperationChanges(string) ([]*database.OperationChange, error) {
 	return nil, nil
 }
-func (zeroT6G4Store) HasOperationQueue() bool {
-	var r0 bool
-	return r0
-}
-
 func (zeroT6G4Store) AuthorDedupInFlight(context.Context) (string, error) {
 	return "", nil
-}
-
-func (zeroT6G4Store) ListActiveOperationsV2() ([]database.OperationV2Row, error) {
-	var r0 []database.OperationV2Row
-	return r0, nil
 }
 
 func (zeroT6G4Store) ListBookIDs() ([]string, error) {

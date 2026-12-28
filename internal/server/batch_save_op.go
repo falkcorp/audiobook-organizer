@@ -248,9 +248,9 @@ func batchSaveCore(ctx context.Context, p batchSaveOpParams, env batchSaveEnv) (
 	// entire batch on the first bad book. (runOne returns nil on per-book
 	// failure anyway and records it in the counters, so this is belt-and-braces.)
 	//
-	// The label is deliberately COARSE and constant. reporter_db.go writes one
-	// op_logs_v2 row per DISTINCT progress message, so a label carrying the book
-	// id or the running tallies would write one DB row per book.
+	// The label is deliberately COARSE and constant. a run stores a line
+	// per distinct progress message, so a label carrying the book id or the
+	// running tallies would write one per book.
 	runErr := t7ForEach(ctx, env.t7Env, bookIDs, t7ItemsOptions{
 		Concurrency:   writeBackWorkers(),
 		ItemTimeout:   3 * time.Minute,
@@ -303,13 +303,9 @@ func (h headBatchSave) OrganizeAfterWriteBack(bookID, operationID string) (bool,
 // BatchWriteBackAudiobooks starts it and returns the run's id; it no longer
 // pre-creates a v1 op record.
 //
-// Per-book failures are reported with progress.Log, NOT store.AddOperationLog.
-// The two are different keyspaces: AddOperationLog writes "operationlog:<id>:",
-// which only sysinfo.CollectSystemLogs reads, and only for ids it finds via
-// GetRecentOperations — a v1-row scan. With no v1 row minted, logs written
-// there are unreachable by every API, while the v2 readers (GetOperationV2,
-// GetOperationLogs, /system/logs) all read "opv2:log:<id>:" via GetOpLogsV2.
-// dbReporter.Log holds logMu, so this is safe from the worker pool.
+// Per-book failures are reported with progress.Log, NOT store.AddOperationLog:
+// that one writes the v1 "operationlog:<id>:" keys, which nothing reads for a
+// run.
 func (s *Server) batchSaveNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(batchSaveOpID)
 	c := t7Common(kind, sched, tasks.Common{

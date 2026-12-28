@@ -4,6 +4,7 @@
 package maintenance
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"strings"
@@ -106,8 +107,11 @@ func TestRepointFolderAudio_TargetChangedSincePlanIsSkipped(t *testing.T) {
 			stubFFprobe(t, "echo 3600.0")
 			root := t.TempDir()
 			store, target := seedConsolidated(t, root, 250)
-			env := rfEnv{store: store, rootDir: root, queue: &hookQueue{hook: func() { change(t, target) }}}
-			got := rfOnly(t, rfRunEnv(t, env, false))
+			env := rfEnv{store: store, rootDir: root, scan: &applyStartScan{hook: func() { change(t, target) }}}
+			dryRun := false
+			rep, err := repointMissingToFolderAudio(t.Context(), env, rfParams{DryRun: &dryRun}, &summaryReporter{})
+			require.NoError(t, err)
+			got := rfOnly(t, rep)
 			require.Equal(t, rfOutcomeChanged, got.Outcome, got.Error)
 			require.Contains(t, got.Error, "changed since the plan")
 			require.Empty(t, store.updates)
@@ -122,17 +126,19 @@ func TestRepointFolderAudio_TargetChangedSincePlanIsSkipped(t *testing.T) {
 	})
 }
 
-// hookQueue is an OpQueueReader whose call (the apply's first act, after the
-// plan has read every target) runs hook.
-type hookQueue struct {
+// applyStartScan runs hook when the apply takes the stand-down: its first act,
+// after the plan has read every target.
+type applyStartScan struct {
 	hook func()
 	once sync.Once
 }
 
-func (q *hookQueue) ListActiveOperationsV2() ([]database.OperationV2Row, error) {
-	q.once.Do(q.hook)
-	return nil, nil
+func (s *applyStartScan) AcquireScanStandDown(context.Context, string, string) (func(), error) {
+	s.once.Do(s.hook)
+	return func() {}, nil
 }
+func (*applyStartScan) RenewScanStandDown(string) bool { return true }
+func (*applyStartScan) ScanStandDownValid(string) bool { return true }
 
 // N5: the plan-time probe runs in a dry run too, and its failure line is Debug
 // there, Warn in a real run (where it is the only record of the failure, the
@@ -144,7 +150,7 @@ func TestRepointFolderAudio_PlanProbeFailureLogLevel(t *testing.T) {
 		root := t.TempDir()
 		store, _ := seedConsolidated(t, root, 250)
 		rec := &probeLogRec{}
-		env := rfEnv{store: store, rootDir: root, queue: fsQueue{}, probeLog: rec}
+		env := rfEnv{store: store, rootDir: root, probeLog: rec}
 		rfRunEnv(t, env, dry)
 		return rec
 	}

@@ -111,18 +111,10 @@ type planOps struct {
 	plans map[string]*repairs.PlanResult
 }
 
-func (q *planOps) ListActiveOperationsV2() ([]database.OperationV2Row, error) { return nil, nil }
-func (q *planOps) GetOperationV2(id string) (*database.OperationV2Row, error) {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	return q.rows[id], nil
-}
-
 // scanDeps is fakeDeps with a scripted scan controller and a plan store.
 type scanDeps struct {
 	fakeDeps
 	scan *scriptedScan
-	ops  *planOps
 }
 
 func (d scanDeps) AcquireScanStandDown(ctx context.Context, h, r string) (func(), error) {
@@ -130,12 +122,6 @@ func (d scanDeps) AcquireScanStandDown(ctx context.Context, h, r string) (func()
 }
 func (d scanDeps) RenewScanStandDown(h string) bool { return d.scan.RenewScanStandDown(h) }
 func (d scanDeps) ScanStandDownValid(h string) bool { return d.scan.ScanStandDownValid(h) }
-func (d scanDeps) OperationQueueStore() OpQueueReader {
-	if d.ops != nil {
-		return d.ops
-	}
-	return d.fakeDeps.OperationQueueStore()
-}
 
 type repairsOpReporter struct {
 	fakeReporter
@@ -278,7 +264,7 @@ func newRepairsFixture(t *testing.T, scan *scriptedScan) (*vgRepairFixture, *Plu
 	f.seed(t)
 	withRoot(t, f.root)
 	ops := &planOps{MemOpRows: dbtest.NewMemOpRows(), rows: map[string]*database.OperationV2Row{}}
-	p := f.plugin(scanDeps{store: f.s, scan: scan, ops: ops})
+	p := f.plugin(scanDeps{store: f.s, scan: scan})
 	fx := p.Repairs()
 	vf, _ := fx.Get(vgPrimaryFixerID)
 	vf.(*vgPrimaryFixer).probe = f.probe

@@ -59,11 +59,12 @@ type cbFixture struct {
 	// the column (splits included); book() deletes whatever else it minted so
 	// a fixture starts with only the people the test named.
 	narrators map[int]bool
+	ledger    *cbMemLedger
 }
 
 func newCBFixture(t *testing.T) *cbFixture {
 	t.Helper()
-	return &cbFixture{t: t, s: newRepairPebble(t), narrators: map[int]bool{}}
+	return &cbFixture{t: t, s: newRepairPebble(t), narrators: map[int]bool{}, ledger: &cbMemLedger{ops: map[string]cbSourceOp{}}}
 }
 
 func (f *cbFixture) author(name string) int {

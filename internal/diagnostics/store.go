@@ -4,8 +4,6 @@
 package diagnostics
 
 import (
-	"time"
-
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 )
 
@@ -42,6 +40,5 @@ type Store interface {
 	seriesAggregateReader
 
 	GetAllBooksCore(limit, offset int) ([]database.BookCore, error)
-	ListOperationsV2Since(since time.Time, limit int) ([]database.OperationV2Row, error)
 	GetSystemActivityLogs(source string, limit int) ([]database.SystemActivityLog, error)
 }

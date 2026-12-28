@@ -88,9 +88,6 @@ type t6g3CreditsWriter interface {
 // t6g3OpRowWriter is the operation-row writes: the class id lists beside a
 // result, and the judged markers on other operations.
 type t6g3OpRowWriter interface {
-	ReplaceOpRowsPrefix(opID, rowPrefix string, n int, at func(i int) (database.OpRow, error)) error
-	SaveClassLists(opID string, lists map[string][]string) (*database.ClassListSummary, error)
-	ClearClassLists(opID string) error
 }
 
 // t6g3Writer holds exactly the write methods this group's cores call. Methods
@@ -140,7 +137,6 @@ type t6g3CoverReader interface {
 	GetAllBooksCore(limit int, offset int) ([]database.BookCore, error)
 	GetBookFiles(bookID string) ([]database.BookFile, error)
 	database.MetadataFieldStateReader
-	OpQueueReader
 }
 
 // t6g3Capability names a read a store may lack: the core asks Can before it
@@ -151,11 +147,6 @@ const (
 	// t6g3CapNameIndex is GetNarratorByName (a store without it is answered by
 	// the run's frozen index).
 	t6g3CapNameIndex t6g3Capability = iota + 1
-	// t6g3CapOpsLister is ListOperationsV2Since.
-	t6g3CapOpsLister
-	// t6g3CapOpRows is GetOpRows and ScanOpRowIndex (and ReplaceOpRowsPrefix on
-	// the writer): the judged markers.
-	t6g3CapOpRows
 )
 
 // t6g3CreditsReader is the credits backfill's reads beyond the census's.
@@ -166,15 +157,11 @@ type t6g3CreditsReader interface {
 }
 
 // t6g3OptionalReader is the reads a store may lack (database.NarratorRefStore's
-// three methods are the narrator link reads, database.OpRowStore's reads are the
-// marker reads). Each answers errT6g3NoCapability when the store lacks it; Can
+// three methods are the narrator link reads). Each answers errT6g3NoCapability when the store lacks it; Can
 // says so without a call.
 type t6g3OptionalReader interface {
 	Can(c t6g3Capability) bool
 	GetNarratorByName(name string) (*database.Narrator, error)
-	ListOperationsV2Since(since time.Time, limit int) ([]database.OperationV2Row, error)
-	GetOpRows(opID string, rowIDs []string) ([][]byte, error)
-	ScanOpRowIndex(opID string, fn func(rowID string, index []byte) error) error
 	database.NarratorRefStore
 }
 

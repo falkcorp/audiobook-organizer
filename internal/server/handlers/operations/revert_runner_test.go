@@ -16,6 +16,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/opaccess"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/operations"
 	operationsmocks "github.com/falkcorp/audiobook-organizer/internal/server/handlers/operations/mocks"
@@ -26,6 +27,10 @@ import (
 // These pin how the run's end maps onto the route's answers: the same ones the
 // in-process revert gives, plus 409 while a writer of the same tables runs and
 // 202 when the run outlasts the wait. The in-process revert is never called.
+
+type noFixers struct{}
+
+func (noFixers) Get(string) (repairs.Fixer, bool) { return nil, false }
 
 type fakeRevertRunner struct {
 	run   operations.RevertRun
@@ -42,16 +47,15 @@ func runnerRevertHandler(t *testing.T, runner operations.RevertRunner) *operatio
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	store := operationsmocks.NewMockOperationsStore(t)
-	store.EXPECT().GetOperationV2("op-1").Return(nil, nil)
 	store.EXPECT().GetOperationChanges("op-1").Return([]*database.OperationChange{{ID: "c1", OperationID: "op-1", ChangeType: "metadata_update"}}, nil)
-	return operations.New(store, nil, nil,
+	return operations.New(store, nil,
 		func(changes []*database.OperationChange) (*undo.UndoConflictReport, error) { return nil, nil },
 		func(string, audiobooks.RevertActor) (*audiobooks.RevertResult, error) {
 			t.Fatal("the in-process revert ran beside the runner")
 			return nil, nil
 		},
 	).WithRevertRunner(runner).
-		WithRepairsOpAccess(opaccess.NewRepairs(noFixers{}, opRowsByID{}, func(*gin.Context, auth.Permission) bool { return true }))
+		WithRepairsOpAccess(opaccess.NewRepairs(noFixers{}, func(*gin.Context, auth.Permission) bool { return true }))
 }
 
 // An operation with no journal rows has nothing to write back: it is answered
@@ -61,7 +65,7 @@ func TestRevertAsRun_NoChangesIsAnsweredWithoutARun(t *testing.T) {
 	store := operationsmocks.NewMockOperationsStore(t)
 	allowRevertReads(store)
 	runner := &fakeRevertRunner{}
-	h := operations.New(store, nil, nil,
+	h := operations.New(store, nil,
 		func([]*database.OperationChange) (*undo.UndoConflictReport, error) { return nil, nil },
 		func(id string, _ audiobooks.RevertActor) (*audiobooks.RevertResult, error) {
 			return &audiobooks.RevertResult{OperationID: id}, nil

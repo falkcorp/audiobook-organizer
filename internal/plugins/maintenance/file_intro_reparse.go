@@ -430,7 +430,6 @@ func (l *reparseFileIntrosResult) countIdentity(r reparseRow, fileID string) {
 type reparseFileIntrosEnv struct {
 	reads    reparseFileIntrosReads
 	writer   database.BookFileIntroReparser // nil when the store cannot write
-	queue    OpQueueReader
 	reporter taskkit.Reporter
 	// items is the pool a pass runs its chunks on: the native run's tasks.RunItems
 	// (reparseNativeItems). Nil is HEAD's taskkit.RunItems over reporter
@@ -473,14 +472,6 @@ const reparseFileIntrosHelp = "Classifies the stored per-file intro transcripts 
 // pattern (title_backfill.go).
 const reparseFileIntrosKind = tasks.Kind("books." + reparseFileIntrosID)
 
-// reparseFileIntrosNativeReads is what the native shell reads: the op's own reads
-// and the legacy operation queue the live run's start gate and per-chunk wait
-// consult (HEAD reads the same queue through the plugin's deps).
-type reparseFileIntrosNativeReads interface {
-	reparseFileIntrosReads
-	OpQueueReader
-}
-
 // reparseFileIntrosWriter is the op's one write, through the run's gated writer
 // natively: the intro parse of one book_file row (ReparseBookFileIntro).
 type reparseFileIntrosWriter interface {
@@ -495,10 +486,8 @@ type reparseFileIntrosWriter interface {
 // pool drops it, as group 7's other counter labels are (t6g7ItemsOptions.Label).
 //
 // NotWhile holds a start at dispatch while a native scan, import, folder
-// auto-scan or bulk metadata apply runs (fileIntroNativeNotWhile, the native
-// kinds of HEAD's fileIntroBusyOps), and the core's own start gate and per-chunk
-// wait still read the legacy queue, as the native transcribe-file-intros
-// children do.
+// auto-scan or bulk metadata apply runs (fileIntroNativeNotWhile), and the
+// book_files write it declares keeps one that queues later from running beside it.
 func (p *Plugin) reparseFileIntrosNative(deps t6g7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	c := t6g7Common(reparseFileIntrosKind, sched)
 	c.Title = "Re-parse stored file intro transcripts"
@@ -526,7 +515,7 @@ func (p *Plugin) reparseFileIntrosNative(deps t6g7Deps, sched func(tasks.Kind) *
 			}
 			live := rc.Mode() == tasks.ModeLive
 			ne := t6g7NativeEnv(rc)
-			env := reparseFileIntrosEnv{reads: deps.Store, queue: deps.Store, reporter: ne.Reporter, items: reparseNativeItems(rc)}
+			env := reparseFileIntrosEnv{reads: deps.Store, reporter: ne.Reporter, items: reparseNativeItems(rc)}
 			if live {
 				w, err := t6g7NewWriter(reparseFileIntrosKind, deps, rc)
 				if err != nil {
@@ -648,13 +637,6 @@ func runReparseFileIntros(ctx context.Context, env reparseFileIntrosEnv, dryRun 
 		if env.writer == nil {
 			return reparseFileIntrosResult{DryRun: dryRun}, fmt.Errorf("%s: the store does not support per-file intro re-parse writes", reparseFileIntrosID)
 		}
-		// A live run does not write alongside a scan, import, folder auto-scan or
-		// bulk metadata apply (fileIntroBusyOps): no start while one is active, and a
-		// wait before every chunk. See the note on the op's definition for what is
-		// and is not known about each of those writers.
-		if err := reparseRefuseIfBusy(env.queue); err != nil {
-			return reparseFileIntrosResult{DryRun: dryRun}, err
-		}
 	}
 
 	tally := newReparseTally(dryRun)
@@ -774,17 +756,6 @@ func runReparsePass(ctx context.Context, env reparseFileIntrosEnv, refs []repars
 	return items(ctx, par, chunks, opts, func(ctx context.Context, refs []reparseRef) error {
 		local := newReparseResult(dryRun)
 		defer func() { tally.add(&local) }()
-		if live {
-			// Immediately before this chunk's writes, not only at start: a run over
-			// many chunks outlives a scan that begins mid-run. The production
-			// reporter serialises its own updates (RunItems itself calls it from
-			// these goroutines), so no extra lock is taken around this call.
-			if err := waitWhileScanBusy(ctx, reparseFileIntrosID, env.queue, func(def string) {
-				_ = reporter.UpdateProgress(int(chunksDone.Load()), max(len(chunks), 1), mark+"Re-parse paused — "+def+" is running; resumes when it finishes")
-			}); err != nil {
-				return err
-			}
-		}
 		for _, ref := range refs {
 			if err := ctx.Err(); err != nil {
 				return err
@@ -808,8 +779,8 @@ func runReparsePass(ctx context.Context, env reparseFileIntrosEnv, refs []repars
 // index pool (t6g7ItemsFunc): the fixer-stores call-graph pass
 // (fixer_stores_guard_test.go) merges every function value that flows through a
 // shared pool or a shared env field, so a chunk body handed to t6g7HeadItems or
-// t6g7Env.Items made every group 7 fixer appear to reach the operation queue
-// through waitWhileScanBusy.
+// t6g7Env.Items made every group 7 fixer appear to reach what one op's
+// chunk body reaches.
 type reparsePool func(ctx context.Context, par tasks.Parallelism, chunks [][]reparseRef, o t6g7ItemsOptions, fn func(ctx context.Context, refs []reparseRef) error) error
 
 // reparseHeadItems is HEAD's pool: taskkit.RunItems over the chunks, as HEAD
@@ -967,22 +938,4 @@ func reparseDeref(p *string) string {
 		return ""
 	}
 	return *p
-}
-
-// reparseRefuseIfBusy is the START gate of a live run: it refuses to begin while
-// a scan, import, folder auto-scan or bulk apply is queued or running, and refuses
-// when the queue cannot be read. A point-in-time check; the wait before every chunk
-// covers one that starts later.
-func reparseRefuseIfBusy(queue OpQueueReader) error {
-	if queue == nil {
-		return fmt.Errorf("%s: cannot verify no library scan is active; refusing to run", reparseFileIntrosID)
-	}
-	active, err := queue.ListActiveOperationsV2()
-	if err != nil {
-		return fmt.Errorf("%s: cannot list active operations; refusing to run: %w", reparseFileIntrosID, err)
-	}
-	if def := fileIntroBusyDef(active); def != "" {
-		return fmt.Errorf("%s: %s is queued or running; refusing to start: this op does not write alongside an op that rewrites book_file rows in bulk, whose writers have not been checked against the intro-parse field. Run it when that op has finished", reparseFileIntrosID, def)
-	}
-	return nil
 }

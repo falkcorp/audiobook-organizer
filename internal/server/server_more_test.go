@@ -56,36 +56,6 @@ func copyFixtureToDir(t *testing.T, name, dir string) string {
 	return dstPath
 }
 
-func waitForOperationStatus(t *testing.T, id string, timeout time.Duration) *database.Operation {
-	t.Helper()
-	if id == "" {
-		t.Fatal("waitForOperationStatus: empty op id (handler likely returned the v2 envelope this helper used to ignore)")
-	}
-
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		// v2 path first — ops enqueued via opRegistry.EnqueueOp land in
-		// operation_v2 (and never in the legacy ops table). Fall back
-		// to the legacy ops table for endpoints that still use v1 storage.
-		if row, err := database.GetGlobalStore().GetOperationV2(id); err == nil && row != nil {
-			switch row.Status {
-			case "completed", "failed", "canceled":
-				return &database.Operation{ID: row.ID, Status: row.Status}
-			}
-		}
-		if op, err := database.GetGlobalStore().GetOperationByID(id); err == nil && op != nil {
-			switch op.Status {
-			case "completed", "failed", "canceled":
-				return op
-			}
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-
-	t.Fatalf("timeout waiting for operation %s", id)
-	return nil
-}
-
 func TestUpdateConfigEndpoint(t *testing.T) {
 	server, cleanup := setupTestServer(t)
 	defer cleanup()
@@ -296,12 +266,6 @@ func TestImportFileEndpoint(t *testing.T) {
 	w := httptest.NewRecorder()
 	server.router.ServeHTTP(w, req)
 	require.Equal(t, http.StatusCreated, w.Code)
-
-	var resp map[string]any
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	if opID, ok := resp["operation_id"].(string); ok && opID != "" {
-		waitForOperationStatus(t, opID, 5*time.Second)
-	}
 }
 
 func TestAddImportPathAutoScan(t *testing.T) {
@@ -328,14 +292,6 @@ func TestAddImportPathAutoScan(t *testing.T) {
 	w := httptest.NewRecorder()
 	server.router.ServeHTTP(w, req)
 	require.Equal(t, http.StatusCreated, w.Code)
-
-	var resp struct {
-		Data map[string]any `json:"data"`
-	}
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	if opID, ok := resp.Data["scan_operation_id"].(string); ok && opID != "" {
-		waitForOperationStatus(t, opID, 10*time.Second)
-	}
 
 	disabledPayload := map[string]any{
 		"path":    filepath.Join(importDir, "secondary"),

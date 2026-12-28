@@ -52,8 +52,8 @@ func (p *Plugin) runReportsPrune(ctx context.Context, raw json.RawMessage, repor
 		return err
 	}
 	env := reportsPruneEnv{t6g7Env: t6g7HeadEnv(reporter, !dryRun), RootDir: p.deps.RootDir}
-	if queue := p.deps.OperationQueueStore(); queue != nil {
-		env.Store = queue
+	if d, ok := p.deps.(reportsPruneDeps); ok && d.q != nil {
+		env.LiveRunIDs = d.q.liveRunIDs
 	}
 	_, err = reportsPruneCore(ctx, params.KeepPerKind, params.MaxAgeDays, dryRun, env)
 	return err

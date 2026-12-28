@@ -26,26 +26,26 @@ func TestReader_ServedResult(t *testing.T) {
 	settings := []auth.Permission{auth.PermLibraryView, auth.PermSettingsManage}
 
 	c, _ := ctxHolding()
-	got := NewRepairs(fixers{}, noOps, holdsOnly(view...)).For(c).ServedResult(row("diagnostics.export", new(export)))
+	got := NewRepairs(fixers{}, holdsOnly(view...)).For(c).ServedResult(row("diagnostics.export", new(export)))
 	require.NotNil(t, got)
 	require.NotContains(t, *got, "zip_path")
 	require.NotContains(t, *got, "hush.zip")
 	require.Contains(t, *got, `"narrowed_to":["library.view"]`, "the recorded scope stays")
 
 	c, _ = ctxHolding()
-	got = NewRepairs(fixers{}, noOps, holdsOnly(settings...)).For(c).ServedResult(row("diagnostics.export", new(export)))
+	got = NewRepairs(fixers{}, holdsOnly(settings...)).For(c).ServedResult(row("diagnostics.export", new(export)))
 	require.Equal(t, export, *got, "settings.manage reads it whole, as it may download it")
 
 	c, _ = ctxHolding()
 	scan := new(`{"zip_path":"kept","scanned":3}`)
-	require.Equal(t, scan, NewRepairs(fixers{}, noOps, holdsOnly(view...)).For(c).ServedResult(row("library.scan", scan)),
+	require.Equal(t, scan, NewRepairs(fixers{}, holdsOnly(view...)).For(c).ServedResult(row("library.scan", scan)),
 		"another operation's result is not touched")
 
 	c, _ = ctxHolding()
-	require.Nil(t, NewRepairs(fixers{}, noOps, holdsOnly(view...)).For(c).ServedResult(row("diagnostics.export", new("{not json"))), "unparseable: withheld")
-	require.Nil(t, NewRepairs(fixers{}, noOps, holdsOnly(view...)).For(c).ServedResult(row("diagnostics.export", nil)))
-	require.Nil(t, NewRepairs(fixers{}, noOps, holdsOnly(view...)).For(c).ServedResult(nil))
-	unwired := NewRepairs(fixers{}, noOps, nil).For(c).ServedResult(row("diagnostics.export", new(export)))
+	require.Nil(t, NewRepairs(fixers{}, holdsOnly(view...)).For(c).ServedResult(row("diagnostics.export", new("{not json"))), "unparseable: withheld")
+	require.Nil(t, NewRepairs(fixers{}, holdsOnly(view...)).For(c).ServedResult(row("diagnostics.export", nil)))
+	require.Nil(t, NewRepairs(fixers{}, holdsOnly(view...)).For(c).ServedResult(nil))
+	unwired := NewRepairs(fixers{}, nil).For(c).ServedResult(row("diagnostics.export", new(export)))
 	require.NotNil(t, unwired)
 	require.NotContains(t, *unwired, "zip_path", "an unwired check holds nothing")
 }
@@ -69,11 +69,11 @@ func TestReader_ServedResult_RepairsApplyWithholdsUserData(t *testing.T) {
 	users := []auth.Permission{auth.PermLibraryView, auth.PermUsersManage}
 
 	c, _ := ctxHolding()
-	got := NewRepairs(fixers{}, noOps, holdsOnly(users...)).For(c).ServedResult(row)
+	got := NewRepairs(fixers{}, holdsOnly(users...)).For(c).ServedResult(row)
 	require.Equal(t, applyResultNamingUsers, *got, "users.manage reads it whole")
 
 	c, _ = ctxHolding()
-	got = NewRepairs(fixers{}, noOps, holdsOnly(view...)).For(c).ServedResult(row)
+	got = NewRepairs(fixers{}, holdsOnly(view...)).For(c).ServedResult(row)
 	require.NotNil(t, got)
 	require.NotContains(t, *got, "01INVENTEDOWNER0000000000A", "no user id survives anywhere in the result")
 	require.NotContains(t, *got, "owner_user_id")
@@ -103,7 +103,7 @@ func TestReader_ServedResult_RepairsApplyWithholdsUserData(t *testing.T) {
 	require.Equal(t, applyResultNamingUsers, *row.ResultData, "the stored row is not modified")
 
 	c, _ = ctxHolding()
-	unwired := NewRepairs(fixers{}, noOps, nil).For(c).ServedResult(row)
+	unwired := NewRepairs(fixers{}, nil).For(c).ServedResult(row)
 	require.NotNil(t, unwired)
 	require.NotContains(t, *unwired, "01INVENTEDOWNER0000000000A", "an unwired check holds nothing")
 
@@ -115,7 +115,7 @@ func TestReader_ServedResult_RepairsApplyWithholdsUserData(t *testing.T) {
 		"aborted not":   `{"aborted":["x"]}`,
 	} {
 		c, _ = ctxHolding()
-		require.Nil(t, NewRepairs(fixers{}, noOps, holdsOnly(view...)).For(c).ServedResult(
+		require.Nil(t, NewRepairs(fixers{}, holdsOnly(view...)).For(c).ServedResult(
 			&database.OperationV2Row{ID: "op", DefID: repairs.ApplyOpID, ResultData: new(bad)}), name+": withheld whole")
 	}
 }
@@ -125,14 +125,14 @@ func TestReader_ServedResult_RepairsApplyWithholdsUserData(t *testing.T) {
 func TestReader_WithoutResult_ServesTheRedactedResult(t *testing.T) {
 	row := database.OperationV2Row{ID: "op", DefID: repairs.ApplyOpID, ResultData: new(applyResultNamingUsers)}
 	c, _ := ctxHolding()
-	got := NewRepairs(fixers{}, noOps, holdsOnly(auth.PermLibraryView)).For(c).WithoutResult(row)
+	got := NewRepairs(fixers{}, holdsOnly(auth.PermLibraryView)).For(c).WithoutResult(row)
 	require.NotNil(t, got.ResultData)
 	require.NotContains(t, *got.ResultData, "01INVENTEDOWNER0000000000A")
 	require.Equal(t, applyResultNamingUsers, *row.ResultData, "the caller's row is not modified")
 
 	exp := database.OperationV2Row{ID: "op2", DefID: "diagnostics.export", ResultData: new(`{"zip_path":"/lib/Gotham/exports/hush.zip"}`)}
 	c, _ = ctxHolding()
-	got = NewRepairs(fixers{}, noOps, holdsOnly(auth.PermLibraryView)).For(c).WithoutResult(exp)
+	got = NewRepairs(fixers{}, holdsOnly(auth.PermLibraryView)).For(c).WithoutResult(exp)
 	require.NotNil(t, got.ResultData)
 	require.NotContains(t, *got.ResultData, "zip_path", "an export's archive path is removed in the bulk path too")
 }

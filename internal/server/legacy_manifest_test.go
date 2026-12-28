@@ -156,7 +156,7 @@ func TestLegacyManifest_MatchesGinRoutes(t *testing.T) {
 				assert.Equal(t, limited[key], lr.RateClass == httpapi.RateDefault,
 					"%s: RateDefault iff the /api rate limiter is in the chain", key)
 			}
-			assert.Equal(t, 386, atoms, "permission-guarded routes after deleting HEAD's 32 job routes and retiring the eleven iTunes endpoints, plus POST /api/v1/audiobooks/:id/chapters/copy-from, GET /api/v1/maintenance/fix-groups, GET/PUT /api/v1/content-permissions and GET /api/v1/narrators/duplicates + POST /api/v1/narrators/merge and GET /api/v1/review/summary, GET /api/v1/publishers/duplicates + POST /api/v1/publishers/merge, and POST /api/v1/audiobooks/progress-check, and POST /api/v1/feedback + GET /api/v1/feedback/status, less POST /api/v1/auth/temp-tokens")
+			assert.Equal(t, 385, atoms, "permission-guarded routes after deleting HEAD's 32 job routes and retiring the eleven iTunes endpoints, plus POST /api/v1/audiobooks/:id/chapters/copy-from, GET /api/v1/maintenance/fix-groups, GET/PUT /api/v1/content-permissions and GET /api/v1/narrators/duplicates + POST /api/v1/narrators/merge and GET /api/v1/review/summary, GET /api/v1/publishers/duplicates + POST /api/v1/publishers/merge, and POST /api/v1/audiobooks/progress-check, and POST /api/v1/feedback + GET /api/v1/feedback/status, less POST /api/v1/auth/temp-tokens and POST /api/v1/operations/clear-stale")
 		})
 	}
 }
@@ -410,9 +410,10 @@ func TestLegacyManifest_RegistersAsMuxPatterns(t *testing.T) {
 			// 478 and 557 until the publisher duplicates and merge routes;
 			// 480 and 559 until the feedback form's two routes;
 			// 482 and 561 until HEAD's 32 job routes were deleted.
-			want := 450
+			// 450 and 529 until POST /operations/clear-stale was removed.
+			want := 449
 			if abs {
-				want = 529
+				want = 528
 			}
 			assert.Equal(t, want, n, "gin routes besides GET / (gin has had no GET / since the F9-03 shell flip)")
 			assert.Len(t, served, n)

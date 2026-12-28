@@ -64,16 +64,6 @@ func (s *Server) OpsStore() maintenanceplugin.OpsStore { return s.store }
 // keyspace that OpsStore does not cover.
 func (s *Server) MetadataCacheStore() database.MetadataCacheStore { return s.store }
 
-// OperationQueueStore implements maintenance.StoreProvider. It serves the
-// dedupe-book-file-rows scan guard, which must refuse an apply while a
-// library.scan is queued or running.
-//
-// Returned directly rather than through database.AsCapability because
-// ListActiveOperationsV2 IS part of database.Store (operationsStore ->
-// OpsV2Store), so a Store-embedding decorator forwards it like every other
-// Store method.
-func (s *Server) OperationQueueStore() maintenanceplugin.OpQueueReader { return s.store }
-
 // VersionPrimaryStore implements maintenance.StoreProvider. It serves
 // version-group-primary-repair: GetChaptersForBook and RecordMetadataChange
 // are both part of database.Store, so a Store-embedding decorator forwards

@@ -65,9 +65,8 @@ func TestSoftDeletedCount_ResolvesThroughDecorator(t *testing.T) {
 
 // TestSlowPathCapabilities_ResolveThroughDecorator: the other
 // capability lookups the 2026-10-06 latency fixes rely on, asserted against a
-// decorated store handed to their callers (s.store / storeForWiring). A miss would silently restore the slow path: status decoding
-// every operation row on each poll, and metadata/cached doing a full Pebble
-// book read per cached row.
+// decorated store handed to their callers (s.store / storeForWiring). A miss would silently restore the slow
+// path, such as metadata/cached doing a full Pebble book read per cached row.
 func TestSlowPathCapabilities_ResolveThroughDecorator(t *testing.T) {
 	store, err := database.NewPebbleStoreInMemory(filepath.Join(t.TempDir(), "db"))
 	if err != nil {
@@ -76,9 +75,6 @@ func TestSlowPathCapabilities_ResolveThroughDecorator(t *testing.T) {
 	t.Cleanup(func() { store.Close() })
 	srv := &Server{store: &embeddingDecorator{Store: store}}
 
-	if _, ok := database.AsCapability[interface{ OpsV2TimelineIndexTrusted() bool }](srv.storeForWiring()); !ok {
-		t.Fatal("OpsV2TimelineIndexTrusted does not resolve through a decorator; ListRecentOperationsV2 would read all history on every status call")
-	}
 	if _, ok := database.AsCapability[database.BookListingFieldsReader](srv.storeForWiring()); !ok {
 		t.Fatal("BookListingFieldsReader does not resolve through a decorator; metadata/cached would read every cached book from Pebble")
 	}

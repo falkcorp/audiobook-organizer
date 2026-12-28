@@ -134,7 +134,7 @@ func TestHealthCheck_PartialError(t *testing.T) {
 
 func TestGetSystemStatus_OK(t *testing.T) {
 	h, d := newTestHandler(t)
-	d.sysSvc.EXPECT().CollectSystemStatus(mock.Anything).Return(&sysinfo.SystemStatus{}, nil)
+	d.sysSvc.EXPECT().CollectSystemStatus().Return(&sysinfo.SystemStatus{}, nil)
 
 	w := run(http.MethodGet, "/system/status", "/system/status", nil, func(r *gin.Engine) {
 		r.GET("/system/status", h.GetSystemStatus)
@@ -144,7 +144,7 @@ func TestGetSystemStatus_OK(t *testing.T) {
 
 func TestGetSystemStatus_Error(t *testing.T) {
 	h, d := newTestHandler(t)
-	d.sysSvc.EXPECT().CollectSystemStatus(mock.Anything).Return(nil, errors.New("boom"))
+	d.sysSvc.EXPECT().CollectSystemStatus().Return(nil, errors.New("boom"))
 
 	w := run(http.MethodGet, "/system/status", "/system/status", nil, func(r *gin.Engine) {
 		r.GET("/system/status", h.GetSystemStatus)
@@ -247,7 +247,6 @@ func TestGetSystemActivityLog_OK(t *testing.T) {
 func TestGetDashboard_OK(t *testing.T) {
 	h, d := newTestHandler(t)
 	d.store.EXPECT().GetDashboardStats().Return(&database.DashboardStats{TotalBooks: 3}, nil)
-	d.store.EXPECT().ListOperationsV2Since(mock.Anything, system.RecentOperationsWindow).Return(nil, nil)
 
 	w := run(http.MethodGet, "/dashboard", "/dashboard", nil, func(r *gin.Engine) {
 		r.GET("/dashboard", h.GetDashboard)

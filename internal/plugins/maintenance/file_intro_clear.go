@@ -7,7 +7,6 @@ import (
 	"context"
 	"fmt"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -76,7 +75,7 @@ type fileIntroClearResult struct {
 // its cause was rolled back.
 //
 // HEAD's shell and the native kind both run it, so the rollback exists once.
-func (p *Plugin) t6g4ClearFileIntros(ctx context.Context, io fileIntroClearIO, queue OpQueueReader, reporter taskkit.Reporter, runID string, dryRun bool) (fileIntroClearResult, error) {
+func (p *Plugin) t6g4ClearFileIntros(ctx context.Context, io fileIntroClearIO, reporter taskkit.Reporter, runID string, dryRun bool) (fileIntroClearResult, error) {
 	mark := introModeMarker(dryRun)
 	log := reporter.Logger()
 	store := io.reads
@@ -84,15 +83,6 @@ func (p *Plugin) t6g4ClearFileIntros(ctx context.Context, io fileIntroClearIO, q
 	if !dryRun {
 		if !io.writable {
 			return fileIntroClearResult{}, fmt.Errorf("%s: the store does not support per-file intro writes", fileIntroOpID)
-		}
-		// A scan's unlocked read-modify-write can bring a cleared group back
-		// with its stale run id, so a live clear obeys the same gate as a run.
-		// A batch child (io.scope set) starts mid-sweep: the parent refused a busy
-		// library once, at the start, and each chunk below waits for a scan.
-		if io.scope == nil {
-			if err := fileIntroRefuseIfBusy(queue); err != nil {
-				return fileIntroClearResult{}, err
-			}
 		}
 	}
 
@@ -112,7 +102,6 @@ func (p *Plugin) t6g4ClearFileIntros(ctx context.Context, io fileIntroClearIO, q
 
 	var files, bookReverts, errs atomic.Int64
 	var chunksDone atomic.Int64
-	var progressMu sync.Mutex // the reporter is not required to be goroutine-safe
 	const chunk = 64
 	chunks := make([][]ref, 0, (len(refs)+chunk-1)/chunk)
 	for i := 0; i < len(refs); i += chunk {
@@ -130,17 +119,6 @@ func (p *Plugin) t6g4ClearFileIntros(ctx context.Context, io fileIntroClearIO, q
 		},
 	}, func(ctx context.Context, ci int) error {
 		rs := chunks[ci]
-		if !dryRun {
-			// Immediately before this chunk's writes, not only at start: a
-			// clear over many chunks outlives a scan that begins mid-run.
-			if err := fileIntroWaitWhileBusy(ctx, queue, func(def string) {
-				progressMu.Lock()
-				defer progressMu.Unlock()
-				_ = reporter.UpdateProgress(int(chunksDone.Load()), max(len(chunks), 1), mark+"Clearing paused — "+def+" is running; resumes when it finishes")
-			}); err != nil {
-				return err
-			}
-		}
 		for _, r := range rs {
 			if ctx.Err() != nil {
 				return ctx.Err()

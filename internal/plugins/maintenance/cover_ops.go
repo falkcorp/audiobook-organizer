@@ -116,26 +116,6 @@ func (k t6g3CoverKV) SetRaw(key string, value []byte) error {
 	return k.w.SetRaw(key, value)
 }
 
-// t6g3RefuseWhileScan is refuseWhileLibraryScanActive over a store that may
-// have no queue (errT6g3NoCapability: HEAD's nil queue, "cannot verify").
-func t6g3RefuseWhileScan(r OpQueueReader, opID string) error {
-	active, err := r.ListActiveOperationsV2()
-	if errors.Is(err, errT6g3NoCapability) {
-		return refuseWhileLibraryScanActive(nil, opID)
-	}
-	return refuseWhileLibraryScanActive(t6g3ListedQueue{active, err}, opID)
-}
-
-// t6g3ListedQueue replays one ListActiveOperationsV2 answer.
-type t6g3ListedQueue struct {
-	rows []database.OperationV2Row
-	err  error
-}
-
-func (q t6g3ListedQueue) ListActiveOperationsV2() ([]database.OperationV2Row, error) {
-	return q.rows, q.err
-}
-
 // t6g3CoverOpDefaultWorkers is HEAD's default pool of both cover ops: IO bound, so
 // twice the core count, clamped 1-32 like an explicit workers param.
 func t6g3CoverOpDefaultWorkers(n int) int { return clampWorkers(n, runtime.NumCPU()*2) }
@@ -268,7 +248,7 @@ func (p *Plugin) folderCoverBackfillKind(deps t6g3Deps, sched func(tasks.Kind) *
 			"(.jpg/.jpeg/.png/.bmp/.webp/.gif, any case; named cover/folder/front/album/artwork first, then the largest; " +
 			"images under 200 px or named back/spine/disc/etc. are skipped; BMP is stored as JPEG). Never replaces a cover or touches a locked one, and in a folder shared by several books " +
 			"only an image named after the book's own file is used. " +
-			"Default dry-run previews; set dry_run=false to apply (refused while a library scan runs).",
+			"Default dry-run previews; set dry_run=false to apply (waits while a library scan runs).",
 		// ResumeFromZero: it never replaces a cover, so books covered before the restart are
 		// skipped on a re-run.
 		Resume:         tasks.ResumeFromZero,
@@ -278,9 +258,7 @@ func (p *Plugin) folderCoverBackfillKind(deps t6g3Deps, sched func(tasks.Kind) *
 		Ready:          []tasks.ReadySignal{t6g3SignalMemDB},
 		Effects:        eff,
 	})
-	// HEAD refuses an apply while a library scan runs ("refused while a library
-	// scan runs" in the def's description; t6g3RefuseWhileScan). Natively that is a
-	// dispatch-time hold, so the run waits for the scan instead of failing.
+	// The run waits at dispatch while a library scan runs.
 	c.NotWhile = nativeScanNotWhile()
 	return tasks.Task(t6g3FolderCoverBackfillKind, tasks.TaskSpec[json.RawMessage, folderCoverResult]{
 		Common: c,
@@ -310,7 +288,6 @@ func (p *Plugin) folderCoverBackfillKind(deps t6g3Deps, sched func(tasks.Kind) *
 
 // folderCoverBackfillCore is the shared body of both shells.
 func folderCoverBackfillCore(ctx context.Context, params coverOpParams, env folderCoverBackfillEnv) (folderCoverResult, error) {
-	const opID = folderCoverBackfillOpID
 	dryRun := !env.Live
 	res := folderCoverResult{DryRun: dryRun, Outcomes: map[foldercover.Outcome]int{}, Sources: map[foldercover.Source]int{}}
 	rootDir := env.Store.RootDir()
@@ -320,9 +297,6 @@ func folderCoverBackfillCore(ctx context.Context, params coverOpParams, env fold
 	if dryRun {
 		env.Log(slog.LevelInfo, "DRY RUN — no cover is stored and no book is written")
 	} else {
-		if err := t6g3RefuseWhileScan(env.Store, opID); err != nil {
-			return res, err
-		}
 		if env.StandDown != nil {
 			release, err := env.StandDown()
 			if err != nil {

@@ -48,8 +48,7 @@ type t6g3SourceOps interface {
 	CreateOperationChange(change *database.OperationChange) error
 }
 
-// t6g3CoverSourceReads is t6g3CoverReader without the operation queue, which
-// the host serves.
+// t6g3CoverSourceReads is the source's part of t6g3CoverReader.
 type t6g3CoverSourceReads interface {
 	GetAllBooksCore(limit int, offset int) ([]database.BookCore, error)
 	GetBookFiles(bookID string) ([]database.BookFile, error)
@@ -57,11 +56,10 @@ type t6g3CoverSourceReads interface {
 }
 
 // t6g3BootHost is what the server serves that is not a store row: the
-// configuration, the operation queue, and the passes that purge, flush and
+// configuration, and the passes that purge, flush and
 // compact.
 type t6g3BootHost interface {
 	t6g3ConfigReader
-	OperationQueueStore() OpQueueReader
 	t6g3HostPurge
 	t6g3HostActivity
 }
@@ -171,27 +169,10 @@ func (s *booksT6G3Store) ActivityLogRetentionDebugDays() int {
 	return s.host.ActivityLogRetentionDebugDays()
 }
 
-// ListActiveOperationsV2 reads the host's operation queue; a host without one
-// answers errT6g3NoCapability, which the cover op's scan check reads as "cannot
-// verify".
-func (s *booksT6G3Store) ListActiveOperationsV2() ([]database.OperationV2Row, error) {
-	queue := s.host.OperationQueueStore()
-	if queue == nil {
-		return nil, fmt.Errorf("%w: no operation queue", errT6g3NoCapability)
-	}
-	return queue.ListActiveOperationsV2()
-}
-
 func (s *booksT6G3Store) Can(c t6g3Capability) bool {
 	switch c {
 	case t6g3CapNameIndex:
 		_, ok := database.AsCapability[narratorByNameReader](s.src)
-		return ok
-	case t6g3CapOpsLister:
-		_, ok := database.AsCapability[database.OperationsV2SinceLister](s.src)
-		return ok
-	case t6g3CapOpRows:
-		_, ok := database.AsCapability[database.OpRowStore](s.src)
 		return ok
 	}
 	return false
@@ -214,30 +195,6 @@ func (s *booksT6G3Store) GetNarratorByName(name string) (*database.Narrator, err
 		return nil, err
 	}
 	return r.GetNarratorByName(name)
-}
-
-func (s *booksT6G3Store) ListOperationsV2Since(since time.Time, limit int) ([]database.OperationV2Row, error) {
-	r, err := g3Cap[database.OperationsV2SinceLister](s.src, "operation lister (OperationsV2SinceLister)")
-	if err != nil {
-		return nil, err
-	}
-	return r.ListOperationsV2Since(since, limit)
-}
-
-func (s *booksT6G3Store) GetOpRows(opID string, rowIDs []string) ([][]byte, error) {
-	r, err := g3Cap[database.OpRowStore](s.src, "operation row store")
-	if err != nil {
-		return nil, err
-	}
-	return r.GetOpRows(opID, rowIDs)
-}
-
-func (s *booksT6G3Store) ScanOpRowIndex(opID string, fn func(rowID string, index []byte) error) error {
-	r, err := g3Cap[database.OpRowStore](s.src, "operation row store")
-	if err != nil {
-		return err
-	}
-	return r.ScanOpRowIndex(opID, fn)
 }
 
 func (s *booksT6G3Store) GetAllNarratorRefs() (database.NarratorRefs, error) {
@@ -426,38 +383,6 @@ func (w *booksT6G3Writer) CreateOperationChange(change *database.OperationChange
 
 func (w *booksT6G3Writer) InvalidateAuthorsCache() {
 	gateQuiet(w.gate, "InvalidateAuthorsCache", kindRef(bookres.Authors), func() { w.host.InvalidateAuthorsCache() })
-}
-
-func (w *booksT6G3Writer) ReplaceOpRowsPrefix(opID, rowPrefix string, n int, at func(i int) (database.OpRow, error)) error {
-	return w.gate.do(runless(), "ReplaceOpRowsPrefix", kindRef(bookres.Operations), func(context.Context) error {
-		rows, err := g3Cap[database.OpRowStore](w.src, "operation row store")
-		if err != nil {
-			return err
-		}
-		return rows.ReplaceOpRowsPrefix(opID, rowPrefix, n, at)
-	})
-}
-
-func (w *booksT6G3Writer) SaveClassLists(opID string, lists map[string][]string) (sum *database.ClassListSummary, err error) {
-	err = w.gate.do(runless(), "SaveClassLists", kindRef(bookres.Operations), func(context.Context) error {
-		rows, e := g3Cap[database.OpRowStore](w.host.OperationQueueStore(), "operation row store (database.OpRowStore) to keep the class id lists")
-		if e != nil {
-			return e
-		}
-		sum, e = database.SaveClassLists(rows, opID, lists)
-		return e
-	})
-	return sum, err
-}
-
-func (w *booksT6G3Writer) ClearClassLists(opID string) error {
-	return w.gate.do(runless(), "ClearClassLists", kindRef(bookres.Operations), func(context.Context) error {
-		rows, err := g3Cap[database.OpRowStore](w.host.OperationQueueStore(), "operation row store")
-		if err != nil {
-			return err
-		}
-		return database.ClearClassLists(rows, opID)
-	})
 }
 
 // gateQuiet is a gated call of a method that has no error result (the

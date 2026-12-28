@@ -480,9 +480,7 @@ func (s *PebbleStore) clearBookFileIntroOnce(bookID, fileID, runOpID string) (be
 // writer, stripe-holding or not. A row that changed between the read and the
 // commit is re-read and the callback (which resets its outcome each run) decides
 // again on it; after maxStageRetries lost races the error wraps
-// ErrBookFileConflict and nothing is written. The book op additionally waits out
-// a running scan before it writes (see waitWhileScanBusy), the per-file op
-// likewise, so a scan's batch upsert does not make it retry.
+// ErrBookFileConflict and nothing is written.
 func (s *PebbleStore) RecordIntroTimeout(bookID, fileID string, st IntroTimeoutStrike) (IntroTimeoutOutcome, error) {
 	if st.SourceHash == "" {
 		return IntroTimeoutOutcome{Stale: true, Skipped: true}, fmt.Errorf("RecordIntroTimeout: %s: empty source hash", fileID)

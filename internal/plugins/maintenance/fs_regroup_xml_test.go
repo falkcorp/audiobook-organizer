@@ -48,14 +48,6 @@ func resultLog(t *testing.T, logs []string, prefix string) string {
 	return ""
 }
 
-// fsQueue is an OpQueueReader returning fixed active operations.
-type fsQueue struct {
-	rows []database.OperationV2Row
-	err  error
-}
-
-func (q fsQueue) ListActiveOperationsV2() ([]database.OperationV2Row, error) { return q.rows, q.err }
-
 // fsGuardStore counts hard deletes and can fail path lookups. The op must
 // never hard-delete a book; the store slice it uses has no book_file delete.
 type fsGuardStore struct {
@@ -287,7 +279,7 @@ func TestFsRegroupFragments_ApplyMergesSoftDeletesAndJournals(t *testing.T) {
 	survivor := frag[0].SurvivorID
 
 	rep := &opIDReporter{id: "op-frag"}
-	res, err := fsApplyPlan(context.Background(), g, nil, fsQueue{}, plan, fsRegroupParams{}, rep)
+	res, err := fsApplyPlan(context.Background(), g, nil, plan, fsRegroupParams{}, rep)
 	if err != nil {
 		t.Fatalf("apply: %v (%s)", err, res)
 	}
@@ -388,7 +380,7 @@ func TestFsRegroupDuplicates_DryRunAndApplyRetireShellsOnly(t *testing.T) {
 	}
 
 	g := &fsGuardStore{pebbleAPI: s}
-	if _, err := fsApplyPlan(context.Background(), g, nil, fsQueue{}, plan, fsRegroupParams{}, &opIDReporter{id: "op-dup"}); err != nil {
+	if _, err := fsApplyPlan(context.Background(), g, nil, plan, fsRegroupParams{}, &opIDReporter{id: "op-dup"}); err != nil {
 		t.Fatalf("apply: %v", err)
 	}
 	for _, id := range shells {
@@ -446,7 +438,7 @@ func TestFsRegroupLayout_DetectedAndApplyRefuses(t *testing.T) {
 	}
 
 	rep := &opIDReporter{id: "op-lay"}
-	_, err := fsApplyPlan(context.Background(), s, nil, fsQueue{}, plan, fsRegroupParams{Categories: []string{fsCatLayout}}, rep)
+	_, err := fsApplyPlan(context.Background(), s, nil, plan, fsRegroupParams{Categories: []string{fsCatLayout}}, rep)
 	if err == nil || !strings.Contains(err.Error(), "not implemented") {
 		t.Fatalf("layout apply err = %v, want the not-implemented refusal", err)
 	}
@@ -489,7 +481,7 @@ func TestFsRegroupProtectedPath_Refused(t *testing.T) {
 	if n := len(fsGroupsOf(plan, fsCatFragments)) + len(fsGroupsOf(plan, fsCatLayout)); n != 0 {
 		t.Fatalf("protected books leaked into appliable categories: %s", plan.summary())
 	}
-	if _, err := fsApplyPlan(context.Background(), s, nil, fsQueue{}, plan, fsRegroupParams{}, &opIDReporter{id: "op-prot"}); err != nil {
+	if _, err := fsApplyPlan(context.Background(), s, nil, plan, fsRegroupParams{}, &opIDReporter{id: "op-prot"}); err != nil {
 		t.Fatalf("apply: %v", err)
 	}
 	for _, id := range append(itunes, prot...) {
@@ -509,14 +501,10 @@ func TestFsRegroupProtectedPath_Refused(t *testing.T) {
 // and when a library.scan is queued or running.
 func TestFsRegroupApply_RefusesDuringScan(t *testing.T) {
 	cases := []struct {
-		name  string
-		scan  *recordingScanController
-		queue fsQueue
+		name string
+		scan *recordingScanController
 	}{
-		{"stand-down not acquired", &recordingScanController{acquireErr: errors.New("scan would not park")}, fsQueue{}},
-		{"library.scan running", &recordingScanController{renewOK: true},
-			fsQueue{rows: []database.OperationV2Row{{ID: "scan-1", DefID: "library.scan", Status: "running"}}}},
-		{"queue unreadable", &recordingScanController{renewOK: true}, fsQueue{err: errors.New("boom")}},
+		{"stand-down not acquired", &recordingScanController{acquireErr: errors.New("scan would not park")}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -524,7 +512,7 @@ func TestFsRegroupApply_RefusesDuringScan(t *testing.T) {
 			ids := seedFragments(t, s, fsFragBase(t), "Knightfall", 3)
 			before := fsRowCount(t, s)
 			plan := fsPlan(t, s)
-			if _, err := fsApplyPlan(context.Background(), s, tc.scan, tc.queue, plan, fsRegroupParams{}, &opIDReporter{id: "op-scan"}); err == nil {
+			if _, err := fsApplyPlan(context.Background(), s, tc.scan, plan, fsRegroupParams{}, &opIDReporter{id: "op-scan"}); err == nil {
 				t.Fatalf("apply succeeded, want a refusal")
 			}
 			for _, id := range ids {
@@ -542,7 +530,7 @@ func TestFsRegroupApply_RefusesDuringScan(t *testing.T) {
 	s := regroupStore(t)
 	seedFragments(t, s, fsFragBase(t), "Knightfall", 2)
 	c := &recordingScanController{renewOK: true}
-	if _, err := fsApplyPlan(context.Background(), s, c, fsQueue{}, fsPlan(t, s), fsRegroupParams{}, &opIDReporter{id: "op-held"}); err != nil {
+	if _, err := fsApplyPlan(context.Background(), s, c, fsPlan(t, s), fsRegroupParams{}, &opIDReporter{id: "op-held"}); err != nil {
 		t.Fatalf("apply: %v", err)
 	}
 	if acq, rel, ren := c.counts(); acq != 1 || rel != 1 || ren < 1 {
@@ -560,11 +548,11 @@ func TestFsRegroupApply_LookupErrorSkipsGroupAndOpIDRequired(t *testing.T) {
 	g := &fsGuardStore{pebbleAPI: s, lookupErr: errors.New("transient")}
 	plan := fsPlan(t, g)
 
-	if _, err := fsApplyPlan(context.Background(), g, nil, fsQueue{}, plan, fsRegroupParams{}, &fakeReporter{}); err == nil ||
+	if _, err := fsApplyPlan(context.Background(), g, nil, plan, fsRegroupParams{}, &fakeReporter{}); err == nil ||
 		!strings.Contains(err.Error(), "operation id") {
 		t.Fatalf("apply without op id: err = %v, want refusal", err)
 	}
-	res, err := fsApplyPlan(context.Background(), g, nil, fsQueue{}, plan, fsRegroupParams{}, &opIDReporter{id: "op-lookup"})
+	res, err := fsApplyPlan(context.Background(), g, nil, plan, fsRegroupParams{}, &opIDReporter{id: "op-lookup"})
 	if err == nil || res.Groups != 0 {
 		t.Fatalf("apply with lookup errors: err=%v res=%s, want error and 0 groups", err, res)
 	}
@@ -611,7 +599,7 @@ func TestFsRegroupFragments_RevertRestoresShellsAndRows(t *testing.T) {
 	pre, _ := s.GetBookByID(survivor)
 	preTitle, prePath := pre.Title, pre.FilePath
 
-	if _, err := fsApplyPlan(context.Background(), s, nil, fsQueue{}, plan, fsRegroupParams{}, &opIDReporter{id: "op-undo"}); err != nil {
+	if _, err := fsApplyPlan(context.Background(), s, nil, plan, fsRegroupParams{}, &opIDReporter{id: "op-undo"}); err != nil {
 		t.Fatalf("apply: %v", err)
 	}
 	led := fsLedgerTypes(t, s, "op-undo")
@@ -674,7 +662,7 @@ func TestFsRegroupFragments_SharedPathRefused(t *testing.T) {
 		t.Fatalf("members sharing a path were classified fragments: %s", plan.summary())
 	}
 	fsForce(plan, fsCatFragments)
-	if _, err := fsApplyPlan(context.Background(), s, nil, fsQueue{}, plan, fsRegroupParams{}, &opIDReporter{id: "op-share"}); err != nil {
+	if _, err := fsApplyPlan(context.Background(), s, nil, plan, fsRegroupParams{}, &opIDReporter{id: "op-share"}); err != nil {
 		t.Fatalf("apply: %v", err)
 	}
 	if got := fsRowCount(t, s); got != before {
@@ -702,7 +690,7 @@ func TestFsRegroupFragments_RowPathDiffersRefused(t *testing.T) {
 		t.Fatalf("a member whose row path differs was classified fragments: %s", plan.summary())
 	}
 	fsForce(plan, fsCatFragments)
-	if _, err := fsApplyPlan(context.Background(), s, nil, fsQueue{}, plan, fsRegroupParams{}, &opIDReporter{id: "op-differs"}); err != nil {
+	if _, err := fsApplyPlan(context.Background(), s, nil, plan, fsRegroupParams{}, &opIDReporter{id: "op-differs"}); err != nil {
 		t.Fatalf("apply: %v", err)
 	}
 	if got := fsRowCount(t, s); got != before {
@@ -738,7 +726,7 @@ func TestFsRegroupFragments_RevertAfterCreateLeavesRowsOnTheirBooks(t *testing.T
 		t.Fatalf("fragments groups = %d, want 1 (plan %s)", len(frag), plan.summary())
 	}
 	survivor := frag[0].SurvivorID
-	if _, err := fsApplyPlan(context.Background(), s, nil, fsQueue{}, plan, fsRegroupParams{}, &opIDReporter{id: "op-create"}); err != nil {
+	if _, err := fsApplyPlan(context.Background(), s, nil, plan, fsRegroupParams{}, &opIDReporter{id: "op-create"}); err != nil {
 		t.Fatalf("apply: %v", err)
 	}
 	rows, _ := s.GetBookFiles(survivor)
@@ -794,7 +782,7 @@ func TestFsRegroupRevert_RefusesFieldsChangedSince(t *testing.T) {
 		t.Fatalf("fragments groups = %d (plan %s)", len(frag), plan.summary())
 	}
 	survivor := frag[0].SurvivorID
-	if _, err := fsApplyPlan(context.Background(), s, nil, fsQueue{}, plan, fsRegroupParams{}, &opIDReporter{id: "op-drift"}); err != nil {
+	if _, err := fsApplyPlan(context.Background(), s, nil, plan, fsRegroupParams{}, &opIDReporter{id: "op-drift"}); err != nil {
 		t.Fatalf("apply: %v", err)
 	}
 	edited := base + "/edited"
@@ -854,7 +842,7 @@ func TestFsRegroupApply_SurvivorSoftDeletedMidRunSkipsGroup(t *testing.T) {
 	if err := merge.SoftDeleteBook(s, survivor); err != nil {
 		t.Fatal(err)
 	}
-	res, err := fsApplyPlan(context.Background(), s, nil, fsQueue{}, plan, fsRegroupParams{}, &opIDReporter{id: "op-mid"})
+	res, err := fsApplyPlan(context.Background(), s, nil, plan, fsRegroupParams{}, &opIDReporter{id: "op-mid"})
 	if err != nil || res.Skipped != 1 || res.Groups != 0 {
 		t.Fatalf("apply err=%v res=%s, want the group skipped", err, res)
 	}
@@ -891,7 +879,7 @@ func TestFsRegroupDuplicates_NonPrimaryOwnerRefused(t *testing.T) {
 			plan.Groups[i].Category, plan.Groups[i].OwnerID = fsCatDuplicates, owner
 		}
 	}
-	res, err := fsApplyPlan(context.Background(), s, nil, fsQueue{}, plan, fsRegroupParams{}, &opIDReporter{id: "op-nonprim"})
+	res, err := fsApplyPlan(context.Background(), s, nil, plan, fsRegroupParams{}, &opIDReporter{id: "op-nonprim"})
 	if err != nil || res.Skipped != 1 {
 		t.Fatalf("apply err=%v res=%s, want the group skipped", err, res)
 	}
@@ -922,7 +910,7 @@ func TestFsRegroupFragments_MissingFileRefused(t *testing.T) {
 		t.Errorf("dry run does not flag the missing file: %v", rep.logs)
 	}
 	fsForce(plan, fsCatFragments)
-	if _, err := fsApplyPlan(context.Background(), s, nil, fsQueue{}, plan, fsRegroupParams{}, &opIDReporter{id: "op-missing"}); err != nil {
+	if _, err := fsApplyPlan(context.Background(), s, nil, plan, fsRegroupParams{}, &opIDReporter{id: "op-missing"}); err != nil {
 		t.Fatalf("apply: %v", err)
 	}
 	if got := fsRowCount(t, s); got != before {
@@ -961,7 +949,7 @@ func TestFsRegroupApply_ProtectedAfterPlanSkipsGroup(t *testing.T) {
 	old := libroot.ProtectedPathList()
 	libroot.SetProtectedPathsForTest(t, []string{filepath.Dir(base)}...)
 	t.Cleanup(func() { libroot.SetProtectedPathListForTest(old) })
-	res, err := fsApplyPlan(context.Background(), s, nil, fsQueue{}, plan, fsRegroupParams{}, &opIDReporter{id: "op-prot-late"})
+	res, err := fsApplyPlan(context.Background(), s, nil, plan, fsRegroupParams{}, &opIDReporter{id: "op-prot-late"})
 	if err != nil || res.Skipped != 1 {
 		t.Fatalf("apply err=%v res=%s, want the group skipped", err, res)
 	}
@@ -1006,7 +994,7 @@ func TestFsRegroupRevert_RefusesTitleEditedSince(t *testing.T) {
 	s := regroupStore(t)
 	seedFragments(t, s, fsFragBase(t), "Knightfall", 3)
 	plan, g := fsOneFragmentsGroup(t, s)
-	if _, err := fsApplyPlan(context.Background(), s, nil, fsQueue{}, plan, fsRegroupParams{}, &opIDReporter{id: "op-title"}); err != nil {
+	if _, err := fsApplyPlan(context.Background(), s, nil, plan, fsRegroupParams{}, &opIDReporter{id: "op-title"}); err != nil {
 		t.Fatalf("apply: %v", err)
 	}
 	sb, _ := s.GetBookByID(g.SurvivorID)
@@ -1046,7 +1034,7 @@ func TestFsRegroupApply_BookAtFolderAfterPlanSkipsGroup(t *testing.T) {
 	plan, _ := fsOneFragmentsGroup(t, s)
 	late := fsSeedBook(t, s, "Knightfall", base)
 	before := fsRowCount(t, s)
-	res, err := fsApplyPlan(context.Background(), s, nil, fsQueue{}, plan, fsRegroupParams{}, &opIDReporter{id: "op-late-book"})
+	res, err := fsApplyPlan(context.Background(), s, nil, plan, fsRegroupParams{}, &opIDReporter{id: "op-late-book"})
 	if err != nil || res.Skipped != 1 {
 		t.Fatalf("apply err=%v res=%s, want the group skipped", err, res)
 	}
@@ -1084,7 +1072,7 @@ func TestFsRegroupApply_VersionChangeAfterPlanSkipsGroup(t *testing.T) {
 				}
 			}
 			before := fsRowCount(t, s)
-			res, err := fsApplyPlan(context.Background(), s, nil, fsQueue{}, plan, fsRegroupParams{}, &opIDReporter{id: "op-version"})
+			res, err := fsApplyPlan(context.Background(), s, nil, plan, fsRegroupParams{}, &opIDReporter{id: "op-version"})
 			if err != nil || res.Skipped != 1 {
 				t.Fatalf("apply err=%v res=%s, want the group skipped", err, res)
 			}
@@ -1102,7 +1090,7 @@ func TestFsRegroupApply_MemberRowsChangedAfterPlanSkipsGroup(t *testing.T) {
 	plan, _ := fsOneFragmentsGroup(t, s)
 	fsSeedRow(t, s, ids[0], base+"/Knightfall - 9/9.mp3")
 	before := fsRowCount(t, s)
-	res, err := fsApplyPlan(context.Background(), s, nil, fsQueue{}, plan, fsRegroupParams{}, &opIDReporter{id: "op-gained"})
+	res, err := fsApplyPlan(context.Background(), s, nil, plan, fsRegroupParams{}, &opIDReporter{id: "op-gained"})
 	if err != nil || res.Skipped != 1 {
 		t.Fatalf("apply err=%v res=%s, want the group skipped", err, res)
 	}
@@ -1144,7 +1132,7 @@ func TestFsRegroupFragments_FileOutsideChapterFolderRefused(t *testing.T) {
 		}
 	}
 	before := fsRowCount(t, s)
-	res, err := fsApplyPlan(context.Background(), s, nil, fsQueue{}, plan, fsRegroupParams{}, &opIDReporter{id: "op-bonus"})
+	res, err := fsApplyPlan(context.Background(), s, nil, plan, fsRegroupParams{}, &opIDReporter{id: "op-bonus"})
 	if err != nil || res.Skipped != 1 {
 		t.Fatalf("apply err=%v res=%s, want the group skipped", err, res)
 	}
@@ -1210,7 +1198,7 @@ func TestFsRegroupApply_BookAtFolderMissedByPathIndexSkipsGroup(t *testing.T) {
 				t.Fatalf("precondition: the path index still names live book %s, so this is not the index-miss case", x)
 			}
 			before := fsRowCount(t, s)
-			res, err := fsApplyPlan(context.Background(), s, nil, fsQueue{}, plan, fsRegroupParams{}, &opIDReporter{id: "op-index-miss"})
+			res, err := fsApplyPlan(context.Background(), s, nil, plan, fsRegroupParams{}, &opIDReporter{id: "op-index-miss"})
 			if err != nil || res.Skipped != 1 {
 				t.Fatalf("apply err=%v res=%s, want the group skipped (live book %s is at the folder)", err, res, x)
 			}
@@ -1237,7 +1225,7 @@ func TestFsRegroupRevert_TitleRevertStates(t *testing.T) {
 			s := regroupStore(t)
 			seedFragments(t, s, fsFragBase(t), "Knightfall", 3)
 			plan, g := fsOneFragmentsGroup(t, s)
-			if _, err := fsApplyPlan(context.Background(), s, nil, fsQueue{}, plan, fsRegroupParams{}, &opIDReporter{id: "op-states"}); err != nil {
+			if _, err := fsApplyPlan(context.Background(), s, nil, plan, fsRegroupParams{}, &opIDReporter{id: "op-states"}); err != nil {
 				t.Fatalf("apply: %v", err)
 			}
 			changes, err := s.GetOperationChanges("op-states")
@@ -1310,7 +1298,7 @@ func TestFsRegroupApply_BookFolderLookupErrorFailsGroup(t *testing.T) {
 	plan, _ := fsOneFragmentsGroup(t, s)
 	before := fsRowCount(t, s)
 	g := &fsGuardStore{pebbleAPI: s, atPathErr: errors.New("book_atpath read failed")}
-	res, err := fsApplyPlan(context.Background(), g, nil, fsQueue{}, plan, fsRegroupParams{}, &opIDReporter{id: "op-atpath-err"})
+	res, err := fsApplyPlan(context.Background(), g, nil, plan, fsRegroupParams{}, &opIDReporter{id: "op-atpath-err"})
 	if err == nil || res.Errors != 1 || res.Groups != 0 || res.Skipped != 0 {
 		t.Fatalf("apply err=%v res=%s, want an error, errors=1 and no group applied", err, res)
 	}
@@ -1329,7 +1317,7 @@ func TestFsRegroupApply_OtherLiveBookAtFolderRefusesGroup(t *testing.T) {
 	plan, grp := fsOneFragmentsGroup(t, s)
 	before := fsRowCount(t, s)
 	g := &fsGuardStore{pebbleAPI: s, atPathIDs: []string{grp.SurvivorID, "other-live-book"}}
-	res, err := fsApplyPlan(context.Background(), g, nil, fsQueue{}, plan, fsRegroupParams{}, &opIDReporter{id: "op-atpath-other"})
+	res, err := fsApplyPlan(context.Background(), g, nil, plan, fsRegroupParams{}, &opIDReporter{id: "op-atpath-other"})
 	if err != nil || res.Skipped != 1 || res.Groups != 0 || res.Errors != 0 {
 		t.Fatalf("apply err=%v res=%s, want the group skipped and nothing applied", err, res)
 	}
@@ -1358,7 +1346,7 @@ func TestFsRegroupDuplicates_ShellStaysLiveWhenItsSoftDeleteCannotBeJournaled(t 
 	_, shells := seedDuplicates(t, s, "/lib/Kevin J. Anderson/Metal Swarm")
 	plan := fsPlan(t, s)
 	g := &opJournalFailStore{fsGuardStore: &fsGuardStore{pebbleAPI: s}, failType: fsChangeSoftDelete}
-	if _, err := fsApplyPlan(context.Background(), g, nil, fsQueue{}, plan, fsRegroupParams{}, &opIDReporter{id: "op-nojournal"}); err == nil || !strings.Contains(err.Error(), "errors during fs-regroup apply") {
+	if _, err := fsApplyPlan(context.Background(), g, nil, plan, fsRegroupParams{}, &opIDReporter{id: "op-nojournal"}); err == nil || !strings.Contains(err.Error(), "errors during fs-regroup apply") {
 		t.Fatalf("apply err = %v, want the step failures reported", err)
 	}
 	for _, id := range shells {
@@ -1378,7 +1366,7 @@ func TestFsRegroupDuplicates_FailedSoftDeleteVoidsItsJournaledRow(t *testing.T) 
 	_, shells := seedDuplicates(t, s, "/lib/Kevin J. Anderson/Metal Swarm")
 	plan := fsPlan(t, s)
 	g := &softDeleteFailStore{fsGuardStore: &fsGuardStore{pebbleAPI: s}}
-	if _, err := fsApplyPlan(context.Background(), g, nil, fsQueue{}, plan, fsRegroupParams{}, &opIDReporter{id: "op-sdfail"}); err == nil || !strings.Contains(err.Error(), "errors during fs-regroup apply") {
+	if _, err := fsApplyPlan(context.Background(), g, nil, plan, fsRegroupParams{}, &opIDReporter{id: "op-sdfail"}); err == nil || !strings.Contains(err.Error(), "errors during fs-regroup apply") {
 		t.Fatalf("apply err = %v, want the step failures reported", err)
 	}
 	for _, id := range shells {
@@ -1468,7 +1456,7 @@ func TestFsRegroupDuplicates_SoftDeleteErrorKeepsItsJournalRowUnlessTheShellRead
 			plan := fsPlan(t, s)
 			g := &softDeleteLandsThenFailsStore{fsGuardStore: &fsGuardStore{pebbleAPI: s}, landed: tc.landed, failReread: tc.failReread}
 			opID := "op-sdkept-" + tc.name
-			if _, err := fsApplyPlan(context.Background(), g, nil, fsQueue{}, plan, fsRegroupParams{}, &opIDReporter{id: opID}); err == nil || !strings.Contains(err.Error(), "errors during fs-regroup apply") {
+			if _, err := fsApplyPlan(context.Background(), g, nil, plan, fsRegroupParams{}, &opIDReporter{id: opID}); err == nil || !strings.Contains(err.Error(), "errors during fs-regroup apply") {
 				t.Fatalf("apply err = %v, want the step failures reported", err)
 			}
 			for _, id := range shells {
@@ -1599,12 +1587,6 @@ func TestT6G4FSRegroupKind_LiveApplyStandsTheScanDown(t *testing.T) {
 	}
 }
 
-// fsQueueHost is g4HostSpy with an operation queue that holds nothing, so a
-// live apply can verify no library scan is active.
-type fsQueueHost struct{ g4HostSpy }
-
-func (fsQueueHost) OperationQueueStore() OpQueueReader { return fsQueue{} }
-
 // TestT6G4FSRegroupKind_ProductionDepsCarryShellState runs the native kind
 // with the deps production builds (newT6G4Deps over the ops store), so the
 // follow goes through booksT6G4Writer and its gate under the kind's own
@@ -1620,7 +1602,7 @@ func TestT6G4FSRegroupKind_ProductionDepsCarryShellState(t *testing.T) {
 		syncIDs[id] = sid
 	}
 	ops := New(fakeDeps{store: s}).deps.OpsStore()
-	deps := newT6G4Deps(ops, fsQueueHost{g4HostSpy{root: t.TempDir()}}, t6g4ScanKey)
+	deps := newT6G4Deps(ops, g4HostSpy{root: t.TempDir()}, t6g4ScanKey)
 	def := t6g4KindByName(t, t6g4KindsUnchecked(deps, nil), fsRegroupKind)
 	writer := writertest.New(def, tasks.ModeLive)
 	_, rc := newT6G4RC(fsRegroupKind, tasks.ModeLive, writer)
@@ -1703,10 +1685,10 @@ func (f fsStoreFollower) FollowRetiredShell(opID, shellID, survivorID string, sl
 // fsApplyPlan applies a plan on HEAD's loop runner, the way HEAD's shell does:
 // the group loop is taskkit.RunItems over the same reporter the apply reports
 // to. It is the one place the tests name that pairing.
-func fsApplyPlan(ctx context.Context, store fsRepairStore, scan ScanController, queue OpQueueReader,
+func fsApplyPlan(ctx context.Context, store fsRepairStore, scan ScanController,
 	plan *fsRepairPlan, params fsRegroupParams, reporter taskkit.Reporter,
 ) (fsRepairResult, error) {
-	return t6g4ApplyFSRepairPlan(ctx, store, fsStoreFollower{src: store}, scan, queue, t6g4RunEachHEAD(reporter), plan, params, reporter)
+	return t6g4ApplyFSRepairPlan(ctx, store, fsStoreFollower{src: store}, scan, t6g4RunEachHEAD(reporter), plan, params, reporter)
 }
 
 // The resume hazard: limit is the canary, and an applied group leaves the plan.
@@ -1732,7 +1714,7 @@ func TestFsRegroupApply_AResumedApplyTakesOnlyWhatLimitHasLeft(t *testing.T) {
 		return rep.Checkpoint(v)
 	}}}
 	g := &fsGuardStore{pebbleAPI: s}
-	res, err := fsApplyPlan(context.Background(), g, nil, fsQueue{}, plan, params, rep)
+	res, err := fsApplyPlan(context.Background(), g, nil, plan, params, rep)
 	if err == nil || res.Groups != 1 {
 		t.Fatalf("first attempt: groups %d err %v, want 1 group and the stop", res.Groups, err)
 	}
@@ -1745,7 +1727,7 @@ func TestFsRegroupApply_AResumedApplyTakesOnlyWhatLimitHasLeft(t *testing.T) {
 	if n := len(fsGroupsOf(plan, fsCatDuplicates)); n != 2 {
 		t.Fatalf("after the first attempt %d groups are left, want 2", n)
 	}
-	res, err = fsApplyPlan(context.Background(), g, nil, fsQueue{}, plan, fsRegroupParams{Limit: 2, resume: resume}, rep)
+	res, err = fsApplyPlan(context.Background(), g, nil, plan, fsRegroupParams{Limit: 2, resume: resume}, rep)
 	if err != nil {
 		t.Fatalf("resume: %v", err)
 	}

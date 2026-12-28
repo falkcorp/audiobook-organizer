@@ -47,7 +47,7 @@ func (p *Plugin) runAuthorityBuild(ctx context.Context, raw json.RawMessage, rep
 	if store := p.deps.OpsStore(); store != nil {
 		env.Store, env.Writer = store, store
 	}
-	if r, ok := p.deps.OperationQueueStore().(authorityPlanReader); ok {
+	if r, ok := any(p.deps.OpsStore()).(authorityPlanReader); ok {
 		env.Plans = func(_ context.Context, id string) (*authorityPlanResult, error) { return loadAuthorityPlan(r, id) }
 	}
 	out, err := runAuthorityBuildCore(ctx, params, dryRun, env, time.Now())

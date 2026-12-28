@@ -87,7 +87,7 @@ func TestRepointFolderAudioCore_StopsAMidBatchBookWhenTheLeaseLapses(t *testing.
 	seedFolderAudioRig(t, p, 1)
 	env := rfCoreEnv{
 		t6g7Env: t6g7HeadEnv(&fakeReporter{}, true),
-		Reads:   p.store, Writer: p.rec, Queue: p.store, RootDir: p.root,
+		Reads:   p.store, Writer: p.rec, RootDir: p.root,
 	}
 	var checks atomic.Int64
 	released := false

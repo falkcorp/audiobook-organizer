@@ -69,7 +69,7 @@ func newFragFixture(t *testing.T) *fragFixture {
 	require.NoError(t, err)
 	f := &fragFixture{s: newFragStore(t), root: root, ids: map[string]string{}, rowIDs: map[string]string{}}
 	f.ops = &planOps{MemOpRows: dbtest.NewMemOpRows(), rows: map[string]*database.OperationV2Row{}}
-	f.p = &Plugin{deps: scanDeps{fakeDeps: fakeDeps{store: f.s, root: f.root}, scan: &scriptedScan{renewsLeft: -1}, ops: f.ops}}
+	f.p = &Plugin{deps: scanDeps{fakeDeps: fakeDeps{store: f.s, root: f.root}, scan: &scriptedScan{renewsLeft: -1}}}
 	return f
 }
 
@@ -258,30 +258,16 @@ func (f *fragFixture) planStored(t *testing.T, opID string) *repairs.PlanResult 
 
 func (f *fragFixture) apply(t *testing.T, planOpID, opID string, rowIDs []string) *repairs.ApplyResult {
 	t.Helper()
-	f.applyOp(opID, fragFixerID)
 	res, err := f.ops.apply(t, f.p, fragFixerID, planOpID, opID, rowIDs)
 	require.NoError(t, err)
 	return res
 }
 
-// applyOp records opID as a repairs apply run of fixerID, as the op queue
-// does for a real apply: the fragment fixer attributes a journaled retire to
-// itself by the op row of the journal row's operation.
-func (f *fragFixture) applyOp(opID, fixerID string) {
-	params, _ := json.Marshal(repairs.ApplyParams{FixerID: fixerID})
-	f.ops.mu.Lock()
-	defer f.ops.mu.Unlock()
-	if _, ok := f.ops.rows[opID]; !ok {
-		f.ops.rows[opID] = &database.OperationV2Row{ID: opID, DefID: repairs.ApplyOpID, Status: "running", Params: string(params)}
-	}
-}
-
 // fragWriter is a journaled Writer for the fragment fixer under opID, with
-// opID recorded as one of its apply runs (a test's stand-in for a cut-off
+// opID as its run (a test's stand-in for a cut-off
 // apply).
 func (f *fragFixture) fragWriter(t *testing.T, opID string) *repairs.Writer {
 	t.Helper()
-	f.applyOp(opID, fragFixerID)
 	return repairs.NewWriter(f.s, f.s, fragFixerID, "bulk_update", "repairs-").WithJournal(f.s, f.s, opID).WithCredits(f.s)
 }
 
@@ -3389,7 +3375,6 @@ func TestFragmentFixer_NumberedPinnedResume(t *testing.T) {
 		f := newFragFixture(t)
 		_, copies := f.seedChapterCopies(t, dir, nil)
 		r, plan := f.p7Plan(t, dir)
-		f.applyOp("op-other", "some-other-fixer")
 		w := repairs.NewWriter(f.s, f.s, "some-other-fixer", "bulk_update", "repairs-").WithJournal(f.s, f.s, "op-other")
 		_, err := retireInto(context.Background(), f.p, f.s, w, time.Now, "some-other-fixer", copies[2], plan.SurvivorID, nil)
 		require.NoError(t, err)
@@ -3550,7 +3535,7 @@ func newCutFixture(t *testing.T, org, vg string) (*fragFixture, repairs.Row, fun
 	s.WaitForWarmup()
 	f := &fragFixture{s: s, root: root, ids: map[string]string{}, rowIDs: map[string]string{}}
 	f.ops = &planOps{MemOpRows: dbtest.NewMemOpRows(), rows: map[string]*database.OperationV2Row{}}
-	f.p = &Plugin{deps: scanDeps{fakeDeps: fakeDeps{store: s, root: root}, scan: &scriptedScan{renewsLeft: -1}, ops: f.ops}}
+	f.p = &Plugin{deps: scanDeps{fakeDeps: fakeDeps{store: s, root: root}, scan: &scriptedScan{renewsLeft: -1}}}
 	orig, copies := f.seedChapterCopies(t, folder, nil)
 	f.organizeCopiesFixture(t, org, orig, copies)
 	group := "vg-ch"
@@ -3709,7 +3694,6 @@ func TestFragmentFixer_NumberedCopiesCutAtEveryStep(t *testing.T) {
 			for at := fragSweepStart(si, stride); ; at += stride {
 				f, r, closeCut := newCutFixture(t, sh.org, sh.vg)
 				cs := &cutStore{pebbleAPI: f.s, at: at, history: full}
-				f.applyOp("op-cut", fragFixerID)
 				w := repairs.NewWriter(cs, cs, fragFixerID, "bulk_update", "repairs-").WithJournal(cs, cs, "op-cut").WithCredits(cs)
 				err := newFragmentFixer(f.p).Apply(context.Background(), w, r)
 				if !cs.hit {
@@ -3880,7 +3864,6 @@ func TestFragmentFixer_CrashBeforeHistoryResumes(t *testing.T) {
 			otherRows = append(otherRows, f.rowIDs["l"+n])
 		}
 	}
-	f.applyOp("op-apply", fragFixerID)
 	w := repairs.NewWriter(f.s, dropHistory{}, fragFixerID, "bulk_update", "repairs-").WithJournal(f.s, f.s, "op-apply")
 	for i := range others {
 		require.NoError(t, w.MoveBookFiles([]string{otherRows[i]}, others[i], survivor))
@@ -3917,7 +3900,7 @@ func TestFragmentFixer_ReplanJournalCost(t *testing.T) {
 	s.WaitForWarmup()
 	f := &fragFixture{s: s, root: root, ids: map[string]string{}, rowIDs: map[string]string{}}
 	f.ops = &planOps{MemOpRows: dbtest.NewMemOpRows(), rows: map[string]*database.OperationV2Row{}}
-	f.p = &Plugin{deps: scanDeps{fakeDeps: fakeDeps{store: s, root: root}, scan: &scriptedScan{renewsLeft: -1}, ops: f.ops}}
+	f.p = &Plugin{deps: scanDeps{fakeDeps: fakeDeps{store: s, root: root}, scan: &scriptedScan{renewsLeft: -1}}}
 	const n, cut, noise = 346, 300, 300000
 	var ids []string
 	for i := 1; i <= n; i++ {
@@ -4768,7 +4751,6 @@ func (f *fragFixture) fixerPlan(t *testing.T, fixerID, opID string, params any) 
 
 func (f *fragFixture) fixerApply(t *testing.T, fixerID, planOpID, opID string, rowIDs []string) *repairs.ApplyResult {
 	t.Helper()
-	f.applyOp(opID, fixerID)
 	res, err := f.ops.apply(t, f.p, fixerID, planOpID, opID, rowIDs)
 	require.NoError(t, err)
 	return res

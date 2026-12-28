@@ -152,7 +152,7 @@ func rfStubProbe(t *testing.T, dur int) {
 
 func rfRun(t *testing.T, store *rfFakeStore, root string, dryRun bool) *rfReport {
 	t.Helper()
-	env := rfEnv{store: store, rootDir: root, queue: fsQueue{}}
+	env := rfEnv{store: store, rootDir: root}
 	report, err := repointMissingToFolderAudio(context.Background(), env, rfParams{DryRun: &dryRun}, &fakeReporter{})
 	require.NoError(t, err)
 	return report
@@ -362,7 +362,7 @@ func TestRepointFolderAudio_ITunesNeverWritten(t *testing.T) {
 			rows: map[string][]database.BookFile{"b1": {{ID: "r1", BookID: "b1",
 				FilePath: filepath.Join(folder, "Book - 01.mp3"), FileSize: 200,
 				ITunesPersistentID: "ABCDEF0123456789", ITunesPath: "file://localhost/W:/itunes/Book%20-%2001.mp3"}}}}
-		got := rfOnly(t, rfRunEnv(t, rfEnv{store: store, rootDir: root, queue: fsQueue{},
+		got := rfOnly(t, rfRunEnv(t, rfEnv{store: store, rootDir: root,
 			itunesPathFor: rfTestMapping(root)}, false))
 		require.Equal(t, "itunes-path", got.Reason)
 		require.Empty(t, store.updates)
@@ -381,7 +381,7 @@ func TestRepointFolderAudio_ITunesRootRowRefusedEvenWithLibraryFolder(t *testing
 		rows: map[string][]database.BookFile{"b1": {{ID: "r1", BookID: "b1",
 			FilePath: filepath.Join(root, "books", "itunes", "gone", "Book - 01.mp3"), FileSize: 200,
 			ITunesPersistentID: "ABCDEF0123456789", ITunesPath: "file://localhost/W:/itunes/Book%20-%2001.mp3"}}}}
-	got := rfOnly(t, rfRunEnv(t, rfEnv{store: store, rootDir: root, queue: fsQueue{},
+	got := rfOnly(t, rfRunEnv(t, rfEnv{store: store, rootDir: root,
 		itunesPathFor: rfTestMapping(root)}, false))
 	require.Equal(t, "itunes-path", got.Reason, got.Detail)
 	require.Empty(t, store.updates)
@@ -400,7 +400,7 @@ func TestRepointFolderAudio_ITunesLinkChangedSincePlanIsSkipped(t *testing.T) {
 			}
 		}
 	}
-	got := rfOnly(t, rfRunEnv(t, rfEnv{store: store, rootDir: root, queue: fsQueue{},
+	got := rfOnly(t, rfRunEnv(t, rfEnv{store: store, rootDir: root,
 		itunesPathFor: rfTestMapping(root)}, false))
 	require.Equal(t, rfOutcomeChanged, got.Outcome, got.Error)
 	require.Contains(t, got.Error, "iTunes link changed")
@@ -443,7 +443,7 @@ func TestRepointFolderAudio_ITunesLinkedConsolidationRewritesKeptRowITunesPath(t
 	root := t.TempDir()
 	rfStubProbe(t, 3600)
 	store, target := seedITunesConsolidated(t, root)
-	env := rfEnv{store: store, rootDir: root, queue: fsQueue{}}
+	env := rfEnv{store: store, rootDir: root}
 	env.itunesPathFor = rfTestMapping(root)
 	wantITunes := "file://localhost/W:/lib/Author/Book/Book.m4b"
 
@@ -504,7 +504,7 @@ func TestRepointFolderAudio_ITunesLinkedSizeMatchRewritesITunesPath(t *testing.T
 			FilePath: filepath.Join(folder, "Part 2.mp3"), FileSize: 777,
 			ITunesPersistentID: "PID-p2", ITunesPath: "file://localhost/W:/old/Part%202.mp3"}}},
 	}
-	got := rfOnly(t, rfRunEnv(t, rfEnv{store: store, rootDir: root, queue: fsQueue{},
+	got := rfOnly(t, rfRunEnv(t, rfEnv{store: store, rootDir: root,
 		itunesPathFor: rfTestMapping(root)}, false))
 	require.Equal(t, rfDecisionSizeMatch, got.Decision, got.Reason+" "+got.Detail)
 	require.Equal(t, rfOutcomeApplied, got.Outcome, got.Error)
@@ -528,7 +528,7 @@ func TestRepointFolderAudio_ITunesPathUnmappableIsCleared(t *testing.T) {
 			root := t.TempDir()
 			rfStubProbe(t, 3600)
 			store, _ := seedITunesConsolidated(t, root)
-			got := rfOnly(t, rfRunEnv(t, rfEnv{store: store, rootDir: root, queue: fsQueue{},
+			got := rfOnly(t, rfRunEnv(t, rfEnv{store: store, rootDir: root,
 				itunesPathFor: mapping}, false))
 			require.Equal(t, rfOutcomeApplied, got.Outcome, got.Reason+" "+got.Error)
 			kept, ok := store.updateByID("fb")
@@ -546,7 +546,7 @@ func TestRepointFolderAudio_UnlinkedRowGetsNoITunesPath(t *testing.T) {
 	root := t.TempDir()
 	rfStubProbe(t, 3600)
 	store, _ := seedConsolidated(t, root, 250)
-	got := rfOnly(t, rfRunEnv(t, rfEnv{store: store, rootDir: root, queue: fsQueue{},
+	got := rfOnly(t, rfRunEnv(t, rfEnv{store: store, rootDir: root,
 		itunesPathFor: rfTestMapping(root)}, false))
 	require.Equal(t, rfOutcomeApplied, got.Outcome, got.Error)
 	kept, ok := store.updateByID("fb")
@@ -600,7 +600,7 @@ func TestRepointFolderAudio_RefusesWithoutPathIndex(t *testing.T) {
 	store.indexNotBuilt = true
 	dry := true
 	report, err := repointMissingToFolderAudio(context.Background(),
-		rfEnv{store: store, rootDir: root, queue: fsQueue{}}, rfParams{DryRun: &dry}, &fakeReporter{})
+		rfEnv{store: store, rootDir: root}, rfParams{DryRun: &dry}, &fakeReporter{})
 	require.Error(t, err)
 	require.Contains(t, report.Aborted, "book_atpath index not built")
 	require.Empty(t, store.updates)
@@ -633,7 +633,7 @@ func TestRepointFolderAudio_ReportsRequestedIDsOutOfScope(t *testing.T) {
 	store, _ := seedConsolidated(t, root, 250)
 	dry := true
 	report, err := repointMissingToFolderAudio(context.Background(),
-		rfEnv{store: store, rootDir: root, queue: fsQueue{}},
+		rfEnv{store: store, rootDir: root},
 		rfParams{DryRun: &dry, BookIDs: []string{"b1", "nope"}}, &fakeReporter{})
 	require.NoError(t, err)
 	require.Equal(t, []string{"nope"}, report.OutOfScope)

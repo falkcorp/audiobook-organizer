@@ -92,9 +92,9 @@ const (
 //
 // PLAN SOURCE. The latest saved scan, picked by the rule GET
 // /operations/reconcile/scan/latest uses (ServerDeps.LatestReconcileScan,
-// served by the server's pickLatestReconcileScan over recentReconcileScans):
-// the newest reconcile.scan run that completed with a result that decodes,
-// read on the registry's canonical def id. A newer run that has not
+// served by the server's pickLatestReconcileScan over reconcileScans):
+// the newest reconcile.scan run that completed with a result that decodes.
+// A newer run that has not
 // completed is named in the plan log but does not hide the scan. With no
 // usable scan the plan fails with a message to run "Match missing files"
 // first, rather than listing nothing, which would read as "no file is

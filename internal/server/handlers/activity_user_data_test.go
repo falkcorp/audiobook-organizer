@@ -8,7 +8,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/cockroachdb/pebble/v2"
 	"github.com/cockroachdb/pebble/v2/vfs"
@@ -20,7 +19,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
-	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/opaccess"
 )
 
 // The server's own log is mirrored into the activity log, and GET /activity is a
@@ -31,23 +29,14 @@ import (
 // Repairs operation, and the op-log fallback that reads the same lines.
 
 const (
-	absLine       = "USERDATA-ABS-LINE progress patch: user=01INVENTEDUSER0000000000A currentTime=3600.5"
-	taggedLine    = "USERDATA-TAGGED-LINE something with no recognisable shape"
-	guardLine     = "USERDATA-GUARD-LINE owner action allowed: user=01INVENTEDUSER0000000000A access_email=bruce.wayne@example.invalid"
-	mergeLine     = "USERDATA-MERGE-LINE survivor reconciled"
-	ownerApply    = "USERDATA-OWNER-APPLY-LINE repairs.apply plain.fixer: owner apply by user 01INVENTEDUSER0000000000A (cookie): 1 of 1 owner row(s) written"
-	plainLine     = "PLAIN-SCHEDULER-LINE Next sync in 28m"
-	opLogFallbck  = "USERDATA-OPLOG-LINE owner apply by user 01INVENTEDUSER0000000000A (cookie)"
-	opLogPlain    = "PLAIN-OPLOG-LINE row ran"
-	opLogAttrLine = "ATTR-OPLOG-LINE clean message"
-	attrUserID    = "01INVENTEDATTRUSER000000A"
-	ownerApplyOp  = "op-owner-apply"
-	fallbackOp    = "op-fallback"
+	absLine      = "USERDATA-ABS-LINE progress patch: user=01INVENTEDUSER0000000000A currentTime=3600.5"
+	taggedLine   = "USERDATA-TAGGED-LINE something with no recognisable shape"
+	guardLine    = "USERDATA-GUARD-LINE owner action allowed: user=01INVENTEDUSER0000000000A access_email=bruce.wayne@example.invalid"
+	mergeLine    = "USERDATA-MERGE-LINE survivor reconciled"
+	ownerApply   = "USERDATA-OWNER-APPLY-LINE repairs.apply plain.fixer: owner apply by user 01INVENTEDUSER0000000000A (cookie): 1 of 1 owner row(s) written"
+	plainLine    = "PLAIN-SCHEDULER-LINE Next sync in 28m"
+	ownerApplyOp = "op-owner-apply"
 )
-
-type opLogs map[string][]database.OpLogV2Row
-
-func (m opLogs) GetOpLogsV2(id string, _ int) ([]database.OpLogV2Row, error) { return m[id], nil }
 
 type plainFixer struct{ repairs.Fixer }
 
@@ -77,19 +66,12 @@ func userDataRouter() *gin.Engine {
 		{Type: "system", Source: "abs", Summary: absLine, OperationID: "op-abs"},
 		digest,
 	}}
-	rows := v2Rows{
-		ownerApplyOp: {ID: ownerApplyOp, DefID: repairs.ApplyOpID, Params: `{"fixer_id":"plain.fixer"}`},
-		fallbackOp:   {ID: fallbackOp, DefID: "library.scan"},
-		"op-abs":     {ID: "op-abs", DefID: "library.scan"},
-	}
-	holds := func(c *gin.Context, p auth.Permission) bool { return auth.Can(c.Request.Context(), p) }
 	h := NewActivityHandler(log,
-		opLogs{fallbackOp: {
-			{OperationID: fallbackOp, Level: "info", Message: opLogFallbck, CreatedAt: time.Now()},
-			{OperationID: fallbackOp, Level: "info", Message: opLogPlain, CreatedAt: time.Now()},
-			{OperationID: fallbackOp, Level: "info", Message: opLogAttrLine, Attrs: `{"user_id":"` + attrUserID + `","book":"Hush"}`, CreatedAt: time.Now()},
-		}},
-		WithActivityRepairsAccess(opaccess.NewRepairs(activityFixers{"plain.fixer": plainFixer{}}, rows, holds), rows, nil),
+		WithActivityRepairsAccess(testRepairsAccess()),
+		WithActivityCoreRuns(runRows{
+			ownerApplyOp: {kind: "books.repairs.apply", fixer: "plain.fixer"},
+			"op-abs":     {kind: "books.library.scan"},
+		}),
 		WithActivityOthersUserData(func(c *gin.Context) bool { return auth.Can(c.Request.Context(), auth.PermUsersManage) }),
 	)
 	r := gin.New()
@@ -121,7 +103,7 @@ const (
 
 const ownerApplyOpRead = "owner-apply op"
 
-var userDataLines = []string{absLine, taggedLine, guardLine, mergeLine, ownerApply, opLogFallbck}
+var userDataLines = []string{absLine, taggedLine, guardLine, mergeLine, ownerApply}
 
 func TestActivity_LinesThatNameAUserNeedUsersManage(t *testing.T) {
 	r := userDataRouter()
@@ -136,11 +118,8 @@ func TestActivity_LinesThatNameAUserNeedUsersManage(t *testing.T) {
 		"GET /operations/:id (abs op)": func(p string) *httptest.ResponseRecorder {
 			return userDataDo(r, http.MethodGet, "/operations/op-abs/activity", p, "")
 		},
-		"GET /operations/:id (fallbck)": func(p string) *httptest.ResponseRecorder {
-			return userDataDo(r, http.MethodGet, "/operations/"+fallbackOp+"/activity", p, "")
-		},
 		"POST merged": func(p string) *httptest.ResponseRecorder {
-			return userDataDo(r, http.MethodPost, "/operations/activity/merged", p, `{"ids":["`+ownerApplyOp+`","op-abs","`+fallbackOp+`"]}`)
+			return userDataDo(r, http.MethodPost, "/operations/activity/merged", p, `{"ids":["`+ownerApplyOp+`","op-abs"]}`)
 		},
 	}
 	for name, read := range reads {
@@ -157,7 +136,6 @@ func TestActivity_LinesThatNameAUserNeedUsersManage(t *testing.T) {
 				assert.NotContains(t, w.Body.String(), strings.Fields(line)[0], "%s as %s serves a line that names a user", name, perms)
 			}
 			assert.NotContains(t, w.Body.String(), "01INVENTEDUSER0000000000A", "%s as %s", name, perms)
-			assert.NotContains(t, w.Body.String(), attrUserID, "%s as %s serves an attribute that names a user", name, perms)
 		}
 	}
 
@@ -167,15 +145,11 @@ func TestActivity_LinesThatNameAUserNeedUsersManage(t *testing.T) {
 	for _, line := range []string{absLine, taggedLine, guardLine, mergeLine, ownerApply} {
 		assert.Contains(t, w.Body.String(), strings.Fields(line)[0], "the admin reads %q", line)
 	}
-	assert.Contains(t, reads["GET /operations/:id (fallbck)"](adminUsers).Body.String(), "USERDATA-OPLOG-LINE")
-	assert.Contains(t, reads["POST merged"](adminUsers).Body.String(), "USERDATA-OPLOG-LINE")
-	assert.Contains(t, reads["GET /operations/:id (fallbck)"](adminUsers).Body.String(), attrUserID, "the admin reads the attributes whole")
-	assert.Contains(t, reads["GET /operations/:id (fallbck)"](editorPerms).Body.String(), "ATTR-OPLOG-LINE", "the clean line stays for the editor")
+	assert.Contains(t, reads["POST merged"](adminUsers).Body.String(), "USERDATA-OWNER-APPLY-LINE")
 	assert.Contains(t, reads["GET /operations/:id/activity ("+ownerApplyOpRead+")"](adminUsers).Body.String(), "USERDATA-OWNER-APPLY-LINE")
 
 	// Ordinary lines are untouched for everyone.
 	assert.Contains(t, reads["GET /activity"](viewerPerms).Body.String(), "PLAIN-SCHEDULER-LINE")
-	assert.Contains(t, reads["GET /operations/:id (fallbck)"](viewerPerms).Body.String(), "PLAIN-OPLOG-LINE")
 }
 
 // The total and the page are counted without the withheld lines (the store's
@@ -216,7 +190,7 @@ func TestActivity_BatchedLinesThatNameAUserNeedUsersManage(t *testing.T) {
 	activity.FlushOperation(w, "op-b")
 	w.Flush()
 
-	h := NewActivityHandler(store, nil,
+	h := NewActivityHandler(store,
 		WithActivityOthersUserData(func(c *gin.Context) bool { return auth.Can(c.Request.Context(), auth.PermUsersManage) }))
 	gin.SetMode(gin.TestMode)
 	r := gin.New()

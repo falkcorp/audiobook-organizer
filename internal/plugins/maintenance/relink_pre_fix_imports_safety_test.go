@@ -59,7 +59,6 @@ func TestRelinkPreFixImports_InLockReplanRefusesNewTarget(t *testing.T) {
 	v2 := f.version(t, book, "")
 
 	w := repairs.NewWriter(f.s, f.s, relinkPreFixFixerID, "bulk_update", "repairs-").WithJournal(f.s, f.s, "op-apply")
-	f.applyOp("op-apply", relinkPreFixFixerID)
 	err := fx.Apply(context.Background(), w, fresh)
 	require.True(t, errors.Is(err, repairs.ErrChangedSincePlan), "err=%v", err)
 	require.Empty(t, f.bookFile(t, "r1").VersionID, "linked (v2=%s)", v2.ID)

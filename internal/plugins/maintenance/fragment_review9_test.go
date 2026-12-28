@@ -734,7 +734,6 @@ func retireKeepingRows(t *testing.T, twinOnX bool) {
 
 	// The fold: every row but the twin moves onto x, then S is retired into
 	// x with the twin kept on it.
-	f.applyOp("op-dc", dcFixerID)
 	wd := repairs.NewWriter(f.s, f.s, dcFixerID, "bulk_update", "repairs-").WithJournal(f.s, f.s, "op-dc")
 	var move []string
 	for _, br := range rows[1:] {

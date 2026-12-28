@@ -121,10 +121,6 @@ type resultStore struct {
 	decisions map[string]map[string]database.ReviewDecision
 }
 
-func (s *resultStore) ListOperationsV2Since(time.Time, int) ([]database.OperationV2Row, error) {
-	return nil, nil
-}
-
 func (s *resultStore) ReviewDecisions(runID string) (map[string]database.ReviewDecision, error) {
 	return s.decisions[runID], nil
 }

@@ -381,10 +381,7 @@ type rfCoreEnv struct {
 	Reads rfReads
 	// Writer is nil unless the run is live: a dry run plans on reads and never
 	// builds a writer.
-	Writer rfWriter
-	// Queue is the operation queue the apply checks for a running library scan.
-	// nil is "cannot verify" and refuses the apply.
-	Queue         OpQueueReader
+	Writer        rfWriter
 	RootDir       string
 	ITunesRoots   []string
 	ITunesPathFor func(string) string
@@ -497,7 +494,7 @@ func (p *Plugin) repointMissingToFolderAudioNative(deps t6g7Deps, sched func(tas
 			}
 			env := rfCoreEnv{
 				t6g7Env: t6g7NativeEnv(rc),
-				Reads:   deps.Store, Queue: deps.Store, RootDir: deps.RootDir(),
+				Reads:   deps.Store, RootDir: deps.RootDir(),
 				ITunesRoots: roots, ITunesPathFor: rfProductionITunesPathFor(),
 			}
 			if env.Live {
@@ -788,10 +785,6 @@ func repointMissingToFolderAudioCore(ctx context.Context, params rfParams, env r
 	}
 
 	// --- phase 3: write (parallel, one book per item) ---
-	if err := refuseWhileLibraryScanActive(env.Queue, rfOpName); err != nil {
-		finishRFReport(report, results)
-		return report, err
-	}
 	if env.StandDown == nil {
 		finishRFReport(report, results)
 		return report, fmt.Errorf("%s: acquire scan stand-down: no interlock configured; nothing written", rfOpName)

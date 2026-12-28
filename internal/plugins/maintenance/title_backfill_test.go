@@ -210,12 +210,6 @@ func (d fakeDeps) FetchMetadataByTitle(context.Context, string) (*int, error) {
 	return nil, errors.New("fakeDeps: no metadata fetch service")
 }
 
-// OperationQueueStore hands back the store unchanged: ListActiveOperationsV2 is
-// part of database.Store, so no capability resolution is needed. A MockStore
-// answers (nil, nil) — "no active ops" — so mock-backed tests see an idle queue
-// and the dedupe scan guard lets them through.
-func (d fakeDeps) OperationQueueStore() OpQueueReader { return d.store }
-
 // MergeUserStateStore hands back the store unchanged, as Server's does.
 func (d fakeDeps) MergeUserStateStore() merge.UserStateRepairStore { return d.store }
 

@@ -20,6 +20,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
 	"github.com/falkcorp/audiobook-organizer/internal/books/aicall"
+	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/mediacore/health"
 	corelog "github.com/falkcorp/mediacore/log"
 	"github.com/falkcorp/mediacore/module"
@@ -263,11 +264,11 @@ func (l *lockedWarmup) WarmupStatus() (bool, bool, int64) {
 	return l.f.ready, l.f.done, 0
 }
 
-// parityRow is one log record fed both to HEAD's WithoutUserAttrs, as the JSON
-// attributes its line stores, and to the predicate, as the slog attributes core
-// hands it. The two are written apart on purpose, so the predicate's conversion
-// of slog values is checked against HEAD's reading of the JSON, not against
-// itself.
+// parityRow is one log record fed both to activity.WithoutOthersUserData, as the
+// JSON attributes an activity entry stores, and to the predicate, as the slog
+// attributes core hands it. The two are written apart on purpose, so the
+// predicate's conversion of slog values is checked against the reading of the
+// JSON, not against itself.
 type parityRow struct {
 	name  string
 	raw   string
@@ -275,10 +276,9 @@ type parityRow struct {
 	hide  bool // the predicate's answer
 }
 
-// The predicate hides the line whenever HEAD's WithoutUserAttrs would have
-// removed or altered anything of it (the parity cell), and shows it when HEAD
-// serves it whole.
-func TestTasksRegister_LogOtherUserDataParityWithWithoutUserAttrs(t *testing.T) {
+// The predicate hides the line whenever the activity log would remove or alter
+// anything of it (the parity cell), and shows it when that serves it whole.
+func TestTasksRegister_LogOtherUserDataParityWithTheEntryRule(t *testing.T) {
 	rows := []parityRow{
 		{"numeric user id", `{"user_id":42}`, []slog.Attr{slog.Int("user_id", 42)}, true},
 		{"opaque owner", `{"owner":"x9f3k2"}`, []slog.Attr{slog.String("owner", "x9f3k2")}, true},
@@ -302,16 +302,16 @@ func TestTasksRegister_LogOtherUserDataParityWithWithoutUserAttrs(t *testing.T) 
 	}
 	for _, r := range rows {
 		t.Run(r.name, func(t *testing.T) {
-			var before, after any
+			var before map[string]any
 			require.NoError(t, json.Unmarshal([]byte(r.raw), &before))
-			require.NoError(t, json.Unmarshal([]byte(activity.WithoutUserAttrs(r.raw)), &after))
-			headAlters := !reflect.DeepEqual(before, after)
+			after := activity.WithoutOthersUserData(database.ActivityEntry{Details: before}).Details
+			entryAlters := !reflect.DeepEqual(before, after)
 
 			rec := corelog.Record{Subsystem: "books", Message: "task step done", Attrs: r.attrs}
 			got := otherUserLogData(rec, "")
 			assert.Equal(t, r.hide, got, "the predicate's answer")
-			if headAlters {
-				assert.True(t, got, "HEAD removes something of this line, so the predicate must hide it")
+			if entryAlters {
+				assert.True(t, got, "an activity entry loses something of this line, so the predicate must hide it")
 			}
 		})
 	}

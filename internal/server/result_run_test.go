@@ -128,9 +128,12 @@ func (c resultRunClient) Rows(_ context.Context, id tasks.RunID) iter.Seq2[tasks
 	}
 }
 
-// Runs lists no core runs: the recorder's runs are the books store's.
-func (resultRunClient) Runs(context.Context, tasks.RunQuery) iter.Seq2[tasks.RunView, error] {
-	return func(func(tasks.RunView, error) bool) {}
+// Runs lists no runs on a client with none of its own.
+func (c resultRunClient) Runs(ctx context.Context, q tasks.RunQuery) iter.Seq2[tasks.RunView, error] {
+	if c.Client == nil {
+		return func(func(tasks.RunView, error) bool) {}
+	}
+	return c.Client.Runs(ctx, q)
 }
 
 // withResultRun is ctx inside core run id, its result rows kept by rec: the
@@ -141,9 +144,13 @@ func withResultRun(ctx context.Context, id string, rec resultRecorder) context.C
 }
 
 // serveResults makes srv read per-book results from rec, as the module
-// client's run rows (runRowsClient).
+// client's run rows (runRowsClient). The runs of a client srv already has stay.
 func serveResults(srv *Server, rec resultRecorder) {
-	srv.taskClient = func() tasks.Client { return resultRunClient{rec: rec} }
+	var base tasks.Client
+	if srv.taskClient != nil {
+		base = srv.taskClient()
+	}
+	srv.taskClient = func() tasks.Client { return resultRunClient{Client: base, rec: rec} }
 }
 
 // resultsOf is the recorder srv reads per-book results from; a server without

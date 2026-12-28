@@ -306,12 +306,6 @@ type jobUserStateStore interface {
 // has.
 type jobOperationRecordStore interface {
 	GetOperationByID(id string) (*database.Operation, error)
-	// GetOperationV2 is the v2 counterpart. A job that has to ask "does this
-	// operation exist / is it finished" must consult both keyspaces: ids minted
-	// since 2026-08-23 exist only in v2, and GetOperationByID answers
-	// (nil, nil) for one rather than erroring, so a v1-only check reads every
-	// current operation as deleted. See retention-and-hygiene's opstate sweep.
-	GetOperationV2(id string) (*database.OperationV2Row, error)
 	database.ReviewDecisionReader
 	ListOperations(limit, offset int) ([]database.Operation, int, error)
 	DeleteOperationWithLogs(id string) error

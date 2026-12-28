@@ -4,7 +4,6 @@
 package sysinfo
 
 import (
-	"errors"
 	"strconv"
 	"testing"
 	"time"
@@ -18,7 +17,7 @@ func TestSystemService_CollectSystemStatus_Success(t *testing.T) {
 	mockDB := &database.MockStore{}
 	service := NewSystemService(mockDB, "test", nil)
 
-	status, err := service.CollectSystemStatus(func(*database.OperationV2Row) bool { return true })
+	status, err := service.CollectSystemStatus()
 
 	if err != nil {
 		t.Errorf("expected no error, got %v", err)
@@ -75,62 +74,30 @@ func TestSystemService_PaginateLogs_Success(t *testing.T) {
 	}
 }
 
-type recentRowsStore struct {
-	rows []database.OperationV2Row
-	err  error
-}
-
-func (r recentRowsStore) ListOperationsV2Since(_ time.Time, limit int) ([]database.OperationV2Row, error) {
-	if r.err != nil {
-		return nil, r.err
-	}
-	if limit < len(r.rows) {
-		return r.rows[:limit], nil
-	}
-	return r.rows, nil
-}
-
-// RecentOperations leaves out the rows the caller may not read, still fills the
-// list from the window behind them, drops result_data from every row, serves
-// nothing without a check, and serves nothing on a store error.
+// RecentOperations serves the newest runs, at most the panel's size, without
+// their results, and never nil.
 func TestRecentOperations(t *testing.T) {
-	res := `{"params":{"target_user_id":"user-invented-1"}}`
-	var rows []database.OperationV2Row
+	now, res := time.Now(), "secret"
+	var runs []database.Operation
 	for i := range 8 {
-		def := "library.scan"
-		if i < 6 {
-			def = "repairs.apply"
-		}
-		rows = append(rows, database.OperationV2Row{ID: "op-" + strconv.Itoa(i), DefID: def, Status: "completed", ResultData: &res})
+		runs = append(runs, database.Operation{ID: "op-" + strconv.Itoa(i), CreatedAt: now.Add(time.Duration(i) * time.Minute), ResultData: &res})
 	}
-	store := recentRowsStore{rows: rows}
-	notRepairs := func(row *database.OperationV2Row) bool { return row.DefID != "repairs.apply" }
-
-	got := RecentOperations(store, time.Now(), notRepairs)
-	if len(got) != 2 || got[0].ID != "op-6" || got[1].ID != "op-7" {
-		t.Fatalf("the six hidden rows must not shorten the list: %+v", got)
+	got := RecentOperations(runs)
+	if len(got) != RecentOperationsShown {
+		t.Fatalf("a full list is %d rows, got %d", RecentOperationsShown, len(got))
+	}
+	if got[0].ID != "op-7" || got[4].ID != "op-3" {
+		t.Errorf("not newest first: %+v", got)
 	}
 	for _, op := range got {
 		if op.ResultData != nil {
 			t.Errorf("%s serves result_data", op.ID)
 		}
 	}
-
-	all := RecentOperations(store, time.Now(), func(*database.OperationV2Row) bool { return true })
-	if len(all) != RecentOperationsShown {
-		t.Errorf("a full list is %d rows, got %d", RecentOperationsShown, len(all))
+	if runs[7].ResultData == nil {
+		t.Error("the caller's runs were changed")
 	}
-	for _, op := range all {
-		if op.ResultData != nil {
-			t.Errorf("%s serves result_data to a caller who may read the op", op.ID)
-		}
-	}
-
-	if got := RecentOperations(store, time.Now(), nil); got == nil || len(got) != 0 {
-		t.Errorf("no check serves no operations, got %+v", got)
-	}
-	failing := recentRowsStore{err: errors.New("store down")}
-	if got := RecentOperations(failing, time.Now(), notRepairs); got == nil || len(got) != 0 {
-		t.Errorf("a store error serves an empty, non-nil list, got %+v", got)
+	if got := RecentOperations(nil); got == nil || len(got) != 0 {
+		t.Errorf("no runs serve an empty, non-nil list, got %+v", got)
 	}
 }

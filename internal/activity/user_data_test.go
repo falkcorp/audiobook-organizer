@@ -284,28 +284,23 @@ func TestNamesOthersUserLog(t *testing.T) {
 	}
 }
 
-// WithoutUserAttrs: a log line's message can be clean while its attributes name
+// withoutUserAttrs: a log line's message can be clean while its attributes name
 // a user. Keys that name one go, at any depth and in lists, and so does a value
-// whose text does; the rest is kept, and an empty or non-JSON input is safe.
+// whose text does; the rest is kept.
 func TestWithoutUserAttrs(t *testing.T) {
-	cleaned := WithoutUserAttrs(`{"user_id":"01INVENTEDUSER0000000000A","target_user_id":"x","Username":"bruce_wayne",` +
-		`"email":"bruce.wayne@example.invalid","actor":"selina_kyle","account":"a","book":"Year One",` +
-		`"note":"progress for user 01INVENTEDUSER0000000000B","count":3,` +
-		`"nested":{"owner_email":"b@example.invalid","title":"Hush"},` +
-		`"list":[{"login":"x","title":"Knightfall"},"user 01INVENTEDUSER0000000000C","plain"]}`)
-	var got map[string]any
-	require.NoError(t, json.Unmarshal([]byte(cleaned), &got))
+	var attrs map[string]any
+	require.NoError(t, json.Unmarshal([]byte(`{"user_id":"01INVENTEDUSER0000000000A","target_user_id":"x","Username":"bruce_wayne",`+
+		`"email":"bruce.wayne@example.invalid","actor":"selina_kyle","account":"a","book":"Year One",`+
+		`"note":"progress for user 01INVENTEDUSER0000000000B","count":3,`+
+		`"nested":{"owner_email":"b@example.invalid","title":"Hush"},`+
+		`"list":[{"login":"x","title":"Knightfall"},"user 01INVENTEDUSER0000000000C","plain"]}`), &attrs))
+	got := withoutUserAttrs(attrs)
 	assert.Equal(t, map[string]any{
 		"book":   "Year One",
 		"count":  float64(3),
 		"nested": map[string]any{"title": "Hush"},
 		"list":   []any{map[string]any{"title": "Knightfall"}, "plain"},
 	}, got)
-
-	assert.Equal(t, "", WithoutUserAttrs(""))
-	assert.Equal(t, "{}", WithoutUserAttrs("{}"))
-	assert.Equal(t, "{}", WithoutUserAttrs("not json, email bruce.wayne@example.invalid"))
-	assert.Equal(t, "plain text", WithoutUserAttrs("plain text"))
 }
 
 // The ids a log line carries under a key that names an account, in every shape a
@@ -403,11 +398,6 @@ func TestWithoutOthersUserData_CleansEveryEntrysDetailsLikeAnOpLogLine(t *testin
 	assert.Equal(t, "itunes-playlist-import complete", out.Summary)
 	assert.Contains(t, in.Details, "owner", "the input is not modified")
 	assert.Contains(t, in.Details["nested"], "account_id", "nor its nested maps")
-
-	// The same cleaner serves a line's attributes: one set of rules, two readings.
-	var viaAttrs map[string]any
-	require.NoError(t, json.Unmarshal([]byte(WithoutUserAttrs(`{"owner":"`+u+`","book":"Year One"}`)), &viaAttrs))
-	assert.Equal(t, map[string]any{"book": "Year One"}, viaAttrs)
 }
 
 // A number or a boolean under a user-naming key stays only when the key is one
@@ -415,12 +405,12 @@ func TestWithoutOthersUserData_CleansEveryEntrysDetailsLikeAnOpLogLine(t *testin
 // identifying number, such as a numeric user id, is dropped like a string one,
 // and so is a number under a key that merely ends in the letters "count".
 func TestWithoutUserAttrs_NumbersUnderUserKeysStayOnlyAsCountsAndFlags(t *testing.T) {
-	cleaned := WithoutUserAttrs(`{"user_id":1234567,"owner_id":42,"uid":1000,"account":42,"actor":7,` +
-		`"target_user_id":5,"userCount":3,"owner_flag":true,"user_active":true,` +
-		`"users_cleared":2,"user_count":12,"users_total":40,"owner_only":true,"num_users":3,"n_users":4,"count_users":5,` +
-		`"book_id":99}`)
-	var got map[string]any
-	require.NoError(t, json.Unmarshal([]byte(cleaned), &got))
+	var attrs map[string]any
+	require.NoError(t, json.Unmarshal([]byte(`{"user_id":1234567,"owner_id":42,"uid":1000,"account":42,"actor":7,`+
+		`"target_user_id":5,"userCount":3,"owner_flag":true,"user_active":true,`+
+		`"users_cleared":2,"user_count":12,"users_total":40,"owner_only":true,"num_users":3,"n_users":4,"count_users":5,`+
+		`"book_id":99}`), &attrs))
+	got := withoutUserAttrs(attrs)
 	assert.Equal(t, map[string]any{
 		"users_cleared": float64(2), "user_count": float64(12), "users_total": float64(40), "owner_only": true,
 		"num_users": float64(3), "n_users": float64(4), "count_users": float64(5), "book_id": float64(99),

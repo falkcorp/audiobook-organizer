@@ -10,7 +10,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	"github.com/falkcorp/audiobook-organizer/internal/books/runrecords/runrecordstest"
@@ -676,28 +675,10 @@ func TestMergeChapterGroups_LateSiblingIsSeenUnderTheLock(t *testing.T) {
 }
 
 // The merge never runs alongside a library scan: it shares library.scan's
-// ConcurrencyKey (the registry serializes the two), and a real apply refuses
-// to start while a library.scan is running.
+// ConcurrencyKey, so core runs the two one at a time.
 func TestMergeChapterGroups_NeverAppliesDuringALibraryScan(t *testing.T) {
 	if got := (&mergeChapterGroupsJob{}).Policy().ConcurrencyKey; got != "library.scan" {
 		t.Fatalf("merge-chapter-groups ConcurrencyKey = %q, want library.scan", got)
-	}
-	s := ddRealStore(t)
-	books := chSeedGroup(t, s, "/lib/S/Tale", "Tale", 2, 300)
-	sel := chSelectionFor(t, s, []string{books[0].ID, books[1].ID})
-	if err := s.InsertOperationV2(database.OperationV2Row{ID: "op-scan", DefID: "library.scan", Plugin: "library", Status: "queued"}); err != nil {
-		t.Fatalf("InsertOperationV2: %v", err)
-	}
-	now := time.Now()
-	if err := s.UpdateOperationV2Status("op-scan", "running", &now, nil, nil); err != nil {
-		t.Fatalf("start the scan row: %v", err)
-	}
-	raw, _ := json.Marshal(map[string]any{"dry_run": false, "groups": []chapterGroupSelection{sel}})
-	if _, err := chRunRaw(t, &mergeChapterGroupsJob{}, s, string(raw), false); err == nil || !strings.Contains(err.Error(), "library.scan") {
-		t.Fatalf("real merge ran during a library.scan (err=%v)", err)
-	}
-	if ddMustGet(t, s, books[1].ID).IsSoftDeleted() {
-		t.Fatal("merged during a library.scan")
 	}
 }
 
@@ -758,27 +739,6 @@ func TestMergeChapterGroups_ApplyDoesNotLoadTheLibrary(t *testing.T) {
 	}
 	if cs.fullLoads != 0 {
 		t.Fatalf("a real merge of 3 groups loaded the whole library %d times", cs.fullLoads)
-	}
-}
-
-// A ZOMBIE library.scan row -- "running" in the store, but with no progress
-// for far longer than the registry watchdog lets a live run go quiet -- does
-// not block merges forever. The registry itself skips such rows (no live
-// handle); a live scan is still refused (NeverAppliesDuringALibraryScan).
-func TestMergeChapterGroups_ZombieScanRowDoesNotBlock(t *testing.T) {
-	s := ddRealStore(t)
-	books := chSeedGroup(t, s, "/lib/Z/Tale", "Tale", 2, 300)
-	sel := chSelectionFor(t, s, []string{books[0].ID, books[1].ID})
-	if err := s.InsertOperationV2(database.OperationV2Row{ID: "op-zombie", DefID: "library.scan", Plugin: "library", Status: "queued"}); err != nil {
-		t.Fatalf("InsertOperationV2: %v", err)
-	}
-	long := time.Now().Add(-6 * time.Hour)
-	if err := s.UpdateOperationV2Status("op-zombie", "running", &long, nil, nil); err != nil {
-		t.Fatalf("start the zombie row: %v", err)
-	}
-	res := chApply(t, s, sel)
-	if res.BooksMerged != 1 {
-		t.Fatalf("a zombie scan row blocked the merge: %+v", res.Groups)
 	}
 }
 

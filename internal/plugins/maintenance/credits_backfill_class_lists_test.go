@@ -29,13 +29,12 @@ type failingResultReporter struct{ cbReporter }
 func (r *failingResultReporter) SetResult(any) error { return errors.New("result store unavailable") }
 
 // cbPersistResult stores a result the way the HEAD shell does: the production
-// persist step over HEAD's writer (class lists through the operation queue's
-// row store) and the reporter's result slot. A nil store hands the step no
+// persist step over the store's op rows and the reporter's result slot. A nil store hands the step no
 // writer.
 func cbPersistResult(rep taskkit.Reporter, store *database.PebbleStore, opID string, res *creditsBackfillResult) error {
 	var w t6g3CBResultWriter
 	if store != nil {
-		w = headT6g3Writer{p: &Plugin{deps: fakeDeps{store: store}}, store: store}
+		w = headCBClassLists{store}
 	}
 	_, err := t6g3PersistCreditsBackfillResult(w, opID, res,
 		func(r *creditsBackfillResult) error { return headops.ReporterSetResult(rep, r) },

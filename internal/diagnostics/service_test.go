@@ -15,7 +15,6 @@ import (
 	coredx "github.com/falkcorp/mediacore/health/diagnostics"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -24,12 +23,12 @@ import (
 )
 
 func setupDiagnosticsMocks(t *testing.T) *dbmocks.MockStore {
-	return setupDiagnosticsMocksWith(t, nil, nil)
+	return setupDiagnosticsMocksWith(t, nil)
 }
 
-// setupDiagnosticsMocksWith is setupDiagnosticsMocks with operation rows and
+// setupDiagnosticsMocksWith is setupDiagnosticsMocks with
 // server log rows for the export to read.
-func setupDiagnosticsMocksWith(t *testing.T, ops []database.OperationV2Row, logs []database.SystemActivityLog) *dbmocks.MockStore {
+func setupDiagnosticsMocksWith(t *testing.T, logs []database.SystemActivityLog) *dbmocks.MockStore {
 	store := dbmocks.NewMockStore(t)
 	store.EXPECT().GetAllBooksCore(10000, 0).Return([]database.BookCore{
 		{ID: "book1", Title: "Test Book"},
@@ -45,7 +44,6 @@ func setupDiagnosticsMocksWith(t *testing.T, ops []database.OperationV2Row, logs
 	store.EXPECT().CountAuthors().Return(0, nil).Maybe()
 	store.EXPECT().CountSeries().Return(0, nil).Maybe()
 	store.EXPECT().GetSystemActivityLogs("", 10000).Return(logs, nil).Maybe()
-	store.EXPECT().ListOperationsV2Since(mock.Anything, 100).Return(ops, nil).Maybe()
 	return store
 }
 
@@ -314,32 +312,17 @@ func TestBuildBatchJSONL_EmptyBooks(t *testing.T) {
 }
 
 // ExportOptions is how a bundle is narrowed to what its requester may read:
-// operations.json and logs.json go through the functions it carries, a row
-// they refuse is left out and counted in operations_withheld.txt (so a quiet
-// file is not mistaken for a quiet system), and the zero value changes nothing.
+// operations.json holds the runs CoreRuns lists (its error in a file beside
+// them), logs.json goes through Log, a line it refuses is left out and counted
+// in logs_withheld.txt (so a quiet file is not mistaken for a quiet system), and
+// the zero value lists no runs and changes no log line.
 func TestSections_AppliesExportOptions(t *testing.T) {
 	now := time.Now()
-	repairResult, repairParams := `{"items":[{"user_id":"01INVENTEDLISTENER000000A"}]}`, `{"target_user_id":"01INVENTEDLISTENER000000A"}`
-	scanResult := `{"scanned":3}`
-	ops := []database.OperationV2Row{
-		{ID: "op-hidden", DefID: "repairs.apply", Params: repairParams, ResultData: &repairResult},
-		{ID: "op-blanked", DefID: "maintenance.repair-merged-user-state", Params: repairParams, ResultData: &repairResult},
-		{ID: "op-scan", DefID: "library.scan", Params: `{}`, ResultData: &scanResult},
-	}
 	logs := []database.SystemActivityLog{
 		{ID: 1, UserID: "01INVENTEDLISTENER000000A", Source: "abs", Message: "progress patch user=01INVENTEDLISTENER000000A", CreatedAt: now},
 		{ID: 2, UserID: "01INVENTEDLISTENER000000A", Source: "scanner", Message: "scan complete count=12", CreatedAt: now},
 	}
 	opts := ExportOptions{
-		Operation: func(r database.OperationV2Row) (database.OperationV2Row, bool) {
-			switch r.ID {
-			case "op-hidden":
-				return r, false
-			case "op-blanked":
-				r.Params, r.ResultData = "", nil
-			}
-			return r, true
-		},
 		Log: func(l database.SystemActivityLog) (database.SystemActivityLog, bool) {
 			l.UserID = ""
 			return l, !strings.Contains(l.Message, "user=")
@@ -350,30 +333,22 @@ func TestSections_AppliesExportOptions(t *testing.T) {
 	}
 
 	export := func(opts ExportOptions) *dxtest.Bundle {
-		svc := NewService(setupDiagnosticsMocksWith(t, ops, logs), nil)
+		svc := NewService(setupDiagnosticsMocksWith(t, logs), nil)
 		return bundle(t, svc, Narrowing{Options: opts}, "general")
 	}
 
 	b := export(opts)
 	opsJSON, logsJSON := file(t, b, SectionOperations, "operations.json"), file(t, b, SectionLogs, "logs.json")
-	assert.NotContains(t, opsJSON, "op-hidden", "a row the requester may not read is left out")
-	assert.NotContains(t, opsJSON, "01INVENTEDLISTENER000000A", "no user id survives in an operation row")
-	assert.Contains(t, opsJSON, "op-blanked", "a row whose result is user data stays, blanked")
-	assert.Contains(t, opsJSON, "op-scan")
-	assert.Contains(t, opsJSON, `scanned`, "an ordinary result is untouched")
-	assert.Contains(t, opsJSON, "run-core", "core runs are written beside the v2 rows")
+	assert.Contains(t, opsJSON, "run-core", "what was listed before the error is written")
 	assert.Contains(t, file(t, b, SectionOperations, "operations_core_error.txt"), "half the listing")
-	assert.Contains(t, file(t, b, SectionOperations, "operations_withheld.txt"), "1 operation row(s)")
 	assert.Contains(t, file(t, b, SectionLogs, "logs_withheld.txt"), "1 log line(s)")
 	assert.NotContains(t, logsJSON, "01INVENTEDLISTENER000000A", "neither the user id column nor a line naming a user")
 	assert.Contains(t, logsJSON, "scan complete")
-	assert.Equal(t, 2, b.Manifest.Redactions[coredx.LayerPermission], "the withheld rows are counted under the permission layer")
+	assert.Equal(t, 1, b.Manifest.Redactions[coredx.LayerPermission], "the withheld line is counted under the permission layer")
 
 	b = export(ExportOptions{})
 	opsJSON, logsJSON = file(t, b, SectionOperations, "operations.json"), file(t, b, SectionLogs, "logs.json")
-	assert.Contains(t, opsJSON, "op-hidden", "the zero options keep every row whole")
-	assert.Contains(t, opsJSON, "01INVENTEDLISTENER000000A")
+	assert.NotContains(t, opsJSON, "run-core")
 	assert.Contains(t, logsJSON, "progress patch")
-	assert.False(t, has(b, SectionOperations, "operations_withheld.txt"))
 	assert.False(t, has(b, SectionLogs, "logs_withheld.txt"))
 }

@@ -27,7 +27,6 @@ import (
 	"github.com/falkcorp/mediacore/health"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
 
@@ -241,7 +240,7 @@ func degradedOf(t *testing.T, path string, handler gin.HandlerFunc) []string {
 func statusHandler(t *testing.T, raised tokenRaise) *Handler {
 	t.Helper()
 	svc := systemmocks.NewMockSystemService(t)
-	svc.EXPECT().CollectSystemStatus(mock.Anything).Return(&sysinfo.SystemStatus{Status: "ok"}, nil).Maybe()
+	svc.EXPECT().CollectSystemStatus().Return(&sysinfo.SystemStatus{Status: "ok"}, nil).Maybe()
 	return New(
 		func() SystemStore { return raised.store },
 		svc, nil, nil, nil,

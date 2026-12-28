@@ -210,17 +210,13 @@ type latestMatchedStore struct {
 	database.MockStore
 	ops     []database.Operation
 	opsErr  error
-	v2Rows  []database.OperationV2Row
-	v2Err   error
+	runs    []tasks.RunView
+	runsErr error
 	results map[string][]database.OperationResult
 }
 
 func (s *latestMatchedStore) GetRecentOperations(limit int) ([]database.Operation, error) {
 	return s.ops, s.opsErr
-}
-
-func (s *latestMatchedStore) ListOperationsV2Since(since time.Time, limit int) ([]database.OperationV2Row, error) {
-	return s.v2Rows, s.v2Err
 }
 
 // resultsClient serves each run's results as core rows (the side-records
@@ -250,36 +246,36 @@ func (c resultsClient) Checkpoint(context.Context, tasks.RunID, string) ([]byte,
 	return nil, false, nil
 }
 
-// clientFor is the store's results as core rows, with views as the core runs.
-func clientFor(s *latestMatchedStore, views ...tasks.RunView) resultsClient {
-	return resultsClient{fetchRunClient: &fetchRunClient{views: views}, results: s.results}
+// clientFor is the store's results as core rows over its runs.
+func clientFor(s *latestMatchedStore) resultsClient {
+	return resultsClient{fetchRunClient: &fetchRunClient{views: s.runs, err: s.runsErr}, results: s.results}
 }
 
-func TestLatestMatchedBookIDs_BothKeyspacesErrorYieldsNothing(t *testing.T) {
+func TestLatestMatchedBookIDs_EveryListingErrorYieldsNothing(t *testing.T) {
 	store := &latestMatchedStore{
-		opsErr: fmt.Errorf("db error"),
-		v2Err:  fmt.Errorf("db error"),
+		opsErr:  fmt.Errorf("db error"),
+		runsErr: fmt.Errorf("db error"),
 	}
 	if result := metabatch.LatestMatchedBookIDs(t.Context(), store, clientFor(store)); len(result) != 0 {
-		t.Errorf("expected no matches when neither keyspace answers, got %v", result)
+		t.Errorf("expected no matches when no listing answers, got %v", result)
 	}
 }
 
-// The retired v1 listing is never consulted, even on a books-only store.
-func TestLatestMatchedBookIDs_LegacyErrorDoesNotHideV2Results(t *testing.T) {
+// The retired v1 listing is never consulted.
+func TestLatestMatchedBookIDs_LegacyErrorDoesNotHideResults(t *testing.T) {
 	now := time.Now()
 	store := &latestMatchedStore{
 		opsErr: fmt.Errorf("v1 unavailable"),
-		v2Rows: []database.OperationV2Row{
-			{ID: "op-v2", DefID: metabatch.CandidateFetchDefID, Status: "completed", QueuedAt: now},
+		runs: []tasks.RunView{
+			{ID: "op-core", Kind: fetchKind, State: tasks.StateSucceeded, Created: now},
 		},
 		results: map[string][]database.OperationResult{
-			"op-v2": {{BookID: "book-a", Status: "matched", CreatedAt: now}},
+			"op-core": {{BookID: "book-a", Status: "matched", CreatedAt: now}},
 		},
 	}
 	result := metabatch.LatestMatchedBookIDs(t.Context(), store, clientFor(store))
 	if !result["book-a"] {
-		t.Errorf("v2-keyed match must survive a v1 listing error, got %v", result)
+		t.Errorf("a match must survive a v1 listing error, got %v", result)
 	}
 }
 
@@ -287,7 +283,8 @@ func TestLatestMatchedBookIDs_LegacyErrorDoesNotHideV2Results(t *testing.T) {
 func TestLatestMatchedBookIDs_ListingErrorYieldsNothing(t *testing.T) {
 	now := time.Now()
 	store := &latestMatchedStore{
-		v2Err: fmt.Errorf("v2 unavailable"),
+		runs:    []tasks.RunView{{ID: "op-v1", Kind: fetchKind, State: tasks.StateSucceeded, Created: now}},
+		runsErr: fmt.Errorf("core unavailable"),
 		results: map[string][]database.OperationResult{
 			"op-v1": {{BookID: "book-old", Status: "matched", CreatedAt: now}},
 		},
@@ -308,8 +305,8 @@ func TestLatestMatchedBookIDs_NoOps(t *testing.T) {
 func TestLatestMatchedBookIDs_MatchedAndUnmatched(t *testing.T) {
 	now := time.Now()
 	store := &latestMatchedStore{
-		v2Rows: []database.OperationV2Row{
-			{ID: "op-1", DefID: metabatch.CandidateFetchDefID},
+		runs: []tasks.RunView{
+			{ID: "op-1", Kind: fetchKind, State: tasks.StateSucceeded, Created: now},
 		},
 		results: map[string][]database.OperationResult{
 			"op-1": {
@@ -336,8 +333,9 @@ func TestLatestMatchedBookIDs_LatestWins(t *testing.T) {
 	early := time.Now().Add(-1 * time.Hour)
 	late := time.Now()
 	store := &latestMatchedStore{
-		v2Rows: []database.OperationV2Row{
-			{ID: "op-1", DefID: metabatch.CandidateFetchDefID, QueuedAt: early},
+		runs: []tasks.RunView{
+			{ID: "op-1", Kind: fetchKind, State: tasks.StateSucceeded, Created: early},
+			{ID: "op-2", Kind: fetchKind, State: tasks.StateSucceeded, Created: late},
 		},
 		results: map[string][]database.OperationResult{
 			"op-1": {
@@ -349,8 +347,7 @@ func TestLatestMatchedBookIDs_LatestWins(t *testing.T) {
 			},
 		},
 	}
-	client := clientFor(store, tasks.RunView{ID: "op-2", Kind: fetchKind, State: tasks.StateSucceeded, Created: late})
-	result := metabatch.LatestMatchedBookIDs(t.Context(), store, client)
+	result := metabatch.LatestMatchedBookIDs(t.Context(), store, clientFor(store))
 	if !result["book-y"] {
 		t.Error("expected the core run's new match")
 	}
@@ -362,9 +359,9 @@ func TestLatestMatchedBookIDs_LatestWins(t *testing.T) {
 func TestLatestMatchedBookIDs_IgnoresNonCandidateFetchOps(t *testing.T) {
 	now := time.Now()
 	store := &latestMatchedStore{
-		v2Rows: []database.OperationV2Row{
-			{ID: "op-scan", DefID: "library.scan"},
-			{ID: "op-fetch", DefID: metabatch.CandidateFetchDefID},
+		runs: []tasks.RunView{
+			{ID: "op-scan", Kind: "books.library.scan", State: tasks.StateSucceeded, Created: now},
+			{ID: "op-fetch", Kind: fetchKind, State: tasks.StateSucceeded, Created: now},
 		},
 		results: map[string][]database.OperationResult{
 			"op-scan": {

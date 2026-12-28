@@ -75,7 +75,6 @@ func (listsG3Host) ActivityLogNightlyCompactionEnabled() bool             { retu
 func (listsG3Host) ActivityLogCompactionDays() int                        { return 30 }
 func (listsG3Host) ActivityLogRetentionChangeDays() int                   { return 90 }
 func (listsG3Host) ActivityLogRetentionDebugDays() int                    { return 7 }
-func (listsG3Host) OperationQueueStore() maintenance.OpQueueReader        { return nil }
 func (listsG3Host) RunAutoPurgeSoftDeleted(context.Context, string) error { return nil }
 func (listsG3Host) CleanupOrphanedTempFiles(string, string) int           { return 0 }
 func (listsG3Host) CleanupTrashedVersions(context.Context) (versions.CleanupResult, error) {
@@ -94,7 +93,6 @@ func (listsG3Host) InvalidateAuthorsCache() {}
 type listsG4Host struct{ root string }
 
 func (h listsG4Host) RootDir() string                                 { return h.root }
-func (listsG4Host) OperationQueueStore() maintenance.OpQueueReader    { return nil }
 func (listsG4Host) HasDedupEngine() bool                              { return false }
 func (listsG4Host) HasAIParsing() bool                                { return false }
 func (listsG4Host) FileProvenanceStore() database.FileProvenanceStore { return nil }
@@ -113,7 +111,6 @@ func (h listsG5Host) RootDir() string { return h.root }
 func (listsG5Host) RunMetadataRefreshScan(context.Context, operations.ProgressReporter) error {
 	return nil
 }
-func (h listsG5Host) OperationQueueStore() maintenance.OpQueueReader { return h.s }
 func (listsG5Host) PlanLibraryClone(*database.Book, []database.BookFile) ([]string, error) {
 	return nil, nil
 }
