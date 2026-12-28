@@ -283,7 +283,7 @@ var layerOf = map[string]int{
 	"internal/plugins/deluge":                  4, // family: internal/plugins/* is jobs
 	"internal/plugins/maintenance":             4, // family: internal/plugins/* is jobs
 	"internal/plugins/metafetch":               4, // family: internal/plugins/* is jobs
-	"internal/scheduler":                       4, // table: jobs
+	"internal/books/metaupgrade":               4, // table: jobs (the metadata-upgrade task over internal/metabatch)
 	"internal/testutil":                        4, // computed: max of imports=4, floored at 3
 	"internal/testutil/legacybackup":           3, // computed: max of imports=3 (internal/backup); HEAD's backup writer, test fixture code since the F8 backup flip
 	"pkg/plugin/sdk":                           4, // computed: max of imports=4, floored at 3
@@ -522,7 +522,7 @@ var namedLayer = map[string]int{
 	"internal/scanner": 3, "internal/externalids": 3, "internal/audiobooks": 3, "internal/metafetch": 3,
 	"internal/reconcile": 3, "internal/repairs": 3, "internal/undo": 3, "internal/usermerge": 3,
 	// Layer 4 jobs.
-	"internal/operations/registry": 4, "internal/scheduler": 4, "internal/maintenance/jobs": 4,
+	"internal/operations/registry": 4, "internal/books/metaupgrade": 4, "internal/maintenance/jobs": 4,
 	// Layer 5 transport.
 	"internal/syncapi": 5,
 	// Layer 6 entry: the module-root main package.

@@ -91,8 +91,6 @@ linters:
         # progress handle over the run's progress callback: both methods return
         # nil unconditionally. sdk.ProgressSink is the one Reporter method
         # sdk.NewProgress calls, so the sdk helper's discards stay in this bucket.
-        - (github.com/falkcorp/audiobook-organizer/internal/scheduler.t7ProgressReporter).Log
-        - (github.com/falkcorp/audiobook-organizer/internal/scheduler.t7ProgressReporter).UpdateProgress
         - (github.com/falkcorp/audiobook-organizer/internal/server.t7ProgressReporter).Log
         - (github.com/falkcorp/audiobook-organizer/internal/server.t7ProgressReporter).UpdateProgress
         - (github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk.ProgressSink).UpdateProgress

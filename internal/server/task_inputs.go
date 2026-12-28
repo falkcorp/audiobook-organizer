@@ -12,6 +12,7 @@ import (
 
 	"github.com/falkcorp/mediacore/tasks"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/metaupgrade"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/deluge"
@@ -21,7 +22,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	maintenanceplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/maintenance"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
-	"github.com/falkcorp/audiobook-organizer/internal/scheduler"
 
 	acoustidplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/acoustid"
 	dedupplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/dedup"
@@ -53,7 +53,7 @@ type TaskInputs struct {
 	// module builds no dedup kinds.
 	DedupEnabled bool
 	Dedup        dedupplugin.BooksTaskInputs
-	Scheduler    scheduler.BooksTaskInputs
+	MetaUpgrade  metaupgrade.Inputs
 	Repairs      repairs.BooksTaskInputs
 	// T7 is the server's own kinds (t7KindList) over this server; the books
 	// module sets StandDownKey and Schedules.
@@ -81,7 +81,7 @@ func (s *Server) TaskInputs() (TaskInputs, error) {
 	mfs := s.metadataFetchService
 
 	var candidates metafetchplugin.CandidateReads = unavailableCandidates{}
-	var upgrader scheduler.MetadataUpgrader = unavailableUpgrader{}
+	var upgrader metaupgrade.Upgrader = unavailableUpgrader{}
 	if mfs != nil {
 		candidates = mfs
 		upgrader = metabatch.NewMetadataUpgradeService(store, mfs)
@@ -204,7 +204,7 @@ func (s *Server) TaskInputs() (TaskInputs, error) {
 			Candidates: acoustidCands,
 			NewEngine:  acoustidEngine,
 		},
-		Scheduler: scheduler.BooksTaskInputs{Upgrader: upgrader},
+		MetaUpgrade: metaupgrade.Inputs{Upgrader: upgrader},
 		Repairs: repairs.BooksTaskInputs{
 			Fixers:    maintenanceplugin.New(s).Repairs().List(),
 			Guard:     store,
@@ -282,10 +282,10 @@ func (s *Server) ScheduleHooks() ScheduleHooks {
 }
 
 // identificationPending is whether the identification dirty set holds a book,
-// for the books schedule: scheduler.IdentDirtySetNonEmpty over the server's
+// for the books schedule: identDirtySetNonEmpty over the server's
 // store (a store without the set answers true, no store answers false).
 func (s *Server) identificationPending() (bool, error) {
-	return scheduler.IdentDirtySetNonEmpty(s.storeForWiring())
+	return identDirtySetNonEmpty(s.storeForWiring())
 }
 
 // unavailableCandidates stands for the absent metadata fetch service as

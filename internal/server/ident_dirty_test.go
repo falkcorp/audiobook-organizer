@@ -1,7 +1,7 @@
-// file: internal/scheduler/ident_dirty_test.go
+// file: internal/server/ident_dirty_test.go
 // guid: edf322ca-86f8-44fe-ae0e-9594b386d982
 
-package scheduler
+package server
 
 import (
 	"errors"
@@ -35,7 +35,7 @@ func TestIdentDirtySetNonEmpty(t *testing.T) {
 		"a set that cannot be read": {dirtyPages{err: sealed}, false, sealed},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got, err := IdentDirtySetNonEmpty(tc.store)
+			got, err := identDirtySetNonEmpty(tc.store)
 			require.ErrorIs(t, err, tc.err)
 			require.Equal(t, tc.want, got)
 		})

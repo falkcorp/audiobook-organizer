@@ -1,7 +1,0 @@
-# file: internal/arch/testdata/headjobs/scheduler.txt
-# guid: af89db51-3a93-4695-a60b-ab6ffdc01a9f
-# Shrink-only: see internal/arch/head_jobs_ratchet_test.go.
-internal/books/tasklists.go
-internal/books/tasklists_test.go
-internal/server/server.go
-internal/server/task_inputs.go

@@ -94,10 +94,6 @@ func init() {
 	// reconcile_ops.go
 	addOpRegistrar(func(s *Server, reg *opsregistry.Registry) error { return s.RegisterReconcileScanOpV2(reg) })
 	addOpRegistrar(func(s *Server, reg *opsregistry.Registry) error { return s.RegisterReconcileApplyOp(reg) })
-	// scheduler_extra_ops.go (ExtraOpsRegistrar, internal/scheduler)
-	addOpRegistrar(func(s *Server, reg *opsregistry.Registry) error {
-		return s.extraOpsRegistrar.RegisterMetadataUpgradeOp(reg)
-	})
 	// series_rename_ops.go
 	addOpRegistrar(func(s *Server, reg *opsregistry.Registry) error { return s.RegisterSeriesRenameOp(reg) })
 }

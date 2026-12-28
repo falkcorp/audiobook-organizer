@@ -5,6 +5,7 @@ internal/booklock/booklock.go
 internal/books/ai_flip.go
 internal/books/book_keyed_rows_guard_test.go
 internal/books/book_keyed_writes_guard_test.go
+internal/books/metaupgrade/metaupgrade.go
 internal/books/resources_test.go
 internal/books/scan_kinds_executor_test.go
 internal/books/writer/call_test.go
@@ -211,9 +212,6 @@ internal/repairs/repairs_test.go
 internal/repairs/standdown_beats_test.go
 internal/repairs/standdown_lease_test.go
 internal/repairs/writer_declared_test.go
-internal/scheduler/books_tasklists.go
-internal/scheduler/extra_ops.go
-internal/scheduler/kinds_t7.go
 internal/server/ai_ops.go
 internal/server/ai_scan_apply_op.go
 internal/server/aiscan_op.go

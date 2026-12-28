@@ -5,12 +5,12 @@ package dedup
 
 import "testing"
 
-// TestSplitCompositeAuthorName_RejectsNumberedComposites documents WHY the two
+// TestSplitCompositeAuthorName_RejectsNumberedComposites documents WHY the
 // composite-split call sites carry no CleanAuthorNameForCreation gate, and
 // fails if that stops being true.
 //
-// The split scans in internal/plugins/maintenance/author.go and
-// internal/scheduler/extra_ops.go both create an author row per part. Adding
+// The split scan in internal/plugins/maintenance/author.go creates an author
+// row per part. Adding
 // the creation gate there looks obviously right and is in fact useless: this
 // splitter already refuses to split a composite carrying chapter numbering, so
 // the gate could never fire for that class. It would, however, start dropping

@@ -97,5 +97,5 @@ func runMetadataRefreshCore(ctx context.Context, _ struct{}, env runMetadataRefr
 
 // --- metadata-upgrade ---
 // Removed 2026-09-27: maintenance.metadata-upgrade duplicated
-// scheduler.metadata-upgrade (internal/scheduler/extra_ops.go), which now
+// scheduler.metadata-upgrade (internal/books/metaupgrade), which now
 // lists this ID as a FormerID so old rows and enqueues still resolve.

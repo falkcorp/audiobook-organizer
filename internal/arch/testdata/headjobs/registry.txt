@@ -110,11 +110,6 @@ internal/plugins/maintenance/user_merge_head_test.go
 internal/plugins/maintenance/version_group_primary_repair_head_test.go
 internal/plugins/metafetch/head_shells_test.go
 internal/repairs/repairs_test.go
-internal/scheduler/extra_ops.go
-internal/scheduler/kinds_t7.go
-internal/scheduler/kinds_t7_test.go
-internal/scheduler/metadata_standdown_test.go
-internal/scheduler/metadata_upgrade_registration_test.go
 internal/server/ai_ops.go
 internal/server/ai_scan_apply_op.go
 internal/server/aiscan_op.go
