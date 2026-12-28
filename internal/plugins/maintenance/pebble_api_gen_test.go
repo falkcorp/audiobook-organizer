@@ -20,7 +20,7 @@ import (
 	time "time"
 )
 
-// pebbleAPI is every exported method of *database.PebbleStore (829). Test fakes
+// pebbleAPI is every exported method of *database.PebbleStore (832). Test fakes
 // embed it instead of *database.PebbleStore; see tools/cmd/pebbleapi.
 type pebbleAPI interface {
 	AbandonReviewItemClaim(id string) (*database.ReviewItem, error)
@@ -213,6 +213,7 @@ type pebbleAPI interface {
 	DeleteReviewItemIfPending(id string) (bool, error)
 	DeleteRole(id string) error
 	DeleteRunV3(id string, allowed []state.V3) (deleted bool, err error)
+	DeleteScanLeftAlone(ctx context.Context, folder string) error
 	DeleteScanPending(ctx context.Context, id string) error
 	DeleteSeries(id int) error
 	DeleteSeriesFromMemDB(id int)
@@ -547,6 +548,7 @@ type pebbleAPI interface {
 	ListRoles() ([]database.Role, error)
 	ListRunEventsV3(id string, limit int) ([]database.Transition, error)
 	ListRunsV3(q database.RunQuery) (database.RunPage, error)
+	ListScanLeftAlone(ctx context.Context) (map[string]database.ScanLeftAlone, error)
 	ListScanPending(ctx context.Context, state string, after string, limit int) ([]database.ScanPending, error)
 	ListSoftDeletedBooks(limit int, offset int, olderThan *time.Time) ([]database.Book, error)
 	ListSwappingBookVersions() ([]database.BookVersion, error)
@@ -637,6 +639,7 @@ type pebbleAPI interface {
 	PutLSHEntries(fileID string, bookID string, subs []fingerprint.Subprint, bands []byte) error
 	PutMetadataCache(entry *database.MetadataCandidateCache) error
 	PutRowMarkV3(id string, m database.RowMarkV3) (err error)
+	PutScanLeftAlone(ctx context.Context, n database.ScanLeftAlone) error
 	PutSchedV3(st database.SchedState) error
 	PutSnapshotPageV3(id string, page int, keys []string) (err error)
 	PutTranscribeStats(s *database.TranscribeStats) error

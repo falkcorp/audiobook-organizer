@@ -166,7 +166,7 @@ func (ss *ScanService) PerformFastScan(ctx context.Context, req *ScanRequest, lo
 	deferrals.ensureFetched(ctx, log, func() []string { return unfinishedGuardRoots(log) })
 	var notes *leftAloneNotes
 	if !full && !origin.explicit {
-		notes = loadLeftAlone(ctx, ss.db, log)
+		notes = loadLeftAlone(ctx, ss.db, ss.config(), log)
 	}
 	roots = orderFoldersForResume(roots)
 	checkpoint := folderDoneCheckpointer(req.Checkpoint, roots)

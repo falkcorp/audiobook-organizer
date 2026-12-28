@@ -443,7 +443,7 @@ func (ss *ScanService) withScanSetup(ctx context.Context, opID string, req *Scan
 		// The caller publishes a line of its own as each folder ends, which
 		// would hide the book another folder is still on.
 		ctx, left := withLeftAloneRun(ctx)
-		rules, err := leftAloneRulesNow(ctx)
+		rules, err := leftAloneRulesNow(ctx, ss.config())
 		if err != nil {
 			log.Warn("Files left alone are not noted in this batch, the import paths cannot be read: %v", err)
 		}
