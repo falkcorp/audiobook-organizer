@@ -11,8 +11,9 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
+
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
 
 func (p *Plugin) seriesPhantomRepairDef() sdk.OperationDef {
@@ -42,7 +43,7 @@ func (p *Plugin) runSeriesPhantomRepair(ctx context.Context, raw json.RawMessage
 	}
 	result, err := p.seriesPhantomRepair(ctx, params, reporter)
 	if result != nil {
-		if serr := registry.ReporterSetResult(reporter, result); serr != nil {
+		if serr := headops.ReporterSetResult(reporter, result); serr != nil {
 			// A fake reporter cannot persist; the log lines already carry the
 			// counts, so this is informational.
 			reporter.Logger().Debug("series-phantom-repair: result not persisted", "err", serr)

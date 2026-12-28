@@ -20,7 +20,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/authormerge"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
@@ -86,47 +85,23 @@ func aiAuthorReviewCore(ctx context.Context, p handlers.AIReviewOpParams, env ai
 	return result, nil
 }
 
-// aiAuthorReviewDef is HEAD's definition. Its Run is the v2 shell.
-func (s *Server) aiAuthorReviewDef() opsregistry.OperationDef {
-	return opsregistry.OperationDef{
-		ID:              handlers.AIAuthorReviewDefID,
-		Liveness:        opsregistry.LivenessManual,
-		Plugin:          "ai",
-		DisplayName:     "AI Author Duplicate Review",
-		Description:     "Uses AI to review and identify duplicate author entries in the library.",
-		DefaultPriority: opsregistry.PriorityNormal,
-		Cancellable:     true,
-		Timeout:         2 * time.Hour,
-		// ResumeRequeue: the review writes no store row, so a re-run after a restart only
-		// repeats the AI calls.
-		ResumePolicy:   opsregistry.ResumeRequeue,
-		ConcurrencyKey: handlers.AIAuthorReviewDefID,
-		Permissions:    []auth.Permission{auth.PermLibraryEditMetadata},
-		Capabilities:   []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite, opsregistry.CapNetworkOpenAI},
-		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
-			var p handlers.AIReviewOpParams
-			if len(rawParams) > 0 {
-				if err := json.Unmarshal(rawParams, &p); err != nil {
-					return fmt.Errorf("ai.author-review: decode params: %w", err)
-				}
-			}
-			_, err := aiAuthorReviewCore(ctx, p, aiAuthorReviewEnv{t7Env: t7HeadEnv(reporter, true), Store: s.Ops(), AI: s.aiParserOrDisabled()})
-			return err
-		},
-	}
-}
-
-// RegisterAIAuthorReviewOp registers the "ai.author-review" v2 OperationDef.
-func (s *Server) RegisterAIAuthorReviewOp(reg *opsregistry.Registry) error {
-	return reg.RegisterOp(s.aiAuthorReviewDef())
-}
-
 // aiAuthorReviewNative is the native books.ai.author-review kind. The body reads
 // the library and the model and writes no store row, so it is declared ReadOnly,
 // and it returns the suggestions HEAD stored with ReporterSetResult.
 func (s *Server) aiAuthorReviewNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(handlers.AIAuthorReviewDefID)
-	c := t7Common(s.aiAuthorReviewDef(), sched)
+	c := t7Common(kind, sched, tasks.Common{
+		Title:    "AI Author Duplicate Review",
+		Help:     "Uses AI to review and identify duplicate author entries in the library.",
+		Priority: tasks.PriorityNormal,
+		Timeout:  2 * time.Hour,
+		// ResumeFromZero: the review writes no store row, so a re-run after a restart only
+		// repeats the AI calls.
+		Resume:         tasks.ResumeFromZero,
+		ConcurrencyKey: tasks.Key("books." + handlers.AIAuthorReviewDefID),
+		Perms:          t7Perms(auth.PermLibraryEditMetadata),
+		Ready:          []tasks.ReadySignal{t7SignalMemDB},
+	})
 	c.Effects = tasks.ReadOnly()
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, any]{
 		Common: c,
@@ -354,50 +329,26 @@ func (h headAIMergeApply) MergeDeleteAuthor(opID string, mergeID, keepID int, su
 
 func (h headAIMergeApply) InvalidateDedupCache() { h.s.dedupCache.InvalidateAll() }
 
-// aiMergeApplyDef is HEAD's definition. Its Run is the v2 shell.
-func (s *Server) aiMergeApplyDef() opsregistry.OperationDef {
-	return opsregistry.OperationDef{
-		ID:              handlers.AIAuthorMergeApplyDefID,
-		Liveness:        opsregistry.LivenessManual,
-		Plugin:          "ai",
-		DisplayName:     "AI Author Merge Apply",
-		Description:     "Applies AI-suggested author merge, rename, alias, and split actions to the library.",
-		DefaultPriority: opsregistry.PriorityNormal,
-		Cancellable:     true,
-		Timeout:         1 * time.Hour,
-		// Re-run from the start after a restart (the native kind derives
-		// ResumeFromZero): a rename writes the same name again, a merge or
-		// alias of a variant already merge-deleted reads its tombstone and
-		// does nothing, and a re-run's alias step skips that variant rather
-		// than aliasing the kept author to its own name.
-		ResumePolicy:   opsregistry.ResumeRequeue,
-		ConcurrencyKey: handlers.AIAuthorMergeApplyDefID,
-		Permissions:    []auth.Permission{auth.PermLibraryEditMetadata},
-		Capabilities:   []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite},
-		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
-			var p handlers.AIMergeApplyOpParams
-			if len(rawParams) > 0 {
-				if err := json.Unmarshal(rawParams, &p); err != nil {
-					return fmt.Errorf("ai.author-merge-apply: decode params: %w", err)
-				}
-			}
-			h := headAIMergeApply{ServerOpsStore: s.Ops(), s: s}
-			return aiMergeApplyCore(ctx, p, aiMergeApplyEnv{t7Env: t7HeadEnv(reporter, true), Store: h, Writer: h})
-		},
-	}
-}
-
-// RegisterAIAuthorMergeApplyOp registers the "ai.author-merge-apply" v2 OperationDef.
-func (s *Server) RegisterAIAuthorMergeApplyOp(reg *opsregistry.Registry) error {
-	return reg.RegisterOp(s.aiMergeApplyDef())
-}
-
 // aiMergeApplyNative is the native books.ai.author-merge-apply kind. It renames,
 // aliases and merges authors and re-points their books and credits, so it
 // writes books and authors and journals under the run id.
 func (s *Server) aiMergeApplyNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(handlers.AIAuthorMergeApplyDefID)
-	c := t7Common(s.aiMergeApplyDef(), sched)
+	c := t7Common(kind, sched, tasks.Common{
+		Title:    "AI Author Merge Apply",
+		Help:     "Applies AI-suggested author merge, rename, alias, and split actions to the library.",
+		Priority: tasks.PriorityNormal,
+		Timeout:  1 * time.Hour,
+		// Re-run from the start after a restart (the native kind derives
+		// ResumeFromZero): a rename writes the same name again, a merge or
+		// alias of a variant already merge-deleted reads its tombstone and
+		// does nothing, and a re-run's alias step skips that variant rather
+		// than aliasing the kept author to its own name.
+		Resume:         tasks.ResumeFromZero,
+		ConcurrencyKey: tasks.Key("books." + handlers.AIAuthorMergeApplyDefID),
+		Perms:          t7Perms(auth.PermLibraryEditMetadata),
+		Ready:          []tasks.ReadySignal{t7SignalMemDB},
+	})
 	c.Effects = t7HeldBookWrites(ops.ResAuthors, ops.ResOperations)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,

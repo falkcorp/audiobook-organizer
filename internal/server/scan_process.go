@@ -16,7 +16,6 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
@@ -165,15 +164,11 @@ func (s *Server) processSubjects(raw json.RawMessage) ([]entity.Ref, error) {
 }
 
 func (s *Server) scanProcessNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
-	head := s.libraryScanDef()
-	head.ID = "library.scan-process"
-	head.ConcurrencyKey = head.ID
-	head.DedupeQueuedRuns = false
-	c := t7Common(head, sched)
+	c := libraryScanCommon(scanProcessKind, sched)
+	c.ConcurrencyKey = tasks.Key(scanProcessKind)
 	c.Title = "Process pending scan folders"
 	c.Help = "Read tags and process new or changed files in small folder batches."
-	c.Dedupe.Key = processKey
-	c.Resume = t7Resume(opsregistry.ResumeRestart, true)
+	c.Dedupe = tasks.DedupePolicy{Key: processKey, SameActorOnly: true}
 	c.Effects = scanProcessEffects()
 	c.Subjects = s.processSubjects
 	c.Yields = true

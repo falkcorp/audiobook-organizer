@@ -16,7 +16,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/openlibrary"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
@@ -148,88 +147,23 @@ func (w headOLImportWriter) ImportOLDumps(ctx context.Context, progress operatio
 	return w.svc.Import(ctx, progress, targetDir, types)
 }
 
-// olDownloadDef is HEAD's openlibrary.download definition (the v2 shell).
-func (s *Server) olDownloadDef() opsregistry.OperationDef {
-	return opsregistry.OperationDef{
-		ID:              olDownloadOpID,
-		Liveness:        opsregistry.LivenessManual,
-		Plugin:          "openlibrary",
-		DisplayName:     "OpenLibrary Dump Download",
-		Description:     "Download OpenLibrary data dump files (editions, authors, works).",
-		DefaultPriority: opsregistry.PriorityNormal,
-		Cancellable:     true,
-		Timeout:         8 * time.Hour,
-		// ResumeRequeue: a re-run overwrites the same target file and the downloader resumes
-		// the bytes with a Range request.
-		ResumePolicy:   opsregistry.ResumeRequeue,
-		ConcurrencyKey: olDownloadOpID,
-		Permissions:    []auth.Permission{auth.PermSettingsManage},
-		Capabilities:   []opsregistry.Capability{opsregistry.CapNetworkOpenLibrary, opsregistry.CapFilesWrite},
-		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
-			var p olDownloadOpParams
-			if len(rawParams) > 0 {
-				if err := json.Unmarshal(rawParams, &p); err != nil {
-					return fmt.Errorf("openlibrary.download: decode params: %w", err)
-				}
-			}
-			env := olDownloadEnv{t7Env: t7HeadEnv(reporter, true)}
-			if s.olService != nil {
-				env.Writer = headOLDownloadWriter{tracker: s.olService.Tracker}
-			}
-			return olDownloadCore(p, env)
-		},
-	}
-}
-
-// RegisterOLDownloadOp registers the "openlibrary.download" v2 OperationDef.
-func (s *Server) RegisterOLDownloadOp(reg *opsregistry.Registry) error {
-	return reg.RegisterOp(s.olDownloadDef())
-}
-
-// olImportDef is HEAD's openlibrary.import definition (the v2 shell).
-func (s *Server) olImportDef() opsregistry.OperationDef {
-	return opsregistry.OperationDef{
-		ID:              olImportOpID,
-		Liveness:        opsregistry.LivenessManual,
-		Plugin:          "openlibrary",
-		DisplayName:     "OpenLibrary Dump Import",
-		Description:     "Import OpenLibrary data dump files into the local search store.",
-		DefaultPriority: opsregistry.PriorityNormal,
-		Cancellable:     true,
-		Timeout:         12 * time.Hour,
-		// ResumeRequeue: ImportDump skips lines already processed and upserts, so a re-run
-		// continues the import.
-		ResumePolicy:   opsregistry.ResumeRequeue,
-		ConcurrencyKey: olImportOpID,
-		Permissions:    []auth.Permission{auth.PermSettingsManage},
-		Capabilities:   []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite, opsregistry.CapFilesRead},
-		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
-			var p olImportOpParams
-			if len(rawParams) > 0 {
-				if err := json.Unmarshal(rawParams, &p); err != nil {
-					return fmt.Errorf("openlibrary.import: decode params: %w", err)
-				}
-			}
-			env := olImportEnv{t7Env: t7HeadEnv(reporter, true)}
-			if s.olService != nil {
-				env.Writer = headOLImportWriter{svc: s.olService}
-			}
-			return olImportCore(ctx, p, env)
-		},
-	}
-}
-
-// RegisterOLImportOp registers the "openlibrary.import" v2 OperationDef.
-func (s *Server) RegisterOLImportOp(reg *opsregistry.Registry) error {
-	return reg.RegisterOp(s.olImportDef())
-}
-
 // olDownloadNative is the native books.openlibrary.download kind. HEAD runs it
 // only live (no preview, a files-write capability), so a Preview run is refused.
 // It writes dump files on disk.
 func (s *Server) olDownloadNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(olDownloadOpID)
-	c := t7Common(s.olDownloadDef(), sched)
+	c := t7Common(kind, sched, tasks.Common{
+		Title:    "OpenLibrary Dump Download",
+		Help:     "Download OpenLibrary data dump files (editions, authors, works).",
+		Priority: tasks.PriorityNormal,
+		Timeout:  8 * time.Hour,
+		// ResumeFromZero: a re-run overwrites the same target file and the downloader resumes
+		// the bytes with a Range request.
+		Resume:         tasks.ResumeFromZero,
+		ConcurrencyKey: tasks.Key("books." + olDownloadOpID),
+		Perms:          t7Perms(auth.PermSettingsManage),
+		Ready:          []tasks.ReadySignal{t7SignalMemDB},
+	})
 	c.Effects = t7Writes(ops.ResFiles)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
@@ -255,7 +189,18 @@ func (s *Server) olDownloadNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sch
 // It writes the local OpenLibrary search store under the target directory.
 func (s *Server) olImportNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(olImportOpID)
-	c := t7Common(s.olImportDef(), sched)
+	c := t7Common(kind, sched, tasks.Common{
+		Title:    "OpenLibrary Dump Import",
+		Help:     "Import OpenLibrary data dump files into the local search store.",
+		Priority: tasks.PriorityNormal,
+		Timeout:  12 * time.Hour,
+		// ResumeFromZero: ImportDump skips lines already processed and upserts, so a re-run
+		// continues the import.
+		Resume:         tasks.ResumeFromZero,
+		ConcurrencyKey: tasks.Key("books." + olImportOpID),
+		Perms:          t7Perms(auth.PermSettingsManage),
+		Ready:          []tasks.ReadySignal{t7SignalMemDB},
+	})
 	c.Effects = t7Writes(ops.ResFiles)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,

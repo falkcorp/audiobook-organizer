@@ -95,53 +95,30 @@ func (s *Server) headCatalogCoverage() headCatalogCoverage {
 	return headCatalogCoverage{catalogCoverageBooks: store, catalogCoverageCatalog: cat, idents: idents}
 }
 
-// catalogCoverageDef is HEAD's definition. Its Run is the v2 shell.
-func (s *Server) catalogCoverageDef() opsregistry.OperationDef {
-	return opsregistry.OperationDef{
-		ID:          catalogCoverageOpID,
-		Liveness:    opsregistry.LivenessRunItems,
-		Plugin:      "catalog",
-		DisplayName: "Author Catalog Coverage Report",
-		Description: "Read-only. Of the primary books that are unidentified (ident:unasked or ident:asked_empty), counts how many have at least one credited author with a harvested catalog block, and names the 50 unharvested credits that would cover the most books. Writes nothing; no network. The covered count is an upper bound: cat_author:name: keys also exist for co-authors of harvested titles, so a credit can have a block without ever having been harvested itself. Books whose rows cannot be read are counted as considered with unknown scope (books_unreadable); a catalog read error fails the run.",
-		Cancellable: true,
-		// A reader of the whole library: low priority so it yields to the ops
-		// that change state.
-		DefaultPriority: opsregistry.PriorityLow,
-		Timeout:         6 * time.Hour,
-		// Nothing to resume from: the report is cheap and idempotent, so a
-		// restart simply runs it again.
-		ResumePolicy:   opsregistry.ResumeRestart,
-		ConcurrencyKey: catalogCoverageOpID,
-		// Do not start while the harvest is writing author blocks: the count
-		// would move under the report. DependsOn is one-directional, so the
-		// harvest names this op too (catalog_harvest_op.go); the write-set
-		// gate does not consult Reads.
-		DependsOn:    []string{catalogHarvestOpID},
-		Reads:        []opsregistry.Resource{opsregistry.ResBooks, opsregistry.ResAuthors, opsregistry.ResCatalog},
-		Permissions:  []auth.Permission{auth.PermSettingsManage},
-		Capabilities: []opsregistry.Capability{opsregistry.CapLibraryRead},
-		Run:          s.runCatalogCoverageOp,
-	}
-}
-
-// RegisterCatalogCoverageOp registers catalog.coverage-report. It writes
-// nothing (no Writes resource), so it is not behind catalog.enabled: an empty
-// catalog is reported as such rather than refused.
-func (s *Server) RegisterCatalogCoverageOp(reg *opsregistry.Registry) error {
-	return reg.RegisterOp(s.catalogCoverageDef())
-}
-
-func (s *Server) runCatalogCoverageOp(ctx context.Context, _ json.RawMessage, reporter opsregistry.Reporter) error {
-	_, err := catalogCoverageCore(ctx, t7HeadEnv(reporter, true), s.headCatalogCoverage())
-	return err
-}
-
 // catalogCoverageNative is the native books.catalog.coverage-report kind. It
 // reads the library, the identification index and the catalog and writes
 // nothing, so it is ReadOnly. Its pool is tasks.CPU(): HEAD sized it to max(NumCPU, 2), so only a one-core host differs.
 func (s *Server) catalogCoverageNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(catalogCoverageOpID)
-	c := t7Common(s.catalogCoverageDef(), sched)
+	c := t7Common(kind, sched, tasks.Common{
+		Title: "Author Catalog Coverage Report",
+		Help:  "Read-only. Of the primary books that are unidentified (ident:unasked or ident:asked_empty), counts how many have at least one credited author with a harvested catalog block, and names the 50 unharvested credits that would cover the most books. Writes nothing; no network. The covered count is an upper bound: cat_author:name: keys also exist for co-authors of harvested titles, so a credit can have a block without ever having been harvested itself. Books whose rows cannot be read are counted as considered with unknown scope (books_unreadable); a catalog read error fails the run.",
+		// A reader of the whole library: low priority so it yields to the ops
+		// that change state.
+		Priority: tasks.PriorityLow,
+		Timeout:  6 * time.Hour,
+		// Nothing to resume from: the report is cheap and idempotent, so a
+		// restart simply runs it again.
+		Resume:         tasks.ResumeFromZero,
+		ConcurrencyKey: tasks.Key("books." + catalogCoverageOpID),
+		// Do not start while the harvest is writing author blocks: the count
+		// would move under the report. NotWhile is one-directional, so the
+		// harvest names this op too (catalog_harvest_op.go); the write-set
+		// gate does not consult Reads.
+		NotWhile: []tasks.Kind{"books.catalog.harvest-authors"},
+		Perms:    t7Perms(auth.PermSettingsManage),
+		Ready:    []tasks.ReadySignal{t7SignalMemDB},
+	})
 	c.Effects = tasks.ReadOnly().AlsoReads(t7Res(ops.ResBooks, ops.ResAuthors, ops.ResCatalog)...)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, catalogCoverageResult]{
 		Common: c,

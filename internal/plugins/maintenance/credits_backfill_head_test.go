@@ -13,6 +13,8 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
+
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
 
 func (p *Plugin) creditsBackfillDef() sdk.OperationDef {
@@ -93,7 +95,7 @@ func (p *Plugin) runCreditsBackfill(ctx context.Context, raw json.RawMessage, re
 	base.OpID = registry.ReporterOpID(reporter)
 	env := t6g3CreditsCoreEnv(base, repairsGuardTags(p.deps), headT6g3CBEngine{ctx: ctx, reporter: reporter, scan: p.deps})
 	env.StoreResult = func(res *creditsBackfillResult) error {
-		return registry.ReporterSetResult(reporter, res)
+		return headops.ReporterSetResult(reporter, res)
 	}
 	_, err := creditsBackfillCore(ctx, params, env)
 	return err
@@ -125,14 +127,14 @@ func (e headT6g3CBEngine) Beat(ctx context.Context) error {
 }
 
 func (e headT6g3CBEngine) Hold(ctx context.Context, reason string) (t6g3CBHold, error) {
-	h, err := registry.HoldScanStandDown(ctx, e.scan, e.reporter, reason)
+	h, err := headops.HoldScanStandDown(ctx, e.scan, e.reporter, reason)
 	if err != nil {
 		return nil, err
 	}
 	return headT6g3CBHold{h}, nil
 }
 
-type headT6g3CBHold struct{ h *registry.ScanStandDownHold }
+type headT6g3CBHold struct{ h *headops.ScanStandDownHold }
 
 func (h headT6g3CBHold) Context() context.Context { return h.h.Context() }
 

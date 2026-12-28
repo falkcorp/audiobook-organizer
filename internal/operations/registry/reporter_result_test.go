@@ -80,33 +80,14 @@ func newResultReporter(t *testing.T, opID string) (*dbReporter, *capturedResult)
 	}, capture
 }
 
-// TestReporterSetResult_UnsupportedReporterErrors is the central guarantee.
-//
-// ReporterSetResult uses the same optional-interface assertion as ReporterOpID, but
-// must NOT share its tolerance of absence: ReporterOpID returning "" leaves an
-// activity entry merely uncorrelated, whereas a swallowed result is the operation's
-// entire output vanishing with nothing recorded.
-//
-// stubResultlessReporter deliberately implements Reporter and NOT ResultSetter.
-func TestReporterSetResult_UnsupportedReporterErrors(t *testing.T) {
-	var rep Reporter = stubResultlessReporter{}
-
-	err := ReporterSetResult(rep, map[string]int{"x": 1})
-
-	require.Error(t, err, "a reporter that cannot persist results must not silently drop them")
-	require.Contains(t, err.Error(), "cannot persist results")
-	require.Contains(t, err.Error(), "stubResultlessReporter",
-		"the error must name the offending type, or it is unactionable")
-}
-
-// TestReporterSetResult_DelegatesToResultSetter verifies the happy path reaches the
+// TestDBReporterSetResult_WritesTheResult verifies the happy path reaches the
 // store, with a positive control: the asserted value appears nowhere else, so the
 // test cannot pass against an empty or defaulted write.
-func TestReporterSetResult_DelegatesToResultSetter(t *testing.T) {
+func TestDBReporterSetResult_WritesTheResult(t *testing.T) {
 	r, capture := newResultReporter(t, "op-set-1")
 
 	payload := map[string]any{"suggestions": 41879, "mode": "groups"}
-	require.NoError(t, ReporterSetResult(r, payload))
+	require.NoError(t, r.SetResult(payload))
 
 	require.Equal(t, 1, capture.calls, "the store must be written exactly once")
 	require.Equal(t, "op-set-1", capture.id, "the result must be keyed by the reporter's own op id")

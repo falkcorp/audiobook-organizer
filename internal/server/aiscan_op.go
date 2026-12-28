@@ -72,22 +72,20 @@ func (w headAIAuthorScanWriter) RunAIAuthorScan(ctx context.Context, scanID int,
 	return w.pm.RunScan(ctx, scanID, sink)
 }
 
-// aiAuthorScanDef is HEAD's definition. Its Run is the v2 shell.
-func (s *Server) aiAuthorScanDef() opsregistry.OperationDef {
-	return opsregistry.OperationDef{
-		ID:              aiAuthorScanOpID,
-		Liveness:        opsregistry.LivenessManual,
-		Plugin:          "ai",
-		DisplayName:     "AI Author Scan",
-		Description:     "Multi-pass AI scan of the author list that proposes duplicate-author merges.",
-		DefaultPriority: opsregistry.PriorityNormal,
-		Cancellable:     true,
-
+// aiAuthorScanNative is the native books.ai.author-scan kind. Its body writes
+// only through the pipeline (the ai_scans store). HEAD's ResumeRestart keeps no
+// reporter checkpoint (the checkpoint is the persisted phase state), so the
+// native resume is ResumeFromZero, which re-enters RunScan on the same scan_id.
+func (s *Server) aiAuthorScanNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
+	kind := t7KindFor(aiAuthorScanOpID)
+	c := t7Common(kind, sched, tasks.Common{
+		Title:    "AI Author Scan",
+		Help:     "Multi-pass AI scan of the author list that proposes duplicate-author merges.",
+		Priority: tasks.PriorityNormal,
 		// A batch-mode scan is held by OpenAI, which allows up to 24h. This is
 		// the registry's ceiling, not a guess.
 		Timeout: 24 * time.Hour,
-
-		// ResumeRestart, not ResumeDrop like its ai.* siblings. Those siblings do
+		// ResumeFromZero, not ResumeDrop like its ai.* siblings. Those siblings do
 		// all their work inside Run, so an interrupted one has nothing left to
 		// rejoin. A scan does: OpenAI is still holding a batch scan's jobs, and a
 		// realtime scan has persisted every chunk it finished. RunScan decides
@@ -111,44 +109,14 @@ func (s *Server) aiAuthorScanDef() opsregistry.OperationDef {
 		// OpenAI and the phases keep their state for the resumed run. Only an
 		// operator cancel or the op timeout (a cause other than ErrShutdown)
 		// cancels the batches and marks the scan canceled.
-		ResumePolicy: opsregistry.ResumeRestart,
-
+		Resume: tasks.ResumeFromZero,
 		// Serializes scans. Two could previously run at once; a second now
 		// queues. Deliberate: this is a paid whole-library LLM pass, and two
 		// concurrent ones are almost always a double-click, not an intent.
-		ConcurrencyKey: aiAuthorScanOpID,
-
-		Permissions:  []auth.Permission{auth.PermLibraryEditMetadata},
-		Capabilities: []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapNetworkOpenAI},
-
-		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
-			var p aiAuthorScanParams
-			if len(rawParams) > 0 {
-				if err := json.Unmarshal(rawParams, &p); err != nil {
-					return fmt.Errorf("ai.author-scan: decode params: %w", err)
-				}
-			}
-			env := aiAuthorScanEnv{t7Env: t7HeadEnv(reporter, true)}
-			if s.pipelineManager != nil {
-				env.Writer = headAIAuthorScanWriter{pm: s.pipelineManager}
-			}
-			return aiAuthorScanCore(ctx, p, env)
-		},
-	}
-}
-
-// RegisterAIAuthorScanOp registers the "ai.author-scan" v2 OperationDef.
-func (s *Server) RegisterAIAuthorScanOp(reg *opsregistry.Registry) error {
-	return reg.RegisterOp(s.aiAuthorScanDef())
-}
-
-// aiAuthorScanNative is the native books.ai.author-scan kind. Its body writes
-// only through the pipeline (the ai_scans store). HEAD's ResumeRestart keeps no
-// reporter checkpoint (the checkpoint is the persisted phase state), so the
-// native resume is ResumeFromZero, which re-enters RunScan on the same scan_id.
-func (s *Server) aiAuthorScanNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
-	kind := t7KindFor(aiAuthorScanOpID)
-	c := t7Common(s.aiAuthorScanDef(), sched)
+		ConcurrencyKey: tasks.Key("books." + aiAuthorScanOpID),
+		Perms:          t7Perms(auth.PermLibraryEditMetadata),
+		Ready:          []tasks.ReadySignal{t7SignalMemDB},
+	})
 	c.Effects = t7Writes(ops.ResAIScans)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,

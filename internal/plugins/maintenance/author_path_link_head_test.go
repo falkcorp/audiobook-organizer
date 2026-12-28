@@ -11,8 +11,9 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/applygate"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
+
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
 
 func (p *Plugin) authorPathLinkDef() sdk.OperationDef {
@@ -52,7 +53,7 @@ func (p *Plugin) runAuthorPathLink(ctx context.Context, rawParams json.RawMessag
 	}
 	result, err := p.authorPathLink(ctx, params, reporter)
 	if result != nil {
-		if serr := registry.ReporterSetResult(reporter, result); serr != nil {
+		if serr := headops.ReporterSetResult(reporter, result); serr != nil {
 			reporter.Logger().Debug("author-path-link: result not persisted", "err", serr)
 		}
 	}

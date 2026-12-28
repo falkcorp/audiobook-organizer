@@ -9,6 +9,8 @@ import (
 
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
+
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
 
 // t6g7HeadEnv fills the env from HEAD's Reporter.
@@ -25,18 +27,18 @@ func t6g7HeadEnv(rep opsregistry.Reporter, live bool) t6g7Env {
 		Logger:    rep.Logger(),
 		OpID:      opsregistry.ReporterOpID(rep),
 		Items:     t6g7HeadItems(rep),
-		SetResult: func(v any) error { return opsregistry.ReporterSetResult(rep, v) },
+		SetResult: func(v any) error { return headops.ReporterSetResult(rep, v) },
 		SetItem:   rep.SetCurrentItem,
 		Touch:     func() { opsregistry.TouchLiveness(rep) },
 		Reporter:  rep,
 	}
 }
 
-// t6g7HeadHold is HEAD's hold (registry.HoldScanStandDown over the plugin's
+// t6g7HeadHold is HEAD's hold (headops.HoldScanStandDown over the plugin's
 // scan controller).
 func (p *Plugin) t6g7HeadHold(reporter sdk.Reporter) t6g7HoldFunc {
 	return func(ctx context.Context, reason string) (t6g7Held, error) {
-		h, err := opsregistry.HoldScanStandDown(ctx, p.deps, reporter, reason)
+		h, err := headops.HoldScanStandDown(ctx, p.deps, reporter, reason)
 		if err != nil {
 			return t6g7Held{}, err
 		}

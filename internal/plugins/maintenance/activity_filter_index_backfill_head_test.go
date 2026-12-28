@@ -9,8 +9,9 @@ import (
 	"fmt"
 	"time"
 
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
+
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
 
 // activityFilterIndexBackfillDef — see ActivityFilterIndexBackfillDefID.
@@ -89,7 +90,7 @@ func (p *Plugin) runActivityFilterIndexBackfill(ctx context.Context, raw json.Ra
 	res, err := activityFilterIndexBackfillCore(ctx, params, env)
 	var setErr error
 	if res != nil {
-		setErr = opsregistry.ReporterSetResult(reporter, *res)
+		setErr = headops.ReporterSetResult(reporter, *res)
 	}
 	if err != nil {
 		return err

@@ -15,6 +15,8 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
+
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
 
 // t6g6HeadItems is HEAD's pool: registry.RunItems over the indexes with the
@@ -60,7 +62,7 @@ func t6g6HeadEnv(rep opsregistry.Reporter, live bool) t6g6Env {
 		Logger:    rep.Logger(),
 		OpID:      opsregistry.ReporterOpID(rep),
 		Items:     t6g6HeadItems(rep),
-		SetResult: func(v any) error { return opsregistry.ReporterSetResult(rep, v) },
+		SetResult: func(v any) error { return headops.ReporterSetResult(rep, v) },
 		Reporter:  rep,
 	}
 }

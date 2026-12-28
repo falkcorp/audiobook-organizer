@@ -27,8 +27,8 @@ import (
 // only visible at runtime, in prod, at the end of a long op. Hence a source
 // check rather than a behavioural one — it is the only thing that fails fast.
 //
-// The replacement is registry.ReporterSetResult, which writes the run's own v2
-// row and reports its own failures loudly.
+// The replacement is the native kind's return value, which the executor stores
+// on the run.
 func TestNoV1OperationResultWrites(t *testing.T) {
 	entries, err := os.ReadDir(".")
 	if err != nil {
@@ -70,8 +70,8 @@ func TestNoV1OperationResultWrites(t *testing.T) {
 		t.Fatal("scanned no .go files — the check would pass vacuously")
 	}
 	if len(offenders) > 0 {
-		t.Errorf("maintenance ops must persist results with registry.ReporterSetResult "+
-			"(writes the v2 row), not store.UpdateOperationResultData (resolves a v1 row "+
+		t.Errorf("maintenance ops must return their result from the run "+
+			"(the executor stores it), not store.UpdateOperationResultData (resolves a v1 row "+
 			"that no live op has, so it always fails). Found %d call(s):\n  %s",
 			len(offenders), strings.Join(offenders, "\n  "))
 	}

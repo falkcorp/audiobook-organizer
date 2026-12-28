@@ -24,7 +24,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	ulid "github.com/oklog/ulid/v2"
@@ -321,54 +320,25 @@ type headSeriesRename struct {
 
 func (h headSeriesRename) InvalidateSeriesCaches() { h.s.invalidateSeriesCaches() }
 
-// seriesRenameDef is HEAD's definition. Its Run is the v2 shell.
-func (s *Server) seriesRenameDef() opsregistry.OperationDef {
-	return opsregistry.OperationDef{
-		ID:              seriesRenameOpID,
-		Liveness:        opsregistry.LivenessManual,
-		Plugin:          "entities",
-		DisplayName:     "Series Rename",
-		Description:     "Rename a series. Undoable from the operation's revert.",
-		DefaultPriority: opsregistry.PriorityNormal,
-		Cancellable:     false,
-		Timeout:         5 * time.Minute,
-		// Interactive: a person clicked this and a single write is all it does, so it
-		// does not wait out the post-restart startup warmup (see NoWarmupWait).
-		NoWarmupWait: true,
-		// ResumeRequeue: the journal row is written before the rename, so a re-run
-		// after a crash between the two adds a second, identical row under the same
-		// op id, and reverting both restores the same name (idempotent). A re-run
-		// after the rename sees name == target and is a no-op.
-		ResumePolicy:   opsregistry.ResumeRequeue,
-		ConcurrencyKey: seriesRenameOpID,
-		// Writes: the dispatcher's write-set gate keeps this op from starting
-		// while another series writer (dedup.series-merge, series-normalize)
-		// runs. The compare-and-set in runSeriesRename is what keeps the
-		// journal correct; this just makes the retry path rare.
-		Writes:       []opsregistry.Resource{opsregistry.ResSeries},
-		Permissions:  []auth.Permission{auth.PermLibraryEditMetadata},
-		Capabilities: []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite},
-		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
-			var p seriesRenameOpParams
-			if err := json.Unmarshal(rawParams, &p); err != nil {
-				return fmt.Errorf("series-rename: decode params: %w", err)
-			}
-			h := headSeriesRename{seriesRenameStore: s.storeForWiring(), s: s}
-			return seriesRenameCore(p, seriesRenameEnv{t7Env: t7HeadEnv(reporter, true), Store: h, Writer: h})
-		},
-	}
-}
-
-// RegisterSeriesRenameOp registers the "entities.series-rename" v2 OperationDef.
-func (s *Server) RegisterSeriesRenameOp(reg *opsregistry.Registry) error {
-	return reg.RegisterOp(s.seriesRenameDef())
-}
-
 // seriesRenameNative is the native books.entities.series-rename kind. It renames
 // one series and journals the undo row under the run id.
 func (s *Server) seriesRenameNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(seriesRenameOpID)
-	c := t7Common(s.seriesRenameDef(), sched)
+	c := t7Common(kind, sched, tasks.Common{
+		Title:    "Series Rename",
+		Help:     "Rename a series. Undoable from the operation's revert.",
+		Priority: tasks.PriorityNormal,
+		Timeout:  5 * time.Minute,
+		// Interactive: a person clicked this and a single write is all it does, so it
+		// does not wait out the post-restart startup warmup (see NoWarmupWait).
+		// ResumeFromZero: the journal row is written before the rename, so a re-run
+		// after a crash between the two adds a second, identical row under the same
+		// op id, and reverting both restores the same name (idempotent). A re-run
+		// after the rename sees name == target and is a no-op.
+		Resume:         tasks.ResumeFromZero,
+		ConcurrencyKey: tasks.Key("books." + seriesRenameOpID),
+		Perms:          t7Perms(auth.PermLibraryEditMetadata),
+	})
 	c.Effects = t7Writes(ops.ResSeries)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,

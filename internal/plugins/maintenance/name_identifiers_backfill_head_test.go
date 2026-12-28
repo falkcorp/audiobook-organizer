@@ -14,6 +14,8 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
+
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
 
 // nameIdentHeadParams is HEAD's whole params shape: the mode switches beside the
@@ -77,7 +79,7 @@ func (p *Plugin) runNameIdentifiersBackfill(ctx context.Context, rawParams json.
 		env.writer = w
 	}
 	res, err := nameIdentifiersBackfillCore(ctx, params, dryRun, env)
-	if serr := registry.ReporterSetResult(reporter, res); serr != nil {
+	if serr := headops.ReporterSetResult(reporter, res); serr != nil {
 		reporter.Logger().Warn("name-identifiers-backfill: could not persist result data", "err", serr)
 	}
 	return err

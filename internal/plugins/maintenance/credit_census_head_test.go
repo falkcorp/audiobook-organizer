@@ -11,8 +11,9 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
+
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
 
 func (p *Plugin) creditCensusDef() sdk.OperationDef {
@@ -49,7 +50,7 @@ func (p *Plugin) runCreditCensus(ctx context.Context, _ json.RawMessage, reporte
 	var store creditCensusStore = ops
 	res, err := runCreditCensusScan(ctx, store, reporter, runtime.NumCPU())
 	if res != nil {
-		if serr := registry.ReporterSetResult(reporter, res); serr != nil {
+		if serr := headops.ReporterSetResult(reporter, res); serr != nil {
 			if err == nil {
 				return fmt.Errorf("store credit census result: %w", serr)
 			}

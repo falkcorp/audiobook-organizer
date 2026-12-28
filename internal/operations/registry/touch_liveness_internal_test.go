@@ -30,14 +30,3 @@ func TestTouchLiveness_NoToucherIsNoop(t *testing.T) {
 	TouchLiveness(nil)
 	TouchLiveness(struct{ Reporter }{})
 }
-
-// The stand-down wrapper must forward the stamp or ops under a hold would
-// heartbeat into nothing. hold is nil: forwarding must not touch the lease.
-func TestTouchLiveness_StandDownReporterForwards(t *testing.T) {
-	var touched atomic.Int64
-	s := &standDownReporter{Reporter: &dbReporter{touchProgressFn: func() { touched.Add(1) }}}
-	TouchLiveness(s)
-	if touched.Load() != 1 {
-		t.Fatalf("touches through standDownReporter = %d, want 1", touched.Load())
-	}
-}

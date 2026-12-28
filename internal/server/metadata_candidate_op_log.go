@@ -18,7 +18,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 )
 
@@ -334,13 +333,6 @@ func searchedAuthorPhrase(r CandidateResult) string {
 		return "no author hint (placeholder " + opLogQuoted(r.Book.Author) + " not sent)"
 	}
 	return "no author hint"
-}
-
-// logCandidateOutcome writes one book's outcome line to the op log.
-func logCandidateOutcome(reporter opsregistry.Reporter, r CandidateResult) {
-	logCandidateOutcomeVia(func(level slog.Level, msg string, attrs ...slog.Attr) {
-		_ = reporter.Log(level, msg, attrs...)
-	}, r)
 }
 
 // logCandidateOutcomeVia is logCandidateOutcome over a log function, which is

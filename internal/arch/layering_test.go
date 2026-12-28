@@ -146,6 +146,7 @@ var layerOf = map[string]int{
 	"internal/taskkit/enqtest":         0, // computed: imports no module package (core's tasks and taskstest only; the kit cell that runs every Enqueues parent's body)
 	"internal/telemetry":               0, // computed: imports no module package
 	"internal/telemetrypolicy":         0, // computed: imports no module package (test-only; was internal/telemetry/contract)
+	"internal/testutil/headops":        4, // computed: imports operations/registry; what only the *_head_test.go shells used of it
 	"internal/testutil/headparams":     3, // computed: floored at 3 (testutil); HEAD params decoding for the *_head_test.go shells
 	"internal/testutil/previewtest":    4,
 	"internal/testutil/durtest":        0, // computed: imports no module package

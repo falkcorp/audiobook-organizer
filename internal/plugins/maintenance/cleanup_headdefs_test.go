@@ -10,9 +10,10 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/headparams"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
+
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
 
 // purgeDeletedDef is HEAD's definition; its rationale is on purgeDeletedKind.
@@ -246,7 +247,7 @@ func (p *Plugin) runTrashCleanup(ctx context.Context, _ json.RawMessage, reporte
 	_, err := runTrashCleanupCore(ctx, trashCleanupEnv{
 		t6g3Base: p.t6g3HeadBase(ctx, reporter, true),
 		StoreResult: func(payload TrashCleanupResult) error {
-			return opsregistry.ReporterSetResult(reporter, payload)
+			return headops.ReporterSetResult(reporter, payload)
 		},
 	})
 	return err

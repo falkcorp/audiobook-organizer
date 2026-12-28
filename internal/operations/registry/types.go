@@ -477,16 +477,6 @@ func WithActorAuthMethod(method string) EnqueueOption {
 	return func(o *EnqueueOptions) { o.ActorAuthMethod = method }
 }
 
-// WithActorPermissions records the permission set the triggering request held
-// (an API key's scopes already intersected with its account's roles), stored on
-// the op row as ActorPermissions. It is set only from the verified request,
-// never from params. An empty set is recorded as an empty set (a non-nil empty
-// slice), not as no record: a request that held nothing caps its job at
-// nothing.
-func WithActorPermissions(perms []string) EnqueueOption {
-	return func(o *EnqueueOptions) { o.ActorPermissions = append([]string{}, perms...) }
-}
-
 // WithOwnerApply marks the run as the one the Repairs owner-apply handler
 // enqueued after the owner's own same-origin click through Cloudflare Access,
 // stored on the op row as OwnerApply. It is the only mark an owner grant is

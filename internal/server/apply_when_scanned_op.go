@@ -17,8 +17,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/scanlock"
 	metadatahandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/tagger"
@@ -121,27 +119,6 @@ func acceptsApplyKind(kind string) bool { return kind != metadatahandler.QueuedO
 // acceptsOrganizeKind is the one kind library.organize-when-scanned runs.
 func acceptsOrganizeKind(kind string) bool { return kind == metadatahandler.QueuedOrganize }
 
-// applyWhenScannedDef is metadata.apply-when-scanned.
-func (s *Server) applyWhenScannedDef() opsregistry.OperationDef {
-	return s.whenScannedDef(applyWhenScannedOpID, "metadata", applyWhenScannedTitle, applyWhenScannedHelp,
-		auth.PermLibraryEditMetadata, acceptsApplyKind)
-}
-
-// organizeWhenScannedDef is library.organize-when-scanned.
-func (s *Server) organizeWhenScannedDef() opsregistry.OperationDef {
-	return s.whenScannedDef(organizeWhenScannedOpID, "library", organizeWhenScannedTitle, organizeWhenScannedHelp,
-		auth.PermLibraryOrganize, acceptsOrganizeKind)
-}
-
-// RegisterApplyWhenScannedOp registers metadata.apply-when-scanned and
-// library.organize-when-scanned.
-func (s *Server) RegisterApplyWhenScannedOp(reg *opsregistry.Registry) error {
-	if err := reg.RegisterOp(s.applyWhenScannedDef()); err != nil {
-		return err
-	}
-	return reg.RegisterOp(s.organizeWhenScannedDef())
-}
-
 // whenScannedWriter is the writes of the queued-behind-the-scan defs. Each runs one
 // queued change once the scan has read the book, and writes whatever that change
 // writes (an apply: book rows, tags, files; an organize: the move and its rows).
@@ -234,45 +211,6 @@ func (h headWhenScanned) RunQueuedApply(ctx context.Context, q metadatahandler.Q
 	return hd.RunQueuedApply(ctx, q, beat)
 }
 
-// whenScannedDef is one of the two queued-behind-the-scan defs. accepts says
-// which kinds this def runs; any other kind fails before anything is read or
-// written, so the def's permission always matches what it does.
-func (s *Server) whenScannedDef(opID, plugin, display, desc string, perm auth.Permission, accepts func(kind string) bool) opsregistry.OperationDef {
-	return opsregistry.OperationDef{
-		ID:              opID,
-		Preview:         opsregistry.PreviewSpec{Params: applyWhenScannedParams{}},
-		Plugin:          plugin,
-		DisplayName:     display,
-		Description:     desc,
-		DefaultPriority: opsregistry.PriorityHigh,
-		Cancellable:     true,
-		// Survives a restart: the user was told the change is queued.
-		ResumePolicy: opsregistry.ResumeRequeue,
-		Liveness:     opsregistry.LivenessManual,
-		// The wait beats every 30s; the apply itself is one uninterruptible
-		// call (a multi-file tag write-back can take minutes), so the gap
-		// allowed after the last beat is wider than the 5m default.
-		ProgressTimeout: 20 * time.Minute,
-		Timeout:         6 * time.Hour,
-		Permissions:     []auth.Permission{perm},
-		Capabilities:    []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite, opsregistry.CapFilesWrite},
-		Run: func(ctx context.Context, raw json.RawMessage, reporter opsregistry.Reporter) error {
-			var p applyWhenScannedParams
-			if err := json.Unmarshal(raw, &p); err != nil {
-				return fmt.Errorf("%s: decode params: %w", opID, err)
-			}
-			return whenScannedCore(ctx, opID, p.QueuedApply, accepts, whenScannedEnv{
-				t7Env: t7HeadEnv(reporter, true),
-				Live: func() (bool, error) {
-					dryRun, err := opmode.ResolveDryRun(opID, p.DryRun, p.DryRunCamel)
-					return !dryRun, err
-				},
-				Writer: headWhenScanned{s: s},
-			})
-		},
-	}
-}
-
 // whenScannedNative is one native kind of the pair. The params are the queued
 // apply alone: the mode is the start request's, so the dry-run keys applyWhenScannedParams
 // carries are dropped. The def's write set is what its queued change writes (rule
@@ -281,9 +219,22 @@ func (s *Server) whenScannedDef(opID, plugin, display, desc string, perm auth.Pe
 // kind whose writes overlap a running scan's), so natively the op waits for the
 // scan. That is decision 5 in seams.d/F5-13.md, "Scheduling the kernel cannot
 // express".
-func (s *Server) whenScannedNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule, def opsregistry.OperationDef, accepts func(kind string) bool) tasks.Definition {
-	kind := t7KindFor(def.ID)
-	c := t7Common(def, sched)
+func (s *Server) whenScannedNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule, opID, title, help string, perm auth.Permission, accepts func(kind string) bool) tasks.Definition {
+	kind := t7KindFor(opID)
+	c := t7Common(kind, sched, tasks.Common{
+		Title:    title,
+		Help:     help,
+		Perms:    t7Perms(perm),
+		Priority: tasks.PriorityHigh,
+		// Survives a restart: the user was told the change is queued.
+		Resume: tasks.ResumeFromZero,
+		// The wait beats every 30s; the apply itself is one uninterruptible
+		// call (a multi-file tag write-back can take minutes), so the gap
+		// allowed after the last beat is wider than the 5m default.
+		ProgressTimeout: 20 * time.Minute,
+		Timeout:         6 * time.Hour,
+		Ready:           []tasks.ReadySignal{t7SignalMemDB},
+	})
 	// PerItem(books): the queued change runs under its book's lock
 	// (internal/booklock, taken by metadatahandler.WaitForBook with
 	// queuedApplyLocker, or by the organize handler's lockOrganizeSet): the
@@ -295,11 +246,11 @@ func (s *Server) whenScannedNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sc
 	// FetchMetadataForBook) also fills the shared provider-answer rows, which
 	// no book's lock covers, so that kind writes provider_answers for its run.
 	eff := t7ApplyPathWrites()
-	if def.ID == applyWhenScannedOpID {
+	if opID == applyWhenScannedOpID {
 		eff = tasks.Writes(append(eff.WriteSet(), t7Res(ops.ResProviderAnswers)...)...)
 	}
 	c.Effects = eff.PerItem(t7ApplyPathPerItem()...)
-	if def.ID == applyWhenScannedOpID {
+	if opID == applyWhenScannedOpID {
 		// Its params carry rename; the organize twin already requires library.organize.
 		t7GuardFileMoves(&c.Perms, kind)
 	}
@@ -317,7 +268,7 @@ func (s *Server) whenScannedNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sc
 			if err != nil {
 				return struct{}{}, err
 			}
-			return struct{}{}, whenScannedCore(rc.Context(), def.ID, q, accepts, whenScannedEnv{
+			return struct{}{}, whenScannedCore(rc.Context(), opID, q, accepts, whenScannedEnv{
 				t7Env:  t7NativeEnv(rc),
 				Live:   func() (bool, error) { return rc.Mode() == tasks.ModeLive, nil },
 				Writer: w,
@@ -343,11 +294,13 @@ func (s *Server) queuedApplyLocker(ctx context.Context, bookID string) (func(), 
 
 // applyWhenScannedNative and organizeWhenScannedNative are the pair's two kinds.
 func (s *Server) applyWhenScannedNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
-	return s.whenScannedNative(deps, sched, s.applyWhenScannedDef(), acceptsApplyKind)
+	return s.whenScannedNative(deps, sched, applyWhenScannedOpID, applyWhenScannedTitle, applyWhenScannedHelp,
+		auth.PermLibraryEditMetadata, acceptsApplyKind)
 }
 
 func (s *Server) organizeWhenScannedNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
-	return s.whenScannedNative(deps, sched, s.organizeWhenScannedDef(), acceptsOrganizeKind)
+	return s.whenScannedNative(deps, sched, organizeWhenScannedOpID, organizeWhenScannedTitle, organizeWhenScannedHelp,
+		auth.PermLibraryOrganize, acceptsOrganizeKind)
 }
 
 // opResultApplyOutcome is one book's result in batch-apply-candidates.

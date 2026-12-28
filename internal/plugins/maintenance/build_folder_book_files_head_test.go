@@ -53,8 +53,9 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
+
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
 
 func (p *Plugin) buildFolderBookFilesDef() sdk.OperationDef {
@@ -110,7 +111,7 @@ func (p *Plugin) runBuildFolderBookFiles(ctx context.Context, raw json.RawMessag
 	params.resume = resume
 	report, err := buildFolderBookFiles(ctx, store, params, reporter)
 	if report != nil {
-		if serr := registry.ReporterSetResult(reporter, report); serr != nil {
+		if serr := headops.ReporterSetResult(reporter, report); serr != nil {
 			return errors.Join(err, fmt.Errorf("persist result: %w", serr))
 		}
 	}

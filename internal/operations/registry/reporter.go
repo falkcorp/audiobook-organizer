@@ -11,7 +11,6 @@ package registry
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 )
 
@@ -91,24 +90,4 @@ func TouchLiveness(rep Reporter) {
 // AI suggestion sets — need this.
 type ResultSetter interface {
 	SetResult(v any) error
-}
-
-// ReporterSetResult persists v as the operation's result payload.
-//
-// UNLIKE ReporterOpID, THIS FAILS LOUDLY when the reporter cannot comply. That
-// asymmetry is deliberate. ReporterOpID returns "" on absence because an untagged
-// activity entry is merely uncorrelated — no worse than before there was an id to
-// give it. A dropped result is not benign in the same way: the payload IS the
-// operation's output, and the caller that later reads it back finds nothing, with
-// no record that anything went wrong.
-//
-// That silent shape is exactly what stranded 1,737 v1 operation rows at "pending"
-// (fixed 2026-08-22): a write nobody checked, failing quietly for months. An error
-// here means the op fails and says why.
-func ReporterSetResult(rep Reporter, v any) error {
-	rs, ok := rep.(ResultSetter)
-	if !ok {
-		return fmt.Errorf("registry: reporter %T cannot persist results", rep)
-	}
-	return rs.SetResult(v)
 }

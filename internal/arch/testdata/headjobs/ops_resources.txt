@@ -238,6 +238,7 @@ internal/server/entities_ops.go
 internal/server/folder_autoscan_op.go
 internal/server/folder_autoscan_op_test.go
 internal/server/identification_advance_op.go
+internal/server/identification_advance_op_head_test.go
 internal/server/kinds_t7.go
 internal/server/library_core_ops.go
 internal/server/library_scan_subjects_test.go

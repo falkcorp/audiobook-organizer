@@ -24,7 +24,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/errhandling"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/opaccess"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
@@ -91,41 +90,6 @@ func (e t7Env) progress(current, total int, msg string) {
 	if e.Progress != nil {
 		e.Progress(current, total, msg)
 	}
-}
-
-// t7HeadEnv fills the env from HEAD's Reporter.
-func t7HeadEnv(rep opsregistry.Reporter, live bool) t7Env {
-	return t7Env{
-		Live: live,
-		Log: func(level slog.Level, msg string, attrs ...slog.Attr) {
-			_ = rep.Log(level, msg, attrs...)
-		},
-		Progress: func(current, total int, msg string) {
-			_ = rep.UpdateProgress(current, total, msg)
-		},
-		// Closures, not method values: a method value on a nil Reporter panics when
-		// it is taken, and HEAD's bodies (and their tests) run with a nil reporter
-		// until the first call that needs one.
-		Canceled:  func() bool { return rep.IsCanceled() },
-		OpID:      opsregistry.ReporterOpID(rep),
-		SetResult: func(v any) error { return opsregistry.ReporterSetResult(rep, v) },
-		Items:     t7HeadItems(rep),
-		Touch:     func() { opsregistry.TouchLiveness(rep) },
-	}
-}
-
-// t7HeadCheckpointing adds the reporter's Checkpoint to a HEAD env. Only the
-// shells whose cores checkpoint call it: HEAD's cores write the remaining work,
-// which HEAD's resume overlays onto the params, and never read it back. It is
-// not part of t7HeadEnv because internal/arch's TestResumeRestartDefsCheckpoint
-// reads a def whose Run can reach a Checkpoint call as one that resumes, and the
-// restart-by-design defs (listed in restartWithoutCheckpoint) must not. HEAD has
-// five checkpointing defs: this serves four (library.scan, batch-apply-cached,
-// bulk-write-back, candidate-fetch). The fifth, catalog.harvest-authors, sets
-// env.Checkpoint itself in its shell, because what it saves is HEAD's params.
-func t7HeadCheckpointing(e t7Env, rep opsregistry.Reporter) t7Env {
-	e.Checkpoint = func(state any) error { return rep.Checkpoint(state) }
-	return e
 }
 
 func t7NativeStateContext(rc *tasks.RC) context.Context {
@@ -199,42 +163,6 @@ type t7ItemsFunc func(ctx context.Context, n int, o t7ItemsOptions, fn func(ctx 
 // t7ForEach runs fn over items on env's pool.
 func t7ForEach[T any](ctx context.Context, env t7Env, items []T, o t7ItemsOptions, fn func(ctx context.Context, item T) error) error {
 	return env.Items(ctx, len(items), o, func(ctx context.Context, i int) error { return fn(ctx, items[i]) })
-}
-
-// t7HeadErrMode maps the pool's error mode onto registry.RunItems's.
-func t7HeadErrMode(o t7ItemsOptions) opsregistry.ErrMode {
-	if o.CollectErrors {
-		return opsregistry.ErrModeCollect
-	}
-	return opsregistry.ErrModeFail
-}
-
-// t7HeadItems is HEAD's pool: registry.RunItems over the indexes.
-func t7HeadItems(rep opsregistry.Reporter) t7ItemsFunc {
-	return func(ctx context.Context, n int, o t7ItemsOptions, fn func(ctx context.Context, i int) error) error {
-		idx := make([]int, n)
-		for i := range idx {
-			idx[i] = i
-		}
-		lbl := o.Label
-		if lbl == nil {
-			lbl = o.PureLabel
-		}
-		return opsregistry.RunItems(ctx, rep, idx, func(ctx context.Context, i int) error {
-			return fn(ctx, i)
-		}, opsregistry.RunItemsOptions{
-			Concurrency:       o.Concurrency,
-			PerItemTimeout:    o.ItemTimeout,
-			ErrMode:           t7HeadErrMode(o),
-			ProgressOffset:    o.ProgressBase,
-			ProgressTotal:     o.ProgressTotal,
-			ResumeFrom:        o.ResumeFrom,
-			CheckpointEvery:   o.CheckpointEvery,
-			CheckpointFn:      o.CheckpointFn,
-			CheckpointStateFn: o.CheckpointState,
-			Label:             lbl,
-		})
-	}
 }
 
 // t7NativeItems is the native pool: tasks.RunItems over the indexes, on par, the
@@ -366,43 +294,6 @@ func t7Rebind(ctx context.Context, env t7Env, h t7Hold) (context.Context, t7Env)
 		env.Progress = h.Progress
 	}
 	return ctx, env
-}
-
-// t7HeadMetadataStandDown is HEAD's acquire for the metadata-applying ops:
-// opsregistry.HoldScanStandDown over the server's scan gate, keyed by the run's
-// own id and renewed on every progress stamp.
-func (s *Server) t7HeadMetadataStandDown(rep opsregistry.Reporter) t7StandDown {
-	return func(ctx context.Context, reason string) (t7Hold, error) {
-		hold, err := s.holdMetadataScanStandDown(ctx, rep, reason)
-		if err != nil {
-			return t7Hold{}, err
-		}
-		return t7Hold{
-			Ctx: hold.Context(),
-			Progress: func(current, total int, msg string) {
-				_ = hold.Reporter().UpdateProgress(current, total, msg)
-			},
-			Check:  opsregistry.ScanStandDownCheckpoint,
-			Renew:  hold.Beat,
-			Finish: hold.Finish,
-		}, nil
-	}
-}
-
-// t7HeadAuthorStandDown is HEAD's stand-down for the author ops: the scan gate's
-// hold keyed by the run's op id (holdAuthorMergeStandDown), renewed through the
-// gate. It refuses a run with no op id, before any write.
-func (s *Server) t7HeadAuthorStandDown(opID string) t7StandDown {
-	return func(ctx context.Context, reason string) (t7Hold, error) {
-		release, err := s.holdAuthorMergeStandDown(ctx, opID, reason)
-		if err != nil {
-			return t7Hold{}, err
-		}
-		return t7Hold{
-			Renew:  func() bool { return s.scanGate().RenewScanStandDown(opID) },
-			Finish: func(runErr error) error { release(); return runErr },
-		}, nil
-	}
 }
 
 // t7NativeStandDown is the native acquire: rc.StandDown over the scan's key. An
@@ -834,71 +725,17 @@ func t7GuardFileMoves(p *tasks.Permissions, kind tasks.Kind) {
 	}
 }
 
-// t7Resume is rule R5's resume mapping under the standing ruling: a HEAD
-// ResumeRestart is ResumeContinue only if the body reads its checkpoint on a
-// restart (checkpoints), else ResumeFromZero; ResumeRequeue is ResumeFromZero.
-func t7Resume(p opsregistry.ResumePolicy, checkpoints bool) tasks.ResumePolicy {
-	switch p {
-	case opsregistry.ResumeRestart:
-		if checkpoints {
-			return tasks.ResumeContinue
-		}
-		return tasks.ResumeFromZero
-	case opsregistry.ResumeRequeue:
-		return tasks.ResumeFromZero
-	case opsregistry.ResumeDrop:
-		return tasks.ResumeDrop
-	case opsregistry.ResumeAsk:
-		return tasks.ResumeAsk
-	}
-	return 0
-}
-
-// t7Priority is rule R5's priority mapping (0/1/2 to Low/Normal/High).
-func t7Priority(p opsregistry.Priority) tasks.Priority {
-	switch p {
-	case opsregistry.PriorityLow:
-		return tasks.PriorityLow
-	case opsregistry.PriorityHigh:
-		return tasks.PriorityHigh
-	}
-	return tasks.PriorityNormal
-}
-
-// t7Common is the Common block rule R5 derives from a HEAD definition: the
-// fields the table maps one to one. The caller sets what is not a mapping:
-// Effects (rule R7) and, where the body reads a checkpoint, Resume through
-// t7Resume. Resume here is the checkpoint-free mapping. Schedule comes from the
+// t7Common completes a kind's Common with its schedule, which comes from the
 // owner's hook (rule R9).
-func t7Common(head opsregistry.OperationDef, sched func(tasks.Kind) *tasks.Schedule) tasks.Common {
-	kind := t7KindFor(head.ID)
-	c := tasks.Common{
-		Title:    head.DisplayName,
-		Help:     head.Description,
-		Perms:    tasks.Permissions{Start: t7StartRequirement(head.Permissions), Manage: taskmanage.Requirement()},
-		Resume:   t7Resume(head.ResumePolicy, false),
-		Priority: t7Priority(head.DefaultPriority),
-		// Clamped: the kernel refuses a Timeout over tasks.MaxTimeout (24h) and
-		// diagnostics.ai-analyze declares 25h at HEAD (seams.d/F5-13.md).
-		Timeout:         min(head.Timeout, tasks.MaxTimeout),
-		ProgressTimeout: head.ProgressTimeout,
-		Dedupe: tasks.DedupePolicy{
-			AnyParams:     head.DedupeQueuedRuns,
-			SameActorOnly: head.DedupeSameActorOnly,
-			Merge:         head.MergeQueuedParams,
-		},
-	}
-	if head.ConcurrencyKey != "" {
-		c.ConcurrencyKey = tasks.Key(t7KindPrefix + head.ConcurrencyKey)
-	}
-	for _, id := range head.DependsOn {
-		c.NotWhile = append(c.NotWhile, t7KindFor(id))
-	}
-	if !head.NoWarmupWait {
-		c.Ready = []tasks.ReadySignal{t7SignalMemDB}
-	}
+func t7Common(kind tasks.Kind, sched func(tasks.Kind) *tasks.Schedule, c tasks.Common) tasks.Common {
 	taskkit.SetSchedule(&c, kind, sched)
 	return c
+}
+
+// t7Perms is a kind's permissions: starting it asks for the scopes of the given
+// permission atoms (t7StartRequirement), managing it for tasks.manage's.
+func t7Perms(atoms ...auth.Permission) tasks.Permissions {
+	return tasks.Permissions{Start: t7StartRequirement(atoms), Manage: taskmanage.Requirement()}
 }
 
 // t7ActivityWriter is the activity-log writes the definitions make: the entries

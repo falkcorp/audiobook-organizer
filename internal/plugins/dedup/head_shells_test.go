@@ -31,6 +31,8 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/headparams"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
+
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
 
 // autoResolveDef defines the dedup.auto-resolve operation: the Tier-1 (Band
@@ -1639,7 +1641,7 @@ func headEnv(rep opsregistry.Reporter, live bool) kindEnv {
 		Logger:    rep.Logger(),
 		OpID:      opsregistry.ReporterOpID(rep),
 		Items:     headItems(rep),
-		SetResult: func(v any) error { return opsregistry.ReporterSetResult(rep, v) },
+		SetResult: func(v any) error { return headops.ReporterSetResult(rep, v) },
 		Reporter:  rep,
 	}
 }

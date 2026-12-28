@@ -26,6 +26,8 @@ import (
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
+
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
 
 // headPlugin is HEAD's Plugin with the test hook its asin-backfill run read.
@@ -110,7 +112,7 @@ func (p *headPlugin) runASINBackfill(ctx context.Context, raw json.RawMessage, r
 	res, runErr := asinBackfillCore(ctx, params, asinBackfillEnv{
 		kindEnv: headEnv(reporter, !dry), Store: store, Writer: headASINBackfillWriter{store: store}, NewClient: newClient, Covers: &fakeCovers{},
 	})
-	if err := opsregistry.ReporterSetResult(reporter, res); err != nil {
+	if err := headops.ReporterSetResult(reporter, res); err != nil {
 		logger.New("asin-backfill").Warn("persisting the result failed: %s", logger.SanitizeLogValue(err.Error()))
 	}
 	return runErr
@@ -163,7 +165,7 @@ func (p *headPlugin) runPCacheSweep(ctx context.Context, raw json.RawMessage, re
 	if err != nil {
 		return err
 	}
-	if err := opsregistry.ReporterSetResult(reporter, res); err != nil {
+	if err := headops.ReporterSetResult(reporter, res); err != nil {
 		logger.New("pcache-sweep").Warn("%s: persisting the result failed: %v", pcacheSweepOpID, err)
 	}
 	return nil
