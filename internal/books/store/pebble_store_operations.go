@@ -260,7 +260,6 @@ func (p *PebbleStore) GetOperationLogs(operationID string) ([]OperationLog, erro
 // internal/operations/state.go, is deleted (HANDOFF row 19a follow-up).
 const (
 	taskResultPrefix = "taskresult:"
-	taskStatePrefix  = "taskstate:"
 )
 
 const metadataUpgradeCursorKey = "metaupgrade:cursor"
@@ -280,35 +279,6 @@ func (p *PebbleStore) GetMetadataUpgradeCursor() ([]byte, error) {
 	}
 	defer closer.Close()
 	return append([]byte{}, value...), nil
-}
-
-func (p *PebbleStore) SaveOperationState(opID string, state []byte) error {
-	return p.db.Set([]byte(taskStatePrefix+opID), state, pebble.Sync)
-}
-
-func (p *PebbleStore) GetOperationState(opID string) ([]byte, error) {
-	value, closer, err := p.db.Get([]byte(taskStatePrefix + opID))
-	if err == pebble.ErrNotFound {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	defer closer.Close()
-	return append([]byte(nil), value...), nil
-}
-
-// DeleteOperationState removes the operation's state and its :params row in
-// one batch.
-func (p *PebbleStore) DeleteOperationState(opID string) error {
-	batch := p.db.NewBatch()
-	for _, key := range []string{taskStatePrefix + opID, taskStatePrefix + opID + ":params"} {
-		if err := batch.Delete([]byte(key), nil); err != nil {
-			batch.Close()
-			return err
-		}
-	}
-	return batch.Commit(pebble.Sync)
 }
 
 // DeleteOperationWithLogs removes the operation record (operation:<id>) plus all

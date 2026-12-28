@@ -27,32 +27,9 @@ type BulkMetadataFetchParams struct {
 	SkipCached    bool `json:"skip_cached"`
 }
 
-// The state helpers below still take the one-method store interfaces they
-// took when a run's state could live in the books store (taskstate:). Since
-// the side-records step (TASK-08i, books.level-5) that family is retired and
-// state lives only in the run's named checkpoints, so the store arguments are
-// no longer read or written. They stay in the signatures until the iTunes
-// importer, their last caller that is not a core kind, is deleted (TODO
-// HANDOFF row 19a); the follow-up drops them with the five store methods.
-
 // Outside a core run there is nothing to resume from (only core's resume
 // sweep restarts a job), so a call with no Checkpointer in ctx keeps no state:
 // saves and clears do nothing and loads find none.
-
-// OperationStateWriter persists the raw checkpoint blob for an operation.
-type OperationStateWriter interface {
-	SaveOperationState(opID string, state []byte) error
-}
-
-// OperationStateReader reads the raw checkpoint blob for an operation.
-type OperationStateReader interface {
-	GetOperationState(opID string) ([]byte, error)
-}
-
-// OperationStateDeleter removes an operation's persisted state.
-type OperationStateDeleter interface {
-	DeleteOperationState(opID string) error
-}
 
 const (
 	stateName  = "books.state"
@@ -68,8 +45,8 @@ type Checkpointer interface {
 
 type checkpointKey struct{}
 
-// WithCheckpoints binds state writes to this attempt. Never retry a failed
-// checkpoint against the unfenced legacy store.
+// WithCheckpoints binds state writes to this attempt. A failed
+// checkpoint is returned, never retried another way.
 func WithCheckpoints(ctx context.Context, c Checkpointer) context.Context {
 	return context.WithValue(ctx, checkpointKey{}, c)
 }
@@ -81,7 +58,7 @@ func CheckpointerFrom(ctx context.Context) Checkpointer {
 }
 
 // SaveCheckpoint persists an operation's progress checkpoint.
-func SaveCheckpoint(ctx context.Context, store OperationStateWriter, opID, opType, phase string, index, total int) error {
+func SaveCheckpoint(ctx context.Context, opID, opType, phase string, index, total int) error {
 	state := OperationState{
 		OperationID: opID,
 		Type:        opType,
@@ -91,10 +68,10 @@ func SaveCheckpoint(ctx context.Context, store OperationStateWriter, opID, opTyp
 		Status:      "running",
 		UpdatedAt:   time.Now(),
 	}
-	return save(CheckpointerFrom(ctx), store, opID, stateName, state)
+	return save(CheckpointerFrom(ctx), stateName, state)
 }
 
-func save(c Checkpointer, _ OperationStateWriter, _ string, name string, state any) error {
+func save(c Checkpointer, name string, state any) error {
 	if c == nil {
 		return nil
 	}
@@ -102,12 +79,12 @@ func save(c Checkpointer, _ OperationStateWriter, _ string, name string, state a
 }
 
 // LoadCheckpoint loads an operation's progress checkpoint. Returns nil if none exists.
-func LoadCheckpoint(ctx context.Context, store OperationStateReader, opID string) (*OperationState, error) {
-	return load[OperationState](CheckpointerFrom(ctx), store, opID, stateName)
+func LoadCheckpoint(ctx context.Context) (*OperationState, error) {
+	return load[OperationState](CheckpointerFrom(ctx), stateName)
 }
 
 // A JSON null is a cleared checkpoint.
-func load[T any](c Checkpointer, _ OperationStateReader, _ string, name string) (*T, error) {
+func load[T any](c Checkpointer, name string) (*T, error) {
 	if c == nil {
 		return nil, nil
 	}
@@ -119,8 +96,8 @@ func load[T any](c Checkpointer, _ OperationStateReader, _ string, name string) 
 }
 
 // SaveJournal commits the journal before the caller performs dependent writes.
-func SaveJournal(c Checkpointer, store OperationStateWriter, id string, journal any) error {
-	if err := save(c, store, id, paramsName, journal); err != nil {
+func SaveJournal(c Checkpointer, journal any) error {
+	if err := save(c, paramsName, journal); err != nil {
 		return err
 	}
 	if c != nil {
@@ -130,20 +107,20 @@ func SaveJournal(c Checkpointer, store OperationStateWriter, id string, journal 
 }
 
 // LoadJournal reads the named journal.
-func LoadJournal[T any](c Checkpointer, store OperationStateReader, id string) (*T, error) {
-	return load[T](c, store, id, paramsName)
+func LoadJournal[T any](c Checkpointer) (*T, error) {
+	return load[T](c, paramsName)
 }
 
 // ClearJournal retires only the chunk journal, leaving progress intact.
-func ClearJournal(c Checkpointer, _ OperationStateDeleter, id string) error {
+func ClearJournal(c Checkpointer) error {
 	if c == nil {
 		return nil
 	}
-	return SaveJournal(c, nil, id, nil)
+	return SaveJournal(c, nil)
 }
 
 // ClearState clears progress and the journal.
-func ClearState(ctx context.Context, _ OperationStateDeleter, opID string) error {
+func ClearState(ctx context.Context) error {
 	c := CheckpointerFrom(ctx)
 	if c == nil {
 		return nil
@@ -151,5 +128,5 @@ func ClearState(ctx context.Context, _ OperationStateDeleter, opID string) error
 	if err := c.CheckpointAs(stateName, nil); err != nil {
 		return err
 	}
-	return SaveJournal(c, nil, opID, nil)
+	return SaveJournal(c, nil)
 }

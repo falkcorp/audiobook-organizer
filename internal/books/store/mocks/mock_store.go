@@ -293,57 +293,6 @@ func (_c *MockOperationStore_CreateOperationResult_Call) RunAndReturn(run func(r
 	return _c
 }
 
-// DeleteOperationState provides a mock function for the type MockOperationStore
-func (_mock *MockOperationStore) DeleteOperationState(opID string) error {
-	ret := _mock.Called(opID)
-
-	if len(ret) == 0 {
-		panic("no return value specified for DeleteOperationState")
-	}
-
-	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(string) error); ok {
-		r0 = returnFunc(opID)
-	} else {
-		r0 = ret.Error(0)
-	}
-	return r0
-}
-
-// MockOperationStore_DeleteOperationState_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'DeleteOperationState'
-type MockOperationStore_DeleteOperationState_Call struct {
-	*mock.Call
-}
-
-// DeleteOperationState is a helper method to define mock.On call
-//   - opID string
-func (_e *MockOperationStore_Expecter) DeleteOperationState(opID any) *MockOperationStore_DeleteOperationState_Call {
-	return &MockOperationStore_DeleteOperationState_Call{Call: _e.mock.On("DeleteOperationState", opID)}
-}
-
-func (_c *MockOperationStore_DeleteOperationState_Call) Run(run func(opID string)) *MockOperationStore_DeleteOperationState_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 string
-		if args[0] != nil {
-			arg0 = args[0].(string)
-		}
-		run(
-			arg0,
-		)
-	})
-	return _c
-}
-
-func (_c *MockOperationStore_DeleteOperationState_Call) Return(err error) *MockOperationStore_DeleteOperationState_Call {
-	_c.Call.Return(err)
-	return _c
-}
-
-func (_c *MockOperationStore_DeleteOperationState_Call) RunAndReturn(run func(opID string) error) *MockOperationStore_DeleteOperationState_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
 // DeleteOperationWithLogs provides a mock function for the type MockOperationStore
 func (_mock *MockOperationStore) DeleteOperationWithLogs(id string) error {
 	ret := _mock.Called(id)
@@ -760,68 +709,6 @@ func (_c *MockOperationStore_GetOperationResults_Call) RunAndReturn(run func(ope
 	return _c
 }
 
-// GetOperationState provides a mock function for the type MockOperationStore
-func (_mock *MockOperationStore) GetOperationState(opID string) ([]byte, error) {
-	ret := _mock.Called(opID)
-
-	if len(ret) == 0 {
-		panic("no return value specified for GetOperationState")
-	}
-
-	var r0 []byte
-	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(string) ([]byte, error)); ok {
-		return returnFunc(opID)
-	}
-	if returnFunc, ok := ret.Get(0).(func(string) []byte); ok {
-		r0 = returnFunc(opID)
-	} else {
-		if ret.Get(0) != nil {
-			r0 = ret.Get(0).([]byte)
-		}
-	}
-	if returnFunc, ok := ret.Get(1).(func(string) error); ok {
-		r1 = returnFunc(opID)
-	} else {
-		r1 = ret.Error(1)
-	}
-	return r0, r1
-}
-
-// MockOperationStore_GetOperationState_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetOperationState'
-type MockOperationStore_GetOperationState_Call struct {
-	*mock.Call
-}
-
-// GetOperationState is a helper method to define mock.On call
-//   - opID string
-func (_e *MockOperationStore_Expecter) GetOperationState(opID any) *MockOperationStore_GetOperationState_Call {
-	return &MockOperationStore_GetOperationState_Call{Call: _e.mock.On("GetOperationState", opID)}
-}
-
-func (_c *MockOperationStore_GetOperationState_Call) Run(run func(opID string)) *MockOperationStore_GetOperationState_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 string
-		if args[0] != nil {
-			arg0 = args[0].(string)
-		}
-		run(
-			arg0,
-		)
-	})
-	return _c
-}
-
-func (_c *MockOperationStore_GetOperationState_Call) Return(bytes []byte, err error) *MockOperationStore_GetOperationState_Call {
-	_c.Call.Return(bytes, err)
-	return _c
-}
-
-func (_c *MockOperationStore_GetOperationState_Call) RunAndReturn(run func(opID string) ([]byte, error)) *MockOperationStore_GetOperationState_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
 // GetRecentCompletedOperations provides a mock function for the type MockOperationStore
 func (_mock *MockOperationStore) GetRecentCompletedOperations(limit int) ([]store.Operation, error) {
 	ret := _mock.Called(limit)
@@ -1217,63 +1104,6 @@ func (_c *MockOperationStore_PruneOperationLogs_Call) Return(n int, err error) *
 }
 
 func (_c *MockOperationStore_PruneOperationLogs_Call) RunAndReturn(run func(ctx context.Context, olderThan time.Time, onProgress store.PruneProgressFunc) (int, error)) *MockOperationStore_PruneOperationLogs_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// SaveOperationState provides a mock function for the type MockOperationStore
-func (_mock *MockOperationStore) SaveOperationState(opID string, state []byte) error {
-	ret := _mock.Called(opID, state)
-
-	if len(ret) == 0 {
-		panic("no return value specified for SaveOperationState")
-	}
-
-	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(string, []byte) error); ok {
-		r0 = returnFunc(opID, state)
-	} else {
-		r0 = ret.Error(0)
-	}
-	return r0
-}
-
-// MockOperationStore_SaveOperationState_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'SaveOperationState'
-type MockOperationStore_SaveOperationState_Call struct {
-	*mock.Call
-}
-
-// SaveOperationState is a helper method to define mock.On call
-//   - opID string
-//   - state []byte
-func (_e *MockOperationStore_Expecter) SaveOperationState(opID any, state any) *MockOperationStore_SaveOperationState_Call {
-	return &MockOperationStore_SaveOperationState_Call{Call: _e.mock.On("SaveOperationState", opID, state)}
-}
-
-func (_c *MockOperationStore_SaveOperationState_Call) Run(run func(opID string, state []byte)) *MockOperationStore_SaveOperationState_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 string
-		if args[0] != nil {
-			arg0 = args[0].(string)
-		}
-		var arg1 []byte
-		if args[1] != nil {
-			arg1 = args[1].([]byte)
-		}
-		run(
-			arg0,
-			arg1,
-		)
-	})
-	return _c
-}
-
-func (_c *MockOperationStore_SaveOperationState_Call) Return(err error) *MockOperationStore_SaveOperationState_Call {
-	_c.Call.Return(err)
-	return _c
-}
-
-func (_c *MockOperationStore_SaveOperationState_Call) RunAndReturn(run func(opID string, state []byte) error) *MockOperationStore_SaveOperationState_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -9533,57 +9363,6 @@ func (_c *MockStore_DeleteOpStateV2_Call) Return(err error) *MockStore_DeleteOpS
 }
 
 func (_c *MockStore_DeleteOpStateV2_Call) RunAndReturn(run func(opID string) error) *MockStore_DeleteOpStateV2_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// DeleteOperationState provides a mock function for the type MockStore
-func (_mock *MockStore) DeleteOperationState(opID string) error {
-	ret := _mock.Called(opID)
-
-	if len(ret) == 0 {
-		panic("no return value specified for DeleteOperationState")
-	}
-
-	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(string) error); ok {
-		r0 = returnFunc(opID)
-	} else {
-		r0 = ret.Error(0)
-	}
-	return r0
-}
-
-// MockStore_DeleteOperationState_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'DeleteOperationState'
-type MockStore_DeleteOperationState_Call struct {
-	*mock.Call
-}
-
-// DeleteOperationState is a helper method to define mock.On call
-//   - opID string
-func (_e *MockStore_Expecter) DeleteOperationState(opID any) *MockStore_DeleteOperationState_Call {
-	return &MockStore_DeleteOperationState_Call{Call: _e.mock.On("DeleteOperationState", opID)}
-}
-
-func (_c *MockStore_DeleteOperationState_Call) Run(run func(opID string)) *MockStore_DeleteOperationState_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 string
-		if args[0] != nil {
-			arg0 = args[0].(string)
-		}
-		run(
-			arg0,
-		)
-	})
-	return _c
-}
-
-func (_c *MockStore_DeleteOperationState_Call) Return(err error) *MockStore_DeleteOperationState_Call {
-	_c.Call.Return(err)
-	return _c
-}
-
-func (_c *MockStore_DeleteOperationState_Call) RunAndReturn(run func(opID string) error) *MockStore_DeleteOperationState_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -18463,68 +18242,6 @@ func (_c *MockStore_GetOperationResults_Call) Return(operationResults []store.Op
 }
 
 func (_c *MockStore_GetOperationResults_Call) RunAndReturn(run func(operationID string) ([]store.OperationResult, error)) *MockStore_GetOperationResults_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// GetOperationState provides a mock function for the type MockStore
-func (_mock *MockStore) GetOperationState(opID string) ([]byte, error) {
-	ret := _mock.Called(opID)
-
-	if len(ret) == 0 {
-		panic("no return value specified for GetOperationState")
-	}
-
-	var r0 []byte
-	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(string) ([]byte, error)); ok {
-		return returnFunc(opID)
-	}
-	if returnFunc, ok := ret.Get(0).(func(string) []byte); ok {
-		r0 = returnFunc(opID)
-	} else {
-		if ret.Get(0) != nil {
-			r0 = ret.Get(0).([]byte)
-		}
-	}
-	if returnFunc, ok := ret.Get(1).(func(string) error); ok {
-		r1 = returnFunc(opID)
-	} else {
-		r1 = ret.Error(1)
-	}
-	return r0, r1
-}
-
-// MockStore_GetOperationState_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetOperationState'
-type MockStore_GetOperationState_Call struct {
-	*mock.Call
-}
-
-// GetOperationState is a helper method to define mock.On call
-//   - opID string
-func (_e *MockStore_Expecter) GetOperationState(opID any) *MockStore_GetOperationState_Call {
-	return &MockStore_GetOperationState_Call{Call: _e.mock.On("GetOperationState", opID)}
-}
-
-func (_c *MockStore_GetOperationState_Call) Run(run func(opID string)) *MockStore_GetOperationState_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 string
-		if args[0] != nil {
-			arg0 = args[0].(string)
-		}
-		run(
-			arg0,
-		)
-	})
-	return _c
-}
-
-func (_c *MockStore_GetOperationState_Call) Return(bytes []byte, err error) *MockStore_GetOperationState_Call {
-	_c.Call.Return(bytes, err)
-	return _c
-}
-
-func (_c *MockStore_GetOperationState_Call) RunAndReturn(run func(opID string) ([]byte, error)) *MockStore_GetOperationState_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -27423,63 +27140,6 @@ func (_c *MockStore_SaveMetadataUpgradeCursor_Call) Return(err error) *MockStore
 }
 
 func (_c *MockStore_SaveMetadataUpgradeCursor_Call) RunAndReturn(run func(data []byte) error) *MockStore_SaveMetadataUpgradeCursor_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// SaveOperationState provides a mock function for the type MockStore
-func (_mock *MockStore) SaveOperationState(opID string, state []byte) error {
-	ret := _mock.Called(opID, state)
-
-	if len(ret) == 0 {
-		panic("no return value specified for SaveOperationState")
-	}
-
-	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(string, []byte) error); ok {
-		r0 = returnFunc(opID, state)
-	} else {
-		r0 = ret.Error(0)
-	}
-	return r0
-}
-
-// MockStore_SaveOperationState_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'SaveOperationState'
-type MockStore_SaveOperationState_Call struct {
-	*mock.Call
-}
-
-// SaveOperationState is a helper method to define mock.On call
-//   - opID string
-//   - state []byte
-func (_e *MockStore_Expecter) SaveOperationState(opID any, state any) *MockStore_SaveOperationState_Call {
-	return &MockStore_SaveOperationState_Call{Call: _e.mock.On("SaveOperationState", opID, state)}
-}
-
-func (_c *MockStore_SaveOperationState_Call) Run(run func(opID string, state []byte)) *MockStore_SaveOperationState_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 string
-		if args[0] != nil {
-			arg0 = args[0].(string)
-		}
-		var arg1 []byte
-		if args[1] != nil {
-			arg1 = args[1].([]byte)
-		}
-		run(
-			arg0,
-			arg1,
-		)
-	})
-	return _c
-}
-
-func (_c *MockStore_SaveOperationState_Call) Return(err error) *MockStore_SaveOperationState_Call {
-	_c.Call.Return(err)
-	return _c
-}
-
-func (_c *MockStore_SaveOperationState_Call) RunAndReturn(run func(opID string, state []byte) error) *MockStore_SaveOperationState_Call {
 	_c.Call.Return(run)
 	return _c
 }

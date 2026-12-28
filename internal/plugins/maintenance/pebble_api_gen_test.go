@@ -201,7 +201,6 @@ type pebbleAPI interface {
 	DeleteNarrator(id int) error
 	DeleteNarratorFromMemDB(id int)
 	DeleteOpStateV2(opID string) (err error)
-	DeleteOperationState(opID string) error
 	DeleteOperationV2(id string, allowedStatuses []string) (status string, deleted bool, err error)
 	DeleteOperationWithLogs(id string) error
 	DeleteOrphanBookFileAcoustIDEntries(ctx context.Context, entries []database.BookFileAcoustIDEntry) (int, error)
@@ -413,7 +412,6 @@ type pebbleAPI interface {
 	GetOperationChanges(operationID string) ([]*database.OperationChange, error)
 	GetOperationLogs(operationID string) ([]database.OperationLog, error)
 	GetOperationResults(operationID string) ([]database.OperationResult, error)
-	GetOperationState(opID string) ([]byte, error)
 	GetOperationV2(id string) (_ *database.OperationV2Row, err error)
 	GetPendingDeferredITunesUpdates() ([]database.DeferredITunesUpdate, error)
 	GetPlaybackProgress(userID string, bookNumericID int) (*database.PlaybackProgress, error)
@@ -730,7 +728,6 @@ type pebbleAPI interface {
 	SaveCheckpointV3(id string, ck database.Checkpoint) (err error)
 	SaveLibraryFingerprint(path string, size int64, modTime time.Time, crc32val uint32) error
 	SaveMetadataUpgradeCursor(data []byte) error
-	SaveOperationState(opID string, state []byte) error
 	ScanBookFileAcoustIDIndex(after string, limit int) ([]database.BookFileAcoustIDEntry, string, error)
 	ScanBooksUserData(userID string) (*database.UserData, error)
 	ScanChapterSets(fn func(bookID string, chapters []database.Chapter) error) error

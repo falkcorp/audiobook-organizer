@@ -29,7 +29,7 @@ import (
 // ungated.
 var gatedMethods = []string{
 	"AddBookTagWithSource", "BatchCreateBookFiles", "CreateAuthor", "CreateBook", "CreateBookFile", "CreateOperationChange",
-	"CreateSeries", "DeleteBook", "DeleteMetadataCache", "DeleteMetadataFieldState", "DeleteOperationState", "DeleteRaw",
+	"CreateSeries", "DeleteBook", "DeleteMetadataCache", "DeleteMetadataFieldState", "DeleteRaw",
 	"DeleteRawBatch", "DeleteUserPreference", "MarkNeedsRescan", "ModifyBook", "ModifyBookAuthors",
 	"PatchBookFileFields", "PutMetadataCache", "RecordMetadataChange", "RecordPathChange", "RemoveBookTagsByPrefix",
 	"SetBookAuthors", "SetBookNarrators", "SetLastWrittenAt", "SetRaw", "SetUserPreference", "SetUserPreferenceForUser",
@@ -262,7 +262,7 @@ var subjectOf = map[string]struct {
 	"CreateAuthor": {"authors", 0}, "SetBookAuthors": {"books", 0}, "ModifyBookAuthors": {"books", 0},
 	"CreateSeries": {"series", 0}, "UpdateBookFile": {"book_files", 0}, "UpdateBookFileHashes": {"book_files", 0},
 	"PatchBookFileFields": {"book_files", 1}, "DeleteMetadataCache": {"books", 0}, "DeleteMetadataFieldState": {"books", 0},
-	"DeleteOperationState": {"operations", 0}, "SetUserPreference": {"user_state", 0}, "DeleteUserPreference": {"user_state", 0},
+	"SetUserPreference": {"user_state", 0}, "DeleteUserPreference": {"user_state", 0},
 	"SetUserPreferenceForUser": {"user_state", 1},
 }
 

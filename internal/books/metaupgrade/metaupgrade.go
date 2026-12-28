@@ -64,7 +64,7 @@ type Inputs struct {
 //     UpsertMetadataFieldState (state_snapshot.go:110);
 //   - book_files: generateSegmentTitles (service_apply.go:1098) ->
 //     PatchBookFileFields (service_writeback.go:58);
-//   - operations: the sweep cursor, SaveOperationState (metabatch/upgrade.go:200).
+//   - operations: the sweep cursor, SaveMetadataUpgradeCursor (metabatch/upgrade.go).
 //   - provider_answers: the search (tryUpgradeBook -> SearchMetadataForBook -> the
 //     provider fan-out) fills the shared pcache:q: and pcache:asin: rows.
 //

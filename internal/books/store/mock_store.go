@@ -276,9 +276,6 @@ type MockStore struct {
 	// Operation State Persistence
 	GetMetadataUpgradeCursorFunc  func() ([]byte, error)
 	SaveMetadataUpgradeCursorFunc func([]byte) error
-	SaveOperationStateFunc        func(opID string, state []byte) error
-	GetOperationStateFunc         func(opID string) ([]byte, error)
-	DeleteOperationStateFunc      func(opID string) error
 	DeleteOperationWithLogsFunc   func(id string) error
 	GetInterruptedOperationsFunc  func() ([]Operation, error)
 
@@ -1871,27 +1868,6 @@ func (m *MockStore) GetMetadataUpgradeCursor() ([]byte, error) {
 func (m *MockStore) SaveMetadataUpgradeCursor(data []byte) error {
 	if m.SaveMetadataUpgradeCursorFunc != nil {
 		return m.SaveMetadataUpgradeCursorFunc(data)
-	}
-	return nil
-}
-
-func (m *MockStore) SaveOperationState(opID string, state []byte) error {
-	if m.SaveOperationStateFunc != nil {
-		return m.SaveOperationStateFunc(opID, state)
-	}
-	return nil
-}
-
-func (m *MockStore) GetOperationState(opID string) ([]byte, error) {
-	if m.GetOperationStateFunc != nil {
-		return m.GetOperationStateFunc(opID)
-	}
-	return nil, nil
-}
-
-func (m *MockStore) DeleteOperationState(opID string) error {
-	if m.DeleteOperationStateFunc != nil {
-		return m.DeleteOperationStateFunc(opID)
 	}
 	return nil
 }
