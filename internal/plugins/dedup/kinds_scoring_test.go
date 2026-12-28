@@ -21,6 +21,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/runcap"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headparams"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
@@ -687,7 +688,7 @@ func TestDedupScoring_AutoResolveHeadCheckpointRoundTrips(t *testing.T) {
 	require.ErrorIs(t, err, context.Canceled)
 
 	merged := mergeTopLevel(t, `{"apply":true,"max_merges":3}`, saved)
-	applied, rest, err := runcap.FromParams(merged)
+	applied, rest, err := headparams.TakeRunCap(merged)
 	require.NoError(t, err)
 	require.Equal(t, 2, applied)
 	require.JSONEq(t, `{"apply":true,"max_merges":3}`, string(rest))

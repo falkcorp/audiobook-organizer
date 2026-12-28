@@ -19,16 +19,13 @@
 // a misspelled key must never silently pick a mode. Sending both with different
 // values is an error rather than a guess.
 //
-// This is a leaf package on purpose: it imports only encoding/json and fmt, so
+// This is a leaf package on purpose: it imports only fmt, so
 // any op in any layer (plugins, scheduler, server) can use it without an import
 // cycle. internal/operations/opmode/guard_test.go enforces that no op params
 // struct reintroduces a plain `bool` dry_run field.
 package opmode
 
-import (
-	"encoding/json"
-	"fmt"
-)
+import "fmt"
 
 // DryRunParams is the standard params shape of an op whose only params are its
 // mode. Ops with other params declare the same two fields on their own struct
@@ -72,19 +69,6 @@ func ResolveDryRunDefault(opID string, snake, camel *bool, omitted bool) (bool, 
 		return *camel, nil
 	}
 	return omitted, nil
-}
-
-// ParseDryRun decodes raw as DryRunParams and resolves it with ResolveDryRun.
-// Empty raw is a preview. A malformed body is refused (with true), never
-// treated as "no mode stated": a truncated or mistyped body must not run.
-func ParseDryRun(opID string, raw json.RawMessage) (bool, error) {
-	var p DryRunParams
-	if len(raw) > 0 {
-		if err := json.Unmarshal(raw, &p); err != nil {
-			return true, fmt.Errorf("%s: invalid params: %w", opID, err)
-		}
-	}
-	return ResolveDryRun(opID, p.DryRun, p.DryRunCamel)
 }
 
 // Live returns a pointer to false: the explicit live flag an automated caller

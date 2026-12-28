@@ -66,10 +66,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -123,16 +120,6 @@ func (mv mbfMove) trashRefusal(src, dst *database.Book) string {
 		return "target book is soft-deleted"
 	}
 	return ""
-}
-
-type mbfParams struct {
-	Moves       []mbfMove `json:"moves"`
-	DryRunSnake *bool     `json:"dry_run,omitempty"`
-	DryRun      *bool     `json:"dryRun,omitempty"`
-}
-
-func (p mbfParams) dryRun() (bool, error) {
-	return opmode.ResolveDryRun(mbfOpID, p.DryRunSnake, p.DryRun)
 }
 
 // mbfBookState is a book's identity and duration as the op saw it.
@@ -197,34 +184,6 @@ type mbfStore interface {
 
 var _ mbfStore = database.Store(nil)
 
-func (p *Plugin) moveBookFileRowsDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:          mbfOpID,
-		Preview:     sdk.PreviewSpec{Params: mbfParams{}},
-		DisplayName: "Move book_file rows to another book",
-		Description: "Reassigns named book_file rows to a named book: {\"moves\":[{\"row_id\":..., \"to_book_id\":...}]} " +
-			"(optional from_book_id pins the current owner). Keeps every field of the row (hashes, size, fingerprints), " +
-			"sets the track number from the filename, and recomputes both books' duration and size. Refuses missing or " +
-			"soft-deleted books, iTunes paths or iTunes-linked rows, filenames without a track number (unless the file is " +
-			"the target's own file_path and the target has no present row), and a track the target already has. A move with " +
-			"trashed_source:true and from_book_id takes the target's own file from a soft-deleted book; put_back_track:N " +
-			"with from_book_id undoes that. Never deletes anything and never changes Book.FilePath. DRY-RUN BY DEFAULT: " +
-			"{\"dry_run\":false} to write.",
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  mbfOpID,
-		Writes:          []sdk.Resource{sdk.ResBookFiles},
-		// A re-run is safe: a moved row is found under its new owner and
-		// refused as a self-move.
-		ResumePolicy: sdk.ResumeRequeue,
-		Cancellable:  true,
-		// The move list is small and walked by hand; each plan step and each
-		// target's apply reports progress.
-		Liveness:     sdk.LivenessManual,
-		Capabilities: []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:          p.runMoveBookFileRows,
-	}
-}
-
 // mbfReader is the reads the op makes.
 type mbfReader interface {
 	GetBookByID(id string) (*database.Book, error)
@@ -254,45 +213,6 @@ type moveBookFileRowsEnv struct {
 	Lease t6g5LeaseFunc
 }
 
-// runMoveBookFileRows is the v2 shell: HEAD's strict params decode and mode
-// resolution, then the shared core.
-func (p *Plugin) runMoveBookFileRows(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
-	var params mbfParams
-	if err := decodeStrictParams(raw, &params); err != nil {
-		return fmt.Errorf("%s: decode params: %w", mbfOpName, err)
-	}
-	dryRun, err := params.dryRun()
-	if err != nil {
-		return err
-	}
-	if p.deps.OpsStore() == nil {
-		return fmt.Errorf("database not initialized")
-	}
-	env := moveBookFileRowsEnv{t6g5Base: p.t6g5HeadBase(ctx, reporter, !dryRun), Lease: p.t6g5HeadLease(reporter)}
-	env.Progress = t6g5MbfHeadProgress(reporter)
-	report, runErr := runMoveBookFileRowsCore(ctx, mbfInput{Moves: params.Moves}, env)
-	if report != nil {
-		if sErr := registry.ReporterSetResult(reporter, report); sErr != nil {
-			reporter.Logger().Warn(mbfOpName+": result not persisted", "err", sErr)
-		}
-	}
-	return runErr
-}
-
-// t6g5MbfHeadProgress stamps liveness through the reporter. A failed progress write
-// is logged, not fatal: it loses a progress line, never a row. HEAD-only: the
-// native shell's progress is rc.Progress, which has no write to fail.
-func t6g5MbfHeadProgress(reporter sdk.Reporter) func(done, total int, msg string) {
-	return func(done, total int, msg string) {
-		if reporter == nil {
-			return
-		}
-		if err := reporter.UpdateProgress(done, total, msg); err != nil {
-			reporter.Logger().Warn(mbfOpName+": progress not recorded", "err", err)
-		}
-	}
-}
-
 // moveBookFileRowsKind builds the native kind. Writes: HEAD's declared
 // book_files resource and the books both ends of a move recompute
 // (MoveBookFilesToBookBulk); the preview is HEAD's dry run.
@@ -304,7 +224,24 @@ func (p *Plugin) moveBookFileRowsKind(deps t6g5Deps, sched func(tasks.Kind) *tas
 		tasks.Res("books", string(ops.ResMetadataCache)),
 		tasks.Res("books", string(ops.ResIndexes))).PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes))
 	return tasks.Task(moveBookFileRowsKind, tasks.TaskSpec[json.RawMessage, mbfReport]{
-		Common: t6g5Common(p.moveBookFileRowsDef(), moveBookFileRowsKind, eff, sched),
+		Common: t6g5Common(moveBookFileRowsKind, sched, tasks.Common{
+			Title: "Move book_file rows to another book",
+			Help: "Reassigns named book_file rows to a named book: {\"moves\":[{\"row_id\":..., \"to_book_id\":...}]} " +
+				"(optional from_book_id pins the current owner). Keeps every field of the row (hashes, size, fingerprints), " +
+				"sets the track number from the filename, and recomputes both books' duration and size. Refuses missing or " +
+				"soft-deleted books, iTunes paths or iTunes-linked rows, filenames without a track number (unless the file is " +
+				"the target's own file_path and the target has no present row), and a track the target already has. A move with " +
+				"trashed_source:true and from_book_id takes the target's own file from a soft-deleted book; put_back_track:N " +
+				"with from_book_id undoes that. Never deletes anything and never changes Book.FilePath. DRY-RUN BY DEFAULT: " +
+				"{\"dry_run\":false} to write.",
+			Priority:       tasks.PriorityLow,
+			ConcurrencyKey: tasks.Key("books." + mbfOpID),
+			// A re-run is safe: a moved row is found under its new owner and
+			// refused as a self-move.
+			Resume:  tasks.ResumeFromZero,
+			Ready:   []tasks.ReadySignal{t6g5SignalMemDB},
+			Effects: eff,
+		}),
 		Run: func(rc *tasks.RC, raw json.RawMessage) (mbfReport, error) {
 			var in mbfInput
 			if err := t6g5DecodeStrictParams(moveBookFileRowsKind, raw, &in, t6g5ModeKeys...); err != nil {

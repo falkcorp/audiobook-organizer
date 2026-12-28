@@ -14,11 +14,8 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -113,14 +110,6 @@ type libraryStateRepairParams struct {
 	// BookIDs, when non-empty, scopes the run to exactly those books. Anything
 	// outside the list is untouched however well it matches.
 	BookIDs []string `json:"book_ids"`
-}
-
-// dryRun is the effective mode. A disagreement between the two spellings is
-// refused up front by runRepairLibraryState; opmode.ResolveDryRun pairs that
-// error with true, so a caller that skips the check still fails toward preview.
-func (p libraryStateRepairParams) dryRun() bool {
-	dry, _ := opmode.ResolveDryRun("maintenance.repair-library-state", p.DryRun, p.DryRunCamel)
-	return dry
 }
 
 func (p libraryStateRepairParams) onlyPrimary() bool {
@@ -281,57 +270,6 @@ type libraryStateRepairEnv struct {
 	Items t6g5ItemsFunc
 }
 
-func (p *Plugin) repairLibraryStateDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:          "maintenance.repair-library-state",
-		Preview:     sdk.PreviewSpec{Params: libraryStateRepairParams{}},
-		Plugin:      "maintenance",
-		DisplayName: "Repair stale library_state on already-organized books",
-		Description: "Writes library_state=\"organized\" on books that are already under RootDir and " +
-			"carry organized_file_hash but whose state was stamped back to the scanner's creation " +
-			"default. Moves NO files. Never touches organized_source, iTunes paths, or a state " +
-			"outside its allowlist. DEFAULT DRY RUN: pass {\"dry_run\": false} to write.",
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.repair-library-state",
-		// Book rows, and the merge redirect of a book this makes visible
-		// (merge.MakeListed). No book_file row is written.
-		Writes: []sdk.Resource{sdk.ResBooks, sdk.Resource(ops.ResSyncIdentity), sdk.Resource(ops.ResUserState)},
-		// ResumeRequeue: an apply interrupted by a restart re-runs from the start.
-		// That is cheap and safe — a repaired row now reads "organized" and is
-		// simply not selected again, which is also what makes "re-run after a
-		// partial apply finishes the rest" true.
-		ResumePolicy: sdk.ResumeRequeue,
-		Liveness:     sdk.LivenessRunItems,
-		Cancellable:  true,
-		Capabilities: []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run: func(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
-			return p.runRepairLibraryState(ctx, raw, reporter)
-		},
-	}
-}
-
-// runRepairLibraryState is the v2 shell: HEAD's strict params decode and mode
-// resolution, then the shared core.
-func (p *Plugin) runRepairLibraryState(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
-	var params libraryStateRepairParams
-	if err := decodeStrictParams(rawParams, &params); err != nil {
-		return fmt.Errorf("repair-library-state: decode params: %w", err)
-	}
-	if _, err := opmode.ResolveDryRun("maintenance.repair-library-state", params.DryRun, params.DryRunCamel); err != nil {
-		return err
-	}
-	env := libraryStateRepairEnv{
-		t6g5Base: p.t6g5HeadBase(ctx, reporter, !params.dryRun()),
-		Items:    t6g5HeadItems(reporter),
-	}
-	in := libraryStateRepairInput{IncludeSuspicious: params.IncludeSuspicious, OnlyPrimary: params.OnlyPrimary, BookIDs: params.BookIDs}
-	res, err := runRepairLibraryStateCore(ctx, in, env)
-	if err != nil {
-		return err
-	}
-	return p.finishLibraryStateRepair(reporter, &res)
-}
-
 // libraryStateRepairKind builds the native kind. Writes: HEAD's declared
 // books resource plus what a book write carries (the SetLibraryStateOrganized row
 // of kinds_resources.go); the preview is HEAD's dry run.
@@ -345,7 +283,22 @@ func (p *Plugin) libraryStateRepairKind(deps t6g5Deps, sched func(tasks.Kind) *t
 		tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes)),
 		tasks.Res("books", string(ops.ResSyncIdentity)), tasks.Res("books", string(ops.ResUserState))).PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes))
 	return tasks.Task(libraryStateRepairKind, tasks.TaskSpec[json.RawMessage, libraryStateRepairResult]{
-		Common: t6g5Common(p.repairLibraryStateDef(), libraryStateRepairKind, eff, sched),
+		Common: t6g5Common(libraryStateRepairKind, sched, tasks.Common{
+			Title: "Repair stale library_state on already-organized books",
+			Help: "Writes library_state=\"organized\" on books that are already under RootDir and " +
+				"carry organized_file_hash but whose state was stamped back to the scanner's creation " +
+				"default. Moves NO files. Never touches organized_source, iTunes paths, or a state " +
+				"outside its allowlist. DEFAULT DRY RUN: pass {\"dry_run\": false} to write.",
+			Priority:       tasks.PriorityLow,
+			ConcurrencyKey: "books.maintenance.repair-library-state",
+			// ResumeFromZero: an apply interrupted by a restart re-runs from the start.
+			// That is cheap and safe — a repaired row now reads "organized" and is
+			// simply not selected again, which is also what makes "re-run after a
+			// partial apply finishes the rest" true.
+			Resume:  tasks.ResumeFromZero,
+			Ready:   []tasks.ReadySignal{t6g5SignalMemDB},
+			Effects: eff,
+		}),
 		Run: func(rc *tasks.RC, raw json.RawMessage) (libraryStateRepairResult, error) {
 			var in libraryStateRepairInput
 			if err := t6g5DecodeStrictParams(libraryStateRepairKind, raw, &in, t6g5ModeKeys...); err != nil {
@@ -565,11 +518,4 @@ func libraryStateRepairMessage(res *libraryStateRepairResult) string {
 	n := res.Outcomes[lsrRepaired] + res.Outcomes[lsrWouldRepair]
 	return fmt.Sprintf("repair-library-state (dry_run=%t, include_suspicious=%t, only_primary=%t): scanned=%d %s=%d outcomes=%v",
 		res.DryRun, res.IncludeSuspicious, res.OnlyPrimary, res.BooksScanned, verb, n, res.Outcomes)
-}
-
-func (p *Plugin) finishLibraryStateRepair(reporter sdk.Reporter, res *libraryStateRepairResult) error {
-	if err := registry.ReporterSetResult(reporter, res); err != nil {
-		reporter.Logger().Debug("repair-library-state: result not persisted", "err", err)
-	}
-	return reporter.UpdateProgress(res.BooksScanned, max(res.BooksScanned, 1), libraryStateRepairMessage(res))
 }

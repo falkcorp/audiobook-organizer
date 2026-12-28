@@ -10,6 +10,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headparams"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
@@ -37,7 +38,7 @@ func (p *Plugin) authorSplitScanDef() sdk.OperationDef {
 }
 
 func (p *Plugin) runAuthorSplitScan(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) (retErr error) {
-	dryRun, err := opmode.ParseDryRun("maintenance.author-split-scan", raw)
+	dryRun, err := headparams.ParseDryRun("maintenance.author-split-scan", raw)
 	if err != nil {
 		return err
 	}
@@ -81,7 +82,7 @@ func (p *Plugin) resolveProductionAuthorsDef() sdk.OperationDef {
 }
 
 func (p *Plugin) runResolveProductionAuthors(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) (retErr error) {
-	dryRun, err := opmode.ParseDryRun("maintenance.resolve-production-authors", raw)
+	dryRun, err := headparams.ParseDryRun("maintenance.resolve-production-authors", raw)
 	if err != nil {
 		return err
 	}

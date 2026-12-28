@@ -43,10 +43,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/covertext"
 	"github.com/falkcorp/audiobook-organizer/internal/foldercover"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -67,21 +64,6 @@ type coverOpParams struct {
 	// Force (cover-text-read only) re-reads images that already have a
 	// current read.
 	Force bool `json:"force"`
-}
-
-func parseCoverOpParams(opID string, raw json.RawMessage) (coverOpParams, bool, error) {
-	var p coverOpParams
-	if len(raw) > 0 {
-		if err := json.Unmarshal(raw, &p); err != nil {
-			return p, true, fmt.Errorf("invalid params: %w", err)
-		}
-	}
-	dry, err := opmode.ResolveDryRun(opID, p.DryRunSnake, p.DryRun)
-	if err != nil {
-		return p, true, err
-	}
-	p.BookIDs = append(p.BookIDs, p.BookIDsSnake...)
-	return p, dry, nil
 }
 
 // t6g3CoverBookReader is the two reads coverOpBooks makes.
@@ -201,31 +183,6 @@ func clampWorkers(n, def int) int {
 // maintenance.folder-cover-backfill
 // ---------------------------------------------------------------------------
 
-func (p *Plugin) folderCoverBackfillDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:          "maintenance.folder-cover-backfill",
-		Preview:     sdk.PreviewSpec{Params: coverOpParams{}},
-		Liveness:    sdk.LivenessRunItems,
-		Plugin:      "maintenance",
-		DisplayName: "Fill missing covers from the library",
-		Description: "For books with no cover, uses the cover of another entry of the same book, else the picture inside the audio file, else the best cover image in the book's own folder " +
-			"(.jpg/.jpeg/.png/.bmp/.webp/.gif, any case; named cover/folder/front/album/artwork first, then the largest; " +
-			"images under 200 px or named back/spine/disc/etc. are skipped; BMP is stored as JPEG). Never replaces a cover or touches a locked one, and in a folder shared by several books " +
-			"only an image named after the book's own file is used. " +
-			"Default dry-run previews; set dry_run=false to apply (refused while a library scan runs).",
-		// ResumeRequeue: it never replaces a cover, so books covered before the restart are
-		// skipped on a re-run.
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.folder-cover-backfill",
-		Writes:          []sdk.Resource{sdk.ResBooks},
-		Cancellable:     true,
-		Timeout:         120 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runFolderCoverBackfill,
-	}
-}
-
 // folderCoverOutcomeOrder fixes the summary's order.
 var folderCoverOutcomeOrder = []foldercover.Outcome{
 	foldercover.OutcomeApplied, foldercover.OutcomeWouldApply, foldercover.OutcomeHasCover,
@@ -269,24 +226,6 @@ func t6g3NativeStandDown(kind tasks.Kind, rc *tasks.RC, key tasks.Key) func() (f
 	}
 }
 
-// runFolderCoverBackfill is the v2 shell of maintenance.folder-cover-backfill.
-//
-// HEAD's registry keeps no result of its own, so the fills are only in the log.
-func (p *Plugin) runFolderCoverBackfill(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
-	params, dryRun, err := parseCoverOpParams(folderCoverBackfillOpID, raw)
-	if err != nil {
-		return err
-	}
-	if p.deps.OpsStore() == nil {
-		return errT6g3NoStore
-	}
-	_, err = folderCoverBackfillCore(ctx, params, folderCoverBackfillEnv{
-		t6g3Base: p.t6g3HeadBase(ctx, reporter, !dryRun),
-		ItemsFor: func(workers int) t6g3ItemsFunc { return t6g3HeadItems(ctx, reporter, workers) },
-	})
-	return err
-}
-
 // coverFill is one book the op filled (or, in a preview, would fill).
 type coverFill struct {
 	BookID string             `json:"book_id"`
@@ -323,7 +262,22 @@ const folderCoverBackfillOpID = "maintenance.folder-cover-backfill"
 // tasks.RunItems as tasks.Fixed.
 func (p *Plugin) folderCoverBackfillKind(deps t6g3Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	eff := tasks.Writes(append(slices.Clone(t6g3ModifyBookWrites), t6g3Res(ops.ResFiles), t6g3Res(ops.ResOperations))...).PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes))
-	c := t6g3Common(p.folderCoverBackfillDef(), t6g3FolderCoverBackfillKind, eff, sched)
+	c := t6g3Common(t6g3FolderCoverBackfillKind, sched, tasks.Common{
+		Title: "Fill missing covers from the library",
+		Help: "For books with no cover, uses the cover of another entry of the same book, else the picture inside the audio file, else the best cover image in the book's own folder " +
+			"(.jpg/.jpeg/.png/.bmp/.webp/.gif, any case; named cover/folder/front/album/artwork first, then the largest; " +
+			"images under 200 px or named back/spine/disc/etc. are skipped; BMP is stored as JPEG). Never replaces a cover or touches a locked one, and in a folder shared by several books " +
+			"only an image named after the book's own file is used. " +
+			"Default dry-run previews; set dry_run=false to apply (refused while a library scan runs).",
+		// ResumeFromZero: it never replaces a cover, so books covered before the restart are
+		// skipped on a re-run.
+		Resume:         tasks.ResumeFromZero,
+		Priority:       tasks.PriorityLow,
+		ConcurrencyKey: "books.maintenance.folder-cover-backfill",
+		Timeout:        120 * time.Minute,
+		Ready:          []tasks.ReadySignal{t6g3SignalMemDB},
+		Effects:        eff,
+	})
 	// HEAD refuses an apply while a library scan runs ("refused while a library
 	// scan runs" in the def's description; t6g3RefuseWhileScan). Natively that is a
 	// dispatch-time hold, so the run waits for the scan instead of failing.
@@ -548,31 +502,6 @@ var newCoverTextReader = func() coverTextReader {
 // coverTextNow is a seam for tests.
 var coverTextNow = time.Now
 
-func (p *Plugin) coverTextReadDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:          "maintenance.cover-text-read",
-		Preview:     sdk.PreviewSpec{Params: coverOpParams{}},
-		Liveness:    sdk.LivenessRunItems,
-		Plugin:      "maintenance",
-		DisplayName: "Read cover text (vision)",
-		Description: "A vision model on the AI pool reads the text on every cover image each book has (its local cover, " +
-			"its embedded cover, its folder cover): title, subtitle, authors, narrators, series and number, publisher and " +
-			"any other printed text. The text is STORED per image and shown on the book page; no book metadata is changed. " +
-			"Needs ai_endpoints_routing on and a pool row ticked for llm.cover_art_vision with the vision feature. " +
-			"Resumable: images already read with the current prompt are skipped (force=true re-reads). " +
-			"Default dry-run counts the images; set dry_run=false to read them.",
-		// ResumeRequeue: images already read with the current prompt are skipped, so a
-		// re-run pays only for the rest (force=true re-reads every image).
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.cover-text-read",
-		Cancellable:     true,
-		Timeout:         24 * time.Hour,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runCoverTextRead,
-	}
-}
-
 // coverImage is one of a book's cover images in the form sent to the model.
 type coverImage struct {
 	ref covertext.ImageRef
@@ -661,23 +590,6 @@ type coverTextReadEnv struct {
 	Touch func()
 }
 
-// runCoverTextRead is the v2 shell of maintenance.cover-text-read.
-func (p *Plugin) runCoverTextRead(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
-	params, dryRun, err := parseCoverOpParams(coverTextReadOpID, raw)
-	if err != nil {
-		return err
-	}
-	if p.deps.OpsStore() == nil {
-		return errT6g3NoStore
-	}
-	return coverTextReadCore(ctx, params, coverTextReadEnv{
-		t6g3Base: p.t6g3HeadBase(ctx, reporter, !dryRun),
-		Reader:   newCoverTextReader(),
-		ItemsFor: func(workers int) t6g3ItemsFunc { return t6g3HeadItems(ctx, reporter, workers) },
-		Touch:    func() { registry.TouchLiveness(reporter) },
-	})
-}
-
 // coverTextReadKind builds the native kind. HEAD declares a Preview, so it runs
 // in either mode. Writes found: the per-image text records and the per-book
 // image index, both raw-key records of the cover-text store (resource
@@ -689,7 +601,23 @@ func (p *Plugin) runCoverTextRead(ctx context.Context, raw json.RawMessage, repo
 func (p *Plugin) coverTextReadKind(deps t6g3Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	eff := tasks.Writes(t6g3Res(t6g3CoverTextResource))
 	return tasks.Task(t6g3CoverTextReadKind, tasks.TaskSpec[json.RawMessage, struct{}]{
-		Common: t6g3Common(p.coverTextReadDef(), t6g3CoverTextReadKind, eff, sched),
+		Common: t6g3Common(t6g3CoverTextReadKind, sched, tasks.Common{
+			Title: "Read cover text (vision)",
+			Help: "A vision model on the AI pool reads the text on every cover image each book has (its local cover, " +
+				"its embedded cover, its folder cover): title, subtitle, authors, narrators, series and number, publisher and " +
+				"any other printed text. The text is STORED per image and shown on the book page; no book metadata is changed. " +
+				"Needs ai_endpoints_routing on and a pool row ticked for llm.cover_art_vision with the vision feature. " +
+				"Resumable: images already read with the current prompt are skipped (force=true re-reads). " +
+				"Default dry-run counts the images; set dry_run=false to read them.",
+			// ResumeFromZero: images already read with the current prompt are skipped, so a
+			// re-run pays only for the rest (force=true re-reads every image).
+			Resume:         tasks.ResumeFromZero,
+			Priority:       tasks.PriorityLow,
+			ConcurrencyKey: "books.maintenance.cover-text-read",
+			Timeout:        24 * time.Hour,
+			Ready:          []tasks.ReadySignal{t6g3SignalMemDB},
+			Effects:        eff,
+		}),
 		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {
 			var params coverOpParams
 			if err := t6g3DecodeParams(t6g3CoverTextReadKind, raw, &params, t6g3ModeKeys...); err != nil {

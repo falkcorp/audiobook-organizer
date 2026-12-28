@@ -50,7 +50,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/library"
 	"github.com/falkcorp/mediacore/tasks"
 )
@@ -62,15 +61,6 @@ const metadataCacheReapDefaultMax = 500
 // metadataCacheReapConcurrency bounds the resolve sweep. Every probe is a
 // point-get against Pebble, so this is store-bound rather than disk-bound.
 const metadataCacheReapConcurrency = 8
-
-type metadataCacheReapParams struct {
-	// Apply must be explicitly true to delete. Default false = report only.
-	Apply bool `json:"apply"`
-	// Max bounds deletes per run. <=0 uses metadataCacheReapDefaultMax.
-	Max int `json:"max"`
-	// ReportPath overrides where the per-row TSV lands.
-	ReportPath string `json:"reportPath"`
-}
 
 // reapDecision is one cache row and what was decided about it.
 type reapDecision struct {
@@ -149,36 +139,6 @@ func (p *reapPlan) record(d reapDecision) {
 	}
 }
 
-func (p *Plugin) metadataCacheReapDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:          "maintenance.metadata-cache-reap",
-		Preview:     sdk.PreviewSpec{Params: metadataCacheReapParams{}},
-		DisplayName: "Reap metadata cache rows whose book is gone",
-		Description: "Deletes metadata_cache rows whose book_id no longer resolves. Cache rows are " +
-			"derived and regenerable; no library record is touched. Soft-deleted books still " +
-			"resolve and are never reaped. Default dry-run; pass {\"apply\": true} to delete.",
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.metadata-cache-reap",
-		// ResumeRequeue: a delete pass interrupted by a restart re-runs from the
-		// start. That is safe and idempotent — a reaped row is gone, so it is simply
-		// not selected again, and each book is re-resolved at delete time.
-		ResumePolicy: sdk.ResumeRequeue,
-		// LivenessRunItems: both phases go through registry.RunItems. The
-		// pre-RunItems prologue is a single ListMetadataCacheKeys over ~14k rows,
-		// an order of magnitude smaller than the 532k-row sweep that
-		// missing-file-repoint does before its first tick, so the silent window
-		// fits well inside the 5m default and no explicit ProgressTimeout is set.
-		Liveness: sdk.LivenessRunItems,
-		// CapLibraryWrite even though no library row is written: the capability
-		// set has no cache-specific grant, and a delete op must not be the one
-		// that claims read-only. CapLibraryRead covers resolving each book.
-		Capabilities: []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run: func(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
-			return p.runMetadataCacheReap(ctx, raw, reporter)
-		},
-	}
-}
-
 // reapBookResolver is the one thing this op needs from the library store: the
 // ability to ask whether a book_id still exists. Named separately from the cache
 // store so the test can supply a resolver that fails on demand.
@@ -214,26 +174,6 @@ type metadataCacheReapEnv struct {
 	Items t6g5ItemsFunc
 }
 
-// runMetadataCacheReap is the v2 shell: HEAD's lenient params decode and its
-// "database not initialized" checks, then the shared core.
-func (p *Plugin) runMetadataCacheReap(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
-	var params metadataCacheReapParams
-	if len(rawParams) > 0 {
-		if err := json.Unmarshal(rawParams, &params); err != nil {
-			return fmt.Errorf("metadata-cache-reap: decode params: %w", err)
-		}
-	}
-	if p.deps.MetadataCacheStore() == nil {
-		return fmt.Errorf("database not initialized")
-	}
-	if p.deps.OpsStore() == nil {
-		return fmt.Errorf("database not initialized")
-	}
-	env := metadataCacheReapEnv{t6g5Base: p.t6g5HeadBase(ctx, reporter, params.Apply), Items: t6g5HeadItems(reporter)}
-	_, err := runMetadataCacheReapCore(ctx, metadataCacheReapInput{Max: params.Max, ReportPath: params.ReportPath}, env)
-	return err
-}
-
 // metadataCacheReapKind builds the native kind. Writes found: the cache row
 // delete (DeleteMetadataCache), the books-store resource "metadata_cache"; the
 // per-row report is a file, not a store write.
@@ -244,7 +184,20 @@ func (p *Plugin) metadataCacheReapKind(deps t6g5Deps, sched func(tasks.Kind) *ta
 	eff := tasks.Writes(tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes))).
 		PerItem(tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes)))
 	return tasks.Task(metadataCacheReapKind, tasks.TaskSpec[json.RawMessage, reapPlan]{
-		Common: t6g5Common(p.metadataCacheReapDef(), metadataCacheReapKind, eff, sched),
+		Common: t6g5Common(metadataCacheReapKind, sched, tasks.Common{
+			Title: "Reap metadata cache rows whose book is gone",
+			Help: "Deletes metadata_cache rows whose book_id no longer resolves. Cache rows are " +
+				"derived and regenerable; no library record is touched. Soft-deleted books still " +
+				"resolve and are never reaped. Default dry-run; pass {\"apply\": true} to delete.",
+			Priority:       tasks.PriorityLow,
+			ConcurrencyKey: "books.maintenance.metadata-cache-reap",
+			// ResumeFromZero: a delete pass interrupted by a restart re-runs from the
+			// start. That is safe and idempotent — a reaped row is gone, so it is simply
+			// not selected again, and each book is re-resolved at delete time.
+			Resume:  tasks.ResumeFromZero,
+			Ready:   []tasks.ReadySignal{t6g5SignalMemDB},
+			Effects: eff,
+		}),
 		Run: func(rc *tasks.RC, raw json.RawMessage) (reapPlan, error) {
 			var in metadataCacheReapInput
 			if err := t6g5DecodeParams(metadataCacheReapKind, raw, &in, t6g5ModeKeys...); err != nil {

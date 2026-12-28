@@ -16,7 +16,6 @@ import (
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -271,31 +270,6 @@ func (r missingFileReport) summary() string {
 	return base
 }
 
-func (p *Plugin) missingFileAuditDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:          "maintenance.missing-file-audit",
-		Liveness:    sdk.LivenessRunItems,
-		Plugin:      "maintenance",
-		DisplayName: "Missing file audit",
-		Description: "Stats every book_file row's path and reports which point at bytes that are " +
-			"no longer on disk — the cause of 'file not found' on download. Reports totals, a " +
-			"per-book breakdown (fully broken / partially broken / intact) and a breakdown of " +
-			"missing paths by tree. REPORT-ONLY: takes no action and modifies nothing. Pass " +
-			"path_prefix to restrict the sweep to one tree.",
-		// ResumeRequeue: read-only, so a re-run is just the stat sweep again.
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.missing-file-audit",
-		Cancellable:     true,
-		Timeout:         2 * time.Hour,
-		// 🔴 READ ONLY. The op cannot write even if a future edit tried to: it never
-		// requests CapLibraryWrite. That is the guarantee that makes it safe to run
-		// against production at any time, including mid-scan.
-		Capabilities: []sdk.Capability{sdk.CapLibraryRead},
-		Run:          p.runMissingFileAudit,
-	}
-}
-
 // fileExistence is the per-row outcome of the stat sweep.
 type fileExistence uint8
 
@@ -349,27 +323,25 @@ type missingFileAuditResult struct {
 	MissingRowsDecisiveSignals int `json:"missing_rows_with_a_decisive_signal"`
 }
 
-func (p *Plugin) runMissingFileAudit(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
-	// Decode first: a bad body must fail the op before the store is touched.
-	var params missingFileAuditParams
-	if err := decodeOpParams(rawParams, &params); err != nil {
-		return fmt.Errorf("missing-file-audit: parse params: %w", err)
-	}
-
-	if p.deps.OpsStore() == nil {
-		return fmt.Errorf("database not initialized")
-	}
-
-	env := missingFileAuditEnv{t6g5Base: p.t6g5HeadBase(ctx, reporter, false), Items: t6g5HeadItems(reporter)}
-	_, err := runMissingFileAuditCore(ctx, params, env)
-	return err
-}
-
 // missingFileAuditKind builds the native kind. Declared ReadOnly: HEAD declares
 // no Writes and never requests CapLibraryWrite; the op only stats paths.
 func (p *Plugin) missingFileAuditKind(deps t6g5Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	return tasks.Task(missingFileAuditKind, tasks.TaskSpec[json.RawMessage, missingFileAuditResult]{
-		Common: t6g5Common(p.missingFileAuditDef(), missingFileAuditKind, tasks.ReadOnly(), sched),
+		Common: t6g5Common(missingFileAuditKind, sched, tasks.Common{
+			Title: "Missing file audit",
+			Help: "Stats every book_file row's path and reports which point at bytes that are " +
+				"no longer on disk — the cause of 'file not found' on download. Reports totals, a " +
+				"per-book breakdown (fully broken / partially broken / intact) and a breakdown of " +
+				"missing paths by tree. REPORT-ONLY: takes no action and modifies nothing. Pass " +
+				"path_prefix to restrict the sweep to one tree.",
+			// ResumeFromZero: read-only, so a re-run is just the stat sweep again.
+			Resume:         tasks.ResumeFromZero,
+			Priority:       tasks.PriorityLow,
+			ConcurrencyKey: "books.maintenance.missing-file-audit",
+			Timeout:        2 * time.Hour,
+			Ready:          []tasks.ReadySignal{t6g5SignalMemDB},
+			Effects:        tasks.ReadOnly(),
+		}),
 		Run: func(rc *tasks.RC, raw json.RawMessage) (missingFileAuditResult, error) {
 			var params missingFileAuditParams
 			if err := decodeOpParams(raw, &params); err != nil {
