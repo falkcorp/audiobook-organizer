@@ -354,3 +354,20 @@ func TestScanBookLock_WaitingForTheScansOwnWorkersIsNotBusy(t *testing.T) {
 	second.Release()
 	require.False(t, heldByScanner([]string{x.ID}))
 }
+
+// The skip list takes a file out of the scan or gives it back.
+func TestLeftAlone_TheSkipListChanges(t *testing.T) {
+	f := newLeftAloneFixture(t)
+	second := f.audio(t, "in/Hush/Hush copy.mp3", "Hush", "the whole of Hush")
+	info, err := os.Stat(second)
+	require.NoError(t, err)
+	f.scan(t, t.Context())
+	require.Zero(t, f.walk(t, ScanRequest{}).PendingFolders)
+
+	require.NoError(t, f.store.AddScanSkips([]database.ScanSkip{{Path: second, Size: info.Size()}}))
+	require.Equal(t, 1, f.scan(t, t.Context()).PendingFolders, "a file was put on the skip list")
+	require.Zero(t, f.walk(t, ScanRequest{}).PendingFolders)
+
+	require.NoError(t, f.store.RemoveScanSkips([]string{second}))
+	require.Equal(t, 1, f.walk(t, ScanRequest{}).PendingFolders, "a file was taken off the skip list")
+}
