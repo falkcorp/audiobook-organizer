@@ -161,6 +161,25 @@ func leftAloneBookState(store scannerStore, id string) (string, error) {
 		}
 		slices.SortFunc(group, func(a, b version) int { return strings.Compare(a.ID, b.ID) })
 	}
+	var author, series string
+	if b.AuthorID != nil {
+		a, err := store.GetAuthorByID(*b.AuthorID)
+		if err != nil {
+			return "", err
+		}
+		if a != nil {
+			author = a.Name
+		}
+	}
+	if b.SeriesID != nil {
+		s, err := store.GetSeriesByID(*b.SeriesID)
+		if err != nil {
+			return "", err
+		}
+		if s != nil {
+			series = s.Name
+		}
+	}
 	rows, err := database.BookFilesIncludingRetired(store, id)
 	if err != nil {
 		return "", err
@@ -178,7 +197,7 @@ func leftAloneBookState(store scannerStore, id string) (string, error) {
 			Size: r.FileSize, OnDisk: onDisk(r.FilePath), Duration: r.Duration, Missing: r.Missing})
 	}
 	slices.SortFunc(files, func(a, b file) int { return strings.Compare(a.Path+a.Version, b.Path+b.Version) })
-	return digestOf(versionOf(b), group, b.Title, b.AuthorID, b.Narrator, b.Duration, b.QuarantineReason,
+	return digestOf(versionOf(b), group, b.Title, b.AuthorID, author, b.SeriesID, series, b.Narrator, b.Duration, b.QuarantineReason,
 		b.FileHash, b.OriginalFileHash, b.OrganizedFileHash, files)
 }
 

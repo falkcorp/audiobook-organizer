@@ -27,6 +27,7 @@ type leftAloneFixture struct {
 	in       string
 	original string
 	owner    string
+	author   int
 	copied   string
 }
 
@@ -36,7 +37,10 @@ func newLeftAloneFixture(t *testing.T) *leftAloneFixture {
 	f.in = filepath.Join(f.root, "in")
 	f.original = f.audio(t, "library/Hush/Hush.mp3", "Hush", "the whole of Hush")
 	f.copied = f.audio(t, "in/Hush/Hush.mp3", "Hush", "the whole of Hush")
-	f.owner = f.own(t, database.Book{}, f.original)
+	author, err := f.store.CreateAuthor("Jeph Loeb")
+	require.NoError(t, err)
+	f.author = author.ID
+	f.owner = f.own(t, database.Book{AuthorID: &author.ID}, f.original)
 	roots.SeedForTest(t, roots.ImportRoot{ID: 1, Path: f.in, Enabled: true})
 	f.svc = NewScanService(f.store)
 	return f
@@ -140,6 +144,9 @@ func TestLeftAlone_AnythingTheDecisionRestedOnReadsTheFolderAgain(t *testing.T) 
 		},
 		"the book has another title": func(t *testing.T, f *leftAloneFixture) {
 			f.change(t, f.owner, func(b *database.Book) { b.Title = "Knightfall" })
+		},
+		"the author has another name": func(t *testing.T, f *leftAloneFixture) {
+			require.NoError(t, f.store.UpdateAuthorName(f.author, "Jeph Loeb Jr."))
 		},
 		"the book is purged":      func(t *testing.T, f *leftAloneFixture) { f.purge(t, f.owner) },
 		"the book's file is gone": func(t *testing.T, f *leftAloneFixture) { require.NoError(t, os.Remove(f.original)) },
