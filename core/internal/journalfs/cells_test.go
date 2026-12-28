@@ -384,6 +384,38 @@ func TestKill_MoveFileLeavesTheSourceIntact(t *testing.T) {
 	got.require(t, "destination", "no destination", "temp copy left", "settled")
 }
 
+// TestKill_MoveFileIntoANewDirectoryIsDurable: when the destination directory
+// and its parent do not exist yet, a crash just after MoveFile returned still
+// finds the whole journal there (the caller then records the path and removes the
+// source), and one before any of its durable steps leaves a source a rerun moves.
+func TestKill_MoveFileIntoANewDirectoryIsDurable(t *testing.T) {
+	const to = "/gotham/lazarus/pit/gotham_revocations.journal"
+	st := newStore(t)
+	got := reached{}
+	_, clones := crashRun(t, st, primed, func(e *env) {
+		if err := journal.MoveFile(journalAt, to, keys{}, journal.WithFS(e.fsys)); err != nil {
+			t.Fatal(err)
+		}
+	})
+	for _, c := range clones {
+		t.Run(cloneName(c), func(t *testing.T) {
+			e := (&env{t: t, st: st}).after(c)
+			e.intactTo(journalAt, 2)
+			if isSettled(c) {
+				if !exists(t, e.rec.FS(), to) {
+					t.Fatal("after MoveFile returned, a crash lost the destination")
+				}
+				got["settled"]++
+			}
+			if err := journal.MoveFile(journalAt, to, keys{}, journal.WithFS(e.fsys)); err != nil {
+				t.Fatalf("rerunning MoveFile: %v", err)
+			}
+			e.intactTo(to, 2)
+		})
+	}
+	got.require(t, "settled")
+}
+
 // TestKill_MoveFileMidCopySourceStillOpens: the crash that matters most, the
 // one inside the copy (the copy's write is not durable until its fsync),
 // leaves a source that OpenFile still opens and appends to, whatever of the

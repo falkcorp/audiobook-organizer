@@ -295,13 +295,13 @@ func sites() []site {
 				"journal.move.clear:remove", "journal.move.copy:create", "journal.move.copy:write", "journal.move.copy:sync",
 				"journal.move.rename:rename", "journal.move.dirsync:sync",
 			}},
-		{name: "MoveFile creates a missing destination directory first",
+		{name: "MoveFile creates a missing destination directory first and syncs each parent",
 			setup: primed,
 			run: func(e *env) error {
 				return journal.MoveFile(journalAt, "/gotham/lazarus/pit/gotham_revocations.journal", keys{}, journal.WithFS(e.fsys))
 			},
 			want: []string{
-				"journal.move.mkdir:mkdir", "journal.move.copy:create", "journal.move.copy:write",
+				"journal.move.mkdir:mkdir", "journal.move.dirsync:sync", "journal.move.dirsync:sync", "journal.move.copy:create", "journal.move.copy:write",
 				"journal.move.copy:sync", "journal.move.rename:rename", "journal.move.dirsync:sync",
 			}},
 		{name: "MoveFile removes a copy whose fsync failed",
