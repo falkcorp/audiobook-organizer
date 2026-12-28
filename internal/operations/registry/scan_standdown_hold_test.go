@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"strings"
 	"testing"
@@ -131,7 +132,7 @@ func TestHoldScanStandDown_LostLeaseCancelsAndFinishReportsIt(t *testing.T) {
 	if hold.Context().Err() != nil || hold.Lost() {
 		t.Fatal("renewed lease must not cancel")
 	}
-	if registry.ReporterOpID(hold.Reporter()) != "op-1" {
+	if taskkit.OpID(hold.Reporter()) != "op-1" {
 		t.Fatal("wrapped reporter hides OpID")
 	}
 	gate.renewOK = false

@@ -7,14 +7,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 
 	"github.com/falkcorp/mediacore/tasks"
 
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/progressbar"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // F5-04: the engine-neutral half of the dedup plugin's dark conversion. Every
@@ -48,10 +47,10 @@ type kindEnv struct {
 	// SetResult persists a result document: HEAD's ReporterSetResult. Nil in a
 	// native shell, whose Task returns the result instead.
 	SetResult func(v any) error
-	// Reporter is the sdk.Reporter the shared helpers that take one
+	// Reporter is the taskkit.Reporter the shared helpers that take one
 	// (progressbar.New) are handed: HEAD's own Reporter, or a sink over Progress
 	// for a native run.
-	Reporter sdk.Reporter
+	Reporter taskkit.Reporter
 	// Checkpoint saves state for the run's resume (rc.Checkpoint). Nil in a HEAD
 	// shell, whose cores that checkpoint do so through their own Reporter.
 	Checkpoint func(state any) error
@@ -174,12 +173,12 @@ func nativeEnv(rc *tasks.RC) kindEnv {
 	return e
 }
 
-// reporterSink is the sdk.Reporter a native shell hands the shared helpers
+// reporterSink is the taskkit.Reporter a native shell hands the shared helpers
 // that take one (progressbar.New). Every method is backed by the run's own
 // hooks or, where the run has none, is a plain no-op or a refusal, so a helper
 // that reaches a method the sink does not carry fails loudly instead of
 // dereferencing a nil embedded Reporter. It implements
-// registry.LivenessToucher: the executor stamps liveness from a progress
+// taskkit.LivenessToucher: the executor stamps liveness from a progress
 // report, a Touch and a Tick alike.
 type reporterSink struct {
 	progress   func(current, total int, msg string)
@@ -190,8 +189,8 @@ type reporterSink struct {
 }
 
 var (
-	_ sdk.Reporter                = reporterSink{}
-	_ opsregistry.LivenessToucher = reporterSink{}
+	_ taskkit.Reporter        = reporterSink{}
+	_ taskkit.LivenessToucher = reporterSink{}
 )
 
 func (s reporterSink) UpdateProgress(current, total int, msg string) error {
@@ -225,7 +224,7 @@ func (s reporterSink) Checkpoint(state any) error {
 
 func (s reporterSink) IsCanceled() bool { return s.canceled != nil && s.canceled() }
 
-func (s reporterSink) RunPhase(ctx context.Context, _ string, fn func(context.Context, sdk.Reporter) error) error {
+func (s reporterSink) RunPhase(ctx context.Context, _ string, fn func(context.Context, taskkit.Reporter) error) error {
 	return fn(ctx, s)
 }
 

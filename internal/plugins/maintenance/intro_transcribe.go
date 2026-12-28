@@ -30,11 +30,9 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/serverdecode"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -54,9 +52,9 @@ const introTranscribeOpID = "maintenance.transcribe-book-intros"
 // transport supervises that request (it polls the worker's /health and ends
 // the request when the worker is wedged or gone), so the tick cannot outlive
 // the work it vouches for.
-func bookIntroHeartbeat(reporter sdk.Reporter) func(msg string) {
+func bookIntroHeartbeat(reporter taskkit.Reporter) func(msg string) {
 	return func(msg string) {
-		registry.TouchLiveness(reporter)
+		taskkit.TouchLiveness(reporter)
 		reporter.SetCurrentItem(msg)
 	}
 }
@@ -788,7 +786,7 @@ const introPreviewSamples = 5
 // selection and returns. It is the whole of a transcribe/extract_only preview:
 // it calls no ffmpeg and no Whisper and writes no clip, no stats key, no
 // journal entry and no book, so everything it needs is already in sel.
-func previewIntroTranscribe(reporter sdk.Reporter, sel transcribeSelection, extractOnly bool, libraryBooks, startIdx int, mode extractMode, modeNote string) error {
+func previewIntroTranscribe(reporter taskkit.Reporter, sel transcribeSelection, extractOnly bool, libraryBooks, startIdx int, mode extractMode, modeNote string) error {
 	verb := "transcribe"
 	if extractOnly {
 		verb = "extract clips for"
@@ -895,7 +893,7 @@ func (p *Plugin) reparseStoredIntros(ctx context.Context, store interface {
 	ListBookIDs() ([]string, error)
 	GetBookByID(string) (*database.Book, error)
 	ModifyBook(string, func(*database.Book) error) (*database.Book, error)
-}, reporter sdk.Reporter, ids []string, dryRun bool) error {
+}, reporter taskkit.Reporter, ids []string, dryRun bool) error {
 	log := reporter.Logger()
 	total := len(ids)
 	verb := "updated"

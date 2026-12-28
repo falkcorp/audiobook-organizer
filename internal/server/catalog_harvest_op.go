@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"time"
 
@@ -28,7 +29,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/metrics"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 const catalogHarvestOpID = "catalog.harvest-authors"
@@ -205,7 +205,7 @@ type headCatalogHarvest struct {
 	cat      *database.CatalogStore
 	lister   metadata.AuthorLister
 	held     func() bool // the Audible instance is held; nil: never
-	reporter opsregistry.Reporter
+	reporter taskkit.Reporter
 }
 
 func (h headCatalogHarvest) CatalogReady() error {
@@ -400,7 +400,7 @@ func harvestMarksIdentDirty(store authorBooksLister) func(context.Context, catal
 // harvest writes aliases for what it stores itself; this catches the rest. A
 // failure is logged and reported to the op log, never fails the run: aliases
 // only widen what the matcher can find.
-func backfillCatalogAliases(ctx context.Context, reporter opsregistry.Reporter, cat *database.CatalogStore, scanner authority.Scanner) {
+func backfillCatalogAliases(ctx context.Context, reporter taskkit.Reporter, cat *database.CatalogStore, scanner authority.Scanner) {
 	if ctx.Err() != nil {
 		return // a cancelled run is not the place to start a pass over the catalog
 	}

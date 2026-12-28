@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"runtime"
 	"slices"
@@ -30,7 +31,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 const catalogCoverageOpID = "catalog.coverage-report"
@@ -153,7 +153,7 @@ type catalogCoverageCatalog interface {
 // catalogCoverageOptsObserver, when set (tests only), is told the options
 // RunItems is called with, so a test can prove the pool is parallel without
 // timing anything.
-var catalogCoverageOptsObserver func(opsregistry.RunItemsOptions)
+var catalogCoverageOptsObserver func(taskkit.ItemsOptions)
 
 // catalogCoverageWorkers sizes the pool. Each item is a book read, a few
 // author reads and a keys-only seek: CPU and Pebble bound, so one worker per
@@ -165,8 +165,8 @@ func catalogCoverageWorkers() int { return max(runtime.NumCPU(), 2) }
 // a test runs the real options rather than a hand-written copy: dropping
 // Concurrency is exactly the regression that made other whole-library ops
 // sequential. Label reads only its arguments; it runs inside the workers.
-func catalogCoverageRunOptions(total int) opsregistry.RunItemsOptions {
-	return opsregistry.RunItemsOptions{
+func catalogCoverageRunOptions(total int) taskkit.ItemsOptions {
+	return taskkit.ItemsOptions{
 		Concurrency:   catalogCoverageWorkers(),
 		ProgressTotal: total,
 		Label: func(i, t int) string {

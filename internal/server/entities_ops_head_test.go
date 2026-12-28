@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"time"
 
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
@@ -58,7 +59,7 @@ func (s *Server) authorMergeDef() opsregistry.OperationDef {
 			return authorMergeCore(ctx, p, authorMergeEnv{
 				t7Env:     t7HeadEnv(reporter, true),
 				Writer:    h,
-				StandDown: s.t7HeadAuthorStandDown(opsregistry.ReporterOpID(reporter)),
+				StandDown: s.t7HeadAuthorStandDown(taskkit.OpID(reporter)),
 			})
 		},
 	}

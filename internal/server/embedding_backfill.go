@@ -6,12 +6,12 @@ package server
 import (
 	"context"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"sync"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // backfillVersionMarker is delegated to the domain package.
@@ -27,11 +27,11 @@ var backfillVersionMarker = dedup.BackfillVersionMarker
 // pattern #4).
 const embeddingBackfillConcurrency = 4
 
-// embeddingBackfillReporter is a minimal registry.Reporter adapter for the
+// embeddingBackfillReporter is a minimal taskkit.Reporter adapter for the
 // startup embedding backfill loop. This loop runs as a plain background
 // goroutine kicked off from server.go rather than through the operation
 // registry, so — unlike op-registry plugins such as
-// internal/plugins/acoustid/backfill.go, which receive a real sdk.Reporter —
+// internal/plugins/acoustid/backfill.go, which receive a real taskkit.Reporter —
 // there is no Reporter already in scope here.
 //
 // Checkpoint/RunPhase/Trigger/Logger/SetCurrentItem are inert no-ops: this
@@ -40,7 +40,7 @@ const embeddingBackfillConcurrency = 4
 // restarts) and no SSE/UI surface to update mid-run. UpdateProgress/
 // IsCanceled/Log delegate to slog and the loop's own ctx (nil-safe) so
 // interval progress logging and cancellation still work under
-// registry.RunItems.
+// taskkit.RunItems.
 type embeddingBackfillReporter struct {
 	ctx context.Context
 	// logEvery gates UpdateProgress logging to roughly one line per N
@@ -70,7 +70,7 @@ func (r *embeddingBackfillReporter) IsCanceled() bool {
 	return r.ctx != nil && r.ctx.Err() != nil
 }
 
-func (r *embeddingBackfillReporter) RunPhase(ctx context.Context, name string, fn func(context.Context, registry.Reporter) error) error {
+func (r *embeddingBackfillReporter) RunPhase(ctx context.Context, name string, fn func(context.Context, taskkit.Reporter) error) error {
 	return fn(ctx, r)
 }
 
@@ -93,7 +93,7 @@ type embeddingBackfillStats struct {
 	Visited           int
 }
 
-// embedBooksConcurrent runs embedFn over books via registry.RunItems with a
+// embedBooksConcurrent runs embedFn over books via taskkit.RunItems with a
 // bounded worker pool, aggregating per-status counts under a mutex (the only
 // shared mutable state in this loop — everything else is per-worker-local or
 // delegated to embedFn, which the brief confirms has no cross-book shared
@@ -109,7 +109,7 @@ func embedBooksConcurrent(ctx context.Context, books []database.BookCore, concur
 	)
 	reporter := &embeddingBackfillReporter{ctx: ctx, logEvery: 500}
 
-	err := registry.RunItems(ctx, reporter, books, func(ctx context.Context, book database.BookCore) error {
+	err := taskkit.RunItems(ctx, reporter, books, func(ctx context.Context, book database.BookCore) error {
 		status, embedErr := embedFn(ctx, book.ID)
 
 		mu.Lock()
@@ -131,7 +131,7 @@ func embedBooksConcurrent(ctx context.Context, books []database.BookCore, concur
 			stats.SkippedEmptyTitle++
 		}
 		return nil
-	}, registry.RunItemsOptions{
+	}, taskkit.ItemsOptions{
 		Concurrency: concurrency,
 		Label: func(i, total int) string {
 			mu.Lock()
@@ -157,7 +157,7 @@ func embedAuthorsConcurrent(ctx context.Context, authors []database.Author, conc
 	)
 	reporter := &embeddingBackfillReporter{ctx: ctx, logEvery: 500}
 
-	err := registry.RunItems(ctx, reporter, authors, func(ctx context.Context, author database.Author) error {
+	err := taskkit.RunItems(ctx, reporter, authors, func(ctx context.Context, author database.Author) error {
 		if embedErr := embedFn(ctx, author.ID); embedErr != nil {
 			slog.Warn("backfill embed author", "author", author.ID, "err", embedErr)
 			return nil
@@ -166,7 +166,7 @@ func embedAuthorsConcurrent(ctx context.Context, authors []database.Author, conc
 		count++
 		mu.Unlock()
 		return nil
-	}, registry.RunItemsOptions{
+	}, taskkit.ItemsOptions{
 		Concurrency: concurrency,
 		Label: func(i, total int) string {
 			mu.Lock()
@@ -225,7 +225,7 @@ func (s *Server) runEmbeddingBackfill() {
 
 	// Fetch the whole library up front (limit=0 is the documented "fetch
 	// all" sentinel — see internal/plugins/dedup/embed_scan.go's identical
-	// GetAllBooks(0, 0) call) so the book loop is a single registry.RunItems
+	// GetAllBooks(0, 0) call) so the book loop is a single taskkit.RunItems
 	// call rather than a nested per-page loop. Swallow the error exactly as
 	// the previous pagination loop did (it only used the error to stop
 	// fetching, never logged it).

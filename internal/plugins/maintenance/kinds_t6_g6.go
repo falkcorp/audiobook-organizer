@@ -18,9 +18,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/progressbar"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // Native books Task kinds for T6 group 6 of the maintenance plugin (F5-11,
@@ -85,11 +83,11 @@ type t6g6Env struct {
 	// SetResult persists a result document: HEAD's ReporterSetResult. Nil in a
 	// native shell, whose Task returns the result instead.
 	SetResult func(v any) error
-	// Reporter is the sdk.Reporter the shared helpers that take one (the batch
+	// Reporter is the taskkit.Reporter the shared helpers that take one (the batch
 	// writer's liveness stamps, the pre-write heartbeat) are handed: HEAD's own
 	// Reporter, or a sink over Progress for a native run (whose executor stamps
 	// liveness from progress itself).
-	Reporter sdk.Reporter
+	Reporter taskkit.Reporter
 	// StandDown parks the library scan for a live apply's write phase. Nil means
 	// no interlock is available (a core that needs one refuses to apply).
 	StandDown func(ctx context.Context, reason string) (t6g6Hold, error)
@@ -264,12 +262,12 @@ func t6g6LiveOnly(rc *tasks.RC, kind tasks.Kind) error {
 	return nil
 }
 
-// t6g6ReporterSink is the sdk.Reporter a native shell hands the shared helpers
+// t6g6ReporterSink is the taskkit.Reporter a native shell hands the shared helpers
 // that take one (progressbar.New, the batch writer's liveness stamps and
 // pre-write heartbeat). Every method is backed by the run's own hooks or, where
 // the run has none, is a plain no-op or a refusal, so a helper that reaches a
 // method the sink does not carry fails loudly instead of dereferencing a nil
-// embedded Reporter. It implements registry.LivenessToucher: the executor stamps
+// embedded Reporter. It implements taskkit.LivenessToucher: the executor stamps
 // liveness from a progress report, a Touch and a Tick alike.
 type t6g6ReporterSink struct {
 	progress   func(current, total int, msg string)
@@ -281,8 +279,8 @@ type t6g6ReporterSink struct {
 }
 
 var (
-	_ sdk.Reporter                = t6g6ReporterSink{}
-	_ opsregistry.LivenessToucher = t6g6ReporterSink{}
+	_ taskkit.Reporter        = t6g6ReporterSink{}
+	_ taskkit.LivenessToucher = t6g6ReporterSink{}
 )
 
 func (s t6g6ReporterSink) UpdateProgress(current, total int, msg string) error {
@@ -318,7 +316,7 @@ func (s t6g6ReporterSink) Checkpoint(state any) error {
 
 func (s t6g6ReporterSink) IsCanceled() bool { return s.canceled != nil && s.canceled() }
 
-func (s t6g6ReporterSink) RunPhase(ctx context.Context, _ string, fn func(context.Context, sdk.Reporter) error) error {
+func (s t6g6ReporterSink) RunPhase(ctx context.Context, _ string, fn func(context.Context, taskkit.Reporter) error) error {
 	return fn(ctx, s)
 }
 

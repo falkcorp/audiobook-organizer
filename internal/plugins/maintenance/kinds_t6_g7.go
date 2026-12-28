@@ -21,10 +21,8 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // Native books Task kinds for T6 group 7 of the maintenance plugin (F5-12,
@@ -94,13 +92,13 @@ type t6g7Env struct {
 	// a progress note). Nil is a no-op for a shell that has no current-item line.
 	SetItem func(label string)
 	// Touch tells the liveness watchdog the run is alive without moving the bar
-	// (HEAD: registry.TouchLiveness; native: rc.Progress().Tick()).
+	// (HEAD: taskkit.TouchLiveness; native: rc.Progress().Tick()).
 	Touch func()
-	// Reporter is the sdk.Reporter the shared helpers that take one (the batch
+	// Reporter is the taskkit.Reporter the shared helpers that take one (the batch
 	// writer's liveness stamps, the pre-write heartbeat) are handed: HEAD's own
 	// Reporter, or a sink over Progress for a native run (whose executor stamps
 	// liveness from progress itself).
-	Reporter sdk.Reporter
+	Reporter taskkit.Reporter
 	// StandDown parks the library scan for a live apply's write phase. Nil means
 	// no interlock is available (a core that needs one refuses to apply).
 	StandDown func(ctx context.Context, reason string) (t6g7Hold, error)
@@ -128,7 +126,7 @@ type t6g7ItemsOptions struct {
 	// otherwise the first error stops dispatch and is returned.
 	Collect bool
 	// HeadWorkers is HEAD's worker count for the loop, when it is not what the
-	// loop's parallelism says: HEAD's registry.RunItems has no upper bound, where
+	// loop's parallelism says: HEAD's taskkit.RunItems has no upper bound, where
 	// tasks.Fixed clamps at tasks.MaxFixed, so a loop sized beyond that (tag-backfill's
 	// NumCPU()*4) hands HEAD its own raw count and the native pool the clamped
 	// parallelism. Zero means the parallelism's own count.
@@ -154,7 +152,7 @@ type t6g7ItemsOptions struct {
 // parallelism par (the core's own, R4).
 type t6g7ItemsFunc func(ctx context.Context, par tasks.Parallelism, n int, o t6g7ItemsOptions, fn func(ctx context.Context, i int) error) error
 
-// t6g7HeadItems is HEAD's pool: registry.RunItems over the indexes with the
+// t6g7HeadItems is HEAD's pool: taskkit.RunItems over the indexes with the
 // worker count the parallelism names, or the loop's own HeadWorkers when set
 // (RunItems clamps below 1 up to 1, so a Sequential parallelism is the plain
 // loop it was).
@@ -164,9 +162,9 @@ func t6g7HeadItems(rep taskkit.ItemsReporter) t6g7ItemsFunc {
 		for i := range idx {
 			idx[i] = i
 		}
-		mode := opsregistry.ErrModeFail
+		mode := taskkit.ErrModeFail
 		if o.Collect {
-			mode = opsregistry.ErrModeCollect
+			mode = taskkit.ErrModeCollect
 		}
 		lbl := o.Label
 		if lbl == nil {
@@ -176,9 +174,9 @@ func t6g7HeadItems(rep taskkit.ItemsReporter) t6g7ItemsFunc {
 		if o.HeadWorkers > 0 {
 			workers = o.HeadWorkers
 		}
-		return opsregistry.RunItems(ctx, rep, idx, func(ctx context.Context, i int) error {
+		return taskkit.RunItems(ctx, rep, idx, func(ctx context.Context, i int) error {
 			return fn(ctx, i)
-		}, opsregistry.RunItemsOptions{
+		}, taskkit.ItemsOptions{
 			Concurrency:    workers,
 			ErrMode:        mode,
 			ProgressOffset: o.ProgressBase,
@@ -324,7 +322,7 @@ func t6g7NativeStandDown(rc *tasks.RC, key tasks.Key) func(ctx context.Context, 
 }
 
 // t6g7Held is the scan stand-down hold of a core whose work runs under the
-// hold's own context and progress sink: HEAD's registry.HoldScanStandDown hands
+// hold's own context and progress sink: HEAD's headops.HoldScanStandDown hands
 // back a context that is canceled when the lease is lost and a reporter whose
 // progress stamps renew it. (t6g7Hold, above, is the lighter shape for a core
 // that checkpoints the lease itself.)
@@ -416,12 +414,12 @@ func t6g7LiveOnly(rc *tasks.RC, kind tasks.Kind) error {
 	return nil
 }
 
-// t6g7ReporterSink is the sdk.Reporter a native shell hands the shared helpers
+// t6g7ReporterSink is the taskkit.Reporter a native shell hands the shared helpers
 // that take one (progressbar.New, the batch writer's liveness stamps and
 // pre-write heartbeat). Every method is backed by the run's own hooks or, where
 // the run has none, is a plain no-op or a refusal, so a helper that reaches a
 // method the sink does not carry fails loudly instead of dereferencing a nil
-// embedded Reporter. It implements registry.LivenessToucher: the executor stamps
+// embedded Reporter. It implements taskkit.LivenessToucher: the executor stamps
 // liveness from a progress report, a Touch and a Tick alike.
 type t6g7ReporterSink struct {
 	progress   func(current, total int, msg string)
@@ -433,8 +431,8 @@ type t6g7ReporterSink struct {
 }
 
 var (
-	_ sdk.Reporter                = t6g7ReporterSink{}
-	_ opsregistry.LivenessToucher = t6g7ReporterSink{}
+	_ taskkit.Reporter        = t6g7ReporterSink{}
+	_ taskkit.LivenessToucher = t6g7ReporterSink{}
 )
 
 func (s t6g7ReporterSink) UpdateProgress(current, total int, msg string) error {
@@ -470,7 +468,7 @@ func (s t6g7ReporterSink) Checkpoint(state any) error {
 
 func (s t6g7ReporterSink) IsCanceled() bool { return s.canceled != nil && s.canceled() }
 
-func (s t6g7ReporterSink) RunPhase(ctx context.Context, _ string, fn func(context.Context, sdk.Reporter) error) error {
+func (s t6g7ReporterSink) RunPhase(ctx context.Context, _ string, fn func(context.Context, taskkit.Reporter) error) error {
 	return fn(ctx, s)
 }
 

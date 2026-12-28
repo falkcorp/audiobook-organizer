@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -19,7 +20,6 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/library"
 )
 
@@ -377,7 +377,7 @@ func writeRowDecisionsReport(path string, rows []bookFileRowDecision) error {
 // emitRowDecisions logs every decision as its own line — the preview IS this
 // list, so it is never sampled — writes the decisions TSV, and returns a short
 // tally for the summary line.
-func (p *Plugin) emitRowDecisions(decisions []bookFileRowDecision, path string, reporter sdk.Reporter) string {
+func (p *Plugin) emitRowDecisions(decisions []bookFileRowDecision, path string, reporter taskkit.Reporter) string {
 	sorted := append([]bookFileRowDecision(nil), decisions...)
 	sort.SliceStable(sorted, func(i, j int) bool {
 		if sorted[i].BookID != sorted[j].BookID {
@@ -402,7 +402,7 @@ func (p *Plugin) emitRowDecisions(decisions []bookFileRowDecision, path string, 
 // finishRemoveNamedRows runs the remove_row_ids mode and reports it the same
 // way the sweep reports: per-row log lines, a decisions TSV, a summary line.
 func (p *Plugin) finishRemoveNamedRows(store t6g4DedupeRowsStore, params DedupeBookFileRowsParams, cores []database.BookFileCore,
-	opID, reportPath string, reporter sdk.Reporter) error {
+	opID, reportPath string, reporter taskkit.Reporter) error {
 	res := removeNamedBookFileRows(store, params, cores, opID, reporter.Logger())
 	note := p.emitRowDecisions(res.decisions, decisionsReportPath(reportPath), reporter)
 	mode := "preview"

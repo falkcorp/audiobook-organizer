@@ -6,6 +6,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"reflect"
 	"slices"
@@ -33,7 +34,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/openlibrary"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 	"github.com/falkcorp/audiobook-organizer/internal/reconcile"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
@@ -252,7 +252,7 @@ func (p *booksT7Parts) seriesNormalize() headSeriesNormalize {
 // harvest is HEAD's harvest wiring over the server's store and the Audible
 // instance (leased per call, its gate's hold), reporting to rep (nil for the reads,
 // which never report).
-func (p *booksT7Parts) harvest(rep opsregistry.Reporter) headCatalogHarvest {
+func (p *booksT7Parts) harvest(rep taskkit.Reporter) headCatalogHarvest {
 	store := p.store()
 	return headCatalogHarvest{
 		store:    store,
@@ -273,16 +273,16 @@ type booksT7Writer struct {
 	gate *writer.Gate
 
 	repOnce sync.Once
-	rep     opsregistry.Reporter
+	rep     taskkit.Reporter
 }
 
 // subject is the ref every call is stamped on: the books library as a whole,
 // since a call here is a service-level operation, not one entity's write.
 func (w *booksT7Writer) subject() entity.Ref { return writer.Ref(string(bookres.Books), "") }
 
-// reporter is the run as a registry.Reporter, for the harvester (HEAD hands it
+// reporter is the run as a taskkit.Reporter, for the harvester (HEAD hands it
 // its reporter; a native run hands it this).
-func (w *booksT7Writer) reporter() opsregistry.Reporter {
+func (w *booksT7Writer) reporter() taskkit.Reporter {
 	w.repOnce.Do(func() { w.rep = newT7RunReporter(w.rc) })
 	return w.rep
 }
@@ -977,17 +977,17 @@ func (w *booksT7Writer) ExecuteReconcile(ctx context.Context, opID string, saveR
 	return w.gate.Err(ctx, "ExecuteReconcile", w.subject(), func() error { return w.s.headReconcile().ExecuteReconcile(ctx, opID, saveResult, matches, log) })
 }
 
-// t7RunReporter is a native run as the registry.Reporter HEAD's harvester takes:
+// t7RunReporter is a native run as the taskkit.Reporter HEAD's harvester takes:
 // progress and the log go to the run, IsCanceled reads the run, Checkpoint is
 // the run's own. It goes with the v2 reporter (F5-18).
 type t7RunReporter struct{ rc *tasks.RC }
 
 var (
-	_ opsregistry.Reporter        = t7RunReporter{}
-	_ opsregistry.LivenessToucher = t7RunReporter{}
+	_ taskkit.Reporter        = t7RunReporter{}
+	_ taskkit.LivenessToucher = t7RunReporter{}
 )
 
-func newT7RunReporter(rc *tasks.RC) opsregistry.Reporter { return t7RunReporter{rc: rc} }
+func newT7RunReporter(rc *tasks.RC) taskkit.Reporter { return t7RunReporter{rc: rc} }
 
 func (r t7RunReporter) UpdateProgress(current, total int, message string) error {
 	t := tasks.Unknown()
@@ -1009,7 +1009,7 @@ func (r t7RunReporter) Checkpoint(state any) error { return r.rc.Checkpoint(stat
 
 func (r t7RunReporter) IsCanceled() bool { return r.rc.Canceled() }
 
-func (r t7RunReporter) RunPhase(ctx context.Context, name string, fn func(context.Context, opsregistry.Reporter) error) error {
+func (r t7RunReporter) RunPhase(ctx context.Context, name string, fn func(context.Context, taskkit.Reporter) error) error {
 	end := r.rc.Phase(name)
 	defer end()
 	return fn(ctx, r)

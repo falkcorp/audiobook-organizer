@@ -7,10 +7,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
@@ -110,6 +110,6 @@ func (p *Plugin) runCoverTextRead(ctx context.Context, raw json.RawMessage, repo
 		t6g3Base: p.t6g3HeadBase(ctx, reporter, !dryRun),
 		Reader:   newCoverTextReader(),
 		ItemsFor: func(workers int) t6g3ItemsFunc { return t6g3HeadItems(ctx, reporter, workers) },
-		Touch:    func() { registry.TouchLiveness(reporter) },
+		Touch:    func() { taskkit.TouchLiveness(reporter) },
 	})
 }

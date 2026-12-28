@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"io/fs"
 	"log/slog"
 	"time"
@@ -18,10 +19,8 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/library"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/tasks"
@@ -446,7 +445,7 @@ type t6g4Deps struct {
 // slog attributes (HEAD's reporter.Log does, and a core's log lines carry
 // them), and Logger, SetItem, Canceled and OpID added because the bodies call
 // reporter.Logger(), SetCurrentItem, IsCanceled and ReporterOpID and the
-// helpers beneath them take an sdk.Reporter that tests pin (rule R2 item 4).
+// helpers beneath them take an taskkit.Reporter that tests pin (rule R2 item 4).
 type t6g4Base struct {
 	Live     bool
 	OpID     string
@@ -456,7 +455,7 @@ type t6g4Base struct {
 	SetItem  func(label string)
 	Canceled func() bool
 	// Touch tells the engine's liveness watchdog the run is alive without
-	// moving the progress bar (HEAD: registry.TouchLiveness; native:
+	// moving the progress bar (HEAD: taskkit.TouchLiveness; native:
 	// rc.Progress().Tick()).
 	Touch          func()
 	SaveCheckpoint func(v any) error
@@ -467,9 +466,9 @@ type t6g4Base struct {
 	// by the two transcribe kinds' shells only.
 	Stats t6g4StatsSink
 	// Each is the loop runner the core calls where HEAD called
-	// registry.RunItems: n items addressed by index (the core closes over its
+	// taskkit.RunItems: n items addressed by index (the core closes over its
 	// slice), at the concurrency in o. HEAD's shell backs it with
-	// registry.RunItems, the native shell with tasks.RunItems (rule R4).
+	// taskkit.RunItems, the native shell with tasks.RunItems (rule R4).
 	Each func(ctx context.Context, n int, o t6g4EachOpts, fn func(ctx context.Context, i int) error) error
 }
 
@@ -477,7 +476,7 @@ type t6g4Base struct {
 // the native shell declares it tasks.CPU() (rule R4).
 const t6g4CPU = -1
 
-// t6g4EachOpts is the part of HEAD's registry.RunItemsOptions a group 4 loop
+// t6g4EachOpts is the part of HEAD's taskkit.ItemsOptions a group 4 loop
 // sets, in the terms both runners understand.
 type t6g4EachOpts struct {
 	// Concurrency: 0 or 1 is HEAD's sequential default (tasks.Sequential), n>1
@@ -508,13 +507,13 @@ type t6g4EachOpts struct {
 	Reason string
 	// ProgressBase is the absolute offset of item 0 when the n items are the tail
 	// of a larger set an earlier attempt already completed (0 = item 0 is the
-	// first). HEAD's registry.RunItemsOptions calls it ProgressOffset.
+	// first). HEAD's taskkit.ItemsOptions calls it ProgressOffset.
 	ProgressBase int
 }
 
 // t6g4GenericReason is the reason a Fixed or Sequential loop declares when its
 // options name none. A CPU loop takes no reason.
-const t6g4GenericReason = "a T6 group 4 loop at HEAD's registry.RunItems concurrency"
+const t6g4GenericReason = "a T6 group 4 loop at HEAD's taskkit.RunItems concurrency"
 
 // t6g4WorkersFor is the worker count a loop of n items runs with: the declared
 // Parallelism's Workers(), never more than n. A caller that logs or sizes
@@ -571,10 +570,10 @@ func t6g4RunEach(rc *tasks.RC, n int, o t6g4EachOpts, fn func(ctx context.Contex
 	return err
 }
 
-// reporter is an sdk.Reporter over the env, for the helpers beneath a core that
+// reporter is an taskkit.Reporter over the env, for the helpers beneath a core that
 // take one. It adds no behaviour: every method calls the env function the
 // shell wired to the engine's own.
-func (b t6g4Base) reporter(ctx context.Context) sdk.Reporter { return t6g4Reporter{ctx: ctx, b: b} }
+func (b t6g4Base) reporter(ctx context.Context) taskkit.Reporter { return t6g4Reporter{ctx: ctx, b: b} }
 
 type t6g4Reporter struct {
 	ctx context.Context
@@ -618,7 +617,7 @@ func (r t6g4Reporter) IsCanceled() bool {
 	return r.ctx.Err() != nil
 }
 
-func (r t6g4Reporter) RunPhase(ctx context.Context, _ string, fn func(context.Context, registry.Reporter) error) error {
+func (r t6g4Reporter) RunPhase(ctx context.Context, _ string, fn func(context.Context, taskkit.Reporter) error) error {
 	return fn(ctx, r)
 }
 
@@ -632,14 +631,14 @@ func (r t6g4Reporter) SetCurrentItem(label string) {
 	}
 }
 
-// TouchLiveness makes registry.TouchLiveness reach the env's Touch.
+// TouchLiveness makes taskkit.TouchLiveness reach the env's Touch.
 func (r t6g4Reporter) TouchLiveness() {
 	if r.b.Touch != nil {
 		r.b.Touch()
 	}
 }
 
-// OpID makes registry.ReporterOpID answer with the run's id.
+// OpID makes taskkit.OpID answer with the run's id.
 func (r t6g4Reporter) OpID() string { return r.b.OpID }
 
 // t6g4NativeBase is the native shell filling the same part from rc (rule R2 item

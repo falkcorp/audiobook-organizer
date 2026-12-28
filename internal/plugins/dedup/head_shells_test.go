@@ -15,6 +15,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"time"
 
@@ -1639,7 +1640,7 @@ func headEnv(rep opsregistry.Reporter, live bool) kindEnv {
 		Log:       func(level slog.Level, msg string) { _ = rep.Log(level, msg) },
 		Canceled:  rep.IsCanceled,
 		Logger:    rep.Logger(),
-		OpID:      opsregistry.ReporterOpID(rep),
+		OpID:      taskkit.OpID(rep),
 		Items:     headItems(rep),
 		SetResult: func(v any) error { return headops.ReporterSetResult(rep, v) },
 		Reporter:  rep,

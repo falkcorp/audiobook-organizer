@@ -12,13 +12,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 
 	"github.com/falkcorp/audiobook-organizer/internal/walkresume"
@@ -97,7 +97,7 @@ type p6LogLine struct {
 func (r *p6AttrReporter) Log(level slog.Level, msg string, attrs ...slog.Attr) error {
 	noOp := false
 	for _, a := range attrs {
-		if a.Key == opsregistry.NoOpAttrKey && a.Value.Kind() == slog.KindBool && a.Value.Bool() {
+		if a.Key == taskkit.NoOpAttrKey && a.Value.Kind() == slog.KindBool && a.Value.Bool() {
 			noOp = true
 		}
 	}

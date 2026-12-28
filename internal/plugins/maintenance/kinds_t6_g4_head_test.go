@@ -6,6 +6,7 @@ package maintenance
 import (
 	"context"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"runtime"
 
@@ -60,13 +61,13 @@ func t6g4RunEachHEAD(reporter sdk.Reporter) func(ctx context.Context, n int, o t
 func t6g4HeadBase(reporter sdk.Reporter, live bool, store t6g4Store, writer t6g4Writer) t6g4Base {
 	return t6g4Base{
 		Live:     live,
-		OpID:     registry.ReporterOpID(reporter),
+		OpID:     taskkit.OpID(reporter),
 		Log:      func(level slog.Level, msg string, attrs ...slog.Attr) { _ = reporter.Log(level, msg, attrs...) },
 		Logger:   reporter.Logger,
 		Progress: func(done, total int, msg string) { _ = reporter.UpdateProgress(done, total, msg) },
 		SetItem:  reporter.SetCurrentItem,
 		Canceled: reporter.IsCanceled,
-		Touch:    func() { registry.TouchLiveness(reporter) },
+		Touch:    func() { taskkit.TouchLiveness(reporter) },
 		// No SaveCheckpoint here: of HEAD's v2 defs of this group only
 		// ai-dedup-batch checkpoints (its job id), and its shell sets the field
 		// itself. The rest are restartWithoutCheckpoint entries in internal/arch,

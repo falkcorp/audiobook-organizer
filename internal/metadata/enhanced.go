@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -21,7 +22,6 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/personname"
 )
 
@@ -33,10 +33,10 @@ import (
 // runtime.NumCPU() — to avoid starving the server on a large payload.
 const metadataBulkOpConcurrency = 4
 
-// inertMetadataReporter is a minimal registry.Reporter for BatchUpdateMetadata
+// inertMetadataReporter is a minimal taskkit.Reporter for BatchUpdateMetadata
 // and ImportMetadata, which are synchronous helpers called directly from HTTP
 // handlers (see internal/server/handlers/metadata/handler.go) with no live
-// operations.Reporter in scope. registry.RunItems's concurrent path only ever
+// operations.Reporter in scope. taskkit.RunItems's concurrent path only ever
 // calls UpdateProgress and SetCurrentItem (see run_items.go's runOne), so the
 // remaining methods are safe no-ops.
 type inertMetadataReporter struct{}
@@ -48,7 +48,7 @@ func (inertMetadataReporter) Log(level slog.Level, message string, attrs ...slog
 func (inertMetadataReporter) Logger() *slog.Logger       { return slog.Default() }
 func (inertMetadataReporter) Checkpoint(state any) error { return nil }
 func (inertMetadataReporter) IsCanceled() bool           { return false }
-func (inertMetadataReporter) RunPhase(ctx context.Context, name string, fn func(context.Context, registry.Reporter) error) error {
+func (inertMetadataReporter) RunPhase(ctx context.Context, name string, fn func(context.Context, taskkit.Reporter) error) error {
 	return fn(ctx, inertMetadataReporter{})
 }
 func (inertMetadataReporter) Trigger(ctx context.Context, eventName string, payload any) error {
@@ -213,7 +213,7 @@ type batchUpdateStore interface {
 
 // BatchUpdateMetadata applies metadata updates to multiple books with validation.
 //
-// Parallelized via registry.RunItems (CONC-13): each worker processes one
+// Parallelized via taskkit.RunItems (CONC-13): each worker processes one
 // update (validate → GetBookByID → mutate → UpdateBook) independently. The
 // only state shared across workers is the result aggregation (errs,
 // successCount), which is guarded by mu so the parallel pass produces the
@@ -255,7 +255,7 @@ func BatchUpdateMetadata(updates []MetadataUpdate, store batchUpdateStore, valid
 		indices[i] = i
 	}
 
-	_ = registry.RunItems(context.Background(), inertMetadataReporter{}, indices, func(_ context.Context, i int) error {
+	_ = taskkit.RunItems(context.Background(), inertMetadataReporter{}, indices, func(_ context.Context, i int) error {
 		update := updates[i]
 
 		// Validate if requested
@@ -441,7 +441,7 @@ func BatchUpdateMetadata(updates []MetadataUpdate, store batchUpdateStore, valid
 		successCount++
 		mu.Unlock()
 		return nil
-	}, registry.RunItemsOptions{Concurrency: metadataBulkOpConcurrency})
+	}, taskkit.ItemsOptions{Concurrency: metadataBulkOpConcurrency})
 
 	return errs, successCount
 }
@@ -979,7 +979,7 @@ type importMetadataStore interface {
 
 // ImportMetadata imports book metadata from a structured format.
 //
-// Parallelized via registry.RunItems (CONC-13): each worker processes one
+// Parallelized via taskkit.RunItems (CONC-13): each worker processes one
 // book entry (decode → validate → CreateBook) independently. The only state
 // shared across workers is the result aggregation (errs, importCount),
 // guarded by mu so the parallel pass produces the same result set as the
@@ -1011,7 +1011,7 @@ func ImportMetadata(data map[string]any, store importMetadataStore, validate boo
 		indices[i] = i
 	}
 
-	_ = registry.RunItems(context.Background(), inertMetadataReporter{}, indices, func(_ context.Context, i int) error {
+	_ = taskkit.RunItems(context.Background(), inertMetadataReporter{}, indices, func(_ context.Context, i int) error {
 		bookData, ok := booksData[i].(map[string]any)
 		if !ok {
 			mu.Lock()
@@ -1064,7 +1064,7 @@ func ImportMetadata(data map[string]any, store importMetadataStore, validate boo
 		importCount++
 		mu.Unlock()
 		return nil
-	}, registry.RunItemsOptions{Concurrency: metadataBulkOpConcurrency})
+	}, taskkit.ItemsOptions{Concurrency: metadataBulkOpConcurrency})
 
 	return importCount, errs
 }

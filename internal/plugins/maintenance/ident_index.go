@@ -13,7 +13,6 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -118,7 +117,7 @@ func (p *Plugin) runIdentIndexRebuildCore(ctx context.Context, _ struct{}, env i
 
 // previewIdentIndex is the read-only mode: it reports what a rebuild would
 // change and writes nothing.
-func previewIdentIndex(ctx context.Context, r identIndexRebuilder, reporter sdk.Reporter, summary func(string)) error {
+func previewIdentIndex(ctx context.Context, r identIndexRebuilder, reporter taskkit.Reporter, summary func(string)) error {
 	_ = reporter.UpdateProgress(0, 1, "verifying the identification index (preview, writes nothing)")
 	rep, err := r.VerifyIdentIndex(ctx)
 	if err != nil {
@@ -143,7 +142,7 @@ func previewIdentIndex(ctx context.Context, r identIndexRebuilder, reporter sdk.
 	return nil
 }
 
-func rebuildIdentIndex(ctx context.Context, r identIndexRebuilder, reporter sdk.Reporter, summary func(string)) error {
+func rebuildIdentIndex(ctx context.Context, r identIndexRebuilder, reporter taskkit.Reporter, summary func(string)) error {
 	_ = reporter.UpdateProgress(0, 1, "rebuilding the identification index")
 	st, err := r.RebuildIdentIndex(ctx)
 	if err != nil {

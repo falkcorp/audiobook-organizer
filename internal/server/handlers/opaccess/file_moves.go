@@ -9,7 +9,6 @@ import (
 	"fmt"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // The write-back definitions that move or rename files when their params say
@@ -84,7 +83,7 @@ const (
 // checkpoint merge on resume) sorts its keys, and then two keys that
 // differ only in case, which a struct decode resolves by taking the later one,
 // resolve the other way. So params with any two such keys, at any depth, are
-// treated as asking for the move (opsregistry.CheckKeyCollisions), and the
+// treated as asking for the move (CheckKeyCollisions), and the
 // routes that take params from a caller refuse them with a 400 before they get
 // here. Params that cannot be read are treated the same way: the run would not
 // read them either, but a start that cannot say what it will do does not get
@@ -127,7 +126,7 @@ func FileMoveStartPermissions(defID string, params []byte) []auth.Permission {
 	default:
 		return nil
 	}
-	if !moves && opsregistry.CheckKeyCollisions(params) != nil {
+	if !moves && CheckKeyCollisions(params) != nil {
 		moves = true
 	}
 	if !moves {
@@ -159,7 +158,7 @@ func decodeParams(params []byte, into any) bool {
 // definitions: an automatic resume (the boot sweep, a scan stand-down's release)
 // has no caller to ask, and re-serializes the stored params through a map when
 // it merges the checkpoint, so it must not replay params that hold two keys
-// differing only in case (opsregistry.CheckKeyCollisions), which that merge
+// differing only in case (CheckKeyCollisions), which that merge
 // resolves the other way from the struct decode the permission check and the
 // run use. It returns nil for any definition this package does not govern and
 // for params without such a pair, and otherwise an error whose message is the
@@ -169,7 +168,7 @@ func StoredParamsRefusal(defID string, params []byte) error {
 	if !MovesFiles(defID) {
 		return nil
 	}
-	if err := opsregistry.CheckKeyCollisions(params); err != nil {
+	if err := CheckKeyCollisions(params); err != nil {
 		return fmt.Errorf("params with case-variant duplicate keys; restart it (%w)", err)
 	}
 	return nil

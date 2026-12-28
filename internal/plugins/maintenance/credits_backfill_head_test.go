@@ -7,11 +7,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
@@ -92,7 +92,7 @@ func (p *Plugin) runCreditsBackfill(ctx context.Context, raw json.RawMessage, re
 		}
 	}
 	base := p.t6g3HeadBase(ctx, reporter, params.Apply)
-	base.OpID = registry.ReporterOpID(reporter)
+	base.OpID = taskkit.OpID(reporter)
 	env := t6g3CreditsCoreEnv(base, repairsGuardTags(p.deps), headT6g3CBEngine{ctx: ctx, reporter: reporter, scan: p.deps})
 	env.StoreResult = func(res *creditsBackfillResult) error {
 		return headops.ReporterSetResult(reporter, res)
@@ -123,7 +123,7 @@ func (e headT6g3CBEngine) Items(workers int) t6g3ItemsFunc {
 }
 
 func (e headT6g3CBEngine) Beat(ctx context.Context) error {
-	return registry.ScanStandDownCheckpoint(ctx)
+	return headops.ScanStandDownCheckpoint(ctx)
 }
 
 func (e headT6g3CBEngine) Hold(ctx context.Context, reason string) (t6g3CBHold, error) {

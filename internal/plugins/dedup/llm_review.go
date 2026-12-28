@@ -7,12 +7,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 
 	"github.com/falkcorp/mediacore/tasks"
 
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/progressbar"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // llmReviewKind is rule R3's native kind for dedup.llm-review. HEAD's FormerIDs
@@ -76,7 +76,7 @@ func llmReviewCore(ctx context.Context, env llmReviewEnv) (llmReviewResult, erro
 			}
 			prog.StepN(current, message)
 		},
-		Heartbeat: func(string) { registry.TouchLiveness(env.Reporter) },
+		Heartbeat: func(string) { taskkit.TouchLiveness(env.Reporter) },
 	}
 
 	if err := env.Engine.RunLLMReviewWithHooks(ctx, hooks); err != nil {

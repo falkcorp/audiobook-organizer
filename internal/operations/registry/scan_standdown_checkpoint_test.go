@@ -40,7 +40,7 @@ func TestScanStandDownCheckpoint_SlowLoopLongerThanLeaseKeepsHold(t *testing.T) 
 	}
 	began := clock()
 	for i := range 8 {
-		if err := registry.ScanStandDownCheckpoint(hold.Context()); err != nil {
+		if err := headops.ScanStandDownCheckpoint(hold.Context()); err != nil {
 			t.Fatalf("item %d: checkpoint failed after %s: %v", i, clock().Sub(began), err)
 		}
 		advance(lease / 3) // slow per-item network work
@@ -88,7 +88,7 @@ func TestScanStandDownCheckpoint_LostHoldStopsBeforeNextWrite(t *testing.T) {
 		}
 		writes := 0
 		for range 10 {
-			if registry.ScanStandDownCheckpoint(hold.Context()) != nil {
+			if headops.ScanStandDownCheckpoint(hold.Context()) != nil {
 				break
 			}
 			writes++

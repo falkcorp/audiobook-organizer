@@ -10,6 +10,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"time"
 
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
@@ -62,7 +63,7 @@ func (s *Server) aiScanApplyDef() opsregistry.OperationDef {
 				return fmt.Errorf("ai.author-scan-apply: scan_id is required")
 			}
 			h := headAIScanApply{s: s}
-			env := aiScanApplyEnv{t7Env: t7HeadEnv(reporter, !dryRun), Store: h, Writer: h, StandDown: s.t7HeadAuthorStandDown(opsregistry.ReporterOpID(reporter))}
+			env := aiScanApplyEnv{t7Env: t7HeadEnv(reporter, !dryRun), Store: h, Writer: h, StandDown: s.t7HeadAuthorStandDown(taskkit.OpID(reporter))}
 			_, err := aiScanApplyCore(ctx, p, dryRun, env)
 			return err
 		},

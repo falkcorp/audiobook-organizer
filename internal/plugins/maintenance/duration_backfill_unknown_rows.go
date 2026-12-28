@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"io/fs"
 	"log/slog"
 	"math"
@@ -27,8 +28,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // Row-grain mode of maintenance.duration-backfill: mode "unknownRows".
@@ -63,7 +62,7 @@ import (
 // file. The index holds positions into the one row slice the walk already has,
 // not a second copy of every known row.
 //
-// Pass 2 runs ffprobe through registry.RunItems with Concurrency set EXPLICITLY
+// Pass 2 runs ffprobe through taskkit.RunItems with Concurrency set EXPLICITLY
 // (RunItems is sequential unless told otherwise). Rows that are the same file
 // (same path, size and hash; an unknown hash groups only with unknown hashes)
 // share ONE probe: a megarow has many rows at one path, and probing each would
@@ -656,11 +655,11 @@ func (r *unknownRowsRecompute) run(bookID string) {
 }
 
 // runAll recomputes ids over a bounded pool: the final sweep. It deliberately
-// does NOT go through registry.RunItems, whose pause gate would block a sweep
+// does NOT go through taskkit.RunItems, whose pause gate would block a sweep
 // that runs after a cancelled run; an errgroup with SetLimit has no gate and no
 // context to cancel. It is a net, not the mechanism: a book is normally
 // recomputed by the item that settled its last row (settleNoWrite, writeRow).
-func (r *unknownRowsRecompute) runAll(reporter sdk.Reporter, ids []string, workers int) {
+func (r *unknownRowsRecompute) runAll(reporter taskkit.Reporter, ids []string, workers int) {
 	if len(ids) == 0 {
 		return
 	}
@@ -668,7 +667,7 @@ func (r *unknownRowsRecompute) runAll(reporter sdk.Reporter, ids []string, worke
 	g.SetLimit(max(1, workers))
 	for _, id := range ids {
 		g.Go(func() error {
-			defer registry.TouchLiveness(reporter)
+			defer taskkit.TouchLiveness(reporter)
 			r.run(id)
 			return nil
 		})
@@ -898,7 +897,7 @@ func (r *unknownRowsRun) writeRow(w unknownRowWork, counter *atomic.Int64, measu
 // write.
 func (p *Plugin) t6g4RunUnknownRowsBackfill(ctx context.Context, store unknownRowsStore, writer unknownRowsWriter,
 	each t6g4EachFn, setResult func(UnknownRowsResult) error, params durationReextractParams,
-	dryRun bool, reporter sdk.Reporter) error {
+	dryRun bool, reporter taskkit.Reporter) error {
 	workers := unknownRowsConcurrency(params.Workers)
 	res := UnknownRowsResult{DryRun: dryRun}
 
@@ -1146,11 +1145,11 @@ func (p *Plugin) t6g4RunUnknownRowsBackfill(ctx context.Context, store unknownRo
 }
 
 // t6g4UnknownRowsPool runs fn over items through any loop runner (each is HEAD's
-// registry.RunItems or the native tasks.RunItems) with the pool size set
+// taskkit.RunItems or the native tasks.RunItems) with the pool size set
 // EXPLICITLY (RunItems is sequential by default). Each item checks ctx first and
 // stamps liveness when done. Label runs inside the worker goroutines, so every
 // counter it reads is atomic.
-func t6g4UnknownRowsPool[T any](ctx context.Context, each t6g4EachFn, reporter sdk.Reporter, workers int, ctr *unknownRowsCounters,
+func t6g4UnknownRowsPool[T any](ctx context.Context, each t6g4EachFn, reporter taskkit.Reporter, workers int, ctr *unknownRowsCounters,
 	items []T, name string, fn func(context.Context, T) error) error {
 	ctr.done.Store(0)
 	total := len(items)
@@ -1170,7 +1169,7 @@ func t6g4UnknownRowsPool[T any](ctx context.Context, each t6g4EachFn, reporter s
 		}
 		defer func() {
 			ctr.done.Add(1)
-			registry.TouchLiveness(reporter)
+			taskkit.TouchLiveness(reporter)
 		}()
 		return fn(ctx, items[i])
 	})
@@ -1326,7 +1325,7 @@ func (r *unknownRowsRun) probeGroup(ctx context.Context, group []unknownRowWork)
 	return nil
 }
 
-func finishUnknownRowsDryRun(reporter sdk.Reporter, setResult func(UnknownRowsResult) error, res UnknownRowsResult, pass1, pass2 []unknownRowWork,
+func finishUnknownRowsDryRun(reporter taskkit.Reporter, setResult func(UnknownRowsResult) error, res UnknownRowsResult, pass1, pass2 []unknownRowWork,
 	perBook map[string]*UnknownRowsBookCounts) error {
 	for _, w := range pass1 {
 		if w.src == srcBorrow {

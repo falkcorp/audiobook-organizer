@@ -57,7 +57,7 @@
 //
 // Liveness and cancellation: the collector reports progress at most every ~15s
 // between books, and INSIDE a book's segment writes it stamps the watchdog's
-// liveness clock after every row (registry.TouchLiveness) and reports a
+// liveness clock after every row (taskkit.TouchLiveness) and reports a
 // "segment i/n" progress line on the same ~15s cadence, so one very large book
 // is not mistaken for a stuck op. ctx is checked before every book and between
 // segment writes; on cancellation the op stops (each row already written is a
@@ -99,10 +99,8 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/mediainfo"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/library"
 	"github.com/falkcorp/mediacore/tasks"
 )
@@ -315,7 +313,7 @@ type unknownRowsWriter interface {
 // 1,494 times over 1,494 rows each, the 2026-09-19 incident.) Liveness is
 // stamped per row and ctx is checked between rows, as the UpdateBookFiles path
 // does. Returns how many rows were written and how many writes failed.
-func recordSegmentProbeFailures(ctx context.Context, store segmentFailureWriter, reporter sdk.Reporter,
+func recordSegmentProbeFailures(ctx context.Context, store segmentFailureWriter, reporter taskkit.Reporter,
 	failed []database.BookFile) (written, errs int, firstErr error) {
 	for i := range failed {
 		if err := ctx.Err(); err != nil {
@@ -338,7 +336,7 @@ func recordSegmentProbeFailures(ctx context.Context, store segmentFailureWriter,
 			wrote = true
 			return nil
 		})
-		registry.TouchLiveness(reporter)
+		taskkit.TouchLiveness(reporter)
 		switch {
 		case err != nil:
 			errs++
@@ -1564,7 +1562,7 @@ func (p *Plugin) runDurationBackfillCore(ctx context.Context, params durationRee
 			lastSegLog := time.Now()
 			_, uErr := env.Writer.UpdateBookFiles(ctx, rows, func(i int, _ bool) {
 				// A row write just finished: real work, so stamp liveness.
-				registry.TouchLiveness(reporter)
+				taskkit.TouchLiveness(reporter)
 				if time.Since(lastSegLog) >= reextractSegmentProgressInterval {
 					total := totalBooks
 					if total == 0 {
@@ -1707,7 +1705,7 @@ func readFailureCounts(missing int, missingEx string, readErrs int, readErrEx st
 
 // stampVerifiedAt writes DurationVerifiedAt=now to the book record. Called
 // after confirming or correcting a book's duration so future runs can skip it.
-func stampVerifiedAt(store bookModifier, reporter sdk.Reporter, bookID string) {
+func stampVerifiedAt(store bookModifier, reporter taskkit.Reporter, bookID string) {
 	now := time.Now()
 	// Only DurationVerifiedAt changes, under the book's write lock
 	// (ModifyBook), so a column another writer commits meanwhile is not

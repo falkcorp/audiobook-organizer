@@ -5,6 +5,7 @@ package maintenance
 
 import (
 	"context"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
@@ -25,11 +26,11 @@ func t6g7HeadEnv(rep opsregistry.Reporter, live bool) t6g7Env {
 		},
 		Canceled:  rep.IsCanceled,
 		Logger:    rep.Logger(),
-		OpID:      opsregistry.ReporterOpID(rep),
+		OpID:      taskkit.OpID(rep),
 		Items:     t6g7HeadItems(rep),
 		SetResult: func(v any) error { return headops.ReporterSetResult(rep, v) },
 		SetItem:   rep.SetCurrentItem,
-		Touch:     func() { opsregistry.TouchLiveness(rep) },
+		Touch:     func() { taskkit.TouchLiveness(rep) },
 		Reporter:  rep,
 	}
 }

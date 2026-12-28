@@ -1,7 +1,7 @@
-// file: internal/operations/registry/param_keys.go
+// file: internal/server/handlers/opaccess/param_keys.go
 // guid: 6c0e8d41-2f73-4a95-b8d6-91e5a3c7f204
 
-package registry
+package opaccess
 
 import (
 	"bytes"
@@ -44,7 +44,7 @@ func (e *KeyCollisionError) Error() string {
 // params that disagree between them cannot be allowed to reach either. Refusing
 // them at every route that takes params from a caller, and treating them as
 // asking for the move wherever stored params are judged
-// (opaccess.FileMoveStartPermissions), closes the whole class instead of the
+// (FileMoveStartPermissions), closes the whole class instead of the
 // one key a probe used.
 //
 // Absent params, JSON null and bytes that are not valid JSON have no such

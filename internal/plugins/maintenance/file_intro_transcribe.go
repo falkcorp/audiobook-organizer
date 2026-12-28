@@ -20,10 +20,8 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -411,8 +409,8 @@ func (a *fileIntroAccum) flush(done bool) {
 	}
 }
 
-func fileIntroRunID(reporter sdk.Reporter) string {
-	if id := registry.ReporterOpID(reporter); id != "" {
+func fileIntroRunID(reporter taskkit.Reporter) string {
+	if id := taskkit.OpID(reporter); id != "" {
 		return id
 	}
 	return "run-" + time.Now().UTC().Format(time.RFC3339)
@@ -1034,7 +1032,7 @@ func chunkFileIntroGroups(gs []fileIntroGroup, size int) [][]fileIntroGroup {
 
 // previewFileIntros reports what a live run would do. It writes nothing:
 // no stats key, no row, no whisper call.
-func previewFileIntros(reporter sdk.Reporter, sel fileIntroSelection, onlyMissing bool) error {
+func previewFileIntros(reporter taskkit.Reporter, sel fileIntroSelection, onlyMissing bool) error {
 	slots := max(fileIntroSlots(), 1)
 	toSend := len(sel.groups)
 	for _, g := range sel.groups {
@@ -1066,7 +1064,7 @@ type fileIntroWorker struct {
 	store       fileIntroWorkerReads
 	writer      fileIntroWorkerWrites
 	queue       OpQueueReader
-	reporter    sdk.Reporter
+	reporter    taskkit.Reporter
 	accum       *fileIntroAccum
 	runID       string
 	onlyMissing bool

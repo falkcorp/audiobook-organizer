@@ -46,7 +46,6 @@ var headJobsPackages = map[string]string{
 	"internal/operations/registry":  "registry.txt",
 	"internal/operations/opswriter": "opswriter.txt",
 	"internal/opsmetrics":           "opsmetrics.txt",
-	"internal/walkresume":           "walkresume.txt",
 	"pkg/plugin/sdk":                "sdk.txt",
 }
 

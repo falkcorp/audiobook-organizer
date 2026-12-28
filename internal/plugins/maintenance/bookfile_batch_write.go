@@ -27,12 +27,11 @@ package maintenance
 import (
 	"context"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"sort"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // bookFileBatchProgressInterval throttles the in-book progress line. Liveness
@@ -79,7 +78,7 @@ func groupItemsByBook[T any](items []T, bookID func(T) string, sortKey func(T) s
 // interlock, and anything else between the item starting and its first row
 // write) stamps liveness and re-checks the caller's abort.
 //
-// WHY THIS EXISTS. registry.RunItems stamps liveness and renews a scan
+// WHY THIS EXISTS. taskkit.RunItems stamps liveness and renews a scan
 // stand-down hold once per ITEM, and the item is now a whole book. So the chain
 // from one renewal to the next became: Checkpoint → N os.Stat calls →
 // GetBookFiles (~1 s on a 1,494-row book) → the first row write → the first
@@ -100,10 +99,10 @@ const bookFileStatLivenessEvery = 64
 // Call it with each row's index; it stamps liveness and re-checks abort every
 // bookFileStatLivenessEvery rows (starting at the first), and returns false
 // when the pass should stop.
-func prewriteHeartbeat(reporter sdk.Reporter, abort func() bool) func(i int) bool {
+func prewriteHeartbeat(reporter taskkit.Reporter, abort func() bool) func(i int) bool {
 	return prewriteHeartbeatVia(func() {
 		if reporter != nil {
-			registry.TouchLiveness(reporter)
+			taskkit.TouchLiveness(reporter)
 		}
 	}, abort)
 }
@@ -221,9 +220,9 @@ type bookFileBatchHooks struct {
 type bookFileBatchOpts struct {
 	// Reporter receives a liveness stamp after EVERY row. Without it a book
 	// with thousands of rows would look frozen to the stuck-op watchdog for
-	// the whole batch, because registry.RunItems stamps once per ITEM and the
+	// the whole batch, because taskkit.RunItems stamps once per ITEM and the
 	// item is now a whole book.
-	Reporter sdk.Reporter
+	Reporter taskkit.Reporter
 
 	// Progress: see bookFileBatchHooks.Progress.
 	Progress func(done, total int) (current, progressTotal int, msg string)
@@ -249,7 +248,7 @@ type bookFileBatchOpts struct {
 func writeBookFileBatch(ctx context.Context, store bookFileBatchWriter, rows []*database.BookFile, opts bookFileBatchOpts) bookFileWriteOutcome {
 	sink := bookFileBatchSink{Touch: func() {
 		if opts.Reporter != nil {
-			registry.TouchLiveness(opts.Reporter)
+			taskkit.TouchLiveness(opts.Reporter)
 		}
 	}}
 	if opts.Reporter != nil {
@@ -259,7 +258,7 @@ func writeBookFileBatch(ctx context.Context, store bookFileBatchWriter, rows []*
 }
 
 // bookFileBatchSink is where a batch write sends its liveness stamp and its
-// progress line: a sdk.Reporter for the HEAD shells, the run's env for the
+// progress line: a taskkit.Reporter for the HEAD shells, the run's env for the
 // native ones.
 type bookFileBatchSink struct {
 	// Touch stamps liveness after EVERY row. A nil Touch is skipped, so a sink

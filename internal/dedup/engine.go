@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/falkcorp/audiobook-organizer/internal/audioguard"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"path/filepath"
 	"regexp"
@@ -29,7 +30,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/matcher"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -184,7 +184,7 @@ type Engine struct {
 
 	// NOTE (CONC-4, docs/audits/2026-07-05-concurrency-single-threaded-hotspots.md):
 	// FullScan's Layer-1 pass runs checkExactFileHash for every book
-	// concurrently via registry.RunItems, and handleFileHashMatch /
+	// concurrently via taskkit.RunItems, and handleFileHashMatch /
 	// autoMergeCertain / ApplyVerdicts can each call mergeService.MergeBooks
 	// when auto-merge is enabled. Serialization of that unguarded
 	// read-modify-write now lives INSIDE merge.Service.MergeBooks itself
@@ -3438,7 +3438,7 @@ func (de *Engine) FullScan(ctx context.Context, progress func(phase string, done
 			progress("scan", done, progTotal)
 		}
 	}
-	err = registry.RunItems(ctx, &progressCallbackReporter{progress: layer1Progress}, layer1Indices,
+	err = taskkit.RunItems(ctx, &progressCallbackReporter{progress: layer1Progress}, layer1Indices,
 		func(_ context.Context, i int) error {
 			book := books[i]
 			// checkExactFileHash/checkExactISBN/checkExactTitle/checkDurationMatch
@@ -3473,7 +3473,7 @@ func (de *Engine) FullScan(ctx context.Context, progress func(phase string, done
 			}
 			return nil
 		},
-		registry.RunItemsOptions{Concurrency: runtime.NumCPU()},
+		taskkit.ItemsOptions{Concurrency: runtime.NumCPU()},
 	)
 	if err != nil {
 		return err
@@ -3552,7 +3552,7 @@ func (de *Engine) FullScan(ctx context.Context, progress func(phase string, done
 	// runUnifiedScoringForBook is self-contained per book (its collector
 	// caches live on its own stack; see the function body above), so we shard
 	// it across a bounded worker pool sized to runtime.NumCPU() via
-	// registry.RunItems. The only shared resource touched concurrently is the
+	// taskkit.RunItems. The only shared resource touched concurrently is the
 	// bookStore/embedStore backend (PebbleStore), which is safe for
 	// concurrent reads/writes (internal mutexes around counter/op-CAS state,
 	// an atomic pointer for the warm in-memory query layer, and the
@@ -3561,7 +3561,7 @@ func (de *Engine) FullScan(ctx context.Context, progress func(phase string, done
 	//
 	// Per-book errors are logged and swallowed (never returned), exactly as
 	// the serial loop did, so a scoring failure for one book cannot abort or
-	// skip the rest. registry.RunItems polls ctx.Done() between items itself,
+	// skip the rest. taskkit.RunItems polls ctx.Done() between items itself,
 	// so the manual `if ctx.Err() != nil { break }` check the serial loop used
 	// is dropped here; on cancellation RunItems returns ctx.Err(), which is
 	// now propagated (the sibling BookSignatureScan shard above does the
@@ -3593,7 +3593,7 @@ func (de *Engine) FullScan(ctx context.Context, progress func(phase string, done
 	// change made mid-scan is still worth a follow-up rescore once the scan
 	// finishes.
 	scanScoreCfg := de.ScoreConfig()
-	err = registry.RunItems(ctx, &progressCallbackReporter{progress: scoreProgress}, scoreIndices,
+	err = taskkit.RunItems(ctx, &progressCallbackReporter{progress: scoreProgress}, scoreIndices,
 		func(ctx context.Context, i int) error {
 			book := books[i]
 			authorName := ""
@@ -3613,7 +3613,7 @@ func (de *Engine) FullScan(ctx context.Context, progress func(phase string, done
 			}
 			return nil
 		},
-		registry.RunItemsOptions{Concurrency: runtime.NumCPU()},
+		taskkit.ItemsOptions{Concurrency: runtime.NumCPU()},
 	)
 	if err != nil {
 		return err
@@ -4941,7 +4941,7 @@ func (de *Engine) AcoustIDScan(ctx context.Context, progress func(done, total in
 	// CONC-3 (docs/audits/2026-07-05-concurrency-single-threaded-hotspots.md):
 	// This per-book loop is embarrassingly parallel — each book's LSH lookup
 	// + Tier-1 segment walk only reads that book's own files — and runs on a
-	// runtime.NumCPU() worker pool via registry.RunItems below. It used to
+	// runtime.NumCPU() worker pool via taskkit.RunItems below. It used to
 	// funnel every emit() through ONE global mutex (which also held that lock
 	// across the fallback GetBookByID/GetBookFiles store reads), so one
 	// straggling store read stalled every worker. That single lock is now
@@ -5132,7 +5132,7 @@ func (de *Engine) AcoustIDScan(ctx context.Context, progress func(done, total in
 	}
 
 	total := len(books)
-	err = registry.RunItems(ctx, &progressCallbackReporter{progress: progress}, books,
+	err = taskkit.RunItems(ctx, &progressCallbackReporter{progress: progress}, books,
 		func(_ context.Context, book database.BookCore) error {
 			files, err := de.bookStore.GetBookFiles(book.ID)
 			if err != nil {
@@ -5253,7 +5253,7 @@ func (de *Engine) AcoustIDScan(ctx context.Context, progress func(done, total in
 			}
 			return nil
 		},
-		registry.RunItemsOptions{Concurrency: runtime.NumCPU()},
+		taskkit.ItemsOptions{Concurrency: runtime.NumCPU()},
 	)
 	if err != nil {
 		return err
@@ -5308,7 +5308,7 @@ func (de *Engine) BookSignatureScan(ctx context.Context, progress func(done, tot
 	// that pinned one core for hours on a full library. The per-pair work is
 	// pure CPU (masked Hamming compare over in-memory signatures — no DB reads
 	// in the inner loop), so we shard the OUTER loop (index i) across a bounded
-	// worker pool sized to runtime.NumCPU() via registry.RunItems.
+	// worker pool sized to runtime.NumCPU() via taskkit.RunItems.
 	//
 	// Correctness: the triangular i<j loop still visits each unordered pair
 	// exactly once (worker for i only looks at j>i), so sharding cannot create
@@ -5395,12 +5395,12 @@ func (de *Engine) BookSignatureScan(ctx context.Context, progress func(done, tot
 	for i := range indices {
 		indices[i] = i
 	}
-	err = registry.RunItems(ctx, &progressCallbackReporter{progress: progress}, indices,
+	err = taskkit.RunItems(ctx, &progressCallbackReporter{progress: progress}, indices,
 		func(_ context.Context, i int) error {
 			scanOuter(i)
 			return nil
 		},
-		registry.RunItemsOptions{Concurrency: runtime.NumCPU()},
+		taskkit.ItemsOptions{Concurrency: runtime.NumCPU()},
 	)
 	if err != nil {
 		return err
@@ -5411,8 +5411,8 @@ func (de *Engine) BookSignatureScan(ctx context.Context, progress func(done, tot
 }
 
 // progressCallbackReporter adapts BookSignatureScan's plain progress(done,total)
-// callback to the registry.Reporter interface so the scan can drive
-// registry.RunItems without changing its public signature. RunItems only calls
+// callback to the taskkit.Reporter interface so the scan can drive
+// taskkit.RunItems without changing its public signature. RunItems only calls
 // UpdateProgress and SetCurrentItem; the remaining methods are inert no-ops.
 //
 // RunItems calls UpdateProgress concurrently from every shard worker, but the
@@ -5444,7 +5444,7 @@ func (p *progressCallbackReporter) Checkpoint(_ any) error                      
 func (p *progressCallbackReporter) IsCanceled() bool                                 { return false }
 func (p *progressCallbackReporter) SetCurrentItem(_ string)                          {}
 
-func (p *progressCallbackReporter) RunPhase(ctx context.Context, _ string, fn func(context.Context, registry.Reporter) error) error {
+func (p *progressCallbackReporter) RunPhase(ctx context.Context, _ string, fn func(context.Context, taskkit.Reporter) error) error {
 	return fn(ctx, p)
 }
 

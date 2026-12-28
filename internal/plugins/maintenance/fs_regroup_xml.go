@@ -66,14 +66,12 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/runcap"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"github.com/falkcorp/audiobook-organizer/internal/regroup"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -451,11 +449,11 @@ func fsRegroupProtectedPath(p string) bool {
 }
 
 // planFSRepair loads the library snapshot and classifies it. Read-only. The
-// classification pass runs on each (HEAD's registry.RunItems, or the native
+// classification pass runs on each (HEAD's taskkit.RunItems, or the native
 // tasks.RunItems at the declared CPU parallelism), so the plan exists once for
 // both shells and a native run's classification is its own run's loop, not an
 // untracked goroutine pool beside it.
-func planFSRepair(ctx context.Context, store regroupSnapshotReader, reporter sdk.Reporter, each t6g4EachFn) (*fsRepairPlan, error) {
+func planFSRepair(ctx context.Context, store regroupSnapshotReader, reporter taskkit.Reporter, each t6g4EachFn) (*fsRepairPlan, error) {
 	_ = reporter.UpdateProgress(0, 3, "Phase 1/3: scanning books…")
 	bookMeta := make(map[string]*regroup.FSBook)
 	titles := make(map[string]string)
@@ -943,7 +941,7 @@ func (g fsRepairGroup) planLine() string {
 
 // reportFSRepairPlan logs the reconciliation, per-category counts and
 // examples, and (dry-run) one plan line per group.
-func reportFSRepairPlan(plan *fsRepairPlan, dryRun bool, reporter sdk.Reporter) {
+func reportFSRepairPlan(plan *fsRepairPlan, dryRun bool, reporter taskkit.Reporter) {
 	st := plan.Stats
 	_ = reporter.Log(slog.LevelInfo, fmt.Sprintf(
 		"RECONCILE: total=%d non-primary=%d multi-file=%d not-chapter-pattern=%d chapter-candidates=%d "+
@@ -1030,7 +1028,7 @@ type fsApplier struct {
 	// onto its target (fs_regroup_follow.go). nil keeps every shell.
 	follow   fsShellFollower
 	opID     string
-	reporter sdk.Reporter
+	reporter taskkit.Reporter
 	logMu    sync.Mutex // reporters are not required to be goroutine-safe
 
 	groups, moved, created, softDeleted, kept, titleKept, ledger, skipped, errs, handOffsRefused atomic.Int64
@@ -1063,13 +1061,13 @@ func (a *fsApplier) journalRow(bookID, changeType, field, oldV, newV string) (*d
 }
 
 // t6g4ApplyFSRepairPlan applies the fragments and duplicates groups, with the
-// group loop run by each (HEAD's registry.RunItems, or the native
+// group loop run by each (HEAD's taskkit.RunItems, or the native
 // tasks.RunItems), so the apply exists once for both shells. It never runs a
 // layout move: asking for that category returns fsLayoutApplyRefusal. follow
 // carries each retired shell's listening state; nil keeps every shell.
 func t6g4ApplyFSRepairPlan(ctx context.Context, store fsRepairStore, follow fsShellFollower, scan ScanController, queue OpQueueReader,
 	each func(ctx context.Context, n int, o t6g4EachOpts, fn func(ctx context.Context, i int) error) error,
-	plan *fsRepairPlan, params fsRegroupParams, reporter sdk.Reporter,
+	plan *fsRepairPlan, params fsRegroupParams, reporter taskkit.Reporter,
 ) (fsRepairResult, error) {
 	var res fsRepairResult
 	want, err := params.categorySet()
@@ -1079,7 +1077,7 @@ func t6g4ApplyFSRepairPlan(ctx context.Context, store fsRepairStore, follow fsSh
 	if want[fsCatLayout] {
 		return res, errors.New(fsLayoutApplyRefusal)
 	}
-	opID := registry.ReporterOpID(reporter)
+	opID := taskkit.OpID(reporter)
 	if opID == "" {
 		return res, fmt.Errorf("fs-regroup-xml: no operation id to record the undo ledger under; refusing to apply")
 	}
@@ -1503,7 +1501,7 @@ func (a *fsApplier) renumberFragmentTracks(ctx context.Context, survivorID, fold
 	}
 	rowFailed := false
 	_, err = a.store.UpdateBookFiles(ctx, toWrite, func(i int, applied bool) {
-		registry.TouchLiveness(a.reporter)
+		taskkit.TouchLiveness(a.reporter)
 		f := toWrite[i]
 		if !applied {
 			rowFailed = true

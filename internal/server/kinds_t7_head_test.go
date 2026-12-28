@@ -5,6 +5,7 @@ package server
 
 import (
 	"context"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
@@ -26,10 +27,10 @@ func t7HeadEnv(rep opsregistry.Reporter, live bool) t7Env {
 		// it is taken, and HEAD's bodies (and their tests) run with a nil reporter
 		// until the first call that needs one.
 		Canceled:  func() bool { return rep.IsCanceled() },
-		OpID:      opsregistry.ReporterOpID(rep),
+		OpID:      taskkit.OpID(rep),
 		SetResult: func(v any) error { return headops.ReporterSetResult(rep, v) },
 		Items:     t7HeadItems(rep),
-		Touch:     func() { opsregistry.TouchLiveness(rep) },
+		Touch:     func() { taskkit.TouchLiveness(rep) },
 	}
 }
 
@@ -97,7 +98,7 @@ func (s *Server) t7HeadMetadataStandDown(rep opsregistry.Reporter) t7StandDown {
 			Progress: func(current, total int, msg string) {
 				_ = hold.Reporter().UpdateProgress(current, total, msg)
 			},
-			Check:  opsregistry.ScanStandDownCheckpoint,
+			Check:  headops.ScanStandDownCheckpoint,
 			Renew:  hold.Beat,
 			Finish: hold.Finish,
 		}, nil

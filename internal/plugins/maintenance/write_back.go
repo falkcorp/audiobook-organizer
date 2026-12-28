@@ -45,7 +45,7 @@ type bulkWriteBackWriter interface {
 type bulkWriteBackEnv struct {
 	t6g7Env
 	Writer bulkWriteBackWriter
-	// Hold takes the scan stand-down (HEAD: registry.HoldScanStandDown; native:
+	// Hold takes the scan stand-down (HEAD: headops.HoldScanStandDown; native:
 	// rc.StandDown).
 	Hold t6g7HoldFunc
 }

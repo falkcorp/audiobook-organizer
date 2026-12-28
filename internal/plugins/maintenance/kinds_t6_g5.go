@@ -290,7 +290,7 @@ func t6g5PrewriteHeartbeat(env t6g5Base, abort func() bool) func(i int) bool {
 }
 
 // t6g5Held is a scan stand-down held across a whole run, with everything the
-// hold rebinds: HEAD's registry.HoldScanStandDown hands back a context that is
+// hold rebinds: HEAD's headops.HoldScanStandDown hands back a context that is
 // canceled when the lease is lost and a reporter whose progress stamps renew it.
 type t6g5Held struct {
 	// Ctx is the context the run's work uses.

@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"os"
 
@@ -65,7 +66,7 @@ func t6g5ReporterBase(ctx context.Context, reporter sdk.Reporter, live bool) t6g
 		Log:      func(level slog.Level, msg string) { _ = reporter.Log(level, msg) },
 		Logger:   reporter.Logger(),
 		Progress: func(done, total int, msg string) { _ = reporter.UpdateProgress(done, total, msg) },
-		Touch:    func() { opsregistry.TouchLiveness(reporter) },
+		Touch:    func() { taskkit.TouchLiveness(reporter) },
 		OpID:     t6g5HeadOpID(ctx, reporter),
 	}
 }
@@ -73,7 +74,7 @@ func t6g5ReporterBase(ctx context.Context, reporter sdk.Reporter, live bool) t6g
 // t6g5HeadOpID is the operation ID HEAD's report names carry: the reporter's,
 // else the run context's.
 func t6g5HeadOpID(ctx context.Context, reporter sdk.Reporter) string {
-	if id := opsregistry.ReporterOpID(reporter); id != "" {
+	if id := taskkit.OpID(reporter); id != "" {
 		return id
 	}
 	return ctxOpID(ctx)

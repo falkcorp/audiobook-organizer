@@ -562,7 +562,7 @@ func (mfs *Service) createUsableLibraryCopy(id string, book *database.Book) (*da
 //
 // STAND-DOWN. checkpoint is the caller's scan stand-down check:
 // ScanStandDownHold.Checkpoint for the single-book and batch-candidates
-// handlers, registry.ScanStandDownCheckpoint for the metadata.batch-apply-cached
+// handlers, the run's cancellation for the metadata.batch-apply-cached
 // op, and nil for the restart replay, which holds no stand-down. It runs before each
 // file-writing step: the cover download, the file I/O and the standalone tag
 // write. A failed check stops the sequel there and is returned, wrapped with

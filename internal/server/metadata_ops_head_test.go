@@ -88,7 +88,7 @@ func (s *Server) bulkMetadataFetchDef(reg *opsregistry.Registry) opsregistry.Ope
 					return fmt.Errorf("bulk_metadata_fetch: decode params: %w", err)
 				}
 			}
-			h := headBulkFetch{s: s, reg: reg}
+			h := registryBulkFetch{headBulkFetch: headBulkFetch{s: s}, reg: reg}
 			return bulkMetadataFetchCore(ctx, p, bulkMetadataFetchEnv{
 				t7Env:     t7HeadEnv(reporter, true),
 				Store:     h,
@@ -115,6 +115,13 @@ func (a opActorIdentity) options() []opsregistry.EnqueueOption {
 	return opts
 }
 
-func (h headBulkFetch) EnqueueContinuation(ctx context.Context, next bulkMetadataFetchV2Params, actor opActorIdentity) (string, error) {
+// registryBulkFetch is headBulkFetch with the registry its continuation is
+// queued on.
+type registryBulkFetch struct {
+	headBulkFetch
+	reg *opsregistry.Registry
+}
+
+func (h registryBulkFetch) EnqueueContinuation(ctx context.Context, next bulkMetadataFetchV2Params, actor opActorIdentity) (string, error) {
 	return h.reg.EnqueueOp(ctx, bulkMetadataFetchOpID, next, actor.options()...)
 }

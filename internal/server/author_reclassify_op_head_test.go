@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/entities"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"time"
 
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
@@ -51,7 +52,7 @@ func (s *Server) authorReclassifyDef() opsregistry.OperationDef {
 				}
 			}
 			progress := registryProgressAdapter{r: reporter}
-			opID := opsregistry.ReporterOpID(reporter)
+			opID := taskkit.OpID(reporter)
 			msg, err := s.runAuthorReclassify(ctx, opID, p.AuthorID)
 			if err != nil {
 				_ = progress.Log("error", err.Error(), nil)
