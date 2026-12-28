@@ -16,9 +16,9 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/books"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/plugins/maintenance"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // These tests build the real maintenance plugin's registry, as that package's
@@ -111,7 +111,7 @@ func TestRepairsKinds_EveryFixersGateResolves(t *testing.T) {
 func TestRepairsKinds_EveryFixersEffectsCoverItsWriter(t *testing.T) {
 	fixers := registryAt(t).List()
 	defs := repairs.Kinds(fixers, repairs.KindDeps{Scopes: atomScopes})
-	perItem := []ops.Resource{ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes}
+	perItem := []bookres.Resource{bookres.Books, bookres.MetadataCache, bookres.Indexes}
 	rows := repairs.WriterMethodRows()
 	for i, f := range fixers {
 		eff := tasks.CommonOf(defs[i]).Effects

@@ -14,7 +14,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 )
 
 // NightlyCompactActivityLogDefID is the def the nightly_activity_compaction
@@ -52,7 +52,7 @@ func (p *Plugin) nightlyCompactActivityLogNative(deps t6g6Deps, sched func(tasks
 	c := t6g6Common(nightlyCompactActivityLogKind, sched)
 	c.Title = "Nightly activity compaction (00:10 local)"
 	c.Help = nightlyCompactActivityLogHelp
-	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResActivity)))
+	c.Effects = tasks.Writes(tasks.Res("books", string(bookres.Activity)))
 	// FromZero after a restart: each chunk folds and deletes its entries in one batch,
 	// so the data is the cursor and a re-run continues where the cut-off run stopped.
 	c.Resume = tasks.ResumeFromZero

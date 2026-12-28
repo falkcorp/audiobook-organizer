@@ -27,10 +27,10 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/authorjunk"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 const catalogCoverageOpID = "catalog.coverage-report"
@@ -119,7 +119,7 @@ func (s *Server) catalogCoverageNative(deps t7Deps, sched func(tasks.Kind) *task
 		Perms:    t7Perms(auth.PermSettingsManage),
 		Ready:    []tasks.ReadySignal{t7SignalMemDB},
 	})
-	c.Effects = tasks.ReadOnly().AlsoReads(t7Res(ops.ResBooks, ops.ResAuthors, ops.ResCatalog)...)
+	c.Effects = tasks.ReadOnly().AlsoReads(t7Res(bookres.Books, bookres.Authors, bookres.Catalog)...)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, catalogCoverageResult]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (catalogCoverageResult, error) {

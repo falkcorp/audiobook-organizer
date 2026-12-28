@@ -27,11 +27,11 @@ import (
 	"github.com/falkcorp/mediacore/tasks/taskstest"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	delugeclient "github.com/falkcorp/audiobook-organizer/internal/deluge"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
@@ -61,7 +61,7 @@ type kindRow struct {
 	// HeadWrites is HEAD's declared Writes (empty for three of the four).
 	HeadWrites []sdk.Resource
 	// Writes is the native write set; ReadOnly means tasks.ReadOnly.
-	Writes   []ops.Resource
+	Writes   []bookres.Resource
 	ReadOnly bool
 	// HeadPerms is HEAD's Permissions (empty: the registry defaults it to
 	// settings.manage); Scopes is the native route requirement, literally.
@@ -99,8 +99,8 @@ func delugeRows() []kindRow {
 			HeadResume: sdk.ResumeRestart, Resume: tasks.ResumeFromZero,
 			Priority: tasks.PriorityNormal, Timeout: 24 * time.Hour,
 			HeadKey: "deluge.centralize",
-			Writes: []ops.Resource{ops.ResAuthors, ops.ResBookFiles, ops.ResBooks, ops.ResFiles,
-				ops.ResIndexes, ops.ResMetadataCache},
+			Writes: []bookres.Resource{bookres.Authors, bookres.BookFiles, bookres.Books, bookres.Files,
+				bookres.Indexes, bookres.MetadataCache},
 			Scopes: settingsScopes,
 			Par:    []string{centralizeParString},
 			ParGot: []tasks.Parallelism{centralizeParallelism()},
@@ -110,7 +110,7 @@ func delugeRows() []kindRow {
 			HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
 			Priority: tasks.PriorityNormal, Timeout: time.Minute,
 			HeadKey: "deluge.path-update",
-			Writes:  []ops.Resource{ops.ResFiles},
+			Writes:  []bookres.Resource{bookres.Files},
 			Scopes:  settingsScopes,
 			Par:     []string{pathUpdateParString},
 			ParGot:  []tasks.Parallelism{pathUpdateParallelism()},
@@ -121,7 +121,7 @@ func delugeRows() []kindRow {
 			Priority: tasks.PriorityNormal, Timeout: 4 * time.Hour,
 			HeadKey:    "deluge.link-backfill",
 			HeadWrites: []sdk.Resource{sdk.ResBookFiles},
-			Writes:     []ops.Resource{ops.ResBookFiles, ops.ResBooks, ops.ResIndexes, ops.ResMetadataCache},
+			Writes:     []bookres.Resource{bookres.BookFiles, bookres.Books, bookres.Indexes, bookres.MetadataCache},
 			HeadPerms:  []auth.Permission{auth.PermIntegrationsManage},
 			Scopes:     integrationsScopes,
 			Par:        []string{linkParString3},
@@ -149,7 +149,7 @@ func kindHeadPriority(p registry.Priority) tasks.Priority {
 	}
 }
 
-func refStrings(rs []ops.Resource) []string {
+func refStrings(rs []bookres.Resource) []string {
 	out := make([]string, 0, len(rs))
 	for _, r := range rs {
 		out = append(out, "books/"+string(r))

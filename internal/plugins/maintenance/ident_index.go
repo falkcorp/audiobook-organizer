@@ -9,10 +9,10 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
 )
@@ -82,7 +82,7 @@ func (p *Plugin) identIndexKind(deps t6g4Deps, sched *tasks.Schedule) tasks.Defi
 			"ident: queries answer 503 while a from-scratch rebuild runs. Writes ident: rows only, never " +
 			"book or metadata cache rows.",
 		// HEAD declares books; the rebuild writes ident: index rows (indexes).
-		Effects: tasks.Writes(t6g4Res(ops.ResBooks, ops.ResIndexes)...).WholeKind(reasonWholeIndexPass),
+		Effects: tasks.Writes(t6g4Res(bookres.Books, bookres.Indexes)...).WholeKind(reasonWholeIndexPass),
 		Perms:   taskkit.Scheduled(tasks.Permissions{Start: t6g4StartRequirement(), Manage: taskmanage.Requirement()}, sched),
 		// FromZero after a restart: the rebuild is idempotent (a row already correct is
 		// not rewritten), and boot reconciles the index anyway.

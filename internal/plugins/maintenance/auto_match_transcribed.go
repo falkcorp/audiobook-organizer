@@ -14,12 +14,12 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/applycap"
 	"github.com/falkcorp/audiobook-organizer/internal/applygate"
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/util"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -122,9 +122,9 @@ func (p *Plugin) autoMatchTranscribedNative(deps t6g1Deps, sched func(tasks.Kind
 	// kinds_resources.go). operations is declared for the file-work path, not
 	// the apply: the organizer's undo journal writes through the gated store
 	// (CreateOperationChange).
-	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResAuthors)), tasks.Res("books", string(ops.ResBookFiles)),
-		tasks.Res("books", string(ops.ResOperations)), tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResFieldStates)),
-		tasks.Res("books", string(ops.ResIndexes))).PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes))
+	c.Effects = tasks.Writes(tasks.Res("books", string(bookres.Books)), tasks.Res("books", string(bookres.Authors)), tasks.Res("books", string(bookres.BookFiles)),
+		tasks.Res("books", string(bookres.Operations)), tasks.Res("books", string(bookres.MetadataCache)), tasks.Res("books", string(bookres.FieldStates)),
+		tasks.Res("books", string(bookres.Indexes))).PerItem(t6g3Res(bookres.Books), t6g3Res(bookres.MetadataCache), t6g3Res(bookres.Indexes))
 	// Each apply holds its book and version group (internal/booklock), so the
 	// kind runs beside the scan and waits only for the books it is applying.
 	// The run checkpoints the last book visited and restores it (rc.Restore).

@@ -15,11 +15,11 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -143,7 +143,7 @@ func (p *Plugin) introMigrateSingleFileKind(deps t6g4Deps, sched *tasks.Schedule
 		// narrows what it HOLDS to nothing with Subjects; the writes (UpdateBookFile's
 		// write-back on book_files and the aggregate recompute: books,
 		// metadata_cache, indexes) happen in the children, see introMigrateBatchKind.
-		Effects:  tasks.Writes(t6g4Res(ops.ResBookFiles, ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...).PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes)),
+		Effects:  tasks.Writes(t6g4Res(bookres.BookFiles, bookres.Books, bookres.MetadataCache, bookres.Indexes)...).PerItem(t6g3Res(bookres.Books), t6g3Res(bookres.MetadataCache), t6g3Res(bookres.Indexes)),
 		Subjects: batchParentHolds,
 		Perms:    taskkit.Scheduled(tasks.Permissions{Start: t6g4StartRequirement(), Manage: taskmanage.Requirement()}, sched),
 		// ResumeContinue (HEAD is ResumeRestart with no checkpoint): the parent's

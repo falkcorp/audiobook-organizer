@@ -75,9 +75,9 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 
 	"github.com/falkcorp/audiobook-organizer/internal/audioutil"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/chaptersource"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -708,10 +708,10 @@ func t6g2ChaptersBackfillMeta() t6g2Meta {
 		Title: t6g2ChaptersBackfillTitle,
 		Help:  t6g2ChaptersBackfillHelp,
 		// HEAD declares no Writes (it writes only the chapters: keyspace). The
-		// Effects vocabulary (pkg/ops/effects.go) has no chapters constant, so
+		// Effects vocabulary (internal/books/bookres/bookres.go) has no chapters constant, so
 		// the per-book chapter rows are declared as books rather than coining a
 		// name; see the PR's Review decisions.
-		Effects:  tasks.Writes(t6g2Res(ops.ResBooks)...).PerItem(t6g3Res(ops.ResBooks)),
+		Effects:  tasks.Writes(t6g2Res(bookres.Books)...).PerItem(t6g3Res(bookres.Books)),
 		Resume:   tasks.ResumeContinue,
 		Priority: tasks.PriorityLow,
 		Timeout:  24 * time.Hour,

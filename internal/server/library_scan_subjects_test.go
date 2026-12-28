@@ -7,7 +7,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -19,7 +19,7 @@ func TestLibraryScanSubjects_DoNotOverlapBookWriters(t *testing.T) {
 	if err != nil {
 		t.Fatalf("fastScanSubjects: %v", err)
 	}
-	if want := t7Res(ops.ResLibraryScan, ops.ResScanPending); !slices.Equal(subjects, want) {
+	if want := t7Res(bookres.LibraryScan, bookres.ScanPending); !slices.Equal(subjects, want) {
 		t.Fatalf("subjects = %v, want %v", subjects, want)
 	}
 
@@ -28,7 +28,7 @@ func TestLibraryScanSubjects_DoNotOverlapBookWriters(t *testing.T) {
 	// The scan kinds' cover of their subjects: TestLibraryScanKinds_UseScanSubjects.
 	// The books they find are written by the processing kind.
 	declared := scanProcessEffects().WriteSet()
-	for _, r := range []ops.Resource{ops.ResBooks, ops.ResBookFiles, ops.ResAuthors, ops.ResSeries, ops.ResFiles, ops.ResActivity, ops.ResEmbeddings} {
+	for _, r := range []bookres.Resource{bookres.Books, bookres.BookFiles, bookres.Authors, bookres.Series, bookres.Files, bookres.Activity, bookres.Embeddings} {
 		if !tasks.Covers(declared, tasks.Res("books", string(r))) {
 			t.Errorf("Effects.Writes lost %s: the write fence would refuse the scan's own writes", r)
 		}
@@ -36,8 +36,8 @@ func TestLibraryScanSubjects_DoNotOverlapBookWriters(t *testing.T) {
 
 	// A typical book writer (metadata apply, dedup merge, organize) declares
 	// whole tables; none of them may overlap the scan's dispatch set.
-	others := t7Res(ops.ResBooks, ops.ResBookFiles, ops.ResAuthors, ops.ResSeries, ops.ResFiles,
-		ops.ResEmbeddings, ops.ResMetadataCache, ops.ResExternalIDs, ops.ResUserState, ops.ResOperations, ops.ResIndexes)
+	others := t7Res(bookres.Books, bookres.BookFiles, bookres.Authors, bookres.Series, bookres.Files,
+		bookres.Embeddings, bookres.MetadataCache, bookres.ExternalIDs, bookres.UserState, bookres.Operations, bookres.Indexes)
 	for _, s := range subjects {
 		for _, o := range others {
 			if tasks.Overlaps(s, o) {
@@ -67,10 +67,10 @@ func TestLibraryScanKinds_UseScanSubjects(t *testing.T) {
 			continue
 		}
 		got, err := c.Subjects(nil)
-		if err != nil || len(got) != 2 || got[0] != tasks.Res("books", string(ops.ResLibraryScan)) || got[1] != tasks.Res("books", string(ops.ResScanPending)) {
+		if err != nil || len(got) != 2 || got[0] != tasks.Res("books", string(bookres.LibraryScan)) || got[1] != tasks.Res("books", string(bookres.ScanPending)) {
 			t.Errorf("%s: Subjects = %v, %v; want scan and discovery claims", def.Kind(), got, err)
 		}
-		if !tasks.Covers(c.Effects.WriteSet(), tasks.Res("books", string(ops.ResLibraryScan))) {
+		if !tasks.Covers(c.Effects.WriteSet(), tasks.Res("books", string(bookres.LibraryScan))) {
 			t.Errorf("%s: Effects.Writes does not declare library_scan; the executor would refuse the run", def.Kind())
 		}
 	}

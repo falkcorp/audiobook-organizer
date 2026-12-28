@@ -19,12 +19,12 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // reconcileFixerID is the Repairs-lane id of the missing-files fixer. It takes
@@ -884,8 +884,8 @@ func rmErrorRow(c rmCandidate, err error) repairs.Row {
 
 // Writes implements repairs.Fixer: RepointBookFile, JournalSteps and SupersedeChanges (book_files,
 // operations) beside Modify.
-func (f *reconcileFixer) Writes() []ops.Resource {
-	return []ops.Resource{ops.ResBookFiles, ops.ResOperations}
+func (f *reconcileFixer) Writes() []bookres.Resource {
+	return []bookres.Resource{bookres.BookFiles, bookres.Operations}
 }
 
 // Apply repoints one fresh row's book and its file row at the matched file

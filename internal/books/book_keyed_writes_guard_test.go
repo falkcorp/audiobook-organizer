@@ -19,11 +19,11 @@ import (
 	"github.com/oklog/ulid/v2"
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/writer"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance/resources"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // THE BOOK-KEYED WRITES GUARD.
@@ -76,11 +76,11 @@ type bookKeyedWritePath struct {
 	write func(t *testing.T, st *database.PebbleStore, f *bookKeyedFixture)
 	// row is the method's row in the shared table, which must cover what the
 	// write measurably wrote of the book-keyed resources.
-	row []ops.Resource
+	row []bookres.Resource
 	// shared are key families of resources no book's lock covers that the
 	// write must measurably commit, by prefix. Each writer must declare each
 	// one (kind-wide: the guard checks the declaration, not its form).
-	shared map[string]ops.Resource
+	shared map[string]bookres.Resource
 	// writers are the kinds that reach the path, by exact kind or, ending in
 	// "*", by prefix. Each must be registered (a prefix must match one).
 	writers []string
@@ -89,7 +89,7 @@ type bookKeyedWritePath struct {
 // bookKeyedWriteGaps are kinds that write a book-keyed resource they do not
 // declare, by kind and resource, with why the declaration is not made. The
 // list may only shrink.
-var bookKeyedWriteGaps = map[string]map[ops.Resource]string{
+var bookKeyedWriteGaps = map[string]map[bookres.Resource]string{
 	// Emptied 2026-12-22: books.library.scan-process and books.library.import
 	// declare books, metadata_cache and indexes per item. The scanner holds each book
 	// it writes (its core ref and its scan lock) and mints and holds the id of
@@ -244,7 +244,7 @@ func bookKeyedWritePaths() []bookKeyedWritePath {
 			// loser's at it: sync_item: rows keyed by sync id, which no
 			// book's lock covers (it can also rewrite the item the
 			// survivor's sync id redirected to, another book's).
-			shared:  map[string]ops.Resource{"sync_item:": ops.ResSyncIdentity},
+			shared:  map[string]bookres.Resource{"sync_item:": bookres.SyncIdentity},
 			writers: merges,
 		},
 	}
@@ -279,13 +279,13 @@ func (r *keyRecorder) take() []string {
 // pointer row, metadata_cache; the shared answers, provider_answers), a book's
 // candidate row metadata_cache:<id> (metadata_cache) and the identification
 // rows ident: (indexes). false for every other key.
-func bookKeyedResourceOf(key string) (ops.Resource, bool) {
+func bookKeyedResourceOf(key string) (bookres.Resource, bool) {
 	families := append(writer.RawFamilies(),
-		writer.RawFamily{Prefix: "metadata_cache:", Resource: ops.ResMetadataCache},
-		writer.RawFamily{Prefix: "ident:", Resource: ops.ResIndexes},
+		writer.RawFamily{Prefix: "metadata_cache:", Resource: bookres.MetadataCache},
+		writer.RawFamily{Prefix: "ident:", Resource: bookres.Indexes},
 	)
 	best := -1
-	var out ops.Resource
+	var out bookres.Resource
 	for _, f := range families {
 		if strings.HasPrefix(key, f.Prefix) && len(f.Prefix) > best {
 			best, out = len(f.Prefix), f.Resource
@@ -296,7 +296,7 @@ func bookKeyedResourceOf(key string) (ops.Resource, bool) {
 
 // measureKeys runs path on a fresh store and returns the book-keyed resources
 // its write committed, and every key it committed.
-func measureKeys(t *testing.T, path bookKeyedWritePath) ([]ops.Resource, []string) {
+func measureKeys(t *testing.T, path bookKeyedWritePath) ([]bookres.Resource, []string) {
 	t.Helper()
 	st, err := database.NewPebbleStore(filepath.Join(t.TempDir(), "db"))
 	require.NoError(t, err)
@@ -323,7 +323,7 @@ func measureKeys(t *testing.T, path bookKeyedWritePath) ([]ops.Resource, []strin
 	path.write(t, st, f)
 	require.NoError(t, st.DB().SetIndexStager(nil))
 	keys := rec.take()
-	var out []ops.Resource
+	var out []bookres.Resource
 	for _, k := range keys {
 		if r, ok := bookKeyedResourceOf(k); ok && !slices.Contains(out, r) {
 			out = append(out, r)
@@ -335,7 +335,7 @@ func measureKeys(t *testing.T, path bookKeyedWritePath) ([]ops.Resource, []strin
 
 func TestBookKeyedWritesGuard_EveryWriterDeclaresWhatItWrites(t *testing.T) {
 	kinds := registeredBooksKinds(t)
-	declares := func(k tasks.Kind, r ops.Resource) bool {
+	declares := func(k tasks.Kind, r bookres.Resource) bool {
 		return slices.Contains(tasks.CommonOf(kinds[k]).Effects.WriteSet(), tasks.Res("books", string(r)))
 	}
 	matching := func(t *testing.T, w string) []tasks.Kind {
@@ -351,7 +351,7 @@ func TestBookKeyedWritesGuard_EveryWriterDeclaresWhatItWrites(t *testing.T) {
 		slices.Sort(out)
 		return out
 	}
-	usedGaps := map[string]map[ops.Resource]bool{}
+	usedGaps := map[string]map[bookres.Resource]bool{}
 	for _, path := range bookKeyedWritePaths() {
 		t.Run(path.name, func(t *testing.T) {
 			wrote, keys := measureKeys(t, path)
@@ -382,7 +382,7 @@ func TestBookKeyedWritesGuard_EveryWriterDeclaresWhatItWrites(t *testing.T) {
 						}
 						if why := bookKeyedWriteGaps[string(k)][r]; why != "" {
 							if usedGaps[string(k)] == nil {
-								usedGaps[string(k)] = map[ops.Resource]bool{}
+								usedGaps[string(k)] = map[bookres.Resource]bool{}
 							}
 							usedGaps[string(k)][r] = true
 							continue
@@ -408,14 +408,14 @@ func TestBookKeyedWritesGuard_EveryWriterDeclaresWhatItWrites(t *testing.T) {
 // The mapping from keys to resources is the writer's own (RawFamilies) plus
 // the two families it does not list; pin the ones the guard depends on.
 func TestBookKeyedWritesGuard_KeyFamilies(t *testing.T) {
-	for key, want := range map[string]ops.Resource{
-		"metadata_cache:01B":               ops.ResMetadataCache,
-		"metadata_fetch_cache:01B:audible": ops.ResMetadataCache,
-		"pcache:book:01B":                  ops.ResMetadataCache,
-		"pcache:q:audible:search:ab":       ops.ResProviderAnswers,
-		"pcache:asin:audible:B00":          ops.ResProviderAnswers,
-		"ident:dirty:01B":                  ops.ResIndexes,
-		"ident:state:01B":                  ops.ResIndexes,
+	for key, want := range map[string]bookres.Resource{
+		"metadata_cache:01B":               bookres.MetadataCache,
+		"metadata_fetch_cache:01B:audible": bookres.MetadataCache,
+		"pcache:book:01B":                  bookres.MetadataCache,
+		"pcache:q:audible:search:ab":       bookres.ProviderAnswers,
+		"pcache:asin:audible:B00":          bookres.ProviderAnswers,
+		"ident:dirty:01B":                  bookres.Indexes,
+		"ident:state:01B":                  bookres.Indexes,
 	} {
 		got, ok := bookKeyedResourceOf(key)
 		require.True(t, ok, key)
@@ -576,8 +576,8 @@ func TestBookKeyedWritesGuard_TracedWritersWriteNoBookKeyedRow(t *testing.T) {
 // bookWritersWithoutBookKeyedRows saying why. A new kind is held to this by
 // default; it needs no row in bookKeyedWritePaths to be caught.
 func TestBookKeyedWritesGuard_BookWritersDeclareTheBookRows(t *testing.T) {
-	books := tasks.Res("books", string(ops.ResBooks))
-	keyed := []entity.Ref{tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes))}
+	books := tasks.Res("books", string(bookres.Books))
+	keyed := []entity.Ref{tasks.Res("books", string(bookres.MetadataCache)), tasks.Res("books", string(bookres.Indexes))}
 	kinds := registeredBooksKinds(t)
 	for k, d := range kinds {
 		ws := tasks.CommonOf(d).Effects.WriteSet()

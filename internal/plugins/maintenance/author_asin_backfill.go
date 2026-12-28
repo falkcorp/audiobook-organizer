@@ -15,10 +15,10 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/authorcredit"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/writer"
 	"github.com/falkcorp/audiobook-organizer/internal/catalog"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -91,7 +91,7 @@ type gatedAuthorASINWriter struct {
 }
 
 func (w gatedAuthorASINWriter) AddAuthorASIN(id int, asin string) (bool, error) {
-	return gatedValue(w.gate, "AddAuthorASIN", tasks.ResID(writer.Module, string(ops.ResAuthors), strconv.Itoa(id)), func() (bool, error) {
+	return gatedValue(w.gate, "AddAuthorASIN", tasks.ResID(writer.Module, string(bookres.Authors), strconv.Itoa(id)), func() (bool, error) {
 		return w.store.AddAuthorASIN(id, asin)
 	})
 }
@@ -100,7 +100,7 @@ func authorASINBackfillNative(src OpsStore, invalidate func(), sched func(tasks.
 	c := t6g1Common(authorASINBackfillKind, sched)
 	c.Title = "Attach Audible author ids to authors"
 	c.Help = "Preview first to see ids from cached Audible credits for author names and aliases. Conflicted names are skipped. Review shared ids for possible merges. Live mode only adds ids and records each addition. There is no automatic undo. sample_cap limits each review list (default and maximum 2000)."
-	c.Effects = tasks.Writes(kindRef(ops.ResAuthors)).AlsoReads(kindRef(ops.ResAuthors), kindRef(ops.ResCatalog))
+	c.Effects = tasks.Writes(kindRef(bookres.Authors)).AlsoReads(kindRef(bookres.Authors), kindRef(bookres.Catalog))
 	c.Resume = tasks.ResumeContinue
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key(authorASINBackfillKind)

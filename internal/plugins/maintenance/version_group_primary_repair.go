@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance/resources"
@@ -433,7 +433,7 @@ func (p *Plugin) versionGroupPrimaryRepairNative(deps t6g7Deps, sched func(tasks
 	c.Help = vgPrimaryRepairHelp
 	// PreviewReads: the dry run is measured to write nothing
 	// (maintenance_previews_write_nothing_test.go).
-	c.Effects = tasks.Writes(t6g7Res(resources.Union(t6WriterResources["ModifyBook"], t6WriterResources["RecordMetadataChange"])...)...).PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes)).PreviewReads()
+	c.Effects = tasks.Writes(t6g7Res(resources.Union(t6WriterResources["ModifyBook"], t6WriterResources["RecordMetadataChange"])...)...).PerItem(t6g3Res(bookres.Books), t6g3Res(bookres.MetadataCache), t6g3Res(bookres.Indexes)).PreviewReads()
 	// FromZero after a restart: groups already correct are not candidates and each
 	// flag write is guarded by a changed-since-plan check.
 	c.Resume = tasks.ResumeFromZero

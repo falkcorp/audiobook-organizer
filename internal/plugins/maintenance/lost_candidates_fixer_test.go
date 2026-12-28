@@ -15,9 +15,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 const lcTestOpID = "op-lost-candidates-apply"
@@ -311,7 +311,7 @@ func TestLostCandidatesFixer_DeclaresTheSharedProviderAnswers(t *testing.T) {
 	p := &Plugin{deps: fakeDeps{}}
 	f, ok := p.Repairs().Get(lostCandidatesFixerID)
 	require.True(t, ok)
-	require.Equal(t, []ops.Resource{ops.ResProviderAnswers}, f.Writes(),
+	require.Equal(t, []bookres.Resource{bookres.ProviderAnswers}, f.Writes(),
 		"the refetch fills the shared provider answers; the fixer must say so (repairs.Fixer.Writes)")
 }
 

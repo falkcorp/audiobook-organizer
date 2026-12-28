@@ -15,11 +15,11 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // scanTitleRevertFixerID is the Repairs-lane id of the scan title revert.
@@ -458,7 +458,9 @@ func strFingerprint(r repairs.Row, extra string) string {
 
 // Writes implements repairs.Fixer: Journal (operations) beside Modify. The candidate fetch its AfterApply
 // queues is its own run, with its own declaration.
-func (f *scanTitleRevertFixer) Writes() []ops.Resource { return []ops.Resource{ops.ResOperations} }
+func (f *scanTitleRevertFixer) Writes() []bookres.Resource {
+	return []bookres.Resource{bookres.Operations}
+}
 
 // Apply writes the title, and only the title, while it is still the planned
 // current one and no lock or iTunes id has appeared.

@@ -40,12 +40,12 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/applygate"
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/books/runrecords"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 const bulkApplyPreviewOpID = "metadata.bulk-apply-preview"
@@ -483,7 +483,7 @@ func (s *Server) bulkApplyPreviewNative(deps t7Deps, sched func(tasks.Kind) *tas
 		Perms:          t7Perms(auth.PermLibraryView),
 		Ready:          []tasks.ReadySignal{t7SignalMemDB},
 	})
-	c.Effects = t7Writes(ops.ResOperations)
+	c.Effects = t7Writes(bookres.Operations)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {

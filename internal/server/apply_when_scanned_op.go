@@ -12,6 +12,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/applygate"
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/errhandling"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -20,7 +21,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/scanlock"
 	metadatahandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/tagger"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/tasks"
 	"golang.org/x/sync/errgroup"
 )
@@ -247,7 +247,7 @@ func (s *Server) whenScannedNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sc
 	// no book's lock covers, so that kind writes provider_answers for its run.
 	eff := t7ApplyPathWrites()
 	if opID == applyWhenScannedOpID {
-		eff = tasks.Writes(append(eff.WriteSet(), t7Res(ops.ResProviderAnswers)...)...)
+		eff = tasks.Writes(append(eff.WriteSet(), t7Res(bookres.ProviderAnswers)...)...)
 	}
 	c.Effects = eff.PerItem(t7ApplyPathPerItem()...)
 	if opID == applyWhenScannedOpID {

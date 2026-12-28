@@ -250,8 +250,7 @@ func attrGoValue(v slog.Value) any {
 // component the memdb kinds wait on and the journal's other-user rule. The
 // kinds themselves, the change sink and the lanes are separate, below.
 //
-// No lane is registered: HEAD declares pkg/ops.LaneMac but no definition lists
-// it in Uses and no native kind in Common.Lanes, so a lane would be a name
+// No lane is registered: no native kind lists one in Common.Lanes, so a lane would be a name
 // nothing leases (core refuses a kind that names an undeclared lane, never the
 // reverse).
 //

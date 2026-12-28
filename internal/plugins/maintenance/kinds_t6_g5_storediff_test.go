@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -27,12 +27,12 @@ import (
 // `operations` and `files` got past two rounds). These tests take their
 // evidence from the STORE instead: they snapshot every key before and after a
 // native run, name the registered key family each changed key belongs to
-// (database.KeyFamilies), and map the family to a pkg/ops resource through the
+// (database.KeyFamilies), and map the family to a bookres resource through the
 // small table below. A run may only write resources that the kind declares AND
 // that the methods the spy saw are stamped with, and a family nobody mapped
 // fails the test, so a new store write cannot go unseen.
 
-// t6g5KeyFamilyResource maps a key-family prefix to the pkg/ops resource that
+// t6g5KeyFamilyResource maps a key-family prefix to the bookres resource that
 // owns it, by the longest matching prefix. It follows the vocabulary in
 // t6g5WriterResources: the ident: rows (the identification driver's derived
 // state, the set RebuildIdentIndex rebuilds) are `indexes`, as everywhere in the
@@ -45,72 +45,72 @@ import (
 // families F5-06's backfill-sync-ids writes; the undo
 // journal (opchange, the merge sibling-move journal) is `operations`; a record
 // keyed on a book or a version group (path_history, group redirects) is `books`.
-var t6g5KeyFamilyResource = map[string]ops.Resource{
-	"book:":                 ops.ResBooks,
-	"book_sig:":             ops.ResBooks,
-	"book_atpath":           ops.ResBooks,
-	"book_hash:":            ops.ResBooks,
-	"book_organizedhash:":   ops.ResBooks,
-	"book_originalhash:":    ops.ResBooks,
-	"book_narrators:":       ops.ResBooks,
-	"book_ver:":             ops.ResBooks,
-	"book_tag:":             ops.ResBooks,
-	"tag_idx:":              ops.ResBooks,
-	"alt_titles:":           ops.ResBooks,
-	"ident:":                ops.ResIndexes,
-	"path_history:":         ops.ResBooks,
-	"tombstone:":            ops.ResBooks,
-	"chapters:":             ops.ResBooks,
-	"narrator":              ops.ResBooks,
-	"work:":                 ops.ResBooks,
-	"metadata_rejection:":   ops.ResBooks,
-	"merge:group-redirect:": ops.ResBooks,
-	"b:duration_map:":       ops.ResBooks,
-	"book_file":             ops.ResBookFiles,
-	"bf:":                   ops.ResBookFiles,
-	"bfs:":                  ops.ResBookFiles,
-	"file_prov":             ops.ResFileProvenance,
-	"author:":               ops.ResAuthors,
-	"author_":               ops.ResAuthors,
-	"book_authors:":         ops.ResAuthors,
-	"ubs:":                  ops.ResUserState,
-	"upos:":                 ops.ResUserState,
-	"playp:":                ops.ResUserState,
-	"playe:":                ops.ResUserState,
-	"pref:":                 ops.ResUserState,
+var t6g5KeyFamilyResource = map[string]bookres.Resource{
+	"book:":                 bookres.Books,
+	"book_sig:":             bookres.Books,
+	"book_atpath":           bookres.Books,
+	"book_hash:":            bookres.Books,
+	"book_organizedhash:":   bookres.Books,
+	"book_originalhash:":    bookres.Books,
+	"book_narrators:":       bookres.Books,
+	"book_ver:":             bookres.Books,
+	"book_tag:":             bookres.Books,
+	"tag_idx:":              bookres.Books,
+	"alt_titles:":           bookres.Books,
+	"ident:":                bookres.Indexes,
+	"path_history:":         bookres.Books,
+	"tombstone:":            bookres.Books,
+	"chapters:":             bookres.Books,
+	"narrator":              bookres.Books,
+	"work:":                 bookres.Books,
+	"metadata_rejection:":   bookres.Books,
+	"merge:group-redirect:": bookres.Books,
+	"b:duration_map:":       bookres.Books,
+	"book_file":             bookres.BookFiles,
+	"bf:":                   bookres.BookFiles,
+	"bfs:":                  bookres.BookFiles,
+	"file_prov":             bookres.FileProvenance,
+	"author:":               bookres.Authors,
+	"author_":               bookres.Authors,
+	"book_authors:":         bookres.Authors,
+	"ubs:":                  bookres.UserState,
+	"upos:":                 bookres.UserState,
+	"playp:":                bookres.UserState,
+	"playe:":                bookres.UserState,
+	"pref:":                 bookres.UserState,
 	// The clone kind's own undo record. It is a user_state write like any other
 	// preference and every check judges it (declared, stamped, per call, preview), but
 	// it is listed in t6g5SelfRecordKeys so it cannot, on its own, satisfy a
 	// run's must-write user_state: that has to come from the state the run moves.
-	"pref:_system:itunes_clone_record:": ops.ResUserState,
-	"upl:":                              ops.ResUserState,
-	"playlist":                          ops.ResUserState,
-	"bookmark:":                         ops.ResUserState,
-	"user_tag:":                         ops.ResUserState,
-	"merge_user_state_pending:":         ops.ResUserState,
-	"merge:survivor-reconcile:":         ops.ResUserState,
-	"sync_item:":                        ops.ResSyncIdentity,
-	"sync_file:":                        ops.ResSyncIdentity,
-	"sync_alias_use":                    ops.ResSyncIdentity,
-	"idx:":                              ops.ResUserState,
-	"opchange":                          ops.ResOperations,
-	"merge:sibling-journal:":            ops.ResOperations,
-	"merge:combine-journal:":            ops.ResOperations,
+	"pref:_system:itunes_clone_record:": bookres.UserState,
+	"upl:":                              bookres.UserState,
+	"playlist":                          bookres.UserState,
+	"bookmark:":                         bookres.UserState,
+	"user_tag:":                         bookres.UserState,
+	"merge_user_state_pending:":         bookres.UserState,
+	"merge:survivor-reconcile:":         bookres.UserState,
+	"sync_item:":                        bookres.SyncIdentity,
+	"sync_file:":                        bookres.SyncIdentity,
+	"sync_alias_use":                    bookres.SyncIdentity,
+	"idx:":                              bookres.UserState,
+	"opchange":                          bookres.Operations,
+	"merge:sibling-journal:":            bookres.Operations,
+	"merge:combine-journal:":            bookres.Operations,
 	// The undo journal's clock ceiling moves only when the journal writes (opchange rows), so it
 	// belongs to the journal. op_result: (a per-book result keyed on an op, not an undo row) is
 	// deliberately NOT mapped: no kind of this group writes it, so one that did fails closed.
-	"system:journal_clock":  ops.ResOperations,
-	"act:":                  ops.ResActivity,
-	"setting:":              ops.ResSettings,
-	"metadata_state:":       ops.ResFieldStates,
-	"emb:":                  ops.ResEmbeddings,
-	"dedup":                 ops.ResEmbeddings,
-	"metadata_cache:":       ops.ResMetadataCache,
-	"pcache:":               ops.ResMetadataCache,
-	"metadata_fetch_cache:": ops.ResMetadataCache,
-	"fpidx":                 ops.ResFingerprintIndex,
-	"fpwin":                 ops.ResFingerprintIndex,
-	"ext_id:":               ops.ResExternalIDs,
+	"system:journal_clock":  bookres.Operations,
+	"act:":                  bookres.Activity,
+	"setting:":              bookres.Settings,
+	"metadata_state:":       bookres.FieldStates,
+	"emb:":                  bookres.Embeddings,
+	"dedup":                 bookres.Embeddings,
+	"metadata_cache:":       bookres.MetadataCache,
+	"pcache:":               bookres.MetadataCache,
+	"metadata_fetch_cache:": bookres.MetadataCache,
+	"fpidx":                 bookres.FingerprintIndex,
+	"fpwin":                 bookres.FingerprintIndex,
+	"ext_id:":               bookres.ExternalIDs,
 }
 
 // t6g5ExcludedKeys are the key prefixes a run may change without any kind
@@ -163,7 +163,7 @@ func t6g5Snapshot(t *testing.T, s *database.PebbleStore) map[string]string {
 
 // t6g5StoreDiff is what one run changed in the store.
 type t6g5StoreDiff struct {
-	// resources is the sorted, unique set of pkg/ops resources the changed keys belong to.
+	// resources is the sorted, unique set of bookres resources the changed keys belong to.
 	resources []string
 	// sample holds one changed key per resource, for a failure message.
 	sample map[string]string
@@ -200,8 +200,8 @@ func t6g5FamilyOf(key string) string {
 // of t6g5KeyFamilyResource (matched against the key, so a single bare key such
 // as system:journal_clock can be mapped inside a family that is otherwise
 // unmapped), and whether any entry covers it.
-func t6g5ResourceOf(key string) (ops.Resource, bool) {
-	best, res := "", ops.Resource("")
+func t6g5ResourceOf(key string) (bookres.Resource, bool) {
+	best, res := "", bookres.Resource("")
 	for p, r := range t6g5KeyFamilyResource {
 		if strings.HasPrefix(key, p) && len(p) > len(best) {
 			best, res = p, r
@@ -361,24 +361,24 @@ func TestT6G5StoreDiff_NamesTheResourceOfAChangedKey(t *testing.T) {
 	after := map[string]string{"book:01A": "y", "ubs:u:01A": "p", "opchange:01B": "c", "counter:book": "9"}
 	d := t6g5DiffStore(before, after)
 	assert.Empty(t, d.problems)
-	assert.Equal(t, []string{string(ops.ResBooks), string(ops.ResOperations)}, d.resources,
+	assert.Equal(t, []string{string(bookres.Books), string(bookres.Operations)}, d.resources,
 		"an edit and a new key map to their resources; a framework counter and an unchanged key are ignored")
 	assert.Equal(t, 2, d.changed)
 
 	gone := t6g5DiffStore(map[string]string{"book_file:id:F1": "r"}, map[string]string{})
-	assert.Equal(t, []string{string(ops.ResBookFiles)}, gone.resources, "a deleted key counts")
+	assert.Equal(t, []string{string(bookres.BookFiles)}, gone.resources, "a deleted key counts")
 
 	odd := t6g5DiffStore(nil, map[string]string{"zzz-no-such-family": "1", "cat:x": "1"})
 	assert.Len(t, odd.problems, 2, "an unregistered key and an unmapped family both fail closed")
 }
 
 // TestT6G5StoreDiff_EveryFamilyMappingIsAnOpsConstantValue: the values of the
-// family table are real pkg/ops constants, and its keys are registered families
+// family table are real bookres constants, and its keys are registered families
 // or prefixes of registered families, so a typo cannot mute a mapping.
 func TestT6G5StoreDiff_EveryFamilyMappingIsAnOpsConstantValue(t *testing.T) {
-	values := opsResourceValues(t)
+	values := bookResourceValues()
 	for prefix, res := range t6g5KeyFamilyResource {
-		assert.True(t, values[string(res)], "%q maps to %q, which is no pkg/ops constant", prefix, res)
+		assert.True(t, values[string(res)], "%q maps to %q, which is no bookres constant", prefix, res)
 		found := false
 		for _, f := range database.KeyFamilies() {
 			if strings.HasPrefix(f.Prefix, prefix) || strings.HasPrefix(prefix, f.Prefix) {
@@ -406,16 +406,16 @@ func TestT6G5StoreDiff_EveryFamilyMappingIsAnOpsConstantValue(t *testing.T) {
 // sibling-move journal and its clock) are operations, activity and settings
 // are their own resources, and a key nobody mapped is a problem, never a pass.
 func TestT6G5StoreDiff_RulingsAreMapped(t *testing.T) {
-	cases := map[string]ops.Resource{
-		"path_history:01BATMAN00000000000000PH01:1": ops.ResBooks,
-		"opchange:01BATMAN00000000000000OP01:1":     ops.ResOperations,
-		"merge:sibling-journal:01BATMAN0000000001":  ops.ResOperations,
-		"system:journal_clock":                      ops.ResOperations,
-		"act:info:01BATMAN00000000000000AC01":       ops.ResActivity,
-		"setting:repairs_last_plan_op:fixer":        ops.ResSettings,
-		"sync_item:01BATMAN00000000000000SI01":      ops.ResSyncIdentity,
-		"sync_file:lookup:01BATMAN0000000001:F1":    ops.ResSyncIdentity,
-		"sync_alias_use:u1:01BATMAN00000000000SA1":  ops.ResSyncIdentity,
+	cases := map[string]bookres.Resource{
+		"path_history:01BATMAN00000000000000PH01:1": bookres.Books,
+		"opchange:01BATMAN00000000000000OP01:1":     bookres.Operations,
+		"merge:sibling-journal:01BATMAN0000000001":  bookres.Operations,
+		"system:journal_clock":                      bookres.Operations,
+		"act:info:01BATMAN00000000000000AC01":       bookres.Activity,
+		"setting:repairs_last_plan_op:fixer":        bookres.Settings,
+		"sync_item:01BATMAN00000000000000SI01":      bookres.SyncIdentity,
+		"sync_file:lookup:01BATMAN0000000001:F1":    bookres.SyncIdentity,
+		"sync_alias_use:u1:01BATMAN00000000000SA1":  bookres.SyncIdentity,
 	}
 	for key, want := range cases {
 		d := t6g5DiffStore(nil, map[string]string{key: "v"})
@@ -426,12 +426,12 @@ func TestT6G5StoreDiff_RulingsAreMapped(t *testing.T) {
 	assert.Len(t, d.problems, 2, "op_result: is off-vocabulary for this group and an unmapped system: key fails closed")
 	rec := t6g5DiffStore(nil, map[string]string{"pref:_system:itunes_clone_record:vg-t": "v"})
 	assert.Empty(t, rec.problems)
-	assert.Equal(t, []string{string(ops.ResUserState)}, rec.resources, "the clone's own record is a user_state write everywhere")
-	assert.False(t, rec.writes(string(ops.ResUserState)), "but it alone is no evidence of user state a run was expected to move")
+	assert.Equal(t, []string{string(bookres.UserState)}, rec.resources, "the clone's own record is a user_state write everywhere")
+	assert.False(t, rec.writes(string(bookres.UserState)), "but it alone is no evidence of user state a run was expected to move")
 	both := t6g5DiffStore(nil, map[string]string{"pref:_system:itunes_clone_record:vg-t": "v", "ubs:alfred:01BATMAN00000000000000UB01": "s"})
-	assert.True(t, both.writes(string(ops.ResUserState)), "a real user-state key next to the record is")
+	assert.True(t, both.writes(string(bookres.UserState)), "a real user-state key next to the record is")
 	skipped := t6g5DiffStore(nil, map[string]string{"act:op:RUN1:x": "v", "act:op:RUN2:x": "v"}, "act:op:RUN1")
-	assert.Equal(t, []string{string(ops.ResActivity)}, skipped.resources, "only the run's own act:op: index is skipped; another run's rows are activity writes")
+	assert.Equal(t, []string{string(bookres.Activity)}, skipped.resources, "only the run's own act:op: index is skipped; another run's rows are activity writes")
 	assert.Equal(t, 1, skipped.changed)
 }
 

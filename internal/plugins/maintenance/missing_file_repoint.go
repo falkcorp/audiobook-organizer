@@ -38,8 +38,8 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/library"
 	"github.com/falkcorp/mediacore/tasks"
 )
@@ -166,9 +166,9 @@ func (p *Plugin) missingFileRepointKind(deps t6g5Deps, sched func(tasks.Kind) *t
 	// The book_file row writers: the shared fileRow of kinds_resources.go (the row
 	// and everything the aggregate recompute it triggers writes: books,
 	// metadata_cache, indexes).
-	eff := tasks.Writes(tasks.Res("books", string(ops.ResBookFiles)), tasks.Res("books", string(ops.ResBooks)),
-		tasks.Res("books", string(ops.ResMetadataCache)),
-		tasks.Res("books", string(ops.ResIndexes))).PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes))
+	eff := tasks.Writes(tasks.Res("books", string(bookres.BookFiles)), tasks.Res("books", string(bookres.Books)),
+		tasks.Res("books", string(bookres.MetadataCache)),
+		tasks.Res("books", string(bookres.Indexes))).PerItem(t6g3Res(bookres.Books), t6g3Res(bookres.MetadataCache), t6g3Res(bookres.Indexes))
 	return tasks.Task(missingFileRepointKind, tasks.TaskSpec[json.RawMessage, repointPlan]{
 		Common: t6g5Common(missingFileRepointKind, sched, tasks.Common{
 			Title: "Repoint missing book files to their real path",

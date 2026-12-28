@@ -13,10 +13,10 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/openlibrary"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 const (
@@ -164,7 +164,7 @@ func (s *Server) olDownloadNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sch
 		Perms:          t7Perms(auth.PermSettingsManage),
 		Ready:          []tasks.ReadySignal{t7SignalMemDB},
 	})
-	c.Effects = t7Writes(ops.ResFiles)
+	c.Effects = t7Writes(bookres.Files)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {
@@ -201,7 +201,7 @@ func (s *Server) olImportNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sched
 		Perms:          t7Perms(auth.PermSettingsManage),
 		Ready:          []tasks.ReadySignal{t7SignalMemDB},
 	})
-	c.Effects = t7Writes(ops.ResFiles)
+	c.Effects = t7Writes(bookres.Files)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {

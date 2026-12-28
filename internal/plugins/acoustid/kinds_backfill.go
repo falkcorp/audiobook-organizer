@@ -9,7 +9,7 @@ import (
 
 	"github.com/falkcorp/mediacore/tasks"
 
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 )
 
 // backfillNative is the native acoustid.backfill kind. HEAD has no preview and
@@ -31,8 +31,8 @@ func (p *Plugin) backfillNative(d KindDeps, sched func(tasks.Kind) *tasks.Schedu
 	// this declares them.
 	// PerItem(books): each file's save holds its book (booklock) for the
 	// re-read and the write; the slow decode or lookup runs unlocked.
-	c.Effects = tasks.Writes(res(ops.ResBooks, ops.ResBookFiles, ops.ResIndexes, ops.ResMetadataCache)...).
-		PerItem(res(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...)
+	c.Effects = tasks.Writes(res(bookres.Books, bookres.BookFiles, bookres.Indexes, bookres.MetadataCache)...).
+		PerItem(res(bookres.Books, bookres.MetadataCache, bookres.Indexes)...)
 	// HEAD ResumeRestart: the body reads its checkpoint on restart (the last
 	// checkpoint is re-dispatched as its params and decoded into BackfillParams),
 	// so the native kind continues from it (Restore decodes HEAD's bytes).

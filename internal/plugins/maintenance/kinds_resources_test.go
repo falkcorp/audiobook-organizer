@@ -8,7 +8,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance/resources"
 
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 )
 
 // t6RowsOf is the sorted union of the shared table's rows for the named writer
@@ -16,8 +16,8 @@ import (
 // A test spells the methods a kind can call, never the resources they write, so
 // the table is the one place a method's resources are stated. A method with no row
 // panics: it is a typo or a method the table was never given.
-func t6RowsOf(methods ...string) []ops.Resource {
-	rows := make([][]ops.Resource, 0, len(methods))
+func t6RowsOf(methods ...string) []bookres.Resource {
+	rows := make([][]bookres.Resource, 0, len(methods))
 	for _, m := range methods {
 		row, ok := t6WriterResources[m]
 		if !ok {

@@ -6,7 +6,7 @@ package metafetch
 import (
 	"testing"
 
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -14,7 +14,7 @@ import (
 // queue: each backfill's dispatch write set is only the backfills' own claim,
 // while Effects.Writes keeps every table the run writes for the write fence.
 func TestBackfillKinds_DispatchOnlyOnTheirOwnClaim(t *testing.T) {
-	claim := tasks.Res("books", string(ops.ResMetafetchBackfill))
+	claim := tasks.Res("books", string(bookres.MetafetchBackfill))
 	deps := booksDeps(t, nil)
 	for _, k := range []tasks.Kind{asinBackfillKind, descBackfillKind, genreBackfillKind, explicitBackfillKind, audibleFillKind} {
 		c := tasks.CommonOf(kindByName(t, deps, k))
@@ -30,11 +30,11 @@ func TestBackfillKinds_DispatchOnlyOnTheirOwnClaim(t *testing.T) {
 		if !tasks.Covers(declared, claim) {
 			t.Errorf("%s: Effects.Writes %v does not cover its subject", k, declared)
 		}
-		if !tasks.Covers(declared, tasks.Res("books", string(ops.ResBooks))) {
+		if !tasks.Covers(declared, tasks.Res("books", string(bookres.Books))) {
 			t.Errorf("%s: Effects.Writes lost books: the write fence would refuse its own writes", k)
 		}
 		// A book writer beside it (an apply, a merge) does not overlap.
-		for _, r := range []ops.Resource{ops.ResBooks, ops.ResAuthors, ops.ResMetadataCache, ops.ResIndexes} {
+		for _, r := range []bookres.Resource{bookres.Books, bookres.Authors, bookres.MetadataCache, bookres.Indexes} {
 			if tasks.Covers(got, tasks.Res("books", string(r))) {
 				t.Errorf("%s: dispatch set covers %s", k, r)
 			}

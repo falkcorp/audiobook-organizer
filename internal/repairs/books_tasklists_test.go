@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 )
 
 // booksStores is a WriterStores over the package's in-memory store: the
@@ -102,10 +102,10 @@ func TestBooksWriter_JournalsUnderTheRunID(t *testing.T) {
 // declaringFixer is a trimFixer that lists res in Writes.
 type declaringFixer struct {
 	*trimFixer
-	res []ops.Resource
+	res []bookres.Resource
 }
 
-func (f declaringFixer) Writes() []ops.Resource { return f.res }
+func (f declaringFixer) Writes() []bookres.Resource { return f.res }
 
 // The run's Writer gets the credit, field-state, tag and user-state surfaces
 // only when the fixer's Writes covers the methods that use them, and is
@@ -126,15 +126,15 @@ func TestBooksWriter_WiresOnlyTheDeclaredSurfaces(t *testing.T) {
 	require.NotNil(t, bare.declared.Load(), "the Writer is declared with the fixer's Writes")
 	require.ErrorIs(t, bare.Journal("b1", "metadata_update", "title", "a", "b"), ErrUndeclaredWrite)
 
-	all, err := mk(context.Background(), "run-2", declaringFixer{trim, []ops.Resource{
-		ops.ResOperations, ops.ResAuthors, ops.ResFieldStates, ops.ResUserState}})
+	all, err := mk(context.Background(), "run-2", declaringFixer{trim, []bookres.Resource{
+		bookres.Operations, bookres.Authors, bookres.FieldStates, bookres.UserState}})
 	require.NoError(t, err)
 	require.NotNil(t, all.credits)
 	require.NotNil(t, all.fieldStates)
 	require.NotNil(t, all.tags)
 	require.NotNil(t, all.userState)
 
-	credits, err := mk(context.Background(), "run-3", declaringFixer{trim, []ops.Resource{ops.ResOperations, ops.ResAuthors}})
+	credits, err := mk(context.Background(), "run-3", declaringFixer{trim, []bookres.Resource{bookres.Operations, bookres.Authors}})
 	require.NoError(t, err)
 	require.NotNil(t, credits.credits)
 	require.NotNil(t, credits.tags, "AddBookTag writes only the book's tags and the journal")

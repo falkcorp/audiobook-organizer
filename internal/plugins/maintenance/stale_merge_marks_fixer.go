@@ -22,11 +22,11 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/audioguard"
 	"github.com/falkcorp/audiobook-organizer/internal/audioutil"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // staleMergeMarksFixerID is the Repairs-lane id of the stale merge mark fixer.
@@ -252,7 +252,9 @@ func (f *staleMergeMarksFixer) listing(ctx context.Context, store OpsStore, core
 }
 
 // Writes implements repairs.Fixer: Journal (operations) beside Modify.
-func (f *staleMergeMarksFixer) Writes() []ops.Resource { return []ops.Resource{ops.ResOperations} }
+func (f *staleMergeMarksFixer) Writes() []bookres.Resource {
+	return []bookres.Resource{bookres.Operations}
+}
 
 // Apply clears the mark, a compare-and-set inside the write lock: a book whose
 // mark changed (it was merged again), or that is no longer listed, is refused

@@ -12,10 +12,10 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -279,9 +279,9 @@ func (p *Plugin) libraryStateRepairKind(deps t6g5Deps, sched func(tasks.Kind) *t
 	// the shared bookW row of kinds_resources.go). The merge redirect it may remove
 	// touches the survivor's sync item and the pending user-state repairs too, so
 	// those two are not per item.
-	eff := tasks.Writes(tasks.Res("books", string(ops.ResBooks)),
-		tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes)),
-		tasks.Res("books", string(ops.ResSyncIdentity)), tasks.Res("books", string(ops.ResUserState))).PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes))
+	eff := tasks.Writes(tasks.Res("books", string(bookres.Books)),
+		tasks.Res("books", string(bookres.MetadataCache)), tasks.Res("books", string(bookres.Indexes)),
+		tasks.Res("books", string(bookres.SyncIdentity)), tasks.Res("books", string(bookres.UserState))).PerItem(t6g3Res(bookres.Books), t6g3Res(bookres.MetadataCache), t6g3Res(bookres.Indexes))
 	return tasks.Task(libraryStateRepairKind, tasks.TaskSpec[json.RawMessage, libraryStateRepairResult]{
 		Common: t6g5Common(libraryStateRepairKind, sched, tasks.Common{
 			Title: "Repair stale library_state on already-organized books",

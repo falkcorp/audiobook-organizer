@@ -19,12 +19,12 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/narratormerge"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // The Narrators view of Review → Authors (owner, 2026-12-21: "Where's my page
@@ -89,7 +89,7 @@ func (s *Server) narratorMergeNative() tasks.Definition {
 		Title: "Merge duplicate narrators",
 		Help: "Credits the kept narrator on every book that credits one of the merged narrators, " +
 			"then deletes the merged narrators. Undo from Activity puts every book and narrator back.",
-		Effects: t7HeldBookWrites(ops.ResAuthors, ops.ResOperations),
+		Effects: t7HeldBookWrites(bookres.Authors, bookres.Operations),
 		Perms: tasks.Permissions{
 			Start:          t7StartRequirement([]auth.Permission{auth.PermLibraryEditMetadata}),
 			Manage:         taskmanage.Requirement(),

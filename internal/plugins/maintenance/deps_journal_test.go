@@ -9,7 +9,7 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/stretchr/testify/require"
 
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 )
 
 // The journal the open returns writes for the rest of the run, so every append
@@ -34,7 +34,7 @@ func TestBooksT6G4Writer_JournalWritesAfterTheOpenAreStamped(t *testing.T) {
 	require.Len(t, stamps, 3, "Invalidate is a stamp")
 	for _, st := range stamps {
 		require.Len(t, st.Resources, 1)
-		require.Equal(t, string(ops.ResAIJournal), st.Resources[0].Kind)
+		require.Equal(t, string(bookres.AIJournal), st.Resources[0].Kind)
 	}
 
 	rec.refuse = tasks.ErrOutsideEffects

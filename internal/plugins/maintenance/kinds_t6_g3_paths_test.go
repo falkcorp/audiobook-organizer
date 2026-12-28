@@ -17,11 +17,11 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/covertext"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 	"github.com/falkcorp/audiobook-organizer/internal/versions"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/entity"
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/stretchr/testify/assert"
@@ -515,7 +515,7 @@ func TestT6G3_CreditsBackfillEffects(t *testing.T) {
 	assert.Equal(t, []string{"authors", "books", "series"}, reads)
 	// The book and the rows keyed by it (its metadata_cache stamp and ident:
 	// rows, staged in the same batch) are written per item only.
-	assert.Equal(t, []entity.Ref{t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes)}, e.PerItemSet(), "books are written per item only")
+	assert.Equal(t, []entity.Ref{t6g3Res(bookres.Books), t6g3Res(bookres.MetadataCache), t6g3Res(bookres.Indexes)}, e.PerItemSet(), "books are written per item only")
 }
 
 // --- the cover ops' pools ---

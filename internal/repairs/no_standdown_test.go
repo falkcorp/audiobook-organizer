@@ -8,7 +8,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/mediacore/backup"
 	"github.com/stretchr/testify/require"
 )
@@ -121,4 +121,4 @@ func TestRunApplyRestorePoint(t *testing.T) {
 }
 
 // Writes implements Fixer: it writes nothing.
-func (f *readOnlyFixer) Writes() []ops.Resource { return nil }
+func (f *readOnlyFixer) Writes() []bookres.Resource { return nil }

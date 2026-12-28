@@ -13,9 +13,9 @@ import (
 	"github.com/falkcorp/mediacore/tasks/taskstest"
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/books/writer"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit/enqtest"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 func t7BooksInputs() T7TaskInputs {
@@ -62,10 +62,10 @@ func TestT7KindRows_AreEachKindsOwnWrites(t *testing.T) {
 	rows := t7KindRows(defs)
 	gated := slices.DeleteFunc(t7WriterMethods(), func(m string) bool { return slices.Contains(t7Passthrough, m) })
 	for _, d := range defs {
-		var want []ops.Resource
+		var want []bookres.Resource
 		for _, r := range tasks.CommonOf(d).Effects.WriteSet() {
 			if r.Module == writer.Module {
-				want = append(want, ops.Resource(r.Kind))
+				want = append(want, bookres.Resource(r.Kind))
 			}
 		}
 		got, ok := rows[d.Kind()]
@@ -113,7 +113,7 @@ func TestBooksT7Writer_StampsTheRunsKind(t *testing.T) {
 	require.NoError(t, w.DeleteRawBatch([]string{"k"}))
 	require.Len(t, rec.writes, 1)
 	require.Equal(t, "books.DeleteRawBatch", rec.writes[0].Name)
-	require.Equal(t, t7Res(ops.ResBooks), rec.writes[0].Resources)
+	require.Equal(t, t7Res(bookres.Books), rec.writes[0].Resources)
 
 	// A passthrough is not a gate call.
 	w.FlushActivityOp("op")

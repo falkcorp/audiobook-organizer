@@ -10,9 +10,9 @@ import (
 
 	"github.com/falkcorp/mediacore/tasks"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/walkresume"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // t6g2Source is the store the group-2 builder reads and writes through: the
@@ -221,7 +221,7 @@ type booksT6G2Writer struct {
 }
 
 func (w *booksT6G2Writer) BackfillExternalIDs(ctx context.Context, ifNeeded bool, progress func(int, int, string), run walkresume.Run) (skipped bool, err error) {
-	err = w.gate.do(ctx, "BackfillExternalIDs", kindRef(ops.ResExternalIDs), func(ctx context.Context) error {
+	err = w.gate.do(ctx, "BackfillExternalIDs", kindRef(bookres.ExternalIDs), func(ctx context.Context) error {
 		var e error
 		skipped, e = w.host.BackfillExternalIDs(ctx, ifNeeded, progress, run)
 		return e
@@ -230,7 +230,7 @@ func (w *booksT6G2Writer) BackfillExternalIDs(ctx context.Context, ifNeeded bool
 }
 
 func (w *booksT6G2Writer) StripMovementAtoms(ctx context.Context, run walkresume.Run) (alreadyDone bool, err error) {
-	err = w.gate.do(ctx, "StripMovementAtoms", kindRef(ops.ResFiles), func(ctx context.Context) error {
+	err = w.gate.do(ctx, "StripMovementAtoms", kindRef(bookres.Files), func(ctx context.Context) error {
 		var e error
 		alreadyDone, e = w.host.StripMovementAtoms(ctx, run)
 		return e
@@ -239,7 +239,7 @@ func (w *booksT6G2Writer) StripMovementAtoms(ctx context.Context, run walkresume
 }
 
 func (w *booksT6G2Writer) RemuxMalformedM4BFiles(ctx context.Context, progress func(int, int, string), run walkresume.Run) (alreadyDone bool, err error) {
-	err = w.gate.do(ctx, "RemuxMalformedM4BFiles", kindRef(ops.ResFiles), func(ctx context.Context) error {
+	err = w.gate.do(ctx, "RemuxMalformedM4BFiles", kindRef(bookres.Files), func(ctx context.Context) error {
 		var e error
 		alreadyDone, e = w.host.RemuxMalformedM4BFiles(ctx, progress, run)
 		return e
@@ -248,7 +248,7 @@ func (w *booksT6G2Writer) RemuxMalformedM4BFiles(ctx context.Context, progress f
 }
 
 func (w *booksT6G2Writer) TranscodeMalformedM4BFiles(ctx context.Context, progress func(int, int, string), run walkresume.Run) (alreadyDone bool, err error) {
-	err = w.gate.do(ctx, "TranscodeMalformedM4BFiles", kindRef(ops.ResFiles), func(ctx context.Context) error {
+	err = w.gate.do(ctx, "TranscodeMalformedM4BFiles", kindRef(bookres.Files), func(ctx context.Context) error {
 		var e error
 		alreadyDone, e = w.host.TranscodeMalformedM4BFiles(ctx, progress, run)
 		return e
@@ -257,7 +257,7 @@ func (w *booksT6G2Writer) TranscodeMalformedM4BFiles(ctx context.Context, progre
 }
 
 func (w *booksT6G2Writer) QuarantineKnownBadFiles(ctx context.Context) (quarantined int, alreadyDone bool, err error) {
-	err = w.gate.do(ctx, "QuarantineKnownBadFiles", kindRef(ops.ResBooks), func(ctx context.Context) error {
+	err = w.gate.do(ctx, "QuarantineKnownBadFiles", kindRef(bookres.Books), func(ctx context.Context) error {
 		var e error
 		quarantined, alreadyDone, e = w.host.QuarantineKnownBadFiles(ctx)
 		return e
@@ -266,7 +266,7 @@ func (w *booksT6G2Writer) QuarantineKnownBadFiles(ctx context.Context) (quaranti
 }
 
 func (w *booksT6G2Writer) RepairBookHashIndex(ctx context.Context, progress database.BookHashIndexProgress) (run t6g2HashIndexRun, err error) {
-	err = w.gate.do(ctx, "RepairBookHashIndex", kindRef(ops.ResIndexes), func(ctx context.Context) error {
+	err = w.gate.do(ctx, "RepairBookHashIndex", kindRef(bookres.Indexes), func(ctx context.Context) error {
 		c, ok := database.AsCapability[bookHashIndexChecker](w.src)
 		if !ok {
 			return t6g2Unsupported(&booksT6G2Store{src: w.src}, t6g2CapHashIndex)
@@ -279,7 +279,7 @@ func (w *booksT6G2Writer) RepairBookHashIndex(ctx context.Context, progress data
 }
 
 func (w *booksT6G2Writer) RebuildBookAtPathIndex(ctx context.Context, progress database.BookAtPathProgress) (res database.BookAtPathBackfillResult, err error) {
-	err = w.gate.do(ctx, "RebuildBookAtPathIndex", kindRef(ops.ResIndexes), func(ctx context.Context) error {
+	err = w.gate.do(ctx, "RebuildBookAtPathIndex", kindRef(bookres.Indexes), func(ctx context.Context) error {
 		r, ok := database.AsCapability[bookAtPathRebuilder](w.src)
 		if !ok {
 			return t6g2Unsupported(&booksT6G2Store{src: w.src}, t6g2CapAtPathRebuild)
@@ -292,7 +292,7 @@ func (w *booksT6G2Writer) RebuildBookAtPathIndex(ctx context.Context, progress d
 }
 
 func (w *booksT6G2Writer) BackfillBookAtPathIndex(ctx context.Context, progress database.BookAtPathProgress) (res database.BookAtPathBackfillResult, err error) {
-	err = w.gate.do(ctx, "BackfillBookAtPathIndex", kindRef(ops.ResIndexes), func(ctx context.Context) error {
+	err = w.gate.do(ctx, "BackfillBookAtPathIndex", kindRef(bookres.Indexes), func(ctx context.Context) error {
 		b, ok := database.AsCapability[bookAtPathBackfiller](w.src)
 		if !ok {
 			return t6g2Unsupported(&booksT6G2Store{src: w.src}, t6g2CapAtPathBackfill)
@@ -305,7 +305,7 @@ func (w *booksT6G2Writer) BackfillBookAtPathIndex(ctx context.Context, progress 
 }
 
 func (w *booksT6G2Writer) DeleteOrphanBookFileAcoustIDEntries(ctx context.Context, entries []database.BookFileAcoustIDEntry) (n int, err error) {
-	err = w.gate.do(ctx, "DeleteOrphanBookFileAcoustIDEntries", kindRef(ops.ResIndexes), func(ctx context.Context) error {
+	err = w.gate.do(ctx, "DeleteOrphanBookFileAcoustIDEntries", kindRef(bookres.Indexes), func(ctx context.Context) error {
 		r, ok := database.AsCapability[bookFileAcoustIDIndexRepairer](w.src)
 		if !ok {
 			return t6g2Unsupported(&booksT6G2Store{src: w.src}, t6g2CapAcoustIDRepair)
@@ -321,7 +321,7 @@ func (w *booksT6G2Writer) DeleteOrphanBookFileAcoustIDEntries(ctx context.Contex
 // deleting nothing) while any book's AuthorID is not in its credits. Its row is
 // the shared table's: authors.
 func (w *booksT6G2Writer) RetireAuthorBooksLegacy(ctx context.Context, progress database.AuthorBooksLegacyRetireProgress) (res database.AuthorBooksLegacyRetireReport, err error) {
-	err = w.gate.do(ctx, "RetireAuthorBooksLegacy", kindRef(ops.ResAuthors), func(ctx context.Context) error {
+	err = w.gate.do(ctx, "RetireAuthorBooksLegacy", kindRef(bookres.Authors), func(ctx context.Context) error {
 		r, ok := database.AsCapability[authorBooksLegacyRetirer](w.src)
 		if !ok {
 			return t6g2Unsupported(&booksT6G2Store{src: w.src}, t6g2CapAuthorBooksLegacyRetire)
@@ -356,7 +356,7 @@ func (w *booksT6G2Writer) SaveChaptersForBook(bookID string, chapters []database
 }
 
 func (w *booksT6G2Writer) BatchCreateBookFiles(files []*database.BookFile) error {
-	return w.gate.do(runless(), "BatchCreateBookFiles", kindRef(ops.ResBookFiles), func(context.Context) error {
+	return w.gate.do(runless(), "BatchCreateBookFiles", kindRef(bookres.BookFiles), func(context.Context) error {
 		return w.src.BatchCreateBookFiles(files)
 	})
 }

@@ -30,7 +30,7 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/tasks/taskstest"
 
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 )
 
 // t6g6Recorder is the writer a test hands the kinds: it records the calls that
@@ -76,10 +76,10 @@ func t6g6WriterView() map[string][]string {
 	return out
 }
 
-// t6g6Eff is the sorted "books/<resource>" refs of the given pkg/ops constants.
+// t6g6Eff is the sorted "books/<resource>" refs of the given bookres constants.
 // Expected write sets are spelled with the constants, so a coined resource name
 // does not compile.
-func t6g6Eff(rs ...ops.Resource) []string {
+func t6g6Eff(rs ...bookres.Resource) []string {
 	out := make([]string, 0, len(rs))
 	for _, r := range rs {
 		out = append(out, "books/"+string(r))
@@ -533,7 +533,7 @@ func TestT6G6Kinds_Conformance(t *testing.T) {
 // the resources it writes without a writer call (bytes on disk and the like).
 type t6g6KindWrite struct {
 	writers []reflect.Type
-	outside []ops.Resource
+	outside []bookres.Resource
 }
 
 // t6g6KindWriters is each kind's writes, keyed by kind. A kind absent from it is
@@ -556,7 +556,7 @@ func t6g6KindWritersBuild() map[tasks.Kind]t6g6KindWrite {
 	add(p.recompactActivityDigestsDef(), t6g6KindWrite{writers: []reflect.Type{reflect.TypeFor[recompactActivityDigestsWriter]()}})
 	add(p.recoverMissingFilesDef(), t6g6KindWrite{
 		writers: []reflect.Type{reflect.TypeFor[recoverMissingFilesWriter]()},
-		outside: []ops.Resource{ops.ResFiles}})
+		outside: []bookres.Resource{bookres.Files}})
 	add(p.regroupShatteredAIDef(), t6g6KindWrite{writers: []reflect.Type{
 		reflect.TypeFor[regroupShatteredAIWriter](), reflect.TypeFor[database.ReviewItemPendingDeleter]()}})
 	add(p.relinkUnlinkedBooksDef(), t6g6KindWrite{writers: []reflect.Type{reflect.TypeFor[relinkUnlinkedBooksWriter]()}})

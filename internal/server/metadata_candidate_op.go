@@ -19,6 +19,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/books/runrecords"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
@@ -26,7 +27,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/tasks"
 	"golang.org/x/time/rate"
 )
@@ -639,8 +639,8 @@ func (s *Server) fetchNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule
 	// a book-writing job in the queue. provider_answers: the shared pcache:q:
 	// and pcache:asin: rows the provider asks fill, which two books asking the
 	// same question share, so no book's lock covers them; held for the run.
-	c.Effects = t7Writes(ops.ResOperations, ops.ResMetadataCache, ops.ResIndexes, ops.ResProviderAnswers).
-		PerItem(t7Res(ops.ResMetadataCache, ops.ResIndexes)...)
+	c.Effects = t7Writes(bookres.Operations, bookres.MetadataCache, bookres.Indexes, bookres.ProviderAnswers).
+		PerItem(t7Res(bookres.MetadataCache, bookres.Indexes)...)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {

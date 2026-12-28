@@ -6,55 +6,26 @@ package books
 import (
 	"context"
 	"encoding/json"
-	"go/ast"
-	"go/parser"
-	"go/token"
 	"slices"
-	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance/jobs"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/module"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
-// opsResourceVocabulary is every pkg/ops Resource constant's value, read from
-// the source of pkg/ops/effects.go (the package keeps no list of its own), so
-// a constant added there is seen here without anyone remembering to add it.
-func opsResourceVocabulary(t *testing.T) []string {
-	t.Helper()
-	fset := token.NewFileSet()
-	f, err := parser.ParseFile(fset, "../../pkg/ops/effects.go", nil, 0)
-	require.NoError(t, err)
+// resourceVocabulary is every books resource name, sorted.
+func resourceVocabulary() []string {
 	var out []string
-	for _, decl := range f.Decls {
-		gd, ok := decl.(*ast.GenDecl)
-		if !ok || gd.Tok != token.CONST {
-			continue
-		}
-		for _, sp := range gd.Specs {
-			vs := sp.(*ast.ValueSpec)
-			if id, ok := vs.Type.(*ast.Ident); !ok || id.Name != "Resource" {
-				continue
-			}
-			for _, v := range vs.Values {
-				lit, ok := v.(*ast.BasicLit)
-				if !ok || lit.Kind != token.STRING {
-					continue
-				}
-				name, err := strconv.Unquote(lit.Value)
-				require.NoError(t, err)
-				out = append(out, name)
-			}
-		}
+	for _, r := range bookres.All() {
+		out = append(out, string(r))
 	}
 	slices.Sort(out)
-	require.Contains(t, out, string(ops.ResBooks), "the scan found no Resource constants: the path or the parse is broken")
 	return out
 }
 
@@ -77,16 +48,16 @@ func registeredResources(t *testing.T) []string {
 }
 
 // TestRegister_DeclaresEveryResourceKind: books declares, with
-// Registrar.Resources, exactly the pkg/ops resource vocabulary. Every native
-// kind's Effects name only pkg/ops constants (internal/plugins/maintenance
-// TestT6Kinds_EffectsUseOnlyOpsResources compares by value over all six
+// Registrar.Resources, exactly the bookres resource vocabulary. Every native
+// kind's Effects name only bookres constants (internal/plugins/maintenance
+// TestT6Kinds_EffectsUseOnlyBookResources compares by value over all six
 // converted groups, and TestT6G1Kinds_EffectsNamesAreConstantsNotLiterals scans
 // the package for a literal), so a declared set equal to the vocabulary is a
-// declared set that contains every kind's names. A constant added to pkg/ops
-// fails here until books declares it; a name declared that pkg/ops does not
+// declared set that contains every kind's names. A constant added to bookres
+// fails here until books declares it; a name declared that bookres does not
 // define fails here too, so the list cannot grow a name no kind may use.
 func TestRegister_DeclaresEveryResourceKind(t *testing.T) {
-	require.Equal(t, opsResourceVocabulary(t), registeredResources(t))
+	require.Equal(t, resourceVocabulary(), registeredResources(t))
 }
 
 // TestTaskResourceKinds_ArePlainAndUnique: no empty and no repeated name,
@@ -163,4 +134,4 @@ func TestRegister_FixerKindsEffectsAreDeclared(t *testing.T) {
 }
 
 // Writes implements repairs.Fixer: it writes nothing.
-func (batmanFixer) Writes() []ops.Resource { return nil }
+func (batmanFixer) Writes() []bookres.Resource { return nil }

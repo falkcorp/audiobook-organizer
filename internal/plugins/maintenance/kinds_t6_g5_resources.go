@@ -6,10 +6,10 @@ package maintenance
 import (
 	"reflect"
 
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 )
 
-// t6g5WriterResources is what each method of t6g5Writer writes, as pkg/ops
+// t6g5WriterResources is what each method of t6g5Writer writes, as bookres
 // resources: this group's view of t6WriterResources (kinds_resources.go), the one
 // method-to-resource table of every converted maintenance group. It is a view, not
 // a copy: a row is the shared slice, so this group cannot disagree with the others
@@ -28,8 +28,8 @@ import (
 // that writes nothing itself: it runs a closure whose write arrives as its own
 // method call, drops an in-memory cache, or only reads.
 //
-// The resource names are the pkg/ops constants. Vocabulary mappings the row
-// accepts, because pkg/ops has no finer name: narrator, book-narrator and
+// The resource names are the bookres constants. Vocabulary mappings the row
+// accepts, because bookres has no finer name: narrator, book-narrator and
 // chapter rows are `books`; user preferences and user playlists are `user_state`;
 // the ident: rows (the identification driver's derived state, the set
 // RebuildIdentIndex rebuilds) are `indexes`, which is also the search and memdb
@@ -50,7 +50,7 @@ var t6g5WriterResources = t6WriterView(nil, reflect.TypeFor[t6g5Writer]())
 // t6g5OutsideWrite is one write a kind's core makes without going through the
 // writer, and why it is not a writer method.
 type t6g5OutsideWrite struct {
-	Resource ops.Resource
+	Resource bookres.Resource
 	Why      string
 }
 
@@ -69,6 +69,6 @@ var t6g5OutsideWriterWrites = map[string][]t6g5OutsideWrite{}
 // does not take it for a traced write.
 var t6g5HeadParityDeclared = map[string][]t6g5OutsideWrite{
 	"maintenance.merge-same-path-dupes": {
-		{ops.ResBookFiles, "HEAD's own definition declares book_files for this op, and the native kind keeps that declared capability; the trace of MergeBooks found no book_file write on its path (only CombineBooks writes file rows), so no writer method carries it"},
+		{bookres.BookFiles, "HEAD's own definition declares book_files for this op, and the native kind keeps that declared capability; the trace of MergeBooks found no book_file write on its path (only CombineBooks writes file rows), so no writer method carries it"},
 	},
 }

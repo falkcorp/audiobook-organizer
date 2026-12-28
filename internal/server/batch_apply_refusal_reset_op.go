@@ -19,8 +19,8 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // batchApplyRefusalsResetOpID is the op that clears the apply_refusal: records.
@@ -191,7 +191,7 @@ func (s *Server) batchApplyRefusalsResetNative(deps t7Deps, sched func(tasks.Kin
 	})
 	// PerItem(books): each delete batch runs under its books' lock
 	// (resetApplyRefusalsVia).
-	c.Effects = t7Writes(ops.ResBooks).PerItem(t7Res(ops.ResBooks)...)
+	c.Effects = t7Writes(bookres.Books).PerItem(t7Res(bookres.Books)...)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {

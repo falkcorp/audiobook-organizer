@@ -19,12 +19,12 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/audioguard"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 const hiddenCopiesFixerID = "maintenance.hidden-copies"
@@ -333,7 +333,7 @@ func (f *hiddenCopiesFixer) Replan(ctx context.Context, _ json.RawMessage, plann
 }
 
 // Writes implements repairs.Fixer: Modify only: nothing beyond its books.
-func (f *hiddenCopiesFixer) Writes() []ops.Resource { return nil }
+func (f *hiddenCopiesFixer) Writes() []bookres.Resource { return nil }
 
 // Apply crowns the winner through version-group-primary-repair's writer, which
 // re-reads the group and compares each member under its write lock.

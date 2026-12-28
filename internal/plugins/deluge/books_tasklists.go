@@ -10,11 +10,11 @@ import (
 
 	"github.com/falkcorp/mediacore/tasks"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/writer"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	delugeclient "github.com/falkcorp/audiobook-organizer/internal/deluge"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // The books module's own KindDeps for the Deluge kinds (F5-18 A6), dark:
@@ -130,13 +130,13 @@ type booksKindWriter struct {
 }
 
 func (w *booksKindWriter) ModifyBookFile(bookID, fileID string, fn func(*database.BookFile) error) (*database.BookFile, error) {
-	return writer.Value(context.Background(), w.gate, "ModifyBookFile", writer.Ref(string(ops.ResBookFiles), fileID), func() (*database.BookFile, error) {
+	return writer.Value(context.Background(), w.gate, "ModifyBookFile", writer.Ref(string(bookres.BookFiles), fileID), func() (*database.BookFile, error) {
 		return w.src.ModifyBookFile(bookID, fileID, fn)
 	})
 }
 
 func (w *booksKindWriter) UpdateBookFile(id string, file *database.BookFile) error {
-	return w.gate.Err(context.Background(), "UpdateBookFile", writer.Ref(string(ops.ResBookFiles), id), func() error {
+	return w.gate.Err(context.Background(), "UpdateBookFile", writer.Ref(string(bookres.BookFiles), id), func() error {
 		return w.src.UpdateBookFile(id, file)
 	})
 }

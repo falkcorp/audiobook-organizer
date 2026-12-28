@@ -11,9 +11,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -144,7 +144,7 @@ func compactActivityLogPlan(raw json.RawMessage, now time.Time) (cutoff time.Tim
 // nightly-compact-activity-log — so no two activity compactions (or a
 // compaction and the cleanup's summarize/prune/repair) ever run at once.
 func (p *Plugin) compactActivityLogKind(deps t6g3Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
-	eff := tasks.Writes(t6g3Res(ops.ResActivity))
+	eff := tasks.Writes(t6g3Res(bookres.Activity))
 	return tasks.Task(t6g3CompactActivityLogKind, tasks.TaskSpec[json.RawMessage, CompactActivityLogResult]{
 		Common: t6g3Common(t6g3CompactActivityLogKind, sched, tasks.Common{
 			ProgressTimeout: 20 * time.Minute,

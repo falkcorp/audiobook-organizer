@@ -9,7 +9,7 @@ import (
 
 	"github.com/falkcorp/mediacore/tasks"
 
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 )
 
 // reasonWholeLibraryFingerprintWipe: acoustid.reset-all clears every file's
@@ -35,8 +35,8 @@ func (p *Plugin) resetAllNative(d KindDeps, sched func(tasks.Kind) *tasks.Schedu
 	// and the candidates are embeddings (the family F5-04 declares for every dedup
 	// candidate write). ClearAllAcoustIDFingerprints and DeleteCandidates have no
 	// table row (seams.d/F5-05.md). HEAD declares no Writes.
-	c.Effects = tasks.Writes(res(ops.ResAuthors, ops.ResBookFiles, ops.ResBooks, ops.ResEmbeddings,
-		ops.ResFingerprintIndex, ops.ResIndexes, ops.ResMetadataCache)...).WholeKind(reasonWholeLibraryFingerprintWipe)
+	c.Effects = tasks.Writes(res(bookres.Authors, bookres.BookFiles, bookres.Books, bookres.Embeddings,
+		bookres.FingerprintIndex, bookres.Indexes, bookres.MetadataCache)...).WholeKind(reasonWholeLibraryFingerprintWipe)
 	// FromZero after a restart (HEAD was Drop): the wipe is idempotent, so a re-run
 	// clears whatever the interrupted run left.
 	c.Resume = tasks.ResumeFromZero

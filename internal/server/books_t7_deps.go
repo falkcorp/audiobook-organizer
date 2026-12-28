@@ -19,6 +19,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
 	"github.com/falkcorp/audiobook-organizer/internal/aiscan"
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/books/runrecords"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/writer"
@@ -39,7 +40,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	metadatahandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/transcode"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // The books module's own t7Deps for the internal/server kinds (F5-18 A6,
@@ -144,10 +144,10 @@ func t7KindRows(defs []tasks.Definition) map[tasks.Kind]writer.Rows {
 	methods := slices.DeleteFunc(t7WriterMethods(), func(m string) bool { return slices.Contains(t7Passthrough, m) })
 	out := make(map[tasks.Kind]writer.Rows, len(defs))
 	for _, d := range defs {
-		var row []ops.Resource
+		var row []bookres.Resource
 		for _, r := range tasks.CommonOf(d).Effects.WriteSet() {
 			if r.Module == writer.Module {
-				row = append(row, ops.Resource(r.Kind))
+				row = append(row, bookres.Resource(r.Kind))
 			}
 		}
 		if len(row) == 0 {
@@ -278,7 +278,7 @@ type booksT7Writer struct {
 
 // subject is the ref every call is stamped on: the books library as a whole,
 // since a call here is a service-level operation, not one entity's write.
-func (w *booksT7Writer) subject() entity.Ref { return writer.Ref(string(ops.ResBooks), "") }
+func (w *booksT7Writer) subject() entity.Ref { return writer.Ref(string(bookres.Books), "") }
 
 // reporter is the run as a registry.Reporter, for the harvester (HEAD hands it
 // its reporter; a native run hands it this).
@@ -561,7 +561,7 @@ func (w *booksT7Writer) RecordImportScan(ctx context.Context, n, bookCount int, 
 }
 
 func (w *booksT7Writer) PerformFastScan(ctx context.Context, req *scanner.ScanRequest, log logger.Logger) (scanner.FastScanResult, error) {
-	return writer.Value(ctx, w.gate, "PerformFastScan", writer.Ref(string(ops.ResScanPending), ""), func() (scanner.FastScanResult, error) {
+	return writer.Value(ctx, w.gate, "PerformFastScan", writer.Ref(string(bookres.ScanPending), ""), func() (scanner.FastScanResult, error) {
 		return w.s.discoverAndQueue(ctx, req, log, func(p processParams) error {
 			_, err := w.rc.Enqueue(scanProcessKind, p)
 			return err

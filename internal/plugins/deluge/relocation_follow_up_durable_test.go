@@ -16,8 +16,8 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // booksRelocationModule is the books module reduced to what the relocation
@@ -46,7 +46,7 @@ func (m *booksRelocationModule) Manifest() module.Manifest {
 func (m *booksRelocationModule) Register(r *module.Registrar) error {
 	d := r.Deps()
 	m.deps = &d
-	r.Resources(string(ops.ResFiles))
+	r.Resources(string(bookres.Files))
 	r.Topics(database.BookRelocatedTopicSpec())
 	if m.registered {
 		r.Tasks(m.def)

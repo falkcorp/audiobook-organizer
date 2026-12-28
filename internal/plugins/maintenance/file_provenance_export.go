@@ -14,10 +14,10 @@ import (
 	"slices"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/library"
 	"github.com/falkcorp/mediacore/tasks"
 )
@@ -192,7 +192,7 @@ func (p *Plugin) fileProvenanceExportKind(deps t6g4Deps, sched *tasks.Schedule) 
 			"(the default) appends nothing, start in live mode to write.",
 		// Appends the ledger to a JSONL file on disk (files) and moves the export
 		// cursor in the provenance keyspace, declared as t6g4ResProvenance.
-		Effects: tasks.Writes(t6g4Res(t6g4ResProvenance, ops.ResFiles)...),
+		Effects: tasks.Writes(t6g4Res(t6g4ResProvenance, bookres.Files)...),
 		Perms:   taskkit.Scheduled(tasks.Permissions{Start: t6g4StartRequirement(), Manage: taskmanage.Requirement()}, sched),
 		// FromZero after a restart: the export cursor is durable, so a re-run starts where
 		// the last committed append stopped (a re-appended window collapses on seq).

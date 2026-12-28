@@ -13,13 +13,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
 	pathutil "github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/versions"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/entity"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/tasks"
@@ -470,15 +470,15 @@ func t6g3KindList(p *Plugin, deps t6g3Deps, sched func(tasks.Kind) *tasks.Schedu
 
 var _ = t6g3KindList
 
-// t6g3Res is the whole-kind Effects reference for a pkg/ops resource under the
+// t6g3Res is the whole-kind Effects reference for a bookres resource under the
 // books module. Every Effects resource in this group is written through it, as
-// the pkg/ops constant, never as a string literal.
-func t6g3Res(r ops.Resource) tasks.Resource { return tasks.Res("books", string(r)) }
+// the bookres constant, never as a string literal.
+func t6g3Res(r bookres.Resource) tasks.Resource { return tasks.Res("books", string(r)) }
 
 // t6g3ResRow is t6g3Res for every resource of a row of t6WriterResources
 // (kinds_resources.go), so a kind whose writer calls one method can declare
 // exactly that method's row, derived and not retyped.
-func t6g3ResRow(row []ops.Resource) []tasks.Resource {
+func t6g3ResRow(row []bookres.Resource) []tasks.Resource {
 	out := make([]tasks.Resource, len(row))
 	for i, r := range row {
 		out[i] = t6g3Res(r)

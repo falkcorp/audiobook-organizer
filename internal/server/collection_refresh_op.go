@@ -13,9 +13,9 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // collectionRefreshOpID is the op the hourly collections_refresh task
@@ -143,7 +143,7 @@ func (s *Server) collectionRefreshNative(deps t7Deps, sched func(tasks.Kind) *ta
 		Perms:          t7Perms(auth.PermCollectionsManage),
 		Ready:          []tasks.ReadySignal{t7SignalMemDB},
 	})
-	c.Effects = t7Writes(ops.ResCollections)
+	c.Effects = t7Writes(bookres.Collections)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {

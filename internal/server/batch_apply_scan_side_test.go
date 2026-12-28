@@ -12,8 +12,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/scanlock"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/tasks/taskstest"
 )
@@ -32,7 +32,7 @@ func (p *batchApplyCtxProbe) applied(id string) bool {
 func TestBatchApplyCore_EachBookWaitsForItsLocksOnly(t *testing.T) {
 	withBulkApplyCapServer(t, 100)
 	h := &t7Host{FakeRun: taskstest.NewFakeRun(context.Background(), "books.metadata.batch-apply-cached"), mode: tasks.ModeLive}
-	copyRef := tasks.ResID("books", string(ops.ResBooks), "b1-copy")
+	copyRef := tasks.ResID("books", string(bookres.Books), "b1-copy")
 	releaseCore, err := h.FakeRun.LockRefs(context.Background(), copyRef)
 	require.NoError(t, err)
 	scanHold, err := scanlock.Books.LockSet(context.Background(), []string{"b2"})
@@ -75,6 +75,6 @@ func TestBatchApplyNative_DeclaresBooksPerItem(t *testing.T) {
 	// The book and the rows keyed by it (its cache rows, metadata_cache, and
 	// the ident: rows its write stages, indexes), written under the book's
 	// lock in the same item.
-	require.Equal(t, t7Res(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes), eff.PerItemSet())
+	require.Equal(t, t7Res(bookres.Books, bookres.MetadataCache, bookres.Indexes), eff.PerItemSet())
 	require.True(t, slices.Equal(t7ApplyPathWrites().WriteSet(), eff.WriteSet()))
 }

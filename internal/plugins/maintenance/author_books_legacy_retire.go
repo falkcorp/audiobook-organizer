@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -167,7 +167,7 @@ func t6g2AuthorBooksLegacyRetireMeta() t6g2Meta {
 		Kind:    t6g2KindAuthorBooksLegacyRetire,
 		Title:   t6g2AuthorBooksLegacyRetireTitle,
 		Help:    t6g2AuthorBooksLegacyRetireHelp,
-		Effects: tasks.Writes(t6g2Res(ops.ResAuthors)...).AlsoReads(t6g2Res(ops.ResBooks, ops.ResAuthors)...),
+		Effects: tasks.Writes(t6g2Res(bookres.Authors)...).AlsoReads(t6g2Res(bookres.Books, bookres.Authors)...),
 		// ResumeRestart at HEAD, and nothing here checkpoints: the delete is by
 		// prefix, so a restart re-checks and deletes what is left.
 		Resume:   tasks.ResumeFromZero,

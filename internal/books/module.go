@@ -37,6 +37,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	"github.com/falkcorp/audiobook-organizer/internal/books/aicall"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
@@ -46,7 +47,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/plugins/deluge"
 	"github.com/falkcorp/audiobook-organizer/internal/server"
 	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/auth"
 	"github.com/falkcorp/mediacore/health"
 	"github.com/falkcorp/mediacore/httpapi"
@@ -82,16 +82,16 @@ const moduleVersion = "1.0.0"
 // Registrar.Resources (G8, 05-tasks 5T.3.4): a task definition's Effects may
 // name only these, and the kernel refuses a registration whose kind reads or
 // writes a books resource missing here ("writes resource kind ... which module
-// books did not declare"). It is the whole pkg/ops resource vocabulary
-// (ops.Resources): every native kind names its resources as string(ops.ResX)
+// books did not declare"). It is the whole bookres resource vocabulary
+// (bookres.All): every native kind names its resources as string(bookres.X)
 // (the converted maintenance groups, the legacy jobs and the repairs fixers),
 // so declaring all of them covers the kinds registered now and the ones later
 // rows add, and books.operations.revert writes all of them.
-// TestRegister_DeclaresEveryResourceKind keeps it equal to pkg/ops/effects.go,
-// so a constant added there and missing from ops.Resources fails. A fresh slice
+// TestRegister_DeclaresEveryResourceKind keeps it equal to internal/books/bookres/bookres.go,
+// so a constant added there and missing from bookres.All fails. A fresh slice
 // every call.
 func taskResourceKinds() []string {
-	rs := ops.Resources()
+	rs := bookres.All()
 	out := make([]string, len(rs))
 	for i, r := range rs {
 		out[i] = string(r)

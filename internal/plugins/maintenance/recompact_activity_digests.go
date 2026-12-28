@@ -15,7 +15,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 )
 
 // RecompactActivityDigestsDefID is the def id of the admin-triggered digest
@@ -57,7 +57,7 @@ func (p *Plugin) recompactActivityDigestsNative(deps t6g6Deps, sched func(tasks.
 	c := t6g6Common(recompactActivityDigestsKind, sched)
 	c.Title = "Recompact activity digests"
 	c.Help = recompactActivityDigestsHelp
-	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResActivity)))
+	c.Effects = tasks.Writes(tasks.Res("books", string(bookres.Activity)))
 	// FromZero after a restart: a set-style re-derivation; digests already current are
 	// counted as skipped, and each digest commits on its own.
 	c.Resume = tasks.ResumeFromZero

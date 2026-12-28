@@ -22,12 +22,12 @@ import (
 	"github.com/oklog/ulid/v2"
 	"golang.org/x/sync/errgroup"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance/resources"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/runcap"
 	sdn "github.com/falkcorp/audiobook-organizer/internal/seriesdenumber"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -304,7 +304,7 @@ func (p *Plugin) seriesDenumberNative(deps t6g7Deps, sched func(tasks.Kind) *tas
 	// file and no row, so it claims reads only.
 	c.Effects = tasks.Writes(t6g7Res(resources.Union(t6WriterResources["CreateSeries"],
 		t6WriterResources["ModifyBook"], t6WriterResources["CreateOperationChange"],
-		t6WriterResources["DeleteSeriesIfUnreferenced"], []ops.Resource{ops.ResFiles})...)...).PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes)).PreviewReads()
+		t6WriterResources["DeleteSeriesIfUnreferenced"], []bookres.Resource{bookres.Files})...)...).PerItem(t6g3Res(bookres.Books), t6g3Res(bookres.MetadataCache), t6g3Res(bookres.Indexes)).PreviewReads()
 	// HEAD: ResumeRestart. Continue: the body restores the plans an interrupted
 	// attempt spent against limit and appends to its reports (run_cap.go).
 	c.Resume = tasks.ResumeContinue

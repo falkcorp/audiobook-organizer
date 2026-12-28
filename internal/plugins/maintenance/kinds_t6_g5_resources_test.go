@@ -12,10 +12,10 @@ import (
 	"reflect"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -23,55 +23,14 @@ import (
 
 // These tests tie the three places a resource name lives: the method table
 // (t6g5WriterResources, the one F5-18's writer reads), each kind's declared
-// Effects, and the pkg/ops vocabulary. They compare VALUES and walk the parsed
+// Effects, and the bookres vocabulary. They compare VALUES and walk the parsed
 // source, so a spelling trick (a split line, a raw string, an alias constant, a
 // helper) cannot get past them the way it got past a line regex.
 
-// opsResourceNames parses pkg/ops/effects.go and returns every constant of type
-// Resource, as name -> value. It is read from source, not hand-typed, so a
-// constant added to pkg/ops is known here the day it lands. The path is found
-// from the working directory (CI builds with -trimpath, which breaks
-// runtime.Caller).
-func opsResourceNames(t *testing.T) map[string]string {
-	t.Helper()
-	wd, err := os.Getwd()
-	require.NoError(t, err)
-	src := filepath.Join(wd, "..", "..", "..", "pkg", "ops", "effects.go")
-	f, err := parser.ParseFile(token.NewFileSet(), src, nil, 0)
-	require.NoError(t, err)
-	out := map[string]string{}
-	for _, d := range f.Decls {
-		gd, ok := d.(*ast.GenDecl)
-		if !ok || gd.Tok != token.CONST {
-			continue
-		}
-		for _, sp := range gd.Specs {
-			vs := sp.(*ast.ValueSpec)
-			if id, ok := vs.Type.(*ast.Ident); !ok || id.Name != "Resource" {
-				continue
-			}
-			for i, n := range vs.Names {
-				if i >= len(vs.Values) {
-					continue
-				}
-				lit, ok := vs.Values[i].(*ast.BasicLit)
-				require.True(t, ok, "%s is a string literal constant", n.Name)
-				val, err := strconv.Unquote(lit.Value)
-				require.NoError(t, err)
-				out[n.Name] = val
-			}
-		}
-	}
-	require.NotEmpty(t, out, "pkg/ops/effects.go declares Resource constants")
-	require.Equal(t, "books", out["ResBooks"], "the parse reads the real vocabulary")
-	return out
-}
-
-func opsResourceValues(t *testing.T) map[string]bool {
-	t.Helper()
+func bookResourceValues() map[string]bool {
 	vals := map[string]bool{}
-	for _, v := range opsResourceNames(t) {
-		vals[v] = true
+	for _, r := range bookres.All() {
+		vals[string(r)] = true
 	}
 	return vals
 }
@@ -195,7 +154,7 @@ func TestT6G5Resources_EffectsAreTheUnionOfTheirMethods(t *testing.T) {
 // t6g5SourceFiles are the files that build this row's kinds (each declares one
 // kind's Effects with tasks.Res) and the group's shared kinds_t6_g5*.go files.
 // The syntax-tree check below is scoped to them on purpose: sibling groups
-// (F5-07, F5-08, F5-09) build their Effects from typed ops.Resource helpers
+// (F5-07, F5-08, F5-09) build their Effects from typed bookres.Resource helpers
 // (tasks.Res("books", string(r))), which is correct for them and which a whole
 // package walk would fail the day they stack with this row. The value checks
 // still cover every declared name wherever it was written.
@@ -238,40 +197,39 @@ func TestT6G5Resources_SourceFilesListIsComplete(t *testing.T) {
 }
 
 // TestT6G5Resources_EveryNameIsAnOpsConstant: every resource name this group
-// declares, wherever it is written down, is the VALUE of a pkg/ops Resource
+// declares, wherever it is written down, is the VALUE of a bookres Resource
 // constant. It walks the live data (the method table, the outside writes, the
 // head-parity list, every kind's write set, and the expected write sets in the
 // test tables) and the parsed source of this row's files (t6g5SourceFiles and
 // kinds_t6_g5*.go, tests included). A coined name compiles (an untyped string
-// constant converts to ops.Resource), so this test is the only guard against one.
+// constant converts to bookres.Resource), so this test is the only guard against one.
 func TestT6G5Resources_EveryNameIsAnOpsConstant(t *testing.T) {
-	names := opsResourceNames(t)
-	values := opsResourceValues(t)
+	values := bookResourceValues()
 
 	for method, rs := range t6g5WriterResources {
 		for _, r := range rs {
-			assert.True(t, values[string(r)], "t6g5WriterResources[%s] names %q, which is no pkg/ops constant", method, r)
+			assert.True(t, values[string(r)], "t6g5WriterResources[%s] names %q, which is no bookres constant", method, r)
 		}
 	}
 	for id, outs := range t6g5OutsideWriterWrites {
 		for _, o := range outs {
-			assert.True(t, values[string(o.Resource)], "t6g5OutsideWriterWrites[%s] names %q, which is no pkg/ops constant", id, o.Resource)
+			assert.True(t, values[string(o.Resource)], "t6g5OutsideWriterWrites[%s] names %q, which is no bookres constant", id, o.Resource)
 		}
 	}
 	defs := (&Plugin{}).t6g5Kinds(fakeT6G5Deps(t), nil)
 	for _, d := range defs {
 		for _, r := range tasks.CommonOf(d).Effects.WriteSet() {
-			assert.True(t, values[r.Kind], "%s declares %q, which is no pkg/ops constant", d.Kind(), r.Kind)
+			assert.True(t, values[r.Kind], "%s declares %q, which is no bookres constant", d.Kind(), r.Kind)
 		}
 	}
 	for id, outs := range t6g5HeadParityDeclared {
 		for _, o := range outs {
-			assert.True(t, values[string(o.Resource)], "t6g5HeadParityDeclared[%s] names %q, which is no pkg/ops constant", id, o.Resource)
+			assert.True(t, values[string(o.Resource)], "t6g5HeadParityDeclared[%s] names %q, which is no bookres constant", id, o.Resource)
 		}
 	}
 
 	// Source walk: the second argument of every tasks.Res call in this row's
-	// files must be string(ops.<one of the Resource constants>).
+	// files must be string(bookres.<one of the Resource constants>).
 	files := slices.Clone(t6g5SourceFiles)
 	group, err := filepath.Glob("kinds_t6_g5*.go")
 	require.NoError(t, err)
@@ -293,15 +251,13 @@ func TestT6G5Resources_EveryNameIsAnOpsConstant(t *testing.T) {
 			}
 			conv, ok := call.Args[1].(*ast.CallExpr)
 			if !assert.True(t, ok && isIdent(conv.Fun, "string") && len(conv.Args) == 1,
-				"%s: a resource kind is written string(ops.ResX), not a literal, alias or helper result", pos) {
+				"%s: a resource kind is written string(bookres.X), not a literal, alias or helper result", pos) {
 				return true
 			}
 			sel, ok := conv.Args[0].(*ast.SelectorExpr)
-			if !assert.True(t, ok && isIdent(sel.X, "ops"), "%s: the converted value is an ops.<constant>", pos) {
+			if !assert.True(t, ok && isIdent(sel.X, "bookres"), "%s: the converted value is a bookres.<constant>", pos) {
 				return true
 			}
-			_, known := names[sel.Sel.Name]
-			assert.True(t, known, "%s: ops.%s is not a Resource constant in pkg/ops/effects.go", pos, sel.Sel.Name)
 			return true
 		})
 	}

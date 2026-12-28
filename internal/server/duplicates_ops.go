@@ -35,6 +35,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/authorcredit"
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -42,7 +43,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/progressbar"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	logging "github.com/falkcorp/mediacore/log"
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/gin-gonic/gin"
@@ -1302,7 +1302,7 @@ func (s *Server) seriesDedupNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sc
 	// the locker on its ctx) from the re-read to the write and its ledger
 	// row (dedup.DedupSeries), so dispatch need not fence every book. The
 	// scan stand-down it also holds is unchanged.
-	c.Effects = t7HeldBookWrites(ops.ResSeries, ops.ResOperations)
+	c.Effects = t7HeldBookWrites(bookres.Series, bookres.Operations)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, dedup.SeriesDedupResult]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (dedup.SeriesDedupResult, error) {
@@ -1411,7 +1411,7 @@ func (s *Server) seriesPruneNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sc
 		Perms:          t7Perms(auth.PermLibraryEditMetadata),
 		Ready:          []tasks.ReadySignal{t7SignalMemDB},
 	})
-	c.Effects = t7Writes(ops.ResSeries)
+	c.Effects = t7Writes(bookres.Series)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {
@@ -1575,7 +1575,7 @@ func (s *Server) seriesMergeNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sc
 	})
 	// ResumeContinue: the body restores seriesMergeCheckpoint (the authors
 	// read from series rows an interrupted attempt may already have deleted).
-	c.Effects = t7Writes(ops.ResSeries)
+	c.Effects = t7Writes(bookres.Series)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {
@@ -2062,7 +2062,7 @@ func (s *Server) seriesNormalizeNative(deps t7Deps, sched func(tasks.Kind) *task
 	})
 	// ResumeContinue: the body restores seriesNormalizeCheckpoint (the
 	// worklist, the stripped positions and the organize cursor).
-	c.Effects = t7Writes(ops.ResSeries)
+	c.Effects = t7Writes(bookres.Series)
 	// The result is the Preview's plan (nil on a live run). Its plan lines went
 	// only to rc.Log, the service journal, so a native Preview could not be
 	// read back from the run at all (2026-12-21).

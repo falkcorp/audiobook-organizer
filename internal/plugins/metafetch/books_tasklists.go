@@ -11,11 +11,11 @@ import (
 
 	"github.com/falkcorp/mediacore/tasks"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/writer"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance/resources"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // The books module's own KindDeps for the metafetch kinds (F5-18 A6), dark:
@@ -96,7 +96,7 @@ func booksKindRows() (writer.Rows, error) {
 	shared := writer.SharedRows()
 	apply := writer.MetafetchApplyRows()
 	rows := writer.Rows{
-		"SetRawASINMiss": {ops.ResASINMisses},
+		"SetRawASINMiss": {bookres.ASINMisses},
 	}
 	for _, m := range []struct {
 		method string
@@ -113,7 +113,7 @@ func booksKindRows() (writer.Rows, error) {
 	// method's row is the union of the families' rows.
 	raw := writer.RawRows()
 	for method, base := range map[string]string{"SetRawPCache": "SetRaw", "DeleteRawBatch": "DeleteRawBatch"} {
-		var row []ops.Resource
+		var row []bookres.Resource
 		for _, prefix := range pcacheRawPrefixes {
 			r, ok := raw[writer.RawMethod(base, prefix)]
 			if !ok {
@@ -135,11 +135,11 @@ var pcacheRawPrefixes = []string{database.PCacheQuestionPrefix, database.PCacheA
 
 // pcacheResource is the resource a key of the answer cache is: a book's
 // pointer row is metadata_cache, a shared answer provider_answers.
-func pcacheResource(key string) ops.Resource {
+func pcacheResource(key string) bookres.Resource {
 	if strings.HasPrefix(key, database.PCacheBookPrefix) {
-		return ops.ResMetadataCache
+		return bookres.MetadataCache
 	}
-	return ops.ResProviderAnswers
+	return bookres.ProviderAnswers
 }
 
 // asinMissPrefixes are the no-match marker families asin-backfill writes.
@@ -171,7 +171,7 @@ type booksKindWriter struct {
 }
 
 func (w *booksKindWriter) ModifyBook(id string, fn func(*database.Book) error) (*database.Book, error) {
-	return writer.Value(context.Background(), w.gate, "ModifyBook", writer.Ref(string(ops.ResBooks), id), func() (*database.Book, error) {
+	return writer.Value(context.Background(), w.gate, "ModifyBook", writer.Ref(string(bookres.Books), id), func() (*database.Book, error) {
 		return w.src.ModifyBook(id, fn)
 	})
 }
@@ -181,7 +181,7 @@ func (w *booksKindWriter) RecordMetadataChange(record *database.MetadataChangeRe
 	if record != nil {
 		id = record.BookID
 	}
-	return w.gate.Err(context.Background(), "RecordMetadataChange", writer.Ref(string(ops.ResBooks), id), func() error {
+	return w.gate.Err(context.Background(), "RecordMetadataChange", writer.Ref(string(bookres.Books), id), func() error {
 		return w.src.RecordMetadataChange(record)
 	})
 }
@@ -190,7 +190,7 @@ func (w *booksKindWriter) SetRawASINMiss(key string, value []byte) error {
 	if !hasAnyPrefix(key, asinMissPrefixes) {
 		return refuseKey("SetRawASINMiss", key)
 	}
-	return w.gate.Err(context.Background(), "SetRawASINMiss", writer.Ref(string(ops.ResASINMisses), key), func() error {
+	return w.gate.Err(context.Background(), "SetRawASINMiss", writer.Ref(string(bookres.ASINMisses), key), func() error {
 		return w.src.SetRaw(key, value)
 	})
 }
@@ -211,7 +211,7 @@ func (w *booksKindWriter) DeleteRawBatch(keys []string) error {
 			return refuseKey("DeleteRawBatch", k)
 		}
 	}
-	return w.gate.Err(context.Background(), "DeleteRawBatch", writer.Ref(string(ops.ResProviderAnswers), ""), func() error {
+	return w.gate.Err(context.Background(), "DeleteRawBatch", writer.Ref(string(bookres.ProviderAnswers), ""), func() error {
 		return w.src.DeleteRawBatch(keys)
 	})
 }

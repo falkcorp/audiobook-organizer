@@ -17,13 +17,13 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 	"github.com/falkcorp/audiobook-organizer/internal/tagger"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // batchSaveOpParams is the JSON params for the metadata.batch-save op.
@@ -326,7 +326,7 @@ func (s *Server) batchSaveNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sche
 		Ready:          []tasks.ReadySignal{t7SignalMemDB},
 	})
 	t7GuardFileMoves(&c.Perms, kind)
-	c.Effects = t7HeldBookWrites(ops.ResBookFiles, ops.ResFiles, ops.ResActivity)
+	c.Effects = t7HeldBookWrites(bookres.BookFiles, bookres.Files, bookres.Activity)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {

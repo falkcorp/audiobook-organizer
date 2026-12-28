@@ -12,12 +12,12 @@ import (
 
 	"github.com/falkcorp/mediacore/tasks"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // G5ReadHost is what the host serves group 5's reads that is not an ops-store
@@ -285,13 +285,13 @@ func (w *booksT6G5Writer) userState() (merge.UserProgressMerger, error) {
 }
 
 func (w *booksT6G5Writer) CreateNarrator(name string) (*database.Narrator, error) {
-	return gatedValue(w.gate, "CreateNarrator", kindRef(ops.ResBooks), func() (*database.Narrator, error) {
+	return gatedValue(w.gate, "CreateNarrator", kindRef(bookres.Books), func() (*database.Narrator, error) {
 		return w.src.CreateNarrator(name)
 	})
 }
 
 func (w *booksT6G5Writer) DeleteNarrator(id int) error {
-	return w.gate.do(runless(), "DeleteNarrator", kindRef(ops.ResBooks), func(context.Context) error {
+	return w.gate.do(runless(), "DeleteNarrator", kindRef(bookres.Books), func(context.Context) error {
 		return w.src.DeleteNarrator(id)
 	})
 }
@@ -303,7 +303,7 @@ func (w *booksT6G5Writer) DeleteBook(id string) error {
 }
 
 func (w *booksT6G5Writer) DeleteBookFilesByIDs(refs []database.BookFileRef) ([]database.BookFile, error) {
-	return gatedValue(w.gate, "DeleteBookFilesByIDs", kindRef(ops.ResBookFiles), func() ([]database.BookFile, error) {
+	return gatedValue(w.gate, "DeleteBookFilesByIDs", kindRef(bookres.BookFiles), func() ([]database.BookFile, error) {
 		return w.src.DeleteBookFilesByIDs(refs)
 	})
 }
@@ -325,7 +325,7 @@ func (w *booksT6G5Writer) ModifyBook(id string, fn func(*database.Book) error) (
 }
 
 func (w *booksT6G5Writer) RecordMetadataChange(rec *database.MetadataChangeRecord) error {
-	return w.gate.do(runless(), "RecordMetadataChange", kindRef(ops.ResBooks), func(context.Context) error {
+	return w.gate.do(runless(), "RecordMetadataChange", kindRef(bookres.Books), func(context.Context) error {
 		return recordMetadataChange(w.src, rec)
 	})
 }
@@ -337,7 +337,7 @@ func (w *booksT6G5Writer) ModifyBookFile(bookID, fileID string, fn func(*databas
 }
 
 func (w *booksT6G5Writer) UpdateBookFiles(ctx context.Context, files []*database.BookFile, afterRow func(i int, applied bool)) (n int, err error) {
-	err = w.gate.do(ctx, "UpdateBookFiles", kindRef(ops.ResBookFiles), func(ctx context.Context) error {
+	err = w.gate.do(ctx, "UpdateBookFiles", kindRef(bookres.BookFiles), func(ctx context.Context) error {
 		var e error
 		n, e = w.src.UpdateBookFiles(ctx, files, afterRow)
 		return e
@@ -363,7 +363,7 @@ func (w *booksT6G5Writer) MoveBookFilesToBookBulk(moves []database.BookFileMove,
 }
 
 func (w *booksT6G5Writer) RecordOperationChange(change *database.OperationChange) error {
-	return w.gate.do(runless(), "RecordOperationChange", kindRef(ops.ResOperations), func(context.Context) error {
+	return w.gate.do(runless(), "RecordOperationChange", kindRef(bookres.Operations), func(context.Context) error {
 		return database.RecordOperationChange(w.src, change)
 	})
 }
@@ -407,7 +407,7 @@ func (w *booksT6G5Writer) ModifyBookCredits(bookID string, fn func(book *databas
 }
 
 func (w *booksT6G5Writer) SetUserPreferenceForUser(userID, key, value string) error {
-	return w.gate.do(runless(), "SetUserPreferenceForUser", kindRef(ops.ResUserState), func(context.Context) error {
+	return w.gate.do(runless(), "SetUserPreferenceForUser", kindRef(bookres.UserState), func(context.Context) error {
 		return w.src.SetUserPreferenceForUser(userID, key, value)
 	})
 }
@@ -421,19 +421,19 @@ func (w *booksT6G5Writer) MergeBooks(opID string, bookIDs []string, primaryID st
 }
 
 func (w *booksT6G5Writer) CloneBookIntoLibrary(book *database.Book, files []organizer.CloneFile, opID string) (string, error) {
-	return gatedValue(w.gate, "CloneBookIntoLibrary", kindRef(ops.ResBooks), func() (string, error) {
+	return gatedValue(w.gate, "CloneBookIntoLibrary", kindRef(bookres.Books), func() (string, error) {
 		return w.host.CloneBookIntoLibrary(book, files, opID)
 	})
 }
 
 func (w *booksT6G5Writer) Reflink(src, dst string) error {
-	return w.gate.do(runless(), "Reflink", kindRef(ops.ResFiles), func(context.Context) error {
+	return w.gate.do(runless(), "Reflink", kindRef(bookres.Files), func(context.Context) error {
 		return fileops.Reflink(src, dst)
 	})
 }
 
 func (w *booksT6G5Writer) RemoveClonePath(path string) error {
-	return w.gate.do(runless(), "RemoveClonePath", kindRef(ops.ResFiles), func(context.Context) error {
+	return w.gate.do(runless(), "RemoveClonePath", kindRef(bookres.Files), func(context.Context) error {
 		return os.Remove(path)
 	})
 }

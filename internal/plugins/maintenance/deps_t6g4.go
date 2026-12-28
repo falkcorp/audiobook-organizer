@@ -13,10 +13,10 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 
 	"github.com/falkcorp/audiobook-organizer/internal/ai/resultjournal"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // t6g4BootHost is what the server serves that is not a store row: the library
@@ -293,19 +293,19 @@ type booksT6G4Writer struct {
 }
 
 func (w *booksT6G4Writer) CreateBookFile(file *database.BookFile) error {
-	return w.gate.do(runless(), "CreateBookFile", kindRef(ops.ResBookFiles), func(context.Context) error {
+	return w.gate.do(runless(), "CreateBookFile", kindRef(bookres.BookFiles), func(context.Context) error {
 		return w.src.CreateBookFile(file)
 	})
 }
 
 func (w *booksT6G4Writer) UpdateBookFile(id string, file *database.BookFile) error {
-	return w.gate.do(runless(), "UpdateBookFile", kindRef(ops.ResBookFiles), func(context.Context) error {
+	return w.gate.do(runless(), "UpdateBookFile", kindRef(bookres.BookFiles), func(context.Context) error {
 		return w.src.UpdateBookFile(id, file)
 	})
 }
 
 func (w *booksT6G4Writer) UpdateBookFiles(ctx context.Context, files []*database.BookFile, afterRow func(i int, applied bool)) (n int, err error) {
-	err = w.gate.do(ctx, "UpdateBookFiles", kindRef(ops.ResBookFiles), func(ctx context.Context) error {
+	err = w.gate.do(ctx, "UpdateBookFiles", kindRef(bookres.BookFiles), func(ctx context.Context) error {
 		var e error
 		n, e = w.src.UpdateBookFiles(ctx, files, afterRow)
 		return e
@@ -314,7 +314,7 @@ func (w *booksT6G4Writer) UpdateBookFiles(ctx context.Context, files []*database
 }
 
 func (w *booksT6G4Writer) SetBookFileHash(id, hash string) error {
-	return w.gate.do(runless(), "SetBookFileHash", kindRef(ops.ResBookFiles), func(context.Context) error {
+	return w.gate.do(runless(), "SetBookFileHash", kindRef(bookres.BookFiles), func(context.Context) error {
 		return w.src.SetBookFileHash(id, hash)
 	})
 }
@@ -334,7 +334,7 @@ func (w *booksT6G4Writer) FollowRetiredShell(opID, shellID, survivorID string, s
 }
 
 func (w *booksT6G4Writer) DeleteBookFilesByIDs(refs []database.BookFileRef) (out []database.BookFile, err error) {
-	err = w.gate.do(runless(), "DeleteBookFilesByIDs", kindRef(ops.ResBookFiles), func(context.Context) error {
+	err = w.gate.do(runless(), "DeleteBookFilesByIDs", kindRef(bookres.BookFiles), func(context.Context) error {
 		var e error
 		out, e = w.src.DeleteBookFilesByIDs(refs)
 		return e
@@ -347,7 +347,7 @@ func (w *booksT6G4Writer) AddScanSkips(skips []database.ScanSkip) error {
 	if err != nil {
 		return err
 	}
-	return w.gate.do(runless(), "AddScanSkips", kindRef(ops.ResBookFiles), func(context.Context) error { return s.AddScanSkips(skips) })
+	return w.gate.do(runless(), "AddScanSkips", kindRef(bookres.BookFiles), func(context.Context) error { return s.AddScanSkips(skips) })
 }
 
 func (w *booksT6G4Writer) RemoveScanSkips(paths []string) error {
@@ -355,7 +355,7 @@ func (w *booksT6G4Writer) RemoveScanSkips(paths []string) error {
 	if err != nil {
 		return err
 	}
-	return w.gate.do(runless(), "RemoveScanSkips", kindRef(ops.ResBookFiles), func(context.Context) error { return s.RemoveScanSkips(paths) })
+	return w.gate.do(runless(), "RemoveScanSkips", kindRef(bookres.BookFiles), func(context.Context) error { return s.RemoveScanSkips(paths) })
 }
 
 func (w *booksT6G4Writer) ReassignExternalID(source, externalID, newBookID string) error {
@@ -365,7 +365,7 @@ func (w *booksT6G4Writer) ReassignExternalID(source, externalID, newBookID strin
 }
 
 func (w *booksT6G4Writer) CarryOverFingerprintWindows(from []database.FingerprintWindowRef, to database.FingerprintWindowRef) (n int, err error) {
-	err = w.gate.do(runless(), "CarryOverFingerprintWindows", kindRef(ops.ResFingerprintIndex), func(context.Context) error {
+	err = w.gate.do(runless(), "CarryOverFingerprintWindows", kindRef(bookres.FingerprintIndex), func(context.Context) error {
 		var e error
 		n, e = w.src.CarryOverFingerprintWindows(from, to)
 		return e
@@ -404,13 +404,13 @@ func (w *booksT6G4Writer) RecomputeBookAggregates(bookID string) error {
 // did; a bare store call is what TestJournalRowsAreCreatedThroughTheClassificationCheck
 // forbids.
 func (w *booksT6G4Writer) CreateOperationChange(change *database.OperationChange) error {
-	return w.gate.do(runless(), "CreateOperationChange", kindRef(ops.ResOperations), func(context.Context) error {
+	return w.gate.do(runless(), "CreateOperationChange", kindRef(bookres.Operations), func(context.Context) error {
 		return database.RecordOperationChange(w.src, change)
 	})
 }
 
 func (w *booksT6G4Writer) MarkOperationChangesReverted(operationID string, changeIDs []string) error {
-	return w.gate.do(runless(), "MarkOperationChangesReverted", kindRef(ops.ResOperations), func(context.Context) error {
+	return w.gate.do(runless(), "MarkOperationChangesReverted", kindRef(bookres.Operations), func(context.Context) error {
 		r, err := srcCap[interface {
 			MarkOperationChangesReverted(string, []string) error
 		}](w.src, "MarkOperationChangesReverted")
@@ -506,7 +506,7 @@ func (w *booksT6G4Writer) prov() (database.FileProvenanceStore, error) {
 }
 
 func (w *booksT6G4Writer) AppendFileEvent(e database.FileEvent) error {
-	return w.gate.do(runless(), "AppendFileEvent", kindRef(ops.ResFileProvenance), func(context.Context) error {
+	return w.gate.do(runless(), "AppendFileEvent", kindRef(bookres.FileProvenance), func(context.Context) error {
 		p, err := w.prov()
 		if err != nil {
 			return err
@@ -516,7 +516,7 @@ func (w *booksT6G4Writer) AppendFileEvent(e database.FileEvent) error {
 }
 
 func (w *booksT6G4Writer) SetFileProvExportCursor(seq uint64) error {
-	return w.gate.do(runless(), "SetFileProvExportCursor", kindRef(ops.ResFileProvenance), func(context.Context) error {
+	return w.gate.do(runless(), "SetFileProvExportCursor", kindRef(bookres.FileProvenance), func(context.Context) error {
 		p, err := w.prov()
 		if err != nil {
 			return err
@@ -526,7 +526,7 @@ func (w *booksT6G4Writer) SetFileProvExportCursor(seq uint64) error {
 }
 
 func (w *booksT6G4Writer) DedupTriageApply(ctx context.Context) (rep *TriageReport, err error) {
-	err = w.gate.do(ctx, "DedupTriageApply", kindRef(ops.ResEmbeddings), func(ctx context.Context) error {
+	err = w.gate.do(ctx, "DedupTriageApply", kindRef(bookres.Embeddings), func(ctx context.Context) error {
 		var e error
 		rep, e = w.host.DedupTriageExactPending(ctx, true)
 		return e
@@ -535,7 +535,7 @@ func (w *booksT6G4Writer) DedupTriageApply(ctx context.Context) (rep *TriageRepo
 }
 
 func (w *booksT6G4Writer) SubmitAuthorDedupJob(ctx context.Context, sourceID string, inputs []aitypes.AuthorDiscoveryInput) (id string, err error) {
-	err = w.gate.do(ctx, "SubmitAuthorDedupJob", kindRef(ops.ResReviewItems), func(ctx context.Context) error {
+	err = w.gate.do(ctx, "SubmitAuthorDedupJob", kindRef(bookres.ReviewItems), func(ctx context.Context) error {
 		sub := w.host.AIBatchSubmitter()
 		if sub == nil {
 			return fmt.Errorf("AI parsing is not enabled")
@@ -548,7 +548,7 @@ func (w *booksT6G4Writer) SubmitAuthorDedupJob(ctx context.Context, sourceID str
 }
 
 func (w *booksT6G4Writer) RebuildIdentIndex(ctx context.Context) (st database.IdentRebuildStats, err error) {
-	err = w.gate.do(ctx, "RebuildIdentIndex", kindRef(ops.ResIndexes), func(ctx context.Context) error {
+	err = w.gate.do(ctx, "RebuildIdentIndex", kindRef(bookres.Indexes), func(ctx context.Context) error {
 		i, e := srcCap[identIndexRebuilder](w.src, "identification index")
 		if e != nil {
 			return e
@@ -563,7 +563,7 @@ func (w *booksT6G4Writer) RebuildIdentIndex(ctx context.Context) (st database.Id
 // and hands back the journal with its appends and removals stamped too
 // (gatedResultJournal).
 func (w *booksT6G4Writer) OpenWhisperJournal() (j transcribe.ResultJournal, err error) {
-	err = w.gate.do(runless(), "OpenWhisperJournal", kindRef(ops.ResAIJournal), func(context.Context) error {
+	err = w.gate.do(runless(), "OpenWhisperJournal", kindRef(bookres.AIJournal), func(context.Context) error {
 		jr, e := resultjournal.New(w.src, whisperJournalKind)
 		if e != nil {
 			return e

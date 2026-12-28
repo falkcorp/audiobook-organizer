@@ -14,11 +14,11 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/tagger"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -235,7 +235,7 @@ func (s *Server) pendingWriteBackNative(deps t7Deps, sched func(tasks.Kind) *tas
 		Perms:          t7Perms(auth.PermLibraryEditMetadata, auth.PermLibraryOrganize),
 		Ready:          []tasks.ReadySignal{t7SignalMemDB},
 	})
-	c.Effects = t7HeldBookWrites(ops.ResBookFiles, ops.ResFiles)
+	c.Effects = t7HeldBookWrites(bookres.BookFiles, bookres.Files)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {
 			if _, err := t7DecodeNative[struct{}](kind, raw); err != nil {

@@ -9,7 +9,7 @@ import (
 
 	"github.com/falkcorp/mediacore/tasks"
 
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 )
 
 // durationRepairNative is the native acoustid.fingerprint-duration-repair kind.
@@ -28,8 +28,8 @@ func (p *Plugin) durationRepairNative(d KindDeps, sched func(tasks.Kind) *tasks.
 	// fingerprint_index, declared on top of the row (seams.d/F5-05.md).
 	// PerItem(books): each file's save holds its book (booklock) for the
 	// re-read and the write; the slow decode or lookup runs unlocked.
-	c.Effects = tasks.Writes(res(ops.ResAuthors, ops.ResBookFiles, ops.ResBooks, ops.ResFingerprintIndex, ops.ResIndexes, ops.ResMetadataCache)...).
-		PerItem(res(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...)
+	c.Effects = tasks.Writes(res(bookres.Authors, bookres.BookFiles, bookres.Books, bookres.FingerprintIndex, bookres.Indexes, bookres.MetadataCache)...).
+		PerItem(res(bookres.Books, bookres.MetadataCache, bookres.Indexes)...)
 	// FromZero after a restart (HEAD was Drop): the scope is files with a fingerprint
 	// but zero duration, so rows already repaired drop out of a re-run; writes set values.
 	c.Resume = tasks.ResumeFromZero

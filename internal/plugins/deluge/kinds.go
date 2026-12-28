@@ -15,11 +15,11 @@ import (
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/tasks"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/tagger"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // Native books Task kinds for the Deluge plugin (F5-05, 05-tasks 5T.8.2 group
@@ -73,9 +73,9 @@ func kindCommon(kind tasks.Kind, sched func(tasks.Kind) *tasks.Schedule) tasks.C
 	return c
 }
 
-// res names books resources for an Effects value, from the pkg/ops constants
+// res names books resources for an Effects value, from the bookres constants
 // only (a literal name is a drift the resource-vocabulary test cannot see).
-func res(rs ...ops.Resource) []entity.Ref {
+func res(rs ...bookres.Resource) []entity.Ref {
 	out := make([]entity.Ref, len(rs))
 	for i, r := range rs {
 		out[i] = tasks.Res("books", string(r))
@@ -296,9 +296,9 @@ func (p *Plugin) centralizeNative(d KindDeps, sched func(tasks.Kind) *tasks.Sche
 	// asks Deluge to move the torrent's storage: files.
 	// PerItem(books): each file is imported or marked with its book held
 	// (booklock) from the row's re-read to its write.
-	c.Effects = tasks.Writes(res(ops.ResBookFiles, ops.ResBooks, ops.ResAuthors,
-		ops.ResMetadataCache, ops.ResIndexes, ops.ResFiles)...).
-		PerItem(res(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...)
+	c.Effects = tasks.Writes(res(bookres.BookFiles, bookres.Books, bookres.Authors,
+		bookres.MetadataCache, bookres.Indexes, bookres.Files)...).
+		PerItem(res(bookres.Books, bookres.MetadataCache, bookres.Indexes)...)
 	// HEAD Restart: FromZero. The counts-only checkpoint is liveness, not a
 	// resume position (centralizationCheckpoint's doc): the body never reads
 	// it, and a re-run lists exactly the rows still unimported.
@@ -375,7 +375,7 @@ func (p *Plugin) pathUpdateWith(d KindDeps, sched func(tasks.Kind) *tasks.Schedu
 	// This is what makes the kind a writer (default mode Preview, as HEAD's
 	// dry_run default): a ReadOnly kind would default to Live and move torrents
 	// for a start that named no mode.
-	c.Effects = tasks.Writes(res(ops.ResFiles)...)
+	c.Effects = tasks.Writes(res(bookres.Files)...)
 	// FromZero after a restart (HEAD was Drop): the event that would fire it again is
 	// not carried, so dropping loses the relocation for good. The run carries book_id
 	// and re-derives the target folder, so a repeated move_storage is idempotent.
@@ -437,7 +437,7 @@ func (p *Plugin) linkBackfillNative(d KindDeps, sched func(tasks.Kind) *tasks.Sc
 	c := kindCommon(linkBackfillKind, sched)
 	c.Title = "Link Deluge torrents to library files"
 	c.Help = linkBackfillHelp
-	// HEAD declares Writes [ResBookFiles]; that is a subset of what the body
+	// HEAD declares Writes [bookres.BookFiles]; that is a subset of what the body
 	// writes. The only write is linkWriter.ModifyBookFile (link_backfill.go:1776,
 	// linkRun.link), and the store's ModifyBookFile recomputes the book's
 	// aggregates after it commits the file row (store.PebbleStore.ModifyBookFile
@@ -449,8 +449,8 @@ func (p *Plugin) linkBackfillNative(d KindDeps, sched func(tasks.Kind) *tasks.Sc
 	// HEAD has no fence and already performs these writes; this declares them.
 	// PerItem(books): each row's DelugeHash is written with its book held
 	// (booklock) from ModifyBookFile's re-read to its commit.
-	c.Effects = tasks.Writes(res(ops.ResBookFiles, ops.ResBooks, ops.ResIndexes, ops.ResMetadataCache)...).
-		PerItem(res(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...)
+	c.Effects = tasks.Writes(res(bookres.BookFiles, bookres.Books, bookres.Indexes, bookres.MetadataCache)...).
+		PerItem(res(bookres.Books, bookres.MetadataCache, bookres.Indexes)...)
 	// R6: HEAD's Permissions [auth.PermIntegrationsManage] through the atom table.
 	c.Perms = tasks.Permissions{Start: rbac.AllOf(integrationsManageScopes...), Manage: taskmanage.Requirement()}
 	// HEAD Restart: FromZero. The body keeps no checkpoint; a linked row is

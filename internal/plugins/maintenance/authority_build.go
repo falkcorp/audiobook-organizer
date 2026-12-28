@@ -19,8 +19,8 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/authority"
 	"github.com/falkcorp/audiobook-organizer/internal/authority/authoritybuild"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -229,7 +229,7 @@ func (p *Plugin) authorityBuildNative(deps t6g1Deps, sched func(tasks.Kind) *tas
 	c := t6g1Common(authorityBuildKind, sched)
 	c.Title = "Authority lists: build"
 	c.Help = strings.Replace(strings.Replace(authorityBuildHelp, "DRY RUN BY DEFAULT:", "PREVIEW BY DEFAULT:", 1), "dry_run=false needs plan_op_id (a reviewed dry run)", "a live run needs plan_op_id (a reviewed preview run)", 1)
-	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResAuthorityLists)))
+	c.Effects = tasks.Writes(tasks.Res("books", string(bookres.AuthorityLists)))
 	// FromZero after a restart: see the def (preview is idempotent; a half-applied
 	// live run is refused by the plan digest).
 	c.Resume = tasks.ResumeFromZero

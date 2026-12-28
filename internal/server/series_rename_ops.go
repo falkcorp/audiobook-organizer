@@ -22,10 +22,10 @@ import (
 
 	audiobookspkg "github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	ulid "github.com/oklog/ulid/v2"
 )
 
@@ -339,7 +339,7 @@ func (s *Server) seriesRenameNative(deps t7Deps, sched func(tasks.Kind) *tasks.S
 		ConcurrencyKey: tasks.Key("books." + seriesRenameOpID),
 		Perms:          t7Perms(auth.PermLibraryEditMetadata),
 	})
-	c.Effects = t7Writes(ops.ResSeries)
+	c.Effects = t7Writes(bookres.Series)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {

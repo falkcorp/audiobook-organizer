@@ -25,8 +25,8 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/tasks/taskstest"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
@@ -97,10 +97,10 @@ type kindRow struct {
 	Timeout time.Duration
 	// NoWarmup is HEAD's NoWarmupWait: the native Ready is then empty.
 	NoWarmup bool
-	// Writes and Reads are the native Effects, as pkg/ops constants (sorted).
+	// Writes and Reads are the native Effects, as bookres constants (sorted).
 	// ReadOnly means tasks.ReadOnly: no write set.
-	Writes   []ops.Resource
-	Reads    []ops.Resource
+	Writes   []bookres.Resource
+	Reads    []bookres.Resource
 	ReadOnly bool
 	// Par is the parallelism String() of each pool the body runs (rule R4), in
 	// body order; ParGot is the same list read from the code's own parallelism
@@ -236,7 +236,7 @@ func TestDedupKinds_MatchHEADDefs(t *testing.T) {
 	require.Len(t, defs, len(rows))
 }
 
-func refStrings(rs []ops.Resource) []string {
+func refStrings(rs []bookres.Resource) []string {
 	out := make([]string, 0, len(rs))
 	for _, r := range rs {
 		out = append(out, "books/"+string(r))

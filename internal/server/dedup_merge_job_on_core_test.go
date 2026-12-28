@@ -13,8 +13,8 @@ import (
 
 	"github.com/falkcorp/mediacore/tasks"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/scanlock"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // The merge run is a valid live-only writer that shares dedup.book-merge's key,
@@ -40,7 +40,7 @@ func TestDedupMergeJobStarter_NilWithoutTheTaskClient(t *testing.T) {
 // rows keyed by the merged books (metadata_cache, indexes) go with them.
 func TestDedupMergeJobNative_DeclaresBooksPerItem(t *testing.T) {
 	eff := tasks.CommonOf((&Server{}).dedupMergeJobNative()).Effects
-	assert.Equal(t, t7Res(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes), eff.PerItemSet())
+	assert.Equal(t, t7Res(bookres.Books, bookres.MetadataCache, bookres.Indexes), eff.PerItemSet())
 }
 
 // A merge waits for the scan lock of a book it merges, and only that book:

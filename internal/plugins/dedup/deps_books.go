@@ -13,6 +13,7 @@ import (
 
 	"github.com/falkcorp/mediacore/tasks"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/writer"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
@@ -20,7 +21,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/dedup/unified"
 	"github.com/falkcorp/audiobook-organizer/internal/fingerprint"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // The books module's KindDeps for the dedup kinds (F5-18 A6d). One read value
@@ -71,31 +71,31 @@ func booksKindRows() (writer.Rows, error) {
 		}
 		rows[m] = row
 	}
-	one := func(r ops.Resource) []ops.Resource { return []ops.Resource{r} }
+	one := func(r bookres.Resource) []bookres.Resource { return []bookres.Resource{r} }
 	rows["EnsureSinglePrimary"] = rows["ModifyBook"]
 	for _, m := range []string{
 		"DeleteEmbedding", "ReclassifyCandidate", "ReencodeRows", "SyncCandidateWrites",
 		"UpdateCandidateScores", "UpsertLabeledExample", "DeleteLabeledExamplesBySourceExcept",
 		"WriteCandidateStatusIndexRow", "ReloadScoreConfig",
 	} {
-		rows[m] = one(ops.ResEmbeddings)
+		rows[m] = one(bookres.Embeddings)
 	}
 	for _, m := range []string{
 		"SetCandidateStatusIndexBuilt", "SetISBNIndexBuilt", "SetWindowIndexBuilt",
 		"SetLSHIndexBuilt", "PersistBandThresholds",
 	} {
-		rows[m] = one(ops.ResSettings)
+		rows[m] = one(bookres.Settings)
 	}
-	rows["WriteISBNIndexForBook"] = one(ops.ResBooks)
-	rows["PutWindowIndex"] = one(ops.ResFingerprintIndex)
-	rows["PutLSHEntries"] = one(ops.ResFingerprintIndex)
-	rows["SweepBookFileSegDrop"] = one(ops.ResBookFiles)
+	rows["WriteISBNIndexForBook"] = one(bookres.Books)
+	rows["PutWindowIndex"] = one(bookres.FingerprintIndex)
+	rows["PutLSHEntries"] = one(bookres.FingerprintIndex)
+	rows["SweepBookFileSegDrop"] = one(bookres.BookFiles)
 	rows["PersistedScoreConfig"] = nil
-	rows["SaveSplitBookCandidates"] = one(ops.ResSplitBookCandidates)
-	rows["DeleteSplitBookCandidate"] = one(ops.ResSplitBookCandidates)
-	rows["MergeSplitBookClusterRechecked"] = []ops.Resource{
-		ops.ResBooks, ops.ResBookFiles, ops.ResMetadataCache,
-		ops.ResIndexes, ops.ResExternalIDs, ops.ResUserState, ops.ResSyncIdentity, ops.ResOperations,
+	rows["SaveSplitBookCandidates"] = one(bookres.SplitBookCandidates)
+	rows["DeleteSplitBookCandidate"] = one(bookres.SplitBookCandidates)
+	rows["MergeSplitBookClusterRechecked"] = []bookres.Resource{
+		bookres.Books, bookres.BookFiles, bookres.MetadataCache,
+		bookres.Indexes, bookres.ExternalIDs, bookres.UserState, bookres.SyncIdentity, bookres.Operations,
 	}
 	return rows, nil
 }
@@ -306,19 +306,19 @@ var (
 )
 
 func (w *booksWriter) SetSetting(key, value, typ string) error {
-	return w.gate.Err(context.Background(), "SetSetting", writer.Ref(string(ops.ResSettings), key), func() error {
+	return w.gate.Err(context.Background(), "SetSetting", writer.Ref(string(bookres.Settings), key), func() error {
 		return w.src.SetSetting(key, value, typ)
 	})
 }
 
 func (w *booksWriter) ModifyBook(id string, fn func(*database.Book) error) (*database.Book, error) {
-	return writer.Value(context.Background(), w.gate, "ModifyBook", writer.Ref(string(ops.ResBooks), id), func() (*database.Book, error) {
+	return writer.Value(context.Background(), w.gate, "ModifyBook", writer.Ref(string(bookres.Books), id), func() (*database.Book, error) {
 		return w.src.ModifyBook(id, fn)
 	})
 }
 
 func (w *booksWriter) EnsureSinglePrimary(ctx context.Context, groupID string) error {
-	return w.gate.Err(ctx, "EnsureSinglePrimary", writer.Ref(string(ops.ResBooks), groupID), func() error {
+	return w.gate.Err(ctx, "EnsureSinglePrimary", writer.Ref(string(bookres.Books), groupID), func() error {
 		_, err := versionprimary.EnsureSinglePrimary(ctx, w.src, groupID,
 			versionprimary.Env{RootDir: libroot.Dir()})
 		return err
@@ -326,20 +326,20 @@ func (w *booksWriter) EnsureSinglePrimary(ctx context.Context, groupID string) e
 }
 
 func (w *booksWriter) Delete(entityType, entityID string) error {
-	return w.gate.Err(context.Background(), "DeleteEmbedding", writer.Ref(string(ops.ResEmbeddings), entityType+":"+entityID), func() error {
+	return w.gate.Err(context.Background(), "DeleteEmbedding", writer.Ref(string(bookres.Embeddings), entityType+":"+entityID), func() error {
 		return w.emb.Delete(entityType, entityID)
 	})
 }
 
 func (w *booksWriter) ReclassifyCandidate(id int64, fromStatus, toStatus string) error {
-	return w.gate.Err(context.Background(), "ReclassifyCandidate", writer.Ref(string(ops.ResEmbeddings), fmt.Sprint(id)), func() error {
+	return w.gate.Err(context.Background(), "ReclassifyCandidate", writer.Ref(string(bookres.Embeddings), fmt.Sprint(id)), func() error {
 		return w.emb.ReclassifyCandidate(id, fromStatus, toStatus)
 	})
 }
 
 func (w *booksWriter) UpdateCandidateScores(updates []database.CandidateScoreUpdate) (int, []int64, error) {
 	var failed []int64
-	n, err := writer.Value(context.Background(), w.gate, "UpdateCandidateScores", writer.Ref(string(ops.ResEmbeddings), ""), func() (int, error) {
+	n, err := writer.Value(context.Background(), w.gate, "UpdateCandidateScores", writer.Ref(string(bookres.Embeddings), ""), func() (int, error) {
 		applied, f, e := w.emb.UpdateCandidateScores(updates)
 		failed = f
 		return applied, e
@@ -348,23 +348,23 @@ func (w *booksWriter) UpdateCandidateScores(updates []database.CandidateScoreUpd
 }
 
 func (w *booksWriter) SyncCandidateWrites() error {
-	return w.gate.Err(context.Background(), "SyncCandidateWrites", writer.Ref(string(ops.ResEmbeddings), ""), w.emb.SyncCandidateWrites)
+	return w.gate.Err(context.Background(), "SyncCandidateWrites", writer.Ref(string(bookres.Embeddings), ""), w.emb.SyncCandidateWrites)
 }
 
 func (w *booksWriter) UpsertLabeledExample(ex database.LabeledExample) error {
-	return w.gate.Err(context.Background(), "UpsertLabeledExample", writer.Ref(string(ops.ResEmbeddings), fmt.Sprint(ex.CandidateID)), func() error {
+	return w.gate.Err(context.Background(), "UpsertLabeledExample", writer.Ref(string(bookres.Embeddings), fmt.Sprint(ex.CandidateID)), func() error {
 		return w.emb.UpsertLabeledExample(ex)
 	})
 }
 
 func (w *booksWriter) DeleteLabeledExamplesBySourceExcept(keep map[int64]bool, sources ...string) (int, error) {
-	return writer.Value(context.Background(), w.gate, "DeleteLabeledExamplesBySourceExcept", writer.Ref(string(ops.ResEmbeddings), ""), func() (int, error) {
+	return writer.Value(context.Background(), w.gate, "DeleteLabeledExamplesBySourceExcept", writer.Ref(string(bookres.Embeddings), ""), func() (int, error) {
 		return w.emb.DeleteLabeledExamplesBySourceExcept(keep, sources...)
 	})
 }
 
 func (w *booksWriter) ReencodeRows(chunk []reencodeTarget) error {
-	return w.gate.Err(context.Background(), "ReencodeRows", writer.Ref(string(ops.ResEmbeddings), ""), func() error {
+	return w.gate.Err(context.Background(), "ReencodeRows", writer.Ref(string(bookres.Embeddings), ""), func() error {
 		db := w.emb.PebbleDB()
 		if db == nil {
 			return errors.New("embedding store PebbleDB handle is nil")
@@ -374,47 +374,47 @@ func (w *booksWriter) ReencodeRows(chunk []reencodeTarget) error {
 }
 
 func (w *booksWriter) SetCandidateStatusIndexBuilt() error {
-	return w.gate.Err(context.Background(), "SetCandidateStatusIndexBuilt", writer.Ref(string(ops.ResSettings), ""), w.emb.SetCandidateStatusIndexBuilt)
+	return w.gate.Err(context.Background(), "SetCandidateStatusIndexBuilt", writer.Ref(string(bookres.Settings), ""), w.emb.SetCandidateStatusIndexBuilt)
 }
 
 func (w *booksWriter) WriteCandidateStatusIndexRow(id int64, status string) error {
-	return w.gate.Err(context.Background(), "WriteCandidateStatusIndexRow", writer.Ref(string(ops.ResEmbeddings), fmt.Sprint(id)), func() error {
+	return w.gate.Err(context.Background(), "WriteCandidateStatusIndexRow", writer.Ref(string(bookres.Embeddings), fmt.Sprint(id)), func() error {
 		return w.emb.WriteCandidateStatusIndexRow(id, status)
 	})
 }
 
 func (w *booksWriter) SetISBNIndexBuilt() error {
-	return w.gate.Err(context.Background(), "SetISBNIndexBuilt", writer.Ref(string(ops.ResSettings), ""), w.idx.SetISBNIndexBuilt)
+	return w.gate.Err(context.Background(), "SetISBNIndexBuilt", writer.Ref(string(bookres.Settings), ""), w.idx.SetISBNIndexBuilt)
 }
 
 func (w *booksWriter) WriteISBNIndexForBook(bookID, isbn10, isbn13, asin string) error {
-	return w.gate.Err(context.Background(), "WriteISBNIndexForBook", writer.Ref(string(ops.ResBooks), bookID), func() error {
+	return w.gate.Err(context.Background(), "WriteISBNIndexForBook", writer.Ref(string(bookres.Books), bookID), func() error {
 		return w.idx.WriteISBNIndexForBook(bookID, isbn10, isbn13, asin)
 	})
 }
 
 func (w *booksWriter) SetWindowIndexBuilt() error {
-	return w.gate.Err(context.Background(), "SetWindowIndexBuilt", writer.Ref(string(ops.ResSettings), ""), w.idx.SetWindowIndexBuilt)
+	return w.gate.Err(context.Background(), "SetWindowIndexBuilt", writer.Ref(string(bookres.Settings), ""), w.idx.SetWindowIndexBuilt)
 }
 
 func (w *booksWriter) PutWindowIndex(fileID string) (int, error) {
-	return writer.Value(context.Background(), w.gate, "PutWindowIndex", writer.Ref(string(ops.ResFingerprintIndex), fileID), func() (int, error) {
+	return writer.Value(context.Background(), w.gate, "PutWindowIndex", writer.Ref(string(bookres.FingerprintIndex), fileID), func() (int, error) {
 		return w.idx.PutWindowIndex(fileID)
 	})
 }
 
 func (w *booksWriter) SetLSHIndexBuilt() error {
-	return w.gate.Err(context.Background(), "SetLSHIndexBuilt", writer.Ref(string(ops.ResSettings), ""), w.idx.SetLSHIndexBuilt)
+	return w.gate.Err(context.Background(), "SetLSHIndexBuilt", writer.Ref(string(bookres.Settings), ""), w.idx.SetLSHIndexBuilt)
 }
 
 func (w *booksWriter) PutLSHEntries(fileID, bookID string, subs []fingerprint.Subprint, bands []byte) error {
-	return w.gate.Err(context.Background(), "PutLSHEntries", writer.Ref(string(ops.ResFingerprintIndex), fileID), func() error {
+	return w.gate.Err(context.Background(), "PutLSHEntries", writer.Ref(string(bookres.FingerprintIndex), fileID), func() error {
 		return w.idx.PutLSHEntries(fileID, bookID, subs, bands)
 	})
 }
 
 func (w *booksWriter) SweepBookFileSegDrop(ctx context.Context, batchSize int, progress func(rewrite, total int)) (database.SweepBookFileSegDropResult, error) {
-	return writer.Value(ctx, w.gate, "SweepBookFileSegDrop", writer.Ref(string(ops.ResBookFiles), ""), func() (database.SweepBookFileSegDropResult, error) {
+	return writer.Value(ctx, w.gate, "SweepBookFileSegDrop", writer.Ref(string(bookres.BookFiles), ""), func() (database.SweepBookFileSegDropResult, error) {
 		return w.idx.SweepBookFileSegDrop(ctx, false, batchSize, progress)
 	})
 }
@@ -423,7 +423,7 @@ func (w *booksWriter) SweepBookFileSegDrop(ctx context.Context, batchSize int, p
 // config Facade as the process's own actor (config.MutateChecked), not
 // Facade.Update, whose hooks would queue a dedup.rescore of their own.
 func (w *booksWriter) PersistBandThresholds(ctx context.Context, cfg unified.ScoreConfig) error {
-	return w.gate.Err(ctx, "PersistBandThresholds", writer.Ref(string(ops.ResSettings), ""), func() error {
+	return w.gate.Err(ctx, "PersistBandThresholds", writer.Ref(string(bookres.Settings), ""), func() error {
 		return config.MutateChecked(func(c *config.Config) {
 			c.Dedup.Signals.BandCertainMin = cfg.BandCertainMin
 			c.Dedup.Signals.BandHighMin = cfg.BandHighMin
@@ -436,7 +436,7 @@ func (w *booksWriter) PersistBandThresholds(ctx context.Context, cfg unified.Sco
 // PersistedScoreConfig reads the config snapshot (an empty row: a read).
 func (w *booksWriter) PersistedScoreConfig() (unified.ScoreConfig, error) {
 	var cfg unified.ScoreConfig
-	err := w.gate.Err(context.Background(), "PersistedScoreConfig", writer.Ref(string(ops.ResSettings), ""), func() error {
+	err := w.gate.Err(context.Background(), "PersistedScoreConfig", writer.Ref(string(bookres.Settings), ""), func() error {
 		var e error
 		cfg, e = w.cfg().Dedup.Signals.ScoreConfig()
 		return e
@@ -445,7 +445,7 @@ func (w *booksWriter) PersistedScoreConfig() (unified.ScoreConfig, error) {
 }
 
 func (w *booksWriter) ReloadScoreConfig(ctx context.Context, cfg unified.ScoreConfig) (dedupengine.RescoreResult, error) {
-	return writer.Value(ctx, w.gate, "ReloadScoreConfig", writer.Ref(string(ops.ResEmbeddings), ""), func() (dedupengine.RescoreResult, error) {
+	return writer.Value(ctx, w.gate, "ReloadScoreConfig", writer.Ref(string(bookres.Embeddings), ""), func() (dedupengine.RescoreResult, error) {
 		return w.eng.ReloadScoreConfig(ctx, cfg)
 	})
 }
@@ -461,19 +461,19 @@ type booksSplitWriter struct {
 var _ splitBookKindWriter = (*booksSplitWriter)(nil)
 
 func (w *booksSplitWriter) SaveAll(cands []dedupengine.SplitBookCandidate) error {
-	return w.gate.Err(context.Background(), "SaveSplitBookCandidates", writer.Ref(string(ops.ResSplitBookCandidates), ""), func() error {
+	return w.gate.Err(context.Background(), "SaveSplitBookCandidates", writer.Ref(string(bookres.SplitBookCandidates), ""), func() error {
 		return w.cands.SaveAll(cands)
 	})
 }
 
 func (w *booksSplitWriter) Delete(candidateID string) error {
-	return w.gate.Err(context.Background(), "DeleteSplitBookCandidate", writer.Ref(string(ops.ResSplitBookCandidates), candidateID), func() error {
+	return w.gate.Err(context.Background(), "DeleteSplitBookCandidate", writer.Ref(string(bookres.SplitBookCandidates), candidateID), func() error {
 		return w.cands.Delete(candidateID)
 	})
 }
 
 func (w *booksSplitWriter) MergeSplitBookClusterRechecked(bookIDs []string, keepID, suggestedTitle, opID string) (*dedupengine.SplitBookMergeResult, error) {
-	return writer.Value(context.Background(), w.gate, "MergeSplitBookClusterRechecked", writer.Ref(string(ops.ResBooks), keepID), func() (*dedupengine.SplitBookMergeResult, error) {
+	return writer.Value(context.Background(), w.gate, "MergeSplitBookClusterRechecked", writer.Ref(string(bookres.Books), keepID), func() (*dedupengine.SplitBookMergeResult, error) {
 		return dedupengine.MergeSplitBookClusterRechecked(w.src, bookIDs, keepID, suggestedTitle,
 			dedupengine.SplitMergeOptions{OperationID: opID})
 	})

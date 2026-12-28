@@ -19,11 +19,11 @@ import (
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/tasks"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
@@ -570,7 +570,7 @@ func t6g7NewWriter(kind tasks.Kind, deps t6g7Deps, rc *tasks.RC) (t6g7Writer, er
 }
 
 // t6g7Res is the Effects refs of a row of t6WriterResources, in module "books".
-func t6g7Res(rs ...ops.Resource) []tasks.Resource {
+func t6g7Res(rs ...bookres.Resource) []tasks.Resource {
 	out := make([]tasks.Resource, len(rs))
 	for i, r := range rs {
 		out[i] = tasks.Res("books", string(r))

@@ -19,8 +19,8 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/aiscan"
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // aiAuthorScanParams holds the serializable parameters for the ai.author-scan op.
@@ -117,7 +117,7 @@ func (s *Server) aiAuthorScanNative(deps t7Deps, sched func(tasks.Kind) *tasks.S
 		Perms:          t7Perms(auth.PermLibraryEditMetadata),
 		Ready:          []tasks.ReadySignal{t7SignalMemDB},
 	})
-	c.Effects = t7Writes(ops.ResAIScans)
+	c.Effects = t7Writes(bookres.AIScans)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {

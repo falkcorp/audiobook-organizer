@@ -11,9 +11,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 type tagMap map[string][]database.BookTag
@@ -198,4 +198,4 @@ func TestBookTagAdd_PerRunSource(t *testing.T) {
 }
 
 // Writes implements Fixer: it writes nothing.
-func (testFixer) Writes() []ops.Resource { return nil }
+func (testFixer) Writes() []bookres.Resource { return nil }

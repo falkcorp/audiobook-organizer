@@ -20,10 +20,10 @@ import (
 	"github.com/falkcorp/mediacore/entity"
 	"github.com/falkcorp/mediacore/tasks"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	metafetchpkg "github.com/falkcorp/audiobook-organizer/internal/plugins/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/serverdecode"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // The per-batch children and what they hold. Fixture people are Batman characters.
@@ -115,16 +115,16 @@ func TestBatchChildren_SubjectsAreOnlyTheBatch(t *testing.T) {
 				bookRef("bk-barbara"), bookFileRef("f-bk-barbara"),
 			}
 			want = append(want,
-				tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes)))
+				tasks.Res("books", string(bookres.MetadataCache)), tasks.Res("books", string(bookres.Indexes)))
 			if k.child == extractWAVBatchChildKind {
-				want = append(want, tasks.Res("books", string(ops.ResFiles)))
+				want = append(want, tasks.Res("books", string(bookres.Files)))
 			}
 			if !slices.Equal(got, want) {
 				t.Fatalf("Subjects = %v, want %v", got, want)
 			}
 			for _, r := range got {
 				switch r.Kind {
-				case string(ops.ResMetadataCache), string(ops.ResIndexes), string(ops.ResFiles):
+				case string(bookres.MetadataCache), string(bookres.Indexes), string(bookres.Files):
 				default:
 					if r.ID == "" {
 						t.Errorf("%s is a whole-kind hold: it would block every other writer of the kind, the thing a batch exists to avoid", r)

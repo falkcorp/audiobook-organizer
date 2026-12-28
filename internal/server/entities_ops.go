@@ -22,6 +22,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/authormerge"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/errhandling"
@@ -30,7 +31,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/personname"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/entities"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -171,7 +171,7 @@ func (s *Server) authorMergeNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sc
 		ConcurrencyKey: tasks.Key("books." + authorMergeOpID),
 		Perms:          t7Perms(auth.PermLibraryEditMetadata),
 	})
-	c.Effects = t7HeldBookWrites(ops.ResAuthors, ops.ResOperations)
+	c.Effects = t7HeldBookWrites(bookres.Authors, bookres.Operations)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {

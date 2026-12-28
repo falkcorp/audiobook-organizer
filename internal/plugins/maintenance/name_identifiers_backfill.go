@@ -17,7 +17,7 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 
 	"github.com/falkcorp/audiobook-organizer/internal/applygate"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -665,7 +665,7 @@ func (p *Plugin) nameIdentifiersBackfillNative(deps t6g7Deps, sched func(tasks.K
 	c.Help = nameIdentifiersBackfillNativeHelp
 	// PreviewReads: the dry run is measured to write nothing
 	// (maintenance_previews_write_nothing_test.go).
-	c.Effects = tasks.Writes(t6g7Res(t6WriterResources["ModifyBookPreservingUpdatedAt"]...)...).PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes)).PreviewReads()
+	c.Effects = tasks.Writes(t6g7Res(t6WriterResources["ModifyBookPreservingUpdatedAt"]...)...).PerItem(t6g3Res(bookres.Books), t6g3Res(bookres.MetadataCache), t6g3Res(bookres.Indexes)).PreviewReads()
 	// From zero (HEAD dropped it): the live path takes explicit ids and fills
 	// only empty fields, so a restart re-runs the same ids and changes nothing
 	// already written; a preview writes nothing.

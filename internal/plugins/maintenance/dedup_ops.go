@@ -13,9 +13,9 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	coreai "github.com/falkcorp/mediacore/integrations/ai"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/oklog/ulid/v2"
 )
@@ -134,11 +134,11 @@ func (p *Plugin) aiDedupBatchKind(deps t6g4Deps, sched *tasks.Schedule) tasks.De
 		Title: "AI author dedup batch",
 		Help:  "Submits authors to the OpenAI Batch API for dedup review (50% cheaper, up to 24h turnaround). Results land in the AI author review queue.",
 		// The batch submission writes one ai_jobs row (SubmitAuthorDedupJob).
-		// pkg/ops has no ai_jobs constant and "operations" is the undo
+		// bookres has no ai_jobs constant and "operations" is the undo
 		// journal only, so the nearest valid name is review_items: the AI
 		// author review queue the batch's results land in. Listed under
 		// "Review decisions" in the PR.
-		Effects:        tasks.Writes(t6g4Res(ops.ResReviewItems)...),
+		Effects:        tasks.Writes(t6g4Res(bookres.ReviewItems)...),
 		Perms:          taskkit.Scheduled(tasks.Permissions{Start: t6g4StartRequirement(), Manage: taskmanage.Requirement()}, sched),
 		Resume:         tasks.ResumeContinue,
 		Priority:       tasks.PriorityLow,

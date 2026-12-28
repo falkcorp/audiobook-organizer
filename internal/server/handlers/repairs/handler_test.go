@@ -21,11 +21,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	dbtest "github.com/falkcorp/audiobook-organizer/internal/books/store/storetest"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 func init() { gin.SetMode(gin.TestMode) }
@@ -862,4 +862,4 @@ func TestPlanRowsRoute_DamagedOperationRecordInRealStoreIsAConflict(t *testing.T
 }
 
 // Writes implements repairs.Fixer: it writes nothing.
-func (stubFixer) Writes() []ops.Resource { return nil }
+func (stubFixer) Writes() []bookres.Resource { return nil }

@@ -11,8 +11,8 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -308,7 +308,7 @@ func t6g2BookAtPathIndexBackfillMeta() t6g2Meta {
 		Kind:    t6g2KindBookAtPathIndexBackfill,
 		Title:   t6g2BookAtPathIndexBackfillTitle,
 		Help:    t6g2BookAtPathIndexBackfillHelp,
-		Effects: tasks.Writes(t6g2Res(ops.ResBooks)...).WholeKind(reasonWholeIndexPass),
+		Effects: tasks.Writes(t6g2Res(bookres.Books)...).WholeKind(reasonWholeIndexPass),
 		// FromZero after a restart: index writes are idempotent key sets and the
 		// sentinel is set only at the end, so an interrupted build is simply rebuilt.
 		Resume:   tasks.ResumeFromZero,

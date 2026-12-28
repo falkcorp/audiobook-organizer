@@ -26,6 +26,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/ai/resultjournal"
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
@@ -33,7 +34,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/serverdecode"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
 )
@@ -239,13 +239,13 @@ func (p *Plugin) introTranscribeNativeKind(deps t6g4Deps, sched *tasks.Schedule)
 		Help:  introTranscribeNativeHelp,
 		// HEAD declares Writes: books. The body also writes a file's timeout
 		// strikes (RecordIntroTimeout, ClearIntroTimeouts: book_files) and the
-		// whisper result journal (OpenWhisperJournal: ops.ResAIJournal, see
+		// whisper result journal (OpenWhisperJournal: bookres.AIJournal, see
 		// t6g4IntroTranscribeWrites). The run's stats aggregate (the
-		// stats:transcribe key) has no pkg/ops resource and is written outside the
+		// stats:transcribe key) has no bookres resource and is written outside the
 		// gated writer on purpose: see t6g4StatsSink.
 		// Each write holds its book (t6g4NewIntroPageStore), so the kind runs
 		// beside the scan and waits only for the book it is writing.
-		Effects: tasks.Writes(t6g4Res(t6g4IntroTranscribeWrites...)...).PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes)),
+		Effects: tasks.Writes(t6g4Res(t6g4IntroTranscribeWrites...)...).PerItem(t6g3Res(bookres.Books), t6g3Res(bookres.MetadataCache), t6g3Res(bookres.Indexes)),
 		Perms:   taskkit.Scheduled(tasks.Permissions{Start: t6g4StartRequirement(), Manage: taskmanage.Requirement()}, sched),
 		// HEAD is ResumeRestart with no checkpoint (a restartWithoutCheckpoint entry in
 		// internal/arch: only_missing re-selects every book still without a transcript), so the 05-tasks mapping is
