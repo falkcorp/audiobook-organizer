@@ -133,6 +133,9 @@ func verifyNativeWriteVia(rec fileops.BookFileHashRecorder, path string, want ma
 }
 
 func writeTagMapWithTaglib(effectivePath, tmpPath string, tags map[string][]string) error {
+	if err := tagger.UnifyTagNames(tmpPath, tags); err != nil {
+		return fmt.Errorf("taglib: %s: %w", effectivePath, err)
+	}
 	cPath := C.CString(tmpPath)
 	defer C.free(unsafe.Pointer(cPath))
 
@@ -170,6 +173,9 @@ func writeTagMapWithTaglib(effectivePath, tmpPath string, tags map[string][]stri
 }
 
 func writeSingleTagToPath(effectivePath, tmpPath, tagName, value string) error {
+	if err := tagger.UnifyTagNames(tmpPath, map[string][]string{tagName: {value}}); err != nil {
+		return fmt.Errorf("taglib: %s: %w", effectivePath, err)
+	}
 	cPath := C.CString(tmpPath)
 	defer C.free(unsafe.Pointer(cPath))
 

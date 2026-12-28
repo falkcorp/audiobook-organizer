@@ -25,7 +25,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 
+	"github.com/falkcorp/audiobook-organizer/internal/audioutil"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
@@ -194,7 +196,30 @@ func WriteTagsSafe(ctx context.Context, path string, tags map[string][]string, o
 
 // tagWriter is the taglib write WriteTagsSafe performs on its temp copy. It is
 // a variable so tests can substitute a writer that silently drops a tag.
-var tagWriter = taglib.WriteTags
+var tagWriter = writeTags
+
+// writeTags is taglib.WriteTags, for tags stored under a name in another case
+// too (UnifyTagNames).
+func writeTags(path string, tags map[string][]string, opts taglib.WriteOption) error {
+	if err := UnifyTagNames(path, tags); err != nil {
+		return err
+	}
+	return taglib.WriteTags(path, tags, opts)
+}
+
+// UnifyTagNames prepares the temporary copy at path for a TagLib write of tags:
+// an MP4 tag the write would otherwise miss, because its name is in another
+// case, gets its name in capitals. Every TagLib writer calls it first.
+func UnifyTagNames(path string, tags map[string][]string) error {
+	keys := make(map[string]bool, len(tags))
+	for key := range tags {
+		keys[strings.ToUpper(key)] = true
+	}
+	if err := audioutil.UppercaseMP4TagNames(path, keys); err != nil {
+		return fmt.Errorf("unify tag names: %w", err)
+	}
+	return nil
+}
 
 // readTags is the production tag reader (see tagReader).
 func readTags(path string) (map[string][]string, error) { return taglib.ReadTags(path) }
@@ -218,7 +243,7 @@ func readTags(path string) (map[string][]string, error) { return taglib.ReadTags
 // corrupts its target and still returns nil, the outer rename publishes it
 // either way.
 func WriteTagsInPlace(path string, tags map[string][]string, opts taglib.WriteOption) error {
-	if err := taglib.WriteTags(path, tags, opts); err != nil {
+	if err := writeTags(path, tags, opts); err != nil {
 		return fmt.Errorf("WriteTagsInPlace: %w", err)
 	}
 	return nil
