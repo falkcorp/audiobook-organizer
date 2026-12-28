@@ -40,7 +40,7 @@ const corePrefix = "github.com/falkcorp/mediacore/"
 const loaderFloorRatio = 0.8
 
 // minModulePackages is the same floor as a package count, for the other
-// loaders of this package (the hash-cost, opstest and resume-restart guards).
+// loaders of this package (the hash-cost, runner-hooks and resume-restart guards).
 // It was the literal 150 until the core module arrived; a ratio of layerOf
 // follows packages that move to core instead of tripping on them.
 var minModulePackages = int(math.Ceil(loaderFloorRatio * float64(len(layerOf))))
@@ -130,7 +130,6 @@ var layerOf = map[string]int{
 	"internal/metrics":                 0, // table: leaf
 	"internal/mtls":                    0, // computed: imports no module package
 	"internal/walkresume":              0, // computed: imports no module package
-	"internal/operations/freshness":    0, // computed: imports no module package
 	"internal/operations/opmode":       0, // computed: imports no module package
 	"internal/operations/runcap":       0, // computed: imports no module package
 	"internal/operations/state":        0, // computed: imports no module package
@@ -286,7 +285,6 @@ var layerOf = map[string]int{
 	"internal/scheduler":                       4, // table: jobs
 	"internal/testutil":                        4, // computed: max of imports=4, floored at 3
 	"internal/testutil/legacybackup":           3, // computed: max of imports=3 (internal/backup); HEAD's backup writer, test fixture code since the F8 backup flip
-	"pkg/ops/opstest":                          4, // computed: max of imports=4 (registry); a test harness, imported by tests only
 	"pkg/plugin/sdk":                           4, // computed: max of imports=4, floored at 3
 
 	// Layer 5: transport

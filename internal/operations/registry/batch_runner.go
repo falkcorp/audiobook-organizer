@@ -141,7 +141,7 @@ type batchConfig struct {
 	// returning true stops the world in the folded-but-not-committed state.
 	afterFold func() bool
 	onLease   func(chunk int)
-	// hooks are pkg/ops/opstest's injection points (RunnerHooks); nil in
+	// hooks are a test harness's injection points (RunnerHooks); nil in
 	// production, where each hook point is one nil check.
 	hooks *RunnerHooks
 }

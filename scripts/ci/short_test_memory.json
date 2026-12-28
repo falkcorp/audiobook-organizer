@@ -110,7 +110,6 @@
   "internal/versionprimary": 80,
   "internal/versions": 200,
   "internal/work": 60,
-  "pkg/ops/opstest": 220,
   "tools/cmd/orphan-nonprimary-census": 40,
   "tools/cmd/sdkguard": 30
 }

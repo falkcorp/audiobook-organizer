@@ -301,7 +301,7 @@ type Options struct {
 
 	// RunnerHooksForTest returns the test hooks of one v3 run (RunnerHooks),
 	// asked once per attempt by op id; nil, and every production registry,
-	// runs with none. Only pkg/ops/opstest sets it.
+	// runs with none. Nothing sets it since pkg/ops/opstest was deleted.
 	RunnerHooksForTest func(opID string) *RunnerHooks
 }
 

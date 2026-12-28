@@ -40,13 +40,12 @@
 // (pebble_store_chapters.go:63), so a book with no embedded markers is
 // byte-identical to a book that was never examined. Every run therefore
 // re-ffprobes that population — roughly half of single-file containers, on the
-// 40-file sample. That is accepted rather than fixed here: the only durable
-// marker available is internal/operations/freshness, which today has ZERO
-// non-test callers and would need a new ServerDeps accessor plus server wiring
-// to reach an op. That plumbing is a wider change than this op's benefit
-// justifies while the op is MANUAL-TRIGGER ONLY. `-show_chapters` reads the
+// 40-file sample. That is accepted rather than fixed here: no durable
+// "probed, found none" marker exists, and adding one (a stored stamp plus its
+// wiring) is a wider change than this op's benefit justifies while the op is
+// MANUAL-TRIGGER ONLY. `-show_chapters` reads the
 // container header, so a re-probe is cheap. If this op is ever given a Schedule,
-// wire the freshness stamp FIRST — a nightly re-probe of every markerless
+// add that marker FIRST — a nightly re-probe of every markerless
 // container is a different cost profile than an occasional manual run.
 //
 // DATA-LOSS SAFETY. There is no UpdateBook call in this file, and that is

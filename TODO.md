@@ -3875,8 +3875,7 @@ into one of the curated sections below, is a normal direct edit.
       entries only for a def that declares a write effect, or (c) a
       read-only DirtySet def keeps its entries and the dirty set is cleared
       by whatever writes. Add a registry test with a read-only DirtySet def
-      run with `dry_run` true, and have `opstest.Conformance` run one so the
-      harness catches the rest. Found in the round-2 review of 05-PR6.
+      run with `dry_run` true. Found in the round-2 review of 05-PR6.
 
 - [x] **RECONCILE-APPLY-FILE-ROWS** (done 2026-11-18, #4719: the apply repoints the row with the book, never deletes it; the scan-reads-rows question is filed as RECONCILE-SCAN-READS-FILE-ROWS) `reconcile.apply` (`internal/reconcile/reconcile.go` `ExecuteReconcile`, still reachable from the old Reconcile tab and `POST /operations/reconcile`) sets only the book row's `file_path`; the book's `book_file` rows keep pointing at the missing path (still flagged Missing), and the scan itself decides "missing" and "untracked" from `book.file_path` alone, which is the stale field. The Missing files Repairs fixer (03-PR9b) no longer goes through this op: it repoints the book and its one `book_file` row itself (journaled, revertible). Decide whether `reconcile.apply` should do the same (never delete a row) or be retired with the Reconcile tab in 03-PR10, and whether the scan should read `book_file` rows.
 
@@ -12867,9 +12866,9 @@ Work to do:
       book with no embedded markers is byte-identical to one that was never
       examined, and every run re-ffprobes that whole population (~half of
       single-file containers). That is acceptable for a manual op and NOT
-      acceptable nightly. `internal/operations/freshness` already provides
-      `Stamp`/`ClearStamps` but has **zero non-test callers** — reaching it from an
-      op needs a new `ServerDeps` accessor plus server wiring. Adding a `Schedule`
+      acceptable nightly. No durable marker
+      exists (the unused `internal/operations/freshness` interface was deleted
+      with HEAD's job system), so this needs a stored stamp plus its wiring. Adding a `Schedule`
       to the op without doing this first is the bug.
       `TestChaptersBackfill_NoMarkers_WritesNothingAndReprobes` pins the current
       behaviour and will fail loudly when the marker lands.

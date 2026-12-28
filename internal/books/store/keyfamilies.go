@@ -295,7 +295,6 @@ var keyFamilies = []KeyFamily{
 	{"operation:", "v1 operation rows", "internal/books/store/pebble_store_operations.go"},
 	{"operationlog:", "v1 operation logs", "internal/books/store/pebble_store_operations.go"},
 	{"opstate:", "v1 operation state (checkpoints; retired by the tasks flip, drained by M4)", "internal/books/store/pebble_store_operations.go"},
-	{"opstest:", "scratch keys of the pkg/ops/opstest harness's in-memory worlds (the DirtySet example drains opstest:dirty:); no production code writes it. Registered rather than given a test-only claim option on the standalone opener so the opener has no test-only surface (R1-23 seams note D20)", "pkg/ops/opstest/world.go"},
 	{"opsummary:", "v1 operation summaries (retired by the tasks flip)", "internal/books/store/pebble_store_operations.go"},
 	{"opv2:", "operations v2", "internal/books/store/pebble_store_ops_v2.go"},
 	{"candreview:", "candidate review decisions by fetch run and book", "internal/books/store/pebble_store_operations.go"},
