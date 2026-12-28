@@ -1,0 +1,25 @@
+# file: internal/arch/testdata/headjobs/walkresume.txt
+# guid: 136fff49-9072-44b1-b86f-4e0472a3a9f5
+# Shrink-only: see internal/arch/head_jobs_ratchet_test.go.
+internal/books/tasklists_test.go
+internal/externalids/backfill.go
+internal/externalids/backfill_resume_test.go
+internal/plugins/maintenance/backfill.go
+internal/plugins/maintenance/backfill_ops_test.go
+internal/plugins/maintenance/boot_backfill_params_test.go
+internal/plugins/maintenance/boot_backfill_resume_test.go
+internal/plugins/maintenance/deps.go
+internal/plugins/maintenance/deps_t6g2.go
+internal/plugins/maintenance/deps_t6g2_test.go
+internal/plugins/maintenance/kinds_t6_g2.go
+internal/plugins/maintenance/kinds_t6_g2_head_test.go
+internal/plugins/maintenance/kinds_t6_g2_test.go
+internal/plugins/maintenance/title_backfill_test.go
+internal/remux/remux.go
+internal/remux/resume_test.go
+internal/remux/transcode.go
+internal/server/external_id_backfill.go
+internal/server/malformed_m4b_wrappers.go
+internal/server/movement_atom_cleanup.go
+internal/server/movement_atom_resume_test.go
+internal/server/server_maintenance_deps.go

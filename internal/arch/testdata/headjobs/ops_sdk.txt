@@ -1,0 +1,36 @@
+# file: internal/arch/testdata/headjobs/ops_sdk.txt
+# guid: ee9b89ab-227b-42a6-8e0e-4980e02fb702
+# Shrink-only: see internal/arch/head_jobs_ratchet_test.go.
+internal/audiobooks/revert_opswriter_test.go
+internal/books/module.go
+internal/operations/opswriter/evidence.go
+internal/operations/opswriter/evidence_test.go
+internal/operations/opswriter/fence.go
+internal/operations/opswriter/writer.go
+internal/operations/opswriter/writer_test.go
+internal/operations/registry/batch_hooks.go
+internal/operations/registry/batch_runner.go
+internal/operations/registry/batch_runner_stop_test.go
+internal/operations/registry/batch_runner_test.go
+internal/operations/registry/dirty_set_pebble_test.go
+internal/operations/registry/finish.go
+internal/operations/registry/finish_without_resuming_test.go
+internal/operations/registry/fixer_resume_real_writer_test.go
+internal/operations/registry/registry.go
+internal/operations/registry/v3_adapter.go
+internal/operations/registry/v3_adapter_test.go
+internal/operations/registry/v3_examples_test.go
+internal/operations/registry/v3_writer_evidence_test.go
+internal/plugins/dedup/kinds_chain_test.go
+internal/plugins/maintenance/repairs_ops_planonly_test.go
+internal/repairs/writer.go
+internal/repairs/writer_declared.go
+internal/scheduler/clock_seam_test.go
+internal/scheduler/cron.go
+internal/scheduler/v3_schedule.go
+internal/scheduler/v3_schedule_test.go
+internal/server/handlers/repairs/handler_test.go
+internal/server/metadata_ops.go
+internal/server/operation_revert_on_core.go
+internal/server/operation_revert_on_core_test.go
+internal/server/wire_ops_v3_routes.go
