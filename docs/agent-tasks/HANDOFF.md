@@ -259,7 +259,7 @@ match, then the file tag; ties are held).
 | --- | --- | --- | --- | --- |
 | 30a | [x] Combined-author fixer: settle the held books from applied metadata | Opus | [author-index/TASK-01](author-index/TASK-01-combined-author-leftovers.md) | No deps; beside 30b |
 | 30b | [x] Fix authors: extend author-id-repair (dangling, tombstoned) and add one member for the rest (snapshot conflict, not primary, duplicate name) | Opus | [author-index/TASK-02](author-index/TASK-02-author-conflict-resolver.md) | No deps; skips combined books (30a) |
-| 30c | Prod run of both fixers + backfill, confirm the index is trusted | Claude | [author-index/TASK-03](author-index/TASK-03-prod-run.md) | After 30a + 30b deploy |
+| 30c | [x] Prod run of both fixers, index confirmed trusted (2026-12-27; result in the file) | Claude | [author-index/TASK-03](author-index/TASK-03-prod-run.md) | After 30a + 30b deploy |
 
 Author, narrator and publisher dupes (owner ask 2026-12-21). Read
 [contributor-dupes/README](contributor-dupes/README.md) first. The author dupes page
@@ -291,7 +291,7 @@ this section. Read [every-job-beside-scan/README](every-job-beside-scan/README.m
 
 | # | Task | File |
 | --- | --- | --- |
-| 7 | [x] **Sonnet.** Prod check done 2026-12-19 ("Step 4 findings" in the file). The 74 refused owner picks are covered by PR #5475 (2026-12-20, re-landed in 4fa7573, v0.235.41+): any seen owner-review pin now lifts transcript identity_stale, so the planned Opus loosening is not needed ("Superseded" in the file). The author-index credits backfill ran 2026-12-21 (6 written); the rest is rows 30a-30c | [prod-log-fixes-2026-12/TASK-06](prod-log-fixes-2026-12/TASK-06-small-log-fixes.md) |
+| 7 | [x] **Sonnet.** Prod check done 2026-12-19 ("Step 4 findings" in the file). The 74 refused owner picks are covered by PR #5475 (2026-12-20, re-landed in 4fa7573, v0.235.41+): any seen owner-review pin now lifts transcript identity_stale, so the planned Opus loosening is not needed ("Superseded" in the file). The author-index credits backfill ran 2026-12-21 (6 written); the rest was rows 30a-30c, done 2026-12-27 | [prod-log-fixes-2026-12/TASK-06](prod-log-fixes-2026-12/TASK-06-small-log-fixes.md) |
 | 8 | [x] **Sonnet.** Prod check done 2026-12-19 ("Production findings" in the file): ~20k stale `needs_rescan` book folders per daily scan, now also ERROR in `fast_scan.go`. Do steps 1-3 of that section | [prod-log-fixes-2026-12/TASK-04](prod-log-fixes-2026-12/TASK-04-missing-scan-folder.md) |
 | 16 | [x] **Sonnet.** Deep scan progress counts every pending file, not one batch | [finish-2026-12/TASK-03](finish-2026-12/TASK-03-scan-progress-total.md) |
 | 17 | **Opus.** Releases collect `changelog.d/` again (leave the PR unmerged) | [finish-2026-12/TASK-04](finish-2026-12/TASK-04-changelog-on-release.md) |
