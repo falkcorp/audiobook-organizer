@@ -299,7 +299,6 @@ func Table() map[string][]ops.Resource {
 		// key space. It writes no book row.
 		"RecordPathChange": {ops.ResBooks},
 		// The v1 operation rows: op_result:<op>:<book>, operation:<id> and operationlog:<id>:*.
-		"CreateOperationResult":         {ops.ResOperations},
 		"DeleteOperationWithLogs":       {ops.ResOperations},
 		"CreateOperationChange":         {ops.ResOperations},
 		"JournalStep":                   {ops.ResOperations},

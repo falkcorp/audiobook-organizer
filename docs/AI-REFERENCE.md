@@ -101,7 +101,7 @@ The Go binary embeds the compiled React app. A single process serves both the AP
 
 ### `internal/operations` — Operation support types and subpackages
 The legacy v1 queue (`OperationQueue`, `Enqueue`, `SaveCheckpoint`) no longer exists; plugin ops run through the registry below. This package now holds shared types and helpers. Redesign plan: `docs/proposals/2026-10-holistic/05-operations-v3.md`.
-- **state.go** — `OperationState` (persisted operation state) and the state reader/writer interfaces
+- **state.go** — `OperationState` (persisted operation state) saved as the run's named checkpoint
 - **progress.go** — `ProgressReporter`, `OperationFunc`, `LoggerFromReporter`
 - **selection.go** — `ResolveBookIDs`, resolves a `SelectionSpec` to book IDs
 - **trigger_source.go** — `WithTriggerSource` / `TriggerSourceFromContext` / `IsManual`, carry what triggered a run in the context

@@ -31,16 +31,16 @@ func TestBulkFetchByIDs_SkipsRetiredBooks(t *testing.T) {
 	store, _, _ := newFastpathMockStore(books, nil)
 	var ledgerMu sync.Mutex
 	ledger := map[string]string{}
-	store.CreateOperationResultFunc = func(r *database.OperationResult) error {
+	results := resultFunc(func(r *database.OperationResult) error {
 		ledgerMu.Lock()
 		ledger[r.BookID] = r.Status
 		ledgerMu.Unlock()
 		return nil
-	}
+	})
 	srv := &Server{store: store, metadataFetchService: metafetch.NewService(store)}
 	rec := &recordingProgress{}
 
-	if _, err := srv.runBulkMetadataFetchForBookIDs(withResultRun(context.Background(), "op-bulk-retired", store), "op-bulk-retired",
+	if _, err := srv.runBulkMetadataFetchForBookIDs(withResultRun(context.Background(), "op-bulk-retired", results), "op-bulk-retired",
 		[]string{"b-trashed", "b-merged", "b-plain"}, operations.BulkMetadataFetchParams{}, store, rec); err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -68,8 +68,7 @@ func TestBulkFetchAll_SkipsRetiredBooks(t *testing.T) {
 				{ID: "b2", Title: "The Killing Joke", MergedIntoBookID: new("b3")},
 			}, nil
 		},
-		GetAllAuthorsFunc:       func() ([]database.Author, error) { return nil, nil },
-		GetOperationResultsFunc: func(string) ([]database.OperationResult, error) { return nil, nil },
+		GetAllAuthorsFunc: func() ([]database.Author, error) { return nil, nil },
 	}
 	srv := &Server{store: store, metadataFetchService: metafetch.NewService(store)}
 	rec := &recordingProgress{}
@@ -80,7 +79,7 @@ func TestBulkFetchAll_SkipsRetiredBooks(t *testing.T) {
 	// returns context.Canceled.
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	incomplete, err := srv.runBulkMetadataFetchAll(withResultRun(ctx, "op-all-retired", store), "op-all-retired", operations.BulkMetadataFetchParams{}, store, rec)
+	incomplete, err := srv.runBulkMetadataFetchAll(withResultRun(ctx, "op-all-retired", &resultLog{}), "op-all-retired", operations.BulkMetadataFetchParams{}, store, rec)
 	if err != nil || incomplete {
 		t.Fatalf("run = (%v, %v), want (false, nil): retired books must never reach the worker pool", incomplete, err)
 	}

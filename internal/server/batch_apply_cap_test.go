@@ -193,15 +193,20 @@ func capCandidatesReq(t *testing.T, srv *Server, n int) *httptest.ResponseRecord
 	return w
 }
 
+// failingResults counts and fails every read of a run's results.
+type failingResults struct{ reads *atomic.Int32 }
+
+func (failingResults) CreateOperationResult(*database.OperationResult) error { return nil }
+func (f failingResults) GetOperationResults(string) ([]database.OperationResult, error) {
+	f.reads.Add(1)
+	return nil, errors.New("synthetic")
+}
+
 func TestHandleBatchApplyCandidates_RefusesOverTheCap(t *testing.T) {
 	withBulkApplyCapServer(t, 3)
 	var storeReads atomic.Int32
-	srv := &Server{store: &database.MockStore{
-		GetOperationResultsFunc: func(string) ([]database.OperationResult, error) {
-			storeReads.Add(1)
-			return nil, errors.New("must not be reached")
-		},
-	}}
+	srv := &Server{store: &database.MockStore{}}
+	serveResults(srv, failingResults{&storeReads})
 	w := capCandidatesReq(t, srv, 4)
 	require.Equal(t, http.StatusUnprocessableEntity, w.Code, w.Body.String())
 	require.Contains(t, w.Body.String(), "BULK_APPLY_CAP_EXCEEDED")
@@ -212,15 +217,10 @@ func TestHandleBatchApplyCandidates_RefusesOverTheCap(t *testing.T) {
 func TestHandleBatchApplyCandidates_ExactlyTheCapReachesTheStore(t *testing.T) {
 	withBulkApplyCapServer(t, 3)
 	var storeReads atomic.Int32
-	srv := &Server{store: &database.MockStore{
-		GetOperationResultsFunc: func(string) ([]database.OperationResult, error) {
-			storeReads.Add(1)
-			// Failing the results load keeps the test off the apply machinery;
-			// reaching it at all is what proves the gate let the request through.
-			return nil, errors.New("synthetic")
-		},
-	}}
-	serveResults(srv, srv.store.(*database.MockStore))
+	srv := &Server{store: &database.MockStore{}}
+	// Failing the results load keeps the test off the apply machinery; reaching
+	// it at all is what proves the gate let the request through.
+	serveResults(srv, failingResults{&storeReads})
 	w := capCandidatesReq(t, srv, 3)
 	require.Equal(t, http.StatusInternalServerError, w.Code, w.Body.String())
 	require.Equal(t, int32(1), storeReads.Load())

@@ -31,13 +31,14 @@ import (
 // asCaller runs one batch-apply-candidates request as a caller holding exactly
 // perms. Auth is on and the store has users, so the permission check is the real
 // one (auth.Can on the request's permission set), not the first-run bypass.
-func asCaller(t *testing.T, store *database.MockStore, pool *FileIOPool, body string, perms ...auth.Permission) *httptest.ResponseRecorder {
+func asCaller(t *testing.T, f *preflightFixture, pool *FileIOPool, body string, perms ...auth.Permission) *httptest.ResponseRecorder {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
+	store := f.store
 	store.CountUsersFunc = func() (int, error) { return 2, nil }
 	config.SetForTest(func(c *config.Config) { c.EnableAuth = true })
 	s := &Server{store: store, metadataFetchService: metafetch.NewService(store), fileIOPool: pool}
-	serveResults(s, store)
+	serveResults(s, f.results)
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
 	c.Request = httptest.NewRequest(http.MethodPost, "/api/v1/metadata/batch-apply-candidates", strings.NewReader(body))
@@ -59,7 +60,7 @@ func TestBatchApplyCandidates_RenameIsDecidedByTheCallersPermission(t *testing.T
 		store := &database.MockStore{}
 		f := newPreflightFixture(t, store, "{title} - {track:x}")
 		f.countWrites()
-		w := asCaller(t, store, stoppedPool(), batchApplyOneBody, auth.PermLibraryView, auth.PermLibraryEditMetadata)
+		w := asCaller(t, f, stoppedPool(), batchApplyOneBody, auth.PermLibraryView, auth.PermLibraryEditMetadata)
 		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 		body := w.Body.String()
 		require.Contains(t, body, `"applied":1`, body)
@@ -69,8 +70,8 @@ func TestBatchApplyCandidates_RenameIsDecidedByTheCallersPermission(t *testing.T
 	})
 	t.Run("organizer: the rename preflight still refuses", func(t *testing.T) {
 		store := failOnWriteStore(t)
-		newPreflightFixture(t, store, "{title} - {track:x}")
-		w := asCaller(t, store, stoppedPool(), batchApplyOneBody,
+		f := newPreflightFixture(t, store, "{title} - {track:x}")
+		w := asCaller(t, f, stoppedPool(), batchApplyOneBody,
 			auth.PermLibraryView, auth.PermLibraryEditMetadata, auth.PermLibraryOrganize)
 		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 		body := w.Body.String()
@@ -101,11 +102,10 @@ func TestBatchApplyCandidates_QueuedBookCarriesTheDecidedRename(t *testing.T) {
 			t.Cleanup(func() { config.ReplaceForTest(orig) })
 
 			store := newOpsFake(t)
-			store.EXPECT().GetOperationResults("op").Return(nil, nil)
 			store.EXPECT().CountUsers().Return(2, nil)
 			reg := opsregistry.New(store, slog.New(slog.DiscardHandler), 1, nil)
 			s := &Server{store: store, opRegistry: reg}
-			serveResults(s, store)
+			serveResults(s, &resultLog{})
 			require.NoError(t, s.RegisterApplyWhenScannedOp(reg))
 			scan, err := scanlock.Books.LockSet(context.Background(), []string{"b1"})
 			require.NoError(t, err)

@@ -9,7 +9,6 @@ package server
 
 import (
 	"encoding/json"
-	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -32,12 +31,9 @@ func TestBatchApplyCandidates_ReportsUnreadableBooks(t *testing.T) {
 			store := &database.MockStore{}
 			f := newPreflightFixture(t, store, "{title} - {track:02d}")
 			f.countWrites()
-			rows, err := store.GetOperationResultsFunc("op")
-			require.NoError(t, err)
 			if tc.withBadRow {
-				rows = append(rows, database.OperationResult{OperationID: "op", BookID: "b2", ResultJSON: "{", Status: "matched"})
+				require.NoError(t, f.results.CreateOperationResult(&database.OperationResult{OperationID: "op", BookID: "b2", ResultJSON: "{", Status: "matched"}))
 			}
-			store.GetOperationResultsFunc = func(string) ([]database.OperationResult, error) { return rows, nil }
 			b1 := store.GetBookByIDFunc
 			store.GetBookByIDFunc = func(id string) (*database.Book, error) {
 				if id != "b1" {
@@ -46,7 +42,7 @@ func TestBatchApplyCandidates_ReportsUnreadableBooks(t *testing.T) {
 				return b1(id)
 			}
 
-			body := runBatchApplyCandidates(t, store, nil).Body.String()
+			body := runBatchApplyCandidates(t, f, nil).Body.String()
 			require.Contains(t, body, tc.want, body)
 			require.Contains(t, body, `"applied":1`, body)
 			require.Contains(t, body, `"blocked_count":0`, body)
@@ -54,29 +50,10 @@ func TestBatchApplyCandidates_ReportsUnreadableBooks(t *testing.T) {
 	}
 }
 
-// memResults is an in-memory previewResultStore.
-type memResults struct {
-	mu   sync.Mutex
-	rows []database.OperationResult
-}
-
-func (m *memResults) CreateOperationResult(r *database.OperationResult) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.rows = append(m.rows, *r)
-	return nil
-}
-
-func (m *memResults) GetOperationResults(string) ([]database.OperationResult, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return append([]database.OperationResult(nil), m.rows...), nil
-}
-
 // The preview op saves the count in a reserved index row under its own op id,
 // keyed so it can never be mistaken for a book's report row (no verdict).
 func TestBulkApplyPreview_IndexRowSavesUnreadableBooks(t *testing.T) {
-	results := &memResults{}
+	results := &resultLog{}
 	require.NoError(t, writePreviewIndexRow(results, "pv", 2))
 
 	rows, err := results.GetOperationResults("pv")
@@ -89,8 +66,4 @@ func TestBulkApplyPreview_IndexRowSavesUnreadableBooks(t *testing.T) {
 	var asReportRow bulkApplyPreviewRow
 	require.NoError(t, json.Unmarshal([]byte(rows[0].ResultJSON), &asReportRow))
 	require.Empty(t, asReportRow.Verdict, "the index row must carry no verdict")
-}
-
-func (*memResults) ReviewDecisions(string) (map[string]database.ReviewDecision, error) {
-	return nil, nil
 }

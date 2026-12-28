@@ -268,7 +268,6 @@ type serverTagReader interface {
 type serverOperationReader interface {
 	GetInterruptedOperations() ([]database.Operation, error)
 	GetOperationByID(id string) (*database.Operation, error)
-	GetOperationResults(operationID string) ([]database.OperationResult, error)
 	GetRecentOperations(limit int) ([]database.Operation, error)
 	ListOperations(limit int, offset int) ([]database.Operation, int, error)
 }
@@ -289,7 +288,6 @@ type serverOperationReader interface {
 type serverOperationWriter interface {
 	AddOperationLog(operationID string, level string, message string, details *string) error
 	CreateOperationChange(change *database.OperationChange) error
-	CreateOperationResult(result *database.OperationResult) error
 	UpdateOperationError(id string, errorMessage string) error
 	UpdateOperationResultData(id string, resultData string) error
 	UpdateOperationStatus(id string, status string, progress int, total int, message string) error

@@ -13,12 +13,6 @@ import (
 // Store slices for the metadata ops and the small pools around them. Each was
 // database.Store -- 398 methods -- until 2026-08-19.
 
-// operationResultStore is the op bookkeeping the bulk fetches share.
-type operationResultStore interface {
-	CreateOperationResult(result *database.OperationResult) error
-	GetOperationResults(operationID string) ([]database.OperationResult, error)
-}
-
 // bulkMetadataFetchStore: runBulkMetadataFetchAll. The two cache helpers it
 // forwards into already declare database.RawKVStore, so that is embedded by name.
 type bulkMetadataFetchStore interface {
@@ -36,7 +30,6 @@ type bulkMetadataFetchStore interface {
 type bulkMetadataFetchCommon interface {
 	database.ReviewDecisionReader
 	SetReviewDecision(string, string, database.ReviewDecision) error
-	operationResultStore
 	database.RawKVStore
 
 	GetAllAuthors() ([]database.Author, error)
@@ -109,11 +102,11 @@ func withCachedImportPaths(books bookReader) bookReader {
 	return &importRootsCachedBooks{bookReader: books, roots: metabatch.NewImportRootsCache(books)}
 }
 
-// metadataResultsReader is the cache-refresh path: it only reads op history.
+// metadataResultsReader is what the cache refresh reads from the books store;
+// the results themselves come from the core runs.
 type metadataResultsReader interface {
 	metabatch.CandidateFetchOpLister
 	database.ReviewDecisionReader
-	GetOperationResults(operationID string) ([]database.OperationResult, error)
 }
 
 // rawKVWriter: FileIOPool persists pending file ops under a raw key prefix and

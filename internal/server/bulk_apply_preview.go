@@ -257,13 +257,6 @@ func previewBulkApplyRow(svc previewService, id string, plan cachedApplyPlan, wr
 	return row
 }
 
-// previewResultStore is where the op writes its report.
-type previewResultStore interface {
-	CreateOperationResult(result *database.OperationResult) error
-	database.ReviewDecisionReader
-	GetOperationResults(operationID string) ([]database.OperationResult, error)
-}
-
 // previewSummarySvc is previewService plus the cached-book summaries an
 // "all cached" run lists.
 type previewSummarySvc interface {
@@ -279,7 +272,6 @@ type bulkApplyPreviewStore interface {
 	previewSummarySvc
 	claimBookReader
 	database.ReviewDecisionReader
-	GetOperationResults(operationID string) ([]database.OperationResult, error)
 }
 
 // previewReportWriter is the dry run's one write: its own report rows, filed under
@@ -300,7 +292,7 @@ type bulkApplyPreviewEnv struct {
 type previewParts struct {
 	previewSummarySvc
 	claimBookReader
-	previewResultStore
+	database.ReviewDecisionReader
 }
 
 // bulkApplyPreviewCore is the op body, shared by HEAD's shell and the native kind
