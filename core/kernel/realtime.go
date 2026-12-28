@@ -51,9 +51,8 @@ type kernelRealtime struct {
 // realtimeOptions maps core.realtime.* (05-realtime §8) onto the hub's
 // Options. ring_size is passed through as configured (a negative value is
 // refused by the hub; the section default is 4096, which the journal's live
-// tail needs, seams.d/F6-05.md). max_coalesce_keys has no hub
-// option (the bus's coalescer has no key bound, seams.d/F6-02.md; todo.d), so
-// it is not read. AllowNoControlTopics stays false. The four live keys are
+// tail needs, seams.d/F6-05.md). max_coalesce_keys is the
+// bus's (buildEvents), not the hub's. AllowNoControlTopics stays false. The four live keys are
 // also read through Options.Live by newKernelRealtime.
 func realtimeOptions(s realtimeSettings) realtime.Options {
 	return realtime.Options{

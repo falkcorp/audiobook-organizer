@@ -108,6 +108,10 @@ type BatchJob = StoredJob
 // b must be an indexed batch over the store's own keyspace
 // (Keyspace.NewIndexedBatch), so a second Transition of one job in one batch
 // sees the first.
+//
+// Open yields an error in the place of a job it cannot read and goes on with the
+// next one: an error does not mean the sequence has ended, and a caller that
+// needs every job stops at the first.
 type JobStore interface {
 	Get(ctx context.Context, id BatchJobID) (StoredJob, error)
 	Open(ctx context.Context) iter.Seq2[StoredJob, error]                                                 // non-terminal jobs, payload omitted
@@ -257,14 +261,15 @@ func (s nativeStore) Get(ctx context.Context, id BatchJobID) (out StoredJob, err
 // snapshot so a job is never listed twice or half moved. The snapshot is closed
 // before the first job is yielded: a poll that calls a provider for each job
 // holds no storage lease while it does, and a failed Close still has a consumer
-// to be reported to. An index row whose job row is missing, or a row that
-// cannot be decoded, ends the sequence with an error after the jobs before it:
-// a poll that cannot read a job must not treat it as absent.
+// to be reported to. An index row whose job row is missing, or a row that cannot
+// be decoded, is yielded as an error in its place and the listing goes on: a
+// poll that cannot read a job must not treat it as absent, and must not make the
+// jobs after it wait. A failed scan ends the sequence with its error.
 func (s nativeStore) Open(ctx context.Context) iter.Seq2[StoredJob, error] {
 	return func(yield func(StoredJob, error) bool) {
-		jobs, err := s.readOpen(ctx)
-		for _, j := range jobs {
-			if !yield(j, nil) {
+		rows, err := s.readOpen(ctx)
+		for _, r := range rows {
+			if !yield(r.job, r.err) {
 				return
 			}
 		}
@@ -274,10 +279,16 @@ func (s nativeStore) Open(ctx context.Context) iter.Seq2[StoredJob, error] {
 	}
 }
 
-// readOpen reads the open jobs from one snapshot and closes it. It returns the
-// jobs read before the first failure together with that failure; a failed Close
-// is the error when nothing else failed.
-func (s nativeStore) readOpen(ctx context.Context) (jobs []StoredJob, err error) {
+// openRow is one row of the open index: its job, or why it cannot be read.
+type openRow struct {
+	job StoredJob
+	err error
+}
+
+// readOpen reads the open index from one snapshot and closes it. It returns the
+// rows read before a failure of the scan itself together with that failure; a
+// failed Close is the error when nothing else failed.
+func (s nativeStore) readOpen(ctx context.Context) (rows []openRow, err error) {
 	snap, err := s.ks.Snapshot()
 	if err != nil {
 		return nil, fmt.Errorf("ai: list open jobs: %w", err)
@@ -287,27 +298,34 @@ func (s nativeStore) readOpen(ctx context.Context) (jobs []StoredJob, err error)
 			err = fmt.Errorf("ai: list open jobs: close snapshot: %w", cerr)
 		}
 	}()
+	readJob := func(key []byte) (StoredJob, error) {
+		segs, err := keys.Split(key)
+		if err != nil || len(segs) != 3 {
+			return StoredJob{}, fmt.Errorf("ai: open index key %q is not an index row", key)
+		}
+		id := BatchJobID(segs[2])
+		raw, err := snap.Get(ctx, jobKey(id))
+		if err != nil {
+			return StoredJob{}, fmt.Errorf("ai: open index row of job %s has no readable job: %w", id, err)
+		}
+		j, err := decodeJob(raw)
+		if err != nil {
+			return StoredJob{}, fmt.Errorf("ai: open job %s: %w", id, err)
+		}
+		return j, nil
+	}
 	prefix := openPrefix()
 	for kv, serr := range snap.Scan(ctx, storage.ScanOptions{Start: prefix, End: keys.PrefixEnd(prefix)}) {
 		if serr != nil {
-			return jobs, fmt.Errorf("ai: list open jobs: %w", serr)
+			return rows, fmt.Errorf("ai: list open jobs: %w", serr)
 		}
-		segs, kerr := keys.Split(kv.Key)
-		if kerr != nil || len(segs) != 3 {
-			return jobs, fmt.Errorf("ai: open index key %q is not an index row", kv.Key)
+		j, rerr := readJob(kv.Key)
+		if rerr != nil && ctx.Err() != nil {
+			return rows, fmt.Errorf("ai: list open jobs: %w", ctx.Err())
 		}
-		id := BatchJobID(segs[2])
-		raw, gerr := snap.Get(ctx, jobKey(id))
-		if gerr != nil {
-			return jobs, fmt.Errorf("ai: open index row of job %s has no readable job: %w", id, gerr)
-		}
-		j, derr := decodeJob(raw)
-		if derr != nil {
-			return jobs, derr
-		}
-		jobs = append(jobs, j)
+		rows = append(rows, openRow{job: j, err: rerr})
 	}
-	return jobs, nil
+	return rows, nil
 }
 
 // Create stages j, its payload and its open-index row into b, expecting the

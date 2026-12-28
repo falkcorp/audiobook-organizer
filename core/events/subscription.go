@@ -95,6 +95,9 @@ const maxQueueSize = 65536
 // defaultQueueSize is core.events.queue_size's default (§5E.9).
 const defaultQueueSize = 256
 
+// defaultMaxCoalesceKeys is core.realtime.max_coalesce_keys's default (05-realtime §8).
+const defaultMaxCoalesceKeys = 10000
+
 // QueueSize sets the subscription's queue length: default
 // core.events.queue_size (256); max 65536. A value outside [1, 65536] makes
 // the subscription invalid.
@@ -124,7 +127,8 @@ func KeyFilter(f func(key string) bool) SubOption {
 // Coalesce delivers at most one event per Key per window (latest wins): the
 // first event of a key opens its window, and the latest event of that key is
 // delivered when the window ends. Events with the empty Key are delivered
-// uncoalesced. A window that is not positive makes the subscription invalid.
+// uncoalesced, and so is an event that would open one key more than
+// BusOptions.MaxCoalesceKeys. A window that is not positive makes the subscription invalid.
 func Coalesce(window time.Duration) SubOption {
 	return func(c *subConfig) {
 		if window <= 0 {

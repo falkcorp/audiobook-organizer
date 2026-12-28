@@ -830,12 +830,11 @@ func series(t *testing.T, g prometheus.Gatherer, family string, want map[string]
 	return 0
 }
 
-// A job row the store cannot read ends the open listing there, after the jobs
-// before it. The poll advances those jobs and then returns the error: before,
-// one damaged row meant nothing was polled at all, so every job listed ahead of
-// it stopped advancing too. Every write is a compare-and-set from the state the
-// poll read, so acting on the partial list is safe.
-func TestBatchPoll_AdvancesTheJobsListedBeforeADamagedRow(t *testing.T) {
+// A job row the store cannot read holds up no other job: the poll advances the
+// jobs on both sides of it and then returns the row's error. Every write is a
+// compare-and-set from the state the poll read, so acting on the partial list is
+// safe.
+func TestBatchPoll_AdvancesTheJobsAroundADamagedRow(t *testing.T) {
 	t.Parallel()
 	e := newBatchEnv(t)
 	ids := []ai.BatchJobID{e.submit(1), e.submit(1), e.submit(1)}
@@ -861,11 +860,16 @@ func TestBatchPoll_AdvancesTheJobsListedBeforeADamagedRow(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "list open jobs") {
 		t.Fatalf("PollBatches = %+v, %v; want the listing error returned", res, err)
 	}
-	if res.Polled != 1 || res.ApplyStaged != 1 {
-		t.Errorf("PollBatches = %+v, want the one job listed before the damage polled and its apply run staged", res)
+	if !strings.Contains(err.Error(), string(ids[1])) {
+		t.Errorf("the error does not name the damaged job %s: %v", ids[1], err)
 	}
-	if j := e.mustJob(ids[0]); j.State != ai.JobApplying {
-		t.Errorf("the job listed before the damaged row is %s, want Applying: it must not wait on the damage", j.State)
+	if res.Polled != 2 || res.ApplyStaged != 2 {
+		t.Errorf("PollBatches = %+v, want both readable jobs polled and their apply runs staged", res)
+	}
+	for _, id := range []ai.BatchJobID{ids[0], ids[2]} {
+		if j := e.mustJob(id); j.State != ai.JobApplying {
+			t.Errorf("job %s is %s, want Applying: it must not wait on the damaged row", id, j.State)
+		}
 	}
 }
 

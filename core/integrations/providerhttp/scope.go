@@ -166,7 +166,6 @@ func MergeLimits(base integrations.Limits, over *integrations.Limits) integratio
 		maps.Copy(merged, o.Holds.Durations)
 		base.Holds.Durations = merged
 	}
-	base.Holds.Persist = base.Holds.Persist || o.Holds.Persist
 	return base
 }
 

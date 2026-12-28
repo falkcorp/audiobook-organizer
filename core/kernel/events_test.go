@@ -32,7 +32,7 @@ func newTestKernelEvents(t *testing.T, queueSize int, closeDrain time.Duration) 
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
-	ke, err := newKernelEvents(p, slog.New(slog.NewTextHandler(io.Discard, nil)), queueSize, closeDrain, nil)
+	ke, err := newKernelEvents(p, slog.New(slog.NewTextHandler(io.Discard, nil)), queueSize, 0, closeDrain, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

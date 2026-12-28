@@ -4,6 +4,7 @@
 package config
 
 import (
+	"reflect"
 	"testing"
 )
 
@@ -74,5 +75,18 @@ func TestGuestServiceTokens_DefaultOff(t *testing.T) {
 	c := factoryDefaultConfigForTest()
 	if c.CFGuestServiceTokens || c.InviteEmailServiceToken || c.CFServiceAuthPolicyID != "" {
 		t.Fatalf("defaults must be off/empty: %+v", c)
+	}
+}
+
+// The invite sender dials smtp_host unguarded because only the operator can set
+// it. A JSON name on any SMTP setting would let a settings write reach the host:
+// move the sender to the notify/email instance's guarded dial first
+// (docs/agent-tasks/platform-core/seams.d/F7-09-T2.md, obligation 3).
+func TestInviteConfig_SMTPIsEnvironmentOnly(t *testing.T) {
+	for _, name := range []string{"SMTPHost", "SMTPPort", "SMTPUsername", "SMTPPassword", "SMTPFrom"} {
+		f, ok := reflect.TypeFor[Config]().FieldByName(name)
+		if !ok || f.Tag.Get("json") != "-" {
+			t.Errorf("Config.%s json tag = %q (found %v), want \"-\"", name, f.Tag.Get("json"), ok)
+		}
 	}
 }

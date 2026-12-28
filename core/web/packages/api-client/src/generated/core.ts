@@ -1906,7 +1906,6 @@ export type components = {
                         [key: string]: string;
                     };
                     max?: string;
-                    persist: boolean;
                 };
                 max_concurrent?: number;
                 max_retries?: number;
@@ -1954,7 +1953,6 @@ export type components = {
                         [key: string]: string;
                     };
                     max?: string;
-                    persist: boolean;
                 };
                 max_concurrent?: number;
                 max_retries?: number;
@@ -1996,7 +1994,6 @@ export type components = {
                         [key: string]: string;
                     };
                     max?: string;
-                    persist: boolean;
                 };
                 max_concurrent?: number;
                 max_retries?: number;
@@ -2262,7 +2259,6 @@ export type components = {
                             [key: string]: string;
                         };
                         max?: string;
-                        persist: boolean;
                     };
                     max_concurrent?: number;
                     max_retries?: number;
@@ -2304,7 +2300,6 @@ export type components = {
                             [key: string]: string;
                         };
                         max?: string;
-                        persist: boolean;
                     };
                     max_concurrent?: number;
                     max_retries?: number;

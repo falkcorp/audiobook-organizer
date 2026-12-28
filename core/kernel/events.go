@@ -50,16 +50,16 @@ type kernelEvents struct {
 const defaultCloseDrain = 2 * time.Second
 
 // newKernelEvents builds the bus over the core metrics scope
-// <namespace>.events. queueSize 0 and closeDrain 0 take the defaults (256,
-// 2 s). origin reads a publish's actor and task run from its context; nil
+// <namespace>.events. queueSize 0, maxCoalesceKeys 0 and closeDrain 0 take the
+// defaults (256, 10000, 2 s). origin reads a publish's actor and task run from its context; nil
 // until the owners of those values (auth at F4-08, tasks at F5) land.
-func newKernelEvents(p *metrics.Provider, l *slog.Logger, queueSize int, closeDrain time.Duration,
+func newKernelEvents(p *metrics.Provider, l *slog.Logger, queueSize, maxCoalesceKeys int, closeDrain time.Duration,
 	origin func(ctx context.Context) (actor, runID string)) (*kernelEvents, error) {
 	sc, err := p.Core("events", "topic", "subscriber", "reason")
 	if err != nil {
 		return nil, fmt.Errorf("kernel: events metrics scope: %w", err)
 	}
-	bus, err := events.NewBus(events.BusOptions{Logger: l, Metrics: sc, QueueSize: queueSize, Origin: origin})
+	bus, err := events.NewBus(events.BusOptions{Logger: l, Metrics: sc, QueueSize: queueSize, MaxCoalesceKeys: maxCoalesceKeys, Origin: origin})
 	if err != nil {
 		return nil, fmt.Errorf("kernel: events bus: %w", err)
 	}

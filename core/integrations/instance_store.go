@@ -173,7 +173,6 @@ type dailyJSON struct {
 type holdsJSON struct {
 	Durations map[string]time.Duration `json:"durations,omitempty"`
 	Max       time.Duration            `json:"max,omitzero"`
-	Persist   bool                     `json:"persist,omitzero"`
 }
 
 // rowCodec is the stored form of a row (M1.4 "Native store").
@@ -187,7 +186,7 @@ func toLimitsJSON(l *Limits) *limitsJSON {
 	out := &limitsJSON{
 		RPS: l.RPS, Burst: l.Burst, MaxRetries: l.MaxRetries, Timeout: l.Timeout,
 		RetryAfterMax: l.RetryAfterMax, MaxConcurrent: l.MaxConcurrent, Breaker: l.Breaker,
-		Holds: holdsJSON{Max: l.Holds.Max, Persist: l.Holds.Persist},
+		Holds: holdsJSON{Max: l.Holds.Max},
 	}
 	if l.Daily != nil {
 		d := &dailyJSON{Total: l.Daily.Total, Background: l.Daily.Background, Counters: l.Daily.Counters}
@@ -214,7 +213,7 @@ func fromLimitsJSON(j *limitsJSON) (*Limits, error) {
 	l := &Limits{
 		RPS: j.RPS, Burst: j.Burst, MaxRetries: j.MaxRetries, Timeout: j.Timeout,
 		RetryAfterMax: j.RetryAfterMax, MaxConcurrent: j.MaxConcurrent, Breaker: j.Breaker,
-		Holds: HoldPolicy{Max: j.Holds.Max, Persist: j.Holds.Persist},
+		Holds: HoldPolicy{Max: j.Holds.Max},
 	}
 	if j.Daily != nil {
 		d := &DailyLimits{Total: j.Daily.Total, Background: j.Daily.Background, Counters: j.Daily.Counters}

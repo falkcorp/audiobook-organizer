@@ -1631,7 +1631,7 @@ func TestIntegrationHTTP_LimitsRoundTrip(t *testing.T) {
 		RPS: 2.5, Burst: 4, MaxRetries: 3, MaxConcurrent: 3, Timeout: "3s", RetryAfterMax: "5m0s",
 		Daily:   &IntegrationDaily{Total: 100, Background: 40, Zone: "America/New_York", Counters: []string{"query", "grab"}},
 		Breaker: &IntegrationBreaker{Threshold: 5, Cooldown: "30s", ProbeTimeout: "10s"},
-		Holds:   &IntegrationHoldPolicy{Durations: map[string]string{"auth": "6h0m0s", "quota": "4h0m0s"}, Max: "24h0m0s", Persist: true},
+		Holds:   &IntegrationHoldPolicy{Durations: map[string]string{"auth": "6h0m0s", "quota": "4h0m0s"}, Max: "24h0m0s"},
 	}
 	body := signalBody(roofID, "http://192.0.2.20/", "alfred-1")
 	body.Limits = limits

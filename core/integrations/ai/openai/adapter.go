@@ -100,12 +100,8 @@ func Descriptor() (integrations.Descriptor, error) {
 // Auth is the exception: a rejected key does not heal in seconds, so it stays
 // out for the router's longest rung rather than being retried every 30s.
 //
-// Persist is false because a hold that outlives a restart is exactly the
-// stand-off the router is meant to own. The gate does not read the flag yet:
-// providerhttp writes every hold to the store unconditionally and merges the
-// field with an OR, so false cannot be expressed. The value documents the
-// intent; it does not change behaviour, and the durations above are what keep
-// a persisted hold harmless (it expires within five minutes of a restart).
+// A stored hold outlives a restart, where the stand-off is the router's to own.
+// The durations above keep that harmless: it expires within five minutes.
 func holdPolicy() integrations.HoldPolicy {
 	return integrations.HoldPolicy{
 		Durations: map[integrations.Class]time.Duration{
@@ -114,8 +110,7 @@ func holdPolicy() integrations.HoldPolicy {
 			integrations.ClassQuota:       ai.DefaultCooldownBase,
 			integrations.ClassAuth:        ai.DefaultCooldownMax,
 		},
-		Max:     ai.DefaultCooldownMax,
-		Persist: false,
+		Max: ai.DefaultCooldownMax,
 	}
 }
 

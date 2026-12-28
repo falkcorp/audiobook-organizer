@@ -336,11 +336,10 @@ type BreakerPolicy struct {
 	ProbeTimeout time.Duration // a half-open probe lease expires after this; default = Limits.Timeout
 }
 
-// HoldPolicy configures persisted holds.
+// HoldPolicy configures holds. Every hold is stored, so it outlives a restart.
 type HoldPolicy struct {
 	Durations map[Class]time.Duration // defaults: Quota 4h, RateLimited 15m, Auth 6h, 5xx 30m, transport 5m (throttle.go:59-65)
 	Max       time.Duration           // default 24h (maxThrottleHold, throttle.go:102)
-	Persist   bool                    // default true
 }
 
 // EgressPolicy says which URLs an adapter dials. Whatever the policy, the

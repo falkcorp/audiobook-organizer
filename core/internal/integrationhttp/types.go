@@ -84,7 +84,6 @@ type IntegrationBreaker struct {
 type IntegrationHoldPolicy struct {
 	Durations map[string]string `json:"durations,omitempty"`
 	Max       string            `json:"max,omitempty"`
-	Persist   bool              `json:"persist"`
 }
 
 // IntegrationAdapter is one adapter's Meta: the settings schema is the one
@@ -455,7 +454,7 @@ func parseLimits(l *IntegrationLimits, at string) (*integrations.Limits, []httpa
 		}
 	}
 	if h := l.Holds; h != nil {
-		hp := integrations.HoldPolicy{Max: dur("/holds/max", h.Max), Persist: h.Persist}
+		hp := integrations.HoldPolicy{Max: dur("/holds/max", h.Max)}
 		if len(h.Durations) > maxHoldClasses {
 			bad("/holds/durations", "too_many", "at most one entry per class")
 		}
@@ -511,8 +510,8 @@ func limitsView(l integrations.Limits) *IntegrationLimits {
 	if b := l.Breaker; b != (integrations.BreakerPolicy{}) {
 		out.Breaker = &IntegrationBreaker{Threshold: b.Threshold, Cooldown: durString(b.Cooldown), ProbeTimeout: durString(b.ProbeTimeout)}
 	}
-	if h := l.Holds; h.Persist || h.Max != 0 || len(h.Durations) > 0 {
-		hp := &IntegrationHoldPolicy{Max: durString(h.Max), Persist: h.Persist}
+	if h := l.Holds; h.Max != 0 || len(h.Durations) > 0 {
+		hp := &IntegrationHoldPolicy{Max: durString(h.Max)}
 		for c, d := range h.Durations {
 			if hp.Durations == nil {
 				hp.Durations = map[string]string{}
