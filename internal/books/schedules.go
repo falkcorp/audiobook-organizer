@@ -13,7 +13,7 @@ import (
 )
 
 // Books' schedules (F5-14; 05-tasks §5T.3.8). One declaration per HEAD
-// TaskDefinition (internal/scheduler/tasks.go) that fires a books kind, on the
+// scheduler task (deleted 2026-12-28) that fired a books kind, on the
 // kind HEAD's def converts to ("books." + taskV2DefIDs[name]), each read from
 // modules.books.scheduler.schedules.<key> (internal/books/config.go). The key
 // carries what HEAD read from its scheduled.<entry> settings (enabled, the

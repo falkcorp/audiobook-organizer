@@ -5,9 +5,6 @@ internal/dedup/enqueue.go 1
 internal/operations/registry/v3_adapter.go 1
 internal/plugins/maintenance/author_named_series_fixer.go 1
 internal/plugins/maintenance/scan_title_revert_fixer.go 1
-internal/scheduler/maintenance.go 1
-internal/scheduler/tasks.go 37
-internal/scheduler/v3_schedule.go 1
 internal/server/apply_when_scanned_op.go 2
 internal/server/bulk_apply_preview.go 1
 internal/server/edit_write_back.go 1

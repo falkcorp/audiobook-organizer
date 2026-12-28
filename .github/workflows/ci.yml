@@ -954,8 +954,8 @@ jobs:
       - name: Vet and test the pprof build tag
         run: make pprof-check
 
-      # The schedule parity oracle (F5-14): HEAD's scheduler beside core's over
-      # every scheduled kind. Core's side starts through the kernel's schedule
+      # The schedule parity oracle (F5-14): core's scheduler against HEAD's
+      # frozen schedules over every scheduled kind. Core's side starts through the kernel's schedule
       # stager, which core/kernel/schedparity_starter.go builds only under
       # -tags schedparity, so the default test runs skip TestScheduleParity_
       # AllDefinitions and this step is the one that runs it. It sits in this job because Repo Guards is a required

@@ -32,17 +32,3 @@ func TestMetadataUpgradeOp_SingleRegistrationAnswersToFormerID(t *testing.T) {
 	require.Contains(t, def.Capabilities, opsregistry.CapNetworkAudible)
 	require.Contains(t, def.Capabilities, opsregistry.CapNetworkGeneric)
 }
-
-// metadata_upgrade runs on its own interval and is no longer in the
-// maintenance window's order.
-func TestMetadataUpgradeTask_NotInMaintenanceWindow(t *testing.T) {
-	ts := NewTaskScheduler(SchedulerDeps{
-		Store:               func() SchedulerStore { return nil },
-		HasMetadataFetchSvc: func() bool { return true },
-		HasActivitySvc:      func() bool { return false },
-	})
-	require.False(t, ts.inMaintenanceOrder("metadata_upgrade"))
-	task, ok := ts.GetTask("metadata_upgrade")
-	require.True(t, ok)
-	require.False(t, task.RunInMaintenanceWindow())
-}

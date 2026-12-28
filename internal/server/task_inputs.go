@@ -250,8 +250,7 @@ func (s *Server) AIBatchSubmitter() maintenanceplugin.AIBatchSubmitter {
 }
 
 // ScheduleHooks are the live checks books' schedule gates read (books.ScheduleDeps)
-// that only the server can answer. They are HEAD's SchedulerDeps hooks of the
-// same names: the schedules decide the same way over the same services.
+// that only the server can answer.
 type ScheduleHooks struct {
 	HasDedupPlugin            func() bool
 	HasActivitySvc            func() bool
@@ -271,21 +270,20 @@ type ScheduleHooks struct {
 // services when called, not now, so one built before the server's start still
 // answers for the services that exist then.
 func (s *Server) ScheduleHooks() ScheduleHooks {
-	d := s.schedulerDeps()
 	return ScheduleHooks{
-		HasDedupPlugin:            d.HasDedupPlugin,
-		HasActivitySvc:            d.HasActivitySvc,
-		HasMetadataFetchSvc:       d.HasMetadataFetchSvc,
+		// Same condition as the dedup plugin's Build (dedup/register.go).
+		HasDedupPlugin:            func() bool { return s.dedupEngine != nil && s.embeddingStore != nil },
+		HasActivitySvc:            func() bool { return s.activityService != nil },
+		HasMetadataFetchSvc:       func() bool { return s.metadataFetchService != nil },
 		IdentificationPending:     s.identificationPending,
-		CollectionsRefreshPending: d.CollectionsRefreshPending,
+		CollectionsRefreshPending: s.collectionsRefreshPending,
 		BootStart:                 s.bootStart,
 	}
 }
 
 // identificationPending is whether the identification dirty set holds a book,
 // for the books schedule: scheduler.IdentDirtySetNonEmpty over the server's
-// store, the same reading HEAD's tick takes (a store without the set answers
-// true, no store answers false).
+// store (a store without the set answers true, no store answers false).
 func (s *Server) identificationPending() (bool, error) {
 	return scheduler.IdentDirtySetNonEmpty(s.storeForWiring())
 }

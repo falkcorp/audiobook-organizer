@@ -25,10 +25,6 @@ internal/plugins/dedup/kinds_chain_test.go
 internal/plugins/maintenance/repairs_ops_planonly_test.go
 internal/repairs/writer.go
 internal/repairs/writer_declared.go
-internal/scheduler/clock_seam_test.go
-internal/scheduler/cron.go
-internal/scheduler/v3_schedule.go
-internal/scheduler/v3_schedule_test.go
 internal/server/handlers/repairs/handler_test.go
 internal/server/metadata_ops.go
 internal/server/operation_revert_on_core.go

@@ -483,7 +483,7 @@ vet-integration:
 	@echo "✅ go vet -tags integration passed"
 
 ## test-schedparity: Run the schedule parity oracle (internal/books/schedule_parity_test.go:
-## HEAD's scheduler beside core's over every scheduled kind) with the schedparity
+## core's scheduler against HEAD's frozen schedules over every scheduled kind) with the schedparity
 ## build tag. The oracle starts through the kernel's schedule stager, which
 ## core/kernel/schedparity_starter.go provides only under that tag; without it the
 ## tests skip. It runs in `make test` and `make ci`, in ci.yml's required Repo Guards

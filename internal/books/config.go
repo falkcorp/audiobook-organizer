@@ -458,7 +458,7 @@ type schedulerSchedules struct {
 	SeriesPrune              tasks.ScheduleConfig `json:"series_prune"`
 
 	// F5-14: the tasks HEAD scheduled with no scheduled.<entry> setting, at
-	// HEAD's cadence (internal/scheduler/testdata/cadence.golden); the ones
+	// HEAD's cadence (frozen in testdata/head_schedule); the ones
 	// HEAD's window ran are placed in the nightly window by nightly().
 	AcoustIDOnlineLookup      tasks.ScheduleConfig `json:"acoustid_online_lookup"`
 	AIJournalPrune            tasks.ScheduleConfig `json:"ai_journal_prune"`
