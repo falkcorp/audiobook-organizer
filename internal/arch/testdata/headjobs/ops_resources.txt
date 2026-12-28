@@ -145,6 +145,7 @@ internal/plugins/maintenance/kinds_t6_g6_test.go
 internal/plugins/maintenance/kinds_t6_g7.go
 internal/plugins/maintenance/kinds_t6_g7_test.go
 internal/plugins/maintenance/library_state_repair.go
+internal/plugins/maintenance/library_state_repair_head_test.go
 internal/plugins/maintenance/lost_candidates_fixer.go
 internal/plugins/maintenance/lost_candidates_fixer_test.go
 internal/plugins/maintenance/mark_missing_files.go

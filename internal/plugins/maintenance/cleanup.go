@@ -15,50 +15,17 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/appdirs"
-	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/transcode"
 	"github.com/falkcorp/audiobook-organizer/internal/versions"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
 // --- purge-deleted ---
-
-// purgeDeletedDef is the only registration of the soft-deleted-book purge.
-// scheduler.purge-deleted ran a second copy of the same body under its own ID
-// and ConcurrencyKey until 2026-10-11 (04-P4b); it resolves here as a FormerID,
-// and the purge_deleted scheduler task enqueues this def. Permissions and the 2h
-// Timeout are the stricter gate and longer budget the merged defs carried: the
-// purge deletes books and files, so the alias must not widen who can run it.
-func (p *Plugin) purgeDeletedDef() sdk.OperationDef {
-	sched := "0 3 * * *" // 03:00 daily
-	return sdk.OperationDef{
-		ID:          "maintenance.purge-deleted",
-		FormerIDs:   []string{"scheduler.purge-deleted"},
-		Permissions: []auth.Permission{auth.PermSettingsManage},
-		Liveness:    sdk.LivenessManual,
-		Plugin:      "maintenance",
-		DisplayName: "Purge soft-deleted books past retention",
-		Description: "Permanently removes soft-deleted books that have exceeded the retention period.",
-		// ResumeRequeue: each book's carry and delete happen in one merge-lock hold and a
-		// file removal is journaled with the row delete, so a re-run picks up what is left.
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.purge-deleted",
-		Cancellable:     false,
-		Timeout:         2 * time.Hour,
-		Schedule:        &sched,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite, sdk.CapFilesWrite},
-		Run:             p.runPurgeDeleted,
-	}
-}
 
 // t6g3PurgeDeletedKind is the native kind of maintenance.purge-deleted (F5-08).
 const t6g3PurgeDeletedKind tasks.Kind = "books.maintenance.purge-deleted"
@@ -66,12 +33,6 @@ const t6g3PurgeDeletedKind tasks.Kind = "books.maintenance.purge-deleted"
 // purgeDeletedEnv is what runPurgeDeletedCore needs from its engine: the base
 // only (the purge reads no store of its own; the writer decides the books).
 type purgeDeletedEnv struct{ t6g3Base }
-
-// runPurgeDeleted is the v2 shell of maintenance.purge-deleted.
-func (p *Plugin) runPurgeDeleted(ctx context.Context, _ json.RawMessage, reporter sdk.Reporter) error {
-	_, err := runPurgeDeletedCore(ctx, purgeDeletedEnv{p.t6g3HeadBase(ctx, reporter, true)})
-	return err
-}
 
 // runPurgeDeletedCore is the shared body of both shells.
 func runPurgeDeletedCore(ctx context.Context, env purgeDeletedEnv) (struct{}, error) {
@@ -112,10 +73,28 @@ func runPurgeDeletedCore(ctx context.Context, env purgeDeletedEnv) (struct{}, er
 // books and the live members of their version groups (purgeLockSet) for that
 // partition's purge, so the run sits beside the scan and waits only for the
 // books it is purging.
+//
+// purgeDeletedKind is the only registration of the soft-deleted-book purge.
+// scheduler.purge-deleted ran a second copy of the same body under its own ID
+// and ConcurrencyKey until 2026-10-11 (04-P4b); it resolves here as a FormerID,
+// and the purge_deleted scheduler task enqueues this def. Permissions and the 2h
+// Timeout are the stricter gate and longer budget the merged defs carried: the
+// purge deletes books and files, so the alias must not widen who can run it.
 func (p *Plugin) purgeDeletedKind(deps t6g3Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	eff := tasks.Writes(append(slices.Clone(t6g3PurgeWrites), t6g3Res(ops.ResActivity))...).PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes))
 	return tasks.Task(t6g3PurgeDeletedKind, tasks.TaskSpec[json.RawMessage, struct{}]{
-		Common: t6g3Common(p.purgeDeletedDef(), t6g3PurgeDeletedKind, eff, sched),
+		Common: t6g3Common(t6g3PurgeDeletedKind, sched, tasks.Common{
+			Title: "Purge soft-deleted books past retention",
+			Help:  "Permanently removes soft-deleted books that have exceeded the retention period.",
+			// ResumeFromZero: each book's carry and delete happen in one merge-lock hold and a
+			// file removal is journaled with the row delete, so a re-run picks up what is left.
+			Resume:         tasks.ResumeFromZero,
+			Priority:       tasks.PriorityLow,
+			ConcurrencyKey: "books.maintenance.purge-deleted",
+			Timeout:        2 * time.Hour,
+			Ready:          []tasks.ReadySignal{t6g3SignalMemDB},
+			Effects:        eff,
+		}),
 		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {
 			if err := t6g3RefuseModeKeys(t6g3PurgeDeletedKind, raw); err != nil {
 				return struct{}{}, err
@@ -134,33 +113,6 @@ func (p *Plugin) purgeDeletedKind(deps t6g3Deps, sched func(tasks.Kind) *tasks.S
 
 // --- tombstone-cleanup ---
 
-// tombstoneCleanupDef is the only registration of the tombstone chain
-// resolution. scheduler.tombstone-cleanup ran the same body under its own ID
-// and ConcurrencyKey until 2026-10-10; it resolves here as a FormerID, and the
-// tombstone_cleanup scheduler task enqueues this def. Permissions and the 1h
-// Timeout are the stricter gate and longer budget the merged def carried.
-func (p *Plugin) tombstoneCleanupDef() sdk.OperationDef {
-	sched := "0 4 * * *" // 04:00 daily
-	return sdk.OperationDef{
-		ID:          "maintenance.tombstone-cleanup",
-		FormerIDs:   []string{"scheduler.tombstone-cleanup"},
-		Permissions: []auth.Permission{auth.PermSettingsManage},
-		Liveness:    sdk.LivenessManual,
-		Plugin:      "maintenance",
-		DisplayName: "Resolve author tombstone chains",
-		Description: "Flattens multi-hop author tombstone chains (A→B→C becomes A→C).",
-		// ResumeRequeue: flattening tombstone chains is idempotent.
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.tombstone-cleanup",
-		Cancellable:     false,
-		Timeout:         1 * time.Hour,
-		Schedule:        &sched,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runTombstoneCleanup,
-	}
-}
-
 // t6g3TombstoneCleanupKind is the native kind of maintenance.tombstone-cleanup
 // (F5-08).
 const t6g3TombstoneCleanupKind tasks.Kind = "books.maintenance.tombstone-cleanup"
@@ -171,17 +123,6 @@ type tombstoneCleanupEnv struct{ t6g3Base }
 // tombstoneCleanupResult is the count HEAD logs.
 type tombstoneCleanupResult struct {
 	Resolved int `json:"resolved"`
-}
-
-// runTombstoneCleanup is the v2 shell of maintenance.tombstone-cleanup. An
-// uninitialised database is HEAD's own precondition, checked before the run
-// says anything.
-func (p *Plugin) runTombstoneCleanup(ctx context.Context, _ json.RawMessage, reporter sdk.Reporter) error {
-	if p.deps.OpsStore() == nil {
-		return errT6g3NoStore
-	}
-	_, err := runTombstoneCleanupCore(ctx, tombstoneCleanupEnv{p.t6g3HeadBase(ctx, reporter, true)})
-	return err
 }
 
 // runTombstoneCleanupCore is the shared body of both shells.
@@ -200,10 +141,26 @@ func runTombstoneCleanupCore(_ context.Context, env tombstoneCleanupEnv) (tombst
 
 // tombstoneCleanupKind builds the native kind. Live-only writer. Writes found:
 // ResolveTombstoneChains rewrites the author tombstone rows (authors).
+//
+// tombstoneCleanupKind is the only registration of the tombstone chain
+// resolution. scheduler.tombstone-cleanup ran the same body under its own ID
+// and ConcurrencyKey until 2026-10-10; it resolves here as a FormerID, and the
+// tombstone_cleanup scheduler task enqueues this def. Permissions and the 1h
+// Timeout are the stricter gate and longer budget the merged def carried.
 func (p *Plugin) tombstoneCleanupKind(deps t6g3Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	eff := tasks.Writes(t6g3Res(ops.ResAuthors))
 	return tasks.Task(t6g3TombstoneCleanupKind, tasks.TaskSpec[json.RawMessage, tombstoneCleanupResult]{
-		Common: t6g3Common(p.tombstoneCleanupDef(), t6g3TombstoneCleanupKind, eff, sched),
+		Common: t6g3Common(t6g3TombstoneCleanupKind, sched, tasks.Common{
+			Title: "Resolve author tombstone chains",
+			Help:  "Flattens multi-hop author tombstone chains (A→B→C becomes A→C).",
+			// ResumeFromZero: flattening tombstone chains is idempotent.
+			Resume:         tasks.ResumeFromZero,
+			Priority:       tasks.PriorityLow,
+			ConcurrencyKey: "books.maintenance.tombstone-cleanup",
+			Timeout:        1 * time.Hour,
+			Ready:          []tasks.ReadySignal{t6g3SignalMemDB},
+			Effects:        eff,
+		}),
 		Run: func(rc *tasks.RC, raw json.RawMessage) (tombstoneCleanupResult, error) {
 			if err := t6g3RefuseModeKeys(t6g3TombstoneCleanupKind, raw); err != nil {
 				return tombstoneCleanupResult{}, err
@@ -222,35 +179,6 @@ func (p *Plugin) tombstoneCleanupKind(deps t6g3Deps, sched func(tasks.Kind) *tas
 
 // --- temp-file-cleanup ---
 
-// tempFileCleanupDef is the only registration of the orphaned temp-file sweep.
-// scheduler.temp-file-cleanup ran the same sweep under its own ID and
-// ConcurrencyKey until 2026-10-10; it resolves here as a FormerID, and the
-// temp_file_cleanup scheduler task enqueues this def. Permissions and the 1h
-// budgets are the stricter gate and longer budgets the merged def carried: the
-// sweep deletes files, so the alias must not widen who can run it.
-func (p *Plugin) tempFileCleanupDef() sdk.OperationDef {
-	sched := "30 1 * * *" // 01:30 daily
-	return sdk.OperationDef{
-		ID:              "maintenance.temp-file-cleanup",
-		FormerIDs:       []string{"scheduler.temp-file-cleanup"},
-		Permissions:     []auth.Permission{auth.PermSettingsManage},
-		Liveness:        sdk.LivenessNone,
-		ProgressTimeout: tempFileCleanupProgressTimeout, // LivenessNone requires an explicit budget
-		Plugin:          "maintenance",
-		DisplayName:     "Clean orphaned temp files",
-		Description:     "Removes orphaned *.tmp.m4b / *.tmp.m4a files left by crashed ffmpeg operations.",
-		// ResumeRequeue: deleting orphaned temp files is idempotent.
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.temp-file-cleanup",
-		Cancellable:     false,
-		Timeout:         1 * time.Hour,
-		Schedule:        &sched,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapFilesRead, sdk.CapFilesWrite},
-		Run:             p.runTempFileCleanup,
-	}
-}
-
 // tempFileCleanupProgressTimeout is temp-file-cleanup's LivenessNone budget.
 // maintenance.library-optimize runs this op as a child and derives its own
 // watchdog budget from this value (optimizeProgressTimeout).
@@ -268,12 +196,6 @@ type tempFileCleanupResult struct {
 	Removed int `json:"removed"`
 }
 
-// runTempFileCleanup is the v2 shell of maintenance.temp-file-cleanup.
-func (p *Plugin) runTempFileCleanup(ctx context.Context, _ json.RawMessage, reporter sdk.Reporter) error {
-	_, err := runTempFileCleanupCore(ctx, tempFileCleanupEnv{p.t6g3HeadBase(ctx, reporter, true)})
-	return err
-}
-
 // runTempFileCleanupCore is the shared body of both shells.
 func runTempFileCleanupCore(_ context.Context, env tempFileCleanupEnv) (tempFileCleanupResult, error) {
 	// CleanupOrphanedTempFiles flushes the op's batched entries itself, before
@@ -287,10 +209,29 @@ func runTempFileCleanupCore(_ context.Context, env tempFileCleanupEnv) (tempFile
 // tempFileCleanupKind builds the native kind. Live-only writer. Writes found:
 // the orphaned temp files it removes (files) and the activity entries
 // CleanupOrphanedTempFiles records and flushes (activity).
+//
+// tempFileCleanupKind is the only registration of the orphaned temp-file sweep.
+// scheduler.temp-file-cleanup ran the same sweep under its own ID and
+// ConcurrencyKey until 2026-10-10; it resolves here as a FormerID, and the
+// temp_file_cleanup scheduler task enqueues this def. Permissions and the 1h
+// budgets are the stricter gate and longer budgets the merged def carried: the
+// sweep deletes files, so the alias must not widen who can run it.
 func (p *Plugin) tempFileCleanupKind(deps t6g3Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	eff := tasks.Writes(t6g3Res(ops.ResFiles), t6g3Res(ops.ResActivity))
 	return tasks.Task(t6g3TempFileCleanupKind, tasks.TaskSpec[json.RawMessage, tempFileCleanupResult]{
-		Common: t6g3Common(p.tempFileCleanupDef(), t6g3TempFileCleanupKind, eff, sched),
+		Common: t6g3Common(t6g3TempFileCleanupKind, sched, tasks.Common{
+			// LivenessNone requires an explicit budget
+			ProgressTimeout: tempFileCleanupProgressTimeout,
+			Title:           "Clean orphaned temp files",
+			Help:            "Removes orphaned *.tmp.m4b / *.tmp.m4a files left by crashed ffmpeg operations.",
+			// ResumeFromZero: deleting orphaned temp files is idempotent.
+			Resume:         tasks.ResumeFromZero,
+			Priority:       tasks.PriorityLow,
+			ConcurrencyKey: "books.maintenance.temp-file-cleanup",
+			Timeout:        1 * time.Hour,
+			Ready:          []tasks.ReadySignal{t6g3SignalMemDB},
+			Effects:        eff,
+		}),
 		Run: func(rc *tasks.RC, raw json.RawMessage) (tempFileCleanupResult, error) {
 			if err := t6g3RefuseModeKeys(t6g3TempFileCleanupKind, raw); err != nil {
 				return tempFileCleanupResult{}, err
@@ -317,52 +258,6 @@ func (p *Plugin) tempFileCleanupKind(deps t6g3Deps, sched func(tasks.Kind) *task
 // because a caller-supplied age is a deletion threshold (a huge hour count
 // overflows time.Duration negative and would mark every file stale).
 const transcodeTempMaxAge = 2 * time.Hour
-
-// transcodeTempCleanupDef sweeps stale transcode temp files under every import
-// path. It is a def of its own, not a mode of maintenance.temp-file-cleanup,
-// because the registry dedupes an enqueue on def id alone when the def carries a
-// cron Schedule: sharing temp-file-cleanup's id would make the hourly import-path
-// run and the daily library-root run (and library-optimize's child enqueue)
-// silently swallow each other. It declares NO Schedule (the hourly
-// transcode_temp_cleanup scheduler task drives it) and shares temp-file-cleanup's
-// ConcurrencyKey, which serializes the two without deduping them.
-func (p *Plugin) transcodeTempCleanupDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "maintenance.transcode-temp-cleanup",
-		Preview:         sdk.PreviewSpec{Params: opmode.DryRunParams{}},
-		Permissions:     []auth.Permission{auth.PermSettingsManage}, // deletes files
-		Liveness:        sdk.LivenessNone,
-		ProgressTimeout: tempFileCleanupProgressTimeout, // LivenessNone requires an explicit budget
-		Plugin:          "maintenance",
-		DisplayName:     "Clean stale transcode temp files",
-		Description:     "Removes transcode temp files older than 2 hours under every import path. Previews (counts only) unless dry_run is false.",
-		// ResumeRequeue: an age-guarded delete of temp files is idempotent.
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.temp-file-cleanup",
-		Cancellable:     false,
-		Timeout:         1 * time.Hour,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapFilesRead, sdk.CapFilesWrite},
-		Run:             p.runTranscodeTempCleanup,
-	}
-}
-
-// runTranscodeTempCleanup reads the import paths on every run, so one added
-// after boot is swept without a restart (the boot-time tickers this replaced
-// never saw it). Each import path is its own walk root and this DELETES, so
-// appdirs.Current() is passed exactly as the tickers did: an app directory
-// configured inside an import path is skipped. A path that is gone is logged
-// and skipped, not fatal. Without dry_run=false it only counts (preview).
-func (p *Plugin) runTranscodeTempCleanup(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
-	// Owner rule 2026-09-25: an omitted mode is a PREVIEW. The hourly scheduler
-	// task passes dry_run=false explicitly.
-	dryRun, err := opmode.ParseDryRun("maintenance.transcode-temp-cleanup", raw)
-	if err != nil {
-		return err
-	}
-	_, err = runTranscodeTempCleanupCore(ctx, transcodeTempCleanupEnv{p.t6g3HeadBase(ctx, reporter, !dryRun)})
-	return err
-}
 
 // t6g3TranscodeTempCleanupKind is the native kind of maintenance.transcode-temp-cleanup
 // (F5-08).
@@ -419,10 +314,31 @@ func runTranscodeTempCleanupCore(ctx context.Context, env transcodeTempCleanupEn
 // the native kind runs in either mode and takes its mode from rc, never from a
 // dry_run param (05-tasks 5T.3.7 item 3). Writes found: the stale transcode
 // temp files CleanupStaleTempFiles removes in a live run (files).
+//
+// transcodeTempCleanupKind sweeps stale transcode temp files under every import
+// path. It is a def of its own, not a mode of maintenance.temp-file-cleanup,
+// because the registry dedupes an enqueue on def id alone when the def carries a
+// cron Schedule: sharing temp-file-cleanup's id would make the hourly import-path
+// run and the daily library-root run (and library-optimize's child enqueue)
+// silently swallow each other. It declares NO Schedule (the hourly
+// transcode_temp_cleanup scheduler task drives it) and shares temp-file-cleanup's
+// ConcurrencyKey, which serializes the two without deduping them.
 func (p *Plugin) transcodeTempCleanupKind(deps t6g3Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	eff := tasks.Writes(t6g3Res(ops.ResFiles))
 	return tasks.Task(t6g3TranscodeTempCleanupKind, tasks.TaskSpec[json.RawMessage, transcodeTempCleanupResult]{
-		Common: t6g3Common(p.transcodeTempCleanupDef(), t6g3TranscodeTempCleanupKind, eff, sched),
+		Common: t6g3Common(t6g3TranscodeTempCleanupKind, sched, tasks.Common{
+			// LivenessNone requires an explicit budget
+			ProgressTimeout: tempFileCleanupProgressTimeout,
+			Title:           "Clean stale transcode temp files",
+			Help:            "Removes transcode temp files older than 2 hours under every import path. Previews (counts only) unless dry_run is false.",
+			// ResumeFromZero: an age-guarded delete of temp files is idempotent.
+			Resume:         tasks.ResumeFromZero,
+			Priority:       tasks.PriorityLow,
+			ConcurrencyKey: "books.maintenance.temp-file-cleanup",
+			Timeout:        1 * time.Hour,
+			Ready:          []tasks.ReadySignal{t6g3SignalMemDB},
+			Effects:        eff,
+		}),
 		Run: func(rc *tasks.RC, raw json.RawMessage) (transcodeTempCleanupResult, error) {
 			if err := t6g3RefuseModeKeys(t6g3TranscodeTempCleanupKind, raw); err != nil {
 				return transcodeTempCleanupResult{}, err
@@ -441,35 +357,6 @@ func (p *Plugin) transcodeTempCleanupKind(deps t6g3Deps, sched func(tasks.Kind) 
 
 // --- cleanup-activity-log ---
 
-func (p *Plugin) cleanupActivityLogDef() sdk.OperationDef {
-	sched := "0 0 * * *" // midnight daily
-	return sdk.OperationDef{
-		ID:       "maintenance.cleanup-activity-log",
-		Liveness: sdk.LivenessManual,
-		// Raised from the 5m default on 2026-09-10, when every pass ran on
-		// both the Pebble and the SQLite activity backend and a first-night
-		// SQLite prune over a never-pruned history was the longest silence
-		// this op could have. Compaction, Summarize and Prune now all stamp
-		// per chunk/group/batch on the one Pebble store; the value is kept,
-		// the same as compact-activity-log, rather than tightened without a
-		// measurement.
-		ProgressTimeout: 20 * time.Minute,
-		Plugin:          "maintenance",
-		DisplayName:     "Clean activity log",
-		Description:     "Compacts old change entries into daily digests, prunes old debug entries, and removes orphaned activity index entries.",
-		// ResumeRequeue: compaction commits each chunk exactly once and prune/repair are
-		// idempotent; the worst a re-run can do is write one extra summary row.
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.cleanup-activity-log",
-		Cancellable:     false,
-		Timeout:         30 * time.Minute,
-		Schedule:        &sched,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runCleanupActivityLog,
-	}
-}
-
 // t6g3CleanupActivityLogKind is the native kind of maintenance.cleanup-activity-log
 // (F5-08).
 const t6g3CleanupActivityLogKind tasks.Kind = "books.maintenance.cleanup-activity-log"
@@ -485,19 +372,32 @@ type cleanupActivityLogResult struct {
 	IndexOrphans int64 `json:"index_orphans_removed"`
 }
 
-// runCleanupActivityLog is the v2 shell of maintenance.cleanup-activity-log.
-func (p *Plugin) runCleanupActivityLog(ctx context.Context, _ json.RawMessage, reporter sdk.Reporter) error {
-	_, err := runCleanupActivityLogCore(ctx, cleanupActivityLogEnv{p.t6g3HeadBase(ctx, reporter, true)})
-	return err
-}
-
 // cleanupActivityLogKind builds the native kind. Live-only writer. Writes found:
 // compaction, summarize, prune and index repair all rewrite the activity log
 // (activity).
 func (p *Plugin) cleanupActivityLogKind(deps t6g3Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	eff := tasks.Writes(t6g3Res(ops.ResActivity))
 	return tasks.Task(t6g3CleanupActivityLogKind, tasks.TaskSpec[json.RawMessage, cleanupActivityLogResult]{
-		Common: t6g3Common(p.cleanupActivityLogDef(), t6g3CleanupActivityLogKind, eff, sched),
+		Common: t6g3Common(t6g3CleanupActivityLogKind, sched, tasks.Common{
+			// Raised from the 5m default on 2026-09-10, when every pass ran on
+			// both the Pebble and the SQLite activity backend and a first-night
+			// SQLite prune over a never-pruned history was the longest silence
+			// this op could have. Compaction, Summarize and Prune now all stamp
+			// per chunk/group/batch on the one Pebble store; the value is kept,
+			// the same as compact-activity-log, rather than tightened without a
+			// measurement.
+			ProgressTimeout: 20 * time.Minute,
+			Title:           "Clean activity log",
+			Help:            "Compacts old change entries into daily digests, prunes old debug entries, and removes orphaned activity index entries.",
+			// ResumeFromZero: compaction commits each chunk exactly once and prune/repair are
+			// idempotent; the worst a re-run can do is write one extra summary row.
+			Resume:         tasks.ResumeFromZero,
+			Priority:       tasks.PriorityLow,
+			ConcurrencyKey: "books.maintenance.cleanup-activity-log",
+			Timeout:        30 * time.Minute,
+			Ready:          []tasks.ReadySignal{t6g3SignalMemDB},
+			Effects:        eff,
+		}),
 		Run: func(rc *tasks.RC, raw json.RawMessage) (cleanupActivityLogResult, error) {
 			if err := t6g3RefuseModeKeys(t6g3CleanupActivityLogKind, raw); err != nil {
 				return cleanupActivityLogResult{}, err
@@ -568,7 +468,23 @@ func runCleanupActivityLogCore(ctx context.Context, env cleanupActivityLogEnv) (
 
 // --- cleanup-old-backups ---
 
-// cleanupOldBackupsDef is the only registration of the .bak-* retention sweep.
+// t6g3CleanupOldBackupsKind is the native kind of maintenance.cleanup-old-backups
+// (F5-08).
+const t6g3CleanupOldBackupsKind tasks.Kind = "books.maintenance.cleanup-old-backups"
+
+// cleanupOldBackupsEnv is what runCleanupOldBackupsCore needs from its engine.
+type cleanupOldBackupsEnv struct{ t6g3Base }
+
+// cleanupOldBackupsResult is the count HEAD logs.
+type cleanupOldBackupsResult struct {
+	Removed int `json:"removed"`
+}
+
+// cleanupOldBackupsKind builds the native kind. Live-only writer. Writes found:
+// the .bak-* files sweep.RemoveOldBackupFiles removes (files); HEAD's comment
+// on the def explains why it touches no row.
+//
+// cleanupOldBackupsKind is the only registration of the .bak-* retention sweep.
 // scheduler.cleanup-old-backups ran the same walk under its own ID and
 // ConcurrencyKey until 2026-10-13; it resolves here as a FormerID, and the
 // cleanup_old_backups scheduler task enqueues this def.
@@ -599,53 +515,21 @@ func runCleanupActivityLogCore(ctx context.Context, env cleanupActivityLogEnv) (
 // the age test gives the same answer on the rerun
 // (TestCleanupOldBackups_RequeueIsIdempotent, and
 // TestRunCleanupOldBackups_FailedRemoveIsLoggedNotCounted for the failed remove).
-func (p *Plugin) cleanupOldBackupsDef() sdk.OperationDef {
-	sched := "0 5 * * *" // 05:00 daily
-	return sdk.OperationDef{
-		ID:              "maintenance.cleanup-old-backups",
-		FormerIDs:       []string{"scheduler.cleanup-old-backups"},
-		Permissions:     []auth.Permission{auth.PermSettingsManage},
-		Liveness:        sdk.LivenessNone,
-		ProgressTimeout: 1 * time.Hour, // LivenessNone requires an explicit budget
-		Plugin:          "maintenance",
-		DisplayName:     "Clean old backup files",
-		Description:     "Removes .bak-* backup files past the configured retention period.",
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.cleanup-old-backups",
-		Cancellable:     true,
-		Timeout:         1 * time.Hour,
-		Schedule:        &sched,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapFilesRead, sdk.CapFilesWrite},
-		Run:             p.runCleanupOldBackups,
-	}
-}
-
-// t6g3CleanupOldBackupsKind is the native kind of maintenance.cleanup-old-backups
-// (F5-08).
-const t6g3CleanupOldBackupsKind tasks.Kind = "books.maintenance.cleanup-old-backups"
-
-// cleanupOldBackupsEnv is what runCleanupOldBackupsCore needs from its engine.
-type cleanupOldBackupsEnv struct{ t6g3Base }
-
-// cleanupOldBackupsResult is the count HEAD logs.
-type cleanupOldBackupsResult struct {
-	Removed int `json:"removed"`
-}
-
-// runCleanupOldBackups is the v2 shell of maintenance.cleanup-old-backups.
-func (p *Plugin) runCleanupOldBackups(ctx context.Context, _ json.RawMessage, reporter sdk.Reporter) error {
-	_, err := runCleanupOldBackupsCore(ctx, cleanupOldBackupsEnv{p.t6g3HeadBase(ctx, reporter, true)})
-	return err
-}
-
-// cleanupOldBackupsKind builds the native kind. Live-only writer. Writes found:
-// the .bak-* files sweep.RemoveOldBackupFiles removes (files); HEAD's comment
-// on the def explains why it touches no row.
 func (p *Plugin) cleanupOldBackupsKind(deps t6g3Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	eff := tasks.Writes(t6g3Res(ops.ResFiles))
 	return tasks.Task(t6g3CleanupOldBackupsKind, tasks.TaskSpec[json.RawMessage, cleanupOldBackupsResult]{
-		Common: t6g3Common(p.cleanupOldBackupsDef(), t6g3CleanupOldBackupsKind, eff, sched),
+		Common: t6g3Common(t6g3CleanupOldBackupsKind, sched, tasks.Common{
+			// LivenessNone requires an explicit budget
+			ProgressTimeout: 1 * time.Hour,
+			Title:           "Clean old backup files",
+			Help:            "Removes .bak-* backup files past the configured retention period.",
+			Resume:          tasks.ResumeFromZero,
+			Priority:        tasks.PriorityLow,
+			ConcurrencyKey:  "books.maintenance.cleanup-old-backups",
+			Timeout:         1 * time.Hour,
+			Ready:           []tasks.ReadySignal{t6g3SignalMemDB},
+			Effects:         eff,
+		}),
 		Run: func(rc *tasks.RC, raw json.RawMessage) (cleanupOldBackupsResult, error) {
 			if err := t6g3RefuseModeKeys(t6g3CleanupOldBackupsKind, raw); err != nil {
 				return cleanupOldBackupsResult{}, err
@@ -705,35 +589,6 @@ func runCleanupOldBackupsCore(ctx context.Context, env cleanupOldBackupsEnv) (cl
 }
 
 // --- trash-cleanup ---
-
-// trashCleanupDef is the only registration of the trashed-version purge.
-// scheduler.trash-cleanup ran the same body under its own ID and
-// ConcurrencyKey until 2026-10-10; it resolves here as a FormerID, and the
-// trash_cleanup scheduler task enqueues this def. Permissions and the 1h
-// budgets are the stricter gate and longer budgets the merged def carried.
-func (p *Plugin) trashCleanupDef() sdk.OperationDef {
-	sched := "0 6 * * *" // 06:00 daily
-	return sdk.OperationDef{
-		ID:              "maintenance.trash-cleanup",
-		FormerIDs:       []string{"scheduler.trash-cleanup"},
-		Permissions:     []auth.Permission{auth.PermSettingsManage},
-		Liveness:        sdk.LivenessNone,
-		ProgressTimeout: 1 * time.Hour, // LivenessNone requires an explicit budget
-		Plugin:          "maintenance",
-		DisplayName:     "Purge trashed book versions",
-		Description:     "Purges trashed book file versions past their 14-day TTL, then sweeps the files those purges left in place because another row or book named them (report-only until kept_sweep_apply_enabled is on; a file it cannot settle for 3 nights in a row moves its version to purge_failed).",
-		// ResumeRequeue: purge states (purging/purge_failed) make a re-run finish a
-		// cut-off purge, and the night counter grows at most once per calendar day.
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.trash-cleanup",
-		Cancellable:     false,
-		Timeout:         1 * time.Hour,
-		Schedule:        &sched,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite, sdk.CapFilesWrite},
-		Run:             p.runTrashCleanup,
-	}
-}
 
 // KeptSweepFile is one file the kept-file sweep reports, with the version and
 // book that noted it and a reason: for would-remove and would-drop files the
@@ -911,21 +766,6 @@ type trashCleanupEnv struct {
 	StoreResult func(TrashCleanupResult) error
 }
 
-// runTrashCleanup is the v2 shell of maintenance.trash-cleanup. It hands the
-// core the write that stores the payload on the run's row, which the core makes
-// where HEAD did: a result the page cannot read back would leave a run that
-// purged versions looking like a run that did nothing, so a failed write is
-// reported on the op, joined with the purge's own error.
-func (p *Plugin) runTrashCleanup(ctx context.Context, _ json.RawMessage, reporter sdk.Reporter) error {
-	_, err := runTrashCleanupCore(ctx, trashCleanupEnv{
-		t6g3Base: p.t6g3HeadBase(ctx, reporter, true),
-		StoreResult: func(payload TrashCleanupResult) error {
-			return opsregistry.ReporterSetResult(reporter, payload)
-		},
-	})
-	return err
-}
-
 // trashCleanupKind builds the native kind. Live-only writer. Writes found:
 // CleanupTrashedVersions purges trashed versions (book_version rows, counted
 // under books), removes their files and the files the kept-file sweep unlinks (files), and moves unsettled
@@ -939,10 +779,29 @@ func (p *Plugin) runTrashCleanup(ctx context.Context, _ json.RawMessage, reporte
 //
 // Books are written per item: versions.CleanupTrashedVersions holds each
 // version's book (internal/booklock) while it handles that version.
+//
+// trashCleanupKind is the only registration of the trashed-version purge.
+// scheduler.trash-cleanup ran the same body under its own ID and
+// ConcurrencyKey until 2026-10-10; it resolves here as a FormerID, and the
+// trash_cleanup scheduler task enqueues this def. Permissions and the 1h
+// budgets are the stricter gate and longer budgets the merged def carried.
 func (p *Plugin) trashCleanupKind(deps t6g3Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	eff := tasks.Writes(t6g3TrashCleanupWrites...).PerItem(t6g3Res(ops.ResBooks))
 	return tasks.Task(t6g3TrashCleanupKind, tasks.TaskSpec[json.RawMessage, TrashCleanupResult]{
-		Common: t6g3Common(p.trashCleanupDef(), t6g3TrashCleanupKind, eff, sched),
+		Common: t6g3Common(t6g3TrashCleanupKind, sched, tasks.Common{
+			// LivenessNone requires an explicit budget
+			ProgressTimeout: 1 * time.Hour,
+			Title:           "Purge trashed book versions",
+			Help:            "Purges trashed book file versions past their 14-day TTL, then sweeps the files those purges left in place because another row or book named them (report-only until kept_sweep_apply_enabled is on; a file it cannot settle for 3 nights in a row moves its version to purge_failed).",
+			// ResumeFromZero: purge states (purging/purge_failed) make a re-run finish a
+			// cut-off purge, and the night counter grows at most once per calendar day.
+			Resume:         tasks.ResumeFromZero,
+			Priority:       tasks.PriorityLow,
+			ConcurrencyKey: "books.maintenance.trash-cleanup",
+			Timeout:        1 * time.Hour,
+			Ready:          []tasks.ReadySignal{t6g3SignalMemDB},
+			Effects:        eff,
+		}),
 		Run: func(rc *tasks.RC, raw json.RawMessage) (TrashCleanupResult, error) {
 			if err := t6g3RefuseModeKeys(t6g3TrashCleanupKind, raw); err != nil {
 				return TrashCleanupResult{}, err
@@ -1167,11 +1026,6 @@ func runTrashCleanupCore(ctx context.Context, env trashCleanupEnv) (TrashCleanup
 }
 
 // ----- helpers -----
-
-// ctxOpID extracts the operation ID stored in context by the UOS worker loop.
-func ctxOpID(ctx context.Context) string {
-	return OpIDFromContext(ctx)
-}
 
 type opIDKey struct{}
 

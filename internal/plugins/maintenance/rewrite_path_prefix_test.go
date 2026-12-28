@@ -15,6 +15,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/runcap"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headparams"
 	"github.com/stretchr/testify/require"
 )
 
@@ -769,7 +770,7 @@ func TestRewritePathPrefix_AResumedApplyTakesOnlyWhatMaxHasLeft(t *testing.T) {
 		store.fileCores[i].FilePath = store.fullFiles[store.fileCores[i].ID].FilePath
 	}
 
-	applied, _, err := runcap.FromParams(resumedParams(t, `{"max":2}`, saved))
+	applied, _, err := headparams.TakeRunCap(resumedParams(t, `{"max":2}`, saved))
 	require.NoError(t, err)
 	require.Equal(t, 1, applied)
 	env.Resume = runcap.Resume{Applied: applied}

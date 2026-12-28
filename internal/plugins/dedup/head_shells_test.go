@@ -28,6 +28,7 @@ import (
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/runcap"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/state"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headparams"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
 )
@@ -68,9 +69,9 @@ func (p *Plugin) runAutoResolve(ctx context.Context, raw json.RawMessage, report
 	if p.engine == nil {
 		return fmt.Errorf("dedup engine not available")
 	}
-	// A resume carries the merges already spent as runcap.ParamKey (the
+	// A resume carries the merges already spent as headparams.ParamKey (the
 	// registry merges the checkpoint into params); it is not an op param.
-	applied, raw, err := runcap.FromParams(raw)
+	applied, raw, err := headparams.TakeRunCap(raw)
 	if err != nil {
 		return fmt.Errorf("parse auto-resolve params: %w", err)
 	}

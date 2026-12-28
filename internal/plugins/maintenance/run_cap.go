@@ -4,11 +4,7 @@
 package maintenance
 
 import (
-	"encoding/json"
-	"fmt"
-
 	"github.com/falkcorp/audiobook-organizer/internal/operations/runcap"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/library"
 	"github.com/falkcorp/mediacore/tasks"
 )
@@ -22,17 +18,6 @@ import (
 // checkpoints the count, and resumes with what is left: HEAD ResumeRestart (the
 // registry merges the checkpoint into params), native ResumeContinue
 // (rc.Restore). These two helpers are the shells' half of that.
-
-// headRunCap takes the spent count a HEAD resume carries in params (runcap.
-// ParamKey) out of raw, before the op decodes its own params, and pairs it with
-// the reporter's checkpoint.
-func headRunCap(raw json.RawMessage, reporter sdk.Reporter) (runcap.Resume, json.RawMessage, error) {
-	applied, rest, err := runcap.FromParams(raw)
-	if err != nil {
-		return runcap.Resume{}, raw, fmt.Errorf("invalid params: %w", err)
-	}
-	return runcap.Resume{Applied: applied, Save: reporter.Checkpoint}, rest, nil
-}
 
 // nativeRunCap restores the spent count a native run checkpointed and pairs it
 // with the run's checkpoint.
