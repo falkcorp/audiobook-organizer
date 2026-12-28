@@ -6,7 +6,6 @@ package maintenance
 import (
 	"context"
 	"encoding/json"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/childop"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
@@ -29,7 +28,7 @@ func (p *Plugin) optimizeDef() sdk.OperationDef {
 		Cancellable:     true,
 		Timeout:         36 * time.Hour,
 		// The sweep reports progress only by relaying what its running child
-		// writes (see relayChildProgress), so its own watchdog budget must be at
+		// writes, so its own watchdog budget must be at
 		// least the longest silence a child is allowed. maintenance.temp-file-
 		// cleanup is LivenessNone and reports nothing while it walks, so its
 		// whole budget can be silence; optimizeProgressTimeout is derived from
@@ -52,7 +51,7 @@ func (p *Plugin) optimizeDef() sdk.OperationDef {
 func (p *Plugin) runOptimize(ctx context.Context, _ json.RawMessage, reporter sdk.Reporter) error {
 	ops := p.deps.(interface {
 		EnqueueOp(ctx context.Context, defID string, params any) (string, error)
-		WaitForOp(ctx context.Context, opID string, onObserve func(childop.Observation)) error
+		WaitForOp(ctx context.Context, opID string) error
 	})
 	env := optimizeEnv{
 		t6g6Env: t6g6HeadEnv(reporter, true),

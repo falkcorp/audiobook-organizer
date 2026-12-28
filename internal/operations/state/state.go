@@ -159,9 +159,6 @@ func IsInterrupted(s string) bool {
 // IsTerminal reports Classify(s).Terminal.
 func IsTerminal(s string) bool { return Classify(s).Terminal }
 
-// IsSettled reports Classify(s).Settled.
-func IsSettled(s string) bool { return Classify(s).Settled }
-
 // IsResumable reports Classify(s).Resumable.
 func IsResumable(s string) bool { return Classify(s).Resumable }
 

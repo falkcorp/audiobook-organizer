@@ -21,7 +21,6 @@ import (
 	"github.com/falkcorp/mediacore/tasks/taskstest"
 
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/childop"
 	"github.com/falkcorp/audiobook-organizer/internal/serverdecode"
 )
 
@@ -269,7 +268,7 @@ func TestT6G6Optimize_YieldsBeforeStartingAChildNearTheDeadline(t *testing.T) {
 			enq = append(enq, defID)
 			return defID + "#run", nil
 		},
-		Wait: func(context.Context, string, func(childop.Observation)) error { return nil },
+		Wait: func(context.Context, string) error { return nil },
 	}
 	env.Checkpoint = func(v any) error { saved = append(saved, v.(optimizeCheckpoint)); return nil }
 	env.Restore = func(any) (bool, error) { return false, nil }

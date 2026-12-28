@@ -54,7 +54,7 @@
   "internal/metafetch": 200,
   "internal/openlibrary": 60,
   "internal/operations": 30,
-  "internal/operations/childop": 50,
+  "internal/testutil/childop": 50,
   "internal/operations/opmode": 50,
   "internal/operations/opswriter": 80,
   "internal/operations/registry": 170,

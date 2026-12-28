@@ -17,7 +17,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/childop"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
@@ -354,7 +353,7 @@ func (d fakeDeps) BackupRetentionDays() int                  { return 30 }
 func (d fakeDeps) EnqueueOp(_ context.Context, _ string, _ any) (string, error) {
 	return "", nil
 }
-func (d fakeDeps) WaitForOp(_ context.Context, _ string, _ func(childop.Observation)) error {
+func (d fakeDeps) WaitForOp(_ context.Context, _ string) error {
 	return nil
 }
 func (d fakeDeps) SearchTranscriptionCandidate(_ context.Context, _, _, _ string) (TranscriptionCandidate, bool, error) {

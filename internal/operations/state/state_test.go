@@ -78,9 +78,9 @@ func TestUnknownStatusIsLive(t *testing.T) {
 		if p != (Props{}) {
 			t.Errorf("Classify(%q) = %+v, want zero Props (live)", s, p)
 		}
-		if IsTerminal(s) || IsSettled(s) || IsInterrupted(s) {
+		if IsTerminal(s) || Classify(s).Settled || IsInterrupted(s) {
 			t.Errorf("%q must be live: IsTerminal=%v IsSettled=%v IsInterrupted=%v",
-				s, IsTerminal(s), IsSettled(s), IsInterrupted(s))
+				s, IsTerminal(s), Classify(s).Settled, IsInterrupted(s))
 		}
 	}
 }

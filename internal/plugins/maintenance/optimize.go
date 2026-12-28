@@ -14,8 +14,6 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/childop"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/progressbar"
 	"github.com/falkcorp/audiobook-organizer/internal/serverdecode"
 )
 
@@ -28,31 +26,6 @@ const optimizeHelp = "Chains cleanup-stale → fingerprint-rescan(missing) → d
 // 2026-10-10, when the scheduled scheduler.temp-file-cleanup (sized at 1h) was
 // merged into it.
 const optimizeProgressTimeout = tempFileCleanupProgressTimeout + 5*time.Minute
-
-// relayChildProgress returns the WaitForOp callback that feeds this op's
-// watchdog from what it observes of child i. Before 2026-09-28 the sweep
-// reported nothing between enqueueing a child and the child finishing, so any
-// child running longer than the 5-minute default ProgressTimeout (a fingerprint
-// rescan or acoustid.scan routinely does) got the SWEEP reaped while the child
-// was healthy -- the same bug class as dedup.drain-stale (#3600).
-func relayChildProgress(prog *progressbar.Bar, i, total int, name string) func(childop.Observation) {
-	head := fmt.Sprintf("Running child op %d/%d: %s", i+1, total, name)
-	return func(o childop.Observation) {
-		switch o.Event {
-		case childop.EventQueued:
-			prog.StepN(i, head+" — waiting to start (queued behind other work)")
-		default:
-			msg := head
-			if o.Row.ProgressMessage != "" {
-				msg += " — " + o.Row.ProgressMessage
-			}
-			if o.Row.ProgressTotal > 0 {
-				msg += fmt.Sprintf(" [child %d%%]", childop.Percent(o.Row))
-			}
-			prog.StepN(i, msg)
-		}
-	}
-}
 
 // childOp describes a single child operation in the optimize sweep.
 type childOp struct {
@@ -75,11 +48,9 @@ type optimizeEnv struct {
 	// which never yields. Together with the env's Checkpoint and Restore it lets a
 	// native sweep end the attempt between children and resume where it stopped.
 	Deadline func() time.Time
-	// Wait blocks until the child ends. relay is HEAD's progress relay, which
-	// feeds this op's watchdog from the child's observations; the native wait
-	// ignores it: the kernel's await keeps the waiting run alive while its child
-	// is (core/internal/executor dispatch.go await).
-	Wait func(ctx context.Context, childID string, relay func(childop.Observation)) error
+	// Wait blocks until the child ends. The kernel's await keeps the waiting run
+	// alive while its child is (core/internal/executor dispatch.go await).
+	Wait func(ctx context.Context, childID string) error
 	// Clock is the sweep's source of time for its 36h budget: the boundary check
 	// at each child, and the end of a wait. The zero value is the wall clock; a
 	// test swaps in a clock it advances by hand (optimizeSweepClock), so a budget
@@ -224,7 +195,7 @@ func (p *Plugin) optimizeNative(_ t6g6Deps, sched func(tasks.Kind) *tasks.Schedu
 				// TestAwait_ChildNeedingAPersonOrARestartDoesNotKeepParentAlive. A
 				// tick of the row's own would keep the sweep alive while its child
 				// waits for a person or a restart, overriding that rule.
-				Wait: func(ctx context.Context, childID string, _ func(childop.Observation)) error {
+				Wait: func(ctx context.Context, childID string) error {
 					type awaited struct {
 						out tasks.Outcome
 						err error
@@ -546,8 +517,7 @@ func optimizeCore(ctx context.Context, env optimizeEnv) error {
 			"child_id", childID,
 		)
 
-		// Wait for the child to reach a terminal state, relaying its progress so
-		// this op's watchdog sees the child working.
+		// Wait for the child to reach a terminal state.
 		// A native wait ends at the earlier of the attempt's deadline minus the
 		// yield margin and the end of the 36h budget, so a child still running
 		// then is yielded on instead of timing the whole attempt out.
@@ -561,7 +531,7 @@ func optimizeCore(ctx context.Context, env optimizeEnv) error {
 			}
 			waitCtx, cancelWait = env.Clock.withDeadline(ctx, until)
 		}
-		waitErr := env.Wait(waitCtx, childID, relayChildProgress(prog, i, total, ch.name))
+		waitErr := env.Wait(waitCtx, childID)
 		waitExpired := waitErr != nil && ctx.Err() == nil &&
 			errors.Is(waitCtx.Err(), context.DeadlineExceeded) && errors.Is(waitErr, context.DeadlineExceeded)
 		cancelWait()
