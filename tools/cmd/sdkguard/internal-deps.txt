@@ -28,7 +28,6 @@ github.com/falkcorp/audiobook-organizer/internal/logger
 github.com/falkcorp/audiobook-organizer/internal/matcher
 github.com/falkcorp/audiobook-organizer/internal/metastate
 github.com/falkcorp/audiobook-organizer/internal/metrics
-github.com/falkcorp/audiobook-organizer/internal/operations
 github.com/falkcorp/audiobook-organizer/internal/operations/childop
 github.com/falkcorp/audiobook-organizer/internal/operations/opmode
 github.com/falkcorp/audiobook-organizer/internal/operations/opswriter
