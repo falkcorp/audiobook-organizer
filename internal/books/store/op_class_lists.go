@@ -172,7 +172,7 @@ func (s *ClassListSummary) Valid() bool {
 // class the summary lacks; ErrClassListIncomplete a row that is missing, does
 // not decode, has the wrong length or was written by another attempt than the
 // summary's.
-func (s *ClassListSummary) Page(rs OpRowStore, opID, class string, offset, limit int) ([]string, error) {
+func (s *ClassListSummary) Page(rs OpRowReader, opID, class string, offset, limit int) ([]string, error) {
 	if !s.Valid() {
 		return nil, fmt.Errorf("%w: no valid summary", ErrClassListIncomplete)
 	}

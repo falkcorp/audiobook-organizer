@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/mediacore/tasks"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -48,7 +49,8 @@ func (rf *retiredFixture) applyRows(f repairs.Fixer, res *repairs.PlanResult, id
 func (rf *retiredFixture) applyRowsAs(f repairs.Fixer, res *repairs.PlanResult, ids []string, opID, planOpID, actorUserID string) *repairs.ApplyResult {
 	rf.t.Helper()
 	w := repairs.NewWriter(rf.st, rf.st, f.ID(), "bulk_update", "repairs-").WithJournal(rf.st, rf.st, opID).WithFieldStates(rf.st)
-	out, err := repairrun.Apply(rf.cx(), f, res, planOpID, ids, repairrun.Deps{Guard: rf.st, Writer: w, OpID: opID, ActorUserID: actorUserID})
+	out, err := repairrun.Apply(rf.cx(), f, res, planOpID, ids, repairrun.Deps{Guard: rf.st, Writer: w, OpID: opID, ActorUserID: actorUserID,
+		Client: func() tasks.Client { return rf.client }})
 	require.NoError(rf.t, err)
 	return out
 }

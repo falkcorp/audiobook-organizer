@@ -763,7 +763,7 @@ func TestWriter_HasNoDeletePrimitive(t *testing.T) {
 		"RepointBookFile", "MoveBookFiles", "SetTrackNumber", "SetFileTitle", "Recompute",
 		"WithCredits", "ModifyCredits", "ModifyBookAndCredits", "SetPrimaryAuthor", "SetPrimaryAuthorFrom", "RecordChange", "Beat", "LockWaiting",
 		"WithFieldStates", "LockFields", "JournalStep", "JournalSteps", "JournalsInBatches", "WithTags", "AddBookTag", "OpID",
-		"Provenance", "WithUserState", "SetUserState", "SetUserStateChecked", "ClearBookFileITunesPath", "ClearBookITunesPath", "SupersedeChanges",
+		"Provenance", "ProvenanceOf", "WithUserState", "SetUserState", "SetUserStateChecked", "ClearBookFileITunesPath", "ClearBookITunesPath", "SupersedeChanges",
 		// Retire a version row (a soft retire: the row is kept, never deleted).
 		"RetireVersion", "RehomeRetiredVersion"}, names)
 }

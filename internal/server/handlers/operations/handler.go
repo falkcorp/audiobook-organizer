@@ -117,6 +117,19 @@ type CoreRuns interface {
 	// under the same per-definition rules (opaccess ResultUserDataDefs,
 	// ServedResult) a v2 row's result was.
 	Result(ctx context.Context, id string) (json.RawMessage, string, error)
+	// Rows is the stored state of each of the run's rows named by rowIDs,
+	// aligned with it; the entry of an id that has no row is nil.
+	Rows(ctx context.Context, id string, rowIDs []string) ([][]byte, error)
+}
+
+// coreRunRows is a core run's rows as the class lists' page reads them.
+type coreRunRows struct {
+	ctx  context.Context
+	core CoreRuns
+}
+
+func (r coreRunRows) GetOpRows(id string, rowIDs []string) ([][]byte, error) {
+	return r.core.Rows(r.ctx, id, rowIDs)
 }
 
 // WithCoreRuns serves the operation routes from core's runs when an id names
@@ -691,26 +704,39 @@ func (h *Handler) GetOperationClassList(c *gin.Context) {
 		httputil.InternalError(c, "failed to get operation", err)
 		return
 	}
-	if row == nil {
+	var result []byte
+	rows, hasRows := database.AsCapability[database.OpRowReader](h.store)
+	switch {
+	case row != nil:
+		if !h.repairsAccess.For(c).Require(row) {
+			return
+		}
+		if row.ResultData != nil {
+			result = []byte(*row.ResultData)
+		}
+	case h.core != nil:
+		// Core's view rule for the run's kind decides who may read it.
+		res, _, err := h.core.Result(c.Request.Context(), id)
+		if coreRunRefused(c, id, err) {
+			return
+		}
+		result, rows, hasRows = res, coreRunRows{ctx: c.Request.Context(), core: h.core}, true
+	default:
 		httputil.RespondWithNotFound(c, "operation", id)
-		return
-	}
-	if !h.repairsAccess.For(c).Require(row) {
 		return
 	}
 	var stored struct {
 		ClassLists *database.ClassListSummary `json:"class_lists"`
 	}
-	if row.ResultData != nil {
+	if len(result) > 0 {
 		// A result that does not decode has no class lists to page.
-		_ = json.Unmarshal([]byte(*row.ResultData), &stored)
+		_ = json.Unmarshal(result, &stored)
 	}
 	if !stored.ClassLists.Valid() {
 		httputil.RespondWithNotFound(c, "class lists of operation", id)
 		return
 	}
-	rows, ok := database.AsCapability[database.OpRowStore](h.store)
-	if !ok {
+	if !hasRows {
 		httputil.RespondWithServiceUnavailable(c, "the operation store cannot keep class lists")
 		return
 	}

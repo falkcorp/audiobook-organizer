@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/mediacore/tasks"
 	"slices"
 	"sort"
 	"strconv"
@@ -902,7 +903,7 @@ func (f *retiredVersionsFixer) recordApplied(ctx context.Context, prov repairs.A
 // recordAppliedForVersions writes the `applied` record of each of the shell's
 // retired versions in versionIDs that holds rows, from the version's own id and
 // the op that retired it (recordApplied), with that op's own plan and actor:
-// w's when this run is the retiring op, else read from the retiring op's row
+// w's when this run is the retiring op, else read from the retiring op's record
 // (retireOpProvenance), as the running op is not who ran that retire. The
 // finish-the-tail path calls it: a
 // retire that was cut off after its commit point never reached recordApplied in
@@ -927,19 +928,28 @@ func (f *retiredVersionsFixer) recordAppliedForVersions(ctx context.Context, w *
 		if v := &vs[i]; v.RetireOpID != "" && slices.Contains(versionIDs, v.ID) {
 			prov := w.Provenance()
 			if v.RetireOpID != w.OpID() {
-				prov = f.retireOpProvenance(ctx, v.RetireOpID)
+				prov = f.retireOpProvenance(ctx, w, v.RetireOpID)
 			}
 			f.recordApplied(ctx, prov, v.RetireOpID, shell, holder, v.ID)
 		}
 	}
 }
 
-// retireOpProvenance is the plan op and actor of the repairs.apply op opID, read
-// from its row: the plan op id from its params, the actor from the row. It is
-// the zero provenance (an automatic record) when the row cannot be read, as a
-// discarded op's cannot, or names none. A label's provenance never fails the
+// retireOpProvenance is the plan and actor of the apply run opID, read from core;
+// for an apply from before jobs ran on core, from its operation row (the plan op
+// id from its params, the actor from the row). It is
+// the zero provenance (an automatic record) when neither can be read, as a
+// discarded run's cannot, or names none. A label's provenance never fails the
 // tail, so a read failure is logged and the record is written without it.
-func (f *retiredVersionsFixer) retireOpProvenance(ctx context.Context, opID string) repairs.ApplyProvenance {
+func (f *retiredVersionsFixer) retireOpProvenance(ctx context.Context, w *repairs.Writer, opID string) repairs.ApplyProvenance {
+	switch prov, err := w.ProvenanceOf(ctx, opID); {
+	case err == nil:
+		return prov
+	case !errors.Is(err, tasks.ErrRunNotFound):
+		retiredApplyLog.Error("retired-versions: provenance of retire run %s not read, its applied record will be automatic: %v",
+			logger.SanitizeLogValue(opID), err)
+		return repairs.ApplyProvenance{}
+	}
 	st := f.p.fixerStores(ctx)
 	if st == nil {
 		return repairs.ApplyProvenance{}

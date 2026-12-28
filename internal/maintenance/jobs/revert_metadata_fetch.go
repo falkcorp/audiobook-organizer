@@ -6,6 +6,7 @@ package jobs
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strconv"
@@ -17,6 +18,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance"
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 func init() { maintenance.Register(&revertMetadataFetchJob{}) }
@@ -37,6 +39,13 @@ func init() { maintenance.Register(&revertMetadataFetchJob{}) }
 var bulkMetadataFetchDefIDs = map[string]bool{
 	"library.bulk-metadata-fetch":     true,
 	"maintenance.bulk-fetch-metadata": true,
+}
+
+// bulkMetadataFetchKinds are the same two on core. The maintenance job was gone
+// before jobs moved there, so its stored runs came over as a retired kind.
+var bulkMetadataFetchKinds = map[tasks.Kind]bool{
+	"books.library.bulk-metadata-fetch":             true,
+	"books.retired.maintenance.bulk-fetch-metadata": true,
 }
 
 // resolveFetchOpStart returns the time a bulk-metadata-fetch run began, which is
@@ -63,7 +72,24 @@ var bulkMetadataFetchDefIDs = map[string]bool{
 // dropping an id the caller listed means reverting less than they asked for
 // while reporting that it worked. There is no safe default for "I could not
 // find one of the operations you named", so it fails loudly instead.
-func resolveFetchOpStart(store maintenance.JobStore, fetchOpID string) (time.Time, error) {
+//
+// A fetch that ran on core has no operation row, so core is asked first.
+func resolveFetchOpStart(ctx context.Context, client tasks.Client, store maintenance.JobStore, fetchOpID string) (time.Time, error) {
+	if client != nil {
+		v, err := client.Get(ctx, tasks.RunID(fetchOpID))
+		switch {
+		case err == nil:
+			if !bulkMetadataFetchKinds[v.Kind] {
+				return time.Time{}, fmt.Errorf("run %s is not a bulk metadata fetch (got %q)", fetchOpID, v.Kind)
+			}
+			if v.Started.IsZero() {
+				return v.Created, nil
+			}
+			return v.Started, nil
+		case !errors.Is(err, tasks.ErrRunNotFound):
+			return time.Time{}, fmt.Errorf("looking up run %s: %w", fetchOpID, err)
+		}
+	}
 	row, err := store.GetOperationV2(fetchOpID)
 	if err != nil {
 		return time.Time{}, fmt.Errorf("looking up operation %s: %w", fetchOpID, err)
@@ -92,7 +118,7 @@ func resolveFetchOpStart(store maintenance.JobStore, fetchOpID string) (time.Tim
 		return op.CreatedAt, nil
 	}
 
-	return time.Time{}, fmt.Errorf("operation %s not found in either operations keyspace", fetchOpID)
+	return time.Time{}, fmt.Errorf("operation %s not found among the runs or the old operations", fetchOpID)
 }
 
 type revertMetadataFetchJob struct{}
@@ -154,11 +180,12 @@ func (j *revertMetadataFetchJob) Run(ctx context.Context, store maintenance.JobS
 	var revertAfter time.Time
 	bookIDSet := map[string]bool{}
 
+	client := runrecords.Client(ctx)
 	for _, fetchOpID := range operationIDs {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		ts, err := resolveFetchOpStart(store, fetchOpID)
+		ts, err := resolveFetchOpStart(ctx, client, store, fetchOpID)
 		if err != nil {
 			return err
 		}
@@ -166,7 +193,7 @@ func (j *revertMetadataFetchJob) Run(ctx context.Context, store maintenance.JobS
 			revertAfter = ts
 		}
 
-		results, err := metabatch.ReviewedResults(ctx, runrecords.Client(ctx), store, fetchOpID)
+		results, err := metabatch.ReviewedResults(ctx, client, store, fetchOpID)
 		if err != nil {
 			return fmt.Errorf("failed to load results for %s: %w", fetchOpID, err)
 		}
@@ -180,7 +207,7 @@ func (j *revertMetadataFetchJob) Run(ctx context.Context, store maintenance.JobS
 	slog.Info("revert-metadata-fetch reverting books, changes after", "bookIDSet_count", len(bookIDSet), "revertAfter", revertAfter.Format(time.RFC3339))
 	reporter.SetTotal(len(bookIDSet))
 
-	reverted, skipped, errors, lockedKept := 0, 0, 0, 0
+	reverted, skipped, failed, lockedKept := 0, 0, 0, 0
 
 	for bookID := range bookIDSet {
 		if ctx.Err() != nil {
@@ -195,7 +222,7 @@ func (j *revertMetadataFetchJob) Run(ctx context.Context, store maintenance.JobS
 			// are being read is not reverted (audit A1#15).
 			if book, err := store.GetBookByID(bookID); err != nil || book == nil {
 				if err != nil {
-					errors++
+					failed++
 				} else {
 					skipped++
 				}
@@ -207,7 +234,7 @@ func (j *revertMetadataFetchJob) Run(ctx context.Context, store maintenance.JobS
 			// fields out of the revert depending only on their names.
 			history, err := store.GetBookChangeHistory(bookID, 1<<30)
 			if err != nil {
-				errors++
+				failed++
 				return nil
 			}
 
@@ -248,7 +275,7 @@ func (j *revertMetadataFetchJob) Run(ctx context.Context, store maintenance.JobS
 			locks, lerr := database.LoadFieldLocks(store, bookID)
 			if lerr != nil {
 				slog.Warn("revert-metadata-fetch: field locks unreadable; leaving book alone", "bookID", bookID, "err", lerr)
-				errors++
+				failed++
 				return nil
 			}
 			for field := range byField {
@@ -329,7 +356,7 @@ func (j *revertMetadataFetchJob) Run(ctx context.Context, store maintenance.JobS
 					}
 					if uerr != nil {
 						slog.Warn("revert-metadata-fetch ModifyBook", "bookID", bookID, "uerr", uerr)
-						errors++
+						failed++
 					} else {
 						reverted++
 					}
@@ -346,8 +373,8 @@ func (j *revertMetadataFetchJob) Run(ctx context.Context, store maintenance.JobS
 
 	}
 
-	slog.Info("revert-metadata-fetch done — reverted skipped errors", "reverted", reverted, "skipped", skipped, "errors", errors, "fields_kept_locked", lockedKept)
-	summary := fmt.Sprintf("Reverted %d books (skipped: %d, errors: %d, user-locked fields left alone: %d)", reverted, skipped, errors, lockedKept)
+	slog.Info("revert-metadata-fetch done — reverted skipped errors", "reverted", reverted, "skipped", skipped, "errors", failed, "fields_kept_locked", lockedKept)
+	summary := fmt.Sprintf("Reverted %d books (skipped: %d, errors: %d, user-locked fields left alone: %d)", reverted, skipped, failed, lockedKept)
 	slog.Info(summary)
 	return nil
 }

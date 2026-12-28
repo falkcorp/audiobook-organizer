@@ -213,6 +213,7 @@ func (s *Server) TaskInputs() (TaskInputs, error) {
 			Stores:    store,
 			TagWriter: store,
 			UserState: userState,
+			Client:    s.coreTaskClient,
 			BindStores: func(ctx context.Context) context.Context {
 				return repairs.WithStores[maintenanceplugin.FixerStores](ctx, s)
 			},

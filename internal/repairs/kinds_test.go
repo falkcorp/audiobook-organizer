@@ -1938,7 +1938,7 @@ func TestWriterMethodRows_EveryStoreMethodHasARow(t *testing.T) {
 func TestWriterMethodRows_EveryWriteMethodIsListed(t *testing.T) {
 	notWrites := map[string]bool{
 		"Beat": true, "LockWaiting": true, "Touch": true, "HistoryFailed": true, "HistoryRows": true,
-		"Journaled": true, "JournaledValue": true, "JournalsInBatches": true, "OpID": true, "Provenance": true,
+		"Journaled": true, "JournaledValue": true, "JournalsInBatches": true, "OpID": true, "Provenance": true, "ProvenanceOf": true,
 		"Writes": true, "WithCredits": true, "WithFieldStates": true, "WithJournal": true, "WithLiveness": true,
 		"WithTags": true, "WithUserState": true,
 	}
