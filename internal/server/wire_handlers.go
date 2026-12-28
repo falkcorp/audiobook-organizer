@@ -100,7 +100,7 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	// runs: core's under the tasks flip (activeOpsLister).
 	activityCompactH := handlers.NewActivityCompactHandler(compactEnqueuer, s.activeOpsLister(maintenanceplugin.CompactActivityLogDefID))
 	readingH := handlers.NewReadingHandler(s.storeForWiring())
-	splitBookH := handlers.NewSplitBookHandler(s.opRegistry, splitBookCands, s.storeForWiring())
+	splitBookH := handlers.NewSplitBookHandler(s.starter(), splitBookCands, s.storeForWiring())
 	// The metadata-cache handler needs the SAME file-I/O pool the single-book
 	// apply path uses (see wiring of metadatahandler below) — without it,
 	// applying from the Metadata Review screen updates only the database and
@@ -324,10 +324,6 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	// is a concrete *database.EmbeddingStore (a nil pointer stays nil, no boxing).
 	// booksEvents() is books' publisher seam; markDuplicatesFlaggedDirty is
 	// injected as a func because the *Server method stays in package server.
-	var dedupOpReg deduphandler.OperationsRegistry
-	if s.opRegistry != nil {
-		dedupOpReg = s.opRegistry
-	}
 	var dedupMergeSvc deduphandler.MergeService
 	if s.mergeService != nil {
 		dedupMergeSvc = s.mergeService
@@ -348,7 +344,7 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 		dedupStore,
 		dedupStore,
 		s.embeddingStore,
-		dedupOpReg,
+		s.starter(),
 		dedupMergeSvc,
 		dedupEng,
 		s.booksEvents(),
@@ -381,10 +377,6 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	// (server_title_helpers.go) because it is shared with files that did not
 	// move; the closure lets the sub-package call it without importing package
 	// server.
-	var dupOpReg duplicates.OperationsRegistry
-	if s.opRegistry != nil {
-		dupOpReg = s.opRegistry
-	}
 	var dupMetadataSvc duplicates.MetadataFetchService
 	if s.metadataFetchService != nil {
 		dupMetadataSvc = s.metadataFetchService
@@ -392,7 +384,7 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	duplicatesH := duplicates.New(
 		s.Ops(),
 		s.dedupCache,
-		dupOpReg,
+		s.starter(),
 		dupMetadataSvc,
 		func() duplicates.MergeService {
 			if s.mergeService != nil {

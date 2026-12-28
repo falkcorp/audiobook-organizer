@@ -1,9 +1,6 @@
 # file: internal/arch/testdata/headjobs/sdk.txt
 # guid: e28ca53b-f1e6-424d-a66f-4f4edfa464bb
 # Shrink-only: see internal/arch/head_jobs_ratchet_test.go.
-internal/importer/dedup_on_import_test.go
-internal/importer/service.go
-internal/importer/service_test.go
 internal/plugins/acoustid/fingerprint_rescan_guard_test.go
 internal/plugins/acoustid/head_shells_test.go
 internal/plugins/acoustid/kinds_shims_test.go

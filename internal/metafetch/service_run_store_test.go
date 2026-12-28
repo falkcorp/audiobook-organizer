@@ -29,7 +29,7 @@ var runStoreFieldClass = map[string]string{
 	"outcomes":                "copied",
 	"provenance":              "left out: file work is not wired for native runs",
 	"dedupEngine":             "left out: post-apply CheckBook writes around the gate",
-	"opEnqueuer":              "left out: goes with dedupEngine",
+	"start":                   "left out: goes with dedupEngine",
 	"metadataScorer":          "copied",
 	"llmScorer":               "copied",
 	"safeWriteDeps":           "copied",
@@ -86,7 +86,7 @@ func TestForRunStore_CopiesTheWiringAndNoRouteToTheStore(t *testing.T) {
 	if run.pathLock == nil {
 		t.Fatal("the path lock was not copied")
 	}
-	if run.dedupEngine != nil || run.opEnqueuer != nil {
+	if run.dedupEngine != nil || !reflect.ValueOf(run.start).IsZero() {
 		t.Fatal("the dedup engine reached the run's service: a write route around the gate")
 	}
 	if run.asinBackfillQueue.Load() != nil {

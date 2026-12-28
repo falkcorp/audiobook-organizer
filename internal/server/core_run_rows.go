@@ -24,9 +24,10 @@ func (s *Server) coreTaskClient() tasks.Client {
 	return s.taskClient()
 }
 
-// runRowsClient is the client per-book results are read through: every
-// result is a core run row since level 5 (TASK-08i), so reading one needs
-// only the module client, not tasks running on core.
+// runRowsClient is the module client, or nil: what jobs are started through
+// (starter) and per-book results are read through. Every result is a core run
+// row since level 5 (TASK-08i), so reading one needs only the module client,
+// not tasks running on core.
 func (s *Server) runRowsClient() tasks.Client {
 	if s.taskClient == nil {
 		return nil

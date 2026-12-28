@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
@@ -65,7 +66,7 @@ func (w *organizePointWriter) PerformOrganize(ctx context.Context, r *OrganizeRe
 
 func TestWriteRunRestorePoints(t *testing.T) {
 	withBulkApplyCapServer(t, 100)
-	s := &Server{dedupHandler: deduphandler.New(nil, nil, &database.EmbeddingStore{}, nil, nil, struct{ deduphandler.DedupEngine }{}, nil, nil)}
+	s := &Server{dedupHandler: deduphandler.New(nil, nil, &database.EmbeddingStore{}, taskstart.Starter{}, nil, struct{ deduphandler.DedupEngine }{}, nil, nil)}
 	deps := t7TestDeps(t)
 	deps.NewWriter = func(rc *tasks.RC) t7Writer {
 		if rc.Kind() == t7KindFor(libraryOrganizeOpID) {

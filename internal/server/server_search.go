@@ -134,14 +134,14 @@ func (h *serverOrganizeHooks) OnCollision(currentBookID, occupantPath string) {
 //
 // Safe to call even when the dedup engine is disabled — it's a no-op.
 //
-// With dedup.on_import_via_scheduler on, the check is enqueued as the
-// batchable dedup.check-book op instead of the goroutine below.
+// With dedup.on_import_via_scheduler on, the check is started as the
+// debounced books.dedup.check-book kind instead of the goroutine below.
 func (s *Server) fireDedupOnImport(bookID string) {
 	if s.dedupEngine == nil || bookID == "" {
 		return
 	}
-	if config.AppConfig.Dedup.OnImportViaScheduler && s.opRegistry != nil {
-		if err := dedup.EnqueueCheckBook(s.bgCtx, s.opRegistry, bookID); err != nil {
+	if config.AppConfig.Dedup.OnImportViaScheduler {
+		if err := dedup.EnqueueCheckBook(s.bgCtx, s.starter(), bookID); err != nil {
 			logger.WarnCtx(s.bgCtx, "dedup-on-import: enqueue failed", "bookID", bookID, "err", err)
 		}
 		return

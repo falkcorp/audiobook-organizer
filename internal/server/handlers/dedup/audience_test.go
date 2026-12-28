@@ -18,6 +18,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/audience"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	deduphandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/dedup"
 )
 
@@ -48,7 +49,7 @@ func TestDedup_LeavesOutHiddenBooks(t *testing.T) {
 	}
 	pair("b1", "b2")
 	secret := pair("b1", "b3-secret")
-	h := deduphandler.New(store, store, es, nil, nil, nil, nil, func(string) {})
+	h := deduphandler.New(store, store, es, taskstart.Starter{}, nil, nil, nil, func(string) {})
 
 	call := func(a audience.Audience, fn gin.HandlerFunc, id int64, body string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()

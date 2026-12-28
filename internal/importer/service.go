@@ -18,6 +18,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/bookfileaudio"
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/filehash"
@@ -27,7 +28,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/personname"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
 	"github.com/falkcorp/audiobook-organizer/internal/versions"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // Store is the slice of the database this service uses: seven methods it calls
@@ -91,23 +91,20 @@ type Store interface {
 type ImportService struct {
 	db          Store
 	dedupEngine *dedup.Engine
-	// opRegistry is the UOS operation registry. When set and
-	// config.AppConfig.Dedup.OnImportViaScheduler is true, post-import dedup
-	// checks are routed through the scheduler (dedup.check-book op) instead
-	// of the eager goroutine. Nil when the registry is not yet available.
-	opRegistry sdk.Registry
+	// start starts the post-import dedup check on core when
+	// config.AppConfig.Dedup.OnImportViaScheduler is on.
+	start taskstart.Starter
 }
 
 func (is *ImportService) SetDedupEngine(e *dedup.Engine) {
 	is.dedupEngine = e
 }
 
-// SetRegistry wires the UOS operation registry. When set and
-// DedupOnImportViaScheduler is enabled in config, post-import dedup
-// checks are enqueued as dedup.check-book operations instead of
-// running via an eager background goroutine.
-func (is *ImportService) SetRegistry(r sdk.Registry) {
-	is.opRegistry = r
+// SetStarter wires the task starter. With dedup.on_import_via_scheduler on,
+// post-import dedup checks go through it (dedup.EnqueueCheckBook) instead of
+// an eager background goroutine.
+func (is *ImportService) SetStarter(start taskstart.Starter) {
+	is.start = start
 }
 
 func NewImportService(db Store) *ImportService {
@@ -753,15 +750,15 @@ func metadataFromAssembled(bm *metadata.AssembledMetadata) metadata.Metadata {
 // book, by whichever of two paths the config flag selects:
 //
 //	flag ON  (DedupOnImportViaScheduler=true):
-//	  Enqueue dedup.check-book via the UOS scheduler. The op is Batchable
-//	  (M3) so burst enqueues are coalesced, and Requires book_sig_v1 (M4)
-//	  so the check is deferred until fingerprinting has completed.
+//	  Start books.dedup.check-book. The kind debounces, so a burst of imports
+//	  is one run, and it requires book_sig_v1, so the check waits until
+//	  fingerprinting has completed.
 //
 //	flag OFF (default):
 //	  Eager goroutine — existing behavior, unchanged for instant rollback.
 func (is *ImportService) checkDuplicatesAfterImport(bookID string) {
-	if config.AppConfig.Dedup.OnImportViaScheduler && is.opRegistry != nil {
-		if err := dedup.EnqueueCheckBook(context.Background(), is.opRegistry, bookID); err != nil {
+	if config.AppConfig.Dedup.OnImportViaScheduler {
+		if err := dedup.EnqueueCheckBook(context.Background(), is.start, bookID); err != nil {
 			slog.Warn("dedup-on-import: enqueue failed", "id", bookID, "err", err)
 		}
 	} else if is.dedupEngine != nil {

@@ -24,7 +24,6 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // DedupStore is the narrow database.Store subset the dedup handlers require.
@@ -136,13 +135,4 @@ type DedupEngine interface {
 	// apply=true persists new bands and scores. Returns a delta summary
 	// suitable for the HTTP response body.
 	Rescore(ctx context.Context, apply bool) (dedup.RescoreResult, error)
-}
-
-// OperationsRegistry is the narrow operations-registry subset the dedup scan
-// triggers require: only EnqueueOp (dedup / embed / acoustid scan
-// starters). The variadic opts param is preserved so the concrete
-// *opsregistry.Registry satisfies the interface. Unlike the operations domain,
-// dedup never calls Cancel.
-type OperationsRegistry interface {
-	EnqueueOp(ctx context.Context, defID string, params any, opts ...opsregistry.EnqueueOption) (string, error)
 }

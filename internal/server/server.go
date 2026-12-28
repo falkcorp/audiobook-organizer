@@ -18,6 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
@@ -905,6 +906,10 @@ func WithTaskClient(client func() tasks.Client) ServerOption {
 	return func(o *serverOptions) { o.taskClient = client }
 }
 
+// starter starts jobs on core. A server built without WithTaskClient gets one
+// whose every start fails with taskstart.ErrNoClient.
+func (s *Server) starter() taskstart.Starter { return taskstart.New(s.runRowsClient) }
+
 // TaskRows is the part of the books module's own-kinds run-store handle
 // (core's module.TaskRows, which only the composition root may import) the
 // server reads.
@@ -1347,11 +1352,9 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 	}
 
 	server.importService.SetDedupEngine(server.dedupEngine)
-	// M4: wire the UOS registry so the importer can enqueue dedup.check-book
-	// when DedupOnImportViaScheduler is enabled in config (default false).
-	server.importService.SetRegistry(server.opRegistry)
-	if server.metadataFetchService != nil && server.opRegistry != nil {
-		server.metadataFetchService.SetOpEnqueuer(server.opRegistry)
+	server.importService.SetStarter(server.starter())
+	if server.metadataFetchService != nil {
+		server.metadataFetchService.SetStarter(server.starter())
 	}
 
 	// Register file-op recovery handler (a closure over the server, so recovery reaches its metadata service)

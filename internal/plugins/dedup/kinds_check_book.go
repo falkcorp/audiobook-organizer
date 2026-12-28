@@ -12,6 +12,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 )
 
@@ -22,7 +23,7 @@ import (
 
 // checkBookKind is rule R3's native kind for dedup.check-book. The cutover's kind
 // map (books/kindrename) names the same string.
-const checkBookKind = tasks.Kind("books.dedup.check-book")
+const checkBookKind = dedupengine.CheckBookKind
 
 // checkBookRequirementName is Debounce.Requires.Name of the kind: HEAD's
 // {ReqFieldSet, "book_sig_v1"}. A second Requires kind is a reviewed diff

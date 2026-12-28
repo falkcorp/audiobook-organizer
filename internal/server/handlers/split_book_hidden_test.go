@@ -14,6 +14,8 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	dbtest "github.com/falkcorp/audiobook-organizer/internal/books/store/storetest"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart/taskstarttest"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 )
 
@@ -28,7 +30,7 @@ func TestMergeSplitBookCandidate_HiddenBookIsNotFound(t *testing.T) {
 		require.NoError(t, err)
 	}
 	cands := &splitBookBulkStore{candidates: map[string]*dedup.SplitBookCandidate{"c": {ID: "c", BookIDs: ids}}}
-	w := postSplitMerge(NewSplitBookHandler(nil, cands, store), "c", ids[0])
+	w := postSplitMerge(NewSplitBookHandler(taskstart.Starter{}, cands, store), "c", ids[0])
 	require.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
 	for _, id := range ids {
 		b, err := store.GetBookByID(id)
@@ -46,13 +48,13 @@ func TestBulkMergeSplitBookCandidates_HiddenBookIsNotFound(t *testing.T) {
 		require.NoError(t, err)
 	}
 	cands := &splitBookBulkStore{candidates: map[string]*dedup.SplitBookCandidate{"c": {ID: "c", BookIDs: []string{"bulk-open", "bulk-hidden"}}}}
-	enq := &splitBookBulkEnqueuer{}
+	client := &taskstarttest.Client{}
 	router := gin.New()
-	router.POST("/bulk", NewSplitBookHandler(enq, cands, store).BulkMergeSplitBookCandidates)
+	router.POST("/bulk", NewSplitBookHandler(taskstart.New(client.Provider()), cands, store).BulkMergeSplitBookCandidates)
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/bulk", strings.NewReader(`{"candidate_ids":["c"]}`))
 	req.Header.Set("Content-Type", "application/json")
 	router.ServeHTTP(w, req)
 	require.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
-	require.False(t, enq.called)
+	require.Empty(t, client.Starts())
 }
