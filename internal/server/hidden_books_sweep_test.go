@@ -132,7 +132,7 @@ func newHiddenSweep(t *testing.T) *hiddenSweep {
 		for _, book := range []string{sweepOpen, sweepHidden} {
 			rj, err := json.Marshal(map[string]any{"book": map[string]any{"id": book, "title": map[string]string{sweepOpen: "Open Book", sweepHidden: "Zebra Diary"}[book]}, "status": "matched"})
 			require.NoError(t, err)
-			require.NoError(t, store.CreateOperationResult(&database.OperationResult{OperationID: id, BookID: book, Status: "matched", ResultJSON: string(rj), CreatedAt: now}))
+			require.NoError(t, resultsOf(srv).CreateOperationResult(&database.OperationResult{OperationID: id, BookID: book, Status: "matched", ResultJSON: string(rj), CreatedAt: now}))
 			require.NoError(t, store.CreateOperationChange(&database.OperationChange{ID: id + book, OperationID: id, BookID: book,
 				ChangeType: "metadata_update", FieldName: "title", OldValue: "was " + book, NewValue: "now " + book, CreatedAt: now}))
 			require.NoError(t, srv.activityService.Record(database.ActivityEntry{Timestamp: now, Tier: "change", Type: "x", Level: "info",

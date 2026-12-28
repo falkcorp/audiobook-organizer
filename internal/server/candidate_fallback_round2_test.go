@@ -24,6 +24,7 @@ import (
 // runFetchOp runs metadata.candidate-fetch with p and returns its results.
 func runFetchOp(t *testing.T, s *Server, opID string, p metadataCandidateFetchOpParams) map[string]CandidateResult {
 	t.Helper()
+	results := resultsOf(s)
 	raw, err := json.Marshal(p)
 	if err != nil {
 		t.Fatal(err)
@@ -31,7 +32,7 @@ func runFetchOp(t *testing.T, s *Server, opID string, p metadataCandidateFetchOp
 	if err := s.runMetadataCandidateFetchOp(context.Background(), raw, &resumeRecorder{opID: opID}); err != nil {
 		t.Fatalf("run %s: %v", opID, err)
 	}
-	rows, err := s.storeForWiring().GetOperationResults(opID)
+	rows, err := results.GetOperationResults(opID)
 	if err != nil {
 		t.Fatal(err)
 	}

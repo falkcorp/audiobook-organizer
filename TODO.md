@@ -45,7 +45,7 @@ into one of the curated sections below, is a normal direct edit.
     so their files keep the old name. Marking them rewrites many files at once:
     needs the owner's OK first.
 
-- [ ] **SIDE-RECORDS-STORE-METHODS** After iTunes removal (HANDOFF row 19a), delete the five legacy store methods `CreateOperationResult`, `GetOperationResults`, `SaveOperationState`, `GetOperationState`, `DeleteOperationState` (Store interface, mocks, wrappers, `taskResultPrefix`/`taskStatePrefix`) and the unused `store` parameters in `internal/operations/state.go`. Level 5 (18i) retired the families, so on a level-5 store every Set is refused.
+- [x] **SIDE-RECORDS-STORE-METHODS** After iTunes removal (HANDOFF row 19a), delete the five legacy store methods `CreateOperationResult`, `GetOperationResults`, `SaveOperationState`, `GetOperationState`, `DeleteOperationState` (Store interface, mocks, wrappers, `taskResultPrefix`/`taskStatePrefix`) and the unused `store` parameters in `internal/operations/state.go`. Level 5 (18i) retired the families, so on a level-5 store every Set is refused.
 - [x] **SUBJIX-FRESH-INSTALL** (dropped 2026-12-28, see #5936) A fresh install records `books.side-records-cutover` done without running its Finish, so it never writes the rows-by-subject `subjix` mark and readers fall back to the scan. Have core's fresh install write the mark (the index is empty and complete there).
 - [x] **SIDE-RECORDS-CORPUS-CASE** (dropped 2026-12-28, see #5936) Add an r2corpus case (write_r0_corpus.py) with `taskresult:`/`taskstate:`/`tasksummary:` rows and `head-v1-result:` checkpoints, with answers for level 5. 18i covers it with the in-package corpus in `internal/books/sidecutover/step_test.go`; 18j's prod-copy rehearsal covers real data.
 

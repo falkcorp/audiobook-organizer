@@ -96,7 +96,7 @@ func TestBulkApplyPreview_SelectAllUsesTheUnseenRule(t *testing.T) {
 		{"book_ids", bulkApplyPreviewParams{BookIDs: []string{"b1"}}, true},
 	} {
 		svc := listingPreviewSvc{fakePreviewSvc: fakePreviewSvc{&fakeApplySvc{candidates: candidateJSON(t, cand)}}, ids: []string{"b1"}}
-		res := &previewResults{}
+		res := &resultLog{}
 		if err := runBulkApplyPreview(context.Background(), &previewTestReporter{}, svc, books, res, "op-preview", tc.params); err != nil {
 			t.Fatalf("%s: runBulkApplyPreview: %v", tc.name, err)
 		}

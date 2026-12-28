@@ -219,22 +219,6 @@ func (r *previewTestReporter) RunPhase(ctx context.Context, _ string, fn func(co
 	return fn(ctx, r)
 }
 
-// previewResults is an in-memory previewResultStore.
-type previewResults struct {
-	mu   sync.Mutex
-	rows []database.OperationResult
-}
-
-func (p *previewResults) CreateOperationResult(r *database.OperationResult) error {
-	p.mu.Lock()
-	p.rows = append(p.rows, *r)
-	p.mu.Unlock()
-	return nil
-}
-func (p *previewResults) GetOperationResults(string) ([]database.OperationResult, error) {
-	return p.rows, nil
-}
-
 // listingPreviewSvc is fakePreviewSvc that lists ids as the cached books.
 type listingPreviewSvc struct {
 	fakePreviewSvc
@@ -259,7 +243,7 @@ func TestRunBulkApplyPreview_AllCachedReportsAlreadyApplied(t *testing.T) {
 	books["b2"] = &database.Book{ID: "b2", Title: "A Title", FilePath: "/lib/An Author/Other/A Title.m4b", Duration: &dur}
 	svc := listingPreviewSvc{fakePreviewSvc: fakePreviewSvc{&fakeApplySvc{candidates: oneCandidate(t)}}, ids: []string{"b1", "b2"}}
 	rep := &previewTestReporter{}
-	res := &previewResults{}
+	res := &resultLog{}
 	if err := runBulkApplyPreview(context.Background(), rep, svc, books, res, "op-preview", bulkApplyPreviewParams{AllCached: true}); err != nil {
 		t.Fatalf("runBulkApplyPreview: %v", err)
 	}
@@ -284,8 +268,4 @@ func TestRunBulkApplyPreview_AllCachedReportsAlreadyApplied(t *testing.T) {
 	if !strings.Contains(last, "1 would apply") || !strings.Contains(last, "skipped as already applied: 1") {
 		t.Fatalf("summary %q must count the applied book as skipped, not would-apply", last)
 	}
-}
-
-func (*previewResults) ReviewDecisions(string) (map[string]database.ReviewDecision, error) {
-	return nil, nil
 }

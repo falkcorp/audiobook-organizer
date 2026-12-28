@@ -136,7 +136,6 @@ var rowsPinned = map[string]string{
 	// reaches has a row): typed by hand from the store code.
 	"AddBookUserTag":                 "user_state",
 	"CreateBookmark":                 "user_state",
-	"CreateOperationResult":          "operations",
 	"DeleteOperationWithLogs":        "operations",
 	"DeleteRaw/dead_book_index":      "books",
 	"DeleteRaw/group_redirect":       "books",

@@ -251,17 +251,6 @@ func (p *PebbleStore) GetOperationLogs(operationID string) ([]OperationLog, erro
 	return logs, nil
 }
 
-// taskresult: and taskstate: are the per-run families the jobs wrote between
-// the tasks flip (F5-18, which retired HEAD's op_result: and opstate:) and the
-// side-records step (TASK-08i, books.level-5), which moved them into core's run
-// store and retired their claims too. A served store refuses every Set to
-// them; the methods below stay only for the stores the R1 spec opens (tests,
-// standalone tools) until the iTunes importer, the last caller through
-// internal/operations/state.go, is deleted (HANDOFF row 19a follow-up).
-const (
-	taskResultPrefix = "taskresult:"
-)
-
 const metadataUpgradeCursorKey = "metaupgrade:cursor"
 
 func (p *PebbleStore) SaveMetadataUpgradeCursor(data []byte) error {
@@ -366,36 +355,6 @@ func (p *PebbleStore) GetInterruptedOperations() ([]Operation, error) {
 		}
 	}
 	return ops, nil
-}
-
-func (p *PebbleStore) CreateOperationResult(result *OperationResult) error {
-	result.CreatedAt = time.Now()
-	data, err := json.Marshal(result)
-	if err != nil {
-		return err
-	}
-	key := []byte(taskResultPrefix + result.OperationID + ":" + result.BookID)
-	return p.db.Set(key, data, pebble.Sync)
-}
-
-// GetOperationResults returns the operation's per-book results.
-func (p *PebbleStore) GetOperationResults(operationID string) ([]OperationResult, error) {
-	var results []OperationResult
-	iter, err := p.db.NewIter(prefixIterOptions(taskResultPrefix + operationID + ":"))
-	if err != nil {
-		return nil, err
-	}
-	for iter.First(); iter.Valid(); iter.Next() {
-		var r OperationResult
-		if err := json.Unmarshal(iter.Value(), &r); err != nil {
-			continue
-		}
-		results = append(results, r)
-	}
-	if err := iter.Close(); err != nil {
-		return nil, err
-	}
-	return results, nil
 }
 
 func (p *PebbleStore) GetRecentCompletedOperations(limit int) ([]Operation, error) {

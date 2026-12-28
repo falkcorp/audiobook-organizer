@@ -84,17 +84,17 @@ func TestBulkFetchByIDs_LogsPerBookOutcomes(t *testing.T) {
 	store, _, _ := newFastpathMockStore(books, nil)
 	var ledgerMu sync.Mutex
 	ledger := map[string]string{}
-	store.CreateOperationResultFunc = func(r *database.OperationResult) error {
+	results := resultFunc(func(r *database.OperationResult) error {
 		ledgerMu.Lock()
 		ledger[r.BookID] = r.Status
 		ledgerMu.Unlock()
 		return nil
-	}
+	})
 	srv := &Server{store: store, metadataFetchService: metafetch.NewService(store)}
 	rec := &recordingProgress{}
 
 	ids := []string{"b-real", "b-frag", "b-empty", "b-ph", "b-trans", "b-folder"}
-	if _, err := srv.runBulkMetadataFetchForBookIDs(withResultRun(context.Background(), "op-bulk-log", store), "op-bulk-log",
+	if _, err := srv.runBulkMetadataFetchForBookIDs(withResultRun(context.Background(), "op-bulk-log", results), "op-bulk-log",
 		ids, operations.BulkMetadataFetchParams{}, store, rec); err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -306,16 +306,16 @@ func TestBulkFetchByIDs_SkipsBooksMarkedNoMatch(t *testing.T) {
 	store, _, _ := newFastpathMockStore(books, nil)
 	var ledgerMu sync.Mutex
 	ledger := map[string]string{}
-	store.CreateOperationResultFunc = func(r *database.OperationResult) error {
+	results := resultFunc(func(r *database.OperationResult) error {
 		ledgerMu.Lock()
 		ledger[r.BookID] = r.Status
 		ledgerMu.Unlock()
 		return nil
-	}
+	})
 	srv := &Server{store: store, metadataFetchService: metafetch.NewService(store)}
 	rec := &recordingProgress{}
 
-	if _, err := srv.runBulkMetadataFetchForBookIDs(withResultRun(context.Background(), "op-bulk-nomatch", store), "op-bulk-nomatch",
+	if _, err := srv.runBulkMetadataFetchForBookIDs(withResultRun(context.Background(), "op-bulk-nomatch", results), "op-bulk-nomatch",
 		[]string{"b-marked", "b-plain"}, operations.BulkMetadataFetchParams{}, store, rec); err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -347,15 +347,14 @@ func TestBulkFetchAll_SkipsBooksMarkedNoMatch(t *testing.T) {
 				{ID: "b2", Title: "Synthetic Marked Two", MetadataReviewStatus: new("no_match")},
 			}, nil
 		},
-		GetAllAuthorsFunc:       func() ([]database.Author, error) { return nil, nil },
-		GetOperationResultsFunc: func(string) ([]database.OperationResult, error) { return nil, nil },
+		GetAllAuthorsFunc: func() ([]database.Author, error) { return nil, nil },
 	}
 	srv := &Server{store: store, metadataFetchService: metafetch.NewService(store)}
 	rec := &recordingProgress{}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	incomplete, err := srv.runBulkMetadataFetchAll(withResultRun(ctx, "op-all-nomatch", store), "op-all-nomatch", operations.BulkMetadataFetchParams{}, store, rec)
+	incomplete, err := srv.runBulkMetadataFetchAll(withResultRun(ctx, "op-all-nomatch", &resultLog{}), "op-all-nomatch", operations.BulkMetadataFetchParams{}, store, rec)
 	if err != nil || incomplete {
 		t.Fatalf("run = (%v, %v), want (false, nil): marked books must never reach the worker pool", incomplete, err)
 	}

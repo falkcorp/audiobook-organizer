@@ -88,10 +88,11 @@ func TestCandidateFetch_UnfetchedSelectsNeverFetchedAndNeverApplies(t *testing.T
 	}
 	params, err := json.Marshal(metadataCandidateFetchOpParams{Unfetched: true})
 	require.NoError(t, err)
+	results := resultsOf(s)
 	rec := &resumeRecorder{opID: "op-unfetched"}
 	require.NoError(t, s.runMetadataCandidateFetchOp(context.Background(), params, rec))
 
-	rows, err := store.GetOperationResults("op-unfetched")
+	rows, err := results.GetOperationResults("op-unfetched")
 	require.NoError(t, err)
 	var ids []string
 	for _, r := range rows {

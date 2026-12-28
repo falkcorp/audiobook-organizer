@@ -27,9 +27,6 @@ func (s *capStubStore) GetRecentOperations(int) ([]database.Operation, error) { 
 func (s *capStubStore) ListOperationsV2Since(time.Time, int) ([]database.OperationV2Row, error) {
 	return nil, nil
 }
-func (s *capStubStore) GetOperationResults(string) ([]database.OperationResult, error) {
-	return nil, nil
-}
 func (s *capStubStore) GetBooksByVersionGroup(string) ([]database.Book, error) { return nil, nil }
 func (s *capStubStore) GetBookByID(string) (*database.Book, error) {
 	return nil, errors.New("must not be reached")

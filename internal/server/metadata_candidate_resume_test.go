@@ -26,7 +26,6 @@ import (
 func TestMetadataCandidateFetch_ResumeSkipsCheckpointedBooks(t *testing.T) {
 	s, cleanup := setupTestServer(t)
 	defer cleanup()
-	store := s.storeForWiring()
 
 	const n = 60
 	ids := make([]string, n)
@@ -83,6 +82,7 @@ func TestMetadataCandidateFetch_ResumeSkipsCheckpointedBooks(t *testing.T) {
 			<-canceled
 		}
 	}
+	served := resultsOf(s)
 	runErr := s.runMetadataCandidateFetchOp(ctx, params, first)
 	if !errors.Is(runErr, context.Canceled) {
 		t.Fatalf("interrupted run returned %v, want context.Canceled", runErr)
@@ -102,7 +102,7 @@ func TestMetadataCandidateFetch_ResumeSkipsCheckpointedBooks(t *testing.T) {
 	// and every book without one must be IN it. A checkpoint that dropped an
 	// unfetched book would lose it forever; one that kept a fetched book would
 	// spend a provider call again.
-	results, err := store.GetOperationResults(first.opID)
+	results, err := served.GetOperationResults(first.opID)
 	if err != nil {
 		t.Fatalf("GetOperationResults: %v", err)
 	}
@@ -126,7 +126,7 @@ func TestMetadataCandidateFetch_ResumeSkipsCheckpointedBooks(t *testing.T) {
 		t.Fatalf("resumed run: %v", err)
 	}
 
-	resumedResults, err := store.GetOperationResults(second.opID)
+	resumedResults, err := served.GetOperationResults(second.opID)
 	if err != nil {
 		t.Fatalf("GetOperationResults (resumed): %v", err)
 	}

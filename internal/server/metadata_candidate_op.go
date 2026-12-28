@@ -110,7 +110,6 @@ func candidateFetchCheckpointState(all []string, done *doneSet, total int, googl
 // earlier result rows (a resumed run skips them), the unfetched-book selection
 // and the per-run folder memo.
 type candidateFetchReads interface {
-	GetOperationResults(operationID string) ([]database.OperationResult, error)
 	// SelectUnfetched resolves an Unfetched run's books (unfetchedCandidateBookIDs),
 	// leaving out books another candidate fetch is already fetching.
 	SelectUnfetched(ctx context.Context) (unfetchedSelection, error)
@@ -516,10 +515,6 @@ func candidateFetchCore(ctx context.Context, p metadataCandidateFetchOpParams, e
 // headCandidateFetch is HEAD's side of both interfaces: the server's store and
 // the engine the fetch ran through before the conversion.
 type headCandidateFetch struct{ s *Server }
-
-func (h headCandidateFetch) GetOperationResults(operationID string) ([]database.OperationResult, error) {
-	return h.s.storeForWiring().GetOperationResults(operationID)
-}
 
 func (h headCandidateFetch) NewFolderMemo() *metabatch.FolderMemo {
 	return h.s.newFolderMemo(h.s.storeForWiring())

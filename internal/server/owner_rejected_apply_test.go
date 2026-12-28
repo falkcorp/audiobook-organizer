@@ -168,7 +168,7 @@ func TestRejectCandidates_ReordersCachedRow(t *testing.T) {
 	server, cleanup := setupTestServer(t)
 	defer cleanup()
 	store := database.GetGlobalStore()
-	serveResults(server, store)
+	results := resultsOf(server)
 	book, err := store.CreateBook(&database.Book{Title: "Synthetic Field Notes 3", Format: "m4b"})
 	require.NoError(t, err)
 
@@ -180,7 +180,7 @@ func TestRejectCandidates_ReordersCachedRow(t *testing.T) {
 	}))
 	cr := CandidateResult{Status: "matched", Candidate: &rejected}
 	raw, _ := json.Marshal(cr)
-	require.NoError(t, store.CreateOperationResult(&database.OperationResult{
+	require.NoError(t, results.CreateOperationResult(&database.OperationResult{
 		OperationID: "op-rej", BookID: book.ID, ResultJSON: string(raw), Status: "matched",
 	}))
 
@@ -193,7 +193,7 @@ func TestRejectCandidates_ReordersCachedRow(t *testing.T) {
 		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	}
 
-	before, err := store.GetOperationResults("op-rej")
+	before, err := results.GetOperationResults("op-rej")
 	require.NoError(t, err)
 	post("/api/v1/metadata/batch-reject-candidates")
 	assertReviewReload(t, server, before, "rejected")
@@ -471,12 +471,11 @@ func TestUnrejectCandidate_BookScoped(t *testing.T) {
 func TestUnrejectLegacyDecisionLeavesFetchIntact(t *testing.T) {
 	s, cleanup := setupTestServer(t)
 	defer cleanup()
-	store := s.storeForWiring()
-	serveResults(s, store)
-	require.NoError(t, store.CreateOperationResult(&database.OperationResult{
+	results := resultsOf(s)
+	require.NoError(t, results.CreateOperationResult(&database.OperationResult{
 		OperationID: "legacy", BookID: "book", Status: "rejected", ResultJSON: `{"status":"rejected"}`,
 	}))
-	before, err := store.GetOperationResults("legacy")
+	before, err := results.GetOperationResults("legacy")
 	require.NoError(t, err)
 	assertReviewReload(t, s, before, "rejected")
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/metadata/batch-unreject-candidates", strings.NewReader(`{"operation_id":"legacy","book_ids":["book"]}`))

@@ -484,7 +484,7 @@ func TestRetiredApply_PreviewRunReportsRetiredRow(t *testing.T) {
 			raw, _ := retiredCandidateRows(t)
 			svc := listingPreviewSvc{fakePreviewSvc: fakePreviewSvc{&fakeApplySvc{candidates: raw}}, ids: []string{"b1", "b2"}}
 			rep := &previewTestReporter{}
-			res := &previewResults{}
+			res := &resultLog{}
 			require.NoError(t, runBulkApplyPreview(context.Background(), rep, svc, books, res, "op-preview", bulkApplyPreviewParams{AllCached: true}))
 			rows := map[string]bulkApplyPreviewRow{}
 			for _, r := range res.rows {

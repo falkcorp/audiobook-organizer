@@ -145,7 +145,6 @@ func jobsCalls(bookID string) map[string]func(w jobs.Store) {
 		"CreateOperationChange": func(w jobs.Store) {
 			_ = w.CreateOperationChange(&database.OperationChange{OperationID: "op", BookID: bookID, ChangeType: "metadata_update"})
 		},
-		"CreateOperationResult":   func(w jobs.Store) { _ = w.CreateOperationResult(&database.OperationResult{OperationID: "op"}) },
 		"DeleteBook":              func(w jobs.Store) { _ = w.DeleteBook("absent") },
 		"DeleteOperationWithLogs": func(w jobs.Store) { _ = w.DeleteOperationWithLogs("op") },
 		"DeleteRawBatch":          func(w jobs.Store) { _ = w.DeleteRawBatch(nil) },

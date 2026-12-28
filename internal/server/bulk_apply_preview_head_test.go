@@ -38,7 +38,7 @@ func runBulkApplyPreview(
 	reporter opsregistry.Reporter,
 	svc previewSummarySvc,
 	books claimBookReader,
-	results previewResultStore,
+	results *resultLog,
 	opID string,
 	p bulkApplyPreviewParams,
 ) error {
@@ -86,11 +86,10 @@ func (s *Server) bulkApplyPreviewDef() opsregistry.OperationDef {
 			if svc == nil {
 				return fmt.Errorf("bulk-apply-preview: metadata fetch service not initialized")
 			}
-			results := s.Ops()
 			return bulkApplyPreviewCore(ctx, p, bulkApplyPreviewEnv{
 				t7Env:  t7HeadEnv(reporter, true),
-				Store:  previewParts{svc, s.storeForWiring(), results},
-				Writer: results,
+				Store:  previewParts{svc, s.storeForWiring(), s.Ops()},
+				Writer: headCandidateFetch{s: s},
 			})
 		},
 	}
