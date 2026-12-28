@@ -67,7 +67,7 @@ const LibraryStateImported = "imported"
 //     ABS layer serves only library_state == "organized", organized books
 //     silently vanished from author pages, series and counts as scans advanced.
 //     applyScannerFields now refuses to overlay the bare default onto a row that
-//     already has a state; a genuinely derived state still wins. It is not
+//     already has a state, and since 2026-12-27 the "suspicious" mark too. It is not
 //     lock-guarded because no lock key exists for it and a user does not set it
 //     — the conflict was between two writers, not with a user edit.
 //

@@ -6,3 +6,4 @@
 - One organize run no longer makes two library copies of a book it was given twice, or of a book another run has just copied.
 - New files beside a hidden version stay without a record when a visible book is stored at their path. They used to go to the hidden one, where nobody would have seen them.
 - A scan that re-reads a changed file no longer replaces the narrator, publisher, language or ASIN a book has with what the file says. It fills them when they are missing or a stand-in like "unknown", as it already did for title, author and series. It used to undo corrections and gave dramatized editions the publisher and ASIN of the plain recording.
+- A scan no longer marks a book the library has as "suspicious" because its audio is under the minimum size. The mark takes a book out of Audiobookshelf, short works included. Only a file that is new to the library gets it.

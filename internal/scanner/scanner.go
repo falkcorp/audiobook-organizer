@@ -5712,23 +5712,18 @@ func applyScannerFields(dst *database.Book, scanned *database.Book, locked map[s
 		dst.Duration = scanned.Duration
 	}
 	// LibraryState is NOT read off the file, unlike its neighbours here. It is a
-	// creation default ("imported") chosen a few hundred lines up, overridden
-	// only when the scan itself derived a state from the file — today just
-	// "suspicious" (the MinBookSizeBytes guard). Overlaying the DEFAULT onto an
-	// existing row therefore reverts organize's stamp on every already-organized
+	// creation default ("imported") chosen a few hundred lines up, or the mark
+	// for a tiny NEW file ("suspicious", the MinBookSizeBytes guard). Overlaying
+	// the DEFAULT onto an existing row therefore reverts organize's stamp on every already-organized
 	// book, and since the scan root and the organized tree are the same
 	// directory that is every organized book, every scan. Measured on prod
 	// 2026-09-07: 6 of one author's 9 books read "imported" while still carrying
 	// last_organized_at, and they vanished from the ABS layer, which serves only
 	// library_state == "organized".
 	//
-	// So: a state the scan genuinely derived still wins, but the bare default
-	// never overwrites a state already on the row. A row with no state yet still
-	// gets one.
-	//
-	// And never on a row in the trash (scannerMayChangeLibraryState): a scan
-	// that derived "suspicious" for a tiny file must not relabel a book that
-	// was trashed by its "deleted" label alone, which would silently untrash it.
+	// So neither overwrites a state already on the row. A row with no state yet
+	// gets the default, unless it is in the trash (scannerMayChangeLibraryState);
+	// the mark is for the row a scan creates (scanDerivedLibraryState).
 	applyScannerLibraryState(dst, scanned)
 	if scanned.Quantity != nil {
 		dst.Quantity = scanned.Quantity

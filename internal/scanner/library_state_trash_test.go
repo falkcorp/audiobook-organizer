@@ -66,21 +66,36 @@ func TestRescan_FlagTrashedBookKeepsItsLibraryState(t *testing.T) {
 	require.True(t, database.IsInTrash(got))
 }
 
-// The existing behaviour, unchanged: a live book whose file is under the floor
-// becomes suspicious.
-func TestRescan_LiveUnderFloorBookBecomesSuspicious(t *testing.T) {
-	f := newScanLockFixture(t, "")
-	p := f.file(t, "gotham/hush.m4b", "tiny")
-	row, err := f.store.CreateBook(&database.Book{
-		Title: "Batman Hush", FilePath: p, Format: "m4b", LibraryState: new("imported"),
+// A book the library has keeps its state when a rescan finds its file under the
+// floor: the mark takes it out of Audiobookshelf. A file that is new gets it.
+func TestRescan_UnderFloorMarksOnlyANewBook(t *testing.T) {
+	for _, state := range []string{"organized", "imported", "needs_review", ""} {
+		t.Run("existing "+state, func(t *testing.T) {
+			f := newScanLockFixture(t, "")
+			book := &database.Book{Title: "Batman Hush", FilePath: f.file(t, "gotham/hush.m4b", "tiny"), Format: "m4b"}
+			if state != "" {
+				book.LibraryState = &state
+			}
+			want := derefState(book.LibraryState)
+			row, err := f.store.CreateBook(book)
+			require.NoError(t, err)
+
+			got := rescanTinyFile(t, f, row)
+
+			require.Equal(t, want, derefState(got.LibraryState))
+		})
+	}
+	t.Run("new", func(t *testing.T) {
+		f := newScanLockFixture(t, "")
+		config.SetForTest(func(c *config.Config) { c.MinBookSizeBytes = suspiciousFloor })
+		p := f.file(t, "gotham/hush.m4b", "tiny")
+		scanOne(t, Book{FilePath: p, Title: "Batman Hush", Format: ".m4b"})
+
+		got, err := f.store.GetBookByFilePath(p)
+		require.NoError(t, err)
+		require.NotNil(t, got)
+		require.Equal(t, "suspicious", derefState(got.LibraryState))
 	})
-	require.NoError(t, err)
-
-	got := rescanTinyFile(t, f, row)
-
-	require.NotNil(t, got.LibraryState)
-	require.Equal(t, "suspicious", *got.LibraryState)
-	require.False(t, database.IsInTrash(got))
 }
 
 // A scan writes nothing at all to a trashed row, not even its file columns.
@@ -99,25 +114,30 @@ func TestRescan_TrashedBookIsNotWritten(t *testing.T) {
 	require.Equal(t, row, got, "the scan wrote to a trashed book")
 }
 
-// applyScannerFields in isolation: the scan-derived state never lands on a
-// trashed row, whatever the trash shape, and always lands on a live one.
+// applyScannerFields in isolation: the creation default fills a live row without
+// a state, never a trashed one, whatever the trash shape; the size mark lands on
+// no row that exists.
 func TestApplyScannerFields_LibraryStateHonoursTheTrash(t *testing.T) {
-	suspicious := func() *database.Book { return &database.Book{LibraryState: new("suspicious")} }
+	for _, dst := range []*database.Book{{}, {LibraryState: new("organized")}, {MarkedForDeletion: new(true)}} {
+		before := derefState(dst.LibraryState)
+		applyScannerFields(dst, &database.Book{LibraryState: new(LibraryStateSuspicious)}, nil)
+		require.Equal(t, before, derefState(dst.LibraryState))
+	}
 	for _, tc := range []struct {
 		name      string
 		dst       *database.Book
 		wantState string
 		wantHeld  bool
 	}{
-		{"label-only trash", &database.Book{LibraryState: new("deleted")}, "deleted", true},
-		{"label in another case", &database.Book{LibraryState: new(" Deleted ")}, " Deleted ", true},
-		{"flag-only trash", &database.Book{LibraryState: new("organized"), MarkedForDeletion: new(true)}, "organized", true},
+		{"label-only trash", &database.Book{LibraryState: new("deleted")}, "deleted", false},
+		{"label in another case", &database.Book{LibraryState: new(" Deleted ")}, " Deleted ", false},
+		{"flag-only trash", &database.Book{LibraryState: new("organized"), MarkedForDeletion: new(true)}, "organized", false},
 		{"flag with no state", &database.Book{MarkedForDeletion: new(true)}, "", true},
-		{"live organized", &database.Book{LibraryState: new("organized")}, "suspicious", false},
-		{"live with no state", &database.Book{}, "suspicious", false},
+		{"live organized", &database.Book{LibraryState: new("organized")}, "organized", false},
+		{"live with no state", &database.Book{}, LibraryStateImported, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			scanned := suspicious()
+			scanned := &database.Book{LibraryState: new(LibraryStateImported)}
 			require.Equal(t, tc.wantHeld, libraryStateHeldForTrash(tc.dst, scanned))
 			applyScannerFields(tc.dst, scanned, nil)
 			if tc.wantState == "" {
@@ -136,8 +156,8 @@ func TestApplyScannerFields_LibraryStateHonoursTheTrash(t *testing.T) {
 		require.False(t, libraryStateHeldForTrash(dst, &database.Book{LibraryState: &def}),
 			"the bare creation default is never an overlay, so nothing was held back")
 	})
-	t.Run("same value is not withheld", func(t *testing.T) {
-		dst := &database.Book{LibraryState: new("suspicious"), MarkedForDeletion: new(true)}
-		require.False(t, libraryStateHeldForTrash(dst, suspicious()))
+	t.Run("the size mark is not withheld", func(t *testing.T) {
+		dst := &database.Book{LibraryState: new("organized"), MarkedForDeletion: new(true)}
+		require.False(t, libraryStateHeldForTrash(dst, &database.Book{LibraryState: new(LibraryStateSuspicious)}))
 	})
 }
