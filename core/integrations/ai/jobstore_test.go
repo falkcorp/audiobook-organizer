@@ -192,12 +192,12 @@ func TestNativeJobStore_RoundTrip(t *testing.T) {
 	}
 }
 
-// Open lists the open jobs it could read, then ends with the error: a poll that
-// cannot read a job must not treat it as absent, and must not lose the jobs
-// before it either. The damage is a real write that carries its Expect (the job
+// Open yields the error of a job it cannot read in that job's place and goes on:
+// a poll that cannot read a job must not treat it as absent, and must not lose
+// the jobs on either side of it. The damage is a real write that carries its Expect (the job
 // row is read for update first), so the keyspace's own rules stay on and only
 // the row's content is wrong.
-func TestNativeJobStore_OpenYieldsReadableJobsThenTheError(t *testing.T) {
+func TestNativeJobStore_OpenYieldsAnErrorInADamagedJobsPlace(t *testing.T) {
 	t.Parallel()
 	row := keys.Join(keys.Str("jobs"), keys.Str("b-02"))
 	for _, tc := range []struct {
@@ -228,23 +228,20 @@ func TestNativeJobStore_OpenYieldsReadableJobsThenTheError(t *testing.T) {
 				t.Fatalf("damage the store: %v", err)
 			}
 
-			var ids []ai.BatchJobID
+			var got []string
 			var failure error
 			for j, err := range st.Open(ctx) {
-				switch {
-				case failure != nil:
-					t.Fatalf("Open yielded (%s, %v) after its error %v", j.ID, err, failure)
-				case err != nil:
-					failure = err
-				default:
-					ids = append(ids, j.ID)
+				if err != nil {
+					got, failure = append(got, "error"), err
+					continue
 				}
+				got = append(got, string(j.ID))
 			}
-			if fmt.Sprint(ids) != "[a-01]" {
-				t.Errorf("Open yielded %v before the error, want [a-01]: the job read before the damage must not be lost", ids)
+			if fmt.Sprint(got) != "[a-01 error c-03]" {
+				t.Errorf("Open yielded %v, want [a-01 error c-03]", got)
 			}
-			if failure == nil || !strings.Contains(failure.Error(), tc.wantErr) {
-				t.Errorf("Open ended with %v, want an error naming %q", failure, tc.wantErr)
+			if failure == nil || !strings.Contains(failure.Error(), "b-02") || !strings.Contains(failure.Error(), tc.wantErr) {
+				t.Errorf("Open's error = %v, want one naming b-02 and %q", failure, tc.wantErr)
 			}
 		})
 	}

@@ -160,15 +160,12 @@ func (r *Router) setOpenCounts(open []StoredJob) {
 // skipped until the next pass. While core.integrations.disabled is set it makes
 // no remote call and changes no job.
 //
-// A job row the store cannot read ends the listing there (JobStore.Open yields
-// the jobs before it, then the error). The poll still advances those jobs and
-// then returns the error: a partial list is safe to act on because every write
-// is a compare-and-set from the state read, and an unlisted job simply waits, so
-// one damaged row does not stop every job listed ahead of it. The jobs after it
-// in ID order are not listed, and so wait, until the row is repaired; the
-// batch_jobs gauge keeps its last complete value rather than report a partial
-// count. A store that yields nothing before its error fails the poll with
-// nothing staged.
+// A job row the store cannot read is one error of the listing (JobStore.Open).
+// The poll still advances every job it could read and then returns the errors: a
+// partial list is safe to act on because every write is a compare-and-set from
+// the state read, and an unlisted job simply waits until its row is repaired.
+// The batch_jobs gauge keeps its last complete value rather than report a
+// partial count.
 func (r *Router) PollBatches(rc *tasks.RC, _ BatchPollParams) (BatchPollResult, error) {
 	var res BatchPollResult
 	if r.isDisabled() {
@@ -179,15 +176,15 @@ func (r *Router) PollBatches(rc *tasks.RC, _ BatchPollParams) (BatchPollResult, 
 	}
 	ctx := rc.Context()
 	var open []StoredJob
-	var listErr error
+	var listErrs []error
 	for j, err := range r.jobs.Open(ctx) {
 		if err != nil {
-			listErr = fmt.Errorf("ai: batch poll: list open jobs: %w", err)
-			break
+			listErrs = append(listErrs, fmt.Errorf("ai: batch poll: list open jobs: %w", err))
+			continue
 		}
 		open = append(open, j)
 	}
-	if listErr == nil {
+	if len(listErrs) == 0 {
 		r.setOpenCounts(open)
 	}
 	cfg := r.config()
@@ -214,11 +211,11 @@ func (r *Router) PollBatches(rc *tasks.RC, _ BatchPollParams) (BatchPollResult, 
 		}, tasks.ItemsOptions[StoredJob]{OnError: tasks.Collect})
 	res = BatchPollResult{Polled: int(polled.Load()), ApplyStaged: int(staged.Load()), Failed: int(failed.Load())}
 	if err != nil {
-		return res, errors.Join(listErr, err)
+		return res, errors.Join(append(listErrs, err)...)
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	return res, errors.Join(append([]error{listErr}, errs...)...)
+	return res, errors.Join(append(listErrs, errs...)...)
 }
 
 // pollOne advances one open job; it reports whether an apply run was staged and

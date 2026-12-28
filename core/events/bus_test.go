@@ -741,6 +741,50 @@ func TestKeyFilter_SlowOrPanickingNeverBlocksPublish(t *testing.T) {
 	}
 }
 
+// TestBus_CoalesceKeyBound: a key beyond MaxCoalesceKeys is delivered at once,
+// a held key goes on coalescing, and a window's end makes room again.
+func TestBus_CoalesceKeyBound(t *testing.T) {
+	if _, err := events.NewBus(events.BusOptions{MaxCoalesceKeys: -1}); err == nil {
+		t.Error("a negative MaxCoalesceKeys was accepted")
+	}
+	synctest.Test(t, func(t *testing.T) {
+		b := newBus(t, events.BusOptions{MaxCoalesceKeys: 2})
+		var mu sync.Mutex
+		var got []string
+		must(t, b.Subscribe("gotham", events.On(escaped(), "gotham.bounded", func(_ context.Context, e events.Envelope[Sighting]) {
+			mu.Lock()
+			got = append(got, fmt.Sprintf("%s:%d", e.Key, e.Payload.Block))
+			mu.Unlock()
+		}, events.Coalesce(time.Second))))
+		b.Freeze()
+		must(t, b.Open())
+		send := func(key string, block int) {
+			events.Publish(b.Scope("gotham"), context.Background(), escaped(), key, Sighting{Block: block})
+		}
+		want := func(when string, w ...string) {
+			t.Helper()
+			synctest.Wait()
+			mu.Lock()
+			defer mu.Unlock()
+			if !slices.Equal(got, w) {
+				t.Errorf("%s: delivered %v, want %v", when, got, w)
+			}
+		}
+		send("joker", 1)
+		send("penguin", 1)
+		send("riddler", 1)
+		send("joker", 2)
+		want("with both slots taken", "riddler:1")
+		time.Sleep(time.Second)
+		want("after the window", "riddler:1", "joker:2", "penguin:1")
+		send("riddler", 2)
+		want("with room again", "riddler:1", "joker:2", "penguin:1")
+		time.Sleep(time.Second)
+		want("after its window", "riddler:1", "joker:2", "penguin:1", "riddler:2")
+		must(t, b.Close(context.Background()))
+	})
+}
+
 // TestBus_CoalesceCloseDeliversNewestLast: an event taken while Close drains
 // replaces its key's held event instead of overtaking it, so the last
 // delivery for a key is its newest event.

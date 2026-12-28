@@ -175,16 +175,22 @@ type coalescer struct {
 	m     map[string]*pending
 }
 
-func (c *coalescer) add(ev *event, window time.Duration) {
+// add holds ev for its key's window. It reports false, holding nothing, when
+// ev opens a key beyond the max keys held.
+func (c *coalescer) add(ev *event, window time.Duration, maxKeys int) bool {
 	if p, ok := c.m[ev.key]; ok {
 		p.ev = ev // latest wins
-		return
+		return true
+	}
+	if len(c.m) >= maxKeys {
+		return false
 	}
 	if c.m == nil {
 		c.m = map[string]*pending{}
 	}
 	c.m[ev.key] = &pending{ev: ev, due: time.Now().Add(window)}
 	c.order = append(c.order, ev.key)
+	return true
 }
 
 // due removes and returns the events whose window ended (all when all).
@@ -249,8 +255,7 @@ func (s *sub) run(ctx context.Context) {
 			// Close began replaces its key's held event, and co.due(true)
 			// below flushes every held key, so a key's last delivery is its
 			// newest event, never an older one after it.
-			if s.cfg.coalesce > 0 && ev.key != "" {
-				co.add(ev, s.cfg.coalesce)
+			if s.cfg.coalesce > 0 && ev.key != "" && co.add(ev, s.cfg.coalesce, s.b.maxCoalesceKeys) {
 				continue
 			}
 			s.call(ctx, ev)

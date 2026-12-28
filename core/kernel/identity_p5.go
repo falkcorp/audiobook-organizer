@@ -90,7 +90,8 @@ func (k *Kernel) buildIdentityServices(ctx context.Context) error {
 	return k.bindAccountResolver(ctx)
 }
 
-// buildEvents is the App's bus over core.events (queue size and close drain).
+// buildEvents is the App's bus over core.events (queue size and close drain)
+// and core.realtime.max_coalesce_keys.
 // Its Origin reads the actor from the request's principal; a publish with no
 // principal in its context (a role change, which carries none) has none.
 func (k *Kernel) buildEvents() (*kernelEvents, error) {
@@ -100,7 +101,11 @@ func (k *Kernel) buildEvents() (*kernelEvents, error) {
 		s := h.Get()
 		queue, drain = s.QueueSize, s.CloseDrain.Std()
 	}
-	return newKernelEvents(k.provider, k.coreLog("events"), queue, drain, publishOrigin)
+	var coalesceKeys int
+	if h, ok := handleOf[realtimeSettings](k.cfgBoot.handles); ok {
+		coalesceKeys = h.Get().MaxCoalesceKeys
+	}
+	return newKernelEvents(k.provider, k.coreLog("events"), queue, coalesceKeys, drain, publishOrigin)
 }
 
 // publishOrigin is events.BusOptions.Origin: the publishing principal's user,

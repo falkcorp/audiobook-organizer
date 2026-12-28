@@ -257,9 +257,6 @@ func TestDescriptor_HoldsYieldToTheRouter(t *testing.T) {
 	if got := holds.Durations[integrations.ClassAuth]; got <= 0 || got > ai.DefaultCooldownMax {
 		t.Errorf("Holds.Durations[auth] = %v, want a positive duration within the router's cap %v", got, ai.DefaultCooldownMax)
 	}
-	if holds.Persist {
-		t.Error("Holds.Persist = true: a hold that outlives a restart is the router's to own")
-	}
 }
 
 // ---- base URL -------------------------------------------------------------------------

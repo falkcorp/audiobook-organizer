@@ -43,10 +43,11 @@ type RawEnvelope struct {
 // Bus is one per App (R5: never a package global). Constructed by the kernel
 // and held only by core; modules never see a *Bus.
 type Bus struct {
-	log       *slog.Logger
-	queueSize int
-	origin    func(ctx context.Context) (actor, runID string)
-	inst      *instruments
+	log             *slog.Logger
+	queueSize       int
+	maxCoalesceKeys int
+	origin          func(ctx context.Context) (actor, runID string)
+	inst            *instruments
 
 	mu       sync.Mutex // the registration state below
 	topics   map[string]*topicState
@@ -90,6 +91,10 @@ type BusOptions struct {
 	// QueueSize is core.events.queue_size, the queue length of a
 	// subscription without QueueSize; 0 = 256, at most 65536.
 	QueueSize int
+	// MaxCoalesceKeys is core.realtime.max_coalesce_keys, how many keys one
+	// Coalesce subscription holds at once; an event of a further key is
+	// delivered at once. 0 = 10000.
+	MaxCoalesceKeys int
 	// Origin reads the actor and the originating task run of a publish from
 	// its context; nil leaves both empty. The kernel supplies it, so events
 	// imports neither auth nor tasks.
@@ -105,12 +110,19 @@ func NewBus(o BusOptions) (*Bus, error) {
 	case qs < 1 || qs > maxQueueSize:
 		return nil, fmt.Errorf("events: core.events.queue_size %d outside [1, %d]", qs, maxQueueSize)
 	}
+	mk := o.MaxCoalesceKeys
+	switch {
+	case mk == 0:
+		mk = defaultMaxCoalesceKeys
+	case mk < 0:
+		return nil, fmt.Errorf("events: core.realtime.max_coalesce_keys %d is negative", mk)
+	}
 	l := o.Logger
 	if l == nil {
 		l = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
 	b := &Bus{
-		log: l, queueSize: qs, origin: o.Origin,
+		log: l, queueSize: qs, maxCoalesceKeys: mk, origin: o.Origin,
 		topics: map[string]*topicState{}, disabled: map[string]bool{}, subNames: map[string]bool{},
 		allDone: make(chan struct{}),
 	}

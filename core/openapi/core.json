@@ -5217,14 +5217,8 @@
                   },
                   "max": {
                     "type": "string"
-                  },
-                  "persist": {
-                    "type": "boolean"
                   }
                 },
-                "required": [
-                  "persist"
-                ],
                 "additionalProperties": false
               }
             },
@@ -5386,14 +5380,8 @@
                   },
                   "max": {
                     "type": "string"
-                  },
-                  "persist": {
-                    "type": "boolean"
                   }
                 },
-                "required": [
-                  "persist"
-                ],
                 "additionalProperties": false
               }
             },
@@ -5541,14 +5529,8 @@
                   },
                   "max": {
                     "type": "string"
-                  },
-                  "persist": {
-                    "type": "boolean"
                   }
                 },
-                "required": [
-                  "persist"
-                ],
                 "additionalProperties": false
               }
             },
@@ -6646,14 +6628,8 @@
                         },
                         "max": {
                           "type": "string"
-                        },
-                        "persist": {
-                          "type": "boolean"
                         }
                       },
-                      "required": [
-                        "persist"
-                      ],
                       "additionalProperties": false
                     }
                   },
@@ -6833,14 +6809,8 @@
                         },
                         "max": {
                           "type": "string"
-                        },
-                        "persist": {
-                          "type": "boolean"
                         }
                       },
-                      "required": [
-                        "persist"
-                      ],
                       "additionalProperties": false
                     }
                   },
