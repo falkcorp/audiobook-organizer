@@ -6,6 +6,7 @@ package maintenance
 import (
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -13,7 +14,6 @@ import (
 	"strings"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 const (
@@ -57,7 +57,7 @@ type scanSkipListStore interface {
 // finishScanSkipPaths runs the skip_paths / unskip_paths modes and reports them
 // like a removal. The lists are typed by an operator, so they are walked in order
 // without a pool.
-func (p *Plugin) finishScanSkipPaths(store scanSkipListStore, params DedupeBookFileRowsParams, opID, reportPath string, reporter sdk.Reporter) error {
+func (p *Plugin) finishScanSkipPaths(store scanSkipListStore, params DedupeBookFileRowsParams, opID, reportPath string, reporter taskkit.Reporter) error {
 	decisions := scanSkipPaths(store, params, opID)
 	counts := map[string]int{}
 	for _, d := range decisions {

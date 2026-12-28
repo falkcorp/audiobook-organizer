@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"os"
 	"slices"
@@ -15,7 +16,6 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/filehash"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // Two modes of dedupe-book-file-rows that act on named rows only:
@@ -174,7 +174,7 @@ type restoreRowsStore interface {
 }
 
 // finishRestoreNamedRows runs the restore mode and reports it like the removal.
-func (p *Plugin) finishRestoreNamedRows(store restoreRowsStore, params DedupeBookFileRowsParams, reportPath string, reporter sdk.Reporter) error {
+func (p *Plugin) finishRestoreNamedRows(store restoreRowsStore, params DedupeBookFileRowsParams, reportPath string, reporter taskkit.Reporter) error {
 	decisions, err := restoreNamedBookFileRows(store, params, reporter.Logger())
 	if err != nil {
 		return err

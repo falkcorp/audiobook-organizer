@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"sort"
 	"strings"
@@ -17,9 +18,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/franchise"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -432,9 +431,9 @@ type reparseFileIntrosEnv struct {
 	reads    reparseFileIntrosReads
 	writer   database.BookFileIntroReparser // nil when the store cannot write
 	queue    OpQueueReader
-	reporter sdk.Reporter
+	reporter taskkit.Reporter
 	// items is the pool a pass runs its chunks on: the native run's tasks.RunItems
-	// (reparseNativeItems). Nil is HEAD's registry.RunItems over reporter
+	// (reparseNativeItems). Nil is HEAD's taskkit.RunItems over reporter
 	// (reparseHeadItems), which is what the HEAD shell and the tests use.
 	items reparsePool
 	// workers is the pool size; 0 means runtime.NumCPU() (tasks.CPU()).
@@ -813,15 +812,15 @@ func runReparsePass(ctx context.Context, env reparseFileIntrosEnv, refs []repars
 // through waitWhileScanBusy.
 type reparsePool func(ctx context.Context, par tasks.Parallelism, chunks [][]reparseRef, o t6g7ItemsOptions, fn func(ctx context.Context, refs []reparseRef) error) error
 
-// reparseHeadItems is HEAD's pool: registry.RunItems over the chunks, as HEAD
+// reparseHeadItems is HEAD's pool: taskkit.RunItems over the chunks, as HEAD
 // always ran it.
-func reparseHeadItems(rep sdk.Reporter) reparsePool {
+func reparseHeadItems(rep taskkit.Reporter) reparsePool {
 	return func(ctx context.Context, par tasks.Parallelism, chunks [][]reparseRef, o t6g7ItemsOptions, fn func(ctx context.Context, refs []reparseRef) error) error {
-		mode := registry.ErrModeFail
+		mode := taskkit.ErrModeFail
 		if o.Collect {
-			mode = registry.ErrModeCollect
+			mode = taskkit.ErrModeCollect
 		}
-		return registry.RunItems(ctx, rep, chunks, fn, registry.RunItemsOptions{
+		return taskkit.RunItems(ctx, rep, chunks, fn, taskkit.ItemsOptions{
 			Concurrency:   par.Workers(),
 			ErrMode:       mode,
 			ProgressTotal: o.ProgressTotal,

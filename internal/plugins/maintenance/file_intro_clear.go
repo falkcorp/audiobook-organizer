@@ -6,12 +6,12 @@ package maintenance
 import (
 	"context"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // fileIntroClearReads is what the rollback reads: the book_file listing it finds
@@ -76,7 +76,7 @@ type fileIntroClearResult struct {
 // its cause was rolled back.
 //
 // HEAD's shell and the native kind both run it, so the rollback exists once.
-func (p *Plugin) t6g4ClearFileIntros(ctx context.Context, io fileIntroClearIO, queue OpQueueReader, reporter sdk.Reporter, runID string, dryRun bool) (fileIntroClearResult, error) {
+func (p *Plugin) t6g4ClearFileIntros(ctx context.Context, io fileIntroClearIO, queue OpQueueReader, reporter taskkit.Reporter, runID string, dryRun bool) (fileIntroClearResult, error) {
 	mark := introModeMarker(dryRun)
 	log := reporter.Logger()
 	store := io.reads

@@ -6,6 +6,7 @@ package registry_test
 import (
 	"context"
 	"encoding/json"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"slices"
 	"sync"
@@ -275,7 +276,7 @@ func TestWatchdogStuckStrikeRequestsSnapshot(t *testing.T) {
 	def.ResumePolicy = registry.ResumeDrop
 	def.ProgressTimeout = 100 * time.Millisecond
 	def.Run = func(runCtx context.Context, _ json.RawMessage, rep registry.Reporter) error {
-		registry.TouchLiveness(rep)
+		taskkit.TouchLiveness(rep)
 		close(touched)
 		<-runCtx.Done()
 		close(canceled)

@@ -5,15 +5,12 @@
 // full-library ops (maintenance.external-id-backfill, movement-atom-cleanup,
 // malformed-m4b-remux, malformed-m4b-transcode; TODO 04-P6).
 //
-// It exists because the walks live in layer-3 packages (remux, itunes) that may
-// not import the operations registry (layer 4), yet the registry owns the two
-// mechanisms the walks must use: the checkpoint blob (Reporter.Checkpoint,
-// merged back into params on ResumeRestart) and RunItems (a worker pool whose
-// CheckpointStateFn hands out a contiguous-completion watermark). This package
-// is the seam: the walk is written against State, Run and Executor, and the
-// maintenance plugin supplies a Run whose Executor is registry.RunItems and
-// whose Checkpoint is Reporter.Checkpoint. There is no second checkpoint
-// format: State is just the JSON the registry already persists.
+// The walks live in domain packages (remux) that know nothing of the job that
+// runs them. This package is the seam: a walk is written against State, Run and
+// Executor, and the maintenance kinds supply a Run whose Executor is
+// taskkit.RunItems (a worker pool that hands out a contiguous-completion
+// watermark) and whose Checkpoint is the run's own (tasks.RC.Checkpoint). State
+// is the JSON of that checkpoint.
 package walkresume
 
 import (
@@ -26,7 +23,7 @@ import (
 
 // ErrYield is returned by a walk that stopped on purpose because Run.YieldDue
 // said its time budget is nearly spent. The state it checkpointed is durable;
-// the maintenance plugin turns it into registry.ErrContinueInPlace so the SAME
+// the maintenance plugin turns it into tasks.ErrContinueInPlace so the SAME
 // operation is re-queued with a fresh timeout and continues from the cursor.
 var ErrYield = errors.New("walkresume: yielded with a durable checkpoint")
 

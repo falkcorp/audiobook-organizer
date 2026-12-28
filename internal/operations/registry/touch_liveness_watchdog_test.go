@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"sync/atomic"
 	"testing"
@@ -76,7 +77,7 @@ func TestWatchdog_TouchLivenessAloneKeepsOpAlive(t *testing.T) {
 	def.Run = func(runCtx context.Context, _ json.RawMessage, rep registry.Reporter) error {
 		defer close(runDone)
 		for range rounds {
-			registry.TouchLiveness(rep)
+			taskkit.TouchLiveness(rep)
 			select {
 			case touched <- struct{}{}:
 			case <-runCtx.Done():
@@ -130,7 +131,7 @@ func TestWatchdog_SilentAfterTouchIsStruck(t *testing.T) {
 	def.ResumePolicy = registry.ResumeDrop
 	def.ProgressTimeout = 100 * time.Millisecond
 	def.Run = func(runCtx context.Context, _ json.RawMessage, rep registry.Reporter) error {
-		registry.TouchLiveness(rep)
+		taskkit.TouchLiveness(rep)
 		close(touched)
 		<-runCtx.Done()
 		close(canceled)

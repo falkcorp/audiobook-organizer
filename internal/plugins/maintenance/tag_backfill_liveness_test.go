@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"os"
 	"strings"
 	"sync"
@@ -16,11 +17,10 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // livenessReporter is a fakeReporter that also implements
-// registry.LivenessToucher and counts every liveness-relevant call, so a test
+// taskkit.LivenessToucher and counts every liveness-relevant call, so a test
 // can see whether the op stamped the watchdog's clock mid-book.
 type livenessReporter struct {
 	fakeReporter
@@ -33,7 +33,7 @@ func (r *livenessReporter) UpdateProgress(_, _ int, _ string) error { r.progress
 func (r *livenessReporter) TouchLiveness()                          { r.touches.Add(1) }
 func (r *livenessReporter) SetCurrentItem(_ string)                 { r.items.Add(1) }
 
-var _ registry.LivenessToucher = (*livenessReporter)(nil)
+var _ taskkit.LivenessToucher = (*livenessReporter)(nil)
 
 // blockingTagExtractor delegates to a mapTagExtractor except for the files in
 // block, which hang until release is closed -- a stand-in for a TagLib WASM read

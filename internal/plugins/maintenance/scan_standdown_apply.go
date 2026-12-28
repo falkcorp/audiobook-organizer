@@ -14,10 +14,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"sync"
 
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -34,12 +33,12 @@ import (
 //
 // On a genuine acquire failure (the scan would not park within ctx/lease) it
 // returns that error and the caller must not proceed to write.
-func acquireScanStandDownForApply(ctx context.Context, scan ScanController, reporter sdk.Reporter, reason string) (holderID string, held bool, release func(), err error) {
+func acquireScanStandDownForApply(ctx context.Context, scan ScanController, reporter taskkit.Reporter, reason string) (holderID string, held bool, release func(), err error) {
 	release = func() {}
 	if scan == nil {
 		return "", false, release, nil
 	}
-	holderID = registry.ReporterOpID(reporter)
+	holderID = taskkit.OpID(reporter)
 	if holderID == "" {
 		return "", false, release, nil
 	}

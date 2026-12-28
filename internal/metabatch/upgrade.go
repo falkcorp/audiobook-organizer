@@ -33,8 +33,6 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
-
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 
 	"github.com/falkcorp/audiobook-organizer/internal/applycap"
@@ -93,7 +91,7 @@ var LowQualitySources = metafetch.LowQualitySourceSlugs()
 // the MATCH-4 primary election (checkMetadataSourceHashDuplicates) over every
 // book carrying that hash. Concurrent applies through that same path already
 // run in production at the same width: batch-apply-cached drives
-// ApplyMetadataCandidateWithOptions from registry.RunItems with
+// ApplyMetadataCandidateWithOptions from taskkit.RunItems with
 // writeBackWorkers() (default 4). The election re-reads every book sharing
 // the hash and picks the survivor from their stored signals, so two books
 // upgraded to one record at once converge on the same primary whichever
@@ -287,7 +285,7 @@ func (s *MetadataUpgradeService) RunUpgrade(ctx context.Context, limit int, prog
 	for _, it := range items {
 		// Stop dispatching once the hold is lost or the op is canceled; the
 		// workers already running see the same through gctx.
-		if err := opsregistry.ScanStandDownCheckpoint(gctx); err != nil {
+		if err := context.Cause(gctx); err != nil {
 			stopErr = err
 			break
 		}
@@ -296,7 +294,7 @@ func (s *MetadataUpgradeService) RunUpgrade(ctx context.Context, limit int, prog
 			// Per-book stand-down beat: tryUpgradeBook is a network call, so
 			// the scan hold must be renewed per book, right before its write,
 			// not per 25-book progress stamp. Safe for concurrent use.
-			if err := opsregistry.ScanStandDownCheckpoint(gctx); err != nil {
+			if err := context.Cause(gctx); err != nil {
 				return err
 			}
 			outcome, upgradeErr := s.tryUpgradeBook(gctx, it.bookID, it.sourceSlug)

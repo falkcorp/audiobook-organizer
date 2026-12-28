@@ -1,7 +1,7 @@
-// file: internal/operations/registry/param_keys_test.go
+// file: internal/server/handlers/opaccess/param_keys_test.go
 // guid: d3a7b1f8-5e20-4c69-9a4b-27f0c8e51d63
 
-package registry
+package opaccess
 
 import (
 	"encoding/json"
@@ -99,28 +99,5 @@ func TestKeyCollisions_ReadDifferentlyAfterAMapRoundTrip(t *testing.T) {
 	}
 	if CheckKeyCollisions(sent) == nil {
 		t.Fatal("the pair that reads two ways was not refused")
-	}
-}
-
-// A checkpoint's keys replace the params' however the two spell them, so a
-// base key spelled in another case cannot sit beside the overlay's and turn
-// the merged object into a pair that decodes by sort order.
-func TestMergeJSONParams_OverlayReplacesACaseVariantBaseKey(t *testing.T) {
-	merged, err := mergeJSONParams([]byte(`{"RENAME":false,"book_ids":["b1","b2"]}`), []byte(`{"rename":true,"book_ids":["b2"]}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := CheckKeyCollisions(merged); err != nil {
-		t.Fatalf("merge produced colliding keys: %v: %s", err, merged)
-	}
-	var got struct {
-		Rename  *bool    `json:"rename"`
-		BookIDs []string `json:"book_ids"`
-	}
-	if err := json.Unmarshal(merged, &got); err != nil {
-		t.Fatal(err)
-	}
-	if got.Rename == nil || !*got.Rename || len(got.BookIDs) != 1 || got.BookIDs[0] != "b2" {
-		t.Errorf("merged = %s", merged)
 	}
 }

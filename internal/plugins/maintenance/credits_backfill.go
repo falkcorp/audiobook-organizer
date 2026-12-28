@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"maps"
 	"math"
@@ -29,7 +30,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metastate"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
@@ -113,13 +113,13 @@ import (
 // STORED order (undo.CreditsBackfillState.Restored), not the canonical one:
 // the organizer files under the first stored row.
 //
-// STAND-DOWN. An apply holds the library scan down (registry.HoldScanStandDown)
+// STAND-DOWN. An apply holds the library scan down (headops.HoldScanStandDown)
 // from before it verifies earlier attempts' journal rows to the end of the
 // last write: the plan is made from rows a running scan could rewrite, and a
 // full-library planning pass takes longer than the registry's 5-minute lease.
 // The hold renews the lease on every item of both passes (RunItems beats a
 // hold its context carries) and before each write; a lease that lapses
-// anyway cancels the run with registry.ErrScanStandDownLost, which is the
+// anyway cancels the run with taskkit.ErrScanStandDownLost, which is the
 // error the result reports. A dry run holds nothing.
 //
 // COST. Each write rewrites the book row (a book_ver snapshot and a search
@@ -152,7 +152,7 @@ import (
 //     leave and only with the book that creates its records in the cohort,
 //     otherwise it waits (narrator_waiting_on_creator) without using a place. A
 //     dry run picks the same cohort, so it shows what the apply would write.
-//  3. Write the cohort concurrently (registry.RunItems with Concurrency set:
+//  3. Write the cohort concurrently (taskkit.RunItems with Concurrency set:
 //     the default is one worker), in two passes: the books that create their
 //     records (or link to existing ones) first, then the split books, which
 //     link only to a record whose creating write has LANDED (cbRun.landed). A
@@ -1406,10 +1406,10 @@ func t6g3RunCreditsBackfillRun(ctx context.Context, env creditsBackfillEnv, para
 	// The scan stand-down is held for the whole apply, reading and planning
 	// included: the plan is made from rows a running scan could rewrite, and a
 	// full-library phase 1 outlasts the registry's 5-minute lease. The hold
-	// renews the lease on every item (registry.RunItems beats a hold its
+	// renews the lease on every item (taskkit.RunItems beats a hold its
 	// context carries) and on every progress stamp; work ctx and work reporter
 	// below are the hold's, so a lapsed lease cancels the run with
-	// registry.ErrScanStandDownLost. A dry run writes nothing and holds
+	// taskkit.ErrScanStandDownLost. A dry run writes nothing and holds
 	// nothing.
 	//
 	// The hold comes BEFORE the author and narrator index is built: the index
@@ -1591,7 +1591,7 @@ func t6g3RunCreditsBackfillRun(ctx context.Context, env creditsBackfillEnv, para
 	// pool reported on the way out (usually a bare "context canceled", the
 	// hold's cancel seen by a worker that had not yet beaten the lease).
 	if hold != nil && hold.Lost() {
-		runErr = registry.ErrScanStandDownLost
+		runErr = taskkit.ErrScanStandDownLost
 	}
 
 	// A canceled or stand-down-lost apply leaves the books it never reached in

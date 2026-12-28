@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"time"
 
 	"github.com/falkcorp/mediacore/tasks"
@@ -20,7 +21,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/aiscan"
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // aiAuthorScanParams holds the serializable parameters for the ai.author-scan op.
@@ -138,4 +138,4 @@ func (s *Server) aiAuthorScanNative(deps t7Deps, sched func(tasks.Kind) *tasks.S
 // pipeline's ProgressSink. The two are declared in packages that do not import
 // each other — aiscan deliberately stays free of the operations layer — so
 // nothing else would catch a drift in UpdateProgress's signature.
-var _ aiscan.ProgressSink = (opsregistry.Reporter)(nil)
+var _ aiscan.ProgressSink = (taskkit.Reporter)(nil)

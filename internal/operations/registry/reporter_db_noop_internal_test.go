@@ -4,6 +4,7 @@
 package registry
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"slices"
 	"testing"
@@ -25,9 +26,9 @@ func TestRecordActivity_NoOpAttrAddsNoOpTag(t *testing.T) {
 	rec := &p6CapturingRecorder{}
 	r := &dbReporter{opID: "op-1", defID: "maintenance.example", plugin: "maintenance", activityRecorder: rec}
 
-	r.recordActivity(logEntry{level: slog.LevelInfo, message: "already complete", attrs: []slog.Attr{NoOpAttr()}})
+	r.recordActivity(logEntry{level: slog.LevelInfo, message: "already complete", attrs: []slog.Attr{taskkit.NoOpAttr()}})
 	r.recordActivity(logEntry{level: slog.LevelInfo, message: "did work"})
-	r.recordActivity(logEntry{level: slog.LevelInfo, message: "explicit false", attrs: []slog.Attr{slog.Bool(NoOpAttrKey, false)}})
+	r.recordActivity(logEntry{level: slog.LevelInfo, message: "explicit false", attrs: []slog.Attr{slog.Bool(taskkit.NoOpAttrKey, false)}})
 
 	if len(rec.got) != 3 {
 		t.Fatalf("recorded %d entries, want 3", len(rec.got))

@@ -112,7 +112,7 @@ type t6g1Env struct {
 }
 
 // t6g1Held is a scan stand-down held for a write phase, with everything the
-// hold rebinds: HEAD's registry.HoldScanStandDown hands back a context that is
+// hold rebinds: HEAD's headops.HoldScanStandDown hands back a context that is
 // canceled when the lease is lost and a reporter whose progress stamps renew it.
 type t6g1Held struct {
 	// Ctx is the context the write phase runs under.

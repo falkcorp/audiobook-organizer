@@ -6,6 +6,7 @@ package maintenance
 import (
 	"context"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
@@ -35,7 +36,7 @@ func (r *touchReporter) TouchLiveness() {
 	}
 }
 
-var _ registry.LivenessToucher = (*touchReporter)(nil)
+var _ taskkit.LivenessToucher = (*touchReporter)(nil)
 
 // goneRows builds n rows of one book whose files never exist, plus the matching
 // full records so the apply phase can rehydrate them.

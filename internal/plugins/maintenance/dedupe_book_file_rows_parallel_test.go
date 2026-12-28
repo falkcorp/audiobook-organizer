@@ -191,7 +191,7 @@ func TestDedupeBookFileRows_ParallelDryRunDeletesNothing(t *testing.T) {
 
 // dedupeOpIDReporter is a concurrentReporter that CAN name its operation.
 //
-// registry.ReporterOpID resolves through an optional `OpID() string`, and the
+// taskkit.OpID resolves through an optional `OpID() string`, and the
 // package's fakes deliberately do not implement it, so journal rows written
 // under a plain fake carry OperationID "". That is a supported degradation
 // (GetBookChanges finds rows by BookID, through the opchange_by_book: index or

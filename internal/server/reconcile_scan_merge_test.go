@@ -281,7 +281,7 @@ func TestReconcileScanOp_RunStampsLivenessAndHonorsCancel(t *testing.T) {
 	defer cancel()
 	var touches atomic.Int64
 	// The wrapper's TouchLiveness is reached only through the op's Heartbeat hook
-	// (opsregistry.TouchLiveness): UpdateProgress goes to the embedded reporter,
+	// (taskkit.TouchLiveness): UpdateProgress goes to the embedded reporter,
 	// so progress frames cannot be mistaken for the heartbeat.
 	rep := touchCountingReporter{
 		Reporter: opsregistry.NewDBReporterForTest(ctx, "op-scan", reconcileScanDefIDV2, "reconcile", "", "", store, nil, slog.New(slog.DiscardHandler)),

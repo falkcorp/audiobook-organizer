@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"runtime"
 	"sync"
@@ -17,7 +18,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -383,7 +383,7 @@ var (
 // work reconcileFilterIndexAtBoot did, as an op. The outcomes:
 //
 //   - no Pebble activity store (nil, a non-Pebble backend): nothing to
-//     reconcile. A Warn tagged opsregistry.NoOpAttr, success, so boot is not
+//     reconcile. A Warn tagged taskkit.NoOpAttr, success, so boot is not
 //     red every start. The full backfill still refuses in that case.
 //   - sentinel not set: the indexes are not complete, so every filtered query
 //     already uses the budgeted scan and says partial, and the full backfill
@@ -405,7 +405,7 @@ func runActivityFilterIndexReconcileCore(ctx context.Context, env activityFilter
 	env.Log(slog.LevelDebug, "Starting activity filter-index reconcile")
 	if store == nil {
 		env.Log(slog.LevelWarn, "no Pebble activity store is wired; nothing to reconcile",
-			opsregistry.NoOpAttr())
+			taskkit.NoOpAttr())
 		return nil, nil
 	}
 	// The shell's store answers whether it can reconcile (HEAD asserted the
@@ -419,7 +419,7 @@ func runActivityFilterIndexReconcileCore(ctx context.Context, env activityFilter
 		env.Log(slog.LevelInfo, "activity filter indexes are not complete (never built, or withdrawn by a "+
 			"failed reconcile), so filtered activity queries use the budgeted scan and report partial; "+
 			"maintenance.activity-filter-index-backfill without params builds them (boot enqueues it that way "+
-			"when it finds the indexes incomplete). Nothing to reconcile.", opsregistry.NoOpAttr())
+			"when it finds the indexes incomplete). Nothing to reconcile.", taskkit.NoOpAttr())
 		return nil, nil
 	}
 
@@ -458,7 +458,7 @@ func runActivityFilterIndexReconcileCore(ctx context.Context, env activityFilter
 	}
 	if !res.GapFound {
 		env.Log(slog.LevelInfo, "no activity rows above the filter-index mark lack filter keys; nothing to do",
-			opsregistry.NoOpAttr())
+			taskkit.NoOpAttr())
 		return nil, nil
 	}
 	msg := fmt.Sprintf("activity filter-index reconcile indexed %d row(s) written without filter keys after "+

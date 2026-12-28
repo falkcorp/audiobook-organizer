@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"sync/atomic"
 	"time"
@@ -15,7 +16,6 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 )
@@ -214,7 +214,7 @@ func opChangeBookIndexCore(ctx context.Context, ensure bool, env opChangeBookInd
 			// operator's preview or rebuild still fails below.
 			env.Log(slog.LevelWarn, fmt.Sprintf("store is %s, which has no opchange_by_book: index "+
 				"(and no store in its decorator chain does); nothing to ensure, GetBookChanges uses the "+
-				"full journal scan", desc), opsregistry.NoOpAttr())
+				"full journal scan", desc), taskkit.NoOpAttr())
 			env.summary("this store keeps no by-book index; nothing to check")
 			return nil
 		}
@@ -322,7 +322,7 @@ func t6g6RebuildOpChangeBookIndex(ctx context.Context, r t6g6OpChangeIndexBuilde
 //     rebuild mode does, because GetBookChanges fails for every book until
 //     each such row is rewritten or removed.
 //   - trusted with nothing written (backfill already done, verify clean, no
-//     rebuild): the usual boot outcome, logged with opsregistry.NoOpAttr so
+//     rebuild): the usual boot outcome, logged with taskkit.NoOpAttr so
 //     the default activity feed hides it.
 //
 // A store with no index at all (not Pebble) never reaches here: the run
@@ -399,7 +399,7 @@ func t6g6EnsureOpChangeBookIndex(ctx context.Context, r t6g6OpChangeIndexBuilder
 	}
 	if res.Backfill.Skipped && !res.Rebuilt {
 		env.Log(slog.LevelInfo, "opchange_by_book index already complete and verified; nothing to do: "+summary,
-			opsregistry.NoOpAttr())
+			taskkit.NoOpAttr())
 		env.summary(fmt.Sprintf("index up to date: %d journal rows checked, nothing to fix", res.Verify.Rows))
 		return nil
 	}

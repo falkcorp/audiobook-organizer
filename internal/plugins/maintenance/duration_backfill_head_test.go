@@ -57,7 +57,7 @@
 //
 // Liveness and cancellation: the collector reports progress at most every ~15s
 // between books, and INSIDE a book's segment writes it stamps the watchdog's
-// liveness clock after every row (registry.TouchLiveness) and reports a
+// liveness clock after every row (taskkit.TouchLiveness) and reports a
 // "segment i/n" progress line on the same ~15s cadence, so one very large book
 // is not mistaken for a stuck op. ctx is checked before every book and between
 // segment writes; on cancellation the op stops (each row already written is a

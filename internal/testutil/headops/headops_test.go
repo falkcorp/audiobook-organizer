@@ -4,6 +4,7 @@
 package headops
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"testing"
 
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
@@ -28,7 +29,7 @@ func (r *touchReporter) TouchLiveness() { r.touches++ }
 // would heartbeat into nothing. hold is nil: forwarding must not touch the lease.
 func TestStandDownReporter_ForwardsTouchLiveness(t *testing.T) {
 	rep := &touchReporter{}
-	registry.TouchLiveness(&standDownReporter{Reporter: rep})
+	taskkit.TouchLiveness(&standDownReporter{Reporter: rep})
 	if rep.touches != 1 {
 		t.Fatalf("touches through standDownReporter = %d, want 1", rep.touches)
 	}

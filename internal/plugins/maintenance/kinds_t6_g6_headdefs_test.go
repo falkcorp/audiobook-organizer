@@ -6,6 +6,7 @@ package maintenance
 import (
 	"context"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"time"
 
@@ -60,7 +61,7 @@ func t6g6HeadEnv(rep opsregistry.Reporter, live bool) t6g6Env {
 		},
 		Canceled:  rep.IsCanceled,
 		Logger:    rep.Logger(),
-		OpID:      opsregistry.ReporterOpID(rep),
+		OpID:      taskkit.OpID(rep),
 		Items:     t6g6HeadItems(rep),
 		SetResult: func(v any) error { return headops.ReporterSetResult(rep, v) },
 		Reporter:  rep,

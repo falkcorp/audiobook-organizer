@@ -19,7 +19,7 @@ import (
 // BOOT. {"reconcile": true} is the mode Server.startBackfills enqueues on every
 // start (bootOps; 04-P6 replaced the reconcileFilterIndexAtBoot goroutine in
 // internal/activity/register.go): normally it finds nothing above the
-// seen-through mark and is a no-op tagged with opsregistry.NoOpAttr. Its
+// seen-through mark and is a no-op tagged with taskkit.NoOpAttr. Its
 // liveness is manual (the store's progress callback stamps UpdateProgress at
 // most once a second during the gap check and once per reindexed chunk). The
 // def declares LivenessManual for both modes: the full backfill's RunItems

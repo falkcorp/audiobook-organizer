@@ -5,13 +5,12 @@ package registry
 
 import (
 	"context"
-	"errors"
+
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 )
 
-// ErrScanStandDownLost reports that a holder's lease lapsed (no heartbeat inside
-// the lease window) so the scanner may already be running again. The holder's
-// context is canceled with this cause and its remaining writes are abandoned.
-var ErrScanStandDownLost = errors.New("scan stand-down lease lost; remaining metadata writes abandoned")
+// ErrScanStandDownLost is taskkit.ErrScanStandDownLost.
+var ErrScanStandDownLost = taskkit.ErrScanStandDownLost
 
 // ScanStandDownGate is the slice of the registry an op needs to hold the scan
 // stand-down. *Registry satisfies it, and so does every ScanController wrapper
@@ -46,21 +45,6 @@ func (r *Registry) anyScanClaimed() bool {
 // its own declaration (Common.NotWhile). The value of the HEAD run shells that
 // live on in tests is internal/testutil/headops.ScanStandDownHold.
 type ScanStandDownHoldKey struct{}
-
-// ScanStandDownCheckpoint is the per-item check for code that only has the ctx.
-// When ctx carries a hold it renews the lease and returns ErrScanStandDownLost
-// once the lease is gone; in every case it returns the context's cancellation
-// cause. Call it before each item's write: a lost hold must stop the loop before
-// the next write, not after the batch.
-func ScanStandDownCheckpoint(ctx context.Context) error {
-	if err := beatHold(ctx); err != nil {
-		return err
-	}
-	if ctx.Err() != nil {
-		return context.Cause(ctx)
-	}
-	return nil
-}
 
 // beatHold is the hold's own Checkpoint, nil when ctx carries no hold.
 func beatHold(ctx context.Context) error {

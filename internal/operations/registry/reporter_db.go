@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"maps"
 	"reflect"
@@ -873,22 +874,11 @@ func tierForLevel(level string) string {
 	return "change"
 }
 
-// NoOpAttrKey is the reporter.Log attribute that marks a line as reporting a
-// run that found nothing to do. recordActivity turns it into activity.NoOpTag
-// on the mirrored activity entry, which the activity feed hides by default, so
-// an op enqueued at every boot that is usually a no-op (the one-time backfills
-// startBackfills enqueues) does not add a visible line per restart. Pass it as
-// NoOpAttr().
-const NoOpAttrKey = "no_op"
-
 // noOpActivityTag is activity.NoOpTag spelled out: registry is in pkg/plugin/sdk's
 // dependency closure (sdkguard), and importing internal/activity for one string
 // pulled most of the server into it. TestRecordActivity_NoOpAttrAddsNoOpTag
 // asserts the two stay equal.
 const noOpActivityTag = "no-op"
-
-// NoOpAttr returns the NoOpAttrKey attribute for reporter.Log.
-func NoOpAttr() slog.Attr { return slog.Bool(NoOpAttrKey, true) }
 
 func (r *dbReporter) recordActivity(entry logEntry) {
 	if r.activityRecorder == nil {
@@ -908,7 +898,7 @@ func (r *dbReporter) recordActivity(entry logEntry) {
 	if phase, ok := details["phase"].(string); ok && phase != "" {
 		tags = append(tags, "phase:"+phase)
 	}
-	if noOp, ok := details[NoOpAttrKey].(bool); ok && noOp {
+	if noOp, ok := details[taskkit.NoOpAttrKey].(bool); ok && noOp {
 		tags = append(tags, noOpActivityTag)
 	}
 	_ = r.activityRecorder.Record(database.ActivityEntry{

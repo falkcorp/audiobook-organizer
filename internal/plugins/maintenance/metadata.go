@@ -19,7 +19,7 @@ const metadataRefreshKind tasks.Kind = "books.maintenance.metadata-refresh"
 // the base and the scan stand-down hold.
 type runMetadataRefreshEnv struct {
 	t6g5Base
-	// Hold takes the scan stand-down for the run (HEAD: registry.HoldScanStandDown;
+	// Hold takes the scan stand-down for the run (HEAD: headops.HoldScanStandDown;
 	// native: rc.StandDown).
 	Hold t6g5HoldFunc
 }

@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
@@ -207,7 +208,7 @@ func (s *Server) registerMaintenanceJobOp(reg *opsregistry.Registry, job mainten
 			//
 			// Same shape as maintenance.window, which made this move first
 			// (scheduler_maintenance_window_op.go, deleted at the F5-18 flip).
-			opID := opsregistry.ReporterOpID(reporter)
+			opID := taskkit.OpID(reporter)
 
 			// Warn BEFORE the id is threaded into ctx, not merely before the
 			// activity summary. An empty id disables far more than the summary:

@@ -6,6 +6,7 @@ package maintenance
 import (
 	"context"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -23,11 +24,11 @@ func headT6G2Env(p *Plugin, reporter sdk.Reporter) t6g2Env {
 	return t6g2Env{
 		Log:    func(l slog.Level, m string, a ...slog.Attr) { _ = reporter.Log(l, m, a...) },
 		Logger: reporter.Logger(),
-		NoOp:   opsregistry.NoOpAttr(),
+		NoOp:   taskkit.NoOpAttr(),
 		Progress: func(done, total int, msg string) {
 			_ = reporter.UpdateProgress(done, total, msg)
 		},
-		Touch:    func() { opsregistry.TouchLiveness(reporter) },
+		Touch:    func() { taskkit.TouchLiveness(reporter) },
 		Continue: opsregistry.ErrContinueInPlace,
 		NewYieldDue: func(ctx context.Context) func() bool {
 			return newYieldDue(ctx, bootYieldMargin)

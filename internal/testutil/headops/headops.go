@@ -12,6 +12,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"sync"
 	"sync/atomic"
@@ -67,14 +68,14 @@ func (h *ScanStandDownHold) take(gate interface{ RenewScanStandDown(string) bool
 // through Reporter() renews it. That is deliberately not a ticker, for the same
 // reason backupProgressReporter is not one: a ticker would keep the scanner parked
 // for a wedged op. If a renewal fails (the lease lapsed), Context() is canceled
-// with registry.ErrScanStandDownLost and Finish reports it.
+// with taskkit.ErrScanStandDownLost and Finish reports it.
 func HoldScanStandDown(ctx context.Context, gate registry.ScanStandDownGate, rep registry.Reporter, reason string) (*ScanStandDownHold, error) {
 	h := newHold(ctx)
 	h.reporter = rep
 	if gate == nil {
 		return h, nil
 	}
-	holderID := registry.ReporterOpID(rep)
+	holderID := taskkit.OpID(rep)
 	if holderID == "" {
 		return h, nil
 	}
@@ -101,7 +102,7 @@ func (h *ScanStandDownHold) Held() bool { return h.held }
 func (h *ScanStandDownHold) Lost() bool { return h.lost.Load() }
 
 // Beat renews the lease. It returns false once the hold is lost, after
-// canceling Context with registry.ErrScanStandDownLost. Safe for concurrent use by pool
+// canceling Context with taskkit.ErrScanStandDownLost. Safe for concurrent use by pool
 // workers. Renewal is an in-memory map update; the registry throttles the
 // marker write it also does, so a per-item beat in a tight loop is cheap.
 func (h *ScanStandDownHold) Beat() bool {
@@ -113,7 +114,7 @@ func (h *ScanStandDownHold) Beat() bool {
 	}
 	if !h.gate.RenewScanStandDown(h.holderID) {
 		h.lost.Store(true)
-		h.cancel(registry.ErrScanStandDownLost)
+		h.cancel(taskkit.ErrScanStandDownLost)
 		return false
 	}
 	return true
@@ -122,11 +123,11 @@ func (h *ScanStandDownHold) Beat() bool {
 func (h *ScanStandDownHold) beat() bool { return h.Beat() }
 
 // Checkpoint is the per-item call: it beats the lease and then checks the
-// context, returning registry.ErrScanStandDownLost for a lost hold and the cancellation
+// context, returning taskkit.ErrScanStandDownLost for a lost hold and the cancellation
 // cause otherwise. Callers stop (skip the item's write) on any non-nil result.
 func (h *ScanStandDownHold) Checkpoint() error {
 	if !h.Beat() {
-		return registry.ErrScanStandDownLost
+		return taskkit.ErrScanStandDownLost
 	}
 	if h.ctx.Err() != nil {
 		return context.Cause(h.ctx)
@@ -154,12 +155,12 @@ func (h *ScanStandDownHold) unref() {
 func (h *ScanStandDownHold) Release() { _ = h.Finish(nil) }
 
 // Finish releases the gate (re-queuing the quiesced scan when this was the last
-// holder) and returns runErr, joined with registry.ErrScanStandDownLost when the lease
+// holder) and returns runErr, joined with taskkit.ErrScanStandDownLost when the lease
 // lapsed so the op's failure names the real cause rather than "context canceled".
 func (h *ScanStandDownHold) Finish(runErr error) error {
 	h.ownerDone.Do(h.unref)
 	if h.lost.Load() {
-		return errors.Join(registry.ErrScanStandDownLost, runErr)
+		return errors.Join(taskkit.ErrScanStandDownLost, runErr)
 	}
 	return runErr
 }
@@ -179,12 +180,12 @@ func (s *standDownReporter) UpdateProgress(current, total int, message string) e
 	return s.Reporter.UpdateProgress(current, total, message)
 }
 
-func (s *standDownReporter) OpID() string { return registry.ReporterOpID(s.Reporter) }
+func (s *standDownReporter) OpID() string { return taskkit.OpID(s.Reporter) }
 
 // TouchLiveness forwards the liveness stamp. Without it an op running under a
 // stand-down hold would heartbeat into nothing and be killed as stuck. It does
 // not renew the lease: the lease tracks progress, and this is not progress.
-func (s *standDownReporter) TouchLiveness() { registry.TouchLiveness(s.Reporter) }
+func (s *standDownReporter) TouchLiveness() { taskkit.TouchLiveness(s.Reporter) }
 
 func (s *standDownReporter) InvalidateLibraryStats() {
 	if inv, ok := s.Reporter.(interface{ InvalidateLibraryStats() }); ok {
@@ -227,4 +228,16 @@ func WithActorPermissions(perms []string) registry.EnqueueOption {
 // ActorAuthMethod.
 func WithActorAuthMethod(method string) registry.EnqueueOption {
 	return func(o *registry.EnqueueOptions) { o.ActorAuthMethod = method }
+}
+
+// ScanStandDownCheckpoint is the per-item check of a HEAD shell's ctx: it renews
+// the hold's lease, or returns taskkit.ErrScanStandDownLost once the lease is
+// gone, and in every case returns the context's cancellation cause.
+func ScanStandDownCheckpoint(ctx context.Context) error {
+	if hold, ok := ctx.Value(registry.ScanStandDownHoldKey{}).(interface{ Checkpoint() error }); ok {
+		if err := hold.Checkpoint(); err != nil {
+			return err
+		}
+	}
+	return context.Cause(ctx)
 }

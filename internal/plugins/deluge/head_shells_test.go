@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"time"
 
@@ -386,7 +387,7 @@ func headEnvBase(rep opsregistry.Reporter, live bool) kindEnv {
 		Logger:    rep.Logger(),
 		Items:     headItems(rep),
 		SetResult: func(v any) error { return headops.ReporterSetResult(rep, v) },
-		Touch:     func() { opsregistry.TouchLiveness(rep) },
+		Touch:     func() { taskkit.TouchLiveness(rep) },
 	}
 }
 
