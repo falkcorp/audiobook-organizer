@@ -859,6 +859,7 @@ func runParity(t *testing.T, sc parityScenario) parityResult {
 		steps = append(steps, step)
 	}
 	rig.stop()
+	checkHeadSchedule(t, res, headClocks)
 	// The harness reads gate inputs live, so an edit's inputs must be in place
 	// for the step that applies it and not before: replay from the first view.
 	reads.set(view.inputs)
