@@ -346,6 +346,59 @@ func TestWriteBack_MultiFileBookGetsItsGuessedSeries(t *testing.T) {
 	require.Zero(t, n, "the second write rewrote files that already match")
 }
 
+// Files without a title tag still read as having one, taken from the file name.
+// Each gets a real title: the one its record holds, or a numbered one when the
+// records say nothing about the single file. A title in a file stays.
+func TestWriteBack_MultiFileBookWithoutTitleTagsGetsTitles(t *testing.T) {
+	ffmpeg := tooltest.Require(t, "ffmpeg")
+	for _, tc := range []struct {
+		name    string
+		records [2]string
+		inFile  string
+		want    [2]string
+	}{
+		{"records say nothing", [2]string{"read by narrator", "read by narrator"}, "", [2]string{"1 - The Force", "2 - The Force"}},
+		{"records are empty", [2]string{"", ""}, "", [2]string{"1 - The Force", "2 - The Force"}},
+		{"records hold chapter names", [2]string{"Prologue", "The Escape"}, "", [2]string{"Prologue", "The Escape"}},
+		{"title in the file stays", [2]string{"", ""}, "The Landing", [2]string{"The Landing", "The Landing"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newEditedBookFixture(t)
+			metadata.SetMetadataExtractor(nil)
+			f.svc.fileTagWrite = nil
+			names := []string{"01 - read by narrator.mp3", "02 - read by narrator.mp3"}
+			for _, n := range names {
+				args := []string{"-hide_banner", "-loglevel", "error", "-y",
+					"-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono", "-t", "1"}
+				if tc.inFile != "" {
+					args = append(args, "-metadata", "title="+tc.inFile)
+				}
+				args = append(args, "-c:a", "libmp3lame", "-b:a", "64k", filepath.Join(f.dir, n))
+				out, err := exec.Command(ffmpeg, args...).CombinedOutput()
+				require.NoError(t, err, string(out))
+			}
+			b := f.book(t, "The Force", names...)
+			rows, err := f.store.GetBookFiles(b.ID)
+			require.NoError(t, err)
+			for i := range rows {
+				rows[i].Title = tc.records[slices.Index(names, filepath.Base(rows[i].FilePath))]
+				require.NoError(t, f.store.UpdateBookFile(rows[i].ID, &rows[i]))
+			}
+
+			_, err = f.svc.WriteBackEditedBook(context.Background(), b.ID, Interactive)
+			require.NoError(t, err)
+			for i, name := range names {
+				raw, err := metadata.ReadRawTags(filepath.Join(f.dir, name))
+				require.NoError(t, err)
+				require.Equal(t, []string{tc.want[i]}, raw["TITLE"], name)
+			}
+			n, err := f.svc.WriteBackEditedBook(context.Background(), b.ID, Interactive)
+			require.NoError(t, err)
+			require.Zero(t, n, "the second write rewrote files that already match")
+		})
+	}
+}
+
 // Undoing one field leaves the files holding the undone value, so it marks the
 // book for the write-back like any other edit.
 func TestUndoFieldChange_MarksTheBookForWriteBack(t *testing.T) {
