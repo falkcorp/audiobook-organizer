@@ -65,8 +65,7 @@ func holdPolicy() integrations.HoldPolicy {
 			integrations.ClassQuota:       ai.DefaultCooldownBase,
 			integrations.ClassAuth:        ai.DefaultCooldownMax,
 		},
-		Max:     ai.DefaultCooldownMax,
-		Persist: false,
+		Max: ai.DefaultCooldownMax,
 	}
 }
 
