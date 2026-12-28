@@ -221,3 +221,10 @@ func ReporterSetResult(rep registry.Reporter, v any) error {
 func WithActorPermissions(perms []string) registry.EnqueueOption {
 	return func(o *registry.EnqueueOptions) { o.ActorPermissions = append([]string{}, perms...) }
 }
+
+// WithActorAuthMethod records how the actor triggering the run was
+// authenticated (an auth.Method string), stored on the op row as
+// ActorAuthMethod.
+func WithActorAuthMethod(method string) registry.EnqueueOption {
+	return func(o *registry.EnqueueOptions) { o.ActorAuthMethod = method }
+}

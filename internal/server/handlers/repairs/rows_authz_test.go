@@ -25,16 +25,17 @@ func rowsAuthzServer(t *testing.T, user *database.User, perms ...auth.Permission
 	reg := repairs.NewRegistry()
 	require.NoError(t, reg.Register(stubFixer{id: "plain"}))
 	require.NoError(t, reg.Register(scopedFixer{stubFixer{id: "scoped"}}))
-	ops := newFakeOps(map[string]string{
+	settings := newFakeSettings(map[string]string{
 		"repairs_last_plan_op:plain":  "op-plain-plan",
 		"repairs_last_plan_op:scoped": "op-scoped-plan",
 		// The completed-plan pointers carry the same op ids and are held back the same way.
 		"repairs_last_completed_plan_op:plain":  "op-plain-plan",
 		"repairs_last_completed_plan_op:scoped": "op-scoped-plan",
 	})
-	ops.addPlan(t, "op-plain-plan", "plain", time.Time{}, planRows(3))
-	ops.addPlan(t, "op-scoped-plan", "scoped", time.Time{}, planRows(3))
-	h := New(reg, &fakeEnqueuer{}, ops)
+	core := newFakeCore()
+	core.addPlanAs(t, "op-plain-plan", "plain", time.Time{}, planRows(3))
+	core.addPlanAs(t, "op-scoped-plan", "scoped", time.Time{}, planRows(3))
+	h := New(reg, core, settings)
 	r := gin.New()
 	r.Use(callerWith(user, perms...))
 	r.GET("/repairs", h.ListFixers)
@@ -171,10 +172,11 @@ func TestListPlanRows_OtherFixersPlanUnderPermittedFixerIsRefused(t *testing.T) 
 func TestListPlanRows_ServerPermissionCheckIsHonouredAndListStaysOneResponse(t *testing.T) {
 	reg := repairs.NewRegistry()
 	require.NoError(t, reg.Register(stubFixer{id: "plain"}))
-	ops := newFakeOps(map[string]string{"repairs_last_plan_op:plain": "op-plain-plan"})
-	ops.addPlan(t, "op-plain-plan", "plain", time.Time{}, planRows(2))
+	settings := newFakeSettings(map[string]string{"repairs_last_plan_op:plain": "op-plain-plan"})
+	core := newFakeCore()
+	core.addPlanAs(t, "op-plain-plan", "plain", time.Time{}, planRows(2))
 	asked := 0
-	h := New(reg, &fakeEnqueuer{}, ops).WithPermissionCheck(func(*gin.Context, auth.Permission) bool {
+	h := New(reg, core, settings).WithPermissionCheck(func(*gin.Context, auth.Permission) bool {
 		asked++
 		return false
 	})

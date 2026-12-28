@@ -8,7 +8,6 @@ import bookCore from './testdata/database_book_core.json';
 import bookAuthor from './testdata/database_book_author.json';
 import bookFileCore from './testdata/database_book_file_core.json';
 import provenance from './testdata/database_metadata_provenance_entry.json';
-import planParams from './testdata/repairs_plan_params.json';
 import planResult from './testdata/repairs_plan_result.json';
 import row from './testdata/repairs_row.json';
 import rowMember from './testdata/repairs_row_member.json';
@@ -28,7 +27,6 @@ import type {
 } from '../generated/database';
 import type {
   ApplyResult,
-  PlanParams,
   PlanResult,
   Row,
   RowMember,
@@ -84,12 +82,10 @@ describe('generated types match the Go wire format', () => {
     expect(v.rows).toHaveLength(1);
   });
 
-  it('repairs.PlanParams and PlanResult', () => {
-    const params: SameKeys<typeof planParams, PlanParams> = true;
+  it('repairs.PlanResult', () => {
     const result: SameKeys<typeof planResult, PlanResult> = true;
-    expect(planParams satisfies PlanParams).toBeTruthy();
     expect(planResult satisfies PlanResult).toBeTruthy();
-    expect([params, result]).toEqual([true, true]);
+    expect(result).toBe(true);
   });
 
   it('database.BookCore and BookFileCore', () => {

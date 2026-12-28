@@ -74,17 +74,6 @@ func (f *ownerFixer) Apply(ctx context.Context, w *Writer, fresh Row) error {
 	return err
 }
 
-// ownerWho is the apply run every grant in these tests is minted for: the
-// op's actor is the granting user and owner_email is the grant's email.
-var ownerWho = OwnerRedeemer{ActorUserID: "owner", IsOwner: func(e string) bool { return e == "owner@example.test" }}
-
-func grantFor(t *testing.T, g *OwnerGrants, rows ...string) string {
-	t.Helper()
-	tok, err := g.Issue(OwnerGrant{UserID: "owner", AuthMethod: "cf_access", AccessEmail: "owner@example.test", FixerID: "owner-fx", PlanOpID: "op-plan", RowIDs: rows})
-	require.NoError(t, err)
-	return tok
-}
-
 func TestRunPlan_CountsAndPagesOwnerRows(t *testing.T) {
 	s := newMemStore()
 	for _, id := range []string{"own", "manual", "fix"} {
@@ -119,62 +108,6 @@ func TestRunPlan_GuardWithdrawsOwnerApply(t *testing.T) {
 			require.Contains(t, r.SkipReason, last.Why)
 			require.False(t, last.OwnerOK, "a guard hold is never the owner's to resolve")
 		}
-	}
-}
-
-// 2026-10-07 review: a grant token is a bearer value in op params, and any
-// caller who can read an operation could copy it into an op of its own (or
-// redeem it after owner_email changed). It now redeems only for an op
-// enqueued for the user it was minted for, while its Access email is still
-// the configured owner.
-func TestResolveOwnerApproval_BoundToRedeemer(t *testing.T) {
-	notOwner := func(string) bool { return false }
-	for name, who := range map[string]OwnerRedeemer{
-		"op enqueued for another user": {ActorUserID: "someone-else", IsOwner: ownerWho.IsOwner},
-		"op with no actor":             {IsOwner: ownerWho.IsOwner},
-		"owner_email changed since":    {ActorUserID: "owner", IsOwner: notOwner},
-		"no owner check":               {ActorUserID: "owner"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			g := NewOwnerGrants()
-			p := ApplyParams{FixerID: "owner-fx", PlanOpID: "op-plan", OwnerApplyRowIDs: []string{"own"}, OwnerGrant: grantFor(t, g, "own")}
-			a := ResolveOwnerApproval(g, p, who)
-			require.NotNil(t, a)
-			require.NotEmpty(t, a.Refused)
-			// Refused or not, the grant is consumed: the rightful run that
-			// races in after a copied token finds nothing either.
-			require.NotEmpty(t, ResolveOwnerApproval(g, p, ownerWho).Refused)
-		})
-	}
-	g := NewOwnerGrants()
-	p := ApplyParams{FixerID: "owner-fx", PlanOpID: "op-plan", OwnerApplyRowIDs: []string{"own"}, OwnerGrant: grantFor(t, g, "own")}
-	require.Empty(t, ResolveOwnerApproval(g, p, ownerWho).Refused, "the run enqueued for the owner")
-}
-
-// An owner grant is minted only for a verified Cloudflare Access owner
-// sign-in (owner decision 2026-10-07), whoever calls Issue: a session, an
-// API key or an Access grant with no email is refused, so the exceptions a
-// grant unlocks (the owner row and its OwnerITunesDatabaseOnly books) cannot
-// be reached any other way.
-func TestOwnerGrants_IssueOnlyForAccessOwner(t *testing.T) {
-	g := NewOwnerGrants()
-	base := OwnerGrant{UserID: "owner", FixerID: "fx", PlanOpID: "op", RowIDs: []string{"own"}}
-	for name, mut := range map[string]func(*OwnerGrant){
-		"password session": func(gr *OwnerGrant) { gr.AuthMethod = "session"; gr.AccessEmail = "owner@example.test" },
-		"api key":          func(gr *OwnerGrant) { gr.AuthMethod = "api_key"; gr.AccessEmail = "owner@example.test" },
-		"access, no email": func(gr *OwnerGrant) { gr.AuthMethod = OwnerAuthMethod },
-		"no method":        func(gr *OwnerGrant) { gr.AccessEmail = "owner@example.test" },
-	} {
-		gr := base
-		mut(&gr)
-		if _, err := g.Issue(gr); err == nil {
-			t.Errorf("%s: Issue minted a grant", name)
-		}
-	}
-	gr := base
-	gr.AuthMethod, gr.AccessEmail = OwnerAuthMethod, "owner@example.test"
-	if _, err := g.Issue(gr); err != nil {
-		t.Fatalf("access owner grant refused: %v", err)
 	}
 }
 

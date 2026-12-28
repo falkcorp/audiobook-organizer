@@ -136,7 +136,6 @@ func TestWireGoldens(t *testing.T) {
 		{"repairs_row.json", sample[repairs.Row]()},
 		{"repairs_row_member.json", sample[repairs.RowMember]()},
 		{"repairs_rows_page.json", sample[repairs.RowsPage]()},
-		{"repairs_plan_params.json", sample[repairs.PlanParams]()},
 		{"repairs_plan_result.json", sample[repairs.PlanResult]()},
 		{"repairs_row_result.json", sample[repairs.RowResult]()},
 		{"repairs_apply_result.json", sample[repairs.ApplyResult]()},
@@ -179,7 +178,7 @@ var wireTypes = []reflect.Type{
 	reflect.TypeFor[repairs.Row](), reflect.TypeFor[repairs.RowMember](), reflect.TypeFor[repairs.RowHold](),
 	reflect.TypeFor[repairs.RowHoldAction](),
 	reflect.TypeFor[repairs.RowsPage](), reflect.TypeFor[repairs.RowResult](),
-	reflect.TypeFor[repairs.ApplyResult](), reflect.TypeFor[repairs.PlanParams](),
+	reflect.TypeFor[repairs.ApplyResult](),
 	reflect.TypeFor[repairs.PlanResult](),
 	reflect.TypeFor[database.BookCore](), reflect.TypeFor[database.BookFileCore](),
 	reflect.TypeFor[database.ScanState](), reflect.TypeFor[database.StageStatus](),
@@ -193,13 +192,13 @@ var wireTypes = []reflect.Type{
 // for SkippedByKindInClass, carries a tstype tag saying it can). A new such
 // field fails the test until it is normalised server-side and listed here.
 var nilableWithoutOmit = map[string]string{
-	"repairs.Row.BookIDs":                   "RunPlan and LoadPlan (PlanResult.normalize) replace nil with []",
-	"repairs.PlanResult.SkippedByKind":      "RunPlan builds it non-nil; normalize covers stored plans",
+	"repairs.Row.BookIDs":                   "tallyPlan (PlanResult.normalize) replaces nil with []",
+	"repairs.PlanResult.SkippedByKind":      "tallyPlan builds it non-nil",
 	"repairs.RowsPage.SkippedByKind":        "copied from a normalized PlanResult",
 	"repairs.RowsPage.SkippedByKindInClass": "may be null: tstype tag on the field says so",
 	"repairs.RowsPage.Rows":                 "Page initialises []Row{}",
-	"repairs.ApplyResult.ByOutcome":         "RunApply initialises it",
-	"repairs.ApplyResult.Rows":              "RunApply initialises []RowResult{}",
+	"repairs.ApplyResult.ByOutcome":         "NativeApplyResult initialises it",
+	"repairs.ApplyResult.Rows":              "NativeApplyResult initialises []RowResult{}",
 }
 
 // TestWireTypesMatchGeneratedInterfaces fails when a generated interface has no

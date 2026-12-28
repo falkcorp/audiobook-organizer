@@ -115,8 +115,6 @@ internal/server/folder_autoscan_op_head_test.go
 internal/server/handlers/activity.go
 internal/server/handlers/activity_type_alias_test.go
 internal/server/handlers/opaccess/file_moves.go
-internal/server/handlers/repairs/handler.go
-internal/server/handlers/repairs/handler_test.go
 internal/server/head_op_registrars_test.go
 internal/server/identification_advance_op.go
 internal/server/identification_advance_op_head_test.go

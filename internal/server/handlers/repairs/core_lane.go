@@ -23,9 +23,8 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/corerun"
 )
 
-// Under the tasks flip (F5-18) a fixer's plan and apply are runs of its native
-// kind (repairs.KindPrefix + fixer id, internal/repairs/kinds.go) on core's
-// executor, and HEAD's repairs.plan / repairs.apply operations are gone. The
+// A fixer's plan and apply are runs of its own task kind (repairs.KindPrefix +
+// fixer id, internal/repairs/kinds.go) on core's executor. The
 // lane's routes keep their paths and wire shapes and answer from those runs:
 //
 //   - a plan is a Preview run; its operation_id is the run id;
@@ -41,7 +40,7 @@ import (
 //   - the owner's single-row apply has no native equivalent yet (the native
 //     shell never lifts the owner-only guard) and answers 409.
 
-// CoreLane is what the lane needs from core under the flip: the books
+// CoreLane is what the lane needs from core: the books
 // module's task client (Start, Get, and its plan approval) and its own-kinds
 // run-store handle (Rows, Marks, Params).
 type CoreLane interface {
@@ -52,13 +51,6 @@ type CoreLane interface {
 	Marks(ctx context.Context, id tasks.RunID) iter.Seq2[string, error]
 	// Params is a run's stored params (the fixer params of a plan run).
 	Params(ctx context.Context, id tasks.RunID) (json.RawMessage, error)
-}
-
-// WithCoreLane serves the lane from core's runs (see above). nil keeps HEAD's
-// operations.
-func (h *Handler) WithCoreLane(lane CoreLane) *Handler {
-	h.core = lane
-	return h
 }
 
 // NativeApplyKey is the settings key of the last native apply the lane started
@@ -105,11 +97,13 @@ func (pc *planCache) put(id tasks.RunID, p *repairs.PlanResult) {
 	pc.plans[id] = p
 }
 
-// coreRef is lastRun's pointer under the flip: the run named by the setting,
-// read from core. A run the caller may not view, or one that is gone, leaves
-// it unset.
+// coreRef is the run a last-run setting names, read from core. A run the caller
+// may not view, or one that is gone, leaves it unset.
 func (h *Handler) coreRef(ctx context.Context, fixerID, key string) *OpRef {
-	st, err := h.ops.GetSetting(key)
+	if h.core == nil || h.settings == nil {
+		return nil
+	}
+	st, err := h.settings.GetSetting(key)
 	if err != nil || st == nil || !corerun.PlainID(st.Value) {
 		return nil
 	}
@@ -169,7 +163,7 @@ func (h *Handler) corePlan(ctx context.Context, v tasks.RunView) (*repairs.PlanR
 	return p, nil
 }
 
-// loadCorePlan is loadPlan under the flip: runID must be a succeeded plan run
+// loadCorePlan is the plan of runID, which must be a succeeded plan run
 // of fixerID's kind, with HEAD's answers for each way it is not.
 func (h *Handler) loadCorePlan(c *gin.Context, runID, fixerID string) (*repairs.PlanResult, tasks.RunView, bool) {
 	if !corerun.PlainID(runID) {
@@ -207,7 +201,7 @@ func (h *Handler) loadCorePlan(c *gin.Context, runID, fixerID string) (*repairs.
 	return nil, v, false
 }
 
-// startCorePlan is StartPlan under the flip: a Preview run of the fixer's kind.
+// startCorePlan starts a plan: a Preview run of the fixer's kind.
 func (h *Handler) startCorePlan(c *gin.Context, f repairs.Fixer, params json.RawMessage) {
 	if string(params) == "null" {
 		params = nil
@@ -222,7 +216,7 @@ func (h *Handler) startCorePlan(c *gin.Context, f repairs.Fixer, params json.Raw
 	h.respondStarted(c, ref, repairs.PlanOpID, f.ID())
 }
 
-// startCoreApply is StartApply under the flip: core's approval of the plan run
+// startCoreApply starts an apply: core's approval of the plan run
 // for the picked rows, which starts the apply run, then a fresh trial.
 func (h *Handler) startCoreApply(c *gin.Context, f repairs.Fixer, req ApplyRequest) {
 	if req.DryRun == nil || *req.DryRun {
@@ -263,7 +257,7 @@ func (h *Handler) startCoreApply(c *gin.Context, f repairs.Fixer, req ApplyReque
 	h.respondStarted(c, ref, repairs.ApplyOpID, f.ID())
 }
 
-// respondStarted answers a started run as HEAD's enqueue did (202).
+// respondStarted answers a started run (202).
 func (h *Handler) respondStarted(c *gin.Context, ref tasks.RunRef, defID, fixerID string) {
 	resp := StartedResponse{OperationID: string(ref.ID), DefID: defID, FixerID: fixerID, Status: "queued", Deduped: ref.Existing}
 	if ref.Existing {
@@ -274,12 +268,12 @@ func (h *Handler) respondStarted(c *gin.Context, ref tasks.RunRef, defID, fixerI
 	c.JSON(http.StatusAccepted, gin.H{"data": resp})
 }
 
-// setPointer records a settings value, best effort (as enqueue does).
+// setPointer records a settings value, best effort.
 func (h *Handler) setPointer(key, value string) {
-	if h.ops == nil {
+	if h.settings == nil {
 		return
 	}
-	if err := h.ops.SetSetting(key, value, "string"); err != nil {
+	if err := h.settings.SetSetting(key, value, "string"); err != nil {
 		logger.New("repairs").Warn("repairs: pointer not recorded: key=%s err=%s",
 			logger.SanitizeLogValue(key), logger.SanitizeLogValue(err.Error()))
 	}
@@ -287,10 +281,10 @@ func (h *Handler) setPointer(key, value string) {
 
 // nativeApply is the fixer's last native apply record, nil when none.
 func (h *Handler) nativeApply(fixerID string) *nativeApplyRecord {
-	if h.ops == nil {
+	if h.settings == nil {
 		return nil
 	}
-	return nativeApplyOf(h.ops, fixerID)
+	return nativeApplyOf(h.settings, fixerID)
 }
 
 // SettingsReader reads a settings value (the lane's pointers).
@@ -312,7 +306,7 @@ func nativeApplyOf(settings SettingsReader, fixerID string) *nativeApplyRecord {
 
 // nativeApplyResult is the ApplyResult of apply run v.
 func (h *Handler) nativeApplyResult(ctx context.Context, fixerID string, v tasks.RunView) *repairs.ApplyResult {
-	return nativeApplyResultOf(ctx, h.core, h.ops, fixerID, v)
+	return nativeApplyResultOf(ctx, h.core, h.settings, fixerID, v)
 }
 
 // nativeApplyResultOf is the ApplyResult of apply run v. The rows the person
@@ -338,7 +332,7 @@ func nativeApplyResultOf(ctx context.Context, lane CoreLane, settings SettingsRe
 }
 
 // CoreApplyResult is the result of a native repairs apply run, for the
-// operation result route (GET /operations/:id/result) under the flip. v is the
+// operation result route (GET /operations/:id/result). v is the
 // run as the caller read it; ok is false when it is not a Live run of a
 // repairs kind.
 func CoreApplyResult(ctx context.Context, lane CoreLane, settings SettingsReader, v tasks.RunView) (res *repairs.ApplyResult, ok bool) {

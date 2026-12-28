@@ -50,12 +50,19 @@ func repairsPermServer(t *testing.T, enableAuth, withUsers bool) (srv *Server, e
 func repairsLaneServer(t *testing.T, enableAuth, withUsers bool) (srv *Server, editorToken, adminToken string) {
 	t.Helper()
 	restoreEnqueueHook(t) // a server on core wires the scanner's process global
-	return repairsPermServerWith(t, enableAuth, withUsers,
+	return repairsPermServerWith(t, enableAuth, withUsers, repairsLaneOptions(func() tasks.Client { return repairsPermClient{} })...)
+}
+
+// repairsLaneOptions puts the Repairs lane on client's runs, with a run store
+// that holds no rows.
+func repairsLaneOptions(client func() tasks.Client) []ServerOption {
+	return []ServerOption{
 		WithTasksOnCore(func(context.Context, string, json.RawMessage, opsregistry.EnqueueOptions) (string, error) {
 			return "", errors.New("repairs permission test: nothing forwards")
 		}),
-		WithTaskClient(func() tasks.Client { return repairsPermClient{} }),
-		WithTaskRows(func() TaskRows { return repairsPermRows{} }))
+		WithTaskClient(client),
+		WithTaskRows(func() TaskRows { return repairsPermRows{} }),
+	}
 }
 
 // repairsPermServerWith is repairsPermServer with server options.

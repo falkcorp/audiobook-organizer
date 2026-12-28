@@ -3,19 +3,20 @@
 
 // Package repairs serves the Repairs lane of /review (/api/v1/repairs/*):
 // list the fixers, start a plan, page a stored plan's rows, and start an
-// apply of chosen rows. Plans and applies run as operations (repairs.plan /
-// repairs.apply); these handlers only enqueue them and read their stored
-// results. Everything that makes an apply safe (guards, fingerprint check,
-// history, scan stand-down) lives in internal/repairs and the ops, not here.
+// apply of chosen rows. A plan is a Preview run of the fixer's own task kind
+// and an apply is core's approval of that run (core_lane.go); these handlers
+// only start them and read their stored rows. Everything that makes an apply
+// safe (guards, fingerprint check, history) lives in internal/repairs and the
+// kinds, not here.
 //
 // Status codes: 202 with the operation id for plan/apply; 404 for an unknown
 // fixer or plan op; 409 for a plan op that has not completed or an apply of a
 // fixer that only previews (repairs.PlanOnly); 400 for a plan
 // op that is not a plan of this fixer, a bad page request or an empty row
-// selection; 503 without an operations registry.
+// selection; 503 without a task client.
 //
 // POST /repairs/:fixer/owner-apply is the owner's own apply of one row the
-// plan lists for him alone (Row.OwnerApplicable; repairs/owner.go). It is
+// plan lists for him alone (Row.OwnerApplicable; repairs/owner_ctx.go). It is
 // honoured only for a verified Cloudflare Access sign-in as owner_email
 // (auth.OwnerProofWhyNot, owner decision 2026-10-07; never a password, OAuth,
 // temp-login or invite session, an API key or an ABS token) holding the
@@ -23,9 +24,9 @@
 // only for a same-origin request carrying the X-Repairs-Owner-Apply header
 // (Sec-Fetch-Site same-origin, or without it an Origin naming this host; a
 // request showing neither is refused) (CSRF: a custom header cannot be sent cross-site without a CORS preflight
-// the server never grants, and the session cookie is SameSite=Strict). It
-// mints a one-shot grant and enqueues repairs.apply naming it; 403 for any
-// other caller, nothing enqueued. GET /repairs/owner-status says whether the
+// the server never grants, and the session cookie is SameSite=Strict). No task
+// kind can lift the owner-only guard yet, so the proven owner gets a 409 and
+// any other caller a 403. GET /repairs/owner-status says whether the
 // caller passes the owner proof, and why not, so the page can say it first.
 //
 // Per-fixer permission (owner decision 2026-10-14): the routes are gated by
@@ -47,10 +48,8 @@
 package repairs
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
-	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	"net/http"
 	"net/url"
 	"slices"
@@ -58,18 +57,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/cfaccess"
-
 	"github.com/gin-gonic/gin"
 
 	coreauth "github.com/falkcorp/mediacore/auth"
 
+	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/cfaccess"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
-	"github.com/falkcorp/audiobook-organizer/internal/logger"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/opaccess"
@@ -82,27 +78,17 @@ const (
 	MaxLimit     = 500
 )
 
-// Enqueuer starts an operation.
-type Enqueuer interface {
-	EnqueueOp(ctx context.Context, defID string, params any, opts ...opsregistry.EnqueueOption) (string, error)
-}
-
-// OpStore reads stored operation rows and the lane's last-run pointers.
-type OpStore interface {
-	GetOperationV2(id string) (*database.OperationV2Row, error)
-	ListActiveOperationsV2() ([]database.OperationV2Row, error)
-	GetSetting(key string) (*database.Setting, error)
+// Settings holds the lane's last-run pointers. The server passes its store, which
+// also answers which books the caller may see (audiobooks.HiddenFrom).
+type Settings interface {
+	SettingsReader
 	SetSetting(key, value, typ string) error
 }
 
 // Handler serves the repairs routes.
 type Handler struct {
 	fixers   *repairs.Registry
-	enqueuer Enqueuer // nil when the registry is not initialised
-	ops      OpStore
-	// grants is where owner grants are minted; nil is the process's
-	// repairs.DefaultOwnerGrants (the store repairs.apply takes from).
-	grants *repairs.OwnerGrants
+	settings Settings
 	// ownerEmail returns the configured owner_email, read per request so a
 	// change takes effect without a restart.
 	ownerEmail func() string
@@ -111,8 +97,8 @@ type Handler struct {
 	// access decides whether the caller may read other users' text; nil holds
 	// nothing, so an op's error text that names a user is withheld (opRef).
 	access *opaccess.Repairs
-	// core serves the lane from core's runs under the tasks flip
-	// (core_lane.go); nil is HEAD's operations.
+	// core is where the runs are (core_lane.go); nil starts nothing and lists
+	// the fixers without their runs.
 	core  CoreLane
 	plans planCache
 	ready readyCache
@@ -123,11 +109,11 @@ type Handler struct {
 // /repairs asks it without refusing anything.
 type PermissionCheck func(c *gin.Context, p auth.Permission) bool
 
-// New builds the handler. enqueuer may be nil: plan/apply then answer 503.
+// New builds the handler. core may be nil: plan/apply then answer 503.
 // The permission check defaults to the strict one (StrictPermissionCheck);
 // the server installs its own with WithPermissionCheck.
-func New(fixers *repairs.Registry, enqueuer Enqueuer, ops OpStore) *Handler {
-	return &Handler{fixers: fixers, enqueuer: enqueuer, ops: ops,
+func New(fixers *repairs.Registry, core CoreLane, settings Settings) *Handler {
+	return &Handler{fixers: fixers, core: core, settings: settings,
 		ownerEmail: func() string { return config.Snapshot().OwnerEmail },
 		permCheck:  StrictPermissionCheck}
 }
@@ -142,7 +128,7 @@ func (h *Handler) WithPermissionCheck(check PermissionCheck) *Handler {
 	return h
 }
 
-// WithOpAccess sets the check that withholds an op's error text when it names
+// WithOpAccess sets the check that withholds a run's error text when it names
 // a user, for a caller without users.manage (opaccess.Reader.UserText). nil
 // keeps the fail-closed default: such text is always withheld.
 func (h *Handler) WithOpAccess(a *opaccess.Repairs) *Handler {
@@ -203,26 +189,6 @@ func (h *Handler) ownerWhyNot(c *gin.Context) string {
 	return auth.OwnerProofWhyNot(ctx, email, cfaccess.OwnerPublicHost(c.Request))
 }
 
-// ownerProven is the method and Access e-mail an owner grant records for a
-// request that ownerWhyNot accepted. At HEAD they are the legacy context's
-// (cf_access and the e-mail of the verified JWT). Under core identity the
-// principal carries neither the JWT's e-mail nor HEAD's method name: the
-// extension asserted the owner only because that e-mail passed
-// auth.IsOwnerEmail against owner_email, so the grant records cf_access and
-// the configured owner e-mail, which the redeeming apply re-checks with the
-// same comparison (repairs.OwnerGrants).
-func (h *Handler) ownerProven(c *gin.Context) (auth.Method, string) {
-	ctx := c.Request.Context()
-	if _, ok := authbridge.IdentityFrom(ctx); ok {
-		email := ""
-		if h.ownerEmail != nil {
-			email = strings.TrimSpace(h.ownerEmail())
-		}
-		return auth.MethodCFAccess, email
-	}
-	return auth.MethodFromContext(ctx), auth.AccessEmailFromContext(ctx)
-}
-
 // OwnerStatus is GET /repairs/owner-status: whether this request may apply
 // owner rows, and if not, why, so the Repairs page can say so before a click.
 type OwnerStatus struct {
@@ -251,7 +217,7 @@ type OpRef struct {
 	ByOutcome map[string]int `json:"by_outcome,omitempty"`
 	Error     string         `json:"error,omitempty"`
 	// AfterApply: a plan the server started itself when an apply finished, to
-	// drop the rows the apply wrote (repairs.PlanParams.AfterApplyOpID). The
+	// drop the rows the apply wrote (nativeApplyRecord.ReplanRun). The
 	// lane words its progress and its completion toast accordingly.
 	AfterApply bool `json:"after_apply,omitempty"`
 }
@@ -355,73 +321,18 @@ func (h *Handler) ListFixers(c *gin.Context) {
 }
 
 // Each fixer's newest plan and apply started from this lane are recorded
-// under a settings key when they are enqueued, so GET /repairs is two point
-// reads per fixer. (Scanning the op history instead would decode every op
-// row and its result blob on every tab open.) A run started some other way,
-// e.g. POST /operations/v2, is not recorded here; the one exception is the
-// plan an apply op starts to refresh the trial it made stale, which
-// maintenance.runRepairsApply records under the same key (repairs.LastPlanKey).
-// A third pointer, repairs.LastCompletedPlanKey, is written by the plan op when
-// a plan finishes, and GET /repairs returns it as last_completed_plan.
+// under a settings key when they are started, so GET /repairs is two point
+// reads per fixer. A run started some other way is not recorded here. A third
+// pointer, repairs.LastCompletedPlanKey, moves when a finished plan is read
+// (coreRef), and GET /repairs returns it as last_completed_plan.
 
-// lastRun resolves a recorded op id. Best effort: a missing setting or op
-// row leaves it unset.
+// lastRun resolves a recorded run id. Best effort: a missing setting or run
+// leaves it unset. The run's error text is withheld when it names another user
+// (opaccess.Reader.UserText): it is free text and can carry an account id.
 func (h *Handler) lastRun(c *gin.Context, fixerID, key string) *OpRef {
-	if h.ops == nil {
-		return nil
-	}
-	if h.core != nil {
-		return h.coreRef(c.Request.Context(), fixerID, key)
-	}
-	return h.headRef(key, h.access.For(c).UserText)
-}
-
-// headRef is lastRun off core: the op row the setting names.
-func (h *Handler) headRef(key string, userText func(string) string) *OpRef {
-	st, err := h.ops.GetSetting(key)
-	if err != nil || st == nil || st.Value == "" {
-		return nil
-	}
-	row, err := h.ops.GetOperationV2(st.Value)
-	if err != nil || row == nil {
-		return nil
-	}
-	return opRef(row, userText)
-}
-
-// opRef summarises a stored op. Its error text goes through userText, which
-// withholds it when it names another user (opaccess.Reader.UserText): an op's
-// ErrorMessage is free text and a Repairs op can put an account id in it.
-func opRef(r *database.OperationV2Row, userText func(string) string) *OpRef {
-	ref := &OpRef{OperationID: r.ID, Status: r.Status, QueuedAt: r.QueuedAt, CompletedAt: r.CompletedAt}
-	if r.ErrorMessage != nil {
-		ref.Error = userText(*r.ErrorMessage)
-	}
-	// after_apply comes from the params, not the result, so a refresh that is
-	// still queued or running already says it is one.
-	if r.DefID == repairs.PlanOpID {
-		var pp repairs.PlanParams
-		if json.Unmarshal([]byte(r.Params), &pp) == nil {
-			ref.AfterApply = pp.AfterApplyOpID != ""
-		}
-	}
-	if r.ResultData == nil {
-		return ref
-	}
-	// Decode the summary fields only; rows are skipped by the decoder.
-	var sum struct {
-		Total         *int           `json:"total"`
-		Applicable    *int           `json:"applicable"`
-		SkippedByKind map[string]int `json:"skipped_by_kind"`
-		DryRun        *bool          `json:"dry_run"`
-		ByOutcome     map[string]int `json:"by_outcome"`
-	}
-	if json.Unmarshal([]byte(*r.ResultData), &sum) == nil {
-		if r.DefID == repairs.PlanOpID {
-			ref.Total, ref.Applicable, ref.SkippedByKind = sum.Total, sum.Applicable, sum.SkippedByKind
-		} else {
-			ref.DryRun, ref.ByOutcome = sum.DryRun, sum.ByOutcome
-		}
+	ref := h.coreRef(c.Request.Context(), fixerID, key)
+	if ref != nil && ref.Error != "" {
+		ref.Error = h.access.For(c).UserText(ref.Error)
 	}
 	return ref
 }
@@ -446,8 +357,7 @@ func (h *Handler) StartPlan(c *gin.Context) {
 	if !h.fixerPermitted(c, f) {
 		return
 	}
-	if h.core == nil && h.enqueuer == nil {
-		httputil.RespondWithServiceUnavailable(c, "operations registry not initialized")
+	if !h.laneReady(c) {
 		return
 	}
 	var params json.RawMessage
@@ -461,11 +371,16 @@ func (h *Handler) StartPlan(c *gin.Context) {
 		httputil.RespondWithBadRequest(c, "body must be a JSON object of fixer params")
 		return
 	}
-	if h.core != nil {
-		h.startCorePlan(c, f, params)
-		return
+	h.startCorePlan(c, f, params)
+}
+
+// laneReady answers 503 without a task client.
+func (h *Handler) laneReady(c *gin.Context) bool {
+	if h.core == nil {
+		httputil.RespondWithServiceUnavailable(c, "task engine not initialized")
+		return false
 	}
-	h.enqueue(c, repairs.PlanOpID, f.ID(), repairs.LastPlanKey(f.ID()), repairs.PlanParams{FixerID: f.ID(), Params: params})
+	return true
 }
 
 // ListPlanRows implements GET /repairs/:fixer/plan/:op_id/rows
@@ -473,7 +388,7 @@ func (h *Handler) StartPlan(c *gin.Context) {
 // &sort=title|author|change|reason|risk&dir=asc|desc.
 // The caller must hold every permission the fixer requires (fixerPermitted,
 // as the plan and apply routes do), checked before anything is read; the plan
-// must be a completed plan of this fixer (loadPlan), so another fixer's op id
+// must be a completed plan of this fixer (loadCorePlan), so another fixer's op id
 // cannot be read under a fixer the caller may use.
 func (h *Handler) ListPlanRows(c *gin.Context) {
 	f, ok := h.fixer(c)
@@ -503,27 +418,22 @@ func (h *Handler) ListPlanRows(c *gin.Context) {
 	}
 	sort := repairs.RowSort{Key: c.Query("sort"), Desc: dir == "desc"}
 	opID := c.Param("op_id")
-	var plan *repairs.PlanResult
-	if h.core != nil {
-		plan, _, ok = h.loadCorePlan(c, opID, f.ID())
-	} else {
-		plan, ok = h.loadPlan(c, opID, f.ID())
+	if !h.laneReady(c) {
+		return
 	}
+	plan, _, ok := h.loadCorePlan(c, opID, f.ID())
 	if !ok {
 		return
 	}
-	hidden, err := audiobooks.HiddenFrom(c.Request.Context(), h.ops)
+	hidden, err := audiobooks.HiddenFrom(c.Request.Context(), h.settings)
 	if err != nil {
 		httputil.InternalError(c, "failed to read which books you can see", err)
 		return
 	}
 	if len(hidden) > 0 {
-		plan, err = plan.Without(hidden.Has)
+		plan = plan.Without(hidden.Has)
 	}
-	var page *repairs.RowsPage
-	if err == nil {
-		page, err = plan.SortedPage(opID, c.Query("filter"), c.Query("class"), sort, offset, limit)
-	}
+	page, err := plan.SortedPage(opID, c.Query("filter"), c.Query("class"), sort, offset, limit)
 	switch {
 	case err == nil:
 	case errors.Is(err, repairs.ErrUnknownFilter):
@@ -531,9 +441,6 @@ func (h *Handler) ListPlanRows(c *gin.Context) {
 		return
 	case errors.Is(err, repairs.ErrUnknownSort):
 		httputil.RespondWithValidationError(c, "sort", err.Error())
-		return
-	case repairs.PlanNeedsRerun(err):
-		respondPlanNeedsRerun(c, err)
 		return
 	default:
 		httputil.InternalError(c, "failed to read repair plan rows", err)
@@ -543,8 +450,7 @@ func (h *Handler) ListPlanRows(c *gin.Context) {
 }
 
 // PlanNeedsRerunCode is the error code of the 409 answered for a stored plan
-// that cannot be read any more (legacy format, rows that do not match its
-// summary, or a row that does not decode): the only remedy is to run the plan
+// that cannot be read any more (a row that does not decode): the only remedy is to run the plan
 // again. The Repairs lane reads it.
 const PlanNeedsRerunCode = "REPAIR_PLAN_NEEDS_RERUN"
 
@@ -574,8 +480,7 @@ func (h *Handler) StartApply(c *gin.Context) {
 		httputil.RespondWithConflict(c, planOnlyMessage(f))
 		return
 	}
-	if h.core == nil && h.enqueuer == nil {
-		httputil.RespondWithServiceUnavailable(c, "operations registry not initialized")
+	if !h.laneReady(c) {
 		return
 	}
 	var req ApplyRequest
@@ -601,27 +506,14 @@ func (h *Handler) StartApply(c *gin.Context) {
 		httputil.RespondWithValidationError(c, "row_ids", "pick at least one row from the plan")
 		return
 	}
-	if h.core != nil {
-		h.startCoreApply(c, f, req)
-		return
-	}
-	// Check the plan now so a wrong id fails the request, not the op later.
-	if _, ok := h.loadPlan(c, req.PlanOpID, f.ID()); !ok {
-		return
-	}
-	dry := true
-	if req.DryRun != nil {
-		dry = *req.DryRun
-	}
-	h.enqueue(c, repairs.ApplyOpID, f.ID(), repairs.LastApplyKey(f.ID()), repairs.ApplyParams{
-		FixerID: f.ID(), PlanOpID: req.PlanOpID, RowIDs: req.RowIDs, DryRun: &dry,
-	})
+	h.startCoreApply(c, f, req)
 }
 
 // OwnerApply implements POST /repairs/:fixer/owner-apply {plan_op_id,
 // row_id}: the owner's own apply of one owner-applicable row (see the
-// package comment for who may call it). The write is implied: the confirm
-// dialog in Repairs is the preview.
+// package comment for who may call it). The native shell never lifts the
+// owner-only guard (GuardRowBooksFor with the owner exception off), so a caller
+// who passes every check is told it is not available.
 func (h *Handler) OwnerApply(c *gin.Context) {
 	f, ok := h.fixer(c)
 	if !ok {
@@ -637,10 +529,7 @@ func (h *Handler) OwnerApply(c *gin.Context) {
 	ctx := c.Request.Context()
 	user, hasUser := auth.UserFromContext(ctx)
 	// The owner proof: a verified Cloudflare Access JWT for owner_email. It
-	// is checked before anything else, and the grant minted below records
-	// the Access email; repairs.OwnerGrants.Issue refuses any other kind of
-	// grant, so the exceptions an owner grant unlocks (the owner row and its
-	// OwnerITunesDatabaseOnly books) are reachable only from here.
+	// is checked before anything else.
 	switch why := h.ownerWhyNot(c); {
 	case why != "":
 		httputil.RespondWithForbidden(c, why)
@@ -661,70 +550,7 @@ func (h *Handler) OwnerApply(c *gin.Context) {
 		httputil.RespondWithForbidden(c, why)
 		return
 	}
-	if h.core != nil {
-		// The native shell never lifts the owner-only guard (GuardRowBooksFor
-		// with the owner exception off), so an owner row cannot be applied on
-		// core's executor yet. Answered after every owner check, so a caller
-		// HEAD refused is still refused the same way.
-		httputil.RespondWithConflict(c, "owner apply is not available on the native task engine yet")
-		return
-	}
-	if h.enqueuer == nil {
-		httputil.RespondWithServiceUnavailable(c, "operations registry not initialized")
-		return
-	}
-	var req OwnerApplyRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		httputil.RespondWithBadRequest(c, "invalid body: "+err.Error())
-		return
-	}
-	if req.PlanOpID == "" {
-		httputil.RespondWithValidationError(c, "plan_op_id", "required")
-		return
-	}
-	if req.RowID == "" {
-		httputil.RespondWithValidationError(c, "row_id", "required")
-		return
-	}
-	plan, ok := h.loadPlan(c, req.PlanOpID, f.ID())
-	if !ok {
-		return
-	}
-	chosen, err := plan.Select([]string{req.RowID})
-	if repairs.PlanNeedsRerun(err) {
-		respondPlanNeedsRerun(c, err)
-		return
-	}
-	if err != nil {
-		httputil.InternalError(c, "failed to read repair plan row", err)
-		return
-	}
-	if len(chosen.Rows) == 0 {
-		httputil.RespondWithNotFound(c, "repair plan row", req.RowID)
-		return
-	}
-	if row := chosen.Rows[0]; row.Applicable() || !row.OwnerApplicable {
-		httputil.RespondWithBadRequest(c, "the plan does not list row "+req.RowID+" as one the owner may apply")
-		return
-	}
-	grants := h.grants
-	if grants == nil {
-		grants = repairs.DefaultOwnerGrants
-	}
-	method, accessEmail := h.ownerProven(c)
-	tok, err := grants.Issue(repairs.OwnerGrant{UserID: user.ID, AuthMethod: string(method),
-		AccessEmail: accessEmail,
-		FixerID:     f.ID(), PlanOpID: req.PlanOpID, RowIDs: []string{req.RowID}})
-	if err != nil {
-		httputil.InternalError(c, "owner grant", err)
-		return
-	}
-	no := false
-	h.enqueue(c, repairs.ApplyOpID, f.ID(), repairs.LastApplyKey(f.ID()), repairs.ApplyParams{
-		FixerID: f.ID(), PlanOpID: req.PlanOpID, DryRun: &no,
-		OwnerApplyRowIDs: []string{req.RowID}, OwnerGrant: tok,
-	}, opsregistry.WithActor(user.ID), opsregistry.WithActorAuthMethod(string(method)),
-		opsregistry.WithOwnerApply())
+	httputil.RespondWithConflict(c, "owner apply is not available on the native task engine yet")
 }
 
 // sameOriginWhyNot is why r is not a same-origin request carrying the owner
@@ -759,82 +585,6 @@ func sameOriginWhyNot(r *http.Request) string {
 		return "owner apply refused: origin " + origin + " is not this server"
 	}
 	return ""
-}
-
-func (h *Handler) loadPlan(c *gin.Context, opID, fixerID string) (*repairs.PlanResult, bool) {
-	if h.ops == nil {
-		httputil.RespondWithServiceUnavailable(c, "operations store not initialized")
-		return nil, false
-	}
-	rows, err := repairs.PlanRowStoreOf(h.ops)
-	if err != nil {
-		httputil.RespondWithServiceUnavailable(c, err.Error())
-		return nil, false
-	}
-	plan, err := repairs.LoadPlan(h.ops, rows, opID, fixerID)
-	switch {
-	case err == nil:
-		return plan, true
-	case errors.Is(err, repairs.ErrPlanNotFound):
-		httputil.RespondWithNotFound(c, "repair plan", opID)
-	case repairs.PlanNeedsRerun(err):
-		// LoadPlan reads only the operation record and its summary, so what it
-		// can report here is the old format, a summary that does not decode, or
-		// a stored operation record that does not decode (a torn value, a time
-		// that does not parse); the row-level failures surface from Page and
-		// Select, which map them the same way.
-		respondPlanNeedsRerun(c, err)
-	case errors.Is(err, repairs.ErrPlanNotComplete):
-		httputil.RespondWithConflict(c, err.Error())
-	case errors.Is(err, repairs.ErrNotAPlan), errors.Is(err, repairs.ErrPlanOtherFixer):
-		httputil.RespondWithBadRequest(c, err.Error())
-	default:
-		httputil.InternalError(c, "failed to read repair plan", err)
-	}
-	return nil, false
-}
-
-// enqueue starts defID. The registry returns the id of an already queued or
-// running run when the request is byte-identical to it (same fixer, params
-// and rows); that is reported as deduped with the run's status rather than
-// as a new queued run. Otherwise the new id is recorded as the fixer's last
-// plan/apply.
-func (h *Handler) enqueue(c *gin.Context, defID, fixerID, lastKey string, params any, opts ...opsregistry.EnqueueOption) {
-	before := h.activeOps(defID)
-	opID, err := h.enqueuer.EnqueueOp(c.Request.Context(), defID, params, opts...)
-	if err != nil {
-		httputil.InternalError(c, "enqueue "+defID+" failed", err)
-		return
-	}
-	resp := StartedResponse{OperationID: opID, DefID: defID, FixerID: fixerID, Status: "queued"}
-	if status, seen := before[opID]; seen {
-		resp.Status, resp.Deduped = status, true
-	}
-	if h.ops != nil {
-		if err := h.ops.SetSetting(lastKey, opID, "string"); err != nil {
-			logger.New("repairs").Warn("repairs: last-run pointer not recorded: key=%s op_id=%s err=%s",
-				logger.SanitizeLogValue(lastKey), logger.SanitizeLogValue(opID), logger.SanitizeLogValue(err.Error()))
-		}
-	}
-	c.JSON(http.StatusAccepted, gin.H{"data": resp})
-}
-
-// activeOps returns id -> status of every queued/running run of defID.
-func (h *Handler) activeOps(defID string) map[string]string {
-	out := map[string]string{}
-	if h.ops == nil {
-		return out
-	}
-	rows, err := h.ops.ListActiveOperationsV2()
-	if err != nil {
-		return out
-	}
-	for _, r := range rows {
-		if r.DefID == defID {
-			out[r.ID] = r.Status
-		}
-	}
-	return out
 }
 
 func intQuery(c *gin.Context, key string, def int) (int, error) {
