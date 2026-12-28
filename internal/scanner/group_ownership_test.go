@@ -329,7 +329,7 @@ func TestSplitGroupByOwner(t *testing.T) {
 	}
 	parts, unimported, err := splitGroupByOwner(group, owner, ownerPaths, readAsItself)
 	require.NoError(t, err)
-	require.Equal(t, 1, unimported, "Hush 11 may not be read as itself: it must be left out")
+	require.Len(t, unimported, 1, "Hush 11 may not be read as itself: it must be left out")
 	require.Equal(t, []Book{
 		{FilePath: p("Hush 1.mp3"), Format: ".mp3", SegmentFiles: []string{p("Hush 1.mp3"), p("Hush 12.mp3")}, sharesDirectory: true, handBack: handBackTarget{bookID: "A"}},
 		{FilePath: p("Hush 10.mp3"), Format: ".mp3", SegmentFiles: []string{p("Hush 2.mp3"), p("Hush 10.mp3")}, sharesDirectory: true, handBack: handBackTarget{bookID: "D"}},
@@ -611,7 +611,7 @@ func TestHandBackToOwners_RetiredOnlyFile(t *testing.T) {
 	slices.Sort(want)
 	require.Equal(t, want, d.owners, "the logged owners must be the books handed back, not the retired holder")
 	require.NotContains(t, d.owners, f.holder.ID)
-	require.Equal(t, 1, d.unimported)
+	require.Len(t, d.unimported, 1)
 	require.Equal(t, 2, d.accepted)
 }
 

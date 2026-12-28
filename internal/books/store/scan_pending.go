@@ -25,19 +25,22 @@ type ScanPendingFile struct {
 }
 
 type ScanPending struct {
-	FullSweep  bool              `json:"full_sweep,omitempty"`
-	ID         string            `json:"id"`
-	Folder     string            `json:"folder"`
-	Root       string            `json:"root"`
-	Files      []ScanPendingFile `json:"files"`
-	FileCount  int               `json:"file_count"`
-	TotalBytes int64             `json:"total_bytes"`
-	FirstSeen  time.Time         `json:"first_seen"`
-	LastSeen   time.Time         `json:"last_seen"`
-	State      string            `json:"state"`
-	RunID      string            `json:"run_id,omitempty"`
-	Attempts   int               `json:"attempts"`
-	LastError  string            `json:"last_error,omitempty"`
+	FullSweep bool              `json:"full_sweep,omitempty"`
+	ID        string            `json:"id"`
+	Folder    string            `json:"folder"`
+	Root      string            `json:"root"`
+	Files     []ScanPendingFile `json:"files"`
+	// Listing stands for all audio files the walk saw in the folder, read ones
+	// too. Empty when Files is newer than the walk (DeferScanPending).
+	Listing    string    `json:"listing,omitempty"`
+	FileCount  int       `json:"file_count"`
+	TotalBytes int64     `json:"total_bytes"`
+	FirstSeen  time.Time `json:"first_seen"`
+	LastSeen   time.Time `json:"last_seen"`
+	State      string    `json:"state"`
+	RunID      string    `json:"run_id,omitempty"`
+	Attempts   int       `json:"attempts"`
+	LastError  string    `json:"last_error,omitempty"`
 	// NotBefore parks a folder that was not ready to read (its files changed
 	// since discovery, or a batch gave it back unfinished): PendingIDs skips it
 	// until then. Zero means ready. Before it existed, such a folder went back
@@ -259,7 +262,7 @@ func (p *PebbleStore) DeferScanPending(ctx context.Context, id string, notBefore
 		if len(files) == 0 {
 			return p.DeleteRaw(scanPendingPrefix + id)
 		}
-		row.Files = files
+		row.Files, row.Listing = files, ""
 		row.FileCount, row.TotalBytes = len(files), 0
 		for _, f := range files {
 			row.TotalBytes += f.Size

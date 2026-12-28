@@ -266,7 +266,7 @@ func libraryScanCore(ctx context.Context, p scanner.LibraryScanParams, env libra
 		}
 		env.Log(slog.LevelInfo, "library scan canceled", slog.String("source", source))
 	}
-	result := map[string]any{"total_on_disk": r.TotalOnDisk, "known_unchanged": r.KnownUnchanged, "new": r.New, "changed": r.Changed, "dirty": r.Dirty, "leftover": r.Leftover, "missing": r.Missing, "pending_folders": r.PendingFolders, "root_unreadable": r.RootUnreadable}
+	result := map[string]any{"total_on_disk": r.TotalOnDisk, "known_unchanged": r.KnownUnchanged, "new": r.New, "changed": r.Changed, "dirty": r.Dirty, "leftover": r.Leftover, "missing": r.Missing, "pending_folders": r.PendingFolders, "left_alone_folders": r.LeftAloneFolders, "left_alone_files": r.LeftAloneFiles, "root_unreadable": r.RootUnreadable}
 	if env.SetResult != nil {
 		err = errors.Join(err, env.SetResult(result))
 	}

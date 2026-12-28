@@ -24,16 +24,20 @@ import (
 )
 
 type FastScanResult struct {
-	TotalOnDisk    int      `json:"total_on_disk"`
-	KnownUnchanged int      `json:"known_unchanged"`
-	New            int      `json:"new"`
-	Changed        int      `json:"changed"`
-	Dirty          int      `json:"dirty"`
-	Leftover       int      `json:"leftover"`
-	Missing        int      `json:"missing"`
-	PendingFolders int      `json:"pending_folders"`
-	RootUnreadable []string `json:"root_unreadable,omitempty"`
-	IDs            []string `json:"-"`
+	TotalOnDisk    int `json:"total_on_disk"`
+	KnownUnchanged int `json:"known_unchanged"`
+	New            int `json:"new"`
+	Changed        int `json:"changed"`
+	Dirty          int `json:"dirty"`
+	Leftover       int `json:"leftover"`
+	Missing        int `json:"missing"`
+	PendingFolders int `json:"pending_folders"`
+	// LeftAloneFolders were not queued: an earlier scan left LeftAloneFiles of
+	// their files alone, and nothing it decided on has changed (left_alone.go).
+	LeftAloneFolders int      `json:"left_alone_folders"`
+	LeftAloneFiles   int      `json:"left_alone_files"`
+	RootUnreadable   []string `json:"root_unreadable,omitempty"`
+	IDs              []string `json:"-"`
 }
 
 func fastReason(cache map[string]database.ScanCacheEntry, path string, size, mtime int64, full bool) string {
@@ -160,6 +164,10 @@ func (ss *ScanService) PerformFastScan(ctx context.Context, req *ScanRequest, lo
 		defer deferrals.reportSummary(log)
 	}
 	deferrals.ensureFetched(ctx, log, func() []string { return unfinishedGuardRoots(log) })
+	var notes *leftAloneNotes
+	if !full && !origin.explicit {
+		notes = loadLeftAlone(ctx, ss.db, log)
+	}
 	roots = orderFoldersForResume(roots)
 	checkpoint := folderDoneCheckpointer(req.Checkpoint, roots)
 	// Collapse overlapping dirty and import roots to avoid duplicate work.
@@ -249,8 +257,31 @@ func (ss *ScanService) PerformFastScan(ctx context.Context, req *ScanRequest, lo
 		}
 		out.Missing += missing
 		out.TotalOnDisk += len(files)
-		groups := map[string][]database.ScanPendingFile{}
+		groups, whole := map[string][]database.ScanPendingFile{}, map[string][]database.ScanPendingFile{}
 		for _, file := range files {
+			folder := filepath.Dir(file.Path)
+			whole[folder] = append(whole[folder], file)
+			if file.Reason != "" {
+				groups[folder] = append(groups[folder], file)
+			}
+		}
+		listings := make(map[string]string, len(groups))
+		for folder := range groups {
+			if listings[folder], err = folderListing(whole[folder]); err != nil {
+				return out, err
+			}
+		}
+		settled := notes.settled(ctx, groups, listings)
+		if ctx.Err() != nil {
+			return out, ctx.Err()
+		}
+		out.LeftAloneFolders += len(settled)
+		notes.dropGone(ctx, ss.db, root, direct, whole, log)
+		for _, file := range files {
+			if file.Reason != "" && settled[filepath.Dir(file.Path)] {
+				out.LeftAloneFiles++
+				continue
+			}
 			switch file.Reason {
 			case "":
 				out.KnownUnchanged++
@@ -264,11 +295,12 @@ func (ss *ScanService) PerformFastScan(ctx context.Context, req *ScanRequest, lo
 				out.Dirty++
 			}
 			out.Leftover++
-			folder := filepath.Dir(file.Path)
-			groups[folder] = append(groups[folder], file)
 		}
 		for folder, group := range groups {
-			if err := queue.UpsertScanPending(ctx, database.ScanPending{FullSweep: full, Folder: folder, Root: root, Files: group}); err != nil {
+			if settled[folder] {
+				continue
+			}
+			if err := queue.UpsertScanPending(ctx, database.ScanPending{FullSweep: full, Folder: folder, Root: root, Files: group, Listing: listings[folder]}); err != nil {
 				if errors.Is(err, database.ErrScanPendingBusy) {
 					continue
 				}
@@ -285,6 +317,10 @@ func (ss *ScanService) PerformFastScan(ctx context.Context, req *ScanRequest, lo
 	}
 	slices.Sort(out.IDs)
 	out.PendingFolders = len(out.IDs)
-	log.UpdateProgress(out.TotalOnDisk, out.TotalOnDisk, fmt.Sprintf("Found %d new or changed files of %d; processing queued", out.Leftover, out.TotalOnDisk))
+	if out.LeftAloneFolders > 0 {
+		log.Info("scan walk summary: %d folder(s) not queued: an earlier scan left %d of their files alone on purpose, and neither they nor the books that decided it have changed",
+			out.LeftAloneFolders, out.LeftAloneFiles)
+	}
+	log.UpdateProgress(out.TotalOnDisk, out.TotalOnDisk, fmt.Sprintf("Found %d new or changed files of %d, left %d folders alone as before; processing queued", out.Leftover, out.TotalOnDisk, out.LeftAloneFolders))
 	return out, nil
 }

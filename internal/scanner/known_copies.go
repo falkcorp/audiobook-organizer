@@ -924,7 +924,7 @@ func holdCopiesOfOtherBooks(ctx context.Context, store scannerStore, ownerID str
 			continue
 		}
 		slices.Sort(others)
-		held = append(held, heldArrival{path: f, why: "the same content as a file of book " + others[0], unsure: true})
+		held = append(held, heldArrival{path: f, why: "the same content as a file of book " + others[0], unsure: true, owner: others[0]})
 	}
 	return keep, held, nil
 }

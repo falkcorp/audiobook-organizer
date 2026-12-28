@@ -385,6 +385,11 @@ func consolidateChapterGroupsMode(ctx context.Context, files []string, mode cons
 		rc := scanRunCountersFrom(ctx)
 		rc.oversizedGroups.Add(1)
 		rc.oversizedFiles.Add(int64(len(group)))
+		refused := make([]string, len(group))
+		for i, c := range group {
+			refused[i] = c.path
+		}
+		noteLeftAlone(ctx, refused, nil)
 		logger.WarnCtx(ctx, "scanner oversized directory: same-title group refused; no book created for these files",
 			"dir", filepath.Dir(group[0].path), "count", len(group), "key", key, "reason", why)
 	}
