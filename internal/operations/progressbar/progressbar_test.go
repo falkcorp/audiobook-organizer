@@ -46,13 +46,13 @@ func TestBar_ZeroItemsStillAdvances(t *testing.T) {
 	}
 }
 
-func TestBar_StepIncrements(t *testing.T) {
+func TestBar_CountsStartItemsFinalizeDone(t *testing.T) {
 	r := &fakeSink{}
 	p := New(r, 3)
 	p.Start("start")
-	p.Step("a")
-	p.Step("b")
-	p.Step("c")
+	p.StepN(1, "a")
+	p.StepN(2, "b")
+	p.StepN(3, "c")
 	p.Finalize("finalize")
 	p.Done("done")
 
@@ -107,7 +107,6 @@ func TestBar_NilSafe(t *testing.T) {
 	var p *Bar
 	// Should not panic on any method.
 	p.Start("x")
-	p.Step("x")
 	p.StepN(1, "x")
 	p.Finalize("x")
 	p.Done("x")
@@ -121,8 +120,8 @@ func TestBar_NilSafe(t *testing.T) {
 func TestBar_NegativeNClampedToZero(t *testing.T) {
 	r := &fakeSink{}
 	p := New(r, -10)
-	if p.Total() != 2 {
-		t.Errorf("negative n should clamp to 0 (total=2), got total=%d", p.Total())
+	if p.total != 2 {
+		t.Errorf("negative n should clamp to 0 (total=2), got total=%d", p.total)
 	}
 	p.Start("s")
 	p.Done("d")
