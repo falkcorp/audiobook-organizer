@@ -281,7 +281,66 @@ func FilterUnchangedTags(filePath string, tagMap map[string]any) map[string]any 
 		// Can't read current tags — write everything to be safe
 		return tagMap
 	}
-	return filterTagsAgainst(filePath, current, tagMap)
+	return withGuessedTags(filePath, tagMap, filterTagsAgainst(filePath, current, tagMap))
+}
+
+// guessableTags maps each tag map key whose value metadata.ExtractMetadata can
+// make up to the properties the writer sets for it. A file without the tag
+// still reads as having a value: the series and its number come from the album,
+// title or description, the title from the album or file name, the author from
+// the composer, the narrator from the artist.
+var guessableTags = map[string][]string{
+	"title":        {"TITLE"},
+	"artist":       {"ARTIST", "ALBUMARTIST"},
+	"narrator":     {"NARRATOR", "PERFORMER"},
+	"series":       {"SERIES"},
+	"series_index": {"SERIES_INDEX"},
+}
+
+// withGuessedTags puts back into filtered, what filterTagsAgainst left of
+// tagMap, the keys it dropped although the file holds none of their tags. Such
+// a value only matched a guess, and the same write can replace the tag it was
+// guessed from: a series read from the old album was left out of the file and
+// then gone with that album (3 of 10 books, 2026-12-27).
+func withGuessedTags(path string, tagMap, filtered map[string]any) map[string]any {
+	var dropped []string
+	for key := range guessableTags {
+		if v, wanted := tagMap[key]; !wanted || v == "" {
+			continue // the writer has no empty tag to write
+		}
+		if _, kept := filtered[key]; !kept {
+			dropped = append(dropped, key)
+		}
+	}
+	if len(dropped) == 0 {
+		return filtered
+	}
+	raw, err := metadata.ReadRawTags(path)
+	if err != nil {
+		// TagLib cannot open the file, so whether the tags are there stays
+		// unknown. Writing them anyway would do so again on every run.
+		writeBackLog.Warn("write-back: cannot check which tags %s really holds: %s",
+			logger.SanitizeLogValue(path), logger.SanitizeLogValue(err.Error()))
+		return filtered
+	}
+	for _, key := range dropped {
+		if !holdsAny(raw, guessableTags[key]) {
+			filtered[key] = tagMap[key]
+		}
+	}
+	return filtered
+}
+
+// holdsAny reports whether raw has a value for one of props.
+func holdsAny(raw map[string][]string, props []string) bool {
+	for _, prop := range props {
+		for _, v := range raw[prop] {
+			if strings.TrimSpace(v) != "" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // currentTagValueMap renders a file's current tags under the keys the tag
@@ -1112,7 +1171,7 @@ func (mfs *Service) writeBackForBookTallied(ctx context.Context, id string, segm
 				delete(tagMap, "title")
 			}
 			if curErr == nil {
-				tagMap = filterTagsAgainst(bf.FilePath, cur, tagMap)
+				tagMap = withGuessedTags(bf.FilePath, tagMap, filterTagsAgainst(bf.FilePath, cur, tagMap))
 			}
 			// curErr != nil keeps the historical safe fallback: write everything.
 			tagMap = withClearedTags(bf.FilePath, tagMap, cleared)
