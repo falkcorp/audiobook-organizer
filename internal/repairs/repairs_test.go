@@ -742,38 +742,6 @@ func TestPlanResult_PageApplicableInClass(t *testing.T) {
 	require.Nil(t, p.ApplicableInClass)
 }
 
-func TestLoadPlan_ChecksDefStatusAndFixer(t *testing.T) {
-	s := newMemStore()
-	seed(s)
-	res := planFor(t, s, &trimFixer{s: s})
-	require.NoError(t, SavePlan(s, "op-plan", res))
-	data, err := json.Marshal(res)
-	require.NoError(t, err)
-	str := string(data)
-	require.NotContains(t, str, `"rows"`, "the stored result is the summary: no rows inside it")
-	s.ops["op-plan"] = &database.OperationV2Row{ID: "op-plan", DefID: PlanOpID, Status: "completed", ResultData: &str}
-	s.ops["op-running"] = &database.OperationV2Row{ID: "op-running", DefID: PlanOpID, Status: "running"}
-	s.ops["op-other"] = &database.OperationV2Row{ID: "op-other", DefID: "library.scan", Status: "completed", ResultData: &str}
-
-	plan, err := LoadPlan(s, s, "op-plan", "trim-titles")
-	require.NoError(t, err)
-	require.Empty(t, plan.Rows, "LoadPlan reads the summary only; rows are read by Page and Select")
-	require.Equal(t, len(res.Rows), plan.Total)
-	sel, err := plan.Select([]string{res.Rows[0].RowID})
-	require.NoError(t, err)
-	require.Len(t, sel.Rows, 1)
-	require.Equal(t, res.Rows[0].Fingerprint, sel.Rows[0].Fingerprint)
-
-	_, err = LoadPlan(s, s, "op-plan", "other-fixer")
-	require.ErrorIs(t, err, ErrPlanOtherFixer)
-	_, err = LoadPlan(s, s, "op-running", "trim-titles")
-	require.ErrorIs(t, err, ErrPlanNotComplete)
-	_, err = LoadPlan(s, s, "op-other", "trim-titles")
-	require.ErrorIs(t, err, ErrNotAPlan)
-	_, err = LoadPlan(s, s, "op-missing", "trim-titles")
-	require.ErrorIs(t, err, ErrPlanNotFound)
-}
-
 // ---- apply ----
 
 // ---- writer ----

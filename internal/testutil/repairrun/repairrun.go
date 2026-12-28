@@ -27,6 +27,10 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 )
 
+// OutcomeOwnerRefused: an owner apply named a row the plan, or the fresh
+// re-plan, does not mark owner-applicable.
+const OutcomeOwnerRefused = "owner_apply_refused"
+
 // Deps is what a run needs besides the fixer.
 type Deps struct {
 	Guard  repairs.GuardReader
@@ -142,10 +146,7 @@ func Plan(ctx context.Context, f repairs.Fixer, params json.RawMessage, d Deps) 
 // approval never hands it to the run.
 func Apply(ctx context.Context, f repairs.Fixer, plan *repairs.PlanResult, planID string, ids []string, d Deps) (*repairs.ApplyResult, error) {
 	res := &repairs.ApplyResult{FixerID: f.ID(), PlanOpID: planID, Requested: len(ids), ByOutcome: map[string]int{}, Rows: []repairs.RowResult{}}
-	chosen, err := plan.Select(ids)
-	if err != nil {
-		return res, err
-	}
+	chosen := plan.Select(ids)
 	rows := &plannedRows{plan: planID, rows: map[string]tasks.Row{}}
 	var (
 		mu      sync.Mutex
@@ -355,10 +356,7 @@ func (writer) Do(ctx context.Context, _ tasks.Write, fn func(context.Context) ([
 // fixer's half of an owner apply, not a run.
 func ApplyAsOwner(ctx context.Context, f repairs.Fixer, plan *repairs.PlanResult, ids []string, d Deps) (*repairs.ApplyResult, error) {
 	res := &repairs.ApplyResult{FixerID: f.ID(), Requested: len(ids), ByOutcome: map[string]int{}, Rows: []repairs.RowResult{}}
-	chosen, err := plan.Select(ids)
-	if err != nil {
-		return res, err
-	}
+	chosen := plan.Select(ids)
 	for _, planned := range chosen.Rows {
 		out := repairs.RowResult{RowID: planned.RowID, OwnerUserID: d.ActorUserID}
 		rowCtx := repairs.WithOwnerApply(ctx, planned.RowID)
@@ -367,11 +365,11 @@ func ApplyAsOwner(ctx context.Context, f repairs.Fixer, plan *repairs.PlanResult
 		case err != nil:
 			out.Outcome, out.Error = outcomeOf(ctx, err), err.Error()
 		case !planned.OwnerApplicable:
-			out.Outcome, out.Skipped = repairs.OutcomeOwnerRefused, planned.Skipped
+			out.Outcome, out.Skipped = OutcomeOwnerRefused, planned.Skipped
 		case fresh.Fingerprint != planned.Fingerprint:
 			out.Outcome, out.Skipped, out.Error = repairs.OutcomeChangedSincePlan, fresh.Skipped, fresh.SkipReason
 		case fresh.Applicable(), !fresh.OwnerApplicable:
-			out.Outcome, out.Skipped = repairs.OutcomeOwnerRefused, fresh.Skipped
+			out.Outcome, out.Skipped = OutcomeOwnerRefused, fresh.Skipped
 		default:
 			out.Outcome = repairs.OutcomeApplied
 			if err := f.Apply(rowCtx, d.Writer, fresh); err != nil {

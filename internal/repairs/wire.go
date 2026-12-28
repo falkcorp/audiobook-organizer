@@ -16,20 +16,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 )
 
-// PlanParams are the params of repairs.plan.
-type PlanParams struct {
-	FixerID string          `json:"fixer_id"`
-	Params  json.RawMessage `json:"params,omitempty"`
-	// AfterApplyOpID names the repairs.apply run that started this plan to
-	// refresh the trial its writes made stale. It changes nothing about the
-	// plan; it makes the params unique to that apply so the registry's
-	// byte-identical dedupe cannot hand the apply a plan that began before its
-	// writes (and so still lists the rows it just applied).
-	AfterApplyOpID string `json:"after_apply_op_id,omitempty"`
-}
-
-// PlanResult is the result of repairs.plan: its summary is the stored op result
-// and every row (uncapped) is stored beside it.
+// PlanResult is a fixer's plan: its summary and every row (uncapped).
 type PlanResult struct {
 	FixerID    string          `json:"fixer_id"`
 	Params     json.RawMessage `json:"params,omitempty"`
@@ -47,21 +34,10 @@ type PlanResult struct {
 	// OwnerApplicable counts the skipped rows the owner may apply himself
 	// (Row.OwnerApplicable); the owner_applicable filter pages them.
 	OwnerApplicable int `json:"owner_applicable,omitempty"`
-	// RowStore names where the plan's rows are stored: PlanRowStoreV2 means
-	// beside the operation (SavePlan), one key per row under PlanRowPrefix. A
-	// stored plan without it is the older shape (every row inside the
-	// operation's result), and one marked "op_rows.v1" kept its rows without
-	// the prefix; both are refused with ErrPlanLegacyFormat: run the plan again.
-	RowStore string `json:"row_store,omitempty"`
-	// Rows are every row of the plan, in RowID order. They are NOT part of the
-	// stored result (json:"-"): a native plan holds them in memory, SavePlan writes
-	// them under the plan op's id, and a plan read back by LoadPlan carries
-	// none of them, reading a page (Page) or a selection (Select) from the
-	// store on demand.
+	// Rows are every row of the plan, in RowID order, built from the plan run's
+	// stored rows (PlanFromRows). They are not part of the summary (json:"-");
+	// Page returns a page of them.
 	Rows []Row `json:"-"`
-	// stored reads the rows of a plan loaded from the store; nil for a
-	// plan whose Rows are in memory.
-	stored *storedRows
 }
 
 // RowsPage is one page of a stored plan.
@@ -292,7 +268,7 @@ type RowHoldAction struct {
 	// OpID is the operation definition id to start.
 	OpID string `json:"op_id"`
 	// Params are the operation's parameters, as its params JSON object, sent
-	// to the op as is (the same shape as PlanParams.Params).
+	// to the op as is.
 	Params json.RawMessage `json:"params,omitempty"`
 	// Label is the button text.
 	Label string `json:"label"`

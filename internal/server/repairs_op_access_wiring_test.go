@@ -69,9 +69,9 @@ type repairsOpAccessFixture struct {
 	allRepairsOps              []string
 }
 
-func newRepairsOpAccessFixture(t *testing.T) *repairsOpAccessFixture {
+func newRepairsOpAccessFixture(t *testing.T, opts ...ServerOption) *repairsOpAccessFixture {
 	t.Helper()
-	srv, editor, admin := repairsPermServer(t, true, true)
+	srv, editor, admin := repairsPermServerWith(t, true, true, opts...)
 	store, ok := srv.storeForWiring().(*database.PebbleStore)
 	require.True(t, ok, "the test server runs on a PebbleStore")
 	vu, err := store.CreateUser("viewer", "viewer@x.test", "bcrypt", "hash", []string{auth.SeedRoleViewer}, "active")

@@ -25,7 +25,7 @@ func pageIDs(t *testing.T, p *PlanResult, filter, class string, sort RowSort, of
 // TestSortedPage_SortsTheWholeListNotThePage: page 1 of a sorted list holds the
 // first rows of the whole plan, and numbers in the text sort as numbers.
 func TestSortedPage_SortsTheWholeListNotThePage(t *testing.T) {
-	const n = 1200 // more than two read chunks
+	const n = 1200
 	rows := make([]Row, n)
 	for i := range rows {
 		rows[i] = Row{RowID: fmt.Sprintf("row-%04d", i), BookIDs: []string{"b"}, Title: fmt.Sprintf("Book %d", n-i),
@@ -33,26 +33,21 @@ func TestSortedPage_SortsTheWholeListNotThePage(t *testing.T) {
 	}
 	s := newMemStore()
 	res := planFor(t, s, &noBookIDsFixer{s: s, rows: rows})
-	stored := storeSummary(t, s, s, res, "op-plan")
-	for name, p := range map[string]*PlanResult{"in memory": res, "stored": stored} {
-		t.Run(name, func(t *testing.T) {
-			require.Equal(t, []string{"row-1199", "row-1198"}, pageIDs(t, p, FilterAll, "", RowSort{Key: SortTitle}, 0, 2))
-			require.Equal(t, []string{"row-0000", "row-0001"}, pageIDs(t, p, FilterAll, "", RowSort{Key: SortTitle, Desc: true}, 0, 2))
-			require.Equal(t, "row-0000", pageIDs(t, p, FilterAll, "", RowSort{Key: SortReason}, 0, 1)[0])
+	require.Equal(t, []string{"row-1199", "row-1198"}, pageIDs(t, res, FilterAll, "", RowSort{Key: SortTitle}, 0, 2))
+	require.Equal(t, []string{"row-0000", "row-0001"}, pageIDs(t, res, FilterAll, "", RowSort{Key: SortTitle, Desc: true}, 0, 2))
+	require.Equal(t, "row-0000", pageIDs(t, res, FilterAll, "", RowSort{Key: SortReason}, 0, 1)[0])
 
-			var all []string
-			for off := 0; off < n; off += 500 {
-				all = append(all, pageIDs(t, p, FilterAll, "", RowSort{Key: SortReason}, off, 500)...)
-			}
-			slices.Sort(all)
-			require.Len(t, slices.Compact(all), n, "the pages together list every row once")
-
-			// Every risk ties: RowID order either way.
-			require.Equal(t, []string{"row-0000", "row-0001"}, pageIDs(t, p, FilterAll, "", RowSort{Key: SortRisk, Desc: true}, 0, 2))
-			require.Empty(t, pageIDs(t, p, FilterAll, "", RowSort{Key: SortTitle}, n, 5))
-		})
+	var all []string
+	for off := 0; off < n; off += 500 {
+		all = append(all, pageIDs(t, res, FilterAll, "", RowSort{Key: SortReason}, off, 500)...)
 	}
-	_, err := stored.SortedPage("op-plan", FilterAll, "", RowSort{Key: "bogus"}, 0, 1)
+	slices.Sort(all)
+	require.Len(t, slices.Compact(all), n, "the pages together list every row once")
+
+	// Every risk ties: RowID order either way.
+	require.Equal(t, []string{"row-0000", "row-0001"}, pageIDs(t, res, FilterAll, "", RowSort{Key: SortRisk, Desc: true}, 0, 2))
+	require.Empty(t, pageIDs(t, res, FilterAll, "", RowSort{Key: SortTitle}, n, 5))
+	_, err := res.SortedPage("op-plan", FilterAll, "", RowSort{Key: "bogus"}, 0, 1)
 	require.ErrorIs(t, err, ErrUnknownSort)
 }
 

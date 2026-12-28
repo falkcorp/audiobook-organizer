@@ -4,15 +4,11 @@
 package repairs
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
-	"runtime"
 	"slices"
 	"strings"
-
-	"golang.org/x/sync/errgroup"
 
 	"github.com/falkcorp/audiobook-organizer/internal/util"
 )
@@ -118,52 +114,16 @@ func isSkippedFilter(filter string) bool {
 	return filter == FilterSkipped || filter == FilterOwnerApplicable || strings.HasPrefix(filter, FilterSkippedKindPrefix)
 }
 
-// sortReadChunk is how many stored rows one worker reads and decodes at a time.
-const sortReadChunk = 500
-
-// sortMatches reorders match (indexes into refs, in RowID order) by sort.
-func (p *PlanResult) sortMatches(refs []rowRef, match []int, sort RowSort, skippedView bool) error {
+// sortMatches reorders match (indexes into p.Rows, in RowID order) by sort.
+func (p *PlanResult) sortMatches(match []int, sort RowSort, skippedView bool) {
 	type keyed struct {
 		i    int
 		text string
 	}
 	rows := make([]keyed, len(match))
-	if p.stored == nil {
-		for k, i := range match {
-			f := sortFieldsOf(&p.Rows[i])
-			rows[k] = keyed{i, f.text(sort.Key, skippedView)}
-		}
-	} else {
-		var g errgroup.Group
-		g.SetLimit(runtime.NumCPU())
-		for start := 0; start < len(match); start += sortReadChunk {
-			// Each worker writes only its own range of rows.
-			g.Go(func() error {
-				chunk := match[start:min(start+sortReadChunk, len(match))]
-				ids := make([]string, len(chunk))
-				for k, i := range chunk {
-					ids[k] = PlanRowPrefix + refs[i].id
-				}
-				datas, err := p.stored.rs.GetOpRows(p.stored.opID, ids)
-				if err != nil {
-					return fmt.Errorf("repairs: read plan %s rows: %w", p.stored.opID, err)
-				}
-				for k, i := range chunk {
-					if datas[k] == nil {
-						return fmt.Errorf("%w: %s lacks row %q its index lists", ErrPlanRowsIncomplete, p.stored.opID, refs[i].id)
-					}
-					var f sortFields
-					if err := json.Unmarshal(datas[k], &f); err != nil {
-						return fmt.Errorf("%w: decode row %q: %w", ErrPlanRowsUnreadable, refs[i].id, err)
-					}
-					rows[start+k] = keyed{i, f.text(sort.Key, skippedView)}
-				}
-				return nil
-			})
-		}
-		if err := g.Wait(); err != nil {
-			return err
-		}
+	for k, i := range match {
+		f := sortFieldsOf(&p.Rows[i])
+		rows[k] = keyed{i, f.text(sort.Key, skippedView)}
 	}
 	slices.SortStableFunc(rows, func(a, b keyed) int {
 		c := util.CompareNatural(a.text, b.text)
@@ -175,5 +135,4 @@ func (p *PlanResult) sortMatches(refs []rowRef, match []int, sort RowSort, skipp
 	for k := range rows {
 		match[k] = rows[k].i
 	}
-	return nil
 }

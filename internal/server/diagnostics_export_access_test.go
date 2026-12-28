@@ -4,6 +4,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"testing"
@@ -16,7 +17,21 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/mediacore/tasks"
 )
+
+// failedRun is a task client that knows one run.
+type failedRun struct {
+	repairsPermClient
+	view tasks.RunView
+}
+
+func (c failedRun) Get(_ context.Context, id tasks.RunID) (tasks.RunView, error) {
+	if id != c.view.ID {
+		return tasks.RunView{}, tasks.ErrRunNotFound
+	}
+	return c.view, nil
+}
 
 // TestRepairsList_LastRunErrorIsReadThroughTheTextRule pins the Repairs
 // handler's WithOpAccess wiring: GET /repairs serves a fixer's last run with its
@@ -26,15 +41,12 @@ import (
 // admin too, which this test also catches.
 // Not parallel: it swaps the process-wide config.
 func TestRepairsList_LastRunErrorIsReadThroughTheTextRule(t *testing.T) {
-	f := newRepairsOpAccessFixture(t)
-	store, ok := f.srv.storeForWiring().(*database.PebbleStore)
-	require.True(t, ok)
-	now := time.Now().UTC()
-	msg := "merge failed: user_id=" + secondaryUserID + " could not be moved"
-	require.NoError(t, store.InsertOperationV2(database.OperationV2Row{
-		ID: "op-last-apply-hush", DefID: repairs.ApplyOpID, Plugin: "repairs", Status: "failed",
-		Params: `{"fixer_id":"` + f.defaultFixerID + `"}`, ErrorMessage: &msg, QueuedAt: now, CompletedAt: &now,
-	}))
+	restoreEnqueueHook(t) // a server on core wires the scanner's process global
+	var run failedRun
+	f := newRepairsOpAccessFixture(t, repairsLaneOptions(func() tasks.Client { return run })...)
+	run.view = tasks.RunView{ID: "op-last-apply-hush", Kind: tasks.Kind(repairs.KindPrefix + f.defaultFixerID), Mode: tasks.ModeLive,
+		State: tasks.StateFailed, Reason: "merge failed: user_id=" + secondaryUserID + " could not be moved"}
+	store := f.srv.storeForWiring()
 	// The key the lane records a fixer's newest apply under (lastApplyKey).
 	require.NoError(t, store.SetSetting("repairs_last_apply_op:"+f.defaultFixerID, "op-last-apply-hush", "string"))
 

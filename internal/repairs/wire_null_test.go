@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"testing"
 
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/stretchr/testify/require"
 )
 
@@ -67,33 +66,4 @@ func TestPlanResult_NormalizeCoversStoredNulls(t *testing.T) {
 	var rows []map[string]json.RawMessage
 	require.NoError(t, json.Unmarshal(m["rows"], &rows))
 	require.JSONEq(t, `[]`, string(rows[0]["book_ids"]))
-}
-
-// LoadPlan is the one place a stored plan re-enters the wire path, so a stored
-// null must come back as an empty collection: a summary written with null
-// collections, and a stored row written with a null book_ids.
-func TestLoadPlan_NormalizesStoredNulls(t *testing.T) {
-	s := newMemStore()
-	data := `{"fixer_id":"fx","row_store":"` + PlanRowStoreV2 + `","total":1,"skipped_by_kind":null}`
-	s.ops["plan-1"] = &database.OperationV2Row{ID: "plan-1", DefID: PlanOpID, Status: "completed", ResultData: &data}
-	require.NoError(t, s.ReplaceOpRowsPrefix("plan-1", PlanRowPrefix, 1, func(int) (database.OpRow, error) {
-		return database.OpRow{ID: PlanRowPrefix + "r", Index: []byte("\x00\x000\x00"), Data: []byte(`{"row_id":"r","book_ids":null}`)}, nil
-	}))
-	plan, err := LoadPlan(s, s, "plan-1", "fx")
-	require.NoError(t, err)
-	require.NotNil(t, plan.Rows)
-	require.NotNil(t, plan.SkippedByKind)
-	page, err := plan.Page("plan-1", FilterAll, "", 0, 10)
-	require.NoError(t, err)
-	require.Len(t, page.Rows, 1)
-	require.NotNil(t, page.Rows[0].BookIDs)
-	m := marshalMap(t, plan)
-	require.JSONEq(t, `{}`, string(m["skipped_by_kind"]))
-	require.NotContains(t, m, "rows", "a plan summary carries no rows")
-	pm := marshalMap(t, page)
-	require.JSONEq(t, `[]`, string(func() []byte {
-		var rows []map[string]json.RawMessage
-		require.NoError(t, json.Unmarshal(pm["rows"], &rows))
-		return rows[0]["book_ids"]
-	}()))
 }

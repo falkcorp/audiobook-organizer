@@ -31,12 +31,7 @@ import (
 // GET /repairs lists every fixer to a library.view caller but leaves the
 // last-run pointers off the ones the caller may not use.
 func (s *Server) wireRepairsRoutes(protected *gin.RouterGroup) {
-	var enq repairshandler.Enqueuer
-	if s.opRegistry != nil {
-		enq = s.opRegistry
-	}
-	h := repairshandler.New(s.repairFixers, enq, s.storeForWiring()).WithPermissionCheck(s.permHolds()).WithOpAccess(s.repairsOpAccess()).
-		WithCoreLane(s.repairsCoreLane())
+	h := repairshandler.New(s.repairFixers, s.repairsCoreLane(), s.storeForWiring()).WithPermissionCheck(s.permHolds()).WithOpAccess(s.repairsOpAccess())
 	s.repairsLaneH = h
 	protected.GET("/repairs", s.perm(auth.PermLibraryView), h.ListFixers)
 	protected.GET("/repairs/owner-status", s.perm(auth.PermLibraryView), h.GetOwnerStatus)

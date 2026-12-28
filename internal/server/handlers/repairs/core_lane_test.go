@@ -39,6 +39,9 @@ type fakeCore struct {
 	approved map[tasks.RunID][]string
 	starts   []tasks.StartRequest
 	rowsErr  error // what every row read fails with
+	// existing, when set, answers every start with that run, as core does for
+	// an identical request that is already queued or running.
+	existing tasks.RunID
 }
 
 func newFakeCore() *fakeCore {
@@ -56,10 +59,19 @@ func (f *fakeCore) newID() tasks.RunID {
 func (f *fakeCore) addPlan(t *testing.T, fixerID string, rows []repairs.Row) tasks.RunID {
 	t.Helper()
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	id := f.newID()
+	f.mu.Unlock()
+	f.addPlanAs(t, id, fixerID, time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC), rows)
+	return id
+}
+
+// addPlanAs is addPlan with the run's id and start time.
+func (f *fakeCore) addPlanAs(t *testing.T, id tasks.RunID, fixerID string, created time.Time, rows []repairs.Row) {
+	t.Helper()
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.runs[id] = tasks.RunView{ID: id, Kind: coreKind(fixerID), Mode: tasks.ModePreview, State: tasks.StateSucceeded,
-		Created: time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC), Finished: time.Date(2026, 12, 6, 10, 5, 0, 0, time.UTC)}
+		Created: created, Finished: created.Add(5 * time.Minute)}
 	f.params[id] = json.RawMessage(`{"limit":3}`)
 	for _, r := range rows {
 		tr, err := repairs.PlanRowOf(r)
@@ -67,13 +79,15 @@ func (f *fakeCore) addPlan(t *testing.T, fixerID string, rows []repairs.Row) tas
 		tr.ID = repairs.NativePlanRowPrefix + tr.ID
 		f.rows[id] = append(f.rows[id], tr)
 	}
-	return id
 }
 
 func (f *fakeCore) Start(_ context.Context, kind tasks.Kind, req tasks.StartRequest) (tasks.RunRef, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.starts = append(f.starts, req)
+	if f.existing != "" {
+		return tasks.RunRef{ID: f.existing, Existing: true}, nil
+	}
 	id := f.newID()
 	mode := tasks.ModeLive
 	if req.Mode == tasks.ModeRequestPreview {
@@ -169,15 +183,15 @@ func (f *fakeCore) finish(id tasks.RunID, st tasks.RunState, marks ...string) {
 	f.marks[id] = marks
 }
 
-func setupCore(t *testing.T) (*gin.Engine, *Handler, *fakeCore, *fakeOps, tasks.RunID) {
+func setupCore(t *testing.T) (*gin.Engine, *Handler, *fakeCore, *fakeSettings, tasks.RunID) {
 	t.Helper()
 	reg := repairs.NewRegistry()
 	require.NoError(t, reg.Register(stubFixer{id: coreFixer, group: repairs.GroupVersions, rank: 1}))
 	require.NoError(t, reg.Register(stubFixer{id: "other", group: repairs.GroupDuplicates, rank: 1}))
 	core := newFakeCore()
 	plan := core.addPlan(t, coreFixer, planRows(10))
-	ops := newFakeOps(map[string]string{repairs.LastPlanKey(coreFixer): string(plan)})
-	h := New(reg, nil, ops).WithCoreLane(core)
+	ops := newFakeSettings(map[string]string{repairs.LastPlanKey(coreFixer): string(plan)})
+	h := New(reg, core, ops)
 	r := gin.New()
 	r.Use(callerWith(&database.User{ID: "u-editor", Username: "editor"}, auth.PermLibraryEditMetadata))
 	g := r.Group("/api/v1")
@@ -300,36 +314,6 @@ func TestCoreLane_ApplyRefusals(t *testing.T) {
 	}
 }
 
-// Owner apply is not available on the native engine, but only the proven
-// owner learns that: every caller HEAD refused is refused as before.
-func TestCoreLane_OwnerApplyIsNotAvailable(t *testing.T) {
-	r, _, _, _, plan := setupCore(t)
-	w := do(r, http.MethodPost, "/api/v1/repairs/"+coreFixer+"/owner-apply", `{"plan_op_id":"`+string(plan)+`","row_id":"vg-003"}`)
-	require.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
-
-	enq := &fakeEnqueuer{}
-	ownerH := func() *gin.Engine {
-		reg := repairs.NewRegistry()
-		require.NoError(t, reg.Register(stubFixer{id: coreFixer}))
-		h := New(reg, enq, newFakeOps(map[string]string{})).WithCoreLane(newFakeCore())
-		h.ownerEmail = func() string { return testOwnerEmail }
-		e := gin.New()
-		e.Use(func(c *gin.Context) {
-			ctx := auth.WithUser(c.Request.Context(), ownerUser)
-			ctx = auth.WithMethod(ctx, auth.MethodCFAccess)
-			ctx = auth.WithPermissions(ctx, []auth.Permission{auth.PermLibraryEditMetadata})
-			ctx = auth.WithAccessEmail(ctx, testOwnerEmail)
-			c.Request = c.Request.WithContext(ctx)
-			c.Next()
-		})
-		e.POST("/api/v1/repairs/:fixer/owner-apply", h.OwnerApply)
-		return e
-	}()
-	w = ownerPost(ownerH, ownerPath, `{"plan_op_id":"run-1","row_id":"own"}`, browserHdrs)
-	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
-	require.Empty(t, enq.calls)
-}
-
 func TestCoreLane_LastCompletedPlanFollowsASucceededPlan(t *testing.T) {
 	r, _, _, ops, plan := setupCore(t)
 	w := do(r, http.MethodGet, "/api/v1/repairs", "")
@@ -358,9 +342,5 @@ func (h *Handler) CoreApplyResult(ctx context.Context, id string) (*repairs.Appl
 	if err != nil {
 		return nil, false
 	}
-	var settings SettingsReader
-	if h.ops != nil {
-		settings = h.ops
-	}
-	return CoreApplyResult(ctx, h.core, settings, v)
+	return CoreApplyResult(ctx, h.core, h.settings, v)
 }

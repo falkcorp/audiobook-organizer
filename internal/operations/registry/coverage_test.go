@@ -67,7 +67,7 @@ func TestEnqueueOptions_WithParentAndActor(t *testing.T) {
 	opID, err := r.EnqueueOp(context.Background(), "test.opts", nil,
 		registry.WithParent("parent-id"),
 		registry.WithActor("user-123"),
-		registry.WithActorAuthMethod("cf_access"),
+		func(o *registry.EnqueueOptions) { o.ActorAuthMethod = "cf_access" },
 	)
 	if err != nil {
 		t.Fatalf("EnqueueOp: %v", err)

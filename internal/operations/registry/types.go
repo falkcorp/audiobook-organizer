@@ -445,19 +445,16 @@ type EnqueueOption func(*EnqueueOptions)
 type EnqueueOptions struct {
 	ParentID    string
 	ActorUserID string
-	// ActorAuthMethod records how ActorUserID was authenticated
-	// (WithActorAuthMethod).
+	// ActorAuthMethod records how ActorUserID was authenticated (an auth.Method
+	// string), stored on the op row as ActorAuthMethod.
 	ActorAuthMethod string
 	// ActorPermissions is the permission set the request held, stored on the op
 	// row as ActorPermissions (WithActorPermissions).
 	ActorPermissions []string
-	// OwnerApply marks the run as enqueued by the Repairs owner-apply handler
-	// (WithOwnerApply).
-	OwnerApply   bool
-	TraceID      string
-	SpanID       string
-	ParentSpanID string
-	Priority     *Priority
+	TraceID          string
+	SpanID           string
+	ParentSpanID     string
+	Priority         *Priority
 }
 
 // WithParent sets the parent run ID for trigger lineage.
@@ -468,23 +465,6 @@ func WithParent(id string) EnqueueOption {
 // WithActor sets the user ID of the actor triggering the run.
 func WithActor(userID string) EnqueueOption {
 	return func(o *EnqueueOptions) { o.ActorUserID = userID }
-}
-
-// WithActorAuthMethod records how the actor triggering the run was
-// authenticated (an auth.Method string), stored on the op row as
-// ActorAuthMethod.
-func WithActorAuthMethod(method string) EnqueueOption {
-	return func(o *EnqueueOptions) { o.ActorAuthMethod = method }
-}
-
-// WithOwnerApply marks the run as the one the Repairs owner-apply handler
-// enqueued after the owner's own same-origin click through Cloudflare Access,
-// stored on the op row as OwnerApply. It is the only mark an owner grant is
-// honoured under (plugins/maintenance ownerRedeemer), and it is set by that one
-// handler in code: no route that takes params, and no retry, sets it, so a
-// generic start that carries an owner grant in its params cannot redeem it.
-func WithOwnerApply() EnqueueOption {
-	return func(o *EnqueueOptions) { o.OwnerApply = true }
 }
 
 // WithPriority overrides the OperationDef's DefaultPriority for this run.

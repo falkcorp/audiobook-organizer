@@ -15,9 +15,10 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/opaccess"
+	"github.com/falkcorp/mediacore/tasks"
 )
 
-// The last-run pointer GET /repairs serves carries the op's error text, which can
+// The last-run pointer GET /repairs serves carries the run's error text, which can
 // name a user ("merge failed: user_id=..."). It is served whole to a caller who
 // holds users.manage and replaced by the withheld notice for everyone else,
 // including a handler whose access check was never wired (it holds nothing).
@@ -41,13 +42,11 @@ func TestListFixers_LastRunErrorNamingAUserNeedsUsersManage(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			reg := repairs.NewRegistry()
 			require.NoError(t, reg.Register(stubFixer{id: "plain"}))
-			ops := newFakeOps(map[string]string{"repairs_last_apply_op:plain": "op-failed"})
-			msg := tc.errText
-			ops.rows["op-failed"] = &database.OperationV2Row{
-				ID: "op-failed", DefID: repairs.ApplyOpID, Status: "failed",
-				QueuedAt: time.Date(2026, 9, 27, 11, 0, 0, 0, time.UTC), ErrorMessage: &msg,
-			}
-			h := New(reg, &fakeEnqueuer{}, ops).WithOpAccess(tc.access(tc.manage))
+			settings := newFakeSettings(map[string]string{"repairs_last_apply_op:plain": "op-failed"})
+			core := newFakeCore()
+			core.runs["op-failed"] = tasks.RunView{ID: "op-failed", Kind: coreKind("plain"), Mode: tasks.ModeLive,
+				State: tasks.StateFailed, Created: time.Date(2026, 9, 27, 11, 0, 0, 0, time.UTC), Reason: tc.errText}
+			h := New(reg, core, settings).WithOpAccess(tc.access(tc.manage))
 			r := gin.New()
 			r.Use(callerWith(&database.User{ID: "u-editor", Username: "editor"}, auth.PermLibraryView, auth.PermLibraryEditMetadata))
 			r.GET("/repairs", h.ListFixers)

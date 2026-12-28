@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 	"unicode"
@@ -164,8 +163,7 @@ func normalizeFlags(flags []string) ([]string, error) {
 
 // normalize makes every always-present collection of the plan non-nil, so it
 // marshals as [] / {} rather than null (the generated TypeScript types them
-// non-null). A plan run calls it, and LoadPlan again for plans stored before it
-// existed.
+// non-null).
 func (p *PlanResult) normalize() {
 	if p.Rows == nil {
 		p.Rows = []Row{}
@@ -187,63 +185,12 @@ type OpReader interface {
 
 // Plan-loading errors, so the HTTP layer can map them to status codes.
 var (
-	ErrPlanNotFound    = errors.New("repairs: plan operation not found")
 	ErrNotAPlan        = errors.New("repairs: operation is not a repairs.plan run")
 	ErrPlanOtherFixer  = errors.New("repairs: plan belongs to another fixer")
 	ErrPlanNotComplete = errors.New("repairs: plan operation has not completed")
 	// ErrUnknownFilter: Page was asked for a filter it does not know.
 	ErrUnknownFilter = errors.New("repairs: unknown filter")
 )
-
-// LoadPlan reads a completed repairs.plan op's stored summary, checks that it
-// belongs to fixerID and was stored in the current format, and returns the plan
-// with its rows still in the store: Page reads a page of them, Select the rows
-// an apply names. It never decodes more than the summary. A plan stored the
-// old way (rows inside the op result) is ErrPlanLegacyFormat.
-func LoadPlan(r OpReader, rs database.OpRowStore, planOpID, fixerID string) (*PlanResult, error) {
-	row, err := r.GetOperationV2(planOpID)
-	if errors.Is(err, database.ErrOpRecordUndecodable) {
-		// The stored record itself is damaged (a torn write, a time that does
-		// not parse), so the plan cannot be read: run it again, as for a
-		// summary that does not decode. This answers the rerun 409 even when
-		// the record was another fixer's or not a plan at all: its type and
-		// fixer cannot be read from bytes that do not decode.
-		return nil, fmt.Errorf("%w: plan op %s: %w", ErrPlanSummaryUnreadable, planOpID, err)
-	}
-	if err != nil {
-		return nil, fmt.Errorf("repairs: read plan op %s: %w", planOpID, err)
-	}
-	if row == nil {
-		return nil, fmt.Errorf("%w: %s", ErrPlanNotFound, planOpID)
-	}
-	if row.DefID != PlanOpID {
-		return nil, fmt.Errorf("%w: %s is %s", ErrNotAPlan, planOpID, row.DefID)
-	}
-	if row.Status != "completed" || row.ResultData == nil {
-		return nil, fmt.Errorf("%w: %s is %s", ErrPlanNotComplete, planOpID, row.Status)
-	}
-	var plan PlanResult
-	if err := json.Unmarshal([]byte(*row.ResultData), &plan); err != nil {
-		return nil, fmt.Errorf("%w: plan op %s: %w", ErrPlanSummaryUnreadable, planOpID, err)
-	}
-	if plan.FixerID != fixerID {
-		return nil, fmt.Errorf("%w: %s was planned for %s", ErrPlanOtherFixer, planOpID, plan.FixerID)
-	}
-	if plan.RowStore != PlanRowStoreV2 {
-		return nil, fmt.Errorf("%w: %s", ErrPlanLegacyFormat, planOpID)
-	}
-	if rs == nil {
-		return nil, ErrNoPlanRowStore
-	}
-	if pruned, err := planPruned(rs, planOpID); err != nil {
-		return nil, err
-	} else if pruned {
-		return nil, fmt.Errorf("%w: %s", ErrPlanPruned, planOpID)
-	}
-	plan.stored = &storedRows{rs: rs, opID: planOpID}
-	plan.normalize()
-	return &plan, nil
-}
 
 // Page filters.
 const (
@@ -266,80 +213,71 @@ const (
 // filter (all, applicable, skipped, or "skipped:<kind>" for the skipped rows
 // of one kind) and, when class is not empty, of that Row.Class. An unknown
 // filter is an error. Rows is never nil.
-//
-// Filtering, counting and slicing run over the rows' index entries only
-// (refs); a stored plan then reads just the rows of the returned page.
 func (p *PlanResult) Page(planOpID, filter, class string, offset, limit int) (*RowsPage, error) {
 	return p.SortedPage(planOpID, filter, class, RowSort{}, offset, limit)
 }
 
 // SortedPage is Page with the matching rows in the order sort names, so a page
-// is a slice of the whole sorted list. A zero sort is RowID order. Sorting a
-// stored plan reads every matching row, not only the page's.
+// is a slice of the whole sorted list. A zero sort is RowID order.
 func (p *PlanResult) SortedPage(planOpID, filter, class string, sort RowSort, offset, limit int) (*RowsPage, error) {
 	if err := sort.validate(); err != nil {
 		return nil, err
 	}
-	inScope := func(r *rowRef) bool { return true }
+	inScope := func(r *Row) bool { return true }
 	switch filter {
 	case FilterAll:
 	case FilterApplicable:
-		inScope = func(r *rowRef) bool { return r.applicable() }
+		inScope = func(r *Row) bool { return r.Applicable() }
 	case FilterSkipped:
-		inScope = func(r *rowRef) bool { return !r.applicable() }
+		inScope = func(r *Row) bool { return !r.Applicable() }
 	case FilterOwnerApplicable:
-		inScope = func(r *rowRef) bool { return r.owner && !r.applicable() }
+		inScope = func(r *Row) bool { return r.OwnerApplicable && !r.Applicable() }
 	default:
 		if flag, ok := strings.CutPrefix(filter, FilterFlagPrefix); ok {
 			if flag == "" {
 				return nil, fmt.Errorf("%w %q (a flag filter names the flag)", ErrUnknownFilter, filter)
 			}
-			inScope = func(r *rowRef) bool { return r.hasFlag(flag) }
+			inScope = func(r *Row) bool { return slices.Contains(r.Flags, flag) }
 			break
 		}
 		kind, ok := strings.CutPrefix(filter, FilterSkippedKindPrefix)
 		if !ok || kind == "" {
 			return nil, fmt.Errorf("%w %q (want applicable, skipped, owner_applicable, skipped:<kind> or flag:<flag>)", ErrUnknownFilter, filter)
 		}
-		inScope = func(r *rowRef) bool { return r.skipped == kind }
+		inScope = func(r *Row) bool { return r.Skipped == kind }
 	}
-	refs, err := p.refs()
-	if err != nil {
-		return nil, err
-	}
-	var match []int // indexes into refs
+	var match []int // indexes into p.Rows
 	var inFilter, kindsInClass map[string]int
 	var applicableInClass *int
 	if class != "" {
 		kindsInClass = map[string]int{}
 		applicableInClass = new(int)
 	}
-	for i := range refs {
-		if class != "" && refs[i].class == class {
-			if refs[i].applicable() {
+	for i := range p.Rows {
+		r := &p.Rows[i]
+		if class != "" && r.Class == class {
+			if r.Applicable() {
 				*applicableInClass++
 			} else {
-				kindsInClass[refs[i].skipped]++
+				kindsInClass[r.Skipped]++
 			}
 		}
-		if !inScope(&refs[i]) {
+		if !inScope(r) {
 			continue
 		}
-		if c := refs[i].class; c != "" {
+		if c := r.Class; c != "" {
 			if inFilter == nil {
 				inFilter = map[string]int{}
 			}
 			inFilter[c]++
 		}
-		if class != "" && refs[i].class != class {
+		if class != "" && r.Class != class {
 			continue
 		}
 		match = append(match, i)
 	}
 	if sort.Key != "" && offset < len(match) {
-		if err := p.sortMatches(refs, match, sort, isSkippedFilter(filter)); err != nil {
-			return nil, err
-		}
+		p.sortMatches(match, sort, isSkippedFilter(filter))
 	}
 	if offset < 0 {
 		offset = 0
@@ -349,58 +287,19 @@ func (p *PlanResult) SortedPage(planOpID, filter, class string, sort RowSort, of
 		SkippedByKind: p.SkippedByKind, OwnerApplicable: p.OwnerApplicable, ByClass: p.ByClass, ByFlag: p.ByFlag, ByClassInFilter: inFilter,
 		SkippedByKindInClass: kindsInClass, ApplicableInClass: applicableInClass, Rows: []Row{}}
 	if offset < len(match) {
-		end := min(offset+limit, len(match))
-		page := match[offset:end]
-		if p.stored == nil {
-			for _, i := range page {
-				out.Rows = append(out.Rows, p.Rows[i])
-			}
-		} else {
-			ids := make([]string, len(page))
-			for k, i := range page {
-				ids[k] = refs[i].id
-			}
-			rows, err := p.stored.readRows(ids)
-			if err != nil {
-				return nil, err
-			}
-			if len(rows) != len(ids) {
-				return nil, fmt.Errorf("%w: %s lacks %d of the %d rows its index lists for this page",
-					ErrPlanRowsIncomplete, p.stored.opID, len(ids)-len(rows), len(ids))
-			}
-			out.Rows = rows
+		for _, i := range match[offset:min(offset+limit, len(match))] {
+			out.Rows = append(out.Rows, p.Rows[i])
 		}
 	}
 	return out, nil
 }
 
-// ApplyParams are the params of repairs.apply. Only an explicit
-// dry_run:false writes (owner rule 2026-09-25: an omitted mode is a preview).
+// ApplyParams are the stored params of a repairs.apply operation from before
+// applies were runs of the fixer's own kind. Fixers still read them to say
+// which plan and fixer an old write came from.
 type ApplyParams struct {
-	FixerID  string   `json:"fixer_id"`
-	PlanOpID string   `json:"plan_op_id"`
-	RowIDs   []string `json:"row_ids"`
-	DryRun   *bool    `json:"dry_run,omitempty"`
-	DryRunC  *bool    `json:"dryRun,omitempty"`
-	// Resume is the checkpoint of an interrupted run (set by the op through
-	// the registry's checkpoint merge, never by a caller): the rows it had
-	// already settled. A resumed run keeps those results and does not
-	// re-apply them.
-	Resume *ApplyCheckpoint `json:"resume,omitempty"`
-	// OwnerApplyRowIDs are owner rows (Row.OwnerApplicable) the owner chose
-	// to apply, and OwnerGrant the one-shot grant the Repairs handler minted
-	// for them (owner.go). Neither is trusted on its own: the op takes the
-	// grant from the process's grant store and refuses every owner row
-	// without one (ResolveOwnerApproval).
-	OwnerApplyRowIDs []string `json:"owner_apply_row_ids,omitempty"`
-	OwnerGrant       string   `json:"owner_grant,omitempty"`
-}
-
-// ApplyCheckpoint is what repairs.apply checkpoints while it runs: every row
-// settled so far, with its outcome. Merged back into the op's params as
-// "resume" when the server restarts mid-apply (ResumeRestart).
-type ApplyCheckpoint struct {
-	Settled []RowResult `json:"settled"`
+	FixerID  string `json:"fixer_id"`
+	PlanOpID string `json:"plan_op_id"`
 }
 
 // replanDeps is what lockedReplan needs besides the fixer and the row.
@@ -434,19 +333,6 @@ func changedWhy(r Row) string {
 		return r.Reason
 	}
 	return ""
-}
-
-func normalizeIDs(ids []string) []string {
-	seen := map[string]bool{}
-	var out []string
-	for _, id := range ids {
-		if id = strings.TrimSpace(id); id != "" && !seen[id] {
-			seen[id] = true
-			out = append(out, id)
-		}
-	}
-	sort.Strings(out)
-	return out
 }
 
 // sameIDSet reports whether a and b hold the same ids.

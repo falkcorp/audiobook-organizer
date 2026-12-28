@@ -3,5 +3,4 @@
 # Shrink-only: see internal/arch/head_jobs_ratchet_test.go.
 internal/plugins/maintenance/author_named_series_fixer.go 1
 internal/plugins/maintenance/scan_title_revert_fixer.go 1
-internal/server/handlers/repairs/handler.go 1
 internal/server/server_maintenance_deps.go 1

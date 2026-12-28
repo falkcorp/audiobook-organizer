@@ -41,7 +41,7 @@ type OperationV2Row struct {
 	ActorUserID *string
 	// ActorAuthMethod is how the actor was authenticated when the op was
 	// enqueued (auth.Method: "cf_access", "session", "api_key", ...), set by
-	// registry.WithActorAuthMethod; "" for ops enqueued without one and for
+	// EnqueueOptions.ActorAuthMethod; "" for ops enqueued without one and for
 	// every row written before 2026-10-07. Repairs owner grants are honoured
 	// only in an op enqueued by a verified Cloudflare Access request.
 	ActorAuthMethod string `json:",omitempty"`
@@ -55,11 +55,8 @@ type OperationV2Row struct {
 	// that held nothing, which caps the job at nothing, so the field is stored
 	// without omitempty and the two read back differently (null and []).
 	ActorPermissions []string
-	// OwnerApply is true only for the op the Repairs owner-apply handler
-	// enqueued (registry.WithOwnerApply), after the owner's own click through
-	// Cloudflare Access. A repairs.apply op's owner grant is redeemed only on a
-	// row that has it; an op enqueued by any other route, the generic start and
-	// retry routes included, never does, whatever its params or actor.
+	// OwnerApply is true only for an op the Repairs owner-apply handler enqueued
+	// before applies were runs of the fixer's own kind; nothing sets it now.
 	OwnerApply        bool `json:",omitempty"`
 	TraceID           string
 	SpanID            string
