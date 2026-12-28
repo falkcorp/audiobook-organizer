@@ -16,6 +16,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/diagnostics"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/corerun"
 	"github.com/falkcorp/mediacore/tasks"
@@ -83,7 +84,7 @@ func (s *Server) diagnosticsCoreRuns(everyRepairs, seesUsers bool) func() ([]dat
 	return func() ([]database.OperationV2Row, error) {
 		rows := s.taskRows()
 		if rows == nil {
-			return nil, errNoTaskClientForASIN
+			return nil, taskstart.ErrNoClient
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()

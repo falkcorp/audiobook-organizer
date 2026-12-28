@@ -15,6 +15,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	deduphandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
@@ -89,9 +90,9 @@ func (s *Server) dedupMergeJobStarter() deduphandler.MergeJobStarter {
 	if s.tasksOnCore == nil || s.taskClient == nil {
 		return nil
 	}
-	client := s.taskClient
+	start := taskstart.New(s.taskClient)
 	return func(ctx context.Context, params json.RawMessage) (string, error) {
-		return startLiveOnCore(ctx, client, dedupMergeJobKind, params)
+		return start.Start(ctx, taskstart.Request{Kind: dedupMergeJobKind, Params: params})
 	}
 }
 

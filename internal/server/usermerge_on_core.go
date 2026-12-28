@@ -9,6 +9,7 @@ import (
 
 	"github.com/falkcorp/mediacore/tasks"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/usermerge"
 )
 
@@ -33,7 +34,7 @@ func (s *Server) userMergeActiveRuns() func() ([]usermerge.ActiveRun, error) {
 	return func() ([]usermerge.ActiveRun, error) {
 		rows := s.taskRows()
 		if rows == nil {
-			return nil, errNoTaskClientForASIN
+			return nil, taskstart.ErrNoClient
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), userMergeRunsTimeout)
 		defer cancel()
