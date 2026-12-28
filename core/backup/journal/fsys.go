@@ -191,7 +191,8 @@ const (
 	LabelMoveCopy = "journal.move.copy"
 	// LabelMoveRename: the rename of the verified copy into place.
 	LabelMoveRename = "journal.move.rename"
-	// LabelMoveDirSync: the destination directory's fsync.
+	// LabelMoveDirSync: the destination directory's fsync, and the fsync of the
+	// parent of each directory the move created.
 	LabelMoveDirSync = "journal.move.dirsync"
 	// LabelMoveCleanup: the removal of a temporary copy that failed
 	// verification or the rename.

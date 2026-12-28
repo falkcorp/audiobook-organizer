@@ -76,7 +76,7 @@ func MoveFile(from, to string, keys Keys, opts ...FSOption) (err error) {
 	}
 
 	dir := filepath.Dir(to)
-	if err := mkdirLabelled(fsys, LabelMoveMkdir, dir, 0o700); err != nil {
+	if err := mkdirDurable(fsys, dir, 0o700); err != nil {
 		return fmt.Errorf("%w: %w", ErrMoveRefused, err)
 	}
 	tmp := to + ".moving"
@@ -102,6 +102,39 @@ func MoveFile(from, to string, keys Keys, opts ...FSOption) (err error) {
 	}
 	if err := syncDir(fsys, LabelMoveDirSync, dir); err != nil {
 		return fmt.Errorf("%w: %w", ErrMoveRefused, err)
+	}
+	return nil
+}
+
+// mkdirDurable creates dir and its missing ancestors, then fsyncs the parent of
+// each directory it created. The caller records the new path and removes the
+// source, so an ancestor whose name a crash could still lose would take the only
+// copy of the journal with it. It fsyncs before anything is copied: a boot that
+// dies later finds the directories made, and could not tell that they were not
+// yet durable.
+func mkdirDurable(fsys FS, dir string, perm os.FileMode) error {
+	var parents []string // of the directories that do not exist yet, leaf first
+	for d := dir; ; d = filepath.Dir(d) {
+		_, err := fsys.Lstat(d)
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("stat %s: %w", d, err)
+		}
+		up := filepath.Dir(d)
+		if up == d {
+			break
+		}
+		parents = append(parents, up)
+	}
+	if err := mkdirLabelled(fsys, LabelMoveMkdir, dir, perm); err != nil {
+		return err
+	}
+	for _, p := range parents {
+		if err := syncDir(fsys, LabelMoveDirSync, p); err != nil {
+			return err
+		}
 	}
 	return nil
 }
