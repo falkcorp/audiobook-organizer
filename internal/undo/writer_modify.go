@@ -13,8 +13,8 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 )
 
-// The two record-only change types the v3 ops.Writer
-// (internal/operations/opswriter) writes, and the compare-and-set checks the
+// The two change types of a book_file field edit and a credit-list edit
+// (books/store/book_writer_change_types.go), and the compare-and-set checks the
 // revert (audiobooks.RevertService) and the preflight share for them:
 //
 //   - database.ChangeTypeBookFileModify: one book_file field, FieldName

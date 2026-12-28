@@ -11,14 +11,12 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/opswriter"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // ChangeTypeApplyIncomplete matches metafetch.ChangeTypeApplyIncomplete:
 // UndoLastApply refuses a batch carrying it. Spelled out rather than imported
 // so the framework does not depend on the metafetch service.
-const ChangeTypeApplyIncomplete = opswriter.ChangeTypeApplyIncomplete
+const ChangeTypeApplyIncomplete = "apply_incomplete"
 
 // ChangeTypeApplyOpJournaled matches metafetch.ChangeTypeApplyOpJournaled: a
 // Writer wired to an op journal (WithJournal) writes it into the history
@@ -28,7 +26,7 @@ const ChangeTypeApplyIncomplete = opswriter.ChangeTypeApplyIncomplete
 // only the operation revert puts back. A book the apply only Modify'd, with
 // nothing journaled (the version-group-primary fixer's flag writes), gets no
 // marker: its batch is undone field by field, as before.
-const ChangeTypeApplyOpJournaled = opswriter.ChangeTypeApplyOpJournaled
+const ChangeTypeApplyOpJournaled = "apply_op_journaled"
 
 // BookModifier is the one book write primitive a fixer gets.
 type BookModifier interface {
@@ -54,12 +52,12 @@ type HistoryRecorder interface {
 // operation, never field by field. Safe for concurrent use.
 type Writer struct {
 	bookCheck atomic.Pointer[func(string) error]
-	// core is the fenced write path this Writer wraps
-	// (internal/operations/opswriter): the fence and stand-down gate every
-	// write passes, the book write that captures "previous" inside the
-	// store's critical section, and the metadata-history recording.
-	core  *opswriter.Writer
-	store BookModifier
+	// gate is the fence and stand-down check every write passes
+	// (writer_gate.go); history records Modify's metadata-history rows
+	// (writer_history.go).
+	gate    writeGate
+	history *bookHistory
+	store   BookModifier
 	// Source goes on every journal row.
 	source string
 	log    logger.LevelLogger
@@ -119,19 +117,9 @@ type Writer struct {
 // NewWriter builds a Writer. Its warnings go to the "repairs" subsystem
 // logger (printf-style, values sanitized).
 func NewWriter(store BookModifier, history HistoryRecorder, source, changeType, batchPrefix string) *Writer {
-	w := &Writer{store: store, source: source, log: logger.New("repairs")}
-	w.core = opswriter.New(opswriter.Config{
-		Mode:          ops.Live,
-		CheckBook:     w.checkBook,
-		Books:         store,
-		History:       opswriter.NewBookHistory(history, source, changeType, batchPrefix, w.log),
-		JournaledBook: w.journaledBook,
-		LeaseLostErr:  ErrStandDownLost,
-		// No intent store: every journaled step is written to the op
-		// journal BEFORE its write (writer_files.go, JOURNAL FIRST), which
-		// is what a resumed repairs.apply replays.
-	})
-	return w
+	log := logger.New("repairs")
+	return &Writer{store: store, source: source, log: log,
+		history: newBookHistory(history, source, changeType, batchPrefix, log)}
 }
 
 // Modify runs fn on the book row inside ModifyBook (so a check fn makes and
@@ -143,12 +131,12 @@ func (w *Writer) Modify(bookID string, fn func(*database.Book) error) ([]string,
 	if err := w.denyWrite("Modify"); err != nil {
 		return nil, err
 	}
-	changed, err := w.core.ModifyBook(context.Background(), bookID, fn)
+	changed, err := w.modifyBook(bookID, fn)
 	if err != nil {
 		return nil, err
 	}
 	w.writes.Add(1)
-	return changed.Fields, nil
+	return changed, nil
 }
 
 // setLease installs the scan stand-down renewal every write beats (nil
@@ -165,7 +153,10 @@ func (w *Writer) Modify(bookID string, fn func(*database.Book) error) ([]string,
 // is an in-memory map update (the registry throttles the marker it persists
 // to once a second), so it is not throttled here; a throttle would only
 // delay noticing a lost lease.
-func (w *Writer) setLease(renew func() bool) { w.core.SetLease(renew) }
+func (w *Writer) setLease(renew func() bool) {
+	setFunc(&w.gate.leaseRenew, renew)
+	w.gate.leaseLost.Store(false)
+}
 
 // setLeaseValid installs the non-renewing lease check beat uses on a fenced
 // write (nil removes it). RunApply installs it beside setLease.
@@ -174,15 +165,15 @@ func (w *Writer) setLease(renew func() bool) { w.core.SetLease(renew) }
 // run's progress heartbeat, and a canceled or abandoned run that keeps
 // calling the Writer would otherwise keep its stand-down lease alive -- and
 // the library scan parked -- for as long as it keeps trying.
-func (w *Writer) setLeaseValid(valid func() bool) { w.core.SetLeaseValid(valid) }
+func (w *Writer) setLeaseValid(valid func() bool) { setFunc(&w.gate.leaseValid, valid) }
 
 // setFence installs the run's write permit; nil clears it. beat checks it
 // before the lease, so a fenced Writer refuses every write.
-func (w *Writer) setFence(check func() error) { w.core.SetFence(check) }
+func (w *Writer) setFence(check func() error) { setFunc(&w.gate.fence, check) }
 
 // beat checks the run's fence, then renews the lease, before a write. A
 // revoked fence refuses with an error wrapping whatever the check returned
-// (opswriter.ErrFenced), and never renews the lease. Once a renewal fails the
+// (tasks.ErrFenced), and never renews the lease. Once a renewal fails the
 // lease is gone for good (the registry never resurrects a lapsed holder), so
 // every later write is refused without trying again; that error wraps
 // ErrStandDownLost. Either way the write it guards is not made.
@@ -192,7 +183,7 @@ func (w *Writer) setFence(check func() error) { w.core.SetFence(check) }
 // directly, and every journaled step (Journal, Step, JournalStep(s),
 // RepointBookFile, MoveBookFiles, SetTrackNumber, SetFileTitle, the iTunes-path clears,
 // LockFields) through journalRow.
-func (w *Writer) beat(what string) error { return w.core.Gate(what) }
+func (w *Writer) beat(what string) error { return w.gate.pass(what) }
 
 // Beat renews the scan stand-down lease, as every Writer write does, for a
 // write the Writer cannot route: a store helper that writes directly
@@ -265,10 +256,7 @@ func (w *Writer) LockWaiting(ctx context.Context, what string, lock, unlock func
 func (w *Writer) Writes() int { return int(w.writes.Load()) }
 
 // HistoryRows is how many history rows were recorded.
-func (w *Writer) HistoryRows() int { return w.core.History().Rows() }
+func (w *Writer) HistoryRows() int { return w.history.recorded() }
 
 // HistoryFailed is how many history rows could not be recorded.
-func (w *Writer) HistoryFailed() int { return w.core.History().Failed() }
-
-// jsonString encodes s as a JSON string, the shape every history value has.
-func jsonString(s string) string { return opswriter.JSONString(s) }
+func (w *Writer) HistoryFailed() int { return w.history.lost() }
