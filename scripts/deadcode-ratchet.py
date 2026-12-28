@@ -139,7 +139,6 @@ TEST_HELPER_DIRS = {
     "storetest",
     "vptest",
     "logtest",
-    "opstest",
     "mailtest",
     "durtest",
     "metricstest",

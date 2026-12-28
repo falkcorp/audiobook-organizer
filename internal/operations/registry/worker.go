@@ -768,7 +768,7 @@ func (r *Registry) executeRun(parentCtx context.Context, qr *queuedRun) (wasAban
 			r.mu.Unlock()
 			r.pingDispatch()
 			close(h.zombied)
-			r.runnerHooksFor(qr.opID).abandonedForTest() // pkg/ops/opstest only; nil in production
+			r.runnerHooksFor(qr.opID).abandonedForTest() // a test harness only; nil in production
 			// R-3: the runaway goroutine keeps calling reporter.Log even though
 			// its flushLoop has exited (runCtx canceled) — the buffered lines are
 			// unrecoverable by design, so flip the reporter's terminal flag to make

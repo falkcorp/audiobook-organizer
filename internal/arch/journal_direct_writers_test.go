@@ -45,7 +45,6 @@ var journalDirectAllowed = map[string]string{
 	"internal/operations/opswriter/writer.go": "records the op-history rows AFTER the write committed, so an " +
 		"unclassified type must be logged and counted (History.failed), not refused; its types are the opswriter's " +
 		"own (book_file_modify, book_authors_modify, effect:<name>)",
-	"pkg/ops/opstest/world.go": "the in-memory test world forwards the store method it implements; it creates no row of its own",
 	"internal/books/writer/metafetchgate/store.go": "the gated metafetch store decorator forwards the one store method it gates " +
 		"(CreateOperationChange) inside a tasks.Writer.Do; the row was already built, and classified, by the caller's " +
 		"database.RecordOperationChange, so it creates no row of its own",

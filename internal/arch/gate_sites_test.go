@@ -388,7 +388,6 @@ var gateOwners = []string{
 	"internal/books/flipshape/",
 	"internal/operations/registry/",
 	"internal/books/store/",
-	"pkg/ops/opstest/",
 	"scripts/r2corpus/overlay/",
 }
 
