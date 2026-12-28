@@ -13,6 +13,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 
@@ -24,6 +25,7 @@ import (
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 // maintenanceJobOpParams is what a maintenance run carries in its v2 row.
@@ -147,17 +149,17 @@ func (s *Server) registerMaintenanceJobOp(reg *opsregistry.Registry, job mainten
 	return reg.RegisterOp(opsregistry.OperationDef{
 		ID:              maintenanceOpID(jobID),
 		Preview:         maintenanceJobPreview(job, policy),
-		Liveness:        policy.Liveness,
+		Liveness:        opsregistry.LivenessManual,
 		Plugin:          "maintenance",
 		DisplayName:     job.Name(),
 		Description:     job.Description(),
 		DefaultPriority: opsregistry.PriorityNormal,
 		Cancellable:     true,
 		Timeout:         policy.Timeout,
-		ResumePolicy:    policy.ResumePolicy,
+		ResumePolicy:    headMaintenanceResume(policy.ResumePolicy),
 		ConcurrencyKey:  concurrencyKey,
 		Permissions:     []auth.Permission{required},
-		Capabilities:    policy.Capabilities,
+		Capabilities:    []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite},
 		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
 			// Params may legitimately be empty (a requeue re-enqueues with nil)
 			// or lack dry_run. Either way the run takes the dry_run the job
@@ -249,6 +251,9 @@ func (s *Server) registerMaintenanceJobOp(reg *opsregistry.Registry, job mainten
 
 			// Execute the job synchronously in this Run closure.
 			runErr := job.Run(ctx, store, adapter, p.DryRun)
+			if errors.Is(runErr, maintenance.ErrContinueInPlace) {
+				runErr = fmt.Errorf("%w: %w", opsregistry.ErrContinueInPlace, runErr)
+			}
 
 			// Emit an activity summary using the job name.
 			//
@@ -280,6 +285,22 @@ func (s *Server) registerMaintenanceJobOp(reg *opsregistry.Registry, job mainten
 			return runErr
 		},
 	})
+}
+
+// headMaintenanceResume is the HEAD resume policy of a job's native one. The zero
+// value stays unspecified, which RegisterOp refuses.
+func headMaintenanceResume(p tasks.ResumePolicy) opsregistry.ResumePolicy {
+	switch p {
+	case tasks.ResumeContinue:
+		return opsregistry.ResumeRestart
+	case tasks.ResumeFromZero:
+		return opsregistry.ResumeRequeue
+	case tasks.ResumeDrop:
+		return opsregistry.ResumeDrop
+	case tasks.ResumeAsk:
+		return opsregistry.ResumeAsk
+	}
+	return opsregistry.ResumeUnspecified
 }
 
 // maintenanceJobPreview is how a job's op previews. A job that advertises

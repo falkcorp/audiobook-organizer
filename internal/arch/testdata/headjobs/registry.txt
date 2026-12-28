@@ -9,15 +9,9 @@ internal/catalog/harvest_test.go
 internal/dedup/engine.go
 internal/dedup/enqueue.go
 internal/dedup/enqueue_test.go
-internal/maintenance/job.go
-internal/maintenance/jobs/backfill_file_hashes_yield_test.go
-internal/maintenance/jobs/kinds.go
 internal/maintenance/jobs/kinds_native_test.go
-internal/maintenance/jobs/kinds_test.go
 internal/maintenance/jobs/op_writes_test.go
-internal/maintenance/jobs/policy_declaration_test.go
 internal/maintenance/jobs/preview_behaviour_test.go
-internal/maintenance/jobs/prune_book_snapshots_test.go
 internal/metabatch/upgrade.go
 internal/metadata/enhanced.go
 internal/metafetch/dedup_after_apply_test.go

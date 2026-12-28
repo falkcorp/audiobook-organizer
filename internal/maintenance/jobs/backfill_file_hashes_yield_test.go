@@ -20,7 +20,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance/jobs"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 // hbNormalized is a report with the library root replaced, so two runs over two
@@ -157,7 +157,7 @@ func TestBackfillFileHashes_YieldsBeforeTheDeadlineAndResumesExactly(t *testing.
 					break
 				}
 				require.ErrorIs(t, err, maintenance.ErrContinueInPlace)
-				require.ErrorIs(t, err, opsregistry.ErrContinueInPlace, "the job's sentinel IS the registry's")
+				require.ErrorIs(t, err, tasks.ErrContinueInPlace, "the job's sentinel IS core's")
 				rows := hbReadReport(t, reportFile)
 				onDisk = append(onDisk, len(rows))
 				assert.Zero(t, len(rows)%jobs.HashBackfillChunkSize, "a pause leaves whole chunks on disk")
@@ -312,8 +312,7 @@ func TestBackfillFileHashes_YieldMarginScalesWithTheSlowestChunk(t *testing.T) {
 func TestBackfillFileHashes_PolicyResumesInPlace(t *testing.T) {
 	j, err := maintenance.Get("backfill-file-hashes")
 	require.NoError(t, err)
-	assert.Equal(t, opsregistry.ResumeRestart, j.Policy().ResumePolicy)
-	assert.Equal(t, opsregistry.LivenessManual, j.Policy().Liveness, "the watchdog still kills a run that stops reporting")
+	assert.Equal(t, tasks.ResumeContinue, j.Policy().ResumePolicy)
 	assert.Equal(t, 4*time.Hour, j.Policy().Timeout, "the per-attempt cap that kills a stuck run is unchanged")
 }
 

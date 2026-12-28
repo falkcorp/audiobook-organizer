@@ -267,7 +267,7 @@ var layerOf = map[string]int{
 	"internal/authority/authoritybuild":        4, // computed: max of imports=4, floored at 3
 	"internal/catalog":                         4, // computed: max of imports=4, floored at 3
 	"internal/importer":                        4, // computed: max of imports=4, floored at 3
-	"internal/maintenance":                     4, // computed: max of imports=4, floored at 3
+	"internal/maintenance":                     3, // computed: max of imports=3, floored at 3
 	"internal/maintenance/jobs":                4, // family: jobs
 	"internal/maintenance/resources":           3, // computed: max of imports=3 (pkg/ops), floored at 3; the method-to-resource table both native-kind families read
 	"internal/books/runrecords":                3, // per-run results over the books store

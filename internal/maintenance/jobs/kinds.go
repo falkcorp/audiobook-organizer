@@ -23,7 +23,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/tasks"
@@ -278,7 +277,7 @@ func kindFor(job maintenance.MaintenanceJob, deps KindDeps, sched func(tasks.Kin
 		Help:     job.Description(),
 		Effects:  fx,
 		Perms:    tasks.Permissions{Start: startRequirement(job), Manage: taskmanage.Requirement()},
-		Resume:   resumeForJob(id, pol.ResumePolicy),
+		Resume:   pol.ResumePolicy,
 		Priority: tasks.PriorityNormal,
 		Timeout:  pol.Timeout,
 		Ready:    []tasks.ReadySignal{signalMemDB},
@@ -289,46 +288,6 @@ func kindFor(job maintenance.MaintenanceJob, deps KindDeps, sched func(tasks.Kin
 	taskkit.SetSchedule(&c, kind, sched)
 	shell := kindShell{kind: kind, job: job, deps: deps, liveOnly: !AdvertisedDryRunDefault(job), derivesApply: declaresApplyKey(job)}
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, json.RawMessage]{Common: c, Run: shell.run}), nil
-}
-
-// resumeFor is rule R5's resume column. An unspecified policy stays zero, which
-// registration refuses.
-func resumeFor(p opsregistry.ResumePolicy) tasks.ResumePolicy {
-	switch p {
-	case opsregistry.ResumeRestart:
-		return tasks.ResumeContinue
-	case opsregistry.ResumeRequeue:
-		return tasks.ResumeFromZero
-	case opsregistry.ResumeDrop:
-		return tasks.ResumeDrop
-	case opsregistry.ResumeAsk:
-		return tasks.ResumeAsk
-	}
-	return 0
-}
-
-// checkpointingJobs are the jobs whose Run restores a checkpoint through
-// operations.LoadCheckpoint (backfill-file-hashes and recompute-book-aggregates).
-// TestJobKinds_ResumeContinueMeansCheckpoint derives the set from the code and
-// fails when this one drifts.
-var checkpointingJobs = map[string]bool{
-	"backfill-file-hashes":      true,
-	"recompute-book-aggregates": true,
-}
-
-// resumeForJob is resumeFor, except that HEAD's ResumeRestart on a job that
-// never checkpoints becomes ResumeFromZero. At HEAD such a run is re-entered
-// from the top with nothing to restore (the watchdog even strikes it as
-// "uncheckpointed"); ResumeContinue says "restore a checkpoint", which these
-// five (bulk-deluge-import, cleanup-empty-folders, refetch-missing-authors,
-// retention-and-hygiene, scan-composer-tags) never write, so the kind says what
-// the run does: the same RunID, from zero. 05-tasks 5T.3.6.
-func resumeForJob(id string, p opsregistry.ResumePolicy) tasks.ResumePolicy {
-	r := resumeFor(p)
-	if r == tasks.ResumeContinue && !checkpointingJobs[id] {
-		return tasks.ResumeFromZero
-	}
-	return r
 }
 
 // settingsManageScopes is the route requirement of HEAD's settings.manage atom
@@ -544,10 +503,6 @@ func (k kindShell) run(rc *tasks.RC, raw json.RawMessage) (json.RawMessage, erro
 		// (paths, titles, counts) and can be megabytes, so it is neither copied
 		// into the log nor truncated into it.
 		rc.Log().Warn("run failed; its partial result is kept on the failed record", "kind", string(k.kind), "result_bytes", len(out))
-	}
-	if errors.Is(runErr, maintenance.ErrContinueInPlace) {
-		// The job's "restart this same run" is core's ErrContinueInPlace.
-		runErr = fmt.Errorf("%w: %w", tasks.ErrContinueInPlace, runErr)
 	}
 	return out, runErr
 }

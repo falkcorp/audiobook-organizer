@@ -16,7 +16,6 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/tasks/taskstest"
 )
@@ -550,29 +549,19 @@ func TestKindShell_EffectsTable(t *testing.T) {
 
 func TestKindShell_ResumeMapping(t *testing.T) {
 	for id, want := range map[string]tasks.ResumePolicy{
-		"backfill-file-hashes":      tasks.ResumeContinue, // HEAD ResumeRestart, and it checkpoints
-		"recompute-book-aggregates": tasks.ResumeContinue, // HEAD ResumeRestart, and it checkpoints
-		// HEAD ResumeRestart, no checkpoint: re-entered from the top, i.e. from zero.
+		"backfill-file-hashes":      tasks.ResumeContinue, // it checkpoints
+		"recompute-book-aggregates": tasks.ResumeContinue, // it checkpoints
+		// No checkpoint to restore: a restarted run starts from the top.
 		"bulk-deluge-import":      tasks.ResumeFromZero,
 		"cleanup-empty-folders":   tasks.ResumeFromZero,
 		"refetch-missing-authors": tasks.ResumeFromZero,
 		"retention-and-hygiene":   tasks.ResumeFromZero,
 		"scan-composer-tags":      tasks.ResumeFromZero,
-		"dedup-books":             tasks.ResumeFromZero, // HEAD ResumeRequeue (DefaultPolicy; ResumeDrop until 2026-12-07)
+		"dedup-books":             tasks.ResumeFromZero,
 	} {
 		if got := tasks.CommonOf(mustKindFor(t, realJob(t, id), KindDeps{}, nil)).Resume; got != want {
 			t.Errorf("%s resume = %v, want %v", id, got, want)
 		}
-	}
-	if got := resumeFor(0); got != 0 {
-		t.Errorf("an unspecified policy mapped to %v, want it left zero for registration to refuse", got)
-	}
-	// An explicit requeue and ask keep their own meaning, checkpoint or not.
-	if got := resumeForJob("dedup-books", opsregistry.ResumeRequeue); got != tasks.ResumeFromZero {
-		t.Errorf("requeue = %v, want from zero", got)
-	}
-	if got := resumeForJob("dedup-books", opsregistry.ResumeAsk); got != tasks.ResumeAsk {
-		t.Errorf("ask = %v, want ask", got)
 	}
 }
 

@@ -59,17 +59,15 @@ func (j *pruneBookSnapshotsJob) Description() string {
 // Policy is DefaultPolicy. Two earlier justifications for deviating from it did
 // not survive checking:
 //
-//   - ResumeRestart "so keep_count survives a restart" — the default policy
-//     (ResumeRequeue since 2026-12-07) already keeps it: a requeue copies the
-//     stored params, keep_count included, into the replacement row, and the
-//     native kind's ResumeFromZero keeps the run's params too. A re-run from
+//   - RestartPolicy "so keep_count survives a restart" — the default policy
+//     (tasks.ResumeFromZero) keeps the run's params too. A re-run from
 //     the start is right here: the job is idempotent (a book already at
 //     keep_count prunes zero), and CanResume() is false because it genuinely
 //     does not checkpoint.
 //   - A ConcurrencyKey "because concurrent runs issue overlapping deletes" — they
 //     do, but a Pebble delete of an already-deleted key is a no-op, so two
 //     simultaneous runs waste work without corrupting anything. Wasteful is not
-//     the bar the bridge's empty key is measured against.
+//     the bar the default key is measured against.
 func (j *pruneBookSnapshotsJob) Policy() maintenance.ExecutionPolicy {
 	return maintenance.DefaultPolicy()
 }

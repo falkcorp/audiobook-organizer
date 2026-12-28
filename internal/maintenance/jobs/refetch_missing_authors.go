@@ -352,35 +352,9 @@ func fileExt(path string) string {
 	return ""
 }
 
-// Policy: ResumeRestart. CanResume() is true and this job checkpoints nothing,
-// so a resume re-runs it; ResumeRestart is what allows that to happen at all.
-//
-// SCOPE: this makes the declaration correct, and correct is only consulted on
-// one path. resumeAfterStartup takes its candidates from ListActiveOperationsV2
-// (the opv2:act: index = queued|running), and every clean shutdown writes a
-// status that deletes that key -- so a job stopped by a deploy is invisible to
-// the sweep whatever its policy says, and only a hard kill leaves a row it can
-// act on. That gap is pre-existing, affects every v2 op, and is tracked in
-// todo.d/20260823-v2-resume-sweep-is-blind-to-interrupted-rows.md. Declaring
-// ResumeDrop here would additionally throw the run away on the one path that
-// does work.
-//
-// This was ResumeDrop until 2026-08-23, on the reasoning that a dry_run:true job
-// could not take ResumeRequeue because server.resumeV2Op re-enqueues with nil
-// params, under which DryRun resolves to false and a preview runs for real. That
-// reasoning no longer applies, on two independent grounds. First, resumeV2Op is
-// unreachable for maintenance: its one caller is fed from GetInterruptedOperations
-// (v1 rows) and dispatches only when opRegistry.Def(op.Type) resolves, but v1
-// maintenance rows are typed "maintenance:<job>" while v2 defs are
-// "maintenance.<job>", and RegisterOp rejects ids containing ":". Second, and
-// decisively, ResumeRestart never requeues at all — it updates the existing row
-// in place, so Params (dry_run included) is preserved by construction rather than
-// reconstructed. TestResume_PreservesParamsAcrossRestartAndRequeue pins that.
-//
-// ResumeDrop was not a no-op choice: until the v1 op minter was retired, these
-// jobs were resumed by server.resumeLegacyOp's default branch off the v1 row, so
-// the declared policy never had to be correct. That branch is gone, and without
-// this a job advertising CanResume() would silently never resume.
+// Policy: the default (tasks.ResumeFromZero). The job restores no checkpoint, so
+// a run cut off by a restart starts again from the top, under the same run id and
+// params (its mode included).
 func (j *refetchMissingAuthorsJob) Policy() maintenance.ExecutionPolicy {
-	return maintenance.RestartPolicy()
+	return maintenance.DefaultPolicy()
 }

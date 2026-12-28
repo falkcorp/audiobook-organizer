@@ -9,7 +9,7 @@ import (
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 type contextKey string
@@ -63,17 +63,16 @@ func RawParamsFromCtx(ctx context.Context) json.RawMessage {
 
 // ErrContinueInPlace is what a job's Run returns (wrapped is fine) to say: "I
 // made durable progress and am close to my Policy().Timeout; restart this SAME
-// operation and I will continue". It is registry.ErrContinueInPlace, honoured only
-// for a job whose Policy().ResumePolicy is ResumeRestart, and only while the run's
-// context is still live; see there for what the registry does with it and what it
-// leaves unchanged (a deadline that fires is still timed_out, a watchdog kill still
-// canceled).
+// run and I will continue". It is tasks.ErrContinueInPlace, which core honours
+// only for a kind that resumes with tasks.ResumeContinue (RestartPolicy) and only
+// while the run's context is still live (a deadline that fires is still a timeout,
+// a cancel is still a cancel).
 //
 // A job may return it only when (a) its progress record survives the restart under
-// the same operation id (the registry re-runs the same row, so the id, the params
-// and the saved state all carry over), and (b) the attempt made progress, because a
-// run that yields without progress is restarted forever.
-var ErrContinueInPlace = opsregistry.ErrContinueInPlace
+// the same operation id (the same run is re-queued, so the id, the params and the
+// saved state all carry over), and (b) the attempt made progress, because a run
+// that yields without progress would be restarted forever.
+var ErrContinueInPlace = tasks.ErrContinueInPlace
 
 // ProgressReporter is the minimal interface jobs use to report progress.
 type ProgressReporter interface {
@@ -98,131 +97,55 @@ type PermissionAware interface {
 	Permission() string
 }
 
-// ExecutionPolicy declares how the operations registry should schedule, time out,
-// and resume a job. It is the set of knobs an OperationDef needs that CanResume()
-// cannot express.
+// ExecutionPolicy declares how a job's native kind (jobs.Kinds) resumes, times
+// out and serializes. It is the set of knobs CanResume() cannot express.
 //
-// It exists because the maintenance.job bridge (internal/server/maintenance_job_op.go)
-// registers ONE OperationDef for all 37 jobs and therefore hardcodes a single policy
-// for every one of them — per-job variation is structurally impossible while the
-// bridge stands. Declaring the policy on the job is the step that makes the 37
-// separate OperationDefs of PR-2 a wiring change rather than a design change.
-//
-// As of PR-2 the bridge is gone and RegisterMaintenanceJobOps reads this per job,
-// so a value here is now load-bearing rather than declarative. Three jobs
-// (backfill-file-hashes, recompute-book-aggregates, retention-and-hygiene)
-// declare something other than DefaultPolicy(); the other
-// 30 assert the bridge's old behaviour was correct for them.
-//
-// ⚠️ The zero value is INVALID and deliberately so: ResumeUnspecified and
-// LivenessUnspecified are both `= iota` = 0, and RegisterOp rejects each
-// (registry.go:433). A job returning ExecutionPolicy{} therefore compiles but would
-// fail at server startup in PR-2. TestEveryJobDeclaresAUsablePolicy pulls that
-// failure back to `go test`, where it belongs — do not delete it.
+// The zero value is INVALID and deliberately so: registration refuses a kind with
+// no resume policy. TestEveryJobDeclaresAUsablePolicy pulls that failure back to
+// `go test`.
 type ExecutionPolicy struct {
-	// ResumePolicy says what happens to an in-flight run when the server restarts.
-	//
-	// Choosing between the two non-drop values is not a naming preference:
-	//   - ResumeRestart means "reload last checkpoint, call Run again". The watchdog
-	//     writes an `uncheckpointed` strike for EVERY ResumeRestart op that goes
-	//     quiet (watchdog.go:156, which substitutes a default interval at :159-162 —
-	//     the comment at :154 claiming it only applies to ops that set
-	//     MinCheckpointInterval is stale against its own code). checkInfiniteRestart
-	//     additionally force-drops one at ResumeCount>=3 with HighWaterProgress==0,
-	//     the permanent state of a job that never checkpoints. So this value is only
-	//     correct for a job that actually checkpoints.
-	//   - ResumeRequeue means "re-run from zero", and its doc restricts it to
-	//     idempotent ops.
-	ResumePolicy opsregistry.ResumePolicy
+	// ResumePolicy says what happens to an in-flight run when the server restarts:
+	//   - tasks.ResumeContinue: the same run is re-entered and restores its
+	//     checkpoint. Only for a job whose Run loads one
+	//     (operations.LoadCheckpoint); TestKindShell_ResumeContinueMeansCheckpoint
+	//     holds every job to that.
+	//   - tasks.ResumeFromZero: the same run is re-entered from the top, so the
+	//     job must be idempotent.
+	ResumePolicy tasks.ResumePolicy
 
-	// Timeout caps a single run. Zero would mean "registry default" (120m
-	// in-process); every job here states 4h explicitly because that is what the
-	// bridge supplies today.
+	// Timeout caps a single attempt; every job states one.
 	Timeout time.Duration
 
-	// ConcurrencyKey serializes ops sharing a non-empty key. Empty means this job
-	// may run concurrently with itself — which is what the bridge allows today for
-	// all 37, so empty is the behaviour-preserving value rather than an oversight.
+	// ConcurrencyKey serializes this job with the kinds sharing the key (without
+	// its "books." prefix). Empty is the kind's own key, so a job never overlaps
+	// itself.
 	ConcurrencyKey string
-
-	// Liveness declares how the job keeps the watchdog informed. LivenessManual
-	// means the job calls UpdateProgress itself; note that Log does NOT stamp
-	// liveness, so a job that only logs is struck as never_reported.
-	Liveness opsregistry.LivenessMode
-
-	// Capabilities are the system capabilities the job needs.
-	Capabilities []opsregistry.Capability
 
 	// Params, when set, is a zero value of the struct the job decodes from
 	// maintenance.RawParamsFromCtx, for a job that reads a mode key besides
-	// the bridge's dry_run (repoint-version-primary: apply). Registration
-	// declares it as the op's Preview params, so /api/v3/ops writes every mode
-	// key it decodes: a preview sends dry_run=true and apply=false, a live run
-	// dry_run=false and apply=true. Nil for every job whose dry_run alone
-	// decides; those declare opmode.DryRunParams.
+	// dry_run (repoint-version-primary: apply). The native shell sets that key
+	// from the run's mode. Nil for every job whose dry_run alone decides.
 	Params any
 }
 
-// DefaultPolicy returns what the maintenance.job bridge hardcodes for all 37 jobs
-// (internal/server/maintenance_job_op.go:38-42), except the resume policy: a 4h
-// timeout, no concurrency key, LivenessManual, and library read+write.
-//
-// ResumePolicy is ResumeRequeue (it was ResumeDrop until 2026-12-07): a job on the
-// default policy re-runs from the start after a service restart, so it MUST stay
-// idempotent, skipping or rewriting identically the items an earlier partial run
-// already did. A job that cannot do that must declare its own policy.
-//
-// A job whose Policy() is DefaultPolicy() is asserting "the bridge's behaviour is
-// correct for me" — which is the behaviour-preserving default and true for 33 of
-// the 37. Reviewing this PR therefore means checking DefaultPolicy() once against
-// the bridge, then confirming the four exceptions below; it does not mean reading
-// 37 struct literals for a transposed field.
-//
-// ConcurrencyKey is deliberately empty. That is what the bridge allows today, so
-// it is the behaviour-preserving value — not an oversight. PR-2 is where per-job
-// keys become expressible, and where a job that must not run twice concurrently
-// should get one.
+// DefaultPolicy is a 4h timeout, the job's own concurrency key and
+// tasks.ResumeFromZero: a job on it re-runs from the start after a service
+// restart, under the same run id and params, so it MUST stay idempotent, skipping
+// or rewriting identically the items an earlier partial run already did. A job
+// that cannot do that must declare its own policy.
 func DefaultPolicy() ExecutionPolicy {
 	return ExecutionPolicy{
-		ResumePolicy:   opsregistry.ResumeRequeue,
-		Timeout:        4 * time.Hour,
-		ConcurrencyKey: "",
-		Liveness:       opsregistry.LivenessManual,
-		Capabilities: []opsregistry.Capability{
-			opsregistry.CapLibraryRead,
-			opsregistry.CapLibraryWrite,
-		},
+		ResumePolicy: tasks.ResumeFromZero,
+		Timeout:      4 * time.Hour,
 	}
 }
 
-// RestartPolicy is DefaultPolicy with ResumeRestart — "resume this run in place":
-// resumeRestart increments resume_count and re-dispatches the SAME row, so the
-// operation id, its params and its per-item results all survive.
-//
-// Choose this when the OPERATION ID is the anchor. For a maintenance job it always
-// is: the 202 response hands that id to the operator.
-// One job additionally rebuilds its skip-set from GetOperationResults(id) —
-// scan-composer-tags (bulk-fetch-metadata did too until 04-P14f retired it) — which is the
-// same shape metadata.candidate-fetch uses, and whose comment there calls the
-// filter "load-bearing for ResumePolicy=ResumeRestart". ResumeRequeue mints a
-// fresh ULID and moves all of that.
-//
-// This does NOT require the job to checkpoint. It said so until 2026-08-23, on two
-// consequences that have both since been fixed at their source:
-//
-//   - the watchdog's `uncheckpointed` strike now gates on the def's declared
-//     MinCheckpointInterval rather than on ResumePolicy, so it fires only against a
-//     def that promised a cadence and missed it; and
-//   - high_water_progress now advances on every progress report rather than only at
-//     a Checkpoint call, so checkInfiniteRestart no longer force-drops a job that
-//     reported real progress.
-//
-// A maintenance job could never have complied with the old rule anyway:
-// ProgressReporter above declares only SetTotal/Increment/Log and has no Checkpoint
-// method to call.
+// RestartPolicy is DefaultPolicy with tasks.ResumeContinue, for a job whose Run
+// restores a checkpoint. It is also what lets a job yield with
+// ErrContinueInPlace.
 func RestartPolicy() ExecutionPolicy {
 	p := DefaultPolicy()
-	p.ResumePolicy = opsregistry.ResumeRestart
+	p.ResumePolicy = tasks.ResumeContinue
 	return p
 }
 
@@ -461,13 +384,6 @@ type ParamsValidator interface {
 	ValidateParams(raw json.RawMessage, dryRun bool) error
 }
 
-// PolicyAware is satisfied by every MaintenanceJob. It is a separate interface
-// only so that PR-2's registration code can accept the policy without depending
-// on the rest of the v1 job surface, which PR-2 deletes.
-type PolicyAware interface {
-	Policy() ExecutionPolicy
-}
-
 // MaintenanceJob is the interface that every maintenance job must satisfy.
 type MaintenanceJob interface {
 	// ID returns the kebab-case identifier used in route paths and operation types.
@@ -482,15 +398,12 @@ type MaintenanceJob interface {
 	DefaultParams() any
 	// CanResume reports whether the job supports checkpoint-based resume after restart.
 	//
-	// Deprecated by PR-1 but still load-bearing: resumeLegacyOp
-	// (internal/server/server_lifecycle.go) gates on this today. Policy().ResumePolicy
-	// is the value PR-2 registers; CanResume goes away with the legacy sweep in PR-3.
-	// Where the two disagree, Policy() is the intended one — see
-	// TestPolicyAgreesWithCanResume for the exact permitted disagreements.
+	// It is advisory (the job list's can_resume): Policy().ResumePolicy is what
+	// resumes a run.
 	CanResume() bool
 
-	// Policy declares how the registry should schedule, time out, and resume this
-	// job. See ExecutionPolicy — the zero value is invalid.
+	// Policy declares how this job's kind resumes, times out and serializes. See
+	// ExecutionPolicy: the zero value is invalid.
 	Policy() ExecutionPolicy
 	// Run executes the job. startFrom is the checkpoint index for resumable jobs (0 = fresh start).
 	Run(ctx context.Context, store JobStore, reporter ProgressReporter, dryRun bool) error
