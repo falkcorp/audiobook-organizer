@@ -39,7 +39,8 @@ import (
 //
 // Only a decision is noted, never the absence of a row, which can be a failed
 // save. A file that was busy, unreadable, too fresh, still arriving or waiting for
-// the AI has no decision, and one such file keeps its folder without a note.
+// the AI has no decision, and one such file keeps its folder without a note. So
+// does a file a listed book has a record of (recordedByListed).
 
 // leftAloneRules is the version of the rules that decide what a scan leaves alone.
 // Raise it with every change to them: all folders are then read once more.
@@ -201,6 +202,30 @@ func leftAloneBookState(store scannerStore, id string) (string, error) {
 		b.FileHash, b.OriginalFileHash, b.OrganizedFileHash, files)
 }
 
+// recordedByListed reports that a listed book has a record of the file. Such a file
+// waits to be read, whatever the scan decided: a copy held back beside it skips the
+// whole group, the book's own changed file with it. An error, or a lookup that is
+// not complete yet after a start, is a yes.
+func recordedByListed(store scannerStore, path string) bool {
+	rows, err := database.BookFileRowsAtPathStrict(store, path)
+	if err != nil {
+		return true
+	}
+	for i := range rows {
+		if rows[i].Retired {
+			continue
+		}
+		b, err := store.GetBookByID(rows[i].BookID)
+		if err != nil {
+			return true
+		}
+		if b != nil && !isPutAway(b) && (b.IsPrimaryVersion == nil || *b.IsPrimaryVersion) {
+			return true
+		}
+	}
+	return false
+}
+
 func digestOf(parts ...any) (string, error) {
 	data, err := json.Marshal(parts)
 	if err != nil {
@@ -254,14 +279,18 @@ func (r *leftAloneRun) remember(ctx context.Context, db scanServiceStore, row da
 	if err != nil {
 		return err
 	}
-	settled := row.Listing != "" && rules != ""
+	store := getStore()
+	settled := row.Listing != "" && rules != "" && store != nil
 	r.mu.Lock()
 	for _, f := range row.Files {
+		if !settled {
+			break
+		}
 		if fastReason(stamped, f.Path, f.Size, f.Mtime, false) == "" {
 			continue // it has a record now
 		}
 		books, decided := r.files[f.Path]
-		if !decided || f.Reason == "dirty" {
+		if !decided || f.Reason == "dirty" || recordedByListed(store, f.Path) {
 			settled = false
 			break
 		}
@@ -314,7 +343,7 @@ func (l *leftAloneNotes) holds(folder, listing string, unread []database.ScanPen
 		return false
 	}
 	for _, f := range unread {
-		if f.Reason == "dirty" || !slices.Contains(n.Files, filepath.Base(f.Path)) {
+		if f.Reason == "dirty" || !slices.Contains(n.Files, filepath.Base(f.Path)) || recordedByListed(l.store, f.Path) {
 			return false
 		}
 	}

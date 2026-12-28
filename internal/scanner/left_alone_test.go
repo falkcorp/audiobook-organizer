@@ -313,6 +313,47 @@ func TestLeftAlone_NothingUnfinishedIsNoted(t *testing.T) {
 	})
 }
 
+// A copy held back beside a book's own file skips the whole group. The own file is
+// still unread then, so its folder is read again.
+func TestLeftAlone_TheBooksOwnFileIsNeverNoted(t *testing.T) {
+	f := newLeftAloneFixture(t)
+	mine := f.audio(t, "in/Robin/Robin.mp3", "Robin", "Robin's year one")
+	id := f.own(t, database.Book{Title: "Robin"}, mine)
+	f.scan(t, t.Context())
+	require.Zero(t, f.walk(t, ScanRequest{}).PendingFolders, "the own file has its stamp")
+
+	f.audio(t, "in/Robin/Robin_copy1.mp3", "Robin", "Robin's year one")
+	f.scan(t, t.Context())
+	folder := filepath.Dir(mine)
+	require.Contains(t, f.notes(t), folder, "only the copy is left alone")
+	require.Zero(t, f.walk(t, ScanRequest{}).PendingFolders)
+
+	f.audio(t, "in/Robin/Robin.mp3", "Robin", "Robin's year one")
+	changed := time.Now().Add(-240 * time.Hour).Truncate(time.Second)
+	require.NoError(t, os.Chtimes(mine, changed, changed))
+	require.Equal(t, 1, f.scan(t, t.Context()).PendingFolders)
+	rows, err := f.store.GetBookFiles(id)
+	require.NoError(t, err)
+	require.NotEqual(t, changed.Unix(), *rows[0].LastScanMtime, "the copy beside it kept the own file from being read")
+	require.NotContains(t, f.notes(t), folder)
+	require.Equal(t, 1, f.walk(t, ScanRequest{}).PendingFolders, "so the folder is read again")
+
+	// The same, for a hidden version: nothing lists it, so nothing waits for it.
+	no := false
+	f.change(t, id, func(b *database.Book) { b.IsPrimaryVersion = &no })
+	f.scan(t, t.Context())
+	require.Zero(t, f.walk(t, ScanRequest{}).PendingFolders)
+}
+
+// A note stops holding once a listed book records one of its files.
+func TestLeftAlone_AListedBookTakesTheFile(t *testing.T) {
+	f := newLeftAloneFixture(t)
+	f.scan(t, t.Context())
+	require.Zero(t, f.walk(t, ScanRequest{}).PendingFolders)
+	f.own(t, database.Book{Title: "Robin"}, f.copied)
+	require.Equal(t, 1, f.walk(t, ScanRequest{}).PendingFolders)
+}
+
 // A file whose record is lost is new again, although the folder looks the same.
 func TestLeftAlone_AReadFileThatLostItsRecord(t *testing.T) {
 	f := newLeftAloneFixture(t)
