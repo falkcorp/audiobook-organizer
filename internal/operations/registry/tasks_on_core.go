@@ -38,15 +38,6 @@ func (r *Registry) SetTasksOnCore(fwd StartForward) error {
 // TasksOnCore reports whether SetTasksOnCore made this registry a forwarder.
 func (r *Registry) TasksOnCore() bool { return r.onCore.Load() != nil }
 
-// TasksOnCoreForward is the forward SetTasksOnCore installed, nil when there is
-// none: a test wraps it to see what a HEAD caller started.
-func (r *Registry) TasksOnCoreForward() StartForward {
-	if fwd := r.onCore.Load(); fwd != nil {
-		return *fwd
-	}
-	return nil
-}
-
 // enqueueOnCore is EnqueueOp under SetTasksOnCore. defID is canonical. The
 // def's own start precondition, batching, param merging and dedupe are HEAD
 // engine behaviour: the native kind declares its own (Debounce, Dedupe,
