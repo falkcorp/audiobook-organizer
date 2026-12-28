@@ -24,7 +24,7 @@
 // package server.
 //
 // The store is a WIRE-TIME SNAPSHOT (assigned once in New, never swapped after
-// that). opRegistry / mergeService / metadataFetchService are
+// that). mergeService / metadataFetchService are
 // also interface snapshots taken at wire time (assigned once before setupRoutes,
 // never swapped), each guarded against typed-nil boxing by the controller.
 
@@ -38,6 +38,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/cache"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -61,11 +62,8 @@ type Handler struct {
 	// nil-checks it where the original did.
 	dedupCache *cache.Cache[gin.H]
 
-	// opRegistry backs the scan / merge / refresh / dedup / prune
-	// triggers. Interface snapshot guarded by the controller against typed-nil
-	// boxing so the in-method `== nil` guards (mirroring the old
-	// `s.opRegistry == nil` checks) hold.
-	opRegistry OperationsRegistry
+	// start backs the scan / merge / refresh / dedup / prune triggers.
+	start taskstart.Starter
 
 	// metadataFetchService backs validateDedupEntry (BuildSourceChain). Interface
 	// snapshot, typed-nil guarded by the controller.
@@ -114,7 +112,7 @@ func (h *Handler) mayReadOthersUserData(c *gin.Context) bool {
 func New(
 	store DuplicatesStore,
 	dedupCache *cache.Cache[gin.H],
-	opRegistry OperationsRegistry,
+	start taskstart.Starter,
 	metadataFetchService MetadataFetchService,
 	getMergeService func() MergeService,
 	computeSeriesPrunePreview func() (any, error),
@@ -122,7 +120,7 @@ func New(
 	return &Handler{
 		store:                     store,
 		dedupCache:                dedupCache,
-		opRegistry:                opRegistry,
+		start:                     start,
 		metadataFetchService:      metadataFetchService,
 		getMergeService:           getMergeService,
 		computeSeriesPrunePreview: computeSeriesPrunePreview,
@@ -131,30 +129,16 @@ func New(
 
 // dupOpResponse is the 202 body every async duplicates trigger returns.
 //
-// The id is the v2 operation id, and that is the whole point: the client polls
-// it via GET /operations/v2/:id, which reads the v2 store and has no fallback
-// to the retired v1 table. Handing back a v1 id here made every one of these
-// endpoints report failure for work that actually succeeded.
+// ID is the run's id, which the client polls. Everything else is a PLACEHOLDER
+// for the single render frame before the first poll returns, and is carried
+// rather than omitted because the web client types this response as its
+// Operation interface, whose progress/total/message/created_at are
+// non-optional: omitting them would make that declared type a lie and blank the
+// progress bar for one interval.
 //
-// ID is the only field here read back from the enqueue. Everything else is a
-// PLACEHOLDER for the single render frame before the client's first poll
-// returns, and is carried rather than omitted because the web client types this
-// response as its Operation interface, whose progress/total/message/created_at
-// are non-optional — omitting them would make that declared type a lie and
-// blank the progress bar for one interval.
-//
-// Status is "queued" because that is the status EnqueueOp actually writes on a
-// new row (registry/registry.go:691). Do not put a v1 status word like
-// "pending" here: the client polls GET /operations/v2/:id and compares against
-// the v2 vocabulary, so a v1 word matches nothing on the first frame.
-//
-// These placeholders can be momentarily wrong in one case, and that is
-// accepted: EnqueueOp's ConcurrencyKey dedupe returns an ALREADY-RUNNING op's
-// id when one matches, so status/progress/created_at describe a fresh run that
-// is really mid-flight. The first poll (≤1s) replaces all of them with the real
-// row. Reading the row back to avoid that would mean re-adding the store
-// dependency this package just shed, to fix a value that is stale for under a
-// second.
+// The placeholders can be momentarily wrong: a start that joins a run already
+// going returns that run's id, so status/progress/created_at describe a fresh
+// run that is really mid-flight. The first poll replaces them all.
 type dupOpResponse struct {
 	ID        string `json:"id"`
 	Type      string `json:"type"`
@@ -166,16 +150,11 @@ type dupOpResponse struct {
 	Detail    string `json:"detail,omitempty"`
 }
 
-// launchOp enqueues defID with params and responds 202 with the enqueued v2
-// operation. opType is the client-facing label for the operation; it is not a
-// registry key. On failure it writes the error response itself and returns
-// without a 202, so callers have nothing to check.
-func (h *Handler) launchOp(c *gin.Context, defID, opType, detail string, params any) {
-	if h.opRegistry == nil {
-		httputil.RespondWithInternalError(c, "operation registry not initialized")
-		return
-	}
-	opID, err := h.opRegistry.EnqueueOp(c.Request.Context(), defID, params)
+// launch starts r and responds 202 with the run. opType is the client-facing
+// label for the operation, not the kind. On failure it writes the error
+// response itself and returns without a 202, so callers have nothing to check.
+func (h *Handler) launch(c *gin.Context, opType, detail string, r taskstart.Request) {
+	opID, err := h.start.Start(c.Request.Context(), r)
 	if err != nil {
 		httputil.InternalError(c, "failed to enqueue operation", err)
 		return
@@ -408,8 +387,8 @@ func (h *Handler) LinkBooks(c *gin.Context) {
 	}
 
 	detail := fmt.Sprintf("merge-books:keep=%s,merge=%d", req.KeepID, len(req.MergeIDs))
-	h.launchOp(c, "dedup.book-merge", "book-merge", detail,
-		bookMergeOpParams{KeepID: req.KeepID, MergeIDs: req.MergeIDs, Detail: detail})
+	h.launch(c, "book-merge", detail, taskstart.Request{Kind: "books.dedup.book-merge",
+		Params: bookMergeOpParams{KeepID: req.KeepID, MergeIDs: req.MergeIDs, Detail: detail}})
 }
 
 // CombineBooks queues the dedup.book-combine operation: it combines several
@@ -468,8 +447,8 @@ func (h *Handler) CombineBooks(c *gin.Context) {
 	}
 
 	detail := fmt.Sprintf("combine-books:keep=%s,merge=%d", req.KeepID, len(req.MergeIDs))
-	h.launchOp(c, "dedup.book-combine", "book-combine", detail,
-		bookCombineOpParams{KeepID: req.KeepID, MergeIDs: req.MergeIDs, Override: req.Override, Detail: detail})
+	h.launch(c, "book-combine", detail, taskstart.Request{Kind: "books.dedup.book-combine",
+		Params: bookCombineOpParams{KeepID: req.KeepID, MergeIDs: req.MergeIDs, Override: req.Override, Detail: detail}})
 }
 
 // ListDuplicateAuthors handles GET /authors/duplicates.
@@ -493,8 +472,8 @@ func (h *Handler) ListDuplicateAuthors(c *gin.Context) {
 // RefreshDuplicateAuthors enqueues an async author-dedup scan.
 // POST /authors/duplicates/refresh.
 func (h *Handler) RefreshDuplicateAuthors(c *gin.Context) {
-	h.launchOp(c, "dedup.author-scan", "author-dedup-scan", "author-dedup-scan",
-		authorDedupScanOpParams{})
+	h.launch(c, "author-dedup-scan", "author-dedup-scan", taskstart.Request{Kind: "books.dedup.author-scan", Route: "authors-duplicates-refresh",
+		Params: authorDedupScanOpParams{}})
 }
 
 // ListSeriesDuplicates handles GET /series/duplicates.
@@ -518,8 +497,8 @@ func (h *Handler) ListSeriesDuplicates(c *gin.Context) {
 // RefreshSeriesDuplicates enqueues an async series-dedup scan.
 // POST /series/duplicates/refresh.
 func (h *Handler) RefreshSeriesDuplicates(c *gin.Context) {
-	h.launchOp(c, "dedup.series-scan", "series-dedup-scan", "series-dedup-scan",
-		seriesDedupScanOpParams{})
+	h.launch(c, "series-dedup-scan", "series-dedup-scan", taskstart.Request{Kind: "books.dedup.series-scan", Route: "series-duplicates-refresh",
+		Params: seriesDedupScanOpParams{}})
 }
 
 // ValidateDedupEntry searches metadata sources (OpenLibrary, Audible, etc.) to
@@ -598,18 +577,18 @@ func (h *Handler) ValidateDedupEntry(c *gin.Context) {
 // DeduplicateSeriesHandler enqueues an async series-dedup operation.
 // POST /series/deduplicate.
 //
-// The optional body {"dry_run": false} opts out of the preview. Absent,
-// empty, or unparseable bodies leave DryRun nil, which the op reads as
-// dry_run=true (TODO.md L3966) — every failure mode of this bind lands on the
-// side that writes nothing, and this endpoint took no body at all before, so
-// existing callers get the preview rather than a 400.
+// The optional body {"dry_run": false} opts out of the preview. An absent,
+// empty or unparseable body starts a preview: every failure mode of this bind
+// lands on the side that writes nothing.
 func (h *Handler) DeduplicateSeriesHandler(c *gin.Context) {
 	var req struct {
 		DryRun *bool `json:"dry_run"`
 	}
-	_ = c.ShouldBindJSON(&req)
-	h.launchOp(c, "dedup.series-dedup", "series-dedup", "series-deduplicate",
-		seriesDedupOpParams{Detail: "series-deduplicate", DryRun: req.DryRun})
+	if err := c.ShouldBindJSON(&req); err != nil {
+		req.DryRun = nil // a dry_run that is no boolean binds as a false one
+	}
+	h.launch(c, "series-dedup", "series-deduplicate", taskstart.Request{Kind: "books.dedup.series-dedup", Route: "series-deduplicate", Preview: req.DryRun == nil || *req.DryRun,
+		Params: seriesDedupOpParams{Detail: "series-deduplicate"}})
 }
 
 // SeriesPrunePreview returns a dry-run preview of the series auto-prune.
@@ -632,8 +611,8 @@ func (h *Handler) SeriesPrunePreview(c *gin.Context) {
 
 // SeriesPrune enqueues an async series-prune operation. POST /series/prune.
 func (h *Handler) SeriesPrune(c *gin.Context) {
-	h.launchOp(c, "dedup.series-prune", "series-prune", "series-prune",
-		seriesPruneOpParams{Detail: "series-prune"})
+	h.launch(c, "series-prune", "series-prune", taskstart.Request{Kind: "books.dedup.series-prune", Route: "series-prune",
+		Params: seriesPruneOpParams{Detail: "series-prune"}})
 }
 
 // MergeSeriesGroup enqueues an async series-merge operation, reassigning all
@@ -664,6 +643,6 @@ func (h *Handler) MergeSeriesGroup(c *gin.Context) {
 	}
 
 	detail := fmt.Sprintf("merge-series:keep=%d,merge=%v", req.KeepID, req.MergeIDs)
-	h.launchOp(c, "dedup.series-merge", "series-merge", detail,
-		seriesMergeOpParams{KeepID: req.KeepID, MergeIDs: req.MergeIDs, CustomName: req.CustomName, HonorLocks: req.HonorLocks, Detail: detail})
+	h.launch(c, "series-merge", detail, taskstart.Request{Kind: "books.dedup.series-merge",
+		Params: seriesMergeOpParams{KeepID: req.KeepID, MergeIDs: req.MergeIDs, CustomName: req.CustomName, HonorLocks: req.HonorLocks, Detail: detail}})
 }

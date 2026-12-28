@@ -10,6 +10,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
 	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
@@ -141,11 +142,11 @@ func (mfs *Service) SetDedupEngine(engine *dedup.Engine) {
 	mfs.dedupEngine = engine
 }
 
-// SetOpEnqueuer wires the op registry so post-apply dedup checks can go
-// through dedup.check-book when dedup.on_import_via_scheduler is on. Call it
-// before the registry starts, like SetDedupEngine.
-func (mfs *Service) SetOpEnqueuer(enq dedup.OpEnqueuer) {
-	mfs.opEnqueuer = enq
+// SetStarter wires the task starter, through which post-apply dedup checks go
+// when dedup.on_import_via_scheduler is on. Call it before jobs start, like
+// SetDedupEngine.
+func (mfs *Service) SetStarter(start taskstart.Starter) {
+	mfs.start = start
 }
 
 // SetMetadataScorer injects the pluggable metadata candidate scorer. A nil

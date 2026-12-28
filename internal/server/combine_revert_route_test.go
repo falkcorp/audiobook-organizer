@@ -10,16 +10,16 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	ulid "github.com/oklog/ulid/v2"
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 // A manual combine (POST /api/v1/audiobooks/combine) answers 202 with the
-// dedup.book-combine operation it queued, and that operation's id is the
+// books.dedup.book-combine run it started, and that run's id is the
 // revert operation id its journal is stamped with. POST /api/v1/operations/:id/revert with that id -- the
 // live undo path now that POST /merge/undo/:journal_id is retired -- puts every
 // book, file row and external id back. Both requests go through the server's
@@ -28,6 +28,7 @@ func TestCombineRoute_UndoneByOperationsRevert(t *testing.T) {
 	srv, cleanup := setupTestServer(t)
 	defer cleanup()
 	store := srv.store
+	jobs := runNatively(t, srv)
 
 	keep, a, b := ulid.Make().String(), ulid.Make().String(), ulid.Make().String()
 	for id, title := range map[string]string{keep: "Keep", a: "Part A", b: "Part B"} {
@@ -82,10 +83,9 @@ func TestCombineRoute_UndoneByOperationsRevert(t *testing.T) {
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &started))
 	require.NotEmpty(t, started.Data.ID, w.Body.String())
 	require.Equal(t, "book-combine", started.Data.Type)
-	// The combine is the op: its own id is the revert operation id, so the
+	// The combine's own run id is the revert operation id, so the
 	// 202 body already carries what an undo needs.
-	done := waitForOperationStatus(t, started.Data.ID, 30*time.Second)
-	require.Equal(t, "completed", done.Status)
+	require.NoError(t, jobs.Errs[tasks.RunID(started.Data.ID)])
 	require.True(t, softDeleted(a))
 	require.True(t, softDeleted(b))
 	for id, owner := range owners() {

@@ -18,13 +18,10 @@
 package duplicates
 
 import (
-	"context"
-
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // DuplicatesStore is the narrow database.Store subset the duplicates handlers
@@ -89,14 +86,6 @@ type MergeService interface {
 // handler probes via metadata.MetadataSource.SearchByTitle / Name.
 type MetadataFetchService interface {
 	BuildSourceChain() []metadata.MetadataSource
-}
-
-// OperationsRegistry is the narrow operations-registry subset the duplicates
-// scan/merge/refresh/dedup/prune triggers require: only EnqueueOp.
-// The variadic opts param is preserved so the concrete *opsregistry.Registry
-// satisfies the interface. The duplicates domain never calls Cancel.
-type OperationsRegistry interface {
-	EnqueueOp(ctx context.Context, defID string, params any, opts ...opsregistry.EnqueueOption) (string, error)
 }
 
 // Op-param re-exports. The handlers enqueue with the dedup-engine param structs.

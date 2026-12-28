@@ -90,7 +90,7 @@ func (s *Server) dedupMergeJobStarter() deduphandler.MergeJobStarter {
 	if s.tasksOnCore == nil || s.taskClient == nil {
 		return nil
 	}
-	start := taskstart.New(s.taskClient)
+	start := s.starter()
 	return func(ctx context.Context, params json.RawMessage) (string, error) {
 		return start.Start(ctx, taskstart.Request{Kind: dedupMergeJobKind, Params: params})
 	}

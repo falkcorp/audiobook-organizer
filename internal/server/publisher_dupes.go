@@ -203,7 +203,7 @@ func (s *Server) mergePublishers(c *gin.Context) {
 		httputil.RespondWithError(c, http.StatusServiceUnavailable, "the task runner is not available", "unavailable")
 		return
 	}
-	id, err := taskstart.New(s.taskClient).Start(c.Request.Context(), taskstart.Request{Kind: publisherMergeKind, Params: p})
+	id, err := s.starter().Start(c.Request.Context(), taskstart.Request{Kind: publisherMergeKind, Params: p})
 	if err != nil {
 		httputil.InternalError(c, "failed to start the publisher merge", err)
 		return

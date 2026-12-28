@@ -2,8 +2,8 @@
 // guid: 62637af9-347f-4f38-b42b-d90ff3ab3654
 
 // Tests for the duplicates-domain handlers. The store / merge-service /
-// metadata-fetch-service / operations-registry deps are generated mocks; the
-// injected helper funcs (getMergeService, computeSeriesPrunePreview) are stub
+// metadata-fetch-service deps are generated mocks and the task client records
+// its starts; the injected helper funcs (getMergeService, computeSeriesPrunePreview) are stub
 // closures that record their invocations or return canned payloads. There is at
 // least one test per public method (15 methods). The five retired
 // /audiobooks/duplicates handlers went with 03-PR12; their 410 stubs are
@@ -26,14 +26,16 @@ import (
 	"github.com/stretchr/testify/mock"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart/taskstarttest"
 	"github.com/falkcorp/audiobook-organizer/internal/cache"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	metadatamocks "github.com/falkcorp/audiobook-organizer/internal/metadata/mocks"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/duplicates"
 	duplicatesmocks "github.com/falkcorp/audiobook-organizer/internal/server/handlers/duplicates/mocks"
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 func init() { gin.SetMode(gin.TestMode) }
@@ -48,7 +50,7 @@ type recorders struct {
 
 type testDeps struct {
 	store   *duplicatesmocks.MockDuplicatesStore
-	reg     *duplicatesmocks.MockOperationsRegistry
+	reg     *taskstarttest.Client
 	merge   *duplicatesmocks.MockMergeService
 	metaSvc *duplicatesmocks.MockMetadataFetchService
 	cache   *cache.Cache[gin.H]
@@ -72,15 +74,15 @@ func newHandler(t *testing.T, opts ...func(*cfg)) (*duplicates.Handler, testDeps
 	}
 
 	store := duplicatesmocks.NewMockDuplicatesStore(t)
-	reg := duplicatesmocks.NewMockOperationsRegistry(t)
+	reg := &taskstarttest.Client{Ref: tasks.RunRef{ID: "rid"}}
 	mergeMock := duplicatesmocks.NewMockMergeService(t)
 	metaMock := duplicatesmocks.NewMockMetadataFetchService(t)
 	dc := cache.New[gin.H]("dedup-test", time.Minute)
 	rec := &recorders{}
 
-	var regArg duplicates.OperationsRegistry
+	var regArg taskstart.Starter
 	if cf.hasReg {
-		regArg = reg
+		regArg = taskstart.New(reg.Provider())
 	}
 	var metaArg duplicates.MetadataFetchService
 	if cf.hasMeta {
@@ -125,18 +127,16 @@ func doReq(t *testing.T, fn gin.HandlerFunc, method, url string, body any) *http
 	return w
 }
 
-// assertReturnsV2OpID checks that an async duplicates trigger responded with the
-// id EnqueueOp returned -- the v2 operation id -- and not the id of a legacy v1
-// operation row.
-//
-// This is the whole bug these endpoints had. The client polls the returned id
-// against GET /operations/v2/:id, which reads the v2 store and does not fall
-// back to the retired v1 table, so a v1 id 404s and the UI reports failure for
-// work that ran fine. The previous version of these tests asserted only the 202
-// and so could not see it: the mock returned "rid" from EnqueueOp and "op-1"
-// from CreateOperation, the handler sent "op-1", and the test passed.
-func assertReturnsV2OpID(t *testing.T, w *httptest.ResponseRecorder) {
+// assertStarted checks that the trigger answered 202 with the run's id, which
+// is what the client polls, and started exactly want.
+func assertStarted(t *testing.T, d testDeps, w *httptest.ResponseRecorder, want string) {
 	t.Helper()
+	if w.Code != http.StatusAccepted {
+		t.Fatalf("want 202, got %d: %s", w.Code, w.Body.String())
+	}
+	if got := d.reg.Lines(); len(got) != 1 || got[0] != want {
+		t.Fatalf("starts = %q, want %q", got, want)
+	}
 	var body struct {
 		Data struct {
 			ID string `json:"id"`
@@ -146,8 +146,15 @@ func assertReturnsV2OpID(t *testing.T, w *httptest.ResponseRecorder) {
 		t.Fatalf("decode response: %v (body %s)", err, w.Body.String())
 	}
 	if body.Data.ID != "rid" {
-		t.Fatalf("want the v2 op id %q from EnqueueOp, got %q -- body %s",
+		t.Fatalf("want the run id %q, got %q -- body %s",
 			"rid", body.Data.ID, w.Body.String())
+	}
+}
+
+func assertNothingStarted(t *testing.T, d testDeps) {
+	t.Helper()
+	if got := d.reg.Lines(); len(got) != 0 {
+		t.Fatalf("starts = %q, want none", got)
 	}
 }
 
@@ -163,21 +170,9 @@ func combineBody(keep string, merge []string) map[string]any {
 func TestCombineBooks_Enqueues202WithoutRunningTheCombine(t *testing.T) {
 	h, d := newHandler(t)
 	d.merge.EXPECT().PreflightCombine("a", []string{"b", "c"}).Return(nil)
-	var got dedup.BookCombineParams
-	d.reg.EXPECT().EnqueueOp(mock.Anything, "dedup.book-combine", mock.Anything).
-		RunAndReturn(func(_ context.Context, _ string, params any, _ ...opsregistry.EnqueueOption) (string, error) {
-			got = params.(dedup.BookCombineParams)
-			return "rid", nil
-		})
 	w := doReq(t, h.CombineBooks, http.MethodPost, "/audiobooks/combine",
 		map[string]any{"keep_id": "a", "merge_ids": []string{"b", "c"}, "override": map[string]string{"title": "T"}})
-	if w.Code != http.StatusAccepted {
-		t.Fatalf("want 202, got %d: %s", w.Code, w.Body.String())
-	}
-	assertReturnsV2OpID(t, w)
-	if got.KeepID != "a" || len(got.MergeIDs) != 2 || got.Override == nil || got.Override.Title != "T" {
-		t.Fatalf("op params = %+v, want keep a, two merge ids and the override", got)
-	}
+	assertStarted(t, d, w, `books.dedup.book-combine live {"keep_id":"a","merge_ids":["b","c"],"override":{"title":"T"},"detail":"combine-books:keep=a,merge=2"}`)
 	if !strings.Contains(w.Body.String(), `"type":"book-combine"`) {
 		t.Fatalf("response does not name the operation type: %s", w.Body.String())
 	}
@@ -196,11 +191,12 @@ func TestCombineBooks_TooFew(t *testing.T) {
 func TestCombineBooks_RepeatedIDIs400(t *testing.T) {
 	for name, merge := range map[string][]string{"keep in merge_ids": {"a", "b"}, "repeated loser": {"b", "b"}} {
 		t.Run(name, func(t *testing.T) {
-			h, _ := newHandler(t)
+			h, d := newHandler(t)
 			w := doReq(t, h.CombineBooks, http.MethodPost, "/audiobooks/combine", combineBody("a", merge))
 			if w.Code != http.StatusBadRequest {
 				t.Fatalf("want 400, got %d: %s", w.Code, w.Body.String())
 			}
+			assertNothingStarted(t, d)
 		})
 	}
 }
@@ -223,8 +219,7 @@ func TestCombineBooks_RegistryMissingIs500(t *testing.T) {
 }
 
 // The refusals the service gives before it writes anything answer the HTTP
-// call, with the service's reason, and queue nothing (the registry mock has no
-// EnqueueOp expectation, so an enqueue would fail the test).
+// call, with the service's reason, and queue nothing (assertNothingStarted).
 func TestCombineBooks_PreflightRefusals(t *testing.T) {
 	cases := []struct {
 		name string
@@ -251,6 +246,7 @@ func TestCombineBooks_PreflightRefusals(t *testing.T) {
 			if tc.body != "" && !strings.Contains(w.Body.String(), tc.body) {
 				t.Fatalf("response must carry the reason (%q), got %s", tc.body, w.Body.String())
 			}
+			assertNothingStarted(t, d)
 		})
 	}
 }
@@ -261,13 +257,9 @@ func TestLinkBooks_Enqueues202(t *testing.T) {
 	h, d := newHandler(t)
 	d.store.EXPECT().GetBookByID("keep").Return(&database.Book{ID: "keep"}, nil)
 	d.merge.EXPECT().PreflightLink("keep", []string{"m1"}).Return(nil)
-	d.reg.EXPECT().EnqueueOp(mock.Anything, "dedup.book-merge", mock.Anything).Return("rid", nil)
 	w := doReq(t, h.LinkBooks, http.MethodPost, "/audiobooks/link",
 		map[string]any{"keep_id": "keep", "merge_ids": []string{"m1"}})
-	if w.Code != http.StatusAccepted {
-		t.Fatalf("want 202, got %d: %s", w.Code, w.Body.String())
-	}
-	assertReturnsV2OpID(t, w)
+	assertStarted(t, d, w, `books.dedup.book-merge live {"keep_id":"keep","merge_ids":["m1"],"detail":"merge-books:keep=keep,merge=1"}`)
 }
 
 func TestLinkBooks_KeepNotFound(t *testing.T) {
@@ -281,8 +273,7 @@ func TestLinkBooks_KeepNotFound(t *testing.T) {
 }
 
 // A merge the operation would refuse after running is refused here with a 409
-// carrying the reason, and nothing is queued (no EnqueueOp expectation: an
-// unexpected call fails the test).
+// carrying the reason, and nothing is queued (assertNothingStarted).
 func TestLinkBooks_PreflightRefusalIs409AndQueuesNothing(t *testing.T) {
 	cases := map[string]error{
 		"trashed keep":   &merge.SoftDeletedInputError{BookID: "keep", AsPrimary: true},
@@ -301,6 +292,7 @@ func TestLinkBooks_PreflightRefusalIs409AndQueuesNothing(t *testing.T) {
 			if !strings.Contains(w.Body.String(), refusal.Error()) {
 				t.Fatalf("409 must carry the reason %q, got %s", refusal.Error(), w.Body.String())
 			}
+			assertNothingStarted(t, d)
 		})
 	}
 }
@@ -331,15 +323,11 @@ func TestListDuplicateAuthors_EmptyNeedsRefresh(t *testing.T) {
 
 func TestRefreshDuplicateAuthors_Enqueues202(t *testing.T) {
 	h, d := newHandler(t)
-	d.reg.EXPECT().EnqueueOp(mock.Anything, "dedup.author-scan", mock.Anything).Return("rid", nil)
 	w := doReq(t, h.RefreshDuplicateAuthors, http.MethodPost, "/authors/duplicates/refresh", nil)
-	if w.Code != http.StatusAccepted {
-		t.Fatalf("want 202, got %d: %s", w.Code, w.Body.String())
-	}
-	assertReturnsV2OpID(t, w)
+	assertStarted(t, d, w, "books.dedup.author-scan live {} route=authors-duplicates-refresh")
 }
 
-// launchOp's nil-registry guard answers 500 rather than panicking. (Ported
+// launch's nil-registry guard answers 500 rather than panicking. (Ported
 // from the retired book-scan trigger's test, 03-PR12.)
 func TestRefreshDuplicateAuthors_NoRegistry(t *testing.T) {
 	h, _ := newHandler(t, noReg)
@@ -363,12 +351,8 @@ func TestListSeriesDuplicates_EmptyNeedsRefresh(t *testing.T) {
 
 func TestRefreshSeriesDuplicates_Enqueues202(t *testing.T) {
 	h, d := newHandler(t)
-	d.reg.EXPECT().EnqueueOp(mock.Anything, "dedup.series-scan", mock.Anything).Return("rid", nil)
 	w := doReq(t, h.RefreshSeriesDuplicates, http.MethodPost, "/series/duplicates/refresh", nil)
-	if w.Code != http.StatusAccepted {
-		t.Fatalf("want 202, got %d: %s", w.Code, w.Body.String())
-	}
-	assertReturnsV2OpID(t, w)
+	assertStarted(t, d, w, "books.dedup.series-scan live {} route=series-duplicates-refresh")
 }
 
 // --- ValidateDedupEntry ---
@@ -404,14 +388,26 @@ func TestValidateDedupEntry_NoSources(t *testing.T) {
 
 // --- DeduplicateSeriesHandler ---
 
-func TestDeduplicateSeriesHandler_Enqueues202(t *testing.T) {
-	h, d := newHandler(t)
-	d.reg.EXPECT().EnqueueOp(mock.Anything, "dedup.series-dedup", mock.Anything).Return("rid", nil)
-	w := doReq(t, h.DeduplicateSeriesHandler, http.MethodPost, "/series/deduplicate", nil)
-	if w.Code != http.StatusAccepted {
-		t.Fatalf("want 202, got %d: %s", w.Code, w.Body.String())
+// Only an explicit dry_run=false merges: the operation deletes series rows, and
+// a body without the key, or none at all, must stay a preview.
+func TestDeduplicateSeriesHandler_PreviewsUnlessDryRunIsFalse(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body any
+		mode string
+	}{
+		{"no body", nil, "preview"},
+		{"key absent", map[string]any{}, "preview"},
+		{"unreadable", map[string]any{"dry_run": "no"}, "preview"},
+		{"true", map[string]any{"dry_run": true}, "preview"},
+		{"false", map[string]any{"dry_run": false}, "live"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, d := newHandler(t)
+			w := doReq(t, h.DeduplicateSeriesHandler, http.MethodPost, "/series/deduplicate", tc.body)
+			assertStarted(t, d, w, `books.dedup.series-dedup `+tc.mode+` {"detail":"series-deduplicate"} route=series-deduplicate`)
+		})
 	}
-	assertReturnsV2OpID(t, w)
 }
 
 // --- SeriesPrunePreview ---
@@ -432,12 +428,8 @@ func TestSeriesPrunePreview_OK(t *testing.T) {
 
 func TestSeriesPrune_Enqueues202(t *testing.T) {
 	h, d := newHandler(t)
-	d.reg.EXPECT().EnqueueOp(mock.Anything, "dedup.series-prune", mock.Anything).Return("rid", nil)
 	w := doReq(t, h.SeriesPrune, http.MethodPost, "/series/prune", nil)
-	if w.Code != http.StatusAccepted {
-		t.Fatalf("want 202, got %d: %s", w.Code, w.Body.String())
-	}
-	assertReturnsV2OpID(t, w)
+	assertStarted(t, d, w, `books.dedup.series-prune live {"detail":"series-prune"} route=series-prune`)
 }
 
 // --- MergeSeriesGroup ---
@@ -445,13 +437,9 @@ func TestSeriesPrune_Enqueues202(t *testing.T) {
 func TestMergeSeriesGroup_Enqueues202(t *testing.T) {
 	h, d := newHandler(t)
 	d.store.EXPECT().GetSeriesByID(7).Return(&database.Series{ID: 7}, nil)
-	d.reg.EXPECT().EnqueueOp(mock.Anything, "dedup.series-merge", mock.Anything).Return("rid", nil)
 	w := doReq(t, h.MergeSeriesGroup, http.MethodPost, "/series/merge",
 		map[string]any{"keep_id": 7, "merge_ids": []int{8, 9}})
-	if w.Code != http.StatusAccepted {
-		t.Fatalf("want 202, got %d: %s", w.Code, w.Body.String())
-	}
-	assertReturnsV2OpID(t, w)
+	assertStarted(t, d, w, `books.dedup.series-merge live {"keep_id":7,"merge_ids":[8,9],"custom_name":"","detail":"merge-series:keep=7,merge=[8 9]"}`)
 }
 
 // honor_locks is optional on the wire and forwarded as given: absent stays nil
@@ -469,15 +457,13 @@ func TestMergeSeriesGroup_ForwardsHonorLocks(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			h, d := newHandler(t)
 			d.store.EXPECT().GetSeriesByID(7).Return(&database.Series{ID: 7}, nil)
-			var got dedup.SeriesMergeParams
-			d.reg.EXPECT().EnqueueOp(mock.Anything, "dedup.series-merge", mock.Anything).
-				RunAndReturn(func(_ context.Context, _ string, params any, _ ...opsregistry.EnqueueOption) (string, error) {
-					got = params.(dedup.SeriesMergeParams)
-					return "rid", nil
-				})
 			w := doReq(t, h.MergeSeriesGroup, http.MethodPost, "/series/merge", tc.body)
 			if w.Code != http.StatusAccepted {
 				t.Fatalf("want 202, got %d: %s", w.Code, w.Body.String())
+			}
+			var got dedup.SeriesMergeParams
+			if err := json.Unmarshal(d.reg.Starts()[0].Req.Params, &got); err != nil {
+				t.Fatal(err)
 			}
 			switch {
 			case tc.want == nil && got.HonorLocks != nil:

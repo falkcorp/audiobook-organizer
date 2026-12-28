@@ -17,6 +17,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	dbtest "github.com/falkcorp/audiobook-organizer/internal/books/store/storetest"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 )
@@ -41,7 +42,7 @@ func TestMergeSplitBookCandidate_UndoneByOperationRevert(t *testing.T) {
 	cands := &splitBookBulkStore{candidates: map[string]*dedup.SplitBookCandidate{
 		"cand": {ID: "cand", BookIDs: []string{keep, src}},
 	}}
-	h := NewSplitBookHandler(nil, cands, store)
+	h := NewSplitBookHandler(taskstart.Starter{}, cands, store)
 	router := gin.New()
 	router.POST("/dedup/split-book-candidates/:id/merge", h.MergeSplitBookCandidate)
 	req := httptest.NewRequest(http.MethodPost, "/dedup/split-book-candidates/cand/merge", strings.NewReader(`{"keep_id":"`+keep+`"}`))

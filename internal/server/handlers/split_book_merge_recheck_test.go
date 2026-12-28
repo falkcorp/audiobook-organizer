@@ -16,6 +16,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	dbtest "github.com/falkcorp/audiobook-organizer/internal/books/store/storetest"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 )
 
@@ -55,7 +56,7 @@ func TestMergeSplitBookCandidate_RefusesAStoredCandidateThatIsNowVetoed(t *testi
 	cands := &splitBookBulkStore{candidates: map[string]*dedup.SplitBookCandidate{
 		"stale": {ID: "stale", BookIDs: ids, Shape: "parent", ParentFolder: "/tmp/split-recheck/Sample Author/Sample Work"},
 	}}
-	w := postSplitMerge(NewSplitBookHandler(nil, cands, store), "stale", ids[0])
+	w := postSplitMerge(NewSplitBookHandler(taskstart.Starter{}, cands, store), "stale", ids[0])
 	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
 	require.Contains(t, w.Body.String(), "V2")
 	// The exact body: the refusal text once, not behind a second prefix.
@@ -79,7 +80,7 @@ func TestMergeSplitBookCandidate_RefusesLongAndUnknownDurations(t *testing.T) {
 			store := dbtest.NewStore(t)
 			ids := seedMergeRecheckCluster(t, store, func(i int) string { return fmt.Sprintf("Sample Work - Chapter %d", i) }, secs)
 			cands := &splitBookBulkStore{candidates: map[string]*dedup.SplitBookCandidate{"c": {ID: "c", BookIDs: ids}}}
-			w := postSplitMerge(NewSplitBookHandler(nil, cands, store), "c", ids[0])
+			w := postSplitMerge(NewSplitBookHandler(taskstart.Starter{}, cands, store), "c", ids[0])
 			require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
 			b, err := store.GetBookByID(ids[1])
 			require.NoError(t, err)

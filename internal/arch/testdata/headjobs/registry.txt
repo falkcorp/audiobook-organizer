@@ -7,14 +7,11 @@ internal/books/tasks_on_core_test.go
 internal/catalog/harvest.go
 internal/catalog/harvest_test.go
 internal/dedup/engine.go
-internal/dedup/enqueue.go
-internal/dedup/enqueue_test.go
 internal/maintenance/jobs/kinds_native_test.go
 internal/maintenance/jobs/op_writes_test.go
 internal/maintenance/jobs/preview_behaviour_test.go
 internal/metabatch/upgrade.go
 internal/metadata/enhanced.go
-internal/metafetch/dedup_after_apply_test.go
 internal/plugins/acoustid/backfill_concurrency_test.go
 internal/plugins/acoustid/head_shells_test.go
 internal/plugins/acoustid/kinds_core_test.go
@@ -110,7 +107,6 @@ internal/server/catalog_harvest_op_test.go
 internal/server/collection_refresh_op_head_test.go
 internal/server/collection_refresh_op_test.go
 internal/server/core_run_rows_test.go
-internal/server/dedup_on_import_test.go
 internal/server/diagnostics_ai_ops_head_test.go
 internal/server/diagnostics_ai_resume_test.go
 internal/server/duplicates_ops_head_test.go
@@ -127,11 +123,6 @@ internal/server/handlers/activity_compact.go
 internal/server/handlers/activity_compact_test.go
 internal/server/handlers/activity_type_alias_test.go
 internal/server/handlers/ai.go
-internal/server/handlers/dedup/interfaces.go
-internal/server/handlers/dedup/mocks/mock_operations_registry.go
-internal/server/handlers/duplicates/handler_test.go
-internal/server/handlers/duplicates/interfaces.go
-internal/server/handlers/duplicates/mocks/mock_operations_registry.go
 internal/server/handlers/entities/interfaces.go
 internal/server/handlers/entities/mocks/mock_operations_registry.go
 internal/server/handlers/filesystem_autoscan_test.go
@@ -148,7 +139,6 @@ internal/server/handlers/opaccess/file_moves.go
 internal/server/handlers/repairs/handler.go
 internal/server/handlers/repairs/handler_test.go
 internal/server/handlers/split_book.go
-internal/server/handlers/split_book_bulk_test.go
 internal/server/handlers/user_merge.go
 internal/server/handlers/user_merge_test.go
 internal/server/head_op_registrars_test.go
