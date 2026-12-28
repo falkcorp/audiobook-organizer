@@ -147,7 +147,7 @@ func (s *Server) lookupMaintenanceResultOp(ctx context.Context, opID, jobID stri
 	}
 
 	// Under the tasks flip a run is core's, and its results are stored under
-	// its run id (CreateOperationResult) as a v2 run's were under its op id.
+	// its run id (runrecords.Put) as a v2 run's were under its op id.
 	core, err := s.coreRunRow(ctx, opID, maintenanceOpID(jobID))
 	if err != nil {
 		return maintenanceResultOp{}, fmt.Errorf("reading run %s: %w", opID, err)

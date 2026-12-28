@@ -374,18 +374,16 @@ type MockStore struct {
 	DeleteSettingFunc  func(key string) error
 
 	// RawKV — func delegates so tests can intercept prefix scans / deletes.
-	SetRawFunc                func(key string, value []byte) error
-	GetRawFunc                func(key string) ([]byte, error)
-	DeleteRawFunc             func(key string) error
-	ScanPrefixFunc            func(prefix string) ([]KVPair, error)
-	ScanPrefixPageFunc        func(prefix, after string, limit int) ([]KVPair, string, error)
-	DeleteRawBatchFunc        func(keys []string) error
-	CountPrefixFunc           func(prefix string) (int64, error)
-	CreateOperationResultFunc func(result *OperationResult) error
-	ReviewDecisionsFunc       func(string) (map[string]ReviewDecision, error)
-	SetReviewDecisionFunc     func(string, string, ReviewDecision) error
-	DeleteReviewDecisionFunc  func(string, string) error
-	GetOperationResultsFunc   func(operationID string) ([]OperationResult, error)
+	SetRawFunc               func(key string, value []byte) error
+	GetRawFunc               func(key string) ([]byte, error)
+	DeleteRawFunc            func(key string) error
+	ScanPrefixFunc           func(prefix string) ([]KVPair, error)
+	ScanPrefixPageFunc       func(prefix, after string, limit int) ([]KVPair, string, error)
+	DeleteRawBatchFunc       func(keys []string) error
+	CountPrefixFunc          func(prefix string) (int64, error)
+	ReviewDecisionsFunc      func(string) (map[string]ReviewDecision, error)
+	SetReviewDecisionFunc    func(string, string, ReviewDecision) error
+	DeleteReviewDecisionFunc func(string, string) error
 
 	GetRecentCompletedOperationsFunc func(limit int) ([]Operation, error)
 	GetBookUserTagsFunc              func(bookID string) ([]string, error)
@@ -3096,18 +3094,6 @@ func (m *MockStore) CountPrefix(prefix string) (int64, error) {
 		return m.CountPrefixFunc(prefix)
 	}
 	return 0, nil
-}
-func (m *MockStore) CreateOperationResult(result *OperationResult) error {
-	if m.CreateOperationResultFunc != nil {
-		return m.CreateOperationResultFunc(result)
-	}
-	return nil
-}
-func (m *MockStore) GetOperationResults(operationID string) ([]OperationResult, error) {
-	if m.GetOperationResultsFunc != nil {
-		return m.GetOperationResultsFunc(operationID)
-	}
-	return nil, nil
 }
 func (m *MockStore) GetRecentCompletedOperations(limit int) ([]Operation, error) {
 	if m.GetRecentCompletedOperationsFunc != nil {

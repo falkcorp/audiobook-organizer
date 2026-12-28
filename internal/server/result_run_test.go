@@ -7,6 +7,8 @@ import (
 	"context"
 	"encoding/json"
 	"iter"
+	"sync"
+	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/runrecords"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -20,6 +22,56 @@ import (
 type resultRecorder interface {
 	CreateOperationResult(*database.OperationResult) error
 	GetOperationResults(string) ([]database.OperationResult, error)
+}
+
+// resultLog is an in-memory resultRecorder: one row per run and book, as core
+// keeps them.
+type resultLog struct {
+	mu   sync.Mutex
+	rows []database.OperationResult
+}
+
+func (l *resultLog) CreateOperationResult(r *database.OperationResult) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	row := *r
+	if row.CreatedAt.IsZero() {
+		row.CreatedAt = time.Now().UTC()
+	}
+	for i := range l.rows {
+		if l.rows[i].OperationID == row.OperationID && l.rows[i].BookID == row.BookID {
+			l.rows[i] = row
+			return nil
+		}
+	}
+	l.rows = append(l.rows, row)
+	return nil
+}
+
+func (l *resultLog) GetOperationResults(id string) ([]database.OperationResult, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var out []database.OperationResult
+	for _, r := range l.rows {
+		if r.OperationID == id {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
+// ReviewDecisions makes a resultLog the whole of a dry run's result side.
+func (*resultLog) ReviewDecisions(string) (map[string]database.ReviewDecision, error) {
+	return nil, nil
+}
+
+// resultFunc is a resultRecorder that hands each row to a function and holds
+// none.
+type resultFunc func(*database.OperationResult) error
+
+func (f resultFunc) CreateOperationResult(r *database.OperationResult) error { return f(r) }
+func (resultFunc) GetOperationResults(string) ([]database.OperationResult, error) {
+	return nil, nil
 }
 
 // resultRun is a fake core run whose result rows go to, and are read back
@@ -84,4 +136,27 @@ func withResultRun(ctx context.Context, id string, rec resultRecorder) context.C
 // client's run rows (runRowsClient).
 func serveResults(srv *Server, rec resultRecorder) {
 	srv.taskClient = func() tasks.Client { return resultRunClient{rec: rec} }
+}
+
+// resultsOf is the recorder srv reads per-book results from; a server without
+// one gets an empty resultLog. A test calls it before the run it reads back.
+func resultsOf(srv *Server) resultRecorder {
+	if rec := servedResults(srv); rec != nil {
+		return rec
+	}
+	rec := &resultLog{}
+	serveResults(srv, rec)
+	return rec
+}
+
+// servedResults is resultsOf without the default: nil when srv has none.
+func servedResults(srv *Server) resultRecorder {
+	if srv.taskClient == nil {
+		return nil
+	}
+	c, ok := srv.taskClient().(resultRunClient)
+	if !ok {
+		return nil
+	}
+	return c.rec
 }

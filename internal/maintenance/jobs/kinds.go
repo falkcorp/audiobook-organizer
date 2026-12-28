@@ -130,8 +130,6 @@ type storeOperationRecordStore interface {
 	GetOperationByID(id string) (*database.Operation, error)
 	GetOperationV2(id string) (*database.OperationV2Row, error)
 	database.ReviewDecisionReader
-	GetOperationResults(operationID string) ([]database.OperationResult, error)
-	CreateOperationResult(result *database.OperationResult) error
 	ListOperations(limit, offset int) ([]database.Operation, int, error)
 	DeleteOperationWithLogs(id string) error
 }

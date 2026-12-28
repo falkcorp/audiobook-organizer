@@ -150,7 +150,6 @@ type pebbleAPI interface {
 	CreateOperation(id string, opType string, folderPath *string) (*database.Operation, error)
 	CreateOperationChange(change *database.OperationChange) error
 	CreateOperationChanges(changes []*database.OperationChange) error
-	CreateOperationResult(result *database.OperationResult) error
 	CreatePlaylist(name string, seriesID *int, filePath string) (*database.Playlist, error)
 	CreateRole(role *database.Role) (*database.Role, error)
 	CreateSeries(name string, authorID *int) (*database.Series, error)
@@ -411,7 +410,6 @@ type pebbleAPI interface {
 	GetOperationChange(operationID string, changeID string) (*database.OperationChange, error)
 	GetOperationChanges(operationID string) ([]*database.OperationChange, error)
 	GetOperationLogs(operationID string) ([]database.OperationLog, error)
-	GetOperationResults(operationID string) ([]database.OperationResult, error)
 	GetOperationV2(id string) (_ *database.OperationV2Row, err error)
 	GetPendingDeferredITunesUpdates() ([]database.DeferredITunesUpdate, error)
 	GetPlaybackProgress(userID string, bookNumericID int) (*database.PlaybackProgress, error)

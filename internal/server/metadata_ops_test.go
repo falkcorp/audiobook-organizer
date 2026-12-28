@@ -151,8 +151,8 @@ func TestRunBookFetchPool_CtxCancelStopsPromptly(t *testing.T) {
 	}
 }
 
-// recordingStore embeds MockStore and captures CreateOperationResult rows plus a
-// seedable GetOperationResults response so resume/counter behavior is observable.
+// recordingStore embeds MockStore and captures result rows plus a
+// seedable list of earlier rows so resume/counter behavior is observable.
 type recordingStore struct {
 	*database.MockStore
 	mu       sync.Mutex

@@ -359,29 +359,14 @@ func TestCoverage_KVOperations(t *testing.T) {
 	assert.Len(t, pairs, 1)
 }
 
-// --- Operation Results ---
+// --- Recently completed operations ---
 
-func TestCoverage_OperationResults(t *testing.T) {
+func TestCoverage_RecentCompletedOperations(t *testing.T) {
 	store := setupCoverageDB(t)
 
 	// Create an operation first
 	op, err := store.CreateOperation("op-result-1", "organize", nil)
 	require.NoError(t, err)
-
-	// Create result
-	err = store.CreateOperationResult(&OperationResult{
-		OperationID: op.ID,
-		BookID:      "book-123",
-		ResultJSON:  `{"status": "moved"}`,
-		Status:      "success",
-	})
-	require.NoError(t, err)
-
-	// Get results
-	results, err := store.GetOperationResults(op.ID)
-	require.NoError(t, err)
-	assert.Len(t, results, 1)
-	assert.Equal(t, "book-123", results[0].BookID)
 
 	// Complete the operation
 	err = store.UpdateOperationStatus(op.ID, "completed", 1, 1, "done")

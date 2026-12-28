@@ -106,7 +106,6 @@ type jobsReadOperations interface {
 	GetOperationByID(id string) (*database.Operation, error)
 	GetOperationV2(id string) (*database.OperationV2Row, error)
 	database.ReviewDecisionReader
-	GetOperationResults(operationID string) ([]database.OperationResult, error)
 	ListOperations(limit, offset int) ([]database.Operation, int, error)
 	GetBookChanges(bookID string) ([]*database.OperationChange, error)
 }
@@ -259,7 +258,7 @@ func titleKeyOf(src any) authorcredit.TitleKey {
 // writes, whose row depends on the key.
 var jobsWriteLabels = []string{
 	"AddBookUserTag", "BatchCreateBookFiles", "CreateAuthor", "CreateBookFile", "CreateOperationChange",
-	"CreateOperationResult", "DeleteBook", "DeleteOperationWithLogs", "DeleteRawBatch",
+	"DeleteBook", "DeleteOperationWithLogs", "DeleteRawBatch",
 	"ModifyBook", "ModifyBookAuthors", "ModifyBookFile", "MoveBookFilesToBook", "PruneBookSnapshots",
 	"ReassignExternalIDs", "RecomputeBookAggregates",
 	"SetBookFileHash", "SetSetting", "SetUserBookState", "SetUserPosition", "UpdateBook", "UpdateBookFile",
@@ -552,12 +551,6 @@ func (w *booksJobsStore) CreateBookFile(file *database.BookFile) error {
 func (w *booksJobsStore) CreateOperationChange(change *database.OperationChange) error {
 	return w.gate.do(runless(), "CreateOperationChange", kindRef(ops.ResOperations), func(context.Context) error {
 		return database.RecordOperationChange(w.src, change)
-	})
-}
-
-func (w *booksJobsStore) CreateOperationResult(result *database.OperationResult) error {
-	return w.gate.do(runless(), "CreateOperationResult", kindRef(ops.ResOperations), func(context.Context) error {
-		return w.src.CreateOperationResult(result)
 	})
 }
 

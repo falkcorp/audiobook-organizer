@@ -158,6 +158,7 @@ func TestCandidateFetch_LogsEveryOutcomeAndCounts(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
+	results := resultsOf(s)
 	rec := newOutcomeRecorder("op-outcome-log")
 	if err := s.runMetadataCandidateFetchOp(context.Background(), params, rec); err != nil {
 		t.Fatalf("run: %v", err)
@@ -170,7 +171,7 @@ func TestCandidateFetch_LogsEveryOutcomeAndCounts(t *testing.T) {
 		}
 	}
 
-	rows, err := store.GetOperationResults("op-outcome-log")
+	rows, err := results.GetOperationResults("op-outcome-log")
 	if err != nil {
 		t.Fatalf("GetOperationResults: %v", err)
 	}
@@ -316,12 +317,13 @@ func TestCandidateFetch_ChapterTitleFallbacks(t *testing.T) {
 			if err != nil {
 				t.Fatalf("CreateBook: %v", err)
 			}
+			results := resultsOf(s)
 			rec := newOutcomeRecorder(fmt.Sprintf("op-chapter-%d", i))
 			params, _ := json.Marshal(metadataCandidateFetchOpParams{BookIDs: []string{b.ID}})
 			if err := s.runMetadataCandidateFetchOp(context.Background(), params, rec); err != nil {
 				t.Fatalf("run: %v", err)
 			}
-			rows, _ := store.GetOperationResults(fmt.Sprintf("op-chapter-%d", i))
+			rows, _ := results.GetOperationResults(fmt.Sprintf("op-chapter-%d", i))
 			if len(rows) != 1 {
 				t.Fatalf("rows = %d, want 1", len(rows))
 			}

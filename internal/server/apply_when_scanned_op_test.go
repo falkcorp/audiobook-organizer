@@ -166,10 +166,9 @@ func TestBatchApplyCandidates_QueuesTheBookTheScannerHoldsInsteadOf409(t *testin
 	defer func() { batchBookLockWait = old }()
 
 	store := newOpsFake(t)
-	store.EXPECT().GetOperationResults("op").Return(nil, nil)
 	reg := opsregistry.New(store, slog.New(slog.DiscardHandler), 1, nil)
 	s := &Server{store: store, opRegistry: reg}
-	serveResults(s, store)
+	serveResults(s, &resultLog{})
 	require.NoError(t, s.RegisterApplyWhenScannedOp(reg))
 
 	scan, err := scanlock.Books.LockSet(context.Background(), []string{"b1"})
@@ -309,7 +308,7 @@ func assertReviewReload(t *testing.T, s *Server, before []database.OperationResu
 	t.Helper()
 	require.Len(t, before, 1)
 	id := before[0].OperationID
-	after, err := s.Ops().GetOperationResults(id)
+	after, err := resultsOf(s).GetOperationResults(id)
 	require.NoError(t, err)
 	require.Equal(t, before, after)
 	rows, _, err := s.loadOpResultApplyInputs(context.Background(), id)
@@ -325,7 +324,7 @@ func TestApplyWhenScanned_ReviewLeavesFetchIntact(t *testing.T) {
 	s, cleanup := setupTestServer(t)
 	defer cleanup()
 	store := s.storeForWiring()
-	serveResults(s, store)
+	results := resultsOf(s)
 	s.metadataFetchService = metafetch.NewService(store)
 	s.fileIOPool = nil
 	duration := 36000
@@ -337,8 +336,8 @@ func TestApplyWhenScanned_ReviewLeavesFetchIntact(t *testing.T) {
 	cr.Candidate.Author = "An Author"
 	raw, err := json.Marshal(cr)
 	require.NoError(t, err)
-	require.NoError(t, store.CreateOperationResult(&database.OperationResult{OperationID: "queued", BookID: book.ID, Status: "matched", ResultJSON: string(raw)}))
-	before, err := store.GetOperationResults("queued")
+	require.NoError(t, results.CreateOperationResult(&database.OperationResult{OperationID: "queued", BookID: book.ID, Status: "matched", ResultJSON: string(raw)}))
+	before, err := results.GetOperationResults("queued")
 	require.NoError(t, err)
 	q := metadatahandler.QueuedApply{OperationID: "queued", BookID: book.ID}
 	ctx := auth.WithUser(context.Background(), &database.User{ID: "reviewer"})

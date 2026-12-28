@@ -102,7 +102,7 @@ func TestRunBulkMetadataFetchForBookIDs_FastPath_UnderThreshold(t *testing.T) {
 	srv := &Server{store: store, metadataFetchService: mfs}
 
 	_, err := srv.runBulkMetadataFetchForBookIDs(
-		withResultRun(context.Background(), "op-fastpath-under", store),
+		withResultRun(context.Background(), "op-fastpath-under", &resultLog{}),
 		"op-fastpath-under",
 		[]string{"b1", "b2", "b3"},
 		operations.BulkMetadataFetchParams{},
@@ -150,7 +150,7 @@ func TestRunBulkMetadataFetchForBookIDs_MapPath_AtThreshold(t *testing.T) {
 	srv := &Server{store: store, metadataFetchService: mfs}
 
 	_, err := srv.runBulkMetadataFetchForBookIDs(
-		withResultRun(context.Background(), "op-fastpath-at-threshold", store),
+		withResultRun(context.Background(), "op-fastpath-at-threshold", &resultLog{}),
 		"op-fastpath-at-threshold",
 		ids,
 		operations.BulkMetadataFetchParams{},
@@ -181,7 +181,7 @@ func TestRunBulkMetadataFetchForBookIDs_NilAuthorID_BothBranches(t *testing.T) {
 	srv := &Server{store: store, metadataFetchService: mfs}
 
 	_, err := srv.runBulkMetadataFetchForBookIDs(
-		withResultRun(context.Background(), "op-fastpath-nil-author", store),
+		withResultRun(context.Background(), "op-fastpath-nil-author", &resultLog{}),
 		"op-fastpath-nil-author",
 		[]string{"solo"},
 		operations.BulkMetadataFetchParams{},

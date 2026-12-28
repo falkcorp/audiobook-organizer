@@ -45,13 +45,6 @@ type OperationLogStore interface {
 	GetOperationLogs(operationID string) ([]OperationLog, error)
 }
 
-// OperationResultStore covers per-item operation results.
-type OperationResultStore interface {
-	// Per-book result rows
-	CreateOperationResult(result *OperationResult) error
-	GetOperationResults(operationID string) ([]OperationResult, error)
-}
-
 // OperationPruner covers retention: pruning and per-run deletion. The
 // by-status bulk delete that used to live here backed only the retired
 // DELETE /operations/history (SV-01, 2026-09-11) and went with it.
@@ -89,6 +82,5 @@ type OperationStore interface {
 	OperationReader
 	OperationChangeStore
 	OperationLogStore
-	OperationResultStore
 	OperationPruner
 }

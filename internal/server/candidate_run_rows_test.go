@@ -55,13 +55,9 @@ func (c fetchRowClient) Rows(_ context.Context, id tasks.RunID) iter.Seq2[tasks.
 type rowFetch struct {
 	*booksT7Writer
 	candidateFetchReads
-	legacy  *database.PebbleStore
 	fetched []string
 }
 
-func (f *rowFetch) GetOperationResults(id string) ([]database.OperationResult, error) {
-	return f.legacy.GetOperationResults(id)
-}
 func (f *rowFetch) NewFolderMemo() *metabatch.FolderMemo              { return nil }
 func (f *rowFetch) ClaimBook(context.Context, string) (func(), error) { return func() {}, nil }
 func (f *rowFetch) FetchCandidate(_ context.Context, _ *rate.Limiter, _, id string, _, _ bool, _ *metabatch.FolderMemo, _ bool) CandidateResult {
@@ -73,16 +69,13 @@ func TestCandidateRunRowsRestart(t *testing.T) {
 	old := config.AppConfig.MetadataCandidateFetchWorkers
 	config.AppConfig.MetadataCandidateFetchWorkers = 1
 	defer func() { config.AppConfig.MetadataCandidateFetchWorkers = old }()
-	store, err := database.NewPebbleStoreInMemory(t.TempDir())
-	require.NoError(t, err)
-	defer store.Close()
 	p := metadataCandidateFetchOpParams{BookIDs: []string{"a", "b", "c", "d"}}
 	var rows []tasks.Row
 	attempt := func(stop int) []string {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		rc := tasks.NewRC(fetchRowHost{ctx: ctx, rows: &rows})
-		f := &rowFetch{booksT7Writer: &booksT7Writer{rc: rc}, legacy: store}
+		f := &rowFetch{booksT7Writer: &booksT7Writer{rc: rc}}
 		ctx = runrecords.WithRun(ctx, rc, fetchRowClient{rows: rows})
 		err := candidateFetchCore(ctx, p, candidateFetchEnv{
 			Store: f, Writer: f, LogOutcome: func(CandidateResult) {
@@ -109,9 +102,6 @@ func TestCandidateRunRowsRestart(t *testing.T) {
 		require.Equal(t, "matched", row.Class)
 		require.Equal(t, row.ID, row.Subjects[0].ID)
 	}
-	legacy, err := store.GetOperationResults("fetch")
-	require.NoError(t, err)
-	require.Empty(t, legacy)
 	combined, err := runrecords.New(fetchRowClient{rows: rows}).Results(t.Context(), "fetch")
 	require.NoError(t, err)
 	require.Len(t, combined, 4)

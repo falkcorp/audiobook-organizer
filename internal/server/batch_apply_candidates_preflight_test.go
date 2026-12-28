@@ -33,8 +33,9 @@ import (
 // plan is made to fail with a malformed file-naming format spec, the plan
 // error reachable with a mock store (see apply_rename_collision_test.go).
 type preflightFixture struct {
-	store *database.MockStore
-	files []string
+	results *resultLog
+	store   *database.MockStore
+	files   []string
 
 	mu              sync.Mutex
 	updates         int
@@ -71,10 +72,8 @@ func newPreflightFixture(t *testing.T, store *database.MockStore, fileNamingPatt
 	resultJSON, err := json.Marshal(cr)
 	require.NoError(t, err)
 
-	f := &preflightFixture{store: store, files: []string{a, b}}
-	store.GetOperationResultsFunc = func(string) ([]database.OperationResult, error) {
-		return []database.OperationResult{{OperationID: "op", BookID: "b1", ResultJSON: string(resultJSON), Status: "matched"}}, nil
-	}
+	f := &preflightFixture{store: store, results: &resultLog{}, files: []string{a, b}}
+	require.NoError(t, f.results.CreateOperationResult(&database.OperationResult{OperationID: "op", BookID: "b1", ResultJSON: string(resultJSON), Status: "matched"}))
 	store.GetBookByIDFunc = func(string) (*database.Book, error) { c := book; return &c, nil }
 	store.GetBookFilesFunc = func(string) ([]database.BookFile, error) {
 		return []database.BookFile{
@@ -113,11 +112,11 @@ func stoppedPool() *FileIOPool {
 	return p
 }
 
-func runBatchApplyCandidates(t *testing.T, store *database.MockStore, pool *FileIOPool) *httptest.ResponseRecorder {
+func runBatchApplyCandidates(t *testing.T, f *preflightFixture, pool *FileIOPool) *httptest.ResponseRecorder {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
-	s := &Server{store: store, metadataFetchService: metafetch.NewService(store), fileIOPool: pool}
-	serveResults(s, store)
+	s := &Server{store: f.store, metadataFetchService: metafetch.NewService(f.store), fileIOPool: pool}
+	serveResults(s, f.results)
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
 	c.Request = httptest.NewRequest(http.MethodPost, "/api/v1/metadata/batch-apply-candidates",
@@ -135,7 +134,7 @@ func TestBatchApplyCandidates_RenamePreflightRefusesBeforeAnyWrite(t *testing.T)
 	store := failOnWriteStore(t) // every write method fails the test
 	f := newPreflightFixture(t, store, "{title} - {track:x}")
 
-	w := runBatchApplyCandidates(t, store, stoppedPool())
+	w := runBatchApplyCandidates(t, f, stoppedPool())
 
 	body := w.Body.String()
 	require.Contains(t, body, `"applied":0`, body)
@@ -155,7 +154,7 @@ func TestBatchApplyCandidates_PassingPreflightApplies(t *testing.T) {
 	f := newPreflightFixture(t, store, "{title} - {track:02d}")
 	f.countWrites()
 
-	w := runBatchApplyCandidates(t, store, stoppedPool())
+	w := runBatchApplyCandidates(t, f, stoppedPool())
 
 	body := w.Body.String()
 	require.Contains(t, body, `"applied":1`, body)
@@ -173,7 +172,7 @@ func TestBatchApplyCandidates_NoFilePoolSkipsRenamePreflight(t *testing.T) {
 	f := newPreflightFixture(t, store, "{title} - {track:x}")
 	f.countWrites()
 
-	w := runBatchApplyCandidates(t, store, nil)
+	w := runBatchApplyCandidates(t, f, nil)
 
 	body := w.Body.String()
 	require.Contains(t, body, `"applied":1`, body)

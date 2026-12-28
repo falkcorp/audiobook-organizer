@@ -397,10 +397,6 @@ func (r booksT7Reads) ReviewDecisions(runID string) (map[string]database.ReviewD
 	return r.s.Ops().ReviewDecisions(runID)
 }
 
-func (r booksT7Reads) GetOperationResults(operationID string) ([]database.OperationResult, error) {
-	return headCandidateFetch{s: r.s}.GetOperationResults(operationID)
-}
-
 func (r booksT7Reads) NewFolderMemo() *metabatch.FolderMemo {
 	return headCandidateFetch{s: r.s}.NewFolderMemo()
 }
