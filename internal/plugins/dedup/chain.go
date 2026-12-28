@@ -39,8 +39,6 @@ const (
 	childWaiting childEvent = iota
 	// childQueued: the child has not started (HEAD's operation row says queued).
 	childQueued
-	// childPaused: an operator pause is parking the child.
-	childPaused
 	// childRunning: the child's row changed (HEAD only).
 	childRunning
 )
@@ -167,11 +165,6 @@ func runChainChild(ctx context.Context, env chainEnv, c chainChild, childID *str
 		case childQueued:
 			env.Progress(c.Base+share, c.Total, c.Head+" — waiting to start (queued behind other work)")
 			record(false)
-		case childPaused:
-			// The operator pause parks a RunItems child between items and keeps
-			// only ITS in-memory liveness clock stamped; its row does not change.
-			// Mirror the gate so a long pause does not get this run reaped.
-			env.Progress(c.Base+share, c.Total, c.Head+" — paused by an operator")
 		default: // the running child's row changed
 			if o.Total > 0 {
 				// Monotonic within the step: full-scan runs two 0..N phases, and a

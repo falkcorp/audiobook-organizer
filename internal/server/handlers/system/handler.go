@@ -61,7 +61,6 @@ type Handler struct {
 	// configFirstRun reports the first-run window (no user exists and setup is
 	// not complete); nil is never in it. See WithConfigFirstRun.
 	configFirstRun func() bool
-	opLogs         OperationLogsProvider
 
 	// now is the clock HealthCheck stamps its answer with; nil is time.Now.
 	// Set by WithClock, so a test can pin the one volatile field of an
@@ -264,7 +263,6 @@ type DegradedSource interface {
 func New(
 	getStore func() SystemStore,
 	systemSvc SystemService,
-	opLogs OperationLogsProvider,
 	getDiskStats func(path string) (total, free uint64, err error),
 	appVersion func() string,
 	filterReviewedAuthorGroups func([]dedup.AuthorDedupGroup) []dedup.AuthorDedupGroup,
@@ -273,7 +271,6 @@ func New(
 	return &Handler{
 		getStore:                   getStore,
 		systemSvc:                  systemSvc,
-		opLogs:                     opLogs,
 		getDiskStats:               getDiskStats,
 		appVersion:                 appVersion,
 		filterReviewedAuthorGroups: filterReviewedAuthorGroups,
@@ -595,46 +592,6 @@ func (h *Handler) GetSystemStorage(c *gin.Context) {
 		"quota_enabled":       config.AppConfig.EnableDiskQuota,
 		"quota_percent":       config.AppConfig.DiskQuotaPercent,
 		"user_quotas_enabled": config.AppConfig.EnableUserQuotas,
-	})
-}
-
-// GetSystemLogs implements GET /system/logs.
-func (h *Handler) GetSystemLogs(c *gin.Context) {
-	// For operation-specific logs, redirect to the operations handler.
-	if id := c.Query("operation_id"); id != "" {
-		h.opLogs.OperationLogsByID(c, id)
-		return
-	}
-
-	level := c.Query("level")
-	params := httputil.ParsePaginationParams(c)
-
-	// A line that names other users' own data (the predicate the activity log,
-	// the diagnostics export and /system/activity-log use) is left out unless the
-	// caller holds users.manage, and the total counts only what is served.
-	mayRead := func(sysinfo.SystemLogEntry) bool { return true }
-	if reader := h.repairsAccess.For(c); !reader.MayReadUserData() {
-		mayRead = func(e sysinfo.SystemLogEntry) bool {
-			if activity.NamesOthersUserLog("", e.Message) || reader.NamesHiddenBook(e.Message) {
-				return false
-			}
-			if e.Details != nil && reader.NamesHiddenBook(*e.Details) {
-				return false
-			}
-			return e.Details == nil || !activity.NamesOthersUserLog("", *e.Details)
-		}
-	}
-	logs, total, err := h.systemSvc.CollectSystemLogs(level, params.Search, params.Limit, params.Offset, mayRead)
-	if err != nil {
-		httputil.InternalError(c, "failed to get system logs", err)
-		return
-	}
-
-	httputil.RespondWithOK(c, gin.H{
-		"logs":   logs,
-		"limit":  params.Limit,
-		"offset": params.Offset,
-		"total":  total,
 	})
 }
 

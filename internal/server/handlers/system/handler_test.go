@@ -29,11 +29,8 @@ import (
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	databasemocks "github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
-	"github.com/falkcorp/audiobook-organizer/internal/repairs"
-	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/system"
 	systemmocks "github.com/falkcorp/audiobook-organizer/internal/server/handlers/system/mocks"
 	"github.com/falkcorp/audiobook-organizer/internal/sysinfo"
@@ -48,7 +45,6 @@ import (
 type deps struct {
 	store  *systemmocks.MockSystemStore
 	sysSvc *systemmocks.MockSystemService
-	opLogs *systemmocks.MockOperationLogsProvider
 }
 
 // newTestHandler builds a Handler with all-mock deps and benign stub funcs.
@@ -58,36 +54,14 @@ func newTestHandler(t *testing.T) (*system.Handler, deps) {
 	d := deps{
 		store:  systemmocks.NewMockSystemStore(t),
 		sysSvc: systemmocks.NewMockSystemService(t),
-		opLogs: systemmocks.NewMockOperationLogsProvider(t),
 	}
 	h := system.New(
 		func() system.SystemStore { return d.store },
 		d.sysSvc,
-		d.opLogs,
 		func(path string) (uint64, uint64, error) { return 1000, 400, nil },
 		func() string { return "test-version" },
 		func(g []dedup.AuthorDedupGroup) []dedup.AuthorDedupGroup { return g },
 		nil, // getDegraded: no startup runner
-	)
-	return h, d
-}
-
-// newTestHandlerWithOpLogs is newTestHandler with a real operation-logs provider.
-func newTestHandlerWithOpLogs(t *testing.T, opLogs system.OperationLogsProvider) (*system.Handler, deps) {
-	t.Helper()
-	gin.SetMode(gin.TestMode)
-	d := deps{
-		store:  systemmocks.NewMockSystemStore(t),
-		sysSvc: systemmocks.NewMockSystemService(t),
-	}
-	h := system.New(
-		func() system.SystemStore { return d.store },
-		d.sysSvc,
-		opLogs,
-		func(path string) (uint64, uint64, error) { return 1000, 400, nil },
-		func() string { return "test-version" },
-		func(g []dedup.AuthorDedupGroup) []dedup.AuthorDedupGroup { return g },
-		nil,
 	)
 	return h, d
 }
@@ -251,71 +225,6 @@ func TestGetSystemStorage_OK(t *testing.T) {
 	data := resp["data"].(map[string]any)
 	assert.Equal(t, float64(1000), data["total_bytes"])
 	assert.Equal(t, float64(600), data["used_bytes"])
-}
-
-// --- GetSystemLogs ---
-
-func TestGetSystemLogs_DelegatesToOperationLogs(t *testing.T) {
-	h, d := newTestHandler(t)
-	// The id must arrive as an argument: GetOperationLogs(c) read c.Param("id"),
-	// which is empty on /system/logs, so the branch served nothing.
-	d.opLogs.EXPECT().OperationLogsByID(mock.Anything, "op-1").Run(func(c *gin.Context, _ string) {
-		c.JSON(http.StatusOK, gin.H{"delegated": true})
-	}).Return()
-
-	w := run(http.MethodGet, "/system/logs", "/system/logs?operation_id=op-1", nil, func(r *gin.Engine) {
-		r.GET("/system/logs", h.GetSystemLogs)
-	})
-	assert.Equal(t, http.StatusOK, w.Code)
-	assert.Contains(t, w.Body.String(), "delegated")
-}
-
-// systemLogsWithRealOpLogs wires GET /system/logs to a real OperationsV2Handler
-// (not the mock provider), so the operation_id branch is exercised end to end.
-func systemLogsWithRealOpLogs(t *testing.T, store *databasemocks.MockOpsV2Store) *httptest.ResponseRecorder {
-	t.Helper()
-	h, _ := newTestHandlerWithOpLogs(t, handlers.NewOperationsV2Handler(store, nil, nil, false))
-	return run(http.MethodGet, "/system/logs", "/system/logs?operation_id=op-1", nil, func(r *gin.Engine) {
-		r.GET("/system/logs", h.GetSystemLogs)
-	})
-}
-
-// GET /system/logs?operation_id=X returns X's logs.
-func TestGetSystemLogs_OperationIDServesThatOperationsLogs(t *testing.T) {
-	store := databasemocks.NewMockOpsV2Store(t)
-	store.EXPECT().GetOperationV2("op-1").Return(nil, nil)
-	store.EXPECT().GetOpLogsV2("op-1", 50).Return([]database.OpLogV2Row{
-		{OperationID: "op-1", Level: "info", Message: "scanned Year One"},
-	}, nil)
-
-	w := systemLogsWithRealOpLogs(t, store)
-	assert.Equal(t, http.StatusOK, w.Code)
-	assert.Contains(t, w.Body.String(), "scanned Year One")
-}
-
-// An operation the caller may not read is refused here exactly as on the
-// operation's own route: the visibility gate is shared.
-func TestGetSystemLogs_OperationIDRefusesAnUnreadableOperation(t *testing.T) {
-	store := databasemocks.NewMockOpsV2Store(t)
-	store.EXPECT().GetOperationV2("op-1").Return(&database.OperationV2Row{
-		ID: "op-1", DefID: repairs.PlanOpID, Params: `{"fixer_id":"needs.users"}`,
-	}, nil)
-	// No GetOpLogsV2 expectation: reading the lines at all is the failure.
-
-	w := systemLogsWithRealOpLogs(t, store)
-	assert.Equal(t, http.StatusForbidden, w.Code)
-	assert.NotContains(t, w.Body.String(), "REPAIRS-LOG-LINE")
-}
-
-func TestGetSystemLogs_Collect(t *testing.T) {
-	h, d := newTestHandler(t)
-	d.sysSvc.EXPECT().CollectSystemLogs(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
-		Return([]sysinfo.SystemLogEntry{{Message: "hello"}}, 1, nil)
-
-	w := run(http.MethodGet, "/system/logs", "/system/logs", nil, func(r *gin.Engine) {
-		r.GET("/system/logs", h.GetSystemLogs)
-	})
-	assert.Equal(t, http.StatusOK, w.Code)
 }
 
 // --- GetSystemActivityLog ---

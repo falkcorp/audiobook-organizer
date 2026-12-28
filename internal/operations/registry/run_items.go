@@ -30,12 +30,10 @@ const (
 // RunItemsOptions configures a RunItems call (taskkit.ItemsOptions).
 type RunItemsOptions = taskkit.ItemsOptions
 
-// RunItems is taskkit.RunItems with HEAD's per-item gates before each item's
-// clock starts: a paused op parks the next item (an item already inside fn runs
-// to completion), returning ctx.Err() if the op is canceled while parked; and a
-// metadata op running under a scan stand-down hold renews it per item, so a
+// RunItems is taskkit.RunItems with HEAD's per-item gate before each item's
+// clock starts: a metadata op running under a scan stand-down hold renews it per item, so a
 // lost hold stops the item before its write rather than after it. A caller's
-// own BeforeItem runs after them.
+// own BeforeItem runs after it.
 func RunItems[T any](ctx context.Context, r taskkit.ItemsReporter, items []T, fn func(ctx context.Context, item T) error, opts ...RunItemsOptions) error {
 	var opt RunItemsOptions
 	if len(opts) > 0 {
@@ -43,11 +41,6 @@ func RunItems[T any](ctx context.Context, r taskkit.ItemsReporter, items []T, fn
 	}
 	own := opt.BeforeItem
 	opt.BeforeItem = func(ctx context.Context, label string) error {
-		if globalPauseGate.IsPaused() {
-			if err := globalPauseGate.Wait(ctx, r, label); err != nil {
-				return err
-			}
-		}
 		if h := holdFromContext(ctx); h != nil {
 			if err := h.Checkpoint(); err != nil {
 				return err

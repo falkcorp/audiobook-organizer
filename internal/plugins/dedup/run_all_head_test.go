@@ -113,18 +113,10 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // defaultRunAllPollInterval is how often a running step's child row is read.
 const defaultRunAllPollInterval = 5 * time.Second
-
-func (p *Plugin) operationsPaused() bool {
-	if p.operationsPausedFn != nil {
-		return p.operationsPausedFn()
-	}
-	return opsregistry.OperationsPaused()
-}
 
 func (p *Plugin) rescorePreview(ctx context.Context) (dedupengine.RescoreResult, error) {
 	if p.rescorePreviewFn != nil {

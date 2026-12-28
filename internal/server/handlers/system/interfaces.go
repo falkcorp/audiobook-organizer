@@ -16,7 +16,6 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/sysinfo"
-	"github.com/gin-gonic/gin"
 )
 
 // SystemStatsStore reads and invalidates the cached library-wide statistics.
@@ -99,19 +98,7 @@ type SystemStore interface {
 }
 
 // SystemService is the narrow *sysinfo.SystemService subset used by
-// getSystemStatus / getSystemLogs.
+// getSystemStatus.
 type SystemService interface {
 	CollectSystemStatus(mayRead sysinfo.OperationReadCheck) (*sysinfo.SystemStatus, error)
-	CollectSystemLogs(level, search string, limit, offset int, mayRead sysinfo.LogReadCheck) ([]sysinfo.SystemLogEntry, int, error)
-}
-
-// OperationLogsProvider lets getSystemLogs delegate the operation_id branch to
-// the already-migrated operations-domain handler without importing the
-// operations sub-package (avoiding coupling). The controller passes
-// *operations.Handler, which satisfies this interface via its
-// OperationLogsByID method. The operation id is an argument, not a gin route
-// param: GET /system/logs carries it as ?operation_id=, where c.Param("id") is
-// empty.
-type OperationLogsProvider interface {
-	OperationLogsByID(c *gin.Context, id string)
 }

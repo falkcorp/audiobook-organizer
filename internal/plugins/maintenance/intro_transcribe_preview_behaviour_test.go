@@ -17,6 +17,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/serverdecode"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 )
 
 // liveTranscribeParams adds dry_run=false to a params object (empty means {}):
@@ -137,7 +138,7 @@ func TestPreviewBehaviour_TranscribeBookIntros(t *testing.T) {
 					t.Setenv(serverdecode.EnvVar, "1")
 				}
 
-				params, err := def.Preview.Resolve(json.RawMessage("{"+strings.TrimPrefix(extra, ",")+"}"), tc.mode)
+				params, err := previewtest.Resolve(def.Preview, json.RawMessage("{"+strings.TrimPrefix(extra, ",")+"}"), tc.mode)
 				if err != nil {
 					t.Fatalf("Resolve(%s): %v", tc.mode, err)
 				}

@@ -10,6 +10,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 )
 
 // registerCronPreviewDef registers a scheduled def (dedupe collapses any
@@ -29,7 +30,7 @@ func registerCronPreviewDef(t *testing.T, r *registry.Registry, id string) regis
 
 func resolved(t *testing.T, def registry.OperationDef, params, mode string) json.RawMessage {
 	t.Helper()
-	out, err := def.Preview.Resolve(json.RawMessage(params), mode)
+	out, err := previewtest.Resolve(def.Preview, json.RawMessage(params), mode)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -477,7 +477,6 @@ func (h *v3Host) Enqueue(def ops.Definition, params json.RawMessage, cfg ops.Enq
 func (h *v3Host) Await(ctx context.Context, ref ops.RunRef) (ops.Outcome, error) {
 	row, err := childop.Follow(ctx, h.r.store, ref.ID, childop.Options{
 		Interval:  awaitPollInterval,
-		Paused:    OperationsPaused,
 		OnObserve: func(childop.Observation) { h.Touch() },
 	})
 	if err != nil {

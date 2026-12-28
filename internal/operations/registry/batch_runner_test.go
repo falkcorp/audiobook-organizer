@@ -849,35 +849,6 @@ func TestFinishRunsAfterCancel(t *testing.T) {
 	}
 }
 
-func TestPauseGateHonored(t *testing.T) {
-	globalPauseGate.Pause("test", "t")
-	defer globalPauseGate.Resume()
-	var ran atomic.Int64
-	job, rc, cancel := openJob(t, seq(20), batchOpts{size: 5, workers: 4}, func(*ops.ItemRC, int) error {
-		ran.Add(1)
-		return nil
-	})
-	defer cancel()
-	done := make(chan error, 1)
-	go func() {
-		_, _, err := runBatch(rc.Context(), batchConfig{opID: "op", job: job, rc: rc, commitEvery: -1})
-		done <- err
-	}()
-	time.Sleep(100 * time.Millisecond)
-	if ran.Load() != 0 {
-		t.Fatalf("%d items ran while operations were paused", ran.Load())
-	}
-	globalPauseGate.Resume()
-	select {
-	case err := <-done:
-		if err != nil || ran.Load() != 20 {
-			t.Fatalf("after resume: %v, ran %d", err, ran.Load())
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("the run did not continue after the pause was lifted")
-	}
-}
-
 func TestStuckWorkerMarked(t *testing.T) {
 	store := newMemLedgerStore(t)
 	release := make(chan struct{})

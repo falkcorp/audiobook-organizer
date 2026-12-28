@@ -13,7 +13,6 @@ import (
 	audiobookspkg "github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	"github.com/falkcorp/audiobook-organizer/internal/batch"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	audiobookshandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/audiobooks"
 	entities "github.com/falkcorp/audiobook-organizer/internal/server/handlers/entities"
 	operations "github.com/falkcorp/audiobook-organizer/internal/server/handlers/operations"
@@ -27,16 +26,11 @@ import (
 // store + injected funcs. The operations domain handlers were extracted into
 // the handlers/operations sub-package; the whitebox handler tests in
 // handlers_unit_test.go still exercise the real store → JSON-envelope path
-// through this constructor. The registry/scheduler/pipeline/scanStore deps and
-// the three injected funcs are stubbed because the migrated store-only handlers
-// under test (status/list/logs/result/changes) never reach them.
+// through this constructor. The injected funcs are the ones wireHandlers passes, minus
+// the caller checks.
 func newOperationsHandler(s *Server) *operations.Handler {
 	return operations.New(
 		s.storeForWiring(),
-		nil, // registry
-		nil, // scheduler
-		nil, // pipeline (ScanCanceler)
-		nil, // scanStore (AIScanLister)
 		s.collectStaleOperations,
 		func() (int, error) { return s.Ops().RepairOpsV2MissingCompletedAt() },
 		func(changes []*database.OperationChange) (*undo.UndoConflictReport, error) {
@@ -79,14 +73,9 @@ func newSystemHandler(s *Server) *system.Handler {
 	if s.systemService != nil {
 		sysSvc = s.systemService
 	}
-	// Mirrors wireHandlers: OperationLogsProvider is the v2 handler now. The
-	// legacy one fell back to the `operations` table, which never leaves pending.
-	var opLogs system.OperationLogsProvider = handlers.NewOperationsV2Handler(
-		database.GetOpsV2(s.Ops()), nil, nil, false)
 	return system.New(
 		func() system.SystemStore { return s.storeForWiring() },
 		sysSvc,
-		opLogs,
 		getDiskStats,
 		func() string { return appVersion },
 		s.filterReviewedAuthorGroups,

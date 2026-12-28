@@ -6,14 +6,9 @@ package server
 import (
 	"context"
 	"log/slog"
-	"net/http"
-	"net/http/httptest"
 	"slices"
-	"strings"
-	"sync"
 	"testing"
 
-	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
@@ -21,8 +16,6 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	dbmocks "github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
-	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
-	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/opsv3"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/tasks"
 )
@@ -31,30 +24,7 @@ import (
 // def declared scan.trigger, which is only the start route's blanket floor, so
 // a role that could start a scan could also reorganize the library. These tests
 // write the expected permission out in full (not derived from the def) so they
-// fail if the def regresses, and drive the real start handler against the real
-// def so they fail if the enforcement is bypassed.
-
-// enqueueSpy is the real registry (so Def returns the real registered def, with
-// its real Permissions) whose EnqueueOp records the call instead of running an
-// organize against a test server.
-type enqueueSpy struct {
-	*opsregistry.Registry
-	mu     sync.Mutex
-	queued []string
-}
-
-func (s *enqueueSpy) EnqueueOp(_ context.Context, defID string, _ any, _ ...opsregistry.EnqueueOption) (string, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.queued = append(s.queued, defID)
-	return "op-organize-1", nil
-}
-
-func (s *enqueueSpy) enqueued() []string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return append([]string(nil), s.queued...)
-}
+// fail if the def regresses.
 
 func organizeTestRegistry(t *testing.T) *opsregistry.Registry {
 	t.Helper()
@@ -74,38 +44,6 @@ func TestLibraryOrganizeDefRequiresLibraryOrganize(t *testing.T) {
 	// (t7StartRequirement derives the requirement from this list), and
 	// library.organize is what makes it refuse a scan-only caller.
 	require.Equal(t, []auth.Permission{auth.PermScanTrigger, auth.PermLibraryOrganize}, def.Permissions)
-}
-
-// startLibraryOrganize drives POST /operations/v2 {def_id: library.organize}
-// through the real handler as a caller holding perms.
-func startLibraryOrganize(t *testing.T, spy *enqueueSpy, perms ...auth.Permission) *httptest.ResponseRecorder {
-	t.Helper()
-	gin.SetMode(gin.TestMode)
-	w := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(w)
-	req := httptest.NewRequest(http.MethodPost, "/operations/v2", strings.NewReader(`{"def_id":"library.organize"}`))
-	req.Header.Set("Content-Type", "application/json")
-	c.Request = req.WithContext(auth.WithPermissions(req.Context(), perms))
-	handlers.NewOperationsV2Handler(nil, spy, nil, true).TriggerOperationV2(c)
-	return w
-}
-
-func TestLibraryOrganizeStart_ScanTriggerAloneIsRefused(t *testing.T) {
-	spy := &enqueueSpy{Registry: organizeTestRegistry(t)}
-	w := startLibraryOrganize(t, spy, auth.PermScanTrigger)
-
-	require.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
-	require.Contains(t, w.Body.String(), "permission denied: library.organize")
-	require.Empty(t, spy.enqueued(), "a refused caller must not enqueue the organize")
-}
-
-func TestLibraryOrganizeStart_LibraryOrganizeHolderRuns(t *testing.T) {
-	spy := &enqueueSpy{Registry: organizeTestRegistry(t)}
-	w := startLibraryOrganize(t, spy, auth.PermScanTrigger, auth.PermLibraryOrganize)
-
-	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
-	require.Contains(t, w.Body.String(), "op-organize-1")
-	require.Equal(t, []string{"library.organize"}, spy.enqueued())
 }
 
 // seededRolePermissions is the permission set auth.SeedRoles gives each seed
@@ -130,72 +68,24 @@ func seededRolePermissions(t *testing.T) map[string][]auth.Permission {
 	return rec.roles
 }
 
-// The seeded admin and editor roles keep starting an organize: the change
-// narrows custom roles that hold scan.trigger without library.organize, not
-// the seeded ones. The viewer and fp-worker roles never could.
-func TestLibraryOrganizeStart_SeededRolesFollowTheSeed(t *testing.T) {
+// The seeded admin and editor roles hold what an organize needs: the change
+// narrowed custom roles that hold scan.trigger without library.organize, not
+// the seeded ones. The viewer and fp-worker roles never could start one.
+func TestLibraryOrganize_SeededRolesFollowTheSeed(t *testing.T) {
+	def, ok := organizeTestRegistry(t).Def("library.organize")
+	require.True(t, ok)
 	roles := seededRolePermissions(t)
-	require.Contains(t, roles, auth.SeedRoleAdmin)
-	require.Contains(t, roles, auth.SeedRoleEditor)
-	require.Contains(t, roles, auth.SeedRoleViewer)
-	require.Contains(t, roles, auth.SeedRoleFPWorker)
-
-	for role, perms := range roles {
-		wantRuns := slices.Contains(perms, auth.PermScanTrigger) && slices.Contains(perms, auth.PermLibraryOrganize)
-		t.Run(role, func(t *testing.T) {
-			spy := &enqueueSpy{Registry: organizeTestRegistry(t)}
-			w := startLibraryOrganize(t, spy, perms...)
-			if wantRuns {
-				require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
-			} else {
-				require.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
-				require.Empty(t, spy.enqueued())
-			}
-		})
+	for role, want := range map[string]bool{
+		auth.SeedRoleAdmin: true, auth.SeedRoleEditor: true, auth.SeedRoleViewer: false, auth.SeedRoleFPWorker: false,
+	} {
+		perms, ok := roles[role]
+		require.True(t, ok, "%s is not seeded", role)
+		holdsAll := true
+		for _, p := range def.Permissions {
+			holdsAll = holdsAll && slices.Contains(perms, p)
+		}
+		require.Equal(t, want, holdsAll, "%s may start an organize", role)
 	}
-	// Non-vacuous: the two roles an organize is meant for must be among those that run.
-	for _, role := range []string{auth.SeedRoleAdmin, auth.SeedRoleEditor} {
-		require.True(t, slices.Contains(roles[role], auth.PermLibraryOrganize), "%s lost library.organize", role)
-		require.True(t, slices.Contains(roles[role], auth.PermScanTrigger), "%s lost scan.trigger", role)
-	}
-}
-
-// v3 StartRun (POST /api/v3/ops/defs/:id/runs) judges the same declared
-// permissions through its own handler. The route's floor is scan.trigger, so a
-// scan-only caller reaches the handler and must be refused there. The registry
-// behind it is the real one and the catalog is the server's own opsV3Defs, so
-// the permissions are the ones the v3 adapter hands the handler.
-func startLibraryOrganizeV3(t *testing.T, spy *enqueueSpy, perms ...auth.Permission) *httptest.ResponseRecorder {
-	t.Helper()
-	gin.SetMode(gin.TestMode)
-	h := opsv3.New(opsv3.Deps{Defs: &opsV3Defs{reg: spy.Registry}, Enqueuer: spy})
-	w := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(w)
-	req := httptest.NewRequest(http.MethodPost, "/ops/defs/library.organize/runs", strings.NewReader(`{"mode":"live"}`))
-	req.Header.Set("Content-Type", "application/json")
-	ctx := auth.WithPermissions(req.Context(), perms)
-	ctx = auth.WithUser(ctx, &database.User{ID: "u-bruce", Username: "bruce"})
-	c.Request = req.WithContext(ctx)
-	c.Params = gin.Params{{Key: "id", Value: "library.organize"}}
-	h.StartRun(c)
-	return w
-}
-
-func TestLibraryOrganizeStartV3_ScanTriggerAloneIsRefused(t *testing.T) {
-	spy := &enqueueSpy{Registry: organizeTestRegistry(t)}
-	w := startLibraryOrganizeV3(t, spy, auth.PermScanTrigger)
-
-	require.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
-	require.Contains(t, w.Body.String(), "permission denied: library.organize")
-	require.Empty(t, spy.enqueued(), "a refused caller must not enqueue the organize")
-}
-
-func TestLibraryOrganizeStartV3_LibraryOrganizeHolderRuns(t *testing.T) {
-	spy := &enqueueSpy{Registry: organizeTestRegistry(t)}
-	w := startLibraryOrganizeV3(t, spy, auth.PermScanTrigger, auth.PermLibraryOrganize)
-
-	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
-	require.Equal(t, []string{"library.organize"}, spy.enqueued())
 }
 
 // A system-initiated run (the library_organize schedule's TriggerFn,

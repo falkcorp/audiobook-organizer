@@ -219,85 +219,16 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 		enrichBooks,
 	)
 
-	// Guard typed-nil boxing of the operations registry and event hub. Both are
-	// concrete pointers on Server (*opsregistry.Registry / *opsregistry.EventHub)
-	// that can legitimately be nil (e.g. a Server not built by NewServer;
-	// see server_queue_test.go). Boxing a nil pointer into an interface yields a
-	// non-nil interface, which would defeat the handlers' `h.registry == nil` /
-	// `h.hub == nil` guards (they mirror the old `s.opRegistry == nil` checks on
-	// the concrete pointers) and panic instead of returning a clean 500/503.
-	var opReg handlers.OperationsRegistry
-	if s.opRegistry != nil {
-		opReg = s.opRegistry
-	}
-	var opEventHub handlers.OperationsEventHub
-	if s.opHub != nil {
-		opEventHub = s.opHub
-	}
-
-	// Resolve the opsV2 store from the composite store (nil if unsupported).
-	opsV2 := database.GetOpsV2(s.Ops())
-
-	// AI-scan cancellation for DELETE /operations/v2/:id. Same typed-nil boxing
-	// guard as the operations-domain wiring below, and for the same reason: a nil
-	// *aiscan.PipelineManager assigned straight into the interface produces a
-	// NON-nil interface, which would sail past the handler's own nil check and
-	// panic on use.
-	var v2Pipeline handlers.ScanCanceler
-	if s.pipelineManager != nil {
-		v2Pipeline = s.pipelineManager
-	}
-	var v2ScanStore handlers.AIScanLister
-	if s.aiScanStore != nil {
-		v2ScanStore = s.aiScanStore
-	}
-	// enforcePerms mirrors s.perm(): when auth is disabled there is no permission
-	// set on the request context, so enforcing would 403 every trigger.
 	repairsOps := s.repairsOpAccess() // the one shared instance (see repairsOpAccess)
-	opsV2H := handlers.NewOperationsV2Handler(opsV2, opReg, opEventHub,
-		config.AppConfig.EnableAuth,
-		handlers.WithAIScanCancellation(v2Pipeline, v2ScanStore),
-		handlers.WithRepairsOpAccess(repairsOps))
 
-	// Operations domain handler (scan/organize/optimize/transcode triggers,
-	// operation status/logs/result/changes/revert, stale-op management, DB
-	// optimize, tasks, maintenance window). Guard typed-nil boxing for each
-	// interface-typed concrete-pointer dep: s.opRegistry (*opsregistry.Registry),
-	// s.pipelineManager (*aiscan.PipelineManager) and s.aiScanStore
-	// (*database.AIScanStore) can all legitimately be nil; boxing a nil concrete
-	// pointer into the interface would yield a non-nil interface and defeat the
-	// handler's in-method nil guards (which mirror the old `s.opRegistry == nil` /
-	// `s.pipelineManager != nil && s.aiScanStore != nil` checks). opRegistry,
-	// pipelineManager and aiScanStore are all wired before setupRoutes
-	// (adoptServices) and aiScanStore is only re-nilled during
-	// shutdown, so snapshotting them here is safe. s.scheduler is the exception:
-	// it is assigned in afterListen AFTER this runs (atomically), so it is passed as a lazy
-	// provider closure (below) instead of a snapshot.
-	var opsOpReg operations.OperationsRegistry
-	if s.opRegistry != nil {
-		opsOpReg = s.opRegistry
-	}
-	var opsPipeline operations.ScanCanceler
-	if s.pipelineManager != nil {
-		opsPipeline = s.pipelineManager
-	}
-	var opsScanStore operations.AIScanLister
-	if s.aiScanStore != nil {
-		opsScanStore = s.aiScanStore
-	}
+	// Operations domain handler: a run's result, changes, revert and restore,
+	// stale-op management and the maintenance chores.
+	//
 	// collectStale stays in package server (also called from server_lifecycle.go).
 	// preflightUndo / revert wrap server-private re-export helpers that consume a
 	// full database.Store opaquely; the controller closes over s.Ops().
 	operationsH := operations.New(
 		s.storeForWiring(),
-		opsOpReg,
-		// Lazy scheduler provider: s.scheduler is assigned in Start() (after this
-		// wire-time runs), so resolve it at request time. Guard inside the
-		// closure so a nil *scheduler.TaskScheduler is not boxed into a non-nil
-		// interface (which would defeat the handler's nil check).
-		s.operationsSchedulerProvider(),
-		opsPipeline,
-		opsScanStore,
 		s.collectStaleOperations,
 		// repairPhantomLive: the v2 half of Clear Stale. s.Ops() is the v2-capable
 		// store; the handler holds only the v1 OperationsStore.
@@ -315,14 +246,8 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 		// Under the tasks flip an id with no v2 row may be a core run id
 		// (core_repairs_lane.go).
 		WithCoreRuns(s.operationsCoreRuns()).
-		// A revert runs under the write-set its operation declares, so it never
-		// runs beside another writer of the same tables (pinned by
-		// TestWireHandlers_RevertWriteGateIsInstalled). Guarded like opsOpReg: a
-		// nil *Registry must not become a non-nil interface.
-		WithRevertWriteGate(s.revertWriteGate()).
-		// Under the tasks flip a revert runs as a core run of
-		// books.operations.revert instead (operation_revert_on_core.go): the
-		// registry's gate sees no core writer.
+		// A revert runs as a core run of books.operations.revert, so it never runs
+		// beside another writer of the same tables (operation_revert_on_core.go).
 		WithRevertRunner(s.operationsRevertRunner()).
 		// The tombstone sweep unlinks a file only with the book purge's own checks.
 		// Resolved per request: s.audiobookService is set by adoptServices, and
@@ -334,18 +259,6 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 			}
 			return s.audiobookService.TombstoneSweepGuard()
 		})
-	// getSystemLogs (system handler) delegates its operation_id branch to
-	// operationsH.OperationLogsByID; stash it on the Server for that call.
-	s.operationsHandler = operationsH
-
-	// Task-scheduler and maintenance-window handler (TODO.md scheduler-config
-	// item, split out of operationsH). Same lazy scheduler-provider shape as
-	// above -- a separate closure literal because handlers.Scheduler and
-	// operations.Scheduler are distinct (structurally identical) types, so a
-	// func() operations.Scheduler value cannot be passed where
-	// func() handlers.Scheduler is expected.
-	schedulerH := handlers.NewSchedulerHandler(s.handlersSchedulerProvider())
-
 	// System domain handler (health/status/announcements/storage/logs/
 	// activity-log/config/SSE events/backups/dashboard/
 	// blocked-hashes/user-preferences/policy-tags/quick-queries). Guard typed-nil
@@ -358,9 +271,7 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	// pattern and are harmless. s.hub is passed as a LAZY provider closure (not a
 	// snapshot): handleEvents read s.hub at request time, and a test nils s.hub
 	// AFTER wiring to drive the SSE 503 guard — snapshotting it here would capture
-	// a live hub and invoke HandleSSE instead of 503 (mirrors the operations
-	// getScheduler seam). OperationLogsProvider is backed by
-	// the v2 handler (see below). The store is passed as a LAZY
+	// a live hub and invoke HandleSSE instead of 503. The store is passed as a LAZY
 	// provider closure (not a snapshot): the original handlers read s.Ops() at
 	// request time, and a router-integration test swaps server.store post-wire to
 	// inject a mock — snapshotting would miss it. s.Ops() returns the
@@ -369,13 +280,6 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	if s.systemService != nil {
 		sysSvc = s.systemService
 	}
-	// OperationLogsProvider is served by the V2 handler, not the legacy one. The
-	// legacy GetOperationLogs fell back to the `operations` table when v2 had no
-	// row, and that table never moves rows out of `pending` — 183 of 200 rows read
-	// as pending against production on 2026-08-16. Diagnostics reading stale
-	// "pending" for a finished op is exactly the kind of confidently-wrong answer
-	// this migration exists to remove.
-	var sysOpLogs system.OperationLogsProvider = opsV2H
 	systemH := system.New(
 		// Lazy store provider: resolve s.Ops() at request time (late binding, as
 		// the original handlers did). A test swaps server.store post-wire, so a
@@ -384,7 +288,6 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 		// hold.
 		func() system.SystemStore { return s.storeForWiring() },
 		sysSvc,
-		sysOpLogs,
 		getDiskStats,
 		func() string { return appVersion },
 		s.filterReviewedAuthorGroups,
@@ -517,6 +420,12 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	var aiPipeline handlers.AIPipeline
 	if s.pipelineManager != nil {
 		aiPipeline = s.pipelineManager
+	}
+	// A nil *Registry must not become a non-nil interface: the handlers answer a
+	// clean 500 for a nil one.
+	var opReg handlers.OperationsRegistry
+	if s.opRegistry != nil {
+		opReg = s.opRegistry
 	}
 	var aiUpdater handlers.AudiobookUpdater
 	if s.audiobookUpdateService != nil {
@@ -783,7 +692,7 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	s.wireLibraryRoutes(protected, cacheH, activityH, activityCompactH, splitBookH, filesystemH, importFolderH, organizeH, metaCacheH, readingH, playlistH, collectionH, userH, versionsH)
 	s.wireMediaRoutes(protected, aiH, diagH, tracesH, toolsH, aiBackendsH)
 	s.wireEntitiesRoutes(protected, entitiesH)
-	s.wireOperationsRoutes(protected, opsV2H, operationsH, schedulerH)
+	s.wireOperationsRoutes(protected, operationsH)
 	s.wireSystemRoutes(protected, systemH)
 	s.wireDedupRoutes(protected, dedupH, duplicatesH)
 	s.wireReviewRoutes(protected, reviewH)
@@ -888,42 +797,4 @@ func (s *Server) collectionHandler() *handlers.CollectionHandler {
 			s.storeForWiring(), s.SearchIndex)
 	})
 	return s.collectionHV
-}
-
-// operationsSchedulerProvider is the operations handler's lazy scheduler
-// provider: s.scheduler is stored by afterListen on its own goroutine, after
-// the handlers are wired, so it is resolved atomically at request time. A nil
-// *scheduler.TaskScheduler is not boxed into a non-nil interface, which would
-// defeat the handler's nil check.
-func (s *Server) operationsSchedulerProvider() func() operations.Scheduler {
-	return func() operations.Scheduler {
-		if ts := s.scheduler.Load(); ts != nil {
-			return ts
-		}
-		return nil
-	}
-}
-
-// handlersSchedulerProvider is operationsSchedulerProvider for the scheduler
-// handler: a separate method because handlers.Scheduler and
-// operations.Scheduler are distinct (structurally identical) types, so a
-// func() operations.Scheduler cannot be passed where func() handlers.Scheduler
-// is expected.
-func (s *Server) handlersSchedulerProvider() func() handlers.Scheduler {
-	return func() handlers.Scheduler {
-		if ts := s.scheduler.Load(); ts != nil {
-			return ts
-		}
-		return nil
-	}
-}
-
-// revertWriteGate is the operations registry as the revert handler's write-set
-// gate, or a nil interface when the server has no registry (a typed nil would
-// pass the handler's nil check and panic in HoldWriteSet).
-func (s *Server) revertWriteGate() operations.RevertWriteGate {
-	if s.opRegistry == nil {
-		return nil
-	}
-	return s.opRegistry
 }

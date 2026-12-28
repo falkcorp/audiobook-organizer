@@ -45,17 +45,11 @@ func TestCurrentUserAndSession(t *testing.T) {
 	w := httptest.NewRecorder()
 	ctx, _ := gin.CreateTestContext(w)
 	user := &database.User{ID: "user-1", Username: "admin"}
-	session := &database.Session{ID: "sess-1", UserID: "user-1"}
 	ctx.Set(contextUserKey, user)
-	ctx.Set(contextSessionKey, session)
 
 	gotUser, okUser := CurrentUser(ctx)
 	require.True(t, okUser)
 	assert.Equal(t, user, gotUser)
-
-	gotSession, okSession := CurrentSession(ctx)
-	require.True(t, okSession)
-	assert.Equal(t, session, gotSession)
 }
 
 func TestRequireAuth_AllowsWhenStoreIsNil(t *testing.T) {
@@ -246,10 +240,6 @@ func TestRequireAuth_ValidSessionSetsContext(t *testing.T) {
 	user, okUser := CurrentUser(ctx)
 	require.True(t, okUser)
 	assert.Equal(t, "user-1", user.ID)
-
-	session, okSession := CurrentSession(ctx)
-	require.True(t, okSession)
-	assert.Equal(t, "valid-token", session.ID)
 }
 
 func executeAuthMiddleware(

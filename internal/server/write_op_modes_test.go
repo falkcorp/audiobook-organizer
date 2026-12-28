@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance"
+	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 const writeOpModesPath = "testdata/write_op_modes.golden"
@@ -116,4 +117,23 @@ func parseWriteOpModes(b []byte) (map[string]string, error) {
 		return nil, err
 	}
 	return out, nil
+}
+
+// canWrite: declares a write capability, declares a resource it writes
+// (OperationDef.Writes), or declares no capabilities at all (undeclared is
+// not evidence of read-only). Writes counts on its own because an op can
+// declare the rows it writes and still list only read capabilities, as
+// maintenance.transcribe-book-intros did; capabilities alone read it as
+// read-only.
+func canWrite(d opsregistry.OperationDef) bool {
+	if len(d.Capabilities) == 0 || len(d.Writes) > 0 {
+		return true
+	}
+	for _, c := range d.Capabilities {
+		switch c {
+		case opsregistry.CapLibraryWrite, opsregistry.CapFilesWrite, opsregistry.CapDBMigrate:
+			return true
+		}
+	}
+	return false
 }

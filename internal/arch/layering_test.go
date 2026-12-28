@@ -146,6 +146,7 @@ var layerOf = map[string]int{
 	"internal/taskkit/enqtest":         0, // computed: imports no module package (core's tasks and taskstest only; the kit cell that runs every Enqueues parent's body)
 	"internal/telemetry":               0, // computed: imports no module package
 	"internal/telemetrypolicy":         0, // computed: imports no module package (test-only; was internal/telemetry/contract)
+	"internal/testutil/previewtest":    4,
 	"internal/testutil/durtest":        0, // computed: imports no module package
 	"internal/testutil/tooltest":       0, // computed: imports no module package
 	"internal/titleutil":               0, // table: leaf
@@ -311,7 +312,6 @@ var layerOf = map[string]int{
 	"internal/server/handlers/opaccess":         5, // family: internal/server/** is transport
 	"internal/server/handlers/operations":       5, // family: internal/server/** is transport
 	"internal/server/handlers/operations/mocks": 5, // family: internal/server/** is transport
-	"internal/server/handlers/opsv3":            5, // family: internal/server/** is transport
 	"internal/server/handlers/repairs":          5, // family: internal/server/** is transport
 	"internal/server/handlers/review":           5, // family: internal/server/** is transport
 	"internal/server/handlers/system":           5, // family: internal/server/** is transport

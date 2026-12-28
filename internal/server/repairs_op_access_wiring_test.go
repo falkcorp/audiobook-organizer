@@ -4,8 +4,8 @@
 // The generic operations routes as the server wires them, driven through the
 // real router: a Repairs operation's data (repairs.plan, repairs.apply) is
 // readable only by a caller who holds the op's fixer's permissions, however it
-// is reached (result, change journal, undo report, single-op read, log reads,
-// timeline, event stream, and a book's change journal and changelog). A
+// is reached (result, change journal, undo report, and a book's change journal
+// and changelog). A
 // fixer's journal rows stay scoped after the op row is discarded. Journal rows
 // that carry other users' own data (listening state, playlists) are readable
 // only by a caller who may manage users, whoever may run the fixer. Other
@@ -14,15 +14,10 @@
 package server
 
 import (
-	"bytes"
-	"compress/gzip"
-	"context"
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -215,8 +210,6 @@ func opReadPaths(id string) map[string]string {
 		"result":         "/api/v1/operations/" + id + "/result",
 		"changes":        "/api/v1/operations/" + id + "/changes",
 		"undo preflight": "/api/v1/operations/" + id + "/undo/preflight",
-		"v2 op":          "/api/v1/operations/v2/" + id,
-		"log download":   "/api/v1/operations/v2/" + id + "/logs/download",
 	}
 }
 
@@ -258,7 +251,7 @@ func TestRepairsOpData_ReadRoutesNeedTheFixersPermissions(t *testing.T) {
 				continue
 			}
 			if tc.allowed {
-				requireReadShape(t, route, tc.op, w, "%s %s %s", tc.who, tc.op, route)
+				requireReadShape(t, route, w, "%s %s %s", tc.who, tc.op, route)
 				continue
 			}
 			require.Equal(t, http.StatusForbidden, w.Code, "%s %s %s: %s", tc.who, tc.op, route, w.Body.String())
@@ -329,10 +322,10 @@ func TestRepairsOpData_ClassListsFollowTheResultReadGate(t *testing.T) {
 	}
 }
 
-// requireReadShape asserts a permitted read of op on route answered 200 with
+// requireReadShape asserts a permitted read on route answered 200 with
 // that route's body, not merely "not 403": a 500 or an empty body on a route a
 // caller may read is a regression too.
-func requireReadShape(t *testing.T, route, op string, w *httptest.ResponseRecorder, msgAndArgs ...any) {
+func requireReadShape(t *testing.T, route string, w *httptest.ResponseRecorder, msgAndArgs ...any) {
 	t.Helper()
 	require.Equal(t, http.StatusOK, w.Code, append(msgAndArgs, w.Body.String())...)
 	switch route {
@@ -342,15 +335,6 @@ func requireReadShape(t *testing.T, route, op string, w *httptest.ResponseRecord
 		require.Contains(t, w.Body.String(), `"changes":[`, msgAndArgs...)
 	case "undo preflight":
 		require.Contains(t, w.Body.String(), `"total_changes":`, msgAndArgs...)
-	case "v2 op":
-		require.Contains(t, w.Body.String(), `"`+op+`"`, msgAndArgs...)
-	case "log download":
-		require.Equal(t, "application/gzip", w.Header().Get("Content-Type"), msgAndArgs...)
-		zr, err := gzip.NewReader(bytes.NewReader(w.Body.Bytes()))
-		require.NoError(t, err, msgAndArgs...)
-		text, err := io.ReadAll(zr)
-		require.NoError(t, err, msgAndArgs...)
-		require.Contains(t, string(text), "row ran for", msgAndArgs...)
 	default:
 		t.Fatalf("no body shape for route %q", route)
 	}
@@ -531,105 +515,6 @@ func TestRepairsOpData_UserDataRowsNeedUsersManage(t *testing.T) {
 	}
 }
 
-// TestRepairsOpData_TimelineLeavesOutWhatTheCallerMayNotRead: the timeline
-// lists the repairs ops the caller may read and no others, and counts only
-// those; a viewer sees the plain op alone, an admin sees every op whose fixer
-// is stated.
-// Not parallel: it swaps the process-wide config.
-func TestRepairsOpData_TimelineLeavesOutWhatTheCallerMayNotRead(t *testing.T) {
-	f := newRepairsOpAccessFixture(t)
-	ids := func(token string) []string {
-		w := getAs(f.srv, token, "/api/v1/operations/timeline?since=24h&limit=100")
-		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-		var out []string
-		for _, id := range []string{f.scopedPlan, f.defaultApply, f.noFixerApply, f.unknownFixer, f.plainScan} {
-			if strings.Contains(w.Body.String(), `"`+id+`"`) {
-				out = append(out, id)
-			}
-		}
-		return out
-	}
-	require.ElementsMatch(t, []string{f.plainScan}, ids(f.viewer))
-	require.ElementsMatch(t, []string{f.defaultApply, f.plainScan}, ids(f.editor))
-	require.ElementsMatch(t, []string{f.scopedPlan, f.defaultApply, f.unknownFixer, f.plainScan}, ids(f.admin))
-
-	w := getAs(f.srv, f.viewer, "/api/v1/operations/timeline?since=24h&limit=100")
-	require.Contains(t, w.Body.String(), `"matched":1`, "the viewer's count covers only what the viewer may see")
-}
-
-// syncRecorder is a ResponseWriter a test can read while the handler writes.
-type syncRecorder struct {
-	mu   sync.Mutex
-	hdr  http.Header
-	buf  bytes.Buffer
-	code int
-}
-
-func (r *syncRecorder) Header() http.Header { return r.hdr }
-func (r *syncRecorder) WriteHeader(c int)   { r.mu.Lock(); r.code = c; r.mu.Unlock() }
-func (r *syncRecorder) Flush()              {}
-func (r *syncRecorder) Write(b []byte) (int, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.buf.Write(b)
-}
-func (r *syncRecorder) body() string { r.mu.Lock(); defer r.mu.Unlock(); return r.buf.String() }
-
-// eventsSeenBy opens /operations/events as token, publishes op.log, op.created
-// and op.terminal for every seeded op, and returns the stream once the
-// plain op's last event has arrived (it is published last).
-func eventsSeenBy(t *testing.T, f *repairsOpAccessFixture, token string) string {
-	t.Helper()
-	ctx, cancel := context.WithCancel(context.Background())
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/operations/events", nil).WithContext(ctx)
-	req.Header.Set("Authorization", "Bearer "+token)
-	rec := &syncRecorder{hdr: http.Header{}}
-	done := make(chan struct{})
-	go func() { defer close(done); f.srv.router.ServeHTTP(rec, req) }()
-	require.Eventually(t, func() bool { return strings.Contains(rec.body(), ": heartbeat") },
-		5*time.Second, 5*time.Millisecond, "the stream never opened: %s", rec.body())
-
-	ops := append(append([]string{}, f.allRepairsOps...), f.plainScan)
-	for _, id := range ops {
-		def, msg := repairs.ApplyOpID, "row ran for "+secondaryUserID
-		if id == f.plainScan {
-			def, msg = "library.scan", "scanning"
-		}
-		require.NoError(t, f.srv.opHub.Publish(ctx, "op.created", map[string]any{"op_id": id, "def_id": def}))
-		require.NoError(t, f.srv.opHub.Publish(ctx, "op.log", map[string]any{"op_id": id, "message": msg}))
-		require.NoError(t, f.srv.opHub.Publish(ctx, "op.updated", map[string]any{"op_id": id, "progress_current": 1}))
-	}
-	// A marker event naming no op passes for everyone: it proves the stream
-	// had drained everything published before it.
-	require.NoError(t, f.srv.opHub.Publish(ctx, "op.marker", map[string]any{"note": "end"}))
-	require.Eventually(t, func() bool { return strings.Contains(rec.body(), "op.marker") },
-		5*time.Second, 5*time.Millisecond, "the marker never arrived: %s", rec.body())
-	cancel()
-	<-done
-	return rec.body()
-}
-
-// TestRepairsOpData_EventStreamLeavesOutWhatTheCallerMayNotRead: a viewer's
-// stream carries the plain op's events and none of any repairs op's (not the
-// op id, not the log line naming a user); an admin's carries every op whose
-// fixer is stated.
-// Not parallel: it swaps the process-wide config.
-func TestRepairsOpData_EventStreamLeavesOutWhatTheCallerMayNotRead(t *testing.T) {
-	f := newRepairsOpAccessFixture(t)
-	viewer := eventsSeenBy(t, f, f.viewer)
-	require.Contains(t, viewer, f.plainScan)
-	for _, id := range f.allRepairsOps {
-		require.NotContains(t, viewer, id, "the viewer's stream names a repairs op")
-	}
-	require.NotContains(t, viewer, secondaryUserID)
-
-	admin := eventsSeenBy(t, f, f.admin)
-	for _, id := range []string{f.scopedPlan, f.defaultApply, f.unknownFixer, f.plainScan} {
-		require.Contains(t, admin, id)
-	}
-	require.NotContains(t, admin, f.noFixerApply, "an op with no fixer is withheld from everyone")
-}
-
 // TestWireHandlers_RepairsOpAccessIsInstalled: the generic operations
 // handlers and the audiobooks handler were given the check. Without it they refuse every repairs op (fail closed), so
 // an admin reading a stated-fixer op is the oracle that the wiring is there.
@@ -638,7 +523,6 @@ func TestWireHandlers_RepairsOpAccessIsInstalled(t *testing.T) {
 	f := newRepairsOpAccessFixture(t)
 	for _, path := range []string{
 		"/api/v1/operations/" + f.scopedPlan + "/result", // operations.Handler
-		"/api/v1/operations/v2/" + f.scopedPlan,          // OperationsV2Handler
 		"/api/v1/audiobooks/" + f.bookID + "/changes",    // audiobookshandler.Handler
 	} {
 		w := getAs(f.srv, f.admin, path)

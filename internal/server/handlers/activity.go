@@ -784,8 +784,7 @@ func NewActivityHandler(svc ActivityService, opsStore ActivityOpsStore, opts ...
 // renamed op's history is split: rows from before the rename carry a former
 // ID, rows after it the canonical one. When asked names a registered def --
 // by either spelling -- the filter is the canonical ID plus every former ID, so
-// both spellings return the whole history, as GET /operations/timeline?def_id=
-// already does. Anything else (a non-op type, or no registry) is matched
+// both spellings return the whole history. Anything else (a non-op type, or no registry) is matched
 // literally.
 func (h *ActivityHandler) activityTypeSpellings(asked string) (typ string, aliases []string) {
 	if asked == "" || h.opDefs == nil {
@@ -802,6 +801,18 @@ func (h *ActivityHandler) activityTypeSpellings(asked string) (typ string, alias
 	}
 	return def.ID, append([]string(nil), def.FormerIDs...)
 }
+
+// deprecatedDefIDNoter is implemented by *opsregistry.Registry. It is asserted
+// rather than added to the interface opDefs has, so the test fakes of that
+// interface need not grow a method only the deprecation metric uses.
+type deprecatedDefIDNoter interface {
+	NoteDeprecatedDefIDUse(given, entry string)
+}
+
+// The production wiring (wire_handlers.go) passes s.opRegistry, a
+// *opsregistry.Registry. Pin that it satisfies the assertion above, so a
+// rename of the method cannot silently turn the activity filter count off.
+var _ deprecatedDefIDNoter = (*opsregistry.Registry)(nil)
 
 // activityDefTagPrefix is the tag reporter_db.go puts on every op activity row:
 // "def:" + the def ID the run was recorded under.

@@ -87,9 +87,7 @@ type batchApplyOpParams struct {
 	// the files (metafetch.WithRename), made while the caller was known: whether
 	// the caller holds library.organize. Whether the library wants the rename
 	// (auto_rename_on_apply) is read where the file work runs. The v1 route sets
-	// it, and so do the generic routes: a start that sends none is stamped with
-	// the caller's (opaccess.StampApplyRename), and a stated rename:true is
-	// judged by opaccess.FileMoveStartPermissions (library.organize). nil is a
+	// it, and a stated rename:true is judged by opaccess.FileMoveStartPermissions (library.organize). nil is a
 	// run enqueued with no principal (the scheduler), which may rename as the
 	// policy says.
 	Rename *bool `json:"rename,omitempty"`
@@ -124,7 +122,7 @@ func (p batchApplyOpParams) pinOf(id string) *metafetch.CandidatePin {
 // derived rather than stored so it cannot drift out of step with BookIDs.
 //
 // Clamped at zero on purpose. OriginalTotal is absent on a fresh run and on
-// params hand-written against /operations/v2, and a merge can legitimately grow
+// params written by hand, and a merge can legitimately grow
 // BookIDs past a stale OriginalTotal; in every one of those cases the truthful
 // answer is "nothing is known to be done yet", not a negative offset that would
 // drive the progress bar backwards.
@@ -247,8 +245,8 @@ func mergeBatchApplyQueuedParams(existing, incoming json.RawMessage) (json.RawMe
 	// (pinOf(id)), so a run holding several row-pinned books is several
 	// single clicks sharing one run, not a bulk apply wearing a row pin. What
 	// must never happen is ONE request carrying a row pin beside other books;
-	// every start route refuses that shape before it enqueues
-	// (BatchApplyFromCache, opaccess.RowPinnedBulkRefusal). Until 2026-12-21
+	// the start route refuses that shape before it enqueues
+	// (BatchApplyFromCache). Until 2026-12-21
 	// row pins never merged, so the phone's one-at-a-time Apply queued one
 	// run per tap and they ran strictly one after another.
 	// A different bulk mode is a different request: merging a replace into a
@@ -510,8 +508,7 @@ type batchApplyEnv struct {
 // overlays rc.Restore, batchApplyOverlay).
 func batchApplyCore(ctx context.Context, p batchApplyOpParams, env batchApplyEnv) (retErr error) {
 	// Fail-safe cap, checked HERE and not only at the HTTP handler: this
-	// op can be dispatched directly through /operations/v2 with any
-	// book_ids list, and a resumed/merged run never passed through the
+	// op can be enqueued by other callers with any book_ids list, and a resumed/merged run never passed through the
 	// handler. Refusal, not truncation — zero applies happen. It sits
 	// before the dependency checks because it is pure params
 	// validation, which also lets batch_apply_cap_test.go exercise it
@@ -520,7 +517,7 @@ func batchApplyCore(ctx context.Context, p batchApplyOpParams, env batchApplyEnv
 		return err
 	}
 	// The bulk mode is params validation too: an unknown value (a
-	// hand-written /operations/v2 call) is refused before any write
+	// hand-written start) is refused before any write
 	// rather than guessed at.
 	mode, modeOK := metafetch.NormalizeBulkApplyMode(p.Mode)
 	if !modeOK {
@@ -534,7 +531,7 @@ func batchApplyCore(ctx context.Context, p batchApplyOpParams, env batchApplyEnv
 		ctx = metafetch.WithRename(ctx, *p.Rename)
 	}
 	// A row-origin pin beside other books is refused where a request
-	// enters (BatchApplyFromCache, opaccess.RowPinnedBulkRefusal), not here:
+	// enters (BatchApplyFromCache), not here:
 	// the queued-run merge joins separate single-book row clicks into one
 	// run on purpose, and Run cannot tell that run from one request.
 

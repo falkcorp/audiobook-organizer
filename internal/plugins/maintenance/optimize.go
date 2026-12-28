@@ -41,8 +41,6 @@ func relayChildProgress(prog *sdk.Progress, i, total int, name string) func(chil
 		switch o.Event {
 		case childop.EventQueued:
 			prog.StepN(i, head+" — waiting to start (queued behind other work)")
-		case childop.EventPaused:
-			prog.StepN(i, head+" — paused by an operator")
 		default:
 			msg := head
 			if o.Row.ProgressMessage != "" {

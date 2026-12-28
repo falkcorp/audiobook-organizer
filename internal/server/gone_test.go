@@ -27,8 +27,8 @@ func TestGone_Helper(t *testing.T) {
 	}{
 		{
 			name:        "names the replacement",
-			replacement: "GET /api/v1/operations/timeline",
-			wantMessage: "this endpoint has been removed; use GET /api/v1/operations/timeline instead",
+			replacement: "GET /api/core/v1/tasks/runs",
+			wantMessage: "this endpoint has been removed; use GET /api/core/v1/tasks/runs instead",
 		},
 		{
 			name:        "no replacement",
@@ -59,7 +59,7 @@ func TestGone_Helper(t *testing.T) {
 // existed must be the bytes it sees after.
 func TestGone_OperationsStubsKeepTheirBytes(t *testing.T) {
 	f := setupCredGuardServer(t)
-	const want = `{"error":"gone","message":"this endpoint has been removed; use GET /api/v1/operations/timeline instead"}`
+	const want = `{"error":"gone","message":"this endpoint has been removed; use GET /api/core/v1/tasks/runs instead"}`
 	for _, path := range []string{"/api/v1/operations/active", "/api/v1/operations/recent"} {
 		t.Run(path, func(t *testing.T) {
 			w := f.do(t, f.sessionToken, http.MethodGet, path, nil)

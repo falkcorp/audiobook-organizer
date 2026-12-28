@@ -33,7 +33,7 @@ func (s *Server) wireMetadataRoutes(
 	// still gets 401, a read-only caller 403, and only an allowed caller learns
 	// the route is gone.
 	protected.POST("/metadata/bulk-fetch", s.perm(auth.PermLibraryEditMetadata),
-		gone("POST /api/v1/operations/v2 with def_id library.bulk-metadata-fetch to fetch candidates, then def_id metadata.batch-apply-cached to apply them through the apply gate"))
+		gone("POST /api/core/v1/tasks/definitions/books.library.bulk-metadata-fetch/runs to fetch candidates, then POST /api/core/v1/tasks/definitions/books.metadata.batch-apply-cached/runs to apply them through the apply gate"))
 	protected.POST("/audiobooks/:id/fetch-metadata", s.perm(auth.PermLibraryEditMetadata), metadataH.FetchAudiobookMetadata)
 	protected.POST("/audiobooks/:id/search-metadata", s.perm(auth.PermLibraryEditMetadata), metadataH.SearchAudiobookMetadata)
 	protected.POST("/audiobooks/:id/apply-metadata", s.perm(auth.PermLibraryEditMetadata), metadataH.ApplyAudiobookMetadata)

@@ -65,9 +65,6 @@
 //     its own watchdog, so a wedged child is killed and the parent then sees it
 //     fail. ProgressTimeout is 15m to cover the 5m flush cap plus the child's
 //     own 5m watchdog window.
-//   - operator pause (POST /operations/pause) while the child runs: report
-//     "paused" on each poll, mirroring the pause gate, which keeps a parked
-//     child alive the same way.
 //   - child queued: report "waiting to start" on each poll. A queued child is
 //     owned by the dispatcher and is not wedged work -- acoustid.scan shares
 //     the acoustid.fingerprint key with fingerprint rescans and can wait hours

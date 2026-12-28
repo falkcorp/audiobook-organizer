@@ -49,9 +49,8 @@ const (
 	// see the early-out below). Only a trusted upstream stage that has FULLY verified
 	// an identity (RequireAuth itself, handleAPIKeyAuth, the bridge from core's principal)
 	// may set it. Never set it from unvalidated input.
-	contextUserKey    = "auth_user"
-	contextSessionKey = "auth_session"
-	contextAPIKeyKey  = "auth_api_key"
+	contextUserKey   = "auth_user"
+	contextAPIKeyKey = "auth_api_key"
 )
 
 // SessionTokenFromRequest extracts the session token from Bearer auth or cookie.
@@ -108,19 +107,6 @@ func CurrentUser(c *gin.Context) (*database.User, bool) {
 	}
 	user, ok := value.(*database.User)
 	return user, ok && user != nil
-}
-
-// CurrentSession fetches the authenticated session from Gin context.
-func CurrentSession(c *gin.Context) (*database.Session, bool) {
-	if c == nil {
-		return nil, false
-	}
-	value, ok := c.Get(contextSessionKey)
-	if !ok || value == nil {
-		return nil, false
-	}
-	session, ok := value.(*database.Session)
-	return session, ok && session != nil
 }
 
 // CurrentAuthMethod reports how the request was authenticated (the method
@@ -238,7 +224,6 @@ func RequireAuth(store authSessionStore) gin.HandlerFunc {
 		}
 
 		c.Set(contextUserKey, user)
-		c.Set(contextSessionKey, session)
 
 		// Attach user + effective permissions on the request context using the
 		// typed helpers from internal/auth so handlers can call auth.Can(ctx, perm).

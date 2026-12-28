@@ -19,7 +19,7 @@ import (
 //	{"error": "gone", "message": "..."}
 //
 // replacement names where the caller should go instead, written as it should
-// read in the message (for example "GET /api/v1/operations/timeline"). Pass ""
+// read in the message (for example "GET /api/core/v1/tasks/runs"). Pass ""
 // when nothing replaces the route.
 //
 // Register the stub on the same route group the live route used. Auth and
