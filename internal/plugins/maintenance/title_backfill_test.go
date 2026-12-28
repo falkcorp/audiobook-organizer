@@ -367,6 +367,7 @@ var _ ServerDeps = fakeDeps{}
 // newTestPlugin builds a Plugin backed by a paged fake store.
 // Returns the plugin and a pointer to the slice of all written books.
 func newTestPlugin(books []database.Book) (*Plugin, *[]database.Book) {
+	var mu sync.Mutex // the retitle pass writes from several workers
 	written := make([]database.Book, 0)
 	store := &database.MockStore{
 		GetAllBooksCoreFunc: func(limit, offset int) ([]database.BookCore, error) {
@@ -394,6 +395,8 @@ func newTestPlugin(books []database.Book) (*Plugin, *[]database.Book) {
 			return nil, nil
 		},
 		UpdateBookFunc: func(_ string, b *database.Book) (*database.Book, error) {
+			mu.Lock()
+			defer mu.Unlock()
 			written = append(written, *b)
 			return b, nil
 		},
