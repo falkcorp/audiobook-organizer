@@ -257,12 +257,9 @@ type ScheduleHooks struct {
 	HasMetadataFetchSvc       func() bool
 	IdentificationPending     func() (bool, error)
 	CollectionsRefreshPending func() (bool, error)
-	// BootStart answers, for one of HEAD's boot ops (BootOpDefIDs), whether
-	// this boot starts it and with which params: the op's done-flag skip and
-	// its per-boot params (enqueueBootOps' checks, less the interrupted_ask
-	// lookup, which reads HEAD's retired op rows; the books schedule asks core
-	// for an awaiting_decision run instead). Under the tasks flip the books
-	// schedules fire them on start (F5-18 step 4a).
+	// BootStart answers, for one of the boot jobs (BootOpDefIDs), whether this
+	// boot starts it and with which params (bootStartOf). The books schedules
+	// fire them on start, unless a run awaits an operator's decision.
 	BootStart func(defID string) (params map[string]any, start bool)
 }
 

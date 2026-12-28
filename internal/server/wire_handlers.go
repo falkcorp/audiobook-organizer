@@ -153,7 +153,7 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	filesystemH := handlers.NewFilesystemHandler(
 		s.storeForWiring(),
 		s.importService,
-		s.opRegistry,
+		s.starter(),
 		s.booksEvents(),
 		libraryRoot,
 		autoOrganize,
@@ -169,7 +169,7 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 		}
 		return s.scanService.SkippedDirtyFolders()
 	}
-	importFolderH := handlers.NewImportFolderHandler(s.importService, s.booksEvents(), s.opRegistry, libraryRoot, autoOrganize, organizeHolds)
+	importFolderH := handlers.NewImportFolderHandler(s.importService, s.booksEvents(), s.starter(), libraryRoot, autoOrganize, organizeHolds)
 	playlistH := handlers.NewPlaylistHandler(s.storeForWiring(), s.SearchIndex)
 	// One shared handler for the routes and the scheduled refresh; see collectionHandler.
 	collectionH := s.collectionHandler()

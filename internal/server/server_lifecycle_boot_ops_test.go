@@ -4,9 +4,6 @@
 package server
 
 import (
-	"context"
-	"encoding/json"
-	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -19,65 +16,45 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/remux"
 )
 
-type p6Enqueued struct {
-	id     string
-	params string
-}
-
-func p6Recorder(fail map[string]bool) (*[]p6Enqueued, func(context.Context, string, any) (string, error)) {
-	var got []p6Enqueued
-	return &got, func(_ context.Context, id string, params any) (string, error) {
-		b, err := json.Marshal(params)
-		if err != nil {
-			return "", err
-		}
-		got = append(got, p6Enqueued{id: id, params: string(b)})
-		if fail[id] {
-			return "", errors.New("synthetic enqueue failure")
-		}
-		return "op-" + id, nil
-	}
-}
-
-// TestStartBackfills_EnqueuesBootOps: boot enqueues each converted op with the
-// params that give it the old goroutine's behaviour. A bare &Server{} panics
-// in startBackfills, so the helper it calls is tested directly.
-func TestStartBackfills_EnqueuesBootOps(t *testing.T) {
-	got, enqueue := p6Recorder(nil)
-	enqueueBootOps(context.Background(), enqueue, bootOpChecks{})
-
-	want := []p6Enqueued{
-		{id: "maintenance.external-id-backfill", params: `{"if_needed":true}`},
-		{id: "maintenance.movement-atom-cleanup", params: `{}`},
-		{id: "maintenance.malformed-m4b-remux", params: `{}`},
-		{id: "maintenance.malformed-m4b-transcode", params: `{"quarantine_after":true}`},
+// Every boot starts each boot job with the params that give it the boot
+// behaviour, not the operator's forced variant.
+func TestBootStartOf_ParamsOfEachBootJob(t *testing.T) {
+	want := []struct{ id, params string }{
+		{"maintenance.external-id-backfill", `{"if_needed":true}`},
+		{"maintenance.movement-atom-cleanup", `{}`},
+		{"maintenance.malformed-m4b-remux", `{}`},
+		{"maintenance.malformed-m4b-transcode", `{"quarantine_after":true}`},
 		// 04-P7: every boot, unconditionally (a rollback leaves rows the
-		// sentinel cannot see); without ensure the op would only preview.
-		{id: "maintenance.opchange-book-index-rebuild", params: `{"ensure":true}`},
+		// sentinel cannot see); without ensure the job would only preview.
+		{"maintenance.opchange-book-index-rebuild", `{"ensure":true}`},
 		// 04-P6 part 2: the sentinel-gated build, not the forced rebuild; and
 		// the reconcile mode, not the full backfill (which would be a
 		// whole-table pass on every boot).
-		{id: "maintenance.book-atpath-index-backfill", params: `{"if_needed":true}`},
+		{"maintenance.book-atpath-index-backfill", `{"if_needed":true}`},
 		// Every boot, like the opchange ensure; without ensure it would only preview.
-		{id: "maintenance.book-hash-index-repair", params: `{"ensure":true}`},
-		{id: "maintenance.activity-filter-index-backfill", params: `{"reconcile":true}`},
+		{"maintenance.book-hash-index-repair", `{"ensure":true}`},
+		{"maintenance.activity-filter-index-backfill", `{"reconcile":true}`},
 	}
-	if len(*got) != len(want) {
-		t.Fatalf("enqueued %v, want %v", *got, want)
+	ids := BootOpDefIDs()
+	if len(ids) != len(want) {
+		t.Fatalf("boot jobs %v, want %v", ids, want)
 	}
-	for i := range want {
-		if (*got)[i] != want[i] {
-			t.Errorf("enqueue %d = %+v, want %+v", i, (*got)[i], want[i])
+	for i, w := range want {
+		params, start := bootStartOf(w.id, bootOpChecks{})
+		if got := bootParamsJSON(params); ids[i] != w.id || !start || got != w.params {
+			t.Errorf("boot job %d = %s start=%t params %s, want %+v", i, ids[i], start, got, w)
 		}
+	}
+	if _, start := bootStartOf("maintenance.no-such-job", bootOpChecks{}); start {
+		t.Error("an unknown job was started")
 	}
 }
 
 // Owner decision 2026-10-15: when the activity filter-index sentinel is unset
 // (never built, or withdrawn by a reconcile that failed after it found a gap)
-// boot enqueues the full backfill, not the reconcile, which would return at
-// once and leave filters on the budgeted scan until an operator ran the op.
-func TestEnqueueBootOps_ActivityFullBackfillWhenTheIndexesAreIncomplete(t *testing.T) {
-	const id = "maintenance.activity-filter-index-backfill"
+// boot starts the full backfill, not the reconcile, which would return at
+// once and leave filters on the budgeted scan until an operator ran the job.
+func TestBootStartOf_ActivityFullBackfillWhenTheIndexesAreIncomplete(t *testing.T) {
 	yes, no := func() bool { return true }, func() bool { return false }
 	for _, tc := range []struct {
 		name string
@@ -89,17 +66,10 @@ func TestEnqueueBootOps_ActivityFullBackfillWhenTheIndexesAreIncomplete(t *testi
 		{"incomplete runs the full backfill", no, `{}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, enqueue := p6Recorder(nil)
-			enqueueBootOps(context.Background(), enqueue, bootOpChecks{filterIndexDone: tc.done})
-			for _, e := range *got {
-				if e.id == id {
-					if e.params != tc.want {
-						t.Fatalf("%s params = %s, want %s", id, e.params, tc.want)
-					}
-					return
-				}
+			params, start := bootStartOf("maintenance.activity-filter-index-backfill", bootOpChecks{filterIndexDone: tc.done})
+			if got := bootParamsJSON(params); !start || got != tc.want {
+				t.Fatalf("start=%t params = %s, want %s", start, got, tc.want)
 			}
-			t.Fatalf("%s was not enqueued: %v", id, *got)
 		})
 	}
 }
@@ -141,26 +111,6 @@ func TestActivityFilterIndexDoneCheck_ReadsTheStoresSentinel(t *testing.T) {
 	}
 }
 
-// A failed enqueue is logged and the remaining ops are still enqueued.
-func TestEnqueueBootOps_ContinuesPastAFailure(t *testing.T) {
-	got, enqueue := p6Recorder(map[string]bool{"maintenance.external-id-backfill": true})
-	enqueueBootOps(context.Background(), enqueue, bootOpChecks{})
-	if len(*got) != len(bootOps) {
-		t.Fatalf("attempted %d enqueues, want all %d after one failure", len(*got), len(bootOps))
-	}
-}
-
-// Shutdown before startBackfills reaches the enqueue enqueues nothing.
-func TestEnqueueBootOps_StopsOnCancelledContext(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	got, enqueue := p6Recorder(nil)
-	enqueueBootOps(ctx, enqueue, bootOpChecks{})
-	if len(*got) != 0 {
-		t.Fatalf("enqueued %v on a cancelled context, want none", *got)
-	}
-}
-
 // TestStartBackfills_NoBootGoroutineForConvertedOps: the converted work no
 // longer runs as a bgWG goroutine (it would then run twice per boot). Reads
 // the source from the package directory (os.Getwd: CI builds with -trimpath).
@@ -175,7 +125,7 @@ func TestStartBackfills_NoBootGoroutineForConvertedOps(t *testing.T) {
 	}
 	for _, name := range []string{"external-id-backfill", "strip-movement-atoms", "remux-malformed-m4b", "transcode+quarantine", "opchange-index-backfill", "book-atpath-backfill"} {
 		if strings.Contains(string(src), `bgWG.Go("`+name+`"`) {
-			t.Errorf("server_lifecycle.go still starts the %q goroutine; it is enqueued as an op now", name)
+			t.Errorf("server_lifecycle.go still starts the %q goroutine; books' schedules start it as a job now", name)
 		}
 	}
 	if !strings.Contains(string(src), `bgWG.Go("versiongroup-backfill"`) {
@@ -187,12 +137,11 @@ func TestStartBackfills_NoBootGoroutineForConvertedOps(t *testing.T) {
 	if strings.Contains(string(src), `bgWG.Go("build-search-index"`) {
 		t.Error(`server_lifecycle.go starts the "build-search-index" goroutine again; core's index engine builds books' index`)
 	}
-	// startBackfills builds a Server's checks inline (a bare Server cannot run
-	// it), so pin that it feeds the activity filter-index check to
-	// enqueueBootOps; without it boot silently keeps the reconcile on an
-	// unbuilt index.
+	// bootStart builds a Server's checks inline, so pin that it reads the
+	// activity filter-index check; without it boot silently keeps the
+	// reconcile on an unbuilt index.
 	if !strings.Contains(string(src), "checks.filterIndexDone = s.activityFilterIndexDoneCheck()") {
-		t.Error("startBackfills no longer wires checks.filterIndexDone, so boot would never enqueue the full activity backfill")
+		t.Error("bootStart no longer wires checks.filterIndexDone, so boot would never start the full activity backfill")
 	}
 	// The activity reconcile was started from the activity service's Build, not
 	// from this file.
@@ -205,70 +154,10 @@ func TestStartBackfills_NoBootGoroutineForConvertedOps(t *testing.T) {
 	}
 }
 
-// Owner decision 2026-10-15: while an interrupted transcode waits for an
-// operator (interrupted_ask), boot does not enqueue another one. No row, or a
-// row in any other (terminal) status, enqueues as before. Real Pebble store,
-// resolved through the same capability startBackfills uses.
-func TestEnqueueBootOps_SkipsTranscodeWhileInterruptedAsk(t *testing.T) {
-	const transcode = "maintenance.malformed-m4b-transcode"
-	for _, tc := range []struct {
-		name       string
-		status     string // "" = no row
-		wantQueued bool
-	}{
-		{name: "no row", wantQueued: true},
-		{name: "terminal row", status: "canceled", wantQueued: true},
-		{name: "interrupted_ask row", status: "interrupted_ask", wantQueued: false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			store, err := database.NewPebbleStore(t.TempDir())
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = store.Close() })
-			if tc.status != "" {
-				if err := store.InsertOperationV2(database.OperationV2Row{ID: "op-prev", DefID: transcode, Status: "running"}); err != nil {
-					t.Fatal(err)
-				}
-				if err := store.UpdateOperationV2Status("op-prev", tc.status, nil, nil, nil); err != nil {
-					t.Fatal(err)
-				}
-			}
-			l, ok := database.AsCapability[opStatusLookup](store)
-			if !ok {
-				t.Fatal("PebbleStore must satisfy opStatusLookup")
-			}
-			got, enqueue := p6Recorder(nil)
-			enqueueBootOps(context.Background(), enqueue, bootOpChecks{hasStatus: l.HasOperationV2WithStatus})
-			queued := false
-			for _, e := range *got {
-				queued = queued || e.id == transcode
-			}
-			if queued != tc.wantQueued {
-				t.Errorf("transcode enqueued = %t, want %t", queued, tc.wantQueued)
-			}
-			if want := len(bootOps) - 1; len(*got) < want {
-				t.Errorf("enqueued %d ops, want at least the other %d", len(*got), want)
-			}
-		})
-	}
-}
-
-// A lookup error fails open: the transcode is still enqueued.
-func TestEnqueueBootOps_LookupErrorFailsOpen(t *testing.T) {
-	got, enqueue := p6Recorder(nil)
-	enqueueBootOps(context.Background(), enqueue, bootOpChecks{hasStatus: func(string, string) (bool, error) {
-		return false, errors.New("synthetic lookup failure")
-	}})
-	if len(*got) != len(bootOps) {
-		t.Fatalf("enqueued %d ops, want all %d", len(*got), len(bootOps))
-	}
-}
-
 // Owner decision 2026-10-15 (SF-2): with both of the transcode's done flags
-// set (remux.TranscodeKey and the quarantine's), boot does not enqueue it; with
-// either one missing it does. The other three ops are unaffected.
-func TestEnqueueBootOps_SkipsTranscodeWhenBothDoneFlagsSet(t *testing.T) {
+// set (remux.TranscodeKey and the quarantine's), boot does not start it; with
+// either one missing it does.
+func TestBootStartOf_SkipsTranscodeWhenBothDoneFlagsSet(t *testing.T) {
 	const transcode = "maintenance.malformed-m4b-transcode"
 	for _, tc := range []struct {
 		name       string
@@ -281,17 +170,9 @@ func TestEnqueueBootOps_SkipsTranscodeWhenBothDoneFlagsSet(t *testing.T) {
 		{name: "neither", set: map[string]bool{}, wantQueued: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, enqueue := p6Recorder(nil)
-			enqueueBootOps(context.Background(), enqueue, bootOpChecks{settingTrue: func(k string) bool { return tc.set[k] }})
-			queued := false
-			for _, e := range *got {
-				queued = queued || e.id == transcode
-			}
-			if queued != tc.wantQueued {
-				t.Errorf("transcode enqueued = %t, want %t", queued, tc.wantQueued)
-			}
-			if want := len(bootOps) - 1; len(*got) < want {
-				t.Errorf("enqueued %d ops, want at least the other %d", len(*got), want)
+			_, start := bootStartOf(transcode, bootOpChecks{settingTrue: func(k string) bool { return tc.set[k] }})
+			if start != tc.wantQueued {
+				t.Errorf("transcode started = %t, want %t", start, tc.wantQueued)
 			}
 		})
 	}

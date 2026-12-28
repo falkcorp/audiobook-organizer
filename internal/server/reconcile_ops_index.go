@@ -71,23 +71,6 @@ func reconcileV2RowAsOperation(row *database.OperationV2Row, legacyType string) 
 	return op
 }
 
-// reconcileOperationView loads one reconcile run by id from either keyspace.
-//
-// Used right after EnqueueOp so the handler can answer with the run it actually
-// created. EnqueueOp may return the id of an ALREADY-ACTIVE op when it merges a
-// duplicate request, which is why this reads the row back rather than
-// synthesising one from what the handler happens to know.
-//
-// The v1 GetOperationByID fallback that followed was removed on 2026-09-07 with
-// the rest of the v1 reads. An id minted before 2026-08-23 no longer resolves
-// here; that is the accepted cost of dropping v1 history.
-func reconcileOperationView(store reconcileOpLister, opID, legacyType string) *database.Operation {
-	if row, err := store.GetOperationV2(opID); err == nil && row != nil {
-		return reconcileV2RowAsOperation(row, legacyType)
-	}
-	return nil
-}
-
 // recentReconcileScans returns reconcile scans, newest first.
 //
 // The limit bounds the ANSWER, not the store scan. ListOperationsV2Since sorts

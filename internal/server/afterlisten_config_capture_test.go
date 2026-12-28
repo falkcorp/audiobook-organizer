@@ -27,7 +27,6 @@ func TestCaptureStartConfig_IsASnapshot(t *testing.T) {
 	config.SetForTest(func(c *config.Config) {
 		c.AutoScanEnabled = true
 		c.AutoScanDebounceSeconds = 0
-		c.Maintenance.AcoustIDBackfill = true
 		c.DatabasePath = "/srv/batcave/audiobooks.pebble"
 	})
 	got := captureStartConfig()
@@ -35,7 +34,6 @@ func TestCaptureStartConfig_IsASnapshot(t *testing.T) {
 	config.SetForTest(func(c *config.Config) {
 		c.AutoScanEnabled = false
 		c.AutoScanDebounceSeconds = 90
-		c.Maintenance.AcoustIDBackfill = false
 		c.DatabasePath = "/srv/gotham/other.pebble"
 	})
 
@@ -43,7 +41,6 @@ func TestCaptureStartConfig_IsASnapshot(t *testing.T) {
 		"the path EnsureSecureStateDir's fallback derives from")
 	require.True(t, got.autoScanEnabled)
 	require.Equal(t, 5*time.Second, got.autoScanDebounce, "the default debounce when none is configured")
-	require.True(t, got.acoustIDBackfill)
 
 	config.SetForTest(func(c *config.Config) { c.AutoScanDebounceSeconds = 90 })
 	require.Equal(t, 90*time.Second, captureStartConfig().autoScanDebounce)
@@ -71,7 +68,6 @@ var afterListenReaders = []struct {
 	{"server_lifecycle.go", "startPurgeJournalReplay", "s *Server"},
 	{"server_lifecycle.go", "startHNSWSnapshotter", "s *Server"},
 	{"server_lifecycle.go", "hnswSnapshotStore", "s *Server"},
-	{"server_lifecycle.go", "enqueueBootOps", ""},
 	{"server_lifecycle.go", "pruneExpiredSessions", ""},
 	{"owner_rejected_rerank.go", "startOwnerRejectedRerank", "s *Server"},
 	{"cache_snapshotter.go", "runCacheStatsSnapshotter", "s *Server"},

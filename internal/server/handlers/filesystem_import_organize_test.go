@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/importer"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 )
@@ -60,7 +61,7 @@ const (
 //
 // rootDir and enq are the two things every case here varies; everything else is
 // held constant so a failure points at the wiring rather than the fixture.
-func doImportFile(t *testing.T, organize bool, rootDir string, enq handlers.SplitBookOpEnqueuer) (*httptest.ResponseRecorder, *fakeFileImporter) {
+func doImportFile(t *testing.T, organize bool, rootDir string, enq *autoscanEnqueuer) (*httptest.ResponseRecorder, *fakeFileImporter) {
 	t.Helper()
 	// AuthorResolved: true is the HAPPY path, and must be stated explicitly.
 	// Its zero value is false, which now declines the organize -- so a fixture
@@ -70,7 +71,7 @@ func doImportFile(t *testing.T, organize bool, rootDir string, enq handlers.Spli
 }
 
 // doImportFileAs is doImportFile with authorResolved under the test's control.
-func doImportFileAs(t *testing.T, organize bool, rootDir string, enq handlers.SplitBookOpEnqueuer, authorResolved bool) (*httptest.ResponseRecorder, *fakeFileImporter) {
+func doImportFileAs(t *testing.T, organize bool, rootDir string, enq *autoscanEnqueuer, authorResolved bool) (*httptest.ResponseRecorder, *fakeFileImporter) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	imp := &fakeFileImporter{resp: &importer.ImportFileResponse{
@@ -80,7 +81,7 @@ func doImportFileAs(t *testing.T, organize bool, rootDir string, enq handlers.Sp
 		AuthorResolved: authorResolved,
 	}}
 	h := handlers.NewFilesystemHandler(
-		nil, imp, enq, nil, rootDir, autoOff, holdsAll, nil,
+		nil, imp, enq.starter(), nil, rootDir, autoOff, holdsAll, nil,
 	)
 	body, _ := json.Marshal(map[string]any{"file_path": importedFilePath, "organize": organize})
 	w := httptest.NewRecorder()
@@ -113,7 +114,7 @@ func TestImportFile_OrganizeTrueEnqueuesLibraryOrganize(t *testing.T) {
 	if enq.calls != 1 {
 		t.Fatalf("expected exactly 1 enqueue, got %d", enq.calls)
 	}
-	if enq.gotDefID != "library.organize" {
+	if enq.gotDefID != "books.library.organize" {
 		t.Errorf("wrong def enqueued: %q", enq.gotDefID)
 	}
 }
@@ -182,7 +183,7 @@ func TestImportFile_ResponseCarriesTheOrganizeOpID(t *testing.T) {
 		t.Fatalf("response must decode: %v (%s)", err, w.Body.String())
 	}
 	if body.Data.OrganizeOp != enq.returnID {
-		t.Fatalf("organize_operation_id must be the id EnqueueOp returned (%s), got %q",
+		t.Fatalf("organize_operation_id must be the id the start returned (%s), got %q",
 			enq.returnID, body.Data.OrganizeOp)
 	}
 	if body.Data.Skipped != "" {
@@ -284,7 +285,7 @@ func TestImportFile_FailedImportEnqueuesNothing(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	enq := &autoscanEnqueuer{returnID: "op-1"}
 	imp := &fakeFileImporter{err: context.DeadlineExceeded}
-	h := handlers.NewFilesystemHandler(nil, imp, enq, nil, "/library", autoOff, holdsAll, nil)
+	h := handlers.NewFilesystemHandler(nil, imp, enq.starter(), nil, "/library", autoOff, holdsAll, nil)
 
 	body, _ := json.Marshal(map[string]any{"file_path": importedFilePath, "organize": true})
 	w := httptest.NewRecorder()
@@ -344,7 +345,7 @@ func TestImportFile_ResolvedAuthorStillOrganizes(t *testing.T) {
 	}
 }
 
-// EnqueueOp returning ("", nil) must not be advertised as a queued organize.
+// A start that answers no id must not be advertised as a queued organize.
 func TestImportFile_EmptyOpIDIsNotAdvertised(t *testing.T) {
 	enq := &autoscanEnqueuer{returnID: ""}
 	w, _ := doImportFile(t, true, "/library", enq)
@@ -366,7 +367,7 @@ func TestImportFile_DropsSuppliedTorrentHash(t *testing.T) {
 	imp := &fakeFileImporter{resp: &importer.ImportFileResponse{
 		ID: importedBookID, Title: "Some Audiobook", FilePath: importedFilePath, AuthorResolved: true,
 	}}
-	h := handlers.NewFilesystemHandler(nil, imp, nil, nil, "/library", autoOff, holdsAll, nil)
+	h := handlers.NewFilesystemHandler(nil, imp, taskstart.Starter{}, nil, "/library", autoOff, holdsAll, nil)
 	body, _ := json.Marshal(map[string]any{
 		"file_path":    importedFilePath,
 		"torrent_hash": "0123456789abcdef0123456789abcdef01234567",
@@ -399,13 +400,13 @@ func TestImportFile_DropsSuppliedTorrentHash(t *testing.T) {
 // doImportFileBody drives POST /import/file with a raw JSON body, so a case
 // can OMIT the organize key (doImportFileAs always sends it) and can set the
 // auto_organize setting the handler reads.
-func doImportFileBody(t *testing.T, body string, auto func() bool, enq handlers.SplitBookOpEnqueuer) (*httptest.ResponseRecorder, *fakeFileImporter) {
+func doImportFileBody(t *testing.T, body string, auto func() bool, enq *autoscanEnqueuer) (*httptest.ResponseRecorder, *fakeFileImporter) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	imp := &fakeFileImporter{resp: &importer.ImportFileResponse{
 		ID: importedBookID, Title: "Some Audiobook", FilePath: importedFilePath, AuthorResolved: true,
 	}}
-	h := handlers.NewFilesystemHandler(nil, imp, enq, nil, "/library", auto, holdsAll, nil)
+	h := handlers.NewFilesystemHandler(nil, imp, enq.starter(), nil, "/library", auto, holdsAll, nil)
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
 	c.Request = httptest.NewRequest(http.MethodPost, "/import/file", strings.NewReader(body))
@@ -458,7 +459,7 @@ func TestImportFile_OrganizeTriState(t *testing.T) {
 			if enq.calls != wantEnqueues {
 				t.Fatalf("want %d library.organize enqueues, got %d (%q): %s", wantEnqueues, enq.calls, enq.gotDefID, w.Body.String())
 			}
-			if tc.wantOrganize && enq.gotDefID != "library.organize" {
+			if tc.wantOrganize && enq.gotDefID != "books.library.organize" {
 				t.Fatalf("enqueued %q, want library.organize", enq.gotDefID)
 			}
 		})
@@ -488,13 +489,13 @@ func TestImportFile_OmittedOrganizeReadsTheSettingPerRequest(t *testing.T) {
 // doImportFileJSON is doImportFile with the request body and the
 // auto_organize setting under the test's control, for the cases that depend on
 // whether `organize` was sent at all.
-func doImportFileJSON(t *testing.T, body map[string]any, auto func() bool, enq handlers.SplitBookOpEnqueuer) *httptest.ResponseRecorder {
+func doImportFileJSON(t *testing.T, body map[string]any, auto func() bool, enq *autoscanEnqueuer) *httptest.ResponseRecorder {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	imp := &fakeFileImporter{resp: &importer.ImportFileResponse{
 		ID: importedBookID, Title: "Some Audiobook", FilePath: importedFilePath, AuthorResolved: true,
 	}}
-	h := handlers.NewFilesystemHandler(nil, imp, enq, nil, "/library", auto, holdsOnly(auth.PermScanTrigger, auth.PermLibraryOrganize), nil)
+	h := handlers.NewFilesystemHandler(nil, imp, enq.starter(), nil, "/library", auto, holdsOnly(auth.PermScanTrigger, auth.PermLibraryOrganize), nil)
 	raw, _ := json.Marshal(body)
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
@@ -553,7 +554,7 @@ func TestImportFile_ExplicitOrganizeNeedsTheOrganizePermission(t *testing.T) {
 		imp := &fakeFileImporter{resp: &importer.ImportFileResponse{
 			ID: importedBookID, Title: "Some Audiobook", FilePath: importedFilePath, AuthorResolved: true,
 		}}
-		h := handlers.NewFilesystemHandler(nil, imp, enq, nil, "/library", auto, holds, nil)
+		h := handlers.NewFilesystemHandler(nil, imp, enq.starter(), nil, "/library", auto, holds, nil)
 		body["file_path"] = importedFilePath
 		raw, _ := json.Marshal(body)
 		w := httptest.NewRecorder()

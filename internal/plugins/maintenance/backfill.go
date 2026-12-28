@@ -19,7 +19,7 @@ import (
 )
 
 // One-shot startup backfills / file repairs. Schedule is nil — they are
-// enqueued once per boot by Server.startBackfills (enqueueBootOps) and not
+// started once per boot by books' boot schedules and not
 // repeated, and an operator can run any of them by hand.
 //
 // RESUMABLE (04-P6, docs/decisions/2026-10-30-boot-ops-resumable-checkpoint.md).

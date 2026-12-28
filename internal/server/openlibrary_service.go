@@ -11,6 +11,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
@@ -93,7 +94,9 @@ func (s *Server) startOLDownload(c *gin.Context) {
 	// resume and no record that it ever ran. "Started" was not true of it in any
 	// sense a caller could act on.
 	params := olDownloadOpParams{Types: req.Types, TargetDir: targetDir}
-	opID, enqErr := s.opRegistry.EnqueueOp(c.Request.Context(), "openlibrary.download", params)
+	opID, enqErr := s.starter().Start(c.Request.Context(), taskstart.Request{
+		Kind: "books.openlibrary.download", Params: params, Route: "openlibrary-download",
+	})
 	if enqErr != nil {
 		httputil.InternalError(c, "failed to enqueue OpenLibrary download", enqErr)
 		return
@@ -123,7 +126,9 @@ func (s *Server) startOLImport(c *gin.Context) {
 	// See startOLDownload: the detached-goroutine fallback is gone for the same
 	// reason. An enqueue failure is a failure.
 	importParams := olImportOpParams{Types: req.Types, TargetDir: targetDir}
-	opID, enqErr := s.opRegistry.EnqueueOp(c.Request.Context(), "openlibrary.import", importParams)
+	opID, enqErr := s.starter().Start(c.Request.Context(), taskstart.Request{
+		Kind: "books.openlibrary.import", Params: importParams, Route: "openlibrary-import",
+	})
 	if enqErr != nil {
 		httputil.InternalError(c, "failed to enqueue OpenLibrary import", enqErr)
 		return

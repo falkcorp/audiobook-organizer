@@ -7,12 +7,12 @@ package server
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"strings"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -28,34 +28,13 @@ func (s *Server) startReconcileScan(c *gin.Context) {
 		httputil.RespondWithInternalError(c, "database not initialized")
 		return
 	}
-	if s.opRegistry == nil {
-		httputil.RespondWithInternalError(c, "operation registry not initialized")
-		return
-	}
 
-	// Return the run EnqueueOp actually created. This used to mint a v1 row,
-	// hand the caller that row, and discard the v2 id — so the id the client
-	// held (api.ts reads raw.id off this body) belonged to a row the operations
-	// endpoints no longer serve.
-	opID, err := s.opRegistry.EnqueueOp(c.Request.Context(), "reconcile.scan", reconcileScanOpParams{})
+	opID, err := s.starter().Start(c.Request.Context(), taskstart.Request{Kind: "books.reconcile.scan", Params: reconcileScanOpParams{}})
 	if err != nil {
 		httputil.InternalError(c, "failed to enqueue operation", err)
 		return
 	}
-	view := reconcileOperationView(store, opID, "reconcile_scan")
-	if view == nil && s.tasksOnCore != nil {
-		// Under the tasks flip the run is core's (WithTasksOnCore): HEAD's op
-		// store holds no row to render, so answer with the run just started.
-		view = &database.Operation{ID: opID, Type: "reconcile_scan", Status: "queued", CreatedAt: time.Now().UTC()}
-	}
-	op := s.opTextFor(c, view, nil) // just started: it has named no book yet
-	if op == nil {
-		httputil.InternalError(c, "failed to load enqueued operation",
-			fmt.Errorf("reconcile.scan %s not readable after enqueue", opID))
-		return
-	}
-
-	httputil.RespondWithSuccess(c, http.StatusAccepted, op)
+	httputil.RespondWithSuccess(c, http.StatusAccepted, s.startedReconcile(c, opID, reconcileScanLegacyType))
 }
 
 // canonicalDefIDFunc returns the registry's def-id canonicalizer, or the identity
@@ -65,6 +44,7 @@ func (s *Server) canonicalDefIDFunc() func(string) string {
 	if s.opRegistry == nil {
 		return func(id string) string { return id }
 	}
+
 	return s.opRegistry.CanonicalDefID
 }
 
@@ -184,10 +164,6 @@ func (s *Server) startReconcile(c *gin.Context) {
 		httputil.RespondWithInternalError(c, "database not initialized")
 		return
 	}
-	if s.opRegistry == nil {
-		httputil.RespondWithInternalError(c, "operation registry not initialized")
-		return
-	}
 
 	var req struct {
 		Matches []reconcile.ReconcileApplyItem `json:"matches"`
@@ -208,25 +184,20 @@ func (s *Server) startReconcile(c *gin.Context) {
 		return
 	}
 
-	opID, err := s.opRegistry.EnqueueOp(c.Request.Context(), "reconcile.apply",
-		reconcileApplyOpParams{Matches: req.Matches})
+	opID, err := s.starter().Start(c.Request.Context(), taskstart.Request{
+		Kind: "books.reconcile.apply", Params: reconcileApplyOpParams{Matches: req.Matches},
+	})
 	if err != nil {
 		httputil.InternalError(c, "failed to enqueue operation", err)
 		return
 	}
-	view := reconcileOperationView(store, opID, reconcileApplyLegacyType)
-	if view == nil && s.tasksOnCore != nil {
-		// Under the tasks flip the run is core's, as in startReconcileScan.
-		view = &database.Operation{ID: opID, Type: reconcileApplyLegacyType, Status: "queued", CreatedAt: time.Now().UTC()}
-	}
-	op := s.opTextFor(c, view, nil) // just started: it has named no book yet
-	if op == nil {
-		httputil.InternalError(c, "failed to load enqueued operation",
-			fmt.Errorf("reconcile.apply %s not readable after enqueue", opID))
-		return
-	}
+	httputil.RespondWithSuccess(c, http.StatusAccepted, s.startedReconcile(c, opID, reconcileApplyLegacyType))
+}
 
-	httputil.RespondWithSuccess(c, http.StatusAccepted, op)
+// startedReconcile is the answer to a start: the run just started, which has
+// named no book yet.
+func (s *Server) startedReconcile(c *gin.Context, runID, legacyType string) *database.Operation {
+	return s.opTextFor(c, &database.Operation{ID: runID, Type: legacyType, Status: "queued", CreatedAt: time.Now().UTC()}, nil)
 }
 
 // legacyCleanupDryRun is the mode of the three whole-library cleanups below: a

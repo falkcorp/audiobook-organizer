@@ -27,7 +27,7 @@ import (
 //     rollback runbook (a pre-index binary ran and moved books without keys).
 //     With {"if_needed": true} it is instead the startup build: the
 //     sentinel-gated BackfillBookAtPathIndex, a no-op once the first build has
-//     set the sentinel. Boot enqueues it that way (Server.startBackfills,
+//     set the sentinel. Boot starts it that way (server
 //     bootOps; 04-P6 replaced the book-atpath-backfill goroutine).
 //
 // Both resolve their store method through database.AsCapability, not a bare
