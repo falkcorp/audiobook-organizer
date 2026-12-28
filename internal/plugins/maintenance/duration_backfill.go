@@ -93,6 +93,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/audioutil"
 	"github.com/falkcorp/audiobook-organizer/internal/bookfileaudio"
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookpage"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -1375,7 +1376,7 @@ func (p *Plugin) runDurationBackfillCore(ctx context.Context, params durationRee
 				}
 			}
 		} else {
-			err = sdk.PageBooks(pctx, store, reporter, pageSize, visit)
+			err = bookpage.Each(pctx, store, reporter, pageSize, visit)
 		}
 		close(jobCh)
 		producerErr <- err

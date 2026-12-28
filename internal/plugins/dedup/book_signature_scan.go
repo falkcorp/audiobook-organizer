@@ -10,7 +10,7 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
+	"github.com/falkcorp/audiobook-organizer/internal/operations/progressbar"
 )
 
 // bookSignatureScanKind is rule R3's native kind for dedup.book-signature-scan.
@@ -44,7 +44,7 @@ func bookSignatureScanCore(ctx context.Context, env bookSignatureScanEnv) (bookS
 	startProg := newProgress(env.kindEnv, 0)
 	startProg.Start("Starting book signature scan...")
 
-	var prog *sdk.Progress
+	var prog *progressbar.Bar
 	scanErr := env.Engine.BookSignatureScan(ctx, func(done, total int) {
 		if total <= 0 {
 			return

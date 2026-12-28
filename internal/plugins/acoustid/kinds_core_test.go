@@ -686,16 +686,16 @@ func TestAcoustidCore_LSHMatchesHEAD(t *testing.T) {
 	requireResult(t, lshBackfillResult{Total: 4, Indexed: 2, SkippedNoFingerprint: 1, Gone: 1}, nres)
 	require.Equal(t, hl.sorted(), sortedCalls(k.rec))
 
-	// The opening and closing frames HEAD's sdk.Progress sent are replicated
+	// The opening and closing frames HEAD's progressbar.Bar sent are replicated
 	// through the sink: loading with an unknown total, then the real total.
 	bars := h.bars()
 	require.NotEmpty(t, bars)
 	hb, _ := headBarAndNotes(rep.frames)
 	require.NotEmpty(t, hb)
-	require.Equal(t, hb[0], bars[0], "the opening frame is the one HEAD's sdk.Progress sent")
+	require.Equal(t, hb[0], bars[0], "the opening frame is the one HEAD's progressbar.Bar sent")
 	require.Equal(t, hb[len(hb)-1], bars[len(bars)-1], "and so is the closing frame")
 	// The per-item frames (done/4) are the kernel's own item progress; a FakeRun
-	// does not route them, so only the sdk.Progress frames are compared here.
+	// does not route them, so only the progressbar.Bar frames are compared here.
 	notes := h.allNotes()
 	// HEAD's pool also sends one counter label per item ("LSH backfill 2/4
 	// (indexed=...)"); the kernel's label is pure, so those are HEAD-only

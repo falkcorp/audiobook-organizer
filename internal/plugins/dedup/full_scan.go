@@ -24,7 +24,7 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
+	"github.com/falkcorp/audiobook-organizer/internal/operations/progressbar"
 )
 
 // LSHFlagStore is the narrow interface used by runFullScan to assert whether
@@ -107,10 +107,10 @@ func fullScanCore(ctx context.Context, env fullScanEnv) (fullScanResult, error) 
 	}
 
 	// Phase 2 — Index + score. FullScan reports (phase, done, total); one
-	// *sdk.Progress per phase, built lazily on that phase's first callback.
+	// *progressbar.Bar per phase, built lazily on that phase's first callback.
 	var (
-		prog      *sdk.Progress
-		scoreProg *sdk.Progress
+		prog      *progressbar.Bar
+		scoreProg *progressbar.Bar
 
 		scanStart  time.Time
 		scoreStart time.Time

@@ -417,7 +417,7 @@ func t6g7LiveOnly(rc *tasks.RC, kind tasks.Kind) error {
 }
 
 // t6g7ReporterSink is the sdk.Reporter a native shell hands the shared helpers
-// that take one (sdk.NewProgress, the batch writer's liveness stamps and
+// that take one (progressbar.New, the batch writer's liveness stamps and
 // pre-write heartbeat). Every method is backed by the run's own hooks or, where
 // the run has none, is a plain no-op or a refusal, so a helper that reaches a
 // method the sink does not carry fails loudly instead of dereferencing a nil

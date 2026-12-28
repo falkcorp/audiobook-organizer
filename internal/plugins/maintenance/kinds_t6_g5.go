@@ -192,7 +192,7 @@ func t6g5NativeBase(kind tasks.Kind, rc *tasks.RC, deps t6g5Deps, writes bool) (
 	return b, nil
 }
 
-// t6g5Progress is sdk.Progress over the env's progress callback: the same
+// t6g5Progress is progressbar.Bar over the env's progress callback: the same
 // start + n + finalize + done frames and "(pct%)" suffix, so a core reports
 // the numbers HEAD's operation row always showed.
 type t6g5Progress struct {
@@ -200,7 +200,7 @@ type t6g5Progress struct {
 	n, total, cur int
 }
 
-// t6g5NewProgress is sdk.NewProgress(reporter, n) over env.Progress.
+// t6g5NewProgress is progressbar.New(reporter, n) over env.Progress.
 func t6g5NewProgress(env t6g5Base, n int) *t6g5Progress {
 	if n < 0 {
 		n = 0

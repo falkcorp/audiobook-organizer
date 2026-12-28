@@ -18,9 +18,9 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
+	"github.com/falkcorp/audiobook-organizer/internal/operations/progressbar"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -209,7 +209,7 @@ func authorConjunctionRepairCore(ctx context.Context, skipAuthorIDs []int, env a
 	outcomes := map[string]int{}
 	booksRelinked := 0
 
-	prog := sdk.NewProgress(t6g1ProgressSink{fn: env.Progress}, len(matched))
+	prog := progressbar.New(t6g1ProgressSink{fn: env.Progress}, len(matched))
 	prog.Start(fmt.Sprintf("Repairing %d author rows with a stranded ampersand (dry_run=%v)", len(matched), dryRun))
 
 	// Deliberately SEQUENTIAL, against the repo's default preference for a

@@ -17,6 +17,7 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/operations/progressbar"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
@@ -264,7 +265,7 @@ func t6g6LiveOnly(rc *tasks.RC, kind tasks.Kind) error {
 }
 
 // t6g6ReporterSink is the sdk.Reporter a native shell hands the shared helpers
-// that take one (sdk.NewProgress, the batch writer's liveness stamps and
+// that take one (progressbar.New, the batch writer's liveness stamps and
 // pre-write heartbeat). Every method is backed by the run's own hooks or, where
 // the run has none, is a plain no-op or a refusal, so a helper that reaches a
 // method the sink does not carry fails loudly instead of dereferencing a nil
@@ -335,9 +336,9 @@ func (s t6g6ReporterSink) TouchLiveness() {
 	}
 }
 
-// t6g6NewProgress is sdk.NewProgress over the env's progress hook.
-func t6g6NewProgress(env t6g6Env, n int) *sdk.Progress {
-	return sdk.NewProgress(t6g6ReporterSink{progress: env.Progress}, n)
+// t6g6NewProgress is progressbar.New over the env's progress hook.
+func t6g6NewProgress(env t6g6Env, n int) *progressbar.Bar {
+	return progressbar.New(t6g6ReporterSink{progress: env.Progress}, n)
 }
 
 // t6g6ModeKeys are the param keys that would carry the run's mode: dry_run,

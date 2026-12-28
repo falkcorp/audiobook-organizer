@@ -146,7 +146,7 @@ func nativeTotals(h *kindHost) []int {
 		}
 	}
 	// The pool's own deliveries (tasks.RunItems reports through ItemsProgress,
-	// not the bar HEAD's sdk.Progress writes).
+	// not the bar HEAD's progressbar.Bar writes).
 	for _, e := range h.FakeRun.Progress() {
 		if e.Total > 0 {
 			seen[int(e.Total)] = true
@@ -179,7 +179,7 @@ func errText(err error) string {
 // --- deluge.protected-paths-sync -------------------------------------------------
 
 // Both shells run the same body: Start, Step, Finalize, Done, in that order, with
-// total n+2 = 3 (sdk.NewProgress's frames), and one refresh of the cache.
+// total n+2 = 3 (progressbar.New's frames), and one refresh of the cache.
 func TestDelugeCores_ProtectedPathsSyncParity(t *testing.T) {
 	// HEAD.
 	cache := &fakeCache{}
