@@ -2,7 +2,6 @@
 # guid: 463bf031-eeee-4b8e-8ea6-60e20f2e34b9
 # Shrink-only: see internal/arch/head_jobs_ratchet_test.go.
 internal/books/identity_user_merge_test.go
-internal/books/schedule_parity_test.go
 internal/books/tasks_on_core.go
 internal/books/tasks_on_core_test.go
 internal/catalog/harvest.go
@@ -111,26 +110,11 @@ internal/plugins/maintenance/user_merge_head_test.go
 internal/plugins/maintenance/version_group_primary_repair_head_test.go
 internal/plugins/metafetch/head_shells_test.go
 internal/repairs/repairs_test.go
-internal/scheduler/asin_backfill_task_test.go
-internal/scheduler/candidate_fetch_task_test.go
-internal/scheduler/catalog_harvest_task_test.go
-internal/scheduler/clock_seam_test.go
-internal/scheduler/collections_refresh_task_test.go
 internal/scheduler/extra_ops.go
-internal/scheduler/full_sweep_test.go
-internal/scheduler/identification_advance_task_test.go
-internal/scheduler/integrity_checks_registered_test.go
 internal/scheduler/kinds_t7.go
 internal/scheduler/kinds_t7_test.go
-internal/scheduler/maintenance_claim_test.go
 internal/scheduler/metadata_standdown_test.go
 internal/scheduler/metadata_upgrade_registration_test.go
-internal/scheduler/no_orphan_legacy_rows_test.go
-internal/scheduler/reconcile_scan_task_test.go
-internal/scheduler/scheduler.go
-internal/scheduler/transcode_temp_cleanup_task_test.go
-internal/scheduler/v3_schedule_test.go
-internal/server/afterlisten_gate_test.go
 internal/server/ai_ops.go
 internal/server/ai_scan_apply_op.go
 internal/server/aiscan_op.go

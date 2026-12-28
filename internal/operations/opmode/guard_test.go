@@ -198,11 +198,7 @@ func TestGuard_DryRunParamsAcceptBothSpellings(t *testing.T) {
 //     under OPS-PREVIEW-HTTP-ENDPOINTS);
 //   - a READER of a stored result or advertised default, never of a request.
 var allowSingleSpelling = map[string]string{
-	// Senders: the scheduler tasks that enqueue an op with an explicit live mode.
-	"internal/scheduler/tasks.go:identificationAdvanceTaskParams":  "sender; always dry_run=false via opmode.Live(); identification.advance accepts both spellings",
-	"internal/scheduler/tasks.go:collectionsRefreshTaskParams":     "sender; always dry_run=false via opmode.Live(); collections.refresh-relative-dynamic accepts both spellings",
-	"internal/scheduler/tasks.go:catalogHarvestTaskParams":         "sender; always dry_run=false via opmode.Live(); catalog.harvest-authors accepts both spellings",
-	"internal/scheduler/tasks.go:asinBackfillTaskParams":           "sender; always dry_run=false via opmode.Live(); metafetch.asin-backfill accepts both spellings",
+	// Senders.
 	"internal/server/handlers/audiobooks/handler.go:purgeOpParams": "sender; DryRun is never omitted (see its comment); library.purge-soft-deleted accepts both spellings",
 
 	// HTTP request bodies.

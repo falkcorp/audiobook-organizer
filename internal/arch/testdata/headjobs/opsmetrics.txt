@@ -12,5 +12,4 @@ internal/operations/registry/resume.go
 internal/operations/registry/resume_guard.go
 internal/operations/registry/timed_out_test.go
 internal/operations/registry/worker.go
-internal/scheduler/v3_schedule.go
 internal/telemetrypolicy/series_contract_test.go

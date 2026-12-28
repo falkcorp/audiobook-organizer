@@ -4,7 +4,6 @@
 package books
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"go/ast"
@@ -24,32 +23,28 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/mock"
-
 	"github.com/falkcorp/audiobook-organizer/internal/books/configkeys"
 	"github.com/falkcorp/audiobook-organizer/internal/books/kindrename"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	dbmocks "github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
 	hconfig "github.com/falkcorp/audiobook-organizer/internal/config"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/remux"
-	"github.com/falkcorp/audiobook-organizer/internal/scheduler"
 	"github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/tasks/taskstest/schedule"
 )
 
-// The schedule oracle (F5-14). HEAD's scheduler (internal/scheduler, the real
-// TaskDefinitions behind NewTaskScheduler) runs on a fake clock beside core's
-// scheduler (the taskstest/schedule harness) over one stub definition per
-// books.ScheduledKinds() kind, each carrying NewSchedules' schedule. Both read
-// one HEAD-shaped config per row: HEAD reads it as config.AppConfig, and core
-// reads what M2 makes of it (configkeys.Table's rows through configkeys.Convert),
-// plus schedulerDefaults() for the keys HEAD had no setting for. A step is one
-// instant; at each, the two must enqueue the same kinds with the same triggers,
-// open the window with the same members in the same order, and leave every
-// clock HEAD keeps at the same instant.
+// The schedule oracle (F5-14). Core's scheduler (the taskstest/schedule harness)
+// runs on a fake clock over one stub definition per books.ScheduledKinds() kind,
+// each carrying NewSchedules' schedule, and is compared with what HEAD's
+// scheduler did over the same scenario. HEAD's side is frozen in
+// testdata/head_schedule (head_schedule_golden_test.go): its scheduler ran here
+// beside core's until it was deleted. Each row is one HEAD-shaped config, and
+// core reads what M2 makes of it (configkeys.Table's rows through
+// configkeys.Convert), plus schedulerDefaults() for the keys HEAD had no setting
+// for. A step is one instant; at each, core must enqueue the same kinds with the
+// same triggers, open the window with the same members in the same order, and
+// leave every clock HEAD kept at the same instant.
 
 // parityZone is the zone both schedulers run in: west of UTC, so a local date
 // is not the UTC one.
@@ -297,350 +292,25 @@ func (f *fakeReads) Lookup(p config.Path) (config.KeyState, bool) {
 
 // ---- HEAD's side ----
 
-// headRecord is one thing HEAD's scheduler did at a step.
-type headRecord struct {
-	task    string     // the task a TriggerFn ran for ("" for a window or a boot enqueue)
-	kind    tasks.Kind // a boot enqueue's kind (startBackfills; task is "")
-	trigger tasks.Trigger
-	members []string // a window's eligible tasks, in maintenance order
-	params  json.RawMessage
-}
-
-// headRig is HEAD's TaskScheduler on a fake clock: SchedulerDeps.Now reads
-// now and every SchedulerDeps.Tick call hands back an unbuffered channel the
-// rig keeps, so a step can deliver the instant to every checker and know each
-// has acted on it.
-type headRig struct {
-	t     *testing.T
-	setup paritySetup
-
-	mu       sync.Mutex
-	now      time.Time
-	timers   []chan time.Time
-	settings map[string]string
-	inserted map[string]database.OperationV2Row // by operation ID
-	records  []headRecord
-	booting  map[string]bool // the tasks whose fires are this boot's on-start runs
-
-	store    *dbmocks.MockStore
-	reg      *opsregistry.Registry
-	ts       *scheduler.TaskScheduler
-	shutdown chan struct{}
-	wg       *sync.WaitGroup
-}
-
-// identStore is the mock store with the identification dirty set's page
-// (database.PebbleStore.IdentDirtyPage), which identDirtySetNonEmpty finds by
-// capability.
-type identStore struct {
-	*dbmocks.MockStore
-	page func() ([]database.IdentDirtyEntry, error)
-}
-
-func (s identStore) IdentDirtyPage(string, int) ([]database.IdentDirtyEntry, error) { return s.page() }
-
-func newHeadRig(t *testing.T, setup paritySetup) *headRig {
-	t.Helper()
-	r := &headRig{t: t, setup: setup, settings: map[string]string{}, inserted: map[string]database.OperationV2Row{}}
-	st := dbmocks.NewMockStore(t)
-	st.EXPECT().GetSetting(mock.Anything).RunAndReturn(func(key string) (*database.Setting, error) {
-		r.mu.Lock()
-		defer r.mu.Unlock()
-		v, ok := r.settings[key]
-		if !ok {
-			return nil, database.ErrSettingNotFound
-		}
-		return &database.Setting{Key: key, Value: v, Type: "string"}, nil
-	}).Maybe()
-	st.EXPECT().SetSetting(mock.Anything, mock.Anything, mock.Anything).
-		RunAndReturn(func(key, value, _ string) error {
-			r.mu.Lock()
-			defer r.mu.Unlock()
-			r.settings[key] = value
-			return nil
-		}).Maybe()
-	st.EXPECT().UpsertOpDefinitionV2(mock.Anything).Return(nil).Maybe()
-	st.EXPECT().InsertOperationV2(mock.Anything).RunAndReturn(func(row database.OperationV2Row) error {
-		r.mu.Lock()
-		r.inserted[row.ID] = row
-		r.mu.Unlock()
-		if row.DefID == "maintenance.window" {
-			r.recordWindow()
-		}
-		return nil
-	}).Maybe()
-	st.EXPECT().GetOperationV2(mock.Anything).Return(nil, nil).Maybe()
-	st.EXPECT().ListActiveOperationsV2().Return(nil, nil).Maybe()
-	st.EXPECT().GetDepRev(mock.Anything).Return(0, nil).Maybe()
-	r.store = st
-	r.reg = opsregistry.New(st, slog.New(slog.DiscardHandler), 1, nil)
-	ids := map[string]bool{"maintenance.window": true}
-	for _, id := range scheduler.TaskV2DefIDs() {
-		ids[id] = true
-	}
-	for _, id := range slices.Sorted(maps.Keys(ids)) {
-		if err := r.reg.RegisterOp(opsregistry.OperationDef{
-			ID: id, Plugin: "gotham", ResumePolicy: opsregistry.ResumeDrop, Liveness: opsregistry.LivenessManual,
-			Run: func(context.Context, json.RawMessage, opsregistry.Reporter) error { return nil },
-		}); err != nil {
-			t.Fatalf("register %s: %v", id, err)
-		}
-	}
-	return r
-}
-
-func (r *headRig) clock() time.Time {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.now
-}
-
-func (r *headRig) tick(time.Duration) (<-chan time.Time, func()) {
-	ch := make(chan time.Time)
-	r.mu.Lock()
-	r.timers = append(r.timers, ch)
-	r.mu.Unlock()
-	return ch, func() {}
-}
-
-func (r *headRig) schedStore() scheduler.SchedulerStore {
-	if r.setup.identPage != nil {
-		return identStore{MockStore: r.store, page: r.setup.identPage}
-	}
-	return r.store
-}
-
-// recordWindow records a window opening: the members are what the
-// maintenance.window op would run, filtered as the op filters them
-// (internal/server/scheduler_maintenance_window_op.go:105-116: IsEnabled and
-// RunInMaintenanceWindow over MaintenanceOrder; HEAD's running-task skip never
-// applies here, the mock store lists no active operation).
-func (r *headRig) recordWindow() {
-	defs := r.ts.Tasks()
-	var members []string
-	for _, name := range r.ts.MaintenanceOrder() {
-		d, ok := defs[name]
-		if ok && d.IsEnabled() && d.RunInMaintenanceWindow != nil && d.RunInMaintenanceWindow() {
-			members = append(members, name)
-		}
-	}
-	r.mu.Lock()
-	r.records = append(r.records, headRecord{trigger: tasks.TriggerWindow, members: members})
-	r.mu.Unlock()
-}
-
-// boot builds a TaskScheduler over the rig (a restart when one runs: it is
-// stopped first), wraps every TriggerFn so a fire is recorded with the task's
-// name, starts it and waits for its timers and its on-start runs.
-func (r *headRig) boot(at time.Time) {
-	t := r.t
-	t.Helper()
-	r.stop()
-	r.mu.Lock()
-	r.now, r.timers = at, nil
-	r.mu.Unlock()
-	cfg := hconfig.Snapshot()
-	ts := scheduler.NewTaskScheduler(scheduler.SchedulerDeps{
-		Maintenance:               scheduler.MaintenanceSettings{Enabled: cfg.Maintenance.Enabled, WindowStart: cfg.Maintenance.WindowStart, WindowEnd: cfg.Maintenance.WindowEnd},
-		Store:                     r.schedStore,
-		OpRegistry:                r.reg,
-		HasDedupPlugin:            r.setup.has(r.setup.dedup),
-		HasMetadataFetchSvc:       r.setup.has(r.setup.metadata),
-		HasActivitySvc:            r.setup.has(r.setup.activity),
-		CollectionsRefreshPending: r.setup.collections,
-		Now:                       r.clock,
-		Location:                  parityZone,
-		Tick:                      r.tick,
-	})
-	r.ts = ts
-	timers := 0
-	booting := map[string]bool{}
-	for name, d := range ts.Tasks() {
-		if d.IsEnabled() && (d.DailyAt != "" || d.GetInterval() > 0) {
-			timers++
-		}
-		if d.RunOnStart != nil && d.RunOnStart() && d.IsEnabled() {
-			booting[name] = true
-		}
-		inner, task := d.TriggerFn, name
-		d.TriggerFn = func(source string) (*database.Operation, error) {
-			op, err := inner(source)
-			if err != nil || op == nil {
-				return op, err
-			}
-			r.mu.Lock()
-			rec := headRecord{task: task, trigger: tasks.TriggerSchedule, params: json.RawMessage(r.inserted[op.ID].Params)}
-			if r.booting[task] {
-				rec.trigger = tasks.TriggerOnStart
-				delete(r.booting, task)
-			}
-			r.records = append(r.records, rec)
-			r.mu.Unlock()
-			return op, nil
-		}
-	}
-	if cfg.Maintenance.Enabled {
-		timers++
-	}
-	r.mu.Lock()
-	r.booting = booting
-	r.mu.Unlock()
-	r.shutdown, r.wg = make(chan struct{}), &sync.WaitGroup{}
-	ts.Start(r.shutdown, r.wg)
-	r.waitFor("timers and on-start runs", func() bool {
-		r.mu.Lock()
-		defer r.mu.Unlock()
-		return len(r.timers) == timers && len(r.booting) == 0
-	})
-	r.startBackfills(cfg)
-}
-
 // headTranscodeDoneKeys are the done flags HEAD's boot checked before it
 // enqueued the transcode (server bootOps' skipWhenAllSet: remux.TranscodeKey
 // and the server's quarantineKnownBadKey).
 var headTranscodeDoneKeys = []string{remux.TranscodeKey, "quarantine_known_bad_v1_done"}
 
-// bootStarts is HEAD's enqueueBootOps decision for one boot op over the rig's
-// settings rows: every op is enqueued at every boot but the transcode once
-// both of its done flags are set. Its other skip, a run awaiting an operator
-// (interrupted_ask), never holds here: the mock store lists no operation.
-func (r *headRig) bootStarts(defID string) bool {
+// bootStarts is HEAD's enqueueBootOps decision for one boot op over a
+// scenario's settings rows: every op is enqueued at every boot but the
+// transcode once both of its done flags are set. Its other skip, a run awaiting
+// an operator (interrupted_ask), never held in the frozen runs.
+func bootStarts(settings map[string]string, defID string) bool {
 	if defID != "maintenance.malformed-m4b-transcode" {
 		return true
 	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
 	for _, k := range headTranscodeDoneKeys {
-		if r.settings[k] != "true" {
+		if settings[k] != "true" {
 			return true
 		}
 	}
 	return false
-}
-
-// startBackfills records what HEAD's server boot enqueued besides its
-// scheduler (server.startBackfills): each boot op enqueueBootOps started, in
-// its order, and acoustid.backfill when maintenance.acoustid_backfill was on.
-// Under the tasks flip both are books on-start schedules (bootScheduleDecls,
-// the acoustid_backfill row's OnStartWhen), so the rig's TaskScheduler alone
-// would show core starting kinds HEAD never did.
-func (r *headRig) startBackfills(cfg hconfig.Config) {
-	var recs []headRecord
-	for _, decl := range bootScheduleDecls {
-		if r.bootStarts(decl.defID) {
-			recs = append(recs, headRecord{kind: decl.kind, trigger: tasks.TriggerOnStart})
-		}
-	}
-	if cfg.Maintenance.AcoustIDBackfill {
-		recs = append(recs, headRecord{kind: "books.acoustid.backfill", trigger: tasks.TriggerOnStart})
-	}
-	r.mu.Lock()
-	r.records = append(r.records, recs...)
-	r.mu.Unlock()
-}
-
-func (r *headRig) waitFor(what string, done func() bool) {
-	r.t.Helper()
-	deadline := time.Now().Add(30 * time.Second)
-	for !done() {
-		if time.Now().After(deadline) {
-			r.mu.Lock()
-			n, b := len(r.timers), slices.Sorted(maps.Keys(r.booting))
-			r.mu.Unlock()
-			r.t.Fatalf("HEAD's scheduler: no %s after 30s (%d timers, on-start pending %v)", what, n, b)
-		}
-		time.Sleep(time.Millisecond)
-	}
-}
-
-// step delivers at to every timer, twice: a checker takes the second tick
-// only after acting on the first, and a repeated check at one instant is
-// idempotent.
-func (r *headRig) step(at time.Time) {
-	r.mu.Lock()
-	r.now = at
-	timers := slices.Clone(r.timers)
-	r.mu.Unlock()
-	for _, ch := range timers {
-		ch <- at
-		ch <- at
-	}
-}
-
-func (r *headRig) stop() {
-	if r.shutdown == nil {
-		return
-	}
-	close(r.shutdown)
-	r.wg.Wait()
-	r.shutdown = nil
-}
-
-// take returns and clears what HEAD did since the last take.
-func (r *headRig) take() []headRecord {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	out := r.records
-	r.records = nil
-	return out
-}
-
-// clocks is every interval clock HEAD keeps, by the books kind it becomes
-// (library_scan_full's is the sweep's library_scan_full_last_run: its tick is
-// the hourly due check).
-func (r *headRig) clocks() map[tasks.Kind]time.Time {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	out := map[tasks.Kind]time.Time{}
-	for k, v := range r.settings {
-		task, ok := strings.CutPrefix(k, "scheduled_task_last_tick.")
-		if !ok || task == "library_scan_full" {
-			continue
-		}
-		kind, ok := taskKind(task)
-		if !ok {
-			continue
-		}
-		at, err := time.Parse(time.RFC3339, v)
-		if err != nil {
-			r.t.Fatalf("%s holds %q", k, v)
-		}
-		out[kind] = at
-	}
-	if v, ok := r.settings["library_scan_full_last_run"]; ok {
-		at, err := time.Parse(time.RFC3339, v)
-		if err != nil {
-			r.t.Fatalf("library_scan_full_last_run holds %q", v)
-		}
-		out[kindrename.FullSweepKind] = at
-	}
-	return out
-}
-
-// lines renders HEAD's records the way coreLines renders core's events.
-func headLines(recs []headRecord) []string {
-	var out []string
-	for _, rec := range recs {
-		if rec.trigger == tasks.TriggerWindow {
-			var ms []string
-			for _, m := range rec.members {
-				if k, ok := taskKind(m); ok {
-					ms = append(ms, string(k))
-				}
-			}
-			out = append(out, "window ["+strings.Join(ms, " ")+"]")
-			continue
-		}
-		if rec.kind != "" {
-			out = append(out, fmt.Sprintf("enqueue %s %s", rec.kind, rec.trigger))
-			continue
-		}
-		if k, ok := taskKind(rec.task); ok {
-			out = append(out, fmt.Sprintf("enqueue %s %s", k, rec.trigger))
-		}
-	}
-	slices.Sort(out)
-	return out
 }
 
 // ---- core's side ----
@@ -708,8 +378,8 @@ type parityScenario struct {
 	sweepLag bool
 	// settings are HEAD's settings rows before its first boot.
 	settings map[string]string
-	// Replay the legacy timeline before booting over the R2 clocks.
-	pre    []time.Time
+	// clocks are the R2 clocks core boots over: the scenario starts after a
+	// stretch of HEAD's own history (settings in its frozen file).
 	clocks map[tasks.Kind]tasks.Clock
 }
 
@@ -733,22 +403,6 @@ type parityResult struct {
 	known      map[string]int // the recorded differences seen, by name
 	defs       []tasks.Definition
 	sched      func(tasks.Kind) *tasks.Schedule
-}
-
-// setHeadConfig makes cfg the process config HEAD's scheduler reads, under the
-// config lock (Mutate with no Facade installed is a locked whole-struct write).
-// Never `hconfig.AppConfig = cfg`: a rig's scheduler goroutines (the
-// maintenance-window ticker, the on-start runs) read the config through
-// Snapshot while the test moves between steps, and an unlocked assignment
-// races them under -race (seen at -count=20 on the journal-prune parity test
-// that reuses this rig). Not Project: it normalises, and the oracle must hand HEAD the
-// scenario's values exactly.
-func setHeadConfig(t *testing.T, cfg hconfig.Config) {
-	t.Helper()
-	if hconfig.Current() != nil {
-		t.Fatal("a config Facade is installed: Mutate would write through it, not set HEAD's config")
-	}
-	hconfig.Mutate(func(c *hconfig.Config) { *c = cfg })
 }
 
 // parityRequiredEnv is set by `make test-schedparity` (the one target that
@@ -776,50 +430,36 @@ func skipWithoutParityStarter(t *testing.T) {
 func runParity(t *testing.T, sc parityScenario) parityResult {
 	skipWithoutParityStarter(t)
 	t.Helper()
-	saved := hconfig.Snapshot()
-	t.Cleanup(func() { setHeadConfig(t, saved) })
-
 	head := sc.head
-	setHeadConfig(t, head)
+	frozen := loadHeadSchedule(t)
 	view := coreViewOf(t, head)
 	reads := &fakeReads{}
 	reads.set(view.inputs)
-	rig := newHeadRig(t, sc.setup)
-	defer rig.stop()
-	maps.Copy(rig.settings, sc.settings)
 	deps := ScheduleDeps{
 		Config: reads, Log: slog.New(slog.DiscardHandler),
 		HasDedupPlugin: sc.setup.has(sc.setup.dedup), HasActivitySvc: sc.setup.has(sc.setup.activity),
 		HasMetadataFetchSvc:   sc.setup.has(sc.setup.metadata),
 		IdentificationPending: sc.setup.identPending(), CollectionsRefreshPending: sc.setup.collections,
 		// The server's bootStart answers from the same settings rows HEAD's
-		// boot read (the rig's), and no run awaits a decision.
-		BootStart:        func(defID string) (map[string]any, bool) { return nil, rig.bootStarts(defID) },
+		// boot read, and no run awaits a decision.
+		BootStart:        func(defID string) (map[string]any, bool) { return nil, bootStarts(sc.settings, defID) },
 		AwaitingDecision: func(tasks.Kind) (bool, error) { return false, nil },
 	}
 	defs := stubDefs(deps)
 	finish := legacyScheduledKinds()
 	finish = append(finish, tasks.WindowKind("nightly"))
 
-	res := parityResult{headParams: map[tasks.Kind][]json.RawMessage{}, known: map[string]int{}, headTasks: map[string]int{}, defs: defs, sched: NewSchedules(deps)}
+	res := parityResult{settings: frozen.Settings, headParams: frozen.Params, headTasks: frozen.Tasks, known: map[string]int{}, defs: defs, sched: NewSchedules(deps)}
 	coreClock := map[tasks.Kind]time.Time{}
-	if len(sc.pre) > 0 {
-		rig.boot(sc.pre[0])
-		for _, at := range sc.pre {
-			rig.step(at)
-		}
-		rig.take()
-		rig.stop()
-		rig.mu.Lock()
-		res.settings = maps.Clone(rig.settings)
-		rig.mu.Unlock()
+	if sc.clocks != nil {
 		res.imported = sc.clocks
 		for k, c := range res.imported {
 			coreClock[k] = c.LastDue
 		}
 	}
 	var steps []schedule.Step
-	headClocks := make([]map[tasks.Kind]time.Time, len(sc.steps))
+	var headClocks []map[tasks.Kind]time.Time
+	res.head, headClocks = frozen.replay(t, len(sc.steps))
 	stepViews := make([]coreView, len(sc.steps))
 	cur := view
 	for i, st := range sc.steps {
@@ -827,7 +467,6 @@ func runParity(t *testing.T, sc parityScenario) parityResult {
 		var edit func(*schedule.Config)
 		if st.edit != nil {
 			head = withHead(t, head, st.edit)
-			setHeadConfig(t, head)
 			next := coreViewOf(t, head)
 			cur = next
 			edit = func(c *schedule.Config) {
@@ -837,29 +476,12 @@ func runParity(t *testing.T, sc parityScenario) parityResult {
 			}
 		}
 		stepViews[i] = cur
-		if boot {
-			rig.boot(st.at)
-		}
-		rig.step(st.at)
-		recs := rig.take()
-		for _, rec := range recs {
-			if rec.task != "" {
-				res.headTasks[rec.task]++
-			}
-			if k, ok := taskKind(rec.task); ok && rec.params != nil {
-				res.headParams[k] = append(res.headParams[k], rec.params)
-			}
-		}
-		res.head = append(res.head, headLines(recs))
-		headClocks[i] = rig.clocks()
 		step := schedule.Step{At: st.at, Edit: edit, Finish: finish, Boot: boot && i > 0}
 		if i == 0 && res.imported != nil {
 			step.Clocks = maps.Clone(res.imported)
 		}
 		steps = append(steps, step)
 	}
-	rig.stop()
-	checkHeadSchedule(t, res, headClocks)
 	// The harness reads gate inputs live, so an edit's inputs must be in place
 	// for the step that applies it and not before: replay from the first view.
 	reads.set(view.inputs)
@@ -916,12 +538,12 @@ func runParity(t *testing.T, sc parityScenario) parityResult {
 		if boot {
 			for _, e := range byStep[i] {
 				_, headHas := headClocks[i][e.Kind]
-				if i == 0 && len(sc.pre) == 0 && headHas {
+				if i == 0 && sc.clocks == nil && headHas {
 					continue
 				}
 				if e.Type == schedule.EventEnqueue && e.Trigger == tasks.TriggerOnStart && coreClock[e.Kind].Equal(st.at) {
 					rephase[e.Kind] = st.at
-					if i > 0 || len(sc.pre) > 0 {
+					if i > 0 || sc.clocks != nil {
 						res.known[knownRephase]++
 					} else {
 						res.known["a first-boot start run stamped a clock HEAD never writes"]++
@@ -1348,7 +970,7 @@ func TestScheduleFor_KeysDeclaredAndValid(t *testing.T) {
 	for _, k := range kindrename.CoreKinds() {
 		core[k] = true
 	}
-	for task := range scheduler.TaskV2DefIDs() {
+	for task := range headTaskDefIDs(t) {
 		if tg, ok := kindrename.SchedulerKindForTest(task); ok && strings.HasPrefix(string(tg.Kind), "core.") {
 			core[tg.Kind] = true
 		}
@@ -1483,7 +1105,7 @@ func TestScheduleFor_DroppedV2CronsAbsent(t *testing.T) {
 		}
 	}
 	sched := NewSchedules(ScheduleDeps{})
-	defIDs := scheduler.TaskV2DefIDs()
+	defIDs := headTaskDefIDs(t)
 	for _, c := range droppedV2Crons {
 		if c.task == "" {
 			for task, id := range defIDs {

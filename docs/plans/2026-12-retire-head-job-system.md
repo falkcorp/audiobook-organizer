@@ -3,8 +3,10 @@
 
 # Retire HEAD's job system: plan
 
-**Status:** plan only, awaiting owner approval. No code moves until the owner answers
-the questions at the end. Task: [post-r4/TASK-06](../agent-tasks/post-r4/TASK-06-retire-head-job-system.md),
+**Status:** approved 2026-12-27 with the recommended answers (issue #5933). PRs 1 and 2
+are #5968, PR 3 is #5973, PR 4 is the one that adds this line. PR 4 left the native
+parts in `internal/scheduler`; they move to a books package in 5b, with the def that
+still ties them to HEAD's registry. Task: [post-r4/TASK-06](../agent-tasks/post-r4/TASK-06-retire-head-job-system.md),
 HANDOFF row 24. Measured on `main` at `b6c833481` (2026-12-23).
 
 This plan **replaces steps 3 and 4 of the

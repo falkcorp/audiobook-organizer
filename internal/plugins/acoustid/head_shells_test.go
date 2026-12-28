@@ -79,9 +79,8 @@ func (p *headPlugin) backfillDef() sdk.OperationDef {
 		Writes: []sdk.Resource{sdk.ResBooks, sdk.ResBookFiles},
 		// No Schedule. The "0 3 * * *" this def carried until 2026-09-12 was
 		// read by nothing — OperationDef.Schedule is never evaluated as a cron
-		// — so the op never ran unattended. The schedule now lives in the
-		// TaskScheduler (internal/scheduler/tasks.go, "acoustid_backfill",
-		// disabled by default). The string's one live effect was making
+		// — so the op never ran unattended. The schedule now lives in
+		// internal/books/schedules.go ("acoustid_backfill", disabled by default). The string's one live effect was making
 		// EnqueueOp silently fold a second request into the queued run by def
 		// id. That is deliberately NOT carried over via DedupeQueuedRuns: that
 		// flag is an audited opt-in (internal/server/op_dedupe_decision_test.go)

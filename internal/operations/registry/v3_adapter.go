@@ -16,7 +16,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
-	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/childop"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opswriter"
@@ -234,7 +233,7 @@ func (r *Registry) runV3(ctx context.Context, c ops.Compiled, od OperationDef, p
 	// The run's refusal latch, installed before the Writer is built so the
 	// Writer and the batch runner share it (ops.RefusalLatch).
 	ctx = ops.WithRefusalLatch(ctx, &ops.RefusalLatch{})
-	env := ops.RunEnv{Context: ctx, OpID: opID, DefID: c.ID, Mode: mode, Trigger: ops.Trigger(operations.TriggerSourceFromContext(ctx))}
+	env := ops.RunEnv{Context: ctx, OpID: opID, DefID: c.ID, Mode: mode, Trigger: ops.TriggerScheduled}
 	if rep != nil {
 		env.Log = rep.Logger()
 	}

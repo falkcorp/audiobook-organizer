@@ -33,7 +33,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/metrics"
 	"github.com/falkcorp/audiobook-organizer/internal/remux"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
-	"github.com/falkcorp/audiobook-organizer/internal/scheduler"
 	systemhandlers "github.com/falkcorp/audiobook-organizer/internal/server/handlers/system"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 	"github.com/falkcorp/mediacore/health"
@@ -345,7 +344,7 @@ func logBasicGateAtStartup() {
 type lifecycleRun struct {
 	cfg ServerConfig
 
-	// shutdown is closed by beforeDrain: the scheduler, the 5 s status
+	// shutdown is closed by beforeDrain: the 5 s status
 	// ticker, the cache snapshotter, the watcher supervisor and the session
 	// cleanup return on it (HEAD closed it right after the signal).
 	shutdown      chan struct{}
@@ -366,16 +365,12 @@ type lifecycleRun struct {
 
 // startConfig is every config.AppConfig setting the post-listen start reads
 // directly on its own path: the auto-scan watchers' gate and debounce,
-// the startup read-only key, the acoustid backfill gate, the maintenance
-// window the scheduler's Start reads and the database path the state-directory
-// fallback derives from. The tasks' own IsEnabled/RunOnStart
-// closures inside scheduler.Start read the live config at call time and are
-// not captured here.
+// the startup read-only key, the acoustid backfill gate and the database path
+// the state-directory fallback derives from.
 type startConfig struct {
 	autoScanEnabled  bool
 	autoScanDebounce time.Duration
 	acoustIDBackfill bool
-	maintenance      scheduler.MaintenanceSettings
 	// databasePath is what config.EnsureSecureStateDir's fallback derives the
 	// credential directory from when the default one is not creatable.
 	databasePath string
@@ -390,11 +385,6 @@ func captureStartConfig() startConfig {
 		autoScanDebounce: 5 * time.Second,
 		databasePath:     cfg.DatabasePath,
 		acoustIDBackfill: cfg.Maintenance.AcoustIDBackfill,
-		maintenance: scheduler.MaintenanceSettings{
-			Enabled:     cfg.Maintenance.Enabled,
-			WindowStart: cfg.Maintenance.WindowStart,
-			WindowEnd:   cfg.Maintenance.WindowEnd,
-		},
 	}
 	if cfg.AutoScanDebounceSeconds > 0 {
 		c.autoScanDebounce = time.Duration(cfg.AutoScanDebounceSeconds) * time.Second
@@ -404,10 +394,9 @@ func captureStartConfig() startConfig {
 
 // afterListenGate orders the post-listen start (afterListen) against the
 // stop. afterListen runs on its own goroutine, concurrently with serving, and
-// it writes what the stop reads or waits on: it assigns s.scheduler and
-// life.watchers, and adds to life.backgroundWG and s.bgWG (the scheduler's
-// Start, the ticker, the watcher, the session cleanup and the backfills all go
-// through them). A stop that began while it was still running therefore raced
+// it writes what the stop reads or waits on: it assigns life.watchers, and adds
+// to life.backgroundWG and s.bgWG (the ticker, the watcher, the session cleanup
+// and the backfills all go through them). A stop that began while it was still running therefore raced
 // it: StopHook's backgroundWG.Wait overlapped an Add (the sync.WaitGroup
 // misuse the race detector reports as a write in stopWithin against a read in
 // afterListen).
@@ -693,39 +682,6 @@ func (s *Server) StartHook(ctx context.Context, cfg ServerConfig) (err error) {
 	return nil
 }
 
-// startScheduler builds the task scheduler, stores it, registers the ops
-// schedules and starts it. It returns false, without having started the
-// scheduler, when stopping reports the stop has begun between the schedule
-// registration and Start: Start launches the RunOnStart tasks on goroutines
-// nothing tracks, so a seal that landed after afterListen's own check before
-// this call would otherwise have those tasks start during the stop. It also
-// returns false when the stop began during Start, as the step boundary the
-// caller ends the start at.
-func (s *Server) startScheduler(stopping func() bool, shutdown chan struct{}, backgroundWG *sync.WaitGroup) bool {
-	ts := scheduler.NewTaskScheduler(s.schedulerDeps())
-	s.scheduler.Store(ts)
-	// ops.Schedule declarations (05-PR8): registered before Start so the
-	// scheduler's one v3 loop and the maintenance window see them. A def that
-	// fails here is skipped and reported; the rest still schedule.
-	if err := ts.RegisterSchedules(s.opRegistry.Catalog()); err != nil {
-		lifecycleLog.Warn("ops.Schedule registration: %v", err)
-	}
-	if s.opRegistry != nil && s.opRegistry.TasksOnCore() {
-		// Core's scheduler fires the native kinds (WithTasksOnCore): HEAD's is
-		// built for its read routes (the Scheduled tasks page and the window
-		// status, until step 5 re-points them at core's schedules) and never
-		// started, so it fires nothing. A run-now through it reaches EnqueueOp,
-		// which forwards to core.
-		lifecycleLog.Info("HEAD's task scheduler is not started: the tasks flip runs every schedule on core")
-		return !stopping()
-	}
-	if stopping() {
-		return false
-	}
-	ts.Start(shutdown, backgroundWG)
-	return !stopping()
-}
-
 // afterListen is HEAD's Start after the main listener bound: R1Listener.Serve
 // runs it once, concurrently with serving, as HEAD ran these steps while its
 // serve goroutine accepted connections.
@@ -815,11 +771,6 @@ func (s *Server) afterListen() {
 	// engine is built (embedding_backfill.go).
 	s.startEmbeddingBackfill()
 	if stopping() {
-		return
-	}
-
-	// Start unified task scheduler (replaces individual iTunes sync and purge tickers)
-	if !s.startScheduler(stopping, shutdown, backgroundWG) {
 		return
 	}
 
@@ -949,7 +900,7 @@ func (s *Server) afterListen() {
 }
 
 // beforeDrain is the stop's first steps, which R1Listener.Shutdown runs before
-// the HTTP drain (HEAD's order): stop the scheduler, tickers and watchers.
+// the HTTP drain (HEAD's order): stop the tickers and watchers.
 // STOPPING=1 is the kernel's: it sends it at the first
 // stop step, before the listener drains and so before this runs.
 func (s *Server) beforeDrain() {
@@ -1022,7 +973,7 @@ func stopWithin(ctx context.Context, d, reserve time.Duration, step string, fn f
 // 05-health §5H.4), and every wait is clamped to it with a reserve for the
 // steps after it (budgeted): a step that takes a context gets one that ends
 // at its share, and a step whose API takes none (the background goroutines,
-// the file I/O pool, the services' Stops, the scheduler's tasks) runs
+// the file I/O pool, the services' Stops, the background tasks) runs
 // under stopWithin, which leaves it running at its share. The reserves never
 // increase down the order and the last is zero. Only the flight recorder's
 // own 5s cap and the plugins' Shutdown(ctx) are not clamped here. It closes
@@ -1238,16 +1189,15 @@ func (s *Server) stopSteps(ctx context.Context) (abandoned []string) {
 		s.aiScanStore = nil
 	}
 
-	// The scheduler, ticker, snapshotter, watcher and session goroutines
-	// returned on shutdown (closed before the drain); wait for any task the
-	// scheduler was still running, with what is left of the budget. The wait
+	// The ticker, snapshotter, watcher and session goroutines return on shutdown
+	// (closed before the drain); wait for them with what is left of the budget. The wait
 	// starts behind afterListenDone: afterListen adds to backgroundWG, all of
 	// its Adds come before done, and a Wait that overlaps an Add is a misuse.
-	if !stopWithin(ctx, 30*time.Second, 0, "scheduler tasks", func() {
+	if !stopWithin(ctx, 30*time.Second, 0, "background tasks", func() {
 		<-afterListenDone
 		s.life.backgroundWG.Wait()
 	}) {
-		abandoned = append(abandoned, "scheduler tasks")
+		abandoned = append(abandoned, "background tasks")
 	}
 
 	// The start may have finished since the seal gave up on it, behind the
@@ -3263,38 +3213,4 @@ func (s *Server) stopASINBackfillQueue() {
 		return
 	}
 	s.metadataFetchService.ASINBackfillQueue().Stop()
-}
-
-// schedulerDeps builds the scheduler's dependency hooks. It is its own method
-// so a test can assert the wiring (a dropped CollectionsRefreshPending line
-// would leave a nil hook, and nil means always enqueue).
-func (s *Server) schedulerDeps() scheduler.SchedulerDeps {
-	return scheduler.SchedulerDeps{
-		// What Start reads of the maintenance window, as StartHook captured it.
-		Maintenance: s.life.startConfig.maintenance,
-		// Adapter, not a plain method value: function types must be identical
-		// for assignment, so a func() database.Store cannot be assigned to a
-		// func() scheduler.SchedulerStore even though the interface satisfies
-		// it. A nil database.Store converts to a nil SchedulerStore, so the
-		// documented "may return nil before the DB is up" contract holds.
-		Store: func() scheduler.SchedulerStore {
-			st := s.storeForWiring()
-			if st == nil {
-				return nil
-			}
-			return st
-		},
-		OpRegistry: s.opRegistry,
-		// Same condition as the dedup plugin's Build (dedup/register.go).
-		HasDedupPlugin: func() bool {
-			return s.dedupEngine != nil && s.embeddingStore != nil
-		},
-		HasMetadataFetchSvc: func() bool {
-			return s.metadataFetchService != nil
-		},
-		HasActivitySvc: func() bool {
-			return s.activityService != nil
-		},
-		CollectionsRefreshPending: s.collectionsRefreshPending,
-	}
 }

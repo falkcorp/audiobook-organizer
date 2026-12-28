@@ -10,7 +10,6 @@ import (
 	"os"
 	"regexp"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -29,9 +28,6 @@ func TestCaptureStartConfig_IsASnapshot(t *testing.T) {
 		c.AutoScanEnabled = true
 		c.AutoScanDebounceSeconds = 0
 		c.Maintenance.AcoustIDBackfill = true
-		c.Maintenance.Enabled = true
-		c.Maintenance.WindowStart = 23
-		c.Maintenance.WindowEnd = 2
 		c.DatabasePath = "/srv/batcave/audiobooks.pebble"
 	})
 	got := captureStartConfig()
@@ -40,9 +36,6 @@ func TestCaptureStartConfig_IsASnapshot(t *testing.T) {
 		c.AutoScanEnabled = false
 		c.AutoScanDebounceSeconds = 90
 		c.Maintenance.AcoustIDBackfill = false
-		c.Maintenance.Enabled = false
-		c.Maintenance.WindowStart = 1
-		c.Maintenance.WindowEnd = 2
 		c.DatabasePath = "/srv/gotham/other.pebble"
 	})
 
@@ -51,53 +44,9 @@ func TestCaptureStartConfig_IsASnapshot(t *testing.T) {
 	require.True(t, got.autoScanEnabled)
 	require.Equal(t, 5*time.Second, got.autoScanDebounce, "the default debounce when none is configured")
 	require.True(t, got.acoustIDBackfill)
-	require.True(t, got.maintenance.Enabled)
-	require.Equal(t, 23, got.maintenance.WindowStart)
-	require.Equal(t, 2, got.maintenance.WindowEnd)
 
 	config.SetForTest(func(c *config.Config) { c.AutoScanDebounceSeconds = 90 })
 	require.Equal(t, 90*time.Second, captureStartConfig().autoScanDebounce)
-}
-
-// TestSchedulerDeps_ReadsTheCapturedMaintenanceNotTheLiveConfig: afterListen
-// builds the scheduler's deps, and after a stop that abandoned it that may
-// happen while a caller edits the config. Under `-race` this fails if
-// schedulerDeps reads the maintenance settings from config.AppConfig.
-func TestSchedulerDeps_ReadsTheCapturedMaintenanceNotTheLiveConfig(t *testing.T) {
-	prev := config.Snapshot()
-	t.Cleanup(func() { config.ReplaceForTest(prev) })
-	config.SetForTest(func(c *config.Config) {
-		c.Maintenance.Enabled = true
-		c.Maintenance.WindowStart = 2
-		c.Maintenance.WindowEnd = 5
-	})
-
-	s := &Server{}
-	s.life.startConfig = captureStartConfig()
-
-	var wg sync.WaitGroup
-	wg.Add(1)
-	start := make(chan struct{})
-	go func() { // the late afterListen
-		defer wg.Done()
-		<-start
-		for range 50 {
-			d := s.schedulerDeps()
-			if !d.Maintenance.Enabled || d.Maintenance.WindowStart != 2 || d.Maintenance.WindowEnd != 5 {
-				t.Errorf("schedulerDeps maintenance = %+v, want the captured {true 2 5}", d.Maintenance)
-				return
-			}
-		}
-	}()
-	close(start)
-	for i := range 50 { // the caller's config edit
-		config.SetForTest(func(c *config.Config) {
-			c.Maintenance.Enabled = i%2 == 0
-			c.Maintenance.WindowStart = i
-			c.Maintenance.WindowEnd = i + 1
-		})
-	}
-	wg.Wait()
 }
 
 // afterListenReaders is every function that runs synchronously on
@@ -108,9 +57,7 @@ func TestSchedulerDeps_ReadsTheCapturedMaintenanceNotTheLiveConfig(t *testing.T)
 // global config itself: each reads s.life.startConfig, a parameter, or
 // config.Snapshot (which takes the config lock).
 //
-// Not covered here: scheduler.Start, which afterListen calls through
-// startScheduler and whose config reads the scheduler package's own race test
-// (start_config_race_test.go) pins; and the bodies of the file-op recovery
+// Not covered here: the bodies of the file-op recovery
 // handlers (fn in recoverInterruptedFileOps), which run on the pool's workers,
 // not on afterListen's goroutine.
 var afterListenReaders = []struct {
@@ -124,8 +71,6 @@ var afterListenReaders = []struct {
 	{"server_lifecycle.go", "startPurgeJournalReplay", "s *Server"},
 	{"server_lifecycle.go", "startHNSWSnapshotter", "s *Server"},
 	{"server_lifecycle.go", "hnswSnapshotStore", "s *Server"},
-	{"server_lifecycle.go", "startScheduler", "s *Server"},
-	{"server_lifecycle.go", "schedulerDeps", "s *Server"},
 	{"server_lifecycle.go", "enqueueBootOps", ""},
 	{"server_lifecycle.go", "pruneExpiredSessions", ""},
 	{"owner_rejected_rerank.go", "startOwnerRejectedRerank", "s *Server"},
@@ -201,7 +146,7 @@ func TestWithoutFinishedPostListen(t *testing.T) {
 
 // TestStopHook_PostListenFinishingBehindTheSealIsNotAbandoned: the seal gives
 // up at its share (none here: the budget is inside the reserve), then the
-// start finishes while the stop waits behind the gate for the scheduler tasks.
+// start finishes while the stop waits behind the gate for the background tasks.
 // The abandoned entry decided at the top must be gone by the end, so the
 // clean-stop marker is not withheld for a start that did finish.
 func TestStopHook_PostListenFinishingBehindTheSealIsNotAbandoned(t *testing.T) {
@@ -217,7 +162,7 @@ func TestStopHook_PostListenFinishingBehindTheSealIsNotAbandoned(t *testing.T) {
 	defer cancel()
 	abandoned := s.stopSteps(ctx)
 	require.NotContains(t, abandoned, postListenAbandoned)
-	require.Empty(t, abandoned, "the scheduler-task wait behind the gate returned once the start finished")
+	require.Empty(t, abandoned, "the background-task wait behind the gate returned once the start finished")
 }
 
 // TestStopHook_PostListenStartingBgWorkAfterTheBgWGTimerIsStillAbandoned: the

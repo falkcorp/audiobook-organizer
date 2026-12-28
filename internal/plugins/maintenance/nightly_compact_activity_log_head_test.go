@@ -25,13 +25,9 @@ import (
 // itself exists once.
 //
 // SCHEDULE. The Schedule field below is documentation and the EnqueueOp
-// dedupe arm only: nothing evaluates OperationDef.Schedule as a timer (the
-// cron evaluator in internal/scheduler/cron.go runs only native ops.Schedule
-// declarations; the v3 defs view lists this string as "disabled" unless a
-// task drives it). The run is driven by the nightly_activity_compaction task in
-// internal/scheduler/tasks.go, which fires at 00:10 server-local time via the
-// scheduler's DailyAt trigger (internal/scheduler/daily_at.go), matching the
-// "10 0 * * *" below. Because the cutoff is recomputed from the clock
+// dedupe arm only: nothing evaluates OperationDef.Schedule as a timer. The run is
+// driven by the nightly_activity_compaction row of internal/books/schedules.go,
+// at 00:10 server-local time, matching the "10 0 * * *" below. Because the cutoff is recomputed from the clock
 // when the op RUNS, the firing time changes only how stale the oldest full-
 // detail entry can get, never what is kept: today is never compacted.
 //

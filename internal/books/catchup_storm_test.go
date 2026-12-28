@@ -42,7 +42,8 @@ func stormFixtureClocks(t *testing.T) map[tasks.Kind]tasks.Clock {
 	return out
 }
 
-// TestCutover_NoCatchUpStorm: HEAD runs a day and a half (its window
+// TestCutover_NoCatchUpStorm: HEAD ran a day and a half (frozen in
+// testdata/head_schedule: hourly from parityStart to 22:00, then 23:30; its window
 // 23:00-24:00 Gotham, run once at 23:30 on the last evening; db_optimize on;
 // the last weekly sweep 160 hours before the cutover), M4 imports its settings
 // rows, and core's scheduler starts over the imported clocks at 23:45 beside
@@ -60,12 +61,6 @@ func TestCutover_NoCatchUpStorm(t *testing.T) {
 		"scheduled.db_optimize.enabled": true,
 	})
 	cut := time.Date(2030, 3, 5, 23, 45, 0, 0, parityZone) // Tuesday
-	var pre []time.Time
-	for at := parityStart; !at.After(time.Date(2030, 3, 5, 22, 0, 0, 0, parityZone)); at = at.Add(time.Hour) {
-		pre = append(pre, at)
-	}
-	windowRun := time.Date(2030, 3, 5, 23, 30, 0, 0, parityZone)
-	pre = append(pre, windowRun)
 	sweepDue := time.Date(2030, 3, 6, 8, 0, 0, 0, parityZone)
 	lastSweep := sweepDue.Add(-168 * time.Hour)
 	// metadata_refresh is switched on with the cutover's restart, so HEAD's
@@ -78,7 +73,7 @@ func TestCutover_NoCatchUpStorm(t *testing.T) {
 		steps = append(steps, parityStep{at: at})
 	}
 	res := runParity(t, parityScenario{
-		head: head, setup: paritySetup{dedup: true, activity: true, metadata: true}, steps: steps, pre: pre, clocks: stormFixtureClocks(t),
+		head: head, setup: paritySetup{dedup: true, activity: true, metadata: true}, steps: steps, clocks: stormFixtureClocks(t),
 		settings: map[string]string{"library_scan_full_last_run": lastSweep.UTC().Format(time.RFC3339)},
 	})
 	for _, d := range res.diffs {

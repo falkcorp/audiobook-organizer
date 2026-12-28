@@ -493,8 +493,8 @@ func TestCoreHoldsNoAppKeyNames(t *testing.T) {
 			t.Fatalf("the name set is broken: %q missing", want)
 		}
 	}
-	if !containsStr(names.folded, "scheduled_task_last_tick.") {
-		t.Fatalf("the name set is broken: folded prefix scheduled_task_last_tick. missing (have %v)", names.folded)
+	if !containsStr(names.folded, "pipeline_checkpoint:") {
+		t.Fatalf("the name set is broken: folded prefix pipeline_checkpoint: missing (have %v)", names.folded)
 	}
 	for _, r := range coreReservedFamilies {
 		if containsStr(names.families, r) {
@@ -538,7 +538,7 @@ func TestCoreHoldsNoAppKeyNames_Cases(t *testing.T) {
 		{"core kind spelling an op ID fails", `var _ = tasks.Kind("diagnostics.export")`, true, `app name "diagnostics.export"`},
 		{"op ID followed by a dot fails", `const k = "library.organize.extra"`, true, `app name "library.organize" followed by '.'`},
 		{"op ID with a longer name is its own key", `const k = "library.organize-when-scanned"`, true, `is the app name "library.organize-when-scanned"`},
-		{"folded constant prefix fails", `const k = "scheduled_task_last_tick.x"`, true, `folded app key prefix "scheduled_task_last_tick."`},
+		{"folded constant prefix fails", `const k = "pipeline_checkpoint:x"`, true, `folded app key prefix "pipeline_checkpoint:"`},
 		{"struct tag value fails", "type T struct { ID string `json:\"legacy_op_id,omitempty\"` }", true, `app name "legacy_op_id"`},
 		{"allowlisted literal passes", `const k = "invite:global"`, false, ""},
 		{"setting key fails", `const k = "config_blob"`, true, `app name "config_blob"`},

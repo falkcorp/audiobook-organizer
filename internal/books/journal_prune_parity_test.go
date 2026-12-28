@@ -5,14 +5,12 @@ package books
 
 import (
 	"encoding/json"
-	"flag"
-	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
-	"slices"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/configkeys"
 	"github.com/falkcorp/audiobook-organizer/internal/books/kindrename"
@@ -21,23 +19,20 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 )
 
-var updateJournalPrune = flag.Bool("update-journal-prune", false,
-	"rewrite core/kernel/testdata/journal_prune_parity.json from HEAD's scheduler")
-
 // journalPruneGoldenPath is the parity golden of HEAD's log purge (task
 // purge_old_logs), whose kind after the cutover is core's
 // core.log.journal.prune. Books cannot import core's logjournal (Go's internal
-// rule) and core cannot run HEAD's scheduler, so the parity check is split
-// across one fixture, the way rename_core_targets.golden splits the rename
-// table's core contract: this test writes what HEAD's own scheduler and the
-// real M2 and M4 produce, and core/kernel's TestJournalPruneParity replays it
-// through the scheduler harness with the real PruneDefinition and the kernel's
-// default. Core holds no app name (03 R1), so the fixture carries core paths,
-// kinds and instants only.
+// rule) and core cannot run M2, so the parity check is split across one fixture,
+// the way rename_core_targets.golden splits the rename table's core contract:
+// this test checks its core values against the real M2, and core/kernel's
+// TestJournalPruneParity replays it through the scheduler harness with the real
+// PruneDefinition and the kernel's default. What HEAD did (every, and each step's
+// head) was recorded from HEAD's own scheduler before it was deleted and cannot
+// be regenerated. Core holds no app name (03 R1), so the fixture carries core
+// paths, kinds and instants only.
 const journalPruneGoldenPath = "../../core/kernel/testdata/journal_prune_parity.json"
 
 type journalPruneGolden struct {
-	Header map[string]string `json:"_header"`
 	// Kind is the kind HEAD's task becomes (kindrename).
 	Kind tasks.Kind `json:"kind"`
 	// Every is HEAD's fixed interval (TaskDefinition.GetInterval).
@@ -115,12 +110,11 @@ func m2Converted(t *testing.T, c hconfig.Config, head, target string, out any) {
 	t.Fatalf("no rename-table row %s with key target %s", head, target)
 }
 
-// TestJournalPruneParity_HeadGolden: HEAD's purge_old_logs on the parity rig
-// (a weekly timer whose clock M4 imported, and a nightly window run gated by
-// maintenance.purge_old_logs; both gated by log_retention_days resolving
-// above 0) across six rows, rendered into the fixture core replays. With
-// -update-journal-prune it rewrites the fixture; otherwise the fixture must
-// equal what HEAD produces now.
+// TestJournalPruneParity_HeadGolden: the fixture's six rows of HEAD's
+// purge_old_logs (a weekly timer whose clock M4 imported, and a nightly window
+// run gated by maintenance.purge_old_logs; both gated by log_retention_days
+// resolving above 0) hold the core values M2 converts each step's HEAD config
+// into, and HEAD's recorded runs show what each row is there to test.
 func TestJournalPruneParity_HeadGolden(t *testing.T) {
 	const task = "purge_old_logs"
 	target, ok := kindrename.SchedulerKindForTest(task)
@@ -131,15 +125,18 @@ func TestJournalPruneParity_HeadGolden(t *testing.T) {
 	if !ok {
 		t.Fatalf("%s is not in HEAD's maintenance order", task)
 	}
+	raw, err := os.ReadFile(filepath.FromSlash(journalPruneGoldenPath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var g journalPruneGolden
+	if err := json.Unmarshal(raw, &g); err != nil {
+		t.Fatal(err)
+	}
 	shipped := loadOracleGolden(t, "defaults").Config
 	_, offset := parityStart.Zone()
-	g := journalPruneGolden{
-		Header: map[string]string{
-			"file":      "core/kernel/testdata/journal_prune_parity.json",
-			"guid":      "aa45f737-95e4-4577-a4dc-3033e53b5730",
-			"generated": "go test ./internal/books -run TestJournalPruneParity_HeadGolden -update-journal-prune",
-		},
-		Kind: target.Kind, Window: configkeys.HeadMaintenanceWindow, Order: order,
+	want := journalPruneGolden{
+		Kind: target.Kind, Every: g.Every, Window: configkeys.HeadMaintenanceWindow, Order: order,
 		DefaultPruneInWindow: shipped.Maintenance.PurgeOldLogs, ZoneOffset: offset,
 	}
 
@@ -170,54 +167,31 @@ func TestJournalPruneParity_HeadGolden(t *testing.T) {
 			edit: &edit{step: 24, set: map[string]any{"maintenance.purge_old_logs": true}}},
 	}
 
-	saved := hconfig.Snapshot()
-	t.Cleanup(func() { setHeadConfig(t, saved) })
-	for _, rw := range rows {
+	if len(g.Rows) != len(rows) {
+		t.Fatalf("the fixture has %d rows, want %d", len(g.Rows), len(rows))
+	}
+	for r, rw := range rows {
+		if len(g.Rows[r].Steps) != n {
+			t.Fatalf("%s: the fixture has %d steps, want %d", rw.name, len(g.Rows[r].Steps), n)
+		}
 		head := parityBase(t)
 		if rw.set != nil {
 			head = withHead(t, head, rw.set)
 		}
-		settings := map[string]string{"scheduled_task_last_tick." + task: clock.UTC().Format(time.RFC3339)}
 		// The clock M4 imported from HEAD's last tick: the tick's instant.
-		row := journalPruneRow{Name: rw.name, Clock: clock.UTC().In(parityZone)}
-
-		rig := newHeadRig(t, paritySetup{})
-		maps.Copy(rig.settings, settings)
+		row := journalPruneRow{Name: rw.name, Clock: clock}
 		for i := range n {
 			boot := i == 0
 			if rw.edit != nil && rw.edit.step == i {
 				head, boot = withHead(t, head, rw.edit.set), true
 			}
-			setHeadConfig(t, head)
-			if boot {
-				rig.boot(at(i))
-				if i == 0 && g.Every == "" {
-					d, ok := rig.ts.Tasks()[task]
-					if !ok || d.GetInterval == nil {
-						t.Fatalf("HEAD has no %s timer", task)
-					}
-					g.Every = d.GetInterval().String()
-				}
-			}
-			rig.step(at(i))
-			st := journalPruneStep{At: at(i), Boot: boot,
+			st := journalPruneStep{At: at(i), Boot: boot, Head: g.Rows[r].Steps[i].Head,
 				WindowStart: head.Maintenance.WindowStart, WindowEnd: head.Maintenance.WindowEnd, WindowEnabled: head.Maintenance.Enabled}
 			m2Converted(t, head, "log_retention_days", "core.log.journal.retention_days", &st.RetentionDays)
 			m2Converted(t, head, "maintenance.purge_old_logs", "core.log.journal.prune_in_window", &st.PruneInWindow)
-			st.Head = []string{}
-			for _, rec := range rig.take() {
-				switch {
-				case rec.task == task:
-					st.Head = append(st.Head, fmt.Sprintf("enqueue %s", rec.trigger))
-				case rec.trigger == tasks.TriggerWindow && slices.Contains(rec.members, task):
-					st.Head = append(st.Head, "window")
-				}
-			}
-			slices.Sort(st.Head)
 			row.Steps = append(row.Steps, st)
 		}
-		rig.stop()
-		g.Rows = append(g.Rows, row)
+		want.Rows = append(want.Rows, row)
 	}
 
 	// What the rows must show for the fixture to test anything: the timer
@@ -249,23 +223,9 @@ func TestJournalPruneParity_HeadGolden(t *testing.T) {
 		}
 	}
 
-	got, err := json.MarshalIndent(g, "", "  ")
-	if err != nil {
-		t.Fatal(err)
-	}
-	got = append(got, '\n')
-	path := filepath.FromSlash(journalPruneGoldenPath)
-	if *updateJournalPrune {
-		if err := os.WriteFile(path, got, 0o644); err != nil {
-			t.Fatal(err)
-		}
-		return
-	}
-	want, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read %s: %v (regenerate with -update-journal-prune)", path, err)
-	}
-	if string(want) != string(got) {
-		t.Fatalf("%s differs from what HEAD's scheduler produces now (regenerate with -update-journal-prune, then run core/kernel's TestJournalPruneParity)", path)
-	}
+	gotJSON, err := json.MarshalIndent(g, "", "  ")
+	require.NoError(t, err)
+	wantJSON, err := json.MarshalIndent(want, "", "  ")
+	require.NoError(t, err)
+	require.Equal(t, string(wantJSON), string(gotJSON), "%s differs from what M2 converts HEAD's config into", journalPruneGoldenPath)
 }
