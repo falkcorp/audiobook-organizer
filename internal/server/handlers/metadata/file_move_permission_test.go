@@ -17,9 +17,9 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/scanlock"
 	metadatahandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/metadata"
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 // holdsOnly answers like a caller whose role holds exactly perms.
@@ -48,79 +48,67 @@ func withAutoRename(t *testing.T, on bool) {
 	config.SetForTest(func(c *config.Config) { c.AutoRenameOnApply = on })
 }
 
-// captureEnqueue records the params the handler hands EnqueueOp for defID.
-func captureEnqueue(d testDeps, defID string) *any {
-	var got any
-	d.reg.EXPECT().EnqueueOp(mock.Anything, defID, mock.Anything).
-		RunAndReturn(func(_ context.Context, _ string, params any, _ ...opsregistry.EnqueueOption) (string, error) {
-			got = params
-			return "op-1", nil
-		})
-	return &got
-}
-
-func paramsOf(t *testing.T, p any) map[string]any {
+// startedParams are the params of the one start the handler made, of kind.
+func startedParams(t *testing.T, d testDeps, kind tasks.Kind) map[string]any {
 	t.Helper()
-	// The bulk op is enqueued with its params already marshalled; the others as a struct.
-	var raw []byte
-	switch v := p.(type) {
-	case []byte:
-		raw = v
-	case json.RawMessage:
-		raw = v
-	default:
-		var err error
-		if raw, err = json.Marshal(p); err != nil {
-			t.Fatal(err)
-		}
+	got := d.reg.Starts()
+	if len(got) != 1 || got[0].Kind != kind {
+		t.Fatalf("starts = %q, want one %s", d.reg.Lines(), kind)
 	}
 	var m map[string]any
-	if err := json.Unmarshal(raw, &m); err != nil {
+	if err := json.Unmarshal(got[0].Req.Params, &m); err != nil {
 		t.Fatal(err)
 	}
 	return m
 }
 
+func nothingStarted(t *testing.T, d testDeps) {
+	t.Helper()
+	if got := d.reg.Lines(); len(got) != 0 {
+		t.Fatalf("starts = %q, want none", got)
+	}
+}
+
 // ── POST /audiobooks/batch-write-back ────────────────────────────────────────
 
 // organize and rename each move files; a caller without library.organize is
-// refused and nothing is queued (the strict registry mock has no EnqueueOp
-// expectation, so reaching it fails the test).
+// refused and nothing is started.
 func TestBatchWriteBack_MovingFilesNeedsOrganize(t *testing.T) {
 	for _, body := range []map[string]any{
 		{"book_ids": []string{"b1", "b2"}, "organize": true},
 		{"book_ids": []string{"b1", "b2"}, "rename": true},
 	} {
-		h, _ := newHandler(t)
+		h, d := newHandler(t)
 		h.SetPermissionHolds(editorOfTags)
 		w := doReq(h.BatchWriteBackAudiobooks, http.MethodPost, "/audiobooks/batch-write-back", body, nil)
 		if w.Code != http.StatusForbidden {
 			t.Fatalf("%v: want 403, got %d: %s", body, w.Code, w.Body.String())
 		}
+		nothingStarted(t, d)
 	}
 }
 
 // A handler the server did not wire holds nothing.
 func TestBatchWriteBack_UnwiredHandlerNeverMovesFiles(t *testing.T) {
-	h, _ := newHandler(t)
+	h, d := newHandler(t)
 	w := doReq(h.BatchWriteBackAudiobooks, http.MethodPost, "/audiobooks/batch-write-back",
 		map[string]any{"book_ids": []string{"b1"}, "organize": true}, nil)
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("want 403, got %d: %s", w.Code, w.Body.String())
 	}
+	nothingStarted(t, d)
 }
 
 func TestBatchWriteBack_OrganizerMayMoveFiles(t *testing.T) {
 	for _, key := range []string{"organize", "rename"} {
 		h, d := newHandler(t)
 		h.SetPermissionHolds(organizerHolder)
-		got := captureEnqueue(d, "metadata.batch-save")
 		w := doReq(h.BatchWriteBackAudiobooks, http.MethodPost, "/audiobooks/batch-write-back",
 			map[string]any{"book_ids": []string{"b1"}, key: true}, nil)
 		if w.Code != http.StatusOK {
 			t.Fatalf("%s: want 200, got %d: %s", key, w.Code, w.Body.String())
 		}
-		if m := paramsOf(t, *got); m["organize"] != true {
+		if m := startedParams(t, d, "books.metadata.batch-save"); m["organize"] != true {
 			t.Fatalf("%s: the queued run must carry organize: %v", key, m)
 		}
 	}
@@ -130,13 +118,12 @@ func TestBatchWriteBack_OrganizerMayMoveFiles(t *testing.T) {
 func TestBatchWriteBack_EditorOfTagsGetsTagWritesWithoutMoves(t *testing.T) {
 	h, d := newHandler(t)
 	h.SetPermissionHolds(editorOfTags)
-	got := captureEnqueue(d, "metadata.batch-save")
 	w := doReq(h.BatchWriteBackAudiobooks, http.MethodPost, "/audiobooks/batch-write-back",
 		map[string]any{"book_ids": []string{"b1"}, "organize": false, "rename": false, "force": true}, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("want 200, got %d: %s", w.Code, w.Body.String())
 	}
-	if m := paramsOf(t, *got); m["organize"] != false {
+	if m := startedParams(t, d, "books.metadata.batch-save"); m["organize"] != false {
 		t.Fatalf("a tag-only save must not carry organize: %v", m)
 	}
 }
@@ -157,18 +144,18 @@ func TestBulkWriteBack_RenameNeedsOrganize(t *testing.T) {
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("want 403, got %d: %s", w.Code, w.Body.String())
 	}
+	nothingStarted(t, d)
 }
 
 func TestBulkWriteBack_OrganizerMayRename(t *testing.T) {
 	h, d := newHandler(t)
 	h.SetPermissionHolds(organizerHolder)
 	bulkBooks(d)
-	got := captureEnqueue(d, "library.bulk-write-back")
 	w := doReq(h.HandleBulkWriteBack, http.MethodPost, "/audiobooks/bulk-write-back", map[string]any{"rename": true}, nil)
 	if w.Code != http.StatusAccepted {
 		t.Fatalf("want 202, got %d: %s", w.Code, w.Body.String())
 	}
-	if m := paramsOf(t, *got); m["rename"] != true {
+	if m := startedParams(t, d, "books.library.bulk-write-back"); m["rename"] != true {
 		t.Fatalf("the queued run must carry rename: %v", m)
 	}
 }
@@ -177,12 +164,11 @@ func TestBulkWriteBack_EditorOfTagsGetsTagWritesWithoutMoves(t *testing.T) {
 	h, d := newHandler(t)
 	h.SetPermissionHolds(editorOfTags)
 	bulkBooks(d)
-	got := captureEnqueue(d, "library.bulk-write-back")
 	w := doReq(h.HandleBulkWriteBack, http.MethodPost, "/audiobooks/bulk-write-back", map[string]any{}, nil)
 	if w.Code != http.StatusAccepted {
 		t.Fatalf("want 202, got %d: %s", w.Code, w.Body.String())
 	}
-	if m := paramsOf(t, *got); m["rename"] != false {
+	if m := startedParams(t, d, "books.library.bulk-write-back"); m["rename"] != false {
 		t.Fatalf("a tag-only write-back must not carry rename: %v", m)
 	}
 }

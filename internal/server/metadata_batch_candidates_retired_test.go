@@ -16,7 +16,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart/taskstarttest"
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 // The batch candidate-fetch handler leaves retired books out of every fetch it
@@ -59,12 +61,13 @@ func idsJSON(t *testing.T, ids ...string) string {
 func TestRetiredFetch_HandlerReportsRetiredSkippedOnStartedOp(t *testing.T) {
 	s, cleanup := setupTestServer(t)
 	defer cleanup()
+	s.taskClient = (&taskstarttest.Client{Ref: tasks.RunRef{ID: "run-1"}}).Provider()
 	quietFetchService(s)
 	fx := newRetiredServerFixture(t, s)
 	reply := postBatchFetch(t, s, `{"book_ids":`+idsJSON(t, fx.live, fx.retired["soft_deleted"], fx.retired["merged_into"])+`}`)
 
 	assert.Equal(t, http.StatusAccepted, reply.Code)
-	assert.NotEmpty(t, reply.Data.OperationID)
+	assert.Equal(t, "run-1", reply.Data.OperationID)
 	assert.Equal(t, 1, reply.Data.BookCount, "only the live book is fetched")
 	assert.Equal(t, 1, reply.Data.TotalBooks)
 	assert.Equal(t, 2, reply.Data.RetiredSkipped)
@@ -98,6 +101,7 @@ func TestRetiredFetch_HandlerAllRetiredAnswers200WithNoOperation(t *testing.T) {
 func TestRetiredFetch_HandlerSingleBookSearchAgainIsNotFiltered(t *testing.T) {
 	s, cleanup := setupTestServer(t)
 	defer cleanup()
+	s.taskClient = (&taskstarttest.Client{Ref: tasks.RunRef{ID: "run-1"}}).Provider()
 	quietFetchService(s)
 	fx := newRetiredServerFixture(t, s)
 	reply := postBatchFetch(t, s, `{"interactive":true,"book_ids":`+idsJSON(t, fx.retired["merged_into"])+`}`)

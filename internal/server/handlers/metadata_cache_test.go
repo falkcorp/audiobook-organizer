@@ -35,12 +35,13 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/applycap"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger/logtest"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	handlersmocks "github.com/falkcorp/audiobook-organizer/internal/server/handlers/mocks"
+	"github.com/falkcorp/mediacore/tasks"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -60,38 +61,36 @@ func batchApplyCtx(body string) (*gin.Context, *httptest.ResponseRecorder) {
 
 // capturingEnqueuer records exactly what was enqueued.
 type capturingEnqueuer struct {
-	defID  string
-	params any
+	tasks.Client
+	kind   tasks.Kind
+	params json.RawMessage
 	calls  int
-	opID   string
+	opID   tasks.RunID
 	err    error
 }
 
-func (e *capturingEnqueuer) EnqueueOp(_ context.Context, defID string, params any, _ ...opsregistry.EnqueueOption) (string, error) {
+func (e *capturingEnqueuer) Start(_ context.Context, kind tasks.Kind, req tasks.StartRequest) (tasks.RunRef, error) {
 	e.calls++
-	e.defID = defID
-	e.params = params
+	e.kind = kind
+	e.params = req.Params
 	if e.err != nil {
-		return "", e.err
+		return tasks.RunRef{}, e.err
 	}
 	if e.opID == "" {
-		return "op-123", nil
+		return tasks.RunRef{ID: "op-123"}, nil
 	}
-	return e.opID, nil
+	return tasks.RunRef{ID: e.opID}, nil
 }
 
-// paramsMap re-reads the captured params through JSON, so the assertion covers
-// the shape the op will actually decode rather than the in-memory Go value.
-func paramsMap(t *testing.T, v any) map[string]any {
+// paramsMap decodes the captured params, the shape the job will read.
+func paramsMap(t *testing.T, raw json.RawMessage) map[string]any {
 	t.Helper()
-	blob, err := json.Marshal(v)
-	require.NoError(t, err)
 	var out map[string]any
-	require.NoError(t, json.Unmarshal(blob, &out))
+	require.NoError(t, json.Unmarshal(raw, &out))
 	return out
 }
 
-func newDispatchHandler(t *testing.T, ops handlers.OpEnqueuer) *handlers.MetadataCacheHandler {
+func newDispatchHandler(t *testing.T, ops tasks.Client) *handlers.MetadataCacheHandler {
 	t.Helper()
 	store := handlersmocks.NewMockMetadataCacheBookStore(t)
 	store.EXPECT().GetBookAuthors(mock.Anything).Return(nil, nil).Maybe()
@@ -100,7 +99,7 @@ func newDispatchHandler(t *testing.T, ops handlers.OpEnqueuer) *handlers.Metadat
 	store.EXPECT().GetRaw(mock.Anything).Return(nil, nil).Maybe() // authority lists: no known people
 	store.EXPECT().GetBookFilesForIDsCore(mock.Anything).Return(map[string][]database.BookFileCore{}, nil).Maybe()
 	svc := handlersmocks.NewMockMetadataCacheFetchService(t)
-	return handlers.NewMetadataCacheHandler(store, svc, nil, ops, nil)
+	return handlers.NewMetadataCacheHandler(store, svc, nil, taskstart.New(func() tasks.Client { return ops }), nil)
 }
 
 // TestBatchApplyFromCache_EnqueuesOpWithBookIDs pins the core contract: the
@@ -117,7 +116,7 @@ func TestBatchApplyFromCache_EnqueuesOpWithBookIDs(t *testing.T) {
 
 	require.Equal(t, http.StatusAccepted, w.Code, "must return 202, not a completed result")
 	require.Equal(t, 1, ops.calls)
-	assert.Equal(t, "metadata.batch-apply-cached", ops.defID)
+	assert.Equal(t, tasks.Kind("books.metadata.batch-apply-cached"), ops.kind)
 
 	p := paramsMap(t, ops.params)
 	assert.Equal(t, []any{"b1", "b2", "b3"}, p["book_ids"])
@@ -163,11 +162,11 @@ func TestBatchApplyFromCache_WriteBackFalseIsForwarded(t *testing.T) {
 		"write_back=false must reach the op as false")
 }
 
-// TestBatchApplyFromCache_NoRegistryIsAnError guards against a silent
+// TestBatchApplyFromCache_NoTaskClientIsAnError guards against a silent
 // regression to inline applying. There is deliberately no inline fallback: one
-// would be a second implementation that only ever ran when the registry was
+// would be a second implementation that only ever ran when the task client was
 // absent, so the tested path and the shipped path would diverge.
-func TestBatchApplyFromCache_NoRegistryIsAnError(t *testing.T) {
+func TestBatchApplyFromCache_NoTaskClientIsAnError(t *testing.T) {
 	h := newDispatchHandler(t, nil)
 
 	c, w := batchApplyCtx(`{"book_ids":["b1"],"dry_run":false}`)
@@ -373,27 +372,28 @@ func TestBatchApplyFromCache_AResendCannotUncountAQueuedChunk(t *testing.T) {
 	assert.Equal(t, 2, ops.calls)
 }
 
-// gatedEnqueuer blocks every EnqueueOp until release is closed, and counts the
+// gatedEnqueuer blocks every Start until release is closed, and counts the
 // calls: it simulates a first send whose op id is not recorded yet.
 type gatedEnqueuer struct {
+	tasks.Client
 	release chan struct{}
 	entered chan struct{}
 	calls   atomic.Int32
 	fail    bool
 }
 
-func (e *gatedEnqueuer) EnqueueOp(_ context.Context, _ string, _ any, _ ...opsregistry.EnqueueOption) (string, error) {
+func (e *gatedEnqueuer) Start(context.Context, tasks.Kind, tasks.StartRequest) (tasks.RunRef, error) {
 	e.calls.Add(1)
 	e.entered <- struct{}{}
 	select {
 	case <-e.release:
 	case <-time.After(3 * time.Second): // a wrongly enqueued resend must fail the test, not hang it
-		return "", errors.New("gate never released")
+		return tasks.RunRef{}, errors.New("gate never released")
 	}
 	if e.fail {
-		return "", errors.New("queue down")
+		return tasks.RunRef{}, errors.New("queue down")
 	}
-	return "op-gated", nil
+	return tasks.RunRef{ID: "op-gated"}, nil
 }
 
 // A resend that arrives while the first send is still being queued (its op id
@@ -406,7 +406,7 @@ func TestBatchApplyFromCache_AResendWhileTheFirstIsInFlightIs409(t *testing.T) {
 
 	first := make(chan *httptest.ResponseRecorder, 1)
 	go func() { first <- batchSend(h, "u1", chunkBody(`"a","b","c"`, "B", 0, 5)) }()
-	<-ops.entered // the first send is inside EnqueueOp, no op recorded
+	<-ops.entered // the first send is inside Start, no op recorded
 
 	w := batchSend(h, "u1", chunkBody(`"a","b","c"`, "B", 0, 5))
 	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
@@ -593,7 +593,7 @@ func TestGetCacheReviewResults_CountsOnlyReviewableRows(t *testing.T) {
 	// counted as though there were.
 	svc.EXPECT().GetCachedCandidates("b3").Return(&metafetch.MetadataCandidateCache{}, true, nil)
 
-	h := handlers.NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	h := handlers.NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 	c, w := reviewCtx("limit=0&offset=0")
 	h.GetCacheReviewResults(c)
 
@@ -668,7 +668,7 @@ func TestGetCacheReviewResults_UnreviewableSplitByCause(t *testing.T) {
 			Candidates: []json.RawMessage{json.RawMessage(`{"title":`)},
 		}, true, nil)
 
-	h := handlers.NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	h := handlers.NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 	c, w := reviewCtx("limit=0&offset=0")
 	h.GetCacheReviewResults(c)
 
@@ -742,7 +742,7 @@ func TestGetCacheReviewResults_FlagsStaleRows(t *testing.T) {
 	svc.EXPECT().GetCachedCandidates("fresh").Return(withCandidate, true, nil)
 	svc.EXPECT().GetCachedCandidates("stale").Return(withCandidate, true, nil)
 
-	h := handlers.NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	h := handlers.NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 	c, w := reviewCtx("limit=0&offset=0")
 	h.GetCacheReviewResults(c)
 
@@ -850,7 +850,7 @@ func cachedFixture(t *testing.T, statuses []*string) (*handlersmocks.MockMetadat
 
 func TestListCachedCandidates_LimitAndOffsetPageTheResults(t *testing.T) {
 	store, svc := cachedFixture(t, make([]*string, 5))
-	h := handlers.NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	h := handlers.NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 
 	c, w := cachedCtx("limit=2")
 	h.ListCachedCandidates(c)
@@ -866,7 +866,7 @@ func TestListCachedCandidates_LimitAndOffsetPageTheResults(t *testing.T) {
 
 func TestListCachedCandidates_OffsetSkipsIntoTheSet(t *testing.T) {
 	store, svc := cachedFixture(t, make([]*string, 5))
-	h := handlers.NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	h := handlers.NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 
 	c, w := cachedCtx("limit=2&offset=2")
 	h.ListCachedCandidates(c)
@@ -882,7 +882,7 @@ func TestListCachedCandidates_OffsetSkipsIntoTheSet(t *testing.T) {
 // slice bound.
 func TestListCachedCandidates_OffsetPastEndIsEmpty(t *testing.T) {
 	store, svc := cachedFixture(t, make([]*string, 3))
-	h := handlers.NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	h := handlers.NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 
 	c, w := cachedCtx("offset=99")
 	h.ListCachedCandidates(c)
@@ -899,7 +899,7 @@ func TestListCachedCandidates_OffsetPastEndIsEmpty(t *testing.T) {
 // than load-bearing. It guards the wire contract, which outlives the caller.
 func TestListCachedCandidates_NoLimitReturnsEveryRow(t *testing.T) {
 	store, svc := cachedFixture(t, make([]*string, 5))
-	h := handlers.NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	h := handlers.NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 
 	c, w := cachedCtx("")
 	h.ListCachedCandidates(c)
@@ -917,7 +917,7 @@ func TestListCachedCandidates_FiltersBeforePaginating(t *testing.T) {
 	// Interleaved on purpose: the pending rows are not the leading ones, so a
 	// paginate-then-filter implementation returns fewer rows than asked for.
 	store, svc := cachedFixture(t, []*string{&matched, nil, &matched, nil, &matched, nil})
-	h := handlers.NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	h := handlers.NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 
 	c, w := cachedCtx("status=pending&limit=2")
 	h.ListCachedCandidates(c)
@@ -933,7 +933,7 @@ func TestListCachedCandidates_FiltersBeforePaginating(t *testing.T) {
 func TestListCachedCandidates_StatusMatchedFilters(t *testing.T) {
 	matched := "matched"
 	store, svc := cachedFixture(t, []*string{&matched, nil, &matched})
-	h := handlers.NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	h := handlers.NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 
 	c, w := cachedCtx("status=matched")
 	h.ListCachedCandidates(c)
@@ -967,7 +967,7 @@ func TestListCachedCandidates_OrphanedRowDroppedViaFallback(t *testing.T) {
 	}, nil).Once()
 	store.EXPECT().GetBookByID("gone").Return(nil, nil).Once()
 
-	h := handlers.NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	h := handlers.NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 	c, w := cachedCtx("")
 	h.ListCachedCandidates(c)
 
@@ -995,7 +995,7 @@ func TestListCachedCandidates_BatchFailureFallsBackToPointReads(t *testing.T) {
 	store.EXPECT().GetBookByID("b1").Return(&database.Book{ID: "b1", Title: "One"}, nil).Once()
 	store.EXPECT().GetBookByID("b2").Return(&database.Book{ID: "b2", Title: "Two"}, nil).Once()
 
-	h := handlers.NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	h := handlers.NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 	c, w := cachedCtx("")
 	h.ListCachedCandidates(c)
 
@@ -1037,7 +1037,7 @@ func pagedReviewHandler(t *testing.T, n int) *handlers.MetadataCacheHandler {
 	withCandidate := &metafetch.MetadataCandidateCache{Candidates: []json.RawMessage{raw}}
 	svc.EXPECT().GetCachedCandidates(mock.Anything).Return(withCandidate, true, nil)
 
-	return handlers.NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	return handlers.NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 }
 
 type pagedReviewBody struct {
@@ -1206,14 +1206,14 @@ func TestBatchApplyFromCache_DryRunNeverForwardsOwnerPins(t *testing.T) {
 	c, _ := batchApplyCtx(fmt.Sprintf(body, `"dry_run":true,`, "row"))
 	newDispatchHandler(t, ops).BatchApplyFromCache(c)
 	require.Equal(t, 1, ops.calls)
-	assert.Equal(t, "metadata.bulk-apply-preview", ops.defID)
+	assert.Equal(t, tasks.Kind("books.metadata.bulk-apply-preview"), ops.kind)
 	assert.NotContains(t, paramsMap(t, ops.params), "pins", "the preview must never receive owner pins")
 
 	ops = &capturingEnqueuer{}
 	c, _ = batchApplyCtx(fmt.Sprintf(body, `"dry_run":false,`, "review_bulk"))
 	newDispatchHandler(t, ops).BatchApplyFromCache(c)
 	require.Equal(t, 1, ops.calls)
-	assert.Equal(t, "metadata.batch-apply-cached", ops.defID)
+	assert.Equal(t, tasks.Kind("books.metadata.batch-apply-cached"), ops.kind)
 	pins, ok := paramsMap(t, ops.params)["pins"].(map[string]any)
 	require.True(t, ok, "the apply must forward the pins")
 	assert.Equal(t, map[string]any{"origin": "review_bulk", "source": "", "title": ""}, pins["b2"],
@@ -1339,7 +1339,7 @@ func TestListCachedCandidates_UsesListingFieldsNotFullBookReads(t *testing.T) {
 		{BookID: "b0"}, {BookID: "b1"}, {BookID: "gone"}, {BookID: "b3"},
 	}, nil)
 
-	h := handlers.NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	h := handlers.NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 	c, w := cachedCtx("status=pending&limit=1")
 	h.ListCachedCandidates(c)
 

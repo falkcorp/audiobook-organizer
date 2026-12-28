@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"github.com/falkcorp/audiobook-organizer/internal/audience"
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"log/slog"
 	"net/http"
 	"sort"
@@ -34,7 +35,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/metrics"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/outcomes"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 	"github.com/gin-gonic/gin"
@@ -206,11 +206,10 @@ type MetadataCacheHandler struct {
 	// path. May be nil; when it is, BatchApplyFromCache logs at warn rather
 	// than skipping silently (see the comment in BatchApplyFromCache).
 	fileIOPool FileIOPool
-	// ops enqueues the background apply op. When nil, BatchApplyFromCache
-	// reports 503 rather than silently falling back to an inline apply: an
-	// inline fallback would be a second implementation that only ever ran in
+	// start starts the background apply. There is no inline fallback when it
+	// cannot: that would be a second implementation that only ever ran in
 	// tests, so the tested path and the shipped path would diverge.
-	ops OpEnqueuer
+	start taskstart.Starter
 	// scanActive reports whether a library.scan is queued or running, for the
 	// slow-request WARN in GetCacheReviewResults. May be nil; the attribute is
 	// then omitted. Injected at wiring time as a closure over the real store so
@@ -243,12 +242,6 @@ type MetadataCacheHandler struct {
 	// audience's lists at a time, and is separate so their requests never evict
 	// the owner's.
 	reviewQueryOthers *reviewQueryCache
-}
-
-// OpEnqueuer is the slice of the v2 operations registry this handler needs:
-// enqueue a definition with params, get an op id back immediately.
-type OpEnqueuer interface {
-	EnqueueOp(ctx context.Context, defID string, params any, opts ...opsregistry.EnqueueOption) (string, error)
 }
 
 // chunkDigest identifies what one batch chunk asks the op to do: its books
@@ -313,8 +306,8 @@ func (h *MetadataCacheHandler) mayOrganize(c *gin.Context) bool {
 // false-negatives — see the wiring in wire_handlers.go.
 //
 // scanActive may be nil; the slow-request WARN then omits library_scan_active.
-func NewMetadataCacheHandler(store MetadataCacheBookStore, svc MetadataCacheFetchService, fileIOPool FileIOPool, ops OpEnqueuer, scanActive func() bool) *MetadataCacheHandler {
-	h := &MetadataCacheHandler{store: store, svc: svc, fileIOPool: fileIOPool, ops: ops, scanActive: scanActive}
+func NewMetadataCacheHandler(store MetadataCacheBookStore, svc MetadataCacheFetchService, fileIOPool FileIOPool, start taskstart.Starter, scanActive func() bool) *MetadataCacheHandler {
+	h := &MetadataCacheHandler{store: store, svc: svc, fileIOPool: fileIOPool, start: start, scanActive: scanActive}
 	if store != nil && svc != nil {
 		b := newReviewSnapshotBuilder(store, svc)
 		if g, ok := database.AsCapability[metadataCacheGenerationReader](store); ok {
@@ -1400,10 +1393,7 @@ func (h *MetadataCacheHandler) BatchApplyFromCache(c *gin.Context) {
 		httputil.RespondWithInternalError(c, "metadata service not initialized")
 		return
 	}
-	if h.ops == nil {
-		httputil.RespondWithInternalError(c, "operations registry not initialized")
-		return
-	}
+
 	var body struct {
 		BookIDs []string `json:"book_ids" binding:"required"`
 		// WriteBack defaults to TRUE when absent — identical semantics to the
@@ -1499,10 +1489,13 @@ func (h *MetadataCacheHandler) BatchApplyFromCache(c *gin.Context) {
 	if body.DryRun == nil || *body.DryRun {
 		// No apply cap: a preview writes nothing, and "preview everything that
 		// would be applied" is the point.
-		opID, err := h.ops.EnqueueOp(c.Request.Context(), "metadata.bulk-apply-preview", map[string]any{
-			"book_ids":   body.BookIDs,
-			"write_back": shouldWriteBack,
-			"source":     "cache",
+		opID, err := h.start.Start(c.Request.Context(), taskstart.Request{
+			Kind: "books.metadata.bulk-apply-preview",
+			Params: map[string]any{
+				"book_ids":   body.BookIDs,
+				"write_back": shouldWriteBack,
+				"source":     "cache",
+			},
 		})
 		if err != nil {
 			httputil.InternalError(c, "failed to enqueue metadata apply preview", err)
@@ -1622,7 +1615,7 @@ func (h *MetadataCacheHandler) BatchApplyFromCache(c *gin.Context) {
 	if mode == metafetch.BulkApplyModeReplace {
 		params["mode"] = mode
 	}
-	opID, err := h.ops.EnqueueOp(c.Request.Context(), "metadata.batch-apply-cached", params)
+	opID, err := h.start.Start(c.Request.Context(), taskstart.Request{Kind: "books.metadata.batch-apply-cached", Params: params})
 	if err == nil && admittedBatch {
 		h.batchLedger().RecordOp(batchOwner, body.BatchID, *body.BatchIndex, batchToken, opID)
 	}

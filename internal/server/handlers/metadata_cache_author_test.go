@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 )
 
 // TestMetadataReview_ShowsTheBooksAuthor: a book row holds its author by id, so
@@ -20,7 +21,7 @@ import (
 // "fills" an author the book already had.
 func TestMetadataReview_ShowsTheBooksAuthor(t *testing.T) {
 	store, svc := goldenReviewStore(t)
-	h := NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	h := NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 	author, err := store.CreateAuthor("Real Author")
 	require.NoError(t, err)
 	// Book 3 is applied, so it stays listed; book 0's match was fetched for a

@@ -15,6 +15,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/audience"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 )
 
 // TestMetadataReview_LeavesOutHiddenBooks: every shape of the match list, its
@@ -22,7 +23,7 @@ import (
 // owner's lists, served from their own cache, keep it.
 func TestMetadataReview_LeavesOutHiddenBooks(t *testing.T) {
 	store, svc := goldenReviewStore(t)
-	h := NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	h := NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 	hidden, isHidden := goldenBookID(0), false
 
 	get := func(a audience.Audience, fn gin.HandlerFunc, method, query, body string) map[string]any {

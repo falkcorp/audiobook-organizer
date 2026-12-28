@@ -7,13 +7,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"log/slog"
 	"time"
 
 	"github.com/falkcorp/mediacore/tasks"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
@@ -204,19 +204,19 @@ func (s *Server) libraryAIParseNative(deps t7Deps, sched func(tasks.Kind) *tasks
 // candidates would be lost. Detaching keeps the queued work alive past the
 // scan that nominated it. It also makes the start the module's own (the books
 // system actor), not a child of the scan's run.
-func wireAIParseQueue(reg *opsregistry.Registry) {
+func wireAIParseQueue(start taskstart.Starter) {
 	scanner.SetEnqueueAIParse(func(_ context.Context, books []scanner.AIParseCandidate) error {
 		enqCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		opID, err := reg.EnqueueOp(enqCtx, libraryAIParseOpID, libraryAIParseParams{Books: books})
+		runID, err := start.Start(enqCtx, taskstart.Request{Kind: "books.library.ai-parse", Params: libraryAIParseParams{Books: books}})
 		if err != nil {
 			return err
 		}
-		// Logged so a scan can be tied to the operations it spawned. Without it
-		// there is no path from "this book still has no title" back to the op
+		// Logged so a scan can be tied to the runs it started. Without it
+		// there is no path from "this book still has no title" back to the run
 		// that was supposed to fill it.
 		logger.InfoCtx(context.Background(), "library.ai-parse queued",
-			"op_id", opID, "books", len(books))
+			"op_id", runID, "books", len(books))
 		return nil
 	})
 }

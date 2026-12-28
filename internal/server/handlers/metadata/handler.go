@@ -31,7 +31,7 @@
 //
 // The store is a WIRE-TIME SNAPSHOT (assigned once in New, never swapped after
 // that). The interface-typed
-// service deps (metadataFetchService, opRegistry, fileIOPool) are wire-time
+// service deps (metadataFetchService, fileIOPool) are wire-time
 // snapshots, each guarded against typed-nil boxing by the controller in
 // wire_handlers.go.
 
@@ -54,6 +54,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/applygate"
 	"github.com/falkcorp/audiobook-organizer/internal/audience"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
 	"github.com/falkcorp/audiobook-organizer/internal/cache"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
@@ -81,10 +82,8 @@ type Handler struct {
 
 	metadataFetchService MetadataFetchService
 
-	// opRegistry backs handleBulkWriteBack / batchWriteBackAudiobooks. Interface
-	// snapshot, typed-nil guarded by the controller so the in-method
-	// `== nil` guard (mirroring `s.opRegistry == nil`) holds.
-	opRegistry OperationsRegistry
+	// start backs handleBulkWriteBack / batchWriteBackAudiobooks.
+	start taskstart.Starter
 
 	// queuedApply hands an apply whose book the library scan holds past
 	// requestBookLockWait to the metadata.apply-when-scanned op (202). Nil
@@ -141,7 +140,7 @@ type Handler struct {
 func New(
 	store MetadataStore,
 	metadataFetchService MetadataFetchService,
-	opRegistry OperationsRegistry,
+	start taskstart.Starter,
 	fileIOPool FileIOPool,
 	listCache *cache.Cache[gin.H],
 	enrichBook func(book *database.Book) any,
@@ -151,7 +150,7 @@ func New(
 	h := &Handler{
 		store:                store,
 		metadataFetchService: metadataFetchService,
-		opRegistry:           opRegistry,
+		start:                start,
 		fileIOPool:           fileIOPool,
 		listCache:            listCache,
 		enrichBook:           enrichBook,
@@ -1094,10 +1093,6 @@ func (h *Handler) handleBulkWriteBackImpl(c *gin.Context) {
 		httputil.RespondWithInternalError(c, "database not initialized")
 		return
 	}
-	if h.opRegistry == nil {
-		httputil.RespondWithInternalError(c, "operations registry not initialized")
-		return
-	}
 
 	// This one fails twice over on a malformed body, in the same direction.
 	//
@@ -1208,8 +1203,9 @@ func (h *Handler) handleBulkWriteBackImpl(c *gin.Context) {
 	if !h.requireFileMoveStart(c, opaccess.BulkWriteBackDefID, bulkParams) {
 		return
 	}
-	rawParams, _ := json.Marshal(bulkParams)
-	opID, err := h.opRegistry.EnqueueOp(c.Request.Context(), "library.bulk-write-back", rawParams)
+	opID, err := h.start.Start(c.Request.Context(), taskstart.Request{
+		Kind: "books.library.bulk-write-back", Params: bulkParams, Route: "audiobooks-bulk-write-back",
+	})
 	if err != nil {
 		httputil.InternalError(c, "enqueue failed", err)
 		return
@@ -1245,9 +1241,6 @@ func (h *Handler) batchWriteBackAudiobooksImpl(c *gin.Context) {
 	copy(bookIDs, req.BookIDs)
 	totalBooks := len(bookIDs)
 
-	// Return the id EnqueueOp minted rather than minting a v1 row and handing
-	// back its id. Operation logs are written under this same id by the Run
-	// func, so a caller holding it can read both status and logs.
 	params := batchSaveOpParams{
 		BookIDs:  bookIDs,
 		Organize: doOrganize,
@@ -1258,7 +1251,7 @@ func (h *Handler) batchWriteBackAudiobooksImpl(c *gin.Context) {
 	if !h.requireFileMoveStart(c, opaccess.BatchSaveDefID, params) {
 		return
 	}
-	opID, enqErr := h.opRegistry.EnqueueOp(c.Request.Context(), "metadata.batch-save", params)
+	opID, enqErr := h.start.Start(c.Request.Context(), taskstart.Request{Kind: "books.metadata.batch-save", Params: params})
 	if enqErr != nil {
 		httputil.InternalError(c, "failed to enqueue operation", enqErr)
 		return

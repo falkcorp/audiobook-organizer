@@ -43,6 +43,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/books/runrecords"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
@@ -530,11 +531,7 @@ func writePreviewIndexRow(results previewReportWriter, opID string, unreadable i
 // enqueueBulkApplyPreview enqueues the preview op and answers 202. Shared by
 // the bulk-apply endpoints' dry-run default.
 func (s *Server) enqueueBulkApplyPreview(c *gin.Context, p bulkApplyPreviewParams) {
-	if s.opRegistry == nil {
-		httputil.RespondWithInternalError(c, "operations registry not initialized")
-		return
-	}
-	opID, err := s.opRegistry.EnqueueOp(c.Request.Context(), bulkApplyPreviewOpID, p)
+	opID, err := s.starter().Start(c.Request.Context(), taskstart.Request{Kind: "books.metadata.bulk-apply-preview", Params: p})
 	if err != nil {
 		httputil.InternalError(c, "failed to enqueue bulk apply preview", err)
 		return

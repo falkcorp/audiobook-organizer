@@ -10,6 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/outcomes"
 )
@@ -28,7 +29,7 @@ func pageIDs(p pageResp) []string {
 func TestReviewPreset_CountIsTheList(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	store, svc := goldenReviewStore(t)
-	h := NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	h := NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 	require.NoError(t, h.WarmReviewSnapshot(context.Background()))
 
 	all, _, _ := servePage(t, h, "preset=actionable&limit=500")
@@ -76,7 +77,7 @@ func TestReviewPreset_Refusals(t *testing.T) {
 
 func TestCountActionable_ColdSnapshotIsNotReady(t *testing.T) {
 	store, svc := goldenReviewStore(t)
-	h := NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	h := NewMetadataCacheHandler(store, svc, nil, taskstart.Starter{}, nil)
 	hold := make(chan struct{})
 	t.Cleanup(func() { close(hold) })
 	h.SetBackgroundRunner(context.Background(), func(fn func()) bool {

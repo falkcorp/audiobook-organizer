@@ -252,5 +252,4 @@ packages:
     interfaces:
       MetadataStore:
       MetadataFetchService:
-      OperationsRegistry:
       FileIOPool:
