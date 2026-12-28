@@ -27,7 +27,6 @@ dep RootDir # the configured library root, a string; nothing is read or written 
 dep EnqueueOp # AfterApply follow-ups enqueue another operation by definition id; the queue is not one of FixerStores' accessors
 dep InvalidateDedupCache # drops an in-memory cache after series rows changed; reads and writes no store
 dep InvalidateSeriesCache # drops an in-memory cache after series rows changed; reads and writes no store
-dep RenewScanStandDown # the same legacy stand-down lease, renewed inside versionGroupPrimaryRepair only when params.Apply is set (scanStandDownLostForApply, ScanStandDownHold.Beat); Plan passes a dry run
 
 # ---- deps that read a store the shell does not hand out. These are real reads
 # ---- through the plugin's own deps, not the shell's; they are listed, not
