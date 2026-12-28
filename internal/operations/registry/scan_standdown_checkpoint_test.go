@@ -109,7 +109,7 @@ func TestScanStandDownCheckpoint_LostHoldStopsBeforeNextWrite(t *testing.T) {
 		}
 		var writes atomic.Int32
 		items := make([]int, 10)
-		runErr := registry.RunItems(hold.Context(), &itemsReporter{}, items, func(context.Context, int) error {
+		runErr := headops.RunItems(hold.Context(), &itemsReporter{}, items, func(context.Context, int) error {
 			writes.Add(1)
 			return nil
 		})

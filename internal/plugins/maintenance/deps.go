@@ -686,7 +686,7 @@ type MediaFileRunners interface {
 	// run (04-P6) makes the walk resumable: run.Resume is where an earlier
 	// attempt stopped, run.Checkpoint persists a new resume point as items
 	// complete, run.YieldDue asks the walk to stop at its next checkpoint, and
-	// run.Exec is the worker pool (registry.RunItems) the per-file work runs
+	// run.Exec is the worker pool (taskkit.RunItems) the per-file work runs
 	// on. A walk that yielded returns an error wrapping walkresume.ErrYield with
 	// its done flag unset. The zero Run is the plain sequential walk.
 	// StripMovementAtoms reports progress through run.Progress and returns an

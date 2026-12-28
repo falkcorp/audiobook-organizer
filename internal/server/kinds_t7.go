@@ -71,7 +71,7 @@ type t7Env struct {
 	// SetResult persists a result document: HEAD's ReporterSetResult. Nil in a
 	// native shell, whose Task returns the result instead.
 	SetResult func(v any) error
-	// Items runs a loop on the shell's pool (HEAD: registry.RunItems; native:
+	// Items runs a loop on the shell's pool (HEAD: taskkit.RunItems; native:
 	// tasks.RunItems at the kind's parallelism). Nil in a body that has no loop.
 	Items t7ItemsFunc
 	// Touch stamps the run's liveness clock without reporting progress.
@@ -121,7 +121,7 @@ func t7NativeEnv(rc *tasks.RC) t7Env {
 
 // t7ItemsOptions are the per-loop settings a core hands its pool.
 type t7ItemsOptions struct {
-	// Concurrency is HEAD's worker count (registry.RunItems clamps below 1 up to
+	// Concurrency is HEAD's worker count (taskkit.RunItems clamps below 1 up to
 	// 1). Only HEAD's pool reads it: the native pool runs the parallelism the kind
 	// declares, so the two cannot disagree about what "unset" means.
 	Concurrency int
@@ -169,7 +169,7 @@ func t7ForEach[T any](ctx context.Context, env t7Env, items []T, o t7ItemsOption
 // kind's declared parallelism. A failed item's own error comes back, as at HEAD,
 // not the ItemsError around it. The checkpoint is HEAD's: the cores keep their own
 // checkpoint struct and rc.Checkpoint/rc.Restore store it, so the pool tracks the
-// contiguous watermark itself, with the same meaning as registry.RunItems's.
+// contiguous watermark itself, with the same meaning as taskkit.RunItems's.
 //
 // An item runs under the pool's own context for it (its timeout, and the values
 // it sets for the item), with the values of the ctx the core handed in laid

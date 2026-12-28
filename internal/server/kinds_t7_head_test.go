@@ -48,7 +48,7 @@ func t7HeadCheckpointing(e t7Env, rep opsregistry.Reporter) t7Env {
 	return e
 }
 
-// t7HeadErrMode maps the pool's error mode onto registry.RunItems's.
+// t7HeadErrMode maps the pool's error mode onto taskkit.RunItems's.
 func t7HeadErrMode(o t7ItemsOptions) opsregistry.ErrMode {
 	if o.CollectErrors {
 		return opsregistry.ErrModeCollect
@@ -56,7 +56,7 @@ func t7HeadErrMode(o t7ItemsOptions) opsregistry.ErrMode {
 	return opsregistry.ErrModeFail
 }
 
-// t7HeadItems is HEAD's pool: registry.RunItems over the indexes.
+// t7HeadItems is HEAD's pool: taskkit.RunItems over the indexes.
 func t7HeadItems(rep opsregistry.Reporter) t7ItemsFunc {
 	return func(ctx context.Context, n int, o t7ItemsOptions, fn func(ctx context.Context, i int) error) error {
 		idx := make([]int, n)
@@ -67,7 +67,7 @@ func t7HeadItems(rep opsregistry.Reporter) t7ItemsFunc {
 		if lbl == nil {
 			lbl = o.PureLabel
 		}
-		return opsregistry.RunItems(ctx, rep, idx, func(ctx context.Context, i int) error {
+		return headops.RunItems(ctx, rep, idx, func(ctx context.Context, i int) error {
 			return fn(ctx, i)
 		}, opsregistry.RunItemsOptions{
 			Concurrency:       o.Concurrency,

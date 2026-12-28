@@ -144,7 +144,7 @@ func TestAcoustidEmitShards_ShardForStable(t *testing.T) {
 // with a mutual A<->B fixture: A's segment exact-matches B's file and B's
 // segment exact-matches A's file, so A's worker emits (A,B) while B's worker
 // emits (B,A) — the same canonical pair — concurrently through
-// registry.RunItems. Exactly one candidate must be stored. Runs under -race.
+// taskkit.RunItems. Exactly one candidate must be stored. Runs under -race.
 func TestAcoustIDScan_ConcurrentSamePair_SingleCandidate(t *testing.T) {
 	engine, mock, es := setupTestEngine(t)
 

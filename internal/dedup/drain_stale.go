@@ -474,7 +474,7 @@ func (de *Engine) DrainStaleCandidates(ctx context.Context, opID string, apply b
 // Concurrency contract: workers only READ the store and write their own slot
 // of a pre-sized result slice; cache and authorNames are written here, on the
 // caller's goroutine, after each pool has drained. The pool is sized to
-// drainStaleWorkers (runtime.NumCPU by default). registry.RunItems is not used
+// drainStaleWorkers (runtime.NumCPU by default). taskkit.RunItems is not used
 // because this runs inside the engine without a registry Reporter, and its
 // per-item progress labels would fight the per-page progress the caller
 // reports.

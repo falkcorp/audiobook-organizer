@@ -234,10 +234,39 @@ func WithActorAuthMethod(method string) registry.EnqueueOption {
 // the hold's lease, or returns taskkit.ErrScanStandDownLost once the lease is
 // gone, and in every case returns the context's cancellation cause.
 func ScanStandDownCheckpoint(ctx context.Context) error {
-	if hold, ok := ctx.Value(registry.ScanStandDownHoldKey{}).(interface{ Checkpoint() error }); ok {
-		if err := hold.Checkpoint(); err != nil {
-			return err
-		}
+	if err := beatHold(ctx); err != nil {
+		return err
 	}
 	return context.Cause(ctx)
+}
+
+// beatHold is the hold's own Checkpoint, nil when ctx carries no hold.
+func beatHold(ctx context.Context) error {
+	if h, ok := ctx.Value(registry.ScanStandDownHoldKey{}).(interface{ Checkpoint() error }); ok {
+		return h.Checkpoint()
+	}
+	return nil
+}
+
+// RunItems is taskkit.RunItems with HEAD's per-item gate before each item's
+// clock starts: a metadata op running under a scan stand-down hold renews it per item, so a
+// lost hold stops the item before its write rather than after it. A caller's
+// own BeforeItem runs after it.
+func RunItems[T any](ctx context.Context, r taskkit.ItemsReporter, items []T, fn func(ctx context.Context, item T) error, opts ...registry.RunItemsOptions) error {
+	var opt registry.RunItemsOptions
+	if len(opts) > 0 {
+		opt = opts[0]
+	}
+	own := opt.BeforeItem
+	opt.BeforeItem = func(ctx context.Context, label string) error {
+		if err := beatHold(ctx); err != nil {
+			return err
+		}
+		if own != nil {
+			return own(ctx, label)
+		}
+		return nil
+	}
+	// runitems:sequential the options are the caller's, a HEAD run shell of a test
+	return taskkit.RunItems(ctx, r, items, fn, opt)
 }

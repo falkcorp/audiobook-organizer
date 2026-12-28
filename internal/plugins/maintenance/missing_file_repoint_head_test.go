@@ -33,7 +33,7 @@ func (p *Plugin) missingFileRepointDef() sdk.OperationDef {
 		// repointed row is no longer missing, so it is simply not selected again, and
 		// its target is claimed so no second row can take it).
 		ResumePolicy: sdk.ResumeRequeue,
-		// LivenessRunItems: both work phases go through registry.RunItems, which
+		// LivenessRunItems: both work phases go through taskkit.RunItems, which
 		// stamps progress per item. No ProgressTimeout, matching missing-file-audit
 		// and missing-file-repair -- they share this op's exact prologue
 		// (GetAllBookFilesCore over every row before the first tick) and the audit

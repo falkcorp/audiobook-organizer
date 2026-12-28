@@ -57,7 +57,7 @@ type bookLookupResult struct {
 // and previously re-read that book from the store every time. Mirrors the
 // bookCache pattern in internal/dedup/drain_stale.go and
 // internal/server/server_maintenance_deps.go, but mutex-guarded here because
-// the cache is shared across the registry.RunItems worker pool both callers
+// the cache is shared across the taskkit.RunItems worker pool both callers
 // now use — a plain map would race under -race.
 //
 // Only GetBook is memoized, matching the referenced bookCache patterns;
@@ -69,7 +69,7 @@ type memoizedBuilderAdapter struct {
 }
 
 // newMemoizedBuilderAdapter returns a memoizedBuilderAdapter ready for
-// concurrent use across a registry.RunItems worker pool.
+// concurrent use across a taskkit.RunItems worker pool.
 func newMemoizedBuilderAdapter(inner dataset.BuilderStore) *memoizedBuilderAdapter {
 	return &memoizedBuilderAdapter{inner: inner, cache: make(map[string]bookLookupResult)}
 }

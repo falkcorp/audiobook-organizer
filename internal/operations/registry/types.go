@@ -280,7 +280,7 @@ const (
 	// not said how it reports progress is not registerable.
 	LivenessUnspecified LivenessMode = iota
 
-	// LivenessRunItems means the op drives its work through registry.RunItems,
+	// LivenessRunItems means the op drives its work through taskkit.RunItems,
 	// which stamps the liveness clock per item. Nothing further is required of
 	// the op; this is the mode to prefer.
 	LivenessRunItems

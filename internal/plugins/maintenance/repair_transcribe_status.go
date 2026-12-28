@@ -218,7 +218,7 @@ type repairTranscribeStatusEnv struct {
 }
 
 // repairTranscribeStatusParallelism is the op's concurrency: the page sweep ran
-// on registry.RunItems with Concurrency 8.
+// on taskkit.RunItems with Concurrency 8.
 func repairTranscribeStatusParallelism() tasks.Parallelism {
 	return tasks.Fixed(8, "pages of 500 books are disjoint sets, so no two workers touch the same row (ModifyBook is a read-modify-write); 8 is HEAD's fixed pool")
 }

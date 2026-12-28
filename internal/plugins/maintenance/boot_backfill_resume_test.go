@@ -196,7 +196,7 @@ func TestNewYieldDue(t *testing.T) {
 	}
 }
 
-// The real worker pool: the remux walk driven by t6g2BootWalkRun (registry.RunItems
+// The real worker pool: the remux walk driven by t6g2BootWalkRun (taskkit.RunItems
 // at the op's pool size) writes checkpoints through reporter.Checkpoint, and a
 // resume from the last one asks about no file the cursor covers. Out of order
 // completion is what the contiguous watermark exists for, so the assertions

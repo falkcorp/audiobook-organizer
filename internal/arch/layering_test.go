@@ -265,8 +265,8 @@ var layerOf = map[string]int{
 	"internal/work":                     3, // computed: max of imports=2, floored at 3
 
 	// Layer 4: jobs
-	"internal/authority/authoritybuild":        4, // computed: max of imports=4, floored at 3
-	"internal/catalog":                         4, // computed: max of imports=4, floored at 3
+	"internal/authority/authoritybuild":        3, // computed
+	"internal/catalog":                         3, // computed
 	"internal/importer":                        3, // computed
 	"internal/maintenance":                     3, // computed: max of imports=3, floored at 3
 	"internal/maintenance/jobs":                4, // family: jobs
@@ -282,7 +282,7 @@ var layerOf = map[string]int{
 	"internal/books/writer":                    3, // computed: max of imports=3 (internal/maintenance/resources), floored at 3; the books module's gated write path (F5-18b)
 	"internal/books/writer/metafetchgate":      3, // computed: max of imports=3 (internal/metafetch, internal/books/writer, internal/books/store=2), floored at 3
 	"internal/books/writer/writertest":         0, // computed: imports no module package; the Effects-enforcing writer double (F5-18b)
-	"internal/metabatch":                       4, // computed: max of imports=4, floored at 3
+	"internal/metabatch":                       3, // computed
 	"internal/operations/registry":             4, // table: jobs
 	"internal/plugins":                         4, // family: internal/plugins/* is jobs
 	"internal/plugins/acoustid":                4, // family: internal/plugins/* is jobs
@@ -345,10 +345,7 @@ var layerOf = map[string]int{
 
 // allowed is the shrink-only list of known wrong-way edges (importer,
 // imported) with a one-line reason. See the package comment for the ratchet.
-var allowed = map[edge]string{
-	{"internal/dedup", "internal/operations/registry"}:    "domain package registers operations itself; move registration into plugins/dedup",
-	{"internal/metadata", "internal/operations/registry"}: "provider clients import the operations registry; 07-M4",
-}
+var allowed = map[edge]string{}
 
 // repoRoot walks up from the working directory to the directory holding go.mod.
 func repoRoot(t *testing.T) string {

@@ -210,7 +210,7 @@ type regroupShatteredAIEnv struct {
 }
 
 // regroupShatteredAIParallelism is the op's concurrency: the read-only per-book
-// scan ran on registry.RunItems at runtime.NumCPU().
+// scan ran on taskkit.RunItems at runtime.NumCPU().
 func regroupShatteredAIParallelism() tasks.Parallelism {
 	return tasks.CPU()
 }
@@ -295,7 +295,7 @@ func regroupShatteredAICore(ctx context.Context, limit int, dryRun bool, env reg
 	// CONCURRENCY (CLAUDE.md mandate): a plain `for range books` full-library scan is
 	// forbidden — a serial dedup.full-scan went silent for 3+ hours at 100% CPU on a
 	// single core on 2026-07-05 (docs/audits/2026-07-05-concurrency-single-threaded-hotspots.md).
-	// Fan the read-only per-book scan out across NumCPU workers via registry.RunItems
+	// Fan the read-only per-book scan out across NumCPU workers via taskkit.RunItems
 	// (the memdb-cap-safe ListBookIDs + RunItems pattern). Grouping, classification, and
 	// the review-row writes run single-threaded AFTER the scan, so there are no write
 	// races — the only shared state here is the slim-view slice, guarded by mu.

@@ -116,7 +116,7 @@ const rewritePathPrefixDefaultMax = 500
 const rewritePathPrefixConcurrency = 24
 
 // rewritePathPrefixParallelism is the pool both phases run on, as HEAD's
-// registry.RunItems calls sized them. The check sweep only reads and each
+// taskkit.RunItems calls sized them. The check sweep only reads and each
 // worker writes its own plan's verdict; the write phase partitions by BOOK (a
 // holder's live and retired units go to one worker), so two workers never write
 // the same book.

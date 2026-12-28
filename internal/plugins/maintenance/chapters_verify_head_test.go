@@ -72,7 +72,7 @@ type chaptersVerifyHeadParams struct {
 }
 
 // chaptersVerifyHeadEnv fills the engine part of env from HEAD's reporter: the
-// mode, log, progress, liveness and HEAD's registry.RunItems loop.
+// mode, log, progress, liveness and HEAD's taskkit.RunItems loop.
 func chaptersVerifyHeadEnv(env chaptersVerifyEnv, reporter sdk.Reporter, live bool) chaptersVerifyEnv {
 	env.t6g4Base = t6g4HeadBase(reporter, live, nil, nil)
 	return env

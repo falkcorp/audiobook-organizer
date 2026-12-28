@@ -260,7 +260,7 @@ func TestRescoreLabeledExamples_ApplyUpsertFailure_CountsError(t *testing.T) {
 }
 
 // TestRescoreLabeledExamples_ParallelManyGroups spreads many labeled pairs across
-// many A-groups so the registry.RunItems pool is genuinely contended; run under
+// many A-groups so the taskkit.RunItems pool is genuinely contended; run under
 // -race to catch unguarded shared state. Every example must end up with a
 // persisted breakdown.
 func TestRescoreLabeledExamples_ParallelManyGroups(t *testing.T) {

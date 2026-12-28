@@ -3,7 +3,7 @@
 
 // End-to-end test for the dedup.dataset-backfill op against a real PebbleStore
 // + EmbeddingStore, added alongside the CONC-8 memoize-then-parallelize change
-// (registry.RunItems over the candidate loop plus a mutex-guarded book-lookup
+// (taskkit.RunItems over the candidate loop plus a mutex-guarded book-lookup
 // cache in memoizedBuilderAdapter).
 package dedup
 
@@ -33,7 +33,7 @@ import (
 // (implausibleAudio fires not_dup on the stub side; a normal-duration/size pair
 // with no shared signature is left unlabeled), independent of item order or worker count —
 // that determinism is the "parallel == serial" guarantee, since
-// registry.RunItems with Concurrency==1 and Concurrency>1 both drive the same
+// taskkit.RunItems with Concurrency==1 and Concurrency>1 both drive the same
 // per-item function. Run with -race to catch any unguarded shared state.
 func TestDatasetBackfill_ParallelMatchesSerialOutput(t *testing.T) {
 	pebble := newPebbleForISBNIndexTest(t)
@@ -128,7 +128,7 @@ func (f *failingUpsertStore) UpsertLabeledExample(ex database.LabeledExample) er
 // capturingReporter records the last UpdateProgress message so the test can
 // assert on the human-readable summary (which embeds upsert_errs).
 //
-// The mutex is not decoration: registry.RunItems calls UpdateProgress from its
+// The mutex is not decoration: taskkit.RunItems calls UpdateProgress from its
 // WORKER goroutines, so every Reporter must be goroutine-safe (the production
 // dbReporter guards the same field with progressMu). This double was
 // unsynchronised until a breakdown-backfill test first fed an op more than one

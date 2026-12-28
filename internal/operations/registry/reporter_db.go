@@ -1016,7 +1016,7 @@ func errorText(err error) (text string) {
 //     folder report back to a file report, an overcount that grew without
 //     bound. Dropping the indeterminate stream counts the folders exactly. An
 //     op that only ever reports (n, 0) therefore counts nothing.
-//   - Out-of-order reports. registry.RunItems workers report concurrently, so
+//   - Out-of-order reports. taskkit.RunItems workers report concurrently, so
 //     11 can arrive after 12 with the same total. That is not a new phase: a
 //     decrease with the same total and a non-zero current is ignored, and the
 //     mark stays, so the same items are never counted twice.

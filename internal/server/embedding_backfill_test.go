@@ -138,7 +138,7 @@ func fakeEmbedBookStatus(id string) (dedup.EmbedStatus, error) {
 }
 
 // TestEmbedBooksConcurrent_ParallelMatchesSerial is the CONC-6 parallel==serial
-// regression test: run registry.RunItems-backed embedBooksConcurrent once
+// regression test: run taskkit.RunItems-backed embedBooksConcurrent once
 // sequentially (Concurrency=1) and once with the production concurrency
 // (embeddingBackfillConcurrency), and assert every bucket count is identical.
 // The two runs use fresh mutable counters and a fake embedFn — no shared

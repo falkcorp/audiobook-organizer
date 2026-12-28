@@ -911,7 +911,7 @@ func TestMetafetchEnv_HEADCalibrateLogsTheEmptyReport(t *testing.T) {
 }
 
 // HEAD's pcache-sweep shell runs the pointer pages on the silent errgroup, not on
-// registry.RunItems: its progress frames are exactly the core's own.
+// taskkit.RunItems: its progress frames are exactly the core's own.
 func TestMetafetchEnv_HEADPCacheShellKeepsThePointerPagesSilent(t *testing.T) {
 	frames := func(rep *envRecorder) []string {
 		var out []string

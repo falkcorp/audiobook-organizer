@@ -63,7 +63,7 @@ func TestUpsertCandidate_SurvivesGracefulClose(t *testing.T) {
 
 // TestCandidateWritePath_ConcurrentNoRace exercises the dedup-candidate write
 // path the way FullScan's score phase does — many workers (sized to
-// runtime.NumCPU() via registry.RunItems) calling UpsertCandidate concurrently.
+// runtime.NumCPU() via taskkit.RunItems) calling UpsertCandidate concurrently.
 // It mixes distinct pairs (no key overlap) with a single hotly-contended shared
 // pair (same read-modify-write) and interleaves DeleteCandidate (which is
 // lock-free). Run under `-race`, it guards the store's internal locking against a

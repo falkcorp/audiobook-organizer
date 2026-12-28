@@ -162,7 +162,7 @@ type nameIdentEnv struct {
 	reads  nameIdentReads
 	tags   applygate.ManualOnlyTagReader
 	writer nameIdentWriter // nil on a preview
-	// items runs the chunk loop on the shell's pool: HEAD's registry.RunItems
+	// items runs the chunk loop on the shell's pool: HEAD's taskkit.RunItems
 	// or the run's tasks.RunItems (nameIdentNativeItems).
 	items nameIdentPool
 	// workers is the pool size; 0 means runtime.NumCPU().

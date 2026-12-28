@@ -1518,7 +1518,7 @@ func TestFsRegroupDuplicates_SoftDeleteErrorKeepsItsJournalRowUnlessTheShellRead
 // TestPlanFSRepair_ClassifiesOnTheCallersLoopRunner (review M3): the plan's
 // classification pass runs on the loop runner the caller hands in, at the CPU
 // parallelism HEAD sized it at, collecting errors. It used to call
-// registry.RunItems with runtime.NumCPU() itself, so a native run's
+// taskkit.RunItems with runtime.NumCPU() itself, so a native run's
 // classification was a second, untracked pool beside its own loop.
 func TestPlanFSRepair_ClassifiesOnTheCallersLoopRunner(t *testing.T) {
 	s := regroupStore(t)
@@ -1720,7 +1720,7 @@ func (f fsStoreFollower) FollowRetiredShell(opID, shellID, survivorID string, sl
 }
 
 // fsApplyPlan applies a plan on HEAD's loop runner, the way HEAD's shell does:
-// the group loop is registry.RunItems over the same reporter the apply reports
+// the group loop is taskkit.RunItems over the same reporter the apply reports
 // to. It is the one place the tests name that pairing.
 func fsApplyPlan(ctx context.Context, store fsRepairStore, scan ScanController, queue OpQueueReader,
 	plan *fsRepairPlan, params fsRegroupParams, reporter sdk.Reporter,

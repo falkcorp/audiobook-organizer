@@ -6,6 +6,7 @@ package registry_test
 import (
 	"context"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"log/slog"
 	"sort"
 	"sync"
@@ -85,7 +86,7 @@ func TestRunItems_ResumeFrom_SkipsExactlyThePrefix(t *testing.T) {
 	var mu sync.Mutex
 	var seen []int
 
-	err := registry.RunItems(context.Background(), r, items, func(_ context.Context, n int) error {
+	err := headops.RunItems(context.Background(), r, items, func(_ context.Context, n int) error {
 		mu.Lock()
 		seen = append(seen, n)
 		mu.Unlock()
@@ -117,7 +118,7 @@ func TestRunItems_ResumeFrom_KeepsAbsoluteProgress(t *testing.T) {
 		items[i] = i
 	}
 
-	err := registry.RunItems(context.Background(), r, items, func(_ context.Context, _ int) error {
+	err := headops.RunItems(context.Background(), r, items, func(_ context.Context, _ int) error {
 		return nil
 	}, registry.RunItemsOptions{ResumeFrom: 60})
 	if err != nil {
@@ -146,7 +147,7 @@ func TestRunItems_ResumeFrom_BeyondEndRunsNothing(t *testing.T) {
 	r := &ckptReporter{}
 	items := []int{1, 2, 3}
 	ran := 0
-	err := registry.RunItems(context.Background(), r, items, func(_ context.Context, _ int) error {
+	err := headops.RunItems(context.Background(), r, items, func(_ context.Context, _ int) error {
 		ran++
 		return nil
 	}, registry.RunItemsOptions{ResumeFrom: 3})
@@ -174,7 +175,7 @@ func TestRunItems_Watermark_StopsAtAGap(t *testing.T) {
 	// finished and the watermark has legitimately jumped to 8.
 	var duringGap []int
 
-	err := registry.RunItems(context.Background(), r, items, func(_ context.Context, n int) error {
+	err := headops.RunItems(context.Background(), r, items, func(_ context.Context, n int) error {
 		switch {
 		case n == 2:
 			// Hold the gap open until everything above it has completed, then
@@ -215,7 +216,7 @@ func TestRunItems_Watermark_FailedItemDoesNotAdvance(t *testing.T) {
 	items := []int{0, 1, 2, 3, 4, 5}
 	m := &marks{}
 
-	err := registry.RunItems(context.Background(), r, items, func(_ context.Context, n int) error {
+	err := headops.RunItems(context.Background(), r, items, func(_ context.Context, n int) error {
 		if n == 3 {
 			return errors.New("boom")
 		}
@@ -244,7 +245,7 @@ func TestRunItems_Watermark_AllCompleteReachesTotal(t *testing.T) {
 	items := make([]int, 64)
 	m := &marks{}
 
-	err := registry.RunItems(context.Background(), r, items, func(_ context.Context, _ int) error {
+	err := headops.RunItems(context.Background(), r, items, func(_ context.Context, _ int) error {
 		return nil
 	}, registry.RunItemsOptions{
 		Concurrency:       8,
@@ -266,7 +267,7 @@ func TestRunItems_Watermark_IsAbsoluteAcrossResume(t *testing.T) {
 	items := make([]int, 50)
 	m := &marks{}
 
-	err := registry.RunItems(context.Background(), r, items, func(_ context.Context, _ int) error {
+	err := headops.RunItems(context.Background(), r, items, func(_ context.Context, _ int) error {
 		return nil
 	}, registry.RunItemsOptions{
 		ResumeFrom:        20,
@@ -288,7 +289,7 @@ func TestRunItems_CheckpointEvery_Throttles(t *testing.T) {
 	items := make([]int, 100)
 	m := &marks{}
 
-	err := registry.RunItems(context.Background(), r, items, func(_ context.Context, _ int) error {
+	err := headops.RunItems(context.Background(), r, items, func(_ context.Context, _ int) error {
 		return nil
 	}, registry.RunItemsOptions{
 		CheckpointEvery:   25,
@@ -311,7 +312,7 @@ func TestRunItems_NoCheckpointFn_Unchanged(t *testing.T) {
 	r := &ckptReporter{}
 	items := []int{1, 2, 3, 4}
 	ran := 0
-	err := registry.RunItems(context.Background(), r, items, func(_ context.Context, _ int) error {
+	err := headops.RunItems(context.Background(), r, items, func(_ context.Context, _ int) error {
 		ran++
 		return nil
 	})

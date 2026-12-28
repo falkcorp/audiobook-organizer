@@ -5,6 +5,7 @@ package registry_test
 
 import (
 	"context"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"log/slog"
 	"sync"
 	"testing"
@@ -76,7 +77,7 @@ func TestRunItems_ParallelProgressIsCompletionCount(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		done <- registry.RunItems(context.Background(), rep, items, fn,
+		done <- headops.RunItems(context.Background(), rep, items, fn,
 			registry.RunItemsOptions{Concurrency: n})
 	}()
 

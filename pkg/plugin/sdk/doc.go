@@ -48,7 +48,7 @@
 //	        // Every def must declare how it keeps the watchdog informed;
 //	        // RegisterOp rejects the zero value. This one does no reportable
 //	        // work, so it declares LivenessNone and names its own budget.
-//	        // Prefer LivenessRunItems (registry.RunItems stamps per item) or
+//	        // Prefer LivenessRunItems (taskkit.RunItems stamps per item) or
 //	        // LivenessManual (call rep.UpdateProgress yourself) for real work.
 //	        // Note rep.Log does NOT count as progress: a spin loop that logs
 //	        // is still a spin loop.

@@ -162,7 +162,7 @@ const (
 )
 
 // rfStatParallelism, rfPlanParallelism and rfWriteParallelism are the three
-// pools of the op, as HEAD's registry.RunItems calls sized them (RunItems
+// pools of the op, as HEAD's taskkit.RunItems calls sized them (RunItems
 // defaults to ONE worker, so each is set explicitly). The stat sweep is
 // filesystem-I/O bound; the plan is read-only apart from a header probe per
 // target that spawns ffprobe, so it stays well below the stat pool; the write

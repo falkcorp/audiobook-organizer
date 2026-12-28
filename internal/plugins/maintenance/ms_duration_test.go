@@ -98,5 +98,5 @@ func TestDurationLooksLikeMillis(t *testing.T) {
 }
 
 // TestDurationBackfill_ParallelProducesCorrectResults verifies that the parallel
-// version using registry.RunItems produces the same output as the serial version,
+// version using taskkit.RunItems produces the same output as the serial version,
 // and that no data race occurs on the shared bookOrder and fixesByBook maps.

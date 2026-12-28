@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"log/slog"
 	"runtime"
 
@@ -26,7 +27,7 @@ func (b t6g4Base) withStats(s t6g4StatsSink) t6g4Base {
 	return b
 }
 
-// t6g4RunEachHEAD is HEAD's loop runner: registry.RunItems with HEAD's options.
+// t6g4RunEachHEAD is HEAD's loop runner: taskkit.RunItems with HEAD's options.
 func t6g4RunEachHEAD(reporter sdk.Reporter) func(ctx context.Context, n int, o t6g4EachOpts, fn func(ctx context.Context, i int) error) error {
 	return func(ctx context.Context, n int, o t6g4EachOpts, fn func(ctx context.Context, i int) error) error {
 		idx := make([]int, n)
@@ -51,7 +52,7 @@ func t6g4RunEachHEAD(reporter sdk.Reporter) func(ctx context.Context, n int, o t
 		if o.Collect {
 			opts.ErrMode = registry.ErrModeCollect
 		}
-		return registry.RunItems(ctx, reporter, idx, func(ctx context.Context, i int) error { return fn(ctx, i) }, opts)
+		return headops.RunItems(ctx, reporter, idx, func(ctx context.Context, i int) error { return fn(ctx, i) }, opts)
 	}
 }
 

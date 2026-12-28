@@ -2,7 +2,7 @@
 // guid: 9d3b6f1a-2c47-4e8b-9a0d-5f61c8e0a3b2
 
 // Regression tests for CONC-3: AcoustIDScan's per-book loop is sharded across
-// a bounded worker pool (registry.RunItems) instead of running
+// a bounded worker pool (taskkit.RunItems) instead of running
 // single-threaded. Its per-pair "already handled" state now lives in the
 // emitShards shard set (keyed by canonical pair-key hash) rather than one
 // global mutex, and the per-book caches (booksByID, boilerplateBookCache,

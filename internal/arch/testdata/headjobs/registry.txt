@@ -25,9 +25,7 @@ internal/plugins/maintenance/author_ops_dry_run_test.go
 internal/plugins/maintenance/author_split_apply_test.go
 internal/plugins/maintenance/authority_build_test.go
 internal/plugins/maintenance/boot_backfill_resume_test.go
-internal/plugins/maintenance/credits_backfill.go
 internal/plugins/maintenance/credits_backfill_gaps_test.go
-internal/plugins/maintenance/credits_backfill_head_test.go
 internal/plugins/maintenance/credits_backfill_rereview_test.go
 internal/plugins/maintenance/db_optimize_heartbeat_test.go
 internal/plugins/maintenance/dedupe_book_file_rows_parallel_test.go
@@ -104,7 +102,6 @@ internal/server/maintenance_job_op_head_test.go
 internal/server/maintenance_job_op_test.go
 internal/server/metadata_candidate_op_head_test.go
 internal/server/metadata_candidate_op_log_head_test.go
-internal/server/metadata_ops.go
 internal/server/metadata_ops_head_test.go
 internal/server/metadata_scan_standdown_head_test.go
 internal/server/metadata_scan_standdown_test.go

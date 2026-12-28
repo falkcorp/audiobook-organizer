@@ -66,7 +66,7 @@ const fullScanKind = tasks.Kind("books.dedup.full-scan")
 
 // fullScanEngine is the engine surface the core takes. FullScan hosts the
 // bounded worker pools (Layer-1 and the unified-scoring pass, both
-// registry.RunItems at runtime.NumCPU(), internal/dedup/engine.go), so this core
+// taskkit.RunItems at runtime.NumCPU(), internal/dedup/engine.go), so this core
 // has no item loop of its own.
 type fullScanEngine interface {
 	purgeStaleEngine

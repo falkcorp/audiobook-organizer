@@ -83,7 +83,7 @@ func (p *Plugin) recoverMissingFilesDef() sdk.OperationDef {
 		// missing, so it is simply not selected again); the cost is the inventory walk.
 		ResumePolicy: sdk.ResumeRequeue,
 		// LivenessRunItems: the stat sweep and the write phase both go through
-		// registry.RunItems, which stamps progress per item. The inventory walk BETWEEN
+		// taskkit.RunItems, which stamps progress per item. The inventory walk BETWEEN
 		// them is not a RunItems phase, so it emits reporter.UpdateProgress itself every
 		// recoverWalkProgressEvery files — the watchdog reads lastProgressAt regardless of
 		// which phase stamped it, so that keeps a heavy walk from tripping never_reported.

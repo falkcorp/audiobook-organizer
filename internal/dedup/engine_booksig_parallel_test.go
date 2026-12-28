@@ -2,7 +2,7 @@
 // guid: 3c9e7d21-6b48-4f0a-9d2e-8a1f5c04b7e6
 
 // Regression tests for CONC-1: BookSignatureScan's O(n²) pairwise loop is now
-// sharded across a bounded worker pool (registry.RunItems) instead of running
+// sharded across a bounded worker pool (taskkit.RunItems) instead of running
 // single-threaded. These tests prove the parallel pass emits the EXACT same
 // candidate set as an independent serial reference (no lost/duplicated updates
 // through the mutex-guarded `emitted` map + DB write) and that the progress

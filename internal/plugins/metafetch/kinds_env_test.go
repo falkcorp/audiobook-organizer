@@ -84,7 +84,7 @@ func TestMetafetchEnv_HeadItemsLabelFallsBackToThePureLabel(t *testing.T) {
 }
 
 // HEAD's pool passes the parallelism's worker count and the progress placement
-// through to registry.RunItems, and a first error stops the run.
+// through to taskkit.RunItems, and a first error stops the run.
 func TestMetafetchEnv_HeadItemsConcurrencyAndError(t *testing.T) {
 	var cur, peak atomic.Int64
 	fn := func(context.Context, int) error {

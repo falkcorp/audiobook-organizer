@@ -185,7 +185,7 @@ func quarantineChapterArtifactsCore(ctx context.Context, env quarantineChapterAr
 	//
 	// Cheap in-memory pre-filter stays sequential (no DB I/O); only books that
 	// clear the title-collision bar go on to the per-book GetBookFiles read,
-	// which IS a per-item DB call and therefore runs through registry.RunItems
+	// which IS a per-item DB call and therefore runs through taskkit.RunItems
 	// with a bounded worker pool (mandatory concurrency rule — see CLAUDE.md).
 	env.Progress(2, 3, "Identifying chapter artifacts…")
 	type artifact struct {

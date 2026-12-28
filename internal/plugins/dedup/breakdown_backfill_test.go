@@ -327,7 +327,7 @@ func TestBreakdownBackfill_MissingEmbeddingCosineCounted(t *testing.T) {
 }
 
 // TestBreakdownBackfill_ParallelManyGroups spreads many nil-breakdown candidates
-// across many A-groups so the registry.RunItems pool is genuinely contended; run
+// across many A-groups so the taskkit.RunItems pool is genuinely contended; run
 // under -race to catch unguarded shared state. Every candidate must end up with
 // a persisted breakdown.
 func TestBreakdownBackfill_ParallelManyGroups(t *testing.T) {
@@ -390,7 +390,7 @@ func (p *perPairScorer) ScorePairsForBook(_ context.Context, aID string, inputs 
 // reportCapturingReporter records the JSON report payload the op logs, so a
 // test can assert on the whole struct instead of on the summary substring.
 // Locked for the same reason capturingReporter is: a Reporter is called from
-// registry.RunItems' worker goroutines, so nothing may assume single-threaded
+// taskkit.RunItems' worker goroutines, so nothing may assume single-threaded
 // access even when today's caller happens to log the report from one place.
 type reportCapturingReporter struct {
 	capturingReporter
