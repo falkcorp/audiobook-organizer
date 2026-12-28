@@ -157,10 +157,6 @@ func (r *forwardRecorder) CreateOperationChange(c *database.OperationChange) err
 	r.rec("CreateOperationChange", c)
 	return r.fail
 }
-func (r *forwardRecorder) DeleteOperationState(id string) error {
-	r.rec("DeleteOperationState", id)
-	return r.fail
-}
 func (r *forwardRecorder) SetUserPreference(key, value string) error {
 	r.rec("SetUserPreference", key, value)
 	return r.fail

@@ -761,7 +761,7 @@ func (r *hashBackfillRun) writeJournal(outs []hbOutcome) (bool, error) {
 	if len(j.Entries) == 0 {
 		return false, nil
 	}
-	if err := operations.SaveJournal(r.checkpoints, r.store, r.journalID, j); err != nil {
+	if err := operations.SaveJournal(r.checkpoints, j); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -769,7 +769,7 @@ func (r *hashBackfillRun) writeJournal(outs []hbOutcome) (bool, error) {
 
 // removeJournal deletes the journal once its rows are durably in the report.
 func (r *hashBackfillRun) removeJournal() error {
-	return operations.ClearJournal(r.checkpoints, r.store, r.journalID)
+	return operations.ClearJournal(r.checkpoints)
 }
 
 // hbBusyReason and hbChangedReason are the report reasons of a busy row.
@@ -1180,7 +1180,7 @@ func (r *hashBackfillRun) replayJournal() (int, error) {
 	if r.journalID == "" {
 		return 0, nil
 	}
-	j, err := operations.LoadJournal[hbJournal](r.checkpoints, r.store, r.journalID)
+	j, err := operations.LoadJournal[hbJournal](r.checkpoints)
 	if err != nil {
 		return 0, fmt.Errorf("chunk journal %s: %w", r.journalID, err)
 	}
@@ -1258,7 +1258,7 @@ func (j *backfillFileHashesJob) Run(ctx context.Context, store maintenance.JobSt
 	run.opID = opID
 	markerFound, markerUnknown := false, false
 	if opID != "" {
-		cp, cerr := operations.LoadCheckpoint(ctx, store, opID)
+		cp, cerr := operations.LoadCheckpoint(ctx)
 		switch {
 		case cerr != nil:
 			markerUnknown = true
@@ -1342,7 +1342,7 @@ func (j *backfillFileHashesJob) Run(ctx context.Context, store maintenance.JobSt
 		partialNote = "this operation's saved state could not be read and no earlier report was found: counts may cover only part of the operation"
 	}
 	if opID != "" {
-		serr := operations.SaveCheckpoint(ctx, store, opID, "maintenance:backfill-file-hashes", "started", 0, len(files))
+		serr := operations.SaveCheckpoint(ctx, opID, "maintenance:backfill-file-hashes", "started", 0, len(files))
 		if serr != nil {
 			msg := serr.Error()
 			hbLog.Warn("could not save the operation's started marker op=%s err=%s", logger.SanitizeLogValue(opID), logger.SanitizeLogValue(msg))
@@ -1440,7 +1440,7 @@ func (j *backfillFileHashesJob) Run(ctx context.Context, store maintenance.JobSt
 	// Clear the started marker on clean completion. A failure only leaves a stale
 	// marker (a later re-run of the same operation would say it was resumed).
 	if opID != "" {
-		if cerr := operations.ClearState(ctx, store, opID); cerr != nil {
+		if cerr := operations.ClearState(ctx); cerr != nil {
 			msg := cerr.Error()
 			hbLog.Warn("could not clear the operation's started marker op=%s err=%s", logger.SanitizeLogValue(opID), logger.SanitizeLogValue(msg))
 			run.log("warn", "Could not clear this operation's started marker", &msg)

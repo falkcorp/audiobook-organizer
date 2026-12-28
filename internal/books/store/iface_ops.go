@@ -26,14 +26,6 @@ type OperationReader interface {
 	GetInterruptedOperations() ([]Operation, error)
 }
 
-// OperationStateStore persists resumable state and params for an operation.
-type OperationStateStore interface {
-	// State persistence (resumable operations)
-	SaveOperationState(opID string, state []byte) error
-	GetOperationState(opID string) ([]byte, error)
-	DeleteOperationState(opID string) error
-}
-
 // OperationChangeStore records and reverts the per-entity changes an operation made.
 type OperationChangeStore interface {
 	// Change tracking (undo/rollback)
@@ -95,7 +87,6 @@ type OperationPruner interface {
 type OperationStore interface {
 	OperationLifecycleStore
 	OperationReader
-	OperationStateStore
 	OperationChangeStore
 	OperationLogStore
 	OperationResultStore

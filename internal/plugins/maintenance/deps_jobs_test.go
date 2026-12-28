@@ -147,7 +147,6 @@ func jobsCalls(bookID string) map[string]func(w jobs.Store) {
 		},
 		"CreateOperationResult":   func(w jobs.Store) { _ = w.CreateOperationResult(&database.OperationResult{OperationID: "op"}) },
 		"DeleteBook":              func(w jobs.Store) { _ = w.DeleteBook("absent") },
-		"DeleteOperationState":    func(w jobs.Store) { _ = w.DeleteOperationState("op") },
 		"DeleteOperationWithLogs": func(w jobs.Store) { _ = w.DeleteOperationWithLogs("op") },
 		"DeleteRawBatch":          func(w jobs.Store) { _ = w.DeleteRawBatch(nil) },
 		"ModifyBook": func(w jobs.Store) {
@@ -161,7 +160,6 @@ func jobsCalls(bookID string) map[string]func(w jobs.Store) {
 		"PruneBookSnapshots":      func(w jobs.Store) { _, _ = w.PruneBookSnapshots(bookID, 5) },
 		"ReassignExternalIDs":     func(w jobs.Store) { _ = w.ReassignExternalIDs(bookID, bookID) },
 		"RecomputeBookAggregates": func(w jobs.Store) { _ = w.RecomputeBookAggregates(bookID) },
-		"SaveOperationState":      func(w jobs.Store) { _ = w.SaveOperationState("op", []byte("s")) },
 		"SetBookFileHash":         func(w jobs.Store) { _ = w.SetBookFileHash("f", "h") },
 		"SetSetting":              func(w jobs.Store) { _ = w.SetSetting("k", "v", "string") },
 		"SetUserBookState": func(w jobs.Store) {

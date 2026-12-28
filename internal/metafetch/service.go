@@ -52,9 +52,9 @@ type forwardedStores interface {
 	organizer.OrganizerStore
 	// organizer.NewService, for the organize service ensureLibraryCopy routes
 	// a protected book's library copy through (OrganizeOneBook +
-	// CreateOrganizedVersion). Adds five methods over OrganizerStore's four
-	// (GetAllBooksCore, DeleteBook, BatchCreateBookFiles, CreateOperationChange,
-	// DeleteOperationState); every store handed to
+	// CreateOrganizedVersion). Adds four methods over OrganizerStore's four
+	// (GetAllBooksCore, DeleteBook, BatchCreateBookFiles, CreateOperationChange);
+	// every store handed to
 	// NewService already had them.
 	organizer.Store
 	// foldernames.IsRealSeries, the search parse's series evidence

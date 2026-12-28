@@ -110,10 +110,9 @@ type markerStore struct {
 func (markerStore) IsBookAggregatesBackfillDone() bool    { return false }
 func (markerStore) MarkBookAggregatesBackfillDone() error { return nil }
 
-func newRecomputeStore(ids []string) (markerStore, *[]string, *[]string) {
+func newRecomputeStore(ids []string) (markerStore, *[]string) {
 	var mu sync.Mutex
-	var recomputed, saves []string
-	var state []byte
+	var recomputed []string
 	m := &database.MockStore{
 		ListBookIDsFunc: func() ([]string, error) { return ids, nil },
 		RecomputeBookAggregatesFunc: func(id string) error {
@@ -122,23 +121,8 @@ func newRecomputeStore(ids []string) (markerStore, *[]string, *[]string) {
 			mu.Unlock()
 			return nil
 		},
-		SaveOperationStateFunc: func(opID string, data []byte) error {
-			mu.Lock()
-			defer mu.Unlock()
-			state = data
-			var st operations.OperationState
-			_ = json.Unmarshal(data, &st)
-			saves = append(saves, st.Phase+"@"+string(rune('0'+st.PhaseIndex/100)))
-			return nil
-		},
-		GetOperationStateFunc: func(string) ([]byte, error) {
-			mu.Lock()
-			defer mu.Unlock()
-			return state, nil
-		},
-		DeleteOperationStateFunc: func(string) error { return nil },
 	}
-	return markerStore{m}, &recomputed, &saves
+	return markerStore{m}, &recomputed
 }
 
 // Both maintenance jobs resume from named state and keep the legacy shell usable.
@@ -156,20 +140,19 @@ func TestJobKinds_CheckpointerFromRC(t *testing.T) {
 		}
 		def := nativeKind(t, defs, "recompute-book-aggregates")
 
-		// Fresh run: checkpoints at books 0, 100 and 200 land on the run, none on the store.
-		store, recomputed, saves := newRecomputeStore(ids)
+		// Fresh run: checkpoints at books 0, 100 and 200 land on the run.
+		store, recomputed := newRecomputeStore(ids)
 		gotStore = store
 		h, rc := newLogHost(def.Kind())
 		_, err := runNative(t, def, rc, "")
 		require.NoError(t, err)
 		assert.Len(t, *recomputed, 250)
-		assert.Empty(t, *saves, "the v1 helper must not be used under the native shell")
 		raw, ok := h.CheckpointJSON("books.state")
 		require.True(t, ok)
 		assert.JSONEq(t, "null", string(raw), "clean completion clears progress")
 
 		// Resume: HEAD's SaveCheckpoint bytes in the run's checkpoint skip the first 100 books.
-		store, recomputed, _ = newRecomputeStore(ids)
+		store, recomputed = newRecomputeStore(ids)
 		gotStore = store
 		h, rc = newLogHost(def.Kind())
 		require.NoError(t, h.SetCheckpoint("books.state", json.RawMessage(headCheckpoint(t, "maintenance:recompute-book-aggregates", "scanning", 100, 250))))
@@ -178,7 +161,7 @@ func TestJobKinds_CheckpointerFromRC(t *testing.T) {
 		assert.Equal(t, ids[100:], *recomputed, "a resumed run redoes only the books after the checkpoint")
 
 		// A checkpoint of another phase is not a resume point.
-		store, recomputed, _ = newRecomputeStore(ids)
+		store, recomputed = newRecomputeStore(ids)
 		gotStore = store
 		h, rc = newLogHost(def.Kind())
 		require.NoError(t, h.SetCheckpoint("", json.RawMessage(headCheckpoint(t, "maintenance:recompute-book-aggregates", "done", 100, 250))))
@@ -187,18 +170,17 @@ func TestJobKinds_CheckpointerFromRC(t *testing.T) {
 		assert.Len(t, *recomputed, 250)
 	})
 
-	t.Run("recompute-book-aggregates outside a core run saves no state", func(t *testing.T) {
+	t.Run("recompute-book-aggregates outside a core run still recomputes", func(t *testing.T) {
 		ids := make([]string, 150)
 		for i := range ids {
 			ids[i] = "selina-" + string(rune('a'+i/26)) + string(rune('a'+i%26))
 		}
-		store, recomputed, saves := newRecomputeStore(ids)
+		store, recomputed := newRecomputeStore(ids)
 		job, err := maintenance.Get("recompute-book-aggregates")
 		require.NoError(t, err)
 		ctx := maintenance.WithOperationID(context.Background(), "run-1")
 		require.NoError(t, job.Run(ctx, store, nopReporter{}, false))
 		assert.Len(t, *recomputed, 150)
-		assert.Empty(t, *saves, "the legacy state family is retired (level 5): nothing goes through SaveOperationState")
 	})
 
 	t.Run("backfill-file-hashes writes its started marker through rc and reads HEAD's", func(t *testing.T) {
@@ -218,7 +200,7 @@ func TestJobKinds_CheckpointerFromRC(t *testing.T) {
 		}
 		_, err := runNative(t, def, rc, "")
 		require.NoError(t, err)
-		assert.Empty(t, h.phases, "the started marker must not go through SaveOperationState under the native shell")
+		assert.Empty(t, h.phases, "the started marker goes to the run, not the test checkpointer")
 		raw, ok := lh.CheckpointJSON("books.state")
 		require.True(t, ok)
 		assert.JSONEq(t, "null", string(raw), "clean completion clears progress")
