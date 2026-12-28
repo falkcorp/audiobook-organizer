@@ -175,6 +175,9 @@ type booksModule struct {
 	// the Cloudflare fake rides in its transport, so no test swaps
 	// http.DefaultTransport. nil is production's default clients.
 	cloudflareHTTP *http.Client
+	// wrapTasks, when set (tests), wraps the client the server starts jobs
+	// through, so a test sees what a request handed to core.
+	wrapTasks atomic.Pointer[func(tasks.Client) tasks.Client]
 
 	// idw is the identity boot's late handles, built by Options when the
 	// identity predicate is on and finished by Register; nil otherwise.
@@ -539,7 +542,12 @@ func (m *booksModule) Register(r *module.Registrar) error {
 	if tasksFlipOn() {
 		// HEAD's launch routes and subscribers still call EnqueueOp: under the
 		// flip each one starts the native kind on core (tasks_on_core.go).
-		client := func() tasks.Client { return r.Deps().Tasks }
+		client := func() tasks.Client {
+			if wrap := m.wrapTasks.Load(); wrap != nil {
+				return (*wrap)(r.Deps().Tasks)
+			}
+			return r.Deps().Tasks
+		}
 		srvOpts = append(srvOpts, server.WithTasksOnCore(startOnCore(client)), server.WithTaskClient(client),
 			server.WithTaskRows(func() server.TaskRows { return r.Deps().TaskRows }))
 	}
