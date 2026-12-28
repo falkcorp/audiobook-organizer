@@ -61,6 +61,12 @@ func refusalStore(t *testing.T) database.Store {
 	return store
 }
 
+// opaqueStore embeds database.Store and offers no Unwrap, so it hides the
+// *PebbleStore beneath it.
+type opaqueStore struct {
+	database.Store
+}
+
 // observerCountingStore is a store that hides the PebbleStore beneath it
 // (opaqueStore) and reports its change-observer installs and releases.
 type observerCountingStore struct {
@@ -96,7 +102,7 @@ var refusalCases = []refusalCase{
 			c.ABSAPIEnabled = true
 			c.ABSJWTSecret = strings.Repeat("batcave-", 6)
 		})
-		store := &observerCountingStore{Store: refusalStore(t)}
+		store := &observerCountingStore{opaqueStore: opaqueStore{Store: refusalStore(t)}}
 		srv, err := NewServer(store)
 		require.Nil(t, srv)
 		require.ErrorIs(t, err, errABSNoSessionKeyspace)
@@ -112,7 +118,7 @@ var refusalCases = []refusalCase{
 		// The change observer was installed before the services were built, so the unwind
 		// is what detaches it.
 		refusalConfig(t, func(c *config.Config) { c.DatabasePath = filepath.Join(t.TempDir(), "gotham.pebble") })
-		store := &observerCountingStore{Store: refusalStore(t)}
+		store := &observerCountingStore{opaqueStore: opaqueStore{Store: refusalStore(t)}}
 		srv, err := NewServer(store)
 		require.Nil(t, srv)
 		require.ErrorContains(t, err, "build services")

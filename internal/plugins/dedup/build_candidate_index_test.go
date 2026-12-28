@@ -27,7 +27,6 @@ func TestBuildCandidateStatusIndexOp_Metadata(t *testing.T) {
 	p := &Plugin{}
 	def := p.buildCandidateStatusIndexDef()
 	assert.Equal(t, "dedup.build-candidate-status-index", def.ID)
-	assert.True(t, def.Cancellable)
 }
 
 // TestBuildCandidateStatusIndexOp_RebuildsMissingRowsAndSetsFlag simulates

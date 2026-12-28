@@ -91,10 +91,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 func (p rfParams) dryRun() (bool, error) {
@@ -118,33 +120,15 @@ type rfEnv struct {
 	probeLog logger.LevelLogger
 }
 
-func (p *Plugin) repointMissingToFolderAudioDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "maintenance.repoint-missing-to-folder-audio",
-		Preview:         sdk.PreviewSpec{Params: rfParams{}},
-		DisplayName:     "Repoint missing book files to the audio in their folder",
-		Description:     rfHelp,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.repoint-missing-to-folder-audio",
-		// Same write-set as missing-file-repoint: never beside another op that
-		// rewrites book_file rows (fs-regroup-xml looks a path up and then
-		// creates a row for it).
-		Writes: []sdk.Resource{sdk.ResBookFiles},
-		// ResumeRequeue: an apply interrupted by a restart re-runs from the start.
-		// That is safe: each book is written in one UpdateBookFiles call, and a
-		// repointed row is no longer missing, so it is not selected again.
-		ResumePolicy: sdk.ResumeRequeue,
-		Cancellable:  true,
-		// The prologue (every book_file row, every book page) runs before the
-		// first RunItems tick, like missing-file-repoint's; all three phases
-		// then stamp liveness per item.
-		Liveness:     sdk.LivenessRunItems,
-		Capabilities: []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:          p.runRepointMissingToFolderAudio,
+func (p *Plugin) repointMissingToFolderAudioDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "maintenance.repoint-missing-to-folder-audio",
+		Preview: previewtest.PreviewSpec{Params: rfParams{}},
+		Run:     p.runRepointMissingToFolderAudio,
 	}
 }
 
-func (p *Plugin) runRepointMissingToFolderAudio(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runRepointMissingToFolderAudio(ctx context.Context, raw json.RawMessage, reporter taskkit.Reporter) error {
 	var params rfParams
 	if err := decodeStrictParams(raw, &params); err != nil {
 		return fmt.Errorf("%s: decode params: %w", rfOpName, err)
@@ -168,7 +152,7 @@ func (p *Plugin) runRepointMissingToFolderAudio(ctx context.Context, raw json.Ra
 		return fmt.Errorf("%s: %w", rfOpName, err)
 	}
 	env := rfEnv{store: store, rootDir: p.deps.RootDir(), itunesRoots: roots,
-		scan: p.deps, queue: p.deps.OperationQueueStore(),
+		scan: p.scans(), queue: p.deps.OperationQueueStore(),
 		// The same mapping organize, path-reconcile, path-repair and
 		// recompute-itunes-paths write itunes_path with.
 		itunesPathFor: rfProductionITunesPathFor()}
@@ -182,7 +166,7 @@ func (p *Plugin) runRepointMissingToFolderAudio(ctx context.Context, raw json.Ra
 // repointMissingToFolderAudio is HEAD's entry to the core: the mode comes from
 // the params (dry run unless the params say otherwise), the writer and the scan
 // stand-down are built only for an apply.
-func repointMissingToFolderAudio(ctx context.Context, env rfEnv, params rfParams, reporter sdk.Reporter) (*rfReport, error) {
+func repointMissingToFolderAudio(ctx context.Context, env rfEnv, params rfParams, reporter taskkit.Reporter) (*rfReport, error) {
 	dryRun, err := params.dryRun()
 	if err != nil {
 		return rfNewReport(true), fmt.Errorf("%s: %w", rfOpName, err)

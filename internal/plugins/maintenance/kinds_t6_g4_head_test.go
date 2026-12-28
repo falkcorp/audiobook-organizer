@@ -15,9 +15,8 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // withStats returns b with the stats sink set (a HEAD shell of one of the two
@@ -28,7 +27,7 @@ func (b t6g4Base) withStats(s t6g4StatsSink) t6g4Base {
 }
 
 // t6g4RunEachHEAD is HEAD's loop runner: taskkit.RunItems with HEAD's options.
-func t6g4RunEachHEAD(reporter sdk.Reporter) func(ctx context.Context, n int, o t6g4EachOpts, fn func(ctx context.Context, i int) error) error {
+func t6g4RunEachHEAD(reporter taskkit.Reporter) func(ctx context.Context, n int, o t6g4EachOpts, fn func(ctx context.Context, i int) error) error {
 	return func(ctx context.Context, n int, o t6g4EachOpts, fn func(ctx context.Context, i int) error) error {
 		idx := make([]int, n)
 		for i := range idx {
@@ -42,7 +41,7 @@ func t6g4RunEachHEAD(reporter sdk.Reporter) func(ctx context.Context, n int, o t
 		if lbl == nil {
 			lbl = o.PureLabel
 		}
-		opts := registry.RunItemsOptions{
+		opts := taskkit.ItemsOptions{
 			Concurrency:    conc,
 			PerItemTimeout: o.ItemTimeout,
 			Label:          lbl,
@@ -50,7 +49,7 @@ func t6g4RunEachHEAD(reporter sdk.Reporter) func(ctx context.Context, n int, o t
 			ProgressOffset: o.ProgressBase,
 		}
 		if o.Collect {
-			opts.ErrMode = registry.ErrModeCollect
+			opts.ErrMode = taskkit.ErrModeCollect
 		}
 		return headops.RunItems(ctx, reporter, idx, func(ctx context.Context, i int) error { return fn(ctx, i) }, opts)
 	}
@@ -59,7 +58,7 @@ func t6g4RunEachHEAD(reporter sdk.Reporter) func(ctx context.Context, n int, o t
 // t6g4HeadBase is HEAD's shell filling the part of the env every core shares from
 // the reporter (rule R2 item 2). store is what HEAD's body read; writer is the
 // adapter over the HEAD writer (rule R10 item 5).
-func t6g4HeadBase(reporter sdk.Reporter, live bool, store t6g4Store, writer t6g4Writer) t6g4Base {
+func t6g4HeadBase(reporter taskkit.Reporter, live bool, store t6g4Store, writer t6g4Writer) t6g4Base {
 	return t6g4Base{
 		Live:     live,
 		OpID:     taskkit.OpID(reporter),

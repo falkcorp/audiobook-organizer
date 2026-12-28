@@ -7,40 +7,28 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/applygate"
 	"github.com/falkcorp/audiobook-organizer/internal/authormerge"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
 
-func (p *Plugin) authorIDRepairDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:          "maintenance.author-id-repair",
-		Preview:     sdk.PreviewSpec{Params: authorIDRepairParams{}},
-		Liveness:    sdk.LivenessManual,
-		Plugin:      "maintenance",
-		DisplayName: "Repair dangling and duplicate author ids",
-		Description: authorIDRepairHelp,
-		// Idempotent: after an apply there is nothing dangling and one row per
-		// cluster, so a restart re-plans from current state.
-		ResumePolicy:    sdk.ResumeRestart,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.author-id-repair",
-		Writes:          []sdk.Resource{sdk.ResBooks, sdk.ResAuthors},
-		Reads:           []sdk.Resource{sdk.ResBooks, sdk.ResAuthors},
-		Cancellable:     true,
-		Timeout:         2 * time.Hour,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runAuthorIDRepair,
+func (p *Plugin) authorIDRepairDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "maintenance.author-id-repair",
+		Preview: previewtest.PreviewSpec{Params: authorIDRepairParams{}},
+		Timeout: 2 * time.Hour,
+		Run:     p.runAuthorIDRepair,
 	}
 }
 
-func (p *Plugin) runAuthorIDRepair(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runAuthorIDRepair(ctx context.Context, rawParams json.RawMessage, reporter taskkit.Reporter) error {
 	var params authorIDRepairParams
 	if len(rawParams) > 0 {
 		if err := json.Unmarshal(rawParams, &params); err != nil {
@@ -59,7 +47,7 @@ func (p *Plugin) runAuthorIDRepair(ctx context.Context, rawParams json.RawMessag
 	return err
 }
 
-func (p *Plugin) authorIDRepair(ctx context.Context, params authorIDRepairParams, reporter sdk.Reporter) (*authorIDRepairResult, error) {
+func (p *Plugin) authorIDRepair(ctx context.Context, params authorIDRepairParams, reporter taskkit.Reporter) (*authorIDRepairResult, error) {
 	store := p.deps.OpsStore()
 	if store == nil {
 		return nil, fmt.Errorf("database not initialized")

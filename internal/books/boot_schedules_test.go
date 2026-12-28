@@ -26,9 +26,9 @@ func TestBootSchedules_MatchServerBootOps(t *testing.T) {
 		if decl.defID != id {
 			t.Errorf("boot schedule %d is %s, server's boot op %d is %s", i, decl.defID, i, id)
 		}
-		tgt, err := kindrename.Resolve(id)
-		if err != nil || tgt.Kind != decl.kind {
-			t.Errorf("%s: kind %s, kindrename gives %s (%v)", id, decl.kind, tgt.Kind, err)
+		tgt, ok := kindrename.Lookup(id)
+		if !ok || tgt.Kind != decl.kind {
+			t.Errorf("%s: kind %s, kindrename gives %s (%v)", id, decl.kind, tgt.Kind, ok)
 		}
 	}
 }

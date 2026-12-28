@@ -15,14 +15,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"sync"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
+
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -49,8 +50,8 @@ func newHeadPlugin(engine *dedupengine.Engine, store pluginStore, embeddingStore
 // this does not, so the op-ID ledger guard (internal/server
 // TestOpIDs_NoRenameWithoutAlias) can enumerate the plugin's IDs and FormerIDs
 // from a zero-value Plugin. Keep Register's list and this one the same list.
-func (p *headPlugin) OperationDefs() []sdk.OperationDef {
-	return []sdk.OperationDef{
+func (p *headPlugin) OperationDefs() []headops.OperationDef {
+	return []headops.OperationDef{
 		p.scanDef(),
 		p.backfillDef(),
 		p.fingerprintRescanDef(),
@@ -62,22 +63,9 @@ func (p *headPlugin) OperationDefs() []sdk.OperationDef {
 	}
 }
 
-func (p *headPlugin) backfillDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "acoustid.backfill",
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "acoustid",
-		DisplayName:     "AcoustID backfill",
-		Description:     backfillHelp,
-		ResumePolicy:    sdk.ResumeRestart,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "acoustid.fingerprint",
-		// Writes verified 2026-08-07: UpdateBookFile (fingerprint columns,
-		// whole-row) and GetBookByID→mutate→UpdateBook (whole-row write-back).
-		// Declared so the dispatcher's write-set gate serializes this against
-		// other Book/BookFile writers (e.g. maintenance.repair-transcribe-status)
-		// instead of silently losing fields via concurrent read-modify-write.
-		Writes: []sdk.Resource{sdk.ResBooks, sdk.ResBookFiles},
+func (p *headPlugin) backfillDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID: "acoustid.backfill",
 		// No Schedule. The "0 3 * * *" this def carried until 2026-09-12 was
 		// read by nothing — OperationDef.Schedule is never evaluated as a cron
 		// — so the op never ran unattended. The schedule now lives in
@@ -89,18 +77,11 @@ func (p *headPlugin) backfillDef() sdk.OperationDef {
 		// Tick pile-up is prevented visibly by the scheduler's previousRunID
 		// guard, and ConcurrencyKey keeps a second run queued, not concurrent.
 		Timeout: 24 * time.Hour,
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead,
-			sdk.CapLibraryWrite,
-			sdk.CapFilesRead,
-			sdk.CapFilesExecute,
-			sdk.CapSubprocessSpawn,
-		},
-		Run: p.runBackfill,
+		Run:     p.runBackfill,
 	}
 }
 
-func (p *headPlugin) runBackfill(ctx context.Context, params json.RawMessage, reporter sdk.Reporter) error {
+func (p *headPlugin) runBackfill(ctx context.Context, params json.RawMessage, reporter taskkit.Reporter) error {
 	_, err := backfillCore(ctx, params, p.headBackfillEnv(reporter))
 	return err
 }
@@ -109,7 +90,7 @@ func (p *headPlugin) runBackfill(ctx context.Context, params json.RawMessage, re
 // own worker knob and fpcalc probe. A plugin with no store hands the core a nil
 // Store, which it refuses with HEAD's message (after the engine and fpcalc
 // gates, as HEAD ordered them).
-func (p *headPlugin) headBackfillEnv(reporter sdk.Reporter) backfillEnv {
+func (p *headPlugin) headBackfillEnv(reporter taskkit.Reporter) backfillEnv {
 	env := backfillEnv{kindEnv: headEnv(reporter, true), Workers: backfillWorkers, HasEngine: p.engine != nil, Host: headHostHooks()}
 	if p.store != nil {
 		env.Store = p.store
@@ -118,8 +99,8 @@ func (p *headPlugin) headBackfillEnv(reporter sdk.Reporter) backfillEnv {
 	return env
 }
 
-func (p *headPlugin) durationBackfillDef() sdk.OperationDef {
-	return sdk.OperationDef{
+func (p *headPlugin) durationBackfillDef() headops.OperationDef {
+	return headops.OperationDef{
 		// Renamed from "acoustid.duration-backfill" on 2026-09-21. That name sat
 		// next to maintenance.duration-backfill and read as its twin, when the
 		// two share nothing: this one re-runs fpcalc (a full audio DECODE) to
@@ -127,30 +108,16 @@ func (p *headPlugin) durationBackfillDef() sdk.OperationDef {
 		// maintenance op fills in book durations from values already stored.
 		// They are sequential stages — this one produces the field the
 		// maintenance op prefers as its first source of truth — not duplicates.
-		ID:              "acoustid.fingerprint-duration-repair",
-		Preview:         sdk.PreviewSpec{Params: DurationBackfillParams{}},
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "acoustid",
-		DisplayName:     "Repair fingerprint duration (re-runs fpcalc)",
-		Description:     durationRepairHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "acoustid.fingerprint",
-		Timeout:         6 * time.Hour,
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead,
-			sdk.CapLibraryWrite,
-			sdk.CapFilesRead,
-			sdk.CapFilesExecute,
-			sdk.CapSubprocessSpawn,
-		},
-		Run: p.runDurationBackfill,
+		ID:      "acoustid.fingerprint-duration-repair",
+		Preview: previewtest.PreviewSpec{Params: DurationBackfillParams{}},
+		Timeout: 6 * time.Hour,
+		Run:     p.runDurationBackfill,
 	}
 }
 
 // runDurationBackfill is the v2 shell: HEAD's lenient params decode (a bad
 // body is logged and means a dry run) over durationRepairCore.
-func (p *headPlugin) runDurationBackfill(ctx context.Context, params json.RawMessage, reporter sdk.Reporter) error {
+func (p *headPlugin) runDurationBackfill(ctx context.Context, params json.RawMessage, reporter taskkit.Reporter) error {
 	env := p.headDurationRepairEnv(reporter)
 	if env.Store != nil {
 		var req DurationBackfillParams
@@ -172,7 +139,7 @@ func (p *headPlugin) runDurationBackfill(ctx context.Context, params json.RawMes
 // headDurationRepairEnv is HEAD's env before the params are read: the plugin's
 // store for reads (a plugin with no store hands the core a nil Store, which it
 // refuses with HEAD's message), a dry run, and no writer.
-func (p *headPlugin) headDurationRepairEnv(reporter sdk.Reporter) durationRepairEnv {
+func (p *headPlugin) headDurationRepairEnv(reporter taskkit.Reporter) durationRepairEnv {
 	env := durationRepairEnv{kindEnv: headEnv(reporter, false), Host: headHostHooks()}
 	if p.store != nil {
 		env.Store = p.store
@@ -180,29 +147,15 @@ func (p *headPlugin) headDurationRepairEnv(reporter sdk.Reporter) durationRepair
 	return env
 }
 
-func (p *headPlugin) fingerprintRescanDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "acoustid.fingerprint-rescan",
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "acoustid",
-		DisplayName:     "Fingerprint rescan",
-		Description:     fingerprintRescanHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "acoustid.fingerprint",
-		Timeout:         12 * time.Hour,
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead,
-			sdk.CapLibraryWrite,
-			sdk.CapFilesRead,
-			sdk.CapFilesExecute,
-			sdk.CapSubprocessSpawn,
-		},
-		Run: p.runFingerprintRescan,
+func (p *headPlugin) fingerprintRescanDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "acoustid.fingerprint-rescan",
+		Timeout: 12 * time.Hour,
+		Run:     p.runFingerprintRescan,
 	}
 }
 
-func (p *headPlugin) runFingerprintRescan(ctx context.Context, params json.RawMessage, reporter sdk.Reporter) error {
+func (p *headPlugin) runFingerprintRescan(ctx context.Context, params json.RawMessage, reporter taskkit.Reporter) error {
 	_, err := fingerprintRescanCore(ctx, params, p.headFingerprintRescanEnv(reporter))
 	return err
 }
@@ -211,7 +164,7 @@ func (p *headPlugin) runFingerprintRescan(ctx context.Context, params json.RawMe
 // writes and HEAD's own process hooks and hand-rolled pool. A plugin with no
 // store hands the core a nil Store, which it refuses with HEAD's message (after
 // the server-decode refusal, as HEAD ordered them).
-func (p *headPlugin) headFingerprintRescanEnv(reporter sdk.Reporter) fingerprintRescanEnv {
+func (p *headPlugin) headFingerprintRescanEnv(reporter taskkit.Reporter) fingerprintRescanEnv {
 	env := fingerprintRescanEnv{kindEnv: headEnv(reporter, true), Host: headHostHooks()}
 	if p.store != nil {
 		env.Store = p.store
@@ -220,27 +173,15 @@ func (p *headPlugin) headFingerprintRescanEnv(reporter sdk.Reporter) fingerprint
 	return env
 }
 
-func (p *headPlugin) onlineLookupDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "acoustid.lookup-online",
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "acoustid",
-		DisplayName:     "Look up fingerprints on AcoustID.org",
-		Description:     onlineLookupHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "acoustid.online",
-		Cancellable:     true,
-		Timeout:         24 * time.Hour,
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead,
-			sdk.CapLibraryWrite,
-		},
-		Run: p.runOnlineLookup,
+func (p *headPlugin) onlineLookupDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "acoustid.lookup-online",
+		Timeout: 24 * time.Hour,
+		Run:     p.runOnlineLookup,
 	}
 }
 
-func (p *headPlugin) runOnlineLookup(ctx context.Context, params json.RawMessage, reporter sdk.Reporter) error {
+func (p *headPlugin) runOnlineLookup(ctx context.Context, params json.RawMessage, reporter taskkit.Reporter) error {
 	_, err := onlineLookupCore(ctx, params, p.headOnlineLookupEnv(reporter))
 	return err
 }
@@ -248,7 +189,7 @@ func (p *headPlugin) runOnlineLookup(ctx context.Context, params json.RawMessage
 // headOnlineLookupEnv is HEAD's env: the plugin's store for reads and the write,
 // and HEAD's own config and client. A plugin with no store hands the core a nil
 // Store, which it refuses with HEAD's message.
-func (p *headPlugin) headOnlineLookupEnv(reporter sdk.Reporter) onlineLookupEnv {
+func (p *headPlugin) headOnlineLookupEnv(reporter taskkit.Reporter) onlineLookupEnv {
 	env := onlineLookupEnv{kindEnv: headEnv(reporter, true), Lookup: LookupDeps{}.hooks()}
 	if p.store != nil {
 		env.Store = p.store
@@ -285,27 +226,15 @@ func (p *headPlugin) headOnlineLookupEnv(reporter sdk.Reporter) onlineLookupEnv 
 //
 // Use after deploying the LSH index code to populate the existing ~308K
 // fingerprinted rows without re-running fpcalc.
-func (p *headPlugin) lshBackfillDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "acoustid.lsh-backfill",
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "acoustid",
-		DisplayName:     "Backfill LSH fingerprint index",
-		Description:     lshBackfillHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "acoustid.fingerprint",
-		Cancellable:     true,
-		Timeout:         2 * time.Hour,
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead,
-			sdk.CapLibraryWrite,
-		},
-		Run: p.runLSHBackfill,
+func (p *headPlugin) lshBackfillDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "acoustid.lsh-backfill",
+		Timeout: 2 * time.Hour,
+		Run:     p.runLSHBackfill,
 	}
 }
 
-func (p *headPlugin) runLSHBackfill(ctx context.Context, _ json.RawMessage, reporter sdk.Reporter) error {
+func (p *headPlugin) runLSHBackfill(ctx context.Context, _ json.RawMessage, reporter taskkit.Reporter) error {
 	_, err := lshBackfillCore(ctx, p.headLSHBackfillEnv(reporter))
 	return err
 }
@@ -313,7 +242,7 @@ func (p *headPlugin) runLSHBackfill(ctx context.Context, _ json.RawMessage, repo
 // headLSHBackfillEnv is HEAD's env: the plugin's store for reads and for the
 // write. A plugin with no store hands the core a nil Store, which it refuses
 // with HEAD's message.
-func (p *headPlugin) headLSHBackfillEnv(reporter sdk.Reporter) lshBackfillEnv {
+func (p *headPlugin) headLSHBackfillEnv(reporter taskkit.Reporter) lshBackfillEnv {
 	env := lshBackfillEnv{kindEnv: headEnv(reporter, true)}
 	if p.store != nil {
 		env.Store = p.store
@@ -333,27 +262,15 @@ func (p *headPlugin) headLSHBackfillEnv(reporter sdk.Reporter) lshBackfillEnv {
 //  2. Deletes all pending dedup candidates on the "acoustid" layer.
 //  3. Enqueues a forced acoustid.fingerprint-rescan so the library
 //     recomputes from scratch with the new write-time guards in place.
-func (p *headPlugin) resetAllDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "acoustid.reset-all",
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "acoustid",
-		DisplayName:     "Reset all AcoustID fingerprints",
-		Description:     resetAllHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityHigh,
-		ConcurrencyKey:  "acoustid.fingerprint",
-		Cancellable:     true,
-		Timeout:         2 * time.Hour,
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead,
-			sdk.CapLibraryWrite,
-		},
-		Run: p.runResetAll,
+func (p *headPlugin) resetAllDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "acoustid.reset-all",
+		Timeout: 2 * time.Hour,
+		Run:     p.runResetAll,
 	}
 }
 
-func (p *headPlugin) runResetAll(ctx context.Context, _ json.RawMessage, reporter sdk.Reporter) error {
+func (p *headPlugin) runResetAll(ctx context.Context, _ json.RawMessage, reporter taskkit.Reporter) error {
 	_, err := resetAllCore(ctx, p.headResetAllEnv(reporter))
 	return err
 }
@@ -362,7 +279,7 @@ func (p *headPlugin) runResetAll(ctx context.Context, _ json.RawMessage, reporte
 // the same store whose candidate deletes go to the reset candidate store (or,
 // failing that, the embedding store), as HEAD chose. A plugin with no store
 // hands the core a nil Store, which it refuses with HEAD's message.
-func (p *headPlugin) headResetAllEnv(reporter sdk.Reporter) resetAllEnv {
+func (p *headPlugin) headResetAllEnv(reporter taskkit.Reporter) resetAllEnv {
 	env := resetAllEnv{kindEnv: headEnv(reporter, true)}
 	if p.store == nil {
 		return env
@@ -382,28 +299,15 @@ func (p *headPlugin) headResetAllEnv(reporter sdk.Reporter) resetAllEnv {
 	return env
 }
 
-func (p *headPlugin) scanDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "acoustid.scan",
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "acoustid",
-		DisplayName:     "AcoustID fingerprint scan",
-		Description:     scanHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "acoustid.fingerprint",
-		Timeout:         6 * time.Hour,
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead,
-			sdk.CapFilesRead,
-			sdk.CapFilesExecute,
-			sdk.CapSubprocessSpawn,
-		},
-		Run: p.runAcoustIDScan,
+func (p *headPlugin) scanDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "acoustid.scan",
+		Timeout: 6 * time.Hour,
+		Run:     p.runAcoustIDScan,
 	}
 }
 
-func (p *headPlugin) runAcoustIDScan(ctx context.Context, _ json.RawMessage, reporter sdk.Reporter) error {
+func (p *headPlugin) runAcoustIDScan(ctx context.Context, _ json.RawMessage, reporter taskkit.Reporter) error {
 	_, err := scanCore(ctx, p.headScanEnv(reporter))
 	return err
 }
@@ -411,7 +315,7 @@ func (p *headPlugin) runAcoustIDScan(ctx context.Context, _ json.RawMessage, rep
 // headScanEnv is HEAD's env for the scan. A plugin with no engine or no
 // embedding store hands the core a nil interface (not a typed-nil pointer in
 // one), which the core refuses (engine) or skips (candidates) as HEAD did.
-func (p *headPlugin) headScanEnv(reporter sdk.Reporter) scanEnv {
+func (p *headPlugin) headScanEnv(reporter taskkit.Reporter) scanEnv {
 	env := scanEnv{kindEnv: headEnv(reporter, true)}
 	if p.engine != nil {
 		env.Engine = p.engine
@@ -422,42 +326,19 @@ func (p *headPlugin) headScanEnv(reporter sdk.Reporter) scanEnv {
 	return env
 }
 
-func (p *headPlugin) windowBackfillDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:          windowBackfillDefID,
-		Preview:     sdk.PreviewSpec{Params: WindowBackfillParams{}},
-		Liveness:    sdk.LivenessRunItems,
-		Plugin:      "acoustid",
-		DisplayName: "AcoustID window backfill",
-		Description: windowBackfillHelp,
-		// ResumeRestart re-dispatches with the last checkpoint, which is the
-		// caller's params plus the cursor. The plan is rebuilt on resume and
-		// already skips every file whose windows are current, so the cursor
-		// only narrows the tier being worked; nothing is redone.
-		ResumePolicy:    sdk.ResumeRestart,
-		DefaultPriority: sdk.PriorityLow,
-		// Shared with acoustid.backfill, rescan, scan, reset-all, lsh- and
-		// duration-backfill (design (e)): never runs beside another
-		// fingerprint writer, and so never competes with the head backfill for
-		// the same disks. It is NOT library.scan's key and takes no stand-down:
-		// it writes no book or book_file row.
-		ConcurrencyKey: "acoustid.fingerprint",
+func (p *headPlugin) windowBackfillDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      windowBackfillDefID,
+		Preview: previewtest.PreviewSpec{Params: WindowBackfillParams{}},
 		// No Writes declaration: the fpwin: sidecar is not a Book/BookFile
 		// resource, and declaring ResBookFiles would serialize this multi-hour
 		// read-mostly op against every book_file writer for nothing.
 		Timeout: 72 * time.Hour,
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead,
-			sdk.CapLibraryWrite,
-			sdk.CapFilesRead,
-			sdk.CapFilesExecute,
-			sdk.CapSubprocessSpawn,
-		},
-		Run: p.runWindowBackfill,
+		Run:     p.runWindowBackfill,
 	}
 }
 
-func (p *headPlugin) runWindowBackfill(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
+func (p *headPlugin) runWindowBackfill(ctx context.Context, raw json.RawMessage, reporter taskkit.Reporter) error {
 	if p.store == nil {
 		return errors.New("database store not available")
 	}
@@ -481,12 +362,12 @@ func (p *headPlugin) runWindowBackfill(ctx context.Context, raw json.RawMessage,
 
 // windowBackfill runs the op body. Split from runWindowBackfill so tests get
 // the counts back.
-func (p *headPlugin) windowBackfill(ctx context.Context, reporter sdk.Reporter, params WindowBackfillParams) (*windowRunResult, error) {
+func (p *headPlugin) windowBackfill(ctx context.Context, reporter taskkit.Reporter, params WindowBackfillParams) (*windowRunResult, error) {
 	return windowBackfillCore(ctx, params, p.headWindowEnv(reporter, params.Live))
 }
 
 // headWindowEnv fills the env from HEAD's plugin and reporter.
-func (p *headPlugin) headWindowEnv(rep sdk.Reporter, live bool) windowEnv {
+func (p *headPlugin) headWindowEnv(rep taskkit.Reporter, live bool) windowEnv {
 	e := windowEnv{kindEnv: headEnv(rep, live), Host: p.windowHooks(WindowKindDeps{})}
 	if p.store != nil {
 		e.Store = p.store
@@ -498,12 +379,12 @@ func (p *headPlugin) headWindowEnv(rep sdk.Reporter, live bool) windowEnv {
 // registryItemsOptions is the one place a kindItemsOptions becomes HEAD's
 // RunItemsOptions, so a test of a core's options (backfillRunOptions,
 // windowRunOptions) runs the very conversion HEAD's pool does.
-func registryItemsOptions(par tasks.Parallelism, o kindItemsOptions) opsregistry.RunItemsOptions {
+func registryItemsOptions(par tasks.Parallelism, o kindItemsOptions) taskkit.ItemsOptions {
 	lbl := o.Label
 	if lbl == nil {
 		lbl = o.PureLabel
 	}
-	return opsregistry.RunItemsOptions{
+	return taskkit.ItemsOptions{
 		Concurrency:       par.Workers(),
 		ProgressOffset:    o.ProgressBase,
 		ProgressTotal:     o.ProgressTotal,
@@ -516,7 +397,7 @@ func registryItemsOptions(par tasks.Parallelism, o kindItemsOptions) opsregistry
 // headItems is HEAD's pool: taskkit.RunItems over the indexes with the worker
 // count the parallelism names (RunItems clamps below 1 up to 1, so a Sequential
 // parallelism is the plain loop it was).
-func headItems(rep sdk.Reporter) kindItemsFunc {
+func headItems(rep taskkit.Reporter) kindItemsFunc {
 	return func(ctx context.Context, par tasks.Parallelism, n int, o kindItemsOptions, fn func(ctx context.Context, i int) error) error {
 		idx := make([]int, n)
 		for i := range idx {
@@ -561,7 +442,7 @@ func headPool() kindItemsFunc {
 // A nil reporter gives an env with no hooks set: a HEAD run that refuses before
 // it reports anything (the server-decode guard is tested with a nil reporter)
 // never reaches one.
-func headEnv(rep opsregistry.Reporter, live bool) kindEnv {
+func headEnv(rep taskkit.Reporter, live bool) kindEnv {
 	if rep == nil {
 		return kindEnv{Live: live}
 	}

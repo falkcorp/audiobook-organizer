@@ -245,8 +245,7 @@ func attrGoValue(v slog.Value) any {
 	return v.String()
 }
 
-// registerTaskFlip is Register's part of the tasks flip, run only with
-// tasksFlipOn. It declares what does not need the server: the readiness
+// registerTaskFlip declares what does not need the server: the readiness
 // component the memdb kinds wait on and the journal's other-user rule. The
 // kinds themselves, the change sink and the lanes are separate, below.
 //
@@ -257,8 +256,8 @@ func attrGoValue(v slog.Value) any {
 // No ChangeSink is registered here, and that is a decision, not an omission: a
 // module that has one is asked Stands instead of the run's marks for every
 // repair row on a resume, and the books evidence rule it must answer with is the
-// opswriter's (RowApplied), which the contracts move (flip commit 1) has not
-// yet brought under internal/books/writer.
+// repair rows' own, which
+// internal/books/writer does not carry.
 func registerTaskFlip(r *module.Registrar, m *booksModule) {
 	probe := memdbProbe(m.memdbSource, time.Now)
 	r.Health(memdbCheck(probe))
@@ -298,10 +297,7 @@ func registerTaskLists(r *module.Registrar, srv *server.Server, extra ...tasks.D
 }
 
 // taskLedgerForManifest is Manifest.TaskLedger: every kind the task lists
-// carry, with the predicate on, and none otherwise.
+// carry.
 func taskLedgerForManifest() []tasks.Kind {
-	if !tasksFlipOn() {
-		return nil
-	}
 	return append([]tasks.Kind(nil), taskLedger()...)
 }

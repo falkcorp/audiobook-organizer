@@ -99,6 +99,14 @@ type resultRunClient struct {
 	rec resultRecorder
 }
 
+// Get answers ErrRunNotFound on a client with no runs of its own.
+func (c resultRunClient) Get(ctx context.Context, id tasks.RunID) (tasks.RunView, error) {
+	if c.Client == nil {
+		return tasks.RunView{}, tasks.ErrRunNotFound
+	}
+	return c.Client.Get(ctx, id)
+}
+
 func (c resultRunClient) Rows(_ context.Context, id tasks.RunID) iter.Seq2[tasks.Row, error] {
 	return func(yield func(tasks.Row, error) bool) {
 		results, err := c.rec.GetOperationResults(string(id))

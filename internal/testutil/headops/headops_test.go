@@ -4,22 +4,21 @@
 package headops
 
 import (
-	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"testing"
 
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 )
 
 // A reporter that cannot persist results must not silently drop them: the
 // result is the operation's entire output.
 func TestReporterSetResult_UnsupportedReporterErrors(t *testing.T) {
-	if err := ReporterSetResult(struct{ registry.Reporter }{}, map[string]int{"x": 1}); err == nil {
+	if err := ReporterSetResult(struct{ taskkit.Reporter }{}, map[string]int{"x": 1}); err == nil {
 		t.Fatal("a reporter without SetResult reported success")
 	}
 }
 
 type touchReporter struct {
-	registry.Reporter
+	taskkit.Reporter
 	touches int
 }
 

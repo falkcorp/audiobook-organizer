@@ -7,34 +7,25 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"runtime"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
-func (p *Plugin) bookFileAcoustIDIndexRepairDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              bookFileAcoustIDIndexRepairID,
-		Preview:         sdk.PreviewSpec{Params: opmode.DryRunParams{}},
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "maintenance",
-		DisplayName:     t6g2BookFileAcoustIDIndexRepairTitle,
-		Description:     t6g2BookFileAcoustIDIndexRepairHelp,
-		ResumePolicy:    sdk.ResumeRestart,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  bookFileAcoustIDIndexRepairID,
-		Writes:          []sdk.Resource{sdk.ResBookFiles},
-		Reads:           []sdk.Resource{sdk.ResBookFiles},
-		Cancellable:     true,
-		Timeout:         60 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runBookFileAcoustIDIndexRepair,
+func (p *Plugin) bookFileAcoustIDIndexRepairDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      bookFileAcoustIDIndexRepairID,
+		Preview: previewtest.PreviewSpec{Params: opmode.DryRunParams{}},
+		Timeout: 60 * time.Minute,
+		Run:     p.runBookFileAcoustIDIndexRepair,
 	}
 }
 
-func (p *Plugin) runBookFileAcoustIDIndexRepair(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runBookFileAcoustIDIndexRepair(ctx context.Context, raw json.RawMessage, reporter taskkit.Reporter) error {
 	var params acoustIDRepairParams
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &params); err != nil {

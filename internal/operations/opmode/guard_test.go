@@ -43,7 +43,7 @@ func TestGuard_NoPlainBoolDryRunParams(t *testing.T) {
 	root := repoRoot(t)
 	var violations []string
 	seen := map[string]bool{}
-	for _, dir := range []string{"internal", "pkg"} {
+	for _, dir := range []string{"internal"} {
 		base := filepath.Join(root, dir)
 		err := filepath.WalkDir(base, func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
@@ -142,7 +142,7 @@ func TestGuard_DryRunParamsAcceptBothSpellings(t *testing.T) {
 	root := repoRoot(t)
 	var violations []string
 	seen := map[string]bool{}
-	for _, dir := range []string{"internal", "pkg"} {
+	for _, dir := range []string{"internal"} {
 		base := filepath.Join(root, dir)
 		err := filepath.WalkDir(base, func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
@@ -424,7 +424,7 @@ func TestGuard_NoLiveDefaultPrefill(t *testing.T) {
 	root := repoRoot(t)
 	var violations []string
 	seen := map[string]bool{}
-	for _, dir := range []string{"internal", "pkg"} {
+	for _, dir := range []string{"internal"} {
 		base := filepath.Join(root, dir)
 		err := filepath.WalkDir(base, func(path string, d fs.DirEntry, err error) error {
 			if err != nil {

@@ -57,7 +57,7 @@ func (m *mockProgressReporter) IsCanceled() bool {
 
 // TestTranscodeIntegration_M4BConversion tests the Transcode function directly
 // using real ffmpeg and generated tone MP3s. The registered library.transcode op
-// is covered in internal/server (TestLibraryTranscodeOp_RegisteredOpCreatesVersion).
+// is covered in internal/server (TestLibraryTranscode_CreatesVersion).
 func TestTranscodeIntegration_M4BConversion(t *testing.T) {
 	// Skip if ffmpeg is not available
 	tooltest.Require(t, "ffmpeg")

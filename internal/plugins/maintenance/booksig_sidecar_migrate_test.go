@@ -217,9 +217,6 @@ func TestBookSigSidecarMigrateDef_Shape(t *testing.T) {
 	if def.ID != "maintenance.booksig-sidecar-migrate" {
 		t.Fatalf("op ID = %q", def.ID)
 	}
-	if !def.Cancellable {
-		t.Fatal("a whole-library write op must be cancellable")
-	}
 	if def.Run == nil {
 		t.Fatal("op has no Run function — it would register and then do nothing")
 	}

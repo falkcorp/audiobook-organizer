@@ -287,15 +287,6 @@ func New(
 
 // --- Operation status / cancel ---
 
-// operationV2ToLegacy WAS HERE AND HAS BEEN DELETED (2026-08-19).
-//
-// It converted a v2 registry row into the legacy Operation shape at READ time.
-// Nothing called it, and nothing should: internal/operations/registry/
-// legacy_op_status.go keeps the legacy row in step by WRITING it as the v2 run
-// progresses, so the legacy shape is materialised, not derived. A read-time
-// converter alongside a write-time bridge is two sources of truth for the same
-// row -- worth saying out loud while the kill-v1 migration is still in flight.
-
 // ClearStaleOperations repairs operation rows that are stuck reading as
 // in-flight. Implements POST /operations/clear-stale.
 //

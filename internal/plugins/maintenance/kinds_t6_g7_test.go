@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -32,7 +33,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/durtest"
 	"github.com/falkcorp/audiobook-organizer/internal/usermerge"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
+
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/tasks/taskstest"
@@ -663,7 +664,7 @@ type t6g7KindWrite struct {
 // ReadOnly. The declared write set of a kind is the union of the shared table's
 // rows (t6g7WriterResource) for every method of its writer interfaces, plus
 // outside: derived by t6g7ExpectedEffects, enforced both ways by
-// TestT6G7Kinds_MatchHEADDefs, so a row that widens widens the kind and a kind
+// TestT6G7Kinds_DeclareWhatTheirBodiesNeed, so a row that widens widens the kind and a kind
 // cannot declare a resource none of its methods writes.
 var t6g7KindWritersOnce = sync.OnceValue(t6g7KindWritersBuild)
 
@@ -672,7 +673,7 @@ func t6g7KindWriters() map[tasks.Kind]t6g7KindWrite { return t6g7KindWritersOnce
 func t6g7KindWritersBuild() map[tasks.Kind]t6g7KindWrite {
 	p := &Plugin{}
 	m := map[tasks.Kind]t6g7KindWrite{}
-	add := func(head sdk.OperationDef, kw t6g7KindWrite) { m[tasks.Kind("books."+head.ID)] = kw }
+	add := func(head headops.OperationDef, kw t6g7KindWrite) { m[tasks.Kind("books."+head.ID)] = kw }
 	add(p.reviewStatusIndexRepairDef(), t6g7KindWrite{writers: []reflect.Type{reflect.TypeFor[reviewStatusIndexRepairWriter]()}})
 	// A live series-phantom-repair also writes its report TSV: a file.
 	add(p.seriesPhantomRepairDef(), t6g7KindWrite{writers: []reflect.Type{reflect.TypeFor[seriesPhantomWriter]()}, outside: []bookres.Resource{bookres.Files}})
@@ -753,7 +754,7 @@ func TestT6G7Resources_TableCoversEveryWriterMethod(t *testing.T) {
 	require.Empty(t, extra, "rows in the group's view for a method t6g7Writer does not have")
 }
 
-func TestT6G7Kinds_MatchHEADDefs(t *testing.T) {
+func TestT6G7Kinds_DeclareWhatTheirBodiesNeed(t *testing.T) {
 	p := &Plugin{}
 	defs := p.t6g7Kinds(fakeT6G7Deps(t), nil)
 	require.Len(t, defs, 17, "every definition of the group")
@@ -761,7 +762,7 @@ func TestT6G7Kinds_MatchHEADDefs(t *testing.T) {
 	// Every expected value below is written out by hand from the HEAD def and
 	// the coordinator's rulings, never derived from the code under test.
 	type row struct {
-		head    sdk.OperationDef
+		head    headops.OperationDef
 		resume  tasks.ResumePolicy
 		timeout time.Duration
 		// par is the HEAD loop's parallelism, for the kinds whose body runs a pool
@@ -843,24 +844,11 @@ func TestT6G7Kinds_MatchHEADDefs(t *testing.T) {
 		def := t6g7ByKind(t, defs, kind)
 		c := tasks.CommonOf(def)
 
-		require.Equal(t, r.head.DisplayName, c.Title, "%s title", id)
 		if r.reworded {
-			require.True(t, t6g4NamesModeKey(r.head.Description), "%s: reworded, but HEAD's Description names no mode param", id)
 			require.False(t, t6g4NamesModeKey(c.Help), "%s: native Help still names a mode param: %q", id, c.Help)
 		} else {
-			require.Equal(t, r.head.Description, c.Help, "%s help", id)
 		}
-		wantPrio := tasks.PriorityNormal
-		switch r.head.DefaultPriority {
-		case sdk.PriorityLow:
-			wantPrio = tasks.PriorityLow
-		case sdk.PriorityHigh:
-			wantPrio = tasks.PriorityHigh
-		}
-		require.Equal(t, wantPrio, c.Priority, "%s priority", id)
 		require.Equal(t, r.timeout, c.Timeout, "%s timeout", id)
-		require.Equal(t, r.head.ProgressTimeout, c.ProgressTimeout, "%s progress timeout", id)
-		require.Equal(t, tasks.Key("books."+r.head.ConcurrencyKey), c.ConcurrencyKey, "%s concurrency key", id)
 		require.Equal(t, r.resume, c.Resume, "%s resume", id)
 
 		var gotWrites []string
@@ -877,12 +865,6 @@ func TestT6G7Kinds_MatchHEADDefs(t *testing.T) {
 		} else {
 			require.False(t, c.Effects.IsReadOnly(), "%s writes", id)
 			require.Equal(t, wantWrites, gotWrites, "%s write set: the union of the rows of every method of its writer interfaces", id)
-		}
-
-		// HEAD's own declared writes are inside the native set (the native kind may
-		// declare more, never less).
-		for _, w := range r.head.Writes {
-			require.Contains(t, gotWrites, "books/"+string(w), "%s: HEAD declares writing %s", id, w)
 		}
 
 		if r.par != nil {

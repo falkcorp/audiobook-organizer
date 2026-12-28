@@ -7,10 +7,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"time"
-
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // RegisterBatchApplyFromCacheOp registers the "metadata.batch-apply-cached" op.
@@ -28,7 +27,7 @@ import (
 // As an op it gets the three things the inline version could not have: a real
 // ctx that cancels, a progress stream the UI can poll, and the registry
 // watchdog. The handler now returns an op id in milliseconds.
-func (s *Server) RegisterBatchApplyFromCacheOp(reg *opsregistry.Registry) error {
+func (s *Server) RegisterBatchApplyFromCacheOp(reg *headops.Registry) error {
 	return reg.RegisterOp(s.batchApplyDef())
 }
 
@@ -52,43 +51,12 @@ func summarizeBatchApplyQueued(params json.RawMessage) (int, int, string) {
 	return formatQueuedBookSummary(p.completed(), len(p.BookIDs), "apply")
 }
 
-// batchApplyMinCheckpointInterval arms the registry watchdog's uncheckpointed
-// strike path, which is gated on ResumePolicy == ResumeRestart AND a nonzero
-// MinCheckpointInterval (registry/watchdog.go). Leaving it zero would mean a
-// hung run is never struck — the silent half of declaring a resume policy.
-//
-// Sized from the WORST case, not the average: PerItemTimeout is 3 minutes and
-// WriteBackWorkers can be configured down to 1, so batchApplyCheckpointEvery
-// books can legitimately take 30 minutes with no checkpoint in between. A
-// tighter value would strike healthy long-running batches, which is how the
-// strike path came to fire spuriously for every ResumeRestart job before it was
-// sharpened.
-const batchApplyMinCheckpointInterval = 45 * time.Minute
-
 // batchApplyDef is HEAD's definition; its rationale is on batchApplyNative.
-func (s *Server) batchApplyDef() opsregistry.OperationDef {
-	return opsregistry.OperationDef{
-		ID:              batchApplyCachedOpID,
-		Liveness:        opsregistry.LivenessRunItems,
-		Plugin:          "metadata",
-		DisplayName:     "Apply Metadata",
-		Description:     "Apply the highest-scored cached metadata candidate to each of a set of books, optionally writing tags back into the audio files.",
-		DefaultPriority: opsregistry.PriorityNormal,
-		Cancellable:     true,
-		Timeout:         4 * time.Hour,
-		ResumePolicy:    opsregistry.ResumeRestart,
-		// Non-zero is REQUIRED alongside ResumeRestart, not optional decoration
-		// — see the constant.
-		MinCheckpointInterval: batchApplyMinCheckpointInterval,
-		ConcurrencyKey:        batchApplyCachedOpID,
-		MergeQueuedParams:     mergeBatchApplyQueuedParams,
-		// A merged run applies every request under the first one's actor:
-		// another user's pins (row pins lift gates) must never ride on it.
-		DedupeSameActorOnly: true,
-		SummarizeQueued:     summarizeBatchApplyQueued,
-		Permissions:         []auth.Permission{auth.PermLibraryEditMetadata},
-		Capabilities:        []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite, opsregistry.CapFilesWrite},
-		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
+func (s *Server) batchApplyDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      batchApplyCachedOpID,
+		Timeout: 4 * time.Hour,
+		Run: func(ctx context.Context, rawParams json.RawMessage, reporter taskkit.Reporter) error {
 			var p batchApplyOpParams
 			if len(rawParams) > 0 {
 				if err := json.Unmarshal(rawParams, &p); err != nil {

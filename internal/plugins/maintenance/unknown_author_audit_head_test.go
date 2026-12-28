@@ -7,30 +7,20 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"time"
-
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
-func (p *Plugin) unknownAuthorAuditDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "maintenance.unknown-author-audit",
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "maintenance",
-		DisplayName:     "Unknown Author path census",
-		Description:     unknownAuthorAuditHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.unknown-author-audit",
-		Cancellable:     true,
-		Timeout:         30 * time.Minute,
-		// 🔴 READ ONLY. No CapLibraryWrite is ever requested.
-		Capabilities: []sdk.Capability{sdk.CapLibraryRead},
-		Run:          p.runUnknownAuthorAudit,
+func (p *Plugin) unknownAuthorAuditDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "maintenance.unknown-author-audit",
+		Timeout: 30 * time.Minute,
+		Run:     p.runUnknownAuthorAudit,
 	}
 }
 
-func (p *Plugin) runUnknownAuthorAudit(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runUnknownAuthorAudit(ctx context.Context, rawParams json.RawMessage, reporter taskkit.Reporter) error {
 	store := p.deps.OpsStore()
 	if store == nil {
 		return fmt.Errorf("database not initialized")

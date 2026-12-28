@@ -7,14 +7,13 @@ import (
 	"context"
 	"log/slog"
 	"path/filepath"
-	"strings"
 
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	diagflight "github.com/falkcorp/mediacore/health"
 )
 
-// traceSnapshotter is the one thing the two watchdogs need from the runtime
+// traceSnapshotter is the one thing the watchdog needs from the runtime
 // flight recorder: ask for a snapshot and return at once. *diagflight.Recorder
 // satisfies it; tests substitute a recorder of the requests.
 type traceSnapshotter interface {
@@ -57,17 +56,10 @@ func (s *Server) startFlightRecorder() {
 	}
 }
 
-// requestTrace asks the flight recorder for a snapshot tagged reason. Never
-// blocks; nil-safe.
-func (s *Server) requestTrace(reason string) {
+// TraceWatchdogStop asks the flight recorder for a snapshot: core's watchdog
+// stopped a run that had gone silent. Never blocks; nil-safe.
+func (s *Server) TraceWatchdogStop() {
 	if s.traceSnap != nil {
-		s.traceSnap.Snapshot(reason)
+		s.traceSnap.Snapshot("watchdog-stuck")
 	}
-}
-
-// requestWatchdogTrace is the ops registry's watchdog strike hook. kind is
-// "stuck" or "never_reported"; reasons use '-' only, so the file is named
-// ...-watchdog-stuck.trace or ...-watchdog-never-reported.trace.
-func (s *Server) requestWatchdogTrace(kind string) {
-	s.requestTrace("watchdog-" + strings.ReplaceAll(kind, "_", "-"))
 }

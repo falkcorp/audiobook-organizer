@@ -7,34 +7,24 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
-func (p *Plugin) repairTranscribeStatusDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "maintenance.repair-transcribe-status",
-		Preview:         sdk.PreviewSpec{Params: repairStatusParams{}},
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "maintenance",
-		DisplayName:     "Repair transcribe status after a transport outage",
-		Description:     repairTranscribeStatusHelp,
-		ResumePolicy:    sdk.ResumeRestart,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.repair-transcribe-status",
-		// GetBookByID→mutate→UpdateBook whole-row write-back on Book rows.
-		Writes:          []sdk.Resource{sdk.ResBooks},
-		Cancellable:     true,
-		Timeout:         2 * time.Hour,
-		ProgressTimeout: 5 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runRepairTranscribeStatus,
+func (p *Plugin) repairTranscribeStatusDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "maintenance.repair-transcribe-status",
+		Preview: previewtest.PreviewSpec{Params: repairStatusParams{}},
+		Timeout: 2 * time.Hour,
+		Run:     p.runRepairTranscribeStatus,
 	}
 }
 
-func (p *Plugin) runRepairTranscribeStatus(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runRepairTranscribeStatus(ctx context.Context, rawParams json.RawMessage, reporter taskkit.Reporter) error {
 	store := p.deps.OpsStore()
 	if store == nil {
 		return fmt.Errorf("database not initialized")

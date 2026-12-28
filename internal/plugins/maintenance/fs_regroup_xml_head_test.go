@@ -40,50 +40,25 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
-func (p *Plugin) fsRegroupXMLDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:          "maintenance.fs-regroup-xml",
-		Preview:     sdk.PreviewSpec{Params: fsRegroupParams{}},
-		Liveness:    sdk.LivenessManual,
-		Plugin:      "maintenance",
-		DisplayName: "Repair chapter-per-folder books (fragments, duplicates, layout)",
-		Description: "Finds books laid out one chapter per folder (<Book>/<Book> - N/<file>) and sorts them into " +
-			"fragments (one book row per chapter: merged onto one survivor, shells soft-deleted), duplicates " +
-			"(rows whose files another book already owns: shells soft-deleted, owner untouched) and " +
-			"chapter_folder_layout (one book whose files sit in per-chapter folders: reported only). Never " +
-			"deletes a book_file row, skips the iTunes tree and protected paths, journals every change. " +
-			"Default dry-run reports the per-group plan; set dryRun=false to apply.",
-		// ResumeRestart with a checkpoint (run_cap.go). The writes are journaled
-		// and re-checked under the merge lock, so a replan of a half-applied
-		// group finishes it or reports it mixed; but limit is the canary
-		// ("limit=1 for the first canary apply") and applied groups leave the
-		// plan, so a plain re-run applied limit NEW groups, for up to twice the
-		// approved count. A resume takes what limit has left.
-		ResumePolicy:    sdk.ResumeRestart,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.fs-regroup-xml",
-		// Declared write-set (dispatcher Gate 3b): this op never runs beside another
-		// op that declares books or book_files -- missing-file-repoint,
-		// recover-missing-files, merge-same-path-dupes and dedupe-book-file-rows
-		// among them -- so no repoint can land between this op's path lookup and
-		// its row create, and no other declared writer interleaves a whole-row
-		// book write with its UpdateBook calls.
-		Writes:       []sdk.Resource{sdk.ResBooks, sdk.ResBookFiles},
-		Cancellable:  true,
-		Timeout:      120 * time.Minute,
-		Capabilities: []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:          p.runFSRegroupXML,
+func (p *Plugin) fsRegroupXMLDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "maintenance.fs-regroup-xml",
+		Preview: previewtest.PreviewSpec{Params: fsRegroupParams{}},
+		Timeout: 120 * time.Minute,
+		Run:     p.runFSRegroupXML,
 	}
 }
 
 // runFSRegroupXML is the v2 shell around runFSRegroupXMLCore (rule R2 item 2).
-func (p *Plugin) runFSRegroupXML(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runFSRegroupXML(ctx context.Context, raw json.RawMessage, reporter taskkit.Reporter) error {
 	resume, raw, err := headRunCap(raw, reporter)
 	if err != nil {
 		return err
@@ -112,7 +87,7 @@ func (p *Plugin) runFSRegroupXML(ctx context.Context, raw json.RawMessage, repor
 	}
 	_, err = p.runFSRegroupXMLCore(ctx, params, fsRegroupEnv{
 		t6g4Base: t6g4HeadBase(reporter, !dryRun, headT6G4Store{OpsStore: opsStore, deps: p.deps}, headT6G4Writer{store: opsStore}),
-		Scan:     p.deps,
+		Scan:     p.scans(),
 	})
 	return err
 }

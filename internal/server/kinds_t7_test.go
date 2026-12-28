@@ -9,15 +9,13 @@ import (
 	"log/slog"
 	"testing"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
-
 	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/tasks/taskstest"
 
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/entities"
@@ -181,69 +179,6 @@ func t7ByKind(t *testing.T, defs []tasks.Definition, kind tasks.Kind) tasks.Defi
 
 func TestT7ServerKinds_Conformance(t *testing.T) {
 	taskstest.Conformance(t, t7ServerDefs(t, t7TestDeps(t))...)
-}
-
-func TestT7ServerKinds_MatchHEADDefs(t *testing.T) {
-	srv, _, _ := bootRegisteredOpIDs(t)
-	defs := t7ServerDefs(t, t7TestDeps(t))
-
-	wantKinds := map[tasks.Kind]bool{}
-	for _, r := range t7ServerRows {
-		wantKinds[tasks.Kind("books."+r.id)] = true
-	}
-	for _, d := range defs {
-		k := d.Kind()
-		if k == t7ScanFullKind || k == operationRevertKind || k == staleRefetchKind || k == scanProcessKind || k == dedupMergeJobKind || k == narratorMergeKind || k == publisherMergeKind {
-			continue // core-only kinds with no HEAD def (scan-full: TestT7ServerKinds_ScanFullBesideScan; revert: operation_revert_on_core_test.go; candidate-merge: dedup_merge_job_on_core_test.go; narrator-merge: narrator_dupes_test.go; publisher-merge: publisher_dupes_test.go)
-		}
-		require.True(t, wantKinds[k], "native kind %s has no row in t7ServerRows", k)
-	}
-
-	for _, r := range t7ServerRows {
-		head, ok := srv.opRegistry.Def(r.id)
-		require.True(t, ok, "HEAD has no definition %s", r.id)
-		c := tasks.CommonOf(t7ByKind(t, defs, tasks.Kind("books."+r.id)))
-
-		require.Equal(t, head.DisplayName, c.Title, "%s title", r.id)
-		require.Equal(t, head.Description, c.Help, "%s help", r.id)
-		require.Equal(t, min(head.Timeout, tasks.MaxTimeout), c.Timeout, "%s timeout", r.id)
-		require.Equal(t, head.ProgressTimeout, c.ProgressTimeout, "%s progress timeout", r.id)
-		require.Equal(t, taskmanage.Requirement(), c.Perms.Manage, "%s Manage is the books task-manage requirement", r.id)
-		wantKey := tasks.Key("")
-		if head.ConcurrencyKey != "" {
-			wantKey = tasks.Key("books." + head.ConcurrencyKey)
-		}
-		require.Equal(t, wantKey, c.ConcurrencyKey, "%s concurrency key", r.id)
-
-		wantPrio := tasks.PriorityNormal
-		switch head.DefaultPriority {
-		case opsregistry.PriorityLow:
-			wantPrio = tasks.PriorityLow
-		case opsregistry.PriorityHigh:
-			wantPrio = tasks.PriorityHigh
-		}
-		require.Equal(t, wantPrio, c.Priority, "%s priority", r.id)
-
-		var wantNotWhile []tasks.Kind
-		for _, dep := range head.DependsOn {
-			wantNotWhile = append(wantNotWhile, tasks.Kind("books."+dep))
-		}
-		require.Equal(t, wantNotWhile, c.NotWhile, "%s NotWhile", r.id)
-
-		// A write set exactly when the body writes (R7).
-		require.Equal(t, r.readOnly, c.Effects.IsReadOnly(), "%s read-only", r.id)
-		if !r.readOnly {
-			require.NotEmpty(t, c.Effects.WriteSet(), "%s declares no write", r.id)
-		}
-		// HEAD with an explicit Writes list is never declared ReadOnly.
-		if len(head.Writes) > 0 {
-			require.False(t, c.Effects.IsReadOnly(), "%s: HEAD declares Writes", r.id)
-		}
-
-		if !head.NoWarmupWait {
-			require.Contains(t, c.Ready, t7SignalMemDB, "%s readiness", r.id)
-		}
-	}
 }
 
 func TestT7ServerKinds_WritesThroughShell(t *testing.T) {

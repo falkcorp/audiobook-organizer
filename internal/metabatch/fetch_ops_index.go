@@ -5,20 +5,15 @@ package metabatch
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
 	"iter"
 	"math"
 	"sort"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	"github.com/falkcorp/mediacore/tasks"
 )
-
-var activeFetchLog = logger.New("metabatch.active-fetch")
 
 // CandidateFetchDefID is the v2 OperationDef id for metadata candidate fetches.
 const CandidateFetchDefID = "metadata.candidate-fetch"
@@ -244,67 +239,4 @@ func RemainingBooksToFetch(existing []database.OperationResult, want []string) [
 		remaining = append(remaining, id)
 	}
 	return remaining
-}
-
-// ActiveCandidateFetchLister is the store slice ActiveCandidateFetchBookIDs
-// reads: the registry's own index of queued and running operations.
-type ActiveCandidateFetchLister interface {
-	ListActiveOperationsV2() ([]database.OperationV2Row, error)
-}
-
-// ActiveCandidateFetchBookIDs returns every book id owned by a live
-// metadata.candidate-fetch: queued, or running with a live worker handle
-// (isRunning; nil means "cannot tell" and trusts the row). Read off the
-// active-operations index.
-//
-// The batch-fetch handler used CandidateFetchOps for this, which reads the
-// whole operation HISTORY capped at a row count and filters by def id AFTER
-// the cap: once enough other operations started after a long fetch, the
-// running fetch fell out of the window and a second "fetch all unmatched"
-// click re-queued every one of its books. The active index holds only live
-// work, so there is no cap for it to fall out of.
-//
-// A "running" row with no handle is a crash leftover: guarding its books
-// would block every fetch of them until the resume sweep ran. A row whose
-// params will not decode is skipped and logged, not fatal: one bad row must
-// not block every fetch. A failed LISTING is an error, never an empty set --
-// the caller must not read "could not look" as "nothing is running".
-func ActiveCandidateFetchBookIDs(store ActiveCandidateFetchLister, isRunning func(opID string) bool) (map[string]bool, error) {
-	rows, err := store.ListActiveOperationsV2()
-	if err != nil {
-		return nil, fmt.Errorf("list active operations: %w", err)
-	}
-	out := make(map[string]bool)
-	for _, row := range rows {
-		if row.DefID != CandidateFetchDefID || !IsActiveFetchStatus(row.Status) || row.Params == "" {
-			continue
-		}
-		if row.Status == "running" && isRunning != nil && !isRunning(row.ID) {
-			continue
-		}
-		var p FetchOpParams
-		if err := json.Unmarshal([]byte(row.Params), &p); err != nil {
-			activeFetchLog.Warn("candidate-fetch in-flight guard: skipping op %s, params do not decode: %v", row.ID, err)
-			continue
-		}
-		for _, id := range p.BookIDs {
-			out[id] = true
-		}
-	}
-	return out, nil
-}
-
-// IsActiveFetchStatus reports whether a CandidateFetchOp status means the run is
-// still going to produce results.
-//
-// It spans both vocabularies deliberately: v1 queues at "pending", v2 at
-// "queued", and the dedup guard has to treat either as work already claimed. A
-// guard that knew only one spelling would let a second fetch re-request every
-// book the first had queued but not yet fetched.
-func IsActiveFetchStatus(status string) bool {
-	switch status {
-	case "pending", "queued", "running":
-		return true
-	}
-	return false
 }

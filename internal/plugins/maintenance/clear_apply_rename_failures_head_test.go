@@ -7,10 +7,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
-	"time"
-
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
@@ -26,29 +24,9 @@ type clearApplyRenameFailuresParams struct {
 	BookIDs []string `json:"book_ids,omitempty"`
 }
 
-func (p *Plugin) clearApplyRenameFailuresDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "maintenance.clear-apply-rename-failures",
-		Preview:         sdk.PreviewSpec{Params: clearApplyRenameFailuresParams{}},
-		Liveness:        sdk.LivenessNone,
-		ProgressTimeout: 10 * time.Minute,
-		Plugin:          "maintenance",
-		DisplayName:     "Clear apply rename-failure records",
-		Description:     "Clears the durable rename-failure records the metadata apply pipeline writes for books whose rename was blocked by an unresolvable path collision. Those records make the apply skip a known-broken book instead of re-attempting it on every run, and they clear themselves when the blocking file changes or goes away — so run this only to undo a misclassification. Dry-run by default; apply=true blanks the records. Optional book_ids scopes it. Touches no files and no book_file rows.",
-		// ResumeRequeue: it blanks records and skips ones already blank, so a re-run is idempotent.
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.clear-apply-rename-failures",
-		Cancellable:     true,
-		Timeout:         10 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runClearApplyRenameFailures,
-	}
-}
-
 // runClearApplyRenameFailures is the v2 shell of
 // maintenance.clear-apply-rename-failures.
-func (p *Plugin) runClearApplyRenameFailures(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runClearApplyRenameFailures(ctx context.Context, rawParams json.RawMessage, reporter taskkit.Reporter) error {
 	var params clearApplyRenameFailuresParams
 	if len(rawParams) > 0 {
 		if err := json.Unmarshal(rawParams, &params); err != nil {

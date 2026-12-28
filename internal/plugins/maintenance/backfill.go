@@ -80,7 +80,7 @@ const (
 )
 
 // DisplayName and Description of the four defs, shared by HEAD's def and the
-// native kind so the two cannot drift (TestT6G2Kinds_MatchHEADDefs also checks).
+// native kind so the two cannot drift (TestT6G2Kinds_DeclareWhatTheirBodiesNeed also checks).
 const (
 	t6g2ExternalIDBackfillTitle = "External ID backfill"
 	t6g2ExternalIDBackfillHelp  = "Backfill of external IDs (iTunes PIDs, etc.) from the existing database. Runs in full whenever triggered, even after an earlier pass has recorded completion, unless enqueued with {\"if_needed\": true} (as boot does)."

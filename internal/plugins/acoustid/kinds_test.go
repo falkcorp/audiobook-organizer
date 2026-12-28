@@ -21,7 +21,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/mediacore/entity"
-	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/tasks/taskstest"
 
@@ -29,8 +28,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/fingerprint"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // F5-05's shared test kit for the acoustid kinds. Three top-level
@@ -251,86 +248,6 @@ func audioFile(t *testing.T, name string) string {
 
 // ---- the literal rows (rule R8) ----
 
-// kindRow is one definition's expected shape, spelled out literally: the native
-// kind is compared with it and HEAD's definition with the same row, so a drift of
-// either fails.
-type kindRow struct {
-	HeadID string
-	Title  string
-	// HeadResume is HEAD's ResumePolicy, Resume the native one (standing ruling:
-	// Restart is Continue only if HEAD reads its checkpoint on restart, else
-	// FromZero; Requeue FromZero; Drop Drop; Ask Ask).
-	HeadResume sdk.ResumePolicy
-	Resume     tasks.ResumePolicy
-	Priority   tasks.Priority
-	Timeout    time.Duration
-	// HeadTimeout differs from Timeout only for the 72h window op (the kernel caps
-	// a kind at tasks.MaxTimeout).
-	HeadTimeout time.Duration
-	// HeadWrites is what HEAD declares (only acoustid.backfill declares any).
-	HeadWrites []sdk.Resource
-	// Writes is the native write set, sorted.
-	Writes []bookres.Resource
-	// Par is the prefix of String() of each pool the body runs, in body order;
-	// ParGot is the same list from the code's own parallelism functions.
-	Par     []string
-	ParGot  []tasks.Parallelism
-	HeadKey string
-}
-
-// settingsManageLiteral is HEAD's settings.manage atom (internal/books/atoms.go),
-// spelled out here so a drift of the copy in kinds.go fails.
-var settingsManageLiteral = []rbac.Permission{
-	"core:settings.manage", "books:settings.manage", "core:tasks.manage", "core:system.view",
-	"core:system.manage", "core:library.manage", "core:library.browse", "core:integrations.manage",
-}
-
-func kindRows() []kindRow {
-	fp := []bookres.Resource{bookres.Authors, bookres.BookFiles, bookres.Books, bookres.FingerprintIndex, bookres.Indexes, bookres.MetadataCache}
-	return []kindRow{
-		{HeadID: "acoustid.scan", Title: "AcoustID fingerprint scan", HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
-			Priority: tasks.PriorityLow, Timeout: 6 * time.Hour, HeadTimeout: 6 * time.Hour,
-			Writes: []bookres.Resource{bookres.Embeddings}, HeadKey: "acoustid.fingerprint"},
-		{HeadID: "acoustid.backfill", Title: "AcoustID backfill", HeadResume: sdk.ResumeRestart, Resume: tasks.ResumeContinue,
-			Priority: tasks.PriorityLow, Timeout: 24 * time.Hour, HeadTimeout: 24 * time.Hour,
-			HeadWrites: []sdk.Resource{sdk.ResBooks, sdk.ResBookFiles},
-			Writes:     []bookres.Resource{bookres.BookFiles, bookres.Books, bookres.Indexes, bookres.MetadataCache},
-			Par:        []string{"fixed(4): "}, ParGot: []tasks.Parallelism{backfillParallelism(4)}, HeadKey: "acoustid.fingerprint"},
-		{HeadID: "acoustid.fingerprint-rescan", Title: "Fingerprint rescan", HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
-			Priority: tasks.PriorityLow, Timeout: 12 * time.Hour, HeadTimeout: 12 * time.Hour,
-			Writes: []bookres.Resource{bookres.Authors, bookres.BookFiles, bookres.Books, bookres.Files, bookres.FingerprintIndex, bookres.Indexes, bookres.MetadataCache},
-			Par:    []string{"fixed(4): "}, ParGot: []tasks.Parallelism{fingerprintRescanParallelism(4)}, HeadKey: "acoustid.fingerprint"},
-		{HeadID: "acoustid.reset-all", Title: "Reset all AcoustID fingerprints", HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
-			Priority: tasks.PriorityHigh, Timeout: 2 * time.Hour, HeadTimeout: 2 * time.Hour,
-			Writes: []bookres.Resource{bookres.Authors, bookres.BookFiles, bookres.Books, bookres.Embeddings, bookres.FingerprintIndex, bookres.Indexes, bookres.MetadataCache},
-			Par:    []string{"cpu", "sequential: "}, ParGot: []tasks.Parallelism{resetAllSlowParallelism(), resetAllChunkParallelism()}, HeadKey: "acoustid.fingerprint"},
-		{HeadID: "acoustid.lsh-backfill", Title: "Backfill LSH fingerprint index", HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
-			Priority: tasks.PriorityLow, Timeout: 2 * time.Hour, HeadTimeout: 2 * time.Hour,
-			Writes: fp, Par: []string{"cpu"}, ParGot: []tasks.Parallelism{lshBackfillParallelism()}, HeadKey: "acoustid.fingerprint"},
-		{HeadID: "acoustid.lookup-online", Title: "Look up fingerprints on AcoustID.org", HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
-			Priority: tasks.PriorityLow, Timeout: 24 * time.Hour, HeadTimeout: 24 * time.Hour,
-			Writes: fp, HeadKey: "acoustid.online"},
-		{HeadID: "acoustid.fingerprint-duration-repair", Title: "Repair fingerprint duration (re-runs fpcalc)", HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
-			Priority: tasks.PriorityLow, Timeout: 6 * time.Hour, HeadTimeout: 6 * time.Hour,
-			Writes: fp, Par: []string{"fixed(4): "}, ParGot: []tasks.Parallelism{durationRepairParallelism(4)}, HeadKey: "acoustid.fingerprint"},
-		{HeadID: "acoustid.window-backfill", Title: "AcoustID window backfill", HeadResume: sdk.ResumeRestart, Resume: tasks.ResumeContinue,
-			Priority: tasks.PriorityLow, Timeout: tasks.MaxTimeout, HeadTimeout: 72 * time.Hour,
-			Writes: []bookres.Resource{bookres.FingerprintIndex},
-			Par:    []string{"fixed(4): ", "fixed(32): "}, ParGot: []tasks.Parallelism{windowParallelism(4), windowPlanParallelism()}, HeadKey: "acoustid.fingerprint"},
-	}
-}
-
-func kindHeadPriority(p registry.Priority) tasks.Priority {
-	switch p {
-	case registry.PriorityHigh:
-		return tasks.PriorityHigh
-	case registry.PriorityNormal:
-		return tasks.PriorityNormal
-	default: // registry.PriorityLow is the zero value
-		return tasks.PriorityLow
-	}
-}
-
 func byKind(t *testing.T, defs []tasks.Definition, kind tasks.Kind) tasks.Definition {
 	t.Helper()
 	for _, d := range defs {
@@ -364,80 +281,6 @@ func refStrings2(refs []entity.Ref) []string {
 // (05-tasks 5T.9 last row).
 func TestAcoustidKinds_Conformance(t *testing.T) {
 	taskstest.Conformance(t, (&Plugin{}).Kinds(fakeKindDeps(t), nil)...)
-}
-
-// TestAcoustidKinds_MatchHEADDefs: each row compares one native kind and the HEAD
-// definition it came from with the same literal row; the rows and the list are
-// the same set (rule R8).
-func TestAcoustidKinds_MatchHEADDefs(t *testing.T) {
-	p := &headPlugin{}
-	defs := p.Kinds(fakeKindDeps(t), nil)
-	heads := map[string]sdk.OperationDef{}
-	for _, h := range p.OperationDefs() {
-		heads[h.ID] = h
-	}
-	rows := kindRows()
-
-	seen := map[tasks.Kind]bool{}
-	for _, r := range rows {
-		t.Run(r.HeadID, func(t *testing.T) {
-			kind := tasks.Kind("books." + r.HeadID)
-			require.False(t, seen[kind], "two rows for %s", kind)
-			seen[kind] = true
-			head, ok := heads[r.HeadID]
-			require.True(t, ok, "HEAD has no definition %s", r.HeadID)
-			c := tasks.CommonOf(byKind(t, defs, kind))
-			_, err := tasks.ParseKind(string(kind))
-			require.NoError(t, err)
-
-			require.Equal(t, head.DisplayName, r.Title, "row title is HEAD's DisplayName")
-			require.Equal(t, head.Description, c.Help, "Help is HEAD's Description verbatim")
-			require.Equal(t, r.Title, c.Title)
-			require.Equal(t, r.HeadResume, head.ResumePolicy, "row's HEAD resume is HEAD's")
-			require.Equal(t, r.Resume, c.Resume)
-			require.Equal(t, r.Priority, c.Priority)
-			require.Equal(t, kindHeadPriority(head.DefaultPriority), c.Priority, "HEAD's priority maps to the native one")
-			require.Equal(t, r.HeadTimeout, head.Timeout)
-			require.Equal(t, r.Timeout, c.Timeout)
-			require.False(t, head.NoWarmupWait)
-			require.Equal(t, []tasks.ReadySignal{"books.memdb"}, c.Ready)
-			require.Equal(t, r.HeadKey, head.ConcurrencyKey)
-			require.Equal(t, tasks.Key("books."+r.HeadKey), c.ConcurrencyKey)
-			require.Empty(t, c.NotWhile)
-			require.Equal(t, rbac.KindAllOf, c.Perms.Start.Kind())
-			if scanButtonDefs[r.HeadID] {
-				require.Equal(t, rbac.AllOf("books:scan"), c.Perms.Start, "a scan.trigger button's kind keeps the button's access")
-			} else {
-				require.Equal(t, rbac.Requirement(kindStartRequirement()), c.Perms.Start)
-				require.Equal(t, rbac.AllOf(settingsManageLiteral...), c.Perms.Start, "the requirement is the literal settings.manage scope list")
-			}
-			require.Empty(t, c.Perms.StartableByViewers)
-			require.Nil(t, c.Schedule, "sched is nil in the test; no conversion declares a schedule itself")
-			require.Empty(t, head.DependsOn)
-
-			require.Equal(t, r.HeadWrites, head.Writes, "the row's HEAD writes are HEAD's")
-			require.False(t, c.Effects.IsReadOnly())
-			require.Equal(t, refStrings(r.Writes), refStrings2(c.Effects.WriteSet()), "write set")
-			require.Empty(t, c.Effects.DeleteSet(), "no AlsoDeletes: tasklint wants an owner review for each")
-
-			require.Len(t, r.ParGot, len(r.Par))
-			for i, par := range r.ParGot {
-				require.True(t, strings.HasPrefix(par.String(), r.Par[i]), "pool %d is %q, want prefix %q", i, par.String(), r.Par[i])
-			}
-		})
-	}
-	var got, want []string
-	for _, d := range defs {
-		got = append(got, string(d.Kind()))
-	}
-	for k := range seen {
-		want = append(want, string(k))
-	}
-	sort.Strings(got)
-	sort.Strings(want)
-	require.Equal(t, want, got, "every native kind has a row and every row a kind")
-	require.Len(t, defs, 8)
-	require.Len(t, p.OperationDefs(), 8, "HEAD still has all eight definitions")
 }
 
 // ---- a host with the mode and writer a test chooses ----
@@ -701,8 +544,24 @@ func (h *kindHost) ReportUpdate(done int64, total tasks.Total, msg string) {
 	}
 }
 
-// scanButtonDefs are the definitions HEAD's scan.trigger routes enqueue
-// (/dedup/scan-acoustid, /reset-acoustid, /fingerprint-rescan).
-var scanButtonDefs = map[string]bool{
-	"acoustid.scan": true, "acoustid.reset-all": true, "acoustid.fingerprint-rescan": true,
+// TestAcoustidPools: the size of each worker pool a job's body runs, in body
+// order, read from the code's own parallelism functions.
+func TestAcoustidPools(t *testing.T) {
+	for _, tc := range []struct {
+		kind string
+		want []string
+		got  []tasks.Parallelism
+	}{
+		{"acoustid.backfill", []string{"fixed(4): "}, []tasks.Parallelism{backfillParallelism(4)}},
+		{"acoustid.fingerprint-rescan", []string{"fixed(4): "}, []tasks.Parallelism{fingerprintRescanParallelism(4)}},
+		{"acoustid.reset-all", []string{"cpu", "sequential: "}, []tasks.Parallelism{resetAllSlowParallelism(), resetAllChunkParallelism()}},
+		{"acoustid.lsh-backfill", []string{"cpu"}, []tasks.Parallelism{lshBackfillParallelism()}},
+		{"acoustid.fingerprint-duration-repair", []string{"fixed(4): "}, []tasks.Parallelism{durationRepairParallelism(4)}},
+		{"acoustid.window-backfill", []string{"fixed(4): ", "fixed(32): "}, []tasks.Parallelism{windowParallelism(4), windowPlanParallelism()}},
+	} {
+		require.Len(t, tc.got, len(tc.want), tc.kind)
+		for i, p := range tc.got {
+			require.True(t, strings.HasPrefix(p.String(), tc.want[i]), "%s pool %d is %q, want prefix %q", tc.kind, i, p.String(), tc.want[i])
+		}
+	}
 }

@@ -11,19 +11,16 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/mediacore/tasks"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/runcap"
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/headparams"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // scoringSpy is the engine, store and writer a test hands the scoring kinds. It
@@ -386,83 +383,6 @@ func scoringFakeDeps(t *testing.T) ScoringKindDeps {
 	t.Helper()
 	_, d := newScoringSpy()
 	return d
-}
-
-func scoringRows() []kindRow {
-	merge := []bookres.Resource{
-		bookres.Books, bookres.Embeddings, bookres.ExternalIDs, bookres.Indexes,
-		bookres.MetadataCache, bookres.Operations, bookres.SyncIdentity, bookres.UserState,
-	}
-	return []kindRow{
-		{
-			HeadID: "dedup.purge-stale", Title: "Cleanup stale dedup candidates",
-			HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
-			Priority: tasks.PriorityHigh, Timeout: 10 * time.Minute, NoWarmup: true,
-			Writes: []bookres.Resource{bookres.Embeddings}, HeadKey: "dedup.purge-stale",
-		},
-		{
-			HeadID: "dedup.auto-resolve", Title: "Auto-resolve CERTAIN dedup candidates (Tier 1)",
-			HeadResume: sdk.ResumeRestart, Resume: tasks.ResumeContinue, HeadReadsCheckpoint: true,
-			Priority: tasks.PriorityHigh, Timeout: 30 * time.Minute,
-			Writes: merge, Reads: []bookres.Resource{bookres.BookFiles}, HeadKey: "dedup.auto-resolve",
-		},
-		{
-			HeadID: "dedup.full-scan", Title: "Full dedup scan",
-			HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
-			Priority: tasks.PriorityLow, Timeout: 120 * time.Minute,
-			Writes: merge, Reads: []bookres.Resource{bookres.BookFiles}, HeadKey: "dedup.full-scan",
-		},
-		{
-			HeadID: "dedup.check-book", Title: "Dedup check (per-book)",
-			HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
-			Priority: tasks.PriorityLow, Timeout: 120 * time.Minute,
-			Writes: merge, Reads: []bookres.Resource{bookres.BookFiles}, HeadKey: "dedup.check-book",
-		},
-		{
-			HeadID: "dedup.rescore", Title: "Re-band dedup candidates",
-			HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
-			Priority: tasks.PriorityHigh, Timeout: 60 * time.Minute,
-			Writes: []bookres.Resource{bookres.Embeddings}, HeadKey: "dedup.full-scan",
-		},
-		{
-			HeadID: "dedup.book-signature-scan", Title: "Book signature scan",
-			HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
-			Priority: tasks.PriorityLow, Timeout: 120 * time.Minute,
-			Writes: []bookres.Resource{bookres.Embeddings}, Reads: []bookres.Resource{bookres.Books},
-		},
-		{
-			HeadID: "dedup.drain-stale", Title: "Drain stale exact candidates",
-			HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
-			Priority: tasks.PriorityNormal, Timeout: 60 * time.Minute,
-			Writes: []bookres.Resource{bookres.Embeddings, bookres.Operations, bookres.Settings},
-			Reads:  []bookres.Resource{bookres.Authors, bookres.BookFiles, bookres.Books}, HeadKey: "dedup.drain-stale",
-		},
-		{
-			HeadID: "dedup.quarantine-chapter-artifacts", Title: "Quarantine chapter-file artifacts",
-			HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
-			Priority: tasks.PriorityNormal, Timeout: 60 * time.Minute,
-			Writes: []bookres.Resource{bookres.Books, bookres.Indexes, bookres.MetadataCache},
-			Reads:  []bookres.Resource{bookres.BookFiles}, HeadKey: "dedup.quarantine-chapter-artifacts",
-			Par: []string{"cpu", "cpu"}, ParGot: []tasks.Parallelism{quarantineScanPar(), quarantineApplyPar()},
-		},
-		{
-			HeadID: "dedup.split-book-scan", Title: "Split-book backfill scan",
-			HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
-			Priority: tasks.PriorityLow, Timeout: 60 * time.Minute,
-			Writes: []bookres.Resource{bookres.SplitBookCandidates},
-			Reads:  []bookres.Resource{bookres.Authors, bookres.Books}, HeadKey: "dedup.split-book-scan",
-		},
-		{
-			HeadID: "dedup.split-book-bulk-merge", Title: "Merge reviewed split-book candidates",
-			HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
-			Priority: tasks.PriorityLow, Timeout: 60 * time.Minute,
-			Writes: []bookres.Resource{
-				bookres.BookFiles, bookres.Books, bookres.ExternalIDs, bookres.Indexes,
-				bookres.MetadataCache, bookres.Operations, bookres.SplitBookCandidates, bookres.SyncIdentity, bookres.UserState,
-			},
-			HeadKey: "dedup.split-book-merge",
-		},
-	}
 }
 
 // scoringProbe is one kind's Live write probe over a fresh spy.

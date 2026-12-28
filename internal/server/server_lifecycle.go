@@ -44,29 +44,7 @@ import (
 	"github.com/quic-go/quic-go/http3"
 )
 
-// opRegistrationGate reports whether the operations registry came up whole.
-//
-// An op that fails to register does not degrade -- it ceases to exist,
-// silently, while every other subsystem reports healthy. Whatever enqueues it
-// later gets "unknown op" from a server that looks fine, which is a far worse
-// thing to diagnose than a refusal to start. Until 2026-08-16 these failures
-// were logged at WARN in NewServer's registrar loop and dropped, because
-// NewServer has no error return; they are collected on the Server now and
-// enforced here, on the one path where a real deployment happens.
-//
-// Split out of Start so the condition can be tested without booting a server:
-// Start's later stages spawn background goroutines that require a fully wired
-// Server, so a "no errors" control exercised through Start panics rather than
-// demonstrating anything.
 var lifecycleLog = logger.New("server")
-
-func (s *Server) opRegistrationGate() error {
-	if len(s.opRegistrationErrs) == 0 {
-		return nil
-	}
-	return fmt.Errorf("operation registration failed for %d op(s), refusing to start: %w",
-		len(s.opRegistrationErrs), errors.Join(s.opRegistrationErrs...))
-}
 
 // startSearchIndexing installs the server's store as the global store, starts
 // the merge user-state repair, and routes the /audiobooks?search= path through
@@ -604,15 +582,7 @@ func (s *Server) StartHook(ctx context.Context, cfg ServerConfig) (err error) {
 	s.life.startConfig = captureStartConfig()
 	logBasicGateAtStartup()
 
-	// Refuse to serve with a hole in the operations registry, before touching
-	// anything else -- nothing below this line should run on a server that is
-	// about to be rejected.
-	if err := steps.Run(ctx, "opRegistrationGate", func(context.Context) error { return s.opRegistrationGate() }); err != nil {
-		return err
-	}
-
-	// Start the runtime flight recorder before the services start the ops
-	// registry's watchdog, so its first strike already has a trace to save.
+	// Start the runtime flight recorder before the services start.
 	s.startFlightRecorder()
 	// A failed start must not leave the runtime recorder tracing in the
 	// process. Stop is idempotent; StopHook stops it on the normal path.
@@ -1031,17 +1001,6 @@ func (s *Server) stopSteps(ctx context.Context) (abandoned []string) {
 	// away. Pending ids are dropped; their no-match markers were cleared on
 	// Add, so the next scheduled walk reaches them.
 	s.stopASINBackfillQueue()
-
-	// Drain the UOS-02 operations registry before canceling bgCtx so that
-	// in-flight ops get a clean shutdown signal via their per-run ctx.
-	if s.opRegistry != nil {
-		regCtx, regCancel := context.WithTimeout(context.WithoutCancel(ctx), budgeted(ctx, 10*time.Second, 8*time.Second))
-		if err := s.opRegistry.Shutdown(regCtx); err != nil {
-			slog.Warn("ops registry shutdown", "err", err)
-			abandoned = append(abandoned, "ops registry ("+err.Error()+")")
-		}
-		regCancel()
-	}
 
 	// Cancel fire-and-forget background work (embedding backfill, async
 	// dedup scans, the HNSW snapshotter) and wait for it to return. This MUST

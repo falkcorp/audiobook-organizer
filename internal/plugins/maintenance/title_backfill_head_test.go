@@ -7,10 +7,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 type titleBackfillParams struct {
@@ -21,26 +23,16 @@ type titleBackfillParams struct {
 	DryRunSnake *bool `json:"dry_run,omitempty"`
 }
 
-func (p *Plugin) titleBackfillDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "maintenance.title-backfill",
-		Preview:         sdk.PreviewSpec{Params: titleBackfillParams{}},
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "maintenance",
-		DisplayName:     "Strip chapter prefixes from book titles",
-		Description:     titleBackfillHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.title-backfill",
-		Cancellable:     true,
-		Timeout:         30 * time.Minute,
-		Schedule:        nil,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runTitleBackfill,
+func (p *Plugin) titleBackfillDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "maintenance.title-backfill",
+		Preview: previewtest.PreviewSpec{Params: titleBackfillParams{}},
+		Timeout: 30 * time.Minute,
+		Run:     p.runTitleBackfill,
 	}
 }
 
-func (p *Plugin) runTitleBackfill(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runTitleBackfill(ctx context.Context, raw json.RawMessage, reporter taskkit.Reporter) error {
 	var params titleBackfillParams
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &params); err != nil {

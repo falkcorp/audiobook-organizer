@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -24,7 +25,6 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // fixtureServer serves the recorded Tchaikovsky listing, sliced by the
@@ -401,7 +401,7 @@ func (r *fakeReporter) Checkpoint(any) error                       { r.mu.Lock()
 func (r *fakeReporter) IsCanceled() bool                           { return false }
 func (r *fakeReporter) Trigger(context.Context, string, any) error { return nil }
 func (r *fakeReporter) SetCurrentItem(string)                      {}
-func (r *fakeReporter) RunPhase(ctx context.Context, _ string, fn func(context.Context, registry.Reporter) error) error {
+func (r *fakeReporter) RunPhase(ctx context.Context, _ string, fn func(context.Context, taskkit.Reporter) error) error {
 	return fn(ctx, r)
 }
 

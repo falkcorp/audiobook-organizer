@@ -6,6 +6,8 @@ package logger
 import (
 	"context"
 	"log/slog"
+
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 // Level represents a log severity level.
@@ -78,21 +80,11 @@ type Logger interface {
 // Compile-time assertion that StandardLogger fully implements Logger.
 var _ Logger = (*StandardLogger)(nil)
 
-// contextKey is a private type used as the key for storing a slog.Logger in a context.
-type contextKey struct{}
-
-// WithOperation returns a context carrying a slog.Logger that has the op_id attribute set.
-// Callers can retrieve the logger with FromContext(ctx) and use it for structured logging
-// so that log lines emitted within an operation are tagged with the operation id.
-func WithOperation(ctx context.Context, opID string) context.Context {
-	l := slog.Default().With("op_id", opID)
-	return context.WithValue(ctx, contextKey{}, l)
-}
-
-// FromContext returns the slog.Logger stored in ctx, or slog.Default() if none.
+// FromContext returns the default slog.Logger, tagged with op_id when ctx
+// descends from a job run (tasks.RunIDFrom), so a line a run emits names it.
 func FromContext(ctx context.Context) *slog.Logger {
-	if l, ok := ctx.Value(contextKey{}).(*slog.Logger); ok && l != nil {
-		return l
+	if id := tasks.RunIDFrom(ctx); id != "" {
+		return slog.Default().With("op_id", string(id))
 	}
 	return slog.Default()
 }

@@ -230,7 +230,7 @@ func (s *Server) mergeNarrators(c *gin.Context) {
 		httputil.RespondWithError(c, http.StatusNotFound, fmt.Sprintf("narrator %d does not exist", p.KeepID), "not_found")
 		return
 	}
-	if s.tasksOnCore == nil || s.taskClient == nil {
+	if s.taskClient == nil {
 		httputil.RespondWithError(c, http.StatusServiceUnavailable, "the task runner is not available", "unavailable")
 		return
 	}

@@ -14,7 +14,6 @@ package server
 
 import (
 	"bytes"
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -74,14 +73,8 @@ func setupUserTagsAuthzTestServer(t *testing.T) (srv *Server, adminToken, viewer
 	require.NoError(t, err)
 
 	server := newTestServer(t, store)
-	if server.opRegistry != nil {
-		server.opRegistry.Start(context.Background())
-	}
 
 	cleanup = func() {
-		if server.opRegistry != nil {
-			_ = server.opRegistry.Shutdown(context.Background())
-		}
 		if server.fileIOPool != nil {
 			server.fileIOPool.Stop()
 		}

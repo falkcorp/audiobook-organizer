@@ -68,9 +68,6 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	// The trash purge's activity row carries every user's progress summary;
 	// only a caller who may manage users reads it.
 	activityOpts := []handlers.ActivityHandlerOption{handlers.WithActivityOthersUserData(s.othersUserDataAccess())}
-	if s.opRegistry != nil {
-		activityOpts = append(activityOpts, handlers.WithActivityOpDefs(s.opRegistry))
-	}
 	// The same Repairs access check the operations routes use (one instance per
 	// server): the activity of a Repairs operation is its fixer's data too.
 	// Both records an operation has (operations_v2 row, v3 run) are read, so a

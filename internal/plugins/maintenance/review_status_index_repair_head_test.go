@@ -7,10 +7,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // reviewStatusIndexRepairParams configures the repair.
@@ -19,31 +21,18 @@ type reviewStatusIndexRepairParams struct {
 	Apply bool `json:"apply"`
 }
 
-func (p *Plugin) reviewStatusIndexRepairDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "maintenance.review-status-index-repair",
-		Preview:         sdk.PreviewSpec{Params: reviewStatusIndexRepairParams{}},
-		DisplayName:     "Repair review-queue status index",
-		Description:     reviewStatusIndexRepairHelp,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.review-status-index-repair",
-		// ResumeRequeue: the whole scan-and-write is one synced batch under the
-		// store's review mutex, so an interrupted run left nothing half-written and
-		// re-running from scratch is the correct resume.
-		ResumePolicy: sdk.ResumeRequeue,
-		Liveness:     sdk.LivenessManual,
-		Cancellable:  true,
-		Timeout:      30 * time.Minute,
-		// CapLibraryWrite: the index is not a library row, but with apply this
-		// writes durable store state and a writing op must not claim read-only.
-		Capabilities: []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run: func(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) reviewStatusIndexRepairDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "maintenance.review-status-index-repair",
+		Preview: previewtest.PreviewSpec{Params: reviewStatusIndexRepairParams{}},
+		Timeout: 30 * time.Minute,
+		Run: func(ctx context.Context, raw json.RawMessage, reporter taskkit.Reporter) error {
 			return p.runReviewStatusIndexRepair(ctx, raw, reporter)
 		},
 	}
 }
 
-func (p *Plugin) runReviewStatusIndexRepair(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runReviewStatusIndexRepair(ctx context.Context, rawParams json.RawMessage, reporter taskkit.Reporter) error {
 	var params reviewStatusIndexRepairParams
 	if len(rawParams) > 0 {
 		if err := json.Unmarshal(rawParams, &params); err != nil {
@@ -69,7 +58,7 @@ func (s reviewStatusIndexHeadStore) ReviewStatusIndexReport() (database.ReviewSt
 
 // reviewStatusIndexRepairHeadEnv is the env of HEAD's shell. A nil reporter (the
 // HEAD tests' direct call) leaves the hooks unset: the core does not use them.
-func (p *Plugin) reviewStatusIndexRepairHeadEnv(reporter sdk.Reporter, live bool) reviewStatusIndexRepairEnv {
+func (p *Plugin) reviewStatusIndexRepairHeadEnv(reporter taskkit.Reporter, live bool) reviewStatusIndexRepairEnv {
 	env := reviewStatusIndexRepairEnv{}
 	if reporter != nil {
 		env.t6g7Env = t6g7HeadEnv(reporter, live)

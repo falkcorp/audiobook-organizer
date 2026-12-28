@@ -7,41 +7,29 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"time"
-
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // RegisterPurgeSoftDeletedOp registers library.purge-soft-deleted.
-func (s *Server) RegisterPurgeSoftDeletedOp(reg *opsregistry.Registry) error {
+func (s *Server) RegisterPurgeSoftDeletedOp(reg *headops.Registry) error {
 	return reg.RegisterOp(s.purgeSoftDeletedDef())
 }
 
 // purgeSoftDeletedDef is HEAD's definition; its rationale is on purgeSoftDeletedNative.
-func (s *Server) purgeSoftDeletedDef() opsregistry.OperationDef {
-	return opsregistry.OperationDef{
-		ID:              purgeSoftDeletedOpID,
-		Preview:         opsregistry.PreviewSpec{Params: PurgeSoftDeletedOpParams{}},
-		Liveness:        opsregistry.LivenessManual,
-		Plugin:          "library",
-		DisplayName:     "Purge soft-deleted books on demand (dry run by default)",
-		Description:     "Permanently removes soft-deleted books from the trash. A book is purged only when it owns no book_file rows, is not the retired shell of a combine that can still be undone, and has no listening state it cannot carry to a live version. Dry run by default: reports how many would be purged and how many are kept, by reason, and changes nothing. A real run must be given the trashed_before the preview returned and takes no book trashed after it. The result breaks the trash down by reason.",
-		DefaultPriority: opsregistry.PriorityNormal,
-		Cancellable:     true,
-		Timeout:         2 * time.Hour,
-		// Nothing to resume from: the next run reclassifies the trash.
-		ResumePolicy:   opsregistry.ResumeRestart,
-		ConcurrencyKey: purgeSoftDeletedOpID,
-		Writes:         []opsregistry.Resource{opsregistry.Resource("books")},
-		Permissions:    []auth.Permission{auth.PermLibraryDelete},
-		Capabilities:   []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite, opsregistry.CapFilesWrite},
-		Run:            s.runPurgeSoftDeletedOp,
+func (s *Server) purgeSoftDeletedDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      purgeSoftDeletedOpID,
+		Preview: previewtest.PreviewSpec{Params: PurgeSoftDeletedOpParams{}},
+		Timeout: 2 * time.Hour,
+		Run:     s.runPurgeSoftDeletedOp,
 	}
 }
 
-func (s *Server) runPurgeSoftDeletedOp(ctx context.Context, raw json.RawMessage, reporter opsregistry.Reporter) error {
+func (s *Server) runPurgeSoftDeletedOp(ctx context.Context, raw json.RawMessage, reporter taskkit.Reporter) error {
 	var p PurgeSoftDeletedOpParams
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &p); err != nil {

@@ -56,8 +56,6 @@
   "internal/operations": 30,
   "internal/testutil/childop": 50,
   "internal/operations/opmode": 50,
-  "internal/operations/opswriter": 80,
-  "internal/operations/registry": 170,
   "internal/organizer": 200,
   "internal/outcomes": 90,
   "internal/pathutil": 60,
@@ -108,6 +106,5 @@
   "internal/versionprimary": 80,
   "internal/versions": 200,
   "internal/work": 60,
-  "tools/cmd/orphan-nonprimary-census": 40,
-  "tools/cmd/sdkguard": 30
+  "tools/cmd/orphan-nonprimary-census": 40
 }

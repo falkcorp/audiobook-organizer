@@ -148,9 +148,9 @@ var layerOf = map[string]int{
 	"internal/telemetry":               0, // computed: imports no module package
 	"internal/telemetrypolicy":         0, // computed: imports no module package (test-only; was internal/telemetry/contract)
 	"internal/testutil/childop":        3, // computed: max of imports=2, floored at 3
-	"internal/testutil/headops":        4, // computed: imports operations/registry; what only the *_head_test.go shells used of it
+	"internal/testutil/headops":        3, // computed: imports testutil/previewtest; the run shells of the *_head_test.go files
 	"internal/testutil/headparams":     3, // computed: floored at 3 (testutil); HEAD params decoding for the *_head_test.go shells
-	"internal/testutil/previewtest":    4,
+	"internal/testutil/previewtest":    0,
 	"internal/testutil/repairrun":      3, // computed: imports repairs; plans and applies a fixer through its task kind
 	"internal/testutil/durtest":        0, // computed: imports no module package
 	"internal/testutil/tooltest":       0, // computed: imports no module package
@@ -236,8 +236,6 @@ var layerOf = map[string]int{
 	"internal/metafetch":                3, // table: domain
 	"internal/metrics/metricstest":      3, // computed: max of imports=0, floored at 3
 	"internal/operations":               3, // computed: max of imports=0, floored at 3
-	"internal/operations/opswriter":     0, // computed: imports no module package
-	"internal/opsmetrics":               3, // computed: max of imports=0, floored at 3
 	"internal/organizer":                3, // table: domain
 	"internal/playlist":                 3, // computed: max of imports=2, floored at 3
 	"internal/quarantine":               3, // computed: max of imports=3, floored at 3
@@ -283,7 +281,6 @@ var layerOf = map[string]int{
 	"internal/books/writer/metafetchgate":      3, // computed: max of imports=3 (internal/metafetch, internal/books/writer, internal/books/store=2), floored at 3
 	"internal/books/writer/writertest":         0, // computed: imports no module package; the Effects-enforcing writer double (F5-18b)
 	"internal/metabatch":                       3, // computed
-	"internal/operations/registry":             4, // table: jobs
 	"internal/plugins":                         4, // family: internal/plugins/* is jobs
 	"internal/plugins/acoustid":                4, // family: internal/plugins/* is jobs
 	"internal/plugins/dedup":                   4, // family: internal/plugins/* is jobs
@@ -291,9 +288,8 @@ var layerOf = map[string]int{
 	"internal/plugins/maintenance":             4, // family: internal/plugins/* is jobs
 	"internal/plugins/metafetch":               4, // family: internal/plugins/* is jobs
 	"internal/books/metaupgrade":               4, // table: jobs (the metadata-upgrade task over internal/metabatch)
-	"internal/testutil":                        4, // computed: max of imports=4, floored at 3
+	"internal/testutil":                        3, // computed: floored at 3 (testutil)
 	"internal/testutil/legacybackup":           3, // computed: max of imports=3 (internal/backup); HEAD's backup writer, test fixture code since the F8 backup flip
-	"pkg/plugin/sdk":                           4, // computed: max of imports=4, floored at 3
 
 	// Layer 5: transport
 	"internal/server":                           5, // family: internal/server/** is transport
@@ -340,7 +336,6 @@ var layerOf = map[string]int{
 	"tools/cmd/pebbleapi":                6, // family: entry
 	"tools/cmd/reconcile-book-counts":    6, // family: entry
 	"tools/cmd/reconcile-paths":          6, // family: entry
-	"tools/cmd/sdkguard":                 6, // family: entry
 }
 
 // allowed is the shrink-only list of known wrong-way edges (importer,
@@ -526,7 +521,7 @@ var namedLayer = map[string]int{
 	"internal/scanner": 3, "internal/externalids": 3, "internal/audiobooks": 3, "internal/metafetch": 3,
 	"internal/reconcile": 3, "internal/repairs": 3, "internal/undo": 3, "internal/usermerge": 3,
 	// Layer 4 jobs.
-	"internal/operations/registry": 4, "internal/books/metaupgrade": 4, "internal/maintenance/jobs": 4,
+	"internal/books/metaupgrade": 4, "internal/maintenance/jobs": 4,
 	// Layer 5 transport.
 	"internal/syncapi": 5,
 	// Layer 6 entry: the module-root main package.

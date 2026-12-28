@@ -18,39 +18,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The strike hook maps the registry's kinds onto reason strings that use '-'
-// only (the recorder rejects anything else as "unknown").
-func TestWatchdogStrikeHookReasons(t *testing.T) {
-	snap := newMockTraceSnapshotter(t)
-	snap.EXPECT().Snapshot("watchdog-stuck").Return().Once()
-	snap.EXPECT().Snapshot("watchdog-never-reported").Return().Once()
-	s := &Server{traceSnap: snap}
-
-	s.requestWatchdogTrace("stuck")
-	s.requestWatchdogTrace("never_reported")
-}
-
-// The production strike hook is installed by wireOpRegistry, on the
-// registry NewServer builds, not by anything a test sets up. This builds a
-// server through NewServer (setupTestServer), swaps only the snapshot target
-// for a mock, and fires the registry's strike hook the way its watchdog does:
-// the mock must see the request. Deleting the SetWatchdogStrikeHook call in
-// services.go makes this fail; the registry's own tests cannot see that,
-// because they install their own hook.
-func TestNewServerInstallsWatchdogStrikeHook(t *testing.T) {
-	srv, cleanup := setupTestServer(t)
-	defer cleanup()
-	require.NotNil(t, srv.opRegistry, "NewServer must have built the ops registry")
-
-	snap := newMockTraceSnapshotter(t)
-	snap.EXPECT().Snapshot("watchdog-stuck").Return().Once()
-	snap.EXPECT().Snapshot("watchdog-never-reported").Return().Once()
-	srv.traceSnap = snap
-
-	srv.opRegistry.NotifyWatchdogStrikeForTest("stuck")
-	srv.opRegistry.NotifyWatchdogStrikeForTest("never_reported")
-}
-
 // A Start that fails after the recorder is up must not leave the runtime
 // recorder tracing: only one may be active per process, so a recorder that can
 // start afterwards proves the first one was stopped.
@@ -72,11 +39,19 @@ func TestStartErrorStopsFlightRecorder(t *testing.T) {
 	next.Stop()
 }
 
+// A run core's watchdog stopped asks for a snapshot under the reason the traces
+// list shows.
+func TestTraceWatchdogStop_AsksForASnapshot(t *testing.T) {
+	snap := newMockTraceSnapshotter(t)
+	snap.EXPECT().Snapshot("watchdog-stuck").Return().Once()
+	(&Server{traceSnap: snap}).TraceWatchdogStop()
+}
+
 // A Server with no recorder (built without NewServer) must not panic on
 // the watchdog path or at shutdown.
 func TestFlightRecorderNilSafe(t *testing.T) {
 	s := &Server{}
-	s.requestWatchdogTrace("stuck")
+	s.TraceWatchdogStop()
 	s.flight.Stop()
 }
 
@@ -127,24 +102,4 @@ func TestDiagnosticsTracesRoutes_Permissions(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	require.Equal(t, "go 1.27 trace", w.Body.String())
 	require.Equal(t, "application/octet-stream", w.Header().Get("Content-Type"))
-}
-
-// The production resume guard is installed by wireOpRegistry, on the
-// registry NewServer builds. The registry's own tests install their own
-// guard, so they cannot see it go missing: this builds a server through
-// NewServer (setupTestServer) and asks the registry, as an automatic resume
-// does, about a stored file-moving run holding two keys that differ only in
-// case. Deleting the SetResumeParamsGuard call in services.go fails it.
-func TestNewServerInstallsTheResumeParamsGuard(t *testing.T) {
-	srv, cleanup := setupTestServer(t)
-	defer cleanup()
-	require.NotNil(t, srv.opRegistry)
-
-	for _, id := range []string{"metadata.batch-apply-cached", "metadata.apply-when-scanned", "metadata.batch-save", "library.bulk-write-back"} {
-		err := srv.opRegistry.ResumeRefusalForTest(id, []byte(`{"book_ids":["b1"],"rename":true,"RENAME":false}`))
-		require.Error(t, err, "%s: a stored colliding run must be refused an automatic resume", id)
-		require.Contains(t, err.Error(), "case-variant duplicate keys; restart it")
-		require.NoError(t, srv.opRegistry.ResumeRefusalForTest(id, []byte(`{"book_ids":["b1"],"rename":false}`)))
-	}
-	require.NoError(t, srv.opRegistry.ResumeRefusalForTest("library.scan", []byte(`{"a":1,"A":2}`)))
 }

@@ -6,7 +6,7 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"log/slog"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"strings"
 	"testing"
 
@@ -15,7 +15,6 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // Two server-side callers of the title-only metadata fetch are unattended: the
@@ -91,7 +90,7 @@ func runResolveProductionAuthor(t *testing.T, retire func(*database.Book)) (int6
 	id := retiredFetchBook(t, s, "Batman Year One", retire)
 	require.NoError(t, store.SetBookAuthors(id, []database.BookAuthor{{BookID: id, AuthorID: prod.ID, Role: "author", Position: 0}}))
 
-	reg := opsregistry.New(store, slog.New(slog.DiscardHandler), 1, nil)
+	reg := headops.New()
 	require.NoError(t, s.RegisterResolveProductionAuthorOp(reg))
 	def, ok := reg.Def("entities.resolve-production-author")
 	require.True(t, ok)

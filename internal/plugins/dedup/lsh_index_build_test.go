@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"math/rand"
 	"sync"
@@ -15,7 +16,6 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/fingerprint"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // synthRawLSH generates a synthetic raw chromaprint for testing.
@@ -104,7 +104,7 @@ func (f *fakeReporter) Checkpoint(_ any) error {
 	return nil
 }
 func (f *fakeReporter) IsCanceled() bool { return false }
-func (f *fakeReporter) RunPhase(_ context.Context, _ string, fn func(context.Context, sdk.Reporter) error) error {
+func (f *fakeReporter) RunPhase(_ context.Context, _ string, fn func(context.Context, taskkit.Reporter) error) error {
 	return fn(context.Background(), f)
 }
 func (f *fakeReporter) Trigger(_ context.Context, _ string, _ any) error { return nil }
@@ -183,8 +183,8 @@ func TestLSHIndexBuild_OpIndexesAllWithFingerprints(t *testing.T) {
 
 	// Build a Plugin using the adapter as its store.
 	// engine is nil — runLSHIndexBuild doesn't use it (no engine guard in this op).
-	p := &Plugin{
-		store: &mockLSHStoreAdapter{inner: ms},
+	p := &chainPlugin{
+		Plugin: &Plugin{store: &mockLSHStoreAdapter{inner: ms}},
 	}
 
 	err := p.runLSHIndexBuild(context.Background(), json.RawMessage("{}"), &fakeReporter{})
@@ -222,7 +222,7 @@ func TestLSHIndexBuild_OpEmptyLibrary(t *testing.T) {
 		files:        nil,
 		indexedFiles: map[string]bool{},
 	}
-	p := &Plugin{store: &mockLSHStoreAdapter{inner: ms}}
+	p := &chainPlugin{Plugin: &Plugin{store: &mockLSHStoreAdapter{inner: ms}}}
 
 	err := p.runLSHIndexBuild(context.Background(), json.RawMessage("{}"), &fakeReporter{})
 	if err != nil {
@@ -237,7 +237,7 @@ func TestLSHIndexBuild_OpEmptyLibrary(t *testing.T) {
 // when the plugin's store doesn't implement LSHIndexStore.
 func TestLSHIndexBuild_OpNonLSHStore(t *testing.T) {
 	// Use a nil store — p.store.(LSHIndexStore) will fail.
-	p := &Plugin{store: nil}
+	p := &chainPlugin{Plugin: &Plugin{store: nil}}
 	err := p.runLSHIndexBuild(context.Background(), json.RawMessage("{}"), &fakeReporter{})
 	if err == nil {
 		t.Fatal("expected error when store doesn't implement LSHIndexStore, got nil")
@@ -265,8 +265,8 @@ func TestLSHIndexBuild_EnqueuesFingerRescanForNoFPBooks(t *testing.T) {
 	}
 
 	reg := &mockRegistry{}
-	p := &Plugin{
-		store:    &mockLSHStoreAdapter{inner: ms},
+	p := &chainPlugin{
+		Plugin:   &Plugin{store: &mockLSHStoreAdapter{inner: ms}},
 		registry: reg,
 	}
 
@@ -320,8 +320,8 @@ func TestLSHIndexBuild_NoEnqueueWhenAllHaveFingerprints(t *testing.T) {
 	}
 
 	reg := &mockRegistry{}
-	p := &Plugin{
-		store:    &mockLSHStoreAdapter{inner: ms},
+	p := &chainPlugin{
+		Plugin:   &Plugin{store: &mockLSHStoreAdapter{inner: ms}},
 		registry: reg,
 	}
 
@@ -362,8 +362,8 @@ func TestLSHIndexBuild_SkipsPermanentlyFailedBooksFromEnqueue(t *testing.T) {
 	}
 
 	reg := &mockRegistry{}
-	p := &Plugin{
-		store:    &mockLSHStoreAdapter{inner: ms},
+	p := &chainPlugin{
+		Plugin:   &Plugin{store: &mockLSHStoreAdapter{inner: ms}},
 		registry: reg,
 	}
 
@@ -429,7 +429,7 @@ func TestLSHIndexBuild_HydratesMemdbStrippedFingerprint(t *testing.T) {
 		},
 	}
 
-	p := &Plugin{store: &mockLSHStoreAdapter{inner: ms}}
+	p := &chainPlugin{Plugin: &Plugin{store: &mockLSHStoreAdapter{inner: ms}}}
 
 	if err := p.runLSHIndexBuild(context.Background(), json.RawMessage("{}"), &fakeReporter{}); err != nil {
 		t.Fatalf("runLSHIndexBuild: %v", err)
@@ -470,7 +470,7 @@ func TestLSHIndexBuild_HydrateDataDriftCountsAsErrorNotNoFP(t *testing.T) {
 	}
 
 	reg := &mockRegistry{}
-	p := &Plugin{store: &mockLSHStoreAdapter{inner: ms}, registry: reg}
+	p := &chainPlugin{Plugin: &Plugin{store: &mockLSHStoreAdapter{inner: ms}}, registry: reg}
 
 	if err := p.runLSHIndexBuild(context.Background(), json.RawMessage("{}"), &fakeReporter{}); err != nil {
 		t.Fatalf("runLSHIndexBuild: %v", err)

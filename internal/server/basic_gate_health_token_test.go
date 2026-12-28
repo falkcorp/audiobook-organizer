@@ -192,7 +192,7 @@ func TestStart_LogsBasicGatePosture(t *testing.T) {
 			t.Cleanup(func() { slog.SetDefault(prev) })
 
 			// A fatal first step stops Start right after the posture line.
-			s := &Server{opRegistrationErrs: []error{errors.New("registry: RegisterOp(x): boom")}}
+			s := serverWhoseServicesFail()
 			steps, err := standaloneStartup()
 			require.NoError(t, err)
 			require.Error(t, s.Start(ServerConfig{StartupSteps: steps}))

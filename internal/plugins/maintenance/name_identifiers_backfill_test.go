@@ -571,9 +571,6 @@ func TestNameIdentifiersBackfill_DefaultsToPreviewThroughTheOp(t *testing.T) {
 	b := nidMake(t, s, nidBook{title: "Batman: Hush", folder: "Hush", files: []string{"Hush " + nidASIN1 + ".m4b"}})
 	p := &Plugin{deps: fakeDeps{store: s}}
 	def := p.nameIdentifiersBackfillDef()
-	if def.ID != nameIdentifiersBackfillID || def.Run == nil || def.ConcurrencyKey == "" {
-		t.Fatalf("def: %+v", def)
-	}
 	stored := func() *database.NameIdentifiers {
 		got, err := s.GetBookByID(b.ID)
 		if err != nil || got == nil {

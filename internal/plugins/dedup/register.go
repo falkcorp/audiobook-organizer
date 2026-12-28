@@ -8,14 +8,12 @@
 package dedup
 
 import (
-	"context"
 	"fmt"
 
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
-	"github.com/falkcorp/audiobook-organizer/internal/logger"
 )
 
 // NewForServer builds the plugin over the server's dedup engine, store and
@@ -25,17 +23,7 @@ func NewForServer(engine *dedupengine.Engine, store pluginStore, embStore *datab
 	if engine == nil || embStore == nil {
 		return nil
 	}
-	p := New(engine, store, embStore)
-	// dedup.run-all follows its child ops by reading their rows. The
-	// production store is one object behind every narrow interface, so the
-	// same value answers GetOperationV2.
-	if r, ok := store.(opStatusReader); ok {
-		p.opStatus = r
-	} else {
-		logger.WarnCtx(context.Background(), "dedupplugin: store has no GetOperationV2; dedup.run-all will fail until it does",
-			"store_type", fmt.Sprintf("%T", store))
-	}
-	return p
+	return New(engine, store, embStore)
 }
 
 // RegisterScoreHook registers the dedup-score config hook on the installed

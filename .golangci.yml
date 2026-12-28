@@ -77,12 +77,8 @@ linters:
         # Bucket (f): progress / log reporting.
         # Audit: 606 of 1,125 statement-position discards (53.9%).
         # Only failure mode is a missed progress-bar tick.
-        # sdk.Reporter is a type ALIAS for registry.Reporter, so the two
-        # entries below cover the plugin SDK as well.
+        # taskkit.Reporter is the handle a job body reports through.
         # ---------------------------------------------------------------
-        - (github.com/falkcorp/audiobook-organizer/internal/operations/registry.Reporter).Log
-        - (github.com/falkcorp/audiobook-organizer/internal/operations/registry.Reporter).UpdateProgress
-        # taskkit.Reporter is the same handle under the name job bodies now use.
         - (github.com/falkcorp/audiobook-organizer/internal/taskkit.Reporter).Log
         - (github.com/falkcorp/audiobook-organizer/internal/taskkit.Reporter).UpdateProgress
         - (github.com/falkcorp/audiobook-organizer/internal/operations.ProgressReporter).Log
@@ -92,24 +88,22 @@ linters:
         # Concrete adapters that wrap a Reporter; same benign shape.
         # t7ProgressReporter (one per package, kinds_t7.go) is the F5-13 cores'
         # progress handle over the run's progress callback: both methods return
-        # nil unconditionally. sdk.ProgressSink is the one Reporter method
-        # sdk.NewProgress calls, so the sdk helper's discards stay in this bucket.
+        # nil unconditionally. progressbar.Sink is the one Reporter method a
+        # progress bar calls.
         - (github.com/falkcorp/audiobook-organizer/internal/server.t7ProgressReporter).Log
         - (github.com/falkcorp/audiobook-organizer/internal/server.t7ProgressReporter).UpdateProgress
-        - (github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk.ProgressSink).UpdateProgress
         - (github.com/falkcorp/audiobook-organizer/internal/operations/progressbar.Sink).UpdateProgress
         - (github.com/falkcorp/audiobook-organizer/internal/server.registryProgressAdapter).Log
         - (github.com/falkcorp/audiobook-organizer/internal/server.registryProgressAdapter).UpdateProgress
-        # F5-18: the reporters that replaced registry.Reporter on native runs.
         # repairs.Reporter is the fixers' handle (taskkit.ItemsReporter plus
         # Log); taskkit.ProgressSink is taskkit.Progress's sink. Same bucket (f).
         - (github.com/falkcorp/audiobook-organizer/internal/repairs.Reporter).Log
         - (github.com/falkcorp/audiobook-organizer/internal/repairs.Reporter).UpdateProgress
         - (github.com/falkcorp/audiobook-organizer/internal/taskkit.ItemsReporter).UpdateProgress
         - (github.com/falkcorp/audiobook-organizer/internal/taskkit.ProgressSink).UpdateProgress
-        # core/storage.LogReporter is the two-method slice of registry.Reporter the
+        # core/storage.LogReporter is the two-method slice of a job reporter the
         # compaction sampler (core/storage/compact_progress.go) needs; its Log is the
-        # op-log write, same bucket-(f) shape as registry.Reporter.Log above. The
+        # op-log write, same bucket-(f) shape as taskkit.Reporter.Log above. The
         # package moved out of internal/ in R1-20 and core's own ratchet
         # (core/scripts/ci/check-errcheck-ratchet.sh) exempted it then, but this
         # file did not, so a plain `golangci-lint run ./storage/...` from core/

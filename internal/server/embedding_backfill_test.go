@@ -6,13 +6,13 @@ package server
 import (
 	"context"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"strconv"
 	"sync"
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // TestDedupScanProgressLogger_BucketCrossings verifies that a callback driven
@@ -270,7 +270,7 @@ func TestEmbeddingBackfillReporter_CancelAndProgress(t *testing.T) {
 	r.SetCurrentItem("label") // must not panic
 
 	ran := false
-	if err := r.RunPhase(ctx, "phase", func(_ context.Context, rep registry.Reporter) error {
+	if err := r.RunPhase(ctx, "phase", func(_ context.Context, rep taskkit.Reporter) error {
 		ran = true
 		if rep != r {
 			t.Error("RunPhase should pass the same reporter through")

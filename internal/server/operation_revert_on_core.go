@@ -139,7 +139,7 @@ type coreRevertRunner struct {
 
 // operationsRevertRunner is the runner under the tasks flip, nil without it.
 func (s *Server) operationsRevertRunner() operations.RevertRunner {
-	if s.tasksOnCore == nil || s.taskClient == nil || s.taskRows == nil {
+	if s.taskClient == nil || s.taskRows == nil {
 		return nil
 	}
 	return coreRevertRunner{client: s.taskClient, rows: s.taskRows}

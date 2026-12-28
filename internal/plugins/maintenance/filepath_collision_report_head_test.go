@@ -7,35 +7,21 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"time"
-
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
-func (p *Plugin) filePathCollisionReportDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:          "maintenance.filepath-collision-report",
-		Liveness:    sdk.LivenessRunItems,
-		Plugin:      "maintenance",
-		DisplayName: "Book.FilePath collision report",
-		Description: "Enumerates every book's FilePath and reports how many books share a " +
-			"FilePath with another book -- the population a future write path must check " +
-			"before trusting Book.FilePath as an identity signal (e.g. as a repoint source). " +
-			"REPORT-ONLY: takes no action and modifies nothing.",
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.filepath-collision-report",
-		Cancellable:     true,
-		Timeout:         30 * time.Minute,
-		// 🔴 READ ONLY. No CapLibraryWrite is ever requested, so the op cannot
-		// write even if a future edit tried to.
-		Capabilities: []sdk.Capability{sdk.CapLibraryRead},
-		Run:          p.runFilePathCollisionReport,
+func (p *Plugin) filePathCollisionReportDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "maintenance.filepath-collision-report",
+		Timeout: 30 * time.Minute,
+		Run:     p.runFilePathCollisionReport,
 	}
 }
 
 // runFilePathCollisionReport is the v2 shell around runFilePathCollisionReportCore (rule R2 item 2).
-func (p *Plugin) runFilePathCollisionReport(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runFilePathCollisionReport(ctx context.Context, rawParams json.RawMessage, reporter taskkit.Reporter) error {
 	store := p.deps.OpsStore()
 	if store == nil {
 		return fmt.Errorf("database not initialized")

@@ -7,39 +7,28 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"time"
-
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
-func (p *Plugin) purgeEmptyAuthorsDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:          "maintenance.purge-empty-authors",
-		Preview:     sdk.PreviewSpec{Params: purgeEmptyAuthorsParams{}},
-		Liveness:    sdk.LivenessManual,
-		Plugin:      "maintenance",
-		DisplayName: "Purge empty authors",
-		Description: purgeEmptyAuthorsHelp,
-		// ResumeRequeue: re-running is cheap and idempotent. A deleted author drops
-		// out of the selection, and every delete is journaled first and re-checked
-		// for zero books right before it runs, so a re-run never deletes a live author.
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.purge-empty-authors",
-		Cancellable:     true,
+func (p *Plugin) purgeEmptyAuthorsDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "maintenance.purge-empty-authors",
+		Preview: previewtest.PreviewSpec{Params: purgeEmptyAuthorsParams{}},
 		// 2h, not 30m. Each delete sweeps the whole book_authors junction (see
 		// the loop below), measured on production on 2026-09-12 at about one
 		// delete per second; a 3,958-author apply hit a 30m timeout after 1,742
 		// deletes. Every delete is journaled first and the loop checks ctx
 		// between items, so a timeout leaves consistent state -- but it strands
 		// the rest of the run. Use `limit` to size a run below this bound.
-		Timeout:      2 * time.Hour,
-		Capabilities: []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:          p.runPurgeEmptyAuthors,
+		Timeout: 2 * time.Hour,
+		Run:     p.runPurgeEmptyAuthors,
 	}
 }
 
-func (p *Plugin) runPurgeEmptyAuthors(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runPurgeEmptyAuthors(ctx context.Context, rawParams json.RawMessage, reporter taskkit.Reporter) error {
 	store := p.deps.OpsStore()
 	if store == nil {
 		return fmt.Errorf("database not initialized")

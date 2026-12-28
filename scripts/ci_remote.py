@@ -22,7 +22,7 @@ What it does, in order:
    check it out into ~/ci/jobs/<sha>-<runid> (a git worktree of the bare repo),
    with a per-node shared GOCACHE and GOMODCACHE.
 4. Build the legs that `make ci` runs: `go test -short -race` split by package
-   into shards balanced by measured runtime, plus vet, staticcheck, sdkguard,
+   into shards balanced by measured runtime, plus vet, staticcheck,
    bench-check, pprof-check, fmt-check, the errcheck ratchet, the web tests and mocks-check.
    Packages whose tests decode audio (ffmpeg/ffprobe/fpcalc) never go to a
    `nodecode` node, and a nodecode node runs with those binaries filtered out
@@ -505,7 +505,6 @@ MAKE_LEGS = (
     ("staticcheck", "make --no-print-directory staticcheck", 300.0),
     ("errcheck-ratchet", "make --no-print-directory lint-errcheck-ratchet", 400.0),
     ("deadcode-ratchet", "make --no-print-directory lint-deadcode-ratchet", 120.0),
-    ("sdkguard", "make --no-print-directory sdkguard", 30.0),
     ("bench-check", "make --no-print-directory bench-check", 120.0),
     ("pprof-check", "make --no-print-directory pprof-check", 180.0),
     ("fmt-check", "make --no-print-directory fmt-check", 10.0),

@@ -4,11 +4,9 @@
 package server
 
 import (
-	"context"
 	"os"
 	"strings"
 	"testing"
-	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/testutil"
@@ -48,18 +46,9 @@ func TestLibraryOrganizeOp_OrganizesTheLibrary(t *testing.T) {
 	require.NoError(t, bookFile.SetMeasuredDuration(3600))
 	require.NoError(t, env.Store.CreateBookFile(bookFile))
 
-	// Start organize. NewServer constructs the registry but
-	// doesn't Start its worker pool (Container.Start does that during
-	// Server.Start, which we don't call here). Start it explicitly so
-	// the enqueued op actually runs.
 	server := newTestServer(t, env.Store)
-	if server.opRegistry != nil {
-		server.opRegistry.Start(context.Background())
-		// registered after defer cleanup() → runs first (LIFO) to avoid pebble: closed panics.
-		defer func() { _ = server.opRegistry.Shutdown(context.Background()) }()
-	}
-	opID := enqueueOpJSON(t, server, "library.organize", `{}`)
-	testutil.WaitForOp(t, env.Store, opID, 15*time.Second)
+	_, _, err = runKindJSON(t, server, "books.library.organize", `{}`)
+	require.NoError(t, err)
 
 	// Verify book was organized — now creates a new version record
 	books, err := env.Store.GetAllBooksCore(100, 0)

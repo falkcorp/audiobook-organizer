@@ -14,6 +14,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -23,8 +25,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
+
 	"github.com/falkcorp/mediacore/tasks"
 
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
@@ -48,47 +49,26 @@ func newHeadPlugin(store pluginStore, mfs *metafetch.Service) *headPlugin {
 // this does not, so the op-ID ledger guard (internal/server
 // TestOpIDs_NoRenameWithoutAlias) can enumerate the plugin's IDs and FormerIDs
 // from a zero-value Plugin. Keep Register's list and this one the same list.
-func (p *headPlugin) OperationDefs() []sdk.OperationDef {
-	return []sdk.OperationDef{
+func (p *headPlugin) OperationDefs() []headops.OperationDef {
+	return []headops.OperationDef{
 		p.calibrateScoringDef(), // INIT-3-T1: read-only scoring calibration report
 		p.asinBackfillDef(),     // Audible-only ASIN backfill (asin_backfill.go)
 		p.pcacheSweepDef(),      // shared provider-answer cache pruning (pcache_sweep.go)
 	}
 }
 
-func (p *headPlugin) asinBackfillDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:          asinBackfillOpID,
-		Preview:     sdk.PreviewSpec{Params: asinBackfillParams{}},
-		Liveness:    sdk.LivenessRunItems,
-		Plugin:      "metafetch",
-		DisplayName: "Backfill missing ASINs and ISBNs from Audible",
-		Description: asinBackfillHelp,
-		// ResumeRestart with a page cursor: a resumed run restarts at the
-		// last fully drained page. Books before it that still lack an ASIN
-		// were searched (marker written) or skipped, so even a from-zero
-		// re-walk is cheap -- reads only, no Audible calls.
-		ResumePolicy:          sdk.ResumeRestart,
-		MinCheckpointInterval: asinBackfillCheckpointInterval,
-		DefaultPriority:       sdk.PriorityLow,
-		ConcurrencyKey:        asinBackfillOpID,
-		// Shares Audible's token bucket with the author-catalog harvest and
-		// the identification driver; DependsOn is one-directional, so each
-		// of them lists this op too.
-		DependsOn:   []string{"catalog.harvest-authors", "identification.advance"},
-		Writes:      []sdk.Resource{sdk.ResBooks},
-		Cancellable: true,
-		Timeout:     24 * time.Hour,
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead, sdk.CapLibraryWrite, sdk.CapNetworkAudible,
-		},
-		Run: p.runASINBackfill,
+func (p *headPlugin) asinBackfillDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      asinBackfillOpID,
+		Preview: previewtest.PreviewSpec{Params: asinBackfillParams{}},
+		Timeout: 24 * time.Hour,
+		Run:     p.runASINBackfill,
 	}
 }
 
 // runASINBackfill is the v2 shell: HEAD's Run (params, the store assertion, the
 // Audible client factory, the result row) over asinBackfillCore.
-func (p *headPlugin) runASINBackfill(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
+func (p *headPlugin) runASINBackfill(ctx context.Context, raw json.RawMessage, reporter taskkit.Reporter) error {
 	var params asinBackfillParams
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &params); err != nil {
@@ -118,32 +98,17 @@ func (p *headPlugin) runASINBackfill(ctx context.Context, raw json.RawMessage, r
 	return runErr
 }
 
-func (p *headPlugin) pcacheSweepDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              pcacheSweepOpID,
-		Preview:         sdk.PreviewSpec{Params: pcacheSweepParams{}},
-		Plugin:          "metafetch",
-		DisplayName:     "Sweep the shared metadata answer cache",
-		Description:     pcacheSweepHelp,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  pcacheSweepOpID,
-		// ResumeRequeue (it was ResumeDrop until 2026-12-07): a delete pass
-		// interrupted midway runs again from the start after a restart; re-running
-		// is idempotent (a deleted row is not found again).
-		ResumePolicy: sdk.ResumeRequeue,
-		// LivenessManual: the walk reports progress once per page.
-		Liveness:    sdk.LivenessManual,
-		Cancellable: true,
-		// CapLibraryWrite although no library row is written: there is no
-		// cache-specific grant, and a delete op must not claim read-only.
-		Capabilities: []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:          p.runPCacheSweep,
+func (p *headPlugin) pcacheSweepDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      pcacheSweepOpID,
+		Preview: previewtest.PreviewSpec{Params: pcacheSweepParams{}},
+		Run:     p.runPCacheSweep,
 	}
 }
 
 // runPCacheSweep is the v2 shell: HEAD's Run (params, the store assertion, the
 // result row) over pcacheSweepCore.
-func (p *headPlugin) runPCacheSweep(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
+func (p *headPlugin) runPCacheSweep(ctx context.Context, raw json.RawMessage, reporter taskkit.Reporter) error {
 	var params pcacheSweepParams
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &params); err != nil {
@@ -172,26 +137,17 @@ func (p *headPlugin) runPCacheSweep(ctx context.Context, raw json.RawMessage, re
 }
 
 // calibrateScoringDef returns the OperationDef for metafetch.calibrate-scoring.
-func (p *headPlugin) calibrateScoringDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "metafetch.calibrate-scoring",
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "metafetch",
-		DisplayName:     "Calibrate metadata scoring (report only)",
-		Description:     calibrateScoringHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityNormal,
-		ConcurrencyKey:  "metafetch.calibrate-scoring",
-		Cancellable:     true,
-		Timeout:         30 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead},
-		Run:             p.runCalibrateScoring,
+func (p *headPlugin) calibrateScoringDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "metafetch.calibrate-scoring",
+		Timeout: 30 * time.Minute,
+		Run:     p.runCalibrateScoring,
 	}
 }
 
 // runCalibrateScoring is the v2 shell: HEAD's Run (nil checks, params) over
 // calibrateScoringCore.
-func (p *headPlugin) runCalibrateScoring(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
+func (p *headPlugin) runCalibrateScoring(ctx context.Context, rawParams json.RawMessage, reporter taskkit.Reporter) error {
 	if p.store == nil {
 		return fmt.Errorf("database store not available")
 	}
@@ -217,7 +173,7 @@ func (p *headPlugin) runCalibrateScoring(ctx context.Context, rawParams json.Raw
 // headItems is HEAD's pool: taskkit.RunItems over the indexes with the worker
 // count the parallelism names (RunItems clamps below 1 up to 1, so a Sequential
 // parallelism is the plain loop it was).
-func headItems(rep sdk.Reporter) kindItemsFunc {
+func headItems(rep taskkit.Reporter) kindItemsFunc {
 	return func(ctx context.Context, par tasks.Parallelism, n int, o kindItemsOptions, fn func(ctx context.Context, i int) error) error {
 		idx := make([]int, n)
 		for i := range idx {
@@ -229,7 +185,7 @@ func headItems(rep sdk.Reporter) kindItemsFunc {
 		}
 		return headops.RunItems(ctx, rep, idx, func(ctx context.Context, i int) error {
 			return fn(ctx, i)
-		}, opsregistry.RunItemsOptions{
+		}, taskkit.ItemsOptions{
 			Concurrency:    par.Workers(),
 			ProgressOffset: o.ProgressBase,
 			ProgressTotal:  o.ProgressTotal,
@@ -254,7 +210,7 @@ func headErrgroupItems() kindItemsFunc {
 }
 
 // headEnv fills the env from HEAD's Reporter.
-func headEnv(rep opsregistry.Reporter, live bool) kindEnv {
+func headEnv(rep taskkit.Reporter, live bool) kindEnv {
 	return kindEnv{
 		Live: live,
 		Progress: func(current, total int, msg string) {

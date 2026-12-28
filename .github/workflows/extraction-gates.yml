@@ -346,7 +346,7 @@ jobs:
       - name: promtool check rules and test rules (must not skip)
         run: |
           set -euo pipefail
-          out="$(go test ./internal/opsmetrics/ -run TestPromRules_Promtool -count=1 -v 2>&1)" || { echo "$out"; exit 1; }
+          out="$(go test ./internal/telemetrypolicy/ -run TestPromRules_Promtool -count=1 -v 2>&1)" || { echo "$out"; exit 1; }
           echo "$out"
           if grep -q -- '--- SKIP: TestPromRules_Promtool' <<<"$out"; then
             echo "::error::TestPromRules_Promtool skipped: promtool is not on PATH"

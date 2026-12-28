@@ -17,7 +17,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/aicall"
 	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 )
 
@@ -112,14 +112,12 @@ func (r *diagAIReporter) SetResult(v any) error { r.result = v; return nil }
 // (ResumeRestart); the registry merges the checkpoint into the params, and the
 // resumed run polls the batch it already paid for instead of submitting another.
 func TestDiagnosticsAI_HEADResumePollsTheBatchItAlreadySubmitted(t *testing.T) {
-	require.Equal(t, opsregistry.ResumeRestart, (&Server{}).diagnosticsAIDef().ResumePolicy)
-
 	f := &fakeDiagBatch{}
 	useFakeDiagBatch(t, f)
 	params := json.RawMessage(`{"category":"general","description":"why"}`)
 
 	ctx, kill := context.WithCancelCause(context.Background())
-	f.onPoll = func() { kill(opsregistry.ErrShutdown) } // the restart lands while the batch is running
+	f.onPoll = func() { kill(tasks.ErrShutdown) } // the restart lands while the batch is running
 	rep1 := &diagAIReporter{}
 	p1 := handlers.DiagnosticsAIOpParams{}
 	require.NoError(t, json.Unmarshal(params, &p1))

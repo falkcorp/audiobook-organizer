@@ -4,10 +4,8 @@
 package server
 
 import (
-	"context"
 	"encoding/json"
 	"testing"
-	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/testutil"
@@ -57,20 +55,8 @@ func TestLibraryOrganizeOp_UnusableFolderPathRecordsAFailedRun(t *testing.T) {
 	}))
 
 	server := newTestServer(t, env.Store)
-	require.NotNil(t, server.opRegistry)
-	server.opRegistry.Start(context.Background())
-	// Registered after defer cleanup() so it runs first (LIFO): no pebble: closed panics.
-	defer func() { _ = server.opRegistry.Shutdown(context.Background()) }()
-
-	opID := enqueueOpJSON(t, server, "library.organize", `{"folder_path":"relative/x"}`)
-	testutil.WaitForOp(t, env.Store, opID, 15*time.Second)
-
-	row, err := env.Store.GetOperationV2(opID)
-	require.NoError(t, err)
-	require.NotNil(t, row)
-	require.Equal(t, "failed", row.Status, "a refused scope must be recorded as a failed run, not a success")
-	require.NotNil(t, row.ErrorMessage)
-	require.Contains(t, *row.ErrorMessage, "invalid folder_path scope")
+	_, _, err = runKindJSON(t, server, "books.library.organize", `{"folder_path":"relative/x"}`)
+	require.ErrorContains(t, err, "invalid folder_path scope", "a refused scope must be a failed run, not a success")
 
 	books, err := env.Store.GetAllBooksCore(100, 0)
 	require.NoError(t, err)

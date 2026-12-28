@@ -7,12 +7,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"slices"
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
@@ -32,7 +32,7 @@ func (r *failingResultReporter) SetResult(any) error { return errors.New("result
 // persist step over HEAD's writer (class lists through the operation queue's
 // row store) and the reporter's result slot. A nil store hands the step no
 // writer.
-func cbPersistResult(rep sdk.Reporter, store *database.PebbleStore, opID string, res *creditsBackfillResult) error {
+func cbPersistResult(rep taskkit.Reporter, store *database.PebbleStore, opID string, res *creditsBackfillResult) error {
 	var w t6g3CBResultWriter
 	if store != nil {
 		w = headT6g3Writer{p: &Plugin{deps: fakeDeps{store: store}}, store: store}

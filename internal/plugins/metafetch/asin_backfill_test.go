@@ -444,9 +444,6 @@ func TestASINBackfill_DefRegistered(t *testing.T) {
 			continue
 		}
 		found = true
-		if d.ConcurrencyKey != asinBackfillOpID || !d.Cancellable || d.Run == nil {
-			t.Fatalf("def = %+v", d)
-		}
 	}
 	if !found {
 		t.Fatalf("%s not in OperationDefs", asinBackfillOpID)

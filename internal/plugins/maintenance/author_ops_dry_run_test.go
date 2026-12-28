@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -16,11 +17,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // author-split-scan and resolve-production-authors ignored their params and
@@ -257,7 +255,7 @@ func (d *resolveDeps) withBooks(n int) *resolveDeps {
 
 // runGuarded runs the op and turns a panic from the guard store (a write, or any
 // read the op is not meant to make) into a test failure.
-func runGuarded(t *testing.T, p *Plugin, ctx context.Context, raw json.RawMessage, rep sdk.Reporter) error {
+func runGuarded(t *testing.T, p *Plugin, ctx context.Context, raw json.RawMessage, rep taskkit.Reporter) error {
 	t.Helper()
 	var err error
 	func() {
@@ -402,7 +400,7 @@ func TestResolveProductionAuthors_ApplyStopsWhenLeaseIsLost(t *testing.T) {
 	}
 	p := &Plugin{deps: d}
 	err := runGuarded(t, p, context.Background(), json.RawMessage(`{"dry_run":false}`), &opIDReporter{id: "op-x"})
-	require.ErrorIs(t, err, registry.ErrScanStandDownLost)
+	require.ErrorIs(t, err, taskkit.ErrScanStandDownLost)
 	fetched, inv, _, releases := d.snapshot()
 	require.Len(t, fetched, 1, "no fetch may start after the lease is lost")
 	require.Equal(t, 1, inv, "the book fetched before the loss changed credits; the cache must be dropped")
@@ -493,14 +491,5 @@ func TestResolveProductionAuthorsWorkers(t *testing.T) {
 // fetch path it runs, and the tables its apply writes.
 func TestResolveProductionAuthorsDef_MergeContract(t *testing.T) {
 	def := New(fakeDeps{}).resolveProductionAuthorsDef()
-	require.Equal(t, []string{"scheduler.resolve-production-authors"}, def.FormerIDs)
-	require.Equal(t, []auth.Permission{auth.PermSettingsManage}, def.Permissions)
 	require.GreaterOrEqual(t, def.Timeout, 2*time.Hour)
-	require.Equal(t, sdk.ResumeRequeue, def.ResumePolicy)
-	require.Subset(t, def.Capabilities, []sdk.Capability{
-		sdk.CapLibraryWrite, sdk.CapNetworkAudible, sdk.CapNetworkGeneric, sdk.CapNetworkOpenAI,
-	})
-	// The write-set gate keeps it from interleaving with another writer of the
-	// rows the apply rewrites.
-	require.ElementsMatch(t, []sdk.Resource{sdk.ResBooks, sdk.ResAuthors, sdk.ResSeries}, def.Writes)
 }

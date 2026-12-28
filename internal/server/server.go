@@ -50,7 +50,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/metrics"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	abshandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/abs"
@@ -205,10 +204,7 @@ type Server struct {
 	accessVerifier cfaccess.CFAssertionVerifier
 	// accessAllowList is WithAccessAllowList's value (keepGuestPolicyEmail).
 	accessAllowList func() (string, error)
-	// tasksOnCore is WithTasksOnCore's value: set, HEAD's op registry forwards
-	// every enqueue to core's executor.
-	tasksOnCore opsregistry.StartForward
-	// taskClient is WithTasksOnCore's client getter: the module's task
+	// taskClient is WithTaskClient's getter: the module's task
 	// client, read per call (the kernel binds it at P7). nil off the flip.
 	taskClient func() tasks.Client
 	// taskRows is WithTaskRows' value: the books module's own-kinds run-store
@@ -394,10 +390,6 @@ type Server struct {
 	candidateFetchClaims bookFetchClaims
 
 	fileIOPool *FileIOPool
-	// opRegistry is the UOS-02 registry. Plugins register their OperationDefs
-	// here; the registry owns dispatch and worker pool lifecycle.
-	// No plugins are registered until their own bot-tasks wire them in.
-	opRegistry *opsregistry.Registry
 	// repairFixers is the Repairs lane's fixer registry (internal/repairs),
 	// owned by the maintenance plugin.
 	repairFixers *repairs.Registry
@@ -406,26 +398,12 @@ type Server struct {
 	// by repairsOpAccess, never twice.
 	repairsOpAccessCheck *opaccess.Repairs
 	repairsOpAccessOnce  sync.Once
-	// scanStandDownGateOverride replaces the scan stand-down gate in tests; nil
-	// in production (see scanGate in metadata_scan_standdown.go).
-	scanStandDownGateOverride opsregistry.ScanStandDownGate
 	// applyWhenScannedHandler runs metadata.apply-when-scanned's single-book
 	// kinds; set when the metadata handler is wired (wire_handlers.go).
 	applyWhenScannedHandler queuedApplyRunner
 	// queuedOrganizeRunner runs library.organize-when-scanned (the queued
 	// "organize" kind); set when the organize handler is wired (wire_handlers.go).
 	queuedOrganizeRunner queuedOrganizeRunner
-
-	// opRegistrationErrs collects failures from the op-registrar loop in
-	// NewServer. NewServer returns *Server with no error (47 call sites, most
-	// of them tests that never Start), so there is nowhere to return these at
-	// construction time -- until 2026-08-16 they were logged at WARN and
-	// dropped, which meant a registration failure silently removed an
-	// operation from a server that then booted looking perfectly healthy.
-	// Start() refuses to come up while this is non-empty, so the error lands
-	// on the one path where a real deployment happens and stays out of the
-	// way of tests that only construct.
-	opRegistrationErrs []error
 
 	// protectedPathCache holds the union of Deluge save_paths and
 	// config.ProtectedPaths. Consulted before any in-place tag write.
@@ -449,8 +427,7 @@ type Server struct {
 
 	// flight is the runtime flight recorder (core/health): built in
 	// NewServer, started in Start, stopped in Shutdown next to bgCancel. Never
-	// nil after NewServer. traceSnap is what the two watchdogs (the ops
-	// registry's strike hook and the search-index stall check) call; it is
+	// nil after NewServer. traceSnap is what TraceWatchdogStop calls; it is
 	// flight in production and a test double in tests.
 	flight    *diagflight.Recorder
 	traceSnap traceSnapshotter
@@ -571,7 +548,7 @@ type ServerConfig struct {
 
 	// StartupSteps is the App's startup table (module.Deps.Startup), which
 	// books ran its pre-server steps through. Start runs its own steps
-	// (opRegistrationGate and http from core's rows, services.Start and
+	// (http from core's rows, services.Start and
 	// searchindex from StartupSteps()) through the same value, so /health's
 	// `degraded` list covers the whole process. Nil gets a standalone table
 	// (standaloneStartup).
@@ -670,38 +647,11 @@ func (s *Server) libraryGeneration() *cache.Generation {
 	return gen
 }
 
-// OpRegistry returns the operations registry.
-func (s *Server) OpRegistry() *opsregistry.Registry {
-	return s.opRegistry
-}
-
 // booksEvents is books' publisher seam (topics.Publisher) for every handler that
 // announces a book event: books' publisher over Deps.Events and Deps.Notify
 // (WithBookEvents), or one that publishes nothing for a server built without it.
 func (s *Server) booksEvents() topics.Publisher {
 	return s.bookEvents
-}
-
-// opRegistryRunStateGate enforces the invariant that a Pebble-backed server's
-// operations registry has its ops v3 run state (opsregistry.Registry.
-// HasRunStateV3). ps is the *PebbleStore NewServer resolved from the store it
-// was given, before the search-index decorator wraps it (database.
-// AsPebbleStore); NewServer is the only place that sees both that store and
-// the registry built over the wrapped one.
-//
-// A nil ps is the lenient path: a store with no *PebbleStore in its chain (a
-// mockery mock) leaves the registry on the pre-05-PR4 v2-only paths, which is
-// what those tests expect. A nil registry passes too; nothing would run on it.
-func opRegistryRunStateGate(ps *database.PebbleStore, reg *opsregistry.Registry) error {
-	if reg == nil || ps == nil {
-		return nil
-	}
-	if reg.HasRunStateV3() {
-		return nil
-	}
-	return errors.New("operations registry did not resolve the ops v3 run state from the Pebble store; " +
-		"a store decorator between them hides it without an Unwrap, " +
-		"so stopping runs, the boot sweep and requeue successors would silently be recorded v2-only")
 }
 
 // newBaseRouter returns the bare gin engine NewServer builds the router on.
@@ -811,7 +761,6 @@ type serverOptions struct {
 	accessVerifier cfaccess.CFAssertionVerifier
 	// accessAllowList reads the Cloudflare Access allow-list under core identity.
 	accessAllowList func() (string, error)
-	tasksOnCore     opsregistry.StartForward
 	taskClient      func() tasks.Client
 	taskRows        func() TaskRows
 	// cloudflareHTTP is WithCloudflareHTTPClient's client.
@@ -889,15 +838,6 @@ func WithAccessAllowList(read func() (string, error)) ServerOption {
 	return func(o *serverOptions) { o.accessAllowList = read }
 }
 
-// WithTasksOnCore is the F5-18 tasks flip's server half: ABO's runs are core's,
-// so HEAD's op registry forwards every EnqueueOp to fwd (which starts the def's
-// native kind) instead of writing HEAD's retired op families, and its dispatcher does not start
-// (core runs the native kinds; both would double every run).
-// A bridge until step 4 rewires the callers and deletes HEAD's engine.
-func WithTasksOnCore(fwd opsregistry.StartForward) ServerOption {
-	return func(o *serverOptions) { o.tasksOnCore = fwd }
-}
-
 // WithTaskClient is the module's task client under the tasks flip, read per
 // call: the routes step 4 re-points from HEAD's run store to core's runs start
 // and read through it (diagnostics_on_core.go). Without it those routes keep
@@ -908,7 +848,7 @@ func WithTaskClient(client func() tasks.Client) ServerOption {
 
 // starter starts jobs on core. A server built without WithTaskClient gets one
 // whose every start fails with taskstart.ErrNoClient.
-func (s *Server) starter() taskstart.Starter { return taskstart.New(s.runRowsClient) }
+func (s *Server) starter() taskstart.Starter { return taskstart.New(s.coreTaskClient) }
 
 // TaskRows is the part of the books module's own-kinds run-store handle
 // (core's module.TaskRows, which only the composition root may import) the
@@ -1092,7 +1032,6 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 		identity:               so.identity,
 		accessVerifier:         so.accessVerifier,
 		accessAllowList:        so.accessAllowList,
-		tasksOnCore:            so.tasksOnCore,
 		taskClient:             so.taskClient,
 		taskRows:               so.taskRows,
 		audiobookUpdateService: NewAudiobookUpdateService(store),
@@ -1168,23 +1107,14 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 	// creates or updates reach search.
 	scanner.SetStore(store)
 
-	// The ops registry and its event hub are constructed here and the rest of
-	// the services by buildServices (services.go), in one explicit sequence
-	// (R3-05 replaced the service container).
+	// buildServices (services.go) constructs the services in one explicit
+	// sequence (R3-05 replaced the service container).
 	regCtx := context.Background()
-	// A nil logger is slog.Default(), the logger HEAD's init() registration
-	// gave the registry.
-	opRegistry, err := opsregistry.NewService(store, log, opsregistry.NewEventHub())
-	if err != nil {
-		return fail(fmt.Errorf("NewServer: ops registry: %w", err))
-	}
-	server.opRegistry = opRegistry
 	svcs, err := buildServices(serviceInputs{
 		store:         store,
 		cfg:           &config.AppConfig,
 		layer:         so.ai.Layer,
 		events:        server.bookEvents,
-		ops:           opRegistry,
 		activityStore: activityStoreOverrideForTest,
 		extend:        so.extend,
 	})
@@ -1229,30 +1159,15 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 		return fail(fmt.Errorf("NewServer: services postinit: %w", err))
 	}
 	server.adoptServices(svcs)
-	server.wireOpRegistry()
-	// The operations registry resolves its ops v3 run state from the store it
-	// was built with, through any decorator's Unwrap chain. If that
-	// lookup misses on a Pebble-backed server, every v3 path (stopping runs,
-	// the boot sweep, requeue successors) silently degrades to "no record".
-	// Refuse to construct such a server instead: return the error, as for a
-	// nil store above.
-	if err := opRegistryRunStateGate(database.AsPebbleStore(store), server.opRegistry); err != nil {
-		return fail(fmt.Errorf("NewServer: %w", err))
+	server.repairFixers = maintenanceplugin.New(server).Repairs()
+	if server.taskClient != nil {
+		wireAIParseQueue(server.starter())
 	}
 	server.initSearchResultCache()
 	server.registerPebbleMetricsSources()
 
 	// Propagate rootDir into the store so LibraryStats can split organized vs unorganized.
 	store.SetRootDir(libroot.Dir())
-
-	// The ops registry is started in Server.Start (server_lifecycle.go), with
-	// the other services, where the bgCtx is available.
-
-	// Every op registration path runs through registerAll. Production
-	// registers no HEAD op def since the tasks flip (F5-18 step 4b); only this
-	// package's HEAD-mode test fixtures add registrars. Failures are collected, and Start() refuses to come up
-	// with any (see opRegistrationErrs).
-	server.opRegistrationErrs = append(server.opRegistrationErrs, registerAll(server, server.opRegistry)...)
 
 	// Batch organize locks a protected original together with its library
 	// copy, resolved exactly as the single-book organize resolves it.
@@ -1851,9 +1766,8 @@ func (server *Server) autoOrganizeScannedBooks(ctx context.Context, books []scan
 	// Inside a tracked op (library.scan, library.import, folder-auto-scan) the
 	// change rows go under that op's ID, so a scan-path rename or adopt is
 	// recorded (and a rename revertible) like a manual organize. The ID comes
-	// from the run context: the registry's run-context decorator
-	// (opRunContextDecorator) puts it there for every op, and ctx reaches
-	// this hook unbroken through PerformScan -> scanFolder -> AutoOrganizeFn
+	// from the run context (tasks.RunIDFrom), and ctx reaches this hook
+	// unbroken through PerformScan -> scanFolder -> AutoOrganizeFn
 	// and through folder-auto-scan's direct call. The scanner cannot read
 	// this key itself (plugins/maintenance imports scanner), which is why an
 	// earlier scanner-side key was never set in production: PerformScan passes
@@ -1869,7 +1783,7 @@ func (server *Server) autoOrganizeScannedBooks(ctx context.Context, books []scan
 	// the book is held. A book another run holds is skipped for the next
 	// organize, as library.organize skips it.
 	stats, err := server.organizeService.PerformOrganizeStats(ctx,
-		&organizer.Request{BookIDs: ids, OperationID: maintenanceplugin.OpIDFromContext(ctx), RequireReadableAudio: true, KeepPlacedBooks: true, LockBooksAgainstScan: true}, l)
+		&organizer.Request{BookIDs: ids, OperationID: string(tasks.RunIDFrom(ctx)), RequireReadableAudio: true, KeepPlacedBooks: true, LockBooksAgainstScan: true}, l)
 	if stats != nil {
 		// Organize runs as a hook inside library.scan, so its adopt / suffix /
 		// skip counts reach the operator only through the scan op's result.
@@ -1940,36 +1854,6 @@ func (server *Server) ensureSingleFileBookFile(book *database.Book) (bool, error
 		return false, cerr
 	}
 	return true, nil
-}
-
-// registerAll runs the adapted v2 registrars (op_registrars.go) and returns
-// every failure (never just the first). Production appends none since the
-// tasks flip (F5-18 step 4b): core runs the native kinds, and HEAD's registry
-// forwards an ID with no def to core. This package's HEAD-mode test fixtures
-// append them (head_op_registrars_test.go).
-// Every one of the RegisterOp call sites returns its error; this loop was once
-// the single place that threw them away. The maintenance plugin (UOS-12) used
-// to register here first; its HEAD defs left production at the tasks flip
-// (F5-18 step 4b), and only this package's HEAD-mode test fixtures register
-// them (maintenance_plugin_head_test.go).
-//
-// The native ops v3 bundle list (opscatalog.All) and
-// the startup catalog check that read it were deleted at the F5-18 flip
-// (step 4a): no bundle was ever added, and core's task registry validates
-// the native kinds.
-func registerAll(s *Server, reg *opsregistry.Registry) []error {
-	var errs []error
-	// The Repairs lane's fixers live in the maintenance plugin. Its HEAD op
-	// defs are not registered: under the tasks flip core runs their native
-	// kinds (F5-18 step 4b).
-	s.repairFixers = maintenanceplugin.New(s).Repairs()
-	for _, r := range opRegistrars {
-		if err := r(s, reg); err != nil {
-			slog.Error("op registrar", "err", err)
-			errs = append(errs, err)
-		}
-	}
-	return errs
 }
 
 // outcomeLedgerOptions injects the settings the outcome ledger needs: how long

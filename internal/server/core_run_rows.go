@@ -16,19 +16,10 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/corerun"
 )
 
-// coreTaskClient returns the module client only when tasks run on core.
+// coreTaskClient is the module's task client, or nil on a server built without one
+// or before the kernel binds it: what jobs are started through (starter), and what
+// a run's view and its per-book results are read through.
 func (s *Server) coreTaskClient() tasks.Client {
-	if s.tasksOnCore == nil || s.taskClient == nil {
-		return nil
-	}
-	return s.taskClient()
-}
-
-// runRowsClient is the module client, or nil: what jobs are started through
-// (starter) and per-book results are read through. Every result is a core run
-// row since level 5 (TASK-08i), so reading one needs only the module client,
-// not tasks running on core.
-func (s *Server) runRowsClient() tasks.Client {
 	if s.taskClient == nil {
 		return nil
 	}
@@ -38,7 +29,7 @@ func (s *Server) runRowsClient() tasks.Client {
 // coreRunView checks the caller's access and the requested definition without
 // reading raw run records. An absent or invisible run has no view.
 func (s *Server) coreRunView(ctx context.Context, id, defID string) (*tasks.RunView, error) {
-	if s.tasksOnCore == nil || s.taskClient == nil || !corerun.PlainID(id) {
+	if s.taskClient == nil || !corerun.PlainID(id) {
 		return nil, nil
 	}
 	t, ok := kindrename.Lookup(defID)
@@ -145,7 +136,7 @@ func (s *Server) coreRecentRuns(ctx context.Context, limit int) []database.Opera
 
 // coreRecentRunsHook is coreRecentRuns as a handler option: nil off the flip.
 func (s *Server) coreRecentRunsHook() func(ctx context.Context, limit int) []database.Operation {
-	if s.tasksOnCore == nil || s.taskClient == nil {
+	if s.taskClient == nil {
 		return nil
 	}
 	return s.coreRecentRuns

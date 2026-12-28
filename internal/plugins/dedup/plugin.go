@@ -2,18 +2,16 @@
 // guid: d1e2f3a4-b5c6-7890-abcd-ef1234567890
 
 // Package dedup is the UOS plugin for deduplication operations.
-// It wraps the internal dedup.Engine and registers OperationDefs through
-// the public pkg/plugin/sdk interface.
+// It wraps the internal dedup.Engine and builds
+// the dedup kinds over it.
 package dedup
 
 import (
 	"context"
 	"encoding/json"
-	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // Plugin is the dedup plugin. It wraps the shared dedup.Engine and embedding store so that
@@ -22,20 +20,10 @@ type Plugin struct {
 	engine         *dedupengine.Engine
 	store          pluginStore
 	embeddingStore *database.EmbeddingStore
-	registry       sdk.Registry                        // set in Register; used by ops that enqueue follow-on work
 	toolRegistry   interface{ Available(string) bool } // optional; guards ops that require external binaries
 	// rescoreStart starts the live re-band a dedup.signals save queues
 	// (SetRescoreStarter).
 	rescoreStart func(ctx context.Context, params json.RawMessage) (string, error)
-
-	// opStatus lets dedup.run-all follow the child ops it enqueues. Wired in
-	// register.go from the plugin store; nil makes that op fail with a clear
-	// error rather than run blind.
-	opStatus opStatusReader
-	// runAllPollInterval and rescorePreviewFn are test seams for dedup.run-all;
-	// zero/nil mean the production poll cadence and Engine.Rescore(apply=false).
-	runAllPollInterval time.Duration
-	rescorePreviewFn   func(context.Context) (dedupengine.RescoreResult, error)
 }
 
 // SetRescoreStarter wires how a dedup.signals save starts its live re-band

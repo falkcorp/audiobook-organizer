@@ -114,7 +114,7 @@ func loadRunItemsPackages(t *testing.T, root string) []*packages.Package {
 	list, err := packages.Load(&packages.Config{
 		Mode: packages.NeedName | packages.NeedImports,
 		Dir:  root,
-	}, "./internal/...", "./pkg/...")
+	}, "./internal/...")
 	if err != nil {
 		t.Fatalf("list packages: %v", err)
 	}

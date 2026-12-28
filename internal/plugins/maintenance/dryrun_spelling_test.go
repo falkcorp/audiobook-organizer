@@ -6,13 +6,13 @@ package maintenance
 import (
 	"context"
 	"encoding/json"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // TestDryRunSpellings_ConflictRefusedByEveryOp pins that both JSON spellings of
@@ -34,7 +34,7 @@ func TestDryRunSpellings_ConflictRefusedByEveryOp(t *testing.T) {
 	pAutoMatch := newAutoMatchPlugin(nil, &autoMatchDeps{})
 	ops := []struct {
 		id  string
-		run func(context.Context, json.RawMessage, sdk.Reporter) error
+		run func(context.Context, json.RawMessage, taskkit.Reporter) error
 	}{
 		{"maintenance.author-conjunction-repair", p.runAuthorConjunctionRepair},
 		{"maintenance.author-duplicate-merge", p.runAuthorDuplicateMerge},

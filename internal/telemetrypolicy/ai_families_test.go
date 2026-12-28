@@ -303,7 +303,7 @@ func TestNoHEADAIFamilies(t *testing.T) {
 		}
 	}
 	scanned := 0
-	for _, dir := range []string{"internal", "cmd", "pkg"} {
+	for _, dir := range []string{"internal", "cmd"} {
 		err := filepath.WalkDir(filepath.Join(repoRoot, dir), func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err

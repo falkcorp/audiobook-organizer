@@ -7,37 +7,16 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 )
 
-func (p *Plugin) mergeSamePathDupesDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:          "maintenance.merge-same-path-dupes",
-		Preview:     sdk.PreviewSpec{Params: mergeSamePathParams{}},
-		DisplayName: "Merge duplicate books that share one audio file",
-		Description: "Merges book records that point at the EXACT same audio file, when the stored " +
-			"file hash matches across them, keeping the metadata-bearing record as primary. Uses the " +
-			"safe merge path (soft-delete losers, reassign external IDs). Same-file only, never " +
-			"same-directory. Default dry-run; pass {\"apply\": true} to merge.",
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.merge-same-path-dupes",
-		// Declared write-set (dispatcher Gate 3b): never runs beside another op
-		// that rewrites book_file rows, e.g. maintenance.fs-regroup-xml, which
-		// looks a path up and then creates a row for it.
-		Writes: []sdk.Resource{sdk.ResBookFiles},
-		// ResumeRestart with a checkpoint (run_cap.go). Re-running is safe per
-		// group — a collapsed group no longer has two live records, so it is not
-		// selected again — but max (a sample, default 200) took the NEXT max
-		// groups on a plain re-run, for up to twice the approved sample, and the
-		// per-group report (the only full record of which losers were
-		// soft-deleted) was overwritten. A resume takes what max has left and
-		// appends to the interrupted attempt's report. The native kind derives
-		// ResumeContinue from this (t6g5Resume).
-		ResumePolicy: sdk.ResumeRestart,
-		Liveness:     sdk.LivenessRunItems,
-		Capabilities: []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run: func(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) mergeSamePathDupesDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "maintenance.merge-same-path-dupes",
+		Preview: previewtest.PreviewSpec{Params: mergeSamePathParams{}},
+		Run: func(ctx context.Context, raw json.RawMessage, reporter taskkit.Reporter) error {
 			return p.runMergeSamePathDupes(ctx, raw, reporter)
 		},
 	}
@@ -45,7 +24,7 @@ func (p *Plugin) mergeSamePathDupesDef() sdk.OperationDef {
 
 // runMergeSamePathDupes is the v2 shell: HEAD's strict params decode and its
 // "database not initialized" check, then the shared core.
-func (p *Plugin) runMergeSamePathDupes(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runMergeSamePathDupes(ctx context.Context, rawParams json.RawMessage, reporter taskkit.Reporter) error {
 	resume, rawParams, err := headRunCap(rawParams, reporter)
 	if err != nil {
 		return fmt.Errorf("merge-same-path-dupes: %w", err)

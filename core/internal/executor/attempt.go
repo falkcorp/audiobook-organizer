@@ -37,7 +37,7 @@ const (
 	reasonQuiesce  = "quiesce"
 	reasonTimeout  = "timeout"
 	reasonError    = "error"
-	reasonWatchdog = "watchdog"
+	reasonWatchdog = tasks.ReasonWatchdog
 
 	// reasonEndNotStored ends a run whose success could not be stored with its
 	// Result: failed, with the refusal in its Error (end_ladder.go).

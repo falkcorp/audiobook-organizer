@@ -7,34 +7,24 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/applygate"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
-func (p *Plugin) authorStripMergeDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:          "maintenance.author-strip-merge",
-		Preview:     sdk.PreviewSpec{Params: authorStripMergeParams{}},
-		Liveness:    sdk.LivenessManual,
-		Plugin:      "maintenance",
-		DisplayName: "Strip author numbering and merge",
-		Description: authorStripMergeHelp,
-		// ResumeRequeue: re-running is cheap and idempotent. The plan is recomputed
-		// from current rows, so authors already stripped or merged are not planned
-		// again. A restarted run can mutate up to `limit` more rows, each a journaled repair.
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.author-strip-merge",
-		Cancellable:     true,
-		Timeout:         60 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runAuthorStripMerge,
+func (p *Plugin) authorStripMergeDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "maintenance.author-strip-merge",
+		Preview: previewtest.PreviewSpec{Params: authorStripMergeParams{}},
+		Timeout: 60 * time.Minute,
+		Run:     p.runAuthorStripMerge,
 	}
 }
 
-func (p *Plugin) runAuthorStripMerge(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runAuthorStripMerge(ctx context.Context, rawParams json.RawMessage, reporter taskkit.Reporter) error {
 	store := p.deps.OpsStore()
 	if store == nil {
 		return fmt.Errorf("database not initialized")

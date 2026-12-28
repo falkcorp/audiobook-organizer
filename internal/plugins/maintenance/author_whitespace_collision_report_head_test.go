@@ -6,31 +6,20 @@ package maintenance
 import (
 	"context"
 	"encoding/json"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"time"
-
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
-func (p *Plugin) authorWhitespaceCollisionReportDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:          "maintenance.author-whitespace-collision-report",
-		Liveness:    sdk.LivenessManual,
-		Plugin:      "maintenance",
-		DisplayName: "Author whitespace-collision report",
-		Description: authorWhitespaceCollisionHelp,
-		// ResumeRequeue: a read-only report, so a re-run after a restart is cheap and safe.
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.author-whitespace-collision-report",
-		Cancellable:     true,
-		Timeout:         10 * time.Minute,
-		// No Schedule: manual trigger only.
-		Capabilities: []sdk.Capability{sdk.CapLibraryRead},
-		Run:          p.runAuthorWhitespaceCollisionReport,
+func (p *Plugin) authorWhitespaceCollisionReportDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "maintenance.author-whitespace-collision-report",
+		Timeout: 10 * time.Minute,
+		Run:     p.runAuthorWhitespaceCollisionReport,
 	}
 }
 
-func (p *Plugin) runAuthorWhitespaceCollisionReport(ctx context.Context, _ json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runAuthorWhitespaceCollisionReport(ctx context.Context, _ json.RawMessage, reporter taskkit.Reporter) error {
 	env := authorWhitespaceCollisionEnv{t6g1Env: t6g1HeadEnv(reporter, true)}
 	// A nil OpsStore stays a nil interface in env.Store, which the core reports
 	// as "database not initialized".

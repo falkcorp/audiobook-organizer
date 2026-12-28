@@ -13,7 +13,6 @@ import (
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // repairFixture reuses the audit fixture's shape — real files on disk, real
@@ -182,18 +181,5 @@ func TestMissingFileRepair_ApplyIsRejected(t *testing.T) {
 	}
 	if deleteCalled {
 		t.Fatal("no delete may be issued under any params")
-	}
-}
-
-// TestMissingFileRepairDef_DeclaresNoWriteCapability guards the removal at the
-// capability layer as well as the code layer. An op that cannot request
-// CapLibraryWrite cannot be walked back into deleting by a later edit without
-// someone explicitly re-adding the capability and being asked why.
-func TestMissingFileRepairDef_DeclaresNoWriteCapability(t *testing.T) {
-	def := (&Plugin{}).missingFileRepairDef()
-	for _, c := range def.Capabilities {
-		if c == sdk.CapLibraryWrite {
-			t.Fatal("missing-file-repair must not declare CapLibraryWrite; it reports, it does not write")
-		}
 	}
 }

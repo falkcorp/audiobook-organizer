@@ -69,20 +69,13 @@ func TestOperationResult_UserDataResultsNeedUsersManage(t *testing.T) {
 	require.Contains(t, w.Body.String(), `"scanned":3`)
 }
 
-// TestResultUserDataDefs_AreRegisteredDefs pins that every definition id the
-// result scope lists is one the server really runs, so a renamed op cannot
-// silently fall out of the gate. Under the tasks flip a def whose HEAD shell is
-// gone (the maintenance plugin's, F5-18 step 4c) runs as its native kind, and
-// the core result route reads the def ID back through kindrename, so a listed
-// ID counts when HEAD still registers it or kindrename maps it to a kind.
-func TestResultUserDataDefs_AreRegisteredDefs(t *testing.T) {
-	f := newRepairsOpAccessFixture(t)
-	require.NotNil(t, f.srv.opRegistry)
+// TestResultUserDataDefs_AreRealJobs pins that every definition id the result
+// scope lists maps to a kind, so a renamed job cannot silently fall out of the
+// gate: the core result route reads the def ID back through kindrename.
+func TestResultUserDataDefs_AreRealJobs(t *testing.T) {
 	require.NotEmpty(t, opaccess.ResultUserDataDefs)
 	for id := range opaccess.ResultUserDataDefs {
-		_, registered := f.srv.opRegistry.Def(id)
 		target, mapped := kindrename.Lookup(id)
-		require.True(t, registered || (mapped && target.Kind != ""),
-			"%s is listed in opaccess.ResultUserDataDefs but is neither a registered op definition nor mapped to a kind", id)
+		require.True(t, mapped && target.Kind != "", "%s is listed in opaccess.ResultUserDataDefs but maps to no kind", id)
 	}
 }

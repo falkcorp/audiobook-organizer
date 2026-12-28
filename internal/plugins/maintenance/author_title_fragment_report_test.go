@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // titleFragmentMutations records every author mutation the op attempts. The op is
@@ -172,20 +171,6 @@ func TestAuthorTitleFragmentScan_BookCountErrorFailsOp(t *testing.T) {
 	p := newTitleFragmentPlugin([]database.Author{{ID: 1, Name: "- X"}}, nil, errors.New("boom"), &muts)
 	if err := p.runAuthorTitleFragmentScan(context.Background(), nil, &fakeReporter{}); err == nil {
 		t.Fatal("expected error when book counts cannot be read")
-	}
-}
-
-// Read-only and unscheduled by construction.
-func TestAuthorTitleFragmentScan_DefIsReadOnlyAndManual(t *testing.T) {
-	def := (&Plugin{}).authorTitleFragmentScanDef()
-	if def.Schedule != nil {
-		t.Errorf("op must not be scheduled, got %q", *def.Schedule)
-	}
-	if len(def.Capabilities) != 1 || def.Capabilities[0] != sdk.CapLibraryRead {
-		t.Errorf("capabilities = %v, want only CapLibraryRead", def.Capabilities)
-	}
-	if def.Liveness != sdk.LivenessManual {
-		t.Errorf("liveness = %v, want LivenessManual", def.Liveness)
 	}
 }
 

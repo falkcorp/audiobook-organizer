@@ -905,18 +905,14 @@ type ActivityRetentionConfig interface {
 
 // ScanController lets a write op cooperatively quiesce the library scanner for
 // the duration of its apply phase, so its row writes cannot race the scanner's
-// own writes to the same rows. Implemented on *server.Server, which delegates to
-// the operations registry's scan stand-down control (added in PR #3080). The
-// signatures carry only context/strings/bool/func() so the maintenance package
-// never imports internal/operations/registry types — same boundary discipline as
-// OpEnqueuer above.
+// own writes to the same rows. A native run's is nativeScanStandDown, over the
+// executor's stand-down hold.
 type ScanController interface {
 	// AcquireScanStandDown cooperatively quiesces any running library.scan and
 	// holds a refcounted, leased gate under holderOpID until the returned release
 	// func is called (at which point the scan resumes from its checkpoint). It
 	// blocks until the scan has parked, bounded by ctx and the lease. reason is
-	// recorded for observability. A degraded caller with no registry gets a no-op
-	// release and a nil error, so ops run unchanged where there is no scanner.
+	// recorded for observability.
 	AcquireScanStandDown(ctx context.Context, holderOpID, reason string) (release func(), err error)
 	// RenewScanStandDown extends the holder's lease (call it on the progress
 	// heartbeat) and reports whether holderOpID is still a registered holder.
@@ -1126,7 +1122,7 @@ type VersionTwinMetadata interface {
 // ServerDeps stub": an op needing only CapabilityProbes and RuntimeConfig can now
 // take those two rather than stubbing all 43.
 type ServerDeps interface { //nolint:interfacebloat // transitional composition of the
-	// 15 interfaces above (ScanController added 2026-09-06), deleted once each op
+	// interfaces above, deleted once each op
 	// takes only the pieces it uses.
 	StoreProvider
 	MetadataRunners
@@ -1139,7 +1135,6 @@ type ServerDeps interface { //nolint:interfacebloat // transitional composition 
 	StoreOptimizer
 	CapabilityProbes
 	RuntimeConfig
-	ScanController
 	BookMerger
 	LibraryCloner
 	CandidateRefetcher

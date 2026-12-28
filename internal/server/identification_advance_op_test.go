@@ -19,7 +19,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/identification"
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // identTestStore opens a Pebble store with a ready identification index.
@@ -274,37 +273,6 @@ func (p *pageRecorder) Pages(ctx context.Context, after string, limit int) ([]id
 	p.limits = append(p.limits, limit)
 	p.sizes = append(p.sizes, len(page))
 	return page, next, err
-}
-
-// identification.advance and the three ops that share Audible's budget list
-// each other in DependsOn (it is one-directional).
-func TestAdvance_DependsOnMutualExclusion(t *testing.T) {
-	srv, _, _ := bootRegisteredOpIDs(t)
-	adv, ok := srv.opRegistry.Def(identificationAdvanceOpID)
-	if !ok {
-		t.Fatalf("%s is not registered", identificationAdvanceOpID)
-	}
-	// metafetch.asin-backfill's HEAD def left with the plugin's v2 shells (F5-18
-	// step 4b): only advance's side of the pair is HEAD's to declare now.
-	if !slices.Contains(adv.DependsOn, "metafetch.asin-backfill") {
-		t.Errorf("%s does not list metafetch.asin-backfill", identificationAdvanceOpID)
-	}
-	for _, other := range []string{"metadata.candidate-fetch", catalogHarvestOpID} {
-		d, ok := srv.opRegistry.Def(other)
-		if !ok {
-			t.Fatalf("%s is not registered", other)
-		}
-		if !slices.Contains(adv.DependsOn, other) {
-			t.Errorf("%s does not list %s", identificationAdvanceOpID, other)
-		}
-		if !slices.Contains(d.DependsOn, identificationAdvanceOpID) {
-			t.Errorf("%s does not list %s", other, identificationAdvanceOpID)
-		}
-	}
-	if adv.ConcurrencyKey != identificationAdvanceOpID || adv.DefaultPriority != opsregistry.PriorityLow ||
-		adv.ResumePolicy != opsregistry.ResumeRestart || adv.Liveness != opsregistry.LivenessRunItems {
-		t.Errorf("def = key %q priority %v resume %v liveness %v", adv.ConcurrencyKey, adv.DefaultPriority, adv.ResumePolicy, adv.Liveness)
-	}
 }
 
 // A completed harvest that filed new entries marks the author's unanswered

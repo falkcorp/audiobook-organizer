@@ -7,34 +7,26 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
 
-func (p *Plugin) seriesPhantomRepairDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              seriesPhantomRepairOpID,
-		Preview:         sdk.PreviewSpec{Params: seriesPhantomRepairParams{}, StartCheck: seriesPhantomStartCheck},
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "maintenance",
-		DisplayName:     "Report / repair phantom series IDs",
-		Description:     seriesPhantomRepairHelp,
-		ResumePolicy:    sdk.ResumeRestart,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  seriesPhantomRepairOpID,
-		Cancellable:     true,
-		Timeout:         2 * time.Hour,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runSeriesPhantomRepair,
+func (p *Plugin) seriesPhantomRepairDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      seriesPhantomRepairOpID,
+		Preview: previewtest.PreviewSpec{Params: seriesPhantomRepairParams{}, StartCheck: seriesPhantomStartCheck},
+		Timeout: 2 * time.Hour,
+		Run:     p.runSeriesPhantomRepair,
 	}
 }
 
-func (p *Plugin) runSeriesPhantomRepair(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runSeriesPhantomRepair(ctx context.Context, raw json.RawMessage, reporter taskkit.Reporter) error {
 	var params seriesPhantomRepairParams
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &params); err != nil {
@@ -78,7 +70,7 @@ func seriesPhantomStartCheck(params map[string]json.RawMessage, live bool) error
 // seriesPhantomRepair is the op body, split from the Run wrapper so tests can
 // assert on the result struct instead of scraping log lines. It returns the
 // result whenever the census completed, even when the apply then failed.
-func (p *Plugin) seriesPhantomRepair(ctx context.Context, params seriesPhantomRepairParams, reporter sdk.Reporter) (*seriesPhantomRepairResult, error) {
+func (p *Plugin) seriesPhantomRepair(ctx context.Context, params seriesPhantomRepairParams, reporter taskkit.Reporter) (*seriesPhantomRepairResult, error) {
 	mode, err := seriesPhantomMode(params.Mode)
 	if err != nil {
 		return nil, err
@@ -104,7 +96,7 @@ func (p *Plugin) seriesPhantomRepair(ctx context.Context, params seriesPhantomRe
 		},
 		InvalidateSeriesCache: p.deps.InvalidateSeriesCache,
 	}
-	env.StandDown = t6g7HeadStandDown(p.deps, reporter)
+	env.StandDown = t6g7HeadStandDown(p.scans(), reporter)
 	return seriesPhantomRepairCore(ctx, mode, dryRun, params, env)
 }
 

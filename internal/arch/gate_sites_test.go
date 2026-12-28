@@ -379,14 +379,12 @@ func TestGateSites_EachBypassFailsTheGuard(t *testing.T) {
 
 // gateOwners are the directories that own the legacy batch bucket: m4 imports
 // its rows into core's debounce family, flipshape keeps the family as a
-// retired claim after R3 deletes m4, registry is the HEAD implementation the
-// flip deletes, and the store layer defines the methods and the key (its
+// retired claim after R3 deletes m4, and the store layer defines the methods and the key (its
 // interface, the Pebble implementation, the mocks and the test adapter). Nothing
 // else names them.
 var gateOwners = []string{
 	"internal/books/cutover/m4/",
 	"internal/books/flipshape/",
-	"internal/operations/registry/",
 	"internal/books/store/",
 	"scripts/r2corpus/overlay/",
 }
@@ -450,11 +448,10 @@ func TestGateNames_NoOneReadsTheLegacyBatchBucket(t *testing.T) {
 // a file in an owner, which must pass.
 func TestGateNames_EachBypassFailsTheGuard(t *testing.T) {
 	files := map[string][]byte{
-		"internal/plugins/gotham/row8.go":       []byte("package gotham\n\nfunc add(s interface{ AddToBatchBucket(string, any) error }) error { return s.AddToBatchBucket(\"clues\", nil) }\n"),
-		"internal/plugins/gotham/row9.go":       []byte("package gotham\n\nconst key = \"op:batch:\" + \"clues\"\n"),
-		"internal/plugins/gotham/ok.go":         []byte("package gotham\n\nfunc ok() string { return \"op:batch\" }\n"),
-		"internal/books/cutover/m4/owner.go":    []byte("package m4\n\nfunc own(s interface{ ListBatchBucket(string) error }) error { return s.ListBatchBucket(\"op:batch:x\") }\n"),
-		"internal/operations/registry/owner.go": []byte("package registry\n\nvar k = \"op:batch:\"\n"),
+		"internal/plugins/gotham/row8.go":    []byte("package gotham\n\nfunc add(s interface{ AddToBatchBucket(string, any) error }) error { return s.AddToBatchBucket(\"clues\", nil) }\n"),
+		"internal/plugins/gotham/row9.go":    []byte("package gotham\n\nconst key = \"op:batch:\" + \"clues\"\n"),
+		"internal/plugins/gotham/ok.go":      []byte("package gotham\n\nfunc ok() string { return \"op:batch\" }\n"),
+		"internal/books/cutover/m4/owner.go": []byte("package m4\n\nfunc own(s interface{ ListBatchBucket(string) error }) error { return s.ListBatchBucket(\"op:batch:x\") }\n"),
 	}
 	got := gateNameFindings(files)
 	want := []string{

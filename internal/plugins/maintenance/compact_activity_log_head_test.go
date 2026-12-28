@@ -7,40 +7,19 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
 
-// compactActivityLogDef is HEAD's definition; its rationale is on compactActivityLogKind.
-func (p *Plugin) compactActivityLogDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              CompactActivityLogDefID,
-		Liveness:        sdk.LivenessManual,
-		ProgressTimeout: 20 * time.Minute,
-		Plugin:          "maintenance",
-		DisplayName:     "Compact activity log",
-		Description:     "Collapses activity entries older than the chosen cutoff into daily digests.",
-		// ResumeRequeue: each chunk folds and deletes its entries in one batch, so a re-run
-		// continues from the data (its cutoff moves later by the restart gap).
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.cleanup-activity-log",
-		Cancellable:     true,
-		Timeout:         6 * time.Hour,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runCompactActivityLog,
-	}
-}
-
 // headCompactRecordEnv is the HEAD shells' env: the reporter and p.deps.
 type headCompactRecordEnv struct {
 	p        *Plugin
-	reporter sdk.Reporter
+	reporter taskkit.Reporter
 }
 
 func (e headCompactRecordEnv) Log(level slog.Level, msg string, attrs ...slog.Attr) {
@@ -56,7 +35,7 @@ func (e headCompactRecordEnv) CompactActivityEntries(ctx context.Context, cutoff
 }
 
 // runCompactActivityLog is the v2 shell of maintenance.compact-activity-log.
-func (p *Plugin) runCompactActivityLog(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runCompactActivityLog(ctx context.Context, raw json.RawMessage, reporter taskkit.Reporter) error {
 	cutoff, startMsg, err := compactActivityLogPlan(raw, time.Now())
 	if err != nil {
 		return err
@@ -71,7 +50,7 @@ func (p *Plugin) runCompactActivityLog(ctx context.Context, raw json.RawMessage,
 // CompactActivityLogResult. The two ops differ only in how they compute
 // cutoff; everything after that is this function, so a fix to the liveness or
 // result shape cannot land on one and miss the other.
-func (p *Plugin) compactAndRecord(ctx context.Context, cutoff time.Time, startMsg, opName string, reporter sdk.Reporter) error {
+func (p *Plugin) compactAndRecord(ctx context.Context, cutoff time.Time, startMsg, opName string, reporter taskkit.Reporter) error {
 	result, err := compactAndRecordCore(ctx, cutoff, startMsg, headCompactRecordEnv{p: p, reporter: reporter})
 	if setErr := headops.ReporterSetResult(reporter, result); setErr != nil {
 		if err != nil {

@@ -88,10 +88,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // dryRun is the effective mode. A disagreement between the two spellings is
@@ -132,7 +134,7 @@ func (s rewritePathPrefixHeadReads) GetAllBookFilesCoreIncludingRetired() ([]dat
 
 // rewritePathPrefixHeadEnv is the env HEAD's shell (and the tests that call the
 // planner directly) hand the core.
-func rewritePathPrefixHeadEnv(store rewritePathPrefixStore, scan ScanController, live bool, reporter sdk.Reporter) rewritePathPrefixEnv {
+func rewritePathPrefixHeadEnv(store rewritePathPrefixStore, scan ScanController, live bool, reporter taskkit.Reporter) rewritePathPrefixEnv {
 	env := rewritePathPrefixEnv{
 		t6g7Env: t6g7HeadEnv(reporter, live),
 		Store:   rewritePathPrefixHeadReads{store},
@@ -144,38 +146,17 @@ func rewritePathPrefixHeadEnv(store rewritePathPrefixStore, scan ScanController,
 	return env
 }
 
-func (p *Plugin) rewritePathPrefixDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "maintenance.rewrite-path-prefix",
-		Preview:         sdk.PreviewSpec{Params: rewritePathPrefixParams{}},
-		Plugin:          "maintenance",
-		DisplayName:     "Rewrite a stored path prefix after a folder rename",
-		Description:     rewritePathPrefixHelp,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.rewrite-path-prefix",
-		// Declared write-set (dispatcher Gate 3b). BOTH resources: unlike
-		// missing-file-repoint, which touches only book_file rows, this op also
-		// rewrites Book.FilePath, so declaring only ResBookFiles would let it run
-		// beside a book-writing op.
-		Writes: []sdk.Resource{sdk.ResBooks, sdk.ResBookFiles},
-		// ResumeRestart with a checkpoint (run_cap.go). The rewrite itself is
-		// safe to re-run — a rewritten row no longer matches old_prefix, so it is
-		// not selected again, and nested prefixes are refused — but max (a
-		// sample, default 500) took the NEXT max books on a plain re-run, for up
-		// to twice the approved sample, and the per-row report was overwritten.
-		// A resume now spends only what max has left and appends its report to
-		// the interrupted attempt's.
-		ResumePolicy: sdk.ResumeRestart,
-		Liveness:     sdk.LivenessRunItems,
-		Cancellable:  true,
-		Capabilities: []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run: func(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) rewritePathPrefixDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "maintenance.rewrite-path-prefix",
+		Preview: previewtest.PreviewSpec{Params: rewritePathPrefixParams{}},
+		Run: func(ctx context.Context, raw json.RawMessage, reporter taskkit.Reporter) error {
 			return p.runRewritePathPrefix(ctx, raw, reporter)
 		},
 	}
 }
 
-func (p *Plugin) runRewritePathPrefix(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runRewritePathPrefix(ctx context.Context, rawParams json.RawMessage, reporter taskkit.Reporter) error {
 	resume, rawParams, err := headRunCap(rawParams, reporter)
 	if err != nil {
 		return fmt.Errorf("rewrite-path-prefix: %w", err)
@@ -200,7 +181,7 @@ func (p *Plugin) runRewritePathPrefix(ctx context.Context, rawParams json.RawMes
 	if rpErr != nil {
 		return fmt.Errorf("rewrite-path-prefix: %w", rpErr)
 	}
-	env := rewritePathPrefixHeadEnv(store, p.deps, !params.dryRun(), reporter)
+	env := rewritePathPrefixHeadEnv(store, p.scans(), !params.dryRun(), reporter)
 	env.Resume = resume
 	_, err = rewritePathPrefixRun(ctx, params, reportPath, env)
 	return err

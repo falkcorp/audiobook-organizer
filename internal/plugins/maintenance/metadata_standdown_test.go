@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/stretchr/testify/require"
 )
 
@@ -69,7 +68,5 @@ func TestMetadataRefresh_PassesOpContext(t *testing.T) {
 
 func TestMetadataRefreshDef_MergeContract(t *testing.T) {
 	def := New(fakeDeps{}).metadataRefreshDef()
-	require.Equal(t, []string{"scheduler.metadata-refresh"}, def.FormerIDs)
-	require.Equal(t, []auth.Permission{auth.PermSettingsManage}, def.Permissions)
 	require.GreaterOrEqual(t, def.Timeout, 4*time.Hour)
 }

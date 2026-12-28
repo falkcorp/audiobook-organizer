@@ -53,9 +53,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"time"
-
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // probeDirParams configures the op.
@@ -70,28 +71,16 @@ type probeDirParams struct {
 	Limit int `json:"limit"`
 }
 
-func (p *Plugin) probeDirectoryBooksDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "maintenance.probe-directory-books",
-		Preview:         sdk.PreviewSpec{Params: probeDirParams{}},
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "maintenance",
-		DisplayName:     "Probe directory-shaped books (tier 2 · re-classify)",
-		Description:     probeDirectoryBooksHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityNormal,
-		// Shares tier 1's key: both ops create book_file rows for the same
-		// unlinked population, and running them concurrently would let each see
-		// a half-repaired library.
-		ConcurrencyKey: "maintenance.relink-unlinked-books",
-		Cancellable:    true,
-		Timeout:        120 * time.Minute,
-		Capabilities:   []sdk.Capability{sdk.CapLibraryRead, sdk.CapFilesRead, sdk.CapLibraryWrite},
-		Run:            p.runProbeDirectoryBooks,
+func (p *Plugin) probeDirectoryBooksDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "maintenance.probe-directory-books",
+		Preview: previewtest.PreviewSpec{Params: probeDirParams{}},
+		Timeout: 120 * time.Minute,
+		Run:     p.runProbeDirectoryBooks,
 	}
 }
 
-func (p *Plugin) runProbeDirectoryBooks(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runProbeDirectoryBooks(ctx context.Context, raw json.RawMessage, reporter taskkit.Reporter) error {
 	params := probeDirParams{}
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &params); err != nil {

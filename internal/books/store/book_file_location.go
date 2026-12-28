@@ -10,10 +10,8 @@ import (
 
 // The location of a book_file row as a book_file repoint records it. These
 // lived in internal/undo until 2026-10-13; they moved here because HEAD's v3
-// SDK and its Writer (both since deleted) named them, and importing
-// internal/undo from either pulled undo's internal/merge closure
-// (backup, config, aidispatch, dedup/unified, ...) into the plugin SDK's
-// dependency closure (tools/cmd/sdkguard). Nothing here depends on undo: the
+// SDK and its Writer (both since deleted) named them and could not
+// import internal/undo's closure. Nothing here depends on undo: the
 // revert engine reads these, it does not own them.
 
 // ChangeTypeBookFileRepoint: the book_file row named in FieldName

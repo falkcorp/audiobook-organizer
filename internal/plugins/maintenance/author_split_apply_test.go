@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -17,7 +18,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // splitDeps drives runAuthorSplitScan with a real store, a steerable scan
@@ -211,7 +211,7 @@ func TestAuthorSplitScan_ApplyStopsBeforeNextCompositeWhenLeaseIsLost(t *testing
 	d.renewOK = func(call int) bool { return call == 1 } // only the first composite's beat
 
 	_, err = runSplit(t, d, `{"dry_run":false}`)
-	require.ErrorIs(t, err, registry.ErrScanStandDownLost)
+	require.ErrorIs(t, err, taskkit.ErrScanStandDownLost)
 	require.ErrorContains(t, err, "stopped before creating the parts of")
 
 	tim, gerr := st.GetAuthorByName("Tim Drake")
@@ -239,7 +239,7 @@ func TestAuthorSplitScan_ApplyStopsInPoolWhenLeaseIsLost(t *testing.T) {
 	d.renewOK = func(call int) bool { return call <= 3 }
 
 	_, err = runSplit(t, d, `{"dry_run":false}`)
-	require.ErrorIs(t, err, registry.ErrScanStandDownLost)
+	require.ErrorIs(t, err, taskkit.ErrScanStandDownLost)
 	require.ErrorContains(t, err, "author-split-scan stopped after")
 
 	kept, gerr := st.GetAuthorByID(composite.ID)
@@ -512,7 +512,7 @@ func TestAuthorSplitScan_ApplyStopsBeforeListingWhenLeaseIsLost(t *testing.T) {
 	d.renewOK = func(call int) bool { return call == 1 } // the part-creation beat only
 
 	_, err = runSplit(t, d, `{"dry_run":false}`)
-	require.ErrorIs(t, err, registry.ErrScanStandDownLost)
+	require.ErrorIs(t, err, taskkit.ErrScanStandDownLost)
 	require.ErrorContains(t, err, `stopped before listing books of "Bruce Wayne & Dick Grayson"`)
 
 	kept, gerr := st.GetAuthorByID(composite.ID)

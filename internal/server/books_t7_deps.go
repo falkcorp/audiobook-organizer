@@ -449,10 +449,6 @@ func (r booksT7Reads) IdentDirtySource() (identification.Source, error) {
 	return headIdentAdvance{s: r.s}.IdentDirtySource()
 }
 
-func (r booksT7Reads) OpActor(opID string) (opActorIdentity, error) {
-	return headBulkFetch{s: r.s}.OpActor(opID)
-}
-
 func (r booksT7Reads) Ready() bool {
 	return headBulkFetch{s: r.s}.Ready()
 }
@@ -697,10 +693,9 @@ func (w *booksT7Writer) ReleaseScanApply(scanID int, claimID string) error {
 	return w.gate.Err(context.Background(), "ReleaseScanApply", w.subject(), func() error { return headAIScanApply{s: w.s}.ReleaseScanApply(scanID, claimID) })
 }
 
-func (w *booksT7Writer) EnqueueContinuation(_ context.Context, next bulkMetadataFetchV2Params, _ opActorIdentity) (string, error) {
+func (w *booksT7Writer) EnqueueContinuation(_ context.Context, next bulkMetadataFetchV2Params) (string, error) {
 	// The next link is a run of this same kind, queued through the run so the
 	// executor records it as this run's child and it acts for the same actor.
-	// HEAD's actor options are its registry's: a native run carries its actor.
 	ref, err := w.rc.Enqueue(w.rc.Kind(), next)
 	if err != nil {
 		return "", err

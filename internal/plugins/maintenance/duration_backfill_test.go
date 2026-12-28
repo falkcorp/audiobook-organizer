@@ -109,12 +109,6 @@ func TestDurationReextract_Registered(t *testing.T) {
 	if def.ID != "maintenance.duration-backfill" {
 		t.Errorf("def ID = %q, want maintenance.duration-backfill", def.ID)
 	}
-	if def.ConcurrencyKey != "maintenance.duration-backfill" {
-		t.Errorf("ConcurrencyKey = %q", def.ConcurrencyKey)
-	}
-	if !def.Cancellable {
-		t.Error("op must be cancellable")
-	}
 	if def.Run == nil {
 		t.Error("op Run must be set")
 	}

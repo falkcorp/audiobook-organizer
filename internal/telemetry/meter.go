@@ -27,9 +27,10 @@ const ScopePrefix = "audiobook-organizer/"
 //   - counters are nouns ("...removed"), never "..._total": the exporter appends it;
 //   - histograms name the quantity ("...duration") and set WithUnit("s"), which
 //     yields "<name>_seconds"; sizes use WithUnit("By") -> "_bytes". Every
-//     histogram needs an entry in the bucket table (views.go) and passes it
-//     at creation as advice:
-//     metric.WithExplicitBucketBoundaries(HistogramBuckets()["<name>"]...);
+//     histogram passes its bucket boundaries at creation
+//     (metric.WithExplicitBucketBoundaries: the SDK's defaults stop at 10000)
+//     and has its row in
+//     internal/telemetrypolicy/testdata/histogram_buckets.golden;
 //   - gauges whose legacy Prometheus name ends in "_total" (books_total,
 //     search_index_docs_total, import_paths_total) keep that literal name:
 //     the exporter adds no suffix to a gauge; they use a bracket unit

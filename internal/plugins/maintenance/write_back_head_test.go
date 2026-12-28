@@ -7,32 +7,20 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"time"
-
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
-func (p *Plugin) bulkWriteBackDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "maintenance.bulk-write-back",
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "maintenance",
-		DisplayName:     "Bulk write-back",
-		Description:     bulkWriteBackHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityNormal,
-		ConcurrencyKey:  "maintenance.bulk-write-back",
-		Cancellable:     true,
-		Timeout:         240 * time.Minute,
-		Schedule:        nil,
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead, sdk.CapLibraryWrite, sdk.CapFilesRead, sdk.CapFilesWrite,
-		},
-		Run: p.runBulkWriteBack,
+func (p *Plugin) bulkWriteBackDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "maintenance.bulk-write-back",
+		Timeout: 240 * time.Minute,
+		Run:     p.runBulkWriteBack,
 	}
 }
 
-func (p *Plugin) runBulkWriteBack(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runBulkWriteBack(ctx context.Context, raw json.RawMessage, reporter taskkit.Reporter) error {
 	var params BulkWriteBackParams
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &params); err != nil {

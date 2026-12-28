@@ -263,8 +263,6 @@ func r2StoreRun(t *testing.T, work string, atReady func(*composed)) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	if atReady != nil {
-		// Deleted by the config copy-on-write lane; see quiesceBackgroundForFlipPUT.
-		quiesceBackgroundForFlipPUT(t, r.composed)
 		atReady(r.composed)
 	}
 	require.NoError(t, r.stop())

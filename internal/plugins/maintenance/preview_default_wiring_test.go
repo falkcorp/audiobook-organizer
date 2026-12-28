@@ -6,10 +6,9 @@ package maintenance
 import (
 	"context"
 	"encoding/json"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"strings"
 	"testing"
-
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // TestOps_DryRunRoutesThroughOpmode proves each op's mode goes through
@@ -28,7 +27,7 @@ func TestOps_DryRunRoutesThroughOpmode(t *testing.T) {
 	p := New(&fakeDeps{})
 	ops := []struct {
 		id  string
-		run func(context.Context, json.RawMessage, sdk.Reporter) error
+		run func(context.Context, json.RawMessage, taskkit.Reporter) error
 	}{
 		{"maintenance.tag-backfill", p.runTagBackfill},
 		{"maintenance.folder-cover-backfill", p.runFolderCoverBackfill},

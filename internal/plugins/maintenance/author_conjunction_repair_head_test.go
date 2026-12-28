@@ -7,10 +7,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // authorConjunctionRepairParams controls the repair.
@@ -45,36 +47,16 @@ type authorConjunctionRepairParams struct {
 	SkipAuthorIDs []int `json:"skip_author_ids,omitempty"`
 }
 
-func (p *Plugin) authorConjunctionRepairDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:          "maintenance.author-conjunction-repair",
-		Preview:     sdk.PreviewSpec{Params: authorConjunctionRepairParams{}},
-		Liveness:    sdk.LivenessManual,
-		Plugin:      "maintenance",
-		DisplayName: "Repair author names with a stranded ampersand",
-		Description: authorConjunctionRepairHelp,
-		// RESUME AUDIT 2026-09-11 (c): kept, with no checkpoint, because a
-		// from-zero restart is idempotent and cheap by construction. The work
-		// list is selected from CURRENT author names (authorConjunctionRe on
-		// GetAllAuthors), and every write removes its row from that selection:
-		// a rename changes the name so it no longer matches, and a merge deletes
-		// the row. A resumed run therefore recomputes the set, finds only what
-		// the first attempt did not reach, and re-does nothing. The whole set is
-		// tens of rows and runs in seconds, and dry_run and skip_author_ids
-		// travel in params untouched.
-		ResumePolicy:    sdk.ResumeRestart,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.author-conjunction-repair",
-		Writes:          []sdk.Resource{sdk.ResBooks},
-		Reads:           []sdk.Resource{sdk.ResBooks},
-		Cancellable:     true,
-		Timeout:         30 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runAuthorConjunctionRepair,
+func (p *Plugin) authorConjunctionRepairDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "maintenance.author-conjunction-repair",
+		Preview: previewtest.PreviewSpec{Params: authorConjunctionRepairParams{}},
+		Timeout: 30 * time.Minute,
+		Run:     p.runAuthorConjunctionRepair,
 	}
 }
 
-func (p *Plugin) runAuthorConjunctionRepair(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runAuthorConjunctionRepair(ctx context.Context, rawParams json.RawMessage, reporter taskkit.Reporter) error {
 	store := p.deps.OpsStore()
 	if store == nil {
 		return fmt.Errorf("database not initialized")

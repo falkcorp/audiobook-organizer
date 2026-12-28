@@ -18,7 +18,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/internal/transcode"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary/vptest"
 )
@@ -192,7 +192,6 @@ func TestLibraryTranscode_OtherEditionWithTheOutputNameIsNotAnEarlierRun(t *test
 
 func TestLibraryTranscode_ResumePolicies(t *testing.T) {
 	s := &Server{}
-	require.Equal(t, opsregistry.ResumeRequeue, s.libraryTranscodeDef().ResumePolicy)
 	require.Equal(t, tasks.ResumeFromZero, tasks.CommonOf(s.libraryTranscodeNative(t7Deps{}, nil)).Resume)
 }
 

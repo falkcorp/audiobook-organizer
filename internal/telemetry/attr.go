@@ -68,10 +68,6 @@ const (
 	Fixer   = attribute.Key("fixer")
 	Store   = attribute.Key("store")
 	Level   = attribute.Key("level")
-	// OpID breaks rule C1 (one value per operation run). It exists only on
-	// the legacy op_items_processed/op_items_total gauges, which 11-PR4
-	// replaces; it is scrape-only, so no new instrument may use it.
-	OpID = attribute.Key("op_id")
 )
 
 // Keys core's HTTP stage 2 (mediacore/httpapi, the HTTP server metrics since
@@ -99,7 +95,6 @@ var instrumentKeys = []attribute.Key{
 
 // scrapeOnlyKeys are on /metrics today but closed to new instruments.
 var scrapeOnlyKeys = []attribute.Key{
-	OpID,
 	HTTPRequestMethod, HTTPResponseStatusCode, HTTPRoute, NetworkProtocolName,
 	NetworkProtocolVersion, ServerAddress, ServerPort, URLScheme, ErrorType,
 }

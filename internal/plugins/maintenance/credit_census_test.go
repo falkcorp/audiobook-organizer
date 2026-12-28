@@ -14,7 +14,6 @@ import (
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // censusFakeStore is a hand-written creditCensusStore. A real PebbleStore runs
@@ -353,35 +352,6 @@ type censusResultReporter struct {
 
 func (r *censusResultReporter) SetResult(v any) error { r.result = v; return nil }
 
-// censusDefRegistry captures the defs a plugin registers.
-type censusDefRegistry struct{ defs []sdk.OperationDef }
-
-func (c *censusDefRegistry) RegisterOp(def sdk.OperationDef) error {
-	c.defs = append(c.defs, def)
-	return nil
-}
-
-func (c *censusDefRegistry) EnqueueOp(context.Context, string, any, ...sdk.EnqueueOption) (string, error) {
-	return "", nil
-}
-
-// creditCensusRegisteredDef returns the census def as Plugin.Register hands it
-// to the registry, failing when it is not registered.
-func creditCensusRegisteredDef(t *testing.T, p *Plugin) *sdk.OperationDef {
-	t.Helper()
-	reg := &censusDefRegistry{}
-	if err := p.Register(reg); err != nil {
-		t.Fatalf("Register: %v", err)
-	}
-	for i := range reg.defs {
-		if reg.defs[i].ID == "maintenance.credit-census" {
-			return &reg.defs[i]
-		}
-	}
-	t.Fatalf("maintenance.credit-census is not registered (%d defs)", len(reg.defs))
-	return nil
-}
-
 func runCensusForTest(t *testing.T, s creditCensusStore, concurrency int) (*creditCensusResult, error) {
 	t.Helper()
 	return runCreditCensusScan(context.Background(), s, &fakeReporter{}, concurrency)
@@ -521,21 +491,6 @@ func TestCreditCensus_GoneBook(t *testing.T) {
 	}
 }
 
-// The def is read-only: no write capability, no write resources, and it is in
-// the plugin's registered set (the golden ledger in internal/server covers the
-// production boot).
-func TestCreditCensus_DefIsReadOnlyAndRegistered(t *testing.T) {
-	def := creditCensusRegisteredDef(t, New(fakeDeps{}))
-	if len(def.Writes) != 0 {
-		t.Errorf("Writes = %v, want none", def.Writes)
-	}
-	for _, c := range def.Capabilities {
-		if c != sdk.CapLibraryRead {
-			t.Errorf("capability %v requested; the census is read only", c)
-		}
-	}
-}
-
 // End to end through the plugin's Run against a real PebbleStore: the result
 // is persisted through the reporter, and the book rows are untouched.
 func TestCreditCensus_RunOnPebblePersistsResultWithoutWrites(t *testing.T) {
@@ -563,7 +518,7 @@ func TestCreditCensus_RunOnPebblePersistsResultWithoutWrites(t *testing.T) {
 		before[id] = b
 	}
 
-	def := creditCensusRegisteredDef(t, New(fakeDeps{store: s}))
+	def := New(fakeDeps{store: s}).creditCensusDef()
 	rep := &censusResultReporter{}
 	if err := def.Run(context.Background(), nil, rep); err != nil {
 		t.Fatalf("Run: %v", err)

@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 )
 
@@ -33,7 +33,7 @@ func TestPreviewBehaviour_RepointVersionPrimary(t *testing.T) {
 	if params == nil {
 		params = opmode.DryRunParams{}
 	}
-	spec := opsregistry.PreviewSpec{Params: params}
+	spec := previewtest.PreviewSpec{Params: params}
 	got := append([]string(nil), spec.ModeKeys()...)
 	sort.Strings(got)
 	if want := []string{"apply", "dryRun", "dry_run"}; !reflect.DeepEqual(got, want) {

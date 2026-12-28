@@ -160,17 +160,3 @@ func TestRunDedupExactTriage_LogsDismissedCountInSummary(t *testing.T) {
 		t.Errorf("expected a summary log line containing 'dismissed=7', got: %v", reporter.logs)
 	}
 }
-
-// TestDedupExactTriageDef_DescriptionMentionsApply locks in that the op's
-// self-description tells operators about the apply=true purge path, not just
-// the original dry-run-only text.
-func TestDedupExactTriageDef_DescriptionMentionsApply(t *testing.T) {
-	p := &Plugin{}
-	def := p.dedupExactTriageDef()
-	if !strings.Contains(def.Description, "apply=true") {
-		t.Errorf("Description must mention apply=true, got: %q", def.Description)
-	}
-	if !strings.Contains(def.Description, "dismiss") {
-		t.Errorf("Description must mention dismissing purgeable candidates, got: %q", def.Description)
-	}
-}

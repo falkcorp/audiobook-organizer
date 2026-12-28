@@ -20,7 +20,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance/jobs"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/tasks/taskstest"
@@ -242,9 +242,9 @@ func (nopReporter) SetTotal(int)                {}
 func (nopReporter) Increment()                  {}
 func (nopReporter) Log(string, string, *string) {}
 
-// headRestartJobs is the jobs whose policy was ResumeRestart at HEAD; every
+// restartJobs is the jobs whose policy was ResumeRestart at HEAD; every
 // other job was ResumeRequeue.
-var headRestartJobs = map[string]bool{
+var restartJobs = map[string]bool{
 	"backfill-file-hashes":      true,
 	"bulk-deluge-import":        true,
 	"cleanup-empty-folders":     true,
@@ -254,41 +254,11 @@ var headRestartJobs = map[string]bool{
 	"scan-composer-tags":        true,
 }
 
-// headWrapperDef is the definition HEAD's wrapper (server
-// registerMaintenanceJobOp) built for job, frozen as the last HEAD's rule when
-// F5-18 step 4b took the wrapper out of the server's registration: the job's
-// name and description, its resume (headRestartJobs), its policy's timeout and key (the def ID when
-// it declares none), a preview exactly when the job advertises dry_run=true,
-// and settings.manage unless the job names its own permission.
-func headWrapperDef(job maintenance.MaintenanceJob) (def opsregistry.OperationDef, previews bool) {
-	policy := job.Policy()
-	id := "maintenance." + job.ID()
-	required := auth.PermSettingsManage
-	if pa, ok := job.(maintenance.PermissionAware); ok && pa.Permission() != "" {
-		required = auth.Permission(pa.Permission())
-	}
-	key := policy.ConcurrencyKey
-	if key == "" {
-		key = id
-	}
-	resume := opsregistry.ResumeRequeue
-	if headRestartJobs[job.ID()] {
-		resume = opsregistry.ResumeRestart
-	}
-	return opsregistry.OperationDef{
-		ID:             id,
-		DisplayName:    job.Name(),
-		Description:    job.Description(),
-		Timeout:        policy.Timeout,
-		ResumePolicy:   resume,
-		ConcurrencyKey: key,
-		Permissions:    []auth.Permission{required},
-	}, jobs.AdvertisedDryRunDefault(job)
-}
-
-// TestJobKinds_MatchHEADWrapper compares every kind with the definition HEAD's
-// wrapper registered for the same job (headWrapperDef).
-func TestJobKinds_MatchHEADWrapper(t *testing.T) {
+// TestJobKinds_CarryTheirJobsPolicy compares every kind with the job it runs:
+// the job's name and description, its policy's timeout and key, a preview
+// exactly when the job advertises dry_run=true, and settings.manage unless the
+// job names its own permission.
+func TestJobKinds_CarryTheirJobsPolicy(t *testing.T) {
 
 	var asked []tasks.Kind
 	scheduled := tasks.Kind("books.maintenance.dedup-books")
@@ -308,10 +278,6 @@ func TestJobKinds_MatchHEADWrapper(t *testing.T) {
 	for _, a := range books.AtomTable() {
 		atoms[a.Name] = a
 	}
-	resume := map[opsregistry.ResumePolicy]tasks.ResumePolicy{
-		opsregistry.ResumeRestart: tasks.ResumeContinue, opsregistry.ResumeRequeue: tasks.ResumeFromZero,
-		opsregistry.ResumeDrop: tasks.ResumeDrop, opsregistry.ResumeAsk: tasks.ResumeAsk,
-	}
 	checkpoints := map[string]bool{}
 	for id, j := range oracleJobs(t) {
 		checkpoints[id] = j.checkpoints
@@ -319,35 +285,37 @@ func TestJobKinds_MatchHEADWrapper(t *testing.T) {
 	var readOnly []string
 	for i, job := range all {
 		id := "maintenance." + job.ID()
-		head, previews := headWrapperDef(job)
+		policy, previews := job.Policy(), jobs.AdvertisedDryRunDefault(job)
+		required := auth.PermSettingsManage
+		if pa, ok := job.(maintenance.PermissionAware); ok && pa.Permission() != "" {
+			required = auth.Permission(pa.Permission())
+		}
 		d := defs[i]
 		c := tasks.CommonOf(d)
 
 		assert.Equal(t, tasks.Kind("books."+id), d.Kind(), id)
-		assert.Equal(t, head.DisplayName, c.Title, id)
-		assert.Equal(t, head.Description, c.Help, id)
-		wantResume := resume[head.ResumePolicy]
-		if head.ResumePolicy == opsregistry.ResumeRestart && !checkpoints[job.ID()] {
-			// HEAD re-enters a restarted job that never checkpoints from the
-			// top; that is ResumeFromZero, not "restore a checkpoint".
-			wantResume = tasks.ResumeFromZero
+		assert.Equal(t, job.Name(), c.Title, id)
+		assert.Equal(t, job.Description(), c.Help, id)
+		// A restarted job continues only when it checkpoints; otherwise it runs
+		// again from the top.
+		wantResume := tasks.ResumeFromZero
+		if restartJobs[job.ID()] && checkpoints[job.ID()] {
+			wantResume = tasks.ResumeContinue
 		}
 		assert.Equal(t, wantResume, c.Resume, "%s: resume", id)
-		assert.Equal(t, head.Timeout, c.Timeout, "%s: timeout", id)
-		assert.Equal(t, tasks.PriorityNormal, c.Priority, "%s: HEAD's priority is Normal", id)
-		assert.Equal(t, []tasks.ReadySignal{"books.memdb"}, c.Ready, "%s: HEAD waits for warmup", id)
+		assert.Equal(t, policy.Timeout, c.Timeout, "%s: timeout", id)
+		assert.Equal(t, tasks.PriorityNormal, c.Priority, "%s: priority", id)
+		assert.Equal(t, []tasks.ReadySignal{"books.memdb"}, c.Ready, "%s: waits for warmup", id)
 		assert.Empty(t, c.Perms.StartableByViewers, id)
 
-		// HEAD derives the key from the def ID when the job declares none; the
-		// native zero key is Key(Kind), the same domain.
-		if job.Policy().ConcurrencyKey == "" {
-			assert.Equal(t, head.ID, head.ConcurrencyKey, "%s: HEAD's derived key", id)
-			assert.Equal(t, tasks.Key(""), c.ConcurrencyKey, id)
-		} else {
-			assert.Equal(t, tasks.Key("books."+head.ConcurrencyKey), c.ConcurrencyKey, id)
+		// The zero key is Key(Kind): a job that declares none excludes itself.
+		wantKey := tasks.Key("")
+		if policy.ConcurrencyKey != "" {
+			wantKey = tasks.Key("books." + policy.ConcurrencyKey)
 		}
+		assert.Equal(t, wantKey, c.ConcurrencyKey, id)
 
-		// ReadOnly exactly when HEAD declares no preview (the jobs that advertise
+		// ReadOnly exactly when the job has no preview (the jobs that advertise
 		// dry_run=false); a previewable job is a declared writer.
 		assert.Equal(t, !previews, c.Effects.IsReadOnly(), "%s: ReadOnly <=> no preview", id)
 		assert.True(t, c.Effects.Declared(), id)
@@ -355,10 +323,9 @@ func TestJobKinds_MatchHEADWrapper(t *testing.T) {
 			readOnly = append(readOnly, job.ID())
 		}
 
-		// Start requirement: the atom table's route requirement for HEAD's atom.
-		require.Len(t, head.Permissions, 1, id)
-		atom, ok := atoms[string(head.Permissions[0])]
-		require.Truef(t, ok, "%s: HEAD permission %s is in no atom row", id, head.Permissions[0])
+		// Start requirement: the atom table's route requirement for the job's atom.
+		atom, ok := atoms[string(required)]
+		require.Truef(t, ok, "%s: permission %s is in no atom row", id, required)
 		assert.Equal(t, rbac.KindAllOf, c.Perms.Start.Kind(), id)
 		assert.Equal(t, atom.Route.Permissions(), c.Perms.Start.Permissions(), "%s: start requirement drifted from the atom table", id)
 

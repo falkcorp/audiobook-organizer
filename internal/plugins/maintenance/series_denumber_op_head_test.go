@@ -8,57 +8,20 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
-func (p *Plugin) seriesDenumberDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:          "maintenance.series-denumber",
-		Preview:     sdk.PreviewSpec{Params: SeriesDenumberParams{}},
-		Liveness:    sdk.LivenessManual,
-		Plugin:      "maintenance",
-		DisplayName: "Merge series that carry a book number in their name",
-		Description: seriesDenumberHelp,
-		// ResumeRestart with a checkpoint (run_cap.go). A from-zero restart
-		// recomputes the plan from the current series table, and the
-		// already-merged series are gone from it, so the merges themselves do
-		// not repeat. What broke a plain restart (RESUME AUDIT 2026-09-11 (b),
-		// when this was made ResumeDrop) is fixed by the checkpoint: Limit caps
-		// the APPLY set over every attempt, so a canary of 10 interrupted after
-		// 4 applies 6 more on resume, not the NEXT 10; and a resumed attempt
-		// appends its report and its .applied outcomes to the first attempt's,
-		// so the audit trail of the series that attempt merged is kept.
-		ResumePolicy:    sdk.ResumeRestart,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.series-denumber",
-		Cancellable:     true,
-		Timeout:         2 * time.Hour,
-		ProgressTimeout: 30 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		// Writes: the apply moves books between series and creates and deletes
-		// series rows. The dispatcher's write-set gate keeps ops whose declared
-		// writes intersect from running together (an op that declares none is
-		// invisible to it in both directions), so this is what keeps
-		// dedup.series-prune, series-normalize, series-merge, series-rename and
-		// repairs.apply, the ops that declare ResSeries, off the same rows while it
-		// runs. It does NOT cover maintenance.cleanup-series or any other
-		// maintenance job: those register with no Writes
-		// (internal/server/maintenance_job_op.go), so the gate cannot see them in
-		// either direction. cleanup-series guards its own side: its book writes
-		// (the unlink and the re-home) are compare-and-set on the series being
-		// cleaned, so a book this op has just moved is skipped, not undone, and its
-		// series delete is the store's check-and-delete (DeleteSeriesIfUnreferenced),
-		// so a series this op has just linked a book into is kept, not deleted. The
-		// two can still reach the same series from reads taken at different times,
-		// and the gate cannot hold one back for the other (see the todo.d fragment
-		// on maintenance job ops), so do not run both at once. The set is static
-		// per definition, so a dry run holds it too (as credits-backfill's does); it
-		// is read-only and short.
-		Writes: []sdk.Resource{sdk.ResBooks, sdk.ResSeries},
-		Run:    p.runSeriesDenumber,
+func (p *Plugin) seriesDenumberDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "maintenance.series-denumber",
+		Preview: previewtest.PreviewSpec{Params: SeriesDenumberParams{}},
+		Timeout: 2 * time.Hour,
+		Run:     p.runSeriesDenumber,
 	}
 }
 
@@ -110,7 +73,7 @@ func (s seriesDenumberHead) DeleteSeriesIfUnreferenced(id int, expectName string
 }
 
 // runSeriesDenumber is HEAD's shell over seriesDenumberCore.
-func (p *Plugin) runSeriesDenumber(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runSeriesDenumber(ctx context.Context, raw json.RawMessage, reporter taskkit.Reporter) error {
 	resume, raw, err := headRunCap(raw, reporter)
 	if err != nil {
 		return err
@@ -139,7 +102,7 @@ func (p *Plugin) runSeriesDenumber(ctx context.Context, raw json.RawMessage, rep
 	if params.Apply {
 		env.Writer = head
 		env.StandDown = func(ctx context.Context, _ string) (t6g7Hold, error) {
-			return standDownForApply(ctx, p.deps, reporter)
+			return standDownForApply(ctx, p.scans(), reporter)
 		}
 	}
 	_, err = seriesDenumberCore(ctx, params, env)
@@ -151,7 +114,7 @@ func (p *Plugin) runSeriesDenumber(ctx context.Context, raw json.RawMessage, rep
 // the gate, refuses the apply. The shared helper (acquireScanStandDownForApply)
 // answers held=false with no error for a nil controller so that ops with no
 // interlock run on; this one writes series rows library-wide and does not.
-func standDownForApply(ctx context.Context, scan ScanController, reporter sdk.Reporter) (t6g7Hold, error) {
+func standDownForApply(ctx context.Context, scan ScanController, reporter taskkit.Reporter) (t6g7Hold, error) {
 	holderID, held, release, err := acquireScanStandDownForApply(ctx, scan, reporter, "series-denumber apply")
 	if err != nil {
 		return t6g7Hold{}, fmt.Errorf("series-denumber: refusing to apply: acquire scan stand-down: %w", err)

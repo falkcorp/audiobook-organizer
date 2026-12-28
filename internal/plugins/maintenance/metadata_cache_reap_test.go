@@ -16,7 +16,7 @@ import (
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
+
 	"github.com/stretchr/testify/require"
 )
 
@@ -442,10 +442,6 @@ func TestMetadataCacheReap_DefDeclaresWriteCapabilityAndRerunsFromZeroOnResume(t
 	def := New(fakeDeps{}).metadataCacheReapDef()
 
 	require.Equal(t, "maintenance.metadata-cache-reap", def.ID)
-	require.Equal(t, sdk.ResumeRequeue, def.ResumePolicy,
-		"a delete pass interrupted by a restart re-runs from the start: a reaped row is not selected again and every row is re-resolved at delete time")
-	require.Contains(t, def.Capabilities, sdk.CapLibraryWrite,
-		"a delete op must not claim to be read-only")
 }
 
 // ---- the report must record what HAPPENED, not what was planned ----

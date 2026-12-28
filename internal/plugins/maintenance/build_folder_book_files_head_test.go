@@ -50,41 +50,24 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"runtime"
 	"time"
-
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
 
-func (p *Plugin) buildFolderBookFilesDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:          t6g2BuildFolderBookFilesID,
-		Preview:     sdk.PreviewSpec{Params: folderBuildParams{}},
-		Liveness:    sdk.LivenessRunItems,
-		Plugin:      "maintenance",
-		DisplayName: t6g2BuildFolderBookFilesTitle,
-		Description: t6g2BuildFolderBookFilesHelp,
-		// ResumeRestart with a checkpoint (run_cap.go). A re-run is otherwise
-		// safe: only rowless books are in scope, "no rows" is re-checked under
-		// the write, and each book's rows are one atomic batch. But a built book
-		// leaves scope, so a plain re-run of limit:N built the NEXT N, for up to
-		// twice the approved count; a resume takes what limit has left.
-		ResumePolicy:    sdk.ResumeRestart,
-		DefaultPriority: sdk.PriorityNormal,
-		// Shares relink's key: relink, probe-directory-books and this op all
-		// create rows for rowless books, and two of them at once would each
-		// see the other's half-built state.
-		ConcurrencyKey: "maintenance.relink-unlinked-books",
-		Cancellable:    true,
-		Timeout:        240 * time.Minute,
-		Capabilities:   []sdk.Capability{sdk.CapLibraryRead, sdk.CapFilesRead, sdk.CapLibraryWrite},
-		Run:            p.runBuildFolderBookFiles,
+func (p *Plugin) buildFolderBookFilesDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      t6g2BuildFolderBookFilesID,
+		Preview: previewtest.PreviewSpec{Params: folderBuildParams{}},
+		Timeout: 240 * time.Minute,
+		Run:     p.runBuildFolderBookFiles,
 	}
 }
 
-func (p *Plugin) runBuildFolderBookFiles(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runBuildFolderBookFiles(ctx context.Context, raw json.RawMessage, reporter taskkit.Reporter) error {
 	resume, raw, err := headRunCap(raw, reporter)
 	if err != nil {
 		return err
@@ -121,7 +104,7 @@ func (p *Plugin) runBuildFolderBookFiles(ctx context.Context, raw json.RawMessag
 // buildFolderBookFiles is the op body, separated from the plugin wiring so
 // tests can hand it a store directly. The store is both the read side and the
 // row creator; the pool is HEAD's, one worker per CPU.
-func buildFolderBookFiles(ctx context.Context, store folderBuildStore, params folderBuildParams, reporter sdk.Reporter) (*folderBuildReport, error) {
+func buildFolderBookFiles(ctx context.Context, store folderBuildStore, params folderBuildParams, reporter taskkit.Reporter) (*folderBuildReport, error) {
 	env := headT6G2Env(nil, reporter)
 	env.Items = headT6G2Items(reporter, runtime.NumCPU())
 	return buildFolderBookFilesCore(ctx, store, store, params, env)

@@ -59,27 +59,6 @@ var oracleVerb = regexp.MustCompile(`^(Create|Update|Delete|Set|Save|Add|Remove|
 // progress and liveness reporting, hashing, and the activity log's own sink.
 var oracleNotAWrite = regexp.MustCompile(`Reporter|LivenessToucher|hash\.Hash|ActivityLogWriter`)
 
-// oracleReporterOwn are the writes the run's reporter makes for itself, keyed by
-// "<calling function> <receiver>.<method>": the op-log and op-error rows and the
-// activity entry the operations registry persists for every run, whatever the
-// job, through the registry's own store. A job's log line reaches them in
-// production (logger.StandardLogger -> slog.Handler.Handle -> the registry's
-// fanoutHandler -> dbReporter.Log), which the walk sees once it walks the module's
-// implementations of an outside interface. They are not the job's effects, so
-// F5-18's fences must not be built from them (seams.d/F5-18m.md). Exempt only in
-// these functions: the same store methods called from anywhere else, job code
-// included, are still noted (TestOracleWalk_ReporterOwnIsScopedToItsFunctions).
-// An exempt call's implementations are not walked either. The activity mirror's
-// write is listed because its drain goroutine starts on the first Record (R3-05b),
-// so the walk reaches it from dbReporter.recordActivity.
-var oracleReporterOwn = map[string]bool{
-	"(*github.com/falkcorp/audiobook-organizer/internal/operations/registry.dbReporter).Log store.OpsV2Store.InsertOpErrorV2":                            true,
-	"(*github.com/falkcorp/audiobook-organizer/internal/operations/registry.dbReporter).recordActivity registry.ActivityRecorder.Record":                 true,
-	"(*github.com/falkcorp/audiobook-organizer/internal/operations/registry.activityMirror).write registry.ActivityRecorder.Record":                      true,
-	"(github.com/falkcorp/audiobook-organizer/internal/operations/registry.prodSchedulerStore).InsertOpErrorV2 registry.opRegistryStore.InsertOpErrorV2": true,
-	"(github.com/falkcorp/audiobook-organizer/internal/operations/registry.OpsV2DepAdapter).InsertOpErrorV2 store.OpsV2Store.InsertOpErrorV2":            true,
-}
-
 // oracleFileWriters are the os functions that change a file or directory.
 var oracleFileWriters = map[string]bool{
 	"Remove": true, "RemoveAll": true, "Rename": true, "WriteFile": true, "Chmod": true,
@@ -196,8 +175,6 @@ type oracleProgram struct {
 	// impls caches declaredImpls, cache resolve and ifaceOpen.
 	impls *oracleImplCache
 	cache *oracleResolveCache
-	// reporterOwn is oracleReporterOwn; a fixture test swaps in its own.
-	reporterOwn map[string]bool
 }
 
 // oracleCallGraph is VTA over every function of the module (and every synthetic
@@ -1637,23 +1614,12 @@ func derivedWrites(op *oracleProgram, runFn *ssa.Function) (kinds []string, evid
 					// result is the union. Progress and liveness reporting are
 					// not books writes (oracleNotAWrite), so their names are
 					// not judged, but what implements them is still walked.
-					// The run reporter's own persistence is neither noted nor
-					// recorded as a call here (the trace test reads the calls),
-					// only in the function oracleReporterOwn names.
-					own := op.reporterOwn[f.String()+" "+recv+"."+name]
-					if _, ok := calls[recv+"."+name]; !ok && !own {
+					if _, ok := calls[recv+"."+name]; !ok {
 						calls[recv+"."+name] = f.String()
 					}
 					verb := oracleVerb.MatchString(name)
-					if verb && !oracleNotAWrite.MatchString(recv) && !own {
+					if verb && !oracleNotAWrite.MatchString(recv) {
 						note(oracleResource(recv, name), recv+"."+name+" in "+f.String())
-					}
-					// Nor are its implementations walked: what persists the
-					// reporter's own rows (the activity mirror's drain, the
-					// activity service behind it) is the reporter's write all
-					// the way down, not the job's.
-					if own {
-						continue
 					}
 					// A method named like no write whose bodies the walk
 					// cannot read: of an interface declared outside the module
@@ -1748,7 +1714,7 @@ func derivedWrites(op *oracleProgram, runFn *ssa.Function) (kinds []string, evid
 					// package's own bodies are not walked.
 					if owner.Signature.Recv() != nil && oracleVerb.MatchString(owner.Name()) {
 						recv := types.TypeString(owner.Signature.Recv().Type(), func(p *types.Package) string { return p.Name() })
-						if !oracleNotAWrite.MatchString(recv) && !op.reporterOwn[f.String()+" "+recv+"."+owner.Name()] {
+						if !oracleNotAWrite.MatchString(recv) {
 							note(oracleResource(recv, owner.Name()), recv+"."+owner.Name()+" in "+f.String())
 						}
 					}
@@ -1886,7 +1852,7 @@ func loadOracleProgram(checkBuild bool, overlay map[string][]byte, patterns ...s
 	}
 	g, c := oracleCallGraph(prog)
 	return &oracleProgram{prog: prog, graph: g, cha: c, roots: ssapkgs, flows: buildOracleFlows(prog), impls: &oracleImplCache{m: map[string][]*ssa.Function{}},
-		cache: &oracleResolveCache{m: map[oracleCacheKey]oracleRes{}}, reporterOwn: oracleReporterOwn}, nil
+		cache: &oracleResolveCache{m: map[oracleCacheKey]oracleRes{}}}, nil
 }
 
 func loadOracleJobs() (map[string]oracleJob, error) {

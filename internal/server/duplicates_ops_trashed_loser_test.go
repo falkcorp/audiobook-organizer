@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"testing"
 	"time"
 
@@ -17,7 +18,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/cache"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // trashRerouteBook soft-deletes a book the way the user's trash does.
@@ -90,7 +90,7 @@ type resultReporter struct {
 
 func (r *resultReporter) SetResult(v any) error { r.result = v; return nil }
 
-var _ opsregistry.ResultSetter = (*resultReporter)(nil)
+var _ headops.ResultSetter = (*resultReporter)(nil)
 
 // The op itself: succeeds, and its result payload names the skipped loser.
 func TestBookMergeOpRun_ReportsSkippedTrashedLoser(t *testing.T) {

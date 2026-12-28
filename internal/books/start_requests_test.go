@@ -110,10 +110,9 @@ func TestStartRequests_NameRealKindsAndTheirRouteArm(t *testing.T) {
 		})
 	}
 	require.NotEmpty(t, starts)
-	// The forward of HEAD's op registry computes its kind from the op's id.
 	// maintenance_dispatcher.go builds the kind from the job id in the URL, after
 	// looking the job up.
-	computed := []string{"tasks_on_core.go", "maintenance_dispatcher.go"}
+	computed := []string{"maintenance_dispatcher.go"}
 	for _, s := range starts {
 		file := filepath.Base(strings.SplitN(s.pos, ":", 2)[0])
 		if s.kind == "" {

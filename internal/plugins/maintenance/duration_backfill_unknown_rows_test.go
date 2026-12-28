@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -25,7 +26,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/mediainfo"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/durtest"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
@@ -763,12 +763,6 @@ func TestUnknownRows_CancelledRunStillRecomputesWrittenBooks(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, got.Duration)
 	require.Equal(t, 30, *got.Duration)
-}
-
-// The op is on demand only.
-func TestUnknownRows_OpIsNotScheduled(t *testing.T) {
-	def := New(fakeDeps{}).durationBackfillDef()
-	require.Nil(t, def.Schedule, "unknownRows is on demand only; the op must carry no schedule")
 }
 
 // urSamePath creates one unknown row per hash at ONE path, each in its own book
@@ -1536,7 +1530,7 @@ func TestUnknownRows_FalseBookGrainFlagsAreHarmless(t *testing.T) {
 // production resolution (t6g4DeferAggregatesWriter), only when it has the
 // capability, HEAD's loop runner, and the result persisted on the reporter.
 func runUnknownRowsBackfillHEAD(p *Plugin, ctx context.Context, store unknownRowsStore, params durationReextractParams,
-	dryRun bool, reporter sdk.Reporter) error {
+	dryRun bool, reporter taskkit.Reporter) error {
 	var writer unknownRowsWriter
 	if w, ok := database.AsCapability[unknownRowsWriter](store); ok {
 		writer = w

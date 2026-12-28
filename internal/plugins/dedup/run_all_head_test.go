@@ -118,7 +118,7 @@ import (
 // defaultRunAllPollInterval is how often a running step's child row is read.
 const defaultRunAllPollInterval = 5 * time.Second
 
-func (p *Plugin) rescorePreview(ctx context.Context) (dedupengine.RescoreResult, error) {
+func (p *chainPlugin) rescorePreview(ctx context.Context) (dedupengine.RescoreResult, error) {
 	if p.rescorePreviewFn != nil {
 		return p.rescorePreviewFn(ctx)
 	}

@@ -7,16 +7,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"time"
-
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // RegisterBulkWriteBackOp registers the "library.bulk-write-back" v2 OperationDef.
 // The HTTP handler handleBulkWriteBack pre-filters books and passes the resulting
 // book IDs as params; the Run func executes the actual tag-write work.
-func (s *Server) RegisterBulkWriteBackOp(reg *opsregistry.Registry) error {
+func (s *Server) RegisterBulkWriteBackOp(reg *headops.Registry) error {
 	return reg.RegisterOp(s.bulkWriteBackDef())
 }
 
@@ -32,32 +31,11 @@ func summarizeBulkWriteBackQueued(params json.RawMessage) (int, int, string) {
 }
 
 // bulkWriteBackDef is HEAD's definition; its rationale is on bulkWriteBackNative.
-func (s *Server) bulkWriteBackDef() opsregistry.OperationDef {
-	return opsregistry.OperationDef{
-		ID:              bulkWriteBackOpID,
-		Liveness:        opsregistry.LivenessManual,
-		Plugin:          "library",
-		DisplayName:     "Bulk Tag Write-back",
-		Description:     "Write metadata from the database back to audio file tags for a set of audiobooks.",
-		DefaultPriority: opsregistry.PriorityNormal,
-		Cancellable:     true,
-		Timeout:         6 * time.Hour,
-		// RESUME AUDIT 2026-09-11 (a): keep ResumeRestart, and back it with a
-		// real checkpoint. Until now the only checkpoint on this path was the v1
-		// SaveCheckpoint inside runBulkWriteBack, keyed on a ULID minted per
-		// attempt and never read back, so every restart rewrote every file from
-		// the top of a six-hour run. Run now persists the remaining book ids as a
-		// done-set (workers finish out of order, so a count or cursor would skip
-		// stragglers) every bulkWriteBackCheckpointEvery books and once more on
-		// cancel; resumeRestart overlays it onto params, and MergeQueuedParams
-		// unions any newly queued books into that reduced set.
-		ResumePolicy:      opsregistry.ResumeRestart,
-		ConcurrencyKey:    bulkWriteBackOpID,
-		MergeQueuedParams: mergeBulkWriteBackQueuedParams,
-		SummarizeQueued:   summarizeBulkWriteBackQueued,
-		Permissions:       []auth.Permission{auth.PermLibraryEditMetadata},
-		Capabilities:      []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite, opsregistry.CapFilesWrite},
-		Run:               s.runBulkWriteBackOp,
+func (s *Server) bulkWriteBackDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      bulkWriteBackOpID,
+		Timeout: 6 * time.Hour,
+		Run:     s.runBulkWriteBackOp,
 	}
 }
 
@@ -65,7 +43,7 @@ func (s *Server) bulkWriteBackDef() opsregistry.OperationDef {
 // method rather than a closure so the resume test can drive it with a
 // recording reporter and a cancelled context. It is the v2 shell over
 // bulkWriteBackCore.
-func (s *Server) runBulkWriteBackOp(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
+func (s *Server) runBulkWriteBackOp(ctx context.Context, rawParams json.RawMessage, reporter taskkit.Reporter) error {
 	// No backup opt-out here: runBulkWriteBack applies tagger.WithoutBackup
 	// itself (owner decision D69), so every caller of it gets it.
 	var p bulkWriteBackOpParams

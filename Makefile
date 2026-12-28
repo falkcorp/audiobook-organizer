@@ -107,7 +107,7 @@ GO_STRIP_LDFLAGS := -s -w
         web-deps web-install web-build web-typecheck web-dev web-test web-lint web-lint-memory \
         test test-short test-short-shard test-fixtures test-all test-all-short test-nightly test-frontend test-e2e test-e2e-demo \
         coverage coverage-check coverage-check-short ci \
-        vet vet-darwin vet-integration test-schedparity mocks mockery-install mocks-check staticcheck staticcheck-install deadcode-install lint-deadcode-ratchet tasklint sdkguard bench-check pprof-check fmt-check \
+        vet vet-darwin vet-integration test-schedparity mocks mockery-install mocks-check staticcheck staticcheck-install deadcode-install lint-deadcode-ratchet tasklint bench-check pprof-check fmt-check \
         build-modules tidy-check genproto-exclude-root module-skew embed-check \
         docker docker-run docker-stop \
         release-dry-run release-snapshot version \
@@ -147,7 +147,6 @@ help:
 	@echo "  make test-e2e       - Run Playwright E2E tests"
 	@echo "  make coverage       - Generate coverage report"
 	@echo "  make coverage-check - Verify 30% coverage threshold"
-	@echo "  make sdkguard       - Assert pkg/plugin/sdk has no unexpected internal/ deps"
 	@echo "  make bench-check    - Typecheck the //go:build bench code"
 	@echo "  make pprof-check    - Vet + run the pprof-tagged tests (go vet/test -tags pprof)"
 	@echo "  make fmt-check      - Assert every Go file is gofmt-clean"
@@ -671,12 +670,6 @@ reconcile-paths:
 	@go build -o bin/reconcile-paths ./tools/cmd/reconcile-paths/
 	@echo "Built: bin/reconcile-paths"
 
-## sdkguard: Assert pkg/plugin/sdk has no unexpected internal/ dependencies
-sdkguard:
-	@echo "🔍 Running SDK guard (asserting no new internal/ deps in pkg/plugin/sdk)..."
-	@go run ./tools/cmd/sdkguard/main.go
-	@echo "✅ SDK guard passed"
-
 ## generate-permissions: Regenerate web/src/generated/permissions.ts from internal/books/atoms.go
 .PHONY: generate-permissions permissions-check
 generate-permissions:
@@ -735,7 +728,7 @@ pprof-check:
 
 ## fmt-check: Assert every Go file is gofmt-clean (verified nowhere until 2026-08-20)
 #
-# The third instance of the pattern that produced sdkguard and bench-check:
+# The third instance of the pattern that produced bench-check:
 # `grep -rn 'gofmt' .github/workflows/ Makefile` returned ZERO hits, so nothing
 # had ever checked formatting, and 43 files across 24 packages had drifted by
 # 2026-08-20. The sweep that fixed them had to land before this target could,
@@ -957,7 +950,7 @@ coverage-check-short:
 	echo "✅ Coverage $$coverage% meets floor $$floor%"
 
 ## ci: Fast CI check (short tests — prop tests skipped; use test-nightly for full suite)
-ci: mocks-check staticcheck tasklint sdkguard permissions-check types-check bench-check pprof-check fmt-check tidy-check vet-darwin vet-integration genproto-exclude-root test-schedparity module-skew embed-check test-all-short coverage-check-short lint-errcheck-ratchet lint-deadcode-ratchet
+ci: mocks-check staticcheck tasklint permissions-check types-check bench-check pprof-check fmt-check tidy-check vet-darwin vet-integration genproto-exclude-root test-schedparity module-skew embed-check test-all-short coverage-check-short lint-errcheck-ratchet lint-deadcode-ratchet
 	@echo "✅ All CI checks passed!"
 
 ## ci-remote: Same gates as `make ci`, sharded across the CI_NODES runner pool

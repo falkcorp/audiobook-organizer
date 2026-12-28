@@ -857,7 +857,7 @@
       "id": 19,
       "type": "timeseries",
       "title": "Operation duration p95 by type (repairs.*, maintenance.*)",
-      "description": "operation_duration_seconds is observed once per finished run attempt (wired 2026-10-03; it existed but was never called before).",
+      "description": "ops_run_duration_seconds is observed once per finished run attempt, by core's executor.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -874,7 +874,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.95, sum by (le, type) (rate(audiobook_organizer_operation_duration_seconds_bucket{type=~\"repairs.*|maintenance.*\"}[1h])))",
+          "expr": "histogram_quantile(0.95, sum by (le, def_id) (rate(audiobook_organizer_ops_run_duration_seconds_bucket{def_id=~\"books\\\\.(repairs|maintenance)\\\\..*\"}[1h])))",
           "legendFormat": "{{type}}",
           "range": true,
           "refId": "A"
@@ -1000,8 +1000,8 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (type) (increase(audiobook_organizer_operations_completed_total{type=~\"repairs.*|maintenance.*\"}[1h]))",
-          "legendFormat": "completed {{type}}",
+          "expr": "sum by (def_id) (increase(audiobook_organizer_ops_runs_total{def_id=~\"books\\\\.(repairs|maintenance)\\\\..*\",outcome=\"completed\"}[1h]))",
+          "legendFormat": "completed {{def_id}}",
           "range": true,
           "refId": "A"
         },
@@ -1010,8 +1010,8 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (type) (increase(audiobook_organizer_operations_failed_total{type=~\"repairs.*|maintenance.*\"}[1h]))",
-          "legendFormat": "failed {{type}}",
+          "expr": "sum by (def_id) (increase(audiobook_organizer_ops_runs_total{def_id=~\"books\\\\.(repairs|maintenance)\\\\..*\",outcome=~\"failed|timed_out\"}[1h]))",
+          "legendFormat": "failed {{def_id}}",
           "range": true,
           "refId": "B"
         },
@@ -1020,8 +1020,8 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (type) (increase(audiobook_organizer_operations_canceled_total{type=~\"repairs.*|maintenance.*\"}[1h]))",
-          "legendFormat": "canceled {{type}}",
+          "expr": "sum by (def_id) (increase(audiobook_organizer_ops_runs_total{def_id=~\"books\\\\.(repairs|maintenance)\\\\..*\",outcome=\"canceled\"}[1h]))",
+          "legendFormat": "canceled {{def_id}}",
           "range": true,
           "refId": "C"
         }
@@ -1065,8 +1065,8 @@
     {
       "id": 22,
       "type": "timeseries",
-      "title": "In-flight op progress (items processed)",
-      "description": "Flat line on a running op = stalled (OPS-5).",
+      "title": "Job progress (items per 30 minutes)",
+      "description": "0 on a running job = stalled (OPS-5).",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -1078,16 +1078,6 @@
         "h": 8
       },
       "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource}"
-          },
-          "expr": "audiobook_organizer_op_items_processed",
-          "legendFormat": "{{op_type}} {{op_id}}",
-          "range": true,
-          "refId": "A"
-        },
         {
           "datasource": {
             "type": "prometheus",

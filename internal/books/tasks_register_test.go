@@ -20,7 +20,6 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
 	"github.com/falkcorp/audiobook-organizer/internal/books/aicall"
-	"github.com/falkcorp/audiobook-organizer/internal/opsmetrics"
 	"github.com/falkcorp/mediacore/health"
 	corelog "github.com/falkcorp/mediacore/log"
 	"github.com/falkcorp/mediacore/module"
@@ -340,9 +339,7 @@ func TestTasksRegister_RecordsHealthAndTheLogPredicateOnly(t *testing.T) {
 	assert.Nil(t, rec.ChangeSink)
 }
 
-// The registration is live in a real boot with the predicate on, and absent
-// with it off. Each boots the composition in a child process, as serve does
-// (opsmetrics.Retire must run before anything makes the recorder).
+// The registration is live in a real boot, in a child process, as serve does.
 func TestTasksRegister_BootOnRegistersAndStartsTheExecutor(t *testing.T) {
 	if parent, _ := inFreshProcess(t); parent {
 		return
@@ -360,16 +357,6 @@ func TestTasksRegister_BootOnRegistersAndStartsTheExecutor(t *testing.T) {
 	// The executor is started: core's ops scope is on the served registry.
 	require.Eventually(t, func() bool { return servesFamily(t, ra.composed, opsCoreFamily) },
 		30*time.Second, 50*time.Millisecond, "core's ops scope never appeared: the executor did not start")
-	// HEAD's recorder is inert. Core's executor serves the same
-	// audiobook_organizer_ops_* names under its own scope once a run is recorded
-	// (F6-03's relay starts runs at boot), so a family's absence proves nothing
-	// about which recorder owns it. Ask opsmetrics instead: if Register's Retire
-	// ran before the first Default, Default is the no-op recorder and a later
-	// Retire is a no-op; if it did not, Default builds the live recorder here and
-	// Retire refuses with ErrRetireTooLate.
-	_ = opsmetrics.Default()
-	require.NoError(t, opsmetrics.Retire(),
-		"HEAD's ops recorder was live under the flip: Register did not retire it before its first use")
 }
 
 // opsCoreFamily is a family of core's ops scope that is exported before any run.

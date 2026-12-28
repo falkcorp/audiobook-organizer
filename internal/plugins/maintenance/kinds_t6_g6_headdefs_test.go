@@ -14,8 +14,6 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
@@ -23,15 +21,15 @@ import (
 // t6g6HeadItems is HEAD's pool: taskkit.RunItems over the indexes with the
 // worker count the parallelism names (RunItems clamps below 1 up to 1, so a
 // Sequential parallelism is the plain loop it was).
-func t6g6HeadItems(rep sdk.Reporter) t6g6ItemsFunc {
+func t6g6HeadItems(rep taskkit.Reporter) t6g6ItemsFunc {
 	return func(ctx context.Context, par tasks.Parallelism, n int, o t6g6ItemsOptions, fn func(ctx context.Context, i int) error) error {
 		idx := make([]int, n)
 		for i := range idx {
 			idx[i] = i
 		}
-		mode := opsregistry.ErrModeFail
+		mode := taskkit.ErrModeFail
 		if o.Collect {
-			mode = opsregistry.ErrModeCollect
+			mode = taskkit.ErrModeCollect
 		}
 		lbl := o.Label
 		if lbl == nil {
@@ -39,7 +37,7 @@ func t6g6HeadItems(rep sdk.Reporter) t6g6ItemsFunc {
 		}
 		return headops.RunItems(ctx, rep, idx, func(ctx context.Context, i int) error {
 			return fn(ctx, i)
-		}, opsregistry.RunItemsOptions{
+		}, taskkit.ItemsOptions{
 			Concurrency:    par.Workers(),
 			ErrMode:        mode,
 			ProgressOffset: o.ProgressBase,
@@ -50,7 +48,7 @@ func t6g6HeadItems(rep sdk.Reporter) t6g6ItemsFunc {
 }
 
 // t6g6HeadEnv fills the env from HEAD's Reporter.
-func t6g6HeadEnv(rep opsregistry.Reporter, live bool) t6g6Env {
+func t6g6HeadEnv(rep taskkit.Reporter, live bool) t6g6Env {
 	return t6g6Env{
 		Live: live,
 		Log: func(level slog.Level, msg string, attrs ...slog.Attr) {
@@ -70,7 +68,7 @@ func t6g6HeadEnv(rep opsregistry.Reporter, live bool) t6g6Env {
 
 // t6g6HeadStandDown is HEAD's stand-down (acquireScanStandDownForApply over the
 // plugin's scan controller).
-func t6g6HeadStandDown(scan ScanController, rep sdk.Reporter) func(ctx context.Context, reason string) (t6g6Hold, error) {
+func t6g6HeadStandDown(scan ScanController, rep taskkit.Reporter) func(ctx context.Context, reason string) (t6g6Hold, error) {
 	return func(ctx context.Context, reason string) (t6g6Hold, error) {
 		holderID, held, release, err := acquireScanStandDownForApply(ctx, scan, rep, reason)
 		if err != nil {

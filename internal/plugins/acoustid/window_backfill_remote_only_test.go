@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"io"
 	"os"
 	"path/filepath"
@@ -25,7 +26,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/fingerprint"
 	"github.com/falkcorp/audiobook-organizer/internal/fingerprint/workerapi"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // refPair is the configured reference pair in these tests: distinct from the
@@ -664,7 +664,7 @@ func startRemoteOnlyRun(t *testing.T, e *wbEnv, clock *testClock, p WindowBackfi
 
 // startRemoteOnlyRunWith is startRemoteOnlyRun with the reporter the run
 // reports through, for a test that has to see the heartbeat's reports.
-func startRemoteOnlyRunWith(t *testing.T, e *wbEnv, clock *testClock, p WindowBackfillParams, rep sdk.Reporter) (context.Context, chan error) {
+func startRemoteOnlyRunWith(t *testing.T, e *wbEnv, clock *testClock, p WindowBackfillParams, rep taskkit.Reporter) (context.Context, chan error) {
 	t.Helper()
 	prevPoll := windowDrainPoll
 	windowDrainPoll = 5 * time.Millisecond

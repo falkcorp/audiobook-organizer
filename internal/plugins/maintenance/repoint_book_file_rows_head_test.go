@@ -52,9 +52,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
@@ -67,26 +68,15 @@ func (r *rbfReport) summary() string {
 	return fmt.Sprintf("%s: %d planned, %d refused, %d repointed, %d failed", mode, r.Planned, r.Refused, r.Repointed, r.Failed)
 }
 
-func (p *Plugin) repointBookFileRowsDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              rbfOpID,
-		Preview:         sdk.PreviewSpec{Params: rbfParams{}},
-		DisplayName:     "Repoint missing book_file rows at a named file",
-		Description:     rbfHelp,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  rbfOpID,
-		Writes:          []sdk.Resource{sdk.ResBookFiles},
-		// A re-run is safe: a repointed row's file is present, so it is refused
-		// at the old-path-missing gate.
-		ResumePolicy: sdk.ResumeRequeue,
-		Cancellable:  true,
-		Liveness:     sdk.LivenessManual,
-		Capabilities: []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:          p.runRepointBookFileRows,
+func (p *Plugin) repointBookFileRowsDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      rbfOpID,
+		Preview: previewtest.PreviewSpec{Params: rbfParams{}},
+		Run:     p.runRepointBookFileRows,
 	}
 }
 
-func (p *Plugin) runRepointBookFileRows(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runRepointBookFileRows(ctx context.Context, raw json.RawMessage, reporter taskkit.Reporter) error {
 	var params rbfParams
 	if err := decodeStrictParams(raw, &params); err != nil {
 		return fmt.Errorf("%s: decode params: %w", rbfOpName, err)
@@ -108,7 +98,7 @@ func (p *Plugin) runRepointBookFileRows(ctx context.Context, raw json.RawMessage
 	if err != nil {
 		return fmt.Errorf("%s: resolve iTunes roots: %w", rbfOpName, err)
 	}
-	report, runErr := repointBookFileRows(ctx, rbfEnv{store: store, itunesRoots: roots, scan: p.deps}, params, reporter)
+	report, runErr := repointBookFileRows(ctx, rbfEnv{store: store, itunesRoots: roots, scan: p.scans()}, params, reporter)
 	if report != nil {
 		if sErr := headops.ReporterSetResult(reporter, report); sErr != nil {
 			reporter.Logger().Warn(rbfOpName+": result not persisted", "err", sErr)
@@ -122,7 +112,7 @@ func (p *Plugin) runRepointBookFileRows(ctx context.Context, raw json.RawMessage
 // planned ones. The list is hand-picked and small (rbfMaxRepoints), so it runs
 // sequentially; the one whole-library read is the claim pass, done once per
 // phase.
-func repointBookFileRows(ctx context.Context, env rbfEnv, params rbfParams, reporter sdk.Reporter) (*rbfReport, error) {
+func repointBookFileRows(ctx context.Context, env rbfEnv, params rbfParams, reporter taskkit.Reporter) (*rbfReport, error) {
 	if env.allCores == nil {
 		store := env.store
 		env.allCores = func() ([]database.BookFileCore, error) {
@@ -146,7 +136,7 @@ func repointBookFileRows(ctx context.Context, env rbfEnv, params rbfParams, repo
 }
 
 // rbfProgress stamps liveness. A failed progress write is logged, not fatal.
-func rbfProgress(reporter sdk.Reporter, done, total int, msg string) {
+func rbfProgress(reporter taskkit.Reporter, done, total int, msg string) {
 	if reporter == nil {
 		return
 	}

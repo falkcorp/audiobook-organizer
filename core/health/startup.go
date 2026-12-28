@@ -292,8 +292,6 @@ func CoreStartupSteps() []StartupStep {
 			Reason: "the secrets location must be sane before a key is read or written"},
 		{Name: "config.Validate", Class: Fatal,
 			Reason: "bad config must not serve"},
-		{Name: "opRegistrationGate", Class: Fatal,
-			Reason: "a hole in the operations registry makes ops vanish silently"},
 		{Name: "http", Class: Fatal,
 			Reason: "nothing to serve; a bind failure inside the listener goroutine exits the process"},
 	}

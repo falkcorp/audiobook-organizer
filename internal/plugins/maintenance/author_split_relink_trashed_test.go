@@ -13,9 +13,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // maintenance.author-split-scan (which absorbed scheduler.author-split-scan,
@@ -204,12 +202,5 @@ func TestAuthorSplitScan_RequeueAfterPartialApply(t *testing.T) {
 // policy.
 func TestAuthorSplitScanDef_MergeContract(t *testing.T) {
 	def := New(fakeDeps{}).authorSplitScanDef()
-	require.Equal(t, []string{"scheduler.author-split-scan"}, def.FormerIDs)
-	require.Equal(t, []auth.Permission{auth.PermSettingsManage}, def.Permissions)
 	require.GreaterOrEqual(t, def.Timeout, 2*time.Hour)
-	require.Equal(t, sdk.ResumeRequeue, def.ResumePolicy)
-	require.Equal(t, "maintenance.author-split-scan", def.ConcurrencyKey)
-	// The write set keeps it from interleaving with another writer of the rows
-	// the apply rewrites.
-	require.ElementsMatch(t, []sdk.Resource{sdk.ResBooks, sdk.ResAuthors}, def.Writes)
 }

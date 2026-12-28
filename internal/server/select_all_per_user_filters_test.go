@@ -6,6 +6,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"github.com/falkcorp/mediacore/tasks"
 	"log/slog"
 	"strings"
 	"sync"
@@ -15,12 +16,10 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex/searchindextest"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/internal/search"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
 
 // A select-all on a view filtered by a per-user term resolves against the
@@ -139,57 +138,17 @@ func TestSelectAllResolvesPerUserFiltersAgainstTheRequestingUser(t *testing.T) {
 	})
 }
 
-// The bulk fetch op learns who it acts for from its own operation row, which the
-// registry stamped from the verified request, and hands the same identity to the
-// continuation it queues (which re-resolves the selection and so needs it again).
-func TestOpActorReadsTheRowAndReplaysItOnASuccessor(t *testing.T) {
-	srv, _, _, _, cleanup := setupUserTagsAuthzTestServer(t)
-	defer cleanup()
-	store, ok := database.GetGlobalStore().(*database.PebbleStore)
-	require.True(t, ok, "expected a PebbleStore")
-
-	actor := "synthetic-user-id"
-	now := time.Now().UTC()
-	require.NoError(t, store.InsertOperationV2(database.OperationV2Row{
-		ID: "op-with-actor", DefID: "library.bulk-metadata-fetch", Plugin: "library", Status: "running",
-		Params: `{}`, ActorUserID: &actor, ActorAuthMethod: "session",
-		ActorPermissions: []string{"library.view"}, QueuedAt: now,
-	}))
-	require.NoError(t, store.InsertOperationV2(database.OperationV2Row{
-		ID: "op-no-actor", DefID: "library.bulk-metadata-fetch", Plugin: "library", Status: "running",
-		Params: `{}`, QueuedAt: now,
-	}))
-
-	got, err := srv.opActor("op-with-actor")
-	require.NoError(t, err)
-	assert.Equal(t, actor, got.userID)
-
-	var replay opsregistry.EnqueueOptions
-	for _, o := range got.options() {
-		o(&replay)
-	}
-	assert.Equal(t, actor, replay.ActorUserID)
-	assert.Equal(t, "session", replay.ActorAuthMethod)
-	assert.Equal(t, []string{"library.view"}, replay.ActorPermissions)
-
-	none, err := srv.opActor("op-no-actor")
-	require.NoError(t, err)
-	assert.Empty(t, none.userID)
-	assert.Empty(t, none.options(), "an op nobody enqueued must not invent an actor for its successor")
-
-	unknown, err := srv.opActor("")
-	require.NoError(t, err)
-	assert.Empty(t, unknown.userID)
-}
-
 // recordingReporter is an sdReporter that keeps what the op said, so a test can tell
 // which fetch path ran: the whole-library path opens with a "loading books" progress
 // line, a run over a resolved-to-nothing selection says so and stops.
 type recordingReporter struct {
 	sdReporter
-	mu   sync.Mutex
-	msgs []string
+	actor string // the user the run acts for
+	mu    sync.Mutex
+	msgs  []string
 }
+
+func (r *recordingReporter) ActorUserID() string { return r.actor }
 
 func (r *recordingReporter) UpdateProgress(_, _ int, msg string) error {
 	r.mu.Lock()
@@ -231,12 +190,7 @@ func TestBulkFetchOp_ASelectionThatResolvesToNothingFetchesNothing(t *testing.T)
 	require.NoError(t, err)
 
 	// The viewer has finished nothing, so read_status:finished matches no book.
-	now := time.Now().UTC()
-	require.NoError(t, store.InsertOperationV2(database.OperationV2Row{
-		ID: "op-select-none", DefID: "library.bulk-metadata-fetch", Plugin: "library", Status: "running",
-		Params: `{}`, ActorUserID: &viewer.ID, QueuedAt: now,
-	}))
-	srv.scanStandDownGateOverride = &sdGate{}
+	gateScans(srv, &sdGate{})
 	reg := capOpReg(t)
 	require.NoError(t, srv.RegisterBulkMetadataFetchOp(reg))
 	def, ok := reg.Def("library.bulk-metadata-fetch")
@@ -246,7 +200,7 @@ func TestBulkFetchOp_ASelectionThatResolvesToNothingFetchesNothing(t *testing.T)
 		t.Helper()
 		body, merr := json.Marshal(params)
 		require.NoError(t, merr)
-		rep = &recordingReporter{id: "op-select-none"}
+		rep = &recordingReporter{id: "op-select-none", actor: viewer.ID}
 		func() {
 			// The whole-library path goes on to use services this harness does not
 			// wire; reaching it is what is being observed, not how it ends.
@@ -283,53 +237,35 @@ func TestBulkFetchOp_ASelectionThatResolvesToNothingFetchesNothing(t *testing.T)
 	})
 }
 
+// A selection with a per-user filter is judged for the user who started the run,
+// read off the run itself. It used to be looked up in the old job rows, which no
+// run has had since the jobs moved to core, so every such run was refused.
+func TestBulkFetchKind_APerUserFilterIsJudgedForTheRunsActor(t *testing.T) {
+	srv, _, _, _, cleanup := setupUserTagsAuthzTestServer(t)
+	defer cleanup()
+	store, ok := database.GetGlobalStore().(*database.PebbleStore)
+	require.True(t, ok, "expected a PebbleStore")
+	store.WaitForWarmup()
+	viewer, err := store.GetUserByUsername("viewer")
+	require.NoError(t, err)
+
+	params, err := json.Marshal(map[string]any{"selection": operations.SelectionSpec{Filter: &operations.FilterSpec{
+		FieldFilters: []operations.FieldFilter{{Field: "read_status", Value: "finished"}}}}})
+	require.NoError(t, err)
+	n := runNatively(t, srv)
+	run := func(actor tasks.Actor) error {
+		n.Actor = actor
+		ref, serr := n.Start(context.Background(), "books.library.bulk-metadata-fetch", tasks.StartRequest{Params: params})
+		require.NoError(t, serr)
+		return n.Errs[ref.ID]
+	}
+	require.NoError(t, run(tasks.Actor{UserID: viewer.ID}))
+	require.ErrorContains(t, run(tasks.Actor{System: "scheduler"}), "per-user field", "no user, so there is nobody to judge it for")
+}
+
 func TestBulkFetchSelectionIsWholeLibrary(t *testing.T) {
 	assert.True(t, bulkFetchSelectionIsWholeLibrary(operations.SelectionSpec{}))
 	assert.False(t, bulkFetchSelectionIsWholeLibrary(operations.SelectionSpec{BookIDs: []string{"b1"}}))
 	assert.False(t, bulkFetchSelectionIsWholeLibrary(operations.SelectionSpec{Filter: &operations.FilterSpec{}}),
 		"even an empty filter is a filter: it was given")
-}
-
-// The op judges a per-user selection by the rows of the user who enqueued it, so a
-// byte-identical request from another user must not be folded into the first user's
-// active run (it would be judged by their rows). The def opts into DedupeSameActorOnly;
-// the same user asking twice still joins their own run.
-func TestBulkFetchOp_IdenticalPerUserSelectionsFromTwoUsersGetTheirOwnRuns(t *testing.T) {
-	srv, _, _, _, cleanup := setupUserTagsAuthzTestServer(t)
-	defer cleanup()
-	store, ok := database.GetGlobalStore().(*database.PebbleStore)
-	require.True(t, ok, "expected a PebbleStore")
-	admin, err := store.GetUserByUsername("admin")
-	require.NoError(t, err)
-	viewer, err := store.GetUserByUsername("viewer")
-	require.NoError(t, err)
-
-	reg := opsregistry.New(store, slog.New(slog.DiscardHandler), 1, nil)
-	require.NoError(t, srv.RegisterBulkMetadataFetchOp(reg))
-	def, ok := reg.Def("library.bulk-metadata-fetch")
-	require.True(t, ok)
-	require.True(t, def.DedupeSameActorOnly)
-
-	params := map[string]any{"selection": operations.SelectionSpec{Filter: &operations.FilterSpec{
-		FieldFilters: []operations.FieldFilter{{Field: "read_status", Value: "unstarted"}}}}}
-	as := func(userID string) []opsregistry.EnqueueOption {
-		return []opsregistry.EnqueueOption{opsregistry.WithActor(userID), headops.WithActorPermissions([]string{"library.edit_metadata"})}
-	}
-	enqueue := func(userID string) string {
-		t.Helper()
-		id, eerr := reg.EnqueueOp(context.Background(), "library.bulk-metadata-fetch", params, as(userID)...)
-		require.NoError(t, eerr)
-		return id
-	}
-
-	first := enqueue(admin.ID)
-	second := enqueue(viewer.ID)
-	assert.NotEqual(t, first, second, "the second user's selection was folded into the first user's run")
-	for id, want := range map[string]string{first: admin.ID, second: viewer.ID} {
-		row, gerr := store.GetOperationV2(id)
-		require.NoError(t, gerr)
-		require.NotNil(t, row.ActorUserID)
-		assert.Equal(t, want, *row.ActorUserID)
-	}
-	assert.Equal(t, first, enqueue(admin.ID), "the same user asking again still joins their own run")
 }

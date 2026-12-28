@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"strings"
 	"sync"
@@ -15,7 +16,7 @@ import (
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/durtest"
 )
 
@@ -58,7 +59,7 @@ func (r *concurrentReporter) loggedText() string {
 func (r *concurrentReporter) Logger() *slog.Logger   { return slog.Default() }
 func (r *concurrentReporter) Checkpoint(_ any) error { return nil }
 func (r *concurrentReporter) IsCanceled() bool       { return false }
-func (r *concurrentReporter) RunPhase(ctx context.Context, _ string, fn func(context.Context, registry.Reporter) error) error {
+func (r *concurrentReporter) RunPhase(ctx context.Context, _ string, fn func(context.Context, taskkit.Reporter) error) error {
 	return fn(ctx, r)
 }
 func (r *concurrentReporter) Trigger(_ context.Context, _ string, _ any) error { return nil }

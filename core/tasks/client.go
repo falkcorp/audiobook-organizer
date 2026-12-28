@@ -171,6 +171,10 @@ var ErrModeUnset = errors.New("tasks: start mode not stated")
 // 500 (seams.d/F2-03.md names this as the SDK seam).
 var ErrNotPermitted = errors.New("executor: actor not permitted")
 
+// ReasonWatchdog is the RunView.Reason of a run the executor stopped because it
+// reported nothing for its ProgressTimeout (5T.3.6).
+const ReasonWatchdog = "watchdog"
+
 // RunView is the read model of one run: what Client.Get/Runs return. GET
 // /runs[/{id}], core.task.run-changed.v1 and core.task.finished.v1 serialise
 // it through RunPayload, its wire form (topics.go); RunView itself carries no

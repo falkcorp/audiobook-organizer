@@ -9,24 +9,14 @@ package previewtest
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"slices"
 	"strings"
-
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
-
-// modeKeyOrder is every mode key, in the order they are reported.
-var modeKeyOrder = []string{registry.ModeKeyDryRun, registry.ModeKeyDryRunCamel, registry.ModeKeyApply, registry.ModeKeyLive}
 
 // modeKeyWritesWhenTrue: apply and live write when true, dry_run and dryRun
 // when false.
 func modeKeyWritesWhenTrue(k string) bool {
-	return k == registry.ModeKeyApply || k == registry.ModeKeyLive
-}
-
-func modeErrorf(format string, args ...any) error {
-	return &registry.ModeError{Msg: fmt.Sprintf(format, args...)}
+	return k == ModeKeyApply || k == ModeKeyLive
 }
 
 // Resolve applies mode ("", "preview" or "live") to params, a JSON object,
@@ -46,8 +36,8 @@ func modeErrorf(format string, args ...any) error {
 //     have exactly one switch true.
 //   - StartCheck, when declared, sees the result last.
 //
-// Every error is a *registry.ModeError.
-func Resolve(p registry.PreviewSpec, params json.RawMessage, mode string) (json.RawMessage, error) {
+// Every error is a *ModeError.
+func Resolve(p PreviewSpec, params json.RawMessage, mode string) (json.RawMessage, error) {
 	if p.IsZero() {
 		return nil, modeErrorf("no preview declared")
 	}
@@ -55,9 +45,9 @@ func Resolve(p registry.PreviewSpec, params json.RawMessage, mode string) (json.
 		return nil, modeErrorf("preview declaration is unusable: %v", err)
 	}
 	switch mode {
-	case "", registry.ModePreview, registry.ModeLive:
+	case "", ModePreview, ModeLive:
 	default:
-		return nil, modeErrorf(`mode must be %q or %q`, registry.ModePreview, registry.ModeLive)
+		return nil, modeErrorf(`mode must be %q or %q`, ModePreview, ModeLive)
 	}
 	m, err := paramsObject(params)
 	if err != nil {
@@ -93,9 +83,9 @@ func Resolve(p registry.PreviewSpec, params json.RawMessage, mode string) (json.
 		if err != nil {
 			return nil, err
 		}
-		md := registry.ModePreview
+		md := ModePreview
 		if v == modeKeyWritesWhenTrue(k) {
-			md = registry.ModeLive
+			md = ModeLive
 		}
 		if err := imply(k, md); err != nil {
 			return nil, err
@@ -113,21 +103,21 @@ func Resolve(p registry.PreviewSpec, params json.RawMessage, mode string) (json.
 		}
 		if v {
 			on = append(on, k)
-			if err := imply(k, registry.ModeLive); err != nil {
+			if err := imply(k, ModeLive); err != nil {
 				return nil, err
 			}
 		}
 	}
 
 	if mode == "" {
-		mode = registry.ModePreview
+		mode = ModePreview
 		if stated != "" {
 			mode = stated
 		}
 	} else if stated != "" && stated != mode {
 		return nil, modeErrorf("mode %s contradicts %s in params", mode, statedBy)
 	}
-	live := mode == registry.ModeLive
+	live := mode == ModeLive
 	for _, k := range keys {
 		m[k] = jsonBool(live == modeKeyWritesWhenTrue(k))
 	}
@@ -144,7 +134,7 @@ func Resolve(p registry.PreviewSpec, params json.RawMessage, mode string) (json.
 	}
 	if p.StartCheck != nil {
 		if err := p.StartCheck(m, live); err != nil {
-			return nil, &registry.ModeError{Msg: err.Error()}
+			return nil, &ModeError{Msg: err.Error()}
 		}
 	}
 	out, merr := json.Marshal(m)

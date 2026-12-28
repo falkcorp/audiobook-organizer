@@ -7,12 +7,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"log/slog"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
@@ -31,37 +32,16 @@ type reparseFileIntrosParams struct {
 	opmode.DryRunParams
 }
 
-func (p *Plugin) reparseFileIntrosDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              reparseFileIntrosID,
-		Preview:         sdk.PreviewSpec{Params: reparseFileIntrosParams{}},
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "maintenance",
-		DisplayName:     "Re-parse stored file intro transcripts",
-		Description:     reparseFileIntrosHelp,
-		ResumePolicy:    sdk.ResumeRestart,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  reparseFileIntrosID,
-		// NO Writes declaration, for the reason on fileIntroTranscribeDef: the op
-		// writes only the intro group of one row at a time (ReparseBookFileIntro,
-		// under the row's lock, compare-and-swap on the stored bytes), and a
-		// whole-row writer that reads under that lock cannot revert it because the
-		// shared book_file merge classes keep the group (bookFileFieldClasses). The
-		// scanner's batch upsert takes the same file stripes from its lookup to its
-		// commit, so it cannot interleave with a write here. The start gate and the
-		// wait before every chunk's writes are kept all the same: the other ops in
-		// fileIntroBusyOps (import, folder auto-scan, bulk metadata apply) and the
-		// batch paths that take no file stripe (moves, deletes) have not been checked
-		// against this field, so the op does not run alongside them.
-		Cancellable:     true,
-		Timeout:         6 * time.Hour,
-		ProgressTimeout: 10 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runReparseFileIntros,
+func (p *Plugin) reparseFileIntrosDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      reparseFileIntrosID,
+		Preview: previewtest.PreviewSpec{Params: reparseFileIntrosParams{}},
+		Timeout: 6 * time.Hour,
+		Run:     p.runReparseFileIntros,
 	}
 }
 
-func (p *Plugin) runReparseFileIntros(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runReparseFileIntros(ctx context.Context, rawParams json.RawMessage, reporter taskkit.Reporter) error {
 	store := p.deps.OpsStore()
 	if store == nil {
 		return fmt.Errorf("database not initialized")

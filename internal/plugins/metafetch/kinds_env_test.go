@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"strings"
 	"sync"
@@ -17,8 +18,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/mediacore/tasks"
-
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // probeKind names the throwaway kinds the pool tests run under (not a real kind).
@@ -54,7 +53,7 @@ func (r *envRecorder) messages() []string {
 	return append([]string(nil), r.msgs...)
 }
 
-var _ sdk.Reporter = (*envRecorder)(nil)
+var _ taskkit.Reporter = (*envRecorder)(nil)
 
 func anyMessageContains(msgs []string, sub string) bool {
 	for _, m := range msgs {

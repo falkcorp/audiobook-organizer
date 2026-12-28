@@ -7,33 +7,24 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
-func (p *Plugin) authorBooksLegacyRetireDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              authorBooksLegacyRetireID,
-		Preview:         sdk.PreviewSpec{Params: opmode.DryRunParams{}},
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "maintenance",
-		DisplayName:     t6g2AuthorBooksLegacyRetireTitle,
-		Description:     t6g2AuthorBooksLegacyRetireHelp,
-		ResumePolicy:    sdk.ResumeRestart,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  authorBooksLegacyRetireID,
-		Writes:          []sdk.Resource{sdk.ResAuthors},
-		Reads:           []sdk.Resource{sdk.ResBooks, sdk.ResAuthors},
-		Cancellable:     true,
-		Timeout:         60 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runAuthorBooksLegacyRetire,
+func (p *Plugin) authorBooksLegacyRetireDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      authorBooksLegacyRetireID,
+		Preview: previewtest.PreviewSpec{Params: opmode.DryRunParams{}},
+		Timeout: 60 * time.Minute,
+		Run:     p.runAuthorBooksLegacyRetire,
 	}
 }
 
-func (p *Plugin) runAuthorBooksLegacyRetire(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runAuthorBooksLegacyRetire(ctx context.Context, raw json.RawMessage, reporter taskkit.Reporter) error {
 	var params opmode.DryRunParams
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &params); err != nil {

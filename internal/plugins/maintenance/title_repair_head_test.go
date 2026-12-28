@@ -7,11 +7,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // titleRepairParams controls maintenance.title-repair. Dry-run is the default:
@@ -20,26 +22,16 @@ type titleRepairParams struct {
 	Apply bool `json:"apply"`
 }
 
-func (p *Plugin) titleRepairDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "maintenance.title-repair",
-		Preview:         sdk.PreviewSpec{Params: titleRepairParams{}},
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "maintenance",
-		DisplayName:     "Repair leaked chapter-tag titles (CONS-17b)",
-		Description:     titleRepairHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.title-repair",
-		Cancellable:     true,
-		Timeout:         4 * time.Hour,
-		Schedule:        nil,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runTitleRepair,
+func (p *Plugin) titleRepairDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "maintenance.title-repair",
+		Preview: previewtest.PreviewSpec{Params: titleRepairParams{}},
+		Timeout: 4 * time.Hour,
+		Run:     p.runTitleRepair,
 	}
 }
 
-func (p *Plugin) runTitleRepair(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runTitleRepair(ctx context.Context, raw json.RawMessage, reporter taskkit.Reporter) error {
 	var params titleRepairParams // Apply=false → dry-run (safe default)
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &params); err != nil {

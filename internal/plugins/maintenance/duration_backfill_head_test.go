@@ -80,18 +80,19 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"sync"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
 
-func (p *Plugin) durationBackfillDef() sdk.OperationDef {
-	return sdk.OperationDef{
+func (p *Plugin) durationBackfillDef() headops.OperationDef {
+	return headops.OperationDef{
 		// The one duration op. It absorbed maintenance.duration-backfill and
 		// maintenance.purge-millisecond-durations on 2026-09-21: those two were
 		// the SAME millisecond-divide check written twice, neither of them ever
@@ -105,33 +106,10 @@ func (p *Plugin) durationBackfillDef() sdk.OperationDef {
 		// different cost class, and Macs-only under the no-decode-on-the-server
 		// rule. It is this op's UPSTREAM: the field it fills is the first source
 		// of truth the segment loop below consults.
-		ID:          durationBackfillOpID,
-		Preview:     sdk.PreviewSpec{Params: durationReextractParams{}},
-		Liveness:    sdk.LivenessManual,
-		Plugin:      "maintenance",
-		DisplayName: "Backfill book durations",
-		Description: "The single duration operation. Reads the real per-file duration already stored from fingerprinting (AcoustIDFingerprintDurationSec) first — a fast DB pass — " +
-			"and falls back to ffprobe only for never-fingerprinted files. Handles both multi-file and virtual single-file books. " +
-			"Corrects Book.Duration where the old fileSize÷bitrate estimate was wrong (PR #1555; m4b/m4a were ~2× too short). " +
-			"Never overwrites a real duration with an estimate, and skips books with any unreadable segment. " +
-			"Default dry-run previews counts (incl. fingerprint vs ffprobe split); set dryRun=false to apply. " +
-			"Workers param (default 4) controls ffprobe concurrency — higher = faster ffprobe tail. " +
-			"Set onlyMissingDuration=true to scope the run to books with no known duration. " +
-			"mode=unknownRows is the row-grain pass: it walks book_file rows in ANY book (copies and books/itunes rows included, read-only on disk) that no one has measured, " +
-			"borrows a duration from a sibling row at the same path, promotes the fingerprint duration, then ffprobes the rest (absent files are not probed; rows excluded from scanning are skipped); narrow it with fileIds / bookIds. On demand only.",
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  durationBackfillOpID,
-		// Declared write-set (dispatcher Gate 3b). This op rewrites book_file
-		// rows but never declared it, so nothing stopped it running beside
-		// maintenance.dedupe-book-file-rows — which deletes book_file rows and
-		// documents that it must never share the resource with another writer.
-		Writes:       []sdk.Resource{sdk.ResBookFiles},
-		Cancellable:  true,
-		Timeout:      120 * time.Minute,
-		Schedule:     nil,
-		Capabilities: []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:          p.runDurationBackfill,
+		ID:      durationBackfillOpID,
+		Preview: previewtest.PreviewSpec{Params: durationReextractParams{}},
+		Timeout: 120 * time.Minute,
+		Run:     p.runDurationBackfill,
 	}
 }
 
@@ -153,7 +131,7 @@ func durationPoolHEAD(ctx context.Context, workers, _ int, jobs <-chan database.
 }
 
 // runDurationBackfill is the v2 shell around runDurationBackfillCore (rule R2 item 2).
-func (p *Plugin) runDurationBackfill(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runDurationBackfill(ctx context.Context, raw json.RawMessage, reporter taskkit.Reporter) error {
 	params := durationReextractParams{Workers: 4, SkipAgeDays: 90} // safe defaults
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &params); err != nil {

@@ -55,7 +55,7 @@ func (p coreLibraryScanProbe) LibraryScanRunning() bool {
 // libraryScanProbe is the probe the acoustid plugin yields to: core's runs
 // under the tasks flip, none without it.
 func (s *Server) libraryScanProbe() interface{ LibraryScanRunning() bool } {
-	if s.tasksOnCore == nil || s.taskClient == nil {
+	if s.taskClient == nil {
 		return nil
 	}
 	return coreLibraryScanProbe{client: s.taskClient}

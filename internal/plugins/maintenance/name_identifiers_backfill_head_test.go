@@ -7,12 +7,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
+
 	"github.com/falkcorp/mediacore/tasks"
 
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
@@ -25,29 +26,16 @@ type nameIdentHeadParams struct {
 	nameIdentifiersBackfillParams
 }
 
-func (p *Plugin) nameIdentifiersBackfillDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:           nameIdentifiersBackfillID,
-		Preview:      sdk.PreviewSpec{Params: nameIdentHeadParams{}},
-		Liveness:     sdk.LivenessRunItems,
-		Plugin:       "maintenance",
-		DisplayName:  "Backfill identifiers read from file and folder names",
-		Description:  nameIdentifiersBackfillHelp,
-		ResumePolicy: sdk.ResumeDrop,
-		// A restart has nothing to resume: the live path takes explicit ids and
-		// fills only empty fields, so running the same ids again changes nothing.
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  nameIdentifiersBackfillID,
-		Writes:          []sdk.Resource{sdk.ResBooks},
-		Cancellable:     true,
-		Timeout:         2 * time.Hour,
-		ProgressTimeout: 10 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runNameIdentifiersBackfill,
+func (p *Plugin) nameIdentifiersBackfillDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      nameIdentifiersBackfillID,
+		Preview: previewtest.PreviewSpec{Params: nameIdentHeadParams{}},
+		Timeout: 2 * time.Hour,
+		Run:     p.runNameIdentifiersBackfill,
 	}
 }
 
-func (p *Plugin) runNameIdentifiersBackfill(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runNameIdentifiersBackfill(ctx context.Context, rawParams json.RawMessage, reporter taskkit.Reporter) error {
 	store := p.deps.OpsStore()
 	if store == nil {
 		return fmt.Errorf("database not initialized")
@@ -87,13 +75,13 @@ func (p *Plugin) runNameIdentifiersBackfill(ctx context.Context, rawParams json.
 
 // nameIdentHeadItems is HEAD's pool: taskkit.RunItems over the chunks with the
 // worker count the parallelism names, in Collect mode, with the counter label.
-func nameIdentHeadItems(rep sdk.Reporter) nameIdentPool {
+func nameIdentHeadItems(rep taskkit.Reporter) nameIdentPool {
 	return func(ctx context.Context, par tasks.Parallelism, chunks [][]database.BookCore, o t6g7ItemsOptions, fn func(ctx context.Context, chunk []database.BookCore) error) error {
-		mode := registry.ErrModeFail
+		mode := taskkit.ErrModeFail
 		if o.Collect {
-			mode = registry.ErrModeCollect
+			mode = taskkit.ErrModeCollect
 		}
-		return headops.RunItems(ctx, rep, chunks, fn, registry.RunItemsOptions{
+		return headops.RunItems(ctx, rep, chunks, fn, taskkit.ItemsOptions{
 			Concurrency:   par.Workers(),
 			ErrMode:       mode,
 			ProgressTotal: o.ProgressTotal,

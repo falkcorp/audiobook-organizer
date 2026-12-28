@@ -18,7 +18,7 @@ import (
 
 	"github.com/cockroachdb/pebble/v2"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -213,8 +213,6 @@ func TestActivityFilterIndexBackfill_RefusesWithoutPebbleStore(t *testing.T) {
 func TestActivityFilterIndexBackfill_DefSharesCompactionKey(t *testing.T) {
 	p := New(&afibDeps{})
 	def := p.activityFilterIndexBackfillDef()
-	assert.Equal(t, p.nightlyCompactActivityLogDef().ConcurrencyKey, def.ConcurrencyKey,
-		"must never run while compaction deletes rows")
 	assert.Equal(t, "maintenance.activity-filter-index-backfill", def.ID)
 }
 
@@ -540,14 +538,6 @@ func TestActivityFilterIndexReconcile_CheckStampsAreThrottled(t *testing.T) {
 	require.NoError(t, reconcilePlugin(f).runActivityFilterIndexBackfill(context.Background(), reconcileParams, rep))
 	// start stamp + first check + second-interval check + two reindex chunks
 	assert.Equal(t, 5, rep.stamps)
-}
-
-// The reconcile stamps liveness by hand, so the def must declare it: the
-// RunItems declaration was only true of the full backfill.
-func TestActivityFilterIndexBackfillDef_DeclaresManualLiveness(t *testing.T) {
-	if got := (&Plugin{}).activityFilterIndexBackfillDef().Liveness; got != sdk.LivenessManual {
-		t.Fatalf("Liveness = %v, want LivenessManual", got)
-	}
 }
 
 // End to end on a real store: a store written by an older build (rows, no

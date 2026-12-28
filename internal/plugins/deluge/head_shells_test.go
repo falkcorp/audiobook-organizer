@@ -9,17 +9,15 @@ import (
 	"fmt"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"log/slog"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	delugeclient "github.com/falkcorp/audiobook-organizer/internal/deluge"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
-	"github.com/falkcorp/audiobook-organizer/internal/testutil/headparams"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
+
 	"github.com/falkcorp/mediacore/tasks"
 
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
@@ -57,8 +55,8 @@ func newHeadPlugin(client *delugeclient.Client, cache *delugeclient.ProtectedPat
 // this does not, so the op-ID ledger guard (internal/server
 // TestOpIDs_NoRenameWithoutAlias) can enumerate the plugin's IDs and FormerIDs
 // from a zero-value Plugin. Keep Register's list and this one the same list.
-func (p *headPlugin) OperationDefs() []sdk.OperationDef {
-	return []sdk.OperationDef{
+func (p *headPlugin) OperationDefs() []headops.OperationDef {
+	return []headops.OperationDef{
 		p.protectedPathsSyncDef(),
 		p.centralizationDef(),
 		p.pathUpdateDef(),
@@ -81,31 +79,16 @@ type pluginStore interface {
 	linkBackfillStore
 }
 
-func (p *headPlugin) centralizationDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "deluge.centralize",
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "deluge",
-		DisplayName:     "Centralize Deluge books",
-		Description:     centralizeHelp,
-		ResumePolicy:    sdk.ResumeRestart,
-		DefaultPriority: sdk.PriorityNormal,
-		ConcurrencyKey:  "deluge.centralize",
-		Cancellable:     true,
-		Timeout:         24 * time.Hour,
-		Run:             p.runCentralization,
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead,
-			sdk.CapLibraryWrite,
-			sdk.CapFilesRead,
-			sdk.CapFilesWrite,
-		},
-		MinCheckpointInterval: 30 * time.Second,
+func (p *headPlugin) centralizationDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "deluge.centralize",
+		Timeout: 24 * time.Hour,
+		Run:     p.runCentralization,
 	}
 }
 
 // runCentralization is the v2 shell: HEAD's Run over centralizeCore.
-func (p *headPlugin) runCentralization(ctx context.Context, _ json.RawMessage, reporter sdk.Reporter) error {
+func (p *headPlugin) runCentralization(ctx context.Context, _ json.RawMessage, reporter taskkit.Reporter) error {
 	env := centralizeEnv{
 		kindEnv:  headEnv(reporter, true),
 		Cfg:      &config.AppConfig,
@@ -123,34 +106,12 @@ func (p *headPlugin) runCentralization(ctx context.Context, _ json.RawMessage, r
 	return err
 }
 
-func (p *headPlugin) pathUpdateDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "deluge.path-update",
-		Preview:         sdk.PreviewSpec{Params: pathUpdateParams{}},
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "deluge",
-		DisplayName:     "Update Deluge torrent path",
-		Description:     pathUpdateHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityNormal,
-		ConcurrencyKey:  "deluge.path-update",
-		Cancellable:     false,
-		Timeout:         1 * time.Minute,
-		Run:             p.runPathUpdate,
-		// CapFilesWrite: core.move_storage relocates the torrent's files on
-		// disk. CapNetworkGeneric: the call goes to the Deluge Web UI.
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead,
-			sdk.CapFilesWrite,
-			sdk.CapNetworkGeneric,
-		},
-		// Event-triggered: fires on book.relocated events.
-		Triggers: []sdk.EventSubscription{
-			{
-				EventName: "book.relocated",
-				Handler:   p.handleBookRelocated,
-			},
-		},
+func (p *headPlugin) pathUpdateDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "deluge.path-update",
+		Preview: previewtest.PreviewSpec{Params: pathUpdateParams{}},
+		Timeout: 1 * time.Minute,
+		Run:     p.runPathUpdate,
 	}
 }
 
@@ -165,35 +126,9 @@ type pathUpdateParams struct {
 	DryRunCamel *bool `json:"dryRun,omitempty"`
 }
 
-func (p *headPlugin) handleBookRelocated(ctx context.Context, payload any) error {
-	// payload is expected to be a string (book ID) from the event bus.
-	bookID, ok := payload.(string)
-	if !ok {
-		return fmt.Errorf("book.relocated payload is not a string")
-	}
-
-	// Placeholder; nothing enqueues this today. The params below are built
-	// and discarded (see the end of this function), and nothing in the repo
-	// publishes book.relocated. DryRun is set live so that whoever wires this
-	// up does not inherit the op's preview default by accident: a relocation
-	// event wants the move made, and an omitted dry_run would queue a run that
-	// moves nothing.
-	params := pathUpdateParams{BookID: bookID, DryRun: headparams.Live()}
-	paramsBytes, err := json.Marshal(params)
-	if err != nil {
-		return fmt.Errorf("marshal params: %w", err)
-	}
-
-	// The event handler doesn't have access to the registry for re-enqueueing,
-	// so this is a placeholder. In practice, the event bus will call RunOperation
-	// directly with these params.
-	_ = paramsBytes
-	return nil
-}
-
 // runPathUpdate is the v2 shell: HEAD's Run (params, the dry_run/dryRun
 // switch) over pathUpdateCore.
-func (p *headPlugin) runPathUpdate(ctx context.Context, params json.RawMessage, reporter sdk.Reporter) error {
+func (p *headPlugin) runPathUpdate(ctx context.Context, params json.RawMessage, reporter taskkit.Reporter) error {
 	var args pathUpdateParams
 	if err := json.Unmarshal(params, &args); err != nil {
 		return fmt.Errorf("unmarshal params: %w", err)
@@ -216,28 +151,12 @@ func (p *headPlugin) runPathUpdate(ctx context.Context, params json.RawMessage, 
 	return err
 }
 
-func (p *headPlugin) linkBackfillDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              linkBackfillOpID,
-		Preview:         sdk.PreviewSpec{Params: linkBackfillParams{}},
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "deluge",
-		DisplayName:     "Link Deluge torrents to library files",
-		Description:     linkBackfillHelp,
-		ResumePolicy:    sdk.ResumeRestart, // idempotent: a linked row is skipped as already_linked
-		DefaultPriority: sdk.PriorityNormal,
-		ConcurrencyKey:  linkBackfillOpID,
-		Writes:          []sdk.Resource{sdk.ResBookFiles},
-		Permissions:     []auth.Permission{auth.PermIntegrationsManage},
-		Cancellable:     true,
-		Timeout:         4 * time.Hour,
-		Run:             p.runLinkBackfill,
-		// Manual only: no Schedule, no Triggers.
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead,
-			sdk.CapLibraryWrite,
-			sdk.CapFilesRead,
-		},
+func (p *headPlugin) linkBackfillDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      linkBackfillOpID,
+		Preview: previewtest.PreviewSpec{Params: linkBackfillParams{}},
+		Timeout: 4 * time.Hour,
+		Run:     p.runLinkBackfill,
 	}
 }
 
@@ -262,7 +181,7 @@ type linkBackfillParams struct {
 
 // runLinkBackfill is the v2 shell: HEAD's Run (params, the dry_run/dryRun
 // switch) over linkBackfillCore.
-func (p *headPlugin) runLinkBackfill(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
+func (p *headPlugin) runLinkBackfill(ctx context.Context, raw json.RawMessage, reporter taskkit.Reporter) error {
 	var params linkBackfillParams
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &params); err != nil {
@@ -305,26 +224,16 @@ func (p *headPlugin) runLinkBackfill(ctx context.Context, raw json.RawMessage, r
 	return err
 }
 
-func (p *headPlugin) protectedPathsSyncDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "deluge.protected-paths-sync",
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "deluge",
-		DisplayName:     "Sync protected paths from Deluge",
-		Description:     protectedPathsSyncHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "deluge.protected-paths-sync",
-		Cancellable:     false,
-		Timeout:         5 * time.Minute,
-		Run:             p.runProtectedPathsSync,
-		// Scheduled to run every 30 minutes (matches the TTL of the cache).
-		Schedule: new("*/30 * * * *"),
+func (p *headPlugin) protectedPathsSyncDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "deluge.protected-paths-sync",
+		Timeout: 5 * time.Minute,
+		Run:     p.runProtectedPathsSync,
 	}
 }
 
 // runProtectedPathsSync is the v2 shell: HEAD's Run over protectedPathsSyncCore.
-func (p *headPlugin) runProtectedPathsSync(ctx context.Context, _ json.RawMessage, reporter sdk.Reporter) error {
+func (p *headPlugin) runProtectedPathsSync(ctx context.Context, _ json.RawMessage, reporter taskkit.Reporter) error {
 	env := protectedPathsSyncEnv{kindEnv: headEnv(reporter, true)}
 	// An untyped nil when the plugin has no cache: a typed nil would pass the
 	// core's check and fail inside Refresh.
@@ -338,15 +247,15 @@ func (p *headPlugin) runProtectedPathsSync(ctx context.Context, _ json.RawMessag
 // headItems is HEAD's pool: taskkit.RunItems over the indexes with the worker
 // count the parallelism names (RunItems clamps below 1 up to 1, so a Sequential
 // parallelism is the plain loop it was).
-func headItems(rep sdk.Reporter) kindItemsFunc {
+func headItems(rep taskkit.Reporter) kindItemsFunc {
 	return func(ctx context.Context, par tasks.Parallelism, n int, o kindItemsOptions, fn func(ctx context.Context, i int) error) error {
 		idx := make([]int, n)
 		for i := range idx {
 			idx[i] = i
 		}
-		mode := opsregistry.ErrModeFail
+		mode := taskkit.ErrModeFail
 		if o.Collect {
-			mode = opsregistry.ErrModeCollect
+			mode = taskkit.ErrModeCollect
 		}
 		lbl := o.Label
 		if lbl == nil {
@@ -354,7 +263,7 @@ func headItems(rep sdk.Reporter) kindItemsFunc {
 		}
 		return headops.RunItems(ctx, rep, idx, func(ctx context.Context, i int) error {
 			return fn(ctx, i)
-		}, opsregistry.RunItemsOptions{
+		}, taskkit.ItemsOptions{
 			Concurrency:    par.Workers(),
 			ErrMode:        mode,
 			ProgressOffset: o.ProgressBase,
@@ -366,7 +275,7 @@ func headItems(rep sdk.Reporter) kindItemsFunc {
 
 // headEnv fills the env from HEAD's Reporter, Checkpoint included. Only a def
 // whose core calls env.Checkpoint uses it.
-func headEnv(rep opsregistry.Reporter, live bool) kindEnv {
+func headEnv(rep taskkit.Reporter, live bool) kindEnv {
 	e := headEnvBase(rep, live)
 	e.Checkpoint = rep.Checkpoint
 	return e
@@ -376,7 +285,7 @@ func headEnv(rep opsregistry.Reporter, live bool) kindEnv {
 // checkpoints (link-backfill resumes through its start_after cursor). Leaving
 // the hook unbound keeps that visible to TestResumeRestartDefsCheckpoint, which
 // would otherwise read a shared binding as a checkpoint the run never writes.
-func headEnvBase(rep opsregistry.Reporter, live bool) kindEnv {
+func headEnvBase(rep taskkit.Reporter, live bool) kindEnv {
 	return kindEnv{
 		Live: live,
 		Progress: func(current, total int, msg string) {

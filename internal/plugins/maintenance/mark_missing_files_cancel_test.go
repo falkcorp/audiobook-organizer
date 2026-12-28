@@ -12,9 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/stretchr/testify/require"
 )
 
@@ -155,8 +154,5 @@ func TestMarkMissing_CancelStopsApplyStatPass(t *testing.T) {
 func TestMarkMissingFilesDef_CarriesRetiredJobBehaviour(t *testing.T) {
 	def := (&Plugin{}).markMissingFilesDef()
 	require.Equal(t, "maintenance.mark-missing-files", def.ID)
-	require.Equal(t, []auth.Permission{auth.PermSettingsManage}, def.Permissions)
 	require.GreaterOrEqual(t, def.Timeout, 4*time.Hour)
-	require.Contains(t, def.Capabilities, registry.CapLibraryRead)
-	require.Contains(t, def.Capabilities, registry.CapLibraryWrite)
 }

@@ -161,7 +161,7 @@ func TestBooksT7Writer_ContinuationIsAChildOfTheSameKind(t *testing.T) {
 	w := deps.NewWriter(tasks.NewRC(h))
 
 	next := bulkMetadataFetchV2Params{Continuation: 2}
-	id, err := w.EnqueueContinuation(context.Background(), next, opActorIdentity{userID: "u"})
+	id, err := w.EnqueueContinuation(context.Background(), next)
 	require.NoError(t, err)
 	require.Equal(t, "child-1", id)
 	require.Equal(t, []tasks.Kind{kind}, h.kinds)

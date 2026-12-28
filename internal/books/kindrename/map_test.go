@@ -5,7 +5,6 @@ package kindrename_test
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -82,103 +81,53 @@ func TestKindRenameMap_CoversEveryInput(t *testing.T) {
 	}
 }
 
-func params(t testing.TB, v any) json.RawMessage {
-	t.Helper()
-	raw, err := json.Marshal(v)
-	if err != nil {
-		t.Fatal(err)
+// TestKindRenameMap_RulesTable: one case per rule 1-5, over Lookup.
+func TestKindRenameMap_RulesTable(t *testing.T) {
+	for _, tc := range []struct {
+		defID string
+		rule  kindrename.Rule
+		want  tasks.Kind
+	}{
+		// Rule 1: the T4 table, every row.
+		{"maintenance.db-optimize", kindrename.RuleCore, "core.storage.compact"},
+		{"maintenance.db-census-exact", kindrename.RuleCore, "core.storage.census"},
+		{"maintenance.purge-old-logs", kindrename.RuleCore, "core.log.journal.prune"},
+		{"maintenance.throttle-reset", kindrename.RuleCore, "core.integrations.release-holds"},
+		{"diagnostics.export", kindrename.RuleCore, "core.diagnostics.export"},
+		{"maintenance.window", kindrename.RuleCore, "core.window.nightly"},
+		// Rule 2: the fixer names the kind, so the entry has none.
+		{"repairs.plan", kindrename.RuleRepairs, ""},
+		{"repairs.apply", kindrename.RuleRepairs, ""},
+		// Rule 3: an alias goes where its canonical ID goes (a core kind, a books kind).
+		{"scheduler.db-optimize", kindrename.RuleAlias, "core.storage.compact"},
+		{"maintenance.dedup-llm-review", kindrename.RuleAlias, "books.dedup.llm-review"},
+		// Rule 4: every other registered ID; the wrapped maintenance IDs included.
+		{"acoustid.backfill", kindrename.RuleBooks, "books.acoustid.backfill"},
+		{"maintenance.external-id-backfill", kindrename.RuleBooks, "books.maintenance.external-id-backfill"},
+		{"maintenance.retention-and-hygiene", kindrename.RuleBooks, "books.maintenance.retention-and-hygiene"},
+		{"library.scan", kindrename.RuleBooks, "books.library.scan"},
+		// Rule 5: tombstoned, or deleted by the flip.
+		{"maintenance.itunes-heal", kindrename.RuleRetired, "books.retired.itunes.heal"},
+		{"itunes.import", kindrename.RuleRetired, "books.retired.itunes.import"},
+		{"maintenance.batch-poller", kindrename.RuleRetired, "books.retired.maintenance.batch-poller"},
+		{"operations.backfill-legacy-status", kindrename.RuleRetired, "books.retired.operations.backfill-legacy-status"},
+	} {
+		tg, ok := kindrename.Lookup(tc.defID)
+		if !ok || tg.Rule != tc.rule || tg.Kind != tc.want {
+			t.Errorf("Lookup(%q) = %+v, %v; want kind %q by rule %v", tc.defID, tg, ok, tc.want, tc.rule)
+		}
 	}
-	return raw
+	if tg, ok := kindrename.Lookup("gotham.signal-test"); ok {
+		t.Errorf("Lookup of an ID HEAD never had = %+v", tg)
+	}
 }
 
-// TestKindRenameMap_RulesTable: one case per rule 1-6, the library.scan
-// run-level split, the scheduler-name rule with its library_scan_full
-// exception, batch_poller and transcode.
-func TestKindRenameMap_RulesTable(t *testing.T) {
-	type c struct {
-		name   string
-		defID  string
-		params json.RawMessage
-		rule   kindrename.Rule
-		want   tasks.Kind
-		mode   tasks.Mode
-		plan   tasks.RunID
-		refuse bool
-	}
-	cases := []c{
-		// Rule 1: the T4 table, every row.
-		{name: "rule1 db-optimize", defID: "maintenance.db-optimize", rule: kindrename.RuleCore, want: "core.storage.compact", mode: tasks.ModeLive},
-		{name: "rule1 db-census-exact", defID: "maintenance.db-census-exact", rule: kindrename.RuleCore, want: "core.storage.census", mode: tasks.ModeLive},
-		{name: "rule1 purge-old-logs", defID: "maintenance.purge-old-logs", rule: kindrename.RuleCore, want: "core.log.journal.prune", mode: tasks.ModeLive},
-		{name: "rule1 throttle-reset", defID: "maintenance.throttle-reset", rule: kindrename.RuleCore, want: "core.integrations.release-holds", mode: tasks.ModeLive},
-		{name: "rule1 diagnostics.export", defID: "diagnostics.export", rule: kindrename.RuleCore, want: "core.diagnostics.export", mode: tasks.ModeLive},
-		{name: "rule1 window", defID: "maintenance.window", rule: kindrename.RuleCore, want: "core.window.nightly", mode: tasks.ModeLive},
-		// Rule 2: repairs, run-level.
-		{name: "rule2 plan is preview", defID: "repairs.plan", params: params(t, map[string]any{"fixer_id": "junk-titles"}), rule: kindrename.RuleRepairs, want: "books.repairs.junk-titles", mode: tasks.ModePreview},
-		{name: "rule2 apply is live with the plan ref", defID: "repairs.apply", params: params(t, map[string]any{"fixer_id": "junk-titles", "plan_op_id": "01PLANRUN", "row_ids": []string{"a"}}), rule: kindrename.RuleRepairs, want: "books.repairs.junk-titles", mode: tasks.ModeLive, plan: "01PLANRUN"},
-		{name: "rule2 apply ignores dry_run", defID: "repairs.apply", params: params(t, map[string]any{"fixer_id": "junk-titles", "dry_run": true}), rule: kindrename.RuleRepairs, want: "books.repairs.junk-titles", mode: tasks.ModeLive},
-		{name: "rule2 plan without fixer_id", defID: "repairs.plan", params: params(t, map[string]any{}), rule: kindrename.RuleRepairs, refuse: true},
-		{name: "rule2 plan with undecodable params", defID: "repairs.plan", params: json.RawMessage(`{"fixer_id":`), rule: kindrename.RuleRepairs, refuse: true},
-		{name: "rule2 fixer id fails the grammar", defID: "repairs.plan", params: params(t, map[string]any{"fixer_id": "Bad Id"}), rule: kindrename.RuleRepairs, refuse: true},
-		// Rule 3: an alias goes where its canonical ID goes (a core kind, a books kind).
-		{name: "rule3 alias of a core kind", defID: "scheduler.db-optimize", rule: kindrename.RuleAlias, want: "core.storage.compact", mode: tasks.ModeLive},
-		{name: "rule3 alias of a books kind", defID: "maintenance.dedup-llm-review", rule: kindrename.RuleAlias, want: "books.dedup.llm-review", mode: tasks.ModeLive},
-		// Rule 4: every other registered ID; the wrapped maintenance IDs included.
-		{name: "rule4 plain", defID: "acoustid.backfill", rule: kindrename.RuleBooks, want: "books.acoustid.backfill", mode: tasks.ModeLive},
-		{name: "rule4 wrapped maintenance job", defID: "maintenance.external-id-backfill", rule: kindrename.RuleBooks, want: "books.maintenance.external-id-backfill", mode: tasks.ModeLive},
-		{name: "rule4 retention-and-hygiene stays books", defID: "maintenance.retention-and-hygiene", rule: kindrename.RuleBooks, want: "books.maintenance.retention-and-hygiene", mode: tasks.ModeLive},
-		{name: "rule4 dry run is preview", defID: "acoustid.backfill", params: params(t, map[string]any{"dry_run": true}), rule: kindrename.RuleBooks, want: "books.acoustid.backfill", mode: tasks.ModePreview},
-		{name: "rule4 camelCase dry run is preview", defID: "acoustid.backfill", params: params(t, map[string]any{"dryRun": true}), rule: kindrename.RuleBooks, want: "books.acoustid.backfill", mode: tasks.ModePreview},
-		{name: "rule4 dry_run false is live", defID: "acoustid.backfill", params: params(t, map[string]any{"dry_run": false}), rule: kindrename.RuleBooks, want: "books.acoustid.backfill", mode: tasks.ModeLive},
-		// The library.scan run-level split.
-		{name: "scan full sweep params", defID: "library.scan", params: params(t, map[string]any{"force_update": true, "include_root_dir": true}), rule: kindrename.RuleBooks, want: "books.library.scan-full", mode: tasks.ModeLive},
-		{name: "scan full sweep params with a folder", defID: "library.scan", params: params(t, map[string]any{"force_update": true, "include_root_dir": true, "folder_path": "/x"}), rule: kindrename.RuleBooks, want: "books.library.scan-full", mode: tasks.ModeLive},
-		{name: "scan force only", defID: "library.scan", params: params(t, map[string]any{"force_update": true}), rule: kindrename.RuleBooks, want: "books.library.scan", mode: tasks.ModeLive},
-		{name: "scan root dir only", defID: "library.scan", params: params(t, map[string]any{"include_root_dir": true, "force_update": false}), rule: kindrename.RuleBooks, want: "books.library.scan", mode: tasks.ModeLive},
-		{name: "scan no params", defID: "library.scan", rule: kindrename.RuleBooks, want: "books.library.scan", mode: tasks.ModeLive},
-		{name: "scan undecodable params", defID: "library.scan", params: json.RawMessage(`not json`), rule: kindrename.RuleBooks, want: "books.library.scan", mode: tasks.ModeLive},
-		{name: "retired path fixer", defID: "repairs.plan", params: params(t, map[string]any{"fixer_id": "stale-itunes-path"}), rule: kindrename.RuleRepairs, want: "books.retired.repairs.stale-itunes-path", mode: tasks.ModePreview},
-		{name: "retired alias", defID: "maintenance.itunes-heal", rule: kindrename.RuleRetired, want: "books.retired.itunes.heal", mode: tasks.ModeLive},
-		{name: "retired import", defID: "itunes.import", rule: kindrename.RuleRetired, want: "books.retired.itunes.import", mode: tasks.ModeLive},
-		// Rule 5: tombstoned, deleted by the flip, and any other well-formed ID.
-		{name: "rule5 tombstone", defID: "maintenance.batch-poller", rule: kindrename.RuleRetired, want: "books.retired.maintenance.batch-poller", mode: tasks.ModeLive},
-		{name: "rule5 deleted by the flip", defID: "operations.backfill-legacy-status", rule: kindrename.RuleRetired, want: "books.retired.operations.backfill-legacy-status", mode: tasks.ModeLive},
-		{name: "rule5 unknown well-formed ID", defID: "gotham.signal-test", rule: kindrename.RuleRetired, want: "books.retired.gotham.signal-test", mode: tasks.ModeLive},
-		// Rule 6: fails the grammar.
-		{name: "rule6 upper case", defID: "Maintenance.Job", rule: kindrename.RuleInvalid, refuse: true},
-		{name: "rule6 colon", defID: "maint:job", rule: kindrename.RuleInvalid, refuse: true},
-		{name: "rule6 empty", defID: "", rule: kindrename.RuleInvalid, refuse: true},
-		{name: "rule6 empty segment", defID: "a..b", rule: kindrename.RuleInvalid, refuse: true},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			tg, err := kindrename.Resolve(tc.defID)
-			if tc.rule == kindrename.RuleInvalid {
-				if err == nil || !errors.Is(err, kindrename.ErrInvalidKind) {
-					t.Fatalf("Resolve(%q) = %+v, %v; want an ErrInvalidKind refusal", tc.defID, tg, err)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("Resolve(%q): %v", tc.defID, err)
-			}
-			if tg.Rule != tc.rule {
-				t.Fatalf("Resolve(%q).Rule = %v, want %v", tc.defID, tg.Rule, tc.rule)
-			}
-			rt, err := tg.ForRun(tc.params)
-			if tc.refuse {
-				if err == nil || !errors.Is(err, kindrename.ErrInvalidKind) {
-					t.Fatalf("ForRun = %+v, %v; want an ErrInvalidKind refusal", rt, err)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("ForRun: %v", err)
-			}
-			if rt.Kind != tc.want || rt.Mode != tc.mode || rt.PlanRef != tc.plan {
-				t.Fatalf("ForRun = {%s %v %q}, want {%s %v %q}", rt.Kind, rt.Mode, rt.PlanRef, tc.want, tc.mode, tc.plan)
-			}
-		})
+// TestRetiredKind_RefusesABadID: an ID outside the kind grammar gets no kind.
+func TestRetiredKind_RefusesABadID(t *testing.T) {
+	for _, id := range []string{"Maintenance.Job", "maint:job", "", "a..b"} {
+		if k, err := kindrename.RetiredKind(id); !errors.Is(err, kindrename.ErrInvalidKind) {
+			t.Errorf("RetiredKind(%q) = %q, %v; want ErrInvalidKind", id, k, err)
+		}
 	}
 }
 

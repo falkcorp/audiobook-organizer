@@ -5,12 +5,12 @@ package jobs
 
 import (
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // readOnlyJobReasons is every maintenance job that may declare no Writes, with
@@ -26,20 +26,13 @@ var readOnlyJobReasons = map[string]string{
 	"scan-metadata-hash-dups": "reports books sharing a metadata hash and writes no row",
 }
 
-// opWrites is the write set a maintenance job's OperationDef would declare in
-// OperationDef.Writes, so the dispatcher's write-set gate (Gate 3b) could see
-// the job. It is the same set the job's tasks.Effects carries (effectsFor):
+// opWrites is the write set a maintenance job's tasks.Effects carries (effectsFor):
 // derived from the store write methods the job's code reaches (jobWritesFor),
-// never typed per job. The names are the bookres names, the
-// same strings as opsregistry.Resource.
+// never typed per job.
 //
-// It lives in this test file, not in production code, on purpose: the one
-// production caller would be registerMaintenanceJobOp (internal/server/
-// maintenance_job_op.go), and until that is wired an exported accessor is a
-// function nothing reaches, which the deadcode ratchet rejects. The change that
-// wires Writes exports it (see the TODO item). An unknown job is an error, not an
-// empty set, so a writer cannot pass for a read-only job by being missing here.
-func opWrites(jobID string) ([]opsregistry.Resource, error) {
+// An unknown job is an error, not an empty set, so a writer cannot pass for a
+// read-only job by being missing here.
+func opWrites(jobID string) ([]bookres.Resource, error) {
 	all, err := jobWritesFor()
 	if err != nil {
 		return nil, fmt.Errorf("maintenance job %s: derive write set: %w", jobID, err)
@@ -48,19 +41,11 @@ func opWrites(jobID string) ([]opsregistry.Resource, error) {
 	if !ok {
 		return nil, fmt.Errorf("maintenance job %s has no write-set trace (kinds_writes.go jobTraces)", jobID)
 	}
-	out := make([]opsregistry.Resource, len(ws))
+	out := make([]bookres.Resource, len(ws))
 	for i, w := range ws {
-		out[i] = opsregistry.Resource(w)
+		out[i] = bookres.Resource(w)
 	}
 	return out, nil
-}
-
-// opWritesFitOperationDef is a compile-time proof that opWrites returns exactly
-// the type OperationDef.Writes holds, so wiring it into registerMaintenanceJobOp
-// is a one-field change with no conversion.
-var _ = func() opsregistry.OperationDef {
-	writes, _ := opWrites("cleanup-series")
-	return opsregistry.OperationDef{Writes: writes}
 }
 
 // TestOpWrites_EveryRegisteredJobDeclaresWritesOrIsReadOnly: no registered
@@ -133,10 +118,10 @@ func TestOpWrites_ConversionKeepsNamesAndOrder(t *testing.T) {
 func TestOpWrites_SeriesAndBooksWritersSeeTheSeriesOps(t *testing.T) {
 	for _, tc := range []struct {
 		job  string
-		want []opsregistry.Resource
+		want []bookres.Resource
 	}{
-		{"cleanup-series", []opsregistry.Resource{opsregistry.ResSeries, opsregistry.ResBooks}},
-		{"fix-read-by-narrator", []opsregistry.Resource{opsregistry.ResBooks}},
+		{"cleanup-series", []bookres.Resource{bookres.Series, bookres.Books}},
+		{"fix-read-by-narrator", []bookres.Resource{bookres.Books}},
 	} {
 		got, err := opWrites(tc.job)
 		if err != nil {

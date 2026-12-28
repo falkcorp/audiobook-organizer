@@ -6,11 +6,11 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"log/slog"
+	dbmocks "github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -21,7 +21,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart/taskstarttest"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/internal/scanlock"
 	metadatahandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/metadata"
 	"github.com/falkcorp/mediacore/tasks"
@@ -33,10 +33,6 @@ import (
 type waitingRunner struct {
 	dispatched chan struct{}
 	applied    chan struct{}
-	// scanRunningAtApply records whether library.scan was still running when
-	// the apply took the book: the change must land DURING the scan.
-	scanRunningAtApply atomic.Bool
-	reg                *opsregistry.Registry
 }
 
 func (r *waitingRunner) RunQueuedApply(ctx context.Context, q metadatahandler.QueuedApply, beat func(string)) error {
@@ -51,106 +47,54 @@ func (r *waitingRunner) RunQueuedOrganize(ctx context.Context, bookID string, be
 		return err
 	}
 	defer release()
-	r.scanRunningAtApply.Store(r.reg.LibraryScanRunning())
 	close(r.applied)
 	return nil
 }
 
-// The BLOCKING review requirement: a queued apply must really run while a
-// library scan is running, not sit behind it. Enqueued while library.scan is
-// registered AND running, it must be dispatched at once (no ConcurrencyKey,
-// no Writes conflict at Gate 3b, not held by Gate 3.5 or the pickup gate),
-// wait only for its book, and take the book the moment the scanner releases
-// it -- with the scan still running.
-//
-// The library.scan def is the REAL one (RegisterLibraryScanOp) with only its
-// Run swapped for a body that holds book-1's scan lock the way the scanner
-// does, so its ConcurrencyKey, Writes and priority are production's.
-func TestApplyWhenScanned_RunsDuringARunningScanAsSoonAsTheBookFrees(t *testing.T) {
-	runsDuringScan(t, applyWhenScannedOpID, metadatahandler.QueuedApply{Kind: metadatahandler.QueuedFetch, BookID: "book-1"})
+// A queued apply waits only for its book: while a scan holds the book it does
+// not write, and it takes the book the moment the scan lets go of it, with the
+// scan still running. That the kinds may run beside books.library.scan at all is
+// their declared locks (internal/books/testdata/native_common.golden).
+func TestApplyWhenScanned_TakesTheBookAsSoonAsTheScanFreesIt(t *testing.T) {
+	takesTheBookWhenFreed(t, applyWhenScannedOpID, metadatahandler.QueuedApply{Kind: metadatahandler.QueuedFetch, BookID: "book-1"})
 }
 
-// The same property for library.organize-when-scanned, which differs from
-// the metadata def in ID and Plugin ("library"): a gate keyed on either must
-// not hold the queued organize behind library.scan.
-func TestOrganizeWhenScanned_RunsDuringARunningScanAsSoonAsTheBookFrees(t *testing.T) {
-	runsDuringScan(t, organizeWhenScannedOpID, metadatahandler.QueuedApply{Kind: metadatahandler.QueuedOrganize, BookID: "book-1"})
+// The same for library.organize-when-scanned.
+func TestOrganizeWhenScanned_TakesTheBookAsSoonAsTheScanFreesIt(t *testing.T) {
+	takesTheBookWhenFreed(t, organizeWhenScannedOpID, metadatahandler.QueuedApply{Kind: metadatahandler.QueuedOrganize, BookID: "book-1"})
 }
 
-func runsDuringScan(t *testing.T, opID string, q metadatahandler.QueuedApply) {
+func takesTheBookWhenFreed(t *testing.T, opID string, q metadatahandler.QueuedApply) {
 	t.Helper()
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-
-	store := newOpsFake(t)
-	reg := opsregistry.New(store, slog.New(slog.DiscardHandler), 4, nil)
-
-	src := capOpReg(t)
-	require.NoError(t, (&Server{}).RegisterLibraryScanOp(src))
-	scanDef, ok := src.Def("library.scan")
+	runner := &waitingRunner{dispatched: make(chan struct{}), applied: make(chan struct{})}
+	reg := headops.New()
+	require.NoError(t, (&Server{applyWhenScannedHandler: runner, queuedOrganizeRunner: runner}).RegisterApplyWhenScannedOp(reg))
+	def, ok := reg.Def(opID)
 	require.True(t, ok)
-	scanHolding := make(chan struct{})
-	releaseBook := make(chan struct{})
-	endScan := make(chan struct{})
-	scanDef.Run = func(ctx context.Context, _ json.RawMessage, rep opsregistry.Reporter) error {
-		hold, err := scanlock.Books.LockSet(ctx, []string{"book-1"})
-		if err != nil {
-			return err
-		}
-		close(scanHolding)
-		<-releaseBook
-		hold.Release()
-		// Keep scanning other books until the test is done.
-		for {
-			select {
-			case <-endScan:
-				return nil
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-time.After(20 * time.Millisecond):
-				_ = rep.UpdateProgress(0, 1, "scanning")
-			}
-		}
-	}
-	require.NoError(t, reg.RegisterOp(scanDef))
 
-	runner := &waitingRunner{dispatched: make(chan struct{}), applied: make(chan struct{}), reg: reg}
-	s := &Server{opRegistry: reg, applyWhenScannedHandler: runner, queuedOrganizeRunner: runner}
-	require.NoError(t, s.RegisterApplyWhenScannedOp(reg))
-	reg.Start(ctx)
-	defer close(endScan)
-
-	_, err := reg.EnqueueOp(ctx, "library.scan", map[string]any{})
+	scan, err := scanlock.Books.LockSet(t.Context(), []string{"book-1"})
 	require.NoError(t, err)
-	select {
-	case <-scanHolding:
-	case <-time.After(10 * time.Second):
-		t.Fatal("library.scan never started")
-	}
-	require.True(t, reg.LibraryScanRunning())
+	defer scan.Release()
 
 	live := false
-	_, err = reg.EnqueueOp(ctx, opID, applyWhenScannedParams{QueuedApply: q, DryRun: &live})
+	params, err := json.Marshal(applyWhenScannedParams{QueuedApply: q, DryRun: &live})
 	require.NoError(t, err)
-	select {
-	case <-runner.dispatched:
-	case <-time.After(10 * time.Second):
-		t.Fatalf("%s was not dispatched while library.scan ran", opID)
-	}
+	done := make(chan error, 1)
+	go func() { done <- def.Run(t.Context(), params, &sdReporter{id: "op-queued"}) }()
+
+	<-runner.dispatched
 	select {
 	case <-runner.applied:
 		t.Fatal("the queued apply took book-1 while the scanner held it")
 	case <-time.After(100 * time.Millisecond):
 	}
-
-	close(releaseBook)
+	scan.Release()
 	select {
 	case <-runner.applied:
 	case <-time.After(5 * time.Second):
 		t.Fatal("the queued apply did not run after the scanner released book-1")
 	}
-	require.True(t, runner.scanRunningAtApply.Load(),
-		"the apply must land while the scan is still running, not after it")
+	require.NoError(t, <-done)
 }
 
 // batch-apply-candidates never refuses because a scan is running: a book the
@@ -163,7 +107,7 @@ func TestBatchApplyCandidates_QueuesTheBookTheScannerHoldsInsteadOf409(t *testin
 	batchBookLockWait = 30 * time.Millisecond
 	defer func() { batchBookLockWait = old }()
 
-	store := newOpsFake(t)
+	store := dbmocks.NewMockStore(t)
 	client := &taskstarttest.Client{Ref: tasks.RunRef{ID: "run-1"}}
 	s := &Server{store: store, taskClient: func() tasks.Client { return resultRunClient{Client: client, rec: &resultLog{}} }}
 
@@ -271,7 +215,6 @@ func TestApplyWhenScanned_OrganizeKindRunsTheOrganizeRunner(t *testing.T) {
 	require.NoError(t, s.RegisterApplyWhenScannedOp(reg))
 	def, ok := reg.Def(organizeWhenScannedOpID)
 	require.True(t, ok)
-	require.Equal(t, []auth.Permission{auth.PermLibraryOrganize}, def.Permissions)
 	require.NoError(t, def.Run(context.Background(),
 		json.RawMessage(`{"kind":"organize","book_id":"b9","dry_run":false}`), &sdReporter{id: "op-org"}))
 	require.Equal(t, []string{"b9"}, org.ids)

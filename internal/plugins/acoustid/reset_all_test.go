@@ -5,6 +5,7 @@ package acoustid
 
 import (
 	"context"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"sync"
 	"testing"
@@ -12,7 +13,6 @@ import (
 	"github.com/cockroachdb/pebble/v2"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // --- test reporter --------------------------------------------------------
@@ -35,7 +35,7 @@ func (r *resetAllTestReporter) Log(slog.Level, string, ...slog.Attr) error { ret
 func (r *resetAllTestReporter) Logger() *slog.Logger                       { return slog.Default() }
 func (r *resetAllTestReporter) Checkpoint(any) error                       { return nil }
 func (r *resetAllTestReporter) IsCanceled() bool                           { return false }
-func (r *resetAllTestReporter) RunPhase(ctx context.Context, _ string, fn func(context.Context, sdk.Reporter) error) error {
+func (r *resetAllTestReporter) RunPhase(ctx context.Context, _ string, fn func(context.Context, taskkit.Reporter) error) error {
 	return fn(ctx, r)
 }
 func (r *resetAllTestReporter) Trigger(context.Context, string, any) error { return nil }

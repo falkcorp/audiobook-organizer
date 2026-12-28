@@ -7,46 +7,26 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"time"
-
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // RegisterAIScanApplyOp registers the "ai.author-scan-apply" v2 OperationDef.
-func (s *Server) RegisterAIScanApplyOp(reg *opsregistry.Registry) error {
+func (s *Server) RegisterAIScanApplyOp(reg *headops.Registry) error {
 	return reg.RegisterOp(s.aiScanApplyDef())
 }
 
 // aiScanApplyDef is HEAD's definition; its rationale is on aiScanApplyNative.
-func (s *Server) aiScanApplyDef() opsregistry.OperationDef {
-	return opsregistry.OperationDef{
-		ID:              handlers.AIScanApplyDefID,
-		Preview:         opsregistry.PreviewSpec{Params: handlers.AIScanApplyOpParams{}},
-		Liveness:        opsregistry.LivenessManual,
-		Plugin:          "ai",
-		DisplayName:     "AI Scan Apply",
-		Description:     "Merges the authors of the selected AI scan results into their keep author, honouring locked author names, and marks the results that merged as applied.",
-		DefaultPriority: opsregistry.PriorityNormal,
-		Cancellable:     true,
-		// Interactive: a person pressed Apply and is waiting on it.
-		NoWarmupWait: true,
-		Timeout:      2 * time.Hour,
-		// ResumeRequeue (was ResumeDrop, RESUME AUDIT 2026-10-13; re-audited
-		// 2026-12-07): results already marked applied are skipped, and for the
-		// in-flight one mergeAuthorsInto counts an id already tombstoned into the
-		// same keep as merged, so a re-run never merges twice.
-		ResumePolicy: opsregistry.ResumeRequeue,
-		// The SAME key as entities.author-merge: both rewrite book_authors and
-		// delete authors, and the registry serializes runs that share a key, so an
-		// Authors-view merge cannot interleave with this one on the same rows.
-		ConcurrencyKey: "entities.author-merge",
-		Permissions:    []auth.Permission{auth.PermLibraryEditMetadata},
-		Capabilities:   []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite},
-		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
+func (s *Server) aiScanApplyDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      handlers.AIScanApplyDefID,
+		Preview: previewtest.PreviewSpec{Params: handlers.AIScanApplyOpParams{}},
+		Timeout: 2 * time.Hour,
+		Run: func(ctx context.Context, rawParams json.RawMessage, reporter taskkit.Reporter) error {
 			var p handlers.AIScanApplyOpParams
 			if len(rawParams) > 0 {
 				if err := json.Unmarshal(rawParams, &p); err != nil {

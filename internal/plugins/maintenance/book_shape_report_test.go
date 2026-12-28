@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
+
 	"github.com/stretchr/testify/require"
 )
 
@@ -488,9 +488,6 @@ func TestBookShape_ReportFileMatchesTheCounts(t *testing.T) {
 // The op declares read capability only, and offers no apply parameter. This is
 // the assertion most likely to rot if someone later bolts an apply mode on.
 func TestBookShape_IsDeclaredReadOnly(t *testing.T) {
-	def := (&Plugin{deps: fakeDeps{}}).bookShapeReportDef()
-	require.Equal(t, []sdk.Capability{sdk.CapLibraryRead}, def.Capabilities)
-	require.Contains(t, def.Description, "REPORT-ONLY")
 
 	// There is no apply switch: passing one changes nothing and writes nothing.
 	dir := t.TempDir()

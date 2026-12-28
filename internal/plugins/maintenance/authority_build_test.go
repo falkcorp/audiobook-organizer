@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,21 +18,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/authority"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
-
-// authorityCaptureRegistry collects every def the plugin registers.
-type authorityCaptureRegistry struct{ defs []sdk.OperationDef }
-
-func (c *authorityCaptureRegistry) RegisterOp(def sdk.OperationDef) error {
-	c.defs = append(c.defs, def)
-	return nil
-}
-
-func (c *authorityCaptureRegistry) EnqueueOp(context.Context, string, any, ...sdk.EnqueueOption) (string, error) {
-	return "", nil
-}
 
 func authorityTestStore(t *testing.T) *database.PebbleStore {
 	t.Helper()
@@ -111,7 +98,7 @@ func dryRunPlan(t *testing.T, p *Plugin, ps *database.PebbleStore, id, params st
 // t6g1BuildAuthorityLists runs the build core over a raw KV store the way
 // HEAD's shell does: its Reporter on the env and its pool.
 func t6g1BuildAuthorityLists(ctx context.Context, kv database.RawKVStore, params authorityBuildParams, dryRun bool,
-	expectDigest string, reporter sdk.Reporter, now time.Time) (*authorityBuildOutcome, error) {
+	expectDigest string, reporter taskkit.Reporter, now time.Time) (*authorityBuildOutcome, error) {
 	env := authorityBuildEnv{
 		t6g1Env: t6g1HeadEnv(reporter, !dryRun),
 		Store:   kv,
@@ -122,21 +109,6 @@ func t6g1BuildAuthorityLists(ctx context.Context, kv database.RawKVStore, params
 		},
 	}
 	return buildAuthorityListsCore(ctx, env, params, dryRun, expectDigest, now)
-}
-
-func TestAuthorityBuild_IsRegistered(t *testing.T) {
-	reg := &authorityCaptureRegistry{}
-	require.NoError(t, New(nil).Register(reg))
-	var found bool
-	for _, d := range reg.defs {
-		if d.ID == authorityBuildOpID {
-			found = true
-		}
-	}
-	require.True(t, found, "%s must be registered by the maintenance plugin", authorityBuildOpID)
-	def := New(nil).authorityBuildDef()
-	require.NoError(t, registry.ValidateOpDef(def))
-	require.Equal(t, registry.LivenessRunItems, def.Liveness)
 }
 
 func TestAuthorityBuild_DryRunWritesNothing(t *testing.T) {

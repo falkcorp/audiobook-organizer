@@ -9,12 +9,12 @@ import (
 	"errors"
 	"fmt"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"log/slog"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // dbCensusExactOpID is the op that writes the exact census the
@@ -39,39 +39,19 @@ type dbCensusExactParams struct {
 	Resumed bool `json:"resumed"`
 }
 
-func (p *Plugin) dbCensusExactDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:     dbCensusExactOpID,
-		Plugin: "maintenance",
-		// LivenessManual: the pass heartbeats through RunExactCensus's
-		// Progress after every family and at least every 5 s while it counts,
-		// crosses sub-ranges or waits for the read budget; a single Next()
-		// walk is bounded by a 64 MiB sub-range.
-		Liveness:    sdk.LivenessManual,
-		DisplayName: "Exact database census",
-		Description: "Counts every key family of the main database exactly with a rate-limited keys-only pass " +
-			"(config db_census_exact_read_mb_per_sec, default 50 MB/s) and builds the per-book history distribution. " +
-			"Resumes after a restart (restart=true discards saved progress); refuses to start again within db_census_exact_cooldown_hours (default 6) unless force=true. " +
-			"The result is what /diagnostics/db-census shows as last_exact.",
-		// ResumeRestart: a restarted run continues from its saved position
-		// (saved at least every 30 s and after every family); see Resumed.
-		ResumePolicy:    sdk.ResumeRestart,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  dbCensusExactOpID,
-		Cancellable:     true,
+func (p *Plugin) dbCensusExactDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID: dbCensusExactOpID,
 		// The budget counts UNCOMPRESSED key and value bytes, which came to
 		// 2.4-6x the on-disk size on test stores; at 50 MB/s the production
 		// store (~50 GB on disk) should take roughly 40-100 minutes. The
 		// timeout leaves room for a much lower budget.
 		Timeout: 12 * time.Hour,
-		// No Schedule: an operator (or a release checklist) runs it.
-		// CapLibraryWrite: it writes its result and progress keys.
-		Capabilities: []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:          p.runDBCensusExact,
+		Run:     p.runDBCensusExact,
 	}
 }
 
-func (p *Plugin) runDBCensusExact(ctx context.Context, params json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runDBCensusExact(ctx context.Context, params json.RawMessage, reporter taskkit.Reporter) error {
 	var args dbCensusExactParams
 	if len(params) > 0 {
 		if err := json.Unmarshal(params, &args); err != nil {
@@ -95,7 +75,7 @@ func (p *Plugin) runDBCensusExact(ctx context.Context, params json.RawMessage, r
 // tests.
 func runDBCensusExactWith(
 	ctx context.Context, runner database.DBCensusExactRunner, args dbCensusExactParams,
-	cfgMBPerSec, cfgCooldownHours int, reporter sdk.Reporter, opID string, now time.Time,
+	cfgMBPerSec, cfgCooldownHours int, reporter taskkit.Reporter, opID string, now time.Time,
 ) error {
 	mbps := cfgMBPerSec
 	if mbps <= 0 {

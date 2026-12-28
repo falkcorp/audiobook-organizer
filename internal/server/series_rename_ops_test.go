@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"testing"
 	"time"
 
@@ -20,7 +19,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart/taskstarttest"
 	"github.com/falkcorp/audiobook-organizer/internal/cache"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/entities"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 	"github.com/gin-gonic/gin"
@@ -392,24 +391,6 @@ func TestRevertOperation_MergeCombineJournalDropsBookDuplicateCaches(t *testing.
 	prime()
 	_, _ = srv.revertOperation("op-other", audiobookspkg.RevertActor{})
 	require.True(t, cached("book-dedup-scan"), "a revert that undid no merge must not drop the cache")
-}
-
-// The ops that rename, merge or prune series declare the series write-set,
-// so the dispatcher's write-set gate never runs two of them at once.
-func TestSeriesWriters_DeclareSeriesWriteSet(t *testing.T) {
-	s := newSeriesRenameOpServer(newRelinkOpStore(t))
-	for _, tc := range []struct {
-		id       string
-		register func(*opsregistry.Registry) error
-	}{
-		{seriesRenameOpID, s.RegisterSeriesRenameOp},
-		{"dedup.series-merge", s.RegisterSeriesMergeOp},
-		{"dedup.series-normalize", s.RegisterSeriesNormalizeOp},
-		{"dedup.series-prune", s.RegisterSeriesPruneOp},
-	} {
-		def := relinkOpDef(t, tc.register, tc.id)
-		require.True(t, slices.Contains(def.Writes, opsregistry.ResSeries), "%s must declare Writes ResSeries", tc.id)
-	}
 }
 
 // Every author row type a revert can restore drops the author caches, the

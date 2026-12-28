@@ -14,7 +14,6 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // resumableNormalize behaves like the real normalize pass where it matters for a
@@ -180,9 +179,6 @@ func TestSeriesNormalize_ResumeAfterKillInOrganize(t *testing.T) {
 // params and HEAD's shell decodes them, and the definitions resume.
 func TestSeriesNormalize_ResumePolicies(t *testing.T) {
 	s := &Server{}
-	if got := s.seriesNormalizeDef().ResumePolicy; got != opsregistry.ResumeRestart {
-		t.Fatalf("HEAD ResumePolicy = %v, want ResumeRestart", got)
-	}
 	if got := tasks.CommonOf(s.seriesNormalizeNative(t7Deps{}, nil)).Resume; got != tasks.ResumeContinue {
 		t.Fatalf("native Resume = %v, want ResumeContinue", got)
 	}
@@ -235,9 +231,6 @@ func TestSeriesMerge_CheckpointsAuthorsAndResumes(t *testing.T) {
 	}
 
 	s := &Server{}
-	if got := s.seriesMergeDef().ResumePolicy; got != opsregistry.ResumeRestart {
-		t.Fatalf("HEAD ResumePolicy = %v, want ResumeRestart", got)
-	}
 	if got := tasks.CommonOf(s.seriesMergeNative(t7Deps{}, nil)).Resume; got != tasks.ResumeContinue {
 		t.Fatalf("native Resume = %v, want ResumeContinue", got)
 	}

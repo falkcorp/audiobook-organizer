@@ -6,7 +6,7 @@
 // abandoned after their time bound whose goroutine has not returned yet.
 //
 // It is books' own observable on the "books" scope (05-metrics §13). Until the
-// tasks flip it was one of HEAD's operations instruments (internal/opsmetrics),
+// tasks flip it was one of HEAD's operations instruments (since deleted),
 // which is inert under the flip, so the series went unexported; both sources
 // moved here together in one change (F5-18 step 4c, MOD10-7). The series name,
 // unit and source label are unchanged, so the deploy rules need no edit.

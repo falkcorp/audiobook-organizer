@@ -19,8 +19,8 @@ const TokenSearchIndex = systemhandlers.DegradedSearchIndex
 
 // StartupSteps are the rows of the App's startup table (05-health §5H.3.2)
 // that the server runs and core does not: books registers them with
-// Registrar.StartupSteps beside its own. The server also runs two core rows,
-// opRegistrationGate and http (health.CoreStartupSteps). Moved from
+// Registrar.StartupSteps beside its own. The server also runs one core row,
+// http (health.CoreStartupSteps). Moved from
 // internal/startup's Table at the F8 flip (F8-04a), class and reason
 // unchanged.
 func StartupSteps() []health.StartupStep {

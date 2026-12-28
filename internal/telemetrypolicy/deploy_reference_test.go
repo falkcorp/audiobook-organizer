@@ -88,8 +88,13 @@ func distinct(refs []reference) map[string]bool {
 	return out
 }
 
+// coreOpsGolden is the executor's series golden, under core's test namespace. The
+// seeded scrape runs no job, so those families are read from it.
+const coreOpsGolden = repoRoot + "/core/kernel/testdata/ops_series.golden"
+
 // servedSeries is every sample name on one GET /metrics of the served
-// handler (TestMain seeded it): family names plus _bucket/_sum/_count.
+// handler (TestMain seeded it), and those of core's executor (coreOpsGolden):
+// family names plus _bucket/_sum/_count.
 func servedSeries(t *testing.T) map[string]bool {
 	t.Helper()
 	rec := scrapeServed(t)
@@ -103,6 +108,23 @@ func servedSeries(t *testing.T) map[string]bool {
 			t.Fatalf("unparsable exposition line %q", line)
 		}
 		out[line[:end]] = true
+	}
+	golden, err := os.ReadFile(coreOpsGolden)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for line := range strings.SplitSeq(string(golden), "\n") {
+		family, ok := strings.CutPrefix(line, "mediacore_")
+		if !ok {
+			continue
+		}
+		name, rest, _ := strings.Cut(family, "\t")
+		out["audiobook_organizer_"+name] = true
+		if strings.HasPrefix(rest, "histogram") {
+			for _, suffix := range []string{"_bucket", "_sum", "_count"} {
+				out["audiobook_organizer_"+name+suffix] = true
+			}
+		}
 	}
 	return out
 }

@@ -28,7 +28,7 @@ var liveRunStates = []tasks.RunState{
 // every live run of books' own kinds, read through the module's run store, page
 // by page. nil off the flip.
 func (s *Server) userMergeActiveRuns() func() ([]usermerge.ActiveRun, error) {
-	if s.tasksOnCore == nil || s.taskRows == nil {
+	if s.taskRows == nil {
 		return nil
 	}
 	return func() ([]usermerge.ActiveRun, error) {

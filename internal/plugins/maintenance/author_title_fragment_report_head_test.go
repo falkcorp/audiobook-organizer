@@ -6,32 +6,20 @@ package maintenance
 import (
 	"context"
 	"encoding/json"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"time"
-
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
-func (p *Plugin) authorTitleFragmentScanDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:          "maintenance.author-title-fragment-scan",
-		Liveness:    sdk.LivenessManual,
-		Plugin:      "maintenance",
-		DisplayName: "Author title-fragment scan",
-		Description: authorTitleFragmentHelp,
-		// ResumeRequeue: a read-only report, so a re-run after a restart only
-		// repeats the same reads.
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.author-title-fragment-scan",
-		Cancellable:     true,
-		Timeout:         10 * time.Minute,
-		// No Schedule: manual trigger only.
-		Capabilities: []sdk.Capability{sdk.CapLibraryRead},
-		Run:          p.runAuthorTitleFragmentScan,
+func (p *Plugin) authorTitleFragmentScanDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "maintenance.author-title-fragment-scan",
+		Timeout: 10 * time.Minute,
+		Run:     p.runAuthorTitleFragmentScan,
 	}
 }
 
-func (p *Plugin) runAuthorTitleFragmentScan(ctx context.Context, _ json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runAuthorTitleFragmentScan(ctx context.Context, _ json.RawMessage, reporter taskkit.Reporter) error {
 	env := authorTitleFragmentEnv{t6g1Env: t6g1HeadEnv(reporter, true)}
 	// A nil OpsStore stays a nil interface in env.Store, which the core reports
 	// as "database not initialized".

@@ -13,42 +13,9 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // ─── M2: the op takes part in the dispatcher's write-set gate ───────────────
-
-// The apply moves books between series, creates and deletes series rows. The
-// dispatcher serializes ops by their declared write sets
-// (registry/writeset_gate_test.go proves the deferral itself): an op that
-// declares none bypasses the gate in both directions, so dedup.series-prune,
-// series-normalize, series-merge, entities.series-rename, repairs.apply and
-// cleanup-series (whose derived effects are books and series) all ran beside it.
-func TestSeriesDenumber_Round3b_M2_DeclaresTheBooksAndSeriesWriteSet(t *testing.T) {
-	writes := (&Plugin{}).seriesDenumberDef().Writes
-	for _, want := range []sdk.Resource{sdk.ResBooks, sdk.ResSeries} {
-		if !slices.Contains(writes, want) {
-			t.Errorf("maintenance.series-denumber declares Writes %v, want it to include %q so the dispatcher never runs it beside another series writer", writes, want)
-		}
-	}
-}
-
-// Every other op that declares the series resource conflicts with this one under
-// the gate's rule (writes intersect), including the series prune fixer of this
-// package.
-func TestSeriesDenumber_Round3b_M2_ConflictsWithTheOtherSeriesWriters(t *testing.T) {
-	mine := (&Plugin{}).seriesDenumberDef().Writes
-	other := newSeriesPruneFixer(&Plugin{}).Writes()
-	overlap := false
-	for _, w := range other {
-		if slices.Contains(mine, sdk.Resource(w)) {
-			overlap = true
-		}
-	}
-	if !overlap {
-		t.Errorf("series-denumber writes %v do not intersect the series prune fixer's writes %v: the gate would let them run together", mine, other)
-	}
-}
 
 // ─── m1: a source deleted by someone else leaves the moves revertible ───────
 

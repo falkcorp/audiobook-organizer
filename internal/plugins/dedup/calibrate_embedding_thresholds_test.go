@@ -7,12 +7,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"strings"
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // captureReporter is an sdk.Reporter whose Logger() writes JSON records to an
@@ -33,7 +33,7 @@ func (r *captureReporter) Log(_ slog.Level, _ string, _ ...slog.Attr) error { re
 func (r *captureReporter) Logger() *slog.Logger                             { return r.logger }
 func (r *captureReporter) Checkpoint(_ any) error                           { return nil }
 func (r *captureReporter) IsCanceled() bool                                 { return false }
-func (r *captureReporter) RunPhase(_ context.Context, _ string, fn func(context.Context, sdk.Reporter) error) error {
+func (r *captureReporter) RunPhase(_ context.Context, _ string, fn func(context.Context, taskkit.Reporter) error) error {
 	return fn(context.Background(), r)
 }
 func (r *captureReporter) Trigger(_ context.Context, _ string, _ any) error { return nil }

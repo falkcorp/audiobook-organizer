@@ -28,7 +28,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // errBarrierTimeout is what a concurrencyBarrier hands back when the required
@@ -110,8 +109,6 @@ func TestCleanupOrphanEmbeddingsOp_Metadata(t *testing.T) {
 	p := &Plugin{}
 	def := p.cleanupOrphanEmbeddingsDef()
 	assert.Equal(t, "dedup.cleanup-orphan-embeddings", def.ID)
-	assert.Contains(t, def.Capabilities, sdk.CapLibraryRead)
-	assert.Contains(t, def.Capabilities, sdk.CapLibraryWrite)
 
 	var params cleanupOrphanEmbeddingsParams
 	require.NoError(t, json.Unmarshal([]byte(`{}`), &params))

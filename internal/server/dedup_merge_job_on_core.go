@@ -87,7 +87,7 @@ func (s *Server) dedupMergeJobNative() tasks.Definition {
 
 // dedupMergeJobStarter starts the kind as the request's person.
 func (s *Server) dedupMergeJobStarter() deduphandler.MergeJobStarter {
-	if s.tasksOnCore == nil || s.taskClient == nil {
+	if s.taskClient == nil {
 		return nil
 	}
 	start := s.starter()

@@ -7,10 +7,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // bookHashIndexParams: dry_run/dryRun as every preview-default op, plus ensure
@@ -39,27 +41,16 @@ func bookHashIndexStartCheck(params map[string]json.RawMessage, _ bool) error {
 	return nil
 }
 
-func (p *Plugin) bookHashIndexRepairDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              bookHashIndexRepairID,
-		Preview:         sdk.PreviewSpec{Params: bookHashIndexParams{}, StartCheck: bookHashIndexStartCheck},
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "maintenance",
-		DisplayName:     t6g2BookHashIndexRepairTitle,
-		Description:     t6g2BookHashIndexRepairHelp,
-		ResumePolicy:    sdk.ResumeRestart,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  bookHashIndexRepairID,
-		Writes:          []sdk.Resource{sdk.ResBooks},
-		Reads:           []sdk.Resource{sdk.ResBooks},
-		Cancellable:     true,
-		Timeout:         30 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runBookHashIndexRepair,
+func (p *Plugin) bookHashIndexRepairDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      bookHashIndexRepairID,
+		Preview: previewtest.PreviewSpec{Params: bookHashIndexParams{}, StartCheck: bookHashIndexStartCheck},
+		Timeout: 30 * time.Minute,
+		Run:     p.runBookHashIndexRepair,
 	}
 }
 
-func (p *Plugin) runBookHashIndexRepair(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runBookHashIndexRepair(ctx context.Context, raw json.RawMessage, reporter taskkit.Reporter) error {
 	var params bookHashIndexParams
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &params); err != nil {

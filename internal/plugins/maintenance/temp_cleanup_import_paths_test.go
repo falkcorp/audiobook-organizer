@@ -6,18 +6,14 @@ package maintenance
 import (
 	"context"
 	"encoding/json"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	dbmocks "github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
-	"github.com/stretchr/testify/mock"
+
 	"github.com/stretchr/testify/require"
 )
 
@@ -122,58 +118,12 @@ func TestTempFileCleanup_LibrarySweepUnchanged(t *testing.T) {
 	require.Equal(t, deps.root, deps.sweptRoot)
 }
 
-// TestTempFileCleanup_Permissions: both ops delete files, so a caller holding
-// only scan.trigger must not be able to run either.
-func TestTempFileCleanup_Permissions(t *testing.T) {
-	p := New(fakeDeps{})
-	want := []auth.Permission{auth.PermSettingsManage}
-	require.Equal(t, want, p.tempFileCleanupDef().Permissions)
-	require.Equal(t, want, p.transcodeTempCleanupDef().Permissions)
-}
-
 // TestTranscodeTempCleanupDef_ShapeAgainstSibling pins the properties the
 // registry's dedupe and the dispatcher depend on.
 func TestTranscodeTempCleanupDef_ShapeAgainstSibling(t *testing.T) {
 	p := New(fakeDeps{})
 	daily, hourly := p.tempFileCleanupDef(), p.transcodeTempCleanupDef()
-	require.Nil(t, hourly.Schedule, "a Schedule makes the registry dedupe on def id alone")
-	require.NotNil(t, daily.Schedule)
-	require.Equal(t, daily.ConcurrencyKey, hourly.ConcurrencyKey, "the key serializes the two runs")
 	require.NotEqual(t, daily.ID, hourly.ID)
-}
-
-// TestTempFileCleanup_BothDefsEnqueueBackToBack documents that the two real
-// defs get distinct op ids when enqueued back to back. It is NOT the guard
-// against the shared-id dedupe (the registry never dedupes across def ids, so
-// this passes regardless); that guard is TestTranscodeTempCleanupDef_ShapeAgainstSibling,
-// which pins the new def's distinct id and absent Schedule.
-func TestTempFileCleanup_BothDefsEnqueueBackToBack(t *testing.T) {
-	store := dbmocks.NewMockStore(t)
-	store.EXPECT().UpsertOpDefinitionV2(mock.Anything).Return(nil).Maybe()
-	store.EXPECT().GetOperationV2(mock.Anything).Return(nil, nil).Maybe()
-	store.EXPECT().GetDepRev(mock.Anything).Return(0, nil).Maybe()
-	var active []database.OperationV2Row
-	store.EXPECT().InsertOperationV2(mock.Anything).
-		RunAndReturn(func(row database.OperationV2Row) error {
-			active = append(active, row)
-			return nil
-		}).Maybe()
-	store.EXPECT().ListActiveOperationsV2().
-		RunAndReturn(func() ([]database.OperationV2Row, error) { return active, nil }).Maybe()
-
-	reg := registry.New(store, slog.New(slog.DiscardHandler), 1, nil)
-	p := New(fakeDeps{})
-	daily, hourly := p.tempFileCleanupDef(), p.transcodeTempCleanupDef()
-	require.NotNil(t, daily.Schedule, "the fixture must be the real, scheduled def")
-	require.NoError(t, reg.RegisterOp(daily))
-	require.NoError(t, reg.RegisterOp(hourly))
-
-	first, err := reg.EnqueueOp(context.Background(), daily.ID, struct{}{})
-	require.NoError(t, err)
-	second, err := reg.EnqueueOp(context.Background(), hourly.ID, struct{}{})
-	require.NoError(t, err)
-	require.NotEqual(t, first, second, "the two sweeps must not swallow each other")
-	require.Len(t, active, 2)
 }
 
 // countingDeps records the library-root sweep.

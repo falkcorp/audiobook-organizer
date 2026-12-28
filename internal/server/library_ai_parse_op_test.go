@@ -6,6 +6,8 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -17,7 +19,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/aicall/aicalltest"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	dbmocks "github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -25,7 +27,7 @@ import (
 
 // aiParseTestReg builds a registry backed by a mock store. RegisterOp persists
 // the definition row, so the store cannot be nil.
-func aiParseTestReg(t *testing.T) *opsregistry.Registry {
+func aiParseTestReg(t *testing.T) *headops.Registry {
 	t.Helper()
 	// Run the op with NO scanner store, whatever an earlier test left behind.
 	// NewServer installs its store as the scanner package's global, and a
@@ -37,7 +39,7 @@ func aiParseTestReg(t *testing.T) *opsregistry.Registry {
 	t.Cleanup(func() { scanner.SetStore(nil) })
 	m := dbmocks.NewMockStore(t)
 	m.EXPECT().UpsertOpDefinitionV2(mock.Anything).Return(nil).Maybe()
-	return opsregistry.New(m, slog.New(slog.DiscardHandler), 1, nil)
+	return headops.New()
 }
 
 // restoreEnqueueHook guards the rest of the package's tests from the process
@@ -48,71 +50,13 @@ func restoreEnqueueHook(t *testing.T) {
 	t.Cleanup(func() { scanner.SetEnqueueAIParse(prev) })
 }
 
-// TestLibraryAIParseOpWiresTheScannerHookForTheServersOwnRegistry is the other
-// half of the gate in RegisterLibraryAIParseOp.
-//
-// op_params_decode_test.go proves the hook is NOT written for a foreign
-// registry. Without this test that gate could be inverted, or made
-// unconditionally false, and the only symptom would be scans quietly going back
-// to blocking on the LLM -- which no existing test observes.
-func TestLibraryAIParseOpWiresTheScannerHookForTheServersOwnRegistry(t *testing.T) {
-	restoreEnqueueHook(t)
-
-	reg := aiParseTestReg(t)
-	s := &Server{opRegistry: reg}
-	require.NoError(t, s.RegisterLibraryAIParseOp(reg))
-
-	require.True(t, scanner.EnqueueAIParseWired(),
-		"the scan has no way to queue AI parsing and will block on the LLM inline")
-}
-
-func TestLibraryAIParseOpSkipsWiringForAForeignRegistry(t *testing.T) {
-	restoreEnqueueHook(t)
-
-	// A zero-value Server, as the params-decode contract table uses.
-	require.NoError(t, (&Server{}).RegisterLibraryAIParseOp(aiParseTestReg(t)))
-
-	require.False(t, scanner.EnqueueAIParseWired(),
-		"registering against a throwaway registry left the live hook pointing at it")
-}
-
-// TestLibraryAIParseOpQueuesRatherThanSerializingWithTheScan pins the two
-// scheduling properties the op exists for.
-func TestLibraryAIParseOpQueuesRatherThanSerializingWithTheScan(t *testing.T) {
-	restoreEnqueueHook(t)
-
-	reg := aiParseTestReg(t)
-	require.NoError(t, (&Server{opRegistry: reg}).RegisterLibraryAIParseOp(reg))
-
-	def, ok := reg.Def("library.ai-parse")
-	require.True(t, ok, "library.ai-parse was not registered")
-
-	// Its own key: sharing "library.scan" would make AI parsing block the next
-	// scan, which is the coupling this op removes.
-	require.Equal(t, "library.ai-parse", def.ConcurrencyKey)
-
-	// DedupeQueuedRuns must stay false. The registry reuses an active op's ID
-	// instead of queueing when this is set, so a scan that enqueued several
-	// batches would have every batch after the first collapse into the first
-	// one -- silently dropping most of the candidates.
-	require.False(t, def.DedupeQueuedRuns,
-		"batches would collapse into the first active op instead of queueing behind it")
-
-	// ResumeRequeue (ResumeDrop until 2026-12-07): an interrupted batch re-runs
-	// from the start with the same candidates. Its writes only fill empty fields,
-	// so the re-run is idempotent; the cost is repeat LLM requests for the books
-	// the cut-off batch already finished. Dropping lost work: a book organize has
-	// titled since closes the nomination gate and would not come back.
-	require.Equal(t, opsregistry.ResumeRequeue, def.ResumePolicy)
-}
-
 // TestLibraryAIParseOpAcceptsAnEmptyBatchWithoutFailing covers the batch that
 // arrives with nothing to do -- it must not fail the operation.
 func TestLibraryAIParseOpAcceptsAnEmptyBatchWithoutFailing(t *testing.T) {
 	restoreEnqueueHook(t)
 
 	reg := aiParseTestReg(t)
-	require.NoError(t, (&Server{opRegistry: reg}).RegisterLibraryAIParseOp(reg))
+	require.NoError(t, (&Server{}).RegisterLibraryAIParseOp(reg))
 	def, ok := reg.Def("library.ai-parse")
 	require.True(t, ok)
 
@@ -121,7 +65,7 @@ func TestLibraryAIParseOpAcceptsAnEmptyBatchWithoutFailing(t *testing.T) {
 
 // aiParseStubReporter records the progress messages it is given.
 type aiParseStubReporter struct {
-	opsregistry.Reporter
+	taskkit.Reporter
 	mu       sync.Mutex
 	messages []string
 	logs     []string
@@ -178,7 +122,7 @@ func TestLibraryAIParseOpReportsPerBatchProgressToTheReporter(t *testing.T) {
 	installAIParseLayer(t, "http://127.0.0.1:1")
 
 	reg := aiParseTestReg(t)
-	require.NoError(t, (&Server{opRegistry: reg}).RegisterLibraryAIParseOp(reg))
+	require.NoError(t, (&Server{}).RegisterLibraryAIParseOp(reg))
 	def, ok := reg.Def("library.ai-parse")
 	require.True(t, ok)
 
@@ -280,7 +224,7 @@ func TestLibraryAIParseOpReportsDiscardedRowsNotAFullyGreenParse(t *testing.T) {
 	t.Cleanup(func() { scanner.SetStore(nil); _ = store.Close() })
 	scanner.SetStore(store)
 
-	require.NoError(t, (&Server{opRegistry: reg}).RegisterLibraryAIParseOp(reg))
+	require.NoError(t, (&Server{}).RegisterLibraryAIParseOp(reg))
 	def, ok := reg.Def("library.ai-parse")
 	require.True(t, ok)
 

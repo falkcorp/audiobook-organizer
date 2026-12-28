@@ -17,12 +17,9 @@ import (
 
 // F5-18 promise 32: after a restore, no run that was not terminal resumes on the
 // stored record's Actor or Origin. The cells that prove it are what the tasks
-// flip's gate stands on: a build whose tasks switch is on (the predicate this
-// package pins dark in tasks_flip_dark_test.go) is only correct if every cell
-// below exists, runs and asserts. The switch commit edits the predicate and the
-// dark guard in one change; it cannot do it with a cell deleted, renamed, moved
-// to a file this guard does not name, skipped, short-circuited or emptied
-// without this test failing in the same run.
+// flip's gate stands on: running ABO's jobs on core is only correct if every cell
+// below exists, runs and asserts: a cell deleted, renamed, moved to a file this
+// guard does not name, skipped, short-circuited or emptied fails this test.
 
 // promise32Cell is one cell the flip depends on.
 type promise32Cell struct {

@@ -6,13 +6,13 @@ package acoustid
 import (
 	"context"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"sync"
 	"sync/atomic"
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // --- test reporter --------------------------------------------------------
@@ -38,7 +38,7 @@ func (r *lshTestReporter) Log(slog.Level, string, ...slog.Attr) error { return n
 func (r *lshTestReporter) Logger() *slog.Logger                       { return slog.Default() }
 func (r *lshTestReporter) Checkpoint(any) error                       { return nil }
 func (r *lshTestReporter) IsCanceled() bool                           { return false }
-func (r *lshTestReporter) RunPhase(ctx context.Context, _ string, fn func(context.Context, sdk.Reporter) error) error {
+func (r *lshTestReporter) RunPhase(ctx context.Context, _ string, fn func(context.Context, taskkit.Reporter) error) error {
 	return fn(ctx, r)
 }
 func (r *lshTestReporter) Trigger(context.Context, string, any) error { return nil }
@@ -436,38 +436,6 @@ func TestLSHBackfill_EmptyStore(t *testing.T) {
 		if f.total == 0 {
 			t.Errorf("0/0 progress frame leaked on empty store: %+v", f)
 		}
-	}
-}
-
-// TestLSHBackfill_RegistersWithPlugin verifies the def is hooked into the
-// plugin's op list via Register.
-func TestLSHBackfill_RegistersWithPlugin(t *testing.T) {
-	// Direct check: lshBackfillDef returns the expected ID + capabilities.
-	p := &headPlugin{}
-	def := p.lshBackfillDef()
-	if def.ID != "acoustid.lsh-backfill" {
-		t.Errorf("ID = %q, want acoustid.lsh-backfill", def.ID)
-	}
-	if def.Plugin != "acoustid" {
-		t.Errorf("Plugin = %q, want acoustid", def.Plugin)
-	}
-	if !def.Cancellable {
-		t.Error("op should be cancellable")
-	}
-	if def.ResumePolicy != sdk.ResumeRequeue {
-		t.Errorf("ResumePolicy = %v, want ResumeRequeue", def.ResumePolicy)
-	}
-	hasRead, hasWrite := false, false
-	for _, c := range def.Capabilities {
-		if c == sdk.CapLibraryRead {
-			hasRead = true
-		}
-		if c == sdk.CapLibraryWrite {
-			hasWrite = true
-		}
-	}
-	if !hasRead || !hasWrite {
-		t.Errorf("capabilities missing read/write: %v", def.Capabilities)
 	}
 }
 

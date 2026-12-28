@@ -9,9 +9,8 @@ import "github.com/falkcorp/mediacore/tasks"
 // Manifest.TaskLedger must name every kind Register hands Registrar.Tasks (core
 // refuses a registered kind the ledger lacks, ProblemTaskLedger). The kinds come
 // from bookTaskLists, which cannot be called from Manifest: building the lists
-// constructs the repairs registry's fixers, which create the HEAD ops recorder
-// (opsmetrics.Default) that Register's opsmetrics.Retire must run before, and
-// Manifest runs earlier. So the ledger is a list in source,
+// constructs the repairs registry's fixers over what Register opens, and Manifest
+// runs earlier. So the ledger is a list in source,
 // task_ledger_kinds.go, and TestTasksRegister_LedgerEqualsTheListsKinds fails
 // the day it differs from the kinds bookTaskLists returns, in either direction.
 // A kind a later slice adds to bookTaskLists is added here with

@@ -11,9 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/auth"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
-	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -245,18 +242,6 @@ func TestT6G5HeadItems_Parallelism(t *testing.T) {
 	assert.Equal(t, 1, run(0, 5, 0), "Workers 0 is sequential, as HEAD's RunItems clamps it")
 	assert.Equal(t, 1, run(1, 5, 0), "Workers 1 is sequential")
 	assert.Equal(t, 3, run(3, 6, 3), "Workers 3 runs three at once")
-}
-
-// TestT6G5StartRequirement_FailsClosedOnAForeignAtom pins rule R6: the empty
-// permission list and an explicit settings.manage both start on settings.manage,
-// and any other permission yields the zero requirement (which registration
-// refuses) instead of a guessed scope.
-func TestT6G5StartRequirement_FailsClosedOnAForeignAtom(t *testing.T) {
-	def := func(perms ...auth.Permission) sdk.OperationDef { return sdk.OperationDef{Permissions: perms} }
-	assert.Equal(t, rbac.KindAllOf, t6g5StartRequirement(def()).Kind(), "no permissions is the default settings.manage")
-	assert.Equal(t, rbac.KindAllOf, t6g5StartRequirement(def(auth.PermSettingsManage)).Kind())
-	assert.True(t, t6g5StartRequirement(def(auth.PermLibraryView)).IsZero(), "a foreign atom has no row")
-	assert.True(t, t6g5StartRequirement(def(auth.PermSettingsManage, auth.PermLibraryView)).IsZero(), "one foreign atom among known ones")
 }
 
 // t6g5OpIDReporter is a fakeReporter that carries an op ID, which HEAD's

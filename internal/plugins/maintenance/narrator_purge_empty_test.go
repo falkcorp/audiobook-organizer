@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	"github.com/falkcorp/audiobook-organizer/internal/util"
 	"github.com/stretchr/testify/require"
 )
@@ -296,17 +296,6 @@ func TestPurgeEmptyNarrators_NothingEligibleTakesNoStandDown(t *testing.T) {
 	require.Empty(t, m.deleted)
 	require.Empty(t, m.rechecks)
 	require.Zero(t, journaled)
-}
-
-func TestPurgeEmptyNarratorsDef_IsRegisteredAndValid(t *testing.T) {
-	p := &Plugin{}
-	def := p.purgeEmptyNarratorsDef()
-	require.Equal(t, "maintenance.purge-empty-narrators", def.ID)
-	require.Contains(t, def.Description, "DRY-RUN BY DEFAULT")
-	require.NoError(t, registry.ValidateOpDef(def))
-	reg := &phantomCaptureRegistry{}
-	require.NoError(t, p.Register(reg))
-	require.Contains(t, reg.ids, def.ID, "op must be registered in plugin.go")
 }
 
 // End to end against a real PebbleStore: the unfiltered count must hold a

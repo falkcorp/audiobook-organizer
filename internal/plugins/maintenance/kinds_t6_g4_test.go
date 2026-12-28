@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"log/slog"
 	"reflect"
 	"slices"
@@ -24,7 +25,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/serverdecode"
 	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
+
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/tasks/taskstest"
@@ -846,7 +847,7 @@ func t6g4WantKindAt(i int) tasks.Kind {
 // t6g4Want is one row of the HEAD-parity table (rule R8).
 type t6g4Want struct {
 	kind tasks.Kind
-	head func(p *Plugin) sdk.OperationDef
+	head func(p *Plugin) headops.OperationDef
 	// resume is rule R5's mapping of HEAD's ResumePolicy.
 	resume tasks.ResumePolicy
 	// headCheckpoints: HEAD's shell saves a checkpoint AND reads it on restart.
@@ -912,39 +913,39 @@ func t6g4DeriveWrites(rows []t6g4Want) []t6g4Want {
 // resource names bookres defines; a store with no such name is not declared (see
 // the PR's Review decisions).
 var t6g4Expected = t6g4DeriveWrites([]t6g4Want{
-	{kind: aiDedupBatchKind, head: func(p *Plugin) sdk.OperationDef { return p.aiDedupBatchDef() },
+	{kind: aiDedupBatchKind, head: func(p *Plugin) headops.OperationDef { return p.aiDedupBatchDef() },
 		resume: tasks.ResumeContinue, headCheckpoints: true, calls: []string{"SubmitAuthorDedupJob"}, liveOnly: true},
-	{kind: dedupExactTriageKind, head: func(p *Plugin) sdk.OperationDef { return p.dedupExactTriageDef() },
+	{kind: dedupExactTriageKind, head: func(p *Plugin) headops.OperationDef { return p.dedupExactTriageDef() },
 		resume: tasks.ResumeFromZero, calls: []string{"DedupTriageApply"}, helpReworded: true},
-	{kind: dedupeBookFileRowsKind, head: func(p *Plugin) sdk.OperationDef { return p.dedupeBookFileRowsDef() },
+	{kind: dedupeBookFileRowsKind, head: func(p *Plugin) headops.OperationDef { return p.dedupeBookFileRowsDef() },
 		resume: tasks.ResumeFromZero, calls: []string{"CarryOverFingerprintWindows", "CreateOperationChange", "DeleteBookFilesByIDs", "RecomputeBookAggregates", "RepointSyncFile", "UpdateBookFile"}, outside: []bookres.Resource{bookres.Files}, hasDependsOn: true, helpReworded: true},
-	{kind: durationBackfillKind, head: func(p *Plugin) sdk.OperationDef { return p.durationBackfillDef() },
+	{kind: durationBackfillKind, head: func(p *Plugin) headops.OperationDef { return p.durationBackfillDef() },
 		resume: tasks.ResumeFromZero, calls: []string{"ModifyBook", "ModifyBookFileDeferAggregates", "ModifyBookFileReportingRecompute", "RecomputeBookAggregates", "UpdateBookFiles"}, helpReworded: true},
-	{kind: extractWAVClipsKind, head: func(p *Plugin) sdk.OperationDef { return p.extractWAVClipsDef() },
+	{kind: extractWAVClipsKind, head: func(p *Plugin) headops.OperationDef { return p.extractWAVClipsDef() },
 		resume: tasks.ResumeContinue, yieldsNatively: true, batchParent: true, calls: []string{"SetBookFileHash"}, outside: []bookres.Resource{bookres.Files}, liveOnly: true},
-	{kind: fileIntroKind, head: func(p *Plugin) sdk.OperationDef { return p.fileIntroTranscribeDef() },
+	{kind: fileIntroKind, head: func(p *Plugin) headops.OperationDef { return p.fileIntroTranscribeDef() },
 		resume: tasks.ResumeContinue, yieldsNatively: true, batchParent: true, calls: []string{"SetBookFileIntro", "ClearBookFileIntro", "RecordIntroTimeout", "ClearIntroTimeouts", "ModifyBook"}, helpReworded: true},
-	{kind: fileProvenanceCaptureKind, head: func(p *Plugin) sdk.OperationDef { return p.fileProvenanceCaptureDef() },
+	{kind: fileProvenanceCaptureKind, head: func(p *Plugin) headops.OperationDef { return p.fileProvenanceCaptureDef() },
 		resume: tasks.ResumeFromZero, calls: []string{"AppendFileEvent"}, timeout: 120 * time.Minute, helpReworded: true},
-	{kind: fileProvenanceExportKind, head: func(p *Plugin) sdk.OperationDef { return p.fileProvenanceExportDef() },
+	{kind: fileProvenanceExportKind, head: func(p *Plugin) headops.OperationDef { return p.fileProvenanceExportDef() },
 		resume: tasks.ResumeFromZero, calls: []string{"SetFileProvExportCursor"}, outside: []bookres.Resource{bookres.Files}, timeout: 120 * time.Minute, helpReworded: true},
-	{kind: filePathCollisionReportKind, head: func(p *Plugin) sdk.OperationDef { return p.filePathCollisionReportDef() },
+	{kind: filePathCollisionReportKind, head: func(p *Plugin) headops.OperationDef { return p.filePathCollisionReportDef() },
 		resume: tasks.ResumeFromZero, readOnly: true},
-	{kind: fsRegroupKind, head: func(p *Plugin) sdk.OperationDef { return p.fsRegroupXMLDef() },
+	{kind: fsRegroupKind, head: func(p *Plugin) headops.OperationDef { return p.fsRegroupXMLDef() },
 		resume: tasks.ResumeContinue, headCheckpoints: true, calls: []string{"CreateBookFile", "FollowRetiredShell", "MarkOperationChangesReverted", "ModifyBook", "MoveBookFilesToBookBulk", "ReassignExternalID", "RecomputeBookAggregates", "UpdateBookFiles"}, helpReworded: true},
-	{kind: identIndexKind, head: func(p *Plugin) sdk.OperationDef { return p.identIndexRebuildDef() },
+	{kind: identIndexKind, head: func(p *Plugin) headops.OperationDef { return p.identIndexRebuildDef() },
 		resume: tasks.ResumeFromZero, calls: []string{"RebuildIdentIndex"}, outside: []bookres.Resource{bookres.Books}, helpReworded: true},
-	{kind: integrityCheckKind, head: func(p *Plugin) sdk.OperationDef { return p.integrityCheckDef() },
+	{kind: integrityCheckKind, head: func(p *Plugin) headops.OperationDef { return p.integrityCheckDef() },
 		resume: tasks.ResumeFromZero, readOnly: true},
-	{kind: introMigrateSingleFileKind, head: func(p *Plugin) sdk.OperationDef { return p.introMigrateSingleFileDef() },
+	{kind: introMigrateSingleFileKind, head: func(p *Plugin) headops.OperationDef { return p.introMigrateSingleFileDef() },
 		resume: tasks.ResumeContinue, yieldsNatively: true, batchParent: true, calls: []string{"UpdateBookFile"}, helpReworded: true},
-	{kind: introTranscribeKind, head: func(p *Plugin) sdk.OperationDef { return p.introTranscribeDef() },
+	{kind: introTranscribeKind, head: func(p *Plugin) headops.OperationDef { return p.introTranscribeDef() },
 		resume: tasks.ResumeFromZero, calls: []string{"ClearIntroTimeouts", "ModifyBook", "OpenWhisperJournal", "RecordIntroTimeout"}, outside: []bookres.Resource{bookres.Files}, noLive: true, helpReworded: true},
 	// chapters-verify (F5-18 step 4c): HEAD declares no Writes, but its live run
 	// appends to and forgets from the whisper journal, which the native kind
 	// opens through the gated writer. FromZero (HEAD Requeue): the owner's
 	// restart rule (re-run what is safe to re-run); a verdict-only run is.
-	{kind: chaptersVerifyKind, head: func(p *Plugin) sdk.OperationDef { return p.chaptersVerifyDef() },
+	{kind: chaptersVerifyKind, head: func(p *Plugin) headops.OperationDef { return p.chaptersVerifyDef() },
 		resume: tasks.ResumeFromZero, calls: []string{"OpenWhisperJournal"}, noLive: true, helpReworded: true},
 })
 
@@ -990,51 +991,6 @@ func TestT6G4Kinds_EveryDeclaredResourceIsABookresConstant(t *testing.T) {
 	}
 }
 
-// t6g4HeadResume is rule R5's mapping of HEAD's ResumePolicy: Restart is
-// Continue only when HEAD's shell reads the checkpoint it saved (else a run from
-// zero), Requeue is FromZero, Drop and Ask map to themselves.
-func t6g4HeadResume(p sdk.ResumePolicy, headCheckpoints bool) tasks.ResumePolicy {
-	switch p {
-	case sdk.ResumeRestart:
-		if headCheckpoints {
-			return tasks.ResumeContinue
-		}
-		return tasks.ResumeFromZero
-	case sdk.ResumeRequeue:
-		return tasks.ResumeFromZero
-	case sdk.ResumeAsk:
-		return tasks.ResumeAsk
-	default:
-		return tasks.ResumeDrop
-	}
-}
-
-// t6g4WantNotWhile derives rule R5's DependsOn mapping from HEAD's definition:
-// R3 renames each plugin-local id to "books."+id, and 05-tasks rename rule 4
-// adds the scan-full companion to a library.scan dependency (the full scan holds
-// the same stand-down; F5-13).
-func t6g4WantNotWhile(head sdk.OperationDef) []tasks.Kind {
-	var out []tasks.Kind
-	for _, id := range head.DependsOn {
-		out = append(out, tasks.Kind("books."+id))
-		if id == "library.scan" {
-			out = append(out, "books.library.scan-full")
-		}
-	}
-	return out
-}
-
-// t6g4NativeScanGuard is the scan guard a native kind adds beyond HEAD's
-// DependsOn (F5-18e), from the guard table; none for a kind that has no guard.
-func t6g4NativeScanGuard(kind tasks.Kind) []tasks.Kind {
-	for _, c := range nativeScanGuardCases() {
-		if c.kind == kind {
-			return c.want
-		}
-	}
-	return nil
-}
-
 // t6g4NamesModeKey reports whether a Help text tells the operator to pass a mode
 // param the native shell refuses.
 func t6g4NamesModeKey(help string) bool {
@@ -1047,11 +1003,11 @@ func t6g4NamesModeKey(help string) bool {
 	return false
 }
 
-// TestT6G4Kinds_MatchHEADDefs: each native kind equals "books." + HEAD's ID, and
-// its Title, Resume, Priority, Timeout, key, NotWhile, readiness, effects class
-// and Start permission are rule R5's, R6's and R7's mapping of the HEAD definition
-// built in the same test, so a drift in either fails.
-func TestT6G4Kinds_MatchHEADDefs(t *testing.T) {
+// TestT6G4Kinds_DeclareWhatTheirBodiesNeed: each kind has its shell's ID, the
+// run budget its body plans against, and Effects in the bookres vocabulary that
+// match its row. The rest of a kind's Common is pinned by books'
+// native_common.golden.
+func TestT6G4Kinds_DeclareWhatTheirBodiesNeed(t *testing.T) {
 	deps, _ := fakeT6G4Deps(t)
 	p := &Plugin{}
 	defs := t6g4KindsUnchecked(deps, nil)
@@ -1064,29 +1020,10 @@ func TestT6G4Kinds_MatchHEADDefs(t *testing.T) {
 			if want := tasks.Kind("books." + head.ID); def.Kind() != want {
 				t.Errorf("kind = %s, want %s", def.Kind(), want)
 			}
-			if c.Title != head.DisplayName {
-				t.Errorf("Title = %q, want HEAD's DisplayName %q", c.Title, head.DisplayName)
-			}
-			// HEAD's Description tells the operator to pass a mode param the native
-			// shell refuses; the test derives which rows that is from HEAD's own
-			// text, so the flag cannot drift from it. A native Help never names one.
-			if got := t6g4NamesModeKey(head.Description); got != w.helpReworded {
-				t.Errorf("HEAD Description names a mode param = %v, table helpReworded = %v", got, w.helpReworded)
-			}
 			if t6g4NamesModeKey(c.Help) {
 				t.Errorf("native Help still names a mode param: %q", c.Help)
 			}
-			if w.helpReworded || w.batchParent {
-				if c.Help == "" || c.Help == head.Description {
-					t.Errorf("Help must be set and reworded, got %q", c.Help)
-				}
-			} else if c.Help != head.Description {
-				t.Errorf("Help differs from HEAD's Description")
-			}
-			if wantResume := t6g4HeadResume(head.ResumePolicy, w.headCheckpoints || w.yieldsNatively); c.Resume != w.resume || c.Resume != wantResume {
-				t.Errorf("Resume = %v, table %v, mapping of HEAD's %v (checkpoints=%v) is %v", c.Resume, w.resume, head.ResumePolicy, w.headCheckpoints, wantResume)
-			}
-			wantTimeout := min(head.Timeout, tasks.MaxTimeout)
+			wantTimeout := head.Timeout
 			if w.batchParent {
 				// A parent yields (ErrContinueInPlace, fresh Timeout) rather than time
 				// out, and a timeout is terminal, so it takes the largest the kernel
@@ -1099,27 +1036,8 @@ func TestT6G4Kinds_MatchHEADDefs(t *testing.T) {
 				}
 				wantTimeout = w.timeout
 			}
-			if c.Timeout != wantTimeout || c.ProgressTimeout != head.ProgressTimeout {
-				t.Errorf("Timeout/ProgressTimeout = %v/%v, want %v/%v", c.Timeout, c.ProgressTimeout, wantTimeout, head.ProgressTimeout)
-			}
-			if wantKey := tasks.Key("books." + head.ConcurrencyKey); head.ConcurrencyKey != "" && c.ConcurrencyKey != wantKey {
-				t.Errorf("ConcurrencyKey = %q, want %q", c.ConcurrencyKey, wantKey)
-			}
-			wantPrio := map[sdk.Priority]tasks.Priority{sdk.PriorityLow: tasks.PriorityLow, sdk.PriorityNormal: tasks.PriorityNormal, sdk.PriorityHigh: tasks.PriorityHigh}[head.DefaultPriority]
-			if c.Priority != wantPrio {
-				t.Errorf("Priority = %v, want %v", c.Priority, wantPrio)
-			}
-			// HEAD's DependsOn maps by rule R5; a native kind may also carry the scan
-			// guard HEAD enforces by reading the v2 queue instead (F5-18e,
-			// native_scan_guard_test.go's table, which spells the kinds through the
-			// rename map and not through the helpers the definitions call).
-			fromHead := t6g4WantNotWhile(head)
-			if (len(fromHead) > 0) != w.hasDependsOn {
-				t.Errorf("HEAD's DependsOn %v, table hasDependsOn = %v", head.DependsOn, w.hasDependsOn)
-			}
-			wantNotWhile := slices.Concat(fromHead, t6g4NativeScanGuard(w.kind))
-			if !slices.Equal(sortedKinds(c.NotWhile), sortedKinds(wantNotWhile)) {
-				t.Errorf("NotWhile = %v, want %v: HEAD's DependsOn %v mapped by R5, plus the native scan guard", c.NotWhile, wantNotWhile, head.DependsOn)
+			if c.Timeout != wantTimeout {
+				t.Errorf("Timeout = %v, want %v", c.Timeout, wantTimeout)
 			}
 			if !slices.Equal(c.Ready, []tasks.ReadySignal{t6g4SignalMemDB}) {
 				t.Errorf("Ready = %v, want [%s]", c.Ready, t6g4SignalMemDB)
@@ -1151,9 +1069,6 @@ func TestT6G4Kinds_MatchHEADDefs(t *testing.T) {
 				if got := t6g4WriteKinds(child.Effects); child.Effects.IsReadOnly() || !slices.Equal(got, want) {
 					t.Errorf("child %s.batch Effects: readOnly=%v writes=%v, want writes %v", w.kind, child.Effects.IsReadOnly(), got, want)
 				}
-				if c.Help == head.Description || !strings.Contains(c.Help, "one child run per 100 books") {
-					t.Errorf("batch parent Help does not say it starts a child per 100 books: %q", c.Help)
-				}
 			} else if got := t6g4WriteKinds(c.Effects); w.readOnly != c.Effects.IsReadOnly() || !slices.Equal(got, want) {
 				t.Errorf("Effects: readOnly=%v writes=%v, want readOnly=%v writes=%v", c.Effects.IsReadOnly(), got, w.readOnly, want)
 			}
@@ -1173,7 +1088,7 @@ func TestT6G4Kinds_MatchHEADDefs(t *testing.T) {
 
 // t6g4CheckScheduleHookAndParallelism: the schedule hook reaches each kind
 // (rule R9), and t6g4Par maps HEAD's RunItems concurrency as rule R4 says. It
-// runs as a subtest of TestT6G4Kinds_MatchHEADDefs.
+// runs as a subtest of TestT6G4Kinds_DeclareWhatTheirBodiesNeed.
 func t6g4CheckScheduleHookAndParallelism(t *testing.T) {
 	deps, _ := fakeT6G4Deps(t)
 	by := map[tasks.Kind]*tasks.Schedule{}

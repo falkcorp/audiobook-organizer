@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	dbmocks "github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -101,7 +102,7 @@ func TestBatchApplyCandidates_QueuedBookCarriesTheDecidedRename(t *testing.T) {
 			orig := config.Snapshot()
 			t.Cleanup(func() { config.ReplaceForTest(orig) })
 
-			store := newOpsFake(t)
+			store := dbmocks.NewMockStore(t)
 			store.EXPECT().CountUsers().Return(2, nil)
 			client := &taskstarttest.Client{Ref: tasks.RunRef{ID: "run-1"}}
 			s := &Server{store: store, taskClient: func() tasks.Client { return resultRunClient{Client: client, rec: &resultLog{}} }}

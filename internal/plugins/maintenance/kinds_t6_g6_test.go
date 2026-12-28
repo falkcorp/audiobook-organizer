@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -25,7 +26,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
+
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/tasks/taskstest"
@@ -540,7 +541,7 @@ type t6g6KindWrite struct {
 // ReadOnly. The declared write set of a kind is the union of the shared table's
 // rows (t6g6WriterResource) for every method of its writer interfaces, plus
 // outside: derived by t6g6ExpectedEffects, enforced both ways by
-// TestT6G6Kinds_MatchHEADDefs, so a row that widens widens the kind and a kind
+// TestT6G6Kinds_DeclareWhatTheirBodiesNeed, so a row that widens widens the kind and a kind
 // cannot declare a resource none of its methods writes.
 var t6g6KindWritersOnce = sync.OnceValue(t6g6KindWritersBuild)
 
@@ -549,7 +550,7 @@ func t6g6KindWriters() map[tasks.Kind]t6g6KindWrite { return t6g6KindWritersOnce
 func t6g6KindWritersBuild() map[tasks.Kind]t6g6KindWrite {
 	p := &Plugin{}
 	m := map[tasks.Kind]t6g6KindWrite{}
-	add := func(head sdk.OperationDef, kw t6g6KindWrite) { m[tasks.Kind("books."+head.ID)] = kw }
+	add := func(head headops.OperationDef, kw t6g6KindWrite) { m[tasks.Kind("books."+head.ID)] = kw }
 	add(p.nightlyCompactActivityLogDef(), t6g6KindWrite{writers: []reflect.Type{reflect.TypeFor[nightlyCompactActivityLogWriter]()}})
 	add(p.opChangeBookIndexRebuildDef(), t6g6KindWrite{writers: []reflect.Type{reflect.TypeFor[opChangeBookIndexWriter]()}})
 	add(p.probeDirectoryBooksDef(), t6g6KindWrite{writers: []reflect.Type{reflect.TypeFor[probeDirectoryBooksWriter]()}})
@@ -631,7 +632,7 @@ func TestT6G6Resources_TableCoversEveryWriterMethod(t *testing.T) {
 	require.Empty(t, extra, "rows in the group's view for a method t6g6Writer does not have")
 }
 
-func TestT6G6Kinds_MatchHEADDefs(t *testing.T) {
+func TestT6G6Kinds_DeclareWhatTheirBodiesNeed(t *testing.T) {
 	p := &Plugin{}
 	defs := p.t6g6Kinds(fakeT6G6Deps(t), nil)
 	require.Len(t, defs, 13)
@@ -639,7 +640,7 @@ func TestT6G6Kinds_MatchHEADDefs(t *testing.T) {
 	// Every expected value below is written out by hand from the HEAD def and
 	// the coordinator's rulings, never derived from the code under test.
 	type row struct {
-		head    sdk.OperationDef
+		head    headops.OperationDef
 		resume  tasks.ResumePolicy
 		timeout time.Duration
 		// par is the HEAD loop's parallelism, for the kinds whose body runs a pool
@@ -679,19 +680,7 @@ func TestT6G6Kinds_MatchHEADDefs(t *testing.T) {
 		def := t6g6ByKind(t, defs, kind)
 		c := tasks.CommonOf(def)
 
-		require.Equal(t, r.head.DisplayName, c.Title, "%s title", id)
-		require.Equal(t, r.head.Description, c.Help, "%s help", id)
-		wantPrio := tasks.PriorityNormal
-		switch r.head.DefaultPriority {
-		case sdk.PriorityLow:
-			wantPrio = tasks.PriorityLow
-		case sdk.PriorityHigh:
-			wantPrio = tasks.PriorityHigh
-		}
-		require.Equal(t, wantPrio, c.Priority, "%s priority", id)
 		require.Equal(t, r.timeout, c.Timeout, "%s timeout", id)
-		require.Equal(t, r.head.ProgressTimeout, c.ProgressTimeout, "%s progress timeout", id)
-		require.Equal(t, tasks.Key("books."+r.head.ConcurrencyKey), c.ConcurrencyKey, "%s concurrency key", id)
 
 		// R5 with the coordinator's NIT 5 ruling: a Restart def maps to
 		// ResumeContinue only when its native body reads a checkpoint on restart,

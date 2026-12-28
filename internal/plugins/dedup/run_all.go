@@ -110,7 +110,6 @@ import (
 	"strings"
 	"time"
 
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/mediacore/tasks"
@@ -216,17 +215,6 @@ type RunAllResult struct {
 	Skipped        []string                   `json:"skipped"`
 	RescorePreview *dedupengine.RescoreResult `json:"rescore_preview"`
 }
-
-// opStatusReader is the one store method this op needs to follow its children
-// under HEAD's job system. *database.PebbleStore satisfies it; register.go
-// wires it from the plugin store.
-type opStatusReader interface {
-	GetOperationV2(id string) (*database.OperationV2Row, error)
-}
-
-// The production store must keep satisfying it, or register.go's assertion
-// fails and every run errors with "operation store not available".
-var _ opStatusReader = (*database.PebbleStore)(nil)
 
 // runAllPlan builds a fresh run's step list from the current config.
 func runAllPlan() (plan, skipped []string) {

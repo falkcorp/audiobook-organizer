@@ -13,7 +13,6 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // runPCacheSweep reaches the store through a runtime type assertion, so a
@@ -266,28 +265,5 @@ func TestPCacheSweep_DeadMatchesTheReadPath(t *testing.T) {
 		if dead == (e != nil) {
 			t.Errorf("%s: sweep dead=%v but the read path serves=%v", kv.Key, dead, e != nil)
 		}
-	}
-}
-
-func TestPCacheSweep_DefIsAPreviewWriteOp(t *testing.T) {
-	def := (&headPlugin{}).pcacheSweepDef()
-	if def.ID != pcacheSweepOpID || def.Run == nil {
-		t.Fatalf("def = %+v", def)
-	}
-	writes := false
-	for _, c := range def.Capabilities {
-		writes = writes || c == sdk.CapLibraryWrite
-	}
-	if !writes {
-		t.Fatalf("the sweep deletes rows and must declare library.write: %v", def.Capabilities)
-	}
-	found := false
-	for _, d := range (&headPlugin{}).OperationDefs() {
-		if d.ID == pcacheSweepOpID {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatal("pcache sweep is not in OperationDefs")
 	}
 }

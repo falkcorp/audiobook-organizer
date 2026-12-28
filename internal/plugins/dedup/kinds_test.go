@@ -9,32 +9,24 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"testing"
-	"time"
-
-	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/mediacore/entity"
-	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/tasks/taskstest"
-
-	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // F5-04's shared test kit. Each group's test file (kinds_<group>_test.go) owns
 // its fakes and supplies three things to the four shared tests below:
 //
 //	<group>FakeDeps(t)      its XKindDeps over recording fakes
-//	<group>Rows()           its kindRow literals (rule R8's table)
 //	<group>WriteProbes(t)   one writeProbe per kind that declares writes (rule R10)
 //
 // The shared tests are exactly four top-level TestDedupKinds_ functions, because
@@ -50,91 +42,6 @@ func fakeKindDeps(t *testing.T) KindDeps {
 		Index:     indexFakeDeps(t),
 		Chain:     chainFakeDeps(t),
 	}
-}
-
-// kindResumeFor is rule R5's ResumePolicy table, as the coordinator's cross-row
-// resume ruling (RULINGS-common.md:6) refines it, written out once here so a
-// definition that drifts from it fails whatever its row says. A v2 Restart is
-// Continue only when HEAD reads its checkpoint on restart (readsCheckpoint);
-// otherwise it is FromZero.
-func kindResumeFor(p sdk.ResumePolicy, readsCheckpoint bool) tasks.ResumePolicy {
-	switch p {
-	case sdk.ResumeRestart:
-		if readsCheckpoint {
-			return tasks.ResumeContinue
-		}
-		return tasks.ResumeFromZero
-	case sdk.ResumeRequeue:
-		return tasks.ResumeFromZero
-	case sdk.ResumeDrop:
-		return tasks.ResumeDrop
-	case sdk.ResumeAsk:
-		return tasks.ResumeAsk
-	}
-	return 0
-}
-
-// kindRow is one definition's expected shape, spelled out literally (rule R8):
-// the native kind is compared with this and HEAD's definition is compared with
-// the same row, so a drift of either fails.
-type kindRow struct {
-	// HeadID is the HEAD def ID ("dedup.purge-stale"); the native kind is
-	// "books." + HeadID (rule R3).
-	HeadID string
-	// Title is HEAD's DisplayName, Help its Description (rule R5: verbatim).
-	Title string
-	// HeadResume is HEAD's ResumePolicy; Resume the native one, which must be
-	// kindResumeFor(HeadResume) (rule R5: Restart Continue, Requeue FromZero, Drop
-	// Drop, Ask Ask).
-	HeadResume sdk.ResumePolicy
-	Resume     tasks.ResumePolicy
-	// HeadReadsCheckpoint is set when HEAD's Run reads its checkpoint on restart.
-	// Only then does a HEAD Restart map to Continue (RULINGS-common.md:6).
-	HeadReadsCheckpoint bool
-	// Priority is the native priority; HEAD's DefaultPriority must map to it.
-	Priority tasks.Priority
-	// Timeout is HEAD's Timeout, carried unchanged.
-	Timeout time.Duration
-	// NoWarmup is HEAD's NoWarmupWait: the native Ready is then empty.
-	NoWarmup bool
-	// Writes and Reads are the native Effects, as bookres constants (sorted).
-	// ReadOnly means tasks.ReadOnly: no write set.
-	Writes   []bookres.Resource
-	Reads    []bookres.Resource
-	ReadOnly bool
-	// Par is the parallelism String() of each pool the body runs (rule R4), in
-	// body order; ParGot is the same list read from the code's own parallelism
-	// functions, so a change of either fails. Empty for a body with no pool.
-	Par    []string
-	ParGot []tasks.Parallelism
-	// HeadKey is HEAD's ConcurrencyKey; the native key is "books." + HeadKey, or
-	// zero when HEAD's is empty (rule R5).
-	HeadKey string
-	// NotWhile is the native NotWhile list, from HEAD's DependsOn.
-	NotWhile []tasks.Kind
-}
-
-// kindHeadPriority maps HEAD's three priorities onto the native ones.
-func kindHeadPriority(p registry.Priority) tasks.Priority {
-	switch p {
-	case registry.PriorityHigh:
-		return tasks.PriorityHigh
-	case registry.PriorityNormal:
-		return tasks.PriorityNormal
-	default: // registry.PriorityLow is the zero value: a def that sets none is Low
-		return tasks.PriorityLow
-	}
-}
-
-// allRows is every group's rows.
-func allRows() []kindRow {
-	var rows []kindRow
-	rows = append(rows, scoringRows()...)
-	rows = append(rows, embeddingRows()...)
-	rows = append(rows, labelRows()...)
-	rows = append(rows, indexRows()...)
-	rows = append(rows, chainRows()...)
-	return rows
 }
 
 // byKind finds the definition of a kind in defs.
@@ -155,110 +62,12 @@ func TestDedupKinds_Conformance(t *testing.T) {
 	taskstest.Conformance(t, (&Plugin{}).Kinds(fakeKindDeps(t), nil)...)
 }
 
-// TestDedupKinds_MatchHEADDefs: every row compares one native kind and the HEAD
-// definition it came from with the same literal row; the rows and the list are
-// the same set (rule R8): all 32 of the brief (dedup.check-book is native on core's
-// Debounce.Requires, F5-18).
-func TestDedupKinds_MatchHEADDefs(t *testing.T) {
-	p := &Plugin{}
-	defs := p.Kinds(fakeKindDeps(t), nil)
-	heads := map[string]sdk.OperationDef{}
-	for _, h := range p.OperationDefs() {
-		heads[h.ID] = h
-	}
-	rows := allRows()
-
-	seen := map[tasks.Kind]bool{}
-	for _, r := range rows {
-		t.Run(r.HeadID, func(t *testing.T) {
-			kind := tasks.Kind("books." + r.HeadID)
-			require.False(t, seen[kind], "two rows for %s", kind)
-			seen[kind] = true
-			head, ok := heads[r.HeadID]
-			require.True(t, ok, "HEAD has no definition %s", r.HeadID)
-			c := tasks.CommonOf(byKind(t, defs, kind))
-			_, err := tasks.ParseKind(string(kind))
-			require.NoError(t, err)
-
-			require.Equal(t, head.DisplayName, r.Title, "row title is HEAD's DisplayName")
-			require.Equal(t, head.Description, c.Help, "Help is HEAD's Description verbatim")
-			require.Equal(t, r.Title, c.Title)
-			require.Equal(t, r.HeadResume, head.ResumePolicy, "row's HEAD resume is HEAD's")
-			require.Equal(t, r.Resume, c.Resume)
-			require.Equal(t, kindResumeFor(head.ResumePolicy, r.HeadReadsCheckpoint), c.Resume, "HEAD's resume policy maps to the native one by rule R5 and the cross-row resume ruling")
-			require.Equal(t, r.Priority, c.Priority)
-			require.Equal(t, kindHeadPriority(head.DefaultPriority), c.Priority, "HEAD's priority maps to the native one")
-			require.Equal(t, head.Timeout, c.Timeout, "timeout is carried unchanged")
-			require.Equal(t, r.Timeout, c.Timeout)
-			require.Equal(t, r.NoWarmup, head.NoWarmupWait)
-			if r.NoWarmup {
-				require.Empty(t, c.Ready)
-			} else {
-				require.Equal(t, []tasks.ReadySignal{"books.memdb"}, c.Ready)
-			}
-			require.Equal(t, r.HeadKey, head.ConcurrencyKey)
-			if r.HeadKey == "" {
-				require.Empty(t, c.ConcurrencyKey)
-			} else {
-				require.Equal(t, tasks.Key("books."+r.HeadKey), c.ConcurrencyKey)
-			}
-			require.Equal(t, r.NotWhile, c.NotWhile)
-			require.Equal(t, rbac.KindAllOf, c.Perms.Start.Kind())
-			if scanButtonDefs[r.HeadID] {
-				require.Equal(t, scanButtonStart(), c.Perms.Start, "a scan.trigger button's kind keeps the button's access")
-			} else {
-				require.Equal(t, rbac.Requirement(kindStartRequirement()), c.Perms.Start, "every other dedup definition is settings.manage")
-			}
-			require.Equal(t, taskmanage.Requirement(), c.Perms.Manage, "every dedup definition is managed under the books task-manage requirement")
-			require.Empty(t, c.Perms.StartableByViewers)
-			require.Nil(t, c.Schedule, "sched is nil in the test; no conversion declares a schedule itself")
-
-			require.Equal(t, r.ReadOnly, c.Effects.IsReadOnly())
-			require.Equal(t, refStrings(r.Writes), refStrings2(c.Effects.WriteSet()), "write set")
-			require.Equal(t, refStrings(r.Reads), refStrings2(c.Effects.ReadSet()), "read set")
-			require.Empty(t, c.Effects.DeleteSet(), "no AlsoDeletes: tasklint wants an owner review for each")
-
-			require.Equal(t, r.Par, parStrings(r.ParGot), "parallelism of the body's pools (rule R4)")
-		})
-	}
-	// The list and the rows are one set.
-	var got []string
-	for _, d := range defs {
-		got = append(got, string(d.Kind()))
-	}
-	var want []string
-	for k := range seen {
-		want = append(want, string(k))
-	}
-	sort.Strings(got)
-	sort.Strings(want)
-	require.Equal(t, want, got, "every native kind has a row and every row a kind")
-	require.Len(t, defs, len(rows))
-}
-
-func refStrings(rs []bookres.Resource) []string {
-	out := make([]string, 0, len(rs))
-	for _, r := range rs {
-		out = append(out, "books/"+string(r))
-	}
-	sort.Strings(out)
-	return out
-}
-
 func refStrings2(refs []entity.Ref) []string {
 	out := make([]string, 0, len(refs))
 	for _, r := range refs {
 		out = append(out, tasks.FormatRef(r))
 	}
 	sort.Strings(out)
-	return out
-}
-
-func parStrings(ps []tasks.Parallelism) []string {
-	var out []string
-	for _, p := range ps {
-		out = append(out, p.String())
-	}
 	return out
 }
 
@@ -560,9 +369,24 @@ func (h *kindHost) ReportUpdate(done int64, total tasks.Total, msg string) {
 	}
 }
 
-// scanButtonDefs are the definitions HEAD's scan.trigger routes enqueue
-// (/dedup/scan, /rescore, /embed, /scan-llm, /purge-stale, /split-book-scan).
-var scanButtonDefs = map[string]bool{
-	"dedup.full-scan": true, "dedup.embed-scan": true, "dedup.llm-review": true,
-	"dedup.purge-stale": true, "dedup.split-book-scan": true,
+// TestDedupPools: the size of each worker pool a job's body runs, in body
+// order, read from the code's own parallelism functions.
+func TestDedupPools(t *testing.T) {
+	for _, tc := range []struct {
+		kind string
+		want []string
+		got  []tasks.Parallelism
+	}{
+		{"dedup.embed-scan", []string{"fixed(4): network-bound against rate-limited embedding endpoints; sized from the routed pool (Engine.EmbedConcurrency), default 4"}, []tasks.Parallelism{embedScanParallelism(embedScanConcurrency)}},
+		{"dedup.breakdown-backfill", []string{"cpu"}, []tasks.Parallelism{breakdownBackfillParallelism()}},
+		{"dedup.dataset-backfill", []string{"cpu"}, []tasks.Parallelism{datasetBackfillParallelism()}},
+		{"dedup.window-index-build", []string{fmt.Sprintf("fixed(%d): one worker per CPU and never fewer than two, never the sequential default RunItems falls back to",
+			min(max(runtime.NumCPU(), 2), tasks.MaxFixed))}, []tasks.Parallelism{windowIndexBuildParallelism()}},
+		{"dedup.quarantine-chapter-artifacts", []string{"cpu", "cpu"}, []tasks.Parallelism{quarantineScanPar(), quarantineApplyPar()}},
+	} {
+		require.Len(t, tc.got, len(tc.want), tc.kind)
+		for i, p := range tc.got {
+			require.Equal(t, tc.want[i], p.String(), "%s pool %d", tc.kind, i)
+		}
+	}
 }

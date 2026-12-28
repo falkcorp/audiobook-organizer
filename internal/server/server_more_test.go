@@ -86,12 +86,6 @@ func waitForOperationStatus(t *testing.T, id string, timeout time.Duration) *dat
 	return nil
 }
 
-func waitForQueueIdle(t *testing.T, _ *Server, _ time.Duration) {
-	t.Helper()
-	// v2 registry manages its own worker pool; this helper is a no-op now
-	// that the v1 OperationQueue has been removed.
-}
-
 func TestUpdateConfigEndpoint(t *testing.T) {
 	server, cleanup := setupTestServer(t)
 	defer cleanup()
@@ -784,8 +778,8 @@ func TestStartScanOperation(t *testing.T) {
 
 	roots.AddImportRootForTest(t, importDir, "Import")
 
-	opID := enqueueOpJSON(t, server, "library.scan", `{"force_update":true}`)
-	waitForOperationStatus(t, opID, 10*time.Second)
+	_, _, err := runKindJSON(t, server, "books.library.scan", `{"force_update":true}`)
+	require.NoError(t, err)
 }
 
 func TestStartOrganizeOperation(t *testing.T) {
@@ -810,9 +804,8 @@ func TestStartOrganizeOperation(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	opID := enqueueOpJSON(t, server, "library.organize", `{}`)
-	waitForOperationStatus(t, opID, 10*time.Second)
-	waitForQueueIdle(t, server, 10*time.Second)
+	_, _, err = runKindJSON(t, server, "books.library.organize", `{}`)
+	require.NoError(t, err)
 }
 
 func TestListActiveOperations(t *testing.T) {

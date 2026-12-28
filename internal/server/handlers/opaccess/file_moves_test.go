@@ -5,7 +5,6 @@ package opaccess
 
 import (
 	"fmt"
-	"strings"
 	"testing"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
@@ -163,51 +162,6 @@ func TestFileMoveStartPermissions_CaseVariantKeysAskForTheMove(t *testing.T) {
 	} {
 		if got := FileMoveStartPermissions(tc.defID, []byte(tc.params)); got != nil {
 			t.Errorf("FileMoveStartPermissions(%q, %s) = %v, want nil", tc.defID, tc.params, got)
-		}
-	}
-}
-
-// The registry's automatic resumes ask StoredParamsRefusal before they replay a
-// stored run. It governs exactly the definitions FileMoveStartPermissions
-// does, refuses a stored case-variant pair at any depth, and gives a reason
-// that says what to do.
-func TestStoredParamsRefusal(t *testing.T) {
-	moving := []string{
-		BatchSaveDefID, BatchSaveNativeKind, BulkWriteBackDefID, BulkWriteBackNativeKind,
-		BatchApplyCachedDefID, BatchApplyCachedNativeKind, ApplyWhenScannedDefID, ApplyWhenScannedNativeKind,
-	}
-	colliding := []string{
-		`{"book_ids":["b1"],"rename":true,"RENAME":false}`,
-		`{"kind":"apply-candidate","KIND":"write-back"}`,
-		`{"book_ids":["b1"],"pins":{"b1":{"hash":"x","Hash":"y"}}}`,
-	}
-	for _, id := range moving {
-		if !MovesFiles(id) {
-			t.Errorf("MovesFiles(%q) = false", id)
-		}
-		for _, p := range colliding {
-			err := StoredParamsRefusal(id, []byte(p))
-			if err == nil {
-				t.Errorf("StoredParamsRefusal(%q, %s) = nil, want a refusal", id, p)
-				continue
-			}
-			if !strings.Contains(err.Error(), "params with case-variant duplicate keys; restart it") {
-				t.Errorf("reason %q does not say what to do", err)
-			}
-		}
-		for _, p := range []string{``, `null`, `{}`, `{"book_ids":["b1"],"rename":false}`} {
-			if err := StoredParamsRefusal(id, []byte(p)); err != nil {
-				t.Errorf("StoredParamsRefusal(%q, %s) = %v, want nil", id, p, err)
-			}
-		}
-	}
-	// not this package's: a scan with a colliding pair is the registry's to resume
-	for _, id := range []string{"library.scan", "library.organize", "nope.missing", ""} {
-		if MovesFiles(id) {
-			t.Errorf("MovesFiles(%q) = true", id)
-		}
-		if err := StoredParamsRefusal(id, []byte(colliding[0])); err != nil {
-			t.Errorf("StoredParamsRefusal(%q) = %v, want nil", id, err)
 		}
 	}
 }

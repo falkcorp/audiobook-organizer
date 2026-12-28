@@ -7,8 +7,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 )
 
 type metadataCacheReapParams struct {
@@ -20,31 +21,11 @@ type metadataCacheReapParams struct {
 	ReportPath string `json:"reportPath"`
 }
 
-func (p *Plugin) metadataCacheReapDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:          "maintenance.metadata-cache-reap",
-		Preview:     sdk.PreviewSpec{Params: metadataCacheReapParams{}},
-		DisplayName: "Reap metadata cache rows whose book is gone",
-		Description: "Deletes metadata_cache rows whose book_id no longer resolves. Cache rows are " +
-			"derived and regenerable; no library record is touched. Soft-deleted books still " +
-			"resolve and are never reaped. Default dry-run; pass {\"apply\": true} to delete.",
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.metadata-cache-reap",
-		// ResumeRequeue: a delete pass interrupted by a restart re-runs from the
-		// start. That is safe and idempotent — a reaped row is gone, so it is simply
-		// not selected again, and each book is re-resolved at delete time.
-		ResumePolicy: sdk.ResumeRequeue,
-		// LivenessRunItems: both phases go through taskkit.RunItems. The
-		// pre-RunItems prologue is a single ListMetadataCacheKeys over ~14k rows,
-		// an order of magnitude smaller than the 532k-row sweep that
-		// missing-file-repoint does before its first tick, so the silent window
-		// fits well inside the 5m default and no explicit ProgressTimeout is set.
-		Liveness: sdk.LivenessRunItems,
-		// CapLibraryWrite even though no library row is written: the capability
-		// set has no cache-specific grant, and a delete op must not be the one
-		// that claims read-only. CapLibraryRead covers resolving each book.
-		Capabilities: []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run: func(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) metadataCacheReapDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "maintenance.metadata-cache-reap",
+		Preview: previewtest.PreviewSpec{Params: metadataCacheReapParams{}},
+		Run: func(ctx context.Context, raw json.RawMessage, reporter taskkit.Reporter) error {
 			return p.runMetadataCacheReap(ctx, raw, reporter)
 		},
 	}
@@ -52,7 +33,7 @@ func (p *Plugin) metadataCacheReapDef() sdk.OperationDef {
 
 // runMetadataCacheReap is the v2 shell: HEAD's lenient params decode and its
 // "database not initialized" checks, then the shared core.
-func (p *Plugin) runMetadataCacheReap(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runMetadataCacheReap(ctx context.Context, rawParams json.RawMessage, reporter taskkit.Reporter) error {
 	var params metadataCacheReapParams
 	if len(rawParams) > 0 {
 		if err := json.Unmarshal(rawParams, &params); err != nil {

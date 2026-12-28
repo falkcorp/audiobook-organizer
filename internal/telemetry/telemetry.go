@@ -13,7 +13,7 @@ import (
 // providers, propagator, error handler, SDK log sink) and the Prometheus
 // registry are core's: the kernel builds the Provider inside app.New and
 // app.InstallProcessDefaults installs it. What stays here is ABO's
-// instrument naming (meter.go, attr.go, views.go) and the env-value parser.
+// instrument naming (meter.go, attr.go) and the env-value parser.
 
 // ParseMetricsInterval parses an OTEL_METRIC_EXPORT_INTERVAL value. The OTel
 // standard for that variable is a bare integer count of MILLISECONDS ("60000"),

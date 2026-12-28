@@ -18,7 +18,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup/unified"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
 	dedupplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/dedup"
 )
 
@@ -96,7 +96,6 @@ var headOrderWithDatabase = []string{
 	"metadatallmscorer",
 	"olservice",
 	"ophub",
-	"opregistry",
 	"store",
 	"aiscanstore",
 	"audiobook",
@@ -138,7 +137,6 @@ var headOrderWithoutDatabase = []string{
 	"metadatallmscorer",
 	"olservice",
 	"ophub",
-	"opregistry",
 	"store",
 	"aiscanstore",
 	"audiobook",
@@ -165,22 +163,21 @@ var headOrderWithoutDatabase = []string{
 
 // TestServices_LifecycleOrder pins buildServices to the container it replaced:
 // it builds in the order the container resolved (headOrderWithDatabase and
-// headOrderWithoutDatabase, less the eight values NewServer handed it as
-// Overrides and the pebble-activitystore step that OpenStore folded into the
-// activity store's), runs PostInit for the five services that had one, and
+// headOrderWithoutDatabase, less the values NewServer hands it and the
+// pebble-activitystore step that OpenStore folded into the activity store's), runs PostInit for the five services that had one, and
 // starts and stops the five that start or stop, in that same order (Stop in
 // reverse). The build order is read from the start-time extender, which
 // NewServer passes through (WithStartExtender).
 func TestServices_LifecycleOrder(t *testing.T) {
-	overrides := []string{"ailayer", "appversion", "bookevents", "config", "ophub", "opregistry", "store", "pebble-activitystore"}
+	overrides := []string{"ailayer", "appversion", "bookevents", "config", "ophub", "store", "pebble-activitystore"}
 	for _, tc := range []struct {
 		name            string
 		databasePathSet bool
 		head            []string
 		lifecycle       []string
 	}{
-		{"database path set", true, headOrderWithDatabase, []string{"opregistry", "dedup", "metafetchplugin", "activitywriter"}},
-		{"database path unset", false, headOrderWithoutDatabase, []string{"opregistry", "dedup", "metafetchplugin"}},
+		{"database path set", true, headOrderWithDatabase, []string{"dedup", "metafetchplugin", "activitywriter"}},
+		{"database path unset", false, headOrderWithoutDatabase, []string{"dedup", "metafetchplugin"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -193,16 +190,11 @@ func TestServices_LifecycleOrder(t *testing.T) {
 			if tc.databasePathSet {
 				cfg.DatabasePath = filepath.Join(dir, "gotham.pebble")
 			}
-			ops, err := opsregistry.NewService(pebble, nil, opsregistry.NewEventHub())
-			if err != nil {
-				t.Fatalf("ops registry: %v", err)
-			}
 			var steps []string
 			sv, err := buildServices(serviceInputs{
 				store:  pebble,
 				cfg:    cfg,
 				layer:  aicalltest.New(t, aicall.Options{}).Layer,
-				ops:    ops,
 				extend: func(step string) { steps = append(steps, step) },
 			})
 			if err != nil {

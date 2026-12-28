@@ -7,48 +7,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
-	"time"
-
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
-func (p *Plugin) purgeOldLogsDef() sdk.OperationDef {
-	sched := "0 2 * * 0" // 02:00 every Sunday
-	return sdk.OperationDef{
-		ID: "maintenance.purge-old-logs",
-		// LivenessManual: runPurgeOldLogs reports after every committed chunk
-		// (5,000 rows) AND every 10,000 scanned rows (the store's scan
-		// heartbeat), so a run that scans months of unexpired rows with nothing
-		// to delete still reports. Before 2026-10-11 the whole backlog went in
-		// one commit and the op could not report, so it was LivenessNone with a
-		// 30-minute silence budget. The budget stays at 30 minutes: a row-count
-		// heartbeat cannot fire while a single iterator step is skipping a long
-		// run of point tombstones (what the first purge leaves at the front of
-		// the syslog: keyspace until compaction drops them), and that stretch
-		// is slow but not stuck.
-		Liveness:        sdk.LivenessManual,
-		ProgressTimeout: 30 * time.Minute,
-		Plugin:          "maintenance",
-		DisplayName:     "Prune old logs",
-		Description:     "Prunes system log entries and legacy operation log rows older than the configured retention period (log_retention_days). Never touches undo history.",
-		ResumePolicy:    sdk.ResumeDrop,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.purge-old-logs",
-		// Cancellable: the prune checks ctx between chunks and every 10,000
-		// scanned rows, so a cancel (or the
-		// Timeout below) stops it with every committed chunk kept and the rest
-		// left for the next run. It was false while one batch could not be
-		// interrupted.
-		Cancellable:  true,
-		Timeout:      30 * time.Minute,
-		Schedule:     &sched,
-		Capabilities: []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:          p.runPurgeOldLogs,
-	}
-}
-
-func (p *Plugin) runPurgeOldLogs(ctx context.Context, _ json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runPurgeOldLogs(ctx context.Context, _ json.RawMessage, reporter taskkit.Reporter) error {
 	retentionDays := p.deps.LogRetentionDays()
 	if retentionDays <= 0 {
 		_ = reporter.Log(slog.LevelInfo, "Log purge disabled (log_retention_days is -1, keep forever), skipping")

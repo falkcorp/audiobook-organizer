@@ -6,7 +6,6 @@ package opaccess
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 )
@@ -152,38 +151,4 @@ func decodeParams(params []byte, into any) bool {
 		return true
 	}
 	return json.Unmarshal(params, into) == nil
-}
-
-// StoredParamsRefusal is the registry's ResumeParamsGuard for the file-moving
-// definitions: an automatic resume (the boot sweep, a scan stand-down's release)
-// has no caller to ask, and re-serializes the stored params through a map when
-// it merges the checkpoint, so it must not replay params that hold two keys
-// differing only in case (CheckKeyCollisions), which that merge
-// resolves the other way from the struct decode the permission check and the
-// run use. It returns nil for any definition this package does not govern and
-// for params without such a pair, and otherwise an error whose message is the
-// reason the run is failed. defID is the canonical id, as FileMoveStartPermissions
-// takes it.
-func StoredParamsRefusal(defID string, params []byte) error {
-	if !MovesFiles(defID) {
-		return nil
-	}
-	if err := CheckKeyCollisions(params); err != nil {
-		return fmt.Errorf("params with case-variant duplicate keys; restart it (%w)", err)
-	}
-	return nil
-}
-
-// MovesFiles reports whether defID (a canonical id or a native kind name) is a
-// definition whose params can ask for a move or rename, the ones
-// FileMoveStartPermissions judges.
-func MovesFiles(defID string) bool {
-	switch defID {
-	case BatchSaveDefID, BatchSaveNativeKind,
-		BulkWriteBackDefID, BulkWriteBackNativeKind,
-		BatchApplyCachedDefID, BatchApplyCachedNativeKind,
-		ApplyWhenScannedDefID, ApplyWhenScannedNativeKind:
-		return true
-	}
-	return false
 }

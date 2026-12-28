@@ -12,108 +12,20 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/mediacore/entity"
-	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/tasks/taskstest"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // F5-05 metafetch test kit. The three shared tests below are exactly the three
 // top-level TestMetafetchKinds_ functions the brief's acceptance counts; every
 // other test in the package's kinds files uses another prefix.
-
-// kindRow is one definition's expected shape, spelled out literally (rule R8):
-// the native kind is compared with this row and HEAD's definition is compared
-// with the same row, so a drift of either fails.
-type kindRow struct {
-	// HeadID is the HEAD def ID; the native kind is "books." + HeadID (rule R3).
-	HeadID string
-	// Title is HEAD's DisplayName.
-	Title string
-	// HeadResume is HEAD's ResumePolicy; Resume the native one (rule R5 and the
-	// F5-11 ruling: Restart maps to Continue only if HEAD reads its checkpoint on
-	// restart).
-	HeadResume sdk.ResumePolicy
-	Resume     tasks.ResumePolicy
-	// Priority is the native priority; HEAD's DefaultPriority must map to it.
-	Priority tasks.Priority
-	// Timeout is HEAD's Timeout, carried unchanged.
-	Timeout time.Duration
-	// Writes is the native write set as bookres constants; ReadOnly is
-	// tasks.ReadOnly (no write set).
-	Writes   []bookres.Resource
-	ReadOnly bool
-	// Par is the parallelism String() of each pool the body runs (rule R4).
-	Par []string
-	// HeadKey is HEAD's ConcurrencyKey; the native key is "books." + HeadKey.
-	HeadKey string
-	// NotWhile is the native NotWhile list, from HEAD's DependsOn.
-	NotWhile []tasks.Kind
-}
-
-// metafetchRows is rule R8's table, written out by hand.
-func metafetchRows() []kindRow {
-	return []kindRow{
-		{
-			HeadID: "metafetch.calibrate-scoring", Title: "Calibrate metadata scoring (report only)",
-			HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
-			Priority: tasks.PriorityNormal, Timeout: 30 * time.Minute,
-			ReadOnly: true,
-			Par:      []string{"cpu"},
-			HeadKey:  "metafetch.calibrate-scoring",
-		},
-		{
-			HeadID: "metafetch.asin-backfill", Title: "Backfill missing ASINs and ISBNs from Audible",
-			HeadResume: sdk.ResumeRestart, Resume: tasks.ResumeContinue,
-			Priority: tasks.PriorityLow, Timeout: 24 * time.Hour,
-			// HEAD declares {books}; widened (coordinator ruling): the body also
-			// writes authors, metadata_cache and indexes through ModifyBook's row,
-			// and the no-match markers (asin_misses). metafetch_backfill is the
-			// backfills' dispatch claim (backfillSubjects), which Effects must cover.
-			// provider_answers: the Audible lookups fill the shared answer rows
-			// (pcache:q:, pcache:asin:), split from metadata_cache 2026-12-22.
-			Writes:   []bookres.Resource{bookres.Books, bookres.Authors, bookres.MetadataCache, bookres.Indexes, bookres.ASINMisses, bookres.MetafetchBackfill, bookres.ProviderAnswers},
-			Par:      []string{"fixed(4): Audible's token bucket is the throttle; workers param, default 4, clamped 1..8"},
-			HeadKey:  "metafetch.asin-backfill",
-			NotWhile: []tasks.Kind{"books.catalog.harvest-authors", "books.identification.advance"},
-		},
-		{
-			HeadID: "metafetch.pcache-sweep", Title: "Sweep the shared metadata answer cache",
-			HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
-			Priority: tasks.PriorityLow,
-			// The books' pointer rows (metadata_cache) and the shared answer
-			// rows they point at (provider_answers).
-			Writes:  []bookres.Resource{bookres.MetadataCache, bookres.ProviderAnswers},
-			Par:     []string{"fixed(8): store-bound point-gets; the metadata-cache reaper's resolve figure"},
-			HeadKey: "metafetch.pcache-sweep",
-		},
-	}
-}
-
-// nativeOnlyKinds are kinds added after the tasks flip: they never had a HEAD
-// definition, so the HEAD-parity rows do not cover them (their own tests do).
-var nativeOnlyKinds = map[tasks.Kind]bool{asinBackfillBooksKind: true, descBackfillKind: true, genreBackfillKind: true, explicitBackfillKind: true, audibleFillKind: true}
-
-// kindHeadPriority maps HEAD's three priorities onto the native ones.
-func kindHeadPriority(p sdk.Priority) tasks.Priority {
-	switch p {
-	case sdk.PriorityHigh:
-		return tasks.PriorityHigh
-	case sdk.PriorityNormal:
-		return tasks.PriorityNormal
-	default: // sdk.PriorityLow is the zero value
-		return tasks.PriorityLow
-	}
-}
 
 // byKind finds the definition of a kind in defs.
 func byKind(t *testing.T, defs []tasks.Definition, kind tasks.Kind) tasks.Definition {
@@ -127,15 +39,6 @@ func byKind(t *testing.T, defs []tasks.Definition, kind tasks.Kind) tasks.Defini
 	return nil
 }
 
-func refStrings(rs []bookres.Resource) []string {
-	out := make([]string, 0, len(rs))
-	for _, r := range rs {
-		out = append(out, "books/"+string(r))
-	}
-	sort.Strings(out)
-	return out
-}
-
 func refStrings2(refs []entity.Ref) []string {
 	out := make([]string, 0, len(refs))
 	for _, r := range refs {
@@ -143,19 +46,6 @@ func refStrings2(refs []entity.Ref) []string {
 	}
 	sort.Strings(out)
 	return out
-}
-
-// parGot is the parallelism of each pool the body runs, read from the code's own
-// parallelism functions (so a change of either the row or the code fails).
-func parGot(headID string) []tasks.Parallelism {
-	switch headID {
-	case "metafetch.calibrate-scoring":
-		return []tasks.Parallelism{tasks.CPU()}
-	case "metafetch.asin-backfill":
-		return []tasks.Parallelism{asinBackfillParallelism(asinBackfillWorkers(asinBackfillParams{}))}
-	default:
-		return []tasks.Parallelism{tasks.Fixed(pcacheSweepResolveConcurrency, "store-bound point-gets; the metadata-cache reaper's resolve figure")}
-	}
 }
 
 // kindHost is a taskstest.FakeRun with the mode and writer a test chooses
@@ -430,89 +320,6 @@ func TestMetafetchKinds_Conformance(t *testing.T) {
 	taskstest.Conformance(t, (&Plugin{}).Kinds(fakeKindDeps(t), nil)...)
 }
 
-// TestMetafetchKinds_MatchHEADDefs: every row compares one native kind and the
-// HEAD definition it came from with the same literal row; the rows and the list
-// are the same set (rule R8).
-func TestMetafetchKinds_MatchHEADDefs(t *testing.T) {
-	p := &headPlugin{}
-	defs := p.Kinds(fakeKindDeps(t), nil)
-	heads := map[string]sdk.OperationDef{}
-	for _, h := range p.OperationDefs() {
-		heads[h.ID] = h
-	}
-	rows := metafetchRows()
-
-	seen := map[tasks.Kind]bool{}
-	for _, r := range rows {
-		t.Run(r.HeadID, func(t *testing.T) {
-			kind := tasks.Kind("books." + r.HeadID)
-			require.False(t, seen[kind], "two rows for %s", kind)
-			seen[kind] = true
-			head, ok := heads[r.HeadID]
-			require.True(t, ok, "HEAD has no definition %s", r.HeadID)
-			c := tasks.CommonOf(byKind(t, defs, kind))
-			_, err := tasks.ParseKind(string(kind))
-			require.NoError(t, err)
-
-			require.Equal(t, head.DisplayName, r.Title, "row title is HEAD's DisplayName")
-			require.Equal(t, head.Description, c.Help, "Help is HEAD's Description verbatim")
-			require.NotEmpty(t, c.Help)
-			require.Equal(t, r.Title, c.Title)
-			require.Equal(t, r.HeadResume, head.ResumePolicy, "row's HEAD resume is HEAD's")
-			require.Equal(t, r.Resume, c.Resume)
-			require.Equal(t, r.Priority, c.Priority)
-			require.Equal(t, kindHeadPriority(head.DefaultPriority), c.Priority, "HEAD's priority maps to the native one")
-			require.Equal(t, head.Timeout, c.Timeout, "timeout is carried unchanged")
-			require.Equal(t, r.Timeout, c.Timeout)
-			require.False(t, head.NoWarmupWait, "no metafetch definition skips the warmup wait")
-			require.Equal(t, []tasks.ReadySignal{"books.memdb"}, c.Ready)
-			require.Equal(t, r.HeadKey, head.ConcurrencyKey)
-			require.Equal(t, tasks.Key("books."+r.HeadKey), c.ConcurrencyKey)
-			require.Equal(t, r.NotWhile, c.NotWhile)
-			require.Empty(t, head.Permissions, "no metafetch definition declares Permissions: settings.manage")
-			require.Equal(t, rbac.KindAllOf, c.Perms.Start.Kind(), "every metafetch definition is settings.manage")
-			require.Equal(t, rbac.Requirement(kindStartRequirement()), c.Perms.Start)
-			// The scopes spelled out (internal/books/atoms.go settings.manage), so a
-			// drift of the shared list fails here and not only against itself.
-			require.Equal(t, rbac.Requirement(rbac.AllOf(
-				"core:settings.manage", "books:settings.manage", "core:tasks.manage", "core:system.view",
-				"core:system.manage", "core:library.manage", "core:library.browse", "core:integrations.manage",
-			)), c.Perms.Start)
-			require.Empty(t, c.Perms.StartableByViewers)
-			require.Nil(t, c.Schedule, "sched is nil in the test; no conversion declares a schedule itself")
-
-			require.Equal(t, r.ReadOnly, c.Effects.IsReadOnly())
-			require.Equal(t, refStrings(r.Writes), refStrings2(c.Effects.WriteSet()), "write set")
-			require.Empty(t, c.Effects.ReadSet(), "no declared reads")
-			require.Empty(t, c.Effects.DeleteSet(), "no AlsoDeletes: tasklint wants an owner review for each")
-
-			var par []string
-			for _, p := range parGot(r.HeadID) {
-				par = append(par, p.String())
-			}
-			require.Equal(t, r.Par, par, "parallelism of the body's pools (rule R4)")
-		})
-	}
-	// The list and the rows are one set.
-	var got, want []string
-	var headDefs int
-	for _, d := range defs {
-		if nativeOnlyKinds[d.Kind()] {
-			continue
-		}
-		headDefs++
-		got = append(got, string(d.Kind()))
-	}
-	for k := range seen {
-		want = append(want, string(k))
-	}
-	sort.Strings(got)
-	sort.Strings(want)
-	require.Equal(t, want, got, "every native kind has a row and every row a kind")
-	require.Equal(t, headDefs, len(rows))
-	require.Len(t, p.OperationDefs(), len(rows), "every HEAD definition is converted (3/3)")
-}
-
 // TestMetafetchKinds_WritesThroughShell: a Live run of each writing kind hands
 // NewWriter that run's rc.Writer(), reaches every write through that writer and
 // never through the store (rule R10); a Preview run builds no writer and writes
@@ -603,5 +410,23 @@ func (h *kindHost) ReportUpdate(done int64, total tasks.Total, msg string) {
 	h.ReportProgress(done, total)
 	if msg != "" {
 		h.Note(msg)
+	}
+}
+
+// TestMetafetchPools: the size of each worker pool a job's body runs, in body
+// order, read from the code's own parallelism functions.
+func TestMetafetchPools(t *testing.T) {
+	for _, tc := range []struct {
+		kind string
+		want []string
+		got  []tasks.Parallelism
+	}{
+		{"metafetch.asin-backfill", []string{"fixed(4): Audible's token bucket is the throttle; workers param, default 4, clamped 1..8"}, []tasks.Parallelism{asinBackfillParallelism(asinBackfillWorkers(asinBackfillParams{}))}},
+		{"metafetch.pcache-sweep", []string{"fixed(8): store-bound point-gets; the metadata-cache reaper's resolve figure"}, []tasks.Parallelism{tasks.Fixed(pcacheSweepResolveConcurrency, "store-bound point-gets; the metadata-cache reaper's resolve figure")}},
+	} {
+		require.Len(t, tc.got, len(tc.want), tc.kind)
+		for i, p := range tc.got {
+			require.Equal(t, tc.want[i], p.String(), "%s pool %d", tc.kind, i)
+		}
 	}
 }

@@ -7,11 +7,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"time"
-
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // RegisterCollectionRefreshOp registers collections.refresh-relative-dynamic.
@@ -26,7 +26,7 @@ import (
 // a per-user field (last_played:>-30d) is not one of them: its members are
 // evaluated for each viewer on every read and never stored, so there is nothing to
 // refresh and this op has no viewer to evaluate it for.
-func (s *Server) RegisterCollectionRefreshOp(reg *opsregistry.Registry) error {
+func (s *Server) RegisterCollectionRefreshOp(reg *headops.Registry) error {
 	return reg.RegisterOp(s.collectionRefreshDef())
 }
 
@@ -40,31 +40,16 @@ type collectionRefreshParams struct {
 }
 
 // collectionRefreshDef is HEAD's definition; its rationale is on collectionRefreshNative.
-func (s *Server) collectionRefreshDef() opsregistry.OperationDef {
-	return opsregistry.OperationDef{
-		ID:          collectionRefreshOpID,
-		Preview:     opsregistry.PreviewSpec{Params: collectionRefreshParams{}},
-		Liveness:    opsregistry.LivenessManual,
-		Plugin:      "collections",
-		DisplayName: "Refresh Relative-Date Collections",
-		Description: "Re-evaluates every dynamic collection whose query has a relative date (for example date_added:>-7d) so the members the Audiobookshelf surface serves slide with the clock. A collection whose query uses a per-user field (read_status, progress_pct, last_played) is not refreshed: its members are evaluated for each viewer on every read and nothing is stored for it. A collection edited while the run is in flight is skipped and picked up next run. Dry run by default: counts how many would change and stores nothing.",
-		// Low: the work is a handful of searches and anything a person started goes first.
-		DefaultPriority: opsregistry.PriorityLow,
-		Cancellable:     true,
-		Timeout:         30 * time.Minute,
-		// Nothing to resume from: each run re-evaluates from the stored rows.
-		ResumePolicy:   opsregistry.ResumeRestart,
-		ConcurrencyKey: collectionRefreshOpID,
-		// Collections are not one of the named write-set resources; the name is
-		// informational (the registry does not gate on it).
-		Writes:       []opsregistry.Resource{opsregistry.Resource("collections")},
-		Permissions:  []auth.Permission{auth.PermCollectionsManage},
-		Capabilities: []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite},
-		Run:          s.runCollectionRefreshOp,
+func (s *Server) collectionRefreshDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      collectionRefreshOpID,
+		Preview: previewtest.PreviewSpec{Params: collectionRefreshParams{}},
+		Timeout: 30 * time.Minute,
+		Run:     s.runCollectionRefreshOp,
 	}
 }
 
-func (s *Server) runCollectionRefreshOp(ctx context.Context, raw json.RawMessage, reporter opsregistry.Reporter) error {
+func (s *Server) runCollectionRefreshOp(ctx context.Context, raw json.RawMessage, reporter taskkit.Reporter) error {
 	var p collectionRefreshParams
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &p); err != nil {

@@ -50,7 +50,7 @@ const signalT6G2MemDB tasks.ReadySignal = "books.memdb"
 // atom (05-rbac 6.1, internal/books.AtomTable), the permission every def of this
 // group gets because none sets Permissions. internal/books imports this package
 // through its import graph, so the table cannot be imported from here;
-// TestT6G2Kinds_MatchHEADDefs parses ../../books/atoms.go and fails when the two
+// TestT6G2Kinds_DeclareWhatTheirBodiesNeed parses ../../books/atoms.go and fails when the two
 // drift.
 var t6g2SettingsManageScopes = []rbac.Permission{
 	"core:settings.manage", "books:settings.manage", "core:tasks.manage", "core:system.view",

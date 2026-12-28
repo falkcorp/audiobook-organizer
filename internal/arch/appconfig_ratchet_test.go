@@ -161,7 +161,7 @@ func countAppConfigUses(t *testing.T) map[string]int {
 			t.Fatal(err)
 		}
 	}
-	for _, dir := range []string{"internal", "cmd", "pkg"} {
+	for _, dir := range []string{"internal", "cmd"} {
 		walk(dir)
 	}
 	// main.go at the module root.

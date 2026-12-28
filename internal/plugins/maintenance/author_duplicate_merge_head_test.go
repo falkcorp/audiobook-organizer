@@ -7,10 +7,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // authorDuplicateMergeParams are the JSON parameters accepted by the op.
@@ -36,31 +38,16 @@ type authorDuplicateMergeParams struct {
 	Names []string `json:"names,omitempty"`
 }
 
-func (p *Plugin) authorDuplicateMergeDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:          "maintenance.author-duplicate-merge",
-		Preview:     sdk.PreviewSpec{Params: authorDuplicateMergeParams{}},
-		Liveness:    sdk.LivenessManual,
-		Plugin:      "maintenance",
-		DisplayName: "Merge an operator-confirmed list of duplicate authors",
-		Description: authorDuplicateMergeHelp,
-		// ResumeRestart, matching author-conjunction-repair: the run is short and
-		// idempotent (after a successful merge the group has one live row, so a
-		// re-run reports nothing to do), so restarting beats resuming a half-known
-		// position through a deletion.
-		ResumePolicy:    sdk.ResumeRestart,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.author-duplicate-merge",
-		Writes:          []sdk.Resource{sdk.ResBooks},
-		Reads:           []sdk.Resource{sdk.ResBooks},
-		Cancellable:     true,
-		Timeout:         30 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runAuthorDuplicateMerge,
+func (p *Plugin) authorDuplicateMergeDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      "maintenance.author-duplicate-merge",
+		Preview: previewtest.PreviewSpec{Params: authorDuplicateMergeParams{}},
+		Timeout: 30 * time.Minute,
+		Run:     p.runAuthorDuplicateMerge,
 	}
 }
 
-func (p *Plugin) runAuthorDuplicateMerge(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runAuthorDuplicateMerge(ctx context.Context, rawParams json.RawMessage, reporter taskkit.Reporter) error {
 	store := p.deps.OpsStore()
 	if store == nil {
 		return fmt.Errorf("database not initialized")

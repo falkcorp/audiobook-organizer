@@ -7,11 +7,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // reportsPruneDef removes old per-run TSV reports from {RootDir}/.reports.
@@ -30,27 +31,16 @@ import (
 // never a file whose id is a queued or running operation; never a path outside
 // the cleaned {RootDir}/.reports. An unreadable queue or an unusable root
 // refuses the run.
-func (p *Plugin) reportsPruneDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              ReportsPruneDefID,
-		Preview:         sdk.PreviewSpec{Params: ReportsPruneParams{}},
-		Permissions:     []auth.Permission{auth.PermSettingsManage}, // deletes files
-		Liveness:        sdk.LivenessNone,
-		ProgressTimeout: time.Hour, // LivenessNone requires an explicit budget
-		Plugin:          "maintenance",
-		DisplayName:     "Prune old op reports",
-		Description:     reportsPruneHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  ReportsPruneDefID,
-		Cancellable:     true,
-		Timeout:         time.Hour,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapFilesRead, sdk.CapFilesWrite},
-		Run:             p.runReportsPrune,
+func (p *Plugin) reportsPruneDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      ReportsPruneDefID,
+		Preview: previewtest.PreviewSpec{Params: ReportsPruneParams{}},
+		Timeout: time.Hour,
+		Run:     p.runReportsPrune,
 	}
 }
 
-func (p *Plugin) runReportsPrune(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runReportsPrune(ctx context.Context, raw json.RawMessage, reporter taskkit.Reporter) error {
 	var params ReportsPruneParams
 	if len(raw) > 0 && string(raw) != "null" {
 		if err := json.Unmarshal(raw, &params); err != nil {

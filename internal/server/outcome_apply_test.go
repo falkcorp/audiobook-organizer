@@ -6,6 +6,7 @@ package server
 import (
 	"context"
 	"errors"
+	"github.com/falkcorp/mediacore/tasks/taskstest"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -14,7 +15,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/applygate"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/outcomes"
-	maintenanceplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/maintenance"
 )
 
 func TestApplyOutcomeEntry(t *testing.T) {
@@ -71,10 +71,10 @@ func TestHeadBatchApplyRun_ApplyStampsTheOpID(t *testing.T) {
 		books:    books,
 		outcomes: rec,
 	}
-	ctx := maintenanceplugin.WithOpID(context.Background(), "op-robin")
+	ctx := taskstest.NewFakeRun(context.Background(), "books.robin").RC().Context()
 	out := run.Apply(ctx, "b1", batchApplyArgs{Timings: metafetch.NewApplyPhaseTimings(), Pin: rowPin(cand)})
 	require.Equal(t, applySkipApplyFailed, out.Reason)
 	require.Len(t, rec.got, 1)
-	assert.Equal(t, "op-robin", rec.got[0].OpID)
+	assert.Equal(t, "fake-books.robin", rec.got[0].OpID)
 	assert.Equal(t, outcomes.StageCandidateApply, rec.got[0].Stage)
 }

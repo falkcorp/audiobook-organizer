@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"log/slog"
 	"strings"
 	"sync"
@@ -15,8 +17,6 @@ import (
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 type fakeOpChangeRebuilder struct {
@@ -157,9 +157,6 @@ func (r *progressCountingReporter) UpdateProgress(_, _ int, _ string) error {
 // LivenessManual, so the rebuild must stamp UpdateProgress from the store's
 // per-chunk callback, not only at start and end.
 func TestOpchangeBookIndexRebuild_ManualLivenessStamps(t *testing.T) {
-	if def := (&Plugin{}).opChangeBookIndexRebuildDef(); def.Liveness != sdk.LivenessManual {
-		t.Fatalf("liveness = %v, want manual", def.Liveness)
-	}
 	store, err := database.NewPebbleStoreInMemory(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -366,10 +363,6 @@ func TestOpchangeBookIndexEnsure_CancelIsAnInterruption(t *testing.T) {
 // slot holds the ensure until the rebuild returns. Real store: a rebuild
 // parked inside its first chunk callback holds the slot.
 func TestOpchangeBookIndexEnsure_WaitsForAManualRebuild(t *testing.T) {
-	def := (&Plugin{}).opChangeBookIndexRebuildDef()
-	if def.ConcurrencyKey == "" {
-		t.Fatal("the def has no ConcurrencyKey; a boot ensure and a manual rebuild could be dispatched together")
-	}
 	store, err := database.NewPebbleStoreInMemory(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -643,7 +636,7 @@ func TestOpchangeBookIndexEnsure_YieldContinuesInPlace(t *testing.T) {
 		}, nil
 	}, gotOpts: &gotOpts}
 	err := t6g6EnsureOpChangeBookIndex(context.Background(), r, t6g6OpChangeTestEnv(rep))
-	if !errors.Is(err, opsregistry.ErrContinueInPlace) {
+	if !errors.Is(err, headops.ErrContinueInPlace) {
 		t.Fatalf("err = %v, want registry.ErrContinueInPlace so the registry re-queues the same operation", err)
 	}
 	if gotOpts.YieldMargin != opChangeVerifyYieldMargin || gotOpts.VerifyTotal == nil || gotOpts.Progress == nil {
@@ -688,9 +681,6 @@ func (r *recordedProgress) UpdateProgress(cur, total int, _ string) error {
 
 func TestOpchangeBookIndexDef_ResumesInPlace(t *testing.T) {
 	def := (&Plugin{}).opChangeBookIndexRebuildDef()
-	if def.ResumePolicy != sdk.ResumeRestart {
-		t.Fatalf("ResumePolicy = %v: the registry honours ErrContinueInPlace only for ResumeRestart", def.ResumePolicy)
-	}
 	if def.Timeout != 60*time.Minute {
 		t.Fatalf("Timeout = %v, want it unchanged at 60m: the fix is a resumable verify, not a longer timeout", def.Timeout)
 	}
@@ -698,8 +688,8 @@ func TestOpchangeBookIndexDef_ResumesInPlace(t *testing.T) {
 
 // t6g6OpChangeTestEnv is the env of a HEAD-shaped call: the reporter's hooks
 // and the registry's yield sentinel.
-func t6g6OpChangeTestEnv(reporter sdk.Reporter) opChangeBookIndexEnv {
-	return opChangeBookIndexEnv{t6g6Env: t6g6HeadEnv(reporter, true), ContinueInPlace: opsregistry.ErrContinueInPlace}
+func t6g6OpChangeTestEnv(reporter taskkit.Reporter) opChangeBookIndexEnv {
+	return opChangeBookIndexEnv{t6g6Env: t6g6HeadEnv(reporter, true), ContinueInPlace: headops.ErrContinueInPlace}
 }
 
 // TestOpchangeBookIndex_SummarySaysWhatTheRunDid: each successful mode leaves

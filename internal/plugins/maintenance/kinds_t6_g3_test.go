@@ -610,7 +610,7 @@ type t6g3Want struct {
 // carry is DERIVED from it (t6g3ExpectedWrites): the sorted union of the shared
 // table's rows for calls plus outside. It is never retyped as a resource list, so
 // a row that widens widens the expectation, and a kind that did not widen with it
-// fails TestT6G3Kinds_MatchHEADDefs. A kind with neither is ReadOnly.
+// fails TestT6G3Kinds_DeclareWhatTheirBodiesNeed. A kind with neither is ReadOnly.
 type t6g3KindWrites struct {
 	calls   []string
 	outside []bookres.Resource
@@ -673,7 +673,7 @@ var t6g3Wants = []t6g3Want{
 	{"maintenance.credits-backfill", "Author/narrator credits backfill", tasks.ResumeContinue, "books.maintenance.credit-census", 12 * time.Hour, 0, false, ""},
 }
 
-func TestT6G3Kinds_MatchHEADDefs(t *testing.T) {
+func TestT6G3Kinds_DeclareWhatTheirBodiesNeed(t *testing.T) {
 	defs := (&Plugin{}).t6g3Kinds(fakeT6G3Deps(t), nil)
 	require.Len(t, defs, len(t6g3Wants), "every converted definition has exactly one native kind")
 	for i, w := range t6g3Wants {

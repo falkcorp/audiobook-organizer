@@ -1,28 +1,36 @@
 // file: internal/testutil/headops/headops.go
 // guid: a7c3a24d-9991-4d46-ba3a-3b0dedc0c870
 
-// Package headops is what only HEAD's run shells used of the old operations
-// registry: the scan stand-down hold, the result setter and the actor
-// permissions option. The shells live on only in tests (the *_head_test.go
-// files), which drive the jobs' shared bodies through them, so this is test
-// support and not production code. It goes with the registry.
+// Package headops is the harness of the run shells: the old job definitions'
+// Run functions, which live on only in tests (the *_head_test.go files) because
+// they drive the jobs' shared bodies. It holds the shell type and a set to look
+// shells up in, the shells' scan stand-down hold and their result setter. The
+// jobs themselves run as native kinds.
 package headops
 
 import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"sync"
 	"sync/atomic"
 
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 )
 
 // ErrScanRunning prefixes the error an op returns when the scan does not stand
 // down for it (HoldScanStandDown).
 var ErrScanRunning = errors.New("a library scan is running; try again when it finishes")
+
+// ScanStandDownGate stands the library scan down while a shell writes.
+type ScanStandDownGate interface {
+	AcquireScanStandDown(ctx context.Context, holderOpID, reason string) (release func(), err error)
+	RenewScanStandDown(holderOpID string) bool
+}
+
+// holdKey is the context key a shell's stand-down hold is stored under.
+type holdKey struct{}
 
 // ScanStandDownHold is an op's hold on the scan stand-down. Obtain it with
 // HoldScanStandDown, run the op's work under Context() and Reporter(), and end
@@ -34,7 +42,7 @@ type ScanStandDownHold struct {
 	holderID string
 	held     bool
 	release  func()
-	reporter registry.Reporter
+	reporter taskkit.Reporter
 	lost     atomic.Bool
 	// refs counts the owner (1) plus every Retain not yet done. The gate is
 	// released when it reaches zero, so work handed to a background pool keeps
@@ -55,7 +63,7 @@ func newHold(parent context.Context) *ScanStandDownHold {
 // code that only has the ctx.
 func (h *ScanStandDownHold) take(gate interface{ RenewScanStandDown(string) bool }, holderID string, release func()) {
 	h.gate, h.holderID, h.held, h.release = gate, holderID, true, release
-	h.ctx = context.WithValue(h.ctx, registry.ScanStandDownHoldKey{}, h)
+	h.ctx = context.WithValue(h.ctx, holdKey{}, h)
 }
 
 // HoldScanStandDown acquires the scan stand-down for an op that applies metadata.
@@ -69,7 +77,7 @@ func (h *ScanStandDownHold) take(gate interface{ RenewScanStandDown(string) bool
 // reason backupProgressReporter is not one: a ticker would keep the scanner parked
 // for a wedged op. If a renewal fails (the lease lapsed), Context() is canceled
 // with taskkit.ErrScanStandDownLost and Finish reports it.
-func HoldScanStandDown(ctx context.Context, gate registry.ScanStandDownGate, rep registry.Reporter, reason string) (*ScanStandDownHold, error) {
+func HoldScanStandDown(ctx context.Context, gate ScanStandDownGate, rep taskkit.Reporter, reason string) (*ScanStandDownHold, error) {
 	h := newHold(ctx)
 	h.reporter = rep
 	if gate == nil {
@@ -93,7 +101,7 @@ func HoldScanStandDown(ctx context.Context, gate registry.ScanStandDownGate, rep
 func (h *ScanStandDownHold) Context() context.Context { return h.ctx }
 
 // Reporter is the op's reporter; its UpdateProgress renews the lease.
-func (h *ScanStandDownHold) Reporter() registry.Reporter { return h.reporter }
+func (h *ScanStandDownHold) Reporter() taskkit.Reporter { return h.reporter }
 
 // Held reports whether the gate is actually held (false for the no-gate cases).
 func (h *ScanStandDownHold) Held() bool { return h.held }
@@ -169,7 +177,7 @@ func (h *ScanStandDownHold) Finish(runErr error) error {
 // optional side interfaces callers type-assert (OpID, InvalidateLibraryStats) so
 // wrapping never hides them.
 type standDownReporter struct {
-	registry.Reporter
+	taskkit.Reporter
 	hold *ScanStandDownHold
 }
 
@@ -205,29 +213,12 @@ func (s *standDownReporter) InvalidateLibraryStats() {
 // That silent shape is exactly what stranded 1,737 v1 operation rows at "pending"
 // (fixed 2026-08-22): a write nobody checked, failing quietly for months. An error
 // here means the op fails and says why.
-func ReporterSetResult(rep registry.Reporter, v any) error {
-	rs, ok := rep.(registry.ResultSetter)
+func ReporterSetResult(rep taskkit.Reporter, v any) error {
+	rs, ok := rep.(ResultSetter)
 	if !ok {
 		return fmt.Errorf("registry: reporter %T cannot persist results", rep)
 	}
 	return rs.SetResult(v)
-}
-
-// WithActorPermissions records the permission set the triggering request held
-// (an API key's scopes already intersected with its account's roles), stored on
-// the op row as ActorPermissions. It is set only from the verified request,
-// never from params. An empty set is recorded as an empty set (a non-nil empty
-// slice), not as no record: a request that held nothing caps its job at
-// nothing.
-func WithActorPermissions(perms []string) registry.EnqueueOption {
-	return func(o *registry.EnqueueOptions) { o.ActorPermissions = append([]string{}, perms...) }
-}
-
-// WithActorAuthMethod records how the actor triggering the run was
-// authenticated (an auth.Method string), stored on the op row as
-// ActorAuthMethod.
-func WithActorAuthMethod(method string) registry.EnqueueOption {
-	return func(o *registry.EnqueueOptions) { o.ActorAuthMethod = method }
 }
 
 // ScanStandDownCheckpoint is the per-item check of a HEAD shell's ctx: it renews
@@ -242,7 +233,7 @@ func ScanStandDownCheckpoint(ctx context.Context) error {
 
 // beatHold is the hold's own Checkpoint, nil when ctx carries no hold.
 func beatHold(ctx context.Context) error {
-	if h, ok := ctx.Value(registry.ScanStandDownHoldKey{}).(interface{ Checkpoint() error }); ok {
+	if h, ok := ctx.Value(holdKey{}).(interface{ Checkpoint() error }); ok {
 		return h.Checkpoint()
 	}
 	return nil
@@ -252,8 +243,8 @@ func beatHold(ctx context.Context) error {
 // clock starts: a metadata op running under a scan stand-down hold renews it per item, so a
 // lost hold stops the item before its write rather than after it. A caller's
 // own BeforeItem runs after it.
-func RunItems[T any](ctx context.Context, r taskkit.ItemsReporter, items []T, fn func(ctx context.Context, item T) error, opts ...registry.RunItemsOptions) error {
-	var opt registry.RunItemsOptions
+func RunItems[T any](ctx context.Context, r taskkit.ItemsReporter, items []T, fn func(ctx context.Context, item T) error, opts ...taskkit.ItemsOptions) error {
+	var opt taskkit.ItemsOptions
 	if len(opts) > 0 {
 		opt = opts[0]
 	}

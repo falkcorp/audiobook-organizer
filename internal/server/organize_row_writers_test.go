@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/mediacore/tasks/taskstest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,7 +23,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
-	maintenanceplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/maintenance"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/tooltest"
 )
@@ -441,8 +441,8 @@ func TestPerformScanOrganizeRecordsChangesUnderRunContextOpID(t *testing.T) {
 	svc := scanner.NewScanService(store)
 	svc.AutoOrganizeFn = srv.autoOrganizeScannedBooks
 
-	const scanOp = "op-library-scan-under-test"
-	require.NoError(t, svc.PerformScan(maintenanceplugin.WithOpID(context.Background(), scanOp),
+	const scanOp = "fake-books.library.scan" // the run id taskstest gives the kind
+	require.NoError(t, svc.PerformScan(taskstest.NewFakeRun(context.Background(), "books.library.scan").RC().Context(),
 		&scanner.ScanRequest{FolderPath: &folder}, logger.New("test")))
 
 	requireChangesUnderOp(t, store, scanOp)
@@ -459,9 +459,9 @@ func TestAutoOrganizeScannedBooksRecordsChangesUnderScanOp(t *testing.T) {
 	store := rowWritersStore(t)
 	f := newRowWritersFixture(t, store)
 
-	const scanOp = "op-library-scan-under-test"
+	const scanOp = "fake-books.library.scan" // the run id taskstest gives the kind
 	srv := &Server{store: store, organizeService: newOrganizeServiceForTest(t, store)}
-	srv.autoOrganizeScannedBooks(maintenanceplugin.WithOpID(context.Background(), scanOp),
+	srv.autoOrganizeScannedBooks(taskstest.NewFakeRun(context.Background(), "books.library.scan").RC().Context(),
 		[]scanner.Book{{FilePath: f.srcDir}}, logger.New("test"))
 
 	assertRowsLandedInLibrary(t, f)

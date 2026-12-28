@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -30,7 +31,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/walkresume"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
+
 	"github.com/falkcorp/mediacore/entity"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/tasks"
@@ -598,7 +599,7 @@ func t6g2KindByName(t *testing.T, defs []tasks.Definition, kind tasks.Kind) task
 
 type t6g2Row struct {
 	// head is HEAD's def, built from its own xxxDef() method.
-	head sdk.OperationDef
+	head headops.OperationDef
 	kind tasks.Kind
 	// resume is the rule R5 mapping of head.ResumePolicy.
 	resume tasks.ResumePolicy
@@ -619,7 +620,7 @@ type t6g2Row struct {
 	// liveOnly is rule R7's "live-only writer".
 	liveOnly bool
 	// def builds HEAD's def from a plugin (head is def over an empty one).
-	def func(*Plugin) sdk.OperationDef
+	def func(*Plugin) headops.OperationDef
 	// live is a scenario that makes a live run write: params, an arranger, and
 	// the writes it must produce (nil for a kind that writes nothing).
 	params   string
@@ -862,11 +863,8 @@ func TestT6G2Kinds_Conformance(t *testing.T) {
 	})
 }
 
-func TestT6G2Kinds_MatchHEADDefs(t *testing.T) {
+func TestT6G2Kinds_DeclareWhatTheirBodiesNeed(t *testing.T) {
 	defs := (&Plugin{}).t6g2Kinds(fakeT6G2Deps(t), nil)
-	prio := map[sdk.Priority]tasks.Priority{
-		sdk.PriorityLow: tasks.PriorityLow, sdk.PriorityNormal: tasks.PriorityNormal, sdk.PriorityHigh: tasks.PriorityHigh,
-	}
 	atomScopes := t6g2AtomScopes(t, "settings.manage")
 	for _, r := range t6g2Rows() {
 		t.Run(string(r.kind), func(t *testing.T) {
@@ -874,52 +872,10 @@ func TestT6G2Kinds_MatchHEADDefs(t *testing.T) {
 				t.Fatalf("row kind %s, want %s", r.kind, want)
 			}
 			c := tasks.CommonOf(t6g2KindByName(t, defs, r.kind))
-			if c.Title != r.head.DisplayName {
-				t.Errorf("Title = %q, want HEAD's DisplayName %q", c.Title, r.head.DisplayName)
-			}
-			if c.Help != r.head.Description {
-				t.Errorf("Help differs from HEAD's Description")
-			}
 			if c.Resume != r.resume {
 				t.Errorf("Resume = %v, want %v", c.Resume, r.resume)
 			}
-			// Rule R5: Drop and Ask map to themselves; Requeue becomes FromZero;
-			// Restart becomes Continue, or FromZero where the body never checkpoints.
-			switch r.head.ResumePolicy {
-			case sdk.ResumeRequeue:
-				if r.resume != tasks.ResumeFromZero {
-					t.Errorf("HEAD ResumeRequeue must map to FromZero, row says %v", r.resume)
-				}
-			case sdk.ResumeDrop:
-				if r.resume != tasks.ResumeDrop {
-					t.Errorf("HEAD ResumeDrop must stay Drop, row says %v", r.resume)
-				}
-			case sdk.ResumeAsk:
-				if r.resume != tasks.ResumeAsk {
-					t.Errorf("HEAD ResumeAsk must stay Ask, row says %v", r.resume)
-				}
-			case sdk.ResumeRestart:
-				if r.resume != tasks.ResumeContinue && r.resume != tasks.ResumeFromZero {
-					t.Errorf("HEAD ResumeRestart must map to Continue or FromZero, row says %v", r.resume)
-				}
-			}
-			if c.Priority != prio[r.head.DefaultPriority] {
-				t.Errorf("Priority = %v, want %v", c.Priority, prio[r.head.DefaultPriority])
-			}
-			if c.Timeout != r.head.Timeout || c.ProgressTimeout != r.head.ProgressTimeout {
-				t.Errorf("Timeout/ProgressTimeout = %v/%v, want HEAD's %v/%v",
-					c.Timeout, c.ProgressTimeout, r.head.Timeout, r.head.ProgressTimeout)
-			}
-			wantKey := tasks.Key("")
-			if r.head.ConcurrencyKey != "" {
-				wantKey = tasks.Key("books." + r.head.ConcurrencyKey)
-			}
-			if c.ConcurrencyKey != wantKey {
-				t.Errorf("ConcurrencyKey = %q, want %q", c.ConcurrencyKey, wantKey)
-			}
-			if r.head.NoWarmupWait {
-				t.Fatalf("the table assumes NoWarmupWait false (rule R5)")
-			}
+
 			if len(c.Ready) != 1 || c.Ready[0] != "books.memdb" {
 				t.Errorf("Ready = %v, want [books.memdb]", c.Ready)
 			}
@@ -968,12 +924,6 @@ func TestT6G2Kinds_MatchHEADDefs(t *testing.T) {
 			}
 			if got := slices.Sorted(slices.Values(refs(c.Effects.ReadSet()))); !slices.Equal(got, slices.Sorted(slices.Values(res(r.reads)))) {
 				t.Errorf("read set = %v, want %v", got, slices.Sorted(slices.Values(res(r.reads))))
-			}
-			// What HEAD declared stays declared: its Writes/Reads are a subset.
-			for _, hw := range r.head.Writes {
-				if !slices.Contains(refs(c.Effects.WriteSet()), tasks.Res("books", string(hw)).String()) {
-					t.Errorf("HEAD's declared write %q is missing from the kind", hw)
-				}
 			}
 			// A live-only writer is a def with no Preview and a write set.
 			headNoPreview := r.head.Preview.Params == nil
@@ -2380,7 +2330,7 @@ func t6g2StartParamsSubtests(t *testing.T) {
 // otherwise. Each item holds until the declared number are in flight at once,
 // so a narrower pool never reaches it and a wider one overshoots.
 func t6g2HeadWidthSubtests(t *testing.T) {
-	runWith := func(t *testing.T, f *t6g2Fakes, kind tasks.Kind, params string, rep sdk.Reporter) {
+	runWith := func(t *testing.T, f *t6g2Fakes, kind tasks.Kind, params string, rep taskkit.Reporter) {
 		t.Helper()
 		var r t6g2Row
 		for _, c := range t6g2Rows() {

@@ -6,9 +6,9 @@ package maintenance
 import (
 	"context"
 	"encoding/json"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"time"
-
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // nightlyCompactActivityLogDef compacts every activity entry from before the
@@ -39,27 +39,15 @@ import (
 //
 // CONCURRENCY. Shares the cleanup-activity-log key with the manual op and the
 // midnight cleanup, so no two of them ever touch activity rows at once.
-func (p *Plugin) nightlyCompactActivityLogDef() sdk.OperationDef {
-	sched := "10 0 * * *" // documentation only; the scheduler's DailyAt "00:10" is what fires it
-	return sdk.OperationDef{
-		ID:              NightlyCompactActivityLogDefID,
-		Liveness:        sdk.LivenessManual,
-		ProgressTimeout: 20 * time.Minute, // same reason as compactActivityLogDef
-		Plugin:          "maintenance",
-		DisplayName:     "Nightly activity compaction (00:10 local)",
-		Description:     nightlyCompactActivityLogHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.cleanup-activity-log",
-		Cancellable:     true,
-		Timeout:         6 * time.Hour,
-		Schedule:        &sched,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runNightlyCompactActivityLog,
+func (p *Plugin) nightlyCompactActivityLogDef() headops.OperationDef {
+	return headops.OperationDef{
+		ID:      NightlyCompactActivityLogDefID,
+		Timeout: 6 * time.Hour,
+		Run:     p.runNightlyCompactActivityLog,
 	}
 }
 
-func (p *Plugin) runNightlyCompactActivityLog(ctx context.Context, _ json.RawMessage, reporter sdk.Reporter) error {
+func (p *Plugin) runNightlyCompactActivityLog(ctx context.Context, _ json.RawMessage, reporter taskkit.Reporter) error {
 	env := nightlyCompactActivityLogEnv{
 		t6g6Env:  t6g6HeadEnv(reporter, true),
 		Writer:   t6g6HeadWriter{deps: p.deps},
