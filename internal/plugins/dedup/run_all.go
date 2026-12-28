@@ -113,7 +113,6 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/childop"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -219,9 +218,11 @@ type RunAllResult struct {
 }
 
 // opStatusReader is the one store method this op needs to follow its children
-// (childop.Reader). *database.PebbleStore satisfies it; register.go wires it
-// from the plugin store.
-type opStatusReader = childop.Reader
+// under HEAD's job system. *database.PebbleStore satisfies it; register.go
+// wires it from the plugin store.
+type opStatusReader interface {
+	GetOperationV2(id string) (*database.OperationV2Row, error)
+}
 
 // The production store must keep satisfying it, or register.go's assertion
 // fails and every run errors with "operation store not available".

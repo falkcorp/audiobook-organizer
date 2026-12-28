@@ -1,4 +1,4 @@
-// file: internal/operations/childop/follow.go
+// file: internal/testutil/childop/follow.go
 // guid: 7c2e9a41-5d3b-4f86-a0e7-1b9c6d4f2a58
 
 // Package childop follows a child operation to a terminal status and tells the
@@ -29,6 +29,9 @@
 // silence any of its children is allowed (a LivenessNone child's budget, or a
 // child with its own longer ProgressTimeout), because Follow can only relay the
 // progress a child actually writes.
+//
+// Only the HEAD run shells in *_head_test.go use it; it goes with them (retire-
+// head-job-system step 11).
 package childop
 
 import (
@@ -82,7 +85,7 @@ const DefaultInterval = 5 * time.Second
 // that stops here on interrupted_quiesced may see that run start again later.
 // See WINDOW-QUIESCED-SCAN-OVERLAP in TODO.md.
 func IsTerminal(status string) bool {
-	return state.IsSettled(status)
+	return state.Classify(status).Settled
 }
 
 // Follow polls opID until its status is terminal and returns that row, or

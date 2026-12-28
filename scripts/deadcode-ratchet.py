@@ -135,6 +135,7 @@ EXCLUDED_DIR_PREFIXES = ("pkg/",)
 # Update this list when a new test-helper package is added.
 TEST_HELPER_DIRS = {
     "repairrun",
+    "childop",
     "accesstest",
     "aggtest",
     "storetest",

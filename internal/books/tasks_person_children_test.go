@@ -284,6 +284,7 @@ var serialisedParents = []tasks.Kind{
 	"books.library.scan", "books.library.scan-full", "books.library.scan-process",
 	"books.maintenance.extract-wav-clips", "books.maintenance.intro-migrate-single-file",
 	"books.maintenance.library-optimize", "books.maintenance.transcribe-file-intros",
+	"books.repairs.maintenance.author-named-series", "books.repairs.maintenance.scan-title-revert",
 }
 
 // effectiveKey is the ConcurrencyKey the dispatcher gates on: the declared one, or
