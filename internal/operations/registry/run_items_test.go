@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"log/slog"
 	"sync"
 	"sync/atomic"
@@ -45,7 +46,7 @@ func TestRunItems_Sequential_AllSucceed(t *testing.T) {
 	r := &stubReporterForItems{}
 	items := []int{1, 2, 3}
 	var processed []int
-	err := registry.RunItems(context.Background(), r, items, func(_ context.Context, n int) error {
+	err := headops.RunItems(context.Background(), r, items, func(_ context.Context, n int) error {
 		processed = append(processed, n)
 		return nil
 	})
@@ -65,7 +66,7 @@ func TestRunItems_Sequential_FailFast(t *testing.T) {
 	items := []int{1, 2, 3}
 	var processed []int
 	errStop := errors.New("stop")
-	err := registry.RunItems(context.Background(), r, items, func(_ context.Context, n int) error {
+	err := headops.RunItems(context.Background(), r, items, func(_ context.Context, n int) error {
 		processed = append(processed, n)
 		if n == 2 {
 			return errStop
@@ -85,7 +86,7 @@ func TestRunItems_Sequential_CollectErrors(t *testing.T) {
 	items := []int{1, 2, 3}
 	errA := errors.New("err-1")
 	errC := errors.New("err-3")
-	err := registry.RunItems(context.Background(), r, items, func(_ context.Context, n int) error {
+	err := headops.RunItems(context.Background(), r, items, func(_ context.Context, n int) error {
 		if n == 1 {
 			return errA
 		}
@@ -115,7 +116,7 @@ func TestRunItems_Parallel_AllSucceed(t *testing.T) {
 		items[i] = i
 	}
 	var count atomic.Int32
-	err := registry.RunItems(context.Background(), r, items, func(_ context.Context, n int) error {
+	err := headops.RunItems(context.Background(), r, items, func(_ context.Context, n int) error {
 		count.Add(1)
 		return nil
 	}, registry.RunItemsOptions{Concurrency: 4})
@@ -135,7 +136,7 @@ func TestRunItems_Parallel_FailFast_CancelsRemaining(t *testing.T) {
 	}
 	errBoom := errors.New("boom")
 	var count atomic.Int32
-	err := registry.RunItems(context.Background(), r, items, func(ctx context.Context, n int) error {
+	err := headops.RunItems(context.Background(), r, items, func(ctx context.Context, n int) error {
 		count.Add(1)
 		if n == 0 {
 			return errBoom
@@ -159,7 +160,7 @@ func TestRunItems_Parallel_FailFast_CancelsRemaining(t *testing.T) {
 func TestRunItems_PerItemTimeout(t *testing.T) {
 	r := &stubReporterForItems{}
 	items := []int{1}
-	err := registry.RunItems(context.Background(), r, items, func(ctx context.Context, n int) error {
+	err := headops.RunItems(context.Background(), r, items, func(ctx context.Context, n int) error {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
@@ -181,7 +182,7 @@ func TestRunItems_ContextCancellation(t *testing.T) {
 	items := make([]int, 100)
 	var count atomic.Int32
 	cancel() // pre-cancel
-	err := registry.RunItems(ctx, r, items, func(_ context.Context, _ int) error {
+	err := headops.RunItems(ctx, r, items, func(_ context.Context, _ int) error {
 		count.Add(1)
 		return nil
 	})
@@ -195,7 +196,7 @@ func TestRunItems_ContextCancellation(t *testing.T) {
 
 func TestRunItems_EmptyItems(t *testing.T) {
 	r := &stubReporterForItems{}
-	err := registry.RunItems(context.Background(), r, []string{}, func(_ context.Context, _ string) error {
+	err := headops.RunItems(context.Background(), r, []string{}, func(_ context.Context, _ string) error {
 		return errors.New("should not be called")
 	})
 	if err != nil {
@@ -206,7 +207,7 @@ func TestRunItems_EmptyItems(t *testing.T) {
 func TestRunItems_CustomLabel(t *testing.T) {
 	r := &stubReporterForItems{}
 	items := []string{"a", "b"}
-	_ = registry.RunItems(context.Background(), r, items, func(_ context.Context, _ string) error {
+	_ = headops.RunItems(context.Background(), r, items, func(_ context.Context, _ string) error {
 		return nil
 	}, registry.RunItemsOptions{
 		Label: func(i, total int) string { return fmt.Sprintf("processing %d of %d", i+1, total) },

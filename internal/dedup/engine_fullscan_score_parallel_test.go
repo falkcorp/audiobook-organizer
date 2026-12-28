@@ -2,7 +2,7 @@
 // guid: 7e5b9f24-4a3d-4b8e-9c2a-1d6f8e0b3a57
 
 // Regression test for CONC-2: FullScan's unified-scoring second pass is now
-// sharded across a bounded worker pool (registry.RunItems) instead of running
+// sharded across a bounded worker pool (taskkit.RunItems) instead of running
 // single-threaded. This proves the parallel pass persists the EXACT same
 // candidate set (Layer/Band/FormulaVersion/Similarity per pair) as an
 // independently-run serial reference that calls the same per-book Layer-1 +
@@ -128,7 +128,7 @@ func runFullScanLayer1AndScoreSerially(t *testing.T, engine *Engine, books []dat
 }
 
 // TestParallelFullScanUnifiedScoring_SameResultAsSerial is the CONC-2 parity
-// test: FullScan's parallel scoring pass (registry.RunItems, Concurrency ==
+// test: FullScan's parallel scoring pass (taskkit.RunItems, Concurrency ==
 // runtime.NumCPU()) must persist the exact same candidate set that a plain
 // serial loop over runUnifiedScoringForBook produces for the identical input.
 func TestParallelFullScanUnifiedScoring_SameResultAsSerial(t *testing.T) {

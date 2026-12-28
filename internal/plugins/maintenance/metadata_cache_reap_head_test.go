@@ -34,7 +34,7 @@ func (p *Plugin) metadataCacheReapDef() sdk.OperationDef {
 		// start. That is safe and idempotent — a reaped row is gone, so it is simply
 		// not selected again, and each book is re-resolved at delete time.
 		ResumePolicy: sdk.ResumeRequeue,
-		// LivenessRunItems: both phases go through registry.RunItems. The
+		// LivenessRunItems: both phases go through taskkit.RunItems. The
 		// pre-RunItems prologue is a single ListMetadataCacheKeys over ~14k rows,
 		// an order of magnitude smaller than the 532k-row sweep that
 		// missing-file-repoint does before its first tick, so the silent window

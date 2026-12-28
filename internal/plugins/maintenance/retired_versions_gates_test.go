@@ -760,7 +760,7 @@ type gatedDeps struct {
 func (d gatedDeps) OpsStore() OpsStore { return d.ops }
 
 // The plan's classification runs on a worker pool of more than one worker:
-// registry.RunItems clamps a zero Concurrency to one, so a call that leaves the
+// taskkit.RunItems clamps a zero Concurrency to one, so a call that leaves the
 // field out is a sequential loop. Two shells must be read at the same moment.
 func TestRetiredVersions_PlanClassifiesConcurrently(t *testing.T) {
 	if runtime.NumCPU() < 2 {

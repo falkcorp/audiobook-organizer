@@ -69,7 +69,7 @@ import (
 // Big Finish / Torchwood are never touched (applygate.IsOwnerManualOnly);
 // each group is re-read before writing and skipped if it changed.
 //
-// CONCURRENCY: registry.RunItems, Concurrency 4, one item per group. Groups
+// CONCURRENCY: taskkit.RunItems, Concurrency 4, one item per group. Groups
 // are disjoint sets of books, so no two workers touch the same row. The work
 // is I/O on one pool; four is the same bound the repair op uses.
 

@@ -276,7 +276,7 @@ func pcDefaultTorrents() pcTorrentReader {
 // Torchwood); Battlestar Galactica is held here, as the added-at backfill does.
 //
 // CONCURRENCY. The per-copy evidence (stat, a zero-run scan of the copy and of
-// the finished source, a head-and-tail hash) runs on a registry.RunItems pool
+// the finished source, a head-and-tail hash) runs on a taskkit.RunItems pool
 // of partialCopiesWorkers; each worker reads shared maps that nothing writes
 // during the run and writes only its own slot. A re-plan does not repeat a scan
 // or hash whose file's size and modification time are what the plan saw (the

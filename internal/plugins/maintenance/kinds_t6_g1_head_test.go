@@ -38,7 +38,7 @@ func (p *Plugin) t6g1HeadHold(rep sdk.Reporter) func(ctx context.Context, reason
 	}
 }
 
-// t6g1HeadItems is HEAD's pool: registry.RunItems over the indexes.
+// t6g1HeadItems is HEAD's pool: taskkit.RunItems over the indexes.
 func t6g1HeadItems(rep sdk.Reporter) t6g1ItemsFunc {
 	return func(ctx context.Context, n int, o t6g1ItemsOptions, fn func(ctx context.Context, i int) error) error {
 		idx := make([]int, n)
@@ -49,7 +49,7 @@ func t6g1HeadItems(rep sdk.Reporter) t6g1ItemsFunc {
 		if lbl == nil {
 			lbl = o.PureLabel
 		}
-		return opsregistry.RunItems(ctx, rep, idx, func(ctx context.Context, i int) error {
+		return headops.RunItems(ctx, rep, idx, func(ctx context.Context, i int) error {
 			return fn(ctx, i)
 		}, opsregistry.RunItemsOptions{
 			Concurrency:       o.Concurrency,

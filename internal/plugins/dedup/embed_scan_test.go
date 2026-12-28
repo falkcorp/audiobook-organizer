@@ -2,7 +2,7 @@
 // guid: 6a1d9c3e-4b7f-4a2d-9e6c-8f1b2c3d4e5f
 
 // Tests for CONC-5: parallelizing the dedup.embed-scan synchronous per-book
-// EmbedBook loop with registry.RunItems.
+// EmbedBook loop with taskkit.RunItems.
 //
 // The load-bearing assertion is that the parallel loop (Concurrency =
 // embedScanConcurrency, currently 4) produces the SAME result as a plain
@@ -107,7 +107,7 @@ func runEmbedSequential(t *testing.T, p *Plugin, books []database.Book) (embedde
 }
 
 // TestRunEmbedScanMode_ParallelMatchesSerial is the CONC-5 correctness test:
-// the parallel dedup.embed-scan path (registry.RunItems, Concurrency =
+// the parallel dedup.embed-scan path (taskkit.RunItems, Concurrency =
 // embedScanConcurrency) must produce identical results to a plain sequential
 // loop over the same fixture. Uses enough books that the worker pool
 // (embedScanConcurrency == 4) actually overlaps goroutines; run with -race to

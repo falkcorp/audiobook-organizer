@@ -768,7 +768,7 @@ func ValidateOpDef(def OperationDef) error {
 	// contract.
 	if def.Liveness == LivenessUnspecified {
 		return fmt.Errorf("registry: OperationDef.Liveness must be declared (id=%s): "+
-			"use LivenessRunItems if the op runs its work through registry.RunItems (preferred), "+
+			"use LivenessRunItems if the op runs its work through taskkit.RunItems (preferred), "+
 			"LivenessManual if it calls reporter.UpdateProgress itself, or LivenessNone with an "+
 			"explicit ProgressTimeout if it genuinely cannot report", def.ID)
 	}

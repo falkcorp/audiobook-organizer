@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"sync"
 	"time"
 
@@ -512,7 +513,7 @@ func registryItemsOptions(par tasks.Parallelism, o kindItemsOptions) opsregistry
 	}
 }
 
-// headItems is HEAD's pool: registry.RunItems over the indexes with the worker
+// headItems is HEAD's pool: taskkit.RunItems over the indexes with the worker
 // count the parallelism names (RunItems clamps below 1 up to 1, so a Sequential
 // parallelism is the plain loop it was).
 func headItems(rep sdk.Reporter) kindItemsFunc {
@@ -521,7 +522,7 @@ func headItems(rep sdk.Reporter) kindItemsFunc {
 		for i := range idx {
 			idx[i] = i
 		}
-		return opsregistry.RunItems(ctx, rep, idx, func(ctx context.Context, i int) error {
+		return headops.RunItems(ctx, rep, idx, func(ctx context.Context, i int) error {
 			return fn(ctx, i)
 		}, registryItemsOptions(par, o))
 	}

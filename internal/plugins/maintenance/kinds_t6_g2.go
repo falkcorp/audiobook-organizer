@@ -530,7 +530,7 @@ func t6g2ItemsError(err error, collect bool) error {
 
 // t6g2Watermark tracks the contiguous prefix of completed items and calls the
 // checkpoint function each time it has advanced by every items (or reached the
-// end), serialized. It is opsregistry.RunItems' maybeCheckpoint, which
+// end), serialized. It is taskkit.RunItems' maybeCheckpoint, which
 // tasks.RunItems has no equivalent hook for.
 type t6g2Watermark struct {
 	mu    sync.Mutex

@@ -89,7 +89,7 @@ func lshBackfillCore(ctx context.Context, env lshBackfillEnv) (lshBackfillResult
 	}
 
 	// Tallies are atomics: the item loop runs fn on a worker pool, and its Label
-	// closure is called from the worker goroutines too (HEAD's registry.RunItems
+	// closure is called from the worker goroutines too (HEAD's taskkit.RunItems
 	// invokes Label inside each worker), so a plain int here would be a data
 	// race in both places. The Label is a counter label, so only HEAD's pool
 	// carries it (seams.d/F5-05.md).

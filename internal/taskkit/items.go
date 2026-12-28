@@ -3,11 +3,11 @@
 
 package taskkit
 
-// RunItems is HEAD registry.RunItems, moved here at the tasks flip (F5-18 step
+// RunItems is HEAD taskkit.RunItems, moved here at the tasks flip (F5-18 step
 // 4b) so the native kinds and the repairs fixers loop without importing HEAD's
 // registry, which step 4c deletes. Its behaviour is unchanged; HEAD's operator
 // pause gate and scan stand-down hold, which only HEAD's registry knows, reach
-// it through ItemsOptions.BeforeItem (registry.RunItems sets it).
+// it through ItemsOptions.BeforeItem (taskkit.RunItems sets it).
 
 // Work-item execution contract — see docs/specs/2026-06-22-work-item-contract.md
 //

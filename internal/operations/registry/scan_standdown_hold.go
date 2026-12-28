@@ -45,11 +45,3 @@ func (r *Registry) anyScanClaimed() bool {
 // its own declaration (Common.NotWhile). The value of the HEAD run shells that
 // live on in tests is internal/testutil/headops.ScanStandDownHold.
 type ScanStandDownHoldKey struct{}
-
-// beatHold is the hold's own Checkpoint, nil when ctx carries no hold.
-func beatHold(ctx context.Context) error {
-	if h, ok := ctx.Value(ScanStandDownHoldKey{}).(interface{ Checkpoint() error }); ok {
-		return h.Checkpoint()
-	}
-	return nil
-}

@@ -65,7 +65,7 @@ type t6g5Base struct {
 }
 
 // t6g5Pool is one in-body loop's worker count in both engines' terms. HEAD's
-// registry.RunItems takes Workers; the native tasks.RunItems takes Par. Both
+// taskkit.RunItems takes Workers; the native tasks.RunItems takes Par. Both
 // come from one of the constructors below, so rule R4's 1:1 mapping holds by
 // construction.
 type t6g5Pool struct {
@@ -88,7 +88,7 @@ func t6g5CPUPool() t6g5Pool {
 }
 
 // t6g5ItemsOpts is what one in-body loop asks of its engine beyond the items:
-// the options HEAD's registry.RunItems call carries, in the engine-neutral form
+// the options HEAD's taskkit.RunItems call carries, in the engine-neutral form
 // both shells map (HEAD to registry.RunItemsOptions, native to
 // tasks.ItemsOptions).
 type t6g5ItemsOpts struct {

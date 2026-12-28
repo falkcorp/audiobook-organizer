@@ -200,7 +200,7 @@ func pathHasPlaceholderAuthorDir(path string) bool {
 // but its reduce step builds a path -> IDs map across the whole library; this
 // one only increments counters, so there is nothing for extra cores to win.
 // If a future edit adds a per-book store read (e.g. hydrating for
-// HasResolvedAuthor), it must move to registry.RunItems WITH Concurrency set.
+// HasResolvedAuthor), it must move to taskkit.RunItems WITH Concurrency set.
 func unknownAuthorAuditCore(ctx context.Context, params unknownAuthorAuditParams, env unknownAuthorAuditEnv) (unknownAuthorAuditReport, error) {
 	store := env.Store
 	if store == nil {

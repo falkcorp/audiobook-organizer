@@ -136,7 +136,7 @@ const (
 // PLAN (read-only; repairs.plan is the dry run). One bulk read of every
 // book_file row finds the books worth looking at; each book is then
 // classified on its own (versions, rows, torrent holder) on a bounded
-// registry.RunItems pool. A book with no version, no row naming one and no
+// taskkit.RunItems pool. A book with no version, no row naming one and no
 // unlinked row carrying a torrent hash is not listed: that is every scanned
 // book, and none of them has anything to link. (A book with such a hashed row
 // is listed even without a version: a merge moves rows but not versions, so a

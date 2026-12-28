@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"log/slog"
 	"slices"
 	"sync"
@@ -80,7 +81,7 @@ func TestBatchApplyCheckpoint_OutOfOrderCompletionKeepsTheGap(t *testing.T) {
 	// rather than a hope about the scheduler, and that IS the gap.
 	var order []string
 
-	err := opsregistry.RunItems(context.Background(), rec, ids,
+	err := headops.RunItems(context.Background(), rec, ids,
 		func(_ context.Context, id string) error {
 			if id == "b3" || id == "b4" {
 				<-fiveDone
@@ -209,7 +210,7 @@ func TestBatchApplyCheckpoint_FailedBookStillLeavesTheSet(t *testing.T) {
 	run := func(t *testing.T, itemErr error) batchApplyOpParams {
 		t.Helper()
 		rec := &ckptRecorder{}
-		err := opsregistry.RunItems(context.Background(), rec, ids,
+		err := headops.RunItems(context.Background(), rec, ids,
 			func(_ context.Context, id string) error {
 				if id == hopeless {
 					return itemErr

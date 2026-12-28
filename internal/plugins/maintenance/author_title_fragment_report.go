@@ -104,7 +104,7 @@ func classifyTitleFragmentAuthor(name string) string {
 
 // scanTitleFragmentAuthors builds the report from an already-loaded author list.
 //
-// A plain loop, not registry.RunItems or a worker pool: the per-author work is
+// A plain loop, not taskkit.RunItems or a worker pool: the per-author work is
 // two pure in-memory string predicates over a slice that is already loaded, with
 // no DB, network or subprocess call per item. A pool would add scheduling and
 // contention on the shared report without adding throughput.

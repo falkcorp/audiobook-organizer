@@ -13,7 +13,7 @@
 // and no checkpoint code, and it must never import the operations registry
 // (TestAdvance_NoRegistryImport). All of that belongs to the runner: today
 // the v2 adapter in internal/server/identification_advance_op.go, which calls
-// registry.RunItems one page at a time; after the port, the v3 chunk-leasing
+// taskkit.RunItems one page at a time; after the port, the v3 chunk-leasing
 // runner (owner decision D28a) with Source: ops.DirtySet("ident:dirty:").
 package identification
 

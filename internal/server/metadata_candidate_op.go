@@ -187,7 +187,7 @@ func candidateFetchSelect(ctx context.Context, env candidateFetchEnv) (unfetched
 // candidateFetchCore is the body of metadata.candidate-fetch, shared by HEAD's
 // shell and the native kind. It keeps HEAD's own worker pool (a goroutine per
 // worker over a channel of book ids): HEAD never ran this loop on
-// registry.RunItems, and changing a definition's parallelism is a separate PR.
+// taskkit.RunItems, and changing a definition's parallelism is a separate PR.
 func candidateFetchCore(ctx context.Context, p metadataCandidateFetchOpParams, env candidateFetchEnv) error {
 	if p.Stale {
 		if p.Interactive || p.Unfetched || p.MarkDirtyOnly || len(p.BookIDs) != 0 {

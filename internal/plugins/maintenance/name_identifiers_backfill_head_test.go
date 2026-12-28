@@ -85,7 +85,7 @@ func (p *Plugin) runNameIdentifiersBackfill(ctx context.Context, rawParams json.
 	return err
 }
 
-// nameIdentHeadItems is HEAD's pool: registry.RunItems over the chunks with the
+// nameIdentHeadItems is HEAD's pool: taskkit.RunItems over the chunks with the
 // worker count the parallelism names, in Collect mode, with the counter label.
 func nameIdentHeadItems(rep sdk.Reporter) nameIdentPool {
 	return func(ctx context.Context, par tasks.Parallelism, chunks [][]database.BookCore, o t6g7ItemsOptions, fn func(ctx context.Context, chunk []database.BookCore) error) error {
@@ -93,7 +93,7 @@ func nameIdentHeadItems(rep sdk.Reporter) nameIdentPool {
 		if o.Collect {
 			mode = registry.ErrModeCollect
 		}
-		return registry.RunItems(ctx, rep, chunks, fn, registry.RunItemsOptions{
+		return headops.RunItems(ctx, rep, chunks, fn, registry.RunItemsOptions{
 			Concurrency:   par.Workers(),
 			ErrMode:       mode,
 			ProgressTotal: o.ProgressTotal,

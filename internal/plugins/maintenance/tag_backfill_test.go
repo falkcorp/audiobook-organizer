@@ -243,7 +243,7 @@ func assertPosition(t *testing.T, f database.BookFile, disc, track int) {
 }
 
 // TestTagBackfill_ParallelProducesSameResultAsSerial exercises the
-// registry.RunItems-based parallel loop (CONC-7) across a mix of
+// taskkit.RunItems-based parallel loop (CONC-7) across a mix of
 // skip-already-tagged / skip-empty-path / missing-on-disk / read-error /
 // no-tags / needs-backfill BookFiles, and asserts the write set produced is
 // exactly the set that a serial pass would have produced — independent of

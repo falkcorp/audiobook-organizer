@@ -1597,7 +1597,7 @@ func (p *Plugin) OperationDefs() []sdk.OperationDef {
 	}
 }
 
-// headItems is HEAD's pool: opsregistry.RunItems over the indexes with the worker
+// headItems is HEAD's pool: taskkit.RunItems over the indexes with the worker
 // count the parallelism names (RunItems clamps below 1 up to 1, so a Sequential
 // parallelism is the plain loop it was).
 func headItems(rep sdk.Reporter) kindItemsFunc {
@@ -1618,7 +1618,7 @@ func headItems(rep sdk.Reporter) kindItemsFunc {
 		if o.HeadWorkers > 0 {
 			workers = o.HeadWorkers
 		}
-		return opsregistry.RunItems(ctx, rep, idx, func(ctx context.Context, i int) error {
+		return headops.RunItems(ctx, rep, idx, func(ctx context.Context, i int) error {
 			return fn(ctx, i)
 		}, opsregistry.RunItemsOptions{
 			Concurrency:    workers,

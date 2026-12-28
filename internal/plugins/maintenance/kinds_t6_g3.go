@@ -259,7 +259,7 @@ type t6g3Base struct {
 }
 
 // t6g3ItemsOpts is what one in-body loop asks of its engine beyond the items:
-// the options HEAD's registry.RunItems call carries, in the engine-neutral form
+// the options HEAD's taskkit.RunItems call carries, in the engine-neutral form
 // both shells map (HEAD to registry.RunItemsOptions, native to
 // tasks.ItemsOptions).
 type t6g3ItemsOpts struct {

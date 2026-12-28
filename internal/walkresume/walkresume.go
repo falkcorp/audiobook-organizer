@@ -62,7 +62,7 @@ type State struct {
 // Executor runs fn for every index in [resumeFrom, n) and calls onWatermark
 // with the absolute contiguous-completion watermark (the number of leading
 // items all done) as items finish. The maintenance plugin implements it with
-// registry.RunItems. fn may run concurrently; onWatermark calls are serialized.
+// taskkit.RunItems. fn may run concurrently; onWatermark calls are serialized.
 type Executor func(ctx context.Context, n, resumeFrom int, fn func(ctx context.Context, i int) error, onWatermark func(ctx context.Context, watermark int)) error
 
 // Run is everything a walk needs to be resumable. The zero value is a plain

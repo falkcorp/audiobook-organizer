@@ -20,7 +20,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
 
-// t6g6HeadItems is HEAD's pool: registry.RunItems over the indexes with the
+// t6g6HeadItems is HEAD's pool: taskkit.RunItems over the indexes with the
 // worker count the parallelism names (RunItems clamps below 1 up to 1, so a
 // Sequential parallelism is the plain loop it was).
 func t6g6HeadItems(rep sdk.Reporter) t6g6ItemsFunc {
@@ -37,7 +37,7 @@ func t6g6HeadItems(rep sdk.Reporter) t6g6ItemsFunc {
 		if lbl == nil {
 			lbl = o.PureLabel
 		}
-		return opsregistry.RunItems(ctx, rep, idx, func(ctx context.Context, i int) error {
+		return headops.RunItems(ctx, rep, idx, func(ctx context.Context, i int) error {
 			return fn(ctx, i)
 		}, opsregistry.RunItemsOptions{
 			Concurrency:    par.Workers(),
@@ -84,7 +84,7 @@ func t6g6HeadStandDown(scan ScanController, rep sdk.Reporter) func(ctx context.C
 }
 
 // t6g6ErrgroupItems is a pool for the cores whose HEAD body ran its own bounded
-// errgroup rather than registry.RunItems: the first error stops dispatch and is
+// errgroup rather than taskkit.RunItems: the first error stops dispatch and is
 // returned, as errgroup.Group.Wait does. HEAD's shell uses it so the loop keeps
 // its HEAD behaviour; the native shells hand the core the executor's pool
 // instead.

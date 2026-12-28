@@ -12,7 +12,7 @@ import (
 )
 
 // TestBatchUpdateMetadata_ParallelManyItems exercises BatchUpdateMetadata's
-// registry.RunItems-based worker pool (CONC-13) with enough items to force
+// taskkit.RunItems-based worker pool (CONC-13) with enough items to force
 // all metadataBulkOpConcurrency workers active concurrently, mixing success,
 // validation-failure, and not-found outcomes so both the successCount++ and
 // errs append aggregation paths race across goroutines. Run with `go test

@@ -124,7 +124,7 @@ func TestMineGoldLabels_DryRunWritesNothing(t *testing.T) {
 // The op's output (which candidates fire true_dup, counts) is fully
 // deterministic given the fixture, independent of item processing order or
 // worker count — that determinism IS the "parallel == serial" guarantee, since
-// registry.RunItems with Concurrency==1 (serial) and Concurrency>1 (parallel)
+// taskkit.RunItems with Concurrency==1 (serial) and Concurrency>1 (parallel)
 // both drive the exact same per-item function. Run with -race to catch any
 // unguarded shared state.
 func TestMineGoldLabels_ParallelMatchesSerialOutput(t *testing.T) {

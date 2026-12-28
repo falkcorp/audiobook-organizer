@@ -27,14 +27,7 @@ import (
 const modulePath = "github.com/falkcorp/audiobook-organizer"
 
 const (
-	// runItemsImportPath is HEAD's registry, whose RunItems wraps the loop with
-	// the operator pause gate and the scan stand-down hold. Its RunItemsOptions
-	// is an alias of taskkit.ItemsOptions.
-	runItemsImportPath = modulePath + "/internal/operations/registry"
-
-	// taskkitImportPath owns the loop itself since the tasks flip (F5-18 step
-	// 4b): taskkit.RunItems and its ItemsOptions. Native kinds and the repairs
-	// fixers call it directly, without the registry.
+	// taskkitImportPath owns the loop: taskkit.RunItems and its ItemsOptions.
 	taskkitImportPath = modulePath + "/internal/taskkit"
 
 	// sequentialMarker, on a RunItems call's line or in the comment block
@@ -45,13 +38,10 @@ const (
 	sequentialMarker = "runitems:sequential"
 )
 
-// TestRunItemsCallsDeclareConcurrency fails when a registry.RunItems or
-// taskkit.RunItems call's options are not PROVABLY a RunItemsOptions
-// (taskkit.ItemsOptions; the registry's name is an alias) with a non-zero
-// Concurrency,
-// unless a `// runitems:sequential <reason>` comment covers the call.
+// TestRunItemsCallsDeclareConcurrency fails when a taskkit.RunItems call's
+// options are not PROVABLY an ItemsOptions with a non-zero Concurrency, unless a `// runitems:sequential <reason>` comment covers the call.
 //
-// WHY: RunItemsOptions.Concurrency defaults to zero and RunItems clamps
+// WHY: ItemsOptions.Concurrency defaults to zero and RunItems clamps
 // anything below 1 up to 1, so a call that omits the field is an ordinary
 // sequential loop wearing a worker-pool API. Five whole-library ops shipped
 // that way (acoustid.lsh-backfill, acoustid.reset-all x2, deluge.centralize,
@@ -62,12 +52,12 @@ const (
 // The check is type-based (go/types via go/packages), not syntactic, so an
 // alias, a dot import, a renamed import and an elided composite literal are
 // all resolved. It flags:
-//   - any composite literal whose TYPE is RunItemsOptions (including elided
-//     elements of []RunItemsOptions and []*RunItemsOptions) that has no
+//   - any composite literal whose TYPE is ItemsOptions (including elided
+//     elements of []ItemsOptions and []*ItemsOptions) that has no
 //     Concurrency key, or whose Concurrency is the constant 0;
 //   - the same for a composite literal of t7ItemsOptions, the options the
 //     server's shared cores hand their pool (internal/server kinds_t7.go).
-//     That pool turns them into the one RunItemsOptions literal the check above
+//     That pool turns them into the one ItemsOptions literal the check above
 //     sees, whose Concurrency is the variable o.Concurrency, which satisfies it
 //     for every core. Without this rule a core that omitted the field would pass
 //     and run on one core;
@@ -81,10 +71,6 @@ const (
 //   - any use of RunItems that is not a direct call (a function value would
 //     hide the call from this lint).
 //
-// registry.RunItems' own body forwards its caller's options to
-// taskkit.RunItems; it is skipped as a pass-through (see isRunItemsFunc's use
-// in lintRunItems), because every call to it is checked at its call site.
-//
 // A call that is correct but not traceable (options built in a way the walk
 // cannot follow) says so with the marker and a reason, or builds its options
 // through a helper that returns a literal.
@@ -95,10 +81,10 @@ func TestRunItemsCallsDeclareConcurrency(t *testing.T) {
 	pkgs := loadRunItemsPackages(t, root)
 	offenders := lintRunItems(t, pkgs, root, os.ReadFile)
 
-	t.Logf("type-checked %d packages that import the registry or taskkit in %s", len(pkgs), time.Since(start).Round(time.Millisecond))
+	t.Logf("type-checked %d packages that import taskkit in %s", len(pkgs), time.Since(start).Round(time.Millisecond))
 	sort.Strings(offenders)
 	for _, o := range offenders {
-		t.Errorf("%s\n\t  set RunItemsOptions.Concurrency to a non-zero value in a literal the lint can trace "+
+		t.Errorf("%s\n\t  set ItemsOptions.Concurrency to a non-zero value in a literal the lint can trace "+
 			"(runtime.NumCPU() for CPU/DB-bound work, a small fixed number for a rate-limited target), "+
 			"or add `// %s <reason>` on or above the call", o, sequentialMarker)
 	}
@@ -119,8 +105,8 @@ func moduleRootDir(t *testing.T) string {
 }
 
 // loadRunItemsPackages type-checks the non-test packages under internal/ and
-// pkg/ that import the registry or taskkit (the only ones that can call either
-// RunItems or name their options). Two
+// pkg/ that import taskkit (the only ones that can call RunItems or name its
+// options). Two
 // loads: a cheap import-graph listing to find them, then a typed load of just
 // those, with their dependencies read from export data rather than re-checked.
 func loadRunItemsPackages(t *testing.T, root string) []*packages.Package {
@@ -137,14 +123,12 @@ func loadRunItemsPackages(t *testing.T, root string) []*packages.Package {
 		if p.PkgPath == taskkitImportPath || strings.Contains(p.PkgPath, "/mocks") {
 			continue // the package that defines the loop, and generated mocks
 		}
-		_, viaRegistry := p.Imports[runItemsImportPath]
-		_, viaTaskkit := p.Imports[taskkitImportPath]
-		if viaRegistry || viaTaskkit {
+		if _, ok := p.Imports[taskkitImportPath]; ok {
 			paths = append(paths, p.PkgPath)
 		}
 	}
 	if len(paths) == 0 {
-		t.Fatal("found no package that imports the registry or taskkit: the package listing is broken")
+		t.Fatal("found no package that imports taskkit: the package listing is broken")
 	}
 	return loadTyped(t, root, nil, paths)
 }
@@ -258,26 +242,6 @@ func lintRunItems(t *testing.T, pkgs []*packages.Package, root string, read func
 			callIdents := map[*ast.Ident]bool{}
 			ownerLine := map[*ast.CompositeLit]int{}
 
-			// A RunItems that forwards to another (registry.RunItems ->
-			// taskkit.RunItems) hands on its caller's options, which the
-			// caller's own call site is checked for. Its body is the one place
-			// an options parameter is correct, so it is not walked. Matching
-			// is by object, so only the real wrapper qualifies.
-			var wrapperBodies []*ast.BlockStmt
-			for _, d := range f.Decls {
-				if fd, ok := d.(*ast.FuncDecl); ok && fd.Body != nil && isRunItemsFunc(info.Defs[fd.Name]) {
-					wrapperBodies = append(wrapperBodies, fd.Body)
-				}
-			}
-			inWrapper := func(pos token.Pos) bool {
-				for _, b := range wrapperBodies {
-					if b.Pos() <= pos && pos < b.End() {
-						return true
-					}
-				}
-				return false
-			}
-
 			// Pass 1: calls, so pass 2 can tell a call from any other use.
 			ast.Inspect(f, func(n ast.Node) bool {
 				call, ok := n.(*ast.CallExpr)
@@ -285,14 +249,14 @@ func lintRunItems(t *testing.T, pkgs []*packages.Package, root string, read func
 					return true
 				}
 				id := runItemsCallee(info, call.Fun)
-				if id == nil || inWrapper(call.Pos()) {
+				if id == nil {
 					return true
 				}
 				callIdents[id] = true
 				line := fset.Position(call.Pos()).Line
 				if len(call.Args) < 5 {
 					if !covered(line) {
-						flag(call.Pos(), "RunItems called with no RunItemsOptions (runs on one core)")
+						flag(call.Pos(), "RunItems called with no ItemsOptions (runs on one core)")
 					}
 					return true
 				}
@@ -313,14 +277,14 @@ func lintRunItems(t *testing.T, pkgs []*packages.Package, root string, read func
 				return true
 			})
 
-			// Pass 2: every composite literal of an options type: the registry's
-			// and the shared cores' t7ItemsOptions.
+			// Pass 2: every composite literal of an options type: taskkit's and
+			// the shared cores' t7ItemsOptions.
 			ast.Inspect(f, func(n ast.Node) bool {
 				lit, ok := n.(*ast.CompositeLit)
 				if !ok {
 					return true
 				}
-				typeName := "RunItemsOptions"
+				typeName := "ItemsOptions"
 				switch {
 				case isOptionsType(info.TypeOf(lit)):
 				case isT7OptionsType(info.TypeOf(lit)):
@@ -345,7 +309,7 @@ func lintRunItems(t *testing.T, pkgs []*packages.Package, root string, read func
 			// Pass 3: any other use of RunItems hides the call from this lint.
 			ast.Inspect(f, func(n ast.Node) bool {
 				id, ok := n.(*ast.Ident)
-				if !ok || callIdents[id] || !isRunItemsFunc(info.Uses[id]) || inWrapper(id.Pos()) {
+				if !ok || callIdents[id] || !isRunItemsFunc(info.Uses[id]) {
 					return true
 				}
 				if !covered(fset.Position(id.Pos()).Line) {
@@ -374,21 +338,13 @@ func validMarker(comment string) bool {
 	return ok && rest != "" && (rest[0] == ' ' || rest[0] == '\t') && strings.TrimSpace(rest) != ""
 }
 
-// isRunItemsFunc reports whether obj is registry.RunItems or taskkit.RunItems.
+// isRunItemsFunc reports whether obj is taskkit.RunItems.
 func isRunItemsFunc(obj types.Object) bool {
 	fn, ok := obj.(*types.Func)
-	if !ok || fn.Pkg() == nil || fn.Name() != "RunItems" {
-		return false
-	}
-	switch fn.Pkg().Path() {
-	case runItemsImportPath, taskkitImportPath:
-		return true
-	}
-	return false
+	return ok && fn.Pkg() != nil && fn.Name() == "RunItems" && fn.Pkg().Path() == taskkitImportPath
 }
 
-// runItemsCallee returns the identifier naming registry.RunItems or
-// taskkit.RunItems when fun is a
+// runItemsCallee returns the identifier naming taskkit.RunItems when fun is a
 // (possibly instantiated) reference to it, whatever the import alias.
 func runItemsCallee(info *types.Info, fun ast.Expr) *ast.Ident {
 	switch x := ast.Unparen(fun).(type) {
@@ -408,10 +364,8 @@ func runItemsCallee(info *types.Info, fun ast.Expr) *ast.Ident {
 	return nil
 }
 
-// isOptionsType reports whether t is the RunItems options type or a pointer to
-// it, seeing through aliases: taskkit.ItemsOptions, which registry.RunItemsOptions
-// aliases. A registry.RunItemsOptions that is a defined type again (were the
-// alias ever undone) is matched too, so the lint cannot go blind either way.
+// isOptionsType reports whether t is taskkit.ItemsOptions or a pointer to it,
+// seeing through aliases.
 func isOptionsType(t types.Type) bool {
 	if t == nil {
 		return false
@@ -424,13 +378,7 @@ func isOptionsType(t types.Type) bool {
 	if !ok || named.Obj().Pkg() == nil {
 		return false
 	}
-	switch path, name := named.Obj().Pkg().Path(), named.Obj().Name(); {
-	case path == taskkitImportPath && name == "ItemsOptions":
-		return true
-	case path == runItemsImportPath && name == "RunItemsOptions":
-		return true
-	}
-	return false
+	return named.Obj().Pkg().Path() == taskkitImportPath && named.Obj().Name() == "ItemsOptions"
 }
 
 // t7OptionsTypeName is the shared cores' options type (internal/server and
@@ -535,7 +483,7 @@ func indexFile(f *ast.File, info *types.Info, funcs map[string]runItemsFuncDecl,
 	})
 }
 
-// untraceable returns "" when expr is provably a RunItemsOptions literal (the
+// untraceable returns "" when expr is provably a ItemsOptions literal (the
 // literal itself is judged by the literal pass) and otherwise says why not.
 func untraceable(expr ast.Expr, info *types.Info, funcs map[string]runItemsFuncDecl,
 	assigns, fieldAssigns map[types.Object][]ast.Expr, depth int) string {
@@ -547,7 +495,7 @@ func untraceable(expr ast.Expr, info *types.Info, funcs map[string]runItemsFuncD
 		if isOptionsType(info.TypeOf(x)) {
 			return ""
 		}
-		return "not a RunItemsOptions literal"
+		return "not a ItemsOptions literal"
 	case *ast.CallExpr:
 		var callee *types.Func
 		switch fun := ast.Unparen(x.Fun).(type) {
@@ -616,7 +564,7 @@ func TestRunItemsLintRecognisesOffenders(t *testing.T) {
 import (
 	"context"
 
-	rg "` + runItemsImportPath + `"
+	rg "` + taskkitImportPath + `"
 )
 
 var (
@@ -627,7 +575,7 @@ var (
 
 func fn(context.Context, int) error { return nil }
 
-func okOpts() rg.RunItemsOptions { return rg.RunItemsOptions{Concurrency: 4} }
+func okOpts() rg.ItemsOptions { return rg.ItemsOptions{Concurrency: 4} }
 
 `
 	const dotHeader = `package x
@@ -635,7 +583,7 @@ func okOpts() rg.RunItemsOptions { return rg.RunItemsOptions{Concurrency: 4} }
 import (
 	"context"
 
-	. "` + runItemsImportPath + `"
+	. "` + taskkitImportPath + `"
 )
 
 var (
@@ -650,27 +598,7 @@ type S struct{}
 
 func (S) RunItems() {}
 
-var _ = RunItemsOptions{Concurrency: 1}
-
-`
-	// The loop itself, called without the registry (native kinds, fixers).
-	const tkHeader = `package x
-
-import (
-	"context"
-
-	tk "` + taskkitImportPath + `"
-)
-
-var (
-	ctx   context.Context
-	r     tk.ItemsReporter
-	items []int
-)
-
-func fn(context.Context, int) error { return nil }
-
-func okOpts() tk.ItemsOptions { return tk.ItemsOptions{Concurrency: 4} }
+var _ = ItemsOptions{Concurrency: 1}
 
 `
 	cases := []struct {
@@ -679,35 +607,35 @@ func okOpts() tk.ItemsOptions { return tk.ItemsOptions{Concurrency: 4} }
 		body   string
 		want   int
 	}{
-		{"omitted key", header, "func f() { rg.RunItems(ctx, r, items, fn, rg.RunItemsOptions{ErrMode: 1}) }", 1},
+		{"omitted key", header, "func f() { rg.RunItems(ctx, r, items, fn, rg.ItemsOptions{ErrMode: 1}) }", 1},
 		{"no options at all", header, "func f() { rg.RunItems(ctx, r, items, fn) }", 1},
-		{"explicit key", header, "func f() { rg.RunItems(ctx, r, items, fn, rg.RunItemsOptions{Concurrency: 4}) }", 0},
-		{"explicit one", header, "func f() { rg.RunItems(ctx, r, items, fn, rg.RunItemsOptions{Concurrency: 1}) }", 0},
-		{"explicit type argument", header, "func f() { rg.RunItems[int](ctx, r, items, fn, rg.RunItemsOptions{}) }", 1},
+		{"explicit key", header, "func f() { rg.RunItems(ctx, r, items, fn, rg.ItemsOptions{Concurrency: 4}) }", 0},
+		{"explicit one", header, "func f() { rg.RunItems(ctx, r, items, fn, rg.ItemsOptions{Concurrency: 1}) }", 0},
+		{"explicit type argument", header, "func f() { rg.RunItems[int](ctx, r, items, fn, rg.ItemsOptions{}) }", 1},
 
 		// Probe cases: the ways the syntactic lint could be dodged.
-		{"zero-value var passed", header, "func f() { var o rg.RunItemsOptions; o.ErrMode = 1; rg.RunItems(ctx, r, items, fn, o) }", 1},
-		{"empty spread slice", header, "func f() { rg.RunItems(ctx, r, items, fn, []rg.RunItemsOptions{}...) }", 1},
-		{"spread of a variable", header, "func f(o ...rg.RunItemsOptions) { rg.RunItems(ctx, r, items, fn, o...) }", 1},
-		{"pointer slice elided element", header, "var o = []*rg.RunItemsOptions{{ErrMode: 1}}", 1},
-		{"local alias type", header, "type opts = rg.RunItemsOptions\nfunc f() { rg.RunItems(ctx, r, items, fn, opts{ErrMode: 1}) }", 1},
-		{"explicit zero", header, "func f() { rg.RunItems(ctx, r, items, fn, rg.RunItemsOptions{Concurrency: 0}) }", 1},
-		{"zero through a constant", header, "const none = 0\nfunc f() { rg.RunItems(ctx, r, items, fn, rg.RunItemsOptions{Concurrency: none}) }", 1},
+		{"zero-value var passed", header, "func f() { var o rg.ItemsOptions; o.ErrMode = 1; rg.RunItems(ctx, r, items, fn, o) }", 1},
+		{"empty spread slice", header, "func f() { rg.RunItems(ctx, r, items, fn, []rg.ItemsOptions{}...) }", 1},
+		{"spread of a variable", header, "func f(o ...rg.ItemsOptions) { rg.RunItems(ctx, r, items, fn, o...) }", 1},
+		{"pointer slice elided element", header, "var o = []*rg.ItemsOptions{{ErrMode: 1}}", 1},
+		{"local alias type", header, "type opts = rg.ItemsOptions\nfunc f() { rg.RunItems(ctx, r, items, fn, opts{ErrMode: 1}) }", 1},
+		{"explicit zero", header, "func f() { rg.RunItems(ctx, r, items, fn, rg.ItemsOptions{Concurrency: 0}) }", 1},
+		{"zero through a constant", header, "const none = 0\nfunc f() { rg.RunItems(ctx, r, items, fn, rg.ItemsOptions{Concurrency: none}) }", 1},
 
 		// Tracing: a variable, a helper, and the ways it can fail.
-		{"variable from a literal with key", header, "func f() { o := rg.RunItemsOptions{Concurrency: 2}; rg.RunItems(ctx, r, items, fn, o) }", 0},
+		{"variable from a literal with key", header, "func f() { o := rg.ItemsOptions{Concurrency: 2}; rg.RunItems(ctx, r, items, fn, o) }", 0},
 		{"variable from a helper with key", header, "func f() { o := okOpts(); o.ErrMode = 1; rg.RunItems(ctx, r, items, fn, o) }", 0},
 		{"helper call with key", header, "func f() { rg.RunItems(ctx, r, items, fn, okOpts()) }", 0},
-		{"helper whose literal lacks the key", header, "func badOpts() rg.RunItemsOptions { return rg.RunItemsOptions{Label: nil} }\nfunc f() { rg.RunItems(ctx, r, items, fn, badOpts()) }", 1},
-		{"variable reassigned", header, "func f() { o := okOpts(); o = rg.RunItemsOptions{Concurrency: 2}; rg.RunItems(ctx, r, items, fn, o) }", 1},
+		{"helper whose literal lacks the key", header, "func badOpts() rg.ItemsOptions { return rg.ItemsOptions{Label: nil} }\nfunc f() { rg.RunItems(ctx, r, items, fn, badOpts()) }", 1},
+		{"variable reassigned", header, "func f() { o := okOpts(); o = rg.ItemsOptions{Concurrency: 2}; rg.RunItems(ctx, r, items, fn, o) }", 1},
 		{"variable Concurrency set to zero", header, "func f() { o := okOpts(); o.Concurrency = 0; rg.RunItems(ctx, r, items, fn, o) }", 1},
-		{"function parameter", header, "func f(o rg.RunItemsOptions) { rg.RunItems(ctx, r, items, fn, o) }", 1},
-		{"literal with key, standalone", header, "func f() { o := rg.RunItemsOptions{Concurrency: 2}; _ = o }", 0},
-		{"literal without key, standalone", header, "func f() { o := rg.RunItemsOptions{ErrMode: 1}; _ = o }", 1},
-		{"pointer literal", header, "func f() { o := &rg.RunItemsOptions{ErrMode: 1}; _ = o }", 1},
-		{"slice element missing key", header, "var o = []rg.RunItemsOptions{{ErrMode: 1}}", 1},
-		{"slice element with key", header, "var o = []rg.RunItemsOptions{{Concurrency: 4}}", 0},
-		{"map value missing key", header, "var o = map[string]rg.RunItemsOptions{\"a\": {ErrMode: 1}}", 1},
+		{"function parameter", header, "func f(o rg.ItemsOptions) { rg.RunItems(ctx, r, items, fn, o) }", 1},
+		{"literal with key, standalone", header, "func f() { o := rg.ItemsOptions{Concurrency: 2}; _ = o }", 0},
+		{"literal without key, standalone", header, "func f() { o := rg.ItemsOptions{ErrMode: 1}; _ = o }", 1},
+		{"pointer literal", header, "func f() { o := &rg.ItemsOptions{ErrMode: 1}; _ = o }", 1},
+		{"slice element missing key", header, "var o = []rg.ItemsOptions{{ErrMode: 1}}", 1},
+		{"slice element with key", header, "var o = []rg.ItemsOptions{{Concurrency: 4}}", 0},
+		{"map value missing key", header, "var o = map[string]rg.ItemsOptions{\"a\": {ErrMode: 1}}", 1},
 
 		// The shared cores' options type: same rule, matched by name.
 		{"t7 options omitted key", header, "type t7ItemsOptions struct{ Concurrency int; ProgressTotal int }\nvar o = t7ItemsOptions{ProgressTotal: 3}", 1},
@@ -718,22 +646,8 @@ func okOpts() tk.ItemsOptions { return tk.ItemsOptions{Concurrency: 4} }
 		{"t7 options with marker", header, "type t7ItemsOptions struct{ Concurrency int }\n// runitems:sequential one book at a time\nvar o = t7ItemsOptions{}", 0},
 		{"an unrelated options type", header, "type t7Other struct{ Concurrency int }\nvar o = t7Other{}", 0},
 
-		// taskkit.RunItems and ItemsOptions: the same rules, without the registry.
-		{"taskkit omitted key", tkHeader, "func f() { tk.RunItems(ctx, r, items, fn, tk.ItemsOptions{ErrMode: 1}) }", 1},
-		{"taskkit no options", tkHeader, "func f() { tk.RunItems(ctx, r, items, fn) }", 1},
-		{"taskkit explicit key", tkHeader, "func f() { tk.RunItems(ctx, r, items, fn, tk.ItemsOptions{Concurrency: 4}) }", 0},
-		{"taskkit explicit zero", tkHeader, "func f() { tk.RunItems(ctx, r, items, fn, tk.ItemsOptions{Concurrency: 0}) }", 1},
-		{"taskkit helper with key", tkHeader, "func f() { tk.RunItems(ctx, r, items, fn, okOpts()) }", 0},
-		{"taskkit function parameter", tkHeader, "func f(o tk.ItemsOptions) { tk.RunItems(ctx, r, items, fn, o) }", 1},
-		{"taskkit spread", tkHeader, "func f(o ...tk.ItemsOptions) { tk.RunItems(ctx, r, items, fn, o...) }", 1},
-		{"taskkit standalone literal missing key", tkHeader, "var o = []tk.ItemsOptions{{ErrMode: 1}}", 1},
-		{"taskkit function value", tkHeader, "var run = tk.RunItems[int]", 1},
-		{"taskkit marker", tkHeader, "func f() {\n// runitems:sequential reason\ntk.RunItems(ctx, r, items, fn, tk.ItemsOptions{}) }", 0},
-		{"registry name for the taskkit call", header, "func f(o rg.RunItemsOptions) { _ = o }\nvar o = rg.RunItemsOptions{ErrMode: 1}", 1},
-
-		// A wrapper named RunItems outside the registry is not exempt: only the
-		// real registry.RunItems body is a pass-through.
-		{"local RunItems wrapper is linted", tkHeader, "func RunItems(o tk.ItemsOptions) error { return tk.RunItems(ctx, r, items, fn, o) }", 1},
+		// A wrapper named RunItems is not exempt.
+		{"local RunItems wrapper is linted", header, "func RunItems(o rg.ItemsOptions) error { return rg.RunItems(ctx, r, items, fn, o) }", 1},
 
 		// RunItems used other than as a call hides the call.
 		{"function value", header, "var run = rg.RunItems[int]", 1},
@@ -741,24 +655,24 @@ func okOpts() tk.ItemsOptions { return tk.ItemsOptions{Concurrency: 4} }
 
 		// Dot imports resolve the bare names; an unrelated method is not RunItems.
 		{"dot import no options", dotHeader, "func f() { RunItems(ctx, r, items, fn) }", 1},
-		{"dot import literal missing key", dotHeader, "func f() { RunItems(ctx, r, items, fn, RunItemsOptions{ErrMode: 1}) }", 1},
-		{"dot import literal with key", dotHeader, "func f() { RunItems(ctx, r, items, fn, RunItemsOptions{Concurrency: 3}) }", 0},
+		{"dot import literal missing key", dotHeader, "func f() { RunItems(ctx, r, items, fn, ItemsOptions{ErrMode: 1}) }", 1},
+		{"dot import literal with key", dotHeader, "func f() { RunItems(ctx, r, items, fn, ItemsOptions{Concurrency: 3}) }", 0},
 		{"dot import function value", dotHeader, "var run = RunItems[int]", 1},
 		{"dot import unrelated method", dotHeader, "func f() { S{}.RunItems() }", 0},
 		{"field named RunItems", header, "type T struct{ RunItems int }\nvar _ = T{RunItems: 1}", 0},
 
 		// The marker.
-		{"marker with reason above", header, "func f() {\n// runitems:sequential one book at a time\nrg.RunItems(ctx, r, items, fn, rg.RunItemsOptions{}) }", 0},
-		{"marker above a comment block", header, "func f() {\n// runitems:sequential one book at a time\n// and a second line of why\nrg.RunItems(ctx, r, items, fn, rg.RunItemsOptions{}) }", 0},
-		{"marker on the call line", header, "func f() { rg.RunItems(ctx, r, items, fn, rg.RunItemsOptions{}) // runitems:sequential reason\n}", 0},
-		{"block comment marker", header, "func f() {\n/* runitems:sequential reason */\nrg.RunItems(ctx, r, items, fn, rg.RunItemsOptions{}) }", 0},
-		{"marker covers an untraceable call", header, "func f(o rg.RunItemsOptions) {\n// runitems:sequential reason\nrg.RunItems(ctx, r, items, fn, o) }", 0},
-		{"marker covers a literal below the call", header, "func f() {\n// runitems:sequential reason\nrg.RunItems(ctx, r, items, func(context.Context, int) error {\nreturn nil\n}, rg.RunItemsOptions{\nErrMode: 1,\n}) }", 0},
-		{"marker without reason", header, "func f() {\n// runitems:sequential\nrg.RunItems(ctx, r, items, fn, rg.RunItemsOptions{}) }", 1},
-		{"block marker without reason", header, "func f() {\n/* runitems:sequential */\nrg.RunItems(ctx, r, items, fn, rg.RunItemsOptions{}) }", 1},
-		{"marker run into a word", header, "func f() {\n// runitems:sequentially reason\nrg.RunItems(ctx, r, items, fn, rg.RunItemsOptions{}) }", 1},
-		{"marker as trailing comment on the previous code line", header, "func f() {\n_ = 1 // runitems:sequential reason\nrg.RunItems(ctx, r, items, fn, rg.RunItemsOptions{}) }", 1},
-		{"marker separated by code", header, "func f() {\n// runitems:sequential reason\n_ = 1\nrg.RunItems(ctx, r, items, fn, rg.RunItemsOptions{}) }", 1},
+		{"marker with reason above", header, "func f() {\n// runitems:sequential one book at a time\nrg.RunItems(ctx, r, items, fn, rg.ItemsOptions{}) }", 0},
+		{"marker above a comment block", header, "func f() {\n// runitems:sequential one book at a time\n// and a second line of why\nrg.RunItems(ctx, r, items, fn, rg.ItemsOptions{}) }", 0},
+		{"marker on the call line", header, "func f() { rg.RunItems(ctx, r, items, fn, rg.ItemsOptions{}) // runitems:sequential reason\n}", 0},
+		{"block comment marker", header, "func f() {\n/* runitems:sequential reason */\nrg.RunItems(ctx, r, items, fn, rg.ItemsOptions{}) }", 0},
+		{"marker covers an untraceable call", header, "func f(o rg.ItemsOptions) {\n// runitems:sequential reason\nrg.RunItems(ctx, r, items, fn, o) }", 0},
+		{"marker covers a literal below the call", header, "func f() {\n// runitems:sequential reason\nrg.RunItems(ctx, r, items, func(context.Context, int) error {\nreturn nil\n}, rg.ItemsOptions{\nErrMode: 1,\n}) }", 0},
+		{"marker without reason", header, "func f() {\n// runitems:sequential\nrg.RunItems(ctx, r, items, fn, rg.ItemsOptions{}) }", 1},
+		{"block marker without reason", header, "func f() {\n/* runitems:sequential */\nrg.RunItems(ctx, r, items, fn, rg.ItemsOptions{}) }", 1},
+		{"marker run into a word", header, "func f() {\n// runitems:sequentially reason\nrg.RunItems(ctx, r, items, fn, rg.ItemsOptions{}) }", 1},
+		{"marker as trailing comment on the previous code line", header, "func f() {\n_ = 1 // runitems:sequential reason\nrg.RunItems(ctx, r, items, fn, rg.ItemsOptions{}) }", 1},
+		{"marker separated by code", header, "func f() {\n// runitems:sequential reason\n_ = 1\nrg.RunItems(ctx, r, items, fn, rg.ItemsOptions{}) }", 1},
 	}
 
 	root := moduleRootDir(t)

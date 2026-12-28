@@ -692,7 +692,7 @@ func (s *EmbeddingStore) nextID(b *GatedBatch) (int64, error) {
 // writes (UpsertCandidateNew, DeleteCandidate). It is deliberately pebble.NoSync.
 //
 // WHY (issue #19): those calls run once per candidate from FullScan's unified
-// scoring pass — a registry.RunItems worker pool at runtime.NumCPU(). With
+// scoring pass — a taskkit.RunItems worker pool at runtime.NumCPU(). With
 // pebble.Sync every call forced an fdatasync, and holding EmbeddingStore.mu
 // across that fsync serialized the whole "parallel" pass behind one lock whose
 // critical section blocked on disk. Worse, the per-write fsync flooded Pebble's
@@ -1020,7 +1020,7 @@ func (s *EmbeddingStore) SetCandidateStatusIndexBuilt() error {
 //
 // Uses candidateWriteOpts (NoSync) rather than a shared batch — see its doc
 // comment (PR #1855 / issue #19): the backfill op fans this out over a
-// bounded worker pool (registry.RunItems), and each call here is an
+// bounded worker pool (taskkit.RunItems), and each call here is an
 // independent single-key Pebble write, so there is no shared batch/lock to
 // serialize workers behind a per-row fsync. A blank status is a no-op
 // (a candidate can never legitimately have an empty status — UpsertCandidateNew

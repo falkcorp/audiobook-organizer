@@ -47,7 +47,7 @@ type kindEnv struct {
 	ItemProgress func(current, total int, msg string)
 	// Canceled reports whether the run was canceled (HEAD: Reporter.IsCanceled).
 	Canceled func() bool
-	// Items runs a per-item loop on the shell's pool (HEAD: registry.RunItems).
+	// Items runs a per-item loop on the shell's pool (HEAD: taskkit.RunItems).
 	Items kindItemsFunc
 	// Pool runs a loop HEAD hand-rolled with a semaphore and a WaitGroup
 	// (fingerprint-rescan, fingerprint-duration-repair). HEAD's shell keeps
@@ -116,15 +116,15 @@ func (c *kindWatermark) complete(i int) int {
 }
 
 // nativeItems is the native pool: tasks.RunItems over the indexes. It differs
-// from HEAD's registry.RunItems in four places, each kept equal on purpose:
+// from HEAD's taskkit.RunItems in four places, each kept equal on purpose:
 //
 //   - the ctx argument is observed: an item's ctx is also canceled when the
 //     caller's ctx is (window's remote-only tier passes a WithCancelCause ctx a
 //     heartbeat cancels), and an item dispatched after that returns its error;
 //   - a failed item's own error comes back (the first one), not the ItemsError
 //     around it, and a run canceled with no item error returns ctx.Err(), as
-//     registry.RunItems does;
-//   - like registry.RunItems' parallel path, a pool of more than one worker
+//     taskkit.RunItems does;
+//   - like taskkit.RunItems' parallel path, a pool of more than one worker
 //     returns ctx.Err() when ctx ended during the run, even if every item ran;
 //   - CheckpointState is served by an in-pool watermark (see kindItemsOptions).
 //

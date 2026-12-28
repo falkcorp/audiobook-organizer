@@ -60,7 +60,7 @@ func TestT6Native_LoopsCarryOnlyThePureLabel(t *testing.T) {
 }
 
 // Group 4's native label total is the absolute ProgressTotal when the loop sets
-// one, as HEAD's registry.RunItems renders it (progTotal), else n.
+// one, as HEAD's taskkit.RunItems renders it (progTotal), else n.
 func TestT6G4Native_PureLabelTotalFollowsProgressTotal(t *testing.T) {
 	h := newT6G6LiveHost(relinkUnlinkedBooksKind, nil)
 	var totals []int

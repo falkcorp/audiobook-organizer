@@ -106,7 +106,7 @@ type relinkUnlinkedBooksEnv struct {
 }
 
 // relinkUnlinkedBooksParallelism is the op's concurrency: the read-only os.Stat
-// sweep ran on registry.RunItems at runtime.NumCPU(); the repair is a single
+// sweep ran on taskkit.RunItems at runtime.NumCPU(); the repair is a single
 // sequential pass after it.
 func relinkUnlinkedBooksParallelism() tasks.Parallelism {
 	return tasks.CPU()

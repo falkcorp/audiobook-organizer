@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"log/slog"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -39,7 +40,7 @@ func headT6G2Env(p *Plugin, reporter sdk.Reporter) t6g2Env {
 	}
 }
 
-// headT6G2Items is HEAD's pool: opsregistry.RunItems over an index slice, with
+// headT6G2Items is HEAD's pool: taskkit.RunItems over an index slice, with
 // the shell's worker count (Concurrency is set; it defaults to one).
 func headT6G2Items(r sdk.Reporter, workers int) t6g2Items {
 	return func(ctx context.Context, n int, loop t6g2Loop, fn func(context.Context, int) error) error {
@@ -51,7 +52,7 @@ func headT6G2Items(r sdk.Reporter, workers int) t6g2Items {
 		if loop.Collect {
 			mode = opsregistry.ErrModeCollect
 		}
-		return opsregistry.RunItems(ctx, r, idx, fn, opsregistry.RunItemsOptions{
+		return headops.RunItems(ctx, r, idx, fn, opsregistry.RunItemsOptions{
 			Concurrency:       workers,
 			ErrMode:           mode,
 			Label:             loop.Label,

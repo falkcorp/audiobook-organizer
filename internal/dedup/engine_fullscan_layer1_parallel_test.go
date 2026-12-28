@@ -3,7 +3,7 @@
 
 // Regression tests for CONC-4: FullScan's main pass now splits into a
 // parallel Pass 1 (Layer-1 exact checks — checkExactFileHash/ISBN/Title/
-// duration — sharded via registry.RunItems) followed by the unchanged
+// duration — sharded via taskkit.RunItems) followed by the unchanged
 // serial Pass 2 (Layer-2 embedding batch accumulation + circuit breaker,
 // which has loop-carried state and must stay sequential).
 //
@@ -105,7 +105,7 @@ func wireFullScanLayer1Mock(mock *database.MockStore, books []database.Book) {
 }
 
 // TestFullScanLayer1Parallel_SameCandidatesAsSerial is the CONC-4 parity
-// test: FullScan's parallel Layer-1 pass (registry.RunItems, Concurrency ==
+// test: FullScan's parallel Layer-1 pass (taskkit.RunItems, Concurrency ==
 // runtime.NumCPU()) followed by the serial Layer-2/scoring passes must
 // persist the exact same candidate set that the pre-parallelization plain
 // serial loop (runFullScanLayer1AndScoreSerially, unchanged from the CONC-2

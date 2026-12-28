@@ -5,15 +5,10 @@ package registry
 
 // Work-item execution contract — see docs/specs/2026-06-22-work-item-contract.md
 //
-// The loop itself moved to taskkit.RunItems at the tasks flip (F5-18 step 4b),
-// so the native kinds and the repairs fixers run it without this package. What
-// stays here is HEAD's half: the operator pause gate and the scan stand-down
-// hold, handed to the loop as its BeforeItem hook. Step 4c deletes this file
-// with the registry.
+// The loop is taskkit.RunItems; HEAD's wrapper with the scan stand-down hold is
+// test support (internal/testutil/headops). These names go with the registry.
 
 import (
-	"context"
-
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 )
 
@@ -29,25 +24,3 @@ const (
 
 // RunItemsOptions configures a RunItems call (taskkit.ItemsOptions).
 type RunItemsOptions = taskkit.ItemsOptions
-
-// RunItems is taskkit.RunItems with HEAD's per-item gate before each item's
-// clock starts: a metadata op running under a scan stand-down hold renews it per item, so a
-// lost hold stops the item before its write rather than after it. A caller's
-// own BeforeItem runs after it.
-func RunItems[T any](ctx context.Context, r taskkit.ItemsReporter, items []T, fn func(ctx context.Context, item T) error, opts ...RunItemsOptions) error {
-	var opt RunItemsOptions
-	if len(opts) > 0 {
-		opt = opts[0]
-	}
-	own := opt.BeforeItem
-	opt.BeforeItem = func(ctx context.Context, label string) error {
-		if err := beatHold(ctx); err != nil {
-			return err
-		}
-		if own != nil {
-			return own(ctx, label)
-		}
-		return nil
-	}
-	return taskkit.RunItems(ctx, r, items, fn, opt)
-}

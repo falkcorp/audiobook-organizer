@@ -265,7 +265,7 @@ type recoverMissingFilesEnv struct {
 }
 
 // recoverMissingFilesParallelism is the op's concurrency: the stat sweep, the
-// per-book writes and the reflinks all ran on registry.RunItems at
+// per-book writes and the reflinks all ran on taskkit.RunItems at
 // missingFileStatConcurrency.
 func recoverMissingFilesParallelism() tasks.Parallelism {
 	return tasks.Fixed(missingFileStatConcurrency, "I/O-bound stat sweep, per-book writes and reflinks over a NAS; the same bounded pool the audit/repoint/mark-missing sweeps use")

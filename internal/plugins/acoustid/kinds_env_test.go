@@ -186,7 +186,7 @@ func TestAcoustidEnv_NativeItemsObservesTheCallersCtx(t *testing.T) {
 	cancel()
 	var ran atomic.Int64
 	err := nativeItems(rc)(ctx, tasks.Sequential("test loop"), 3, kindItemsOptions{}, func(context.Context, int) error { ran.Add(1); return nil })
-	require.ErrorIs(t, err, context.Canceled, "a canceled caller ctx is returned, as registry.RunItems does")
+	require.ErrorIs(t, err, context.Canceled, "a canceled caller ctx is returned, as headops.RunItems does")
 	require.Zero(t, ran.Load())
 
 	// An item's ctx is canceled with the caller's.
@@ -206,7 +206,7 @@ func TestAcoustidEnv_NativeItemsParallelPoolReturnsCtxErrWhenCtxEndedDuringRun(t
 		cancel()
 		return nil
 	})
-	require.ErrorIs(t, err, context.Canceled, "registry.RunItems' parallel path returns ctx.Err() even when every item ran")
+	require.ErrorIs(t, err, context.Canceled, "headops.RunItems' parallel path returns ctx.Err() even when every item ran")
 
 	// The same with no item error at all to wrap: one item, two workers, the
 	// item cancels and succeeds. Only the pool's own check can report the cancel.

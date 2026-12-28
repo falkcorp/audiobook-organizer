@@ -161,7 +161,7 @@ func t6g1NativeHold(rc *tasks.RC, env t6g1Env, items t6g1ItemsFunc, key tasks.Ke
 
 // t6g1ItemsOptions are the per-loop settings a core hands its pool.
 type t6g1ItemsOptions struct {
-	// Concurrency is HEAD's worker count (registry.RunItems clamps below 1 up to
+	// Concurrency is HEAD's worker count (taskkit.RunItems clamps below 1 up to
 	// 1). Only HEAD's pool reads it: the native pool runs the kind's declared
 	// tasks.Parallelism (t6g1NativeItems), so the two cannot disagree about
 	// what "unset" means.
@@ -210,7 +210,7 @@ type t6g1ItemsFunc func(ctx context.Context, n int, o t6g1ItemsOptions, fn func(
 // The checkpoint is HEAD's, not tasks.ItemsOptions.Watermark: the cores keep
 // their own checkpoint struct (it carries more than a position) and
 // rc.Checkpoint/rc.Restore store it, so the pool tracks the contiguous
-// watermark itself, with the same meaning as registry.RunItems's.
+// watermark itself, with the same meaning as taskkit.RunItems's.
 func t6g1NativeItems(rc *tasks.RC, par tasks.Parallelism) t6g1ItemsFunc {
 	return func(_ context.Context, n int, o t6g1ItemsOptions, fn func(ctx context.Context, i int) error) error {
 		from := min(max(o.ResumeFrom, 0), n)

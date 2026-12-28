@@ -81,7 +81,7 @@ const isManualMarker = "battlestar galactica"
 // every field the test reads) and does a store read only for a candidate's
 // series name, and candidates are the books with no state, a handful. There is
 // no per-book work at library scale to spread over a pool, which is why this
-// does not use registry.RunItems.
+// does not use taskkit.RunItems.
 type importStateFixer struct{ p *Plugin }
 
 func newImportStateFixer(p *Plugin) *importStateFixer { return &importStateFixer{p: p} }

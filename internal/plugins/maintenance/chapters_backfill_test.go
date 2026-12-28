@@ -528,7 +528,7 @@ func TestChaptersBackfill_BookIDsConflictingAliases_Errors(t *testing.T) {
 // separate defects produced that:
 //
 //  1. the label read c.persisted, which is 0 by definition in a dry run, and
-//  2. registry.RunItems computes the label BEFORE invoking the work function
+//  2. taskkit.RunItems computes the label BEFORE invoking the work function
 //     and reuses that pre-work string for the post-completion UpdateProgress,
 //     so every line reports the state from before its own item ran.
 //

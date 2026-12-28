@@ -99,7 +99,7 @@ type lshIndexBuildResult struct {
 //     by stripBookFileForMemdb; AcoustIDFingerprintDurationSec survives as the
 //     memdb-safe proxy for "a whole-file fingerprint exists").
 //  2. Group files by BookID and fan the groups out over a bounded worker pool
-//     (registry.RunItems, Concurrency=runtime.NumCPU()) per the CLAUDE.md
+//     (taskkit.RunItems, Concurrency=runtime.NumCPU()) per the CLAUDE.md
 //     whole-library-concurrency mandate — this loop now does a per-book
 //     Pebble read (hydrate) plus CPU Subprints work per file, which stalled
 //     a single core for hours before CONC remediation. Grouping by book
@@ -136,7 +136,7 @@ func lshIndexBuildCore(ctx context.Context, env lshIndexBuildEnv) (lshIndexBuild
 
 	// Group files by BookID so each worker hydrates a book's full BookFile
 	// rows (via p.store.GetBookFiles, a raw Pebble read that bypasses memdb
-	// stripping) at most once, and so registry.RunItems can process disjoint
+	// stripping) at most once, and so taskkit.RunItems can process disjoint
 	// books in parallel with no shared per-file state. We store INDICES into
 	// `files` (not copies of the BookFile structs) to avoid holding a second
 	// full copy of the whole-library slice — at ~275K+ rows that doubling is

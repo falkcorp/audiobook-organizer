@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"log/slog"
 	"time"
 
@@ -320,7 +321,7 @@ func (s headT6g3Store) rawKV() (combineJournalKV, error) {
 	return kv, nil
 }
 
-// t6g3HeadItems is HEAD's loop: registry.RunItems over the indexes with the
+// t6g3HeadItems is HEAD's loop: taskkit.RunItems over the indexes with the
 // def's own worker count (workers 0 or 1 is sequential, as there).
 func t6g3HeadItems(ctx context.Context, reporter sdk.Reporter, workers int) t6g3ItemsFunc {
 	return func(n int, o t6g3ItemsOpts, fn func(ctx context.Context, i int) error) error {
@@ -336,7 +337,7 @@ func t6g3HeadItems(ctx context.Context, reporter sdk.Reporter, workers int) t6g3
 		if o.Collect {
 			opts.ErrMode = opsregistry.ErrModeCollect
 		}
-		return opsregistry.RunItems(ctx, reporter, idx, func(ctx context.Context, i int) error { return fn(ctx, i) }, opts)
+		return headops.RunItems(ctx, reporter, idx, func(ctx context.Context, i int) error { return fn(ctx, i) }, opts)
 	}
 }
 

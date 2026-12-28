@@ -6,6 +6,7 @@ package registry_test
 import (
 	"context"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"log/slog"
 	"strings"
 	"sync"
@@ -105,7 +106,7 @@ func TestRunItems_ParallelLastProgressUpdateSeesAllWork(t *testing.T) {
 		return nil
 	}
 
-	err := registry.RunItems(context.Background(), rep, []int{0, 1}, fn, registry.RunItemsOptions{
+	err := headops.RunItems(context.Background(), rep, []int{0, 1}, fn, registry.RunItemsOptions{
 		Concurrency: 2,
 		Label: func(i, _ int) string {
 			c := count.Load()
