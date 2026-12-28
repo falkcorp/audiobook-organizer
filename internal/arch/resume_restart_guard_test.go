@@ -244,7 +244,7 @@ func restartDefKey(dir string, d restartDef) string { return dir + "/" + d.File 
 // It is a static scan of composite literals, not a walk of the registry, so it
 // sees a def whether or not its plugin registers it and needs no running
 // server. It does not see a def assembled outside a literal (the maintenance
-// Job adapter's RestartPolicy, v3_adapter.go) or a Run that is not a function
+// Job adapter's RestartPolicy) or a Run that is not a function
 // literal, a plain identifier or a p.method selector; an unresolvable Run is
 // reported rather than passed.
 func TestResumeRestartDefsCheckpoint(t *testing.T) {

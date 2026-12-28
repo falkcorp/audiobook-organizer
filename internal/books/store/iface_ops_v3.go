@@ -431,8 +431,7 @@ type OpsV3CheckpointStore interface {
 // OpsV3ChunkStore is the batch runner's chunk-leasing surface (D28a): the
 // frozen snapshot and its chunk offsets, the chunk ledger and the marks
 // committed with it. Split from OpsV3CheckpointStore along the line between
-// a Batch's chunk table and a Task's saved state; registry.batchStore is
-// exactly this set.
+// a Batch's chunk table and a Task's saved state.
 type OpsV3ChunkStore interface {
 	PutSnapshotPageV3(id string, page int, keys []string) error
 	GetSnapshotPageV3(id string, page int) ([]string, bool, error)

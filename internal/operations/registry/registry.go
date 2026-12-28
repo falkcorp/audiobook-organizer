@@ -22,7 +22,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/metrics"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/state"
 	"github.com/falkcorp/audiobook-organizer/internal/opsmetrics"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/oklog/ulid/v2"
 )
 
@@ -51,10 +50,6 @@ type Registry struct {
 	// registry (books' P6 constructor, which registers every op) writes
 	// nothing (05-storage §5S.4 step 12). Under mu.
 	defsPersisted bool
-	// v3defs holds the ops.Definition of every def registered through the v3
-	// adapter (v3_adapter.go Register), under r.mu, so Catalog can return
-	// native defs as authored rather than re-wrapped.
-	v3defs map[string]ops.Definition
 	// aliases maps each former (renamed) def ID to its canonical ID. Written
 	// only by RegisterOp via copy-and-swap; read lock-free. See aliases.go.
 	aliases         atomic.Pointer[aliasTable]
@@ -102,9 +97,6 @@ type Registry struct {
 	// cancelByRow makes is a compare-and-set from the status it read (see
 	// cancelByRow).
 	retryMu sync.Mutex
-	// evidenceWarn logs, once per Registry, that a Live v3 Writer was built
-	// without the reads a resumed Fixer's apply markers need (newV3Writer).
-	evidenceWarn sync.Once
 	// admitLocks holds one *sync.Mutex per def id (see admissionLock). It
 	// serializes every "is another run of this def active?" check with the
 	// write that makes a run active: EnqueueOp's dedupe → insert, and
@@ -205,8 +197,6 @@ type Registry struct {
 	// "now". Nil means time.Now. All three must read the same clock or the
 	// idle time the watchdog computes is meaningless.
 	livenessNow func() time.Time
-	// runnerHooksForTest is Options.RunnerHooksForTest: nil in production.
-	runnerHooksForTest func(opID string) *RunnerHooks
 	// scanStandDownGrace is the static re-queue grace from Options (see
 	// scanStandDownGraceFor). scanStandDownGraceFn, when set, overrides it
 	// with a live value (the server wires the config setting through it).
@@ -298,11 +288,6 @@ type Options struct {
 	// explicitly instead of racing a real BatchWindow against goroutine
 	// scheduling on a loaded runner.
 	BatchAfterFunc func(d time.Duration, f func()) (stop func() bool)
-
-	// RunnerHooksForTest returns the test hooks of one v3 run (RunnerHooks),
-	// asked once per attempt by op id; nil, and every production registry,
-	// runs with none. Nothing sets it since pkg/ops/opstest was deleted.
-	RunnerHooksForTest func(opID string) *RunnerHooks
 }
 
 // livenessClock is the watchdog's clock (see Options.LivenessNow).
@@ -454,7 +439,6 @@ func NewWithOptions(store database.OpsV2Store, lg *slog.Logger, workers int, opt
 		scanStandDownLease: opts.ScanStandDownLease,
 		scanStandDownNow:   opts.ScanStandDownNow,
 		livenessNow:        opts.LivenessNow,
-		runnerHooksForTest: opts.RunnerHooksForTest,
 		scanStandDownGrace: opts.ScanStandDownGrace,
 	}
 	r.SetWatchdogStrikeHook(opts.OnWatchdogStrike)
