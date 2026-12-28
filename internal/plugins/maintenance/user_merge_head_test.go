@@ -32,6 +32,8 @@ import (
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/usermerge"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
+
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
 
 func (p *Plugin) userMergeDef() sdk.OperationDef {
@@ -102,7 +104,7 @@ func (p *Plugin) runUserMerge(ctx context.Context, raw json.RawMessage, reporter
 			}
 			return *row.ActorUserID, row.ManualRetryCount == 0 && row.ResumeCount == 0, nil
 		},
-		SetResult: func(v any) error { return opsregistry.ReporterSetResult(reporter, v) },
+		SetResult: func(v any) error { return headops.ReporterSetResult(reporter, v) },
 		Progress: func(done, total int, msg string) {
 			_ = reporter.UpdateProgress(done, total, msg)
 			opsregistry.TouchLiveness(reporter)

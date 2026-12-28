@@ -12,8 +12,9 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
+
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
 
 func (p *Plugin) itunesCloneIntoLibraryDef() sdk.OperationDef {
@@ -57,7 +58,7 @@ func (p *Plugin) runITunesCloneIntoLibrary(ctx context.Context, raw json.RawMess
 	}
 	report, err := p.itunesCloneIntoLibrary(ctx, params, libroot.Dir(), reporter)
 	if report != nil {
-		if serr := registry.ReporterSetResult(reporter, report); serr != nil {
+		if serr := headops.ReporterSetResult(reporter, report); serr != nil {
 			reporter.Logger().Warn("itunes-clone-into-library: report not persisted", "err", serr)
 		}
 	}

@@ -45,7 +45,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
@@ -468,62 +467,30 @@ func bulkApplyPreviewCore(ctx context.Context, p bulkApplyPreviewParams, env bul
 	return nil
 }
 
-// bulkApplyPreviewDef is "metadata.bulk-apply-preview".
-func (s *Server) bulkApplyPreviewDef() opsregistry.OperationDef {
-	return opsregistry.OperationDef{
-		ID:              bulkApplyPreviewOpID,
-		Liveness:        opsregistry.LivenessRunItems,
-		Plugin:          "metadata",
-		DisplayName:     "Preview Bulk Metadata Apply (dry run)",
-		Description:     "Dry run of a bulk metadata apply: works out, for each book, the candidate it would take, the certainty gate's verdict, the field changes and any rename, without applying anything. The finished operation's message gives the counts.",
-		DefaultPriority: opsregistry.PriorityNormal,
-		Cancellable:     true,
-		Timeout:         4 * time.Hour,
-		// Requeue, not Restart: the preview holds no checkpoint state and writes
-		// nothing to the library, so a run cut off by a restart is simply
-		// replaced by a fresh one. Unspecified is refused by the registry, and
-		// a refused registration stops the server from starting at all.
-		ResumePolicy: opsregistry.ResumeRequeue,
-		// Its own key: a preview never waits behind a real apply, and never
-		// merges into one (it declares no MergeQueuedParams).
-		ConcurrencyKey: bulkApplyPreviewOpID,
-		Permissions:    []auth.Permission{auth.PermLibraryView},
-		// Read-only: no CapLibraryWrite, no CapFilesWrite, and no scan
-		// stand-down hold — a preview can run while a scan does.
-		Capabilities: []opsregistry.Capability{opsregistry.CapLibraryRead},
-		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
-			var p bulkApplyPreviewParams
-			if len(rawParams) > 0 {
-				if err := json.Unmarshal(rawParams, &p); err != nil {
-					return fmt.Errorf("bulk-apply-preview: decode params: %w", err)
-				}
-			}
-			svc := s.metadataFetchService
-			if svc == nil {
-				return fmt.Errorf("bulk-apply-preview: metadata fetch service not initialized")
-			}
-			results := s.Ops()
-			return bulkApplyPreviewCore(ctx, p, bulkApplyPreviewEnv{
-				t7Env:  t7HeadEnv(reporter, true),
-				Store:  previewParts{svc, s.storeForWiring(), results},
-				Writer: results,
-			})
-		},
-	}
-}
-
-// RegisterBulkApplyPreviewOp registers "metadata.bulk-apply-preview".
-func (s *Server) RegisterBulkApplyPreviewOp(reg *opsregistry.Registry) error {
-	return reg.RegisterOp(s.bulkApplyPreviewDef())
-}
-
 // bulkApplyPreviewNative is the native books.metadata.bulk-apply-preview kind. It
 // takes one worker per CPU (HEAD's `runtime.NumCPU()`, CPU/DB-bound per book) and
 // is a dry run by definition: HEAD declares no write capability, so Preview and
 // Live both run the same report.
+//
+// bulkApplyPreviewNative is "metadata.bulk-apply-preview".
 func (s *Server) bulkApplyPreviewNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(bulkApplyPreviewOpID)
-	c := t7Common(s.bulkApplyPreviewDef(), sched)
+	c := t7Common(kind, sched, tasks.Common{
+		Title:    "Preview Bulk Metadata Apply (dry run)",
+		Help:     "Dry run of a bulk metadata apply: works out, for each book, the candidate it would take, the certainty gate's verdict, the field changes and any rename, without applying anything. The finished operation's message gives the counts.",
+		Priority: tasks.PriorityNormal,
+		Timeout:  4 * time.Hour,
+		// Requeue, not Restart: the preview holds no checkpoint state and writes
+		// nothing to the library, so a run cut off by a restart is simply
+		// replaced by a fresh one. Unspecified is refused by the registry, and
+		// a refused registration stops the server from starting at all.
+		Resume: tasks.ResumeFromZero,
+		// Its own key: a preview never waits behind a real apply, and never
+		// merges into one (it declares no MergeQueuedParams).
+		ConcurrencyKey: tasks.Key("books." + bulkApplyPreviewOpID),
+		Perms:          t7Perms(auth.PermLibraryView),
+		Ready:          []tasks.ReadySignal{t7SignalMemDB},
+	})
 	c.Effects = t7Writes(ops.ResOperations)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,

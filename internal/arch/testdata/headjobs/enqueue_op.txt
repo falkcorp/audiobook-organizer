@@ -24,7 +24,6 @@ internal/server/handlers/user_merge.go 1
 internal/server/library_ai_parse_op.go 1
 internal/server/maintenance_dispatcher.go 1
 internal/server/metadata_batch_candidates.go 2
-internal/server/metadata_ops.go 1
 internal/server/openlibrary_service.go 2
 internal/server/reconcile.go 2
 internal/server/server.go 1

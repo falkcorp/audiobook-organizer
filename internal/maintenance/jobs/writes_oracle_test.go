@@ -80,14 +80,6 @@ var oracleReporterOwn = map[string]bool{
 	"(github.com/falkcorp/audiobook-organizer/internal/operations/registry.OpsV2DepAdapter).InsertOpErrorV2 store.OpsV2Store.InsertOpErrorV2":            true,
 }
 
-// oracleNotWalked are functions the walk does not follow into, though they are
-// inside the module: the scan stand-down hold's heartbeat. RunItems calls
-// (*ScanStandDownHold).Checkpoint for a run that holds the stand-down; it renews
-// the marker the registry owns (RenewScanStandDown, a settings row) through an
-// interface the graph resolves. That is the hold's own liveness, the same kind of
-// thing oracleNotAWrite excludes for progress reporting, not a write the job makes.
-var oracleNotWalked = regexp.MustCompile(`\.ScanStandDownHold\)\.(Checkpoint|Beat|beat)$`)
-
 // oracleFileWriters are the os functions that change a file or directory.
 var oracleFileWriters = map[string]bool{
 	"Remove": true, "RemoveAll": true, "Rename": true, "WriteFile": true, "Chmod": true,
@@ -1389,8 +1381,7 @@ func (op *oracleProgram) sitesOf(f *ssa.Function, useCHA bool) map[ssa.CallInstr
 // method value), because it only forwards. An instance of a generic function,
 // and the closures inside it, belong to the package of the generic they were
 // instantiated from (slices.Backward[...] is the standard library's, whatever
-// instantiated it). The scan stand-down hold's heartbeat is left out
-// (oracleNotWalked).
+// instantiated it).
 // oracleAllOutside is whether every function of fns is declared outside the
 // module, so the walk reads none of their bodies. A store-package method is the
 // module's (judged by name and the resources table), and a synthetic wrapper
@@ -1432,7 +1423,7 @@ func oracleFollows(f *ssa.Function) bool {
 			return false
 		}
 	}
-	return !oracleNotWalked.MatchString(f.String())
+	return true
 }
 
 // oracleParamSupplied is whether every chain of walked callers that supplies p
@@ -2122,6 +2113,7 @@ func TestOracle_PathResolversCountAsFileWriters(t *testing.T) {
 // a registry filled by code outside the program) fails TestJobWrites_NoUnresolvedCalls
 // until someone has read it and said here what it does.
 var oracleUnresolvedAllowed = map[string]string{
+	"UNRESOLVED.github.com/falkcorp/audiobook-organizer/internal/operations/registry.beatHold#iface:interface{Checkpoint() error}.Checkpoint":                                                            "the scan stand-down hold a HEAD run shell puts in the context (test support, internal/testutil/headops; no production run carries one): it renews the hold's own lease, no library write",
 	"UNRESOLVED.github.com/falkcorp/audiobook-organizer/internal/audioguard.Unrecorded#iface:io/fs.DirEntry.Type":                                                                                        "the type bits of a directory entry the standard library just listed: a getter, no store write",
 	"UNRESOLVED.(*github.com/falkcorp/audiobook-organizer/internal/scanlock.Table).note#trace:set by SetTrace(fn)":                                                                                       "the per-book lock table's trace hook: only tests call scanlock.Table.SetTrace (no production caller), so in production it is nil and the call is skipped; when set it records a lock event in memory, no store write",
 	"UNRESOLVED.(*github.com/falkcorp/audiobook-organizer/internal/scanlock.Table).ref#trace:set by SetTrace(fn)":                                                                                        "the per-book lock table's trace hook: only tests call scanlock.Table.SetTrace (no production caller), so in production it is nil and the call is skipped; when set it records a lock event in memory, no store write",

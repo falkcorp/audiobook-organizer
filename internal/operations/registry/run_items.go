@@ -41,10 +41,8 @@ func RunItems[T any](ctx context.Context, r taskkit.ItemsReporter, items []T, fn
 	}
 	own := opt.BeforeItem
 	opt.BeforeItem = func(ctx context.Context, label string) error {
-		if h := holdFromContext(ctx); h != nil {
-			if err := h.Checkpoint(); err != nil {
-				return err
-			}
+		if err := beatHold(ctx); err != nil {
+			return err
 		}
 		if own != nil {
 			return own(ctx, label)

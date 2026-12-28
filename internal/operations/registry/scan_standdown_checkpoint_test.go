@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
 
 // A per-item loop that runs longer than the lease keeps its hold: each item's
@@ -32,7 +34,7 @@ func TestScanStandDownCheckpoint_SlowLoopLongerThanLeaseKeepsHold(t *testing.T) 
 	r := registry.NewWithOptions(newFakeStore(), slog.Default(), 1,
 		registry.Options{ScanStandDownLease: lease, ScanStandDownNow: clock})
 	rep := &opReporter{id: "op-slow"}
-	hold, err := registry.HoldScanStandDown(t.Context(), r, rep, "slow apply")
+	hold, err := headops.HoldScanStandDown(t.Context(), r, rep, "slow apply")
 	if err != nil {
 		t.Fatalf("HoldScanStandDown: %v", err)
 	}
@@ -62,7 +64,7 @@ func TestScanStandDownCheckpoint_SlowLoopLongerThanLeaseKeepsHold(t *testing.T) 
 func TestScanStandDownCheckpoint_LoopWithoutBeatLosesHold(t *testing.T) {
 	const lease = 100 * time.Millisecond
 	r := registry.NewWithOptions(newFakeStore(), slog.Default(), 1, registry.Options{ScanStandDownLease: lease})
-	hold, err := registry.HoldScanStandDown(t.Context(), r, &opReporter{id: "op-quiet"}, "quiet apply")
+	hold, err := headops.HoldScanStandDown(t.Context(), r, &opReporter{id: "op-quiet"}, "quiet apply")
 	if err != nil {
 		t.Fatalf("HoldScanStandDown: %v", err)
 	}
@@ -80,7 +82,7 @@ func TestScanStandDownCheckpoint_LoopWithoutBeatLosesHold(t *testing.T) {
 func TestScanStandDownCheckpoint_LostHoldStopsBeforeNextWrite(t *testing.T) {
 	t.Run("loop", func(t *testing.T) {
 		gate := &flakyGate{okFor: 3}
-		hold, err := registry.HoldScanStandDown(t.Context(), gate, &opReporter{id: "op-loop"}, "apply")
+		hold, err := headops.HoldScanStandDown(t.Context(), gate, &opReporter{id: "op-loop"}, "apply")
 		if err != nil {
 			t.Fatalf("HoldScanStandDown: %v", err)
 		}
@@ -101,7 +103,7 @@ func TestScanStandDownCheckpoint_LostHoldStopsBeforeNextWrite(t *testing.T) {
 	})
 	t.Run("RunItems", func(t *testing.T) {
 		gate := &flakyGate{okFor: 2}
-		hold, err := registry.HoldScanStandDown(t.Context(), gate, &opReporter{id: "op-items"}, "apply")
+		hold, err := headops.HoldScanStandDown(t.Context(), gate, &opReporter{id: "op-items"}, "apply")
 		if err != nil {
 			t.Fatalf("HoldScanStandDown: %v", err)
 		}

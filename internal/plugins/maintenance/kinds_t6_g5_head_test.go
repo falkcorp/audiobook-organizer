@@ -19,6 +19,8 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/rbac"
+
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
 
 // t6g5HeadItems is HEAD's loop: registry.RunItems over the indexes with the
@@ -98,11 +100,11 @@ func t6g5HeadLeaseOn(scan ScanController, reporter sdk.Reporter) t6g5LeaseFunc {
 	}
 }
 
-// t6g5HeadHold is HEAD's hold (registry.HoldScanStandDown over the plugin's
+// t6g5HeadHold is HEAD's hold (headops.HoldScanStandDown over the plugin's
 // scan controller).
 func (p *Plugin) t6g5HeadHold(reporter sdk.Reporter) t6g5HoldFunc {
 	return func(ctx context.Context, reason string) (t6g5Held, error) {
-		h, err := opsregistry.HoldScanStandDown(ctx, p.deps, reporter, reason)
+		h, err := headops.HoldScanStandDown(ctx, p.deps, reporter, reason)
 		if err != nil {
 			return t6g5Held{}, err
 		}

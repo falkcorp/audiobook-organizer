@@ -20,8 +20,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
@@ -31,16 +29,6 @@ const batchApplyRefusalsResetOpID = "metadata.batch-apply-refusals-reset"
 // batchApplyRefusalsResetPage bounds the memory of one scan page and the size
 // of one delete batch (the keyspace grows with the number of refused books).
 const batchApplyRefusalsResetPage = 500
-
-// batchApplyRefusalsResetParams is the params of the reset op.
-type batchApplyRefusalsResetParams struct {
-	// DryRun / DryRunCamel are the two spellings of the mode; omitted is a
-	// preview (opmode.ResolveDryRun).
-	DryRun      *bool `json:"dry_run,omitempty"`
-	DryRunCamel *bool `json:"dryRun,omitempty"`
-	// BookIDs limits the reset to these books. Empty forgets every record.
-	BookIDs []string `json:"book_ids,omitempty"`
-}
 
 // batchApplyRefusalsResetStore is the store reads the reset makes: one key read
 // per named book, or a paged scan of the refusal keyspace.
@@ -185,59 +173,22 @@ func (w headBatchApplyRefusalsResetWriter) DeleteRawBatch(keys []string) error {
 	return w.kv.DeleteRawBatch(keys)
 }
 
-// batchApplyRefusalsResetDef is HEAD's definition. Its Run is the v2 shell.
-func (s *Server) batchApplyRefusalsResetDef() opsregistry.OperationDef {
-	return opsregistry.OperationDef{
-		ID:              batchApplyRefusalsResetOpID,
-		Liveness:        opsregistry.LivenessManual,
-		Plugin:          "metadata",
-		DisplayName:     "Forget Remembered Apply Refusals",
-		Description:     "Forget the structural refusals the cached-metadata batch apply remembers, so those books are evaluated again. dry_run (default) only counts them; book_ids limits the reset.",
-		DefaultPriority: opsregistry.PriorityLow,
-		Cancellable:     true,
-		Timeout:         30 * time.Minute,
-		// ResumeRequeue: a delete-only pass; a re-run pages the keys that are left.
-		ResumePolicy:   opsregistry.ResumeRequeue,
-		ConcurrencyKey: batchApplyRefusalsResetOpID,
-		Preview:        opsregistry.PreviewSpec{Params: batchApplyRefusalsResetParams{}},
-		Permissions:    []auth.Permission{auth.PermLibraryEditMetadata},
-		Capabilities:   []opsregistry.Capability{opsregistry.CapLibraryWrite},
-		Run: func(ctx context.Context, raw json.RawMessage, reporter opsregistry.Reporter) error {
-			var p batchApplyRefusalsResetParams
-			if len(raw) > 0 {
-				if err := json.Unmarshal(raw, &p); err != nil {
-					return fmt.Errorf("%s: invalid params: %w", batchApplyRefusalsResetOpID, err)
-				}
-			}
-			dryRun, err := opmode.ResolveDryRun(batchApplyRefusalsResetOpID, p.DryRun, p.DryRunCamel)
-			if err != nil {
-				return err
-			}
-			env := batchApplyRefusalsResetEnv{t7Env: t7HeadEnv(reporter, !dryRun)}
-			if kv := s.storeForWiring(); kv != nil {
-				env.Store = kv
-				env.Writer = headBatchApplyRefusalsResetWriter{kv: kv}
-			}
-			return batchApplyRefusalsResetCore(ctx, batchApplyRefusalsResetNativeParams{BookIDs: p.BookIDs}, env)
-		},
-	}
-}
-
-// RegisterBatchApplyRefusalsResetOp registers metadata.batch-apply-refusals-reset.
-// It is a sibling op rather than a param of metadata.batch-apply-cached because
-// that op's params travel through MergeQueuedParams and the checkpoint overlay,
-// where a "reset" key would survive a resume and change what a restarted batch
-// does.
-func (s *Server) RegisterBatchApplyRefusalsResetOp(reg *opsregistry.Registry) error {
-	return reg.RegisterOp(s.batchApplyRefusalsResetDef())
-}
-
 // batchApplyRefusalsResetNative is the native books.metadata.batch-apply-refusals-reset
 // kind. It deletes the apply_refusal: records (per-book keyed state, resource
 // books), and only in Live; Preview counts them.
 func (s *Server) batchApplyRefusalsResetNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(batchApplyRefusalsResetOpID)
-	c := t7Common(s.batchApplyRefusalsResetDef(), sched)
+	c := t7Common(kind, sched, tasks.Common{
+		Title:    "Forget Remembered Apply Refusals",
+		Help:     "Forget the structural refusals the cached-metadata batch apply remembers, so those books are evaluated again. dry_run (default) only counts them; book_ids limits the reset.",
+		Priority: tasks.PriorityLow,
+		Timeout:  30 * time.Minute,
+		// ResumeFromZero: a delete-only pass; a re-run pages the keys that are left.
+		Resume:         tasks.ResumeFromZero,
+		ConcurrencyKey: tasks.Key("books." + batchApplyRefusalsResetOpID),
+		Perms:          t7Perms(auth.PermLibraryEditMetadata),
+		Ready:          []tasks.ReadySignal{t7SignalMemDB},
+	})
 	// PerItem(books): each delete batch runs under its books' lock
 	// (resetApplyRefusalsVia).
 	c.Effects = t7Writes(ops.ResBooks).PerItem(t7Res(ops.ResBooks)...)

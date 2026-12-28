@@ -23,10 +23,11 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/store/aggtest"
 	"github.com/falkcorp/audiobook-organizer/internal/mediainfo"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/durtest"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
+
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
 
 // urReporter is a fakeReporter that also persists the op result, as the real
@@ -1541,6 +1542,6 @@ func runUnknownRowsBackfillHEAD(p *Plugin, ctx context.Context, store unknownRow
 		writer = w
 	}
 	return p.t6g4RunUnknownRowsBackfill(ctx, store, writer, t6g4RunEachHEAD(reporter),
-		func(res UnknownRowsResult) error { return registry.ReporterSetResult(reporter, res) },
+		func(res UnknownRowsResult) error { return headops.ReporterSetResult(reporter, res) },
 		params, dryRun, reporter)
 }

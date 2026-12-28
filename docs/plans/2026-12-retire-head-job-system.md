@@ -4,8 +4,9 @@
 # Retire HEAD's job system: plan
 
 **Status:** approved 2026-12-27 with the recommended answers (issue #5933). PRs 1 and 2
-are #5968, PR 3 is #5973, PR 4 is #5974, 5b is #5975, 5c-5i (all maintenance groups) are one
-PR, the one that adds this line. In 5c-5i the definitions and their run shells moved to
+are #5968, PR 3 is #5973, PR 4 is #5974, 5b is #5975, 5c-5i (all maintenance groups) are #5976,
+the registry's typed half (part of PR 11) is #5977, and 5a (all 46 server jobs) is one PR,
+the one that adds this line. In 5a and 5c-5i the definitions and their run shells moved to
 `*_head_test.go` files, as groups 1, 2, 4, 6 and 7 already had, because their tests drive
 the shared bodies through them; PR 11 needs those tests on the native kinds first. 5b removed
 `internal/scheduler`: its one kind is `internal/books/metaupgrade`, and the

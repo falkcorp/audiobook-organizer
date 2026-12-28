@@ -31,6 +31,8 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
 
 // dedupeParams mirrors the shape of the params in the prod incident: an
@@ -435,8 +437,8 @@ func TestEnqueueOp_DedupeStillFiresForTheCommonDoubleClick(t *testing.T) {
 // opted in keeps folding across accounts, which is what the flag changes.
 func TestEnqueueOp_DedupeSameActorOnly(t *testing.T) {
 	params := map[string]string{"category": "general", "description": ""}
-	manager := []registry.EnqueueOption{registry.WithActor("01HZBATMANMANAGER000000000"), registry.WithActorPermissions([]string{"settings.manage"})}
-	admin := []registry.EnqueueOption{registry.WithActor("01HZBATMANADMIN00000000000"), registry.WithActorPermissions([]string{"settings.manage", "users.manage"})}
+	manager := []registry.EnqueueOption{registry.WithActor("01HZBATMANMANAGER000000000"), headops.WithActorPermissions([]string{"settings.manage"})}
+	admin := []registry.EnqueueOption{registry.WithActor("01HZBATMANADMIN00000000000"), headops.WithActorPermissions([]string{"settings.manage", "users.manage"})}
 	enqueue := func(t *testing.T, r *registry.Registry, defID string, opts []registry.EnqueueOption) string {
 		t.Helper()
 		id, err := r.EnqueueOp(context.Background(), defID, params, opts...)
@@ -495,7 +497,7 @@ func TestEnqueueOp_DedupeSameActorOnly(t *testing.T) {
 		r, store := newRegistry(t, true)
 		first := enqueue(t, r, "diagnostics.export", manager)
 		second := enqueue(t, r, "diagnostics.export", []registry.EnqueueOption{
-			registry.WithActor("01HZBATMANOTHERMGR0000000"), registry.WithActorPermissions([]string{"settings.manage"})})
+			registry.WithActor("01HZBATMANOTHERMGR0000000"), headops.WithActorPermissions([]string{"settings.manage"})})
 		if first == second {
 			t.Fatalf("a second account's export was folded into op %s", first)
 		}
@@ -508,7 +510,7 @@ func TestEnqueueOp_DedupeSameActorOnly(t *testing.T) {
 		r, _ := newRegistry(t, true)
 		first := enqueue(t, r, "diagnostics.export", manager)
 		second := enqueue(t, r, "diagnostics.export", []registry.EnqueueOption{
-			registry.WithActor("01HZBATMANMANAGER000000000"), registry.WithActorPermissions([]string{"settings.manage", "library.view"})})
+			registry.WithActor("01HZBATMANMANAGER000000000"), headops.WithActorPermissions([]string{"settings.manage", "library.view"})})
 		if first == second {
 			t.Fatalf("a changed permission set was folded into op %s", first)
 		}
@@ -518,7 +520,7 @@ func TestEnqueueOp_DedupeSameActorOnly(t *testing.T) {
 		r, store := newRegistry(t, true)
 		first := enqueue(t, r, "diagnostics.export", admin)
 		second := enqueue(t, r, "diagnostics.export", []registry.EnqueueOption{
-			registry.WithActor("01HZBATMANADMIN00000000000"), registry.WithActorPermissions([]string{"users.manage", "settings.manage"})})
+			registry.WithActor("01HZBATMANADMIN00000000000"), headops.WithActorPermissions([]string{"users.manage", "settings.manage"})})
 		if first != second {
 			t.Fatalf("the same account's repeat start queued a second run: %s then %s", first, second)
 		}
@@ -540,7 +542,7 @@ func TestEnqueueOp_DedupeSameActorOnly(t *testing.T) {
 		r, _ := newRegistry(t, true)
 		none := enqueue(t, r, "diagnostics.export", []registry.EnqueueOption{registry.WithActor("01HZBATMANMANAGER000000000")})
 		empty := enqueue(t, r, "diagnostics.export", []registry.EnqueueOption{
-			registry.WithActor("01HZBATMANMANAGER000000000"), registry.WithActorPermissions([]string{})})
+			registry.WithActor("01HZBATMANMANAGER000000000"), headops.WithActorPermissions([]string{})})
 		if none == empty {
 			t.Fatalf("a request holding nothing was folded into a run with no recorded set: %s", none)
 		}

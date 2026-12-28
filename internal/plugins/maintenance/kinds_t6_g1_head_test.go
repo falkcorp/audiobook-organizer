@@ -14,13 +14,15 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/authormerge"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
 
-// t6g1HeadHold is HEAD's hold (registry.HoldScanStandDown over the plugin's
+// t6g1HeadHold is HEAD's hold (headops.HoldScanStandDown over the plugin's
 // scan controller).
 func (p *Plugin) t6g1HeadHold(rep sdk.Reporter) func(ctx context.Context, reason string) (t6g1Held, error) {
 	return func(ctx context.Context, reason string) (t6g1Held, error) {
-		h, err := opsregistry.HoldScanStandDown(ctx, p.deps, rep, reason)
+		h, err := headops.HoldScanStandDown(ctx, p.deps, rep, reason)
 		if err != nil {
 			return t6g1Held{}, err
 		}

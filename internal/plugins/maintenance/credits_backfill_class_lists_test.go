@@ -12,8 +12,9 @@ import (
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
+
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
 
 // The class id lists of a full-library result are 5-12 MB. They are stored as
@@ -37,7 +38,7 @@ func cbPersistResult(rep sdk.Reporter, store *database.PebbleStore, opID string,
 		w = headT6g3Writer{p: &Plugin{deps: fakeDeps{store: store}}, store: store}
 	}
 	_, err := t6g3PersistCreditsBackfillResult(w, opID, res,
-		func(r *creditsBackfillResult) error { return registry.ReporterSetResult(rep, r) },
+		func(r *creditsBackfillResult) error { return headops.ReporterSetResult(rep, r) },
 		func(level slog.Level, msg string, attrs ...slog.Attr) { _ = rep.Log(level, msg, attrs...) })
 	return err
 }

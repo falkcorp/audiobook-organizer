@@ -16,6 +16,8 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
+
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
 
 func (p *Plugin) versionGroupPrimaryRepairDef() sdk.OperationDef {
@@ -63,7 +65,7 @@ func (p *Plugin) runVersionGroupPrimaryRepair(ctx context.Context, rawParams jso
 	}
 	report, err := p.versionGroupPrimaryRepair(ctx, p.deps, params, libroot.Dir(), prober, reporter)
 	if report != nil {
-		if serr := registry.ReporterSetResult(reporter, report); serr != nil {
+		if serr := headops.ReporterSetResult(reporter, report); serr != nil {
 			reporter.Logger().Warn("version-group-primary-repair: report not persisted", "err", serr)
 		}
 	}
