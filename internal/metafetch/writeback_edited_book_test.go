@@ -306,6 +306,46 @@ func TestWriteBackEditedBook_RealFilesHoldTheEditAndTheirNewHash(t *testing.T) {
 	}
 }
 
+// The files of a multi-file book hold no series tag, and the reader guesses the
+// right one from their old album. Both files get the real tags, and a second
+// write finds nothing to do.
+func TestWriteBack_MultiFileBookGetsItsGuessedSeries(t *testing.T) {
+	ffmpeg := tooltest.Require(t, "ffmpeg")
+	f := newEditedBookFixture(t)
+	metadata.SetMetadataExtractor(nil)
+	f.svc.fileTagWrite = nil
+	names := []string{"01.mp3", "02.mp3"}
+	for _, n := range names {
+		out, err := exec.Command(ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+			"-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono", "-t", "1",
+			"-metadata", "album=Dawn of Fire, Book 3", "-metadata", "title=The Landing", "-c:a", "libmp3lame", "-b:a", "64k",
+			filepath.Join(f.dir, n)).CombinedOutput()
+		require.NoError(t, err, string(out))
+	}
+	b := f.book(t, "The Wolftime", names...)
+	series, err := f.store.CreateSeries("Dawn of Fire", nil)
+	require.NoError(t, err)
+	_, err = f.store.ModifyBook(b.ID, func(r *database.Book) error {
+		r.SeriesID, r.SeriesSequence = &series.ID, new(3)
+		return nil
+	})
+	require.NoError(t, err)
+
+	n, err := f.svc.WriteBackEditedBook(context.Background(), b.ID, Interactive)
+	require.NoError(t, err)
+	require.Equal(t, 2, n)
+	for _, name := range names {
+		raw, err := metadata.ReadRawTags(filepath.Join(f.dir, name))
+		require.NoError(t, err)
+		require.Equal(t, []string{"The Wolftime"}, raw["ALBUM"], name)
+		require.Equal(t, []string{"Dawn of Fire"}, raw["SERIES"], name)
+		require.Equal(t, []string{"3"}, raw["SERIES_INDEX"], name)
+	}
+	n, err = f.svc.WriteBackEditedBook(context.Background(), b.ID, Interactive)
+	require.NoError(t, err)
+	require.Zero(t, n, "the second write rewrote files that already match")
+}
+
 // Undoing one field leaves the files holding the undone value, so it marks the
 // book for the write-back like any other edit.
 func TestUndoFieldChange_MarksTheBookForWriteBack(t *testing.T) {
