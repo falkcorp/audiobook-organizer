@@ -134,15 +134,15 @@ func TestAuthorNamedSeriesFixer_NarratorCreditApply(t *testing.T) {
 	sid := l.series(t, "read by narrator")
 	a, b := l.book(t, "read by narrator", "", sid, &one), l.book(t, "Second", "", sid, &two)
 	moved := l.book(t, "Third", "", sid, nil)
-	deps := &ansEnqueueDeps{fakeDeps: fakeDeps{store: l.st}}
-	f := newAuthorNamedSeriesFixer(&Plugin{deps: deps})
+	starts := &followUps{}
+	f := newAuthorNamedSeriesFixer(&Plugin{deps: fakeDeps{store: l.st}})
 	res, err := repairrun.Plan(context.Background(), f, nil, repairrun.Deps{Guard: l.st})
 	require.NoError(t, err)
 	_, err = l.st.ModifyBook(moved, func(b *database.Book) error { b.SeriesSequence = &two; return nil })
 	require.NoError(t, err)
 
 	w := repairs.NewWriter(l.st, l.st, f.ID(), "bulk_update", "repairs-").WithJournal(l.st, l.st, "op-credit")
-	out, err := repairrun.Apply(context.Background(), f, res, "plan-1", []string{a, b, moved}, repairrun.Deps{Guard: l.st, Writer: w, OpID: "op-credit"})
+	out, err := repairrun.Apply(context.Background(), f, res, "plan-1", []string{a, b, moved}, repairrun.Deps{Enqueue: starts.enqueue, Guard: l.st, Writer: w, OpID: "op-credit"})
 	require.NoError(t, err)
 	assert.Equal(t, 2, out.Applied, "%v", out.ByOutcome)
 	assert.Equal(t, 1, out.ChangedSincePlan)
@@ -167,22 +167,22 @@ func TestAuthorNamedSeriesFixer_NarratorCreditOtherVersions(t *testing.T) {
 	_, err := l.st.ModifyBook(other, func(b *database.Book) error { b.IsPrimaryVersion = &no; return nil })
 	require.NoError(t, err)
 
-	deps := &ansEnqueueDeps{fakeDeps: fakeDeps{store: l.st}}
-	f := newAuthorNamedSeriesFixer(&Plugin{deps: deps})
+	starts := &followUps{}
+	f := newAuthorNamedSeriesFixer(&Plugin{deps: fakeDeps{store: l.st}})
 	res, err := repairrun.Plan(context.Background(), f, nil, repairrun.Deps{Guard: l.st})
 	require.NoError(t, err)
 	require.Len(t, res.Rows, 2)
 
 	w := repairs.NewWriter(l.st, l.st, f.ID(), "bulk_update", "repairs-").WithJournal(l.st, l.st, "op-versions")
-	out, err := repairrun.Apply(context.Background(), f, res, "plan-1", []string{main, other}, repairrun.Deps{Guard: l.st, Writer: w, OpID: "op-versions"})
+	out, err := repairrun.Apply(context.Background(), f, res, "plan-1", []string{main, other}, repairrun.Deps{Enqueue: starts.enqueue, Guard: l.st, Writer: w, OpID: "op-versions"})
 	require.NoError(t, err)
 	assert.Equal(t, 2, out.Applied, "%v", out.ByOutcome)
 	got, err := l.st.GetBookByID(other)
 	require.NoError(t, err)
 	assert.Nil(t, got.SeriesID)
 	// Only the main version is worth a metadata search.
-	require.Len(t, deps.params, 1)
-	assert.Equal(t, []string{main}, deps.params[0].(metabatch.FetchOpParams).BookIDs)
+	require.Len(t, starts.params, 1)
+	assert.Equal(t, []string{main}, starts.params[0].(metabatch.FetchOpParams).BookIDs)
 }
 
 // A name that points at a real series anywhere ahead of its credit is held,

@@ -54,6 +54,8 @@ type Deps struct {
 	// there, as a cancel, a timeout or a shutdown does: that write and every
 	// later one is refused with tasks.ErrFenced. nil never stops it.
 	Beat func() bool
+	// Enqueue starts the run's child runs (its follow-up); nil refuses them.
+	Enqueue func(tasks.Kind, any) (tasks.RunRef, error)
 	// Log is the run's logger, where a fixer's Reporter.Log goes; nil drops it.
 	Log *slog.Logger
 }
@@ -202,7 +204,7 @@ func Apply(ctx context.Context, f repairs.Fixer, plan *repairs.PlanResult, planI
 	}
 	runCtx, end := context.WithCancel(ctx)
 	defer end()
-	host := &run{FakeRun: taskstest.NewFakeRun(runCtx, kd), id: tasks.RunID(d.OpID), mode: tasks.ModeLive, actor: d.ActorUserID, standDown: d.StandDown, log: d.Log}
+	host := &run{FakeRun: taskstest.NewFakeRun(runCtx, kd), id: tasks.RunID(d.OpID), mode: tasks.ModeLive, actor: d.ActorUserID, standDown: d.StandDown, enqueue: d.Enqueue, log: d.Log}
 	items := tasks.NewRC(host)
 	// The kind builds the run's Writer from the RC its Load gets, so only that
 	// one is fenced: the item loop asks its own context whether it was stopped,
@@ -311,6 +313,7 @@ type run struct {
 	mode      tasks.Mode
 	actor     string
 	standDown func(tasks.Key) (tasks.Hold, error)
+	enqueue   func(tasks.Kind, any) (tasks.RunRef, error)
 	log       *slog.Logger
 }
 
@@ -324,6 +327,12 @@ func (r *run) Log() *slog.Logger {
 func (r *run) RunID() tasks.RunID { return r.id }
 func (r *run) Mode() tasks.Mode   { return r.mode }
 func (r *run) Actor() tasks.Actor { return tasks.Actor{UserID: r.actor} }
+func (r *run) Enqueue(k tasks.Kind, params any, opts ...tasks.StartOption) (tasks.RunRef, error) {
+	if r.enqueue != nil {
+		return r.enqueue(k, params)
+	}
+	return r.FakeRun.Enqueue(k, params, opts...)
+}
 func (r *run) StandDown(k tasks.Key) (tasks.Hold, error) {
 	if r.standDown != nil {
 		return r.standDown(k)

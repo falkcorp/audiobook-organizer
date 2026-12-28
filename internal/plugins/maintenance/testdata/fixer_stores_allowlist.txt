@@ -24,7 +24,6 @@ store-sink (*booksT6G5Store).GetChaptersForBook VersionPrimaryStore # false posi
 
 # ---- deps that are not stores
 dep RootDir # the configured library root, a string; nothing is read or written through it
-dep EnqueueOp # AfterApply follow-ups enqueue another operation by definition id; the queue is not one of FixerStores' accessors
 dep InvalidateDedupCache # drops an in-memory cache after series rows changed; reads and writes no store
 dep InvalidateSeriesCache # drops an in-memory cache after series rows changed; reads and writes no store
 
