@@ -1,16 +1,9 @@
 # file: internal/arch/testdata/headjobs/opswriter.txt
 # guid: 93270a86-af4c-43fb-82be-135cc3e01ce4
 # Shrink-only: see internal/arch/head_jobs_ratchet_test.go.
-internal/audiobooks/revert_opswriter_test.go
 internal/operations/registry/fence_binding_test.go
 internal/operations/registry/fence_internal_test.go
 internal/operations/registry/timed_out_test.go
 internal/operations/registry/worker.go
 internal/operations/registry/zombie_fence_test.go
 internal/plugins/dedup/head_shells_test.go
-internal/plugins/maintenance/reconcile_fixer_test.go
-internal/repairs/engine.go
-internal/repairs/engine_cancel_test.go
-internal/repairs/kinds.go
-internal/repairs/kinds_test.go
-internal/repairs/writer.go

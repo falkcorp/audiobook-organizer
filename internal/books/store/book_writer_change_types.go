@@ -3,11 +3,11 @@
 
 package store
 
-// The operation change types the v3 ops.Writer
-// (internal/operations/opswriter) records for a book_file field edit and a
-// credit-list edit. Declared here, beside ChangeTypeBookFileRepoint, for the
-// same reason: the Writer writes them and the revert engine (internal/undo,
-// internal/audiobooks) reverses them, and neither may import the other.
+// The operation change types of a book_file field edit
+// (repairs.Writer.SetFileTitle) and a credit-list edit (rows HEAD's v3 Writer,
+// now deleted, may have left in a library). Declared here, beside
+// ChangeTypeBookFileRepoint, for the same reason: the writers and the revert
+// engine (internal/undo, internal/audiobooks) may not import each other.
 
 // ChangeTypeBookFileModify is one book_file field a Writer changed. FieldName
 // is "file.<json field>:<file id>" (the field's JSON name in BookFile);

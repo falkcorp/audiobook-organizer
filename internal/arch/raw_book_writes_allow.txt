@@ -169,7 +169,7 @@ internal/metafetch Service.syncMetadataToLibraryCopy SetBookAuthors 1 guarded
 internal/metafetch Service.syncMetadataToLibraryCopy SetBookNarrators 1 guarded
 internal/plugins/maintenance swappedTitleAuthorFixer.Apply SetPrimaryAuthor 1 guarded
 internal/plugins/metafetch preservingModifier.ModifyBook ModifyBookPreservingUpdatedAt 1 guarded
-internal/repairs Writer.Modify ModifyBook 1 guarded
+internal/repairs Writer.modifyBook ModifyBook 1 guarded
 internal/repairs Writer.ModifyBookAndCredits ModifyBookCredits 1 guarded
 internal/repairs Writer.ModifyCredits ModifyBookAuthors 1 guarded
 internal/repairs Writer.SetPrimaryAuthorFrom ModifyBook 1 guarded

@@ -22,7 +22,6 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/opswriter"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
@@ -585,8 +584,6 @@ func mapApplyError(err error) error {
 		return nil
 	case errors.Is(err, tasks.ErrPreview), errors.Is(err, tasks.ErrFenced), errors.Is(err, tasks.ErrChangedSincePlan):
 		return err
-	case errors.Is(err, opswriter.ErrFenced):
-		return fmt.Errorf("%w: %w", tasks.ErrFenced, err)
 	case errors.Is(err, ErrChangedSincePlan):
 		return fmt.Errorf("%w: %w", tasks.ErrChangedSincePlan, err)
 	default:
@@ -797,13 +794,7 @@ func (k *repairKind) newRunState(rc *tasks.RC) (*runState, error) {
 		// The kind declared what f's Writes lists and nothing more; the
 		// writer refuses a write of anything else.
 		w.declare(f.Writes())
-		runCtx := rc.Context()
-		w.setFence(func() error {
-			if err := runCtx.Err(); err != nil {
-				return fmt.Errorf("%w: %w: the run was stopped (%v)", tasks.ErrFenced, opswriter.ErrFenced, context.Cause(runCtx))
-			}
-			return nil
-		})
+		w.setFence(runFence(rc.Context()))
 		prov := ApplyProvenance{ActorUserID: rc.Actor().UserID}
 		if plan, perr := k.deps.PlanRows.PlanOf(ctx, rc.RunID()); perr != nil {
 			// A label's provenance never fails a run (HEAD's rule), but a

@@ -6,8 +6,12 @@
 **Status:** approved 2026-12-27 with the recommended answers (issue #5933). PRs 1 and 2
 are #5968, PR 3 is #5973, PR 4 is #5974, 5b is #5975, 5c-5i (all maintenance groups) are #5976,
 the registry's typed half (part of PR 11) is #5977, and 5a (all 46 server jobs) is #5979,
-and 5j is the one that adds this line (`maintenance.ExecutionPolicy` now holds core's resume
-policy; the dispatcher still starts a job through `EnqueueOp`, which is PR 9's). In 5a and 5c-5i the definitions and their run shells moved to
+5j is #5980, and 5k is the one that adds this line (`maintenance.ExecutionPolicy` now holds core's resume
+policy; the dispatcher still starts a job through `EnqueueOp`, which is PR 9's). 5k moved
+`internal/repairs` off `opswriter` and deleted all of that package but the fence the registry
+uses. `repairs.RunPlan`, `RunApply` and the scan stand-down lease under them have no
+production caller left; about 30 test files drive fixers through them, so they go in PR 11
+once those tests use the native kinds. In 5a and 5c-5i the definitions and their run shells moved to
 `*_head_test.go` files, as groups 1, 2, 4, 6 and 7 already had, because their tests drive
 the shared bodies through them; PR 11 needs those tests on the native kinds first. 5b removed
 `internal/scheduler`: its one kind is `internal/books/metaupgrade`, and the

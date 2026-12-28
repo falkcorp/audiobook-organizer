@@ -13,9 +13,8 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 )
 
-// repairs.Writer became a wrapper over internal/operations/opswriter in
-// 05-PR5. Every fixer and the engine call it, so the wrapper must keep the
-// exact method set it had, signatures included. Each line below is a method
+// Every fixer and the engine call repairs.Writer, so it must keep its
+// exact method set, signatures included. Each line below is a method
 // expression assigned to its full signature: a renamed, removed or re-typed
 // method fails to compile here.
 var (

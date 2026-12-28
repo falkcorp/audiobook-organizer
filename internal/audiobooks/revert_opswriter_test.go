@@ -4,27 +4,108 @@
 package audiobooks
 
 import (
-	"context"
+	"encoding/json"
+	"errors"
+	"maps"
 	"path/filepath"
+	"slices"
 	"testing"
+	"time"
 
+	"github.com/oklog/ulid/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/opswriter"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
-// owFx is a real store, one book with one file row, and a live v3 Writer
-// journaling under opID, so every row a revert test reverts was written by the
-// code that writes it in production.
+// owWriter makes a write and journals it as the v3 Writer did
+// (internal/operations/opswriter, deleted with HEAD's job system): the op rows
+// it left in a library must stay revertable, so this is the frozen record of
+// their shape. repairs.Writer.SetFileTitle still writes the title form.
+type owWriter struct {
+	st   *database.PebbleStore
+	opID string
+}
+
+func (w owWriter) journal(bookID, changeType, field, oldV, newV string) error {
+	return w.st.CreateOperationChange(&database.OperationChange{ID: ulid.Make().String(), OperationID: w.opID, BookID: bookID,
+		ChangeType: changeType, FieldName: field, OldValue: oldV, NewValue: newV, CreatedAt: time.Now().UTC(), Source: "ow-test"})
+}
+
+func owFields(f *database.BookFile) (map[string]json.RawMessage, error) {
+	b, err := json.Marshal(f)
+	if err != nil {
+		return nil, err
+	}
+	var m map[string]json.RawMessage
+	return m, json.Unmarshal(b, &m)
+}
+
+// ModifyBookFile journals one row per changed JSON field; an omitted side is "".
+func (w owWriter) ModifyBookFile(bookID, fileID string, fn func(*database.BookFile)) error {
+	var before, after map[string]json.RawMessage
+	if _, err := w.st.ModifyBookFile(bookID, fileID, func(f *database.BookFile) (err error) {
+		if before, err = owFields(f); err != nil {
+			return err
+		}
+		fn(f)
+		after, err = owFields(f)
+		return err
+	}); err != nil {
+		return err
+	}
+	keys := maps.Clone(before)
+	maps.Copy(keys, after)
+	for _, k := range slices.Sorted(maps.Keys(keys)) {
+		if string(before[k]) == string(after[k]) {
+			continue
+		}
+		if err := w.journal(bookID, database.ChangeTypeBookFileModify, "file."+k+":"+fileID, string(before[k]), string(after[k])); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ModifyBookAuthors journals the whole credit list, before and after.
+func (w owWriter) ModifyBookAuthors(bookID string, next []database.BookAuthor) error {
+	var before []database.BookAuthor
+	if _, err := w.st.ModifyBookAuthors(bookID, func(cur []database.BookAuthor) ([]database.BookAuthor, error) {
+		before = slices.Clone(cur)
+		return slices.Clone(next), nil
+	}); err != nil {
+		return err
+	}
+	oldJSON, oerr := json.Marshal(before)
+	newJSON, nerr := json.Marshal(next)
+	if err := errors.Join(oerr, nerr); err != nil {
+		return err
+	}
+	return w.journal(bookID, database.ChangeTypeBookAuthorsModify, "authors", string(oldJSON), string(newJSON))
+}
+
+// RepointBookFile journals the row's whole location, before and after.
+func (w owWriter) RepointBookFile(bookID, fileID string, to database.BookFileLocation) error {
+	var was database.BookFileLocation
+	if _, err := w.st.ModifyBookFile(bookID, fileID, func(f *database.BookFile) error {
+		was = database.BookFileLocationOf(f)
+		to.Apply(f)
+		return nil
+	}); err != nil {
+		return err
+	}
+	return w.journal(bookID, database.ChangeTypeBookFileRepoint, "book_file:"+fileID, was.Encode(), to.Encode())
+}
+
+// owFx is a real store, one book with one file row, and an owWriter journaling
+// under opID.
 type owFx struct {
 	st   *database.PebbleStore
 	book *database.Book
 	file *database.BookFile
-	w    *opswriter.Writer
+	w    owWriter
 	opID string
 }
 
@@ -41,11 +122,7 @@ func newOWFx(t *testing.T) *owFx {
 		FileHash: "hash-year-one", TrackNumber: 1, Title: "Gotham Returns", Format: "mp3"}
 	require.NoError(t, st.CreateBookFile(f))
 	opID := "op-ow-revert"
-	w := opswriter.New(opswriter.Config{
-		OpID: opID, Mode: ops.Live, Files: st, Authors: st, Journal: st,
-		History: opswriter.NewBookHistory(st, "ow-test", "metadata_update", opswriter.BatchPrefix(opID), nil),
-	})
-	return &owFx{st: st, book: book, file: f, w: w, opID: opID}
+	return &owFx{st: st, book: book, file: f, w: owWriter{st: st, opID: opID}, opID: opID}
 }
 
 func (fx *owFx) row(t *testing.T) *database.BookFile {
@@ -58,11 +135,7 @@ func (fx *owFx) row(t *testing.T) *database.BookFile {
 
 func (fx *owFx) modifyFile(t *testing.T, fn func(*database.BookFile)) {
 	t.Helper()
-	_, err := fx.w.ModifyBookFile(context.Background(), fx.book.ID, fx.file.ID, func(f *database.BookFile) error {
-		fn(f)
-		return nil
-	})
-	require.NoError(t, err)
+	require.NoError(t, fx.w.ModifyBookFile(fx.book.ID, fx.file.ID, fn))
 }
 
 // assertAllMarkedReverted: the revert journaled every row of the operation.
@@ -206,12 +279,10 @@ func TestRevertBookAuthorsModify_RestoresCreditListInOrder(t *testing.T) {
 	want := fx.authors(t)
 	require.Len(t, want, 2)
 
-	_, err := fx.w.ModifyBookAuthors(context.Background(), fx.book.ID, func(cur []database.BookAuthor) ([]database.BookAuthor, error) {
-		// Selina first, Alfred dropped, Bruce demoted: the order changes too.
-		return []database.BookAuthor{
-			{AuthorID: as[2].ID, Role: "author", Position: 0},
-			{AuthorID: as[0].ID, Role: "co-author", Position: 1},
-		}, nil
+	// Selina first, Alfred dropped, Bruce demoted: the order changes too.
+	err := fx.w.ModifyBookAuthors(fx.book.ID, []database.BookAuthor{
+		{AuthorID: as[2].ID, Role: "author", Position: 0},
+		{AuthorID: as[0].ID, Role: "co-author", Position: 1},
 	})
 	require.NoError(t, err)
 	require.NotEqual(t, want, fx.authors(t))
@@ -239,9 +310,7 @@ func TestRevertBookAuthorsModify_RestoresCreditListInOrder(t *testing.T) {
 func TestRevertBookAuthorsModify_FromNoCredits(t *testing.T) {
 	fx := newOWFx(t)
 	as := newOWAuthors(t, fx.st, "Harvey Dent")
-	_, err := fx.w.ModifyBookAuthors(context.Background(), fx.book.ID, func([]database.BookAuthor) ([]database.BookAuthor, error) {
-		return []database.BookAuthor{{AuthorID: as[0].ID, Role: "author"}}, nil
-	})
+	err := fx.w.ModifyBookAuthors(fx.book.ID, []database.BookAuthor{{AuthorID: as[0].ID, Role: "author"}})
 	require.NoError(t, err)
 	require.Len(t, fx.authors(t), 1)
 
@@ -255,9 +324,7 @@ func TestRevertBookAuthorsModify_DriftIsRefused(t *testing.T) {
 	fx := newOWFx(t)
 	as := newOWAuthors(t, fx.st, "Bruce Wayne", "Dick Grayson")
 	require.NoError(t, fx.st.SetBookAuthors(fx.book.ID, []database.BookAuthor{{AuthorID: as[0].ID, Role: "author"}}))
-	_, err := fx.w.ModifyBookAuthors(context.Background(), fx.book.ID, func(cur []database.BookAuthor) ([]database.BookAuthor, error) {
-		return append(cur, database.BookAuthor{AuthorID: as[1].ID, Role: "co-author"}), nil
-	})
+	err := fx.w.ModifyBookAuthors(fx.book.ID, append(fx.authors(t), database.BookAuthor{AuthorID: as[1].ID, Role: "co-author"}))
 	require.NoError(t, err)
 	// Someone credits a narrator-turned-author by hand since.
 	extra := newOWAuthors(t, fx.st, "Barbara Gordon")
@@ -284,9 +351,7 @@ func TestRevertBookAuthorsModify_DeletedAuthorRefuses(t *testing.T) {
 	fx := newOWFx(t)
 	as := newOWAuthors(t, fx.st, "Oswald Cobblepot", "Edward Nygma")
 	require.NoError(t, fx.st.SetBookAuthors(fx.book.ID, []database.BookAuthor{{AuthorID: as[0].ID, Role: "author"}}))
-	_, err := fx.w.ModifyBookAuthors(context.Background(), fx.book.ID, func([]database.BookAuthor) ([]database.BookAuthor, error) {
-		return []database.BookAuthor{{AuthorID: as[1].ID, Role: "author"}}, nil
-	})
+	err := fx.w.ModifyBookAuthors(fx.book.ID, []database.BookAuthor{{AuthorID: as[1].ID, Role: "author"}})
 	require.NoError(t, err)
 	require.NoError(t, fx.st.DeleteAuthor(as[0].ID))
 	after := fx.authors(t)
@@ -306,12 +371,10 @@ func TestRevertMixedOperation_RepointAndModifyRows(t *testing.T) {
 	fx := newOWFx(t)
 	was := database.BookFileLocationOf(fx.row(t))
 	to := database.BookFileLocation{Path: filepath.Join(filepath.Dir(fx.file.FilePath), "01-moved.mp3"), Missing: false}
-	require.NoError(t, fx.w.RepointBookFile(context.Background(), fx.book.ID, fx.file.ID, was, to))
+	require.NoError(t, fx.w.RepointBookFile(fx.book.ID, fx.file.ID, to))
 	fx.modifyFile(t, func(f *database.BookFile) { f.Title = "Arkham Asylum"; f.TrackNumber = 4 })
 	as := newOWAuthors(t, fx.st, "Jason Todd")
-	_, err := fx.w.ModifyBookAuthors(context.Background(), fx.book.ID, func([]database.BookAuthor) ([]database.BookAuthor, error) {
-		return []database.BookAuthor{{AuthorID: as[0].ID, Role: "author"}}, nil
-	})
+	err := fx.w.ModifyBookAuthors(fx.book.ID, []database.BookAuthor{{AuthorID: as[0].ID, Role: "author"}})
 	require.NoError(t, err)
 
 	rows, err := fx.st.GetOperationChanges(fx.opID)
