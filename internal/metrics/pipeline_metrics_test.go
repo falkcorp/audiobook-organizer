@@ -86,19 +86,6 @@ func TestSetNumberLeadingTitles_SetsGauge(t *testing.T) {
 	}
 }
 
-func TestObserveFixerDuration_RecordsUnderFixerAndPhase(t *testing.T) {
-	fixerDurationSeconds.Reset()
-	t.Cleanup(fixerDurationSeconds.Reset)
-
-	ObserveFixerDuration("number-leading-titles", FixerPhasePlan, 12*time.Second)
-	ObserveFixerDuration("number-leading-titles", FixerPhaseApply, 2*time.Second)
-	ObserveFixerDuration("duplicate-copies", FixerPhasePlan, 90*time.Second)
-
-	if got := testutil.CollectAndCount(fixerDurationSeconds); got != 3 {
-		t.Errorf("series = %d, want 3", got)
-	}
-}
-
 // TestPipelineMetrics_AppearInScrape pins every new metric NAME a Prometheus
 // scrape sees, via a promhttp handler over the registry Register filled (the
 // App's, which /metrics serves). A collector left out of Register's list
@@ -109,7 +96,6 @@ func TestPipelineMetrics_AppearInScrape(t *testing.T) {
 	IncMetadataFetch("audnexus", FetchSourceNetwork)
 	ObserveReviewIndexRequest(ReviewViewFull, time.Second)
 	SetNumberLeadingTitles(3)
-	ObserveFixerDuration("x", FixerPhasePlan, time.Second)
 
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
@@ -118,7 +104,6 @@ func TestPipelineMetrics_AppearInScrape(t *testing.T) {
 		"audiobook_organizer_metadata_fetch_total",
 		"audiobook_organizer_review_index_request_seconds",
 		"audiobook_organizer_number_leading_titles",
-		"audiobook_organizer_fixer_duration_seconds",
 	} {
 		if !strings.Contains(body, "# TYPE "+name+" ") {
 			t.Errorf("scrape has no TYPE line for %s", name)

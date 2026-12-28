@@ -73,7 +73,7 @@ func runHistory(t *testing.T, layout []string, nKids int, steps []historyStep) (
 		for j, k := range s.kids {
 			rows[j] = hcRowID(parent, kids[k])
 		}
-		out := f.apply(t, plan, s.op, rows, nil)
+		out := f.apply(t, plan, s.op, rows)
 		require.Equal(t, len(rows), out.Applied, "retire %s: %+v", s.op, out.Rows)
 		if s.after != nil {
 			exp := layoutOf(s.after, kids, parent)
@@ -175,7 +175,7 @@ func TestRetireCarry_FailedRowLeavesItsMarkerStandingForTheRetry(t *testing.T) {
 	col := f.rcCollection(t, "Shared", want...)
 	f.plan(t, "plan")
 	for i, kid := range []string{k0, k1} {
-		out := f.apply(t, "plan", fmt.Sprintf("op%d", i), []string{hcRowID(parent, kid)}, nil)
+		out := f.apply(t, "plan", fmt.Sprintf("op%d", i), []string{hcRowID(parent, kid)})
 		require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 	}
 	require.Equal(t, []string{parent, "x"}, f.rcMembers(t, col))
@@ -241,7 +241,7 @@ func TestRetireCarry_ConcurrentRevertsOfOperationsSharingASurvivor(t *testing.T)
 			f.plan(t, "plan")
 			ops := [][]int{{0}, {1}, {2}}
 			for n, ks := range ops {
-				out := f.apply(t, "plan", fmt.Sprintf("op%d", n), []string{hcRowID(parent, k[ks[0]])}, nil)
+				out := f.apply(t, "plan", fmt.Sprintf("op%d", n), []string{hcRowID(parent, k[ks[0]])})
 				require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 			}
 			var wg sync.WaitGroup

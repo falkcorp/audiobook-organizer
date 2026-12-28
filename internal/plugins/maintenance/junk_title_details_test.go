@@ -13,6 +13,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/repairrun"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 )
 
@@ -69,7 +70,7 @@ func (c *chapterFixture) planDetails(list ...givenDetails) *repairs.PlanResult {
 	c.t.Helper()
 	raw, err := json.Marshal(junkTitleParams{Details: list})
 	require.NoError(c.t, err)
-	res, err := repairs.RunPlan(context.Background(), c.f, raw, repairs.PlanDeps{Guard: c.st}, &fakeReporter{})
+	res, err := repairrun.Plan(context.Background(), c.f, raw, repairrun.Deps{Guard: c.st})
 	require.NoError(c.t, err)
 	return res
 }
@@ -79,8 +80,7 @@ func (c *chapterFixture) applyDetails(res *repairs.PlanResult, opID string, ids 
 	plan := roundTripPlan(c.t, res)
 	w := repairs.NewWriter(c.st, c.st, c.f.ID(), "bulk_update", "repairs-").
 		WithJournal(c.st, c.st, opID).WithFieldStates(c.st).WithCredits(c.st)
-	out, err := repairs.RunApply(context.Background(), c.f, &plan, "plan-1", ids, false,
-		repairs.ApplyDeps{Guard: c.st, OpID: opID, Writer: w}, &fakeReporter{})
+	out, err := repairrun.Apply(context.Background(), c.f, &plan, "plan-1", ids, repairrun.Deps{Guard: c.st, OpID: opID, Writer: w})
 	require.NoError(c.t, err)
 	return out
 }

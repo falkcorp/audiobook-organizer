@@ -23,6 +23,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/reconcile"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/repairrun"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 	"github.com/falkcorp/mediacore/tasks"
 )
@@ -129,7 +130,7 @@ func (f *rmFixture) unmatched(bookID, title, oldRel string) {
 
 func (f *rmFixture) plan(t *testing.T) *repairs.PlanResult {
 	t.Helper()
-	res, err := repairs.RunPlan(context.Background(), f.fx, nil, repairs.PlanDeps{Guard: f.s}, &fakeReporter{})
+	res, err := repairrun.Plan(context.Background(), f.fx, nil, repairrun.Deps{Guard: f.s})
 	require.NoError(t, err)
 	return res
 }
@@ -152,8 +153,7 @@ func (f *rmFixture) writerFor(opID string, files repairs.BookFileWriter) *repair
 func (f *rmFixture) apply(t *testing.T, res *repairs.PlanResult, rowIDs ...string) (*repairs.ApplyResult, string) {
 	t.Helper()
 	w, opID := f.writer()
-	out, err := repairs.RunApply(context.Background(), f.fx, res, "plan-1", rowIDs, false,
-		repairs.ApplyDeps{Guard: f.s, Writer: w, OpID: opID}, &fakeReporter{})
+	out, err := repairrun.Apply(context.Background(), f.fx, res, "plan-1", rowIDs, repairrun.Deps{Guard: f.s, Writer: w, OpID: opID})
 	require.NoError(t, err)
 	return out, opID
 }
@@ -725,8 +725,7 @@ func TestReconcileFixer_ResumeFinishesARowCutOffBetweenItsTwoWrites(t *testing.T
 	files.fenced.Store(true)
 	const opID = "repairs-apply-cut"
 	run := func() *repairs.ApplyResult {
-		out, err := repairs.RunApply(context.Background(), f.fx, res, "plan-1", []string{planned.RowID}, false,
-			repairs.ApplyDeps{Guard: f.s, Writer: f.writerFor(opID, files), OpID: opID}, &fakeReporter{})
+		out, err := repairrun.Apply(context.Background(), f.fx, res, "plan-1", []string{planned.RowID}, repairrun.Deps{Guard: f.s, Writer: f.writerFor(opID, files), OpID: opID})
 		require.NoError(t, err)
 		return out
 	}
@@ -1014,12 +1013,10 @@ func rmCutThenNewOp(t *testing.T, f *rmFixture) (string, rmState) {
 	require.True(t, planned.Applicable(), planned.SkipReason)
 	files := &rmFencedFiles{pebbleAPI: f.s}
 	files.fenced.Store(true)
-	out, err := repairs.RunApply(context.Background(), f.fx, res, "plan-1", []string{planned.RowID}, false,
-		repairs.ApplyDeps{Guard: f.s, Writer: f.writerFor("op-1", files), OpID: "op-1"}, &fakeReporter{})
+	out, err := repairrun.Apply(context.Background(), f.fx, res, "plan-1", []string{planned.RowID}, repairrun.Deps{Guard: f.s, Writer: f.writerFor("op-1", files), OpID: "op-1"})
 	require.NoError(t, err)
 	require.Equal(t, repairs.OutcomeCanceledSkip, rmOutcomes(out)[planned.RowID])
-	out, err = repairs.RunApply(context.Background(), f.fx, res, "plan-1", []string{planned.RowID}, false,
-		repairs.ApplyDeps{Guard: f.s, Writer: f.writerFor("op-2", f.s), OpID: "op-2"}, &fakeReporter{})
+	out, err = repairrun.Apply(context.Background(), f.fx, res, "plan-1", []string{planned.RowID}, repairrun.Deps{Guard: f.s, Writer: f.writerFor("op-2", f.s), OpID: "op-2"})
 	require.NoError(t, err)
 	require.Equal(t, repairs.OutcomeApplied, rmOutcomes(out)[planned.RowID], "%+v", out.Rows)
 	return id, before
@@ -1102,8 +1099,7 @@ func TestRR3Probe_ResumeFilenameMatchRestoresHashes(t *testing.T) {
 	files.fenced.Store(true)
 	const opID = "repairs-apply-cut-g"
 	run := func() *repairs.ApplyResult {
-		out, err := repairs.RunApply(context.Background(), f.fx, res, "plan-1", []string{planned.RowID}, false,
-			repairs.ApplyDeps{Guard: f.s, Writer: f.writerFor(opID, files), OpID: opID}, &fakeReporter{})
+		out, err := repairrun.Apply(context.Background(), f.fx, res, "plan-1", []string{planned.RowID}, repairrun.Deps{Guard: f.s, Writer: f.writerFor(opID, files), OpID: opID})
 		require.NoError(t, err)
 		return out
 	}
@@ -1146,8 +1142,7 @@ func TestReconcileFixer_RefusedStepTwoOfAnEarlierOpIsChangedNotPartial(t *testin
 	planned := rmRow(t, res, id)
 	files := &rmFencedFiles{pebbleAPI: f.s}
 	files.fenced.Store(true)
-	out, err := repairs.RunApply(context.Background(), f.fx, res, "plan-1", []string{planned.RowID}, false,
-		repairs.ApplyDeps{Guard: f.s, Writer: f.writerFor("op-1", files), OpID: "op-1"}, &fakeReporter{})
+	out, err := repairrun.Apply(context.Background(), f.fx, res, "plan-1", []string{planned.RowID}, repairrun.Deps{Guard: f.s, Writer: f.writerFor("op-1", files), OpID: "op-1"})
 	require.NoError(t, err)
 	require.Equal(t, repairs.OutcomeCanceledSkip, rmOutcomes(out)[planned.RowID])
 
@@ -1256,8 +1251,7 @@ func TestReconcileFixer_FenceInTheBeatBeforeStepTwo(t *testing.T) {
 	defer stop()
 	books := &rmHookedBooks{pebbleAPI: f.s, after: stop}
 	w1 := repairs.NewWriter(books, f.s, reconcileFixerID, "bulk_update", "repairs-").WithJournal(f.s, f.s, "op-1")
-	out, err := repairs.RunApply(ctx, f.fx, res, "plan-1",
-		[]string{planned.RowID}, false, repairs.ApplyDeps{Guard: f.s, Writer: w1, OpID: "op-1"}, &fakeReporter{})
+	out, err := repairrun.Apply(ctx, f.fx, res, "plan-1", []string{planned.RowID}, repairrun.Deps{Guard: f.s, Writer: w1, OpID: "op-1"})
 	require.ErrorIs(t, err, context.Canceled)
 	require.Equal(t, repairs.OutcomeCanceledSkip, rmOutcomes(out)[planned.RowID], "%+v", out.Rows)
 	op1, err := f.s.GetOperationChanges("op-1")
@@ -1266,8 +1260,7 @@ func TestReconcileFixer_FenceInTheBeatBeforeStepTwo(t *testing.T) {
 		assert.NotEqual(t, database.ChangeTypeBookFileRepoint, c.ChangeType, "no step-2 row journaled")
 	}
 
-	out, err = repairs.RunApply(context.Background(), f.fx, res, "plan-1", []string{planned.RowID}, false,
-		repairs.ApplyDeps{Guard: f.s, Writer: f.writerFor("op-2", f.s), OpID: "op-2"}, &fakeReporter{})
+	out, err = repairrun.Apply(context.Background(), f.fx, res, "plan-1", []string{planned.RowID}, repairrun.Deps{Guard: f.s, Writer: f.writerFor("op-2", f.s), OpID: "op-2"})
 	require.NoError(t, err)
 	require.Equal(t, repairs.OutcomeApplied, rmOutcomes(out)[planned.RowID], "%+v", out.Rows)
 
@@ -1306,8 +1299,7 @@ func rmCutAtBeatAs(t *testing.T, f *rmFixture, name, kind string) (id string, be
 	defer stop()
 	books := &rmHookedBooks{pebbleAPI: f.s, after: stop}
 	w1 := repairs.NewWriter(books, f.s, reconcileFixerID, "bulk_update", "repairs-").WithJournal(f.s, f.s, "op-1")
-	out, err := repairs.RunApply(ctx, f.fx, res, "plan-1",
-		[]string{planned.RowID}, false, repairs.ApplyDeps{Guard: f.s, Writer: w1, OpID: "op-1"}, &fakeReporter{})
+	out, err := repairrun.Apply(ctx, f.fx, res, "plan-1", []string{planned.RowID}, repairrun.Deps{Guard: f.s, Writer: w1, OpID: "op-1"})
 	require.ErrorIs(t, err, context.Canceled)
 	require.Equal(t, repairs.OutcomeCanceledSkip, rmOutcomes(out)[planned.RowID], "%+v", out.Rows)
 	return id, before, res, planned
@@ -1383,8 +1375,7 @@ func TestReconcileFixer_HandOffRevertCutOpAlone(t *testing.T) {
 			t.Parallel()
 			f := newRMFixture(t)
 			id, before, res, planned := rmCutAtBeat(t, f, "Q")
-			out, err := repairs.RunApply(context.Background(), f.fx, res, "plan-1", []string{planned.RowID}, false,
-				repairs.ApplyDeps{Guard: f.s, Writer: f.writerFor("op-2", f.s), OpID: "op-2"}, &fakeReporter{})
+			out, err := repairrun.Apply(context.Background(), f.fx, res, "plan-1", []string{planned.RowID}, repairrun.Deps{Guard: f.s, Writer: f.writerFor("op-2", f.s), OpID: "op-2"})
 			require.NoError(t, err)
 			require.Equal(t, repairs.OutcomeApplied, rmOutcomes(out)[planned.RowID])
 			applied := f.state(t, id)
@@ -1415,8 +1406,7 @@ func TestReconcileFixer_HandOffStaleCutOpAfterReapply(t *testing.T) {
 	t.Parallel()
 	f := newRMFixture(t)
 	id, before, res, planned := rmCutAtBeat(t, f, "R")
-	out, err := repairs.RunApply(context.Background(), f.fx, res, "plan-1", []string{planned.RowID}, false,
-		repairs.ApplyDeps{Guard: f.s, Writer: f.writerFor("op-2", f.s), OpID: "op-2"}, &fakeReporter{})
+	out, err := repairrun.Apply(context.Background(), f.fx, res, "plan-1", []string{planned.RowID}, repairrun.Deps{Guard: f.s, Writer: f.writerFor("op-2", f.s), OpID: "op-2"})
 	require.NoError(t, err)
 	require.Equal(t, repairs.OutcomeApplied, rmOutcomes(out)[planned.RowID])
 	assert.Equal(t, 4, f.rmRevert(t, "op-2"))
@@ -1425,8 +1415,7 @@ func TestReconcileFixer_HandOffStaleCutOpAfterReapply(t *testing.T) {
 	res3 := f.plan(t)
 	p3 := rmRow(t, res3, id)
 	require.True(t, p3.Applicable(), p3.Reason)
-	out, err = repairs.RunApply(context.Background(), f.fx, res3, "plan-3", []string{p3.RowID}, false,
-		repairs.ApplyDeps{Guard: f.s, Writer: f.writerFor("op-3", f.s), OpID: "op-3"}, &fakeReporter{})
+	out, err = repairrun.Apply(context.Background(), f.fx, res3, "plan-3", []string{p3.RowID}, repairrun.Deps{Guard: f.s, Writer: f.writerFor("op-3", f.s), OpID: "op-3"})
 	require.NoError(t, err)
 	require.Equal(t, repairs.OutcomeApplied, rmOutcomes(out)[p3.RowID], "%+v", out.Rows)
 	applied := f.state(t, id)
@@ -1451,8 +1440,7 @@ func TestReconcileFixer_HandOffTakesEveryCutOp(t *testing.T) {
 	require.NoError(t, w2.Journal(id, undo.ChangeTypeBookPathUpdate, "file_path", f.path("old/S.m4b"), f.path("new/S.m4b")))
 	require.NoError(t, w2.Journal(id, "metadata_update", rmFieldFileHash, "cur-S", ""))
 	require.NoError(t, w2.Journal(id, "metadata_update", rmFieldOrganizedHash, "org-S", ""))
-	out, err := repairs.RunApply(context.Background(), f.fx, res, "plan-1", []string{planned.RowID}, false,
-		repairs.ApplyDeps{Guard: f.s, Writer: f.writerFor("op-3", f.s), OpID: "op-3"}, &fakeReporter{})
+	out, err := repairrun.Apply(context.Background(), f.fx, res, "plan-1", []string{planned.RowID}, repairrun.Deps{Guard: f.s, Writer: f.writerFor("op-3", f.s), OpID: "op-3"})
 	require.NoError(t, err)
 	require.Equal(t, repairs.OutcomeApplied, rmOutcomes(out)[planned.RowID], "%+v", out.Rows)
 	applied := f.state(t, id)
@@ -1703,8 +1691,7 @@ func TestReconcileFixer_ChangedRefusalThenThirdOpFinishes(t *testing.T) {
 	res3 := f.plan(t)
 	p3 := rmRow(t, res3, id)
 	require.True(t, p3.Applicable(), p3.Reason)
-	out, err := repairs.RunApply(context.Background(), f.fx, res3, "plan-3", []string{p3.RowID}, false,
-		repairs.ApplyDeps{Guard: f.s, Writer: f.writerFor("op-3", f.s), OpID: "op-3"}, &fakeReporter{})
+	out, err := repairrun.Apply(context.Background(), f.fx, res3, "plan-3", []string{p3.RowID}, repairrun.Deps{Guard: f.s, Writer: f.writerFor("op-3", f.s), OpID: "op-3"})
 	require.NoError(t, err)
 	require.Equal(t, repairs.OutcomeApplied, rmOutcomes(out)[p3.RowID], "%+v", out.Rows)
 	op2, err := f.s.GetOperationChanges("op-2")

@@ -308,7 +308,7 @@ func TestFragmentMergeCarry_PlanAndApplyAgreeOnAListThatIsAlreadyTheTarget(t *te
 			r := findRow(t, f.plan(t, "op-plan"), rowID)
 			require.True(t, r.Applicable(), "%s: %s", r.Skipped, r.SkipReason)
 			promised := strings.Contains(r.Proposed["carry"], "author")
-			out := f.apply(t, "op-plan", "op-apply", []string{rowID}, nil)
+			out := f.apply(t, "op-plan", "op-apply", []string{rowID})
 			require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 			wrote := len(carryChanges(t, f, "op-apply", survivor, undo.ChangeTypeMergeCarryAuthor)) == 1
 

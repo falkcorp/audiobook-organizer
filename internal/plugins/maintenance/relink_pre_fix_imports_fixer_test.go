@@ -278,9 +278,9 @@ func TestRelinkPreFixImports_Classes(t *testing.T) {
 	require.Contains(t, held.SkipReason, f.ids["thief"])
 }
 
-// The plan and a dry-run apply write nothing: every row and version of every
+// The plan writes nothing: every row and version of every
 // seeded book is byte-for-byte what it was.
-func TestRelinkPreFixImports_DryRunChangesNothing(t *testing.T) {
+func TestRelinkPreFixImports_PlanChangesNothing(t *testing.T) {
 
 	f := newPreFixFixture(t)
 	books := pfrSeed(t, f)
@@ -290,21 +290,8 @@ func TestRelinkPreFixImports_DryRunChangesNothing(t *testing.T) {
 	}
 	before := f.preFixState(t, ids)
 
-	res := f.fixerPlan(t, relinkPreFixFixerID, "op-plan", nil)
-	f.applyOp("op-dry", relinkPreFixFixerID)
-	params, err := json.Marshal(repairs.ApplyParams{FixerID: relinkPreFixFixerID, PlanOpID: "op-plan", RowIDs: applicableIDs(res)})
-	require.NoError(t, err)
-	rep := &repairsOpReporter{id: "op-dry"}
-	require.NoError(t, f.p.runRepairsApply(context.Background(), params, rep))
-	dry, ok := rep.result.(*repairs.ApplyResult)
-	require.True(t, ok)
-	require.True(t, dry.DryRun)
-	require.Equal(t, 3, dry.ByOutcome[repairs.OutcomeWouldApply], "%+v", dry.Rows)
-
+	f.fixerPlan(t, relinkPreFixFixerID, "op-plan", nil)
 	require.Equal(t, before, f.preFixState(t, ids))
-	changes, err := f.s.GetOperationChanges("op-dry")
-	require.NoError(t, err)
-	require.Empty(t, changes)
 }
 
 // Apply links every would_link and same_book_version row to its planned

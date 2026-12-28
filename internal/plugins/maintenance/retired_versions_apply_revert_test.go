@@ -34,13 +34,13 @@ func cutOffThenFinishedByAFreshPlan(t *testing.T, rf *retiredFixture) (shell, ho
 		return failingExternalIDs{inner, &armed}, err
 	}
 	shell, holder = rf.ids["would-retire"], rf.ids["primary"]
-	out := rf.applyRows(rf.f, res, []string{shell}, false, "op-cut")
+	out := rf.applyRows(rf.f, res, []string{shell}, "op-cut")
 	require.Equal(t, 1, out.Partial, "%v %+v", out.ByOutcome, out.Rows)
 	armed.Store(false)
 
 	fresh := rf.planAll()
 	require.Equal(t, retCatTailPending, rf.retiredPlanRow(fresh, "would-retire").Class)
-	out = rf.applyRows(rf.f, fresh, []string{shell}, false, "op-fresh")
+	out = rf.applyRows(rf.f, fresh, []string{shell}, "op-fresh")
 	require.Equal(t, 1, out.Applied, "%v %+v", out.ByOutcome, out.Rows)
 	j := rf.journalByType("op-fresh")
 	require.Zero(t, j[undo.ChangeTypeBookFileRetire], "the tail op holds no retire row: %v", j)
@@ -119,7 +119,7 @@ func TestRetiredApply_TailMovesOnlyThePlannedExternalIDs(t *testing.T) {
 		return failingExternalIDs{inner, &armed}, err
 	}
 	shell, holder := rf.ids["would-retire"], rf.ids["primary"]
-	out := rf.applyRows(rf.f, res, []string{shell}, false, "op-cut")
+	out := rf.applyRows(rf.f, res, []string{shell}, "op-cut")
 	require.Equal(t, 1, out.Partial, "%v %+v", out.ByOutcome, out.Rows)
 	armed.Store(false)
 
@@ -135,7 +135,7 @@ func TestRetiredApply_TailMovesOnlyThePlannedExternalIDs(t *testing.T) {
 	require.Contains(t, row.Reason, "1 external id(s)", "only the planned id is pending: %s", row.Reason)
 	require.Contains(t, row.Reason, "not in the retire's plan record", row.Reason)
 
-	out = rf.applyRows(rf.f, fresh, []string{shell}, false, "op-fresh")
+	out = rf.applyRows(rf.f, fresh, []string{shell}, "op-fresh")
 	require.Equal(t, 1, out.Applied, "%v %+v", out.ByOutcome, out.Rows)
 	require.Equal(t, 1, rf.journalByType("op-fresh")[undo.ChangeTypeExternalIDReassign])
 	onHolder, err := rf.st.GetExternalIDsForBook(holder)
@@ -163,7 +163,7 @@ func TestRetiredApply_AnIDAttachedAfterAFinishedRetireIsNotPending(t *testing.T)
 	rf.seedApplyLibrary()
 	res := rf.planAll()
 	shell := rf.ids["would-retire"]
-	out := rf.applyRows(rf.f, res, []string{shell}, false, "op-whole")
+	out := rf.applyRows(rf.f, res, []string{shell}, "op-whole")
 	require.Equal(t, 1, out.Applied, "%v %+v", out.ByOutcome, out.Rows)
 	rf.addExternalID("would-retire", "PID-LATE")
 
@@ -201,7 +201,7 @@ func TestRetiredApply_TailWithoutAPlanRecordMovesNoID(t *testing.T) {
 	row := rf.retiredPlanRow(res, "manual")
 	require.Equal(t, retCatTailPending, row.Class, "%+v", row)
 	require.Contains(t, row.Reason, "no plan record")
-	out := rf.applyRows(rf.f, res, []string{shell}, false, "op-tail")
+	out := rf.applyRows(rf.f, res, []string{shell}, "op-tail")
 	require.Equal(t, 1, out.Applied, "%v %+v", out.ByOutcome, out.Rows)
 	j := rf.journalByType("op-tail")
 	require.Zero(t, j[undo.ChangeTypeExternalIDReassign], "%v", j)
@@ -221,7 +221,7 @@ func TestRetiredApply_RevertOfAWholeApplyRestoresTheShell(t *testing.T) {
 	rf.seedApplyLibrary()
 	res := rf.planAll()
 	shell, holder := rf.ids["would-retire"], rf.ids["primary"]
-	out := rf.applyRows(rf.f, res, []string{shell}, false, "op-whole")
+	out := rf.applyRows(rf.f, res, []string{shell}, "op-whole")
 	require.Equal(t, 1, out.Applied, "%v %+v", out.ByOutcome, out.Rows)
 	held, err := rf.st.GetRetiredBookFiles(holder)
 	require.NoError(t, err)
@@ -297,7 +297,7 @@ func TestRetiredApply_RevertAfterTheVersionWasRehomedKeepsTheShellWhole(t *testi
 	h2 := rf.live("robin-holder", "g2")
 	res := rf.planAll()
 	shell, holder := rf.ids["would-retire"], rf.ids["primary"]
-	out := rf.applyRows(rf.f, res, []string{shell}, false, "op-whole")
+	out := rf.applyRows(rf.f, res, []string{shell}, "op-whole")
 	require.Equal(t, 1, out.Applied, "%v %+v", out.ByOutcome, out.Rows)
 	ids0, err := rf.st.GetExternalIDsForBook(holder)
 	require.NoError(t, err)
@@ -347,7 +347,7 @@ func TestRetiredApply_RevertAfterAChainApplyKeepsTheShellWhole(t *testing.T) {
 	rf.addExternalID("robin", "PID-ROBIN-1")
 	shell, holder := rf.ids["robin"], rf.ids["batman"]
 	res := rf.planAll()
-	out := rf.applyRows(rf.f, res, []string{shell}, false, "op-1")
+	out := rf.applyRows(rf.f, res, []string{shell}, "op-1")
 	require.Equal(t, 1, out.Applied, "%v %+v", out.ByOutcome, out.Rows)
 
 	rf.live("nightwing", "g1", rf.file("g1/new.mp3"))
@@ -359,7 +359,7 @@ func TestRetiredApply_RevertAfterAChainApplyKeepsTheShellWhole(t *testing.T) {
 	})
 	require.NoError(t, err)
 	res2 := rf.planAll()
-	out2 := rf.applyRows(rf.f, res2, []string{holder}, false, "op-2")
+	out2 := rf.applyRows(rf.f, res2, []string{holder}, "op-2")
 	require.Equal(t, 1, out2.Applied, "the second Apply must run: %v %+v", out2.ByOutcome, out2.Rows)
 	_, _, heldBefore := rf.retiredHandBack(shell)
 	require.NotZero(t, heldBefore)

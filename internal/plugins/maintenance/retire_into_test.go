@@ -167,7 +167,7 @@ func TestFragmentFixer_DemoteOnlyFirstOpRevertsToOnePrimaryInEitherOrder(t *test
 		scan.mu.Lock()
 		scan.renewsLeft = k
 		scan.mu.Unlock()
-		_, _ = f.applyErr(t, "op-plan", "op-apply", []string{"copy:" + f.ids["suns"]}, nil)
+		_, _ = f.applyErr(t, "op-plan", "op-apply", []string{"copy:" + f.ids["suns"]})
 		scan.mu.Lock()
 		scan.renewsLeft = -1
 		scan.mu.Unlock()
@@ -184,7 +184,7 @@ func TestFragmentFixer_DemoteOnlyFirstOpRevertsToOnePrimaryInEitherOrder(t *test
 			}
 			t.Run(fmt.Sprintf("k%d_%s_first", k, order[0]), func(t *testing.T) {
 				ran++
-				_, err := f.applyErr(t, "op-plan", "op-retry", []string{"copy:" + f.ids["suns"]}, nil)
+				_, err := f.applyErr(t, "op-plan", "op-retry", []string{"copy:" + f.ids["suns"]})
 				require.NoError(t, err)
 				require.Len(t, f.livePrimaries(t, "vg-fragG"), 1)
 				revertBoth(t, f.s, "vg-fragG", func() []string { return f.livePrimaries(t, "vg-fragG") }, order...)

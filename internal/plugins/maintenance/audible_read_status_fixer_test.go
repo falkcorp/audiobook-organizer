@@ -15,6 +15,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/repairrun"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 )
 
@@ -45,7 +46,7 @@ func newARSLib(t *testing.T) *arsLib {
 	t.Cleanup(func() { _ = st.Close() })
 	u, err := st.CreateUser("listener", "listener@example.invalid", "argon2id", "x", []string{"user"}, "active")
 	require.NoError(t, err)
-	p := &Plugin{deps: fakeDeps{store: st}, standDownWait: noWait}
+	p := &Plugin{deps: fakeDeps{store: st}}
 	return &arsLib{t: t, store: st, p: p, fixer: newAudibleReadStatusFixer(p), user: u.ID, ids: map[string]string{}}
 }
 
@@ -117,7 +118,7 @@ func (l *arsLib) plan() (*repairs.PlanResult, map[string]repairs.Row) {
 	l.t.Helper()
 	series, err := l.store.GetAllSeries()
 	require.NoError(l.t, err)
-	res, err := repairs.RunPlan(context.Background(), l.fixer, l.params(), l.p.repairsPlanDeps(l.store, series), &fakeReporter{})
+	res, err := repairrun.Plan(context.Background(), l.fixer, l.params(), l.p.repairsDeps(l.store, series))
 	require.NoError(l.t, err)
 	stored := roundTripPlan(l.t, res)
 	byID := map[string]repairs.Row{}
@@ -133,8 +134,7 @@ func (l *arsLib) apply(plan *repairs.PlanResult, rowIDs []string) map[string]rep
 	require.NoError(l.t, err)
 	w := repairs.NewWriter(l.store, l.store, l.fixer.ID(), "bulk_update", "repairs-").
 		WithJournal(l.store, l.store, arsTestApplyOp).WithUserState(l.p.deps.UserReadStateStore())
-	res, err := repairs.RunApply(context.Background(), l.fixer, plan, arsTestPlanOp, rowIDs, false,
-		repairs.ApplyDeps{Guard: l.store, Tags: repairsGuardTags(l.p.deps), Series: repairs.SeriesNamesFrom(series), Writer: w, OpID: arsTestApplyOp}, &fakeReporter{})
+	res, err := repairrun.Apply(context.Background(), l.fixer, plan, arsTestPlanOp, rowIDs, repairrun.Deps{Guard: l.store, Tags: repairsGuardTags(l.p.deps), Series: repairs.SeriesNamesFrom(series), Writer: w, OpID: arsTestApplyOp})
 	require.NoError(l.t, err)
 	out := map[string]repairs.RowResult{}
 	for _, r := range res.Rows {

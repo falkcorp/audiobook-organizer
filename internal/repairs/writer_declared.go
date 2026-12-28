@@ -142,7 +142,7 @@ func declaredOf(res []bookres.Resource) declaredWrites {
 }
 
 // declare limits w to the write methods whose rows res declares (the apply's
-// fixer's Writes). RunApply and the native run set it for every fixer before
+// fixer's Writes). The run sets it for every fixer before
 // the first Apply; a Writer never declared (the metafetch backfills', the
 // version-group repair's) is not limited.
 func (w *Writer) declare(res []bookres.Resource) {

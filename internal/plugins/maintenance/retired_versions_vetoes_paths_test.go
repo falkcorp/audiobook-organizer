@@ -308,7 +308,7 @@ func TestRetiredApply_RejectIsResolvedAgainstTheBooksAsTheyAreAtEachRow(t *testi
 	ids := rf.applicableIDs(res)
 	require.ElementsMatch(t, []string{rf.ids["joker"], rf.ids["penguin"]}, ids, "neither row is vetoed in the plan")
 
-	out := rf.applyRows(rf.f, res, ids, false, "op-two-shells")
+	out := rf.applyRows(rf.f, res, ids, "op-two-shells")
 	require.Equal(t, 1, out.Applied, "%v %+v", out.ByOutcome, out.Rows)
 	require.Equal(t, 1, out.ChangedSincePlan, "%v %+v", out.ByOutcome, out.Rows)
 	require.Zero(t, out.Failed)

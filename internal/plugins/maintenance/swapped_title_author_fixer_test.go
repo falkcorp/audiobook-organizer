@@ -18,6 +18,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/metastate"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/repairrun"
 )
 
 const swapTestOpID = "op-swap-apply"
@@ -60,7 +61,7 @@ func newSwapLib(t *testing.T) *swapLib {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = st.Close() })
 	l := &swapLib{t: t, store: st, ids: map[string]string{}, holder: map[string]int{}}
-	l.fixer = newSwappedTitleAuthorFixer(&Plugin{deps: fakeDeps{store: st}, standDownWait: noWait})
+	l.fixer = newSwappedTitleAuthorFixer(&Plugin{deps: fakeDeps{store: st}})
 	return l
 }
 
@@ -133,8 +134,7 @@ func (l *swapLib) plan() (*repairs.PlanResult, map[string]repairs.Row) {
 	l.t.Helper()
 	series, err := l.store.GetAllSeries()
 	require.NoError(l.t, err)
-	res, err := repairs.RunPlan(context.Background(), l.fixer, nil,
-		repairs.PlanDeps{Guard: l.store, Series: repairs.SeriesNamesFrom(series)}, &fakeReporter{})
+	res, err := repairrun.Plan(context.Background(), l.fixer, nil, repairrun.Deps{Guard: l.store, Series: repairs.SeriesNamesFrom(series)})
 	require.NoError(l.t, err)
 	// Apply reads the stored plan: round-trip it as the op result does.
 	stored := roundTripPlan(l.t, res)
@@ -155,8 +155,7 @@ func (l *swapLib) apply(plan *repairs.PlanResult, rowIDs []string) *repairs.Appl
 	require.NoError(l.t, err)
 	w := repairs.NewWriter(l.store, l.store, l.fixer.ID(), "bulk_update", "repairs-").
 		WithJournal(l.store, l.store, swapTestOpID).WithCredits(l.store).WithFieldStates(l.store)
-	res, err := repairs.RunApply(context.Background(), l.fixer, plan, "op-swap-plan", rowIDs, false,
-		repairs.ApplyDeps{Guard: l.store, Series: repairs.SeriesNamesFrom(series), Writer: w, OpID: swapTestOpID}, &fakeReporter{})
+	res, err := repairrun.Apply(context.Background(), l.fixer, plan, "op-swap-plan", rowIDs, repairrun.Deps{Guard: l.store, Series: repairs.SeriesNamesFrom(series), Writer: w, OpID: swapTestOpID})
 	require.NoError(l.t, err)
 	return res
 }
@@ -655,7 +654,7 @@ func TestSwappedTitleAuthorFixer_OrderWithJunkTitleFixer(t *testing.T) {
 		files: []string{"/lib/S/Ultimate Level 1_ Divine Creation/book.m4b"}})
 	id := l.ids["swap"]
 
-	junk := newJunkTitleFixer(&Plugin{deps: fakeDeps{store: l.store}, standDownWait: noWait})
+	junk := newJunkTitleFixer(&Plugin{deps: fakeDeps{store: l.store}})
 	jrows, err := junk.Plan(context.Background(), nil, &fakeReporter{})
 	require.NoError(t, err)
 	var jr repairs.Row

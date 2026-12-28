@@ -17,6 +17,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/authority"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/repairrun"
 )
 
 const combinedTestOpID = "op-combined-apply"
@@ -35,7 +36,7 @@ func newCombinedLib(t *testing.T) *combinedLib {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = st.Close() })
 	return &combinedLib{t: t, store: st, ids: map[string]string{},
-		fixer: newCombinedAuthorFixer(&Plugin{deps: fakeDeps{store: st}, standDownWait: noWait})}
+		fixer: newCombinedAuthorFixer(&Plugin{deps: fakeDeps{store: st}})}
 }
 
 // author returns the id of the author named name, creating it.
@@ -79,8 +80,7 @@ func (l *combinedLib) plan() (*repairs.PlanResult, map[string]repairs.Row) {
 	l.t.Helper()
 	series, err := l.store.GetAllSeries()
 	require.NoError(l.t, err)
-	res, err := repairs.RunPlan(context.Background(), l.fixer, nil,
-		repairs.PlanDeps{Guard: l.store, Series: repairs.SeriesNamesFrom(series)}, &fakeReporter{})
+	res, err := repairrun.Plan(context.Background(), l.fixer, nil, repairrun.Deps{Guard: l.store, Series: repairs.SeriesNamesFrom(series)})
 	require.NoError(l.t, err)
 	stored := roundTripPlan(l.t, res)
 	byKey := map[string]repairs.Row{}
@@ -100,8 +100,7 @@ func (l *combinedLib) apply(plan *repairs.PlanResult, rowIDs []string) *repairs.
 	require.NoError(l.t, err)
 	w := repairs.NewWriter(l.store, l.store, l.fixer.ID(), "bulk_update", "repairs-").
 		WithJournal(l.store, l.store, combinedTestOpID).WithCredits(l.store).WithFieldStates(l.store)
-	res, err := repairs.RunApply(context.Background(), l.fixer, plan, "op-combined-plan", rowIDs, false,
-		repairs.ApplyDeps{Guard: l.store, Series: repairs.SeriesNamesFrom(series), Writer: w, OpID: combinedTestOpID}, &fakeReporter{})
+	res, err := repairrun.Apply(context.Background(), l.fixer, plan, "op-combined-plan", rowIDs, repairrun.Deps{Guard: l.store, Series: repairs.SeriesNamesFrom(series), Writer: w, OpID: combinedTestOpID})
 	require.NoError(l.t, err)
 	return res
 }
@@ -468,7 +467,7 @@ func TestCombinedAuthorFixer_PurgeRemovesTheEmptiedRecord(t *testing.T) {
 	out := l.apply(plan, []string{rows["duplicate"].RowID, rows["only"].RowID})
 	require.Equal(t, 2, out.Applied, "outcomes %v", out.ByOutcome)
 
-	p := &Plugin{deps: fakeDeps{store: l.store}, standDownWait: noWait}
+	p := &Plugin{deps: fakeDeps{store: l.store}}
 	require.NoError(t, p.runPurgeEmptyAuthors(context.Background(), json.RawMessage(`{"apply":true}`), &fakeReporter{}))
 	a, err := l.store.GetAuthorByID(combinedA)
 	require.NoError(t, err)
@@ -738,7 +737,7 @@ func TestCombinedAuthorFixer_AuthorityLinesAreDisplayOnly(t *testing.T) {
 	snap, err := authority.LoadSnapshot(context.Background(), l.store)
 	require.NoError(t, err)
 	as := &combinedAuthorityStore{pebbleAPI: l.store, lookup: snap}
-	l.fixer = newCombinedAuthorFixer(&Plugin{deps: fakeDeps{store: as}, standDownWait: noWait})
+	l.fixer = newCombinedAuthorFixer(&Plugin{deps: fakeDeps{store: as}})
 
 	_, rows := l.plan()
 	require.Equal(t, combinedClassNewAuthors, rows["one"].Class)
@@ -773,7 +772,7 @@ func TestCombinedAuthorFixer_SingleWordRefusalReasonAgreesWithAuthorityLine(t *t
 	snap, err := authority.LoadSnapshot(context.Background(), l.store)
 	require.NoError(t, err)
 	as := &combinedAuthorityStore{pebbleAPI: l.store, lookup: snap}
-	l.fixer = newCombinedAuthorFixer(&Plugin{deps: fakeDeps{store: as}, standDownWait: noWait})
+	l.fixer = newCombinedAuthorFixer(&Plugin{deps: fakeDeps{store: as}})
 
 	_, rows := l.plan()
 	r := rows["one"]

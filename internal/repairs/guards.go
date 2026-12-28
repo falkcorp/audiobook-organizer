@@ -815,7 +815,7 @@ func GuardBookTranscribed(bookID string, b *database.Book, files []database.Book
 // so the caller must not treat the row as clear.
 //
 // tags may be nil (a caller with no tag store); the tag check is then
-// skipped. Every production caller (repairs_ops.go) passes one.
+// skipped. Every production caller passes one.
 func GuardBooks(r GuardReader, tags GuardTagReader, series SeriesNamer, res *PathResolver, bookIDs []string) (kind, reason string, err error) {
 	return guardBooks(r, tags, series, res, bookIDs, false)
 }
@@ -883,7 +883,7 @@ func guardBooksWith(r GuardReader, tags GuardTagReader, series SeriesNamer, res 
 // bookIDs, trashed books INCLUDED, with the books/itunes path check lifted: a
 // fixer that has its own iTunes gate asks it which of the owner's hands-off
 // rules a book trips. A fixer that decides what to do with trashed books
-// needs the trashed ones checked, because the guard RunPlan and RunApply run
+// needs the trashed ones checked, because the guard a plan and an apply run
 // passes over a soft-deleted book (it has nothing left to protect). A path
 // that cannot be settled still returns SkipGuardUnreadable, and a read error
 // is returned: neither may be read as clear.

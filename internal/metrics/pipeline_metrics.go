@@ -43,13 +43,6 @@ const (
 	ReviewViewSelection = "selection"
 )
 
-// Bounded label values for fixer_duration_seconds{phase}: the two framework
-// operations a repairs fixer runs under (internal/repairs/engine.go).
-const (
-	FixerPhasePlan  = "plan"
-	FixerPhaseApply = "apply"
-)
-
 var (
 	// metadataFetchTotal counts provider lookups by provider and by where the
 	// answer came from. The provider label is metadata.ProviderKey(src): a
@@ -84,23 +77,11 @@ var (
 		Name:      "number_leading_titles",
 		Help:      "PRIMARY books whose title starts with a digit, excluding titleutil.LegitNumberTitles; computed in the same scan as books_total",
 	})
-
-	// fixerDurationSeconds is the wall time of one repairs fixer run, by fixer
-	// id and phase. operation_duration_seconds{type} cannot show this: every
-	// fixer runs under the same two op types (repairs.plan, repairs.apply), so
-	// the fixer id has to be its own label. The id set is the registered fixer
-	// list (bounded by code, never by a request).
-	fixerDurationSeconds = prometheus.NewHistogramVec(prometheus.HistogramOpts{
-		Namespace: "audiobook_organizer",
-		Name:      "fixer_duration_seconds",
-		Help:      "Wall time of one repairs fixer run by fixer id and phase (plan, apply)",
-		Buckets:   []float64{0.1, 0.5, 1, 5, 10, 30, 60, 120, 300, 600, 1800, 3600, 7200},
-	}, []string{"fixer", "phase"})
 )
 
 // pipelineCollectors is what Register adds for this file.
 var pipelineCollectors = []prometheus.Collector{
-	metadataFetchTotal, reviewIndexRequestSeconds, numberLeadingTitlesGauge, fixerDurationSeconds,
+	metadataFetchTotal, reviewIndexRequestSeconds, numberLeadingTitlesGauge,
 }
 
 // IncMetadataFetch counts one provider lookup event. provider is
@@ -117,9 +98,3 @@ func ObserveReviewIndexRequest(view string, d time.Duration) {
 
 // SetNumberLeadingTitles publishes the number-leading primary-title count.
 func SetNumberLeadingTitles(n int) { numberLeadingTitlesGauge.Set(float64(n)) }
-
-// ObserveFixerDuration records one fixer run's wall time under its id and
-// phase (FixerPhasePlan or FixerPhaseApply).
-func ObserveFixerDuration(fixer, phase string, d time.Duration) {
-	fixerDurationSeconds.WithLabelValues(fixer, phase).Observe(d.Seconds())
-}

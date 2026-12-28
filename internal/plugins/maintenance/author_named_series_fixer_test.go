@@ -17,6 +17,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/repairrun"
 )
 
 // ansEnqueueDeps records the operations the fixer enqueues.
@@ -137,7 +138,7 @@ func newANSLibrary(t *testing.T) *ansLibrary {
 
 func (l *ansLibrary) plan(t *testing.T, f *authorNamedSeriesFixer) map[string]repairs.Row {
 	t.Helper()
-	res, err := repairs.RunPlan(context.Background(), f, nil, repairs.PlanDeps{Guard: l.st}, &fakeReporter{})
+	res, err := repairrun.Plan(context.Background(), f, nil, repairrun.Deps{Guard: l.st})
 	require.NoError(t, err)
 	byID := map[string]repairs.Row{}
 	for _, r := range res.Rows {
@@ -213,13 +214,12 @@ func TestAuthorNamedSeriesFixer_ApplyUnlinksJournalsAndIsUndoable(t *testing.T) 
 	l := newANSLibrary(t)
 	deps := &ansEnqueueDeps{store: l.st}
 	f := newAuthorNamedSeriesFixer(&Plugin{deps: deps})
-	res, err := repairs.RunPlan(context.Background(), f, nil, repairs.PlanDeps{Guard: l.st}, &fakeReporter{})
+	res, err := repairrun.Plan(context.Background(), f, nil, repairrun.Deps{Guard: l.st})
 	require.NoError(t, err)
 
 	const opID = "op-ans"
 	w := repairs.NewWriter(l.st, l.st, f.ID(), "bulk_update", "repairs-").WithJournal(l.st, l.st, opID)
-	out, err := repairs.RunApply(context.Background(), f, res, "plan-1",
-		[]string{l.elantris, l.coauthored}, false, repairs.ApplyDeps{Guard: l.st, Writer: w, OpID: opID}, &fakeReporter{})
+	out, err := repairrun.Apply(context.Background(), f, res, "plan-1", []string{l.elantris, l.coauthored}, repairrun.Deps{Guard: l.st, Writer: w, OpID: opID})
 	require.NoError(t, err)
 	require.Equal(t, 1, out.Applied, "%v", out.ByOutcome)
 	assert.Equal(t, 1, out.ByOutcome[repairs.OutcomeNotApplicable], "the co-authored row is never written")
@@ -255,7 +255,6 @@ func TestAuthorNamedSeriesFixer_ApplyUnlinksJournalsAndIsUndoable(t *testing.T) 
 	require.True(t, ok)
 	assert.Equal(t, []string{l.elantris}, p.BookIDs)
 	assert.False(t, p.Force, "series is no search input: a forced fetch would re-ask the same question")
-	assert.Equal(t, "op-fetch-1", out.FollowUp)
 
 	// The op revert restores both the link and the position.
 	rev, err := audiobooks.NewRevertService(l.st).RevertOperation(opID)
@@ -274,11 +273,10 @@ func TestAuthorNamedSeriesFixer_ApplyUnlinksJournalsAndIsUndoable(t *testing.T) 
 func TestAuthorNamedSeriesFixer_UndoLastApplyRestoresLink(t *testing.T) {
 	l := newANSLibrary(t)
 	f := newAuthorNamedSeriesFixer(&Plugin{deps: &ansEnqueueDeps{store: l.st}})
-	res, err := repairs.RunPlan(context.Background(), f, nil, repairs.PlanDeps{Guard: l.st}, &fakeReporter{})
+	res, err := repairrun.Plan(context.Background(), f, nil, repairrun.Deps{Guard: l.st})
 	require.NoError(t, err)
 	w := repairs.NewWriter(l.st, l.st, f.ID(), "bulk_update", "repairs-").WithJournal(l.st, l.st, "op-undo")
-	out, err := repairs.RunApply(context.Background(), f, res, "plan-1", []string{l.elantris}, false,
-		repairs.ApplyDeps{Guard: l.st, Writer: w, OpID: "op-undo"}, &fakeReporter{})
+	out, err := repairrun.Apply(context.Background(), f, res, "plan-1", []string{l.elantris}, repairrun.Deps{Guard: l.st, Writer: w, OpID: "op-undo"})
 	require.NoError(t, err)
 	require.Equal(t, 1, out.Applied, "%v", out.ByOutcome)
 
@@ -294,19 +292,15 @@ func TestAuthorNamedSeriesFixer_UndoLastApplyRestoresLink(t *testing.T) {
 }
 
 // A row whose link moved after the plan is refused as changed_since_plan and
-// not written; a dry run writes nothing and enqueues nothing.
-func TestAuthorNamedSeriesFixer_ChangedSincePlanAndDryRun(t *testing.T) {
+// not written; the plan writes nothing and enqueues nothing.
+func TestAuthorNamedSeriesFixer_ChangedSincePlan(t *testing.T) {
 	l := newANSLibrary(t)
 	deps := &ansEnqueueDeps{store: l.st}
 	f := newAuthorNamedSeriesFixer(&Plugin{deps: deps})
-	res, err := repairs.RunPlan(context.Background(), f, nil, repairs.PlanDeps{Guard: l.st}, &fakeReporter{})
+	res, err := repairrun.Plan(context.Background(), f, nil, repairrun.Deps{Guard: l.st})
 	require.NoError(t, err)
 
-	dry, err := repairs.RunApply(context.Background(), f, res, "plan-1", []string{l.elantris}, true,
-		repairs.ApplyDeps{Guard: l.st}, &fakeReporter{})
-	require.NoError(t, err)
-	assert.Equal(t, 1, dry.ByOutcome[repairs.OutcomeWouldApply])
-	assert.Empty(t, deps.defIDs, "a dry run enqueues nothing")
+	assert.Empty(t, deps.defIDs, "the plan enqueues nothing")
 
 	// The owner renumbers Elantris after the plan.
 	_, err = l.st.ModifyBook(l.elantris, func(b *database.Book) error { v := 7; b.SeriesSequence = &v; return nil })
@@ -316,8 +310,7 @@ func TestAuthorNamedSeriesFixer_ChangedSincePlanAndDryRun(t *testing.T) {
 	require.NoError(t, err)
 
 	w := repairs.NewWriter(l.st, l.st, f.ID(), "bulk_update", "repairs-").WithJournal(l.st, l.st, "op-csp")
-	out, err := repairs.RunApply(context.Background(), f, res, "plan-1", []string{l.elantris, l.warbreaker}, false,
-		repairs.ApplyDeps{Guard: l.st, Writer: w, OpID: "op-csp"}, &fakeReporter{})
+	out, err := repairrun.Apply(context.Background(), f, res, "plan-1", []string{l.elantris, l.warbreaker}, repairrun.Deps{Guard: l.st, Writer: w, OpID: "op-csp"})
 	require.NoError(t, err)
 	assert.Equal(t, 2, out.ChangedSincePlan, "%v", out.ByOutcome)
 	assert.Zero(t, out.Applied)
@@ -343,19 +336,17 @@ func TestAuthorNamedSeriesFixer_ApplyCompareAndSet(t *testing.T) {
 	assert.Empty(t, changes, "nothing is journaled for a write that was not made")
 }
 
-// A failed enqueue fails no row: the writes were made, the error is recorded.
-func TestAuthorNamedSeriesFixer_EnqueueFailureIsRecorded(t *testing.T) {
+// A failed enqueue fails no row and not the run: the writes were made.
+func TestAuthorNamedSeriesFixer_EnqueueFailureFailsNothing(t *testing.T) {
 	l := newANSLibrary(t)
 	deps := &ansEnqueueDeps{store: l.st, err: errors.New("queue down")}
 	f := newAuthorNamedSeriesFixer(&Plugin{deps: deps})
-	res, err := repairs.RunPlan(context.Background(), f, nil, repairs.PlanDeps{Guard: l.st}, &fakeReporter{})
+	res, err := repairrun.Plan(context.Background(), f, nil, repairrun.Deps{Guard: l.st})
 	require.NoError(t, err)
 	w := repairs.NewWriter(l.st, l.st, f.ID(), "bulk_update", "repairs-").WithJournal(l.st, l.st, "op-enq")
-	out, err := repairs.RunApply(context.Background(), f, res, "plan-1", []string{l.elantris}, false,
-		repairs.ApplyDeps{Guard: l.st, Writer: w, OpID: "op-enq"}, &fakeReporter{})
+	out, err := repairrun.Apply(context.Background(), f, res, "plan-1", []string{l.elantris}, repairrun.Deps{Guard: l.st, Writer: w, OpID: "op-enq"})
 	require.NoError(t, err)
 	assert.Equal(t, 1, out.Applied)
-	assert.Contains(t, out.FollowUpError, "queue down")
 }
 
 // Applying two books of one series in one run applies both: unlinking one
@@ -366,11 +357,10 @@ func TestAuthorNamedSeriesFixer_SiblingsApplyTogether(t *testing.T) {
 	l := newANSLibrary(t)
 	deps := &ansEnqueueDeps{store: l.st}
 	f := newAuthorNamedSeriesFixer(&Plugin{deps: deps})
-	res, err := repairs.RunPlan(context.Background(), f, nil, repairs.PlanDeps{Guard: l.st}, &fakeReporter{})
+	res, err := repairrun.Plan(context.Background(), f, nil, repairrun.Deps{Guard: l.st})
 	require.NoError(t, err)
 	w := repairs.NewWriter(l.st, l.st, f.ID(), "bulk_update", "repairs-").WithJournal(l.st, l.st, "op-sib")
-	out, err := repairs.RunApply(context.Background(), f, res, "plan-1", []string{l.elantris, l.warbreaker}, false,
-		repairs.ApplyDeps{Guard: l.st, Writer: w, OpID: "op-sib", Concurrency: 1}, &fakeReporter{})
+	out, err := repairrun.Apply(context.Background(), f, res, "plan-1", []string{l.elantris, l.warbreaker}, repairrun.Deps{Guard: l.st, Writer: w, OpID: "op-sib", Concurrency: 1})
 	require.NoError(t, err)
 	assert.Equal(t, 2, out.Applied, "%v", out.ByOutcome)
 	require.Len(t, deps.params, 1, "one fetch for the whole run")
@@ -385,11 +375,10 @@ func TestAuthorNamedSeriesFixer_SiblingsApplyTogether(t *testing.T) {
 func TestAuthorNamedSeriesFixer_HoldsTheSeriesForTheUndo(t *testing.T) {
 	l := newANSLibrary(t)
 	f := newAuthorNamedSeriesFixer(&Plugin{deps: &ansEnqueueDeps{store: l.st}})
-	res, err := repairs.RunPlan(context.Background(), f, nil, repairs.PlanDeps{Guard: l.st}, &fakeReporter{})
+	res, err := repairrun.Plan(context.Background(), f, nil, repairrun.Deps{Guard: l.st})
 	require.NoError(t, err)
 	w := repairs.NewWriter(l.st, l.st, f.ID(), "bulk_update", "repairs-").WithJournal(l.st, l.st, "op-hold")
-	out, err := repairs.RunApply(context.Background(), f, res, "plan-1", []string{l.elantris}, false,
-		repairs.ApplyDeps{Guard: l.st, Writer: w, OpID: "op-hold"}, &fakeReporter{})
+	out, err := repairrun.Apply(context.Background(), f, res, "plan-1", []string{l.elantris}, repairrun.Deps{Guard: l.st, Writer: w, OpID: "op-hold"})
 	require.NoError(t, err)
 	require.Equal(t, 1, out.Applied, "%v", out.ByOutcome)
 
@@ -465,12 +454,11 @@ func TestSeriesUndo_PositionIsNotWrittenIntoAnotherSeries(t *testing.T) {
 		t.Run(path, func(t *testing.T) {
 			l := newANSLibrary(t)
 			f := newAuthorNamedSeriesFixer(&Plugin{deps: &ansEnqueueDeps{store: l.st}})
-			res, err := repairs.RunPlan(context.Background(), f, nil, repairs.PlanDeps{Guard: l.st}, &fakeReporter{})
+			res, err := repairrun.Plan(context.Background(), f, nil, repairrun.Deps{Guard: l.st})
 			require.NoError(t, err)
 			const opID = "op-real"
 			w := repairs.NewWriter(l.st, l.st, f.ID(), "bulk_update", "repairs-").WithJournal(l.st, l.st, opID)
-			out, err := repairs.RunApply(context.Background(), f, res, "plan-1", []string{l.elantris}, false,
-				repairs.ApplyDeps{Guard: l.st, Writer: w, OpID: opID}, &fakeReporter{})
+			out, err := repairrun.Apply(context.Background(), f, res, "plan-1", []string{l.elantris}, repairrun.Deps{Guard: l.st, Writer: w, OpID: opID})
 			require.NoError(t, err)
 			require.Equal(t, 1, out.Applied)
 

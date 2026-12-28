@@ -211,7 +211,7 @@ func planFixerEntries() []planEntry {
 		}},
 		{id: junkTitlesFixerID, build: func(t *testing.T) planCase {
 			l := newJunkLib(t)
-			fx := newJunkTitleFixer(&Plugin{deps: fakeDeps{store: l.store}, standDownWait: noWait})
+			fx := newJunkTitleFixer(&Plugin{deps: fakeDeps{store: l.store}})
 			return planCase{st: l.store, fx: fx}
 		}},
 		{id: reparseFolderNamesFixerID, build: func(t *testing.T) planCase {

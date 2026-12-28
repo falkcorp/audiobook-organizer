@@ -18,6 +18,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/repairrun"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 )
 
@@ -31,24 +32,23 @@ func (rf *retiredFixture) enableApply() {
 // planAll runs the engine's plan (guards included) and returns the result.
 func (rf *retiredFixture) planAll() *repairs.PlanResult {
 	rf.t.Helper()
-	res, err := repairs.RunPlan(rf.cx(), rf.f, nil, repairs.PlanDeps{Guard: rf.st}, &fakeReporter{})
+	res, err := repairrun.Plan(rf.cx(), rf.f, nil, repairrun.Deps{Guard: rf.st})
 	require.NoError(rf.t, err)
 	return res
 }
 
 // applyRows runs the engine's apply of ids over res under opID.
-func (rf *retiredFixture) applyRows(f repairs.Fixer, res *repairs.PlanResult, ids []string, dry bool, opID string) *repairs.ApplyResult {
+func (rf *retiredFixture) applyRows(f repairs.Fixer, res *repairs.PlanResult, ids []string, opID string) *repairs.ApplyResult {
 	rf.t.Helper()
-	return rf.applyRowsAs(f, res, ids, dry, opID, "plan-1", "")
+	return rf.applyRowsAs(f, res, ids, opID, "plan-1", "")
 }
 
 // applyRowsAs is applyRows for the plan op planOpID and the user actorUserID the
 // apply op was enqueued for ("": enqueued by no user, a system apply).
-func (rf *retiredFixture) applyRowsAs(f repairs.Fixer, res *repairs.PlanResult, ids []string, dry bool, opID, planOpID, actorUserID string) *repairs.ApplyResult {
+func (rf *retiredFixture) applyRowsAs(f repairs.Fixer, res *repairs.PlanResult, ids []string, opID, planOpID, actorUserID string) *repairs.ApplyResult {
 	rf.t.Helper()
 	w := repairs.NewWriter(rf.st, rf.st, f.ID(), "bulk_update", "repairs-").WithJournal(rf.st, rf.st, opID).WithFieldStates(rf.st)
-	out, err := repairs.RunApply(rf.cx(), f, res, planOpID, ids, dry,
-		repairs.ApplyDeps{Guard: rf.st, Writer: w, OpID: opID, StandDown: &countingStandDown{}, ActorUserID: actorUserID}, &fakeReporter{})
+	out, err := repairrun.Apply(rf.cx(), f, res, planOpID, ids, repairrun.Deps{Guard: rf.st, Writer: w, OpID: opID, ActorUserID: actorUserID})
 	require.NoError(rf.t, err)
 	return out
 }
@@ -114,11 +114,12 @@ func TestRetiredApply_FlagOffRefuses(t *testing.T) {
 	require.True(t, repairs.IsPlanOnly(rf.f))
 	require.Contains(t, rf.f.Description(), "retire_versions_apply_enabled")
 	w := repairs.NewWriter(rf.st, rf.st, rf.f.ID(), "bulk_update", "repairs-").WithJournal(rf.st, rf.st, "op-off")
-	_, err := repairs.RunApply(context.Background(), rf.f, res, "plan-1", rf.applicableIDs(res), false,
-		repairs.ApplyDeps{Guard: rf.st, Writer: w, OpID: "op-off", StandDown: &countingStandDown{}}, &fakeReporter{})
-	require.ErrorIs(t, err, repairs.ErrPlanOnly)
+	ids := rf.applicableIDs(res)
+	out, err := repairrun.Apply(context.Background(), rf.f, res, "plan-1", ids, repairrun.Deps{Guard: rf.st, Writer: w, OpID: "op-off"})
+	require.NoError(t, err)
+	require.Equal(t, len(ids), out.ByOutcome[repairs.OutcomeNotApplicable], "%v", out.ByOutcome)
 
-	// Past the engine's refusal the fixer refuses itself.
+	// Past the kind's refusal the fixer refuses itself.
 	err = rf.f.Apply(context.Background(), w, res.Rows[0])
 	require.ErrorIs(t, err, errRetiredApplyDisabled)
 	require.ErrorContains(t, err, "retire_versions_apply_enabled")
@@ -133,29 +134,6 @@ func TestRetiredApply_FlagOnOffersApply(t *testing.T) {
 	require.False(t, repairs.IsPlanOnly(rf.f))
 	require.False(t, repairs.SkipsScanStandDown(rf.f))
 	require.NotContains(t, rf.f.Description(), "no Apply control")
-}
-
-// A dry run reports would_apply for every applicable row and writes nothing.
-func TestRetiredApply_DryRunWritesNothing(t *testing.T) {
-	rf := newRetiredFixture(t)
-	rf.enableApply()
-	rf.seedApplyLibrary()
-	res := rf.planAll()
-	ids := rf.applicableIDs(res)
-	require.Len(t, ids, 3, "would-retire, same-path and late")
-	before := snapshotLibrary(t, rf.st)
-
-	out := rf.applyRows(rf.f, res, ids, true, "op-dry")
-	require.True(t, out.DryRun)
-	require.Equal(t, 3, out.ByOutcome[repairs.OutcomeWouldApply], "%v", out.ByOutcome)
-	require.Zero(t, out.Applied)
-	require.Zero(t, out.BookWrites)
-	require.Zero(t, out.JournalRows)
-	require.Empty(t, rf.journalByType("op-dry"))
-	require.Equal(t, before, snapshotLibrary(t, rf.st))
-	vs, err := rf.st.GetRetiredVersionsFromBook(rf.ids["would-retire"])
-	require.NoError(t, err)
-	require.Empty(t, vs)
 }
 
 // A live apply: one row per category, plus a row that changed after the plan.
@@ -173,7 +151,7 @@ func TestRetiredApply_LiveApplyEveryCategory(t *testing.T) {
 	require.NoError(t, rf.st.CreateBookFile(&database.BookFile{BookID: rf.ids["late"], FilePath: rf.file("g1/late-2.mp3"), Format: "mp3"}))
 
 	const opID = "op-live"
-	out := rf.applyRows(rf.f, res, ids, false, opID)
+	out := rf.applyRows(rf.f, res, ids, opID)
 	require.Equal(t, 2, out.Applied, "%v %+v", out.ByOutcome, out.Rows)
 	require.Equal(t, 1, out.ChangedSincePlan, "%v", out.ByOutcome)
 	require.Equal(t, 2, out.ByOutcome[repairs.OutcomeNotApplicable], "kept and unresolved: %v", out.ByOutcome)
@@ -254,11 +232,11 @@ func TestRetiredApply_SecondRunAppliesNothing(t *testing.T) {
 	rf.seedApplyLibrary()
 	res := rf.planAll()
 	ids := rf.applicableIDs(res)
-	first := rf.applyRows(rf.f, res, ids, false, "op-first")
+	first := rf.applyRows(rf.f, res, ids, "op-first")
 	require.Equal(t, 3, first.Applied, "%v", first.ByOutcome)
 	after := snapshotLibrary(t, rf.st)
 
-	again := rf.applyRows(rf.f, res, ids, false, "op-again")
+	again := rf.applyRows(rf.f, res, ids, "op-again")
 	require.Zero(t, again.Applied, "%v", again.ByOutcome)
 	// Work that is done is skipped, not "changed since the plan": the book did
 	// not change under the plan, the plan's work was finished.
@@ -307,7 +285,7 @@ func TestRetiredApply_ResumeFinishesTheTail(t *testing.T) {
 	}
 	wr, holder := rf.ids["would-retire"], rf.ids["primary"]
 
-	out := rf.applyRows(rf.f, res, ids, false, "op-cut")
+	out := rf.applyRows(rf.f, res, ids, "op-cut")
 	require.Equal(t, 1, out.Partial, "%v %+v", out.ByOutcome, out.Rows)
 	require.Zero(t, out.Applied)
 	live, err := rf.st.GetBookFiles(wr)
@@ -318,7 +296,7 @@ func TestRetiredApply_ResumeFinishesTheTail(t *testing.T) {
 	require.Nil(t, b.MergedIntoBookID, "the tail did not finish")
 
 	armed.Store(false)
-	out = rf.applyRows(rf.f, res, ids, false, "op-resume")
+	out = rf.applyRows(rf.f, res, ids, "op-resume")
 	require.Equal(t, 1, out.Applied, "%v %+v", out.ByOutcome, out.Rows)
 	j := rf.journalByType("op-resume")
 	require.Zero(t, j[undo.ChangeTypeBookVersionCreate], "a resume mints no second version: %v", j)
@@ -335,7 +313,7 @@ func TestRetiredApply_ResumeFinishesTheTail(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, vs, 1, "one version, never two")
 
-	out = rf.applyRows(rf.f, res, ids, false, "op-done")
+	out = rf.applyRows(rf.f, res, ids, "op-done")
 	require.Zero(t, out.Applied, "%v", out.ByOutcome)
 }
 
@@ -360,7 +338,7 @@ func TestRetiredApply_SiblingShellsAtOnePath(t *testing.T) {
 		require.Equal(t, retCatWouldRetire, rf.retiredPlanRow(res, n).Class, "%s: the shells share a path only with each other", n)
 	}
 
-	out := rf.applyRows(rf.f, res, ids, false, "op-sib")
+	out := rf.applyRows(rf.f, res, ids, "op-sib")
 	require.Equal(t, 2, out.Applied, "%v %+v", out.ByOutcome, out.Rows)
 	require.Zero(t, out.ByOutcome[repairs.OutcomeChangedSincePlan], "%v", out.ByOutcome)
 	retired, err := rf.st.GetRetiredBookFiles(rf.ids["primary"])
@@ -385,7 +363,7 @@ func TestRetiredApply_CombineUndoAwareRowIsNoLongerHeld(t *testing.T) {
 	ids := rf.applicableIDs(res)
 	require.Len(t, ids, 2)
 
-	out := rf.applyRows(rf.f, res, ids, false, "op-held")
+	out := rf.applyRows(rf.f, res, ids, "op-held")
 	require.Equal(t, 2, out.Applied, "%v %+v", out.ByOutcome, out.Rows)
 	require.Zero(t, out.RetryLater, "%v", out.ByOutcome)
 	require.Equal(t, repairs.OutcomeApplied, retiredOutcomeOf(out, rf.ids["absorbed"]).Outcome)
@@ -435,7 +413,7 @@ func TestRetiredApply_ChainRehomesTheShellsRetiredVersions(t *testing.T) {
 	require.Len(t, held, 1)
 
 	res := rf.planAll()
-	out := rf.applyRows(rf.f, res, []string{rf.ids["middle"]}, false, "op-chain-2")
+	out := rf.applyRows(rf.f, res, []string{rf.ids["middle"]}, "op-chain-2")
 	require.Equal(t, 1, out.Applied, "%v %+v", out.ByOutcome, out.Rows)
 	held, err = rf.st.GetRetiredBookFiles(rf.ids["middle"])
 	require.NoError(t, err)
@@ -502,7 +480,7 @@ func TestRetiredApply_OneHolderIsOnePartition(t *testing.T) {
 			}
 		}
 		probe := &holderProbe{Fixer: rf.f, inFlight: map[string]int{}}
-		out := rf.applyRows(probe, res, ids, false, "op-part")
+		out := rf.applyRows(probe, res, ids, "op-part")
 		return probe.peak, out.Applied
 	}
 	peak, applied := run(false)
@@ -541,7 +519,7 @@ func TestRetiredApply_FreshPlanFinishesACutOffRetire(t *testing.T) {
 		return failingExternalIDs{inner, &armed}, err
 	}
 	wr, holder := rf.ids["would-retire"], rf.ids["primary"]
-	out := rf.applyRows(rf.f, res, []string{wr}, false, "op-cut")
+	out := rf.applyRows(rf.f, res, []string{wr}, "op-cut")
 	require.Equal(t, 1, out.Partial, "%v %+v", out.ByOutcome, out.Rows)
 	armed.Store(false)
 
@@ -552,7 +530,7 @@ func TestRetiredApply_FreshPlanFinishesACutOffRetire(t *testing.T) {
 	require.Contains(t, row.Reason, "external id")
 	require.Contains(t, rf.applicableIDs(fresh), wr)
 
-	out = rf.applyRows(rf.f, fresh, []string{wr}, false, "op-fresh")
+	out = rf.applyRows(rf.f, fresh, []string{wr}, "op-fresh")
 	require.Equal(t, 1, out.Applied, "%v %+v", out.ByOutcome, out.Rows)
 	j := rf.journalByType("op-fresh")
 	require.Zero(t, j[undo.ChangeTypeBookVersionCreate], "%v", j)
@@ -569,7 +547,7 @@ func TestRetiredApply_FreshPlanFinishesACutOffRetire(t *testing.T) {
 
 	// Done now: the next plan says so, and the plan that listed it applies nothing.
 	require.Equal(t, retCatAlreadyRetired, rf.retiredPlanRow(rf.planAll(), "would-retire").Class)
-	again := rf.applyRows(rf.f, fresh, []string{wr}, false, "op-fresh-again")
+	again := rf.applyRows(rf.f, fresh, []string{wr}, "op-fresh-again")
 	require.Zero(t, again.Applied, "%v", again.ByOutcome)
 	require.Equal(t, 1, again.ByOutcome[repairs.OutcomeNotApplicable], "%v", again.ByOutcome)
 }
@@ -622,7 +600,7 @@ func TestRetiredApply_DoesNotAdoptAnotherOpsEmptyVersion(t *testing.T) {
 
 	res := rf.planAll()
 	require.Equal(t, retCatWouldRetire, rf.retiredPlanRow(res, "adopt").Class)
-	out := rf.applyRows(rf.f, res, []string{rf.ids["adopt"]}, false, "op-other")
+	out := rf.applyRows(rf.f, res, []string{rf.ids["adopt"]}, "op-other")
 	require.Equal(t, 1, out.Applied, "%v %+v", out.ByOutcome, out.Rows)
 
 	minted := retiredVersionID("op-other", rf.ids["adopt"])
@@ -657,7 +635,7 @@ func TestRetiredApply_ResumeOfTheSameOpAdoptsItsEmptyVersion(t *testing.T) {
 	require.NoError(t, err)
 
 	res := rf.planAll()
-	out := rf.applyRows(rf.f, res, []string{rf.ids["adopt"]}, false, "op-resume")
+	out := rf.applyRows(rf.f, res, []string{rf.ids["adopt"]}, "op-resume")
 	require.Equal(t, 1, out.Applied, "%v %+v", out.ByOutcome, out.Rows)
 	vs, err := rf.st.GetRetiredVersionsFromBook(rf.ids["adopt"])
 	require.NoError(t, err)
@@ -788,7 +766,7 @@ func TestRetiredApply_ReadsTheLibraryWideStateOncePerRun(t *testing.T) {
 	f.now = rf.f.now
 	f.applyEnabled = func() bool { return true }
 
-	out := rf.applyRows(f, res, ids, false, "op-once")
+	out := rf.applyRows(f, res, ids, "op-once")
 	require.Equal(t, 4, out.Applied, "%v %+v", out.ByOutcome, out.Rows)
 	require.EqualValues(t, 1, c.series.Load(), "series are listed once per run, not per row")
 	require.EqualValues(t, 1, c.users.Load(), "users are listed once per run, not per row")
@@ -808,10 +786,10 @@ func flagSequence(answers ...bool) func() bool {
 	}
 }
 
-// The flag is read by the engine (PlanOnly, then NoScanStandDown) before the
-// run starts and by the fixer once when it begins. A flip between those reads
+// The flag is read by the kind (NoScanStandDown once a run, PlanOnly for every
+// row) and by the fixer once when the run begins. A flip between those reads
 // is not a failed row: nothing was written and the same plan applies again.
-func TestRetiredApply_FlagFlippingAsTheRunStartsIsRetryLaterNotFailed(t *testing.T) {
+func TestRetiredApply_FlagFlippingAsTheRunStartsFailsNoRow(t *testing.T) {
 	cases := []struct {
 		name    string
 		answers []bool
@@ -833,15 +811,16 @@ func TestRetiredApply_FlagFlippingAsTheRunStartsIsRetryLaterNotFailed(t *testing
 			require.Len(t, ids, 1)
 
 			rf.f.applyEnabled = flagSequence(tc.answers...)
-			out := rf.applyRows(rf.f, res, ids, false, "op-flip")
+			out := rf.applyRows(rf.f, res, ids, "op-flip")
 			require.Zero(t, out.Failed, "%v %+v", out.ByOutcome, out.Rows)
-			require.Equal(t, 1, out.RetryLater, "%v %+v", out.ByOutcome, out.Rows)
+			require.Zero(t, out.Applied, "%v %+v", out.ByOutcome, out.Rows)
+			require.Equal(t, 1, out.RetryLater+out.ByOutcome[repairs.OutcomeNotApplicable], "%v %+v", out.ByOutcome, out.Rows)
 			files, err := rf.st.GetBookFiles(rf.ids["shell"])
 			require.NoError(t, err)
 			require.NotEmpty(t, files, "nothing was written")
 
 			rf.enableApply()
-			out = rf.applyRows(rf.f, res, ids, false, "op-flip-again")
+			out = rf.applyRows(rf.f, res, ids, "op-flip-again")
 			require.Equal(t, 1, out.Applied, "%v %+v", out.ByOutcome, out.Rows)
 		})
 	}

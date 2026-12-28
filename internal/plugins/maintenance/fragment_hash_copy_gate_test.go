@@ -5,7 +5,6 @@ package maintenance
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"strings"
@@ -43,28 +42,14 @@ func requireHeld(t *testing.T, f *fragFixture, r repairs.Row, kind, child string
 	require.False(t, r.Applicable())
 	require.Contains(t, r.BookIDs, child)
 	require.NotEmpty(t, r.SkipReason)
-	out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+	out := f.apply(t, "op-plan", "op-apply", []string{r.RowID})
 	require.Zero(t, out.Applied, "%+v", out.Rows)
 	require.True(t, f.live(t, "c3"), "a held row never retires the child")
 }
 
 func hcPlanScoped(t *testing.T, f *fragFixture, opID string, bookIDs []string) *repairs.PlanResult {
 	t.Helper()
-	raw, err := json.Marshal(fragParams{BookIDs: bookIDs})
-	require.NoError(t, err)
-	params, err := json.Marshal(repairs.PlanParams{FixerID: fragFixerID, Params: raw})
-	require.NoError(t, err)
-	rep := &repairsOpReporter{id: opID}
-	require.NoError(t, f.p.runRepairsPlan(context.Background(), params, rep))
-	res, ok := rep.result.(*repairs.PlanResult)
-	require.True(t, ok)
-	data, err := json.Marshal(res)
-	require.NoError(t, err)
-	s := string(data)
-	f.ops.mu.Lock()
-	f.ops.rows[opID] = &database.OperationV2Row{ID: opID, DefID: repairs.PlanOpID, Status: "completed", ResultData: &s}
-	f.ops.mu.Unlock()
-	return res
+	return f.ops.plan(t, f.p, fragFixerID, opID, fragParams{BookIDs: bookIDs})
 }
 
 // B2: a hash shared by every empty file, a size that differs between the two
@@ -104,7 +89,7 @@ func TestFragmentFixer_HashCopyGate_DegenerateHashesAreHeld(t *testing.T) {
 			}
 			f.hcChild(t, "c3", title, "hash-p03")
 			tc.setup(t, f)
-			res := f.plan(t, "op-plan")
+			res := f.planStored(t, "op-plan")
 			require.Zero(t, res.Applicable, "%+v", res.ByClass)
 			r := hcOnlyRow(t, res)
 			require.Equal(t, hcRowPrefix(tc.want)+f.ids["c3"], r.RowID)
@@ -135,9 +120,9 @@ func TestFragmentFixer_HashCopyGate_UnknownDurationIsNotShort(t *testing.T) {
 	f := hcSeed(t)
 	child := f.hcChild(t, "c3", "Stray Recording", "hash-p03")
 	f.updateRow(t, child, f.rowIDs["c3"], func(r *database.BookFile) { r.Duration = nil })
-	r := hcOnlyRow(t, f.plan(t, "op-plan"))
+	r := hcOnlyRow(t, f.planStored(t, "op-plan"))
 	require.True(t, r.Applicable(), "%s: %s", r.Skipped, r.SkipReason)
-	require.Equal(t, 1, f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil).Applied)
+	require.Equal(t, 1, f.apply(t, "op-plan", "op-apply", []string{r.RowID}).Applied)
 }
 
 // S1: a child is retired only into a parent track that is really on disk, and
@@ -154,7 +139,7 @@ func TestFragmentFixer_HashCopyGate_AbsentFilesAreHeld(t *testing.T) {
 			} else {
 				require.NoError(t, os.Remove(f.path("lib/Stray c3/stray-c3.mp3")))
 			}
-			res := f.plan(t, "op-plan")
+			res := f.planStored(t, "op-plan")
 			require.Zero(t, res.Applicable)
 			r := hcOnlyRow(t, res)
 			require.Equal(t, fragClassHashCopy, r.Class, "held on the hash-copy class, not a ghost or moved row")
@@ -166,11 +151,11 @@ func TestFragmentFixer_HashCopyGate_AbsentFilesAreHeld(t *testing.T) {
 		t.Parallel()
 		f := hcSeed(t)
 		child := f.hcChild(t, "c3", "Stray Recording", "hash-p03")
-		r := hcOnlyRow(t, f.plan(t, "op-plan"))
+		r := hcOnlyRow(t, f.planStored(t, "op-plan"))
 		require.True(t, r.Applicable(), "%s: %s", r.Skipped, r.SkipReason)
 		require.Equal(t, hcRowID(f.ids["parent"], child), r.RowID)
 		require.NoError(t, os.Remove(f.path("lib/Alpha Omnibus/track-03.mp3")))
-		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID})
 		require.Zero(t, out.Applied, "%+v", out.Rows)
 		require.True(t, f.live(t, "c3"), "the only copy of the track stays live")
 	})
@@ -205,11 +190,11 @@ func TestFragmentFixer_HashCopyGate_SampledHashNeedsAWholeFileProof(t *testing.T
 	t.Run("identical bytes: proven, applied from the stored proof, undoable", func(t *testing.T) {
 		t.Parallel()
 		f, reads, _ := seed(t, true)
-		res := f.plan(t, "op-plan")
+		res := f.planStored(t, "op-plan")
 		r := hcOnlyRow(t, res)
 		require.True(t, r.Applicable(), "%s: %s", r.Skipped, r.SkipReason)
 		require.Equal(t, int32(2), reads.Load(), "both files read whole, once each")
-		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID})
 		require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 		require.Equal(t, int32(2), reads.Load(), "the apply re-stats the proven files, it does not read them again")
 		require.False(t, f.live(t, "c3"))
@@ -222,7 +207,7 @@ func TestFragmentFixer_HashCopyGate_SampledHashNeedsAWholeFileProof(t *testing.T
 	t.Run("same size, different bytes: held as a mismatch", func(t *testing.T) {
 		t.Parallel()
 		f, _, child := seed(t, false)
-		res := f.plan(t, "op-plan")
+		res := f.planStored(t, "op-plan")
 		require.Zero(t, res.Applicable)
 		requireHeld(t, f, hcOnlyRow(t, res), fragSkipPartialMismatch, child)
 	})
@@ -233,7 +218,7 @@ func TestFragmentFixer_HashCopyGate_SampledHashNeedsAWholeFileProof(t *testing.T
 		f.registeredFragFixer(t).wholeHashFn = func(context.Context, string) (fragFileSig, string, error) {
 			return fragFileSig{}, "", errors.New("read error")
 		}
-		res := f.plan(t, "op-plan")
+		res := f.planStored(t, "op-plan")
 		require.Zero(t, res.Applicable)
 		requireHeld(t, f, hcOnlyRow(t, res), fragSkipPartialUnproven, child)
 	})
@@ -241,10 +226,10 @@ func TestFragmentFixer_HashCopyGate_SampledHashNeedsAWholeFileProof(t *testing.T
 	t.Run("child rewritten after the plan: the apply refuses", func(t *testing.T) {
 		t.Parallel()
 		f, _, _ := seed(t, true)
-		r := hcOnlyRow(t, f.plan(t, "op-plan"))
+		r := hcOnlyRow(t, f.planStored(t, "op-plan"))
 		require.True(t, r.Applicable(), "%s: %s", r.Skipped, r.SkipReason)
 		require.NoError(t, os.WriteFile(f.path("lib/Stray c3/stray-c3.mp3"), fragFixtureBytes("rewritten", 1003), 0o644))
-		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID})
 		require.Zero(t, out.Applied, "%+v", out.Rows)
 		require.True(t, f.live(t, "c3"))
 	})
@@ -253,7 +238,7 @@ func TestFragmentFixer_HashCopyGate_SampledHashNeedsAWholeFileProof(t *testing.T
 		t.Parallel()
 		f, reads, _ := seed(t, false)
 		f.registeredFragFixer(t).partialHashAbove = 0 // the real threshold, far above 1003 bytes
-		r := hcOnlyRow(t, f.plan(t, "op-plan"))
+		r := hcOnlyRow(t, f.planStored(t, "op-plan"))
 		require.True(t, r.Applicable(), "%s: %s", r.Skipped, r.SkipReason)
 		require.Zero(t, reads.Load())
 	})
@@ -320,7 +305,7 @@ func TestFragmentFixer_HashCopyGate_NoHashIsReachableWithoutRecordedSizes(t *tes
 	f.row(t, "c3", id, p, "opening-theme.mp3", 0, 600, 0)
 	f.hcSetHash(t, "c3", "c3", "hash-p03")
 
-	res := f.plan(t, "op-plan")
+	res := f.planStored(t, "op-plan")
 	require.Equal(t, 1, res.SkippedByKind[fragSkipNoHash], "%+v", res.SkippedByKind)
 }
 

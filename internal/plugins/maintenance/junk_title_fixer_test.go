@@ -19,6 +19,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/repairrun"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 )
 
@@ -242,12 +243,11 @@ func newJunkLib(t *testing.T) *junkLib {
 
 func (l *junkLib) plan(t *testing.T) (*junkTitleFixer, *repairs.PlanResult, map[string]repairs.Row) {
 	t.Helper()
-	p := &Plugin{deps: fakeDeps{store: l.store}, standDownWait: noWait}
+	p := &Plugin{deps: fakeDeps{store: l.store}}
 	f := newJunkTitleFixer(p)
 	series, err := l.store.GetAllSeries()
 	require.NoError(t, err)
-	res, err := repairs.RunPlan(context.Background(), f, nil,
-		repairs.PlanDeps{Guard: l.store, Series: repairs.SeriesNamesFrom(series)}, &fakeReporter{})
+	res, err := repairrun.Plan(context.Background(), f, nil, repairrun.Deps{Guard: l.store, Series: repairs.SeriesNamesFrom(series)})
 	require.NoError(t, err)
 	byName := map[string]repairs.Row{}
 	for name, id := range l.ids {
@@ -399,11 +399,11 @@ func TestJunkTitleFixer_ApplyWritesTitleOnlyAndUndoRestoresIt(t *testing.T) {
 	series, err := lib.store.GetAllSeries()
 	require.NoError(t, err)
 	const opID = "op-junk-apply"
-	deps := repairs.ApplyDeps{Guard: lib.store, Series: repairs.SeriesNamesFrom(series), OpID: opID,
+	deps := repairrun.Deps{Guard: lib.store, Series: repairs.SeriesNamesFrom(series), OpID: opID,
 		Writer: repairs.NewWriter(lib.store, lib.store, f.ID(), "bulk_update", "repairs-").
 			WithJournal(lib.store, lib.store, opID).WithFieldStates(lib.store)}
 	sel := []string{rows["folder"].RowID, rows["prefix"].RowID, rows["frag1"].RowID}
-	out, err := repairs.RunApply(context.Background(), f, &plan, "plan-1", sel, false, deps, &fakeReporter{})
+	out, err := repairrun.Apply(context.Background(), f, &plan, "plan-1", sel, deps)
 	require.NoError(t, err)
 	require.Equal(t, 2, out.Applied, "outcomes %v", out.ByOutcome)
 	require.Equal(t, 1, out.ByOutcome[repairs.OutcomeNotApplicable], "the fragment is never written")
@@ -423,7 +423,7 @@ func TestJunkTitleFixer_ApplyWritesTitleOnlyAndUndoRestoresIt(t *testing.T) {
 	}
 
 	// Re-running the same apply (a resumed run) writes nothing twice.
-	again, err := repairs.RunApply(context.Background(), f, &plan, "plan-1", sel[:2], false, deps, &fakeReporter{})
+	again, err := repairrun.Apply(context.Background(), f, &plan, "plan-1", sel[:2], deps)
 	require.NoError(t, err)
 	require.Equal(t, 0, again.Applied)
 	require.Equal(t, 2, again.ChangedSincePlan)
@@ -456,8 +456,7 @@ func TestJunkTitleFixer_ApplyWritesTitleOnlyAndUndoRestoresIt(t *testing.T) {
 
 	// The fixer keeps no memory of its writes: after the undo, a fresh plan
 	// proposes the title again and the same fixer applies it again.
-	res2, err := repairs.RunPlan(context.Background(), f, nil,
-		repairs.PlanDeps{Guard: lib.store, Series: repairs.SeriesNamesFrom(series)}, &fakeReporter{})
+	res2, err := repairrun.Plan(context.Background(), f, nil, repairrun.Deps{Guard: lib.store, Series: repairs.SeriesNamesFrom(series)})
 	require.NoError(t, err)
 	var row2 repairs.Row
 	for _, r := range res2.Rows {
@@ -470,7 +469,7 @@ func TestJunkTitleFixer_ApplyWritesTitleOnlyAndUndoRestoresIt(t *testing.T) {
 	deps.OpID = "op-junk-apply-2"
 	deps.Writer = repairs.NewWriter(lib.store, lib.store, f.ID(), "bulk_update", "repairs-").
 		WithJournal(lib.store, lib.store, deps.OpID).WithFieldStates(lib.store)
-	re, err := repairs.RunApply(context.Background(), f, res2, "plan-2", []string{row2.RowID}, false, deps, &fakeReporter{})
+	re, err := repairrun.Apply(context.Background(), f, res2, "plan-2", []string{row2.RowID}, deps)
 	require.NoError(t, err)
 	require.Equal(t, 1, re.Applied, "outcomes %v", re.ByOutcome)
 	reapplied, err := lib.store.GetBookByID(lib.ids["folder"])
@@ -924,14 +923,14 @@ func (d filteredCacheDeps) CachedMetadataCandidates(bookID string) (*database.Me
 func TestJunkTitleFixer_CandidateReadIsTheFilteredRow(t *testing.T) {
 	lib := newJunkLib(t)
 	id := lib.ids["candidate"]
-	raw := newJunkTitleFixer(&Plugin{deps: fakeDeps{store: lib.store}, standDownWait: noWait})
+	raw := newJunkTitleFixer(&Plugin{deps: fakeDeps{store: lib.store}})
 	title, _, ok, err := raw.candidateTitle(&database.Book{ID: id}, "Alma Quedge")
 	require.NoError(t, err)
 	require.True(t, ok)
 	require.Equal(t, "Candidate Title", title)
 
 	filtered := newJunkTitleFixer(&Plugin{deps: filteredCacheDeps{fakeDeps: fakeDeps{store: lib.store},
-		filtered: map[string]*database.MetadataCandidateCache{id: {BookID: id}}}, standDownWait: noWait})
+		filtered: map[string]*database.MetadataCandidateCache{id: {BookID: id}}}})
 	_, _, ok, err = filtered.candidateTitle(&database.Book{ID: id}, "Alma Quedge")
 	require.NoError(t, err)
 	require.False(t, ok, "the filtered row has no candidate; the raw row must not be read")
@@ -954,10 +953,10 @@ func TestJunkTitleFixer_ProviderRecordedRowApplies(t *testing.T) {
 
 	series, err := lib.store.GetAllSeries()
 	require.NoError(t, err)
-	deps := repairs.ApplyDeps{Guard: lib.store, Series: repairs.SeriesNamesFrom(series), OpID: "op-junk-provider",
+	deps := repairrun.Deps{Guard: lib.store, Series: repairs.SeriesNamesFrom(series), OpID: "op-junk-provider",
 		Writer: repairs.NewWriter(lib.store, lib.store, f.ID(), "bulk_update", "repairs-").
 			WithJournal(lib.store, lib.store, "op-junk-provider").WithFieldStates(lib.store)}
-	out, err := repairs.RunApply(context.Background(), f, &plan, "plan-1", []string{rows["provider-agrees"].RowID}, false, deps, &fakeReporter{})
+	out, err := repairrun.Apply(context.Background(), f, &plan, "plan-1", []string{rows["provider-agrees"].RowID}, deps)
 	require.NoError(t, err)
 	require.Equal(t, 1, out.Applied, "outcomes %v", out.ByOutcome)
 	b, err := lib.store.GetBookByID(id)
@@ -1007,7 +1006,7 @@ func TestJunkTitleFixer_CandidateTitlePrefersTheBooksASIN(t *testing.T) {
 	}}
 	lib := newJunkLib(t)
 	f := newJunkTitleFixer(&Plugin{deps: filteredCacheDeps{fakeDeps: fakeDeps{store: lib.store},
-		filtered: map[string]*database.MetadataCandidateCache{"b1": row}}, standDownWait: noWait})
+		filtered: map[string]*database.MetadataCandidateCache{"b1": row}}})
 	asin := "B00BOOKASI"
 	title, score, ok, err := f.candidateTitle(&database.Book{ID: "b1", ASIN: &asin}, "Alma Quedge")
 	require.NoError(t, err)
@@ -1045,7 +1044,7 @@ func TestJunkTitleFixer_CandidateTitleSkipsCatalogManualOnly(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			row := &database.MetadataCandidateCache{BookID: "b1", Candidates: []json.RawMessage{cand("Synthetic Field Notes", tc.manual)}}
 			f := newJunkTitleFixer(&Plugin{deps: filteredCacheDeps{fakeDeps: fakeDeps{store: lib.store},
-				filtered: map[string]*database.MetadataCandidateCache{"b1": row}}, standDownWait: noWait})
+				filtered: map[string]*database.MetadataCandidateCache{"b1": row}}})
 			title, _, ok, err := f.candidateTitle(&database.Book{ID: "b1"}, "Alma Quedge")
 			require.NoError(t, err)
 			require.Equal(t, tc.want, ok)
@@ -1074,7 +1073,7 @@ func TestJunkTitleFixer_StaleCandidateRowIsNotProposed(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, marked.Stale, "the stored row carries the mark")
 
-	f := newJunkTitleFixer(&Plugin{deps: fakeDeps{store: lib.store}, standDownWait: noWait})
+	f := newJunkTitleFixer(&Plugin{deps: fakeDeps{store: lib.store}})
 	_, _, ok, err := f.candidateTitle(&database.Book{ID: id}, "Alma Quedge")
 	require.NoError(t, err)
 	require.False(t, ok, "a stale row offers no candidate title")
@@ -1098,7 +1097,7 @@ func TestJunkTitleFixer_CandidateTitleSkipsASINReplacedCandidates(t *testing.T) 
 	}}
 	lib := newJunkLib(t)
 	f := newJunkTitleFixer(&Plugin{deps: filteredCacheDeps{fakeDeps: fakeDeps{store: lib.store},
-		filtered: map[string]*database.MetadataCandidateCache{"b1": row}}, standDownWait: noWait})
+		filtered: map[string]*database.MetadataCandidateCache{"b1": row}}})
 	cur := "B00NEWASIN"
 	_, _, ok, err := f.candidateTitle(&database.Book{ID: "b1", ASIN: &cur}, "Alma Quedge")
 	require.NoError(t, err)
@@ -1126,7 +1125,7 @@ func TestJunkTitleFixer_CandidateTitleSkipsOwnerRejected(t *testing.T) {
 	}}
 	lib := newJunkLib(t)
 	f := newJunkTitleFixer(&Plugin{deps: filteredCacheDeps{fakeDeps: fakeDeps{store: lib.store},
-		filtered: map[string]*database.MetadataCandidateCache{"b1": row}}, standDownWait: noWait})
+		filtered: map[string]*database.MetadataCandidateCache{"b1": row}}})
 
 	title, _, ok, err := f.candidateTitle(&database.Book{ID: "b1"}, "Alma Quedge")
 	require.NoError(t, err)
@@ -1143,7 +1142,7 @@ func TestJunkTitleFixer_CandidateTitleSkipsOwnerRejected(t *testing.T) {
 	require.InDelta(t, 0.80, score, 1e-9)
 
 	failing := newJunkTitleFixer(&Plugin{deps: filteredCacheDeps{fakeDeps: fakeDeps{store: failingRejectionScanStore{lib.store}},
-		filtered: map[string]*database.MetadataCandidateCache{"b1": row}}, standDownWait: noWait})
+		filtered: map[string]*database.MetadataCandidateCache{"b1": row}}})
 	_, _, ok, err = failing.candidateTitle(&database.Book{ID: "b1"}, "Alma Quedge")
 	require.Error(t, err)
 	require.False(t, ok, "no candidate title with the rejections unreadable")

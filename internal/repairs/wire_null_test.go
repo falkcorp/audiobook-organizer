@@ -69,18 +69,6 @@ func TestPlanResult_NormalizeCoversStoredNulls(t *testing.T) {
 	require.JSONEq(t, `[]`, string(rows[0]["book_ids"]))
 }
 
-func TestRunApply_EarlyReturnsKeepRowsAnArray(t *testing.T) {
-	s := newMemStore()
-	f := &trimFixer{s: s}
-	plan := planFor(t, s, f)
-	// No row ids: RunApply returns the result with an error before any row.
-	res, err := RunApply(context.Background(), f, plan, "plan-1", nil, true, deps(s, nil), nopReporter{})
-	require.Error(t, err)
-	m := marshalMap(t, res)
-	require.JSONEq(t, `[]`, string(m["rows"]))
-	require.JSONEq(t, `{}`, string(m["by_outcome"]))
-}
-
 // LoadPlan is the one place a stored plan re-enters the wire path, so a stored
 // null must come back as an empty collection: a summary written with null
 // collections, and a stored row written with a null book_ids.

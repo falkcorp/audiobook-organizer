@@ -14,6 +14,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/repairrun"
 )
 
 type chapterFixture struct {
@@ -26,7 +27,7 @@ func newChapterFixture(t *testing.T) *chapterFixture {
 	st, err := database.NewPebbleStoreInMemory(t.TempDir())
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = st.Close() })
-	return &chapterFixture{t: t, st: st, f: newJunkTitleFixer(&Plugin{deps: fakeDeps{store: st}, standDownWait: noWait})}
+	return &chapterFixture{t: t, st: st, f: newJunkTitleFixer(&Plugin{deps: fakeDeps{store: st}})}
 }
 
 // book adds a book in dir whose files carry the titles, and returns its id and
@@ -61,7 +62,7 @@ func (c *chapterFixture) plan(list ...givenChapterNames) *repairs.PlanResult {
 	c.t.Helper()
 	raw, err := json.Marshal(junkTitleParams{Chapters: list})
 	require.NoError(c.t, err)
-	res, err := repairs.RunPlan(context.Background(), c.f, raw, repairs.PlanDeps{Guard: c.st}, &fakeReporter{})
+	res, err := repairrun.Plan(context.Background(), c.f, raw, repairrun.Deps{Guard: c.st})
 	require.NoError(c.t, err)
 	return res
 }
@@ -70,8 +71,7 @@ func (c *chapterFixture) apply(res *repairs.PlanResult, opID string, ids ...stri
 	c.t.Helper()
 	plan := roundTripPlan(c.t, res)
 	w := repairs.NewWriter(c.st, c.st, c.f.ID(), "bulk_update", "repairs-").WithJournal(c.st, c.st, opID).WithFieldStates(c.st)
-	out, err := repairs.RunApply(context.Background(), c.f, &plan, "plan-1", ids, false,
-		repairs.ApplyDeps{Guard: c.st, OpID: opID, Writer: w}, &fakeReporter{})
+	out, err := repairrun.Apply(context.Background(), c.f, &plan, "plan-1", ids, repairrun.Deps{Guard: c.st, OpID: opID, Writer: w})
 	require.NoError(c.t, err)
 	return out
 }

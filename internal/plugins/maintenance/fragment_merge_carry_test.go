@@ -82,7 +82,7 @@ func TestFragmentMergeCarry_ApplyCarriesAndRevertRestores(t *testing.T) {
 	require.Nil(t, before.Narrator)
 	require.Nil(t, before.CoverURL)
 
-	out := f.apply(t, "op-plan", "op-apply", []string{rowID}, nil)
+	out := f.apply(t, "op-plan", "op-apply", []string{rowID})
 	require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 
 	sb := carryBook(t, f, survivor)
@@ -157,7 +157,7 @@ func TestFragmentMergeCarry_SurvivorKeepsItsOwn(t *testing.T) {
 			b.CoverURL = carryStr("/api/v1/covers/local/sibling.jpg")
 		})
 	}
-	out := f.apply(t, "op-plan", "op-apply", []string{rowID}, nil)
+	out := f.apply(t, "op-plan", "op-apply", []string{rowID})
 	require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 
 	sb := carryBook(t, f, survivor)
@@ -186,7 +186,7 @@ func TestFragmentMergeCarry_DisagreeingNarratorsAreNotGuessed(t *testing.T) {
 	r := findRow(t, f.plan(t, "op-plan"), rowID)
 	require.False(t, r.Applicable())
 	require.Equal(t, fragSkipFillConflict, r.Skipped)
-	out := f.apply(t, "op-plan", "op-apply", []string{rowID}, nil)
+	out := f.apply(t, "op-plan", "op-apply", []string{rowID})
 	require.Zero(t, out.Applied, "%+v", out.Rows)
 	sb := carryBook(t, f, survivor)
 	require.Nil(t, sb.AddedAt, "nothing was written to the survivor")
@@ -383,7 +383,7 @@ func TestFragmentMergeCarry_PreviewHoldAndFingerprint(t *testing.T) {
 	require.True(t, again.Applicable(), "%s: %s", again.Skipped, again.SkipReason)
 	require.Empty(t, again.Proposed["carry"])
 
-	out := f.apply(t, "op-plan-2", "op-apply", []string{rowID}, nil)
+	out := f.apply(t, "op-plan-2", "op-apply", []string{rowID})
 	require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 	sb := carryBook(t, f, survivor)
 	require.True(t, sb.AddedAt.Equal(carryEarly))
@@ -423,7 +423,7 @@ func TestFragmentMergeCarry_JoinRowIsNotHeldByDisagreeingFragments(t *testing.T)
 	require.True(t, r.Applicable(), "a join carries nothing, so the fragments' narrators are no conflict: %s: %s", r.Skipped, r.SkipReason)
 	require.Empty(t, r.Proposed["carry"])
 	require.Equal(t, existing, r.Proposed["join"])
-	out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+	out := f.apply(t, "op-plan", "op-apply", []string{r.RowID})
 	require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 	f.requireRetiredInto(t, frags, existing)
 	require.Nil(t, carryBook(t, f, existing).AddedAt, "nothing was carried onto the existing book")
@@ -478,7 +478,7 @@ func TestFragmentMergeCarry_LockedFieldConflictDoesNotHold(t *testing.T) {
 	require.Contains(t, r.Proposed["carry"], "date added 2023-03-01")
 	require.NotContains(t, r.Proposed["carry"], "narrator")
 
-	out := f.apply(t, "op-plan", "op-apply", []string{rowID}, nil)
+	out := f.apply(t, "op-plan", "op-apply", []string{rowID})
 	require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 	sb := carryBook(t, f, survivor)
 	require.True(t, sb.AddedAt.Equal(carryEarly))
@@ -601,7 +601,7 @@ func TestFragmentMergeCarry_AuthorFillAndRevert(t *testing.T) {
 	require.True(t, r.Applicable(), "%s: %s", r.Skipped, r.SkipReason)
 	require.Contains(t, r.Proposed["carry"], `author "Dick Grayson"`)
 
-	out := f.apply(t, "op-plan", "op-apply", []string{rowID}, nil)
+	out := f.apply(t, "op-plan", "op-apply", []string{rowID})
 	require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 	sb := carryBook(t, f, survivor)
 	require.NotNil(t, sb.AuthorID)
@@ -707,7 +707,7 @@ func TestFragmentMergeCarry_DisagreeingAuthorsHoldOnEveryPath(t *testing.T) {
 		require.Equal(t, fragSkipMixedAuthors, r.Skipped)
 		require.Contains(t, r.SkipReason, "Dick Grayson")
 		require.Contains(t, r.SkipReason, "Barbara Gordon")
-		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID})
 		require.Zero(t, out.Applied, "%+v", out.Rows)
 		for _, id := range frags {
 			require.False(t, carryBook(t, f, id).IsSoftDeleted(), "nothing was retired")
@@ -721,7 +721,7 @@ func TestFragmentMergeCarry_DisagreeingAuthorsHoldOnEveryPath(t *testing.T) {
 		setCredits(t, f, others[1], a.placeholder, database.BookAuthor{AuthorID: a.placeholder, Role: "author"})
 		r := findRow(t, f.plan(t, "op-plan"), rowID)
 		require.True(t, r.Applicable(), "%s: %s", r.Skipped, r.SkipReason)
-		out := f.apply(t, "op-plan", "op-apply", []string{rowID}, nil)
+		out := f.apply(t, "op-plan", "op-apply", []string{rowID})
 		require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 		require.Equal(t, a.dick, *carryBook(t, f, survivor).AuthorID)
 	})
@@ -736,7 +736,7 @@ func TestFragmentMergeCarry_DisagreeingAuthorsHoldOnEveryPath(t *testing.T) {
 		setCredits(t, f, frags[1], twin, database.BookAuthor{AuthorID: twin, Role: "author"})
 		r := findRow(t, f.plan(t, "op-plan"), noParentRowID(f.path(dir), "year two"))
 		require.True(t, r.Applicable(), "one person under two author rows is no disagreement: %s: %s", r.Skipped, r.SkipReason)
-		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID})
 		require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 	})
 }
@@ -760,7 +760,7 @@ func TestFragmentMergeCarry_MixedAuthorsNeverJoinALiveBook(t *testing.T) {
 	require.Equal(t, fragClassExistingBook, r.Class)
 	require.False(t, r.Applicable())
 	require.Equal(t, fragSkipMixedAuthors, r.Skipped, r.SkipReason)
-	out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+	out := f.apply(t, "op-plan", "op-apply", []string{r.RowID})
 	require.Zero(t, out.Applied, "%+v", out.Rows)
 	for _, id := range frags {
 		require.False(t, carryBook(t, f, id).IsSoftDeleted(), "no fragment was retired into the live book")
@@ -806,7 +806,7 @@ func TestFragmentMergeCarry_AuthorTakesTheMostCompleteCreditList(t *testing.T) {
 		}
 		r := findRow(t, f.plan(t, "op-plan"), rowID)
 		require.True(t, r.Applicable(), "%s: %s", r.Skipped, r.SkipReason)
-		out := f.apply(t, "op-plan", "op-apply", []string{rowID}, nil)
+		out := f.apply(t, "op-plan", "op-apply", []string{rowID})
 		require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 		got := junction(t, f, survivor)
 		require.Len(t, got, 2, "the co-author is not dropped")
@@ -827,7 +827,7 @@ func TestFragmentMergeCarry_AuthorTakesTheMostCompleteCreditList(t *testing.T) {
 		require.False(t, r.Applicable())
 		require.Equal(t, fragSkipFillConflict, r.Skipped)
 		require.Contains(t, r.SkipReason, "co-authors")
-		out := f.apply(t, "op-plan", "op-apply", []string{rowID}, nil)
+		out := f.apply(t, "op-plan", "op-apply", []string{rowID})
 		require.Zero(t, out.Applied, "%+v", out.Rows)
 		require.Nil(t, carryBook(t, f, survivor).AuthorID)
 		// A disagreement that appears after planning stops the carry before its
@@ -979,7 +979,7 @@ func TestFragmentMergeCarry_RealCreditBehindPlaceholderPrimaryIsLeft(t *testing.
 	require.True(t, r.Applicable(), "%s: %s", r.Skipped, r.SkipReason)
 	require.NotContains(t, r.Proposed["carry"], "author", "the survivor already has an author: nothing is promised")
 	require.Contains(t, r.Proposed["carry"], "date added")
-	out := f.apply(t, "op-plan", "op-apply", []string{rowID}, nil)
+	out := f.apply(t, "op-plan", "op-apply", []string{rowID})
 	require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 	require.Equal(t, a.placeholder, *carryBook(t, f, survivor).AuthorID, "no author was written")
 	require.Len(t, junction(t, f, survivor), 2)
@@ -1042,7 +1042,7 @@ func TestFragmentMergeCarry_NarratorJunctionOnTheSurvivorIsNotOverwritten(t *tes
 	require.NotContains(t, r.Proposed["carry"], "narrator")
 	require.Contains(t, r.Proposed["carry"], "date added")
 
-	out := f.apply(t, "op-plan", "op-apply", []string{rowID}, nil)
+	out := f.apply(t, "op-plan", "op-apply", []string{rowID})
 	require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 	sb := carryBook(t, f, survivor)
 	require.True(t, sb.Narrator == nil || *sb.Narrator == "", "the column is not carried over a credited junction")

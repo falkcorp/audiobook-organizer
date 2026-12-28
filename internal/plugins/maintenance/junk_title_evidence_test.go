@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/repairrun"
 
 	"github.com/stretchr/testify/require"
 
@@ -431,8 +432,7 @@ func (l *evLib) rows(f *junkTitleFixer) map[string]repairs.Row {
 	l.t.Helper()
 	series, err := l.store.GetAllSeries()
 	require.NoError(l.t, err)
-	res, err := repairs.RunPlan(context.Background(), f, nil,
-		repairs.PlanDeps{Guard: l.store, Series: repairs.SeriesNamesFrom(series)}, &fakeReporter{})
+	res, err := repairrun.Plan(context.Background(), f, nil, repairrun.Deps{Guard: l.store, Series: repairs.SeriesNamesFrom(series)})
 	require.NoError(l.t, err)
 	out := map[string]repairs.Row{}
 	for name, id := range l.ids {
@@ -446,7 +446,7 @@ func (l *evLib) rows(f *junkTitleFixer) map[string]repairs.Row {
 }
 
 func (l *evLib) fixer() *junkTitleFixer {
-	return newJunkTitleFixer(&Plugin{deps: fakeDeps{store: l.store}, standDownWait: noWait})
+	return newJunkTitleFixer(&Plugin{deps: fakeDeps{store: l.store}})
 }
 
 // Fix 1: a provider's title and the title without its prefix outrank the

@@ -20,6 +20,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/masterlist"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/repairrun"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 )
 
@@ -50,21 +51,20 @@ func applyLine(title, author, asin string, runtimeMin int, status, finishedAt, l
 	return fmt.Sprintf("%s,%s,%s,,%s,%s,%s,%s,%s,%s,,", title, author, asin, num(runtimeMin), status, finishedAt, lastListened, num(pct), num(posSec))
 }
 
-func (l *mlLab) apply(plan *repairs.PlanResult, rowIDs []string, dryRun bool) map[string]repairs.RowResult {
+func (l *mlLab) apply(plan *repairs.PlanResult, rowIDs []string) map[string]repairs.RowResult {
 	l.t.Helper()
-	return l.applyWith(l.fixer, plan, rowIDs, dryRun)
+	return l.applyWith(l.fixer, plan, rowIDs)
 }
 
 // applyWith is apply through fixer f (the lab's own, or a wrapper that acts
 // between a row's re-plan and its write).
-func (l *mlLab) applyWith(f repairs.Fixer, plan *repairs.PlanResult, rowIDs []string, dryRun bool) map[string]repairs.RowResult {
+func (l *mlLab) applyWith(f repairs.Fixer, plan *repairs.PlanResult, rowIDs []string) map[string]repairs.RowResult {
 	l.t.Helper()
 	series, err := l.store.GetAllSeries()
 	require.NoError(l.t, err)
 	w := repairs.NewWriter(l.store, l.store, f.ID(), "bulk_update", "repairs-").
 		WithJournal(l.store, l.store, mlTestApplyOp).WithUserState(l.p.deps.UserReadStateStore())
-	res, err := repairs.RunApply(context.Background(), f, plan, mlTestPlanOp, rowIDs, dryRun,
-		repairs.ApplyDeps{Guard: l.store, Tags: repairsGuardTags(l.p.deps), Series: repairs.SeriesNamesFrom(series), Writer: w, OpID: mlTestApplyOp}, &fakeReporter{})
+	res, err := repairrun.Apply(context.Background(), f, plan, mlTestPlanOp, rowIDs, repairrun.Deps{Guard: l.store, Tags: repairsGuardTags(l.p.deps), Series: repairs.SeriesNamesFrom(series), Writer: w, OpID: mlTestApplyOp})
 	require.NoError(l.t, err)
 	out := map[string]repairs.RowResult{}
 	for _, r := range res.Rows {
@@ -233,7 +233,7 @@ func TestMasterListImport_ApplyWritesAndRevertRestores(t *testing.T) {
 	plan, _ := l.plan(listID)
 	require.Equal(t, 4, plan.Applicable)
 	ids := []string{"asin:B100000001", "asin:B100000005", "asin:B100000006", "asin:B100000007", "asin:B100000002"}
-	res := l.apply(plan, ids, false)
+	res := l.apply(plan, ids)
 	for _, id := range ids[:4] {
 		require.Equal(t, repairs.OutcomeApplied, res[id].Outcome, "%s: %+v", id, res[id])
 	}
@@ -333,10 +333,8 @@ func TestMasterListImport_DryRunWritesNothing(t *testing.T) {
 	require.Equal(t, 2, plan.Applicable)
 	require.Equal(t, mlReadElsewhere, rows["asin:B100000099"].Class)
 	before := l.dump()
-	res := l.apply(plan, []string{"asin:B100000001", "asin:B100000099"}, true)
-	assert.Equal(t, repairs.OutcomeWouldApply, res["asin:B100000001"].Outcome, "%+v", res)
-	assert.Equal(t, repairs.OutcomeWouldApply, res["asin:B100000099"].Outcome, "%+v", res)
-	assert.Equal(t, before, l.dump(), "a dry run changes no key")
+	l.plan(listID)
+	assert.Equal(t, before, l.dump(), "a plan changes no key")
 }
 
 // A local listen between the plan and the apply wins: the row is refused as
@@ -352,7 +350,7 @@ func TestMasterListImport_NewerLocalWinsAtApply(t *testing.T) {
 	require.NoError(t, l.store.SetUserPositionAt(l.user, l.ids["fresh"], "abs", 120, mlFinishedAt.Add(time.Hour)))
 	l.setState("fresh", database.UserBookState{Status: database.UserBookStatusInProgress, ProgressPct: 1,
 		LastActivityAt: mlFinishedAt.Add(time.Hour), LastSegmentID: "abs"})
-	res := l.apply(plan, []string{"asin:B100000001"}, false)
+	res := l.apply(plan, []string{"asin:B100000001"})
 	require.Equal(t, repairs.OutcomeChangedSincePlan, res["asin:B100000001"].Outcome)
 	require.Equal(t, mlSkipNewerLocal, res["asin:B100000001"].Skipped)
 	require.Equal(t, database.UserBookStatusInProgress, l.state("fresh").Status)
@@ -374,7 +372,7 @@ func TestMasterListImport_ReplanRematchesTheLibrary(t *testing.T) {
 	require.True(t, rows["asin:B100000001"].Applicable())
 
 	l.book("rival", mlBook{title: "Fresh Finish", author: "Pat Example", asin: "B100000001", vg: "vg-b", primary: &yes, minutes: 600})
-	res := l.apply(plan, []string{"asin:B100000001"}, false)
+	res := l.apply(plan, []string{"asin:B100000001"})
 	require.Equal(t, repairs.OutcomeChangedSincePlan, res["asin:B100000001"].Outcome, "%+v", res)
 	require.Equal(t, mlAmbiguous, res["asin:B100000001"].Skipped)
 	require.Nil(t, l.state("fresh"))
@@ -389,7 +387,7 @@ func TestMasterListImport_ApplySurvivesTheListBeingDeleted(t *testing.T) {
 		applyLine("Fresh Finish", "Pat Example", "B100000001", 600, "finished", mlTS(mlFinishedAt), "", 0, 0))
 	plan, _ := l.plan(listID)
 	require.NoError(t, database.NewMasterListStore(l.store.DB()).DeleteList(listID))
-	res := l.apply(plan, []string{"asin:B100000001"}, false)
+	res := l.apply(plan, []string{"asin:B100000001"})
 	require.Equal(t, repairs.OutcomeApplied, res["asin:B100000001"].Outcome, "%+v", res)
 	require.Equal(t, database.UserBookStatusFinished, l.state("fresh").Status)
 }
@@ -410,7 +408,7 @@ func TestMasterListImport_ReadElsewhereRecordApplyIdempotentAndUndo(t *testing.T
 	require.Equal(t, 2, plan.ByClass[mlReadElsewhere], "the count the plan summary shows")
 	require.Equal(t, map[string]string{"user": l.user, "read_status": "finished", "finished_at": fin}, r.Proposed)
 
-	res := l.apply(plan, []string{"asin:B100000099", "asin:B100000098"}, false)
+	res := l.apply(plan, []string{"asin:B100000099", "asin:B100000098"})
 	require.Equal(t, repairs.OutcomeApplied, res["asin:B100000099"].Outcome, "%+v", res)
 	require.Equal(t, repairs.OutcomeApplied, res["asin:B100000098"].Outcome, "%+v", res)
 
@@ -475,7 +473,7 @@ func TestMasterListImport_RecordCreatedSincePlanIsSeenByTheRecheck(t *testing.T)
 	other := database.MasterListElsewhere{ID: id, UserID: l.user, ListID: "another-list", Title: "Someone else's"}
 	require.NoError(t, st.CreateElsewhere(other))
 
-	res := l.apply(plan, []string{"asin:B100000099"}, false)
+	res := l.apply(plan, []string{"asin:B100000099"})
 	require.Equal(t, repairs.OutcomeChangedSincePlan, res["asin:B100000099"].Outcome, "%+v", res)
 	require.Equal(t, mlSkipAlreadyRecorded, res["asin:B100000099"].Skipped)
 	got, err := st.GetElsewhere(id)
@@ -521,7 +519,7 @@ func TestMasterListImport_RecordCreatedSincePlanIsKept(t *testing.T) {
 	require.NoError(t, st.CreateElsewhere(other))
 	l.p.deps = hidingDeps{store: l.store, lists: hidingLists{st}}
 
-	res := l.apply(plan, []string{"asin:B100000099"}, false)
+	res := l.apply(plan, []string{"asin:B100000099"})
 	require.Equal(t, repairs.OutcomeChangedSincePlan, res["asin:B100000099"].Outcome, "%+v", res)
 	require.Empty(t, res["asin:B100000099"].Skipped, "the re-check passed: the refusal came from the create inside the write")
 	require.Contains(t, res["asin:B100000099"].Error, "created since the plan")
@@ -641,7 +639,7 @@ func TestMasterListImport_ReadElsewhereHeldForRowDataProblems(t *testing.T) {
 			applicable = append(applicable, r.RowID)
 		}
 	}
-	res := l.apply(plan, applicable, false)
+	res := l.apply(plan, applicable)
 	require.Len(t, res, 1)
 	require.Equal(t, repairs.OutcomeApplied, res[clean.RowID].Outcome, "%+v", res)
 	recs, err := st.ListElsewhere("")
@@ -666,7 +664,7 @@ func TestMasterListImport_FutureTimeAtApplyIsItsOwnSkip(t *testing.T) {
 	require.Equal(t, 2, plan.Applicable)
 
 	l.fixer.now = func() time.Time { return l.now.Add(-30 * 24 * time.Hour) }
-	res := l.apply(plan, []string{"asin:B100000001", "asin:B100000099"}, false)
+	res := l.apply(plan, []string{"asin:B100000001", "asin:B100000099"})
 	for _, id := range []string{"asin:B100000001", "asin:B100000099"} {
 		require.Equal(t, repairs.OutcomeChangedSincePlan, res[id].Outcome, "%s: %+v", id, res[id])
 		require.Equal(t, mlSkipFutureTimestamp, res[id].Skipped, "%s", id)
@@ -767,7 +765,7 @@ func TestMasterListImport_ApplyRechecksTargetBookAndUser(t *testing.T) {
 				b.MarkedForDeletionAt = &now
 			})
 		}}
-		res := l.applyWith(f, plan, []string{"asin:B100000001"}, false)
+		res := l.applyWith(f, plan, []string{"asin:B100000001"})
 		r := res["asin:B100000001"]
 		require.Equal(t, repairs.OutcomeChangedSincePlan, r.Outcome, "%+v", r)
 		require.Contains(t, r.Error, "trash")
@@ -785,7 +783,7 @@ func TestMasterListImport_ApplyRechecksTargetBookAndUser(t *testing.T) {
 				b.MarkedForDeletionAt = &now
 			})
 		}}
-		res := l.applyWith(f, plan, []string{"asin:B100000001"}, false)
+		res := l.applyWith(f, plan, []string{"asin:B100000001"})
 		r := res["asin:B100000001"]
 		require.Equal(t, repairs.OutcomeChangedSincePlan, r.Outcome, "%+v", r)
 		require.Contains(t, r.Error, "merged into "+l.ids["survivor"], "held with the survivor named, not followed")
@@ -805,7 +803,7 @@ func TestMasterListImport_ApplyRechecksTargetBookAndUser(t *testing.T) {
 			var gone atomic.Bool
 			l.p.deps = vanishingDeps{store: l.store, us: vanishingUsers{UserReadStateStore: NewUserReadStateStore(l.store), gone: &gone}}
 			f := &actingFixer{masterListImportFixer: l.fixer, after: func() { gone.Store(true) }}
-			res := l.applyWith(f, plan, []string{rowID}, false)
+			res := l.applyWith(f, plan, []string{rowID})
 			require.Equal(t, repairs.OutcomeChangedSincePlan, res[rowID].Outcome, "%+v", res[rowID])
 			require.Contains(t, res[rowID].Error, "is no longer an active user")
 			nothingWritten(t, l, true)
@@ -817,18 +815,15 @@ func TestMasterListImport_ApplyRechecksTargetBookAndUser(t *testing.T) {
 		var gone atomic.Bool
 		gone.Store(true)
 		l.p.deps = vanishingDeps{store: l.store, us: vanishingUsers{UserReadStateStore: NewUserReadStateStore(l.store), gone: &gone}}
-		for _, dry := range []bool{true, false} {
-			res := l.apply(plan, []string{"asin:B100000001"}, dry)
-			r := res["asin:B100000001"]
-			require.Equal(t, repairs.OutcomeFailed, r.Outcome, "dry=%v: %+v", dry, r)
-			require.Contains(t, r.Error, "is no longer an active user", "a dry run must not say would_apply for a user who is gone")
-		}
+		r := l.apply(plan, []string{"asin:B100000001"})["asin:B100000001"]
+		require.Equal(t, repairs.OutcomeFailed, r.Outcome, "%+v", r)
+		require.Contains(t, r.Error, "is no longer an active user")
 		nothingWritten(t, l, false)
 	})
 
 	t.Run("live book and user write as planned", func(t *testing.T) {
 		l, plan := setup(t)
-		res := l.apply(plan, []string{"asin:B100000001", "asin:B100000099"}, false)
+		res := l.apply(plan, []string{"asin:B100000001", "asin:B100000099"})
 		require.Equal(t, repairs.OutcomeApplied, res["asin:B100000001"].Outcome, "%+v", res)
 		require.Equal(t, repairs.OutcomeApplied, res["asin:B100000099"].Outcome, "%+v", res)
 		require.Equal(t, database.UserBookStatusFinished, l.state("fresh").Status)
@@ -848,7 +843,7 @@ func TestMasterListImport_ReadElsewhereDedupedByAnyIdentifier(t *testing.T) {
 		csvLine("Same Book", "Zed Elsewhere", "B100000051", mlISBN13, "", "", "", "", "finished", fin))
 	plan1, rows1 := l.plan(list1)
 	require.Equal(t, mlReadElsewhere, rows1["asin:B100000051"].Class)
-	res := l.apply(plan1, []string{"asin:B100000051"}, false)
+	res := l.apply(plan1, []string{"asin:B100000051"})
 	require.Equal(t, repairs.OutcomeApplied, res["asin:B100000051"].Outcome, "%+v", res)
 
 	// Another user has the second book on record: no bearing on this user.
@@ -869,7 +864,7 @@ func TestMasterListImport_ReadElsewhereDedupedByAnyIdentifier(t *testing.T) {
 	require.Equal(t, mlReadElsewhere, diff.Class)
 	require.True(t, diff.Applicable())
 
-	res = l.apply(plan2, []string{diff.RowID}, false)
+	res = l.apply(plan2, []string{diff.RowID})
 	require.Equal(t, repairs.OutcomeApplied, res[diff.RowID].Outcome, "%+v", res)
 	mine, err := st.ListElsewhere(l.user)
 	require.NoError(t, err)
@@ -902,7 +897,7 @@ func TestMasterListImport_ReadElsewhereNotDedupedByUnlabelledSourceID(t *testing
 	require.Equal(t, mlReadElsewhere, rows1["asin:B100000061"].Class)
 	byTitle1 := mlRowsByTitle(plan1)
 	require.Equal(t, mlReadElsewhere, byTitle1["Gamma Tale"].Class, "%+v", byTitle1["Gamma Tale"])
-	res := l.apply(plan1, []string{"asin:B100000061", byTitle1["Gamma Tale"].RowID}, false)
+	res := l.apply(plan1, []string{"asin:B100000061", byTitle1["Gamma Tale"].RowID})
 	require.Equal(t, repairs.OutcomeApplied, res["asin:B100000061"].Outcome, "%+v", res)
 	require.Equal(t, repairs.OutcomeApplied, res[byTitle1["Gamma Tale"].RowID].Outcome, "%+v", res)
 
@@ -918,7 +913,7 @@ func TestMasterListImport_ReadElsewhereNotDedupedByUnlabelledSourceID(t *testing
 	require.Equal(t, mlReadElsewhere, delta.Class, "a row keyed only by an unlabelled id is not another list's record: %+v", delta)
 	require.True(t, delta.Applicable())
 
-	res = l.apply(plan2, []string{beta.RowID, delta.RowID}, false)
+	res = l.apply(plan2, []string{beta.RowID, delta.RowID})
 	require.Equal(t, repairs.OutcomeApplied, res[beta.RowID].Outcome, "%+v", res)
 	require.Equal(t, repairs.OutcomeApplied, res[delta.RowID].Outcome, "%+v", res)
 	mine, err := st.ListElsewhere(l.user)

@@ -77,7 +77,7 @@ func TestFragmentFixer_CopyContentProof(t *testing.T) {
 		rows0, err := f.s.GetBookFiles(parent)
 		require.NoError(t, err)
 
-		res := f.plan(t, "op-plan")
+		res := f.planStored(t, "op-plan")
 		r := findRow(t, res, "copy:"+parent)
 		require.True(t, r.Applicable(), "%s: %s", r.Skipped, r.SkipReason)
 		// The iTunes-linked parent and the iTunes Media copy are ordinary
@@ -88,7 +88,7 @@ func TestFragmentFixer_CopyContentProof(t *testing.T) {
 			require.Contains(t, ev, "content hash equal at plan time: sha256:", ev)
 		}
 
-		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID})
 		require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 		for _, role := range []string{"libA", "libB", "itm"} {
 			b, err := f.s.GetBookByID(f.ids[role])
@@ -124,7 +124,7 @@ func TestFragmentFixer_CopyContentProof(t *testing.T) {
 		linkParentToITunes(t, f)
 		f.writeSame(t, "parent bytes", hpParent)
 		f.writeSame(t, "other bytes", hpLibA, hpLibB)
-		res := f.plan(t, "op-plan")
+		res := f.planStored(t, "op-plan")
 		for _, role := range []string{"libA", "libB"} {
 			r := findRow(t, res, fragClassHeld+":"+f.ids[role])
 			require.Equal(t, fragClassHeld, r.Class)
@@ -143,7 +143,7 @@ func TestFragmentFixer_CopyContentProof(t *testing.T) {
 		f := copyClaimantsFixture(t, false)
 		f.writeSame(t, "same", hpParent, hpLibA)
 		f.writeSame(t, "other bytes", hpLibB)
-		res := f.plan(t, "op-plan")
+		res := f.planStored(t, "op-plan")
 		r := findRow(t, res, "copy:"+f.ids["parent"])
 		require.True(t, r.Applicable(), "%s: %s", r.Skipped, r.SkipReason)
 		require.ElementsMatch(t, []string{f.ids["parent"], f.ids["libA"]}, r.BookIDs)
@@ -161,7 +161,7 @@ func TestFragmentFixer_CopyContentProof(t *testing.T) {
 			f := copyClaimantsFixture(t, false)
 			linkParentToITunes(t, f)
 			f.writeSame(t, "same", hpParent, hpLibA, hpLibB)
-			r := findRow(t, f.plan(t, "op-plan"), "copy:"+f.ids["parent"])
+			r := findRow(t, f.planStored(t, "op-plan"), "copy:"+f.ids["parent"])
 			require.True(t, r.Applicable(), "%s: %s", r.Skipped, r.SkipReason)
 			// Rewritten in place: same size, and a distinct mtime so the
 			// filesystem's timestamp granularity cannot hide it.
@@ -169,7 +169,7 @@ func TestFragmentFixer_CopyContentProof(t *testing.T) {
 			require.NoError(t, os.WriteFile(p, fragFixtureBytes("rewritten", 2002), 0o644))
 			later := time.Now().Add(time.Hour)
 			require.NoError(t, os.Chtimes(p, later, later))
-			out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+			out := f.apply(t, "op-plan", "op-apply", []string{r.RowID})
 			require.Zero(t, out.Applied, "%+v", out.Rows)
 			require.Equal(t, repairs.OutcomeChangedSincePlan, out.Rows[0].Outcome, "%+v", out.Rows)
 			require.True(t, f.live(t, "libA"))
@@ -181,7 +181,7 @@ func TestFragmentFixer_CopyContentProof(t *testing.T) {
 		t.Parallel()
 		f := copyClaimantsFixture(t, false)
 		f.writeSame(t, "same", hpParent, hpLibA, hpLibB)
-		planned := findRow(t, f.plan(t, "op-plan"), "copy:"+f.ids["parent"])
+		planned := findRow(t, f.planStored(t, "op-plan"), "copy:"+f.ids["parent"])
 		fx := newFragmentFixer(f.p)
 		var reads atomic.Int64
 		fx.hashFn = func(p string) (fragFileSig, string, error) { reads.Add(1); return fragHashFile(p) }
@@ -209,7 +209,7 @@ func TestFragmentFixer_CopyContentProof(t *testing.T) {
 			}
 			return fragHashFile(p)
 		}
-		res := f.plan(t, "op-plan")
+		res := f.planStored(t, "op-plan")
 		proven := findRow(t, res, "copy:"+f.ids["parent"])
 		require.ElementsMatch(t, []string{f.ids["parent"], f.ids["libB"]}, proven.BookIDs)
 		r := findRow(t, res, fragRowCopyUnproven+":"+f.ids["parent"])
@@ -232,7 +232,7 @@ func TestFragmentFixer_CopyContentProof(t *testing.T) {
 			mu.Unlock()
 			return fragHashFile(p)
 		}
-		res := f.plan(t, "op-plan")
+		res := f.planStored(t, "op-plan")
 		require.True(t, findRow(t, res, "copy:"+f.ids["parent"]).Applicable())
 		mu.Lock()
 		defer mu.Unlock()
@@ -275,7 +275,7 @@ func TestFragmentFixer_CopyContentProof(t *testing.T) {
 		p := f.path(hpLibA)
 		fi, err := os.Stat(p)
 		require.NoError(t, err)
-		r := findRow(t, f.plan(t, "op-plan"), "copy:"+f.ids["parent"])
+		r := findRow(t, f.planStored(t, "op-plan"), "copy:"+f.ids["parent"])
 		require.True(t, r.Applicable(), "%s: %s", r.Skipped, r.SkipReason)
 		// Other bytes, same size, the old mtime restored, renamed over: size
 		// and mtime both match the plan's; the inode and ctime do not.
@@ -287,7 +287,7 @@ func TestFragmentFixer_CopyContentProof(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, fi.Size(), now.Size())
 		require.True(t, fi.ModTime().Equal(now.ModTime()), "the probe keeps size and mtime")
-		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID})
 		require.Zero(t, out.Applied, "%+v", out.Rows)
 		require.Equal(t, repairs.OutcomeChangedSincePlan, out.Rows[0].Outcome, "%+v", out.Rows)
 		require.True(t, f.live(t, "libA"))
@@ -308,7 +308,7 @@ func TestFragmentFixer_CopyContentProof(t *testing.T) {
 			p := f.path(hpLibA)
 			require.NoError(t, os.Remove(p))
 			require.NoError(t, tc.link(f.path(hpParent), p))
-			res := f.plan(t, "op-plan")
+			res := f.planStored(t, "op-plan")
 			a := findRow(t, res, fragClassHeld+":"+f.ids["libA"])
 			require.Equal(t, fragSkipCopyUnproven, a.Skipped)
 			require.False(t, a.Applicable())
@@ -338,7 +338,7 @@ func TestFragmentFixer_CopyContentProof(t *testing.T) {
 		f.row(t, "copy", id, c, "02.mp3", big, 590, 0)
 		var reads atomic.Int64
 		f.registeredFragFixer(t).hashFn = func(p string) (fragFileSig, string, error) { reads.Add(1); return fragHashFile(p) }
-		r := findRow(t, f.plan(t, "op-plan"), fragRowCopyUnproven+":"+parent)
+		r := findRow(t, f.planStored(t, "op-plan"), fragRowCopyUnproven+":"+parent)
 		require.Equal(t, fragSkipCopyUnproven, r.Skipped)
 		require.ElementsMatch(t, []string{parent, id}, r.BookIDs)
 		require.Contains(t, r.SkipReason, "content not compared")

@@ -13,6 +13,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/repairrun"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 )
 
@@ -31,7 +32,7 @@ func newTFLib(t *testing.T) *tfLib {
 	st, err := database.NewPebbleStoreInMemory(t.TempDir())
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = st.Close() })
-	p := &Plugin{deps: fakeDeps{store: st}, standDownWait: noWait}
+	p := &Plugin{deps: fakeDeps{store: st}}
 	return &tfLib{t: t, store: st, p: p, fixer: newTagFranchiseFixer(p), ids: map[string]string{}}
 }
 
@@ -62,7 +63,7 @@ func (l *tfLib) plan() (*repairs.PlanResult, map[string]repairs.Row) {
 	l.t.Helper()
 	series, err := l.store.GetAllSeries()
 	require.NoError(l.t, err)
-	res, err := repairs.RunPlan(context.Background(), l.fixer, nil, l.p.repairsPlanDeps(l.store, series), &fakeReporter{})
+	res, err := repairrun.Plan(context.Background(), l.fixer, nil, l.p.repairsDeps(l.store, series))
 	require.NoError(l.t, err)
 	stored := roundTripPlan(l.t, res)
 	byKey := map[string]repairs.Row{}
@@ -82,8 +83,7 @@ func (l *tfLib) apply(plan *repairs.PlanResult, rowIDs []string) *repairs.ApplyR
 	require.NoError(l.t, err)
 	w := repairs.NewWriter(l.store, l.store, l.fixer.ID(), "bulk_update", "repairs-").
 		WithJournal(l.store, l.store, tfTestOpID).WithTags(l.p.deps.BookTagWriter())
-	res, err := repairs.RunApply(context.Background(), l.fixer, plan, "op-tag-franchise-plan", rowIDs, false,
-		repairs.ApplyDeps{Guard: l.store, Tags: repairsGuardTags(l.p.deps), Series: repairs.SeriesNamesFrom(series), Writer: w, OpID: tfTestOpID}, &fakeReporter{})
+	res, err := repairrun.Apply(context.Background(), l.fixer, plan, "op-tag-franchise-plan", rowIDs, repairrun.Deps{Guard: l.store, Tags: repairsGuardTags(l.p.deps), Series: repairs.SeriesNamesFrom(series), Writer: w, OpID: tfTestOpID})
 	require.NoError(l.t, err)
 	return res
 }
@@ -199,7 +199,7 @@ func TestTagFranchise_ProdWiring(t *testing.T) {
 	l := newTFLib(t)
 	_, ok := l.p.Repairs().Get(tagFranchiseFixerID)
 	require.True(t, ok, "maintenance.tag-franchise not registered")
-	deps := l.p.repairsPlanDeps(l.store, nil)
+	deps := l.p.repairsDeps(l.store, nil)
 	require.NotNil(t, deps.Tags, "the plan guard must read franchise tags")
 	require.NotNil(t, repairsGuardTags(l.p.deps))
 	require.True(t, repairs.AllowsBookTagsOnly(l.fixer))

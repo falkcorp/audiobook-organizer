@@ -12,8 +12,6 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
-	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 
@@ -79,12 +77,10 @@ func (p *Plugin) versionGroupPrimaryRepair(ctx context.Context, st vgPrimaryStor
 }
 
 // vgPrimaryHeadStandDown is HEAD's stand-down for an apply: the scan is paused
-// through the stand-down and a scan that will not park yet is waited out
-// (repairs.AcquireStandDownWaiting), not refused.
+// through the stand-down.
 func (p *Plugin) vgPrimaryHeadStandDown(rep sdk.Reporter) func(ctx context.Context, reason string) (t6g7Hold, error) {
 	return func(ctx context.Context, reason string) (t6g7Hold, error) {
-		opID := registry.ReporterOpID(rep)
-		release, held, err := repairs.AcquireStandDownWaiting(ctx, p.deps, opID, reason, rep, p.standDownWait)
+		opID, held, release, err := acquireScanStandDownForApply(ctx, p.deps, rep, reason)
 		if err != nil {
 			return t6g7Hold{}, err
 		}

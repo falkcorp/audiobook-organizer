@@ -18,6 +18,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/repairrun"
 )
 
 // strLibrary is a synthetic library (no real titles or ids: public repo) with
@@ -162,7 +163,7 @@ func (l *strLibrary) all() []string {
 
 func (l *strLibrary) plan(t *testing.T, f *scanTitleRevertFixer, ids ...string) *repairs.PlanResult {
 	t.Helper()
-	res, err := repairs.RunPlan(context.Background(), f, l.params(t, ids...), repairs.PlanDeps{Guard: l.st}, &fakeReporter{})
+	res, err := repairrun.Plan(context.Background(), f, l.params(t, ids...), repairrun.Deps{Guard: l.st})
 	require.NoError(t, err)
 	return res
 }
@@ -290,8 +291,7 @@ func TestScanTitleRevert_UnrelatedWriteAfterPlanStillApplies(t *testing.T) {
 		require.NoError(t, err)
 	}
 	w := repairs.NewWriter(l.st, l.st, f.ID(), "bulk_update", "repairs-").WithJournal(l.st, l.st, "op-late")
-	out, err := repairs.RunApply(context.Background(), f, res, "plan-1", []string{l.lastWrite, l.reverted}, false,
-		repairs.ApplyDeps{Guard: l.st, Writer: w, OpID: "op-late"}, &fakeReporter{})
+	out, err := repairrun.Apply(context.Background(), f, res, "plan-1", []string{l.lastWrite, l.reverted}, repairrun.Deps{Guard: l.st, Writer: w, OpID: "op-late"})
 	require.NoError(t, err)
 	assert.Equal(t, 2, out.Applied, "%v", out.Rows)
 	b, err := l.st.GetBookByID(l.lastWrite)
@@ -311,7 +311,7 @@ func TestScanTitleRevert_UntilBoundsTheTitleWrite(t *testing.T) {
 	open := strRowsByID(l.plan(t, f, ids...))
 	assert.Empty(t, open[l.lateChange].Skipped, open[l.lateChange].SkipReason)
 
-	res, err := repairs.RunPlan(context.Background(), f, l.paramsUntil(t, ids...), repairs.PlanDeps{Guard: l.st}, &fakeReporter{})
+	res, err := repairrun.Plan(context.Background(), f, l.paramsUntil(t, ids...), repairrun.Deps{Guard: l.st})
 	require.NoError(t, err)
 	rows := strRowsByID(res)
 	late := rows[l.lateChange]
@@ -330,8 +330,7 @@ func TestScanTitleRevert_UntilBoundsTheTitleWrite(t *testing.T) {
 	}
 
 	w := repairs.NewWriter(l.st, l.st, f.ID(), "bulk_update", "repairs-").WithJournal(l.st, l.st, "op-until")
-	out, err := repairs.RunApply(context.Background(), f, res, "plan-1", []string{l.reverted, l.lateChange}, false,
-		repairs.ApplyDeps{Guard: l.st, Writer: w, OpID: "op-until"}, &fakeReporter{})
+	out, err := repairrun.Apply(context.Background(), f, res, "plan-1", []string{l.reverted, l.lateChange}, repairrun.Deps{Guard: l.st, Writer: w, OpID: "op-until"})
 	require.NoError(t, err)
 	assert.Equal(t, 1, out.Applied, "%v", out.Rows)
 	assert.Equal(t, 1, out.ByOutcome[repairs.OutcomeNotApplicable])
@@ -411,8 +410,7 @@ func TestScanTitleRevert_ApplyTitleOnlyJournalsFetchesAndReverts(t *testing.T) {
 
 	const opID = "op-str"
 	w := repairs.NewWriter(l.st, l.st, f.ID(), "bulk_update", "repairs-").WithJournal(l.st, l.st, opID)
-	out, err := repairs.RunApply(context.Background(), f, res, "plan-1", []string{l.reverted, l.locked, l.same}, false,
-		repairs.ApplyDeps{Guard: l.st, Writer: w, OpID: opID}, &fakeReporter{})
+	out, err := repairrun.Apply(context.Background(), f, res, "plan-1", []string{l.reverted, l.locked, l.same}, repairrun.Deps{Guard: l.st, Writer: w, OpID: opID})
 	require.NoError(t, err)
 	require.Equal(t, 1, out.Applied, "%v", out.Rows)
 	assert.Equal(t, 2, out.ByOutcome[repairs.OutcomeNotApplicable])
@@ -451,7 +449,6 @@ func TestScanTitleRevert_ApplyTitleOnlyJournalsFetchesAndReverts(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, []string{l.reverted}, p.BookIDs)
 	assert.True(t, p.Force)
-	assert.Equal(t, "op-fetch-1", out.FollowUp)
 
 	// Untouched: the locked book keeps the scan's title.
 	lk, err := l.st.GetBookByID(l.locked)
@@ -472,8 +469,7 @@ func TestScanTitleRevert_UndoLastApply(t *testing.T) {
 	f := newScanTitleRevertFixer(&Plugin{deps: &ansEnqueueDeps{store: l.st}})
 	res := l.plan(t, f, l.lastWrite)
 	w := repairs.NewWriter(l.st, l.st, f.ID(), "bulk_update", "repairs-").WithJournal(l.st, l.st, "op-undo")
-	out, err := repairs.RunApply(context.Background(), f, res, "plan-1", []string{l.lastWrite}, false,
-		repairs.ApplyDeps{Guard: l.st, Writer: w, OpID: "op-undo"}, &fakeReporter{})
+	out, err := repairrun.Apply(context.Background(), f, res, "plan-1", []string{l.lastWrite}, repairrun.Deps{Guard: l.st, Writer: w, OpID: "op-undo"})
 	require.NoError(t, err)
 	require.Equal(t, 1, out.Applied, "%v", out.Rows)
 
@@ -494,17 +490,12 @@ func TestScanTitleRevert_ChangedSincePlan(t *testing.T) {
 	f := newScanTitleRevertFixer(&Plugin{deps: deps})
 	res := l.plan(t, f, l.reverted, l.lastWrite)
 
-	dry, err := repairs.RunApply(context.Background(), f, res, "plan-1", []string{l.reverted}, true,
-		repairs.ApplyDeps{Guard: l.st}, &fakeReporter{})
-	require.NoError(t, err)
-	assert.Equal(t, 1, dry.ByOutcome[repairs.OutcomeWouldApply])
-	assert.Empty(t, deps.defIDs, "a dry run enqueues nothing")
+	assert.Empty(t, deps.defIDs, "the plan enqueues nothing")
 
-	_, err = l.st.ModifyBook(l.reverted, func(b *database.Book) error { b.Title = "Owner Title After Plan"; return nil })
+	_, err := l.st.ModifyBook(l.reverted, func(b *database.Book) error { b.Title = "Owner Title After Plan"; return nil })
 	require.NoError(t, err)
 	w := repairs.NewWriter(l.st, l.st, f.ID(), "bulk_update", "repairs-").WithJournal(l.st, l.st, "op-csp")
-	out, err := repairs.RunApply(context.Background(), f, res, "plan-1", []string{l.reverted}, false,
-		repairs.ApplyDeps{Guard: l.st, Writer: w, OpID: "op-csp"}, &fakeReporter{})
+	out, err := repairrun.Apply(context.Background(), f, res, "plan-1", []string{l.reverted}, repairrun.Deps{Guard: l.st, Writer: w, OpID: "op-csp"})
 	require.NoError(t, err)
 	assert.Equal(t, 1, out.ChangedSincePlan, "%v", out.Rows)
 	assert.Empty(t, deps.defIDs, "nothing applied, nothing fetched")

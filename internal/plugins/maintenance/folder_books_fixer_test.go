@@ -4,8 +4,6 @@
 package maintenance
 
 import (
-	"context"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -24,30 +22,13 @@ import (
 
 func (f *fragFixture) fbPlan(t *testing.T, fixerID, opID string) *repairs.PlanResult {
 	t.Helper()
-	params, err := json.Marshal(repairs.PlanParams{FixerID: fixerID})
-	require.NoError(t, err)
-	rep := &repairsOpReporter{id: opID}
-	require.NoError(t, f.p.runRepairsPlan(context.Background(), params, rep))
-	res, ok := rep.result.(*repairs.PlanResult)
-	require.True(t, ok)
-	data, err := json.Marshal(res)
-	require.NoError(t, err)
-	s := string(data)
-	f.ops.mu.Lock()
-	f.ops.rows[opID] = &database.OperationV2Row{ID: opID, DefID: repairs.PlanOpID, Status: "completed", ResultData: &s}
-	f.ops.mu.Unlock()
-	return res
+	return f.ops.plan(t, f.p, fixerID, opID, nil)
 }
 
 func (f *fragFixture) fbApply(t *testing.T, planOpID, opID string, rowIDs []string) *repairs.ApplyResult {
 	t.Helper()
-	no := false
-	params, err := json.Marshal(repairs.ApplyParams{FixerID: fbFixerID, PlanOpID: planOpID, RowIDs: rowIDs, DryRun: &no})
+	res, err := f.ops.apply(t, f.p, fbFixerID, planOpID, opID, rowIDs)
 	require.NoError(t, err)
-	rep := &repairsOpReporter{id: opID}
-	require.NoError(t, f.p.runRepairsApply(context.Background(), params, rep))
-	res, ok := rep.result.(*repairs.ApplyResult)
-	require.True(t, ok)
 	return res
 }
 

@@ -24,6 +24,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 // retireIntoExpecting is retireIntoWith whose primary hand-off writes nothing
@@ -428,10 +429,10 @@ func followUserStateInto(ctx context.Context, p *Plugin, w *repairs.Writer, targ
 // anyone in that group then passed as ours). Returned, the row reports
 // partially applied and its resume re-runs the hand-off (resumeHandOff).
 //
-// A lost scan stand-down lease (repairs.ErrStandDownLost) at the note is
-// returned as well: EnsureSinglePrimary writes the store directly, so the
-// lease is renewed (Writer.Beat) before it runs, and a refusal there or at
-// the journal must stop the row. Any other failure to journal the note is
+// A stopped run (tasks.ErrFenced: a cancel, a timeout, a shutdown) at the
+// note is returned as well: EnsureSinglePrimary writes the store directly, so
+// the run is asked (Writer.Beat) before it, and a refusal there or at the
+// journal must stop the row. Any other failure to journal the note is
 // logged: the crown is written, and a missing note only keeps a revert from
 // touching the group's flags.
 //
@@ -480,7 +481,7 @@ func retireHandOff(ctx context.Context, p *Plugin, store OpsStore, w *repairs.Wr
 			// never wrote. A failure after the first write attempt is not
 			// noted: that write may have committed.
 			if jerr := w.Journal(id, undo.ChangeTypeBookPrimaryHandoffRefused, "version_group_id", "", groupID); jerr != nil {
-				if errors.Is(jerr, repairs.ErrStandDownLost) {
+				if errors.Is(jerr, tasks.ErrFenced) {
 					return errors.Join(err, fmt.Errorf("journal the refused primary hand-off of %s: %w", id, jerr))
 				}
 				fragLog.Warn("%s: journal the refused primary hand-off of %s in group %s: %s", fixerID,
@@ -490,7 +491,7 @@ func retireHandOff(ctx context.Context, p *Plugin, store OpsStore, w *repairs.Wr
 		return err
 	}
 	if err := w.Journal(id, undo.ChangeTypeBookPrimaryHandoff, "version_group_id", undo.HandOffNoteValue(res.PrimaryID, res.WrotePrimary()), groupID); err != nil {
-		if errors.Is(err, repairs.ErrStandDownLost) {
+		if errors.Is(err, tasks.ErrFenced) {
 			return fmt.Errorf("journal the primary hand-off of %s: %w", id, err)
 		}
 		fragLog.Warn("%s: journal the primary hand-off of %s in group %s: %s", fixerID,

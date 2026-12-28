@@ -18,6 +18,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/repairrun"
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/tooltest"
 )
 
@@ -85,7 +86,7 @@ func (l *smLibrary) book(id string) *database.Book {
 
 func (l *smLibrary) plan(f *staleMergeMarksFixer) (*repairs.PlanResult, map[string]repairs.Row) {
 	l.t.Helper()
-	res, err := repairs.RunPlan(context.Background(), f, nil, repairs.PlanDeps{Guard: l.st}, &fakeReporter{})
+	res, err := repairrun.Plan(context.Background(), f, nil, repairrun.Deps{Guard: l.st})
 	require.NoError(l.t, err)
 	byID := map[string]repairs.Row{}
 	for _, r := range res.Rows {
@@ -216,8 +217,7 @@ func TestStaleMergeMarks_ApplyAndRevert(t *testing.T) {
 
 	const opID = "op-sm"
 	w := repairs.NewWriter(l.st, l.st, f.ID(), "bulk_update", "repairs-").WithJournal(l.st, l.st, opID)
-	out, err := repairs.RunApply(context.Background(), f, res, "plan-1", []string{id, pair}, false,
-		repairs.ApplyDeps{Guard: l.st, Writer: w, OpID: opID}, &fakeReporter{})
+	out, err := repairrun.Apply(context.Background(), f, res, "plan-1", []string{id, pair}, repairrun.Deps{Guard: l.st, Writer: w, OpID: opID})
 	require.NoError(t, err)
 	require.Equal(t, 1, out.Applied, "%v", out.ByOutcome)
 

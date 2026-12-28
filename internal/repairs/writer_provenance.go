@@ -10,7 +10,7 @@ package repairs
 // the person instead of reading as an automatic one.
 //
 // The zero value is a run with no plan op and no actor: a system-enqueued
-// apply, or a Writer used outside RunApply. A record written under it is
+// apply, or a Writer used outside a run. A record written under it is
 // automatic.
 type ApplyProvenance struct {
 	// PlanOpID is the repairs.plan op the apply's rows came from.
@@ -20,9 +20,9 @@ type ApplyProvenance struct {
 	ActorUserID, ActorName string
 }
 
-// Provenance is the plan and actor of the apply run this Writer is in. RunApply
-// sets it for the run and clears it after, so it is the zero ApplyProvenance
-// outside one. Safe for concurrent use: the partition workers read it.
+// Provenance is the plan and actor of the apply run this Writer is in, the
+// zero ApplyProvenance outside one. Safe for concurrent use: the run's workers
+// read it.
 func (w *Writer) Provenance() ApplyProvenance {
 	if p := w.provenance.Load(); p != nil {
 		return *p

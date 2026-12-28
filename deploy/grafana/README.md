@@ -97,7 +97,7 @@ All under the `audiobook_organizer_` namespace; defined in
 | `metadata_fetch_total` | counter | `provider`, `source` = `cache_hit` \| `cache_miss` \| `network` \| `error` | cache_hit/miss: `metafetch` fetch-cache checks (`service_fetch.go`, `search_fanout.go`, `source_chain_walk.go`); network/error: `metadata.ProtectedSource.recordOutcome`, `metafetch.lookupASIN` |
 | `operation_duration_seconds` | histogram, 0.1 s–24 h | `type` (op def_id) | `registry/worker.go` `recordRunMetrics`, both completion paths |
 | `operations_{started,completed,failed,canceled}_total` | counter | `type` | same |
-| `fixer_duration_seconds` | histogram, 0.1 s–2 h | `fixer`, `phase` = `plan` \| `apply` | `repairs.RunPlan` / `repairs.RunApply` |
+| `ops_run_duration_seconds` | histogram, 0.1 s–24 h | `def_id` (task kind; `books.repairs.<fixer>` for a repairs fixer), `outcome` | core's executor |
 | `books_total`, `search_index_docs_total`, `op_items_processed` | gauge | — / `op_id`,`op_type` | pre-existing |
 
 

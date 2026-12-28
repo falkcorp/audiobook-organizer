@@ -15,6 +15,7 @@ import (
 // inside one) there is no run-level progress to write, so it is ignored:
 // Replan reports nothing but log lines.
 type rcReporter struct {
+	run      tasks.RunID
 	ctx      context.Context
 	log      *slog.Logger
 	progress func(done, total int64, known bool)
@@ -28,6 +29,7 @@ var _ Reporter = (*rcReporter)(nil)
 func newRCReporter(rc *tasks.RC) *rcReporter {
 	p := rc.Progress()
 	return &rcReporter{
+		run: rc.RunID(),
 		ctx: rc.Context(),
 		log: rc.Log(),
 		progress: func(done, total int64, known bool) {
@@ -42,9 +44,10 @@ func newRCReporter(rc *tasks.RC) *rcReporter {
 	}
 }
 
-// newItemReporter is the reporter of one item of a run (a row's Replan).
-func newItemReporter(ic *tasks.ItemRC) *rcReporter {
+// newItemReporter is the reporter of one item of run (a row's Replan).
+func newItemReporter(ic *tasks.ItemRC, run tasks.RunID) *rcReporter {
 	return &rcReporter{
+		run:      run,
 		ctx:      ic.Context(),
 		log:      ic.Log(),
 		progress: func(int64, int64, bool) {},
@@ -68,6 +71,10 @@ func (r *rcReporter) Log(level slog.Level, message string, attrs ...slog.Attr) e
 	r.log.LogAttrs(r.ctx, level, message, attrs...)
 	return nil
 }
+
+// OpID is the run's id, the one the run's Writer journals under. A Replan that
+// must recognize what this run wrote before it was cut off reads it.
+func (r *rcReporter) OpID() string { return string(r.run) }
 
 // Logger is the run's logger.
 func (r *rcReporter) Logger() *slog.Logger { return r.log }

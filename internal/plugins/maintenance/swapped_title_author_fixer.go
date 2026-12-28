@@ -1431,8 +1431,8 @@ func mintJournaledAuthor(w *repairs.Writer, store OpsStore, bookID, name string)
 		case len(credited) > 0:
 			return nil, fmt.Errorf("journal created author %d: %w (kept: %d book(s) already credit it)", created.ID, err, len(credited))
 		}
-		// Deliberately NOT guarded by w.Beat: err is often ErrStandDownLost,
-		// and a lapsed lease must not stop this compensating delete. It only
+		// Deliberately NOT guarded by w.Beat: err is often tasks.ErrFenced,
+		// and a stopped run must not stop this compensating delete. It only
 		// undoes the MintAuthor just above, of an author nothing credits and
 		// no journal row describes.
 		if derr := store.DeleteAuthor(created.ID); derr != nil {

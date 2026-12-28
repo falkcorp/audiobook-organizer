@@ -592,7 +592,7 @@ func TestFragmentFixer_DedupLoserSurvivorIsCarried(t *testing.T) {
 				}
 				if carry != nil {
 					require.True(t, carry.Applicable(), "at %d: %s", at, carry.SkipReason)
-					out := f.apply(t, "op-plan3", "op-carry", []string{carry.RowID}, nil)
+					out := f.apply(t, "op-plan3", "op-carry", []string{carry.RowID})
 					require.Equal(t, 1, out.Applied, "at %d: %v", at, out.ByOutcome)
 					carried++
 					if !reverted {

@@ -18,7 +18,7 @@
 //     every changed field and offers no delete primitive (no book_file row,
 //     and no book, can be deleted through it);
 //   - apply holds the library-scan stand-down instead of refusing while a
-//     scan runs (owner ruling 2026-09-27), and hard-aborts on a lost lease.
+//     scan runs (owner ruling 2026-09-27), and stops on a lost lease.
 //
 // Design: .claude/notes/repairs-tab-plan-2026-09-27.md.
 package repairs
@@ -214,11 +214,11 @@ func GroupTitle(id GroupID) string {
 }
 
 // ApplyScoped is implemented by a fixer that keeps state for the length of
-// one apply run (RunApply), such as one whole-library snapshot shared by
+// one apply run, such as one whole-library snapshot shared by
 // every row's re-check instead of one listing per row. BeginApply is called
 // once, before the first row, with whether the run is a dry run; the context
 // it returns is the one every Replan and Apply of the run receives, and end
-// is called when RunApply returns, so nothing the fixer hangs on that context
+// is called when the run ends, so nothing the fixer hangs on that context
 // outlives the run.
 type ApplyScoped interface {
 	BeginApply(ctx context.Context, dryRun bool) (scoped context.Context, end func())

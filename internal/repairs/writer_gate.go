@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sync/atomic"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/mediacore/tasks"
@@ -17,64 +16,19 @@ import (
 // wired: a committed write nothing records could never be undone.
 var errNoHistory = errors.New("repairs: no metadata history recorder; the write was not made")
 
-// writeGate is what every write of a Writer passes first: the run's fence, then
-// the scan stand-down lease. The zero writeGate has neither and lets every write
-// through. Safe for concurrent use.
-type writeGate struct {
-	fence atomic.Pointer[func() error]
-	// leaseRenew renews the held stand-down lease and reports whether it is
-	// still held; leaseValid reports, WITHOUT renewing, whether it is.
-	leaseRenew atomic.Pointer[func() bool]
-	leaseValid atomic.Pointer[func() bool]
-	leaseLost  atomic.Bool
-}
-
-// setFunc stores fn, or clears p when fn is nil.
-func setFunc[F func() bool | func() error](p *atomic.Pointer[F], fn F) {
-	if fn == nil {
-		p.Store(nil)
-		return
-	}
-	p.Store(&fn)
-}
-
-// pass checks the run's fence, then renews the stand-down lease. A revoked fence
-// refuses with an error wrapping what the check returned (tasks.ErrFenced) and
-// never renews: a stopped run that keeps retrying must not keep the scan parked.
-// Once a renewal fails the lease is gone for good, so every later write is refused
-// without trying again; that error wraps ErrStandDownLost. Either way the write is
-// not made.
-func (g *writeGate) pass(what string) error {
-	renew := g.leaseRenew.Load()
-	if f := g.fence.Load(); f != nil {
-		if err := (*f)(); err != nil {
-			// The fence may refuse because the stand-down lease was lost; report
-			// that loss too, so callers that stop on it still see it behind the
-			// fence. Decided from the latched loss or the non-renewing check,
-			// never by renewing.
-			valid := g.leaseValid.Load()
-			if renew != nil && (g.leaseLost.Load() || (valid != nil && !(*valid)())) {
-				g.leaseLost.Store(true)
-				return fmt.Errorf("%w: %s not written: %w", ErrStandDownLost, what, err)
-			}
-			return fmt.Errorf("%s not written: %w", what, err)
-		}
-	}
-	if renew == nil {
-		return nil
-	}
-	if g.leaseLost.Load() || !(*renew)() {
-		g.leaseLost.Store(true)
-		return fmt.Errorf("%w: %s not written", ErrStandDownLost, what)
-	}
-	return nil
-}
-
 // runFence is the write permit of a run whose context is ctx: it refuses with
 // tasks.ErrFenced once the run was stopped (cancel, timeout, watchdog kill,
-// shutdown), so a run that does not stop when asked cannot keep writing.
-func runFence(ctx context.Context) func() error {
+// shutdown), so a run that does not stop when asked cannot keep writing. A
+// permitted write ticks the run first, which renews the scan stand-down it
+// holds: one row can write for longer than the lease. A lease that lapsed stops
+// the run, so the write behind the lapse is refused; a stopped run never ticks.
+func runFence(ctx context.Context, tick func()) func() error {
 	return func() error {
+		select {
+		case <-ctx.Done():
+		default:
+			tick()
+		}
 		if ctx.Err() != nil {
 			return fmt.Errorf("%w: the run was stopped (%v)", tasks.ErrFenced, context.Cause(ctx))
 		}
@@ -92,7 +46,7 @@ func (w *Writer) modifyBook(bookID string, fn func(*database.Book) error) ([]str
 		return nil, err
 	}
 	what := "book " + bookID
-	if err := w.gate.pass(what); err != nil {
+	if err := w.beat(what); err != nil {
 		return nil, err
 	}
 	if !w.history.recording() {

@@ -8431,7 +8431,7 @@ func (f *fragmentFixer) Apply(ctx context.Context, w *repairs.Writer, fresh repa
 	// books being retired.
 	// The lock is process-wide: an outside holder (a dedup merge) may keep
 	// it past the scan stand-down lease, so the wait renews the lease and
-	// refuses the row (ErrStandDownLost, nothing written) if it lapses.
+	// refuses the row (tasks.ErrFenced, nothing written) if it lapses.
 	if err := w.LockWaiting(ctx, "the merge lock", merge.LockMergeRMW, merge.UnlockMergeRMW); err != nil {
 		return err
 	}
