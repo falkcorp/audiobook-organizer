@@ -5490,7 +5490,9 @@ func joinRacedRow(racedID, groupID string, primary *bool) (joined bool, heldGrou
 // turned a 56-file book's folder into "file 01" and its 490 MB into 9 MB.
 //
 // The same holds when the walk names the book by its folder, or by one file of a
-// book that has more: the row's totals stay.
+// book that has more: the row's totals stay. So do they when the walk names the
+// book by a path that is not its one file's. On 2026-12-27 a rehearsal gave
+// "Star Runner" the size and length of another book its path pointed at.
 //
 // The path is kept only while the stored one is a folder above the scanned
 // file: a row at one of its files, or at a place the book left, still follows
@@ -5498,8 +5500,19 @@ func joinRacedRow(racedID, groupID string, primary *bool) (joined bool, heldGrou
 // walk split between its owners included).
 func keepWholeBookFields(cur, stored *database.Book, book *Book) {
 	if len(book.SegmentFiles) < 2 {
-		if isFolder(book.FilePath) || presentRows(stored.ID) > 1 {
+		rows := presentRows(stored.ID)
+		switch {
+		case isFolder(book.FilePath), len(rows) > 1:
 			cur.FileSize, cur.Duration = stored.FileSize, stored.Duration
+		case len(rows) == 1 && rows[0].FilePath != book.FilePath:
+			// The row's path names a file the book does not hold (another
+			// book's, or a second copy): its size and length are not the book's.
+			cur.FileSize, cur.Duration = stored.FileSize, stored.Duration
+		case len(rows) == 1 && stored.Duration != nil && *stored.Duration > 0 && rows[0].Duration != nil && *stored.Duration == *rows[0].Duration:
+			// The file row was measured; the tag reader only estimates. When
+			// the file changed, createBookFiles measures it again right after
+			// this write and stores the new total.
+			cur.Duration = stored.Duration
 		}
 		return
 	}
@@ -5523,21 +5536,15 @@ func isFolder(path string) bool {
 	return err == nil && info.IsDir()
 }
 
-// presentRows counts the files of a book that are not marked missing. A failed
-// read counts none: the scan then stores what it read, as for a book of one file.
-func presentRows(bookID string) int {
+// presentRows are the files of a book that are not marked missing. A failed
+// read gives none: the scan then stores what it read, as for a book without rows.
+func presentRows(bookID string) []database.BookFile {
 	rows, err := getStore().GetBookFiles(bookID)
 	if err != nil {
-		defaultLog.Warn("could not count the files of book %s: %v", bookID, err)
-		return 0
+		defaultLog.Warn("could not read the files of book %s: %v", bookID, err)
+		return nil
 	}
-	n := 0
-	for i := range rows {
-		if !rows[i].Missing {
-			n++
-		}
-	}
-	return n
+	return slices.DeleteFunc(slices.Clone(rows), func(r database.BookFile) bool { return r.Missing })
 }
 
 // wholeBookFolder is the folder that holds every file of a book of several: the

@@ -28,6 +28,7 @@ could have been added to a copy that nobody sees.
 
 ## What changed
 
-The size and length of a book now come only from its own files. The app prefers the visible book
+The size and length of a book now come only from its own files. This also holds when a book's
+stored path names another book's file, which a rehearsal on a copy of the library showed. The app prefers the visible book
 when several share a path. Each book is copied into the library once, even when two parts of a
 scan ask for it at the same time.
