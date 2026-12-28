@@ -2,7 +2,6 @@
 # guid: 885f59f6-b09e-4777-a2bb-b916569eb70c
 # Shrink-only: see internal/arch/head_jobs_ratchet_test.go.
 internal/dedup/enqueue.go 1
-internal/operations/registry/v3_adapter.go 1
 internal/plugins/maintenance/author_named_series_fixer.go 1
 internal/plugins/maintenance/scan_title_revert_fixer.go 1
 internal/server/apply_when_scanned_op.go 2

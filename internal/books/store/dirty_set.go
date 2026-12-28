@@ -18,8 +18,7 @@ import (
 // with an 8-byte big-endian epoch. MarkDirty writes an entry with a fresh
 // epoch; CompareAndDeleteRaw removes it only if the stored value is still the
 // one the reader saw, so a subject re-marked while it was being processed
-// keeps its entry and is processed again. The v3 Batch runner's ops.DirtySet
-// source drains such a family (internal/operations/registry, dirtySetStore).
+// keeps its entry and is processed again.
 
 // dirtyEntryLock returns the mutex that serializes every write of one dirty
 // entry. For the identification family that is the book's identification lock
