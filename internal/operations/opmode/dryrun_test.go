@@ -4,51 +4,8 @@
 package opmode
 
 import (
-	"encoding/json"
-	"strings"
 	"testing"
 )
-
-func TestParseDryRun(t *testing.T) {
-	cases := []struct {
-		name    string
-		raw     string
-		want    bool
-		wantErr string
-	}{
-		{"nil params preview", ``, true, ""},
-		{"empty object preview", `{}`, true, ""},
-		{"null preview", `null`, true, ""},
-		{"unrelated keys preview", `{"limit":5}`, true, ""},
-		{"snake false live", `{"dry_run":false}`, false, ""},
-		{"camel false live", `{"dryRun":false}`, false, ""},
-		{"snake true preview", `{"dry_run":true}`, true, ""},
-		{"camel true preview", `{"dryRun":true}`, true, ""},
-		{"both agree live", `{"dry_run":false,"dryRun":false}`, false, ""},
-		{"disagree refused", `{"dry_run":false,"dryRun":true}`, true, "disagree"},
-		{"disagree other way refused", `{"dry_run":true,"dryRun":false}`, true, "disagree"},
-		{"malformed refused", `{"dry_run":`, true, "invalid params"},
-		{"string not bool refused", `{"dry_run":"false"}`, true, "invalid params"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			got, err := ParseDryRun("test.op", json.RawMessage(tc.raw))
-			if tc.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-					t.Fatalf("want error containing %q, got %v", tc.wantErr, err)
-				}
-				if !strings.HasPrefix(err.Error(), "test.op: ") {
-					t.Fatalf("error must name the op: %v", err)
-				}
-			} else if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if got != tc.want {
-				t.Fatalf("dryRun = %v, want %v", got, tc.want)
-			}
-		})
-	}
-}
 
 func TestResolveDryRun_ErrorFailsTowardPreview(t *testing.T) {
 	f, tr := false, true

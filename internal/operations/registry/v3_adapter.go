@@ -222,7 +222,13 @@ func (r *Registry) runV3(ctx context.Context, c ops.Compiled, od OperationDef, p
 	mode := ops.Live
 	if !c.Common.Effects.IsReadOnly() {
 		// Omitted mode is Preview for every def that writes.
-		dry, err := opmode.ParseDryRun(c.ID, params)
+		var p opmode.DryRunParams
+		if len(params) > 0 {
+			if err := json.Unmarshal(params, &p); err != nil {
+				return fmt.Errorf("%s: invalid params: %w", c.ID, err)
+			}
+		}
+		dry, err := opmode.ResolveDryRun(c.ID, p.DryRun, p.DryRunCamel)
 		if err != nil {
 			return err
 		}

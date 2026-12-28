@@ -13,7 +13,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -83,32 +82,6 @@ func (p repairPlan) summary() string {
 		p.BooksSkippedUnreadable, p.BooksIntact, len(p.RowsFlagged))
 }
 
-func (p *Plugin) missingFileRepairDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:          "maintenance.missing-file-repair",
-		Liveness:    sdk.LivenessRunItems,
-		Plugin:      "maintenance",
-		DisplayName: "Missing file report",
-		Description: "REPORT ONLY — this operation never deletes anything. It stats every " +
-			"book_file row, groups the dead ones per book, and reports what needs a human " +
-			"decision. Deletion was removed on 2026-08-19 after the full-population audit " +
-			"found that rows this op classified as safe to prune are the only pointer to " +
-			"files that exist on disk under a different name. Passing {\"apply\": true} is " +
-			"an error, not a no-op.",
-		// ResumeRequeue: report-only (apply is refused), so a re-run is just the stat sweep again.
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.missing-file-repair",
-		Cancellable:     true,
-		Timeout:         2 * time.Hour,
-		// 🔴 CapLibraryWrite REMOVED 2026-08-19. This op reports; it does not write.
-		// Declaring the capability it no longer needs would leave the door open for
-		// a future edit to walk back through it without anyone re-deciding.
-		Capabilities: []sdk.Capability{sdk.CapLibraryRead},
-		Run:          p.runMissingFileRepair,
-	}
-}
-
 // missingFileRepairKind is the native kind of maintenance.missing-file-repair (F5-10).
 const missingFileRepairKind tasks.Kind = "books.maintenance.missing-file-repair"
 
@@ -127,27 +100,26 @@ type missingFileRepairResult struct {
 	PathsUnreadable                 int `json:"paths_unreadable"`
 }
 
-func (p *Plugin) runMissingFileRepair(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
-	// Decode first: a bad body must fail the op before the store is touched.
-	var params missingFileRepairParams
-	if err := decodeOpParams(rawParams, &params); err != nil {
-		return fmt.Errorf("missing-file-repair: parse params: %w", err)
-	}
-
-	if p.deps.OpsStore() == nil {
-		return fmt.Errorf("database not initialized")
-	}
-
-	env := missingFileRepairEnv{t6g5Base: p.t6g5HeadBase(ctx, reporter, false), Items: t6g5HeadItems(reporter)}
-	_, err := runMissingFileRepairCore(ctx, params, env)
-	return err
-}
-
 // missingFileRepairKind builds the native kind. Declared ReadOnly: the op is
 // report-only (HEAD requests no CapLibraryWrite and declares no Writes).
 func (p *Plugin) missingFileRepairKind(deps t6g5Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	return tasks.Task(missingFileRepairKind, tasks.TaskSpec[json.RawMessage, missingFileRepairResult]{
-		Common: t6g5Common(p.missingFileRepairDef(), missingFileRepairKind, tasks.ReadOnly(), sched),
+		Common: t6g5Common(missingFileRepairKind, sched, tasks.Common{
+			Title: "Missing file report",
+			Help: "REPORT ONLY — this operation never deletes anything. It stats every " +
+				"book_file row, groups the dead ones per book, and reports what needs a human " +
+				"decision. Deletion was removed on 2026-08-19 after the full-population audit " +
+				"found that rows this op classified as safe to prune are the only pointer to " +
+				"files that exist on disk under a different name. Passing {\"apply\": true} is " +
+				"an error, not a no-op.",
+			// ResumeFromZero: report-only (apply is refused), so a re-run is just the stat sweep again.
+			Resume:         tasks.ResumeFromZero,
+			Priority:       tasks.PriorityLow,
+			ConcurrencyKey: "books.maintenance.missing-file-repair",
+			Timeout:        2 * time.Hour,
+			Ready:          []tasks.ReadySignal{t6g5SignalMemDB},
+			Effects:        tasks.ReadOnly(),
+		}),
 		Run: func(rc *tasks.RC, raw json.RawMessage) (missingFileRepairResult, error) {
 			var params missingFileRepairParams
 			if err := decodeOpParams(raw, &params); err != nil {

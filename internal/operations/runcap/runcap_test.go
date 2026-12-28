@@ -10,38 +10,9 @@ import (
 	"testing"
 )
 
-func TestFromParams_UnchangedWithoutTheKey(t *testing.T) {
-	for _, raw := range []string{``, `null`, `[1]`, `{"limit":3,"limit":4}`, `{"apply":true}`} {
-		n, rest, err := FromParams(json.RawMessage(raw))
-		if err != nil || n != 0 || string(rest) != raw {
-			t.Fatalf("%q: got %d %q %v, want it back unchanged", raw, n, rest, err)
-		}
-	}
-}
-
-func TestFromParams_TakesTheKeyOutAndKeepsDuplicates(t *testing.T) {
-	n, rest, err := FromParams(json.RawMessage(`{"limit":3,"run_cap_applied":2,"limit":4}`))
-	if err != nil || n != 2 {
-		t.Fatalf("got %d %v", n, err)
-	}
-	if string(rest) != `{"limit":3,"limit":4}` {
-		t.Fatalf("rest = %s: the duplicate must survive for the strict decoder", rest)
-	}
-	if _, _, err := FromParams(json.RawMessage(`{"run_cap_applied":-1}`)); err == nil {
-		t.Fatal("a negative count must be refused")
-	}
-	if _, _, err := FromParams(json.RawMessage(`{"run_cap_applied":"x"}`)); err == nil {
-		t.Fatal("a non-number must be refused")
-	}
-	n, rest, err = FromParams(json.RawMessage(`{"RUN_CAP_APPLIED":5}`))
-	if err != nil || n != 5 || string(rest) != `{}` {
-		t.Fatalf("case-variant key: got %d %s %v", n, rest, err)
-	}
-}
-
 // The hazard: an attempt spends part of the cap, is interrupted, and the resume
-// must get only what is left. The checkpoint goes through the same JSON a HEAD
-// resume merges into params.
+// must get only what is left. The checkpoint goes through the same JSON a run's
+// checkpoint is stored as.
 func TestBudget_ResumeGetsOnlyTheRest(t *testing.T) {
 	var saved []byte
 	save := func(v any) error {
@@ -55,8 +26,8 @@ func TestBudget_ResumeGetsOnlyTheRest(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// "restart": the registry merges the checkpoint into params.
-	n, _, err := FromParams(saved)
+	// "restart": the next attempt restores the checkpoint.
+	n, err := FromRestore(func(v any) (bool, error) { return true, json.Unmarshal(saved, v) })
 	if err != nil || n != 3 {
 		t.Fatalf("checkpoint %s read back as %d %v", saved, n, err)
 	}

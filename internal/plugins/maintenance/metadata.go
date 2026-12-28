@@ -5,46 +5,12 @@ package maintenance
 
 import (
 	"context"
-	"encoding/json"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/auth"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
 // --- metadata-refresh ---
-
-// metadataRefreshDef is the only registration of the metadata refresh scan.
-// scheduler.metadata-refresh ran a second copy of the same read-only body under
-// its own ID and ConcurrencyKey until 2026-10-11 (04-P4c); it resolves here as
-// a FormerID, and the metadata_refresh scheduler task enqueues this def. The
-// 4h Timeout is the longer budget the scheduled copy carried (this def had
-// 120m), and Permissions is the gate that copy enforced, so the alias does not
-// widen who can run it. ResumeRequeue stays: the scan writes nothing (it declares no CapLibraryWrite), so
-// re-running it after a restart is safe. CapNetworkGeneric stays: the kept body
-// only lists books and calls no OpenAI-backed service, so the loser's
-// network.openai declaration gated nothing real.
-func (p *Plugin) metadataRefreshDef() sdk.OperationDef {
-	sched := "0 6 * * *" // 06:00 daily
-	return sdk.OperationDef{
-		ID:              "maintenance.metadata-refresh",
-		FormerIDs:       []string{"scheduler.metadata-refresh"},
-		Permissions:     []auth.Permission{auth.PermSettingsManage},
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "maintenance",
-		DisplayName:     "Metadata refresh scan",
-		Description:     "Counts and logs books with incomplete metadata (no author or no title). Read-only: it fetches and changes nothing.",
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.metadata-refresh",
-		Cancellable:     true,
-		Timeout:         4 * time.Hour,
-		Schedule:        &sched,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapNetworkGeneric},
-		Run:             p.runMetadataRefresh,
-	}
-}
 
 // metadataRefreshKind is the native kind of maintenance.metadata-refresh (F5-10).
 const metadataRefreshKind tasks.Kind = "books.maintenance.metadata-refresh"
@@ -58,19 +24,32 @@ type runMetadataRefreshEnv struct {
 	Hold t6g5HoldFunc
 }
 
-// runMetadataRefresh is the v2 shell of maintenance.metadata-refresh.
-func (p *Plugin) runMetadataRefresh(ctx context.Context, _ json.RawMessage, reporter sdk.Reporter) error {
-	env := runMetadataRefreshEnv{t6g5Base: p.t6g5HeadBase(ctx, reporter, true), Hold: p.t6g5HeadHold(reporter)}
-	_, err := runMetadataRefreshCore(ctx, struct{}{}, env)
-	return err
-}
-
 // metadataRefreshKind builds the native kind. Declared ReadOnly: the body only
 // lists books (HEAD declares no Writes and no CapLibraryWrite). HEAD's cron
 // schedule is not carried (rule R5); F5-14 declares it.
+//
+// metadataRefreshKind is the only registration of the metadata refresh scan.
+// scheduler.metadata-refresh ran a second copy of the same read-only body under
+// its own ID and ConcurrencyKey until 2026-10-11 (04-P4c); it resolves here as
+// a FormerID, and the metadata_refresh scheduler task enqueues this def. The
+// 4h Timeout is the longer budget the scheduled copy carried (this def had
+// 120m), and Permissions is the gate that copy enforced, so the alias does not
+// widen who can run it. ResumeRequeue stays: the scan writes nothing (it declares no CapLibraryWrite), so
+// re-running it after a restart is safe. CapNetworkGeneric stays: the kept body
+// only lists books and calls no OpenAI-backed service, so the loser's
+// network.openai declaration gated nothing real.
 func (p *Plugin) metadataRefreshKind(deps t6g5Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	return tasks.Task(metadataRefreshKind, tasks.TaskSpec[struct{}, struct{}]{
-		Common: t6g5Common(p.metadataRefreshDef(), metadataRefreshKind, tasks.ReadOnly(), sched),
+		Common: t6g5Common(metadataRefreshKind, sched, tasks.Common{
+			Title:          "Metadata refresh scan",
+			Help:           "Counts and logs books with incomplete metadata (no author or no title). Read-only: it fetches and changes nothing.",
+			Resume:         tasks.ResumeFromZero,
+			Priority:       tasks.PriorityLow,
+			ConcurrencyKey: "books.maintenance.metadata-refresh",
+			Timeout:        4 * time.Hour,
+			Ready:          []tasks.ReadySignal{t6g5SignalMemDB},
+			Effects:        tasks.ReadOnly(),
+		}),
 		Run: func(rc *tasks.RC, _ struct{}) (struct{}, error) {
 			base, err := t6g5NativeBase(metadataRefreshKind, rc, deps, false)
 			if err != nil {

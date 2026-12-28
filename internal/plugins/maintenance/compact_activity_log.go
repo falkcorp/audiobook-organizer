@@ -13,9 +13,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -59,55 +57,6 @@ type CompactBackendOutcome struct {
 	Error          string `json:"error,omitempty"`
 }
 
-// compactActivityLogDef is the "Compact" button on the Activity page.
-//
-// WHY AN OP AND NOT A HANDLER. Until 2026-09-10 POST /activity/compact ran the
-// whole compaction inside the HTTP request. On production's 13M-row activity
-// store that is minutes to hours, and the browser gave up long before —
-// leaving the user with a timeout and no way to tell whether anything was
-// still happening. As an op the request returns in milliseconds with an op id,
-// and the work is visible in the operations list with a live log.
-//
-// TIMEOUT. The nightly cleanup-activity-log uses 30m for compact + summarize +
-// prune + repair, and it only ever has one day's backlog to work through. This
-// op has whatever window the user chose — "Everything (now)" on a store that
-// has never been compacted. 6h is a ceiling for that worst case, not an
-// estimate; a run that is making progress is not cut off by it, and one that
-// is stuck is caught by ProgressTimeout long before.
-//
-// LIVENESS. Declared LivenessManual, and it earns that: the compaction store
-// emits a progress event per chunk and per day (database.WithCompactProgress),
-// which compactProgressVia forwards to the progress function. Log
-// lines alone would not do — reporter.Log does not stamp the watchdog clock
-// (registry/types.go, LivenessManual). ProgressTimeout is raised from the 5m
-// default to 20m. It was sized for a single chunk statement on the 19.5 GB
-// SQLite activity file, measured in minutes under load; that store is gone
-// (2026-10-19) and a Pebble chunk is far shorter, but the value is kept rather
-// than tightened without a measurement of the Pebble worst case.
-//
-// CONCURRENCY. Shares cleanup-activity-log's key — as does
-// nightly-compact-activity-log — so no two activity compactions (or a
-// compaction and the cleanup's summarize/prune/repair) ever run at once.
-func (p *Plugin) compactActivityLogDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              CompactActivityLogDefID,
-		Liveness:        sdk.LivenessManual,
-		ProgressTimeout: 20 * time.Minute,
-		Plugin:          "maintenance",
-		DisplayName:     "Compact activity log",
-		Description:     "Collapses activity entries older than the chosen cutoff into daily digests.",
-		// ResumeRequeue: each chunk folds and deletes its entries in one batch, so a re-run
-		// continues from the data (its cutoff moves later by the restart gap).
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.cleanup-activity-log",
-		Cancellable:     true,
-		Timeout:         6 * time.Hour,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runCompactActivityLog,
-	}
-}
-
 // t6g3CompactActivityLogKind is the native kind of maintenance.compact-activity-log
 // (F5-08).
 const t6g3CompactActivityLogKind tasks.Kind = "books." + CompactActivityLogDefID
@@ -123,22 +72,6 @@ type compactRecordEnv interface {
 	CompactActivityEntries(ctx context.Context, cutoff time.Time, progress database.CompactProgress) (database.CompactResult, error)
 }
 
-// headCompactRecordEnv is the HEAD shells' env: the reporter and p.deps.
-type headCompactRecordEnv struct {
-	p        *Plugin
-	reporter sdk.Reporter
-}
-
-func (e headCompactRecordEnv) Log(level slog.Level, msg string, attrs ...slog.Attr) {
-	_ = e.reporter.Log(level, msg, attrs...)
-}
-func (e headCompactRecordEnv) Progress(done, total int, msg string) {
-	_ = e.reporter.UpdateProgress(done, total, msg)
-}
-func (e headCompactRecordEnv) CompactActivityEntries(ctx context.Context, cutoff time.Time, progress database.CompactProgress) (database.CompactResult, error) {
-	return e.p.deps.CompactActivityEntries(ctx, cutoff, progress)
-}
-
 // t6g3CompactRecordEnv is the native kind's env: the run's log and progress and
 // the writer's compaction.
 type t6g3CompactRecordEnv struct{ base t6g3Base }
@@ -151,15 +84,6 @@ func (e t6g3CompactRecordEnv) Progress(done, total int, msg string) {
 }
 func (e t6g3CompactRecordEnv) CompactActivityEntries(ctx context.Context, cutoff time.Time, progress database.CompactProgress) (database.CompactResult, error) {
 	return e.base.Writer.CompactActivityEntries(ctx, cutoff, progress)
-}
-
-// runCompactActivityLog is the v2 shell of maintenance.compact-activity-log.
-func (p *Plugin) runCompactActivityLog(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
-	cutoff, startMsg, err := compactActivityLogPlan(raw, time.Now())
-	if err != nil {
-		return err
-	}
-	return p.compactAndRecord(ctx, cutoff, startMsg, "compact-activity-log", reporter)
 }
 
 // compactActivityLogPlan is the params half both shells share: decode and bound
@@ -189,10 +113,52 @@ func compactActivityLogPlan(raw json.RawMessage, now time.Time) (cutoff time.Tim
 // older_than_days must stay a refusal, and a typed struct would decode it to
 // zero, which means "compact everything". Live-only writer. Writes found:
 // CompactActivityEntries collapses activity rows into daily digests (activity).
+//
+// compactActivityLogKind is the "Compact" button on the Activity page.
+//
+// WHY AN OP AND NOT A HANDLER. Until 2026-09-10 POST /activity/compact ran the
+// whole compaction inside the HTTP request. On production's 13M-row activity
+// store that is minutes to hours, and the browser gave up long before —
+// leaving the user with a timeout and no way to tell whether anything was
+// still happening. As an op the request returns in milliseconds with an op id,
+// and the work is visible in the operations list with a live log.
+//
+// TIMEOUT. The nightly cleanup-activity-log uses 30m for compact + summarize +
+// prune + repair, and it only ever has one day's backlog to work through. This
+// op has whatever window the user chose — "Everything (now)" on a store that
+// has never been compacted. 6h is a ceiling for that worst case, not an
+// estimate; a run that is making progress is not cut off by it, and one that
+// is stuck is caught by ProgressTimeout long before.
+//
+// LIVENESS. Declared LivenessManual, and it earns that: the compaction store
+// emits a progress event per chunk and per day (database.WithCompactProgress),
+// which compactProgressVia forwards to the progress function. Log
+// lines alone would not do — reporter.Log does not stamp the watchdog clock
+// (registry/types.go, LivenessManual). ProgressTimeout is raised from the 5m
+// default to 20m. It was sized for a single chunk statement on the 19.5 GB
+// SQLite activity file, measured in minutes under load; that store is gone
+// (2026-10-19) and a Pebble chunk is far shorter, but the value is kept rather
+// than tightened without a measurement of the Pebble worst case.
+//
+// CONCURRENCY. Shares cleanup-activity-log's key — as does
+// nightly-compact-activity-log — so no two activity compactions (or a
+// compaction and the cleanup's summarize/prune/repair) ever run at once.
 func (p *Plugin) compactActivityLogKind(deps t6g3Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	eff := tasks.Writes(t6g3Res(ops.ResActivity))
 	return tasks.Task(t6g3CompactActivityLogKind, tasks.TaskSpec[json.RawMessage, CompactActivityLogResult]{
-		Common: t6g3Common(p.compactActivityLogDef(), t6g3CompactActivityLogKind, eff, sched),
+		Common: t6g3Common(t6g3CompactActivityLogKind, sched, tasks.Common{
+			ProgressTimeout: 20 * time.Minute,
+			Title:           "Compact activity log",
+			Help:            "Collapses activity entries older than the chosen cutoff into daily digests.",
+			// ResumeFromZero: each chunk folds and deletes its entries in one batch, so a re-run
+			// continues from the data (its cutoff moves later by the restart gap).
+			Resume:         tasks.ResumeFromZero,
+			Priority:       tasks.PriorityLow,
+			ConcurrencyKey: "books.maintenance.cleanup-activity-log",
+			Timeout:        6 * time.Hour,
+			Ready:          []tasks.ReadySignal{t6g3SignalMemDB},
+			Effects:        eff,
+		}),
 		Run: func(rc *tasks.RC, raw json.RawMessage) (CompactActivityLogResult, error) {
 			if err := t6g3RefuseModeKeys(t6g3CompactActivityLogKind, raw); err != nil {
 				return CompactActivityLogResult{}, err
@@ -217,27 +183,6 @@ func (p *Plugin) compactActivityLogKind(deps t6g3Deps, sched func(tasks.Kind) *t
 			return result, nil
 		},
 	})
-}
-
-// compactAndRecord is the reporting half shared by the manual
-// compact-activity-log op and the nightly nightly-compact-activity-log op:
-// one call to CompactActivityEntries (the single compaction implementation),
-// with per-chunk progress forwarded to the watchdog and a persisted
-// CompactActivityLogResult. The two ops differ only in how they compute
-// cutoff; everything after that is this function, so a fix to the liveness or
-// result shape cannot land on one and miss the other.
-func (p *Plugin) compactAndRecord(ctx context.Context, cutoff time.Time, startMsg, opName string, reporter sdk.Reporter) error {
-	result, err := compactAndRecordCore(ctx, cutoff, startMsg, headCompactRecordEnv{p: p, reporter: reporter})
-	if setErr := opsregistry.ReporterSetResult(reporter, result); setErr != nil {
-		if err != nil {
-			return fmt.Errorf("%s: %w (and persisting the result failed: %v)", opName, err, setErr)
-		}
-		return fmt.Errorf("%s: persist result: %w", opName, setErr)
-	}
-	if err != nil {
-		return fmt.Errorf("%s: %w", opName, err)
-	}
-	return nil
 }
 
 // compactAndRecordCore is the ONE shared body of the manual compact-activity-log

@@ -11,15 +11,8 @@
 // approved N gets up to 2N. A Budget counts the slots spent and checkpoints the
 // count, and the resumed attempt runs with what is left of the cap.
 //
-// Both shells feed it the same way:
-//
-//   - HEAD (ResumeRestart): the registry merges the op's last checkpoint into
-//     its params on resume (registry.requeueInPlace), so the count arrives as
-//     the params key ParamKey. FromParams takes it out before the op decodes
-//     its own params (several decode strictly and refuse unknown keys) and
-//     the shell passes reporter.Checkpoint as the save function.
-//   - native (ResumeContinue): the shell reads the count with FromRestore
-//     over rc.Restore and passes rc.Checkpoint as the save function.
+// The shell reads the count with FromRestore over rc.Restore and passes
+// rc.Checkpoint as the save function.
 //
 // A slot is spent BEFORE the item is applied and saved before Take returns, so
 // a crash between the save and the write leaves the cap under-spent (an item
@@ -30,17 +23,10 @@
 package runcap
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 	"sync"
 )
-
-// ParamKey is the params key a HEAD resume carries the spent count under. It
-// is also the JSON name of Checkpoint.Applied, which is what puts it there.
-const ParamKey = "run_cap_applied"
 
 // Checkpoint is the state a Budget saves.
 type Checkpoint struct {
@@ -52,67 +38,6 @@ type Checkpoint struct {
 
 // ErrExhausted is Take's answer when the cap is spent.
 var ErrExhausted = errors.New("run cap spent")
-
-// FromParams takes ParamKey out of a HEAD op's params object and returns its
-// value and the params without it. Params that do not carry the key come back
-// unchanged byte for byte, so a strict decoder sees exactly what it always saw;
-// params that do are rebuilt key by key in their own order, duplicates kept,
-// so a duplicate-key check after this still sees every duplicate. Empty or
-// null params, and params that are not an object, come back unchanged for the
-// op's own decoder to judge.
-func FromParams(raw json.RawMessage) (applied int, rest json.RawMessage, err error) {
-	t := bytes.TrimSpace(raw)
-	if len(t) == 0 || t[0] != '{' || !bytes.Contains(bytes.ToLower(t), []byte(`"`+ParamKey+`"`)) {
-		return 0, raw, nil
-	}
-	dec := json.NewDecoder(bytes.NewReader(t))
-	dec.UseNumber()
-	if _, err := dec.Token(); err != nil { // '{'
-		return 0, raw, nil
-	}
-	var out bytes.Buffer
-	out.WriteByte('{')
-	wrote := false
-	found := false
-	for dec.More() {
-		tok, err := dec.Token()
-		if err != nil {
-			return 0, raw, nil // malformed: the op's decoder reports it
-		}
-		key, ok := tok.(string)
-		if !ok {
-			return 0, raw, nil
-		}
-		var val json.RawMessage
-		if err := dec.Decode(&val); err != nil {
-			return 0, raw, nil
-		}
-		if strings.EqualFold(key, ParamKey) {
-			var n int
-			if err := json.Unmarshal(val, &n); err != nil {
-				return 0, raw, fmt.Errorf("%s: %w", ParamKey, err)
-			}
-			if n < 0 {
-				return 0, raw, fmt.Errorf("%s must not be negative (got %d)", ParamKey, n)
-			}
-			applied, found = n, true
-			continue
-		}
-		if wrote {
-			out.WriteByte(',')
-		}
-		kb, _ := json.Marshal(key)
-		out.Write(kb)
-		out.WriteByte(':')
-		out.Write(val)
-		wrote = true
-	}
-	if !found {
-		return 0, raw, nil
-	}
-	out.WriteByte('}')
-	return applied, out.Bytes(), nil
-}
 
 // FromRestore reads the spent count a native run checkpointed (rc.Restore). A
 // run with no checkpoint has spent nothing.

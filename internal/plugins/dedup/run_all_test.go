@@ -19,6 +19,7 @@ import (
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headparams"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
@@ -619,7 +620,7 @@ func TestRunAll_LiveRunsChildrenInApplyMode(t *testing.T) {
 		t.Fatalf("enqueued %d children, want %d", len(reg.params), len(allChildDefs))
 	}
 	for i, prm := range reg.params {
-		dry, err := opmode.ParseDryRun(reg.defs[i], json.RawMessage(prm))
+		dry, err := headparams.ParseDryRun(reg.defs[i], json.RawMessage(prm))
 		if err != nil || dry {
 			t.Fatalf("child %s params %s resolve to dry_run=%v (err %v), want live", reg.defs[i], prm, dry, err)
 		}
