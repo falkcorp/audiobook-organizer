@@ -210,7 +210,7 @@ func digestOf(parts ...any) (string, error) {
 }
 
 // leftAloneRulesNow stands for the rules and every setting they read.
-func leftAloneRulesNow(ctx context.Context) (string, error) {
+func leftAloneRulesNow(ctx context.Context, c *config.Config) (string, error) {
 	paths, err := roots.Installed().List(ctx)
 	if err != nil {
 		return "", err
@@ -222,7 +222,6 @@ func leftAloneRulesNow(ctx context.Context) (string, error) {
 		}
 	}
 	slices.Sort(enabled)
-	c := config.Snapshot()
 	return digestOf(leftAloneRules, disabledGroupingRules.Load(), enabled, libroot.Dir(), c.SupportedExtensions,
 		c.ExcludePatterns, c.MinBookSizeBytes, c.CoalesceShatteredSiblings, c.ResolveChapterConsolidationThresholdMin())
 }
@@ -287,14 +286,14 @@ type leftAloneNotes struct {
 
 // loadLeftAlone reads the notes. Nil, which holds nothing, when they cannot be
 // read.
-func loadLeftAlone(ctx context.Context, db scanServiceStore, log logger.Logger) *leftAloneNotes {
+func loadLeftAlone(ctx context.Context, db scanServiceStore, c *config.Config, log logger.Logger) *leftAloneNotes {
 	s, ok := db.(database.ScanLeftAloneStore)
 	store := getStore()
 	if !ok || store == nil {
 		return nil
 	}
 	notes, err := s.ListScanLeftAlone(ctx)
-	rules, rerr := leftAloneRulesNow(ctx)
+	rules, rerr := leftAloneRulesNow(ctx, c)
 	if err != nil || rerr != nil {
 		log.Warn("The notes of files left alone cannot be read, so every such folder is read again: %v %v", err, rerr)
 		return nil

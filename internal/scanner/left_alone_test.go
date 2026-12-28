@@ -304,7 +304,7 @@ func TestLeftAlone_NothingUnfinishedIsNoted(t *testing.T) {
 	t.Run("a flagged file", func(t *testing.T) {
 		f := newLeftAloneFixture(t)
 		f.scan(t, t.Context())
-		l := loadLeftAlone(t.Context(), f.store, logger.New("test"))
+		l := loadLeftAlone(t.Context(), f.store, f.svc.config(), logger.New("test"))
 		folder := filepath.Dir(f.copied)
 		file := database.ScanPendingFile{Path: f.copied, Reason: "new"}
 		require.True(t, l.holds(folder, l.notes[folder].Listing, []database.ScanPendingFile{file}))
