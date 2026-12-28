@@ -21,6 +21,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/narratormerge"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
@@ -233,12 +234,7 @@ func (s *Server) mergeNarrators(c *gin.Context) {
 		httputil.RespondWithError(c, http.StatusServiceUnavailable, "the task runner is not available", "unavailable")
 		return
 	}
-	raw, err := json.Marshal(p)
-	if err != nil {
-		httputil.InternalError(c, "failed to encode the merge", err)
-		return
-	}
-	id, err := startLiveOnCore(c.Request.Context(), s.taskClient, narratorMergeKind, raw)
+	id, err := taskstart.New(s.taskClient).Start(c.Request.Context(), taskstart.Request{Kind: narratorMergeKind, Params: p})
 	if err != nil {
 		httputil.InternalError(c, "failed to start the narrator merge", err)
 		return

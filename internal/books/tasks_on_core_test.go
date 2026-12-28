@@ -9,29 +9,19 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart/taskstarttest"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/mediacore/tasks"
 )
-
-// startRecorder is a tasks.Client that records Start and answers nothing else.
-type startRecorder struct {
-	tasks.Client
-	kind tasks.Kind
-	req  tasks.StartRequest
-}
-
-func (s *startRecorder) Start(_ context.Context, k tasks.Kind, r tasks.StartRequest) (tasks.RunRef, error) {
-	s.kind, s.req = k, r
-	return tasks.RunRef{ID: "run-oracle"}, nil
-}
 
 // TestStartOnCore_MapsTheDefAndTheMode: the forward starts the kind M4 maps
 // the def to, turns HEAD's dry_run and apply params into the start's mode and
 // strips them (every native kind refuses them), keeps the other params, and
 // refuses a retired def.
 func TestStartOnCore_MapsTheDefAndTheMode(t *testing.T) {
-	rec := &startRecorder{}
-	fwd := startOnCore(func() tasks.Client { return rec })
+	rec := &taskstarttest.Client{Ref: tasks.RunRef{ID: "run-oracle"}}
+	fwd := startOnCore(rec.Provider())
 	for _, tc := range []struct {
 		name, def, params string
 		kind              tasks.Kind
@@ -49,9 +39,10 @@ func TestStartOnCore_MapsTheDefAndTheMode(t *testing.T) {
 			if err != nil || id != "run-oracle" {
 				t.Fatalf("forward = %q, %v", id, err)
 			}
-			if rec.kind != tc.kind || rec.req.Mode != tc.mode || string(rec.req.Params) != tc.sent || rec.req.Trigger != tasks.TriggerManual {
+			got := rec.Starts()[len(rec.Starts())-1]
+			if got.Kind != tc.kind || got.Req.Mode != tc.mode || string(got.Req.Params) != tc.sent || got.Req.Trigger != tasks.TriggerManual {
 				t.Errorf("started %s mode %v params %s trigger %s; want %s mode %v params %s trigger manual",
-					rec.kind, rec.req.Mode, rec.req.Params, rec.req.Trigger, tc.kind, tc.mode, tc.sent)
+					got.Kind, got.Req.Mode, got.Req.Params, got.Req.Trigger, tc.kind, tc.mode, tc.sent)
 			}
 		})
 	}
@@ -63,7 +54,7 @@ func TestStartOnCore_MapsTheDefAndTheMode(t *testing.T) {
 			t.Errorf("%s: got %v, want errRetiredDef", id, err)
 		}
 	}
-	if _, err := startOnCore(func() tasks.Client { return nil })(context.Background(), "dedup.full-scan", nil, registry.EnqueueOptions{}); !errors.Is(err, errNoTaskClient) {
-		t.Errorf("no client = %v, want errNoTaskClient", err)
+	if _, err := startOnCore(func() tasks.Client { return nil })(context.Background(), "dedup.full-scan", nil, registry.EnqueueOptions{}); !errors.Is(err, taskstart.ErrNoClient) {
+		t.Errorf("no client = %v, want taskstart.ErrNoClient", err)
 	}
 }

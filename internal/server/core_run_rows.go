@@ -11,6 +11,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/kindrename"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/corerun"
 )
@@ -45,7 +46,7 @@ func (s *Server) coreRunView(ctx context.Context, id, defID string) (*tasks.RunV
 	}
 	c := s.taskClient()
 	if c == nil {
-		return nil, errNoTaskClientForASIN
+		return nil, taskstart.ErrNoClient
 	}
 	v, err := c.Get(ctx, tasks.RunID(id))
 	switch {
@@ -95,7 +96,7 @@ func (s *Server) coreRunRow(ctx context.Context, id, defID string) (*database.Op
 	}
 	rows := s.taskRows()
 	if rows == nil {
-		return nil, errNoTaskClientForASIN
+		return nil, taskstart.ErrNoClient
 	}
 	for rec, err := range rows.List(ctx, tasks.RunQuery{Kinds: []tasks.Kind{v.Kind}, RunFilter: tasks.RunFilter{Since: v.Created, Limit: 1000}}) {
 		if err != nil {

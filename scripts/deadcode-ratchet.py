@@ -150,6 +150,7 @@ TEST_HELPER_DIRS = {
     "aicalltest",
     "runrecordstest",
     "previewtest",
+    "taskstarttest",
 }
 EXCLUDED_PKG_NAMES = {"testutil", "conformance", "rapidgen"} | TEST_HELPER_DIRS
 

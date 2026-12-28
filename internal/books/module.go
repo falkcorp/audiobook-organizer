@@ -23,6 +23,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"net/http"
 	"os"
 	"slices"
@@ -782,7 +783,7 @@ func taskLogMirror(r *module.Registrar, srv *server.Server) *activity.TaskLogMir
 	kinds := func(ctx context.Context, run tasks.RunID) (tasks.Kind, error) {
 		c := r.Deps().Tasks
 		if c == nil {
-			return "", errNoTaskClient
+			return "", taskstart.ErrNoClient
 		}
 		v, err := c.Get(ctx, run)
 		return v.Kind, err

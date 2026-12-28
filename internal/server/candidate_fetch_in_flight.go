@@ -11,6 +11,7 @@ import (
 
 	"github.com/falkcorp/mediacore/tasks"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
 )
 
@@ -68,7 +69,7 @@ func (s *Server) activeCandidateFetchBookIDs(ctx context.Context) (map[string]bo
 	}
 	rows := s.taskRows()
 	if rows == nil {
-		return nil, fmt.Errorf("check running candidate fetches: %w", errNoTaskClientForASIN)
+		return nil, fmt.Errorf("check running candidate fetches: %w", taskstart.ErrNoClient)
 	}
 	out := map[string]bool{}
 	s.candidateFetchRuns.addTo(out)
