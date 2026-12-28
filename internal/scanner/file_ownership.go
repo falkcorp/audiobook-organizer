@@ -92,6 +92,11 @@ type ownershipSkip struct {
 	// have (known_copies.go); heldFiles are its files.
 	hold      bookHold
 	heldFiles []string
+	// scanned are the files of the scanned book, set by the worker (skipOf).
+	scanned []string
+	// frozen is set when the file is in the iTunes-managed tree and nothing lists
+	// it: only the import paths decide that.
+	frozen bool
 }
 
 // plainTrash reports a skip that needs nobody's attention: every file is a
@@ -1063,9 +1068,11 @@ func handleOwnershipSkip(ctx context.Context, se *ownershipSkip, skips *Ownershi
 	if se == nil {
 		return false
 	}
+	files := se.scanned
 	if se.AppendTo != "" {
 		n, aerr := 0, holdRepeats(ctx, se, knownHashes)
 		if aerr == nil && len(se.Unowned) == 0 {
+			noteSkip(ctx, se, files)
 			if skips != nil {
 				skips.Record(scanLog, se)
 			}
@@ -1077,6 +1084,7 @@ func handleOwnershipSkip(ctx context.Context, se *ownershipSkip, skips *Ownershi
 		switch {
 		case errors.Is(aerr, errAppendFrozenITunes):
 			se.Reason = fmt.Sprintf("%d new file(s) arrived for an already-imported book in the iTunes-managed tree; they are not appended (iTunes owns that tree)", len(se.Unowned))
+			noteSkip(ctx, se, files)
 			if skips != nil {
 				skips.Record(scanLog, se)
 			}
@@ -1098,10 +1106,20 @@ func handleOwnershipSkip(ctx context.Context, se *ownershipSkip, skips *Ownershi
 		}
 		return true
 	}
+	noteSkip(ctx, se, files)
 	if skips != nil {
 		skips.Record(scanLog, se)
 	}
 	return true
+}
+
+// skipOf is se with the files of the scanned book it is about, which
+// handleOwnershipSkip notes as left alone.
+func skipOf(se *ownershipSkip, book *Book) *ownershipSkip {
+	if se != nil {
+		se.scanned, _ = scannedFilesOf(book) // without them nothing is noted
+	}
+	return se
 }
 
 // rearmOwnerForRescan flags a book whose rows just grew so the next scan

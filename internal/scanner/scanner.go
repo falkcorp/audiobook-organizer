@@ -2086,7 +2086,7 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 					if widened(saveErr) {
 						return
 					}
-					if handleOwnershipSkip(ctx, skip, skips, failures, books[idx].SegmentHashes, scanLog) {
+					if handleOwnershipSkip(ctx, skipOf(skip, &books[idx]), skips, failures, books[idx].SegmentHashes, scanLog) {
 						return // another book's file: nothing of this book to stamp
 					}
 					scanLog.Warn("failed to save suspicious book %s: %v", filePath, saveErr)
@@ -2161,7 +2161,7 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 				if widened(err) {
 					return
 				}
-				if handleOwnershipSkip(ctx, skip, skips, failures, books[idx].SegmentHashes, scanLog) {
+				if handleOwnershipSkip(ctx, skipOf(skip, &books[idx]), skips, failures, books[idx].SegmentHashes, scanLog) {
 					return // not this book's files: no rows, chapters or stamp
 				}
 				failures.Record(scanLog, FileFailure{Path: books[idx].FilePath, Stage: FileFailureStageSave, Reason: err.Error()})
@@ -2415,7 +2415,7 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 			if widened(err) {
 				return
 			}
-			if handleOwnershipSkip(ctx, skip, skips, failures, books[idx].SegmentHashes, scanLog) {
+			if handleOwnershipSkip(ctx, skipOf(skip, &books[idx]), skips, failures, books[idx].SegmentHashes, scanLog) {
 				// Not this book's files. Nothing below may run: every step
 				// resolves the book BY PATH and would land on the owner --
 				// clearing its NeedsRescan, rewriting its chapters -- and a
@@ -2548,7 +2548,7 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 		if len(list) == 0 {
 			break
 		}
-		scanLog.Info("scan: %d book(s) were being written by an apply; processing them now (round %d)", len(list), round)
+		scanLog.Info("scan: %d book(s) were in use by another worker of this scan, an apply or a write-back; processing them now (round %d)", len(list), round)
 		roundCtx, cancelRound := context.WithTimeout(ctx, scanLockWait)
 		for _, idx := range list {
 			semaphore <- struct{}{} // Acquire; processBook releases
@@ -2576,7 +2576,7 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 		scanLog.Warn("%d books failed to save", len(errs))
 	}
 	if d := scanLockRequeuedCount.Load() - lockRequeuedStart; d > 0 {
-		scanLog.Info("scan summary: %d book(s) were deferred: an apply or write-back was writing them, or their version group could not be read", d)
+		scanLog.Info("scan summary: %d book(s) were deferred: another worker of this scan, an apply or a write-back was using them, or their version group could not be read", d)
 	}
 	if d := scanLockGaveUpCount.Load() - lockGaveUpStart; d > 0 {
 		scanLog.Warn("scan summary: %d book(s) left for the next scan: an apply held them longer than the scan waits (listed with the file failures)", d)

@@ -14,6 +14,8 @@
   has. It only fills in missing ones, so corrections stay.
 - A scan no longer takes a very short book out of Audiobookshelf. Hiding a book is for a person to
   decide.
+- A scan no longer reads thousands of unchanged folders again every time. It remembers which files it
+  left alone and why, and looks again as soon as something about them changes.
 - The faults were found in tests on a copy of the library's records, with automatic scans
   switched off.
 
@@ -29,6 +31,12 @@ could have been added to a copy that nobody sees.
 ## What changed
 
 The size and length of a book now come only from its own files. This also holds when a book's
-stored path names another book's file, which a rehearsal on a copy of the library showed. The app prefers the visible book
-when several share a path. Each book is copied into the library once, even when two parts of a
+stored path names another book's file, which a rehearsal on a copy of the library showed. The app
+prefers the visible book when several share a path. Each book is copied into the library once, even when two parts of a
 scan ask for it at the same time.
+
+The rehearsal also showed that a second scan took as long as the first. Two in five files on disk are
+copies or belong to books in the trash. The scan leaves them alone, but kept no note of that, so it
+read them again each time. It now keeps such a note for each folder. When a file is added, or the book
+that was the reason is trashed, restored or changed, the folder is read again. When in doubt, the scan
+reads.

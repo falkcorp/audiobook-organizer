@@ -442,8 +442,18 @@ func (ss *ScanService) withScanSetup(ctx context.Context, opID string, req *Scan
 		defer activity.FlushOperation(ss.activityWriter, opID)
 		// The caller publishes a line of its own as each folder ends, which
 		// would hide the book another folder is still on.
+		ctx, left := withLeftAloneRun(ctx)
+		rules, err := leftAloneRulesNow(ctx)
+		if err != nil {
+			log.Warn("Files left alone are not noted in this batch, the import paths cannot be read: %v", err)
+		}
 		restating := *batch
 		restating.Finish = func(row database.ScanPending, done bool, cause error) error {
+			if done && cause == nil {
+				if err := left.remember(ctx, ss.db, row, rules); err != nil && ctx.Err() == nil {
+					log.Warn("Files left alone in %s are not noted, the next scan reads the folder again: %v", row.Folder, err)
+				}
+			}
 			err := batch.Finish(row, done, cause)
 			progress.restateBusy()
 			return err

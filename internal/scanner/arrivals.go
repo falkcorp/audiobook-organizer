@@ -40,6 +40,9 @@ type heldArrival struct {
 	// unsure is set when the two only look alike. It may be new audio, so it is
 	// reported apart, and an import a person started adds it.
 	unsure bool
+	// owner is the other book that has the content, "" when it is the book the
+	// file arrived for.
+	owner string
 }
 
 // arrivalProbe is what sortArrivals reads from files. The replay of a scan over

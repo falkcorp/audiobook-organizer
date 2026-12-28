@@ -46,7 +46,7 @@ func refuseNewFrozenITunesBook(ctx context.Context, book *Book, found *scanExist
 	if covered {
 		return nil, nil
 	}
-	return &ownershipSkip{Path: book.FilePath,
+	return &ownershipSkip{Path: book.FilePath, frozen: true,
 		Reason: "it is in the iTunes-managed tree, no book lists it, and no enabled import path covers it"}, errFrozenITunesNew
 }
 

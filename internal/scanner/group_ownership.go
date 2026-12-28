@@ -185,7 +185,7 @@ type deferredGroup struct {
 	owners     []string // the books handed back their files, sorted
 	accepted   int      // books the save will take
 	refused    int      // books the save will refuse all the same
-	unimported int      // files left out
+	unimported []string // files left out
 }
 
 // handBackToOwners splits group by its files' owners when the save would
@@ -357,7 +357,7 @@ func sameFiles(part Book, group *Book) bool {
 // owner in owner[f], in the order the owners' first files appear in the
 // group. A file whose owner is "" is a single-file book when readAsItself
 // names the book it is read as (a non-empty id), and is otherwise left out and
-// counted in unimported. A readAsItself error is returned and the caller keeps
+// named in unimported. A readAsItself error is returned and the caller keeps
 // the group. Every book returned carries the id of the book it was handed back
 // to (Book.handBack), which the save holds it to.
 //
@@ -368,7 +368,7 @@ func sameFiles(part Book, group *Book) bool {
 // FilePath when the owner holds it, else its first file in byte order -- the
 // os.ReadDir order the album grouping takes its first file from. Natural
 // order would move a key from "Chapter 10" to "Chapter 2".
-func splitGroupByOwner(group *Book, owner, ownerPaths map[string]string, readAsItself func(path string) (string, error)) (parts []Book, unimported int, err error) {
+func splitGroupByOwner(group *Book, owner, ownerPaths map[string]string, readAsItself func(path string) (string, error)) (parts []Book, unimported []string, err error) {
 	single := func(f string, target handBackTarget) Book {
 		return Book{FilePath: f, Format: strings.ToLower(filepath.Ext(f)), handBack: target}
 	}
@@ -380,13 +380,13 @@ func splitGroupByOwner(group *Book, owner, ownerPaths map[string]string, readAsI
 		if id == "" {
 			bookID, err := readAsItself(f)
 			if err != nil {
-				return nil, 0, err
+				return nil, nil, err
 			}
 			if bookID != "" {
 				itself[f] = bookID
 				order = append(order, "\x00"+f)
 			} else {
-				unimported++
+				unimported = append(unimported, f)
 			}
 			continue
 		}
@@ -442,7 +442,8 @@ func noteDeferredGroup(ctx context.Context, group *Book, d deferredGroup) {
 	rc := scanRunCountersFrom(ctx)
 	n := rc.groupsDeferred.Add(1)
 	rc.groupsDeferredFiles.Add(int64(len(group.SegmentFiles)))
-	rc.groupsDeferredUnimported.Add(int64(d.unimported))
+	rc.groupsDeferredUnimported.Add(int64(len(d.unimported)))
+	noteLeftAlone(ctx, d.unimported, d.owners)
 	ids := d.owners
 	if len(ids) > deferredGroupOwnerSample {
 		ids = ids[:deferredGroupOwnerSample]
@@ -452,7 +453,7 @@ func noteDeferredGroup(ctx context.Context, group *Book, d deferredGroup) {
 		"files", len(group.SegmentFiles),
 		"books", d.accepted,
 		"refused", d.refused,
-		"unimported", d.unimported,
+		"unimported", len(d.unimported),
 		"owners", len(d.owners),
 		"owner_ids", strings.Join(ids, ","),
 		"reason", d.reason,

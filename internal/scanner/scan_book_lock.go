@@ -497,6 +497,33 @@ const (
 type scanBookHold struct {
 	scan *scanlock.Hold
 	core func()
+	ids  []string
+}
+
+// scannerHolds counts, by book id, the locks the scanner's own workers hold. The
+// files of one large folder often belong to a few books, so the workers of one
+// scan wait for each other there. Such a wait ends by itself: a worker never
+// waits while it holds a book. It must not use up the time meant for an apply.
+// On 2026-12-28 it did, and 64 files were put off as busy with no apply running.
+var scannerHolds = struct {
+	sync.Mutex
+	n map[string]int
+}{n: map[string]int{}}
+
+func newScanBookHold(scan *scanlock.Hold, core func(), ids []string) *scanBookHold {
+	scannerHolds.Lock()
+	defer scannerHolds.Unlock()
+	for _, id := range ids {
+		scannerHolds.n[id]++
+	}
+	return &scanBookHold{scan: scan, core: core, ids: ids}
+}
+
+// heldByScanner reports that a scan worker holds one of ids now.
+func heldByScanner(ids []string) bool {
+	scannerHolds.Lock()
+	defer scannerHolds.Unlock()
+	return slices.ContainsFunc(ids, func(id string) bool { return scannerHolds.n[id] > 0 })
 }
 
 // Release lets go of the scan locks, then the core refs (the reverse of the
@@ -504,6 +531,13 @@ type scanBookHold struct {
 func (h *scanBookHold) Release() {
 	h.scan.Release()
 	h.core()
+	scannerHolds.Lock()
+	defer scannerHolds.Unlock()
+	for _, id := range h.ids {
+		if scannerHolds.n[id]--; scannerHolds.n[id] <= 0 {
+			delete(scannerHolds.n, id)
+		}
+	}
 }
 
 // acquireScanBookLock takes the lock set for b. Round 0 never waits. Rounds
@@ -564,7 +598,8 @@ func acquireScanBookLock(ctx, waitCtx context.Context, b *Book, round int, fresh
 // writer holding the core ref may be about to take the scan lock, and a
 // pending file job may need the core ref before it clears its mark. Round 0
 // only tries. A later round waits for the half it could not take, holding
-// nothing, then tries the other, until waitCtx ends.
+// nothing, then tries the other, until waitCtx ends. While another scan worker
+// holds one of the books it goes on waiting past that (scannerHolds).
 func lockScanBookSet(ctx, waitCtx context.Context, ids []string, round int, path string) (*scanBookHold, scanLockOutcome) {
 	// stop reports why a wait ended or a later round may not start one.
 	stop := func() scanLockOutcome {
@@ -572,6 +607,23 @@ func lockScanBookSet(ctx, waitCtx context.Context, ids []string, round int, path
 			return scanLockCanceled
 		}
 		return scanLockGaveUp
+	}
+	// more reports whether a later round may wait on, with a fresh wait when only
+	// this scan is in the way.
+	more := func() bool {
+		if ctx.Err() != nil {
+			return false
+		}
+		if waitCtx.Err() == nil {
+			return true
+		}
+		if !heldByScanner(ids) {
+			return false
+		}
+		var cancel context.CancelFunc
+		waitCtx, cancel = context.WithTimeout(ctx, scanLockWait)
+		context.AfterFunc(waitCtx, cancel)
+		return true
 	}
 	for {
 		core, ok, err := booklock.TryCore(ctx, ids...)
@@ -586,15 +638,18 @@ func lockScanBookSet(ctx, waitCtx context.Context, ids []string, round int, path
 			if round == 0 {
 				return nil, scanLockBusy
 			}
-			if ctx.Err() != nil || waitCtx.Err() != nil {
+			if !more() {
 				return nil, stop()
 			}
 			if core, err = coreBeating(ctx, waitCtx, ids, path); err != nil {
+				if waitCtx.Err() != nil && more() {
+					continue
+				}
 				return nil, stop()
 			}
 		}
 		if scan, ok := scanlock.Books.TryLockSetIdle(ids); ok {
-			return &scanBookHold{scan: scan, core: core}, scanLockHeld
+			return newScanBookHold(scan, core, ids), scanLockHeld
 		}
 		core()
 		if round == 0 {
@@ -602,15 +657,18 @@ func lockScanBookSet(ctx, waitCtx context.Context, ids []string, round int, path
 		}
 		// Try first, THEN wait: with the shared deadline already past,
 		// LockSetIdle's select could pick ctx.Done over a free key.
-		if ctx.Err() != nil || waitCtx.Err() != nil {
+		if !more() {
 			return nil, stop()
 		}
 		scan, err := lockSetIdleBeating(ctx, waitCtx, ids, path)
 		if err != nil {
+			if waitCtx.Err() != nil && more() {
+				continue
+			}
 			return nil, stop()
 		}
 		if core, ok, err := booklock.TryCore(ctx, ids...); err == nil && ok {
-			return &scanBookHold{scan: scan, core: core}, scanLockHeld
+			return newScanBookHold(scan, core, ids), scanLockHeld
 		}
 		scan.Release()
 	}
