@@ -159,17 +159,15 @@ type tagsOnlyTrim struct{ *trimFixer }
 
 func (tagsOnlyTrim) BookTagsOnly() bool { return true }
 
-func TestRunApply_BookTagsOnlyWriterRefusesModify(t *testing.T) {
+func TestRepairsKinds_BookTagsOnlyWriterRefusesModify(t *testing.T) {
 	s := newMemStore()
 	seed(s)
 	f := tagsOnlyTrim{&trimFixer{s: s}}
-	plan := planFor(t, s, f)
+	kt := newKit(t, s, f)
+	kt.plan(t.Context())
 	before := s.title("b1")
-	res, err := RunApply(context.Background(), f, plan, "op-plan", []string{"b1"}, false, deps(s, &fakeStandDown{renewsLeft: -1}), nopReporter{})
-	require.NoError(t, err)
-	require.Len(t, res.Rows, 1)
-	require.Equal(t, OutcomeFailed, res.Rows[0].Outcome, "%+v", res.Rows[0])
-	require.Contains(t, res.Rows[0].Error, "book-tags-only")
+	res := kt.apply(t.Context(), []string{"b1"})
+	require.ErrorIs(t, res.Failed["b1"], ErrTagsOnlyWriter)
 	require.Equal(t, before, s.title("b1"), "the title must not be written")
 }
 

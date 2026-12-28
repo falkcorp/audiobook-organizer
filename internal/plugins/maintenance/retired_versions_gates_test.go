@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/mediacore/tasks"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -24,20 +25,18 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/decisions"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/repairrun"
 )
 
-// countingStandDown is a real repairs.StandDown that counts its acquires.
+// countingStandDown grants the scan stand-down and counts how often.
 type countingStandDown struct{ acquires atomic.Int32 }
 
-func (c *countingStandDown) AcquireScanStandDown(context.Context, string, string) (func(), error) {
+func (c *countingStandDown) hold(tasks.Key) (tasks.Hold, error) {
 	c.acquires.Add(1)
-	return func() {}, nil
+	return fakeHold(func() {}), nil
 }
-func (c *countingStandDown) RenewScanStandDown(string) bool { return true }
-func (c *countingStandDown) ScanStandDownValid(string) bool { return true }
-func (c *countingStandDown) acquired() int32                { return c.acquires.Load() }
 
-var _ repairs.StandDown = (*countingStandDown)(nil)
+func (c *countingStandDown) acquired() int32 { return c.acquires.Load() }
 
 // addFile adds a book_file row with the given fields to a fixture book.
 func (rf *retiredFixture) addFile(bookID string, f *database.BookFile) {
@@ -233,7 +232,7 @@ func TestRetiredVersions_CombineUndoAwareCountOpensItsRows(t *testing.T) {
 	j.Absorbed = append(j.Absorbed, merge.CombineAbsorbed{BookID: rf.ids["absorbed"]}, merge.CombineAbsorbed{BookID: rf.ids["recent"]})
 	require.NoError(t, merge.WriteCombineJournal(rf.st, j))
 
-	res, err := repairs.RunPlan(context.Background(), rf.f, nil, repairs.PlanDeps{Guard: rf.st}, &fakeReporter{})
+	res, err := repairrun.Plan(context.Background(), rf.f, nil, repairrun.Deps{Guard: rf.st})
 	require.NoError(t, err)
 	require.Equal(t, map[string]int{retFlagCombineUndoAware: 2}, res.ByFlag)
 
@@ -648,15 +647,14 @@ func TestRetiredVersions_NoScanStandDown(t *testing.T) {
 	require.True(t, rf.f.NoScanStandDown(), "with the flag off the fixer opts out of the scan stand-down")
 	rf.live("primary", "g", rf.file("g/primary.mp3"))
 	rf.trashed("loser", "g", 30, rf.file("g/a.mp3"))
-	res, err := repairs.RunPlan(context.Background(), rf.f, nil, repairs.PlanDeps{Guard: rf.st}, &fakeReporter{})
+	res, err := repairrun.Plan(context.Background(), rf.f, nil, repairrun.Deps{Guard: rf.st})
 	require.NoError(t, err)
 	ids := []string{rf.ids["loser"]}
 	apply := func(f repairs.Fixer) int32 {
 		sd := &countingStandDown{}
 		const opID = "op-standdown"
 		w := repairs.NewWriter(rf.st, rf.st, f.ID(), "bulk_update", "repairs-").WithJournal(rf.st, rf.st, opID).WithFieldStates(rf.st)
-		_, err := repairs.RunApply(context.Background(), f, res, "plan-1", ids, false,
-			repairs.ApplyDeps{Guard: rf.st, Writer: w, OpID: opID, StandDown: sd}, &fakeReporter{})
+		_, err := repairrun.Apply(context.Background(), f, res, "plan-1", ids, repairrun.Deps{Guard: rf.st, Writer: w, OpID: opID, StandDown: sd.hold})
 		require.NoError(t, err)
 		return sd.acquired()
 	}

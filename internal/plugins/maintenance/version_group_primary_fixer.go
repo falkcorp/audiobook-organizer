@@ -186,8 +186,8 @@ func vgWriteErr(g *vgRepairGroupReport) error {
 		return fmt.Errorf("%w: group %s: the winner is in place but a member changed before every demotion was written",
 			repairs.ErrPartiallyApplied, g.GroupID)
 	default:
-		// Keep the write's error value: the engine classifies by the chain
-		// (repairs.ErrStandDownLost aborts the row so a resume finishes it;
+		// Keep the write's error value: the run classifies by the chain
+		// (tasks.ErrFenced leaves the row open so a resume finishes it;
 		// a stringified copy settled it as failed, leaving a crowned winner
 		// next to an undemoted primary for good).
 		cause := g.err

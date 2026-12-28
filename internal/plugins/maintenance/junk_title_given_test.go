@@ -13,6 +13,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/repairrun"
 )
 
 // A person's list is planned as given: only its books, even one the evidence
@@ -42,8 +43,8 @@ func TestJunkTitleFixer_GivenTitles(t *testing.T) {
 		{BookID: "nope", From: "06 - Gone", To: "Gone"},
 		{BookID: number, From: "Peter Clines", To: "14", NumberTitle: true}}})
 	require.NoError(t, err)
-	f := newJunkTitleFixer(&Plugin{deps: fakeDeps{store: st}, standDownWait: noWait})
-	res, err := repairs.RunPlan(context.Background(), f, raw, repairs.PlanDeps{Guard: st}, &fakeReporter{})
+	f := newJunkTitleFixer(&Plugin{deps: fakeDeps{store: st}})
+	res, err := repairrun.Plan(context.Background(), f, raw, repairrun.Deps{Guard: st})
 	require.NoError(t, err)
 	skipped := map[string]string{}
 	for _, r := range res.Rows {
@@ -54,9 +55,8 @@ func TestJunkTitleFixer_GivenTitles(t *testing.T) {
 
 	const opID = "op-given"
 	plan := roundTripPlan(t, res)
-	out, err := repairs.RunApply(context.Background(), f, &plan, "plan-1", []string{held, odd, moved, locked, number}, false,
-		repairs.ApplyDeps{Guard: st, OpID: opID, Writer: repairs.NewWriter(st, st, f.ID(), "bulk_update", "repairs-").
-			WithJournal(st, st, opID).WithFieldStates(st)}, &fakeReporter{})
+	out, err := repairrun.Apply(context.Background(), f, &plan, "plan-1", []string{held, odd, moved, locked, number}, repairrun.Deps{Guard: st, OpID: opID, Writer: repairs.NewWriter(st, st, f.ID(), "bulk_update", "repairs-").
+		WithJournal(st, st, opID).WithFieldStates(st)})
 	require.NoError(t, err)
 	require.Equal(t, 3, out.Applied, "outcomes %v", out.ByOutcome)
 	title := func(id string) string {
@@ -136,14 +136,14 @@ func TestJunkTitleFixer_GivenSeriesAndOwnerList(t *testing.T) {
 		{fresh2, "102 The Top of the Tree", "The Top of the Tree", "Doctor Who: New Range", 102, false, ""},
 		{clash, "1002 Orpheus", "Orpheus", "The War Master", 1002, false, ""}}
 
-	f := newJunkTitleFixer(&Plugin{deps: fakeDeps{store: st}, standDownWait: noWait})
+	f := newJunkTitleFixer(&Plugin{deps: fakeDeps{store: st}})
 	all, err := st.GetAllSeries()
 	require.NoError(t, err)
 	names := repairs.SeriesNamesFrom(all)
 	plan := func(g []givenTitle) (*repairs.PlanResult, json.RawMessage, map[string]string) {
 		raw, err := json.Marshal(junkTitleParams{Titles: g})
 		require.NoError(t, err)
-		res, err := repairs.RunPlan(context.Background(), f, raw, repairs.PlanDeps{Guard: st, Series: names}, &fakeReporter{})
+		res, err := repairrun.Plan(context.Background(), f, raw, repairrun.Deps{Guard: st, Series: names})
 		require.NoError(t, err)
 		skipped := map[string]string{}
 		for _, r := range res.Rows {
@@ -164,9 +164,8 @@ func TestJunkTitleFixer_GivenSeriesAndOwnerList(t *testing.T) {
 
 	const opID = "op-given-series"
 	stored := roundTripPlan(t, res)
-	out, err := repairs.RunApply(context.Background(), f, &stored, "plan-1", []string{own, fresh1, fresh2, clash}, false,
-		repairs.ApplyDeps{Guard: st, Series: names, OpID: opID, Writer: repairs.NewWriter(st, st, f.ID(), "bulk_update", "repairs-").
-			WithJournal(st, st, opID).WithFieldStates(st)}, &fakeReporter{})
+	out, err := repairrun.Apply(context.Background(), f, &stored, "plan-1", []string{own, fresh1, fresh2, clash}, repairrun.Deps{Guard: st, Series: names, OpID: opID, Writer: repairs.NewWriter(st, st, f.ID(), "bulk_update", "repairs-").
+		WithJournal(st, st, opID).WithFieldStates(st)})
 	require.NoError(t, err)
 	require.Equal(t, 3, out.Applied, "outcomes %v", out.ByOutcome)
 
@@ -242,8 +241,8 @@ func TestJunkTitleFixer_GivenTitleOverRepairLock(t *testing.T) {
 		{BookID: valued, From: "Valued {2gb}", To: "Valued", RepairLock: earlier},
 		{BookID: late, From: "Late {2gb}", To: "Late", RepairLock: earlier}}})
 	require.NoError(t, err)
-	f := newJunkTitleFixer(&Plugin{deps: fakeDeps{store: st}, standDownWait: noWait})
-	res, err := repairs.RunPlan(context.Background(), f, raw, repairs.PlanDeps{Guard: st}, &fakeReporter{})
+	f := newJunkTitleFixer(&Plugin{deps: fakeDeps{store: st}})
+	res, err := repairrun.Plan(context.Background(), f, raw, repairrun.Deps{Guard: st})
 	require.NoError(t, err)
 	skipped := map[string]string{}
 	for _, r := range res.Rows {
@@ -257,9 +256,8 @@ func TestJunkTitleFixer_GivenTitleOverRepairLock(t *testing.T) {
 
 	const opID = "op-given-lock"
 	plan := roundTripPlan(t, res)
-	out, err := repairs.RunApply(context.Background(), f, &plan, "plan-1", []string{named, moves, unnamed, other, person, valued, late}, false,
-		repairs.ApplyDeps{Guard: st, OpID: opID, Writer: repairs.NewWriter(st, st, f.ID(), "bulk_update", "repairs-").
-			WithJournal(st, st, opID).WithFieldStates(st)}, &fakeReporter{})
+	out, err := repairrun.Apply(context.Background(), f, &plan, "plan-1", []string{named, moves, unnamed, other, person, valued, late}, repairrun.Deps{Guard: st, OpID: opID, Writer: repairs.NewWriter(st, st, f.ID(), "bulk_update", "repairs-").
+		WithJournal(st, st, opID).WithFieldStates(st)})
 	require.NoError(t, err)
 	require.Equal(t, 2, out.Applied, "outcomes %v", out.ByOutcome)
 	state := func(id string) [2]string {

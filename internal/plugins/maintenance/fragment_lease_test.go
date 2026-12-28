@@ -5,7 +5,6 @@ package maintenance
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"testing"
 	"time"
@@ -14,106 +13,20 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/repairrun"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
 )
 
-// fragApplyErr is fragFixture.apply without requiring success.
-func (f *fragFixture) applyErr(t *testing.T, planOpID, opID string, rowIDs []string, resume *repairs.ApplyCheckpoint) (*repairs.ApplyResult, error) {
+// applyErr is fragFixture.apply without requiring success.
+func (f *fragFixture) applyErr(t *testing.T, planOpID, opID string, rowIDs []string) (*repairs.ApplyResult, error) {
 	t.Helper()
-	no := false
-	params, err := json.Marshal(repairs.ApplyParams{FixerID: fragFixerID, PlanOpID: planOpID, RowIDs: rowIDs, DryRun: &no, Resume: resume})
-	require.NoError(t, err)
 	f.applyOp(opID, fragFixerID)
-	rep := &repairsOpReporter{id: opID}
-	runErr := f.p.runRepairsApply(context.Background(), params, rep)
-	res, _ := rep.result.(*repairs.ApplyResult)
-	return res, runErr
+	return f.ops.apply(t, f.p, fragFixerID, planOpID, opID, rowIDs)
 }
 
 func (f *fragFixture) scan() *scriptedScan { return f.p.deps.(scanDeps).scan }
-
-// holdMergeLockPastTheLease holds merge.LockMergeRMW while start's apply
-// waits for it, for six lease lengths of the scan's clock, and releases it.
-// start launches the apply in a goroutine and returns; the caller collects
-// the apply's result after this returns, pass or fail.
-//
-// No wall-clock margin decides the outcome. The scan's lease clock moves only
-// here, 3/4 of a lease at a time, and only after a renewal has landed since
-// the last move (scriptedScan.advanceAfterRenewal), so the lock is held until
-// the test has OBSERVED the renewals, however slowly the runner schedules
-// them. Before the lock is released the apply can renew three times without
-// the wait's own renewals (RunApply's two per-row beats and LockWaiting's
-// beat before it blocks); the eight moves need eight, so at least five come
-// from the wait. An apply that blocks without renewing never gets the clock
-// moved again and fails the test on the liveness deadline below, which only bounds a
-// run that is already failing. The clock stops before the lock is released,
-// so the row's own writes are never raced against the lease: how long one
-// store write takes on a busy runner is not what these tests are about.
-//
-// (They used a 400ms wall-clock lease and a 1.5s sleep. The wait renewed
-// correctly, and then the lease lapsed between two of the row's WRITES on a
-// slow CI runner, where one write took longer than 400ms.)
-func holdMergeLockPastTheLease(t *testing.T, scan *scriptedScan, wait *repairs.WaitOptions, start func()) {
-	t.Helper()
-	const (
-		ttl   = 5 * time.Minute // the registry's lease
-		moves = 8               // x 3/4 ttl = six leases
-	)
-	scan.mu.Lock()
-	scan.ttl = ttl
-	scan.mu.Unlock()
-	wait.LockRenewEvery = 2 * time.Millisecond
-
-	merge.LockMergeRMW()
-	// Released on every path, the failing one included: the caller then
-	// collects the apply's result before the fixture's store closes.
-	defer merge.UnlockMergeRMW()
-	start()
-	deadline := time.Now().Add(time.Minute)
-	for moved := 0; moved < moves; {
-		if scan.advanceAfterRenewal(ttl * 3 / 4) {
-			moved++
-			continue
-		}
-		if time.Now().After(deadline) {
-			t.Errorf("the apply stopped renewing the lease while it waited for the merge lock: %d of %d renewals seen", moved, moves)
-			return
-		}
-		time.Sleep(time.Millisecond)
-	}
-}
-
-// An outside holder keeps merge.LockMergeRMW (a dedup merge, say) for longer
-// than the stand-down lease while the fragment row waits for it. The wait
-// renews the lease, so the row applies once the lock is free. Before the fix
-// the fixer blocked in LockMergeRMW with no renewal, the lease lapsed, and
-// the row's first write was refused.
-//
-// Not parallel: it holds the process-wide merge lock.
-func TestFragmentFixer_MergeLockWaitKeepsTheLease(t *testing.T) {
-	t.Parallel()
-	f := newFragFixture(t)
-	f.seed(t)
-	f.plan(t, "op-plan")
-	type out struct {
-		res *repairs.ApplyResult
-		err error
-	}
-	done := make(chan out, 1)
-	holdMergeLockPastTheLease(t, f.scan(), &f.p.standDownWait, func() {
-		go func() {
-			res, err := f.applyErr(t, "op-plan", "op-apply", []string{"moved:" + f.ids["parent"]}, nil)
-			done <- out{res, err}
-		}()
-	})
-	o := <-done
-	require.NoError(t, o.err, "%+v", o.res)
-	require.Equal(t, 1, o.res.Applied, "%+v", o.res.Rows)
-	require.False(t, f.live(t, "fragF"))
-}
 
 // primaryFragG puts the copy row's fragment G in a version group as its
 // explicit primary, with an organized sibling, so retiring G hands the
@@ -173,8 +86,8 @@ func TestFragmentFixer_LeaseLostAtHandOffAbortsAndResumes(t *testing.T) {
 	for _, back := range []int{1, 2} {
 		for _, retry := range []string{"op-apply", "op-retry"} {
 			t.Run(fmt.Sprintf("refuse_beat_%d_from_the_end/next_run_%s", back, retry), func(t *testing.T) {
-				f, _, rows := leaseLostAtHandOff(t, total-back)
-				f.finishAfterLostHandOff(t, retry, back == 2, rows)
+				f, _ := leaseLostAtHandOff(t, total-back)
+				f.finishAfterLostHandOff(t, retry, back == 2)
 			})
 		}
 	}
@@ -190,8 +103,8 @@ func TestFragmentFixer_RevertFirstOpAndRetryInEitherOrder(t *testing.T) {
 	total := handOffProbeRenewals(t)
 	for _, order := range [][]string{{"op-apply", "op-retry"}, {"op-retry", "op-apply"}} {
 		t.Run(order[0]+"_then_"+order[1], func(t *testing.T) {
-			f, sib, rows := leaseLostAtHandOff(t, total-2)
-			f.finishAfterLostHandOff(t, "op-retry", true, rows)
+			f, sib := leaseLostAtHandOff(t, total-2)
+			f.finishAfterLostHandOff(t, "op-retry", true)
 			require.Equal(t, []string{sib}, f.livePrimaries(t, "vg-fragG"))
 			for _, op := range order {
 				_, err := audiobooks.NewRevertService(f.s).RevertOperation(op)
@@ -204,52 +117,12 @@ func TestFragmentFixer_RevertFirstOpAndRetryInEitherOrder(t *testing.T) {
 	}
 }
 
-// The lease-renewal budget these tests script (handOffProbeRenewals counts it
-// from an uncontended run, leaseLostAtHandOff spends total-2 of it) is the
-// row's own beats. LockWaiting also renews on a ticker while the apply waits
-// for the process-wide merge lock, and these tests run in parallel with ones
-// that hold that lock for a long time (holdMergeLockPastTheLease): on a slow
-// CI runner the wait outlived the 30s default tick, a ticker renewal spent
-// the budget early, and the lease was refused at the retire's soft-delete
-// instead of at the hand-off ("row partially applied: after 1 step(s):
-// soft-delete ...", Woodpecker pipeline 730). noWait now stops the ticker
-// from firing, so how long the lock is held cannot move the refusal. The 300ms
-// hold is shorter than the real 30s tick, so this only fails if the default
-// tick is shortened (it was verified red with defaultLockRenewEvery at 5ms
-// and noWait without LockRenewEvery); it pins that noWait carries the setting.
-func TestFragmentFixer_RenewalBudgetIgnoresMergeLockWait(t *testing.T) {
-	t.Parallel()
-	total := handOffProbeRenewals(t)
-	f := newFragFixture(t)
-	f.seed(t)
-	f.primaryFragG(t)
-	f.plan(t, "op-plan")
-	scan := f.scan()
-	scan.mu.Lock()
-	scan.renewsLeft = total - 2
-	scan.mu.Unlock()
-
-	merge.LockMergeRMW()
-	released := make(chan struct{})
-	time.AfterFunc(300*time.Millisecond, func() {
-		merge.UnlockMergeRMW()
-		close(released)
-	})
-	res, err := f.applyErr(t, "op-plan", "op-apply", []string{"copy:" + f.ids["suns"]}, nil)
-	<-released // the lock is always freed, even if the apply never waited for it
-	require.ErrorIs(t, err, repairs.ErrStandDownLost)
-	require.NotNil(t, res)
-	require.Len(t, res.Rows, 1)
-	require.Contains(t, res.Rows[0].Error, "hand-off",
-		"the refusal must land in the hand-off however long the merge lock was held: %+v", res.Rows[0])
-}
-
 // A fragment whose flag someone else changed after this fixer's demote is
 // not guessed at: the retry refuses the row.
 func TestFragmentFixer_OwedHandOffRefusesAFlagChangedByAnotherWriter(t *testing.T) {
 	t.Parallel()
 	total := handOffProbeRenewals(t)
-	f, _, _ := leaseLostAtHandOff(t, total-2)
+	f, _ := leaseLostAtHandOff(t, total-2)
 	fr := f.ids["fragG"]
 	yes := true
 	_, err := f.s.ModifyBook(fr, func(b *database.Book) error { b.IsPrimaryVersion = &yes; return nil })
@@ -258,7 +131,7 @@ func TestFragmentFixer_OwedHandOffRefusesAFlagChangedByAnotherWriter(t *testing.
 	tv, fv := `"true"`, `"false"`
 	require.NoError(t, f.s.RecordMetadataChange(&database.MetadataChangeRecord{BookID: fr, Field: "is_primary_version",
 		PreviousValue: &fv, NewValue: &tv, ChangeType: "override", Source: src, ChangedAt: time.Now()}))
-	res, err := f.applyErr(t, "op-plan", "op-retry", []string{"copy:" + f.ids["suns"]}, nil)
+	res, err := f.applyErr(t, "op-plan", "op-retry", []string{"copy:" + f.ids["suns"]})
 	require.NoError(t, err)
 	require.Equal(t, 1, res.ChangedSincePlan, "%+v", res.Rows)
 	require.Contains(t, res.Rows[0].Error, "last changed by \"manual\"", "refused by the owed-hand-off check")
@@ -271,7 +144,7 @@ func handOffProbeRenewals(t *testing.T) int {
 	probe.seed(t)
 	probe.primaryFragG(t)
 	probe.plan(t, "op-plan")
-	out := probe.apply(t, "op-plan", "op-apply", []string{"copy:" + probe.ids["suns"]}, nil)
+	out := probe.apply(t, "op-plan", "op-apply", []string{"copy:" + probe.ids["suns"]})
 	require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 	require.True(t, handoffJournaled(t, probe.s, "op-apply", probe.ids["fragG"]))
 	return probe.scan().renews
@@ -302,7 +175,7 @@ func (f *fragFixture) livePrimaries(t *testing.T, gid string) []string {
 // leaseLostAtHandOff runs the copy row as op-apply with renewals beats
 // allowed; the refusal lands in the hand-off, so the op fails and the row is
 // aborted with the fragment already retired.
-func leaseLostAtHandOff(t *testing.T, renewals int) (*fragFixture, string, []repairs.RowResult) {
+func leaseLostAtHandOff(t *testing.T, renewals int) (*fragFixture, string) {
 	t.Helper()
 	f := newFragFixture(t)
 	f.seed(t)
@@ -312,11 +185,11 @@ func leaseLostAtHandOff(t *testing.T, renewals int) (*fragFixture, string, []rep
 	scan.mu.Lock()
 	scan.renewsLeft = renewals
 	scan.mu.Unlock()
-	res, err := f.applyErr(t, "op-plan", "op-apply", []string{"copy:" + f.ids["suns"]}, nil)
-	require.ErrorIs(t, err, repairs.ErrStandDownLost)
+	res, err := f.applyErr(t, "op-plan", "op-apply", []string{"copy:" + f.ids["suns"]})
+	require.ErrorIs(t, err, context.Canceled)
 	require.NotNil(t, res)
 	require.Len(t, res.Rows, 1)
-	require.Equal(t, repairs.OutcomeAborted, res.Rows[0].Outcome,
+	require.Equal(t, repairs.OutcomeCanceledSkip, res.Rows[0].Outcome,
 		"a refused hand-off must not report the row applied: %+v", res.Rows[0])
 	require.Contains(t, res.Rows[0].Error, "hand-off")
 	require.False(t, f.live(t, "fragG"), "the retire itself was written")
@@ -324,20 +197,16 @@ func leaseLostAtHandOff(t *testing.T, renewals int) (*fragFixture, string, []rep
 	scan.mu.Lock()
 	scan.renewsLeft = -1
 	scan.mu.Unlock()
-	return f, sib, res.Rows
+	return f, sib
 }
 
 // finishAfterLostHandOff runs the row again: as op-apply from its
 // checkpoint (a restart) or as a new op with no checkpoint (a retry). The
 // row applies and the group ends with exactly one live primary; owed says
 // whether this run had to make (and journal) the hand-off itself.
-func (f *fragFixture) finishAfterLostHandOff(t *testing.T, opID string, owed bool, first []repairs.RowResult) {
+func (f *fragFixture) finishAfterLostHandOff(t *testing.T, opID string, owed bool) {
 	t.Helper()
-	var resume *repairs.ApplyCheckpoint
-	if opID == "op-apply" {
-		resume = &repairs.ApplyCheckpoint{Settled: first}
-	}
-	res, err := f.applyErr(t, "op-plan", opID, []string{"copy:" + f.ids["suns"]}, resume)
+	res, err := f.applyErr(t, "op-plan", opID, []string{"copy:" + f.ids["suns"]})
 	require.NoError(t, err)
 	require.Equal(t, 1, res.Applied, "%+v", res.Rows)
 	require.Len(t, f.livePrimaries(t, "vg-fragG"), 1, "exactly one primary after the next run")
@@ -361,13 +230,12 @@ func TestJunkAuthorFixer_LeaseLostBeforeMintCreatesNothing(t *testing.T) {
 	all, err := f.s.GetAllSeries()
 	require.NoError(t, err)
 	w := repairs.NewWriter(f.s, f.s, f.fixer.ID(), "bulk_update", "repairs-").WithJournal(f.s, f.s, junkTestOpID).WithCredits(f.s)
-	scan := &scriptedScan{renewsLeft: 2} // row start and pre-Apply; the first write's beat is refused
-	res, err := repairs.RunApply(context.Background(), f.fixer, plan, "op-junk-plan", []string{id}, false,
-		repairs.ApplyDeps{Guard: f.s, Series: repairs.SeriesNamesFrom(all), Writer: w, OpID: junkTestOpID,
-			StandDown: scan, Wait: noWait}, &fakeReporter{})
-	require.ErrorIs(t, err, repairs.ErrStandDownLost)
+	scan := &scriptedScan{} // the first write is refused
+	res, err := repairrun.Apply(context.Background(), f.fixer, plan, "op-junk-plan", []string{id}, repairrun.Deps{Guard: f.s, Series: repairs.SeriesNamesFrom(all), Writer: w, OpID: junkTestOpID,
+		StandDown: holdOf(scan), Beat: func() bool { return scan.RenewScanStandDown(junkTestOpID) }})
+	require.ErrorIs(t, err, context.Canceled)
 	require.Len(t, res.Rows, 1)
-	require.Equal(t, repairs.OutcomeAborted, res.Rows[0].Outcome, "%+v", res.Rows[0])
+	require.Equal(t, repairs.OutcomeCanceledSkip, res.Rows[0].Outcome, "%+v", res.Rows[0])
 	require.NotContains(t, res.Rows[0].Error, "journal created author", "refused before the mint, not after")
 	got, err := f.s.GetAuthorByName("Edward Nygma")
 	require.NoError(t, err)
@@ -379,8 +247,7 @@ func TestJunkAuthorFixer_LeaseLostBeforeMintCreatesNothing(t *testing.T) {
 // pending-repair record and progress moves are direct store writes that run
 // before any journaled record (and a fragment nobody listened to journals
 // none). The row stops there, before anything of the retire is written.
-// Beats before it: row start, pre-Apply, and LockWaiting's two (before
-// waiting, after acquiring).
+// Beats before it: LockWaiting's two (before waiting, after acquiring).
 func TestFragmentFixer_LeaseLostBeforeTheUserStateFollow(t *testing.T) {
 	t.Parallel()
 	f := newFragFixture(t)
@@ -388,12 +255,12 @@ func TestFragmentFixer_LeaseLostBeforeTheUserStateFollow(t *testing.T) {
 	f.plan(t, "op-plan")
 	scan := f.scan()
 	scan.mu.Lock()
-	scan.renewsLeft = 4
+	scan.renewsLeft = 2
 	scan.mu.Unlock()
-	res, err := f.applyErr(t, "op-plan", "op-apply", []string{"copy:" + f.ids["suns"]}, nil)
-	require.ErrorIs(t, err, repairs.ErrStandDownLost)
+	res, err := f.applyErr(t, "op-plan", "op-apply", []string{"copy:" + f.ids["suns"]})
+	require.ErrorIs(t, err, context.Canceled)
 	require.Len(t, res.Rows, 1)
-	require.Equal(t, repairs.OutcomeAborted, res.Rows[0].Outcome, "%+v", res.Rows[0])
+	require.Equal(t, repairs.OutcomeCanceledSkip, res.Rows[0].Outcome, "%+v", res.Rows[0])
 	require.Contains(t, res.Rows[0].Error, "user state of "+f.ids["fragG"], "refused before the follow, not at a later write")
 	require.True(t, f.live(t, "fragG"))
 	require.Zero(t, res.JournalRows)
@@ -416,52 +283,11 @@ func TestFolderBooksFixer_LeaseLostAtThePathKeyClaim(t *testing.T) {
 		return nil
 	}
 	t.Cleanup(func() { fbCrashHook = nil })
-	no := false
-	params, err := json.Marshal(repairs.ApplyParams{FixerID: fbFixerID, PlanOpID: "op-plan", RowIDs: []string{row.RowID}, DryRun: &no})
-	require.NoError(t, err)
-	rep := &repairsOpReporter{id: "op-apply"}
-	runErr := f.p.runRepairsApply(context.Background(), params, rep)
-	require.ErrorIs(t, runErr, repairs.ErrStandDownLost)
-	res, ok := rep.result.(*repairs.ApplyResult)
-	require.True(t, ok)
-	require.Equal(t, repairs.OutcomeAborted, res.Rows[0].Outcome, "%+v", res.Rows[0])
+	res, err := f.ops.apply(t, f.p, fbFixerID, "op-plan", "op-apply", []string{row.RowID})
+	require.ErrorIs(t, err, context.Canceled)
+	require.Equal(t, repairs.OutcomeCanceledSkip, res.Rows[0].Outcome, "%+v", res.Rows[0])
 	require.Contains(t, res.Rows[0].Error, "path key of row", "refused at the claim, not at a later write")
 	require.True(t, f.live(t, "fb"), "the folder-book is not retired")
-}
-
-// The duplicate-copies fixer waits for merge.LockMergeRMW like the fragment
-// fixer does: an outside holder keeps it past the lease, and the wait renews
-// the lease so the row applies once the lock is free. Before the fix its
-// Apply blocked in LockMergeRMW with no renewal and the row's first write was
-// refused on the lapsed lease.
-//
-// Not parallel: it holds the process-wide merge lock.
-func TestDuplicateCopies_MergeLockWaitKeepsTheLease(t *testing.T) {
-	d := newDCFixture(t)
-	s, l := d.dune(t)
-	d.planFor(t, dcFixerID, "op-plan", nil)
-	type out struct {
-		res *repairs.ApplyResult
-		err error
-	}
-	done := make(chan out, 1)
-	apply := func() {
-		no := false
-		params, err := json.Marshal(repairs.ApplyParams{FixerID: dcFixerID, PlanOpID: "op-plan", RowIDs: []string{dupRowID(s, l)}, DryRun: &no})
-		if err != nil {
-			done <- out{nil, err}
-			return
-		}
-		rep := &repairsOpReporter{id: "op-apply"}
-		runErr := d.p.runRepairsApply(context.Background(), params, rep)
-		res, _ := rep.result.(*repairs.ApplyResult)
-		done <- out{res, runErr}
-	}
-	holdMergeLockPastTheLease(t, d.scan(), &d.p.standDownWait, func() { go apply() })
-	o := <-done
-	require.NoError(t, o.err, "%+v", o.res)
-	require.Equal(t, 1, o.res.Applied, "%+v", o.res.Rows)
-	require.False(t, d.live(t, "L"))
 }
 
 // A duplicate-copies loser is demoted by Crown inside the hand-off, journaled
@@ -519,15 +345,9 @@ func TestFolderBooksFixer_LeaseLostBeforeTheAuthorCredit(t *testing.T) {
 		return nil
 	}
 	t.Cleanup(func() { fbCrashHook = nil })
-	no := false
-	params, err := json.Marshal(repairs.ApplyParams{FixerID: fbFixerID, PlanOpID: "op-plan", RowIDs: []string{row.RowID}, DryRun: &no})
-	require.NoError(t, err)
-	rep := &repairsOpReporter{id: "op-apply"}
-	runErr := f.p.runRepairsApply(context.Background(), params, rep)
-	require.ErrorIs(t, runErr, repairs.ErrStandDownLost)
-	res, ok := rep.result.(*repairs.ApplyResult)
-	require.True(t, ok)
-	require.Equal(t, repairs.OutcomeAborted, res.Rows[0].Outcome, "%+v", res.Rows[0])
+	res, err := f.ops.apply(t, f.p, fbFixerID, "op-plan", "op-apply", []string{row.RowID})
+	require.ErrorIs(t, err, context.Canceled)
+	require.Equal(t, repairs.OutcomeCanceledSkip, res.Rows[0].Outcome, "%+v", res.Rows[0])
 	require.Contains(t, res.Rows[0].Error, "author credit of", "refused at the credit, not at a later write")
 }
 
@@ -553,15 +373,11 @@ func TestFragmentFixer_LeaseLostAtEveryBeatLeavesOnePrimary(t *testing.T) {
 				scan.mu.Lock()
 				scan.renewsLeft = k
 				scan.mu.Unlock()
-				res, _ := f.applyErr(t, "op-plan", "op-apply", []string{"copy:" + f.ids["suns"]}, nil)
+				_, _ = f.applyErr(t, "op-plan", "op-apply", []string{"copy:" + f.ids["suns"]})
 				scan.mu.Lock()
 				scan.renewsLeft = -1
 				scan.mu.Unlock()
-				var resume *repairs.ApplyCheckpoint
-				if retry == "op-apply" && res != nil {
-					resume = &repairs.ApplyCheckpoint{Settled: res.Rows}
-				}
-				_, err := f.applyErr(t, "op-plan", retry, []string{"copy:" + f.ids["suns"]}, resume)
+				_, err := f.applyErr(t, "op-plan", retry, []string{"copy:" + f.ids["suns"]})
 				require.NoError(t, err)
 				require.Len(t, f.livePrimaries(t, "vg-fragG"), 1)
 			})

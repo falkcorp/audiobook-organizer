@@ -126,7 +126,7 @@ func (g *OwnerGrants) Take(tok string) (OwnerGrant, bool) {
 	return gr, true
 }
 
-// OwnerApproval is a consumed grant as RunApply uses it (ApplyDeps.Owner).
+// OwnerApproval is a consumed grant as an apply run used it.
 type OwnerApproval struct {
 	UserID     string
 	AuthMethod string

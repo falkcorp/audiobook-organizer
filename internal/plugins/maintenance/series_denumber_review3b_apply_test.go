@@ -34,19 +34,19 @@ func TestSeriesDenumber_Round3b_M2_DeclaresTheBooksAndSeriesWriteSet(t *testing.
 }
 
 // Every other op that declares the series resource conflicts with this one under
-// the gate's rule (writes intersect), including the repairs apply def of this
+// the gate's rule (writes intersect), including the series prune fixer of this
 // package.
 func TestSeriesDenumber_Round3b_M2_ConflictsWithTheOtherSeriesWriters(t *testing.T) {
 	mine := (&Plugin{}).seriesDenumberDef().Writes
-	other := (&Plugin{}).repairsApplyDef().Writes
+	other := newSeriesPruneFixer(&Plugin{}).Writes()
 	overlap := false
 	for _, w := range other {
-		if slices.Contains(mine, w) {
+		if slices.Contains(mine, sdk.Resource(w)) {
 			overlap = true
 		}
 	}
 	if !overlap {
-		t.Errorf("series-denumber writes %v do not intersect repairs.apply writes %v: the gate would let them run together", mine, other)
+		t.Errorf("series-denumber writes %v do not intersect the series prune fixer's writes %v: the gate would let them run together", mine, other)
 	}
 }
 

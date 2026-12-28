@@ -54,13 +54,13 @@ type PlanResult struct {
 	// the prefix; both are refused with ErrPlanLegacyFormat: run the plan again.
 	RowStore string `json:"row_store,omitempty"`
 	// Rows are every row of the plan, in RowID order. They are NOT part of the
-	// stored result (json:"-"): RunPlan returns them in memory, SavePlan writes
+	// stored result (json:"-"): a native plan holds them in memory, SavePlan writes
 	// them under the plan op's id, and a plan read back by LoadPlan carries
 	// none of them, reading a page (Page) or a selection (Select) from the
 	// store on demand.
 	Rows []Row `json:"-"`
-	// stored reads the rows of a plan loaded from the store; nil for the plan
-	// RunPlan just built, whose Rows are in memory.
+	// stored reads the rows of a plan loaded from the store; nil for a
+	// plan whose Rows are in memory.
 	stored *storedRows
 }
 
@@ -189,7 +189,7 @@ type Row struct {
 	// kind ("combine_undo_aware"): a class is exclusive, a flag is not, so a
 	// flag counts rows across every class. The plan tallies them
 	// (PlanResult.ByFlag) and the rows endpoint filters on "flag:<name>", so
-	// every per-flag count in the lane lists its rows. RunPlan sorts and
+	// every per-flag count in the lane lists its rows. The plan sorts and
 	// de-duplicates them; a name is non-empty and holds no NUL, comma or
 	// whitespace.
 	Flags []string `json:"flags,omitempty"`

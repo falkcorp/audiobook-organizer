@@ -44,7 +44,7 @@ func CheckBooks(w *Writer, ids ...string) error {
 	return nil
 }
 
-// BeatBooks checks the helper's books before renewing the write lease.
+// BeatBooks checks the helper's books before asking the run's fence.
 func BeatBooks(w *Writer, what string, ids ...string) error {
 	if err := CheckBooks(w, ids...); err != nil {
 		return err
@@ -89,12 +89,12 @@ func lockSet(guard GuardReader, ids []string) ([]string, error) {
 // lockedReplan transfers the hold to the caller only on success. Never
 // acquire a second set while holding the first. Recheck membership after
 // waiting, including when the row's own IDs did not change.
-func lockedReplan(ctx context.Context, tracker *booklock.Tracker, f Fixer, params json.RawMessage, planned Row, deps ApplyDeps, owner bool, reporter Reporter) (Row, func(), RowResult) {
+func lockedReplan(ctx context.Context, tracker *booklock.Tracker, f Fixer, params json.RawMessage, planned Row, deps replanDeps, owner bool, reporter Reporter) (Row, func(), RowResult) {
 	fail := func(outcome, skip string, err error) (Row, func(), RowResult) {
 		return Row{}, nil, RowResult{RowID: planned.RowID, Outcome: outcome, Skipped: skip, Error: err.Error()}
 	}
 	ids := slices.Clone(planned.BookIDs)
-	set, err := lockSet(deps.Guard, ids)
+	set, err := lockSet(deps.guard, ids)
 	if err != nil {
 		return fail(OutcomeGuarded, SkipGuardUnreadable, err)
 	}
@@ -117,7 +117,7 @@ func lockedReplan(ctx context.Context, tracker *booklock.Tracker, f Fixer, param
 			}
 			return fail(OutcomeRetryLater, "", err)
 		}
-		if kind, why, err := GuardRowBooksFor(f, deps.Guard, deps.Tags, deps.Series, deps.paths, planned, nil, owner); err != nil {
+		if kind, why, err := GuardRowBooksFor(f, deps.guard, deps.tags, deps.series, deps.paths, planned, nil, owner); err != nil {
 			return fail(OutcomeGuarded, SkipGuardUnreadable, err)
 		} else if kind != "" {
 			return fail(OutcomeGuarded, kind, errors.New(why))
@@ -131,7 +131,7 @@ func lockedReplan(ctx context.Context, tracker *booklock.Tracker, f Fixer, param
 		}
 		extra := newIDs(ids, fresh.BookIDs)
 		ids = append(ids, extra...)
-		expanded, err := lockSet(deps.Guard, ids)
+		expanded, err := lockSet(deps.guard, ids)
 		if err != nil {
 			return fail(OutcomeGuarded, SkipGuardUnreadable, err)
 		}

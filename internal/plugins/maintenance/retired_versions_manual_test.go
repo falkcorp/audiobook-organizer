@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/repairrun"
 )
 
 // setSeries names a fixture book's series.
@@ -32,7 +33,7 @@ func (rf *retiredFixture) runPlan() *repairs.PlanResult {
 	rf.t.Helper()
 	series, err := rf.st.GetAllSeries()
 	require.NoError(rf.t, err)
-	res, err := repairs.RunPlan(context.Background(), rf.f, nil, rf.f.p.repairsPlanDeps(rf.st, series), &fakeReporter{})
+	res, err := repairrun.Plan(context.Background(), rf.f, nil, rf.f.p.repairsDeps(rf.st, series))
 	require.NoError(rf.t, err)
 	return res
 }

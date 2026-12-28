@@ -5,12 +5,16 @@ package repairs
 
 import (
 	"context"
+	"encoding/json"
 	"sync/atomic"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/mediacore/backup"
-	"github.com/stretchr/testify/require"
+	"github.com/falkcorp/mediacore/tasks"
+	"github.com/falkcorp/mediacore/tasks/taskstest"
 )
 
 // readOnlyFixer opts out of the scan stand-down and writes nothing: it counts
@@ -27,21 +31,33 @@ func (f *readOnlyFixer) Apply(context.Context, *Writer, Row) error {
 	return nil
 }
 
-// A NoScanStandDown fixer's apply never acquires the stand-down: a library
-// scan is not parked for the length of its run.
-func TestRunApply_NoScanStandDownFixerTakesNoStandDown(t *testing.T) {
+// A NoScanStandDown fixer's apply never asks for the stand-down: a library
+// scan is not parked for the length of its run. Every other fixer's does.
+func TestRepairsKinds_NoScanStandDownFixerTakesNoStandDown(t *testing.T) {
+	s := newMemStore()
+	seed(s)
+	for _, tc := range []struct {
+		f    Fixer
+		want int
+	}{{&readOnlyFixer{trimFixer: &trimFixer{s: s}}, 0}, {&trimFixer{s: s}, 1}} {
+		kt := newKit(t, s, tc.f)
+		asked := 0
+		run := &modeRun{FakeRun: taskstest.NewFakeRun(t.Context(), kt.kind()), mode: tasks.ModeLive,
+			standDown: func(tasks.Key) (tasks.Hold, error) { asked++; return &recordedHold{}, nil }}
+		_, err := kt.k.runState(tasks.NewRC(run))
+		require.NoError(t, err)
+		require.Equal(t, tc.want, asked, "%T", tc.f)
+	}
+}
+
+func TestRepairsKinds_NoScanStandDownFixerApplies(t *testing.T) {
 	s := newMemStore()
 	seed(s)
 	f := &readOnlyFixer{trimFixer: &trimFixer{s: s}}
-	plan := planFor(t, s, f)
-	sd := &fakeStandDown{renewsLeft: -1, scanRunning: true}
-	res, err := RunApply(context.Background(), f, plan, "op-plan", []string{"b1", "b2"}, false, deps(s, sd), nopReporter{})
-	require.NoError(t, err)
-	require.Equal(t, 2, res.Applied, "%+v", res.Rows)
+	kt := newKit(t, s, f)
+	kt.plan(t.Context())
+	require.Equal(t, []string{"b1", "b2"}, kt.apply(t.Context(), []string{"b1", "b2"}).Applied)
 	require.EqualValues(t, 2, f.applied.Load())
-	require.Zero(t, sd.acquires, "no stand-down for a fixer that writes no library row")
-	require.False(t, res.StandDownHeld)
-	require.True(t, sd.scanRunning, "the scan was never parked")
 }
 
 // The opt-out is enforced: a NoScanStandDown fixer that writes anyway is
@@ -50,39 +66,21 @@ type writingNoStandDown struct{ *trimFixer }
 
 func (writingNoStandDown) NoScanStandDown() bool { return true }
 
-func TestRunApply_NoScanStandDownWriterRefusesWrites(t *testing.T) {
+func TestRepairsKinds_NoScanStandDownWriterRefusesWrites(t *testing.T) {
 	s := newMemStore()
 	seed(s)
 	f := writingNoStandDown{&trimFixer{s: s}}
-	plan := planFor(t, s, f)
+	kt := newKit(t, s, f)
+	kt.plan(t.Context())
 	before := s.title("b1")
-	sd := &fakeStandDown{renewsLeft: -1}
-	res, err := RunApply(context.Background(), f, plan, "op-plan", []string{"b1"}, false, deps(s, sd), nopReporter{})
-	require.NoError(t, err)
-	require.Len(t, res.Rows, 1)
-	require.Equal(t, OutcomeFailed, res.Rows[0].Outcome, "%+v", res.Rows[0])
-	require.Contains(t, res.Rows[0].Error, "without the scan stand-down")
+	res := kt.apply(t.Context(), []string{"b1"})
+	require.ErrorIs(t, res.Failed["b1"], ErrNoWritesWriter)
 	require.Equal(t, before, s.title("b1"))
-	require.Zero(t, sd.acquires)
 
 	w := NewWriter(s, s, "t", "bulk_update", "rp-")
 	w.restrictToNothing()
-	_, err = w.AddBookTag("b1", "franchise:x", "src")
+	_, err := w.AddBookTag("b1", "franchise:x", "src")
 	require.ErrorIs(t, err, ErrNoWritesWriter)
-}
-
-// Every other fixer keeps the stand-down (the default is unchanged).
-func TestRunApply_DefaultFixerStillTakesTheStandDown(t *testing.T) {
-	s := newMemStore()
-	seed(s)
-	f := &trimFixer{s: s}
-	plan := planFor(t, s, f)
-	sd := &fakeStandDown{renewsLeft: -1, scanRunning: true}
-	res, err := RunApply(context.Background(), f, plan, "op-plan", []string{"b1"}, false, deps(s, sd), nopReporter{})
-	require.NoError(t, err)
-	require.Equal(t, 1, sd.acquires)
-	require.True(t, res.StandDownHeld)
-	require.False(t, SkipsScanStandDown(f))
 }
 
 type repairPoints struct {
@@ -97,25 +95,29 @@ func (p *repairPoints) Take(context.Context, string, string) (backup.Point, erro
 }
 func (p *repairPoints) Release(context.Context, string) error { p.releases++; return nil }
 
-func TestRunApplyRestorePoint(t *testing.T) {
+// An apply takes one restore point before its first row and releases it when it
+// went well; a fixer that writes no library row takes none.
+func TestRepairsKinds_ApplyTakesARestorePoint(t *testing.T) {
 	s := newMemStore()
-	seed(s)
-	f := &trimFixer{s: s}
-	plan := planFor(t, s, f)
-	points := &repairPoints{}
-	for _, preview := range []bool{true, false} {
-		d := deps(s, &fakeStandDown{renewsLeft: -1, scanRunning: true})
-		d.RestorePoints = points
-		res, err := RunApply(context.Background(), f, plan, "op-plan", []string{"b1", "b2"}, preview, d, nopReporter{})
-		require.NoError(t, err)
-		if preview {
-			require.Zero(t, points.takes)
-			require.Empty(t, res.RestorePoint)
+	for _, tc := range []struct {
+		f    Fixer
+		want int
+	}{{&readOnlyFixer{trimFixer: &trimFixer{s: s}}, 0}, {&trimFixer{s: s}, 1}} {
+		kt := newKit(t, s, tc.f)
+		points := &repairPoints{}
+		kt.k.deps.RestorePoints = points
+		_, _, _, spec := kt.k.definition().(interface {
+			ExecutorRunners() (func(json.RawMessage) (any, error), *tasks.TaskSpec[any, json.RawMessage], *tasks.BatchSpec[any, any, json.RawMessage], *tasks.FixerSpec[any, any])
+		}).ExecutorRunners()
+		rc, _ := liveRC(t.Context(), kt.kind())
+		name, finish := spec.BeginApply(rc)
+		require.Equal(t, tc.want, points.takes, "%T", tc.f)
+		if tc.want == 0 {
+			require.Empty(t, name)
 			continue
 		}
-		require.Equal(t, 2, res.Applied)
-		require.Equal(t, "before", res.RestorePoint)
-		require.Equal(t, 1, points.takes)
+		require.Equal(t, "before", name)
+		require.Nil(t, finish(2, 0, 0, false), "nothing went wrong, so nothing is offered")
 		require.Equal(t, 1, points.releases)
 	}
 }

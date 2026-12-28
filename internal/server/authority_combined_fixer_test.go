@@ -16,6 +16,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/repairrun"
 )
 
 // Prod 2026-10-05: authority_evidence_enabled was turned on by PUT /config
@@ -59,8 +60,7 @@ func TestCombinedAuthorFixer_PlanReadsAuthorityAfterRuntimeFlagFlip(t *testing.T
 	require.True(t, ok)
 	series, err := store.GetAllSeries()
 	require.NoError(t, err)
-	res, err := repairs.RunPlan(context.Background(), fixer, nil,
-		repairs.PlanDeps{Guard: store, Series: repairs.SeriesNamesFrom(series)}, &catalogTestReporter{})
+	res, err := repairrun.Plan(context.Background(), fixer, nil, repairrun.Deps{Guard: store, Series: repairs.SeriesNamesFrom(series)})
 	require.NoError(t, err)
 	rows := map[string]repairs.Row{}
 	for _, r := range res.Rows {

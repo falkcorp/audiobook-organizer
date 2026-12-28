@@ -14,6 +14,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/repairrun"
 )
 
 // A field is a row only when the stored value is what the OLD folder parse
@@ -58,7 +59,7 @@ func TestReparseFolderNamesFixer_PlansAndAppliesByIDsOnly(t *testing.T) {
 		OverrideLocked: true, UpdatedAt: time.Now()}))
 
 	f := newReparseFolderNamesFixer(&Plugin{deps: fakeDeps{store: st}})
-	res, err := repairs.RunPlan(context.Background(), f, nil, repairs.PlanDeps{Guard: st}, &fakeReporter{})
+	res, err := repairrun.Plan(context.Background(), f, nil, repairrun.Deps{Guard: st})
 	require.NoError(t, err)
 	byID := map[string]repairs.Row{}
 	for _, r := range res.Rows {
@@ -76,8 +77,7 @@ func TestReparseFolderNamesFixer_PlansAndAppliesByIDsOnly(t *testing.T) {
 
 	const opID = "op-reparse"
 	w := repairs.NewWriter(st, st, f.ID(), "bulk_update", "repairs-").WithJournal(st, st, opID).WithFieldStates(st)
-	out, err := repairs.RunApply(context.Background(), f, res, "plan-1", []string{approved + "|title", locked + "|title"}, false,
-		repairs.ApplyDeps{Guard: st, Writer: w, OpID: opID}, &fakeReporter{})
+	out, err := repairrun.Apply(context.Background(), f, res, "plan-1", []string{approved + "|title", locked + "|title"}, repairrun.Deps{Guard: st, Writer: w, OpID: opID})
 	require.NoError(t, err)
 	require.Equal(t, 1, out.Applied, "%v", out.ByOutcome)
 	for id, want := range map[string]string{approved: "Glasswake", notApproved: "2019", locked: "2020", tagged: "Glass Orchard"} {

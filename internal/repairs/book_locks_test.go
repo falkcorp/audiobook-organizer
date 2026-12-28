@@ -46,22 +46,28 @@ func TestRepairsBookGrowth(t *testing.T) {
 		want  string
 		calls int
 	}{
-		{"stable union", [][]string{{"b2"}, {"b2"}}, OutcomeApplied, 2},
-		{"second growth", [][]string{{"b2"}, {"b3"}}, OutcomeChangedSincePlan, 2},
-		{"outside row", nil, OutcomeRetryLater, 1},
+		{"stable union", [][]string{{"b2"}, {"b2"}}, "applied", 2},
+		{"second growth", [][]string{{"b2"}, {"b3"}}, "changed", 2},
+		{"outside row", nil, "failed", 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newMemStore()
 			seed(s)
 			f := &lockProbe{trimFixer: &trimFixer{s: s}, grow: tc.grow, target: "b2"}
-			plan := planFor(t, s, f)
-			res, err := RunApply(t.Context(), f, plan, "plan", []string{"b1"}, false, deps(s, &fakeStandDown{renewsLeft: -1}), nopReporter{})
-			require.NoError(t, err)
-			require.Equal(t, tc.want, res.Rows[0].Outcome)
+			kt := newKit(t, s, f)
+			kt.plan(t.Context())
+			res := kt.apply(t.Context(), []string{"b1"})
 			require.Equal(t, tc.calls, f.calls)
-			if tc.want != OutcomeApplied {
-				require.Empty(t, s.history)
+			switch tc.want {
+			case "applied":
+				require.Equal(t, []string{"b1"}, res.Applied)
+				return
+			case "changed":
+				require.Equal(t, "changed_since_plan", res.Skipped["b1"])
+			case "failed":
+				require.ErrorIs(t, res.Failed["b1"], ErrRetryLater)
 			}
+			require.Empty(t, s.history)
 		})
 	}
 }
@@ -78,9 +84,9 @@ func TestRepairWaitsOnlyForItsVersionGroup(t *testing.T) {
 	gid := "g"
 	s.books["b1"].VersionGroupID = &gid
 	f := &trimFixer{s: s}
-	plan := planFor(t, s, f)
-	d := deps(s, &fakeStandDown{renewsLeft: -1})
-	d.Guard = groupGuard{s}
+	kt := newKit(t, s, f)
+	kt.k.deps.Guard = groupGuard{s}
+	kt.plan(t.Context())
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	release, err := booklock.Hold(ctx, "member")
@@ -90,23 +96,20 @@ func TestRepairWaitsOnlyForItsVersionGroup(t *testing.T) {
 			release()
 		}
 	}()
-	done := make(chan error, 1)
-	go func() {
-		_, err := RunApply(ctx, f, plan, "plan", []string{"b1", "b2"}, false, d, nopReporter{})
-		done <- err
-	}()
+	done := make(chan applyResult, 1)
+	go func() { done <- kt.apply(ctx, []string{"b1", "b2"}) }()
 	require.Eventually(t, func() bool { return s.title("b2") == "Two" }, 3*time.Second, time.Millisecond)
 	require.Equal(t, " One ", s.title("b1"))
 	release()
 	release = nil
-	require.NoError(t, <-done)
+	require.Equal(t, []string{"b1", "b2"}, (<-done).Applied)
 	require.Equal(t, "One", s.title("b1"))
 }
 
 func TestRepairWriterRejectsUnlockedBook(t *testing.T) {
 	s := newMemStore()
 	seed(s)
-	w := deps(s, nil).Writer
+	w := NewWriter(s, s, "trim-titles", "bulk_update", "rp-")
 	tracker := new(booklock.Tracker)
 	release, err := tracker.Hold(t.Context(), "b1")
 	require.NoError(t, err)

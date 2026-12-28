@@ -18,6 +18,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/repairrun"
 )
 
 const lcTestOpID = "op-lost-candidates-apply"
@@ -99,7 +100,7 @@ func newLCLib(t *testing.T) *lcLib {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = st.Close() })
 	d := &lcDeps{store: st, st: st, outcomes: map[string]CandidateFetchOutcome{}, found: map[string]int{}}
-	p := &Plugin{deps: d, standDownWait: noWait}
+	p := &Plugin{deps: d}
 	return &lcLib{t: t, st: st, deps: d, p: p, fixer: newLostCandidatesFixer(p), ids: map[string]string{}}
 }
 
@@ -126,7 +127,7 @@ func (l *lcLib) plan() (*repairs.PlanResult, map[string]repairs.Row) {
 	l.t.Helper()
 	series, err := l.st.GetAllSeries()
 	require.NoError(l.t, err)
-	res, err := repairs.RunPlan(context.Background(), l.fixer, nil, l.p.repairsPlanDeps(l.st, series), &fakeReporter{})
+	res, err := repairrun.Plan(context.Background(), l.fixer, nil, l.p.repairsDeps(l.st, series))
 	require.NoError(l.t, err)
 	stored := roundTripPlan(l.t, res)
 	byKey := map[string]repairs.Row{}
@@ -140,7 +141,7 @@ func (l *lcLib) plan() (*repairs.PlanResult, map[string]repairs.Row) {
 	return &stored, byKey
 }
 
-func (l *lcLib) apply(plan *repairs.PlanResult, dry bool, keys ...string) *repairs.ApplyResult {
+func (l *lcLib) apply(plan *repairs.PlanResult, keys ...string) *repairs.ApplyResult {
 	l.t.Helper()
 	series, err := l.st.GetAllSeries()
 	require.NoError(l.t, err)
@@ -148,11 +149,10 @@ func (l *lcLib) apply(plan *repairs.PlanResult, dry bool, keys ...string) *repai
 	for _, k := range keys {
 		rowIDs = append(rowIDs, l.ids[k])
 	}
-	deps := repairs.ApplyDeps{Guard: l.st, Tags: repairsGuardTags(l.p.deps), Series: repairs.SeriesNamesFrom(series), OpID: lcTestOpID}
-	if !dry {
-		deps.Writer = repairs.NewWriter(l.st, l.st, l.fixer.ID(), "bulk_update", "repairs-").WithJournal(l.st, l.st, lcTestOpID)
-	}
-	res, err := repairs.RunApply(context.Background(), l.fixer, plan, "op-lost-candidates-plan", rowIDs, dry, deps, &fakeReporter{})
+	deps := l.p.repairsDeps(l.st, series)
+	deps.OpID = lcTestOpID
+	deps.Writer = repairs.NewWriter(l.st, l.st, l.fixer.ID(), "bulk_update", "repairs-").WithJournal(l.st, l.st, lcTestOpID)
+	res, err := repairrun.Apply(context.Background(), l.fixer, plan, "op-lost-candidates-plan", rowIDs, deps)
 	require.NoError(l.t, err)
 	return res
 }
@@ -218,12 +218,9 @@ func TestLostCandidatesFixer_PlansAndAppliesByIDWithoutApplyingMetadata(t *testi
 		before[k] = b
 	}
 
-	// Dry run: would_apply, and no provider is asked.
-	dry := l.apply(plan, true, "lost-asin")
-	require.Equal(t, repairs.OutcomeWouldApply, lcRowResult(dry, l.ids["lost-asin"]).Outcome)
-	require.Empty(t, l.deps.refetched, "a dry run fetches nothing")
+	require.Empty(t, l.deps.refetched, "the plan fetches nothing")
 
-	res := l.apply(plan, false, "lost-asin", "lost-empty", "searched-since")
+	res := l.apply(plan, "lost-asin", "lost-empty", "searched-since")
 	require.Equal(t, repairs.OutcomeApplied, lcRowResult(res, l.ids["lost-asin"]).Outcome)
 	empty := lcRowResult(res, l.ids["lost-empty"])
 	require.Equal(t, repairs.OutcomeFailed, empty.Outcome)
@@ -276,7 +273,7 @@ func TestLostCandidatesFixer_ChangedSincePlanIsNotRefetched(t *testing.T) {
 	_, err := l.st.ModifyBook(l.ids["applied-later"], func(b *database.Book) error { b.MetadataReviewStatus = &matched; return nil })
 	require.NoError(t, err)
 
-	res := l.apply(plan, false, "lost", "applied-later")
+	res := l.apply(plan, "lost", "applied-later")
 	require.Equal(t, repairs.OutcomeChangedSincePlan, lcRowResult(res, l.ids["lost"]).Outcome)
 	require.Equal(t, repairs.OutcomeChangedSincePlan, lcRowResult(res, l.ids["applied-later"]).Outcome)
 	require.Empty(t, l.deps.refetched)
@@ -294,7 +291,7 @@ func TestLostCandidatesFixer_RefetchRunsWithTheBookHeld(t *testing.T) {
 	plan, rows := l.plan()
 	require.True(t, rows["lost"].Applicable())
 
-	res := l.apply(plan, false, "lost")
+	res := l.apply(plan, "lost")
 	require.Equal(t, repairs.OutcomeApplied, lcRowResult(res, l.ids["lost"]).Outcome)
 	require.Equal(t, map[string]bool{l.ids["lost"]: true}, l.deps.heldDuring,
 		"the refetch ran while its book was not locked")
@@ -362,7 +359,7 @@ func TestLostCandidatesFixer_RetiredBooksAreNotPlannedAndReplanNamesWhy(t *testi
 	// The live book's refetch must find something, or it is a legitimate
 	// "found nothing" failure and the Applied assertion below is wrong.
 	l.deps.found[l.ids["live"]] = 1
-	res := l.apply(plan, false, "live", "trashed-later", "merged-later")
+	res := l.apply(plan, "live", "trashed-later", "merged-later")
 	require.Equal(t, repairs.OutcomeApplied, lcRowResult(res, l.ids["live"]).Outcome)
 	require.Equal(t, repairs.OutcomeChangedSincePlan, lcRowResult(res, l.ids["trashed-later"]).Outcome)
 	require.Equal(t, repairs.OutcomeChangedSincePlan, lcRowResult(res, l.ids["merged-later"]).Outcome)
@@ -381,7 +378,7 @@ func TestLostCandidatesFixer_RefetchTheFetchSkippedIsNotFoundNothing(t *testing.
 	require.True(t, rows["declined"].Applicable())
 
 	l.deps.skipped = map[string]string{l.ids["declined"]: "marked no match"}
-	res := l.apply(plan, false, "declined")
+	res := l.apply(plan, "declined")
 	got := lcRowResult(res, l.ids["declined"])
 	require.Equal(t, repairs.OutcomeFailed, got.Outcome)
 	require.Contains(t, got.Error, errRefetchSkipped.Error(), got.Error)
@@ -401,7 +398,7 @@ func TestLostCandidatesFixer_RefetchOfABookRetiredAfterTheReplanIsChangedSincePl
 
 	l.deps.skipped = map[string]string{l.ids["retired-late"]: "retired book"}
 	l.deps.retiredSkip = map[string]bool{l.ids["retired-late"]: true}
-	res := l.apply(plan, false, "retired-late")
+	res := l.apply(plan, "retired-late")
 	got := lcRowResult(res, l.ids["retired-late"])
 	require.Equal(t, repairs.OutcomeChangedSincePlan, got.Outcome, got.Error)
 	require.Contains(t, got.Error, "retired book", "the fetch's own reason is the detail")

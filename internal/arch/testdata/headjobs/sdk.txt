@@ -171,8 +171,6 @@ internal/plugins/maintenance/regroup_shattered_ai_head_test.go
 internal/plugins/maintenance/relink_unlinked_head_test.go
 internal/plugins/maintenance/repair_merged_user_state_head_test.go
 internal/plugins/maintenance/repair_transcribe_status_head_test.go
-internal/plugins/maintenance/repairs_ops_head_test.go
-internal/plugins/maintenance/repairs_replan_after_apply_test.go
 internal/plugins/maintenance/repoint_book_file_rows_head_test.go
 internal/plugins/maintenance/repoint_missing_to_folder_audio_head_test.go
 internal/plugins/maintenance/repoint_unrecorded_renames_head_test.go
@@ -188,7 +186,6 @@ internal/plugins/maintenance/series_denumber_op_head_test.go
 internal/plugins/maintenance/series_denumber_review3b_apply_test.go
 internal/plugins/maintenance/series_phantom_repair_head_test.go
 internal/plugins/maintenance/series_phantom_repair_test.go
-internal/plugins/maintenance/series_prune_fixer_apply_test.go
 internal/plugins/maintenance/t6g6_head_fixtures_test.go
 internal/plugins/maintenance/tag_backfill_head_test.go
 internal/plugins/maintenance/title_backfill_head_test.go

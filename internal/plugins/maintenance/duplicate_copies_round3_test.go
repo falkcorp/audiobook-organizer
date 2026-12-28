@@ -18,8 +18,8 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 )
 
-// errDCInjected stands in for a wrapped sentinel a write step returns (the
-// engine's repairs.ErrStandDownLost is the one that matters in production).
+// errDCInjected stands in for a wrapped sentinel a write step returns
+// (tasks.ErrFenced is the one that matters in production).
 var errDCInjected = errors.New("injected write failure")
 
 // dcFailMove is a book_file writer whose move fails with errDCInjected.

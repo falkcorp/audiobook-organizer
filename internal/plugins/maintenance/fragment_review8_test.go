@@ -150,7 +150,7 @@ func (f *fragFixture) applyAllOver(t *testing.T, r repairs.Row, planOp string) {
 	t.Helper()
 	res := f.plan(t, planOp)
 	for _, row := range applicableRowsWith(res, r.BookIDs) {
-		f.apply(t, planOp, "op-x-"+row.RowID, []string{row.RowID}, nil)
+		f.apply(t, planOp, "op-x-"+row.RowID, []string{row.RowID})
 	}
 }
 
@@ -233,7 +233,7 @@ func TestFragmentFixer_PrunedRunStillContinues(t *testing.T) {
 	require.NoError(t, err)
 	row := findRow(t, f.plan(t, "op-plan2"), planned.RowID)
 	require.True(t, row.Applicable(), "%s: %s", row.Skipped, row.SkipReason)
-	out := f.apply(t, "op-plan2", "op-apply2", []string{row.RowID}, nil)
+	out := f.apply(t, "op-plan2", "op-apply2", []string{row.RowID})
 	require.Equal(t, 1, out.Applied, "outcomes %v %+v", out.ByOutcome, out.Rows)
 	f.requireOneLiveBookHoldsAll(t, planned, survivor)
 	requireCleared(t, f.plan(t, "op-plan3"), planned.RowID)

@@ -16,6 +16,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/repairrun"
 )
 
 // A person's list is planned as given: a real person's name (the reader) is
@@ -47,7 +48,7 @@ func TestJunkAuthorFixer_GivenAuthors(t *testing.T) {
 		to(locked, "Charles Dickens"), to(missing, "Charels Dickens"), to("nope", "Charles Dickens"),
 		{BookID: many, From: "Anton Lesser", To: "Charles Dickens", SoleAuthor: true}, to(coWritten, "Charles Dickens")}})
 	require.NoError(t, err)
-	res, err := repairs.RunPlan(context.Background(), f.fixer, raw, repairs.PlanDeps{Guard: f.s}, &fakeReporter{})
+	res, err := repairrun.Plan(context.Background(), f.fixer, raw, repairrun.Deps{Guard: f.s})
 	require.NoError(t, err)
 	skipped := map[string]string{}
 	for _, r := range res.Rows {
@@ -59,8 +60,7 @@ func TestJunkAuthorFixer_GivenAuthors(t *testing.T) {
 	plan := roundTripPlan(t, res)
 	w := repairs.NewWriter(f.s, f.s, f.fixer.ID(), "bulk_update", "repairs-").WithJournal(f.s, f.s, junkTestOpID).
 		WithCredits(f.s).WithFieldStates(f.s)
-	out, err := repairs.RunApply(context.Background(), f.fixer, &plan, "plan-1", []string{wrong, moved, locked, missing, many, coWritten}, false,
-		repairs.ApplyDeps{Guard: f.s, Writer: w, OpID: junkTestOpID}, &fakeReporter{})
+	out, err := repairrun.Apply(context.Background(), f.fixer, &plan, "plan-1", []string{wrong, moved, locked, missing, many, coWritten}, repairrun.Deps{Guard: f.s, Writer: w, OpID: junkTestOpID})
 	require.NoError(t, err)
 	require.Equal(t, 3, out.Applied, "outcomes %v", out.ByOutcome)
 	require.Equal(t, []int{dickens}, f.credits(wrong))
@@ -125,7 +125,7 @@ func TestJunkAuthorFixer_GivenAuthorList(t *testing.T) {
 		{BookID: gone, From: "Warrior Fleet", Authors: names, CreateMissing: true},
 	}})
 	require.NoError(t, err)
-	res, err := repairs.RunPlan(context.Background(), f.fixer, raw, repairs.PlanDeps{Guard: f.s}, &fakeReporter{})
+	res, err := repairrun.Plan(context.Background(), f.fixer, raw, repairrun.Deps{Guard: f.s})
 	require.NoError(t, err)
 	skipped := map[string]string{}
 	for _, r := range res.Rows {
@@ -141,8 +141,7 @@ func TestJunkAuthorFixer_GivenAuthorList(t *testing.T) {
 	plan := roundTripPlan(t, res)
 	w := repairs.NewWriter(f.s, f.s, f.fixer.ID(), "bulk_update", "repairs-").WithJournal(f.s, f.s, junkTestOpID).
 		WithCredits(f.s).WithFieldStates(f.s)
-	out, err := repairs.RunApply(context.Background(), f.fixer, &plan, "plan-1", []string{wrongMain, combined}, false,
-		repairs.ApplyDeps{Guard: f.s, Writer: w, OpID: junkTestOpID}, &fakeReporter{})
+	out, err := repairrun.Apply(context.Background(), f.fixer, &plan, "plan-1", []string{wrongMain, combined}, repairrun.Deps{Guard: f.s, Writer: w, OpID: junkTestOpID})
 	require.NoError(t, err)
 	require.Equal(t, 2, out.Applied, "outcomes %v", out.ByOutcome)
 	moon, err := f.s.GetAuthorByName("Scott Moon")
@@ -175,14 +174,13 @@ func TestJunkAuthorFixer_GivenAuthorListFixesMainLink(t *testing.T) {
 	raw, err := json.Marshal(junkAuthorParams{Books: []givenAuthor{
 		{BookID: id, From: "The Way of Shadows Saga", Authors: []string{"Brent Weeks", "Peter V. Brett"}}}})
 	require.NoError(t, err)
-	res, err := repairs.RunPlan(context.Background(), f.fixer, raw, repairs.PlanDeps{Guard: f.s}, &fakeReporter{})
+	res, err := repairrun.Plan(context.Background(), f.fixer, raw, repairrun.Deps{Guard: f.s})
 	require.NoError(t, err)
 	require.Empty(t, res.Rows[0].Skipped, res.Rows[0].SkipReason)
 	plan := roundTripPlan(t, res)
 	w := repairs.NewWriter(f.s, f.s, f.fixer.ID(), "bulk_update", "repairs-").WithJournal(f.s, f.s, junkTestOpID).
 		WithCredits(f.s).WithFieldStates(f.s)
-	out, err := repairs.RunApply(context.Background(), f.fixer, &plan, "plan-1", []string{id}, false,
-		repairs.ApplyDeps{Guard: f.s, Writer: w, OpID: junkTestOpID}, &fakeReporter{})
+	out, err := repairrun.Apply(context.Background(), f.fixer, &plan, "plan-1", []string{id}, repairrun.Deps{Guard: f.s, Writer: w, OpID: junkTestOpID})
 	require.NoError(t, err)
 	require.Equal(t, 1, out.Applied, "outcomes %v", out.ByOutcome)
 	require.Equal(t, []int{weeks, brett}, f.credits(id))
@@ -262,7 +260,7 @@ func (f *junkFixture) givenRunPlan(books []givenAuthor) *repairs.PlanResult {
 	f.t.Helper()
 	raw, err := json.Marshal(junkAuthorParams{Books: books})
 	require.NoError(f.t, err)
-	res, err := repairs.RunPlan(context.Background(), f.fixer, raw, repairs.PlanDeps{Guard: f.s}, &fakeReporter{})
+	res, err := repairrun.Plan(context.Background(), f.fixer, raw, repairrun.Deps{Guard: f.s})
 	require.NoError(f.t, err)
 	return res
 }
@@ -278,8 +276,7 @@ func (f *junkFixture) givenRun(books []givenAuthor, applied int) *repairs.PlanRe
 	}
 	w := repairs.NewWriter(f.s, f.s, f.fixer.ID(), "bulk_update", "repairs-").WithJournal(f.s, f.s, junkTestOpID).
 		WithCredits(f.s).WithFieldStates(f.s)
-	out, err := repairs.RunApply(context.Background(), f.fixer, &plan, "plan-1", ids, false,
-		repairs.ApplyDeps{Guard: f.s, Writer: w, OpID: junkTestOpID}, &fakeReporter{})
+	out, err := repairrun.Apply(context.Background(), f.fixer, &plan, "plan-1", ids, repairrun.Deps{Guard: f.s, Writer: w, OpID: junkTestOpID})
 	require.NoError(f.t, err)
 	require.Equal(f.t, applied, out.Applied, "outcomes %v", out.ByOutcome)
 	return res

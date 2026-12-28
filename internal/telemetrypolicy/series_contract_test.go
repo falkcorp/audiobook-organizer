@@ -222,7 +222,6 @@ func buildSeedingTable() []seedRow {
 		{"audiobook_organizer_metadata_fetch_total", "metrics.IncMetadataFetch", do(func() { metrics.IncMetadataFetch("contract", "api") })},
 		{"audiobook_organizer_review_index_request_seconds", "metrics.ObserveReviewIndexRequest", do(func() { metrics.ObserveReviewIndexRequest("contract", time.Second) })},
 		{"audiobook_organizer_number_leading_titles", "metrics.SetNumberLeadingTitles", do(func() { metrics.SetNumberLeadingTitles(1) })},
-		{"audiobook_organizer_fixer_duration_seconds", "metrics.ObserveFixerDuration", do(func() { metrics.ObserveFixerDuration("contract", "trial", time.Second) })},
 
 		{"audiobook_organizer_ops_runs_total", "opsmetrics Started and Finished", opsSeed},
 		{"audiobook_organizer_ops_run_duration_seconds", "opsmetrics Finished", opsSeed},

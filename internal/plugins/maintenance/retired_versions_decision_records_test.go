@@ -44,7 +44,7 @@ func TestRetiredApply_WritesTheAppliedDecisionRecord(t *testing.T) {
 	require.NoError(t, rf.st.CreateBookFile(&database.BookFile{BookID: rf.ids["late"], FilePath: rf.file("g1/late-2.mp3"), Format: "mp3"}))
 
 	const opID = "op-records"
-	out := rf.applyRows(rf.f, res, ids, false, opID)
+	out := rf.applyRows(rf.f, res, ids, opID)
 	require.Equal(t, 2, out.Applied, "%v %+v", out.ByOutcome, out.Rows)
 
 	for _, name := range []string{"would-retire", "same-path"} {
@@ -76,10 +76,10 @@ func TestRetiredApply_RerunWritesNoSecondDecisionRecord(t *testing.T) {
 	rf.seedApplyLibrary()
 	res := rf.planAll()
 	shell := rf.ids["would-retire"]
-	require.Equal(t, 1, rf.applyRows(rf.f, res, []string{shell}, false, "op-once").Applied)
+	require.Equal(t, 1, rf.applyRows(rf.f, res, []string{shell}, "op-once").Applied)
 	require.Len(t, rf.retiredHistory("would-retire"), 1)
 
-	rf.applyRows(rf.f, res, []string{shell}, false, "op-twice")
+	rf.applyRows(rf.f, res, []string{shell}, "op-twice")
 	require.Len(t, rf.retiredHistory("would-retire"), 1, "the rows were already retired")
 }
 
@@ -105,7 +105,7 @@ func TestRetiredApply_RevertWritesTheUndoneRecordAfterTheApplied(t *testing.T) {
 	res := rf.planAll()
 	shell, holder := rf.ids["would-retire"], rf.ids["primary"]
 	const opID = "op-roundtrip"
-	require.Equal(t, 1, rf.applyRows(rf.f, res, []string{shell}, false, opID).Applied)
+	require.Equal(t, 1, rf.applyRows(rf.f, res, []string{shell}, opID).Applied)
 	require.Len(t, rf.retiredHistory("would-retire"), 1)
 
 	rev, err := audiobooks.NewRevertService(rf.st).RevertOperation(opID)
@@ -154,7 +154,7 @@ func TestRetiredApply_TailFinishWritesTheAppliedRecordACutOffRetireMissed(t *tes
 		return cutAfterRetireRows{inner}, err
 	}
 	shell := rf.ids["would-retire"]
-	out := rf.applyRows(rf.f, res, []string{shell}, false, "op-cut")
+	out := rf.applyRows(rf.f, res, []string{shell}, "op-cut")
 	require.Zero(t, out.Applied, "%v %+v", out.ByOutcome, out.Rows)
 	require.Empty(t, rf.retiredHistory("would-retire"), "the cut-off came before the record")
 	files, err := rf.st.GetBookFiles(shell)
@@ -164,7 +164,7 @@ func TestRetiredApply_TailFinishWritesTheAppliedRecordACutOffRetireMissed(t *tes
 	rf.f.retireWriterFor = orig
 	fresh := rf.planAll()
 	require.Equal(t, retCatTailPending, rf.retiredPlanRow(fresh, "would-retire").Class)
-	out = rf.applyRows(rf.f, fresh, []string{shell}, false, "op-fresh")
+	out = rf.applyRows(rf.f, fresh, []string{shell}, "op-fresh")
 	require.Equal(t, 1, out.Applied, "%v %+v", out.ByOutcome, out.Rows)
 
 	hist := rf.retiredHistory("would-retire")
@@ -198,7 +198,7 @@ func TestRetiredApply_AppliedRecordNamesTheUserAndThePlanOp(t *testing.T) {
 	rf.seedApplyLibrary()
 	res := rf.planAll()
 	shell := rf.ids["would-retire"]
-	require.Equal(t, 1, rf.applyRowsAs(rf.f, res, []string{shell}, false, "op-by-user", "plan-batman", "user-alfred").Applied)
+	require.Equal(t, 1, rf.applyRowsAs(rf.f, res, []string{shell}, "op-by-user", "plan-batman", "user-alfred").Applied)
 
 	hist := rf.retiredHistory("would-retire")
 	require.Len(t, hist, 1)
@@ -217,33 +217,13 @@ func TestRetiredApply_SystemApplyIsRecordedAsAutomatic(t *testing.T) {
 	rf.seedApplyLibrary()
 	res := rf.planAll()
 	shell := rf.ids["would-retire"]
-	require.Equal(t, 1, rf.applyRowsAs(rf.f, res, []string{shell}, false, "op-by-system", "plan-joker", "").Applied)
+	require.Equal(t, 1, rf.applyRowsAs(rf.f, res, []string{shell}, "op-by-system", "plan-joker", "").Applied)
 
 	hist := rf.retiredHistory("would-retire")
 	require.Len(t, hist, 1)
 	require.Equal(t, decisions.SourceAuto, hist[0].Source)
 	require.Empty(t, hist[0].ActorUserID)
 	require.Equal(t, "plan-joker", hist[0].PlanOpID)
-}
-
-// The Writer's provenance is the run's, and only the run's: it is set for the
-// rows RunApply applies and gone after, so a Writer reused outside a run
-// records nothing about the last one.
-func TestRetiredApply_ProvenanceIsScopedToTheRun(t *testing.T) {
-	rf := newRetiredFixture(t)
-	rf.enableApply()
-	rf.seedApplyLibrary()
-	res := rf.planAll()
-	w := repairs.NewWriter(rf.st, rf.st, rf.f.ID(), "bulk_update", "repairs-").WithJournal(rf.st, rf.st, "op-scoped").WithFieldStates(rf.st)
-	require.Equal(t, repairs.ApplyProvenance{}, w.Provenance())
-	_, err := repairs.RunApply(context.Background(), rf.f, res, "plan-penguin", []string{rf.ids["would-retire"]}, false,
-		repairs.ApplyDeps{Guard: rf.st, Writer: w, OpID: "op-scoped", StandDown: &countingStandDown{}, ActorUserID: "user-selina", ActorName: "selina"},
-		&fakeReporter{})
-	require.NoError(t, err)
-	require.Equal(t, repairs.ApplyProvenance{}, w.Provenance(), "cleared once the run ended")
-	hist := rf.retiredHistory("would-retire")
-	require.Len(t, hist, 1)
-	require.Equal(t, "selina", hist[0].ActorName)
 }
 
 // A fresh plan finishes the tail of a retire an earlier op (op-cut) cut off,
@@ -261,14 +241,14 @@ func TestRetiredApply_TailFinishNamesTheRetireOpsUserNotTheFinishers(t *testing.
 		return cutAfterRetireRows{inner}, err
 	}
 	shell := rf.ids["would-retire"]
-	rf.applyRowsAs(rf.f, res, []string{shell}, false, "op-cut", "plan-cut", "user-alfred")
+	rf.applyRowsAs(rf.f, res, []string{shell}, "op-cut", "plan-cut", "user-alfred")
 	require.Empty(t, rf.retiredHistory("would-retire"), "the cut-off came before the record")
 	rf.storeApplyOp("op-cut", "plan-cut", "user-alfred")
 
 	rf.f.retireWriterFor = orig
 	fresh := rf.planAll()
 	require.Equal(t, retCatTailPending, rf.retiredPlanRow(fresh, "would-retire").Class)
-	out := rf.applyRowsAs(rf.f, fresh, []string{shell}, false, "op-fresh", "plan-fresh", "user-selina")
+	out := rf.applyRowsAs(rf.f, fresh, []string{shell}, "op-fresh", "plan-fresh", "user-selina")
 	require.Equal(t, 1, out.Applied, "%v %+v", out.ByOutcome, out.Rows)
 
 	hist := rf.retiredHistory("would-retire")
@@ -292,10 +272,10 @@ func TestRetiredApply_TailFinishWithNoRetireOpRowIsAutomatic(t *testing.T) {
 		return cutAfterRetireRows{inner}, err
 	}
 	shell := rf.ids["would-retire"]
-	rf.applyRowsAs(rf.f, res, []string{shell}, false, "op-cut", "plan-cut", "user-alfred")
+	rf.applyRowsAs(rf.f, res, []string{shell}, "op-cut", "plan-cut", "user-alfred")
 	rf.f.retireWriterFor = orig
 	fresh := rf.planAll()
-	out := rf.applyRowsAs(rf.f, fresh, []string{shell}, false, "op-fresh", "plan-fresh", "user-selina")
+	out := rf.applyRowsAs(rf.f, fresh, []string{shell}, "op-fresh", "plan-fresh", "user-selina")
 	require.Equal(t, 1, out.Applied, "%v %+v", out.ByOutcome, out.Rows)
 
 	hist := rf.retiredHistory("would-retire")
@@ -314,7 +294,7 @@ func TestRetiredApply_RevertByAUserNamesThemOnTheUndoneRecord(t *testing.T) {
 	rf.seedApplyLibrary()
 	res := rf.planAll()
 	shell := rf.ids["would-retire"]
-	require.Equal(t, 1, rf.applyRowsAs(rf.f, res, []string{shell}, false, "op-rv", "plan-1", "user-alfred").Applied)
+	require.Equal(t, 1, rf.applyRowsAs(rf.f, res, []string{shell}, "op-rv", "plan-1", "user-alfred").Applied)
 
 	rev, err := audiobooks.NewRevertService(rf.st).
 		WithActor(audiobooks.RevertActor{UserID: "user-selina", Name: "selina"}).RevertOperation("op-rv")
@@ -339,7 +319,7 @@ func TestRetiredApply_RevertWithNoUserIsRecordedAsAutomatic(t *testing.T) {
 	rf.seedApplyLibrary()
 	res := rf.planAll()
 	shell := rf.ids["would-retire"]
-	require.Equal(t, 1, rf.applyRowsAs(rf.f, res, []string{shell}, false, "op-rv-sys", "plan-1", "user-alfred").Applied)
+	require.Equal(t, 1, rf.applyRowsAs(rf.f, res, []string{shell}, "op-rv-sys", "plan-1", "user-alfred").Applied)
 
 	_, err := audiobooks.NewRevertService(rf.st).RevertOperation("op-rv-sys")
 	require.NoError(t, err)
@@ -365,12 +345,12 @@ func TestRetiredApply_TailFinishByTheSameOpUsesItsOwnProvenance(t *testing.T) {
 		return cutAfterRetireRows{inner}, err
 	}
 	shell := rf.ids["would-retire"]
-	rf.applyRowsAs(rf.f, res, []string{shell}, false, "op-cut", "plan-cut", "user-alfred")
+	rf.applyRowsAs(rf.f, res, []string{shell}, "op-cut", "plan-cut", "user-alfred")
 	require.Empty(t, rf.retiredHistory("would-retire"))
 
 	rf.f.retireWriterFor = orig
 	fresh := rf.planAll()
-	out := rf.applyRowsAs(rf.f, fresh, []string{shell}, false, "op-cut", "plan-cut", "user-alfred")
+	out := rf.applyRowsAs(rf.f, fresh, []string{shell}, "op-cut", "plan-cut", "user-alfred")
 	require.Equal(t, 1, out.Applied, "%v %+v", out.ByOutcome, out.Rows)
 
 	hist := rf.retiredHistory("would-retire")

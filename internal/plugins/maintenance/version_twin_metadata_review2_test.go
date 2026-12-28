@@ -18,6 +18,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/repairrun"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 )
 
@@ -104,7 +105,7 @@ func TestVersionTwinFixer_Review2_S1_MemdbOffRefusesWithoutSeriesRow(t *testing.
 	require.NoError(t, err)
 
 	l.st.UseMemDB = false
-	res := l.apply(plan, false, "gs1c")
+	res := l.apply(plan, "gs1c")
 	require.Equal(t, 1, res.RetryLater, "outcomes %v rows %+v", res.ByOutcome, res.Rows)
 	require.Zero(t, res.ChangedSincePlan, "memdb not serving is not a change to the row")
 	require.Equal(t, repairs.OutcomeRetryLater, res.Rows[0].Outcome)
@@ -119,7 +120,7 @@ func TestVersionTwinFixer_Review2_S1_MemdbOffRefusesWithoutSeriesRow(t *testing.
 
 	// memdb back: the same plan applies, series included.
 	l.st.UseMemDB = true
-	res = l.apply(plan, false, "gs1c")
+	res = l.apply(plan, "gs1c")
 	require.Equal(t, 1, res.Applied, "outcomes %v rows %+v", res.ByOutcome, res.Rows)
 	require.NotNil(t, l.get("p").SeriesID)
 }
@@ -144,7 +145,7 @@ func TestVersionTwinFixer_Review2_S2_NarratorDoesNotOverrideRuntimeGap(t *testin
 	require.Contains(t, row.SkipReason, "75600s")
 	require.Empty(t, row.Proposed["primary_asin"])
 
-	res := l.apply(plan, false, "gs2")
+	res := l.apply(plan, "gs2")
 	require.Zero(t, res.Applied, "outcomes %v", res.ByOutcome)
 	p := l.get("p")
 	require.Empty(t, dcStr(p.ASIN), "no ASIN copied")
@@ -168,7 +169,7 @@ func TestVersionTwinFixer_Review2_S2_NarratorEvidenceWhenRuntimesUnknown(t *test
 	require.Contains(t, row.Evidence, "same edition: the primary already carries the record's narrator \""+
 		cand.Narrator+"\" (no two known runtimes more than max(1%, 60 s) apart)")
 
-	res := l.apply(plan, false, "gs2b")
+	res := l.apply(plan, "gs2b")
 	require.Equal(t, 1, res.Applied, "outcomes %v rows %+v", res.ByOutcome, res.Rows)
 	require.Equal(t, "B0SYNTH023", dcStr(l.get("p").ASIN))
 }
@@ -197,7 +198,7 @@ func TestVersionTwinFixer_Review2_S3_CommitThenCrashIsJournaledOnResume(t *testi
 	require.Empty(t, changes)
 
 	for run := 1; run <= 2; run++ {
-		res := l.apply(plan, false, "gs3")
+		res := l.apply(plan, "gs3")
 		require.Equal(t, 1, res.Applied, "run %d: outcomes %v rows %+v", run, res.ByOutcome, res.Rows)
 		changes, err = l.st.GetOperationChanges(vtTestOpID)
 		require.NoError(t, err)
@@ -230,7 +231,7 @@ func TestVersionTwinFixer_Review2_S3_OtherApplyIsNotResumed(t *testing.T) {
 		vtApplyOptions(d, vtBatchID("op-someone-else", d.primaryID), nil))
 	require.NoError(t, err)
 
-	res := l.apply(plan, false, "gs3b")
+	res := l.apply(plan, "gs3b")
 	require.Equal(t, 1, res.ChangedSincePlan, "outcomes %v rows %+v", res.ByOutcome, res.Rows)
 	changes, err := l.st.GetOperationChanges(vtTestOpID)
 	require.NoError(t, err)
@@ -252,7 +253,7 @@ func TestVersionTwinFixer_Review2_S3_CopyThenCrashIsJournaledOnResume(t *testing
 	require.NoError(t, err)
 
 	for run := 1; run <= 2; run++ {
-		res := l.apply(plan, false, "gs3c")
+		res := l.apply(plan, "gs3c")
 		require.Equal(t, 1, res.Applied, "run %d: outcomes %v rows %+v", run, res.ByOutcome, res.Rows)
 		changes, err := l.st.GetOperationChanges(vtTestOpID)
 		require.NoError(t, err)
@@ -321,16 +322,15 @@ func TestVersionTwinFixer_Review2_S3_OtherOpsCopyIsNotResumed(t *testing.T) {
 	tid := l.book("t", "gs3d", false, nil)
 	l.putCache(tid, []metafetch.MetadataCandidate{vtSaga()}, metafetch.BatchSourceHash(tid, "Synthetic Saga", "Synthetic Author A"))
 	plan, _ := l.plan()
-	res := l.apply(plan, false, "gs3d")
+	res := l.apply(plan, "gs3d")
 	require.Equal(t, 1, res.Applied, "op A: outcomes %v rows %+v", res.ByOutcome, res.Rows)
 
 	const opB = "op-version-twin-apply-b"
 	series, err := l.st.GetAllSeries()
 	require.NoError(t, err)
-	deps := repairs.ApplyDeps{Guard: l.st, Tags: repairsGuardTags(l.p.deps), Series: repairs.SeriesNamesFrom(series), OpID: opB,
+	deps := repairrun.Deps{Guard: l.st, Tags: repairsGuardTags(l.p.deps), Series: repairs.SeriesNamesFrom(series), OpID: opB,
 		Writer: repairs.NewWriter(l.st, l.st, l.fixer.ID(), "bulk_update", "repairs-").WithJournal(l.st, l.st, opB)}
-	resB, err := repairs.RunApply(context.Background(), l.fixer, plan, "op-version-twin-plan", []string{"gs3d"}, false, deps,
-		&repairsOpReporter{id: opB})
+	resB, err := repairrun.Apply(context.Background(), l.fixer, plan, "op-version-twin-plan", []string{"gs3d"}, deps)
 	require.NoError(t, err)
 	require.Zero(t, resB.Applied, "op B: outcomes %v rows %+v", resB.ByOutcome, resB.Rows)
 	changes, err := l.st.GetOperationChanges(opB)
@@ -423,7 +423,7 @@ func TestVersionTwinFixer_Review3_CopyAlreadyJournaledByThisOp(t *testing.T) {
 	tid := l.book("t", "gr3d", false, nil)
 	l.putCache(tid, []metafetch.MetadataCandidate{vtSaga()}, metafetch.BatchSourceHash(tid, "Synthetic Saga", "Synthetic Author A"))
 	plan, _ := l.plan()
-	res := l.apply(plan, false, "gr3d")
+	res := l.apply(plan, "gr3d")
 	require.Equal(t, 1, res.Applied, "outcomes %v rows %+v", res.ByOutcome, res.Rows)
 	changes, err := l.st.GetOperationChanges(vtTestOpID)
 	require.NoError(t, err)
@@ -442,7 +442,7 @@ func TestVersionTwinFixer_Review3_CopyAlreadyJournaledByThisOp(t *testing.T) {
 		}
 	}
 
-	res = l.apply(plan, false, "gr3d")
+	res = l.apply(plan, "gr3d")
 	require.Equal(t, 1, res.Applied, "outcomes %v rows %+v", res.ByOutcome, res.Rows)
 	changes, err = l.st.GetOperationChanges(vtTestOpID)
 	require.NoError(t, err)
@@ -462,16 +462,15 @@ func TestVersionTwinFixer_Review4_UnbuiltIndexAtReplanIsRetryLater(t *testing.T)
 	require.Equal(t, "B0SYNTH041", rows["gr4a"].Proposed["primary_asin"])
 
 	require.NoError(t, l.st.SetSetting("book_isbn_index_v1_done", "false", "bool"))
-	res := l.apply(plan, false, "gr4a")
+	res := l.apply(plan, "gr4a")
 	require.Equal(t, 1, res.RetryLater, "outcomes %v rows %+v", res.ByOutcome, res.Rows)
 	require.Zero(t, res.ChangedSincePlan)
 	require.Equal(t, repairs.OutcomeRetryLater, res.Rows[0].Outcome)
-	require.Equal(t, vtHoldIDElsewhere, res.Rows[0].Skipped)
 	require.Contains(t, res.Rows[0].Error, "index is not built")
 	require.Nil(t, l.get("p").MetadataReviewStatus)
 
 	require.NoError(t, l.st.SetISBNIndexBuilt())
-	res = l.apply(plan, false, "gr4a")
+	res = l.apply(plan, "gr4a")
 	require.Equal(t, 1, res.Applied, "outcomes %v rows %+v", res.ByOutcome, res.Rows)
 	require.Equal(t, "B0SYNTH041", dcStr(l.get("p").ASIN))
 }
@@ -549,7 +548,7 @@ func TestVersionTwinFixer_Review5_UnbuiltIndexDoesNotMaskRefreshedRecord(t *test
 	require.True(t, held.RetryLater, "the re-plan holds on the index: %s", held.SkipReason)
 	require.NotEqual(t, rows["gr5a"].Fingerprint, held.RetryFingerprint)
 
-	res := l.apply(plan, false, "gr5a")
+	res := l.apply(plan, "gr5a")
 	require.Equal(t, 1, res.ChangedSincePlan, "outcomes %v rows %+v", res.ByOutcome, res.Rows)
 	require.Zero(t, res.RetryLater)
 	require.Equal(t, repairs.OutcomeChangedSincePlan, res.Rows[0].Outcome)
@@ -568,7 +567,7 @@ func TestVersionTwinFixer_StaleCopyIsNotResumedByAnotherOp(t *testing.T) {
 	tid := l.book("t", "gs3s", false, nil)
 	l.putCache(tid, []metafetch.MetadataCandidate{vtSaga()}, metafetch.BatchSourceHash(tid, "Synthetic Saga", "Synthetic Author A"))
 	plan, _ := l.plan()
-	res := l.apply(plan, false, "gs3s")
+	res := l.apply(plan, "gs3s")
 	require.Equal(t, 1, res.Applied, "op A: outcomes %v rows %+v", res.ByOutcome, res.Rows)
 
 	cur, err := l.st.GetMetadataCache(l.ids["p"])
@@ -580,10 +579,9 @@ func TestVersionTwinFixer_StaleCopyIsNotResumedByAnotherOp(t *testing.T) {
 	const opB = "op-version-twin-apply-stale-b"
 	series, err := l.st.GetAllSeries()
 	require.NoError(t, err)
-	deps := repairs.ApplyDeps{Guard: l.st, Tags: repairsGuardTags(l.p.deps), Series: repairs.SeriesNamesFrom(series), OpID: opB,
+	deps := repairrun.Deps{Guard: l.st, Tags: repairsGuardTags(l.p.deps), Series: repairs.SeriesNamesFrom(series), OpID: opB,
 		Writer: repairs.NewWriter(l.st, l.st, l.fixer.ID(), "bulk_update", "repairs-").WithJournal(l.st, l.st, opB)}
-	resB, err := repairs.RunApply(context.Background(), l.fixer, plan, "op-version-twin-plan", []string{"gs3s"}, false, deps,
-		&repairsOpReporter{id: opB})
+	resB, err := repairrun.Apply(context.Background(), l.fixer, plan, "op-version-twin-plan", []string{"gs3s"}, deps)
 	require.NoError(t, err)
 	require.Zero(t, resB.Applied, "op B: outcomes %v rows %+v", resB.ByOutcome, resB.Rows)
 	changes, err := l.st.GetOperationChanges(opB)

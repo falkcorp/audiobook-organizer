@@ -15,6 +15,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/repairrun"
 )
 
 const hcHour = 3600
@@ -28,7 +29,7 @@ func (l *smLibrary) hidden() *hiddenCopiesFixer {
 
 func (l *smLibrary) planHidden(f *hiddenCopiesFixer) (*repairs.PlanResult, map[string]repairs.Row) {
 	l.t.Helper()
-	res, err := repairs.RunPlan(context.Background(), f, nil, repairs.PlanDeps{Guard: l.st}, &fakeReporter{})
+	res, err := repairrun.Plan(context.Background(), f, nil, repairrun.Deps{Guard: l.st})
 	require.NoError(l.t, err)
 	byID := map[string]repairs.Row{}
 	for _, r := range res.Rows {
@@ -40,8 +41,7 @@ func (l *smLibrary) planHidden(f *hiddenCopiesFixer) (*repairs.PlanResult, map[s
 func (l *smLibrary) applyHidden(f *hiddenCopiesFixer, res *repairs.PlanResult, ids ...string) *repairs.ApplyResult {
 	l.t.Helper()
 	w := repairs.NewWriter(l.st, l.st, f.ID(), "bulk_update", "repairs-").WithJournal(l.st, l.st, "op-hc")
-	out, err := repairs.RunApply(context.Background(), f, res, "plan-hc", ids, false,
-		repairs.ApplyDeps{Guard: l.st, Writer: w, OpID: "op-hc"}, &fakeReporter{})
+	out, err := repairrun.Apply(context.Background(), f, res, "plan-hc", ids, repairrun.Deps{Guard: l.st, Writer: w, OpID: "op-hc"})
 	require.NoError(l.t, err)
 	return out
 }

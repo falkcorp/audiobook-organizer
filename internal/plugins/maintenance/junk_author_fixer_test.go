@@ -15,6 +15,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metastate"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/repairrun"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 )
 
@@ -135,8 +136,7 @@ func (f *junkFixture) plan() *repairs.PlanResult {
 	f.t.Helper()
 	all, err := f.s.GetAllSeries()
 	require.NoError(f.t, err)
-	res, err := repairs.RunPlan(context.Background(), f.fixer, nil,
-		repairs.PlanDeps{Guard: f.s, Series: repairs.SeriesNamesFrom(all)}, &fakeReporter{})
+	res, err := repairrun.Plan(context.Background(), f.fixer, nil, repairrun.Deps{Guard: f.s, Series: repairs.SeriesNamesFrom(all)})
 	require.NoError(f.t, err)
 	return res
 }
@@ -159,8 +159,7 @@ func (f *junkFixture) apply(plan *repairs.PlanResult, rowIDs []string) *repairs.
 	all, err := f.s.GetAllSeries()
 	require.NoError(f.t, err)
 	w := repairs.NewWriter(f.s, f.s, f.fixer.ID(), "bulk_update", "repairs-").WithJournal(f.s, f.s, junkTestOpID).WithCredits(f.s)
-	res, err := repairs.RunApply(context.Background(), f.fixer, plan, "op-junk-plan", rowIDs, false,
-		repairs.ApplyDeps{Guard: f.s, Series: repairs.SeriesNamesFrom(all), Writer: w, OpID: junkTestOpID}, &fakeReporter{})
+	res, err := repairrun.Apply(context.Background(), f.fixer, plan, "op-junk-plan", rowIDs, repairrun.Deps{Guard: f.s, Series: repairs.SeriesNamesFrom(all), Writer: w, OpID: junkTestOpID})
 	require.NoError(f.t, err)
 	return res
 }
@@ -437,15 +436,13 @@ func TestJunkAuthorFixer_ParamsScopeAndWeakOff(t *testing.T) {
 	seedJunkLibrary(f)
 	all, err := f.s.GetAllSeries()
 	require.NoError(t, err)
-	res, err := repairs.RunPlan(context.Background(), f.fixer, []byte(`{"include_weak":false}`),
-		repairs.PlanDeps{Guard: f.s, Series: repairs.SeriesNamesFrom(all)}, &fakeReporter{})
+	res, err := repairrun.Plan(context.Background(), f.fixer, []byte(`{"include_weak":false}`), repairrun.Deps{Guard: f.s, Series: repairs.SeriesNamesFrom(all)})
 	require.NoError(t, err)
 	for _, r := range res.Rows {
 		require.Equal(t, "strong", r.Current["strength"], r.RowID)
 	}
 	ga := f.authors["GraphicAudio"]
-	res, err = repairs.RunPlan(context.Background(), f.fixer, []byte(`{"author_ids":[`+strconv.Itoa(ga)+`]}`),
-		repairs.PlanDeps{Guard: f.s, Series: repairs.SeriesNamesFrom(all)}, &fakeReporter{})
+	res, err = repairrun.Plan(context.Background(), f.fixer, []byte(`{"author_ids":[`+strconv.Itoa(ga)+`]}`), repairrun.Deps{Guard: f.s, Series: repairs.SeriesNamesFrom(all)})
 	require.NoError(t, err)
 	require.NotEmpty(t, res.Rows)
 	for _, r := range res.Rows {

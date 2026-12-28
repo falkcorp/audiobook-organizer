@@ -25,6 +25,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/deluge"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/repairrun"
 )
 
 // pcFakeTorrents answers the fixer's Deluge reads from a fixed list, the way
@@ -392,7 +393,7 @@ func (l *pcLibrary) plan(ctx context.Context, f *partialCopiesFixer) (*repairs.P
 	l.t.Helper()
 	series, err := l.st.GetAllSeries()
 	require.NoError(l.t, err)
-	res, err := repairs.RunPlan(ctx, f, nil, repairs.PlanDeps{Guard: l.st, Series: repairs.SeriesNamesFrom(series)}, &fakeReporter{})
+	res, err := repairrun.Plan(ctx, f, nil, repairrun.Deps{Guard: l.st, Series: repairs.SeriesNamesFrom(series)})
 	require.NoError(l.t, err)
 	byID := map[string]repairs.Row{}
 	for _, r := range res.Rows {
@@ -574,7 +575,7 @@ func TestPartialCopies_FailsClosedWhenDelugeIsDown(t *testing.T) {
 			series, err := l.st.GetAllSeries()
 			require.NoError(t, err)
 			rep := &fakeReporter{}
-			res, err := repairs.RunPlan(context.Background(), f, nil, repairs.PlanDeps{Guard: l.st, Series: repairs.SeriesNamesFrom(series)}, rep)
+			res, err := repairrun.Plan(context.Background(), f, nil, repairrun.Deps{Guard: l.st, Series: repairs.SeriesNamesFrom(series), Log: logTo(rep)})
 			require.NoError(t, err)
 			rows := map[string]repairs.Row{}
 			for _, r := range res.Rows {
@@ -1219,7 +1220,7 @@ func TestPartialCopies_PlanFailsWhenTheIndexCannotBeRead(t *testing.T) {
 			f := l.fixer(mk(l))
 			series, err := l.st.GetAllSeries()
 			require.NoError(t, err)
-			_, err = repairs.RunPlan(context.Background(), f, nil, repairs.PlanDeps{Guard: l.st, Series: repairs.SeriesNamesFrom(series)}, &fakeReporter{})
+			_, err = repairrun.Plan(context.Background(), f, nil, repairrun.Deps{Guard: l.st, Series: repairs.SeriesNamesFrom(series)})
 			require.Error(t, err, "the plan must not succeed with its discovery blind")
 			assert.Contains(t, err.Error(), "Deluge cannot be read")
 			// The copies only the path and folder legs find are the ones that would
@@ -1473,7 +1474,7 @@ func (l *pcLibrary) planWith(ctx context.Context, f *partialCopiesFixer, rep *pc
 	l.t.Helper()
 	series, err := l.st.GetAllSeries()
 	require.NoError(l.t, err)
-	return repairs.RunPlan(ctx, f, nil, repairs.PlanDeps{Guard: l.st, Series: repairs.SeriesNamesFrom(series)}, rep)
+	return repairrun.Plan(ctx, f, nil, repairrun.Deps{Guard: l.st, Series: repairs.SeriesNamesFrom(series), Log: logTo(rep)})
 }
 
 func newPCAttrReporter() *pcAttrReporter { return &pcAttrReporter{fakeReporter: &fakeReporter{}} }

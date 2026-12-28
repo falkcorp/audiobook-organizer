@@ -13,6 +13,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/repairrun"
 )
 
 // showAuthorAs stores the display copy of a book's author on its own, so it
@@ -49,13 +50,12 @@ func TestJunkAuthorFixer_RevertRestoresTheDisplayedAuthor(t *testing.T) {
 	raw, err := json.Marshal(junkAuthorParams{Books: []givenAuthor{{BookID: id, From: linked, To: "Charles Dickens"},
 		{BookID: bare, From: linked, To: "Charles Dickens"}}})
 	require.NoError(t, err)
-	res, err := repairs.RunPlan(context.Background(), f.fixer, raw, repairs.PlanDeps{Guard: f.s}, &fakeReporter{})
+	res, err := repairrun.Plan(context.Background(), f.fixer, raw, repairrun.Deps{Guard: f.s})
 	require.NoError(t, err)
 	plan := roundTripPlan(t, res)
 	w := repairs.NewWriter(f.s, f.s, f.fixer.ID(), "bulk_update", "repairs-").WithJournal(f.s, f.s, junkTestOpID).
 		WithCredits(f.s).WithFieldStates(f.s)
-	out, err := repairs.RunApply(context.Background(), f.fixer, &plan, "plan-1", []string{id, bare}, false,
-		repairs.ApplyDeps{Guard: f.s, Writer: w, OpID: junkTestOpID}, &fakeReporter{})
+	out, err := repairrun.Apply(context.Background(), f.fixer, &plan, "plan-1", []string{id, bare}, repairrun.Deps{Guard: f.s, Writer: w, OpID: junkTestOpID})
 	require.NoError(t, err)
 	require.Equal(t, 2, out.Applied, "outcomes %v", out.ByOutcome)
 	require.Equal(t, "Charles Dickens", shownAuthor(t, f.s, id).Name)

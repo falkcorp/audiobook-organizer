@@ -14,6 +14,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/repairrun"
 )
 
 // isLibrary is a small library of Batman books covering every verdict of the
@@ -73,8 +74,7 @@ func newISLibrary(t *testing.T) *isLibrary {
 
 func (l *isLibrary) plan(t *testing.T, f *importStateFixer) (*repairs.PlanResult, map[string]repairs.Row) {
 	t.Helper()
-	res, err := repairs.RunPlan(context.Background(), f, nil,
-		repairs.PlanDeps{Guard: l.st, Series: l.seriesNames(t)}, &fakeReporter{})
+	res, err := repairrun.Plan(context.Background(), f, nil, repairrun.Deps{Guard: l.st, Series: l.seriesNames(t)})
 	require.NoError(t, err)
 	byID := map[string]repairs.Row{}
 	for _, r := range res.Rows {
@@ -151,9 +151,7 @@ func TestImportStateFixer_ApplyWritesOnlyTheStateAndIsUndoable(t *testing.T) {
 	w := repairs.NewWriter(l.st, l.st, f.ID(), "bulk_update", "repairs-").WithJournal(l.st, l.st, opID)
 	before, err := l.st.GetBookByID(l.nilState)
 	require.NoError(t, err)
-	out, err := repairs.RunApply(context.Background(), f, res, "plan-1",
-		[]string{l.nilState, l.emptyState, l.notPrimary, l.bsgSeries, l.doctorWho}, false,
-		repairs.ApplyDeps{Guard: l.st, Series: l.seriesNames(t), Writer: w, OpID: opID}, &fakeReporter{})
+	out, err := repairrun.Apply(context.Background(), f, res, "plan-1", []string{l.nilState, l.emptyState, l.notPrimary, l.bsgSeries, l.doctorWho}, repairrun.Deps{Guard: l.st, Series: l.seriesNames(t), Writer: w, OpID: opID})
 	require.NoError(t, err)
 	require.Equal(t, 2, out.Applied, "%v", out.ByOutcome)
 
@@ -195,24 +193,19 @@ func TestImportStateFixer_ApplyWritesOnlyTheStateAndIsUndoable(t *testing.T) {
 }
 
 // A state written after the plan (a scan stamped it, the owner organized it) is
-// refused as changed_since_plan and not overwritten; a dry run writes nothing.
-func TestImportStateFixer_ChangedSincePlanAndDryRun(t *testing.T) {
+// refused as changed_since_plan and not overwritten; the plan writes nothing.
+func TestImportStateFixer_ChangedSincePlan(t *testing.T) {
 	l := newISLibrary(t)
 	f := newImportStateFixer(&Plugin{deps: fakeDeps{store: l.st}})
 	res, _ := l.plan(t, f)
 
-	dry, err := repairs.RunApply(context.Background(), f, res, "plan-1", []string{l.nilState}, true,
-		repairs.ApplyDeps{Guard: l.st}, &fakeReporter{})
-	require.NoError(t, err)
-	assert.Equal(t, 1, dry.ByOutcome[repairs.OutcomeWouldApply])
-	assert.Nil(t, l.state(t, l.nilState), "a dry run writes nothing")
+	assert.Nil(t, l.state(t, l.nilState), "the plan writes nothing")
 
 	organized := "organized"
-	_, err = l.st.ModifyBook(l.nilState, func(b *database.Book) error { b.LibraryState = &organized; return nil })
+	_, err := l.st.ModifyBook(l.nilState, func(b *database.Book) error { b.LibraryState = &organized; return nil })
 	require.NoError(t, err)
 	w := repairs.NewWriter(l.st, l.st, f.ID(), "bulk_update", "repairs-").WithJournal(l.st, l.st, "op-is-csp")
-	out, err := repairs.RunApply(context.Background(), f, res, "plan-1", []string{l.nilState}, false,
-		repairs.ApplyDeps{Guard: l.st, Writer: w, OpID: "op-is-csp"}, &fakeReporter{})
+	out, err := repairrun.Apply(context.Background(), f, res, "plan-1", []string{l.nilState}, repairrun.Deps{Guard: l.st, Writer: w, OpID: "op-is-csp"})
 	require.NoError(t, err)
 	assert.Equal(t, 0, out.Applied)
 	assert.Equal(t, 1, out.ByOutcome[repairs.OutcomeChangedSincePlan], "%v", out.ByOutcome)

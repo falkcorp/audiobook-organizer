@@ -67,7 +67,7 @@ func TestFragmentFixer_ITunesChapterBooksAssemble(t *testing.T) {
 	require.NotEqual(t, repairs.SkipITunes, r.Skipped, r.SkipReason)
 	require.True(t, r.Applicable(), "%s %s: %s: %s", r.RowID, r.Class, r.Skipped, r.SkipReason)
 
-	out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+	out := f.apply(t, "op-plan", "op-apply", []string{r.RowID})
 	require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 
 	var live []string
@@ -149,7 +149,7 @@ func TestFragmentFixer_ITunesAuthorFolderSetTitledByAlbum(t *testing.T) {
 	require.Equal(t, "Placeholder Saga Volume", r.Title)
 	require.Contains(t, strings.Join(r.Evidence, "\n"), "from the album tag all 12 files share")
 
-	out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+	out := f.apply(t, "op-plan", "op-apply", []string{r.RowID})
 	require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 	var live []string
 	for _, id := range ids {
@@ -237,7 +237,7 @@ func TestFragmentFixer_ITunesDoctorWhoStaysManual(t *testing.T) {
 	require.Equal(t, fragClassManual, r.Class)
 	require.Equal(t, repairs.SkipOwnerManual, r.Skipped, r.SkipReason)
 	require.False(t, r.Applicable())
-	out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+	out := f.apply(t, "op-plan", "op-apply", []string{r.RowID})
 	require.Zero(t, out.Applied, "%+v", out.Rows)
 	for _, id := range ids {
 		b, err := f.s.GetBookByID(id)

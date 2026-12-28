@@ -69,7 +69,7 @@ func newFragFixture(t *testing.T) *fragFixture {
 	require.NoError(t, err)
 	f := &fragFixture{s: newFragStore(t), root: root, ids: map[string]string{}, rowIDs: map[string]string{}}
 	f.ops = &planOps{MemOpRows: dbtest.NewMemOpRows(), rows: map[string]*database.OperationV2Row{}}
-	f.p = &Plugin{deps: scanDeps{fakeDeps: fakeDeps{store: f.s, root: f.root}, scan: &scriptedScan{renewsLeft: -1}, ops: f.ops}, standDownWait: noWait}
+	f.p = &Plugin{deps: scanDeps{fakeDeps: fakeDeps{store: f.s, root: f.root}, scan: &scriptedScan{renewsLeft: -1}, ops: f.ops}}
 	return f
 }
 
@@ -247,31 +247,20 @@ func (f *fragFixture) organized(t *testing.T, bookID string) {
 
 func (f *fragFixture) plan(t *testing.T, opID string) *repairs.PlanResult {
 	t.Helper()
-	params, err := json.Marshal(repairs.PlanParams{FixerID: fragFixerID})
-	require.NoError(t, err)
-	rep := &repairsOpReporter{id: opID}
-	require.NoError(t, f.p.runRepairsPlan(context.Background(), params, rep))
-	res, ok := rep.result.(*repairs.PlanResult)
-	require.True(t, ok)
-	data, err := json.Marshal(res)
-	require.NoError(t, err)
-	s := string(data)
-	f.ops.mu.Lock()
-	f.ops.rows[opID] = &database.OperationV2Row{ID: opID, DefID: repairs.PlanOpID, Status: "completed", ResultData: &s}
-	f.ops.mu.Unlock()
-	return res
+	return f.ops.plan(t, f.p, fragFixerID, opID, nil)
 }
 
-func (f *fragFixture) apply(t *testing.T, planOpID, opID string, rowIDs []string, resume *repairs.ApplyCheckpoint) *repairs.ApplyResult {
+// planStored is plan without the rows' Detail: every file is read once.
+func (f *fragFixture) planStored(t *testing.T, opID string) *repairs.PlanResult {
+	t.Helper()
+	return f.ops.planStored(t, f.p, fragFixerID, opID, nil)
+}
+
+func (f *fragFixture) apply(t *testing.T, planOpID, opID string, rowIDs []string) *repairs.ApplyResult {
 	t.Helper()
 	f.applyOp(opID, fragFixerID)
-	no := false
-	params, err := json.Marshal(repairs.ApplyParams{FixerID: fragFixerID, PlanOpID: planOpID, RowIDs: rowIDs, DryRun: &no, Resume: resume})
+	res, err := f.ops.apply(t, f.p, fragFixerID, planOpID, opID, rowIDs)
 	require.NoError(t, err)
-	rep := &repairsOpReporter{id: opID}
-	require.NoError(t, f.p.runRepairsApply(context.Background(), params, rep), "apply op %s of plan %s", opID, planOpID)
-	res, ok := rep.result.(*repairs.ApplyResult)
-	require.True(t, ok)
 	return res
 }
 
@@ -382,7 +371,7 @@ func TestFragmentFixer_ApplyThenUndoRoundTrip(t *testing.T) {
 	before03 := *f.fileRow(t, "parent", "p03")
 	beforeHp02 := *f.fileRow(t, "heldParent", "hp02")
 
-	out := f.apply(t, "op-plan", "op-apply", ids, nil)
+	out := f.apply(t, "op-plan", "op-apply", ids)
 	require.Equal(t, 5, out.Applied, "%+v", out.Rows)
 
 	// ghost: the fragment is retired into the parent; neither book's missing
@@ -496,7 +485,7 @@ func TestFragmentFixer_ResumesAPartiallyAppliedRow(t *testing.T) {
 	require.NoError(t, w.RepointBookFile(f.ids["parent"], was.ID, database.BookFileLocationOf(&was),
 		database.BookFileLocation{Path: frag.FilePath, Hash: frag.FileHash, Size: frag.FileSize}))
 
-	out := f.apply(t, "op-plan", "op-apply", []string{movedID}, nil)
+	out := f.apply(t, "op-plan", "op-apply", []string{movedID})
 	require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 	require.False(t, f.live(t, "fragF"))
 	changes, err := f.s.GetOperationChanges("op-apply")
@@ -534,7 +523,7 @@ func TestFragmentFixer_ResumesAPartiallyAppliedGroup(t *testing.T) {
 	_, err := f.s.ModifyBook(survivor, func(b *database.Book) error { b.Title = "Loose"; b.FilePath = f.path("lib/Loose"); return nil })
 	require.NoError(t, err)
 
-	out := f.apply(t, "op-plan", "op-apply", []string{id}, nil)
+	out := f.apply(t, "op-plan", "op-apply", []string{id})
 	require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 	rows, err := f.s.GetBookFiles(survivor)
 	require.NoError(t, err)
@@ -553,7 +542,7 @@ func TestFragmentFixer_RefusesAFileAnotherBookNowOwns(t *testing.T) {
 	intruder := f.book(t, "intruder", "Someone else", moved, nil)
 	f.row(t, "x", intruder, moved, "03.mp3", 103, 600, 0)
 
-	out := f.apply(t, "op-plan", "op-apply", []string{"moved:" + f.ids["parent"]}, nil)
+	out := f.apply(t, "op-plan", "op-apply", []string{"moved:" + f.ids["parent"]})
 	require.Equal(t, 1, out.ChangedSincePlan, "%+v", out.Rows)
 	require.True(t, f.live(t, "fragF"), "nothing written")
 }
@@ -572,24 +561,9 @@ func TestFragmentFixer_RetiredOwnerDoesNotBlock(t *testing.T) {
 	_, err := f.s.ModifyBook(retired, func(b *database.Book) error { yes := true; b.MarkedForDeletion = &yes; return nil })
 	require.NoError(t, err)
 
-	out := f.apply(t, "op-plan", "op-apply", []string{"moved:" + f.ids["parent"]}, nil)
+	out := f.apply(t, "op-plan", "op-apply", []string{"moved:" + f.ids["parent"]})
 	require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 	require.False(t, f.live(t, "fragF"))
-}
-
-func TestFragmentFixer_ResumesFromCheckpoint(t *testing.T) {
-	t.Parallel()
-	f := newFragFixture(t)
-	f.seed(t)
-	f.plan(t, "op-plan")
-	copyID := "copy:" + f.ids["suns"]
-	movedID := "moved:" + f.ids["parent"]
-	cp := &repairs.ApplyCheckpoint{Settled: []repairs.RowResult{{RowID: copyID, Outcome: repairs.OutcomeApplied}}}
-
-	out := f.apply(t, "op-plan", "op-apply", []string{copyID, movedID}, cp)
-	require.Equal(t, 2, out.Applied)
-	require.True(t, f.live(t, "fragG"), "the checkpointed row was not applied again")
-	require.False(t, f.live(t, "fragF"), "the open row was applied")
 }
 
 // looseGroup seeds n short "<name> 0N" fragment books in dir; organized
@@ -656,7 +630,7 @@ func TestFragmentFixer_MovedNameSizeOnlyIsUnproven(t *testing.T) {
 		require.Equal(t, fragClassMoved, r.Class)
 		require.Equal(t, fragSkipMovedUnproven, r.Skipped)
 		require.False(t, r.Applicable())
-		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID})
 		require.Zero(t, out.Applied)
 		p02 := f.fileRow(t, "parent", "p02")
 		require.Equal(t, f.path("lib/X/02.mp3"), p02.FilePath, "not repointed")
@@ -748,7 +722,7 @@ func TestFragmentFixer_SameParentRowClaims(t *testing.T) {
 		for _, r := range res.Rows {
 			require.NotEqual(t, fragClassAmbiguous, r.Class, "%s: %s", r.RowID, r.SkipReason)
 		}
-		out := f.apply(t, "op-plan", "op-apply", []string{proven.RowID}, nil)
+		out := f.apply(t, "op-plan", "op-apply", []string{proven.RowID})
 		require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 		require.False(t, f.live(t, "fragJ"))
 		require.True(t, f.live(t, "fragK"))
@@ -800,7 +774,7 @@ func TestFragmentFixer_SameParentRowClaims(t *testing.T) {
 		waiting := findRow(t, res, "ambiguous:"+other)
 		require.Equal(t, fragSkipAmbiguous, waiting.Skipped)
 		require.Contains(t, waiting.SkipReason, "plan again")
-		out := f.apply(t, "op-plan", "op-apply", []string{moved.RowID}, nil)
+		out := f.apply(t, "op-plan", "op-apply", []string{moved.RowID})
 		require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 		// Next plan: the parent has the file again (at the first fragment's
 		// path), so the other is a copy; its import path names the row's OLD
@@ -818,7 +792,7 @@ func TestFragmentFixer_SameParentRowClaims(t *testing.T) {
 		proven := findRow(t, res, "copy:"+parent)
 		_, err := f.s.ModifyBook(parent, func(b *database.Book) error { yes := true; b.MarkedForDeletion = &yes; return nil })
 		require.NoError(t, err)
-		out := f.apply(t, "op-plan", "op-apply", []string{proven.RowID}, nil)
+		out := f.apply(t, "op-plan", "op-apply", []string{proven.RowID})
 		require.Zero(t, out.Applied, "%+v", out.Rows)
 		require.True(t, f.live(t, "fragJ"), "never folded into a dead book")
 	})
@@ -910,7 +884,7 @@ func TestFragmentFixer_DiscFoldersFormOneGroup(t *testing.T) {
 	res := f.plan(t, "op-plan")
 	r := rowWithBooks(t, res, ids)
 	require.True(t, r.Applicable(), r.SkipReason)
-	out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+	out := f.apply(t, "op-plan", "op-apply", []string{r.RowID})
 	require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 	rows, err := f.s.GetBookFiles(r.Proposed["survivor"])
 	require.NoError(t, err)
@@ -989,7 +963,7 @@ func TestFragmentFixer_ITunesIDFragmentIsOrdinary(t *testing.T) {
 		require.NotEqual(t, fragClassManual, r.Class, id)
 		require.True(t, r.Applicable(), "%s: %s: %s", id, r.Skipped, r.SkipReason)
 	}
-	out := f.apply(t, "op-plan", "op-apply", ids, nil)
+	out := f.apply(t, "op-plan", "op-apply", ids)
 	require.Equal(t, 2, out.Applied, "%+v", out.Rows)
 	require.False(t, f.live(t, "fragF"))
 	// The row with the iTunes id now belongs to the survivor, its iTunes
@@ -1028,7 +1002,7 @@ func TestFragmentFixer_RetireIsAMerge(t *testing.T) {
 	require.NoError(t, f.s.SetUserPosition(u.ID, frag, f.rowIDs["f03"], 100))
 
 	f.plan(t, "op-plan")
-	out := f.apply(t, "op-plan", "op-apply", []string{"moved:" + parent}, nil)
+	out := f.apply(t, "op-plan", "op-apply", []string{"moved:" + parent})
 	require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 
 	b, err := f.s.GetBookByID(frag)
@@ -1074,7 +1048,7 @@ func TestFragmentFixer_RetiredStaysRetiredWhenRepointRevertIsRefused(t *testing.
 	f := newFragFixture(t)
 	f.seed(t)
 	f.plan(t, "op-plan")
-	out := f.apply(t, "op-plan", "op-apply", []string{"moved:" + f.ids["parent"]}, nil)
+	out := f.apply(t, "op-plan", "op-apply", []string{"moved:" + f.ids["parent"]})
 	require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 	// Someone moves the parent's row on: the repoint can no longer be undone.
 	row := f.fileRow(t, "parent", "p03")
@@ -1106,7 +1080,7 @@ func TestFragmentFixer_UndoLastApplyRefusesARepairsBatch(t *testing.T) {
 	f.seed(t)
 	res := f.plan(t, "op-plan")
 	r := findRow(t, res, noParentRowID(f.path("lib/Loose"), "loose"))
-	out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+	out := f.apply(t, "op-plan", "op-apply", []string{r.RowID})
 	require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 	_, err := metafetch.NewService(f.s).UndoLastApply(r.Proposed["survivor"])
 	require.ErrorIs(t, err, metafetch.ErrApplyUndoneFromOperation)
@@ -1121,7 +1095,7 @@ func TestFragmentFixer_SurvivorTitleChangedAfterPlan(t *testing.T) {
 	r := findRow(t, res, noParentRowID(f.path("lib/Loose"), "loose"))
 	_, err := f.s.ModifyBook(r.Proposed["survivor"], func(b *database.Book) error { b.Title = "Renamed by hand"; return nil })
 	require.NoError(t, err)
-	out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+	out := f.apply(t, "op-plan", "op-apply", []string{r.RowID})
 	require.Equal(t, 1, out.ChangedSincePlan, "%+v", out.Rows)
 	rows, err := f.s.GetBookFiles(r.Proposed["survivor"])
 	require.NoError(t, err)
@@ -1154,7 +1128,7 @@ func TestFragmentFixer_ReplanReformsAnAbandonedGroup(t *testing.T) {
 	r := findRow(t, res2, id)
 	require.True(t, r.Applicable(), r.SkipReason)
 	require.Contains(t, r.BookIDs, other, "the emptied member is still in the group")
-	out := f.apply(t, "op-plan2", "op-apply", []string{id}, nil)
+	out := f.apply(t, "op-plan2", "op-apply", []string{id})
 	require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 	rows, err := f.s.GetBookFiles(survivor)
 	require.NoError(t, err)
@@ -1212,7 +1186,7 @@ func TestFragmentFixer_ReplanReformsAGroupCutMidRetire(t *testing.T) {
 	r := findRow(t, res2, id)
 	require.True(t, r.Applicable(), r.SkipReason)
 	require.ElementsMatch(t, []string{survivor, others[0], others[1]}, r.BookIDs)
-	out := f.apply(t, "op-plan2", "op-apply", []string{id}, nil)
+	out := f.apply(t, "op-plan2", "op-apply", []string{id})
 	require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 	rows, err := f.s.GetBookFiles(survivor)
 	require.NoError(t, err)
@@ -1351,7 +1325,7 @@ func TestFragmentFixer_RevertCrownsARetiredPrimary(t *testing.T) {
 	require.NoError(t, err)
 
 	f.plan(t, "op-plan")
-	out := f.apply(t, "op-plan", "op-apply", []string{"moved:" + f.ids["parent"]}, nil)
+	out := f.apply(t, "op-plan", "op-apply", []string{"moved:" + f.ids["parent"]})
 	require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 	sb, err := f.s.GetBookByID(sib)
 	require.NoError(t, err)
@@ -1578,7 +1552,7 @@ func TestFragmentFixer_PreflightPredictsDependentRefusals(t *testing.T) {
 	f := newFragFixture(t)
 	f.seed(t)
 	f.plan(t, "op-plan")
-	out := f.apply(t, "op-plan", "op-apply", []string{"moved:" + f.ids["parent"]}, nil)
+	out := f.apply(t, "op-plan", "op-apply", []string{"moved:" + f.ids["parent"]})
 	require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 	row := f.fileRow(t, "parent", "p03")
 	row.FilePath = f.path("lib/Eldest/elsewhere.mp3")
@@ -1785,7 +1759,7 @@ func TestFragmentFixer_RetryCrownsAfterACrownFailure(t *testing.T) {
 	})
 	require.NoError(t, err)
 	f.plan(t, "op-plan")
-	out := f.apply(t, "op-plan", "op-apply", []string{"moved:" + f.ids["parent"]}, nil)
+	out := f.apply(t, "op-plan", "op-apply", []string{"moved:" + f.ids["parent"]})
 	require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 	changes, err := f.s.GetOperationChanges("op-apply")
 	require.NoError(t, err)
@@ -1918,7 +1892,7 @@ func TestFragmentFixer_PathTwinAdoptsMatch(t *testing.T) {
 		require.NotContains(t, []string{"held:" + twin, "no-parent:" + twin}, row.RowID, "the twin is in the parent's row, not held alone")
 	}
 
-	out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+	out := f.apply(t, "op-plan", "op-apply", []string{r.RowID})
 	require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 	for _, id := range []string{ghost, twin} {
 		b, err := f.s.GetBookByID(id)
@@ -1967,7 +1941,7 @@ func TestFragmentFixer_PathTwinLimits(t *testing.T) {
 		parent, donor := seed(t, f, gone)
 		r := findRow(t, f.plan(t, "op-plan"), "ghost:"+parent)
 		require.ElementsMatch(t, []string{parent, donor, twin}, r.BookIDs)
-		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID})
 		require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 	})
 	t.Run("present twin joins a copy row", func(t *testing.T) {
@@ -1979,7 +1953,7 @@ func TestFragmentFixer_PathTwinLimits(t *testing.T) {
 		r := findRow(t, f.plan(t, "op-plan"), "copy:"+parent)
 		require.True(t, r.Applicable(), r.SkipReason)
 		require.ElementsMatch(t, []string{parent, donor, twin}, r.BookIDs)
-		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID})
 		require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 	})
 	t.Run("contradicting import folder is not adopted", func(t *testing.T) {
@@ -2035,7 +2009,7 @@ func TestFragmentFixer_PathTwinLimits(t *testing.T) {
 			r := findRow(t, res, "moved:"+parent)
 			require.True(t, r.Applicable(), r.SkipReason)
 			require.ElementsMatch(t, []string{parent, donor, twin}, r.BookIDs)
-			out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+			out := f.apply(t, "op-plan", "op-apply", []string{r.RowID})
 			require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 			p02 := f.fileRow(t, "parent", "p02")
 			require.Equal(t, at, p02.FilePath, "the parent's 02 row points at the shared file")
@@ -2142,7 +2116,7 @@ func TestFragmentFixer_NumberedSet(t *testing.T) {
 		require.Contains(t, r.Evidence[0], "numbered chapters with titles of their own")
 		require.Contains(t, r.Evidence[len(r.Evidence)-1], "in order: 001 - Skating | 002 - Interlude")
 		noRow(t, res, noParentRowID(f.path("lib/Serial"), "interlude"), "no separate key group inside a numbered set")
-		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID})
 		require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 		rows, err := f.s.GetBookFiles(r.Proposed["survivor"])
 		require.NoError(t, err)
@@ -2519,7 +2493,7 @@ func TestFragmentFixer_RenamedChapterCopies(t *testing.T) {
 		require.Len(t, plan.Members, 8)
 		require.Len(t, plan.Copies, 8)
 
-		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID})
 		require.Equal(t, 1, out.Applied, "outcomes %v", out.ByOutcome)
 		survivor := r.Proposed["survivor"]
 		rows, err := f.s.GetBookFiles(survivor)
@@ -2638,7 +2612,7 @@ func TestFragmentFixer_NumberedCopiesReview(t *testing.T) {
 			for _, m := range plan.Members {
 				require.NotContains(t, m.Frag.origStem(), copyStem, "the folder's commonest key is kept in every chapter")
 			}
-			out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+			out := f.apply(t, "op-plan", "op-apply", []string{r.RowID})
 			require.Equal(t, 1, out.Applied, "outcomes %v %+v", out.ByOutcome, out.Rows)
 			rows, err := f.s.GetBookFiles(plan.SurvivorID)
 			require.NoError(t, err)
@@ -2765,7 +2739,7 @@ func TestFragmentFixer_NumberedResumeAfterRetitle(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, r.Fingerprint, got.Fingerprint)
 		require.True(t, got.Applicable(), "%s: %s", got.Skipped, got.SkipReason)
-		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID})
 		require.Equal(t, 1, out.Applied, "outcomes %v %+v", out.ByOutcome, out.Rows)
 	})
 
@@ -2826,7 +2800,7 @@ func resumeAfterEveryRetire(t *testing.T, org string) {
 		require.NoError(t, err)
 		require.Equal(t, r.Fingerprint, got.Fingerprint)
 		require.True(t, got.Applicable(), "%s: %s", got.Skipped, got.SkipReason)
-		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID})
 		require.Equal(t, 1, out.Applied, "outcomes %v %+v", out.ByOutcome, out.Rows)
 		b, err := f.s.GetBookByID(surv)
 		require.NoError(t, err)
@@ -2845,7 +2819,7 @@ func resumeRetitledFirst(t *testing.T, org string) {
 		plan := r.Detail.(*fragGroupPlan)
 		_, err := f.s.ModifyBook(plan.SurvivorID, func(b *database.Book) error { b.Title = plan.Title; return nil })
 		require.NoError(t, err)
-		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID})
 		require.Equal(t, 1, out.Applied, "outcomes %v %+v", out.ByOutcome, out.Rows)
 		f.requireAllRetiredBut(t, r.BookIDs, plan.SurvivorID)
 		_ = copies
@@ -2950,7 +2924,7 @@ func partialCopiesResume(t *testing.T, org string) {
 		got, err := newFragmentFixer(f.p).Replan(context.Background(), nil, r, nil)
 		require.NoError(t, err)
 		require.Equal(t, r.Fingerprint, got.Fingerprint, got.Reason)
-		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID})
 		require.Equal(t, 1, out.Applied, "outcomes %v %+v", out.ByOutcome, out.Rows)
 		f.requireAllRetiredBut(t, r.BookIDs, surv)
 		_ = copies
@@ -3043,7 +3017,7 @@ func TestFragmentFixer_NumberedResumeAfterFolder(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, r.Fingerprint, got.Fingerprint, got.Reason)
 			require.True(t, got.Applicable(), "%s: %s", got.Skipped, got.SkipReason)
-			out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+			out := f.apply(t, "op-plan", "op-apply", []string{r.RowID})
 			require.Equal(t, 1, out.Applied, "outcomes %v %+v", out.ByOutcome, out.Rows)
 			b, err := f.s.GetBookByID(surv)
 			require.NoError(t, err)
@@ -3139,7 +3113,7 @@ func TestFragmentFixer_NumberedCopiesResumeMidMembers(t *testing.T) {
 				require.NoError(t, err)
 				require.Equal(t, r.Fingerprint, got.Fingerprint, "cut after %d member retires must resume: %s", cut, got.Reason)
 				require.True(t, got.Applicable(), "%s: %s", got.Skipped, got.SkipReason)
-				out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+				out := f.apply(t, "op-plan", "op-apply", []string{r.RowID})
 				require.Equal(t, 1, out.Applied, "outcomes %v %+v", out.ByOutcome, out.Rows)
 				f.requireAllRetiredBut(t, r.BookIDs, surv)
 			})
@@ -3185,7 +3159,7 @@ func TestFragmentFixer_NumberedRetiredElsewhere(t *testing.T) {
 				}
 				require.ErrorIs(t, copyRetireRefusal(f.s, cp, plan.SurvivorID, "copy"), repairs.ErrChangedSincePlan)
 			}
-			out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+			out := f.apply(t, "op-plan", "op-apply", []string{r.RowID})
 			require.Equal(t, 0, out.Applied, "outcomes %v %+v", out.ByOutcome, out.Rows)
 			require.Zero(t, out.ByOutcome[repairs.OutcomePartial])
 			b, err := f.s.GetBookByID(victim)
@@ -3287,7 +3261,7 @@ func (f *fragFixture) requireResumes(t *testing.T, r repairs.Row, opID string) {
 	require.NoError(t, err)
 	require.Equal(t, r.Fingerprint, got.Fingerprint, "reason=%q", got.Reason)
 	require.True(t, got.Applicable(), "%s: %s", got.Skipped, got.SkipReason)
-	out := f.apply(t, "op-plan", opID, []string{r.RowID}, nil)
+	out := f.apply(t, "op-plan", opID, []string{r.RowID})
 	require.Equal(t, 1, out.Applied, "outcomes %v %+v", out.ByOutcome, out.Rows)
 }
 
@@ -3406,7 +3380,7 @@ func TestFragmentFixer_NumberedPinnedResume(t *testing.T) {
 		// copyRetireRefusal trusts the locked Replan's attribution (it runs
 		// right after it under the merge lock), so the refusal comes from
 		// the engine's Replan: nothing is written.
-		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID})
 		require.Equal(t, 0, out.Applied)
 		require.Zero(t, out.ByOutcome[repairs.OutcomePartial])
 	})
@@ -3576,7 +3550,7 @@ func newCutFixture(t *testing.T, org, vg string) (*fragFixture, repairs.Row, fun
 	s.WaitForWarmup()
 	f := &fragFixture{s: s, root: root, ids: map[string]string{}, rowIDs: map[string]string{}}
 	f.ops = &planOps{MemOpRows: dbtest.NewMemOpRows(), rows: map[string]*database.OperationV2Row{}}
-	f.p = &Plugin{deps: scanDeps{fakeDeps: fakeDeps{store: s, root: root}, scan: &scriptedScan{renewsLeft: -1}, ops: f.ops}, standDownWait: noWait}
+	f.p = &Plugin{deps: scanDeps{fakeDeps: fakeDeps{store: s, root: root}, scan: &scriptedScan{renewsLeft: -1}, ops: f.ops}}
 	orig, copies := f.seedChapterCopies(t, folder, nil)
 	f.organizeCopiesFixture(t, org, orig, copies)
 	group := "vg-ch"
@@ -3727,7 +3701,7 @@ func TestFragmentFixer_NumberedCopiesCutAtEveryStep(t *testing.T) {
 		t.Run(fmt.Sprintf("organized=%s vg=%s %s", sh.org, sh.vg, sh.mode), func(t *testing.T) {
 			t.Parallel()
 			ref, rr, closeRef := newCutFixture(t, sh.org, sh.vg)
-			out := ref.apply(t, "op-plan", "op-apply", []string{rr.RowID}, nil)
+			out := ref.apply(t, "op-plan", "op-apply", []string{rr.RowID})
 			require.Equal(t, 1, out.Applied, "outcomes %v %+v", out.ByOutcome, out.Rows)
 			want := ref.copiesFixtureState(t)
 			closeRef()
@@ -3758,7 +3732,7 @@ func TestFragmentFixer_NumberedCopiesCutAtEveryStep(t *testing.T) {
 					got, rerr := newFragmentFixer(f.p).Replan(context.Background(), nil, r, nil)
 					require.NoError(t, rerr, "cut at event %d: re-plan", at)
 					require.Equal(t, r.Fingerprint, got.Fingerprint, "cut at event %d: re-plan reason %q", at, got.Reason)
-					res := f.apply(t, "op-plan", "op-resume", []string{r.RowID}, nil)
+					res := f.apply(t, "op-plan", "op-resume", []string{r.RowID})
 					require.Equal(t, 1, res.Applied, "cut at event %d: outcomes %v %+v", at, res.ByOutcome, res.Rows)
 					require.Equal(t, want, f.copiesFixtureState(t), "cut at event %d: end state", at)
 				}
@@ -3782,7 +3756,7 @@ func TestFragmentFixer_HandOffShapesReachTheSurvivor(t *testing.T) {
 			f, r, closeF := newCutFixture(t, "all", vg)
 			defer closeF()
 			survivor := r.Proposed["survivor"]
-			out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+			out := f.apply(t, "op-plan", "op-apply", []string{r.RowID})
 			require.Equal(t, 1, out.Applied, "outcomes %v %+v", out.ByOutcome, out.Rows)
 			changes, err := f.s.GetOperationChanges("op-apply")
 			require.NoError(t, err)
@@ -3824,11 +3798,11 @@ func (f *fragFixture) finishByFreshPlan(t *testing.T, r repairs.Row, at int, wan
 	require.Len(t, rows, 1, "cut at event %d: one applicable row over the set", at)
 	require.Equal(t, r.RowID, rows[0].RowID, "cut at event %d: the fresh plan continues the cut row", at)
 	require.Equal(t, r.Proposed["survivor"], rows[0].Proposed["survivor"], "cut at event %d: same survivor", at)
-	out := f.apply(t, "op-plan2", "op-fresh", []string{rows[0].RowID}, nil)
+	out := f.apply(t, "op-plan2", "op-fresh", []string{rows[0].RowID})
 	require.Equal(t, 1, out.Applied, "cut at event %d: fresh apply outcomes %v %+v", at, out.ByOutcome, out.Rows)
 	require.Equal(t, want, f.copiesFixtureState(t), "cut at event %d: end state after the fresh plan", at)
 	before := f.journalRows(t)
-	orig := f.apply(t, "op-plan", "op-resume", []string{r.RowID}, nil)
+	orig := f.apply(t, "op-plan", "op-resume", []string{r.RowID})
 	require.Equal(t, 1, orig.Applied+orig.ChangedSincePlan, "cut at event %d: original resume outcomes %v %+v", at, orig.ByOutcome, orig.Rows)
 	require.Equal(t, before, f.journalRows(t), "cut at event %d: the original plan's resume writes nothing", at)
 	require.Equal(t, want, f.copiesFixtureState(t), "cut at event %d: end state after the original resume", at)
@@ -3850,7 +3824,7 @@ func TestFragmentFixer_NumberedLiveFlagChecks(t *testing.T) {
 		sort.Strings(sorted)
 		require.Equal(t, sorted[0], r.Proposed["survivor"])
 		f.organized(t, sorted[2])
-		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID})
 		require.Equal(t, 0, out.Applied, "outcomes %v %+v", out.ByOutcome, out.Rows)
 		b, err := f.s.GetBookByID(sorted[2])
 		require.NoError(t, err)
@@ -3916,7 +3890,7 @@ func TestFragmentFixer_CrashBeforeHistoryResumes(t *testing.T) {
 	got, err := newFragmentFixer(f.p).Replan(context.Background(), nil, planned, nil)
 	require.NoError(t, err)
 	require.Equal(t, planned.Fingerprint, got.Fingerprint, got.Reason)
-	out := f.apply(t, "op-plan", "op-resume", []string{id}, nil)
+	out := f.apply(t, "op-plan", "op-resume", []string{id})
 	require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 }
 
@@ -3943,7 +3917,7 @@ func TestFragmentFixer_ReplanJournalCost(t *testing.T) {
 	s.WaitForWarmup()
 	f := &fragFixture{s: s, root: root, ids: map[string]string{}, rowIDs: map[string]string{}}
 	f.ops = &planOps{MemOpRows: dbtest.NewMemOpRows(), rows: map[string]*database.OperationV2Row{}}
-	f.p = &Plugin{deps: scanDeps{fakeDeps: fakeDeps{store: s, root: root}, scan: &scriptedScan{renewsLeft: -1}, ops: f.ops}, standDownWait: noWait}
+	f.p = &Plugin{deps: scanDeps{fakeDeps: fakeDeps{store: s, root: root}, scan: &scriptedScan{renewsLeft: -1}, ops: f.ops}}
 	const n, cut, noise = 346, 300, 300000
 	var ids []string
 	for i := 1; i <= n; i++ {
@@ -4168,7 +4142,7 @@ func TestFragmentFixer_ExistingBook(t *testing.T) {
 		require.ElementsMatch(t, append(append([]string(nil), frags...), existing), r.BookIDs)
 		require.Equal(t, existing, r.Proposed["join"])
 		require.Empty(t, r.Proposed["title"], "nothing is retitled")
-		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID})
 		require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 		f.requireRetiredInto(t, frags, existing)
 		rows, err := f.s.GetBookFiles(existing)
@@ -4222,7 +4196,7 @@ func TestFragmentFixer_ExistingBook(t *testing.T) {
 			require.NoError(t, err)
 		}
 		cut(frags[0])
-		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID})
 		require.Equal(t, 1, out.Applied, "the planned row resumes past the retired fragment: %+v", out.Rows)
 		f.requireRetiredInto(t, frags, existing)
 
@@ -4240,7 +4214,7 @@ func TestFragmentFixer_ExistingBook(t *testing.T) {
 		require.True(t, r.Applicable(), "the rest still joins, credited with the retired ones: %s: %s", r.Skipped, r.SkipReason)
 		require.Contains(t, strings.Join(r.Evidence, "\n"), "2 fragment(s) of these folders")
 		noRow(t, res, noParentRowID(g.path(fragDir), "eldest"), "never assembled after a cut")
-		out = g.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+		out = g.apply(t, "op-plan", "op-apply", []string{r.RowID})
 		require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 		g.requireRetiredInto(t, frags, existing)
 	})
@@ -4542,7 +4516,7 @@ func TestFragmentFixer_CoOwnerRule(t *testing.T) {
 		require.Equal(t, repairs.RiskReview, r.Risk)
 		require.Equal(t, []string{co}, rowCoOwners(r))
 		require.Contains(t, strings.Join(r.Evidence, "\n"), "the row proceeds into its parent "+parent)
-		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID})
 		require.Equal(t, 1, out.Applied, "checkOwners lets the accepted co-owner through: %+v", out.Rows)
 		f.requireRetiredInto(t, frags, parent)
 		rows, err := f.s.GetBookFiles(co)
@@ -4658,7 +4632,7 @@ func TestFragmentFixer_JoinTargetRanking(t *testing.T) {
 		}
 		r := findRow(t, f.plan(t, "op-plan-a"), noParentRowID(f.path(dir), "eldest"))
 		require.True(t, r.Applicable(), "%s: %s", r.Skipped, r.SkipReason)
-		out := f.apply(t, "op-plan-a", "op-apply-a", []string{r.RowID}, nil)
+		out := f.apply(t, "op-plan-a", "op-apply-a", []string{r.RowID})
 		require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 		return r.Proposed["survivor"]
 	}
@@ -4696,7 +4670,7 @@ func TestFragmentFixer_ExistingBookAtApply(t *testing.T) {
 	r := findRow(t, f.plan(t, "op-plan"), noParentRowID(f.path(dir), "eldest"))
 	require.True(t, r.Applicable(), "%s: %s", r.Skipped, r.SkipReason)
 	f.existingBook(t, "late", "Eldest", "lib/Shelf/Eldest", 3, 600)
-	out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+	out := f.apply(t, "op-plan", "op-apply", []string{r.RowID})
 	require.Equal(t, 1, out.ChangedSincePlan, "%+v", out.Rows)
 	require.Contains(t, fmt.Sprintf("%+v", out.Rows), "exists now")
 	for _, id := range frags {
@@ -4749,7 +4723,7 @@ func TestFragmentFixer_JoinTargetITunes(t *testing.T) {
 		r := findRow(t, res, existingRowID(f.path(dir), "eldest"))
 		require.Equal(t, fragClassExistingBook, r.Class)
 		require.True(t, r.Applicable(), "%s: %s", r.Skipped, r.SkipReason)
-		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID})
 		require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 	}
 	t.Run("row-level", func(t *testing.T) {
@@ -4789,36 +4763,13 @@ func TestFragmentFixer_UnplacedITunesCounted(t *testing.T) {
 
 func (f *fragFixture) fixerPlan(t *testing.T, fixerID, opID string, params any) *repairs.PlanResult {
 	t.Helper()
-	var raw json.RawMessage
-	if params != nil {
-		var err error
-		raw, err = json.Marshal(params)
-		require.NoError(t, err)
-	}
-	p, err := json.Marshal(repairs.PlanParams{FixerID: fixerID, Params: raw})
-	require.NoError(t, err)
-	rep := &repairsOpReporter{id: opID}
-	require.NoError(t, f.p.runRepairsPlan(context.Background(), p, rep))
-	res, ok := rep.result.(*repairs.PlanResult)
-	require.True(t, ok)
-	data, err := json.Marshal(res)
-	require.NoError(t, err)
-	s := string(data)
-	f.ops.mu.Lock()
-	f.ops.rows[opID] = &database.OperationV2Row{ID: opID, DefID: repairs.PlanOpID, Status: "completed", ResultData: &s}
-	f.ops.mu.Unlock()
-	return res
+	return f.ops.plan(t, f.p, fixerID, opID, params)
 }
 
 func (f *fragFixture) fixerApply(t *testing.T, fixerID, planOpID, opID string, rowIDs []string) *repairs.ApplyResult {
 	t.Helper()
 	f.applyOp(opID, fixerID)
-	no := false
-	params, err := json.Marshal(repairs.ApplyParams{FixerID: fixerID, PlanOpID: planOpID, RowIDs: rowIDs, DryRun: &no})
+	res, err := f.ops.apply(t, f.p, fixerID, planOpID, opID, rowIDs)
 	require.NoError(t, err)
-	rep := &repairsOpReporter{id: opID}
-	require.NoError(t, f.p.runRepairsApply(context.Background(), params, rep))
-	res, ok := rep.result.(*repairs.ApplyResult)
-	require.True(t, ok)
 	return res
 }

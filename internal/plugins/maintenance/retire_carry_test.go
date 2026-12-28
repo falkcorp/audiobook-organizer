@@ -58,7 +58,7 @@ func (f *fragFixture) rcRetire(t *testing.T, child string) (parent string) {
 	t.Helper()
 	parent = f.ids["parent"]
 	f.plan(t, "op-plan")
-	out := f.apply(t, "op-plan", "op-apply", []string{hcRowID(parent, child)}, nil)
+	out := f.apply(t, "op-plan", "op-apply", []string{hcRowID(parent, child)})
 	require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 	return parent
 }

@@ -18,6 +18,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/repairrun"
 )
 
 // retiredFixture is a synthetic library: live books, trashed books and the
@@ -293,7 +294,7 @@ func TestRetiredVersions_SamePathHolderIsEvidenceNotATarget(t *testing.T) {
 func TestRetiredVersions_RunPlanCounts(t *testing.T) {
 	rf := newRetiredFixture(t)
 	n := rf.seedEveryCategory()
-	res, err := repairs.RunPlan(context.Background(), rf.f, nil, repairs.PlanDeps{Guard: rf.st}, &fakeReporter{})
+	res, err := repairrun.Plan(context.Background(), rf.f, nil, repairrun.Deps{Guard: rf.st})
 	require.NoError(t, err)
 	require.Equal(t, n, res.Total)
 
@@ -357,7 +358,7 @@ func TestRetiredVersions_NoWritesAndApplyRefuses(t *testing.T) {
 	rf.seedEveryCategory()
 	before := snapshotLibrary(t, rf.st)
 
-	res, err := repairs.RunPlan(context.Background(), rf.f, nil, repairs.PlanDeps{Guard: rf.st}, &fakeReporter{})
+	res, err := repairrun.Plan(context.Background(), rf.f, nil, repairrun.Deps{Guard: rf.st})
 	require.NoError(t, err)
 	require.NotZero(t, res.Applicable)
 	var ids []string
@@ -369,19 +370,17 @@ func TestRetiredVersions_NoWritesAndApplyRefuses(t *testing.T) {
 	const opID = "op-retired-preview"
 	w := repairs.NewWriter(rf.st, rf.st, rf.f.ID(), "bulk_update", "repairs-").WithJournal(rf.st, rf.st, opID).WithFieldStates(rf.st)
 	sd := &countingStandDown{}
-	// The engine refuses a plan-only fixer before it reads a row, takes the
-	// stand-down or touches the writer.
-	out, err := repairs.RunApply(context.Background(), rf.f, res, "plan-1", ids, false,
-		repairs.ApplyDeps{Guard: rf.st, Writer: w, OpID: opID, StandDown: sd}, &fakeReporter{})
-	require.ErrorIs(t, err, repairs.ErrPlanOnly)
-	require.Zero(t, out.Requested)
+	// The kind refuses every row of a plan-only fixer, and neither takes the
+	// stand-down nor touches the writer.
+	out, err := repairrun.Apply(context.Background(), rf.f, res, "plan-1", ids, repairrun.Deps{Guard: rf.st, Writer: w, OpID: opID, StandDown: sd.hold})
+	require.NoError(t, err)
+	require.Equal(t, len(ids), out.ByOutcome[repairs.OutcomeNotApplicable], "%v", out.ByOutcome)
 	require.Zero(t, out.Applied)
 	require.Zero(t, sd.acquires.Load(), "a fixer that writes nothing never parks the library scan")
 
-	// Past the engine's refusal, Apply refuses every row itself: the wrapper
-	// hides PlanOnly, so RunApply reaches the fixer.
-	out, err = repairs.RunApply(context.Background(), plainFixer{rf.f}, res, "plan-1", ids, false,
-		repairs.ApplyDeps{Guard: rf.st, Writer: w, OpID: opID, StandDown: &countingStandDown{}}, &fakeReporter{})
+	// Past the kind's refusal, Apply refuses every row itself: the wrapper
+	// hides PlanOnly, so the run reaches the fixer.
+	out, err = repairrun.Apply(context.Background(), plainFixer{rf.f}, res, "plan-1", ids, repairrun.Deps{Guard: rf.st, Writer: w, OpID: opID})
 	require.NoError(t, err)
 	require.Zero(t, out.Applied, "%v", out.ByOutcome)
 	// Not failed: the flag is a switch an owner flips, and a row that finds it

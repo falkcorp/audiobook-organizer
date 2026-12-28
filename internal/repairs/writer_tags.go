@@ -95,7 +95,7 @@ func (w *Writer) AddBookTag(bookID, tag, source string) (bool, error) {
 var ErrTagsOnlyWriter = errors.New("repairs: this fixer is book-tags-only; the writer refuses any other write")
 
 // restrictToTags makes every non-tag method of w refuse (ErrTagsOnlyWriter).
-// RunApply sets it for a BookTagsOnly fixer before the first Apply.
+// The run sets it for a BookTagsOnly fixer before the first Apply.
 func (w *Writer) restrictToTags() { w.tagsOnly.Store(true) }
 
 // ErrNoWritesWriter is returned by every Writer write method when the apply's
@@ -104,7 +104,7 @@ func (w *Writer) restrictToTags() { w.tagsOnly.Store(true) }
 var ErrNoWritesWriter = errors.New("repairs: this fixer runs without the scan stand-down and may not write library rows; the writer refuses every write")
 
 // restrictToNothing makes every write method of w refuse (ErrNoWritesWriter).
-// RunApply sets it for a NoScanStandDown fixer before the first Apply.
+// The run sets it for a NoScanStandDown fixer before the first Apply.
 func (w *Writer) restrictToNothing() { w.noWrites.Store(true) }
 
 // denyWrite refuses a non-tag write for a BookTagsOnly fixer, any write for a

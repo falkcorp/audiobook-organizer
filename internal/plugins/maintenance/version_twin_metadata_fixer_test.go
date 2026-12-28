@@ -15,6 +15,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/repairrun"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 )
 
@@ -38,7 +39,7 @@ func newVTLib(t *testing.T) *vtLib {
 	// memdb serving reads, as in production after warmup: the apply's
 	// under-lock guard reads the record hash from memdb only.
 	st.WaitForWarmup()
-	p := &Plugin{deps: fakeDeps{store: st}, standDownWait: noWait}
+	p := &Plugin{deps: fakeDeps{store: st}}
 	// The fixer reads the ASIN index only once it is built (production
 	// state); an unbuilt index holds every row that would fill an ASIN.
 	require.NoError(t, st.SetISBNIndexBuilt())
@@ -126,7 +127,7 @@ func (l *vtLib) plan() (*repairs.PlanResult, map[string]repairs.Row) {
 	l.t.Helper()
 	series, err := l.st.GetAllSeries()
 	require.NoError(l.t, err)
-	res, err := repairs.RunPlan(context.Background(), l.fixer, nil, l.p.repairsPlanDeps(l.st, series), &fakeReporter{})
+	res, err := repairrun.Plan(context.Background(), l.fixer, nil, l.p.repairsDeps(l.st, series))
 	require.NoError(l.t, err)
 	stored := roundTripPlan(l.t, res)
 	byGroup := map[string]repairs.Row{}
@@ -136,18 +137,14 @@ func (l *vtLib) plan() (*repairs.PlanResult, map[string]repairs.Row) {
 	return &stored, byGroup
 }
 
-func (l *vtLib) apply(plan *repairs.PlanResult, dry bool, groups ...string) *repairs.ApplyResult {
+func (l *vtLib) apply(plan *repairs.PlanResult, groups ...string) *repairs.ApplyResult {
 	l.t.Helper()
 	series, err := l.st.GetAllSeries()
 	require.NoError(l.t, err)
-	deps := repairs.ApplyDeps{Guard: l.st, Tags: repairsGuardTags(l.p.deps), Series: repairs.SeriesNamesFrom(series), OpID: vtTestOpID}
-	if !dry {
-		deps.Writer = repairs.NewWriter(l.st, l.st, l.fixer.ID(), "bulk_update", "repairs-").WithJournal(l.st, l.st, vtTestOpID)
-	}
-	// The apply op's reporter names the op, as in production
-	// (runRepairsApply), so Replan can recognise this op's own writes.
-	res, err := repairs.RunApply(context.Background(), l.fixer, plan, "op-version-twin-plan", groups, dry, deps,
-		&repairsOpReporter{id: vtTestOpID})
+	deps := l.p.repairsDeps(l.st, series)
+	deps.OpID = vtTestOpID
+	deps.Writer = repairs.NewWriter(l.st, l.st, l.fixer.ID(), "bulk_update", "repairs-").WithJournal(l.st, l.st, vtTestOpID)
+	res, err := repairrun.Apply(context.Background(), l.fixer, plan, "op-version-twin-plan", groups, deps)
 	require.NoError(l.t, err)
 	return res
 }
@@ -195,11 +192,9 @@ func TestVersionTwinFixer_AppliedTwinCopyAndUndo(t *testing.T) {
 	require.Equal(t, row.Current["twin_id"], row.Proposed["twin_id"])
 	require.Equal(t, "Synthetic Narrator A", row.Proposed["primary_narrator"])
 
-	dry := l.apply(plan, true, "g-applied")
-	require.Equal(t, 1, dry.ByOutcome[repairs.OutcomeWouldApply])
-	require.Nil(t, l.get("p").MetadataReviewStatus, "a dry run writes nothing")
+	require.Nil(t, l.get("p").MetadataReviewStatus, "the plan writes nothing")
 
-	res := l.apply(plan, false, "g-applied")
+	res := l.apply(plan, "g-applied")
 	require.Equal(t, 1, res.Applied, "outcomes %v rows %+v", res.ByOutcome, res.Rows)
 	p := l.get("p")
 	require.True(t, database.MetadataApplied(p.MetadataReviewStatus), "status %v", dcStr(p.MetadataReviewStatus))
@@ -242,7 +237,7 @@ func TestVersionTwinFixer_AutoFilledTwinIsNotAnAppliedTwin(t *testing.T) {
 	require.Equal(t, vtClassCandidates, row.Class, "an auto_filled twin is not the applied class")
 	require.NotEqual(t, database.MetadataReviewAutoFilled, row.Proposed["primary_review_status"])
 
-	res := l.apply(plan, false, "g-filled")
+	res := l.apply(plan, "g-filled")
 	require.Equal(t, 1, res.Applied, "outcomes %v rows %+v", res.ByOutcome, res.Rows)
 	require.False(t, database.MetadataApplied(l.get("p").MetadataReviewStatus), "nothing is stamped as verified")
 	require.Nil(t, l.get("p").MetadataReviewStatus)
@@ -276,7 +271,7 @@ func TestVersionTwinFixer_CandidatesTwinCopy(t *testing.T) {
 	require.True(t, row.Applicable(), "skipped %s: %s", row.Skipped, row.SkipReason)
 	require.Equal(t, vtClassCandidates, row.Class)
 
-	res := l.apply(plan, false, "g-cands")
+	res := l.apply(plan, "g-cands")
 	require.Equal(t, 1, res.Applied, "outcomes %v rows %+v", res.ByOutcome, res.Rows)
 	entry, err := l.st.GetMetadataCache(l.ids["p"])
 	require.NoError(t, err)
@@ -431,7 +426,7 @@ func TestVersionTwinFixer_Holds(t *testing.T) {
 		require.NotEmpty(t, row.SkipReason, g)
 		groups = append(groups, g)
 	}
-	res := l.apply(plan, false, groups...)
+	res := l.apply(plan, groups...)
 	require.Zero(t, res.Applied, "outcomes %v", res.ByOutcome)
 	for k := range l.ids {
 		b := l.get(k)
@@ -469,7 +464,7 @@ func TestVersionTwinFixer_ChangedSincePlan(t *testing.T) {
 	_, err = l.st.ModifyBook(l.ids["retitle-p"], func(b *database.Book) error { b.Title = "Synthetic Saga (Unabridged)"; return nil })
 	require.NoError(t, err)
 
-	res := l.apply(plan, false, "g-demote", "g-applied-later", "g-retitle")
+	res := l.apply(plan, "g-demote", "g-applied-later", "g-retitle")
 	require.Equal(t, 3, res.ChangedSincePlan, "outcomes %v rows %+v", res.ByOutcome, res.Rows)
 	require.Empty(t, dcStr(l.get("demote-p").Narrator))
 	require.Empty(t, dcStr(l.get("retitle-p").Narrator))

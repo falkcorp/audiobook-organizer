@@ -16,6 +16,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/repairrun"
 )
 
 // afLibrary is a small library of Batman books covering every verdict of the
@@ -84,7 +85,7 @@ func newAFLibrary(t *testing.T) *afLibrary {
 
 func (l *afLibrary) plan(t *testing.T, f *autoFilledStatusFixer) (*repairs.PlanResult, map[string]repairs.Row) {
 	t.Helper()
-	res, err := repairs.RunPlan(context.Background(), f, nil, repairs.PlanDeps{Guard: l.st}, &fakeReporter{})
+	res, err := repairrun.Plan(context.Background(), f, nil, repairrun.Deps{Guard: l.st})
 	require.NoError(t, err)
 	byID := map[string]repairs.Row{}
 	for _, r := range res.Rows {
@@ -131,8 +132,7 @@ func TestAutoFilledStatusFixer_ApplyWritesOnlyTheStatusAndIsUndoable(t *testing.
 	w := repairs.NewWriter(l.st, l.st, f.ID(), "bulk_update", "repairs-").WithJournal(l.st, l.st, opID)
 	before, err := l.st.GetBookByID(l.plain)
 	require.NoError(t, err)
-	out, err := repairs.RunApply(context.Background(), f, res, "plan-1", []string{l.plain, l.pending, l.gated}, false,
-		repairs.ApplyDeps{Guard: l.st, Writer: w, OpID: opID}, &fakeReporter{})
+	out, err := repairrun.Apply(context.Background(), f, res, "plan-1", []string{l.plain, l.pending, l.gated}, repairrun.Deps{Guard: l.st, Writer: w, OpID: opID})
 	require.NoError(t, err)
 	require.Equal(t, 2, out.Applied, "%v", out.ByOutcome)
 	assert.Equal(t, 1, out.ByOutcome[repairs.OutcomeNotApplicable], "the held row is never written")
@@ -181,25 +181,20 @@ func TestAutoFilledStatusFixer_ApplyWritesOnlyTheStatusAndIsUndoable(t *testing.
 // auto_filled itself) is refused as changed_since_plan, not overwritten, and
 // nothing is journaled for the write that was not made. A dry run writes
 // nothing.
-func TestAutoFilledStatusFixer_ChangedSincePlanAndDryRun(t *testing.T) {
+func TestAutoFilledStatusFixer_ChangedSincePlan(t *testing.T) {
 	l := newAFLibrary(t)
 	f := newAutoFilledStatusFixer(&Plugin{deps: fakeDeps{store: l.st}})
 	res, _ := l.plan(t, f)
 
-	dry, err := repairs.RunApply(context.Background(), f, res, "plan-1", []string{l.plain}, true,
-		repairs.ApplyDeps{Guard: l.st}, &fakeReporter{})
-	require.NoError(t, err)
-	assert.Equal(t, 1, dry.ByOutcome[repairs.OutcomeWouldApply])
 	b, err := l.st.GetBookByID(l.plain)
 	require.NoError(t, err)
-	assert.Nil(t, b.MetadataReviewStatus, "a dry run writes nothing")
+	assert.Nil(t, b.MetadataReviewStatus, "the plan writes nothing")
 
 	matched := "matched"
 	_, err = l.st.ModifyBook(l.plain, func(b *database.Book) error { b.MetadataReviewStatus = &matched; return nil })
 	require.NoError(t, err)
 	w := repairs.NewWriter(l.st, l.st, f.ID(), "bulk_update", "repairs-").WithJournal(l.st, l.st, "op-af-csp")
-	out, err := repairs.RunApply(context.Background(), f, res, "plan-1", []string{l.plain}, false,
-		repairs.ApplyDeps{Guard: l.st, Writer: w, OpID: "op-af-csp"}, &fakeReporter{})
+	out, err := repairrun.Apply(context.Background(), f, res, "plan-1", []string{l.plain}, repairrun.Deps{Guard: l.st, Writer: w, OpID: "op-af-csp"})
 	require.NoError(t, err)
 	assert.Equal(t, 0, out.Applied)
 	assert.Equal(t, 1, out.ByOutcome[repairs.OutcomeChangedSincePlan], "%v", out.ByOutcome)

@@ -114,7 +114,7 @@ func TestFragmentFixer_WindowContainmentIsEvidenceOnly(t *testing.T) {
 	require.Equal(t, before.Fingerprint, r.Fingerprint, "the containment line is not part of the row's decision")
 	require.Equal(t, before.Evidence, r.Evidence[:len(before.Evidence)], "existing evidence lines keep their place; the containment line is appended")
 
-	out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+	out := f.apply(t, "op-plan", "op-apply", []string{r.RowID})
 	require.Zero(t, out.Applied)
 	require.Equal(t, f.path("lib/X/02.mp3"), f.fileRow(t, "parent", "p02").FilePath, "not repointed")
 }

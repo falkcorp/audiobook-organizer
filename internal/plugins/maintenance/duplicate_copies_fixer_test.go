@@ -5,7 +5,6 @@ package maintenance
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"testing"
@@ -94,7 +93,7 @@ func newDCFixture(t *testing.T) *dcFixture {
 	t.Helper()
 	f := newGlobalRootFragFixture(t)
 	l := &fakeLabels{}
-	f.p = &Plugin{deps: scanDeps{fakeDeps: fakeDeps{root: f.root, store: f.s, labels: l}, scan: &scriptedScan{renewsLeft: -1}, ops: f.ops}, standDownWait: noWait}
+	f.p = &Plugin{deps: scanDeps{fakeDeps: fakeDeps{root: f.root, store: f.s, labels: l}, scan: &scriptedScan{renewsLeft: -1}, ops: f.ops}}
 	return &dcFixture{fragFixture: f, labels: l}
 }
 
@@ -134,36 +133,13 @@ func (d *dcFixture) copyBook(t *testing.T, role, title, dir string, rows ...dcRo
 
 func (d *dcFixture) planFor(t *testing.T, fixerID, opID string, params any) *repairs.PlanResult {
 	t.Helper()
-	var raw json.RawMessage
-	if params != nil {
-		b, err := json.Marshal(params)
-		require.NoError(t, err)
-		raw = b
-	}
-	pp, err := json.Marshal(repairs.PlanParams{FixerID: fixerID, Params: raw})
-	require.NoError(t, err)
-	rep := &repairsOpReporter{id: opID}
-	require.NoError(t, d.p.runRepairsPlan(context.Background(), pp, rep))
-	res, ok := rep.result.(*repairs.PlanResult)
-	require.True(t, ok)
-	data, err := json.Marshal(res)
-	require.NoError(t, err)
-	s := string(data)
-	d.ops.mu.Lock()
-	d.ops.rows[opID] = &database.OperationV2Row{ID: opID, DefID: repairs.PlanOpID, Status: "completed", ResultData: &s}
-	d.ops.mu.Unlock()
-	return res
+	return d.ops.plan(t, d.p, fixerID, opID, params)
 }
 
 func (d *dcFixture) applyFor(t *testing.T, fixerID, planOpID, opID string, rowIDs []string) *repairs.ApplyResult {
 	t.Helper()
-	no := false
-	params, err := json.Marshal(repairs.ApplyParams{FixerID: fixerID, PlanOpID: planOpID, RowIDs: rowIDs, DryRun: &no})
+	res, err := d.ops.apply(t, d.p, fixerID, planOpID, opID, rowIDs)
 	require.NoError(t, err)
-	rep := &repairsOpReporter{id: opID}
-	require.NoError(t, d.p.runRepairsApply(context.Background(), params, rep))
-	res, ok := rep.result.(*repairs.ApplyResult)
-	require.True(t, ok)
 	return res
 }
 
@@ -693,7 +669,7 @@ func TestDuplicateCopies_OnlyUserTagsBlock(t *testing.T) {
 // TestDuplicateCopies_FailsClosedWithoutLabels: no label store, no plan.
 func TestDuplicateCopies_FailsClosedWithoutLabels(t *testing.T) {
 	d := newDCFixture(t)
-	d.p = &Plugin{deps: scanDeps{fakeDeps: fakeDeps{root: d.root, store: d.s}, scan: &scriptedScan{renewsLeft: -1}, ops: d.ops}, standDownWait: noWait}
+	d.p = &Plugin{deps: scanDeps{fakeDeps: fakeDeps{root: d.root, store: d.s}, scan: &scriptedScan{renewsLeft: -1}, ops: d.ops}}
 	_, err := newDuplicateCopiesFixer(d.p).Plan(context.Background(), nil, nil)
 	require.ErrorContains(t, err, "not_dup")
 }

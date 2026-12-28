@@ -52,10 +52,10 @@ type HistoryRecorder interface {
 // operation, never field by field. Safe for concurrent use.
 type Writer struct {
 	bookCheck atomic.Pointer[func(string) error]
-	// gate is the fence and stand-down check every write passes
+	// fence is the run's write permit (setFence); every write asks it
 	// (writer_gate.go); history records Modify's metadata-history rows
 	// (writer_history.go).
-	gate    writeGate
+	fence   atomic.Pointer[func() error]
 	history *bookHistory
 	store   BookModifier
 	// Source goes on every journal row.
@@ -102,12 +102,11 @@ type Writer struct {
 	userState UserStateStore
 
 	// lockRenewEvery is how often LockWaiting renews the lease while it
-	// waits; zero means defaultLockRenewEvery. RunApply sets it from
-	// WaitOptions.LockRenewEvery.
+	// waits; zero means defaultLockRenewEvery. Tests shorten it.
 	lockRenewEvery time.Duration
 
 	// provenance is the run's plan op and actor (writer_provenance.go); set by
-	// RunApply for the run.
+	// the run.
 	provenance atomic.Pointer[ApplyProvenance]
 
 	writes    atomic.Int64
@@ -139,62 +138,42 @@ func (w *Writer) Modify(bookID string, fn func(*database.Book) error) ([]string,
 	return changed, nil
 }
 
-// setLease installs the scan stand-down renewal every write beats (nil
-// removes it). RunApply sets it before its workers start and clears it when
-// they are done.
-//
-// WHY THE WRITER BEATS: the lease (5m) used to be renewed only once per row,
-// at the row's start. A legitimate fragment-consolidation row that retired
-// 315 books wrote for 5m34s without a renewal, the registry reaped the
-// holder, and every remaining row was abandoned (2026-10-01). Renewing on
-// each write keeps a row that is making progress alive however long it is,
-// and keeps the registry's rule that the lease tracks progress, not a timer:
-// a write that wedges never beats again, so its lease still lapses. Renewal
-// is an in-memory map update (the registry throttles the marker it persists
-// to once a second), so it is not throttled here; a throttle would only
-// delay noticing a lost lease.
-func (w *Writer) setLease(renew func() bool) {
-	setFunc(&w.gate.leaseRenew, renew)
-	w.gate.leaseLost.Store(false)
+// setFence installs the run's write permit (runFence); nil clears it.
+func (w *Writer) setFence(check func() error) {
+	if check == nil {
+		w.fence.Store(nil)
+		return
+	}
+	w.fence.Store(&check)
 }
 
-// setLeaseValid installs the non-renewing lease check beat uses on a fenced
-// write (nil removes it). RunApply installs it beside setLease.
-//
-// WHY A SEPARATE CHECK: a fenced write must not renew. The renewal is the
-// run's progress heartbeat, and a canceled or abandoned run that keeps
-// calling the Writer would otherwise keep its stand-down lease alive -- and
-// the library scan parked -- for as long as it keeps trying.
-func (w *Writer) setLeaseValid(valid func() bool) { setFunc(&w.gate.leaseValid, valid) }
-
-// setFence installs the run's write permit; nil clears it. beat checks it
-// before the lease, so a fenced Writer refuses every write.
-func (w *Writer) setFence(check func() error) { setFunc(&w.gate.fence, check) }
-
-// beat checks the run's fence, then renews the lease, before a write. A
-// revoked fence refuses with an error wrapping whatever the check returned
-// (tasks.ErrFenced), and never renews the lease. Once a renewal fails the
-// lease is gone for good (the registry never resurrects a lapsed holder), so
-// every later write is refused without trying again; that error wraps
-// ErrStandDownLost. Either way the write it guards is not made.
+// beat asks the run's fence before a write, which also renews the scan
+// stand-down the run holds. A stopped run is refused with an error wrapping
+// tasks.ErrFenced and the write it guards is not made.
 //
 // Every write method of the Writer reaches beat: Modify, ModifyCredits,
 // SetPrimaryAuthor, SetUserState, AddBookTag, Recompute and LockWaiting
 // directly, and every journaled step (Journal, Step, JournalStep(s),
 // RepointBookFile, MoveBookFiles, SetTrackNumber, SetFileTitle, the iTunes-path clears,
 // LockFields) through journalRow.
-func (w *Writer) beat(what string) error { return w.gate.pass(what) }
+func (w *Writer) beat(what string) error {
+	if f := w.fence.Load(); f != nil {
+		if err := (*f)(); err != nil {
+			return fmt.Errorf("%s not written: %w", what, err)
+		}
+	}
+	return nil
+}
 
-// Beat renews the scan stand-down lease, as every Writer write does, for a
-// write the Writer cannot route: a store helper that writes directly
+// Beat asks the run's fence, as every Writer write does, for a write
+// the Writer cannot route: a store helper that writes directly
 // (versionprimary.EnsureSinglePrimary, merge.FollowAbsorbedJournaled's
 // pending-repair record and progress moves). Call it immediately before such
-// a helper; an error wraps ErrStandDownLost and the helper must not run. A
-// no-op when no lease is held.
+// a helper; on an error (tasks.ErrFenced) the helper must not run.
 func (w *Writer) Beat(what string) error { return w.beat(what) }
 
 // defaultLockRenewEvery is how often LockWaiting renews while it waits: well
-// inside the registry's 5m lease.
+// inside the executor's 5m lease.
 const defaultLockRenewEvery = 30 * time.Second
 
 // LockWaiting takes a process-wide lock for an apply row (lock is a blocking
@@ -202,8 +181,8 @@ const defaultLockRenewEvery = 30 * time.Second
 // scan stand-down lease. It renews before waiting, every lockRenewEvery while
 // it waits (stamping liveness too) and once more after acquiring, so neither
 // an outside holder that keeps the lock past the lease nor a lapse during the
-// wait goes unnoticed. A failed renewal returns an error wrapping
-// ErrStandDownLost with the lock NOT held; ctx ending returns ctx's error,
+// wait goes unnoticed. A run stopped meanwhile returns an error wrapping
+// tasks.ErrFenced with the lock NOT held; ctx ending returns ctx's error,
 // also with the lock not held. On nil the caller holds the lock and must
 // unlock it.
 //

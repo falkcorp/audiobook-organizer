@@ -28,13 +28,9 @@ import (
 
 // This file is the native-shell half of the repairs framework (05-tasks
 // §5T.8.2): every Fixer becomes a tasks.Fixer definition of kind
-// books.repairs.<fixer-id>, and the framework's plan/apply engine (RunPlan,
-// RunApply) is replaced, for that kind, by the executor's fixer runner. The
-// definitions are dark: nothing registers them until F5-18 retires the v2
-// repairs.plan / repairs.apply operations.
+// books.repairs.<fixer-id>, run by the executor's fixer runner.
 //
-// What the executor owns after the cutover, and this file therefore does not
-// reproduce: the plan rows (stored as tasks.Row), the approval, the per-run
+// What the executor owns, and this file therefore does not do: the plan rows (stored as tasks.Row), the approval, the per-run
 // applied marks, the checkpoint of an interrupted apply, the worker pool and
 // the exclusive refs of the rows. What stays in this file is what only the
 // fixers know: how a row is planned, re-evaluated and written, and the
@@ -109,8 +105,7 @@ type KindDeps struct {
 	// reports: a kind whose gate cannot be resolved is not registrable.
 	Scopes func(atom auth.Permission) ([]rbac.Permission, bool)
 	// StandDownKey is the concurrency key the library scan runs under. An
-	// apply holds a stand-down of it for its writes, as HEAD's RunApply
-	// holds the scan stand-down. Required for a live apply of any fixer that
+	// apply holds a stand-down of it for its writes. Required for a live apply of any fixer that
 	// writes library rows (every fixer but a NoScanStandDown one): empty, such
 	// an apply is refused, never run without the stand-down.
 	StandDownKey tasks.Key
@@ -142,6 +137,10 @@ type repairKind struct {
 	// Apply. An entry lives until its run's context ends.
 	runs sync.Map // tasks.RunID -> *runSlot
 }
+
+// defaultApplyConcurrency is how many rows an apply works on at once: the
+// fixers are I/O-bound (point reads and ffprobe header reads).
+const defaultApplyConcurrency = 4
 
 func newKind(f Fixer, deps KindDeps) *repairKind {
 	conc := deps.Concurrency
@@ -320,7 +319,7 @@ func (k *repairKind) requireBind(what string) error {
 // --- plan ---
 
 // candidates is the plan: the fixer's own Plan over the whole library, the
-// same row checks as RunPlan, and the rows as the items the executor evaluates
+// row checks (checkPlanRows), and the rows as the items the executor evaluates
 // (each through the framework guards, in evaluate) on its worker pool.
 func (k *repairKind) candidates(rc *tasks.RC, params json.RawMessage) (tasks.Source[candidate], error) {
 	f := k.f
@@ -389,12 +388,11 @@ func decodePlannedRow(id string, state json.RawMessage) (Row, error) {
 
 // evaluate is the one callback the executor runs at plan and at apply.
 //
-// Plan: the fixer's row goes through the framework guards, as RunPlan puts it,
-// and is stored as PlanRowOf(row).
+// Plan: the fixer's row goes through the framework guards and is stored
+// as PlanRowOf(row).
 //
-// Apply: the row is re-evaluated from scratch, as RunApply's applyOne does:
-// guards on the planned row, the fixer's Replan, then every check applyOne
-// makes between Replan and Apply. The executor compares the fingerprint of what
+// Apply: the row is re-evaluated from scratch: guards on the planned row, the
+// fixer's Replan, then the checks on what it returned. The executor compares the fingerprint of what
 // is returned with the planned row's and applies only on equal; every refusal
 // here therefore returns a row whose fingerprint cannot equal the planned one
 // (refusedRow), so the executor skips it as changed since the plan and never
@@ -446,8 +444,8 @@ func (k *repairKind) evaluateApply(ic *tasks.ItemRC, params json.RawMessage, c c
 	if IsPlanOnly(f) {
 		return refuse("not_applicable", ErrPlanOnly.Error())
 	}
-	deps := ApplyDeps{Guard: k.deps.Guard, Tags: k.deps.Tags, Series: k.deps.Series, paths: rs.paths}
-	fresh, release, stop := lockedReplan(ctx, &rs.tracker, f, params, planned, deps, false, newItemReporter(ic))
+	deps := replanDeps{guard: k.deps.Guard, tags: k.deps.Tags, series: k.deps.Series, paths: rs.paths}
+	fresh, release, stop := lockedReplan(ctx, &rs.tracker, f, params, planned, deps, false, newItemReporter(ic, rs.run))
 	if release == nil {
 		switch stop.Outcome {
 		case OutcomeGuarded, OutcomeChangedSincePlan:
@@ -592,7 +590,7 @@ func mapApplyError(err error) error {
 }
 
 // afterApply hands an AfterApplier fixer the books of the rows the run applied,
-// once, after every row settled (HEAD's runAfterApply). A failure is logged and
+// once, after every row settled (AfterApplier). A failure is logged and
 // fails nothing: the rows are written, and the follow-up is only owed.
 func (k *repairKind) afterApply(rc *tasks.RC, applied []string) error {
 	f := k.f
@@ -713,8 +711,7 @@ type runState struct {
 }
 
 // runState returns the state of rc's run, building it on the first row: the
-// writer, the fixer's ApplyScoped scope (once per run, not per row, as HEAD's
-// RunApply calls BeginApply) and, for a Live run of a fixer that writes
+// writer, the fixer's ApplyScoped scope (once per run, not per row) and, for a Live run of a fixer that writes
 // library rows, the scan stand-down. It ends when the run's context ends, once
 // the rows still in flight have left (or, sooner, in afterApply).
 //
@@ -794,7 +791,9 @@ func (k *repairKind) newRunState(rc *tasks.RC) (*runState, error) {
 		// The kind declared what f's Writes lists and nothing more; the
 		// writer refuses a write of anything else.
 		w.declare(f.Writes())
-		w.setFence(runFence(rc.Context()))
+		tick := rc.Progress().Tick
+		w.setFence(runFence(rc.Context(), tick))
+		w.WithLiveness(tick)
 		prov := ApplyProvenance{ActorUserID: rc.Actor().UserID}
 		if plan, perr := k.deps.PlanRows.PlanOf(ctx, rc.RunID()); perr != nil {
 			// A label's provenance never fails a run (HEAD's rule), but a
@@ -916,8 +915,8 @@ func (rs *runState) leave() {
 
 // release asks the run state to end: the fixer's scope, the stand-down and the
 // kept rows go once no callback is inside a row, which is at once when none is
-// and otherwise when the last one leaves (HEAD held the stand-down until
-// RunApply returned, workers drained). Safe to call more than once.
+// and otherwise when the last one leaves (the stand-down outlives the last
+// write). Safe to call more than once.
 //
 // TestRepairsKinds_RunEndWaitsForRowsInFlight is the test of the "otherwise":
 // a row held inside Apply keeps the scope and the stand-down alive past the

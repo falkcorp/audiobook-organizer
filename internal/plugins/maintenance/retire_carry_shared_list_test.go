@@ -201,10 +201,10 @@ func TestRetireCarry_TwoSurvivorsSharingAListRevertExactly(t *testing.T) {
 			pl := f.rcPlaylist(t, "Shared list", want...)
 
 			f.plan(t, "plan-1")
-			out := f.apply(t, "plan-1", "op1", []string{hcRowID(p1, x)}, nil)
+			out := f.apply(t, "plan-1", "op1", []string{hcRowID(p1, x)})
 			require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 			f.plan(t, "plan-2")
-			out = f.apply(t, "plan-2", "op2", []string{hcRowID(p2, y)}, nil)
+			out = f.apply(t, "plan-2", "op2", []string{hcRowID(p2, y)})
 			require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 
 			for _, op := range order {
@@ -235,7 +235,7 @@ func TestRetireCarry_ARetiredBookReAddedByHandReleasesTheSurvivor(t *testing.T) 
 	col := f.rcCollection(t, "Shared", k0, k1, "x")
 	f.plan(t, "plan")
 	for i, kid := range []string{k0, k1} {
-		out := f.apply(t, "plan", fmt.Sprintf("op%d", i), []string{hcRowID(parent, kid)}, nil)
+		out := f.apply(t, "plan", fmt.Sprintf("op%d", i), []string{hcRowID(parent, kid)})
 		require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 	}
 	require.Equal(t, []string{parent, "x"}, f.rcMembers(t, col))
@@ -280,7 +280,7 @@ func TestRetireCarry_AtomicListAndStampFailureWritesNothing(t *testing.T) {
 	col := f.rcCollection(t, "Shared", want...)
 	f.plan(t, "plan")
 	for i, kid := range []string{k0, k1} {
-		out := f.apply(t, "plan", fmt.Sprintf("op%d", i), []string{hcRowID(parent, kid)}, nil)
+		out := f.apply(t, "plan", fmt.Sprintf("op%d", i), []string{hcRowID(parent, kid)})
 		require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 	}
 
@@ -315,7 +315,7 @@ func TestRetireCarry_AtomicPlaylistAndStampFailureWritesNothing(t *testing.T) {
 	pl := f.rcPlaylist(t, "Shared list", want...)
 	f.plan(t, "plan")
 	for i, kid := range []string{k0, k1} {
-		out := f.apply(t, "plan", fmt.Sprintf("op%d", i), []string{hcRowID(parent, kid)}, nil)
+		out := f.apply(t, "plan", fmt.Sprintf("op%d", i), []string{hcRowID(parent, kid)})
 		require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 	}
 
@@ -357,7 +357,7 @@ func TestRetireCarry_ConcurrentRevertsReadTheJournalAfterTheOtherWrote(t *testin
 	pl := f.rcPlaylist(t, "Shared list", want...)
 	f.plan(t, "plan")
 	for i, kid := range []string{k0, k1} {
-		out := f.apply(t, "plan", fmt.Sprintf("op%d", i), []string{hcRowID(parent, kid)}, nil)
+		out := f.apply(t, "plan", fmt.Sprintf("op%d", i), []string{hcRowID(parent, kid)})
 		require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 	}
 
@@ -397,7 +397,7 @@ func TestRetireCarry_ARetireWaitsForARevertIntoTheSameSurvivor(t *testing.T) {
 	want := []string{k0, k1, "x"}
 	col := f.rcCollection(t, "Shared", want...)
 	f.plan(t, "plan")
-	out := f.apply(t, "plan", "op0", []string{hcRowID(parent, k0)}, nil)
+	out := f.apply(t, "plan", "op0", []string{hcRowID(parent, k0)})
 	require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 	require.Equal(t, []string{parent, k1, "x"}, f.rcMembers(t, col))
 
@@ -421,7 +421,7 @@ func TestRetireCarry_ARetireWaitsForARevertIntoTheSameSurvivor(t *testing.T) {
 	var applied *repairs.ApplyResult
 	st.armRetire.Store(true)
 	wg.Go(func() {
-		applied = f.apply(t, "plan", "op1", []string{hcRowID(parent, k1)}, nil)
+		applied = f.apply(t, "plan", "op1", []string{hcRowID(parent, k1)})
 	})
 	// The retire is known to be in its carry once it reads the collection, a
 	// moment before it takes the list lock. Without the lock it goes on to

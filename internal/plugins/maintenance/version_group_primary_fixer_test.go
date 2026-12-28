@@ -5,13 +5,11 @@ package maintenance
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"sort"
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 
@@ -27,30 +25,15 @@ import (
 // ---- fakes ----
 
 // scriptedScan is a scan controller: a scan is "running" until an acquire
-// succeeds (it is then paused) and resumes on release. failAcquires acquires
-// fail first; renewsLeft (-1 = unlimited) counts successful renewals.
+// succeeds (it is then paused) and resumes on release;
+// renewsLeft (-1 = unlimited) counts successful renewals.
 type scriptedScan struct {
 	mu                  sync.Mutex
-	failAcquires        int
 	acquires, releases  int
 	renewsLeft          int
 	running, pausedByUs bool
-	// renews counts every renewal call. ttl > 0 adds the registry's expiry
-	// rule on top: a renewal later than ttl after the previous one (or the
-	// acquire) fails, and the holder stays lost.
-	//
-	// The lease clock (now) is NOT the wall clock: it moves only when a test
-	// calls advanceAfterRenewal. A wall-clock ttl short enough to test with
-	// (400ms) also bounded every gap between two writes of the row under
-	// test, and a slow CI runner took longer than that over one store write,
-	// so the lease "lapsed" in a place the test was not about.
-	renews  int
-	ttl     time.Duration
-	now     time.Time
-	expires time.Time
-	lapsed  bool
-	// advancedAt is renews as of the last advanceAfterRenewal.
-	advancedAt int
+	// renews counts every renewal call.
+	renews int
 	// failWhen, when non-nil, is asked on every renewal (under mu, so it must
 	// not call back into the scan): true refuses that renewal. It lets a test
 	// lose the lease at a beat it identifies by library state instead of by
@@ -62,23 +45,6 @@ type scriptedScan struct {
 	afterRenew func(n int)
 }
 
-// advanceAfterRenewal moves the lease clock forward by d if the holder has
-// renewed since the clock last moved, and reports whether it did. Checking
-// and moving under one lock is what makes a d below ttl safe for a holder
-// that keeps renewing: the renewal counted here stamped its expiry at the
-// current clock, so the lease still has ttl-d left after the move. A holder
-// that stops renewing stops the clock too; the caller sees false.
-func (s *scriptedScan) advanceAfterRenewal(d time.Duration) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.renews == s.advancedAt {
-		return false
-	}
-	s.advancedAt = s.renews
-	s.now = s.now.Add(d)
-	return true
-}
-
 func (s *scriptedScan) AcquireScanStandDown(_ context.Context, holder, _ string) (func(), error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -86,15 +52,8 @@ func (s *scriptedScan) AcquireScanStandDown(_ context.Context, holder, _ string)
 	if holder == "" {
 		return nil, errors.New("empty holder")
 	}
-	if s.failAcquires > 0 {
-		s.failAcquires--
-		return nil, errors.New("scan stand-down: scan did not park within 60s")
-	}
 	if s.running {
 		s.running, s.pausedByUs = false, true
-	}
-	if s.ttl > 0 {
-		s.expires = s.now.Add(s.ttl)
 	}
 	return func() {
 		s.mu.Lock()
@@ -126,13 +85,6 @@ func (s *scriptedScan) renewLocked() bool {
 	if s.failWhen != nil && s.failWhen() {
 		return false
 	}
-	if s.ttl > 0 {
-		if s.lapsed || s.now.After(s.expires) {
-			s.lapsed = true
-			return false
-		}
-		s.expires = s.now.Add(s.ttl)
-	}
 	if s.renewsLeft < 0 {
 		return true
 	}
@@ -155,6 +107,8 @@ type planOps struct {
 	*dbtest.MemOpRows
 	mu   sync.Mutex
 	rows map[string]*database.OperationV2Row
+	// plans is every plan by its run, as it reads back from the store.
+	plans map[string]*repairs.PlanResult
 }
 
 func (q *planOps) ListActiveOperationsV2() ([]database.OperationV2Row, error) { return nil, nil }
@@ -198,21 +152,8 @@ func (r *repairsOpReporter) SetResult(v any) error {
 	return nil
 }
 
-// noWait is the stand-down wait every fixture test uses: no sleeping, and no
-// ticker renewals while a row waits for a process-wide lock. LockWaiting's
-// 30s default tick would fire whenever a parallel test holds the merge lock
-// for longer than that on a slow runner, and each tick is one more lease
-// renewal than the test scripted: the tests that spend an exact renewal
-// budget (renewsLeft = N) then had the lease refused N ticks early. A test
-// that wants the ticker sets LockRenewEvery on its own copy
-// (holdMergeLockPastTheLease does).
-var noWait = repairs.WaitOptions{
-	Sleep:          func(ctx context.Context, _ time.Duration) error { return ctx.Err() },
-	LockRenewEvery: 24 * time.Hour,
-}
-
 func (f *vgRepairFixture) plugin(deps ServerDeps) *Plugin {
-	return &Plugin{deps: deps, standDownWait: noWait}
+	return &Plugin{deps: deps}
 }
 
 // withRoot points config.AppConfig.RootDir at the fixture root for the
@@ -323,29 +264,12 @@ func viewOf(g *vgRepairGroupReport) vgPlanView {
 
 func runPlanOp(t *testing.T, p *Plugin, ops *planOps, opID string) *repairs.PlanResult {
 	t.Helper()
-	params, err := json.Marshal(repairs.PlanParams{FixerID: vgPrimaryFixerID})
-	require.NoError(t, err)
-	rep := &repairsOpReporter{id: opID}
-	require.NoError(t, p.runRepairsPlan(context.Background(), params, rep))
-	res, ok := rep.result.(*repairs.PlanResult)
-	require.True(t, ok)
-	data, err := json.Marshal(res)
-	require.NoError(t, err)
-	s := string(data)
-	ops.mu.Lock()
-	ops.rows[opID] = &database.OperationV2Row{ID: opID, DefID: repairs.PlanOpID, Status: "completed", ResultData: &s}
-	ops.mu.Unlock()
-	return res
+	return ops.plan(t, p, vgPrimaryFixerID, opID, nil)
 }
 
-func runApplyOp(t *testing.T, p *Plugin, planOpID string, rowIDs []string, dryRun *bool) (*repairs.ApplyResult, error) {
+func runApplyOp(t *testing.T, p *Plugin, ops *planOps, planOpID string, rowIDs []string) (*repairs.ApplyResult, error) {
 	t.Helper()
-	params, err := json.Marshal(repairs.ApplyParams{FixerID: vgPrimaryFixerID, PlanOpID: planOpID, RowIDs: rowIDs, DryRun: dryRun})
-	require.NoError(t, err)
-	rep := &repairsOpReporter{id: "op-apply"}
-	runErr := p.runRepairsApply(context.Background(), params, rep)
-	res, _ := rep.result.(*repairs.ApplyResult)
-	return res, runErr
+	return ops.apply(t, p, vgPrimaryFixerID, planOpID, "op-apply", rowIDs)
 }
 
 func newRepairsFixture(t *testing.T, scan *scriptedScan) (*vgRepairFixture, *Plugin, *planOps) {
@@ -368,16 +292,8 @@ func TestRepairsOps_ApplyWritesThroughTheOpWriterWithHistory(t *testing.T) {
 	require.Equal(t, 2, plan.Total)
 	require.Equal(t, 1, plan.Applicable)
 
-	// Omitted mode is a preview: nothing written, no stand-down.
-	res, err := runApplyOp(t, p, "op-plan", []string{"vg-double"}, nil)
-	require.NoError(t, err)
-	require.True(t, res.DryRun)
-	require.Equal(t, 1, res.ByOutcome[repairs.OutcomeWouldApply])
-	require.Zero(t, scan.acquires)
-	require.Equal(t, "true", f.flag(t, "B"))
-
-	no := false
-	res, err = runApplyOp(t, p, "op-plan", []string{"vg-double", "vg-held"}, &no)
+	require.Zero(t, scan.acquires, "a plan takes no stand-down")
+	res, err := runApplyOp(t, p, ops, "op-plan", []string{"vg-double", "vg-held"})
 	require.NoError(t, err, "a running scan is paused, not a refusal")
 	require.Equal(t, 1, res.Applied)
 	require.Equal(t, 1, res.ByOutcome[repairs.OutcomeNotApplicable])
@@ -437,8 +353,7 @@ func TestRepairsOps_ApplyRefusesAGroupChangedSincePlan(t *testing.T) {
 		return nil
 	})
 	require.NoError(t, err)
-	no := false
-	res, err := runApplyOp(t, p, "op-plan", []string{"vg-double"}, &no)
+	res, err := runApplyOp(t, p, ops, "op-plan", []string{"vg-double"})
 	require.NoError(t, err)
 	require.Equal(t, 1, res.ChangedSincePlan)
 	require.Zero(t, res.Applied)
@@ -448,27 +363,13 @@ func TestRepairsOps_ApplyRefusesAGroupChangedSincePlan(t *testing.T) {
 	require.Empty(t, hist)
 }
 
-func TestRepairsOps_AcquireFailureWaitsThenApplies(t *testing.T) {
-	scan := &scriptedScan{renewsLeft: -1, running: true, failAcquires: 3}
-	f, p, ops := newRepairsFixture(t, scan)
-	runPlanOp(t, p, ops, "op-plan")
-	no := false
-	res, err := runApplyOp(t, p, "op-plan", []string{"vg-double"}, &no)
-	require.NoError(t, err)
-	require.Equal(t, 4, scan.acquires, "three failed attempts, then the one that held")
-	require.Equal(t, 1, res.Applied)
-	require.Equal(t, "false", f.flag(t, "B"))
-}
-
-func TestRepairsOps_LeaseLapseAbortsAndPersistsTheReport(t *testing.T) {
+func TestRepairsOps_AStoppedRunWritesNothingMore(t *testing.T) {
 	scan := &scriptedScan{renewsLeft: 0}
 	f, p, ops := newRepairsFixture(t, scan)
 	runPlanOp(t, p, ops, "op-plan")
-	no := false
-	res, err := runApplyOp(t, p, "op-plan", []string{"vg-double"}, &no)
-	require.ErrorIs(t, err, repairs.ErrStandDownLost)
-	require.NotNil(t, res, "the per-row report is persisted before the abort returns")
-	require.Equal(t, 1, res.ByOutcome[repairs.OutcomeAborted])
+	res, err := runApplyOp(t, p, ops, "op-plan", []string{"vg-double"})
+	require.ErrorIs(t, err, context.Canceled)
+	require.Equal(t, 1, res.ByOutcome[repairs.OutcomeCanceledSkip])
 	require.Equal(t, "true", f.flag(t, "B"))
 }
 
@@ -485,14 +386,14 @@ func TestRepairsOps_PlanRunsDuringAScanWithNoStandDown(t *testing.T) {
 func TestVGPrimaryRepair_ApplyPausesARunningScanInsteadOfRefusing(t *testing.T) {
 	f := newVGRepairFixture(t)
 	f.seed(t)
-	scan := &scriptedScan{renewsLeft: -1, running: true, failAcquires: 2}
+	scan := &scriptedScan{renewsLeft: -1, running: true}
 	p := f.plugin(scanDeps{store: f.s, scan: scan})
 	rep, err := p.versionGroupPrimaryRepair(context.Background(), p.deps, vgPrimaryRepairParams{
 		Apply: true, GroupIDs: []string{"vg-double"},
 	}, f.root, f.probe, &opIDReporter{id: "op-vgpr"})
 	require.NoError(t, err)
 	require.Equal(t, 1, rep.Applied)
-	require.Equal(t, 3, scan.acquires, "an acquire failure is waited out, not a refusal")
+	require.Equal(t, 1, scan.acquires)
 	require.True(t, scan.pausedByUs)
 	require.True(t, scan.running, "resumed on release")
 }

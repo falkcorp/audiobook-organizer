@@ -15,6 +15,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/repairrun"
 )
 
 type creditLibrary struct {
@@ -135,14 +136,13 @@ func TestAuthorNamedSeriesFixer_NarratorCreditApply(t *testing.T) {
 	moved := l.book(t, "Third", "", sid, nil)
 	deps := &ansEnqueueDeps{fakeDeps: fakeDeps{store: l.st}}
 	f := newAuthorNamedSeriesFixer(&Plugin{deps: deps})
-	res, err := repairs.RunPlan(context.Background(), f, nil, repairs.PlanDeps{Guard: l.st}, &fakeReporter{})
+	res, err := repairrun.Plan(context.Background(), f, nil, repairrun.Deps{Guard: l.st})
 	require.NoError(t, err)
 	_, err = l.st.ModifyBook(moved, func(b *database.Book) error { b.SeriesSequence = &two; return nil })
 	require.NoError(t, err)
 
 	w := repairs.NewWriter(l.st, l.st, f.ID(), "bulk_update", "repairs-").WithJournal(l.st, l.st, "op-credit")
-	out, err := repairs.RunApply(context.Background(), f, res, "plan-1", []string{a, b, moved}, false,
-		repairs.ApplyDeps{Guard: l.st, Writer: w, OpID: "op-credit"}, &fakeReporter{})
+	out, err := repairrun.Apply(context.Background(), f, res, "plan-1", []string{a, b, moved}, repairrun.Deps{Guard: l.st, Writer: w, OpID: "op-credit"})
 	require.NoError(t, err)
 	assert.Equal(t, 2, out.Applied, "%v", out.ByOutcome)
 	assert.Equal(t, 1, out.ChangedSincePlan)
@@ -169,13 +169,12 @@ func TestAuthorNamedSeriesFixer_NarratorCreditOtherVersions(t *testing.T) {
 
 	deps := &ansEnqueueDeps{fakeDeps: fakeDeps{store: l.st}}
 	f := newAuthorNamedSeriesFixer(&Plugin{deps: deps})
-	res, err := repairs.RunPlan(context.Background(), f, nil, repairs.PlanDeps{Guard: l.st}, &fakeReporter{})
+	res, err := repairrun.Plan(context.Background(), f, nil, repairrun.Deps{Guard: l.st})
 	require.NoError(t, err)
 	require.Len(t, res.Rows, 2)
 
 	w := repairs.NewWriter(l.st, l.st, f.ID(), "bulk_update", "repairs-").WithJournal(l.st, l.st, "op-versions")
-	out, err := repairs.RunApply(context.Background(), f, res, "plan-1", []string{main, other}, false,
-		repairs.ApplyDeps{Guard: l.st, Writer: w, OpID: "op-versions"}, &fakeReporter{})
+	out, err := repairrun.Apply(context.Background(), f, res, "plan-1", []string{main, other}, repairrun.Deps{Guard: l.st, Writer: w, OpID: "op-versions"})
 	require.NoError(t, err)
 	assert.Equal(t, 2, out.Applied, "%v", out.ByOutcome)
 	got, err := l.st.GetBookByID(other)
