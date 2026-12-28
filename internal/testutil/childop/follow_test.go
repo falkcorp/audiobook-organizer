@@ -1,4 +1,4 @@
-// file: internal/operations/childop/follow_test.go
+// file: internal/testutil/childop/follow_test.go
 // guid: 2b8d4e17-6a93-4c5f-b1e2-9f7a3c0d5e64
 
 package childop

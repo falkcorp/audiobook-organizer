@@ -25,6 +25,8 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/tasks/taskstest"
 
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit/enqtest"
+
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -1006,6 +1008,9 @@ func TestRepairsKinds_FollowUpIsADeclaredChildOfTheApply(t *testing.T) {
 	kt := newKit(t, s, f)
 	require.Equal(t, []tasks.Kind{followKind}, kt.k.common().Enqueues)
 	require.Empty(t, newKit(t, s, &trimFixer{s: s}).k.common().Enqueues, "a fixer with no follow-up declares no child")
+	// The kit cell runs Task bodies only: it names the declaration as one it did
+	// not see enqueued, and the rest of this test is the pin that covers it.
+	enqtest.AssertUnseen(t, enqtest.Check(t, kt.k.definition()), map[tasks.Kind][]tasks.Kind{kt.kind(): {followKind}})
 
 	kt.plan(context.Background())
 	host := &enqueueRun{FakeRun: taskstest.NewFakeRun(context.Background(), kt.kind())}
