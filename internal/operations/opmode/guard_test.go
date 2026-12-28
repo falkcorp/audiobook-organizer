@@ -211,7 +211,6 @@ var allowSingleSpelling = map[string]string{
 
 	// Readers.
 	"internal/server/handlers/repairs/handler.go:OpRef":                           "response shape; DryRun echoes a stored apply result",
-	"internal/server/handlers/repairs/handler.go:func opRef":                      "decodes a stored result's summary, not a request",
 	"internal/maintenance/jobs/advertised_dryrun.go:func AdvertisedDryRunDefault": "reads a maintenance job's advertised DefaultParams, not a request",
 }
 
