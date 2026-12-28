@@ -117,7 +117,7 @@ func TestResolveBootPaths_HEADHomeSettingsFileIsRefused(t *testing.T) {
 			_, _, err := resolveBoot(t, BootInputs{})
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), p)
-			assert.Contains(t, err.Error(), "ABO_CONFIG")
+			assert.Contains(t, err.Error(), "--config <file>")
 
 			// An explicit operator file is not this refusal's business.
 			op := filepath.Join(t.TempDir(), "operator.yaml")
@@ -152,7 +152,7 @@ func TestBoot_RefusesTheHEADHomeFileOnceWithTheSameText(t *testing.T) {
 			err := boot(t)
 			require.Error(t, err)
 			want := "books: " + p + " is a settings file HEAD read by default and nothing reads it any more, and the cutover does not import it: " +
-				"move its settings to ABO_* environment names or to an operator file with canonical keys (--config <file> or ABO_CONFIG), " +
+				"move its settings to ABO_* environment names or to an operator file with canonical keys (--config <file>), " +
 				"then delete it"
 			assert.Equal(t, want, err.Error())
 			assert.Equal(t, 1, strings.Count(err.Error(), p), "the file is named once")

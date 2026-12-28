@@ -434,7 +434,7 @@ func appInitReadOnly(cmd *cobra.Command) bool {
 }
 
 // initConfigMode loads the config for a command. The operator layers alone
-// (ABO's compiled defaults, the operator file --config or ABO_CONFIG names,
+// (ABO's compiled defaults, the operator file --config names,
 // the ABO_* environment and the flags the operator set), projected into
 // HEAD's Config by the books module's own Engine (F3-07 slice 3): no store
 // is opened and no boot record read, so a retired name that would refuse the

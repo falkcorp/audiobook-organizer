@@ -134,7 +134,7 @@ var headHomeFiles = []string{".audiobook-organizer.yaml", ".audiobook-organizer.
 
 // refuseHEADHomeFile refuses to boot while a HEAD-keyed settings file sits at
 // the place HEAD read one by default. Nothing reads it now (the operator file
-// is --config or ABO_CONFIG, with canonical keys) and the cutover does not
+// is --config, with canonical keys) and the cutover does not
 // import it (M2 gap-fills from the config.yaml beside the database only), so
 // leaving it would drop its settings without a word. A --config file is core's
 // to judge: it reads it, and refuses a retired key at a protected or secret
@@ -151,7 +151,7 @@ func refuseHEADHomeFile(configFile string) error {
 		p := filepath.Join(home, name)
 		if _, err := os.Stat(p); err == nil {
 			return headHomeFileRefusal{fmt.Sprintf("books: %s is a settings file HEAD read by default and nothing reads it any more, and the cutover does not import it: "+
-				"move its settings to ABO_* environment names or to an operator file with canonical keys (--config <file> or ABO_CONFIG), "+
+				"move its settings to ABO_* environment names or to an operator file with canonical keys (--config <file>), "+
 				"then delete it", p)}
 		}
 	}
@@ -173,7 +173,7 @@ func (e headHomeFileRefusal) Error() string { return e.msg }
 // Unwrap makes the refusal a config refusal for kernel.ExitCode.
 func (e headHomeFileRefusal) Unwrap() error { return coreconfig.ErrRetiredName }
 
-// refuseHEADKeyedConfigFile refuses a --config file (or ABO_CONFIG's) that holds
+// refuseHEADKeyedConfigFile refuses a --config file that holds
 // HEAD's flat keys. HEAD's viper read it as settings; the operator file is
 // core's now and reads canonical keys only, and the cutover imports only the
 // config.yaml beside the database (05-config section 1.12.2), never this file.

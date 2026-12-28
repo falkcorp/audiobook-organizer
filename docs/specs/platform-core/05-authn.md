@@ -1258,7 +1258,7 @@ the config cutover, 05-config §1.12.2).
   and nothing else proves an enable did. A malformed line (no user subject, a non-positive epoch) fails the
   replay; an enable re-opens only a disabled user (a deleted, pending or `_system` user is left as it is).
   A line out of journal order breaks the chain (05-backup's seq check), which closes coverage. 05-backup's
-  kind list gains `user.enabled` once F3-07 releases that file.
+  kind list (§5B.3.2) carries `user.enabled`.
 - **Hook lines name their restore (DATA8-7).** A line the post-restore hook (§4.14) appends carries the
   seq of its restore's `restore` line in the field `Revocation.RestoreSeq` (JSON `restore_seq`, 05-backup
   §5B.3.6); its `Detail` keeps only the kind-specific elements. The
