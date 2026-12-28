@@ -14,6 +14,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/errhandling"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
@@ -65,17 +66,6 @@ type queuedApplyRunner interface {
 	RunQueuedApply(ctx context.Context, q metadatahandler.QueuedApply, beat func(msg string)) error
 }
 
-// applyWhenScannedParams is the op's params: the queued apply plus the
-// preview switch every writing op carries (owner rule 2026-09-25: an omitted
-// mode is a preview). EnqueueApplyWhenScanned always sends dry_run:false,
-// because the user already asked for the apply itself; `{}` from anywhere
-// else only reports what would run.
-type applyWhenScannedParams struct {
-	metadatahandler.QueuedApply
-	DryRun      *bool `json:"dry_run,omitempty"`
-	DryRunCamel *bool `json:"dryRun,omitempty"`
-}
-
 // queuedOrganizeRunner runs the "organize" kind;
 // *handlers.OrganizeHandler implements it.
 type queuedOrganizeRunner interface {
@@ -85,21 +75,15 @@ type queuedOrganizeRunner interface {
 // EnqueueOrganizeWhenScanned implements handlers.OrganizeQueuer: the same
 // durable op as a queued apply, kind "organize".
 func (s *Server) EnqueueOrganizeWhenScanned(ctx context.Context, bookID string) (string, error) {
-	if s.opRegistry == nil {
-		return "", errors.New("no operations registry to queue the organize on")
-	}
-	live := false
-	return s.opRegistry.EnqueueOp(ctx, organizeWhenScannedOpID, applyWhenScannedParams{
-		Kind: metadatahandler.QueuedOrganize, BookID: bookID, DryRun: &live})
+	return s.starter().Start(ctx, taskstart.Request{
+		Kind:   "books.library.organize-when-scanned",
+		Params: metadatahandler.QueuedApply{Kind: metadatahandler.QueuedOrganize, BookID: bookID},
+	})
 }
 
 // EnqueueApplyWhenScanned implements metadatahandler.QueuedApplyEnqueuer.
 func (s *Server) EnqueueApplyWhenScanned(ctx context.Context, q metadatahandler.QueuedApply) (string, error) {
-	if s.opRegistry == nil {
-		return "", errors.New("no operations registry to queue the change on")
-	}
-	live := false
-	return s.opRegistry.EnqueueOp(ctx, applyWhenScannedOpID, applyWhenScannedParams{QueuedApply: q, DryRun: &live})
+	return s.starter().Start(ctx, taskstart.Request{Kind: "books.metadata.apply-when-scanned", Params: q})
 }
 
 // applyWhenScannedDisplay and organizeWhenScannedDisplay are the two defs'
@@ -416,10 +400,6 @@ func (s *Server) applyOpResultBooks(ctx context.Context, opID string, bookIDs []
 	}
 	waitCtx, cancel := context.WithTimeout(ctx, batchBookLockWait)
 	defer cancel()
-	if s.opRegistry == nil {
-		// Nothing to hand a book to: wait on the request itself.
-		waitCtx = ctx
-	}
 	pass(waitCtx, busy)
 	return outcomes
 }

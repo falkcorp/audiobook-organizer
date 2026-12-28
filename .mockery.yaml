@@ -169,7 +169,6 @@ packages:
       ActivityService:
       ActivityOpsStore:
       UserStore:
-      SplitBookOpEnqueuer:
       SplitBookCandidateStore:
       MetadataCacheBookStore:
       MetadataCacheFetchService:

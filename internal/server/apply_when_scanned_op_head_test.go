@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
+	metadatahandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/metadata"
 	"time"
 
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
@@ -72,4 +73,12 @@ func (s *Server) whenScannedDef(opID, plugin, display, desc string, perm auth.Pe
 			})
 		},
 	}
+}
+
+// applyWhenScannedParams is HEAD's params: the queued apply plus the preview
+// switch (an omitted mode is a preview).
+type applyWhenScannedParams struct {
+	metadatahandler.QueuedApply
+	DryRun      *bool `json:"dry_run,omitempty"`
+	DryRunCamel *bool `json:"dryRun,omitempty"`
 }

@@ -954,44 +954,43 @@ func TestGetOpLogsV2_TailMatchesFull(t *testing.T) {
 // runtime half is rejectOpv2OpRawKey on SetRaw/DeleteRaw/DeleteRawBatch/ApplyRawBatch, for
 // keys built where no AST check can follow them.
 var opv2OpKeyAllowlist = map[string]string{
-	"internal/books/store/pebble_store_ops_v2_timeline.go:const opv2OpPrefix":                           "read",
-	"internal/books/store/pebble_store_ops_v2.go:opv2OpKey":                                             "read",
-	"internal/books/store/pebble_store_ops_v2_timeline.go:var opv2RawRefusedPrefixes":                   "read",       // the raw-key guard's refused families
-	"internal/books/store/keyfamilies.go:var keyFamilies":                                               "read",       // the db census registry's family prefix; declares the prefix, never writes a row
-	"scripts/r2corpus/shapedr2/families.go:var famTable":                                                "corpus-gen", // the R2-shaped generator (build tag r2corpus_shaped_r2) gives the family its disposition: grown by cloning fixture operations
-	"scripts/r2corpus/shapedr2/tasks.go:var taskTargets":                                                "corpus-gen", // maps the c/tasks/ run family the shaped-R2 tasks stage grows back to the opv2:op: family it stands for; it names the prefix, it writes no row
-	"internal/books/flipshape/sources.go:var TasksSourcePrefixes":                                       "read",       // the frozen list of M4's source families, which stay retired claims after R3 deletes M4: names the family, never reads or writes a row
-	"internal/books/store/pebble_store_ops_v2_timeline.go:(*PebbleStore).commitOpV2Row":                 "stage",
-	"internal/books/store/pebble_store_ops_v2.go:(*PebbleStore).updateOperationV2Status":                "stage", // body of UpdateOperationV2Status and UpdateOperationV2StatusIf
-	"internal/books/store/pebble_store_ops_v2.go:(*PebbleStore).ResetOperationV2ForResume":              "stage",
-	"internal/books/store/pebble_store_ops_v2.go:(*PebbleStore).DeleteOperationV2":                      "stage",
-	"internal/books/store/pebble_store_ops_v2.go:stageOpV2RowWrite":                                     "stage", // the opv2 mirror row of a native opv3 write (05-PR4)
-	"internal/books/store/pebble_store_ops_v2.go:stageOpV2RowDelete":                                    "stage", // DeleteRunV3's mirror row delete (05-PR4)
-	"internal/books/store/pebble_store_ops_v3_migrate.go:(*PebbleStore).getOpV2Raw":                     "read",  // migration 065 / the opv3 reconcile hash the stored row bytes (05-PR4)
-	"internal/books/store/pebble_store_ops_v3_reconcile.go:(*PebbleStore).findStaleRunsV3":              "read",  // the opv3 boot reconcile's detection walk (05-PR4)
-	"internal/books/store/pebble_store_ops_v2.go:(*PebbleStore).opv2RowExists":                          "read",  // the opv3 reconcile's orphan check
-	"internal/books/store/pebble_store_ops_v2.go:(*PebbleStore).InsertOperationV2":                      "read",
-	"internal/books/store/pebble_store_ops_v2.go:(*PebbleStore).PromoteToQueued":                        "read",
-	"internal/books/store/pebble_store_ops_v2.go:(*PebbleStore).SetOperationV2Result":                   "read",
-	"internal/books/store/pebble_store_ops_v2.go:(*PebbleStore).SetOpQueuedProgressV2":                  "read",
-	"internal/books/store/pebble_store_ops_v2.go:(*PebbleStore).UpdateOperationV2Params":                "read",
-	"internal/books/store/pebble_store_ops_v2.go:(*PebbleStore).stampCompletedAtIfPhantom":              "read",
-	"internal/books/store/pebble_store_ops_v2.go:(*PebbleStore).getExistingOpV2":                        "read",
-	"internal/books/store/pebble_store_ops_v2.go:(*PebbleStore).GetOperationV2":                         "read",
-	"internal/books/store/pebble_store_ops_v2.go:(*PebbleStore).ListActiveOperationsV2":                 "read",
-	"internal/books/store/pebble_store_ops_v2_status_lookup.go:(*PebbleStore).HasOperationV2WithStatus": "read", // 04-P6 boot check for an interrupted_ask transcode; read-only scan
-	"internal/books/store/pebble_store_ops_v2.go:(*PebbleStore).ListQueuedOperationsV2":                 "read",
-	"internal/books/store/pebble_store_ops_v2.go:(*PebbleStore).ListResumableOperationsV2":              "read",
-	"internal/books/store/pebble_store_ops_v2_wait.go:(*PebbleStore).listWaitingDepsOpsScan":            "read", // the full scan ListWaitingDepsOps serves until the boot reconcile; the wait index's oracle
-	"internal/books/store/pebble_store_ops_v2_wait.go:(*PebbleStore).listWaitingDepsOpsIndexed":         "read", // point-reads the rows the opv2:wait: keys name, from one snapshot
-	"internal/books/store/pebble_store_ops_v2_wait.go:(*PebbleStore).waitKeyIsStale":                    "read", // live status check behind the wait-key heal and the reconcile's orphan check
-	"internal/books/store/pebble_store_ops_v2.go:(*PebbleStore).RepairOpsV2MissingCompletedAt":          "read",
-	"internal/books/store/pebble_store_ops_v2_timeline.go:getOpV2FromSnapshot":                          "read",
-	"internal/books/store/pebble_store_ops_v2_timeline.go:(*PebbleStore).listOperationsV2SinceIndexed":  "read",
-	"internal/books/store/pebble_store_ops_v2_timeline.go:(*PebbleStore).listOperationsV2SinceScan":     "read",
-	"internal/books/store/pebble_store_ops_v2_timeline.go:opv2ULIDSeekBound":                            "read",
-	"internal/books/store/pebble_store_ops_v2_timeline.go:(*PebbleStore).detectOpsV2TimelineDrift":      "read",
-	"internal/books/store/pebble_store_ops_v2_timeline.go:(*PebbleStore).readOpV2Raw":                   "read",
+	"internal/books/store/pebble_store_ops_v2_timeline.go:const opv2OpPrefix":                          "read",
+	"internal/books/store/pebble_store_ops_v2.go:opv2OpKey":                                            "read",
+	"internal/books/store/pebble_store_ops_v2_timeline.go:var opv2RawRefusedPrefixes":                  "read",       // the raw-key guard's refused families
+	"internal/books/store/keyfamilies.go:var keyFamilies":                                              "read",       // the db census registry's family prefix; declares the prefix, never writes a row
+	"scripts/r2corpus/shapedr2/families.go:var famTable":                                               "corpus-gen", // the R2-shaped generator (build tag r2corpus_shaped_r2) gives the family its disposition: grown by cloning fixture operations
+	"scripts/r2corpus/shapedr2/tasks.go:var taskTargets":                                               "corpus-gen", // maps the c/tasks/ run family the shaped-R2 tasks stage grows back to the opv2:op: family it stands for; it names the prefix, it writes no row
+	"internal/books/flipshape/sources.go:var TasksSourcePrefixes":                                      "read",       // the frozen list of M4's source families, which stay retired claims after R3 deletes M4: names the family, never reads or writes a row
+	"internal/books/store/pebble_store_ops_v2_timeline.go:(*PebbleStore).commitOpV2Row":                "stage",
+	"internal/books/store/pebble_store_ops_v2.go:(*PebbleStore).updateOperationV2Status":               "stage", // body of UpdateOperationV2Status and UpdateOperationV2StatusIf
+	"internal/books/store/pebble_store_ops_v2.go:(*PebbleStore).ResetOperationV2ForResume":             "stage",
+	"internal/books/store/pebble_store_ops_v2.go:(*PebbleStore).DeleteOperationV2":                     "stage",
+	"internal/books/store/pebble_store_ops_v2.go:stageOpV2RowWrite":                                    "stage", // the opv2 mirror row of a native opv3 write (05-PR4)
+	"internal/books/store/pebble_store_ops_v2.go:stageOpV2RowDelete":                                   "stage", // DeleteRunV3's mirror row delete (05-PR4)
+	"internal/books/store/pebble_store_ops_v3_migrate.go:(*PebbleStore).getOpV2Raw":                    "read",  // migration 065 / the opv3 reconcile hash the stored row bytes (05-PR4)
+	"internal/books/store/pebble_store_ops_v3_reconcile.go:(*PebbleStore).findStaleRunsV3":             "read",  // the opv3 boot reconcile's detection walk (05-PR4)
+	"internal/books/store/pebble_store_ops_v2.go:(*PebbleStore).opv2RowExists":                         "read",  // the opv3 reconcile's orphan check
+	"internal/books/store/pebble_store_ops_v2.go:(*PebbleStore).InsertOperationV2":                     "read",
+	"internal/books/store/pebble_store_ops_v2.go:(*PebbleStore).PromoteToQueued":                       "read",
+	"internal/books/store/pebble_store_ops_v2.go:(*PebbleStore).SetOperationV2Result":                  "read",
+	"internal/books/store/pebble_store_ops_v2.go:(*PebbleStore).SetOpQueuedProgressV2":                 "read",
+	"internal/books/store/pebble_store_ops_v2.go:(*PebbleStore).UpdateOperationV2Params":               "read",
+	"internal/books/store/pebble_store_ops_v2.go:(*PebbleStore).stampCompletedAtIfPhantom":             "read",
+	"internal/books/store/pebble_store_ops_v2.go:(*PebbleStore).getExistingOpV2":                       "read",
+	"internal/books/store/pebble_store_ops_v2.go:(*PebbleStore).GetOperationV2":                        "read",
+	"internal/books/store/pebble_store_ops_v2.go:(*PebbleStore).ListActiveOperationsV2":                "read",
+	"internal/books/store/pebble_store_ops_v2.go:(*PebbleStore).ListQueuedOperationsV2":                "read",
+	"internal/books/store/pebble_store_ops_v2.go:(*PebbleStore).ListResumableOperationsV2":             "read",
+	"internal/books/store/pebble_store_ops_v2_wait.go:(*PebbleStore).listWaitingDepsOpsScan":           "read", // the full scan ListWaitingDepsOps serves until the boot reconcile; the wait index's oracle
+	"internal/books/store/pebble_store_ops_v2_wait.go:(*PebbleStore).listWaitingDepsOpsIndexed":        "read", // point-reads the rows the opv2:wait: keys name, from one snapshot
+	"internal/books/store/pebble_store_ops_v2_wait.go:(*PebbleStore).waitKeyIsStale":                   "read", // live status check behind the wait-key heal and the reconcile's orphan check
+	"internal/books/store/pebble_store_ops_v2.go:(*PebbleStore).RepairOpsV2MissingCompletedAt":         "read",
+	"internal/books/store/pebble_store_ops_v2_timeline.go:getOpV2FromSnapshot":                         "read",
+	"internal/books/store/pebble_store_ops_v2_timeline.go:(*PebbleStore).listOperationsV2SinceIndexed": "read",
+	"internal/books/store/pebble_store_ops_v2_timeline.go:(*PebbleStore).listOperationsV2SinceScan":    "read",
+	"internal/books/store/pebble_store_ops_v2_timeline.go:opv2ULIDSeekBound":                           "read",
+	"internal/books/store/pebble_store_ops_v2_timeline.go:(*PebbleStore).detectOpsV2TimelineDrift":     "read",
+	"internal/books/store/pebble_store_ops_v2_timeline.go:(*PebbleStore).readOpV2Raw":                  "read",
 }
 
 // opv2PebbleWrites are pebble DB/Batch write methods (and pebbleSetJSON); a

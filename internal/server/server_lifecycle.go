@@ -25,6 +25,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
@@ -365,12 +366,11 @@ type lifecycleRun struct {
 
 // startConfig is every config.AppConfig setting the post-listen start reads
 // directly on its own path: the auto-scan watchers' gate and debounce,
-// the startup read-only key, the acoustid backfill gate and the database path
+// the startup read-only key and the database path
 // the state-directory fallback derives from.
 type startConfig struct {
 	autoScanEnabled  bool
 	autoScanDebounce time.Duration
-	acoustIDBackfill bool
 	// databasePath is what config.EnsureSecureStateDir's fallback derives the
 	// credential directory from when the default one is not creatable.
 	databasePath string
@@ -384,7 +384,6 @@ func captureStartConfig() startConfig {
 		autoScanEnabled:  cfg.AutoScanEnabled,
 		autoScanDebounce: 5 * time.Second,
 		databasePath:     cfg.DatabasePath,
-		acoustIDBackfill: cfg.Maintenance.AcoustIDBackfill,
 	}
 	if cfg.AutoScanDebounceSeconds > 0 {
 		c.autoScanDebounce = time.Duration(cfg.AutoScanDebounceSeconds) * time.Second
@@ -841,11 +840,13 @@ func (s *Server) afterListen() {
 				return
 			}
 			watchLog.Info("Auto-scan triggered for: %s", ir.Path)
-			if s.scanService == nil || s.opRegistry == nil {
+			if s.scanService == nil {
 				return
 			}
 			scanPath := ir.Path
-			if _, enqErr := s.opRegistry.EnqueueOp(context.Background(), "library.scan", scanner.LibraryScanParams{FolderPath: &scanPath}); enqErr != nil {
+			if _, enqErr := s.starter().Start(context.Background(), taskstart.Request{
+				Kind: "books.library.scan", Params: scanner.LibraryScanParams{FolderPath: &scanPath},
+			}); enqErr != nil {
 				watchLog.Error("Auto-scan: failed to enqueue: %v", enqErr)
 			}
 		}
@@ -2073,74 +2074,9 @@ func (s *Server) startPurgeJournalReplay() {
 
 // startBackfills launches the one-time, idempotent backfill and maintenance
 // work. Each goroutine here is enrolled in s.bgWG so shutdown drains it before
-// the store closes (SYS-1); the work that runs as registered ops (bootOps,
-// acoustid.backfill) is drained by Registry.Shutdown instead.
+// the store closes (SYS-1). The boot jobs (bootOps) and the acoustid backfill are
+// not here: books' schedules start them on core.
 func (s *Server) startBackfills() {
-	// One-time whole-library backfills and file repairs run as registered ops
-	// (04-P6), not as bgWG goroutines: they show on the Operations page with
-	// progress, can be cancelled, and wait for the memdb warmup in the
-	// registry's dispatcher (D44). See enqueueBootOps for the list and for
-	// how shutdown still drains them before the store closes.
-	//
-	// Under the tasks flip the books schedules start the boot ops on core
-	// (OnStartWhen over ScheduleHooks.BootStart), and acoustid.backfill's
-	// schedule fires on start when maintenance.acoustid_backfill is on.
-	bootOnCore := s.opRegistry != nil && s.opRegistry.TasksOnCore()
-	if bootOnCore {
-		lifecycleLog.Info("startup: the boot ops and acoustid.backfill start from core's schedules (tasks flip)")
-	} else if s.opRegistry == nil {
-		lifecycleLog.Warn("startup: no operations registry; the boot ops were not enqueued: the one-time " +
-			"backfills, the every-boot opchange_by_book index ensure and activity filter-index reconcile, and " +
-			"the book_atpath index build, so GetBookChanges, the activity filters and LiveBookIDsAtPath " +
-			"stay on their slower paths until a boot with a registry verifies or builds the index")
-	} else {
-		checks := bootOpChecks{settingTrue: func(key string) bool {
-			st, err := s.Ops().GetSetting(key)
-			return err == nil && st != nil && st.Value == "true"
-		}}
-		checks.filterIndexDone = s.activityFilterIndexDoneCheck()
-		if l, ok := database.AsCapability[opStatusLookup](s.Ops()); ok {
-			checks.hasStatus = l.HasOperationV2WithStatus
-		} else {
-			lifecycleLog.Warn("startup: store has no HasOperationV2WithStatus; boot enqueues the transcode without the interrupted_ask check")
-		}
-		enqueueBootOps(s.bgCtx, func(ctx context.Context, id string, params any) (string, error) {
-			return s.opRegistry.EnqueueOp(ctx, id, params)
-		}, checks)
-	}
-
-	// AcoustID fingerprint backfill. CONC-9 removed the serial server-side
-	// duplicate (backfillAcoustIDs) in favor of the parallel plugin op
-	// acoustid.backfill (internal/plugins/acoustid/backfill.go, registry.RunItems
-	// with bounded Concurrency). That deletion left startup no longer
-	// auto-fingerprinting — coverage only advanced when an operator ran the
-	// on-demand maintenance.library-optimize sweep. Restore the original boot behavior by
-	// enqueuing the parallel op once at startup. It is idempotent (skips files
-	// that already have a fingerprint) and runs in the registry's own worker
-	// pool, so this is fire-and-forget — no bgWG enrollment (the op's lifecycle
-	// is owned by opRegistry, not the backfill WaitGroup).
-	// Gated by maintenance.acoustid_backfill (default OFF as of 2026-08-11): the op's
-	// load phase pulls the whole book table into memory before it starts and held
-	// ~862 MB of live heap in production, implicated in three OOM kills in one night.
-	// The startup enqueue is automatic and unattended, so it is the trigger that must
-	// respect the flag. A direct EnqueueOp("acoustid.backfill") via the ops API stays
-	// ungated — that is the deliberate opt-in path.
-	go func() {
-		if err := s.bgCtx.Err(); err != nil || bootOnCore {
-			return
-		}
-		if !s.life.startConfig.acoustIDBackfill {
-			slog.Info("startup: acoustid.backfill skipped (maintenance.acoustid_backfill=false)",
-				"reason", "load phase holds the full book table in memory; see config.go")
-			return
-		}
-		if _, err := s.opRegistry.EnqueueOp(s.bgCtx, "acoustid.backfill", nil); err != nil {
-			slog.Warn("startup acoustid.backfill enqueue failed", "err", err)
-		} else {
-			slog.Info("startup: enqueued acoustid.backfill fingerprint op")
-		}
-	}()
-
 	// PERF-VERSIONS: write the book:versiongroup:<gid>:<id> secondary
 	// index for every existing book once so /audiobooks/:id/versions
 	// stops full-scanning. Idempotent and gated by a sentinel key.
@@ -2334,15 +2270,12 @@ func (s *Server) startBackfills() {
 
 }
 
-// bootOp is one whole-library maintenance op enqueued at every boot, with the
-// params that give it the behaviour of the goroutine it replaced.
+// bootOp is one whole-library maintenance job books' schedules start at every
+// boot, with the params that give it its boot behaviour.
 type bootOp struct {
 	id     string
 	params map[string]any
-	// skipWhileAsk: do not enqueue while a row of this def is interrupted_ask
-	// (an interrupted ResumeAsk run waiting for an operator).
-	skipWhileAsk bool
-	// skipWhenAllSet: do not enqueue when every one of these settings is
+	// skipWhenAllSet: do not start it when every one of these settings is
 	// "true" (the run's done flags), since the run would do nothing.
 	skipWhenAllSet []string
 	// paramsFor, when set, picks the params for this boot (and a note for the
@@ -2359,21 +2292,26 @@ func BootOpDefIDs() []string {
 	return out
 }
 
-// bootStart is ScheduleHooks.BootStart: enqueueBootOps' decision for one op,
-// over this server's checks (the done flags and the activity sentinel). The
-// interrupted_ask check is the caller's (core's awaiting_decision run). An
-// unknown def is not started.
+// bootStart is ScheduleHooks.BootStart: bootStartOf over this server's checks
+// (the done flags and the activity sentinel).
 func (s *Server) bootStart(defID string) (map[string]any, bool) {
 	checks := bootOpChecks{settingTrue: func(key string) bool {
 		st, err := s.Ops().GetSetting(key)
 		return err == nil && st != nil && st.Value == "true"
 	}}
 	checks.filterIndexDone = s.activityFilterIndexDoneCheck()
+	return bootStartOf(defID, checks)
+}
+
+// bootStartOf is whether this boot starts defID, and with which params. A run
+// waiting for an operator's decision is the caller's check (core's
+// awaiting_decision run). An unknown def is not started.
+func bootStartOf(defID string, checks bootOpChecks) (map[string]any, bool) {
 	for _, op := range bootOps {
 		if op.id != defID {
 			continue
 		}
-		if len(op.skipWhenAllSet) > 0 && allSet(op.skipWhenAllSet, checks.settingTrue) {
+		if len(op.skipWhenAllSet) > 0 && checks.settingTrue != nil && allSet(op.skipWhenAllSet, checks.settingTrue) {
 			lifecycleLog.Debug("startup: not starting %s: its done flags are set, so it would do nothing", op.id)
 			return nil, false
 		}
@@ -2399,25 +2337,17 @@ func (s *Server) activityFilterIndexDoneCheck() func() bool {
 	return nil
 }
 
-// bootOpChecks answers the skip checks in enqueueBootOps. A nil func, or a
-// lookup that fails, never skips: the op is enqueued as before (fail open).
+// bootOpChecks answers bootStartOf's checks. A nil func never skips: the job is
+// started (fail open).
 type bootOpChecks struct {
-	hasStatus   func(defID, status string) (bool, error)
 	settingTrue func(key string) bool
 	// filterIndexDone reports whether the activity filter indexes are complete
 	// (the sentinel is set). nil when there is no Pebble activity store.
 	filterIndexDone func() bool
 }
 
-// opStatusLookup is resolved through database.AsCapability, so it is not
-// part of Store (database/pebble_store_ops_v2_status_lookup.go).
-type opStatusLookup interface {
-	HasOperationV2WithStatus(defID, status string) (bool, error)
-}
-
-// bootOps are the ops startBackfills enqueues (04-P6). Each was a bgWG
-// goroutine with no progress and no cancel. The registered ops were the
-// operator's FORCE variants, so each takes a param for the boot behaviour:
+// bootOps are the jobs every boot starts. Run by hand without params each is the
+// operator's FORCE variant, so each takes a param for the boot behaviour:
 //
 //   - external-id-backfill {"if_needed": true}: the sentinel-gated pass
 //     (externalids.BackfillExternalIDsOnce); without it the op rescans in full.
@@ -2455,66 +2385,17 @@ type opStatusLookup interface {
 //     that failed after it found a gap) boot enqueues the full backfill (no
 //     params) instead (owner decision 2026-10-15; activityFilterIndexBootParams).
 //
-// Every def is PriorityLow, so these never get ahead of a user's op. A run
-// with nothing to do logs with opsregistry.NoOpAttr, so the activity feed
-// hides it by default.
-//
-// Readiness: the registry's dispatcher holds every def without NoWarmupWait
-// (all seven) until the memdb warmup finishes, bounded by
-// registry.WarmupWaitTimeout. The first four goroutines did not wait for it at
-// all; the opchange and the book-atpath ones waited without a bound, so after
-// the bound those ops now run on a store that is still warming (correct, only
-// competing for reads). The activity reconcile used to run the moment the
-// activity service was built, before any warmup hold; it now waits for it, so
-// rows a rolled-back build wrote without filter keys stay unindexed behind a
-// complete sentinel for that window, so a source/type/level filter omits them
-// (an unfiltered view still lists them) until the check withdraws the sentinel
-// and reindexes.
-//
-// Shutdown: the goroutines were in bgWG so shutdown waited for them before
-// CloseStore (up to 30s). Registry.Shutdown, which Server.Shutdown calls
-// before bgCancel and before any store closes, cancels every run's ctx and
-// waits for the runs to return: about 12s at most, the caller's 10s drain
-// (Server.Shutdown's regCtx) plus the registry's 2s goroutine escape
-// (registry.go). An op still iterating Pebble after that would race
-// CloseStore, so each op here runs on that ctx and checks it at a short
-// interval, including the external-id backfill and the quarantine step,
-// which used to watch only bgCtx or nothing. The opchange ensure checks it
-// at least every 10,000 journal rows (every 5,000-row backfill or rebuild
-// chunk, every 10,000 rows of the verify, each a point read per row) and
-// its wait for the index-pass slot is ctx-aware, so a cancel ends it well
-// inside the bound. The book_atpath build checks it per row in each worker and
-// in its producer's select, and the reconcile checks it every 64 rows of the
-// check and per 2,000-row reindex chunk.
-//
-// Restart mid-run (04-P6, 04-P7): external-id-backfill, movement-atom-cleanup,
-// malformed-m4b-remux and the opchange ensure are ResumeRestart. Each keeps a
-// cursor and yields before its deadline (registry.ErrContinueInPlace), so a
-// restart, or a run too big for its Timeout, continues from the cursor under
-// the same operation instead of starting over. The atpath backfill and the
-// hash-index repair are ResumeDrop: they are dropped and the next boot enqueues
-// them again. The activity reconcile is
-// ResumeRestart: an interrupted run resumes with the same params, and since a
-// reconcile never checkpoints, it starts over from the store's start mark,
-// which is durable (ActivityFilterIndexReconcileFromKey: written at open when
-// rows sit above the persisted mark, deleted only by a clean check or a
-// completed backfill), so a restart before the check ran, or a failed run,
-// does not lose a rollback gap. The transcode is ResumeAsk (it checkpoints a
-// cursor too, which an operator's Retry continues from): an interrupted (or
-// never-started queued) row becomes interrupted_ask and waits for an
-// operator. That row is not queued or running, so the enqueue dedupe does not
-// see it; enqueueBootOps therefore skips the transcode while such a row exists
-// (owner decision 2026-10-15), so boot never runs around the confirmation.
-// It also skips the transcode when both of its done flags (remux.TranscodeKey
-// and the quarantine's) are set, so a ResumeAsk row is only ever created by a
-// boot that had real work to do (owner decision 2026-10-15).
+// Every job is low priority, waits for the memdb warmup and stops with core's
+// task runtime before the store closes. The transcode asks an operator after an
+// interruption; the boot schedule does not start another while that run waits
+// (books' bootScheduleDecls), nor once both of its done flags are set.
 var bootOps = []bootOp{
 	{id: "maintenance.external-id-backfill", params: map[string]any{"if_needed": true}},
 	{id: "maintenance.movement-atom-cleanup", params: map[string]any{}},
 	{id: "maintenance.malformed-m4b-remux", params: map[string]any{}},
 	{
 		id: "maintenance.malformed-m4b-transcode", params: map[string]any{"quarantine_after": true},
-		skipWhileAsk: true, skipWhenAllSet: []string{remux.TranscodeKey, quarantineKnownBadKey},
+		skipWhenAllSet: []string{remux.TranscodeKey, quarantineKnownBadKey},
 	},
 	{id: "maintenance.opchange-book-index-rebuild", params: map[string]any{"ensure": true}},
 	{id: "maintenance.book-atpath-index-backfill", params: map[string]any{"if_needed": true}},
@@ -2549,47 +2430,6 @@ func activityFilterIndexBootParams(checks bootOpChecks) (map[string]any, string)
 			"failed reconcile), so this is the full backfill rather than the reconcile"
 	}
 	return map[string]any{"reconcile": true}, ""
-}
-
-// enqueueBootOps enqueues each of bootOps. A failed enqueue is logged and the
-// rest still go. enqueue is Registry.EnqueueOp in production; it is a
-// parameter because Server.opRegistry is a concrete *Registry with no fake.
-// checks answers the skip checks (see bootOpChecks).
-func enqueueBootOps(ctx context.Context, enqueue func(ctx context.Context, id string, params any) (string, error),
-	checks bootOpChecks) {
-	for _, op := range bootOps {
-		if ctx.Err() != nil {
-			return
-		}
-		if len(op.skipWhenAllSet) > 0 && checks.settingTrue != nil && allSet(op.skipWhenAllSet, checks.settingTrue) {
-			lifecycleLog.Debug("startup: not enqueueing %s: its done flags are set, so it would do nothing", op.id)
-			continue
-		}
-		if op.skipWhileAsk && checks.hasStatus != nil {
-			waiting, err := checks.hasStatus(op.id, "interrupted_ask")
-			if err != nil {
-				lifecycleLog.Warn("startup: could not check for an interrupted %s waiting for confirmation; enqueueing it: err=%s",
-					op.id, logger.SanitizeLogValue(err.Error()))
-			} else if waiting {
-				lifecycleLog.Info("startup: not enqueueing %s: an interrupted run is waiting for an operator to confirm or dismiss it", op.id)
-				continue
-			}
-		}
-		params := op.params
-		if op.paramsFor != nil {
-			var note string
-			if params, note = op.paramsFor(checks); note != "" {
-				lifecycleLog.Info("startup: enqueueing %s with params %s: %s", op.id, bootParamsJSON(params), note)
-			}
-		}
-		opID, err := enqueue(ctx, op.id, params)
-		if err != nil {
-			lifecycleLog.Warn("startup: could not enqueue %s; it runs on the next boot or by hand: err=%s",
-				op.id, logger.SanitizeLogValue(err.Error()))
-			continue
-		}
-		lifecycleLog.Info("startup: enqueued %s as op %s", op.id, opID)
-	}
 }
 
 func allSet(keys []string, settingTrue func(key string) bool) bool {

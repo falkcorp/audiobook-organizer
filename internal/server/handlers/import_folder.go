@@ -11,6 +11,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/importer"
@@ -32,16 +33,16 @@ type ImportFolderHandler struct {
 	autoOrganize func() bool
 }
 
-// NewImportFolderHandler constructs an ImportFolderHandler. opEnqueuer, rootDir
+// NewImportFolderHandler constructs an ImportFolderHandler. start, rootDir
 // and autoOrganize are what POST /api/v1/import/file's handler is built with
 // (NewFilesystemHandler): they decide whether and how the created book is
-// organized. opEnqueuer may be nil; autoOrganize may be nil (read as off).
+// organized. autoOrganize may be nil (read as off).
 // holds is how the handler asks whether the caller may organize (the route
 // itself only requires scan.trigger); nil means the caller may not.
 func NewImportFolderHandler(
 	folderImporter FolderImporter,
 	publisher topics.Publisher,
-	opEnqueuer SplitBookOpEnqueuer,
+	start taskstart.Starter,
 	rootDir string,
 	autoOrganize func() bool,
 	holds PermissionHolds,
@@ -49,7 +50,7 @@ func NewImportFolderHandler(
 	return &ImportFolderHandler{
 		importer:     folderImporter,
 		publisher:    publisher,
-		organizer:    importOrganizer{opEnqueuer: opEnqueuer, rootDir: rootDir, holds: holds},
+		organizer:    importOrganizer{start: start, rootDir: rootDir, holds: holds},
 		autoOrganize: autoOrganize,
 	}
 }

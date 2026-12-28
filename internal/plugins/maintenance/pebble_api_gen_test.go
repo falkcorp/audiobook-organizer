@@ -465,7 +465,6 @@ type pebbleAPI interface {
 	GetWorkByID(id string) (*database.Work, error)
 	GuestPolicyGrants() database.InviteEmailGrantStore
 	HasLSHIndex(bookFileID string) bool
-	HasOperationV2WithStatus(defID string, status string) (found bool, err error)
 	HasRetiredVersions() (bool, error)
 	HoldReviewItemClaim(id string, token string) (*database.ReviewItem, error)
 	HoldSeries(id int, holder string) error

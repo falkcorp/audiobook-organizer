@@ -111,7 +111,6 @@ internal/server/diagnostics_ai_ops_head_test.go
 internal/server/diagnostics_ai_resume_test.go
 internal/server/duplicates_ops_head_test.go
 internal/server/duplicates_ops_trashed_loser_test.go
-internal/server/edit_write_back_test.go
 internal/server/embedding_backfill.go
 internal/server/embedding_backfill_test.go
 internal/server/entities_ops_head_test.go
@@ -125,14 +124,10 @@ internal/server/handlers/activity_type_alias_test.go
 internal/server/handlers/ai.go
 internal/server/handlers/entities/interfaces.go
 internal/server/handlers/entities/mocks/mock_operations_registry.go
-internal/server/handlers/filesystem_autoscan_test.go
-internal/server/handlers/import_folder_test.go
 internal/server/handlers/mocks/mock_operations_registry.go
-internal/server/handlers/mocks/mock_split_book_op_enqueuer.go
 internal/server/handlers/opaccess/file_moves.go
 internal/server/handlers/repairs/handler.go
 internal/server/handlers/repairs/handler_test.go
-internal/server/handlers/split_book.go
 internal/server/handlers/user_merge.go
 internal/server/handlers/user_merge_test.go
 internal/server/head_op_registrars_test.go
@@ -175,7 +170,6 @@ internal/server/purge_soft_deleted_op_head_test.go
 internal/server/purge_soft_deleted_op_test.go
 internal/server/reconcile_ops_head_test.go
 internal/server/reconcile_scan_merge_test.go
-internal/server/rename_decision_routes_test.go
 internal/server/repairs_permission_wiring_test.go
 internal/server/retired_apply_round2_test.go
 internal/server/select_all_per_user_filters_test.go
