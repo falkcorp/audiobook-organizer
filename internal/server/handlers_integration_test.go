@@ -53,7 +53,7 @@ func newEntitiesHandler(s *Server) *entities.Handler {
 		s.storeForWiring(),
 		s.workService,
 		s.authorSeriesService,
-		s.opRegistry,
+		s.starter(),
 		s.authorsCache,
 		s.seriesCache,
 		s.dedupCache,

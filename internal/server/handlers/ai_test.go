@@ -18,12 +18,14 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/aiscan"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	databasemocks "github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart/taskstarttest"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	handlersmocks "github.com/falkcorp/audiobook-organizer/internal/server/handlers/mocks"
+	"github.com/falkcorp/mediacore/tasks"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
 
@@ -71,27 +73,26 @@ func newAIHandler(
 		scanStore,
 		pipeline,
 		updater,
-		nil, // registry; see newAIHandlerWithRegistry
+		taskstart.Starter{}, // see newAIHandlerWithClient
 		func(b *database.Book) any { return b },
 		nil, // parser: disabled
 		nil, // connection test: unavailable
 	)
 }
 
-// newAIHandlerWithRegistry is newAIHandler plus an operations registry. StartScan
-// needs one since the AI scan became a v2 operation: it creates the scan, then
-// enqueues ai.author-scan to run it.
-func newAIHandlerWithRegistry(
+// newAIHandlerWithClient is newAIHandler plus a task client: StartScan creates the
+// scan, then starts the job that runs it.
+func newAIHandlerWithClient(
 	scanStore handlers.AIScanStore,
 	pipeline handlers.AIPipeline,
-	registry handlers.OperationsRegistry,
+	client *taskstarttest.Client,
 ) *handlers.AIHandler {
 	return handlers.NewAIHandler(
 		nil,
 		scanStore,
 		pipeline,
 		nil,
-		registry,
+		taskstart.New(client.Provider()),
 		func(b *database.Book) any { return b },
 		nil,
 		nil,
@@ -136,7 +137,7 @@ func TestAIHandler_TestConnection_ReportsTheTest(t *testing.T) {
 		"healthy":   {nil, http.StatusOK},
 		"unhealthy": {errors.New("no enabled AI endpoint reported healthy"), http.StatusInternalServerError},
 	} {
-		h := handlers.NewAIHandler(nil, nil, nil, nil, nil, func(b *database.Book) any { return b }, nil,
+		h := handlers.NewAIHandler(nil, nil, nil, nil, taskstart.Starter{}, func(b *database.Book) any { return b }, nil,
 			func(context.Context) error { return tc.err })
 		c, w := newAICtx(http.MethodPost, "/ai/test-connection", `{"api_key":"ignored"}`, nil)
 		h.TestConnection(c)
@@ -207,15 +208,16 @@ func TestAIHandler_StartScan_NoPipeline_500(t *testing.T) {
 	assert.Equal(t, http.StatusInternalServerError, w.Code)
 }
 
-func TestAIHandler_StartScan_NoRegistry_500(t *testing.T) {
+// TestAIHandler_StartScan_NoTaskClient_500: with nothing to run the scan, the
+// row it just created is canceled, not left "pending" to refuse every later scan.
+func TestAIHandler_StartScan_NoTaskClient_500(t *testing.T) {
 	pipe := handlersmocks.NewMockAIPipeline(t)
-	h := newAIHandlerWithRegistry(nil, pipe, nil)
+	pipe.EXPECT().CreateScan("realtime").Return(&database.Scan{ID: 5}, nil).Once()
+	pipe.EXPECT().CancelScan(5).Return(nil).Once()
+	h := handlers.NewAIHandler(nil, nil, pipe, nil, taskstart.Starter{}, nil, nil, nil)
 	c, w := newAICtx(http.MethodPost, "/ai/scans", `{"mode":"realtime"}`, nil)
 	h.StartScan(c)
 	assert.Equal(t, http.StatusInternalServerError, w.Code)
-	// The scan must not be created when there is nothing to run it — otherwise
-	// an orphan scan row is left at "pending" forever. NewMockAIPipeline(t)
-	// asserts expectations on cleanup, and CreateScan has none.
 }
 
 // TestAIHandler_StartScan_NoCapableEndpoint_503: a scan no endpoint can run is
@@ -223,8 +225,8 @@ func TestAIHandler_StartScan_NoRegistry_500(t *testing.T) {
 // CreateScan), with the readiness refusal in the message.
 func TestAIHandler_StartScan_NoCapableEndpoint_503(t *testing.T) {
 	pipe := handlersmocks.NewMockAIPipeline(t)
-	reg := handlersmocks.NewMockOperationsRegistry(t)
-	h := newAIHandlerWithRegistry(nil, pipe, reg).WithScanReadiness(func() error {
+	client := &taskstarttest.Client{}
+	h := newAIHandlerWithClient(nil, pipe, client).WithScanReadiness(func() error {
 		return &coreai.NoCapableEndpointError{Capability: "books.author_discovery"}
 	})
 	c, w := newAICtx(http.MethodPost, "/ai/scans", `{"mode":"realtime"}`, nil)
@@ -237,14 +239,12 @@ func TestAIHandler_StartScan_NoCapableEndpoint_503(t *testing.T) {
 // its id can be returned now), enqueue the op that runs it, then link the two.
 func TestAIHandler_StartScan_OK_202(t *testing.T) {
 	pipe := handlersmocks.NewMockAIPipeline(t)
-	reg := handlersmocks.NewMockOperationsRegistry(t)
+	client := &taskstarttest.Client{Ref: tasks.RunRef{ID: "op-abc"}}
 
 	pipe.EXPECT().CreateScan("realtime").Return(&database.Scan{ID: 7}, nil).Once()
-	reg.EXPECT().EnqueueOp(mock.Anything, "ai.author-scan", mock.Anything).
-		Return("op-abc", nil).Once()
 	pipe.EXPECT().LinkOperation(7, "op-abc").Return(nil).Once()
 
-	h := newAIHandlerWithRegistry(nil, pipe, reg).WithScanReadiness(func() error { return nil })
+	h := newAIHandlerWithClient(nil, pipe, client).WithScanReadiness(func() error { return nil })
 	c, w := newAICtx(http.MethodPost, "/ai/scans", `{"mode":"realtime"}`, nil)
 	h.StartScan(c)
 
@@ -253,6 +253,7 @@ func TestAIHandler_StartScan_OK_202(t *testing.T) {
 	// status code would pass just as happily against a handler that enqueued
 	// nothing, since 202 is also what the old v1 path returned.
 	assert.Contains(t, w.Body.String(), `"operation_id":"op-abc"`)
+	assert.Equal(t, []string{`books.ai.author-scan live {"scan_id":7}`}, client.Lines())
 	assert.Contains(t, w.Body.String(), `"id":7`)
 }
 
@@ -261,14 +262,12 @@ func TestAIHandler_StartScan_OK_202(t *testing.T) {
 // cancel route but must not fail a request whose work is under way.
 func TestAIHandler_StartScan_LinkFails_Still202(t *testing.T) {
 	pipe := handlersmocks.NewMockAIPipeline(t)
-	reg := handlersmocks.NewMockOperationsRegistry(t)
+	client := &taskstarttest.Client{Ref: tasks.RunRef{ID: "op-xyz"}}
 
 	pipe.EXPECT().CreateScan("batch").Return(&database.Scan{ID: 9}, nil).Once()
-	reg.EXPECT().EnqueueOp(mock.Anything, "ai.author-scan", mock.Anything).
-		Return("op-xyz", nil).Once()
 	pipe.EXPECT().LinkOperation(9, "op-xyz").Return(errors.New("store down")).Once()
 
-	h := newAIHandlerWithRegistry(nil, pipe, reg)
+	h := newAIHandlerWithClient(nil, pipe, client)
 	c, w := newAICtx(http.MethodPost, "/ai/scans", `{"mode":"batch"}`, nil)
 	h.StartScan(c)
 
@@ -278,15 +277,15 @@ func TestAIHandler_StartScan_LinkFails_Still202(t *testing.T) {
 
 func TestAIHandler_StartScan_CreateScanError_500(t *testing.T) {
 	pipe := handlersmocks.NewMockAIPipeline(t)
-	reg := handlersmocks.NewMockOperationsRegistry(t)
+	client := &taskstarttest.Client{}
 	pipe.EXPECT().CreateScan("realtime").Return(nil, errors.New("boom")).Once()
 
-	h := newAIHandlerWithRegistry(nil, pipe, reg)
+	h := newAIHandlerWithClient(nil, pipe, client)
 	c, w := newAICtx(http.MethodPost, "/ai/scans", `{}`, nil) // bad body → defaults to realtime
 	h.StartScan(c)
 
 	assert.Equal(t, http.StatusInternalServerError, w.Code)
-	// reg has no EnqueueOp expectation: a scan that could not be created must
+	// a scan that could not be created must
 	// not enqueue an op that would then fail looking for it.
 }
 
@@ -294,11 +293,11 @@ func TestAIHandler_StartScan_CreateScanError_500(t *testing.T) {
 // and nothing is enqueued.
 func TestAIHandler_StartScan_AlreadyRunning_409(t *testing.T) {
 	pipe := handlersmocks.NewMockAIPipeline(t)
-	reg := handlersmocks.NewMockOperationsRegistry(t)
+	client := &taskstarttest.Client{}
 	pipe.EXPECT().CreateScan("realtime").
 		Return(nil, fmt.Errorf("create scan: %w", &database.ScanAlreadyRunningError{ScanID: 4, Status: "scanning"})).Once()
 
-	h := newAIHandlerWithRegistry(nil, pipe, reg)
+	h := newAIHandlerWithClient(nil, pipe, client)
 	c, w := newAICtx(http.MethodPost, "/ai/scans", `{"mode":"realtime"}`, nil)
 	h.StartScan(c)
 
@@ -328,10 +327,9 @@ func TestAIHandler_StartScan_ConcurrentStartsCreateExactlyOneScan(t *testing.T) 
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = scanStore.Close() })
 	pm := aiscan.NewPipelineManager(scanStore, oneAuthorStore{}, nil)
-	reg := handlersmocks.NewMockOperationsRegistry(t)
-	reg.EXPECT().EnqueueOp(mock.Anything, "ai.author-scan", mock.Anything).Return("op-1", nil).Maybe()
+	client := &taskstarttest.Client{Ref: tasks.RunRef{ID: "op-1"}}
 
-	h := newAIHandlerWithRegistry(scanStore, pm, reg)
+	h := newAIHandlerWithClient(scanStore, pm, client)
 	const starters = 8
 	codes := make([]int, starters)
 	var wg sync.WaitGroup
@@ -367,16 +365,15 @@ func TestAIHandler_StartScan_ConcurrentStartsCreateExactlyOneScan(t *testing.T) 
 
 func TestAIHandler_StartScan_EnqueueError_500(t *testing.T) {
 	pipe := handlersmocks.NewMockAIPipeline(t)
-	reg := handlersmocks.NewMockOperationsRegistry(t)
+	client := &taskstarttest.Client{}
 
 	pipe.EXPECT().CreateScan("realtime").Return(&database.Scan{ID: 11}, nil).Once()
-	reg.EXPECT().EnqueueOp(mock.Anything, "ai.author-scan", mock.Anything).
-		Return("", errors.New("queue full")).Once()
+	client.Err = errors.New("queue full")
 	// The scan row already exists and is not finished: left alone it would read as
 	// a running scan and refuse every later start, so it is canceled.
 	pipe.EXPECT().CancelScan(11).Return(nil).Once()
 
-	h := newAIHandlerWithRegistry(nil, pipe, reg)
+	h := newAIHandlerWithClient(nil, pipe, client)
 	c, w := newAICtx(http.MethodPost, "/ai/scans", `{"mode":"realtime"}`, nil)
 	h.StartScan(c)
 
@@ -463,34 +460,50 @@ func mergeResult(id int, keep int, ids ...int) database.ScanResult {
 func TestAIHandler_ApplyScanResults_EnqueuesTheApplyOpLive(t *testing.T) {
 	scanStore := handlersmocks.NewMockAIScanStore(t)
 	pipe := handlersmocks.NewMockAIPipeline(t)
-	reg := handlersmocks.NewMockOperationsRegistry(t)
+	client := &taskstarttest.Client{Ref: tasks.RunRef{ID: "op-apply"}}
 	scanStore.EXPECT().GetScan(9).Return(&database.Scan{ID: 9, Status: "complete"}, nil).Once()
 	pipe.EXPECT().EnsureKeepIDs(9).Return(nil).Once()
 	scanStore.EXPECT().GetScanResults(9).Return([]database.ScanResult{
 		mergeResult(1, 10, 10, 11), mergeResult(2, 20, 20, 21, 22),
 	}, nil).Once()
-	reg.EXPECT().EnqueueOp(mock.Anything, handlers.AIScanApplyDefID, mock.MatchedBy(func(p handlers.AIScanApplyOpParams) bool {
-		// A real apply says dry_run=false itself: the op's own default is a preview.
-		return p.ScanID == 9 && len(p.ResultIDs) == 2 && p.ResultIDs[0] == 1 && p.ResultIDs[1] == 2 &&
-			p.DryRun != nil && !*p.DryRun
-	})).Return("op-apply", nil).Once()
 
-	h := handlers.NewAIHandler(nil, scanStore, pipe, nil, reg, func(b *database.Book) any { return b }, nil, nil)
+	h := handlers.NewAIHandler(nil, scanStore, pipe, nil, taskstart.New(client.Provider()), func(b *database.Book) any { return b }, nil, nil)
 	c, w := newAICtx(http.MethodPost, "/ai/scans/9/apply", `{"result_ids":[1,2,2]}`, gin.Params{{Key: "id", Value: "9"}})
 	h.ApplyScanResults(c)
 
 	assert.Equal(t, http.StatusAccepted, w.Code)
 	assert.Contains(t, w.Body.String(), `"id":"op-apply"`)
 	assert.Contains(t, w.Body.String(), `"type":"ai.author-scan-apply"`)
+	assert.Equal(t, []string{`books.ai.author-scan-apply live {"scan_id":9,"result_ids":[1,2]}`}, client.Lines())
+}
+
+func TestAIHandler_ApplyScanResults_DryRunStartsAPreview(t *testing.T) {
+	scanStore := handlersmocks.NewMockAIScanStore(t)
+	pipe := handlersmocks.NewMockAIPipeline(t)
+	client := &taskstarttest.Client{Ref: tasks.RunRef{ID: "op-apply"}}
+	scanStore.EXPECT().GetScan(9).Return(&database.Scan{ID: 9, Status: "complete"}, nil).Once()
+	pipe.EXPECT().EnsureKeepIDs(9).Return(nil).Once()
+	scanStore.EXPECT().GetScanResults(9).Return([]database.ScanResult{
+		mergeResult(1, 10, 10, 11), mergeResult(2, 20, 20, 21, 22),
+	}, nil).Once()
+
+	h := handlers.NewAIHandler(nil, scanStore, pipe, nil, taskstart.New(client.Provider()), func(b *database.Book) any { return b }, nil, nil)
+	c, w := newAICtx(http.MethodPost, "/ai/scans/9/apply", `{"result_ids":[1,2,2],"dry_run":true}`, gin.Params{{Key: "id", Value: "9"}})
+	h.ApplyScanResults(c)
+
+	assert.Equal(t, http.StatusAccepted, w.Code)
+	assert.Contains(t, w.Body.String(), `"id":"op-apply"`)
+	assert.Contains(t, w.Body.String(), `"type":"ai.author-scan-apply"`)
+	assert.Equal(t, []string{`books.ai.author-scan-apply preview {"scan_id":9,"result_ids":[1,2]}`}, client.Lines())
 }
 
 // F5: applying from a superseded scan is refused with 409 and names the scan
 // that replaced it, before anything is queued.
 func TestAIHandler_ApplyScanResults_Superseded_409(t *testing.T) {
 	scanStore := handlersmocks.NewMockAIScanStore(t)
-	reg := handlersmocks.NewMockOperationsRegistry(t)
+	client := &taskstarttest.Client{}
 	scanStore.EXPECT().GetScan(9).Return(&database.Scan{ID: 9, Status: "superseded", SupersededBy: 12}, nil).Once()
-	h := handlers.NewAIHandler(nil, scanStore, nil, nil, reg, func(b *database.Book) any { return b }, nil, nil)
+	h := handlers.NewAIHandler(nil, scanStore, nil, nil, taskstart.New(client.Provider()), func(b *database.Book) any { return b }, nil, nil)
 	c, w := newAICtx(http.MethodPost, "/ai/scans/9/apply", `{"result_ids":[1,2]}`, gin.Params{{Key: "id", Value: "9"}})
 	h.ApplyScanResults(c)
 	assert.Equal(t, http.StatusConflict, w.Code)
@@ -499,9 +512,9 @@ func TestAIHandler_ApplyScanResults_Superseded_409(t *testing.T) {
 
 func TestAIHandler_ApplyScanResults_ScanNotFinished_409(t *testing.T) {
 	scanStore := handlersmocks.NewMockAIScanStore(t)
-	reg := handlersmocks.NewMockOperationsRegistry(t)
+	client := &taskstarttest.Client{}
 	scanStore.EXPECT().GetScan(9).Return(&database.Scan{ID: 9, Status: "scanning"}, nil).Once()
-	h := handlers.NewAIHandler(nil, scanStore, nil, nil, reg, func(b *database.Book) any { return b }, nil, nil)
+	h := handlers.NewAIHandler(nil, scanStore, nil, nil, taskstart.New(client.Provider()), func(b *database.Book) any { return b }, nil, nil)
 	c, w := newAICtx(http.MethodPost, "/ai/scans/9/apply", `{"result_ids":[1]}`, gin.Params{{Key: "id", Value: "9"}})
 	h.ApplyScanResults(c)
 	assert.Equal(t, http.StatusConflict, w.Code)
@@ -514,12 +527,12 @@ func TestAIHandler_ApplyScanResults_NonMergeRowIsRefused_400(t *testing.T) {
 	for _, action := range []string{"rename", "alias", "split", "reclassify", "skip"} {
 		t.Run(action, func(t *testing.T) {
 			scanStore := handlersmocks.NewMockAIScanStore(t)
-			reg := handlersmocks.NewMockOperationsRegistry(t)
+			client := &taskstarttest.Client{}
 			row := mergeResult(3, 10, 10, 11)
 			row.Suggestion.Action = action
 			scanStore.EXPECT().GetScan(9).Return(&database.Scan{ID: 9, Status: "complete"}, nil).Once()
 			scanStore.EXPECT().GetScanResults(9).Return([]database.ScanResult{mergeResult(1, 10, 10, 11), row}, nil).Once()
-			h := handlers.NewAIHandler(nil, scanStore, nil, nil, reg, func(b *database.Book) any { return b }, nil, nil)
+			h := handlers.NewAIHandler(nil, scanStore, nil, nil, taskstart.New(client.Provider()), func(b *database.Book) any { return b }, nil, nil)
 			c, w := newAICtx(http.MethodPost, "/ai/scans/9/apply", `{"result_ids":[1,3]}`, gin.Params{{Key: "id", Value: "9"}})
 			h.ApplyScanResults(c)
 			assert.Equal(t, http.StatusBadRequest, w.Code)
@@ -532,12 +545,12 @@ func TestAIHandler_ApplyScanResults_NonMergeRowIsRefused_400(t *testing.T) {
 
 func TestAIHandler_ApplyScanResults_UnknownAppliedAndKeeplessRows(t *testing.T) {
 	scanStore := handlersmocks.NewMockAIScanStore(t)
-	reg := handlersmocks.NewMockOperationsRegistry(t)
+	client := &taskstarttest.Client{}
 	applied := mergeResult(1, 10, 10, 11)
 	applied.Applied = true
 	scanStore.EXPECT().GetScan(9).Return(&database.Scan{ID: 9, Status: "complete"}, nil).Times(3)
 	scanStore.EXPECT().GetScanResults(9).Return([]database.ScanResult{applied, mergeResult(2, 0, 20, 21)}, nil).Times(3)
-	h := handlers.NewAIHandler(nil, scanStore, nil, nil, reg, func(b *database.Book) any { return b }, nil, nil)
+	h := handlers.NewAIHandler(nil, scanStore, nil, nil, taskstart.New(client.Provider()), func(b *database.Book) any { return b }, nil, nil)
 
 	c, w := newAICtx(http.MethodPost, "/ai/scans/9/apply", `{"result_ids":[1]}`, gin.Params{{Key: "id", Value: "9"}})
 	h.ApplyScanResults(c)
@@ -556,8 +569,8 @@ func TestAIHandler_ApplyScanResults_UnknownAppliedAndKeeplessRows(t *testing.T) 
 }
 
 func TestAIHandler_ApplyScanResults_EmptySelectionIsRefused_400(t *testing.T) {
-	reg := handlersmocks.NewMockOperationsRegistry(t)
-	h := handlers.NewAIHandler(nil, handlersmocks.NewMockAIScanStore(t), nil, nil, reg, func(b *database.Book) any { return b }, nil, nil)
+	client := &taskstarttest.Client{}
+	h := handlers.NewAIHandler(nil, handlersmocks.NewMockAIScanStore(t), nil, nil, taskstart.New(client.Provider()), func(b *database.Book) any { return b }, nil, nil)
 	c, w := newAICtx(http.MethodPost, "/ai/scans/9/apply", `{"result_ids":[]}`, gin.Params{{Key: "id", Value: "9"}})
 	h.ApplyScanResults(c)
 	assert.Equal(t, http.StatusBadRequest, w.Code)
@@ -565,8 +578,8 @@ func TestAIHandler_ApplyScanResults_EmptySelectionIsRefused_400(t *testing.T) {
 
 func TestAIHandler_ApplyScanResults_InvalidID_400(t *testing.T) {
 	scanStore := handlersmocks.NewMockAIScanStore(t)
-	reg := handlersmocks.NewMockOperationsRegistry(t)
-	h := handlers.NewAIHandler(nil, scanStore, nil, nil, reg, func(b *database.Book) any { return b }, nil, nil)
+	client := &taskstarttest.Client{}
+	h := handlers.NewAIHandler(nil, scanStore, nil, nil, taskstart.New(client.Provider()), func(b *database.Book) any { return b }, nil, nil)
 	c, w := newAICtx(http.MethodPost, "/ai/scans/x/apply", `{"result_ids":[1]}`, gin.Params{{Key: "id", Value: "x"}})
 	h.ApplyScanResults(c)
 	assert.Equal(t, http.StatusBadRequest, w.Code)
@@ -592,7 +605,7 @@ func TestAIHandler_GetScanResults_NamesAuthorsAndPairsDisagreements(t *testing.T
 	// GetAuthorByID follows the tombstone: 30 was merged away and answers as 10.
 	store.EXPECT().GetAuthorByID(30).Return(&database.Author{ID: 10, Name: "Kept One"}, nil).Once()
 
-	h := handlers.NewAIHandler(store, scanStore, pipe, nil, nil, func(b *database.Book) any { return b }, nil, nil)
+	h := handlers.NewAIHandler(store, scanStore, pipe, nil, taskstart.Starter{}, func(b *database.Book) any { return b }, nil, nil)
 	c, w := newAICtx(http.MethodGet, "/ai/scans/3/results", "", gin.Params{{Key: "id", Value: "3"}})
 	h.GetScanResults(c)
 

@@ -17,7 +17,6 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/headparams"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
@@ -347,7 +346,7 @@ func TestRunAll_ResumeFollowsRecordedChild(t *testing.T) {
 		{Status: "running", ProgressCurrent: 10, ProgressTotal: 100},
 		{Status: "completed"},
 	}
-	params := mustJSON(t, runAllState{DryRun: opmode.Live(),
+	params := mustJSON(t, runAllState{DryRun: headparams.Live(),
 		Plan:      []string{"embeddings", "acoustic", "find", "ai-review", "rescore-preview"},
 		StepIndex: 2,
 		ChildOpID: "old-find",
@@ -378,7 +377,7 @@ func TestRunAll_ResumeFollowsRecordedChild(t *testing.T) {
 
 func TestRunAll_ResumeCompletedChildAdvances(t *testing.T) {
 	p, reg, _, _ := newRunAllPlugin(t, true)
-	params := mustJSON(t, runAllState{DryRun: opmode.Live(),
+	params := mustJSON(t, runAllState{DryRun: headparams.Live(),
 		Plan: []string{"find", "ai-review"}, StepIndex: 0, ChildOpID: "done-find",
 	})
 	if err := p.runRunAll(context.Background(), params, &runAllReporter{}); err != nil {
@@ -392,7 +391,7 @@ func TestRunAll_ResumeCompletedChildAdvances(t *testing.T) {
 func TestRunAll_ResumeInterruptedChildReEnqueues(t *testing.T) {
 	p, reg, ops, _ := newRunAllPlugin(t, true)
 	ops.scripts["requeued-away"] = []database.OperationV2Row{{Status: "interrupted_dropped"}}
-	params := mustJSON(t, runAllState{DryRun: opmode.Live(),
+	params := mustJSON(t, runAllState{DryRun: headparams.Live(),
 		Plan: []string{"find", "ai-review"}, StepIndex: 0, ChildOpID: "requeued-away",
 	})
 	if err := p.runRunAll(context.Background(), params, &runAllReporter{}); err != nil {
@@ -411,7 +410,7 @@ func TestRunAll_ResumeInterruptedChildReEnqueues(t *testing.T) {
 func TestRunAll_ResumeBareInterruptedChildReEnqueues(t *testing.T) {
 	p, reg, ops, _ := newRunAllPlugin(t, true)
 	ops.scripts["legacy-interrupted"] = []database.OperationV2Row{{Status: "interrupted"}}
-	params := mustJSON(t, runAllState{DryRun: opmode.Live(),
+	params := mustJSON(t, runAllState{DryRun: headparams.Live(),
 		Plan: []string{"find", "ai-review"}, StepIndex: 0, ChildOpID: "legacy-interrupted",
 	})
 	if err := p.runRunAll(context.Background(), params, &runAllReporter{}); err != nil {
@@ -426,7 +425,7 @@ func TestRunAll_ResumeFailedChildStops(t *testing.T) {
 	p, reg, ops, previews := newRunAllPlugin(t, true)
 	msg := "boom"
 	ops.scripts["bad"] = []database.OperationV2Row{{Status: "failed", ErrorMessage: &msg}}
-	params := mustJSON(t, runAllState{DryRun: opmode.Live(), Plan: []string{"find", "rescore-preview"}, ChildOpID: "bad"})
+	params := mustJSON(t, runAllState{DryRun: headparams.Live(), Plan: []string{"find", "rescore-preview"}, ChildOpID: "bad"})
 	err := p.runRunAll(context.Background(), params, &runAllReporter{})
 	if err == nil || !strings.Contains(err.Error(), "boom") {
 		t.Fatalf("err = %v, want the child's failure", err)
@@ -471,7 +470,7 @@ func TestRunAll_MirrorsChildProgress(t *testing.T) {
 		{Status: "completed"},
 	}
 	rep := &runAllReporter{}
-	params := mustJSON(t, runAllState{DryRun: opmode.Live(), Plan: []string{"find"}})
+	params := mustJSON(t, runAllState{DryRun: headparams.Live(), Plan: []string{"find"}})
 	if err := p.runRunAll(context.Background(), params, rep); err != nil {
 		t.Fatal(err)
 	}
@@ -499,7 +498,7 @@ func TestRunAll_StalledChildIsNotHeartbeated(t *testing.T) {
 	stuck := database.OperationV2Row{Status: "running", ProgressCurrent: 7, ProgressTotal: 100, ProgressMessage: "stuck at 7"}
 	ops.byDef["dedup.full-scan"] = []database.OperationV2Row{stuck, stuck, stuck, stuck, stuck, {Status: "completed"}}
 	rep := &runAllReporter{}
-	params := mustJSON(t, runAllState{DryRun: opmode.Live(), Plan: []string{"find"}})
+	params := mustJSON(t, runAllState{DryRun: headparams.Live(), Plan: []string{"find"}})
 	if err := p.runRunAll(context.Background(), params, rep); err != nil {
 		t.Fatal(err)
 	}
@@ -540,7 +539,7 @@ func TestRunAll_CancelDuringWaitReturnsContextError(t *testing.T) {
 			cancel()
 		}
 	}}
-	err := p.runRunAll(ctx, mustJSON(t, runAllState{DryRun: opmode.Live(), Plan: []string{"find", "ai-review"}}), rep)
+	err := p.runRunAll(ctx, mustJSON(t, runAllState{DryRun: headparams.Live(), Plan: []string{"find", "ai-review"}}), rep)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want context.Canceled", err)
 	}
@@ -560,7 +559,7 @@ func TestRunAll_QueuedFirstStepCheckpointsNonZeroHighWater(t *testing.T) {
 		{Status: "queued"}, {Status: "queued"}, {Status: "completed"},
 	}
 	rep := &runAllReporter{}
-	if err := p.runRunAll(context.Background(), mustJSON(t, runAllState{DryRun: opmode.Live(), Plan: []string{"acoustic", "find"}}), rep); err != nil {
+	if err := p.runRunAll(context.Background(), mustJSON(t, runAllState{DryRun: headparams.Live(), Plan: []string{"acoustic", "find"}}), rep); err != nil {
 		t.Fatal(err)
 	}
 	// Find a checkpoint taken while step 0 was still in flight.

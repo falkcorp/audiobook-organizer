@@ -4,8 +4,8 @@
 package handlers_test
 
 import (
-	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -14,22 +14,13 @@ import (
 	"github.com/gin-gonic/gin"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart/taskstarttest"
 	"github.com/falkcorp/audiobook-organizer/internal/plugins/maintenance"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
+	"github.com/falkcorp/mediacore/tasks"
+	"slices"
 )
-
-type fakeCompactEnqueuer struct {
-	gotDef    string
-	gotParams any
-	returnID  string
-}
-
-func (f *fakeCompactEnqueuer) EnqueueOp(_ context.Context, defID string, params any, _ ...opsregistry.EnqueueOption) (string, error) {
-	f.gotDef = defID
-	f.gotParams = params
-	return f.returnID, nil
-}
 
 type fakeActiveLister struct{ rows []database.OperationV2Row }
 
@@ -50,19 +41,15 @@ func postCompact(t *testing.T, h *handlers.ActivityCompactHandler, body string) 
 }
 
 func TestCompactActivity_EnqueuesAndReturns202(t *testing.T) {
-	enq := &fakeCompactEnqueuer{returnID: "op-123"}
-	h := handlers.NewActivityCompactHandler(enq, fakeActiveLister{})
+	client := &taskstarttest.Client{Ref: tasks.RunRef{ID: "op-123"}}
+	h := handlers.NewActivityCompactHandler(taskstart.New(client.Provider()), fakeActiveLister{})
 
 	w := postCompact(t, h, `{"older_than_days": 14}`)
 	if w.Code != http.StatusAccepted {
 		t.Fatalf("status = %d, body %s; want 202", w.Code, w.Body.String())
 	}
-	if enq.gotDef != maintenance.CompactActivityLogDefID {
-		t.Errorf("enqueued def = %q, want %q", enq.gotDef, maintenance.CompactActivityLogDefID)
-	}
-	params, ok := enq.gotParams.(maintenance.CompactActivityLogParams)
-	if !ok || params.OlderThanDays != 14 {
-		t.Errorf("enqueued params = %#v, want OlderThanDays=14", enq.gotParams)
+	if got, want := client.Lines(), []string{`books.maintenance.compact-activity-log live {"older_than_days":14}`}; !slices.Equal(got, want) {
+		t.Errorf("started %q, want %q", got, want)
 	}
 
 	var body struct {
@@ -77,15 +64,15 @@ func TestCompactActivity_EnqueuesAndReturns202(t *testing.T) {
 }
 
 func TestCompactActivity_RejectsNegativeDays(t *testing.T) {
-	enq := &fakeCompactEnqueuer{returnID: "op-123"}
-	h := handlers.NewActivityCompactHandler(enq, fakeActiveLister{})
+	client := &taskstarttest.Client{Ref: tasks.RunRef{ID: "op-123"}}
+	h := handlers.NewActivityCompactHandler(taskstart.New(client.Provider()), fakeActiveLister{})
 
 	w := postCompact(t, h, `{"older_than_days": -3}`)
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d; want 400", w.Code)
 	}
-	if enq.gotDef != "" {
-		t.Error("an invalid request must not reach the registry")
+	if got := client.Lines(); got != nil {
+		t.Errorf("an invalid request started %q", got)
 	}
 }
 
@@ -118,8 +105,8 @@ func TestCompactActivity_DayCountValidation(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			enq := &fakeCompactEnqueuer{returnID: "op-1"}
-			h := handlers.NewActivityCompactHandler(enq, fakeActiveLister{})
+			client := &taskstarttest.Client{Ref: tasks.RunRef{ID: "op-1"}}
+			h := handlers.NewActivityCompactHandler(taskstart.New(client.Provider()), fakeActiveLister{})
 
 			w := postCompact(t, h, tc.body)
 			if w.Code != tc.wantCode {
@@ -129,28 +116,27 @@ func TestCompactActivity_DayCountValidation(t *testing.T) {
 				if !strings.Contains(w.Body.String(), tc.wantMsg) {
 					t.Errorf("body %s; want message containing %q", w.Body.String(), tc.wantMsg)
 				}
-				if enq.gotDef != "" {
-					t.Error("an invalid request must not reach the registry")
+				if got := client.Lines(); got != nil {
+					t.Errorf("an invalid request started %q", got)
 				}
 				return
 			}
-			params, ok := enq.gotParams.(maintenance.CompactActivityLogParams)
-			if !ok || enq.gotDef != maintenance.CompactActivityLogDefID || params.OlderThanDays != tc.wantDays {
-				t.Errorf("enqueued def=%q params=%#v; want %q OlderThanDays=%d",
-					enq.gotDef, enq.gotParams, maintenance.CompactActivityLogDefID, tc.wantDays)
+			want := []string{fmt.Sprintf(`books.maintenance.compact-activity-log live {"older_than_days":%d}`, tc.wantDays)}
+			if got := client.Lines(); !slices.Equal(got, want) {
+				t.Errorf("started %q, want %q", got, want)
 			}
 		})
 	}
 }
 
 func TestCompactActivity_409WhenDedupedOntoRunningOp(t *testing.T) {
-	// The registry hands back the id of the run already in flight; the handler
-	// recognises it from the active rows it saw before enqueueing.
-	enq := &fakeCompactEnqueuer{returnID: "op-running"}
+	// Core hands back the id of the run already in flight; the handler
+	// recognises it from the active rows it saw before starting.
+	client := &taskstarttest.Client{Ref: tasks.RunRef{ID: "op-running"}}
 	lister := fakeActiveLister{rows: []database.OperationV2Row{
 		{ID: "op-running", DefID: maintenance.CompactActivityLogDefID, Status: "running"},
 	}}
-	h := handlers.NewActivityCompactHandler(enq, lister)
+	h := handlers.NewActivityCompactHandler(taskstart.New(client.Provider()), lister)
 
 	w := postCompact(t, h, `{"older_than_days": 0}`)
 	if w.Code != http.StatusConflict {
@@ -161,8 +147,8 @@ func TestCompactActivity_409WhenDedupedOntoRunningOp(t *testing.T) {
 	}
 }
 
-func TestCompactActivity_500WithoutRegistry(t *testing.T) {
-	h := handlers.NewActivityCompactHandler(nil, nil)
+func TestCompactActivity_500WithoutATaskClient(t *testing.T) {
+	h := handlers.NewActivityCompactHandler(taskstart.Starter{}, nil)
 	w := postCompact(t, h, `{"older_than_days": 0}`)
 	if w.Code != http.StatusInternalServerError {
 		t.Fatalf("status = %d; want 500", w.Code)

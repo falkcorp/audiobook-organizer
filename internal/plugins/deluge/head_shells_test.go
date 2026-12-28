@@ -17,6 +17,7 @@ import (
 	delugeclient "github.com/falkcorp/audiobook-organizer/internal/deluge"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/headparams"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
 
@@ -176,7 +177,7 @@ func (p *headPlugin) handleBookRelocated(ctx context.Context, payload any) error
 	// up does not inherit the op's preview default by accident: a relocation
 	// event wants the move made, and an omitted dry_run would queue a run that
 	// moves nothing.
-	params := pathUpdateParams{BookID: bookID, DryRun: opmode.Live()}
+	params := pathUpdateParams{BookID: bookID, DryRun: headparams.Live()}
 	paramsBytes, err := json.Marshal(params)
 	if err != nil {
 		return fmt.Errorf("marshal params: %w", err)

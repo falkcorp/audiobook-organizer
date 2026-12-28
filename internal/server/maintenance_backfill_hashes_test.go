@@ -9,9 +9,9 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
+	"github.com/falkcorp/mediacore/tasks"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/store/aggtest"
@@ -20,11 +20,12 @@ import (
 )
 
 // postBackfillHashes POSTs backfill-file-hashes through the real handler and
-// waits for its operation to reach a terminal state, failing unless it completed.
-// Waiting for completion is what makes a "nothing was recorded" assertion mean
+// runs the native job it starts, failing unless it completed.
+// Requiring completion is what makes a "nothing was recorded" assertion mean
 // something: without it, a job that never ran would satisfy it.
 func postBackfillHashes(t *testing.T, s *Server, body string) string {
 	t.Helper()
+	runs := runNatively(t, s)
 	w := postMaintenanceJob(t, s, "backfill-file-hashes", body)
 	require.Equal(t, http.StatusAccepted, w.Code, "body = %s", w.Body.String())
 	var resp struct {
@@ -40,26 +41,8 @@ func postBackfillHashes(t *testing.T, s *Server, body string) string {
 	}
 	require.NotEmpty(t, opID, "body = %s", w.Body.String())
 
-	deadline := time.Now().Add(30 * time.Second)
-	for time.Now().Before(deadline) {
-		row, err := s.Ops().GetOperationV2(opID)
-		require.NoError(t, err)
-		if row != nil {
-			switch row.Status {
-			case "completed":
-				return opID
-			case "failed", "canceled", "cancelled", "interrupted":
-				msg := ""
-				if row.ErrorMessage != nil {
-					msg = *row.ErrorMessage
-				}
-				t.Fatalf("operation %s ended %q: %s", opID, row.Status, msg)
-			}
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	t.Fatalf("operation %s did not finish within 30s", opID)
-	return ""
+	require.NoError(t, runs.Errs[tasks.RunID(opID)])
+	return opID
 }
 
 // Through the real handler and the real job: no body is a preview that hashes

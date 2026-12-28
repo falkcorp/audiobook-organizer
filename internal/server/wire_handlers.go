@@ -4,7 +4,6 @@
 package server
 
 import (
-	"context"
 	"fmt"
 
 	audiobookspkg "github.com/falkcorp/audiobook-organizer/internal/audiobooks"
@@ -13,7 +12,6 @@ import (
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 	maintenanceplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/maintenance"
 	"github.com/falkcorp/audiobook-organizer/internal/regroup"
@@ -47,10 +45,10 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	userH.SetAuthEnabled(config.AppConfig.EnableAuth)
 	userH.SetInviteDelivery(s.inviteDelivery())
 	userH.SetGuestAccessRevoker(s.revokeGuestAccess)
-	// Typed-nil guards: a nil *Service or *Registry stored in an interface is
-	// non-nil, and the merge routes answer 503 only for a nil interface.
-	if um := s.UserMerge(); um != nil && s.opRegistry != nil {
-		userH.SetUserMerge(um, s.opRegistry, usermerge.DefaultGrants)
+	// Typed-nil guard: a nil *Service stored in an interface is non-nil, and the
+	// merge routes answer 503 only for a nil interface.
+	if um := s.UserMerge(); um != nil {
+		userH.SetUserMerge(um, s.starter(), usermerge.DefaultGrants)
 	}
 
 	s.wireAuthRoutes(api, authMiddleware, authH, apiKeyH)
@@ -65,7 +63,7 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 
 	// ── Instantiate Phase 2 handlers ─────────────────────────────────────────
 	cacheH := handlers.NewCacheHandler(s.metricsStore, s.storeForWiring(), s.metricsGatherer())
-	// Typed-nil guard as for compactEnqueuer below: a nil *Registry boxed into
+	// Typed-nil guard as for mcFileIOPool below: a nil *Registry boxed into
 	// the interface would pass the handler's nil check and then panic.
 	// The trash purge's activity row carries every user's progress summary;
 	// only a caller who may manage users reads it.
@@ -89,16 +87,9 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	}
 	activityOpts = append(activityOpts, handlers.WithActivityHiddenBooks(s.hiddenBookNames))
 	activityH := handlers.NewActivityHandler(s.activityService, s.storeForWiring(), activityOpts...)
-	// Typed-nil guard, as for mcFileIOPool below: s.opRegistry is a concrete
-	// pointer and a nil one boxed into the interface would pass the handler's
-	// nil check and then panic.
-	var compactEnqueuer handlers.CompactionEnqueuer
-	if s.opRegistry != nil {
-		compactEnqueuer = s.opRegistry
-	}
 	// The 409 for a compaction already queued or running reads the def's active
 	// runs: core's under the tasks flip (activeOpsLister).
-	activityCompactH := handlers.NewActivityCompactHandler(compactEnqueuer, s.activeOpsLister(maintenanceplugin.CompactActivityLogDefID))
+	activityCompactH := handlers.NewActivityCompactHandler(s.starter(), s.activeOpsLister(maintenanceplugin.CompactActivityLogDefID))
 	readingH := handlers.NewReadingHandler(s.storeForWiring())
 	splitBookH := handlers.NewSplitBookHandler(s.starter(), splitBookCands, s.storeForWiring())
 	// The metadata-cache handler needs the SAME file-I/O pool the single-book
@@ -189,10 +180,6 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	if s.authorSeriesService != nil {
 		entAuthorSeriesSvc = s.authorSeriesService
 	}
-	var entOpReg entities.OperationsRegistry
-	if s.opRegistry != nil {
-		entOpReg = s.opRegistry
-	}
 	// enrichBooks mirrors the original getAuthorBooks/getSeriesBooks loop: one
 	// batch fetch, then per-book enrichment in order. Returns a non-nil slice so
 	// the JSON "items" field is [] (never null) for an empty book list.
@@ -212,7 +199,7 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 		s.storeForWiring(),
 		entWorkSvc,
 		entAuthorSeriesSvc,
-		entOpReg,
+		s.starter(),
 		s.authorsCache,
 		s.seriesCache,
 		s.dedupCache,
@@ -311,10 +298,9 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	// dismiss / remove, bulk merge, stats, CSV/JSON export, the dedup / embed /
 	// acoustid / book-signature scan triggers, and per-segment acoustid compare).
 	// Guard typed-nil boxing for each interface-typed concrete-pointer dep so the
-	// handler's in-method nil guards (mirroring the old `s.opRegistry == nil` /
-	// `s.mergeService == nil` checks) hold: boxing a nil concrete pointer into an
-	// interface yields a non-nil interface and would defeat them. s.opRegistry,
-	// s.mergeService and s.dedupEngine are all wired before setupRoutes
+	// handler's in-method nil guards (such as `mergeService == nil`) hold: boxing a nil concrete pointer into an
+	// interface yields a non-nil interface and would defeat them. s.mergeService
+	// and s.dedupEngine are wired before setupRoutes
 	// (adoptServices) and never swapped post-wire, so snapshotting them
 	// here is safe. The store and the embedding store are passed as LAZY provider
 	// closures (not snapshots): the original handlers read s.Ops() / s.embeddingStore
@@ -361,10 +347,8 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	// async link/refresh/dedup/prune triggers, combine and its undo, series
 	// prune preview, and dedup-entry metadata validation; 15 handlers).
 	// Guard typed-nil boxing for each interface-typed concrete-pointer dep so the
-	// handler's in-method nil guards (mirroring the old `s.opRegistry == nil`,
-	// `s.metadataFetchService` checks) hold. s.opRegistry and
-	// s.metadataFetchService are both wired before
-	// setupRoutes and never swapped post-wire, so snapshotting them here is safe.
+	// handler's in-method nil guards hold. s.metadataFetchService is wired before
+	// setupRoutes and never swapped post-wire, so snapshotting it here is safe.
 	// The store is a LAZY provider closure (not a snapshot): the original handlers
 	// read s.Ops() at request time and a router-integration test swaps
 	// server.store post-wire; s.Ops() returns the database.Store interface so a
@@ -413,12 +397,6 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	if s.pipelineManager != nil {
 		aiPipeline = s.pipelineManager
 	}
-	// A nil *Registry must not become a non-nil interface: the handlers answer a
-	// clean 500 for a nil one.
-	var opReg handlers.OperationsRegistry
-	if s.opRegistry != nil {
-		opReg = s.opRegistry
-	}
 	var aiUpdater handlers.AudiobookUpdater
 	if s.audiobookUpdateService != nil {
 		aiUpdater = s.audiobookUpdateService
@@ -428,7 +406,7 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 		aiScanStore,
 		aiPipeline,
 		aiUpdater,
-		opReg,
+		s.starter(),
 		func(b *database.Book) any { return s.enrichBookForResponseSingle(b) },
 		s.aiParserOrDisabled(),
 		s.testAIConnection(),
@@ -449,7 +427,7 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 		diagMergeSvc,
 		s.embeddingStore,
 		s.aiScanStore,
-		opReg,
+		s.starter(),
 	).WithOpAccess(s.repairsOpAccess()).WithCoreRuns(s.coreRunRow).
 		WithAIReady(s.HasAIParsing)
 	// Runtime flight recorder snapshots (list + download). Guard typed-nil
@@ -543,16 +521,7 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	// (same semantics as s.perm: no-op with auth off, first-run bypass).
 	audiobooksH.SetPermissionCheck(audiobookshandler.PermissionCheck(s.permCheck()))
 	audiobooksH.SetPermissionHolds(audiobookshandler.PermissionHolds(s.permHolds()))
-	audiobooksH.SetPurgeEnqueuer(func(ctx context.Context, actorUserID string, params any) (string, error) {
-		if s.opRegistry == nil {
-			return "", fmt.Errorf("operation registry not initialized")
-		}
-		var opts []opsregistry.EnqueueOption
-		if actorUserID != "" {
-			opts = append(opts, opsregistry.WithActor(actorUserID))
-		}
-		return s.opRegistry.EnqueueOp(ctx, purgeSoftDeletedOpID, params, opts...)
-	})
+	audiobooksH.SetStarter(s.starter())
 	audiobooksH.SetEditWriteBack(s.writeEditToFiles)
 	audiobooksH.SetBatchWriteBack(s.queueBatchEditWriteBack)
 	// A force-rescan flags a book only where a scan would walk its folder

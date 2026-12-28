@@ -4,6 +4,7 @@
 package handlers_test
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"net/http"
 	"testing"
@@ -38,7 +39,7 @@ func TestDiagnosticsHandler_ApplySuggestions_DeleteOrphanHandsPrimaryOn(t *testi
 	next := f.Book(t, vptest.Spec{ID: "next", Group: "g", Primary: "false"})
 
 	store := diagOpStore{PebbleStore: f.S, op: diagSuggestionOp(`{"id":"s1","action":"delete_orphan","book_ids":["` + inc + `"]}`)}
-	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, nil)
+	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, taskstart.Starter{})
 	c, w := newDiagCtx(http.MethodPost, "/diagnostics/apply-suggestions",
 		`{"operation_id":"op-1","approved_suggestion_ids":["s1"]}`, nil)
 	h.ApplySuggestions(c)
@@ -62,7 +63,7 @@ func TestDiagnosticsHandler_ApplySuggestions_MergeVersionsSiblingMoveIsUndoable(
 	ls := f.Book(t, vptest.Spec{ID: "ls", Group: "G", Primary: "false"})
 
 	store := diagOpStore{PebbleStore: f.S, op: diagSuggestionOp(`{"id":"s1","action":"merge_versions","book_ids":["` + l + `","` + k + `"],"primary_id":"` + k + `"}`)}
-	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, nil)
+	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, taskstart.Starter{})
 	c, w := newDiagCtx(http.MethodPost, "/diagnostics/apply-suggestions",
 		`{"operation_id":"op-1","approved_suggestion_ids":["s1"]}`, nil)
 	h.ApplySuggestions(c)
@@ -101,7 +102,7 @@ func TestDiagnosticsHandler_ApplySuggestions_DeleteOrphanStampsTheTrashTime(t *t
 
 	before := time.Now()
 	store := diagOpStore{PebbleStore: f.S, op: diagSuggestionOp(`{"id":"s1","action":"delete_orphan","book_ids":["` + id + `"]}`)}
-	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, nil)
+	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, taskstart.Starter{})
 	c, w := newDiagCtx(http.MethodPost, "/diagnostics/apply-suggestions",
 		`{"operation_id":"op-1","approved_suggestion_ids":["s1"]}`, nil)
 	h.ApplySuggestions(c)

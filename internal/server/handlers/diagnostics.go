@@ -29,6 +29,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/applycap"
 	"github.com/falkcorp/audiobook-organizer/internal/audioguard"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/diagnostics"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
@@ -228,7 +229,7 @@ type DiagnosticsHandler struct {
 	mergeService   MergeService             // merge service (MergeBooks); may be nil
 	embeddingStore *database.EmbeddingStore // embeddings health stats; may be nil
 	aiScanStore    *database.AIScanStore    // ai-scan health stats; may be nil
-	registry       OperationsRegistry       // shared ops registry (EnqueueOp only)
+	start          taskstart.Starter        // starts the AI analysis
 	expired        expiredCounter           // ?deep=true expired-row count: single-flight + short cache
 	pcache         pcacheCounter            // ?deep=true shared provider-answer cache count
 
@@ -279,7 +280,7 @@ func (h *DiagnosticsHandler) WithOpAccess(a *opaccess.Repairs) *DiagnosticsHandl
 }
 
 // NewDiagnosticsHandler constructs a DiagnosticsHandler. Field/param order:
-// store, mergeService, embeddingStore, aiScanStore, registry. mergeService may
+// store, mergeService, embeddingStore, aiScanStore, start. mergeService may
 // be nil — ApplySuggestions replicates the server-side lazy construction
 // fallback.
 //
@@ -292,14 +293,14 @@ func NewDiagnosticsHandler(
 	mergeService MergeService,
 	embeddingStore *database.EmbeddingStore,
 	aiScanStore *database.AIScanStore,
-	registry OperationsRegistry,
+	start taskstart.Starter,
 ) *DiagnosticsHandler {
 	return &DiagnosticsHandler{
 		store:          store,
 		mergeService:   mergeService,
 		embeddingStore: embeddingStore,
 		aiScanStore:    aiScanStore,
-		registry:       registry,
+		start:          start,
 	}
 }
 
@@ -323,19 +324,15 @@ func (h *DiagnosticsHandler) SubmitAI(c *gin.Context) {
 		req.Category = "general"
 	}
 
-	if h.registry == nil {
-		httputil.RespondWithInternalError(c, "operations registry not initialized")
-		return
-	}
-
 	// Everything this used to do inline — collect books, build the JSONL, upload
 	// it, create the batch, then wait out a run that OpenAI may take 24h to
-	// finish — now belongs to the diagnostics.ai-analyze OperationDef, which
-	// reports progress and stores its result on its own v2 row. The handler's
+	// finish — now belongs to the books.diagnostics.ai-analyze job,
+	// which reports progress and stores its own result. The handler's
 	// only job is to enqueue it.
-	opID, err := h.registry.EnqueueOp(c.Request.Context(), DiagnosticsAIDefID, DiagnosticsAIOpParams{
-		Category:    req.Category,
-		Description: req.Description,
+	opID, err := h.start.Start(c.Request.Context(), taskstart.Request{
+		Kind:   "books.diagnostics.ai-analyze",
+		Params: DiagnosticsAIOpParams{Category: req.Category, Description: req.Description},
+		Route:  "diagnostics-submit-ai",
 	})
 	if err != nil {
 		httputil.InternalError(c, "failed to enqueue diagnostics AI analysis", err)

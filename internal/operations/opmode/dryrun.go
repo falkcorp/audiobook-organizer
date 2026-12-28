@@ -70,10 +70,3 @@ func ResolveDryRunDefault(opID string, snake, camel *bool, omitted bool) (bool, 
 	}
 	return omitted, nil
 }
-
-// Live returns a pointer to false: the explicit live flag an automated caller
-// sets on a params struct so its run does not fall to the preview default.
-func Live() *bool {
-	f := false
-	return &f
-}

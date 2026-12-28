@@ -18,18 +18,6 @@ func TestResolveDryRun_ErrorFailsTowardPreview(t *testing.T) {
 	}
 }
 
-func TestLivePointer(t *testing.T) {
-	if l := Live(); l == nil || *l {
-		t.Fatal("Live() must point at false")
-	}
-	// Distinct allocations: mutating one caller's flag cannot flip another's.
-	a, b := Live(), Live()
-	*a = true
-	if *b {
-		t.Fatal("Live() must return a fresh pointer each call")
-	}
-}
-
 // TestResolveDryRunDefault: an omitted mode takes the caller's default in
 // either direction, a stated mode wins over it, and a disagreement is refused
 // toward preview even when the default is live.

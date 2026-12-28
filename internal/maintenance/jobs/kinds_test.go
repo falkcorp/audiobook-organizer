@@ -300,7 +300,7 @@ func TestJobKinds_StoreFromRCWriter(t *testing.T) {
 				t.Errorf("job ctx operation ID = %q, want the run ID %q", id, rc.RunID())
 			}
 			wantParams := params
-			if declaresApplyKey(real) { // the shell sets the job's apply switch from the live mode
+			if DeclaresApplyKey(real) { // the shell sets the job's apply switch from the live mode
 				wantParams = `{"apply":true,"path_prefix":"/Gotham"}`
 			}
 			if raw := maintenance.RawParamsFromCtx(job.ctx); string(raw) != wantParams {

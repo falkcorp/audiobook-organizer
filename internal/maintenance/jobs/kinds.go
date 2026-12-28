@@ -277,7 +277,7 @@ func kindFor(job maintenance.MaintenanceJob, deps KindDeps, sched func(tasks.Kin
 		c.ConcurrencyKey = tasks.Key("books." + pol.ConcurrencyKey)
 	}
 	taskkit.SetSchedule(&c, kind, sched)
-	shell := kindShell{kind: kind, job: job, deps: deps, liveOnly: !AdvertisedDryRunDefault(job), derivesApply: declaresApplyKey(job)}
+	shell := kindShell{kind: kind, job: job, deps: deps, liveOnly: !AdvertisedDryRunDefault(job), derivesApply: DeclaresApplyKey(job)}
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, json.RawMessage]{Common: c, Run: shell.run}), nil
 }
 
@@ -546,9 +546,9 @@ func setParamBool(kind tasks.Kind, raw json.RawMessage, key string, v bool) (jso
 	return json.Marshal(m)
 }
 
-// declaresApplyKey reports whether the job's Policy().Params names an "apply"
+// DeclaresApplyKey reports whether the job's Policy().Params names an "apply"
 // switch (repoint-version-primary's second mode key).
-func declaresApplyKey(job maintenance.MaintenanceJob) bool {
+func DeclaresApplyKey(job maintenance.MaintenanceJob) bool {
 	t := reflect.TypeOf(job.Policy().Params)
 	for t != nil && t.Kind() == reflect.Pointer {
 		t = t.Elem()

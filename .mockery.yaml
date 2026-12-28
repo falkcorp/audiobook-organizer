@@ -179,7 +179,6 @@ packages:
       FilesystemStore:
       PlaylistStore:
       VersionsStore:
-      OperationsRegistry:
       AIScanStore:
       AIPipeline:
       AudiobookUpdater:
@@ -193,7 +192,6 @@ packages:
       EntitiesStore:
       WorkService:
       AuthorSeriesService:
-      OperationsRegistry:
   github.com/falkcorp/audiobook-organizer/internal/server/handlers/operations:
     config:
       dir: internal/server/handlers/operations/mocks

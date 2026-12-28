@@ -13,13 +13,13 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/mediacore/tasks"
 	"github.com/stretchr/testify/require"
 )
 
 // purgeViaAPI calls a purge-soft-deleted endpoint, requires the 202 + op id the
 // endpoint now answers (it used to purge inside the request and answer 200),
-// waits for the operation, and returns the result it stored. The endpoint is
+// runs the native job, and returns its result. The endpoint is
 // "DELETE .../purge-soft-deleted" for a real purge and
 // "POST .../purge-soft-deleted/preview" for a dry run.
 //
@@ -46,6 +46,7 @@ func purgeViaAPI(t *testing.T, server *Server, method, target string) audiobooks
 // describes, with no preview of its own.
 func purgeEndpoint(t *testing.T, server *Server, method, target string) audiobooks.PurgeResult {
 	t.Helper()
+	runs := runNatively(t, server)
 	req := httptest.NewRequest(method, target, nil)
 	w := httptest.NewRecorder()
 	server.router.ServeHTTP(w, req)
@@ -59,14 +60,12 @@ func purgeEndpoint(t *testing.T, server *Server, method, target string) audioboo
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &env))
 	require.NotEmpty(t, env.Data.ID, "the purge endpoint must answer with the operation id")
 
-	done := waitForOperationStatus(t, env.Data.ID, 30*time.Second)
-	require.Equal(t, "completed", done.Status)
-
-	row, err := database.GetGlobalStore().GetOperationV2(env.Data.ID)
+	id := tasks.RunID(env.Data.ID)
+	require.NoError(t, runs.Errs[id])
+	raw, err := json.Marshal(runs.Results[id])
 	require.NoError(t, err)
-	require.NotNil(t, row)
-	require.NotNil(t, row.ResultData, "the op must store its result for the UI")
+	require.NotEqual(t, "null", string(raw), "the job must return its result for the UI")
 	var res audiobooks.PurgeResult
-	require.NoError(t, json.Unmarshal([]byte(*row.ResultData), &res))
+	require.NoError(t, json.Unmarshal(raw, &res))
 	return res
 }

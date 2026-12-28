@@ -8,45 +8,38 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
-	"sync"
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart/taskstarttest"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/usermerge"
+	"github.com/falkcorp/mediacore/tasks"
 	"github.com/gin-gonic/gin"
 )
-
-type recordedEnqueue struct {
-	defID  string
-	params map[string]any
-}
-
-type fakeMergeEnqueuer struct {
-	mu    sync.Mutex
-	calls []recordedEnqueue
-}
-
-func (f *fakeMergeEnqueuer) EnqueueOp(_ context.Context, defID string, params any, _ ...opsregistry.EnqueueOption) (string, error) {
-	raw, _ := json.Marshal(params)
-	m := map[string]any{}
-	_ = json.Unmarshal(raw, &m)
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.calls = append(f.calls, recordedEnqueue{defID: defID, params: m})
-	return "op-1", nil
-}
 
 type mergeRig struct {
 	*inviteFixture
 	svc      *usermerge.Service
-	enq      *fakeMergeEnqueuer
+	client   *taskstarttest.Client
 	grants   *usermerge.Grants
 	admin    *database.User // survivor, and the actor
 	absorbed *database.User
 	viewer   *database.User
 	actor    *database.User
+}
+
+// grantToken is the grant token in a started merge's params.
+func grantToken(t *testing.T, params json.RawMessage) string {
+	t.Helper()
+	var p struct {
+		Grant string `json:"grant"`
+	}
+	if err := json.Unmarshal(params, &p); err != nil {
+		t.Fatal(err)
+	}
+	return p.Grant
 }
 
 // pinMergeConfig fixes the config the merge service reads (owner email, pinned
@@ -89,9 +82,9 @@ func newMergeRig(t *testing.T) *mergeRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := &mergeRig{inviteFixture: f, svc: svc, enq: &fakeMergeEnqueuer{}, grants: usermerge.NewGrants(),
+	r := &mergeRig{inviteFixture: f, svc: svc, client: &taskstarttest.Client{Ref: tasks.RunRef{ID: "op-1"}}, grants: usermerge.NewGrants(),
 		admin: admin, absorbed: gone, viewer: viewer, actor: admin}
-	f.h.SetUserMerge(svc, r.enq, r.grants)
+	f.h.SetUserMerge(svc, taskstart.New(r.client.Provider()), r.grants)
 	setActor := func(c *gin.Context) { c.Set("auth_user", r.actor) }
 	f.router.GET("/users/merges", setActor, f.h.ListUserMerges)
 	f.router.POST("/users/merges/:jid/resume", setActor, f.h.ResumeUserMerge)
@@ -141,8 +134,8 @@ func TestUserMergeRoutes_RequireAnAdminActor(t *testing.T) {
 	if w, _ := r.do(t, http.MethodPost, r.mergePath("preview"), nil); w.Code != http.StatusForbidden {
 		t.Errorf("a locked admin: %d, want 403", w.Code)
 	}
-	if len(r.enq.calls) != 0 {
-		t.Errorf("a refused caller enqueued %d operation(s)", len(r.enq.calls))
+	if len(r.client.Lines()) != 0 {
+		t.Errorf("a refused caller enqueued %d operation(s)", len(r.client.Lines()))
 	}
 }
 
@@ -179,23 +172,23 @@ func TestUserMergeRoutes_PreviewThenApplyEnqueuesWithAGrant(t *testing.T) {
 	if env.Plan.Digest != digest {
 		t.Errorf("the 409 carries plan digest %q, want the current %q so the page can refresh", env.Plan.Digest, digest)
 	}
-	if len(r.enq.calls) != 0 {
-		t.Fatalf("a refused apply enqueued %d operation(s)", len(r.enq.calls))
+	if len(r.client.Lines()) != 0 {
+		t.Fatalf("a refused apply enqueued %d operation(s)", len(r.client.Lines()))
 	}
 
 	w, data := r.do(t, http.MethodPost, r.mergePath("apply"), map[string]any{"digest": digest})
 	if w.Code != http.StatusAccepted || data["operation_id"] != "op-1" {
 		t.Fatalf("apply: %d %s", w.Code, w.Body.String())
 	}
-	if len(r.enq.calls) != 1 {
-		t.Fatalf("enqueued %d operations, want 1", len(r.enq.calls))
+	if len(r.client.Lines()) != 1 {
+		t.Fatalf("enqueued %d operations, want 1", len(r.client.Lines()))
 	}
-	c := r.enq.calls[0]
-	if c.defID != usermerge.OpDefID || c.params["dry_run"] != false || c.params["action"] != "apply" ||
-		c.params["survivor_id"] != r.admin.ID || c.params["absorbed_id"] != r.absorbed.ID || c.params["digest"] != digest {
-		t.Errorf("enqueued %+v", c)
+	start := r.client.Starts()[0]
+	tok := grantToken(t, start.Req.Params)
+	wantLine := `books.maintenance.user-merge live {"action":"apply","survivor_id":"` + r.admin.ID + `","absorbed_id":"` + r.absorbed.ID + `","digest":"` + digest + `","grant":"` + tok + `"}`
+	if start.String() != wantLine {
+		t.Errorf("started %s, want %s", start, wantLine)
 	}
-	tok, _ := c.params["grant"].(string)
 	want := usermerge.Grant{Action: usermerge.ActionApply, SurvivorID: r.admin.ID, AbsorbedID: r.absorbed.ID, Digest: digest}
 	if _, err := r.grants.Redeem(tok, r.admin.ID, want); err != nil {
 		t.Errorf("the minted grant does not redeem for the actor: %v", err)
@@ -218,8 +211,8 @@ func TestUserMergeRoutes_TheActorCannotBeTheMergedAwayAccount(t *testing.T) {
 	if w, _ := r.do(t, http.MethodPost, r.mergePath("apply"), map[string]any{"digest": "x"}); w.Code != http.StatusConflict {
 		t.Errorf("apply as the absorbed account: %d, want 409", w.Code)
 	}
-	if len(r.enq.calls) != 0 {
-		t.Errorf("enqueued %d operation(s)", len(r.enq.calls))
+	if len(r.client.Lines()) != 0 {
+		t.Errorf("enqueued %d operation(s)", len(r.client.Lines()))
 	}
 }
 
@@ -256,8 +249,8 @@ func TestUserMergeRoutes_TheSystemAccountIsNeverMerged(t *testing.T) {
 			t.Errorf("%s: apply %d, want 409", name, w.Code)
 		}
 	}
-	if len(r.enq.calls) != 0 {
-		t.Errorf("enqueued %d operation(s)", len(r.enq.calls))
+	if len(r.client.Lines()) != 0 {
+		t.Errorf("enqueued %d operation(s)", len(r.client.Lines()))
 	}
 	if u, _ := r.store.GetUserByID(sys.ID); u.MergedIntoUserID != "" {
 		t.Error("the system account was merged away")
@@ -307,7 +300,7 @@ func TestUserMergeRoutes_UnknownAccountIdsAre404(t *testing.T) {
 			t.Errorf("%s: %d %s, want 404", c.name, w.Code, w.Body.String())
 		}
 	}
-	if n := len(r.enq.calls); n != 0 {
+	if n := len(r.client.Lines()); n != 0 {
 		t.Errorf("%d operations enqueued for unknown accounts, want 0", n)
 	}
 }

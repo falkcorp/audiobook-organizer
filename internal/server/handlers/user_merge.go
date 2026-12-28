@@ -9,10 +9,9 @@ import (
 	"net/http"
 	"slices"
 
-	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 	"github.com/falkcorp/audiobook-organizer/internal/usermerge"
@@ -53,23 +52,16 @@ type UserMergeService interface {
 	ListJournals() ([]usermerge.JournalSummary, error)
 }
 
-// UserMergeEnqueuer starts the merge operation.
-type UserMergeEnqueuer interface {
-	EnqueueOp(ctx context.Context, defID string, params any, opts ...opsregistry.EnqueueOption) (string, error)
-}
-
-// SetUserMerge wires the merge routes (wire time). Either argument nil leaves
-// the routes answering 503.
-func (h *UserHandler) SetUserMerge(svc UserMergeService, enq UserMergeEnqueuer, grants *usermerge.Grants) {
-	h.merge, h.mergeEnqueuer, h.mergeGrants = svc, enq, grants
+// SetUserMerge wires the merge routes (wire time). A nil svc or grants
+// leaves the routes answering 503.
+func (h *UserHandler) SetUserMerge(svc UserMergeService, start taskstart.Starter, grants *usermerge.Grants) {
+	h.merge, h.mergeStart, h.mergeGrants = svc, start, grants
 }
 
 // mergeParams is the maintenance.user-merge parameter shape (the JSON names of
 // the plugin's userMergeParams; user_merge_test.go pins them against a real
-// operation definition). dry_run is a *bool and always set (enqueueMerge), so a
-// live run never depends on the omitted-means-preview default.
+// operation definition). The run mode is the start's, not a param.
 type mergeParams struct {
-	DryRun                   *bool  `json:"dry_run"`
 	Action                   string `json:"action"`
 	SurvivorID               string `json:"survivor_id,omitempty"`
 	AbsorbedID               string `json:"absorbed_id,omitempty"`
@@ -343,24 +335,19 @@ func (h *UserHandler) journalAction(c *gin.Context, action usermerge.Action, all
 // enqueues the operation that redeems it. The generic operations route cannot
 // start a live merge: without a grant from here the operation refuses.
 func (h *UserHandler) enqueueMerge(c *gin.Context, actorID string, g usermerge.Grant) {
-	if h.mergeEnqueuer == nil || h.mergeGrants == nil {
+	if h.mergeGrants == nil {
 		httputil.RespondWithServiceUnavailable(c, "operations registry not initialized")
 		return
 	}
-	ctx := c.Request.Context()
 	g.ActorID = actorID
 	tok, err := h.mergeGrants.Issue(g)
 	if err != nil {
 		httputil.InternalError(c, "merge grant", err)
 		return
 	}
-	// Dry-run is sent explicitly: omitted means preview, which would silently
-	// do nothing.
-	live := false
-	params := mergeParams{DryRun: &live, Action: string(g.Action), SurvivorID: g.SurvivorID, AbsorbedID: g.AbsorbedID,
+	params := mergeParams{Action: string(g.Action), SurvivorID: g.SurvivorID, AbsorbedID: g.AbsorbedID,
 		Digest: g.Digest, JournalID: g.JournalID, AcknowledgeOwnerIdentity: g.AcknowledgeOwnerIdentity, Grant: tok}
-	opID, err := h.mergeEnqueuer.EnqueueOp(ctx, UserMergeOpID, params,
-		opsregistry.WithActor(actorID), opsregistry.WithActorAuthMethod(string(auth.MethodFromContext(ctx))))
+	opID, err := h.mergeStart.Start(c.Request.Context(), taskstart.Request{Kind: "books.maintenance.user-merge", Params: params})
 	if err != nil {
 		// The grant is single-use and expires; a failed enqueue just leaves it unused.
 		httputil.InternalError(c, "enqueue "+UserMergeOpID, err)

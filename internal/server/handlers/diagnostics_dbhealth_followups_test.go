@@ -19,6 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/metrics"
 	"github.com/falkcorp/audiobook-organizer/internal/metrics/metricstest"
@@ -45,7 +46,7 @@ func TestGetDBHealth_EmbeddingsFromCensus(t *testing.T) {
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
 	c.Request = httptest.NewRequest(http.MethodGet, "/db-health", nil)
-	NewDiagnosticsHandler(p, nil, emb, nil, nil).GetDBHealth(c)
+	NewDiagnosticsHandler(p, nil, emb, nil, taskstart.Starter{}).GetDBHealth(c)
 	require.Equal(t, http.StatusOK, w.Code)
 
 	payload := dbHealthPayload(t, w.Body.Bytes())

@@ -16,6 +16,8 @@ import (
 
 	audiobookspkg "github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart/taskstarttest"
 	"github.com/falkcorp/audiobook-organizer/internal/cache"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
@@ -25,28 +27,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// fakeSeriesRenameRegistry records the one EnqueueOp call the series rename
-// handlers make. The whitebox handler tests in handlers_unit_test.go run on a
-// Server whose opRegistry is nil.
-type fakeSeriesRenameRegistry struct {
-	defID  string
-	params any
-}
-
-func (f *fakeSeriesRenameRegistry) EnqueueOp(_ context.Context, defID string, params any, _ ...opsregistry.EnqueueOption) (string, error) {
-	f.defID = defID
-	f.params = params
-	return "op-series-rename", nil
-}
-
-// newEntitiesHandlerWithRegistry is newEntitiesHandler with an injected
-// registry.
-func newEntitiesHandlerWithRegistry(s *Server, reg entities.OperationsRegistry) *entities.Handler {
+// newEntitiesHandlerWithClient is newEntitiesHandler with its own task client.
+func newEntitiesHandlerWithClient(s *Server, client *taskstarttest.Client) *entities.Handler {
 	return entities.New(
 		s.storeForWiring(),
 		s.workService,
 		s.authorSeriesService,
-		reg,
+		taskstart.New(client.Provider()),
 		s.authorsCache,
 		s.seriesCache,
 		s.dedupCache,
@@ -346,7 +333,7 @@ func TestSeriesRenameOp_UndoRefreshesSeriesList(t *testing.T) {
 	require.NoError(t, err)
 	srv := newSeriesRenameOpServer(st)
 	srv.authorSeriesService = audiobookspkg.NewAuthorSeriesService(st)
-	h := newEntitiesHandlerWithRegistry(srv, &fakeSeriesRenameRegistry{})
+	h := newEntitiesHandler(srv)
 	list := func() string {
 		w := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(w)

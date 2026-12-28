@@ -10,6 +10,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	databasemocks "github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -43,7 +44,7 @@ func TestDiagnosticsHandler_ApplySuggestions_LockedTitleIsSkippedNotOverwritten(
 	}, 2)
 	store.EXPECT().GetMetadataFieldStates("b1").Return(diagLockedRow("b1", database.FieldKeyTitle), nil).Times(2)
 
-	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, nil)
+	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, taskstart.Starter{})
 	c, w := newDiagCtx(http.MethodPost, "/diagnostics/apply-suggestions",
 		`{"operation_id":"op-1","approved_suggestion_ids":["s1","s2"]}`, nil)
 	h.ApplySuggestions(c)
@@ -92,7 +93,7 @@ func TestDiagnosticsHandler_ApplySuggestions_LockedSeriesBlocksReassign(t *testi
 	}, 1)
 	store.EXPECT().GetMetadataFieldStates("b1").Return(diagLockedRow("b1", database.FieldKeySeriesName), nil)
 
-	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, nil)
+	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, taskstart.Starter{})
 	c, w := newDiagCtx(http.MethodPost, "/diagnostics/apply-suggestions",
 		`{"operation_id":"op-1","approved_suggestion_ids":["s2"]}`, nil)
 	h.ApplySuggestions(c)
@@ -114,7 +115,7 @@ func TestDiagnosticsHandler_ApplySuggestions_LockReadErrorFailsTheSuggestion(t *
 	// written (the helper records a write only when the callback returns nil).
 	written := diagExpectModifyBook(store, func() *database.Book { return &database.Book{ID: "b1", Title: "Old"} }, 1)
 
-	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, nil)
+	h := handlers.NewDiagnosticsHandler(store, nil, nil, nil, taskstart.Starter{})
 	c, w := newDiagCtx(http.MethodPost, "/diagnostics/apply-suggestions",
 		`{"operation_id":"op-1","approved_suggestion_ids":["s1"]}`, nil)
 	h.ApplySuggestions(c)
