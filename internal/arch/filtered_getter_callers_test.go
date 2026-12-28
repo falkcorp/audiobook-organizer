@@ -57,8 +57,6 @@ var reviewedFilteredGetterCallers = map[string]string{
 	"internal/books/store/pebble_store_scancache.go|PebbleStore.UpdateBookFileScanCache|GetBookFileByPath":     liveByIntent + "Stamps mtime/size on the live row at the path; a retired row is not scanned, and no row is created from nil.",
 	"internal/books/store/retired_mock_store.go|MockStore.GetBookFileByPIDIncludingRetired|GetBookFileByPID":   "MockStore holds no retired rows, so its live reader is its including-retired reader.",
 	"internal/books/store/retired_mock_store.go|MockStore.GetBookFileByPathIncludingRetired|GetBookFileByPath": "MockStore holds no retired rows, so its live reader is its including-retired reader.",
-	"pkg/ops/opstest/fakes.go|FakeBooks.GetBookFileByPath|GetBookFileByPath":                                   "Test fake delegating to its own in-memory store.",
-	"pkg/ops/opstest/store.go|worldStore.GetBookFileByPath|GetBookFileByPath":                                  "Test fake delegating to its own in-memory store.",
 
 	// --- Deliberately live after the retired check.
 	"internal/scanner/known_copies.go|storeContentOwners|GetBookBySegmentFileHash":           "Asked only while memdb warms up, for a LIVE book that has the content. A nil answer is not read as free: the book is only not held back as a copy, and lookupScanExisting has already judged retired content (RetiredHoldersOfHash) before this runs.",

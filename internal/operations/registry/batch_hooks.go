@@ -12,8 +12,9 @@ import (
 )
 
 // RunnerHooks are the executor's and the batch runner's injection points for
-// the operations test harness (pkg/ops/opstest, 05-PR6). Production never
-// sets them: a registry built without Options.RunnerHooksForTest gives every
+// an operations test harness. The harness (pkg/ops/opstest, 05-PR6) is deleted
+// and nothing sets them now; they go with this package. Production never set
+// them: a registry built without Options.RunnerHooksForTest gives every
 // run nil hooks, so each hook point below costs one nil check. A hook runs on
 // the goroutine that reaches its point and may block it; the harness's
 // seeded scheduler and its fault injectors do.

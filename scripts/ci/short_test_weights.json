@@ -57,6 +57,5 @@
   "internal/telemetrypolicy": 69,
   "internal/transcribe": 146,
   "internal/undo": 229,
-  "internal/versions": 45,
-  "pkg/ops/opstest": 347
+  "internal/versions": 45
 }
