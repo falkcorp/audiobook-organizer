@@ -923,6 +923,8 @@ type probeFixer struct {
 	afterIDs  []string
 	afterErr  error
 	afterSeen bool
+	// undeclaredErr is what starting undeclaredKind answered.
+	undeclaredErr error
 }
 
 type probeScopeKey struct{}
@@ -962,12 +964,55 @@ func (f *probeFixer) BeginApply(ctx context.Context, dry bool) (context.Context,
 	return context.WithValue(ctx, probeScopeKey{}, "scope"), func() { f.ended.Add(1) }
 }
 
-func (f *probeFixer) AfterApply(ctx context.Context, ids []string) (string, error) {
+// followKind is the kind the probe's follow-up starts; undeclaredKind is one it
+// does not name in FollowUpKinds.
+const (
+	followKind     = tasks.Kind("books.probe-follow-up")
+	undeclaredKind = tasks.Kind("books.probe-undeclared")
+)
+
+func (f *probeFixer) FollowUpKinds() []tasks.Kind { return []tasks.Kind{followKind} }
+
+func (f *probeFixer) AfterApply(ctx context.Context, start StartFollowUp, ids []string) (tasks.RunID, error) {
 	f.note("after", ctx)
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.afterIDs, f.afterSeen = ids, true
-	return "op-follow", f.afterErr
+	if f.afterErr != nil {
+		return "", f.afterErr
+	}
+	_, f.undeclaredErr = start(undeclaredKind, nil)
+	return start(followKind, ids)
+}
+
+// enqueueRun is a FakeRun that records the children it is asked for.
+type enqueueRun struct {
+	*taskstest.FakeRun
+	kinds  []tasks.Kind
+	params []any
+}
+
+func (r *enqueueRun) Enqueue(k tasks.Kind, params any, _ ...tasks.StartOption) (tasks.RunRef, error) {
+	r.kinds, r.params = append(r.kinds, k), append(r.params, params)
+	return tasks.RunRef{ID: "follow-1"}, nil
+}
+
+// The follow-up is a child of the apply run (RC.Enqueue), of a kind the
+// fixer's kind declares; any other is refused before it reaches the executor.
+func TestRepairsKinds_FollowUpIsADeclaredChildOfTheApply(t *testing.T) {
+	s := newMemStore()
+	seed(s)
+	f := &probeFixer{trimFixer: &trimFixer{s: s}}
+	kt := newKit(t, s, f)
+	require.Equal(t, []tasks.Kind{followKind}, kt.k.common().Enqueues)
+	require.Empty(t, newKit(t, s, &trimFixer{s: s}).k.common().Enqueues, "a fixer with no follow-up declares no child")
+
+	kt.plan(context.Background())
+	host := &enqueueRun{FakeRun: taskstest.NewFakeRun(context.Background(), kt.kind())}
+	require.NoError(t, kt.k.afterApply(tasks.NewRC(host), []string{"b2", "b1"}))
+	require.Equal(t, []tasks.Kind{followKind}, host.kinds)
+	require.Equal(t, []any{[]string{"b1", "b2"}}, host.params)
+	require.ErrorContains(t, f.undeclaredErr, string(undeclaredKind))
 }
 
 func TestRepairsKinds_StoresScopeAndFollowUp(t *testing.T) {

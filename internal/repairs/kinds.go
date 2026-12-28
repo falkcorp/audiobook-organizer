@@ -210,6 +210,9 @@ func (k *repairKind) common() tasks.Common {
 		PreviewKey:     PlanConcurrencyKey,
 		Approval:       &tasks.Approval{PlanRequired: true},
 	}
+	if aa, ok := f.(AfterApplier); ok {
+		c.Enqueues = aa.FollowUpKinds()
+	}
 	// A kind whose fixer atoms or whose route gate do not resolve is left with
 	// no Perms, which Problems reports as a missing Start: it fails closed
 	// rather than registering with the default viewer rule.
@@ -619,9 +622,7 @@ func (k *repairKind) afterApply(rc *tasks.RC, applied []string) error {
 			rs = nil
 		}
 	}
-	// Not rc.Context(): a cancelled apply still leaves the books its finished
-	// rows wrote, and their follow-up is owed all the same.
-	ctx := context.WithoutCancel(rc.Context())
+	ctx := rc.Context()
 	var (
 		mu   sync.Mutex
 		seen = map[string]bool{}
@@ -665,7 +666,15 @@ func (k *repairKind) afterApply(rc *tasks.RC, applied []string) error {
 	if rs != nil {
 		bound = rs.bind(bound)
 	}
-	followUp, err := aa.AfterApply(bound, ids)
+	declared := aa.FollowUpKinds()
+	start := func(kind tasks.Kind, params any) (tasks.RunID, error) {
+		if !slices.Contains(declared, kind) {
+			return "", fmt.Errorf("repairs: %s starts %s and does not name it in FollowUpKinds", f.ID(), kind)
+		}
+		ref, err := rc.Enqueue(kind, params)
+		return ref.ID, err
+	}
+	followUp, err := aa.AfterApply(bound, start, ids)
 	if err != nil {
 		rc.Log().Warn("repairs follow-up for applied books not started", "fixer", f.ID(), "books", len(ids), "err", err)
 		return nil

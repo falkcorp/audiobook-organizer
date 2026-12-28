@@ -1,6 +1,3 @@
 # file: internal/arch/testdata/headjobs/enqueue_op.txt
 # guid: 885f59f6-b09e-4777-a2bb-b916569eb70c
 # Shrink-only: see internal/arch/head_jobs_ratchet_test.go.
-internal/plugins/maintenance/author_named_series_fixer.go 1
-internal/plugins/maintenance/scan_title_revert_fixer.go 1
-internal/server/server_maintenance_deps.go 1

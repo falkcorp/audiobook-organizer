@@ -23,10 +23,10 @@ var activeFetchLog = logger.New("metabatch.active-fetch")
 // CandidateFetchDefID is the v2 OperationDef id for metadata candidate fetches.
 const CandidateFetchDefID = "metadata.candidate-fetch"
 
-// candidateFetchKind and candidateFetchRetiredKind are the core kinds of
+// CandidateFetchKind and candidateFetchRetiredKind are the core kinds of
 // candidate-fetch runs: today's, and the one imported pre-cutover runs keep.
 const (
-	candidateFetchKind        tasks.Kind = "books." + CandidateFetchDefID
+	CandidateFetchKind        tasks.Kind = "books." + CandidateFetchDefID
 	candidateFetchRetiredKind tasks.Kind = "books.retired.metadata-candidate-fetch"
 )
 
@@ -83,7 +83,7 @@ func CandidateFetchOps(ctx context.Context, store CandidateFetchOpLister, client
 	}
 
 	if client != nil {
-		const retired, kind = candidateFetchRetiredKind, candidateFetchKind
+		const retired, kind = candidateFetchRetiredKind, CandidateFetchKind
 		// Core caps a page at 1000. Walk by cursor so older queued runs and
 		// history beyond page one survive even for a small caller limit.
 		q := tasks.RunQuery{Kinds: []tasks.Kind{kind, retired}, RunFilter: tasks.RunFilter{Limit: 1000}}

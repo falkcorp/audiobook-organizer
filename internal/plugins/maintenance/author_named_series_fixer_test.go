@@ -12,6 +12,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/mediacore/tasks"
+
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
@@ -20,21 +22,20 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/repairrun"
 )
 
-// ansEnqueueDeps records the operations the fixer enqueues.
-type ansEnqueueDeps struct {
-	fakeDeps
-	defIDs []string
+// followUps records the child runs an apply starts.
+type followUps struct {
+	kinds  []tasks.Kind
 	params []any
 	err    error
 }
 
-func (d *ansEnqueueDeps) EnqueueOp(_ context.Context, defID string, params any) (string, error) {
+func (d *followUps) enqueue(kind tasks.Kind, params any) (tasks.RunRef, error) {
 	if d.err != nil {
-		return "", d.err
+		return tasks.RunRef{}, d.err
 	}
-	d.defIDs = append(d.defIDs, defID)
+	d.kinds = append(d.kinds, kind)
 	d.params = append(d.params, params)
-	return "op-fetch-1", nil
+	return tasks.RunRef{ID: "op-fetch-1"}, nil
 }
 
 // ansLibrary is a small library covering every verdict and exclusion.
@@ -212,14 +213,14 @@ func TestAuthorNamedSeriesFixer_AutoFilledBookIsStillARow(t *testing.T) {
 // changed books, and is undoable both ways.
 func TestAuthorNamedSeriesFixer_ApplyUnlinksJournalsAndIsUndoable(t *testing.T) {
 	l := newANSLibrary(t)
-	deps := &ansEnqueueDeps{store: l.st}
-	f := newAuthorNamedSeriesFixer(&Plugin{deps: deps})
+	starts := &followUps{}
+	f := newAuthorNamedSeriesFixer(&Plugin{deps: fakeDeps{store: l.st}})
 	res, err := repairrun.Plan(context.Background(), f, nil, repairrun.Deps{Guard: l.st})
 	require.NoError(t, err)
 
 	const opID = "op-ans"
 	w := repairs.NewWriter(l.st, l.st, f.ID(), "bulk_update", "repairs-").WithJournal(l.st, l.st, opID)
-	out, err := repairrun.Apply(context.Background(), f, res, "plan-1", []string{l.elantris, l.coauthored}, repairrun.Deps{Guard: l.st, Writer: w, OpID: opID})
+	out, err := repairrun.Apply(context.Background(), f, res, "plan-1", []string{l.elantris, l.coauthored}, repairrun.Deps{Enqueue: starts.enqueue, Guard: l.st, Writer: w, OpID: opID})
 	require.NoError(t, err)
 	require.Equal(t, 1, out.Applied, "%v", out.ByOutcome)
 	assert.Equal(t, 1, out.ByOutcome[repairs.OutcomeNotApplicable], "the co-authored row is never written")
@@ -250,8 +251,8 @@ func TestAuthorNamedSeriesFixer_ApplyUnlinksJournalsAndIsUndoable(t *testing.T) 
 	assert.Equal(t, map[string]string{"series_id": itoa(l.junkSeries), "series_sequence": "1"}, fields)
 
 	// One forced fetch for the changed book, fetch only.
-	require.Equal(t, []string{metabatch.CandidateFetchDefID}, deps.defIDs)
-	p, ok := deps.params[0].(metabatch.FetchOpParams)
+	require.Equal(t, []tasks.Kind{metabatch.CandidateFetchKind}, starts.kinds)
+	p, ok := starts.params[0].(metabatch.FetchOpParams)
 	require.True(t, ok)
 	assert.Equal(t, []string{l.elantris}, p.BookIDs)
 	assert.False(t, p.Force, "series is no search input: a forced fetch would re-ask the same question")
@@ -272,7 +273,7 @@ func TestAuthorNamedSeriesFixer_ApplyUnlinksJournalsAndIsUndoable(t *testing.T) 
 // the write (no op-journaled marker refuses it).
 func TestAuthorNamedSeriesFixer_UndoLastApplyRestoresLink(t *testing.T) {
 	l := newANSLibrary(t)
-	f := newAuthorNamedSeriesFixer(&Plugin{deps: &ansEnqueueDeps{store: l.st}})
+	f := newAuthorNamedSeriesFixer(&Plugin{deps: fakeDeps{store: l.st}})
 	res, err := repairrun.Plan(context.Background(), f, nil, repairrun.Deps{Guard: l.st})
 	require.NoError(t, err)
 	w := repairs.NewWriter(l.st, l.st, f.ID(), "bulk_update", "repairs-").WithJournal(l.st, l.st, "op-undo")
@@ -295,12 +296,12 @@ func TestAuthorNamedSeriesFixer_UndoLastApplyRestoresLink(t *testing.T) {
 // not written; the plan writes nothing and enqueues nothing.
 func TestAuthorNamedSeriesFixer_ChangedSincePlan(t *testing.T) {
 	l := newANSLibrary(t)
-	deps := &ansEnqueueDeps{store: l.st}
-	f := newAuthorNamedSeriesFixer(&Plugin{deps: deps})
+	starts := &followUps{}
+	f := newAuthorNamedSeriesFixer(&Plugin{deps: fakeDeps{store: l.st}})
 	res, err := repairrun.Plan(context.Background(), f, nil, repairrun.Deps{Guard: l.st})
 	require.NoError(t, err)
 
-	assert.Empty(t, deps.defIDs, "the plan enqueues nothing")
+	assert.Empty(t, starts.kinds, "the plan enqueues nothing")
 
 	// The owner renumbers Elantris after the plan.
 	_, err = l.st.ModifyBook(l.elantris, func(b *database.Book) error { v := 7; b.SeriesSequence = &v; return nil })
@@ -310,11 +311,11 @@ func TestAuthorNamedSeriesFixer_ChangedSincePlan(t *testing.T) {
 	require.NoError(t, err)
 
 	w := repairs.NewWriter(l.st, l.st, f.ID(), "bulk_update", "repairs-").WithJournal(l.st, l.st, "op-csp")
-	out, err := repairrun.Apply(context.Background(), f, res, "plan-1", []string{l.elantris, l.warbreaker}, repairrun.Deps{Guard: l.st, Writer: w, OpID: "op-csp"})
+	out, err := repairrun.Apply(context.Background(), f, res, "plan-1", []string{l.elantris, l.warbreaker}, repairrun.Deps{Enqueue: starts.enqueue, Guard: l.st, Writer: w, OpID: "op-csp"})
 	require.NoError(t, err)
 	assert.Equal(t, 2, out.ChangedSincePlan, "%v", out.ByOutcome)
 	assert.Zero(t, out.Applied)
-	assert.Empty(t, deps.defIDs, "nothing applied, nothing fetched")
+	assert.Empty(t, starts.kinds, "nothing applied, nothing fetched")
 	b, err := l.st.GetBookByID(l.elantris)
 	require.NoError(t, err)
 	require.NotNil(t, b.SeriesID, "a changed row is not written")
@@ -339,12 +340,12 @@ func TestAuthorNamedSeriesFixer_ApplyCompareAndSet(t *testing.T) {
 // A failed enqueue fails no row and not the run: the writes were made.
 func TestAuthorNamedSeriesFixer_EnqueueFailureFailsNothing(t *testing.T) {
 	l := newANSLibrary(t)
-	deps := &ansEnqueueDeps{store: l.st, err: errors.New("queue down")}
-	f := newAuthorNamedSeriesFixer(&Plugin{deps: deps})
+	starts := &followUps{err: errors.New("queue down")}
+	f := newAuthorNamedSeriesFixer(&Plugin{deps: fakeDeps{store: l.st}})
 	res, err := repairrun.Plan(context.Background(), f, nil, repairrun.Deps{Guard: l.st})
 	require.NoError(t, err)
 	w := repairs.NewWriter(l.st, l.st, f.ID(), "bulk_update", "repairs-").WithJournal(l.st, l.st, "op-enq")
-	out, err := repairrun.Apply(context.Background(), f, res, "plan-1", []string{l.elantris}, repairrun.Deps{Guard: l.st, Writer: w, OpID: "op-enq"})
+	out, err := repairrun.Apply(context.Background(), f, res, "plan-1", []string{l.elantris}, repairrun.Deps{Enqueue: starts.enqueue, Guard: l.st, Writer: w, OpID: "op-enq"})
 	require.NoError(t, err)
 	assert.Equal(t, 1, out.Applied)
 }
@@ -355,16 +356,16 @@ func TestAuthorNamedSeriesFixer_EnqueueFailureFailsNothing(t *testing.T) {
 // both may re-plan first and hide a sibling-dependent fingerprint).
 func TestAuthorNamedSeriesFixer_SiblingsApplyTogether(t *testing.T) {
 	l := newANSLibrary(t)
-	deps := &ansEnqueueDeps{store: l.st}
-	f := newAuthorNamedSeriesFixer(&Plugin{deps: deps})
+	starts := &followUps{}
+	f := newAuthorNamedSeriesFixer(&Plugin{deps: fakeDeps{store: l.st}})
 	res, err := repairrun.Plan(context.Background(), f, nil, repairrun.Deps{Guard: l.st})
 	require.NoError(t, err)
 	w := repairs.NewWriter(l.st, l.st, f.ID(), "bulk_update", "repairs-").WithJournal(l.st, l.st, "op-sib")
-	out, err := repairrun.Apply(context.Background(), f, res, "plan-1", []string{l.elantris, l.warbreaker}, repairrun.Deps{Guard: l.st, Writer: w, OpID: "op-sib", Concurrency: 1})
+	out, err := repairrun.Apply(context.Background(), f, res, "plan-1", []string{l.elantris, l.warbreaker}, repairrun.Deps{Enqueue: starts.enqueue, Guard: l.st, Writer: w, OpID: "op-sib", Concurrency: 1})
 	require.NoError(t, err)
 	assert.Equal(t, 2, out.Applied, "%v", out.ByOutcome)
-	require.Len(t, deps.params, 1, "one fetch for the whole run")
-	p, ok := deps.params[0].(metabatch.FetchOpParams)
+	require.Len(t, starts.params, 1, "one fetch for the whole run")
+	p, ok := starts.params[0].(metabatch.FetchOpParams)
 	require.True(t, ok)
 	assert.ElementsMatch(t, []string{l.elantris, l.warbreaker}, p.BookIDs)
 }
@@ -374,7 +375,7 @@ func TestAuthorNamedSeriesFixer_SiblingsApplyTogether(t *testing.T) {
 // back; the undo then restores the link and the position.
 func TestAuthorNamedSeriesFixer_HoldsTheSeriesForTheUndo(t *testing.T) {
 	l := newANSLibrary(t)
-	f := newAuthorNamedSeriesFixer(&Plugin{deps: &ansEnqueueDeps{store: l.st}})
+	f := newAuthorNamedSeriesFixer(&Plugin{deps: fakeDeps{store: l.st}})
 	res, err := repairrun.Plan(context.Background(), f, nil, repairrun.Deps{Guard: l.st})
 	require.NoError(t, err)
 	w := repairs.NewWriter(l.st, l.st, f.ID(), "bulk_update", "repairs-").WithJournal(l.st, l.st, "op-hold")
@@ -453,7 +454,7 @@ func TestSeriesUndo_PositionIsNotWrittenIntoAnotherSeries(t *testing.T) {
 	for _, path := range []string{"undo-last-apply", "op-revert"} {
 		t.Run(path, func(t *testing.T) {
 			l := newANSLibrary(t)
-			f := newAuthorNamedSeriesFixer(&Plugin{deps: &ansEnqueueDeps{store: l.st}})
+			f := newAuthorNamedSeriesFixer(&Plugin{deps: fakeDeps{store: l.st}})
 			res, err := repairrun.Plan(context.Background(), f, nil, repairrun.Deps{Guard: l.st})
 			require.NoError(t, err)
 			const opID = "op-real"

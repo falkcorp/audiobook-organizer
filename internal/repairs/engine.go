@@ -14,6 +14,7 @@ import (
 	"unicode"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 // Op ids of the two framework operations.
@@ -314,12 +315,19 @@ type replanDeps struct {
 // its rows wrote (maintenance.author-named-series enqueues one metadata
 // candidate fetch for them). A Live run calls it once, after every row has
 // settled, while it still holds the scan stand-down, so it must only START
-// work, such as enqueueing an operation, never do slow work inline. bookIDs
-// are the books of the applied rows, sorted and unique. It returns what it
-// started (an operation id), which the run logs.
+// work, through start, never do slow work inline. bookIDs are the books of the
+// applied rows, sorted and unique. It returns the run it started, which the
+// apply logs; "" is none.
 type AfterApplier interface {
-	AfterApply(ctx context.Context, bookIDs []string) (string, error)
+	AfterApply(ctx context.Context, start StartFollowUp, bookIDs []string) (tasks.RunID, error)
+	// FollowUpKinds is every kind AfterApply starts. The fixer's kind declares
+	// them (Common.Enqueues): start refuses any other.
+	FollowUpKinds() []tasks.Kind
 }
+
+// StartFollowUp starts a child of the apply run (tasks.RC.Enqueue): it runs as
+// the apply's actor, and canceling the apply cancels it.
+type StartFollowUp func(kind tasks.Kind, params any) (tasks.RunID, error)
 
 // changedWhy is why a re-planned row no longer matches its plan: its skip
 // reason when the re-plan skips it, or the reason of a row a fixer marked

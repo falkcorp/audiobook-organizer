@@ -22,6 +22,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/versions"
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 // tripDeps is a plugin's deps that report every FixerStores accessor reached
@@ -480,7 +481,9 @@ func TestFixers_PlanReplanAndApplyReadOnlyTheShellStores(t *testing.T) {
 				})
 			}
 			if aa, ok := f.(repairs.AfterApplier); ok && len(applied) > 0 {
-				guard("AfterApply", func() { _, _ = aa.AfterApply(applyCtx, applied) })
+				guard("AfterApply", func() {
+					_, _ = aa.AfterApply(applyCtx, func(tasks.Kind, any) (tasks.RunID, error) { return "", nil }, applied)
+				})
 			}
 			rec.mu.Lock()
 			total := 0
