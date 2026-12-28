@@ -5,7 +5,6 @@ package maintenance
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -65,31 +64,14 @@ func (f *lfFixture) combined(t *testing.T, role, dir string, files map[string]in
 
 func (f *lfFixture) planLF(t *testing.T, opID string) *repairs.PlanResult {
 	t.Helper()
-	params, err := json.Marshal(repairs.PlanParams{FixerID: leftoverFixerID})
-	require.NoError(t, err)
-	rep := &repairsOpReporter{id: opID}
-	require.NoError(t, f.p.runRepairsPlan(context.Background(), params, rep))
-	res, ok := rep.result.(*repairs.PlanResult)
-	require.True(t, ok)
-	data, err := json.Marshal(res)
-	require.NoError(t, err)
-	s := string(data)
-	f.ops.mu.Lock()
-	f.ops.rows[opID] = &database.OperationV2Row{ID: opID, DefID: repairs.PlanOpID, Status: "completed", ResultData: &s}
-	f.ops.mu.Unlock()
-	return res
+	return f.ops.plan(t, f.p, leftoverFixerID, opID, nil)
 }
 
 func (f *lfFixture) applyLF(t *testing.T, planOpID, opID string, rowIDs []string) *repairs.ApplyResult {
 	t.Helper()
 	f.applyOp(opID, leftoverFixerID)
-	no := false
-	params, err := json.Marshal(repairs.ApplyParams{FixerID: leftoverFixerID, PlanOpID: planOpID, RowIDs: rowIDs, DryRun: &no})
+	res, err := f.ops.apply(t, f.p, leftoverFixerID, planOpID, opID, rowIDs)
 	require.NoError(t, err)
-	rep := &repairsOpReporter{id: opID}
-	require.NoError(t, f.p.runRepairsApply(context.Background(), params, rep))
-	res, ok := rep.result.(*repairs.ApplyResult)
-	require.True(t, ok)
 	return res
 }
 
@@ -458,9 +440,9 @@ func TestLeftovers_RefusesAnUnmountedRoot(t *testing.T) {
 	f := newLFFixture(t)
 	f.whm(t)
 	f.setDepsRoot(t, t.TempDir())
-	params, err := json.Marshal(repairs.PlanParams{FixerID: leftoverFixerID})
-	require.NoError(t, err)
-	require.Error(t, f.p.runRepairsPlan(context.Background(), params, &repairsOpReporter{id: "op-plan"}))
+	_, err := f.p.planRun(t, leftoverFixerID, nil)
+	require.Error(t, err)
 	f.setDepsRoot(t, filepath.Join(f.root, "no-such-dir"))
-	require.Error(t, f.p.runRepairsPlan(context.Background(), params, &repairsOpReporter{id: "op-plan2"}))
+	_, err = f.p.planRun(t, leftoverFixerID, nil)
+	require.Error(t, err)
 }

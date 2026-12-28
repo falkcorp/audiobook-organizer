@@ -270,7 +270,7 @@ func TestRetiredApply_ReadsAndWritesOnlyThroughTheShellStores(t *testing.T) {
 	rf.shellOnly()
 	res := rf.planAll()
 	ids := rf.applicableIDs(res)
-	out := rf.applyRows(rf.f, res, ids, false, "op-shell")
+	out := rf.applyRows(rf.f, res, ids, "op-shell")
 	require.Equal(t, 3, out.Applied, "%v %+v", out.ByOutcome, out.Rows)
 }
 
@@ -290,10 +290,10 @@ func TestRetiredApply_ResumedTailReadsProvenanceThroughTheShellStores(t *testing
 		inner, err := rf.f.newJournaledRetireWriter(ctx, w)
 		return failingExternalIDs{inner, &armed}, err
 	}
-	out := rf.applyRows(rf.f, res, ids, false, "op-cut")
+	out := rf.applyRows(rf.f, res, ids, "op-cut")
 	require.Equal(t, 1, out.Partial, "%v %+v", out.ByOutcome, out.Rows)
 	armed.Store(false)
-	out = rf.applyRows(rf.f, res, ids, false, "op-resume")
+	out = rf.applyRows(rf.f, res, ids, "op-resume")
 	require.Equal(t, 1, out.Applied, "%v %+v", out.ByOutcome, out.Rows)
 }
 

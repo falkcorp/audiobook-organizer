@@ -98,7 +98,7 @@ func TestFragmentFixer_HashCopy_ProposesTrialThenRetiresUndoably(t *testing.T) {
 	require.True(t, f.live(t, "c3"), "a plan writes nothing")
 
 	// Apply retires the child as a merge does; no row is deleted or moved.
-	out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+	out := f.apply(t, "op-plan", "op-apply", []string{r.RowID})
 	require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 	b, err := f.s.GetBookByID(child)
 	require.NoError(t, err)
@@ -143,7 +143,7 @@ func TestFragmentFixer_HashCopy_UserStateFollowsToTheParent(t *testing.T) {
 	require.NoError(t, f.s.SetUserBookState(&database.UserBookState{UserID: u.ID, BookID: child, Status: database.UserBookStatusFinished}))
 
 	res := f.plan(t, "op-plan")
-	out := f.apply(t, "op-plan", "op-apply", []string{hcRowID(parent, child)}, nil)
+	out := f.apply(t, "op-plan", "op-apply", []string{hcRowID(parent, child)})
 	require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 	_ = res
 
@@ -233,7 +233,7 @@ func TestFragmentFixer_HashCopy_SkippedNoHash(t *testing.T) {
 			require.Equal(t, fragClassHashCopy, r.Class)
 			require.False(t, r.Applicable())
 			require.Contains(t, r.BookIDs, id)
-			out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+			out := f.apply(t, "op-plan", "op-apply", []string{r.RowID})
 			require.Zero(t, out.Applied)
 			require.True(t, f.live(t, "c3"))
 		})
@@ -266,7 +266,7 @@ func TestFragmentFixer_HashCopy_TwoParentsIsHeldAmbiguous(t *testing.T) {
 	require.Contains(t, r.BookIDs, child)
 	require.Contains(t, r.BookIDs, f.ids["parent"])
 	require.Contains(t, r.BookIDs, other)
-	out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+	out := f.apply(t, "op-plan", "op-apply", []string{r.RowID})
 	require.Zero(t, out.Applied)
 	require.True(t, f.live(t, "c3"))
 }
@@ -287,7 +287,7 @@ func TestFragmentFixer_HashCopy_TwoRowsOfOneParentIsNotAmbiguous(t *testing.T) {
 	r2 := findRow(t, f.plan(t, "op-plan-2"), hcRowID(parent, child))
 	require.True(t, r1.Applicable(), "%s: %s", r1.Skipped, r1.SkipReason)
 	require.Equal(t, r1.Fingerprint, r2.Fingerprint, "deterministic")
-	out := f.apply(t, "op-plan-1", "op-apply", []string{r1.RowID}, nil)
+	out := f.apply(t, "op-plan-1", "op-apply", []string{r1.RowID})
 	require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 }
 
@@ -310,7 +310,7 @@ func TestFragmentFixer_HashCopy_SecondParentAfterPlanChangesTheRow(t *testing.T)
 	}
 	f.hcSetHash(t, "other", "o01", "hash-p03")
 
-	out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+	out := f.apply(t, "op-plan", "op-apply", []string{r.RowID})
 	require.Zero(t, out.Applied, "%+v", out.Rows)
 	require.Equal(t, 1, out.ChangedSincePlan, "%+v", out.Rows)
 	require.True(t, f.live(t, "c3"))
@@ -350,7 +350,7 @@ func TestFragmentFixer_HashCopy_ManyChildren(t *testing.T) {
 	res := f.plan(t, "op-plan")
 	require.Equal(t, kids, res.ByClass[fragClassHashCopy])
 	require.Equal(t, kids, res.Applicable)
-	out := f.apply(t, "op-plan", "op-apply", want, nil)
+	out := f.apply(t, "op-plan", "op-apply", want)
 	require.Equal(t, kids, out.Applied, "%+v", out.Rows)
 	for i := 1; i <= kids; i++ {
 		require.False(t, f.live(t, fmt.Sprintf("k%02d", i)))

@@ -10,14 +10,16 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/repairrun"
 )
 
 // The series prune fixer's apply path, against writers outside the run: the
@@ -94,11 +96,15 @@ func spWriter(l *spLibrary, books repairs.BookModifier, opID string) *repairs.Wr
 	return repairs.NewWriter(books, l.st, seriesPruneFixerID, "bulk_update", "repairs-").WithJournal(l.st, l.st, opID)
 }
 
-func spRun(t *testing.T, l *spLibrary, fx repairs.Fixer, res *repairs.PlanResult, w *repairs.Writer, sd repairs.StandDown,
+func spRun(t *testing.T, l *spLibrary, fx repairs.Fixer, res *repairs.PlanResult, w *repairs.Writer, scan *scriptedScan,
 	opID string, rowIDs ...string) (*repairs.ApplyResult, error) {
 	t.Helper()
-	return repairs.RunApply(context.Background(), fx, res, "plan-1", rowIDs, false,
-		repairs.ApplyDeps{Guard: l.st, Writer: w, OpID: opID, StandDown: sd}, &fakeReporter{})
+	d := repairrun.Deps{Guard: l.st, Writer: w, OpID: opID}
+	if scan != nil {
+		d.StandDown = holdOf(scan)
+		d.Beat = func() bool { return scan.RenewScanStandDown(opID) }
+	}
+	return repairrun.Apply(context.Background(), fx, res, "plan-1", rowIDs, d)
 }
 
 func spOutcome(t *testing.T, out *repairs.ApplyResult) repairs.RowResult {
@@ -123,8 +129,8 @@ func spLiveRows(t *testing.T, l *spLibrary, opID string) []string {
 }
 
 func TestSeriesPruneFixer_ApplyDeclaresSeriesWriteSet(t *testing.T) {
-	assert.True(t, slices.Contains((&Plugin{}).repairsApplyDef().Writes, sdk.ResSeries),
-		"repairs.apply must declare the series write-set: its series prune fixer deletes series rows")
+	assert.True(t, slices.Contains(newSeriesPruneFixer(&Plugin{}).Writes(), bookres.Series),
+		"the fixer deletes series rows")
 }
 
 // An orphan another op points a book at after the re-plan is not deleted:
@@ -195,38 +201,39 @@ func TestSeriesPruneFixer_JournalsEachRowBeforeItsWrite(t *testing.T) {
 	assert.Contains(t, seen[2], "series_delete|", "the delete's row is journaled before the delete: %s", seen[2])
 }
 
-// A lease lost right before the delete stops it: nothing deleted, nothing
-// journaled for it. Renewals: row start, before Apply, then the journal
-// step of the delete (the third) is refused.
-func TestSeriesPruneFixer_LostLeaseDeletesNothingMore(t *testing.T) {
+// A run stopped right before the delete deletes nothing and journals nothing
+// for it: the first write, the delete's journal step, is refused.
+func TestSeriesPruneFixer_StoppedRunDeletesNothingMore(t *testing.T) {
 	l := newSPLibrary(t)
 	deps := &spCacheDeps{store: l.st}
 	f := newSeriesPruneFixer(&Plugin{deps: deps})
 	res := spPlan(t, l, f)
 
-	out, err := spRun(t, l, f, res, spWriter(l, l.st, "op-lease"), &scriptedScan{renewsLeft: 2}, "op-lease", spRowFor(t, res, l.s7).RowID)
-	require.ErrorIs(t, err, repairs.ErrStandDownLost)
+	out, err := spRun(t, l, f, res, spWriter(l, l.st, "op-lease"), &scriptedScan{renewsLeft: 0}, "op-lease", spRowFor(t, res, l.s7).RowID)
+	require.ErrorIs(t, err, context.Canceled)
 	row := spOutcome(t, out)
-	assert.Equal(t, repairs.OutcomeAborted, row.Outcome, row.Error)
-	assert.True(t, l.exists(t, l.s7), "a lease-lost run deletes nothing more")
+	assert.Equal(t, repairs.OutcomeCanceledSkip, row.Outcome, row.Error)
+	assert.True(t, l.exists(t, l.s7), "a stopped run deletes nothing more")
 	assert.Empty(t, spLiveRows(t, l, "op-lease"))
 	assert.Zero(t, deps.series.Load())
 
 	// A merge cut off at its delete keeps the books it moved, and still
 	// drops the cache once (the run's end, not a settled row, does it).
-	// Renewals: row start, before Apply, journal+Modify for each of the two
-	// books; the seventh (the delete's journal step) is refused.
+	// Writes: journal+Modify for each of the two books; the fifth (the
+	// delete's journal step) is refused.
 	res = spPlan(t, l, f)
-	out, err = spRun(t, l, f, res, spWriter(l, l.st, "op-lease-2"), &scriptedScan{renewsLeft: 6}, "op-lease-2", spRowFor(t, res, l.s2).RowID)
-	require.ErrorIs(t, err, repairs.ErrStandDownLost)
+	out, err = spRun(t, l, f, res, spWriter(l, l.st, "op-lease-2"), &scriptedScan{renewsLeft: 4}, "op-lease-2", spRowFor(t, res, l.s2).RowID)
+	require.ErrorIs(t, err, context.Canceled)
 	row = spOutcome(t, out)
-	assert.Equal(t, repairs.OutcomeAborted, row.Outcome, row.Error)
+	assert.Equal(t, repairs.OutcomeCanceledSkip, row.Outcome, row.Error)
 	assert.Contains(t, row.Error, "partially applied")
 	assert.Equal(t, l.s1, l.seriesOf(t, "b03"))
 	assert.Equal(t, l.s1, l.seriesOf(t, "b04"))
 	assert.True(t, l.exists(t, l.s2))
 	assert.ElementsMatch(t, []string{"series_merge|b03", "series_merge|b04"}, spLiveRows(t, l, "op-lease-2"))
-	assert.Equal(t, int32(1), deps.series.Load(), "an aborted run that moved books still drops the cache")
+	// A cancelled run's session ends off its context, not on this goroutine.
+	assert.Eventually(t, func() bool { return deps.series.Load() == 1 }, 5*time.Second, time.Millisecond,
+		"a stopped run that moved books still drops the cache")
 
 	// The cut-off merge is not resumed: its re-plan sees the moved books.
 	out, err = spRun(t, l, f, res, spWriter(l, l.st, "op-lease-2"), nil, "op-lease-2", spRowFor(t, res, l.s2).RowID)
@@ -363,13 +370,6 @@ func TestSeriesPruneFixer_ApplyRunReadsTheLibraryOnce(t *testing.T) {
 	assert.Equal(t, int32(1), hook.counts.Load(), "three rows, one library-wide read")
 	assert.Equal(t, int32(1), deps.series.Load(), "three writing rows, one cache drop")
 	assert.Equal(t, int32(1), deps.dedupCache.Load())
-
-	// A dry run writes nothing and drops nothing.
-	res = spPlan(t, l, f)
-	_, err = repairs.RunApply(context.Background(), f, res, "plan-2", []string{spRowFor(t, res, l.s10).RowID}, true,
-		repairs.ApplyDeps{Guard: l.st, Writer: spWriter(l, l.st, "op-dry"), OpID: "op-dry"}, &fakeReporter{})
-	require.NoError(t, err)
-	assert.Equal(t, int32(1), deps.series.Load())
 }
 
 // Doctor Who / Big Finish / Torchwood series rows are skipped by name: an

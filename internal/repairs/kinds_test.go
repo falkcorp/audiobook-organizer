@@ -289,29 +289,29 @@ func (kt *kit) apply(ctx context.Context, ids []string) applyResult {
 
 // ---- plan ----
 
-func TestRepairsKinds_PlanRowsMatchRunPlan(t *testing.T) {
+func TestRepairsKinds_PlanRowsReadBackAsPlanned(t *testing.T) {
 	s := newMemStore()
 	seed(s)
 	f := &trimFixer{s: s}
-	head := planFor(t, s, f)
-
 	kt := newKit(t, s, f)
 	native := kt.plan(context.Background())
+	read, err := readPlan(f, native)
+	require.NoError(t, err)
 
-	require.Len(t, native, len(head.Rows))
-	for i, h := range head.Rows {
+	require.Len(t, native, len(read.Rows))
+	for i, h := range read.Rows {
 		n := native[i]
 		require.Equal(t, h.RowID, n.ID, "same rows in the same order")
-		require.Equal(t, h.Skipped, n.Hold, "a row HEAD's plan skips is held, not dropped: %s", h.RowID)
+		require.Equal(t, h.Skipped, n.Hold, "a skipped row is held, not dropped: %s", h.RowID)
 		stored, err := json.Marshal(h)
 		require.NoError(t, err)
-		require.JSONEq(t, string(stored), string(n.State), "the stored State is HEAD's stored row: %s", h.RowID)
+		require.JSONEq(t, string(stored), string(n.State), "the stored State is the row: %s", h.RowID)
 		require.Equal(t, h.Fingerprint, n.Inputs[inputFingerprint])
 		require.Equal(t, h.Class, n.Class)
 		require.Equal(t, h.Title, n.Title)
 		require.Empty(t, n.Subjects, "book locks must be expandable")
 	}
-	// The guards held what they hold at HEAD.
+	// The guards hold what they must.
 	byID := map[string]tasks.Row{}
 	for _, n := range native {
 		byID[n.ID] = n
@@ -1023,6 +1023,13 @@ type modeRun struct {
 	mode      tasks.Mode
 	standDown func(tasks.Key) (tasks.Hold, error)
 	log       *slog.Logger // nil: the fake's
+	touch     func()       // nil: nothing
+}
+
+func (r *modeRun) Touch() {
+	if r.touch != nil {
+		r.touch()
+	}
 }
 
 func (r *modeRun) Log() *slog.Logger {
@@ -1342,7 +1349,8 @@ func TestRcReporter_RunAndItem(t *testing.T) {
 
 	crc := taskstest.NewFakeRun(context.Background(), "books.repairs.trim-titles").RC()
 	_, err := tasks.RunItems(crc, tasks.Fixed(1, "test"), []int{1}, func(ic *tasks.ItemRC, _ int) error {
-		item := newItemReporter(ic)
+		item := newItemReporter(ic, "run-7")
+		require.Equal(t, "run-7", item.OpID())
 		require.NoError(t, item.UpdateProgress(1, 1, "ignored"))
 		require.NoError(t, item.Log(0, "row log"))
 		return nil

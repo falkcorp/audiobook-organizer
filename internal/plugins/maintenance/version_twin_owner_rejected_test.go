@@ -100,7 +100,7 @@ func TestVersionTwinFixer_CopyCandidatesReranksRejectedLast(t *testing.T) {
 
 	plan, rows := l.plan()
 	require.True(t, rows["g-rr"].Applicable(), "skipped %s: %s", rows["g-rr"].Skipped, rows["g-rr"].SkipReason)
-	res := l.apply(plan, false, "g-rr")
+	res := l.apply(plan, "g-rr")
 	require.Equal(t, 1, res.Applied, "outcomes %v rows %+v", res.ByOutcome, res.Rows)
 
 	require.Equal(t, []string{"B0BATLONG1", "B0BATHUSH1"}, vtCachedASINs(t, l, "p"),
@@ -115,7 +115,7 @@ func TestVersionTwinFixer_CopyCandidatesNoRejectionKeepsOrder(t *testing.T) {
 	vtCandTwinGroup(t, l, "g-rr2", []metafetch.MetadataCandidate{a, b})
 
 	plan, _ := l.plan()
-	res := l.apply(plan, false, "g-rr2")
+	res := l.apply(plan, "g-rr2")
 	require.Equal(t, 1, res.Applied, "outcomes %v rows %+v", res.ByOutcome, res.Rows)
 	require.Equal(t, []string{"B0BATYEAR1", "B0BATJOKE1"}, vtCachedASINs(t, l, "p"))
 }
@@ -130,7 +130,7 @@ func TestVersionTwinFixer_RevertAfterRerankedCopy(t *testing.T) {
 	require.NoError(t, metafetch.RecordRejection(l.st, l.ids["p"], &rejected))
 
 	plan, _ := l.plan()
-	res := l.apply(plan, false, "g-rr3")
+	res := l.apply(plan, "g-rr3")
 	require.Equal(t, 1, res.Applied, "outcomes %v rows %+v", res.ByOutcome, res.Rows)
 	require.Equal(t, []string{"B0BATKNIG1", "B0BATHUSH2"}, vtCachedASINs(t, l, "p"))
 
@@ -167,7 +167,7 @@ func TestVersionTwinFixer_CopyCandidatesRejectionReadFailure(t *testing.T) {
 
 	plan, _ := l.plan()
 	fs.armed.Store(true)
-	res := l.apply(plan, false, "g-rr4")
+	res := l.apply(plan, "g-rr4")
 	require.Equal(t, 0, res.Applied, "outcomes %v rows %+v", res.ByOutcome, res.Rows)
 	require.Len(t, res.Rows, 1)
 	require.Contains(t, res.Rows[0].Error, repairs.ErrPartiallyApplied.Error())

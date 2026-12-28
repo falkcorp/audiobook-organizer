@@ -150,6 +150,7 @@ var layerOf = map[string]int{
 	"internal/testutil/headops":        4, // computed: imports operations/registry; what only the *_head_test.go shells used of it
 	"internal/testutil/headparams":     3, // computed: floored at 3 (testutil); HEAD params decoding for the *_head_test.go shells
 	"internal/testutil/previewtest":    4,
+	"internal/testutil/repairrun":      3, // computed: imports repairs; plans and applies a fixer through its task kind
 	"internal/testutil/durtest":        0, // computed: imports no module package
 	"internal/testutil/tooltest":       0, // computed: imports no module package
 	"internal/titleutil":               0, // table: leaf

@@ -26,6 +26,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/decisions"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/repairrun"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
 )
 
@@ -805,7 +806,7 @@ func TestMergeCleanupCensusCounts(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, x.st.RecordSyncMerge(x.ids["w2"], x.ids["w2t"]))
 
-	res, err := repairs.RunPlan(context.Background(), x.f, nil, repairs.PlanDeps{Guard: x.st}, &fakeReporter{})
+	res, err := repairrun.Plan(context.Background(), x.f, nil, repairrun.Deps{Guard: x.st})
 	require.NoError(t, err)
 	require.Equal(t, map[string]int{mcKindUnmerge: 3, mcKindSwap: 1, mcClassNoVerdict: 1}, res.ByClass,
 		"w1, w2 and the dead-end loser unmerge; f1 swaps; ok-l is left alone")

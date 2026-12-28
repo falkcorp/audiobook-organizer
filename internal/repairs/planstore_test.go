@@ -4,7 +4,6 @@
 package repairs
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +14,9 @@ import (
 
 	"github.com/cockroachdb/pebble/v2"
 	"github.com/stretchr/testify/require"
+
+	"github.com/falkcorp/mediacore/tasks"
+	"github.com/falkcorp/mediacore/tasks/taskstest"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 )
@@ -315,44 +317,8 @@ func TestSavePlan_FailureClearsRowsAndLeavesPlanUnmarked(t *testing.T) {
 	require.ErrorIs(t, SavePlan(nil, "op-plan", res), ErrNoPlanRowStore)
 }
 
-// TestRunApply_ReadsOnlyTheRowsItIsAskedFor: an apply of one row of a stored
-// plan reads that row, not the plan.
-func TestRunApply_ReadsOnlyTheRowsItIsAskedFor(t *testing.T) {
-	s := newMemStore()
-	seed(s)
-	f := &trimFixer{s: s}
-	cr := &countingRows{OpRowStore: s}
-	stored := storeSummary(t, s, cr, planFor(t, s, f), "op-plan")
-	res, err := RunApply(context.Background(), f, stored, "op-plan", []string{"b1", "zz"}, true, deps(s, nil), nopReporter{})
-	require.NoError(t, err)
-	require.Equal(t, []string{"zz"}, res.NotInPlan)
-	require.Equal(t, []string{planPrunedMarkerID, PlanRowPrefix + "b1", PlanRowPrefix + "zz"}, cr.gotIDs, "the pruned-marker key, then only the rows asked for")
-	require.Zero(t, cr.indexScans)
-	require.Equal(t, 1, res.ByOutcome[OutcomeWouldApply])
-}
-
-// previewOnly is a fixer whose Apply would succeed but which declares itself
-// plan-only.
-type previewOnly struct{ trimFixer }
-
-func (*previewOnly) PlanOnly() bool { return true }
-
-// TestRunApply_RefusesAPlanOnlyFixerEvenWhenItsApplyWouldSucceed (N4): the
-// engine is the backstop behind the handler and the apply op.
-func TestRunApply_RefusesAPlanOnlyFixerEvenWhenItsApplyWouldSucceed(t *testing.T) {
-	s := newMemStore()
-	seed(s)
-	f := &previewOnly{trimFixer{s: s}}
-	plan := planFor(t, s, f)
-	res, err := RunApply(context.Background(), f, plan, "op-plan", []string{"b1"}, false, deps(s, nil), nopReporter{})
-	require.ErrorIs(t, err, ErrPlanOnly)
-	require.Empty(t, res.Rows)
-	require.Empty(t, s.history, "nothing was written")
-	require.Equal(t, " One ", s.title("b1"))
-}
-
 // TestPage_FlagFilterListsExactlyTheFlaggedRows: ByFlag tallies the flags once
-// per row (sorted, de-duplicated by RunPlan), "flag:<name>" pages exactly those
+// per row (sorted, de-duplicated by the plan), "flag:<name>" pages exactly those
 // rows in memory and from the stored index, whatever their class or skip kind,
 // and a malformed flag filter is an unknown filter.
 func TestPage_FlagFilterListsExactlyTheFlaggedRows(t *testing.T) {
@@ -392,7 +358,14 @@ func TestRunPlan_RefusesAFlagTheIndexCannotCarry(t *testing.T) {
 		rows := variedRows(3)
 		rows[1].Flags = []string{bad}
 		f := &noBookIDsFixer{s: s, rows: rows}
-		_, err := RunPlan(context.Background(), f, nil, PlanDeps{Guard: s, Series: seriesNamer}, nopReporter{})
+		kt := newKit(t, s, f)
+		rc := taskstest.NewFakeRun(t.Context(), kt.kind()).RC()
+		src, err := kt.k.candidates(rc, nil)
+		require.NoError(t, err)
+		_, err = tasks.RunItems(rc, tasks.Fixed(1, "test"), src.Items, func(ic *tasks.ItemRC, c candidate) error {
+			_, err := kt.k.evaluate(ic, nil, c)
+			return err
+		})
 		require.Error(t, err, "flag %q", bad)
 		require.Contains(t, err.Error(), "invalid row flag")
 	}

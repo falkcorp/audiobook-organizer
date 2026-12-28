@@ -230,7 +230,7 @@ export interface Row {
    * kind ("combine_undo_aware"): a class is exclusive, a flag is not, so a
    * flag counts rows across every class. The plan tallies them
    * (PlanResult.ByFlag) and the rows endpoint filters on "flag:<name>", so
-   * every per-flag count in the lane lists its rows. RunPlan sorts and
+   * every per-flag count in the lane lists its rows. The plan sorts and
    * de-duplicates them; a name is non-empty and holds no NUL, comma or
    * whitespace.
    */

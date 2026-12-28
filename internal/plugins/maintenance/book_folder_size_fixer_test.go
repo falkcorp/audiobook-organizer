@@ -14,6 +14,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/repairrun"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 )
 
@@ -82,7 +83,7 @@ func (l *bfsLibrary) get(id string) *database.Book {
 
 func (l *bfsLibrary) plan(f *bookFolderSizeFixer) (*repairs.PlanResult, map[string]repairs.Row) {
 	l.t.Helper()
-	res, err := repairs.RunPlan(context.Background(), f, nil, repairs.PlanDeps{Guard: l.st}, &fakeReporter{})
+	res, err := repairrun.Plan(context.Background(), f, nil, repairrun.Deps{Guard: l.st})
 	require.NoError(l.t, err)
 	rows := map[string]repairs.Row{}
 	for _, r := range res.Rows {
@@ -124,8 +125,7 @@ func TestBookFolderSizeFixer(t *testing.T) {
 
 	const opID = "op-bfs"
 	w := repairs.NewWriter(l.st, l.st, f.ID(), "bulk_update", "repairs-").WithJournal(l.st, l.st, opID)
-	out, err := repairs.RunApply(context.Background(), f, res, "plan-1", []string{damaged, withSub, shared, stale}, false,
-		repairs.ApplyDeps{Guard: l.st, Writer: w, OpID: opID}, &fakeReporter{})
+	out, err := repairrun.Apply(context.Background(), f, res, "plan-1", []string{damaged, withSub, shared, stale}, repairrun.Deps{Guard: l.st, Writer: w, OpID: opID})
 	require.NoError(t, err)
 	require.Equal(t, 3, out.Applied, "%v", out.ByOutcome)
 	require.Equal(t, 1, out.ByOutcome[repairs.OutcomeChangedSincePlan], "%v", out.ByOutcome)

@@ -18,6 +18,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/repairrun"
 )
 
 // aaLibrary is a small library of Batman books covering every verdict of the
@@ -177,8 +178,7 @@ func (l *aaLibrary) plan(t *testing.T, f *addedAtBackfillFixer) (*repairs.PlanRe
 	t.Helper()
 	series, err := l.st.GetAllSeries()
 	require.NoError(t, err)
-	res, err := repairs.RunPlan(context.Background(), f, nil,
-		repairs.PlanDeps{Guard: l.st, Series: repairs.SeriesNamesFrom(series)}, &fakeReporter{})
+	res, err := repairrun.Plan(context.Background(), f, nil, repairrun.Deps{Guard: l.st, Series: repairs.SeriesNamesFrom(series)})
 	require.NoError(t, err)
 	byID := map[string]repairs.Row{}
 	for _, r := range res.Rows {
@@ -259,9 +259,7 @@ func TestAddedAtBackfill_ApplyWritesOnlyAddedAtAndIsUndoable(t *testing.T) {
 	require.NoError(t, err)
 	const opID = "op-aa"
 	w := repairs.NewWriter(l.st, l.st, f.ID(), "bulk_update", "repairs-").WithJournal(l.st, l.st, opID)
-	out, err := repairs.RunApply(context.Background(), f, res, "plan-1",
-		[]string{l.journalCopy, l.chainCopy, l.ambiguousCopy}, false,
-		repairs.ApplyDeps{Guard: l.st, Writer: w, OpID: opID}, &fakeReporter{})
+	out, err := repairrun.Apply(context.Background(), f, res, "plan-1", []string{l.journalCopy, l.chainCopy, l.ambiguousCopy}, repairrun.Deps{Guard: l.st, Writer: w, OpID: opID})
 	require.NoError(t, err)
 	require.Equal(t, 2, out.Applied, "%v", out.ByOutcome)
 	assert.Equal(t, 1, out.ByOutcome[repairs.OutcomeNotApplicable], "the held row is never written")
@@ -307,26 +305,21 @@ func TestAddedAtBackfill_ApplyWritesOnlyAddedAtAndIsUndoable(t *testing.T) {
 }
 
 // A copy dated after the plan is refused as changed_since_plan and never
-// overwritten; a dry run writes nothing.
-func TestAddedAtBackfill_ChangedSincePlanAndDryRun(t *testing.T) {
+// overwritten; the plan writes nothing.
+func TestAddedAtBackfill_ChangedSincePlan(t *testing.T) {
 	l := newAALibrary(t)
 	f := newAddedAtBackfillFixer(&Plugin{deps: fakeDeps{store: l.st}})
 	res, _ := l.plan(t, f)
 
-	dry, err := repairs.RunApply(context.Background(), f, res, "plan-1", []string{l.pathCopy}, true,
-		repairs.ApplyDeps{Guard: l.st}, &fakeReporter{})
-	require.NoError(t, err)
-	assert.Equal(t, 1, dry.ByOutcome[repairs.OutcomeWouldApply])
 	b, err := l.st.GetBookByID(l.pathCopy)
 	require.NoError(t, err)
-	assert.Nil(t, b.AddedAt, "a dry run writes nothing")
+	assert.Nil(t, b.AddedAt, "the plan writes nothing")
 
 	mine := aaAdded2023
 	_, err = l.st.ModifyBook(l.pathCopy, func(b *database.Book) error { b.AddedAt = &mine; return nil })
 	require.NoError(t, err)
 	w := repairs.NewWriter(l.st, l.st, f.ID(), "bulk_update", "repairs-").WithJournal(l.st, l.st, "op-aa-csp")
-	out, err := repairs.RunApply(context.Background(), f, res, "plan-1", []string{l.pathCopy}, false,
-		repairs.ApplyDeps{Guard: l.st, Writer: w, OpID: "op-aa-csp"}, &fakeReporter{})
+	out, err := repairrun.Apply(context.Background(), f, res, "plan-1", []string{l.pathCopy}, repairrun.Deps{Guard: l.st, Writer: w, OpID: "op-aa-csp"})
 	require.NoError(t, err)
 	assert.Equal(t, 0, out.Applied)
 	assert.Equal(t, 1, out.ByOutcome[repairs.OutcomeChangedSincePlan], "%v", out.ByOutcome)
@@ -366,8 +359,7 @@ func TestAddedAtBackfill_OperationRevertRestoresAddedAt(t *testing.T) {
 	}
 	const opID = "op-aa-revert"
 	w := repairs.NewWriter(l.st, l.st, f.ID(), "bulk_update", "repairs-").WithJournal(l.st, l.st, opID)
-	out, err := repairs.RunApply(context.Background(), f, res, "plan-1", copies, false,
-		repairs.ApplyDeps{Guard: l.st, Writer: w, OpID: opID}, &fakeReporter{})
+	out, err := repairrun.Apply(context.Background(), f, res, "plan-1", copies, repairrun.Deps{Guard: l.st, Writer: w, OpID: opID})
 	require.NoError(t, err)
 	require.Equal(t, len(copies), out.Applied, "%v", out.ByOutcome)
 	for _, id := range copies {
@@ -504,8 +496,7 @@ func TestAddedAtBackfill_JournalReadsFollowTheIndex(t *testing.T) {
 	ht.bookReads.Store(0)
 	ids := []string{l.journalCopy, l.pathCopy, l.chainCopy, l.zonedCopy, l.rivalA}
 	w := repairs.NewWriter(l.st, l.st, f.ID(), "bulk_update", "repairs-").WithJournal(l.st, l.st, "op-aa-scan")
-	out, err := repairs.RunApply(context.Background(), f, res, "plan-1", ids, false,
-		repairs.ApplyDeps{Guard: l.st, Writer: w, OpID: "op-aa-scan"}, &fakeReporter{})
+	out, err := repairrun.Apply(context.Background(), f, res, "plan-1", ids, repairrun.Deps{Guard: l.st, Writer: w, OpID: "op-aa-scan"})
 	require.NoError(t, err)
 	assert.Equal(t, 4, out.Applied, "%v", out.ByOutcome)
 	assert.Equal(t, int32(1), ht.scans.Load(), "one journal pass for the run's %d re-plans", len(ids))

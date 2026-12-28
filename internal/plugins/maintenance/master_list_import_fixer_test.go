@@ -18,6 +18,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/masterlist"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/repairrun"
 )
 
 // Every title, author, identifier and user here is synthetic: the ISBNs are
@@ -48,7 +49,7 @@ func newMLLab(t *testing.T) *mlLab {
 	t.Cleanup(func() { _ = st.Close() })
 	u, err := st.CreateUser("listener", "listener@example.invalid", "argon2id", "x", []string{"user"}, "active")
 	require.NoError(t, err)
-	p := &Plugin{deps: fakeDeps{store: st}, standDownWait: noWait}
+	p := &Plugin{deps: fakeDeps{store: st}}
 	f := newMasterListImportFixer(p)
 	now := time.Date(2026, 10, 23, 12, 0, 0, 0, time.UTC)
 	f.now = func() time.Time { return now }
@@ -158,7 +159,7 @@ func (l *mlLab) plan(listID string) (*repairs.PlanResult, map[string]repairs.Row
 	l.t.Helper()
 	series, err := l.store.GetAllSeries()
 	require.NoError(l.t, err)
-	res, err := repairs.RunPlan(context.Background(), l.fixer, l.params(listID), l.p.repairsPlanDeps(l.store, series), &fakeReporter{})
+	res, err := repairrun.Plan(context.Background(), l.fixer, l.params(listID), l.p.repairsDeps(l.store, series))
 	require.NoError(l.t, err)
 	stored := roundTripPlan(l.t, res)
 	byID := map[string]repairs.Row{}
@@ -438,7 +439,7 @@ func TestMasterListImport_ParamsAreChecked(t *testing.T) {
 	plan := func(params string) error {
 		series, err := l.store.GetAllSeries()
 		require.NoError(t, err)
-		_, err = repairs.RunPlan(context.Background(), l.fixer, json.RawMessage(params), l.p.repairsPlanDeps(l.store, series), &fakeReporter{})
+		_, err = repairrun.Plan(context.Background(), l.fixer, json.RawMessage(params), l.p.repairsDeps(l.store, series))
 		return err
 	}
 	assert.ErrorContains(t, plan(`null`), "params are required")

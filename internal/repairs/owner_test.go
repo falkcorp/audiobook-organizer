@@ -6,16 +6,13 @@ package repairs
 import (
 	"context"
 	"encoding/json"
-	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/undo"
 )
 
 // ownerFixer lists "own" as an owner row (skipped, owner-applicable) and
@@ -77,20 +74,6 @@ func (f *ownerFixer) Apply(ctx context.Context, w *Writer, fresh Row) error {
 	return err
 }
 
-func ownerSetup(t *testing.T) (*memStore, *ownerFixer, *PlanResult, *creditFake, ApplyDeps) {
-	t.Helper()
-	s := newMemStore()
-	for _, id := range []string{"own", "manual", "fix"} {
-		s.add(id, id, "/lib/A/"+id+"/x.m4b", nil)
-	}
-	f := &ownerFixer{s: s}
-	plan := planFor(t, s, f)
-	j := &creditFake{credits: map[string][]database.BookAuthor{}}
-	d := deps(s, &fakeStandDown{renewsLeft: -1})
-	d.Writer = NewWriter(s, s, f.ID(), "bulk_update", "rp-").WithJournal(nil, j, "op-apply")
-	return s, f, plan, j, d
-}
-
 // ownerWho is the apply run every grant in these tests is minted for: the
 // op's actor is the granting user and owner_email is the grant's email.
 var ownerWho = OwnerRedeemer{ActorUserID: "owner", IsOwner: func(e string) bool { return e == "owner@example.test" }}
@@ -139,116 +122,6 @@ func TestRunPlan_GuardWithdrawsOwnerApply(t *testing.T) {
 	}
 }
 
-// Bulk / "apply all": an owner row named in row_ids is not applicable.
-func TestRunApply_BulkNeverAppliesOwnerRows(t *testing.T) {
-	s, f, plan, _, d := ownerSetup(t)
-	res, err := RunApply(context.Background(), f, plan, "op-plan", []string{"own", "manual", "fix"}, false, d, nopReporter{})
-	require.NoError(t, err)
-	require.Equal(t, 1, res.Applied)
-	require.Equal(t, "own", s.title("own"))
-	for _, r := range res.Rows {
-		if r.RowID == "own" {
-			require.Equal(t, OutcomeNotApplicable, r.Outcome)
-		}
-	}
-}
-
-// With a consumed grant the owner row is applied and the audit note is
-// journaled before the write, naming the user; the grant is single-use.
-func TestRunApply_OwnerGrantAppliesOwnerRowWithAudit(t *testing.T) {
-	s, f, plan, j, d := ownerSetup(t)
-	g := NewOwnerGrants()
-	p := ApplyParams{FixerID: f.ID(), PlanOpID: "op-plan", OwnerApplyRowIDs: []string{"own"}, OwnerGrant: grantFor(t, g, "own")}
-	d.Owner = ResolveOwnerApproval(g, p, ownerWho)
-	require.Empty(t, d.Owner.Refused)
-	res, err := RunApply(context.Background(), f, plan, "op-plan", nil, false, d, nopReporter{})
-	require.NoError(t, err)
-	require.Equal(t, 1, res.Applied, "%+v", res.Rows)
-	require.Equal(t, "own (done)", s.title("own"))
-	require.Equal(t, "owner", res.OwnerUserID)
-	require.Equal(t, "owner", res.Rows[0].OwnerUserID)
-	var notes int
-	for _, c := range j.journal {
-		if c.ChangeType == undo.ChangeTypeRepairOwnerApply {
-			notes++
-			require.Equal(t, "own", c.BookID)
-			require.Contains(t, c.NewValue, `"user_id":"owner"`)
-			require.True(t, undo.IsLedgerOnly(&c) && undo.IsRestorable(&c))
-		}
-	}
-	require.Equal(t, 1, notes)
-	require.Equal(t, "journal:own", j.order[0], "the audit note precedes the write")
-
-	// The same token again (a retry, a copied param) finds nothing.
-	again := ResolveOwnerApproval(g, p, ownerWho)
-	require.NotEmpty(t, again.Refused)
-}
-
-// The owner's approval rides ctx into the fixer's Replan and Apply for the
-// owner's row alone: a plain row of the same run, and a plain apply, carry
-// none. A fixer that writes a held-back row only under OwnerApplyFor therefore
-// fails closed for anything but the owner's own click.
-func TestRunApply_OwnerMarkerIsOnCtxOnlyForTheOwnerRow(t *testing.T) {
-	t.Run("owner click", func(t *testing.T) {
-		_, f, plan, _, d := ownerSetup(t)
-		g := NewOwnerGrants()
-		p := ApplyParams{FixerID: f.ID(), PlanOpID: "op-plan", OwnerApplyRowIDs: []string{"own"}, OwnerGrant: grantFor(t, g, "own")}
-		d.Owner = ResolveOwnerApproval(g, p, ownerWho)
-		res, err := RunApply(context.Background(), f, plan, "op-plan", []string{"fix"}, false, d, nopReporter{})
-		require.NoError(t, err)
-		require.Equal(t, 2, res.Applied, "%+v", res.Rows)
-		require.True(t, f.marked["replan:own"] && f.marked["apply:own"], "%v", f.marked)
-		require.False(t, f.marked["replan:fix"] || f.marked["apply:fix"], "a plain row of the same run is not the owner's: %v", f.marked)
-	})
-	t.Run("plain apply", func(t *testing.T) {
-		_, f, plan, _, d := ownerSetup(t)
-		res, err := RunApply(context.Background(), f, plan, "op-plan", []string{"own", "manual", "fix"}, false, d, nopReporter{})
-		require.NoError(t, err)
-		require.Equal(t, 1, res.Applied)
-		require.Empty(t, f.marked, "nothing carries the marker without an owner grant")
-	})
-	t.Run("refused grant", func(t *testing.T) {
-		_, f, plan, _, d := ownerSetup(t)
-		g := NewOwnerGrants()
-		p := ApplyParams{FixerID: f.ID(), PlanOpID: "op-plan", OwnerApplyRowIDs: []string{"own"}, OwnerGrant: "deadbeef"}
-		d.Owner = ResolveOwnerApproval(g, p, ownerWho)
-		_, err := RunApply(context.Background(), f, plan, "op-plan", nil, false, d, nopReporter{})
-		require.NoError(t, err)
-		require.Empty(t, f.marked)
-	})
-}
-
-// Params alone (POST /operations/v2 written by hand, a forged token, a
-// grant for another row) never apply an owner row.
-func TestRunApply_OwnerRowsRefusedWithoutValidGrant(t *testing.T) {
-	g := NewOwnerGrants()
-	other := grantFor(t, g, "manual")
-	for name, p := range map[string]ApplyParams{
-		"no grant":       {FixerID: "owner-fx", PlanOpID: "op-plan", OwnerApplyRowIDs: []string{"own"}},
-		"forged token":   {FixerID: "owner-fx", PlanOpID: "op-plan", OwnerApplyRowIDs: []string{"own"}, OwnerGrant: "deadbeef"},
-		"other rows":     {FixerID: "owner-fx", PlanOpID: "op-plan", OwnerApplyRowIDs: []string{"own"}, OwnerGrant: other},
-		"other plan":     {FixerID: "owner-fx", PlanOpID: "op-other", OwnerApplyRowIDs: []string{"own"}, OwnerGrant: grantFor(t, g, "own")},
-		"resumed run":    {FixerID: "owner-fx", PlanOpID: "op-plan", OwnerApplyRowIDs: []string{"own"}, OwnerGrant: grantFor(t, g, "own"), Resume: &ApplyCheckpoint{}},
-		"expired":        {FixerID: "owner-fx", PlanOpID: "op-plan", OwnerApplyRowIDs: []string{"own"}, OwnerGrant: expiredGrant(t, g)},
-		"manual row too": {FixerID: "owner-fx", PlanOpID: "op-plan", OwnerApplyRowIDs: []string{"own", "manual"}, OwnerGrant: grantFor(t, g, "own")},
-	} {
-		t.Run(name, func(t *testing.T) {
-			s, f, plan, _, d := ownerSetup(t)
-			d.Owner = ResolveOwnerApproval(g, p, ownerWho)
-			if p.Resume != nil {
-				d.Resumed = p.Resume
-			}
-			res, err := RunApply(context.Background(), f, plan, "op-plan", nil, false, d, nopReporter{})
-			require.NoError(t, err)
-			require.Zero(t, res.Applied)
-			require.Equal(t, "own", s.title("own"))
-			for _, r := range res.Rows {
-				require.Equal(t, OutcomeOwnerRefused, r.Outcome, "%+v", r)
-			}
-		})
-	}
-}
-
 // 2026-10-07 review: a grant token is a bearer value in op params, and any
 // caller who can read an operation could copy it into an op of its own (or
 // redeem it after owner_email changed). It now redeems only for an op
@@ -276,49 +149,6 @@ func TestResolveOwnerApproval_BoundToRedeemer(t *testing.T) {
 	g := NewOwnerGrants()
 	p := ApplyParams{FixerID: "owner-fx", PlanOpID: "op-plan", OwnerApplyRowIDs: []string{"own"}, OwnerGrant: grantFor(t, g, "own")}
 	require.Empty(t, ResolveOwnerApproval(g, p, ownerWho).Refused, "the run enqueued for the owner")
-}
-
-func expiredGrant(t *testing.T, g *OwnerGrants) string {
-	t.Helper()
-	tok := grantFor(t, g, "own")
-	g.mu.Lock()
-	gr := g.m[tok]
-	gr.ExpiresAt = time.Now().Add(-time.Minute)
-	g.m[tok] = gr
-	g.mu.Unlock()
-	return tok
-}
-
-// A grant naming a row the plan did not mark owner-applicable is refused for
-// that row even when the grant itself is valid.
-func TestRunApply_OwnerGrantForNonOwnerRowRefused(t *testing.T) {
-	s, f, plan, _, d := ownerSetup(t)
-	g := NewOwnerGrants()
-	d.Owner = ResolveOwnerApproval(g, ApplyParams{FixerID: f.ID(), PlanOpID: "op-plan",
-		OwnerApplyRowIDs: []string{"manual"}, OwnerGrant: grantFor(t, g, "manual")}, ownerWho)
-	require.Empty(t, d.Owner.Refused)
-	res, err := RunApply(context.Background(), f, plan, "op-plan", nil, false, d, nopReporter{})
-	require.NoError(t, err)
-	require.Equal(t, OutcomeOwnerRefused, res.Rows[0].Outcome)
-	require.True(t, strings.Contains(res.Rows[0].Error, "does not list"))
-	require.Equal(t, "manual", s.title("manual"))
-}
-
-// A resumed run keeps an owner row's settled result and never re-applies an
-// unsettled one, even when handed a live approval.
-func TestRunApply_ResumeNeverAppliesOwnerRows(t *testing.T) {
-	s, f, plan, _, d := ownerSetup(t)
-	d.Resumed = &ApplyCheckpoint{Settled: []RowResult{{RowID: "fix", Outcome: OutcomeApplied}}}
-	d.Owner = &OwnerApproval{UserID: "owner", AuthMethod: "cf_access", RowIDs: []string{"own"}}
-	res, err := RunApply(context.Background(), f, plan, "op-plan", []string{"fix"}, false, d, nopReporter{})
-	require.NoError(t, err)
-	require.Equal(t, "own", s.title("own"))
-	for _, r := range res.Rows {
-		if r.RowID == "own" {
-			require.Equal(t, OutcomeOwnerRefused, r.Outcome)
-		}
-	}
-	require.Empty(t, res.OwnerUserID)
 }
 
 // An owner grant is minted only for a verified Cloudflare Access owner

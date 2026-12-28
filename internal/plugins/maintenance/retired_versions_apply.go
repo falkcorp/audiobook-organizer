@@ -46,15 +46,13 @@ import (
 //
 // No book_file row is ever deleted: the rows are re-keyed and flagged.
 //
-// WHAT THE ENGINE ALREADY GIVES THIS. repairs.RunApply owns the dry run (only
-// an explicit dry_run:false writes), the fingerprint check (changed_since_plan),
-// the retry_later and partially_applied outcomes, the checkpoint/resume, and
-// the partitioning: rows are grouped by union-find over Row.BookIDs, which is
-// {shell, holder}, so every shell retiring into one holder runs in order in
-// one partition and no two workers ever work on the same book. The merge lock
-// below then serialises the write section across partitions, so the writer
-// never sees two retires at once; the partition is what keeps the cheaper
-// pre-lock work (the engine's Replan) from racing on one holder.
+// WHAT THE TASK KIND ALREADY GIVES THIS. The fingerprint check
+// (changed_since_plan), the retry_later and partially_applied outcomes, the
+// resume of a cut-off run, and the row's book locks: Row.BookIDs is
+// {shell, holder}, so two shells retiring into one holder never run at once.
+// The merge lock below then serialises the write section across rows, so the
+// writer never sees two retires at once; the book locks are what keeps the
+// cheaper pre-lock work (Replan) from racing on one holder.
 //
 // RESUMABILITY. A book whose rows are retired (a retired version names it AND
 // holds rows for it) is never retired twice. With nothing left to do it is

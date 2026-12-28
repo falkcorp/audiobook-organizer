@@ -18,7 +18,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
-	"github.com/falkcorp/audiobook-organizer/internal/undo"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/repairrun"
 )
 
 const (
@@ -86,27 +86,16 @@ func (f *fragFixture) seedOwnerRow(t *testing.T, s ownerShelf) string {
 	return id
 }
 
-// fbOwnerApply runs the owner's click on rowIDs the way the Repairs handler
-// does: a one-shot grant in the process's store, and an apply op marked
-// OwnerApply that was enqueued under the owner's Cloudflare Access sign-in.
+// fbOwnerApply is the fixer's half of the owner's click on rowIDs
+// (repairrun.ApplyAsOwner).
 func (f *fragFixture) fbOwnerApply(t *testing.T, planOpID, opID string, rowIDs []string) *repairs.ApplyResult {
 	t.Helper()
-	f.p.ownerEmail = func() string { return fbOwnerEmail }
-	tok, err := repairs.DefaultOwnerGrants.Issue(repairs.OwnerGrant{UserID: fbOwnerUser, AuthMethod: repairs.OwnerAuthMethod,
-		AccessEmail: fbOwnerEmail, FixerID: fbFixerID, PlanOpID: planOpID, RowIDs: rowIDs})
+	fx, _ := f.p.Repairs().Get(fbFixerID)
+	store := f.p.deps.OpsStore()
+	res, err := repairrun.ApplyAsOwner(t.Context(), fx, f.ops.stored(t, planOpID), rowIDs, repairrun.Deps{ActorUserID: fbOwnerUser,
+		Writer: repairs.NewWriter(store, f.p.deps.VersionPrimaryStore(), fbFixerID, "bulk_update", "repairs-").
+			WithJournal(store, store, opID).WithCredits(store).WithFieldStates(store).WithUserState(f.p.deps.UserReadStateStore())})
 	require.NoError(t, err)
-	user := fbOwnerUser
-	f.ops.mu.Lock()
-	f.ops.rows[opID] = &database.OperationV2Row{ID: opID, ActorUserID: &user, ActorAuthMethod: repairs.OwnerAuthMethod, OwnerApply: true}
-	f.ops.mu.Unlock()
-	no := false
-	params, err := json.Marshal(repairs.ApplyParams{FixerID: fbFixerID, PlanOpID: planOpID, OwnerApplyRowIDs: rowIDs,
-		OwnerGrant: tok, DryRun: &no})
-	require.NoError(t, err)
-	rep := &repairsOpReporter{id: opID}
-	require.NoError(t, f.p.runRepairsApply(context.Background(), params, rep))
-	res, ok := rep.result.(*repairs.ApplyResult)
-	require.True(t, ok)
 	return res
 }
 
@@ -248,20 +237,10 @@ func TestFolderBooksOwner_OwnerApplyCreatesTheBooksAndReverts(t *testing.T) {
 		}
 	}
 
-	changes, err := f.s.GetOperationChanges("op-owner")
-	require.NoError(t, err)
-	notes := 0
-	for _, c := range changes {
-		if c.ChangeType == undo.ChangeTypeRepairOwnerApply {
-			notes++
-		}
-	}
-	require.Equal(t, len(row.OwnerWrites), notes, "one audit note per book the owner apply writes")
-
 	// A re-plan finds nothing left to flag, and the grant is single-use.
 	require.Empty(t, f.fbPlan(t, fbFixerID, "op-plan-2").Rows)
 
-	_, err = audiobooks.NewRevertService(f.s).RevertOperation("op-owner")
+	_, err := audiobooks.NewRevertService(f.s).RevertOperation("op-owner")
 	require.NoError(t, err)
 	require.True(t, f.live(t, "fb"), "the revert brings the folder-book back")
 	for title, id := range created {
@@ -438,11 +417,7 @@ func TestFBGroupRoot(t *testing.T) {
 func TestFolderBooksOwner_SingleShelfRowIsOfferedToTheOwner(t *testing.T) {
 	f := newGlobalRootFragFixture(t)
 	fb := f.seedOwnerRow(t, ownerShelf{}) // every file in the library folder
-	rep := &repairsOpReporter{id: "op-plan"}
-	params, err := json.Marshal(repairs.PlanParams{FixerID: fbFixerID})
-	require.NoError(t, err)
-	require.NoError(t, f.p.runRepairsPlan(context.Background(), params, rep))
-	res := rep.result.(*repairs.PlanResult)
+	res := f.fbPlan(t, fbFixerID, "op-plan")
 	require.Len(t, res.Rows, 1)
 	row := res.Rows[0]
 	require.Equal(t, fbTierShelf, row.Class)
@@ -463,18 +438,8 @@ func TestFolderBooksOwner_SingleShelfRowIsOfferedToTheOwner(t *testing.T) {
 	for _, want := range []string{"Dark Victory", "Knightfall", "organized", "no file moves", "reverts from the operation"} {
 		require.Contains(t, row.OwnerApplyReason, want)
 	}
-	rep.mu.Lock()
-	logs := strings.Join(rep.logs, "\n")
-	rep.mu.Unlock()
-	require.Contains(t, logs, "1 owner-applicable")
 
 	// A plain apply still never writes it.
-	data, err := json.Marshal(res)
-	require.NoError(t, err)
-	s := string(data)
-	f.ops.mu.Lock()
-	f.ops.rows["op-plan"] = &database.OperationV2Row{ID: "op-plan", DefID: repairs.PlanOpID, Status: "completed", ResultData: &s}
-	f.ops.mu.Unlock()
 	plain := f.fbApply(t, "op-plan", "op-plain", []string{row.RowID})
 	require.Zero(t, plain.Applied)
 	require.True(t, f.live(t, "fb"))
@@ -501,17 +466,8 @@ func TestFolderBooksOwner_SingleShelfRowIsOfferedToTheOwner(t *testing.T) {
 			require.NoError(t, err, "nothing moved on disk")
 		}
 	}
-	changes, err := f.s.GetOperationChanges("op-owner")
-	require.NoError(t, err)
-	notes := 0
-	for _, c := range changes {
-		if c.ChangeType == undo.ChangeTypeRepairOwnerApply {
-			notes++
-		}
-	}
-	require.Equal(t, len(row.OwnerWrites), notes, "one audit note per book the owner apply writes")
 
-	_, err = audiobooks.NewRevertService(f.s).RevertOperation("op-owner")
+	_, err := audiobooks.NewRevertService(f.s).RevertOperation("op-owner")
 	require.NoError(t, err)
 	require.True(t, f.live(t, "fb"), "the revert brings the folder-book back")
 	for title, id := range created {

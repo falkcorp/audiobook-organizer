@@ -59,8 +59,7 @@ import (
 //   - Apply needs explicit group_ids. It is never refused because a
 //     library.scan is running (owner ruling 2026-09-27): it holds the scan
 //     stand-down, which pauses a running scan at a checkpoint and resumes it
-//     on release, waiting and retrying while the scan has not parked
-//     (repairs.AcquireStandDownWaiting). A lapsed lease hard-aborts the
+//     on release. A lapsed lease hard-aborts the
 //     remaining groups. A dry run takes no stand-down.
 //   - Held groups are never written.
 //   - Each group's members are re-read right before the writes. If the member
@@ -193,7 +192,7 @@ type vgRepairGroupReport struct {
 	Outcome     string   `json:"outcome,omitempty"`
 	Error       string   `json:"error,omitempty"`
 	// err is the error behind Error, kept as a value so the Repairs-lane
-	// adapter can return it with its chain (repairs.ErrStandDownLost above
+	// adapter can return it with its chain (tasks.ErrFenced above
 	// all: a stringified one settles the row as failed and a resume never
 	// finishes it). wrote counts the book writes write() made before it.
 	err   error

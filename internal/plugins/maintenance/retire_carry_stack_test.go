@@ -99,7 +99,7 @@ func TestRetireCarry_FiveChildrenOneOperationRevertRestoresEverything(t *testing
 	plX := f.rcPlaylist(t, "Road trip", children[3], "y", children[4])
 
 	f.plan(t, "op-plan")
-	out := f.apply(t, "op-plan", "op-apply", rows, nil)
+	out := f.apply(t, "op-plan", "op-apply", rows)
 	require.Equal(t, 5, out.Applied, "%+v", out.Rows)
 
 	p, err := f.s.GetBookByID(parent)
@@ -159,10 +159,10 @@ func seedTwoOps(t *testing.T) *twoOps {
 	o.colX = f.rcCollection(t, "Shared", o.c3, o.c4, "y")
 	o.plX = f.rcPlaylist(t, "Shared list", o.c3, "y", o.c4)
 	f.plan(t, "op-plan")
-	out := f.apply(t, "op-plan", "op-apply-1", []string{hcRowID(o.parent, o.c3)}, nil)
+	out := f.apply(t, "op-plan", "op-apply-1", []string{hcRowID(o.parent, o.c3)})
 	require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 	require.Equal(t, []string{o.parent, o.c4, "y"}, f.rcMembers(t, o.colX), "op 1: the survivor takes c3's slot")
-	out = f.apply(t, "op-plan", "op-apply-2", []string{hcRowID(o.parent, o.c4)}, nil)
+	out = f.apply(t, "op-plan", "op-apply-2", []string{hcRowID(o.parent, o.c4)})
 	require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 	require.Equal(t, []string{o.parent, "y"}, f.rcMembers(t, o.colX), "op 2: c4 removed, the survivor already listed")
 	require.Equal(t, []string{o.parent, "y"}, f.rcPlaylistMembers(t, o.plX))
@@ -285,7 +285,7 @@ func revertInEveryOrder(t *testing.T, opKids [][]int, colLayouts, plLayouts [][]
 				for j, k := range ks {
 					rows[j] = hcRowID(parent, kids[k])
 				}
-				out := f.apply(t, "op-plan", fmt.Sprintf("op-apply-%d", i), rows, nil)
+				out := f.apply(t, "op-plan", fmt.Sprintf("op-apply-%d", i), rows)
 				require.Equal(t, len(ks), out.Applied, "%+v", out.Rows)
 			}
 			for _, i := range perm {

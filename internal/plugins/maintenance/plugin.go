@@ -15,28 +15,19 @@ import (
 // can call server methods without an import cycle.
 type Plugin struct {
 	deps ServerDeps
-	// standDownWait tunes how an apply waits for the library scan to stand
-	// down (repairs.AcquireStandDownWaiting). Zero means the defaults; tests
-	// set an immediate Sleep.
-	standDownWait repairs.WaitOptions
 	// reflinkFile clones one file for the ops that clone outside the organize
 	// service (itunes-clone-into-library's "mixed" kind). Nil means
 	// fileops.Reflink, the only value production ever uses. It is a field so
 	// tests can exercise the op's bookkeeping and rollback on a filesystem that
 	// cannot clone (GitHub's runners) and can force a clone failure.
 	reflinkFile func(src, dst string) error
-	// ownerEmail is the configured owner_email an owner grant is re-checked
-	// against when repairs.apply redeems it. Nil means
-	// config.Snapshot().OwnerEmail, the only value production uses; tests
-	// set it rather than the process-wide config.
-	ownerEmail func() string
 
 	repairsOnce sync.Once
 	repairsReg  *repairs.Registry
 }
 
 // Repairs returns the fixers this plugin offers in the Repairs lane of
-// /review, built once. The repairs.plan / repairs.apply ops and the
+// /review, built once. The repair task kinds and the
 // /api/v1/repairs handlers read the same registry.
 func (p *Plugin) Repairs() *repairs.Registry {
 	p.repairsOnce.Do(func() {

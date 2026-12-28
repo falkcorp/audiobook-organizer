@@ -1759,8 +1759,7 @@ func (f *versionTwinFixer) copyCandidates(w *repairs.Writer, svc VersionTwinMeta
 	return nil
 }
 
-// reporterOpID is the id of the run rep reports to when rep can name it (HEAD's
-// reporter can; a native run's rcReporter cannot, and answers "").
+// reporterOpID is the id of the run rep reports to, "" when rep cannot name it.
 func reporterOpID(rep repairs.Reporter) string {
 	if o, ok := rep.(interface{ OpID() string }); ok {
 		return o.OpID()

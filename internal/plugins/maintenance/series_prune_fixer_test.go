@@ -16,6 +16,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/repairrun"
 )
 
 // spCacheDeps counts the cache invalidations the fixer asks for.
@@ -127,7 +128,7 @@ func (l *spLibrary) exists(t *testing.T, id int) bool {
 
 func spPlan(t *testing.T, l *spLibrary, f *seriesPruneFixer) *repairs.PlanResult {
 	t.Helper()
-	res, err := repairs.RunPlan(context.Background(), f, nil, repairs.PlanDeps{Guard: l.st}, &fakeReporter{})
+	res, err := repairrun.Plan(context.Background(), f, nil, repairrun.Deps{Guard: l.st})
 	require.NoError(t, err)
 	return res
 }
@@ -153,8 +154,7 @@ func spRowFor(t *testing.T, res *repairs.PlanResult, id int) repairs.Row {
 func spApply(t *testing.T, l *spLibrary, f *seriesPruneFixer, res *repairs.PlanResult, opID string, rowIDs ...string) *repairs.ApplyResult {
 	t.Helper()
 	w := repairs.NewWriter(l.st, l.st, f.ID(), "bulk_update", "repairs-").WithJournal(l.st, l.st, opID)
-	out, err := repairs.RunApply(context.Background(), f, res, "plan-1", rowIDs, false,
-		repairs.ApplyDeps{Guard: l.st, Writer: w, OpID: opID}, &fakeReporter{})
+	out, err := repairrun.Apply(context.Background(), f, res, "plan-1", rowIDs, repairrun.Deps{Guard: l.st, Writer: w, OpID: opID})
 	require.NoError(t, err)
 	return out
 }

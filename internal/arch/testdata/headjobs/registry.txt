@@ -67,17 +67,13 @@ internal/plugins/maintenance/opchange_book_index.go
 internal/plugins/maintenance/opchange_book_index_head_test.go
 internal/plugins/maintenance/opchange_book_index_test.go
 internal/plugins/maintenance/plugin_test.go
-internal/plugins/maintenance/repairs_ops_head_test.go
-internal/plugins/maintenance/repairs_replan_after_apply_test.go
 internal/plugins/maintenance/report_path_head_test.go
 internal/plugins/maintenance/scan_standdown_apply.go
 internal/plugins/maintenance/tag_backfill_liveness_test.go
 internal/plugins/maintenance/temp_cleanup_import_paths_test.go
 internal/plugins/maintenance/title_backfill_test.go
 internal/plugins/maintenance/user_merge_head_test.go
-internal/plugins/maintenance/version_group_primary_repair_head_test.go
 internal/plugins/metafetch/head_shells_test.go
-internal/repairs/repairs_test.go
 internal/server/ai_ops_head_test.go
 internal/server/ai_scan_apply_op_head_test.go
 internal/server/aiscan_op.go

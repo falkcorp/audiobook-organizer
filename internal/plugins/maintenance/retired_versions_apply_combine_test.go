@@ -14,6 +14,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/repairrun"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 )
 
@@ -67,8 +68,7 @@ func TestRetiredApply_WritesThroughTheRepairsWriter(t *testing.T) {
 	const opID = "op-writer"
 	counting := &countingBookFileStore{pebbleAPI: rf.st}
 	w := repairs.NewWriter(rf.st, rf.st, rf.f.ID(), "bulk_update", "repairs-").WithJournal(counting, rf.st, opID).WithFieldStates(rf.st)
-	out, err := repairs.RunApply(t.Context(), rf.f, res, "plan-1", []string{shell}, false,
-		repairs.ApplyDeps{Guard: rf.st, Writer: w, OpID: opID, StandDown: &countingStandDown{}}, &fakeReporter{})
+	out, err := repairrun.Apply(t.Context(), rf.f, res, "plan-1", []string{shell}, repairrun.Deps{Guard: rf.st, Writer: w, OpID: opID})
 	require.NoError(t, err)
 	require.Equal(t, 1, out.Applied, "%v %+v", out.ByOutcome, out.Rows)
 
@@ -118,7 +118,7 @@ func TestRetiredApply_CombineUndoAwareRowIsRetiredLinkedToItsCombine(t *testing.
 	require.False(t, replanned.RetryLater)
 
 	const opID = "op-linked"
-	out := rf.applyRows(rf.f, res, []string{shell}, false, opID)
+	out := rf.applyRows(rf.f, res, []string{shell}, opID)
 	require.Equal(t, 1, out.Applied, "%v %+v", out.ByOutcome, out.Rows)
 	require.Zero(t, out.ByOutcome[repairs.OutcomeRetryLater])
 
@@ -154,11 +154,11 @@ func TestRetiredApply_ShellNamedByTwoCombinesIsHeld(t *testing.T) {
 	shell := rf.ids["Hush"]
 	require.True(t, rf.retiredPlanRow(res, "Hush").Applicable())
 
-	out := rf.applyRows(rf.f, res, []string{shell}, false, "op-two")
+	out := rf.applyRows(rf.f, res, []string{shell}, "op-two")
 	require.Equal(t, 1, out.ByOutcome[repairs.OutcomeRetryLater], "%v %+v", out.ByOutcome, out.Rows)
 	require.Zero(t, out.Applied)
 	r := retiredOutcomeOf(out, shell)
-	require.Equal(t, retCatCombineMultiJournal, r.Skipped, "%+v", r)
+	require.Contains(t, r.Error, "J-Riddler")
 	require.Empty(t, rf.journalByType("op-two"), "nothing was journaled for a held row")
 	live, err := rf.st.GetBookFiles(shell)
 	require.NoError(t, err)
@@ -170,7 +170,7 @@ func TestRetiredApply_ShellNamedByTwoCombinesIsHeld(t *testing.T) {
 	j.Status = merge.CombineJournalUndone
 	require.NoError(t, merge.WriteCombineJournal(rf.st, j))
 	fresh := rf.planAll()
-	out = rf.applyRows(rf.f, fresh, []string{shell}, false, "op-one")
+	out = rf.applyRows(rf.f, fresh, []string{shell}, "op-one")
 	require.Equal(t, 1, out.Applied, "%v %+v", out.ByOutcome, out.Rows)
 	links, err := merge.ListCombineRetireLinks(rf.st, "J-Joker")
 	require.NoError(t, err)
@@ -225,7 +225,7 @@ func TestRetiredApply_UndoCombineSeesTheLinkedRetire(t *testing.T) {
 	require.Equal(t, []string{retFlagCombineUndoAware}, row.Flags, "%s: %s", row.Class, row.Reason)
 	require.True(t, row.Applicable(), "%s: %s", row.Class, row.SkipReason)
 	const retireOp = "op-retire-linked"
-	out := rf.applyRows(rf.f, res, []string{hush}, false, retireOp)
+	out := rf.applyRows(rf.f, res, []string{hush}, retireOp)
 	require.Equal(t, 1, out.Applied, "%v %+v", out.ByOutcome, out.Rows)
 	links, err := merge.ListCombineRetireLinks(rf.st, cres.JournalID)
 	require.NoError(t, err)

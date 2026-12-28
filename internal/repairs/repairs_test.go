@@ -8,10 +8,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -19,10 +19,11 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/mediacore/tasks"
+
 	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	dbtest "github.com/falkcorp/audiobook-organizer/internal/books/store/storetest"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // ---- fakes ----
@@ -139,19 +140,6 @@ func (s *memStore) title(id string) string {
 	return b.Title
 }
 
-type nopReporter struct{}
-
-func (nopReporter) UpdateProgress(_, _ int, _ string) error          { return nil }
-func (nopReporter) Log(_ slog.Level, _ string, _ ...slog.Attr) error { return nil }
-func (nopReporter) Logger() *slog.Logger                             { return slog.Default() }
-func (nopReporter) Checkpoint(_ any) error                           { return nil }
-func (nopReporter) IsCanceled() bool                                 { return false }
-func (r nopReporter) RunPhase(ctx context.Context, _ string, fn func(context.Context, registry.Reporter) error) error {
-	return fn(ctx, r)
-}
-func (nopReporter) Trigger(_ context.Context, _ string, _ any) error { return nil }
-func (nopReporter) SetCurrentItem(_ string)                          {}
-
 // trimFixer proposes trimming whitespace from every title that has any. Its
 // fingerprint is the current title, so any title change moves it.
 type trimFixer struct {
@@ -208,60 +196,6 @@ func (f *trimFixer) Apply(_ context.Context, w *Writer, fresh Row) error {
 	return err
 }
 
-// fakeStandDown is a scan controller whose scan parks on acquire.
-type fakeStandDown struct {
-	mu            sync.Mutex
-	failAcquires  int // this many acquires fail before one succeeds
-	acquires      int
-	released      int
-	renewsLeft    int // -1 = unlimited
-	scanRunning   bool
-	scanWasPaused bool
-}
-
-func (s *fakeStandDown) AcquireScanStandDown(_ context.Context, holder, _ string) (func(), error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.acquires++
-	if holder == "" {
-		return nil, errors.New("empty holder")
-	}
-	if s.failAcquires > 0 {
-		s.failAcquires--
-		return nil, errors.New("scan stand-down: scan did not park within 60s")
-	}
-	if s.scanRunning {
-		s.scanRunning, s.scanWasPaused = false, true
-	}
-	return func() {
-		s.mu.Lock()
-		s.released++
-		s.scanRunning = s.scanWasPaused
-		s.mu.Unlock()
-	}, nil
-}
-
-func (s *fakeStandDown) RenewScanStandDown(string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.renewsLeft < 0 {
-		return true
-	}
-	if s.renewsLeft == 0 {
-		return false
-	}
-	s.renewsLeft--
-	return true
-}
-
-func (s *fakeStandDown) ScanStandDownValid(string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.renewsLeft != 0
-}
-
-var immediate = WaitOptions{Sleep: func(ctx context.Context, _ time.Duration) error { return ctx.Err() }}
-
 func seed(s *memStore) {
 	s.add("b1", " One ", "/lib/Author/One/one.m4b", nil)
 	s.add("b2", " Two ", "/lib/Author/Two/two.m4b", nil)
@@ -280,16 +214,20 @@ func seriesNamer(id int) string {
 	return ""
 }
 
-func planFor(t *testing.T, s *memStore, f Fixer) *PlanResult {
-	t.Helper()
-	res, err := RunPlan(context.Background(), f, nil, PlanDeps{Guard: s, Series: seriesNamer, Concurrency: 3}, nopReporter{})
-	require.NoError(t, err)
-	return res
+// readPlan is the plan of rows as a run stores them.
+func readPlan(f Fixer, rows []tasks.Row) (*PlanResult, error) {
+	stored := slices.Clone(rows)
+	for i := range stored {
+		stored[i].ID = NativePlanRowPrefix + stored[i].ID
+	}
+	return PlanFromRows(f.ID(), nil, time.Now(), stored)
 }
 
-func deps(s *memStore, sd StandDown) ApplyDeps {
-	return ApplyDeps{Guard: s, Series: seriesNamer, StandDown: sd, OpID: "op-apply",
-		Writer: NewWriter(s, s, "trim-titles", "bulk_update", "rp-"), Wait: immediate, Concurrency: 3}
+func planFor(t *testing.T, s *memStore, f Fixer) *PlanResult {
+	t.Helper()
+	res, err := readPlan(f, newKit(t, s, f).plan(t.Context()))
+	require.NoError(t, err)
+	return res
 }
 
 // ---- plan + guards ----
@@ -837,328 +775,6 @@ func TestLoadPlan_ChecksDefStatusAndFixer(t *testing.T) {
 }
 
 // ---- apply ----
-
-func TestRunApply_AppliesSelectedRowsAndWritesHistory(t *testing.T) {
-	s := newMemStore()
-	seed(s)
-	f := &trimFixer{s: s}
-	plan := planFor(t, s, f)
-	sd := &fakeStandDown{renewsLeft: -1}
-	res, err := RunApply(context.Background(), f, plan, "op-plan", []string{"b1", "b3", "b4", "nope"}, false, deps(s, sd), nopReporter{})
-	require.NoError(t, err)
-	require.Equal(t, 1, res.Applied)
-	require.Equal(t, []string{"nope"}, res.NotInPlan)
-	require.Equal(t, map[string]int{OutcomeApplied: 1, OutcomeNotApplicable: 2}, res.ByOutcome)
-	require.Equal(t, "One", s.title("b1"))
-	require.Equal(t, " Two ", s.title("b2"), "a row not selected is untouched")
-	require.Equal(t, " iTunes Copy ", s.title("b4"), "a guarded row is never written")
-
-	// Every applied change has a history row, after the write.
-	require.Len(t, s.history, 1)
-	h := s.history[0]
-	require.Equal(t, "b1", h.BookID)
-	require.Equal(t, "title", h.Field)
-	require.Equal(t, `" One "`, *h.PreviousValue)
-	require.Equal(t, `"One"`, *h.NewValue)
-	require.Equal(t, "trim-titles", h.Source)
-	require.True(t, strings.HasPrefix(h.BatchID, "rp-"))
-	require.Equal(t, 1, res.HistoryRows)
-	require.Equal(t, 1, sd.released, "the stand-down is released")
-}
-
-// TestRunApply_CheckpointsAndResumes: every settled row is checkpointed, and
-// a run resumed from that checkpoint reports those rows as they were without
-// applying them again, and applies only the rest.
-func TestRunApply_CheckpointsAndResumes(t *testing.T) {
-	old := checkpointEvery
-	checkpointEvery = 1
-	t.Cleanup(func() { checkpointEvery = old })
-
-	s := newMemStore()
-	seed(s)
-	f := &trimFixer{s: s}
-	plan := planFor(t, s, f)
-	var mu sync.Mutex
-	var last ApplyCheckpoint
-	d := deps(s, &fakeStandDown{renewsLeft: -1})
-	d.Checkpoint = func(cp ApplyCheckpoint) error {
-		mu.Lock()
-		defer mu.Unlock()
-		last = cp
-		return nil
-	}
-	_, err := RunApply(context.Background(), f, plan, "op-plan", []string{"b1"}, false, d, nopReporter{})
-	require.NoError(t, err)
-	require.Len(t, last.Settled, 1)
-	require.Equal(t, RowResult{RowID: "b1", Outcome: OutcomeApplied}, last.Settled[0])
-
-	// Undo b1 by hand: a resumed run must NOT re-apply it.
-	_, err = s.ModifyBook("b1", func(b *database.Book) error { b.Title = " One "; return nil })
-	require.NoError(t, err)
-	d2 := deps(s, &fakeStandDown{renewsLeft: -1})
-	cp := last
-	cp.Settled = append(cp.Settled, RowResult{RowID: "b2", Outcome: OutcomeAborted})
-	d2.Resumed = &cp
-	res, err := RunApply(context.Background(), f, plan, "op-plan", []string{"b1", "b2"}, false, d2, nopReporter{})
-	require.NoError(t, err)
-	require.Equal(t, 2, res.Applied, "b1 from the checkpoint, b2 (aborted, never written) applied now")
-	require.Equal(t, " One ", s.title("b1"), "a checkpointed row is not applied again")
-	require.Equal(t, "Two", s.title("b2"))
-}
-
-func TestRunApply_RefusesRowWhoseFingerprintChanged(t *testing.T) {
-	s := newMemStore()
-	seed(s)
-	f := &trimFixer{s: s}
-	plan := planFor(t, s, f)
-	// Someone edits b2 after the plan.
-	_, err := s.ModifyBook("b2", func(b *database.Book) error { b.Title = " Two (edited) "; return nil })
-	require.NoError(t, err)
-	res, err := RunApply(context.Background(), f, plan, "op-plan", []string{"b1", "b2"}, false, deps(s, &fakeStandDown{renewsLeft: -1}), nopReporter{})
-	require.NoError(t, err)
-	require.Equal(t, 1, res.Applied)
-	require.Equal(t, 1, res.ChangedSincePlan)
-	require.Equal(t, " Two (edited) ", s.title("b2"), "the changed row is left exactly as the other writer left it")
-	for _, h := range s.history {
-		require.NotEqual(t, "b2", h.BookID)
-	}
-}
-
-func TestRunApply_ReGuardsOnFreshReads(t *testing.T) {
-	s := newMemStore()
-	seed(s)
-	f := &trimFixer{s: s}
-	plan := planFor(t, s, f)
-	// After the plan, b1 gains a file under books/itunes.
-	s.files["b1"] = []database.BookFile{{ID: "f1", BookID: "b1", FilePath: "/Volumes/books/iTunes/x/one.m4b"}}
-	res, err := RunApply(context.Background(), f, plan, "op-plan", []string{"b1"}, false, deps(s, &fakeStandDown{renewsLeft: -1}), nopReporter{})
-	require.NoError(t, err)
-	require.Equal(t, OutcomeGuarded, res.Rows[0].Outcome)
-	require.Equal(t, SkipITunes, res.Rows[0].Skipped)
-	require.Equal(t, " One ", s.title("b1"))
-	require.Empty(t, s.history)
-}
-
-func TestRunApply_DryRunWritesNothingAndTakesNoStandDown(t *testing.T) {
-	s := newMemStore()
-	seed(s)
-	f := &trimFixer{s: s}
-	plan := planFor(t, s, f)
-	sd := &fakeStandDown{renewsLeft: -1, scanRunning: true}
-	res, err := RunApply(context.Background(), f, plan, "op-plan", []string{"b1", "b2"}, true, deps(s, sd), nopReporter{})
-	require.NoError(t, err)
-	require.Equal(t, map[string]int{OutcomeWouldApply: 2}, res.ByOutcome)
-	require.Equal(t, " One ", s.title("b1"))
-	require.Zero(t, sd.acquires, "a preview never pauses the scan")
-	require.Empty(t, s.history)
-}
-
-func TestRunApply_PausesARunningScanAndProceeds(t *testing.T) {
-	s := newMemStore()
-	seed(s)
-	f := &trimFixer{s: s}
-	plan := planFor(t, s, f)
-	sd := &fakeStandDown{renewsLeft: -1, scanRunning: true}
-	res, err := RunApply(context.Background(), f, plan, "op-plan", []string{"b1", "b2"}, false, deps(s, sd), nopReporter{})
-	require.NoError(t, err, "a running scan is paused, never a refusal")
-	require.Equal(t, 2, res.Applied)
-	require.True(t, res.StandDownHeld)
-	require.True(t, sd.scanWasPaused)
-	require.True(t, sd.scanRunning, "the scan resumes on release")
-}
-
-func TestRunApply_AcquireFailureWaitsAndRetries(t *testing.T) {
-	s := newMemStore()
-	seed(s)
-	f := &trimFixer{s: s}
-	plan := planFor(t, s, f)
-	sd := &fakeStandDown{renewsLeft: -1, failAcquires: 2, scanRunning: true}
-	var slept int
-	d := deps(s, sd)
-	d.Wait = WaitOptions{Sleep: func(context.Context, time.Duration) error { slept++; return nil }}
-	res, err := RunApply(context.Background(), f, plan, "op-plan", []string{"b1"}, false, d, nopReporter{})
-	require.NoError(t, err)
-	require.Equal(t, 3, sd.acquires)
-	require.Equal(t, 2, slept)
-	require.Equal(t, 1, res.Applied)
-}
-
-func TestRunApply_AcquireWaitEndsOnlyWithTheContext(t *testing.T) {
-	s := newMemStore()
-	seed(s)
-	f := &trimFixer{s: s}
-	plan := planFor(t, s, f)
-	sd := &fakeStandDown{renewsLeft: -1, failAcquires: 1 << 30}
-	ctx, cancel := context.WithCancel(context.Background())
-	d := deps(s, sd)
-	tries := 0
-	d.Wait = WaitOptions{Sleep: func(c context.Context, _ time.Duration) error {
-		tries++
-		if tries == 5 {
-			cancel()
-		}
-		return c.Err()
-	}}
-	_, err := RunApply(ctx, f, plan, "op-plan", []string{"b1"}, false, d, nopReporter{})
-	require.ErrorIs(t, err, context.Canceled)
-	require.Equal(t, 5, sd.acquires)
-	require.Equal(t, " One ", s.title("b1"))
-}
-
-// touchReporter counts liveness stamps.
-type touchReporter struct {
-	nopReporter
-	mu      sync.Mutex
-	touches int
-}
-
-func (r *touchReporter) TouchLiveness() {
-	r.mu.Lock()
-	r.touches++
-	r.mu.Unlock()
-}
-
-func (r *touchReporter) count() int {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.touches
-}
-
-// blockingStandDown's acquire blocks until the test lets the scan park.
-type blockingStandDown struct {
-	fakeStandDown
-	park chan struct{}
-}
-
-func (s *blockingStandDown) AcquireScanStandDown(ctx context.Context, holder, reason string) (func(), error) {
-	select {
-	case <-s.park:
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
-	return s.fakeStandDown.AcquireScanStandDown(ctx, holder, reason)
-}
-
-// A scan that takes long to park is waited out in ONE attempt (no per-attempt
-// timeout re-queueing it), with liveness stamped while the attempt blocks.
-func TestAcquireStandDownWaiting_OneLongAttemptKeepsTheOpAlive(t *testing.T) {
-	sd := &blockingStandDown{renewsLeft: -1, scanRunning: true, park: make(chan struct{})}
-	rep := &touchReporter{}
-	done := make(chan error, 1)
-	go func() {
-		rel, held, err := AcquireStandDownWaiting(context.Background(), sd, "op-1", "test", rep,
-			WaitOptions{TouchEvery: time.Millisecond, Sleep: immediate.Sleep})
-		if err == nil && held {
-			rel()
-		}
-		done <- err
-	}()
-	require.Eventually(t, func() bool { return rep.count() >= 3 }, 5*time.Second, time.Millisecond,
-		"liveness is stamped while the acquire blocks")
-	close(sd.park)
-	require.NoError(t, <-done)
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
-	require.Equal(t, 1, sd.acquires, "exactly one attempt")
-	require.True(t, sd.scanWasPaused)
-}
-
-// partialFixer writes, then reports the row only partly applied.
-type partialFixer struct{ trimFixer }
-
-func (f *partialFixer) Apply(ctx context.Context, w *Writer, fresh Row) error {
-	if err := f.trimFixer.Apply(ctx, w, fresh); err != nil {
-		return err
-	}
-	return fmt.Errorf("%w: second half hit a change", ErrPartiallyApplied)
-}
-
-func TestRunApply_PartialIsNotReportedAsUnchanged(t *testing.T) {
-	s := newMemStore()
-	seed(s)
-	f := &partialFixer{trimFixer{s: s}}
-	plan := planFor(t, s, f)
-	res, err := RunApply(context.Background(), f, plan, "op-plan", []string{"b1"}, false, deps(s, &fakeStandDown{renewsLeft: -1}), nopReporter{})
-	require.NoError(t, err)
-	require.Equal(t, 1, res.Partial)
-	require.Zero(t, res.ChangedSincePlan)
-	require.Equal(t, OutcomePartial, res.Rows[0].Outcome)
-	require.Contains(t, res.Rows[0].Error, "second half")
-}
-
-func TestRunApply_LeaseLapseAbortsRemainingRows(t *testing.T) {
-	s := newMemStore()
-	for i := range 5 {
-		s.add(fmt.Sprintf("r%d", i), fmt.Sprintf(" T%d ", i), fmt.Sprintf("/lib/A/T%d/t.m4b", i), nil)
-	}
-	f := &trimFixer{s: s}
-	plan := planFor(t, s, f)
-	// Three renewals succeed (row r0's start, its pre-write check and its one
-	// write), then the lease is gone.
-	sd := &fakeStandDown{renewsLeft: 3}
-	d := deps(s, sd)
-	d.Concurrency = 1
-	res, err := RunApply(context.Background(), f, plan, "op-plan", []string{"r0", "r1", "r2", "r3", "r4"}, false, d, nopReporter{})
-	require.ErrorIs(t, err, ErrStandDownLost)
-	require.NotNil(t, res, "the per-row report comes back with the abort")
-	require.Equal(t, ErrStandDownLost.Error(), res.Aborted)
-	require.Len(t, res.Rows, 5)
-	require.Equal(t, 1, res.ByOutcome[OutcomeApplied], "one row renewed, passed the validity check and wrote")
-	require.Equal(t, 4, res.ByOutcome[OutcomeAborted])
-	written := 0
-	for i := range 5 {
-		if s.title(fmt.Sprintf("r%d", i)) == fmt.Sprintf("T%d", i) {
-			written++
-		}
-	}
-	require.Equal(t, 1, written)
-}
-
-func TestRunApply_NoOpIDRefusesToWrite(t *testing.T) {
-	s := newMemStore()
-	seed(s)
-	f := &trimFixer{s: s}
-	plan := planFor(t, s, f)
-	d := deps(s, &fakeStandDown{renewsLeft: -1})
-	d.OpID = ""
-	_, err := RunApply(context.Background(), f, plan, "op-plan", []string{"b1"}, false, d, nopReporter{})
-	require.ErrorIs(t, err, ErrNoHolderID)
-	require.Equal(t, " One ", s.title("b1"))
-}
-
-func TestRunApply_NeedsRowIDs(t *testing.T) {
-	s := newMemStore()
-	seed(s)
-	f := &trimFixer{s: s}
-	_, err := RunApply(context.Background(), f, planFor(t, s, f), "op-plan", nil, false, deps(s, nil), nopReporter{})
-	require.ErrorContains(t, err, "row_ids")
-}
-
-// ---- partitioning ----
-
-func TestPartitionRows_SharedBooksNeverSplit(t *testing.T) {
-	rows := []Row{
-		{RowID: "a", BookIDs: []string{"1", "2"}},
-		{RowID: "b", BookIDs: []string{"3"}},
-		{RowID: "c", BookIDs: []string{"2", "4"}},
-		{RowID: "d", BookIDs: []string{"4", "5"}},
-		{RowID: "e", BookIDs: []string{"6"}},
-	}
-	parts := partitionRows(rows)
-	owner := map[string]int{}
-	for pi, part := range parts {
-		for _, r := range part {
-			for _, b := range r.BookIDs {
-				if prev, ok := owner[b]; ok {
-					require.Equal(t, prev, pi, "book %s in two partitions", b)
-				}
-				owner[b] = pi
-			}
-		}
-	}
-	require.Len(t, parts, 3)
-	require.Equal(t, []string{"a", "c", "d"}, []string{parts[0][0].RowID, parts[0][1].RowID, parts[0][2].RowID})
-}
 
 // ---- writer ----
 

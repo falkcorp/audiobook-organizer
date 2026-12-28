@@ -26,8 +26,8 @@ const NativePlanRowPrefix = "plan:"
 
 // PlanFromRows is the plan of a native plan run of fixerID: its stored rows
 // (as PlanRowOf stored them, read in any order) decoded back to the fixer's
-// rows and tallied as RunPlan tallies them. The result holds its rows in
-// memory, so Page and Select work on it as on a plan RunPlan returned.
+// rows and tallied. The result holds its rows in
+// memory, so Page and Select work on it.
 func PlanFromRows(fixerID string, params json.RawMessage, plannedAt time.Time, stored []tasks.Row) (*PlanResult, error) {
 	rows := make([]Row, 0, len(stored))
 	for _, s := range stored {

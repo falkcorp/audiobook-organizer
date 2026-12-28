@@ -919,8 +919,8 @@
     {
       "id": 20,
       "type": "timeseries",
-      "title": "Fixer duration p95 by fixer and phase",
-      "description": "Per-fixer wall time; repairs.plan / repairs.apply pool every fixer under one op type, so this is the series that tells them apart.",
+      "title": "Fixer duration p95 by fixer",
+      "description": "Wall time of one repairs fixer run (each fixer is its own task kind; trials and applies together).",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -937,8 +937,8 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.95, sum by (le, fixer, phase) (rate(audiobook_organizer_fixer_duration_seconds_bucket[1h])))",
-          "legendFormat": "{{fixer}} / {{phase}}",
+          "expr": "histogram_quantile(0.95, sum by (le, def_id) (rate(audiobook_organizer_ops_run_duration_seconds_bucket{def_id=~\"books[.]repairs[.].+\"}[1h])))",
+          "legendFormat": "{{def_id}}",
           "range": true,
           "refId": "A"
         }

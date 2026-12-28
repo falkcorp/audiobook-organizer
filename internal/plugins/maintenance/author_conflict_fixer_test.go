@@ -13,6 +13,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/repairrun"
 )
 
 const conflictTestOpID = "op-conflict-apply"
@@ -27,7 +28,7 @@ type conflictLib struct {
 func newConflictLib(t *testing.T) *conflictLib {
 	st := newRepairPebble(t)
 	return &conflictLib{t: t, store: st,
-		fixer: newAuthorConflictFixer(&Plugin{deps: fakeDeps{store: st}, standDownWait: noWait})}
+		fixer: newAuthorConflictFixer(&Plugin{deps: fakeDeps{store: st}})}
 }
 
 func (l *conflictLib) author(name string, asins ...string) int {
@@ -68,7 +69,7 @@ func (l *conflictLib) book(id string, authorID, snapshot int, tag string, joins 
 
 func (l *conflictLib) plan() (*repairs.PlanResult, map[string]repairs.Row) {
 	l.t.Helper()
-	res, err := repairs.RunPlan(context.Background(), l.fixer, nil, repairs.PlanDeps{Guard: l.store}, &fakeReporter{})
+	res, err := repairrun.Plan(context.Background(), l.fixer, nil, repairrun.Deps{Guard: l.store})
 	require.NoError(l.t, err)
 	stored := roundTripPlan(l.t, res)
 	rows := map[string]repairs.Row{}
@@ -82,8 +83,7 @@ func (l *conflictLib) apply(plan *repairs.PlanResult, ids ...string) *repairs.Ap
 	l.t.Helper()
 	w := repairs.NewWriter(l.store, l.store, l.fixer.ID(), "bulk_update", "repairs-").
 		WithJournal(l.store, l.store, conflictTestOpID).WithCredits(l.store).WithFieldStates(l.store)
-	res, err := repairs.RunApply(context.Background(), l.fixer, plan, "op-conflict-plan", ids, false,
-		repairs.ApplyDeps{Guard: l.store, Writer: w, OpID: conflictTestOpID}, &fakeReporter{})
+	res, err := repairrun.Apply(context.Background(), l.fixer, plan, "op-conflict-plan", ids, repairrun.Deps{Guard: l.store, Writer: w, OpID: conflictTestOpID})
 	require.NoError(l.t, err)
 	return res
 }

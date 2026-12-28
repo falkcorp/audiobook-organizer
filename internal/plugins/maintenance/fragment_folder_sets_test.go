@@ -159,7 +159,7 @@ func TestFragmentFixer_FolderChapterSet(t *testing.T) {
 		}
 		require.Equal(t, 1, res.ByClass[fragClassFolderSet])
 
-		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID})
 		require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 		survivor := r.Proposed["survivor"]
 		rows, err := f.s.GetBookFiles(survivor)
@@ -289,7 +289,7 @@ func TestFragmentFixer_FolderChapterSetNeverDuplicates(t *testing.T) {
 		require.True(t, r.Applicable(), "%s: %s", r.Skipped, r.SkipReason)
 		require.Equal(t, existing, r.Proposed["join"])
 		require.Contains(t, strings.Join(r.Evidence, "\n"), "folder chapter set: 6 files")
-		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID})
 		require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 		f.requireRetiredInto(t, frags, existing)
 	})
@@ -310,7 +310,7 @@ func TestFragmentFixer_FolderChapterSetNeverDuplicates(t *testing.T) {
 		r := findRow(t, res, setRowID(f, setDir, someWorkKey))
 		require.True(t, r.Applicable(), "%s: %s", r.Skipped, r.SkipReason)
 		f.existingBook(t, "late", "Some Work", "lib/Other/Some Work", 6, 900)
-		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID})
 		require.Zero(t, out.Applied, "%+v", out.Rows)
 		require.Equal(t, 1, out.ChangedSincePlan, "%+v", out.Rows)
 		for _, id := range ids {
@@ -373,7 +373,7 @@ func TestFragmentFixer_ParentChapterSet(t *testing.T) {
 		for _, id := range ids {
 			require.Equal(t, 1, rowsHolding(res, id), "every fragment ends in exactly one row")
 		}
-		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID})
 		require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 		rows, err := f.s.GetBookFiles(r.Proposed["survivor"])
 		require.NoError(t, err)
@@ -396,7 +396,7 @@ func TestFragmentFixer_ParentChapterSet(t *testing.T) {
 		require.Equal(t, fragClassParentJoin, r.Class)
 		require.True(t, r.Applicable(), "%s: %s", r.Skipped, r.SkipReason)
 		require.Equal(t, existing, r.Proposed["join"])
-		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID})
 		require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 		f.requireRetiredInto(t, frags, existing)
 	})
@@ -422,7 +422,7 @@ func TestFragmentFixer_ParentChapterSet(t *testing.T) {
 		require.Contains(t, ev, `titles: set "Horizon Storms", book "Some Other Name"`)
 		require.NotContains(t, ev, "a live book of this title already exists", "an audio join never claims a title match")
 		require.Contains(t, r.Reason, "copies of the audio")
-		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID})
 		require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 		f.requireRetiredInto(t, frags, other)
 	})
@@ -606,7 +606,7 @@ func TestFragmentFixer_ChapterSetNeverJoinsMissingFiles(t *testing.T) {
 		require.True(t, r.Applicable(), "%s: %s", r.Skipped, r.SkipReason)
 		require.Equal(t, other, r.Proposed["join"])
 		f.markMissing(t, other, 1)
-		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID})
 		require.Zero(t, out.Applied, "%+v", out.Rows)
 		require.Equal(t, 1, out.ChangedSincePlan, "%+v", out.Rows)
 		for _, id := range frags {
@@ -630,7 +630,7 @@ func (f *fragFixture) requireUntouched(t *testing.T, ids []string) {
 // refused it as changed since the plan and wrote nothing to frags.
 func (f *fragFixture) requireRefused(t *testing.T, rowID string, frags []string, why string) {
 	t.Helper()
-	out := f.apply(t, "op-plan", "op-apply", []string{rowID}, nil)
+	out := f.apply(t, "op-plan", "op-apply", []string{rowID})
 	require.Zero(t, out.Applied, "%+v", out.Rows)
 	require.Equal(t, 1, out.ChangedSincePlan, "%+v", out.Rows)
 	if why != "" {
@@ -770,7 +770,7 @@ func TestFragmentFixer_ChapterSetApplyRechecksLibrary(t *testing.T) {
 		f.setAuthor(t, frags[1], f.authorID(t, "Someone Different"))
 		// The re-plan reads the members' authors itself: the row comes back
 		// held for them (not applicable), and nothing is written.
-		out := f.apply(t, "op-plan", "op-apply", []string{row}, nil)
+		out := f.apply(t, "op-plan", "op-apply", []string{row})
 		require.Zero(t, out.Applied, "%+v", out.Rows)
 		require.Contains(t, fmt.Sprintf("%+v", out.Rows), fragSkipMixedAuthors)
 		f.requireUntouched(t, frags)
@@ -822,7 +822,7 @@ func TestFragmentFixer_ChapterSetApplyRechecksLibrary(t *testing.T) {
 	t.Run("nothing changed: the re-check passes and the join applies", func(t *testing.T) {
 		f := newFragFixture(t)
 		row, other, frags := audioJoin(t, f)
-		out := f.apply(t, "op-plan", "op-apply", []string{row}, nil)
+		out := f.apply(t, "op-plan", "op-apply", []string{row})
 		require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 		f.requireRetiredInto(t, frags, other)
 	})
@@ -989,7 +989,7 @@ func TestFragmentFixer_ChapterSetJoinTargetVersionGroup(t *testing.T) {
 			r := findRow(t, f.plan(t, "op-plan"), joinID(f))
 			require.True(t, r.Applicable(), "%s: %s", r.Skipped, r.SkipReason)
 			require.Equal(t, existing, r.Proposed["join"])
-			out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+			out := f.apply(t, "op-plan", "op-apply", []string{r.RowID})
 			require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 		})
 	}
@@ -1065,8 +1065,8 @@ func TestFragmentFixer_ChapterSetRecheckListsLibraryOncePerApply(t *testing.T) {
 	f := newFragFixture(t)
 	rows, _, _ := threeSets(t, f)
 	cs := &countingFragStore{pebbleAPI: f.s}
-	f.p = &Plugin{deps: scanDeps{fakeDeps: fakeDeps{store: cs}, scan: &scriptedScan{renewsLeft: -1}, ops: f.ops}, standDownWait: noWait}
-	out := f.apply(t, "op-plan", "op-apply", rows, nil)
+	f.p = &Plugin{deps: scanDeps{fakeDeps: fakeDeps{store: cs}, scan: &scriptedScan{renewsLeft: -1}, ops: f.ops}}
+	out := f.apply(t, "op-plan", "op-apply", rows)
 	require.Equal(t, 3, out.Applied, "%+v", out.Rows)
 	require.EqualValues(t, 1, cs.fileLists.Load(), "3 rows, one whole-library listing")
 }
@@ -1197,7 +1197,7 @@ func TestFragmentFixer_ChapterSetJoinResumeNeedsOwnRetire(t *testing.T) {
 		f := newFragFixture(t)
 		row, existing, frags := plan(t, f)
 		retire(t, f, fragFixerID, "op-cut", frags[0], existing)
-		out := f.apply(t, "op-plan", "op-apply", []string{row}, nil)
+		out := f.apply(t, "op-plan", "op-apply", []string{row})
 		require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 		f.requireRetiredInto(t, frags, existing)
 	})
@@ -1205,7 +1205,7 @@ func TestFragmentFixer_ChapterSetJoinResumeNeedsOwnRetire(t *testing.T) {
 		f := newFragFixture(t)
 		row, existing, frags := plan(t, f)
 		retire(t, f, "some-other-fixer", "op-other", frags[0], existing)
-		out := f.apply(t, "op-plan", "op-apply", []string{row}, nil)
+		out := f.apply(t, "op-plan", "op-apply", []string{row})
 		require.Zero(t, out.Applied, "%+v", out.Rows)
 		require.Equal(t, 1, out.ChangedSincePlan, "%+v", out.Rows)
 		require.Contains(t, fmt.Sprintf("%+v", out.Rows), "not by a "+fragFixerID+" apply")
@@ -1226,8 +1226,8 @@ func (failingFilesStore) GetAllBookFilesCoreComplete() ([]database.BookFileCore,
 func TestFragmentFixer_ChapterSetRecheckFailsClosed(t *testing.T) {
 	f := newFragFixture(t)
 	rows, frags, _ := threeSets(t, f)
-	f.p = &Plugin{deps: scanDeps{fakeDeps: fakeDeps{store: failingFilesStore{f.s}}, scan: &scriptedScan{renewsLeft: -1}, ops: f.ops}, standDownWait: noWait}
-	out := f.apply(t, "op-plan", "op-apply", rows[:1], nil)
+	f.p = &Plugin{deps: scanDeps{fakeDeps: fakeDeps{store: failingFilesStore{f.s}}, scan: &scriptedScan{renewsLeft: -1}, ops: f.ops}}
+	out := f.apply(t, "op-plan", "op-apply", rows[:1])
 	require.Zero(t, out.Applied, "%+v", out.Rows)
 	require.Equal(t, 1, out.Failed, "%+v", out.Rows)
 	require.Contains(t, fmt.Sprintf("%+v", out.Rows), "library re-check")
@@ -1257,7 +1257,7 @@ func TestFragmentFixer_ChapterSetRecheckCandidatesAreThePlansUnmatched(t *testin
 	f.row(t, "m", frag, f.path(filepath.Join(setDir, stem+".mp3")), stem+".mp3", 5001, 600, 0)
 	f.setHashes(t, []string{parent}, func(i int) string { return fmt.Sprintf("ob-%d", i) })
 	f.setHashes(t, []string{frag}, func(int) string { return "ob-1" })
-	out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+	out := f.apply(t, "op-plan", "op-apply", []string{r.RowID})
 	require.Zero(t, out.Applied, "%+v", out.Rows)
 	require.Contains(t, fmt.Sprintf("%+v", out.Rows), frag)
 	f.requireUntouched(t, frags)
