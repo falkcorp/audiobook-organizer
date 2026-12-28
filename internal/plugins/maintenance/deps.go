@@ -15,7 +15,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/childop"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 	"github.com/falkcorp/audiobook-organizer/internal/reconcile"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
@@ -904,23 +903,6 @@ type ActivityRetentionConfig interface {
 	ActivityLogRetentionDebugDays() int
 }
 
-// OpEnqueuer enqueues and awaits other operations.
-type OpEnqueuer interface {
-	// EnqueueOp enqueues a child operation by defID with optional params.
-	// Returns the operation ID of the newly enqueued (or deduped existing) run.
-	EnqueueOp(ctx context.Context, defID string, params any) (string, error)
-	// WaitForOp blocks until the operation with the given ID reaches a terminal
-	// state (completed, failed, canceled, interrupted_*) or ctx is done.
-	// Returns nil on success, non-nil on failure or context cancellation.
-	//
-	// onObserve (may be nil) receives every observation of the child worth
-	// relaying as progress: a changed row while it runs, and every poll while
-	// it is queued or operations are paused. A waiting op MUST relay these to
-	// reporter.UpdateProgress, or the watchdog reaps it while the child is
-	// healthy -- see childop's package doc.
-	WaitForOp(ctx context.Context, opID string, onObserve func(childop.Observation)) error
-}
-
 // ScanController lets a write op cooperatively quiesce the library scanner for
 // the duration of its apply phase, so its row writes cannot race the scanner's
 // own writes to the same rows. Implemented on *server.Server, which delegates to
@@ -1157,7 +1139,6 @@ type ServerDeps interface { //nolint:interfacebloat // transitional composition 
 	StoreOptimizer
 	CapabilityProbes
 	RuntimeConfig
-	OpEnqueuer
 	ScanController
 	BookMerger
 	LibraryCloner

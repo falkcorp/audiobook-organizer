@@ -25,6 +25,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/personname"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 // authorNamedSeriesFixerID is the Repairs-lane id of the author-named series
@@ -610,9 +611,6 @@ func (f *authorNamedSeriesFixer) Apply(ctx context.Context, w *repairs.Writer, f
 	return nil
 }
 
-// errNoEnqueuer: the plugin's deps cannot start an operation.
-var errNoEnqueuer = errors.New("no operation enqueuer")
-
 // AfterApply enqueues one metadata candidate fetch for the books the apply
 // unlinked. It is NOT forced: the batch fetch neither searches nor scores by
 // the book's series row (it passes no series, and scoring reads the series
@@ -621,10 +619,7 @@ var errNoEnqueuer = errors.New("no operation enqueuer")
 // books that have no current answer and serves the rest from the cache. The
 // fetch only stores candidates for review; nothing is applied. Versions that
 // are not the main one are left out: the budget goes to books people see.
-func (f *authorNamedSeriesFixer) AfterApply(ctx context.Context, bookIDs []string) (string, error) {
-	if f.p.deps == nil {
-		return "", errNoEnqueuer
-	}
+func (f *authorNamedSeriesFixer) AfterApply(ctx context.Context, start repairs.StartFollowUp, bookIDs []string) (tasks.RunID, error) {
 	store := f.p.fixerStores(ctx).OpsStore()
 	if store == nil {
 		return "", fmt.Errorf("database not initialized")
@@ -642,13 +637,18 @@ func (f *authorNamedSeriesFixer) AfterApply(ctx context.Context, bookIDs []strin
 	if len(main) == 0 {
 		return "", nil
 	}
-	opID, err := f.p.deps.EnqueueOp(ctx, metabatch.CandidateFetchDefID, metabatch.FetchOpParams{
+	run, err := start(metabatch.CandidateFetchKind, metabatch.FetchOpParams{
 		BookIDs: main, TotalBooks: len(main),
 	})
 	if err != nil {
-		return "", fmt.Errorf("enqueue %s for %d books: %w", metabatch.CandidateFetchDefID, len(main), err)
+		return "", fmt.Errorf("enqueue %s for %d books: %w", metabatch.CandidateFetchKind, len(main), err)
 	}
-	return opID, nil
+	return run, nil
+}
+
+// FollowUpKinds implements repairs.AfterApplier.
+func (f *authorNamedSeriesFixer) FollowUpKinds() []tasks.Kind {
+	return []tasks.Kind{metabatch.CandidateFetchKind}
 }
 
 // copyIntPtr returns a copy of the int p points at, or nil.

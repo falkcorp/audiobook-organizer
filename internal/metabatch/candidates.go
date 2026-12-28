@@ -339,7 +339,7 @@ func latestFetchResultsIndexed(ctx context.Context, store operationResultReader,
 	decisions := map[tasks.RunID]map[string]database.ReviewDecision{}
 	q := tasks.SubjectRowQuery{
 		Subject: runrecords.BookSubject(""),
-		Kinds:   []tasks.Kind{candidateFetchKind, candidateFetchRetiredKind},
+		Kinds:   []tasks.Kind{CandidateFetchKind, candidateFetchRetiredKind},
 		Latest:  true,
 	}
 	for rr, err := range idx.RowsBySubject(ctx, q) {

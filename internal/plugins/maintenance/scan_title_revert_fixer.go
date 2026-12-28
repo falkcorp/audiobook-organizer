@@ -20,6 +20,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 // scanTitleRevertFixerID is the Repairs-lane id of the scan title revert.
@@ -522,15 +523,17 @@ func (f *scanTitleRevertFixer) Apply(ctx context.Context, w *repairs.Writer, fre
 // title is a search input, so the providers are asked a new question, and
 // the scan's write dropped these books' candidates. The fetch only stores
 // candidates for review; nothing is applied.
-func (f *scanTitleRevertFixer) AfterApply(ctx context.Context, bookIDs []string) (string, error) {
-	if f.p.deps == nil {
-		return "", errNoEnqueuer
-	}
-	opID, err := f.p.deps.EnqueueOp(ctx, metabatch.CandidateFetchDefID, metabatch.FetchOpParams{
+func (f *scanTitleRevertFixer) AfterApply(_ context.Context, start repairs.StartFollowUp, bookIDs []string) (tasks.RunID, error) {
+	run, err := start(metabatch.CandidateFetchKind, metabatch.FetchOpParams{
 		BookIDs: bookIDs, TotalBooks: len(bookIDs), Force: true,
 	})
 	if err != nil {
-		return "", fmt.Errorf("enqueue %s for %d books: %w", metabatch.CandidateFetchDefID, len(bookIDs), err)
+		return "", fmt.Errorf("enqueue %s for %d books: %w", metabatch.CandidateFetchKind, len(bookIDs), err)
 	}
-	return opID, nil
+	return run, nil
+}
+
+// FollowUpKinds implements repairs.AfterApplier.
+func (f *scanTitleRevertFixer) FollowUpKinds() []tasks.Kind {
+	return []tasks.Kind{metabatch.CandidateFetchKind}
 }

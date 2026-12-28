@@ -31,7 +31,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/childop"
 	maintenanceplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/maintenance"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/sweep"
@@ -557,17 +556,6 @@ func (s *Server) ActivityLogRetentionDebugDays() int {
 
 func (s *Server) BackupRetentionDays() int {
 	return config.EffectiveBackupRetentionDays()
-}
-
-// ---- operation orchestration (maintenance.library-optimize) ----
-
-// EnqueueOp implements maintenance.ServerDeps. It delegates to the UOS registry.
-// Returns an error if the registry is not initialized or the operation enqueue fails.
-func (s *Server) EnqueueOp(ctx context.Context, defID string, params any) (string, error) {
-	if s.opRegistry == nil {
-		return "", fmt.Errorf("operations registry not initialized")
-	}
-	return s.opRegistry.EnqueueOp(ctx, defID, params)
 }
 
 // ---- scan stand-down (maintenance.ScanController) ----
@@ -1279,34 +1267,6 @@ func fillableTranscriptionFields(book *database.Book) []string {
 // matches. It must stay in lockstep with what runAutoMatchTranscribed gates on
 // (normalized exact title equality + author containment).
 var transcriptionApplyFields = []string{"title", "author"}
-
-// WaitForOp implements maintenance.ServerDeps. It follows the operation with
-// childop.Follow (a read every 5 seconds) until it reaches a terminal state or
-// ctx is canceled, and passes every observation worth relaying as progress to
-// onObserve, so the waiting parent can feed its own watchdog from the child.
-// Only `completed` returns nil; failed, canceled and interrupted_* are errors.
-func (s *Server) WaitForOp(ctx context.Context, opID string, onObserve func(childop.Observation)) error {
-	store := s.Ops()
-	if store == nil {
-		return fmt.Errorf("database not initialized")
-	}
-	row, err := childop.Follow(ctx, store, opID, childop.Options{
-		OnObserve: onObserve,
-	})
-	if err != nil {
-		return err
-	}
-	switch row.Status {
-	case "completed":
-		return nil
-	case "failed":
-		return fmt.Errorf("child operation %s failed", opID)
-	case "canceled":
-		return fmt.Errorf("child operation %s was canceled", opID)
-	default:
-		return fmt.Errorf("child operation %s was interrupted (%s)", opID, row.Status)
-	}
-}
 
 // MergeBooks implements maintenance.BookMerger. It routes through the same
 // merge.Service the UI merge and dedup paths use (soft-delete losers, reassign
