@@ -32,7 +32,8 @@ type LateFiles struct {
 
 // PlanLateFiles reads what AddLateFiles would do with the hidden original
 // sourceID. nil means its library copy lacks nothing; an error says why the
-// missing files cannot be added. It writes nothing.
+// missing files cannot be added. It measures files whose length is unknown and
+// writes nothing.
 func (orgSvc *Service) PlanLateFiles(sourceID string) (*LateFiles, error) {
 	p, err := orgSvc.planLateFiles(sourceID, libroot.Dir(), true)
 	if err != nil || p == nil {
@@ -48,7 +49,7 @@ func (orgSvc *Service) PlanLateFiles(sourceID string) (*LateFiles, error) {
 	for _, r := range p.late {
 		sec, known := r.DurationSec()
 		if !known {
-			return nil, fmt.Errorf("the length of %s was never measured, so it may not be playable audio", filepath.Base(r.FilePath))
+			return nil, fmt.Errorf("the length of %s could not be measured, so it may not be playable audio", filepath.Base(r.FilePath))
 		}
 		out.Seconds += sec
 	}
