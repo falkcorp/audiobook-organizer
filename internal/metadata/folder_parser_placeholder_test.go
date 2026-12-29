@@ -31,7 +31,7 @@ import (
 //	scanner.go     -> resolveAuthorID creates or attaches a real
 //	                  "Unknown Author" author row
 //
-// The book still reaches AI nomination (placeholderAuthors recognises the row),
+// The book still reaches AI nomination (the placeholder is not a real author there),
 // so this is not permanent loss -- it mints author rows and writes the
 // placeholder as book.Author.
 func TestFolderParserNeverReturnsThePlaceholderAsAnAuthor(t *testing.T) {
