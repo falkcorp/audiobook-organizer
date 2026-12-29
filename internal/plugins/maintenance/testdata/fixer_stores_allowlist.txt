@@ -38,8 +38,10 @@ dep LatestCandidateFetchOutcome # lostCandidatesFixer.Replan reads one book's la
 dep LatestCandidateFetchOutcomes # lostCandidatesFixer.Plan reads every book's last candidate fetch outcome through f.p.deps; not one of FixerStores' 15
 dep LatestReconcileScan # reconcileFixer.Plan reads the latest reconcile scan through f.p.deps; not one of FixerStores' 15
 
-# ---- a service call, not a store
+# ---- service calls, not a store
 dep RefetchMetadataCandidates # lostCandidatesFixer.Apply runs the provider chain and writes the candidate cache through f.p.deps; no FixerStores accessor or repairs.Writer path covers it. Owner question 1 in seams.d/F5-02.md
+dep PlanLateFiles # lateFilesFixer.row asks the server's organize service what completing a library copy would do, so the preview and the organize step after a scan decide with the same code; it reads through that service's own store
+dep AddLateFiles # lateFilesFixer.Apply has the organize service copy the files and write their rows; the renames, rows, chapters and positions are one step with its own rollback, which no FixerStores accessor or repairs.Writer path covers
 
 # ---- func values read from struct fields or returned by a call the pass cannot
 # ---- see through (the limit the header of the test states), bare or inside a

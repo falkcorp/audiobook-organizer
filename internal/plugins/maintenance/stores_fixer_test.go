@@ -388,7 +388,7 @@ func (s recordingStores) BookTagReader() BookTagReader {
 }
 
 // Invariant 7, with working stores: the shell's FixerStores on the context are
-// the only stores any of the 27 fixers' Plan, Replan, Apply, BeginApply and
+// the only stores any of the 31 fixers' Plan, Replan, Apply, BeginApply and
 // AfterApply reach, including through the bodies they share with the v2
 // operations. The plugin's own deps report every accessor reached (tripDeps);
 // the shell's stores are the real in-memory ones, so each fixer reads a library
