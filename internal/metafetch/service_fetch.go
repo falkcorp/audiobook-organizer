@@ -201,6 +201,11 @@ func (mfs *Service) FetchMetadataForBook(ctx context.Context, id string, intent 
 	if len(sources) == 0 {
 		return nil, fmt.Errorf("no metadata sources enabled")
 	}
+	if intent == Unattended {
+		if sources, err = BackgroundChain(ctx, sources); err != nil {
+			return nil, err
+		}
+	}
 
 	searchTitle := stripChapterFromTitle(book.Title)
 
@@ -625,6 +630,11 @@ func (mfs *Service) FetchMetadataForBookByTitle(ctx context.Context, id string, 
 	}
 	if len(sources) == 0 {
 		return nil, fmt.Errorf("no metadata sources enabled")
+	}
+	if intent == Unattended {
+		if sources, err = BackgroundChain(ctx, sources); err != nil {
+			return nil, err
+		}
 	}
 
 	searchTitle := stripChapterFromTitle(book.Title)

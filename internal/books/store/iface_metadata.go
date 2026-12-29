@@ -97,13 +97,20 @@ type MetadataCandidateCache struct {
 	// is an attempt but never settles.
 	FallbackAttempts map[string]FallbackAttempt `json:"fallback_attempts,omitempty"`
 	// RungAttempts records, per stand-in of the batch fetch's search ladder
-	// (metabatch.SearchRung.Source), when its chain (Audible and Audnexus)
+	// and title it was asked with (metafetch.RungKey; a row written before
+	// 2026-12-29 holds the bare metabatch.SearchRung.Source, which counts for
+	// any title until it ages out), when its chain (Audible and Audnexus)
 	// answer last landed on this row, empty or not. Kept across writes for
 	// the same SearchFingerprint, dropped when it changes or a stamp passes
 	// MetadataKnownEmptyTTL. Readers: the ladder (a rung answered within the
 	// TTL is not re-asked), and the Google Books gate -- a book whose ladder
 	// is not fully answered never spends the shared daily budget.
 	RungAttempts map[string]time.Time `json:"rung_attempts,omitempty"`
+	// RungOwed records, by the same key, the stand-ins a chain source failed
+	// to answer, on OwedSource's schedule: the ladder asks one again only when
+	// it is due (RungRetryAt), so a long outage does not re-ask every affected
+	// book each tick. Kept, dropped and cleared with RungAttempts.
+	RungOwed map[string]OwedSource `json:"rung_owed,omitempty"`
 	// OwedSources records the chain sources (not the fallback providers:
 	// FallbackAttempts is theirs) that could not be asked, or could not be
 	// heard from, when the last search wrote this row -- Audnexus on a 5xx,
@@ -196,6 +203,15 @@ func (o OwedSource) NextAttempt() (time.Time, bool) {
 func (o OwedSource) Due(now time.Time) bool {
 	at, ok := o.NextAttempt()
 	return ok && !now.Before(at)
+}
+
+// RungRetryAt is when a ladder stand-in that failed (RungOwed) is next asked:
+// the OwedBackoff waits, staying on the last one. Unlike a chain source it
+// never gives up, because an unanswered stand-in also holds back the ones after
+// it and the fallback providers; one ask a week per book is what it may cost.
+func (o OwedSource) RungRetryAt() time.Time {
+	i := min(max(o.Attempts, 1), len(OwedBackoff)) - 1
+	return o.LastAttempt.Add(OwedBackoff[i])
 }
 
 // OwedDue returns, sorted, the sources of active that the row still owes an

@@ -162,7 +162,7 @@ func runBookFetchPool(ctx context.Context, workers, n int, processOne func(conte
 // them immediately when the user clicks "apply". Idempotent: books with an
 // existing OperationResult row are skipped on resume.
 // prepareFetchChain applies the bulk-fetch chain policy that both entry points
-// need: honour prefer_audible, then drop providers under a global throttle.
+// need: leave Google Books to the candidate fetch, honour prefer_audible, then drop providers under a global throttle.
 //
 // 🔴 THE ALL-THROTTLED EARLY STOP IS THE POINT OF THIS FUNCTION.
 //
@@ -181,6 +181,10 @@ func runBookFetchPool(ctx context.Context, workers, n int, processOne func(conte
 // logging context. The policy itself is shared with the maintenance job -- see
 // that function's comment for why it is not duplicated here.
 func prepareFetchChain(ctx context.Context, chain []metadata.MetadataSource, preferAudible bool) ([]metadata.MetadataSource, error) {
+	chain, err := metafetch.BackgroundChain(ctx, chain)
+	if err != nil {
+		return nil, fmt.Errorf("bulk_metadata_fetch: %w", err)
+	}
 	live, skipped, err := metafetch.PrepareFetchChain(chain, preferAudible)
 	if len(skipped) > 0 {
 		logger.WarnCtx(ctx, "bulk-metadata-fetch: skipping throttled providers",

@@ -495,21 +495,27 @@ func (s *Server) fetchCandidateForBook(
 	// active it does not run, and holds nothing back.
 	ladderChain := ladderChainOnly(chainNames, plan)
 	ladderOn := transcriptFirst && len(ladder.Rungs) > 1 && len(ladderChain) > 0
-	// googleHeld: a book whose ladder is not fully answered never spends the
-	// shared Google Books budget (owner ruling 2026-11-29). The fallback stage
+	// held: a book whose ladder is not fully answered is asked of no fallback
+	// provider -- not Open Library, and never the shared Google Books budget
+	// (owner ruling 2026-11-29). The fallback stage
 	// is reached only after the ladder ran to its end or stopped on a usable
 	// candidate, so this is the hard guard behind that ordering, not the
 	// ordering itself: a ladder cut short (cancel, a rung that failed) leaves
-	// unanswered rungs, and the Google step is then put off unasked and
-	// unrecorded, like a budget deferral.
+	// unanswered rungs, and the fallback is then put off unasked and
+	// unrecorded, like a budget deferral. One exception, primaryUnheard: the
+	// primary question itself got no full answer because a source that only
+	// answers identifiers is down. No row is written for it, so the ladder
+	// cannot start, and holding Open Library too would leave the book without
+	// a row and re-ask it every tick of a long outage. Google stays held.
+	primaryUnheard := false
 	fallback := func(entry *metafetch.MetadataCandidateCache, why, cached string) CandidateResult {
 		held := ladderOn && !ladderRungsDone(entry, ladder.Rungs, func(asked []metabatch.SearchRung) bool {
 			return ladderSatisfied(store, book, entry, asked)
-		}, time.Now().UTC())
+		}, mfs.Now())
 		return s.runCandidateFallback(ctx, mfs, candidateFallbackInput{
 			store: store, limiter: limiter, book: book, bookInfo: bookInfo, query: query.Title, author: authorForHash,
 			force: force, pending: fallbackOwed(entry, active), entry: entry, why: why, cached: cached, withQuery: withQuery,
-			googleCapped: googleCapped || held, carryFrom: carryFrom,
+			googleCapped: googleCapped || held, ladderHeld: held && !primaryUnheard, carryFrom: carryFrom,
 		})
 	}
 	// runLadder asks the ladder's later rungs of the chain into the book's one
@@ -528,6 +534,20 @@ func (s *Server) fetchCandidateForBook(
 		})
 		if lerr != nil {
 			r := withQuery(CandidateResult{Book: bookInfo, Status: "error", Error: "search failed: " + lerr.Error()})
+			return next, &r
+		}
+		// A rung still in its backoff stopped the ladder unasked. The book
+		// waits for it, unless the row already holds something to review.
+		now := mfs.Now()
+		if ladderRungsDone(next, ladder.Rungs, func(asked []metabatch.SearchRung) bool {
+			return ladderSatisfied(store, book, next, asked)
+		}, now) {
+			return next, nil
+		}
+		if rung, until, waiting := ladderWaiting(next, ladder.Rungs, now); waiting && !metabatch.NoUsableCandidate(store, store, book, next).Usable {
+			r := withQuery(CandidateResult{Book: bookInfo, Status: candidateStatusDeferred,
+				Error: fmt.Sprintf("deferred: search stand-in %s %q failed earlier and is asked again after %s",
+					rung.Source, rung.Title, until.UTC().Format(time.RFC3339))})
 			return next, &r
 		}
 		return next, nil
@@ -558,7 +578,7 @@ func (s *Server) fetchCandidateForBook(
 			// was stuck before -- served from the cache forever, never selected.
 			if ladderOn && !ladderRungsDone(cached, ladder.Rungs, func(asked []metabatch.SearchRung) bool {
 				return ladderSatisfied(store, book, cached, asked)
-			}, time.Now().UTC()) {
+			}, mfs.Now()) {
 				// The row holds no usable candidate that answers a rung
 				// already asked (the ladder's own stop rule, which the
 				// selection reads too: a review-only find of a misfiled
@@ -591,7 +611,7 @@ func (s *Server) fetchCandidateForBook(
 		case metafetch.BatchVerdictKnownEmpty:
 			if ladderOn && !ladderRungsDone(cached, ladder.Rungs, func(asked []metabatch.SearchRung) bool {
 				return ladderSatisfied(store, book, cached, asked)
-			}, time.Now().UTC()) {
+			}, mfs.Now()) {
 				// The primary question is known empty; the later rungs have
 				// not been asked yet.
 				carryFrom = cached
@@ -630,6 +650,12 @@ func (s *Server) fetchCandidateForBook(
 	// verdict, and a None verdict also returns a row it did NOT vouch for
 	// (another identity), whose candidates must be neither carried nor
 	// merged into.
+	//
+	// A row found under another primary question is not vouched for, so when a
+	// transcript becomes the primary the refused candidates of the old row go.
+	// That is on purpose: the own-title rung asks for them again out of the
+	// kept provider answers, unless the transcript already found the book, and
+	// then they are other books' records on this one's review page.
 	entry := mfs.VouchedCachedRow(book, query.Title)
 	carryFrom = entry
 	// recordOwed writes what the chain search learned about its sources onto
@@ -709,6 +735,7 @@ func (s *Server) fetchCandidateForBook(
 				// backoff runs out even if the fallback found a candidate.
 				// A book the fallback leaves without a candidate is an
 				// error, not a clean "no match".
+				primaryUnheard = true
 				r = fallback(entry, held.Why, "")
 				if r.Status == "no_match" {
 					r.Status = "error"

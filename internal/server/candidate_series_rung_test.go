@@ -102,8 +102,8 @@ func TestLadder_SeriesRungReasksAnOldEmptyRow(t *testing.T) {
 
 	entry, err := f.store.GetMetadataCache(b.ID)
 	require.NoError(t, err)
-	require.Contains(t, entry.RungAttempts, metafetch.SearchQuerySourceSeriesVolume)
-	delete(entry.RungAttempts, metafetch.SearchQuerySourceSeriesVolume)
+	require.True(t, hasRungStamp(entry, metafetch.SearchQuerySourceSeriesVolume))
+	delete(entry.RungAttempts, metafetch.RungKey(metafetch.SearchQuerySourceSeriesVolume, "Night Shelf"))
 	require.NoError(t, f.store.PutMetadataCache(entry))
 	assert.Contains(t, selected(), b.ID)
 

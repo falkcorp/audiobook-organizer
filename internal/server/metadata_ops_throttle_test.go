@@ -84,10 +84,10 @@ const quotaBody = `{"error":{"message":"Quota exceeded for quota metric 'Queries
 func TestPrepareFetchChain_AllThrottledRefusesToStart(t *testing.T) {
 	resetThrottles(t)
 	chain := []metadata.MetadataSource{
-		&throttleTestSource{id: "google-books"},
+		&throttleTestSource{id: "openlibrary"},
 		&throttleTestSource{id: "hardcover"},
 	}
-	throttleProvider(t, "google-books", 429, quotaBody)
+	throttleProvider(t, "openlibrary", 429, quotaBody)
 	throttleProvider(t, "hardcover", 401, "bad token")
 
 	got, err := prepareFetchChain(context.Background(), chain, false)
@@ -99,7 +99,7 @@ func TestPrepareFetchChain_AllThrottledRefusesToStart(t *testing.T) {
 	}
 	// The message has to name the holds, or the operator sees a failed op with
 	// no route to the cause and no idea which reset to press.
-	for _, want := range []string{"google-books", "hardcover", "daily-quota", "throttles"} {
+	for _, want := range []string{"openlibrary", "hardcover", "daily-quota", "throttles"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error message does not mention %q: %v", want, err)
 		}
@@ -114,10 +114,10 @@ func TestPrepareFetchChain_AllThrottledRefusesToStart(t *testing.T) {
 func TestPrepareFetchChain_PartialThrottleKeepsTheRest(t *testing.T) {
 	resetThrottles(t)
 	chain := []metadata.MetadataSource{
-		&throttleTestSource{id: "google-books"},
+		&throttleTestSource{id: "openlibrary"},
 		&throttleTestSource{id: "hardcover"},
 	}
-	throttleProvider(t, "google-books", 429, quotaBody)
+	throttleProvider(t, "openlibrary", 429, quotaBody)
 
 	got, err := prepareFetchChain(context.Background(), chain, false)
 	if err != nil {
@@ -134,7 +134,7 @@ func TestPrepareFetchChain_PartialThrottleKeepsTheRest(t *testing.T) {
 func TestPrepareFetchChain_CleanChainIsUntouched(t *testing.T) {
 	resetThrottles(t)
 	chain := []metadata.MetadataSource{
-		&throttleTestSource{id: "google-books"},
+		&throttleTestSource{id: "openlibrary"},
 		&throttleTestSource{id: "hardcover"},
 	}
 	got, err := prepareFetchChain(context.Background(), chain, false)
