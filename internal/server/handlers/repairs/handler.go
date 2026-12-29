@@ -24,9 +24,9 @@
 // only for a same-origin request carrying the X-Repairs-Owner-Apply header
 // (Sec-Fetch-Site same-origin, or without it an Origin naming this host; a
 // request showing neither is refused) (CSRF: a custom header cannot be sent cross-site without a CORS preflight
-// the server never grants, and the session cookie is SameSite=Strict). No task
-// kind can lift the owner-only guard yet, so the proven owner gets a 409 and
-// any other caller a 403. GET /repairs/owner-status says whether the
+// the server never grants, and the session cookie is SameSite=Strict). It
+// starts the same approval as an ordinary apply, for that one row, with a
+// one-shot grant the run redeems (repairs.OwnerGrants). GET /repairs/owner-status says whether the
 // caller passes the owner proof, and why not, so the page can say it first.
 //
 // Per-fixer permission (owner decision 2026-10-14): the routes are gated by
@@ -102,6 +102,8 @@ type Handler struct {
 	core  CoreLane
 	plans planCache
 	ready readyCache
+	// grants is where OwnerApply mints the owner's approval; nil starts none.
+	grants *repairs.OwnerGrants
 }
 
 // PermissionCheck reports whether the request's caller holds p. It writes
@@ -133,6 +135,13 @@ func (h *Handler) WithPermissionCheck(check PermissionCheck) *Handler {
 // keeps the fail-closed default: such text is always withheld.
 func (h *Handler) WithOpAccess(a *opaccess.Repairs) *Handler {
 	h.access = a
+	return h
+}
+
+// WithOwnerGrants sets the store OwnerApply mints into: the one the repairs
+// kinds redeem from.
+func (h *Handler) WithOwnerGrants(g *repairs.OwnerGrants) *Handler {
+	h.grants = g
 	return h
 }
 
@@ -511,9 +520,7 @@ func (h *Handler) StartApply(c *gin.Context) {
 
 // OwnerApply implements POST /repairs/:fixer/owner-apply {plan_op_id,
 // row_id}: the owner's own apply of one owner-applicable row (see the
-// package comment for who may call it). The native shell never lifts the
-// owner-only guard (GuardRowBooksFor with the owner exception off), so a caller
-// who passes every check is told it is not available.
+// package comment for who may call it). It answers as StartApply does.
 func (h *Handler) OwnerApply(c *gin.Context) {
 	f, ok := h.fixer(c)
 	if !ok {
@@ -550,7 +557,27 @@ func (h *Handler) OwnerApply(c *gin.Context) {
 		httputil.RespondWithForbidden(c, why)
 		return
 	}
-	httputil.RespondWithConflict(c, "owner apply is not available on the native task engine yet")
+	if !h.laneReady(c) {
+		return
+	}
+	if h.grants == nil {
+		httputil.RespondWithServiceUnavailable(c, "owner apply is not wired")
+		return
+	}
+	var req OwnerApplyRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		httputil.RespondWithBadRequest(c, "invalid body: "+err.Error())
+		return
+	}
+	if req.PlanOpID == "" {
+		httputil.RespondWithValidationError(c, "plan_op_id", "required")
+		return
+	}
+	if req.RowID == "" {
+		httputil.RespondWithValidationError(c, "row_id", "required")
+		return
+	}
+	h.startCoreOwnerApply(c, f, req, user.ID)
 }
 
 // sameOriginWhyNot is why r is not a same-origin request carrying the owner

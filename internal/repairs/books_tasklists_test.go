@@ -40,6 +40,7 @@ func booksInputs(t *testing.T) BooksTaskInputs {
 		BindStores:   func(ctx context.Context) context.Context { return WithStores(ctx, "shell") },
 		Scopes:       testScopes,
 		StandDownKey: "books.gotham-watch",
+		OwnerGrants:  NewOwnerGrants(func() string { return "" }),
 		Concurrency:  2,
 	}
 }
@@ -65,6 +66,7 @@ func TestBooksTaskLists_MissingInputsRefuse(t *testing.T) {
 		"BindStores":   func(in *BooksTaskInputs) { in.BindStores = nil },
 		"Scopes":       func(in *BooksTaskInputs) { in.Scopes = nil },
 		"StandDownKey": func(in *BooksTaskInputs) { in.StandDownKey = "" },
+		"OwnerGrants":  func(in *BooksTaskInputs) { in.OwnerGrants = nil },
 	} {
 		t.Run(name, func(t *testing.T) {
 			in := booksInputs(t)
@@ -150,7 +152,7 @@ func TestBooksTaskInputs_EveryRequiredFieldIsCoveredByTheRefusal(t *testing.T) {
 	optional := map[string]bool{"Tags": true, "Series": true, "TagWriter": true, "UserState": true, "Concurrency": true, "RestorePoints": true, "RestoreThresholds": true}
 	required := map[string]bool{
 		"Fixers": true, "Guard": true, "Stores": true, "PlanRows": true, "Client": true,
-		"BindStores": true, "Scopes": true, "StandDownKey": true,
+		"BindStores": true, "Scopes": true, "StandDownKey": true, "OwnerGrants": true,
 	}
 	ty := reflect.TypeFor[BooksTaskInputs]()
 	for i := 0; i < ty.NumField(); i++ {

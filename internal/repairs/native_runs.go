@@ -62,6 +62,8 @@ type NativeApply struct {
 	// ReplanError why none started.
 	ReplanRun   string
 	ReplanError string
+	// OwnerUserID is the owner whose own click the run applies, or "".
+	OwnerUserID string
 }
 
 // NativeApplyResult is the ApplyResult of a native apply run. The executor
@@ -72,7 +74,7 @@ type NativeApply struct {
 // when it was canceled, failed when it failed, and nothing while it runs.
 func NativeApplyResult(a NativeApply) *ApplyResult {
 	res := &ApplyResult{FixerID: a.FixerID, PlanOpID: a.PlanRun, Requested: len(a.Requested),
-		ByOutcome: map[string]int{}, Rows: []RowResult{}, ReplanOpID: a.ReplanRun, ReplanError: a.ReplanError}
+		ByOutcome: map[string]int{}, Rows: []RowResult{}, ReplanOpID: a.ReplanRun, ReplanError: a.ReplanError, OwnerUserID: a.OwnerUserID}
 	unmarked := ""
 	switch {
 	case a.State == tasks.StateSucceeded:
@@ -90,7 +92,7 @@ func NativeApplyResult(a NativeApply) *ApplyResult {
 		if outcome == "" {
 			continue
 		}
-		res.Rows = append(res.Rows, RowResult{RowID: id, Outcome: outcome})
+		res.Rows = append(res.Rows, RowResult{RowID: id, Outcome: outcome, OwnerUserID: a.OwnerUserID})
 		res.ByOutcome[outcome]++
 		switch outcome {
 		case OutcomeApplied:

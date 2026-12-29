@@ -27,10 +27,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 )
 
-// OutcomeOwnerRefused: an owner apply named a row the plan, or the fresh
-// re-plan, does not mark owner-applicable.
-const OutcomeOwnerRefused = "owner_apply_refused"
-
 // Deps is what a run needs besides the fixer.
 type Deps struct {
 	Guard  repairs.GuardReader
@@ -60,6 +56,9 @@ type Deps struct {
 	Log *slog.Logger
 	// Client answers for the other runs a fixer asks about (KindDeps.Client).
 	Client func() tasks.Client
+
+	// grants holds the owner's click of an ApplyAsOwner run.
+	grants *repairs.OwnerGrants
 }
 
 // fencedCtx is a run's context that asks beat each time it is asked whether
@@ -94,6 +93,7 @@ func kind(f repairs.Fixer, d Deps, rows repairs.PlannedRows) (*spec, tasks.Kind,
 			return []rbac.Permission{rbac.Permission("test:" + string(a))}, true
 		},
 		StandDownKey: "books.library.scan",
+		OwnerGrants:  d.grants,
 	})[0]
 	r, ok := def.(interface {
 		ExecutorRunners() (func(json.RawMessage) (any, error), *tasks.TaskSpec[any, json.RawMessage], *tasks.BatchSpec[any, any, json.RawMessage], *spec)
@@ -177,7 +177,7 @@ func Apply(ctx context.Context, f repairs.Fixer, plan *repairs.PlanResult, planI
 		}
 	}
 	for _, r := range chosen.Rows {
-		if !r.Applicable() {
+		if !r.Applicable() && (d.grants == nil || !r.OwnerApplicable) {
 			record(repairs.RowResult{RowID: r.RowID, Outcome: repairs.OutcomeNotApplicable, Skipped: r.Skipped})
 			continue
 		}
@@ -362,35 +362,37 @@ func (writer) Do(ctx context.Context, _ tasks.Write, fn func(context.Context) ([
 	return err
 }
 
-// ApplyAsOwner calls f's Replan and Apply for the rows ids of plan with the
-// owner's approval on the context. No task kind does this yet: it covers the
-// fixer's half of an owner apply, not a run.
-func ApplyAsOwner(ctx context.Context, f repairs.Fixer, plan *repairs.PlanResult, ids []string, d Deps) (*repairs.ApplyResult, error) {
-	res := &repairs.ApplyResult{FixerID: f.ID(), Requested: len(ids), ByOutcome: map[string]int{}, Rows: []repairs.RowResult{}}
-	chosen := plan.Select(ids)
-	for _, planned := range chosen.Rows {
-		out := repairs.RowResult{RowID: planned.RowID, OwnerUserID: d.ActorUserID}
-		rowCtx := repairs.WithOwnerApply(ctx, planned.RowID)
-		fresh, err := f.Replan(rowCtx, plan.Params, planned, quiet{})
-		switch {
-		case err != nil:
-			out.Outcome, out.Error = outcomeOf(ctx, err), err.Error()
-		case !planned.OwnerApplicable:
-			out.Outcome, out.Skipped = OutcomeOwnerRefused, planned.Skipped
-		case fresh.Fingerprint != planned.Fingerprint:
-			out.Outcome, out.Skipped, out.Error = repairs.OutcomeChangedSincePlan, fresh.Skipped, fresh.SkipReason
-		case fresh.Applicable(), !fresh.OwnerApplicable:
-			out.Outcome, out.Skipped = OutcomeOwnerRefused, fresh.Skipped
-		default:
-			out.Outcome = repairs.OutcomeApplied
-			if err := f.Apply(rowCtx, d.Writer, fresh); err != nil {
-				out.Outcome, out.Error = outcomeOf(ctx, err), err.Error()
-			} else {
-				res.Applied++
-			}
+// ownerEmail is the configured owner_email of an ApplyAsOwner run.
+const ownerEmail = "owner@example.test"
+
+// ApplyAsOwner is one Live run per row of ids, each under the owner's own click
+// on that row by d.ActorUserID, as POST /repairs/:fixer/owner-apply starts it.
+// A row the plan does not mark owner-applicable starts no run there and is
+// OutcomeOwnerRefused here.
+func ApplyAsOwner(ctx context.Context, f repairs.Fixer, plan *repairs.PlanResult, planID string, ids []string, d Deps) (*repairs.ApplyResult, error) {
+	res := &repairs.ApplyResult{FixerID: f.ID(), PlanOpID: planID, Requested: len(ids), ByOutcome: map[string]int{}, Rows: []repairs.RowResult{}}
+	for _, row := range plan.Select(ids).Rows {
+		if row.Applicable() || !row.OwnerApplicable {
+			res.Rows = append(res.Rows, repairs.RowResult{RowID: row.RowID, Outcome: repairs.OutcomeOwnerRefused, Skipped: row.Skipped})
+			res.ByOutcome[repairs.OutcomeOwnerRefused]++
+			continue
 		}
-		res.Rows = append(res.Rows, out)
-		res.ByOutcome[out.Outcome]++
+		d.grants = repairs.NewOwnerGrants(func() string { return ownerEmail })
+		grant, err := d.grants.Issue(repairs.OwnerGrant{UserID: d.ActorUserID, OwnerEmail: ownerEmail, FixerID: f.ID(), PlanRun: planID, RowID: row.RowID})
+		if err != nil {
+			return res, err
+		}
+		grant.Bind(tasks.RunID(d.OpID))
+		one, err := Apply(ctx, f, plan, planID, []string{row.RowID}, d)
+		for _, r := range one.Rows {
+			r.OwnerUserID = d.ActorUserID
+			res.Rows = append(res.Rows, r)
+			res.ByOutcome[r.Outcome]++
+		}
+		res.Applied += one.Applied
+		if err != nil {
+			return res, err
+		}
 	}
 	return res, nil
 }

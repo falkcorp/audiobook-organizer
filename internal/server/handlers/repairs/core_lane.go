@@ -37,8 +37,8 @@ import (
 //     did after it wrote, and names it in the apply result (replan_op_id);
 //   - an apply is always live: the plan is the preview, so dry_run true (or
 //     omitted) is refused with 400 instead of re-checking rows;
-//   - the owner's single-row apply has no native equivalent yet (the native
-//     shell never lifts the owner-only guard) and answers 409.
+//   - the owner's single-row apply is the same approval for one owner row, with
+//     a one-shot grant only that apply run can redeem (repairs.OwnerGrants).
 
 // CoreLane is what the lane needs from core: the books
 // module's task client (Start, Get, and its plan approval) and its own-kinds
@@ -67,6 +67,7 @@ type nativeApplyRecord struct {
 	RowIDs      []string `json:"row_ids"`
 	ReplanRun   string   `json:"replan_run,omitempty"`
 	ReplanError string   `json:"replan_error,omitempty"`
+	OwnerUserID string   `json:"owner_user_id,omitempty"`
 }
 
 // coreKind is fixerID's native kind.
@@ -227,17 +228,61 @@ func (h *Handler) startCoreApply(c *gin.Context, f repairs.Fixer, req ApplyReque
 	if !ok {
 		return
 	}
-	ctx := c.Request.Context()
-	ref, err := h.core.ApprovePlan(ctx, plan.ID, tasks.ApproveRequest{Rows: req.RowIDs})
+	ref, err := h.core.ApprovePlan(c.Request.Context(), plan.ID, tasks.ApproveRequest{Rows: req.RowIDs})
 	if err != nil {
 		respondCoreError(c, "apply", err)
 		return
 	}
-	rec := nativeApplyRecord{Run: string(ref.ID), PlanRun: string(plan.ID), RowIDs: req.RowIDs}
+	h.applyStarted(c, f, plan.ID, ref, nativeApplyRecord{RowIDs: req.RowIDs})
+}
+
+// startCoreOwnerApply is startCoreApply for the one owner row req names, on
+// behalf of userID, whom OwnerApply proved to be the owner. The grant is minted
+// before the approval, because core may start the run at once, and bound to the
+// run the approval returns; the run waits for that (OwnerGrants.Redeem).
+func (h *Handler) startCoreOwnerApply(c *gin.Context, f repairs.Fixer, req OwnerApplyRequest, userID string) {
+	p, plan, ok := h.loadCorePlan(c, req.PlanOpID, f.ID())
+	if !ok {
+		return
+	}
+	chosen := p.Select([]string{req.RowID})
+	if len(chosen.Rows) == 0 {
+		httputil.RespondWithNotFound(c, "repair plan row", req.RowID)
+		return
+	}
+	if row := chosen.Rows[0]; row.Applicable() || !row.OwnerApplicable {
+		httputil.RespondWithBadRequest(c, "the plan does not list row "+req.RowID+" as one the owner may apply")
+		return
+	}
+	grant, err := h.grants.Issue(repairs.OwnerGrant{UserID: userID, OwnerEmail: strings.TrimSpace(h.ownerEmail()),
+		FixerID: f.ID(), PlanRun: string(plan.ID), RowID: req.RowID})
+	switch {
+	case errors.Is(err, repairs.ErrOwnerGrantPending):
+		httputil.RespondWithConflict(c, err.Error())
+		return
+	case err != nil:
+		httputil.InternalError(c, "owner grant", err)
+		return
+	}
+	ref, err := h.core.ApprovePlan(c.Request.Context(), plan.ID, tasks.ApproveRequest{Rows: []string{req.RowID}})
+	if err != nil {
+		grant.Revoke()
+		respondCoreError(c, "apply", err)
+		return
+	}
+	grant.Bind(ref.ID)
+	h.applyStarted(c, f, plan.ID, ref, nativeApplyRecord{RowIDs: []string{req.RowID}, OwnerUserID: userID})
+}
+
+// applyStarted follows an approval that started the apply run ref: it starts
+// the fresh trial, records what the run's result needs, and answers 202.
+func (h *Handler) applyStarted(c *gin.Context, f repairs.Fixer, planRun tasks.RunID, ref tasks.RunRef, rec nativeApplyRecord) {
+	ctx := c.Request.Context()
+	rec.Run, rec.PlanRun = string(ref.ID), string(planRun)
 	// The fresh trial queues behind the apply (one concurrency key for every
 	// repairs kind), so it plans after the writes, as HEAD's after-apply plan
 	// did. Same fixer params as the plan the rows came from.
-	params, err := h.core.Params(ctx, plan.ID)
+	params, err := h.core.Params(ctx, planRun)
 	if err == nil {
 		var replan tasks.RunRef
 		replan, err = h.core.Start(ctx, coreKind(f.ID()), tasks.StartRequest{
@@ -326,6 +371,7 @@ func nativeApplyResultOf(ctx context.Context, lane CoreLane, settings SettingsRe
 	if settings != nil {
 		if rec := nativeApplyOf(settings, fixerID); rec != nil && rec.Run == string(v.ID) {
 			a.Requested, a.ReplanRun, a.ReplanError = rec.RowIDs, rec.ReplanRun, rec.ReplanError
+			a.OwnerUserID = rec.OwnerUserID
 		}
 	}
 	return repairs.NativeApplyResult(a)

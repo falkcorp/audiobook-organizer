@@ -393,6 +393,9 @@ type Server struct {
 	// repairFixers is the Repairs lane's fixer registry (internal/repairs),
 	// owned by the maintenance plugin.
 	repairFixers *repairs.Registry
+	// ownerGrants holds the owner's own applies between the Repairs route that
+	// mints them and the run that redeems them.
+	ownerGrants *repairs.OwnerGrants
 	// repairsOpAccessCheck is the one opaccess.Repairs every operations route
 	// shares (v1 handlers, the activity reads): built on first use
 	// by repairsOpAccess, never twice.
@@ -1160,6 +1163,7 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 	}
 	server.adoptServices(svcs)
 	server.repairFixers = maintenanceplugin.New(server).Repairs()
+	server.ownerGrants = repairs.NewOwnerGrants(func() string { return config.Snapshot().OwnerEmail })
 	if server.taskClient != nil {
 		wireAIParseQueue(server.starter())
 	}

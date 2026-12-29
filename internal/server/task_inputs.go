@@ -207,14 +207,15 @@ func (s *Server) TaskInputs() (TaskInputs, error) {
 		},
 		MetaUpgrade: metaupgrade.Inputs{Upgrader: upgrader},
 		Repairs: repairs.BooksTaskInputs{
-			Fixers:    maintenanceplugin.New(s).Repairs().List(),
-			Guard:     store,
-			Tags:      s.BookTagReader(),
-			Series:    seriesNamerOver(store),
-			Stores:    store,
-			TagWriter: store,
-			UserState: userState,
-			Client:    s.coreTaskClient,
+			Fixers:      maintenanceplugin.New(s).Repairs().List(),
+			Guard:       store,
+			Tags:        s.BookTagReader(),
+			Series:      seriesNamerOver(store),
+			Stores:      store,
+			TagWriter:   store,
+			UserState:   userState,
+			Client:      s.coreTaskClient,
+			OwnerGrants: s.ownerGrants,
 			BindStores: func(ctx context.Context) context.Context {
 				return repairs.WithStores[maintenanceplugin.FixerStores](ctx, s)
 			},

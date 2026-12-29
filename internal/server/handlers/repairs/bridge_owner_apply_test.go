@@ -50,8 +50,8 @@ func TestOwnerApply_CoreAdminIsAFurtherRefusalUnderCoreIdentity(t *testing.T) {
 		scopes []rbac.Permission
 		want   int
 	}{
-		{"legacy: a core principal without core:admin changes nothing", false, nil, http.StatusConflict},
-		{"core identity: the principal holds core:admin", true, []rbac.Permission{rbac.CoreAdmin, edit}, http.StatusConflict},
+		{"legacy: a core principal without core:admin changes nothing", false, nil, http.StatusAccepted},
+		{"core identity: the principal holds core:admin", true, []rbac.Permission{rbac.CoreAdmin, edit}, http.StatusAccepted},
 		{"core identity: the role holds but the principal lacks core:admin", true, []rbac.Permission{edit}, http.StatusForbidden},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -68,7 +68,7 @@ func TestOwnerApply_CoreAdminIsAFurtherRefusalUnderCoreIdentity(t *testing.T) {
 			})
 			outer.Any("/*any", gin.WrapH(inner))
 			w := ownerPost(outer, ownerPath, body, browserHdrs)
-			if tc.want == http.StatusConflict {
+			if tc.want == http.StatusAccepted {
 				requireOwnerAdmitted(t, w, core)
 				return
 			}
@@ -94,7 +94,7 @@ func TestOwnerApply_CoreIdentityProofIsThePrincipals(t *testing.T) {
 		ownerMail string
 		want      int
 	}{
-		{"the Access owner", cfaccess.CoreMethod, coreauth.AssuranceOwner, testOwnerEmail, http.StatusConflict},
+		{"the Access owner", cfaccess.CoreMethod, coreauth.AssuranceOwner, testOwnerEmail, http.StatusAccepted},
 		{"an Access user who is not the owner", cfaccess.CoreMethod, 0, testOwnerEmail, http.StatusForbidden},
 		{"a session whatever its assurance", coreauth.MethodSession, coreauth.AssuranceOwner, testOwnerEmail, http.StatusForbidden},
 		{"a password session, no assurance", coreauth.MethodSession, 0, testOwnerEmail, http.StatusForbidden},
@@ -119,7 +119,7 @@ func TestOwnerApply_CoreIdentityProofIsThePrincipals(t *testing.T) {
 				})
 				outer.Any("/*any", gin.WrapH(inner))
 				w := ownerPost(outer, ownerPath, body, browserHdrs)
-				if tc.want == http.StatusConflict {
+				if tc.want == http.StatusAccepted {
 					requireOwnerAdmitted(t, w, core)
 					return
 				}

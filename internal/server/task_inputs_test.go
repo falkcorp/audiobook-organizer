@@ -42,6 +42,8 @@ func TestTaskInputs_OverARealServer(t *testing.T) {
 	assert.NotEmpty(t, in.Repairs.Fixers)
 	assert.NotNil(t, in.Repairs.Series)
 	assert.NotNil(t, in.Repairs.UserState)
+	assert.NotNil(t, in.Repairs.OwnerGrants)
+	assert.Same(t, srv.ownerGrants, in.Repairs.OwnerGrants, "the route mints where the kinds redeem")
 
 	bound := in.Repairs.BindStores(context.Background())
 	_, ok := repairs.StoresFrom[maintenanceplugin.FixerStores](bound)
