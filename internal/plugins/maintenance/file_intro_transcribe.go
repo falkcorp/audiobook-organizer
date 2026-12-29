@@ -68,10 +68,9 @@ var fileIntroPauseInterval = 30 * time.Second
 // fileIntroNativeNotWhile is the kinds the file-intro ops do not start beside:
 // each starts the scanner's work or applies metadata in bulk. The scan and the
 // folder auto-scan only DISCOVER files; the book_file writes happen in the
-// books.library.scan-process runs they queue. Those, the import and the bulk
-// apply claim book_files as a whole in their Effects, and so do the file-intro
-// kinds, so core never runs one of them beside an intro write, whichever
-// started first.
+// books.library.scan-process batches they queue. A batch may run beside an intro
+// write: it claims only its own books, and an intro write goes to one row's intro
+// fields under that row's lock.
 func fileIntroNativeNotWhile() []tasks.Kind {
 	return []tasks.Kind{
 		"books.library.scan", "books.library.scan-full", "books.library.import",

@@ -117,7 +117,7 @@ func TestRevertSeriesCreate_ASeriesChangedHeldOrGoneIsReportedKept(t *testing.T)
 			}
 		}, "held", true},
 		{"already deleted", func(t *testing.T, f *denumberFixture) {
-			if err := f.store.DeleteSeries(f.base.ID); err != nil {
+			if err := f.store.DeleteSeriesRowForTest(f.base.ID); err != nil {
 				t.Fatal(err)
 			}
 		}, "no longer exists", false},

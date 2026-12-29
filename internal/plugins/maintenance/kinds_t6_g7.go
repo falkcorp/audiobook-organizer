@@ -303,7 +303,7 @@ func t6g7NativeEnv(rc *tasks.RC) t6g7Env {
 	return e
 }
 
-// t6g7NativeStandDown is the native stand-down: rc.StandDown over key. An empty
+// t6g7NativeStandDown is the native stand-down: standDownScan over key. An empty
 // key refuses, so a live apply never runs without the interlock. When the lease
 // lapses the executor cancels the run's context with cause tasks.ErrHoldLost and
 // the run's writer refuses its next write, so Lost is always false and a lapse
@@ -313,7 +313,7 @@ func t6g7NativeStandDown(rc *tasks.RC, key tasks.Key) func(ctx context.Context, 
 		if key == "" {
 			return t6g7Hold{}, fmt.Errorf("no scan stand-down key configured, refusing to %s without it", reason)
 		}
-		h, err := rc.StandDown(key)
+		h, err := standDownScan(rc, key)
 		if err != nil {
 			return t6g7Hold{}, fmt.Errorf("%s: the library scan did not stand down: %w", reason, err)
 		}
@@ -338,7 +338,7 @@ type t6g7Held struct {
 // t6g7HoldFunc takes the scan stand-down for the whole run.
 type t6g7HoldFunc func(ctx context.Context, reason string) (t6g7Held, error)
 
-// t6g7NativeHold is the native hold: rc.StandDown over key. An empty key refuses,
+// t6g7NativeHold is the native hold: standDownScan over key. An empty key refuses,
 // so a live apply never runs without the interlock. The kernel fences the run's
 // writer if the lease is lost, so Finish only releases.
 func t6g7NativeHold(rc *tasks.RC, key tasks.Key, env t6g7Env) t6g7HoldFunc {
@@ -346,7 +346,7 @@ func t6g7NativeHold(rc *tasks.RC, key tasks.Key, env t6g7Env) t6g7HoldFunc {
 		if key == "" {
 			return t6g7Held{}, fmt.Errorf("no scan stand-down key configured, refusing to %s without it", reason)
 		}
-		h, err := rc.StandDown(key)
+		h, err := standDownScan(rc, key)
 		if err != nil {
 			return t6g7Held{}, fmt.Errorf("%s: the library scan did not stand down: %w", reason, err)
 		}

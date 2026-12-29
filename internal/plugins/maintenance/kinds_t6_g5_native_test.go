@@ -518,8 +518,8 @@ func TestT6G5RequireWriter_FailsOnAnEmptyRecordAndOnAnUndeclaredResource(t *test
 func (r t6g5NativeRun) requireHold(t *testing.T) {
 	t.Helper()
 	keys, released := r.holds.snapshot()
-	assert.Equal(t, []tasks.Key{t6g5ScanKey}, keys, "the scan stand-down is taken under the configured key")
-	assert.Equal(t, 1, released, "and released")
+	assert.Equal(t, []tasks.Key{t6g5ScanKey, ScanBatchesKey}, keys, "the walk is stood down under the configured key, and the folder batches with it")
+	assert.Equal(t, 2, released, "and both released")
 }
 
 func TestT6G5Native_MoveBookFileRows(t *testing.T) {

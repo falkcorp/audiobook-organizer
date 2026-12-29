@@ -4,6 +4,7 @@
 package dedup
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 
@@ -425,6 +426,11 @@ func DeleteOrphanSeries(store interface{ DeleteSeries(id int) error }, ser datab
 		OldValue:   fmt.Sprintf("%d: %s", ser.ID, ser.Name),
 		NewValue:   "deleted (0 book references, any state)",
 	}, func() error { return store.DeleteSeries(ser.ID) })
+	if errors.Is(err, database.ErrSeriesReferenced) {
+		// A book joined the series after refCount was read: not an orphan.
+		res.Referenced = true
+		return res
+	}
 	if err != nil {
 		res.WriteErr = err
 		res.Err = fmt.Errorf("failed to delete orphan series %d: %v", ser.ID, err)

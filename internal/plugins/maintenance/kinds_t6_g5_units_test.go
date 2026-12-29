@@ -79,11 +79,11 @@ func TestT6G5NativeLease(t *testing.T) {
 		lease, err := t6g5NativeLease(rc, t6g5Deps{ScanKey: key})(context.Background(), "apply")
 		require.NoError(t, err)
 		keys, released := holds.snapshot()
-		assert.Equal(t, []tasks.Key{key}, keys)
+		assert.Equal(t, []tasks.Key{key, ScanBatchesKey}, keys)
 		assert.Zero(t, released)
 		lease.Release()
 		_, released = holds.snapshot()
-		assert.Equal(t, 1, released)
+		assert.Equal(t, 2, released)
 	})
 
 	t.Run("Lost follows the run context", func(t *testing.T) {
@@ -131,14 +131,14 @@ func TestT6G5NativeHold(t *testing.T) {
 		held, err := t6g5NativeHold(rc, t6g5Deps{ScanKey: key}, env)(context.Background(), "refresh")
 		require.NoError(t, err)
 		keys, released := holds.snapshot()
-		assert.Equal(t, []tasks.Key{key}, keys)
+		assert.Equal(t, []tasks.Key{key, ScanBatchesKey}, keys)
 		assert.Zero(t, released)
 		require.NoError(t, held.Progress.UpdateProgress(1, 2, "halfway"))
 		assert.Equal(t, []string{"halfway"}, got)
 		runErr := errors.New("run failed")
 		assert.Same(t, runErr, held.Finish(runErr), "Finish passes the run's error through")
 		_, released = holds.snapshot()
-		assert.Equal(t, 1, released)
+		assert.Equal(t, 2, released)
 	})
 
 	t.Run("refuses without a key and takes nothing", func(t *testing.T) {

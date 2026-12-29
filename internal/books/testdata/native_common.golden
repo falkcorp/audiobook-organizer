@@ -1201,10 +1201,11 @@ Effects.perItem = [{Module="books" Kind="books"} {Module="books" Kind="metadata_
 Effects.wholeKindOf = {{Module="books" Kind="activity"}: "runs the folder scanner: its files, authors and series are found as the walk goes"; {Module="books" Kind="authors"}: "runs the folder scanner: its files, authors and series are found as the walk goes"; {Module="books" Kind="book_files"}: "runs the folder scanner: its files, authors and series are found as the walk goes"; {Module="books" Kind="embeddings"}: "runs the folder scanner: its files, authors and series are found as the walk goes"; {Module="books" Kind="files"}: "runs the folder scanner: its files, authors and series are found as the walk goes"; {Module="books" Kind="library_scan"}: "runs the folder scanner: its files, authors and series are found as the walk goes"; {Module="books" Kind="series"}: "runs the folder scanner: its files, authors and series are found as the walk goes"}
 Perms.Start = req:c459ef8f
 Perms.Manage = req:db0672bc
-Resume = from_zero
+Resume = continue
 ConcurrencyKey = "books.library.scan-process"
 Priority = 3
 Timeout = 4h0m0s
+Yields = true
 
 == books.library.organize
 Title = "Organize Library"
