@@ -300,8 +300,15 @@ func (orgSvc *Service) planLateFiles(sourceID, root string, anyAge bool) (*lateF
 		after = append(after, r)
 	}
 	var known bool
-	if p.timeline, known = merge.NewTimeline(have, after); p.timeline.Moved() && !known {
-		if timed, err := orgSvc.hasTimes(libraryCopy.ID); err != nil {
+	if p.timeline, known = merge.NewTimeline(have, after); p.timeline.Moved() {
+		mover, ok := database.AsCapability[merge.UserProgressMerger](orgSvc.db)
+		if !ok {
+			return nil, errors.New("a late file plays before others, and this run cannot move listening positions")
+		}
+		if known {
+			return p, nil
+		}
+		if timed, err := orgSvc.hasTimes(mover, libraryCopy.ID); err != nil {
 			return nil, err
 		} else if timed {
 			return nil, errors.New("a late file plays before others, and the length of a file is not known, so listening positions and chapters could not be moved along")
@@ -312,7 +319,7 @@ func (orgSvc *Service) planLateFiles(sourceID, root string, anyAge bool) (*lateF
 
 // hasTimes reports whether anything is stored about times in the book: a
 // listening position, a bookmark or chapters of its own.
-func (orgSvc *Service) hasTimes(bookID string) (bool, error) {
+func (orgSvc *Service) hasTimes(reader merge.UserStateReader, bookID string) (bool, error) {
 	if store, ok := database.AsCapability[chapterCarrier](orgSvc.db); ok {
 		chapters, err := store.GetChaptersForBook(bookID)
 		if err != nil {
@@ -321,10 +328,6 @@ func (orgSvc *Service) hasTimes(bookID string) (bool, error) {
 		if len(chapters) > 0 && database.ChapterSetSource(chapters) != chaptersource.Synthesized {
 			return true, nil
 		}
-	}
-	reader, ok := database.AsCapability[merge.UserStateReader](orgSvc.db)
-	if !ok {
-		return false, nil
 	}
 	return merge.BookHasCarryableUserState(reader, bookID)
 }
