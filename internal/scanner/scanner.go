@@ -4271,6 +4271,17 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 			return nil, fmt.Errorf("skipping import of %s: file ownership undeterminable: %w", book.FilePath, ownErr)
 		}
 		if verdict.skip {
+			released, err := releaseReplacedPaths(ctx, getStore(), verdict)
+			if err != nil {
+				return nil, fmt.Errorf("skipping import of %s: %w", book.FilePath, err)
+			}
+			if released {
+				if verdict, ownErr = checkFileOwnership(book); ownErr != nil {
+					return nil, fmt.Errorf("skipping import of %s: file ownership undeterminable: %w", book.FilePath, ownErr)
+				}
+			}
+		}
+		if verdict.skip {
 			return verdict.asSkip(book.FilePath), errFileOwnedByOtherBook
 		}
 		// A part handed back to the book that owns its file
