@@ -12,6 +12,38 @@ into one of the curated sections below, is a normal direct edit.
 
 <!-- todo-insert-here -->
 
+- [ ] **HEAD-RUN-SHELLS** The behavior tests still drive the jobs' shared bodies
+  through run shells named `*_head_test.go` (harness `internal/testutil/headops`).
+  Move them onto the native kinds (as `runNatively` in `internal/server` does) and
+  delete the harness.
+- [ ] **SCAN-STANDDOWN-GRACE-SETTING** Nothing reads
+  `scan_standdown_grace_seconds` since the jobs moved to core. Remove the setting, or
+  give core's stand-down the same delay.
+
+- [ ] **JUNK-AUTHOR-PREVIEW-AFTER-M4B-NAMES** Preview the junk-author repair again once stored M4B tag names keep their "©" on prod: its artist and narrator rules now see M4B files, so its rows can change.
+- [ ] **LIBRARY-EDIT-DIALOG-FIELD-NAMES** The edit dialog opened from the Library page sends the form object as it is (`handleSaveMetadata` in `web/src/pages/Library.tsx`), so an author, series, series number or year changed there goes out under names the server does not read (`author`, `series`, `series_number`, `year`) and is not saved. Build the payload as `BookDetail.tsx` does.
+- [ ] **MERGE-NUMBER-WITHOUT-SERIES** `reconcile.MergeBookMetadata` fills the series and its number separately, so a kept book with its own series and no number can take the number the other copy had in a different series. Copy the number only when both copies are in the same series, or together with the series (as `ddMergeBookFields` does).
+
+- [ ] **SCRIPTS-OLD-JOB-ROUTES** Move the helper scripts off the deleted
+      `/api/v1/operations/v2` routes: `scripts/repairs_fixer_run.py`,
+      `scripts/added_at_backfill.py`, `scripts/transcribe_monitor.py` and
+      `scripts/api_examples.sh` still poll or start jobs there and have got 404
+      since jobs moved to core. Use `/api/core/v1/tasks/runs/{id}` and
+      `POST /api/core/v1/tasks/definitions/{kind}/runs`, or delete the ones whose
+      one-time job is done.
+- [ ] **ACCESSLOG-DEAD-STREAMS** `skipAccessLog` in
+      `core/internal/httpmw/accesslog.go` names only the two deleted operations
+      streams. Drop it, or point it at the core event stream if that one should
+      stay out of the access log.
+
+- [ ] **TODO-BOOK-FILES-PER-ITEM** Let jobs that write `book_files` run side by side. About 46 kinds declare `book_files` in `tasks.Writes(...)` and none declares it `PerItem`, so two of them never run together even when each locks one book at a time: `backfill-file-hashes` makes the others wait for up to its 4-hour attempt. File rows are keyed by their book, so the book's lock (`internal/booklock`) can cover them the way it covers `metadata_cache` and `indexes`. Work: check per kind that every `book_files` write happens while its book is held (both books for a move), add `BookFiles` to its `PerItem`, extend `internal/books/book_keyed_rows_guard_test.go` to `book_files`, and update the package comment of `internal/booklock`. A library scan batch is not affected today: it holds its own books only.
+
+- [ ] **TODO-RETIRED-BOOK-WRITE-RESIDUALS** What the retired-book write guard (issue 5923) does not close, because the work is outside the book row's lock or needs a decision. Details are under the checked-off TODO-RETIRED-STORE-WRITE-GUARD.
+  - A book trashed or merged while a tag write is running still gets the rest of that call's tags in its files (`writeBackForBook`).
+  - `OrganizeOneBook` has no retired check of its own under the lock, so a copy trashed or merged just after the lock step's read is still organized in place.
+  - An explicit apply (`DownloadPendingCover`) can still save a cover onto a book retired during the download. Auto-fetch no longer does.
+  - `entities.resolve-production-author` can leave one unlinked author row when its book is retired before the locked write.
+
 - [ ] **LATE-FILES-RENUMBER** When the *first* disc arrives after the second was organized, the
       names planned for it are already taken in the library copy, so `addLateFiles`
       (`internal/organizer/late_files.go`) holds the files back with a warning. Rename the copy's

@@ -1,5 +1,0 @@
-- [ ] **TODO-RETIRED-BOOK-WRITE-RESIDUALS** What the retired-book write guard (issue 5923) does not close, because the work is outside the book row's lock or needs a decision. Details are under the checked-off TODO-RETIRED-STORE-WRITE-GUARD.
-  - A book trashed or merged while a tag write is running still gets the rest of that call's tags in its files (`writeBackForBook`).
-  - `OrganizeOneBook` has no retired check of its own under the lock, so a copy trashed or merged just after the lock step's read is still organized in place.
-  - An explicit apply (`DownloadPendingCover`) can still save a cover onto a book retired during the download. Auto-fetch no longer does.
-  - `entities.resolve-production-author` can leave one unlinked author row when its book is retired before the locked write.
