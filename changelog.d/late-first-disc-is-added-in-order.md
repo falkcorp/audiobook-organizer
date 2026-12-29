@@ -1,6 +1,6 @@
 ### Added
 
-- A new repair, "Fix library copies missing files that arrived late", lists library copies that never got some of their book's files, at the end or at the start. It adds the files, gives the copy's own files their new numbers, and moves chapters, listening positions and bookmarks along. Nothing is written before you approve a row.
+- A new repair, "Fix library copies missing late files", lists library copies that never got some of their book's files, at the end or at the start. It adds the files, gives the copy's own files their new numbers, and moves chapters, listening positions and bookmarks along. Nothing is written before you approve a row.
 
 ### Fixed
 
