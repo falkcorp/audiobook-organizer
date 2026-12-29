@@ -303,6 +303,10 @@ func planFixerEntries() []planEntry {
 			l := newAFLibrary(t)
 			return planCase{st: l.st, fx: newAutoFilledStatusFixer(&Plugin{deps: fakeDeps{store: l.st}})}
 		}},
+		{id: outdatedNamesFixerID, build: func(t *testing.T) planCase {
+			l := newONLibrary(t)
+			return planCase{st: l.st, fx: l.fixer}
+		}},
 		{id: addedAtBackfillFixerID, build: func(t *testing.T) planCase {
 			l := newAALibrary(t)
 			return planCase{st: l.st, fx: newAddedAtBackfillFixer(&Plugin{deps: fakeDeps{store: l.st}})}

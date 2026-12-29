@@ -29,7 +29,7 @@ names in the files. For M4B files, the repairs could not see the artist and albu
 
 **The fix** — Those edits and undos now reach the files, and the repairs read M4B files like others.
 
-## What is left
+## What was left
 
-Renaming or merging an author, narrator or series still leaves the old name in the files. Writing
-them would touch many files at once, so it waits for the owner's decision.
+Renaming or merging an author, narrator or series still left the old name in the files. The
+[background tag writer](2026-12-29-background-tag-writer-executive-summary.md) closes that gap.

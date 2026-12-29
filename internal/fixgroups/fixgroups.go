@@ -270,6 +270,7 @@ var groups = []Group{
 			on(rp("maintenance.refetch-lost-candidates")),
 			on(rp("maintenance.tag-franchise")),
 			on(rp("maintenance.version-twin-metadata")),
+			off(rp("maintenance.outdated-file-names"), "Queues every listed book for a rewrite of its audio files' tags. Check first, then tick it to apply."),
 			on(mt("tag-backfill")),
 			on(mt("external-id-backfill")),
 			on(mt("name-identifiers-backfill")),
