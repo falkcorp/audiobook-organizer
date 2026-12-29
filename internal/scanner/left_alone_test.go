@@ -6,6 +6,7 @@ package scanner
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -313,36 +314,134 @@ func TestLeftAlone_NothingUnfinishedIsNoted(t *testing.T) {
 	})
 }
 
-// A copy held back beside a book's own file skips the whole group. The own file is
-// still unread then, so its folder is read again.
-func TestLeftAlone_TheBooksOwnFileIsNeverNoted(t *testing.T) {
+func readSmallFilesInFull(t *testing.T) {
+	t.Helper()
+	prev := config.Get().MinBookSizeBytes
+	config.SetForTest(func(c *config.Config) { c.MinBookSizeBytes = 0 })
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.MinBookSizeBytes = prev }) })
+}
+
+// A copy held back beside a book's own file does not keep that file from being
+// read, whoever lists the book (issue 5986).
+func TestLeftAlone_TheBooksOwnFileIsReadBesideACopy(t *testing.T) {
+	for name, listed := range map[string]bool{"a listed book": true, "a hidden version": false} {
+		t.Run(name, func(t *testing.T) {
+			f := newLeftAloneFixture(t)
+			readSmallFilesInFull(t)
+			mine := f.audio(t, "in/Robin/Robin.mp3", "Robin", "Robin's year one")
+			id := f.own(t, database.Book{Title: "Robin", IsPrimaryVersion: &listed}, mine)
+			rows, err := f.store.GetBookFiles(id)
+			require.NoError(t, err)
+			info, err := os.Stat(mine)
+			require.NoError(t, err)
+			rows[0].FileSize = info.Size()
+			require.NoError(t, f.store.UpdateBookFile(rows[0].ID, &rows[0]))
+			f.scan(t, t.Context())
+			require.Zero(t, f.walk(t, ScanRequest{}).PendingFolders, "the own file has its stamp")
+
+			copied := f.audio(t, "in/Robin/Robin_copy1.mp3", "Robin", "Robin's year one")
+			f.scan(t, t.Context())
+			folder := filepath.Dir(mine)
+			require.Contains(t, f.notes(t), folder, "only the copy is left alone")
+			require.Zero(t, f.walk(t, ScanRequest{}).PendingFolders)
+
+			f.audio(t, "in/Robin/Robin.mp3", "Robin", "Robin's year one, with other tags")
+			changed := time.Now().Add(-240 * time.Hour).Truncate(time.Second)
+			require.NoError(t, os.Chtimes(mine, changed, changed))
+			require.NoError(t, f.store.MarkNeedsRescan(id))
+			require.Equal(t, 1, f.scan(t, t.Context()).PendingFolders)
+			rows, err = f.store.GetBookFiles(id)
+			require.NoError(t, err)
+			require.Len(t, rows, 1, "the copy was added")
+			require.Equal(t, changed.Unix(), *rows[0].LastScanMtime)
+			hash, err := ComputeFileHash(mine)
+			require.NoError(t, err)
+			require.Equal(t, hash, rows[0].FileHash)
+			b, err := f.store.GetBookByID(id)
+			require.NoError(t, err)
+			require.False(t, b.NeedsRescan != nil && *b.NeedsRescan)
+			require.Equal(t, mine, b.FilePath)
+			atCopy, err := f.store.GetBookByFilePath(copied)
+			require.NoError(t, err)
+			require.Nil(t, atCopy)
+
+			// The note was about the book as it stood before; one more read settles it.
+			f.scan(t, t.Context())
+			require.Zero(t, f.walk(t, ScanRequest{}).PendingFolders)
+		})
+	}
+}
+
+// The own files of a book of several parts are read as that book, whatever the
+// copy is called, and one that cannot be read keeps its folder.
+func TestLeftAlone_ABookOfPartsBesideACopy(t *testing.T) {
 	f := newLeftAloneFixture(t)
-	mine := f.audio(t, "in/Robin/Robin.mp3", "Robin", "Robin's year one")
-	id := f.own(t, database.Book{Title: "Robin"}, mine)
+	readSmallFilesInFull(t)
+	one := f.audio(t, "in/Robin/Robin - 01.mp3", "Robin", "Robin's year one")
+	two := f.audio(t, "in/Robin/Robin - 02.mp3", "Robin", "Robin's year two")
+	id := f.own(t, database.Book{Title: "Robin"}, one, two)
 	f.scan(t, t.Context())
-	require.Zero(t, f.walk(t, ScanRequest{}).PendingFolders, "the own file has its stamp")
-
-	f.audio(t, "in/Robin/Robin_copy1.mp3", "Robin", "Robin's year one")
+	f.audio(t, "in/Robin/A copy of Robin - 01.mp3", "Robin", "Robin's year one")
 	f.scan(t, t.Context())
-	folder := filepath.Dir(mine)
-	require.Contains(t, f.notes(t), folder, "only the copy is left alone")
-	require.Zero(t, f.walk(t, ScanRequest{}).PendingFolders)
 
-	f.audio(t, "in/Robin/Robin.mp3", "Robin", "Robin's year one")
-	changed := time.Now().Add(-240 * time.Hour).Truncate(time.Second)
-	require.NoError(t, os.Chtimes(mine, changed, changed))
-	require.Equal(t, 1, f.scan(t, t.Context()).PendingFolders)
+	f.audio(t, "in/Robin/Robin - 02.mp3", "Robin", "Robin's year two, with other tags")
+	orig, fail := saveBook, true
+	saveBook = func(ctx context.Context, b *Book) (*ownershipSkip, error) {
+		if fail && b.besideHeld {
+			return nil, errors.New("disk full")
+		}
+		return orig(ctx, b)
+	}
+	t.Cleanup(func() { saveBook = orig })
+	f.scan(t, t.Context())
+	require.Equal(t, 1, f.walk(t, ScanRequest{}).PendingFolders, "a failed read was taken for a decision")
+
+	fail = false
+	f.scan(t, t.Context())
 	rows, err := f.store.GetBookFiles(id)
 	require.NoError(t, err)
-	require.NotEqual(t, changed.Unix(), *rows[0].LastScanMtime, "the copy beside it kept the own file from being read")
-	require.NotContains(t, f.notes(t), folder)
-	require.Equal(t, 1, f.walk(t, ScanRequest{}).PendingFolders, "so the folder is read again")
-
-	// The same, for a hidden version: nothing lists it, so nothing waits for it.
-	no := false
-	f.change(t, id, func(b *database.Book) { b.IsPrimaryVersion = &no })
+	require.Len(t, rows, 2)
+	for _, r := range rows {
+		info, err := os.Stat(r.FilePath)
+		require.NoError(t, err)
+		require.Equal(t, info.Size(), *r.LastScanSize, r.FilePath)
+	}
+	b, err := f.store.GetBookByID(id)
+	require.NoError(t, err)
+	require.Equal(t, "Robin", b.Title)
 	f.scan(t, t.Context())
 	require.Zero(t, f.walk(t, ScanRequest{}).PendingFolders)
+}
+
+// A book stored at its folder keeps that path.
+func TestLeftAlone_ABookAtItsFolderBesideACopy(t *testing.T) {
+	for name, parts := range map[string]int{"one file": 1, "two files": 2, "a numbered sequence": 4} {
+		t.Run(name, func(t *testing.T) {
+			f := newLeftAloneFixture(t)
+			readSmallFilesInFull(t)
+			var files []string
+			for i := range parts {
+				files = append(files, f.audio(t, fmt.Sprintf("in/Robin/Robin - %02d.mp3", i+1), "Robin", fmt.Sprintf("Robin's part %d", i+1)))
+			}
+			folder := filepath.Dir(files[0])
+			id := f.own(t, database.Book{Title: "Robin", FilePath: folder}, files...)
+			f.audio(t, "in/Robin/A copy of Robin - 01.mp3", "Robin", "Robin's part 1")
+			require.NoError(t, f.store.MarkNeedsRescan(id))
+			f.scan(t, t.Context())
+			b, err := f.store.GetBookByID(id)
+			require.NoError(t, err)
+			require.Equal(t, folder, b.FilePath)
+			require.False(t, b.NeedsRescan != nil && *b.NeedsRescan)
+			rows, err := f.store.GetBookFiles(id)
+			require.NoError(t, err)
+			require.Len(t, rows, parts)
+			for _, r := range rows {
+				require.NotNil(t, r.LastScanMtime, r.FilePath)
+			}
+			f.scan(t, t.Context())
+			require.Zero(t, f.walk(t, ScanRequest{}).PendingFolders)
+		})
+	}
 }
 
 // A note stops holding once a listed book records one of its files.
