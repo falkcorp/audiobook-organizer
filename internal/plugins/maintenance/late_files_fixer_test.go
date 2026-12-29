@@ -63,7 +63,7 @@ func newLFLibrary(t *testing.T) *lfLibrary {
 		FolderNamingPattern: "{author}/{title}", FileNamingPattern: "{title} - {track:02d}",
 		OrganizationStrategy: "copy", SupportedExtensions: []string{".mp3"},
 	})
-	st, err := database.NewPebbleStore(filepath.Join(t.TempDir(), "db"))
+	st, err := database.NewPebbleStoreInMemory(t.TempDir())
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = st.Close() })
 	st.WaitForWarmup()

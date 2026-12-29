@@ -68,7 +68,7 @@ func newLateFilesFixer(p *Plugin) *lateFilesFixer { return &lateFilesFixer{p: p}
 var _ repairs.Fixer = (*lateFilesFixer)(nil)
 
 func (f *lateFilesFixer) ID() string    { return lateFilesFixerID }
-func (f *lateFilesFixer) Title() string { return "Fix library copies missing files that arrived late" }
+func (f *lateFilesFixer) Title() string { return "Fix library copies missing late files" }
 func (f *lateFilesFixer) Description() string {
 	return "Library copies that lack chapters or discs their hidden original has, because those files arrived after the " +
 		"book was copied into the library. Apply copies the missing files in. When they belong in front, the copy's own " +
