@@ -45,6 +45,7 @@ var laneOrder = []struct {
 	{"maintenance.tag-franchise", repairs.GroupMetadata, "Tag Doctor Who, Big Finish and Torchwood"},
 	{"maintenance.version-twin-metadata", repairs.GroupMetadata, "Copy metadata from another version"},
 	{"maintenance.auto-filled-status", repairs.GroupMetadata, "Fix the status of books a fetch filled"},
+	{outdatedNamesFixerID, repairs.GroupMetadata, "Fix files that hold an old author or series"},
 
 	{"reconcile.missing-files", repairs.GroupFiles, "Relink missing files to files on disk"},
 	{bookFolderSizeFixerID, repairs.GroupFiles, "Fix books showing one file's path and size"},
@@ -62,7 +63,7 @@ var laneOrder = []struct {
 	{importStateFixerID, repairs.GroupImports, "Fix imported books with no library state"},
 }
 
-// The 30 fixers the plugin registers are listed in exactly the owner's order,
+// The 31 fixers the plugin registers are listed in exactly the owner's order,
 // each under its group, and the list is the same on every call.
 func TestRepairsLane_ListingOrderAndGroups(t *testing.T) {
 	p := &Plugin{deps: fakeDeps{}}

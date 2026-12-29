@@ -1048,7 +1048,7 @@ Perms.Start = req:95c78e78
 Perms.Manage = req:db0672bc
 Resume = continue
 ConcurrencyKey = "books.fix.metadata"
-Enqueues = ["books.repairs.maintenance.auto-filled-status" "books.repairs.maintenance.refetch-lost-candidates" "books.repairs.maintenance.tag-franchise" "books.repairs.maintenance.version-twin-metadata" "books.maintenance.tag-backfill" "books.maintenance.external-id-backfill" "books.maintenance.name-identifiers-backfill" "books.maintenance.duration-backfill" "books.maintenance.chapters-backfill" "books.maintenance.folder-cover-backfill" "books.maintenance.recompute-book-aggregates" "books.maintenance.backfill-metadata-source-hash" "books.maintenance.scan-composer-tags" "books.maintenance.scan-duration-mismatch" "books.maintenance.backfill-file-hashes" "books.maintenance.chapters-verify" "books.maintenance.cover-text-read" "books.maintenance.metadata-refresh" "books.maintenance.bulk-write-back" "books.maintenance.movement-atom-cleanup"]
+Enqueues = ["books.repairs.maintenance.auto-filled-status" "books.repairs.maintenance.refetch-lost-candidates" "books.repairs.maintenance.tag-franchise" "books.repairs.maintenance.version-twin-metadata" "books.repairs.maintenance.outdated-file-names" "books.maintenance.tag-backfill" "books.maintenance.external-id-backfill" "books.maintenance.name-identifiers-backfill" "books.maintenance.duration-backfill" "books.maintenance.chapters-backfill" "books.maintenance.folder-cover-backfill" "books.maintenance.recompute-book-aggregates" "books.maintenance.backfill-metadata-source-hash" "books.maintenance.scan-composer-tags" "books.maintenance.scan-duration-mismatch" "books.maintenance.backfill-file-hashes" "books.maintenance.chapters-verify" "books.maintenance.cover-text-read" "books.maintenance.metadata-refresh" "books.maintenance.bulk-write-back" "books.maintenance.movement-atom-cleanup"]
 Priority = 2
 Timeout = 24h0m0s
 Ready = ["books.memdb"]
@@ -1354,18 +1354,20 @@ Ready = ["books.memdb"]
 
 == books.library.write-back-pending
 Title = "Write pending metadata"
-Help = "Write changed metadata to audiobook files during maintenance."
+Help = "Write changed metadata to audiobook files in the maintenance window, or at any time when tag writes are always allowed."
 Effects.declared = true
-Effects.writes = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"} {Module="books" Kind="book_files"} {Module="books" Kind="files"}]
+Effects.writes = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"} {Module="books" Kind="book_files"} {Module="books" Kind="files"} {Module="books" Kind="settings"}]
 Effects.perItem = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"}]
 Perms.Start = req:51685b6b
 Perms.Manage = req:db0672bc
 Perms.SystemStart = "started by the scheduler's tick as the books system actor, which cannot hold a Start that asks for an AuthRequired scope (core:system.manage in the settings.manage expansion); a person's or an API key's start of the kind keeps Start"
 Resume = continue
 ConcurrencyKey = "books.library.write-back-pending"
-Priority = 2
-Timeout = 6h0m0s
+Priority = 1
+Timeout = 24h0m0s
 Schedule.key = "modules.books.scheduler.schedules.library_write_back_pending"
+Schedule.when = func
+Schedule.intervalWhen = func
 Schedule.live = true
 Ready = ["books.memdb"]
 
@@ -3945,6 +3947,27 @@ Parallelism.reason = "I/O-bound: point reads and ffprobe header reads"
 == books.repairs.maintenance.merge-cleanup
 Title = "Fix mistaken merges"
 Help = "Preview only. Lists every book that is marked as merged into another book but is not in the trash and still has files, and says what its merge really is: two different works (the merge should be undone), a full copy merged into a short fragment (the full copy should be the one kept), or a merge whose target is gone (it should point at the live book it leads to, or stand alone when nothing live is reachable). Each row shows both books' titles, alternative titles, credits, series positions, ASINs, version groups, file counts and runtimes (the runtime of the audio on disk, and with the chapter rows that are off disk counted when there are any), the signals the verdict rests on, and why a row is held when it is. A row whose titles, credits or sizes are missing, placeholders or ambiguous is held, never decided. Nothing is written; this fixer has no Apply control."
+Effects.declared = true
+Effects.writes = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"}]
+Effects.perItem = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"}]
+Effects.previewReads = true
+Perms.Start = req:7cab5b73
+Perms.Manage = req:db0672bc
+Perms.Approve = req:7cab5b73
+Perms.View = req:88abd909
+Resume = continue
+ConcurrencyKey = "books.repairs.apply"
+PreviewKey = "books.repairs.plan"
+Priority = 2
+Timeout = 6h0m0s
+Approval.PlanRequired = true
+Parallelism.kind = 2
+Parallelism.n = 4
+Parallelism.reason = "I/O-bound: point reads and ffprobe header reads"
+
+== books.repairs.maintenance.outdated-file-names
+Title = "Fix files that hold an old author or series"
+Help = "Books whose audio files hold another author, narrator or series than the library, for example because the author was renamed or merged before renames reached the files. The trial reads one file of each book and changes nothing. Apply queues the chosen books for \"Write pending metadata\", which then writes all of a book's changed details into its files. renamed_since_written books were written by the app before; never_written books still hold the tags they came with, so read a sample first. Books tagged policy:no-writeback and files outside the library folder are listed but never queued."
 Effects.declared = true
 Effects.writes = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"}]
 Effects.perItem = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"}]
