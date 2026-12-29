@@ -79,8 +79,8 @@ type remoteHealth struct {
 	// It is part of the result-journal key -- see newEndpointJournal; empty
 	// means the endpoint's results are not journalled.
 	Model string `json:"model"`
-	// Language is the decode language the server reports, when it does. Neither
-	// bundled worker reports it yet (the key is absent), so it is empty today.
+	// Language is the decode language the server reports. A bundled worker
+	// started before 2026-12-29 does not (the key is absent): empty then.
 	Language string `json:"language"`
 	// Backend ("mlx", ...) qualifies Model in the journal key; optional.
 	Backend string `json:"backend"`

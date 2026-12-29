@@ -397,6 +397,7 @@ GO_READ_FIELDS = {
     "device",
     "compute_type",
     "model",
+    "language",
     "backend",
     "decode_fingerprint",
     "path_pipeline",

@@ -936,6 +936,8 @@ def create_app(
                 # The shared payload says True; this worker knows whether the
                 # batched pipeline actually loaded.
                 "batch_pipeline": batched,
+                # The decode language, stored with each file's transcript.
+                "language": LANGUAGE,
                 "compute_type": compute,
                 # What was ASKED (auto|cpu|cuda), what the first attempt tried, and
                 # whether the load fell back, so a GPU that vanished is visible.
