@@ -5,6 +5,7 @@ package server
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -324,6 +325,27 @@ func t7NativeStandDown(rc *tasks.RC, key tasks.Key) t7StandDown {
 			},
 			Renew:  func() bool { return ctx.Err() == nil && h.Renew() == nil },
 			Finish: func(runErr error) error { h.Release(); return runErr },
+		}, nil
+	}
+}
+
+// t7StandDownBoth holds two keys down as one hold: first, then second. The
+// library scan's walk and its folder batches run under different keys, so a kind
+// that needs neither beside it holds both.
+func t7StandDownBoth(first, second t7StandDown) t7StandDown {
+	return func(ctx context.Context, reason string) (t7Hold, error) {
+		a, err := first(ctx, reason)
+		if err != nil {
+			return t7Hold{}, err
+		}
+		b, err := second(ctx, reason)
+		if err != nil {
+			return t7Hold{}, a.Finish(err)
+		}
+		return t7Hold{
+			Check:  func(c context.Context) error { return cmp.Or(a.Check(c), b.Check(c)) },
+			Renew:  func() bool { return a.Renew() && b.Renew() },
+			Finish: func(runErr error) error { return a.Finish(b.Finish(runErr)) },
 		}, nil
 	}
 }

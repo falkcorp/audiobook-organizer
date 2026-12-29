@@ -255,6 +255,8 @@ func pendingCore(ctx context.Context, ck pendingCheckpoint, env t7Env, stand t7S
 		env.summary("not started: " + why)
 		return nil
 	}
+	// From here no scan or batch starts; do asks StandAside again before the
+	// first book, for one that started since.
 	hold, err := stand(ctx, pendingWriteBackID)
 	if err != nil {
 		return err
@@ -483,6 +485,12 @@ func pendingWriteSummary(ck pendingCheckpoint, playing int, stopped string) stri
 	return out
 }
 
+// tagWriteStandDown keeps a library scan, and the folder batches that do most of
+// its work, queued while the writer writes.
+func tagWriteStandDown(rc *tasks.RC, deps t7Deps) t7StandDown {
+	return t7StandDownBoth(t7NativeStandDown(rc, deps.StandDownKey), t7NativeStandDown(rc, tasks.Key(scanProcessKind)))
+}
+
 func newPendingRun(asked bool) pendingRun {
 	return pendingRun{Asked: asked, Limit: config.Snapshot().PendingWriteBackLimit, Now: time.Now, Open: tagWriteWindowOpen}
 }
@@ -515,6 +523,6 @@ func (s *Server) pendingWriteBackNative(deps t7Deps, sched func(tasks.Kind) *tas
 			}
 			env := t7NativeEnv(rc)
 			env.Items = t7NativeItems(rc, tasks.Fixed(writeBackWorkers(), "bounded audiobook file writes"))
-			return struct{}{}, pendingCore(rc.Context(), ck, env, t7NativeStandDown(rc, deps.StandDownKey), w, s.lockApplyBook, newPendingRun(rc.Trigger() == tasks.TriggerManual))
+			return struct{}{}, pendingCore(rc.Context(), ck, env, tagWriteStandDown(rc, deps), w, s.lockApplyBook, newPendingRun(rc.Trigger() == tasks.TriggerManual))
 		}})
 }
