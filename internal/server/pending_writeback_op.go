@@ -39,17 +39,30 @@ type pendingCheckpoint struct {
 
 // pendingWriteBackWriter is what the writer reads and writes.
 type pendingWriteBackWriter interface {
-	PendingBooks() ([]database.BookCore, error)
-	WritePending(context.Context, string, func() error) error
+	tagWriteBooks
+	tagWriteLimits
 	SaveTagWriteState(context.Context, tagWriteState) error
 	TagWriteState() (tagWriteState, error)
-	TagWriteHolds() (map[string]bool, error)
-	StandAside(runID string) string
+}
+
+// tagWriteBooks is the pending books and the write of one.
+type tagWriteBooks interface {
+	PendingBooks() ([]database.BookCore, error)
+	WritePending(context.Context, string, func() error) error
 	WriteSet(id string) []string
 	// StillPending reports whether book id is still behind its last edit.
 	StillPending(id string) (bool, error)
+}
+
+// tagWriteLimits is what keeps the writer from a book, or from writing at all.
+type tagWriteLimits interface {
+	TagWriteHolds() (map[string]bool, error)
+	// Held reports whether book id's files, as they are now, must be left alone.
+	Held(id string) (bool, error)
+	StandAside(runID string) string
 	Playing(ids []string, since time.Time) (bool, error)
 }
+
 type pendingHead struct{ s *Server }
 
 func (h pendingHead) PendingBooks() ([]database.BookCore, error) {
@@ -205,11 +218,11 @@ func pendingCore(ctx context.Context, ck pendingCheckpoint, env t7Env, stand t7S
 	if err != nil {
 		return err
 	}
-	held, err := w.TagWriteHolds()
-	if err != nil {
-		return err
-	}
 	if !env.Live {
+		held, err := w.TagWriteHolds()
+		if err != nil {
+			return err
+		}
 		books, err := w.PendingBooks()
 		if err != nil {
 			return err
@@ -253,7 +266,7 @@ func pendingCore(ctx context.Context, ck pendingCheckpoint, env t7Env, stand t7S
 	if run.Asked {
 		r.state.Started, r.state.UntilDone, r.state.PausedUntil, r.state.PausedFor = true, true, time.Time{}, ""
 	}
-	return r.do(ctx, held)
+	return r.do(ctx)
 }
 
 type pendingWriteRun struct {
@@ -274,7 +287,7 @@ type pendingWriteRun struct {
 	stopped string // why the run ends with books left
 }
 
-func (r *pendingWriteRun) do(ctx context.Context, held map[string]bool) error {
+func (r *pendingWriteRun) do(ctx context.Context) error {
 	if err := r.save(ctx); err != nil {
 		return err
 	}
@@ -283,7 +296,8 @@ func (r *pendingWriteRun) do(ctx context.Context, held map[string]bool) error {
 		if err != nil {
 			return err
 		}
-		if held, err = r.w.TagWriteHolds(); err != nil {
+		held, err := r.w.TagWriteHolds()
+		if err != nil {
 			return err
 		}
 		ready := pickTagWrites(books, held, &r.state, r.tried, r.run.Now(), 0)
@@ -342,16 +356,6 @@ func (r *pendingWriteRun) round(ctx context.Context, ids []string, ready int) er
 // book writes one book. Only a run that must end returns an error.
 func (r *pendingWriteRun) book(ctx, item context.Context, id string) error {
 	set := r.w.WriteSet(id)
-	// Read again for each book: a hold set while the round runs counts, and a
-	// held copy keeps the write of its other copies away too.
-	held, err := r.w.TagWriteHolds()
-	if err != nil {
-		return err
-	}
-	if slices.ContainsFunc(set, func(id string) bool { return held[id] }) {
-		r.finish(id, nil)
-		return nil
-	}
 	playing, err := r.w.Playing(set, r.run.Now().Add(-tagWritePlaying))
 	if err != nil {
 		return err
@@ -370,6 +374,19 @@ func (r *pendingWriteRun) book(ctx, item context.Context, id string) error {
 		core := fresh.Core()
 		if !pendingDirty(&core) { // written back, or retired, since it was listed
 			r.finish(id, nil)
+			return nil
+		}
+		// Read again for each book: a hold set while the round runs counts, and
+		// so does a tagged book that lists the same file.
+		held, herr := r.w.Held(id)
+		if herr != nil {
+			return herr
+		}
+		if held {
+			r.finish(id, func() {
+				r.ck.Unfinished++
+				r.state.unfinished(id, *fresh.MetadataUpdatedAt, r.run.Now())
+			})
 			return nil
 		}
 		var release func()

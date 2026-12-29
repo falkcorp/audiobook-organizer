@@ -10,6 +10,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sync/atomic"
 	"time"
@@ -23,6 +24,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
+	"github.com/falkcorp/audiobook-organizer/internal/policy"
 	"github.com/falkcorp/audiobook-organizer/internal/tagger"
 )
 
@@ -207,6 +209,11 @@ func batchSaveCore(ctx context.Context, p batchSaveOpParams, env batchSaveEnv) (
 		// path-then-book, the reverse of every apply's order: a deadlock
 		// against an apply of the same book.
 		_, wbErr := env.Writer.WriteBackBook(ctx, id)
+		if errors.Is(wbErr, metafetch.ErrWriteBackHeld) {
+			skipped.Add(1)
+			_ = progress.Log("info", fmt.Sprintf("book %s: skipped, it is tagged %s or shares a file with a book that is", id, policy.TagNoWriteback), nil)
+			return nil
+		}
 		if wbErr != nil {
 			failed.Add(1)
 			detail := wbErr.Error()

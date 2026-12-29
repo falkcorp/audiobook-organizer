@@ -867,6 +867,7 @@ func TestFetchMetadataForBook_BoxSetRejected_IndividualBookApplied(t *testing.T)
 func TestWriteBackMetadataForBook_NotFound(t *testing.T) {
 	mockStore := mocks.NewMockStore(t)
 	mockStore.On("GetBookByID", "missing-id").Return(nil, nil)
+	mockStore.On("GetBooksByTag", mock.Anything).Return(nil, nil)
 
 	svc := metafetch.NewService(mockStore)
 	_, err := svc.WriteBackMetadataForBook("missing-id", metafetch.Unattended)
@@ -892,6 +893,7 @@ func TestWriteBackMetadataForBook_SingleFile(t *testing.T) {
 
 	mockStore := mocks.NewMockStore(t)
 	mockStore.On("GetBookByID", book.ID).Return(book, nil)
+	mockStore.On("GetBooksByTag", mock.Anything).Return(nil, nil)
 	mockStore.On("GetBookAuthors", book.ID).Return([]database.BookAuthor{
 		{BookID: book.ID, AuthorID: 42, Role: "author", Position: 0},
 	}, nil)

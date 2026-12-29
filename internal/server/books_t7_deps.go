@@ -135,7 +135,7 @@ var t7Passthrough = []string{
 	"Ready", "InvalidateDedupCache", "InvalidateSeriesCache", "InvalidateSeriesCaches",
 	"InvalidateAuthorCaches", "AuthorMergeDone", "AuthorsResolved", "FlushActivityOp",
 	"ClaimBook", "EnqueueContinuation",
-	"TagWriteState", "TagWriteHolds", "StandAside", "WriteSet", "StillPending", "Playing",
+	"TagWriteState", "TagWriteHolds", "Held", "StandAside", "WriteSet", "StillPending", "Playing",
 }
 
 // t7KindRows is each writing kind's gate rows: every gated t7Writer method
@@ -1041,6 +1041,8 @@ func (w *booksT7Writer) TagWriteState() (tagWriteState, error) {
 func (w *booksT7Writer) TagWriteHolds() (map[string]bool, error) {
 	return pendingHead{w.s}.TagWriteHolds()
 }
+
+func (w *booksT7Writer) Held(id string) (bool, error) { return pendingHead{w.s}.Held(id) }
 
 func (w *booksT7Writer) StandAside(runID string) string { return pendingHead{w.s}.StandAside(runID) }
 

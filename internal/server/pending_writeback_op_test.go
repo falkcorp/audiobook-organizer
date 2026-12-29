@@ -46,6 +46,7 @@ func (q *quietTagWriter) TagWriteState() (tagWriteState, error) {
 	return st, nil
 }
 func (*quietTagWriter) TagWriteHolds() (map[string]bool, error)   { return map[string]bool{}, nil }
+func (*quietTagWriter) Held(string) (bool, error)                 { return false, nil }
 func (*quietTagWriter) StandAside(string) string                  { return "" }
 func (*quietTagWriter) WriteSet(id string) []string               { return []string{id} }
 func (*quietTagWriter) Playing([]string, time.Time) (bool, error) { return false, nil }
@@ -62,6 +63,7 @@ type tagWriterRig struct {
 	books   map[string]*database.Book
 	writes  []string
 	held    map[string]bool
+	shares  map[string]bool // lists a file of a held book
 	playing map[string]bool
 	groups  map[string][]string
 	aside   string
@@ -92,6 +94,7 @@ func (r *tagWriterRig) PendingBooks() ([]database.BookCore, error) {
 	return out, nil
 }
 func (r *tagWriterRig) TagWriteHolds() (map[string]bool, error) { return r.held, nil }
+func (r *tagWriterRig) Held(id string) (bool, error)            { return r.held[id] || r.shares[id], nil }
 func (r *tagWriterRig) StandAside(string) string                { return r.aside }
 func (r *tagWriterRig) WriteSet(id string) []string             { return append([]string{id}, r.groups[id]...) }
 func (r *tagWriterRig) Playing(ids []string, _ time.Time) (bool, error) {
@@ -229,14 +232,15 @@ func TestTagWriter_StandsAside(t *testing.T) {
 
 func TestTagWriter_LeavesHeldAndPlayingBooksAlone(t *testing.T) {
 	r := newTagWriterRig()
-	r.edited(time.Hour, "held", "copy-of-held", "playing", "free")
+	r.edited(time.Hour, "held", "copy-of-held", "same-file", "playing", "free")
 	r.held = map[string]bool{"held": true}
+	r.shares = map[string]bool{"same-file": true}
 	r.groups = map[string][]string{"copy-of-held": {"held"}}
 	r.playing = map[string]bool{"playing": true}
 	require.NoError(t, r.start(false))
-	require.Equal(t, []string{"free"}, r.writes)
-	require.Equal(t, "1 books written, 1 being listened to", r.summary)
-	require.Empty(t, r.state.Retries, "neither is a failure")
+	require.ElementsMatch(t, []string{"copy-of-held", "free"}, r.writes, "a tagged copy holds only itself")
+	require.Equal(t, "2 books written, 1 left alone or only partly written, 1 being listened to", r.summary)
+	require.Len(t, r.state.Retries, 1, "the shared file is looked at again later, not every two minutes")
 }
 
 // A write that leaves files alone answers no error. It is not counted as

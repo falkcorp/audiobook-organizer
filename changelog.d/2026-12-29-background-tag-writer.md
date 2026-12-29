@@ -9,6 +9,8 @@
 - It does nothing on its own until a person has started it once, so an existing library's old edits are not written unasked after an update.
 - It waits ten minutes after the last edit of a book, steps aside for library scans and other waiting jobs, skips a book someone is listening to and every book tagged `policy:no-writeback`, and stops itself for a day when the disk is full, a write would change the audio, or 20 books in a row fail.
 
+- The tag `policy:no-writeback` now holds in every background job and bulk apply that writes changed details, not only in the bulk write-back: the book's details may change, its audio files are not renamed or tagged. An edit or write a person makes on that one book still goes ahead. The tag holds that book only; its version copies are written, each on its own, unless they list the same file.
+
 ### Fixed
 
 - Renaming, merging or splitting off an author, narrator or series, and undoing it, now also changes the names in the audio files.

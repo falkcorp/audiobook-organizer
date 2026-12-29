@@ -600,6 +600,14 @@ func (mfs *Service) FinishApplyFileWorkTimed(ctx context.Context, id, pendingCov
 	// A failed cover never stops the steps below; it is reported with their
 	// outcome (CoverDownloadError).
 	defer func() { err = withCoverError(err, coverErr) }()
+	if fileIO || writeTags {
+		if err := mfs.refuseHeld(id, intent); errors.Is(err, ErrWriteBackHeld) {
+			slog.Info("apply file work: the book's audio files are left alone", "reason", err.Error())
+			fileIO, writeTags = false, false
+		} else if err != nil {
+			return err
+		}
+	}
 	// Only a job that writes audio files (step 2 or 3) may make a library copy;
 	// a cover-only apply must not create one just to pick a lock. After the
 	// download, so a copy made here inherits the new cover_url.
@@ -722,6 +730,12 @@ func (mfs *Service) FinishAutoFetchFileWork(ctx context.Context, id, pendingCove
 	defer releaseBook()
 	coverErr := mfs.downloadAutoFetchCover(id, pendingCoverURL)
 	defer func() { err = withCoverError(err, coverErr) }()
+	if err := mfs.refuseHeld(id, intent); errors.Is(err, ErrWriteBackHeld) {
+		slog.Info("auto-fetch: the book's audio files are left alone", "reason", err.Error())
+		return nil
+	} else if err != nil {
+		return fmt.Errorf("auto-fetch file work: %w", err)
+	}
 	// existingCopyOnly never creates a copy, so no checkpoint; the error is a
 	// failed read of the book.
 	targetID, releaseCopy, err := mfs.lockLibraryCopy(id, existingCopyOnly, intent, nil)
@@ -860,6 +874,9 @@ func (mfs *Service) embedCover(ctx context.Context, id string, book *database.Bo
 func (mfs *Service) ApplyMetadataFileIO(ctx context.Context, id string, intent FetchIntent) error {
 	releaseBook := mfs.lockBook(id)
 	defer releaseBook()
+	if err := mfs.refuseHeld(id, intent); err != nil {
+		return err
+	}
 	targetID, releaseCopy, err := mfs.lockLibraryCopy(id, createLibraryCopy, intent, nil)
 	if err != nil {
 		return err
