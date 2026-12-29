@@ -1254,6 +1254,8 @@ func ddMergeDuplicateBookSim(store ddMergeStore, sim *ddSim, opID string, keeper
 	return nil
 }
 
+// ddMergeBookFields gives the keeper the values it lacks. A text field holding ""
+// is lacking too (database.FillText).
 func ddMergeBookFields(dst, src *database.Book) {
 	if dst.AuthorID == nil && src.AuthorID != nil {
 		dst.AuthorID = src.AuthorID
@@ -1264,33 +1266,17 @@ func ddMergeBookFields(dst, src *database.Book) {
 			dst.SeriesSequence = src.SeriesSequence
 		}
 	}
-	if dst.Narrator == nil && src.Narrator != nil && *src.Narrator != "" {
-		dst.Narrator = src.Narrator
-	}
-	if dst.Description == nil && src.Description != nil && *src.Description != "" {
-		dst.Description = src.Description
-	}
+	database.FillText(&dst.Narrator, src.Narrator)
+	database.FillText(&dst.Description, src.Description)
 	if dst.Duration == nil && src.Duration != nil {
 		dst.Duration = src.Duration
 	}
-	if dst.Publisher == nil && src.Publisher != nil {
-		dst.Publisher = src.Publisher
-	}
-	if dst.Language == nil && src.Language != nil {
-		dst.Language = src.Language
-	}
-	if dst.Genre == nil && src.Genre != nil {
-		dst.Genre = src.Genre
-	}
-	if dst.ISBN10 == nil && src.ISBN10 != nil {
-		dst.ISBN10 = src.ISBN10
-	}
-	if dst.ISBN13 == nil && src.ISBN13 != nil {
-		dst.ISBN13 = src.ISBN13
-	}
-	if dst.ASIN == nil && src.ASIN != nil {
-		dst.ASIN = src.ASIN
-	}
+	database.FillText(&dst.Publisher, src.Publisher)
+	database.FillText(&dst.Language, src.Language)
+	database.FillText(&dst.Genre, src.Genre)
+	database.FillText(&dst.ISBN10, src.ISBN10)
+	database.FillText(&dst.ISBN13, src.ISBN13)
+	database.FillText(&dst.ASIN, src.ASIN)
 	if dst.ITunesPersistentID == nil && src.ITunesPersistentID != nil {
 		dst.ITunesPersistentID = src.ITunesPersistentID
 	}
@@ -1306,21 +1292,11 @@ func ddMergeBookFields(dst, src *database.Book) {
 	if dst.ITunesBookmark == nil && src.ITunesBookmark != nil {
 		dst.ITunesBookmark = src.ITunesBookmark
 	}
-	if dst.CoverURL == nil && src.CoverURL != nil {
-		dst.CoverURL = src.CoverURL
-	}
-	if dst.OpenLibraryID == nil && src.OpenLibraryID != nil {
-		dst.OpenLibraryID = src.OpenLibraryID
-	}
-	if dst.GoogleBooksID == nil && src.GoogleBooksID != nil {
-		dst.GoogleBooksID = src.GoogleBooksID
-	}
-	if dst.HardcoverID == nil && src.HardcoverID != nil {
-		dst.HardcoverID = src.HardcoverID
-	}
-	if dst.WorkID == nil && src.WorkID != nil {
-		dst.WorkID = src.WorkID
-	}
+	database.FillText(&dst.CoverURL, src.CoverURL)
+	database.FillText(&dst.OpenLibraryID, src.OpenLibraryID)
+	database.FillText(&dst.GoogleBooksID, src.GoogleBooksID)
+	database.FillText(&dst.HardcoverID, src.HardcoverID)
+	database.FillText(&dst.WorkID, src.WorkID)
 	if (dst.VersionGroupID == nil || *dst.VersionGroupID == "") && src.VersionGroupID != nil && *src.VersionGroupID != "" {
 		dst.VersionGroupID = src.VersionGroupID
 	}

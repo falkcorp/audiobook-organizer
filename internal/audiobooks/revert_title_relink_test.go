@@ -18,6 +18,7 @@ type relinkStore struct {
 	*database.MockStore
 	credits map[string][]database.BookAuthor
 	primary map[string]*int
+	shown   map[string]*database.Author // Book.Author after the last write
 	authors map[int]database.Author
 	deleted []int
 	marked  []string
@@ -28,6 +29,7 @@ func newRelinkStore(rows []*database.OperationChange) *relinkStore {
 		MockStore: &database.MockStore{},
 		credits:   map[string][]database.BookAuthor{},
 		primary:   map[string]*int{},
+		shown:     map[string]*database.Author{},
 		authors:   map[int]database.Author{},
 	}
 	s.GetOperationChangesFunc = func(string) ([]*database.OperationChange, error) { return rows, nil }
@@ -52,7 +54,7 @@ func newRelinkStore(rows []*database.OperationChange) *relinkStore {
 			}
 			return nil, err
 		}
-		s.primary[id] = b.AuthorID
+		s.primary[id], s.shown[id] = b.AuthorID, b.Author
 		return b, nil
 	}
 	s.ModifyBookAuthorsFunc = func(id string, fn func([]database.BookAuthor) ([]database.BookAuthor, error)) ([]database.BookAuthor, error) {
@@ -215,5 +217,32 @@ func TestNotRestorableLabel_TitleRelink(t *testing.T) {
 	}
 	if l := undo.NotRestorableLabel(createRow("c4", "b1", "")); l == "" {
 		t.Errorf("create row with no name must not be restorable")
+	}
+}
+
+// A row that recorded the author the book displayed puts that name back; an
+// older row, without it, falls back to the linked author.
+func TestRevertTitleRelink_RestoresTheDisplayedAuthor(t *testing.T) {
+	shown := &database.Author{ID: 100, Name: "Name On The Book"}
+	for name, tc := range map[string]struct {
+		snap undo.TitleRelinkCreditsSnapshot
+		want string
+	}{
+		"recorded": {undo.TitleRelinkCreditsSnapshot{AuthorID: new(100), Credits: arcaneOriginal, Author: shown, AuthorKnown: true}, shown.Name},
+		"old row":  {undo.TitleRelinkCreditsSnapshot{AuthorID: new(100), Credits: arcaneOriginal}, "Arcane Chef 2"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newRelinkStore([]*database.OperationChange{creditsRow("c", "b1", tc.snap, 100, 901)})
+			s.authors[100] = database.Author{ID: 100, Name: "Arcane Chef 2"}
+			s.authors[901] = database.Author{ID: 901, Name: "Writer"}
+			s.credits["b1"] = []database.BookAuthor{{BookID: "b1", AuthorID: 901, Role: "author"}}
+			s.primary["b1"] = new(901)
+			if _, err := NewRevertService(s).RevertOperation("op"); err != nil {
+				t.Fatal(err)
+			}
+			if got := s.shown["b1"]; got == nil || got.Name != tc.want {
+				t.Errorf("displayed author = %+v, want %q", got, tc.want)
+			}
+		})
 	}
 }

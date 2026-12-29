@@ -2048,6 +2048,8 @@ func mergeBookMetadataRespectingLocks(store fieldLockReader, dst, src *database.
 }
 
 // MergeBookMetadata copies non-empty metadata fields from src to dst where dst field is empty.
+// A text field holding "" is empty (database.FillText). The columns that describe
+// the file itself (codec, hash, size, the iTunes ids) are filled only from nil.
 // Returns list of field names that were merged. The names it reports for the
 // user-lockable columns are the database.FieldKey* vocabulary, so a caller can
 // subtract database.FieldLocks.Apply's restored list from it -- use
@@ -2055,24 +2057,19 @@ func mergeBookMetadataRespectingLocks(store fieldLockReader, dst, src *database.
 func MergeBookMetadata(dst, src *database.Book) []string {
 	var merged []string
 
-	if dst.Narrator == nil && src.Narrator != nil {
-		dst.Narrator = src.Narrator
+	if database.FillText(&dst.Narrator, src.Narrator) {
 		merged = append(merged, "narrator")
 	}
-	if dst.NarratorsJSON == nil && src.NarratorsJSON != nil {
-		dst.NarratorsJSON = src.NarratorsJSON
+	if database.FillText(&dst.NarratorsJSON, src.NarratorsJSON) {
 		merged = append(merged, "narrators_json")
 	}
-	if dst.Description == nil && src.Description != nil {
-		dst.Description = src.Description
+	if database.FillText(&dst.Description, src.Description) {
 		merged = append(merged, "description")
 	}
-	if dst.Language == nil && src.Language != nil {
-		dst.Language = src.Language
+	if database.FillText(&dst.Language, src.Language) {
 		merged = append(merged, "language")
 	}
-	if dst.Publisher == nil && src.Publisher != nil {
-		dst.Publisher = src.Publisher
+	if database.FillText(&dst.Publisher, src.Publisher) {
 		merged = append(merged, "publisher")
 	}
 	if dst.PrintYear == nil && src.PrintYear != nil {
@@ -2083,36 +2080,28 @@ func MergeBookMetadata(dst, src *database.Book) []string {
 		dst.AudiobookReleaseYear = src.AudiobookReleaseYear
 		merged = append(merged, "audiobook_release_year")
 	}
-	if dst.ISBN10 == nil && src.ISBN10 != nil {
-		dst.ISBN10 = src.ISBN10
+	if database.FillText(&dst.ISBN10, src.ISBN10) {
 		merged = append(merged, "isbn10")
 	}
-	if dst.ISBN13 == nil && src.ISBN13 != nil {
-		dst.ISBN13 = src.ISBN13
+	if database.FillText(&dst.ISBN13, src.ISBN13) {
 		merged = append(merged, "isbn13")
 	}
-	if dst.ASIN == nil && src.ASIN != nil {
-		dst.ASIN = src.ASIN
+	if database.FillText(&dst.ASIN, src.ASIN) {
 		merged = append(merged, "asin")
 	}
-	if dst.OpenLibraryID == nil && src.OpenLibraryID != nil {
-		dst.OpenLibraryID = src.OpenLibraryID
+	if database.FillText(&dst.OpenLibraryID, src.OpenLibraryID) {
 		merged = append(merged, "open_library_id")
 	}
-	if dst.HardcoverID == nil && src.HardcoverID != nil {
-		dst.HardcoverID = src.HardcoverID
+	if database.FillText(&dst.HardcoverID, src.HardcoverID) {
 		merged = append(merged, "hardcover_id")
 	}
-	if dst.GoogleBooksID == nil && src.GoogleBooksID != nil {
-		dst.GoogleBooksID = src.GoogleBooksID
+	if database.FillText(&dst.GoogleBooksID, src.GoogleBooksID) {
 		merged = append(merged, "google_books_id")
 	}
-	if dst.Edition == nil && src.Edition != nil {
-		dst.Edition = src.Edition
+	if database.FillText(&dst.Edition, src.Edition) {
 		merged = append(merged, "edition")
 	}
-	if dst.CoverURL == nil && src.CoverURL != nil {
-		dst.CoverURL = src.CoverURL
+	if database.FillText(&dst.CoverURL, src.CoverURL) {
 		merged = append(merged, "cover_url")
 	}
 	if dst.Duration == nil && src.Duration != nil {

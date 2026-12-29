@@ -3220,6 +3220,9 @@ func (rs *RevertService) revertTitleRelinkCredits(c *database.OperationChange) e
 			book.AuthorID = &id
 			book.Author = primary
 		}
+		if snap.AuthorKnown {
+			book.Author = snap.Author
+		}
 		return nil
 	})
 }
@@ -3348,6 +3351,9 @@ func (rs *RevertService) revertMergeCarryAuthor(c *database.OperationChange) err
 		if snap.AuthorID != nil {
 			id := *snap.AuthorID
 			b.AuthorID, b.Author = &id, primary
+		}
+		if snap.AuthorKnown {
+			b.Author = snap.Author
 		}
 		return nil
 	})

@@ -26,6 +26,9 @@ type fakeStore struct {
 	sets      int
 	deletes   int
 	aliases   []database.AuthorAlias
+	// afterRead changes the stored book right after GetBookByID read it: another
+	// writer between the undo row and the write it describes.
+	afterRead func(stored *database.Book)
 }
 
 func newFake() *fakeStore {
@@ -38,6 +41,17 @@ func (f *fakeStore) CreateOperationChange(c *database.OperationChange) error {
 	}
 	f.rows[c.ID] = *c
 	return nil
+}
+func (f *fakeStore) GetBookByID(id string) (*database.Book, error) {
+	b := f.books[id]
+	if b == nil {
+		return nil, nil
+	}
+	cp := *b
+	if f.afterRead != nil {
+		f.afterRead(b)
+	}
+	return &cp, nil
 }
 func (f *fakeStore) GetBookAuthors(id string) ([]database.BookAuthor, error) {
 	return f.junction[id], nil

@@ -90,3 +90,12 @@ func TestDDMergeDuplicateBook_LockReadErrorLeavesBothRows(t *testing.T) {
 		t.Fatalf("%d rows written, want 0: %v", len(writes), writes)
 	}
 }
+
+// The keeper's "" is filled like a missing value; its own value stays.
+func TestDDMergeBookFields_FillsEmptyText(t *testing.T) {
+	keeper := &database.Book{Narrator: new(""), Publisher: new("Mine"), Description: new(" ")}
+	ddMergeBookFields(keeper, &database.Book{Narrator: new("N"), Publisher: new("P"), Description: new("D")})
+	if *keeper.Narrator != "N" || *keeper.Publisher != "Mine" || *keeper.Description != "D" {
+		t.Errorf("narrator %q, publisher %q, description %q", *keeper.Narrator, *keeper.Publisher, *keeper.Description)
+	}
+}

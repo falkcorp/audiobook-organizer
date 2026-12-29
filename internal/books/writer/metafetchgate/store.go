@@ -22,7 +22,7 @@
 // capabilities of the real store are not visible through it unless the wrapper
 // offers them itself. capabilities.go forwards the READ ones the consumers use
 // (hiding one changes what the consumer does); the WRITE ones stay hidden, which
-// fails closed. TestStoreCapabilitiesAreClassified lists them all.
+// fails closed, except the chapter save, which has a gated method here. TestStoreCapabilitiesAreClassified lists them all.
 package metafetchgate
 
 import (
@@ -46,6 +46,11 @@ import (
 // signature shows (TestNoMethodHandsBackTheInnerStore checks fields as well as
 // methods).
 type innerStore = metafetch.Store
+
+// chapterSaver is the inner store's chapter write.
+type chapterSaver interface {
+	SaveChaptersForBook(bookID string, chapters []database.Chapter) error
+}
 
 // Store is a metafetch.Store whose writes are gated.
 type Store struct {
@@ -141,6 +146,19 @@ func (s *Store) RecordPathChange(c *database.BookPathChange) error {
 
 func (s *Store) SetBookNarrators(bookID string, n []database.BookNarrator) error {
 	return s.do("SetBookNarrators", book(bookID), func() error { return s.innerStore.SetBookNarrators(bookID, n) })
+}
+
+// SaveChaptersForBook is not a metafetch.Store method: the organizer asks its
+// store for it as a capability (with the promoted GetChaptersForBook) when a run
+// makes a library copy of a book, and gives the copy the source's chapters.
+func (s *Store) SaveChaptersForBook(bookID string, chapters []database.Chapter) error {
+	return s.do("SaveChaptersForBook", book(bookID), func() error {
+		c, ok := database.AsCapability[chapterSaver](s.innerStore)
+		if !ok {
+			return fmt.Errorf("this store cannot save chapters (book %s)", bookID)
+		}
+		return c.SaveChaptersForBook(bookID, chapters)
+	})
 }
 
 // --- credits and series --------------------------------------------------

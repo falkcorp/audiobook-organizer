@@ -60,6 +60,7 @@ func Step(store JournalStore, opID string, row *database.OperationChange) (void 
 // CreditsStore is what MoveCredits reads and writes.
 type CreditsStore interface {
 	JournalStore
+	GetBookByID(id string) (*database.Book, error)
 	GetBookAuthors(bookID string) ([]database.BookAuthor, error)
 	SetBookAuthors(bookID string, authors []database.BookAuthor) error
 	ModifyBook(id string, fn func(*database.Book) error) (*database.Book, error)
@@ -180,8 +181,19 @@ func MoveCredits(store CreditsStore, opID string, m CreditMove) (MoveResult, err
 		v := *m.PrimaryBefore
 		primaryBefore = &v
 	}
-	row, err := undo.NewAuthorCreditsRow(undo.ChangeTypeAuthorMergeCredits, m.BookID,
-		undo.TitleRelinkCreditsSnapshot{AuthorID: primaryBefore, Credits: slices.Clone(m.Before)}, move)
+	before := undo.TitleRelinkCreditsSnapshot{AuthorID: primaryBefore, Credits: slices.Clone(m.Before)}
+	if primaryChanged {
+		// The repoint replaces the book's display copy of its author, which can
+		// name someone else than the primary id does.
+		stored, gerr := store.GetBookByID(m.BookID)
+		if gerr != nil {
+			return res, fmt.Errorf("read the author of book %s: %w", m.BookID, gerr)
+		}
+		if stored != nil {
+			before.Author, before.AuthorKnown = stored.Author, true
+		}
+	}
+	row, err := undo.NewAuthorCreditsRow(undo.ChangeTypeAuthorMergeCredits, m.BookID, before, move)
 	if err != nil {
 		return res, fmt.Errorf("undo row not built: %w", err)
 	}
@@ -196,9 +208,13 @@ func MoveCredits(store CreditsStore, opID string, m CreditMove) (MoveResult, err
 		return res, fmt.Errorf("%s: %w", what, err)
 	}
 	rewrite := func(what string) {
-		nv, merr := json.Marshal(move)
+		ov, merr := json.Marshal(before)
+		var nv []byte
 		if merr == nil {
-			row.NewValue = string(nv)
+			nv, merr = json.Marshal(move)
+		}
+		if merr == nil {
+			row.OldValue, row.NewValue = string(ov), string(nv)
 			merr = database.RecordOperationChange(store, row)
 		}
 		if merr != nil {
@@ -211,6 +227,18 @@ func MoveCredits(store CreditsStore, opID string, m CreditMove) (MoveResult, err
 	notRepointed := func() {
 		move.PrimaryChanged, move.PrimaryAfter = false, nil
 		journaled = append(journaled[:0], after...)
+	}
+
+	// displaced is the display copy the repoint replaced, read inside its write:
+	// another writer can have changed it since the row was journaled.
+	var displaced *database.Author
+	authorChanged := false
+	recordDisplaced := func() (changed bool) {
+		if before.AuthorKnown && undo.SameAuthorCopy(before.Author, displaced) {
+			return false
+		}
+		before.Author, before.AuthorKnown = displaced, true
+		return true
 	}
 
 	wrote := false
@@ -240,6 +268,7 @@ func MoveCredits(store CreditsStore, opID string, m CreditMove) (MoveResult, err
 			}
 			id := m.IntoID
 			cur.AuthorID = &id
+			displaced = cur.Author
 			cur.Author = nil
 			if m.Into != nil {
 				into := *m.Into
@@ -268,6 +297,7 @@ func MoveCredits(store CreditsStore, opID string, m CreditMove) (MoveResult, err
 		case merr == nil && book != nil:
 			wrote = true
 			res.PrimaryRepointed = true
+			authorChanged = recordDisplaced()
 		case merr != nil && !errors.Is(merr, errPrimaryMoved):
 			// One write: nothing moved, so the row describes nothing.
 			return refused("move credits and primary author", merr)
@@ -294,6 +324,8 @@ func MoveCredits(store CreditsStore, opID string, m CreditMove) (MoveResult, err
 	if stored, gerr := store.GetBookAuthors(m.BookID); gerr == nil && !undo.SameJunction(stored, journaled) {
 		journaled = append(journaled[:0], stored...)
 		rewrite("to the stored credits")
+	} else if authorChanged {
+		rewrite("to the author it replaced")
 	} else if atomic && primaryChanged && !res.PrimaryRepointed {
 		rewrite("after its primary author was not repointed")
 	}
@@ -309,6 +341,7 @@ func MoveCredits(store CreditsStore, opID string, m CreditMove) (MoveResult, err
 		}
 		id := m.IntoID
 		cur.AuthorID = &id
+		displaced = cur.Author
 		cur.Author = nil
 		if m.Into != nil {
 			into := *m.Into
@@ -319,6 +352,9 @@ func MoveCredits(store CreditsStore, opID string, m CreditMove) (MoveResult, err
 	})
 	if upErr == nil && wrote {
 		res.PrimaryRepointed = true
+		if recordDisplaced() {
+			rewrite("to the author it replaced")
+		}
 		return res, nil
 	}
 	if upErr != nil {
