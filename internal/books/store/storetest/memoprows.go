@@ -16,8 +16,7 @@ import (
 
 // MemOpRows is an in-memory database.OpRowStore for tests whose store is a
 // hand-written fake: embed it to give the fake the plan-row capability without
-// opening Pebble. TestOpRowStoresAgree holds it to the same behaviour as
-// PebbleStore's implementation.
+// opening Pebble. TestMemOpRows pins what a caller may rely on.
 type MemOpRows struct {
 	mu   sync.Mutex
 	rows map[string]map[string]database.OpRow // op id -> row id -> row
@@ -33,10 +32,10 @@ func clone(b []byte) []byte { return append([]byte(nil), b...) }
 // ReplaceOpRowsPrefix implements database.OpRowStore.
 func (m *MemOpRows) ReplaceOpRowsPrefix(opID, rowPrefix string, n int, at func(i int) (database.OpRow, error)) error {
 	if opID == "" {
-		return errors.New("opv2: ReplaceOpRowsPrefix: empty operation id")
+		return errors.New("ReplaceOpRowsPrefix: empty operation id")
 	}
 	if rowPrefix == "" {
-		return errors.New("opv2: ReplaceOpRowsPrefix: empty row prefix (it would replace every namespace of the operation)")
+		return errors.New("ReplaceOpRowsPrefix: empty row prefix (it would replace every namespace of the operation)")
 	}
 	set := make(map[string]database.OpRow, n)
 	for i := range n {
@@ -45,10 +44,10 @@ func (m *MemOpRows) ReplaceOpRowsPrefix(opID, rowPrefix string, n int, at func(i
 			return err
 		}
 		if row.ID == "" {
-			return fmt.Errorf("opv2: ReplaceOpRowsPrefix %s: row %d has no id", opID, i)
+			return fmt.Errorf("ReplaceOpRowsPrefix %s: row %d has no id", opID, i)
 		}
 		if !strings.HasPrefix(row.ID, rowPrefix) {
-			return fmt.Errorf("opv2: ReplaceOpRowsPrefix %s: row %q is outside the replaced prefix %q", opID, row.ID, rowPrefix)
+			return fmt.Errorf("ReplaceOpRowsPrefix %s: row %q is outside the replaced prefix %q", opID, row.ID, rowPrefix)
 		}
 		set[row.ID] = database.OpRow{ID: row.ID, Index: clone(row.Index), Data: clone(row.Data)}
 	}

@@ -17,23 +17,10 @@ type OpRow struct {
 	Data []byte
 }
 
-// OpRowStore keeps blob rows under an operation id, outside the operation's
-// own row.
-//
-// Why it exists: an operation row is read whole by GetOperationV2, by the
-// /system/status poll, by the boot scan and by the diagnostics bundle, and
-// the v3 mirror stores it a second time. A repairs plan holds one row per
-// candidate (tens of thousands of them: about 39 MB in one result), and every
-// one of those readers decoded all of it. The rows live here instead, and the
-// operation's ResultData keeps only the summary.
-//
-// It is a capability, not part of Store (nobody edits store.go): resolve it
-// with AsCapability[OpRowStore](store). A row set belongs to the operation id
-// and is removed when the operation row is deleted (DeleteOperationV2,
-// DeleteRunV3 and SweepHollowOperationsV2 all remove it). In production the only
-// caller of those that runs on request is a person discarding the operation
-// (registry.Discard); nothing prunes operation rows, or their row sets, by age,
-// so a set stays until the operation is discarded.
+// OpRowStore keeps blob rows under a run's id, outside its result: a result is
+// read whole by every listing, and a row set can be tens of megabytes. In
+// production it is an adapter over the run's own core rows
+// (plugins/maintenance runRowStore); storetest.MemOpRows is the test double.
 type OpRowStore interface {
 	// ReplaceOpRowsPrefix makes the rows of one namespace of the operation's
 	// rows, the rows whose ID begins with rowPrefix, exactly the n rows at(0) ..
@@ -49,8 +36,6 @@ type OpRowStore interface {
 	// There is deliberately no call that replaces EVERY row of an operation, and
 	// an empty rowPrefix is refused: a writer that wiped the operation's whole
 	// row set would delete the rows of whichever other writer shares its id.
-	// (A discard removes the whole set, by the operation id: see
-	// opv2RunScopedPrefixes.)
 	//
 	// The write is NOT atomic across batches: a failure leaves a partial set,
 	// which is why a caller that fails clears its prefix again

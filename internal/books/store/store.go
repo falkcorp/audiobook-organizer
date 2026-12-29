@@ -119,7 +119,6 @@ type operationsStore interface {
 	OperationStore
 	MetadataUpgradeCursorStore
 	ReviewDecisionStore
-	OpsV2Store
 	MaintenanceStore
 	SystemActivityStore
 	AIJobsStore

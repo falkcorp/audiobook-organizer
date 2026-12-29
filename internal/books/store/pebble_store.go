@@ -110,13 +110,6 @@ type PebbleStore struct {
 	// closeDrainTimeout bounds how long Close waits for in-flight engine
 	// accesses to finish; zero means DefaultCloseDrainTimeout. Tests shorten it.
 	closeDrainTimeout time.Duration
-	// closingCtx is cancelled when Close begins, so long scans that take it
-	// (ReconcileOpsV2TimelineIndex) stop early instead of making Close wait
-	// for a full pass. The drain is what keeps Close correct; this only
-	// shortens it. Nil on a store built without initPebbleStore; use
-	// closingContext().
-	closingCtx    context.Context
-	closingCancel context.CancelFunc
 	// closeOnce makes Close idempotent, concurrent calls included: pebble
 	// panics on a second engine close. closeErr is the first call's result.
 	closeOnce sync.Once
@@ -211,20 +204,6 @@ type PebbleStore struct {
 	// verified (or rebuilt) the index for the current generation; only then
 	// does GetBookChanges read it (TRUST GATE in pebble_store_opchange_index.go).
 	opChangeByBookTrustedAt atomic.Uint64
-	// opsV2TimelineTrusted is true once this process's
-	// ReconcileOpsV2TimelineIndex has completed; only then does
-	// ListOperationsV2Since read the opv2:open:/opv2:done: index (TRUST MODEL
-	// in pebble_store_ops_v2_timeline.go). False at every boot and after Close.
-	// Writes go through setOpsV2TimelineTrusted under opsV2TimelineTrustMu;
-	// reads are lock-free.
-	opsV2TimelineTrusted atomic.Bool
-	// opsV2TimelineTrustMu orders trust flips against Close:
-	// opsV2TimelineClosed is set under it by Close, and a flip to trusted
-	// under it is refused once the store is closed, so a reconcile finishing
-	// concurrently with Close can never leave a closed store (or the gauge)
-	// reporting trusted.
-	opsV2TimelineTrustMu sync.Mutex
-	opsV2TimelineClosed  bool
 	// opChangeIdxRunSem is the one-at-a-time slot for opchange_by_book
 	// backfill/rebuild/ensure passes, created on first use so a zero-value
 	// PebbleStore works (lockOpChangeIdxRun, which waits with a context).
@@ -257,7 +236,6 @@ type PebbleStore struct {
 	// ordering argument.
 	memPending memPendingBuffer
 	counterMu  sync.Mutex // protects nextID read-modify-write
-	opsMu      sync.Mutex // serializes v2 op status writes, incl. the UpdateOperationV2StatusIf compare-and-set
 	// chapterGen counts this process's writes to the two stores the chapter
 	// review queue reads, so a cache of the queue (ChapterSetScanner.ChapterGeneration,
 	// pebble_store_chapters.go) can tell it is stale: every SaveChaptersForBook and
@@ -298,8 +276,6 @@ type PebbleStore struct {
 	bookOwnerLocks           bookLocks            // per-book-ID stripes over "which book_file rows name this book": DeleteBook's owns-files check+commit vs every book_file writer's commit (book_delete_owns_files.go)
 	bookAuthorLocks          bookLocks            // per-book-ID stripes for the book_authors join: SetBookAuthors and ModifyBookAuthors hold one across read AND commit, DeleteBook from its book_authors probe through its commit; order book -> owner -> book_authors -> book_narrators (pebble_store_authors.go)
 	bookNarratorLocks        bookLocks            // per-book-ID stripes for the book_narrators join: SetBookNarrators, ModifyBookNarrators and ModifyBookCredits hold one across read AND commit, DeleteBook from its probe through its commit; taken last in the order above (credits_store.go)
-	opsLogSeq                atomic.Int64         // monotonic counter for log key uniqueness; accessed via atomic
-	opsV2MirrorOff           atomic.Bool          // true turns off the opv2: mirror of native opv3 writes (05-PR16, D25); off by default means mirror ON (pebble_store_ops_v3.go)
 	rootDir                  string               // organized library root; set via SetRootDir after config load
 	libraryCountsRecomputeMu sync.Mutex           // gates recompute to prevent stampede when N callers see dirty cache
 	UseMemDB                 bool                 // feature flag: use in-memory query layer for aggregations / filtered reads
@@ -5769,14 +5745,13 @@ func (p *PebbleStore) recomputeDurationMap(bookNumericID int) error {
 
 // ---- Operation State Persistence (resumable operations) ----
 
-// SetRaw, DeleteRaw, DeleteRawBatch and ApplyRawBatch refuse opv2:op: keys
-// (rejectOpv2OpRawKey): those rows must be written through commitOpV2Row so
-// the timeline index changes in the same batch.
+// SetRaw, DeleteRaw, DeleteRawBatch and ApplyRawBatch refuse the keys of the
+// retired job stores (rejectRetiredRunKey).
 //
 // A raw write of a metadata_cache: row keeps the book's identification state
 // current in the same batch, as PutMetadataCache does (commitRawWrites).
 func (p *PebbleStore) SetRaw(key string, value []byte) error {
-	if err := rejectOpv2OpRawKey(key); err != nil {
+	if err := rejectRetiredRunKey(key); err != nil {
 		return err
 	}
 	if value == nil {
@@ -5856,7 +5831,7 @@ func (p *PebbleStore) GetRaw(key string) ([]byte, error) {
 }
 
 func (p *PebbleStore) DeleteRaw(key string) error {
-	if err := rejectOpv2OpRawKey(key); err != nil {
+	if err := rejectRetiredRunKey(key); err != nil {
 		return err
 	}
 	if err := p.commitRawWrites([]string{key}, [][]byte{nil}); err != nil {
@@ -5959,7 +5934,7 @@ func (p *PebbleStore) DeleteRawBatch(keys []string) error {
 	}
 	// Refuse the whole batch before staging anything.
 	for _, k := range keys {
-		if err := rejectOpv2OpRawKey(k); err != nil {
+		if err := rejectRetiredRunKey(k); err != nil {
 			return err
 		}
 	}
@@ -5984,7 +5959,7 @@ func (p *PebbleStore) ApplyRawBatch(writes []RawWrite) error {
 	values := make([][]byte, len(writes))
 	// Refuse the whole batch before staging anything.
 	for i, w := range writes {
-		if err := rejectOpv2OpRawKey(w.Key); err != nil {
+		if err := rejectRetiredRunKey(w.Key); err != nil {
 			return err
 		}
 		keys[i] = w.Key

@@ -242,8 +242,6 @@ func TestReconcileScanOp_RunStampsLivenessAndHonorsCancel(t *testing.T) {
 		{ID: "b1", Title: "synthetic", FilePath: filepath.Join(t.TempDir(), "gone.m4b")},
 	}, nil).Maybe()
 
-	store.EXPECT().UpdateOpProgressV2(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
-
 	def, ok := headShells(t, srv).Def(reconcileScanDefIDV2)
 	require.True(t, ok)
 
@@ -300,7 +298,6 @@ func TestReconcileScanOp_RunReturnsAFailureWithASinglePrefix(t *testing.T) {
 	store, ok := srv.store.(*mocks.MockStore)
 	require.True(t, ok)
 	store.EXPECT().GetAllBooksCore(mock.Anything, mock.Anything).Return(nil, errors.New("boom")).Maybe()
-	store.EXPECT().UpdateOpProgressV2(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
 
 	def, ok := headShells(t, srv).Def(reconcileScanDefIDV2)
 	require.True(t, ok)

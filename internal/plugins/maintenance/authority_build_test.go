@@ -71,27 +71,15 @@ func (r *resultReporterA) SetResult(v any) error {
 	return err
 }
 
-// storePlanRow records a dry run as a completed op row, the way the
-// registry persists a finished op with its result.
-func storePlanRow(t *testing.T, ps *database.PebbleStore, id string, result json.RawMessage) {
-	t.Helper()
-	rd := string(result)
-	now := time.Now()
-	require.NoError(t, ps.InsertOperationV2(database.OperationV2Row{
-		ID: id, DefID: authorityBuildOpID, Plugin: "maintenance", Status: "completed",
-		Params: "{}", QueuedAt: now, CompletedAt: &now, ResultData: &rd,
-	}))
-}
-
 // dryRunPlan runs a dry run through the op and stores it as plan op id.
-func dryRunPlan(t *testing.T, p *Plugin, ps *database.PebbleStore, id, params string) authorityPlanResult {
+func dryRunPlan(t *testing.T, p *Plugin, id, params string) authorityPlanResult {
 	t.Helper()
 	rep := &resultReporterA{}
 	require.NoError(t, p.runAuthorityBuild(context.Background(), json.RawMessage(params), rep))
 	var plan authorityPlanResult
 	require.NoError(t, json.Unmarshal(rep.result, &plan))
 	require.True(t, plan.DryRun)
-	storePlanRow(t, ps, id, rep.result)
+	p.deps.(authorityPlanDeps).plans[id] = rep.result
 	return plan
 }
 
@@ -134,7 +122,7 @@ func TestAuthorityBuild_DryRunWritesNothing(t *testing.T) {
 
 func TestAuthorityBuild_DefaultsToDryRunAndApplyNeedsAPlan(t *testing.T) {
 	ps := authorityTestStore(t)
-	p := New(fakeDeps{store: ps})
+	p := New(authorityPlanDeps{fakeDeps{store: ps}, map[string]json.RawMessage{}})
 	require.NoError(t, p.runAuthorityBuild(context.Background(), json.RawMessage(`{"skip_seed":true,"concurrency":2}`), &resultReporterA{}))
 	for _, n := range authorityKeyCounts(t, ps) {
 		require.Zero(t, n)
@@ -152,9 +140,9 @@ func TestAuthorityBuild_DefaultsToDryRunAndApplyNeedsAPlan(t *testing.T) {
 func TestAuthorityBuild_ApplyExactlyTheReviewedPlan(t *testing.T) {
 	ps := authorityTestStore(t)
 	ctx := context.Background()
-	p := New(fakeDeps{store: ps})
+	p := New(authorityPlanDeps{fakeDeps{store: ps}, map[string]json.RawMessage{}})
 	export := writeExport(t, false)
-	plan := dryRunPlan(t, p, ps, "plan1", fmt.Sprintf(`{"library_export_path":%q,"concurrency":4}`, export))
+	plan := dryRunPlan(t, p, "plan1", fmt.Sprintf(`{"library_export_path":%q,"concurrency":4}`, export))
 	require.Empty(t, plan.Refusals)
 	require.Empty(t, plan.Prune, "nothing stored yet, nothing to prune")
 	require.Positive(t, plan.Writes)
@@ -176,7 +164,7 @@ func TestAuthorityBuild_ApplyExactlyTheReviewedPlan(t *testing.T) {
 
 	// Overrides survive; a fresh dry run of the same sources plans nothing.
 	require.NoError(t, authority.PutPersonOverride(ps, authority.PersonOverride{Name: "Dragon Born", Roles: map[authority.Role]bool{authority.RoleAuthor: false}}))
-	plan2 := dryRunPlan(t, p, ps, "plan2", fmt.Sprintf(`{"library_export_path":%q}`, export))
+	plan2 := dryRunPlan(t, p, "plan2", fmt.Sprintf(`{"library_export_path":%q}`, export))
 	require.Zero(t, plan2.Writes, "a second build of the same sources writes nothing")
 	require.Empty(t, plan2.Prune)
 	require.NoError(t, p.runAuthorityBuild(ctx, json.RawMessage(`{"dry_run":false,"plan_op_id":"plan2"}`), &resultReporterA{}))
@@ -196,12 +184,12 @@ func TestAuthorityBuild_ApplyExactlyTheReviewedPlan(t *testing.T) {
 // holds the export's rows instead of listing them for pruning.
 func TestAuthorityBuild_PartialSourcesAreRefusedAndHeld(t *testing.T) {
 	ps := authorityTestStore(t)
-	p := New(fakeDeps{store: ps})
+	p := New(authorityPlanDeps{fakeDeps{store: ps}, map[string]json.RawMessage{}})
 	export := writeExport(t, false)
-	dryRunPlan(t, p, ps, "plan1", fmt.Sprintf(`{"library_export_path":%q}`, export))
+	dryRunPlan(t, p, "plan1", fmt.Sprintf(`{"library_export_path":%q}`, export))
 	require.NoError(t, p.runAuthorityBuild(context.Background(), json.RawMessage(`{"dry_run":false,"plan_op_id":"plan1"}`), &resultReporterA{}))
 
-	plan := dryRunPlan(t, p, ps, "plan2", `{}`)
+	plan := dryRunPlan(t, p, "plan2", `{}`)
 	require.Len(t, plan.Refusals, 1)
 	require.Contains(t, plan.Refusals[0], "owner-export ledger rows")
 	require.Contains(t, plan.Held, authority.SourceKey(authority.SourceLibraryExport, "B0EXPORT01"))
@@ -211,7 +199,7 @@ func TestAuthorityBuild_PartialSourcesAreRefusedAndHeld(t *testing.T) {
 	require.ErrorContains(t, p.runAuthorityBuild(context.Background(), json.RawMessage(`{"dry_run":false,"plan_op_id":"plan2"}`), &resultReporterA{}), "apply refused")
 	require.Equal(t, before, authorityKeyCounts(t, ps), "a refused apply writes nothing")
 
-	skip := dryRunPlan(t, p, ps, "plan3", fmt.Sprintf(`{"library_export_path":%q,"skip_seed":true,"skip_catalog":true}`, export))
+	skip := dryRunPlan(t, p, "plan3", fmt.Sprintf(`{"library_export_path":%q,"skip_seed":true,"skip_catalog":true}`, export))
 	require.Len(t, skip.Refusals, 2)
 }
 
@@ -262,7 +250,7 @@ func TestAuthorityBuild_CatalogPagesConcurrently(t *testing.T) {
 // summary and refusals, and carries the full prune list and its count.
 func TestAuthorityBuild_ResultReadsTopDown(t *testing.T) {
 	ps := authorityTestStore(t)
-	p := New(fakeDeps{store: ps})
+	p := New(authorityPlanDeps{fakeDeps{store: ps}, map[string]json.RawMessage{}})
 	rep := &resultReporterA{}
 	require.NoError(t, p.runAuthorityBuild(context.Background(), json.RawMessage(`{"skip_catalog":true}`), rep))
 	var top map[string]json.RawMessage

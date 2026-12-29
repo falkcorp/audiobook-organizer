@@ -13,6 +13,7 @@ import (
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	dbtest "github.com/falkcorp/audiobook-organizer/internal/books/store/storetest"
 
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 )
@@ -41,13 +42,6 @@ func (p *Plugin) runCreditsBackfill(ctx context.Context, raw json.RawMessage, re
 	if ops == nil {
 		return fmt.Errorf("database not initialized")
 	}
-	// The class id lists are stored beside the operation, not in its result
-	// (t6g3PersistCreditsBackfillResult), so the store must be able to keep them:
-	// found out here, before an apply writes a book, not after hours of it.
-	if _, ok := database.AsCapability[database.OpRowStore](p.deps.OpsStore()); !ok {
-		return fmt.Errorf("credits backfill: the operation store %T cannot keep the class id lists (database.OpRowStore)",
-			p.deps.OpsStore())
-	}
 	if params.Apply {
 		if _, ok := database.AsCapability[database.BookCreditsModifier](ops); !ok {
 			return fmt.Errorf("cannot apply: store is %T, which cannot write a book's credits and row together "+
@@ -57,7 +51,11 @@ func (p *Plugin) runCreditsBackfill(ctx context.Context, raw json.RawMessage, re
 	base := p.t6g3HeadBase(ctx, reporter, params.Apply)
 	base.OpID = taskkit.OpID(reporter)
 	env := t6g3CreditsCoreEnv(base, repairsGuardTags(p.deps), headT6g3CBEngine{ctx: ctx, reporter: reporter, scan: p.scans()})
-	env.ClassLists = headCBClassLists{ops.(database.OpRowStore)}
+	var rows database.OpRowStore = dbtest.NewMemOpRows()
+	if r, ok := ops.(database.OpRowStore); ok {
+		rows = r
+	}
+	env.ClassLists = headCBClassLists{rows}
 	env.Ledger = &cbMemLedger{}
 	if d, ok := p.deps.(t6g3CBDeps); ok && d.ledger != nil {
 		env.Ledger = d.ledger

@@ -19,6 +19,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	dbtest "github.com/falkcorp/audiobook-organizer/internal/books/store/storetest"
 	"github.com/falkcorp/audiobook-organizer/internal/covertext"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 	"github.com/falkcorp/audiobook-organizer/internal/versions"
@@ -39,6 +40,7 @@ import (
 // makes through it, by method, and can route the credits write elsewhere.
 type t6g3CBStore struct {
 	pebbleAPI
+	*dbtest.MemOpRows // the run's class id lists
 	// mod, when set, takes the credits write (an interleaving edit).
 	mod database.BookCreditsModifier
 	// failClear makes the class lists' clear (a replace with no rows) fail.
@@ -98,7 +100,7 @@ func (s *t6g3CBStore) ReplaceOpRowsPrefix(opID, prefix string, n int, at func(in
 	if n == 0 && prefix == database.ClassListRowPrefix && s.failClear != nil {
 		return s.failClear
 	}
-	return s.pebbleAPI.ReplaceOpRowsPrefix(opID, prefix, n, at)
+	return s.MemOpRows.ReplaceOpRowsPrefix(opID, prefix, n, at)
 }
 
 // t6g3ClassListsSaved and t6g3ClassListsCleared are the store calls of the
@@ -123,7 +125,7 @@ type t6g3CBDeps struct {
 func (d t6g3CBDeps) InvalidateAuthorsCache() { d.invalidations.Add(1) }
 
 func newT6G3CBHead(f *cbFixture, mod database.BookCreditsModifier) (*Plugin, *t6g3CBStore, *atomic.Int32) {
-	rec := &t6g3CBStore{pebbleAPI: f.s, mod: mod}
+	rec := &t6g3CBStore{pebbleAPI: f.s, MemOpRows: f.rows, mod: mod}
 	inval := &atomic.Int32{}
 	return New(t6g3CBDeps{store: rec, invalidations: inval, ledger: f.ledger}), rec, inval
 }
@@ -210,7 +212,7 @@ func TestT6G3_CreditsBackfillHeadShellFailedResultWriteClearsTheClassLists(t *te
 	err := p.creditsBackfillDef().Run(context.Background(), json.RawMessage(`{"apply":true}`), rep)
 	require.Error(t, err, "a result that was not stored is a failed run")
 	assert.Contains(t, rec.called(), t6g3ClassListsCleared())
-	for _, id := range opRowIDs(t, f.s, cbTestOpID) {
+	for _, id := range opRowIDs(t, f.rows, cbTestOpID) {
 		assert.False(t, strings.HasPrefix(id, database.ClassListRowPrefix), "left behind: %s", id)
 	}
 }

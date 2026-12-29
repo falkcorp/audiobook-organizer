@@ -3,7 +3,12 @@
 
 # Retire HEAD's job system: plan
 
-**Status:** approved 2026-12-27 with the recommended answers (issue #5933). PRs 1 and 2
+**Status:** done 2026-12-29 in 12 steps; what is left is the `HEAD-RUN-SHELLS` TODO (tests that
+still drive job bodies through run shells). Q3 needed no new boot check: books' upgrade
+floor already refuses a store older than the v0.233.0 cutover, so step 12 changes no store
+level.
+
+Approved 2026-12-27 with the recommended answers (issue #5933). PRs 1 and 2
 are #5968, PR 3 is #5973, PR 4 is #5974, 5b is #5975, 5c-5i (all maintenance groups) are #5976,
 the registry's typed half (part of PR 11) is #5977, and 5a (all 46 server jobs) is #5979,
 5j is #5980, and 5k is the one that adds this line (`maintenance.ExecutionPolicy` now holds core's resume

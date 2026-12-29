@@ -815,21 +815,14 @@ func TestOpchangeIndex_DanglingEntrySkipped(t *testing.T) {
 	}
 }
 
-// TestOpchangeIndex_OperationDeletesKeepJournal: the per-op delete paths
-// (DeleteOperationV2, used by registry.Discard, and DeleteOperationWithLogs)
-// do not delete journal rows, so they have no index entries to delete. Pin it:
-// if either ever starts deleting opchange rows, it must take the entries too.
+// TestOpchangeIndex_OperationDeletesKeepJournal: DeleteOperationWithLogs does
+// not delete journal rows, so it has no index entries to delete. Pin it: if it
+// ever starts deleting opchange rows, it must take the entries too.
 func TestOpchangeIndex_OperationDeletesKeepJournal(t *testing.T) {
 	p := newOpChangeTestStore(t)
 	mustTrustOpChange(t, p)
-	if err := p.InsertOperationV2(OperationV2Row{ID: "op1", DefID: "test.def", Status: "completed"}); err != nil {
-		t.Fatal(err)
-	}
 	if err := p.CreateOperationChange(&OperationChange{OperationID: "op1", BookID: "b1"}); err != nil {
 		t.Fatal(err)
-	}
-	if _, deleted, err := p.DeleteOperationV2("op1", []string{"completed"}); err != nil || !deleted {
-		t.Fatalf("DeleteOperationV2 = %v, %v", deleted, err)
 	}
 	if err := p.DeleteOperationWithLogs("op1"); err != nil {
 		t.Fatal(err)

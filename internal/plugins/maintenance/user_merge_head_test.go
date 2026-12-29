@@ -29,7 +29,6 @@ import (
 	"log/slog"
 	"time"
 
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
 	"github.com/falkcorp/audiobook-organizer/internal/usermerge"
 
@@ -71,23 +70,12 @@ func (p *Plugin) runUserMerge(ctx context.Context, raw json.RawMessage, reporter
 	if svc == nil {
 		return errors.New("user-merge: this store cannot merge users")
 	}
-	opID := taskkit.OpID(reporter)
 	env := userMergeEnv{
 		Store:  svc,
 		Writer: userMergeHeadWriter{svc: svc},
 		Grants: usermerge.DefaultGrants,
 		Actor: func() (string, bool, error) {
-			reader, ok := any(p.deps.OpsStore()).(interface {
-				GetOperationV2(id string) (*database.OperationV2Row, error)
-			})
-			if !ok || opID == "" {
-				return "", false, errors.New("operation store cannot read this run's row")
-			}
-			row, err := reader.GetOperationV2(opID)
-			if err != nil || row == nil || row.ActorUserID == nil {
-				return "", false, err
-			}
-			return *row.ActorUserID, row.ManualRetryCount == 0 && row.ResumeCount == 0, nil
+			return "", false, errors.New("the shell has no run record to read its actor from")
 		},
 		SetResult: func(v any) error { return headops.ReporterSetResult(reporter, v) },
 		Progress: func(done, total int, msg string) {

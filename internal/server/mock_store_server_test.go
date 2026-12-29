@@ -26,7 +26,6 @@ func bootMockStoreServer(t *testing.T) *Server {
 
 	store := mocks.NewMockStore(t)
 	store.EXPECT().SetRootDir(mock.Anything).Return().Maybe()
-	allowOpDefinitionUpserts(store)
 
 	origStore := database.GetGlobalStore()
 	database.SetGlobalStore(store)

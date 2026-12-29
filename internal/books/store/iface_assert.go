@@ -45,8 +45,6 @@ var (
 	_ MaintenanceStore          = (*PebbleStore)(nil)
 	_ SystemActivityStore       = (*PebbleStore)(nil)
 	_ AIJobsStore               = (*PebbleStore)(nil)
-	_ OpsV2Store                = (*PebbleStore)(nil)
-	_ OpsV3Store                = (*PebbleStore)(nil)
 	_ OAuthIdentityStore        = (*PebbleStore)(nil)
 	_ MetadataCacheStore        = (*PebbleStore)(nil)
 	_ RejectedMetadataStore     = (*PebbleStore)(nil)

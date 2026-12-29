@@ -90,8 +90,8 @@ func TestAsPebbleStoreThroughDecorator(t *testing.T) {
 // depth bound, so a decorator whose Unwrap returned itself spun forever. This test
 // hangs (and fails on the package timeout) if maxUnwrapDepth is removed.
 //
-// It probes with *PebbleStore rather than OpsV2Store deliberately — see
-// TestCapabilityFamiliesDifferInVisibility for why an OpsV2Store probe would
+// It probes with *PebbleStore rather than AIJobsStore deliberately — see
+// TestCapabilityFamiliesDifferInVisibility for why an AIJobsStore probe would
 // resolve on the first layer and never reach the cycle at all.
 func TestAsCapabilityDepthCapTerminates(t *testing.T) {
 	c := &selfCycleDecorator{}
@@ -122,10 +122,6 @@ func TestCapabilityFamiliesDifferInVisibility(t *testing.T) {
 	var wrapped Store = &concreteDecorator{Store: inner}
 
 	// Subset-of-Store family: visible directly through the decorator.
-	if _, ok := wrapped.(OpsV2Store); !ok {
-		t.Error("OpsV2Store is no longer a subset of Store; it has joined the " +
-			"at-risk family and every bare assertion on it needs auditing")
-	}
 	if _, ok := wrapped.(AIJobsStore); !ok {
 		t.Error("AIJobsStore is no longer a subset of Store; it has joined the " +
 			"at-risk family and every bare assertion on it needs auditing")

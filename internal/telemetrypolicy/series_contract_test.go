@@ -198,7 +198,6 @@ func buildSeedingTable() []seedRow {
 		{"audiobook_organizer_search_cache_patch_cap_rebuilds_total", "metrics.IncSearchCachePatchCapRebuild", do(metrics.IncSearchCachePatchCapRebuild)},
 		{"audiobook_organizer_search_cache_rebuilds_total", "metrics.IncSearchCacheRebuild", do(metrics.IncSearchCacheRebuild)},
 		{"audiobook_organizer_opchange_by_book_index_trusted", "metrics.SetOpChangeByBookIndexTrusted", do(func() { metrics.SetOpChangeByBookIndexTrusted(true) })},
-		{"audiobook_organizer_opsv2_timeline_index_trusted", "metrics.SetOpsV2TimelineIndexTrusted", do(func() { metrics.SetOpsV2TimelineIndexTrusted(true) })},
 		{"audiobook_organizer_merge_user_state_pending", "metrics.SetMergeUserStatePending", do(func() { metrics.SetMergeUserStatePending(1) })},
 		{"audiobook_organizer_harvest_authors", "metrics.SetCatalogHarvestAuthors", do(func() { metrics.SetCatalogHarvestAuthors(map[string]int{"complete": 1}) })},
 		{"audiobook_organizer_catalog_entries_stale", "metrics.SetCatalogEntriesStale", do(func() { metrics.SetCatalogEntriesStale(1) })},

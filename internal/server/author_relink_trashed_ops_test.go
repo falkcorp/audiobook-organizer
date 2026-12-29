@@ -16,12 +16,10 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	audiobookspkg "github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	dbmocks "github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
 	"github.com/falkcorp/audiobook-organizer/internal/cache"
 
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
@@ -67,8 +65,6 @@ func (r *relinkOpReporter) logged(substr string) bool {
 
 func relinkOpDef(t *testing.T, register func(*headops.Registry) error, id string) headops.OperationDef {
 	t.Helper()
-	m := dbmocks.NewMockStore(t)
-	m.EXPECT().UpsertOpDefinitionV2(mock.Anything).Return(nil).Maybe()
 	reg := headops.New()
 	require.NoError(t, register(reg))
 	def, ok := reg.Def(id)

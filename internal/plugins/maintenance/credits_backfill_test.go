@@ -15,6 +15,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	dbtest "github.com/falkcorp/audiobook-organizer/internal/books/store/storetest"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 )
 
@@ -54,6 +55,8 @@ func (r *cbReporter) UpdateProgress(cur, total int, _ string) error {
 type cbFixture struct {
 	t *testing.T
 	s *database.PebbleStore
+	// rows holds the run's class id lists.
+	rows *dbtest.MemOpRows
 	// narrators are the narrator records the test made on purpose. CreateBook
 	// runs the store's narrator sync, which resolves-or-creates every name in
 	// the column (splits included); book() deletes whatever else it minted so
@@ -64,7 +67,7 @@ type cbFixture struct {
 
 func newCBFixture(t *testing.T) *cbFixture {
 	t.Helper()
-	return &cbFixture{t: t, s: newRepairPebble(t), narrators: map[int]bool{}, ledger: &cbMemLedger{ops: map[string]cbSourceOp{}}}
+	return &cbFixture{t: t, s: newRepairPebble(t), rows: dbtest.NewMemOpRows(), narrators: map[int]bool{}, ledger: &cbMemLedger{ops: map[string]cbSourceOp{}}}
 }
 
 func (f *cbFixture) author(name string) int {
