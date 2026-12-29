@@ -69,9 +69,10 @@ const knownRephase = "an on-start kind's interval re-anchored at a restart"
 // (transcode). db_optimize is books' half of the split def,
 // books.maintenance.aux-store-compact (core.storage.compact is core's).
 func taskKind(task string) (tasks.Kind, bool) {
-	// This task postdates the frozen HEAD scheduler map.
+	// The tag writer postdates the frozen HEAD scheduler map and has its own
+	// schedule (TestTagWriterSchedule).
 	if task == "library_write_back_pending" {
-		return "books.library.write-back-pending", true
+		return "", false
 	}
 	if task == "db_optimize" {
 		return "books.maintenance.aux-store-compact", true
@@ -315,11 +316,11 @@ func bootStarts(settings map[string]string, defID string) bool {
 
 // ---- core's side ----
 
-// The frozen scheduler predates stale refetch and the pending scanner. Keep native-only timers
+// The frozen scheduler predates stale refetch, the pending scanner and the tag writer. Keep native-only timers
 // out of both sides of the comparison, but in the declaration tests below.
 func legacyScheduledKinds() []tasks.Kind {
 	return slices.DeleteFunc(slices.Clone(ScheduledKinds()), func(k tasks.Kind) bool {
-		return k == "books.metadata.stale-refetch" || k == "books.library.scan-process"
+		return k == "books.metadata.stale-refetch" || k == "books.library.scan-process" || k == "books.library.write-back-pending"
 	})
 }
 
@@ -1345,5 +1346,31 @@ func TestStaleRefetchNightlyOnly(t *testing.T) {
 	s := NewSchedules(ScheduleDeps{})("books.metadata.stale-refetch")
 	if s == nil || s.OnMissed() != tasks.SkipMissed {
 		t.Fatal("daytime boots must not replay missed candidate refreshes")
+	}
+}
+
+// The tag writer is no window member (the window waits for each member, and the
+// writer goes on until it closes): it ticks by itself while writes are allowed
+// and a book is ready.
+func TestTagWriterSchedule(t *testing.T) {
+	cfg := schedulerDefaults().Schedules.LibraryWriteBackPending
+	if !cfg.Enabled || cfg.Every != dur(2*time.Minute) || cfg.Window != "" {
+		t.Fatalf("unexpected defaults: %+v", cfg)
+	}
+	const kind = "books.library.write-back-pending"
+	if s := NewSchedules(ScheduleDeps{})(kind); s.IntervalEnabled() {
+		t.Fatal("ticks without a hook that allows writes")
+	}
+	var allowed, ready bool
+	s := NewSchedules(ScheduleDeps{
+		TagWritesAllowed: func() bool { return allowed },
+		TagWritesPending: func() (bool, error) { return ready, nil },
+	})(kind)
+	if s.IntervalEnabled() || s.Open() {
+		t.Fatal("runs outside the window with nothing to write")
+	}
+	allowed, ready = true, true
+	if !s.IntervalEnabled() || !s.Open() || !s.IsLive() {
+		t.Fatal("does not run while writes are allowed and a book is ready")
 	}
 }

@@ -497,6 +497,7 @@ func resolutionSites(t *testing.T) map[string][]string {
 // or listed here with its reason; a stale entry fails too.
 var nonStoreAssertions = map[string]string{
 	"assert ctx.Value(catalogStageStatsKey{}).(*CatalogStageStats)": "a context value",
+	"assert ctx.Value(writeFailuresKey{}).(func(error))":            "a context value (metafetch.WithWriteFailures)",
 	"assert ctx.Value(noBackupKey{}).(bool)":                        "a context value",
 	"assert ctx.Value(renameAllowedKey{}).(bool)":                   "a context value (metafetch.RenameDecision: whether the apply's entry let the file work rename), not the store",
 	"assert src.(metadata.ContextualSearch)":                        "a metadata source (not the store)",

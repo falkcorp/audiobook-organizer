@@ -259,6 +259,8 @@ type ScheduleHooks struct {
 	HasActivitySvc            func() bool
 	HasMetadataFetchSvc       func() bool
 	IdentificationPending     func() (bool, error)
+	TagWritesAllowed          func() bool
+	TagWritesPending          func() (bool, error)
 	CollectionsRefreshPending func() (bool, error)
 	// BootStart answers, for one of the boot jobs (BootOpDefIDs), whether this
 	// boot starts it and with which params (bootStartOf). The books schedules
@@ -276,6 +278,8 @@ func (s *Server) ScheduleHooks() ScheduleHooks {
 		HasActivitySvc:            func() bool { return s.activityService != nil },
 		HasMetadataFetchSvc:       func() bool { return s.metadataFetchService != nil },
 		IdentificationPending:     s.identificationPending,
+		TagWritesAllowed:          s.tagWritesAllowed,
+		TagWritesPending:          s.tagWritesPending,
 		CollectionsRefreshPending: s.collectionsRefreshPending,
 		BootStart:                 s.bootStart,
 	}

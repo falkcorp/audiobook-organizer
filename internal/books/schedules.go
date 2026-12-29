@@ -50,7 +50,12 @@ type ScheduleDeps struct {
 	// IdentificationPending reports whether the identification dirty set
 	// holds a book (HEAD's identDirtySetNonEmpty: true when the store has no
 	// dirty pager). nil is "pending".
-	ScanPending           func() (bool, error)
+	ScanPending func() (bool, error)
+	// TagWritesAllowed reports whether the pending write-back may run now (the
+	// maintenance window, or always); nil is never. TagWritesPending reports
+	// whether a book is ready for it.
+	TagWritesAllowed      func() bool
+	TagWritesPending      func() (bool, error)
 	IdentificationPending func() (bool, error)
 	// CollectionsRefreshPending reports whether a relative-date dynamic
 	// collection exists and the search index is open. nil is "pending", as
@@ -151,7 +156,13 @@ var scheduleDecls = []scheduleDecl{
 			return s.OnStart().When(d.pending("scan_process", d.ScanPending))
 		}},
 	{task: "library_scan_full", kind: "books.library.scan-full", key: "library_scan_full", mode: modeLive},
-	{task: "library_write_back_pending", kind: "books.library.write-back-pending", key: "library_write_back_pending", mode: modeLive},
+	{task: "library_write_back_pending", kind: "books.library.write-back-pending", key: "library_write_back_pending", mode: modeLive,
+		// Not a window member: the window waits for each member, and this one
+		// writes until the window closes. It ticks on its own while writes are
+		// allowed, so it also comes back after it stood aside for another job.
+		gates: func(d ScheduleDeps, s *tasks.Schedule) *tasks.Schedule {
+			return s.IntervalWhen(present(d.TagWritesAllowed)).When(d.pending("library_write_back_pending", d.TagWritesPending))
+		}},
 	{task: "library_organize", kind: "books.library.organize", key: "library_organize", mode: modeLive,
 		gates: windowToggle(gateMaintLibraryOrganize)},
 	{task: "library_size_refresh", kind: "books.library.size-refresh", key: "library_size_refresh", mode: modeNone,

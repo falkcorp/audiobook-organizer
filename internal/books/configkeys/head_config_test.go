@@ -15,8 +15,8 @@ func TestHeadConfigShape(t *testing.T) {
 	}
 	// 177 with the pending write-back cap, 175 since the two Google Books
 	// daily limits left for headRemovedKeys (F7-09-GB-ROWS).
-	if typ.NumField() != 175 {
-		t.Fatalf("HeadConfig has %d fields, want 175", typ.NumField())
+	if typ.NumField() != 176 {
+		t.Fatalf("HeadConfig has %d fields, want 176", typ.NumField())
 	}
 	dash := 0
 	for f := range typ.Fields() {

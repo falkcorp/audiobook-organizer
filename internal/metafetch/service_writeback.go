@@ -944,7 +944,7 @@ func (mfs *Service) WriteBackMetadataForBookContext(ctx context.Context, id stri
 // under one), so a book retired after that read still has this call's tags
 // written.
 func (mfs *Service) writeBackForBook(ctx context.Context, id string, segmentFilter []string, targetID string, intent FetchIntent, pt *ApplyPhaseTimings) (int, error) {
-	tally := &tagWriteTally{}
+	tally := &tagWriteTally{report: WriteFailures(ctx)}
 	n, err := mfs.writeBackForBookTallied(ctx, id, segmentFilter, targetID, intent, pt, tally, true)
 	mfs.recordTagWrite(ctx, id, tally, err)
 	return n, err
@@ -983,7 +983,7 @@ func (mfs *Service) WriteBackEditedBook(ctx context.Context, id string, intent F
 		return 0, err
 	}
 	defer releasePath()
-	tally := &tagWriteTally{}
+	tally := &tagWriteTally{report: WriteFailures(ctx)}
 	n, err := mfs.writeBackForBookTallied(ctx, id, nil, targetID, intent, nil, tally, false)
 	mfs.recordTagWrite(ctx, id, tally, err)
 	return n, tally.explain(err)
@@ -1024,37 +1024,9 @@ func (mfs *Service) writeBackForBookTallied(ctx context.Context, id string, segm
 		book = libCopy
 	}
 
-	// --- Resolve author names ---
-	// Use the original book's ID for author/narrator lookup since that's where
-	// ApplyMetadataCandidate stores the updated associations.
-	var authorNames []string
-	bookAuthors, err := mfs.db.GetBookAuthors(originalID)
-	if err == nil && len(bookAuthors) > 0 {
-		for _, ba := range bookAuthors {
-			if author, aerr := mfs.db.GetAuthorByID(ba.AuthorID); aerr == nil && author != nil {
-				authorNames = append(authorNames, author.Name)
-			}
-		}
-	} else if originalBook.AuthorID != nil {
-		if author, aerr := mfs.db.GetAuthorByID(*originalBook.AuthorID); aerr == nil && author != nil {
-			authorNames = append(authorNames, author.Name)
-		}
-	}
-	artistStr := strings.Join(authorNames, ", ")
-
-	// --- Resolve narrator names ---
-	var narratorNames []string
-	bookNarrators, err := mfs.db.GetBookNarrators(originalID)
-	if err == nil && len(bookNarrators) > 0 {
-		for _, bn := range bookNarrators {
-			if narrator, nerr := mfs.db.GetNarratorByID(bn.NarratorID); nerr == nil && narrator != nil {
-				narratorNames = append(narratorNames, narrator.Name)
-			}
-		}
-	} else if originalBook.Narrator != nil && *originalBook.Narrator != "" {
-		narratorNames = append(narratorNames, *originalBook.Narrator)
-	}
-	narratorStr := strings.Join(narratorNames, " & ")
+	// The original book's credits, since that's where ApplyMetadataCandidate
+	// stores the updated associations.
+	artistStr, narratorStr := PeopleTags(mfs.db, originalBook)
 
 	// --- Determine year ---
 	// Use original book's year since it has the freshly-applied metadata

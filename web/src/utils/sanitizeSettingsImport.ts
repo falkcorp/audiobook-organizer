@@ -142,6 +142,7 @@ export const sanitizeSettingsImportWithReport = (
     'log_level',
     'auto_rename_on_apply',
     'auto_write_tags_on_apply',
+    'tag_writes_always',
     'verify_after_write',
     // nested sub-struct keys (CFG-1)
     'embedding',
@@ -210,6 +211,7 @@ export const sanitizeSettingsImportWithReport = (
       case 'purge_soft_deleted_delete_files':
       case 'auto_rename_on_apply':
       case 'auto_write_tags_on_apply':
+      case 'tag_writes_always':
       case 'verify_after_write':
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         (cleaned as any)[key] = Boolean(val);

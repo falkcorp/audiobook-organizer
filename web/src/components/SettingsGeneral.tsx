@@ -10,6 +10,7 @@ import {
   Grid,
   Switch,
   FormControlLabel,
+  FormHelperText,
   Alert,
   Divider,
   MenuItem,
@@ -587,6 +588,27 @@ export function SettingsGeneral(props: SettingsGeneralProps) {
         />
       </Grid>
 
+      <Grid size={12}>
+        <FormControlLabel
+          control={
+            <Switch
+              checked={props.settings.tagWritesAlways}
+              onChange={(e) =>
+                props.setSettings((prev) => ({ ...prev, tagWritesAlways: e.target.checked }))
+              }
+              slotProps={{ input: { 'aria-describedby': 'tag-writes-always-help' } }}
+            />
+          }
+          label="Always allow tag writes"
+        />
+        <FormHelperText id="tag-writes-always-help">
+          Changed book details are written into the audio files in the background. Off: only in the
+          maintenance window. On: at any time of day, until nothing is left. It begins once you have
+          started the “Write pending metadata” job a first time. Books tagged policy:no-writeback
+          are left alone.
+        </FormHelperText>
+      </Grid>
+
       {/* Import Paths Section */}
       {props.importPaths && (
         <>
@@ -797,12 +819,7 @@ export function SettingsGeneral(props: SettingsGeneralProps) {
                   ).toLocaleString()}`}
                 />
                 <Stack direction="row" spacing={1}>
-                  <Button
-                    size="small"
-                    component="a"
-                    href={backupDownloadUrl(backup.id)}
-                    download
-                  >
+                  <Button size="small" component="a" href={backupDownloadUrl(backup.id)} download>
                     Download
                   </Button>
                   <Button

@@ -26,6 +26,16 @@ type lockedPendingProbe struct {
 	mu      sync.Mutex
 	books   map[string]database.Book
 	written []string
+	quietTagWriter
+}
+
+func (p *lockedPendingProbe) StillPending(id string) (bool, error) {
+	b, err := p.get(id)
+	if err != nil || b == nil {
+		return false, err
+	}
+	core := b.Core()
+	return pendingDirty(&core), nil
 }
 
 func (p *lockedPendingProbe) PendingBooks() ([]database.BookCore, error) {
@@ -71,7 +81,7 @@ func (p *lockedPendingProbe) wrote(id string) bool {
 // ref and scan lock: a book another run holds, or the scanner is reading,
 // waits, and the rest of the run's books are written meanwhile.
 func TestPendingWriteBack_EachBookWaitsForItsOwnLockOnly(t *testing.T) {
-	now := time.Now()
+	now := time.Now().Add(-time.Hour)
 	before := now.Add(-time.Hour)
 	p := &lockedPendingProbe{books: map[string]database.Book{}}
 	for _, id := range []string{"b1", "b2", "b3"} {
@@ -104,7 +114,9 @@ func TestPendingWriteBack_EachBookWaitsForItsOwnLockOnly(t *testing.T) {
 		return holdBookFresh(ctx, p.get)(id)
 	}
 	done := make(chan error, 1)
-	go func() { done <- pendingCore(context.Background(), pendingCheckpoint{}, env, stand, p, lock, 10) }()
+	go func() {
+		done <- pendingCore(context.Background(), pendingCheckpoint{}, env, stand, p, lock, testPendingRun())
+	}()
 
 	require.Eventually(t, func() bool { return p.wrote("b3") }, 5*time.Second, 10*time.Millisecond,
 		"a book nobody holds is written")
@@ -130,7 +142,7 @@ func TestPendingWriteBack_EachBookWaitsForItsOwnLockOnly(t *testing.T) {
 // A book written back by someone else while this run waited for its lock is
 // read again under the lock and left alone.
 func TestPendingWriteBack_ABookWrittenMeanwhileIsNotWrittenAgain(t *testing.T) {
-	now := time.Now()
+	now := time.Now().Add(-time.Hour)
 	before := now.Add(-time.Hour)
 	p := &lockedPendingProbe{books: map[string]database.Book{
 		"b1": {ID: "b1", MetadataUpdatedAt: &now, LastWrittenAt: &before},
@@ -159,6 +171,6 @@ func TestPendingWriteBack_ABookWrittenMeanwhileIsNotWrittenAgain(t *testing.T) {
 		p.mu.Unlock()
 		return holdBookFresh(ctx, p.get)(id)
 	}
-	require.NoError(t, pendingCore(context.Background(), pendingCheckpoint{}, env, stand, p, lock, 10))
+	require.NoError(t, pendingCore(context.Background(), pendingCheckpoint{}, env, stand, p, lock, testPendingRun()))
 	require.Empty(t, p.written)
 }

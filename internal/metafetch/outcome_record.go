@@ -24,6 +24,25 @@ type tagWriteTally struct {
 	fileID                     string
 	// firstErr is the first failure of either kind, "<file>: <cause>".
 	firstErr error
+	// report also gets every failure as it happens (WithWriteFailures); nil
+	// reports nowhere.
+	report func(error)
+}
+
+type writeFailuresKey struct{}
+
+// WithWriteFailures returns a ctx under which every failed tag write of a file
+// is also handed to report, its cause intact: a write-back answers nil once any
+// of a book's files was written, and its error does not carry the cause. report
+// is called from several workers at once.
+func WithWriteFailures(ctx context.Context, report func(error)) context.Context {
+	return context.WithValue(ctx, writeFailuresKey{}, report)
+}
+
+// WriteFailures is the report func of WithWriteFailures, or nil.
+func WriteFailures(ctx context.Context) func(error) {
+	report, _ := ctx.Value(writeFailuresKey{}).(func(error))
+	return report
 }
 
 // ok counts a file whose tags were written.
@@ -36,6 +55,9 @@ func (t *tagWriteTally) ok() {
 // fail counts a failed file write. A verify-after-write failure is the file
 // written but the read-back disagreeing, so it is its own stage's failure.
 func (t *tagWriteTally) fail(path, fileID string, err error) {
+	if t.report != nil {
+		t.report(err)
+	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	msg := fmt.Sprintf("%s: %v", filepath.Base(path), err)

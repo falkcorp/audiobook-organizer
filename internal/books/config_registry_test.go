@@ -313,8 +313,8 @@ func TestBooksSettings_DefaultsMatchHEAD(t *testing.T) {
 			converted++
 		default:
 			if bt.path == "modules.books.review.pending_write_back_limit" {
-				// The nightly sweep was added after the frozen default table.
-				want = float64(2000)
+				// Added after the frozen default table; 0 is no limit.
+				want = float64(0)
 			} else if v, ok := defaults[bt.head]; ok && !(v == "" && !isString(got)) {
 				want = v
 				exact++

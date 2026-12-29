@@ -1,12 +1,12 @@
 // file: web/src/components/SettingsGeneral.naming.test.tsx
 // guid: 3b8f0c52-6d1e-4a97-8c43-e25a9d7b1f60
 
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { SettingsGeneral } from './SettingsGeneral';
 import type { SettingsState } from '../modules/books/pages/settingsState';
 
-function renderGeneral(folderPattern: string, tokens?: string[]) {
+function renderGeneral(folderPattern: string, tokens?: string[], setSettings = vi.fn()) {
   const settings = {
     folderNamingPattern: folderPattern,
     fileNamingPattern: '{title}',
@@ -17,7 +17,7 @@ function renderGeneral(folderPattern: string, tokens?: string[]) {
   return render(
     <SettingsGeneral
       settings={settings}
-      setSettings={noop}
+      setSettings={setSettings}
       libraryPathError={null}
       handleChange={noop}
       handleBrowseLibraryPath={noop}
@@ -64,5 +64,15 @@ describe('SettingsGeneral naming-pattern tokens', () => {
   it('shows no warning when every token is known', () => {
     renderGeneral('{author}/{title}', ['{author}', '{title}']);
     expect(screen.queryByTestId('unknown-pattern-tokens')).toBeNull();
+  });
+});
+
+describe('SettingsGeneral tag writes', () => {
+  it('switches tag writes on for any time of day', () => {
+    const setSettings = vi.fn();
+    renderGeneral('{title}', undefined, setSettings);
+    fireEvent.click(screen.getByLabelText('Always allow tag writes'));
+    const update = setSettings.mock.calls[0][0] as (prev: SettingsState) => SettingsState;
+    expect(update({ tagWritesAlways: false } as SettingsState).tagWritesAlways).toBe(true);
   });
 });
