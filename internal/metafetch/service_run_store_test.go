@@ -41,6 +41,7 @@ var runStoreFieldClass = map[string]string{
 	"fileWorkScheduler":       "left out: file work is not wired for native runs",
 	"pathLock":                "copied",
 	"fileWriteSlot":           "left out: file work is not wired for native runs",
+	"writeHoldCache":          "own: filled from the run's store",
 	"fileTagWrite":            "left out: test hook of the file work",
 }
 

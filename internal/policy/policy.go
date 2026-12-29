@@ -35,7 +35,7 @@ type BookPolicy struct {
 func KnownPolicyTags() []PolicyTagInfo {
 	return []PolicyTagInfo{
 		{Tag: TagNoOrganize, Description: "Skip filesystem renaming/moving for this book."},
-		{Tag: TagNoWriteback, Description: "Skip writing metadata tags back to audio files."},
+		{Tag: TagNoWriteback, Description: "Background jobs and bulk applies leave this book's audio files alone. Your own edits still reach them."},
 		{Tag: TagNoMetadata, Description: "Skip automated metadata enrichment from external sources."},
 		{Tag: TagSourceAudible, Description: "Prefer Audible as the metadata source for this book."},
 		{Tag: TagSourceGoogle, Description: "Prefer Google Books as the metadata source."},

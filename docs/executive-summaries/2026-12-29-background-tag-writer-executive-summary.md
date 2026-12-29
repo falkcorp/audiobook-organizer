@@ -25,7 +25,9 @@ while someone listens to it. If the disk fills up, a write would change the soun
 row fail, it stops itself for a day and says why. A book it could not finish is tried again a day
 later, then at longer and longer intervals.
 
-Books tagged `policy:no-writeback` are always left alone.
+Books tagged `policy:no-writeback` are left alone by the writer, by bulk applies and by automatic
+ones. A person's own edit of such a book still reaches its files. Other versions of the book are
+written as usual.
 
 ## Older renames
 

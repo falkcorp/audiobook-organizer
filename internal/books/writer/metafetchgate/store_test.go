@@ -41,7 +41,7 @@ var readMethods = []string{
 	"GetAuthorByID", "GetAuthorByName", "GetBookAuthors", "GetBookByFilePath", "GetBookByID", "GetBookChangeHistory",
 	"GetBookFileByID", "GetBookFileByPath", "GetBookFiles", "GetBookFilesForIDsCore", "GetBookNarrators", "GetBookTags",
 	"GetBookTagsDetailed", "GetBooksByAuthorIDCore", "GetBooksByMetadataSourceHash", "GetBooksBySeriesIDCore",
-	"GetBooksByVersionGroup", "GetChaptersForBook", "GetMetadataCache", "GetMetadataFieldStates", "GetNarratorByID", "GetRaw",
+	"GetBooksByTag", "GetBooksByVersionGroup", "GetChaptersForBook", "GetMetadataCache", "GetMetadataFieldStates", "GetNarratorByID", "GetRaw",
 	"GetSeriesByID", "GetSeriesByName", "GetUserPreference", "GetUserPreferenceForUser", "ListMetadataCacheKeys", "LiveBookIDsAtPath",
 	"ScanPrefix", "ScanPrefixPage",
 }

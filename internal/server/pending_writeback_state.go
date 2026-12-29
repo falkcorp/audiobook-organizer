@@ -228,6 +228,10 @@ func (h pendingHead) TagWriteHolds() (map[string]bool, error) {
 	return tagWriteHolds(h.s.storeForWiring())
 }
 
+func (h pendingHead) Held(id string) (bool, error) {
+	return h.s.metadataFetchService.WriteBackHeld(id)
+}
+
 func (h pendingHead) SaveTagWriteState(_ context.Context, st tagWriteState) error {
 	return writeTagWriteSetting(h.s.storeForWiring(), tagWriteStateKey, st)
 }

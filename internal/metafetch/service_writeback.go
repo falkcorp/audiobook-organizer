@@ -914,6 +914,9 @@ func (mfs *Service) WriteBackMetadataForBookContext(ctx context.Context, id stri
 	}
 	releaseBook := mfs.lockBook(id)
 	defer releaseBook()
+	if err := mfs.refuseHeld(id, intent); err != nil {
+		return 0, err
+	}
 	targetID, releaseCopy, err := mfs.lockLibraryCopy(id, createLibraryCopy, intent, nil)
 	if err != nil {
 		return 0, err
@@ -968,6 +971,9 @@ func (mfs *Service) WriteBackEditedBook(ctx context.Context, id string, intent F
 	ctx = valuesOnly(ctx)
 	releaseBook := mfs.lockBook(id)
 	defer releaseBook()
+	if err := mfs.refuseHeld(id, intent); err != nil {
+		return 0, err
+	}
 	targetID, releaseCopy, err := mfs.lockLibraryCopy(id, existingCopyOnly, intent, nil)
 	if err != nil {
 		return 0, err
@@ -1039,6 +1045,11 @@ func (mfs *Service) writeBackForBookTallied(ctx context.Context, id string, segm
 
 	// The fields a person emptied: their old values are removed from the files.
 	cleared, err := mfs.clearedTagKeys(originalID, originalBook, narratorStr)
+	if err != nil {
+		return 0, fmt.Errorf("write-back for book %s: %w", book.ID, err)
+	}
+
+	loneCopy, err := mfs.heldCopyIn(originalBook)
 	if err != nil {
 		return 0, fmt.Errorf("write-back for book %s: %w", book.ID, err)
 	}
@@ -1288,7 +1299,7 @@ func (mfs *Service) writeBackForBookTallied(ctx context.Context, id string, segm
 
 	dbPostStart := time.Now()
 	// --- Write to version-linked copies in the library folder ---
-	if linkedCopies && book.VersionGroupID != nil && *book.VersionGroupID != "" && libroot.Dir() != "" {
+	if linkedCopies && !loneCopy && book.VersionGroupID != nil && *book.VersionGroupID != "" && libroot.Dir() != "" {
 		siblings, sibOK := mfs.versionGroupSiblings(book, "write-back to version-linked copies")
 		if sibOK {
 			for _, sib := range siblings {

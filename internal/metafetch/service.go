@@ -91,6 +91,7 @@ type metafetchBookStore interface {
 	UpdateBook(id string, book *database.Book) (*database.Book, error)
 	ModifyBook(id string, fn func(*database.Book) error) (*database.Book, error)
 	GetBookTags(bookID string) ([]string, error)
+	GetBooksByTag(tag string) ([]string, error)
 	GetBooksByVersionGroup(groupID string) ([]database.Book, error)
 	GetBooksByMetadataSourceHash(hash string) ([]database.Book, error)
 }
@@ -190,7 +191,8 @@ type Store interface {
 }
 
 type Service struct {
-	db Store
+	writeHoldCache writeHoldCache
+	db             Store
 	// olStoreSource, set by SetOLStoreSource, yields the Open Library dump
 	// store to look up locally, or nil. A source, not a store: the store is
 	// reopened at runtime and the memoized source chain outlives any one store.
@@ -1029,6 +1031,9 @@ func virtualBookFiles(id string, book *database.Book) []database.BookFile {
 func (mfs *Service) RunApplyPipelineRenameOnly(ctx context.Context, id string, _ *database.Book, intent FetchIntent) error {
 	releaseBook := mfs.lockBook(id)
 	defer releaseBook()
+	if err := mfs.refuseHeld(id, intent); err != nil {
+		return err
+	}
 	targetID, releaseCopy, err := mfs.lockLibraryCopy(id, createLibraryCopy, intent, nil)
 	if err != nil {
 		return err

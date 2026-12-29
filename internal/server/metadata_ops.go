@@ -1389,6 +1389,11 @@ func (s *Server) runBulkWriteBack(
 				return
 			}
 			if renameErr := mfs.RunApplyPipelineRenameOnly(ctx, bookID, book, metafetch.Unattended); renameErr != nil {
+				if errors.Is(renameErr, metafetch.ErrWriteBackHeld) {
+					skipped.Add(1)
+					_ = progress.Log("info", fmt.Sprintf("book %s: skipping write-back: %v", bookID, renameErr), nil)
+					return
+				}
 				if errors.Is(renameErr, metafetch.ErrBookRetired) {
 					// Retired between the read above and the rename's own
 					// check, under the book's lock: nothing was moved.
@@ -1415,6 +1420,11 @@ func (s *Server) runBulkWriteBack(
 		count, writeErr := writeBackBookFiles(mfs, ctx, bookID, metafetch.Unattended)
 
 		if writeErr != nil {
+			if errors.Is(writeErr, metafetch.ErrWriteBackHeld) {
+				skipped.Add(1)
+				_ = progress.Log("info", fmt.Sprintf("book %s: skipping write-back: %v", bookID, writeErr), nil)
+				return
+			}
 			if errors.Is(writeErr, metafetch.ErrBookRetired) {
 				if renameRan {
 					// The book retired after its rename step ran and before its
