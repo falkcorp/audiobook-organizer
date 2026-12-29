@@ -82,6 +82,9 @@ linters:
         # ---------------------------------------------------------------
         - (github.com/falkcorp/audiobook-organizer/internal/operations/registry.Reporter).Log
         - (github.com/falkcorp/audiobook-organizer/internal/operations/registry.Reporter).UpdateProgress
+        # taskkit.Reporter is the same handle under the name job bodies now use.
+        - (github.com/falkcorp/audiobook-organizer/internal/taskkit.Reporter).Log
+        - (github.com/falkcorp/audiobook-organizer/internal/taskkit.Reporter).UpdateProgress
         - (github.com/falkcorp/audiobook-organizer/internal/operations.ProgressReporter).Log
         - (github.com/falkcorp/audiobook-organizer/internal/operations.ProgressReporter).UpdateProgress
         - (github.com/falkcorp/audiobook-organizer/internal/dedup.ProgressReporter).Log
@@ -94,6 +97,7 @@ linters:
         - (github.com/falkcorp/audiobook-organizer/internal/server.t7ProgressReporter).Log
         - (github.com/falkcorp/audiobook-organizer/internal/server.t7ProgressReporter).UpdateProgress
         - (github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk.ProgressSink).UpdateProgress
+        - (github.com/falkcorp/audiobook-organizer/internal/operations/progressbar.Sink).UpdateProgress
         - (github.com/falkcorp/audiobook-organizer/internal/server.registryProgressAdapter).Log
         - (github.com/falkcorp/audiobook-organizer/internal/server.registryProgressAdapter).UpdateProgress
         # F5-18: the reporters that replaced registry.Reporter on native runs.
