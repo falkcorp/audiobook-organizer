@@ -6,7 +6,6 @@ package organizer
 import (
 	"context"
 	"encoding/json"
-	"log/slog"
 	"sync"
 	"time"
 
@@ -63,7 +62,7 @@ func (l *audioRetryLedger) load() {
 		err = json.Unmarshal(raw, &l.last)
 	}
 	if err != nil {
-		slog.Warn("organize: when the audio check last measured files again cannot be read; they are measured once more", "error", err)
+		logger.New("organizer").Warn("When the audio check last measured files again cannot be read; they are measured once more: %v", err)
 	}
 	if l.last == nil {
 		l.last = make(map[string]time.Time)
@@ -80,7 +79,7 @@ func (l *audioRetryLedger) save() {
 		err = l.memos.PutImportMemo(context.Background(), audioRetryMemo, raw)
 	}
 	if err != nil {
-		slog.Warn("organize: when the audio check last measured files again is not kept for the next start", "error", err)
+		logger.New("organizer").Warn("When the audio check last measured files again is not kept for the next start: %v", err)
 	}
 }
 
