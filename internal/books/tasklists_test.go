@@ -294,6 +294,7 @@ func listsFixture(t *testing.T) taskListInputs {
 			BindStores: func(ctx context.Context) context.Context {
 				return repairs.WithStores[maintenance.FixerStores](ctx, listsFixerStores{})
 			},
+			OwnerGrants:  repairs.NewOwnerGrants(func() string { return "" }),
 			StandDownKey: tasks.Key("books.library.scan"),
 		},
 		ServerT7: server.T7TaskInputs{

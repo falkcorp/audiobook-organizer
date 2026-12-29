@@ -112,6 +112,9 @@ type KindDeps struct {
 	// writes library rows (every fixer but a NoScanStandDown one): empty, such
 	// an apply is refused, never run without the stand-down.
 	StandDownKey tasks.Key
+	// OwnerGrants holds the owner's own clicks (owner_grant.go). Nil applies no
+	// owner row.
+	OwnerGrants *OwnerGrants
 	// Concurrency is the apply and guard worker count; 0 means
 	// defaultApplyConcurrency.
 	Concurrency int
@@ -439,7 +442,8 @@ func (k *repairKind) evaluateApply(ic *tasks.ItemRC, params json.RawMessage, c c
 		return tasks.Row{}, fmt.Errorf("repairs: apply %s: row %q: the run has ended", f.ID(), planned.RowID)
 	}
 	defer leave()
-	ctx := rs.bind(ic.Context())
+	owner := rs.ownerRow(planned.RowID)
+	ctx := rs.bindRow(ic.Context(), planned.RowID)
 	refuse := func(outcome, why string) (tasks.Row, error) {
 		ic.Log().Info("repairs row refused at apply", "fixer", f.ID(), "row", planned.RowID, "outcome", outcome, "why", why)
 		return refusedRow(planned, outcome, why)
@@ -451,7 +455,7 @@ func (k *repairKind) evaluateApply(ic *tasks.ItemRC, params json.RawMessage, c c
 		return refuse("not_applicable", ErrPlanOnly.Error())
 	}
 	deps := replanDeps{guard: k.deps.Guard, tags: k.deps.Tags, series: k.deps.Series, paths: rs.paths}
-	fresh, release, stop := lockedReplan(ctx, &rs.tracker, f, params, planned, deps, false, newItemReporter(ic, rs.run))
+	fresh, release, stop := lockedReplan(ctx, &rs.tracker, f, params, planned, deps, owner, newItemReporter(ic, rs.run))
 	if release == nil {
 		switch stop.Outcome {
 		case OutcomeGuarded, OutcomeChangedSincePlan:
@@ -485,7 +489,12 @@ func (k *repairKind) evaluateApply(ic *tasks.ItemRC, params json.RawMessage, c c
 		}
 		return PlanRowOf(fresh)
 	}
-	if !fresh.Applicable() {
+	switch {
+	case owner && (fresh.Applicable() || !fresh.OwnerApplicable):
+		return refuse(OutcomeOwnerRefused, "the row is no longer one the owner may apply")
+	case !owner && planned.OwnerApplicable && rs.ownerWhy != "":
+		return refuse(OutcomeOwnerRefused, rs.ownerWhy)
+	case !owner && !fresh.Applicable():
 		return refuse(OutcomeNotApplicable, fresh.Skipped)
 	}
 	// The books the apply may write under books/itunes/** are the ones the
@@ -497,7 +506,7 @@ func (k *repairKind) evaluateApply(ic *tasks.ItemRC, params json.RawMessage, c c
 	}
 	// A book the re-plan added to the row must pass the guard too.
 	if extra := newIDs(planned.BookIDs, fresh.BookIDs); len(extra) > 0 {
-		if kind, why, err := GuardRowBooksFor(f, k.deps.Guard, k.deps.Tags, k.deps.Series, rs.paths, fresh, extra, false); err != nil {
+		if kind, why, err := GuardRowBooksFor(f, k.deps.Guard, k.deps.Tags, k.deps.Series, rs.paths, fresh, extra, owner); err != nil {
 			return refuse(OutcomeGuarded, SkipGuardUnreadable+": "+err.Error())
 		} else if kind != "" {
 			return refuse(OutcomeGuarded, kind+": "+why)
@@ -560,7 +569,7 @@ func (k *repairKind) apply(ic *tasks.ItemRC, w tasks.Writer, params json.RawMess
 		return fmt.Errorf("repairs: apply %s: row %q: the run has ended; refusing to write it", f.ID(), row.ID)
 	}
 	defer leave()
-	ctx := rs.bind(ic.Context())
+	ctx := rs.bindRow(ic.Context(), row.ID)
 	subject := tasks.ResID("books", "books", row.ID)
 	if len(held.row.BookIDs) > 0 {
 		subject = tasks.ResID("books", "books", held.row.BookIDs[0])
@@ -572,6 +581,13 @@ func (k *repairKind) apply(ic *tasks.ItemRC, w tasks.Writer, params json.RawMess
 	}, func(ctx context.Context) ([]tasks.Change, error) {
 		// The repairs.Writer journals what it writes itself (history rows,
 		// the operation journal), so the changes are not also reported here.
+		if rs.ownerRow(row.ID) {
+			// Who applied the owner-only row, before the fixer's first write:
+			// without the note nothing is written.
+			if err := journalOwnerApply(rs.writer, rs.owner, held.row); err != nil {
+				return nil, fmt.Errorf("owner audit note not journaled; nothing written: %w", err)
+			}
+		}
 		return nil, f.Apply(ctx, rs.writer, held.row)
 	})
 	return mapApplyError(err)
@@ -709,7 +725,11 @@ type runState struct {
 	endFn   func()          // ends the fixer's scope
 	slot    *runSlot        // where k.runs keeps this state
 	hold    tasks.Hold      // the library-scan stand-down, or nil
-	once    sync.Once       // finish
+	// owner is the owner's approval this run redeemed (one row), or nil;
+	// ownerWhy is why a grant that was there was refused.
+	owner    *OwnerGrant
+	ownerWhy string
+	once     sync.Once // finish
 
 	// life guards the state's end of life: callbacks that are inside a row
 	// (enter .. leave) keep it alive, and release only takes effect once the
@@ -815,6 +835,12 @@ func (k *repairKind) newRunState(rc *tasks.RC) (*runState, error) {
 				"fixer", f.ID(), "err", perr)
 		} else {
 			prov.PlanOpID = plan
+			rs.owner, rs.ownerWhy = k.deps.OwnerGrants.Redeem(ctx, OwnerRedeemer{Run: rc.RunID(), PlanRun: plan,
+				FixerID: f.ID(), ActorUserID: prov.ActorUserID})
+			if rs.ownerWhy != "" {
+				rc.Log().Warn("repairs: the owner's approval of this apply was refused; its owner row is not applied",
+					"fixer", f.ID(), "why", rs.ownerWhy)
+			}
 		}
 		w.setProvenance(prov)
 		w.runs = k.deps.Client
@@ -901,6 +927,19 @@ func (rs *runState) bind(ctx context.Context) context.Context {
 		return ctx
 	}
 	return scopedContext{Context: ctx, scope: rs.scope}
+}
+
+// ownerRow reports whether id is the one row the owner approved for this run.
+func (rs *runState) ownerRow(id string) bool { return rs.owner != nil && rs.owner.RowID == id }
+
+// bindRow is bind for a callback on the row id: it carries the owner's approval
+// when the row has it (OwnerApplyFor).
+func (rs *runState) bindRow(ctx context.Context, id string) context.Context {
+	ctx = rs.bind(ctx)
+	if rs.ownerRow(id) {
+		ctx = WithOwnerApply(ctx, id)
+	}
+	return ctx
 }
 
 // enter marks a callback as inside a row of the run. It reports false once the

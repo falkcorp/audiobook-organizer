@@ -5,6 +5,7 @@ package repairs
 
 import (
 	"bytes"
+	"encoding/json"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
+
+	"github.com/falkcorp/mediacore/tasks"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -48,9 +51,12 @@ func ownerSetupWithEmail(t *testing.T, caller ownerCaller, ownerEmail string) (*
 	reg := repairs.NewRegistry()
 	require.NoError(t, reg.Register(stubFixer{id: "version-group-primary-repair"}))
 	core := newFakeCore()
-	core.addPlanAs(t, "op-owner-plan", "version-group-primary-repair", time.Time{}, planRows(4))
+	core.addPlanAs(t, "op-owner-plan", "version-group-primary-repair", time.Time{}, append(planRows(4), repairs.Row{
+		RowID: "own", BookIDs: []string{"b-own"}, Fingerprint: "fp", Skipped: repairs.SkipITunes, OwnerApplicable: true}))
 	h := New(reg, core, newFakeSettings(map[string]string{}))
 	h.ownerEmail = func() string { return ownerEmail }
+	core.grants = repairs.NewOwnerGrants(h.ownerEmail)
+	h.WithOwnerGrants(core.grants)
 	r := gin.New()
 	r.Use(func(c *gin.Context) {
 		ctx := c.Request.Context()
@@ -75,14 +81,25 @@ func ownerSetupWithEmail(t *testing.T, caller ownerCaller, ownerEmail string) (*
 	return r, core
 }
 
-// requireOwnerAdmitted: the request passed every owner check. No task kind can
-// apply an owner-only row yet, so the proven owner is told so (409), which no
-// other caller learns, and nothing is started or applied.
+// requireOwnerAdmitted: the request passed every owner check, so the plan was
+// approved for the owner's row alone, a fresh trial started, and the apply run
+// (and only it) can redeem his approval.
 func requireOwnerAdmitted(t *testing.T, w *httptest.ResponseRecorder, core *fakeCore) {
 	t.Helper()
-	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
-	require.Contains(t, w.Body.String(), "owner apply is not available")
-	requireNothingRan(t, core)
+	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+	require.Equal(t, map[tasks.RunID][]string{"op-owner-plan": {"own"}}, core.approved)
+	require.Len(t, core.starts, 1)
+	require.Equal(t, tasks.ModeRequestPreview, core.starts[0].Mode)
+	var body struct {
+		Data StartedResponse `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+	who := repairs.OwnerRedeemer{Run: tasks.RunID(body.Data.OperationID), PlanRun: "op-owner-plan",
+		FixerID: "version-group-primary-repair", ActorUserID: "u-owner"}
+	g, why := core.grants.Redeem(t.Context(), who)
+	require.Empty(t, why)
+	require.NotNil(t, g)
+	require.Equal(t, "own", g.RowID)
 }
 
 func requireNothingRan(t *testing.T, core *fakeCore) {
@@ -260,6 +277,43 @@ func TestOwnerApply_RefusesCrossSite(t *testing.T) {
 	r, core := ownerSetup(t, cfOwner)
 	requireOwnerAdmitted(t, ownerPost(r, ownerPath, `{"plan_op_id":"op-owner-plan","row_id":"own"}`,
 		map[string]string{OwnerApplyHeader: "1", "Origin": "https://books.example.com"}), core)
+}
+
+// The owner's click names one row the plan offers him, of a plan nobody
+// applied yet. Anything else starts nothing and leaves no approval behind.
+func TestOwnerApply_RowAndPlanChecks(t *testing.T) {
+	for name, tc := range map[string]struct {
+		body string
+		want int
+	}{
+		"no plan":              {`{"row_id":"own"}`, http.StatusBadRequest},
+		"no row":               {`{"plan_op_id":"op-owner-plan"}`, http.StatusBadRequest},
+		"unknown plan":         {`{"plan_op_id":"op-none","row_id":"own"}`, http.StatusNotFound},
+		"unknown row":          {`{"plan_op_id":"op-owner-plan","row_id":"nope"}`, http.StatusNotFound},
+		"a row for anyone":     {`{"plan_op_id":"op-owner-plan","row_id":"vg-000"}`, http.StatusBadRequest},
+		"a held row not his":   {`{"plan_op_id":"op-owner-plan","row_id":"vg-003"}`, http.StatusBadRequest},
+		"the bulk field alone": {`{"plan_op_id":"op-owner-plan","row_ids":["own"]}`, http.StatusBadRequest},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, core := ownerSetup(t, cfOwner)
+			w := ownerPost(r, ownerPath, tc.body, browserHdrs)
+			require.Equal(t, tc.want, w.Code, w.Body.String())
+			requireNothingRan(t, core)
+		})
+	}
+
+	// A plan someone already applied: 409, and no approval is left that the
+	// earlier apply run could redeem.
+	const body = `{"plan_op_id":"op-owner-plan","row_id":"own"}`
+	r, core := ownerSetup(t, cfOwner)
+	core.approved["op-owner-plan"] = []string{"vg-000"}
+	w := ownerPost(r, ownerPath, body, browserHdrs)
+	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+	require.Empty(t, core.starts)
+	g, why := core.grants.Redeem(t.Context(), repairs.OwnerRedeemer{Run: "op-earlier", PlanRun: "op-owner-plan",
+		FixerID: "version-group-primary-repair", ActorUserID: "u-owner"})
+	require.Nil(t, g)
+	require.Empty(t, why)
 }
 
 // The bulk endpoint never carries owner rows: an API key is refused, a

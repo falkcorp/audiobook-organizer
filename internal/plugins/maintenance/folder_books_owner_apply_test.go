@@ -86,13 +86,14 @@ func (f *fragFixture) seedOwnerRow(t *testing.T, s ownerShelf) string {
 	return id
 }
 
-// fbOwnerApply is the fixer's half of the owner's click on rowIDs
+// fbOwnerApply is the owner's click on each of rowIDs
 // (repairrun.ApplyAsOwner).
 func (f *fragFixture) fbOwnerApply(t *testing.T, planOpID, opID string, rowIDs []string) *repairs.ApplyResult {
 	t.Helper()
 	fx, _ := f.p.Repairs().Get(fbFixerID)
 	store := f.p.deps.OpsStore()
-	res, err := repairrun.ApplyAsOwner(t.Context(), fx, f.ops.stored(t, planOpID), rowIDs, repairrun.Deps{ActorUserID: fbOwnerUser,
+	res, err := repairrun.ApplyAsOwner(t.Context(), fx, f.ops.stored(t, planOpID), planOpID, rowIDs, repairrun.Deps{ActorUserID: fbOwnerUser, OpID: opID,
+		Guard: store,
 		Writer: repairs.NewWriter(store, f.p.deps.VersionPrimaryStore(), fbFixerID, "bulk_update", "repairs-").
 			WithJournal(store, store, opID).WithCredits(store).WithFieldStates(store).WithUserState(f.p.deps.UserReadStateStore())})
 	require.NoError(t, err)
@@ -340,7 +341,7 @@ func TestFolderBooksOwner_AHardHoldWithdrawsTheOwnerRow(t *testing.T) {
 			require.Zero(t, res.OwnerApplicable)
 			out := f.fbOwnerApply(t, "op-plan", "op-owner", []string{row.RowID})
 			require.Zero(t, out.Applied)
-			require.Equal(t, repairrun.OutcomeOwnerRefused, fbOutcome(out, row.RowID).Outcome)
+			require.Equal(t, repairs.OutcomeOwnerRefused, fbOutcome(out, row.RowID).Outcome)
 			require.True(t, f.live(t, "fb"))
 		})
 	}
@@ -500,7 +501,7 @@ func TestFolderBooksOwner_SingleShelfRowWithAHardHoldIsNotOffered(t *testing.T) 
 	require.Zero(t, res.OwnerApplicable)
 	out := f.fbOwnerApply(t, "op-plan", "op-owner", []string{row.RowID})
 	require.Zero(t, out.Applied)
-	require.Equal(t, repairrun.OutcomeOwnerRefused, fbOutcome(out, row.RowID).Outcome)
+	require.Equal(t, repairs.OutcomeOwnerRefused, fbOutcome(out, row.RowID).Outcome)
 	require.True(t, f.live(t, "fb"))
 }
 

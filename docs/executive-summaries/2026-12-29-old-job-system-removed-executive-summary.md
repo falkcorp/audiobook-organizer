@@ -16,7 +16,7 @@ PRs #5968 to #5998 and the one that adds this file.
 - Metadata fetches filtered by "read" or "unread" work again.
 - The report cleanup no longer touches jobs that are still running.
 - The "Clear Stale" button is gone, because it no longer did anything.
-- One gap is left: a repair row that only the owner may apply can't be applied yet.
+- The owner can apply "owner only" repair rows again. That had stopped when repairs moved over.
 
 ## One job system
 
@@ -49,5 +49,4 @@ and says which version to install first. No database change was needed.
 
 ## What is left
 
-Repair rows marked "owner only" can't be applied until the platform passes the owner's identity to
-the job. Two jobs that both write file records still run one after the other, never side by side.
+Two jobs that both write file records still run one after the other, never side by side.

@@ -13,11 +13,11 @@ import "context"
 // which every hold is one the owner may resolve is the live case (owner
 // decisions 2026-11-03 and 2026-11-04).
 //
-// No task kind can start such an apply yet, so the route refuses it
-// (handlers/repairs OwnerApply). One that does must bind the run to the owner's
-// own click: a verified Cloudflare Access sign-in as owner_email, for one row of
-// one plan, used once, and never carried by params a caller can write, a retry
-// or a resume (owner decision 2026-10-07 and its review).
+// The only way in is the owner's own click (handlers/repairs OwnerApply): a
+// verified Cloudflare Access sign-in as owner_email mints a grant in this
+// process's memory for one row of one plan, bound to the apply run it started
+// and used once (OwnerGrants). It is never carried by params a caller can write,
+// a retry or a resume (owner decision 2026-10-07 and its review).
 //
 // The marker on ctx is the fixer's half: a fixer that writes such a row writes
 // it only when OwnerApplyFor names that row AND its own re-plan still marks the

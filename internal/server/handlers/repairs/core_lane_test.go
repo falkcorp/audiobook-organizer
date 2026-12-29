@@ -42,6 +42,8 @@ type fakeCore struct {
 	// existing, when set, answers every start with that run, as core does for
 	// an identical request that is already queued or running.
 	existing tasks.RunID
+	// grants is the store an owner apply of the test's handler mints into.
+	grants *repairs.OwnerGrants
 }
 
 func newFakeCore() *fakeCore {

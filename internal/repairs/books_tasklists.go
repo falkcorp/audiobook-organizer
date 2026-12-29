@@ -85,6 +85,9 @@ type BooksTaskInputs struct {
 	// StandDownKey is the concurrency key of the library scan kinds, which an
 	// apply stands down while it writes.
 	StandDownKey tasks.Key
+	// OwnerGrants is the store the Repairs route mints the owner's clicks into
+	// (KindDeps.OwnerGrants). It must be the same instance.
+	OwnerGrants *OwnerGrants
 	// Concurrency is the apply and guard worker count; 0 means the default.
 	Concurrency int
 }
@@ -100,7 +103,7 @@ func BooksTaskLists(in BooksTaskInputs) ([]tasks.Definition, error) {
 	}{
 		{"Fixers", len(in.Fixers) > 0}, {"Guard", in.Guard != nil}, {"Stores", in.Stores != nil},
 		{"PlanRows", in.PlanRows != nil}, {"Client", in.Client != nil}, {"BindStores", in.BindStores != nil},
-		{"Scopes", in.Scopes != nil}, {"StandDownKey", in.StandDownKey != ""},
+		{"Scopes", in.Scopes != nil}, {"StandDownKey", in.StandDownKey != ""}, {"OwnerGrants", in.OwnerGrants != nil},
 	} {
 		if !c.set {
 			missing = append(missing, c.name)
@@ -120,6 +123,7 @@ func BooksTaskLists(in BooksTaskInputs) ([]tasks.Definition, error) {
 		BindStores:   in.BindStores,
 		Scopes:       in.Scopes,
 		StandDownKey: in.StandDownKey,
+		OwnerGrants:  in.OwnerGrants,
 		Concurrency:  in.Concurrency,
 	})
 	// A kind whose Start gate does not resolve (an atom books' table does not know)
