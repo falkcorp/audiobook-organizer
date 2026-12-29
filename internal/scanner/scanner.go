@@ -1404,6 +1404,13 @@ func ScanDirectoryParallel(ctx context.Context, rootDir string, workers int, sca
 	// files that will never be scanned and the bar can never reach 100%.
 	app := appdirs.Current()
 	directOnly, _ := ctx.Value(pendingDirectOnly{}).(bool)
+	// onlyFile is rootDir when a person named one file: its folder is listed, and
+	// everything beside it is passed over.
+	onlyFile := ""
+	if fi, serr := os.Stat(rootDir); serr == nil && fi.Mode().IsRegular() {
+		onlyFile = filepath.Clean(rootDir)
+		dirs = []string{filepath.Dir(onlyFile)}
+	}
 	err := filepath.WalkDir(rootDir, func(path string, d fs.DirEntry, err error) error {
 		// Abort discovery promptly on cancellation. This walk visits every
 		// directory under an import root (11,998 of them under one prod root),
@@ -1527,7 +1534,7 @@ func ScanDirectoryParallel(ctx context.Context, rootDir string, workers int, sca
 				continue
 			}
 			path := filepath.Join(scanDir, entry.Name())
-			if isExcludedPath(path) {
+			if onlyFile != "" && path != onlyFile || isExcludedPath(path) {
 				continue
 			}
 			ext := strings.ToLower(filepath.Ext(path))
@@ -1561,9 +1568,12 @@ func ScanDirectoryParallel(ctx context.Context, rootDir string, workers int, sca
 	// be read whole. Nothing was read then, so the scan fails and a queued
 	// folder is tried again.
 	var rootSetErr error
-	units := scanUnits(ctx, rootDir, dirs, func(dir string) bool {
-		return !unfinished.covers(dir) && !pathutil.ShouldSkipDir(filepath.Dir(dir), dir, app)
-	})
+	units := [][]string{dirs}
+	if onlyFile == "" {
+		units = scanUnits(ctx, rootDir, dirs, func(dir string) bool {
+			return !unfinished.covers(dir) && !pathutil.ShouldSkipDir(filepath.Dir(dir), dir, app)
+		})
+	}
 	for _, unit := range units {
 		// Stop dispatching new per-directory work once cancelled, mirroring
 		// ProcessBooksParallel's guard. Combined with the worker-start check
@@ -2011,6 +2021,7 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 			skip, reason := classifySkipBook(scanFileSetFor(&books[idx]), cache, freshCutoff, os.Stat)
 			recordSkipDecision(reason)
 			if skip {
+				outcomeRunFrom(ctx).skippedUnchanged()
 				return // progress deferred func will still fire
 			}
 		}
@@ -4230,6 +4241,7 @@ func saveCountedBook(ctx context.Context, book *Book) (*ownershipSkip, error) {
 	before := book.createdRowID
 	skip, err := saveBook(ctx, book)
 	if err == nil && skip == nil {
+		outcomeRunFrom(ctx).saved(book)
 		if n, ok := ctx.Value(scanSavesKey{}).(*scanSaves); ok {
 			n.saved.Add(1)
 			if book.createdRowID != before {

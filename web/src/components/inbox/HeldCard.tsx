@@ -5,21 +5,11 @@ import { useState } from 'react';
 import { Button, Card, CardActions, CardContent, Link, Typography } from '@mui/material';
 import { BOOKS_PERMISSIONS } from '../../generated/permissions';
 import { useHasPermission } from '../../hooks/useLibraryPermission';
-import { dismissHeldImport, type HeldImport, type HeldKind, type HeldNote } from '../../services/api';
+import { dismissHeldImport, type HeldImport, type HeldNote } from '../../services/api';
 import { errorText } from '../../mobile/useLoad';
+import { HELD_WHY } from './heldWhy';
 import { NeedsYou } from './NeedsYou';
 import { useInboxNav } from './useInboxNav';
-
-/** What each kind means and what settles it. The server's reason follows. */
-const WHY: Record<HeldKind, string> = {
-  downloading: 'Its download is not finished. The first scan after it finishes brings it in.',
-  recent: 'It was written moments ago and the download client did not answer. The next scan looks again.',
-  unreadable: 'Neither the tags nor the audio could be read. The next scan tries again; a broken file needs a new copy.',
-  missing_audio: 'Part of the audio is missing, as in a download that never finished. It needs a complete copy.',
-  maybe_new: 'It looks like audio the library already has, but it may be new.',
-  unclear: 'The scan could not tell which book these files belong to.',
-  audio_check: 'Its audio did not pass the check, so it was not copied into the library.',
-};
 
 const when = (at: string) => new Date(at).toLocaleString();
 
@@ -30,7 +20,7 @@ function Note({ note }: { note: HeldNote }) {
   return (
     <>
       <NeedsYou warn={note.kind === 'unreadable' || note.kind === 'missing_audio'}>
-        {WHY[note.kind] ?? 'It was left out of the library.'}
+        {HELD_WHY[note.kind] ?? 'It was left out of the library.'}
         {note.reason && ` (${note.reason})`}
       </NeedsYou>
       {files.length > 0 && (

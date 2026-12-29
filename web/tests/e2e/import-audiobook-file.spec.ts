@@ -5,6 +5,7 @@ import { test, expect, type Page } from '@playwright/test';
 import {
   setupMockApi,
 } from './utils/test-helpers';
+import { coreRunBody, coreStartedBody, coreTaskGlob } from './utils/coreTasks';
 import { paths } from './utils/paths';
 
 // Since the F7-09 flip the dialog's picker lists over core's GET
@@ -279,5 +280,60 @@ test.describe('Import Audiobook File - Error Handling', () => {
 
     // Browsing outside the roots is operator-only (R23), so the picker lists the roots.
     await expect(importRoot(page)).toBeVisible();
+  });
+});
+
+test.describe('Manual import', () => {
+  test('imports a folder tree and shows the result, and its link reopens it', async ({ page }) => {
+    await setupMockApi(page, {
+      filesystem,
+      books: [],
+      importPaths: [{ id: 1, path: IMPORT_ROOT, book_count: 0 }],
+    });
+    const run = { id: 'imp-1', def_id: 'library.import', status: 'completed' };
+    let started: unknown;
+    await page.route(coreTaskGlob('/definitions/books.library.import/runs'), (route) => {
+      started = route.request().postDataJSON();
+      return route.fulfill(coreStartedBody('imp-1', 'books.library.import'));
+    });
+    await page.route(coreTaskGlob('/runs/imp-1'), (route) => route.fulfill(coreRunBody(run)));
+    await page.route('**/api/v1/operations/imp-1/result', (route) =>
+      route.fulfill({
+        json: {
+          data: {
+            result_data: {
+              found: 3,
+              imported: 1,
+              already_in_library: 2,
+              books: [{ id: 'b1', title: 'Night Falls', path: `${IMPORT_ROOT}/Brandon Sanderson/Night Falls` }],
+              left_out: [
+                { folder: `${IMPORT_ROOT}/Brandon Sanderson/Still Coming`, kind: 'downloading', file_count: 2 },
+              ],
+              files_left_out: 2,
+            },
+          },
+        },
+      })
+    );
+    await page.goto(paths.library);
+    await page.getByRole('button', { name: 'Manual import' }).click();
+    const box = page.getByRole('dialog', { name: 'Manual import' });
+    await box.getByText(IMPORT_ROOT).first().click();
+    await box.getByText('Brandon Sanderson').first().click();
+    const wanted = `${IMPORT_ROOT}/Brandon Sanderson`;
+    await expect(box.getByLabel('Absolute path')).toHaveValue(wanted);
+
+    // The address holds the dialog and its path.
+    await page.reload();
+    await expect(box.getByLabel('Absolute path')).toHaveValue(wanted);
+
+    await box.getByRole('button', { name: 'Start import' }).click();
+    await expect(box.getByTestId('manual-import-result')).toContainText('3 books found: 1 imported');
+    expect(started).toMatchObject({ params: { path: wanted } });
+    await expect(box.getByText('Its download is not finished', { exact: false })).toBeVisible();
+    await expect(box.getByRole('link', { name: 'Night Falls' })).toHaveAttribute('href', /b1$/);
+    await box.getByRole('button', { name: 'Close' }).click();
+    await expect(box).toBeHidden();
+    await expect(page).not.toHaveURL(/import/);
   });
 });

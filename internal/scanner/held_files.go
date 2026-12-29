@@ -5,6 +5,7 @@ package scanner
 
 import (
 	"context"
+	"maps"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -57,6 +58,27 @@ func (r *heldRun) add(n database.HeldNote, files ...string) {
 		}
 		r.folders[folder] = notes
 	}
+}
+
+// addFolder notes a whole folder that was not looked into.
+func (r *heldRun) addFolder(n database.HeldNote, folder string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.folders == nil {
+		r.folders = map[string][]database.HeldNote{}
+	}
+	r.folders[filepath.Clean(folder)] = []database.HeldNote{n}
+}
+
+// records are the run's held files so far, by folder.
+func (r *heldRun) records() []database.HeldImport {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := make([]database.HeldImport, 0, len(r.folders))
+	for _, folder := range slices.Sorted(maps.Keys(r.folders)) {
+		out = append(out, database.HeldImport{Folder: folder, Notes: slices.Clone(r.folders[folder])})
+	}
+	return out
 }
 
 // store writes what the run held back in folder. A folder that was read to the
