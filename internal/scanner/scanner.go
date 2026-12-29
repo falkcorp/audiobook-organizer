@@ -1659,6 +1659,8 @@ func ScanDirectoryParallel(ctx context.Context, rootDir string, workers int, sca
 				}
 			}
 
+			localBooks = readRefusedAsOwners(ctx, localBooks)
+
 			// Merge results
 			if len(localBooks) > 0 {
 				mu.Lock()
@@ -1698,7 +1700,7 @@ func ScanDirectoryParallel(ctx context.Context, rootDir string, workers int, sca
 		}
 	}
 
-	return books, nil
+	return onePerOwner(books), nil
 }
 
 // scannedBookDuration is the duration a scan may write to Book.Duration from mi:
