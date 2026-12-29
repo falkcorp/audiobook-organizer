@@ -251,7 +251,7 @@ func revertBookFill(store bookModifier, bookID string, prior *database.BookFile)
 		return false, nil
 	}
 	reverted := false
-	_, err := store.ModifyBook(bookID, func(cur *database.Book) error {
+	_, _, err := database.ModifyLiveBook(store, bookID, func(cur *database.Book) error {
 		if bookHoldsFileVerdict(cur, prior) {
 			cur.TranscribeStatus = nil
 			cur.TranscribeError = nil

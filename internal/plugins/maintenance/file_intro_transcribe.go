@@ -1907,7 +1907,7 @@ func (w *fileIntroWorker) count(gr groupResult, wrote database.BookFileIntroWrit
 // that equality is how clear_run_id later recognises its own fill.
 func (w *fileIntroWorker) fillBook(bookID string, r database.BookFileIntroResult, gr groupResult) error {
 	wrote := false
-	_, err := w.writer.ModifyBook(bookID, func(cur *database.Book) error {
+	_, _, err := database.ModifyLiveBook(w.writer, bookID, func(cur *database.Book) error {
 		if cur.IntroTranscription != nil && *cur.IntroTranscription != "" {
 			return database.ErrSkipBookWrite
 		}

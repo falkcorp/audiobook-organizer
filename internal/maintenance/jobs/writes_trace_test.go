@@ -90,6 +90,7 @@ var traceAliases = map[string]string{
 	// without this the call reads as an unlisted write named after the helper and
 	// the ModifyBook the job's trace lists reads as unreached.
 	"STOREFN.store.ModifyBookRespectingLocks": "ModifyBook",
+	"STOREFN.store.ModifyLiveBook":            "ModifyBook",
 	// database.ModifyBookCreditsRespectingLocks is the same kind of helper for the
 	// one commit that writes a book's row and its credit lists: its one write is
 	// the ModifyBookCredits it makes under the book's locks.

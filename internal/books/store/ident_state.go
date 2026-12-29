@@ -471,8 +471,8 @@ type IdentStateView struct {
 // false when the book has no state row: no book, or one the index does not
 // hold) and attaches the driver's reason for the reasons the derivation
 // cannot see, only while the book's current question fingerprint equals the
-// one the reason was recorded under. It returns ErrIdentIndexBuilding while
-// the index is not ready.
+// one the reason was recorded under, and "retired" only while the book is. It
+// returns ErrIdentIndexBuilding while the index is not ready.
 func (p *PebbleStore) IdentStateFor(bookID string) (IdentStateView, bool, error) {
 	if !p.ident.ready.Load() {
 		return IdentStateView{}, false, ErrIdentIndexBuilding
@@ -492,6 +492,11 @@ func (p *PebbleStore) IdentStateFor(bookID string) (IdentStateView, bool, error)
 	book, err := p.GetBookByID(bookID)
 	if err != nil {
 		return v, true, err
+	}
+	if rr.Reason == IdentReasonRetired && !book.IsRetired() {
+		// Restored or un-merged since. The fingerprint is the title and
+		// credits, which a restore does not change, so it cannot tell.
+		return v, true, nil
 	}
 	if book != nil && IdentQuestionFP(book) == rr.QuestionFP {
 		v.Reason = rr.Reason

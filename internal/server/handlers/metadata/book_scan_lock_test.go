@@ -304,3 +304,22 @@ func TestApplyAudiobookMetadata_BookRowOnly(t *testing.T) {
 		}
 	})
 }
+
+// The book was trashed or merged away while the apply waited for the scan: the
+// run refuses. The strict mock fails the test if the apply is reached.
+func TestRunQueuedApply_CandidateRefusesABookRetiredSince(t *testing.T) {
+	yes, into := true, "b2"
+	for name, book := range map[string]*database.Book{
+		"trashed": {ID: "b1", MarkedForDeletion: &yes},
+		"merged":  {ID: "b1", MergedIntoBookID: &into},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, d := newHandler(t)
+			d.mfs.EXPECT().ApplyEditsSince("b1", int64(42), "apply-queued-own").Return(metafetch.QueuedApplyEdits{}, nil)
+			d.store.EXPECT().GetBookByID("b1").Return(book, nil)
+			if err := h.RunQueuedApply(context.Background(), queuedCandidate(), nil); !errors.Is(err, metadatahandler.ErrQueuedBookRetired) {
+				t.Fatalf("want a retired refusal, got %v", err)
+			}
+		})
+	}
+}

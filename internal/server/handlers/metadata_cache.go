@@ -1139,7 +1139,7 @@ type reviewRows struct {
 	matched, noMatch, applied int
 	decodeErrors              int
 	// outsideView counts rows whose book is outside the library's default view
-	// (InLibraryDefaultView). They are in none of the other counters.
+	// (InLibraryDefaultView) or merged into another book. They are in none of the other counters.
 	outsideView int
 	// The no-candidate rows split by whether the book has already been ruled
 	// on. They used to share one counter, and lumping them together is what
@@ -1159,6 +1159,15 @@ type reviewRows struct {
 	// production the chip read "11 stale" while 2,658 stale zero-candidate
 	// rows sat in the unreviewable bucket, understating the backlog 242x.
 	stale, deferred int
+}
+
+// inReviewScope reports whether a cache row's book is offered for review: it is
+// in the library's default view and not retired. The view alone lets through a
+// book merged into another one that is still flagged primary and not in the trash;
+// an apply to it is refused (book_retired), so it was listed, counted and
+// selectable for nothing.
+func inReviewScope(b *database.Book) bool {
+	return database.InLibraryDefaultView(b) && !b.IsRetired()
 }
 
 // buildReviewableRows derives the review rows and counters from an overlay,
@@ -1207,7 +1216,7 @@ func buildReviewableRows(set *reviewOverlay, now time.Time, withUnreviewable boo
 		if rowStale {
 			out.stale++
 		}
-		if !database.InLibraryDefaultView(row.book) {
+		if !inReviewScope(row.book) {
 			// Same scope as the ident chips (ident_state.go). Counted and
 			// listed under its own chip; never deleted, and not part of
 			// `unreviewable`. stale and deferred above already counted it, and

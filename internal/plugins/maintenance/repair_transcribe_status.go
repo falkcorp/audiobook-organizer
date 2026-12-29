@@ -338,7 +338,7 @@ func repairTranscribeStatusCore(ctx context.Context, lastBookID string, dryRun b
 				// op never assigns IntroTranscription, so the transcript cannot
 				// be disturbed by a repair. The verdict is re-made on the fresh
 				// row; a book repaired meanwhile is left alone.
-				written, uerr := env.Writer.ModifyBook(b.ID, func(cur *database.Book) error {
+				written, retired, uerr := database.ModifyLiveBook(env.Writer, b.ID, func(cur *database.Book) error {
 					fresh := classifyStatusRepair(*cur)
 					if !fresh.Write {
 						return database.ErrSkipBookWrite
@@ -352,8 +352,8 @@ func repairTranscribeStatusCore(ctx context.Context, lastBookID string, dryRun b
 					local[repairWriteFailed]++
 					return nil
 				}
-				if written == nil {
-					log.Warn("repair-transcribe-status: update skipped, book gone", "book_id", b.ID)
+				if written == nil || retired {
+					log.Warn("repair-transcribe-status: update skipped, book gone or retired", "book_id", b.ID)
 					local["unavailable"]++
 					return nil
 				}

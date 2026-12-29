@@ -501,6 +501,9 @@ func (f *junkTitleFixer) buildJunkIndexSnapshotVia(st FixerStores) (*junkIndex, 
 			}
 			continue
 		}
+		if b.IsRetired() {
+			continue // merged away: its title is evidence above, not a title to fix
+		}
 		cands = append(cands, *b)
 	}
 
@@ -736,7 +739,7 @@ func (f *junkTitleFixer) Replan(ctx context.Context, raw json.RawMessage, planne
 	if err != nil {
 		return repairs.Row{}, fmt.Errorf("read book %s: %w", planned.RowID, err)
 	}
-	if b == nil || b.IsSoftDeleted() {
+	if b == nil || b.IsRetired() {
 		r := repairs.Row{RowID: planned.RowID, BookIDs: []string{planned.RowID}, Skipped: junkSkipGone,
 			SkipReason: "the book no longer exists", Risk: repairs.RiskLow}
 		r.Fingerprint = junkFingerprint(r, "gone")
@@ -850,7 +853,7 @@ func writeTitleOverRepairLock(w *repairs.Writer, states titleStateReader, bookID
 	err := w.JournalStep(bookID, repairs.UndoEntry{ChangeType: "metadata_update", Field: "title",
 		Old: oldTitle, New: newTitle}, func() error {
 		var merr error
-		changed, merr = w.Modify(bookID, func(cur *database.Book) error {
+		changed, merr = w.ModifyLive(bookID, func(cur *database.Book) error {
 			if cur.Title != oldTitle {
 				return fmt.Errorf("%w: title is now %q", repairs.ErrChangedSincePlan, cur.Title)
 			}

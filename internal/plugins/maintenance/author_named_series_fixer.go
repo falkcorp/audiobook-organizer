@@ -388,7 +388,7 @@ func (f *authorNamedSeriesFixer) Replan(ctx context.Context, _ json.RawMessage, 
 	if err != nil {
 		return repairs.Row{}, fmt.Errorf("read book %s: %w", planned.RowID, err)
 	}
-	if b == nil || b.IsSoftDeleted() {
+	if b == nil || b.IsRetired() {
 		return held(junkSkipGone, "the book no longer exists"), nil
 	}
 	if b.SeriesID == nil || *b.SeriesID != st.SeriesID {
@@ -577,7 +577,7 @@ func (f *authorNamedSeriesFixer) Apply(ctx context.Context, w *repairs.Writer, f
 		return fmt.Errorf("%s: row %s: hold series %d: %w", authorNamedSeriesFixerID, fresh.RowID, d.seriesID, err)
 	}
 	var prevSID, prevSeq *int
-	changed, err := w.Modify(d.bookID, func(b *database.Book) error {
+	changed, err := w.ModifyLive(d.bookID, func(b *database.Book) error {
 		if b.SeriesID == nil || *b.SeriesID != d.seriesID || !sameIntPtr(b.SeriesSequence, d.seq) {
 			return fmt.Errorf("%w: book %s series changed", repairs.ErrChangedSincePlan, d.bookID)
 		}

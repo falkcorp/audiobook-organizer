@@ -175,3 +175,20 @@ func TestResolveAuthorIDs_ByPrefixLinksTheAuthor(t *testing.T) {
 	require.NoError(t, err)
 	require.Nil(t, n)
 }
+
+// A book merged away or trashed while the scan read its tag gets no co-authors.
+func TestCreditScannedAuthors_LeavesRetiredBooksAlone(t *testing.T) {
+	st := usePebbleForCombined(t, "J. N. Chaney", "Jonathan P. Brazee")
+	ids, err := resolveAuthorIDs("J.N. Chaney, Jonathan P. Brazee")
+	require.NoError(t, err)
+	b, err := st.CreateBook(&database.Book{Title: "Mission Creep", AuthorID: &ids[0], Format: "m4b", FilePath: "/lib/mc.m4b"})
+	require.NoError(t, err)
+	before, err := st.GetBookAuthors(b.ID)
+	require.NoError(t, err)
+	_, err = st.ModifyBook(b.ID, func(cur *database.Book) error { into := "survivor"; cur.MergedIntoBookID = &into; return nil })
+	require.NoError(t, err)
+	creditScannedAuthors(st, b.ID, b.AuthorID, ids)
+	after, err := st.GetBookAuthors(b.ID)
+	require.NoError(t, err)
+	require.Equal(t, before, after)
+}

@@ -453,9 +453,10 @@ func TestAuthorPathLink_CreateMissingDisabled(t *testing.T) {
 	}
 }
 
-// failScalarStore fails the FIRST ModifyBook call, which is exactly the shape
-// of a transient store error landing between the credit write and the scalar
-// write.
+// failScalarStore fails the FIRST ModifyBook that would commit a row, which is
+// exactly the shape of a transient store error landing between the credit write
+// and the scalar write. The credit write only holds the book's lock
+// (ErrSkipBookWrite), so it goes through.
 type failScalarStore struct {
 	database.Store
 	mu     sync.Mutex
@@ -463,14 +464,18 @@ type failScalarStore struct {
 }
 
 func (s *failScalarStore) ModifyBook(id string, fn func(*database.Book) error) (*database.Book, error) {
-	s.mu.Lock()
-	first := !s.failed
-	s.failed = true
-	s.mu.Unlock()
-	if first {
-		return nil, errors.New("injected: scalar write failed")
-	}
-	return s.Store.ModifyBook(id, fn)
+	return s.Store.ModifyBook(id, func(b *database.Book) error {
+		if err := fn(b); err != nil {
+			return err
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if !s.failed {
+			s.failed = true
+			return errors.New("injected: scalar write failed")
+		}
+		return nil
+	})
 }
 
 // 🔴 A HALF-WRITE IS RESUMED, NOT STRANDED. The first run's credit lands and

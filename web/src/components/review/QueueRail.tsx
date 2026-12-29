@@ -612,7 +612,7 @@ export function QueueRail({
             <Tooltip
               title={
                 `${(summary.outside_view ?? 0).toLocaleString()} books with candidates that are outside the ` +
-                "Library's default view (trashed, quarantined, or not the primary version). They are not in " +
+                "Library's default view (trashed, merged into another book, quarantined, or not the primary version). They are not in " +
                 'the counts beside this chip, so those match the Library. Nothing is deleted. Click to see them.'
               }
             >

@@ -774,7 +774,7 @@ func (f *addedAtBackfillFixer) Apply(_ context.Context, w *repairs.Writer, fresh
 		return fmt.Errorf("%s: row %s carries no decision", addedAtBackfillFixerID, fresh.RowID)
 	}
 	var oldV, newV string
-	changed, err := w.Modify(d.bookID, func(b *database.Book) error {
+	changed, err := w.ModifyLive(d.bookID, func(b *database.Book) error {
 		if b.AddedAt != nil {
 			return fmt.Errorf("%w: book %s already carries a date added", repairs.ErrChangedSincePlan, d.bookID)
 		}

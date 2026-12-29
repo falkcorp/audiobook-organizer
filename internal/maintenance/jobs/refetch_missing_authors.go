@@ -311,7 +311,11 @@ func linkTagAuthors(store tagAuthorStore, bookID, authorName string) (string, er
 		return tagAuthorsFailed, fmt.Errorf("no author resolved from %q", authorName)
 	}
 	primary := authors[0]
+	retired := false
 	full, held, err := database.ModifyBookCreditsRespectingLocks(store, store, bookID, func(cur *database.Book, credits *database.BookCreditsEdit) error {
+		if retired = cur.IsRetired(); retired {
+			return database.ErrSkipBookWrite
+		}
 		if cur.AuthorID != nil {
 			return database.ErrSkipBookWrite
 		}
@@ -333,7 +337,8 @@ func linkTagAuthors(store tagAuthorStore, bookID, authorName string) (string, er
 	if len(held) > 0 {
 		return tagAuthorsHeld, nil
 	}
-	if full == nil {
+	// Trashed or merged away since the list was read: as good as gone.
+	if full == nil || retired {
 		return "gone", nil
 	}
 	return tagAuthorsLinked, nil

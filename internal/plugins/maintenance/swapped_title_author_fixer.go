@@ -310,7 +310,7 @@ func swapAuthorOnlyCandidates(all []database.BookCore, aidx *swapAuthorIndex) []
 	var out []database.BookCore
 	for i := range all {
 		b := &all[i]
-		if b.IsSoftDeleted() || b.AuthorID == nil {
+		if b.IsRetired() || b.AuthorID == nil {
 			continue
 		}
 		k := junkLettersKey(b.Title)
@@ -340,7 +340,7 @@ func (f *swappedTitleAuthorFixer) Replan(ctx context.Context, _ json.RawMessage,
 	if err != nil {
 		return repairs.Row{}, fmt.Errorf("read book %s: %w", planned.RowID, err)
 	}
-	if b == nil || b.IsSoftDeleted() {
+	if b == nil || b.IsRetired() {
 		r := repairs.Row{RowID: planned.RowID, BookIDs: []string{planned.RowID}, Skipped: junkSkipGone,
 			SkipReason: "the book no longer exists", Risk: repairs.RiskLow}
 		r.Fingerprint = fingerprintStrings("gone", planned.RowID)
@@ -1219,7 +1219,7 @@ func (f *swappedTitleAuthorFixer) Apply(ctx context.Context, w *repairs.Writer, 
 	if err != nil {
 		return fmt.Errorf("read book %s: %w", id, err)
 	}
-	if book == nil || book.IsSoftDeleted() {
+	if book == nil || book.IsRetired() {
 		return fmt.Errorf("%w: book %s is gone", repairs.ErrChangedSincePlan, id)
 	}
 	if book.Title != d.oldTitle || book.AuthorID == nil || *book.AuthorID != d.oldAuthorID {
@@ -1296,8 +1296,8 @@ func (f *swappedTitleAuthorFixer) Apply(ctx context.Context, w *repairs.Writer, 
 			if gerr != nil {
 				return nil, repairs.UndoEntry{}, fmt.Errorf("read book %s: %w", id, gerr)
 			}
-			if b == nil {
-				return nil, repairs.UndoEntry{}, fmt.Errorf("%w: book %s vanished", repairs.ErrChangedSincePlan, id)
+			if b == nil || b.IsRetired() {
+				return nil, repairs.UndoEntry{}, fmt.Errorf("%w: book %s was deleted, trashed or merged away", repairs.ErrChangedSincePlan, id)
 			}
 			next := swapCredits(cur, id, d.oldAuthorID, targets)
 			if d.creditsDone {

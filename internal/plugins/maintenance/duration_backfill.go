@@ -1613,7 +1613,7 @@ func (p *Plugin) runDurationBackfillCore(ctx context.Context, params durationRee
 			nd := res.newDur
 			oldDur := res.book.Duration
 			applied := false
-			row, uErr := env.Writer.ModifyBook(res.book.ID, func(cur *database.Book) error {
+			row, _, uErr := database.ModifyLiveBook(env.Writer, res.book.ID, func(cur *database.Book) error {
 				if !sameIntPtr(cur.Duration, oldDur) {
 					return database.ErrSkipBookWrite
 				}
@@ -1711,7 +1711,7 @@ func stampVerifiedAt(store bookModifier, reporter sdk.Reporter, bookID string) {
 	// Only DurationVerifiedAt changes, under the book's write lock
 	// (ModifyBook), so a column another writer commits meanwhile is not
 	// reverted (audit A1#15). A book gone meanwhile is not stamped, as before.
-	if _, err := store.ModifyBook(bookID, func(cur *database.Book) error {
+	if _, _, err := database.ModifyLiveBook(store, bookID, func(cur *database.Book) error {
 		cur.DurationVerifiedAt = &now
 		return nil
 	}); err != nil {

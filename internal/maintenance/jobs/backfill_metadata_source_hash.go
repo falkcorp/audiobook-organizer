@@ -66,7 +66,7 @@ func (j *backfillMetadataSourceHashJob) Run(ctx context.Context, store maintenan
 				return lockErr
 			}
 
-			full, uerr := store.ModifyBook(book.ID, func(cur *database.Book) error {
+			full, retired, uerr := database.ModifyLiveBook(store, book.ID, func(cur *database.Book) error {
 				fresh := cur.Core()
 				source, key := bookMetadataSourceAndID(&fresh)
 				if source != src || key != id || cur.MetadataSourceHash != nil && *cur.MetadataSourceHash != "" {
@@ -83,6 +83,9 @@ func (j *backfillMetadataSourceHashJob) Run(ctx context.Context, store maintenan
 			}
 			if full == nil {
 				slog.Info("backfill-metadata-source-hash book vanished before write", "id", book.ID)
+				continue
+			}
+			if retired {
 				continue
 			}
 		}

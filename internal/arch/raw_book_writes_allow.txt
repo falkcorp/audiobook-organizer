@@ -1,0 +1,191 @@
+# Book writes that may change a retired book (in the trash, or merged into another
+# book), and why. Read by TestRawBookWrites_AreAllReviewed.
+#
+# <package dir> <function> <method> <calls> <class>
+#
+# The classes are described in raw_book_writes_test.go (rawBookWriteClasses). A
+# background write of a value (metadata, file facts, a tidied title) does not
+# belong here: use database.ModifyLiveBook or repairs.Writer.ModifyLive.
+
+# reference
+internal/authormerge MoveCredits ModifyBook 1 reference
+internal/authormerge MoveCredits ModifyBookCredits 1 reference
+internal/authormerge MoveCredits ModifyBookCreditsRespectingLocks 1 reference
+internal/authormerge MoveCredits SetBookAuthors 1 reference
+internal/books/store PebbleStore.repointPrimaryScalarsBeforeDelete ModifyBook 1 reference
+internal/dedup DedupSeries ModifyBook 1 reference
+internal/dedup MergeSeries ModifyBook 1 reference
+internal/dedup MergeSeries SetBookAuthors 1 reference
+internal/dedup MergeSeriesGroup ModifyBook 1 reference
+internal/maintenance/jobs csMergeSeriesGroup ModifyBookRespectingLocks 1 reference
+internal/maintenance/jobs csUnlinkAndDeleteSeries ModifyBookRespectingLocks 1 reference
+internal/maintenance/jobs vgApplyAuthorDirFix ModifyBook 1 reference
+internal/metafetch Service.persistRenamedBookPath ModifyBook 1 reference
+internal/narratormerge clearOrphan ModifyBookNarrators 1 reference
+internal/narratormerge rewriteBook ModifyBookCredits 1 reference
+internal/organizer MoveBookFile UpdateBook 1 reference
+internal/plugins/maintenance applyRewriteBook ModifyBook 1 reference
+internal/plugins/maintenance authorIDRepairWrite ModifyBook 1 reference
+internal/plugins/maintenance authorIDRepairWrite ModifyBookCredits 1 reference
+internal/plugins/maintenance authorSplitRun.relinkBook ModifyBookCreditsRespectingLocks 1 reference
+internal/plugins/maintenance combinedAuthorFixer.Apply ModifyCredits 1 reference
+internal/plugins/maintenance combinedAuthorFixer.Apply SetPrimaryAuthor 1 reference
+internal/plugins/maintenance fragmentFixer.setBookFolder Modify 1 reference
+internal/plugins/maintenance junkAuthorFixer.Apply ModifyCredits 1 reference
+internal/plugins/maintenance junkAuthorFixer.Apply SetPrimaryAuthorFrom 1 reference
+internal/plugins/maintenance junkAuthorFixer.linkSeries Modify 1 reference
+internal/plugins/maintenance rbfMoveBookPath ModifyBook 1 reference
+internal/plugins/maintenance reconcileFixer.Apply Modify 1 reference
+internal/plugins/maintenance relinkBookCredit ModifyBookCreditsRespectingLocks 1 reference
+internal/plugins/maintenance repointBookRow ModifyBook 1 reference
+internal/plugins/maintenance rmFinishStepTwo Modify 1 reference
+internal/plugins/maintenance seriesPhantomRepointOne ModifyBook 1 reference
+internal/plugins/maintenance spWriteStore.ModifyBook Modify 1 reference
+internal/plugins/maintenance splitJoinedNarratorsCore ModifyBookCredits 1 reference
+internal/plugins/maintenance splitJoinedNarratorsCore SetBookNarrators 1 reference
+internal/plugins/maintenance unlinkAndDeleteAuthorVia ModifyBookCreditsRespectingLocks 1 reference
+internal/publishermerge respell ModifyBook 1 reference
+internal/reconcile applyMatch ModifyBook 1 reference
+internal/server mergeSeriesGroupHelper ModifyBook 1 reference
+internal/server writeStrippedSeriesPositions ModifyBook 1 reference
+internal/server/handlers/entities Handler.SplitCompositeAuthor SetBookAuthors 1 reference
+internal/server/handlers/entities Handler.SplitSeries ModifyBook 1 reference
+internal/server/handlers/entities ReclassifyAuthorAsNarrator SetBookAuthors 1 reference
+internal/server/handlers/entities ReclassifyAuthorAsNarrator SetBookNarrators 1 reference
+internal/server/handlers/entities repointPrimaryAuthor ModifyBook 1 reference
+
+# lifecycle
+internal/audiobooks AudiobookService.DeleteAudiobook ModifyBook 1 lifecycle
+internal/dedup MergeSplitBookClusterWithOptions ModifyBook 1 lifecycle
+internal/dedup applyFillEmpty ModifyBook 1 lifecycle
+internal/dedup applyFillEmpty SetBookAuthors 1 lifecycle
+internal/dedup softDeleteSplitSource ModifyBook 1 lifecycle
+internal/importer ImportService.ImportFile SetBookAuthors 1 lifecycle
+internal/importer ImportService.ImportFolder SetBookAuthors 1 lifecycle
+internal/maintenance/jobs ddMergeDuplicateBookSim ModifyBook 1 lifecycle
+internal/maintenance/jobs ddPromotePrimary ModifyBook 1 lifecycle
+internal/maintenance/jobs ddRetireFailed ModifyBook 1 lifecycle
+internal/maintenance/jobs ddSoftDeleteBookAt ModifyBook 1 lifecycle
+internal/maintenance/jobs ddUnlinkFromVersionGroup ModifyBook 1 lifecycle
+internal/maintenance/jobs purgeUADuplicatesJob.Run ModifyBook 1 lifecycle
+internal/maintenance/jobs repointVersionPrimaryJob.applyPair ModifyBook 3 lifecycle
+internal/maintenance/jobs vgUnlinkOutliers ModifyBook 1 lifecycle
+internal/merge Service.CombineBooksWithOptions ModifyBook 1 lifecycle
+internal/merge Service.mergeBooksWithOptions ModifyBook 4 lifecycle
+internal/merge Service.softDeleteAbsorbed ModifyBook 1 lifecycle
+internal/merge Service.writeCombineOverride ModifyBook 2 lifecycle
+internal/merge Service.writeCombineOverride SetBookAuthors 2 lifecycle
+internal/merge SoftDeleteBook ModifyBook 1 lifecycle
+internal/merge carryPlayCountMark ModifyBook 1 lifecycle
+internal/metafetch Service.mergeOne ModifyBook 1 lifecycle
+internal/organizer Service.CommitLanding UpdateBook 1 lifecycle
+internal/organizer Service.createOrganizedVersion ModifyBook 1 lifecycle
+internal/organizer Service.createOrganizedVersion UpdateBook 1 lifecycle
+internal/organizer Service.modifyBook ModifyBook 1 lifecycle
+internal/plugins/dedup quarantineChapterArtifactsCore ModifyBook 1 lifecycle
+internal/plugins/maintenance ApplyVersionGroup ModifyBook 1 lifecycle
+internal/plugins/maintenance carryApprovedDetails Modify 1 lifecycle
+internal/plugins/maintenance carryAuthorOnto ModifyBookAndCredits 1 lifecycle
+internal/plugins/maintenance carryField Modify 1 lifecycle
+internal/plugins/maintenance carryNarratorOnto ModifyBookAndCredits 1 lifecycle
+internal/plugins/maintenance carryRatingsInto Modify 1 lifecycle
+internal/plugins/maintenance carrySeries Modify 1 lifecycle
+internal/plugins/maintenance folderBooksFixer.applyGroup Modify 1 lifecycle
+internal/plugins/maintenance folderBooksFixer.applyGroup SetBookAuthors 1 lifecycle
+internal/plugins/maintenance folderBooksFixer.joinTarget Modify 1 lifecycle
+internal/plugins/maintenance folderBooksFixer.retire Modify 2 lifecycle
+internal/plugins/maintenance fragmentFixer.retitle Modify 1 lifecycle
+internal/plugins/maintenance fsApplier.retire ModifyBook 1 lifecycle
+internal/plugins/maintenance fsApplier.updateSurvivor ModifyBook 1 lifecycle
+internal/plugins/maintenance icRunner.removeVersionClone SetBookAuthors 1 lifecycle
+internal/plugins/maintenance journaledRetireWriter.SetMergedInto Modify 1 lifecycle
+internal/plugins/maintenance moveVersion ModifyBook 1 lifecycle
+internal/plugins/maintenance retireIntoWith Modify 2 lifecycle
+internal/plugins/maintenance staleMergeMarksFixer.Apply Modify 1 lifecycle
+internal/plugins/maintenance vgApplier.modify Modify 1 lifecycle
+internal/quarantine QuarantineService.QuarantineBook ModifyBook 1 lifecycle
+internal/reconcile ElectMissingPrimaries ModifyBook 1 lifecycle
+internal/reconcile FindBrokenSegmentBooks ModifyBook 1 lifecycle
+internal/reconcile MergeNoVGDuplicates ModifyBook 1 lifecycle
+internal/server transcodeLockedGroupWrite ModifyBook 1 lifecycle
+internal/server/handlers OrganizeHandler.organizeBookCore ModifyBook 1 lifecycle
+internal/server/handlers OrganizeHandler.organizeBookCore UpdateBook 1 lifecycle
+internal/server/handlers/audiobooks Handler.RelocateBookFiles ModifyBook 1 lifecycle
+internal/versionprimary writePlan.demote ModifyBook 1 lifecycle
+internal/versionprimary writePlan.write ModifyBook 1 lifecycle
+internal/versions ResumeVersionSwap ModifyBook 1 lifecycle
+internal/versions RunVersionSwap ModifyBook 1 lifecycle
+
+# undo
+internal/audiobooks RevertService.revertAuthorReclassifyCredits SetBookNarrators 1 undo
+internal/audiobooks RevertService.revertBookAuthorsModify ModifyBookAuthors 1 undo
+internal/audiobooks RevertService.revertCreditsBackfill ModifyBookCredits 1 undo
+internal/audiobooks RevertService.revertCreditsMove ModifyBookAuthors 1 undo
+internal/audiobooks RevertService.revertGhostJunction ModifyBookAuthors 1 undo
+internal/audiobooks RevertService.revertMergeCarryAuthorTwoStep ModifyBookAuthors 1 undo
+internal/audiobooks RevertService.revertTitleRelinkCredits ModifyBookAuthors 1 undo
+internal/audiobooks publisherAsWritten.ModifyBook ModifyBookPublisherAsWritten 1 undo
+internal/audiobooks recordedModifyBook ModifyBook 1 undo
+internal/audiobooks recordedModifyBookCredits ModifyBookCredits 1 undo
+internal/merge RestoreFromTrashLocked ModifyBook 1 undo
+internal/merge Service.applyUndo ModifyBook 3 undo
+internal/merge Service.applyUndo SetBookAuthors 2 undo
+internal/merge Service.restoreAbsorbedRow UpdateBook 1 undo
+internal/merge Service.restoreOneSibling ModifyBook 1 undo
+internal/metafetch Service.UndoFieldChange ModifyBook 1 undo
+internal/metafetch Service.putBack ModifyBook 1 undo
+internal/metafetch Service.revertAuthorCredits ModifyBookAuthors 1 undo
+internal/metafetch Service.undoAuthorCredits ModifyBookAuthors 1 undo
+internal/metafetch Service.undoNarratorCredits ModifyBookNarrators 1 undo
+internal/metafetch Service.undoRows ModifyBook 1 undo
+internal/plugins/maintenance icRunner.restorePriorPrimaries ModifyBook 1 undo
+internal/plugins/maintenance icRunner.restoreSourceState ModifyBook 2 undo
+internal/plugins/maintenance restoreVersion ModifyBook 1 undo
+internal/quarantine QuarantineService.UnquarantineBook ModifyBook 1 undo
+
+# person
+internal/audiobooks AudiobookService.updateAudiobook ModifyBook 3 person
+internal/audiobooks AudiobookService.updateAudiobook ModifyBookCredits 1 person
+internal/batch BatchService.ExecuteOperations ModifyBook 1 person
+internal/batch BatchService.lockedModify ModifyBook 2 person
+internal/books/store PebbleStore.UpdateBookRating ModifyBook 1 person
+internal/metadata BatchUpdateMetadata ModifyBook 1 person
+internal/metadata BatchUpdateMetadata ModifyBookAuthors 1 person
+internal/metafetch Service.MarkNoMatch ModifyBook 1 person
+internal/server/handlers AudienceHandler.writeAudience ModifyBookPreservingUpdatedAt 1 person
+internal/server/handlers DiagnosticsHandler.ApplySuggestions ModifyBook 1 person
+internal/server/handlers MetadataCacheHandler.ClearMetadataNoMatch ModifyBook 1 person
+internal/server/handlers VersionsHandler.modifyBook ModifyBook 1 person
+internal/server/handlers applySuggestionRespectingLocks ModifyBook 1 person
+internal/server/handlers/admindebug Handler.modifyRecord ModifyBook 1 person
+internal/server/handlers/audiobooks Handler.ReconcileAudiobookFiles ModifyBook 1 person
+
+# guarded
+internal/metafetch Service.applyAuthorCredit ModifyBookAuthors 1 guarded
+internal/metafetch Service.commitApplyUnderStripe ModifyBook 1 guarded
+internal/metafetch Service.fillMergeAuthor ModifyBookAuthors 1 guarded
+internal/metafetch Service.syncMetadataToLibraryCopy SetBookAuthors 1 guarded
+internal/metafetch Service.syncMetadataToLibraryCopy SetBookNarrators 1 guarded
+internal/plugins/maintenance swappedTitleAuthorFixer.Apply SetPrimaryAuthor 1 guarded
+internal/plugins/metafetch preservingModifier.ModifyBook ModifyBookPreservingUpdatedAt 1 guarded
+internal/repairs Writer.Modify ModifyBook 1 guarded
+internal/repairs Writer.ModifyBookAndCredits ModifyBookCredits 1 guarded
+internal/repairs Writer.ModifyCredits ModifyBookAuthors 1 guarded
+internal/repairs Writer.SetPrimaryAuthorFrom ModifyBook 1 guarded
+internal/server assignResolvedAuthorPreservingRecord ModifyBookAuthors 1 guarded
+internal/server/handlers/operations Handler.OptimizeDatabase SetBookAuthors 1 guarded
+internal/server/handlers/operations Handler.OptimizeDatabase SetBookNarrators 1 guarded
+
+# store
+internal/books/store ModifyBookCreditsRespectingLocks ModifyBookCredits 1 store
+internal/books/store ModifyBookRespectingLocks ModifyBook 1 store
+internal/books/store ModifyLiveBook ModifyBook 1 store
+internal/books/store ModifyLiveBookAuthors ModifyBookAuthors 1 store
+internal/books/store PebbleStore.ClearRescanFlagIfUntouched ModifyBook 1 store
+internal/books/store PebbleStore.MarkITunesSynced ModifyBook 1 store
+internal/books/store PebbleStore.MarkNeedsRescan ModifyBook 1 store
+internal/books/store PebbleStore.RecomputeBookAggregates ModifyBook 1 store
+internal/books/store PebbleStore.SetLastWrittenAt ModifyBookPreservingUpdatedAt 1 store
+internal/books/store PebbleStore.UpdateScanCache ModifyBook 1 store
+internal/books/store setNarratorsIfChanged SetBookNarrators 1 store
+internal/metafetch underBookWriteLock ModifyBook 1 store

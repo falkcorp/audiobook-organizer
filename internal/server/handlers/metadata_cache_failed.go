@@ -11,7 +11,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/outcomes"
 )
 
@@ -82,7 +81,7 @@ func failedKey(ids []string) string {
 }
 
 // failedCounts is the summary's `failed` block: per group, the failed books
-// that have a row in the panel and are in the library's default view. It is the
+// that have a row in the panel and are in review scope (inReviewScope). It is the
 // size of the list the chip shows, because the chip lists the panel's in-scope
 // rows filtered by the same set.
 func (h *MetadataCacheHandler) failedCounts(set *reviewOverlay) gin.H {
@@ -97,7 +96,7 @@ func (h *MetadataCacheHandler) failedCounts(set *reviewOverlay) gin.H {
 			}
 			for i := range set.rows {
 				row := &set.rows[i]
-				if _, ok := want[row.sum.BookID]; ok && database.InLibraryDefaultView(row.book) {
+				if _, ok := want[row.sum.BookID]; ok && inReviewScope(row.book) {
 					n++
 				}
 			}

@@ -1448,6 +1448,12 @@ func (mfs *Service) saveCover(bookID, coverURL string, replace bool) error {
 	// lock is taken.
 	localCoverURL := "/api/v1/covers/local/" + filepath.Base(coverPath)
 	updated, err := mfs.db.ModifyBook(bookID, func(row *database.Book) error {
+		// Nobody chose an auto-fetched cover, so a book trashed or merged away
+		// during the download keeps its own. (A merge survivor still gets it
+		// below.)
+		if !replace && row.IsRetired() {
+			return database.ErrSkipBookWrite
+		}
 		row.CoverURL = &localCoverURL
 		return nil
 	})

@@ -805,8 +805,9 @@ func synthesizeBookSignatureForBook(ctx context.Context, lock bookLocker, store 
 	// (audit A1#15).
 	//
 	// A nil row back means the book is gone: there is nothing to sign, and a
-	// gone book is a skip, not a failure.
-	_, err = store.ModifyBook(bookID, func(book *database.Book) error {
+	// gone book is a skip, not a failure. So is a retired one: it is not a book
+	// anything is compared against.
+	_, _, err = database.ModifyLiveBook(store, bookID, func(book *database.Book) error {
 		book.BookSigV1 = &sig
 		book.BookSigSegments = &preLen
 		book.BookSigBuiltAt = &now

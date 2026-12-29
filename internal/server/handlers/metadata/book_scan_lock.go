@@ -89,6 +89,10 @@ type QueuedApply struct {
 	// the conflict against the book as it is then, and the override lifts it
 	// only while the book still carries that ASIN (asinConflictRefusal).
 	OverrideASINConflict string `json:"override_asin_conflict,omitempty"`
+	// RetiredWhenQueued (QueuedApplyCandidate) is whether the book was already
+	// retired (in the trash, or merged into another book) when the person asked.
+	// See checkQueuedCandidate.
+	RetiredWhenQueued bool `json:"retired_when_queued,omitempty"`
 	// BookRowOnly (QueuedApplyCandidate) is the request's book_row_only.
 	BookRowOnly bool `json:"book_row_only,omitempty"`
 }
@@ -113,6 +117,12 @@ var ErrQueuedAlreadyApplied = errors.New("already applied: this queued change la
 // user can simply apply the change again.
 var ErrQueuedApplyStale = errors.New("this book was edited after the change was queued; nothing was applied")
 
+// ErrQueuedBookRetired is returned by RunQueuedApply when the book was put in
+// the trash or merged into another book after the apply was queued. A person may
+// apply a candidate to a retired book by hand, but this one picked it for a book
+// that was still in the library. Nothing is written.
+var ErrQueuedBookRetired = errors.New("this book was put in the trash or merged into another book after the change was queued; nothing was applied")
+
 // newQueuedApplyBatchID is the history batch id a queued apply's rows carry.
 func newQueuedApplyBatchID() string {
 	var b [12]byte
@@ -135,6 +145,13 @@ func (h *Handler) stampQueuedCandidate(q *QueuedApply) {
 			logger.SanitizeLogValue(q.BookID), err)
 	}
 	q.EditMark = mark
+	if h.store != nil {
+		// Unreadable counts as live: the queued run then refuses a retired
+		// book, and the person can apply again.
+		if b, berr := h.store.GetBookByID(q.BookID); berr == nil {
+			q.RetiredWhenQueued = b.IsRetired()
+		}
+	}
 }
 
 // checkQueuedCandidate decides, under the book's scan lock, whether the
@@ -144,7 +161,9 @@ func (h *Handler) stampQueuedCandidate(q *QueuedApply) {
 //     (ErrQueuedAlreadyApplied);
 //   - any other field-edit row: someone edited the book after the apply was
 //     queued, and the apply would overwrite them (ErrQueuedApplyStale);
-//   - none: run.
+//   - none: run, unless the book was retired since. A trash or a merge records
+//     no field edit, so the row itself is read (ErrQueuedBookRetired). A book
+//     that was already retired when the person asked runs: they chose it.
 //
 // The library scan's merge -- which the op was queued behind, and which
 // almost always rewrites the row from the file's tags -- writes no history,
@@ -166,6 +185,16 @@ func (h *Handler) checkQueuedCandidate(q QueuedApply) error {
 	if len(edits.Others) > 0 {
 		return fmt.Errorf("%w (edited since: %s). Apply the change again if you still want it; it will apply to the book as it is now",
 			ErrQueuedApplyStale, strings.Join(edits.Others, "; "))
+	}
+	if q.RetiredWhenQueued || h.store == nil {
+		return nil
+	}
+	book, err := h.store.GetBookByID(q.BookID)
+	if err != nil {
+		return fmt.Errorf("read book %s before its queued change: %w", q.BookID, err)
+	}
+	if book.IsRetired() {
+		return ErrQueuedBookRetired
 	}
 	return nil
 }

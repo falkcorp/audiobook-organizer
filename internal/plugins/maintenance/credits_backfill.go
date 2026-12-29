@@ -2500,7 +2500,8 @@ func (r *cbRun) planBook(id string) {
 		r.failPlan(id, fmt.Errorf("book %s: read book: %w", id, err))
 		return
 	}
-	if book == nil {
+	// A retired book (trashed, or merged into another) is left as it is.
+	if book == nil || book.IsRetired() {
 		if r.inScope(id) {
 			r.gone.Add(1)
 		}
@@ -3578,7 +3579,7 @@ func (r *cbRun) apply(pb *cbPlanned) {
 	var lockedHeld []string
 	updated, edit, err := r.env.mod.ModifyBookCredits(id, func(b *database.Book, credits *database.BookCreditsEdit) error {
 		cur := undo.CreditsBackfillStateOf(b, credits.Authors, credits.Narrators)
-		if !undo.SameCreditsBackfillState(cur, before) {
+		if b.IsRetired() || !undo.SameCreditsBackfillState(cur, before) {
 			return errCreditsBackfillChanged
 		}
 		held, lerr := r.lockedSince(id, plan)

@@ -1402,19 +1402,26 @@ func authorPathLinkApplyOne(
 
 	// (1) the credit. A resumed half-write already has it; re-writing would be
 	// a no-op anyway, and the callback refuses to touch a non-empty array.
-	if _, err := writer.ModifyBookAuthors(ch.BookID, func(cur []database.BookAuthor) ([]database.BookAuthor, error) {
+	retired, missing, err := database.ModifyLiveBookAuthors(writer, writer, ch.BookID, func(cur []database.BookAuthor) ([]database.BookAuthor, error) {
 		if len(cur) > 0 {
 			return nil, database.ErrSkipBookAuthorsWrite
 		}
 		return []database.BookAuthor{{BookID: ch.BookID, AuthorID: author.ID, Role: "author", Position: 0}}, nil
-	}); err != nil {
+	})
+	switch {
+	case err != nil:
 		return fail(err)
+	case missing:
+		return fail(fmt.Errorf("book vanished before the link"))
+	case retired:
+		ch.Outcome = authorPathLinkChangedSinceScan
+		return ch
 	}
 
 	// (2) the scalar, under the book's write lock, and only while it is still
 	// nil -- so a column another writer commits meanwhile is not reverted.
 	wrote := false
-	written, err := writer.ModifyBook(ch.BookID, func(cur *database.Book) error {
+	written, _, err := database.ModifyLiveBook(writer, ch.BookID, func(cur *database.Book) error {
 		if cur.AuthorID != nil {
 			return database.ErrSkipBookWrite
 		}
