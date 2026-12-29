@@ -318,7 +318,7 @@ func (j *titleRelinkJournal) journalCredits(bookID string, from, into int) (void
 	if full == nil {
 		return nil, fmt.Errorf("read book for journal: %s not found", bookID)
 	}
-	snap := undo.TitleRelinkCreditsSnapshot{AuthorID: full.AuthorID, Credits: credits}
+	snap := undo.NewCreditsSnapshot(full, credits)
 	oldJSON, err := json.Marshal(snap)
 	if err != nil {
 		return nil, err

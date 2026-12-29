@@ -641,6 +641,13 @@ func TestFragmentMergeCarry_AuthorReplacesPlaceholderAndRevertRestoresIt(t *test
 	a := seedCarryAuthors(t, f)
 	setCredits(t, f, survivor, a.placeholder, database.BookAuthor{AuthorID: a.placeholder, Role: "author", Position: 0})
 	setCredits(t, f, others[0], a.dick, database.BookAuthor{AuthorID: a.dick, Role: "author", Position: 0})
+	// The survivor displays another spelling than its linked row: the revert
+	// puts that spelling back, not the row's name.
+	_, err := f.s.SeedLegacyBookRowForTest(survivor, func(b *database.Book) error {
+		b.Author = &database.Author{ID: a.placeholder, Name: "unknown author (shown)"}
+		return nil
+	})
+	require.NoError(t, err)
 
 	const opID = "op-carry-author"
 	w := f.fragWriter(t, opID)
@@ -659,6 +666,8 @@ func TestFragmentMergeCarry_AuthorReplacesPlaceholderAndRevertRestoresIt(t *test
 	rb := carryBook(t, f, survivor)
 	require.NotNil(t, rb.AuthorID)
 	require.Equal(t, a.placeholder, *rb.AuthorID)
+	require.NotNil(t, rb.Author)
+	require.Equal(t, "unknown author (shown)", rb.Author.Name)
 	got = junction(t, f, survivor)
 	require.Len(t, got, 1)
 	require.Equal(t, a.placeholder, got[0].AuthorID)

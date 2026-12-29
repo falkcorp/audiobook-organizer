@@ -44,6 +44,9 @@ const (
 	// of its own or one promoted from metafetch.Store. A read stamps nothing,
 	// and hiding it changes what the consumer does without an error.
 	forwardedRead class = "forwarded read"
+	// gatedWrite: the real store has it and the wrapper has it too, its write a
+	// gated method of the wrapper's own.
+	gatedWrite class = "gated write"
 	// implementedByNoStore: no store implements it (a test double may), so the
 	// real store must not either. If one starts to, this fails until someone
 	// classifies it as a write or a read.
@@ -62,7 +65,7 @@ type capability struct {
 	// AsCapability call ("AsCapability[T]"), or the name of a database helper
 	// that resolves it (the scan below finds both).
 	sinks []string
-	// methods are the capability's methods, for the forwarded reads: the
+	// methods are the capability's methods, for the forwarded reads and gated writes: the
 	// wrapper's method set beyond metafetch.Store must be exactly these.
 	methods []string
 }
@@ -112,11 +115,10 @@ var capabilities = []capability{
 	// leaves the credits and reports NarratorCreditsLeft.
 	{name: "metafetch narrator credit undo", class: hiddenWrite, has: has[narratorCreditModifier],
 		sinks: []string{"AsCapability[narratorCreditModifier]"}},
-	// organize copying the source's chapters onto the library copy it creates.
-	// ensureLibraryCopy reaches it: a copy a gated run makes gets no chapters
-	// (organize logs it), and chapters-backfill reads them from the file.
-	{name: "organizer chapter carrier", class: hiddenWrite, has: has[chapterCarrier],
-		sinks: []string{"AsCapability[chapterCarrier]"}},
+	// organize copying the source's chapters onto the library copy it creates;
+	// ensureLibraryCopy reaches it.
+	{name: "organizer chapter carrier", class: gatedWrite, has: has[chapterCarrier],
+		sinks: []string{"AsCapability[chapterCarrier]"}, methods: []string{"GetChaptersForBook", "SaveChaptersForBook"}},
 
 	{name: "authorcredit alias lookup", class: forwardedRead, has: has[authorcredit.AliasFinder],
 		sinks: []string{"AsCapability[AliasFinder]"}, methods: []string{"FindAuthorByAlias"}},
@@ -198,7 +200,7 @@ func TestStoreCapabilitiesAreClassified(t *testing.T) {
 			switch c.class {
 			case hiddenWrite:
 				require.False(t, c.has(gated), "%s resolved through the gated store: it would be written past the gate", c.name)
-			case forwardedRead:
+			case forwardedRead, gatedWrite:
 				require.True(t, c.has(gated), "%s is hidden by the gated store: its consumer would read less through the gate", c.name)
 			case implementedByNoStore:
 				require.False(t, c.has(gated), c.name)
@@ -213,7 +215,7 @@ func TestStoreCapabilitiesAreClassified(t *testing.T) {
 }
 
 // The wrapper's methods beyond metafetch.Store are exactly the methods of the
-// forwarded reads that metafetch.Store does not already have, plus TitleCacheKey: a method added to
+// forwarded reads and gated writes that metafetch.Store does not already have, plus TitleCacheKey: a method added to
 // the wrapper (a capability offered by accident, or a forwarded read nobody
 // classified) fails here.
 func TestWrapperOffersNoMethodBeyondTheClassifiedReads(t *testing.T) {
@@ -225,7 +227,7 @@ func TestWrapperOffersNoMethodBeyondTheClassifiedReads(t *testing.T) {
 	// index is cached under (authorcredit.TitleCacheKeyer).
 	wantSet := map[string]bool{"TitleCacheKey": true}
 	for _, c := range capabilities {
-		if c.class != forwardedRead {
+		if c.class != forwardedRead && c.class != gatedWrite {
 			continue
 		}
 		for _, m := range c.methods {

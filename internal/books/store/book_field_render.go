@@ -137,9 +137,8 @@ func RestoreRenderedBookField(b *Book, jsonName, rendered string) error {
 		// projection" and puts the stored value back, so nil cannot clear
 		// them. "" renders the same as nil, so the compare-and-set still holds.
 		//
-		// Every other pointer goes to nil, which readers do tell from "": a
-		// merge fills a reader or a cover only when it is nil
-		// (reconcile.MergeBookMetadata), and the metadata_source_hash lookup
+		// Every other pointer goes to nil, which readers do tell from "": the
+		// metadata_source_hash lookup
 		// (GetBooksByMetadataSourceHash) reads any non-nil merged_into_book_id
 		// as merged, so an un-merged book holding "" would never be found as a
 		// duplicate again.

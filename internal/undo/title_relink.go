@@ -4,6 +4,7 @@
 package undo
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 
@@ -44,6 +45,14 @@ type TitleRelinkCreditsSnapshot struct {
 // name someone else than AuthorID does, and a revert has to put it back as it was.
 func NewCreditsSnapshot(book *database.Book, credits []database.BookAuthor) TitleRelinkCreditsSnapshot {
 	return TitleRelinkCreditsSnapshot{AuthorID: book.AuthorID, Credits: credits, Author: book.Author, AuthorKnown: true}
+}
+
+// SameAuthorCopy reports whether two display copies of an author (Book.Author)
+// are the same as a snapshot stores them.
+func SameAuthorCopy(a, b *database.Author) bool {
+	aj, aerr := json.Marshal(a)
+	bj, berr := json.Marshal(b)
+	return aerr == nil && berr == nil && bytes.Equal(aj, bj)
 }
 
 // TitleRelinkCreditsMove is NewValue of a ChangeTypeTitleRelinkCredits row.

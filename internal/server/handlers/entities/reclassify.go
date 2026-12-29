@@ -23,6 +23,8 @@ type ReclassifyStore interface {
 	reclassifyNarratorStore
 	// The books the author credits, the trash included (the delete sweeps it).
 	database.AuthorRelinkLister
+	// GetBookByID reads the author a book displays before it is repointed.
+	GetBookByID(id string) (*database.Book, error)
 	GetBookAuthors(bookID string) ([]database.BookAuthor, error)
 	SetBookAuthors(bookID string, authors []database.BookAuthor) error
 	bookModifier
@@ -270,6 +272,7 @@ func ReclassifyAuthorAsNarrator(store ReclassifyStore, authorID int, opts Reclas
 			var void func() error
 			var journaled *database.OperationChange
 			var journaledMove undo.AuthorCreditsMove
+			var journaledBefore undo.TitleRelinkCreditsSnapshot
 			if opts.Journal != nil {
 				primaryChanged := book.AuthorID != nil && *book.AuthorID == authorID
 				after := append([]database.BookAuthor{}, newAuthors...)
@@ -286,11 +289,23 @@ func ReclassifyAuthorAsNarrator(store ReclassifyStore, authorID int, opts Reclas
 					v := *book.AuthorID
 					primaryBefore = &v
 				}
-				row, rerr := undo.NewAuthorCreditsRow(undo.ChangeTypeAuthorReclassifyCredits, book.ID,
-					undo.TitleRelinkCreditsSnapshot{AuthorID: primaryBefore, Credits: append([]database.BookAuthor{}, bookAuthors...)}, move)
+				before := undo.TitleRelinkCreditsSnapshot{AuthorID: primaryBefore, Credits: append([]database.BookAuthor{}, bookAuthors...)}
+				var row *database.OperationChange
+				var rerr error
+				if primaryChanged {
+					// The repoint replaces the book's display copy of its author, which
+					// can name someone else than the primary id does.
+					var stored *database.Book
+					if stored, rerr = store.GetBookByID(book.ID); rerr == nil && stored != nil {
+						before.Author, before.AuthorKnown = stored.Author, true
+					}
+				}
+				if rerr == nil {
+					row, rerr = undo.NewAuthorCreditsRow(undo.ChangeTypeAuthorReclassifyCredits, book.ID, before, move)
+				}
 				if rerr == nil {
 					void, rerr = opts.Journal.step(row)
-					journaled, journaledMove = row, move
+					journaled, journaledMove, journaledBefore = row, move, before
 				}
 				if rerr != nil {
 					// An unjournaled reclassify cannot be undone, so it does not happen.
@@ -305,7 +320,21 @@ func ReclassifyAuthorAsNarrator(store ReclassifyStore, authorID int, opts Reclas
 				}
 				return false, nil
 			}
-			if !repointPrimaryAuthor(store, &book, authorID, successor) && journaled != nil && journaledMove.PrimaryChanged {
+			repointed, displaced := repointPrimaryAuthor(store, &book, authorID, successor)
+			if repointed && journaled != nil && !(journaledBefore.AuthorKnown && undo.SameAuthorCopy(journaledBefore.Author, displaced)) {
+				// Another writer changed the author the book displays after the row was
+				// journaled: the undo puts back the one this write replaced.
+				journaledBefore.Author, journaledBefore.AuthorKnown = displaced, true
+				ov, uerr := json.Marshal(journaledBefore)
+				if uerr == nil {
+					journaled.OldValue = string(ov)
+					uerr = database.RecordOperationChange(opts.Journal.Store, journaled)
+				}
+				if uerr != nil {
+					skipped = append(skipped, fmt.Sprintf("book %s: undo row not updated to the author it replaced: %v", book.ID, uerr))
+				}
+			}
+			if !repointed && journaled != nil && journaledMove.PrimaryChanged {
 				// The credit moved but the primary did not (the write failed, or another
 				// writer repointed it meanwhile). A row that still claimed the repoint
 				// made the revert read the untouched primary as "already back", then
@@ -459,20 +488,20 @@ func unknownAuthor(store unknownAuthorStore) (*database.Author, error) {
 //
 // It reports whether it wrote the primary: false for a book whose primary is not
 // the deleted author, a refused or failed write, and a row another writer
-// repointed meanwhile.
-func repointPrimaryAuthor(store bookModifier, book *database.BookCore, deletedAuthorID int, newPrimary *database.Author) (wrote bool) {
+// repointed meanwhile. displaced is the author the book displayed before.
+func repointPrimaryAuthor(store bookModifier, book *database.BookCore, deletedAuthorID int, newPrimary *database.Author) (wrote bool, displaced *database.Author) {
 	if book == nil {
-		return false
+		return false, nil
 	}
 	// Only the books whose PRIMARY author is the doomed one need repointing;
 	// for the rest the junction rewrite was the whole job.
 	if book.AuthorID == nil || *book.AuthorID != deletedAuthorID {
-		return false
+		return false, nil
 	}
 	if newPrimary == nil {
 		entitiesLog.Warn("author repoint: no successor given, refusing to clear AuthorID book=%s author=%d",
 			book.ID, deletedAuthorID)
-		return false
+		return false, nil
 	}
 	id := newPrimary.ID
 	newID := &id
@@ -494,6 +523,7 @@ func repointPrimaryAuthor(store bookModifier, book *database.BookCore, deletedAu
 			wrote = false
 			return database.ErrSkipBookWrite
 		}
+		displaced = b.Author
 		b.AuthorID = newID
 		b.Author = newPrimary
 		wrote = true
@@ -503,11 +533,11 @@ func repointPrimaryAuthor(store bookModifier, book *database.BookCore, deletedAu
 	case err != nil:
 		entitiesLog.Warn("author repoint: failed to update book %s to author %d: %s",
 			book.ID, id, err.Error())
-		return false
+		return false, nil
 	case updated == nil:
 		entitiesLog.Warn("author repoint: book %s no longer exists, nothing to repoint from author %d",
 			book.ID, deletedAuthorID)
-		return false
+		return false, nil
 	}
-	return wrote
+	return wrote, displaced
 }

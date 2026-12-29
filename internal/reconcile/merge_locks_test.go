@@ -84,3 +84,24 @@ func TestMergeBookMetadata_LockableNamesAreTheVocabulary(t *testing.T) {
 		require.Contains(t, merged, want)
 	}
 }
+
+// A text field holding "" is as empty as a missing one: the merge fills it,
+// unless the user locked it blank.
+func TestMergeBookMetadata_FillsEmptyTextFields(t *testing.T) {
+	loser := &database.Book{ID: "l", Narrator: new("N"), Publisher: new("P"), Description: new("D"), ASIN: new("A"), CoverURL: new("C")}
+	blank := func() *database.Book {
+		return &database.Book{ID: "w", Narrator: new(""), Publisher: new(" "), Description: new(""), ASIN: new("Mine"), CoverURL: new("")}
+	}
+	winner := blank()
+	merged, err := mergeBookMetadataRespectingLocks(lockedReader("other"), winner, loser)
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{"narrator", "publisher", "description", "cover_url"}, merged)
+	require.Equal(t, []string{"N", "P", "D", "Mine", "C"},
+		[]string{*winner.Narrator, *winner.Publisher, *winner.Description, *winner.ASIN, *winner.CoverURL})
+
+	winner = blank()
+	merged, err = mergeBookMetadataRespectingLocks(lockedReader("w", database.FieldKeyNarrator), winner, loser)
+	require.NoError(t, err)
+	require.NotContains(t, merged, "narrator")
+	require.Equal(t, "", *winner.Narrator)
+}

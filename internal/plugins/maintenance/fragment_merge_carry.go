@@ -1064,7 +1064,7 @@ func carryAuthorOnto(store OpsStore, w *repairs.Writer, dir, survivorID string, 
 			return repairs.UndoEntry{}, lerr
 		}
 		after := append([]database.BookAuthor(nil), want...)
-		snap, merr := json.Marshal(undo.TitleRelinkCreditsSnapshot{AuthorID: primaryBefore, Credits: append([]database.BookAuthor{}, c.Authors...)})
+		snap, merr := json.Marshal(undo.NewCreditsSnapshot(book, append([]database.BookAuthor{}, c.Authors...)))
 		if merr != nil {
 			return repairs.UndoEntry{}, fmt.Errorf("encode credits of %s: %w", survivorID, merr)
 		}
