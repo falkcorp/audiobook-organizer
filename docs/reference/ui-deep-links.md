@@ -51,7 +51,7 @@ the address, and `page` is always 1-based in a URL.
 | `/versions` | Trash / Purged / Swaps tab, trash-run filter | `tab=trash\|purged\|swaps` (trash omitted; a `set` link implies its tab), `op`, `set` | done (`op`, `set` existing) |
 | `/users` | user whose sign-ins-and-data panel is open | `footprint=<userId>` | done |
 | `/review` | lane, spine view mode | `lane=all\|metadata\|dupes\|authors\|regroup\|repairs` (all, the queue of everything that needs the owner, omitted), `mode=two-column\|candidates` (compact omitted) | done |
-| `/review` all | the section scrolled to on load | `section=metadata\|needs_attention\|dupes\|regroup\|authors\|repairs` | done |
+| `/review` all | the section scrolled to on load | `section=metadata\|needs_attention\|dupes\|regroup\|authors\|repairs\|held` | done |
 | `/review` dupes | sub-view, layer, band, one-book filter | `view=labels\|suspicious`, `layer=exact\|acoustid\|embedding\|book_signature\|metadata_hash_match\|llm\|manual`, `band=high\|medium\|low` (the dedup band values; others are removed), `book` | done (`band`, `book` existing) |
 | `/review` dupes (Clusters view, `mode=candidates`) | By-series toggle | `group=series` | done |
 | `/review` metadata | the summary chip whose books the list shows | `chip=matched\|no_match\|total\|errors\|no_candidates\|resolved_no_candidates\|identity_stale\|stale\|deferred\|outside_view\|failed_search\|failed_apply\|failed_files` (absent = no chip; unknown values ignored) | done |

@@ -3,6 +3,7 @@
 
 import { it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
 import { PendingScanList } from './PendingScanList';
 import { retryPendingScan } from '../../services/api';
 vi.mock('../../hooks/useLibraryPermission', () => ({ useHasPermission: () => true }));
@@ -26,7 +27,7 @@ vi.mock('../../services/api', async (importOriginal) => ({
   retryPendingScan: vi.fn(async () => {}),
 }));
 it('reports pending folders separately and retries only failed rows', async () => {
-  render(<PendingScanList />);
+  render(<PendingScanList />, { wrapper: MemoryRouter });
   fireEvent.click(await screen.findByText('Pending scan (3)'));
   expect(await screen.findByText('Processing')).toBeTruthy();
   expect(screen.getByText('Waiting for deep scan')).toBeTruthy();
