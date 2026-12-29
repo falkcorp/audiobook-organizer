@@ -248,6 +248,17 @@ func (mfs *Service) FetchMetadataForBook(ctx context.Context, id string, intent 
 		return nil, rejErr
 	}
 
+	// Score all results and pick the best; reject if below quality threshold.
+	// Pass the transcribed title too (when present) so its significant
+	// words contribute to F1 base scoring alongside the curated title.
+	scoreTitles := []string{searchTitle, book.Title}
+	if th.title != "" {
+		scoreTitles = append(scoreTitles, th.title)
+	}
+	bestMatch := func(rs []metadata.BookMetadata) []metadata.BookMetadata {
+		return mfs.bestTitleMatchForBook(book, rs, currentAuthor, currentNarrator, scoreTitles...)
+	}
+
 	var lastErr error
 	var reviewOnlyFound, ownerRejectedFound []string
 	for _, src := range sources {
@@ -266,11 +277,13 @@ func (mfs *Service) FetchMetadataForBook(ctx context.Context, id string, intent 
 		// The row is only replayed when it was fetched for the book's CURRENT
 		// identity (A3#14): a result cached under a garbage title must not
 		// survive the user correcting the title or author.
-		maxAge := time.Duration(config.AppConfig.MetadataFetchCacheTTLDays) * 24 * time.Hour
+		maxAge := fetchCacheMaxAge()
 		searchIdentity := mfs.fetchCacheIdentity(book)
 		if cached, _, cerr := database.CachedMetadataForProvider(mfs.db, id, metadata.ProviderIDOf(src), src.Name(), searchIdentity, maxAge); cerr == nil && cached != nil {
 			var cachedResults []metadata.BookMetadata
-			if jerr := json.Unmarshal(cached.Results, &cachedResults); jerr == nil && len(cachedResults) > 0 {
+			if jerr := json.Unmarshal(cached.Results, &cachedResults); jerr == nil && len(cachedResults) > 0 &&
+				// A row old enough to ask again is replayed only when it holds the book.
+				(!answerPastUnmatchedAge(cached.CachedAt) || len(bestMatch(cachedResults)) > 0) {
 				// Self-correct stale entries: the fetch cache stores parsed
 				// []BookMetadata, and entries cached BEFORE the year-kind flag
 				// (PublishYearIsAudiobookRelease, #1940) shipped deserialize with
@@ -382,18 +395,9 @@ func (mfs *Service) FetchMetadataForBook(ctx context.Context, id string, intent 
 			slog.Debug("returned 0 results for", "name", src.Name(), "value", searchTitle)
 		}
 		if len(results) > 0 {
-			// Score all results and pick the best; reject if below quality threshold.
-			// Pass the transcribed title too (when present) so its significant
-			// words contribute to F1 base scoring alongside the curated title.
-			scoreTitles := []string{searchTitle, book.Title}
-			if th.title != "" {
-				scoreTitles = append(scoreTitles, th.title)
-			}
 			// The owner's rejections: a rejected best record falls through to
 			// the source's next acceptable record, then to the next source.
-			scored, ownerRejected := pickNotRejected(results, rejected, src.Name(), func(rs []metadata.BookMetadata) []metadata.BookMetadata {
-				return mfs.bestTitleMatchForBook(book, rs, currentAuthor, currentNarrator, scoreTitles...)
-			})
+			scored, ownerRejected := pickNotRejected(results, rejected, src.Name(), bestMatch)
 			if ownerRejected {
 				autoFetchLog.Debug("auto-fetch: every acceptable %s match for %q is one the owner rejected; not applied",
 					src.Name(), logger.SanitizeLogValue(searchTitle))

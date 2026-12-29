@@ -12,6 +12,7 @@ package metafetch
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"sync"
 	"time"
 
@@ -32,8 +33,37 @@ const pcacheName = database.PCacheMetricName
 // pcacheMissBypass: the caller forced a refresh, so the read was skipped.
 const pcacheMissBypass = "bypass"
 
-// pcacheProductTTL is how long a found product (P2, by ASIN) is replayed.
-const pcacheProductTTL = 30 * 24 * time.Hour
+// unmatchedAnswerMaxAge bounds a stored non-empty answer that holds nothing
+// for the book asking: a provider with no entry for a book usually answers with
+// other books, which is "not listed yet" for this one, and the book may be
+// listed later. Past this age such an answer is asked again, whatever
+// metadata_fetch_cache_ttl_days says (0, its default, would otherwise pin the
+// book to it for good). An answer that does hold the book is not affected.
+const unmatchedAnswerMaxAge = 180 * 24 * time.Hour
+
+// answerPastUnmatchedAge reports whether an answer given at askedAt is old
+// enough to ask again if it holds nothing for the book asking.
+func answerPastUnmatchedAge(askedAt time.Time) bool {
+	return pcacheNow().Sub(askedAt) > unmatchedAnswerMaxAge
+}
+
+// unmatchedAnswerDue reports whether a stored non-empty answer to the question
+// title is asked again: it is past unmatchedAnswerMaxAge and kept, what the
+// question's own filter left of it, does not hold the book. A filtered question
+// (a derived title, a series slot) has judged that already; the literal title
+// question has no filter and pools everything, so there one record must carry
+// the title asked.
+func unmatchedAnswerDue(kept []metadata.BookMetadata, filtered bool, title string, askedAt time.Time) bool {
+	if !answerPastUnmatchedAge(askedAt) {
+		return false
+	}
+	if filtered {
+		return len(kept) == 0
+	}
+	return !slices.ContainsFunc(kept, func(r metadata.BookMetadata) bool {
+		return transcribedTitleAgrees(r.Title, r.SeriesPosition, title)
+	})
+}
 
 // pcacheNow is the cache's clock; tests replace it to age entries.
 var pcacheNow = time.Now
@@ -63,29 +93,20 @@ func negativeTTL(provider string) time.Duration {
 	return time.Duration(days) * 24 * time.Hour
 }
 
-// questionTTL is the P1 rule for provider: positive answers live for the
-// fetch-cache TTL (metadata_fetch_cache_ttl_days), empty ones for the
-// provider's negative TTL.
-func questionTTL(provider string) database.PCacheTTL {
+// answerTTL is the rule for a P1 question and a P2 product alike: a found
+// answer lives for the fetch-cache TTL (metadata_fetch_cache_ttl_days, 0 for
+// good), an empty one ("no such product" included) for the provider's negative
+// TTL.
+func answerTTL(provider string) database.PCacheTTL {
 	return database.PCacheTTL{Positive: fetchCacheMaxAge(), Negative: negativeTTL(provider)}
 }
 
-// productTTL is the P2 rule: a found product for 30 days, a "no such
-// product" for the provider's negative TTL.
-func productTTL(provider string) database.PCacheTTL {
-	return database.PCacheTTL{Positive: pcacheProductTTL, Negative: negativeTTL(provider)}
-}
-
-// PCacheTTLFor is the TTL rule the read path applies to a stored row of kind
-// (database.PCacheKindQuestion or database.PCacheKindProduct) from provider:
-// questionTTL for a question, productTTL for a product. The sweep and the
-// counts judge rows with it (database.PCacheTTLRule), so they call a row
-// expired exactly when a read would not serve it.
-func PCacheTTLFor(kind, provider string) database.PCacheTTL {
-	if kind == database.PCacheKindProduct {
-		return productTTL(provider)
-	}
-	return questionTTL(provider)
+// PCacheTTLFor is the TTL rule the read path applies to a stored row from
+// provider, whatever its kind (answerTTL). The sweep and the counts judge rows
+// with it (database.PCacheTTLRule), so they call a row expired exactly when no
+// read would serve it.
+func PCacheTTLFor(_, provider string) database.PCacheTTL {
+	return answerTTL(provider)
 }
 
 // pcacheRead reads one entry and records the decision on the
@@ -158,7 +179,7 @@ type cacheUse struct {
 // answer elsewhere keeps its age. use.bypass skips the read; use.readOnly
 // skips the write.
 func cachedCall[T any](store database.PCacheStore, provider, endpoint, key string, use cacheUse, call func() ([]T, error)) (rs []T, askedAt time.Time, err error) {
-	ttl := questionTTL(provider)
+	ttl := answerTTL(provider)
 	if use.bypass {
 		metrics.RecordCacheMiss(pcacheName, pcacheMissBypass)
 	} else if e, ok := pcacheRead(store, key, ttl); ok {

@@ -174,7 +174,7 @@ func TestSearchCache_EmptyForcedRefreshKeepsGoodRow(t *testing.T) {
 // for providerID: nil when there is none or it records "no such ASIN".
 func cachedASINRow(t *testing.T, svc *Service, _ *database.Book, providerID string) *metadata.BookMetadata {
 	t.Helper()
-	entry, _, err := database.GetPCache(svc.db, database.PCacheASINKey(providerID, readThroughASIN, ""), productTTL(providerID), pcacheNow())
+	entry, _, err := database.GetPCache(svc.db, database.PCacheASINKey(providerID, readThroughASIN, ""), answerTTL(providerID), pcacheNow())
 	require.NoError(t, err)
 	if entry == nil || entry.Empty {
 		return nil

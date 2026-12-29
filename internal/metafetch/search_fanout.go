@@ -295,6 +295,11 @@ func poolHasStrong(states []*fanoutSource, c strongCriteria) bool {
 // after the read on both paths, so a strict variant that keeps nothing can
 // never make another book's looser variant read "no answer".
 //
+// A stored answer that does not hold the book (unmatchedAnswerDue) is this book's "not listed yet":
+// past unmatchedAnswerMaxAge it is asked again. When that ask comes back empty
+// the stored answer is kept (another book may match it) and restamped, so the
+// question is not asked again on every later search.
+//
 // With it off, the book's per-variant row is read and written, and only a
 // non-empty answer is cached, exactly as before the shared cache.
 func (mfs *Service) askVariant(p fanoutParams, st *fanoutSource, v queryVariant) {
@@ -302,6 +307,7 @@ func (mfs *Service) askVariant(p fanoutParams, st *fanoutSource, v queryVariant)
 	provider := metadata.ProviderKey(st.src)
 	shared := sharedCacheEnabled()
 	var endpoint, pkey string
+	var unmatched []metadata.BookMetadata // the stored answer being asked again
 	if shared {
 		endpoint, pkey = variantQuestion(provider, v)
 		p.pkeys.add(provider, pkey)
@@ -312,17 +318,21 @@ func (mfs *Service) askVariant(p fanoutParams, st *fanoutSource, v queryVariant)
 			metrics.RecordCacheMiss(pcacheName, pcacheMissBypass)
 		}
 	} else {
-		if rs, ok := mfs.variantFromCache(p, st, v, provider, endpoint, pkey); ok {
+		if rs, askedAt, ok := mfs.variantFromCache(p, st, v, provider, endpoint, pkey); ok {
 			// Entries cached before #1940 lack the year-kind flag; re-derive
 			// it from the source, as the per-provider replay does.
 			isRelease := metadata.SourceProducesAudiobookReleaseYear(st.name)
 			for i := range rs {
 				rs[i].PublishYearIsAudiobookRelease = isRelease
 			}
-			metrics.IncMetadataFetch(provider, metrics.FetchSourceCacheHit)
-			metrics.RecordCacheHit(searchCacheName)
-			st.results = append(st.results, p.accept(v, rs)...)
-			return
+			kept := p.accept(v, rs)
+			if len(rs) == 0 || !unmatchedAnswerDue(kept, v.filter != nil || v.slotSeries != "", v.Title, askedAt) {
+				metrics.IncMetadataFetch(provider, metrics.FetchSourceCacheHit)
+				metrics.RecordCacheHit(searchCacheName)
+				st.results = append(st.results, kept...)
+				return
+			}
+			unmatched = rs
 		}
 		metrics.IncMetadataFetch(provider, metrics.FetchSourceCacheMiss)
 		metrics.RecordCacheMiss(searchCacheName, searchCacheMissNotCached)
@@ -345,11 +355,15 @@ func (mfs *Service) askVariant(p fanoutParams, st *fanoutSource, v queryVariant)
 			logger.SanitizeLogValue(v.Title), logger.SanitizeLogValue(v.Author), err)
 		return
 	}
+	toStore := rs
+	if len(rs) == 0 {
+		toStore = unmatched
+	}
 	switch {
 	case shared:
-		pcacheWrite(mfs.db, pkey, provider, endpoint, rs, len(rs) == 0, questionTTL(provider), time.Time{})
-	case len(rs) > 0:
-		if blob, merr := json.Marshal(rs); merr == nil {
+		pcacheWrite(mfs.db, pkey, provider, endpoint, toStore, len(toStore) == 0, answerTTL(provider), time.Time{})
+	case len(toStore) > 0:
+		if blob, merr := json.Marshal(toStore); merr == nil {
 			if perr := database.PutCachedMetadataFetch(mfs.db, p.bookID, variantCacheSource(st.src, v), p.identity, blob, 0); perr != nil {
 				searchFanoutLog.Warn("search variant cache put failed: book=%s source=%s err=%v",
 					logger.SanitizeLogValue(p.bookID), st.name, perr)
@@ -363,29 +377,29 @@ func (mfs *Service) askVariant(p fanoutParams, st *fanoutSource, v queryVariant)
 
 // variantFromCache is askVariant's read: the shared P1 row when pkey is set
 // (an empty raw answer is a hit with no results), then the book's legacy
-// per-variant row. ok reports a hit.
-func (mfs *Service) variantFromCache(p fanoutParams, st *fanoutSource, v queryVariant, provider, endpoint, pkey string) ([]metadata.BookMetadata, bool) {
+// per-variant row. askedAt is when the provider gave the answer; ok reports a
+// hit.
+func (mfs *Service) variantFromCache(p fanoutParams, st *fanoutSource, v queryVariant, provider, endpoint, pkey string) (rs []metadata.BookMetadata, askedAt time.Time, ok bool) {
 	if pkey != "" {
-		if e, hit := pcacheRead(mfs.db, pkey, questionTTL(provider)); hit {
+		if e, hit := pcacheRead(mfs.db, pkey, answerTTL(provider)); hit {
 			if rs, ok := decodeEntry[metadata.BookMetadata](e); ok {
-				return rs, true
+				return rs, e.AskedAt, true
 			}
 		}
 	}
 	cached, _, err := database.GetCachedMetadataFetchWithMaxAge(mfs.db, p.bookID, variantCacheSource(st.src, v), p.identity, fetchCacheMaxAge())
 	if err != nil || cached == nil {
-		return nil, false
+		return nil, time.Time{}, false
 	}
-	var rs []metadata.BookMetadata
 	if json.Unmarshal(cached.Results, &rs) != nil {
-		return nil, false
+		return nil, time.Time{}, false
 	}
 	if pkey != "" && len(rs) > 0 {
 		// Read old, write new: the legacy row is the same question's raw
 		// answer, so it is valid for every book; it keeps its age.
-		pcacheWrite(mfs.db, pkey, provider, endpoint, rs, false, questionTTL(provider), cached.CachedAt)
+		pcacheWrite(mfs.db, pkey, provider, endpoint, rs, false, answerTTL(provider), cached.CachedAt)
 	}
-	return rs, true
+	return rs, cached.CachedAt, true
 }
 
 // searchCacheName is the {cache} label of the interactive/batch SEARCH's
@@ -429,7 +443,7 @@ func asinCacheSource(providerID, asin string) string {
 //
 // With metadata_fetch.shared_cache on, the cache is the shared product row
 // (P2, pcache:asin:<provider>:<ASIN>), then the book's legacy per-book row as
-// a fallback. A found record is kept 30 days. A "no such ASIN" -- lookupASIN
+// a fallback. A found record is kept for metadata_fetch_cache_ttl_days. A "no such ASIN" -- lookupASIN
 // returns (nil, nil) ONLY for the provider's not-found, never for an error or
 // a throttle refusal -- is stored as an empty negative entry for the
 // provider's negative TTL, and never replaces a fresh found record
@@ -461,7 +475,7 @@ func (mfs *Service) cachedLookupASIN(p fanoutParams, providerID, asin string) (*
 		}
 	} else {
 		if shared {
-			if e, hit := pcacheRead(mfs.db, pkey, productTTL(providerID)); hit {
+			if e, hit := pcacheRead(mfs.db, pkey, answerTTL(providerID)); hit {
 				if rs, ok := decodeEntry[metadata.BookMetadata](e); ok {
 					metrics.IncMetadataFetch(providerID, metrics.FetchSourceCacheHit)
 					metrics.RecordCacheHit(searchCacheName)
@@ -482,7 +496,7 @@ func (mfs *Service) cachedLookupASIN(p fanoutParams, providerID, asin string) (*
 				metrics.IncMetadataFetch(providerID, metrics.FetchSourceCacheHit)
 				metrics.RecordCacheHit(searchCacheName)
 				if shared {
-					pcacheWrite(mfs.db, pkey, providerID, EndpointLookupASIN, rs[:1], false, productTTL(providerID), cached.CachedAt)
+					pcacheWrite(mfs.db, pkey, providerID, EndpointLookupASIN, rs[:1], false, answerTTL(providerID), cached.CachedAt)
 				}
 				return &rs[0], nil
 			}
@@ -499,7 +513,7 @@ func (mfs *Service) cachedLookupASIN(p fanoutParams, providerID, asin string) (*
 		if res != nil {
 			rs = []metadata.BookMetadata{*res}
 		}
-		pcacheWrite(mfs.db, pkey, providerID, EndpointLookupASIN, rs, res == nil, productTTL(providerID), time.Time{})
+		pcacheWrite(mfs.db, pkey, providerID, EndpointLookupASIN, rs, res == nil, answerTTL(providerID), time.Time{})
 		return res, nil
 	}
 	if res == nil {

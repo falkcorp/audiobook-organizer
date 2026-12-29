@@ -166,7 +166,7 @@
   "MetadataFetch.NegativeTTLDays.Google": 7,
   "MetadataFetch.NegativeTTLDays.OpenLibrary": 30,
   "MetadataFetch.SharedCache": true,
-  "MetadataFetchCacheTTLDays": 180,
+  "MetadataFetchCacheTTLDays": 0,
   "MetadataReviewModel": "gpt-5-mini",
   "MetadataScoring.BulkFetchWorkers": 4,
   "MetadataScoring.CompilationPenalty": 0.15,

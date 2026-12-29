@@ -280,7 +280,7 @@ func WalkSourceChain(
 		if shared {
 			for ; start < len(attempts); start++ {
 				a := attempts[start]
-				e, hit := pcacheRead(store, a.key, questionTTL(slotKey))
+				e, hit := pcacheRead(store, a.key, answerTTL(slotKey))
 				if !hit {
 					break
 				}
@@ -289,8 +289,12 @@ func WalkSourceChain(
 					break
 				}
 				pkeys.add(slotKey, a.key)
+				stored := len(res)
 				if a.variant != nil {
 					res = keepVariant(res, *a.variant, author)
+				}
+				if stored > 0 && unmatchedAnswerDue(res, a.variant != nil, a.query, e.AskedAt) {
+					break // not listed when it was asked; ask again (askRung)
 				}
 				if len(res) > 0 {
 					markReleaseYear(res, name)
@@ -348,17 +352,10 @@ func WalkSourceChain(
 				var res []metadata.BookMetadata
 				var err error
 				var cachedAt time.Time // non-zero: this rung was answered from P1
-				switch {
-				case !shared:
+				if shared {
+					res, cachedAt, err = askRung(store, slotKey, a, author)
+				} else {
 					res, err = a.run()
-				case i == start:
-					// Known miss from the replay above: ask, and store.
-					res, err = a.run()
-					if err == nil {
-						pcacheWrite(store, a.key, slotKey, a.endpoint, res, len(res) == 0, questionTTL(slotKey), time.Time{})
-					}
-				default:
-					res, cachedAt, err = cachedCall(store, slotKey, a.endpoint, a.key, cacheUse{}, a.run)
 				}
 				if shared && err == nil {
 					pkeys.add(slotKey, a.key)
@@ -425,6 +422,33 @@ type chainAttempt struct {
 	endpoint string        // P1 endpoint (marketplace applied); "" when the shared cache is off
 	key      string        // P1 key; "" when the shared cache is off
 	run      func() ([]metadata.BookMetadata, error)
+}
+
+// askRung answers one rung from P1 or live, storing a live answer. A stored
+// answer that does not hold the book is asked again (unmatchedAnswerDue); when that ask comes back empty the stored answer is
+// kept and restamped (askVariant's rule).
+func askRung(store database.PCacheStore, provider string, a chainAttempt, author string) (res []metadata.BookMetadata, cachedAt time.Time, err error) {
+	res, cachedAt, err = cachedCall(store, provider, a.endpoint, a.key, cacheUse{}, a.run)
+	if err != nil || cachedAt.IsZero() || len(res) == 0 {
+		return res, cachedAt, err
+	}
+	kept := res
+	if a.variant != nil {
+		kept = keepVariant(res, *a.variant, author)
+	}
+	if !unmatchedAnswerDue(kept, a.variant != nil, a.query, cachedAt) {
+		return res, cachedAt, nil
+	}
+	stored := res
+	if res, err = a.run(); err != nil {
+		return nil, time.Time{}, err
+	}
+	toStore := res
+	if len(res) == 0 {
+		toStore = stored
+	}
+	pcacheWrite(store, a.key, provider, a.endpoint, toStore, false, answerTTL(provider), time.Time{})
+	return res, time.Time{}, nil
 }
 
 // chainAttempts is a source's query ladder for one book, most specific

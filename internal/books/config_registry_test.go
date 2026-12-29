@@ -369,6 +369,8 @@ var defaultsMovedSinceHEAD = map[config.Path]struct{ head, now any }{
 	// 2026-12-22: automatic merging put 44 books in the trash whose only whole
 	// copy they were. It runs only where someone switched it on.
 	"modules.books.dedup.auto_merge_enabled": {head: true, now: false},
+	// 2026-12-28 (issue 5925): a found provider answer is kept for good.
+	"modules.books.metadata.fetch_cache_ttl_days": {head: float64(180), now: float64(0)},
 }
 
 func isString(v any) bool { _, ok := v.(string); return ok }

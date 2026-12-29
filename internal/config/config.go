@@ -1575,7 +1575,7 @@ type Config struct {
 	// MetadataFetchCacheTTLDays is how long (in days) the DB-backed metadata
 	// fetch cache (Audible/Audnexus/etc. API results) is considered fresh: the
 	// per-book rows and the shared provider-answer cache's non-empty answers.
-	// 0 means never expire. Default DefaultMetadataFetchCacheTTLDays (180).
+	// 0 means never expire. Default DefaultMetadataFetchCacheTTLDays (0).
 	MetadataFetchCacheTTLDays int `json:"metadata_fetch_cache_ttl_days"`
 	// MetadataFetch holds the metadata_fetch.* settings of the shared
 	// provider-answer cache (pcache:, see MetadataFetchConfig).
@@ -2307,8 +2307,11 @@ func EffectiveBackupRetentionDays() int {
 }
 
 // DefaultMetadataFetchCacheTTLDays is metadata_fetch_cache_ttl_days's
-// default: how long a non-empty cached provider answer stays fresh.
-const DefaultMetadataFetchCacheTTLDays = 180
+// default: how long a non-empty cached provider answer stays fresh. 0 keeps it
+// for good: a book's catalog record rarely changes, an edited title or author
+// is a new question, and "Search again" always asks live. An answer that holds
+// nothing for the book asking is still re-asked (metafetch.unmatchedAnswerMaxAge).
+const DefaultMetadataFetchCacheTTLDays = 0
 
 // Default negative TTLs of the shared provider-answer cache, in days (owner
 // decision D30).
