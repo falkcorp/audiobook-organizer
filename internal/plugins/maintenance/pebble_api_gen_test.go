@@ -19,7 +19,7 @@ import (
 	time "time"
 )
 
-// pebbleAPI is every exported method of *database.PebbleStore (755). Test fakes
+// pebbleAPI is every exported method of *database.PebbleStore (756). Test fakes
 // embed it instead of *database.PebbleStore; see tools/cmd/pebbleapi.
 type pebbleAPI interface {
 	AbandonReviewItemClaim(id string) (*database.ReviewItem, error)
@@ -204,6 +204,7 @@ type pebbleAPI interface {
 	DeleteSeries(id int) error
 	DeleteSeriesFromMemDB(id int)
 	DeleteSeriesIfUnreferenced(id int, expectName string, expectAuthorID *int) (bool, error)
+	DeleteSeriesRowForTest(id int) error
 	DeleteSetting(key string) error
 	DeleteUserBookState(userID string, bookID string) error
 	DeleteUserPlaylist(id string) error

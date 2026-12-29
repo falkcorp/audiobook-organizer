@@ -12,6 +12,7 @@ import (
 	"github.com/falkcorp/mediacore/module"
 	"github.com/falkcorp/mediacore/tasks"
 
+	"github.com/falkcorp/audiobook-organizer/internal/plugins/maintenance"
 	"github.com/falkcorp/audiobook-organizer/internal/server"
 )
 
@@ -129,4 +130,4 @@ const scanStandDownKey tasks.Key = "books.library.scan"
 // (books.library.scan-process, the server's scanProcessNative). It is not
 // scanStandDownKey: a batch runs beside the full scan's walk, so a stand-down
 // of the scan key leaves the batches running.
-const scanProcessStandDownKey tasks.Key = "books.library.scan-process"
+const scanProcessStandDownKey = maintenance.ScanBatchesKey

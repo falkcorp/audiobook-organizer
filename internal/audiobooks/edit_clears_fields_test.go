@@ -1259,7 +1259,7 @@ func TestUpdateAudiobook_CaseOnlySeriesEditWithATrashedSiblingKeepsItsName(t *te
 // sent name on a dangling link.
 func TestUpdateAudiobook_CaseOnlySeriesEditOnADanglingSeriesIDRelinks(t *testing.T) {
 	store, book, s, _ := caseFixture(t, false)
-	require.NoError(t, store.DeleteSeries(s.ID))
+	require.NoError(t, store.DeleteSeriesRowForTest(s.ID))
 	_, err := audiobooks.NewAudiobookUpdateService(store).UpdateAudiobook(context.Background(), book.ID,
 		map[string]any{"series_name": "The Saga"})
 	require.NoError(t, err)

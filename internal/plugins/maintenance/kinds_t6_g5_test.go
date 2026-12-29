@@ -149,6 +149,8 @@ type t6g5Holds struct {
 	keys     []tasks.Key
 	released int
 	err      error
+	// refuse is a key the take fails for; the others are taken.
+	refuse tasks.Key
 }
 
 type t6g5HoldHandle struct{ h *t6g5Holds }
@@ -167,6 +169,9 @@ func (h *t6g5Holds) take(key tasks.Key) (tasks.Hold, error) {
 	defer h.mu.Unlock()
 	if h.err != nil {
 		return nil, h.err
+	}
+	if h.refuse != "" && key == h.refuse {
+		return nil, tasks.ErrHoldLost
 	}
 	h.keys = append(h.keys, key)
 	return t6g5HoldHandle{h}, nil

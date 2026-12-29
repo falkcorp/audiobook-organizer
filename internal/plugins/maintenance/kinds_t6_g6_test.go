@@ -857,7 +857,7 @@ func TestT6G6Kinds_WritesThroughShell(t *testing.T) {
 			require.Equal(t, c.live, p.rec.snapshot(), "writes in a live run")
 			t6g6AssertWritesDeclared(t, p.rec.snapshot(), def)
 			if c.standsDown {
-				require.Equal(t, []tasks.Key{p.standKey}, h.standDowns, "scan stand-down")
+				require.Equal(t, []tasks.Key{p.standKey, ScanBatchesKey}, h.standDowns, "scan stand-down")
 				require.True(t, h.released, "stand-down released")
 			} else {
 				require.Empty(t, h.standDowns)
@@ -912,7 +912,7 @@ func TestT6G6More_RepointWritesThroughShell(t *testing.T) {
 	require.Contains(t, calls, "ModifyBookFile "+f.row)
 	require.Contains(t, calls, "CreateOperationChange")
 	require.Equal(t, f.newPath, f.storedRow(t).FilePath, "the row is repointed")
-	require.Equal(t, []tasks.Key{p.standKey}, h.standDowns)
+	require.Equal(t, []tasks.Key{p.standKey, ScanBatchesKey}, h.standDowns)
 	require.True(t, h.released)
 
 	// Preview plans and writes nothing.

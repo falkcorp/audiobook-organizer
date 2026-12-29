@@ -102,10 +102,12 @@ var (
 
 // DeleteSeriesIfUnreferenced implements SeriesUnreferencedDeleter.
 //
-// It exists because "count the references, then DeleteSeries" is two store
-// calls with nothing between them: a book written into the series after the
-// count and before the delete is left naming a series id that no longer
-// resolves, and every reader renders that book with no series.
+// It exists because "count the references, then delete the row" as two store
+// calls left nothing between them: a book written into the series after the
+// count and before the delete was left naming a series id that no longer
+// resolves, and every reader renders that book with no series. DeleteSeries now
+// counts under the same locks; this one also checks the name and the author, and
+// reports a referenced series as false instead of an error.
 //
 // WHAT IT TAKES, in this order: every book write stripe (lockEveryBook), then
 // nameIdx.series. The stripes come first because a book writer holding one can

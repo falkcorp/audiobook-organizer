@@ -495,3 +495,31 @@ func TestBulkDeleteSeries_DeleteError(t *testing.T) {
 	assert.Len(t, resp.Errors, 1)
 	assert.Contains(t, resp.Errors[0], "cannot delete series")
 }
+
+// A book that joins a series between the handlers' count and the delete: the
+// store keeps the series, and the answer is the one for a series with books, not
+// a server error.
+func TestDeleteSeries_ABookThatJoinedAfterTheCountIsNotAnError(t *testing.T) {
+	mock := &database.MockStore{
+		DeleteSeriesFunc: func(id int) error {
+			return fmt.Errorf("delete series %d: %w (1)", id, database.ErrSeriesReferenced)
+		},
+	}
+	server, cleanup := setupTestServerWithStore(t, mock)
+	defer cleanup()
+
+	w := postJSON(server, "/api/v1/series/bulk-delete", map[string]any{"ids": []int{5}})
+	require.Equal(t, http.StatusOK, w.Code)
+	var wrapper struct {
+		Data bulkDeleteResponse `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &wrapper))
+	assert.Equal(t, 0, wrapper.Data.Deleted)
+	assert.Equal(t, 1, wrapper.Data.Skipped)
+	assert.Empty(t, wrapper.Data.Errors)
+
+	req := httptest.NewRequest(http.MethodDelete, "/api/v1/series/5", nil)
+	rec := httptest.NewRecorder()
+	server.router.ServeHTTP(rec, req)
+	assert.Equal(t, http.StatusConflict, rec.Code)
+}

@@ -214,7 +214,7 @@ func t6g6NativeEnv(rc *tasks.RC) t6g6Env {
 	return e
 }
 
-// t6g6NativeStandDown is the native stand-down: rc.StandDown over key. An empty
+// t6g6NativeStandDown is the native stand-down: standDownScan over key. An empty
 // key refuses, so a live apply never runs without the interlock.
 //
 // Lost is HEAD's per-item heartbeat (scanStandDownLostForApply): it renews the
@@ -231,7 +231,7 @@ func t6g6NativeStandDown(rc *tasks.RC, key tasks.Key) func(ctx context.Context, 
 		if key == "" {
 			return t6g6Hold{}, fmt.Errorf("no scan stand-down key configured, refusing to %s without it", reason)
 		}
-		h, err := rc.StandDown(key)
+		h, err := standDownScan(rc, key)
 		if err != nil {
 			return t6g6Hold{}, fmt.Errorf("%s: the library scan did not stand down: %w", reason, err)
 		}
