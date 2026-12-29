@@ -25,7 +25,7 @@ func TestTagWriter_StandsAsideForEveryKindOfScan(t *testing.T) {
 		"books.library.scan", "books.library.scan-full", "books.library.scan-process",
 		"books.library.folder-auto-scan", "books.library.import",
 	}, c.q.Kinds)
-	require.Equal(t, []tasks.RunState{tasks.StateQueued, tasks.StateRunning, tasks.StateStopping}, c.q.States)
+	require.Equal(t, []tasks.RunState{tasks.StateQueued, tasks.StateRunning, tasks.StateStopping, tasks.StateInterruptedQuiesced}, c.q.States)
 
 	c.runs = []tasks.RunView{{ID: "batch-1", Kind: scanProcessKind, State: tasks.StateQueued}}
 	require.Equal(t, "a library scan is on", h.StandAside(""))

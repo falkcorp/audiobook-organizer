@@ -208,8 +208,10 @@ func (h pendingHead) StandAside(runID string) string {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), libraryScanProbeTimeout)
 	defer cancel()
+	// Quiesced too: a scan this run's own hold stopped goes on only once the
+	// writer lets go.
 	for _, err := range c.Runs(ctx, tasks.RunQuery{Kinds: tagWriteScanKinds, RunFilter: tasks.RunFilter{
-		States: []tasks.RunState{tasks.StateQueued, tasks.StateRunning, tasks.StateStopping}, Limit: 1,
+		States: []tasks.RunState{tasks.StateQueued, tasks.StateRunning, tasks.StateStopping, tasks.StateInterruptedQuiesced}, Limit: 1,
 	}}) {
 		if err != nil {
 			// Waiting costs two minutes; writing beside a scan is what this prevents.
