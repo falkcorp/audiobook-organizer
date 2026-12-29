@@ -63,6 +63,10 @@ type PathWindow struct {
 	// runs past its end is not an error: the clip is just shorter, and the answer
 	// says by how much in BatchResult.ClipSeconds.
 	Offset float64
+	// Silence, when non-nil, asks where the window is silent instead of what is
+	// said in it: the answer is in BatchResult.Silences, with no text and no
+	// segments.
+	Silence *SilenceProbe
 }
 
 // Worker-side per-job error codes (scripts/whisper_mlx_server.py ERR_*). The
@@ -276,13 +280,18 @@ func TranscribeByPathBatch(ctx context.Context, jobs map[string]PathJob, opts Ba
 		journal = lookupBypass{journal}
 	}
 	// A request holding any timed job goes only to workers that advertise
-	// path_windows; an all-untimed request is gated exactly as it always was.
+	// path_windows, and one holding a silence probe only to those that advertise
+	// path_silences; an all-untimed request is gated exactly as it always was.
 	refusal := pathRefusal
 	for _, j := range jobs {
-		if j.Window != nil {
-			refusal = pathWindowRefusal
+		if j.Window == nil {
+			continue
+		}
+		if j.Window.Silence != nil {
+			refusal = pathSilenceRefusal
 			break
 		}
+		refusal = pathWindowRefusal
 	}
 	results, err := dispatchPool(ctx, endpoints, snap.WhisperRequires, jobs,
 		poolOptions{onProgress: opts.OnProgress, extraRefusal: refusal, avoid: opts.AvoidWorkers},
@@ -308,16 +317,26 @@ const errWindowOffsetInvalid = PathErrBadRequest + pathErrSeparator + "offset_in
 
 // rejectInvalidWindows splits jobs into those that can be sent and the
 // bad_request answers for timed jobs whose Window.Offset is NaN, infinite or
-// negative. jobs is returned as is when nothing is rejected.
+// negative, or whose silence probe is out of range. jobs is returned as is when
+// nothing is rejected.
 func rejectInvalidWindows(jobs map[string]PathJob) (ok map[string]PathJob, rejected map[string]BatchResult) {
 	for id, j := range jobs {
-		if j.Window == nil || validWindowOffset(j.Window.Offset) {
+		if j.Window == nil {
+			continue
+		}
+		reason := ""
+		switch {
+		case !validWindowOffset(j.Window.Offset):
+			reason = errWindowOffsetInvalid
+		case j.Window.Silence != nil && !j.Window.Silence.valid():
+			reason = errSilenceProbeInvalid
+		default:
 			continue
 		}
 		if rejected == nil {
 			rejected = make(map[string]BatchResult)
 		}
-		rejected[id] = BatchResult{Error: errWindowOffsetInvalid}
+		rejected[id] = BatchResult{Error: reason}
 	}
 	if len(rejected) == 0 {
 		return jobs, nil
@@ -359,6 +378,9 @@ func pathSignature(j PathJob) string {
 		// marker keeps a timed job at offset 0 apart from the untimed job for the
 		// same clip, which was journalled without segments.
 		parts = append(parts, "window/v1", strconv.FormatFloat(j.Window.Offset, 'g', -1, 64))
+		if p := j.Window.Silence; p != nil {
+			parts = append(parts, "silence/v1", strconv.FormatFloat(p.NoiseDB, 'g', -1, 64), strconv.FormatFloat(p.MinSec, 'g', -1, 64))
+		}
 	}
 	for _, part := range parts {
 		h.Write([]byte(strconv.Itoa(len(part))))
@@ -428,7 +450,8 @@ func (ej *endpointJournal) planPath(jobs map[string]PathJob) (served map[string]
 // the answer "no speech in this window": it is journalled like any other (put's
 // keepSilent), so a repeat run does not send the same silent stretch to the pool
 // again. That is a fact about the audio, not a failure; a degraded answer (text
-// with no usable list) is the one that is retried.
+// with no usable list) is the one that is retried. A silence probe has an answer
+// or an error and nothing in between, and put drops errors.
 func (ej *endpointJournal) completePath(jobs map[string]PathJob, results map[string]BatchResult, sigs map[string]string) {
 	if ej.journalOff() {
 		return
@@ -439,7 +462,7 @@ func (ej *endpointJournal) completePath(jobs map[string]PathJob, results map[str
 		if sig == "" {
 			continue
 		}
-		if jobs[id].Window != nil && !r.SegmentsReported {
+		if w := jobs[id].Window; w != nil && w.Silence == nil && !r.SegmentsReported {
 			continue
 		}
 		ej.put(id, ident.pathKey(sig), ident.label(), r, jobs[id].Window != nil)
@@ -572,19 +595,30 @@ func sendPathBatch(ctx context.Context, client *http.Client, remoteURL string, c
 	// Offset and Segments are sent only for a timed job (omitempty drops the nil
 	// pointer and the false), so an untimed job's request bytes are unchanged and
 	// a worker that predates them sees exactly what it always saw.
+	type wireProbe struct {
+		NoiseDB float64 `json:"noise_db"`
+		MinSec  float64 `json:"min_s"`
+	}
 	type wireJob struct {
 		Path     string   `json:"path"`
 		Seconds  int      `json:"seconds"`
 		Offset   *float64 `json:"offset,omitempty"`
 		Segments bool     `json:"segments,omitempty"`
+		// Silences makes the job a silence probe, which has no segments.
+		Silences *wireProbe `json:"silences,omitempty"`
 	}
 	wire := make(map[string]wireJob, len(chunk))
 	windows := make(map[string]float64)
+	probes := make(map[string]bool)
 	for _, e := range chunk {
 		wj := wireJob{Path: e.job.Path, Seconds: e.job.Seconds}
 		if w := e.job.Window; w != nil {
 			off := w.Offset
-			wj.Offset, wj.Segments = &off, true
+			wj.Offset, wj.Segments = &off, w.Silence == nil
+			if p := w.Silence; p != nil {
+				wj.Silences = &wireProbe{NoiseDB: p.NoiseDB, MinSec: p.MinSec}
+				probes[e.id] = true
+			}
 			windows[e.id] = off
 		}
 		wire[e.id] = wj
@@ -628,6 +662,7 @@ func sendPathBatch(ctx context.Context, client *http.Client, remoteURL string, c
 			// like Segments: a value of the wrong type costs a result this one
 			// field (see clipSecondsOf), never the whole response's decode.
 			ClipSeconds json.RawMessage `json:"clip_seconds"`
+			Silences    json.RawMessage `json:"silences"`
 		} `json:"results"`
 		Identity *responseIdentity `json:"identity"`
 	}
@@ -649,6 +684,17 @@ func sendPathBatch(ctx context.Context, client *http.Client, remoteURL string, c
 			// endpoint instead of reading the text as the window's.
 			pathLog.Warn("timed path job answered without applying its offset, discarding: job=%s", id)
 			ret[id] = BatchResult{Error: errWindowNotApplied}
+			continue
+		}
+		if v.Error == nil && probes[id] {
+			sil, derr := decodeSilences(v.Silences)
+			if derr != nil {
+				pathLog.Warn("silence probe answered without usable silences, discarding: job=%s err=%v", id, derr)
+				ret[id] = BatchResult{Error: errSilencesNotReported}
+				continue
+			}
+			r.Text, r.Silences, r.ClipSeconds = "", sil, clipSecondsOf(v.ClipSeconds)
+			ret[id] = r
 			continue
 		}
 		if v.Error == nil {

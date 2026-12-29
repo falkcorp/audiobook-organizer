@@ -39,6 +39,7 @@ import math
 import ntpath
 import os
 import posixpath
+import re
 import shutil
 import subprocess
 import tempfile
@@ -59,6 +60,12 @@ MAX_CLIP_SECONDS = 600
 # The furthest into a file a job may start its clip: past any real book (about 11.5
 # days), and it keeps the number handed to ffmpeg a sane one.
 MAX_OFFSET_SECONDS = 1_000_000
+# What a silence probe (a job's "silences") may ask for. Louder than -10 dB is not a
+# threshold for silence, and 16-bit audio has nothing below -90 dB.
+MIN_SILENCE_NOISE_DB = -90.0
+MAX_SILENCE_NOISE_DB = -10.0
+MIN_SILENCE_SECONDS = 0.1
+MAX_SILENCE_SECONDS = 60.0
 DEFAULT_EXTRACT_TIMEOUT_S = 120
 DEFAULT_EXTRACT_WORKERS = 4
 DEFAULT_HEALTH_PATH_TIMEOUT_S = 2.5
@@ -255,6 +262,7 @@ CAT_PATH_TOO_LONG = "path_too_long"
 CAT_JOB_NOT_OBJECT = "job_not_object"
 CAT_OFFSET_INVALID = "offset_invalid"
 CAT_SEGMENTS_INVALID = "segments_invalid"
+CAT_SILENCES_INVALID = "silences_invalid"
 # The clip cut at a NON-ZERO offset came out empty: the offset is at or past the end of
 # the audio (or the audio there cannot be decoded). It is the CALLER's window that is
 # wrong, so it is a bad_request, never the durable ffmpeg_error verdict about the file
@@ -313,6 +321,7 @@ CODE_CATEGORIES = {
             CAT_JOB_NOT_OBJECT,
             CAT_OFFSET_INVALID,
             CAT_SEGMENTS_INVALID,
+            CAT_SILENCES_INVALID,
             CAT_OFFSET_PAST_END,
         }
     ),
@@ -715,6 +724,69 @@ def check_segments_flag(value: Any) -> bool:
             ERR_BAD_REQUEST, "segments must be a boolean", category=CAT_SEGMENTS_INVALID
         )
     return value
+
+
+def check_silences(job: dict) -> tuple[float, float] | None:
+    """A job's "silences", {"noise_db": n, "min_s": n}, as (noise_db, min_s), or None
+    when the job has none.
+
+    Such a job is a silence probe: its clip is listened to for silence and never
+    transcribed, so it cannot also ask for segments, and it must name its offset, which
+    is what the client checks to know that the times are the window's."""
+    if "silences" not in job:
+        return None
+    spec = job["silences"]
+    bounds = {
+        "noise_db": (MIN_SILENCE_NOISE_DB, MAX_SILENCE_NOISE_DB),
+        "min_s": (MIN_SILENCE_SECONDS, MAX_SILENCE_SECONDS),
+    }
+    ok = (
+        isinstance(spec, dict)
+        and set(spec) == set(bounds)
+        and "offset" in job
+        and not job.get("segments")
+        and all(
+            isinstance(spec[k], (int, float))
+            and not isinstance(spec[k], bool)
+            and math.isfinite(spec[k])
+            and low <= spec[k] <= high
+            for k, (low, high) in bounds.items()
+        )
+    )
+    if not ok:
+        raise PathJobError(
+            ERR_BAD_REQUEST,
+            "silences needs noise_db and min_s in range, an offset, and no segments",
+            category=CAT_SILENCES_INVALID,
+        )
+    return float(spec["noise_db"]), float(spec["min_s"])
+
+
+# silencedetect's log lines: "silence_start: 12.34" and "silence_end: 15.6 | ...".
+_SILENCE_LINE = re.compile(r"\bsilence_(start|end): (-?[0-9.]+(?:e[-+]?[0-9]+)?)")
+
+
+def parse_silences(stderr: str, clip_s: float) -> list[dict]:
+    """silencedetect's log as [{"start","end"}] in seconds from the start of the clip,
+    in time order. A silence that runs to the end of the clip may have no end line, and
+    ends with the clip. Times are cut to the clip (a start can be logged a hair below 0)."""
+    out: list[dict] = []
+    start: float | None = None
+
+    def close(end: float) -> None:
+        lo, hi = round(max(0.0, start), 3), round(min(end, clip_s), 3)
+        if hi > lo:
+            out.append({"start": lo, "end": hi})
+
+    for kind, value in _SILENCE_LINE.findall(stderr):
+        if kind == "start":
+            start = float(value)
+        elif start is not None:
+            close(float(value))
+            start = None
+    if start is not None:
+        close(clip_s)
+    return out
 
 
 class Transcript(str):
@@ -1283,6 +1355,50 @@ class PathPipeline:
             shutil.rmtree(tmpdir, ignore_errors=True)
             raise
 
+    def detect_silences(self, wav: str, noise_db: float, min_s: float) -> dict:
+        """The silent stretches of a clip extract_clip cut: every stretch of at least
+        `min_s` seconds in which no sample is louder than `noise_db` dBFS.
+
+        It listens to the WAV and not to the library file, so everything that can be
+        wrong with the book was already found and classified by the extraction; a failure
+        here is this worker's own."""
+        clip_s = audio_seconds(wav)
+        try:
+            proc = subprocess.run(
+                [
+                    shutil.which("ffmpeg") or "ffmpeg",
+                    "-nostdin",
+                    "-hide_banner",
+                    "-nostats",
+                    "-v",
+                    "info",
+                    "-protocol_whitelist",
+                    "file",
+                    "-i",
+                    wav,
+                    "-af",
+                    f"silencedetect=noise={noise_db:.3f}dB:duration={min_s:.3f}",
+                    "-f",
+                    "null",
+                    "-",
+                ],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                timeout=self.extract_timeout_s,
+            )
+        except (subprocess.TimeoutExpired, OSError) as e:
+            raise PathJobError(ERR_WORKER_MISCONFIGURED, str(e), category=CAT_SPAWN_FAILED)
+        if proc.returncode != 0 or clip_s <= 0:
+            raise PathJobError(
+                ERR_WORKER_MISCONFIGURED,
+                f"silence probe could not read the clip: {_ffmpeg_tail(proc.stderr)}",
+                category=CAT_TEMP_WAV_UNUSABLE,
+            )
+        return {
+            "clip_seconds": round(clip_s, 3),
+            "silences": parse_silences(proc.stderr.decode("utf-8", "replace"), clip_s),
+        }
+
     def get_extract_pool(self) -> concurrent.futures.ThreadPoolExecutor:
         """One bounded pool per process, so concurrent requests share the cap
         instead of each fanning out its own ffmpegs. Inference still serializes
@@ -1345,16 +1461,23 @@ class PathPipeline:
         abandon_deadline) has passed, every remaining key is answered AT ONCE without
         waiting for its extraction, which can take up to extract_timeout_s on a slow
         mount: queued extractions are cancelled and running ones remove their own
-        clip when they finish (discard_extraction)."""
+        clip when they finish (discard_extraction).
+
+        A job with "silences" is a silence probe (check_silences): the same clip, never
+        transcribed. It does not need the model, so a child that cannot start does not
+        stop it."""
         results: dict[str, dict] = {}
         pending: dict[str, concurrent.futures.Future] = {}
         windows: dict[str, tuple[float | None, bool]] = {}
+        probes: dict[str, tuple[float, float]] = {}
         pool = self.get_extract_pool()
         refused: list[tuple[str, PathJobError]] = []
         for key, job in jobs.items():
             try:
                 src, seconds = self.prepare_path_job(job)
                 windows[key] = self.check_window(job)
+                if (probe := check_silences(job)) is not None:
+                    probes[key] = probe
             except PathJobError as e:
                 results[key] = error_result(e)
                 refused.append((key, e))
@@ -1377,7 +1500,7 @@ class PathPipeline:
         start_fault: ChildFaultError | None = None
         try:
             for key, fut in pending.items():
-                if start_fault is not None or past(deadline):
+                if past(deadline) or (start_fault is not None and key not in probes):
                     # The child never became ready (every further clip would wait out
                     # the same ready timeout), or the client gave up: answer
                     # without waiting for this clip's extraction.
@@ -1395,7 +1518,12 @@ class PathPipeline:
                         # Extraction itself took past the deadline.
                         results[key] = abandoned_result()
                         continue
-                    _offset, want_segments = windows[key]
+                    offset, want_segments = windows[key]
+                    if key in probes:
+                        found = self.detect_silences(wav, *probes[key])
+                        log.info(f"probed path job {key}: {len(found['silences'])} silences")
+                        results[key] = {"text": "", "error": None, "offset": offset, **found}
+                        continue
                     # An untimed job is transcribed exactly as it always was
                     # (one argument); only a job that wants segments says so, which
                     # lets a backend pay for timestamps only when they are used.
@@ -1447,6 +1575,9 @@ class PathPipeline:
             # refuses to send it a timed job, which it would cut from the start of
             # the file.
             "path_windows": True,
+            # This build answers a job's "silences" (a silence probe). An older worker
+            # would transcribe the clip instead, so the client never sends it one.
+            "path_silences": True,
             "path_prefixes": [server for server, _ in pairs],
             "path_roots": [
                 {"prefix": server, "readable": probe and self.root_readable(local)}
