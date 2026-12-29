@@ -225,9 +225,8 @@ func lfNames(paths []string) string {
 }
 
 func lfFingerprint(p *organizer.LateFiles) string {
-	h := sha256.New()
-	fmt.Fprintf(h, "%s|%q|%q|%q|%v|%d", p.CopyID, p.Copy, p.Added, p.Renamed, p.InFront, p.Seconds)
-	return hex.EncodeToString(h.Sum(nil))
+	h := sha256.Sum256(fmt.Appendf(nil, "%s|%q|%q|%q|%v|%d", p.CopyID, p.Copy, p.Added, p.Renamed, p.InFront, p.Seconds))
+	return hex.EncodeToString(h[:])
 }
 
 // Apply implements repairs.Fixer. The run holds the original and the copy.
