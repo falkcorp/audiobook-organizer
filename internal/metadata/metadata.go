@@ -47,8 +47,11 @@ type Metadata struct {
 	Genre        string
 	Series       string
 	SeriesIndex  int
-	Comments     string
-	Year         int
+	// SeriesGuessed: the file has no series tag and names none in its comment.
+	// Series was read off the album or title, so it can be the book's own title.
+	SeriesGuessed bool `json:"-"`
+	Comments      string
+	Year          int
 	// Track / disc position within a multi-file album. Captured so the scanner can
 	// order chapters and group by album instead of by folder (the shattering bug).
 	TrackNumber int
@@ -442,6 +445,7 @@ func BuildMetadataFromTag(m tag.Metadata, filePath string, metaLog logger.Logger
 			setFieldSource(fieldSources, "series", seriesSource)
 		}
 	}
+	metadata.SeriesGuessed = metadata.Series != "" && seriesSource != "raw.series" && seriesSource != "comment-extraction"
 
 	if metadata.SeriesIndex == 0 {
 		metadata.SeriesIndex = DetectVolumeNumber(metadata.Title)
@@ -478,7 +482,7 @@ func BuildMetadataFromTag(m tag.Metadata, filePath string, metaLog logger.Logger
 			setFieldSource(fieldSources, "narrator", "filename pattern")
 		}
 		if metadata.Series == "" && fallback.Series != "" {
-			metadata.Series = fallback.Series
+			metadata.Series, metadata.SeriesGuessed = fallback.Series, true
 			setFieldSource(fieldSources, "series", "filename pattern")
 		}
 		if metadata.SeriesIndex == 0 && fallback.SeriesIndex > 0 {

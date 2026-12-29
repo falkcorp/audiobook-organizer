@@ -53,12 +53,6 @@ func AssembleBookMetadataWith(dirPath, firstFilePath string, fileCount int, tota
 	if work, ok := chaptershape.PieceWorkFolder(dirPath); ok && !IsGenericDirName(filepath.Base(work)) {
 		workDir = work
 	}
-	fm, err := ExtractMetadataFromFolderWith(workDir, ev)
-	if err != nil {
-		assembleLog.Warn("folder parser error for %s: %v", dirPath, err)
-		fm = &FolderMetadata{}
-	}
-
 	var tagMeta *Metadata
 	if firstFilePath != "" && firstFilePath != dirPath {
 		info, statErr := os.Stat(firstFilePath)
@@ -72,9 +66,31 @@ func AssembleBookMetadataWith(dirPath, firstFilePath string, fileCount int, tota
 		}
 	}
 
+	// The files say who wrote the book: a part of the folder name that is that
+	// person, in either order ("Writer, Ann - ..."), is not its title.
+	if tagMeta != nil {
+		ev = ev.WithTagAuthors(splitMultipleAuthors(tagMeta.Artist))
+	}
+	fm, err := ExtractMetadataFromFolderWith(workDir, ev)
+	if err != nil {
+		assembleLog.Warn("folder parser error for %s: %v", dirPath, err)
+		fm = &FolderMetadata{}
+	}
+
 	bm.Title, bm.TitleSource = resolveTitle(tagMeta, fm, firstFilePath, dirPath, config.AppConfig.SupportedExtensions)
 	bm.Authors, bm.AuthorSource = resolveAuthors(tagMeta, fm)
+	if bm.TitleSource == TitleSourceFolder && (bareNumberSegRe.MatchString(bm.Title) || anyPerson(bm.Authors, bm.Title)) {
+		if t := albumBookTitle(dirPath, bm.Authors, fm.SeriesName, ev); t != "" {
+			bm.Title, bm.TitleSource = t, TitleSourceTagAgreed
+		}
+	}
+	if tagMeta != nil {
+		tagMeta.Series = tagMeta.SeriesApartFrom(bm.Title)
+	}
 	bm.SeriesName, bm.SeriesPosition, bm.SeriesSource = resolveSeries(tagMeta, fm)
+	if bm.SeriesName != "" && bm.SeriesPosition == 0 {
+		bm.SeriesPosition = fm.SeriesPosition
+	}
 	bm.Narrator, bm.NarratorSource = resolveNarrator(tagMeta, fm)
 
 	if tagMeta != nil && tagMeta.Year > 0 {
@@ -93,6 +109,41 @@ func AssembleBookMetadataWith(dirPath, firstFilePath string, fileCount int, tota
 		dirPath, bm.Title, bm.Authors, bm.SeriesName, bm.SeriesPosition, bm.Narrator,
 	)
 	return bm, nil
+}
+
+// albumBookTitle is the book name in the album tag dirPath's files share, for a
+// folder whose own name gave only a number or the author. It is "" when they
+// share none, or when the album is no book's name either: a number, a disc or
+// chapter marker, one of the authors, or the series.
+func albumBookTitle(dirPath string, authors []string, series string, ev NameEvidence) string {
+	_, _, album := AgreedFileTags(listAudioFiles(dirPath, config.AppConfig.SupportedExtensions))
+	if rest, _, ok := chaptershape.DiscFolder(album); ok {
+		album = rest
+	}
+	album = titleutil.StripChapterSuffix(album)
+	if album == "" {
+		return ""
+	}
+	b := ParseBookName(album, ev)
+	title := b.Name
+	if title == "" {
+		title = b.Title
+	}
+	if IsUnsearchableTitle(title) || IsSectionHeadingTitle(title) || !bookNameLetterRe.MatchString(title) ||
+		anyPerson(authors, title) || strings.EqualFold(title, strings.TrimSpace(series)) {
+		return ""
+	}
+	return title
+}
+
+// SeriesApartFrom is m's series, or "" when it was only guessed and is title,
+// the book's own. A series tag that repeats the title is kept: a first book
+// often gives its series its name.
+func (m *Metadata) SeriesApartFrom(title string) string {
+	if m.SeriesGuessed && strings.EqualFold(NormalizeNameText(m.Series), NormalizeNameText(title)) {
+		return ""
+	}
+	return m.Series
 }
 
 // agreedTagTitleSample bounds how many chapter files the CONS-17b agree-title
@@ -200,6 +251,9 @@ const (
 	TitleSourceUnknown = "unknown"
 )
 
+// AuthorSourceTag is AssembledMetadata.AuthorSource for the artist tag.
+const AuthorSourceTag = "tag.Artist"
+
 // resolveTitle picks the book title. dirPath + supportedExts enable the CONS-17b
 // all-chapters-agree check; pass an empty dirPath (or no exts) to skip it and
 // trust a non-generic tag title outright (the pre-CONS-17b behaviour).
@@ -257,7 +311,7 @@ func resolveAuthors(tag *Metadata, fm *FolderMetadata) ([]string, string) {
 	if tag != nil && tag.Artist != "" {
 		authors := splitMultipleAuthors(tag.Artist)
 		if len(authors) > 0 {
-			return authors, "tag.Artist"
+			return authors, AuthorSourceTag
 		}
 	}
 	if len(fm.Authors) > 0 {

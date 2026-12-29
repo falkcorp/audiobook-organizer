@@ -245,6 +245,11 @@ func ParseBookName(raw string, ev NameEvidence) BookName {
 	// field is the title ("Jack Reacher - Killing Floor"), not an author.
 	leadRepeatsFolder := f.n() >= 2 && bookNameLetterRe.MatchString(f.segs[0]) && ancestorFolder(ancestors, f.segs[0])
 
+	// leadIsCredit: the first field is a known author, so the name is "<author>
+	// - ... - <title>" and a person-SHAPED last field is the title there too
+	// ("Writer, Ann - Night Falls").
+	leadIsCredit := f.n() >= 2 && (anyPerson(ev.Authors, f.segs[0]) || ev.knownAuthor(f.segs[0]))
+
 	// readByTrailer: a " - read by X" field was peeled (the placeholder
 	// "read by narrator" included), the signature of the organizer's own file
 	// template ("{title} - {author} - read by {narrator}", once numbered
@@ -266,7 +271,7 @@ trailing:
 				b.Narrator = strings.TrimSpace(name)
 			}
 			b.Shapes = append(b.Shapes, ShapeNarratorCredit)
-		case ev.isKnownPerson(last) || (ev.FolderName && !leadRepeatsFolder && looksLikeFolderAuthor(last)):
+		case ev.isKnownPerson(last) || (ev.FolderName && !leadRepeatsFolder && !leadIsCredit && looksLikeFolderAuthor(last)):
 			if b.Author == "" && !anyPerson(ev.Narrators, last) {
 				b.Author = last
 			} else if b.Narrator == "" && anyPerson(ev.Narrators, last) {
@@ -578,6 +583,22 @@ func (ev NameEvidence) folderLeadKind(name string) int {
 		return leadIsAuthor
 	}
 	return leadIsSeries
+}
+
+// WithTagAuthors returns ev with the people of a file's artist tag added to
+// the book's authors. A value that is no person's name, or that the library or
+// a franchise knows as a series, is left out: rippers put titles there too.
+func (ev NameEvidence) WithTagAuthors(authors []string) NameEvidence {
+	people := slices.Clone(ev.Authors)
+	for _, a := range authors {
+		a = strings.TrimSpace(a)
+		if looksLikeFolderAuthor(a) && !authorname.IsPlaceholderAuthor(a) && !franchise.Matches(a) &&
+			(ev.IsKnownSeries == nil || !ev.IsKnownSeries(a)) {
+			people = append(people, a)
+		}
+	}
+	ev.Authors = people
+	return ev
 }
 
 // knownAuthor reports whether name is a person-shaped name the authority
