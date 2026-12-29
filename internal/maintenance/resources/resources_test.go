@@ -101,7 +101,7 @@ var rowsPinned = map[string]string{
 	"RemoveClonePath":                     "files",
 	"RemoveOldBackupFiles":                "files",
 	"RemuxMalformedM4BFiles":              "book_files books files indexes metadata_cache settings",
-	"RenameAuthorJournaled":               "authors operations",
+	"RenameAuthorJournaled":               "authors books indexes metadata_cache operations",
 	"RepairBookHashIndex":                 "books",
 	"ReparseBookFileIntro":                "book_files",
 	"ResolveTombstoneChains":              "authors",

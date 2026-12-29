@@ -292,7 +292,9 @@ func (p *PebbleStore) deleteSeriesRowLocked(id int) error {
 	return nil
 }
 
-func (p *PebbleStore) UpdateSeriesName(id int, name string) error {
+func (p *PebbleStore) UpdateSeriesName(id int, name string) (err error) {
+	renamed := false
+	defer func() { p.seriesRenamedForTags(id, renamed && err == nil) }() // after the unlock below
 	// Held from the row read (the old name decides which key is deleted)
 	// through the new index write; see nameIndexLocks.
 	p.nameIdx.series.Lock()
@@ -309,6 +311,7 @@ func (p *PebbleStore) UpdateSeriesName(id int, name string) error {
 		return err
 	}
 	closer.Close()
+	renamed = series.Name != name
 	return p.renameSeriesLocked(id, &series, name)
 }
 
@@ -331,7 +334,9 @@ var (
 // newName or a concurrent rename cannot land between check and write -- the
 // window a GetSeriesByName check followed by UpdateSeriesName leaves open. The
 // undo revert uses it to rename a series back.
-func (p *PebbleStore) RenameSeriesIf(id int, expectCurrent, newName string) error {
+func (p *PebbleStore) RenameSeriesIf(id int, expectCurrent, newName string) (err error) {
+	renamed := false
+	defer func() { p.seriesRenamedForTags(id, renamed && err == nil) }() // after the unlock below
 	p.nameIdx.series.Lock()
 	defer p.nameIdx.series.Unlock()
 
@@ -352,6 +357,7 @@ func (p *PebbleStore) RenameSeriesIf(id int, expectCurrent, newName string) erro
 	if holder != nil && holder.ID != id {
 		return fmt.Errorf("series %d already answers to %q: %w", holder.ID, holder.Name, ErrRenameSeriesNameTaken)
 	}
+	renamed = series.Name != newName
 	return p.renameSeriesLocked(id, series, newName)
 }
 
@@ -362,7 +368,9 @@ func (p *PebbleStore) RenameSeriesIf(id int, expectCurrent, newName string) erro
 // The check and the write run under nameIdx.series, so no other rename can
 // land between them. The entities.series-rename op uses it, so the name it
 // journals as OldValue is the name the write actually replaced.
-func (p *PebbleStore) RenameSeriesIfCurrent(id int, expectCurrent, newName string) error {
+func (p *PebbleStore) RenameSeriesIfCurrent(id int, expectCurrent, newName string) (err error) {
+	renamed := false
+	defer func() { p.seriesRenamedForTags(id, renamed && err == nil) }() // after the unlock below
 	p.nameIdx.series.Lock()
 	defer p.nameIdx.series.Unlock()
 
@@ -376,7 +384,14 @@ func (p *PebbleStore) RenameSeriesIfCurrent(id int, expectCurrent, newName strin
 	if series.Name != expectCurrent {
 		return fmt.Errorf("series %d is named %q, not %q: %w", id, series.Name, expectCurrent, ErrRenameSeriesRenamedSince)
 	}
+	renamed = series.Name != newName
 	return p.renameSeriesLocked(id, series, newName)
+}
+
+func (p *PebbleStore) seriesRenamedForTags(id int, renamed bool) {
+	if renamed {
+		p.markRenamedForTags("series", id, p.GetBooksBySeriesIDAllVersions)
+	}
 }
 
 // renameSeriesLocked moves series (the stored row for id) to name: the old

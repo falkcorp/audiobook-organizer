@@ -311,7 +311,11 @@ func MergeSeriesGroup(store SeriesPruneWriter, keep database.Series, away []data
 					if b.SeriesID != nil && *b.SeriesID == keepID {
 						return database.ErrSkipBookWrite
 					}
+					was := *b
 					b.SeriesID = &keepID
+					if ser.Name != keep.Name { // the files name the series
+						database.MarkTagChanges(&was, b, false)
+					}
 					return nil
 				})
 				if err == nil && written == nil {

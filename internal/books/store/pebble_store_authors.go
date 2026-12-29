@@ -522,7 +522,9 @@ func (p *PebbleStore) sweepAuthorFromBookAuthors(batch *GatedBatch, authorID int
 	return affected, nil
 }
 
-func (p *PebbleStore) UpdateAuthorName(id int, name string) error {
+func (p *PebbleStore) UpdateAuthorName(id int, name string) (err error) {
+	renamed := false
+	defer func() { p.authorRenamedForTags(id, renamed && err == nil) }() // after the unlock below
 	// Held from before the row read: the old name read here decides which key
 	// the ownership-checked delete targets, so a concurrent rename or delete of
 	// this row, or a create claiming either key, must not interleave.
@@ -536,6 +538,7 @@ func (p *PebbleStore) UpdateAuthorName(id int, name string) error {
 	if author == nil {
 		return fmt.Errorf("author %d not found", id)
 	}
+	renamed = author.Name != name
 	return p.renameAuthorLocked(id, author, name)
 }
 
@@ -555,7 +558,9 @@ var _ AuthorCheckedRenamer = (*PebbleStore)(nil)
 // RenameAuthorChecked implements AuthorCheckedRenamer. The read, the check and
 // the write all run under nameIdx.author, so no create or rename can take the
 // name, or rename the row, between the check and the commit.
-func (p *PebbleStore) RenameAuthorChecked(id int, name string, check func(cur *Author, nameHolder int) error) error {
+func (p *PebbleStore) RenameAuthorChecked(id int, name string, check func(cur *Author, nameHolder int) error) (err error) {
+	renamed := false
+	defer func() { p.authorRenamedForTags(id, renamed && err == nil) }() // after the unlock below
 	p.nameIdx.author.Lock()
 	defer p.nameIdx.author.Unlock()
 
@@ -573,7 +578,14 @@ func (p *PebbleStore) RenameAuthorChecked(id int, name string, check func(cur *A
 	if author == nil || author.ID != id {
 		return fmt.Errorf("author %d not found", id)
 	}
+	renamed = author.Name != name
 	return p.renameAuthorLocked(id, author, name)
+}
+
+func (p *PebbleStore) authorRenamedForTags(id int, renamed bool) {
+	if renamed {
+		p.markRenamedForTags("author", id, p.GetBooksByAuthorIDWithRoleCore)
+	}
 }
 
 // renameAuthorLocked is UpdateAuthorName's write: author (the row of id, as

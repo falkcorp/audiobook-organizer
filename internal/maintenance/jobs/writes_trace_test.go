@@ -51,6 +51,7 @@ var traceInert = map[string]string{
 	"STORECONCRETE.*store.BookFile.SetMeasuredDuration":        "sets a field on the in-memory BookFile; the row is written by the file-row method that follows",
 	"STORECONCRETE.*store.BookFile.RecordDurationProbeFailure": "sets fields on the in-memory BookFile; the row is written by the file-row method that follows",
 	"STOREFN.store.LockUserBookStates":                         "takes in-process mutexes",
+	"STOREFN.store.MarkTagChanges":                             "sets fields on the in-memory Book; the row is written by the ModifyBook around it",
 	"STOREFN.store.LockUserBookStatePair":                      "takes in-process mutexes",
 	"STORECONCRETE.store.SeriesBooksMap.Move":                  "SeriesBooksMap.Move edits a map in memory",
 	"STOREFN.store.DropDanglingSeriesRef":                      "clears SeriesID on the in-memory book; the ModifyBook that follows writes it",

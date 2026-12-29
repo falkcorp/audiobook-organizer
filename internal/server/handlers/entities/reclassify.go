@@ -348,6 +348,17 @@ func ReclassifyAuthorAsNarrator(store ReclassifyStore, authorID int, opts Reclas
 				}
 			}
 
+			// The files name the author the book just lost; a repoint marked them.
+			if !repointed {
+				if _, _, err := database.ModifyLiveBook(store, book.ID, func(b *database.Book) error {
+					was := *b
+					database.MarkTagChanges(&was, b, true)
+					return nil
+				}); err != nil {
+					skipped = append(skipped, fmt.Sprintf("book %s: moved, but not marked for write-back, so its files keep the old author: %v", book.ID, err))
+				}
+			}
+
 			// Add narrator link if not already present
 			if !hasNarrator {
 				bookNarrators = append(bookNarrators, database.BookNarrator{
@@ -524,8 +535,10 @@ func repointPrimaryAuthor(store bookModifier, book *database.BookCore, deletedAu
 			return database.ErrSkipBookWrite
 		}
 		displaced = b.Author
+		was := *b
 		b.AuthorID = newID
 		b.Author = newPrimary
+		database.MarkTagChanges(&was, b, true)
 		wrote = true
 		return nil
 	})

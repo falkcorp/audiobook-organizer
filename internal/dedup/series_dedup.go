@@ -635,7 +635,9 @@ func DedupSeries(
 						if b.SeriesID != nil {
 							oldSeriesID = fmt.Sprintf("%d", *b.SeriesID)
 						}
+						was := *b
 						b.SeriesID = &keepID
+						database.MarkTagChanges(&was, b, false) // the files name the series
 						changed = true
 						return nil
 					})
@@ -1138,7 +1140,9 @@ func MergeSeries(
 				if b.SeriesID != nil {
 					oldSeriesID = fmt.Sprintf("%d", *b.SeriesID)
 				}
+				was := *b
 				b.SeriesID = &keepID
+				database.MarkTagChanges(&was, b, false) // the files name the series
 				changed = true
 				return nil
 			})

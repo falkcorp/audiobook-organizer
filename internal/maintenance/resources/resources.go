@@ -208,7 +208,7 @@ func Table() map[string][]bookres.Resource {
 		"DeleteSeries":           {bookres.Series},
 		"ModifyBookAuthors":      {bookres.Authors},
 		"SetBookAuthors":         {bookres.Authors},
-		"RenameAuthorJournaled":  {bookres.Authors, bookres.Operations},
+		"RenameAuthorJournaled":  {bookres.Authors, bookres.Operations}, // plus ModifyBook, below
 		"ResolveTombstoneChains": {bookres.Authors},
 		// InvalidateAuthorsCache drops an in-memory cache and writes nothing; the
 		// tombstone chain pass that calls it declares authors through
@@ -395,6 +395,8 @@ func addComposites(rows map[string][]bookres.Resource) {
 	// primary author is the one deleted; MoveCredits writes through
 	// ModifyBookCredits (or SetBookAuthors plus ModifyBook) and journals the move.
 	rows["DeleteAuthor"] = Union([]bookres.Resource{bookres.Authors}, rows["ModifyBook"])
+	// The rename marks every book of the author for write-back (ModifyBook).
+	rows["RenameAuthorJournaled"] = Union(rows["RenameAuthorJournaled"], rows["ModifyBook"])
 	rows["MergeDeleteAuthor"] = Union([]bookres.Resource{bookres.Authors, bookres.Operations}, rows["ModifyBook"])
 	rows["MoveCredits"] = Union([]bookres.Resource{bookres.Operations}, rows["ModifyBookCredits"], rows["SetBookAuthors"])
 	// RunBulkWriteBack (server.runBulkWriteBack, delegated through

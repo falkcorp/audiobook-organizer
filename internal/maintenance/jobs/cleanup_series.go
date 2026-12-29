@@ -868,7 +868,9 @@ func csMergeSeriesGroup(store seriesMerger, keepID int, mergeFrom []database.Ser
 					}
 					return database.ErrSkipBookWrite
 				}
+				was := *current
 				current.SeriesID = &keepID
+				database.MarkTagChanges(&was, current, false) // the files name the series
 				return nil
 			})
 			if err != nil {

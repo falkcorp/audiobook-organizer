@@ -203,6 +203,9 @@ func TestMoveCredits_APrimaryOnlyMoveCreditsTheKeepAuthor(t *testing.T) {
 	if !undo.SameJunction(f.junction["b"], want) {
 		t.Fatalf("the keep author must be credited with the primary: %+v", f.junction["b"])
 	}
+	if f.books["b"].MetadataUpdatedAt == nil {
+		t.Fatal("the book must be marked for write-back: its files name the old author")
+	}
 	var move undo.AuthorCreditsMove
 	if err := json.Unmarshal([]byte(f.only(t).NewValue), &move); err != nil {
 		t.Fatal(err)

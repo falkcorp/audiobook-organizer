@@ -934,8 +934,10 @@ func assignPublisherPreservingRecord(store entityAssignStore, bookID, publisher 
 		if full.IsRetired() {
 			return errResolveBookRetired
 		}
+		was := *full
 		pub := publisher
 		full.Publisher = &pub
+		database.MarkTagChanges(&was, full, false)
 		return nil
 	})
 	if err != nil {
@@ -987,8 +989,10 @@ func assignResolvedAuthorPreservingRecord(store authorAssignStore, bookID string
 		if full.IsRetired() {
 			return errResolveBookRetired
 		}
+		was := *full
 		aid := resolvedAuthorID
 		full.AuthorID = &aid
+		database.MarkTagChanges(&was, full, false)
 		return nil
 	})
 	if err != nil {
