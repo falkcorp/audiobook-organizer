@@ -83,6 +83,13 @@ func FileNamesDecidePlayOrder(files []BookFile) bool {
 	return namesDecidePlayOrder(playKeys(files, bookFilePlayKey))
 }
 
+// FileNamesAreNumbered reports whether the paths of two or more files are a
+// numbered sequence, the names FileNamesDecidePlayOrder trusts.
+func FileNamesAreNumbered(files []BookFile) bool {
+	keys := playKeys(files, bookFilePlayKey)
+	return len(keys) > 1 && (sameTextDifferentNumbers(keys) || leadingNumbersDiffer(keys))
+}
+
 func namesDecidePlayOrder(files []playKey) bool {
 	if len(files) < 2 {
 		return false

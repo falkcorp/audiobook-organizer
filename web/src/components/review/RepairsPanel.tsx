@@ -456,6 +456,7 @@ function ClassChips({ repairs }: RepairsPanelProps) {
 
 /** Words for the skip kinds fixers report; an unknown kind shows as is. */
 export const SKIP_KIND_LABEL: Record<string, string> = {
+  cannot_be_added: 'The missing files cannot be added',
   skipped_fragment: 'Chapter file — use "Merge chapter files into their book"',
   skipped_possible_fragment: 'Possible fragment (not proven)',
   skipped_needs_manual: 'Needs manual',

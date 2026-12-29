@@ -208,6 +208,9 @@ const CLASS_LABELS: Record<string, string> = {
   // maintenance.hidden-copies: what Audiobookshelf lists instead.
   dead_copy_listed: 'The listed copy has no audio',
   no_copy_listed: 'No copy is listed',
+  // maintenance.late-files: where the missing files play.
+  missing_at_the_end: 'Missing files at the end',
+  missing_in_front: 'Missing files at the start or between',
   // reconcile.missing-files: a match row's class is the scan's match type.
   no_candidate: 'No candidate file',
   hash: 'Matched by file hash',

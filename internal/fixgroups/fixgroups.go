@@ -252,6 +252,7 @@ var groups = []Group{
 			check(mt("file-integrity-check")),
 			check(mt("filepath-collision-report")),
 			check(mt("book-shape-report")),
+			off(rp("maintenance.late-files"), "Copies files into library copies that miss some, which may have been left out on purpose. Check first, then tick it to apply."),
 			off(mt("cleanup-organize-mess"), "Moves files that organize left in the wrong place."),
 			off(mt("malformed-m4b-remux"), whyFiles),
 			off(mt("malformed-m4b-transcode"), whyFiles+" Very slow."),
