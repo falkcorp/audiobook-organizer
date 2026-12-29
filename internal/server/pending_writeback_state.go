@@ -8,10 +8,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/policy"
 	"github.com/falkcorp/mediacore/tasks"
 )
@@ -186,6 +188,10 @@ func (s *Server) tagWritesPending() (bool, error) {
 	return len(pickTagWrites(books, held, &st, nil, now, 1)) > 0, nil
 }
 
+// tagWriteScanKinds are the runs that read the library's files: the scan's walk,
+// the folder batches that do most of its work, one folder's walk and an import.
+var tagWriteScanKinds = append(slices.Clone(libraryScanKinds), scanProcessKind, t7KindFor(folderAutoScanOpID), t7KindFor(libraryImportOpID))
+
 // StandAside is why the writer must not write now, or "". runID is the
 // writer's own run: a job that waits on it counts, so a writer that has work
 // for hours never keeps another job from starting.
@@ -202,12 +208,17 @@ func (h pendingHead) StandAside(runID string) string {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), libraryScanProbeTimeout)
 	defer cancel()
-	for r, err := range c.Runs(ctx, tasks.RunQuery{Kinds: libraryScanKinds, RunFilter: tasks.RunFilter{
-		States: []tasks.RunState{tasks.StateQueued, tasks.StateRunning, tasks.StateStopping}, Limit: 1,
+	// Quiesced too: a scan this run's own hold stopped goes on only once the
+	// writer lets go.
+	for _, err := range c.Runs(ctx, tasks.RunQuery{Kinds: tagWriteScanKinds, RunFilter: tasks.RunFilter{
+		States: []tasks.RunState{tasks.StateQueued, tasks.StateRunning, tasks.StateStopping, tasks.StateInterruptedQuiesced}, Limit: 1,
 	}}) {
-		if err == nil && r.ID != "" {
-			return "a library scan is on"
+		if err != nil {
+			// Waiting costs two minutes; writing beside a scan is what this prevents.
+			coreRunsLog.Warn("tag writer: reading the scan runs failed: %s", logger.SanitizeLogValue(err.Error()))
+			return "it could not be checked whether a library scan is on"
 		}
+		return "a library scan is on"
 	}
 	if runID == "" {
 		return ""
