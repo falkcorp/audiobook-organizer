@@ -44,7 +44,7 @@ import (
 
 // leftAloneRules is the version of the rules that decide what a scan leaves alone.
 // Raise it with every change to them: all folders are then read once more.
-const leftAloneRules = 1
+const leftAloneRules = 2
 
 // leftAloneMaxAge is how long a note holds at most. It bounds what the note does
 // not know about. leftAloneSpread spreads the folders, so they do not all fall due

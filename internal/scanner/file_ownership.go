@@ -147,6 +147,9 @@ type fileOwnershipVerdict struct {
 	// trashedFiles, newFiles, changedFiles: see ownershipSkip.
 	trashedFiles           int
 	newFiles, changedFiles []string
+	// claims is what trashed books recorded of the files, set when only such
+	// books own them.
+	claims map[string][]trashedClaim
 }
 
 // asSkip is the record of the skip this verdict asks for; the caller returns it
@@ -375,7 +378,7 @@ func verdictByOwners(store scannerStore, book *Book, atPath *database.Book) (fil
 			if st == ownerLive {
 				anyLive = true
 			} else {
-				claims[f] = append(claims[f], trashedClaim{size: r.FileSize, trashedAt: trashedAt[r.BookID]})
+				claims[f] = append(claims[f], trashedClaim{bookID: r.BookID, size: r.FileSize, trashedAt: trashedAt[r.BookID], duration: knownSeconds(r.Duration)})
 			}
 			fileOwners[f] = append(fileOwners[f], r.BookID)
 		}
@@ -486,8 +489,10 @@ func verdictByOwners(store scannerStore, book *Book, atPath *database.Book) (fil
 
 // trashedClaim is what a trashed book's row says about a file.
 type trashedClaim struct {
+	bookID    string
 	size      int64     // 0 when the row has none, which is common for old rows
 	trashedAt time.Time // zero when not recorded
+	duration  int       // in seconds, 0 when it was never measured
 }
 
 // fits reports whether the file on disk can be the recorded one: it has the
@@ -512,10 +517,10 @@ func (c trashedClaim) fits(info os.FileInfo) bool {
 // or a leftover of the trashed book, and a book made of them alone would be
 // neither; the skip counts them so that a person can decide. The same goes for
 // a file that does not fit its record (trashedClaim.fits): it can be other
-// audio, or the recorded audio after a tag write, and the two cannot be told
-// apart here.
+// audio, or the recorded audio after a tag write. Its length tells the two apart
+// where both are known (releaseReplacedPaths).
 func trashedOwnersVerdict(owners, unowned []string, scanned int, claims map[string][]trashedClaim) fileOwnershipVerdict {
-	v := fileOwnershipVerdict{skip: true, owners: owners, trashedFiles: scanned - len(unowned), newFiles: unowned}
+	v := fileOwnershipVerdict{skip: true, owners: owners, trashedFiles: scanned - len(unowned), newFiles: unowned, claims: claims}
 	for f, recorded := range claims {
 		info, err := os.Stat(f)
 		if err == nil && !slices.ContainsFunc(recorded, func(c trashedClaim) bool { return c.fits(info) }) {
@@ -546,7 +551,7 @@ func trashedPathVerdict(book *Book, atPath *database.Book) (fileOwnershipVerdict
 	}
 	claims := map[string][]trashedClaim{}
 	if len(files) == 1 && files[0] == atPath.FilePath {
-		var c trashedClaim
+		c := trashedClaim{bookID: atPath.ID, duration: knownSeconds(atPath.Duration)}
 		if atPath.FileSize != nil {
 			c.size = *atPath.FileSize
 		}
