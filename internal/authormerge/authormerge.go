@@ -250,6 +250,7 @@ func MoveCredits(store CreditsStore, opID string, m CreditMove) (MoveResult, err
 				// else's now, and After over them is a write nobody decided.
 				return ErrCreditsChanged
 			}
+			markForTags(cur)
 			if !primaryChanged {
 				// A co-author's credit: the junction moves, the primary is not touched.
 				creditsOnly = true
@@ -318,6 +319,12 @@ func MoveCredits(store CreditsStore, opID string, m CreditMove) (MoveResult, err
 		if err := store.SetBookAuthors(m.BookID, slices.Clone(after)); err != nil {
 			return refused("set book authors", err)
 		}
+		if _, _, err := database.ModifyLiveBook(store, m.BookID, func(cur *database.Book) error {
+			markForTags(cur)
+			return nil
+		}); err != nil {
+			res.Problems = append(res.Problems, fmt.Sprintf("credits moved but the book could not be marked for write-back, so its files keep the old author: %v", err))
+		}
 	}
 	// The store may normalize what it was given (positions); the revert is a
 	// compare-and-set against the stored junction, so journal what is stored.
@@ -347,6 +354,7 @@ func MoveCredits(store CreditsStore, opID string, m CreditMove) (MoveResult, err
 			into := *m.Into
 			cur.Author = &into
 		}
+		markForTags(cur)
 		wrote = true
 		return nil
 	})
@@ -452,4 +460,11 @@ func MergeDelete(store DeleteStore, opID string, from, into database.Author) (De
 func SameSnapshot(a, b undo.AuthorSnapshot) bool {
 	return a.ID == b.ID && a.Name == b.Name && a.SharedNameIndex == b.SharedNameIndex &&
 		slices.Equal(a.Aliases, b.Aliases) && slices.Equal(a.InboundTombstones, b.InboundTombstones)
+}
+
+// markForTags marks a book whose author credits change for write-back, so its
+// files get the new author.
+func markForTags(b *database.Book) {
+	was := *b
+	database.MarkTagChanges(&was, b, true)
 }

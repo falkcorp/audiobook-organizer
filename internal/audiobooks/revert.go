@@ -1928,6 +1928,16 @@ func (rs *RevertService) modifyBook(opID, id string, fn func(*database.Book) err
 	return nil
 }
 
+// markRevertedNames marks a book for write-back when a revert changed its author,
+// narrator or series: the merge being undone may have reached the files, which
+// then hold the undone name. A revert of a rename marks inside the store's rename.
+func markRevertedNames(before, after *database.Book, creditsChanged bool) {
+	if creditsChanged || !sameIntPtr(before.AuthorID, after.AuthorID) || !sameIntPtr(before.SeriesID, after.SeriesID) ||
+		derefStr(before.Narrator) != derefStr(after.Narrator) {
+		database.MarkTagChanges(before, after, true)
+	}
+}
+
 // recordedModifyBook is db.ModifyBook plus the history rows of what the
 // committed attempt changed (see modifyBook). It returns ModifyBook's own
 // result, so it can stand in for ModifyBook (revertHistoryStore). A refused
@@ -1944,6 +1954,7 @@ func recordedModifyBook(db revertServiceStore, opID, id string, fn func(*databas
 		if ferr := fn(book); ferr != nil {
 			return ferr
 		}
+		markRevertedNames(snap, book, false)
 		post, perr := database.SnapshotBook(book)
 		if perr != nil {
 			return perr
@@ -1981,9 +1992,11 @@ func recordedModifyBookCredits(db revertServiceStore, m database.BookCreditsModi
 		if serr != nil {
 			return serr
 		}
+		authors, narrators := slices.Clone(credits.Authors), slices.Clone(credits.Narrators)
 		if ferr := fn(book, credits); ferr != nil {
 			return ferr
 		}
+		markRevertedNames(snap, book, !undo.SameJunction(authors, credits.Authors) || !undo.SameNarratorRows(narrators, credits.Narrators))
 		post, perr := database.SnapshotBook(book)
 		if perr != nil {
 			return perr
@@ -3710,6 +3723,7 @@ func (rs *RevertService) revertCreditsMove(c *database.OperationChange, snap und
 	// The junction: exactly the move's (or already the snapshot's), under
 	// the author lock. A primary already back with the junction still the
 	// move's is a hand edit, not the revert's to finish.
+	creditsBack := false
 	if _, err := rs.db.ModifyBookAuthors(c.BookID, func(cur []database.BookAuthor) ([]database.BookAuthor, error) {
 		if undo.SameJunction(cur, snap.Credits) {
 			return nil, database.ErrSkipBookAuthorsWrite
@@ -3720,6 +3734,7 @@ func (rs *RevertService) revertCreditsMove(c *database.OperationChange, snap und
 		if primaryDone {
 			return nil, driftRefusal("book %s primary author changed since the %s", c.BookID, what)
 		}
+		creditsBack = true
 		out := make([]database.BookAuthor, len(snap.Credits))
 		copy(out, snap.Credits)
 		return out, nil
@@ -3727,7 +3742,14 @@ func (rs *RevertService) revertCreditsMove(c *database.OperationChange, snap und
 		return err
 	}
 	if !primaryChanged || primaryDone {
-		return nil
+		if !creditsBack {
+			return nil
+		}
+		return rs.modifyBook(c.OperationID, c.BookID, func(book *database.Book) error {
+			was := *book
+			database.MarkTagChanges(&was, book, true)
+			return nil
+		})
 	}
 	return rs.modifyBook(c.OperationID, c.BookID, func(book *database.Book) error {
 		if perr := undo.CheckPrimaryAfterWrite(c.BookID, book.AuthorID, snap.AuthorID, primaryAfter, primaryChanged, what); perr != nil {

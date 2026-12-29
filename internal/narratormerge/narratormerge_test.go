@@ -6,6 +6,7 @@ package narratormerge_test
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -58,6 +59,13 @@ func narrIDs(t *testing.T, st *database.PebbleStore, bookID string) []int {
 		out[i] = r.NarratorID
 	}
 	return out
+}
+
+func tagMark(t *testing.T, st *database.PebbleStore, bookID string) *time.Time {
+	t.Helper()
+	b, err := st.GetBookByID(bookID)
+	require.NoError(t, err)
+	return b.MetadataUpdatedAt
 }
 
 func narrText(t *testing.T, st *database.PebbleStore, bookID string) string {
@@ -145,6 +153,8 @@ func TestMerge_RewritesBooksDeletesLoserAndUndoes(t *testing.T) {
 	gone, err := f.st.GetNarratorByID(f.spaced.ID)
 	require.NoError(t, err)
 	require.Nil(t, gone)
+	merged := tagMark(t, f.st, f.b1)
+	require.NotNil(t, merged, "the files name the merged-away narrator")
 
 	again, err := narratormerge.Merge(ctx, f.st, "op-narr-merge-2", f.dotted.ID, []int{f.spaced.ID}, narratormerge.Options{})
 	require.NoError(t, err)
@@ -156,6 +166,7 @@ func TestMerge_RewritesBooksDeletesLoserAndUndoes(t *testing.T) {
 	back, err := f.st.GetNarratorByID(f.spaced.ID)
 	require.NoError(t, err)
 	require.NotNil(t, back, "the merged-away narrator is back under its id")
+	require.True(t, tagMark(t, f.st, f.b1).After(*merged), "the undo reaches the files too")
 	require.Equal(t, "R. C. Bray", back.Name)
 	require.Equal(t, []int{f.spaced.ID}, narrIDs(t, f.st, f.b1))
 	require.Equal(t, []int{f.dotted.ID, f.spaced.ID}, narrIDs(t, f.st, f.b2))

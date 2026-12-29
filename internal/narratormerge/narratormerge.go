@@ -457,7 +457,8 @@ func clearOrphan(ctx context.Context, st Store, opID, bookID string, loserID int
 }
 
 // rewriteBook journals and writes change's narrator list and text on one book.
-// It reports whether it wrote.
+// It reports whether it wrote. The book is marked for write-back, so its files
+// get the new reader.
 func rewriteBook(ctx context.Context, st Store, opID, bookID string, lock func(context.Context, string) (func(), error),
 	change func(rows []database.BookNarrator, text string) ([]database.BookNarrator, string)) (bool, error) {
 	if lock != nil {
@@ -495,6 +496,8 @@ func rewriteBook(ctx context.Context, st Store, opID, bookID string, lock func(c
 			t := afterText
 			b.Narrator = &t
 		}
+		was := *b
+		database.MarkTagChanges(&was, b, true)
 		wrote = true
 		return nil
 	})

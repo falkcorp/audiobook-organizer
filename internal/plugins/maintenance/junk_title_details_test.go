@@ -146,7 +146,10 @@ func TestJunkTitleFixer_GivenDetails(t *testing.T) {
 	rev, err := audiobooks.NewRevertService(c.st).RevertOperation("op-details")
 	require.NoError(t, err)
 	require.Zero(t, rev.Failed, "%+v", rev)
-	require.Equal(t, before, c.state(id))
+	undone := c.state(id)
+	require.NotNil(t, undone.book.MetadataUpdatedAt, "the undo leaves the file's tags to be written again")
+	undone.book.MetadataUpdatedAt = before.book.MetadataUpdatedAt
+	require.Equal(t, before, undone)
 	locked, err = database.LockedUserFields(c.st, id)
 	require.NoError(t, err)
 	require.Empty(t, locked)
