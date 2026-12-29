@@ -1020,7 +1020,7 @@ Perms.Start = req:95c78e78
 Perms.Manage = req:db0672bc
 Resume = continue
 ConcurrencyKey = "books.fix.files"
-Enqueues = ["books.repairs.reconcile.missing-files" "books.repairs.maintenance.book-folder-size" "books.maintenance.missing-file-repoint" "books.maintenance.mark-missing-files" "books.maintenance.recover-missing-files" "books.maintenance.repoint-missing-to-folder-audio" "books.maintenance.repoint-unrecorded-renames" "books.maintenance.relink-unlinked-books" "books.maintenance.probe-directory-books" "books.maintenance.backfill-book-files" "books.maintenance.enrich-book-files" "books.maintenance.fix-file-modes" "books.maintenance.cleanup-empty-folders" "books.maintenance.missing-file-audit" "books.maintenance.missing-file-repair" "books.maintenance.orphan-book-files-cleanup" "books.maintenance.orphan-book-files-repoint-plan" "books.maintenance.file-integrity-check" "books.maintenance.filepath-collision-report" "books.maintenance.book-shape-report" "books.maintenance.cleanup-organize-mess" "books.maintenance.malformed-m4b-remux" "books.maintenance.malformed-m4b-transcode"]
+Enqueues = ["books.repairs.reconcile.missing-files" "books.repairs.maintenance.book-folder-size" "books.maintenance.missing-file-repoint" "books.maintenance.mark-missing-files" "books.maintenance.recover-missing-files" "books.maintenance.repoint-missing-to-folder-audio" "books.maintenance.repoint-unrecorded-renames" "books.maintenance.relink-unlinked-books" "books.maintenance.probe-directory-books" "books.maintenance.backfill-book-files" "books.maintenance.enrich-book-files" "books.maintenance.fix-file-modes" "books.maintenance.cleanup-empty-folders" "books.maintenance.missing-file-audit" "books.maintenance.missing-file-repair" "books.maintenance.orphan-book-files-cleanup" "books.maintenance.orphan-book-files-repoint-plan" "books.maintenance.file-integrity-check" "books.maintenance.filepath-collision-report" "books.maintenance.book-shape-report" "books.repairs.maintenance.late-files" "books.maintenance.cleanup-organize-mess" "books.maintenance.malformed-m4b-remux" "books.maintenance.malformed-m4b-transcode"]
 Priority = 2
 Timeout = 24h0m0s
 Ready = ["books.memdb"]
@@ -3943,6 +3943,27 @@ Title = "Fix imported books with no library state"
 Help = "Books added through the import-file call before it set a library state have no state at all, so every state filter treats them as not organized and nothing ever moves them on. Apply sets their state to imported, the state a scan gives a new book. It changes nothing else, moves no file and touches no file record; it does not make a book appear in the Audiobookshelf app (only an organize does that). Only primary books are listed as applicable. Doctor Who, Big Finish, Torchwood and Battlestar Galactica books, and books in the iTunes library, are listed held and are not written. Run the trial first and read the count and a sample."
 Effects.declared = true
 Effects.writes = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"} {Module="books" Kind="operations"}]
+Effects.perItem = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"}]
+Effects.previewReads = true
+Perms.Start = req:7cab5b73
+Perms.Manage = req:db0672bc
+Perms.Approve = req:7cab5b73
+Perms.View = req:88abd909
+Resume = continue
+ConcurrencyKey = "books.repairs.apply"
+PreviewKey = "books.repairs.plan"
+Priority = 2
+Timeout = 6h0m0s
+Approval.PlanRequired = true
+Parallelism.kind = 2
+Parallelism.n = 4
+Parallelism.reason = "I/O-bound: point reads and ffprobe header reads"
+
+== books.repairs.maintenance.late-files
+Title = "Fix library copies missing late files"
+Help = "Library copies that lack chapters or discs their hidden original has, because those files arrived after the book was copied into the library. Apply copies the missing files in. When they belong in front, the copy's own files are renamed and renumbered to make room, and listening positions, bookmarks and chapters move along. The original stays as it is. A copy that was changed since it was made is listed held and is not written. Check that the missing files were not left out on purpose."
+Effects.declared = true
+Effects.writes = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"} {Module="books" Kind="book_files"} {Module="books" Kind="files"} {Module="books" Kind="user_state"}]
 Effects.perItem = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"}]
 Effects.previewReads = true
 Perms.Start = req:7cab5b73
