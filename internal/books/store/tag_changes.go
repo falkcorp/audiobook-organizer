@@ -26,7 +26,8 @@ func MarkTagChanges(before, after *Book, creditsChanged bool) {
 		differentTag(before.ASIN, after.ASIN) || differentTag(before.SeriesID, after.SeriesID) ||
 		differentTag(before.SeriesSequence, after.SeriesSequence) || differentTag(before.OpenLibraryID, after.OpenLibraryID) ||
 		differentTag(before.HardcoverID, after.HardcoverID) || differentTag(before.GoogleBooksID, after.GoogleBooksID) ||
-		differentTag(before.Edition, after.Edition) {
+		differentTag(before.Edition, after.Edition) ||
+		differentTag(before.Genre, after.Genre) {
 		now := time.Now()
 		after.MetadataUpdatedAt = &now
 	}

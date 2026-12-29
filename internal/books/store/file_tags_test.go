@@ -83,3 +83,20 @@ func TestFileTags_MalformedDataStops(t *testing.T) {
 		require.NotPanics(t, func() { _ = bad.Map() }, "%q", bad)
 	}
 }
+
+// A row stored before the MP4 name fix holds U+FFFD where the © was, and a
+// reader can hand over the bare byte: both are kept as ©, and written back so.
+func TestFileTags_RepairsDamagedMP4Names(t *testing.T) {
+	var stored FileTags
+	require.NoError(t, json.Unmarshal([]byte(`{"\ufffdART":"Lucius Fox","\ufffdalb":"Year One","aART":"X"}`), &stored))
+	want := map[string]string{"©ART": "Lucius Fox", "©alb": "Year One", "aART": "X"}
+	require.Equal(t, want, stored.Map())
+	out, err := json.Marshal(stored)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"©ART":"Lucius Fox","©alb":"Year One","aART":"X"}`, string(out))
+
+	require.Equal(t, want, NewFileTags(map[string]string{"\xa9ART": "Lucius Fox", "\xa9alb": "Year One", "aART": "X"}).Map())
+	require.Equal(t, map[string]string{"©ART": "right"},
+		NewFileTags(map[string]string{"©ART": "right", "\ufffdART": "damaged", "\xa9ART": "damaged"}).Map())
+	require.Equal(t, map[string]string{"a\ufffdb": "kept"}, NewFileTags(map[string]string{"a\ufffdb": "kept"}).Map())
+}

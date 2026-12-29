@@ -94,12 +94,13 @@ func (mfs *Service) undoNarratorCredits(bookID string, r *database.MetadataChang
 		res.NarratorCreditsLeft = true
 		return
 	}
-	left := false
+	left, restored := false, false
 	_, err := modifier.ModifyBookNarrators(bookID, func(cur []database.BookNarrator) ([]database.BookNarrator, error) {
 		left = !slices.Equal(cur, afterWrite)
 		if left || slices.Equal(cur, prev) {
 			return nil, database.ErrSkipBookNarratorsWrite
 		}
+		restored = true
 		return slices.Clone(prev), nil
 	})
 	if err != nil {
@@ -108,5 +109,9 @@ func (mfs *Service) undoNarratorCredits(bookID string, r *database.MetadataChang
 	}
 	if left || err != nil {
 		res.NarratorCreditsLeft = true
+		return
+	}
+	if restored {
+		mfs.markCreditsUndone(bookID)
 	}
 }

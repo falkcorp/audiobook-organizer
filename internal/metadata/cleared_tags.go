@@ -36,6 +36,12 @@ var clearedTags = map[string]clearedTag{
 			"SERIES_INDEX", "SERIESINDEX", "MOVEMENTNUMBER"},
 		mirrors: []string{"GROUPING"},
 	},
+	"series_index": {own: []string{"SERIES_INDEX", "SERIESINDEX", "MOVEMENTNUMBER"}},
+	"year": {
+		own:     []string{"DATE", "YEAR", "ORIGINALDATE"},
+		mirrors: []string{"RELEASEDATE"},
+	},
+	"print_year":  {own: []string{TagPrintYear, "PRINT_YEAR", "PRINTYEAR"}},
 	"narrator":    {own: []string{"NARRATOR", "PERFORMER"}},
 	"publisher":   {own: []string{"PUBLISHER", "LABEL"}},
 	"language":    {own: []string{"LANGUAGE"}},
@@ -72,7 +78,7 @@ func ClearedProperties(raw map[string][]string, keys []string) []string {
 		}
 	}
 	slices.Sort(out)
-	return out
+	return slices.Compact(out) // a series and its number can both be cleared
 }
 
 // removedProperties is the RemovePropertiesKey entry of a tag map, or nil.

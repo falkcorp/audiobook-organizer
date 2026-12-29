@@ -2,7 +2,10 @@
 // guid: 4d2f7c6a-1b3e-4c5d-8f7a-9b0c1d2e3f4a
 
 import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
-import { BookOutcomesSection, parseOutcomeStage } from '../components/bookdetail/BookOutcomesSection';
+import {
+  BookOutcomesSection,
+  parseOutcomeStage,
+} from '../components/bookdetail/BookOutcomesSection';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import {
   Alert,
@@ -1001,8 +1004,8 @@ export const BookDetail = () => {
       series_position: dirtyFields?.has('series_number')
         ? (updated.series_number ?? undefined)
         : undefined,
-      audiobook_release_year:
-        updated.audiobook_release_year || updated.year || book.audiobook_release_year || undefined,
+      // A changed or emptied year travels in the override below.
+      audiobook_release_year: dirtyFields?.has('year') ? updated.year : undefined,
       // print_year is deliberately not sent. It is when the BOOK was first
       // published; audiobook_release_year is when the RECORDING came out. The
       // dialog has one Year box, for the recording, and the server applies a

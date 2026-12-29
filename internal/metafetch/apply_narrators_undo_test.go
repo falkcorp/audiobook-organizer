@@ -157,9 +157,8 @@ func TestUndoLastApply_UnrecordedNarratorCreditsAreReported(t *testing.T) {
 	require.True(t, res.NarratorCreditsLeft)
 }
 
-// A field that had no value goes back to no value, not to "". Merges fill a
-// reader or a cover only when the field is nil (reconcile.MergeBookMetadata),
-// so "" would keep the book from ever getting one from its other copy.
+// A field that had no value goes back to no value, not to "". Some
+// readers tell the two apart (GetBooksByMetadataSourceHash).
 func TestUndoLastApply_RestoresNoValueAsNil(t *testing.T) {
 	store, svc, book := narratorUndoFixture(t, "")
 	before, err := store.GetBookByID(book.ID)
@@ -221,4 +220,59 @@ func TestUndoLastApply_BookRowOnlyApplyLeavesNothingBehind(t *testing.T) {
 		}
 		require.Equal(t, "Quiet Harbor", undone[0].Title, "control: a normal apply renames the track for good")
 	}
+}
+
+// An undo that changes only the credits still marks the book: its files hold
+// the undone reader.
+func TestUndo_CreditsOnlyMarksTheBookForWriteBack(t *testing.T) {
+	store, svc, book := narratorUndoFixture(t, "Ann First")
+	setCredits(t, store, book.ID, "Ann First", "Bea Second")
+	prev, err := store.GetBookNarrators(book.ID)
+	require.NoError(t, err)
+	ref := func(rows []database.BookNarrator) *database.MetadataChangeRef {
+		return &database.MetadataChangeRef{BookNarrators: rows, BookNarratorsKnown: true}
+	}
+	setCredits(t, store, book.ID, "John Reader")
+	next, err := store.GetBookNarrators(book.ID)
+	require.NoError(t, err)
+	before, err := store.GetBookByID(book.ID)
+	require.NoError(t, err)
+
+	row := &database.MetadataChangeRecord{BookID: book.ID, Field: "narrator", PreviousRef: ref(prev), NewRef: ref(next)}
+	res := &UndoApplyResult{}
+	svc.undoNarratorCredits(book.ID, row, next, true, res)
+	require.False(t, res.NarratorCreditsLeft)
+	require.Equal(t, []string{"Ann First", "Bea Second"}, creditedNarrators(t, svc, book.ID))
+	after, err := store.GetBookByID(book.ID)
+	require.NoError(t, err)
+	require.NotNil(t, after.MetadataUpdatedAt)
+	require.True(t, before.MetadataUpdatedAt == nil || after.MetadataUpdatedAt.After(*before.MetadataUpdatedAt))
+
+	mark := *after.MetadataUpdatedAt
+	svc.undoNarratorCredits(book.ID, row, prev, true, res)
+	after, err = store.GetBookByID(book.ID)
+	require.NoError(t, err)
+	require.True(t, after.MetadataUpdatedAt.Equal(mark), "credits already back change nothing")
+}
+
+func TestUndo_AuthorCreditsOnlyMarksTheBookForWriteBack(t *testing.T) {
+	store, svc, book := narratorUndoFixture(t, "")
+	first, err := store.CreateAuthor("Alfred First")
+	require.NoError(t, err)
+	added, err := store.CreateAuthor("Bette Added")
+	require.NoError(t, err)
+	prev := []database.BookAuthor{{BookID: book.ID, AuthorID: first.ID, Role: "author"}}
+	next := append(prev[:1:1], database.BookAuthor{BookID: book.ID, AuthorID: added.ID, Role: "co-author", Position: 1})
+	require.NoError(t, store.SetBookAuthors(book.ID, next))
+	row := &database.MetadataChangeRecord{BookID: book.ID, Field: historyFieldAuthor,
+		PreviousRef: &database.MetadataChangeRef{BookAuthors: prev}, NewRef: &database.MetadataChangeRef{BookAuthors: next}}
+	res := &UndoApplyResult{}
+	svc.undoAuthorCredits(book.ID, row, []database.MetadataChangeRecord{*row}, res)
+	require.False(t, res.AuthorCreditsLeft)
+	got, err := store.GetBookAuthors(book.ID)
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	after, err := store.GetBookByID(book.ID)
+	require.NoError(t, err)
+	require.NotNil(t, after.MetadataUpdatedAt)
 }

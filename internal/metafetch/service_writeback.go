@@ -1344,7 +1344,7 @@ func (mfs *Service) writeBackForBookTallied(ctx context.Context, id string, segm
 				}
 				tagMap := mfs.BuildTagMap(bookTitle, bookTitle, artistStr, narratorStr, year, "")
 				setGenreTag(tagMap, originalBook)
-				tagMap = FilterUnchangedTags(sib.FilePath, tagMap)
+				tagMap = withClearedTags(sib.FilePath, FilterUnchangedTags(sib.FilePath, tagMap), linkedCopyCleared(cleared))
 				if len(tagMap) == 0 {
 					continue // tags already match, nothing to write
 				}

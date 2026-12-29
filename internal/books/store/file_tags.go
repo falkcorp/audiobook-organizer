@@ -28,11 +28,15 @@ import (
 // value can hold NUL bytes. Build one with NewFileTags only.
 type FileTags string
 
-// NewFileTags packs m. A nil or empty map gives the zero value.
+// NewFileTags packs m. A nil or empty map gives the zero value. Names are
+// stored in one spelling (tagNames), so rows stored before a reader fix match
+// the same lookups as new ones; a read repairs them in memory and the row's
+// next write stores the repair.
 func NewFileTags(m map[string]string) FileTags {
 	if len(m) == 0 {
 		return ""
 	}
+	m = tagNames(m)
 	size := 0
 	for k, v := range m {
 		size += len(k) + len(v) + 2*binary.MaxVarintLen32
@@ -45,6 +49,43 @@ func NewFileTags(m map[string]string) FileTags {
 		buf = append(buf, m[k]...)
 	}
 	return FileTags(buf)
+}
+
+// tagName is name with a damaged leading copyright sign repaired. An MP4 atom
+// such as ©ART starts with the single byte 0xA9, which is not UTF-8: read as a
+// string and stored as JSON, it became U+FFFD.
+func tagName(name string) string {
+	if rest, ok := strings.CutPrefix(name, "\xa9"); ok {
+		return "©" + rest
+	}
+	if rest, ok := strings.CutPrefix(name, "\uFFFD"); ok {
+		return "©" + rest
+	}
+	return name
+}
+
+// tagNames is m with every name through tagName; m itself when none changes. A
+// name already spelled right keeps its value over a damaged twin.
+func tagNames(m map[string]string) map[string]string {
+	damaged := false
+	for k := range m {
+		if tagName(k) != k {
+			damaged = true
+			break
+		}
+	}
+	if !damaged {
+		return m
+	}
+	out := make(map[string]string, len(m))
+	for _, k := range slices.Sorted(maps.Keys(m)) {
+		name := tagName(k)
+		if _, taken := m[name]; taken && name != k {
+			continue
+		}
+		out[name] = m[k]
+	}
+	return out
 }
 
 // All yields every tag in name order.

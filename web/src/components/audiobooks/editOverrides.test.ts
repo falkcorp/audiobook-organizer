@@ -45,6 +45,17 @@ describe('buildOverrides', () => {
     expect(buildOverrides(book, new Set(['track_number']), { disk_number: true })).toEqual({});
   });
 
+  it('sends null for an emptied year, not the loaded release year', () => {
+    const edited = {
+      ...book,
+      year: undefined,
+      audiobook_release_year: 1996,
+    } as unknown as Audiobook;
+    expect(buildOverrides(edited, new Set(['year']), {})).toEqual({
+      audiobook_release_year: { value: null, locked: true },
+    });
+  });
+
   it('keeps the year and series number value mapping', () => {
     const edited = { ...book, year: 2001, series_number: undefined } as unknown as Audiobook;
     expect(buildOverrides(edited, new Set(['year', 'series_number']), {})).toEqual({

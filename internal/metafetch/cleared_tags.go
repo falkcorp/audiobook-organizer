@@ -6,6 +6,8 @@ package metafetch
 import (
 	"fmt"
 	"maps"
+	"slices"
+	"strings"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -15,10 +17,13 @@ import (
 
 // clearableField is a field whose old tags leave the files when it is emptied.
 type clearableField struct {
-	// state is the field-state key, history the change-history name, tag the
-	// write-back tag map key.
-	state, history, tag string
-	empty               bool
+	// state is the field-state key, "" for a field whose clear stores no blank
+	// override (its history decides alone); tag is the write-back tag map key.
+	state, tag string
+	empty      bool
+	// history are the change-history names; any of them emptied by hand is a
+	// clear.
+	history []string
 }
 
 // clearedTagKeys returns the write-back tag map keys of the fields a person
@@ -39,19 +44,26 @@ func (mfs *Service) clearedTagKeys(bookID string, book *database.Book, narrator 
 	if err != nil {
 		return nil, fmt.Errorf("read the cleared fields: %w", err)
 	}
-	blank := func(v *string) bool { return v == nil || *v == "" }
+	blank := func(v *string) bool { return v == nil || strings.TrimSpace(*v) == "" }
+	noYear := func(v *int) bool { return v == nil || *v <= 0 }
+	hist := func(names ...string) []string { return names }
 	var maybe []clearableField
 	for _, f := range []clearableField{
-		{database.FieldKeySeriesName, database.HistoryFieldSeries, "series", book.SeriesID == nil},
-		{database.FieldKeyNarrator, "narrator", "narrator", narrator == ""},
-		{database.FieldKeyPublisher, "publisher", "publisher", blank(book.Publisher)},
-		{database.FieldKeyLanguage, "language", "language", blank(book.Language)},
-		{database.FieldKeyDescription, "description", "description", blank(book.Description)},
-		{database.FieldKeyISBN10, "isbn10", "isbn10", blank(book.ISBN10)},
-		{database.FieldKeyISBN13, "isbn13", "isbn13", blank(book.ISBN13)},
-		{database.FieldKeyASIN, "asin", "asin", blank(book.ASIN)},
+		{database.FieldKeySeriesName, "series", book.SeriesID == nil, hist(database.HistoryFieldSeries)},
+		{"", "series_index", book.SeriesSequence == nil && blank(book.SeriesPositionRaw), hist(database.HistoryFieldSeriesNo)},
+		{database.FieldKeyNarrator, "narrator", narrator == "", hist("narrator")},
+		{database.FieldKeyPublisher, "publisher", blank(book.Publisher), hist("publisher")},
+		{database.FieldKeyLanguage, "language", blank(book.Language), hist("language")},
+		{database.FieldKeyDescription, "description", blank(book.Description), hist("description")},
+		{database.FieldKeyGenre, "genre", blank(book.Genre), hist("genre")},
+		// The files hold one year, the recording's or else the book's.
+		{"", "year", noYear(book.AudiobookReleaseYear) && noYear(book.PrintYear), hist("audiobook_release_year", "print_year")},
+		{"", "print_year", noYear(book.PrintYear), hist("print_year")},
+		{database.FieldKeyISBN10, "isbn10", blank(book.ISBN10), hist("isbn10")},
+		{database.FieldKeyISBN13, "isbn13", blank(book.ISBN13), hist("isbn13")},
+		{database.FieldKeyASIN, "asin", blank(book.ASIN), hist("asin")},
 	} {
-		if f.empty && state[f.state].OverrideValue == "" {
+		if f.empty && (f.state == "" || state[f.state].OverrideValue == "") {
 			maybe = append(maybe, f)
 		}
 	}
@@ -64,7 +76,7 @@ func (mfs *Service) clearedTagKeys(bookID string, book *database.Book, narrator 
 	}
 	var keys []string
 	for _, f := range maybe {
-		if clearedByHand(history, f.history) {
+		if slices.ContainsFunc(f.history, func(name string) bool { return clearedByHand(history, name) }) {
 			keys = append(keys, f.tag)
 		}
 	}
@@ -73,11 +85,11 @@ func (mfs *Service) clearedTagKeys(bookID string, book *database.Book, narrator 
 
 // clearedByHand reports whether the last change of field in a book's history
 // is a person emptying it: a manual row from a value to nothing. A row from
-// nothing to nothing changed nothing and is passed over.
+// nothing to nothing changed nothing and is passed over. A year of 0 is nothing.
 func clearedByHand(history []database.MetadataChangeRecord, field string) bool {
 	blank := func(raw *string) bool {
 		v := metastate.Decode(raw)
-		return v == nil || v == ""
+		return v == nil || v == "" || ((field == "audiobook_release_year" || field == "print_year") && fmt.Sprint(v) == "0")
 	}
 	var last *database.MetadataChangeRecord
 	for i := range history {
@@ -97,6 +109,9 @@ func clearedByHand(history []database.MetadataChangeRecord, field string) bool {
 // can be shared by several writers, so it is copied, never changed. The raw
 // properties are read because metadata.ExtractMetadata guesses a series from
 // the title or album, which would make a cleaned file look dirty forever.
+//
+// A cleared genre is replaced, not removed: a file with no genre is given
+// defaultGenreTag, so removing it would rewrite the file on every write-back.
 func withClearedTags(path string, tagMap map[string]any, cleared []string) map[string]any {
 	if len(cleared) == 0 {
 		return tagMap
@@ -109,13 +124,41 @@ func withClearedTags(path string, tagMap map[string]any, cleared []string) map[s
 		return tagMap
 	}
 	props := metadata.ClearedProperties(raw, cleared)
-	if len(props) == 0 {
+	genre := slices.Contains(cleared, "genre") && !slices.Equal(rawTag(raw, "GENRE"), []string{defaultGenreTag})
+	if len(props) == 0 && !genre {
 		return tagMap
 	}
 	out := maps.Clone(tagMap)
 	if out == nil {
 		out = map[string]any{}
 	}
-	out[metadata.RemovePropertiesKey] = props
+	if len(props) > 0 {
+		out[metadata.RemovePropertiesKey] = props
+	}
+	if genre {
+		out["genre"] = defaultGenreTag
+	}
+	return out
+}
+
+// rawTag is the value of a raw property, whatever the case of its name.
+func rawTag(raw map[string][]string, name string) []string {
+	for k, v := range raw {
+		if strings.EqualFold(k, name) {
+			return v
+		}
+	}
+	return nil
+}
+
+// linkedCopyCleared narrows cleared to the fields a write-back also writes to
+// version-linked copies; the other tags of a copy are its own.
+func linkedCopyCleared(cleared []string) []string {
+	var out []string
+	for _, k := range cleared {
+		if k == "narrator" || k == "genre" || k == "year" {
+			out = append(out, k)
+		}
+	}
 	return out
 }
