@@ -161,9 +161,10 @@ func GetCachedMetadataFetchWithMaxAge(store RawKVStore, bookID, source, identity
 //
 // Rollout rule for A3#14 (owner decision 2026-09-14): a row with NO stamp
 // (written before stamps existed) counts as cached here, so deploying the
-// stamp does not trigger a whole-library refetch; the TTL still applies to it,
-// so legacy rows age out over MetadataFetchCacheTTLDays instead of all at
-// once. A row stamped for a DIFFERENT identity is not cached, because the
+// stamp does not trigger a whole-library refetch. It ages out over the TTL,
+// and over unstampedRowMaxAge at the latest: no replay path accepts it, so with
+// a TTL of 0 (never expire) it would keep the book out of every bulk fetch for
+// an answer nothing can use. A row stamped for a DIFFERENT identity is not cached, because the
 // book's title/author/ASIN/ISBN really changed. The answer is a bool on
 // purpose: an unstamped row is never returned to a caller that could replay
 // and apply it. The replay paths (CachedMetadataForProvider, the chain walk)
@@ -180,6 +181,10 @@ func CachedMetadataCoversSkip(store RawKVStore, bookID, providerID, legacyDispla
 	entry, _, err := readFetchCacheRow(store, bookID, legacyDisplayName, identity, maxAge, true)
 	return err == nil && entry != nil
 }
+
+// unstampedRowMaxAge is the longest a row without a SearchIdentity counts as
+// cached (CachedMetadataCoversSkip).
+const unstampedRowMaxAge = 180 * 24 * time.Hour
 
 // readFetchCacheRow is the shared row read. acceptUnstamped lets a row with
 // no SearchIdentity through the identity check (it is still subject to the
@@ -218,6 +223,9 @@ func readFetchCacheRow(store RawKVStore, bookID, source, identity string, maxAge
 	} else if identity == "" || entry.SearchIdentity != identity {
 		metrics.RecordCacheMiss("metadata_fetch", "identity_mismatch")
 		return nil, false, nil
+	}
+	if entry.SearchIdentity == "" && (maxAge <= 0 || maxAge > unstampedRowMaxAge) {
+		maxAge = unstampedRowMaxAge
 	}
 	if maxAge > 0 {
 		age := time.Since(entry.CachedAt)

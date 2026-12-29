@@ -778,7 +778,7 @@ func metadataDefaults() metadataSettings {
 		AuthorityEvidenceEnabled:      false,
 		CandidateFetchWorkers:         0,
 		Fetch:                         metadataFetchDefaults(),
-		FetchCacheTTLDays:             180,
+		FetchCacheTTLDays:             0,
 		GoogleBooksFallbackDailyLimit: 0,
 		IdentificationAdvanceEnabled:  false,
 		ReviewModel:                   "gpt-5-mini",

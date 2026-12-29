@@ -115,7 +115,7 @@ export function useBooksSettingsState() {
 
     // Caching
     cacheInvalidateOnBookUpdate: false,
-    metadataFetchCacheTTLDays: 30,
+    metadataFetchCacheTTLDays: 0,
 
     // Lifecycle / retention
     purgeSoftDeletedAfterDays: 30,
@@ -321,7 +321,7 @@ export function useBooksSettingsState() {
 
         // Memory management
         cacheInvalidateOnBookUpdate: config.cache_invalidate_on_book_update ?? false,
-        metadataFetchCacheTTLDays: config.metadata_fetch_cache_ttl_days ?? 30,
+        metadataFetchCacheTTLDays: config.metadata_fetch_cache_ttl_days ?? 0,
 
         // Lifecycle / retention
         purgeSoftDeletedAfterDays: config.purge_soft_deleted_after_days ?? 30,

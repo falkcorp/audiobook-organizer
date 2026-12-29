@@ -71,7 +71,7 @@ export function PerformanceSettingsTab({ settings, handleChange }: PerformanceSe
           label="Metadata fetch cache TTL (days)"
           value={settings.metadataFetchCacheTTLDays}
           onChange={(e) => handleChange('metadataFetchCacheTTLDays', parseInt(e.target.value) || 0)}
-          helperText="How long to keep Audible/Audnexus API results before re-fetching. 0 = never expire."
+          helperText="How long to keep a found answer from Audible and the other sources before asking again. 0 (default) = keep it."
           slotProps={{
             htmlInput: { min: 0, max: 365 },
           }}

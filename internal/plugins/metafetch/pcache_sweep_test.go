@@ -101,7 +101,7 @@ func newSweepFixture(t *testing.T) *sweepFixture {
 	// Hardcover has no negative TTL: an empty row is never served.
 	dead("pcache:q:hardcover:search_title:negative-off", "hardcover", true, time.Hour)
 	keep("pcache:asin:audible:B0SYNTH001", "audible", false, 29*day)
-	dead("pcache:asin:audible:B0SYNTH002", "audible", false, 31*day)
+	dead("pcache:asin:audible:B0SYNTH002", "audible", false, 181*day)
 	if err := s.SetRaw("pcache:q:audible:search_title:corrupt", []byte("not json")); err != nil {
 		t.Fatal(err)
 	}

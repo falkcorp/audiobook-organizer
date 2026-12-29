@@ -1278,7 +1278,7 @@ field-level application stay app-side.
 | `BookMetadata` is audiobook-shaped (narrator, ASIN, duration, abridged) | `internal/metadata/openlibrary.go:148`; raw/11 §3 |
 | 6 implementations: Audible, Audnexus, Google Books, Hardcover, Open Library, Wikipedia; constructed by a switch | `internal/metafetch/service_search.go:301-339` |
 | `ProviderIdentified` kept optional "so mocks need not implement"; the result is that a decorator that forgets to forward it silently disables budgets | `internal/metadata/provider_keys.go:29-36`; `internal/metadata/circuitbreaker.go:231-234` |
-| Shared provider-answer cache, generic `cachedCall[T]`: replay positive answers for the fetch-cache TTL, empty answers for a per-provider negative TTL, products 30 days; errors/throttles/429s never written; bypass and read-only modes | `internal/metafetch/pcache.go:37-90,111-175` |
+| Shared provider-answer cache, generic `cachedCall[T]`: replay positive answers and products for the fetch-cache TTL (default 0, never expire), empty answers for a per-provider negative TTL; errors/throttles/429s never written; bypass and read-only modes | `internal/metafetch/pcache.go:37-90,111-175` |
 | No single-flight: concurrent identical questions each go live (`cachedCall` reads then calls, `pcache.go:162-175`) | same |
 | Held providers are removed from the chain before the call | `internal/metadata/throttle_registry.go:408` (`UnthrottledSources`) |
 
