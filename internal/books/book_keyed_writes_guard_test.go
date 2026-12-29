@@ -446,6 +446,7 @@ var bookWritersWithoutBookKeyedRows = map[string]string{
 	"books.maintenance.purge-empty-narrators":      "deletes only narrators no book links (its WholeKind reason); not traced further",
 	"books.dedup.build-isbn-index":                 tracedNeither + "WriteISBNIndexForBook (book:isbn10:/isbn13:/asin: rows) and SetISBNIndexBuilt (settings)",
 	"books.maintenance.chapters-backfill":          tracedNeither + "SaveChaptersForBook only (its one write)",
+	"books.maintenance.chapters-provider":          tracedNeither + "SaveChaptersForBook only (its one write under books)",
 	"books.maintenance.booksig-sidecar-migrate":    tracedNeither + "MigrateBookSigToSidecar only: the stripped book: row and its book_sig: sidecar, not through the book write",
 	"books.maintenance.prune-book-snapshots":       tracedNeither + "PruneBookSnapshots only (book_ver: rows; maintenance/jobs jobTraces)",
 	"books.maintenance.trash-cleanup":              tracedNeither + "UpdateBookVersion (version rows) and the merge-stop streak raw key; no carry, no DeleteBook",
@@ -469,7 +470,7 @@ func bookWritesWithoutBookKeyedRows() []bookKeyedWritePath {
 			write: func(t *testing.T, st *database.PebbleStore, f *bookKeyedFixture) {
 				require.NoError(t, st.SaveChaptersForBook(f.keep, []database.Chapter{{ID: 1, StartSec: 0, EndSec: 60, Title: "One", Source: "embedded"}}))
 			},
-			writers: []string{"books.maintenance.chapters-backfill"},
+			writers: []string{"books.maintenance.chapters-backfill", "books.maintenance.chapters-provider"},
 		},
 		{
 			// chapters-backfill clears a book's chapters with an empty set.
@@ -480,7 +481,7 @@ func bookWritesWithoutBookKeyedRows() []bookKeyedWritePath {
 			write: func(t *testing.T, st *database.PebbleStore, f *bookKeyedFixture) {
 				require.NoError(t, st.SaveChaptersForBook(f.keep, nil))
 			},
-			writers: []string{"books.maintenance.chapters-backfill"},
+			writers: []string{"books.maintenance.chapters-backfill", "books.maintenance.chapters-provider"},
 		},
 		{
 			name: "MigrateBookSigToSidecar, a row with an inline signature",

@@ -29,6 +29,7 @@ func fixFamilyKinds(t *testing.T) []string {
 	}
 	defs = append(defs, jl...)
 	defs = append(defs, authorASINBackfillNative(nil, nil, nil))
+	defs = append(defs, chaptersProviderNative(nil, t6g4Deps{}, nil))
 	defs = append(defs, p.t6g1Kinds(t6g1Deps{}, nil)...)
 	defs = append(defs, p.t6g2Kinds(t6g2Deps{}, nil)...)
 	defs = append(defs, p.t6g3Kinds(t6g3Deps{}, nil)...)

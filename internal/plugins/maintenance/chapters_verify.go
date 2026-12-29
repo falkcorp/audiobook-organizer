@@ -600,6 +600,23 @@ func (env chaptersVerifyEnv) candidate(id string, series repairs.SeriesNamer, re
 	if len(stored) < minVerifiableChapters {
 		return none, cvSkipNoChapters, nil
 	}
+	out, reason, err := env.singleFile(b, series, res)
+	if err != nil || reason != "" {
+		return none, reason, err
+	}
+	out.Chapters = make([]chapterverify.Chapter, len(stored))
+	for i, ch := range stored {
+		out.Chapters[i] = chapterverify.Chapter{StartSec: ch.StartSec, Title: ch.Title}
+	}
+	return out, "", nil
+}
+
+// singleFile is the part of the eligibility every chapter kind shares: b has
+// exactly one file and is not held for the owner. The Book it returns has no
+// chapters yet.
+func (env chaptersVerifyEnv) singleFile(b *database.Book, series repairs.SeriesNamer, res *repairs.PathResolver) (chapterverify.Book, string, error) {
+	var none chapterverify.Book
+	id := b.ID
 	files, err := env.Reads.GetBookFiles(id)
 	if err != nil {
 		return none, "", fmt.Errorf("read files of %s: %w", id, err)
@@ -614,7 +631,7 @@ func (env chaptersVerifyEnv) candidate(id string, series repairs.SeriesNamer, re
 	}
 
 	// The owner applies these franchises by hand. This op only reads and listens,
-	// but its verdict is what C3 acts on, so a held book is not even a candidate.
+	// but its verdict is acted on, so a held book is not even a candidate.
 	// GuardOwnerManualBooks lifts the iTunes write-hold (nothing here writes a
 	// file) and checks trashed books too; Battlestar Galactica is the owner's own
 	// extra, held by the added-at fixer the same way (aaBSG).
@@ -641,11 +658,7 @@ func (env chaptersVerifyEnv) candidate(id string, series repairs.SeriesNamer, re
 	}
 
 	dur, _ := f.DurationSec() // an unmeasured duration is a stale_duration verdict, not a skip
-	out := chapterverify.Book{ID: id, Path: strings.TrimSpace(f.FilePath), DurationSec: float64(dur), Chapters: make([]chapterverify.Chapter, len(stored))}
-	for i, ch := range stored {
-		out.Chapters[i] = chapterverify.Chapter{StartSec: ch.StartSec, Title: ch.Title}
-	}
-	return out, "", nil
+	return chapterverify.Book{ID: id, Path: strings.TrimSpace(f.FilePath), DurationSec: float64(dur)}, "", nil
 }
 
 func dedupeSorted(ids []string) []string {

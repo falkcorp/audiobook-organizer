@@ -199,6 +199,7 @@ func BooksTaskLists(in BooksTaskInputs) ([]tasks.Definition, error) {
 		return nil, fmt.Errorf("maintenance group 4: %w", err)
 	}
 	out = append(out, g4...)
+	out = append(out, chaptersProviderNative(in.Ops, g4deps, in.Schedules))
 
 	out = append(out, p.t6g5Kinds(newT6G5Deps(in.Ops, in.G5Host, in.StandDownKey), in.Schedules)...)
 

@@ -187,6 +187,13 @@ func (c *AudnexusClient) LookupByASIN(ctx context.Context, asin string) (*BookMe
 // the default store), at most one request each. The metadata search uses it
 // to bound its one Audnexus lookup per book to a known request count.
 func (c *AudnexusClient) LookupByASINInRegions(ctx context.Context, asin string, regions []string) (*BookMetadata, error) {
+	return walkAudnexusRegions(ctx, asin, regions, c.lookupRegion)
+}
+
+// walkAudnexusRegions asks each region in turn for asin and returns the first
+// answer. It is the one region walk: the book lookup and the chapter lookup
+// differ only in ask, which sends one region's request.
+func walkAudnexusRegions[T any](ctx context.Context, asin string, regions []string, ask func(ctx context.Context, asin, region string) (*T, error)) (*T, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -216,36 +223,34 @@ func (c *AudnexusClient) LookupByASINInRegions(ctx context.Context, asin string,
 			return nil, failed
 		}
 		started := time.Now()
-		meta, done, err := c.lookupRegion(ctx, asin, region)
-		if done {
-			return meta, nil
+		found, err := ask(ctx, asin, region)
+		if err == nil {
+			return found, nil
 		}
-		if err != nil {
-			// Propagate a context error immediately — no other region will
-			// fare better once the caller has cancelled/timed out.
-			if ctx.Err() != nil {
-				return nil, err
-			}
-			// A refusal of the ASIN itself is the same in every region: stop.
-			// Trying the rest sent 3 requests per bad ASIN (9 on the
-			// full list) for an answer that was final after the first.
-			if IsBadASIN(err) {
-				return nil, err
-			}
-			if IsNotFound(err) {
-				notFound = err
-			} else {
-				failed = err
-				// The caller's time ran out waiting in the limiter's queue, or
-				// this lookup's own budget is spent: no later region can be
-				// sent either, so end the walk. A region that merely TIMED OUT
-				// does not: the ASIN may be served from the next one (a store
-				// the default region's upstream is slow for), and the budget
-				// above bounds the whole walk.
-				spent += time.Since(started)
-				if isLimiterDeadlineRefusal(err) || spent >= audnexusLookupBudget {
-					return nil, failed
-				}
+		// Propagate a context error immediately — no other region will
+		// fare better once the caller has cancelled/timed out.
+		if ctx.Err() != nil {
+			return nil, err
+		}
+		// A refusal of the ASIN itself is the same in every region: stop.
+		// Trying the rest sent 3 requests per bad ASIN (9 on the
+		// full list) for an answer that was final after the first.
+		if IsBadASIN(err) {
+			return nil, err
+		}
+		if IsNotFound(err) {
+			notFound = err
+		} else {
+			failed = err
+			// The caller's time ran out waiting in the limiter's queue, or
+			// this lookup's own budget is spent: no later region can be
+			// sent either, so end the walk. A region that merely TIMED OUT
+			// does not: the ASIN may be served from the next one (a store
+			// the default region's upstream is slow for), and the budget
+			// above bounds the whole walk.
+			spent += time.Since(started)
+			if isLimiterDeadlineRefusal(err) || spent >= audnexusLookupBudget {
+				return nil, failed
 			}
 		}
 	}
@@ -255,34 +260,41 @@ func (c *AudnexusClient) LookupByASINInRegions(ctx context.Context, asin string,
 	return nil, notFound
 }
 
-// lookupRegion issues a single-region ASIN lookup. Returns done=true with the
-// metadata on a hit; done=false with an error to try the next region. The
-// request's time bound is the transport's attempt timeout (see above), not a
-// deadline set here.
-func (c *AudnexusClient) lookupRegion(ctx context.Context, asin, region string) (*BookMetadata, bool, error) {
-	bookURL := fmt.Sprintf("%s/books/%s", c.baseURL, url.PathEscape(asin))
-	if region != "" {
-		bookURL += "?region=" + region
+// lookupRegion asks one region for the book asin. An error means the next region
+// may be tried. The request's time bound is the transport's attempt timeout (see
+// above), not a deadline set here.
+func (c *AudnexusClient) lookupRegion(ctx context.Context, asin, region string) (*BookMetadata, error) {
+	var book audnexusBook
+	if err := c.getInRegion(ctx, "/books/"+url.PathEscape(asin), region, &book); err != nil {
+		return nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, bookURL, nil)
+	slog.Debug("Audnexus found ASIN in region", "asin", asin, "region", region)
+	return c.bookToMetadata(&book), nil
+}
+
+// getInRegion sends one GET for path to one region's store and decodes a 200
+// into out. Any other status is a StatusError.
+func (c *AudnexusClient) getInRegion(ctx context.Context, path, region string, out any) error {
+	u := c.baseURL + path
+	if region != "" {
+		u += "?region=" + region
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
-		return nil, false, fmt.Errorf("failed to create Audnexus request: %w", err)
+		return fmt.Errorf("failed to create Audnexus request: %w", err)
 	}
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return nil, false, fmt.Errorf("failed to lookup Audnexus book: %w", err)
+		return fmt.Errorf("failed to lookup Audnexus book: %w", err)
 	}
 	defer resp.Body.Close()
-
-	if resp.StatusCode == http.StatusOK {
-		var book audnexusBook
-		if err := json.UnmarshalRead(resp.Body, &book); err != nil {
-			return nil, false, fmt.Errorf("failed to decode Audnexus book: %w", err)
-		}
-		slog.Debug("Audnexus found ASIN in region", "asin", asin, "region", region)
-		return c.bookToMetadata(&book), true, nil
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("region=%s: %w", region, StatusError(SourceIDAudnexus, resp))
 	}
-	return nil, false, fmt.Errorf("region=%s: %w", region, StatusError(SourceIDAudnexus, resp))
+	if err := json.UnmarshalRead(resp.Body, out); err != nil {
+		return fmt.Errorf("failed to decode Audnexus book: %w", err)
+	}
+	return nil
 }
 
 func (c *AudnexusClient) bookToMetadata(book *audnexusBook) *BookMetadata {
