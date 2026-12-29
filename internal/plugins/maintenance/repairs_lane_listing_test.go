@@ -49,6 +49,7 @@ var laneOrder = []struct {
 
 	{"reconcile.missing-files", repairs.GroupFiles, "Relink missing files to files on disk"},
 	{bookFolderSizeFixerID, repairs.GroupFiles, "Fix books showing one file's path and size"},
+	{lateFilesFixerID, repairs.GroupFiles, "Fix library copies missing files that arrived late"},
 
 	{"version-group-primary-repair", repairs.GroupVersions, "Pick the main version of each book"},
 	{"retired-versions", repairs.GroupVersions, "Retire trashed books into their survivor"},

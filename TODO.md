@@ -12,12 +12,6 @@ into one of the curated sections below, is a normal direct edit.
 
 <!-- todo-insert-here -->
 
-- [ ] **LATE-FILES-RENUMBER** When the *first* disc arrives after the second was organized, the
-      names planned for it are already taken in the library copy, so `addLateFiles`
-      (`internal/organizer/late_files.go`) holds the files back with a warning. Rename the copy's
-      own files in the same step instead. Books that were already partial before this fix (late
-      files older than 72 hours) need a reviewed repair, not this automatic one.
-
 - [x] **RETIRE-HEAD-JOB-SYSTEM** (done 2026-12-29, all 12 steps) Remove HEAD's job system
       (`docs/plans/2026-12-retire-head-job-system.md`, issue #5933). Approved
       2026-12-27 with the recommended answers to Q1-Q7; the plan's status line says

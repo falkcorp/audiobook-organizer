@@ -269,6 +269,7 @@ var taskLedgerKinds = []tasks.Kind{
 	"books.repairs.maintenance.book-folder-size",
 	"books.repairs.maintenance.hidden-copies",
 	"books.repairs.maintenance.import-library-state",
+	"books.repairs.maintenance.late-files",
 	"books.repairs.maintenance.merge-cleanup",
 	"books.repairs.maintenance.outdated-file-names",
 	"books.repairs.maintenance.partial-download-copies",

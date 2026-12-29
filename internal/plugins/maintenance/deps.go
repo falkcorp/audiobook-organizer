@@ -934,6 +934,17 @@ type LibraryCloner interface {
 	LibraryITunesPath(path string) string
 }
 
+// LateFileAdder completes a library copy with the files its hidden original
+// gained after the copy was made (the late-files fixer). Implemented on
+// *server.Server over the wired organize service.
+type LateFileAdder interface {
+	// PlanLateFiles says what AddLateFiles would do; nil means nothing. It
+	// writes nothing.
+	PlanLateFiles(sourceID string) (*organizer.LateFiles, error)
+	// AddLateFiles adds them and returns how many. The caller holds both books.
+	AddLateFiles(sourceID string) (int, error)
+}
+
 // CandidateFetchOutcome is a book's latest metadata.candidate-fetch result:
 // its status ("matched", "no_match", "skipped", "error") and when it was
 // recorded.
@@ -1115,6 +1126,7 @@ type ServerDeps interface { //nolint:interfacebloat // transitional composition 
 	RuntimeConfig
 	BookMerger
 	LibraryCloner
+	LateFileAdder
 	CandidateRefetcher
 	VersionTwinMetadata
 	ReconcileScanReader

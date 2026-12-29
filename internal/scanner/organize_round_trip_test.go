@@ -7,6 +7,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
+	"github.com/falkcorp/audiobook-organizer/internal/util"
 )
 
 // organizeAll runs the organize pass that follows a scan, over every book.
@@ -89,8 +91,9 @@ func TestImportOrganizeRescan(t *testing.T) {
 	for _, c := range []struct {
 		name  string
 		files []layoutFile
-		late  int    // how many of the files arrive after the first organize
-		title string // when it is not the book's own
+		late  int          // how many of the files arrive after the first organize
+		early []layoutFile // files that arrive after the first organize and play before others
+		title string       // when it is not the book's own
 	}{
 		{name: "chapters", files: short(tideFiles("The Copper Tide - %02d.mp3", 6, 300, nil))},
 		{name: "chapters tagged track 0", files: short(tideFiles("The Copper Tide - %02d.mp3", 6, 300, func(_ int, f *layoutFile) { f.album, f.track = "The Copper Tide", "0" }))},
@@ -101,6 +104,11 @@ func TestImportOrganizeRescan(t *testing.T) {
 		{name: "the last chapters come later", files: short(tideFiles("The Copper Tide - %02d.mp3", 6, 300, nil)), late: 2},
 		{name: "the second part comes later", files: short(tideFiles("The Copper Tide Part %d.mp3", 2, 4000, nil)), late: 1, title: "The Copper Tide Part 1"}, // one part alone is titled by its file
 		{name: "the second disc comes later", files: append(disc(tideDir+"/CD 1", 3, albumTag("The Copper Tide")), disc(tideDir+"/CD 2", 3, albumTag("The Copper Tide"))...), late: 3},
+		{name: "the first disc comes later", early: disc(tideDir+"/CD 1", 3, albumTag("The Copper Tide")), files: disc(tideDir+"/CD 2", 3, albumTag("The Copper Tide"))},
+		{name: "the first chapters come later", early: short(tideFiles("The Copper Tide - %02d.mp3", 6, 300, nil))[:2], files: short(tideFiles("The Copper Tide - %02d.mp3", 6, 300, nil))[2:]},
+		{name: "chapters in the middle come later", early: short(tideFiles("The Copper Tide - %02d.mp3", 7, 300, nil))[3:4], files: slices.Delete(short(tideFiles("The Copper Tide - %02d.mp3", 7, 300, nil)), 3, 4)},
+		{name: "the first part comes later", early: short(tideFiles("The Copper Tide Part %d.mp3", 2, 4000, nil))[:1], files: short(tideFiles("The Copper Tide Part %d.mp3", 2, 4000, nil))[1:], title: "The Copper Tide Part 2"}, // one part alone is titled by its file
+		{name: "a longer first disc comes later", early: disc(tideDir+"/CD 1", 5, albumTag("The Copper Tide")), files: disc(tideDir+"/CD 2", 3, albumTag("The Copper Tide"))},
 	} {
 		bothScans(t, c.name, func(t *testing.T, perFolder bool) {
 			li := newLayoutImport(t)
@@ -115,15 +123,19 @@ func TestImportOrganizeRescan(t *testing.T) {
 			if c.title != "" {
 				want.Title = c.title
 			}
-			for _, f := range c.files {
+			for _, f := range append(slices.Clone(c.early), c.files...) {
 				want.Files = append(want.Files, f.path)
+			}
+			if len(c.early) > 0 {
+				slices.SortFunc(want.Files, util.CompareNatural)
 			}
 			li.add(c.files[:len(c.files)-c.late]...)
 			li.scan(perFolder)
 			li.organizeAll()
-			if c.late > 0 {
+			if c.late > 0 || len(c.early) > 0 {
 				li.requireSound()
 				li.add(c.files[len(c.files)-c.late:]...)
+				li.add(c.early...)
 				li.scan(perFolder)
 				li.organizeAll()
 			}
