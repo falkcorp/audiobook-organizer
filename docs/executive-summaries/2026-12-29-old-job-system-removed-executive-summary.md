@@ -50,4 +50,4 @@ and says which version to install first. No database change was needed.
 ## What is left
 
 Repair rows marked "owner only" can't be applied until the platform passes the owner's identity to
-the job. Three maintenance jobs still handle the whole library in one run instead of in batches.
+the job. Two jobs that both write file records still run one after the other, never side by side.
