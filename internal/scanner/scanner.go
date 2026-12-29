@@ -957,6 +957,11 @@ type Book struct {
 	// refuse the part (handBackTarget). Zero on every other book.
 	handBack handBackTarget
 
+	// besideHeld is set on the own files of a book whose folder also holds files
+	// the scan held back (ownFilesBook): the folder's first file may be one of
+	// those, so it is not read for this book.
+	besideHeld bool
+
 	// rowSnaps is the scanner's snapshot of each book row it holds the scan
 	// lock for (scan_book_lock.go), keyed by row ID: taken under the lock
 	// before the tag read and refreshed after every write the scanner makes,
@@ -1973,14 +1978,11 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 	// takes the semaphore slot before starting the goroutine, so at most
 	// `workers` goroutines exist at once in every round; processBook releases
 	// the slot.
-	processBook := func(idx, round int, waitCtx context.Context) {
-		requeued := false
-		progressCh <- bookEvent{idx: idx, path: books[idx].FilePath, since: time.Now(), start: true}
-		defer func() {
-			<-semaphore // Release
-			progressCh <- bookEvent{idx: idx, path: books[idx].FilePath, done: !requeued}
-		}()
-
+	//
+	// readBook reads and saves the book once. It reports again when it held
+	// files of the group back beside the owner's own: books[idx] is then those
+	// own files alone, still unread.
+	readBook := func(idx, round int, waitCtx context.Context, requeued *bool) (again bool) {
 		// Check context cancellation at start of each worker
 		if ctx.Err() != nil {
 			return
@@ -2019,7 +2021,7 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 		hold, lockOutcome, readErr := acquireScanBookLock(ctx, waitCtx, &books[idx], round, true)
 		switch lockOutcome {
 		case scanLockBusy:
-			requeued = requeueOrGiveUp(idx, round, "an apply or write-back was writing this book", &scanLockGaveUpCount)
+			*requeued = requeueOrGiveUp(idx, round, "an apply or write-back was writing this book", &scanLockGaveUpCount)
 			return
 		case scanLockGaveUp:
 			requeueOrGiveUp(idx, scanLockRounds, "an apply or write-back held this book longer than the scan waits", &scanLockGaveUpCount)
@@ -2027,7 +2029,7 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 		case scanLockUnreadable:
 			// Not an apply: the store could not say which rows this book's
 			// version group spans, so the book is not locked or read.
-			requeued = requeueOrGiveUp(idx, round,
+			*requeued = requeueOrGiveUp(idx, round,
 				fmt.Sprintf("this book's version group could not be read (%v)", readErr), &scanLockUnreadableCount)
 			return
 		case scanLockVanished:
@@ -2050,7 +2052,17 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 				return false
 			}
 			books[idx].scanLockExtra = append(books[idx].scanLockExtra, w.ids...)
-			requeued = requeueOrGiveUp(idx, round, "the book's rows kept changing while the scan tried to lock them", &scanLockGaveUpCount)
+			*requeued = requeueOrGiveUp(idx, round, "the book's rows kept changing while the scan tried to lock them", &scanLockGaveUpCount)
+			return true
+		}
+		// skipped is handleOwnershipSkip for this book.
+		skipped := func(se *ownershipSkip) bool {
+			if !handleOwnershipSkip(ctx, skipOf(se, &books[idx]), skips, failures, books[idx].SegmentHashes, scanLog) {
+				return false
+			}
+			if own := se.ownFilesBook(&books[idx]); own != nil {
+				books[idx], again = *own, true
+			}
 			return true
 		}
 
@@ -2086,7 +2098,7 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 					if widened(saveErr) {
 						return
 					}
-					if handleOwnershipSkip(ctx, skipOf(skip, &books[idx]), skips, failures, books[idx].SegmentHashes, scanLog) {
+					if skipped(skip) {
 						return // another book's file: nothing of this book to stamp
 					}
 					scanLog.Warn("failed to save suspicious book %s: %v", filePath, saveErr)
@@ -2161,7 +2173,7 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 				if widened(err) {
 					return
 				}
-				if handleOwnershipSkip(ctx, skipOf(skip, &books[idx]), skips, failures, books[idx].SegmentHashes, scanLog) {
+				if skipped(skip) {
 					return // not this book's files: no rows, chapters or stamp
 				}
 				failures.Record(scanLog, FileFailure{Path: books[idx].FilePath, Stage: FileFailureStageSave, Reason: err.Error()})
@@ -2216,11 +2228,16 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 		// album-grouped multi-file path, which already routes via the folder.
 		if metadata.IsGenericPartFilename(filePath) || len(books[idx].SegmentFiles) > 1 {
 			dirPath := filepath.Dir(filePath)
-			firstFile := metadata.FindFirstAudioFile(dirPath, exts)
+			firstFile, fileCount := metadata.FindFirstAudioFile(dirPath, exts), countAudioFilesInDir(dirPath, exts)
+			if books[idx].besideHeld {
+				firstFile, fileCount = filePath, max(1, len(books[idx].SegmentFiles))
+				if len(books[idx].SegmentFiles) > 1 {
+					firstFile = slices.Min(books[idx].SegmentFiles)
+				}
+			}
 			if firstFile == "" {
 				firstFile = filePath
 			}
-			fileCount := countAudioFilesInDir(dirPath, exts)
 			var bm *metadata.AssembledMetadata
 			var bmErr error
 			switch {
@@ -2415,7 +2432,7 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 			if widened(err) {
 				return
 			}
-			if handleOwnershipSkip(ctx, skipOf(skip, &books[idx]), skips, failures, books[idx].SegmentHashes, scanLog) {
+			if skipped(skip) {
 				// Not this book's files. Nothing below may run: every step
 				// resolves the book BY PATH and would land on the owner --
 				// clearing its NeedsRescan, rewriting its chapters -- and a
@@ -2521,6 +2538,18 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 					writeBackSegmentScanCache(books[idx].FilePath, books[idx].SegmentFiles, scanLog)
 				}
 			}
+		}
+		return
+	}
+	processBook := func(idx, round int, waitCtx context.Context) {
+		requeued := false
+		progressCh <- bookEvent{idx: idx, path: books[idx].FilePath, since: time.Now(), start: true}
+		defer func() {
+			<-semaphore // Release
+			progressCh <- bookEvent{idx: idx, path: books[idx].FilePath, done: !requeued}
+		}()
+		for readBook(idx, round, waitCtx, &requeued) {
+			// Each turn has fewer files than the one before.
 		}
 	}
 

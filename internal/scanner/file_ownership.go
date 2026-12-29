@@ -85,6 +85,11 @@ type ownershipSkip struct {
 	// held are arrivals not appended to AppendTo: it has them already, or seems
 	// to (holdRepeats).
 	held []heldArrival
+	// owner and ownFiles are set when every arrival was held back: the scanned
+	// files that are the owner's own. They were in the skipped group only because
+	// of the arrivals, and are still to be read (ownFilesBook).
+	owner    string
+	ownFiles []string
 	// copyKept is set when the file is a copy of the owner's, whose entry keeps
 	// its own path (scanner.go, the promotion of a copy in the library root).
 	copyKept bool
@@ -1070,9 +1075,13 @@ func handleOwnershipSkip(ctx context.Context, se *ownershipSkip, skips *Ownershi
 	}
 	files := se.scanned
 	if se.AppendTo != "" {
+		owner := se.AppendTo
 		n, aerr := 0, holdRepeats(ctx, se, knownHashes)
 		if aerr == nil && len(se.Unowned) == 0 {
-			noteSkip(ctx, se, files)
+			se.setOwnFiles(owner, files, scanLog)
+			// Nothing is decided about the own files, so they are not noted: one
+			// that then cannot be read keeps its folder in the next scan.
+			noteSkip(ctx, se, slices.DeleteFunc(slices.Clone(files), func(f string) bool { return slices.Contains(se.ownFiles, f) }))
 			if skips != nil {
 				skips.Record(scanLog, se)
 			}
@@ -1111,6 +1120,60 @@ func handleOwnershipSkip(ctx context.Context, se *ownershipSkip, skips *Ownershi
 		skips.Record(scanLog, se)
 	}
 	return true
+}
+
+// setOwnFiles records which of files are owner's.
+func (s *ownershipSkip) setOwnFiles(owner string, files []string, scanLog logger.Logger) {
+	rows, err := getStore().GetBookFiles(owner)
+	if err != nil {
+		scanLog.Warn("scan: could not list the files of book %s, so they were not read: %v", owner, err)
+		return
+	}
+	s.owner = owner
+	for _, f := range files {
+		if slices.ContainsFunc(rows, func(r database.BookFile) bool { return !r.Retired && r.FilePath == f }) {
+			s.ownFiles = append(s.ownFiles, f)
+		}
+	}
+}
+
+// ownFilesBook is the owner's own files of the skipped group as a book of their
+// own, or nil when the skip left none to read. Until 2026-12-29 they were skipped
+// with the copies beside them: a changed file was never read again, and a rescan
+// flag on the book never cleared, for as long as a copy lay there (issue 5986).
+// They are judged from the start, as if the copies were not there. A book
+// stored at its folder is read as that folder, which keeps its path.
+func (s *ownershipSkip) ownFilesBook(group *Book) *Book {
+	if s == nil || len(s.ownFiles) == 0 || len(s.ownFiles) >= len(s.scanned) {
+		return nil
+	}
+	stored := map[string]string{}
+	if b, err := getStore().GetBookByID(s.owner); err == nil && b != nil {
+		stored[s.owner] = b.FilePath
+	}
+	folder := stored[s.owner]
+	if folder != "" && !slices.ContainsFunc(s.ownFiles, func(f string) bool { return filepath.Dir(f) != folder }) {
+		return &Book{FilePath: folder, Format: group.Format, SourceImportPath: group.SourceImportPath,
+			directoryFiles: s.ownFiles, besideHeld: true}
+	}
+	// Also for a group that is a folder: no book is found there then.
+	files := *group
+	files.SegmentFiles = s.scanned
+	owners := make(map[string]string, len(s.ownFiles))
+	for _, f := range s.ownFiles {
+		owners[f] = s.owner
+	}
+	parts, _, err := splitGroupByOwner(&files, owners, stored, func(string) (string, error) { return "", nil })
+	if err != nil || len(parts) != 1 {
+		return nil
+	}
+	own := &parts[0]
+	own.SourceImportPath, own.besideHeld = group.SourceImportPath, true
+	own.handBack = handBackTarget{}
+	if len(own.SegmentFiles) > 1 {
+		own.discWork = group.discWork
+	}
+	return own
 }
 
 // skipOf is se with the files of the scanned book it is about, which
