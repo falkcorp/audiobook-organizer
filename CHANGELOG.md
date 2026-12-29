@@ -5,6 +5,2585 @@
 
 <!-- scriv-insert-here -->
 
+<a id='changelog-v0.235.221'></a>
+## v0.235.221 — 2026-12-29
+
+- The repairs ApplyResult wire fixture now carries `restore_offer`, so the web contract type test matches the generated type again.
+
+- The background scan queue now scans a quarter of `concurrent_scans` folders at once (12 on a 48-wide host) instead of the full width, which had kept ~30 cores busy and every page slow while the queue drained.
+
+Added a test that pins how the library scan keeps a backup directory without a leading dot out of the scan: the operator's backup directory setting is read from the settings store, projected into the books config, and used by the scan to skip that folder by path.
+
+### Added
+
+- `POST /api/v1/audiobooks/:id/chapters/copy-from` (`library.edit_metadata`) copies another copy's chapter markers onto a single-file book that has none, the case a duplicate merge leaves when the kept copy (best metadata, often an .mp3/.mp4) had no markers and the merged-away .m4b did. New `internal/chaptercopy` measures both files first (owner rule 2026-12-20): container lengths within 1 s, and the first 90 s decoded and compared (identical PCM, or loudness-envelope correlation of at least 0.97 within 0.2 s). Body `{source_book_id, apply}` (the source is always a book the library knows, never a request path); dry run unless `apply`. The source may be a merged-away book (retired rows). A book with a real stored set is refused (409). Stored sets carry the new source `copied`.
+
+- Core keeps an index of task-run rows by the book (or other item) they are about, so "the latest fetch result for each book" can be read without opening every past fetch run. Books switches to it once the store's index is complete, which the side-records conversion (18i) does; until then it reads the runs as before.
+
+- Sign in with your username or your e-mail address, on the web sign-in page and from Audiobookshelf apps. The address is matched without regard to case. A username still wins when a name is both.
+
+- Review page: every book on a Dupes pair side and every member of a Queue hold has
+  a ⋮ actions menu: Open book, Search metadata (your own title/author/ASIN), Retry
+  automatic search (forces a fresh provider search), No match, Copy path, Copy book
+  id. One shared menu (`BookRowMenu`) so every list offers the same actions and the
+  later right-click menu reuses it.
+
+- `internal/booklock`: one helper for jobs that run beside the library scan and
+  each other. It locks a set of books atomically (core ref locks, then the
+  per-book scan lock, sorted, all-or-wait) so two jobs can't both read and
+  rewrite the same book.
+- A guard test lists every job that still locks all books for its whole run
+  (147 today) and fails when a new one is added without a reason. Task files
+  for converting them: `docs/agent-tasks/every-job-beside-scan/`.
+
+#### Skip for now on Dupes and Review
+
+A "Skip for now" button (desktop, phone, and `x` on Dupes) hides a pair or hold
+for the session and leaves it out of every bulk action: Merge selected, Merge
+everything matching (sent as `exclude_ids`, honoured by bulk-count, bulk-link
+and bulk-reject) and the Review lane's Approve all / Reject all
+(`POST /review/bulk` `exclude_ids`). "Show skipped" brings them back. Nothing is
+written to the server.
+
+- Review > Metadata: a "Show every candidate" button on expanded compact rows and on
+  two-column cards opens the full ranked candidate list for that book in place
+  (per-candidate Apply, Search again). Before, that list only existed in the third
+  view mode, so a wrong top pick could only be rejected.
+
+- Eight grouped fix operations, `books.fix.<group>` (authors, titles, series,
+  duplicates, versions, files, metadata, indexes). A preview run ("Check") previews
+  every member; a live run ("Fix") runs the default members in order, skipping the ones
+  that merge or remove books, cost AI or network money, or rewrite audio files unless
+  they are ticked (`{"members": [...]}`). Repairs-lane fixers only plan inside a group;
+  their rows wait for approval. One member failing does not stop the rest, and a run
+  survives a restart. `GET /api/v1/maintenance/fix-groups` lists the groups.
+
+- Library fixes are sorted into eight groups (`internal/fixgroups`): Fix authors and
+  narrators, Fix titles, Fix series, Fix duplicates and split books, Fix versions, Fix
+  files and paths, Fix metadata and tags, Check indexes and records. All 161 fix-family
+  operations are either in one group (124) or listed as housekeeping, a tool or a child
+  batch (37). A new test fails the build when a fixer joins no group, and CLAUDE.md now
+  says to extend an existing member before adding one. The grouped Check / Fix
+  operations and their UI follow (plan: `docs/plans/2026-12-21-grouped-fix-operations.md`).
+
+- Maintenance tab: a "Fix library" card lists the eight fix groups. Check previews
+  every step of a group, Fix runs the default steps in order (Advanced lets you tick
+  steps), and fixer plans from a Fix run can have their low-risk rows applied in one
+  click. Jobs that belong to a group no longer show in the old manual fixes list,
+  which is now "Tools and housekeeping".
+
+- Review > Metadata: keyboard shortcuts, like the Dupes lane's. j/k move between
+  books, a applies, r rejects (or marks no match when there is no candidate), s
+  skips, x selects, Enter expands, / opens the manual search, Shift+R retries the
+  automatic search, o opens the book in a new tab, ? shows the list. Apply, reject
+  and skip move on to the next book. A "Keyboard (?)" button opens the list.
+
+- Review > Metadata: every row has the shared ⋮ actions menu: Open book, Search
+  metadata, Retry automatic search, No match (also on rows with no candidate, which
+  before could only be skipped for the session), Copy path, Copy book id. Search,
+  retry and No match go through the lane's own handlers, the same calls as the row
+  buttons.
+
+#### Search manually and retry search on every metadata review row
+
+Rows on the Review > Metadata page that had no candidate ("No candidates
+cached", "No match found") showed no way forward. Each row, its expanded
+detail, the two-column card and the candidates card now carry **Search
+manually** (opens the search dialog: edit title, author, narrator or series,
+paste an ASIN or ISBN, filter results by provider, pick one to apply) and
+**Retry search** (re-runs the automatic candidate fetch for that book, clearing
+a no-match mark first). Matched rows get the same two as icons. The bulk
+button for selected rows is renamed **Retry search (N)**.
+
+- Plan `docs/plans/2026-12-21-review-and-library-usability.md`: a surface-by-surface
+  review of the Review lanes, Library and phone app, listing which common row actions
+  (open book, search, retry, other candidates, no match, keyboard) are missing where,
+  with a fix order.
+
+- Agent task `docs/agent-tasks/review-usability/TASK-01-series-search.md` (HANDOFF row
+  28a): search once for a whole series on the Metadata review page and assign each
+  volume, instead of searching every volume by hand.
+
+- The "Add missing covers from Audible" job is now "Fill missing book details
+  from Audible" (`books.metafetch.audible-fill`). For every book with an
+  Audible ID it fills the blank cover, narrator, publisher, language, release
+  year, series number, ISBN, description, genre, subtitle, abridged mark and
+  Audible length in one lookup. It never replaces a value or a locked field,
+  and it refuses a record that disagrees with the book's title, author or
+  length. The preview counts how many books lack each field. `fields` limits a
+  run, for example to `cover_url`.
+- The ASIN job now fills those same details on each book it gives an Audible
+  ID. Before, the book kept its blank fields until someone applied a match.
+
+#### Read the bulk-apply dry run book by book
+
+`GET /api/v1/operations/:id/results` now answers for a "Preview Bulk Metadata
+Apply" run. It serves the row of each book (match, gate verdict, field changes,
+rename) with counts by verdict and by reason, and takes `verdict`, `reason`,
+`only_refusal`, `limit` and `offset`. Until now the rows were saved but nothing
+could read them. Books hidden from the caller are left out.
+
+Each blocked row also lists every reason that holds it back, not only the first.
+`only_refusal` counts the books that a single reason blocks.
+
+#### Add missing covers from Audible
+
+A new job, "Add missing covers from Audible", gives a book that has an Audible ID and no cover the cover Audible lists for that ID. It never replaces a cover, and it adds one only when Audible's title, author and length agree with the book; the others are listed with the reason. Preview shows what would change without downloading anything. Audio files are not changed.
+
+#### Send feedback from inside the app
+
+Everyone who can open the library now has a "Send feedback" button in the top bar, and in the phone app. They pick problem, idea or question and write a message; the owner gets it as an issue in a private GitHub repository, with the sender's username, the page they were on, the app version and their browser.
+
+What someone types is kept in their browser until the server has stored it, and the server stores a report before it says it was received. If GitHub cannot be reached, or delivery is not set up yet, reports wait on the server and are retried. When one has been waiting for more than 15 minutes, the owner sees a banner saying why.
+
+To turn delivery on, set `ABO_BOOKS_FEEDBACK_GITHUB_REPO` (`owner/name`) and `ABO_BOOKS_FEEDBACK_GITHUB_TOKEN` in the server's environment. The token needs read and write on issues in that one repository. The server checks that the repository is private and files nothing in a public one. New routes: `POST /api/v1/feedback` and `GET /api/v1/feedback/status`.
+
+- New fixer `maintenance.hidden-copies` ("Fix books whose good copy is hidden", in the "Fix versions" group). For some books the only copy with audio is hidden: Audiobookshelf lists a copy that has no files, or none at all, while a whole copy sits in the library marked as merged or not as the main version. The fixer looks at every copy linked by a version group, a merged mark, the same metadata record or the same title and author, and makes the best whole one the main version of its group. One copy is brought back per book, and only when no listed copy has audio. A copy that is not organized, does not match the length the book is known to have, or whose files are not on disk at their recorded size is listed held and never written. Nothing is merged, trashed or moved.
+
+#### `maintenance.merge-same-path-dupes` takes an approved list, multi-file books included
+
+The job found duplicates by the book's own path, so it only ever saw single-file
+books. Books whose file records name the same set of files were out of its reach.
+It now also accepts `groups` (`[{"keep_id": "…", "retire_ids": ["…"]}]`): the list
+says which entry to keep, and the job checks, from the records and the disk, that
+the kept book names every file the retired ones have. A file only the retired book
+names, a file the kept book marks missing, or a path that cannot be read holds the
+group. The check runs again with the books locked, right before each merge.
+Details the kept book lacks (cover, description, ASIN and so on) are copied from
+the retired ones first, with history rows. The report's new last column,
+`kept_lacks`, names them; an author or series is only reported.
+
+- Publishers are shared records. Each one owns every spelling of its name, so "Tantor Media, Inc." and "Tantor Audio" can be merged once and later imports with an old spelling are stored under the merged name. Review → Authors → Publishers lists the variant groups with the books each spelling is on, lets you pick or type the name to keep, and merges as a run that can be undone from Activity (`GET /api/v1/publishers/duplicates`, `POST /api/v1/publishers/merge`, kind `books.dedup.publisher-merge`). The records are built at the first start and change no book. Design: `docs/decisions/2026-12-22-publisher-records.md`.
+
+- `dedupe-book-file-rows` can remove a named file record that points at another
+  book's audio when a second record in the same book already holds the right
+  file (`remove_row_ids` with `wrong_file: true`). It needs proof from the
+  recorded size, works on records in the iTunes tree, and never touches a file.
+- The same job can put back records an earlier run deleted (`restore_from_op`
+  with `restore_row_ids`).
+
+- Metadata review cards can replace a book's wrong author with the match's. The box is ticked to start with when the current author is usually credited as a narrator, and Undo puts the old author back.
+
+- `books.maintenance.repoint-book-file-rows` items take `replace_wrong_file`: a file record that points at another book's file (the August organize runs recorded any same-named file they found) can be moved to its own file. It is accepted only when the file at the record's path does not have the record's stored size and the new file does; everything else is refused as before. The wrong file stays on disk, and the old record is journaled first.
+
+- New fixer `maintenance.stale-merge-marks` ("Clear old merged marks on listed books", in the "Fix versions" group). A book that Audiobookshelf lists can still carry a merged-into mark from an old merge, and every job that skips retired books (genre, description and ASIN fills, candidate fetches, dedup) then skips it. The fixer clears the mark when the target is in the trash or gone, or is an unlisted copy in the book's own version group, and the book's audio is on disk at its recorded size. Books with a second listed copy, a target in another version group, less audio than the target, or no playable audio are listed held and never written. The apply changes only `merged_into_book_id` and can be reverted.
+
+#### One review queue for everything that needs you
+
+The Review page now opens on "All", and the phone app's Review tab shows the same queue: metadata matches, applies that failed, folder groups, author and series names, and finished repair trials, one section each. Only things that need a decision are listed, and every card starts by saying why it is waiting. The number on Review counts the whole queue.
+
+Metadata has "Apply all ready", which finds the matches where the length and either the ASIN or the title and author agree, lists them for confirmation, and fills in empty fields only. A match that changed while it was on screen comes back for another look instead of failing.
+
+A Duplicates section exists but is off (`modules.books.review_queue.dupes_enabled`) until pairs have been spot-checked. New route: `GET /api/v1/review/summary`. The metadata review list accepts `preset=actionable` and `chip=apply_stuck`.
+
+- A run that failed badly now shows "Restore database to before this run (taken
+  HH:MM)" on its Activity detail and a Restore button on its entry in the
+  notification bell. The dialog says when the restore point was taken, lists any
+  other runs the restore would also undo, and says whether file moves are
+  reverted first. You type the run id to confirm. After you confirm it shows
+  that the server is restarting. If a file could not be put back, it lists
+  those files and says nothing was restored. It needs an owner or admin
+  signed in on the web; an API key is told so.
+
+- The desktop Metadata tab has the "Replace author" boxes the review queue and the phone already had, in the compact and two-column views. They apply to the book's own Apply button and the keyboard shortcut; a bulk apply still keeps the current authors, and the row says so.
+
+- Plan `docs/plans/2026-12-retire-head-job-system.md`: how to remove the old job system
+  that stayed behind as a forwarder after jobs moved to the core task engine (the op
+  registry, HEAD's scheduler, `pkg/ops`, the plugin defs). It is measured against `main`,
+  lists about 25 PRs in order with the tests and guards each needs, and sets out
+  questions for the owner. No code changes.
+
+- "Review-queue payload check" (`books.maintenance.review-hold-payload-check`): a read-only run that lists review-queue items whose payload cannot be decoded, with a count per kind.
+
+- The review queue has a chip for each suggestion its folder groups carry, with a count, on desktop and phone, so one kind of decision can be worked through at a time. `GET /api/v1/review/items` takes `action`, and `GET /api/v1/review/count?by=action` adds the count per suggestion.
+- The review queue shows its sections with their counts at the top; tapping one jumps to it.
+
+- The automatic metadata search asks by series, last, for a volume none of its own names finds.
+  Only the volume with the book's number, author and length (within 1%), and not in another language, is kept, and it is always
+  left for you to apply from the review page, because its title is a different one. Books that found
+  nothing before are asked again a few at a time.
+
+#### A folder limit for the scan queue
+
+"Process pending scan folders" takes two new start parameters. `max_folders`
+stops the whole chain of batches after that many folders, so a large queue can
+be tried on a few folders first. `skip_organize` leaves every scanned book where
+it is for that chain, without changing the `auto_organize` setting.
+
+- `docs/agent-tasks/HANDOFF.md`: one entry point for an AI agent working the repo from a
+  fresh clone (setup, rules, PR and merge policy, outstanding tasks in priority order),
+  plus four new post-R4 task files and the metadata-refresh nightly refetch task.
+
+- Authors can hold Audible author ids (contributor ASINs): `Author.ASINs` (JSON `asins`) and a new `author_asin:` index, written only through `AddAuthorASIN`. One ASIN belongs to one author (a second claim is refused with `ErrAuthorASINTaken`, so two rows for one Audible person show up as a merge to make); one author may hold several (Audible's duplicate author pages, a merged pen name). A merge keeps the index on the merged-away id and the tombstone resolves it to the survivor, so the merge's undo needs nothing moved back; a delete removes the author's entries.
+- Metadata apply matches an author by the Audible author ASIN the provider gave (Audible and Audnexus credits now carry it, `BookMetadata.AuthorASINs`) before any name or alias, so a provider spelling no longer mints a second row or links a namesake once the author holds the id. The apply never attaches an ASIN to an author it found by name. Nothing holds an ASIN until the backfill in `docs/agent-tasks/finish-2026-12/TASK-09-author-asin-backfill.md` runs.
+
+- Plan for moving per-run side records (`taskresult:`, `taskstate:`, `tasksummary:`) onto core's run storage, `docs/plans/2026-12-side-records-to-core.md`, with follow-up task files TASK-08a to TASK-08j in `docs/agent-tasks/finish-2026-12/`.
+
+#### Core tasks can save individual results and named checkpoints
+
+A running task can insert or replace one result row with up to 64 KiB of JSON
+and keep separate checkpoints for different parts of its work. The executor
+rejects writes from superseded attempts. Modules can read committed rows and
+checkpoints with the same permissions required to view the run.
+
+#### Local database restore points for write runs
+
+Core can now take a hard-linked snapshot while a backup archive is being
+written. Up to five unpinned snapshots are kept for 48 hours. Runs can
+release them immediately or pin them longer. The offline restore command
+accepts a point by name and requires loss confirmation for in-place restores.
+
+#### Search once for selected volumes in Metadata review
+
+Select books and choose **Search as a series…** to search by series and author,
+review proposed volume assignments and queue one apply job. Runtime warnings
+highlight possible collections. Duplicate picks and conflicting ASINs stay
+out of the job until resolved.
+
+#### One database restore point per write run
+
+Manual organization, batch metadata apply, bulk tag write-back, duplicate candidate
+merges and repairs that change books now request a local database restore point
+before writing. Automatic organization shares a point across a scan's batches
+and restarts. Runs record the point name and release it on success. If there is
+too little disk space, the run logs a warning and continues.
+
+#### Recovery after a large write failure
+
+Write runs pin their database restore point for seven days when at least
+10 items and 20% of attempts fail, or a run errors after writing. Adjust
+`modules.books.restore_points.fail_min` and `modules.books.restore_points.fail_ratio`
+to change the thresholds. Administrators can preview other affected runs
+and confirm a restore by run ID. Unresolved file reversals block staging.
+
+- The folder cover job (now "Fill missing covers from the library") also uses the picture stored inside a book's audio file and the cover of another entry of the same book. Its result lists where each cover came from, and a run can be reverted.
+
+- Unattended metadata applies now accept a near miss: a match refused only by
+  the audio transcription, title, author-folder or series-number checks applies
+  when the author agrees, every title word is one the book already has and the
+  length is within 1%. A match that could merge two entries stays held, and the
+  dry run lists what was set aside under `gate.near_miss`.
+
+- `POST /audiobooks/:id/apply-metadata` takes `book_row_only`: the apply writes
+  only the book and its credits, so undoing it takes everything back. A normal
+  apply also titles and numbers tracks, which undo does not restore.
+
+#### Review the result of a metadata apply
+
+The review page refreshes after saves and shows applied counts and refusal reasons when the job finishes.
+
+#### Attach Audible author ids to authors
+
+Preview matches from cached Audible credits, including pen names. Live runs add unambiguous ids so future credits can match by id. Shared ids are listed for manual merge review.
+
+#### Repair for books that show one file's path and size
+
+A rescan used to give a book made of several files the path and size of its
+first file. "Fix books showing one file's path and size" in Repairs lists those
+books, points each at its folder again and recalculates its size and length. A
+folder that also holds something else is left alone; only the size is fixed. It
+moves and changes no files.
+
+- "Fix junk titles" can put back chapter names from a given list. It writes them in the app only, never to a file, and the operation can be reverted.
+
+- The job that fills in missing chapters now names every book it writes in its log, and can take a fill back: with "remove" and a list of books it deletes the chapters that came from their files. Chapters from another source are kept.
+
+- A warning on every page (and on the phone app's Home) for admins when no full database
+  backup has succeeded for over a day. It comes from the new health token `backup_overdue`
+  on `core.backup.age`, which `GET /api/v1/system/status` lists under `degraded`.
+
+- The stale-dupes cleanup (`dedup.drain-stale`) takes `reasons`, so the safe buckets (trashed/merged books, chapter fragments) can be cleared while pairs from looser rules stay pending. A filtered run never sets the done flag; the flag moved to v4 for the whole-book reasons.
+
+- "Share with…" in a book's Visibility menu (book page and Library
+  selection): ticked people see the book even when it is hidden or explicit.
+
+- **A live book can take its own file's record back from a trashed copy.** The "Move file
+  records to another book" job accepts `trashed_source: true` when the live book points at
+  exactly that file and has no working record. `put_back_track` undoes it. The copy stays in
+  the trash and no audio file is touched.
+
+- A finished job now says what it did under its "success" chip in the
+  operations bell, instead of a bare "success": "No update found (running
+  v0.235.66)", "Checked 84 books: found 84 ASINs", "3 integrations checked:
+  3 ok", "Removed 2 old diagnostics bundles", "12 new books, 4 updated from
+  210 files in 9 folders". Core sets the line from the job's result when it
+  finishes (`tasks.ResultSummarizer`, or the result's non-zero counts when a
+  kind has no phrase of its own); batch and fixer jobs get "N of M items
+  done" and "applied N" lines. Jobs that return no result yet still show a
+  plain "success".
+
+- "Fix junk authors" takes a book's whole author list from a person (`authors`), so several authors, a wrong name kept beside the right ones, a missing author record (`create_missing`), a book without any author and a pen name shared with a series (`confirmed`) can be corrected in one job that can be undone.
+
+- "Fix junk authors" can add a missing co-author: a given author list may name
+  the author the book already has, who then stays.
+
+- "Fix junk authors" can now run a chosen list: each listed book moves from the wrong author (often its reader) to the author a person named. It can also drop the junk names credited beside it. It writes no file or tag, locks the author, and can be undone.
+
+- "Fix junk titles" accepts a list of books and the titles a person chose for them
+  (`titles`: `book_id`, `from`, `to`). It retitles only those books, skips one whose
+  title changed or is locked, and undoes like any other run.
+
+- A chosen list for "Fix junk titles" can now give a book a title that is only a number, such as Peter Clines's "14", when the list says so for that book.
+
+- A chosen list for "Fix junk titles" can now move a number out of a title into the series position, with the series name, in one undoable step.
+- The Doctor Who / Big Finish / Torchwood hold on that repair lifts only for a list the owner approved, recognised by a checksum of the whole list.
+
+#### Inspect pending scans in the Library
+
+Open the pending scan list to see folder names, file counts, status and
+failed attempts. Users with scan permission can retry failed folders.
+
+- More finished jobs say what they did in the operations list: the
+  operation-journal by-book index rebuild ("index up to date: 84,000 journal
+  rows checked, nothing to fix"), External ID backfill, the in-memory query
+  layer build (Memdb.Build), movement-atom cleanup and the malformed M4B
+  remux and transcode passes ("already complete; nothing to do" when their
+  one-time work is done).
+
+- Review → Authors has a **Narrators** view: narrator records that look like
+  one person ("R.C. Bray" and "R. C. Bray", two spellings of "Ramón de
+  Ocampo") are grouped with their book counts. Pick the name to keep, untick
+  any record that is a different person, and Merge (one group or all of them).
+  Every book that credited a merged record is moved to the kept one, the
+  merged records are deleted, and the whole merge can be undone from Activity.
+
+#### Retry pending audiobook metadata writes overnight
+
+During nightly maintenance, the organizer writes changed metadata to up to
+2,000 books by default. Set `modules.books.review.pending_write_back_limit`
+to adjust the cap. The job follows the library rename setting and logs each
+failed book so it can be investigated and retried on a later night.
+
+#### Refresh expired metadata candidates overnight
+
+A separate 2 a.m. job refreshes expired candidates with the existing background
+provider limits. Missed starts are skipped to avoid replacing reviews on a
+daytime restart. Metadata upgrades use the configured bulk-apply ceiling
+instead of stopping at 200 books.
+
+- Phone app (`/books/m`): an **Apply** tab that walks the books with a whole-book metadata match one at a time, best match first, showing the book's current values beside the match. Apply, Skip, No match, or open other matches; each apply reports back whether it landed or why the apply gate refused it, with Undo.
+- Phone app: a back button in the top bar on every screen below a tab, since the installed iOS app has no browser back button.
+
+- In the phone app's Apply tab, tapping the match's cover opens it full
+  screen on a black background; a tap anywhere closes it.
+
+- The phone app's Apply tab shows the book's current cover beside the
+  match's cover, labelled Now and Match. Either opens full screen on tap,
+  at the provider's largest size for Audible/Amazon covers.
+
+- Phone app (`/books/m`): Apply, Review and Dupes each have a Filters panel that
+  starts collapsed, with the desktop's filters (Apply: title, provider, minimum
+  match score, order and the review switches; Review: kind and search; Dupes:
+  search, confidence band, layer, both unmatched). Filters are remembered.
+- Phone review cards list every file in the group with its track number,
+  length, size and the group's total length, so "combine these tracks" can be
+  judged on the phone. Tapping a file opens that book. The decision is picked
+  on the card (combine, keep separate, link as editions), so holds the
+  classifier could not decide are actionable on the phone too.
+- Phone book page shows the cover (tap to enlarge), genre, language, years,
+  ASIN, audio format, description and every file in track order.
+
+- Phone app (`/books/m`): find any book. Home has a "Find a book" box and a
+  Find books screen that takes the Library search grammar, lists the newest
+  books with no query, and has quick searches for books that still need
+  work (no metadata yet, matches to review, marked no match, no cover, not
+  written to files). Tap a book to open it.
+- Phone book page: the apply now reports whether it landed (or the gate's
+  reason it did not), reloads the book and offers Undo. A match whose ASIN
+  differs from the book's asks first and can then be applied over it, as on
+  the desktop. "No match" and "Search again, skip the cache" are on the page.
+  Match cards show the cover and warn when the length or language differs.
+
+#### Ask whether anyone has listened to a book before trashing it
+
+`POST /api/v1/audiobooks/progress-check` takes up to 500 book ids and says, for
+each, whether any user has a position, a finished mark, other listening state or
+a bookmark on it. It works on live books, where the trash listing only covered
+books already in the trash, and never says whose state it is.
+
+- Backfill book durations: `remeasure: true` with `bookIds` reads those books' files again even when a length is stored, so a length an older version read wrong can be corrected. A row whose fingerprint was made over another length is reported and left alone.
+- Repoint missing book_file rows: `undo_from_op` with `undo_row_ids` puts rows back as an earlier run found them, if they still point where that run moved them.
+
+- The two file-record repairs can now be proven by content when a record's own
+  size is missing or was taken from the wrong file. `repoint-book-file-rows`
+  takes `new_file_hash` and `old_file_hash`, and `move_book_path` moves a
+  single-file book's own path along with its record (the undo puts both back).
+  `dedupe-book-file-rows` takes `wrong_file_proof` for a `wrong_file` removal.
+  Both files are hashed again just before the write, and nothing changes unless
+  each is exactly the file named.
+
+- "Fix junk titles" can correct a title that an earlier repair locked, when the given list names that repair's operation (`repair_lock`). A lock or edit made by a person is never replaced, and undoing the repair restores both the title and the earlier lock.
+
+- `repoint-book-file-rows` can move a file record out of the iTunes folder when
+  `old_file_hash` and `new_file_hash` prove the file there is the wrong one.
+  The iTunes file itself is not touched, and no record can be pointed into that
+  folder.
+
+- Every Dupes card (phone and desktop) now says, in sentences, why the pair
+  is in the queue and what to do about it: which rule matched and what it
+  compares ("Same author and same title. This rule reads only the names, not
+  the audio."), how the runtimes compare (including "A runs 15h 4m, exactly
+  2x B's 7h 32m", the shape of a book counting the same audio twice), shared
+  file content, same file on disk, formats, and which side to keep and why
+  (the metadata it has that the other lacks).
+- Metadata matches on the phone Apply card and the desktop metadata rows say
+  how the match was found, which of ASIN, title, author, narrator and runtime
+  agree or differ, what the score was built from, what applying would fill or
+  replace, and whether the checks confirm it is the same book.
+
+- Right-click an operation in Activity for its actions (details, refresh,
+  retry, finish, copy link or summary, discard, cancel), an author or series
+  row for open, show books, select, rename, aliases, split, copy name and
+  delete, and a book listed under an expanded author for the book menu.
+
+- Book lists outside the Library (an author's books, a series' books, a
+  collection's and a playlist's books) now have the ⋮ book menu and the same
+  menu on right-click, with "Remove from collection" / "Remove from playlist"
+  where the list allows it.
+
+- Right-click a book anywhere it has a ⋮ menu (Library table and grid, Metadata
+  review rows, both sides of a Dupes pair, Regroup files) to get that same menu at
+  the pointer. The menu also gains "Open in new tab". Shift+right-click, text
+  fields, links and selected text still get the browser's own menu, and the
+  keyboard menu key opens ours under the focused row.
+
+- Right-click menus on the Users page (users and pending invitations), the
+  Collections and Playlists lists, a book's file rows (file info or relocate,
+  select, copy path) and Trashed Versions (open book, restore, purge, hard
+  delete, each still asking first).
+
+- The summary of a scan says how many files it did not add because their book has them, how many it held back because they look alike, and how many copies of books stored elsewhere it left alone.
+
+- The summary of a scan says how many files it left alone because they belong to trashed books, and separately how many new or changed files it held back beside them, because those can be new audio. The log names their paths. Moving a new file to a folder of its own imports it.
+- A folder import that is refused because of a trashed book says what helps: restore the book, or move new files to a folder of their own.
+
+#### Separate storage for folders awaiting a detailed scan
+
+The scan queue records new and changed files by folder, keeps concurrent jobs
+from claiming the same folder, and releases abandoned claims for a later run.
+Pending files stay outside the book catalog.
+
+#### Process pending audiobook folders in small batches
+
+Background scan workers check file snapshots before reading tags and defer
+folders that are still changing. Completed folders leave the pending queue.
+
+- The series name cleanup has a dry run (`{"dry_run": true}`). It lists
+  every rename, merge and flag it would make and writes nothing.
+
+- The library owner can share a hidden or explicit book with chosen users
+  (`share_with` / `unshare_with` on `POST /api/v1/audiobooks/audience`). Each
+  share widens only that user's view, on the web app and the Audiobookshelf
+  API alike: lists, counts, search, filters, authors and series. Users with
+  no shares keep sharing the three existing views.
+
+#### Restore the database from a local restore point
+
+Administrators can stage a compatible restore point and request a restart.
+Staging uses hard links and keeps the previous database available for undo.
+The preview reports the run, snapshot time and journal sequence gap.
+
+- Design and task files for one review queue that shows everything needing a decision (metadata applies first, then other review items, job outcomes and duplicates) on desktop and phone.
+
+- "Fix junk titles" can correct or empty the details of a given list of books that carry another book's match: title, Audible number, narrator, description, cover, series, publisher, years, ratings and the stored match itself. It writes them in the app only, never to a file. A book is held when a listed value has changed or is locked. The operation can be reverted.
+
+### Changed
+
+#### The three @mediacore web packages can be published to npm
+
+`@mediacore/api-client`, `@mediacore/ui-kit` and `@mediacore/shell` are no
+longer marked private. Each one now sets `publishConfig.access: public`, a
+license and a `repository` entry, so `npm publish` works and npm trusted
+publishing can match them to this repository. The version stays 0.2.0, and no
+publish workflow is added yet.
+
+- Each e-mail address now belongs to at most one account. Creating a user, changing an address (your own profile or an admin's edit), inviting, accepting an invite and merging accounts are refused when another account already holds the address, verified or not, or uses it as its username. An invite an admin mailed to the address still takes it back from an account that only typed it in. Accounts that already share an address (none on production) keep working by username; their shared address signs neither in until one is changed.
+
+- The metadata apply job is now called "Applying metadata to N books" in the
+  bell and on Activity, with N the number of books the job covers, instead of
+  "Apply Cached Metadata". When it finishes it reads "Applied metadata to N
+  books". Taps you make while one runs join the job waiting behind it, so its
+  count grows in place.
+
+- The duplicate, AcoustID and Deluge jobs now lock only the books they are
+  working on (one merge, file or book at a time, with a merge's version-group
+  members) instead of claiming every book for their whole run. Each one
+  re-reads its book under that lock before writing, so it can no longer write
+  back a stale copy of a book another job just changed, and a book or file
+  deleted in the meantime is skipped and counted, not reported as a failure.
+  The whole-library AcoustID fingerprint reset still claims every book.
+
+#### Dupes keeps the copy with chapters
+
+Which book of a duplicate pair to keep is now decided on the server by the
+library's one version rule (`internal/versionprimary`): an m4b with chapters
+beats an m4b without, which beats every other format, and metadata only
+decides between copies of the same kind. Before, the card's ★ and the `m` key
+scored metadata only, and Merge selected / Merge everything matching fell back
+to `merge.ElectPrimary`, so neither looked at chapters. Each card now says which
+book to keep and why in a sentence, and shows each side's chapters and files.
+Every merge sent without a keep id keeps that book. A pair whose better copy is
+outside the library is held for a manual pick: no ★, `m` refuses with the
+reason, and bulk merges leave it pending and list it.
+
+- **Library, metadata and author jobs lock one book at a time instead of
+  waiting for the whole library.** Organize, write-back, batch save, transcode,
+  reconcile, metadata upgrade, AI parse, purge, the iTunes clone, the metafetch
+  backfills and the author merge and reclassify jobs now lock each book (with
+  its other versions) just before they change it, and read it again under the
+  lock. They run beside a library scan and beside each other, and wait only
+  when they reach a book someone else is working on. A manual import and an
+  operation revert still run alone.
+
+- Library: the ⋮ menu on a book card and on a list row is now the shared book menu.
+  Both views offer the same items: Open book, Edit, Manage Versions, Fetch Metadata,
+  Parse with AI, Search metadata, Retry automatic search, No match, Copy path, Copy
+  book id, Delete. The list view used to offer only Edit and Delete, and neither view
+  had manual search without selecting the book and using the toolbar.
+
+- 18 more maintenance jobs now lock only the books they are working on instead
+  of the whole library, among them the author repairs, the tag, duration and
+  intro backfills, write-back, same-path duplicate merge and the trash purges.
+  Each re-reads its books after taking the lock and skips one that was deleted
+  or changed meanwhile. 71 of the 77 maintenance jobs are now per book; the six
+  left (index rebuilds, the retention sweep and the empty author and narrator
+  purges) work on the whole library, not on books.
+
+- 53 of the 77 maintenance jobs now lock only the books they are working on,
+  one book (or one version group) at a time, instead of the whole library. They
+  run alongside the library scan and other jobs, and wait only when another job
+  holds the same book. Each job re-reads the book after taking the lock and
+  skips a book that was deleted meanwhile. The other 24 maintenance jobs still
+  lock the whole library and stay listed in the book-lock guard.
+
+Per-book locking is now the default for every task that writes books: a kind either declares per-book locks or states, in its own definition, why it must hold the whole run. The list of exceptions moved out of a test table into each kind, and a guard test keeps it from growing.
+
+- Phone app: "Other matches" on an Apply card now opens the book with its matches
+  already listed, instead of an empty search box you had to tap Search on.
+
+- Review > Metadata: the rail's summary chips are grouped under headings, **Needs
+  review** (matched, no candidates, retitled, stale, errors), **Failed** (only when
+  something failed) and **Waiting or done** (deferred, no match, resolved, outside the
+  library view, total), instead of one unlabeled wall of about fifteen chips. Each chip
+  keeps its count, tooltip and filter.
+
+- Repairs fixers now lock only the books each row touches (plus their version-group members) instead of the whole library, so all 26 `books.repairs.*` kinds can run beside the scan and other jobs. A write to a book the row did not lock is refused and the row is retried later, never half-applied. If a re-plan finds more books, the row re-locks the larger set once; a second growth skips the row as changed since plan. (row 31a)
+
+- `dedup.auto_merge_enabled` now defaults to off. A saved setting is kept.
+
+- The nightly run of core's full tests is split across four runners and each package may take 40 minutes, so a slow runner no longer fails the night and holds back the tested release.
+
+- `POST /operations/cleanup-version-groups`, `/operations/mark-broken-segments`
+  and `/operations/merge-novg-duplicates` are previews unless called with
+  `dry_run=false`. Before, a bare POST ran them for real.
+
+- Adding an import path now finds its audiobook files and queues them for
+  background processing, the same way a library scan does, instead of reading
+  every file's tags and organizing it during the add. The folder shows up in the
+  pending scan queue right away and its books appear as the queue is worked
+  through. Organizing still only happens when auto-organize is on, and each new
+  book is still checked for duplicates. The import path's book count after the
+  add is now the number of audio files found, until the queued scan updates it.
+- Adding an import path no longer holds a lock on every book in the library
+  while it works; it only holds the scan, so other jobs keep running.
+
+- Listing jobs no longer loads every stored job result for each request: with 20,000 stored runs a page took 531 MB of memory and now takes 59 MB, in half the time.
+- The review list keeps its books shared with the in-memory library instead of holding a second full copy of each one.
+
+- The app needs much less memory once the library is loaded. In a synthetic test
+  the in-memory copy of one file record went from 4,807 to 2,702 bytes, which is
+  about 1.7 GB for a library of 822,750 file records. The index library no longer
+  gives every entry a notification channel nothing used, each file's tags are
+  stored as one block instead of a table, and file records leave out the
+  fingerprint fields they never held. Stored data and API responses are unchanged.
+
+#### Metadata fetches no longer hold up maintenance jobs
+
+A running metadata fetch (candidate fetch, stale refetch, identification,
+bulk metadata fetch) used to keep almost every maintenance job waiting in
+the queue for its whole run, even when the two touched different books.
+Each fetch now locks only the book it is working on, so a maintenance job
+waits only when it needs that same book. The answers saved from the metadata
+providers, which several books can share, are now tracked on their own, so
+two fetches still take turns there. The cleanup of old cached results also
+locks one book at a time now.
+
+- Cloudflare Access assertions are now judged in one place. The books module's own copy of the check on `/api/v1` and `/api/v3` is gone, so only core's Access extension admits a visitor, against one allow-list. The Audiobookshelf throttle charges the visitor's address through that same verifier.
+
+- The phone app no longer has a separate Dupes tab or a Home count for every possible pair. Duplicates are a section of the Review queue, and the full list with its filters opens from there.
+
+- The publisher duplicates list and publisher merges find their books in the in-memory index instead of reading every book row from disk. On a copy of the production library an uncached list took 10 to 43 seconds.
+
+- Folder group cards whose files are all copies of one book now suggest "Link as versions", which keeps every file and shows the best copy as the main one. Before, those cards suggested nothing.
+
+#### Each library fix now waits only for the jobs that touch what it changes
+
+Every fix in the Repairs list used to say it might change files, authors,
+listening state, locked fields and the undo history all at once, so each one
+waited behind (and held up) about 150 other kinds of job. Each fix now names
+only what it really changes. A change it makes through the shared repair writer
+that it did not name is stopped with an error before anything is written. A fix
+that only edits its own books now waits for 14 kinds of job instead of about
+150; the largest (combining split books) still waits for about 140, because it
+really does touch nearly everything.
+
+A few fixes also move users' collections, sync records or outside ids when they
+combine books. They did not say so before; they do now, so those runs no
+longer overlap jobs that change the same records.
+
+- Library scans and folder imports now lock each book before they write it. This includes a book they are about to create, and an existing copy of the same book in the same folder that they link it to as another version. Jobs that work on other books, such as fetching metadata candidates or upgrading metadata to a better source, now run during a scan instead of waiting for it to finish. A scan no longer changes a book's cached search results or identification records while another job is working on that same book.
+- A folder import still waits for a running scan of new files to finish, and the scan waits for the import, so the two never fight over the same files. An import also still waits for file cleanup and metadata upgrade jobs, because it holds the files, authors and series it imports until it finishes.
+- When a scan links a new book to its other versions, it only changes which version is the main one for versions it has locked. Any other version group is left for the version repair job to settle.
+- The automatic organize after a scan now locks each book the way Organize Library does: the book, its other versions, and the new organized copy. It waits a limited time for books another job is busy with, and skips any that are still busy; they are organized next time. This includes books that are already in the right place and only need to be marked as organized.
+- Organize Library also locks a book's other versions and its new organized copy. If a book's versions cannot be read, it is reported as failed rather than busy. A book that becomes free just as the waiting time runs out is no longer skipped.
+- At the end of an import, the automatic quarantine of unreadable files checks every book first, then waits once, for a limited time, for any that are busy. It checks again before moving a book, so a busy book, or one that was read successfully in the meantime, is left alone. Its summary is written even when the import is cancelled.
+- A scan now waits for whole-library index rebuilds and cache sweeps instead of running at the same time.
+
+#### abs-sync task package: status checked against the code
+
+`docs/agent-tasks/abs-sync/README.md` now has a status table that checks each of the twelve Audiobookshelf sync tasks against the current code, tests and merged PRs. Eleven are done. DRM detection shipped and was later removed as unused, and wiring it back in waits on an owner decision. The README also records why the remaining bookmark gap needs a store change: bookmarks on a book merged as a slice of another land at the wrong time. It drops the stale "awaiting re-run" note and the old rule asking for version and last-edited header lines.
+
+#### Previews no longer wait for repairs and fixes to finish
+
+A preview (the check you run before a repair or fix, which shows what it would
+change) only reads the library, but it used to wait in line behind every repair
+or fix that was changing the same things, and those then waited behind it in
+turn. Previews of these jobs now run beside them:
+
+- every repair on the Repairs page (repair previews still run one at a time
+  among themselves);
+- eighteen fix jobs that the grouped "Check" runs preview: the author clean-ups
+  (joined names, stripped names, missing author records, authors from folder
+  names, production companies as authors, joined narrators, swapped author and
+  narrator, "read by" narrators), the two title fixes, the series clean-up, the
+  version group fixes (primary copy, groups, primary flags, repointing), tag
+  backfill, identifiers from file names, and recounting book totals.
+
+Each of these previews was run against a test library where it found work, and
+checked to write nothing. Applying works as before. A repair checks each change
+again just before writing it and skips one that no longer matches its preview;
+a fix job works out its changes afresh when it runs for real, so a preview that
+ran beside a writer can at most show a slightly older picture. Other jobs'
+previews still wait as before until each one has been checked the same way.
+
+- Corrected the comment on the Audiobookshelf library filter that said a check compares its organized count with the library stats' `organized_books`. None does, and the two are not meant to agree (library state against path under the library root, quarantined books excluded against included). A test now pins the difference.
+
+- The folder-group scan makes no review card when fewer than two of a folder's books still have a file: there is nothing left to compare or combine, and the missing files are handled by the missing-file repair. The scan's log counts them as `files-gone`.
+- Copies of one whole book that are kept in two folders, or filed under two titles with the same title in their tags, are suggested as "Link as versions" when they run to the same second. They were "not enough evidence" before.
+
+- Review queue: a folder group with more than 10 files shows its first 6 and a "Show all" button, so the decision buttons are not a long scroll away. A failed metadata apply is reported at the bottom of the window, like the other results.
+
+- What a decision in the review queue did now shows at the bottom of the window instead of at the top of the page, where it was out of sight.
+
+- The previews of "remove book numbers from series names" (`series-denumber`) and
+  "repair books pointing at missing series" (`series-phantom-repair`) no longer write a
+  report file. The full report is now in the run's result (`report_rows`, served by
+  `GET /api/v1/operations/:id/result`), so both previews claim only reads and run
+  beside other work. A `reportPath` / `report_path` sent with a preview is ignored and
+  logged; applying still writes the report file exactly as before, and
+  `series-denumber` still refuses to apply without one.
+- A path that is not allowed for the report is now refused when the apply starts, not at
+  the preview.
+
+- The bug-techdebt and ux-small-items task packages now open with a status table checked against the code, so finished tasks are not dispatched again.
+
+- Added a status and triage pass over rows 1-64 of the September burndown
+  priority matrix: which are done, partly done or open, and which of the rest
+  can be built now.
+
+- The test for the organize write-back wiping a book's author and series now fails on a regression instead of skipping.
+
+#### Scans no longer rename books that are already organized
+
+With `auto_organize` on, a scan still copies new books into the library and
+places library books that were never organized. It no longer moves an organized
+book whose title, author or naming pattern now gives another path. The organize
+job does that.
+
+- Agent task files under `docs/agent-tasks/` no longer name the owner's local checkout paths, the prod host or the Access hostname; they use `/path/to/audiobook-organizer` placeholders and neutral wording.
+
+- The outbox relay (`core.outbox.relay`) no longer shows in the jobs list, the bell or the run counts. It is core plumbing that runs all the time and restarts itself every hour, and it has no progress of its own to show. Only an admin holding `core:system.manage` can cancel it, through `POST /api/core/v1/tasks/runs/{id}/cancel`, and a new run starts within a minute, so a cancel also restarts it. To list its runs, name the kind: `GET /api/core/v1/tasks/runs?kind=core.outbox.relay`. Core kinds marked `Background` get the same treatment, and a module kind cannot be marked `Background`.
+
+#### R3 executive summary
+
+- Added the plain-language summary of the R3 release (v0.234.0, deployed to
+  production as v0.234.1): the upgrade floor, the old key file and search
+  index clean-up, the removed flags, and what moves to R4
+  (`docs/executive-summaries/2026-12-16-r3-cleanup-executive-summary.md`).
+
+#### Outside-AI handoff refreshed
+
+The handoff index marks the write-back flag done and adds how to resume after
+an interruption and which hand-kept test lists a new route or task must update.
+
+- Outside-AI handoff refreshed for 2026-12-18: new task package `docs/agent-tasks/finish-2026-12/` (ASIN follow-on refusal, bulk-apply write-back failures, scan progress totals, release changelog and Docker image, updater channel manifests, Google Books setting retirement, side-records plan), a model label on every open row, and the owner-only items listed.
+
+- `docs/agent-tasks/`: production facts gathered read-only on 2026-12-19 for the outside-AI
+  tasks: the 10 bulk-apply write-back failures (TASK-02 Part A, all retired books), the
+  side-records census on a store copy (TASK-08a, in the side-records plan), and the journal
+  checks for the identity_stale refusals, the author-books index and the missing-folder
+  flood. HANDOFF rows 7, 8, 15 and 18a updated; new row 18k for the empty fetch-run listing.
+
+#### Metadata review keeps the original fetch results intact
+
+Applying or rejecting a candidate now saves a separate decision for that book
+and fetch run. Review lists, previews and queued applies use the latest decision
+while older runs retain their recorded statuses.
+
+- The deep library scan's progress line now also says how many files are left in the whole scan queue, not just this batch, and each run records `files_left_after` in its result.
+
+- Merging duplicates in the review queue now runs as a job (`books.dedup.candidate-merge`) that shows in Activity with its progress, instead of running hidden inside the request with only a "Merged" toast. All four merge buttons start it: a single pair's Merge (and Keep A / Keep B), Merge selected (now one job for the whole selection, through the new `POST /api/v1/dedup/candidates/link-selected`), Merge everything matching this filter, and a cluster's Merge. The routes answer `202` with the run id after checking the request. The page says the merge started, then reports how many pairs merged, were already merged, were refused or failed (with the first reason), each with a link to the run.
+- When the job has merged anything it clears the library list, facet, author, series and dedup caches, then reads every merged-away book back to confirm it is gone and closes any pending pair that still names one. The result reports that check (`verify`: checked, gone, still live, leftover pairs closed), so a merge that did not land is visible instead of silent.
+
+#### Resumable jobs keep progress and hash journals with their task runs
+
+Imports, deduplication, maintenance and bulk write-back now save progress on
+the running task. Interrupted jobs can still read earlier checkpoints. File
+hash backfills flush each chunk journal before storing hashes so a restart
+can recover rows missing from the report.
+
+#### Successful jobs explain what happened
+
+The operations bell now reports what scheduled and manual jobs did, including
+how many books were written, skipped or failed. Previews describe proposed
+changes, and checks with nothing to do explain why no changes were made.
+
+- A book imported as loose numbered pieces ("Cobra 062 of 151"), one folder per
+  piece, now gets one review card instead of a card per pair of pieces. The card
+  says how many parts are there, which come twice, and where the whole book is when
+  the library has it. Only a set with every part once and no whole copy is offered
+  for combining; every other set refuses to be combined, merged or linked.
+
+- Near-miss matches: a title that starts with its series name ("Eden's Gate:
+  The Sands") is now checked by all its words instead of being refused, and
+  Audible's "Dramatized Adaptation" label counts as an edition, not as title
+  words, for books by GraphicAudio. One part of a set ("1 of 3") passes only
+  when the book says it is that part.
+
+- Metadata search reads about twenty more file-name shapes as the book's real name, such as "Title 01-21", "Series [04] Title [01]", "Author-Series-#2-Title" and "Series 01 Title". Saved matches stay valid; books that found nothing under the old question are asked again.
+
+- Library: the actions for selected books now float at the bottom of the
+  window for as long as books are selected, instead of replacing the toolbar at
+  the top of the page. The page's own toolbar stays where it is.
+- Library: right-clicking one of several selected books offers every selection
+  action for all of them, in the grid and the table. Ticked checkboxes open the
+  menu too.
+- Library: selected books can be added to a playlist. The playlist dialog now
+  says when adding worked or failed.
+- Library: Delete Selected's question now says the books go to the trash, that
+  their files stay on disk and where to restore them.
+
+- "Fix books showing one file's path and size" now lists books whose files may be copies of each other, are missing or have no length in a class of their own, `check_files`, graded for review. Adding up those files could give a wrong size too.
+
+- Authors dupes page: groups where none of the author records is on a book are left out. They have nothing to merge, and on prod they were 1,409 of 1,921 groups.
+
+#### Pending library scans load cache entries only for their folders
+
+Each batch looks up files directly inside its claimed folders, including unchanged
+siblings. This avoids reading the whole library's file table for each batch and
+keeps concurrent library scans using their own cache.
+
+- The bulk metadata apply ("Apply cached metadata") no longer waits for the
+  library scan's current batch to finish. It now applies each book under that
+  book's own locks (the book and its other versions), so it runs while the
+  scan works through its backlog and only a book the scan is reading at that
+  moment waits. A book the scan holds past the per-book timeout is left for
+  the next apply and counted as "held by the library scan".
+
+#### Splitting combined author credits now covers iTunes books
+
+"Split combined author credits" used to list books with a file in the iTunes
+folder without changing them. They are now planned like any other book. The
+repair only changes author credit rows, never a file.
+
+#### Document the remaining metadata, scanner and platform work
+
+The continuation plan records the order, verification and rollback steps for eleven tasks.
+
+- The credits backfill no longer waits for a gap between the library scan's
+  folder batches before it can start. It now starts while a batch runs; a
+  live apply then pauses the scan's batches until its writes are done (the
+  backfill plans across the whole library, so it needs the scan quiet), and
+  the scan picks up where it left off afterwards. A dry run never pauses the
+  scan.
+
+- Credits and the author index no longer hold iTunes books. A book with a file under
+  `books/itunes/**` gets its author credit at create time and from
+  `maintenance.credits-backfill` like any other book, with no `allow: ["itunes"]`
+  opt-in (the key is still accepted and ignored so saved runs resume). The
+  `held_itunes` and `itunes_database_only` classes are gone. This also closes a gap:
+  with the opt-in, a Doctor Who / Big Finish / Torchwood file under `books/itunes/**`
+  skipped the owner-manual path check and could be written.
+
+- Merging duplicates from the review queue no longer waits for the library
+  scan's current batch to finish. Each merge now locks only the books it
+  merges (and their other versions), so merges run while the scan works
+  through its backlog, and only a merge of a book the scan is reading at that
+  moment waits for it.
+
+- Only the library owner decides who sees explicit books. Users page, "Who
+  may see explicit books": a user the owner allows sees them (and can turn
+  them off for themselves); nobody can turn them on alone any more. Users who
+  had turned explicit content on themselves stop seeing it until allowed.
+
+#### Docs that link the private `infra-docs` repo now point at `jdfalk/infra-docs`
+
+`infra-docs` moved from the `falkcorp` org to the `jdfalk` account on
+2026-12-20 so the org can drop to GitHub Free. The public repos stay in
+`falkcorp` and keep the merge queue. The current docs, plans and runbooks that
+send readers to `falkcorp/infra-docs` now name `jdfalk/infra-docs`. GitHub
+redirects the old URL, but only while that org name stays unused. Historical
+records (`CHANGELOG.md`, `docs/archive/`, the org-migration scripts and the task
+state JSON) keep the old name on purpose.
+
+#### Separate library discovery from background processing
+
+Library scans now count new, changed, dirty, unchanged and missing files before
+queuing folders for processing. An empty or unreadable library root is flagged
+without counting its known files as missing. Manual imports still run inline.
+
+- A scan now keeps the plain ASIN tag that many ripped files carry (`ASIN`, `AUDIBLE_ASIN`) as evidence for the metadata search. It never replaces the ASIN a book already has; before, files read by the fallback tag reader could do that.
+
+#### iTunes removal keeps the stored iTunes data
+
+The last iTunes removal step no longer deletes the iTunes fields stored on books. It
+only removes code; the stored data stays.
+
+#### iTunes removal task list updated
+
+The 49 books whose only good copy was in the iTunes folder were cloned into the
+library. A new task covers the roughly 1,100 iTunes-only books the clone tool
+does not reach yet.
+
+- "Fix junk titles" now also corrects books that have a file in the iTunes library. It changes the title in the database only; no file or tag is written.
+
+- Added task files for removing the legacy sign-in code and for planning the removal of the old books job system, both left behind after the platform-core transition.
+
+- The sync-id backfill and the M4B conversion now log through the app's logger. The
+  backfill's lines carry the job they belong to.
+
+#### Check first boot against stored scheduler clocks
+
+The parity suite now verifies that startup respects existing schedules and avoids a burst of catch-up runs.
+
+- Organize no longer writes a full database archive before it runs. On prod, organize runs after almost every scan batch, so the first pass more than six hours after the last archive spent about 40 minutes writing an 18 GB archive. During that time every other organize failed its backup and ran without one anyway. The daily scheduled archive is still taken. A quick restore point for each run, with a restore option, is coming as a separate change.
+
+- Store per-book fetch, preview and maintenance results with their task runs. Review and resume also read older results and imported history.
+
+- Per-book results, saved job progress and job summaries from older runs now live in the same place as every other job record. A one-time upgrade step moves them when the new version first starts (store level 5), including the per-book results imported from the original job system, and then the old storage is closed for good.
+- Bulk-fetch and review screens read results from that one place only. Old-format results larger than 64 KiB (rare) are dropped during the move and counted in the log.
+
+- Review page: each hold group (for example "Ambiguous folders") now folds away as one unit from a chevron on its heading, so a large group can be collapsed to reach the groups below it. Folded groups stay folded across reloads, and the bulk buttons and last-run report stay visible while folded.
+
+#### Save batch metadata before writing audiobook files
+
+Batch apply saves eligible changes before waiting for audio file slots.
+It rejects conflicting rename destinations before saving and tracks pending
+file writes separately so a restarted job can finish them.
+
+- Scan-queue batches process folders in parallel up to the scan worker count
+  (`concurrent_scans`) instead of three at a time.
+
+- Core's task dispatcher can now run a job that writes books one at a time
+  beside a run that is busy with specific books, such as a library scan
+  batch. A run whose write set names specific items now holds them as locks
+  for its whole life, and a kind may declare a whole-kind write as per item
+  (`Effects.PerItem`), promising that every such write happens under that
+  item's lock. Such a run no longer waits for the whole scan batch; its items
+  wait only for the books the batch holds. A run whose held items are locked
+  by someone else waits with the new reason `reflock` instead of blocking the
+  dispatcher, and a kind whose `Subjects` function fails is now logged and
+  counted (`subjects_error`) instead of silently waiting on everything. No
+  books job opts in yet.
+
+#### Summarize repeated scanner warnings
+
+Scans now summarize recurring issues with sample paths. Incremental scans
+reuse unchanged file digests within the process while retrying missing imports.
+
+#### Document the proposed plugin SDK retirement
+
+The plan inventories callers and sets out compatibility checks before removal.
+
+#### Simplify the internal settings API
+
+Removed the unused secret flag from settings writes. Stored settings and secret handling are unchanged.
+
+#### Check deferred stale selection and pending scans
+
+Regression tests now exercise deferred stale selection and preserve unrelated service exports.
+
+#### Maintenance summaries now travel with the run
+
+Book-file backfill, file-hash backfill and book aggregate recomputation now return
+their summaries in the run result. Book-file backfill includes counts even when
+a batch fails. These jobs no longer write separate summary records.
+
+- The operations bell now lists only the work a person started (and the
+  follow-on runs under it). Housekeeping the server runs on its own, such as
+  integration health checks, update checks, prunes and scheduled walks, moved
+  to a new **System** section at the bottom of the Activity page's operations
+  panel and no longer clutters the bell or the status sections. The ASIN/ISBN
+  follow-on of a metadata apply stays in the bell, since it is the end of the
+  apply someone started.
+
+- The unified review queue plan now requires every card to explain why it is in the queue, with the rule and the facts behind it, not just scores.
+
+- Metadata upgrades now save sweep progress separately from individual runs and automatically carry forward the existing position.
+
+### Removed
+
+- The pre-core account routes. `POST /api/v1/auth/{setup,login,logout,accept-invite,bootstrap}`, `GET /api/v1/auth/{invite/:token,oauth-providers,sessions}`, `PATCH /api/v1/auth/me`, `PUT /api/v1/auth/me/password`, `DELETE /api/v1/auth/sessions/:id` and `POST /api/v1/users/:id/{deactivate,reactivate,reset-password}` answer 410 and name core's route; since the identity flip they had read emptied rows and answered 401 or 404. `POST /api/v1/auth/temp-tokens` and `GET /auth/temp-login` are gone (404), and the gin copies of the OAuth start and callback paths are deleted (core serves those paths). The invite, login and bootstrap gates and the old sign-in handlers went with them. Audiobookshelf sign-in, refresh and OIDC, API keys and sign-in by email are unchanged; a new end-to-end test covers an app signing in by username or email, refreshing, and being signed out by a password change or a disabled account.
+
+- `internal/legacyoauth`, the pre-core single sign-on package. Its account code ran on no install since the identity flip; the claim type and the allow-list parser it still lent out are in `internal/cfaccess`. The bridge between core's sign-in and the books routes, which is live code, is now `internal/server/authbridge` (was `internal/server/legacyauth`).
+
+#### Retired iTunes import settings
+
+The organizer ignores old iTunes import settings and path mappings. It still
+uses the library and media paths to protect files and relink missing books.
+
+#### iTunes import, synchronization and repair
+
+The server no longer reads or exports iTunes libraries, imports playlists,
+syncs playback positions or runs iTunes repairs. The former iTunes API routes
+return 404. Past operations remain readable. Existing audio files, stored
+iTunes identifiers, library protections and the clone and relink tools remain
+in place.
+
+- The property-list library used only by the removed iTunes import is no
+  longer a dependency.
+
+- The deprecated `/api/health` and `/api/v1/health` aliases are gone; use `/health`. Prod logs from 2026-11-20 to 2026-12-20 showed only manual checks on them, no monitor or scheduled caller.
+
+#### Obsolete iTunes end-to-end tests
+
+Removed the import and bidirectional sync tests and the guide to preparing
+iTunes test data. The features these tests exercised have been retired.
+
+#### iTunes import and sync controls in the web app
+
+Setup now goes directly from AI settings to import folders. Settings, book
+details, duplicate review and collection sorting no longer offer iTunes
+controls or badges. File paths remain visible, and existing books and files
+are unchanged.
+
+#### The two old Google Books daily-limit settings
+
+`google_books_daily_limit` and `google_books_background_daily_limit` (stored as
+`modules.books.metadata.google_books_daily_limit` and
+`modules.books.metadata.google_books_background_daily_limit`) are gone. Nothing
+has read them since the integrations flip in v0.233.0: the daily total and the
+background cap live on the google-books integration instance's daily limit,
+and that upgrade carried any value they held. A stored row for either is kept
+and ignored at startup with a warning, never refused. The old environment
+names and config-file keys warn with the reason, and a settings update that
+names either is refused with the same reason. `google_books_fallback_daily_limit`
+stays: a negative value still turns the candidate fetch's Google Books step off.
+
+### Fixed
+
+- Activity page: a running job whose parent run had already finished (every
+  chained scan-process batch is the child of the batch before it) was dropped
+  from the panel, so the heading said "2 active" over a panel showing only
+  Pending. Parent links now only nest rows inside the same section, the live
+  section is titled **Running**, and the heading names running and pending
+  counts apart ("1 running, 1 pending").
+
+#### Resume Review and Only Unmatched recognize candidate fetches stored in core
+
+After the task migration, the review picker could appear empty and Only Unmatched
+could search books that already had matches. The picker, results page and
+latest match lookup now use core run IDs alongside older operations, counting
+each run once. Runs whose results exist only in migration checkpoints still
+have no readable results.
+
+- A queued job could wait for hours behind a long library scan (issue #5524). Each scan batch queues the next one as its last step, and the dispatch pass woken by that enqueue raced the batch's exit: the waiting job (a dedup merge on prod) was checked while the batch still held the books write set, the batch then exited, and its successor, checked later in the same pass, took the set. Every batch boundary went the same way. Runs that are running when a dispatch pass opens now keep their write set and key for the whole pass, so the earlier job gets the set on the next pass.
+
+- Core's per-module task client (`Deps.Tasks`) now forwards the run row
+  readers (`Rows`, `Row`, `Checkpoint`, `Checkpoints`, `RowsBySubject`). It
+  forwarded none of them, so every books read of per-book results found no
+  reader and answered empty without an error. Today that hid the imported v1
+  fetch results; after the level-5 side-records step it would have emptied the
+  metadata review screen entirely (found by the 18j prod-copy rehearsal).
+
+- Since "one account per address" (#5507), an invited admin who typed the owner's e-mail into their own profile first locked the real owner out of Access sign-in: the verified sign-in was refused because admins and password accounts kept an unverified address. A trusted provider's verified sign-in now takes the address back from every account that only typed it in (audited as `core.identity.displace`); nothing of the holder's passes to the new account. An untrusted provider is still refused.
+
+#### Other jobs get a turn while the library scan drains its backlog
+
+Each scan batch queued the next one at normal priority, so it always started
+ahead of low-priority jobs waiting on the same books, such as the credits
+backfill, and those jobs waited until the whole backlog was done. The next
+batch now queues at low priority, so jobs that were already waiting run first.
+
+- A folder of several whole books ("Death Cultivator - 01/02/03.m4b", three nine-hour novels numbered and sharing an album artist) was imported as ONE book and matched in the review queue to the first of them. New `internal/wholebooks` detector: long files (3 h+) that, after copies are folded together, name different books by book number, title tag or album tag, and are not all numbered as parts or discs. Tuned on a read-only census of 1,119 prod books: 0 of 150 ordinary multi-file books and 0 of 164 one-book-in-parts rows flagged.
+- The scanner now splits a NEW group of whole books into one book per file. Groups that existing books already own are left alone (splitting those is a reviewed repair).
+- The apply gate refuses a book whose files are several whole books (`several_books`, not lifted by an owner review), and the metadata review list leaves such pending books out under every filter (`several_books_hidden` facet). `BookRuntime` carries `separate_books` and its reason.
+
+- The level-5 side-records upgrade (18i) now keeps systemd's start deadline
+  alive while it converts the imported v1 per-book results and rebuilds the
+  rows-by-subject index. On a prod copy that pass took ~17 minutes after a
+  single start extension, so prod's systemd would have killed the boot part way
+  through, with the store already at level 5. Each committed page of results,
+  and every 1,000 rows the rebuild reads, now asks for more start time.
+
+- Splitting several books out of one folder, one book at a time ("split to one book"), was refused at the second book with `split_path_taken`: the folder was already the source's path or the first split-out book's. A multi-file split whose folder is taken now gives the new book its first file's path instead (the way the scanner keeps sub-grouped books of one folder apart). It is still refused when that path is taken too.
+
+#### Deploy builds no longer report themselves as dirty
+
+The deploy pipeline installs TagLib's headers into `third_party/taglib/include`,
+and that copy includes `tlist.tcc` and `tmap.tcc`. Only `*.h` files there were
+ignored, so the two `.tcc` files showed up as untracked and Go stamped every
+pipeline build `vcs.modified`, which the app reports as `+dirty`. Everything
+in that folder except the tracked `tag_c.h` is now ignored.
+
+- The Audiobookshelf visibility tests now give their adult user the owner's
+  explicit-book allow, matching the rule that explicit books need it.
+
+#### An old API key's cleanup no longer deletes a newer key
+
+The `server-bootstrap` skill deletes `.claude/.api-token` 8 hours after a run.
+The timer of an earlier run also deleted a key that a later run had written, so
+every worktree lost its access early. A timer now removes only its own key.
+
+- The route that sets which hidden or explicit books a user may see is now
+  listed in the credential-guard review, so the server test suite passes again.
+
+- **Scan: two-file folders stop being queued on every scan.** A folder grouped
+  as one directory book (two files, or any folder whose files share an album tag
+  without a numbered naming pattern) took a path with no scan-cache write-back,
+  so its files were never stamped and every discovery queued the folder again.
+  The book and each of its files are now stamped after processing.
+- **Scan: re-stamping an unchanged file is a no-op.** A file already stamped with
+  the same mtime and size is no longer rewritten (a rescan of a multi-file book
+  wrote ~45k stamps for ~4.9k new entries on 2026-12-21).
+
+#### Equal-size pieces of one recording are no longer counted as copies
+
+"So You Want to Be a Jedi?" showed 3.57 h instead of 4.77 h: two of its four
+pieces have the same file name, size and length, so one was taken for a spare
+copy of the other and left out of the book's length and its Audiobookshelf
+tracks. Files whose paths name different time ranges are now always different
+content.
+
+#### Correcting only a book's path no longer rewrites its audio tags
+
+Sending just a new `file_path` for a book with several authors or narrators
+also wrote their names into the audio file. A path-only edit now changes the
+library record and nothing else.
+
+- Applying matches one at a time (the phone Apply screen, or the Apply button
+  on a review row) now batches. Each tap used to queue its own "Apply Cached
+  Metadata" job that never joined the others, because a single-row apply was
+  barred from merging into a waiting job; with 70 taps that meant 70 jobs run
+  strictly one after another, each re-reading the library's sibling index and
+  pausing the scan. Taps made while a job runs now join the one job waiting
+  behind it, so a burst of taps becomes at most two jobs, and each book keeps
+  its own reviewed pick. One request that names a row pick beside other
+  books is still refused at every start route. Jobs from different users no
+  longer merge into each other.
+
+- Library scan queue no longer jams. Each scan batch takes the oldest waiting
+  folders, and folders whose files had been touched in the last 6 days (our own
+  tag write-backs, or a file dated in the far future) were handed back as "not
+  ready" without moving, so every batch picked the same 200 again and the
+  other ~380,000 files never got a turn (prod, 2026-12-21: no progress for 9
+  hours). Now:
+  - the 6-day "recently changed" wait applies only where it was meant to (files
+    the scan has already read before), not to folders waiting to be scanned;
+  - a folder that really isn't ready (its files changed since it was found) is
+    set aside for 10 minutes with an up-to-date file list instead of blocking
+    the head of the queue, and a folder whose files are all gone is dropped;
+  - a file dated in the future no longer holds its folder back forever;
+  - unready folders are checked before the batch loads the scan cache (~70s),
+    so a batch of nothing but unready folders costs seconds, not minutes;
+  - batches keep chaining while ready folders remain, even after a batch that
+    finished none of its own.
+
+- The library scan stopped re-queueing unchanged audiobooks. Books made of
+  three or more files never got the per-file "already scanned" marks the scan
+  checks, so every scan treated all their files as new and queued them again
+  (one scan on 2026-12-20 put ~298k unchanged files back in the queue). Each
+  file is now marked once the scan has processed it.
+- A multi-file book is no longer flagged "needs rescan" just because its
+  folder's date changed (a cover saved or a tag write-back's rename touches the
+  folder). Only its audio files' own dates count. About 40,600 books were
+  flagged on prod, which pulled their folders into every scan.
+
+- `dedup.series-normalize` now runs as a dry run when the request does not say `dry_run`, like every other op that renames or merges (opmode.ResolveDryRun). The scheduler's run asks for the writes explicitly, so scheduled cleanups are unchanged.
+
+- **Scan: books of short chapters stop being queued on every scan.** The
+  too-small-file guard judged a multi-file book by its first chapter alone, so
+  a book whose chapters are each under the minimum size was saved and stamped
+  as that one file and its other chapters were never stamped. A multi-file book
+  is now judged by the size of all its chapters, and a genuinely small one
+  still gets every chapter stamped.
+- **Scan: trashed books no longer pull their folders into every scan.** The
+  dirty-folder list now leaves out books in the trash; a restored book keeps its
+  rescan flag and its folder joins the list again.
+
+- AcoustID and Deluge parity tests no longer count the run summary that
+  finished jobs now add as part of the job's own progress, so they pass again.
+
+#### Audiobooks cut into time-range pieces import as one book
+
+Files named by a splitting tool ("Outbound Flight_063m_07s_64h__126m_15s_28h.mp3")
+say where they sit in the recording, but no import rule read that. Eleven Star
+Wars audiobooks stood in the library as one "book" per hour of audio, titled
+"056m_16s_43h__112m_32s_86h - Unknown Author". Pieces of one recording whose
+ranges fit together are now one book, in order, named after the recording
+instead of the piece. A recording delivered in numbered parts is joined too.
+Existing rows are not merged by a rescan.
+
+#### A book's path is never a folder it shares with other books
+
+- A multi-file book found next to other books keeps its first file as its path.
+  It used to take the folder, so two loose copies of "Bastion" were filed at the
+  import folder itself, under the title of another file there.
+- Splitting a book whose remaining files lie under two authors no longer sets
+  its path to the library root.
+
+#### The fragment repair no longer folds whole books into another book
+
+"Fragment consolidation" folds stray chapter files into the book they belong
+to. It took any file that matched one listed by a multi-file book, without
+asking how long it was. An author's whole folder imported as one book therefore
+swallowed that author's novels: "Logan Jacobs" (1,050 h) absorbed Blood Mage 2,
+Monster Girl Islands 2 to 7 and others, and runs on October 8, October 23 and
+December 16 folded several hundred long books this way.
+
+- A file of 2 hours or more (the existing chapter limit) is now held for review
+  and never folded into another book. So is a file of unknown length whose size
+  could reach that.
+- Nothing is folded into a book that is titled with its author's name.
+
+Books that were already folded away stay in the trash until they are restored.
+
+- Audiobookshelf author, narrator, series and search pages open faster after a restart: the library is read once instead of in repeated passes, and author, narrator and item id lookups run in parallel.
+- A full Audiobookshelf series listing writes one warning about book counts instead of one per series.
+
+- Books restored from a bad merge and then organized no longer stay hidden from Audiobookshelf. The "Backfill ABS Sync IDs" job also brings back books already hidden this way.
+- Files play in name order when a book's track numbers contradict themselves (several files tagged as the same track) and the file names are numbered.
+- Multi-file books with unmeasured files get one chapter per track instead of chapters that start where no track does.
+
+- Audiobookshelf apps no longer show chapters left over from before a book was
+  combined, split or restored. A stored chapter list is served only when it
+  matches the book's current files; otherwise the app gets one chapter per file,
+  starting exactly where each file starts.
+- Files with no track number now play in the order people read their names
+  ("Chapter 2" before "Chapter 10"), in the apps, in the library, when the server
+  numbers the tracks, and when it joins them into one m4b.
+- Joining a multi-disc book into one m4b no longer mixes the discs together.
+- Audiobookshelf apps now get a book's subtitle, its abridged flag and half-number
+  series positions such as 1.5, and a series lists 1.5 between 1 and 2.
+- The apps' Series tab and series filter no longer list series with no books.
+
+#### Applying metadata to a book no longer renames its other copy
+
+Applying metadata to a book in a protected folder (an import or iTunes path)
+renamed the files of its library copy, which is a separate book and can hold
+other audio. So did "Save to Files". Both now leave the copy's files where they
+are and only write tags to them, and the apply
+preview shows no rename for such a book. A write-back that skipped the rename
+says so (`rename_skipped`, with the reason) instead of reporting files renamed.
+To rename the copy, organize it or apply metadata to it directly.
+
+- The Authors & series section of the review queue no longer goes empty after a restart or a merge. The server works the author groups out again by itself within a few minutes.
+
+- Merging authors no longer stalls on one book another job is using: it moves every other book first, then waits for the busy one.
+
+- Automatic duplicate merges trusted the recorded hashes and lengths, so a book
+  could be merged into a copy whose files were gone or had been replaced by other
+  audio. Every file of both books must now be on disk at its recorded size, or the
+  pair waits for a person.
+
+- Automatic organizing finds a book of several files again when a later scan sees it unchanged. The scan hands such a book over under its first file, while the library stores it under its folder, so a book that was held back once (because its length wasn't known yet, for example) was reported as "not in DB" and never organized.
+
+- Applying a match from its own card now drops an author credit that says it is a reader's ("Narrated by X", "read by narrator", "X (narrator)") instead of keeping it beside the real author.
+- A metadata card says when none of the book's files are on disk.
+
+- Audiobookshelf lists every track of a book ripped from CDs. Short tracks with the same original name (`Track01.mp3` on each disc) and the same size were taken for copies of one file and left out of the track list and the book's length.
+
+- The CD track fix also covers rips whose files all carry the same track number, and rips that sit in one folder per disc. Their short tracks are no longer left out as copies.
+
+#### `itunes.clone-into-library` no longer makes a second entry for a file another book has
+
+When an identical file already sat at the destination, the clone took it over
+without asking whose it was. The "already in the library" check goes by ASIN or
+author and title, so a library copy under another title was missed, and the run
+created a duplicate entry on the same file. The job now looks up who records that
+file, and skips the group as `already_in_library`, naming the book, when one
+outside the trash does.
+
+- Combining split books now checks the main version of the kept book's own
+  group. When that main version has lost audio and the combined book is whole,
+  the combined book takes its place, and undoing the combine gives it back.
+  Before, Audiobookshelf kept showing the broken version.
+- A combine now says when Audiobookshelf will not show the combined book, and
+  names the version it shows instead, or says that no version could be picked.
+
+#### The missing-cover job recognizes the same book written another way
+
+"Add missing covers from Audible" no longer refuses a book because its authors are listed in one credit, because its title carries Audible's full title with the series in brackets, or because its audio is stored twice. A book whose length differs in any other way is still refused.
+
+- Jobs that merge, trash or combine books now check the audio first, not only
+  titles, hashes and file records (`internal/audioguard`). Two rules cover 13
+  jobs: a file long enough to be a whole book is never treated as a stray piece,
+  and a book whose audio is on disk but named by no file record is held instead
+  of trashed.
+  - Repairs and maintenance: chapter-artifact quarantine, `dedup-books`,
+    merge-same-path-dupes, consolidation leftovers, retire-into, fs-regroup and
+    `purge-unknown-author-duplicates` (every file must now match files of one
+    live book).
+  - Automatic merges: exact file hash, dedup auto-resolve and the LLM verdict
+    merge wait for a person when the audio disagrees. One shared file no longer
+    merges two books on its own.
+  - Combine and split-book merge refuse a source with unrecorded audio.
+  - `cleanup-version-groups` deletes a duplicate's file only when the kept copy
+    is byte-for-byte the same. `merge-novg-duplicates` needs the same author and
+    the same files, not only the same title. `mark-broken-segments` reports a
+    book that still has audio but no longer trashes it. The diagnostics
+    "delete orphan" action refuses a book-length file.
+
+- Saving tags no longer puts a second track number in front of a file's title
+  when the book's title already starts with one ("1 - 1 - Agent G: Saboteur").
+  A file that already got one is corrected the next time its book is saved.
+
+- Dupes no longer picks a copy to keep when the two sides' files do not hold the same audio: one side holds several books, or the summed file lengths differ by more than 20% and are not a whole multiple. The card says why, and bulk merges refuse the pair. The lengths come from the file rows, so a row holding an author's whole shelf no longer looks like one book.
+
+#### Duplicates no longer suggest keeping a fragment
+
+When one copy in a duplicate pair has lost at least half of its files and holds clearly less audio than the other, the pair is held for a manual pick and left out of bulk merges. The card used to suggest the fragment when it was a single m4b. The reason text now describes each side instead of saying both are what only one is, and the card no longer shows a second, conflicting suggestion.
+
+#### Review queue counts
+
+The Repairs count no longer stays one short after a slow read. Counting the strongest duplicate pairs decodes only those pairs, in parallel.
+
+- Editing a book made of several files now writes the edit into each of its
+  files. The edit used to be written to the book's folder, which failed, so none
+  of the files got it (#5592). An edit of the series, language, description,
+  ISBN or ASIN, which was never written to any file, now is. An edit that
+  changes nothing a tag holds, such as the path, still writes no file.
+- A bulk edit now writes the changed books' files, in one "Batch Save to Files"
+  job. It used to change the library only, and nothing wrote the files later.
+  Undoing a single field, and the bulk metadata update, now mark the book for
+  the nightly write-back too.
+- Two books whose files share one folder no longer write their tags into each
+  other's files. A book with one file record writes that file only; a book with
+  no file records leaves alone the files another book records.
+- Saving tags to selected files of a book keeps each file's own track number,
+  and a selection that matches no file is an error.
+- A linked copy that is a folder no longer keeps its book on the nightly
+  write-back list for ever.
+
+#### A folder can no longer be recorded as a book's audio file
+
+Three writers could still store a folder in a file record, which nothing can
+play: `POST /audiobooks/:id/relocate` accepted any existing path as a file's new
+path, combining a folder book that has no file records recorded the folder
+itself, and `relink-missing-to-itunes` gave every file record of a book the
+matched album folder. The first now answers 400, the second refuses before
+anything is written, and the third skips the book (it also skips a book with
+several file records when the match is one file).
+
+`maintenance.repoint-book-file-rows` now accepts a row whose stored path is a
+folder, so rows left that way by an April 2026 path repair can be pointed at
+their real file. The size and ownership checks on the new path are unchanged.
+
+- Releases publish again: `go.mod` and `go.sum` no longer list packages that only the removed sign-in code used. CI now runs `make tidy-check`, so a change that leaves them untidy fails before it merges.
+
+- `maintenance.hidden-copies` no longer brings back a book that Audiobookshelf already lists under another title, such as a chapter's. A hidden copy with the same track lengths as a listed book, the same single file, or the same length and a title that contains the other is listed held and never written. So is a second hidden copy of a recording that another row brings back.
+
+- A library scan no longer turns an unlisted file in the iTunes-managed tree (`books/itunes/**`) into a new book, or links it as a version of a book with the same content. A scan enters that tree to re-read a known book and walks its whole folder, so a record a repair removed because its file held another book's audio (`dedupe-book-file-rows` with `wrong_file`) came back as a book of its own. Books already there are still rescanned, and an enabled import path covering the file still imports it. Each file left out is listed in the scan's log with the reason.
+
+- The maintenance jobs' library store can look a file record up by its ID alone,
+  so undoing a combine through that store can tell a cleaned-up dead record from
+  one that moved to another book.
+
+- An MP3 made by joining several MP3s end to end now gets its real length. Each
+  part keeps its own length header, and the length was read from the first one,
+  so a 14-hour book could be stored as 7 hours. Such a file is recognised from
+  its first few KB and its audio frames are counted; every other file is read as
+  before. When a joined file cannot be measured in time its length stays unknown
+  instead of being stored wrong.
+
+- The Audible read-status and master-list imports accept a target account again. They looked it up in the retired user rows, so every account was "not a user"; they now read core's accounts, and refuse the system account, a disabled one and an unknown id.
+- The library list warmer no longer warms the list for the system account or a disabled one when nobody is named `admin`.
+- The boot warning about an empty Cloudflare Access allow-list reads the list Access uses. It read the GitHub and Google one, so it could warn when nothing was wrong, or stay silent when nobody could sign in.
+
+- An M4B too long for its own length fields now gets its real length. Some
+  writers store the length in a 32-bit field that overflows after 13.3 hours,
+  and a 17.5-hour book was read as 4.3 hours. The length now comes from the
+  sound track's sample table for such files; every other file is read as before.
+
+- The approved-list mode of "Merge books that share a file" (`maintenance.merge-same-path-dupes`) no longer hides books from Audiobookshelf. A merge joins the version groups of its books and leaves only the kept one as the main version, so another copy that was a main version stopped being listed. Such a group is now held, and the report names the book that would have been hidden.
+
+#### Move book_file rows: a single-file book can take back its own file
+
+`maintenance.move-book-file-rows` refused every file whose name has no track
+number, so a single-file book could not get its record back from a row that
+held several books. It now accepts such a file when the target book's own path
+is that file and none of the target's records is present. The record becomes
+track 1. The target's missing records are kept and named in a warning.
+
+- Review → Authors → Narrators no longer pairs different people. Narrators have their own matcher (`internal/narratormerge/match.go`) instead of the author one: every part of the two names has to agree, so Anthony Heald / Anthony Stewart Head, Christine / Christopher Williams and one-word fragments are gone, and a group can no longer chain two people through a third name. A note in brackets, a character or a role ("Glynn Stewart (Evasion)", "By: Daniel Arenson") is not part of the name.
+- `books.maintenance.split-joined-narrators` finds the combined narrator names it used to miss: "A. With performances by B", "A as May. Also with: B", "Steve Blum, Logic" (when Steve Blum is a narrator of his own), and one name with the role written in ("Read by X", "X (Narrator)", "X, narrator"). It updates the book's narrator text with its credits, and a run can be undone from Activity. The same reading applies when a book's narrator is imported.
+
+- Merging duplicate narrators no longer stops with "still credited on N
+  book(s), not deleted" when a deleted book left its credit behind: that credit
+  is cleared. The merge also respells books that had the old spelling only as
+  text, with no linked narrator.
+
+- A request that carries a core API key (`mck_`) is recognised as a key request, as an imported `abk_` key already was, so a Cloudflare Access assertion on the same request never lends it a person's identity.
+
+- Organizing a book keeps who may see it. The organized copy lost the "hidden from others" and explicit marks and the people the book was shared with, so a hidden book became visible to everyone once it was organized.
+- The organized copy also keeps a decimal series number (5.5 became 5), description, genre, subtitle, abridged mark, second series, ratings and review status.
+
+#### Organizing a book no longer renames its other copy
+
+Organizing a book whose files are in a protected folder (an import or iTunes
+path) used to switch to that book's library copy and rename the copy's files
+instead. The copy was recognized by the hash it inherited when it was made, not
+by the files it holds now, so a restored original could rename a copy that
+plays another book's audio. Organize and its preview now leave the copy alone:
+when it is already in place the answer is "already organized" and names it, and
+otherwise the request is refused with a message naming the copy
+(`library_copy_exists`, HTTP 409). Organize the copy itself, or move it to the
+trash first when it is the wrong one, and the original is then organized on its
+own.
+
+- Saving a book's path, title or any other field no longer changes the author
+  or series the book shows. When a book's author link pointed at a different
+  name than the one stored on the book, a save that never mentioned the author
+  replaced the shown name with the linked one, so a book could start showing
+  its own title as its author. Only a save that sends an author or a series
+  now updates them (#5708).
+
+- The main version of a group is no longer a leftover piece of the book. One M4B that survived from a set whose other files are gone used to outrank a complete MP3 copy because of its format. It now ranks below any whole copy when the recorded lengths prove it is a piece, and the group is held when the only whole copy is not an organized library copy, unless the group has no main version now. An M4B made from MP3s that were then deleted still ranks first.
+
+- A scanned file that moved and names its book by its embedded organizer ID now takes the book's file record along. Until now only the book's path moved, and the record kept naming the old place, so the book read as having no audio.
+- A second copy of a book's file no longer pulls the book to whichever copy was scanned last. The book stays at its own file and the copy is reported as skipped.
+- "Repoint missing book files to the audio in their folder" also reconnects a book whose only file record is dead while its audio sits at the book's own path, which the organizer left behind until 2026-09-05. A file any other book has a record of, trashed books included, is left for review.
+
+- "Repoint missing book files to the audio in their folder" no longer refuses every record that carries an old iTunes path. It clears that path, which named the file's old place, and keeps the iTunes id.
+
+- Folder group cards recognise two copies of one book when the file names differ (for example in the "read by" part) but the lengths match to the second. They no longer suggest "Keep separate".
+
+#### Folder groups recognise two copies of one book
+
+A folder holding the same recording twice was reported as "separate books", because each file is book-length. When two files share a title and run the same length, the review card now says they look like copies of one book and leaves the choice to the reviewer.
+
+- Folder groups compare the files' original names before calling two of them copies, so different chapters that were renamed to one title (`Cobra.mp3`, `Cobra_copy1.mp3`) are no longer reported as the same track twice.
+- Chapters renamed that way are put in the order of their original track numbers when they are combined; the number in `_copy3` was being read as track 3.
+- The suggested title and card of a folder group no longer change from one scan to the next, and a `_copy` mark is never part of the title.
+
+- Folder groups whose files are named by part ("Title Part 1", "Title Part 2") keep the parts apart when they are combined, instead of mixing their chapters.
+
+- Folder groups no longer suggest combining a track with its own copy (for example `062.mp3` and `062_copy1.mp3` of the same length). The card says which files look like copies and leaves the choice to you.
+
+#### A rename no longer points a book at a folder it shares
+
+A metadata apply or a tag write-back that renamed a one-file book set the
+book's path to the file's folder, so the book claimed every other book in there
+(#5682). A one-file book now keeps its file as its path. A book with several
+files gets the folder only when no other book has a file in it or uses it as
+its path; otherwise its path is its first file. Library copies made by organize
+follow the same rule. Books already changed this way are not repaired by this
+change.
+
+- Metadata review cards no longer offer to replace an author the match itself names, when the match lists several authors together. No "Replace author" box starts ticked.
+
+- Metadata review cards say which current authors an apply drops by itself (the narrator, or the title, series or folder name) instead of always saying the match's author is added.
+- Applying a picked match also replaces a wrong main author that is missing from the book's own author list.
+
+- `books.maintenance.repoint-book-file-rows` with `replace_wrong_file` now clears what the record held from the wrong file: length, codec, fingerprint and intro transcript. Before, the other book's fingerprint stayed on the record and could match the two books as duplicates. The backfills measure the right file again; the journal keeps the old values. New store write `ModifyBookFileNewAudio`.
+
+#### Metadata review cards show the book's author
+
+Most metadata review cards showed a blank current author, because the list read a snapshot that is usually empty. They now read the book's live author. "Apply all ready" leaves out a match whose author differs from the book's, and cards no longer say an apply fills or replaces a field when it would not.
+
+#### Review lists follow each user's book visibility
+
+The metadata, duplicates, dedup label, review item, folder group and repair plan lists now apply the same visibility rules as the library for users who are not the owner, including their counts, exports and bulk actions. Acting on a pair or book the user may not see answers 404. The owner's lists are unchanged.
+
+- The library scan's saved schedule is read again by the parts of the app that still use the old settings. A schedule saved before the nightly order gained a job was refused, so they saw the 6-hour default in place of the saved interval, and every start and settings change logged an error. When the scan runs, and whether it is on, does not change.
+
+#### Metadata search — file-name shapes no longer hide the book's name
+
+Whole books came back with "nothing found" because the search asked catalogs for the file's name
+instead of the book's. The search now reads underscores as spaces
+(`The_Halcyon_System_Book_03_001`), a series slot in parentheses (`Just Physical (The Hollywood
+Series #3)`), a file code in front (`EV01 Dies the Fire`), a track number behind a position, and
+`Author - Title - 01`, which used to be searched as "01". A title ending in a zero-padded number is
+also asked without it, and such an answer is kept only when its runtime is within 2% of the book's.
+
+Saved candidates stay valid; only a saved "nothing found" for one of these titles is asked again.
+The apply rules are unchanged, and so is how imports read names.
+
+#### Searching for a title with a colon finds the book
+
+Typing `Dune: Messiah` in the library search returned nothing. The search
+grammar read any word before a colon as a field name, so this asked the index
+for a field called "Dune", which it refused. A colon now makes a field term only
+after a real field name (`title:`, `author:`, `tag:` and so on). After any other
+word it is punctuation.
+
+Other punctuation that hid books is fixed with it:
+
+- A curly apostrophe (what phones type) and a straight one now match each other,
+  in the library search and in the Title filter on the Apply and Review pages.
+- A trailing `*` works after a hyphen, an apostrophe or other punctuation
+  (`catch-22*`).
+- Audiobookshelf search ignores punctuation when the text as typed does not
+  match, so `dune messiah` finds "Dune: Messiah" and `cant hurt me` finds
+  "Can't Hurt Me". This covers titles, authors, narrators and series.
+
+- `maintenance.stale-merge-marks` holds two kinds of book it would have cleared: a piece of a longer book that is in the trash, and a book with a second listed copy that no mark or version group joins to it (found by track lengths, or by length and title). It also stops holding a book whose file is within 256 KB of its recorded size, which is what a tag write leaves behind. Such a row is marked for review instead. A file that differs by more is now held as `files_not_as_recorded`, not as having no playable audio.
+
+- Organizing a book onto a path another book already holds could make that other book the main version of their group while it still carried a mark saying it was merged into the first one. The mark is now removed in the same write and recorded in the run's change list. This is where most of the leftover marks came from.
+
+#### Tag writes no longer publish a damaged file
+
+- TagLib reports success even when the disk refuses part of a save, so a full disk or an I/O error during a tag write could replace a good file with one whose audio was cut short or shifted away from its index. `fileops.WriteTagsSafe`, which every tag and cover write goes through, now syncs the tagged copy to disk and compares its audio with the original's before the rename (MP4, MP3, FLAC, WAV, Ogg). A copy that differs is thrown away and the original stays as it was (`ErrAudioChanged`).
+- An M4B whose index already points away from its audio is no longer tagged; the write fails with `ErrAudioDamaged` and names the file.
+
+#### The remaining jobs that change books now say what else they change
+
+Twenty jobs that change books had not been checked for whether they also
+change a book's cached search results or its "needs identifying" status. All
+twenty are now checked. Fourteen of them do change those records, and now say
+so, still waiting only for the books they are working on: the author merges
+and the AI author fixes, moving an author to narrator, the narrator and
+publisher merges, the series clean-up, the AI file-name parse, writing
+metadata to files (all three ways), the format conversion to M4B, the folder
+reconcile and emptying the trash of deleted books. The other six (building
+the ISBN index, filling chapters, moving book signatures, pruning old book
+snapshots, cleaning up trashed versions and resetting refused metadata
+applies) were measured and change neither; the check now proves that.
+
+The format conversion now locks the new M4B book from before it creates it,
+so no other job can pick up that book while the conversion is still writing
+it.
+
+The duplicate merges now say that they change the sync ids that let other
+devices follow a merged book, so they take turns with other jobs that change
+those ids.
+
+Every library repair now says that it may also change file rows, author
+credits, listening progress, locked fields and its undo records, which its
+writing tool can change. Before, the scheduler could run a repair beside
+another job changing the same records.
+
+- Converting a book to M4B no longer overwrites a file that already has the
+  output's name. Another book's or edition's `.m4b` in the same folder, or the
+  book's own `.m4b` when it is re-encoded, used to be replaced without a trace.
+  The existing file is now kept and the output is saved beside it as
+  `<name>_copy1.m4b` (or the next free number).
+- A conversion no longer mistakes another edition's `.m4b` in the same version
+  group for its own earlier output and reports a conversion that never ran.
+- Conversions of two same-named books in one folder no longer share a temporary
+  file.
+
+#### Jobs now say when they touch a book's cached search results or its identification status
+
+Several jobs changed a book's cached metadata search results, or its
+"needs identifying" status, without telling the job scheduler. The scheduler
+could then run them at the same time as a job that rewrites those same records
+across the whole library, and one could undo the other's work. The affected
+jobs were the metadata applies, organizing the library, the duplicate merges,
+the author catalog refresh, the "Refetch lost metadata matches" repair and
+every other library repair. Each now declares what it changes, and still waits
+only for the books it is working on. The "Refetch lost metadata matches"
+repair also says that it fills the shared answers saved from the metadata
+providers, so it takes turns with the metadata fetches there. The author
+catalog refresh now marks each book for identification only while it holds
+that book. A new check fails the build when one of these jobs changes such
+records without saying so, and when any new job that changes books does not
+say it may change them too. The library scan and the folder import still do
+not declare them; fixing that needs an owner decision. About twenty other
+jobs that change books have not been checked yet; the new check lists them
+so they can be fixed one by one.
+
+- Undoing a combine still works after a dead file record of the kept book was
+  removed (its file is not on disk and the record is under no other book). Before,
+  cleaning up such a record quietly ended the undo. A record moved to
+  another book, or whose file still exists, refuses the undo as before.
+
+#### Undoing a metadata apply also undoes the merge it caused
+
+Applying metadata that another copy of the book already carries marks one copy
+as merged into the other. That merge had no change history, so "undo last
+apply" put the fields back and left the copy merged away. The merge is now
+recorded on every book it touches. Undo works from the applied book, from the
+kept book, and from the merge row in a book's metadata history. A merge whose
+history cannot be recorded is put back at once. Merges made before this change
+still have no history and cannot be undone this way.
+
+#### The kept copy of a merge takes the better metadata
+
+The kept copy is still chosen by its audio (in the library, better format, more
+files), and the better metadata now breaks a tie. Its empty or placeholder
+fields are filled from the copies merged into it, series and author included.
+Real values and locked fields are never changed. Two applies of the same record
+at once can no longer merge each copy into the other, and nothing is merged
+into a book that is in the trash or already merged away.
+
+#### Tag write-back: `rename: false` no longer renames the files
+
+`POST /api/v1/audiobooks/{id}/write-back` read `rename: false` as "not set", so
+with `auto_rename_on_apply` on it renamed the book's files anyway. An explicit
+`false` now writes tags only. A request that leaves `rename` out still follows
+the setting.
+
+- Book detail: a book or version whose id names a built-in object member (such as `constructor`) now has its files and tags fetched like any other, and no longer crashes the Files tab.
+
+- The duplicate-books cleanup (`dedup-books`) now carries each listener's
+  place in a duplicate over to the copy it keeps: position, progress,
+  finished state and bookmarks follow, and an Audiobookshelf app that had the
+  duplicate's item cached opens the kept book instead of a missing item.
+  Before, all of that stayed on the duplicate, which the trash purge then
+  removed. A duplicate whose listening state cannot be moved, or a listened
+  chapter-sized duplicate whose place in the kept book is unknown, is now
+  kept (and logged), not retired.
+- A `dedup-books` run can now be undone (the operation's revert). Every step
+  it takes off a duplicate is recorded first, so reverting the run brings the
+  duplicate back with its files, external IDs, path, listening state and
+  Audiobookshelf item id. Merged duplicates are now held from the trash purge
+  while the run can still be undone. The run also no longer interleaves with
+  a book merge, combine or revert on the same books.
+
+#### Demo recorder runs again and cleans up after itself
+
+`scripts/run_demo_recording.sh` now starts its own loopback server on an empty, temporary store with its own library roots, signs in with the one-time bootstrap token, and removes the whole workspace on exit. It no longer touches the checkout's `audiobooks.pebble`, installs packages at the repository root, or polls `https://` on a server with no certificate. It raises that server's rate limit to 1000 requests a minute, because the recorder's page reloads passed the default 100.
+
+`scripts/record_demo.js` imports from a directory the server is allowed to read, starts the metadata fetch and organize as core tasks and waits for them (the old operation routes are gone), reads the current response shapes, and removes its fixture directory whether the run passes or fails.
+
+- Saving a book through `PUT /audiobooks/:id` now sets its print year, the year
+  used in the default folder name. It was ignored before while the request
+  reported success. `null` or `0` clears it.
+
+#### Wikipedia and cover download failures are reported
+
+A failed Wikidata call during a Wikipedia search was dropped, so a block looked like a book Wikidata knows nothing about, and the title-only result was cached. It is now a provider error: the bulk fetch records `fetch_error` with its cause and caches nothing.
+
+A failed cover download now carries the host and status, and a dead link (404 or 410) is told apart from a failing host. The batch apply summary counts "cover link dead" and "cover download failed". The audible-fill result has `cover_not_found`, and dead links no longer stop the run as if the image host were down.
+
+The cover proxy now logs a source that does not return the image, with the host
+and status, and includes the status in its error.
+
+#### Repairing chapter-per-folder books no longer strands listening progress or ABS item ids
+
+The "Repair chapter-per-folder books" operation (`fs-regroup-xml`) retired fragment and duplicate shells without carrying anything a listener had on them. Each shell's position, progress and bookmarks stayed on a book the trash purge later removed, and an Audiobookshelf client (AudioBooth, Absorb) that had cached the shell's item id got a missing item. The repair-merged-user-state pass could not recover it either, because nothing recorded which book the shell went into.
+
+The retire now carries each shell's state onto the book it joins before soft-deleting it, and redirects the shell's ABS item id there. A chapter's position is moved to where that chapter starts in the combined book. A finished chapter never marks the whole book finished. A shell whose state cannot be carried is kept, not retired. Each carry is journaled, so reverting the operation puts the progress back and clears the redirect, including for shells nobody had listened to.
+
+- `GET /api/v1/audiobooks?show_quarantined=true` reported the primary-book count as `count` while listing every live book, so `count` fell below the number of items (41,743 against 56,729 when measured) and a client paging up to `count` stopped early. The list now counts with the same filters it pages with.
+
+#### The library list shows a doubled book at its real length
+
+The library list and the `duration:` filter added up every file of a book, so a
+book that holds its recording twice showed double its length while its own page
+and Audiobookshelf showed it right. Both now sum only the files
+`OwnFolderFiles` counts, the same rows as the stored length.
+
+#### In-memory index sync errors are reported
+
+A failed lookup while deleting a row from the in-memory index was treated as "row already gone", and a stored book file that would not decode was skipped without a word. Both are now logged and the table is marked incomplete, so reference counts fall back to the database.
+
+- Applying metadata no longer merges two entries that carry different ASINs. A book whose ASIN was changed after its last match could still look like the older record, and another edition was merged into it.
+
+- Books in a "read by narrator" series: the Repairs list "Remove series named after people" now also clears series that are only a narrator credit, alone or behind the book's own title and author. A name that points at a series the library already has is held for review. Scans and imports no longer create such series.
+
+- A metadata match let through by the near-miss rule can no longer merge two entries. The rule now also holds a book when another entry shares the record it was matched from earlier, and its applies skip the same-record merge.
+
+#### A stranded rename temp is resumed only when its content hash matches
+
+A file left at a `.tmp-rename` path by an interrupted rename was resumed when its size matched the row. It must now hash to the file hash the row records. A row with no hash, or a different digest, refuses the rename and leaves the temp in place for an operator.
+
+#### An abandoned rename temp beside a present source stops the rename
+
+Only the old fixed temp name was checked, so a nonce-named temp was renamed past and orphaned. Any abandoned temp for the target now refuses the rename. A temp that a running rename still owns is left to that rename.
+
+#### A move that cannot be verified no longer leaves an orphan file
+
+The exclusive move removed the source and only then checked the destination, so a failed check left a published file that no rollback knew about. It now checks the destination while the source still exists, and takes the new name back if the check fails.
+
+#### Organize no longer fails when a concurrent rollback removes its target folder
+
+A rollback removes a target folder it finds empty, which could be the one another worker had just created. The worker now creates it again and places the file once more, in organize, rename and in-place moves.
+
+#### A scan during an organize can no longer put a source path on the organized version
+
+The file rows are read once to copy and again to write the organized version. A row added, restored from missing, or repointed in between was copied with its source path. The organize now fails for that book, removes the copy it made, and succeeds on the next run.
+
+- A search with no other filter no longer returns a short page, or counts
+  quarantined books in the total, when some of its hits are quarantined. The
+  same holds for the list fallback used when the store cannot filter itself.
+  Such a search now reads up to the 10,000-hit window before paging, so past
+  that many hits its total is a lower bound.
+
+- Review queue: jumping to a section no longer leaves its heading under the top bar.
+
+- "Fill missing book details from Audible" fills narrator, publisher, release
+  year, ISBN, abridged mark and Audible length only when the book's length is
+  within 5% of Audible's. A bigger gap usually means another recording of the
+  same book, which would have given old Discworld recordings the new ones'
+  narrators. The result counts what it held back.
+- It also skips a subtitle that only repeats the title or names the series and
+  number.
+
+- A library scan now gives a book its files even when a deleted book left the
+  file records behind. Before, the scan wrote to the deleted book's records,
+  reported the files as added, and did the same again on every later scan, so
+  the book stayed without them.
+
+#### Scan progress names the file in progress
+
+The scan's "Processed: N/M books" line showed the file that had just finished.
+A file that hung the scan never finished, so it was never the one shown. The
+line now reads "Processed: N/M books (now: file)" and names the book that has
+been in progress longest.
+
+#### Scan progress says which kind of scan is reading tags
+
+"Reading tags: N files" looked the same for an incremental scan, a weekly full
+sweep and a one-folder scan. The line now names the run: "incremental scan",
+"full sweep", "folder scan" or "full folder rescan". While queued folders are
+being processed it reads "incremental scan" or "full rescan".
+
+- A scan of a book without file records whose path is a folder no longer renumbers the
+  tracks of other books in that folder, and no longer takes in the folder's loose files,
+  when another book has a file there.
+
+- Library scans no longer add an audio file back to a book after its record was removed
+  on purpose. `books.maintenance.dedupe-book-file-rows` remembers each removed record's
+  file while it stays on disk, and a restore forgets it again. `skip_paths` and
+  `unskip_paths` add files to that list or take them off by hand.
+- A rescan no longer gives a book without file records every loose audio file of a shared
+  iTunes folder when that folder is the book's path.
+
+#### A scan stand-down no longer waits out its lease for an abandoned scan
+
+If a running library scan ignored its cancel long enough for the operation
+registry to abandon it, an apply that was waiting for the scan to stop stayed
+blocked until its five minute lease ran out, and only then reported that the
+scan did not park. The wait now ends as soon as the scan is abandoned, with an
+error saying the scan could not park. Jobs that retry, such as repair applies,
+try again as before.
+
+- A scan-queue batch's summary no longer reads "0 new books, 0 updated" every
+  time. It now shows how many books the batch saved and how many of them are
+  new.
+
+- Shutdown now waits for each operation's final progress and log write before
+  the database closes. A write slower than two seconds could previously still
+  be in flight when the store closed.
+
+- `maintenance.extract-wav-clips` now works on 4 books at once. The clip pool was serial in practice because the hashes ran under the lock that guards the tallies. Per-book log lines stay in book order.
+- A failed or cancelled clip cut no longer leaves a partial WAV in the clip cache, where later runs took it as already cached. A cancelled run stops starting new cuts, returns the cancel error and counts no book as failed for it. A book whose hash write-back the cancel stopped keeps no cached clip, so the next run does it again.
+
+#### A book kept twice in two other folders plays once
+
+A second whole-book file was only recognized in another folder when the book had
+a file in its own folder. When the book's saved path was out of date, the library
+copy and the iTunes copy both played, one after the other. Two files that each
+last as long as Audible says the whole book does now count once wherever they
+are.
+
+- `GET /api/v1/authors/:id` no longer builds the counts of every author to answer for one (#5877). With no cached author list it took 1.1-1.8 s, and 115 s when it started before the in-memory index was published after a restart. It now works the row out from the author's own books (`AuthorSeriesService.AuthorWithCounts`), with the list's own counting and visibility rules.
+- `GET /api/core/v1/tasks/timeline` no longer decodes every stored run on every call (#5877; median 3.7 s in production, polled all day). A window is read through the done and state indexes (`tasks.TimelineLister`). Runs hidden from the caller no longer use up its limit: it used to filter the newest 1,000 runs of any kind, so a busy background kind could push visible runs out of the window.
+
+- Writing tags, a cover or a remux to an audio file now records the file's new size on its record and in the book's total. The size used to stay at the old value until the next library scan, so the scan read the file again as if it had been replaced, and two copies of one file could be told apart by a size that was out of date.
+
+- Splitting or converting a hidden, shared or explicit book, or finding another version of it in a
+  scan, makes entries with the same visibility instead of entries everyone sees.
+- Hiding, sharing or marking a book takes effect on the next request. The web lists and the
+  Audiobookshelf lists kept naming it for up to 5 minutes, and an open Audiobookshelf playback
+  session kept streaming it for up to 24 hours.
+
+- Folder review cards no longer suggest combining loose pieces of a book: when the files' own numbers have gaps, or all files together are shorter than most books, the card says what is missing and asks for a look instead. Files that are one recording under two names are suggested as versions.
+- Approving a card that joins several version groups now keeps the best copy listed. The main copy of the surviving group used to stay listed even when another copy was better.
+
+- Covers inside some M4B files are found now. The tag reader stopped early at certain custom tags and genres, so the app treated those files as having no picture.
+
+- M4B files whose cover doesn't state its image format are read fully now. The tag reader gave up on the whole file when that cover was a JPEG.
+
+- Title, author, narrator and series are now read from M4B files with certain custom tags. The tag reader stopped at such a tag without an error, so scans took the names from the file name instead.
+
+- A refresh of the review summary right after another one no longer says now and then that a section took too long to count.
+
+#### One folder's scan no longer starts the whole queue
+
+Retrying one pending folder, or scanning one folder for an import, used to go on
+to every other folder waiting in the queue, even with the scan schedules off.
+Both now process their own folders and stop.
+
+#### Moving a file its records do not name
+
+Renaming a single-file library book used to move the file even when none of the
+book's file records named it, so nothing pointed at the file afterwards. Such a
+move is now refused (`file_record_mismatch`), unless the book's only record
+points at a path that is gone and has exactly the file's size, in which case the
+record follows the file.
+
+#### Files renamed from one `_copy` number to another
+
+A library file kept as `name_copy1` beside a different `name` was renamed to
+`name_copy2` by the next organize run, and back by the one after. It now keeps
+its name.
+
+- Search Metadata finds a book whose store title differs from yours. Audible files some series
+  under one title for every volume, so searching a volume by its own name found nothing. A search
+  that finds nothing is now asked again by the series, and the volume with the book's number and
+  length comes first. The window says when it did this.
+- A series typed with an empty title box is searched as typed. The book's own title was put back
+  in without saying so, and the series was never sent to any source.
+- An empty result names the author it was held to and offers the results by any author.
+- The multi-book search window shows a failed search as an error, not as "No results found".
+
+- Applying a match you picked now also replaces a wrong author that is one word cut from a title or series at a slash, such as "Rose" from "Rose/House".
+
+- A scan no longer crashes when one folder of a book kept as one folder per chapter can't be read. Such a book, or one kept as one folder per disc, now waits for the next scan instead of being imported in pieces.
+
+- CI's own `git fetch` steps try up to four times, so one dropped connection to
+  GitHub no longer fails a test shard before it runs a test.
+
+- CI: a manual run of the automatic revert no longer links an older commit's CI run in the issue or the revert message when it decides on main's newest commit or on a commit you named, and it refuses outright to re-run or revert when GitHub's run list is missing the run's id or commit, instead of relying on the later command to fail.
+
+#### Review-page Apply no longer refuses picks for a refreshed match or a narrated series title
+
+Three runs of Apply on 99 reviewed books on 2026-12-16 each applied nothing.
+A forced refetch while the review page was open made every pinned row read as
+"reviewed candidate changed since it was shown": the pin compared a hash of the
+whole cached row, which a refetch rewrites. A pin now also matches the same
+provider record (same source and identifiers). And 91 books stayed
+`identity_stale` on every run because they were searched by a narration title
+that reads the series around the title ("Battlemage Farmer Book 5
+Transformation"); an owner-reviewed apply now accepts a candidate the narration
+names by series, volume and title (`util.TitleAgreesWithSeries`), with every
+other gate leg unchanged. Unattended applies are unchanged.
+
+#### The operations bell says what a metadata apply did
+
+A finished "Apply Cached Metadata" run showed a plain green "success" even when
+it applied 0 books. Its row now shows "applied N/M" (amber when nothing applied)
+and the non-zero refusal reasons under the name.
+
+- A running library scan no longer holds every other job in the queue. Since the tasks cutover, the scan, full sweep and folder auto-scan declared that they write every book, file, author and series table, so the job runner deferred anything else that touched a book for the hours a scan ran. They now claim only a scan-specific slot (scans still run one at a time) and coordinate with other jobs per book, the way the old scheduler ran them.
+
+- Embedding requests carry the `ao-embeddings` user tag again: core's `EmbedRequest` gained an optional `User`, the OpenAI-compatible adapter sends it, and books sets it on live and batch embeddings (lost at the F7-09 flip).
+
+- The scheduled stable-channel promotion no longer crashes when a nightly in the channel history was recorded before the 2026-12-16 history rewrite: it now resolves each nightly through its tag, falls back to the recorded commit, and skips an entry neither resolves.
+
+- `TestRetiredFetch_StaleListDropsRetiredBooks` no longer fails in loaded nightly shards: it reads the stale selection before the request enqueues the refetch that makes the row fresh.
+
+#### Recover iTunes-only books regardless of library state
+
+The clone preview checks actual files, including books without a version
+group. It counts missing files and keeps their original records. Applying a
+plan reuses a destination only after both whole-file hashes match. Different
+files get separate numbered names. Undo leaves reused files in place.
+
+- CI: the automatic revert of a red `main` now reverts only when it can name the one PR that broke it. Every commit since the last green run must belong to a single PR, and that green run must have actually run and passed every job that failed. Otherwise it files a `needs-fix-forward` report and reverts nothing. On 2026-12-20 it reverted the scan and apply fixes (#5476, #5475) for an Interface Width Ratchet failure neither caused, because the "green" commit it restored had skipped the ratchet.
+
+#### Owner-picked applies of books searched by folder name
+
+A book with a junk title ("01 of 14") is searched by its folder or file name,
+so its candidate row always looked stale to the apply, even right after a
+forced refetch, and the owner's pick was refused as `identity_stale`. A
+review-page pin that saw the candidate now lifts that when the row was fetched
+for the stand-in the book is searched by today, the same rule that already
+covered transcription-found books. Unpinned and script applies are unchanged.
+
+#### Owner-picked metadata applies no longer refuse every transcription-found book
+
+A review-page apply of a candidate found by the book's audio-intro
+transcription stayed `identity_stale` whenever speech recognition garbled the
+title or author ("Robert Green" for Greene, "Recorded Books presents ..."), so
+the owner's own picks came back "applied 0 of 9". A pin that saw the candidate
+now answers the identity question; every other gate leg still runs. The run's
+final line lists only non-zero counts, in plain words, and names each refused
+book with its reason.
+
+- Listed the scan auto-organize lookup by file path in the live-only getter guard, so the architecture tests pass again.
+
+- A scan reads the list of audio file types once per run, so every book in it is judged by the same list.
+
+- The author and series cache warm-up log through the app logger, so the logging check passes again.
+
+- Brought two internal checks back in line with the new per-book scan locks: the job write check and the unused-code check.
+
+- A library folder that was just added can no longer drop out of the app until the next settings change, which could happen when two settings reloads overlapped.
+
+- "Repair dangling and duplicate author ids" no longer files a book under Unknown Author when its folder names the author or its tags were never read. It also leaves Doctor Who and Big Finish books alone, and holds a book whose main author is not a person.
+
+- Author pages are fast again right after a restart. The author index used to be ignored for as long as any book's main author was missing from its author list; those books are now found and listed directly.
+
+- "Pick the right main author" no longer picks or keeps a name that is nobody's ("Audiobook", "Various", "zzJim Butcher") on a file tag alone, and drops such a credit when the real author is known.
+- "Split combined author credits" no longer turns a book's narrator into one of its authors. The narrator is left out when the applied metadata lists only the other names, and the book is held for review when nothing decides.
+- The duplicate-authors list no longer groups different people who share a surname, such as Christopher and Christie Golden or Joe and Joey Hill.
+
+- The author repairs no longer credit a person known only as a narrator, and never move a book's narrator to main author without Audible's author list. Main authors chosen from file tags alone are flagged for a closer look.
+- "Fix these names first" no longer lists real authors such as Richard Dawkins or C.J. Cherryh as "not a person", and a short name such as "R. Scott" no longer pulls two different people into one duplicate group.
+
+- The nightly tests start earlier, so the 4 AM deploy installs a release tested that night instead of the one from the night before.
+
+- Split the read interface of the batch apply gate, so the interface width check passes again.
+
+- Applying metadata to one book with "write to files" off now leaves the audio
+  files alone. It used to embed the new cover in every file and could rename
+  them; only the tags were left out.
+
+- Metadata search: when a folder name with a book number finds nothing, the
+  folder name alone is now asked too.
+- Near-miss matches: a title heard in the audio that shares only a word of the
+  series name with the match ("Blind Faith" for "Blind Curves") no longer
+  passes.
+
+- Metadata matching: a book whose audio is kept twice is now compared with
+  Audible at its real length. Its copies were added up, so the right match was
+  refused as half as long.
+
+- Newly scanned books get the picture stored inside their audio file as cover. Before, such a book stayed without a cover, and the picture also stopped the image in its folder from being used.
+
+- Metadata search: a book titled only "Book 3" or by its author's name, in a
+  folder of that same name, is now searched by the folder above, which names
+  the book. A volume number in the title is kept in the search. Books under two
+  hours are left alone, since they are single discs.
+
+- Near-miss matches: a title heard with its words split or joined another way
+  ("Earth Side" for "Earthside") counts as heard.
+
+- Metadata search: when a second question finds the same record again, the
+  better score is kept instead of the later one.
+- Near-miss matches: a book titled by its author's name is read by the folder
+  above, and a match whose whole series name was heard passes again when only
+  the title was misheard or only its number is left to compare.
+
+- Saved metadata matches in another language than the book are now refused
+  (`language_mismatch`), and a match whose author only repeats the title no
+  longer counts as author evidence.
+
+- A near-miss match is refused when the audio names the match's narrator but a title that shares no word with it. Before, one misheard letter in the author's name let such a match through.
+
+- Near-miss matches: the first book of a series named after it is accepted when
+  the match's subtitle names the volume and ours is the same, and a volume
+  number in the match's title counts as known when our series number agrees.
+
+- Metadata search no longer throws away or marks down right answers because a file name pads the volume number ("Book 09" against "9"), the provider puts the book's name in the subtitle, or the two differ in a hyphen, a curly apostrophe or the spacing of an author's name.
+
+- "Remove series named after people" now lists every version of a book in a "read by ..." series, not only the main one. It also holds more names that point at a series the library has ("The Ogre Apprentice - The Bowl of Souls 1-12", "Alison Brownstone By Judith Berens"), and treats one name spread over several series rows as one.
+
+- The stale merged mark repair compares the audio of a book's files, not the
+  whole files, when it looks for tracks a book holds twice. A repeated track
+  whose tags were written later is now recognised too.
+
+- The stale merged mark repair counts a file that a book holds twice only once
+  when it compares two books' lengths. A complete book is no longer held as a
+  possible fragment because the old copy repeats its tracks, and a fragment that
+  repeats its own tracks is no longer taken for the whole book.
+
+- The stale merged mark and hidden copy repairs no longer take two books of
+  similar length for the same recording because one title's letters are inside
+  the other's. "Monster" is not found in "We Hunt Monsters 8" any more; a short
+  title must be in the longer one as whole words.
+
+- A library scan no longer marks a whole book "suspicious" (which hides it from
+  Audiobookshelf) because it was handed one small chapter of it. A book that got
+  the mark while its files were still arriving loses it on the next scan that
+  reads it.
+
+- Administrators could not use Delete Selected, Restore Selected, the
+  collection controls or a retired version's restore: the page looked for each
+  permission by name, and the server lists only `core:admin` for an
+  administrator.
+
+- "Merge as Versions" on the library page promised to keep the other copies as
+  versions but moved them to the trash. It is now "Link as Versions", keeps every
+  copy, and lists the one you pick.
+
+- The Repairs count in the review queue no longer starts over on every try when it is
+  slow right after a restart.
+
+- Two copies of one book with the same Audible number but different ISBNs are now
+  suggested as duplicates. The scan used to drop such pairs.
+
+- The gated metadata store's capability list now covers the chapter copy that organize makes, so the check that every optional store write is classified passes again.
+
+- The nightly race run no longer fails on Macs for reasons other than the code: the Ogg tests use an encoder Homebrew's ffmpeg has, the transcode test finds ffprobe wherever it is installed, and a timing estimate made for GitHub's runners only warns there.
+
+- A scan test no longer depends on which tests ran before it: it could be handed the closed database of an earlier test's server.
+
+#### Activity lookups ignore canceled work
+
+Regression tests now check that a canceled or expired lookup stays quiet even
+when the page request remains active and the error is wrapped. Real store
+failures still produce a warning once per request.
+
+#### Books missing an ASIN are looked up again right after you apply metadata
+
+After a metadata apply, books still missing an ASIN or ISBN are meant to be
+looked up on Audible within a minute or so. Since the move to the new job
+engine that lookup was refused every time ("actor not permitted"), so those
+books waited for the nightly walk instead. The lookup now runs as its own job,
+"Backfill ASINs and ISBNs for just-applied books", which the server is allowed
+to start by itself. Starting it by hand still needs the settings permission.
+
+- "Pick the right main author" no longer reorders co-authors from file tags. When
+  a book credits two writers and Audible gives no author list, the current main
+  author stays first and the row is listed as held (`skipped_co_author_order`).
+
+#### Books whose records disagree about the main author can be repaired
+
+A new repair, "Pick the right main author", handles books whose main author, credit list and stored author name do
+not agree. It picks the author the applied Audible metadata lists (by Audible author id, then by name), then the one
+the file tags name. Co-authors stay credited, ties and user-locked authors are held with the reason, and the apply's
+revert puts every field back.
+
+The author-id repair uses the same evidence. A book whose author record was deleted no longer goes to the next name in
+its credit list, a merged author is followed to the record it was merged into, and credits that name a deleted author
+are removed in the same write.
+
+#### The duplicate-authors list compares only names of one person
+
+Records that hold several people, carry a role such as "(Translator)", or are really a title no longer join a group of
+authors. The page lists them under "Fix these names first", with links to the repairs that handle them. Accents and
+run-together initials no longer keep one author apart: "JN Chaney" and "J. N. Chaney", or "Éric Vall" and "Eric Vall",
+are now one group. A merge never suggests keeping a name that starts with "+", "-" or "zz" or has a parenthetical.
+
+- Authors dupes page no longer offers to merge records that are not people. Subtitles stored as authors ("A Sci-Fi LitRPG Adventure"), series names, studios and other names the junk-author classifier flags are left out of the groups. Taglines are now flagged as junk, so the Repairs lane's junk-author fixer proposes relinking their books to the real author.
+
+- Authors dupes page: author records that the library says are works (another author's book title, a series name, or a record whose only books are titled with its own name) are left out of the groups. The junk-author check also catches cut-off LitRPG taglines ("A LitRPG Adven"), taglines in brackets, web addresses ("https:", "kickass.to"), "Voice Memos", and more franchise names (Horus Heresy, Deep Space Nine, Darth Bane, Gallifrey, "Star WarsThe").
+
+- Undoing an author repair (junk, swapped or combined authors) puts back the author name the book displayed, also when it differed from the name its author link points at. Undo used to show the linked name instead.
+
+#### Post-scan organization reports what happened to submitted books
+
+Scan summaries separate filtered and held books from attempted moves. A confirmed
+occupied segment now leaves a durable conflict for review after a clean rollback.
+Unreadable files, mixed failures and incomplete rollback still report errors.
+
+- The metafetch library backfills (ASIN, description, genre, explicit) no longer hold every other book-writing job in the queue while they run. They declared whole-table writes, so core's dispatcher deferred applies, merges and edits for the hours a backfill walks the library (an ASIN backfill blocked Review-page applies on 2026-12-16). Their dispatch write set is now only their own claim (`books/metafetch_backfill`): they still run one at a time, and each book write still goes through the per-book lock.
+
+- Backups report progress while they hash, write and check an archive. They reported
+  nothing, so the task watchdog canceled any backup slower than 2 hours, however far
+  along it was (strike `never_reported`). The run now also shows its step and how much of
+  it is done. The same goes for `core.backup.verify` and for staging a restore.
+
+- Cancelling a job from the operations bell now says what happened: a toast reports the cancel was accepted (or that a queued job was cancelled outright), or shows the server's reason when it was refused. The bell reloads right away instead of waiting for the next poll, and a job that is still stopping after its cancel shows "Stopping…" in place of a second Cancel button. Before, the bell swallowed the server's answer and showed core's `stopping` state as plain running, so a cancel looked like it did nothing.
+
+- Opening a book whose audio file starts blank no longer hangs. The app searched
+  such a file for tags byte by byte, which took minutes for a large one.
+- The check for blank stretches also finds an MP3 that is missing only its start.
+
+- Chapter marks without a length, such as an empty double or a junk mark far past the end of the book, are no longer taken over from audio files. The other chapters of the file are kept.
+
+#### Batch metadata updates skip retired books
+
+Reviewed picks now skip trashed or merged books before saving. Batch results group file write failures by cause.
+
+- A book laid out with one chapter per folder ("Title - 1", "Title - 2", ...) is imported as
+  one book when the lengths prove chapters. A series with one book per folder stays a series.
+
+#### Hold conflicting chapter matches for review
+
+The repair preview compares main titles and uses album, author or folder evidence for unnamed chapters. Matching only a genre or subtitle no longer clears a conflict.
+
+- The job that fills in missing chapters now shows each book it writes, and each file it couldn't read, in the run's own log. Before, those lines went only to the server's log.
+
+- Emptying a book's series, narrator, publisher, language, description, ISBN or ASIN now also removes the old value from the tags of its audio files. Before, the file kept it, and a later scan could bring it back. Fields that are empty only because nothing was ever found are left alone in the files.
+
+- Emptying a field removes its old value from the audio files only when the book's change history shows that a person emptied it. A blank that an older version of the editor stored for an untouched field no longer counts.
+- The change history of an emptied field now shows the value the book had, so it can be undone.
+
+#### Combined books show the author the combine set
+
+Combining several entries into one book with a chosen author linked the right
+author, but left the author name stored inside the book record as it was. Pages
+that read that stored name kept showing the old one. The combine now updates
+both, and undoing it puts both back.
+
+For books combined earlier, "Author/narrator credits backfill" refreshes the
+stored name. It used to hold these books because the combine locks the author it
+sets. It now lets a pure refresh through when the lock names the linked author.
+Every other locked author stays untouched.
+
+#### Combined author names the splitter refuses are settled by the book's applied metadata
+
+The combined-author fixer held a book whenever its author name could not be split safely, or was
+really a book title. When Audible metadata was applied to that book, its author list now replaces the
+bad record (new class `split_from_applied_metadata`, always a review row). Listed authors are matched by
+Audible author id first, then by name; two people with one name are still held. Every held row now
+says which evidence was missing.
+
+- A book whose folder holds the whole recording twice is counted and played once when each file
+  alone lasts as long as the runtime the catalog states, whatever the files are named. Two copies
+  named "Title - 01" and "Title - 02" used to play one after the other.
+
+- A book that is there as one file and again as chapters is counted and played once: the single
+  file counts when it lasts as long as all the other files together.
+- A record whose file is gone no longer gives players a dead track when the files that are there
+  already make up the whole book.
+
+#### A book titled "Opening Credits" is no longer matched to the podcast of that name
+
+When a whole book took its title from its first chapter, "Opening Credits" was
+searched as it stood, and the book could pick up the identifiers of a podcast or
+an unrelated book. "Opening Credits" and "Closing Credits" are now treated like
+"Chapter 1": the title is never searched, and the book's folder is used instead.
+
+- The daily full database backup (`core.backup.create`) runs again after a restart
+  interrupts it. It was dropped, and the schedule had already moved on a day, so an app
+  that restarted at backup time every evening made no backup at all. A run makes one
+  archive however often it is interrupted, and first removes the partial files and
+  database copies a killed run left.
+
+- Dedup and embedding jobs again end with their own closing line (the
+  OpenAI batch id, "Dry-run — …", the target model, LSH counts) instead of a
+  generic count list, and that line is the summary shown under the finished
+  job. A job that writes its own summary no longer has it replaced by the
+  automatic one.
+
+- Review → Authors (and the series duplicates view) showed nothing after a
+  duplicate scan. Since jobs moved to the new task runner, the author, series
+  and book duplicate scans kept their results to themselves and never filled
+  the list those pages read, so prod found 2,648 author groups on 2026-12-21
+  and the page still answered "needs refresh". The author list also no longer
+  empties itself 30 minutes after a scan.
+
+- The Activity page's daily digests no longer time out ("Could not load daily digests. The server did not respond within 15s"). The list now loads 30 days at a time with a "Load 30 older days" button instead of all 400 at once, and the server remembers which old operations no longer have a record instead of looking each one up again on every load and every refresh.
+
+#### One flagged book no longer pulls a whole library folder into a scan
+
+A scan walks the folder of every book flagged for a rescan. For a book stored
+as a folder it walked the folder above it, which could be the author's folder
+or the whole library root. It now walks the book's own folder. When a flagged
+book is a single file lying directly in a library root, only the files directly
+in that root are looked at.
+
+- A book stored in one folder per disc ("CD 1", "CD 2", "Disc 1 of 3", "Part 1") is
+  imported as one book with its tracks in disc order. Before, every disc became a book of
+  its own, titled "CD 1" or listed several times under the same title. A disc that arrives
+  later joins the others in its own place.
+- A folder named only for a disc no longer gives a book its title.
+
+- Dupes cleanup no longer calls a one-file copy a "part" of a bigger book when that file is byte-for-byte one of the bigger book's files (a folder holding the same book several times). Those pairs stay in review as real duplicates.
+
+- The Dupes queue compares whole books, not file fragments. The title-only
+  exact rules no longer pair a book under 30 minutes (a chapter or track), two
+  titles with different track or volume numbers, or a title that is just the
+  author's name. Same-runtime matching no longer pairs titles that differ by a
+  replaced word ("Darkwar" vs "Demonwar"). Title, ISBN/ASIN and metadata-record
+  matches are dropped when the runtimes are more than 20% apart, unless one is
+  an exact multiple of the other (a book counting the same audio twice), which
+  stays in the queue with the gap named.
+- No new pairs are made with a book that is in the trash or already merged
+  into another, and a merge or "Keep A/B" closes pending pairs that still name
+  the linked-away book. `dedup.drain-stale` clears existing pairs of all these
+  kinds (new reasons `retired_book`, `fragment`, `duration_title_loose`,
+  `runtime_gap`).
+- Dupes cards (phone and desktop) say which rule matched ("Same author and
+  title", "Identical file content", ...) instead of "exact", the phone card no
+  longer shows a meaningless 100% for exact pairs, and it warns when the two
+  runtimes differ.
+
+- Review: "Duplicate of an existing book" no longer says it is not implemented. It is offered on the review queue's folder cards too, says what it does, and asks before it merges.
+
+- An explicit mark from Audible now covers every copy of the same book in its
+  version group, not just the copy Audible was asked about. Organizing a book
+  makes a new copy that readers see, often with no ASIN of its own, so a book
+  flagged explicit could still show to other users through that copy. Both a
+  metadata apply and the "Update explicit flags from Audible" task now give the
+  mark to the group's other copies with the same ASIN, or, when a copy has no
+  ASIN, the same title and author. Copies that look like a different book
+  (another ASIN, title or author) and flags the owner set by hand are left
+  alone. Re-running the task repairs groups flagged before this change, and
+  applies made by batch jobs, which leave the group to the task.
+- The book list (`GET /api/v1/audiobooks`) now returns `explicit`,
+  `explicit_set_by`, `hidden_from_others` and `shared_with`, which the
+  single-book response already had.
+
+- The scanner speed test compares its walk with a plain walk timed next to it, so a busy test machine no longer fails it.
+
+- Repairing a malformed M4B, and converting a book to M4B, no longer accept a
+  new file that lost audio. ffmpeg exits successfully when it could read or
+  decode only part of its input, so the app could replace a book with a shorter
+  one. The new file's audio is now compared with the original's and the original
+  is kept when any is missing. A file whose audio is already damaged is no
+  longer repackaged, which gave it a clean index and hid the damage.
+
+- Measuring a book again now corrects an MP3 whose length header is wrong even
+  when the stored audio fingerprint repeats that header's length. New
+  fingerprints store the counted length.
+
+- The "review" link on a planned fixer in the Fix library card went to
+  `/review` instead of the books Review page, so it opened nothing.
+
+#### Library page no longer breaks when the pending-scan count can't be read
+
+The new "Pending scan" chip crashed the whole Library page when the server
+answered with something other than a pending-scan page. It now shows as a
+load error instead. Also brings the route, enqueue and task-parent checks up
+to date with the new scan-processing kind.
+
+- Repairs "Merge chapter files into their book" now holds a fragment (`held_title_mismatch`) when its title names a work and its single parent's title shares no word with it. A match can be right while the parent is a book assembled around another work's file. The post-#5380 prod preview found about 15 of these, for example "2021" holding a Project Hail Mary file. Titles that are only a chapter number, a placeholder or boilerplate, and hash-copy children, are exempt. The guard is re-decided at apply.
+
+- "Fix junk authors" credits the right author when the wrong name was only the book's main-author link; before, such a book could end up with no author credit.
+- "Fix junk authors" corrects a listed book that has a file in the iTunes folder, in the app only; without a list it still skips such books.
+
+#### Imports — books no longer named after their track number
+
+A file tagged "03 - Book name" was imported as a book with that whole title.
+The app writes such tags itself when it numbers the files of a multi-file book,
+so a file read back on its own picked the number up again. The library scan and
+the manual file and folder imports now drop a track number in front of a title
+(`metadata.ImportedTitle`), and a rescan no longer puts back a number that was
+removed. Titles with a number of their own ("1984", "11/22/63", "96 Hours") are
+unchanged. A single file that looks like one chapter (under 30 minutes, or
+beside files named the same but for their digits) keeps its number, so chapters
+of one book are not mistaken for versions of each other.
+
+The junk-title repair also recognises three more prefixes: "[03] Title",
+"(76/85) Title" and "049-132 Title".
+
+#### iTunes-only books with a vanished library twin are now cloned into the library
+
+"Clone iTunes-only books into the library" skipped a book as already in the
+library when another book matched it and that book's file row was not flagged
+missing, even when the file was gone from disk. Those books' only real copy is
+the iTunes file. The check now looks at the disk, so they are cloned.
+
+- A leftover iTunes library or media path in the config file that is not
+  listed under the protected paths no longer stops the server from starting.
+  It is logged as a warning instead; the file guards still protect it.
+
+#### Visible jobs now record their start, progress and outcome
+
+The job log now shows elapsed time every minute and includes counts when
+available. Index rebuilds and AI batch results now use the same bell alerts
+as other books jobs, even when started automatically. Administrators can
+look up and cancel the hidden delivery relay using the documented tasks API.
+
+- Rows the junk-author repair shows as ready can now be applied. Apply took
+  some real-looking author names for junk that the preview had weighed as
+  people, so it refused 109 rows as "changed since the plan" on every try
+  (#5630).
+- Library scans started right after a restart now wait for the in-memory index
+  to finish loading, up to 45 minutes instead of 5, so they no longer stall
+  half way through a slow start. Author book counts read directly from disk
+  take two passes instead of one read per credit (#5626).
+
+- The junk-author repair can now apply rows whose "author" is really the title
+  of its own books ("Bestiary", "Iced"). Apply judged them less certain than
+  the preview had, so it refused them as changed every time (#5630).
+
+- Repairs → junk authors: a replacement author found only from another copy of the same book (version group) is now a review row unless the provider or the folder path agrees, and so is any replacement that is itself junk or that holds or sits inside the book's title. The 2026-12-21 apply of "low-risk" rows found 239 of 509 pointing at the wrong name ("Jonathan Strange" for Susanna Clarke's book).
+
+- "Fix junk titles" no longer refuses to clean a title because another version of
+  the same book already has it. It also handles titles such as "10.1 - Name".
+
+- Applying a match keeps a book's real chapter names. It replaced the title of every audio file in the app with "Book - 1_59", and players showed those as the chapter names.
+
+- Files that arrive after their book was organized (a second disc, the last chapters) are added
+  to the listed library copy. Until now they stayed on the hidden original and the listed book
+  was partial for good. A copy that was changed by hand since is left alone.
+
+- **A book kept twice under two names no longer shows twice its length.** When one folder
+  holds the same whole-book file as `Title.m4b` and `Title - Author - read by Narrator.m4b`
+  (or a `_copy1`), the book's length, size and Audiobookshelf track list now count it once,
+  whatever track numbers the two records carry.
+- **An M4B whose sound was cut short shows the length that plays.** The length was read from
+  the movie header, which stays as long as the chapter list. It is now read from the sound
+  track when the header runs more than a minute past it.
+
+- In Safari, the page buttons and the Soft-Deleted Books panel under the library
+  grid no longer move as you scroll down to them, so a click lands on them. The grid
+  now draws every card on pages of up to 100 books.
+
+- Review: "Link as versions" now refuses when the version group the copies would join also holds a different book, and when a listed copy still carries an old merge mark, which would have left two copies listed while the card said "applied".
+
+- Review: "Link as versions" accepts a hidden copy that is already linked and runs to the same second even when its title is longer or broken, such as "read by narrator". Titles of the books on the card itself still have to agree.
+
+- Review: "Link as versions" now works when the copies already sit in separate version groups. The groups become one when every live version in them is a copy of the same book and one copy is clearly the best with all of its files in the library. Before this, 223 of 245 such cards were refused. A stored iTunes path on a file row no longer blocks the link; an iTunes id or a file in an iTunes folder still does.
+
+- The startup warning about retired iTunes path mappings now goes through
+  the app's logger like every other log line.
+
+#### CI on `main` is green again
+
+Checks and tests that earlier merges left red now pass: status-line tests that
+predate the "complete: ..." run summary, the Users page and Review end-to-end
+lists, unreachable functions, wide interfaces, and the layering, logging and
+settings ratchets. A Live fixer run whose restore offer cannot be encoded now
+keeps its counts and restore point instead of storing an empty result.
+
+#### A rare 25-minute hang in the executor's fake-clock tests
+
+A run's ledger lock is now a channel, so a writer waiting on a holder that is
+backing off no longer stops the test clock. Production behaviour is unchanged.
+
+- Merging or combining duplicates no longer makes a hidden or explicit book
+  visible to everyone. The merged book takes the narrowest visibility of its
+  copies: hidden if any copy was hidden, explicit if any was explicit, and
+  shared only with people every restricted copy was shared with.
+
+#### Track metadata that still needs writing to files
+
+Tag changes now mark books for write-back. A successful full write or a
+verified match acknowledges the metadata without moving the edit timestamp.
+Partial failures and protected files remain eligible for later processing.
+
+#### Report missing import folders once per outage
+
+Discovery and inline scans share the missing-folder warning. Settings shows
+which enabled import folders are missing. Restoring a folder resets the
+warning for any later outage.
+
+- The check that every maintenance job declares what it writes passes again: it could
+  not follow the new joined-MP3 length code.
+
+- An MP3 cut from a longer recording no longer shows the whole recording's
+  length. Its audio is counted instead, as already happened for joined MP3s.
+
+#### A rescan keeps a multi-file book's folder and size
+
+When a scan re-read a book made of several files, it replaced the book's folder
+with the path of its first file, and the book's total size and length with that
+one file's. The book now keeps its folder and totals. The scan also checks the
+files of such a book for replaced audio again, and updates the total when one
+was replaced.
+
+- Narrators view (Review → Authors): placeholder names ("narrator", "No narrator", "Unknown") are no longer grouped as one person. Each group now says whether the names are the same spelling or only similar, and "Merge all" covers same-spelling groups only; similar-name groups (surname alone, dropped middle name, initials) need their own Merge.
+
+- Two path tests with very long Korean titles no longer fail on a
+  filesystem that stores names decomposed (ZFS `normalization=formD`, as on
+  the U1 CI pool). There a 255-byte Korean name grows past the 255-byte
+  limit, so the tests now skip that one case with the reason instead of
+  failing. Any other create failure still fails them.
+
+- The notification delivery tests no longer fail on a busy test machine.
+
+`openlibrary.download` reported progress only between dump types, so the
+registry watchdog ("no progress for 5m") cancelled every full download a few
+minutes into the 12.7 GB editions file (prod, 2026-12-06). The orphaned
+goroutine still finished editions, but authors and works were never fetched.
+The downloader now takes a progress callback and reports bytes downloaded and
+bytes verified; the op forwards it every 10 seconds as
+"Downloading editions: 3.1 / 12.7 GB (24%)".
+
+#### Importing or scanning one folder stays in that folder
+
+A manual import or a scan of one folder also took in every folder that held a
+book flagged for a rescan. One import of a single folder was working through
+12,150 folders when it was stopped. It now reads only the folder it was given,
+and the check at the end that sets aside books whose scans keep failing looks
+only at that folder too. Library scans still pick up the flagged books.
+
+- A newly imported single-file book now shows its chapters. They were saved on the hidden original only, so the library copy played as one long chapter.
+
+#### A match you pick by hand now replaces a junk main author
+
+When you applied a match to a book whose author was really a narrator, a web
+address, a folder or series name, or a label like "GraphicAudio [Seth Ring]",
+the right author was added but the junk one stayed in front, so the book and its
+folder kept the wrong name. A match you pick yourself now makes its author the
+main author and drops the junk credits; real co-authors stay. Undo puts the old
+credits back. Automatic applies still only add authors.
+
+- Phone Apply showed the match score unscaled ("score 2" for the desktop's
+  190); it now uses the desktop's scale, which the new minimum score filter
+  also uses.
+
+- Phone book page showed search scores unscaled ("score 2"); it uses the
+  desktop's scale now. The metadata search sits above the file list, which
+  shows the first 10 files until asked.
+
+#### Make startup and canceled requests easier to diagnose
+
+Startup logs identify the build and update channel. The metadata review
+endpoint returns 499 when the client disconnects. Library discovery logs
+operator cancellations, shutdowns and scan stand-downs at INFO.
+
+- The nightly race-detector run on the Macs runs its short test suites again.
+  Its shard list was out of date, so those jobs stopped at a memory check
+  before the first test. The list now has to match the one CI uses, and the
+  morning check counts all of the run's jobs.
+
+- The app no longer imports audio files that have a blank stretch where part of
+  the sound never arrived, or copies them into the library. Such a file has its
+  full size, tags and length, so it used to pass for a whole one. A scan skips it
+  and looks again next time; a folder or file import says which file it is.
+
+- Approving an old "combine these" or "duplicate of" regroup suggestion now measures
+  the books again first. It refuses, and merges nothing, when a book has turned out
+  to be long enough to be a whole book since the suggestion was made, or when a
+  full-length copy runs for a different time than the book it would merge into (#5651).
+
+- Deduplicate book_file rows: a confirmed duplicate that names a missing file in the iTunes folder can now be removed. While the file exists, the row is still protected.
+
+- **A wrong stored file size no longer spoils a freshly read length.** `duration-backfill`
+  judged a length it had just read from the file against the size stored on the record. When
+  that size belonged to another file, a right length (23,768 s) was taken for milliseconds and
+  divided by 1,000. A fresh length is now judged against the file's own size.
+
+- **Measuring named books again now corrects small length errors too.** `duration-backfill`
+  with `remeasure: true` used to skip a stored length that was off by 2% or less, which on a
+  15-hour book is up to 18 minutes. It now corrects anything more than 5 seconds off. Ordinary
+  runs keep the 2% limit.
+
+- A book kept twice under two names is also counted once when both records share a file hash
+  but a tag edit changed one size, or when a new cover made the sizes differ by up to 0.5%.
+
+- Repoint missing book_file rows: a file recorded only by rows of a book that no longer exists can now be given to a book that does. Those leftover rows are listed in the result and left unchanged. A trashed book still keeps its files.
+
+#### Books of several files no longer stay marked for a rescan for good
+
+A book of several files that was marked for a rescan kept its mark forever, so
+its folder joined every scan. A library scan now takes the mark off once it
+found every file of the book unchanged. "Force rescan" now also works for these
+books: it reads all their files again even when none of them changed.
+
+- Main CI after the side-records cutover (18i): tests that read run state or results through the retired legacy store now use the core run checkpoint and result rows; dead `IsTerminalV2Status` removed; layering, deadcode and log-guard entries for the new packages.
+
+- Review > Metadata: after Apply, the page now reloads at once with the next books instead of sitting empty until the whole apply job (file writes included) finished. The lane sends the books it just applied as `applying` on the review query, and the server counts them as applied under Hide applied; when the job ends the list is read again, so any book the job refused comes back. A progress bar shows while the page reloads.
+
+#### Keep the legacy inline apply helper in tests
+
+Production batch jobs use the phased apply path.
+
+- A library scan no longer adds a second copy of a file to the book that already has it, which made the book play that part twice. A file with the same content, or with the same name, number, disc and length, is not added. A file that only looks like one of the book's is held back and named in the log; importing it by hand adds it. New parts are still added.
+- A copy found in the library folder no longer takes over the entry of a book whose own file is still in place elsewhere. If the book's file has really moved, the entry still follows it. A folder that is empty because its drive is not mounted no longer counts as "moved".
+- A scan writes nothing to a trashed book at that book's own path, with or without file records. The previous note said so for every trashed book, but a trashed book without file records was still updated. The organize step after a scan leaves trashed books alone too.
+
+- A library scan no longer lists a trashed book's files as a new book. It did so whenever the trashed book was stored under another path than the one scanned, and the new entry had no files, so it could not be played. A scan now leaves such files alone and does not change the trashed book.
+
+- New and changed files found by a library scan are processed again. Every
+  "Process pending scan folders" run had failed since 2026-12-18 because its
+  write was refused before it started, so 36,000 queued folders were never
+  read and the same folders were queued again by every scan.
+
+- The operations bell shows the running "Process pending scan folders" batch.
+  Every batch after the first is started by the one before it, and the bell
+  hid any run with a parent, so it counted the batch but never listed it.
+- A scan-queue batch's progress bar counts files done out of the files in the
+  batch instead of sitting at 0 while a sub-step's count changed.
+- The 15-minute timer no longer queues a second scan-queue chain while one is
+  already draining.
+
+- Two scanner resume tests no longer fail on macOS. Their fixture registered the
+  import path under the temp directory's linked spelling and built the dirty
+  folders under the resolved one. Scanner behaviour is unchanged.
+
+#### Changing a book's series no longer erases the album tag in its files
+
+Write-back sends only the tags that differ from the file. When the series had
+changed and the album was already right, the tag writer took the missing album
+to mean "clear it" and blanked it. The album now stays as it is. A file that
+lost its album this way gets it back the next time the book's tags are written.
+
+- The series name cleanup (`dedup.series-normalize`) no longer reads "Part 2",
+  "-Part02" or "Partie 3" as a book number: those number the parts of one book,
+  so the name is left alone. A series with no books no longer counts as proof
+  that a number is a book number ("Fahrenheit 451" was going to become book 451
+  of an empty "Fahrenheit" series). Numbers over 99 are flagged unless a series
+  that holds books backs them, "Box Set, Books 21" is no longer turned into a
+  series named "...Box Set, Books", and names that look like file names
+  ("Listening-to-...-Scribd") or a bracketed book title are flagged instead of
+  becoming new series. When several authors' rows would be renamed to the same
+  new name, they are all flagged for review instead of making duplicate series.
+- A Preview run of the series name cleanup now keeps its plan (counts and every
+  action) as the run's result, so it can be read back from the run instead of
+  only from the service journal.
+
+- The series name cleanup no longer treats several rows at the same number as
+  proof ("Fahrenheit 451" twice is one book filed twice, not book 451 of
+  "Fahrenheit"); only a series holding books, or one at a different number,
+  vouches for a strip. A name whose base is the title of its own book ("Blood
+  Music 2" holding "Blood Music") and every bracketed number ("Catalyst Gate
+  (7)") are flagged for review in the bulk pass instead of being merged. A
+  rename onto a name another author's series already has is flagged. "Paradox
+  P.I. 3" keeps its final period, and "Season 2" and "Kushiel's 06" are left
+  alone.
+- The Preview run of the series name cleanup now really keeps its plan as the
+  run's result (the round-3 change missed it), and each plan line names the
+  series id.
+
+- A series that is the book's own title keeps its number: "Fahrenheit 451",
+  "From a Buick 8" and "Ready Player One" are no longer offered as series
+  "Fahrenheit" / book 451 in the metadata apply window, and the library-wide
+  series cleanup flags them instead of cutting them.
+- "Book 2 of 6" and "#3 of 9" now mean book 2 and book 3.
+- Short all-caps tags ("SAO 05", "FK 3") and the author's own name or surname
+  ("Pratchett 05") are no longer turned into series, and "Part One" style
+  names are no longer cut to a series called "Part".
+- The series cleanup holds a trailing number word ("Ready Player One") to the
+  same backing-up rule as a bare number, reads each series' books on a
+  bounded worker pool, and fails its plan instead of guessing when a series'
+  books cannot be read.
+
+- The series name cleanup ("Series Name Normalization") no longer damages
+  real series. A dry run on the live library showed it would have cut real
+  titles ("From a Buick 8" into "From a Buick" #8), read ranges and counts
+  as book numbers ("Heir of Novron 20-65" as #65), turned file tags like
+  "Audio 01" and "chap-01" into series, and created about 240 duplicate
+  series beside ones that already existed. Now a name keeps its number when
+  it holds a second number, reads "N of M", or uses track-style numbering
+  like "001". File and edition tags ("Audio", "chap", "Unabridged Part 1")
+  are left alone. A renamed series merges into an existing series of the
+  same name and author. In this bulk cleanup, a lone unpadded number is
+  only stripped when another series of the same author backs it up. Names
+  it skips are listed for review.
+
+- Metadata matches now show the series name and the book's number in the
+  series as two separate fields everywhere you apply them. A provider that
+  sends "Mistborn, Book 3" as the series name used to show up that way in
+  the apply dialogs and the review page, with no separate book number to
+  tick or untick; the number is now split out into the Series Position
+  field, using the same rules the apply already used when writing. Matches
+  cached before this change are split when they are read. The phone Apply
+  screen compares Series and Book # on their own rows.
+
+#### Books that share an author's folder stay apart
+
+A scan looked at three files to decide whether a small folder (up to 24 files) is
+one book. When those three belonged to the same book, every other book in the
+folder was filed into it too, often under the author's name. The other files are
+now looked at as well. Two or more files of another album, or one as long as a
+whole book, send the folder to the rules a bigger folder already uses, so each
+book becomes its own entry. A bonus chapter, a stray tag or "(Unabridged)" on some
+files does not split a book.
+
+A single file named only by a number ("95.mp3") no longer takes its title and
+series from the folder when the folder's first file belongs to another book; its
+own tags name it. The same goes for importing one such file by hand.
+
+Entries that were mixed or misnamed earlier are not changed by this.
+
+#### Use one live connection in the Library
+
+Book changes, connection notifications and the shutdown overlay now share
+the shell event stream. Startup also rejects a UI built for another application.
+
+- Moving some files off a book into a new entry no longer changes the book's
+  path when none of its files was inside that path to begin with. The path used
+  to become the remaining files' common folder, which could be an author folder
+  that other books share.
+
+- Moving some files off a book into a new entry now changes the book's path only
+  when no remaining file is left inside it, and never to a folder that also holds
+  another book. A file that is itself the book's path can now be moved off too.
+
+#### "Refetch stale books" no longer fails when the library is busy
+
+The review page's stale refetch used to work out which books were stale while
+the browser waited. On a busy server that took over two minutes, the browser
+gave up, and no refetch was started. The button now starts the job at once and
+the job picks the stale books itself, so a slow server or a page reload no
+longer loses the request.
+
+- Incremental scans skip missing book folders without logging a warning for
+  each one. Path Settings shows how many missing or empty folders the last
+  incremental scan skipped. Restored folders remain eligible for rescan.
+
+- Saving a book's tags no longer writes to a file that belongs to a trashed or
+  merged version. A book with no file records whose folder also held such a
+  file took it for its own.
+
+- Writing tags no longer hides that a book is missing parts. Files were
+  numbered by their place in the list, so parts 1-9 and 20-40 of 40 were
+  tagged 1/30 to 30/30 and looked like a whole book. When the files' own
+  numbers (in the tags, or else in the names) show a gap or a larger total,
+  they are now kept, and the log says that parts are missing. Whole books and
+  books without numbers are still numbered 1 to N. (#5756)
+
+- A book in two files ("Part 1" and "Part 2", or two discs) is imported as one book. Before,
+  such sets needed at least three files.
+- Chapters whose album tag is their own title ("Chapter 1", "01 - Title") are imported as one
+  book instead of one book per chapter. Numbered novels stay separate books.
+- "CD 2" and "read by ..." are no longer stored as titles. A narrator named in the file name
+  is stored as the narrator.
+- A book whose files are named after its chapters is titled after its folder, not after its
+  first chapter.
+
+- Undoing a metadata apply restores "no value" for a field that had none, instead
+  of an empty text. Two merge jobs fill a reader or cover only when the field has
+  no value, so an undone book could never get one from its other copy.
+
+- Undoing a metadata apply that set the reader now also puts the reader credits
+  back. The text was restored but the credit stayed, so the book page and
+  Audiobookshelf kept showing the undone reader. Credits changed since are left
+  alone, and the undo says so (`narrator_credits_left`), as it does for applies
+  made before the credits were recorded.
+
+- Names with a Welsh patronymic, such as Dafydd ab Hugh, count as person names,
+  so the author repair can create them.
+
+- A folder that holds a book as one file and again as chapters no longer becomes one book that
+  plays everything twice. It becomes two versions of the book.
+
+- A book whose folder holds one whole-book file twice under two different
+  names (same size and runtime, retagged so the hashes differ) is no longer
+  counted twice. "The Long Way Home" read 15h 4m instead of 7h 32m because
+  of this, and the dedup queue treated it as a different recording. Two
+  same-folder rows count as one file when they have the same size, the same
+  measured runtime of an hour or more, and no differing track numbers;
+  shorter equal chapters and numbered parts are never merged this way. The
+  dedup runtime checks now count the same rows as the stored book length.
+
+- Cancelling a run that writes tags now stops it between files. The series
+  cleanup on 2026-12-21 was cancelled mid-book and kept tagging a 1,626-file
+  folder for half an hour, until the service was restarted (592 files got a
+  wrong series tag). A book cut off this way is reported as failed, not
+  written.
+- The series name cleanup no longer renames or merges a series whose book is
+  really several books in one row (longer than 72 hours, or titled with its
+  author's name, like the "David Weber" row filed as "Safehold 04"); it is
+  flagged for review instead.
+
+### Security
+
+- The restore-after-failure route no longer mints an owner restore proof on trust: it repeats core's own judgement (core:admin, an interactive credential, the owner's assurance while an owner is configured) on the request's principal first, and sets Admin from the principal's real permissions. A scan-process batch may restore only a point taken by its own chain of parent runs.
+
+#### Every Audiobookshelf route is now checked to refuse a forged sign-in
+
+A new test walks every route the Audiobookshelf API registers, with the whole library surface wired. Each route that needs a signed-in caller must refuse a forged Cloudflare Access assertion even when a valid token comes with it. Only a short, named list of routes may answer without credentials: the reachability checks, the OpenID sign-in steps, covers and session audio streams, each public by design. A route added outside the sign-in check now fails the build. Until now this was proven only for the sign-in middleware in isolation, not for the routes behind it.
+
+- A book hidden from others could still be named to a user who is not the owner, by lists that
+  never asked who was reading. These now leave it out: the metadata export, works, narrators and
+  tags, version lists, trash and quarantine, merge history, chapter review, waiting file and scan
+  work, activity, job history, results, logs, live job events and the dashboard's recent jobs, and
+  the diagnostics download. A review card or split-book suggestion that holds a hidden book answers
+  "not found" by id too. `TestNoReadNamesAHiddenBook` asks every GET route of the web API as a
+  user who is not the owner, so a new list that forgets the rule fails.
+- A plan row's text and an item's error on `/api/core/v1` task runs are blank for a caller without
+  `core:users.view`, as a run's own error already was.
+
+- The public repo no longer names the owner's Mac home paths, the prod and CI host names, the owner's personal domains or email. They are replaced with neutral placeholders (`/path/to/audiobook-organizer`, `/Users/owner`, `u0-host`, `books.example.com`, `owner@example.com`).
+- New `scripts/check_private_info.py` guard, run by the pre-commit hook (`scripts/setup-git-hooks.sh`) and the `Private Info Guard` CI job, rejects those names, owner home paths and internal 172.16 addresses. The deny list is stored as salted hashes so the guard does not republish it.
+- Dropped the 3.6 MB raw audit dump `docs/security/audit-2026-05-03/raw/code-scanning.json`.
+
+- The activity log remembers that an old operation's record is gone only for daily digest pages. Requests for a single operation, and live rows, now always check its permission records instead of trusting what a digest page found.
+
+### Documentation
+
+#### Side-records cutover rehearsal results recorded
+
+The side-records plan now records both prod-copy rehearsals of the books level-5 step. The first found two defects, which were then fixed. The second passed on v0.235.61. The handoff list marks the rehearsal done.
+
+- The API reference now shows how to start the credit census and credits backfill
+  on the current build: the preview or live mode goes in the start request
+  (`"mode": "live"`), not in `params` (`apply: true` is refused).
+- New task files for the books that keep author book lists on the slow path:
+  combined author names and books whose main author disagrees with their credits.
+
+### Tests
+
+#### Tag writes to an MP4 file called .mp3 can't land in its sound
+
+A few M4A files named .mp3 were damaged long ago when TagLib took a chance "ID3" inside the sound for the file's tag and wrote there. New tests reproduce that with the real writer and confirm the audio check refuses the write and leaves the file as it was.
+
+- Two duplicate-cleanup tests set up books that now pass the audio check, so they
+  reach the steps they are about again. Test files only.
+
 <a id='changelog-v0.235.0'></a>
 ## v0.235.0 — 2026-12-16
 
