@@ -242,6 +242,6 @@ func sharedDirectoryMetadata(book *Book) *metadata.AssembledMetadata {
 		bm.Authors = []string{first.Artist}
 	}
 	bm.Narrator, bm.Language, bm.Publisher = first.Narrator, first.Language, first.Publisher
-	bm.SeriesName, bm.SeriesPosition = first.SeriesApartFrom(bm.Title), first.SeriesIndex
+	bm.SeriesName, bm.SeriesPosition = first.SeriesApartFrom(bm.Title)
 	return bm
 }

@@ -27,6 +27,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/appdirs"
 	"github.com/falkcorp/audiobook-organizer/internal/authorcredit"
+	"github.com/falkcorp/audiobook-organizer/internal/authorjunk"
 	"github.com/falkcorp/audiobook-organizer/internal/authorname"
 	"github.com/falkcorp/audiobook-organizer/internal/bookfileaudio"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -2070,6 +2071,8 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 		// is a generic part number (e.g. "01 Part 1 of 67.mp3"), use folder path
 		// hierarchy combined with first-file tags for richer metadata.
 		fallbackUsed := false
+		// The tags named no series: only their guess, the book's own name.
+		seriesGuessDropped := false
 		// Set when this book is handed to the AI filename-parsing phase.
 		// It defers this book's scan-cache stamp; see the stamp site below.
 		nominatedForAI := false
@@ -2344,12 +2347,7 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 					if meta.Publisher != "" {
 						books[idx].Publisher = meta.Publisher
 					}
-					if meta.Series != "" {
-						books[idx].Series = meta.Series
-					}
-					if meta.SeriesIndex > 0 {
-						books[idx].Position = meta.SeriesIndex
-					}
+					seriesGuessDropped = singleFileSeries(&books[idx], meta, filePath, exts)
 					// Propagate custom organizer tags for re-linking
 					if meta.BookOrganizerID != "" {
 						books[idx].BookOrganizerID = meta.BookOrganizerID
@@ -2399,7 +2397,7 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 
 		// Mark books needing AI parsing for batch processing later. The save
 		// below withdraws every one that is not new.
-		if aiEnabled && (fallbackUsed || books[idx].Title == "" || books[idx].Author == "" || books[idx].Series == "") {
+		if aiEnabled && (fallbackUsed || books[idx].Title == "" || books[idx].Author == "" || (books[idx].Series == "" && !seriesGuessDropped)) {
 			nominatedForAI = true
 			aiCandidatesMu.Lock()
 			aiCandidates = append(aiCandidates, idx)
@@ -2419,6 +2417,9 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 
 		// Identify series and position based on title and filepath
 		seriesFromTitle(&books[idx])
+		if seriesGuessDropped {
+			holdGuessedSeries(&books[idx])
+		}
 
 		// Check cancellation before saving
 		if ctx.Err() != nil {
@@ -5385,12 +5386,19 @@ func seriesFromTitle(b *Book) {
 		}
 	}
 	series, position := matcher.IdentifySeries(b.Title, b.FilePath, b.Author)
-	if b.Series == "" && !strings.EqualFold(series, b.Title) {
+	if b.Series == "" && !metadata.SameBookName(series, b.Title) && !taglineTitle(series, b.Title) {
 		b.Series = series
 	}
 	if b.Position == 0 && position > 0 {
 		b.Position, b.positionFromTitle = position, true
 	}
+}
+
+// taglineTitle reports a title that is name and a genre tagline ("Night Falls:
+// A LitRPG Adventure"): name is the book there, not its series.
+func taglineTitle(name, title string) bool {
+	rest, ok := strings.CutPrefix(title, name)
+	return ok && name != "" && authorjunk.IsGenreTagline(strings.TrimLeft(rest, " :-"))
 }
 
 // resolveSeriesID resolves (get-or-create) the series row for seriesName and
