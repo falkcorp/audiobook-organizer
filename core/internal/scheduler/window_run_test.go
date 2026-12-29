@@ -341,9 +341,12 @@ func TestRunWindow_OrderSkipsAndFailures(t *testing.T) {
 		f.boot(day(3, 1, 0))
 		h = newWindowHooks()
 		h.outcomes = map[tasks.Kind]tasks.Outcome{delta: {State: tasks.StateFailed, Err: "joker"}}
-		f.armWindow(h)       // before the poll: the running executor dispatches its run at once
-		f.poll(day(3, 1, 0)) // the window opens again: a new window run
+		// Arm and empty the recorder before the poll: the running executor
+		// dispatches the new window run at once, so its members' events can
+		// arrive before the poll returns.
+		f.armWindow(h)
 		f.rec.take()
+		f.poll(day(3, 1, 0)) // the window opens again: a new window run
 		err := f.awaitWindow(h, nil)
 		if err == nil || !strings.Contains(err.Error(), "2 of 4 members did not succeed: gotham.bravo, gotham.delta") {
 			t.Fatalf("runWindow = %v", err)
@@ -351,7 +354,11 @@ func TestRunWindow_OrderSkipsAndFailures(t *testing.T) {
 		if !slices.Equal(h.awaited, []tasks.Kind{delta}) {
 			t.Fatalf("awaited %v, want delta alone", h.awaited)
 		}
-		if got := f.rec.take(); len(got) != 3 || !strings.Contains(got[0], "failed gotham.bravo window") ||
+		got := slices.DeleteFunc(f.rec.take(), func(e string) bool {
+			// The poll's own events: the window opened, its run was queued.
+			return strings.Contains(e, " window nightly [") || strings.Contains(e, " "+string(tasks.WindowNightly)+" ")
+		})
+		if len(got) != 3 || !strings.Contains(got[0], "failed gotham.bravo window") ||
 			!strings.Contains(got[1], "fold gotham.alpha window") || !strings.Contains(got[2], "enqueue gotham.delta window") {
 			t.Fatalf("observed %q", got)
 		}

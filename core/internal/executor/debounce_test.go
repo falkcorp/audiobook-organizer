@@ -1078,6 +1078,11 @@ func TestDebounce_RestoreSweepDropsTheFlushRunAndKeepsHeldRows(t *testing.T) {
 		if len(held) != 2 {
 			t.Fatalf("%d held rows before the sweep, want 2", len(held))
 		}
+		// The restore hook sweeps before the executor runs. A running one would
+		// dispatch the queued run below while the sweep reads it.
+		if err := h.x.Shutdown(context.Background()); err != nil {
+			t.Fatalf("shutdown: %v", err)
+		}
 		f := &sweepFx{t: t, stores: h.stores, ks: h.ks, st: taskstore.New(h.ks), now: time.Now(), kind: "gotham.clues"}
 		run := f.put(tasks.StateQueued, tasks.Actor{AuthMethod: systemMethod, System: "gotham"}, "debounce")
 
