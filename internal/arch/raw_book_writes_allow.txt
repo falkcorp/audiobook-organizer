@@ -137,6 +137,7 @@ internal/metafetch Service.putBack ModifyBook 1 undo
 internal/metafetch Service.revertAuthorCredits ModifyBookAuthors 1 undo
 internal/metafetch Service.undoAuthorCredits ModifyBookAuthors 1 undo
 internal/metafetch Service.undoNarratorCredits ModifyBookNarrators 1 undo
+internal/metafetch Service.markCreditsUndone ModifyBook 1 undo
 internal/metafetch Service.undoRows ModifyBook 1 undo
 internal/plugins/maintenance icRunner.restorePriorPrimaries ModifyBook 1 undo
 internal/plugins/maintenance icRunner.restoreSourceState ModifyBook 2 undo
