@@ -98,4 +98,24 @@ func TestHeldFiles_TheTorrentListOutlivesARestart(t *testing.T) {
 	SetUnfinishedDownloadsSource(func(context.Context, logger.Logger) ([]string, error) { return nil, errors.New("down") })
 	_, _, ok := recallUnfinished(t.Context())
 	require.False(t, ok)
+
+	// Clearing the lookup and installing one counts as another client too.
+	SetUnfinishedDownloadsSource(nil)
+	SetUnfinishedDownloadsSource(answer)
+	_, _, ok = recallUnfinished(t.Context())
+	require.False(t, ok)
+}
+
+// The server installs the lookup while it is being built, which commits no write
+// (TestBooksConstructorWritesNothing), also when another server ran in this
+// process before.
+func TestSetUnfinishedDownloadsSource_WritesNothing(t *testing.T) {
+	f := newLeftAloneFixture(t)
+	answer := func(context.Context, logger.Logger) ([]string, error) { return nil, nil }
+	SetUnfinishedDownloadsSource(answer)
+	t.Cleanup(func() { SetUnfinishedDownloadsSource(nil) })
+	before := f.store.CommittedWrites()
+	SetUnfinishedDownloadsSource(answer)
+	SetUnfinishedDownloadsSource(nil)
+	require.Equal(t, before, f.store.CommittedWrites())
 }

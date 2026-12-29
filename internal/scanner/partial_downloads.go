@@ -91,6 +91,8 @@ var (
 	lastKnownMu   sync.Mutex
 	lastKnownPath []string
 	lastKnownAt   time.Time
+	// ignoreKeptUnfinished: the stored copy came from another client.
+	ignoreKeptUnfinished bool
 )
 
 // unfinishedMemo names the stored copy of the last known answer.
@@ -106,6 +108,7 @@ func rememberUnfinished(ctx context.Context, paths []string, log logger.Logger) 
 	defer lastKnownMu.Unlock()
 	lastKnownPath = append([]string(nil), paths...)
 	lastKnownAt = scanNow()
+	ignoreKeptUnfinished = false
 	if err := storeUnfinished(ctx, unfinishedAnswer{Paths: lastKnownPath, At: lastKnownAt}); err != nil {
 		log.Warn("Partial-download check: the list of unfinished torrents could not be kept for the next start: %v", err)
 	}
@@ -123,16 +126,14 @@ func storeUnfinished(ctx context.Context, a unfinishedAnswer) error {
 	return memos.PutImportMemo(ctx, unfinishedMemo, data)
 }
 
-// forgetLastKnownUnfinished drops the answer, with stored also the kept one.
-func forgetLastKnownUnfinished(stored bool) {
+// forgetLastKnownUnfinished drops the answer. With kept, the stored one is not
+// read again either, until a successful call replaces it. It writes nothing: it
+// runs while the server is being built, which commits no write.
+func forgetLastKnownUnfinished(kept bool) {
 	lastKnownMu.Lock()
 	defer lastKnownMu.Unlock()
 	lastKnownPath, lastKnownAt = nil, time.Time{}
-	if stored {
-		if err := storeUnfinished(context.Background(), unfinishedAnswer{}); err != nil {
-			defaultLog.Warn("the kept list of unfinished torrents could not be dropped: %v", err)
-		}
-	}
+	ignoreKeptUnfinished = ignoreKeptUnfinished || kept
 }
 
 // recallUnfinished returns the last known paths and their age, or ok=false when
@@ -140,7 +141,7 @@ func forgetLastKnownUnfinished(stored bool) {
 func recallUnfinished(ctx context.Context) (paths []string, age time.Duration, ok bool) {
 	lastKnownMu.Lock()
 	defer lastKnownMu.Unlock()
-	if memos, has := getStore().(database.ImportMemoStore); has && lastKnownAt.IsZero() {
+	if memos, has := getStore().(database.ImportMemoStore); has && lastKnownAt.IsZero() && !ignoreKeptUnfinished {
 		var a unfinishedAnswer
 		if raw, err := memos.GetImportMemo(ctx, unfinishedMemo); err == nil && raw != nil && json.Unmarshal(raw, &a) == nil {
 			lastKnownPath, lastKnownAt = a.Paths, a.At
