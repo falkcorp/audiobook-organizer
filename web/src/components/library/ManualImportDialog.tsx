@@ -116,12 +116,12 @@ export function ManualImportDialog({ initialPath, onPath, onClose, onImported }:
 
   useEffect(() => {
     if (!runId) return;
-    let gone = false;
+    let cancelled = false;
     let timer: ReturnType<typeof setTimeout>;
     const poll = async () => {
       try {
         const op = await api.getOperationV2(runId);
-        if (gone) return;
+        if (cancelled) return;
         if (!isTerminal(op.status)) {
           setRun(op);
           timer = setTimeout(poll, POLL_MS);
@@ -129,21 +129,21 @@ export function ManualImportDialog({ initialPath, onPath, onClose, onImported }:
         }
         // A run that failed on some files still says what it imported.
         const stored = await api.getOperationResult(runId).catch(() => null);
-        if (gone) return;
+        if (cancelled) return;
         setResult(asImportResult(stored?.result_data));
         if (op.status !== 'completed') setError(op.error_message || 'The import did not finish.');
         setRun(op);
         setRunId(null);
         imported.current();
       } catch (e) {
-        if (gone) return;
+        if (cancelled) return;
         setError(`${message(e, 'The progress could not be read.')} The import may still be running.`);
         setRunId(null);
       }
     };
     timer = setTimeout(poll, POLL_MS);
     return () => {
-      gone = true;
+      cancelled = true;
       clearTimeout(timer);
     };
   }, [runId]);
