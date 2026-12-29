@@ -39,7 +39,6 @@ const props = (open: 'bulk' | 'all', rename: boolean) =>
     importFilePaths: [],
     importFilePath: '',
     deleteOptions: { softDelete: false, blockHash: false },
-    manualImportPath: '',
     importPaths: [],
     bulkOrganizeProgress: { results: [] },
   }) as unknown as Parameters<typeof LibraryDialogs>[0];

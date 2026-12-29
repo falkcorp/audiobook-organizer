@@ -2939,6 +2939,21 @@ export async function startBulkMetadataFetch(
   });
 }
 
+/** What a manual import came to: the result its job stores. */
+export interface LibraryImportResult {
+  found: number;
+  imported: number;
+  already_in_library: number;
+  /** Copies of listed books, which a scan does not list again. */
+  books_not_imported_copy?: number;
+  /** The new books, at most 500; `imported` counts all. */
+  books: { id: string; title: string; path: string }[];
+  left_out: { folder: string; kind: HeldKind; files?: string[]; file_count: number }[];
+  files_left_out: number;
+  failed?: number;
+  failed_sample?: { file_path: string; stage: string; reason: string }[] | null;
+}
+
 export async function startLibraryImport(path: string): Promise<{ operation_id: string }> {
   return wrapTrigger('library.import', async () => {
     const started = await coreTasks.startDef(

@@ -70,6 +70,16 @@ vi.mock('../services/api', async (importOriginal) => {
       book: { id: 'id-1', title: 'Test Book', file_path: '/tmp/book.m4b' },
     }),
     startLibraryImport: vi.fn().mockResolvedValue({ operation_id: 'op-manual-import' }),
+    getOperationResult: vi.fn().mockResolvedValue({
+      result_data: {
+        found: 1,
+        imported: 1,
+        already_in_library: 0,
+        books: [{ id: 'b1', title: 'Night Falls', path: '/tmp/book.m4b' }],
+        left_out: [],
+        files_left_out: 0,
+      },
+    }),
     getOperationV2: vi.fn().mockResolvedValue({
       id: 'op-manual-import',
       def_id: 'library.import',
@@ -299,8 +309,23 @@ describe('Library import dialog', () => {
     await waitFor(() => {
       expect(api.getOperationV2).toHaveBeenCalledWith('op-manual-import');
     });
+    // The dialog stays with the result until it is closed.
+    expect(await screen.findByRole('link', { name: 'Night Falls' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     await waitFor(() => {
       expect(screen.queryByRole('dialog', { name: /manual import/i })).not.toBeInTheDocument();
     });
+  });
+
+  it('opens the manual import with its path from a link', async () => {
+    render(
+      <MemoryRouter initialEntries={['/library?import=1&import_path=%2Fdownloads%2FMara%20Quill']}>
+        <OperationTrackerProvider>
+          <Library />
+        </OperationTrackerProvider>
+      </MemoryRouter>
+    );
+    expect(await screen.findByLabelText(/absolute path/i)).toHaveValue('/downloads/Mara Quill');
+    expect(api.startLibraryImport).not.toHaveBeenCalled();
   });
 });
