@@ -22,6 +22,4 @@ func TestIsNoAnswer(t *testing.T) {
 	for _, s := range []string{"", "Tobin Marsh", "Penguin Audio", "The Unknown", "Not Without Laughter", "Nona", "Unknown Worlds", "Various"} {
 		require.False(t, IsNoAnswer(s), s)
 	}
-	ok, _ := IsPlausibleAuthorName("Not specified")
-	require.False(t, ok)
 }

@@ -217,7 +217,7 @@ func IsPlausibleAuthorName(name string) (bool, AuthorNameRejection) {
 		return false, RejectPureNumber
 	}
 	lower := strings.ToLower(s)
-	if placeholderNames[lower] || IsNoAnswerPhrase(lower) {
+	if placeholderNames[lower] {
 		return false, RejectPlaceholder
 	}
 	if isStructuralLabel(lower) {

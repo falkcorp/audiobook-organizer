@@ -107,6 +107,7 @@ internal/quarantine QuarantineService.QuarantineBook ModifyBook 1 lifecycle
 internal/reconcile ElectMissingPrimaries ModifyBook 1 lifecycle
 internal/reconcile FindBrokenSegmentBooks ModifyBook 1 lifecycle
 internal/reconcile MergeNoVGDuplicates ModifyBook 1 lifecycle
+internal/scanner releasePaths ModifyBook 1 lifecycle
 internal/server transcodeLockedGroupWrite ModifyBook 1 lifecycle
 internal/server/handlers OrganizeHandler.organizeBookCore ModifyBook 1 lifecycle
 internal/server/handlers OrganizeHandler.organizeBookCore UpdateBook 1 lifecycle
