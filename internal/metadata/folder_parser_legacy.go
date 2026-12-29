@@ -43,7 +43,7 @@ func legacyExtractMetadataFromFolder(dirPath string) (*FolderMetadata, error) {
 	// We operate on path components, not the filesystem.
 	segments := splitPathSegments(dirPath)
 
-	fm := &FolderMetadata{}
+	fm := &FolderMetadata{frozenNames: true}
 
 	// Walk segments from innermost outward. The innermost segment (segments[last])
 	// is the deepest directory (closest to the files); outermost is the root.
@@ -83,14 +83,14 @@ func legacyExtractMetadataFromFolder(dirPath string) (*FolderMetadata, error) {
 		// folder, because "/mnt/Science Fiction/The Stormlight Archive/..." has
 		// the same shape and walking on unchecked credited "Science Fiction".
 		// The walk stops after that step whatever it finds.
-		if looksLikeAuthorSegment(seg) && personname.LooksLikeWorkTitle(seg) {
+		if looksLikeLatinAuthorSegment(seg) && personname.LooksLikeWorkTitle(seg) {
 			if fm.SeriesConf == ConfidenceNone {
 				fm.SeriesName = seg
 				fm.SeriesConf = ConfidenceLow
 			}
 			if i-1 >= 0 {
 				outer := strings.TrimSpace(segments[i-1])
-				if looksLikeFolderAuthor(outer) {
+				if fm.folderAuthor(outer) {
 					fm.Authors = splitMultipleAuthors(outer)
 					fm.AuthorConf = ConfidenceMedium
 				}

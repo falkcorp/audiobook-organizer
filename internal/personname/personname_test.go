@@ -79,6 +79,24 @@ func TestCaselessScriptsAreNotRejected(t *testing.T) {
 	}
 }
 
+// Georgian is written in letters Unicode calls lowercase; Armenian and the
+// other cased scripts write a name with capitals, and a phrase without.
+func TestLooksLikePersonName_CasedNonLatinScripts(t *testing.T) {
+	for _, n := range []string{"გიორგი ბაქრაძე", "შოთა რუსთაველი", "Լևոն Խեչոյան", "Νίκος Καζαντζάκης", "А. С. Пушкин"} {
+		if !LooksLikePersonName(n) || !LooksLikeAuthorCredit(n) {
+			t.Errorf("%q is refused as a person's name", n)
+		}
+	}
+	for _, n := range []string{"լևոն խեչոյան", "мастер и маргарита", "Мастер и Маргарита", "გიორგი", "გიორგი 036"} {
+		if LooksLikePersonName(n) {
+			t.Errorf("%q is taken for a person's name", n)
+		}
+	}
+	if title, author, ok := ChooseAuthorSide("ვეფხისტყაოსანი", "შოთა რუსთაველი", PreferRightOnTie); !ok || author != "შოთა რუსთაველი" || title != "ვეფხისტყაოსანი" {
+		t.Errorf("ChooseAuthorSide = %q, %q, %v", title, author, ok)
+	}
+}
+
 func TestIsValidAuthor(t *testing.T) {
 	for _, c := range []struct {
 		in   string

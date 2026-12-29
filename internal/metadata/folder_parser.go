@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/falkcorp/audiobook-organizer/internal/authorjunk"
 	"github.com/falkcorp/audiobook-organizer/internal/authorname"
@@ -47,6 +48,15 @@ type FolderMetadata struct {
 	SeriesConf     FieldConfidence
 	TitleConf      FieldConfidence
 	NarratorConf   FieldConfidence
+
+	// frozenNames keeps LegacyFolderParse on the author shape of its time,
+	// which knew only words starting with A to Z.
+	frozenNames bool
+}
+
+// folderAuthor is looksLikeFolderAuthor for the parse fm belongs to.
+func (fm *FolderMetadata) folderAuthor(s string) bool {
+	return looksLikeFolderAuthor(s) && (!fm.frozenNames || looksLikeLatinAuthorSegment(s))
 }
 
 // Precompiled patterns — package-level to avoid per-call recompilation.
@@ -443,7 +453,7 @@ func tryParseAuthorSegment(seg string, fm *FolderMetadata) bool {
 	if strings.Contains(seg, " - ") {
 		parts := strings.SplitN(seg, " - ", 2)
 		candidate := strings.TrimSpace(parts[0])
-		if looksLikeFolderAuthor(candidate) {
+		if fm.folderAuthor(candidate) {
 			fm.Authors = splitMultipleAuthors(candidate)
 			fm.AuthorConf = ConfidenceMedium
 			return true
@@ -452,7 +462,7 @@ func tryParseAuthorSegment(seg string, fm *FolderMetadata) bool {
 	}
 
 	// Plain segment: treat whole thing as author if it looks like one.
-	if looksLikeFolderAuthor(seg) {
+	if fm.folderAuthor(seg) {
 		fm.Authors = splitMultipleAuthors(seg)
 		fm.AuthorConf = ConfidenceHigh
 		return true
@@ -475,7 +485,7 @@ func tryExtractAuthorFromDashSplit(seg string, fm *FolderMetadata) {
 	// parts = ["(Series) Title", "Author"]
 	if len(parts) >= 2 {
 		candidate := strings.TrimSpace(parts[len(parts)-1])
-		if looksLikeFolderAuthor(candidate) && fm.AuthorConf == ConfidenceNone {
+		if fm.folderAuthor(candidate) && fm.AuthorConf == ConfidenceNone {
 			fm.Authors = splitMultipleAuthors(candidate)
 			fm.AuthorConf = ConfidenceMedium
 		}
@@ -518,7 +528,18 @@ func looksLikeFolderAuthor(s string) bool {
 //	"Terry Pratchett & Stephen Baxter"
 //	"J. R. R. Tolkien"
 //	"Tolkien, J. R. R."
+//	"Émile Zola", "Александр Пушкин", "村上 春樹"
+//
+// A word that starts outside ASCII is read by the shared predicate
+// (personname.LooksLikePersonName), which knows every script's letters.
 func looksLikeAuthorSegment(s string) bool {
+	return looksLikeLatinAuthorSegment(s) ||
+		slices.ContainsFunc(strings.Fields(s), func(w string) bool { return w[0] >= utf8.RuneSelf }) && personname.LooksLikePersonName(s)
+}
+
+// looksLikeLatinAuthorSegment is looksLikeAuthorSegment for words that start
+// with A to Z.
+func looksLikeLatinAuthorSegment(s string) bool {
 	if len(s) < 3 {
 		return false
 	}
