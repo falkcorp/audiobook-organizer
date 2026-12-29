@@ -271,18 +271,18 @@ test.describe('Operation Monitoring', () => {
     await expect(page.getByText('No active operations.')).toBeVisible();
   });
 
-  test('clears stale completed operations', async ({ page }) => {
+  test('lists a completed operation beside the running one', async ({ page }) => {
     // Arrange — one running op and one terminal op.
     await openActivity(page, { timeline: [runningScan, completedScan] });
-    await expandSection(page, 'Completed');
-    await expect(page.getByText('100 / 100 (100%)')).toBeVisible();
 
     // Act
-    await page.getByRole('button', { name: 'Clear Stale' }).click();
+    await expandSection(page, 'Completed');
 
-    // Assert — the terminal op is dropped; the running one survives.
-    await expect(page.getByText('100 / 100 (100%)')).not.toBeVisible();
+    // Assert — both show. A finished run is history that core keeps, so the
+    // page has no control that drops it.
+    await expect(page.getByText('100 / 100 (100%)')).toBeVisible();
     await expect(page.getByText('20 / 100 (20.00%)')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Clear Stale' })).toHaveCount(0);
   });
 
   test('shows operation error details', async ({ page }) => {
