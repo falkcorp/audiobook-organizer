@@ -602,7 +602,7 @@ func (mfs *Service) FinishApplyFileWorkTimed(ctx context.Context, id, pendingCov
 	defer func() { err = withCoverError(err, coverErr) }()
 	if fileIO || writeTags {
 		if err := mfs.refuseHeld(id, intent); errors.Is(err, ErrWriteBackHeld) {
-			slog.Info("apply file work: the book's audio files are left alone", "reason", err.Error())
+			logger.InfoCtx(ctx, "apply file work: the book's audio files are left alone", "reason", err.Error())
 			fileIO, writeTags = false, false
 		} else if err != nil {
 			return err
@@ -731,7 +731,7 @@ func (mfs *Service) FinishAutoFetchFileWork(ctx context.Context, id, pendingCove
 	coverErr := mfs.downloadAutoFetchCover(id, pendingCoverURL)
 	defer func() { err = withCoverError(err, coverErr) }()
 	if err := mfs.refuseHeld(id, intent); errors.Is(err, ErrWriteBackHeld) {
-		slog.Info("auto-fetch: the book's audio files are left alone", "reason", err.Error())
+		logger.InfoCtx(ctx, "auto-fetch: the book's audio files are left alone", "reason", err.Error())
 		return nil
 	} else if err != nil {
 		return fmt.Errorf("auto-fetch file work: %w", err)
