@@ -41,6 +41,7 @@ export interface SettingsState {
   maintenanceWindowEnd: number;
   autoRenameOnApply: boolean;
   autoWriteTagsOnApply: boolean;
+  tagWritesAlways: boolean;
   verifyAfterWrite: boolean;
 
   // Deluge integration

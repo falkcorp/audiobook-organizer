@@ -135,6 +135,7 @@ var t7Passthrough = []string{
 	"Ready", "InvalidateDedupCache", "InvalidateSeriesCache", "InvalidateSeriesCaches",
 	"InvalidateAuthorCaches", "AuthorMergeDone", "AuthorsResolved", "FlushActivityOp",
 	"ClaimBook", "EnqueueContinuation",
+	"TagWriteState", "TagWriteHolds", "StandAside", "WriteSet", "StillPending", "Playing",
 }
 
 // t7KindRows is each writing kind's gate rows: every gated t7Writer method
@@ -1025,4 +1026,30 @@ func (w *booksT7Writer) PendingBooks() ([]database.BookCore, error) {
 
 func (w *booksT7Writer) WritePending(ctx context.Context, id string, check func() error) error {
 	return w.gate.Err(ctx, "WritePending", w.subject(), func() error { return pendingHead{w.s}.WritePending(ctx, id, check) })
+}
+
+func (w *booksT7Writer) SaveTagWriteState(ctx context.Context, st tagWriteState) error {
+	return w.gate.Err(ctx, "SaveTagWriteState", writer.Ref(string(bookres.Settings), tagWriteStateKey), func() error {
+		return pendingHead{w.s}.SaveTagWriteState(ctx, st)
+	})
+}
+
+func (w *booksT7Writer) TagWriteState() (tagWriteState, error) {
+	return pendingHead{w.s}.TagWriteState()
+}
+
+func (w *booksT7Writer) TagWriteHolds() (map[string]bool, error) {
+	return pendingHead{w.s}.TagWriteHolds()
+}
+
+func (w *booksT7Writer) StandAside(runID string) string { return pendingHead{w.s}.StandAside(runID) }
+
+func (w *booksT7Writer) WriteSet(id string) []string { return pendingHead{w.s}.WriteSet(id) }
+
+func (w *booksT7Writer) StillPending(id string) (bool, error) {
+	return pendingHead{w.s}.StillPending(id)
+}
+
+func (w *booksT7Writer) Playing(ids []string, since time.Time) (bool, error) {
+	return pendingHead{w.s}.Playing(ids, since)
 }

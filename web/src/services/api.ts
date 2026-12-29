@@ -1067,6 +1067,7 @@ export interface Config {
   // Smart apply pipeline
   auto_rename_on_apply?: boolean;
   auto_write_tags_on_apply?: boolean;
+  tag_writes_always?: boolean;
   verify_after_write?: boolean;
 
   // Sub-structs (CFG-1 nested fields)

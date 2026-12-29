@@ -11,7 +11,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
 )
 
@@ -24,7 +23,7 @@ func (s *Server) pendingWriteBackDef() headops.OperationDef {
 	return headops.OperationDef{
 		ID:      pendingWriteBackID,
 		Preview: previewtest.PreviewSpec{Params: pendingParams{}},
-		Timeout: 6 * time.Hour,
+		Timeout: 24 * time.Hour,
 		Run: func(ctx context.Context, raw json.RawMessage, rep taskkit.Reporter) error {
 			var params pendingParams
 			if len(raw) > 0 {
@@ -36,7 +35,7 @@ func (s *Server) pendingWriteBackDef() headops.OperationDef {
 			if err != nil {
 				return err
 			}
-			return pendingCore(ctx, pendingCheckpoint{}, t7HeadCheckpointing(t7HeadEnv(rep, !dry), rep), s.t7HeadMetadataStandDown(rep), pendingHead{s}, s.lockApplyBook, config.Snapshot().PendingWriteBackLimit)
+			return pendingCore(ctx, pendingCheckpoint{}, t7HeadCheckpointing(t7HeadEnv(rep, !dry), rep), s.t7HeadMetadataStandDown(rep), pendingHead{s}, s.lockApplyBook, newPendingRun(true))
 		},
 	}
 }

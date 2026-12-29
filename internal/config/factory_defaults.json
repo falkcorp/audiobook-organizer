@@ -227,7 +227,7 @@
   "OutcomeRecentDays": 0,
   "OutcomeRecentPerStage": 0,
   "OwnerEmail": "",
-  "PendingWriteBackLimit": 2000,
+  "PendingWriteBackLimit": 0,
   "PlaylistDir": "",
   "PublicBaseURL": "",
   "PurgeSoftDeletedAfterDays": 30,
@@ -312,6 +312,7 @@
     ".aax",
     ".aaxc"
   ],
+  "TagWritesAlways": false,
   "TelemetryEnvironment": "prod",
   "Tools.AllowPeriodicOllama": false,
   "Tools.Fpcalc.CustomPath": "",

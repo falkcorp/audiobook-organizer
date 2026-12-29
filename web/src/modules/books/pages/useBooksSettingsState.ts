@@ -138,6 +138,7 @@ export function useBooksSettingsState() {
     // Smart apply pipeline
     autoRenameOnApply: true,
     autoWriteTagsOnApply: true,
+    tagWritesAlways: false,
     verifyAfterWrite: true,
 
     // Deluge integration
@@ -345,6 +346,7 @@ export function useBooksSettingsState() {
         // Smart apply pipeline
         autoRenameOnApply: config.auto_rename_on_apply ?? true,
         autoWriteTagsOnApply: config.auto_write_tags_on_apply ?? true,
+        tagWritesAlways: config.tag_writes_always ?? false,
         verifyAfterWrite: config.verify_after_write ?? true,
 
         // Not served since the F7-09 flip (core.library.protected_paths has no

@@ -495,6 +495,7 @@ export function useSettingsHandlers(params: UseSettingsHandlersParams): UseSetti
         tools: toolsConfig,
         auto_rename_on_apply: settings.autoRenameOnApply,
         auto_write_tags_on_apply: settings.autoWriteTagsOnApply,
+        tag_writes_always: settings.tagWritesAlways,
         verify_after_write: settings.verifyAfterWrite,
         // protected_paths is core.library.protected_paths since the flip, which
         // PUT /config does not accept: it is not sent.
