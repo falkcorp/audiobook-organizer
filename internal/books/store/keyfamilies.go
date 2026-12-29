@@ -135,6 +135,8 @@ var keyFamilies = []KeyFamily{
 	{"cover_text_book:", "cover OCR text index by book", "internal/covertext/covertext.go"},
 	{"deferred_itunes:", "deferred iTunes updates", "internal/books/store/pebble_store_itunes.go"},
 	{"ext_id:", "external id mappings", "internal/books/store/pebble_store_externalids.go"},
+	{"held_import:", "files a scan left for later and books organize did not copy in, with the reason, for the Review page; nothing decides by them", "internal/books/store/held_import.go"},
+	{"import_memo:", "small answers of the import path kept across a restart: the last list of unfinished torrents, when the audio check last measured a file again", "internal/books/store/held_import.go"},
 	{"import_path:", "import paths", "internal/books/store/pebble_store_importpaths.go"},
 	{"itunes:", "iTunes library fingerprints", "internal/books/store/pebble_store_stats.go"},
 	{"itunes_writeback:", "retired: the removed iTunes write-back's durable queue, held removes and status (itunes_writeback:q:, itunes_writeback:held:remove:, itunes_writeback:status); read and deleted only by the legacy cleanup", "internal/server/itunes_writeback_cleanup.go"},

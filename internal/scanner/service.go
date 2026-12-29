@@ -449,6 +449,11 @@ func (ss *ScanService) withScanSetup(ctx context.Context, opID string, req *Scan
 		}
 		restating := *batch
 		restating.Finish = func(row database.ScanPending, done bool, cause error) error {
+			if cause == nil {
+				if err := deferrals.held.store(ctx, ss.db, row.Folder, done); err != nil && ctx.Err() == nil {
+					log.Warn("What the scan held back in %s is not listed for review: %v", row.Folder, err)
+				}
+			}
 			if done && cause == nil {
 				if err := left.remember(ctx, ss.db, row, rules); err != nil && ctx.Err() == nil {
 					log.Warn("Files left alone in %s are not noted, the next scan reads the folder again: %v", row.Folder, err)

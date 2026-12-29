@@ -103,6 +103,8 @@ type ownershipSkip struct {
 	// frozen is set when the file is in the iTunes-managed tree and nothing lists
 	// it: only the import paths decide that.
 	frozen bool
+	// blocked is set when a person put the file's content on the block list.
+	blocked bool
 }
 
 // plainTrash reports a skip that needs nobody's attention: every file is a
@@ -1166,6 +1168,7 @@ func handleOwnershipSkip(ctx context.Context, se *ownershipSkip, skips *Ownershi
 			se.setOwnFiles(owner, files, scanLog)
 			// Nothing is decided about the own files, so they are not noted: one
 			// that then cannot be read keeps its folder in the next scan.
+			noteHeldSkip(ctx, se)
 			noteSkip(ctx, se, slices.DeleteFunc(slices.Clone(files), func(f string) bool { return slices.Contains(se.ownFiles, f) }))
 			if skips != nil {
 				skips.Record(scanLog, se)
@@ -1178,6 +1181,7 @@ func handleOwnershipSkip(ctx context.Context, se *ownershipSkip, skips *Ownershi
 		switch {
 		case errors.Is(aerr, errAppendFrozenITunes):
 			se.Reason = fmt.Sprintf("%d new file(s) arrived for an already-imported book in the iTunes-managed tree; they are not appended (iTunes owns that tree)", len(se.Unowned))
+			noteHeldSkip(ctx, se)
 			noteSkip(ctx, se, files)
 			if skips != nil {
 				skips.Record(scanLog, se)
@@ -1194,12 +1198,14 @@ func handleOwnershipSkip(ctx context.Context, se *ownershipSkip, skips *Ownershi
 			scanLog.Info("scan: appended %d newly arrived file(s) to book %s (%s)", n, se.AppendTo, logger.SanitizeLogValue(se.Path))
 			resynthesizeChaptersAfterAppend(ctx, se.AppendTo, se.Unowned, scanLog)
 			rearmOwnerForRescan(se.AppendTo, scanLog)
+			noteHeldSkip(ctx, se)
 			if skips != nil && len(se.held) > 0 {
 				skips.RecordHeld(scanLog, se)
 			}
 		}
 		return true
 	}
+	noteHeldSkip(ctx, se)
 	noteSkip(ctx, se, files)
 	if skips != nil {
 		skips.Record(scanLog, se)

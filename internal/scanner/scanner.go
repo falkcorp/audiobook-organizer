@@ -2078,7 +2078,11 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 		// Counted and logged like unreadableNew below: no book, no error and no
 		// scan-cache entry, so the next scan looks again.
 		if gap := newBookMissingAudio(&books[idx], exts); gap != nil {
-			deferrals.noteMissingAudio(gap)
+			files := books[idx].SegmentFiles
+			if len(files) == 0 {
+				files = []string{filePath}
+			}
+			deferrals.noteMissingAudio(files, gap)
 			return
 		}
 
@@ -4299,7 +4303,7 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 				defaultLog.Warn("failed to check hash blocklist: %v", err)
 			} else if blocked {
 				defaultLog.Info("Skipping file %s: hash %s is blocked", book.FilePath, hash)
-				return &ownershipSkip{Path: book.FilePath, Reason: "its content hash is on the block list"}, errFileHashBlocked
+				return &ownershipSkip{Path: book.FilePath, Reason: "its content hash is on the block list", blocked: true}, errFileHashBlocked
 			}
 
 			fileHash = stringPtrValue(hash)

@@ -261,8 +261,10 @@ func (orgSvc *Service) newOrganizer() *Organizer {
 
 // NewService creates a new Service.
 func NewService(db Store) *Service {
+	memos, _ := db.(database.ImportMemoStore)
 	return &Service{
-		db: db,
+		db:           db,
+		audioRetries: audioRetryLedger{memos: memos},
 		// Default no-ops for optional callbacks
 		ApplyOrganizedFileMetadata: func(book *database.Book, newPath string) {},
 		ComputeITunesPath:          func(_ string) string { return "" },
@@ -963,6 +965,7 @@ func (orgSvc *Service) filterBooksNeedingOrganization(allBooks []database.Book, 
 		}
 		gate := &audioGate{svc: orgSvc, probesLeft: maxAudioGateProbesPerRun}
 		gatedReasons := gate.evaluate(gated, log)
+		gate.dropPlaced(log)
 		booksToOrganize = make([]database.Book, 0, len(candidates))
 		next := 0 // gated and gatedReasons are in candidates' order
 		for i := range candidates {
@@ -1043,6 +1046,9 @@ type audioGate struct {
 	svc        *Service
 	mu         sync.Mutex
 	probesLeft int
+	// held are the review records as the run began (wasHeld).
+	heldOnce sync.Once
+	held     map[string]database.HeldImport
 }
 
 // audioRecheck carries what the per-book step of an organize run needs to apply
@@ -1986,7 +1992,7 @@ func (orgSvc *Service) organizeBooksHeld(ctx context.Context, booksToOrganize []
 			if recheck != nil && bookIsInLibrary(&listed, recheck.rootDir) && !bookIsInLibrary(&book, recheck.rootDir) {
 				// The filter saw this book inside the library and so did not
 				// gate it; it is outside now. Gate it as the filter would have.
-				if reason := recheckGate.heldReason(&book, log); reason != "" {
+				if reason := recheckGate.judge(&book, log); reason != "" {
 					log.Warn("Organize: holding back %s: it moved out of the library after the filter and %s", book.ID, reason)
 					statsMu.Lock()
 					stats.Skipped++

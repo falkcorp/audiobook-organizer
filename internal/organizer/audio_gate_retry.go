@@ -4,6 +4,9 @@
 package organizer
 
 import (
+	"context"
+	"encoding/json"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -30,13 +33,55 @@ var audioRetryMinInterval = 30 * time.Minute
 var audioRetryNow = time.Now
 
 // audioRetryLedger remembers when the gate last claimed a row that already had a
-// failure on record for re-measurement (claim). It is in memory: a restart empties it, and the first
-// run after one then retries every such row once. That costs one attempt per
-// failed row per restart, and the attempt ceiling still ends it, so persisting
-// a timestamp on the row (a scan-state schema change) was not worth it.
+// failure on record for re-measurement (claim). memos keeps it across a restart;
+// without one, or when it cannot be read, the first run after a start retries
+// every such row once, which the attempt ceiling still ends.
 type audioRetryLedger struct {
-	mu   sync.Mutex
-	last map[string]time.Time // book_file ID -> when it was last re-measured
+	memos  database.ImportMemoStore
+	mu     sync.Mutex
+	loaded bool
+	last   map[string]time.Time // book_file ID -> when it was last re-measured
+}
+
+// audioRetryMemo names the ledger's stored copy.
+const audioRetryMemo = "audio_check_retries"
+
+// load reads the stored copy once. The caller holds mu.
+func (l *audioRetryLedger) load() {
+	if l.loaded {
+		return
+	}
+	l.loaded = true
+	if l.last == nil {
+		l.last = make(map[string]time.Time)
+	}
+	if l.memos == nil {
+		return
+	}
+	raw, err := l.memos.GetImportMemo(context.Background(), audioRetryMemo)
+	if err == nil && raw != nil {
+		err = json.Unmarshal(raw, &l.last)
+	}
+	if err != nil {
+		slog.Warn("organize: when the audio check last measured files again cannot be read; they are measured once more", "error", err)
+	}
+	if l.last == nil {
+		l.last = make(map[string]time.Time)
+	}
+}
+
+// save writes the stored copy. The caller holds mu.
+func (l *audioRetryLedger) save() {
+	if l.memos == nil {
+		return
+	}
+	raw, err := json.Marshal(l.last)
+	if err == nil {
+		err = l.memos.PutImportMemo(context.Background(), audioRetryMemo, raw)
+	}
+	if err != nil {
+		slog.Warn("organize: when the audio check last measured files again is not kept for the next start", "error", err)
+	}
 }
 
 // claim reserves the row's re-measurement: it reports true, and records now as
@@ -61,11 +106,9 @@ func (l *audioRetryLedger) claim(rowID string) bool {
 	now := audioRetryNow()
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.load()
 	if at, ok := l.last[rowID]; ok && now.Sub(at) < audioRetryMinInterval {
 		return false
-	}
-	if l.last == nil {
-		l.last = make(map[string]time.Time)
 	}
 	// Entries older than the gap no longer refuse anything: drop them so the
 	// map holds only recent re-measurements, not every row that ever failed.
@@ -75,6 +118,7 @@ func (l *audioRetryLedger) claim(rowID string) bool {
 		}
 	}
 	l.last[rowID] = now
+	l.save()
 	return true
 }
 
@@ -84,7 +128,9 @@ func (l *audioRetryLedger) claim(rowID string) bool {
 func (l *audioRetryLedger) release(rowID string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.load()
 	delete(l.last, rowID)
+	l.save()
 }
 
 // takeProbe spends one unit of the run's probe budget, or reports that none is
@@ -122,7 +168,7 @@ func needsRetry(state database.BookFileDurationState, lastError string) bool {
 	return false
 }
 
-// evaluate runs heldReason over books on a bounded pool and returns the
+// evaluate runs judge over books on a bounded pool and returns the
 // verdicts index-aligned with books: "" for a book that may be organized, the
 // reason otherwise.
 //
@@ -142,7 +188,7 @@ func (g *audioGate) evaluate(books []database.Book, log logger.Logger) []string 
 		sem <- struct{}{}
 		wg.Go(func() {
 			defer func() { <-sem }()
-			reasons[i] = g.heldReason(&books[i], log)
+			reasons[i] = g.judge(&books[i], log)
 		})
 	}
 	wg.Wait()
