@@ -4,9 +4,11 @@
 package store
 
 import (
-	"log/slog"
+	"context"
 	"runtime"
 	"sync"
+
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
 )
 
 // markRenamedForTags marks the books that name a renamed author or series, whose
@@ -20,7 +22,7 @@ import (
 func (p *PebbleStore) markRenamedForTags(what string, id int, list func(int) ([]BookCore, error)) {
 	books, err := list(id)
 	if err != nil {
-		slog.Error("rename: its books could not be listed, so their files keep the old name", "renamed", what, "id", id, "error", err)
+		logger.ErrorCtx(context.Background(), "rename: its books could not be listed, so their files keep the old name", "renamed", what, "id", id, "error", logger.SanitizeLogErr(err))
 		return
 	}
 	seen := make(map[string]bool, len(books))
@@ -41,8 +43,8 @@ func (p *PebbleStore) markRenamedForTags(what string, id int, list func(int) ([]
 				MarkTagChanges(&before, row, true)
 				return nil
 			}); err != nil {
-				slog.Error("rename: a book could not be marked for write-back, so its files keep the old name",
-					"renamed", what, "id", id, "book", b.ID, "error", err)
+				logger.ErrorCtx(context.Background(), "rename: a book could not be marked for write-back, so its files keep the old name",
+					"renamed", what, "id", id, "book", b.ID, "error", logger.SanitizeLogErr(err))
 			}
 		})
 	}

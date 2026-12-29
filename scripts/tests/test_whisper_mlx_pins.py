@@ -88,6 +88,7 @@ EXPECTED_HEALTH_KEYS = {
     "extract_fingerprint",
     "extract_timeout_s",
     "ffmpeg",
+    "language",
     "machine_id",
     "model",
     "path_pipeline",
@@ -258,6 +259,7 @@ def test_health_has_exactly_these_keys_and_values(pin):
     assert body["device"] == "metal"
     assert body["backend"] == "mlx"
     assert body["model"] == "mlx-community/whisper-small.en-mlx"
+    assert body["language"] == "en"
     assert body["machine_id"] == MACHINE_ID_FOR_OVERRIDE
     assert body["busy_seconds"] == 0.0 and body["busy_limit_seconds"] is None
     assert body["clip_timeout_floor_s"] == 60.0
