@@ -87,22 +87,22 @@ func (c *chapterFixture) applyDetails(res *repairs.PlanResult, opID string, ids 
 
 func wrongBookFields() []givenDetail {
 	return []givenDetail{
-		{"title", "The Demon of Unrest", "The Demon Awakens"},
-		{"narrator", "Will Patton", ""},
-		{"description", "A saga of hubris.", ""},
-		{"publisher", "Random House Audio", "Fantastic Audio"},
-		{"genre", "History", ""},
-		{"asin", "B0CJ4B5W1K", ""},
-		{"isbn13", "9780593861882", ""},
-		{"cover_url", "/covers/demon.jpg", ""},
-		{"series", "Civil War Stories", ""},
-		{"audiobook_release_year", "2024", ""},
-		{"print_year", "2024", "1997"},
-		{"metadata_source", "audible", ""},
-		{"metadata_source_hash", "abc123", ""},
-		{"metadata_review_status", "matched", ""},
-		{"audible_rating_overall", "4.6", ""},
-		{"audible_rating_count", "5120", ""},
+		{"title", "The Demon of Unrest", "The Demon Awakens", nil, false},
+		{"narrator", "Will Patton", "", nil, false},
+		{"description", "A saga of hubris.", "", nil, false},
+		{"publisher", "Random House Audio", "Fantastic Audio", nil, false},
+		{"genre", "History", "", nil, false},
+		{"asin", "B0CJ4B5W1K", "", nil, false},
+		{"isbn13", "9780593861882", "", nil, false},
+		{"cover_url", "/covers/demon.jpg", "", nil, false},
+		{"series", "Civil War Stories", "", nil, false},
+		{"audiobook_release_year", "2024", "", nil, false},
+		{"print_year", "2024", "1997", nil, false},
+		{"metadata_source", "audible", "", nil, false},
+		{"metadata_source_hash", "abc123", "", nil, false},
+		{"metadata_review_status", "matched", "", nil, false},
+		{"audible_rating_overall", "4.6", "", nil, false},
+		{"audible_rating_count", "5120", "", nil, false},
 	}
 }
 
@@ -160,7 +160,7 @@ func TestJunkTitleFixer_GivenDetailsRuntime(t *testing.T) {
 	c := newChapterFixture(t)
 	id := c.wrongBook("/lib/A/Demon")
 	before := c.state(id)
-	res := c.planDetails(givenDetails{BookID: id, Fields: []givenDetail{{"audible_runtime_min", "1041", ""}}})
+	res := c.planDetails(givenDetails{BookID: id, Fields: []givenDetail{{"audible_runtime_min", "1041", "", nil, false}}})
 	require.Equal(t, 1, c.applyDetails(res, "op-runtime", id).Applied)
 	require.Nil(t, c.state(id).book.AudibleRuntimeMin)
 	_, err := audiobooks.NewRevertService(c.st).RevertOperation("op-runtime")
@@ -173,7 +173,7 @@ func TestJunkTitleFixer_GivenDetailsRuntime(t *testing.T) {
 // holds it.
 func TestJunkTitleFixer_GivenDetailsHolds(t *testing.T) {
 	c := newChapterFixture(t)
-	fields := []givenDetail{{"asin", "B0CJ4B5W1K", ""}, {"publisher", "Random House Audio", ""}}
+	fields := []givenDetail{{"asin", "B0CJ4B5W1K", "", nil, false}, {"publisher", "Random House Audio", "", nil, false}}
 	list := func(id string) givenDetails { return givenDetails{BookID: id, Fields: fields} }
 	moved, locked, who, done, late := c.wrongBook("/lib/A/1"), c.wrongBook("/lib/A/2"), c.wrongBook("/lib/Big Finish/3"),
 		c.wrongBook("/lib/A/4"), c.wrongBook("/lib/A/5")
@@ -207,7 +207,7 @@ func TestParseGivenDetails(t *testing.T) {
 		require.Empty(t, got, raw)
 	}
 	one := func(field, from, to string) string {
-		b, _ := json.Marshal(junkTitleParams{Details: []givenDetails{{BookID: "a", Fields: []givenDetail{{field, from, to}}}}})
+		b, _ := json.Marshal(junkTitleParams{Details: []givenDetails{{BookID: "a", Fields: []givenDetail{{Field: field, From: from, To: to}}}}})
 		return string(b)
 	}
 	for name, raw := range map[string]string{
@@ -221,8 +221,11 @@ func TestParseGivenDetails(t *testing.T) {
 		"empty title":     one("title", "Demon", ""),
 		"junk title":      one("title", "Demon", "Track 01"),
 		"set a hash":      one("metadata_source_hash", "", "abc"),
-		"set a narrator":  one("narrator", "", "Tim Gerard Reynolds"),
-		"set a series":    one("series", "A", "B"),
+		"no narrator":     one("narrator", "", "read by narrator"),
+		"junk series":     one("series", "A", "Books"),
+		"number alone":    `{"details":[{"book_id":"a","fields":[{"field":"series","from":"A","to":"","number":2}]}]}`,
+		"number on genre": `{"details":[{"book_id":"a","fields":[{"field":"genre","from":"A","to":"B","number":2}]}]}`,
+		"lock an edition": `{"details":[{"book_id":"a","fields":[{"field":"edition","from":"A","to":"","lock":true}]}]}`,
 		"set a cover":     one("cover_url", "", "/x.jpg"),
 		"bad asin":        one("asin", "x", "not one"),
 		"bad isbn":        one("isbn13", "x", "9780593861883"),
@@ -240,5 +243,100 @@ func TestGivenDetailFields_AreRevertable(t *testing.T) {
 			continue // a credits row, and series_id with series_sequence
 		}
 		require.True(t, undo.IsRevertableBookField(field), field)
+	}
+}
+
+// revertDetails undoes an apply and expects the book as before it, unlocked.
+func (c *chapterFixture) revertDetails(opID, id string, before bookState) {
+	c.t.Helper()
+	rev, err := audiobooks.NewRevertService(c.st).RevertOperation(opID)
+	require.NoError(c.t, err)
+	require.Zero(c.t, rev.Failed, "%+v", rev)
+	undone := c.state(id)
+	undone.book.MetadataUpdatedAt = before.book.MetadataUpdatedAt
+	require.Equal(c.t, before, undone)
+	locked, err := database.LockedUserFields(c.st, id)
+	require.NoError(c.t, err)
+	require.Empty(c.t, locked)
+}
+
+// A list can name the right series and readers. The left series survives the
+// cleanups until the undo, another author's series of the same name is not
+// joined, and a rescan finds every written field locked.
+func TestJunkTitleFixer_GivenDetailsSetSeriesAndNarrators(t *testing.T) {
+	c := newChapterFixture(t)
+	id := c.wrongBook("/lib/A/Demon")
+	before := c.state(id)
+	other, err := c.st.CreateAuthor("Somebody Else")
+	require.NoError(t, err)
+	foreign, err := c.st.CreateSeries("The DemonWars Saga", &other.ID)
+	require.NoError(t, err)
+
+	number := 1
+	res := c.planDetails(givenDetails{BookID: id, Fields: []givenDetail{
+		{Field: "series", From: "Civil War Stories", To: "The DemonWars Saga", Number: &number},
+		{Field: "narrator", From: "Will Patton", To: "Tim Gerard Reynolds & Will Patton"},
+	}})
+	require.Empty(t, res.Rows[0].Skipped, res.Rows[0].SkipReason)
+	require.Equal(t, "3", res.Rows[0].Current["series_position"])
+	require.Equal(t, "1", res.Rows[0].Proposed["series_position"])
+	require.Equal(t, before, c.state(id), "a preview writes nothing")
+	require.Equal(t, 1, c.applyDetails(res, "op-set", id).Applied)
+
+	after := c.state(id)
+	require.NotEqual(t, foreign.ID, *after.book.SeriesID, "two authors' series of one name stay two")
+	s, err := c.st.GetSeriesByID(*after.book.SeriesID)
+	require.NoError(t, err)
+	require.Equal(t, "The DemonWars Saga", s.Name)
+	require.Equal(t, before.book.AuthorID, s.AuthorID)
+	require.Equal(t, 1, *after.book.SeriesSequence)
+	require.Equal(t, "Tim Gerard Reynolds & Will Patton", *after.book.Narrator)
+	require.Nil(t, after.book.NarratorsJSON)
+	require.Len(t, after.narrators, 2)
+	require.Equal(t, before.narrators[0].NarratorID, after.narrators[1].NarratorID, "a known reader is not created twice")
+	require.Equal(t, before.authors, after.authors)
+	require.Nil(t, after.book.MetadataUpdatedAt, "nothing is queued for the tag writer")
+	locked, err := database.LockedUserFields(c.st, id)
+	require.NoError(t, err)
+	require.Equal(t, map[string]bool{"series_name": true, "series_position": true, "narrator": true}, locked)
+
+	require.ErrorIs(t, c.st.DeleteSeries(*before.book.SeriesID), database.ErrSeriesHeld)
+	c.revertDetails("op-set", id, before)
+}
+
+// Emptying a series with lock keeps it empty; without a number the old one goes
+// when the series changes; a new spelling of the same series is a rename, which
+// a list of books cannot make.
+func TestJunkTitleFixer_GivenDetailsSeriesShapes(t *testing.T) {
+	c := newChapterFixture(t)
+	from := "Civil War Stories"
+	one := func(id string, d givenDetail) givenDetails { return givenDetails{BookID: id, Fields: []givenDetail{d}} }
+	empty, noNumber, renumber, respell := c.wrongBook("/lib/A/1"), c.wrongBook("/lib/A/2"), c.wrongBook("/lib/A/3"), c.wrongBook("/lib/A/4")
+	five, three := 5, 3
+	res := c.planDetails(
+		one(empty, givenDetail{Field: "series", From: from, Lock: true}),
+		one(noNumber, givenDetail{Field: "series", From: from, To: "DemonWars"}),
+		one(renumber, givenDetail{Field: "series", From: from, To: from, Number: &five}),
+		one(respell, givenDetail{Field: "series", From: from, To: "civil war stories", Number: &three}),
+	)
+	require.Equal(t, junkSkipNeedsManual, res.Rows[3].Skipped)
+	before := map[string]bookState{empty: c.state(empty), noNumber: c.state(noNumber), renumber: c.state(renumber)}
+	require.Equal(t, 3, c.applyDetails(res, "op-shapes", empty, noNumber, renumber).Applied)
+
+	require.Nil(t, c.state(empty).book.SeriesID)
+	locked, err := database.LockedUserFields(c.st, empty)
+	require.NoError(t, err)
+	require.Equal(t, map[string]bool{"series_name": true, "series_position": true}, locked)
+	require.NotNil(t, c.state(noNumber).book.SeriesID)
+	require.Nil(t, c.state(noNumber).book.SeriesSequence)
+	require.Equal(t, before[renumber].book.SeriesID, c.state(renumber).book.SeriesID)
+	require.Equal(t, 5, *c.state(renumber).book.SeriesSequence)
+
+	_, err = audiobooks.NewRevertService(c.st).RevertOperation("op-shapes")
+	require.NoError(t, err)
+	for id, b := range before {
+		now := c.state(id)
+		now.book.MetadataUpdatedAt = b.book.MetadataUpdatedAt
+		require.Equal(t, b, now)
 	}
 }
