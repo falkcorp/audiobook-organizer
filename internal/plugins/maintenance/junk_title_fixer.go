@@ -776,9 +776,9 @@ type junkDecision struct {
 }
 
 // Writes implements repairs.Fixer: JournalStep (operations) and LockFields (field_states, and the
-// pre-migration preference blob it deletes: user_state), and CreateSeries (series) for a given title
-// that names a new one, SetFileTitle (book_files) for given chapter names, and ModifyBookAndCredits
-// (authors) for given details that empty the narrator.
+// pre-migration preference blob it deletes: user_state), and CreateSeries and HoldSeries (series) for a
+// given series, SetFileTitle (book_files) for given chapter names, and CreateNarrator and
+// ModifyBookAndCredits (authors) for a given narrator.
 func (f *junkTitleFixer) Writes() []bookres.Resource {
 	return []bookres.Resource{bookres.Authors, bookres.Series, bookres.BookFiles, bookres.FieldStates, bookres.UserState, bookres.Operations}
 }
