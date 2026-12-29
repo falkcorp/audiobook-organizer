@@ -279,6 +279,7 @@ func TestJunkTitleFixer_GivenDetailsSetSeriesAndNarrators(t *testing.T) {
 	}})
 	require.Empty(t, res.Rows[0].Skipped, res.Rows[0].SkipReason)
 	require.Equal(t, "3", res.Rows[0].Current["series_position"])
+	require.Equal(t, []string{"the book goes to a new series row"}, res.Rows[0].Evidence)
 	require.Equal(t, "1", res.Rows[0].Proposed["series_position"])
 	require.Equal(t, before, c.state(id), "a preview writes nothing")
 	require.Equal(t, 1, c.applyDetails(res, "op-set", id).Applied)

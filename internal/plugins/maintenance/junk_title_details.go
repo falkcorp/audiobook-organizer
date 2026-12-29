@@ -266,9 +266,15 @@ func (f *junkTitleFixer) evaluateGivenDetails(st FixerStores, g givenDetails) (r
 					return repairs.Row{}, terr
 				}
 				w.authorID, w.newSeries, w.toSeq = copyIntPtr(b.AuthorID), d.To, copyIntPtr(d.Number)
+				joins := "a new series row"
 				if target != nil {
 					w.toSeries, w.newSeries, r.Proposed[d.Field] = &target.ID, "", target.Name
+					joins = fmt.Sprintf("series row %d", target.ID)
+					if target.AuthorID == nil {
+						joins += ", which names no author"
+					}
 				}
+				r.Evidence = append(r.Evidence, "the book goes to "+joins)
 				if d.Number != nil || b.SeriesSequence != nil {
 					r.Current["series_position"], r.Proposed["series_position"] = intPtrString(b.SeriesSequence), intPtrString(d.Number)
 				}
