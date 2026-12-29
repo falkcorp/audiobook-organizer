@@ -1,0 +1,1 @@
+- [ ] **LEFTOVER-WRITE-COPIES** The temp file cleanup (`internal/sweep`) does not know the `.writetmp-*` copies a cut-off tag write leaves, so they keep their space. Let it remove old ones (`audioext.IsScratch`), but never one a book's file row or path names: that book plays it, and needs its real file back first.

@@ -13,6 +13,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/audioext"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
@@ -40,7 +41,7 @@ func AudioFilesInDir(dir string) []string {
 	exts := config.SupportedExtensionSet()
 	var files []string
 	for _, e := range entries {
-		if e.IsDir() || !exts.MatchPath(e.Name()) {
+		if e.IsDir() || !exts.MatchPath(e.Name()) || audioext.IsScratch(e.Name()) {
 			continue
 		}
 		files = append(files, filepath.Join(dir, e.Name()))

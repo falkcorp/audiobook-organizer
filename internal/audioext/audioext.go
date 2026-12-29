@@ -146,6 +146,24 @@ func (s Set) MatchPath(path string) bool {
 	return s[strings.ToLower(filepath.Ext(path))]
 }
 
+// WriteTempPrefix starts the name of the copy a tag write works on, beside the
+// audio file and with its extension (fileops.WriteTagsSafe).
+const WriteTempPrefix = ".writetmp-"
+
+// TranscodeTempMark is in the name of a conversion's unfinished output, before
+// its extension (transcode's scratch files).
+const TranscodeTempMark = "-transcode.tmp"
+
+// IsScratch reports whether path is a file the app was still making: it has an
+// audio extension, but it is no part of the library. It is there while a write
+// runs, and for good when the app stopped in the middle of one. Anything that
+// lists a folder's audio to find new files must leave it out. It is not part of
+// MatchPath, which is also asked whether a book's own path is a file.
+func IsScratch(path string) bool {
+	name := filepath.Base(path)
+	return strings.HasPrefix(name, WriteTempPrefix) || strings.Contains(name, TranscodeTempMark+".")
+}
+
 // Sorted returns the set's extensions in lexical order, for logging and for
 // op parameters that surface the effective list to a user.
 func (s Set) Sorted() []string {
