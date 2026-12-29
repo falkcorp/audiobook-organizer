@@ -315,7 +315,11 @@ func discFoldersMetadata(book *Book) (*metadata.AssembledMetadata, error) {
 	if err != nil {
 		return nil, err
 	}
-	folder, err := metadata.ExtractMetadataFromFolderWith(book.discWork, FolderNameEvidence())
+	ev := FolderNameEvidence()
+	if bm.AuthorSource == metadata.AuthorSourceTag {
+		ev = ev.WithTagAuthors(bm.Authors)
+	}
+	folder, err := metadata.ExtractMetadataFromFolderWith(book.discWork, ev)
 	if err != nil {
 		return nil, err
 	}

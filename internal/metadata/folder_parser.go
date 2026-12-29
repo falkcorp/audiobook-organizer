@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/falkcorp/audiobook-organizer/internal/authorjunk"
 	"github.com/falkcorp/audiobook-organizer/internal/authorname"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/personname"
@@ -385,6 +386,19 @@ func folderBookName(s string, fm *FolderMetadata, ev NameEvidence) string {
 	}
 	if b.Name != "" {
 		return strings.TrimSpace(b.Name)
+	}
+	// "23 - The Example": a number in front of a name is the book's place in
+	// its series, never its title. A year in front is already gone, and in
+	// "300 - A LitRPG Adventure" the number is all the name there is.
+	if num, rest, ok := strings.Cut(b.Title, " - "); ok {
+		rest = strings.TrimSpace(rest)
+		if m := bareNumberSegRe.FindStringSubmatch(strings.TrimSpace(num)); m != nil && bookNameLetterRe.MatchString(rest) &&
+			!IsUnsearchableTitle(rest) && !authorjunk.IsGenreTagline(rest) {
+			if pos, err := strconv.Atoi(strings.Split(m[1], ".")[0]); err == nil && fm.SeriesPosition == 0 {
+				fm.SeriesPosition = pos
+			}
+			return folderBookName(rest, fm, ev)
+		}
 	}
 	// No book name behind a slot: the folder convention "<title> - <more>"
 	// keeps its first field, as before ParseBookName ("'Salem's Lot - 4" is

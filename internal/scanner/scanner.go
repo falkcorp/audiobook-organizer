@@ -5353,7 +5353,7 @@ func seriesFromTitle(b *Book) {
 		}
 	}
 	series, position := matcher.IdentifySeries(b.Title, b.FilePath, b.Author)
-	if b.Series == "" && series != "" {
+	if b.Series == "" && !strings.EqualFold(series, b.Title) {
 		b.Series = series
 	}
 	if b.Position == 0 && position > 0 {
