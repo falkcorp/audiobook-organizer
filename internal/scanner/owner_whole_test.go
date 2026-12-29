@@ -5,6 +5,7 @@ package scanner
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -245,4 +246,79 @@ func TestCoalescedChaptersStayWithTheirBooks(t *testing.T) {
 		require.False(t, f.needsRescan(t, id))
 	}
 	require.Equal(t, before, f.everything(t))
+}
+
+// TestOwnersReadWholeKeepTheirDetails: what a person or a match put on the book
+// stays, for a listed and for a hidden owner, and only empty fields are filled. A
+// trashed or merged-away book with records of the same files is not written at all.
+func TestOwnersReadWholeKeepTheirDetails(t *testing.T) {
+	for _, hidden := range []bool{false, true} {
+		t.Run(fmt.Sprintf("hidden=%v", hidden), func(t *testing.T) {
+			f := newOwnersFixture(t)
+			var files []string
+			for i := 1; i <= 4; i++ {
+				folder := []string{"Early", "Late"}[(i-1)/2]
+				files = append(files, f.file(t, fmt.Sprintf("%s/Hush %02d.mp3", folder, i), "Other Album", "Gotham Press"))
+			}
+			trashed := f.book(t, "Trashed", filepath.Join(f.dir, "Early"), files...)
+			merged := f.book(t, "Merged", filepath.Join(f.dir, "Late"), files...)
+			author, err := f.store.CreateAuthor("Jeph Loeb")
+			require.NoError(t, err)
+			series, err := f.store.CreateSeries("Batman", &author.ID)
+			require.NoError(t, err)
+			id := f.book(t, "Batman: Hush", files[0], files...)
+			_, err = f.store.ModifyBook(id, func(b *database.Book) error {
+				b.AuthorID, b.SeriesID, b.SeriesSequence = &author.ID, &series.ID, new(3)
+				b.Narrator, b.Publisher, b.Language, b.ASIN = new("Jim Dale"), new("DC"), new("en"), new("B00ABCDEFG")
+				b.Duration, b.LibraryState, b.IsPrimaryVersion = new(4321), new("organized"), new(!hidden)
+				return nil
+			})
+			require.NoError(t, err)
+			_, err = f.store.ModifyBook(trashed, func(b *database.Book) error { b.MarkedForDeletion = new(true); return nil })
+			require.NoError(t, err)
+			_, err = f.store.ModifyBook(merged, func(b *database.Book) error { b.MergedIntoBookID = &id; return nil })
+			require.NoError(t, err)
+			require.NoError(t, f.store.MarkNeedsRescan(id))
+			get := func(id string) *database.Book {
+				b, err := f.store.GetBookByID(id)
+				require.NoError(t, err)
+				return b
+			}
+			before, t0, m0 := get(id), get(trashed), get(merged)
+
+			books, refused, _ := f.walk(t)
+			require.Zero(t, refused)
+			require.Equal(t, []string{id}, wholeReads(books))
+			require.False(t, f.needsRescan(t, id), "precondition: the book was read")
+			after := get(id)
+			changed := map[string]bool{}
+			a, b := asMap(t, before), asMap(t, after)
+			for k := range b {
+				if fmt.Sprint(a[k]) != fmt.Sprint(b[k]) {
+					changed[k] = true
+				}
+			}
+			for k := range a {
+				if _, ok := b[k]; !ok {
+					changed[k] = true
+				}
+			}
+			require.Equal(t, before.FilePath, after.FilePath)
+			for _, k := range []string{"title", "author_id", "series_id", "series_sequence", "narrator", "publisher",
+				"language", "asin", "duration", "library_state", "is_primary_version", "file_path"} {
+				require.False(t, changed[k], "%s was changed: %v -> %v", k, a[k], b[k])
+			}
+			require.Equal(t, t0, get(trashed), "the trashed book was written")
+			require.Equal(t, m0, get(merged), "the merged-away book was written")
+		})
+	}
+}
+
+func asMap(t *testing.T, b *database.Book) map[string]any {
+	t.Helper()
+	raw, err := json.Marshal(b)
+	require.NoError(t, err)
+	m := map[string]any{}
+	require.NoError(t, json.Unmarshal(raw, &m))
+	return m
 }
