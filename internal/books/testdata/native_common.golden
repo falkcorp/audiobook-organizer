@@ -1048,7 +1048,7 @@ Perms.Start = req:95c78e78
 Perms.Manage = req:db0672bc
 Resume = continue
 ConcurrencyKey = "books.fix.metadata"
-Enqueues = ["books.repairs.maintenance.auto-filled-status" "books.repairs.maintenance.refetch-lost-candidates" "books.repairs.maintenance.tag-franchise" "books.repairs.maintenance.version-twin-metadata" "books.repairs.maintenance.outdated-file-names" "books.maintenance.tag-backfill" "books.maintenance.external-id-backfill" "books.maintenance.name-identifiers-backfill" "books.maintenance.duration-backfill" "books.maintenance.chapters-backfill" "books.maintenance.folder-cover-backfill" "books.maintenance.recompute-book-aggregates" "books.maintenance.backfill-metadata-source-hash" "books.maintenance.scan-composer-tags" "books.maintenance.scan-duration-mismatch" "books.maintenance.backfill-file-hashes" "books.maintenance.chapters-verify" "books.maintenance.cover-text-read" "books.maintenance.metadata-refresh" "books.maintenance.bulk-write-back" "books.maintenance.movement-atom-cleanup"]
+Enqueues = ["books.repairs.maintenance.auto-filled-status" "books.repairs.maintenance.refetch-lost-candidates" "books.repairs.maintenance.tag-franchise" "books.repairs.maintenance.version-twin-metadata" "books.repairs.maintenance.outdated-file-names" "books.maintenance.tag-backfill" "books.maintenance.external-id-backfill" "books.maintenance.name-identifiers-backfill" "books.maintenance.duration-backfill" "books.maintenance.chapters-backfill" "books.maintenance.folder-cover-backfill" "books.maintenance.recompute-book-aggregates" "books.maintenance.backfill-metadata-source-hash" "books.maintenance.scan-composer-tags" "books.maintenance.scan-duration-mismatch" "books.maintenance.backfill-file-hashes" "books.maintenance.chapters-provider" "books.maintenance.chapters-verify" "books.maintenance.cover-text-read" "books.maintenance.metadata-refresh" "books.maintenance.bulk-write-back" "books.maintenance.movement-atom-cleanup"]
 Priority = 2
 Timeout = 24h0m0s
 Ready = ["books.memdb"]
@@ -1828,6 +1828,21 @@ Resume = continue
 ConcurrencyKey = "books.maintenance.probe-directory-books"
 Priority = 1
 Timeout = 24h0m0s
+Ready = ["books.memdb"]
+
+== books.maintenance.chapters-provider
+Title = "Fill chapters from Audible's chapter lists"
+Help = "Fills the chapters of single-file books that show as one long chapter, from Audible's own chapter list (fetched from Audnexus by the book's ASIN). A list is used only when its recording is as long as the file (within tolerance_sec, default 5, with or without Audible's opening and closing jingle) and the narrator announces the chapters where the list says: about 20 seconds around each chapter start go to the whisper worker, which reads the file itself. A list of another length, or one the narration contradicts, is refused and shown in the chapter review queue; when the narrator does not announce chapters, nothing is stored and nothing is refused. Books that already have a real chapter list, multi-file books and the franchises held for manual handling are left alone. Preview fetches the lists and reports how each one fits, with no worker and no write. limit (default 20, at most 1000) looks up that many books in id order; after goes on from an earlier run's last_book_id; book_ids names the books instead. {\"remove\": true} with book_ids undoes a fill."
+Effects.declared = true
+Effects.writes = [{Module="books" Kind="books"} {Module="books" Kind="review_items"} {Module="books" Kind="ai_journal"}]
+Effects.perItem = [{Module="books" Kind="books"}]
+Perms.Start = req:db0672bc
+Perms.Manage = req:db0672bc
+Resume = continue
+ConcurrencyKey = "books.maintenance.chapters-provider"
+Priority = 1
+Timeout = 12h0m0s
+ProgressTimeout = 30m0s
 Ready = ["books.memdb"]
 
 == books.maintenance.chapters-verify

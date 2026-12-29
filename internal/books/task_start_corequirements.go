@@ -224,6 +224,7 @@ var booksStartCoRequirements = []tasks.StartCoRequirement{
 	{Kind: "books.maintenance.bulk-deluge-import", Need: floorScan},
 	{Kind: "books.maintenance.bulk-write-back", Need: floorScan},
 	{Kind: "books.maintenance.chapters-backfill", Need: floorScan},
+	{Kind: "books.maintenance.chapters-provider", None: reasonNoHEADStart},
 	{Kind: "books.maintenance.chapters-verify", Need: floorScan},
 	{Kind: "books.maintenance.cleanup-activity-log", None: reasonSettingsRoute},
 	{Kind: "books.maintenance.cleanup-empty-folders", Need: floorScan},

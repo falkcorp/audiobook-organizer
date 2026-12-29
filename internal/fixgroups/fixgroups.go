@@ -282,6 +282,7 @@ var groups = []Group{
 			on(mt("scan-composer-tags")),
 			check(mt("scan-duration-mismatch")),
 			off(mt("backfill-file-hashes"), whySlow),
+			off(mt("chapters-provider"), "Fetches chapter lists from the network and transcribes narration to check them; slow."),
 			off(mt("chapters-verify"), "Transcribes narration to check chapters; slow."),
 			off(mt("cover-text-read"), whyAI),
 			off(mt("metadata-refresh"), whyNetwork),

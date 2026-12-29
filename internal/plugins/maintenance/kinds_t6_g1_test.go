@@ -340,7 +340,7 @@ func t6AllNativeKinds(t *testing.T) []tasks.Definition {
 	g4, err := t6g4Kinds(g4deps, nil)
 	require.NoError(t, err)
 	groups := map[string][]tasks.Definition{
-		"native": {authorASINBackfillNative(nil, nil, nil), reviewHoldPayloadCheckDef(nil, nil)},
+		"native": {authorASINBackfillNative(nil, nil, nil), chaptersProviderNative(nil, t6g4Deps{}, nil), reviewHoldPayloadCheckDef(nil, nil)},
 		"g1":     p.t6g1Kinds(fakeT6G1Deps(t), nil),
 		"g2":     p.t6g2Kinds(newT6G2Fakes(t).deps(), nil),
 		"g3":     p.t6g3Kinds(fakeT6G3Deps(t), nil),

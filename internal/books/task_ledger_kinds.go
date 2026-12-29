@@ -132,6 +132,7 @@ var taskLedgerKinds = []tasks.Kind{
 	"books.maintenance.bulk-deluge-import",
 	"books.maintenance.bulk-write-back",
 	"books.maintenance.chapters-backfill",
+	"books.maintenance.chapters-provider",
 	"books.maintenance.chapters-verify",
 	"books.maintenance.cleanup-activity-log",
 	"books.maintenance.cleanup-empty-folders",

@@ -126,6 +126,7 @@ var t6KindEffectsPinned = map[tasks.Kind]t6EffectsPin{
 	"books.maintenance.temp-file-cleanup":                  {writes: "activity files", reads: "", deletes: ""},
 	"books.maintenance.tombstone-cleanup":                  {writes: "authors", reads: "", deletes: ""},
 	"books.maintenance.transcode-temp-cleanup":             {writes: "files", reads: "", deletes: ""},
+	"books.maintenance.chapters-provider":                  {writes: "ai_journal books review_items", reads: "", deletes: ""},
 	"books.maintenance.chapters-verify":                    {writes: "ai_journal", reads: "", deletes: ""},
 	"books.maintenance.transcribe-book-intros":             {writes: "ai_journal book_files books files indexes metadata_cache", reads: "", deletes: ""},
 	"books.maintenance.transcribe-file-intros":             {writes: "book_files books indexes metadata_cache", reads: "", deletes: ""}, // F5-18h: a parent; HEAD's declaration, it HOLDS nothing (Subjects), see batchParentHolds
