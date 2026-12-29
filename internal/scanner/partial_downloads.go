@@ -5,6 +5,7 @@ package scanner
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
+	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
@@ -47,9 +49,11 @@ var (
 func SetUnfinishedDownloadsSource(fn UnfinishedDownloadsFunc) {
 	unfinishedMu.Lock()
 	defer unfinishedMu.Unlock()
+	replaced := unfinishedSource != nil || fn == nil
 	unfinishedSource = fn
-	// What the previous source last reported describes another client.
-	forgetLastKnownUnfinished()
+	// What the previous source last reported describes another client. The first
+	// source after a start is the one the kept answer came from.
+	forgetLastKnownUnfinished(replaced)
 }
 
 func currentUnfinishedSource() UnfinishedDownloadsFunc {
@@ -79,9 +83,8 @@ var lastKnownUnfinishedMaxAge = 24 * time.Hour
 var scanNow = time.Now
 
 // lastKnownUnfinished is the content paths the last SUCCESSFUL torrent-list call
-// reported, shared by every scan in this process. It is in memory: a restart
-// during an outage loses it, and the first scan after that restart falls back to
-// the quiet window alone (a download that stalled longer than it is then read).
+// reported, shared by every scan in this process and kept in the store
+// (unfinishedMemo), so a restart during an outage does not lose it.
 // An empty list is a real answer ("nothing is downloading") and is kept, so an
 // outage never revives an older, longer list.
 var (
@@ -90,24 +93,59 @@ var (
 	lastKnownAt   time.Time
 )
 
-func rememberUnfinished(paths []string) {
+// unfinishedMemo names the stored copy of the last known answer.
+const unfinishedMemo = "unfinished_torrents"
+
+type unfinishedAnswer struct {
+	Paths []string  `json:"paths"`
+	At    time.Time `json:"at"`
+}
+
+func rememberUnfinished(ctx context.Context, paths []string, log logger.Logger) {
 	lastKnownMu.Lock()
 	defer lastKnownMu.Unlock()
 	lastKnownPath = append([]string(nil), paths...)
 	lastKnownAt = scanNow()
+	if err := storeUnfinished(ctx, unfinishedAnswer{Paths: lastKnownPath, At: lastKnownAt}); err != nil {
+		log.Warn("Partial-download check: the list of unfinished torrents could not be kept for the next start: %v", err)
+	}
 }
 
-func forgetLastKnownUnfinished() {
+func storeUnfinished(ctx context.Context, a unfinishedAnswer) error {
+	memos, ok := getStore().(database.ImportMemoStore)
+	if !ok {
+		return nil
+	}
+	data, err := json.Marshal(a)
+	if err != nil {
+		return err
+	}
+	return memos.PutImportMemo(ctx, unfinishedMemo, data)
+}
+
+// forgetLastKnownUnfinished drops the answer, with stored also the kept one.
+func forgetLastKnownUnfinished(stored bool) {
 	lastKnownMu.Lock()
 	defer lastKnownMu.Unlock()
 	lastKnownPath, lastKnownAt = nil, time.Time{}
+	if stored {
+		if err := storeUnfinished(context.Background(), unfinishedAnswer{}); err != nil {
+			defaultLog.Warn("the kept list of unfinished torrents could not be dropped: %v", err)
+		}
+	}
 }
 
 // recallUnfinished returns the last known paths and their age, or ok=false when
 // there is none or it is older than lastKnownUnfinishedMaxAge.
-func recallUnfinished() (paths []string, age time.Duration, ok bool) {
+func recallUnfinished(ctx context.Context) (paths []string, age time.Duration, ok bool) {
 	lastKnownMu.Lock()
 	defer lastKnownMu.Unlock()
+	if memos, has := getStore().(database.ImportMemoStore); has && lastKnownAt.IsZero() {
+		var a unfinishedAnswer
+		if raw, err := memos.GetImportMemo(ctx, unfinishedMemo); err == nil && raw != nil && json.Unmarshal(raw, &a) == nil {
+			lastKnownPath, lastKnownAt = a.Paths, a.At
+		}
+	}
 	if lastKnownAt.IsZero() {
 		return nil, 0, false
 	}
@@ -346,6 +384,9 @@ type scanDeferrals struct {
 	unreadableSamples []string
 	missingSamples    []string
 	recentSamples     []string
+
+	// held is what the run held back, by folder, for the Review page.
+	held heldRun
 }
 
 type scanDeferralsKey struct{}
@@ -377,7 +418,7 @@ func withScanDeferrals(ctx context.Context) (out context.Context, d *scanDeferra
 // timeout) leaves unknown which files belong to a download, and two things then
 // stand in for the answer:
 //
-//   - the last SUCCESSFUL answer, kept in this process for up to
+//   - the last SUCCESSFUL answer, kept across restarts for up to
 //     lastKnownUnfinishedMaxAge. A torrent that was downloading when Deluge went
 //     away is almost always still on that list, including one that has stalled for
 //     hours, which is exactly what the quiet window below cannot see. Content
@@ -387,8 +428,7 @@ func withScanDeferrals(ctx context.Context) (out context.Context, d *scanDeferra
 //     back (holdRecent), the one cheap signal that a file is still being written.
 //
 // RESIDUAL RISK, narrower than it was: a torrent Deluge was never asked about
-// (added during the outage, or the process restarted during it, which empties
-// the in-memory answer, or an outage longer than the max age) that has stalled
+// (added during the outage, or an outage longer than the max age) that has stalled
 // for longer than the quiet window is read. The audio gate then still holds the
 // book unless its audio happens to read as complete (a fast-start, preallocated
 // file can), so this is a reduction, not a proof. The error case is warned about
@@ -403,7 +443,7 @@ func (d *scanDeferrals) ensureFetched(ctx context.Context, log logger.Logger, gu
 		paths, err := fetchBounded(ctx, log, src, unfinishedFetchTimeout)
 		if err != nil {
 			d.fetchFailed = true
-			prev, age, ok := recallUnfinished()
+			prev, age, ok := recallUnfinished(ctx)
 			if !ok {
 				log.Warn("Partial-download check unavailable (%v): files in torrents that are still downloading are NOT being skipped on this scan, and there is no recent answer to fall back on; only audio files modified in the last %s are held back, so a download that has stalled longer than that will be scanned", err, degradedQuietWindow)
 				return
@@ -414,7 +454,7 @@ func (d *scanDeferrals) ensureFetched(ctx context.Context, log logger.Logger, gu
 			d.install(prev, guards, log)
 			return
 		}
-		rememberUnfinished(paths)
+		rememberUnfinished(ctx, paths, log)
 		d.install(paths, guards, log)
 	})
 }
@@ -532,6 +572,7 @@ func (d *scanDeferrals) notePartial(path string, folder bool) {
 		d.partialFolders.Add(1)
 	} else {
 		d.partialFiles.Add(1)
+		d.held.add(database.HeldNote{Kind: database.HeldDownloading}, path)
 	}
 	d.mu.Lock()
 	if len(d.partialSamples) < deferralSampleSize {
@@ -561,6 +602,7 @@ func (d *scanDeferrals) holdRecent(e fs.DirEntry) bool {
 
 func (d *scanDeferrals) noteRecent(path string) {
 	d.recentFiles.Add(1)
+	d.held.add(database.HeldNote{Kind: database.HeldRecent}, path)
 	d.mu.Lock()
 	if len(d.recentSamples) < deferralSampleSize {
 		d.recentSamples = append(d.recentSamples, logger.SanitizeLogValue(path))
@@ -570,6 +612,7 @@ func (d *scanDeferrals) noteRecent(path string) {
 
 func (d *scanDeferrals) noteUnreadable(path string) {
 	d.unreadable.Add(1)
+	d.held.add(database.HeldNote{Kind: database.HeldUnreadable}, path)
 	d.mu.Lock()
 	if len(d.unreadableSamples) < deferralSampleSize {
 		d.unreadableSamples = append(d.unreadableSamples, logger.SanitizeLogValue(path))
@@ -577,8 +620,9 @@ func (d *scanDeferrals) noteUnreadable(path string) {
 	d.mu.Unlock()
 }
 
-func (d *scanDeferrals) noteMissingAudio(why error) {
+func (d *scanDeferrals) noteMissingAudio(files []string, why error) {
 	d.missingAudio.Add(1)
+	d.held.add(database.HeldNote{Kind: database.HeldMissingAudio, Reason: why.Error()}, files...)
 	d.mu.Lock()
 	if len(d.missingSamples) < deferralSampleSize {
 		d.missingSamples = append(d.missingSamples, logger.SanitizeLogValue(why.Error()))
