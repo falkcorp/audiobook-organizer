@@ -167,7 +167,7 @@ func TestPipeline_FetchMetadata_MultiSourceFallback(t *testing.T) {
 
 	// 5. Call FetchMetadataForBook
 	svc := metafetch.NewService(env.Store)
-	resp, err := svc.FetchMetadataForBook(context.Background(), book.ID, metafetch.Unattended)
+	resp, err := svc.FetchMetadataForBook(context.Background(), book.ID, metafetch.Interactive)
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 
@@ -176,6 +176,12 @@ func TestPipeline_FetchMetadata_MultiSourceFallback(t *testing.T) {
 	// auto-fetch, owner decision 2026-10-06), so the chain moved on.
 	assert.Equal(t, "Audible", resp.Source)
 	assert.Positive(t, gbHits.Load(), "Google Books was never asked: the test would pass without the review-only skip")
+
+	// 6b. A job nobody waits on never asks Google Books (metafetch.BackgroundChain).
+	asked := gbHits.Load()
+	_, err = svc.FetchMetadataForBook(context.Background(), book.ID, metafetch.Unattended)
+	require.NoError(t, err)
+	assert.Equal(t, asked, gbHits.Load(), "an unattended fetch spent Google Books' daily allowance")
 
 	// 7. Assert: book metadata updated in DB
 	updated, err := env.Store.GetBookByID(book.ID)

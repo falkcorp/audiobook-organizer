@@ -7,12 +7,15 @@ import (
 	"context"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
+	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 )
 
 // flakySource is a chain source that fails every search of one title and
@@ -66,9 +69,12 @@ func TestLadder_RungAChainSourceFailedStopsTheLadderAndIsAskedAgain(t *testing.T
 	assert.NotContains(t, asks.titlesOf("Audible"), "Batman Year One", "the ladder went on past the failed rung")
 	entry, err := f.store.GetMetadataCache(b.ID)
 	require.NoError(t, err)
-	assert.NotContains(t, entry.RungAttempts, metabatch.SearchQuerySourceTitle, "the failed rung was stamped answered")
+	assert.False(t, hasRungStamp(entry, metabatch.SearchQuerySourceTitle), "the failed rung was stamped answered")
 
-	// Hardcover is back: the next run asks the own-title rung again.
+	// Hardcover is back: once the rung's backoff has run out, the next run asks
+	// the own-title rung again.
+	later := time.Now().UTC().Add(database.OwedBackoff[0] + time.Minute)
+	t.Cleanup(metafetch.SetClockForTesting(func() time.Time { return later }))
 	flaky.setFailOn("")
 	f.resetCalls()
 	before := len(asks.all())
@@ -155,4 +161,14 @@ func TestLadder_LaterRungWithResultsMergesIntoTheRow(t *testing.T) {
 	}
 	assert.Contains(t, titles, "The Long Halloween", "the own-title rung's answer replaced the primary's candidate")
 	assert.Contains(t, titles, "Year One")
+}
+
+// The bulk fetch leaves Google Books to the candidate fetch's finished ladder.
+func TestPrepareFetchChain_LeavesGoogleBooksOut(t *testing.T) {
+	f := newFallbackFixture(t, 800)
+	live, err := prepareFetchChain(context.Background(), []metadata.MetadataSource{f.audible, f.openlib, f.google}, false)
+	require.NoError(t, err)
+	assert.Equal(t, []metadata.MetadataSource{f.audible, f.openlib}, live)
+	_, err = prepareFetchChain(context.Background(), []metadata.MetadataSource{f.google}, false)
+	assert.ErrorIs(t, err, metafetch.ErrOnlyReviewOnlyBackground)
 }

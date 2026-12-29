@@ -175,6 +175,18 @@ func (p *Plugin) autoMatchTranscribedNative(deps t6g1Deps, sched func(tasks.Kind
 	})
 }
 
+// TranscribedAuthorAgrees is the op's author gate: a transcribed author of more
+// than three characters must appear in the candidate's author or the other way
+// round. The server's candidate pick reads it too (transcriptionCandidateSlot),
+// so of two editions sharing the title it offers one this gate accepts.
+func TranscribedAuthorAgrees(candAuthor, transAuthor string) bool {
+	if len(transAuthor) <= 3 {
+		return true
+	}
+	al, tl := strings.ToLower(candAuthor), strings.ToLower(transAuthor)
+	return strings.Contains(al, tl) || strings.Contains(tl, al)
+}
+
 // autoMatchTranscribedCore is the body of runAutoMatchTranscribed from the
 // min_score default on. env.Live is the apply switch.
 func autoMatchTranscribedCore(ctx context.Context, params autoMatchTranscribedParams, env autoMatchTranscribedEnv) error {
@@ -342,12 +354,8 @@ func autoMatchTranscribedCore(ctx context.Context, params autoMatchTranscribedPa
 		// that it appears inside the candidate author or vice versa. Mirrors the
 		// containsCI guard in service_scoring.go so the gate never fires on a
 		// short/empty token.
-		if len(transAuthor) > 3 {
-			al := strings.ToLower(candAuthor)
-			tl := strings.ToLower(transAuthor)
-			if !strings.Contains(al, tl) && !strings.Contains(tl, al) {
-				return nil
-			}
+		if !TranscribedAuthorAgrees(candAuthor, transAuthor) {
+			return nil
 		}
 
 		// Gate 4: owner-manual-only (owner rule, standing). Doctor Who / Big

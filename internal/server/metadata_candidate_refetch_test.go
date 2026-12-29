@@ -167,7 +167,10 @@ func TestCandidateFetch_FailedProviderDoesNotMakeADurableVerdict(t *testing.T) {
 	// The provider recovers and answers "nothing": now every provider has
 	// answered, and the run after that is free. The one that answered earlier
 	// is remembered rather than needing to answer on the same run.
+	// The clock moves past the wait of the ladder stand-in it failed.
 	down.err = nil
+	later := time.Now().UTC().Add(database.OwedBackoff[0] + time.Minute)
+	defer metafetch.SetClockForTesting(func() time.Time { return later })()
 	runCandidateFetch(t, s, "op-quota-3", []string{book.ID}, false)
 	before = sourceCalls(ok, down)
 	fourth := runCandidateFetch(t, s, "op-quota-4", []string{book.ID}, false)

@@ -282,7 +282,11 @@ type candidateFallbackInput struct {
 	// (metabatch.FetchOpParams.GoogleCappedBookIDs) -- deferred unasked and
 	// unrecorded, so a later quota day still selects it first.
 	googleCapped bool
-	cached       string // CandidateResult.Cached when the primary answer came from the cache
+	// ladderHeld: the book's search ladder still has a stand-in to ask, so no
+	// fallback provider is asked yet, Open Library included: each is put off,
+	// unasked and unrecorded, until the ladder ends.
+	ladderHeld bool
+	cached     string // CandidateResult.Cached when the primary answer came from the cache
 	// carryFrom is the book's row as the fetch found it, when it was
 	// vouched for the book as it is now (nil when it was not, or there was
 	// none): each fallback answer merges into that row, and an empty one
@@ -339,6 +343,13 @@ func (s *Server) runCandidateFallback(ctx context.Context, mfs *metafetch.Servic
 				At: time.Now().UTC(), Detail: "metadata already applied"})
 		}
 		return finish(fromEntry())
+	}
+	if in.ladderHeld && len(in.pending) > 0 {
+		for _, fb := range in.pending {
+			steps = append(steps, metabatch.FallbackStep{Provider: fb.id, Outcome: metabatch.FallbackDeferred,
+				At: time.Now().UTC(), Detail: "the book's other search titles have not all been asked yet"})
+		}
+		return finish(deferredResult(in.bookInfo, steps[0]))
 	}
 	var failed []string // providers that failed without deferring the book
 	failedCause := ""   // metadata.FailureCause of the first of them

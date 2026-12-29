@@ -118,6 +118,9 @@ type unfetchedSelection struct {
 	LadderPending       int
 	ReaskDeferred       int
 	GoogleLadderPending int
+	// LadderWaiting: books left out because the stand-in their ladder resumes
+	// at failed and its backoff has not run out (metafetch.RungWaiting).
+	LadderWaiting int
 	// Unsearchable: candidates the fetch would only skip (no usable query).
 	Unsearchable int
 	// Retired: books left out because they are retired (in the trash, or
@@ -310,6 +313,7 @@ func unfetchedCandidateBookIDs(ctx context.Context, store unfetchedSelectStore, 
 	reask := make([]bool, len(picks))
 	primaryChanged := make([]bool, len(picks))
 	ladderHeld := make([]bool, len(picks))
+	ladderWait := make([]bool, len(picks))
 	var mu sync.Mutex
 	g, gctx := errgroup.WithContext(ctx)
 	g.SetLimit(runtime.NumCPU())
@@ -412,15 +416,27 @@ func unfetchedCandidateBookIDs(ctx context.Context, store unfetchedSelectStore, 
 			// (TranscriptDisagrees): NoUsableCandidate counts those, the
 			// ladder does not, and a ladder cut short after such a primary
 			// would otherwise never get its own-title rung.
-			// The series rung, as the fetch adds it. Its reads are saved for a
-			// row that already has its answer.
-			if transcriptFirst && !metafetch.RungAnswered(entry, metafetch.SearchQuerySourceSeriesVolume, now) {
+			// The series rung, as the fetch adds it. An answer counts only for
+			// the series name it was asked with, so the rung is built first.
+			if transcriptFirst {
 				lad = metabatch.WithSeriesRung(store, b, liveAuthorHint(store, b), lad)
 			}
 			ladderOpen := transcriptFirst && len(lad.Rungs) > 1 && len(ladderChain) > 0 &&
 				!ladderRungsDone(entry, lad.Rungs, func(asked []metabatch.SearchRung) bool {
 					return ladderSatisfied(store, b, entry, asked)
 				}, now)
+			if ladderOpen {
+				if _, _, waiting := ladderWaiting(entry, lad.Rungs, now); waiting {
+					// Nothing to ask for the ladder yet, and the fallback
+					// waits for the ladder: only an owed chain source can
+					// still select the book.
+					markOwed()
+					if !keep[i] {
+						ladderWait[i] = true
+					}
+					return nil
+				}
+			}
 			if metabatch.NoUsableCandidate(store, store, b, entry).Usable {
 				if ladderOpen && !fallbackGates(store, b, q.Title).Applied {
 					keep[i], reask[i] = true, true
@@ -462,6 +478,9 @@ func unfetchedCandidateBookIDs(ctx context.Context, store unfetchedSelectStore, 
 	for i := range picks {
 		if owedWait[i] && !keep[i] {
 			sel.OwedWaiting++
+		}
+		if ladderWait[i] {
+			sel.LadderWaiting++
 		}
 	}
 	// FallbackPending books first (they are known to need their fallback

@@ -32,7 +32,9 @@ import (
 	"golang.org/x/time/rate"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
+	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/util"
 )
@@ -79,16 +81,32 @@ func rungAuthor(r metabatch.SearchRung, tagAuthor string) string {
 // row entry: every rung after the primary either has its chain answer on the
 // row within the known-empty TTL, or comes after rungs whose answer already
 // satisfied the ladder (satisfied). The primary is the question the row itself
-// answers, so it needs no stamp. It is the Google Books gate: a book whose
-// ladder still has rungs to ask never spends the shared daily budget.
+// answers, so it needs no stamp. It is the fallback providers' gate: a book
+// whose ladder still has rungs to ask is not asked of Open Library, and never
+// spends the shared Google Books budget.
 func ladderRungsDone(entry *database.MetadataCandidateCache, rungs []metabatch.SearchRung, satisfied func(asked []metabatch.SearchRung) bool, now time.Time) bool {
 	for i := 1; i < len(rungs); i++ {
-		if metafetch.RungAnswered(entry, rungs[i].Source, now) {
+		if metafetch.RungAnswered(entry, rungs[i].Source, rungs[i].Title, now) {
 			continue
 		}
 		return satisfied(rungs[:i])
 	}
 	return true
+}
+
+// ladderWaiting reports whether the rung the ladder resumes at failed too
+// recently to be asked again, and when it may be. It is meaningful for a ladder
+// that is not done (ladderRungsDone): the first unanswered rung holds the
+// ones after it.
+func ladderWaiting(entry *database.MetadataCandidateCache, rungs []metabatch.SearchRung, now time.Time) (rung metabatch.SearchRung, until time.Time, waiting bool) {
+	for i := 1; i < len(rungs); i++ {
+		if metafetch.RungAnswered(entry, rungs[i].Source, rungs[i].Title, now) {
+			continue
+		}
+		until, waiting = metafetch.RungWaiting(entry, rungs[i].Source, rungs[i].Title, now)
+		return rungs[i], until, waiting
+	}
+	return metabatch.SearchRung{}, time.Time{}, false
 }
 
 // ladderSatisfiedStore is what judging a candidate usable reads: the owner's
@@ -149,7 +167,10 @@ type ladderRestInput struct {
 // candidate that agrees with a rung already asked. Each answer is MERGED into
 // the row; an empty one keeps it. It returns the row as it stands. An error
 // stops the ladder at that rung: the rungs answered so far are stamped, so the
-// next run resumes after them. With force every rung is asked afresh.
+// next run resumes after them. A rung that failed is charged to the row and
+// not asked again before its backoff runs out (metafetch.RungWaiting): the
+// ladder then stops at it without an error, and the caller reads the wait
+// (ladderWaiting). With force every rung is asked afresh.
 func (s *Server) runLadderRest(ctx context.Context, mfs *metafetch.Service, in ladderRestInput) (*metafetch.MetadataCandidateCache, error) {
 	entry := in.entry
 	for i := 1; i < len(in.rungs); i++ {
@@ -157,7 +178,7 @@ func (s *Server) runLadderRest(ctx context.Context, mfs *metafetch.Service, in l
 			return entry, err
 		}
 		rung := in.rungs[i]
-		if !in.force && metafetch.RungAnswered(entry, rung.Source, time.Now().UTC()) {
+		if !in.force && metafetch.RungAnswered(entry, rung.Source, rung.Title, mfs.Now()) {
 			continue
 		}
 		// Stop once a rung already asked found the book it asked for
@@ -165,6 +186,23 @@ func (s *Server) runLadderRest(ctx context.Context, mfs *metafetch.Service, in l
 		// Audible calls.
 		if entry != nil && ladderSatisfied(in.store, in.book, entry, in.rungs[:i]) {
 			break
+		}
+		if !in.force {
+			if _, waiting := metafetch.RungWaiting(entry, rung.Source, rung.Title, mfs.Now()); waiting {
+				break
+			}
+		}
+		// failed charges this rung to the row. A cancelled run says nothing
+		// about the providers.
+		failed := func(cause string) {
+			candidateRungRecorder.RecordRung(in.book.ID, rung, rungOutcomeFailed)
+			if entry == nil || ctx.Err() != nil {
+				return
+			}
+			if err := mfs.RecordRungFailure(in.book.ID, entry.SearchFingerprint, rung.Source, rung.Title, cause, in.force); err != nil {
+				candidateFetchLog.Warn("record failed stand-in: book=%s rung=%s err=%v",
+					logger.SanitizeLogValue(in.book.ID), rung.Source, logger.SanitizeLogValue(err.Error()))
+			}
 		}
 		opts := metafetch.SearchOptions{
 			OnlySources:      in.chainOnly,
@@ -186,7 +224,7 @@ func (s *Server) runLadderRest(ctx context.Context, mfs *metafetch.Service, in l
 		opts.CarryFrom(entry)
 		fetched, resp, err := mfs.FetchAndCacheWithResponse(ctx, in.limiter, in.book.ID, rung.Title, rungAuthor(rung, in.tagAuthor), "", "", opts)
 		if err != nil {
-			candidateRungRecorder.RecordRung(in.book.ID, rung, rungOutcomeFailed)
+			failed(metadata.FailureCause(err))
 			return entry, fmt.Errorf("search stand-in %s %q: %w", rung.Source, rung.Title, err)
 		}
 		if fetched != nil {
@@ -198,14 +236,36 @@ func (s *Server) runLadderRest(ctx context.Context, mfs *metafetch.Service, in l
 			// hold, a timeout): the rung is NOT answered -- the row carries
 			// no stamp for it (metafetch cacheSearchResponse) -- and the
 			// ladder stops here, so neither a later rung nor a fallback
-			// provider is asked on an unfinished ladder. The next run asks
-			// this rung again.
-			candidateRungRecorder.RecordRung(in.book.ID, rung, rungOutcomeFailed)
+			// provider is asked on an unfinished ladder. A run after its
+			// backoff asks this rung again.
+			failed(rungFailureCause(resp))
 			return entry, fmt.Errorf("search stand-in %s %q: %s", rung.Source, rung.Title, failedSourcesText(resp.SourcesFailed))
 		}
 		candidateRungRecorder.RecordRung(in.book.ID, rung, rungOutcomeAnswered)
 	}
 	return entry, nil
+}
+
+// rungFailureCause is why the chain sources of resp failed: a cause that
+// reached a provider when any did, so a rung one source was held on and another
+// refused is charged as an ask.
+func rungFailureCause(resp *metafetch.SearchMetadataResponse) string {
+	errs := resp.SourceErrors()
+	names := make([]string, 0, len(resp.SourcesFailed))
+	for n := range resp.SourcesFailed {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		c := metadata.FailureCause(errs[n])
+		if c == "" {
+			c = metadata.CauseOther
+		}
+		if c != metadata.CauseHeld {
+			return c
+		}
+	}
+	return metadata.CauseHeld
 }
 
 // failedSourcesText names each failed source with its error, in name order.

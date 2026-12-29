@@ -92,6 +92,17 @@ func (f *fallbackFixture) fetchOnce(ctx context.Context, t *testing.T, bookID st
 		metabatch.NewFolderMemo(f.s.storeForWiring()), false)
 }
 
+// hasRungStamp reports whether the stand-in source was answered on e, under
+// whatever title it was asked with.
+func hasRungStamp(e *database.MetadataCandidateCache, source string) bool {
+	for k := range e.RungAttempts {
+		if k == source || strings.HasPrefix(k, metafetch.RungKey(source, "")) {
+			return true
+		}
+	}
+	return false
+}
+
 func candidatesOf(t *testing.T, e *database.MetadataCandidateCache) []metafetch.MetadataCandidate {
 	t.Helper()
 	require.NotNil(t, e)
@@ -129,7 +140,7 @@ func TestLadder_LaterRungFindsAndRowIdentityIsThePrimary(t *testing.T) {
 	assert.Equal(t, metabatch.SearchQuerySourceTitle, cands[0].SearchQuerySource, "the candidate says which stand-in found it")
 	assert.Equal(t, "Year One", cands[0].SearchQuery)
 	assert.False(t, cands[0].TranscriptDisagrees)
-	assert.Contains(t, entry.RungAttempts, metabatch.SearchQuerySourceTitle)
+	assert.Contains(t, entry.RungAttempts, metafetch.RungKey(metabatch.SearchQuerySourceTitle, "Year One"))
 
 	// The row's identity is the primary question: the batch verdict a later
 	// tick asks, and the apply identity check, both read it as the book's.
@@ -165,7 +176,7 @@ func TestLadder_EmptyLaterRungKeepsPrimaryCandidatesAndFallbackWaitsForTheLadder
 
 	assert.Equal(t, []string{"The Long Halloween", "Year One", "Batman Year One", "Hush Opening"}, asks.titlesOf("Audible"))
 	for _, src := range []string{metabatch.SearchQuerySourceTitle, metabatch.SearchQuerySourceFolderTitle, metabatch.SearchQuerySourceFileStem} {
-		assert.Contains(t, entry.RungAttempts, src, "every rung asked is stamped")
+		assert.True(t, hasRungStamp(entry, src), "every rung asked is stamped: %s", src)
 	}
 	// Order: every Audible ask, then Open Library, then Google; both fallback
 	// providers are asked the PRIMARY rung's question, once each.
@@ -351,7 +362,7 @@ func TestLadder_MisfiledTranscriptHitDoesNotEndTheLadder(t *testing.T) {
 	entry, err := f.store.GetMetadataCache(b.ID)
 	require.NoError(t, err)
 	for _, src := range []string{metabatch.SearchQuerySourceTitle, metabatch.SearchQuerySourceFolderTitle, metabatch.SearchQuerySourceFileStem} {
-		assert.Contains(t, entry.RungAttempts, src, "every rung is stamped")
+		assert.True(t, hasRungStamp(entry, src), "every rung is stamped: %s", src)
 	}
 }
 
@@ -393,7 +404,7 @@ func TestLadder_AgreeingButRefusedHitDoesNotEndTheLadder(t *testing.T) {
 	entry, err := f.store.GetMetadataCache(b.ID)
 	require.NoError(t, err)
 	for _, src := range []string{metabatch.SearchQuerySourceFolderTitle, metabatch.SearchQuerySourceFileStem} {
-		assert.Contains(t, entry.RungAttempts, src)
+		assert.True(t, hasRungStamp(entry, src), src)
 	}
 }
 
@@ -424,9 +435,9 @@ func TestTranscriptionCandidateSlot_PicksTheTranscribedTitleNotSlotZero(t *testi
 		return b
 	}
 	entry := &metafetch.MetadataCandidateCache{Candidates: []json.RawMessage{mk("Dark Victory"), mk("The Long Halloween"), mk("Hush")}}
-	assert.Equal(t, 1, transcriptionCandidateSlot(entry, "the long halloween"))
-	assert.Equal(t, 0, transcriptionCandidateSlot(entry, "Knightfall"), "no match keeps slot 0 and the op's title gate refuses it")
-	assert.Equal(t, 0, transcriptionCandidateSlot(entry, ""), "no transcribed title keeps slot 0")
+	assert.Equal(t, 1, transcriptionCandidateSlot(entry, "the long halloween", ""))
+	assert.Equal(t, 0, transcriptionCandidateSlot(entry, "Knightfall", ""), "no match keeps slot 0 and the op's title gate refuses it")
+	assert.Equal(t, 0, transcriptionCandidateSlot(entry, "", ""), "no transcribed title keeps slot 0")
 }
 
 func TestSearchTranscriptionCandidate_ReadsTheMatchingSlotOfAMergedRow(t *testing.T) {
@@ -451,4 +462,143 @@ func TestSearchTranscriptionCandidate_ReadsTheMatchingSlotOfAMergedRow(t *testin
 	require.NoError(t, err)
 	require.True(t, found)
 	assert.Equal(t, "The Long Halloween", top.Title, "slot 1, the candidate the transcription names, not slot 0")
+}
+
+// Two editions share the transcribed title: the one whose author the op's gate
+// accepts is offered, and the apply half, which passes that candidate's own
+// author, lands on the same one.
+func TestTranscriptionCandidateSlot_PrefersTheEditionWithTheAuthor(t *testing.T) {
+	mk := func(author string) json.RawMessage {
+		b, err := json.Marshal(metafetch.MetadataCandidate{Title: "The Long Halloween", Author: author, Source: "Audible"})
+		require.NoError(t, err)
+		return b
+	}
+	entry := &metafetch.MetadataCandidateCache{Candidates: []json.RawMessage{
+		mk("Lucius Fox"), mk("Harvey Dent, Selina Kyle"), mk("Harvey Dent")}}
+	assert.Equal(t, 2, transcriptionCandidateSlot(entry, "The Long Halloween", "Harvey Dent"), "the exact author first")
+	assert.Equal(t, 1, transcriptionCandidateSlot(entry, "The Long Halloween", "harvey dent"), "else the first the gate accepts")
+	assert.Equal(t, 1, transcriptionCandidateSlot(entry, "The Long Halloween", "Harvey Dent, Selina Kyle"), "the apply half finds that one again")
+	assert.Equal(t, 0, transcriptionCandidateSlot(entry, "The Long Halloween", "Bruce Wayne"), "nobody agrees: the first, which the gate refuses")
+	assert.Equal(t, 0, transcriptionCandidateSlot(entry, "The Long Halloween", ""), "no author heard: the first")
+}
+
+// A stand-in a chain source failed waits its backoff: the book is neither
+// selected nor asked again before then, no fallback provider is asked in the
+// meantime, and once the wait is over the ladder resumes at that stand-in.
+func TestLadder_FailedRungWaitsItsBackoff(t *testing.T) {
+	f := newFallbackFixture(t, 800)
+	asks := recordAsks(f, nil)
+	flaky := &flakySource{failOn: "Year One"}
+	f.mfs.SetOverrideSources([]metadata.MetadataSource{f.audible, flaky, f.openlib, f.google})
+	b := f.ladderBook(t)
+	at := func(d time.Duration) {
+		t.Cleanup(metafetch.SetClockForTesting(func() time.Time { return f.clock.Add(d) }))
+	}
+	sel := func() unfetchedSelection {
+		t.Helper()
+		s, err := unfetchedCandidateBookIDs(context.Background(), f.store, f.mfs, metabatch.NewFolderMemo(f.store), nil, 800)
+		require.NoError(t, err)
+		return s
+	}
+
+	at(0)
+	require.Equal(t, "error", f.fetchOnce(context.Background(), t, b.ID).Status)
+
+	at(time.Hour)
+	s := sel()
+	assert.NotContains(t, s.IDs, b.ID, "selected while its failed rung waits")
+	assert.Equal(t, 1, s.LadderWaiting)
+	before := len(asks.all())
+	r := f.fetchOnce(context.Background(), t, b.ID)
+	assert.Equal(t, candidateStatusDeferred, r.Status, r.Error)
+	assert.Len(t, asks.all(), before, "a waiting ladder asks nobody, Open Library and Google Books included")
+
+	flaky.setFailOn("")
+	at(database.OwedBackoff[0] + time.Hour)
+	s = sel()
+	assert.Contains(t, s.IDs, b.ID)
+	assert.Zero(t, s.LadderWaiting)
+	f.fetchOnce(context.Background(), t, b.ID)
+	assert.Contains(t, asks.all()[before:], "Audible:Year One")
+	entry, err := f.store.GetMetadataCache(b.ID)
+	require.NoError(t, err)
+	assert.Empty(t, entry.RungOwed, "the answer clears the debt")
+}
+
+// An owner's forced fetch asks a waiting stand-in at once.
+func TestLadder_ForceIgnoresTheRungBackoff(t *testing.T) {
+	f := newFallbackFixture(t, 800)
+	asks := recordAsks(f, nil)
+	flaky := &flakySource{failOn: "Year One"}
+	f.mfs.SetOverrideSources([]metadata.MetadataSource{f.audible, flaky, f.openlib, f.google})
+	b := f.ladderBook(t)
+	f.fetchOnce(context.Background(), t, b.ID)
+	flaky.setFailOn("")
+	before := len(asks.all())
+	f.s.fetchCandidateForBook(context.Background(), f.mfs, f.s.storeForWiring(), rate.NewLimiter(rate.Inf, 1), "op-force", b.ID, true, false,
+		metabatch.NewFolderMemo(f.s.storeForWiring()), false)
+	assert.Contains(t, asks.all()[before:], "Audible:Year One")
+}
+
+// A renamed work folder is another question: it is asked under its new name
+// without waiting for the old name's answer to age out.
+func TestLadder_RenamedFolderIsAskedUnderItsNewName(t *testing.T) {
+	f := newFallbackFixture(t, 800)
+	asks := recordAsks(f, nil)
+	b := f.ladderBook(t)
+	f.fetchOnce(context.Background(), t, b.ID)
+	b, err := f.store.GetBookByID(b.ID)
+	require.NoError(t, err)
+	b.FilePath = "/lib/Lucius Fox/Dark Victory/Hush Opening.m4b"
+	_, err = f.store.UpdateBook(b.ID, b)
+	require.NoError(t, err)
+
+	sel, err := unfetchedCandidateBookIDs(context.Background(), f.store, f.mfs, metabatch.NewFolderMemo(f.store), nil, 800)
+	require.NoError(t, err)
+	assert.Contains(t, sel.IDs, b.ID)
+	before := len(asks.all())
+	f.fetchOnce(context.Background(), t, b.ID)
+	resumed := asks.all()[before:]
+	assert.Contains(t, resumed, "Audible:Dark Victory")
+	assert.NotContains(t, resumed, "Audible:Hush Opening", "the unchanged file name keeps its answer")
+}
+
+// A row hashed under another form of the author's credit is still the book's,
+// so a later rung that finds something merges into it. The rung's own hash
+// differs from the row's; only CarryFrom keeps the earlier candidate.
+func TestLadder_RungMergesIntoARowUnderAnotherAuthorForm(t *testing.T) {
+	const raw = "zzHarvey Dent"
+	f := newFallbackFixture(t, 800)
+	recordAsks(f, map[string]string{"The Long Halloween": "The Long Halloween"})
+	a, err := f.store.CreateAuthor(raw)
+	require.NoError(t, err)
+	b := f.ladderBook(t, func(b *database.Book) { b.AuthorID = &a.ID })
+	ctx, cancel := context.WithCancel(context.Background())
+	first := f.audible.answer
+	f.audible.answer = func(q string) []metadata.BookMetadata {
+		if q == "Year One" {
+			cancel()
+			return nil
+		}
+		return first(q)
+	}
+	f.fetchOnce(ctx, t, b.ID)
+	entry, err := f.store.GetMetadataCache(b.ID)
+	require.NoError(t, err)
+	require.Len(t, candidatesOf(t, entry), 1)
+	old := metafetch.BatchSourceHash(b.ID, "The Long Halloween", raw)
+	require.NotEqual(t, old, entry.SourceHash, "fixture: the fetch hashes the cleaned credit")
+	entry.SourceHash = old
+	require.NoError(t, f.store.PutMetadataCache(entry))
+
+	recordAsks(f, map[string]string{"The Long Halloween": "The Long Halloween", "Year One": "Year One"})
+	f.fetchOnce(context.Background(), t, b.ID)
+	entry, err = f.store.GetMetadataCache(b.ID)
+	require.NoError(t, err)
+	var titles []string
+	for _, c := range candidatesOf(t, entry) {
+		titles = append(titles, c.Title)
+	}
+	assert.Contains(t, titles, "Year One", "fixture: the rung answered with results")
+	assert.Contains(t, titles, "The Long Halloween", "the rung replaced the row instead of merging into it")
 }

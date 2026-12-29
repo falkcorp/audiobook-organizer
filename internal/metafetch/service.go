@@ -514,6 +514,8 @@ type SearchMetadataResponse struct {
 	// standIn is SearchOptions.StandInSource: cacheSearchResponse stamps it
 	// on the row's RungAttempts.
 	standIn string
+	// standInQuery is SearchOptions.StandInQuery, the title that stamp is for.
+	standInQuery string
 	// ladderRung is SearchOptions.LadderRung.
 	ladderRung bool
 }

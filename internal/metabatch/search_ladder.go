@@ -141,7 +141,10 @@ var publisherTitleRe = regexp.MustCompile(`(?i)^(?:audible(?:\s+(?:studios|origi
 // the floor). With no transcript text the title cannot be re-checked, so it is
 // trusted only as a stand-in for a title the book lacks (standIn: the book has
 // no searchable title of its own; the earlier resolver used it then, the same
-// way). Promoted OVER a title the book does have, it must pass the check.
+// way). Requiring the text there was considered (2026-12) and turned down: such
+// a book would lose its best question and keep only the folder name, which the
+// ladder asks next anyway, and the apply gate still judges what is found.
+// Promoted OVER a title the book does have, it must pass the check.
 func (j *titleJudge) transcriptTrusted(title string, rawTranscript *string, standIn bool) bool {
 	t := strings.TrimSpace(title)
 	if t == "" || publisherTitleRe.MatchString(t) {

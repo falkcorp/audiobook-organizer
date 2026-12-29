@@ -56,7 +56,7 @@ func TestLadderRungWrite_KeepsThePrimarysOwedDebt(t *testing.T) {
 	row := f.row()
 	assert.Equal(t, map[string]database.OwedSource{"B": debt}, row.OwedSources,
 		"a later rung that heard B forgave the debt B owes the primary question")
-	assert.Contains(t, row.RungAttempts, "title", "every chain source answered the rung")
+	assert.Contains(t, row.RungAttempts, RungKey("title", rungTitle), "every chain source answered the rung")
 	assert.Equal(t, row.SourceHash, BatchSourceHash(f.bk.ID, owedTitle, ""), "the row stays the primary's")
 }
 
@@ -94,8 +94,8 @@ func TestLadderRungWrite_FailedSourceLeavesTheRungUnstamped(t *testing.T) {
 	_, resp := f.rung("title")
 	require.Contains(t, resp.SourcesFailed, "B")
 	row := f.row()
-	assert.NotContains(t, row.RungAttempts, "title", "a rung B failed was stamped answered")
-	assert.Contains(t, row.RungAttempts, "transcribed_title", "the primary's stamp stays")
+	assert.NotContains(t, row.RungAttempts, RungKey("title", rungTitle), "a rung B failed was stamped answered")
+	assert.Contains(t, row.RungAttempts, "transcribed_title"+rungKeySep, "the primary's stamp stays")
 	var titles []string
 	for _, c := range candidatesOfRow(t, row) {
 		titles = append(titles, c.Title)
@@ -113,13 +113,13 @@ func TestPrimaryWrite_ReplacingTheRowDropsTheRungStamps(t *testing.T) {
 	f.a.results = gothamAnswer(rungTitle, "Bruce Wayne")
 	withNow(t, f.t0.Add(time.Hour))
 	f.rung("title")
-	require.Contains(t, f.row().RungAttempts, "title")
+	require.Contains(t, f.row().RungAttempts, RungKey("title", rungTitle))
 
 	// An empty primary refetch keeps every candidate, so the stamp stands.
 	f.a.results, f.b.results = nil, nil
 	withNow(t, f.t0.Add(2*time.Hour))
 	f.primary(SearchOptions{})
-	require.Contains(t, f.row().RungAttempts, "title", "an empty refetch kept the rung's candidates but dropped its stamp")
+	require.Contains(t, f.row().RungAttempts, RungKey("title", rungTitle), "an empty refetch kept the rung's candidates but dropped its stamp")
 
 	// A refetch with results replaces the row: the rung's find is gone.
 	f.a.results = gothamAnswer(owedTitle, "Bruce Wayne")
@@ -129,8 +129,8 @@ func TestPrimaryWrite_ReplacingTheRowDropsTheRungStamps(t *testing.T) {
 	for _, c := range candidatesOfRow(t, row) {
 		require.NotEqual(t, rungTitle, c.Title, "fixture: the replace must drop the rung's candidate")
 	}
-	assert.NotContains(t, row.RungAttempts, "title", "the rung's candidates were replaced but its stamp says it need not be asked")
-	assert.Contains(t, row.RungAttempts, "transcribed_title")
+	assert.NotContains(t, row.RungAttempts, RungKey("title", rungTitle), "the rung's candidates were replaced but its stamp says it need not be asked")
+	assert.Contains(t, row.RungAttempts, "transcribed_title"+rungKeySep)
 }
 
 func candidatesOfRow(t *testing.T, e *MetadataCandidateCache) []MetadataCandidate {

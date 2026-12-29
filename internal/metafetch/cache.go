@@ -26,6 +26,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/authority"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
@@ -933,7 +934,8 @@ func (mfs *Service) cacheSearchResponse(bookID, query, author, narrator, series 
 	if existing != nil && len(existing.Candidates) > 0 && !carriedPrev {
 		stampsFrom = nil
 	}
-	entry.RungAttempts = rungAttemptsAfter(stampsFrom, entry.SearchFingerprint, stamp, nowUTC())
+	entry.RungAttempts = rungAttemptsAfter(stampsFrom, entry.SearchFingerprint, stamp, resp.standInQuery, nowUTC())
+	entry.RungOwed = rungOwedAfter(stampsFrom, entry.SearchFingerprint, stamp)
 
 	if mfs.db != nil {
 		if err := mfs.db.PutMetadataCache(entry); err != nil {
@@ -2037,12 +2039,17 @@ func hashSearchInputs(bookID, query, author, narrator, series string) string {
 
 // rungAttemptsAfter is the RungAttempts map of a row this search writes: the
 // existing row's stamps when it asked the same questions (fingerprint) and
-// they have not passed MetadataKnownEmptyTTL, plus standIn stamped now. A
-// search that is no ladder rung (standIn "") still carries the others.
-func rungAttemptsAfter(existing *MetadataCandidateCache, fingerprint, standIn string, now time.Time) map[string]time.Time {
+// they have not passed MetadataKnownEmptyTTL, plus standIn's stamp for the
+// title it asked, now. That stamp replaces the stand-in's earlier ones, so a
+// folder renamed over and over does not grow the row. A search that is no
+// ladder rung (standIn "") still carries the others.
+func rungAttemptsAfter(existing *MetadataCandidateCache, fingerprint, standIn, title string, now time.Time) map[string]time.Time {
 	var out map[string]time.Time
 	if existing != nil && fingerprint != "" && existing.SearchFingerprint == fingerprint {
 		for k, at := range existing.RungAttempts {
+			if standIn != "" && rungKeySource(k) == standIn {
+				continue
+			}
 			if now.Sub(at) < database.MetadataKnownEmptyTTL {
 				if out == nil {
 					out = make(map[string]time.Time, len(existing.RungAttempts)+1)
@@ -2055,17 +2062,114 @@ func rungAttemptsAfter(existing *MetadataCandidateCache, fingerprint, standIn st
 		if out == nil {
 			out = make(map[string]time.Time, 1)
 		}
-		out[standIn] = now
+		out[RungKey(standIn, title)] = now
 	}
 	return out
 }
 
-// RungAnswered reports whether the stand-in source's chain answer is on entry
-// within MetadataKnownEmptyTTL of now.
-func RungAnswered(entry *MetadataCandidateCache, source string, now time.Time) bool {
+// rungOwedAfter is the RungOwed map of a row this search writes: the existing
+// row's when it asked the same questions, less what it owes answered, the
+// stand-in this search heard every chain source on ("" for none).
+func rungOwedAfter(existing *MetadataCandidateCache, fingerprint, answered string) map[string]database.OwedSource {
+	if existing == nil || fingerprint == "" || existing.SearchFingerprint != fingerprint {
+		return nil
+	}
+	return rungOwedWithout(existing.RungOwed, answered)
+}
+
+func rungOwedWithout(owed map[string]database.OwedSource, source string) map[string]database.OwedSource {
+	var out map[string]database.OwedSource
+	for k, o := range owed {
+		if source != "" && rungKeySource(k) == source {
+			continue
+		}
+		if out == nil {
+			out = make(map[string]database.OwedSource, len(owed))
+		}
+		out[k] = o
+	}
+	return out
+}
+
+// rungKeySep joins a stand-in's source and its folded title in a RungKey. A
+// source is one of a fixed set of identifiers and never holds it.
+const rungKeySep = "|"
+
+// RungKey is the RungAttempts and RungOwed key of a stand-in asked with title:
+// a renamed folder or file is another question under the same source.
+func RungKey(source, title string) string {
+	return source + rungKeySep + authority.Fold(title)
+}
+
+func rungKeySource(key string) string {
+	source, _, _ := strings.Cut(key, rungKeySep)
+	return source
+}
+
+// RungAnswered reports whether the chain's answer to the stand-in source asked
+// with title is on entry within MetadataKnownEmptyTTL of now. A stamp keyed by
+// source alone (written before 2026-12-29) counts for any title: reading those
+// as unanswered would re-ask every ladder in the library.
+func RungAnswered(entry *MetadataCandidateCache, source, title string, now time.Time) bool {
 	if entry == nil {
 		return false
 	}
-	at, ok := entry.RungAttempts[source]
-	return ok && now.Sub(at) < database.MetadataKnownEmptyTTL
+	for _, k := range []string{RungKey(source, title), source} {
+		if at, ok := entry.RungAttempts[k]; ok && now.Sub(at) < database.MetadataKnownEmptyTTL {
+			return true
+		}
+	}
+	return false
+}
+
+// RungWaiting returns when the stand-in source, asked with title, may be asked
+// again after a chain source failed it, and true while that is still ahead of
+// now.
+func RungWaiting(entry *MetadataCandidateCache, source, title string, now time.Time) (time.Time, bool) {
+	if entry == nil {
+		return time.Time{}, false
+	}
+	o, ok := entry.RungOwed[RungKey(source, title)]
+	if !ok {
+		return time.Time{}, false
+	}
+	at := o.RungRetryAt()
+	return at, now.Before(at)
+}
+
+// RecordRungFailure charges a failed ask of the stand-in source with title to
+// bookID's row for the questions fingerprint, moving its next ask back
+// (RungWaiting). A hold sent nothing, so it re-dates the wait without
+// lengthening the schedule. reset starts the schedule over (an owner retry).
+func (mfs *Service) RecordRungFailure(bookID, fingerprint, source, title, cause string, reset bool) error {
+	if mfs == nil || mfs.db == nil || fingerprint == "" {
+		return nil
+	}
+	defer mfs.lockRow(bookID)()
+	entry, err := mfs.db.GetMetadataCache(bookID)
+	if err != nil {
+		return fmt.Errorf("read cache row for %s: %w", bookID, err)
+	}
+	if entry == nil || entry.SearchFingerprint != fingerprint {
+		return nil
+	}
+	key, now := RungKey(source, title), nowUTC()
+	cur, had := entry.RungOwed[key]
+	if !had || reset {
+		cur = database.OwedSource{Since: now}
+	}
+	if owedCountsAsAsk(cause) {
+		cur.Attempts = min(cur.Attempts+1, len(database.OwedBackoff))
+	}
+	cur.LastAttempt, cur.Cause = now, cause
+	next := rungOwedWithout(entry.RungOwed, source)
+	if next == nil {
+		next = make(map[string]database.OwedSource, 1)
+	}
+	next[key] = cur
+	entry.RungOwed = next
+	if err := mfs.db.PutMetadataCache(entry); err != nil {
+		return fmt.Errorf("write failed stand-in for %s: %w", bookID, err)
+	}
+	return nil
 }

@@ -4,9 +4,12 @@
 package metafetch
 
 import (
+	"context"
+	"errors"
 	"fmt"
 
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
+	cphttp "github.com/falkcorp/mediacore/integrations/providerhttp"
 )
 
 // PrepareFetchChain applies the chain policy every bulk-fetch path needs:
@@ -58,6 +61,32 @@ func PrepareFetchChain(chain []metadata.MetadataSource, preferAudible bool) (liv
 	return nil, skipped, fmt.Errorf(
 		"every configured metadata provider is held, so no book would be fetched; not starting. Holds: %s. Holds expire on their own (time left is shown above); a single-book metadata search bypasses holds; release one with DELETE /api/core/v1/integrations/metadata/instances/{id}/hold; check state at GET /api/v1/metadata/providers/throttles",
 		metadata.HoldSummary(skipped))
+}
+
+// ErrOnlyReviewOnlyBackground refuses a background fetch whose whole chain is
+// Google Books (BackgroundChain).
+var ErrOnlyReviewOnlyBackground = errors.New("no background source: Google Books is the only metadata source enabled, and background fetches do not ask it: its answers are for review only, and the scheduled candidate fetch asks it once a book's other searches are done")
+
+// BackgroundChain is chain without Google Books, for a fetch nobody waits on
+// (ctx not providerhttp.WithInteractive). Google's small daily allowance is for
+// books whose every search title was tried on Audible, which only the candidate
+// fetch's ladder knows; the single-question callers of this function do not, and
+// they never apply a Google answer anyway (review-only). A chain left empty is
+// ErrOnlyReviewOnlyBackground; one that was empty already stays empty.
+func BackgroundChain(ctx context.Context, chain []metadata.MetadataSource) ([]metadata.MetadataSource, error) {
+	if interactive, _, _ := cphttp.GateFlags(ctx); interactive || len(chain) == 0 {
+		return chain, nil
+	}
+	out := make([]metadata.MetadataSource, 0, len(chain))
+	for _, src := range chain {
+		if metadata.ProviderIDOf(src) != metadata.SourceIDGoogleBooks {
+			out = append(out, src)
+		}
+	}
+	if len(out) == 0 {
+		return nil, ErrOnlyReviewOnlyBackground
+	}
+	return out, nil
 }
 
 // AllThrottledMidRunError reports that every provider became throttled while a

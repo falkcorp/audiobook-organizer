@@ -835,7 +835,7 @@ func (s *Server) transcriptionRunner(svc *metafetch.Service) transcriptionRunner
 }
 
 // SearchTranscriptionCandidate is Server.SearchTranscriptionCandidate over r.
-func (r transcriptionRunner) SearchTranscriptionCandidate(_ context.Context, bookID, transTitle, _ string) (maintenanceplugin.TranscriptionCandidate, bool, error) {
+func (r transcriptionRunner) SearchTranscriptionCandidate(_ context.Context, bookID, transTitle, transAuthor string) (maintenanceplugin.TranscriptionCandidate, bool, error) {
 	if r.svc == nil {
 		return maintenanceplugin.TranscriptionCandidate{}, false, nil
 	}
@@ -851,7 +851,7 @@ func (r transcriptionRunner) SearchTranscriptionCandidate(_ context.Context, boo
 	// candidate is the best one whose title is the transcription's
 	// (transcriptionCandidateSlot), not blindly slot 0.
 	var best metafetch.MetadataCandidate
-	if err := json.Unmarshal(entry.Candidates[transcriptionCandidateSlot(entry, transTitle)], &best); err != nil {
+	if err := json.Unmarshal(entry.Candidates[transcriptionCandidateSlot(entry, transTitle, transAuthor)], &best); err != nil {
 		return maintenanceplugin.TranscriptionCandidate{}, false, nil
 	}
 	// A review-only top candidate (Open Library, Google Books; owner decision
@@ -895,25 +895,40 @@ func (r transcriptionRunner) SearchTranscriptionCandidate(_ context.Context, boo
 }
 
 // transcriptionCandidateSlot is the index of the candidate the transcription
-// auto-match reads from entry (which holds at least one): the first whose
+// auto-match reads from entry (which holds at least one): of those whose
 // title is the transcribed title (util.NormalizeTitle equality, the same test
-// the op's own title gate applies), else slot 0. The search half and the apply
-// half both use it, with the title the op gated on, so they name the same
-// candidate. It only ever selects a candidate the op's title gate would accept,
+// the op's own title gate applies), the first with exactly this author, else
+// the first the op's author gate accepts (TranscribedAuthorAgrees), else the
+// first; with no such title, slot 0. The search half passes the transcribed
+// author and the apply half the chosen candidate's own: the exact author comes
+// first so that the apply half finds that same candidate again. It only ever selects a candidate the op's title gate would accept,
 // and every refusal (review-only, stale identity, owner-rejected, runtime) is
 // then applied to the chosen candidate exactly as to slot 0.
-func transcriptionCandidateSlot(entry *metafetch.MetadataCandidateCache, transTitle string) int {
+func transcriptionCandidateSlot(entry *metafetch.MetadataCandidateCache, transTitle, author string) int {
 	want := util.NormalizeTitle(transTitle)
 	if want == "" {
 		return 0
 	}
+	agrees, titled := -1, -1
 	for i, raw := range entry.Candidates {
 		var c metafetch.MetadataCandidate
-		if json.Unmarshal(raw, &c) == nil && util.NormalizeTitle(c.Title) == want {
+		if json.Unmarshal(raw, &c) != nil || util.NormalizeTitle(c.Title) != want {
+			continue
+		}
+		if author != "" && c.Author == author {
 			return i
 		}
+		if titled < 0 {
+			titled = i
+		}
+		if agrees < 0 && maintenanceplugin.TranscribedAuthorAgrees(c.Author, author) {
+			agrees = i
+		}
 	}
-	return 0
+	if agrees >= 0 {
+		return agrees
+	}
+	return max(titled, 0)
 }
 
 // transcriptionRuntimeUnverified is the live runtime gate of the transcription
@@ -1035,7 +1050,7 @@ func (r transcriptionRunner) ApplyTranscriptionCandidate(_ context.Context, book
 		return fmt.Errorf("book %s not found for cache-identity check", bookID)
 	}
 	var cand metafetch.MetadataCandidate
-	if err := json.Unmarshal(entry.Candidates[transcriptionCandidateSlot(entry, gatedTitle)], &cand); err != nil {
+	if err := json.Unmarshal(entry.Candidates[transcriptionCandidateSlot(entry, gatedTitle, gatedAuthor)], &cand); err != nil {
 		return fmt.Errorf("decode cached candidate for book %s: %w", bookID, err)
 	}
 	if verr := transcriptionCacheIdentity(r.svc, r.books, entry, book, cand); verr != nil {
@@ -1067,12 +1082,7 @@ func (r transcriptionRunner) ApplyTranscriptionCandidate(_ context.Context, book
 	}
 
 	titleMismatch := util.NormalizeTitle(cand.Title) != util.NormalizeTitle(gatedTitle)
-	authorMismatch := false
-	if len(gatedAuthor) > 3 {
-		gl := strings.ToLower(gatedAuthor)
-		cl := strings.ToLower(cand.Author)
-		authorMismatch = !strings.Contains(cl, gl) && !strings.Contains(gl, cl)
-	}
+	authorMismatch := !maintenanceplugin.TranscribedAuthorAgrees(cand.Author, gatedAuthor)
 	if titleMismatch || authorMismatch {
 		slog.Warn("apply-transcription-candidate: cache changed since gating",
 			"book_id", bookID, "gated_title", gatedTitle, "cache_title", cand.Title,
