@@ -763,6 +763,8 @@ async def health():
         clip_timeout_floor_s=TRANSCRIBE_MIN_TIMEOUT_S,
         clip_timeout_factor=TRANSCRIBE_TIMEOUT_FACTOR,
         child_ready_timeout_s=CHILD_READY_TIMEOUT_S,
+        # The decode language, stored with each file's transcript.
+        extra={"language": LANGUAGE},
     )
 
 

@@ -730,7 +730,6 @@ func runReparsePass(ctx context.Context, env reparseFileIntrosEnv, refs []repars
 	for i := 0; i < len(refs); i += reparseChunkSize {
 		chunks = append(chunks, refs[i:min(i+reparseChunkSize, len(refs))])
 	}
-	var chunksDone atomic.Int64
 
 	// CPU-bound (a parse per row) with one small row write each, over disjoint
 	// chunks: the pool is sized to the CPUs, as HEAD's was.
@@ -769,7 +768,6 @@ func runReparsePass(ctx context.Context, env reparseFileIntrosEnv, refs []repars
 		if local.Errors > 0 {
 			return fmt.Errorf("%d of %d files in this chunk could not be read or written", local.Errors, len(refs))
 		}
-		chunksDone.Add(1)
 		return nil
 	})
 }

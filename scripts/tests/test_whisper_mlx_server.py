@@ -1888,6 +1888,7 @@ def test_timeout_settings_do_not_change_the_decode_fingerprint(srv):
 def test_health_busy_fields_are_present_and_idle_by_default(srv):
     _, client = srv
     body = client.get("/health").json()
+    assert body["language"] == "en"
     assert body["busy_seconds"] == 0
     assert body["busy_limit_seconds"] is None
     assert body["clip_timeout_floor_s"] == 60 and body["clip_timeout_factor"] == 4

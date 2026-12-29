@@ -4,6 +4,7 @@
 - A renamed work folder or file is searched under its new name right away instead of after the old name's answer ages out. (issue 5924)
 - The bulk fetch and the unattended single-book fetches no longer ask Google Books. Its small daily allowance goes to books whose every search title was already tried on Audible, and its answers were never applied by those jobs. (issue 5924)
 - Open Library, like Google Books, is now held back until a book's search titles have all been asked. (issue 5924)
+- The Whisper workers report the language they transcribe in, and it is stored with each file's transcript. Workers need a restart on the new script to report it. (issue 5924)
 
 ### Fixed
 
