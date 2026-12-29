@@ -1062,7 +1062,7 @@ func TestT6G7Kinds_WritesThroughShell(t *testing.T) {
 				require.ElementsMatch(t, c.caps, h.workerCaps(), "worker counts the loops of a live run declared")
 			}
 			if c.standsDown {
-				require.Equal(t, []tasks.Key{"books.gotham-watch"}, h.standDowns, "scan stand-down")
+				require.Equal(t, []tasks.Key{"books.gotham-watch", ScanBatchesKey}, h.standDowns, "scan stand-down")
 				require.True(t, h.released, "stand-down released")
 			} else {
 				require.Empty(t, h.standDowns)
@@ -1726,7 +1726,7 @@ func TestT6G7Kinds_VGPrimaryRepairLiveAppliesThroughTheWriter(t *testing.T) {
 	require.Zero(t, rep.HistoryFailed)
 	require.Equal(t, vgPrimaryDoubleWrites, p.rec.snapshot())
 	require.Equal(t, 1, p.writerCalls())
-	require.Equal(t, []tasks.Key{"books.gotham-watch"}, h.standDowns)
+	require.Equal(t, []tasks.Key{"books.gotham-watch", ScanBatchesKey}, h.standDowns)
 	require.True(t, h.released, "the stand-down was not released")
 	require.Contains(t, h.workerCaps(), vgRepairWorkers)
 }
@@ -1902,7 +1902,7 @@ func TestT6G7Kinds_RewritePathPrefixLiveRewritesThroughTheWriter(t *testing.T) {
 	require.Equal(t, 9, plan.FieldsRewritten, "book path, source import path and file path of each book")
 	require.Zero(t, plan.UpdateErrs)
 	require.Equal(t, 1, p.writerCalls(), "NewWriter calls")
-	require.Equal(t, []tasks.Key{"books.gotham-watch"}, h.standDowns)
+	require.Equal(t, []tasks.Key{"books.gotham-watch", ScanBatchesKey}, h.standDowns)
 	require.True(t, h.released, "stand-down released")
 	require.Contains(t, h.workerCaps(), rewritePathPrefixConcurrency)
 
@@ -2165,7 +2165,7 @@ func TestT6G7Kinds_RepointFolderAudioLiveWritesEachBookThroughTheWriter(t *testi
 		"UpdateBookFiles 01BATBOOK00000000000000F2 01BATFILE000000000000000F2a>The Long Halloween.m4b missing=false dur=3600," +
 			"01BATFILE000000000000000F2b>Chapter 02.mp3 missing=true dur=0,01BATFILE000000000000000F2c>Chapter 03.mp3 missing=true dur=0",
 	}, p.rec.snapshot())
-	require.Equal(t, []tasks.Key{"books.gotham-watch"}, h.standDowns, "scan stand-down")
+	require.Equal(t, []tasks.Key{"books.gotham-watch", ScanBatchesKey}, h.standDowns, "scan stand-down")
 	require.True(t, h.released, "stand-down released")
 	caps := h.workerCaps()
 	require.ElementsMatch(t, []int{24, 4, 4}, caps, "the stat sweep, the plan and the write, each on its own pool")
@@ -2428,7 +2428,7 @@ func TestT6G7Kinds_SeriesDenumberLiveMergesJournalsAndDeletes(t *testing.T) {
 	h, err := runDenumberKind(t, p, tasks.ModeLive, `{"reportPath":"denumber.tsv"}`)
 	require.NoError(t, err)
 	require.Equal(t, denumberLiveWrites, p.rec.snapshot())
-	require.Equal(t, []tasks.Key{"books.gotham-watch"}, h.standDowns)
+	require.Equal(t, []tasks.Key{"books.gotham-watch", ScanBatchesKey}, h.standDowns)
 	require.True(t, h.released, "the stand-down was not released")
 	require.Equal(t, 1, p.seriesInvalidated)
 	// The outcome report is written beside the resolved report, with ".applied" added.

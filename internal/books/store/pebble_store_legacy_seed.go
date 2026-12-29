@@ -67,3 +67,14 @@ func (p *PebbleStore) SeedLegacyUncreditedBookForTest(book *Book) (*Book, error)
 	}
 	return created, err
 }
+
+// DeleteSeriesRowForTest deletes a series a book still names, as DeleteSeries did
+// before it counted, so a test can hold a book whose series is gone. Tests only.
+func (p *PebbleStore) DeleteSeriesRowForTest(id int) error {
+	if !testing.Testing() {
+		return ErrLegacySeedOutsideTest
+	}
+	p.nameIdx.series.Lock()
+	defer p.nameIdx.series.Unlock()
+	return p.deleteSeriesRowLocked(id)
+}

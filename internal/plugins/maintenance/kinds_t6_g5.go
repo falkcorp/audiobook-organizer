@@ -251,7 +251,7 @@ type t6g5Lease struct {
 // stand the scan down is returned and the caller must not write.
 type t6g5LeaseFunc func(ctx context.Context, reason string) (t6g5Lease, error)
 
-// t6g5NativeLease is the native acquire: rc.StandDown over the library scan's
+// t6g5NativeLease is the native acquire: standDownScan over the library scan's
 // key. When the lease lapses (the executor's reaper or a renewal finds it
 // expired) the executor cancels the run's context with cause tasks.ErrHoldLost
 // and the run's writer refuses its next write, which the check below reports.
@@ -261,7 +261,7 @@ func t6g5NativeLease(rc *tasks.RC, deps t6g5Deps) t6g5LeaseFunc {
 		if deps.ScanKey == "" {
 			return none, fmt.Errorf("no scan stand-down key configured, refusing to %s without it", reason)
 		}
-		h, err := rc.StandDown(deps.ScanKey)
+		h, err := standDownScan(rc, deps.ScanKey)
 		if err != nil {
 			return none, fmt.Errorf("%s: the library scan did not stand down: %w", reason, err)
 		}
@@ -305,14 +305,14 @@ type t6g5Held struct {
 // t6g5HoldFunc takes the scan stand-down for the whole run.
 type t6g5HoldFunc func(ctx context.Context, reason string) (t6g5Held, error)
 
-// t6g5NativeHold is the native hold: rc.StandDown. The progress sink is the
+// t6g5NativeHold is the native hold: standDownScan. The progress sink is the
 // run's own.
 func t6g5NativeHold(rc *tasks.RC, deps t6g5Deps, env t6g5Base) t6g5HoldFunc {
 	return func(ctx context.Context, reason string) (t6g5Held, error) {
 		if deps.ScanKey == "" {
 			return t6g5Held{}, fmt.Errorf("no scan stand-down key configured, refusing to %s without it", reason)
 		}
-		h, err := rc.StandDown(deps.ScanKey)
+		h, err := standDownScan(rc, deps.ScanKey)
 		if err != nil {
 			return t6g5Held{}, fmt.Errorf("%s: the library scan did not stand down: %w", reason, err)
 		}

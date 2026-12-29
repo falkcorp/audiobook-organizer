@@ -53,32 +53,26 @@ func repointBook(s *PebbleStore, bookID string, seriesID int, atWrite func()) er
 	return err
 }
 
-// The gap itself, on the old path: count says zero, a book is written into the
-// series, DeleteSeries (which never looks) deletes it. The book is left naming
-// a series that does not resolve. This is why DeleteSeriesIfUnreferenced
-// exists; it is the failure the tests below pin shut for the new method, and
-// DeleteSeries stays the unconditional delete it always was.
-func TestDeleteSeries_CountThenDeleteStrandsABookWrittenBetween(t *testing.T) {
+// The gap between a caller's count and its delete: the count says zero, a book is
+// put into the series, and the delete finds it. DeleteSeries used to delete
+// anyway, which left the book naming a series that does not resolve.
+func TestDeleteSeries_KeepsASeriesThatGotABookAfterTheCallersCount(t *testing.T) {
 	s := seedRefStore(t)
 	ser, err := s.CreateSeries("Hush", nil)
 	require.NoError(t, err)
 	book, err := s.CreateBook(&Book{Title: "Hush Part One", FilePath: "/gap/hush-1"})
 	require.NoError(t, err)
-
 	n, err := s.GetSeriesBookRefCount(ser.ID)
 	require.NoError(t, err)
-	require.Zero(t, n, "precondition: the count that authorises the delete says zero")
+	require.Zero(t, n)
 
-	require.NoError(t, repointBook(s, book.ID, ser.ID, nil)) // lands between count and delete
-	require.NoError(t, s.DeleteSeries(ser.ID))
+	require.NoError(t, repointBook(s, book.ID, ser.ID, nil))
+	require.ErrorIs(t, s.DeleteSeries(ser.ID), ErrSeriesReferenced)
+	kept, err := s.GetSeriesByID(ser.ID)
+	require.NoError(t, err)
+	require.NotNil(t, kept)
 
-	got, err := s.GetBookByID(book.ID)
-	require.NoError(t, err)
-	require.NotNil(t, got.SeriesID)
-	require.Equal(t, ser.ID, *got.SeriesID)
-	gone, err := s.GetSeriesByID(ser.ID)
-	require.NoError(t, err)
-	require.Nil(t, gone, "the book is left pointing at a series that no longer resolves")
+	require.NoError(t, s.DeleteSeries(ser.ID+1000), "a series that is not there is nothing to do")
 }
 
 // A book written into the series after the count and before the delete must

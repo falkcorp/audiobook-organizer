@@ -31,9 +31,9 @@ func TestT6G6NativeStandDown_LostRenewsTheHoldAndReportsALapse(t *testing.T) {
 	for range 3 {
 		require.False(t, hold.Lost(), "a hold inside its lease is not lost")
 	}
-	require.Equal(t, 3, h.renewCount(), "every Lost call renews the lease (HEAD's per-item heartbeat)")
+	require.Equal(t, 6, h.renewCount(), "every Lost call renews both leases, the walk and the batches (HEAD's per-item heartbeat)")
 
-	h.lapseWhen(3)
+	h.lapseWhen(6)
 	require.True(t, hold.Lost(), "a lapsed lease reports lost")
 	require.True(t, hold.Lost(), "and stays lost")
 	require.False(t, h.released, "Lost does not release")

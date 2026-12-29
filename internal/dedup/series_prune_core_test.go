@@ -355,3 +355,20 @@ func TestRecordAfterWrite_FailedWriteRecordsNothing(t *testing.T) {
 	require.NoError(t, rerr)
 	assert.Len(t, log.rows, 1)
 }
+
+// The store finds a book the caller's count missed: the series is reported as
+// referenced, as if the count had seen it, and no deletion is recorded.
+func TestDeleteOrphanSeries_ABookThatJoinedAfterTheCount(t *testing.T) {
+	log := 0
+	res := DeleteOrphanSeries(joinedSeries{}, database.Series{ID: 4, Name: "Hush"}, 0,
+		RecordAfterWrite(func(*database.OperationChange) error { log++; return nil }))
+	if !res.Referenced || res.Deleted || res.Err != nil || log != 0 {
+		t.Fatalf("result %+v, %d rows recorded; want a referenced series and none", res, log)
+	}
+}
+
+type joinedSeries struct{}
+
+func (joinedSeries) DeleteSeries(id int) error {
+	return fmt.Errorf("delete series %d: %w (1)", id, database.ErrSeriesReferenced)
+}

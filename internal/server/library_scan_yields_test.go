@@ -8,6 +8,8 @@ import (
 
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/stretchr/testify/require"
+
+	"github.com/falkcorp/audiobook-organizer/internal/plugins/maintenance"
 )
 
 // Both library scan kinds may be quiesced by a stand-down, and they run under
@@ -29,4 +31,23 @@ func TestLibraryScanKinds_YieldToAStandDownOnTheirKey(t *testing.T) {
 		require.Equal(t, deps.StandDownKey, c.ConcurrencyKey, "%s runs under the key the applies stand down", k)
 	}
 	require.Len(t, seen, 2, "both scan kinds are built")
+}
+
+// The maintenance applies that park the whole scan stand this key down as well:
+// the scan's folder batches and a folder import must run under it and yield, or
+// the stand-down would hold nothing.
+func TestScanBatchesKey_IsTheKeyBatchesAndImportRunUnder(t *testing.T) {
+	seen := map[tasks.Kind]bool{}
+	for _, d := range t7KindList(&Server{}, t7TestDeps(t), nil) {
+		k := d.Kind()
+		if k != scanProcessKind && k != "books.library.import" {
+			continue
+		}
+		seen[k] = true
+		c := tasks.CommonOf(d)
+		require.Equal(t, maintenance.ScanBatchesKey, c.ConcurrencyKey, "%s", k)
+		require.True(t, c.Yields, "%s must yield to a stand-down", k)
+		require.Equal(t, tasks.ResumeContinue, c.Resume, "%s: Yields requires ResumeContinue", k)
+	}
+	require.Len(t, seen, 2, "both kinds are built")
 }
