@@ -110,11 +110,23 @@ func (l *cpLib) ListReviewItems(database.ReviewFilter) ([]database.ReviewItem, i
 }
 
 // cpNarrator hears exactly what is said inside each window, wherever the window
-// starts: narration throughout, and chapter i announced at 101 s + 300 s * i.
+// starts: narration throughout, and chapter i announced at 101 s + 300 s * i after
+// three seconds of silence.
 func cpNarrator(_ context.Context, jobs map[string]transcribe.PathJob, _ transcribe.BatchOptions) (map[string]transcribe.BatchResult, error) {
 	out := map[string]transcribe.BatchResult{}
 	for key, j := range jobs {
 		from, length := j.Window.Offset, float64(j.Seconds)
+		if j.Window.Silence != nil {
+			r := transcribe.BatchResult{Silences: []transcribe.Silence{}, ClipSeconds: length}
+			for i := range headings {
+				start, end := max(98+300*float64(i), from), min(101+300*float64(i), from+length)
+				if end-start >= j.Window.Silence.MinSec {
+					r.Silences = append(r.Silences, transcribe.Silence{Start: start - from, End: end - from})
+				}
+			}
+			out[key] = r
+			continue
+		}
 		r := transcribe.BatchResult{SegmentsReported: true, ClipSeconds: length, Segments: []transcribe.Segment{}}
 		for t := 0.0; t+2 <= length; t++ {
 			at := from + t // a whole second or not, as the window starts
@@ -141,7 +153,8 @@ func (l *cpLib) env(w *cvWorker, live bool) chaptersProviderEnv {
 	env := chaptersProviderEnv{
 		chaptersVerifyEnv: newCVEnv(l.cvStore, cmp.Or(w, &cvWorker{}), &resultReporter{}),
 		Fetch:             l.fetch,
-		Refused:           func() (map[string]string, error) { return refusedProviderASINs(l) },
+		Refused:           func() (map[string]cpRefusal, error) { return earlierChapterRefusals(l) },
+		PreflightListen:   func(context.Context) error { return nil },
 		Writes:            l,
 	}
 	// Books are filled side by side, so reads take the lock the writes take.
@@ -398,7 +411,7 @@ func TestChaptersProvider_RefusesBadParams(t *testing.T) {
 	l := newCPLib()
 	for _, p := range []chaptersProviderParams{
 		{Limit: -1}, {Limit: chaptersProviderMaxLimit + 1}, {Limit: 3, BookIDs: []string{"bk-a"}},
-		{After: "bk-a", BookIDs: []string{"bk-a"}}, {ToleranceSec: 31}, {ToleranceSec: -1}, {Remove: true},
+		{After: "bk-a", BookIDs: []string{"bk-a"}}, {ToleranceSec: 31}, {ToleranceSec: -1}, {Remove: true}, {Remove: true, Detect: true, BookIDs: []string{"bk-a"}},
 	} {
 		_, err := runChaptersProviderCore(context.Background(), p, l.env(&cvWorker{}, false))
 		require.Error(t, err, "%+v", p)
@@ -419,13 +432,13 @@ func TestChaptersProvider_WritesAreGated(t *testing.T) {
 
 	fence := writertest.New(def, tasks.ModeLive)
 	env.Writes = gatedChaptersProviderWrites{gate: newBooksGate(fence, writer.SharedRows()), src: s}
-	require.NoError(t, env.refuse(row))
-	got, err := refusedProviderASINs(s)
+	require.NoError(t, env.refuse(row, cpSource))
+	got, err := earlierChapterRefusals(s)
 	require.NoError(t, err)
-	require.Equal(t, map[string]string{id: cpASIN}, got)
+	require.Equal(t, map[string]cpRefusal{id: {ASIN: cpASIN}}, got)
 	require.NoError(t, env.Writes.SaveChaptersForBook(id, chs))
 	require.NoError(t, env.Writes.ClearChapterRefusal(id))
-	got, err = refusedProviderASINs(s)
+	got, err = earlierChapterRefusals(s)
 	require.NoError(t, err)
 	require.Empty(t, got)
 	stored, err := s.GetChaptersForBook(id)

@@ -237,7 +237,7 @@ func (c Config) Validate() error {
 }
 
 // jobKey names window i of a book in the job map.
-func jobKey(bookID string, i int) string { return fmt.Sprintf("%s#w%d", bookID, i) }
+func jobKey(bookID, kind string, i int) string { return fmt.Sprintf("%s#%s%d", bookID, kind, i) }
 
 // Plan decides what to ask of the worker for b, with no worker involved. When
 // the book cannot be planned the Result is already the verdict (an invalid set
@@ -259,10 +259,15 @@ func (v Verifier) Plan(b Book) (Planned, *Result, error) {
 		// is a config the planner will not take: the caller's error, not the book's.
 		return Planned{}, nil, err
 	}
-	wins = splitWindows(wins)
+	return plannedFor(b, "w", splitWindows(wins)), nil, nil
+}
+
+// plannedFor makes one timed job per window. kind keeps the job keys of two
+// batches of one book apart.
+func plannedFor(b Book, kind string, wins []Window) Planned {
 	pl := Planned{Jobs: make(map[string]transcribe.PathJob, len(wins)), windows: wins}
 	for i, w := range wins {
-		key := jobKey(b.ID, i)
+		key := jobKey(b.ID, kind, i)
 		pl.Order = append(pl.Order, key)
 		pl.Jobs[key] = transcribe.PathJob{
 			Path:    b.Path,
@@ -270,7 +275,47 @@ func (v Verifier) Plan(b Book) (Planned, *Result, error) {
 			Window:  &transcribe.PathWindow{Offset: w.StartSec},
 		}
 	}
-	return pl, nil, nil
+	return pl
+}
+
+// collect turns the pool's answers into transcripts on the book's timeline, with
+// the number of clips the file cut short and the windows that had no usable answer.
+func (p Planned) collect(answers map[string]transcribe.BatchResult) (transcripts []Transcript, truncated int, problems map[Cause][]string) {
+	problems = map[Cause][]string{}
+	note := func(c Cause, detail string) { problems[c] = append(problems[c], detail) }
+	transcripts = make([]Transcript, 0, len(p.Order))
+	for i, key := range p.Order {
+		w, job := p.windows[i], p.Jobs[key]
+		r, ok := answers[key]
+		if !ok {
+			note(CauseMissingResult, "no answer for a window")
+			continue
+		}
+		if r.Error != "" {
+			c, detail := classifyWindowError(r.Error)
+			note(c, detail)
+			continue
+		}
+		if !r.SegmentsReported {
+			detail := r.SegmentsProblem
+			if detail == "" {
+				detail = "the worker did not report segments"
+			}
+			note(CauseSegmentsUnusable, detail)
+			continue
+		}
+		length := float64(job.Seconds)
+		if r.ClipSeconds > 0 && r.ClipSeconds < length {
+			length = r.ClipSeconds
+			truncated++
+		}
+		t := Transcript{Window: Window{StartSec: w.StartSec, EndSec: clipEnd(p.windows, i, length), Boundaries: w.Boundaries}}
+		for _, s := range r.Segments {
+			t.Segments = append(t.Segments, Segment(s))
+		}
+		transcripts = append(transcripts, t)
+	}
+	return transcripts, truncated, problems
 }
 
 // checkBook returns the verdict that needs no transcript, or nil.
@@ -388,40 +433,8 @@ func (v Verifier) Verify(ctx context.Context, b Book) (Result, error) {
 		return res, nil
 	}
 
-	problems := map[Cause][]string{}
-	note := func(c Cause, detail string) { problems[c] = append(problems[c], detail) }
-	transcripts := make([]Transcript, 0, len(pl.Order))
-	for i, key := range pl.Order {
-		w, job := pl.windows[i], pl.Jobs[key]
-		r, ok := answers[key]
-		if !ok {
-			note(CauseMissingResult, "no answer for a window")
-			continue
-		}
-		if r.Error != "" {
-			c, detail := classifyWindowError(r.Error)
-			note(c, detail)
-			continue
-		}
-		if !r.SegmentsReported {
-			detail := r.SegmentsProblem
-			if detail == "" {
-				detail = "the worker did not report segments"
-			}
-			note(CauseSegmentsUnusable, detail)
-			continue
-		}
-		length := float64(job.Seconds)
-		if r.ClipSeconds > 0 && r.ClipSeconds < length {
-			length = r.ClipSeconds
-			res.Truncated++
-		}
-		t := Transcript{Window: Window{StartSec: w.StartSec, EndSec: clipEnd(pl.windows, i, length), Boundaries: w.Boundaries}}
-		for _, s := range r.Segments {
-			t.Segments = append(t.Segments, Segment(s))
-		}
-		transcripts = append(transcripts, t)
-	}
+	transcripts, truncated, problems := pl.collect(answers)
+	res.Truncated = truncated
 	if c, detail, bad := summarise(problems, len(pl.Order)); bad {
 		res.Outcome, res.Cause, res.Detail = OutcomeIncomplete, c, detail
 		return res, nil
