@@ -144,6 +144,12 @@ func (l *cpLib) env(w *cvWorker, live bool) chaptersProviderEnv {
 		Refused:           func() (map[string]string, error) { return refusedProviderASINs(l) },
 		Writes:            l,
 	}
+	// Books are filled side by side, so reads take the lock the writes take.
+	env.Chapters = func(id string) ([]database.Chapter, error) {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		return l.chaptersOf(id)
+	}
 	if w == nil {
 		env.Transcribe = cpNarrator
 	}
