@@ -44,7 +44,7 @@ import (
 
 // leftAloneRules is the version of the rules that decide what a scan leaves alone.
 // Raise it with every change to them: all folders are then read once more.
-const leftAloneRules = 1
+const leftAloneRules = 2
 
 // leftAloneMaxAge is how long a note holds at most. It bounds what the note does
 // not know about. leftAloneSpread spreads the folders, so they do not all fall due
@@ -203,8 +203,7 @@ func leftAloneBookState(store scannerStore, id string) (string, error) {
 }
 
 // recordedByListed reports that a listed book has a record of the file. Such a file
-// waits to be read, whatever the scan decided: a copy held back beside it skips the
-// whole group, the book's own changed file with it. An error, or a lookup that is
+// waits to be read, whatever the scan decided. An error, or a lookup that is
 // not complete yet after a start, is a yes.
 func recordedByListed(store scannerStore, path string) bool {
 	rows, err := database.BookFileRowsAtPathStrict(store, path)

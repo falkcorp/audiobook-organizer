@@ -86,6 +86,11 @@ type ownershipSkip struct {
 	// held are arrivals not appended to AppendTo: it has them already, or seems
 	// to (holdRepeats).
 	held []heldArrival
+	// owner and ownFiles are set when every arrival was held back: the scanned
+	// files that are the owner's own. They were in the skipped group only because
+	// of the arrivals, and are still to be read (ownFilesBook).
+	owner    string
+	ownFiles []string
 	// copyKept is set when the file is a copy of the owner's, whose entry keeps
 	// its own path (scanner.go, the promotion of a copy in the library root).
 	copyKept bool
@@ -98,6 +103,8 @@ type ownershipSkip struct {
 	// frozen is set when the file is in the iTunes-managed tree and nothing lists
 	// it: only the import paths decide that.
 	frozen bool
+	// blocked is set when a person put the file's content on the block list.
+	blocked bool
 }
 
 // plainTrash reports a skip that needs nobody's attention: every file is a
@@ -141,6 +148,9 @@ type fileOwnershipVerdict struct {
 	// trashedFiles, newFiles, changedFiles: see ownershipSkip.
 	trashedFiles           int
 	newFiles, changedFiles []string
+	// claims is what trashed books recorded of the files, set when only such
+	// books own them.
+	claims map[string][]trashedClaim
 }
 
 // asSkip is the record of the skip this verdict asks for; the caller returns it
@@ -369,7 +379,7 @@ func verdictByOwners(store scannerStore, book *Book, atPath *database.Book) (fil
 			if st == ownerLive {
 				anyLive = true
 			} else {
-				claims[f] = append(claims[f], trashedClaim{size: r.FileSize, trashedAt: trashedAt[r.BookID]})
+				claims[f] = append(claims[f], trashedClaim{bookID: r.BookID, size: r.FileSize, trashedAt: trashedAt[r.BookID], duration: knownSeconds(r.Duration)})
 			}
 			fileOwners[f] = append(fileOwners[f], r.BookID)
 		}
@@ -480,8 +490,10 @@ func verdictByOwners(store scannerStore, book *Book, atPath *database.Book) (fil
 
 // trashedClaim is what a trashed book's row says about a file.
 type trashedClaim struct {
+	bookID    string
 	size      int64     // 0 when the row has none, which is common for old rows
 	trashedAt time.Time // zero when not recorded
+	duration  int       // in seconds, 0 when it was never measured
 }
 
 // fits reports whether the file on disk can be the recorded one: it has the
@@ -506,10 +518,10 @@ func (c trashedClaim) fits(info os.FileInfo) bool {
 // or a leftover of the trashed book, and a book made of them alone would be
 // neither; the skip counts them so that a person can decide. The same goes for
 // a file that does not fit its record (trashedClaim.fits): it can be other
-// audio, or the recorded audio after a tag write, and the two cannot be told
-// apart here.
+// audio, or the recorded audio after a tag write. Its length tells the two apart
+// where both are known (releaseReplacedPaths).
 func trashedOwnersVerdict(owners, unowned []string, scanned int, claims map[string][]trashedClaim) fileOwnershipVerdict {
-	v := fileOwnershipVerdict{skip: true, owners: owners, trashedFiles: scanned - len(unowned), newFiles: unowned}
+	v := fileOwnershipVerdict{skip: true, owners: owners, trashedFiles: scanned - len(unowned), newFiles: unowned, claims: claims}
 	for f, recorded := range claims {
 		info, err := os.Stat(f)
 		if err == nil && !slices.ContainsFunc(recorded, func(c trashedClaim) bool { return c.fits(info) }) {
@@ -540,7 +552,7 @@ func trashedPathVerdict(book *Book, atPath *database.Book) (fileOwnershipVerdict
 	}
 	claims := map[string][]trashedClaim{}
 	if len(files) == 1 && files[0] == atPath.FilePath {
-		var c trashedClaim
+		c := trashedClaim{bookID: atPath.ID, duration: knownSeconds(atPath.Duration)}
 		if atPath.FileSize != nil {
 			c.size = *atPath.FileSize
 		}
@@ -1155,9 +1167,14 @@ func handleOwnershipSkip(ctx context.Context, se *ownershipSkip, skips *Ownershi
 	}
 	files := se.scanned
 	if se.AppendTo != "" {
+		owner := se.AppendTo
 		n, aerr := 0, holdRepeats(ctx, se, knownHashes)
 		if aerr == nil && len(se.Unowned) == 0 {
-			noteSkip(ctx, se, files)
+			se.setOwnFiles(owner, files, scanLog)
+			// Nothing is decided about the own files, so they are not noted: one
+			// that then cannot be read keeps its folder in the next scan.
+			noteHeldSkip(ctx, se)
+			noteSkip(ctx, se, slices.DeleteFunc(slices.Clone(files), func(f string) bool { return slices.Contains(se.ownFiles, f) }))
 			if skips != nil {
 				skips.Record(scanLog, se)
 			}
@@ -1169,6 +1186,7 @@ func handleOwnershipSkip(ctx context.Context, se *ownershipSkip, skips *Ownershi
 		switch {
 		case errors.Is(aerr, errAppendFrozenITunes):
 			se.Reason = fmt.Sprintf("%d new file(s) arrived for an already-imported book in the iTunes-managed tree; they are not appended (iTunes owns that tree)", len(se.Unowned))
+			noteHeldSkip(ctx, se)
 			noteSkip(ctx, se, files)
 			if skips != nil {
 				skips.Record(scanLog, se)
@@ -1185,17 +1203,73 @@ func handleOwnershipSkip(ctx context.Context, se *ownershipSkip, skips *Ownershi
 			scanLog.Info("scan: appended %d newly arrived file(s) to book %s (%s)", n, se.AppendTo, logger.SanitizeLogValue(se.Path))
 			resynthesizeChaptersAfterAppend(ctx, se.AppendTo, se.Unowned, scanLog)
 			rearmOwnerForRescan(se.AppendTo, scanLog)
+			noteHeldSkip(ctx, se)
 			if skips != nil && len(se.held) > 0 {
 				skips.RecordHeld(scanLog, se)
 			}
 		}
 		return true
 	}
+	noteHeldSkip(ctx, se)
 	noteSkip(ctx, se, files)
 	if skips != nil {
 		skips.Record(scanLog, se)
 	}
 	return true
+}
+
+// setOwnFiles records which of files are owner's.
+func (s *ownershipSkip) setOwnFiles(owner string, files []string, scanLog logger.Logger) {
+	rows, err := getStore().GetBookFiles(owner)
+	if err != nil {
+		scanLog.Warn("scan: could not list the files of book %s, so they were not read: %v", owner, err)
+		return
+	}
+	s.owner = owner
+	for _, f := range files {
+		if slices.ContainsFunc(rows, func(r database.BookFile) bool { return !r.Retired && r.FilePath == f }) {
+			s.ownFiles = append(s.ownFiles, f)
+		}
+	}
+}
+
+// ownFilesBook is the owner's own files of the skipped group as a book of their
+// own, or nil when the skip left none to read. Until 2026-12-29 they were skipped
+// with the copies beside them: a changed file was never read again, and a rescan
+// flag on the book never cleared, for as long as a copy lay there (issue 5986).
+// They are judged from the start, as if the copies were not there. A book
+// stored at its folder is read as that folder, which keeps its path.
+func (s *ownershipSkip) ownFilesBook(group *Book) *Book {
+	if s == nil || len(s.ownFiles) == 0 || len(s.ownFiles) >= len(s.scanned) {
+		return nil
+	}
+	stored := map[string]string{}
+	if b, err := getStore().GetBookByID(s.owner); err == nil && b != nil {
+		stored[s.owner] = b.FilePath
+	}
+	folder := stored[s.owner]
+	if folder != "" && !slices.ContainsFunc(s.ownFiles, func(f string) bool { return filepath.Dir(f) != folder }) {
+		return &Book{FilePath: folder, Format: group.Format, SourceImportPath: group.SourceImportPath,
+			directoryFiles: s.ownFiles, besideHeld: true}
+	}
+	// Also for a group that is a folder: no book is found there then.
+	files := *group
+	files.SegmentFiles = s.scanned
+	owners := make(map[string]string, len(s.ownFiles))
+	for _, f := range s.ownFiles {
+		owners[f] = s.owner
+	}
+	parts, _, err := splitGroupByOwner(&files, owners, stored, func(string) (string, error) { return "", nil })
+	if err != nil || len(parts) != 1 {
+		return nil
+	}
+	own := &parts[0]
+	own.SourceImportPath, own.besideHeld = group.SourceImportPath, true
+	own.handBack = handBackTarget{}
+	if len(own.SegmentFiles) > 1 {
+		own.discWork = group.discWork
+	}
+	return own
 }
 
 // skipOf is se with the files of the scanned book it is about, which

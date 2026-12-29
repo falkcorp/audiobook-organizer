@@ -2939,6 +2939,21 @@ export async function startBulkMetadataFetch(
   });
 }
 
+/** What a manual import came to: the result its job stores. */
+export interface LibraryImportResult {
+  found: number;
+  imported: number;
+  already_in_library: number;
+  /** Copies of listed books, which a scan does not list again. */
+  books_not_imported_copy?: number;
+  /** The new books, at most 500; `imported` counts all. */
+  books: { id: string; title: string; path: string }[];
+  left_out: { folder: string; kind: HeldKind; files?: string[]; file_count: number }[];
+  files_left_out: number;
+  failed?: number;
+  failed_sample?: { file_path: string; stage: string; reason: string }[] | null;
+}
+
 export async function startLibraryImport(path: string): Promise<{ operation_id: string }> {
   return wrapTrigger('library.import', async () => {
     const started = await coreTasks.startDef(
@@ -9126,6 +9141,66 @@ export async function listPendingScans(
     next: page.next ?? '',
     items: page.items,
   };
+}
+
+export type HeldKind =
+  | 'downloading'
+  | 'recent'
+  | 'unreadable'
+  | 'missing_audio'
+  | 'maybe_new'
+  | 'unclear'
+  | 'audio_check';
+
+export interface HeldNote {
+  kind: HeldKind;
+  reason: string;
+  /** The first files; file_count counts all. */
+  files: string[] | null;
+  file_count: number;
+  books: { id: string; title: string; trashed: boolean }[];
+}
+
+/** Files a scan left out of the library, or a book organize did not copy in. */
+export interface HeldImport {
+  id: string;
+  /** Empty for a book. */
+  folder: string;
+  book_id: string;
+  title: string;
+  author: string;
+  notes: HeldNote[];
+  since: string;
+  last_tried: string;
+}
+
+export interface HeldPage {
+  items: HeldImport[];
+  total: number;
+  needs: number;
+  waiting: number;
+}
+
+export async function listHeldImports(
+  opts: { show?: 'needs' | 'waiting'; limit?: number; offset?: number } = {},
+  signal?: AbortSignal
+): Promise<HeldPage> {
+  const query = new URLSearchParams({
+    show: opts.show ?? 'needs',
+    limit: String(opts.limit ?? 50),
+    offset: String(opts.offset ?? 0),
+  });
+  const response = await apiFetch(`${API_BASE}/library/held?${query}`, { signal });
+  if (!response.ok) throw new Error('Could not load the files left out of the library.');
+  return (await response.json()) as HeldPage;
+}
+
+/** Hides one entry until a scan finds something else there. */
+export async function dismissHeldImport(id: string): Promise<void> {
+  const response = await apiFetch(`${API_BASE}/library/held/${encodeURIComponent(id)}/dismiss`, {
+    method: 'POST',
+  });
+  if (!response.ok && response.status !== 404) throw new Error('Could not hide this entry.');
 }
 
 export async function retryPendingScan(id: string): Promise<void> {

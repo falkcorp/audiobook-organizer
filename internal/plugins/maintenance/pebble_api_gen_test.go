@@ -19,7 +19,7 @@ import (
 	time "time"
 )
 
-// pebbleAPI is every exported method of *database.PebbleStore (749). Test fakes
+// pebbleAPI is every exported method of *database.PebbleStore (755). Test fakes
 // embed it instead of *database.PebbleStore; see tools/cmd/pebbleapi.
 type pebbleAPI interface {
 	AbandonReviewItemClaim(id string) (*database.ReviewItem, error)
@@ -181,6 +181,7 @@ type pebbleAPI interface {
 	DeleteExpiredSessions(now time.Time) (int, error)
 	DeleteFeedback(id string) error
 	DeleteFingerprintWindows(ref database.FingerprintWindowRef) (int, error)
+	DeleteHeldImport(ctx context.Context, id string) error
 	DeleteInvite(token string) error
 	DeleteInviteEmailGrant(email string, userID string) (*database.InviteEmailGrant, error)
 	DeleteInviteMail(id string) error
@@ -210,6 +211,7 @@ type pebbleAPI interface {
 	DeleteWork(id string) error
 	DeleteWorkFromMemDB(id string)
 	DiscardExactCensusProgress() (err error)
+	DismissHeldImport(ctx context.Context, id string, at time.Time) (bool, error)
 	EnsureIdentIndex(ctx context.Context) error
 	EnsureOpChangeByBookIndex(ctx context.Context, progress database.OpChangeIndexProgress) (database.OpChangeByBookEnsureResult, error)
 	EnsureOpChangeByBookIndexWith(ctx context.Context, opts database.OpChangeEnsureOptions) (database.OpChangeByBookEnsureResult, error)
@@ -368,6 +370,7 @@ type pebbleAPI interface {
 	GetGuestServiceToken(userID string) (*database.GuestServiceToken, error)
 	GetITunesDirtyBooks() ([]database.Book, error)
 	GetITunesPurgePendingBooks() ([]database.Book, error)
+	GetImportMemo(ctx context.Context, name string) ([]byte, error)
 	GetInterruptedOperations() ([]database.Operation, error)
 	GetInvite(token string) (*database.Invite, error)
 	GetInviteByID(id string) (*database.Invite, error)
@@ -485,6 +488,7 @@ type pebbleAPI interface {
 	ListDirtyUserPlaylists() ([]database.UserPlaylist, error)
 	ListFeedback() ([]database.FeedbackReport, error)
 	ListGuestServiceTokens() ([]database.GuestServiceToken, error)
+	ListHeldImports(ctx context.Context) (map[string]database.HeldImport, error)
 	ListInviteAcceptsSince(since time.Time) ([]database.InviteAccept, error)
 	ListInviteMail() ([]database.InviteMailRecord, error)
 	ListMetadataCacheKeys() ([]database.MetadataCacheSummary, error)
@@ -574,6 +578,8 @@ type pebbleAPI interface {
 	PutFileIntroStats(s *database.FileIntroStats) error
 	PutFingerprintWindow(w *database.FingerprintWindow) error
 	PutGuestPolicyGrant(g database.GuestPolicyGrant) error
+	PutHeldImport(ctx context.Context, h database.HeldImport) error
+	PutImportMemo(ctx context.Context, name string, value []byte) error
 	PutInviteMail(rec database.InviteMailRecord) error
 	PutLSHEntries(fileID string, bookID string, subs []fingerprint.Subprint, bands []byte) error
 	PutMetadataCache(entry *database.MetadataCandidateCache) error
@@ -620,9 +626,9 @@ type pebbleAPI interface {
 	RemoveScanSkips(paths []string) error
 	RemoveSeriesTag(seriesID int, tag string) error
 	RemoveSeriesTagsByPrefix(seriesID int, prefix string, source string) error
-	RenameAuthorChecked(id int, name string, check func(cur *database.Author, nameHolder int) error) error
-	RenameSeriesIf(id int, expectCurrent string, newName string) error
-	RenameSeriesIfCurrent(id int, expectCurrent string, newName string) error
+	RenameAuthorChecked(id int, name string, check func(cur *database.Author, nameHolder int) error) (err error)
+	RenameSeriesIf(id int, expectCurrent string, newName string) (err error)
+	RenameSeriesIfCurrent(id int, expectCurrent string, newName string) (err error)
 	RepairBookHashIndex(ctx context.Context, progress database.BookHashIndexProgress) (database.BookHashIndexReport, error)
 	ReparseBookFileIntro(bookID string, fileID string, decide func(database.IntroReparseRow) (*database.IntroParse, bool)) (database.IntroReparseOutcome, error)
 	ReplaceBookAuthorsInMemDB(bookID string, authors []database.BookAuthor)
@@ -720,7 +726,7 @@ type pebbleAPI interface {
 	UnretireBookFiles(moves []database.BookFileMove, backToBookID string, retireVersionID string, versionIDBefore map[string]string) error
 	UnretireMergedUser(r database.UserRetirement) ([]string, error)
 	UpdateABSSession(session *database.ABSSession) error
-	UpdateAuthorName(id int, name string) error
+	UpdateAuthorName(id int, name string) (err error)
 	UpdateBook(id string, book *database.Book) (*database.Book, error)
 	UpdateBookFile(id string, file *database.BookFile) error
 	UpdateBookFileHashes(id string, originalHash string, postMetadataHash string, fileHash string, fileSize int64) error
@@ -741,7 +747,7 @@ type pebbleAPI interface {
 	UpdatePlaybackProgress(progress *database.PlaybackProgress) error
 	UpdateRole(role *database.Role) error
 	UpdateScanCache(bookID string, mtime int64, size int64) error
-	UpdateSeriesName(id int, name string) error
+	UpdateSeriesName(id int, name string) (err error)
 	UpdateUser(user *database.User) error
 	UpdateUserPlaylist(pl *database.UserPlaylist) error
 	UpdateUserPlaylistAndMark(pl *database.UserPlaylist, mark database.OperationMark) error

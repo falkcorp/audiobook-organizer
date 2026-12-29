@@ -172,6 +172,8 @@ func decodeParsedMetadata(raw json.RawMessage) (*aitypes.ParsedMetadata, error) 
 	if err := json.Unmarshal(raw, &md); err != nil {
 		return nil, err
 	}
+	// Entries written before the reply decoder did this hold such words.
+	md.DropNoAnswers()
 	return &md, nil
 }
 

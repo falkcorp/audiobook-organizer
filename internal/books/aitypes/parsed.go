@@ -20,6 +20,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/aiprompts"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
+	"github.com/falkcorp/audiobook-organizer/internal/personname"
 )
 
 // ParsedMetadata represents structured metadata extracted from a filename
@@ -221,7 +222,22 @@ func decodeParsedMetadataLeniently(raw []byte) (*ParsedMetadata, error) {
 	if len(notes) > 0 {
 		m.numericCoercions = &notes
 	}
+	m.DropNoAnswers()
 	return &m, nil
+}
+
+// DropNoAnswers empties every field the model filled with words for "nothing
+// found" ("not specified", "n/a", "unknown") instead of leaving it out. A title
+// is emptied only for a phrase: a book can be called "Unknown".
+func (m *ParsedMetadata) DropNoAnswers() {
+	if personname.IsNoAnswerPhrase(m.Title) {
+		m.Title = ""
+	}
+	for _, f := range []*string{&m.Author, &m.Series, &m.Narrator, &m.Publisher} {
+		if personname.IsNoAnswer(*f) {
+			*f = ""
+		}
+	}
 }
 
 // logNumericCoercions logs, once, each numeric field of m that the decoder

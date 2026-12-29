@@ -27,6 +27,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/appdirs"
 	"github.com/falkcorp/audiobook-organizer/internal/authorcredit"
+	"github.com/falkcorp/audiobook-organizer/internal/authorjunk"
 	"github.com/falkcorp/audiobook-organizer/internal/authorname"
 	"github.com/falkcorp/audiobook-organizer/internal/bookfileaudio"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -957,6 +958,11 @@ type Book struct {
 	// refuse the part (handBackTarget). Zero on every other book.
 	handBack handBackTarget
 
+	// besideHeld is set on the own files of a book whose folder also holds files
+	// the scan held back (ownFilesBook): the folder's first file may be one of
+	// those, so it is not read for this book.
+	besideHeld bool
+
 	// rowSnaps is the scanner's snapshot of each book row it holds the scan
 	// lock for (scan_book_lock.go), keyed by row ID: taken under the lock
 	// before the tag read and refreshed after every write the scanner makes,
@@ -1398,6 +1404,13 @@ func ScanDirectoryParallel(ctx context.Context, rootDir string, workers int, sca
 	// files that will never be scanned and the bar can never reach 100%.
 	app := appdirs.Current()
 	directOnly, _ := ctx.Value(pendingDirectOnly{}).(bool)
+	// onlyFile is rootDir when a person named one file: its folder is listed, and
+	// everything beside it is passed over.
+	onlyFile := ""
+	if fi, serr := os.Stat(rootDir); serr == nil && fi.Mode().IsRegular() {
+		onlyFile = filepath.Clean(rootDir)
+		dirs = []string{filepath.Dir(onlyFile)}
+	}
 	err := filepath.WalkDir(rootDir, func(path string, d fs.DirEntry, err error) error {
 		// Abort discovery promptly on cancellation. This walk visits every
 		// directory under an import root (11,998 of them under one prod root),
@@ -1521,7 +1534,7 @@ func ScanDirectoryParallel(ctx context.Context, rootDir string, workers int, sca
 				continue
 			}
 			path := filepath.Join(scanDir, entry.Name())
-			if isExcludedPath(path) {
+			if onlyFile != "" && path != onlyFile || isExcludedPath(path) {
 				continue
 			}
 			ext := strings.ToLower(filepath.Ext(path))
@@ -1555,9 +1568,12 @@ func ScanDirectoryParallel(ctx context.Context, rootDir string, workers int, sca
 	// be read whole. Nothing was read then, so the scan fails and a queued
 	// folder is tried again.
 	var rootSetErr error
-	units := scanUnits(ctx, rootDir, dirs, func(dir string) bool {
-		return !unfinished.covers(dir) && !pathutil.ShouldSkipDir(filepath.Dir(dir), dir, app)
-	})
+	units := [][]string{dirs}
+	if onlyFile == "" {
+		units = scanUnits(ctx, rootDir, dirs, func(dir string) bool {
+			return !unfinished.covers(dir) && !pathutil.ShouldSkipDir(filepath.Dir(dir), dir, app)
+		})
+	}
 	for _, unit := range units {
 		// Stop dispatching new per-directory work once cancelled, mirroring
 		// ProcessBooksParallel's guard. Combined with the worker-start check
@@ -1973,14 +1989,11 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 	// takes the semaphore slot before starting the goroutine, so at most
 	// `workers` goroutines exist at once in every round; processBook releases
 	// the slot.
-	processBook := func(idx, round int, waitCtx context.Context) {
-		requeued := false
-		progressCh <- bookEvent{idx: idx, path: books[idx].FilePath, since: time.Now(), start: true}
-		defer func() {
-			<-semaphore // Release
-			progressCh <- bookEvent{idx: idx, path: books[idx].FilePath, done: !requeued}
-		}()
-
+	//
+	// readBook reads and saves the book once. It reports again when it held
+	// files of the group back beside the owner's own: books[idx] is then those
+	// own files alone, still unread.
+	readBook := func(idx, round int, waitCtx context.Context, requeued *bool) (again bool) {
 		// Check context cancellation at start of each worker
 		if ctx.Err() != nil {
 			return
@@ -2008,6 +2021,7 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 			skip, reason := classifySkipBook(scanFileSetFor(&books[idx]), cache, freshCutoff, os.Stat)
 			recordSkipDecision(reason)
 			if skip {
+				outcomeRunFrom(ctx).skippedUnchanged()
 				return // progress deferred func will still fire
 			}
 		}
@@ -2019,7 +2033,7 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 		hold, lockOutcome, readErr := acquireScanBookLock(ctx, waitCtx, &books[idx], round, true)
 		switch lockOutcome {
 		case scanLockBusy:
-			requeued = requeueOrGiveUp(idx, round, "an apply or write-back was writing this book", &scanLockGaveUpCount)
+			*requeued = requeueOrGiveUp(idx, round, "an apply or write-back was writing this book", &scanLockGaveUpCount)
 			return
 		case scanLockGaveUp:
 			requeueOrGiveUp(idx, scanLockRounds, "an apply or write-back held this book longer than the scan waits", &scanLockGaveUpCount)
@@ -2027,7 +2041,7 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 		case scanLockUnreadable:
 			// Not an apply: the store could not say which rows this book's
 			// version group spans, so the book is not locked or read.
-			requeued = requeueOrGiveUp(idx, round,
+			*requeued = requeueOrGiveUp(idx, round,
 				fmt.Sprintf("this book's version group could not be read (%v)", readErr), &scanLockUnreadableCount)
 			return
 		case scanLockVanished:
@@ -2050,7 +2064,17 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 				return false
 			}
 			books[idx].scanLockExtra = append(books[idx].scanLockExtra, w.ids...)
-			requeued = requeueOrGiveUp(idx, round, "the book's rows kept changing while the scan tried to lock them", &scanLockGaveUpCount)
+			*requeued = requeueOrGiveUp(idx, round, "the book's rows kept changing while the scan tried to lock them", &scanLockGaveUpCount)
+			return true
+		}
+		// skipped is handleOwnershipSkip for this book.
+		skipped := func(se *ownershipSkip) bool {
+			if !handleOwnershipSkip(ctx, skipOf(se, &books[idx]), skips, failures, books[idx].SegmentHashes, scanLog) {
+				return false
+			}
+			if own := se.ownFilesBook(&books[idx]); own != nil {
+				books[idx], again = *own, true
+			}
 			return true
 		}
 
@@ -2058,6 +2082,8 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 		// is a generic part number (e.g. "01 Part 1 of 67.mp3"), use folder path
 		// hierarchy combined with first-file tags for richer metadata.
 		fallbackUsed := false
+		// The tags named no series: only their guess, the book's own name.
+		seriesGuessDropped := false
 		// Set when this book is handed to the AI filename-parsing phase.
 		// It defers this book's scan-cache stamp; see the stamp site below.
 		nominatedForAI := false
@@ -2066,7 +2092,11 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 		// Counted and logged like unreadableNew below: no book, no error and no
 		// scan-cache entry, so the next scan looks again.
 		if gap := newBookMissingAudio(&books[idx], exts); gap != nil {
-			deferrals.noteMissingAudio(gap)
+			files := books[idx].SegmentFiles
+			if len(files) == 0 {
+				files = []string{filePath}
+			}
+			deferrals.noteMissingAudio(files, gap)
 			return
 		}
 
@@ -2086,7 +2116,7 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 					if widened(saveErr) {
 						return
 					}
-					if handleOwnershipSkip(ctx, skipOf(skip, &books[idx]), skips, failures, books[idx].SegmentHashes, scanLog) {
+					if skipped(skip) {
 						return // another book's file: nothing of this book to stamp
 					}
 					scanLog.Warn("failed to save suspicious book %s: %v", filePath, saveErr)
@@ -2161,7 +2191,7 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 				if widened(err) {
 					return
 				}
-				if handleOwnershipSkip(ctx, skipOf(skip, &books[idx]), skips, failures, books[idx].SegmentHashes, scanLog) {
+				if skipped(skip) {
 					return // not this book's files: no rows, chapters or stamp
 				}
 				failures.Record(scanLog, FileFailure{Path: books[idx].FilePath, Stage: FileFailureStageSave, Reason: err.Error()})
@@ -2216,11 +2246,16 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 		// album-grouped multi-file path, which already routes via the folder.
 		if metadata.IsGenericPartFilename(filePath) || len(books[idx].SegmentFiles) > 1 {
 			dirPath := filepath.Dir(filePath)
-			firstFile := metadata.FindFirstAudioFile(dirPath, exts)
+			firstFile, fileCount := metadata.FindFirstAudioFile(dirPath, exts), countAudioFilesInDir(dirPath, exts)
+			if books[idx].besideHeld {
+				firstFile, fileCount = filePath, max(1, len(books[idx].SegmentFiles))
+				if len(books[idx].SegmentFiles) > 1 {
+					firstFile = slices.Min(books[idx].SegmentFiles)
+				}
+			}
 			if firstFile == "" {
 				firstFile = filePath
 			}
-			fileCount := countAudioFilesInDir(dirPath, exts)
 			var bm *metadata.AssembledMetadata
 			var bmErr error
 			switch {
@@ -2323,12 +2358,7 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 					if meta.Publisher != "" {
 						books[idx].Publisher = meta.Publisher
 					}
-					if meta.Series != "" {
-						books[idx].Series = meta.Series
-					}
-					if meta.SeriesIndex > 0 {
-						books[idx].Position = meta.SeriesIndex
-					}
+					seriesGuessDropped = singleFileSeries(&books[idx], meta, filePath, exts)
 					// Propagate custom organizer tags for re-linking
 					if meta.BookOrganizerID != "" {
 						books[idx].BookOrganizerID = meta.BookOrganizerID
@@ -2378,7 +2408,7 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 
 		// Mark books needing AI parsing for batch processing later. The save
 		// below withdraws every one that is not new.
-		if aiEnabled && (fallbackUsed || books[idx].Title == "" || books[idx].Author == "" || books[idx].Series == "") {
+		if aiEnabled && (fallbackUsed || books[idx].Title == "" || books[idx].Author == "" || (books[idx].Series == "" && !seriesGuessDropped)) {
 			nominatedForAI = true
 			aiCandidatesMu.Lock()
 			aiCandidates = append(aiCandidates, idx)
@@ -2398,6 +2428,9 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 
 		// Identify series and position based on title and filepath
 		seriesFromTitle(&books[idx])
+		if seriesGuessDropped {
+			holdGuessedSeries(&books[idx])
+		}
 
 		// Check cancellation before saving
 		if ctx.Err() != nil {
@@ -2415,7 +2448,7 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 			if widened(err) {
 				return
 			}
-			if handleOwnershipSkip(ctx, skipOf(skip, &books[idx]), skips, failures, books[idx].SegmentHashes, scanLog) {
+			if skipped(skip) {
 				// Not this book's files. Nothing below may run: every step
 				// resolves the book BY PATH and would land on the owner --
 				// clearing its NeedsRescan, rewriting its chapters -- and a
@@ -2521,6 +2554,18 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 					writeBackSegmentScanCache(books[idx].FilePath, books[idx].SegmentFiles, scanLog)
 				}
 			}
+		}
+		return
+	}
+	processBook := func(idx, round int, waitCtx context.Context) {
+		requeued := false
+		progressCh <- bookEvent{idx: idx, path: books[idx].FilePath, since: time.Now(), start: true}
+		defer func() {
+			<-semaphore // Release
+			progressCh <- bookEvent{idx: idx, path: books[idx].FilePath, done: !requeued}
+		}()
+		for readBook(idx, round, waitCtx, &requeued) {
+			// Each turn has fewer files than the one before.
 		}
 	}
 
@@ -4196,6 +4241,7 @@ func saveCountedBook(ctx context.Context, book *Book) (*ownershipSkip, error) {
 	before := book.createdRowID
 	skip, err := saveBook(ctx, book)
 	if err == nil && skip == nil {
+		outcomeRunFrom(ctx).saved(book)
 		if n, ok := ctx.Value(scanSavesKey{}).(*scanSaves); ok {
 			n.saved.Add(1)
 			if book.createdRowID != before {
@@ -4238,6 +4284,17 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 			return nil, fmt.Errorf("skipping import of %s: file ownership undeterminable: %w", book.FilePath, ownErr)
 		}
 		if verdict.skip {
+			released, err := releaseReplacedPaths(ctx, getStore(), verdict)
+			if err != nil {
+				return nil, fmt.Errorf("skipping import of %s: %w", book.FilePath, err)
+			}
+			if released {
+				if verdict, ownErr = checkFileOwnership(book); ownErr != nil {
+					return nil, fmt.Errorf("skipping import of %s: file ownership undeterminable: %w", book.FilePath, ownErr)
+				}
+			}
+		}
+		if verdict.skip {
 			return verdict.asSkip(book.FilePath), errFileOwnedByOtherBook
 		}
 		// A part handed back to the book that owns its file
@@ -4270,7 +4327,7 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 				defaultLog.Warn("failed to check hash blocklist: %v", err)
 			} else if blocked {
 				defaultLog.Info("Skipping file %s: hash %s is blocked", book.FilePath, hash)
-				return &ownershipSkip{Path: book.FilePath, Reason: "its content hash is on the block list"}, errFileHashBlocked
+				return &ownershipSkip{Path: book.FilePath, Reason: "its content hash is on the block list", blocked: true}, errFileHashBlocked
 			}
 
 			fileHash = stringPtrValue(hash)
@@ -5341,12 +5398,19 @@ func seriesFromTitle(b *Book) {
 		}
 	}
 	series, position := matcher.IdentifySeries(b.Title, b.FilePath, b.Author)
-	if b.Series == "" && !strings.EqualFold(series, b.Title) {
+	if b.Series == "" && !metadata.SameBookName(series, b.Title) && !taglineTitle(series, b.Title) {
 		b.Series = series
 	}
 	if b.Position == 0 && position > 0 {
 		b.Position, b.positionFromTitle = position, true
 	}
+}
+
+// taglineTitle reports a title that is name and a genre tagline ("Night Falls:
+// A LitRPG Adventure"): name is the book there, not its series.
+func taglineTitle(name, title string) bool {
+	rest, ok := strings.CutPrefix(title, name)
+	return ok && name != "" && authorjunk.IsGenreTagline(strings.TrimLeft(rest, " :-"))
 }
 
 // resolveSeriesID resolves (get-or-create) the series row for seriesName and

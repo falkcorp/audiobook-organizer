@@ -25,6 +25,7 @@ func (s *Server) reviewSummarySources() []reviewhandler.Source {
 		{ID: "regroup", Count: s.countQueueRegroup},
 		{ID: "authors", Count: s.countQueueAuthors},
 		{ID: "repairs", Count: s.countQueueRepairs, Warms: true},
+		{ID: "held", Count: s.countQueueHeld},
 	}
 }
 

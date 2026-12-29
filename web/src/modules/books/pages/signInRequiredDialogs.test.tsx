@@ -108,7 +108,6 @@ describe('library page add-import-path dialog', () => {
       importFilePaths: [],
       importFilePath: '',
       deleteOptions: { softDelete: false, blockHash: false },
-      manualImportPath: '',
       importPaths: [],
       bulkOrganizeProgress: { results: [] },
     }) as unknown as Parameters<typeof LibraryDialogs>[0];

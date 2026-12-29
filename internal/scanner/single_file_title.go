@@ -30,3 +30,45 @@ func singleFileTitle(meta *metadata.Metadata, path string, exts []string) string
 	}
 	return title
 }
+
+// singleFileSeries gives a single-file book the series and number its tags
+// name. Without a series tag the album or title was taken for one: that guess
+// is dropped when it is only the book's own name, and a numbered folder of a
+// series ("<author>/<series>/24 - <title>") says better. It must run after the
+// book's title and author are set.
+//
+// It reports that the tags named no series, so that whatever a later step reads
+// off the title or path fills only a new book (holdGuessedSeries).
+func singleFileSeries(b *Book, meta *metadata.Metadata, path string, exts []string) (guessed bool) {
+	series, position := meta.Series, meta.SeriesIndex
+	if meta.SeriesGuessed {
+		dir := filepath.Dir(path)
+		folder, ok := metadata.ReadNumberedFolder(dir, []string{b.Author})
+		if ok && countAudioFilesInDir(dir, exts) == 1 {
+			if folder.NumbersAlbumTitle(meta, b.Title) {
+				b.Title, b.folderParse.Title = folder.Title, folder.Title
+			}
+			series, position = folder.Series, folder.Position
+			b.folderParse.Series = series
+		} else {
+			series, position = meta.SeriesApartFrom(b.Title)
+			guessed = series == ""
+		}
+	}
+	if series != "" {
+		b.Series = series
+	}
+	if position > 0 {
+		b.Position = position
+	}
+	return guessed
+}
+
+// holdGuessedSeries marks a series read off the title or path in place of a
+// dropped guess as the folder parse's: a book already in the library keeps the
+// series it has.
+func holdGuessedSeries(b *Book) {
+	if b.Series != "" && b.folderParse.Series == "" {
+		b.folderParse.Series = b.Series
+	}
+}

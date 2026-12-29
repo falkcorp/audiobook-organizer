@@ -72,6 +72,7 @@ import { useContentPreferences } from '../hooks/useContentPreferences';
 import { LibraryBookGrid } from '../components/library/LibraryBookGrid';
 import { LibraryDialogs } from '../components/library/LibraryDialogs';
 import { ImportFolderDialog } from '../components/library/ImportFolderDialog';
+import { ManualImportDialog } from '../components/library/ManualImportDialog';
 import type {
   ImportPath,
   BulkActionResult,
@@ -95,6 +96,7 @@ import {
 } from '../modules/books/activity/OperationTrackerProvider';
 import { usePurgeRun, type PurgeRunEnd } from '../hooks/usePurgeRun';
 import { useSignInRequiredForAction } from '../hooks/useSignInRequiredForAction';
+import { useUrlParamWriter } from '../hooks/useUrlState';
 import { useCanOrganizeLibrary } from '../hooks/useCanOrganizeLibrary';
 import { activityOpPath, pagePaths, bookPath } from '../lib/pagePaths';
 
@@ -455,12 +457,7 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
   // choosing that. Organizing on import is opt-in.
   const [importFileOrganize, setImportFileOrganize] = useState(false);
   const [importFileInProgress, setImportFileInProgress] = useState(false);
-  const [manualImportDialogOpen, setManualImportDialogOpen] = useState(false);
   const [importFolderDialogOpen, setImportFolderDialogOpen] = useState(false);
-  const [manualImportPath, setManualImportPath] = useState('');
-  const [manualImportError, setManualImportError] = useState<string | null>(null);
-  const [manualImportInProgress, setManualImportInProgress] = useState(false);
-  const [manualImportOp, setManualImportOp] = useState<api.OperationV2 | null>(null);
 
   // Per-action loading states for dynamic UI
   const [scanningAll, setScanningAll] = useState(false);
@@ -491,7 +488,6 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
   const [bulkOrganizeError, setBulkOrganizeError] = useState<OrganizeErrorState | null>(null);
   const bulkOrganizeSnapshotRef = useRef<Map<string, Audiobook>>(new Map());
   const pollingCleanupRef = useRef<(() => void) | null>(null);
-  const manualImportPollCleanupRef = useRef<(() => void) | null>(null);
 
   // Cleanup polling on unmount
   useEffect(() => {
@@ -499,10 +495,6 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
       if (pollingCleanupRef.current) {
         pollingCleanupRef.current();
         pollingCleanupRef.current = null;
-      }
-      if (manualImportPollCleanupRef.current) {
-        manualImportPollCleanupRef.current();
-        manualImportPollCleanupRef.current = null;
       }
     };
   }, []);
@@ -1099,11 +1091,12 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
     setImportFileDialogOpen(true);
   };
 
-  const handleOpenManualPathImport = () => {
-    setManualImportPath('');
-    setManualImportError(null);
-    setManualImportOp(null);
-    setManualImportDialogOpen(true);
+  // The dialog and its path live in the address bar, so an import can be linked.
+  const writeUrlParams = useUrlParamWriter();
+  const manualImportOpen = searchParams.get('import') === '1';
+  const handleManualImported = async () => {
+    clearLibraryCache();
+    await loadAudiobooks();
   };
 
   const handleFolderImported = async (result: api.ImportFolderResult) => {
@@ -1201,88 +1194,6 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
       toast(message, 'error');
     } finally {
       setImportFileInProgress(false);
-    }
-  };
-
-  const startManualImportPolling = (operationId: string) => {
-    if (manualImportPollCleanupRef.current) {
-      manualImportPollCleanupRef.current();
-    }
-
-    let cleanedUp = false;
-    let timeoutId: ReturnType<typeof setTimeout> | null = null;
-    const terminalStatuses = [
-      'completed',
-      'failed',
-      'canceled',
-      'interrupted_dropped',
-      'interrupted_restart',
-    ];
-
-    const poll = async () => {
-      try {
-        const op = await api.getOperationV2(operationId);
-        if (cleanedUp) return;
-        setManualImportOp(op);
-        if (terminalStatuses.includes(op.status)) {
-          setManualImportInProgress(false);
-          manualImportPollCleanupRef.current = null;
-          if (op.status === 'completed') {
-            toast('Manual import completed.', 'success');
-            setManualImportDialogOpen(false);
-            setManualImportPath('');
-            setManualImportError(null);
-            clearLibraryCache();
-            await loadAudiobooks();
-          } else {
-            const message = op.error_message || 'Manual import failed.';
-            setManualImportError(message);
-            toast(message, 'error');
-          }
-          return;
-        }
-        timeoutId = setTimeout(poll, 2000);
-      } catch (error) {
-        if (cleanedUp) return;
-        const message = error instanceof Error ? error.message : 'Failed to poll manual import.';
-        setManualImportInProgress(false);
-        setManualImportError(message);
-        toast(message, 'error');
-        manualImportPollCleanupRef.current = null;
-      }
-    };
-
-    timeoutId = setTimeout(poll, 2000);
-    manualImportPollCleanupRef.current = () => {
-      cleanedUp = true;
-      if (timeoutId) {
-        clearTimeout(timeoutId);
-      }
-    };
-  };
-
-  const handleManualPathImport = async () => {
-    const path = manualImportPath.trim();
-    if (!path) {
-      setManualImportError('Enter an absolute path to import.');
-      return;
-    }
-
-    setManualImportInProgress(true);
-    setManualImportError(null);
-    setManualImportOp(null);
-    try {
-      const { operation_id: operationId } = await api.startLibraryImport(path);
-      if (!operationId) {
-        throw new Error('Manual import did not return an operation ID.');
-      }
-      toast('Manual import started.', 'info');
-      startManualImportPolling(operationId);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to start manual import.';
-      setManualImportInProgress(false);
-      setManualImportError(message);
-      toast(message, 'error');
     }
   };
 
@@ -2525,7 +2436,7 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
         onFetchAllUnmatched={handleFetchAllUnmatched}
         onResumeReview={handleResumeReview}
         onManualImport={handleManualImport}
-        onManualPathImport={handleOpenManualPathImport}
+        onManualPathImport={() => writeUrlParams({ import: '1' })}
         onImportFolder={() => setImportFolderDialogOpen(true)}
         onFilterOpen={() => setFilterOpen(true)}
         onOrganizeLibrary={handleOrganizeLibrary}
@@ -2711,6 +2622,14 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
           />
         )}
 
+        {manualImportOpen && (
+          <ManualImportDialog
+            initialPath={searchParams.get('import_path') ?? ''}
+            onPath={(path) => writeUrlParams({ import_path: path })}
+            onClose={() => writeUrlParams({ import: null, import_path: null })}
+            onImported={() => void handleManualImported()}
+          />
+        )}
         {importFolderDialogOpen && (
           <ImportFolderDialog
             open
@@ -2797,14 +2716,6 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
           setImportFileOrganize={setImportFileOrganize}
           importFileInProgress={importFileInProgress}
           handleImportFile={handleImportFile}
-          manualImportDialogOpen={manualImportDialogOpen}
-          setManualImportDialogOpen={setManualImportDialogOpen}
-          manualImportPath={manualImportPath}
-          setManualImportPath={setManualImportPath}
-          manualImportError={manualImportError}
-          manualImportInProgress={manualImportInProgress}
-          manualImportOp={manualImportOp}
-          handleManualPathImport={handleManualPathImport}
           bulkSearchOpen={bulkSearchOpen}
           setBulkSearchOpen={setBulkSearchOpen}
           versionManagingAudiobook={versionManagingAudiobook}

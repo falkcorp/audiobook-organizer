@@ -2,6 +2,7 @@
 // guid: c39002a7-8b1f-4403-8e73-1e0a260cf57a
 
 import { useEffect, useState } from 'react';
+import { Link as RouterLink } from 'react-router';
 import {
   Alert,
   Button,
@@ -14,6 +15,7 @@ import {
   Typography,
 } from '@mui/material';
 import { BOOKS_PERMISSIONS } from '../../generated/permissions';
+import { pagePaths, withQuery } from '../../lib/pagePaths';
 import { useHasPermission } from '../../hooks/useLibraryPermission';
 import { listPendingScans, retryPendingScan, type PendingPage } from '../../services/api';
 
@@ -134,6 +136,9 @@ export function PendingScanList() {
           </Stack>
         </DialogContent>
         <DialogActions>
+          <Button component={RouterLink} to={withQuery(pagePaths.review, 'section=held')} sx={{ mr: 'auto' }}>
+            Files left out of the library
+          </Button>
           <Button
             disabled={history.length === 1}
             onClick={() => {

@@ -392,8 +392,11 @@ type libraryImportEnv struct {
 	t7Env
 	Store  libraryImportStore
 	Writer libraryScanWriter
-	// OnLeftAlone takes what the scan left alone on purpose; may be nil.
+	// OnLeftAlone takes what the scan left alone on purpose, OnOutcome what the
+	// import came to and OnFailures the files that failed; each may be nil.
 	OnLeftAlone func(scanner.LeftAlone)
+	OnOutcome   func(scanner.ScanOutcome)
+	OnFailures  func(total int, sample []scanner.FileFailure)
 }
 
 // headLibraryImport is HEAD's import side: the path gate over books' roots
@@ -401,7 +404,10 @@ type libraryImportEnv struct {
 type headLibraryImport struct{ s *Server }
 
 func (h headLibraryImport) ValidateImportPath(path string) (string, error) {
-	return roots.Installed().AllowedPath(path)
+	// A scan passes over a folder that is not there, which would read as an import
+	// that found nothing.
+	clean, _, err := roots.Installed().StatAllowed(path)
+	return clean, err
 }
 
 // libraryImportCore is the body of library.import, shared by HEAD's shell and
@@ -426,10 +432,15 @@ func libraryImportCore(ctx context.Context, p libraryImportParams, env libraryIm
 	ctx = logging.WithAttrs(ctx, slog.Any("", op))
 	logger.InfoCtx(ctx, "manual import starting", "path", cleanPath)
 
-	scanReq := &scanner.ScanRequest{FolderPath: &cleanPath, OnLeftAlone: env.OnLeftAlone}
+	scanReq := &scanner.ScanRequest{FolderPath: &cleanPath, OnLeftAlone: env.OnLeftAlone, OnOutcome: env.OnOutcome, OnFileFailures: env.OnFailures}
 	if env.Outcome != nil {
 		scanReq.OnBookCounts = func(processed, saved, _ int) { env.Outcome.Attempted = processed; env.Outcome.Written = saved }
-		scanReq.OnFileFailures = func(n int, _ []scanner.FileFailure) { env.Outcome.Failed = n }
+		scanReq.OnFileFailures = func(n int, sample []scanner.FileFailure) {
+			env.Outcome.Failed = n
+			if env.OnFailures != nil {
+				env.OnFailures(n, sample)
+			}
+		}
 	}
 	log := operations.LoggerFromReporter(env.reporter())
 	err = env.Writer.PerformScan(scanner.WithPersonalImport(ctx), scanReq, log)
@@ -509,8 +520,16 @@ func (s *Server) libraryImportNative(deps t7Deps, sched func(tasks.Kind) *tasks.
 			point := s.scanPoint(rc)
 			var outcome taskkit.Outcome
 			out := map[string]any{}
-			err = libraryImportCore(rc.Context(), p, libraryImportEnv{Outcome: &outcome, t7Env: t7NativeEnv(rc), Store: deps.Store, Writer: w,
-				OnLeftAlone: func(t scanner.LeftAlone) { addLeftAlone(out, t) }})
+			env := t7NativeEnv(rc)
+			err = libraryImportCore(rc.Context(), p, libraryImportEnv{Outcome: &outcome, t7Env: env, Store: deps.Store, Writer: w,
+				OnLeftAlone: func(t scanner.LeftAlone) { addLeftAlone(out, t) },
+				OnOutcome:   func(o scanner.ScanOutcome) { addImportOutcome(out, o) },
+				OnFailures: func(n int, sample []scanner.FileFailure) {
+					out["failed"], out["failed_sample"] = n, sample
+				}})
+			if _, ran := out["found"]; ran {
+				env.summary(importRunSummary(out))
+			}
 			point.Record(out)
 			outcome.Err = err
 			s.finishMap(rc, point, out, outcome)

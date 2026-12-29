@@ -18,6 +18,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
+	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 )
 
 // recordParseResult counts one item of this phase at its final disposition
@@ -282,7 +283,7 @@ func runAIBatchPhase(ctx context.Context, parser aiBatchParser, books []Book, ca
 				if books[idx].Author == "" && aiMeta.Author != "" {
 					books[idx].Author = aiMeta.Author
 				}
-				if books[idx].Series == "" && aiMeta.Series != "" {
+				if books[idx].Series == "" && aiMeta.Series != "" && !metadata.SameBookName(aiMeta.Series, books[idx].Title) {
 					books[idx].Series = aiMeta.Series
 				}
 				if books[idx].Position == 0 && aiMeta.SeriesNum > 0 {

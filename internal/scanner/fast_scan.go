@@ -168,6 +168,8 @@ func (ss *ScanService) PerformFastScan(ctx context.Context, req *ScanRequest, lo
 	if !full && !origin.explicit {
 		notes = loadLeftAlone(ctx, ss.db, ss.config(), log)
 	}
+	held := loadHeldFolders(ctx, ss.db, log)
+	defer func() { held.storeDownloading(ctx, log) }()
 	roots = orderFoldersForResume(roots)
 	checkpoint := folderDoneCheckpointer(req.Checkpoint, roots)
 	// Collapse overlapping dirty and import roots to avoid duplicate work.
@@ -198,7 +200,7 @@ func (ss *ScanService) PerformFastScan(ctx context.Context, req *ScanRequest, lo
 		if !direct {
 			covered[root] = true
 		}
-		if resumeSkips(req, root) || deferrals.skipFolder(root) {
+		if resumeSkips(req, root) || held.skipped(root, deferrals.skipFolder(root)) {
 			continue
 		}
 		if ss.missingRoot(root, origin, log) {
@@ -211,7 +213,8 @@ func (ss *ScanService) PerformFastScan(ctx context.Context, req *ScanRequest, lo
 		// Files taken off their book stay out of the queue, and are not missing
 		// either. The walk calls this from one goroutine per subtree.
 		var takenOff sync.Map
-		files, err := walkFastRoot(ctx, root, ss.config().SupportedExtensions, cache, full, direct, deferrals.skipFolder,
+		files, err := walkFastRoot(ctx, root, ss.config().SupportedExtensions, cache, full, direct,
+			func(folder string) bool { return held.skipped(folder, deferrals.skipFolder(folder)) },
 			func(path string, d fs.DirEntry) bool {
 				if !takenOffItsBook(ss.db, path, d, log) {
 					return false
@@ -277,6 +280,7 @@ func (ss *ScanService) PerformFastScan(ctx context.Context, req *ScanRequest, lo
 		}
 		out.LeftAloneFolders += len(settled)
 		notes.dropGone(ctx, ss.db, root, direct, whole, log)
+		held.dropSettled(ctx, root, direct, groups, log)
 		for _, file := range files {
 			if file.Reason != "" && settled[filepath.Dir(file.Path)] {
 				out.LeftAloneFiles++

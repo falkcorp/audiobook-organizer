@@ -84,10 +84,20 @@ func AssembleBookMetadataWith(dirPath, firstFilePath string, fileCount int, tota
 			bm.Title, bm.TitleSource = t, TitleSourceTagAgreed
 		}
 	}
+	var numbered NumberedFolder
+	if tagMeta == nil || tagMeta.Series == "" || tagMeta.SeriesGuessed {
+		numbered, _ = ReadNumberedFolder(workDir, bm.Authors)
+	}
+	if numbered.NumbersAlbumTitle(tagMeta, bm.Title) {
+		bm.Title, bm.TitleSource = numbered.Title, TitleSourceFolder
+	}
 	if tagMeta != nil {
-		tagMeta.Series = tagMeta.SeriesApartFrom(bm.Title)
+		tagMeta.Series, tagMeta.SeriesIndex = tagMeta.SeriesApartFrom(bm.Title)
 	}
 	bm.SeriesName, bm.SeriesPosition, bm.SeriesSource = resolveSeries(tagMeta, fm)
+	if numbered.Series != "" {
+		bm.SeriesName, bm.SeriesPosition, bm.SeriesSource = numbered.Series, numbered.Position, "folder.Series"
+	}
 	if bm.SeriesName != "" && bm.SeriesPosition == 0 {
 		bm.SeriesPosition = fm.SeriesPosition
 	}
@@ -134,16 +144,6 @@ func albumBookTitle(dirPath string, authors []string, series string, ev NameEvid
 		return ""
 	}
 	return title
-}
-
-// SeriesApartFrom is m's series, or "" when it was only guessed and is title,
-// the book's own. A series tag that repeats the title is kept: a first book
-// often gives its series its name.
-func (m *Metadata) SeriesApartFrom(title string) string {
-	if m.SeriesGuessed && strings.EqualFold(NormalizeNameText(m.Series), NormalizeNameText(title)) {
-		return ""
-	}
-	return m.Series
 }
 
 // agreedTagTitleSample bounds how many chapter files the CONS-17b agree-title

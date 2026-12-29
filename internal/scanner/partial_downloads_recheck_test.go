@@ -27,7 +27,7 @@ func freezeScanClock(t *testing.T) (advance func(time.Duration)) {
 	var mu sync.Mutex
 	now := time.Date(2026, 12, 3, 3, 0, 0, 0, time.UTC)
 	scanNow = func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
-	t.Cleanup(func() { scanNow = prev; forgetLastKnownUnfinished() })
+	t.Cleanup(func() { scanNow = prev; forgetLastKnownUnfinished(false) })
 	return func(d time.Duration) { mu.Lock(); now = now.Add(d); mu.Unlock() }
 }
 
@@ -190,10 +190,10 @@ func TestEnsureFetched_AnEmptyAnswerReplacesTheRememberedList(t *testing.T) {
 // describes another Deluge.
 func TestSetUnfinishedDownloadsSource_ForgetsTheRememberedList(t *testing.T) {
 	freezeScanClock(t)
-	rememberUnfinished([]string{"/downloads/Hush"})
-	_, _, ok := recallUnfinished()
+	rememberUnfinished(t.Context(), []string{"/downloads/Hush"}, defaultLog)
+	_, _, ok := recallUnfinished(context.Background())
 	require.True(t, ok)
 	SetUnfinishedDownloadsSource(nil)
-	_, _, ok = recallUnfinished()
+	_, _, ok = recallUnfinished(context.Background())
 	assert.False(t, ok)
 }

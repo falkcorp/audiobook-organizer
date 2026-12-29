@@ -101,9 +101,12 @@ type ScanRequest struct {
 	// many of those saves created a book, even on an early return. The
 	// ordinary progress logger need not count writes.
 	OnBookCounts func(processed, saved, created int)
-	FolderPath   *string
-	Priority     *int
-	ForceUpdate  *bool
+	// OnOutcome, when non-nil, receives what the run came to, however it ends. It
+	// is for a folder a person named, not for a library scan or a batch.
+	OnOutcome   func(ScanOutcome)
+	FolderPath  *string
+	Priority    *int
+	ForceUpdate *bool
 
 	// IncludeRootDir folds the organized library root into this scan WITHOUT
 	// disabling the incremental skip cache.
@@ -434,6 +437,13 @@ func (ss *ScanService) withScanSetup(ctx context.Context, opID string, req *Scan
 			}
 		}()
 	}
+	if req.OnOutcome != nil && batch == nil {
+		var run *outcomeRun
+		ctx, run = withOutcomeRun(ctx)
+		defer func() {
+			req.OnOutcome(run.outcome(context.WithoutCancel(ctx), int(discoveredBooks.Load()), &deferrals.held, ss.db, log))
+		}()
+	}
 	deferrals.ensureFetched(ctx, log, func() []string {
 		return unfinishedGuardRoots(log)
 	})
@@ -449,6 +459,11 @@ func (ss *ScanService) withScanSetup(ctx context.Context, opID string, req *Scan
 		}
 		restating := *batch
 		restating.Finish = func(row database.ScanPending, done bool, cause error) error {
+			if cause == nil {
+				if err := deferrals.held.store(ctx, ss.db, row.Folder, done); err != nil && ctx.Err() == nil {
+					log.Warn("What the scan held back in %s is not listed for review: %v", row.Folder, err)
+				}
+			}
 			if done && cause == nil {
 				if err := left.remember(ctx, ss.db, row, rules); err != nil && ctx.Err() == nil {
 					log.Warn("Files left alone in %s are not noted, the next scan reads the folder again: %v", row.Folder, err)
@@ -517,6 +532,7 @@ func (ss *ScanService) withScanSetup(ctx context.Context, opID string, req *Scan
 		// torrent finishes. It counts as completed for resume purposes, since the
 		// next run will look at it again anyway.
 		if deferrals.skipFolder(folderPath) {
+			deferrals.held.addFolder(database.HeldNote{Kind: database.HeldDownloading}, folderPath)
 			if folderDone != nil {
 				folderDone(folderIdx)
 			}
@@ -817,9 +833,13 @@ func (ss *ScanService) scanFolder(ctx context.Context, folderIdx int, folderPath
 		// Only apply when the folder being scanned is NOT the organized library root,
 		// otherwise we'd overwrite the original import path on re-scans.
 		if folderPath != libroot.Dir() {
+			source := folderPath
+			if fi, serr := os.Stat(folderPath); serr == nil && !fi.IsDir() {
+				source = filepath.Dir(folderPath) // one file, named by a person
+			}
 			for i := range books {
 				if books[i].SourceImportPath == "" {
-					books[i].SourceImportPath = folderPath
+					books[i].SourceImportPath = source
 				}
 			}
 		}

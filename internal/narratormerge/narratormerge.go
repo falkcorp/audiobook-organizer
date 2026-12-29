@@ -22,6 +22,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/authormerge"
 	"github.com/falkcorp/audiobook-organizer/internal/authorname"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/personname"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 	"github.com/falkcorp/audiobook-organizer/internal/util"
 )
@@ -56,7 +57,7 @@ var placeholderNames = map[string]bool{
 
 // IsPlaceholder reports whether a narrator name is a stand-in, not a person.
 func IsPlaceholder(name string) bool {
-	return authorname.IsPlaceholderAuthor(name) || placeholderNames[util.FoldKey(name)]
+	return authorname.IsPlaceholderAuthor(name) || placeholderNames[util.FoldKey(name)] || personname.IsNoAnswer(name)
 }
 
 // ReadStore is what FindDuplicates reads.

@@ -30,6 +30,7 @@ the address, and `page` is always 1-based in a URL.
 | `/library` | search, filters, sort, order, view mode, page, page size | `search author series genre language state version_group_id is_primary_version series_id sort order view page limit` | existing |
 | `/library` | every selected tag (repeated: `?tag=a&tag=b`) | `tag` | done (only the first tag was written before) |
 | `/library` | preset filters, now written back so another control does not drop them | `has_file_errors fingerprint_status coverage_percent_min coverage_percent_max missing_covers in_import_path no_isbn duplicates_flagged` | done |
+| `/library` | the Manual import dialog and its path (nothing starts by itself) | `import=1`, `import_path=<server path>` | done |
 | `/fingerprints` | its own route (Library with the fingerprints preset) | same as `/library` | existing |
 | `/library/:id` | Info / Files & History / Outcomes tab, the Outcomes stage filter | `tab=info\|files\|history`, `stage=metadata_search\|candidate_apply\|tag_write\|cover_embed\|verify_after_write\|rename` (history tab only; absent = all stages) | existing (`history`, `stage`: done) |
 | `/library/:id` | metadata history dialog, retired-files list (fetched only on the Files & History tab), snapshot compare (an RFC 3339 timestamp; anything else is removed) | `history=1`, `retired=1`, `compare=<timestamp>` | done |
@@ -51,7 +52,7 @@ the address, and `page` is always 1-based in a URL.
 | `/versions` | Trash / Purged / Swaps tab, trash-run filter | `tab=trash\|purged\|swaps` (trash omitted; a `set` link implies its tab), `op`, `set` | done (`op`, `set` existing) |
 | `/users` | user whose sign-ins-and-data panel is open | `footprint=<userId>` | done |
 | `/review` | lane, spine view mode | `lane=all\|metadata\|dupes\|authors\|regroup\|repairs` (all, the queue of everything that needs the owner, omitted), `mode=two-column\|candidates` (compact omitted) | done |
-| `/review` all | the section scrolled to on load | `section=metadata\|needs_attention\|dupes\|regroup\|authors\|repairs` | done |
+| `/review` all | the section scrolled to on load | `section=metadata\|needs_attention\|dupes\|regroup\|authors\|repairs\|held` | done |
 | `/review` dupes | sub-view, layer, band, one-book filter | `view=labels\|suspicious`, `layer=exact\|acoustid\|embedding\|book_signature\|metadata_hash_match\|llm\|manual`, `band=high\|medium\|low` (the dedup band values; others are removed), `book` | done (`band`, `book` existing) |
 | `/review` dupes (Clusters view, `mode=candidates`) | By-series toggle | `group=series` | done |
 | `/review` metadata | the summary chip whose books the list shows | `chip=matched\|no_match\|total\|errors\|no_candidates\|resolved_no_candidates\|identity_stale\|stale\|deferred\|outside_view\|failed_search\|failed_apply\|failed_files` (absent = no chip; unknown values ignored) | done |
