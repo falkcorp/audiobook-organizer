@@ -115,6 +115,9 @@ func (p *Plugin) Repairs() *repairs.Registry {
 		if err := p.repairsReg.Register(newBookFolderSizeFixer(p)); err != nil {
 			logger.New("maintenance").Error("repairs: fixer not registered: %s", logger.SanitizeLogValue(err.Error()))
 		}
+		if err := p.repairsReg.Register(newLateFilesFixer(p)); err != nil {
+			logger.New("maintenance").Error("repairs: fixer not registered: %s", logger.SanitizeLogValue(err.Error()))
+		}
 		if err := p.repairsReg.Register(newStaleMergeMarksFixer(p)); err != nil {
 			logger.New("maintenance").Error("repairs: fixer not registered: %s", logger.SanitizeLogValue(err.Error()))
 		}

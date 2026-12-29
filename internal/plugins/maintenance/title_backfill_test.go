@@ -77,6 +77,8 @@ type fakeDeps struct {
 	// store's own prefix scan).
 	vetoes   OwnerVetoReader
 	journals CombineJournalScanner
+	// late backs LateFileAdder; nil means no organize service.
+	late LateFileAdder
 }
 
 // OwnerVetoes (RetiredVersionGuards): the fixture's reader, else the snapshot
@@ -119,6 +121,19 @@ func (d fakeDeps) CloneBookIntoLibrary(*database.Book, []organizer.CloneFile, st
 	return "", errors.New("fakeDeps: no library cloner")
 }
 func (d fakeDeps) LibraryITunesPath(string) string { return "" }
+
+func (d fakeDeps) PlanLateFiles(id string) (*organizer.LateFiles, error) {
+	if d.late == nil {
+		return nil, errors.New("fakeDeps: no organize service")
+	}
+	return d.late.PlanLateFiles(id)
+}
+func (d fakeDeps) AddLateFiles(id string) (int, error) {
+	if d.late == nil {
+		return 0, errors.New("fakeDeps: no organize service")
+	}
+	return d.late.AddLateFiles(id)
+}
 
 // VersionTwinMetadata: the real metadata service over the fixture store, so
 // the version twin fixer's tests exercise the real apply and cache copy.

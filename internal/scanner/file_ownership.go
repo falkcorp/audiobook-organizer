@@ -19,6 +19,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/chaptersource"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
+	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"github.com/falkcorp/audiobook-organizer/internal/util"
@@ -731,7 +732,8 @@ func inFrozenITunes(rows []database.BookFile, files []string) bool {
 // import is (applyTagPositionsIfTrusted). Tag positions are kept only when
 // none collides with a (disc, track) an existing row already holds; otherwise
 // every new file gets a positional number after the owner's highest track, in
-// natural filename order. Existing rows are never renumbered or rewritten.
+// natural filename order. Existing rows are renumbered only when the file names
+// say that a new file plays before one of them (renumberByName).
 //
 // The caller then re-synthesizes the owner's chapters from all its rows
 // (resynthesizeChaptersAfterAppend) and re-arms its NeedsRescan so the next
@@ -792,6 +794,7 @@ func appendScannedFilesToOwner(ctx context.Context, ownerID string, files []stri
 			bf.TrackNumber, bf.DiscNumber, bf.TrackCount, bf.DiscCount = maxTrack+i+1, 0, 0, 0
 		}
 	}
+	renumbered := renumberByName(existing, bfs, maxTrack)
 	rows := make([]database.ScannedBookFile, len(bfs))
 	for i, bf := range bfs {
 		rows[i] = database.ScannedBookFile{File: bf, Present: present[i]}
@@ -803,6 +806,18 @@ func appendScannedFilesToOwner(ctx context.Context, ownerID string, files []stri
 	if err != nil {
 		return 0, fmt.Errorf("append %d file(s) to %s: %w", len(rows), ownerID, err)
 	}
+	// The new rows are written first. Until the last of these is, two rows claim
+	// one track, and readers then go by the numbered names, so a run that dies
+	// here leaves the book in the right order too.
+	for i := range renumbered {
+		track := renumbered[i].TrackNumber
+		if _, err := store.ModifyBookFile(ownerID, renumbered[i].ID, func(f *database.BookFile) error { f.TrackNumber = track; return nil }); err != nil {
+			scanLog.Warn("scan: new file(s) of book %s play before %s, but its track number could not be updated: %v",
+				logger.SanitizeLogValue(ownerID), logger.SanitizeLogValue(filepath.Base(renumbered[i].FilePath)), err)
+			break
+		}
+	}
+	moveListenersAfterAppend(store, ownerID, existing, scanLog)
 	// The upsert sets BookID to the book each row really is on: a row another
 	// book gained at that path meanwhile stays there and is not an append.
 	n := 0
@@ -817,6 +832,76 @@ func appendScannedFilesToOwner(ctx context.Context, ownerID string, files []stri
 	}
 	scanRunCountersFrom(ctx).stagedAppended.Add(int64(n))
 	return n, nil
+}
+
+// renumberByName numbers a grown book by its file names when "Part 1" arrives
+// after "Part 2". Files without usable numbers of their own are numbered in the
+// order they arrive, which puts Part 1 behind Part 2.
+//
+// It acts only when every number in the book is such a position: the new files
+// follow maxTrack, and the existing rows are 1, 2, 3 in the order of their
+// names. All names together must be a numbered sequence, because "Epilogue.mp3"
+// says nothing about order. bfs are renumbered in place, and the existing rows
+// whose number changes are returned.
+func renumberByName(existing []database.BookFile, bfs []*database.BookFile, maxTrack int) []database.BookFile {
+	if len(existing) == 0 || maxTrack != len(existing) {
+		return nil
+	}
+	all := slices.Clone(existing)
+	byName := func(a, b database.BookFile) int { return util.CompareNatural(a.FilePath, b.FilePath) }
+	slices.SortFunc(all, byName)
+	for i, r := range all {
+		if r.DiscNumber != 0 || r.TrackNumber != i+1 {
+			return nil
+		}
+	}
+	for i, bf := range bfs {
+		if bf.DiscNumber != 0 || bf.TrackNumber != maxTrack+i+1 {
+			return nil
+		}
+		all = append(all, *bf)
+	}
+	if slices.IsSortedFunc(all, byName) || !database.FileNamesAreNumbered(all) {
+		return nil
+	}
+	slices.SortFunc(all, byName)
+	track := make(map[string]int, len(all))
+	for i, r := range all {
+		track[r.ID] = i + 1
+	}
+	for _, bf := range bfs {
+		bf.TrackNumber = track[bf.ID]
+	}
+	var changed []database.BookFile
+	for _, r := range existing {
+		if r.TrackNumber != track[r.ID] {
+			r.TrackNumber = track[r.ID]
+			changed = append(changed, r)
+		}
+	}
+	return changed
+}
+
+// moveListenersAfterAppend keeps everyone at the place they were listening to
+// when files were added in front of it. before are the rows the book had.
+func moveListenersAfterAppend(store scannerStore, bookID string, before []database.BookFile, scanLog logger.Logger) {
+	after, err := store.GetBookFiles(bookID)
+	if err == nil {
+		timeline, known := merge.NewTimeline(before, after)
+		switch {
+		case !timeline.Moved():
+		case !known:
+			var listened bool
+			if listened, err = merge.BookHasCarryableUserState(store, bookID); listened {
+				err = errors.New("the length of a file is unknown")
+			}
+		default:
+			err = merge.MoveTimeline(store, bookID, timeline)
+		}
+	}
+	if err != nil {
+		scanLog.Warn("scan: listening positions of book %s not moved after files were added in front: %v", logger.SanitizeLogValue(bookID), err)
+	}
 }
 
 // OwnershipSkips accumulates the scanned books one scan run did not import
