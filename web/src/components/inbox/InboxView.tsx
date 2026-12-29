@@ -75,11 +75,11 @@ function ScanNames({ onNote }: { onNote: BodyProps['onNote'] }) {
   );
 }
 
-function Section(props: BodyProps & { section: ReviewSummarySection; id: SectionId; acted: boolean }) {
-  const { section, id, acted, ...body } = props;
+function Section(props: BodyProps & { section: ReviewSummarySection; id: SectionId; acted: boolean; focused: boolean }) {
+  const { section, id, acted, focused, ...body } = props;
   const Body = SECTION_BODIES[id];
   const counted = section.state === 'ok';
-  if (acted || (counted && section.actionable > 0)) {
+  if (acted || (counted && (focused || section.actionable > 0))) {
     return (
       <Stack spacing={1.5} component="section" id={`inbox-${id}`} sx={SECTION_SX} data-testid={`inbox-section-${id}`}>
         <SectionHeader id={id} count={counted ? section.actionable : undefined} />
@@ -101,7 +101,10 @@ function Section(props: BodyProps & { section: ReviewSummarySection; id: Section
   );
 }
 
-/** `focus` scrolls to one section when the queue has loaded (`?section=`). */
+/**
+ * `focus` scrolls to one section when the queue has loaded (`?section=`), and
+ * shows it even with nothing to decide.
+ */
 export function InboxView({ focus }: { focus?: SectionId | null }) {
   const summary = useReviewStore((s) => s.summary);
   const error = useReviewStore((s) => s.summaryError);
@@ -139,7 +142,7 @@ export function InboxView({ focus }: { focus?: SectionId | null }) {
     isSectionId(s.id) && s.state === 'ok' && s.actionable > 0 ? [{ id: s.id, n: s.actionable }] : []
   );
   const clear =
-    loaded && !ownerOnly && acted.size === 0 && summary.total_actionable === 0;
+    loaded && !ownerOnly && !focus && acted.size === 0 && summary.total_actionable === 0;
 
   return (
     <Stack spacing={3} data-testid="inbox-view">
@@ -176,6 +179,7 @@ export function InboxView({ focus }: { focus?: SectionId | null }) {
                 id={s.id}
                 section={s}
                 acted={acted.has(s.id)}
+                focused={focus === s.id}
                 count={s.actionable}
                 gone={gone}
                 onNote={onNote}

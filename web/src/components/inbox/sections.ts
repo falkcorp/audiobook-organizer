@@ -15,6 +15,7 @@ export const SECTION_IDS = [
   'regroup',
   'authors',
   'repairs',
+  'held',
 ] as const;
 
 export type SectionId = (typeof SECTION_IDS)[number];
@@ -61,6 +62,10 @@ export const SECTIONS: Record<SectionId, SectionInfo> = {
     label: 'Repairs',
     waiting: 'A check of the library finished and lists changes it will not make without you.',
     lane: 'lane=repairs',
+  },
+  held: {
+    label: 'Not in the library yet',
+    waiting: 'A scan found these files but left them out, or their audio did not pass the check before they are copied in.',
   },
 };
 

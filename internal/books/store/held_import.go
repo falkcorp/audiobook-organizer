@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"slices"
 	"time"
 )
 
@@ -59,6 +60,9 @@ type HeldImport struct {
 	// Since is when it was first held, LastTried when it was last looked at.
 	Since     time.Time `json:"since"`
 	LastTried time.Time `json:"last_tried"`
+	// DismissedAt is when a person said to stop showing it. It holds while the
+	// notes stay the same.
+	DismissedAt *time.Time `json:"dismissed_at,omitempty"`
 }
 
 // ID is the record's stable id, its key after the prefix.
@@ -83,8 +87,12 @@ func (h HeldImport) Waits() bool {
 type HeldImportStore interface {
 	// ListHeldImports returns every readable record by ID.
 	ListHeldImports(context.Context) (map[string]HeldImport, error)
-	// PutHeldImport replaces the record. Since is kept from the one before.
+	// PutHeldImport replaces the record. Since is kept from the one before, and so
+	// is DismissedAt when the notes are the same.
 	PutHeldImport(context.Context, HeldImport) error
+	// DismissHeldImport hides the record until its notes change. It reports
+	// whether there is one.
+	DismissHeldImport(ctx context.Context, id string, at time.Time) (bool, error)
 	DeleteHeldImport(ctx context.Context, id string) error
 }
 
@@ -129,20 +137,62 @@ func (p *PebbleStore) PutHeldImport(ctx context.Context, h HeldImport) error {
 	if h.Folder != "" {
 		h.Folder = filepath.Clean(h.Folder)
 	}
-	h.Since = h.LastTried
+	h.Since, h.DismissedAt = h.LastTried, nil
 	raw, err := p.GetRaw(heldImportPrefix + h.ID())
 	if err != nil {
 		return err
 	}
 	var before HeldImport
-	if raw != nil && json.Unmarshal(raw, &before) == nil && !before.Since.IsZero() && before.Since.Before(h.Since) {
-		h.Since = before.Since
+	if raw != nil && json.Unmarshal(raw, &before) == nil && !before.Since.IsZero() {
+		if before.Since.Before(h.Since) {
+			h.Since = before.Since
+		}
+		if sameNotes(before.Notes, h.Notes) {
+			h.DismissedAt = before.DismissedAt
+		}
 	}
 	data, err := json.Marshal(h)
 	if err != nil {
 		return err
 	}
 	return p.SetRaw(heldImportPrefix+h.ID(), data)
+}
+
+// sameNotes reports that two reads of a folder held back the same files for the
+// same reasons, in whatever order the workers met them.
+func sameNotes(a, b []HeldNote) bool {
+	keys := func(notes []HeldNote) []string {
+		out := make([]string, len(notes))
+		for i, n := range notes {
+			n.Files = slices.Sorted(slices.Values(n.Files))
+			n.Books = slices.Sorted(slices.Values(n.Books))
+			data, _ := json.Marshal(n) //nolint:errcheck // strings and a number always encode
+			out[i] = string(data)
+		}
+		slices.Sort(out)
+		return out
+	}
+	return slices.Equal(keys(a), keys(b))
+}
+
+func (p *PebbleStore) DismissHeldImport(ctx context.Context, id string, at time.Time) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	raw, err := p.GetRaw(heldImportPrefix + id)
+	if err != nil || raw == nil {
+		return false, err
+	}
+	var h HeldImport
+	if err := json.Unmarshal(raw, &h); err != nil {
+		return false, err
+	}
+	h.DismissedAt = &at
+	data, err := json.Marshal(h)
+	if err != nil {
+		return false, err
+	}
+	return true, p.SetRaw(heldImportPrefix+id, data)
 }
 
 func (p *PebbleStore) DeleteHeldImport(ctx context.Context, id string) error {

@@ -6,7 +6,7 @@
 // in place.
 
 import { useMemo, useState, type ComponentType } from 'react';
-import { Stack } from '@mui/material';
+import { Button, Stack } from '@mui/material';
 import {
   getAuthorDuplicates,
   getBookOutcomes,
@@ -15,12 +15,14 @@ import {
   getReviewItems,
   getReviewPage,
   getSeriesDuplicates,
+  listHeldImports,
   listRepairFixers,
   type CandidateResult,
 } from '../../services/api';
 import { memberEntries, parsePayload } from '../../lib/reviewPayload';
 import { isApplicable, refusalText } from '../../mobile/applyQueue';
 import { LoadFrame } from '../../mobile/components';
+import { HeldCard } from './HeldCard';
 import { useLoad } from '../../mobile/useLoad';
 import { ApplyAllReady } from './ApplyAllReady';
 import { MatchResults } from './MatchResults';
@@ -375,6 +377,49 @@ function RepairsBody() {
   );
 }
 
+function HeldBody({ onActed, onNote }: BodyProps) {
+  const { shown, more } = usePaging();
+  const [waiting, setWaiting] = useState(false);
+  const list = useLoad(
+    (signal) => listHeldImports({ show: waiting ? 'waiting' : 'needs', limit: Math.min(shown, 200) }, signal),
+    [waiting, shown]
+  );
+  const items = list.data?.items ?? [];
+  const downloads = list.data?.waiting ?? 0;
+  return (
+    <Stack spacing={1.5}>
+      <LoadFrame
+        loading={list.loading}
+        error={list.error}
+        empty={items.length === 0}
+        emptyText="Nothing left here."
+        onRetry={list.reload}
+      >
+        {items.map((h) => (
+          <HeldCard
+            key={h.id}
+            item={h}
+            onDone={(text) => {
+              onNote(true, text);
+              list.reload();
+              onActed();
+            }}
+            onError={(text) => onNote(false, text)}
+          />
+        ))}
+      </LoadFrame>
+      <ShowMore left={(list.data?.total ?? 0) - items.length} busy={list.loading} onMore={more} />
+      {(waiting || downloads > 0) && (
+        <Button onClick={() => setWaiting(!waiting)} sx={{ alignSelf: 'flex-start' }}>
+          {waiting
+            ? 'Back to what needs a look'
+            : `Show ${downloads.toLocaleString()} still downloading (they come in on their own)`}
+        </Button>
+      )}
+    </Stack>
+  );
+}
+
 /** Keyed by section, so one added to SECTION_IDS without cards fails to compile. */
 export const SECTION_BODIES: Record<SectionId, ComponentType<BodyProps>> = {
   metadata: MetadataBody,
@@ -383,4 +428,5 @@ export const SECTION_BODIES: Record<SectionId, ComponentType<BodyProps>> = {
   regroup: RegroupBody,
   authors: AuthorsBody,
   repairs: RepairsBody,
+  held: HeldBody,
 };

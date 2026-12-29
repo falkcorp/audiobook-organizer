@@ -19,7 +19,7 @@ import (
 	time "time"
 )
 
-// pebbleAPI is every exported method of *database.PebbleStore (754). Test fakes
+// pebbleAPI is every exported method of *database.PebbleStore (755). Test fakes
 // embed it instead of *database.PebbleStore; see tools/cmd/pebbleapi.
 type pebbleAPI interface {
 	AbandonReviewItemClaim(id string) (*database.ReviewItem, error)
@@ -211,6 +211,7 @@ type pebbleAPI interface {
 	DeleteWork(id string) error
 	DeleteWorkFromMemDB(id string)
 	DiscardExactCensusProgress() (err error)
+	DismissHeldImport(ctx context.Context, id string, at time.Time) (bool, error)
 	EnsureIdentIndex(ctx context.Context) error
 	EnsureOpChangeByBookIndex(ctx context.Context, progress database.OpChangeIndexProgress) (database.OpChangeByBookEnsureResult, error)
 	EnsureOpChangeByBookIndexWith(ctx context.Context, opts database.OpChangeEnsureOptions) (database.OpChangeByBookEnsureResult, error)
