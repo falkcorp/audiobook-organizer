@@ -49,6 +49,9 @@ type BatchResult struct {
 	// this is how a caller sees that (ClipSeconds < the Seconds it asked for)
 	// rather than reading the end of the file as silence.
 	ClipSeconds float64
+	// Silences is the answer to a silence probe (PathWindow.Silence), in time
+	// order: non-nil and empty for a window with none, nil for every other job.
+	Silences []Silence
 	// Condemned marks a result the DISPATCHER made, not a worker: this file was
 	// the only job in its request on distinct workers and each of them failed on
 	// it. It is the strongest evidence the pool can give about a file, so the
