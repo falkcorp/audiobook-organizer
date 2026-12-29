@@ -198,18 +198,18 @@ func WriteTagsSafe(ctx context.Context, path string, tags map[string][]string, o
 // a variable so tests can substitute a writer that silently drops a tag.
 var tagWriter = writeTags
 
-// writeTags is taglib.WriteTags, for tags stored under a name in another case
-// too (UnifyTagNames).
+// writeTags is taglib.WriteTags, keeping the tags it does not name
+// (WriteKeepingTags). With taglib.Clear those are to go.
 func writeTags(path string, tags map[string][]string, opts taglib.WriteOption) error {
-	if err := UnifyTagNames(path, tags); err != nil {
-		return err
+	if opts&taglib.Clear != 0 {
+		return writePrepared(path, tags, func() error { return taglib.WriteTags(path, tags, opts) })
 	}
-	return taglib.WriteTags(path, tags, opts)
+	return WriteKeepingTags(path, tags, func() error { return taglib.WriteTags(path, tags, opts) })
 }
 
 // UnifyTagNames prepares the temporary copy at path for a TagLib write of tags:
 // an MP4 tag the write would otherwise miss, because its name is in another
-// case, gets its name in capitals. Every TagLib writer calls it first.
+// case, gets its name in capitals. writePrepared calls it.
 func UnifyTagNames(path string, tags map[string][]string) error {
 	keys := make(map[string]bool, len(tags))
 	for key := range tags {
@@ -266,7 +266,7 @@ func WriteImageSafe(ctx context.Context, path string, data []byte, deps SafeWrit
 	}
 
 	_, _, err = fileops.WriteTagsSafe(effectivePath, func(tmpPath string) error {
-		return taglib.WriteImage(tmpPath, data)
+		return WriteKeepingTags(tmpPath, nil, func() error { return taglib.WriteImage(tmpPath, data) })
 	}, deps.writeOptions(ctx, path, effectivePath))
 	if err != nil {
 		return fmt.Errorf("WriteImageSafe: %w", err)

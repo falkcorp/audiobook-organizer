@@ -133,9 +133,14 @@ func verifyNativeWriteVia(rec fileops.BookFileHashRecorder, path string, want ma
 }
 
 func writeTagMapWithTaglib(effectivePath, tmpPath string, tags map[string][]string) error {
-	if err := tagger.UnifyTagNames(tmpPath, tags); err != nil {
+	err := tagger.WriteKeepingTags(tmpPath, tags, func() error { return saveTagMap(effectivePath, tmpPath, tags) })
+	if err != nil {
 		return fmt.Errorf("taglib: %s: %w", effectivePath, err)
 	}
+	return nil
+}
+
+func saveTagMap(effectivePath, tmpPath string, tags map[string][]string) error {
 	cPath := C.CString(tmpPath)
 	defer C.free(unsafe.Pointer(cPath))
 
@@ -173,36 +178,7 @@ func writeTagMapWithTaglib(effectivePath, tmpPath string, tags map[string][]stri
 }
 
 func writeSingleTagToPath(effectivePath, tmpPath, tagName, value string) error {
-	if err := tagger.UnifyTagNames(tmpPath, map[string][]string{tagName: {value}}); err != nil {
-		return fmt.Errorf("taglib: %s: %w", effectivePath, err)
-	}
-	cPath := C.CString(tmpPath)
-	defer C.free(unsafe.Pointer(cPath))
-
-	file := C.taglib_file_new(cPath)
-	if file == nil {
-		return fmt.Errorf("taglib: failed to open %s", effectivePath)
-	}
-	defer C.taglib_file_free(file)
-
-	if C.taglib_file_is_valid(file) == 0 {
-		return fmt.Errorf("taglib: file not valid: %s", effectivePath)
-	}
-
-	cKey := C.CString(tagName)
-	defer C.free(unsafe.Pointer(cKey))
-	if value == "" {
-		C.taglib_property_set(file, cKey, nil)
-	} else {
-		cVal := C.CString(value)
-		C.taglib_property_set(file, cKey, cVal)
-		C.free(unsafe.Pointer(cVal))
-	}
-
-	if C.taglib_file_save(file) == 0 {
-		return fmt.Errorf("taglib: save failed for %s", effectivePath)
-	}
-	return nil
+	return writeTagMapWithTaglib(effectivePath, tmpPath, map[string][]string{tagName: {value}})
 }
 
 // resolvePathForWrite runs the pre-flight protection check using the

@@ -1,0 +1,100 @@
+// file: internal/tagger/keep_tags_test.go
+// guid: 10a0b34d-cc9c-423b-828e-898247d1f348
+
+package tagger
+
+import (
+	"context"
+	"errors"
+	"os"
+	"testing"
+
+	"github.com/falkcorp/audiobook-organizer/internal/audioutil"
+	"github.com/stretchr/testify/require"
+	taglib "go.senan.xyz/taglib"
+)
+
+// flaggedMP3 is an MP3 with what TagLib loses: an artist and length with the
+// ID3v2.3 flags C0 00, "discard this frame when the tag or the audio is altered",
+// a people list without a role, and a volume setting ID3v2.4 has no frame for.
+func flaggedMP3(t *testing.T) string {
+	t.Helper()
+	path := copyFixture(t, "test_sample.mp3")
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	if string(data[:3]) == "ID3" {
+		data = data[10+int(data[6])<<21+int(data[7])<<14+int(data[8])<<7+int(data[9]):]
+	}
+	var frames []byte
+	for _, f := range []struct{ id, body, flags string }{
+		{"TIT2", "\x00Batman", "\x00\x00"}, {"TPE1", "\x00Bob Kane", "\xC0\x00"}, {"TLEN", "\x005000", "\xC0\x00"},
+		{"IPLS", "\x00\x00Bill Finger", "\x00\x00"}, {"RVAD", "\x00\x10\x01\x02", "\x00\x00"},
+		{"PRIV", "owner\x00data", "\x80\x00"},
+	} {
+		frames = append(frames, f.id+"\x00\x00\x00"+string(rune(len(f.body)))+f.flags+f.body...)
+	}
+	require.Less(t, len(frames), 128*128)
+	head := []byte{'I', 'D', '3', 3, 0, 0, 0, 0, byte(len(frames) >> 7), byte(len(frames) & 127)}
+	require.NoError(t, os.WriteFile(path, append(append(head, frames...), data...), 0o600))
+	tags, err := taglib.ReadTags(path)
+	require.NoError(t, err)
+	require.Equal(t, []string{"Bob Kane"}, tags["ARTIST"])
+	return path
+}
+
+func TestWriteKeepsFramesTagLibLoses(t *testing.T) {
+	for name, write := range map[string]func(path string) error{
+		"tags": func(path string) error {
+			return WriteTagsSafe(context.Background(), path, map[string][]string{"SERIES": {"Detective Comics"}}, 0, SafeWriteDeps{})
+		},
+		"a write after a write": func(path string) error {
+			return errors.Join(
+				WriteTagsSafe(context.Background(), path, map[string][]string{"SERIES": {"x"}}, 0, SafeWriteDeps{}),
+				WriteTagsSafe(context.Background(), path, map[string][]string{"NARRATOR": {"y"}}, 0, SafeWriteDeps{}))
+		},
+		"cover": func(path string) error {
+			return WriteImageSafe(context.Background(), path, []byte("\x89PNG\r\n\x1a\n"), SafeWriteDeps{})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := flaggedMP3(t)
+			require.NoError(t, write(path))
+			tags, err := taglib.ReadTags(path)
+			require.NoError(t, err)
+			require.Equal(t, []string{"Batman"}, tags["TITLE"])
+			require.Equal(t, []string{"Bob Kane"}, tags["ARTIST"])
+			require.Equal(t, []string{"5000"}, tags["LENGTH"])
+
+			ids, err := audioutil.ID3Frames(path)
+			require.NoError(t, err)
+			require.Subset(t, ids, []string{"TIPL", "RVAD", "PRIV"})
+			data, err := os.ReadFile(path)
+			require.NoError(t, err)
+			require.Contains(t, string(data), "Bill Finger")
+		})
+	}
+}
+
+// Whatever the reason, a write that takes out a tag nobody named is refused.
+func TestWriteKeepingTagsRefusesALoss(t *testing.T) {
+	path := flaggedMP3(t)
+	drop := func() error { return taglib.WriteTags(path, map[string][]string{"ARTIST": nil}, 0) }
+	err := WriteKeepingTags(path, map[string][]string{"series": {"x"}}, drop)
+	require.ErrorIs(t, err, ErrTagsLost)
+	require.ErrorContains(t, err, "ARTIST")
+
+	path = flaggedMP3(t)
+	require.NoError(t, WriteKeepingTags(path, map[string][]string{"artist": nil}, drop), "a tag the write was to remove")
+}
+
+// TagLib shows no tag for such a frame, so only the frames tell that it went.
+func TestWriteKeepingTagsRefusesTheLossOfAFrame(t *testing.T) {
+	path := flaggedMP3(t)
+	unprepared := func() error {
+		require.NoError(t, audioutil.RestoreID3(path))
+		return taglib.WriteTags(path, map[string][]string{"SERIES": {"x"}}, 0)
+	}
+	err := WriteKeepingTags(path, map[string][]string{"SERIES": {"x"}}, unprepared)
+	require.ErrorIs(t, err, ErrTagsLost)
+	require.ErrorContains(t, err, "ID3 TIPL")
+}
