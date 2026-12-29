@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/audioext"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/filehash"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -278,7 +279,7 @@ func WriteTagsSafe(path string, writeFn func(tmpPath string) error, opts WriteTa
 	// the container format correctly.
 	dir := filepath.Dir(path)
 	ext := filepath.Ext(path)
-	tmpFile, err := os.CreateTemp(dir, ".writetmp-*"+ext)
+	tmpFile, err := os.CreateTemp(dir, audioext.WriteTempPrefix+"*"+ext)
 	if err != nil {
 		return originalHash, "", fmt.Errorf("WriteTagsSafe: create temp: %w", err)
 	}

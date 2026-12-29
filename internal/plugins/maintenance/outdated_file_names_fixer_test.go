@@ -117,6 +117,21 @@ func TestOutdatedNamesFixer_ListsTheBooksWhoseFilesHoldAnotherName(t *testing.T)
 	require.Equal(t, onSkipOutside, rows["outside"].Skipped)
 }
 
+// The author is compared with the album artist first, so the row has to show that
+// one: the artist can be right already.
+func TestOutdatedNamesFixer_ShowsTheNameItCompared(t *testing.T) {
+	l := newONLibrary(t)
+	set := func(name, tag, v string) {
+		require.NoError(t, metadata.WriteSingleTagContextVia(tagger.WithoutBackup(context.Background()), nil, filepath.Join(l.root, name+".m4b"), tag, v))
+	}
+	set("renamed", "ARTIST", "Bob Kane")
+	set("renamed", "ALBUMARTIST", "Bill Finger")
+
+	_, rows := l.plan(t)
+	require.Equal(t, "Bill Finger", rows["renamed"].Current["author"])
+	require.Equal(t, "Bob Kane", rows["renamed"].Proposed["author"])
+}
+
 // Apply writes no file: it marks the chosen books, and only those.
 func TestOutdatedNamesFixer_ApplyOnlyQueuesTheChosenBooks(t *testing.T) {
 	l := newONLibrary(t)

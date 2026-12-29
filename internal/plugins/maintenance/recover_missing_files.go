@@ -66,6 +66,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/audioext"
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 
 	"github.com/falkcorp/mediacore/tasks"
@@ -591,6 +592,9 @@ func t6g6PlanRecoverVia(ctx context.Context, env recoverMissingFilesEnv, rootDir
 				// unknown mid-walk, so report count with total 0.
 				env.Progress(int(walked), 0,
 					fmt.Sprintf("Building disk inventory… %d files (%d unclaimed)", walked, plan.UnclaimedSeen))
+			}
+			if audioext.IsScratch(path) {
+				return nil // a write's leftover copy, whole or not
 			}
 			if _, taken := claimed[path]; taken {
 				return nil // a live row already points here; never a recovery target

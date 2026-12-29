@@ -22,6 +22,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/falkcorp/audiobook-organizer/internal/appdirs"
+	"github.com/falkcorp/audiobook-organizer/internal/audioext"
 	"github.com/falkcorp/audiobook-organizer/internal/audioguard"
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
@@ -807,7 +808,7 @@ func FindUntrackedFiles(ctx context.Context, store Store, knownPaths map[string]
 				return nil
 			}
 			ext := strings.ToLower(filepath.Ext(path))
-			if !extSet[ext] {
+			if !extSet[ext] || audioext.IsScratch(path) {
 				return nil
 			}
 			absPath, _ := filepath.Abs(path)

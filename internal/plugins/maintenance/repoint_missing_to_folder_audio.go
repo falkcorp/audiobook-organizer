@@ -105,6 +105,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/audioext"
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 
 	"github.com/falkcorp/audiobook-organizer/internal/bookfileaudio"
@@ -1047,7 +1048,7 @@ func planRFFolder(env rfPlanEnv, liveBooks map[string]bool, b *rfBook) rfBookRes
 	}
 	var cands []cand
 	for _, e := range entries {
-		if !e.Type().IsRegular() || !linkintegrity.IsAudioFile(e.Name()) {
+		if !e.Type().IsRegular() || !linkintegrity.IsAudioFile(e.Name()) || audioext.IsScratch(e.Name()) {
 			continue
 		}
 		path := filepath.Join(folder, e.Name())
