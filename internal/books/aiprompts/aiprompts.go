@@ -122,7 +122,7 @@ Common patterns:
 - May include narrator: "Title - Author - Narrator"
 - May include year: "Title (2020)" or "Title - Author (2020)"
 
-Return ONLY valid JSON with these fields (omit if not found):
+Return ONLY valid JSON with these fields. Use null for a value you cannot find; never write words such as "unknown", "not specified" or "n/a".
 {
   "title": "book title",
   "author": "author name",
@@ -146,7 +146,7 @@ Key strategies:
 - When author and narrator are the same, still include both
 - If multiple authors or narrators, separate them with " & " (ampersand with spaces)
 
-Return ONLY valid JSON with these fields (omit if not found):
+Return ONLY valid JSON with these fields. Use null for a value you cannot find; never write words such as "unknown", "not specified" or "n/a".
 {
   "title": "book title",
   "author": "author name (use ' & ' to separate multiple)",
@@ -170,7 +170,7 @@ Common patterns:
 - May include narrator: "Title - Author - Narrator"
 - May include year: "Title (2020)" or "Title - Author (2020)"
 
-Return ONLY valid JSON with a "results" key containing an array with these fields for each file (omit if not found):
+Return ONLY valid JSON with a "results" key containing an array with these fields for each file. Use null for a value you cannot find; never write words such as "unknown", "not specified" or "n/a".
 {"results": [
   {
     "title": "book title",
@@ -189,7 +189,7 @@ Set confidence based on clarity of the filename structure.`
 // CoverArtSystem is the system prompt of the cover-art read (books.cover_art_vision).
 const CoverArtSystem = `You are an expert at reading audiobook cover art. Extract the title, author, series name, and any other metadata visible on the cover image.
 
-Return ONLY valid JSON with these fields (omit if not visible):
+Return ONLY valid JSON with these fields. Use null for a value you cannot find; never write words such as "unknown", "not specified" or "n/a".
 {
   "title": "book title",
   "author": "author name",

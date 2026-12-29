@@ -23,6 +23,8 @@ func TestNumberedFolder_TitledByName(t *testing.T) {
 		{"name only", "The Example", "The Example", "The Example", "", 0},
 		{"author last-first", "Writer, Ann - SHORT 01 - The Example", "Long Series 01 - The Example", "The Example", "Long Series", 1},
 		{"author and a person-shaped name", "Writer, Ann - SHORT 01 - Night Falls", "Long Series 01 - Night Falls", "Night Falls", "Long Series", 1},
+		{"number below author and series", "Ann Writer/Long Series/24 - Night Falls", "Series 24", "Night Falls", "Long Series", 24},
+		{"number below author with series", "Ann Writer - Long Series/Audiobooks/07.5 Night Falls", "Night Falls (Unabridged)", "Night Falls", "Long Series", 7},
 	} {
 		bothScans(t, c.name, func(t *testing.T, perFolder bool) {
 			li := newLayoutImport(t)
