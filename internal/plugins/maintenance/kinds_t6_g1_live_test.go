@@ -612,7 +612,7 @@ func TestT6G1Kinds_LiveCasesCoverEveryWritingKind(t *testing.T) {
 // Live run carries it out through the writer. The Live run finds the plan by
 // the Preview's RunID in the tasks run store (deps.PlanRuns, F5-18d O6): the
 // Preview's own result, stored on its succeeded record as the executor's
-// attempt end stores it, in core's NativeStores. No v2 operation row exists.
+// attempt end stores it, in core's NativeStores.
 func TestT6G1Kinds_AuthorityBuildAppliesANativePreviewsOwnPlan(t *testing.T) {
 	ps := authorityTestStore(t)
 	probe := &t6g1LiveProbe{}
@@ -630,9 +630,6 @@ func TestT6G1Kinds_AuthorityBuildAppliesANativePreviewsOwnPlan(t *testing.T) {
 	require.NoError(t, json.Unmarshal(res, &plan))
 	require.True(t, plan.DryRun)
 	require.Positive(t, plan.Writes)
-	row, err := ps.GetOperationV2("01JBATCAVEPREVIEW00000000A")
-	require.NoError(t, err)
-	require.Nil(t, row, "no v2 row stands in for the plan")
 
 	created := time.Date(2026, time.March, 14, 21, 0, 0, 0, time.UTC)
 	preview := tasks.RunID("01JBATCAVEPREVIEW00000000A")

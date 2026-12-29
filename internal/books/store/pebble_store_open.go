@@ -416,16 +416,9 @@ const (
 // warmup, which only reads, starts. closeStore closes the core DB the caller
 // opened (nil: the kernel owns it).
 func newCoreStore(r storage.LegacyRange, closeStore func() error, warm warmMode, extend func(step string)) (*PebbleStore, error) {
-	closingCtx, closingCancel := context.WithCancel(context.Background())
 	store := &PebbleStore{
-		db:            newLegacyGatedDB(r, closeStore),
-		UseMemDB:      true, // in-memory query layer is the default after Phase 3
-		closingCtx:    closingCtx,
-		closingCancel: closingCancel,
-	}
-	fail := func(err error) (*PebbleStore, error) {
-		closingCancel()
-		return nil, err
+		db:       newLegacyGatedDB(r, closeStore),
+		UseMemDB: true, // in-memory query layer is the default after Phase 3
 	}
 	// A store whose u: family is retired (the identity flip's spec, M3's
 	// Source) is under core identity: its account list must never answer from
@@ -441,15 +434,15 @@ func newCoreStore(r storage.LegacyRange, closeStore func() error, warm warmMode,
 	err := store.seedJournalClock()
 	store.bootExtend = nil
 	if err != nil {
-		return fail(err)
+		return nil, err
 	}
 	// Load the undecodable-marker set before any write can stage (or skip) a
 	// marker delete (pebble_store_atpath_markers.go).
 	if err := store.ensureUndecodableMarkersLoaded(); err != nil {
-		return fail(err)
+		return nil, err
 	}
 	if err := store.loadIdentIndexState(); err != nil {
-		return fail(fmt.Errorf("load identification index state: %w", err))
+		return nil, fmt.Errorf("load identification index state: %w", err)
 	}
 	store.initMetrics()
 	store.warmupDone = make(chan struct{})
@@ -568,25 +561,17 @@ func (p *PebbleStore) runOpenRepairs() error {
 }
 
 // RunBootRepairs is books' boot repairs (05-storage §5S.9.3; 06 §6.5.2 step
-// 2): HEAD's open-time writers (runOpenRepairs) and the opv3 reconcile HEAD
-// ran in InitializeStore, before books serves and before the operations
-// registry, whose boot resume acts on opv3 records. A reconcile failure is
-// logged, not returned: opv2: is still the source of truth the registry runs
-// from, and the next boot retries. It then starts the memdb warmup of a
-// store NewBooksStore built (a no-op on any other store, or after Close).
+// 2): HEAD's open-time writers (runOpenRepairs), before books serves. It then
+// starts the memdb warmup of a store NewBooksStore built (a no-op on any other
+// store, or after Close).
 //
 // Under startprogress.Run each repair raises a progress unit before it
-// starts, and the reconcile one per page of ops rows it reads and per batch it
-// writes, so the boot asks for start time per unit of this work (05-health
+// starts, so the boot asks for start time per unit of this work (05-health
 // §5H.3.4); outside a boot (the standalone opener) the signals go nowhere.
 func (p *PebbleStore) RunBootRepairs(ctx context.Context) error {
 	startprogress.Report(ctx)
 	if err := p.runOpenRepairs(); err != nil {
 		return err
-	}
-	startprogress.Report(ctx)
-	if _, err := p.ReconcileOpsV3WithV2(ctx); err != nil {
-		opsV3Log.Error("opv3 reconcile failed; opv3 records may be stale until each run's next write, and the next boot retries: %v", err)
 	}
 	if !p.warmByBuild.Load() {
 		p.warmOnce.Do(p.startMemWarmup)
@@ -630,30 +615,18 @@ const DefaultCloseDrainTimeout = 10 * time.Second
 
 var pebbleCloseLog = logger.New("database.pebble-close")
 
-// closingContext returns a context cancelled when Close begins. A store built
-// without initPebbleStore (test fixtures) gets one that is never cancelled.
-func (p *PebbleStore) closingContext() context.Context {
-	if p.closingCtx == nil {
-		return context.Background()
-	}
-	return p.closingCtx
-}
-
 // Close closes the database.
 //
 // The engine is closed only after every in-flight access has released its
 // lease (pebble_gate.go): an iterator, snapshot or Get closer released after
 // pebble's Close corrupts its memtable refcounts and panics. Order matters:
 //
-//  1. Stop the goroutines Close owns (memdb warmup, stats recompute) and
-//     cancel closingCtx so cooperative long scans unwind.
-//  2. Mark the timeline index closed BEFORE the drain, so a reconcile that
-//     finishes while Close waits is refused trust.
-//  3. Refuse new leases, sync the WAL, wait for held ones, sync again
+//  1. Stop the goroutines Close owns (memdb warmup, stats recompute).
+//  2. Refuse new leases, sync the WAL, wait for held ones, sync again
 //     (GatedDB.drainAndSeal), holding NO store mutex: an in-flight op may
-//     need opsMu, counterMu, a metadata stripe or sampleMu to finish and
+//     need counterMu, a metadata stripe or sampleMu to finish and
 //     release its lease.
-//  4. Only then take sampleMu and close the engine.
+//  3. Only then take sampleMu and close the engine.
 //
 // If the drain times out, the engine is left open and Close returns an
 // error. Every row committed before the timeout has been synced to the WAL
@@ -674,10 +647,6 @@ func (p *PebbleStore) Close() error {
 }
 
 func (p *PebbleStore) closeStore() error {
-	if p.closingCancel != nil {
-		p.closingCancel()
-	}
-
 	// Stop the async memdb warmup before closing the DB. The warmup goroutine
 	// iterates p.db; closing the DB out from under it races warmIter's NewIter
 	// and panics ("pebble: closed" / nil-pointer deref). Cancel it and wait for
@@ -701,10 +670,6 @@ func (p *PebbleStore) closeStore() error {
 	p.libraryCountsRecomputeMu.Lock()
 	p.libraryStatsClosed = true
 	p.libraryCountsRecomputeMu.Unlock()
-
-	// A closed store reports the timeline index untrusted, and refuses any
-	// later flip to trusted (markOpsV2TimelineClosed).
-	p.markOpsV2TimelineClosed()
 
 	// Lower the journal clock's persisted ceiling to its actual high-water mark,
 	// so the next open does not start a window ahead of it. A failure only means

@@ -19,14 +19,11 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 )
 
-// The native credits backfill's state homes (F5-18d: O10, O11, O12). HEAD kept
-// three pieces of state in its v2 operation rows: the class id lists beside the
-// result (opv2:row:), the list of earlier operations whose leftovers an apply
-// must judge (ListOperationsV2Since filtered on the v2 def id), and the judged
-// markers, written as op rows under each judged operation's id. None of the
-// three works for a native run: the run is not a v2 operation, the lister
-// filters on the v2 def id, and the judged runs are terminal, so core's
-// closed-ledger rule refuses any row written under their ids. Here each piece
+// The native credits backfill's state homes (F5-18d: O10, O11, O12). Three
+// pieces of state outlive a run's result: the class id lists beside it, the
+// list of earlier runs whose leftovers an apply must judge, and the judged
+// markers. The judged runs are terminal, so core's closed-ledger rule refuses
+// any row written under their ids. Each piece
 // lives in the tasks run store instead:
 //
 //   - the class lists are the run's own rows (tasks.RunStore.ReplaceRows on its

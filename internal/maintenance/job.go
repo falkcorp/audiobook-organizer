@@ -39,12 +39,10 @@ func OperationIDFromCtx(ctx context.Context) string {
 // writes that key: it was written only by operations.SaveParams, deleted with
 // the params side table in 01-P4 (its last callers were internal/organizer and
 // internal/itunes/service/importer.go). The maintenance dispatcher's call was
-// deleted with the v1 op minter (#2784), which persisted params natively on the
-// v2 row instead. So the read path survived its writer and any job relying on
+// deleted with the v1 op minter (#2784); a run stores its own params. So the read path survived its writer and any job relying on
 // it silently receives nothing.
 //
-// This carries the v2 row's own params — the same bytes EnqueueOp persisted and
-// both resume paths preserve verbatim — to the job, alongside the operation ID
+// This carries the run's own params to the job, alongside the operation ID
 // that already travels this way. A job decodes it into its own param struct,
 // the shape DefaultParams() already advertises to clients.
 //
@@ -302,8 +300,7 @@ type jobUserStateStore interface {
 // unrepeatable. Converting the five call sites fixes five jobs; taking the method
 // away means a sixth job cannot reach for it — the mistake stops compiling
 // instead of silently returning nothing. Custom params reach a job through
-// maintenance.RawParamsFromCtx, which is fed from the v2 row the run actually
-// has.
+// maintenance.RawParamsFromCtx, which is fed from the run's own params.
 type jobOperationRecordStore interface {
 	GetOperationByID(id string) (*database.Operation, error)
 	database.ReviewDecisionReader

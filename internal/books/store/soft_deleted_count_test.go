@@ -95,3 +95,15 @@ func TestCountSoftDeletedBooks_ShortMemdbFallsThroughToPebble(t *testing.T) {
 		t.Fatalf("count = %d, want the authoritative 12", n)
 	}
 }
+
+func firstDiff(a, b []string) int {
+	for i := 0; i < len(a) && i < len(b); i++ {
+		if a[i] != b[i] {
+			return i
+		}
+	}
+	if len(a) != len(b) {
+		return min(len(a), len(b))
+	}
+	return -1
+}

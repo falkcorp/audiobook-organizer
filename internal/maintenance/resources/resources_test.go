@@ -104,7 +104,6 @@ var rowsPinned = map[string]string{
 	"RenameAuthorJournaled":               "authors operations",
 	"RepairBookHashIndex":                 "books",
 	"ReparseBookFileIntro":                "book_files",
-	"ReplaceOpRowsPrefix":                 "",
 	"ResolveTombstoneChains":              "authors",
 	"RetireAuthorBooksLegacy":             "authors",
 	"RunAutoPurgeSoftDeleted":             "authors books embeddings external_ids field_states files indexes metadata_cache sync_identity user_state",

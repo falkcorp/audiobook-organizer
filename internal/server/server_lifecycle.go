@@ -2162,50 +2162,6 @@ func (s *Server) startBackfills() {
 		}
 	})
 
-	// opv2 timeline index (pebble_store_ops_v2_timeline.go): opv2:open: and
-	// opv2:done: keys that let ListOperationsV2Since skip decoding every
-	// operation row. Same trust model as the opchange_by_book: index (bootOps): the index
-	// is UNTRUSTED at every boot and the timeline serves from the full scan
-	// (correct, only slower) until this boot's reconcile has checked and
-	// repaired it, because a rollback to a build that predates the index
-	// writes rows with no index keys and nothing persisted could know. The
-	// reconcile is read-mostly, grows with the operation count until op
-	// retention (D2) lands (see the cost note in
-	// pebble_store_ops_v2_timeline.go), and logs its duration.
-	// Waits for memdb warmup first. Resolved through AsCapability for the
-	// same reason as the version-group backfill above.
-	s.bgWG.Go("opsv2-timeline-reconcile", func() {
-		if err := s.bgCtx.Err(); err != nil {
-			return
-		}
-		r, ok := resolveOpsV2TimelineReconciler(s.Ops())
-		if !ok {
-			// %T renders only the dynamic type name, never a field value (same
-			// reasoning as the version-group warn above).
-			lifecycleLog.Warn("opsv2-timeline-reconcile: store does not implement ReconcileOpsV2TimelineIndex, index will NOT be used; the operations timeline stays on the full scan: store_type=%T",
-				s.Ops())
-			return
-		}
-		warm := make(chan struct{})
-		go func() { r.WaitForWarmup(); close(warm) }()
-		select {
-		case <-warm:
-		case <-s.bgCtx.Done():
-			lifecycleLog.Info("opsv2-timeline-reconcile: shutdown before memdb warmup finished; the timeline used the full scan this boot")
-			return
-		}
-		if _, err := r.ReconcileOpsV2TimelineIndex(s.bgCtx); err != nil {
-			if errors.Is(err, context.Canceled) {
-				lifecycleLog.Info("opsv2-timeline-reconcile: interrupted by shutdown; the timeline used the full scan this boot: err=%s",
-					logger.SanitizeLogValue(err.Error()))
-				return
-			}
-			// Error, not Warn: the index is not in use this boot.
-			lifecycleLog.Error("opsv2-timeline-reconcile: index not trusted this boot; the timeline stays on the full scan and the next boot retries: err=%s",
-				logger.SanitizeLogValue(err.Error()))
-		}
-	})
-
 	// Dynamic collections are evaluated for the viewer (owner decision 2026-10-25),
 	// so a collection with a per-user query stores no member list. Clear the lists
 	// the old creator-evaluated behaviour left on existing rows: they are the
@@ -2899,22 +2855,6 @@ type narratorFoldIndexer interface {
 type identIndexBuilder interface {
 	WaitForWarmup()
 	SuperviseIdentIndex(ctx context.Context)
-}
-
-// opsV2TimelineReconciler is the opv2 timeline index boot reconcile plus the
-// warmup gate it waits on. Both are *PebbleStore methods outside
-// database.Store.
-type opsV2TimelineReconciler interface {
-	WaitForWarmup()
-	ReconcileOpsV2TimelineIndex(ctx context.Context) (database.OpsV2TimelineReconcileResult, error)
-}
-
-// resolveOpsV2TimelineReconciler finds the timeline reconcile through the
-// store's decorator chain (see resolveVGBackfiller for why a bare assertion
-// misses). A named function so a test can exercise the production
-// resolution path.
-func resolveOpsV2TimelineReconciler(s any) (opsV2TimelineReconciler, bool) {
-	return database.AsCapability[opsV2TimelineReconciler](s)
 }
 
 // expiredSessionPruner is the narrow slice of the ops store that the periodic

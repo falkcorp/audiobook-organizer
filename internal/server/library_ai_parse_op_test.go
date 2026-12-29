@@ -18,10 +18,8 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/aicall"
 	"github.com/falkcorp/audiobook-organizer/internal/books/aicall/aicalltest"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	dbmocks "github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
 
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
-	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
 
@@ -37,8 +35,6 @@ func aiParseTestReg(t *testing.T) *headops.Registry {
 	// With no store, the phase's store reads are no-ops.
 	scanner.SetStore(nil)
 	t.Cleanup(func() { scanner.SetStore(nil) })
-	m := dbmocks.NewMockStore(t)
-	m.EXPECT().UpsertOpDefinitionV2(mock.Anything).Return(nil).Maybe()
 	return headops.New()
 }
 

@@ -5,7 +5,6 @@ package store
 
 import (
 	"encoding/json"
-	"fmt"
 	"strconv"
 	"strings"
 	"testing"
@@ -16,20 +15,6 @@ import (
 
 // Stores rewound to books' upgrade floor, for the tests of books' Migrations
 // after LegacyCap.
-
-// getCurrentVersion reads books' db_version row (HEAD's schema version); 0
-// when it is absent, an error when it does not decode.
-func getCurrentVersion(store *PebbleStore) (int, error) {
-	pref, err := store.GetUserPreference(dbVersionPreferenceKey)
-	if err != nil || pref == nil || pref.Value == nil {
-		return 0, err
-	}
-	var version DatabaseVersion
-	if err := json.Unmarshal([]byte(*pref.Value), &version); err != nil {
-		return 0, fmt.Errorf("parse version: %w", err)
-	}
-	return version.Version, nil
-}
 
 // rewindToFloor turns the closed store at path back into the oldest store
 // books' upgrade floor still opens: books' applied-migration records above

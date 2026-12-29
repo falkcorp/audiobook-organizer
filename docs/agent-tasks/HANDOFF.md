@@ -308,7 +308,7 @@ this section. Read [every-job-beside-scan/README](every-job-beside-scan/README.m
 | # | Task | File |
 | --- | --- | --- |
 | 13 | [x] Plan the retirement of `pkg/plugin/sdk` (~226 importers) | [post-r4/TASK-04](post-r4/TASK-04-plugin-sdk-migration-plan.md) |
-| 24 | **Opus. P3, low.** Plan (no code) the removal of HEAD's job system that the tasks flip left as a forwarder: `internal/operations/registry`, `internal/scheduler`, `pkg/ops`, `internal/plugins` defs and neighbours. Merge or sequence with the SDK retirement plan; depends on 18i. **Plan written, awaiting owner approval** (2026-12-23): [plan](../plans/2026-12-retire-head-job-system.md), owner questions Q1-Q7 at its end; it replaces SDK plan steps 3-4 and proposes a new row for the `opv2:`/`opv3:` store code, which 18i did not cover | [post-r4/TASK-06](post-r4/TASK-06-retire-head-job-system.md) |
+| 24 | [x] **Done 2026-12-29** (issue #5933: planned, approved and built, SDK included). **Opus. P3, low.** Plan (no code) the removal of HEAD's job system that the tasks flip left as a forwarder: `internal/operations/registry`, `internal/scheduler`, `pkg/ops`, `internal/plugins` defs and neighbours. Merge or sequence with the SDK retirement plan; depends on 18i. **Plan** (2026-12-23): [plan](../plans/2026-12-retire-head-job-system.md), owner questions Q1-Q7 at its end; it replaces SDK plan steps 3-4 and proposes a new row for the `opv2:`/`opv3:` store code, which 18i did not cover | [post-r4/TASK-06](post-r4/TASK-06-retire-head-job-system.md) |
 | 18 | [x] **Opus.** Plan: move per-run side records onto core's run storage. Plan written and approved by the owner 2026-12-19 (D1-D3 yes); 18a-18j are unblocked: [plan](../plans/2026-12-side-records-to-core.md) | [finish-2026-12/TASK-08](finish-2026-12/TASK-08-side-records-to-core-plan.md) |
 | 18a | [x] **Claude** (prod copy, read-only). Census of side records: [plan, "Census (TASK-08a)"](../plans/2026-12-side-records-to-core.md). Found 4.06 GB of `head-v1-result:` checkpoints no code reads, and 18k | [finish-2026-12/TASK-08a](finish-2026-12/TASK-08a-side-records-census.md) |
 | 18b | [x] **Opus.** Core run-record API | [finish-2026-12/TASK-08b](finish-2026-12/TASK-08b-core-run-records-api.md) |
@@ -353,9 +353,7 @@ plan, and say so in the PR.
 | Item | Waiting on |
 | --- | --- |
 | mediacore repo split cutover (`docs/specs/platform-core/12-repo-split.md`) | owner claims the npm org; the cutover is done by Claude with the owner |
-| `OPSV3-BOOT-RECONCILE` (TODO.md inbox): run `ReconcileOpsV3WithV2` at boot, or delete it | owner decision |
 | `ORGANIZE-OCCUPIED-AND-PATH-OWNER` (TODO.md inbox) | needs a production listing first (Claude), then per-book owner decisions |
-| Approve [the plugin SDK retirement plan](../plans/2026-12-plugin-sdk-retirement.md) (`SDK-RETIREMENT`) | owner approval |
 | Audio evidence for retagged chapter copies ([post-r4/TASK-05-audio-hash-plan](post-r4/TASK-05-audio-hash-plan.md)) | owner review of the plan |
 | `TODO-START-PRECONDITION-UNUSED`, `TODO-R3-HEALTH-ALIAS` (TODO.md inbox) | owner decision; the alias removal also needs a production log check (Claude) |
 | Reflink-preserving source plan (owner's branch, kept out of this repo) | owner approval |

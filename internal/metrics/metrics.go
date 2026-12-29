@@ -31,14 +31,14 @@ var (
 		Name:      "search_index_docs_total",
 		Help:      "Current document count in the books full-text index (a match-all count) — counts index documents, not live books; may diverge from books_total while marked documents wait for the index reconciler",
 	})
-	// opActivityMirrorDroppedTotal counts operation log lines the registry's
-	// Activity Log mirror discarded instead of blocking the op on a stalled
-	// activity store (registry/activity_mirror.go). op_logs_v2 still holds
-	// every one; only the Activity view's copy is missing.
+	// opActivityMirrorDroppedTotal counts run log lines the Activity
+	// Log mirror discarded instead of blocking the run on a stalled activity
+	// store (activity/task_log_mirror.go). The run's own log still holds every
+	// one; only the Activity view's copy is missing.
 	opActivityMirrorDroppedTotal = prometheus.NewCounter(prometheus.CounterOpts{
 		Namespace: "audiobook_organizer",
 		Name:      "op_activity_mirror_dropped_total",
-		Help:      "Operation log lines not copied to the Activity Log because the mirror queue was full or stopped (process lifetime); op_logs_v2 retains them",
+		Help:      "Operation log lines not copied to the Activity Log because the mirror queue was full or stopped (process lifetime); the run's own log retains them",
 	})
 	// sortByRequestedTotal counts library-list requests by the sort_by they
 	// asked for (TASK-095). It exists to replace guesswork about which of the
@@ -84,15 +84,6 @@ var (
 		Namespace: "audiobook_organizer",
 		Name:      "opchange_by_book_index_trusted",
 		Help:      "1 when GetBookChanges reads the opchange_by_book index, 0 when it uses the full journal scan",
-	})
-	// opsV2TimelineIndexTrustedGauge is 1 while this process lets
-	// ListOperationsV2Since read the opv2:open:/opv2:done: timeline index and
-	// 0 while it uses the full opv2:op: scan (every boot until the reconcile
-	// completes, or after a failed/interrupted reconcile).
-	opsV2TimelineIndexTrustedGauge = prometheus.NewGauge(prometheus.GaugeOpts{
-		Namespace: "audiobook_organizer",
-		Name:      "opsv2_timeline_index_trusted",
-		Help:      "1 when ListOperationsV2Since reads the opv2 timeline index, 0 when it uses the full operation scan",
 	})
 	// mergeUserStatePendingGauge is the number of pending user-state repair
 	// records (moves a merge still owes), sampled by the repair ticker. A
@@ -211,7 +202,7 @@ func Register(reg prometheus.Registerer) error {
 		return errors.New("metrics: Register needs a registry")
 	}
 	collectors := []prometheus.Collector{
-		booksGauge, searchIndexDocsGauge, opChangeByBookIndexTrustedGauge, opsV2TimelineIndexTrustedGauge, searchCachePatchCapRebuildsTotal, searchCacheRebuildsTotal, foldersGauge, memoryAllocGauge, goroutinesGauge, mergeUserStatePendingGauge,
+		booksGauge, searchIndexDocsGauge, opChangeByBookIndexTrustedGauge, searchCachePatchCapRebuildsTotal, searchCacheRebuildsTotal, foldersGauge, memoryAllocGauge, goroutinesGauge, mergeUserStatePendingGauge,
 		catalogHarvestAuthorsGauge, catalogEntriesStaleGauge,
 		opActivityMirrorDroppedTotal, sortByRequestedTotal,
 		cacheHits, cacheMisses, cacheSets, cacheInvalidations, cacheEvictions, cacheSize, cacheGetDuration,
@@ -280,16 +271,6 @@ func SetOpChangeByBookIndexTrusted(trusted bool) {
 		v = 1
 	}
 	opChangeByBookIndexTrustedGauge.Set(v)
-}
-
-// SetOpsV2TimelineIndexTrusted publishes whether ListOperationsV2Since is
-// reading the opv2 timeline index (1) or the full scan (0).
-func SetOpsV2TimelineIndexTrusted(trusted bool) {
-	v := 0.0
-	if trusted {
-		v = 1
-	}
-	opsV2TimelineIndexTrustedGauge.Set(v)
 }
 
 // SetCatalogHarvestAuthors publishes the per-state author counts.

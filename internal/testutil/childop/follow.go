@@ -37,13 +37,13 @@ package childop
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/state"
 )
 
-// Reader reads one operation row. *database.PebbleStore satisfies it.
+// Reader reads one operation row.
 type Reader interface {
 	GetOperationV2(id string) (*database.OperationV2Row, error)
 }
@@ -76,7 +76,7 @@ type Options struct {
 // DefaultInterval is the poll interval when Options.Interval is zero.
 const DefaultInterval = 5 * time.Second
 
-// IsTerminal reports whether a follower stops: state.Props.Settled
+// IsTerminal reports whether a follower stops
 // (completed, failed, canceled, or any interrupted* status).
 //
 // An interrupted row is not necessarily final. A scan stand-down release
@@ -85,7 +85,11 @@ const DefaultInterval = 5 * time.Second
 // that stops here on interrupted_quiesced may see that run start again later.
 // See WINDOW-QUIESCED-SCAN-OVERLAP in TODO.md.
 func IsTerminal(status string) bool {
-	return state.Classify(status).Settled
+	switch status {
+	case "completed", "failed", "canceled":
+		return true
+	}
+	return strings.HasPrefix(status, "interrupted")
 }
 
 // Follow polls opID until its status is terminal and returns that row, or

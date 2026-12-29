@@ -8,9 +8,9 @@ package store
 // the unwrap walk and a locally-declared `unwrapper` interface. They now delegate
 // to AsCapability so there is exactly one implementation to reason about.
 //
-// Worth knowing before you copy this pattern: for THESE two capabilities the walk
-// is defensive, not load-bearing. OpsV2Store and AIJobsStore are subsets of Store's
-// method set, so a decorator that embeds the Store interface satisfies them on the
+// Worth knowing before you copy this pattern: for this capability the walk
+// is defensive, not load-bearing. AIJobsStore is a subset of Store's
+// method set, so a decorator that embeds the Store interface satisfies it on the
 // outermost layer and never needs unwrapping. That is precisely why GetOpsV2 and
 // GetAIJobs kept working in production while AsSyncIdentityStore silently returned
 // nil — the capabilities that broke are the ones with at least one method outside

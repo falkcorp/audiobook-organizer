@@ -14,12 +14,10 @@ import (
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	dbmocks "github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
 	"github.com/falkcorp/audiobook-organizer/internal/cache"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
 
@@ -327,8 +325,6 @@ func (s *seriesPhasedRefCountStore) GetAllSeriesBookRefCounts() (map[int]int, er
 
 func seriesMergeOpTestReg(t *testing.T) *headops.Registry {
 	t.Helper()
-	m := dbmocks.NewMockStore(t)
-	m.EXPECT().UpsertOpDefinitionV2(mock.Anything).Return(nil).Maybe()
 	return headops.New()
 }
 

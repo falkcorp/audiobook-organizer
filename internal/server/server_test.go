@@ -23,7 +23,6 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
@@ -32,7 +31,6 @@ import (
 	"github.com/oklog/ulid/v2"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
 
@@ -169,23 +167,6 @@ func setupTestServer(t *testing.T, opts ...ServerOption) (*Server, func()) {
 	return server, cleanup
 }
 
-// allowOpDefinitionUpserts permits the OperationDef upserts that server boot
-// performs, when the store under test is a MockStore. Boot registers ~150 defs
-// across the maintenance plugin and the opRegistrars loop; none of them is
-// what these tests are asserting, so the expectation is deliberately broad and
-// optional (.Maybe()) rather than enumerating defs that change with every new
-// op. A non-mock store (PebbleStore, etc.) is left untouched.
-//
-// Before this existed, the registration loop was gated on
-// config.AppConfig.RootDir != "" so tests would never reach it — which also
-// meant a production server started with no RootDir registered no operations
-// at all and still reported healthy.
-func allowOpDefinitionUpserts(store database.Store) {
-	if ms, ok := store.(*mocks.MockStore); ok {
-		ms.EXPECT().UpsertOpDefinitionV2(mock.Anything).Return(nil).Maybe()
-	}
-}
-
 // setupTestServerWithStore creates a test server with a provided database store
 func setupTestServerWithStore(t *testing.T, store database.Store) (*Server, func()) {
 	// Set Gin to test mode
@@ -206,7 +187,6 @@ func setupTestServerWithStore(t *testing.T, store database.Store) (*Server, func
 	// on RootDir, which meant an unset RootDir silently produced a server with
 	// zero operations). A MockStore therefore needs the def-upsert expectation
 	// or testify FailNow fires before the test's real assertions run.
-	allowOpDefinitionUpserts(store)
 
 	// Set the global store to the provided store
 	database.SetGlobalStore(store)

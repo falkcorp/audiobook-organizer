@@ -114,12 +114,12 @@ import (
 //   - A lease already held is never revoked: a held iterator keeps iterating
 //     the live engine to the end. Making it report !Valid() once Close begins
 //     would silently truncate scans whose loops do not check iter.Error(), and
-//     some of those drive deletes. Long scans that should stop early take the
-//     store's closing context instead (PebbleStore.closingCtx).
+//     some of those drive deletes. A long scan that should stop early needs a
+//     context of its own that its owner cancels.
 //
 // DEADLOCK RULES FOR CALLERS OF drainAndSeal
 //   - Never wait for the drain while holding a mutex an in-flight op may take
-//     (opsMu, counterMu, metadata stripes, sampleMu): the op cannot finish and
+//     (counterMu, metadata stripes, sampleMu): the op cannot finish and
 //     release its lease. PebbleStore.Close drains first and only then takes
 //     sampleMu.
 //   - Close called from inside an op that holds a lease waits on itself until

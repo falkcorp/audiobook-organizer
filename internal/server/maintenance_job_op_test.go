@@ -6,10 +6,6 @@ package server
 import (
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
 	"testing"
-
-	dbmocks "github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
-
-	"github.com/stretchr/testify/mock"
 )
 
 // PR-2 replaced the single "maintenance.job" OperationDef with one def per job.
@@ -21,8 +17,6 @@ import (
 // (Same rationale as w3decodeReg in op_params_decode_test.go.)
 func maintReg(t *testing.T) *headops.Registry {
 	t.Helper()
-	m := dbmocks.NewMockStore(t)
-	m.EXPECT().UpsertOpDefinitionV2(mock.Anything).Return(nil).Maybe()
 	return headops.New()
 }
 

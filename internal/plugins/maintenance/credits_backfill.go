@@ -207,11 +207,8 @@ import (
 // refuses to start without it. A run with a limit still plans every book, so it
 // stores the full-library review and held lists again for its own operation id;
 // that is deliberate (they are that run's evidence), and a limited run's lists
-// are the same size as a full run's. RETENTION: a row set goes when its
-// operation row is deleted, and the only thing that does so on request is a
-// person discarding the operation (registry.Discard, DeleteOperationV2).
-// Nothing prunes operation rows or their row sets by age, so every run's lists
-// (5-12 MB each, limited runs included) stay until that operation is discarded.
+// are the same size as a full run's. RETENTION: a row set
+// goes when core prunes its run.
 // A resumed apply reads this operation's journal rows once
 // (GetOperationChanges, one operation's rows); there is no per-operation
 // iterator, and ScanOperationChanges walks the whole journal, so it is not used.

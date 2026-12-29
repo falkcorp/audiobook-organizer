@@ -18,12 +18,10 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/applycap"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	dbmocks "github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 
 	"github.com/falkcorp/audiobook-organizer/internal/reconcile"
 	"github.com/gin-gonic/gin"
-	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
 
@@ -108,8 +106,6 @@ func TestMergeBatchApplyQueuedParams_CountsUniqueIDs(t *testing.T) {
 
 func capOpReg(t *testing.T) *headops.Registry {
 	t.Helper()
-	m := dbmocks.NewMockStore(t)
-	m.EXPECT().UpsertOpDefinitionV2(mock.Anything).Return(nil).Maybe()
 	return headops.New()
 }
 

@@ -26,13 +26,13 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
 
 	"github.com/falkcorp/audiobook-organizer/internal/operations/runcap"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/state"
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/childop"
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/headparams"
 
 	"github.com/falkcorp/mediacore/tasks"
 
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
+	"strings"
 )
 
 // opStarter starts another op, for the shells that start children.
@@ -1012,7 +1012,7 @@ func (p *chainPlugin) headChildDriver(parentID string) childDriver {
 				switch {
 				case row.Status == "completed" || row.Status == "failed" || row.Status == "canceled":
 					return headChildEnd(row, false), nil
-				case state.IsInterrupted(row.Status):
+				case strings.HasPrefix(row.Status, "interrupted"):
 					return headChildEnd(row, true), nil
 				}
 			}

@@ -11,7 +11,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/previewtest"
 	"time"
 
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
 
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/headops"
@@ -47,8 +46,10 @@ func (p *Plugin) runAuthorityBuild(ctx context.Context, raw json.RawMessage, rep
 	if store := p.deps.OpsStore(); store != nil {
 		env.Store, env.Writer = store, store
 	}
-	if r, ok := any(p.deps.OpsStore()).(authorityPlanReader); ok {
-		env.Plans = func(_ context.Context, id string) (*authorityPlanResult, error) { return loadAuthorityPlan(r, id) }
+	if r, ok := p.deps.(authorityPlanDeps); ok {
+		env.Plans = func(_ context.Context, id string) (*authorityPlanResult, error) {
+			return loadAuthorityPlan(r.plans, id)
+		}
 	}
 	out, err := runAuthorityBuildCore(ctx, params, dryRun, env, time.Now())
 	if out != nil {
@@ -59,32 +60,21 @@ func (p *Plugin) runAuthorityBuild(ctx context.Context, raw json.RawMessage, rep
 	return err
 }
 
-// authorityPlanReader reads a stored op row (database.Store has it; the
-// production queue store is the full store).
-type authorityPlanReader interface {
-	GetOperationV2(id string) (*database.OperationV2Row, error)
+// authorityPlanDeps is fakeDeps with the finished dry runs an apply names.
+type authorityPlanDeps struct {
+	fakeDeps
+	plans map[string]json.RawMessage
 }
 
 // loadAuthorityPlan reads a completed authority-build dry run's result.
-func loadAuthorityPlan(r authorityPlanReader, id string) (*authorityPlanResult, error) {
-	row, err := r.GetOperationV2(id)
-	if err != nil {
-		return nil, fmt.Errorf("%s: read plan op %s: %w", authorityBuildOpID, id, err)
-	}
-	switch {
-	case row == nil:
+func loadAuthorityPlan(plans map[string]json.RawMessage, id string) (*authorityPlanResult, error) {
+	raw, ok := plans[id]
+	if !ok {
 		return nil, fmt.Errorf("%s: plan op %s not found", authorityBuildOpID, id)
-	case row.DefID != authorityBuildOpID:
-		return nil, fmt.Errorf("%s: op %s is %s, not an authority-build dry run", authorityBuildOpID, id, row.DefID)
-	case row.Status != "completed" || row.ResultData == nil:
-		return nil, fmt.Errorf("%s: plan op %s is %s, not a completed dry run", authorityBuildOpID, id, row.Status)
 	}
 	var plan authorityPlanResult
-	if err := json.Unmarshal([]byte(*row.ResultData), &plan); err != nil {
+	if err := json.Unmarshal(raw, &plan); err != nil {
 		return nil, fmt.Errorf("%s: decode plan %s: %w", authorityBuildOpID, id, err)
-	}
-	if !plan.DryRun || plan.Digest == "" {
-		return nil, fmt.Errorf("%s: op %s is not a dry run with a plan", authorityBuildOpID, id)
 	}
 	return &plan, nil
 }

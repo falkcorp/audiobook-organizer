@@ -72,7 +72,6 @@ func TestGetAudiobookTagsErrors(t *testing.T) {
 			database.SetGlobalStore(mockStore)
 			defer func() { database.SetGlobalStore(oldStore) }()
 
-			allowOpDefinitionUpserts(mockStore)
 			srv := newTestServer(t, mockStore)
 
 			req := httptest.NewRequest(http.MethodGet, "/api/v1/audiobooks/"+tt.bookID+"/tags", nil)
@@ -130,7 +129,6 @@ func TestAddBlockedHashErrors(t *testing.T) {
 			database.SetGlobalStore(mockStore)
 			defer func() { database.SetGlobalStore(oldStore) }()
 
-			allowOpDefinitionUpserts(mockStore)
 			srv := newTestServer(t, mockStore)
 
 			req := httptest.NewRequest(http.MethodPost, "/api/v1/blocked-hashes", bytes.NewBufferString(tt.body))
@@ -164,7 +162,6 @@ func TestAddBlockedHashDatabaseError(t *testing.T) {
 	database.SetGlobalStore(mockStore)
 	defer func() { database.SetGlobalStore(oldStore) }()
 
-	allowOpDefinitionUpserts(mockStore)
 	srv := newTestServer(t, mockStore)
 
 	body := `{"hash": "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef", "reason": "duplicate file"}`
@@ -219,7 +216,6 @@ func TestDeleteWorkErrors(t *testing.T) {
 			database.SetGlobalStore(mockStore)
 			defer func() { database.SetGlobalStore(oldStore) }()
 
-			allowOpDefinitionUpserts(mockStore)
 			srv := newTestServer(t, mockStore)
 
 			req := httptest.NewRequest(http.MethodDelete, "/api/v1/works/"+tt.workID, nil)

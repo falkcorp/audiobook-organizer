@@ -7,7 +7,7 @@ package store
 // batch of raw keys as one atomic, durably-synced commit: a reader sees all of
 // the writes or none, and a crash leaves all of them or none. Writes apply in
 // order, so a later write to the same key wins. Like SetRaw it refuses
-// opv2:op: keys, and it refuses the whole batch before staging anything. An
+// the retired job stores' keys, and it refuses the whole batch before staging anything. An
 // empty batch is a no-op. internal/decisions needs this: a decision record,
 // its verdict and its veto index rows must never be half-written.
 //

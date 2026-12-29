@@ -133,7 +133,6 @@ var layerOf = map[string]int{
 	"internal/operations/opmode":       0, // computed: imports no module package
 	"internal/operations/runcap":       0, // computed: imports no module package
 	"internal/operations/progressbar":  0, // imports no module package
-	"internal/operations/state":        0, // computed: imports no module package
 	"internal/pathutil":                0, // table: leaf
 	"internal/personname":              0, // table: leaf
 	"internal/policy":                  0, // computed: imports no module package

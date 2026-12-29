@@ -22,8 +22,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 )
 
 // fakeBookChecker is a test double for bookChecker.
@@ -40,11 +38,17 @@ func (f *fakeBookChecker) CheckBook(_ context.Context, bookID string) (bool, err
 	return f.returnDup, f.returnErr
 }
 
+// checkSubject is one entry of dedup.check-book's subjects param.
+type checkSubject struct {
+	Type string `json:"type"`
+	ID   string `json:"id"`
+}
+
 // buildSubjectsParams builds the JSON params accepted by runCheckBookWith.
-func buildSubjectsParams(t *testing.T, subs []database.OpSubject) json.RawMessage {
+func buildSubjectsParams(t *testing.T, subs []checkSubject) json.RawMessage {
 	t.Helper()
 	raw, err := json.Marshal(struct {
-		Subjects []database.OpSubject `json:"subjects"`
+		Subjects []checkSubject `json:"subjects"`
 	}{Subjects: subs})
 	require.NoError(t, err)
 	return raw
@@ -55,7 +59,7 @@ func buildSubjectsParams(t *testing.T, subs []database.OpSubject) json.RawMessag
 func TestRunCheckBook_TwoBooks(t *testing.T) {
 	t.Parallel()
 	checker := &fakeBookChecker{}
-	params := buildSubjectsParams(t, []database.OpSubject{
+	params := buildSubjectsParams(t, []checkSubject{
 		{Type: "book", ID: "book-1"},
 		{Type: "book", ID: "book-2"},
 	})
@@ -70,7 +74,7 @@ func TestRunCheckBook_TwoBooks(t *testing.T) {
 func TestRunCheckBook_ContextCancelledBeforeStart(t *testing.T) {
 	t.Parallel()
 	checker := &fakeBookChecker{}
-	params := buildSubjectsParams(t, []database.OpSubject{
+	params := buildSubjectsParams(t, []checkSubject{
 		{Type: "book", ID: "book-1"},
 		{Type: "book", ID: "book-2"},
 	})
@@ -90,7 +94,7 @@ func TestRunCheckBook_ContextCancelledMidBatch(t *testing.T) {
 
 	// cancelAfterFirst cancels the context when the first book has been processed.
 	cancelAfterFirst := &cancellingChecker{cancel: cancel}
-	params := buildSubjectsParams(t, []database.OpSubject{
+	params := buildSubjectsParams(t, []checkSubject{
 		{Type: "book", ID: "book-1"},
 		{Type: "book", ID: "book-2"},
 	})
@@ -117,7 +121,7 @@ func (c *cancellingChecker) CheckBook(_ context.Context, bookID string) (bool, e
 func TestRunCheckBook_NonBookSubjectSkipped(t *testing.T) {
 	t.Parallel()
 	checker := &fakeBookChecker{}
-	params := buildSubjectsParams(t, []database.OpSubject{
+	params := buildSubjectsParams(t, []checkSubject{
 		{Type: "file", ID: "file-99"}, // should be skipped
 		{Type: "book", ID: "book-1"},  // should be processed
 	})
@@ -134,7 +138,7 @@ func TestRunCheckBook_CheckBookErrorContinues(t *testing.T) {
 	checker := &fakeBookChecker{
 		returnErr: errors.New("transient store error"),
 	}
-	params := buildSubjectsParams(t, []database.OpSubject{
+	params := buildSubjectsParams(t, []checkSubject{
 		{Type: "book", ID: "book-1"},
 		{Type: "book", ID: "book-2"},
 	})
@@ -150,7 +154,7 @@ func TestRunCheckBook_CheckBookErrorContinues(t *testing.T) {
 func TestRunCheckBook_EmptySubjects(t *testing.T) {
 	t.Parallel()
 	checker := &fakeBookChecker{}
-	params := buildSubjectsParams(t, []database.OpSubject{})
+	params := buildSubjectsParams(t, []checkSubject{})
 
 	err := runCheckBookWith(context.Background(), checker, params, &mockReporter{})
 
@@ -161,7 +165,7 @@ func TestRunCheckBook_EmptySubjects(t *testing.T) {
 func TestRunCheckBook_NilEngine(t *testing.T) {
 	t.Parallel()
 	p := &Plugin{engine: nil}
-	params := buildSubjectsParams(t, []database.OpSubject{
+	params := buildSubjectsParams(t, []checkSubject{
 		{Type: "book", ID: "book-1"},
 	})
 

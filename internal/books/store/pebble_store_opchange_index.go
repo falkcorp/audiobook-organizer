@@ -41,9 +41,8 @@
 //   - MarkOperationChangesReverted re-Sets each rewritten row's entry.
 //   - PruneOperationChanges Deletes each pruned row's entry.
 //
-// Nothing else writes the opchange: prefix. DeleteOperationWithLogs and
-// DeleteOperationV2 never touch opchange rows, and Reset wipes the whole
-// keyspace (index and sentinel included).
+// Nothing else writes the opchange: prefix. DeleteOperationWithLogs
+// never touches opchange rows, and Reset wipes the whole keyspace (index and sentinel included).
 //
 // TRUST GATE. This binary keeps the invariant for every row it writes, but it
 // cannot vouch for rows written while it was not running: a binary that

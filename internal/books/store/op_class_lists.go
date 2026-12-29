@@ -42,11 +42,8 @@ import (
 // (ErrClassListIncomplete), so ids are never served under counts they do not
 // belong to.
 //
-// RETENTION. The rows belong to the operation id and go when the operation row
-// is deleted. The only thing that deletes an operation row on request is a
-// person discarding it (registry.Discard, DeleteOperationV2); nothing prunes
-// operation rows or their row sets by age, so a full-library result's lists
-// (5-12 MB) stay until the operation is discarded.
+// RETENTION. The rows are the run's own (core run rows) and go when core prunes
+// the run.
 
 const (
 	// ClassListsStoreV1 is the ClassListSummary.Store of lists SaveClassLists

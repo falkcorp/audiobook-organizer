@@ -18,7 +18,7 @@ into one of the curated sections below, is a normal direct edit.
       own files in the same step instead. Books that were already partial before this fix (late
       files older than 72 hours) need a reviewed repair, not this automatic one.
 
-- [ ] **RETIRE-HEAD-JOB-SYSTEM** Remove HEAD's job system
+- [x] **RETIRE-HEAD-JOB-SYSTEM** (done 2026-12-29, all 12 steps) Remove HEAD's job system
       (`docs/plans/2026-12-retire-head-job-system.md`, issue #5933). Approved
       2026-12-27 with the recommended answers to Q1-Q7; the plan's status line says
       which PRs are done.
@@ -67,7 +67,7 @@ into one of the curated sections below, is a normal direct edit.
 
 - [x] **SDK-RETIREMENT** [Retiring the books plugin SDK](docs/plans/2026-12-plugin-sdk-retirement.md): done with step 11 of the job-system removal (2026-12-28).
 
-- [ ] **OPSV3-BOOT-RECONCILE** `PebbleStore.ReconcileOpsV3WithV2` (rebuild the
+- [x] **OPSV3-BOOT-RECONCILE** (done 2026-12-29: deleted with the `opv2:`/`opv3:` store code) `PebbleStore.ReconcileOpsV3WithV2` (rebuild the
       opv3 records a rolled-back binary left stale) has no production caller.
       Its one caller was the standalone opener `InitializeStoreWith`, which
       only the operation-runner child still used, and both were deleted with
@@ -3704,7 +3704,7 @@ into one of the curated sections below, is a normal direct edit.
 
 - [x] **04-P7 opchange ensure timeout** (done 2026-10-30: the verify is resumable and incremental, see `docs/decisions/2026-10-30-opchange-verify-resumable.md`; the timeout is unchanged and UNDO-WINDOW-PRUNE is not needed for it) Same question as the 04-P6 fresh-install boot ops note, for the fifth boot-enqueued op: `maintenance.opchange-book-index-rebuild` with `{"ensure": true}` (60 min timeout). Its backfill and rebuild are resumable: each commits its cursor with every chunk, and a cut rebuild leaves the sentinel unset, so the next boot's ensure backfill resumes from that cursor (`backfillOpChangeByBook` in `internal/database/pebble_store_opchange_index.go`). The verify is not resumable: it re-walks the whole operation-change journal on every boot, and must finish inside one run before the index is trusted. The journal is never pruned by log retention (see UNDO-WINDOW-PRUNE), so the verify only grows. If it ever takes longer than the timeout, every boot fails red and the index is never trusted (reads stay on the full scan, correct but slow). Decide whether the ensure needs a longer timeout, a resumable verify (checkpoint the verify cursor), or whether journal pruning (UNDO-WINDOW-PRUNE) is the fix.
 
-- [ ] **Retired ops leave their `opv2:def:` rows behind.** `DeleteOrphanOpDefsV2` (`internal/database/pebble_store_ops_v2.go`) has no caller, so the op_definitions_v2 row of every retired op (most recently `maintenance.batch-poller`, 04-P12) stays in Pebble indefinitely. Nothing reads those rows, so the cost is clutter only. Decide whether boot should call it once the registry is built, so the def table matches the registry. Found in the #4030 review.
+- [x] **Retired ops leave their `opv2:def:` rows behind.** (moot 2026-12-29: the store code is deleted and the cutover moved the rows) `DeleteOrphanOpDefsV2` (`internal/database/pebble_store_ops_v2.go`) has no caller, so the op_definitions_v2 row of every retired op (most recently `maintenance.batch-poller`, 04-P12) stays in Pebble indefinitely. Nothing reads those rows, so the cost is clutter only. Decide whether boot should call it once the registry is built, so the def table matches the registry. Found in the #4030 review.
 
 - [x] **Remove hardcoded library paths from the transcode pass** `internal/remux/transcode.go` (`TranscodeMalformedFiles`, the `permanentlyUnfixable` list) pre-marks two absolute library file paths as permanently unfixable on every completed run. They are one install's real files in a public repo, and on any other install they mark paths that do not exist. This is production logic, not test data, so it needs a decision: drop the list (those two keys are already set on the install that needed them), or move it to configuration. Afterwards, check whether the paths should be scrubbed from history.
 
@@ -7104,6 +7104,9 @@ Confirmed available on this deployment: `/mnt/bigdata/books` is ZFS on pool
   driver. Do not adopt cgo for this without deciding that explicitly.
 
 ### Nothing ever deletes a v2 operation row — `opv2:op:` grows without bound
+
+**Moot since 2026-12-29:** runs live in core's run store, which prunes them, and the
+`opv2:` store code is deleted.
 
 The `retention-and-hygiene` job's phase (1) is the only operation-retention sweep
 in the codebase. It lists via `ListOperations` and deletes via

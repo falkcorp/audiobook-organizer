@@ -45,9 +45,6 @@ import (
 // declaration is judged against what the run did, not against a second copy of
 // itself. A method with no entry fails the test. SetRaw is this group's
 // cover-text record (the same resource as t6g3CoverTextResource, cover_ops.go).
-// The run's own rows (opv2:row:) and the judged markers (ReplaceOpRowsPrefix,
-// SaveClassLists, ClearClassLists) are op rows, not an Effects resource: mapped
-// to an empty row.
 var t6g3MethodResources = t6WriterView(map[string]string{"SetRaw": "SetRaw/cover_text"}, reflect.TypeFor[t6g3Writer]())
 
 // Every writer method has an entry, and no entry names a method the writer lacks.

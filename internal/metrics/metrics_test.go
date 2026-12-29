@@ -156,15 +156,3 @@ func TestSetOpChangeByBookIndexTrusted(t *testing.T) {
 		}
 	}
 }
-
-func TestSetOpsV2TimelineIndexTrusted(t *testing.T) {
-	for _, tc := range []struct {
-		trusted bool
-		want    float64
-	}{{true, 1}, {false, 0}} {
-		SetOpsV2TimelineIndexTrusted(tc.trusted)
-		if got := testutil.ToFloat64(opsV2TimelineIndexTrustedGauge); got != tc.want {
-			t.Errorf("SetOpsV2TimelineIndexTrusted(%t): gauge reads %v, want %v", tc.trusted, got, tc.want)
-		}
-	}
-}

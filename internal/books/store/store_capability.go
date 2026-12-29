@@ -74,7 +74,7 @@ type StoreUnwrapper interface {
 // in via StoreUnwrapper. It returns the zero value and false when no layer
 // implements T.
 //
-// T may be an interface (SyncIdentityStore, OpsV2Store, ...) or a concrete type
+// T may be an interface (SyncIdentityStore, AIJobsStore, ...) or a concrete type
 // (*PebbleStore) — both fail identically through a decorator, so both belong here.
 //
 // The check runs on the OUTERMOST layer first, so a decorator that implements a

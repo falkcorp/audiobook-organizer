@@ -35,12 +35,12 @@ func (p *PebbleStore) dirtyEntryLock(key string) *sync.Mutex {
 
 // rejectDirtyEntryKey refuses the families whose rows carry derived state a
 // bare Set/Delete would desynchronize (the same two families SetRaw routes
-// through commitRawWrites / commitOpV2Row), plus the empty key.
+// through commitRawWrites or refuses), plus the empty key.
 func rejectDirtyEntryKey(key string) error {
 	if key == "" {
 		return errors.New("dirty set: empty key")
 	}
-	if err := rejectOpv2OpRawKey(key); err != nil {
+	if err := rejectRetiredRunKey(key); err != nil {
 		return err
 	}
 	if strings.HasPrefix(key, metadataCacheKeyPrefix) {

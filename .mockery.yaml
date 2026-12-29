@@ -19,7 +19,6 @@ packages:
       Store:
       ScanPendingStore:
       OperationStore:
-      OpsV2Store:
   github.com/falkcorp/audiobook-organizer/internal/metadata:
     interfaces:
       MetadataExtractor:

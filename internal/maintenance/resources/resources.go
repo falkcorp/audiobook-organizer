@@ -355,9 +355,6 @@ func Table() map[string][]bookres.Resource {
 		"MarkFilterIndexBackfillDone":  {bookres.Activity},
 		"ClearFilterIndexBackfillDone": {bookres.Activity},
 		"ReconcileFilterIndexCoverage": {bookres.Activity},
-		// The run's own rows (opv2:row:) and the judged markers are op rows, not an
-		// Effects resource: mapped, with no resource.
-		"ReplaceOpRowsPrefix": {},
 		// The pass index keys of the books group: by-book keys of one book row
 		// (book_atpath, book_hash, the signature sidecar), all books.
 		"RepairBookHashIndex":     {bookres.Books},

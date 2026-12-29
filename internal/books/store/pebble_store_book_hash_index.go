@@ -871,3 +871,10 @@ func readBookHashKeyFrom(r gatedReader, key []byte) (value string, present bool,
 	defer closer.Close()
 	return string(v), true, nil
 }
+
+func derefStr(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}

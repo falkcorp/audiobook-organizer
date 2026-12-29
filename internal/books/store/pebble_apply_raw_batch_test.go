@@ -61,10 +61,10 @@ func TestApplyRawBatch_RefusedKeyRefusesWholeBatch(t *testing.T) {
 	err := p.ApplyRawBatch([]RawWrite{
 		{Key: "quick_query_cache:zz:before", Value: []byte("x")},
 		{Key: "quick_query_cache:zz:victim", Delete: true},
-		{Key: opv2OpPrefix + "01TEST", Value: []byte("{}")},
+		{Key: "opv2:op:01TEST", Value: []byte("{}")},
 	})
 	require.Error(t, err)
-	require.True(t, errors.Is(err, errOpv2OpRawKey), "got %v", err)
+	require.True(t, errors.Is(err, errRetiredRunKey), "got %v", err)
 
 	got, err := p.GetRaw("quick_query_cache:zz:before")
 	require.NoError(t, err)

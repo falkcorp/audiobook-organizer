@@ -238,17 +238,8 @@ func (s *booksT6G3Store) ScanPrefix(prefix string) ([]database.KVPair, error) {
 }
 
 // booksT6G3Writer is the group's writes. Every method whose row names a
-// resource is one gated call. The methods with an empty row are decided here:
-//
-//   - ReplaceOpRowsPrefix, SaveClassLists and ClearClassLists write op rows
-//     beside a v2 operation (ledger rows that belong to no Effects resource).
-//     The native credits backfill no longer calls them (F5-18d): its class id
-//     lists are its own run rows (env.ClassLists) and its judgements ride in
-//     its result (env.Ledger), both in the tasks run store. They stay on the
-//     writer, unfenced, because t6g3Writer only gains methods (rule R10 item
-//     2); removing them is F5-18's call (seams.d/F5-18d.md).
-//     TestBooksT6G3Writer_EmptyRowMethodsStayUnfenced pins today's behaviour.
-//   - InvalidateAuthorsCache drops an in-memory cache: unfenced, as before.
+// resource is one gated call. InvalidateAuthorsCache drops an in-memory cache:
+// unfenced.
 type booksT6G3Writer struct {
 	src  t6g3Source
 	host t6g3BootHost

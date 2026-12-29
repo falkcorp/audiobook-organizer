@@ -1,13 +1,16 @@
 // file: internal/books/store/op_class_lists_test.go
 // guid: 8e2a4c71-5d03-4b96-a1f8-6c3d9b7e0f24
 
-package store
+package store_test
 
 import (
 	"errors"
 	"fmt"
 	"slices"
 	"testing"
+
+	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/store/storetest"
 )
 
 // classListIDs makes n book ids in sorted order.
@@ -23,24 +26,24 @@ func classListIDs(prefix string, n int) []string {
 // start and end inside a row, across a row boundary and past the end, and a
 // class with no ids has no rows and an empty page.
 func TestClassLists_PagesAcrossChunkBoundaries(t *testing.T) {
-	p := newTimelineStore(t)
+	p := storetest.NewMemOpRows()
 	lists := map[string][]string{
-		"narrator_fill_from_column": classListIDs("bk", ClassListChunk*2+345),
+		"narrator_fill_from_column": classListIDs("bk", database.ClassListChunk*2+345),
 		"filing_author_changes":     classListIDs("fa", 7),
 		"held_itunes":               nil,
 	}
-	sum, err := SaveClassLists(p, "op-a", lists)
+	sum, err := database.SaveClassLists(p, "op-a", lists)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !sum.Valid() || sum.Counts["narrator_fill_from_column"] != ClassListChunk*2+345 ||
+	if !sum.Valid() || sum.Counts["narrator_fill_from_column"] != database.ClassListChunk*2+345 ||
 		sum.Counts["filing_author_changes"] != 7 || sum.Counts["held_itunes"] != 0 {
 		t.Fatalf("summary %+v", sum)
 	}
 
 	big := lists["narrator_fill_from_column"]
 	for _, c := range []struct{ off, limit int }{
-		{0, 10}, {ClassListChunk - 3, 6}, {ClassListChunk, ClassListChunk}, {5, len(big)}, {len(big) - 2, 50},
+		{0, 10}, {database.ClassListChunk - 3, 6}, {database.ClassListChunk, database.ClassListChunk}, {5, len(big)}, {len(big) - 2, 50},
 	} {
 		got, err := sum.Page(p, "op-a", "narrator_fill_from_column", c.off, c.limit)
 		if err != nil {
@@ -60,7 +63,7 @@ func TestClassLists_PagesAcrossChunkBoundaries(t *testing.T) {
 	if got, err := sum.Page(p, "op-a", "filing_author_changes", 7, 100); err != nil || len(got) != 0 {
 		t.Fatalf("offset at the count: %v %v, want an empty page", got, err)
 	}
-	if _, err := sum.Page(p, "op-a", "no_such_class", 0, 10); !errors.Is(err, ErrClassListUnknown) {
+	if _, err := sum.Page(p, "op-a", "no_such_class", 0, 10); !errors.Is(err, database.ErrClassListUnknown) {
 		t.Fatalf("unknown class: %v", err)
 	}
 	if _, err := sum.Page(p, "op-a", "held_itunes", -1, 10); err == nil {
@@ -73,15 +76,15 @@ func head(ids []string) []string { return ids[:min(2, len(ids))] }
 // Saving again under the same operation id (a resumed run) leaves exactly the
 // new set, and another operation's set is untouched.
 func TestClassLists_SaveReplacesTheOperationsSetOnly(t *testing.T) {
-	p := newTimelineStore(t)
-	other, err := SaveClassLists(p, "op-other", map[string][]string{"x": classListIDs("o", 3)})
+	p := storetest.NewMemOpRows()
+	other, err := database.SaveClassLists(p, "op-other", map[string][]string{"x": classListIDs("o", 3)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := SaveClassLists(p, "op-a", map[string][]string{"x": classListIDs("old", ClassListChunk+5), "gone": classListIDs("g", 2)}); err != nil {
+	if _, err := database.SaveClassLists(p, "op-a", map[string][]string{"x": classListIDs("old", database.ClassListChunk+5), "gone": classListIDs("g", 2)}); err != nil {
 		t.Fatal(err)
 	}
-	sum, err := SaveClassLists(p, "op-a", map[string][]string{"x": classListIDs("new", 4)})
+	sum, err := database.SaveClassLists(p, "op-a", map[string][]string{"x": classListIDs("new", 4)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,14 +92,14 @@ func TestClassLists_SaveReplacesTheOperationsSetOnly(t *testing.T) {
 	if err != nil || !slices.Equal(got, classListIDs("new", 4)) {
 		t.Fatalf("after the second save: %v %v", got, err)
 	}
-	if _, err := sum.Page(p, "op-a", "gone", 0, 10); !errors.Is(err, ErrClassListUnknown) {
+	if _, err := sum.Page(p, "op-a", "gone", 0, 10); !errors.Is(err, database.ErrClassListUnknown) {
 		t.Fatalf("a class the second save left out: %v", err)
 	}
 	var rows []string
 	if err := p.ScanOpRowIndex("op-a", func(id string, _ []byte) error { rows = append(rows, id); return nil }); err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{classListRowID("x", 0)}; !slices.Equal(rows, want) {
+	if want := []string{"classlist/x/000000"}; !slices.Equal(rows, want) {
 		t.Fatalf("op-a rows %v, want only %v (the first save's rows must be gone)", rows, want)
 	}
 	if got, err := other.Page(p, "op-other", "x", 0, 10); err != nil || !slices.Equal(got, classListIDs("o", 3)) {
@@ -107,34 +110,34 @@ func TestClassLists_SaveReplacesTheOperationsSetOnly(t *testing.T) {
 // Rows that are missing, or do not hold what the summary counts, are reported
 // as an incomplete set (the remedy is a new run), never served short.
 func TestClassLists_IncompleteSetIsReportedNotServedShort(t *testing.T) {
-	p := newTimelineStore(t)
-	sum, err := SaveClassLists(p, "op-a", map[string][]string{"x": classListIDs("bk", ClassListChunk+10)})
+	p := storetest.NewMemOpRows()
+	sum, err := database.SaveClassLists(p, "op-a", map[string][]string{"x": classListIDs("bk", database.ClassListChunk+10)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := ClearClassLists(p, "op-a"); err != nil {
+	if err := database.ClearClassLists(p, "op-a"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := sum.Page(p, "op-a", "x", 0, 10); !errors.Is(err, ErrClassListIncomplete) {
+	if _, err := sum.Page(p, "op-a", "x", 0, 10); !errors.Is(err, database.ErrClassListIncomplete) {
 		t.Fatalf("rows deleted: %v, want ErrClassListIncomplete", err)
 	}
 
 	// A set cut short by a summary that counts more than was written.
-	saved, err := SaveClassLists(p, "op-a", map[string][]string{"x": classListIDs("bk", 5)})
+	saved, err := database.SaveClassLists(p, "op-a", map[string][]string{"x": classListIDs("bk", 5)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	liar := *saved
 	liar.Counts = map[string]int{"x": 9}
-	if _, err := liar.Page(p, "op-a", "x", 0, 10); !errors.Is(err, ErrClassListIncomplete) {
+	if _, err := liar.Page(p, "op-a", "x", 0, 10); !errors.Is(err, database.ErrClassListIncomplete) {
 		t.Fatalf("summary counts more than the row holds: %v, want ErrClassListIncomplete", err)
 	}
-	var none *ClassListSummary
-	if _, err := none.Page(p, "op-a", "x", 0, 10); !errors.Is(err, ErrClassListIncomplete) {
+	var none *database.ClassListSummary
+	if _, err := none.Page(p, "op-a", "x", 0, 10); !errors.Is(err, database.ErrClassListIncomplete) {
 		t.Fatalf("no summary: %v, want ErrClassListIncomplete", err)
 	}
-	if none.Valid() || (&ClassListSummary{Store: "something.else", Chunk: 1, Attempt: "a", Counts: map[string]int{}}).Valid() ||
-		(&ClassListSummary{Store: ClassListsStoreV1, Chunk: 1, Counts: map[string]int{}}).Valid() {
+	if none.Valid() || (&database.ClassListSummary{Store: "something.else", Chunk: 1, Attempt: "a", Counts: map[string]int{}}).Valid() ||
+		(&database.ClassListSummary{Store: database.ClassListsStoreV1, Chunk: 1, Counts: map[string]int{}}).Valid() {
 		t.Fatal("Valid accepted a missing or foreign summary")
 	}
 }
@@ -143,9 +146,9 @@ func TestClassLists_IncompleteSetIsReportedNotServedShort(t *testing.T) {
 // under the old attempt's summary, and the counts can match. The ids must not be
 // served under counts they do not belong to: Page refuses them as incomplete.
 func TestClassLists_RowsOfAnUnfinishedLaterSaveAreNotServedUnderTheOldSummary(t *testing.T) {
-	p := newTimelineStore(t)
+	p := storetest.NewMemOpRows()
 	// Gotham Central, first attempt: the summary the operation's result keeps.
-	first, err := SaveClassLists(p, "op-a", map[string][]string{"author_id_prepended": classListIDs("old", 3)})
+	first, err := database.SaveClassLists(p, "op-a", map[string][]string{"author_id_prepended": classListIDs("old", 3)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,23 +157,23 @@ func TestClassLists_RowsOfAnUnfinishedLaterSaveAreNotServedUnderTheOldSummary(t 
 	}
 	// The run is resumed, writes its rows again (same counts, other ids) and
 	// dies before it stores the new summary.
-	if _, err := SaveClassLists(p, "op-a", map[string][]string{"author_id_prepended": classListIDs("new", 3)}); err != nil {
+	if _, err := database.SaveClassLists(p, "op-a", map[string][]string{"author_id_prepended": classListIDs("new", 3)}); err != nil {
 		t.Fatal(err)
 	}
 	got, err := first.Page(p, "op-a", "author_id_prepended", 0, 10)
-	if !errors.Is(err, ErrClassListIncomplete) {
+	if !errors.Is(err, database.ErrClassListIncomplete) {
 		t.Fatalf("old summary over the new attempt's rows: ids %v, err %v; want ErrClassListIncomplete", got, err)
 	}
 }
 
 // Two saves never share an attempt, and a summary without one is not valid.
 func TestClassLists_EverySaveDrawsItsOwnAttempt(t *testing.T) {
-	p := newTimelineStore(t)
-	a, err := SaveClassLists(p, "op-a", map[string][]string{"x": {"b1"}})
+	p := storetest.NewMemOpRows()
+	a, err := database.SaveClassLists(p, "op-a", map[string][]string{"x": {"b1"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := SaveClassLists(p, "op-a", map[string][]string{"x": {"b1"}})
+	b, err := database.SaveClassLists(p, "op-a", map[string][]string{"x": {"b1"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,10 +186,10 @@ func TestClassLists_EverySaveDrawsItsOwnAttempt(t *testing.T) {
 // under the same operation id (a plan's rows) survives every save and clear, and
 // the class lists survive a replace of the other kind's rows by id.
 func TestClassLists_WritesLeaveTheOperationsOtherRowsIntact(t *testing.T) {
-	p := newTimelineStore(t)
-	other := func(i int) (OpRow, error) {
+	p := storetest.NewMemOpRows()
+	other := func(i int) (database.OpRow, error) {
 		id := []string{"fixer.merge-authors/0001", "fixer.merge-authors/0002"}[i]
-		return OpRow{ID: id, Index: []byte("ix"), Data: []byte("plan row " + id)}, nil
+		return database.OpRow{ID: id, Index: []byte("ix"), Data: []byte("plan row " + id)}, nil
 	}
 	if err := p.ReplaceOpRowsPrefix("op-a", "fixer.merge-authors/", 2, other); err != nil {
 		t.Fatal(err)
@@ -198,21 +201,21 @@ func TestClassLists_WritesLeaveTheOperationsOtherRowsIntact(t *testing.T) {
 		}
 		return ids
 	}
-	if _, err := SaveClassLists(p, "op-a", map[string][]string{"x": classListIDs("old", ClassListChunk+1)}); err != nil {
+	if _, err := database.SaveClassLists(p, "op-a", map[string][]string{"x": classListIDs("old", database.ClassListChunk+1)}); err != nil {
 		t.Fatal(err)
 	}
-	sum, err := SaveClassLists(p, "op-a", map[string][]string{"y": classListIDs("new", 2)})
+	sum, err := database.SaveClassLists(p, "op-a", map[string][]string{"y": classListIDs("new", 2)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{classListRowID("y", 0), "fixer.merge-authors/0001", "fixer.merge-authors/0002"}
+	want := []string{"classlist/y/000000", "fixer.merge-authors/0001", "fixer.merge-authors/0002"}
 	if got := rowIDs(); !slices.Equal(got, want) {
 		t.Fatalf("rows after two saves = %v, want %v", got, want)
 	}
 	if got, err := sum.Page(p, "op-a", "y", 0, 10); err != nil || !slices.Equal(got, classListIDs("new", 2)) {
 		t.Fatalf("page: %v %v", got, err)
 	}
-	if err := ClearClassLists(p, "op-a"); err != nil {
+	if err := database.ClearClassLists(p, "op-a"); err != nil {
 		t.Fatal(err)
 	}
 	if got := rowIDs(); !slices.Equal(got, []string{"fixer.merge-authors/0001", "fixer.merge-authors/0002"}) {
