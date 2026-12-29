@@ -36,23 +36,18 @@
 // entirely. That distinction is not stylistic; it is the difference between
 // supporting Japanese authors and silently dropping them.
 //
-// # Known limit: Georgian, and Armenian written lowercase
+// # Georgian
 //
-// The formulation above is right for CASELESS scripts and wrong for a CASED
-// script whose DEFAULT written form is the lowercase one. Georgian Mkhedruli
-// letters are Unicode Ll -- unicode.IsLower('გ') is true, because Unicode 11
-// added Mtavruli capitals -- yet Mkhedruli is how Georgian is normally written.
-// So LooksLikePersonName("გიორგი ბაქრაძე") is FALSE and every Georgian author is
-// dropped at all 20 non-test call sites (scanner 6, metadata 6, dedup 8) --
-// "five" was written from the number of SPLIT BRANCHES, not call sites. Not a
-// regression (the ASCII test this package
-// replaced dropped them too), but not fixed either.
+// That formulation is right for CASELESS scripts and wrong for Georgian, a
+// CASED script written in its lowercase letters: Mkhedruli is Unicode Ll
+// (unicode.IsLower('გ') is true) because Unicode 11 added Mtavruli capitals,
+// which are for whole words in capitals and never start a name. No Unicode
+// property tells such a script from an ordinary cased one -- Go maps Mkhedruli
+// to Mtavruli, so "has no uppercase form" rejects it too -- so startsLowercase
+// names it. Until 2026-12 every Georgian author was refused.
 //
-// Do not "fix" it by accepting runes with no uppercase mapping: Go DOES map
-// Mkhedruli to Mtavruli (unicode.ToUpper('გ') == 'Გ'), so that test rejects
-// Georgian exactly as today. Measured 2026-09-01; see
-// todo.d/20260901_georgian_dropped_by_person_name_predicate.md for the disproof
-// and for why a per-script exception is needed instead.
+// Armenian is NOT an exception: its names are written with capitals, and a
+// lowercase Armenian word marks a title clause as it does in Latin.
 package personname
 
 import (
@@ -606,11 +601,18 @@ func LooksLikePersonName(s string) bool {
 		// uppercase". unicode.IsUpper is false for every caseless script (CJK,
 		// Hebrew, Arabic, Thai), so requiring positive uppercase drops them all.
 		// Interior lowercase is allowed only for name particles.
-		if unicode.IsLower(r[0]) {
+		if startsLowercase(r[0]) {
 			if i == 0 || !nameParticles[strings.ToLower(w)] {
 				return false
 			}
 		}
 	}
 	return true
+}
+
+// startsLowercase reports whether a word beginning with r is written lowercase
+// where its script would write a name with a capital. Georgian has no such
+// distinction (see the package comment).
+func startsLowercase(r rune) bool {
+	return unicode.IsLower(r) && !unicode.Is(unicode.Georgian, r)
 }

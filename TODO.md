@@ -8124,6 +8124,8 @@ Surfaced 2026-09-01 while verifying the Go 1.27 toolchain bump.
       So a Cyrillic or CJK author directory passes the shared predicate and fails
       this one, while `"Discworld, Mort"` and `"anything & anything"` pass this one
       and fail the shared one.
+      **2026-12-29 (issue #5927):** the script class is closed: a word starting outside ASCII
+      is now read by the shared predicate. The word count and the early returns still differ.
       **Cost, stated up front:** this changes answers on those three classes, so it
       needs its own differential corpus over real library paths — not a
       compile-and-green. Consumers to re-verify: `scanner.go:1245`, `scanner.go:1329`,
@@ -8248,7 +8250,8 @@ That means a per-script exception (`unicode.Georgian`, and probably
 Unicode property, because no property distinguishes "cased script normally written
 lowercase" from "lowercase word in a bicameral script".
 
-- [ ] Decide the exception mechanism, then fix `LooksLikePersonName` and add
+- [x] ✅ DONE 2026-12-29 (issue #5927): Georgian alone is excepted (`startsLowercase`);
+      Armenian names are written with capitals. Decide the exception mechanism, then fix `LooksLikePersonName` and add
       Georgian and Armenian cases to `internal/personname/personname_test.go`
       and to the differential corpus.
 - [x] Until then, record Georgian and lowercase-Armenian in the package doc's — ✅ DONE 2026-09-10: internal/personname/personname.go:41-56 (package doc comment, version 1.6.0 per the file header) now has a dedicated '# Known limit: Georgian, and Armenian written lowercase' section explaining the Mkhedruli/Mtavruli ca…
