@@ -67,12 +67,6 @@ var artistTagKeys = map[string]bool{
 	"tpe1": true, "tpe2": true, "©art": true, "aart": true,
 }
 
-// artistKey is a raw tag key as artistTagKeys spells it. The © of an MP4 atom is
-// the byte 0xA9, which is not UTF-8: stored as JSON it became U+FFFD.
-func artistKey(k string) string {
-	return strings.Replace(strings.ToLower(k), "\ufffd", "©", 1)
-}
-
 type bookFilesReader interface {
 	GetBookFiles(bookID string) ([]database.BookFile, error)
 }
@@ -102,7 +96,7 @@ func Read(store any, book *database.Book) (Evidence, error) {
 	for i := range files {
 		ev.TagsUnread = ev.TagsUnread || files[i].RawTags == ""
 		for k, v := range files[i].RawTags.All() {
-			if !artistTagKeys[artistKey(k)] || seen[v] {
+			if !artistTagKeys[strings.ToLower(k)] || seen[v] {
 				continue
 			}
 			seen[v] = true

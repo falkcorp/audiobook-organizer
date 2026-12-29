@@ -1088,6 +1088,9 @@ func columnCleared(before, after *database.Book, field string) bool {
 	if field == database.FieldKeySeriesName {
 		return before.SeriesID != nil && after.SeriesID == nil
 	}
+	if j, ok := database.HistoryFieldToJSON[field]; ok {
+		field = j
+	}
 	old, err := database.RenderBookField(before, field)
 	if err != nil || old == "" {
 		return false
@@ -1831,6 +1834,8 @@ func ApplyOverrideToPayload(payload *AudiobookUpdate, field string, value any) {
 		case int:
 			year := v
 			payload.AudiobookReleaseYear = &year
+		case nil:
+			payload.AudiobookReleaseYear = nil // an emptied Year box
 		}
 	case database.FieldKeyISBN10:
 		if v, ok := value.(string); ok {

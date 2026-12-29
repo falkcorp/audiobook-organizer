@@ -2033,3 +2033,35 @@ func TestUpdateAudiobook_ClearRecordsTheLostValue(t *testing.T) {
 		})
 	}
 }
+
+// Emptying the Year box clears the year (the editor sends null, with the old
+// value beside it), and a cleared year or series number is recorded as a
+// person's clear with the value that was lost: that row is what takes the tag
+// out of the files.
+func TestUpdateAudiobook_ClearedYearAndPositionAreManualClears(t *testing.T) {
+	store, before := richFixture(t)
+	_, err := store.ModifyBook(before.ID, func(b *database.Book) error { b.AudiobookReleaseYear = new(1999); return nil })
+	require.NoError(t, err)
+	null := map[string]any{"value": nil, "locked": true}
+	_, err = audiobooks.NewAudiobookUpdateService(store).UpdateAudiobook(context.Background(), before.ID, map[string]any{
+		"audiobook_release_year": 1999,
+		"overrides":              map[string]any{"audiobook_release_year": null, "series_position": null},
+	})
+	require.NoError(t, err)
+	row, err := store.GetBookByID(before.ID)
+	require.NoError(t, err)
+	require.Nil(t, row.AudiobookReleaseYear)
+	require.NotNil(t, row.MetadataUpdatedAt, "marked for write-back")
+
+	history, err := store.GetBookChangeHistory(before.ID, 100)
+	require.NoError(t, err)
+	seen := map[string]string{}
+	for _, r := range history {
+		if r.Field == "audiobook_release_year" || r.Field == database.HistoryFieldSeriesNo {
+			require.NotContains(t, seen, r.Field, "one row per cleared field")
+			seen[r.Field] = r.ChangeType
+			require.NotNil(t, r.PreviousValue)
+		}
+	}
+	require.Equal(t, map[string]string{"audiobook_release_year": database.ChangeTypeManual, database.HistoryFieldSeriesNo: database.ChangeTypeManual}, seen)
+}

@@ -373,17 +373,39 @@ func (mfs *Service) undoAuthorCredits(bookID string, r *database.MetadataChangeR
 	if len(remove) == 0 && len(droppedAuthorIDs(prev, next)) == 0 {
 		return
 	}
+	rewound := false
 	_, err := mfs.db.ModifyBookAuthors(bookID, func(cur []database.BookAuthor) ([]database.BookAuthor, error) {
 		out, changed := rewindCredits(cur, prev, next, remove)
 		if !changed {
 			return nil, database.ErrSkipBookAuthorsWrite
 		}
+		rewound = true
 		return out, nil
 	})
 	if err != nil {
 		applyHistoryLog.Error("undo: rewinding author credits changed by %s on %s failed: %v",
 			logger.SanitizeLogValue(r.BatchID), logger.SanitizeLogValue(bookID), err)
 		res.AuthorCreditsLeft = true
+		return
+	}
+	if rewound {
+		mfs.markCreditsUndone(bookID)
+	}
+}
+
+// markCreditsUndone marks a book for write-back after an undo changed its
+// author or narrator credits, which the files name. The undo's own column write
+// marks nothing when only the credits had changed. It runs after the credits
+// are stored: marked before, a write-back in between could write the old names
+// and count the book as done.
+func (mfs *Service) markCreditsUndone(bookID string) {
+	if _, err := mfs.db.ModifyBook(bookID, func(row *database.Book) error {
+		before := *row
+		database.MarkTagChanges(&before, row, true)
+		return nil
+	}); err != nil {
+		applyHistoryLog.Error("undo: the credits of %s are back but the book could not be marked for write-back; its files keep the undone names: %v",
+			logger.SanitizeLogValue(bookID), err)
 	}
 }
 

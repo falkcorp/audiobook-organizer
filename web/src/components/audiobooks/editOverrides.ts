@@ -46,7 +46,7 @@ export function buildOverrides(
     if (!apiField) continue;
     const value =
       field === 'year'
-        ? (updated.year ?? updated.audiobook_release_year ?? null)
+        ? (updated.year ?? null) // audiobook_release_year still holds the loaded year
         : field === 'series_number'
           ? (updated.series_number ?? null)
           : (record[field] ?? null);

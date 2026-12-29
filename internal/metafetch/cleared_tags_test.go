@@ -172,3 +172,60 @@ func TestClearedByHand(t *testing.T) {
 	}
 	require.False(t, clearedByHand([]database.MetadataChangeRecord{row(1, manual, val, none)}, "publisher"))
 }
+
+// A cleared series number, year or print year leaves the files; a cleared genre
+// goes back to the stand-in every file without a genre gets. None of them stores
+// a blank override, so the history alone says a person did it.
+func TestWriteBack_RemovesClearedNumberYearAndGenre_RealFile(t *testing.T) {
+	old := map[string]any{"title": "T", "album": "T", "series": "Saga", "series_index": 4, "year": 1999, "genre": "Mystery", "print_year": "1950"}
+	setup := func(t *testing.T) (*editedBookFixture, *database.Book) {
+		f := newEditedBookFixture(t, "01.m4b")
+		f.realFiles(t, old, "01.m4b")
+		b := f.book(t, "Edited Title", "01.m4b")
+		s, err := f.store.CreateSeries("Saga", nil)
+		require.NoError(t, err)
+		b, err = f.store.ModifyBook(b.ID, func(row *database.Book) error { row.SeriesID = &s.ID; return nil })
+		require.NoError(t, err)
+		return f, b
+	}
+	write := func(t *testing.T, f *editedBookFixture, id string) map[string][]string {
+		_, err := f.svc.WriteBackEditedBook(context.Background(), id, Interactive)
+		require.NoError(t, err)
+		return rawTags(t, filepath.Join(f.dir, "01.m4b"))
+	}
+
+	t.Run("never cleared", func(t *testing.T) {
+		f, b := setup(t)
+		raw := write(t, f, b.ID)
+		require.Equal(t, []string{"4"}, raw["SERIES_INDEX"])
+		require.Equal(t, []string{"1999"}, raw["DATE"])
+		require.Equal(t, []string{"Mystery"}, raw["GENRE"])
+		require.Contains(t, raw, metadata.TagPrintYear)
+	})
+	t.Run("cleared", func(t *testing.T) {
+		f, b := setup(t)
+		manual := database.ChangeTypeManual
+		recordChange(t, f.store, b.ID, database.HistoryFieldSeriesNo, manual, new("4"), new(`""`))
+		recordChange(t, f.store, b.ID, "audiobook_release_year", manual, new("1999"), new(`""`))
+		recordChange(t, f.store, b.ID, "print_year", manual, new("1950"), new("0"))
+		clearField(t, f.store, b.ID, database.FieldKeyGenre, "genre")
+		raw := write(t, f, b.ID)
+		for _, gone := range []string{"SERIES_INDEX", "DATE", metadata.TagPrintYear} {
+			require.NotContains(t, raw, gone)
+		}
+		require.Equal(t, []string{"Saga"}, raw["SERIES"], "the series itself stays")
+		require.Equal(t, []string{defaultGenreTag}, raw["GENRE"])
+
+		n, err := f.svc.WriteBackEditedBook(context.Background(), b.ID, Interactive)
+		require.NoError(t, err)
+		require.Zero(t, n, "nothing is left to write")
+	})
+	t.Run("one year of two", func(t *testing.T) {
+		f, b := setup(t)
+		_, err := f.store.ModifyBook(b.ID, func(row *database.Book) error { row.PrintYear = new(1950); return nil })
+		require.NoError(t, err)
+		recordChange(t, f.store, b.ID, "audiobook_release_year", database.ChangeTypeManual, new("1999"), new(`""`))
+		raw := write(t, f, b.ID)
+		require.Equal(t, []string{"1950"}, raw["DATE"], "the book's year takes over")
+	})
+}
