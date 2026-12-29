@@ -26,6 +26,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
+	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/metrics"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
@@ -1348,18 +1349,14 @@ func (orgSvc *Service) reOrganizeInPlace(book *database.Book, log logger.Logger)
 		return "", nil, fmt.Errorf("cannot move %s -> %s: %w (verify both paths exist, target not in use, same filesystem, write permission)", oldPath, targetPath, err)
 	}
 
-	// Update the book record — set path and mark as organized. Written via
-	// modifyBook (column-scoped, under the book lock), not the in-memory
-	// `book` pointer directly — see that helper's doc comment.
+	// Point the book record at the new path. Written via modifyBook
+	// (column-scoped, under the book lock), not the in-memory `book` pointer
+	// directly — see that helper's doc comment. The "organized" stamp waits
+	// until the file rows below name the new path too: markOrganized reads
+	// them to decide whether Audiobookshelf can list the book.
 	book.FilePath = targetPath
-	organizedState := "organized"
-	book.LibraryState = &organizedState
-	now := time.Now()
-	book.LastOrganizedAt = &now
 	if err := orgSvc.modifyBook(book.ID, func(b *database.Book) error {
 		b.FilePath = targetPath
-		b.LibraryState = &organizedState
-		b.LastOrganizedAt = &now
 		return nil
 	}); err != nil {
 		log.Warn("Failed to update book path for %s: %s", book.ID, err.Error())
@@ -1433,6 +1430,7 @@ func (orgSvc *Service) reOrganizeInPlace(book *database.Book, log logger.Logger)
 		log.Warn("ReOrganizeInPlace: failed to load book_files for %s after move, marking for rescan: %s", book.ID, bfErr.Error())
 		_ = orgSvc.db.MarkNeedsRescan(book.ID)
 	}
+	orgSvc.stampInPlace(book, log)
 
 	// Try to remove the now-empty parent directory tree
 	orgSvc.cleanupEmptyParents(filepath.Dir(oldPath), libroot.Dir(), log)
@@ -1441,21 +1439,43 @@ func (orgSvc *Service) reOrganizeInPlace(book *database.Book, log logger.Logger)
 	return targetPath, res, nil
 }
 
-// stampInPlace marks a book that is already where it belongs as organized.
-// Written via modifyBook (column-scoped, under the book lock), not the
-// in-memory book alone -- see that helper's doc comment.
+// stampInPlace marks a book that is where it belongs as organized, on the
+// stored row (markOrganized) and on the in-memory book.
 func (orgSvc *Service) stampInPlace(book *database.Book, log logger.Logger) {
 	organizedState := "organized"
-	book.LibraryState = &organizedState
 	now := time.Now()
-	book.LastOrganizedAt = &now
-	if err := orgSvc.modifyBook(book.ID, func(b *database.Book) error {
+	stamp := func(b *database.Book) {
 		b.LibraryState = &organizedState
 		b.LastOrganizedAt = &now
-		return nil
-	}); err != nil {
-		log.Debug("Organize: failed to stamp already-in-place book %s: %s", book.ID, err.Error())
 	}
+	stamp(book)
+	if err := orgSvc.markOrganized(book.ID, stamp); err != nil {
+		log.Warn("Organize: failed to mark book %s as organized: %s", book.ID, err.Error())
+	}
+}
+
+// markOrganized writes stamp, which makes the stored row of an existing book
+// "organized", through modifyBook. It is the one way this package does that.
+//
+// The write makes the book visible in Audiobookshelf, so a merge redirect that
+// a restore from the trash left on its item goes with it (merge.MakeListed);
+// otherwise the item keeps opening the surviving book (issue #5948). The
+// decision reads the book's file rows, so a caller that moved files updates
+// those first. stamp also runs on a copy of the row and must only set columns.
+//
+// LOCKS. MakeListed takes the merge lock when the book has a redirect. Callers
+// may hold the book (internal/booklock), its file-work or path key and an
+// in-place destination lock: nothing takes one of those while it holds the
+// merge lock. They must not hold a version-group lock (versionprimary), which
+// merges take under the merge lock.
+func (orgSvc *Service) markOrganized(bookID string, stamp func(*database.Book)) error {
+	return merge.MakeListed(orgSvc.db, bookID, stamp, func() (bool, error) {
+		err := orgSvc.modifyBook(bookID, func(b *database.Book) error {
+			stamp(b)
+			return nil
+		})
+		return err == nil, err
+	})
 }
 
 // cleanupEmptyParents removes empty directories from dir up to (but not
@@ -1509,7 +1529,7 @@ func (orgSvc *Service) modifyBook(bookID string, mutate func(*database.Book) err
 }
 
 // stampOrganizeMetadata writes the LibraryState/LastOrganizeOperationID/
-// LastOrganizedAt stamp onto the stored book row through modifyBook, which
+// LastOrganizedAt stamp onto the stored book row through markOrganized, which
 // sets only those columns. See modifyBook for the rationale.
 //
 // LibraryState MUST be set here, not just the two timestamps. All three callers
@@ -1535,13 +1555,12 @@ func (orgSvc *Service) modifyBook(bookID string, mutate func(*database.Book) err
 // written; only the audit attribution is conditional.
 func (orgSvc *Service) stampOrganizeMetadata(bookID, operationID string, when time.Time) error {
 	organizedState := "organized"
-	return orgSvc.modifyBook(bookID, func(b *database.Book) error {
+	return orgSvc.markOrganized(bookID, func(b *database.Book) {
 		b.LibraryState = &organizedState
 		if operationID != "" {
 			b.LastOrganizeOperationID = &operationID
 		}
 		b.LastOrganizedAt = &when
-		return nil
 	})
 }
 
