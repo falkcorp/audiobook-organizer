@@ -978,7 +978,11 @@ func mergeSeriesGroupHelper(store maintenanceStore, keepID int, mergeIDs []int, 
 			continue
 		}
 
-		if derr := store.DeleteSeries(fromID); derr != nil {
+		if derr := store.DeleteSeries(fromID); errors.Is(derr, database.ErrSeriesReferenced) {
+			// A book joined the series after the count: kept, as a stranded one is.
+			refused++
+			continue
+		} else if derr != nil {
 			return merged, refused, fmt.Errorf("DeleteSeries(%d): %w", fromID, derr)
 		}
 		merged++

@@ -1579,8 +1579,8 @@ func TestT6G4FSRegroupKind_LiveApplyStandsTheScanDown(t *testing.T) {
 	_, err := runT6G4Kind(t, def, rc, "")
 
 	keys, renews, releases := h.standDownTally()
-	if !slices.Equal(keys, []tasks.Key{t6g4ScanKey}) || releases != 1 || renews < 1 {
-		t.Fatalf("stand-down keys=%v renews=%d releases=%d, want [%s] held once, renewed at least once, released once (run error: %v)", keys, renews, releases, t6g4ScanKey, err)
+	if !slices.Equal(keys, []tasks.Key{t6g4ScanKey, ScanBatchesKey}) || releases != 2 || renews < 2 {
+		t.Fatalf("stand-down keys=%v renews=%d releases=%d, want [%s %s] each held once, renewed at least once, released once (run error: %v)", keys, renews, releases, t6g4ScanKey, ScanBatchesKey, err)
 	}
 	if err != nil {
 		t.Fatalf("the live apply failed: %v", err)
@@ -1665,8 +1665,8 @@ func TestT6G4FSRegroupKind_ALostStandDownAbortsAndSaysWhy(t *testing.T) {
 			if strings.Contains(err.Error(), c.notWant) {
 				t.Errorf("the abort says %q, which names the other failure (%q)", err, c.notWant)
 			}
-			if _, _, releases := h.standDownTally(); releases != 1 {
-				t.Errorf("the hold was released %d times, want once", releases)
+			if _, _, releases := h.standDownTally(); releases != 2 {
+				t.Errorf("the two holds were released %d times, want once each", releases)
 			}
 		})
 	}

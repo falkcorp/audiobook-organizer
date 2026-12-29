@@ -484,9 +484,15 @@ func (s *Server) libraryImportNative(deps t7Deps, sched func(tasks.Kind) *tasks.
 		// No Ready either: it does not wait behind the post-restart warmup.
 		Priority: tasks.PriorityHigh,
 		Timeout:  4 * time.Hour,
-		// ResumeFromZero: PerformScan skips cached and known files and links instead of
-		// duplicating, so a re-run after a restart is safe.
-		Resume: tasks.ResumeFromZero,
+		// The import keeps no checkpoint, so it starts over: PerformScan skips
+		// cached and known files and links instead of duplicating, so a re-run
+		// after a restart or a stand-down is safe. ResumeContinue, not
+		// ResumeFromZero, because Yields requires it: a repair that stands
+		// books.library.scan-process down must stop a running import too, as it
+		// does a running batch (maintenance.ScanBatchesKey). Without Yields core
+		// only keeps the next import queued.
+		Resume: tasks.ResumeContinue,
+		Yields: true,
 		// The import shares books.library.scan-process's ConcurrencyKey: the
 		// two are the same folder scanner, and with their books per item
 		// (libraryImportEffects) nothing else in their write sets keeps them

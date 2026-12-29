@@ -415,7 +415,7 @@ func ansUnheldUnlink(t *testing.T, st *database.PebbleStore, opID, bookID string
 	require.NoError(t, err)
 	require.NoError(t, w.Journal(bookID, "metadata_update", "series_id", intPtrString(sid), ""))
 	require.NoError(t, w.Journal(bookID, "metadata_update", "series_sequence", intPtrString(seq), ""))
-	require.NoError(t, st.DeleteSeries(*sid))
+	require.NoError(t, st.DeleteSeriesRowForTest(*sid))
 }
 
 // A series row deleted since the unlink is never linked again: both undo

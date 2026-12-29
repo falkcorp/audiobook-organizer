@@ -242,15 +242,57 @@ func (p *PebbleStore) HoldSeries(id int, holder string) error {
 	return nil
 }
 
-func (p *PebbleStore) DeleteSeries(id int) error {
-	// Held from the row read through the last write; see nameIndexLocks.
-	p.nameIdx.series.Lock()
-	defer p.nameIdx.series.Unlock()
+// ErrSeriesReferenced is wrapped by DeleteSeries when a book, trashed ones
+// included, still names the series.
+var ErrSeriesReferenced = errors.New("series is still named by a book")
 
-	if err := p.deleteSeriesRowLocked(id); err != nil {
+// DeleteSeries deletes a series no book names. The books are counted under the
+// locks of DeleteSeriesIfUnreferenced (every book stripe, then nameIdx.series), so
+// a book put into the series after the caller's own count is found here and the
+// row is kept, whatever runs beside the caller: a scan's folder batches run beside
+// every series merge and prune. The caller must hold no book lock of the store
+// (it must not run in a ModifyBook callback). A series that is not there is
+// nothing to do.
+func (p *PebbleStore) DeleteSeries(id int) error {
+	if err := p.deleteSeriesUnlessReferenced(id); err != nil {
 		return err
 	}
 	p.notifySeriesRenamed(id)
+	return nil
+}
+
+func (p *PebbleStore) deleteSeriesUnlessReferenced(id int) error {
+	unlockBooks := p.lockEveryBook()
+	defer unlockBooks()
+	p.nameIdx.series.Lock()
+	defer p.nameIdx.series.Unlock()
+
+	refs, err := p.seriesRefCountForDelete(id)
+	if err != nil {
+		return err
+	}
+	if refs != 0 {
+		// A held series says so whoever names it: the hold is the reason to keep it.
+		if err := p.refuseHeldSeries(id); err != nil {
+			return err
+		}
+		return fmt.Errorf("delete series %d: %w (%d)", id, ErrSeriesReferenced, refs)
+	}
+	return p.deleteSeriesRowLocked(id)
+}
+
+// refuseHeldSeries is ErrSeriesHeld for a series held for an undo, else nil. The
+// caller holds nameIdx.series.
+func (p *PebbleStore) refuseHeldSeries(id int) error {
+	val, closer, err := p.db.Get([]byte(fmt.Sprintf("series:%d", id)))
+	if err != nil {
+		return nil // no row, or one the delete itself will fail on
+	}
+	defer closer.Close()
+	var row Series
+	if json.Unmarshal(val, &row) == nil && SeriesHeld(row) {
+		return fmt.Errorf("%w by %s: series %d (%q) is kept so an undo can link its books back", ErrSeriesHeld, row.HeldBy, id, row.Name)
+	}
 	return nil
 }
 

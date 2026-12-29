@@ -85,7 +85,7 @@ func (n *nativeScanStandDown) AcquireScanStandDown(_ context.Context, _, reason 
 	if n.key == "" {
 		return nil, fmt.Errorf("no scan stand-down key configured, refusing to %s without it", reason)
 	}
-	h, err := n.rc.StandDown(n.key)
+	h, err := standDownScan(n.rc, n.key)
 	if err != nil {
 		return nil, fmt.Errorf("%s: the library scan did not stand down: %w", reason, err)
 	}

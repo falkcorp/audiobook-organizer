@@ -1225,7 +1225,11 @@ func (h *Handler) DeleteEmptySeries(c *gin.Context) {
 		httputil.RespondWithConflict(c, "cannot delete series with books")
 		return
 	}
-	if err := h.store.DeleteSeries(seriesID); err != nil {
+	if err := h.store.DeleteSeries(seriesID); errors.Is(err, database.ErrSeriesReferenced) {
+		// A book joined the series after the count above.
+		httputil.RespondWithConflict(c, "cannot delete series with books")
+		return
+	} else if err != nil {
 		httputil.InternalError(c, "failed to delete series", err)
 		return
 	}
@@ -1245,7 +1249,7 @@ func (h *Handler) BulkDeleteSeries(c *gin.Context) {
 	}
 	deleted := 0
 	skipped := 0
-	var errors []string
+	var failures []string
 	// Counted ONCE for the whole library rather than per series. That is both the
 	// only form in which "referenced by nothing" is answerable — the per-series
 	// getter skips trashed and non-primary books that still hold the series_id —
@@ -1260,8 +1264,11 @@ func (h *Handler) BulkDeleteSeries(c *gin.Context) {
 			skipped++
 			continue
 		}
-		if err := h.store.DeleteSeries(id); err != nil {
-			errors = append(errors, fmt.Sprintf("series %d: %v", id, err))
+		if err := h.store.DeleteSeries(id); errors.Is(err, database.ErrSeriesReferenced) {
+			skipped++ // a book joined the series after the count above
+			continue
+		} else if err != nil {
+			failures = append(failures, fmt.Sprintf("series %d: %v", id, err))
 			continue
 		}
 		deleted++
@@ -1272,7 +1279,7 @@ func (h *Handler) BulkDeleteSeries(c *gin.Context) {
 	httputil.RespondWithOK(c, gin.H{
 		"deleted": deleted,
 		"skipped": skipped,
-		"errors":  errors,
+		"errors":  failures,
 		"total":   len(req.IDs),
 	})
 }

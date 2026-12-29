@@ -250,7 +250,7 @@ func TestSeriesPruneFixer_MergeRefusesAMissingKeep(t *testing.T) {
 	res := spPlan(t, l, f)
 	fresh, err := f.Replan(context.Background(), nil, spRowFor(t, res, l.s2), nil)
 	require.NoError(t, err)
-	require.NoError(t, l.st.DeleteSeries(l.s1))
+	require.NoError(t, l.st.DeleteSeriesRowForTest(l.s1))
 
 	err = f.Apply(context.Background(), spWriter(l, l.st, "op-keep"), fresh)
 	require.ErrorIs(t, err, repairs.ErrChangedSincePlan)

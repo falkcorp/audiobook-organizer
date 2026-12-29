@@ -124,3 +124,31 @@ func TestNativeScanNotWhile_ARealExecutorHoldsEachKindWhileAScanRuns(t *testing.
 		})
 	}
 }
+
+// standDownScan holds the walk's key and the batches' key, renews both and gives
+// both back, and holds neither when one cannot be taken.
+func TestStandDownScan(t *testing.T) {
+	holds := &t6g5Holds{}
+	rc, _ := newT6G5HostCtx(t.Context(), "books.maintenance.test", tasks.ModeLive, &t6g5Gate{}, holds)
+	h, err := standDownScan(rc, "books.library.scan")
+	require.NoError(t, err)
+	keys, released := holds.snapshot()
+	require.Equal(t, []tasks.Key{"books.library.scan", "books.library.scan-process"}, keys)
+	require.Zero(t, released)
+	require.NoError(t, h.Renew())
+	h.Release()
+	_, released = holds.snapshot()
+	require.Equal(t, 2, released)
+}
+
+// The batches' key refused: the walk's hold is given back, not kept for the
+// life of the process.
+func TestStandDownScan_GivesTheWalkBackWhenTheBatchesAreRefused(t *testing.T) {
+	holds := &t6g5Holds{refuse: ScanBatchesKey}
+	rc, _ := newT6G5HostCtx(t.Context(), "books.maintenance.test", tasks.ModeLive, &t6g5Gate{}, holds)
+	_, err := standDownScan(rc, "books.library.scan")
+	require.ErrorIs(t, err, tasks.ErrHoldLost)
+	keys, released := holds.snapshot()
+	require.Equal(t, []tasks.Key{"books.library.scan"}, keys)
+	require.Equal(t, 1, released)
+}
