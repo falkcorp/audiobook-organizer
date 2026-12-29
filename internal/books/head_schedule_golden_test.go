@@ -51,14 +51,37 @@ func loadHeadSchedule(t *testing.T) headSchedule {
 	return s
 }
 
-// replay is what HEAD did at each of a scenario's n steps, and every clock it
-// held after each.
+// tagWriterKind left the nightly window on purpose after the freeze: HEAD ran it
+// there once a night, core ticks it on its own while tag writes are allowed
+// (TestTagWriterSchedule).
+const tagWriterKind tasks.Kind = "books.library.write-back-pending"
+
+// withoutTagWriter is a step's lines with tagWriterKind taken out of the window's
+// members. legacyScheduledKinds leaves it out of core's side.
+func withoutTagWriter(lines []string) []string {
+	var out []string
+	for _, l := range lines {
+		members, ok := strings.CutPrefix(l, "window [")
+		if !ok {
+			out = append(out, l)
+			continue
+		}
+		ms := slices.DeleteFunc(strings.Fields(strings.TrimSuffix(members, "]")), func(m string) bool { return m == string(tagWriterKind) })
+		if len(ms) > 0 {
+			out = append(out, "window ["+strings.Join(ms, " ")+"]")
+		}
+	}
+	return out
+}
+
+// replay is what HEAD did at each of a scenario's n steps, less the tag writer's
+// window runs, and every clock it held after each.
 func (s headSchedule) replay(t *testing.T, n int) (lines [][]string, clocks []map[tasks.Kind]time.Time) {
 	t.Helper()
 	held := map[tasks.Kind]time.Time{}
 	for i := range n {
 		maps.Copy(held, s.Steps[i].Clocks)
-		lines = append(lines, s.Steps[i].Lines)
+		lines = append(lines, withoutTagWriter(s.Steps[i].Lines))
 		clocks = append(clocks, maps.Clone(held))
 	}
 	last := slices.Max(append(slices.Collect(maps.Keys(s.Steps)), -1))

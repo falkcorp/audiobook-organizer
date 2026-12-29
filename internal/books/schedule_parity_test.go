@@ -320,7 +320,7 @@ func bootStarts(settings map[string]string, defID string) bool {
 // out of both sides of the comparison, but in the declaration tests below.
 func legacyScheduledKinds() []tasks.Kind {
 	return slices.DeleteFunc(slices.Clone(ScheduledKinds()), func(k tasks.Kind) bool {
-		return k == "books.metadata.stale-refetch" || k == "books.library.scan-process" || k == "books.library.write-back-pending"
+		return k == "books.metadata.stale-refetch" || k == "books.library.scan-process" || k == tagWriterKind
 	})
 }
 
@@ -1357,7 +1357,7 @@ func TestTagWriterSchedule(t *testing.T) {
 	if !cfg.Enabled || cfg.Every != dur(2*time.Minute) || cfg.Window != "" {
 		t.Fatalf("unexpected defaults: %+v", cfg)
 	}
-	const kind = "books.library.write-back-pending"
+	const kind = tagWriterKind
 	if s := NewSchedules(ScheduleDeps{})(kind); s.IntervalEnabled() {
 		t.Fatal("ticks without a hook that allows writes")
 	}
