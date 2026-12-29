@@ -23,6 +23,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/personname"
+	"github.com/falkcorp/audiobook-organizer/internal/tagger"
 )
 
 // metadataBulkOpConcurrency bounds the worker pool for BatchUpdateMetadata and
@@ -466,8 +467,8 @@ func writeMetadataToFileInPlace(filePath string, metadata map[string]any, config
 			return true, nil
 		}
 		// No CLI writer removes a tag: falling back would report a removal
-		// that did not happen.
-		if len(removedProperties(metadata)) > 0 {
+		// that did not happen. Nor does one put back what a write took out.
+		if len(removedProperties(metadata)) > 0 || errors.Is(err, tagger.ErrTagsLost) {
 			return false, err
 		}
 		// Native failed; fall through to the CLI writers, which manage their own
