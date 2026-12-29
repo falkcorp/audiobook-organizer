@@ -133,3 +133,20 @@ func TestFillBookMediaInfo_MissingBook(t *testing.T) {
 		t.Fatalf("got %v, %v; want nil, nil", got, err)
 	}
 }
+
+// Opening a book in the trash fills nothing in on it.
+func TestFillBookMediaInfo_LeavesRetiredBooksAlone(t *testing.T) {
+	s := newAtPathStore(t)
+	defer s.Close()
+	b, err := s.CreateBook(&Book{Title: "Put Away", FilePath: "/lib/away.m4b", MarkedForDeletion: new(true)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.FillBookMediaInfo(b.ID, BookMediaInfoPatch{Duration: new(3600)})
+	if err != nil || got == nil {
+		t.Fatalf("got %v, %v; want the stored row", got, err)
+	}
+	if got.Duration != nil {
+		t.Errorf("filled the duration of a trashed book: %d", *got.Duration)
+	}
+}

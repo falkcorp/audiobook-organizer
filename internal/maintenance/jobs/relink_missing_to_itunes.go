@@ -196,7 +196,7 @@ func (j *relinkMissingToITunesJob) Run(ctx context.Context, store maintenance.Jo
 // between the listing and the write is an error, exactly as a failed
 // UpdateBook was: the caller undoes its relinked count.
 func rmt_writeFilePath(store maintenance.JobStore, bookID, newFP string) error {
-	written, err := store.ModifyBook(bookID, func(b *database.Book) error {
+	written, retired, err := database.ModifyLiveBook(store, bookID, func(b *database.Book) error {
 		if b.FilePath == newFP {
 			return database.ErrSkipBookWrite
 		}
@@ -208,6 +208,9 @@ func rmt_writeFilePath(store maintenance.JobStore, bookID, newFP string) error {
 	}
 	if written == nil {
 		return fmt.Errorf("book %s not found", bookID)
+	}
+	if retired {
+		return fmt.Errorf("book %s is in the trash or merged into another book; its path is left as it is", bookID)
 	}
 	return nil
 }

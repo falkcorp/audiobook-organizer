@@ -417,7 +417,7 @@ func Apply(store Store, book *database.Book, rootDir string, twins []database.Bo
 		return plan
 	}
 	raced := false
-	written, err := store.ModifyBook(book.ID, func(cur *database.Book) error {
+	written, retired, err := database.ModifyLiveBook(store, book.ID, func(cur *database.Book) error {
 		if hasCover(cur) {
 			raced = true
 			return database.ErrSkipBookWrite
@@ -430,7 +430,7 @@ func Apply(store Store, book *database.Book, rootDir string, twins []database.Bo
 		plan.Outcome, plan.Err = OutcomeError, err
 	case written == nil:
 		plan.Outcome, plan.Err = OutcomeError, fmt.Errorf("book %s was deleted before the cover could be written", book.ID)
-	case raced:
+	case raced || retired:
 		plan.Outcome = OutcomeRaced
 	default:
 		plan.Outcome, plan.CoverURL = OutcomeApplied, url

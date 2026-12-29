@@ -1174,7 +1174,7 @@ func TestWriter_HasNoDeletePrimitive(t *testing.T) {
 		require.False(t, strings.Contains(lower, "delete") || strings.Contains(lower, "remove") ||
 			strings.Contains(lower, "purge"), "Writer exposes %s", n)
 	}
-	require.ElementsMatch(t, []string{"Modify", "Writes", "HistoryRows", "HistoryFailed",
+	require.ElementsMatch(t, []string{"Modify", "ModifyLive", "Writes", "HistoryRows", "HistoryFailed",
 		"WithJournal", "WithLiveness", "Touch", "Journal", "Journaled", "JournaledValue", "Step",
 		"RepointBookFile", "MoveBookFiles", "SetTrackNumber", "SetFileTitle", "Recompute",
 		"WithCredits", "ModifyCredits", "ModifyBookAndCredits", "SetPrimaryAuthor", "SetPrimaryAuthorFrom", "RecordChange", "Beat", "LockWaiting",

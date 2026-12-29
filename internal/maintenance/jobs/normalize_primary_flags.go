@@ -113,7 +113,7 @@ func (j *normalizePrimaryFlagsJob) Run(ctx context.Context, store maintenance.Jo
 			}
 			defer release()
 			t := true
-			full, uerr := store.ModifyBook(b.ID, func(cur *database.Book) error {
+			full, retired, uerr := database.ModifyLiveBook(store, b.ID, func(cur *database.Book) error {
 				grouped := cur.VersionGroupID != nil && *cur.VersionGroupID != ""
 				if grouped || (cur.IsPrimaryVersion != nil && *cur.IsPrimaryVersion) {
 					return database.ErrSkipBookWrite
@@ -129,6 +129,10 @@ func (j *normalizePrimaryFlagsJob) Run(ctx context.Context, store maintenance.Jo
 			if full == nil {
 				slog.Warn("normalize-primary-flags: book vanished before write", "book", b.ID)
 				atomic.AddInt64(&gone, 1)
+				return nil
+			}
+			if retired {
+				// Merged away or trashed: its survivor is the primary.
 				return nil
 			}
 			atomic.AddInt64(&written, 1)

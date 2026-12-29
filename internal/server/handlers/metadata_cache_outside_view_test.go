@@ -81,3 +81,34 @@ func TestGetCacheReviewResults_OutOfScopeBooksHaveTheirOwnChip(t *testing.T) {
 	require.Len(t, ids, after.Data.OutsideView)
 	require.True(t, ids[pending] && ids[applied])
 }
+
+// A book merged into another one can still carry its primary flag. It is not a
+// book anyone picks metadata for, so it leaves the review list for the chip.
+func TestGetCacheReviewResults_MergedPrimaryBookLeavesTheReviewList(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	store, svc := reviewSeed(t, 60)
+	h := NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	before, _ := serveReview(t, h, "all=true")
+	var pending string
+	for _, r := range before.Data.Results {
+		if r.Status == "matched" {
+			pending = r.Book.ID
+			break
+		}
+	}
+	require.NotEmpty(t, pending)
+	_, err := store.ModifyBook(pending, func(b *database.Book) error {
+		into, primary := "survivor", true
+		b.MergedIntoBookID, b.IsPrimaryVersion = &into, &primary
+		return nil
+	})
+	require.NoError(t, err)
+	require.NoError(t, h.WarmReviewSnapshot(context.Background()))
+
+	after, _ := serveReview(t, h, "all=true")
+	require.Equal(t, 1, after.Data.OutsideView)
+	require.Equal(t, before.Data.Matched-1, after.Data.Matched)
+	for _, r := range after.Data.Results {
+		require.NotEqual(t, pending, r.Book.ID)
+	}
+}

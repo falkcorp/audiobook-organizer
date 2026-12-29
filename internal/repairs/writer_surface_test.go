@@ -42,6 +42,7 @@ var (
 	_ func(*Writer, string, string, database.BookFileLocation, database.BookFileLocation) error                          = (*Writer).RepointBookFile
 	_ func(*Writer, string, string) error                                                                                = (*Writer).RehomeRetiredVersion
 	_ func(*Writer, RetireSpec) error                                                                                    = (*Writer).RetireVersion
+	_ func(*Writer, string, func(*database.Book) error) ([]string, error)                                                = (*Writer).ModifyLive
 	_ func(*Writer, string, int, *database.Author) error                                                                 = (*Writer).SetPrimaryAuthor
 	_ func(*Writer, string, string, string, string) error                                                                = (*Writer).SetFileTitle
 	_ func(*Writer, string, *int, *database.Author) error                                                                = (*Writer).SetPrimaryAuthorFrom
@@ -69,7 +70,7 @@ var (
 func TestWriterMethodSetPinned(t *testing.T) {
 	want := []string{"AddBookTag", "Beat", "ClearBookFileITunesPath", "ClearBookITunesPath", "HistoryFailed",
 		"HistoryRows", "Journal", "JournalStep", "JournalSteps", "JournalsInBatches", "Journaled", "JournaledValue", "LockFields",
-		"LockWaiting", "Modify", "ModifyBookAndCredits", "ModifyCredits", "MoveBookFiles", "OpID", "Provenance", "Recompute", "RecordChange",
+		"LockWaiting", "Modify", "ModifyBookAndCredits", "ModifyCredits", "ModifyLive", "MoveBookFiles", "OpID", "Provenance", "Recompute", "RecordChange",
 		"RehomeRetiredVersion", "RepointBookFile", "RetireVersion", "SetFileTitle", "SetPrimaryAuthor", "SetPrimaryAuthorFrom", "SetTrackNumber", "SetUserState", "SetUserStateChecked", "Step", "SupersedeChanges", "Touch", "WithCredits",
 		"WithFieldStates", "WithJournal", "WithLiveness", "WithTags", "WithUserState", "Writes"}
 	typ := reflect.TypeFor[*Writer]()

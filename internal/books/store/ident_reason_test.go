@@ -89,3 +89,25 @@ func TestMarkIdentDirtyBestEffort_NilSafe(t *testing.T) {
 	require.True(t, MarkIdentDirtyBestEffort(s, "b1", "test"))
 	require.Equal(t, []string{"b1"}, identDirtyIDs(t, s))
 }
+
+// "retired" stops attaching when the book is restored: a restore changes
+// neither title nor credits, so the question fingerprint alone kept it.
+func TestIdentStateFor_RetiredReasonEndsWithRestore(t *testing.T) {
+	s := identReasonStore(t)
+	b, err := s.CreateBook(&Book{Title: "Title 000126", FilePath: "/lib/Title 000126/a.m4b"})
+	require.NoError(t, err)
+	trash := func(on bool) {
+		_, err := s.ModifyBook(b.ID, func(cur *Book) error { cur.MarkedForDeletion = &on; return nil })
+		require.NoError(t, err)
+	}
+	trash(true)
+	require.NoError(t, s.SetIdentReason(b.ID, IdentReasonRetired, IdentQuestionFP(b)))
+	v, _, err := s.IdentStateFor(b.ID)
+	require.NoError(t, err)
+	require.Equal(t, IdentReasonRetired, v.Reason)
+
+	trash(false)
+	v, _, err = s.IdentStateFor(b.ID)
+	require.NoError(t, err)
+	require.Empty(t, v.Reason)
+}

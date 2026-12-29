@@ -357,7 +357,7 @@ func restoreRecoverableFields(
 	// writer commits meanwhile is not reverted (audit A1#15).
 	title := ""
 	changed := false
-	written, uerr := store.ModifyBook(id, func(fresh *database.Book) error {
+	written, _, uerr := database.ModifyLiveBook(store, id, func(fresh *database.Book) error {
 		title = fresh.Title
 		descLocked := false
 		if descSnapBook != nil {

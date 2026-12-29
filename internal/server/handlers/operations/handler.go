@@ -508,7 +508,7 @@ func (h *Handler) OptimizeDatabase(c *gin.Context) {
 						})
 					}
 					if len(bookAuthors) > 0 {
-						if err := h.store.SetBookAuthors(book.ID, bookAuthors); err == nil {
+						if h.writeLive(book.ID, func() error { return h.store.SetBookAuthors(book.ID, bookAuthors) }) {
 							authorsSplit++
 						}
 					}
@@ -539,7 +539,7 @@ func (h *Handler) OptimizeDatabase(c *gin.Context) {
 					})
 				}
 				if len(bookNarrators) > 0 {
-					if err := h.store.SetBookNarrators(book.ID, bookNarrators); err == nil {
+					if h.writeLive(book.ID, func() error { return h.store.SetBookNarrators(book.ID, bookNarrators) }) {
 						narratorsSplit++
 					}
 				}
@@ -552,6 +552,21 @@ func (h *Handler) OptimizeDatabase(c *gin.Context) {
 		"authors_split":   authorsSplit,
 		"narrators_split": narratorsSplit,
 	})
+}
+
+// writeLive runs a credit write under the book's write lock and reports whether
+// it was made. A book trashed or merged away since the list was read is left as
+// it is.
+func (h *Handler) writeLive(bookID string, write func() error) bool {
+	wrote := false
+	_, _, err := database.ModifyLiveBook(h.store, bookID, func(*database.Book) error {
+		if err := write(); err != nil {
+			return err
+		}
+		wrote = true
+		return database.ErrSkipBookWrite
+	})
+	return err == nil && wrote
 }
 
 // splitMultipleNames splits an "A & B & C" string into its trimmed parts. It

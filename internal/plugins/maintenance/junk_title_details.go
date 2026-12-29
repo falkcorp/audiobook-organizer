@@ -199,7 +199,7 @@ func (f *junkTitleFixer) evaluateGivenDetails(st FixerStores, g givenDetails) (r
 	if err != nil {
 		return repairs.Row{}, fmt.Errorf("read book %s: %w", g.BookID, err)
 	}
-	if b == nil || b.IsSoftDeleted() {
+	if b == nil || b.IsRetired() {
 		return skip(junkSkipGone, "the book no longer exists")
 	}
 	r.Title = b.Title
@@ -353,6 +353,9 @@ func applyGivenDetails(w *repairs.Writer, store OpsStore, d *junkDecision) error
 		var err error
 		if narrator {
 			_, err = w.ModifyBookAndCredits(d.bookID, func(cur *database.Book, credits *database.BookCreditsEdit) (repairs.UndoEntry, error) {
+				if lerr := repairs.CheckLive(cur); lerr != nil {
+					return repairs.UndoEntry{}, lerr
+				}
 				if now := undo.CreditsBackfillStateOf(cur, credits.Authors, credits.Narrators); !undo.SameCreditsBackfillState(now, *g.credits) {
 					return repairs.UndoEntry{}, fmt.Errorf("%w: the credits moved", repairs.ErrChangedSincePlan)
 				}
@@ -363,7 +366,7 @@ func applyGivenDetails(w *repairs.Writer, store OpsStore, d *junkDecision) error
 				return emptiedNarratorEntry(*g.credits)
 			})
 		} else {
-			_, err = w.Modify(d.bookID, func(cur *database.Book) error { return g.change(store, d.bookID, cur) })
+			_, err = w.ModifyLive(d.bookID, func(cur *database.Book) error { return g.change(store, d.bookID, cur) })
 		}
 		if err != nil {
 			return nil, err

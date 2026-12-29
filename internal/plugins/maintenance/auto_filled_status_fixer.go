@@ -361,7 +361,7 @@ func (f *autoFilledStatusFixer) Apply(_ context.Context, w *repairs.Writer, fres
 		return fmt.Errorf("%s: row %s carries no decision", autoFilledStatusFixerID, fresh.RowID)
 	}
 	var prev string
-	changed, err := w.Modify(d.bookID, func(b *database.Book) error {
+	changed, err := w.ModifyLive(d.bookID, func(b *database.Book) error {
 		cur := ""
 		if b.MetadataReviewStatus != nil {
 			cur = *b.MetadataReviewStatus

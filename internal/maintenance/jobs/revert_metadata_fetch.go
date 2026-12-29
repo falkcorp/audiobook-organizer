@@ -317,13 +317,13 @@ func (j *revertMetadataFetchJob) Run(ctx context.Context, store maintenance.JobS
 
 			if len(reverts) > 0 {
 				if !dryRun {
-					written, uerr := store.ModifyBook(bookID, func(b *database.Book) error {
+					written, retired, uerr := database.ModifyLiveBook(store, bookID, func(b *database.Book) error {
 						for _, apply := range reverts {
 							apply(b)
 						}
 						return nil
 					})
-					if uerr == nil && written == nil {
+					if uerr == nil && (written == nil || retired) {
 						skipped++
 						return nil
 					}

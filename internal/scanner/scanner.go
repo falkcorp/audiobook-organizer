@@ -5291,7 +5291,8 @@ func rescanMayCreditAuthors(locked map[string]bool, locksOK bool) bool {
 
 // bookAuthorsModifier is the junction write creditScannedAuthors needs.
 type bookAuthorsModifier interface {
-	ModifyBookAuthors(bookID string, fn func([]database.BookAuthor) ([]database.BookAuthor, error)) ([]database.BookAuthor, error)
+	database.BookModifier
+	database.BookAuthorsModifier
 }
 
 // creditScannedAuthors records a multi-author credit's co-authors in the
@@ -5300,6 +5301,7 @@ type bookAuthorsModifier interface {
 // a credit a person or another writer added is never removed or reordered.
 // Only when the written row's primary is the credit's first author, so a
 // rescan whose author write was refused (a lock, a foreign edit) adds nothing.
+// A book in the trash or merged away gets none, as the save above left its row.
 // Best effort: a failure is logged, never fails the save.
 func creditScannedAuthors(store bookAuthorsModifier, bookID string, primary *int, ids []int) {
 	if len(ids) < 2 || primary == nil || *primary != ids[0] {
@@ -5309,7 +5311,7 @@ func creditScannedAuthors(store bookAuthorsModifier, bookID string, primary *int
 	for i, id := range ids {
 		authors[i] = database.Author{ID: id}
 	}
-	if _, err := store.ModifyBookAuthors(bookID, func(cur []database.BookAuthor) ([]database.BookAuthor, error) {
+	if _, _, err := database.ModifyLiveBookAuthors(store, store, bookID, func(cur []database.BookAuthor) ([]database.BookAuthor, error) {
 		next, changed := authorcredit.AddCredits(cur, bookID, primary, authors)
 		if !changed {
 			return nil, database.ErrSkipBookAuthorsWrite

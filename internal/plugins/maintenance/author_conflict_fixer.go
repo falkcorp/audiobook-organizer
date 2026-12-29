@@ -285,7 +285,7 @@ func (f *authorConflictFixer) evaluate(store OpsStore, idx *authorConflictIndex,
 	if err != nil {
 		return repairs.Row{}, false, fmt.Errorf("read book %s: %w", bookID, err)
 	}
-	if b == nil || b.IsSoftDeleted() {
+	if b == nil || b.IsRetired() {
 		return none(junkSkipGone, "the book no longer exists")
 	}
 	credits, err := store.GetBookAuthors(bookID)
@@ -681,6 +681,9 @@ func (f *authorConflictFixer) Apply(ctx context.Context, w *repairs.Writer, fres
 		return fmt.Errorf("%w: book %s: author %q (id %d) is gone", repairs.ErrChangedSincePlan, id, d.winner.Name, d.winner.ID)
 	}
 	_, err = w.ModifyBookAndCredits(id, func(b *database.Book, credits *database.BookCreditsEdit) (repairs.UndoEntry, error) {
+		if lerr := repairs.CheckLive(b); lerr != nil {
+			return repairs.UndoEntry{}, lerr
+		}
 		if !sameIntPtr(b.AuthorID, d.primary) || !sameAuthorObject(b.Author, d.snapshot) || !undo.SameJunction(credits.Authors, d.credits) {
 			return repairs.UndoEntry{}, fmt.Errorf("%w: book %s author fields changed", repairs.ErrChangedSincePlan, id)
 		}

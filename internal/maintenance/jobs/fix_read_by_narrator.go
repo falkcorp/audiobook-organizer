@@ -216,7 +216,8 @@ func rbnrTitleFromFilePath(fp string) string {
 // error and nothing is written. A book that vanished meanwhile is still an
 // error.
 func rbnrApplyFix(store bookMutator, book *database.BookCore, fix *rbnrFixResult) (held []string, err error) {
-	written, held, err := database.ModifyBookRespectingLocks(store, store, book.ID, func(current *database.Book) error {
+	live := &database.LiveBooks{BookModifier: store}
+	written, held, err := database.ModifyBookRespectingLocks(live, store, book.ID, func(current *database.Book) error {
 		if current.Title != book.Title {
 			return database.ErrSkipBookWrite
 		}
@@ -232,13 +233,13 @@ func rbnrApplyFix(store bookMutator, book *database.BookCore, fix *rbnrFixResult
 	if len(held) > 0 {
 		return held, nil
 	}
-	if written == nil {
+	if written == nil || live.Retired {
 		return nil, errReadByGone
 	}
 	return nil, nil
 }
 
-var errReadByGone = errors.New("read-by book disappeared")
+var errReadByGone = errors.New("read-by book disappeared or was put away (trashed or merged)")
 
 func rbnrCaseInsensitiveIndex(s, substr string) int {
 	return strings.Index(strings.ToLower(s), strings.ToLower(substr))

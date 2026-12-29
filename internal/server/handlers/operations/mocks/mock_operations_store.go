@@ -1084,6 +1084,74 @@ func (_c *MockOperationsStore_ListOperationsV2Since_Call) RunAndReturn(run func(
 	return _c
 }
 
+// ModifyBook provides a mock function for the type MockOperationsStore
+func (_mock *MockOperationsStore) ModifyBook(id string, fn func(*store.Book) error) (*store.Book, error) {
+	ret := _mock.Called(id, fn)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ModifyBook")
+	}
+
+	var r0 *store.Book
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(string, func(*store.Book) error) (*store.Book, error)); ok {
+		return returnFunc(id, fn)
+	}
+	if returnFunc, ok := ret.Get(0).(func(string, func(*store.Book) error) *store.Book); ok {
+		r0 = returnFunc(id, fn)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*store.Book)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(string, func(*store.Book) error) error); ok {
+		r1 = returnFunc(id, fn)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockOperationsStore_ModifyBook_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ModifyBook'
+type MockOperationsStore_ModifyBook_Call struct {
+	*mock.Call
+}
+
+// ModifyBook is a helper method to define mock.On call
+//   - id string
+//   - fn func(*store.Book) error
+func (_e *MockOperationsStore_Expecter) ModifyBook(id any, fn any) *MockOperationsStore_ModifyBook_Call {
+	return &MockOperationsStore_ModifyBook_Call{Call: _e.mock.On("ModifyBook", id, fn)}
+}
+
+func (_c *MockOperationsStore_ModifyBook_Call) Run(run func(id string, fn func(*store.Book) error)) *MockOperationsStore_ModifyBook_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 string
+		if args[0] != nil {
+			arg0 = args[0].(string)
+		}
+		var arg1 func(*store.Book) error
+		if args[1] != nil {
+			arg1 = args[1].(func(*store.Book) error)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockOperationsStore_ModifyBook_Call) Return(book *store.Book, err error) *MockOperationsStore_ModifyBook_Call {
+	_c.Call.Return(book, err)
+	return _c
+}
+
+func (_c *MockOperationsStore_ModifyBook_Call) RunAndReturn(run func(id string, fn func(*store.Book) error) (*store.Book, error)) *MockOperationsStore_ModifyBook_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // SetBookAuthors provides a mock function for the type MockOperationsStore
 func (_mock *MockOperationsStore) SetBookAuthors(bookID string, authors []store.BookAuthor) error {
 	ret := _mock.Called(bookID, authors)

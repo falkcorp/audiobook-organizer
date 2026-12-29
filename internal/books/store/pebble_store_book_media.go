@@ -72,9 +72,11 @@ func (p BookMediaInfoPatch) applyTo(book *Book) bool {
 // commit between the read and this method's commit and be reverted by it.
 // Nothing slow (ffprobe, tag reads) runs under the stripe; the caller derives
 // the patch first.
+//
+// Nobody asked for the fill, so a retired book (Book.IsRetired) is left as it is.
 func (p *PebbleStore) FillBookMediaInfo(id string, patch BookMediaInfoPatch) (*Book, error) {
 	return p.ModifyBook(id, func(fresh *Book) error {
-		if !patch.applyTo(fresh) {
+		if fresh.IsRetired() || !patch.applyTo(fresh) {
 			return ErrSkipBookWrite
 		}
 		return nil

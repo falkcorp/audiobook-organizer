@@ -146,13 +146,14 @@ var errRetitleChangedUnderneath = errors.New("title changed underneath, left as 
 // (ModifyBook), so a column another writer commits between the listing read
 // and this write is not reverted (audit A1#15), and only while the stored
 // title is still oldTitle, the value newTitle was derived from; otherwise it
-// returns errRetitleChangedUnderneath and writes nothing. Provenance note:
+// returns errRetitleChangedUnderneath and writes nothing (a retired book is
+// left the same way). Provenance note:
 // the persisted field-state store only holds fetched/override values; the
 // file-level value IS Book.Title, and the provenance map is recomputed at read
 // time, so no separate provenance write is needed.
 func retitleBook(store bookModifier, id, oldTitle, newTitle string) error {
 	changed := false
-	written, err := store.ModifyBook(id, func(cur *database.Book) error {
+	written, _, err := database.ModifyLiveBook(store, id, func(cur *database.Book) error {
 		if cur.Title != oldTitle {
 			return database.ErrSkipBookWrite
 		}

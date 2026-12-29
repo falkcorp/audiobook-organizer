@@ -99,3 +99,34 @@ func TestMergeDupeIntoStoredRow_ADupeWithADeletedSeriesStillMergesTheRest(t *tes
 	assert.Equal(t, live.ID, *written.SeriesID)
 	assert.Contains(t, merged, "series_id")
 }
+
+// The winner was trashed or merged away after the listing. Merging into it and
+// then trashing the dupe would leave no visible copy, so the merge refuses and
+// the caller keeps the dupe.
+func TestMergeDupeIntoStoredRow_RefusesAWinnerRetiredSince(t *testing.T) {
+	yes, into := true, "elsewhere"
+	for name, retire := range map[string]func(*database.Book){
+		"trashed": func(b *database.Book) { b.MarkedForDeletion = &yes },
+		"merged":  func(b *database.Book) { b.MergedIntoBookID = &into },
+	} {
+		t.Run(name, func(t *testing.T) {
+			store, err := database.NewPebbleStoreInMemory(t.TempDir())
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = store.Close() })
+			store.WaitForWarmup()
+			winner, err := store.CreateBook(&database.Book{Title: "Twice", FilePath: "/w/a"})
+			require.NoError(t, err)
+			narrator := "Dupe Narrator"
+			dupe, err := store.CreateBook(&database.Book{Title: "Twice", FilePath: "/w/b", Narrator: &narrator})
+			require.NoError(t, err)
+			_, err = store.ModifyBook(winner.ID, func(b *database.Book) error { retire(b); return nil })
+			require.NoError(t, err)
+
+			_, _, err = mergeDupeIntoStoredRow(store, winner, dupe, "test")
+			require.ErrorContains(t, err, "put away")
+			after, err := store.GetBookByID(winner.ID)
+			require.NoError(t, err)
+			require.Nil(t, after.Narrator)
+		})
+	}
+}

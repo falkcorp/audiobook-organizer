@@ -959,7 +959,7 @@ func (p *Plugin) reparseStoredIntros(ctx context.Context, store interface {
 			// the next run, and a narrator filled meanwhile is kept.
 			transcript := *b.IntroTranscription
 			wrote := false
-			written, err := store.ModifyBook(b.ID, func(cur *database.Book) error {
+			written, _, err := database.ModifyLiveBook(store, b.ID, func(cur *database.Book) error {
 				if cur.IntroTranscription == nil || *cur.IntroTranscription != transcript {
 					return database.ErrSkipBookWrite
 				}
@@ -2030,10 +2030,11 @@ func (p *Plugin) applyTranscript(store bookModifier, log interface {
 // not reverted (audit A1#15). A transcript that landed meanwhile outranks the
 // sentinel and is kept, and a row already carrying it is not written again (no
 // UpdatedAt bump). wrote reports a new write; settled reports that the book now
-// carries the sentinel or a transcript, i.e. nothing more is owed for it.
+// carries the sentinel or a transcript, or is retired, i.e. nothing more is
+// owed for it.
 func writeSilenceSentinel(store bookModifier, log interface{ Warn(string, ...any) }, bookID string) (wrote, settled bool) {
 	sentinel := silenceSentinel
-	written, err := store.ModifyBook(bookID, func(cur *database.Book) error {
+	written, _, err := database.ModifyLiveBook(store, bookID, func(cur *database.Book) error {
 		if cur.IntroTranscription != nil && *cur.IntroTranscription != "" {
 			return database.ErrSkipBookWrite
 		}
@@ -2108,7 +2109,7 @@ func (p *Plugin) writeOutcome(
 	// sets only the transcribe columns, so a column another writer committed
 	// while the clip was being transcribed is not reverted (audit A1#15).
 	wrote := false
-	written, err := store.ModifyBook(book.ID, func(cur *database.Book) error {
+	written, _, err := database.ModifyLiveBook(store, book.ID, func(cur *database.Book) error {
 		if keepTranscript && cur.IntroTranscription != nil && *cur.IntroTranscription != "" {
 			return database.ErrSkipBookWrite
 		}

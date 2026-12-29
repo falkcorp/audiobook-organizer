@@ -171,7 +171,7 @@ func (f *junkTitleFixer) evaluateGiven(st FixerStores, g givenTitle, listSum str
 	if err != nil {
 		return repairs.Row{}, fmt.Errorf("read book %s: %w", g.BookID, err)
 	}
-	if b == nil || b.IsSoftDeleted() {
+	if b == nil || b.IsRetired() {
 		return skip(junkSkipGone, "the book no longer exists")
 	}
 	r.Title, r.Current = b.Title, map[string]string{"title": b.Title}
@@ -355,7 +355,7 @@ func (f *junkTitleFixer) applyGiven(w *repairs.Writer, store OpsStore, d *junkDe
 	step("series_id", intPtrString(m.from), strconv.Itoa(to))
 	step("series_sequence", intPtrString(m.fromSeq), strconv.Itoa(m.position))
 	err := w.JournalSteps(steps, func() ([]bool, error) {
-		_, merr := w.Modify(d.bookID, func(cur *database.Book) error {
+		_, merr := w.ModifyLive(d.bookID, func(cur *database.Book) error {
 			if cur.Title != d.oldTitle || !sameIntPtr(cur.SeriesID, m.from) || !sameIntPtr(cur.SeriesSequence, m.fromSeq) {
 				return fmt.Errorf("%w: the title, series or position moved", repairs.ErrChangedSincePlan)
 			}

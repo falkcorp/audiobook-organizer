@@ -31,6 +31,7 @@ import (
 // sweep/audit parameters that demanded it. The constraint is now
 // sweep.fileAuditor (one method) and sweep.tombstoneSweeper (three).
 type operationsBookStore interface {
+	database.BookModifier
 	GetAllBooksCore(limit, offset int) ([]database.BookCore, error)
 	GetBookByID(id string) (*database.Book, error)
 	ListBookTombstones(limit int) ([]database.Book, error)

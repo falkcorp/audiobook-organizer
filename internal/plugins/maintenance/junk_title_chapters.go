@@ -103,7 +103,7 @@ func (f *junkTitleFixer) evaluateGivenChapters(st FixerStores, g givenChapterNam
 	if err != nil {
 		return repairs.Row{}, fmt.Errorf("read book %s: %w", g.BookID, err)
 	}
-	if b == nil || b.IsSoftDeleted() {
+	if b == nil || b.IsRetired() {
 		return skip(junkSkipGone, "the book no longer exists")
 	}
 	r.Title = b.Title

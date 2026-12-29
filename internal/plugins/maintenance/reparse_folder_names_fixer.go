@@ -165,7 +165,7 @@ func (f *reparseFolderNamesFixer) Plan(ctx context.Context, _ json.RawMessage, r
 	}
 	var books []database.BookCore
 	for i := range all {
-		if !all[i].IsSoftDeleted() && strings.TrimSpace(all[i].FilePath) != "" {
+		if !all[i].IsRetired() && strings.TrimSpace(all[i].FilePath) != "" {
 			books = append(books, all[i])
 		}
 	}
@@ -215,7 +215,7 @@ func (f *reparseFolderNamesFixer) Replan(ctx context.Context, _ json.RawMessage,
 	if err != nil {
 		return repairs.Row{}, fmt.Errorf("read book %s: %w", bookID, err)
 	}
-	if b == nil || b.IsSoftDeleted() {
+	if b == nil || b.IsRetired() {
 		r := repairs.Row{RowID: planned.RowID, BookIDs: []string{bookID}, Skipped: junkSkipGone,
 			SkipReason: "the book no longer exists", Risk: repairs.RiskLow}
 		r.Fingerprint = reparseFingerprint(r)
@@ -326,7 +326,7 @@ func (f *reparseFolderNamesFixer) Apply(ctx context.Context, w *repairs.Writer, 
 			Old: intPtrString(d.fromSID), New: strconv.Itoa(d.seriesID)}); err != nil {
 			return err
 		}
-		_, err := w.Modify(d.bookID, func(b *database.Book) error {
+		_, err := w.ModifyLive(d.bookID, func(b *database.Book) error {
 			if !sameIntPtr(b.SeriesID, d.fromSID) || !sameIntPtr(b.SeriesSequence, d.fromSeq) {
 				return fmt.Errorf("%w: book %s series changed", repairs.ErrChangedSincePlan, d.bookID)
 			}

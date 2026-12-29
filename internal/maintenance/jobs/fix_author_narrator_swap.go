@@ -90,7 +90,8 @@ func (j *fixAuthorNarratorSwapJob) Run(ctx context.Context, store maintenance.Jo
 					return lockErr
 				}
 
-				written, held, updateErr := database.ModifyBookRespectingLocks(store, store, book.ID, func(current *database.Book) error {
+				live := &database.LiveBooks{BookModifier: store}
+				written, held, updateErr := database.ModifyBookRespectingLocks(live, store, book.ID, func(current *database.Book) error {
 					if current.Narrator == nil || !strings.EqualFold(author.Name, *current.Narrator) || current.AuthorID == nil || *current.AuthorID != *book.AuthorID {
 						return database.ErrSkipBookWrite
 					}
@@ -106,7 +107,7 @@ func (j *fixAuthorNarratorSwapJob) Run(ctx context.Context, store maintenance.Jo
 					errMsg := updateErr.Error()
 					slog.Error("Failed to update book", "book", book.ID, "updateErr", updateErr)
 					reporter.Log("error", "Failed to update book after swap fix: "+book.ID, &errMsg)
-				case written == nil:
+				case written == nil || live.Retired:
 					gone++
 				default:
 					applied++

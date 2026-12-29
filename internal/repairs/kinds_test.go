@@ -1887,7 +1887,7 @@ func TestWriterMethodRows_EveryWriteMethodIsListed(t *testing.T) {
 		"Writes": true, "WithCredits": true, "WithFieldStates": true, "WithJournal": true, "WithLiveness": true,
 		"WithTags": true, "WithUserState": true,
 	}
-	checkedAs := map[string]string{"SetPrimaryAuthorFrom": "SetPrimaryAuthor", "SetUserStateChecked": "SetUserState"}
+	checkedAs := map[string]string{"ModifyLive": "Modify", "SetPrimaryAuthorFrom": "SetPrimaryAuthor", "SetUserStateChecked": "SetUserState"}
 	listed := map[string]bool{}
 	for method := range reflect.TypeFor[*Writer]().Methods() {
 		name := method.Name

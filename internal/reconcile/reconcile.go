@@ -298,6 +298,9 @@ type AssignVGResult struct {
 	// a merge) assigned one between the initial orphan scan and the
 	// fetch-full/write-back. These are intentionally left untouched.
 	SkippedConcurrentAssignment int `json:"skipped_concurrent_assignment"`
+	// SkippedRetired counts books trashed or merged into another book since the
+	// scan. They are left as they are.
+	SkippedRetired int `json:"skipped_retired"`
 }
 
 // SaveResultFunc persists a run's output payload.
@@ -1968,6 +1971,11 @@ func mergeDupeIntoStoredRow(store mergeDupeStore, cached, src *database.Book, ca
 	var merged []string
 	var restored []string
 	written, err := store.ModifyBook(cached.ID, func(b *database.Book) error {
+		// The caller trashes src next. Into a winner that was itself trashed or
+		// merged away since the listing, that would leave neither copy.
+		if b.IsRetired() {
+			return fmt.Errorf("book %s was put away (trashed or merged) since it was listed; nothing was merged into it", cached.ID)
+		}
 		merged, restored = nil, nil
 		changed := false
 		if danglingSID != nil && b.SeriesID != nil && *b.SeriesID == *danglingSID {
@@ -2241,7 +2249,7 @@ func AssignOrphanVGs(store Store, rootDir string) (*AssignVGResult, error) {
 		return result, nil
 	}
 
-	var assigned, skippedConcurrent, errCount, processed int64
+	var assigned, skippedConcurrent, skippedRetired, errCount, processed int64
 	logProgress := func() {
 		if n := atomic.AddInt64(&processed, 1); n%500 == 0 {
 			slog.Info("assign-orphan-vgs progress", "processed", n, "total", total)
@@ -2269,7 +2277,7 @@ func AssignOrphanVGs(store Store, rootDir string) (*AssignVGResult, error) {
 			// a reader relying on an ungrouped book staying ungrouped
 			// (itunes.regroup's apply) sees it join only after it releases.
 			unlockGroups := versionprimary.LockGroups("", plannedVGID)
-			written, err := store.ModifyBook(c.ID, func(b *database.Book) error {
+			written, retired, err := database.ModifyLiveBook(store, c.ID, func(b *database.Book) error {
 				if b.VersionGroupID != nil && *b.VersionGroupID != "" {
 					return errVGAssignedConcurrently
 				}
@@ -2288,6 +2296,10 @@ func AssignOrphanVGs(store Store, rootDir string) (*AssignVGResult, error) {
 			case written == nil:
 				pkgLog.Warn("assign-orphan-vgs: book %s vanished before its version group could be assigned", c.ID)
 				atomic.AddInt64(&errCount, 1)
+			case retired:
+				// Merged away or trashed: "organized" and primary would
+				// put it back beside its survivor.
+				atomic.AddInt64(&skippedRetired, 1)
 			default:
 				atomic.AddInt64(&assigned, 1)
 			}
@@ -2298,6 +2310,7 @@ func AssignOrphanVGs(store Store, rootDir string) (*AssignVGResult, error) {
 
 	result.Assigned = int(assigned)
 	result.SkippedConcurrentAssignment = int(skippedConcurrent)
+	result.SkippedRetired = int(skippedRetired)
 	result.Errors += int(errCount)
 
 	slog.Info("assign-orphan-vgs summary",
@@ -2305,6 +2318,7 @@ func AssignOrphanVGs(store Store, rootDir string) (*AssignVGResult, error) {
 		"assigned", result.Assigned,
 		"skipped_already_grouped", result.AlreadyHasVG,
 		"skipped_concurrent_assignment", result.SkippedConcurrentAssignment,
+		"skipped_retired", result.SkippedRetired,
 		"errors", result.Errors,
 	)
 

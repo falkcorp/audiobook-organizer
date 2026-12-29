@@ -482,7 +482,7 @@ func (f *scanTitleRevertFixer) Apply(ctx context.Context, w *repairs.Writer, fre
 		return fmt.Errorf("%s: row %s carries no decision", scanTitleRevertFixerID, fresh.RowID)
 	}
 	store := f.p.fixerStores(ctx).OpsStore()
-	changed, err := w.Modify(d.bookID, func(cur *database.Book) error {
+	changed, err := w.ModifyLive(d.bookID, func(cur *database.Book) error {
 		if cur.Title != d.current {
 			return fmt.Errorf("%w: title is now %q", repairs.ErrChangedSincePlan, cur.Title)
 		}
