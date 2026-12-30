@@ -4511,7 +4511,8 @@ export async function testMetadataSource(
 export async function testAIConnection(): Promise<{ success: boolean; message: string }> {
   const response = await apiFetch(`${API_BASE}/ai/test-connection`, { method: 'POST' });
   if (!response.ok) throw await buildApiError(response, 'Connection test failed');
-  return (await response.json()).data;
+  const body = await response.json();
+  return body.data;
 }
 
 export async function parseAudiobookWithAI(
