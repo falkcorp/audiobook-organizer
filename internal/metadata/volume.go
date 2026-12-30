@@ -44,6 +44,10 @@ var (
 // and "Book Seven". A Roman numeral must be the whole word after its marker:
 // "Book Cedar" has no number.
 func DetectVolumeNumber(text string) int {
+	// "Book 16.2 - The Tidewater Compendium - Volume 03" is book 16.
+	if _, n, ok := numberedAlbum(text); ok {
+		return n
+	}
 	return firstVolume(text, true)
 }
 
