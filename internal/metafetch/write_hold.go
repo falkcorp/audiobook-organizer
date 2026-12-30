@@ -11,6 +11,7 @@ import (
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/linkintegrity"
 	"github.com/falkcorp/audiobook-organizer/internal/policy"
 )
 
@@ -73,19 +74,19 @@ func (mfs *Service) writeHolds() (writeHolds, error) {
 	return h, nil
 }
 
-// presentPaths is the audio files b's rows name, or its own path without rows.
+// presentPaths is the audio files a write to b can reach: those its rows name,
+// and its own path when it has no rows or the path is an audio file of its own.
+// A folder path next to rows is left out: other books' files can be in it.
 func (mfs *Service) presentPaths(b *database.Book) ([]string, error) {
 	files, err := mfs.db.GetBookFiles(b.ID)
 	if err != nil {
 		return nil, fmt.Errorf("read the files of book %s: %w", b.ID, err)
 	}
 	var out []string
-	for i := range files {
-		if !files[i].Missing && files[i].FilePath != "" {
-			out = append(out, files[i].FilePath)
-		}
+	for _, f := range presentRows(files) {
+		out = append(out, f.FilePath)
 	}
-	if len(out) == 0 && b.FilePath != "" {
+	if b.FilePath != "" && !slices.Contains(out, b.FilePath) && (len(out) == 0 || linkintegrity.IsAudioFile(b.FilePath)) {
 		out = append(out, b.FilePath)
 	}
 	return out, nil
