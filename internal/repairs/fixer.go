@@ -153,7 +153,17 @@ type Meta struct {
 	// this text as the explanation, because a trial started with no params
 	// can only fail. Empty: the fixer plans with no params.
 	APIOnly string
+	// InputForm, when not empty, names the form the lane opens to collect the
+	// plan's params before it starts a trial. The web app must know the name.
+	InputForm InputForm
 }
+
+// InputForm names a params form of the repairs lane.
+type InputForm string
+
+// InputFormAudibleExport asks for an Audible library export file and the user
+// to import it for ({target_user_id, items}).
+const InputFormAudibleExport InputForm = "audible_export"
 
 // GroupID names one of the lane's group headers.
 type GroupID string

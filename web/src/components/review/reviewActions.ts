@@ -148,7 +148,7 @@ export type RegroupAction =
  * so it must never write rows of another class.
  */
 export type RepairsAction =
-  | { lane: 'repairs'; type: 'runTrial'; fixerId: string }
+  | { lane: 'repairs'; type: 'runTrial'; fixerId: string; params?: Record<string, unknown> }
   | { lane: 'repairs'; type: 'applyRows'; fixerId: string; planOpId: string; rowIds: string[] }
   | { lane: 'repairs'; type: 'applyAllApplicable'; fixerId: string; planOpId: string; rowClass?: string }
   /**
