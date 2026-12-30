@@ -40,7 +40,9 @@ type book struct {
 	Status   string   `json:"my_status,omitempty" jsonschema:"the person's own reading status; absent when they have not started it"`
 }
 
-type findBooksIn struct {
+// bookFilter says which books a list holds: find_books looks them up with it
+// and save_playlist keeps it.
+type bookFilter struct {
 	Title    string `json:"title,omitempty" jsonschema:"part of the title"`
 	Author   string `json:"author,omitempty" jsonschema:"part of an author's name"`
 	Series   string `json:"series,omitempty" jsonschema:"part of the series name"`
@@ -51,8 +53,32 @@ type findBooksIn struct {
 	Query    string `json:"query,omitempty" jsonschema:"free text, or the library's search syntax, for example: year:>2020 -read_status:finished, or duration:>10h, or date_added:>-30d. It is ANDed with the other fields"`
 	Sort     string `json:"sort,omitempty" jsonschema:"title, author, series, narrator, year, added_at or duration"`
 	Newest   bool   `json:"descending,omitempty" jsonschema:"sort from high to low, for example newest or longest first"`
-	Limit    int    `json:"limit,omitempty" jsonschema:"books per page, 1 to 100; 20 when absent"`
-	Cursor   string `json:"cursor,omitempty" jsonschema:"next_cursor of the last answer, with every other argument unchanged"`
+}
+
+// textFields are the filters on a part of a name.
+func (f bookFilter) textFields() (out []audiobooks.FieldFilter) {
+	for _, p := range []struct{ field, value string }{
+		{"title", f.Title}, {"author", f.Author}, {"series", f.Series}, {"narrator", f.Narrator}, {"genre", f.Genre},
+	} {
+		if v := strings.TrimSpace(p.value); v != "" {
+			// Quoted: a title such as "*batteries not included" is text.
+			out = append(out, audiobooks.FieldFilter{Field: p.field, Value: v, Quoted: true})
+		}
+	}
+	return out
+}
+
+func (f bookFilter) checkStatus() error {
+	if f.Status != "" && !slices.Contains(statuses, f.Status) {
+		return refuse("status must be one of " + strings.Join(statuses, ", ") + ".")
+	}
+	return nil
+}
+
+type findBooksIn struct {
+	bookFilter
+	Limit  int    `json:"limit,omitempty" jsonschema:"books per page, 1 to 100; 20 when absent"`
+	Cursor string `json:"cursor,omitempty" jsonschema:"next_cursor of the last answer, with every other argument unchanged"`
 }
 
 type findBooksOut struct {
@@ -67,15 +93,7 @@ func findBooks() Tool {
 		Description: "Search the library. With no arguments it lists everything, a page at a time. Every field given must match. Returns short rows with book ids.",
 	}, func(c *Call, in findBooksIn) (findBooksOut, error) {
 		out := findBooksOut{Books: []book{}}
-		var f audiobooks.ListFilters
-		for _, p := range []struct{ field, value string }{
-			{"title", in.Title}, {"author", in.Author}, {"series", in.Series}, {"narrator", in.Narrator}, {"genre", in.Genre},
-		} {
-			if v := strings.TrimSpace(p.value); v != "" {
-				// Quoted: a title such as "*batteries not included" is text.
-				f.FieldFilters = append(f.FieldFilters, audiobooks.FieldFilter{Field: p.field, Value: v, Quoted: true})
-			}
-		}
+		f := audiobooks.ListFilters{FieldFilters: in.textFields()}
 		if t := strings.TrimSpace(in.Tag); t != "" {
 			f.Tags = []string{t}
 		}
@@ -83,8 +101,8 @@ func findBooks() Tool {
 			if !c.SignedIn {
 				return out, refuse("Nobody is signed in, so there is no reading status to filter on.")
 			}
-			if !slices.Contains(statuses, in.Status) {
-				return out, refuse("status must be one of " + strings.Join(statuses, ", ") + ".")
+			if err := in.checkStatus(); err != nil {
+				return out, err
 			}
 			f.PerUserFilters = []audiobooks.FieldFilter{{Field: "read_status", Value: in.Status}}
 		}
@@ -95,12 +113,7 @@ func findBooks() Tool {
 		if in.Sort != "" && in.Newest {
 			f.SortOrder = "desc"
 		}
-		limit := in.Limit
-		if limit <= 0 {
-			limit = defaultPage
-		}
-		limit = min(limit, maxPage)
-		offset, err := parseCursor(in.Cursor)
+		limit, offset, err := window(in.Limit, in.Cursor)
 		if err != nil {
 			return out, err
 		}
@@ -129,15 +142,27 @@ var statuses = []string{
 	database.UserBookStatusFinished, database.UserBookStatusAbandoned,
 }
 
-func parseCursor(s string) (int, error) {
-	if s == "" {
-		return 0, nil
+// window reads a page's limit and cursor.
+func window(limit int, cursor string) (n, offset int, err error) {
+	if limit <= 0 {
+		limit = defaultPage
 	}
-	n, err := strconv.Atoi(s)
-	if err != nil || n < 0 {
-		return 0, refuse("cursor must be the next_cursor of an earlier answer.")
+	if cursor != "" {
+		if offset, err = strconv.Atoi(cursor); err != nil || offset < 0 {
+			return 0, 0, refuse("cursor must be the next_cursor of an earlier answer.")
+		}
 	}
-	return n, nil
+	return min(limit, maxPage), offset, nil
+}
+
+// cutPage is the page of all at offset, and the cursor of the next one.
+func cutPage[T any](all []T, limit, offset int) ([]T, string) {
+	start := min(offset, len(all))
+	end := min(start+limit, len(all))
+	if end < len(all) {
+		return all[start:end], strconv.Itoa(end)
+	}
+	return all[start:end], ""
 }
 
 // page is one page of a list: the books the caller sees, and how many the
@@ -148,18 +173,26 @@ type page struct {
 	read  int
 }
 
-// list is the only way a tool lists books: live main copies the caller may
-// see. total is -1 when the library does not know it.
-func (c *Call) list(limit, offset int, query string, f audiobooks.ListFilters) (page, int, error) {
+// checkQuery refuses a query the search cannot answer as written.
+func checkQuery(query string) error {
 	if field, bad := audiobooks.SearchNamesFilterField(query); bad {
-		return page{}, 0, refuse(field + ": cannot be used in query: the search does not hold it.")
+		return refuse(field + ": cannot be used in query: the search does not hold it.")
 	}
 	if err := audiobooks.SearchPerUserProblem(query); err != nil {
 		reason, _ := audiobooks.SearchRefusal(err)
 		if reason == "" {
 			reason = "That query could not be read."
 		}
-		return page{}, 0, refuse(reason)
+		return refuse(reason)
+	}
+	return nil
+}
+
+// list is the only way a tool lists books: live main copies the caller may
+// see. total is -1 when the library does not know it.
+func (c *Call) list(limit, offset int, query string, f audiobooks.ListFilters) (page, int, error) {
+	if err := checkQuery(query); err != nil {
+		return page{}, 0, err
 	}
 	primary := true
 	aud := audience.FromContext(c.Ctx)
@@ -351,6 +384,36 @@ func (c *Call) book(ref bookRef) (*database.Book, error) {
 		}
 	}
 	return nil, refuse(sb.String())
+}
+
+// resolve finds every book refs name, or says what is wrong with each one it
+// cannot: a tool that writes does it only when all are found.
+func (c *Call) resolve(refs []bookRef, most int) ([]*database.Book, error) {
+	if len(refs) == 0 {
+		return nil, refuse("Give at least one book.")
+	}
+	if len(refs) > most {
+		return nil, refuse(fmt.Sprintf("At most %d books in one call.", most))
+	}
+	var out []*database.Book
+	var bad []string
+	for i, ref := range refs {
+		b, err := c.book(ref)
+		if r, ok := errors.AsType[*refusal](err); ok {
+			bad = append(bad, fmt.Sprintf("Book %d of the call: %s", i+1, r.msg))
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if !slices.ContainsFunc(out, func(o *database.Book) bool { return o.ID == b.ID }) {
+			out = append(out, b)
+		}
+	}
+	if len(bad) > 0 {
+		return nil, refuse("Nothing was changed.\n" + strings.Join(bad, "\n"))
+	}
+	return out, nil
 }
 
 type getBookOut struct {

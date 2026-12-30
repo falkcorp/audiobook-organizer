@@ -11,7 +11,6 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"slices"
 
 	"github.com/gin-gonic/gin"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -69,6 +68,7 @@ type Tool struct {
 	Description string
 	Group       Group
 	Needs       []auth.Permission // all of them
+	Own         bool              // about the caller's own records, so someone must be signed in
 	ReadOnly    bool
 	Destructive bool // may overwrite something; only read when !ReadOnly
 	Idempotent  bool // doing it twice is doing it once; only read when !ReadOnly
@@ -88,11 +88,11 @@ func refuse(msg string) error { return &refusal{msg} }
 // define types a tool: its arguments and answer become the schemas the AI
 // reads, and every call is checked, counted and has its errors made safe here.
 func define[In, Out any](t Tool, run func(*Call, In) (Out, error)) Tool {
-	name, needs, group := t.Name, t.Needs, t.Group
+	name := t.Name
 	t.register = func(s *sdk.Server, st *sdk.Tool, c *Call) {
 		sdk.AddTool(s, st, func(_ context.Context, _ *sdk.CallToolRequest, in In) (*sdk.CallToolResult, Out, error) {
 			var zero Out
-			if !c.may(group, needs) {
+			if c.lacks(t) != "" {
 				metrics.IncMCPToolCall(name, "denied")
 				return nil, zero, refuse("You no longer have permission for this.")
 			}
@@ -115,19 +115,27 @@ func define[In, Out any](t Tool, run func(*Call, In) (Out, error)) Tool {
 	return t
 }
 
-// may reports whether the caller may use a tool of group g needing needs.
-func (c *Call) may(g Group, needs []auth.Permission) bool {
-	if !c.on[g] {
-		return false
+// lacks says why the caller may not use a tool, "" when they may.
+func (c *Call) lacks(t Tool) string {
+	if !c.on[t.Group] {
+		return "the " + string(t.Group) + " tools are switched off for AI apps"
 	}
-	return !slices.ContainsFunc(needs, func(p auth.Permission) bool { return !c.Can(p) })
+	if t.Own && !c.SignedIn {
+		return "nobody is signed in"
+	}
+	for _, p := range t.Needs {
+		if !c.Can(p) {
+			return "it needs the permission " + string(p)
+		}
+	}
+	return ""
 }
 
 // tools returns the tools the caller is offered.
 func (c *Call) tools() []Tool {
 	var out []Tool
 	for _, t := range registry() {
-		if c.may(t.Group, t.Needs) {
+		if c.lacks(t) == "" {
 			out = append(out, t)
 		}
 	}
@@ -136,7 +144,10 @@ func (c *Call) tools() []Tool {
 
 // registry is every tool, in the order they are offered.
 func registry() []Tool {
-	return []Tool{whoami(), findBooks(), getBook()}
+	return []Tool{
+		whoami(), findBooks(), getBook(), browse(), myReading(), listPlaylists(), getPlaylist(),
+		markBooks(), savePlaylist(), changePlaylistBooks(),
+	}
 }
 
 const instructions = "This is a home audiobook library. Start with find_books; it returns book ids that the other tools take.\n" +

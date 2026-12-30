@@ -84,6 +84,7 @@ type Row struct {
 	LastActivityAt  *time.Time `json:"last_activity_at,omitempty"`
 	ProgressPct     int        `json:"progress_pct"`
 	Source          string     `json:"source"`
+	SeriesID        *int       `json:"-"`
 
 	group string
 }
@@ -275,7 +276,7 @@ func survivor(books map[string]*database.Book, id string) *database.Book {
 
 func stateRow(b *database.Book, st database.UserBookState) Row {
 	r := Row{
-		BookID: b.ID, Title: b.Title, SeriesNumber: b.SeriesSequence, DurationSeconds: b.Duration,
+		BookID: b.ID, Title: b.Title, SeriesID: b.SeriesID, SeriesNumber: b.SeriesSequence, DurationSeconds: b.Duration,
 		ASIN: deref(b.ASIN), ISBN: cmp.Or(deref(b.ISBN13), deref(b.ISBN10)),
 		Status: st.Status, FinishedAt: st.FinishedAt, ProgressPct: st.ProgressPct, Source: SourceLibrary,
 	}
