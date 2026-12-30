@@ -207,10 +207,9 @@ func TestSearchWithBleveStateErrorFailsOpen(t *testing.T) {
 	assert.Contains(t, buf.String(), "b1")
 }
 
-// TestSearchWithBleveWindowExhaustionWarns covers the Testing-table
-// Decision 4 contract: when the pre-filter hit count reaches
-// searchPostFilterWindow, a truncation warning is logged.
-func TestSearchWithBleveWindowExhaustionWarns(t *testing.T) {
+// More hits than searchPostFilterWindow: the index judges the per-user filters, so
+// the count is every match and nothing is truncated.
+func TestSearchWithBleveCountsPastTheWindow(t *testing.T) {
 	ids := make([]string, postFilterWindow()+5)
 	for i := range ids {
 		ids[i] = fmt.Sprintf("book-%05d", i)
@@ -236,9 +235,10 @@ func TestSearchWithBleveWindowExhaustionWarns(t *testing.T) {
 	svc := NewAudiobookService(mockStore)
 	svc.SetSearchIndex(completedIndex(t, idx))
 
-	_, err := svc.GetAudiobooks(context.Background(), 10, 0, "author:kyle -read_status:finished", nil, nil, ListFilters{UserID: "alice"})
+	_, total, err := svc.GetAudiobooksWithTotal(context.Background(), 10, 0, "author:kyle -read_status:finished", nil, nil, ListFilters{UserID: "alice"})
 	assert.NoError(t, err)
-	assert.Contains(t, buf.String(), "post-filter window exhausted; results beyond it are truncated")
+	assert.Equal(t, len(ids), total)
+	assert.NotContains(t, buf.String(), "truncated")
 }
 
 // TestSearchWithBleveKillSwitchDrops covers spec Decision 11: with
