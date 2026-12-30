@@ -173,7 +173,7 @@ test.describe('Authors lane', () => {
     await openLane(page);
     await expect(page.getByTestId('lane-menu')).toHaveText('Authors & series');
     await page.getByTestId('lane-menu').click();
-    await expect(page.getByRole('menuitem')).toHaveText(['Duplicates', 'Metadata', 'Folder groups', 'Authors & series', 'Repairs']);
+    await expect(page.getByRole('menuitem')).toHaveText(['Duplicates', 'Metadata', 'Folder groups', 'Authors & series', 'Repairs', 'Chapters']);
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('authors-subview-authors')).toHaveText('Authors');
   });

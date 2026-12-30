@@ -326,7 +326,7 @@ into one of the curated sections below, is a normal direct edit.
 
 - [x] **F7-09-W2-CONFIG-ROUTE** (dropped 2026-12-28, see #5936) Before retiring `PUT /api/v1/config` (`internal/server/legacy_manifest.go`), decide who may write a webhook secret and a custom metadata source's credentials through core's integration routes. Core's integration registry now needs an interactive `core:admin` holding the `admin` role for every secret write (F7-09 W-2), and for moving the URL of an instance that holds one, and for deleting an instance that has a stored secret record (one predicate, `deleteNeedsSecretRights` in `core/integrations/write.go`; the owner accepted it on 2026-11-28 as the uniform rule, which narrows webhook and metadata-source deletes beyond HEAD, and narrowing it to per-field admin-clear flags was not taken). HEAD's config write admits those two kinds from every caller holding `settings.manage` (the `plugins` and `metadata_sources` rows carry no admin flag; only top-level secret keys need the admin), so admin API keys, `settings.manage` keys and non-admin interactive managers lose a write they have today. That is acceptable only while the legacy route stays mounted and keeps that path. When the route is retired, either relax the rule for those two kinds (an app-supplied credential predicate on the registry, so core learns no books concept) or record the narrowing as the owner's decision.
 
-- [ ] **CORE-SHORT-PASSWORD-REASON** Three of core's routes refuse a password
+- [x] **CORE-SHORT-PASSWORD-REASON** Three of core's routes refuse a password
       problem with only the generic 400 `bad_request` "the request is malformed
       or incomplete", which names no reason, while `PUT /api/core/v1/me/password`
       answers a 422 that says why:
@@ -676,7 +676,7 @@ into one of the curated sections below, is a normal direct edit.
       would join level 2 instead of raising level 3. Never edit the level-1
       row.
 
-- [ ] **ACTIVITY-SOURCES-FILTERED-UNCACHED** `GET /api/v1/activity/sources` never
+- [x] **ACTIVITY-SOURCES-FILTERED-UNCACHED** `GET /api/v1/activity/sources` never
       reuses a result for a caller whose reads carry an exclusion, and since
       2026-10-30 every caller's does (`ActivityHandler.ListActivitySources` sets
       `ExcludeEntry` for the Repairs check even with users.manage, and
@@ -725,7 +725,7 @@ into one of the curated sections below, is a normal direct edit.
 
 - [x] **DEAD-LEGACY-AUTH-GATES** (done 2026-12-22: post-r4 TASK-07 part A) `internal/server/invite_gate.go`, `internal/server/login_gate.go` and `internal/server/bootstrap_gate.go` are residue on the identity build: core's stage 12/13 and its own login ceiling now decide those requests, and these gates guard handlers that answer 410 or read emptied rows. They stay live on the pre-flip path until R2 retires it. Once the pre-flip path is gone, delete the three gates and their tests, and check `deadcode` and the layering test stay green; until then, do not extend them.
 
-- [ ] **FS-HANDLER-ERR-TEXT** Stop `internal/server/handlers/filesystem.go` from returning the wrapped store error ("failed to check allowed paths: %w") to the client. Log the cause and return a fixed message, as the allow-list refusal itself now does (`fileops.ErrPathNotAllowed` carries no detail).
+- [x] **FS-HANDLER-ERR-TEXT** Stop `internal/server/handlers/filesystem.go` from returning the wrapped store error ("failed to check allowed paths: %w") to the client. Log the cause and return a fixed message, as the allow-list refusal itself now does (`fileops.ErrPathNotAllowed` carries no detail).
 
 - [ ] **FIXTURE-MEM-HOG** Find which race test process holds the memory in
       CI's fixture shards, and shrink it.
@@ -747,7 +747,7 @@ into one of the curated sections below, is a normal direct edit.
       If a shard dies again at budget 3, budget 2 is pre-authorized (new PR,
       with its wall-time cost noted).
 
-- [ ] **INTERNAL-FLAG-RESET-DIRS** Stop the internal-flag operations route
+- [x] **INTERNAL-FLAG-RESET-DIRS** Stop the internal-flag operations route
       from steering the factory-reset hook's directories.
       `POST /api/v1/operations/set-internal-flag` (settings.manage) writes
       stored `setting:` rows. The factory-reset hook (`internal/books/reset_hook.go`
@@ -2776,10 +2776,10 @@ into one of the curated sections below, is a normal direct edit.
 - [x] **TODO-ACTIVITY-SOURCES-COUNTS** `GET /activity/sources` counts entries per source through `GetDistinctSources`, which does not honour `ActivityFilter.ExcludeEntry`, so its counts include hidden Repairs runs and user-data lines. Give the store call the exclusion, or compute the counts from the filtered page. _Fixed 2026-10-30: the handler now sets `ExcludeEntry`, and `GetDistinctSources` bypasses its result cache for a filter that carries one._
 - [x] **TODO-SYSTEM-LOGS-OPERATION-ID** `GET /system/logs?operation_id=` hands `OperationsV2Handler.GetOperationLogs` an empty `c.Param("id")`, so the branch returns nothing for every caller. It is not a leak (it fails closed), but the filter never works; pass the query value, keeping `mayReadLogsOf`. _Fixed 2026-10-30: the provider is now `OperationLogsByID(c, id)`; `/system/logs` passes the query value through the shared gate._
 - [x] **TODO-REPAIRS-OPERATIONS-PAUSE-SOURCES** `GET /operations/pause` (definition ids), `GET /operations/stale` and the other overview lists still list Repairs operations without the visibility check. Done 2026-10-30: timeline, pause (GET and the POST answers) and stale filter through `opaccess.Reader.ReadableOps` / `ReadableLegacyOps`; `repairs_overview_lists_test.go` walks the wired routes and fails on an unclassified list route.
-- [ ] **TODO-ACTIVITY-SOURCES-COUNTS** `GET /activity/sources` counts entries per source through `GetDistinctSources`, which does not honour `ActivityFilter.ExcludeEntry`, so its counts include hidden Repairs runs and user-data lines. Give the store call the exclusion, or compute the counts from the filtered page.
+- [x] **TODO-ACTIVITY-SOURCES-COUNTS** `GET /activity/sources` counts entries per source through `GetDistinctSources`, which does not honour `ActivityFilter.ExcludeEntry`, so its counts include hidden Repairs runs and user-data lines. Give the store call the exclusion, or compute the counts from the filtered page.
 - [x] **TODO-SYSTEM-LOGS-OPERATION-ID** `GET /system/logs?operation_id=` hands `OperationsV2Handler.GetOperationLogs` an empty `c.Param("id")`, so the branch returns nothing for every caller. It is not a leak (it fails closed), but the filter never works; pass the query value, keeping `mayReadLogsOf`. Done 2026-12-28: the route was deleted with the rest of HEAD's job routes; core serves `GET /api/core/v1/system/logs`.
 - [ ] **TODO-REVERT-RESULT-WORD-MATCH** `RevertResult.WithoutUserData` withholds a note when it contains the word "user" (`undo.NamesUser`), a deny-list that also hides notes that use the word for another reason. Carry the user ids as structured fields on the warnings and withhold by field.
-- [ ] **TODO-ACTIVITY-SOURCES-COUNTS** `GET /activity/sources` counts entries per source through `GetDistinctSources`, which does not honour `ActivityFilter.ExcludeEntry`, so its counts include hidden Repairs runs and user-data lines. Give the store call the exclusion, or compute the counts from the filtered page.
+- [x] **TODO-ACTIVITY-SOURCES-COUNTS** `GET /activity/sources` counts entries per source through `GetDistinctSources`, which does not honour `ActivityFilter.ExcludeEntry`, so its counts include hidden Repairs runs and user-data lines. Give the store call the exclusion, or compute the counts from the filtered page.
 - [x] **TODO-SYSTEM-LOGS-OPERATION-ID** `GET /system/logs?operation_id=` hands `OperationsV2Handler.GetOperationLogs` an empty `c.Param("id")`, so the branch returns nothing for every caller. It is not a leak (it fails closed), but the filter never works; pass the query value, keeping `mayReadLogsOf`. Done 2026-12-28: the route was deleted with the rest of HEAD's job routes; core serves `GET /api/core/v1/system/logs`.
 - [x] **TODO-REVERT-RESULT-WORD-MATCH** `RevertResult.WithoutUserData` withholds a note when it contains the word "user" (`undo.NamesUser`), a deny-list that also hides notes that use the word for another reason. Carry the user ids as structured fields on the warnings and withhold by field.
 - [ ] **TODO-ACTIVITY-USER-DATA-TAG-HEURISTIC** The activity writer tags a log line as user data by matching its text (`activity.NamesUserText`), so a line that names a user in a way the pattern misses is served to everyone. Tag at the call site that knows (the merge, the ABS and Audible importers) instead of from the string.
@@ -4605,7 +4605,7 @@ into one of the curated sections below, is a normal direct edit.
       path and `audiobooks/service_mutation.go` still create series without
       that check.
 
-- [ ] **CAND-KEEP-2** Stop title/author-name changes from deleting cached metadata candidates outright. Repairs that retitle a junk title or relink an author (421 books on 2026-10-04) still drop the candidates, often the one the new title came from, and nothing refetches them until someone runs `maintenance.refetch-lost-candidates`. Two ways to fix it: re-stamp the row's SourceHash, or flag the row `identity_stale` in the review lane, the dialog and the fixers that read candidates. Either way the store would need metafetch hashing and author resolution, or a hook in metafetch. Follow-up to the 2026-10-05 identifier-fill fix.
+- [x] **CAND-KEEP-2** Stop title/author-name changes from deleting cached metadata candidates outright. Repairs that retitle a junk title or relink an author (421 books on 2026-10-04) still drop the candidates, often the one the new title came from, and nothing refetches them until someone runs `maintenance.refetch-lost-candidates`. Two ways to fix it: re-stamp the row's SourceHash, or flag the row `identity_stale` in the review lane, the dialog and the fixers that read candidates. Either way the store would need metafetch hashing and author resolution, or a hook in metafetch. Follow-up to the 2026-10-05 identifier-fill fix.
 
 - [ ] **AUTH-LISTS-PR3** Authority lists PR 3: catalog-harvest feed. After
       `catalog.harvest-authors` stores new `cat_raw:` payloads, rebuild the

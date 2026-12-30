@@ -3,7 +3,10 @@
 
 package auth
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+)
 
 // The error block of 05-authn §3.3, plus the two store sentinels of §3.4.
 // Every refusal auth returns wraps one of these, so a caller decides the
@@ -48,6 +51,9 @@ var (
 	// ErrBadInput: a malformed request (an empty username, a short password,
 	// an expiry above the maximum, an unknown status).
 	ErrBadInput = errors.New("auth: invalid input")
+	// ErrCurrentPasswordRequired: a password change that does not give the
+	// current password. It is an ErrBadInput.
+	ErrCurrentPasswordRequired = fmt.Errorf("%w: the current password is required", ErrBadInput)
 	// ErrBusy: the password-hashing semaphore was not free within the wait
 	// bound (503 busy, §6).
 	ErrBusy = errors.New("auth: password hashing busy")
@@ -132,3 +138,14 @@ func (e *MergeRefusal) Error() string { return "auth: merge refused (" + e.Code 
 
 // Is reports whether target is ErrMergeRefused.
 func (e *MergeRefusal) Is(target error) bool { return target == ErrMergeRefused }
+
+// PasswordTooShortError is the refusal of a new password that is missing or
+// shorter than core.auth.password.min_length. It is an ErrBadInput; Min lets
+// the answer tell the person what to type instead.
+type PasswordTooShortError struct{ Min int }
+
+func (e *PasswordTooShortError) Error() string {
+	return fmt.Sprintf("%v: a password must be at least %d characters", ErrBadInput, e.Min)
+}
+
+func (e *PasswordTooShortError) Unwrap() error { return ErrBadInput }
