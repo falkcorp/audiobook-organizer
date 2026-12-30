@@ -4,6 +4,7 @@
 package audioutil
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -19,7 +20,8 @@ import (
 //     knows, as an old ID3v2.3 list often is;
 //   - ID3v2.3 frames that ID3v2.4, which it writes, no longer has;
 //   - every frame after an empty one, or after the extended header of an ID3v2.3
-//     tag, because its reading ends there.
+//     tag, because its reading ends there;
+//   - a comment or lyrics beside one without text: it moves both to a TXXX frame.
 //
 // PrepareID3 changes a tag so that TagLib keeps them, and RestoreID3 gives the
 // hidden ones their names back.
@@ -55,7 +57,13 @@ func PrepareID3(path string, people bool) error {
 				copy(f.raw, to)
 			}
 		}
-		t.frames = slices.DeleteFunc(t.frames, func(f id3Frame) bool { return len(f.raw) == id3FrameHeader(t.version) })
+		t.frames = slices.DeleteFunc(t.frames, func(f id3Frame) bool {
+			switch f.name(t.version) {
+			case "COMM", "USLT":
+				return !f.holdsData(t.version)
+			}
+			return len(f.raw) == id3FrameHeader(t.version)
+		})
 		if t.version == 3 { // TagLib writes none anyway
 			t.extended, t.flags = nil, t.flags&^id3Extended
 		}
@@ -139,14 +147,49 @@ func (f id3Frame) name(version byte) string {
 	return f.id
 }
 
-// holdsData is false for a frame that is empty, or a text of nothing: a write may
-// leave it out.
+// holdsData is false for a frame that is empty, or a text, comment, lyrics or
+// link of nothing: a write may leave it out. It is true when in doubt.
 func (f id3Frame) holdsData(version byte) bool {
-	body := f.raw[id3FrameHeader(version):]
-	if f.id[0] != 'T' || len(body) == 0 {
-		return len(body) > 0
+	header := id3FrameHeader(version)
+	body := f.raw[header:]
+	if len(body) == 0 {
+		return false
 	}
-	return slices.ContainsFunc(body[1:], func(b byte) bool { return b != 0 && b != 0xFF && b != 0xFE && b != ' ' })
+	at := 0 // where its description starts
+	switch f.name(version) {
+	case "COMM", "USLT":
+		at = 4 // after the encoding and language
+	case "TXXX", "WXXX":
+		at = 1
+	default:
+		return f.id[0] != 'T' || holdsID3Text(body[1:])
+	}
+	if header == 10 && f.raw[9] != 0 || len(body) < at {
+		return true // compressed, encrypted or cut off
+	}
+	return holdsID3Text(id3Described(body[0], body[at:]))
+}
+
+// id3Described returns what follows the description that b starts with, or all
+// of b when the description has no end: TagLib reads neither part then.
+func id3Described(encoding byte, b []byte) []byte {
+	if encoding != 1 && encoding != 2 {
+		if _, text, ok := bytes.Cut(b, []byte{0}); ok {
+			return text
+		}
+		return b
+	}
+	for i := 0; i+1 < len(b); i += 2 { // UTF-16
+		if b[i] == 0 && b[i+1] == 0 {
+			return b[i+2:]
+		}
+	}
+	return b
+}
+
+// holdsID3Text is whether b is more than spaces, zeros and byte order marks.
+func holdsID3Text(b []byte) bool {
+	return slices.ContainsFunc(b, func(c byte) bool { return c != 0 && c != 0xFF && c != 0xFE && c != ' ' })
 }
 
 func id3FrameHeader(version byte) int {

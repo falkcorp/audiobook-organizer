@@ -19,6 +19,22 @@ import (
 // a people list without a role, and a volume setting ID3v2.4 has no frame for.
 func flaggedMP3(t *testing.T) string {
 	t.Helper()
+	path := taggedMP3(t, []id3TestFrame{
+		{"TIT2", "\x00Batman", "\x00\x00"}, {"TPE1", "\x00Bob Kane", "\xC0\x00"}, {"TLEN", "\x005000", "\xC0\x00"},
+		{"IPLS", "\x00\x00Bill Finger", "\x00\x00"}, {"RVAD", "\x00\x10\x01\x02", "\x00\x00"},
+		{"PRIV", "owner\x00data", "\x80\x00"},
+	})
+	tags, err := taglib.ReadTags(path)
+	require.NoError(t, err)
+	require.Equal(t, []string{"Bob Kane"}, tags["ARTIST"])
+	return path
+}
+
+type id3TestFrame struct{ id, body, flags string }
+
+// taggedMP3 is an MP3 whose ID3v2.3 tag holds frames and nothing else.
+func taggedMP3(t *testing.T, tagged []id3TestFrame) string {
+	t.Helper()
 	path := copyFixture(t, "test_sample.mp3")
 	data, err := os.ReadFile(path)
 	require.NoError(t, err)
@@ -26,19 +42,12 @@ func flaggedMP3(t *testing.T) string {
 		data = data[10+int(data[6])<<21+int(data[7])<<14+int(data[8])<<7+int(data[9]):]
 	}
 	var frames []byte
-	for _, f := range []struct{ id, body, flags string }{
-		{"TIT2", "\x00Batman", "\x00\x00"}, {"TPE1", "\x00Bob Kane", "\xC0\x00"}, {"TLEN", "\x005000", "\xC0\x00"},
-		{"IPLS", "\x00\x00Bill Finger", "\x00\x00"}, {"RVAD", "\x00\x10\x01\x02", "\x00\x00"},
-		{"PRIV", "owner\x00data", "\x80\x00"},
-	} {
+	for _, f := range tagged {
 		frames = append(frames, f.id+"\x00\x00\x00"+string(rune(len(f.body)))+f.flags+f.body...)
 	}
 	require.Less(t, len(frames), 128*128)
 	head := []byte{'I', 'D', '3', 3, 0, 0, 0, 0, byte(len(frames) >> 7), byte(len(frames) & 127)}
 	require.NoError(t, os.WriteFile(path, append(append(head, frames...), data...), 0o600))
-	tags, err := taglib.ReadTags(path)
-	require.NoError(t, err)
-	require.Equal(t, []string{"Bob Kane"}, tags["ARTIST"])
 	return path
 }
 
@@ -97,4 +106,54 @@ func TestWriteKeepingTagsRefusesTheLossOfAFrame(t *testing.T) {
 	err := WriteKeepingTags(path, map[string][]string{"SERIES": {"x"}}, unprepared)
 	require.ErrorIs(t, err, ErrTagsLost)
 	require.ErrorContains(t, err, "ID3 TIPL")
+}
+
+// Issue 6127: TagLib drops a comment without text when it saves, which loses nothing.
+func TestWriteGoesThroughWithEmptyFrames(t *testing.T) {
+	plain := "\x00\x00"
+	title := id3TestFrame{"TIT2", "\x00Batman", plain}
+	note := id3TestFrame{"COMM", "\x00eng\x00Read by Kevin", plain}
+	for name, c := range map[string]struct {
+		frames  []id3TestFrame
+		comment []string
+	}{
+		"comment":                 {[]id3TestFrame{title, {"COMM", "\x00eng\x00", plain}}, nil},
+		"lyrics beside full ones": {[]id3TestFrame{title, {"USLT", "\x00eng\x00", plain}, {"USLT", "\x00eng\x00la la", plain}}, nil},
+		"comment beside a full":   {[]id3TestFrame{title, {"COMM", "\x00eng\x00", plain}, note}, []string{"Read by Kevin"}},
+		"lyrics":                  {[]id3TestFrame{title, {"USLT", "\x00eng\x00", plain}}, nil},
+		"own field":               {[]id3TestFrame{title, {"TXXX", "\x00NOTE\x00", plain}}, nil},
+		"own link":                {[]id3TestFrame{title, {"WXXX", "\x00\x00", plain}}, nil},
+		"text":                    {[]id3TestFrame{title, {"TPE2", "\x00", plain}}, nil},
+	} {
+		for kind, write := range map[string]func(path string) error{
+			"tags": func(path string) error {
+				return WriteTagsSafe(context.Background(), path, map[string][]string{"TITLE": {"Robin"}, "SERIES": {"x"}}, 0, SafeWriteDeps{})
+			},
+			"cover": func(path string) error {
+				return WriteImageSafe(context.Background(), path, []byte("\x89PNG\r\n\x1a\n"), SafeWriteDeps{})
+			},
+		} {
+			t.Run(name+", "+kind, func(t *testing.T) {
+				path := taggedMP3(t, c.frames)
+				require.NoError(t, write(path))
+				tags, err := taglib.ReadTags(path)
+				require.NoError(t, err)
+				want := "Batman"
+				if kind == "tags" {
+					want = "Robin"
+				}
+				require.Equal(t, []string{want}, tags["TITLE"])
+				if c.comment != nil {
+					require.Equal(t, c.comment, tags["COMMENT"])
+					ids, err := audioutil.ID3Frames(path)
+					require.NoError(t, err)
+					require.Contains(t, ids, "COMM")
+				}
+			})
+		}
+	}
+
+	path := taggedMP3(t, []id3TestFrame{title, {"COMM", "\x00eng\x00", plain}, note})
+	drop := func() error { return taglib.WriteTags(path, map[string][]string{"COMMENT": nil}, 0) }
+	require.ErrorIs(t, WriteKeepingTags(path, map[string][]string{"SERIES": {"x"}}, drop), ErrTagsLost, "a comment with text")
 }
