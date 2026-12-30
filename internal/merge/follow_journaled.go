@@ -98,7 +98,10 @@ type SliceMapping struct {
 //   - the rest of the whole-book rule still applies (user_state_merge.go):
 //     last played (LastActivityAt) is the later of the two and
 //     HideFromContinueListening is kept if either side has it. Bookmarks are
-//     copied by moveLoserState like any merge.
+//     copied by moveLoserState like any merge;
+//   - a rating given to the slice becomes the survivor's only when the user
+//     has not rated the survivor: a chapter's stars do not fill gaps in, or
+//     replace, the whole book's.
 //
 // The absorbed side is drained as FollowMerge does. Nothing is lost: the
 // caller journaled the absorbed book's state and positions beforehand, and
@@ -171,16 +174,22 @@ func followSliceForLocked(db userPositionStore, userID, survivorID, absorbedID s
 			upd.HideFromContinueListening = true
 			changed = true
 		}
+		if loserState.Rating.Rated() && upd.Rating == nil {
+			upd.Rating = loserState.Rating
+			changed = true
+		}
 		if changed {
 			if err := db.SetUserBookState(&upd); err != nil {
 				return fmt.Errorf("carry last-played/hide onto survivor: %w", err)
 			}
 		}
 	}
-	if survState == nil && loserState != nil && loserState.Status != "" {
+	if survState == nil && loserState != nil && (loserState.Status != "" || loserState.Rating.Rated()) {
 		started := *loserState
 		started.BookID = survivorID
-		started.Status = database.UserBookStatusInProgress
+		if started.Status != "" {
+			started.Status = database.UserBookStatusInProgress
+		}
 		started.StatusManual = false
 		started.FinishedAt = nil
 		started.ProgressPct = 0

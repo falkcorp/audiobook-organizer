@@ -21,7 +21,7 @@ import { useLoaded } from './useLoaded';
 
 const GROUPS: Record<string, [label: string, detail: string]> = {
   read: ['Look things up', 'Find books, and see your reading history and playlists.'],
-  mine: ['Mark books for me', 'Mark books as read, unread or abandoned.'],
+  mine: ['Mark books for me', 'Mark books as read, unread or abandoned, and rate them.'],
   playlists: ['Change my playlists', 'Make playlists and dynamic playlists, and edit yours.'],
   edits: ['Edit book details', 'Change titles, authors and other details everyone sees.'],
   imports: ['Import books', 'Bring new books into the library.'],

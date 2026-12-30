@@ -654,37 +654,6 @@ func TestBatchWriteBackAudiobooks_MissingBookIDs(t *testing.T) {
 	}
 }
 
-// ── rating PATCH ─────────────────────────────────────────────────────────────
-
-func TestHandleUpdateBookRating(t *testing.T) {
-	h, d := newHandler(t)
-	d.store.EXPECT().UpdateBookRating("b1", mock.Anything).Return(nil)
-	d.store.EXPECT().GetBookByID("b1").Return(&database.Book{ID: "b1"}, nil)
-	w := doReq(h.HandleUpdateBookRating, http.MethodPatch, "/audiobooks/b1/rating",
-		map[string]any{"overall": 4.5}, idParam("b1"))
-	if w.Code != http.StatusOK {
-		t.Fatalf("want 200, got %d: %s", w.Code, w.Body.String())
-	}
-}
-
-func TestHandleUpdateBookRating_InvalidRating(t *testing.T) {
-	h, _ := newHandler(t)
-	// 4.3 is not a 0.5 step → 400 before any store call.
-	w := doReq(h.HandleUpdateBookRating, http.MethodPatch, "/audiobooks/b1/rating",
-		map[string]any{"overall": 4.3}, idParam("b1"))
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("want 400, got %d", w.Code)
-	}
-}
-
-func TestHandleUpdateBookRating_MissingID(t *testing.T) {
-	h, _ := newHandler(t)
-	w := doReq(h.HandleUpdateBookRating, http.MethodPatch, "/audiobooks//rating", nil, idParam(""))
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("want 400, got %d", w.Code)
-	}
-}
-
 // ── helpers ──────────────────────────────────────────────────────────────────
 
 type stringError string

@@ -65,8 +65,5 @@ func (h *Handler) BatchWriteBackAudiobooks(c *gin.Context) { h.batchWriteBackAud
 // GetMetadataFields handles GET /api/v1/metadata/fields.
 func (h *Handler) GetMetadataFields(c *gin.Context) { h.getMetadataFieldsImpl(c) }
 
-// HandleUpdateBookRating handles PATCH /api/v1/audiobooks/:id/rating.
-func (h *Handler) HandleUpdateBookRating(c *gin.Context) { h.handleUpdateBookRatingImpl(c) }
-
 // ListProviderThrottles handles GET /api/v1/metadata/providers/throttles.
 func (h *Handler) ListProviderThrottles(c *gin.Context) { h.listProviderThrottlesImpl(c) }

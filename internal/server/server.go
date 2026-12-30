@@ -117,12 +117,23 @@ type aiParser = handlers.AIParser
 // enrichedBookResponse wraps a Book with resolved names for JSON responses.
 type enrichedBookResponse struct {
 	*database.Book
+	noSharedRating
 	AuthorName                       *string         `json:"author_name,omitempty"`
 	SeriesName                       *string         `json:"series_name,omitempty"`
 	Authors                          []authorEntry   `json:"authors,omitempty"`
 	Narrators                        []narratorEntry `json:"narrators,omitempty"`
 	FileExists                       *bool           `json:"file_exists,omitempty"`
 	MetadataSourceHashDuplicateCount *int            `json:"metadata_source_hash_duplicate_count,omitempty"`
+}
+
+// noSharedRating hides Book's rating fields, one set per book from before each
+// person had their own, from everyone: GET /audiobooks/:id/rating answers with
+// the caller's. encoding/json leaves out a name two fields at one depth share.
+type noSharedRating struct {
+	Overall     *struct{} `json:"user_rating_overall,omitempty"`
+	Story       *struct{} `json:"user_rating_story,omitempty"`
+	Performance *struct{} `json:"user_rating_performance,omitempty"`
+	Notes       *struct{} `json:"user_rating_notes,omitempty"`
 }
 
 type authorEntry struct {

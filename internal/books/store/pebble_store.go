@@ -3693,6 +3693,10 @@ func intPtrEq(a, b *int) bool {
 }
 
 // UpdateBookRating updates only the user rating fields for the given book.
+//
+// Those are the ratings from before each person had their own (UserRating). No
+// screen writes or reads them since 2026-12-30; the repair
+// maintenance.owner-ratings copies them to the owner.
 // Fields are applied selectively: nil pointer = no change, Clear* = set to nil.
 func (p *PebbleStore) UpdateBookRating(id string, req UpdateBookRatingRequest) error {
 	book, err := p.ModifyBook(id, func(book *Book) error {

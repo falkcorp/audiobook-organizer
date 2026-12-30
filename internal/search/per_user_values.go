@@ -46,7 +46,7 @@ func UnparsablePerUserQuery(q string, parseErr error) error {
 		return nil
 	}
 	return &PerUserValueError{Reason: "this search could not be read (" + parseErr.Error() +
-		"), so its read_status, progress_pct or last_played term cannot be applied; " +
+		"), so its read_status, progress_pct, last_played or user_rating term cannot be applied; " +
 		"finish the last term and balance any parentheses"}
 }
 
@@ -130,7 +130,7 @@ func CheckPerUserValues(n Node, now time.Time) error {
 					perUserExampleValue(v.Field), v.Field, perUserExampleList(v.Field))}
 			}
 			for _, val := range v.Values {
-				if v.Field == "progress_pct" || v.Field == "last_played" {
+				if v.Field != "read_status" {
 					if val != "" && strings.ContainsAny(val[:1], "<>=[") || strings.Contains(val, "..") {
 						return &PerUserValueError{Reason: fmt.Sprintf(
 							"%s takes plain values inside ( | ), not the comparison or range %q; "+
@@ -198,12 +198,17 @@ func checkPerUserFieldNode(n *FieldNode, now time.Time) error {
 			}
 		}
 		return bad("read_status must be one of %s (got %q)", strings.Join(perUserReadStatuses, ", "), clipValue(n.Value))
-	case "progress_pct":
+	case "progress_pct", "user_rating_overall", "user_rating_story", "user_rating_performance":
+		most, span := "100", "[10 TO 90]"
+		if n.Field != "progress_pct" {
+			most, span = "5", "[3 TO 4.5]"
+		}
 		check := func(s string) error {
 			f, err := strconv.ParseFloat(s, 64)
 			if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
-				return bad("progress_pct takes a number from 0 to 100, as in progress_pct:>50 or progress_pct:[10 TO 90]; "+
-					"!=, == and an open end such as [* TO 50] are not supported (got %q)", clipValue(s))
+				return bad("%s takes a number from 0 to %s, as in %s:%s or %s:%s; "+
+					"!=, == and an open end such as [* TO %s] are not supported (got %q)", n.Field, most,
+					n.Field, perUserExampleValue(n.Field), n.Field, span, most, clipValue(s))
 			}
 			return nil
 		}
@@ -216,7 +221,7 @@ func checkPerUserFieldNode(n *FieldNode, now time.Time) error {
 		case "", "=", ">", "<", ">=", "<=":
 			return check(n.Value)
 		}
-		return bad("progress_pct does not take the comparison %q", clipValue(n.Op))
+		return bad("%s does not take the comparison %q", n.Field, clipValue(n.Op))
 	case "last_played":
 		if err := CheckDateNode(n, now); err != nil {
 			return &PerUserValueError{Reason: err.Error()}
@@ -232,6 +237,8 @@ func perUserExampleValue(field string) string {
 		return ">50"
 	case "last_played":
 		return ">-30d"
+	case "user_rating_overall", "user_rating_story", "user_rating_performance":
+		return ">=4"
 	}
 	return database.UserBookStatusFinished
 }
@@ -242,6 +249,8 @@ func perUserExampleList(field string) string {
 		return "10|20"
 	case "last_played":
 		return "2026-01-01|2026-02-01"
+	case "user_rating_overall", "user_rating_story", "user_rating_performance":
+		return "4|5"
 	}
 	return database.UserBookStatusFinished + "|" + database.UserBookStatusInProgress
 }

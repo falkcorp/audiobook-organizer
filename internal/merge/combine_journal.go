@@ -665,7 +665,7 @@ func sameProgress(aState, bState *database.UserBookState, aPos, bPos []database.
 		if aState.Status != bState.Status || aState.ProgressPct != bState.ProgressPct ||
 			aState.LastSegmentID != bState.LastSegmentID ||
 			aState.TotalListenedSeconds != bState.TotalListenedSeconds ||
-			!aState.LastActivityAt.Equal(bState.LastActivityAt) {
+			!aState.LastActivityAt.Equal(bState.LastActivityAt) || !aState.Rating.Equal(bState.Rating) {
 			return false
 		}
 	}
@@ -697,7 +697,8 @@ func sameUserState(a, b *database.UserBookState) bool {
 		a.ProgressPct == b.ProgressPct && timePtrEqual(a.FinishedAt, b.FinishedAt) &&
 		a.LastSegmentID == b.LastSegmentID && a.TotalListenedSeconds == b.TotalListenedSeconds &&
 		a.LastActivityAt.Equal(b.LastActivityAt) && a.HideFromContinueListening == b.HideFromContinueListening &&
-		timePtrEqual(a.ProgressResetAt, b.ProgressResetAt) && slices.Equal(a.ProgressResetPositions, b.ProgressResetPositions)
+		timePtrEqual(a.ProgressResetAt, b.ProgressResetAt) && slices.Equal(a.ProgressResetPositions, b.ProgressResetPositions) &&
+		a.Rating.Equal(b.Rating)
 }
 
 // writeProgress replaces one user's progress on bookID with the snapshot.
@@ -2153,7 +2154,7 @@ func readSurvivorReconcileMarker(db UserProgressMerger, key string) (*survivorRe
 //     leave and is not there now is put back (never dropped).
 //   - status, manual flag, progress %, FinishedAt (one group, as the client
 //     writes them together), last played, hide, the reset tombstone: each
-//     goes back to before when unchanged since the follow.
+//     goes back to before when unchanged since the follow. So does the rating.
 //   - listened time: before + what the user added since the follow, so the
 //     carried seconds -- which go back to the absorbed book -- are not on
 //     both books. A counter that went DOWN since (a reset) keeps its value.
@@ -2241,6 +2242,9 @@ func reconcileTouchedSurvivorOnce(db UserProgressMerger, p CombineUserProgress, 
 	}
 	if timePtrEqual(cur.ProgressResetAt, after.ProgressResetAt) && slices.Equal(cur.ProgressResetPositions, after.ProgressResetPositions) {
 		st.ProgressResetAt, st.ProgressResetPositions = before.ProgressResetAt, before.ProgressResetPositions
+	}
+	if cur.Rating.Equal(after.Rating) {
+		st.Rating = before.Rating
 	}
 	if added := cur.TotalListenedSeconds - after.TotalListenedSeconds; added >= 0 {
 		st.TotalListenedSeconds = before.TotalListenedSeconds + added
@@ -2554,6 +2558,7 @@ func combineOnRestore(userID, bookID string, snap, now userStateSide) (*database
 		discarded = &d
 	}
 	st.ProgressResetPositions = unionResetPositions(older.state, discarded, newer.state)
+	st.Rating = database.CombineRatings(ratingOf(now.state), ratingOf(snap.state))
 	switch {
 	case newest != nil:
 		st.LastSegmentID = newest.SegmentID
@@ -2567,8 +2572,8 @@ func combineOnRestore(userID, bookID string, snap, now userStateSide) (*database
 // and whether the newer one is now. It decides whose STATE stands (status,
 // the reset, finished-is-sticky's exception for a newer deliberate status),
 // so it orders by time only: the later lastUpdate (a state's LastActivityAt
-// and its dated positions), the current side on a tie. A side with nothing
-// carryable is never the newer one.
+// and its dated positions), the current side on a tie. A side with no
+// listening on it, only a rating or nothing, is never the newer one.
 //
 // Undated positions do not take part here. Until 2026-10-05 any undated
 // position on either side switched the whole comparison to "farther-ahead
@@ -2579,9 +2584,9 @@ func combineOnRestore(userID, bookID string, snap, now userStateSide) (*database
 // about POSITIONS, and it is applied per segment, by positionWins.
 func restoreOrder(snap, now userStateSide) (older, newer userStateSide, newerIsNow bool) {
 	switch {
-	case !hasCarryableState(now.state, now.positions):
+	case !hasListening(now.state, now.positions):
 		return now, snap, false
-	case !hasCarryableState(snap.state, snap.positions):
+	case !hasListening(snap.state, snap.positions):
 		return snap, now, true
 	}
 	if lastUpdate(snap.state, snap.positions).After(lastUpdate(now.state, now.positions)) {

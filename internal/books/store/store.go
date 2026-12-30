@@ -1567,7 +1567,13 @@ type UserBookState struct {
 	// backlog's updatedAt (session_local_all.go). Additive: nil on rows
 	// written before it existed.
 	ProgressResetPositions []float64 `json:"progress_reset_positions,omitempty"`
-	UpdatedAt              time.Time `json:"updated_at"`
+	// Rating is this person's own rating of the book, nil when they never
+	// rated it. It lives on this row so that everything that already carries a
+	// person's reading state (merges, their undo, account merges, purges)
+	// carries the rating too. Rating is not listening: a row may hold only a
+	// rating, with Status "" and no LastActivityAt. Additive.
+	Rating    *UserRating `json:"rating,omitempty"`
+	UpdatedAt time.Time   `json:"updated_at"`
 }
 
 // MaxProgressResetPositions bounds UserBookState.ProgressResetPositions: the

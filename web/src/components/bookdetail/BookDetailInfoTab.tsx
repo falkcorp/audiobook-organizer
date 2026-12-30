@@ -105,74 +105,93 @@ export const BookDetailInfoTab = ({
     );
   }, [book.series_id, book.series_name, book.series_position]);
 
+  // The caller's own rating. It comes from its own route, never from the book,
+  // and can be edited only once it has loaded.
+  const [ratingFor, setRatingFor] = useState<string | null>(null);
+  const [ratingFailed, setRatingFailed] = useState(false);
   const [ratingOverall, setRatingOverall] = useState<number | null>(null);
   const [ratingStory, setRatingStory] = useState<number | null>(null);
   const [ratingPerformance, setRatingPerformance] = useState<number | null>(null);
   const [ratingNotes, setRatingNotes] = useState<string>('');
-  const ratingDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const savedNotesRef = useRef('');
+  const ratingReady = ratingFor === bookId;
 
-  // Sync rating local state when book is (re)loaded — intentionally on id only — don't overwrite in-progress edits on silent refresh
   useEffect(() => {
-    if (!book) return;
-    setRatingOverall(book.user_rating_overall ?? null);
-    setRatingStory(book.user_rating_story ?? null);
-    setRatingPerformance(book.user_rating_performance ?? null);
-    setRatingNotes(book.user_rating_notes ?? '');
-  }, [book?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!bookId) return;
+    let stale = false;
+    setRatingFor(null);
+    setRatingFailed(false);
+    api
+      .getBookRating(bookId)
+      .catch(() => {
+        if (!stale) setRatingFailed(true);
+        return undefined;
+      })
+      .then((rating) => {
+        if (stale || rating === undefined) return;
+        setRatingOverall(rating?.overall ?? null);
+        setRatingStory(rating?.story ?? null);
+        setRatingPerformance(rating?.performance ?? null);
+        setRatingNotes(rating?.notes ?? '');
+        savedNotesRef.current = rating?.notes ?? '';
+        setRatingFor(bookId);
+      });
+    return () => {
+      stale = true;
+    };
+  }, [bookId]);
 
-  const saveRating = useCallback(
-    (patch: api.RatingPatchBody) => {
-      if (!bookId) return;
-      if (ratingDebounceRef.current) clearTimeout(ratingDebounceRef.current);
-      ratingDebounceRef.current = setTimeout(async () => {
-        try {
-          await api.patchAudiobookRating(bookId, patch);
-          toast('Rating saved', 'success');
-        } catch {
-          toast('Failed to save rating', 'error');
-        }
-      }, 500);
-    },
-    [bookId, toast]
-  );
+  // Parts changed within half a second are saved together. Leaving the book
+  // saves what is still waiting.
+  const pendingRatingRef = useRef<api.RatingPatchBody>({});
+  const ratingDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flushRating = useCallback(async () => {
+    if (ratingDebounceRef.current) clearTimeout(ratingDebounceRef.current);
+    ratingDebounceRef.current = null;
+    const patch = pendingRatingRef.current;
+    pendingRatingRef.current = {};
+    if (Object.keys(patch).length === 0) return;
+    try {
+      await api.patchAudiobookRating(bookId, patch);
+      toast('Rating saved', 'success');
+    } catch {
+      toast('Failed to save rating', 'error');
+    }
+  }, [bookId, toast]);
+  const flushRatingRef = useRef(flushRating);
+  useEffect(() => {
+    flushRatingRef.current = flushRating;
+  }, [flushRating]);
+  useEffect(() => {
+    const flush = flushRatingRef.current;
+    return () => void flush();
+  }, [bookId]);
+
+  const saveRating = (patch: api.RatingPatchBody) => {
+    pendingRatingRef.current = { ...pendingRatingRef.current, ...patch };
+    if (ratingDebounceRef.current) clearTimeout(ratingDebounceRef.current);
+    ratingDebounceRef.current = setTimeout(() => void flushRating(), 500);
+  };
 
   const handleRatingOverallChange = (_: unknown, value: number | null) => {
     setRatingOverall(value);
-    saveRating({
-      overall: value,
-      story: ratingStory,
-      performance: ratingPerformance,
-      notes: ratingNotes || null,
-    });
+    saveRating({ overall: value });
   };
 
   const handleRatingStoryChange = (_: unknown, value: number | null) => {
     setRatingStory(value);
-    saveRating({
-      overall: ratingOverall,
-      story: value,
-      performance: ratingPerformance,
-      notes: ratingNotes || null,
-    });
+    saveRating({ story: value });
   };
 
   const handleRatingPerformanceChange = (_: unknown, value: number | null) => {
     setRatingPerformance(value);
-    saveRating({
-      overall: ratingOverall,
-      story: ratingStory,
-      performance: value,
-      notes: ratingNotes || null,
-    });
+    saveRating({ performance: value });
   };
 
   const handleRatingNotesBlur = () => {
-    saveRating({
-      overall: ratingOverall,
-      story: ratingStory,
-      performance: ratingPerformance,
-      notes: ratingNotes || null,
-    });
+    if (ratingNotes === savedNotesRef.current) return;
+    savedNotesRef.current = ratingNotes;
+    saveRating({ notes: ratingNotes || null });
   };
 
   return (
@@ -428,6 +447,11 @@ export const BookDetailInfoTab = ({
         >
           Your Rating
         </Typography>
+        {ratingFailed && (
+          <Alert severity="error" sx={{ mb: 2 }}>
+            Your rating could not be loaded. Reload the page to try again.
+          </Alert>
+        )}
         <Stack spacing={2}>
           {(
             [
@@ -444,8 +468,15 @@ export const BookDetailInfoTab = ({
               <Typography variant="body2" sx={{ width: 110, flexShrink: 0 }}>
                 {label}
               </Typography>
-              <Rating value={value} onChange={onChange} precision={0.5} max={5} />
-              {value != null && (
+              <Rating
+                name={`rating-${label.toLowerCase()}`}
+                value={ratingReady ? value : null}
+                onChange={onChange}
+                precision={0.5}
+                max={5}
+                disabled={!ratingReady}
+              />
+              {ratingReady && value != null && (
                 <Typography
                   variant="caption"
                   sx={{
@@ -467,7 +498,9 @@ export const BookDetailInfoTab = ({
               maxRows={6}
               fullWidth
               placeholder="Your thoughts on this audiobook…"
-              value={ratingNotes}
+              value={ratingReady ? ratingNotes : ''}
+              disabled={!ratingReady}
+              slotProps={{ htmlInput: { maxLength: 2000 } }}
               onChange={(e) => setRatingNotes(e.target.value)}
               onBlur={handleRatingNotesBlur}
               size="small"

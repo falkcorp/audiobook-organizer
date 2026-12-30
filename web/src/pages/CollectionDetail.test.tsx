@@ -358,10 +358,10 @@ describe('dynamic collection', () => {
   it('says per-user queries use the viewer state, never the creator, and only for per-user queries', async () => {
     m.getCollection.mockResolvedValue({ ...dynamicCol, query: 'read_status:finished' });
     renderPage('c2');
-    const note = await screen.findByText(/reading state of whoever is viewing the collection/);
+    const note = await screen.findByText(/reading state and ratings of whoever is viewing the collection/);
     expect(note.textContent).not.toContain('Creator');
     fireEvent.change(screen.getByLabelText('Query'), { target: { value: 'author:smith' } });
-    expect(screen.queryByText(/reading state of whoever is viewing/)).toBeNull();
+    expect(screen.queryByText(/reading state and ratings of whoever is viewing/)).toBeNull();
   });
 
   it('offers no Materialize for a per-user query: its members are never stored', async () => {
