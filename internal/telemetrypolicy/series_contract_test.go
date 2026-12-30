@@ -195,6 +195,7 @@ func buildSeedingTable() []seedRow {
 		{"audiobook_organizer_search_index_docs_total", "metrics.SetSearchIndexDocs", do(func() { metrics.SetSearchIndexDocs(1) })},
 		{"audiobook_organizer_op_activity_mirror_dropped_total", "metrics.IncOpActivityMirrorDropped", do(metrics.IncOpActivityMirrorDropped)},
 		{"audiobook_organizer_sort_by_requested_total", "metrics.IncSortByRequested", do(func() { metrics.IncSortByRequested("title") })},
+		{"audiobook_organizer_mcp_tool_calls_total", "metrics.IncMCPToolCall", do(func() { metrics.IncMCPToolCall("whoami", "ok") })},
 		{"audiobook_organizer_search_cache_patch_cap_rebuilds_total", "metrics.IncSearchCachePatchCapRebuild", do(metrics.IncSearchCachePatchCapRebuild)},
 		{"audiobook_organizer_search_cache_rebuilds_total", "metrics.IncSearchCacheRebuild", do(metrics.IncSearchCacheRebuild)},
 		{"audiobook_organizer_opchange_by_book_index_trusted", "metrics.SetOpChangeByBookIndexTrusted", do(func() { metrics.SetOpChangeByBookIndexTrusted(true) })},

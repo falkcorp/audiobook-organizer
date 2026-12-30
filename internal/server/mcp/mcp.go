@@ -9,7 +9,6 @@ package mcp
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"net/http"
 	"sync"
 
@@ -18,6 +17,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metrics"
 )
 
@@ -108,13 +108,15 @@ func define[In, Out any](t Tool, run func(*Call, In) (Out, error)) Tool {
 			}
 			metrics.IncMCPToolCall(name, "error")
 			if c.Ctx.Err() == nil {
-				slog.Error("mcp: tool failed", "tool", name, "err", err)
+				mcpLog.Error("tool %s failed: %v", name, err)
 			}
 			return nil, zero, refuse("The server could not do that. Nothing more is known here; try again, or tell the person to check the server's log.")
 		})
 	}
 	return t
 }
+
+var mcpLog = logger.New("mcp")
 
 const whereSwitches = "the person can turn them on in the web app, on their profile page under \"What AI apps may do for me\""
 

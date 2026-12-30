@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -28,6 +27,8 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 )
+
+var masterListLog = logger.New("server.master-lists")
 
 // masterListDefaultMaxBytes is the upload cap when upload_body_limit_mb is
 // unset: a personal list is a few hundred KB, so 10 MB is generous.
@@ -306,7 +307,7 @@ func (s *Server) recordHistoryRead(actorID, userID, format string, rows int) {
 		Summary: fmt.Sprintf("Account %s read the reading history of account %s", actorID, userID),
 		Details: map[string]any{"actor_id": actorID, "user_id": userID, "format": format, "rows": rows},
 	}); err != nil {
-		slog.Warn("recording an admin's read of a reading history failed", "err", err)
+		masterListLog.Warn("recording an admin's read of a reading history failed: %v", err)
 	}
 }
 

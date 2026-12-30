@@ -5,7 +5,6 @@ package mcp
 
 import (
 	"encoding/json"
-	"log/slog"
 	"maps"
 	"slices"
 
@@ -35,7 +34,7 @@ func (h *Handler) groupsFor(c Caller) map[Group]bool {
 	}
 	on, err := h.access(c.UserID)
 	if err != nil {
-		slog.Error("mcp: a person's AI switches could not be read; every tool is off for them", "err", err)
+		mcpLog.Error("a person's AI switches could not be read; every tool is off for them: %v", err)
 	}
 	return on
 }
@@ -121,7 +120,7 @@ func (h *Handler) PutAccess(c *gin.Context) {
 	// A damaged choice starts again from everything off.
 	on, err := h.access(caller.UserID)
 	if err != nil {
-		slog.Warn("mcp: replacing AI switches that could not be read", "err", err)
+		mcpLog.Warn("replacing AI switches that could not be read: %v", err)
 		for _, g := range Groups {
 			on[g] = false
 		}
