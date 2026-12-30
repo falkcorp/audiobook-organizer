@@ -8836,6 +8836,75 @@ export async function bulkReviewAction(req: ReviewBulkRequest): Promise<ReviewBu
   return body.data;
 }
 
+// --- Chapter review: books whose chapters are missing or doubtful ---
+
+/** Why a book is listed (internal/chapterreview.Reasons), in display order. */
+export const CHAPTER_REVIEW_REASONS = [
+  'synthesized',
+  'fake_markers',
+  'single_chapter',
+  'needs_titles',
+  'coverage_mismatch',
+  'legacy_unverified',
+  'refused',
+] as const;
+export type ChapterReviewReason = (typeof CHAPTER_REVIEW_REASONS)[number];
+
+export interface ChapterReviewRow {
+  book_id: string;
+  title: string;
+  author?: string;
+  reasons: ChapterReviewReason[];
+  /** The source recorded on the stored set; 'none' when nothing is stored. */
+  stored_source: string;
+  /** What the player shows: 'synthesized' is one chapter per file. */
+  effective_source: string;
+  stored_chapter_count: number;
+  /** Where the stored set's last chapter ends; 0 with no stored set. */
+  stored_end_sec: number;
+  markers_reason?: string;
+  file_count: number;
+  duration_sec: number;
+  /** A found set that failed its check and was not stored. */
+  refusal?: { review_item_id: string; attempted_source: string; reason: string; refused_at?: string };
+}
+
+export interface ChapterReviewQuery {
+  reason?: ChapterReviewReason;
+  files?: 'single' | 'multi';
+  search?: string;
+  sort?: 'title' | 'duration' | 'files';
+  order?: 'asc' | 'desc';
+  limit?: number;
+  offset?: number;
+}
+
+export interface ChapterReviewPage {
+  items: ChapterReviewRow[];
+  total: number;
+  /** Matching books per reason, under every filter but the reason. */
+  counts: Partial<Record<ChapterReviewReason, number>>;
+}
+
+/** GET /chapters/review (flat list envelope plus `counts`). */
+export async function getChapterReview(
+  query: ChapterReviewQuery = {},
+  signal?: AbortSignal
+): Promise<ChapterReviewPage> {
+  const params = new URLSearchParams();
+  if (query.reason) params.set('reason', query.reason);
+  if (query.files) params.set('files', query.files);
+  if (query.search) params.set('q', query.search);
+  if (query.sort) params.set('sort', query.sort);
+  if (query.order) params.set('order', query.order);
+  if (query.limit) params.set('limit', String(query.limit));
+  if (query.offset) params.set('offset', String(query.offset));
+  const response = await apiFetch(`${API_BASE}/chapters/review?${params}`, { signal });
+  if (!response.ok) throw await buildApiError(response, 'Failed to load the chapter review list');
+  const body = unwrapData<Partial<ChapterReviewPage>>(await response.json());
+  return { items: body.items ?? [], total: body.total ?? 0, counts: body.counts ?? {} };
+}
+
 // ---------------------------------------------------------------------------
 // Repairs (the /review "Repairs" lane) -- /api/v1/repairs/*
 //

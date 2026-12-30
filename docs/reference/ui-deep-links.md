@@ -60,6 +60,7 @@ the address, and `page` is always 1-based in a URL.
 | `/review` dupes | pair compare drawer and its tab | `compare=<candidateId>` `ctab=files\|breakdown\|metadata\|fingerprint` | done |
 | `/review` authors | sub-view, focused author | `view=series\|ai`, `author=<id>` | done |
 | `/review` repairs | fixer, trial-row filter, row class | `fixer=<id>`, `filter=applicable\|skipped\|owner_applicable\|skipped:<kind>\|flag:<name>` (the suffix is a short token of letters, digits, `_`, `.`, `-`), `class` (same token rule) | done |
+| `/chapters` | reason chip, file-count filter, search, sort, page | `reason=synthesized\|fake_markers\|single_chapter\|needs_titles\|coverage_mismatch\|legacy_unverified\|refused`, `files=single\|multi`, `q`, `sort=duration\|files` (title omitted), `order=desc`, `page` | done |
 | `/dedup`, `/dedup/labels`, `/books/dedup`, `/authors/dedup` | redirects to `/review` | keeps `book`, `band` | existing |
 | `/config`, `/config/api-keys`, `/audiobookshelf*` | redirects (Audiobookshelf URLs) | | existing |
 | `/setup`, `/login`, `/invite/:token` | pre-auth, no navigable state | | n/a |
@@ -78,7 +79,7 @@ The `/review` repairs row takes these values for the merge-cleanup preview
 `origin_match4_partial`, `origin_other`, `origin_unknown`, `sync_redirect_broken`. These add no row to the table: the
 class, skip kind and flag tokens already follow the row's token rule.
 
-Count: 35 rows: 23 done, 9 existing, 3 n/a. A row that gained a parameter
+Count: 36 rows: 24 done, 9 existing, 3 n/a. A row that gained a parameter
 next to an existing one is counted under `done`; the two legacy redirects
 (`/operations`, `/maintenance`) are counted under `existing`.
 

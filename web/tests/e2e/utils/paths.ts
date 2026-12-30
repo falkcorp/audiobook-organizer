@@ -36,6 +36,7 @@ export const paths = {
   operations: '/activity',
   activity: '/activity',
   review: `${BOOKS_BASE}/review`,
+  chapters: `${BOOKS_BASE}/chapters`,
   files: `${BOOKS_BASE}/files`,
   // Former dedup addresses. The server redirects them into Review
   // (internal/books/ui_redirects.go), as the client did before F9-03.

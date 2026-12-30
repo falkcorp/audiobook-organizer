@@ -102,6 +102,7 @@ export const booksModule = defineModule(booksManifest, {
       lazy: page(() => import('../../components/review/ReviewWorkspace'), 'ReviewWorkspace'),
       title: 'Review',
     },
+    { id: 'chapters', path: 'chapters', lazy: () => import('../../pages/ChapterReview'), title: 'Chapters' },
     {
       id: 'profile',
       path: 'profile',
