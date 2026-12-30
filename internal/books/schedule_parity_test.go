@@ -327,7 +327,7 @@ func bootStarts(settings map[string]string, defID string) bool {
 // out of both sides of the comparison, but in the declaration tests below.
 func legacyScheduledKinds() []tasks.Kind {
 	return slices.DeleteFunc(slices.Clone(ScheduledKinds()), func(k tasks.Kind) bool {
-		return k == "books.metadata.stale-refetch" || k == "books.library.scan-process" || k == tagWriterKind ||
+		return k == "books.metadata.stale-refetch" || k == "books.metadata.new-book-fill" || k == "books.library.scan-process" || k == tagWriterKind ||
 			k == "books.maintenance.mark-missing-files" || k == "books.maintenance.backfill-file-hashes"
 	})
 }
@@ -1199,6 +1199,7 @@ var scheduledKindsGolden = []tasks.Kind{
 	"books.maintenance.transcode-temp-cleanup",
 	"books.maintenance.trash-cleanup",
 	"books.metadata.candidate-fetch",
+	"books.metadata.new-book-fill",
 	"books.metadata.stale-refetch",
 	"books.metafetch.asin-backfill",
 	"books.reconcile.scan",
@@ -1367,6 +1368,18 @@ func TestStaleRefetchNightlyOnly(t *testing.T) {
 	s := NewSchedules(ScheduleDeps{})("books.metadata.stale-refetch")
 	if s == nil || s.OnMissed() != tasks.SkipMissed {
 		t.Fatal("daytime boots must not replay missed candidate refreshes")
+	}
+}
+
+// The new-book fill writes to books nobody has looked at, so it stays off until
+// a person turns it on.
+func TestNewBookFillOffByDefault(t *testing.T) {
+	cfg := schedulerDefaults().Schedules.NewBookFill
+	if cfg.Enabled || cfg.Every != dur(2*time.Hour) {
+		t.Fatalf("unexpected defaults: %+v", cfg)
+	}
+	if s := NewSchedules(ScheduleDeps{})("books.metadata.new-book-fill"); s == nil || !s.IsLive() || s.OnMissed() != tasks.SkipMissed {
+		t.Fatal("not a live schedule that skips missed runs")
 	}
 }
 
