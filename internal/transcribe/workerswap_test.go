@@ -496,27 +496,36 @@ func TestJournalSwap_ASendWithNoSwapKeepsItsEntries(t *testing.T) {
 	}
 }
 
-// healthDownDuringSecondPost makes srv's second POST to post take hold to
-// answer, and /health unreadable (HTTP 500) from the moment that POST arrives
-// until the test ends: a worker that blocks /health while it decodes its second
-// chunk. Chunk 1 is answered with a readable /health, so it passes its own
-// verified probe.
-func healthDownDuringSecondPost(t *testing.T, srv *httptest.Server, post string, base map[string]any, hold time.Duration) {
+// healthDownDuringSecondPost makes /health unreadable from srv's second POST to
+// post until the test ends: a worker that blocks /health while it decodes its
+// second chunk. Chunk 1 is answered with a readable /health, so it passes its own
+// verified probe. Chunk 2 is answered as soon as the poll has read two
+// unreadable probes, never after a fixed time: on a loaded machine a fixed one
+// ran into the third, which ends the request as an outage.
+func healthDownDuringSecondPost(t *testing.T, srv *httptest.Server, post string, base map[string]any) {
 	t.Helper()
-	var posts atomic.Int32
+	var posts, unread atomic.Int32
 	var down atomic.Bool
+	twoUnread := make(chan struct{})
 	inner := srv.Config.Handler
 	srv.Config.Handler = http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/health":
 			if down.Load() {
+				if unread.Add(1) == 2 {
+					close(twoUnread)
+				}
 				rw.WriteHeader(http.StatusInternalServerError)
 				return
 			}
 			_ = json.NewEncoder(rw).Encode(base)
 		case r.Method == http.MethodPost && r.URL.Path == post && posts.Add(1) == 2:
 			down.Store(true)
-			time.Sleep(hold)
+			select {
+			case <-twoUnread:
+			case <-time.After(30 * time.Second):
+				t.Error("the poll did not probe /health twice during the second request")
+			}
 			inner.ServeHTTP(rw, r)
 		default:
 			inner.ServeHTTP(rw, r)
@@ -524,29 +533,24 @@ func healthDownDuringSecondPost(t *testing.T, srv *httptest.Server, post string,
 	})
 }
 
-// unverifiedWindow sets the timings of the tests below. Three constraints, all
-// relative to the poll interval I (livenessInterval) and the /health probe
-// timeout T (healthProbeTimeout):
+// unverifiedWindow sets the timings of the tests below, the poll interval I
+// (livenessInterval) and the /health probe timeout T (healthProbeTimeout). Chunk
+// 2 is answered at the poll's second probe, about 2*I into its request:
 //
-//   - hold > I+T: the confirmation chunk 1 left is older than the evidence
-//     window (I+T) when chunk 2 is answered, so nothing vouches for the worker;
-//   - hold < 3*I: the poll sees one or two unreadable probes (at I and 2I) and
-//     never the three that would end the request as an outage;
+//   - T < I, so the confirmation chunk 1 left is older than the evidence window
+//     (I+T) by then, and nothing vouches for the worker;
+//   - I is the time the answer has to arrive before the poll's third probe;
 //   - T must be far above the loopback /health latency under -race on a loaded
 //     CI agent. It was 10 ms, which the setup probe, chunk 1's own verified
 //     probe and the poll's readable probes all share, so one slow loopback read
-//     failed "setup: health" or withheld chunk 1. The unreadable probes in the
-//     window are HTTP 500s answered at once, so a large T costs only the hold.
-//
-// I=300ms, T=250ms, hold=750ms leaves 200 ms on the first constraint and 150 ms
-// on the second.
-func unverifiedWindow(t *testing.T) time.Duration {
+//     failed "setup: health" or withheld chunk 1. The unreadable probes are HTTP
+//     500s answered at once, so a large T costs nothing.
+func unverifiedWindow(t *testing.T) {
 	t.Helper()
-	shortLiveness(t, 300*time.Millisecond)
+	shortLiveness(t, 750*time.Millisecond)
 	old := healthProbeTimeout
-	healthProbeTimeout = 250 * time.Millisecond
+	healthProbeTimeout = 400 * time.Millisecond
 	t.Cleanup(func() { healthProbeTimeout = old })
-	return 750 * time.Millisecond
 }
 
 // An upload send: chunk 1 is answered and verified, chunk 2 is answered but
@@ -555,10 +559,10 @@ func unverifiedWindow(t *testing.T) time.Duration {
 // entries are NOT invalidated (it passed a verified probe), so a later run is
 // served them. It is not a swap, so nothing is dropped as having changed hands.
 func TestJournalVerify_AnUnreadableProbeAfterVerifiedChunksKeepsThemAndTheirJournalEntries(t *testing.T) {
-	hold := unverifiedWindow(t)
+	unverifiedWindow(t)
 	srv, _ := batchServer(t, swapBaseHealth(nil))
 	useEndpoints(t, 2, srv.URL)
-	healthDownDuringSecondPost(t, srv, "/transcribe-batch", swapBaseHealth(map[string]any{"batch_pipeline": true}), hold)
+	healthDownDuringSecondPost(t, srv, "/transcribe-batch", swapBaseHealth(map[string]any{"batch_pipeline": true}))
 	noteCanaryPort(batKey, srv.URL, true)
 	h, ok := probeRemoteHealth(context.Background(), srv.URL)
 	if !ok {
@@ -601,11 +605,11 @@ func TestJournalVerify_AnUnreadableProbeAfterVerifiedChunksKeepsThemAndTheirJour
 
 // The same for a path send.
 func TestJournalVerify_AnUnreadableProbeAfterVerifiedPathChunksKeepsThem(t *testing.T) {
-	hold := unverifiedWindow(t)
+	unverifiedWindow(t)
 	base := pathHealth(map[string]any{"machine_id": batMachine, "busy_seconds": 0.0, "busy_limit_seconds": nil})
 	w := newPathWorker(t, base)
 	useEndpoints(t, 2, w.srv.URL)
-	healthDownDuringSecondPost(t, w.srv, "/transcribe-path-batch", base, hold)
+	healthDownDuringSecondPost(t, w.srv, "/transcribe-path-batch", base)
 	noteCanaryPort(batKey, w.srv.URL, true)
 	h, ok := probeRemoteHealth(context.Background(), w.srv.URL)
 	if !ok {
