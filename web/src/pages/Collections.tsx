@@ -44,8 +44,7 @@ import {
 import { QueryHelp, SortPicker } from '../components/collections/QueryHelp';
 import { type SortChoice, encodeSort, queryError } from '../components/collections/queryHelpData';
 import { collectionPath } from '../lib/pagePaths';
-import { useContextMenu } from '../components/common/contextMenu/useContextMenu';
-import { ContextMenu, type ContextMenuItem } from '../components/common/contextMenu/ContextMenu';
+import { useContextMenu, ContextMenu, type ContextMenuItem } from '@mediacore/ui-kit';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import LaunchIcon from '@mui/icons-material/Launch';
 

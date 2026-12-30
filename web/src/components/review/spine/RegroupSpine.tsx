@@ -62,7 +62,7 @@ import { regroupEvidence } from '../evidence/adapters';
 import { formatBytes, formatDuration } from '../../../utils/mediaFormat';
 import { PathLinks, usePathAliases } from '../../common/PathLinks';
 import { BookRowMenu } from '../../common/BookRowMenu';
-import { useContextMenu } from '../../common/contextMenu/useContextMenu';
+import { useContextMenu } from '@mediacore/ui-kit';
 import { usePathVars, type PathVar } from '../../../utils/formatPath';
 import type { RegroupBucket, RegroupLane } from '../lanes/useRegroupLane';
 import { regroupLane } from '../lanes/regroup';

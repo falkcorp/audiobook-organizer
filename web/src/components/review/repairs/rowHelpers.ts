@@ -23,6 +23,17 @@ export function isSelectableRow(row: RepairRow, settledRowIds: ReadonlySet<strin
   return !row.skipped && !settledRowIds.has(row.row_id);
 }
 
+/**
+ * Whether the row has a checkbox: it may be ticked, and its fixer has something
+ * to apply (one that only previews does not).
+ */
+export function canTickRow(
+  row: RepairRow,
+  repairs: { settledRowIds: ReadonlySet<string>; selectedFixer?: { plan_only?: boolean } | null }
+): boolean {
+  return isSelectableRow(row, repairs.settledRowIds) && !repairs.selectedFixer?.plan_only;
+}
+
 /** The words a row is explained by on its tab: the skip reason on the skipped tab. */
 export function rowReason(row: RepairRow, skippedTab: boolean): string {
   if (skippedTab) return row.skip_reason || row.skipped || row.reason;

@@ -1,6 +1,7 @@
-// file: web/src/components/common/contextMenu/ContextMenu.test.tsx
+// file: core/web/packages/ui-kit/src/components/contextMenu/ContextMenu.test.tsx
 // guid: c5823527-5efc-44ba-9ccf-b1ac73fe7e90
 
+import '@testing-library/jest-dom/vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { vi, describe, it, expect } from 'vitest';

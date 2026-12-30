@@ -6,7 +6,7 @@ import {
   setupMockApi,
   signedInAdminAuth,
 } from './utils/test-helpers';
-import { paths } from './utils/paths';
+import { filesPath, paths } from './utils/paths';
 import { openSettingsPanel } from './utils/settingsPanels';
 
 // Since the F7-09 flip the picker lists over core's GET
@@ -69,6 +69,8 @@ const filesystem = {
   },
 };
 
+const libraryFolder = filesystem['/library'].path;
+
 const dialog = (page: Page) =>
   page.getByRole('dialog').filter({ hasText: 'Import Audiobook File' });
 
@@ -121,6 +123,28 @@ test.describe('File Browser', () => {
 
     // Assert
     await expect(dialog(page).getByRole('button', { name: 'Fantasy' })).toBeVisible();
+  });
+
+  test('right-click on the page offers the folder and opens it in a new tab', async ({ page, context }) => {
+    await setupMockApi(page, { filesystem, books: [] });
+    await page.goto(filesPath(libraryFolder));
+    const fantasy = page.getByRole('button', { name: 'Fantasy' });
+    await fantasy.click({ button: 'right' });
+    await expect(page.getByRole('menuitem')).toHaveText([
+      'Open folder',
+      'Open in new tab',
+      'Copy path',
+      'Exclude from scan',
+    ]);
+    const opened = context.waitForEvent('page');
+    await page.getByRole('menuitem', { name: 'Open in new tab' }).click();
+    expect(new URL((await opened).url()).searchParams.get('path')).toBe('/library/Fantasy');
+
+    // A right-click elsewhere while the menu is open moves it to that row.
+    await fantasy.click({ button: 'right' });
+    const box = (await page.getByText('readme.txt').boundingBox())!;
+    await page.mouse.click(box.x + 4, box.y + 4, { button: 'right' });
+    await expect(page.getByRole('menuitem')).toHaveText(['Copy path']);
   });
 
   test('creates excluded folder marker', async ({ page }) => {

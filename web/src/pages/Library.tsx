@@ -27,7 +27,7 @@ import {
   useLibraryFilters,
 } from '../hooks/useLibraryFilters';
 import { scopeColumnSorts } from '../config/columnDefinitions';
-import { FilterTagBar } from '@mediacore/ui-kit';
+import { FilterTagBar, useContextMenu, type ContextMenuPosition } from '@mediacore/ui-kit';
 import { PendingScanList } from '../components/library/PendingScanList';
 import {
   useLibraryQuery,
@@ -64,10 +64,6 @@ import { SelectionContextMenu } from '../components/library/SelectionContextMenu
 import type { SelectionActionsInput } from '../components/library/selectionActions';
 import { BatchToolbar } from '../components/BatchToolbar';
 import { BookAudienceMenu } from '../components/audiobooks/BookAudienceMenu';
-import {
-  useContextMenu,
-  type ContextMenuPosition,
-} from '../components/common/contextMenu/useContextMenu';
 import { useContentPreferences } from '../hooks/useContentPreferences';
 import { LibraryBookGrid } from '../components/library/LibraryBookGrid';
 import { LibraryDialogs } from '../components/library/LibraryDialogs';

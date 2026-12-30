@@ -47,8 +47,7 @@ import {
   type ColumnDef,
 } from '../components/common/ConfigurableTable';
 import { bookPath } from '../lib/pagePaths';
-import { useContextMenu } from '../components/common/contextMenu/useContextMenu';
-import { ContextMenu, type ContextMenuItem } from '../components/common/contextMenu/ContextMenu';
+import { useContextMenu, ContextMenu, type ContextMenuItem } from '@mediacore/ui-kit';
 
 const API_BASE = '/api/v1';
 

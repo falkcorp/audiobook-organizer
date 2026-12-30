@@ -6,7 +6,7 @@ import { Button, Divider, ListItemText, Menu, MenuItem } from '@mui/material';
 import { VisibilityOff as VisibilityOffIcon } from '@mui/icons-material';
 import { setBookAudience, type BookAudienceChange } from '../../services/bookAudience';
 import { useToast } from '../toast/ToastProvider';
-import type { ContextMenuPosition } from '../common/contextMenu/useContextMenu';
+import type { ContextMenuPosition } from '@mediacore/ui-kit';
 import { ShareBooksDialog } from './ShareBooksDialog';
 
 export interface BookAudienceMenuProps {

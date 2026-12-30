@@ -25,8 +25,7 @@ import { UserFootprintDrawer } from './UserFootprintDrawer';
 import type { UsersPageExtensions } from './usersExtensions';
 import { errorText } from './userAccountParts';
 import { SignInRequiredNotice } from '../common/SignInRequiredNotice';
-import { useContextMenu } from '../common/contextMenu/useContextMenu';
-import { ContextMenu, type ContextMenuItem } from '../common/contextMenu/ContextMenu';
+import { useContextMenu, ContextMenu, type ContextMenuItem } from '@mediacore/ui-kit';
 import { apiErrorFromResponse, isSignInRequiredRefusal } from '../../utils/signInRequired';
 import {
   Box,

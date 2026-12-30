@@ -1,4 +1,4 @@
-// file: web/src/components/common/contextMenu/ContextMenu.tsx
+// file: core/web/packages/ui-kit/src/components/contextMenu/ContextMenu.tsx
 // guid: 3cc3410f-71fa-4937-957d-ca3fc0e2a5f4
 //
 // The right-click menu for rows that aren't books (a job in Activity, an

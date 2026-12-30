@@ -220,3 +220,32 @@ describe('LibrarySoftDeletedSection purge breakdown', () => {
     expect(screen.queryByTestId('purge-breakdown')).toBeNull();
   });
 });
+
+describe('LibrarySoftDeletedSection right-click', () => {
+  const rightClick = (title: string) =>
+    fireEvent.contextMenu(within(rowFor(title)).getByText(title), { button: 2, clientX: 5, clientY: 5 });
+  const labels = () => screen.getAllByRole('menuitem').map((i) => i.textContent);
+
+  it('offers opening, Restore and copying, and never the unasked purge', () => {
+    const props = renderSection();
+    rightClick('Never Started');
+    expect(labels()).toEqual(['Open book', 'Open in new tab', 'Restore', 'Copy book id']);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Restore' }));
+    expect(props.onRestoreOne).toHaveBeenCalledWith(clean);
+    expect(props.onPurgeOne).not.toHaveBeenCalled();
+  });
+
+  it('Discard asks first, as its button does', () => {
+    const props = renderSection();
+    rightClick('The Long Listen');
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Discard progress and purge…' }));
+    expect(props.onDiscardProgressOne).not.toHaveBeenCalled();
+    expect(screen.getByText('Discard progress and purge?')).toBeInTheDocument();
+  });
+
+  it('offers no change while a purge runs', () => {
+    renderSection({ purgeInProgress: true });
+    rightClick('The Long Listen');
+    expect(labels()).toEqual(['Open book', 'Open in new tab', 'Copy book id']);
+  });
+});

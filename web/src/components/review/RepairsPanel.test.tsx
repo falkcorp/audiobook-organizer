@@ -2033,3 +2033,39 @@ describe('RepairsPanel — a link to a retired fixer', () => {
     expect(note).not.toHaveTextContent('(retired)');
   });
 });
+
+describe('right-click on a repairs row', () => {
+  const rightClick = async (rowId: string) =>
+    fireEvent.contextMenu(await screen.findByTestId(`repairs-row-${rowId}`), {
+      button: 2,
+      clientX: 5,
+      clientY: 5,
+    });
+  const labels = () => screen.getAllByRole('menuitem').map((i) => i.textContent);
+
+  it('compact: opens the book, ticks the row and shows its details', async () => {
+    renderPanel('compact');
+    await rightClick('g1');
+    expect(labels()).toEqual([
+      'Open book',
+      'Open in new tab',
+      'Show details',
+      'Select',
+      'Copy title',
+      'Copy book id',
+    ]);
+    expect(screen.getByRole('menuitem', { name: 'Open in new tab' })).toHaveAttribute('target', '_blank');
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Select' }));
+    expect(screen.getByRole('checkbox', { name: 'Select Title g1', hidden: true })).toBeChecked();
+    await rightClick('g1');
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Show details' }));
+    expect(screen.getByTestId('repairs-row-detail-g1')).toBeInTheDocument();
+  });
+
+  it('details view: the same menu without the details toggle', async () => {
+    vi.mocked(api.getBooksByIds).mockResolvedValue([]);
+    renderPanel('two-column');
+    await rightClick('g1');
+    expect(labels()).toEqual(['Open book', 'Open in new tab', 'Select', 'Copy title', 'Copy book id']);
+  });
+});

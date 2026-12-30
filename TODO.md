@@ -70,7 +70,7 @@ into one of the curated sections below, is a normal direct edit.
 - [x] **SUBJIX-FRESH-INSTALL** (dropped 2026-12-28, see #5936) A fresh install records `books.side-records-cutover` done without running its Finish, so it never writes the rows-by-subject `subjix` mark and readers fall back to the scan. Have core's fresh install write the mark (the index is empty and complete there).
 - [x] **SIDE-RECORDS-CORPUS-CASE** (dropped 2026-12-28, see #5936) Add an r2corpus case (write_r0_corpus.py) with `taskresult:`/`taskstate:`/`tasksummary:` rows and `head-v1-result:` checkpoints, with answers for level 5. 18i covers it with the in-package corpus in `internal/books/sidecutover/step_test.go`; 18j's prod-copy rehearsal covers real data.
 
-- [ ] **UI-RIGHTCLICK** Right-click menus across the app (owner ask 2026-12-21). Design,
+- [x] **UI-RIGHTCLICK** Right-click menus across the app (owner ask 2026-12-21). Design,
       holes and inventory: `docs/plans/2026-12-21-right-click-menus.md`.
   - [x] PR 1: shared `useContextMenu` hook (Shift+right-click, text fields, links and
         selected text keep the browser menu; keyboard menu key anchors to the row) and
@@ -80,9 +80,8 @@ into one of the curated sections below, is a normal direct edit.
   - [x] PR 3: Activity job rows, Authors and Series list rows (generic `ContextMenu`).
   - [x] PR 4: Users/invites, Collections, Playlists, Book detail file rows, Trashed
         versions.
-  - [ ] Move `useContextMenu`/`ContextMenu` into `@mediacore/ui-kit`, then give the
-        ui-kit File browser rows a right-click menu (include/exclude/copy path). The
-        browser lives in ui-kit, which can't import from web/.
+  - [x] `useContextMenu`/`ContextMenu` moved into `@mediacore/ui-kit`; File browser rows,
+        Repairs rows and trashed books in the Library have a right-click menu.
 
 - [ ] **STALE-BOOK-FILE-PATHS** Compare missing metadata paths against book file rows and mount availability on a library copy. Report stale references separately from offline roots before proposing repairs.
 

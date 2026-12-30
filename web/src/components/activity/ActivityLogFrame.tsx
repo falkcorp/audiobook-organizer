@@ -59,8 +59,6 @@ import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import LinkIcon from '@mui/icons-material/Link';
 import UnfoldMoreIcon from '@mui/icons-material/UnfoldMore';
-import { useContextMenu } from '../common/contextMenu/useContextMenu';
-import { ContextMenu, type ContextMenuItem } from '../common/contextMenu/ContextMenu';
 import CustomCompactDaysField from './CustomCompactDaysField';
 import type {
   ActivityBindings,
@@ -71,7 +69,7 @@ import type {
 import { ApiTimeoutError, isAbortError } from '../../utils/apiFetch';
 import { STORAGE_KEYS } from '../../lib/storageKeys';
 import { useUrlStateSync } from '../../hooks/useUrlState';
-import { useSettledSearch } from '@mediacore/ui-kit';
+import { useSettledSearch, useContextMenu, ContextMenu, type ContextMenuItem } from '@mediacore/ui-kit';
 import {
   activityFiltersDiffer,
   activityUrlOwned,
