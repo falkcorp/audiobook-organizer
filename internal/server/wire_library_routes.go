@@ -106,7 +106,9 @@ func (s *Server) wireLibraryRoutes(
 	protected.DELETE("/books/:id/status", readingH.ClearBookStatus)
 	protected.POST("/books/:id/status/repair", readingH.RepairBookStatus)
 	protected.GET("/me/:status", readingH.ListByStatus)
-	protected.GET("/me/reading-history", s.perm(auth.PermLibraryView), s.newReadingHistoryHandler().Get)
+	historyH := s.newReadingHistoryHandler()
+	protected.GET("/me/reading-history", s.perm(auth.PermLibraryView), historyH.Get)
+	protected.GET("/me/reading-stats", s.perm(auth.PermLibraryView), historyH.Stats)
 
 	// Playlists
 	protected.GET("/playlists", s.perm(auth.PermLibraryView), playlistH.ListPlaylists)
@@ -188,6 +190,7 @@ func (s *Server) wireLibraryRoutes(
 		s.ownerCredRoute(users, http.MethodPost, "/merges/:jid/resume", s.perm("users.manage"), userH.ResumeUserMerge)
 		s.ownerCredRoute(users, http.MethodPost, "/merges/:jid/undo", s.perm("users.manage"), userH.UndoUserMerge)
 		users.GET("/:id/footprint", s.perm("users.manage"), userH.UserFootprint)
+		users.GET("/:id/reading-history", s.perm("users.manage"), historyH.GetForUser)
 		s.ownerCredRoute(users, http.MethodPost, "/:id/merge-into/:target/preview", s.perm("users.manage"), userH.PreviewUserMerge)
 		s.ownerCredRoute(users, http.MethodPost, "/:id/merge-into/:target/apply", s.perm("users.manage"), userH.ApplyUserMerge)
 	}

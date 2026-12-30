@@ -11,9 +11,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -275,14 +277,33 @@ func (s *Server) deleteMasterList(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"deleted": id})
 }
 
-// newReadingHistoryHandler wires the caller's own reading history. The typed
+// newReadingHistoryHandler wires the reading history routes. The typed
 // nil of a store with no Pebble under it is dropped here, not boxed.
 func (s *Server) newReadingHistoryHandler() *handlers.ReadingHistoryHandler {
 	var elsewhere readinghistory.ElsewhereStore
 	if st := database.NewMasterListStoreFromStore(s.storeForWiring()); st != nil {
 		elsewhere = st
 	}
-	return handlers.NewReadingHistoryHandler(s.storeForWiring(), elsewhere)
+	h := handlers.NewReadingHistoryHandler(s.storeForWiring(), elsewhere)
+	if um := s.UserMerge(); um != nil {
+		h.SetAdminRead(um, s.recordHistoryRead)
+	}
+	return h
+}
+
+// recordHistoryRead puts an admin's read of someone else's history in the audit
+// log: who, whose, how much, and never which books.
+func (s *Server) recordHistoryRead(actorID, userID, format string, rows int) {
+	if s.activityService == nil {
+		return
+	}
+	if err := s.activityService.Record(database.ActivityEntry{
+		Timestamp: time.Now().UTC(), Tier: "audit", Type: "reading_history_read", Level: "info", Source: "users",
+		Summary: fmt.Sprintf("Account %s read the reading history of account %s", actorID, userID),
+		Details: map[string]any{"actor_id": actorID, "user_id": userID, "format": format, "rows": rows},
+	}); err != nil {
+		slog.Warn("recording an admin's read of a reading history failed", "err", err)
+	}
 }
 
 // masterListElsewhereDefaultLimit and masterListElsewhereMaxLimit bound one page

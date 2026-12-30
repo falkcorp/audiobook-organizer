@@ -4,6 +4,7 @@
 package handlers
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -17,10 +18,13 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/readinghistory"
 )
 
-// ReadingHistoryHandler serves the caller's own reading history.
+// ReadingHistoryHandler serves the caller's own reading history, and any
+// account's to an admin.
 type ReadingHistoryHandler struct {
 	store     readinghistory.Store
 	elsewhere readinghistory.ElsewhereStore
+	accounts  AccountResolver
+	audit     func(actorID, userID, format string, rows int)
 }
 
 // NewReadingHistoryHandler wires the history. elsewhere may be nil: the library's
@@ -29,19 +33,79 @@ func NewReadingHistoryHandler(store readinghistory.Store, elsewhere readinghisto
 	return &ReadingHistoryHandler{store: store, elsewhere: elsewhere}
 }
 
+// AccountResolver turns a user id from a URL into the stored account's id,
+// false when there is none.
+type AccountResolver interface {
+	ResolveAccount(ctx context.Context, raw string) (string, bool, error)
+}
+
+// SetAdminRead turns on GetForUser. audit records each read.
+func (h *ReadingHistoryHandler) SetAdminRead(accounts AccountResolver, audit func(actorID, userID, format string, rows int)) {
+	h.accounts, h.audit = accounts, audit
+}
+
+// GetForUser is Get for another account, for an admin (users.manage). Each read
+// is recorded in the audit log. Books hidden from the admin stay left out.
+// GET /api/v1/users/:id/reading-history
+func (h *ReadingHistoryHandler) GetForUser(c *gin.Context) {
+	if h.accounts == nil {
+		httputil.RespondWithServiceUnavailable(c, "accounts are not available on this server")
+		return
+	}
+	id, found, err := h.accounts.ResolveAccount(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		httputil.InternalError(c, "read user", err)
+		return
+	}
+	if !found {
+		httputil.RespondWithNotFound(c, "user", "")
+		return
+	}
+	h.serve(c, id)
+}
+
+// Stats answers the caller's listening statistics, months and years in tz.
+// GET /api/v1/me/reading-stats?tz=America/New_York
+func (h *ReadingHistoryHandler) Stats(c *gin.Context) {
+	loc, ok := queryZone(c)
+	if !ok {
+		return
+	}
+	res, err := readinghistory.For(c.Request.Context(), h.store, h.elsewhere, CallingUserID(c),
+		readinghistory.Filter{Statuses: readinghistory.StatsStatuses, Elsewhere: true})
+	if err != nil {
+		httputil.InternalError(c, "failed to read the reading history", err)
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	httputil.RespondWithOK(c, readinghistory.Summarize(res, loc))
+}
+
+// queryZone reads tz (UTC when absent), answering 400 for one there is not.
+func queryZone(c *gin.Context) (*time.Location, bool) {
+	tz := c.Query("tz")
+	if tz == "" {
+		return time.UTC, true
+	}
+	loc, err := time.LoadLocation(tz)
+	if err != nil || tz == "Local" {
+		httputil.RespondWithBadRequest(c, "tz must be a time zone name such as America/New_York")
+		return nil, false
+	}
+	return loc, true
+}
+
 // Get answers the caller's history as JSON, or as a CSV download.
 // GET /api/v1/me/reading-history?status=finished,abandoned&from=2026-01-01&to=2026-12-31&tz=America/New_York&elsewhere=false&format=csv
 //
 // from and to are days in tz (UTC when absent), both included.
-func (h *ReadingHistoryHandler) Get(c *gin.Context) {
-	loc := time.UTC
-	if tz := c.Query("tz"); tz != "" {
-		l, err := time.LoadLocation(tz)
-		if err != nil || tz == "Local" {
-			httputil.RespondWithBadRequest(c, "tz must be a time zone name such as America/New_York")
-			return
-		}
-		loc = l
+func (h *ReadingHistoryHandler) Get(c *gin.Context) { h.serve(c, CallingUserID(c)) }
+
+// serve answers userID's history to the caller.
+func (h *ReadingHistoryHandler) serve(c *gin.Context, userID string) {
+	loc, ok := queryZone(c)
+	if !ok {
+		return
 	}
 	f := readinghistory.Filter{Elsewhere: c.Query("elsewhere") != "false"}
 	for s := range strings.SplitSeq(c.Query("status"), ",") {
@@ -76,13 +140,16 @@ func (h *ReadingHistoryHandler) Get(c *gin.Context) {
 		return
 	}
 
-	res, err := readinghistory.For(c.Request.Context(), h.store, h.elsewhere, CallingUserID(c), f)
+	res, err := readinghistory.For(c.Request.Context(), h.store, h.elsewhere, userID, f)
 	if err != nil {
 		httputil.InternalError(c, "failed to read the reading history", err)
 		return
 	}
 	if res.Unreadable > 0 {
 		slog.Warn("reading history: some records could not be read", "unreadable", res.Unreadable)
+	}
+	if actor := CallingUserID(c); actor != userID && h.audit != nil {
+		h.audit(actor, userID, format, len(res.Rows))
 	}
 	c.Header("Cache-Control", "no-store")
 	if c.Query("download") != "" || format == "csv" {
