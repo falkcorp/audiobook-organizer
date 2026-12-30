@@ -4,6 +4,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -16,17 +17,17 @@ import (
 var errNoOrganizeService = errors.New("organize service is not wired")
 
 // PlanLateFiles implements maintenance.LateFileAdder.
-func (s *Server) PlanLateFiles(sourceID string) (*organizer.LateFiles, error) {
+func (s *Server) PlanLateFiles(ctx context.Context, sourceID string) (*organizer.LateFiles, error) {
 	if s.organizeService == nil {
 		return nil, errNoOrganizeService
 	}
-	return s.organizeService.PlanLateFiles(sourceID)
+	return s.organizeService.PlanLateFiles(ctx, sourceID)
 }
 
 // AddLateFiles implements maintenance.LateFileAdder.
-func (s *Server) AddLateFiles(sourceID string) (int, error) {
+func (s *Server) AddLateFiles(ctx context.Context, sourceID string) (int, error) {
 	if s.organizeService == nil {
 		return 0, errNoOrganizeService
 	}
-	return s.organizeService.AddLateFiles(sourceID, logger.New("server.late-files"))
+	return s.organizeService.AddLateFiles(ctx, sourceID, logger.New("server.late-files"))
 }
