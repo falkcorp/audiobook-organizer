@@ -5000,16 +5000,11 @@ into one of the curated sections below, is a normal direct edit.
       location, and so one bad track does not reject the whole batch forever.
       Done means a regression test plus a clean write-back pass.
 
-- [ ] **UI-SEARCH-IDENTITY** The per-book UI metadata search caches rows with
-      empty identity fields. `internal/server/handlers/metadata/handler.go:556`
-      calls `FetchAndCache` only on a plain fetch, where query, author,
-      narrator and series are all `""`. The cached row's `SourceHash` is
-      therefore `hashSearchInputs(id, "", "", "", "")`, which no
-      current-fields recompute ever matches. Every UI-fetched candidate then
-      fails the bulk apply's identity leg as `identity_stale`, which no owner
-      review can lift. Done means the plain fetch hashes the book's actual
-      title and author (the same shape the batch fetch records), with a test
-      that a UI-fetched row passes `ValidateCachedIdentityForBook`.
+- [x] **UI-SEARCH-IDENTITY** Done: a book's own search from the UI records the
+      title and author it searched for, as the batch fetch does, so a bulk apply
+      takes its results. Older rows recorded without them pass on their search
+      fingerprint. An empty refresh from the dialog no longer wipes the
+      candidates the batch fetch found.
 
 - [ ] **WRITEBACK-STALE-PATHS** Tag write-back fails on stale `book_file`
       paths of version-linked books. In op `01M3HX18SKGSV08MC7R6XFKR3D`, 10
