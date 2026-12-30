@@ -31,7 +31,7 @@ func CheckPerUserNeedsIndex(n Node) error {
 	if !perUserNeedsTree(n) {
 		return nil
 	}
-	return &PerUserValueError{Reason: "this search puts a read_status, progress_pct or last_played term under an OR " +
+	return &PerUserValueError{Reason: "this search puts a read_status, progress_pct, last_played or user_rating term under an OR " +
 		"or a NOT over a group, which needs the search index; the index is starting up or rebuilding, " +
 		"so try again in a moment"}
 }

@@ -46,6 +46,9 @@ export const PER_USER_SEARCH_FIELDS: readonly string[] = [
   'read_status',
   'progress_pct',
   'last_played',
+  'user_rating_overall',
+  'user_rating_story',
+  'user_rating_performance',
 ] as const;
 
 /**
@@ -212,6 +215,9 @@ export const SEARCH_FIELDS: readonly string[] = [
   'read_status',
   'progress_pct',
   'last_played',
+  'user_rating_overall',
+  'user_rating_story',
+  'user_rating_performance',
   // Dates (server: internal/search/relative_date.go): date_added and
   // date_modified are indexed; `added` and `modified` are their aliases. All
   // take YYYY-MM-DD, now, or an offset such as -30d (see queryGrammar.ts).

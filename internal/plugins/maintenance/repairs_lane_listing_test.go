@@ -47,6 +47,7 @@ var laneOrder = []struct {
 	{"maintenance.version-twin-metadata", repairs.GroupMetadata, "Copy metadata from another version"},
 	{"maintenance.auto-filled-status", repairs.GroupMetadata, "Fix the status of books a fetch filled"},
 	{outdatedNamesFixerID, repairs.GroupMetadata, "Fix files that hold an old author or series"},
+	{ownerRatingsFixerID, repairs.GroupMetadata, "Copy old shared ratings to the owner"},
 
 	{"reconcile.missing-files", repairs.GroupFiles, "Relink missing files to files on disk"},
 	{bookFolderSizeFixerID, repairs.GroupFiles, "Fix books showing one file's path and size"},

@@ -53,6 +53,10 @@ var perUserFieldSet = map[string]struct{}{
 	"read_status":  {},
 	"progress_pct": {},
 	"last_played":  {},
+	// The viewer's own stars (UserBookState.Rating), 0 to 5.
+	"user_rating_overall":     {},
+	"user_rating_story":       {},
+	"user_rating_performance": {},
 }
 
 // TranslateAt converts an AST into a Bleve query plus any per-user filters.

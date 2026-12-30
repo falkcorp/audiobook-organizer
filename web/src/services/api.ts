@@ -291,11 +291,6 @@ export interface Book {
   metadata_review_status?: string;
   last_written_at?: string;
   file_exists?: boolean;
-  // User ratings (RATE-1/RATE-2)
-  user_rating_overall?: number | null;
-  user_rating_story?: number | null;
-  user_rating_performance?: number | null;
-  user_rating_notes?: string | null;
   // Audible runtime fields (DUR PR #549)
   audible_runtime_min?: number | null;
   duration_delta_sec?: number | null;
@@ -2199,9 +2194,30 @@ export interface RatingPatchBody {
   notes?: string | null;
 }
 
-// patchAudiobookRating sends a partial rating update for a single book.
-// Only fields present in body are touched; omitted fields are unchanged.
-export async function patchAudiobookRating(bookId: string, body: RatingPatchBody): Promise<Book> {
+// BookRating is the signed-in person's own rating of a book.
+export interface BookRating {
+  overall?: number;
+  story?: number;
+  performance?: number;
+  notes?: string;
+  rated_at?: string;
+}
+
+// getBookRating returns the caller's own rating, or null when they have none.
+export async function getBookRating(bookId: string): Promise<BookRating | null> {
+  const response = await apiFetch(`${API_BASE}/audiobooks/${bookId}/rating`);
+  if (!response.ok) {
+    throw await buildApiError(response, 'Failed to load your rating');
+  }
+  return (await response.json()).data ?? null;
+}
+
+// patchAudiobookRating changes the caller's own rating of one book and returns
+// it. Only fields present in body are touched; omitted fields are unchanged.
+export async function patchAudiobookRating(
+  bookId: string,
+  body: RatingPatchBody
+): Promise<BookRating | null> {
   const response = await apiFetch(`${API_BASE}/audiobooks/${bookId}/rating`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
@@ -2210,7 +2226,7 @@ export async function patchAudiobookRating(bookId: string, body: RatingPatchBody
   if (!response.ok) {
     throw await buildApiError(response, 'Failed to update rating');
   }
-  return response.json();
+  return (await response.json()).data ?? null;
 }
 
 // batchUpdateBooks applies the same metadata updates to every

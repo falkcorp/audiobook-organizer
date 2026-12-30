@@ -4023,6 +4023,27 @@ Parallelism.kind = 2
 Parallelism.n = 4
 Parallelism.reason = "I/O-bound: point reads and ffprobe header reads"
 
+== books.repairs.maintenance.owner-ratings
+Title = "Copy old shared ratings to the owner"
+Help = "Ratings used to belong to the book and everyone saw the same stars. Now each person has their own. This copies the old ratings to the server's owner: the active account with the configured owner email, or the only active administrator. Another person can be named with the plan param user_id. A book that person has already rated is left alone. Nothing else about the book or their listening changes. Undo with the apply operation's revert, which refuses a book rated or listened to since."
+Effects.declared = true
+Effects.writes = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"} {Module="books" Kind="user_state"} {Module="books" Kind="operations"}]
+Effects.perItem = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"}]
+Effects.previewReads = true
+Perms.Start = req:22251990
+Perms.Manage = req:db0672bc
+Perms.Approve = req:22251990
+Perms.View = req:31851d1e
+Resume = continue
+ConcurrencyKey = "books.repairs.apply"
+PreviewKey = "books.repairs.plan"
+Priority = 2
+Timeout = 6h0m0s
+Approval.PlanRequired = true
+Parallelism.kind = 2
+Parallelism.n = 4
+Parallelism.reason = "I/O-bound: point reads and ffprobe header reads"
+
 == books.repairs.maintenance.partial-download-copies
 Title = "Fix copies made from unfinished downloads"
 Help = "Preview only. Organizing a book copies its files into the library. When the files belonged to a torrent that was still downloading, the copy can be cut short or hold stretches of empty bytes, and it plays as a broken book. This lists those copies. A copy is called partial only when two things agree: it was made before the torrent finished (or the file it came from is still unfinished), and its bytes show it (smaller than the size the torrent expects, a stretch of empty bytes, a source file that has changed since, or files of the book missing from the copy). One of the two alone is listed as not proven, and held. A proven partial copy of a still-unfinished file is listed as waiting: the fix will hand the book back to its source until the torrent finishes. A proven partial copy of a finished torrent whose complete file checks out on disk is listed as re-copyable: the fix will re-copy the complete file and keep the broken one aside. Copies are found through their file records' torrent, through a path inside a torrent's folder, and through the download folder itself; one the download folder holds that no torrent claims is listed as unlinked. Anything that cannot be checked (a file that cannot be read, a torrent with no completion time or in an unreliable state, a record marked missing) is listed as unverifiable, never as fine. A book holding the files of two downloads for one track is listed as a fold-in to detach, and never offered a re-copy. Torrents Deluge no longer knows are listed, never assumed complete. If Deluge cannot be reached every linked copy is listed as not judged, and nothing is guessed. Nothing is written; this fixer has no Apply control yet. Doctor Who, Big Finish, Torchwood and Battlestar Galactica books are left for the owner."

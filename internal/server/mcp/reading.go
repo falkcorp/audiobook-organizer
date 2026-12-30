@@ -4,6 +4,7 @@
 package mcp
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strconv"
@@ -39,6 +40,7 @@ type readRow struct {
 	Active    *time.Time `json:"last_activity_at,omitempty"`
 	Progress  int        `json:"progress_percent"`
 	Elsewhere bool       `json:"read_elsewhere,omitempty"`
+	Rating    *rating    `json:"my_rating,omitempty"`
 }
 
 type myReadingOut struct {
@@ -108,7 +110,8 @@ func myReading() Tool {
 		out.Note = strings.Join(notes, " ")
 		for _, r := range rows {
 			row := readRow{ID: r.BookID, Title: r.Title, Authors: r.Authors, Series: r.Series, Narrators: r.Narrators, Hours: hours(r.DurationSeconds),
-				Status: r.Status, Finished: r.FinishedAt, Active: r.LastActivityAt, Progress: r.ProgressPct, Elsewhere: r.Source == readinghistory.SourceElsewhere}
+				Status: r.Status, Finished: r.FinishedAt, Active: r.LastActivityAt, Progress: r.ProgressPct, Elsewhere: r.Source == readinghistory.SourceElsewhere,
+				Rating: ratingFrom(r.Rating, maxListNotes)}
 			if r.SeriesNumber != nil {
 				row.Number = strconv.Itoa(*r.SeriesNumber)
 			}
@@ -154,7 +157,7 @@ func markOf(st *database.UserBookState) mark {
 	if st == nil {
 		return mark{Status: database.UserBookStatusUnstarted}
 	}
-	return mark{Status: st.Status, Finished: st.FinishedAt, Progress: st.ProgressPct}
+	return mark{Status: cmp.Or(st.Status, database.UserBookStatusUnstarted), Finished: st.FinishedAt, Progress: st.ProgressPct}
 }
 
 func markBooks() Tool {

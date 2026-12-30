@@ -5,6 +5,19 @@
 
 **Model:** Opus · **Effort:** L · **Topic:** `per-user-ratings` · Start with [README.md](README.md). Two PRs: storage, then web and tool.
 
+## As built
+
+It differs from the steps below in four places:
+
+- The rating is `UserBookState.Rating`, not a new `urating:` family. Merges, their undo, account
+  merges, purges and deletes already carry that row, so they carry the rating. No store level
+  change. An older binary drops the ratings of rows it rewrites.
+- Taking a rating back leaves an empty dated one, so an older rating cannot return in a merge.
+- The book's JSON no longer has `user_rating_*`. The web app reads `GET /audiobooks/:id/rating`,
+  so no cached list can carry one person's rating to another.
+- There is no fallback for the owner's reads. The repair `maintenance.owner-ratings` copies the
+  old values; until it has run, nobody sees them.
+
 ## The gap
 
 `Book.UserRatingOverall/Story/Performance/Notes` is one set of values per book, shared by

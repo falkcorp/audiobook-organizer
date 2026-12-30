@@ -748,7 +748,9 @@ func lastUpdateMs(pos database.UserPosition, state *database.UserBookState) int6
 		if ms := msEpoch(state.LastActivityAt); ms > 0 {
 			return ms
 		}
-		if ms := msEpoch(state.UpdatedAt); ms > 0 {
+		// Not for a row that holds only a rating: rating a book is not a listen,
+		// and a new stamp would beat a position the client has yet to send.
+		if ms := msEpoch(state.UpdatedAt); ms > 0 && state.Status != "" {
 			return ms
 		}
 	}
