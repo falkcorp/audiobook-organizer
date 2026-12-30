@@ -89,7 +89,7 @@ func (orgSvc *Service) addLateFiles(ctx context.Context, books []database.Book, 
 					return nil
 				}
 			}
-			n, err := orgSvc.addLateFilesToCopy(b.ID, root, false, log)
+			n, err := orgSvc.addLateFilesToCopy(ctx, b.ID, root, false, log)
 			switch {
 			case err != nil:
 				log.Warn("Organize: late files of %s not added to its library copy: %v", b.ID, err)
@@ -133,15 +133,21 @@ type lateFilesPlan struct {
 // addLateFilesToCopy is addLateFiles for one book, which the caller holds. It
 // adds nothing unless the library copy is still exactly what was made from the
 // files the book had then: a copy that was joined, trimmed or renumbered since
-// is somebody's repair, and files taken off it must not come back.
+// is somebody's repair, and files taken off it must not come back. Nor does it
+// add audio the copy has already (checkLateAudioIsNew).
 //
 // Late files can play before the copy's own ("CD 1" after "CD 2"). The copy's
 // files are then renamed and renumbered to the places they have in the whole
 // book, and listening positions, bookmarks and chapters move with them.
-func (orgSvc *Service) addLateFilesToCopy(sourceID, root string, anyAge bool, log logger.Logger) (int, error) {
+func (orgSvc *Service) addLateFilesToCopy(ctx context.Context, sourceID, root string, anyAge bool, log logger.Logger) (int, error) {
 	p, err := orgSvc.planLateFiles(sourceID, root, anyAge)
 	if err != nil || p == nil {
 		return 0, err
+	}
+	if !anyAge { // the reviewed repair has just checked it (AddLateFiles)
+		if err := checkLateAudioIsNew(ctx, p.have, p.late); err != nil {
+			return 0, err
+		}
 	}
 	unlock := lockInPlaceDestinations(p.paths...)
 	defer unlock()
