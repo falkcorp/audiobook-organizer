@@ -1,0 +1,173 @@
+// file: internal/plugins/maintenance/file_hash_fixer_test.go
+// guid: e2b7094d-6c51-4a83-8f1e-3d90b5a7c618
+
+package maintenance
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
+	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/filehash"
+	"github.com/falkcorp/audiobook-organizer/internal/fileops"
+	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/repairrun"
+)
+
+type fhLibrary struct {
+	t    *testing.T
+	st   *database.PebbleStore
+	root string
+}
+
+func newFHLibrary(t *testing.T) *fhLibrary {
+	t.Helper()
+	st, err := database.NewPebbleStoreInMemory(t.TempDir())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = st.Close() })
+	return &fhLibrary{t: t, st: st, root: t.TempDir()}
+}
+
+func (l *fhLibrary) fixer() *fileHashFixer {
+	return newFileHashFixer(&Plugin{deps: fakeDeps{store: l.st}})
+}
+
+// file writes a file of size bytes and its row; hash makes the stored value.
+func (l *fhLibrary) file(name string, size int64, hash func(path string) string, edit func(*database.BookFile)) *database.BookFile {
+	l.t.Helper()
+	path := filepath.Join(l.root, name+".mp3")
+	require.NoError(l.t, os.WriteFile(path, append(bytes.Repeat([]byte(name), 300_000), 'x'), 0o600))
+	require.NoError(l.t, os.Truncate(path, size)) // sparse above the content
+	b, err := l.st.CreateBook(&database.Book{Title: name, FilePath: path, Format: "mp3"})
+	require.NoError(l.t, err)
+	row := &database.BookFile{BookID: b.ID, FilePath: path, FileSize: size, Format: "mp3", FileHash: hash(path)}
+	if edit != nil {
+		edit(row)
+	}
+	require.NoError(l.t, l.st.CreateBookFile(row))
+	return row
+}
+
+func (l *fhLibrary) head(path string) string {
+	h, err := fhHeadHash(path)
+	require.NoError(l.t, err)
+	return h
+}
+
+func (l *fhLibrary) right(path string) string {
+	h, err := filehash.BookFileHash(path)
+	require.NoError(l.t, err)
+	return h
+}
+
+func (l *fhLibrary) whole(path string) string {
+	h, _, err := fileops.ComputeFileHashAndSize(path)
+	require.NoError(l.t, err)
+	return h
+}
+
+func (l *fhLibrary) get(f *database.BookFile) *database.BookFile {
+	l.t.Helper()
+	got, err := l.st.GetBookFileByID(f.BookID, f.ID)
+	require.NoError(l.t, err)
+	require.NotNil(l.t, got)
+	return got
+}
+
+func (l *fhLibrary) plan(params string) (*repairs.PlanResult, map[string]repairs.Row) {
+	l.t.Helper()
+	res, err := repairrun.Plan(context.Background(), l.fixer(), json.RawMessage(params), repairrun.Deps{Guard: l.st})
+	require.NoError(l.t, err)
+	rows := map[string]repairs.Row{}
+	for _, r := range res.Rows {
+		rows[r.RowID] = r
+	}
+	return res, rows
+}
+
+func TestFileHashFixer(t *testing.T) {
+	const small, large = 3 << 20, filehash.Threshold + 4096
+	l := newFHLibrary(t)
+	head := l.file("Robin", small, l.head, nil)
+	whole := l.file("Oracle", large, l.whole, nil)
+	right := l.file("Alfred", small, l.right, nil)
+	tiny := l.file("Ace", 1000, l.head, nil) // all of it is in the first megabyte
+	changed := l.file("Joker", small, func(string) string { return "0badc0de" }, nil)
+	resized := l.file("Bane", small, l.head, func(f *database.BookFile) { f.FileSize++ })
+	raced := l.file("Riddler", small, l.head, nil)
+	scanned := l.file("Batgirl", small, l.head, func(f *database.BookFile) { f.OriginalFileHash = f.FileHash })
+
+	res, rows := l.plan("")
+	require.Len(t, rows, 5, "%v", rows)
+	require.Equal(t, fhClassHead, rows[head.ID].Class)
+	require.Equal(t, fhClassWhole, rows[whole.ID].Class)
+	require.Equal(t, l.right(head.FilePath), rows[head.ID].Proposed["file_hash"])
+	require.Equal(t, fhSkipChanged, rows[changed.ID].Skipped, "changed content is the scanner's to notice")
+	require.Equal(t, fhSkipSize, rows[resized.ID].Skipped)
+	for _, f := range []*database.BookFile{right, tiny, scanned} {
+		require.NotContains(t, rows, f.ID)
+	}
+
+	// Another writer changed this row after the plan.
+	_, err := l.st.ModifyBookFile(raced.BookID, raced.ID, func(f *database.BookFile) error { f.FileHash = "newer"; return nil })
+	require.NoError(t, err)
+
+	const opID = "op-file-hash"
+	w := repairs.NewWriter(l.st, l.st, fileHashFixerID, "bulk_update", "repairs-").WithJournal(l.st, l.st, opID)
+	out, err := repairrun.Apply(context.Background(), l.fixer(), res, "plan-1", []string{head.ID, whole.ID, raced.ID},
+		repairrun.Deps{Guard: l.st, Writer: w, OpID: opID})
+	require.NoError(t, err)
+	require.Equal(t, 2, out.Applied, "%v", out.ByOutcome)
+	require.Equal(t, 1, out.ByOutcome[repairs.OutcomeChangedSincePlan], "%v", out.ByOutcome)
+	require.Equal(t, l.right(head.FilePath), l.get(head).FileHash)
+	require.Equal(t, l.right(whole.FilePath), l.get(whole).FileHash)
+	require.Equal(t, "newer", l.get(raced).FileHash)
+	_, rows = l.plan("")
+	require.NotContains(t, rows, head.ID, "a corrected row is not listed again")
+
+	rev, err := audiobooks.NewRevertService(l.st).RevertOperation(opID)
+	require.NoError(t, err)
+	require.Equal(t, 2, rev.Restored)
+	require.Equal(t, head.FileHash, l.get(head).FileHash)
+	require.Equal(t, whole.FileHash, l.get(whole).FileHash)
+}
+
+// The original hash holding the same wrong digest follows, and comes back.
+func TestFileHashFixer_OriginalHash(t *testing.T) {
+	l := newFHLibrary(t)
+	same := func(f *database.BookFile) { f.OriginalFileHash = f.FileHash }
+	loose := l.file("Batgirl", 3<<20, l.head, same)
+	frozen := l.file("Huntress", 3<<20, l.head, func(f *database.BookFile) {
+		same(f)
+		f.OriginalFileHashKind = database.FileHashKindSampled
+	})
+	other := l.file("Penguin", 3<<20, l.head, same)
+	res, rows := l.plan(`{"book_ids": ["` + loose.BookID + `","` + frozen.BookID + `"]}`)
+	require.NotContains(t, rows, other.ID)
+	_, all := l.plan(`{"all": true}`)
+	require.Contains(t, all, other.ID)
+
+	const opID = "op-original-hash"
+	w := repairs.NewWriter(l.st, l.st, fileHashFixerID, "bulk_update", "repairs-").WithJournal(l.st, l.st, opID)
+	out, err := repairrun.Apply(context.Background(), l.fixer(), res, "plan-1", []string{loose.ID, frozen.ID},
+		repairrun.Deps{Guard: l.st, Writer: w, OpID: opID})
+	require.NoError(t, err)
+	require.Equal(t, 2, out.Applied, "%v", out.ByOutcome)
+	require.Equal(t, l.right(loose.FilePath), l.get(loose).OriginalFileHash)
+	require.Equal(t, l.right(frozen.FilePath), l.get(frozen).FileHash)
+	require.Equal(t, frozen.OriginalFileHash, l.get(frozen).OriginalFileHash, "a frozen original is never rewritten")
+
+	_, err = audiobooks.NewRevertService(l.st).RevertOperation(opID)
+	require.NoError(t, err)
+	for _, f := range []*database.BookFile{loose, frozen} {
+		require.Equal(t, f.FileHash, l.get(f).FileHash)
+		require.Equal(t, f.OriginalFileHash, l.get(f).OriginalFileHash)
+	}
+}
