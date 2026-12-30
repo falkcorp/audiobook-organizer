@@ -57,6 +57,7 @@ test.describe('paths: the shell-era addresses (F9-03)', () => {
     expect(paths.operations).toBe('/activity');
     expect(paths.activity).toBe('/activity');
     expect(paths.review).toBe('/books/review');
+    expect(paths.files).toBe('/books/files');
     expect(paths.dedup).toBe('/dedup');
     expect(paths.dedupLabels).toBe('/dedup/labels');
     expect(paths.authorsDedup).toBe('/authors/dedup');
@@ -119,6 +120,7 @@ test.describe('paths: the shell-era addresses (F9-03)', () => {
       authors: pagePaths.authors,
       collections: pagePaths.collections,
       review: pagePaths.review,
+      files: pagePaths.files,
     } as const;
     for (const [key, value] of Object.entries(shared)) {
       expect(paths[key as keyof typeof shared], `paths.${key}`).toBe(value);

@@ -36,6 +36,7 @@ export const paths = {
   operations: '/activity',
   activity: '/activity',
   review: `${BOOKS_BASE}/review`,
+  files: `${BOOKS_BASE}/files`,
   // Former dedup addresses. The server redirects them into Review
   // (internal/books/ui_redirects.go), as the client did before F9-03.
   dedup: '/dedup',
@@ -67,6 +68,11 @@ export function bookPath(id: string, query?: string): string {
 /** Settings, optionally at a books panel (`paths` gives `/settings/books.paths`). */
 export function settingsPath(panel?: string): string {
   return panel ? `${paths.settings}/books.${panel}` : paths.settings;
+}
+
+/** The File Browser opened at a server folder. */
+export function filesPath(folder: string): string {
+  return withQuery(paths.files, `path=${encodeURIComponent(folder)}`);
 }
 
 /** The review page with a query string (`lane=dupes&layer=exact`). */

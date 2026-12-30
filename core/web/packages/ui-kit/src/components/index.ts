@@ -17,6 +17,15 @@ export {
   type UseConfigurableTableOptions,
   type UseConfigurableTableResult,
 } from './ConfigurableTable';
+export { ContextMenu, type ContextMenuItem } from './contextMenu/ContextMenu';
+export { ContextMenuHint } from './contextMenu/ContextMenuHint';
+export {
+  keepNativeMenu,
+  menuPosition,
+  useContextMenu,
+  type ContextMenuControl,
+  type ContextMenuPosition,
+} from './contextMenu/useContextMenu';
 export { ErrorBoundary, type ErrorBoundaryProps } from './ErrorBoundary';
 export { FilterTagBar, type FilterChipColor, type FilterTag, type FilterTagBarProps } from './FilterTagBar';
 export { KeyboardShortcutsDialog, type KeyboardShortcutsDialogProps, type ShortcutHelpEntry } from './KeyboardShortcutsDialog';

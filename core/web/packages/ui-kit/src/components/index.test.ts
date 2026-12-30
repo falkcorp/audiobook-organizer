@@ -9,12 +9,17 @@ describe('ui-kit root exports the components', () => {
     'AnnouncementBanner',
     'BulkConfirmDialog',
     'ColumnPicker',
+    'ContextMenu',
+    'ContextMenuHint',
     'ErrorBoundary',
     'FilterTagBar',
     'KeyboardShortcutsDialog',
     'ResizableHeaderCell',
     'ServerFileBrowser',
+    'keepNativeMenu',
+    'menuPosition',
     'useConfigurableTable',
+    'useContextMenu',
   ])('%s', (name) => {
     expect(['function', 'object']).toContain(typeof (root as Record<string, unknown>)[name]);
   });

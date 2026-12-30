@@ -13,7 +13,7 @@ import { Link as RouterLink } from 'react-router';
 import { Box, Button, Checkbox, Chip, Link, Stack, Tooltip, Typography } from '@mui/material';
 import type { RepairOutcome, RepairRow, RepairRowResult } from '../../../services/api';
 import { trialBlocksApply, type RepairsLane } from '../lanes/useRepairsLane';
-import { isSelectableRow, memberCounts, rowMembers } from './rowHelpers';
+import { canTickRow, memberCounts, rowMembers } from './rowHelpers';
 import { bookPath } from '../../../lib/pagePaths';
 
 export interface RepairsViewProps {
@@ -93,9 +93,7 @@ export function RowTitle({ row }: { row: RepairRow }) {
  * mixed page cannot offer one.
  */
 export function RowCheckbox({ row, repairs }: { row: RepairRow } & RepairsViewProps) {
-  if (!isSelectableRow(row, repairs.settledRowIds)) return null;
-  // A fixer that only previews has nothing to apply, so nothing to tick.
-  if (repairs.selectedFixer?.plan_only) return null;
+  if (!canTickRow(row, repairs)) return null;
   return (
     <Checkbox
       size="small"

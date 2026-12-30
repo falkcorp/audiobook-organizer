@@ -3,7 +3,7 @@
 
 # Right-click menus across the app
 
-Status: **PRs 1-4 built.** Left: File browser rows, after the hook moves to ui-kit (§4 row 7).
+Status: **done** (2026-12-29). The hook and the generic menu live in `@mediacore/ui-kit`.
 Todo: `UI-RIGHTCLICK`. Parent plan: `2026-12-21-review-and-library-usability.md` row 12.
 
 ## 1. The ask (owner, 2026-12-21)
@@ -14,7 +14,7 @@ page or item under the pointer, the way Google Drive and the AWS console do.
 ## 2. Design
 
 - **One hook, caller-owned items.** `useContextMenu<T>()`
-  (`web/src/components/common/contextMenu/useContextMenu.ts`) returns
+  (`core/web/packages/ui-kit/src/components/contextMenu/useContextMenu.ts`) returns
   `openAt(event, target)` for `onContextMenu`, plus `menuProps` to spread onto an MUI
   `<Menu>`. The hook decides *whether* and *where*; the caller decides *what*. A book
   row passes the control to its existing `BookRowMenu` (`context` prop), so right-click
@@ -55,7 +55,10 @@ page or item under the pointer, the way Google Drive and the AWS console do.
 | 5 | Authors, Series list rows (and the books shown when a row is expanded) | Open author page / new tab, show books, select, rename, aliases, split, copy name, delete (only where the row offers it) | PR 3 |
 | 6 | Users and invites, Collections, Playlists list rows | The row's own buttons under the same conditions, plus copy username / email, open / open in new tab. Users-page extension row actions are components, not verbs, so they stay on the row only | PR 4 |
 | 7 | Book detail file rows, Trashed versions | File rows: file info or relocate (what the click does), select, copy path. Versions: open book, restore, purge, retry purge, hard delete, each keeping its confirm() | PR 4 |
-| 7b | File browser entries | The browser is `@mediacore/ui-kit`'s and can't import from `web/`. Needs `useContextMenu`/`ContextMenu` moved into ui-kit first | later |
+| 7b | File browser entries (the page and the folder pickers) | Open folder, Open in new tab (the page only), Copy path, Include in / Exclude from scan. The hook and `ContextMenu` moved into ui-kit for this | PR 5 |
+| 8 | Repairs rows, all three views | Open book / new tab, details, select, copy title / book id. Not the owner's Apply: it writes, so it stays behind its own button | PR 5 |
+| 9 | Trashed books in the Library | Open book / new tab, Restore, Discard progress and purge (asks first), copy. Not "Purge now": it deletes for good without asking | PR 5 |
+| — | Author, series, narrator and publisher duplicate groups, AI scans, Works | None: these rows are groups or works, not one item, and every action is already a visible button on the card | none |
 | — | Phone app, settings forms, dialogs | Browser menu (forms are text fields; phone has tap UI) | none |
 
 Rule for every row: the right-click menu offers **only** what the row already offers
@@ -63,7 +66,7 @@ Rule for every row: the right-click menu offers **only** what the row already of
 
 Non-book rows use the generic `ContextMenu` (items built by the page from its
 own handlers). It imports react, react-router and MUI only, so the Activity frame
-(bound for core) can use it; it moves to ui-kit with the frame.
+(bound for core) and ui-kit's own File browser can use it.
 
 ## 5. Test strategy
 

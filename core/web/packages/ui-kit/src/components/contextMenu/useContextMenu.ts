@@ -1,4 +1,4 @@
-// file: web/src/components/common/contextMenu/useContextMenu.ts
+// file: core/web/packages/ui-kit/src/components/contextMenu/useContextMenu.ts
 // guid: 10056871-e540-4253-b108-2e22e8873004
 //
 // App-wide right-click menus (todo UI-RIGHTCLICK). A list or row calls

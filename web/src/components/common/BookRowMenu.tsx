@@ -37,8 +37,7 @@ import * as api from '../../services/api';
 import { bookPath } from '../../lib/pagePaths';
 import { useToast } from '../toast/ToastProvider';
 import { MetadataSearchDialog } from '../audiobooks/MetadataSearchDialog';
-import type { ContextMenuControl } from './contextMenu/useContextMenu';
-import { ContextMenuHint } from './contextMenu/ContextMenuHint';
+import { type ContextMenuControl, ContextMenuHint } from '@mediacore/ui-kit';
 
 export type BookRowAction =
   'open' | 'openNewTab' | 'search' | 'retry' | 'noMatch' | 'copyPath' | 'copyId';

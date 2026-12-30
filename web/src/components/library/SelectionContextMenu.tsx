@@ -4,8 +4,7 @@
 // Right-click on one of several selected books: the selection bar's actions,
 // for all of the selected books, at the pointer.
 
-import { ContextMenu, type ContextMenuItem } from '../common/contextMenu/ContextMenu';
-import type { ContextMenuControl } from '../common/contextMenu/useContextMenu';
+import { ContextMenu, type ContextMenuItem, type ContextMenuControl } from '@mediacore/ui-kit';
 import { useSelectionActions, type SelectionActionsInput } from './selectionActions';
 
 export interface SelectionContextMenuProps extends SelectionActionsInput {

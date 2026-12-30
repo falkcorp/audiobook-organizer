@@ -38,7 +38,7 @@ import * as api from '../../services/api';
 import type { QuickQueryItem } from '../../services/api';
 import { LoadingWithCancel } from './LoadingWithCancel';
 import { BookRowMenu } from '../common/BookRowMenu';
-import { useContextMenu } from '../common/contextMenu/useContextMenu';
+import { useContextMenu } from '@mediacore/ui-kit';
 import { libraryRowExtras } from './libraryRowActions';
 
 interface AudiobookListProps {

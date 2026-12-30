@@ -9,7 +9,7 @@
 
 import { useCallback, type MouseEvent, type ReactNode } from 'react';
 import { BookRowMenu, type BookRowAction, type BookRowExtraItem } from '../BookRowMenu';
-import { useContextMenu } from './useContextMenu';
+import { useContextMenu } from '@mediacore/ui-kit';
 
 export interface BookMenuTarget {
   id: string;
