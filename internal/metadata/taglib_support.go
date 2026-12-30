@@ -1,8 +1,8 @@
 // file: internal/metadata/taglib_support.go
 // guid: 0c1d2e3f-4a5b-6c7d-8e9f-0a1b2c3d4e5f
 //
-// TagLib WASM writer (default, no CGO required).
-// For native CGO performance, build with -tags native_taglib.
+// TagLib WASM writer (default, no CGO required): what releases and deploys use.
+// It is faster than the native one behind -tags native_taglib (#6111).
 
 //go:build !native_taglib
 

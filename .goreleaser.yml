@@ -20,6 +20,8 @@ builds:
       {{- if .Arm }}v{{ .Arm }}{{ end }}
     env:
       - CGO_ENABLED=0
+      # The Makefile's pin. Without it the runner uses go.mod's minimum version.
+      - GOTOOLCHAIN=go1.27.5
     goos:
       - linux
       - darwin
@@ -31,8 +33,13 @@ builds:
       - -X main.version={{.Version}}
       - -X github.com/falkcorp/audiobook-organizer/cmd.buildDate={{.Date}}
       - -X github.com/falkcorp/audiobook-organizer/cmd.releaseCommit={{.FullCommit}}
+    # The same as the Makefile's build-linux: both get deployed. pprof's listener
+    # stays off unless ABK_PPROF_ADDR is set, and refuses any non-loopback address.
+    flags:
+      - -trimpath
     tags:
       - embed_frontend
+      - pprof
 
 archives:
   - id: audiobook-organizer-archive
