@@ -362,6 +362,7 @@ var booksStartCoRequirements = []tasks.StartCoRequirement{
 	{Kind: "books.repairs.maintenance.import-library-state", None: reasonStartCarriesHEAD},
 	{Kind: "books.repairs.maintenance.late-files", None: reasonStartCarriesHEAD},
 	{Kind: "books.repairs.maintenance.merge-cleanup", None: reasonStartCarriesHEAD},
+	{Kind: "books.repairs.maintenance.missing-series", None: reasonStartCarriesHEAD},
 	{Kind: "books.repairs.maintenance.outdated-file-names", None: reasonStartCarriesHEAD},
 	{Kind: "books.repairs.maintenance.partial-download-copies", None: reasonStartCarriesHEAD},
 	{Kind: "books.repairs.maintenance.refetch-lost-candidates", None: reasonStartCarriesHEAD},

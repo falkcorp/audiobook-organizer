@@ -180,6 +180,7 @@ var groups = []Group{
 		Members: []Member{
 			on(mt("series-denumber")),
 			on(rp("maintenance.author-named-series")),
+			off(rp("maintenance.missing-series"), "Gives books a series read from their history, tags or folder. Check first, then tick it to apply."),
 			on(rp("dedup.series-prune")),
 			on(mt("series-phantom-repair")),
 			on(mt("cleanup-series")),
