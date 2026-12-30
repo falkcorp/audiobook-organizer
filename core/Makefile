@@ -222,8 +222,10 @@ hello: hello-web
 	go build -tags embed_frontend -o bin/hello ./examples/hello/cmd/hello
 
 ## e2e: the shell's Playwright suite (core/web/e2e) against bin/hello.
+## E2E_BROWSERS=chromium runs one browser only.
+E2E_BROWSERS ?= chromium webkit
 e2e: hello
-	cd web && npx playwright install chromium && npm run e2e
+	cd web && npx playwright install $(E2E_BROWSERS) && npm run e2e -- $(addprefix --project=,$(E2E_BROWSERS))
 
 ## generate-api-client: regenerate @mediacore/api-client's src/generated/ from
 ## openapi/core.json (07 §7.8). `make -C core web-lint` fails when it is stale.
