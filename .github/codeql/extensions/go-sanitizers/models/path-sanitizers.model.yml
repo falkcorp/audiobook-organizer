@@ -41,11 +41,14 @@ extensions:
       # Signature: func (SafePath) String() string
       - ["github.com/falkcorp/mediacore/library", "SafePath", false, "String", "", "", "ReturnValue", "path-injection", "manual"]
 
-      # fileops.ValidateUserPath: the returned path is absolute and, with its
-      # symbolic links resolved, inside an import path (checkAllowed); any
-      # other path is ErrPathNotAllowed. The one-call guard for request paths.
-      # Signature: func ValidateUserPath(db database.ImportPathStore, path string) (string, error)
-      - ["github.com/falkcorp/audiobook-organizer/internal/fileops", "", false, "ValidateUserPath", "", "", "ReturnValue[0]", "path-injection", "manual"]
+      # roots.Service.AllowedPath / StatAllowed: the returned path is absolute,
+      # cleaned and, with its symbolic links resolved, under a registered root
+      # books may read (library's Resolve); any other path is ErrPathNotAllowed.
+      # The one-call guard for request paths; replaced fileops.ValidateUserPath.
+      # Signature: func (*Service) AllowedPath(abs string) (string, error)
+      - ["github.com/falkcorp/audiobook-organizer/internal/books/roots", "Service", true, "AllowedPath", "", "", "ReturnValue[0]", "path-injection", "manual"]
+      # Signature: func (*Service) StatAllowed(abs string) (string, fs.FileInfo, error)
+      - ["github.com/falkcorp/audiobook-organizer/internal/books/roots", "Service", true, "StatAllowed", "", "", "ReturnValue[0]", "path-injection", "manual"]
 
       # metadata.CoverPathForBook: {destDir}/covers/<id><ext>, where the id is
       # refused (empty result) if it is empty, "." or "..", or holds a path
@@ -61,12 +64,6 @@ extensions:
       # Signature: func WithinRoot(path, root string) bool
       - ["github.com/falkcorp/mediacore/library", "", false, "WithinRoot", "", "", "Argument[0]", "true", "path-injection", "manual"]
 
-      # fileops.IsAllowedPath: true only when absPath, with symbolic links
-      # resolved, lies under one of the import paths.
-      # Signature: func IsAllowedPath(absPath string, importPaths []database.ImportPath) bool
-      - ["github.com/falkcorp/audiobook-organizer/internal/fileops", "", false, "IsAllowedPath", "", "", "Argument[0]", "true", "path-injection", "manual"]
-
-      # fileops.isAllowedPath: the unexported implementation the package's own
-      # handlers (BrowseDirectory and friends) call directly.
-      # Signature: func isAllowedPath(absPath string, importPaths []database.ImportPath) bool
-      - ["github.com/falkcorp/audiobook-organizer/internal/fileops", "", false, "isAllowedPath", "", "", "Argument[0]", "true", "path-injection", "manual"]
+      # roots.Service.IsAllowed: AllowedPath as a bool.
+      # Signature: func (*Service) IsAllowed(abs string) bool
+      - ["github.com/falkcorp/audiobook-organizer/internal/books/roots", "Service", true, "IsAllowed", "", "", "Argument[0]", "true", "path-injection", "manual"]
