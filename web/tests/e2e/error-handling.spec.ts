@@ -122,8 +122,13 @@ test.describe('Error Handling', () => {
     // Arrange: mockEventSource (through setupMockApi) already installed the core
     // event stream mock on this page; asking again returns the same handle.
     const events = await mockCoreEvents(page);
-    await openLibrary(page);
+    const [book] = generateTestBooks(1);
+    await openLibrary(page, { books: [book] });
     await expect.poll(() => events.openCount()).toBeGreaterThan(0);
+    // The shell opens the stream before the library page has loaded, and a slow
+    // start can look like an idle network in between. The page only announces a
+    // recovery from a drop it saw itself, so wait until it is on screen.
+    await expect(page.getByText(book.title).first()).toBeVisible();
 
     // Act: the connection drops. The client waits out its backoff (3 s base,
     // jittered) and reopens; the shim answers the reopen with a fresh stream.
