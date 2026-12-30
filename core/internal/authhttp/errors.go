@@ -6,6 +6,7 @@ package authhttp
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -97,6 +98,8 @@ func (a *api) fail(ctx context.Context, s spec, p *auth.Principal, target string
 		return &httpapi.Error{Status: http.StatusConflict, Code: "stale_account", Detail: "the account changed while the request was running; try again"}
 	case errors.Is(err, auth.ErrNotFound), errors.Is(err, auth.ErrRevoked), errors.Is(err, auth.ErrExpired):
 		return notFound()
+	case errors.As(err, new(*auth.PasswordTooShortError)):
+		return passwordTooShort(err, "/body/password")
 	case errors.Is(err, auth.ErrBadInput):
 		return &httpapi.Error{Status: http.StatusBadRequest, Code: "bad_request", Detail: "the request is malformed or incomplete"}
 	}
@@ -125,6 +128,17 @@ func authedCredentialFailure(s spec, err error) *httpapi.Error {
 		return &httpapi.Error{Status: http.StatusUnprocessableEntity, Code: "invalid_credentials", Detail: "the password or credential supplied is wrong"}
 	}
 	return nil
+}
+
+// passwordTooShort is the 422 field error for a new password the policy
+// refuses, naming the length to meet; field is the request field that carries
+// the password. nil means err is something else.
+func passwordTooShort(err error, field string) error {
+	short, ok := errors.AsType[*auth.PasswordTooShortError](err)
+	if !ok {
+		return nil
+	}
+	return httpapi.Invalid(httpapi.Field(field, "too_short", fmt.Sprintf("the password must be at least %d characters", short.Min)))
 }
 
 // linkFail is fail for a call that spends a one-time token (a temp-login or

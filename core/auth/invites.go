@@ -312,9 +312,6 @@ func (s *Service) AcceptInvite(ctx context.Context, in AcceptInviteInput) (*User
 	if err != nil {
 		return nil, nil, err
 	}
-	if in.Password == "" {
-		return nil, nil, fmt.Errorf("%w: a password is required", ErrBadInput)
-	}
 	if err := s.checkNewPassword(in.Password); err != nil {
 		return nil, nil, err
 	}

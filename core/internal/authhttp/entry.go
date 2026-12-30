@@ -152,6 +152,9 @@ func (a *api) tempLoginConsume(w http.ResponseWriter, r *http.Request, _ *auth.P
 	c := a.clientOf(r)
 	is, err := a.Entry.ConsumeTempLogin(r.Context(), body.Token, body.NewPassword, c)
 	if err != nil {
+		if short := passwordTooShort(err, "/body/new_password"); short != nil {
+			return short
+		}
 		return a.linkFail(r.Context(), specTempLoginConsume(), err)
 	}
 	a.writeSession(w, r, a.Cookies.SessionCookie(c, is.Token, is.ExpiresAt), SessionOpened{PublicID: is.PublicID, ExpiresAt: is.ExpiresAt})

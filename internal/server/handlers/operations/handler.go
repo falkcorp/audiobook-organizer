@@ -420,8 +420,9 @@ func (h *Handler) SweepTombstones(c *gin.Context) {
 	httputil.RespondWithOK(c, result)
 }
 
-// SetInternalFlag sets an arbitrary internal settings flag in PebbleDB. Useful
-// for injecting skip/done flags without direct DB access. Implements POST
+// SetInternalFlag sets an internal settings flag in PebbleDB. Useful for
+// injecting skip/done flags without direct DB access. A key that holds
+// configuration is refused (config.IsStoredKey). Implements POST
 // /operations/set-internal-flag.
 func (h *Handler) SetInternalFlag(c *gin.Context) {
 	var req struct {
@@ -434,6 +435,10 @@ func (h *Handler) SetInternalFlag(c *gin.Context) {
 	}
 	if h.store == nil {
 		httputil.RespondWithInternalError(c, "database not initialized")
+		return
+	}
+	if config.IsStoredKey(req.Key) {
+		httputil.RespondWithBadRequest(c, "this key is a setting, not an internal flag; change it on the Settings page")
 		return
 	}
 	if err := h.store.SetSetting(req.Key, req.Value, "string"); err != nil {

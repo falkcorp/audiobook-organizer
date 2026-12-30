@@ -311,8 +311,8 @@ describe('setup', () => {
     expect(screen.getByLabelText(/bootstrap token/i)).toBeInTheDocument();
   });
 
-  // core checks the password before the token, and names no reason for a short one.
-  it("shows core's refusal of a password it finds too short", async () => {
+  // core checks the password before the token, and names the length to meet.
+  it('says how long the password must be when core finds it too short', async () => {
     renderApp('/setup', {
       'GET /auth/status': () => json(200, { has_users: false, auth_disabled: false, setup_required: true }),
       'POST /auth/setup': () => coreProblem('POST /api/core/v1/auth/setup too-short'),
@@ -325,7 +325,7 @@ describe('setup', () => {
     await user.type(screen.getByLabelText(/confirm password/i), 'short');
     await user.click(screen.getByRole('button', { name: 'Create account' }));
 
-    expect(await screen.findByText('the request is malformed or incomplete')).toBeInTheDocument();
+    expect(await screen.findByText('the password must be at least 8 characters')).toBeInTheDocument();
   });
 });
 
@@ -438,7 +438,7 @@ describe('one-time tokens in the URL fragment', () => {
     });
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: 'Continue' }));
-    expect(await screen.findByText('the request is malformed or incomplete')).toBeInTheDocument();
+    expect(await screen.findByText('the password must be at least 8 characters')).toBeInTheDocument();
     expect(window.location.hash).toBe('');
 
     await user.type(screen.getByLabelText(/new password/i), 'pennyworth-2');

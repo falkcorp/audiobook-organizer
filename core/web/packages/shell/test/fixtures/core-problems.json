@@ -118,16 +118,22 @@
       }
     },
     "POST /api/core/v1/auth/invites/accept too-short": {
-      "status": 400,
+      "status": 422,
       "content_type": "application/problem+json",
       "body": {
-        "code": "bad_request",
-        "detail": "the request is malformed or incomplete",
+        "code": "validation_failed",
+        "errors": [
+          {
+            "code": "too_short",
+            "field": "/body/password",
+            "message": "the password must be at least 8 characters"
+          }
+        ],
         "instance": "/api/core/v1/auth/invites/accept",
         "request_id": "req-fixture",
-        "status": 400,
-        "title": "Bad Request",
-        "type": "https://mediacore.dev/problems/bad_request"
+        "status": 422,
+        "title": "Unprocessable Entity",
+        "type": "https://mediacore.dev/problems/validation_failed"
       }
     },
     "POST /api/core/v1/auth/invites/lookup link-invalid": {
@@ -235,16 +241,22 @@
       }
     },
     "POST /api/core/v1/auth/setup too-short": {
-      "status": 400,
+      "status": 422,
       "content_type": "application/problem+json",
       "body": {
-        "code": "bad_request",
-        "detail": "the request is malformed or incomplete",
+        "code": "validation_failed",
+        "errors": [
+          {
+            "code": "too_short",
+            "field": "/body/password",
+            "message": "the password must be at least 8 characters"
+          }
+        ],
         "instance": "/api/core/v1/auth/setup",
         "request_id": "req-fixture",
-        "status": 400,
-        "title": "Bad Request",
-        "type": "https://mediacore.dev/problems/bad_request"
+        "status": 422,
+        "title": "Unprocessable Entity",
+        "type": "https://mediacore.dev/problems/validation_failed"
       }
     },
     "POST /api/core/v1/auth/setup wrong-type-body": {
@@ -280,16 +292,22 @@
       }
     },
     "POST /api/core/v1/auth/temp-login/consume reset-link-without-new-password": {
-      "status": 400,
+      "status": 422,
       "content_type": "application/problem+json",
       "body": {
-        "code": "bad_request",
-        "detail": "the request is malformed or incomplete",
+        "code": "validation_failed",
+        "errors": [
+          {
+            "code": "too_short",
+            "field": "/body/new_password",
+            "message": "the password must be at least 8 characters"
+          }
+        ],
         "instance": "/api/core/v1/auth/temp-login/consume",
         "request_id": "req-fixture",
-        "status": 400,
-        "title": "Bad Request",
-        "type": "https://mediacore.dev/problems/bad_request"
+        "status": 422,
+        "title": "Unprocessable Entity",
+        "type": "https://mediacore.dev/problems/validation_failed"
       }
     },
     "PUT /api/core/v1/me/password api-key": {
@@ -325,9 +343,9 @@
         "code": "validation_failed",
         "errors": [
           {
-            "code": "invalid",
+            "code": "too_short",
             "field": "/body/new",
-            "message": "both passwords are required and the new one must meet the minimum length"
+            "message": "the password must be at least 8 characters"
           }
         ],
         "instance": "/api/core/v1/me/password",
