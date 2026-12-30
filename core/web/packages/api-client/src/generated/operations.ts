@@ -51,6 +51,7 @@ export const coreOperations: readonly OperationInfo[] = [
   { method: "put", path: "/api/core/v1/me/password", operationId: "core_changeMyPassword", public: false },
   { method: "get", path: "/api/core/v1/me/sessions", operationId: "core_listMySessions", public: false },
   { method: "delete", path: "/api/core/v1/me/sessions/{publicID}", operationId: "core_revokeMySession", public: false },
+  { method: "get", path: "/api/core/v1/me/sign-ins", operationId: "core_listMySignIns", public: false },
   { method: "get", path: "/api/core/v1/modules", operationId: "core_listModules", public: false },
   { method: "get", path: "/api/core/v1/openapi/{file}", operationId: "core_getOpenAPIDocument", public: true },
   { method: "get", path: "/api/core/v1/outbox/consumers", operationId: "core_listOutboxConsumers", public: false },

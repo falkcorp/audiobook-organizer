@@ -121,6 +121,23 @@ func TestAccountFootprint_IdentitiesAreMaskedAndOrdered(t *testing.T) {
 	}
 }
 
+// SignIns answers the same masked links for the account asked about alone.
+func TestSignIns_AreTheAccountsOwnAndMasked(t *testing.T) {
+	f := newFootprintFx(t)
+	f.linkIdentity(f.target, "gotham-sso", "subject-of-selina-0042")
+	f.linkIdentity(f.bystander, "gotham-sso", "subject-of-harley-0077")
+	links, unreadable, err := f.svc.SignIns(context.Background(), f.target.ID)
+	if err != nil || unreadable != 0 {
+		t.Fatalf("SignIns = %v, %d unreadable", err, unreadable)
+	}
+	if len(links) != 1 || links[0].SubjectMask != "su…42" || links[0].Email != f.target.Email {
+		t.Fatalf("SignIns = %+v, want selina's one masked link", links)
+	}
+	if links, _, err = f.svc.SignIns(context.Background(), f.admin.ID); err != nil || links == nil || len(links) != 0 {
+		t.Fatalf("SignIns of an account with none = %#v, %v", links, err)
+	}
+}
+
 // Keys are counted for the account alone, every status included, and no key
 // field is returned.
 func TestAccountFootprint_CountsTheAccountsKeysOfEveryStatus(t *testing.T) {

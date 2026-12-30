@@ -2005,6 +2005,39 @@
         ]
       }
     },
+    "/api/core/v1/me/sign-ins": {
+      "get": {
+        "operationId": "core_listMySignIns",
+        "summary": "List the caller's linked sign-ins",
+        "description": "Single-sign-on identities linked to the account, each subject masked. Whether the account has a password is on GET /me.",
+        "tags": [
+          "auth"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.SignIns"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-mediacore-permission": "core:self"
+      }
+    },
     "/api/core/v1/modules": {
       "get": {
         "operationId": "core_listModules",
@@ -7752,6 +7785,49 @@
         "required": [
           "username",
           "password"
+        ],
+        "additionalProperties": false
+      },
+      "core.SignIns": {
+        "type": "object",
+        "properties": {
+          "sign_ins": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "provider": {
+                  "type": "string"
+                },
+                "subject": {
+                  "type": "string"
+                },
+                "email": {
+                  "type": "string"
+                },
+                "linked_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              },
+              "required": [
+                "provider",
+                "subject",
+                "linked_at"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "unreadable": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sign_ins",
+          "unreadable"
         ],
         "additionalProperties": false
       },
