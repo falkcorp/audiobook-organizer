@@ -4503,6 +4503,17 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 		if book.Position > 0 {
 			seriesSequence = &book.Position
 		}
+		// A number with a fraction keeps it beside its whole part, as an edit
+		// does (audiobooks.applySeriesPosition).
+		var seriesPositionRaw *string
+		if seriesSequence != nil || seriesID != nil && !hold.series {
+			base := filepath.Base(book.FilePath)
+			seriesPositionRaw = nullablePtr(metadata.PositionWithFraction(book.Position,
+				strings.TrimSuffix(base, filepath.Ext(base)), filepath.Base(filepath.Dir(book.FilePath)), book.Title))
+			if seriesPositionRaw != nil {
+				seriesSequence = &book.Position
+			}
+		}
 		var duration *int
 		if book.Duration > 0 {
 			duration = &book.Duration
@@ -4520,6 +4531,7 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 			AuthorID:          authorID,
 			SeriesID:          seriesID,
 			SeriesSequence:    seriesSequence,
+			SeriesPositionRaw: seriesPositionRaw,
 			FilePath:          book.FilePath,
 			Format:            strings.TrimPrefix(book.Format, "."),
 			Duration:          duration,
@@ -4930,7 +4942,7 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 				// the whole point of the lock.
 				unlockPath()
 				if err == nil {
-					listedTitlesFrom(ctx).add(createdBook, book.Author)
+					listedTitlesFrom(ctx).add(createdBook, book.Author, book.Series)
 					// The id is spent: a later create for this book (its row
 					// deleted and re-imported) mints and locks a fresh one.
 					book.newRowID = ""
@@ -5818,6 +5830,9 @@ func applyScannerFields(dst *database.Book, scanned *database.Book, locked map[s
 		dst.SeriesID = scanned.SeriesID
 	}
 	if scanned.SeriesSequence != nil && *scanned.SeriesSequence != 0 && !locked[database.FieldKeySeriesPosition] {
+		if dst.SeriesSequence == nil || *dst.SeriesSequence != *scanned.SeriesSequence {
+			dst.SeriesPositionRaw = scanned.SeriesPositionRaw // the old fraction is of the old number
+		}
 		dst.SeriesSequence = scanned.SeriesSequence
 	}
 	// The work is derived from the title and author (lookupWorkID /
