@@ -19,6 +19,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
+	coreai "github.com/falkcorp/mediacore/integrations/ai"
 )
 
 // recordParseResult counts one item of this phase at its final disposition
@@ -89,7 +90,7 @@ func runAIBatchPhase(ctx context.Context, parser aiBatchParser, books []Book, ca
 	// together from one resolver because they are one setting in two halves --
 	// see AIBackendConfig.ParseBatchSize for the measurements that forced this,
 	// and for why the timeout is clamped below the watchdog's ProgressTimeout.
-	batch := config.AppConfig.ResolveAIParseBatch()
+	batch := aiParseBatchSettings()
 	batchSize, batchTimeout := batch.Size, batch.Timeout
 	const delayBetweenBatches = 2 * time.Second
 
@@ -97,6 +98,13 @@ func runAIBatchPhase(ctx context.Context, parser aiBatchParser, books []Book, ca
 	// runs are not asked about again (ai_parse_giveup.go). Filtered before the
 	// batches are cut so they cannot drag a healthy batch into a split.
 	nominated := len(candidates)
+	const (
+		notAsked = iota
+		asked
+		settled
+	)
+	// state[idx] is how far book idx got. Each batch owns its own indexes.
+	state := make([]uint8, len(books))
 	candidates, booksSkipped := filterGivenUpAIParse(books, candidates, log)
 
 	totalBatches := (len(candidates) + batchSize - 1) / batchSize
@@ -205,17 +213,53 @@ func runAIBatchPhase(ctx context.Context, parser aiBatchParser, books []Book, ca
 
 			filenames := make([]string, len(batch))
 			for i, idx := range batch {
+				state[idx] = asked
 				filenames[i] = filepath.Base(books[idx].FilePath)
 			}
 
 			// One call = one fresh deadline. The split below makes several calls
 			// for one batch, and sharing a single deadline across them would hand
-			// the later sub-calls whatever the earlier ones left -- the defect
-			// ai_parser_chain.go's minRungBudget documents one level down.
-			call := func(names []string) ([]*aitypes.ParsedMetadata, error) {
-				aiCtx, cancel := context.WithTimeout(aiGroupCtx, batchTimeout)
+			// the later sub-calls whatever the earlier ones left.
+			//
+			// The deadline covers two endpoints: batchTimeout is what ONE gets
+			// (AIParseBatchTimeout, which the AI layer passes to the router), and the router fails
+			// over once after an endpoint that hangs. The timer reports when the
+			// first one's share is spent, so a call still never leaves the
+			// watchdog a gap wider than batchTimeout and the slack.
+			ask := func(names []string) ([]*aitypes.ParsedMetadata, error) {
+				aiCtx, cancel := context.WithTimeout(aiGroupCtx, aiCallBudget(batchTimeout))
 				defer cancel()
+				still := time.AfterFunc(batchTimeout, func() {
+					log.UpdateProgress(batchNum, totalBatches,
+						fmt.Sprintf("AI parsing batch %d/%d: no answer after %s, still waiting", batchNum, totalBatches, batchTimeout))
+				})
+				defer still.Stop()
 				return parser.ParseBatch(aiCtx, names)
+			}
+			// An endpoint in a short failure cooldown is one that may be back in
+			// seconds: wait for it once. Otherwise one slow batch would end the
+			// phase, since the next batch finds no endpoint and that is permanent.
+			call := func(names []string) ([]*aitypes.ParsedMetadata, error) {
+				res, err := ask(names)
+				wait, ok := aiCooldownLeft(err)
+				if !ok {
+					return res, err
+				}
+				log.UpdateProgress(batchNum, totalBatches,
+					fmt.Sprintf("AI parsing batch %d/%d: waiting %s for the AI endpoint to be tried again",
+						batchNum, totalBatches, wait.Round(time.Second)))
+				t := time.NewTimer(wait)
+				defer t.Stop()
+				select {
+				case <-aborted:
+					return res, err
+				case <-aiGroupCtx.Done():
+					return res, err
+				case <-t.C:
+				}
+				log.UpdateProgress(batchNum, totalBatches,
+					fmt.Sprintf("AI parsing batch %d/%d (%d books), asking again", batchNum, totalBatches, len(names)))
+				return ask(names)
 			}
 			// Runs before every EXTRA call the split makes. It keeps the split
 			// polite and alive: the same inter-batch pause a new batch would get,
@@ -331,10 +375,12 @@ func runAIBatchPhase(ctx context.Context, parser aiBatchParser, books []Book, ca
 					// because the per-book Warn the saver emits lives in the
 					// process log and is dropped by the activity channel under
 					// load; this counter is what reaches the operation record.
+					state[idx] = settled
 					booksDiscarded.Add(1)
 					recordDiscard(AIDiscard{Path: books[idx].FilePath})
 					log.Debug("AI parse discarded for %s: no book row to save to", books[idx].FilePath)
 				default:
+					state[idx] = settled
 					booksParsed.Add(1)
 					if hadResult {
 						switch conf {
@@ -392,6 +438,7 @@ func runAIBatchPhase(ctx context.Context, parser aiBatchParser, books []Book, ca
 					log.Warn("could not record AI parse failure for %s (it will be retried next run): %v",
 						books[idx].FilePath, markErr)
 				} else if gaveUp {
+					state[idx] = settled
 					booksGivenUp.Add(1)
 					log.Warn("AI parsing gave up on %s after %d failed run(s); rename the file to retry",
 						books[idx].FilePath, count)
@@ -517,7 +564,15 @@ func runAIBatchPhase(ctx context.Context, parser aiBatchParser, books []Book, ca
 	detailMu.Lock()
 	defer detailMu.Unlock()
 
+	var unanswered []aiUnanswered
+	for _, idx := range candidates {
+		if state[idx] != settled {
+			unanswered = append(unanswered, aiUnanswered{index: idx, asked: state[idx] == asked})
+		}
+	}
+
 	return AIPhaseSummary{
+		unanswered:     unanswered,
 		BooksNominated: nominated,
 		BooksSkipped:   booksSkipped,
 		BooksGivenUp:   int(booksGivenUp.Load()),
@@ -542,6 +597,38 @@ func runAIBatchPhase(ctx context.Context, parser aiBatchParser, books []Book, ca
 		BookFailures:     bookFailures,
 		Discarded:        discarded,
 	}
+}
+
+func aiParseBatchSettings() config.AIParseBatchSettings {
+	return config.AppConfig.ResolveAIParseBatch()
+}
+
+// AIParseBatchTimeout is how long one endpoint gets to answer a batch, for the
+// AI layer to give each attempt (aicall.Options.BatchTimeout).
+func AIParseBatchTimeout() time.Duration { return aiParseBatchSettings().Timeout }
+
+// aiCallSlack is what a call gets beyond its endpoints' shares: a wait for a
+// free slot, or for a local model server to start. A var only so tests can
+// shorten it.
+var aiCallSlack = 30 * time.Second
+
+// aiCallBudget is one call's whole deadline: two endpoints' shares and the slack.
+func aiCallBudget(perEndpoint time.Duration) time.Duration { return 2*perEndpoint + aiCallSlack }
+
+// maxAICooldownWait is the longest endpoint cooldown a batch waits out. It is
+// above the router's first two (30s and 1m) and far below a spent quota's.
+const maxAICooldownWait = 90 * time.Second
+
+// aiCooldownLeft is how long to wait before err's endpoints may be tried again,
+// when err is that every capable one is in a failure cooldown and the wait is
+// short enough to be worth it.
+func aiCooldownLeft(err error) (time.Duration, bool) {
+	none, ok := errors.AsType[*coreai.NoCapableEndpointError](err)
+	if !ok || none.RetryAt().IsZero() {
+		return 0, false
+	}
+	wait := max(0, time.Until(none.RetryAt()))
+	return wait + 10*time.Millisecond, wait <= maxAICooldownWait
 }
 
 // splitCallDelay is the pause before each extra call a split makes. The same
@@ -858,6 +945,22 @@ type AIPhaseSummary struct {
 	SaveFailures  []AISaveFailure
 	BookFailures  []AIBookFailure
 	Discarded     []AIDiscard
+	// Owed marks a run over the books owed a parse, not a scan's batch.
+	// BooksOwed counts the books still owed one after the run, BooksDropped
+	// those it stopped asking about (maxAIParseOwedAttempts).
+	Owed         bool
+	BooksOwed    int
+	BooksDropped int
+	// unanswered is every book the phase left without a result, for
+	// settleAIParse. Uncapped, unlike the detail lists above.
+	unanswered []aiUnanswered
+}
+
+// aiUnanswered is one candidate (its index in the phase's books) that ended
+// with nothing saved; asked is false when the phase stopped before its batch.
+type aiUnanswered struct {
+	index int
+	asked bool
 }
 
 // Aborted reports whether the phase stopped short, leaving nominated books
@@ -931,6 +1034,12 @@ func (s AIPhaseSummary) String() string {
 	if s.BooksSkipped > 0 || s.BooksGivenUp > 0 {
 		msg += fmt.Sprintf("; %d book(s) skipped after %d failed runs, %d newly given up",
 			s.BooksSkipped, maxAIParseSingleFileFailures, s.BooksGivenUp)
+	}
+	if s.BooksOwed > 0 {
+		msg += fmt.Sprintf("; %d book(s) will be asked about again later", s.BooksOwed)
+	}
+	if s.BooksDropped > 0 {
+		msg += fmt.Sprintf("; %d book(s) dropped after %d runs without a usable answer", s.BooksDropped, maxAIParseOwedAttempts)
 	}
 	switch {
 	case s.AbortedPermanent:

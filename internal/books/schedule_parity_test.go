@@ -316,11 +316,11 @@ func bootStarts(settings map[string]string, defID string) bool {
 
 // ---- core's side ----
 
-// The frozen scheduler predates stale refetch, the pending scanner and the tag writer. Keep native-only timers
+// The frozen scheduler predates stale refetch, the pending scanner, the AI parse retry and the tag writer. Keep native-only timers
 // out of both sides of the comparison, but in the declaration tests below.
 func legacyScheduledKinds() []tasks.Kind {
 	return slices.DeleteFunc(slices.Clone(ScheduledKinds()), func(k tasks.Kind) bool {
-		return k == "books.metadata.stale-refetch" || k == "books.library.scan-process" || k == tagWriterKind
+		return k == "books.metadata.stale-refetch" || k == "books.library.scan-process" || k == "books.library.ai-parse" || k == tagWriterKind
 	})
 }
 
@@ -1149,6 +1149,7 @@ var scheduledKindsGolden = []tasks.Kind{
 	"books.dedup.series-normalize",
 	"books.dedup.series-prune",
 	"books.identification.advance",
+	"books.library.ai-parse",
 	"books.library.organize",
 	"books.library.scan",
 	"books.library.scan-full",

@@ -62,8 +62,8 @@ func text(s string) []ai.Part { return []ai.Part{{Text: s}} }
 
 // generate runs req on c and returns the reply text; an empty reply is a
 // *aitypes.ReplyParseError, as HEAD's empty-choices reply is.
-func (l *Layer) generate(ctx context.Context, c ai.Capability, req ai.TextRequest) (string, error) {
-	resp, err := l.r.Generate(ctx, c, req)
+func (l *Layer) generate(ctx context.Context, c ai.Capability, req ai.TextRequest, opts ...ai.CallOption) (string, error) {
+	resp, err := l.r.Generate(ctx, c, req, opts...)
 	if err != nil {
 		return "", err
 	}
@@ -130,8 +130,14 @@ func (l *Layer) ParseBatch(ctx context.Context, filenames []string) ([]*aitypes.
 		return nil, fmt.Errorf("ParseBatch: %d filenames exceeds the %d-filename ceiling; lower ai_backend.parse_batch_size",
 			len(filenames), config.AIParseBatchSizeCeiling)
 	}
+	var opts []ai.CallOption
+	if l.opts.BatchTimeout != nil {
+		// One endpoint's share. The caller's deadline ends the whole call
+		// without failover, so an endpoint that hangs must run out first.
+		opts = append(opts, ai.WithAttemptTimeout(l.opts.BatchTimeout()))
+	}
 	reply, err := l.generate(ctx, l.caps.FilenameParse, tagged(jsonRequest(aiprompts.BatchParseSystem,
-		text(aiprompts.BatchParseUser(filenames)), aiprompts.BatchParseMaxTokens), cacheKeyBatchParse, userMetadata))
+		text(aiprompts.BatchParseUser(filenames)), aiprompts.BatchParseMaxTokens), cacheKeyBatchParse, userMetadata), opts...)
 	if err != nil {
 		return nil, err
 	}

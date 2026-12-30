@@ -451,6 +451,7 @@ type schedulerSchedules struct {
 	LabelRefinement          tasks.ScheduleConfig `json:"label_refinement"`
 	LibraryScan              tasks.ScheduleConfig `json:"library_scan"`
 	ScanProcess              tasks.ScheduleConfig `json:"scan_process"`
+	LibraryAIParse           tasks.ScheduleConfig `json:"library_ai_parse"`
 	LibraryScanFull          tasks.ScheduleConfig `json:"library_scan_full"`
 	MetadataRefresh          tasks.ScheduleConfig `json:"metadata_refresh"`
 	MetadataUpgrade          tasks.ScheduleConfig `json:"metadata_upgrade"`
@@ -907,6 +908,7 @@ func schedulerDefaults() schedulerSettings {
 			LabelRefinement:          tasks.ScheduleConfig{Enabled: false, Every: dur(168 * time.Hour)},
 			LibraryScan:              nightly("library_scan", tasks.ScheduleConfig{Enabled: true, Every: dur(6 * time.Hour)}),
 			ScanProcess:              tasks.ScheduleConfig{Enabled: true, Every: dur(15 * time.Minute)},
+			LibraryAIParse:           tasks.ScheduleConfig{Enabled: true, Every: dur(time.Hour)},
 			LibraryScanFull:          tasks.ScheduleConfig{Enabled: true, Every: dur(168 * time.Hour)},
 			MetadataRefresh:          tasks.ScheduleConfig{Enabled: false},
 			MetadataUpgrade:          tasks.ScheduleConfig{Enabled: false},
