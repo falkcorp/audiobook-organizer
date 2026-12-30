@@ -9,8 +9,10 @@ package metadata
 import (
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/falkcorp/audiobook-organizer/internal/authorname"
 )
@@ -40,6 +42,13 @@ func withoutEdition(name string) string {
 		return s
 	}
 	return n
+}
+
+// namesNoSeries reports a guessed series that is only a number or a place in
+// the book ("01", "Track 3", "Chapter 12"): the name of a file without a title
+// tag. A series tag that says "86" is not guessed and is kept.
+func namesNoSeries(guess string) bool {
+	return !hasLetter(guess) || IsChapterOnlyTitle(guess)
 }
 
 // SameBookName reports whether a and b are one book's name, apart from upper
@@ -103,9 +112,9 @@ func ReadNumberedFolder(bookDir string, authors []string) (NumberedFolder, bool)
 		return none, false
 	}
 	series := strings.TrimSpace(above[len(above)-1])
-	if lead, rest, ok := strings.Cut(series, " - "); ok && anyPerson(authors, lead) {
+	if lead, rest, ok := strings.Cut(series, " - "); ok && folderNamesAuthor(authors, lead) {
 		series = strings.TrimSpace(rest)
-	} else if len(above) < 2 || !anyPerson(authors, above[len(above)-2]) {
+	} else if len(above) < 2 || !folderNamesAuthor(authors, above[len(above)-2]) {
 		return none, false
 	}
 	title := strings.TrimSpace(m[3])
@@ -114,6 +123,30 @@ func ReadNumberedFolder(bookDir string, authors []string) (NumberedFolder, bool)
 		return none, false
 	}
 	return NumberedFolder{Series: series, Title: title, Position: pos}, true
+}
+
+// folderNamesAuthor reports whether folder is the folder of one of authors: the
+// author's name, or a longer form of it that holds every word of a name of two
+// or more ("Eve Rowan Pell" for Rowan Pell, "Ann Writer & Bo Pell" for Ann
+// Writer).
+func folderNamesAuthor(authors []string, folder string) bool {
+	if anyPerson(authors, folder) {
+		return true
+	}
+	words := func(s string) []string {
+		return strings.FieldsFunc(strings.ToLower(NormalizeNameText(s)), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsMark(r) })
+	}
+	in := words(folder)
+	for _, a := range authors {
+		name := words(a)
+		if len(name) < 2 || authorname.IsPlaceholderAuthor(a) {
+			continue
+		}
+		if !slices.ContainsFunc(name, func(w string) bool { return !slices.Contains(in, w) }) {
+			return true
+		}
+	}
+	return false
 }
 
 // NumbersAlbumTitle reports whether title is only the album tag's
