@@ -42,6 +42,8 @@ var atoms = atomNames(map[string]string{
 	"keyw":    "keyword",
 	"\xa9lyr": "lyrics",
 	"\xa9cmt": "comment",
+	"desc":    "description",
+	"ldes":    "long_description",
 	"tmpo":    "tempo",
 	"cpil":    "compilation",
 	"disk":    "disc",

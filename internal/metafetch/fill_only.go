@@ -8,6 +8,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
+	"github.com/falkcorp/audiobook-organizer/internal/personname"
 )
 
 // StripFilledFields is the fill-only apply policy (owner decision A3#3,
@@ -113,9 +114,10 @@ func StripFilledFields(book *database.Book, meta metadata.BookMetadata) (metadat
 }
 
 // FilledString reports whether a book column holds a real value. A garbage
-// placeholder ("Unknown", "N/A", ...) counts as empty, so a fill may replace it.
+// placeholder ("Unknown", "N/A", ...) or a model's words for a missing one ("not
+// specified") counts as empty, so a fill may replace it.
 func FilledString(p *string) bool {
-	return p != nil && strings.TrimSpace(*p) != "" && !IsGarbageValue(*p)
+	return p != nil && strings.TrimSpace(*p) != "" && !IsGarbageValue(*p) && !personname.IsNoAnswer(*p)
 }
 
 // FilledInt reports whether a book number column holds a positive value.

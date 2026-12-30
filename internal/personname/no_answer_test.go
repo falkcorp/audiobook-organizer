@@ -11,7 +11,8 @@ import (
 
 func TestIsNoAnswer(t *testing.T) {
 	for _, s := range []string{"not specified", "Not specified", "NOT  SPECIFIED.", "(not specified)", "N/A", "n/a", "Unspecified",
-		"not available", "Not found in filename", "Not mentioned in the file name", "Unknown narrator", "Publisher unknown", "no publisher"} {
+		"not available", "Not found in filename", "Not mentioned in the file name", "Unknown narrator", "Publisher unknown", "no publisher",
+		"Publisher name not found", "narrator not provided", "Author name not found in filename"} {
 		require.True(t, IsNoAnswerPhrase(s), s)
 		require.True(t, IsNoAnswer(s), s)
 	}
