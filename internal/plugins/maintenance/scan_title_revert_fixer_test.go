@@ -89,7 +89,7 @@ func newSTRLibrary(t *testing.T) *strLibrary {
 	l.locked = book("Volume 3 of 8", nil)
 	l.itunesBook = book("Volume 1 of 4", &pid)
 	l.itunesFile = book("Volume 6 of 7", nil)
-	require.NoError(t, st.CreateBookFile(&database.BookFile{BookID: l.itunesFile, FilePath: "/srv/library/synthetic-file.m4b",
+	require.NoError(t, st.CreateBookFile(&database.BookFile{BookID: l.itunesFile, FilePath: "/mnt/data/books/itunes/synthetic-file.m4b",
 		Format: "m4b", ITunesPersistentID: "SYNTHPID0000002"}))
 	l.owner = book("Doctor Who: The Synthetic Paradox", nil)
 	l.merged = book("Volume 8 of 8", nil)
@@ -186,7 +186,7 @@ func TestScanTitleRevert_Classification(t *testing.T) {
 	require.Len(t, rows, len(l.all()), "one row per listed book")
 
 	for id, want := range map[string]string{l.reverted: "Volume 7 of 12", l.lastWrite: "Volume 2 of 9",
-		l.otherFieldFirst: "Volume 3 of 10"} {
+		l.otherFieldFirst: "Volume 3 of 10", l.itunesBook: "Volume 1 of 4", l.itunesFile: "Volume 6 of 7"} {
 		r := rows[id]
 		assert.Empty(t, r.Skipped, "%s: %s", id, r.SkipReason)
 		assert.Equal(t, want, r.Proposed["title"])
@@ -201,8 +201,6 @@ func TestScanTitleRevert_Classification(t *testing.T) {
 		l.changed:    strSkipChangedSince,
 		l.noSnap:     strSkipNoSnapshot,
 		l.locked:     strSkipLocked,
-		l.itunesBook: strSkipITunes,
-		l.itunesFile: strSkipITunes,
 		l.owner:      repairs.SkipOwnerManual,
 		l.merged:     strSkipGone,
 		strMissingID: strSkipGone,
@@ -211,7 +209,7 @@ func TestScanTitleRevert_Classification(t *testing.T) {
 		assert.Equal(t, want, rows[id].Skipped, "book %s: %s", id, rows[id].SkipReason)
 		assert.NotEmpty(t, rows[id].SkipReason, "book %s", id)
 	}
-	assert.Equal(t, 3, res.Applicable)
+	assert.Equal(t, 5, res.Applicable)
 }
 
 // The restored title comes from the earliest snapshot at or after since:
@@ -341,35 +339,6 @@ func TestScanTitleRevert_UntilBoundsTheTitleWrite(t *testing.T) {
 	b, err = l.st.GetBookByID(l.reverted)
 	require.NoError(t, err)
 	assert.Equal(t, "Volume 7 of 12", b.Title)
-}
-
-// An iTunes id that appears on a file row or as a live external id after the
-// re-plan is refused inside the write.
-func TestScanTitleRevert_ITunesIDAppearingBeforeTheWriteIsRefused(t *testing.T) {
-	for _, kind := range []string{"book_file", "external_id"} {
-		t.Run(kind, func(t *testing.T) {
-			l := newSTRLibrary(t)
-			f := newScanTitleRevertFixer(&Plugin{deps: fakeDeps{store: l.st}})
-			switch kind {
-			case "book_file":
-				require.NoError(t, l.st.CreateBookFile(&database.BookFile{BookID: l.lastWrite,
-					FilePath: "/srv/library/synthetic-late.m4b", Format: "m4b", ITunesPersistentID: "SYNTHPID0000009"}))
-			case "external_id":
-				require.NoError(t, l.st.CreateExternalIDMapping(&database.ExternalIDMapping{Source: "itunes",
-					ExternalID: "SYNTHPID0000010", BookID: l.lastWrite}))
-			}
-			w := repairs.NewWriter(l.st, l.st, f.ID(), "bulk_update", "repairs-").WithJournal(l.st, l.st, "op-itl")
-			err := f.Apply(context.Background(), w, repairs.Row{RowID: l.lastWrite,
-				Detail: &strDecision{bookID: l.lastWrite, current: "of 9", restore: "Volume 2 of 9"}})
-			require.True(t, errors.Is(err, repairs.ErrChangedSincePlan), "err = %v", err)
-			b, err := l.st.GetBookByID(l.lastWrite)
-			require.NoError(t, err)
-			assert.Equal(t, "of 9", b.Title, "not written")
-			changes, err := l.st.GetOperationChanges("op-itl")
-			require.NoError(t, err)
-			assert.Empty(t, changes)
-		})
-	}
 }
 
 // Params are required: book ids and an RFC3339 since.

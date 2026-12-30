@@ -169,12 +169,11 @@ func TestAudibleReadStatus_TargetUserRequired(t *testing.T) {
 	l.item("B0TEST0001", "Synthetic One", "Pat Example", 600, "finished", 0, new(arsAudibleTS))
 	items := l.items
 	cases := map[string]any{
-		"no params":        nil,
-		"no target user":   map[string]any{"items": items},
-		"blank user":       map[string]any{"target_user_id": "  ", "items": items},
-		"unknown user":     map[string]any{"target_user_id": "01NOSUCHUSER0000000000000", "items": items},
-		"iTunes sync user": map[string]any{"target_user_id": arsLocalUserID, "items": items},
-		"no items":         map[string]any{"target_user_id": l.user},
+		"no params":      nil,
+		"no target user": map[string]any{"items": items},
+		"blank user":     map[string]any{"target_user_id": "  ", "items": items},
+		"unknown user":   map[string]any{"target_user_id": "01NOSUCHUSER0000000000000", "items": items},
+		"no items":       map[string]any{"target_user_id": l.user},
 	}
 	for name, p := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -504,7 +503,7 @@ func TestAudibleReadStatus_Registered(t *testing.T) {
 	f, ok := l.p.Repairs().Get(audibleReadStatusFixerID)
 	require.True(t, ok, "maintenance.audible-read-status not registered")
 	require.False(t, repairs.AllowsBookTagsOnly(f), "the framework guard must run")
-	require.False(t, repairs.AllowsITunesDatabaseOnly(f), "the iTunes path guard must run")
+	require.True(t, repairs.AllowsITunesDatabaseOnly(f), "listening state touches no iTunes file")
 	require.NotNil(t, l.p.deps.UserReadStateStore())
 }
 

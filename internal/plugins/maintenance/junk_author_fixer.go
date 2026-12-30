@@ -51,7 +51,7 @@ import (
 //
 // WHAT A ROW IS. One (junk author, book) pair: row id "a<author id>:b<book
 // id>", the book's credit to that author. One book per row so the framework
-// guard skips only the hands-off book (an iTunes or Big Finish book under
+// guard skips only the hands-off book (a Doctor Who or Big Finish book under
 // "GraphicAudio" does not hold the other 93), and so apply partitions by book
 // and parallel workers never touch the same book.
 //
@@ -256,6 +256,11 @@ type junkAuthorFixer struct {
 func newJunkAuthorFixer(p *Plugin) *junkAuthorFixer { return &junkAuthorFixer{p: p} }
 
 var _ repairs.Fixer = (*junkAuthorFixer)(nil)
+
+// ITunesDatabaseOnly: a book with a file under books/itunes/** is fixed like any
+// other (owner, 2026-12-19: stop treating iTunes books differently). The apply
+// writes credits, the main author and their locks in the database: no file is moved, retagged or removed.
+func (f *junkAuthorFixer) ITunesDatabaseOnly() bool { return true }
 
 func (f *junkAuthorFixer) ID() string    { return junkAuthorFixerID }
 func (f *junkAuthorFixer) Title() string { return "Fix junk authors" }

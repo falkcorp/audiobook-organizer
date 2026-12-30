@@ -52,8 +52,8 @@ const reparseSkipAuthor = "skipped_author_review_only"
 // produced (metadata.LegacyFolderParse, a frozen copy) and the new parse
 // (metadata.ExtractMetadataFromFolderWith) produces a different, non-empty one:
 // a value from a tag, an apply or an edit is never listed. A field with a
-// user override or a repair lock is held. iTunes-owned and Doctor Who / Big
-// Finish / Torchwood rows are skipped by the framework's guards.
+// user override or a repair lock is held. Doctor Who / Big Finish / Torchwood
+// rows are skipped by the framework's guards.
 //
 // Apply writes titles (writeTitleOnly: journaled, and locked so a rescan
 // cannot restore the old value) and series links to an EXISTING series row
@@ -66,6 +66,11 @@ func newReparseFolderNamesFixer(p *Plugin) *reparseFolderNamesFixer {
 }
 
 var _ repairs.Fixer = (*reparseFolderNamesFixer)(nil)
+
+// ITunesDatabaseOnly: a book with a file under books/itunes/** is fixed like any
+// other (owner, 2026-12-19: stop treating iTunes books differently). The apply
+// writes the title and series link in the database: no file is moved, retagged or removed.
+func (f *reparseFolderNamesFixer) ITunesDatabaseOnly() bool { return true }
 
 func (f *reparseFolderNamesFixer) ID() string { return reparseFolderNamesFixerID }
 func (f *reparseFolderNamesFixer) Title() string {

@@ -577,7 +577,7 @@ func TestMasterListImport_SummaryAndRegistration(t *testing.T) {
 	require.False(t, repairs.IsPlanOnly(f), "the fixer applies now")
 	require.False(t, repairs.SkipsScanStandDown(f), "it writes user state and must hold the scan stand-down")
 	require.False(t, repairs.AllowsBookTagsOnly(f), "the framework guard must run")
-	require.False(t, repairs.AllowsITunesDatabaseOnly(f), "the iTunes path guard must run")
+	require.True(t, repairs.AllowsITunesDatabaseOnly(f), "read status touches no iTunes file")
 	var _ repairs.ApplyScoped = l.fixer
 	require.NotContains(t, strings.ToLower(l.fixer.Title()), "preview")
 	require.Equal(t, []auth.Permission{auth.PermUsersManage}, l.fixer.RequiredPermissions())

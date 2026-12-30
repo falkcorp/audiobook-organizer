@@ -277,7 +277,7 @@ func TestJunkAuthorFixer_PlanDecisions(t *testing.T) {
 		{key: "create", author: ga, decision: junkAuthorDecCreate, source: junkAuthorSrcTags, target: "Robin Hobb"},
 		{key: "amb", author: ga, skip: junkAuthorSkipAmbiguous},
 		{key: "locked", author: way, skip: junkAuthorSkipUserLocked},
-		{key: "itunes", author: way, skip: repairs.SkipITunes},
+		{key: "itunes", author: way, decision: junkAuthorDecRelink, source: junkAuthorSrcTags, target: "Brent Weeks"},
 		{key: "dw", author: ga, skip: repairs.SkipOwnerManual},
 		{key: "hp", author: f.authors["Harry Potter"], decision: junkAuthorDecRelink, source: junkAuthorSrcTags, target: "J. K. Rowling"},
 	}
@@ -335,7 +335,7 @@ func TestJunkAuthorFixer_ReplanFingerprintIsStable(t *testing.T) {
 		require.Equal(t, r.Fingerprint, fresh.Fingerprint, "row %s moved with nothing changed", r.RowID)
 		n++
 	}
-	require.Equal(t, 8, n, "applicable rows")
+	require.Equal(t, 9, n, "applicable rows")
 }
 
 func TestJunkAuthorFixer_ApplyThenRevert(t *testing.T) {
@@ -351,12 +351,13 @@ func TestJunkAuthorFixer_ApplyThenRevert(t *testing.T) {
 	}
 
 	res := f.apply(plan, nil)
-	require.Equal(t, 8, res.Applied, "by outcome: %v", res.ByOutcome)
+	require.Equal(t, 9, res.Applied, "by outcome: %v", res.ByOutcome)
 	require.Zero(t, res.Failed)
 	require.Zero(t, res.Partial)
 
 	require.Equal(t, []int{brent}, f.credits(b["tags"]))
 	require.Equal(t, brent, *f.primary(b["tags"]))
+	require.Equal(t, []int{brent}, f.credits(b["itunes"]), "a book under books/itunes is fixed in the database")
 	require.Equal(t, []int{brent, brett}, f.credits(b["prov"]), "co-credit kept in place")
 	require.Equal(t, []int{brett}, f.credits(b["series"]))
 	require.Equal(t, []int{brett}, f.credits(b["folder"]))
@@ -375,7 +376,7 @@ func TestJunkAuthorFixer_ApplyThenRevert(t *testing.T) {
 	require.Equal(t, f.series["Demon Cycle"], *noser.SeriesID, "series proposal applied")
 
 	// Guarded and held rows untouched.
-	for _, k := range []string{"amb", "locked", "itunes", "dw", "none"} {
+	for _, k := range []string{"amb", "locked", "dw", "none"} {
 		require.Equal(t, before[k], f.credits(b[k]), k)
 	}
 	// The junk author rows are NOT deleted (left for purge-empty-authors).
@@ -388,7 +389,7 @@ func TestJunkAuthorFixer_ApplyThenRevert(t *testing.T) {
 	// No double apply: the same plan again changes nothing.
 	again := f.apply(plan, nil)
 	require.Zero(t, again.Applied)
-	require.Equal(t, 8, again.ChangedSincePlan, "by outcome: %v", again.ByOutcome)
+	require.Equal(t, 9, again.ChangedSincePlan, "by outcome: %v", again.ByOutcome)
 
 	// The op revert puts every credit, primary and series back.
 	rev, err := audiobooks.NewRevertService(f.s).RevertOperation(junkTestOpID)
