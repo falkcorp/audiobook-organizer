@@ -140,7 +140,10 @@ func BuildMetadataFromTaglibMap(tags map[string][]string, filePath string, metaL
 			metadata.SeriesIndex = idx
 		}
 	}
-	if metadata.Series == "" && strings.Contains(metadata.Album, " - ") {
+	albumSeries, albumPosition, albumNumbered := numberedAlbum(metadata.Album)
+	if metadata.Series == "" && albumNumbered {
+		metadata.Series = albumSeries
+	} else if metadata.Series == "" && strings.Contains(metadata.Album, " - ") {
 		parts := strings.Split(metadata.Album, " - ")
 		if len(parts) > 1 {
 			metadata.Series = strings.TrimSpace(parts[0])
@@ -151,7 +154,7 @@ func BuildMetadataFromTaglibMap(tags map[string][]string, filePath string, metaL
 			metadata.Series = extracted
 		}
 	}
-	if metadata.Series == "" {
+	if metadata.Series == "" && !albumNumbered {
 		if series, idx := extractSeriesFromVolumeString(metadata.Album); series != "" {
 			metadata.Series = series
 			if metadata.SeriesIndex == 0 && idx > 0 {
@@ -159,7 +162,7 @@ func BuildMetadataFromTaglibMap(tags map[string][]string, filePath string, metaL
 			}
 		}
 	}
-	if metadata.Series == "" {
+	if _, _, titleNumbered := numberedAlbum(metadata.Title); metadata.Series == "" && !titleNumbered {
 		if series, idx := extractSeriesFromVolumeString(metadata.Title); series != "" {
 			metadata.Series = series
 			if metadata.SeriesIndex == 0 && idx > 0 {
@@ -169,6 +172,9 @@ func BuildMetadataFromTaglibMap(tags map[string][]string, filePath string, metaL
 	}
 	if metadata.Series != seriesTag && namesNoSeries(metadata.Series) {
 		metadata.Series = ""
+	}
+	if metadata.SeriesIndex == 0 {
+		metadata.SeriesIndex = albumPosition
 	}
 	if metadata.SeriesIndex == 0 {
 		metadata.SeriesIndex = DetectVolumeNumber(metadata.Title)
