@@ -54,3 +54,37 @@ func TestNumberedFolder_TitledByName(t *testing.T) {
 		})
 	}
 }
+
+// TestNumberedFolder_FilesWithoutTitleOrAlbum scans the same folder with files
+// that carry no title or album tag: the file's number is no series (issue 6068).
+func TestNumberedFolder_FilesWithoutTitleOrAlbum(t *testing.T) {
+	for _, c := range []struct {
+		name, folder, artist, author string
+		files                        int
+	}{
+		{"artist tag", "Eve Pell/The Tidewater Cycle/24 - Glass Harbour", "Eve Pell", "Eve Pell", 3},
+		{"no artist tag", "Eve Pell/The Tidewater Cycle/24 - Glass Harbour", "", "Eve Pell", 3},
+		{"artist differs from the folder", "Eve Rowan Pell/The Tidewater Cycle/24 - Glass Harbour", "Rowan Pell", "Rowan Pell", 3},
+		{"one file", "Eve Rowan Pell/The Tidewater Cycle/24 - Glass Harbour", "Rowan Pell", "Rowan Pell", 1},
+	} {
+		bothScans(t, c.name, func(t *testing.T, perFolder bool) {
+			li := newLayoutImport(t)
+			for i := range c.files {
+				li.add(layoutFile{path: fmt.Sprintf("%s/%02d.mp3", c.folder, i+1), artist: c.artist, sec: 3000})
+			}
+			for range 2 {
+				li.scan(perFolder)
+				books, err := li.store.GetAllBooksCore(0, 0)
+				require.NoError(t, err)
+				require.Len(t, books, 1)
+				require.Equal(t, "Glass Harbour", books[0].Title)
+				require.Equal(t, c.author, li.books()[0].Author)
+				require.NotNil(t, books[0].SeriesID)
+				row, err := li.store.GetSeriesByID(*books[0].SeriesID)
+				require.NoError(t, err)
+				require.Equal(t, "The Tidewater Cycle", row.Name)
+				require.Equal(t, 24, *books[0].SeriesSequence)
+			}
+		})
+	}
+}
