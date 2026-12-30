@@ -180,3 +180,33 @@ func TestVGPrimaryRepair_SkipsITunesGroupEvenWhenRowIsMissing(t *testing.T) {
 	require.Equal(t, vgDecisionSkipITunes, vgGroupReportOf(t, rep, "vg-itm").Kind)
 	require.Equal(t, "true", f.flag(t, "vg-itm-Y"))
 }
+
+// Issue #6105: a library copy beside an iTunes original that is already not the
+// primary gets listed, and the iTunes book is not written. When it would be
+// (its flag is unset, so a demotion is due), the group stays skipped.
+func TestVGPrimaryRepair_PicksALibraryCopyBesideAnITunesOriginal(t *testing.T) {
+	f := newVGRepairFixture(t)
+	base := time.Date(2026, 9, 5, 0, 0, 0, 0, time.UTC)
+	for _, tc := range []struct{ group, flag string }{{"vg-rest", "false"}, {"vg-due", "nil"}} {
+		f.book(t, tc.group+"-lib", tc.group, "organized", "false", 5, false, base, nil)
+		f.book(t, tc.group+"-it", tc.group, "organized_source", tc.flag, 5, true, base, nil)
+		require.NoError(t, f.s.CreateBookFile(&database.BookFile{ID: "bf-" + tc.group, BookID: tc.group + "-it",
+			FilePath: filepath.Join(f.root, "books", "itunes", "Author", tc.group+".m4b")}))
+	}
+	before, err := f.s.GetBookByID("vg-rest-it")
+	require.NoError(t, err)
+
+	rep, err := f.run(t, fakeDeps{store: f.s}, vgPrimaryRepairParams{DryRun: new(false), GroupIDs: []string{"vg-rest", "vg-due"}})
+	require.NoError(t, err)
+	require.Equal(t, 1, rep.Applied)
+	require.Equal(t, "true", f.flag(t, "vg-rest-lib"))
+	after, err := f.s.GetBookByID("vg-rest-it")
+	require.NoError(t, err)
+	require.Equal(t, before, after, "the iTunes book is not written")
+
+	g := vgGroupReportOf(t, rep, "vg-due")
+	require.Equal(t, vgDecisionSkipITunes, g.Kind)
+	require.Empty(t, g.DemotedIDs)
+	require.Equal(t, "false", f.flag(t, "vg-due-lib"))
+	require.Equal(t, "nil", f.flag(t, "vg-due-it"))
+}

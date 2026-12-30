@@ -472,8 +472,8 @@ func TestVGPrimaryRepair_ReviveRefusesITunes(t *testing.T) {
 	pointMerged(t, f.s, "SRC", "ORG")
 	rep, err := f.run(t, fakeDeps{store: f.s}, vgPrimaryRepairParams{Apply: true, GroupIDs: []string{"vg-rev"}})
 	require.NoError(t, err)
-	// Since 2026-09-26 the whole group is skipped before ranking.
-	require.Equal(t, vgDecisionSkipITunes, findGroup(t, rep, "vg-rev").Kind)
+	// The revive itself never takes an iTunes copy, so the group is held.
+	require.Equal(t, versionprimary.DecisionHeld, findGroup(t, rep, "vg-rev").Kind)
 	require.Zero(t, rep.Applied)
 	require.Equal(t, "false", f.flag(t, "ORG"))
 }
