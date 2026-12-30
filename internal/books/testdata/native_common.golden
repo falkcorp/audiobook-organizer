@@ -4295,7 +4295,7 @@ Parallelism.reason = "I/O-bound: point reads and ffprobe header reads"
 
 == books.repairs.maintenance.wrong-file-hashes
 Title = "Fix wrong file checksums"
-Help = "An old import saved the checksum of only the first megabyte of a file, so exact copies of it were not found. This reads the suspect files and lists those whose saved checksum is wrong in that known way. Apply saves the right checksum. Files whose content changed since are listed but left alone. It changes no files. Run the trial first."
+Help = "An old import saved the checksum of only the first megabyte of a file, so exact copies of it were not found. This reads the suspect files and lists those whose saved checksum is wrong in that known way. Apply saves the right checksum and file size. Files whose content changed since are listed but left alone. It changes no files. Run the trial first."
 Effects.declared = true
 Effects.writes = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"} {Module="books" Kind="book_files"} {Module="books" Kind="operations"}]
 Effects.perItem = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"}]

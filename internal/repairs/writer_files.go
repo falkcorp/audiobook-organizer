@@ -797,14 +797,14 @@ func (w *Writer) SetFileTitle(bookID, fileID, from, to string) error {
 	})
 }
 
-// SetFileHash corrects one row's file_hash from from to to: the digest was made
-// by another algorithm, of the same bytes. An original_file_hash that holds the
-// same wrong digest is corrected with it, unless its kind marks it as frozen
+// SetFileHash corrects one row's file_hash and file_size to the ones of the
+// bytes on disk; either may already be right. An original_file_hash that holds
+// the same wrong digest is corrected with it, unless its kind marks it as frozen
 // (database.FileHashKindSampled), which the store never overwrites. The kind is
 // not set here: that would freeze the corrected value and the revert could not
 // put the old one back. expect is the row as it was planned; a row that has
 // another path, size or hash since is refused and nothing is written.
-func (w *Writer) SetFileHash(bookID string, expect *database.BookFile, to string) error {
+func (w *Writer) SetFileHash(bookID string, expect *database.BookFile, to string, size int64) error {
 	if err := w.checkBook(bookID); err != nil {
 		return err
 	}
@@ -815,18 +815,27 @@ func (w *Writer) SetFileHash(bookID string, expect *database.BookFile, to string
 		return errors.New("repairs: writer has no book_file store")
 	}
 	from := expect.FileHash
-	if from == "" || to == "" || from == to {
-		return fmt.Errorf("repairs: no file hash to correct on book_file %s", expect.ID)
+	if from == "" || to == "" || size <= 0 || (from == to && expect.FileSize == size) {
+		return fmt.Errorf("repairs: no file hash or size to correct on book_file %s", expect.ID)
 	}
-	original := expect.OriginalFileHash == from && expect.OriginalFileHashKind != database.FileHashKindSampled
-	fields := []string{"file_hash"}
-	if original {
-		fields = append(fields, "original_file_hash")
-	}
-	steps := make([]BookStep, 0, len(fields))
-	for _, field := range fields {
+	original := from != to && expect.OriginalFileHash == from && expect.OriginalFileHashKind != database.FileHashKindSampled
+	var steps []BookStep
+	step := func(field, oldJSON, newJSON string) {
 		steps = append(steps, BookStep{BookID: bookID, Entry: UndoEntry{ChangeType: database.ChangeTypeBookFileModify,
-			Field: "file." + field + ":" + expect.ID, Old: strconv.Quote(from), New: strconv.Quote(to)}})
+			Field: "file." + field + ":" + expect.ID, Old: oldJSON, New: newJSON}})
+	}
+	if from != to {
+		step("file_hash", strconv.Quote(from), strconv.Quote(to))
+	}
+	if original {
+		step("original_file_hash", strconv.Quote(from), strconv.Quote(to))
+	}
+	if expect.FileSize != size {
+		oldSize := "" // the row's JSON omits a zero size
+		if expect.FileSize != 0 {
+			oldSize = strconv.FormatInt(expect.FileSize, 10)
+		}
+		step("file_size", oldSize, strconv.FormatInt(size, 10))
 	}
 	return w.JournalSteps(steps, func() ([]bool, error) {
 		written, err := w.files.ModifyBookFile(bookID, expect.ID, func(f *database.BookFile) error {
@@ -834,7 +843,7 @@ func (w *Writer) SetFileHash(bookID string, expect *database.BookFile, to string
 				f.OriginalFileHash != expect.OriginalFileHash || f.OriginalFileHashKind != expect.OriginalFileHashKind {
 				return fmt.Errorf("%w: book_file %s was changed", ErrChangedSincePlan, expect.ID)
 			}
-			f.FileHash = to
+			f.FileHash, f.FileSize = to, size
 			if original {
 				f.OriginalFileHash = to
 			}
