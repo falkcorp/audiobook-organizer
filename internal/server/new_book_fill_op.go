@@ -313,7 +313,7 @@ func newBookFillCore(ctx context.Context, env newBookFillEnv, res *newBookFillRe
 	ids := pickNewBooks(all, env.Now)
 	res.Books = make([]newBookFillDecision, len(ids))
 	defer func() { res.count(); env.Summary(res.summary(env.Live)) }()
-	if err := env.Read(ctx, len(ids), t7ItemsOptions{}, func(_ context.Context, i int) error {
+	if err := env.Read(ctx, len(ids), t7ItemsOptions{Concurrency: runtime.NumCPU()}, func(_ context.Context, i int) error {
 		res.Books[i] = f.judge(ids[i], nil)
 		return nil
 	}); err != nil {
@@ -329,7 +329,7 @@ func newBookFillCore(ctx context.Context, env newBookFillEnv, res *newBookFillRe
 	if err != nil {
 		return err
 	}
-	if err := env.Read(ctx, len(accepted), t7ItemsOptions{}, func(_ context.Context, i int) error {
+	if err := env.Read(ctx, len(accepted), t7ItemsOptions{Concurrency: runtime.NumCPU()}, func(_ context.Context, i int) error {
 		res.Books[accepted[i]] = f.judge(ids[accepted[i]], claims)
 		return nil
 	}); err != nil {
@@ -361,7 +361,7 @@ func newBookFillCore(ctx context.Context, env newBookFillEnv, res *newBookFillRe
 			}
 		}
 	}()
-	return runEnv.Items(runCtx, len(accepted), t7ItemsOptions{}, func(ctx context.Context, n int) error {
+	return runEnv.Items(runCtx, len(accepted), t7ItemsOptions{Concurrency: newBookFillWorkers}, func(ctx context.Context, n int) error {
 		i := accepted[n]
 		if err := hold.Check(ctx); err != nil {
 			return err
