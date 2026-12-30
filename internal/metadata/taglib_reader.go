@@ -137,7 +137,7 @@ func BuildMetadataFromTaglibMap(tags map[string][]string, filePath string, metaL
 	seriesTag := metadata.Series
 	if idxStr := get("SERIES_INDEX", "SERIESINDEX", "TXXX:SERIES_INDEX", "MOVEMENTNUMBER", "MOVEMENT_NUMBER"); idxStr != "" {
 		if idx, err := strconv.Atoi(strings.TrimSpace(idxStr)); err == nil && idx > 0 {
-			metadata.SeriesIndex = idx
+			metadata.SeriesIndex, metadata.SeriesIndexTagged = idx, true
 		}
 	}
 	albumSeries, albumPosition, albumNumbered := numberedAlbum(metadata.Album)
@@ -170,7 +170,7 @@ func BuildMetadataFromTaglibMap(tags map[string][]string, filePath string, metaL
 			}
 		}
 	}
-	if metadata.Series != seriesTag && namesNoSeries(metadata.Series) {
+	if metadata.Series != seriesTag && NamesNoSeries(metadata.Series) {
 		metadata.Series = ""
 	}
 	if metadata.SeriesIndex == 0 {

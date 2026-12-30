@@ -949,6 +949,11 @@ type Book struct {
 	// (seriesFromTitle), not from a tag or the folder parse: a row whose
 	// title is held holds that position too (folderDerivedLocks).
 	positionFromTitle bool
+	// positionTagged is true when Position is from the file's tag for the
+	// number. albumTag is the file's album tag. Both say whether a book already
+	// in the library may take the number (scannedIdentity.numbers).
+	positionTagged bool
+	albumTag       string
 
 	// chapterSequence marks a book consolidateChapterGroups built from one
 	// chapter key, three or more files, every file short. That is proof it is
@@ -2181,6 +2186,7 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 				if bm.SeriesPosition > 0 {
 					books[idx].Position = bm.SeriesPosition
 				}
+				books[idx].albumTag, books[idx].positionTagged = bm.Album, bm.PositionTagged
 			}
 			// Compute hash from first file for dedup
 			if h, herr := ComputeFileHash(firstFile); herr == nil {
@@ -2308,6 +2314,7 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 				if bm.SeriesPosition > 0 {
 					books[idx].Position = bm.SeriesPosition
 				}
+				books[idx].albumTag, books[idx].positionTagged = bm.Album, bm.PositionTagged
 				fallbackUsed = bm.Title == "" || bm.PrimaryAuthor() == ""
 			}
 		} else {
@@ -5419,7 +5426,7 @@ func seriesFromTitle(b *Book) {
 		}
 	}
 	series, position := matcher.IdentifySeries(b.Title, b.FilePath, b.Author)
-	if b.Series == "" && !metadata.SameBookName(series, b.Title) && !taglineTitle(series, b.Title) {
+	if b.Series == "" && !metadata.NamesNoSeries(series) && !metadata.SameBookName(series, b.Title) && !taglineTitle(series, b.Title) {
 		b.Series = series
 	}
 	if b.Position == 0 && position > 0 {
