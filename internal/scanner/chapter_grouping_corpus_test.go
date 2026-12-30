@@ -27,9 +27,11 @@ import (
 // each rule off and requires its row (and only the rows listed) to fail.
 // Fixture titles are Batman storylines only.
 
-// corpusFileSize is the sparse size every fixture file is truncated to: a
-// realistic chapter file, so a size-based duration check sees real numbers.
-const corpusFileSize = 5_000_000
+// corpusFileSize is the sparse size every fixture file is truncated to. Small,
+// because the tag and duration readers walk every byte of an MP3 with no audio
+// frames in it. A row whose stored duration is judged against its size (the
+// plausibility rule) names its own size in corpusStored.
+const corpusFileSize = 4096
 
 type corpusFile struct {
 	name  string

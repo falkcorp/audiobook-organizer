@@ -91,7 +91,6 @@ func runAIBatchPhase(ctx context.Context, parser aiBatchParser, books []Book, ca
 	// and for why the timeout is clamped below the watchdog's ProgressTimeout.
 	batch := config.AppConfig.ResolveAIParseBatch()
 	batchSize, batchTimeout := batch.Size, batch.Timeout
-	const delayBetweenBatches = 2 * time.Second
 
 	// Files that already failed on their own in maxAIParseSingleFileFailures
 	// runs are not asked about again (ai_parse_giveup.go). Filtered before the
@@ -482,7 +481,7 @@ func runAIBatchPhase(ctx context.Context, parser aiBatchParser, books []Book, ca
 				// cancelled or aborted: nothing is left for this worker to do
 				// then, and an unconditional sleep held a cancelled scan's
 				// worker for the full five seconds.
-				backoff := time.NewTimer(5 * time.Second)
+				backoff := time.NewTimer(failedBatchBackoff)
 				defer backoff.Stop()
 				select {
 				case <-backoff.C:
@@ -549,6 +548,14 @@ func runAIBatchPhase(ctx context.Context, parser aiBatchParser, books []Book, ca
 // talks to the model faster than asking fresh batches would. A var only so
 // tests need not wait 2s per sub-call.
 var splitCallDelay = 2 * time.Second
+
+// delayBetweenBatches is the pause a worker takes after a batch that worked,
+// and failedBatchBackoff the one after a batch that failed. Variables, like
+// splitCallDelay, so the package's tests do not wait them out (main_test.go).
+var (
+	delayBetweenBatches = 2 * time.Second
+	failedBatchBackoff  = 5 * time.Second
+)
 
 // maxSplitExtraCalls is the most extra calls parseBatchSplitting may make for a
 // batch of n filenames, on top of the one call the batch always gets.
