@@ -59,6 +59,7 @@ func getenvScan(t testing.TB, root string) (literals, dynamic []string) {
 	skipDir := map[string]bool{
 		".git": true, ".worktrees": true, "node_modules": true, "web": true, "vendor": true, ".standards": true,
 		"core": true, filepath.Join("internal", "config"): true, filepath.Join("internal", "books", "cutover"): true,
+		filepath.Join("internal", "testutil"): true, // test helpers, which are not _test.go files
 	}
 	type parsed struct {
 		rel  string
