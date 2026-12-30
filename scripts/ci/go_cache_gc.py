@@ -47,20 +47,21 @@ from dataclasses import dataclass
 
 MAIN_REF = "refs/heads/main"
 
-# <os>-<arch>-gobuild-<flavour>-<go version>-<go.sum digest>-main-<date>-<slot>
+# <os>-<arch>-gobuild2-<flavour>-<go version>-<go.sum digest>-main-<date>-<slot>
 # <os>-<arch>-gomod-<go.sum digest>[-pr<N>]
-# and the scheme before 2026-11-28, whose entries held the module cache too:
+# and two older shapes: gobuild (before 2026-12-30, objects compiled with DWARF
+# data, which no job can reuse now), and the scheme before 2026-11-28, whose entries held the module cache too:
 # <os>-<arch>-gocache-<flavour>-<go version>-<go.sum digest>-main-<date>-<slot>
 # <os>-<arch>-gocache-<flavour>-<go version>-<go.sum digest>-pr<N>
-# Both build shapes are one family, "build:<flavour>", so main-gc deletes an
-# old gocache entry once a gobuild entry for the current go.sum exists. A
+# All build shapes are one family, "build:<flavour>", so main-gc deletes an
+# old-shape entry once a gobuild2 entry for the current go.sum exists. A
 # build entry saved by a job whose build did not finish carries the save
 # action's suffix, <key>-partial-<run id>-<attempt>; it parses as the same
 # family (see is_partial_key), so main-gc can delete it. The
 # flavour is lazy and must be followed by "-go<digit>", so "race-short" never
 # matches an entry of "race-short-core".
 BUILD_KEY = re.compile(
-    r"^(?P<os>[A-Za-z]+)-(?P<arch>[a-z0-9]+)-go(?:build|cache)-(?P<flavour>[a-z0-9]+(?:-[a-z0-9]+)*?)"
+    r"^(?P<os>[A-Za-z]+)-(?P<arch>[a-z0-9]+)-(?P<shape>gobuild2?|gocache)-(?P<flavour>[a-z0-9]+(?:-[a-z0-9]+)*?)"
     r"-(?P<ver>go[0-9][0-9a-z.]*)-(?P<sums>[0-9a-f]{16})"
     r"-(?:main-(?P<slot>[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-3])|pr(?P<pr>[0-9]+))"
     r"(?P<partial>-partial-[0-9]+-[0-9]+)?$"
@@ -75,6 +76,13 @@ def is_partial_key(key):
     suffix (a job whose build timed out or failed saved it)."""
     m = BUILD_KEY.match(key)
     return bool(m and m["partial"])
+
+
+def is_retired_key(key):
+    """True for a build-cache key of a shape before gobuild2. A run queued before
+    the change can still save one after the first gobuild2 entry."""
+    m = BUILD_KEY.match(key)
+    return bool(m and m["shape"] != "gobuild2")
 
 
 def parse_key(key):
@@ -132,7 +140,8 @@ def select_main_superseded(entries, families, sums, ref=MAIN_REF):
     entry (a failed or timed-out run's save) is deletable by the same rule, but
     never counts as the current entry: only a complete entry proves the family
     was saved, and a partial newer than the newest complete one is kept, since
-    the next run resumes from it. A family with no complete current entry (its
+    the next run resumes from it. An entry of a retired key shape is never
+    current, and is superseded whatever its age. A family with no complete current entry (its
     save was cut short, or evicted) deletes nothing.
     Entries on any other ref, pull request keys and other families are never
     selected."""
@@ -145,11 +154,19 @@ def select_main_superseded(entries, families, sums, ref=MAIN_REF):
             parsed = parse_key(e["key"])
             if e["ref"] == ref and parsed is not None and parsed[0] == family and parsed[2] is None:
                 mine.append((e, parsed))
-        current = [e for e, p in mine if p[1] == sums and not is_partial_key(e["key"])]
+        current = [
+            e
+            for e, p in mine
+            if p[1] == sums and not is_partial_key(e["key"]) and not is_retired_key(e["key"])
+        ]
         if not current:
             continue
         newest = max(_ts(e["created_at"]) for e in current)
-        ids += [int(e["id"]) for e, _ in mine if _ts(e["created_at"]) < newest]
+        ids += [
+            int(e["id"])
+            for e, _ in mine
+            if _ts(e["created_at"]) < newest or is_retired_key(e["key"])
+        ]
     return sorted(set(ids))
 
 
