@@ -139,6 +139,20 @@ export interface TopBarContribution<M extends ModuleManifest> {
 }
 
 /**
+ * An entry of the account menu (behind the user's name in the top bar) that
+ * opens a module page. It names a page, so it needs no manifest slot of its own:
+ * it goes when the server does not declare its page. Not in the 07 §7.4.2 text.
+ */
+export interface AccountMenuContribution<M extends ModuleManifest> {
+  id: string;
+  label: string;
+  icon?: Icon;
+  to: PageId<M>;
+  permission?: Perm<M>;
+  order?: number;
+}
+
+/**
  * A row of the Users page as a module's slots see it: what ABO's account merge
  * needs (the username and status to refuse the system account, the roles, and
  * `merged_into_user_id` to hide a merged-away row). F9-03 prep: 07 §7.4.2 types
@@ -251,6 +265,7 @@ export interface ModuleUIInput<M extends ModuleManifest> {
   widgets?: readonly WidgetContribution<M>[];
   banners?: readonly BannerContribution<M>[];
   topBarItems?: readonly TopBarContribution<M>[];
+  accountMenu?: readonly AccountMenuContribution<M>[];
   userPageExtensions?: UserPageExtensions<M>;
   activityPanes?: readonly ActivityPaneContribution<M>[];
   setup?: SetupContribution<M>;

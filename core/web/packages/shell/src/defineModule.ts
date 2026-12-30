@@ -24,6 +24,7 @@ export function defineModule<const M extends ModuleManifest>(manifest: M, ui: Mo
   dup('widgets', (ui.widgets ?? []).map((w) => w.id));
   dup('banners', (ui.banners ?? []).map((b) => b.id));
   dup('topBarItems', (ui.topBarItems ?? []).map((t) => t.id));
+  dup('accountMenu', (ui.accountMenu ?? []).map((a) => a.id));
   dup('activityPanes', (ui.activityPanes ?? []).map((a) => a.id));
   for (const r of ui.routes) {
     if (!ROUTE_PATH.test(r.path)) throw new Error(`defineModule(${manifest.id}): route ${r.id} path ${JSON.stringify(r.path)} must be relative to /${manifest.id}/`);

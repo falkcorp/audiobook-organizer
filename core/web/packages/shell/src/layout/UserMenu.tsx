@@ -7,7 +7,9 @@ import { unwrap } from '../api/problems';
 import { AuthClientContext, useAuth } from '../auth';
 import { UserMenuFrame, type UserMenuFrameProps } from './UserMenuFrame';
 
-type UserMenuProps = Partial<Pick<UserMenuFrameProps, 'onSaveProfile' | 'onChangePassword'>>;
+type UserMenuProps = Partial<
+  Pick<UserMenuFrameProps, 'onSaveProfile' | 'onChangePassword' | 'items'>
+>;
 
 /** The default saves need the AuthProvider's client; a menu rendered without one fails at save, not at render. */
 function need(client: ShellClient | null): ShellClient {
@@ -25,12 +27,13 @@ function need(client: ShellClient | null): ShellClient {
  * the default is withheld, so the frame hides "Change password" (core would
  * answer any current password as wrong). A host's own callback still wins.
  */
-export function UserMenu({ onSaveProfile, onChangePassword }: UserMenuProps) {
+export function UserMenu({ onSaveProfile, onChangePassword, items }: UserMenuProps) {
   const auth = useAuth();
   const client = useContext(AuthClientContext);
   return (
     <UserMenuFrame
       auth={auth}
+      items={items}
       onSaveProfile={onSaveProfile ?? ((email) => unwrap(need(client).PATCH('/api/core/v1/me', { body: { email } })))}
       onChangePassword={
         onChangePassword ??

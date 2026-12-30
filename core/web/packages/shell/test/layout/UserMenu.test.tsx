@@ -64,7 +64,7 @@ function mount(s: ReturnType<typeof setup>, props: Parameters<typeof UserMenu>[0
 
 function openProfile() {
   fireEvent.click(screen.getByRole('button', { name: /robin/ }));
-  fireEvent.click(screen.getByRole('menuitem', { name: 'Edit profile' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Change email' }));
   return screen.getByRole('dialog');
 }
 
@@ -194,7 +194,7 @@ describe('UserMenu and an account with no password', () => {
     mountSignedIn(false);
     const menu = await openMenu();
     expect(within(menu).queryByRole('menuitem', { name: 'Change password' })).not.toBeInTheDocument();
-    expect(within(menu).getByRole('menuitem', { name: 'Edit profile' })).toBeInTheDocument();
+    expect(within(menu).getByRole('menuitem', { name: 'Change email' })).toBeInTheDocument();
   });
 
   it('offers the password change when /me says the account has one', async () => {

@@ -20,7 +20,7 @@ describe('UserMenuFrame optional saves', () => {
   it('hides each entry whose callback is absent, and shows the one given', () => {
     renderWithProviders(<UserMenuFrame auth={auth} onSaveProfile={async () => {}} />);
     fireEvent.click(screen.getByText('bruce'));
-    expect(screen.getByText('Edit profile')).toBeInTheDocument();
+    expect(screen.getByText('Change email')).toBeInTheDocument();
     expect(screen.queryByText('Change password')).not.toBeInTheDocument();
     expect(screen.getByText('Logout')).toBeInTheDocument();
   });
