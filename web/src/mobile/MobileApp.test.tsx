@@ -26,7 +26,7 @@ function renderAt(path: string) {
   );
 }
 
-/** A match card's Apply (the bottom tab bar has an "Apply" button too). */
+/** A match card's Apply. */
 const matchApply = () =>
   screen.getAllByRole('button', { name: 'Apply' }).find((b) => b.closest('.MuiCard-root')) as HTMLElement;
 
@@ -54,12 +54,13 @@ describe('mobile paths', () => {
     expect(activeTab(MOBILE_BASE)).toBe(MOBILE_BASE);
     expect(activeTab(`${MOBILE_BASE}/review/dupes`)).toBe(`${MOBILE_BASE}/review`);
     expect(activeTab(`${MOBILE_BASE}/book/abc`)).toBe(MOBILE_BASE);
-    expect(activeTab(`${MOBILE_BASE}/apply`)).toBe(`${MOBILE_BASE}/apply`);
+    expect(activeTab(`${MOBILE_BASE}/review/metadata`)).toBe(`${MOBILE_BASE}/review`);
   });
 
   it('knows which paths are tab roots', () => {
     expect(isTabRoot(MOBILE_BASE)).toBe(true);
-    expect(isTabRoot(`${MOBILE_BASE}/apply/`)).toBe(true);
+    expect(isTabRoot(`${MOBILE_BASE}/review/`)).toBe(true);
+    expect(isTabRoot(`${MOBILE_BASE}/review/metadata`)).toBe(false);
     expect(isTabRoot(`${MOBILE_BASE}/book/abc`)).toBe(false);
   });
 });
@@ -239,7 +240,7 @@ describe('MobileApp', () => {
       recent_failures: [],
       archive: {},
     });
-    renderAt(`${MOBILE_BASE}/apply`);
+    renderAt(`${MOBILE_BASE}/review/metadata`);
     expect(await screen.findByText('Old 1')).toBeInTheDocument();
     await userEvent.click(screen.getAllByRole('button', { name: 'Apply' })[0]);
     await waitFor(() => expect(api.batchApplyFromCache).toHaveBeenCalled());
@@ -268,7 +269,7 @@ describe('MobileApp', () => {
       recent_failures: [],
       archive: {},
     });
-    renderAt(`${MOBILE_BASE}/apply`);
+    renderAt(`${MOBILE_BASE}/review/metadata`);
     await screen.findAllByText('Old 1');
     await userEvent.click(screen.getAllByRole('button', { name: 'Apply' })[0]);
     expect(await screen.findByText(/length doesn't match/)).toBeInTheDocument();
@@ -285,7 +286,7 @@ describe('MobileApp', () => {
         },
       ])
     );
-    renderAt(`${MOBILE_BASE}/apply`);
+    renderAt(`${MOBILE_BASE}/review/metadata`);
     await userEvent.click(await screen.findByRole('button', { name: 'Enlarge Match cover of New 1' }));
     const big = await screen.findByRole('img', { name: 'Match cover of New 1' });
     expect(big).toHaveAttribute('src', 'https://m.media-amazon.com/images/I/51abc.jpg');
@@ -300,7 +301,7 @@ describe('MobileApp', () => {
 
   it('skips a book without applying it', async () => {
     vi.mocked(api.getReviewPage).mockResolvedValue(page([matched('1'), matched('2')]));
-    renderAt(`${MOBILE_BASE}/apply`);
+    renderAt(`${MOBILE_BASE}/review/metadata`);
     await userEvent.click(await screen.findByRole('button', { name: 'Skip' }));
     expect(await screen.findByText('Old 2')).toBeInTheDocument();
     expect(api.batchApplyFromCache).not.toHaveBeenCalled();
@@ -442,13 +443,21 @@ describe('MobileApp', () => {
   });
 
   it('filters Apply by provider and keeps the filter for next time', async () => {
-    renderAt(`${MOBILE_BASE}/apply`);
+    renderAt(`${MOBILE_BASE}/review/metadata`);
     await userEvent.click(await screen.findByRole('button', { name: 'Filters' }));
     await userEvent.click(await screen.findByText('Audible'));
     await waitFor(() =>
       expect(vi.mocked(api.getReviewPage).mock.calls.some(([p]) => p.source === 'audible')).toBe(true)
     );
     expect(JSON.parse(window.localStorage.getItem('mobile.filters.apply') ?? '{}').source).toBe('audible');
+  });
+
+  it('has no Apply tab, and the old address opens the full match list under Review', async () => {
+    renderAt(`${MOBILE_BASE}/apply`);
+    expect(await screen.findByRole('heading', { name: 'Metadata matches' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Back' })).toBeInTheDocument();
+    const tabs = screen.getAllByRole('button').filter((b) => b.closest('.MuiBottomNavigation-root'));
+    expect(tabs.map((b) => b.textContent)).toEqual(['Home', expect.stringMatching(/Review$/), 'Tasks']);
   });
 
   it('has no Dupes tab, and the old address opens the full list under Review', async () => {

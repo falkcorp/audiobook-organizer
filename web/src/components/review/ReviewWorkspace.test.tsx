@@ -3,6 +3,7 @@
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router';
+import { openLane } from '../../test/reviewLanes';
 import userEvent from '@testing-library/user-event';
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as api from '../../services/api';
@@ -121,7 +122,7 @@ describe('lane default', () => {
   it('opens on the queue of everything when the URL names no lane', async () => {
     renderWorkspace(['/review']);
     expect(await screen.findByTestId('inbox-view')).toBeInTheDocument();
-    expect(screen.getByTestId('lane-tab-all')).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByTestId('lane-menu')).toHaveTextContent('Full lists');
     // No lane is showing, so none of them has fetched, and there is no layout toggle.
     expect(screen.queryByTestId('compare-spine')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Comparison layout')).not.toBeInTheDocument();
@@ -136,7 +137,7 @@ describe('lane default', () => {
     renderWorkspace();
     await waitFor(() => expect(screen.getByTestId('compare-spine')).toBeInTheDocument());
 
-    await user.click(screen.getByTestId('lane-tab-regroup'));
+    await openLane(user, 'regroup');
 
     expect(await screen.findByTestId('regroup-rail')).toBeInTheDocument();
     expect(screen.queryByTestId('lane-unported-regroup')).not.toBeInTheDocument();
@@ -148,7 +149,7 @@ describe('lane default', () => {
     renderWorkspace();
     await waitFor(() => expect(screen.getByTestId('compare-spine')).toBeInTheDocument());
 
-    await user.click(screen.getByTestId('lane-tab-dupes'));
+    await openLane(user, 'dupes');
 
     expect(await screen.findByTestId('dupes-rail')).toBeInTheDocument();
     expect(screen.queryByTestId('lane-unported-dupes')).not.toBeInTheDocument();
@@ -159,7 +160,7 @@ describe('lane default', () => {
     renderWorkspace();
     await waitFor(() => expect(metadataIndexLoads()).toBe(1));
 
-    await user.click(screen.getByTestId('lane-tab-regroup'));
+    await openLane(user, 'regroup');
     await screen.findByTestId('regroup-rail');
 
     expect(metadataIndexLoads()).toBe(1);
@@ -228,7 +229,7 @@ describe('the lane comes from the URL', () => {
       renderWorkspace(['/review?lane=dupes&fixer=fx-b']);
       expect(await screen.findByTestId('dupes-rail')).toBeInTheDocument();
       expect(api.listRepairFixers).not.toHaveBeenCalled();
-      await user.click(screen.getByTestId('lane-tab-repairs'));
+      await openLane(user, 'repairs');
       await waitFor(() =>
         expect(api.getRepairPlanRows).toHaveBeenCalledWith('fx-a', 'plan-a', expect.anything(), expect.anything())
       );
@@ -316,11 +317,11 @@ describe('the lane comes from the URL', () => {
     renderWorkspace(['/review?book=book-7']);
     await screen.findByTestId('dupes-rail');
 
-    await user.click(screen.getByTestId('lane-tab-metadata'));
+    await openLane(user, 'metadata');
     await waitFor(() => expect(screen.getByTestId('compare-spine')).toBeInTheDocument());
     expect(metadataIndexLoads()).toBe(1);
 
-    await user.click(screen.getByTestId('lane-tab-dupes'));
+    await openLane(user, 'dupes');
     await screen.findByTestId('dupes-rail');
     // Re-entering the lane refetches once, not twice: the ?book= filter is
     // still in the URL and still applies, and nothing about the click changed
@@ -753,7 +754,7 @@ describe('one-button dedup run', () => {
       expect(fn).not.toHaveBeenCalled();
     }
     await waitFor(() =>
-      expect(screen.getByTestId('lane-tab-dupes')).toHaveAttribute('aria-selected', 'true')
+      expect(screen.getByTestId('lane-menu')).toHaveTextContent('Duplicates')
     );
   });
 
@@ -926,7 +927,7 @@ describe('one-button dedup run', () => {
     expect(api.triggerDedupScan).toHaveBeenCalledTimes(1);
     expect(api.getOperationStatus).toHaveBeenCalledWith('scan-1');
     await waitFor(() =>
-      expect(screen.getByTestId('lane-tab-dupes')).toHaveAttribute('aria-selected', 'true')
+      expect(screen.getByTestId('lane-menu')).toHaveTextContent('Duplicates')
     );
   });
 
@@ -1071,7 +1072,7 @@ describe('duplicate export', () => {
 
   async function openQueueMenu(user: ReturnType<typeof userEvent.setup>, route: string) {
     renderWorkspace([route]);
-    await user.click(await screen.findByTestId('command-menu-queue'));
+    await user.click(await screen.findByTestId('command-menu-more'));
   }
 
   it('export command disabled on metadata lane', async () => {
@@ -1135,7 +1136,7 @@ describe('duplicate export', () => {
       );
       // The applied term is recorded when that fetch settles; let it.
       await act(async () => {});
-      await user.click(await screen.findByTestId('command-menu-queue'));
+      await user.click(await screen.findByTestId('command-menu-more'));
       await user.click(await screen.findByTestId('command-export-dupes-csv'));
     } finally {
       click.mockRestore();
@@ -1161,7 +1162,7 @@ describe('duplicate export', () => {
       // Export straight after typing, inside the debounce window: the visible
       // rows were fetched without this term, so the file must not carry it.
       await user.type(await screen.findByPlaceholderText(/title, author, path/i), 'Book One');
-      await user.click(await screen.findByTestId('command-menu-queue'));
+      await user.click(await screen.findByTestId('command-menu-more'));
       await user.click(await screen.findByTestId('command-export-dupes-csv'));
     } finally {
       click.mockRestore();
@@ -1187,7 +1188,7 @@ describe('duplicate export', () => {
           expect.anything()
         )
       );
-      await user.click(await screen.findByTestId('command-menu-queue'));
+      await user.click(await screen.findByTestId('command-menu-more'));
       await user.click(await screen.findByTestId('command-export-dupes-csv'));
     } finally {
       click.mockRestore();
@@ -1332,7 +1333,7 @@ describe('the dupes lane sub-views (Queue | Labels | Suspicious)', () => {
     await user.click(await screen.findByTestId('command-manage-labels'));
 
     expect(await screen.findByTestId('dupes-labels-view')).toBeInTheDocument();
-    expect(screen.getByTestId('lane-tab-dupes')).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByTestId('lane-menu')).toHaveTextContent('Duplicates');
     expect(screen.getByTestId('location').textContent).toBe('/review?lane=dupes&view=labels');
   });
 
@@ -1362,7 +1363,7 @@ describe('the dupes lane sub-views (Queue | Labels | Suspicious)', () => {
     renderWithLocation('/review?lane=dupes&view=labels');
     await screen.findByTestId('dupes-labels-view');
 
-    await user.click(await screen.findByTestId('command-menu-queue'));
+    await user.click(await screen.findByTestId('command-menu-more'));
 
     expect(await screen.findByTestId('command-export-dupes-csv')).toHaveAttribute(
       'aria-disabled',
@@ -1387,9 +1388,9 @@ describe('the dupes lane sub-views (Queue | Labels | Suspicious)', () => {
       )
     );
 
-    await user.click(screen.getByTestId('lane-tab-regroup'));
+    await openLane(user, 'regroup');
     expect(await screen.findByTestId('regroup-rail')).toBeInTheDocument();
-    await user.click(screen.getByTestId('lane-tab-dupes'));
+    await openLane(user, 'dupes');
 
     expect(await screen.findByTestId('dupes-labels-view')).toBeInTheDocument();
     isSelected('labels');

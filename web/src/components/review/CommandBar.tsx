@@ -1,7 +1,7 @@
 // file: web/src/components/review/CommandBar.tsx
 // guid: 9d3a7f21-5e64-4c08-b73f-2a915c8d0e47
 //
-// The command menus: Dedup, Metadata, Authors & series, Queue.
+// The command menus: Dedup, Metadata, Authors & series, More.
 //
 // WHY COMMANDS ARE NOT `ReviewAction`s
 //
@@ -34,7 +34,7 @@
 // not a per-row one; the owner's point was that when EVERY item says it, it
 // says nothing. The descriptions now name what each command acts on ("every
 // book", "the books you've ticked"), which carries the same warning in words.
-// A flat `commands` menu without descriptions (Queue) keeps the old subtitle.
+// A flat `commands` menu without descriptions (More) keeps the old subtitle.
 //
 // NOTHING HERE IS SILENTLY DEAD. A command with no route behind it is rendered
 // disabled with the reason in a tooltip, never omitted and never a no-op. An

@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -535,5 +536,60 @@ func TestListReviewItems_RefusesInvalidOffset(t *testing.T) {
 	}
 	if body["total"] != float64(2) {
 		t.Fatalf("total = %v, want 2 (offset must not shrink the total)", body["total"])
+	}
+}
+
+// A refused chapter list is a record, not a decision: the queue's own list and
+// counts leave it out, naming the kind still lists it, and it can only be rejected.
+func TestReviewItems_RefusedChaptersAreNotWaiting(t *testing.T) {
+	s := newTestStore(t)
+	seedAction(t, s, "regroup.multidisc", "k1", "combine")
+	refused, err := s.RaiseChapterRefusal(database.ChapterRefusalPayload{
+		BookID: "b1", AttemptedSource: "provider:audible", Reason: "boundary_match_below_threshold"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := reviewhandler.New(s, func() bool { return true }, nil)
+
+	data := func(w *httptest.ResponseRecorder) map[string]any {
+		t.Helper()
+		if w.Code != http.StatusOK {
+			t.Fatalf("status %d: %s", w.Code, w.Body)
+		}
+		body := decodeBody(t, w)
+		if d, ok := body["data"].(map[string]any); ok {
+			return d
+		}
+		return body
+	}
+	total := func(query string) float64 {
+		n, _ := data(doReq(t, h.ListReviewItems, http.MethodGet, "/review/items"+query, nil, nil))["total"].(float64)
+		return n
+	}
+	for query, want := range map[string]float64{
+		"": 1, "?status=all": 1, "?action=insufficient-evidence": 0, "?kind=chapters.refused": 1} {
+		if got := total(query); got != want {
+			t.Errorf("items%s total = %v, want %v", query, got, want)
+		}
+	}
+
+	count := data(doReq(t, h.GetReviewCount, http.MethodGet, "/review/count?by=action", nil, nil))
+	if count["count"] != 1.0 {
+		t.Errorf("count = %v, want 1", count["count"])
+	}
+	if by := count["by_kind"].(map[string]any); len(by) != 1 || by["regroup.multidisc"] != 1.0 {
+		t.Errorf("by_kind = %v", by)
+	}
+	if by := count["by_action"].(map[string]any); len(by) != 1 || by["combine"] != 1.0 {
+		t.Errorf("by_action = %v", by)
+	}
+
+	id := gin.Params{{Key: "id", Value: refused.ID}}
+	w := doReq(t, h.ApproveReviewItem, http.MethodPost, "/review/items/x/approve", map[string]any{"action": "combine"}, id)
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "REVIEW_KIND_NOT_APPROVABLE") {
+		t.Errorf("approve: %d %s", w.Code, w.Body)
+	}
+	if w := doReq(t, h.RejectReviewItem, http.MethodPost, "/review/items/x/reject", nil, id); w.Code != http.StatusOK {
+		t.Errorf("reject: %d %s", w.Code, w.Body)
 	}
 }

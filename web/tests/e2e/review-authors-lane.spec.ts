@@ -171,9 +171,10 @@ async function showBell(page: Page) {
 test.describe('Authors lane', () => {
   test('sits right before Repairs, and opens from ?lane=authors', async ({ page }) => {
     await openLane(page);
-    const tabs = page.getByRole('tab');
-    await expect(tabs).toHaveText(['All', 'Duplicates', 'Metadata', 'Review queue', 'Authors & series', 'Repairs']);
-    await expect(page.getByRole('tab', { name: 'Authors & series' })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByTestId('lane-menu')).toHaveText('Authors & series');
+    await page.getByTestId('lane-menu').click();
+    await expect(page.getByRole('menuitem')).toHaveText(['Duplicates', 'Metadata', 'Folder groups', 'Authors & series', 'Repairs']);
+    await page.keyboard.press('Escape');
     await expect(page.getByTestId('authors-subview-authors')).toHaveText('Authors');
   });
 });
@@ -613,7 +614,7 @@ async function openSeries(
 test.describe('Series Dedup', () => {
   test('?view=series opens the Series sub-view, selected, and Authors still works from the control', async ({ page }) => {
     await openSeries(page);
-    await expect(page.getByRole('tab', { name: 'Authors & series' })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByTestId('lane-menu')).toHaveText('Authors & series');
     await expect(page.getByTestId('authors-subview-series')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByTestId('series-panel')).toBeVisible();
     await expect(page.getByTestId('series-group-s11-12')).toBeVisible();
@@ -1003,7 +1004,7 @@ async function openAI(
 test.describe('Dedup AI Review', () => {
   test('?view=ai opens AI scans, selected; the control reads Authors, Series, Narrators, Publishers, AI scans; there is no Books tab', async ({ page }) => {
     await openAI(page);
-    await expect(page.getByRole('tab', { name: 'Authors & series' })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByTestId('lane-menu')).toHaveText('Authors & series');
     await expect(page.getByTestId('authors-subview-ai')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByRole('group', { name: 'Authors & series sub-view' }).getByRole('button')).toHaveText(['Authors', 'Series', 'Narrators', 'Publishers', 'AI scans']);
     await expect(page.getByText('Books', { exact: true })).toHaveCount(0);

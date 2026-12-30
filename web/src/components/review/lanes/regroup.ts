@@ -4,7 +4,7 @@
 import type { LaneDescriptor } from './types';
 
 /**
- * The review-queue lane (holds awaiting a human decision).
+ * The folder-groups lane (held items awaiting a human decision).
  *
  * The only lane with no score at all. A recommendation here is reached by rules
  * over observed counts -- how many members, how many runtimes are known -- and
@@ -17,12 +17,12 @@ import type { LaneDescriptor } from './types';
  */
 export const regroupLane = {
   lane: 'regroup',
-  label: 'Review queue',
+  label: 'Folder groups',
   evidenceKind: 'facts',
   verbs: {
     approve: 'Approve',
     reject: 'Reject',
     bulk: 'Decide all of this kind',
   },
-  emptyMessage: 'The review queue is empty. Nothing is waiting on a decision.',
+  emptyMessage: 'No folder groups are waiting on a decision.',
 } satisfies LaneDescriptor<'regroup'>;

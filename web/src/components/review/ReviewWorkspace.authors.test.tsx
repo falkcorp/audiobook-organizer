@@ -11,6 +11,7 @@
  */
 
 import { render, screen, waitFor, within } from '@testing-library/react';
+import { openLane } from '../../test/reviewLanes';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -93,14 +94,17 @@ beforeEach(() => {
 });
 
 describe('Authors & series in the workspace', () => {
-  it('the lane switcher lists All, Duplicates, Metadata, Review queue, Authors & series, Repairs, in that order', async () => {
+  it('has no tab per list: the menu names every full list, in order, and says which is open', async () => {
+    const user = userEvent.setup();
     renderWorkspace('/review?lane=metadata');
-    const tabs = await screen.findAllByRole('tab');
-    expect(tabs.map((t) => t.textContent)).toEqual([
-      'All',
+    expect(screen.queryByRole('tab')).not.toBeInTheDocument();
+    await user.click(screen.getByTestId('lane-menu'));
+    const items = await screen.findAllByRole('menuitem');
+    expect(items.filter((i) => i.getAttribute('aria-current')).map((i) => i.textContent)).toEqual(['Metadata']);
+    expect(items.map((t) => t.textContent)).toEqual([
       'Duplicates',
       'Metadata',
-      'Review queue',
+      'Folder groups',
       'Authors & series',
       'Repairs',
     ]);
@@ -125,13 +129,13 @@ describe('Authors & series in the workspace', () => {
     expect(reads.fetchAuthorGroups).not.toHaveBeenCalled();
     expect(vi.mocked(api.getDedupCandidates).mock.calls.filter((c) => c[0]?.entity_type === 'author')).toHaveLength(0);
 
-    await user.click(screen.getByTestId('lane-tab-authors'));
+    await openLane(user, 'authors');
     await screen.findByRole('heading', { name: 'Author A' });
     expect(reads.fetchAuthorGroups).toHaveBeenCalledTimes(1);
     const signal = vi.mocked(reads.fetchAuthorGroups).mock.calls[0][0];
     expect(signal.aborted).toBe(false);
 
-    await user.click(screen.getByTestId('lane-tab-dupes'));
+    await openLane(user, 'dupes');
     await screen.findByTestId('dupes-rail');
     expect(signal.aborted).toBe(true);
     expect(reads.fetchAuthorGroups).toHaveBeenCalledTimes(1);
@@ -141,7 +145,7 @@ describe('Authors & series in the workspace', () => {
     const user = userEvent.setup();
     renderWorkspace('/review?lane=authors');
     await screen.findByTestId('authors-panel');
-    await user.click(screen.getByTestId('lane-tab-regroup'));
+    await openLane(user, 'regroup');
     expect(await screen.findByTestId('regroup-rail')).toBeInTheDocument();
     expect(within(screen.getByTestId('review-workspace')).queryByTestId('authors-panel')).not.toBeInTheDocument();
     // The address bar says which lane is open, so the link can be copied.
@@ -176,7 +180,7 @@ describe('Authors & series in the workspace', () => {
     // `view` is also the Duplicates lane's parameter.
     renderWorkspace('/review?lane=dupes&view=series');
     await screen.findByTestId('dupes-rail');
-    await user.click(screen.getByTestId('lane-tab-authors'));
+    await openLane(user, 'authors');
     expect(await screen.findByTestId('authors-panel')).toBeInTheDocument();
     expect(await screen.findByRole('heading', { name: 'Author A' })).toBeInTheDocument();
     expect(reads.fetchSeriesGroups).not.toHaveBeenCalled();
@@ -188,7 +192,7 @@ describe('Authors & series in the workspace', () => {
     await screen.findByTestId('series-group-s11-12');
     const signal = vi.mocked(reads.fetchSeriesGroups).mock.calls[0][0];
     expect(signal.aborted).toBe(false);
-    await user.click(screen.getByTestId('lane-tab-regroup'));
+    await openLane(user, 'regroup');
     await screen.findByTestId('regroup-rail');
     expect(signal.aborted).toBe(true);
     expect(reads.fetchSeriesGroups).toHaveBeenCalledTimes(1);

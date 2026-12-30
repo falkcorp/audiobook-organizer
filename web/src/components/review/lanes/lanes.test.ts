@@ -28,7 +28,7 @@ describe('lane registry', () => {
     expect(LANE_ORDER.map((id) => LANES[id].label)).toEqual([
       'Duplicates',
       'Metadata',
-      'Review queue',
+      'Folder groups',
       'Authors & series',
       'Repairs',
     ]);

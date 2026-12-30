@@ -71,7 +71,7 @@ export function MobileHome() {
         label="Metadata to apply"
         value={show(apply.data?.total_count, apply.error)}
         sub="whole-book matches, best first"
-        to={`${MOBILE_BASE}/apply`}
+        to={`${MOBILE_BASE}/review/metadata`}
       />
       <StatCard
         label="Needs you"

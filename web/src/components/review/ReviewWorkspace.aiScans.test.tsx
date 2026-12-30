@@ -12,6 +12,7 @@
  */
 
 import { render, screen, waitFor, within } from '@testing-library/react';
+import { openLane } from '../../test/reviewLanes';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -114,7 +115,7 @@ describe('reaching AI scans', () => {
     const user = userEvent.setup();
     renderWorkspace('/review?lane=dupes&view=ai');
     await screen.findByTestId('dupes-rail');
-    await user.click(screen.getByTestId('lane-tab-authors'));
+    await openLane(user, 'authors');
     expect(await screen.findByTestId('authors-panel')).toBeInTheDocument();
     expect(reads.fetchAIScans).not.toHaveBeenCalled();
   });
@@ -125,7 +126,7 @@ describe('reaching AI scans', () => {
     await screen.findByTestId('ai-history-list');
     const signal = vi.mocked(reads.fetchAIScans).mock.calls[0][0];
     expect(signal.aborted).toBe(false);
-    await user.click(screen.getByTestId('lane-tab-regroup'));
+    await openLane(user, 'regroup');
     await screen.findByTestId('regroup-rail');
     expect(signal.aborted).toBe(true);
     expect(reads.fetchAIScans).toHaveBeenCalledTimes(1);

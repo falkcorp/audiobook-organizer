@@ -220,11 +220,10 @@ batches queue at low priority). Read [scan-side-by-side/README](scan-side-by-sid
 
 Owner's ask: the default review queue shows everything that needs him (metadata applies,
 dupe merges, other review items, job outcomes), one section per type, desktop and phone;
-the Dedup and Metadata tabs go away later. Read
+the separate Dedup and Metadata tabs are gone since 2026-12-30. Read
 [unified-review-queue/README](unified-review-queue/README.md) and the
 [design](../plans/2026-12-20-unified-review-queue.md) first (§9 lists what was
-built differently). 27a-27g shipped 2026-12-22; 27h is the check on the live library, and
-the Duplicates section stays off until its spot check passes.
+built differently). All of 27a-27h are done; the Duplicates section is on for CERTAIN pairs.
 
 | # | Task | Model | File | Notes |
 | --- | --- | --- | --- | --- |
@@ -235,7 +234,7 @@ the Duplicates section stays off until its spot check passes.
 | 27e | [x] Needs-attention + Folder-group sections | Sonnet | [unified-review-queue/TASK-05](unified-review-queue/TASK-05-attention-and-regroup-cards.md) | After 27c |
 | 27f | [x] Authors & series + Repairs sections | Sonnet | [unified-review-queue/TASK-06](unified-review-queue/TASK-06-authors-repairs-sources.md) | After 27c; beside 27e |
 | 27g | [x] Duplicates section behind a setting | Opus | [unified-review-queue/TASK-07](unified-review-queue/TASK-07-dupes-source.md) | After 27c and the dupes fix |
-| 27h | Prod check, dupes switch-on, drop phone Dupes tab | Claude | [unified-review-queue/TASK-08](unified-review-queue/TASK-08-prod-check.md) | After all deploy |
+| 27h | [x] Prod check, dupes switch-on, drop the separate review tabs | Claude | [unified-review-queue/TASK-08](unified-review-queue/TASK-08-prod-check.md) | After all deploy |
 
 ### P1: review and library usability (2026-12-21)
 

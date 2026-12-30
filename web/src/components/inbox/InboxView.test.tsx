@@ -349,7 +349,7 @@ describe('deciding', () => {
     vi.mocked(api.getReviewSummary).mockResolvedValue(summary({ id: 'metadata' }));
     vi.mocked(api.getReviewPage).mockResolvedValue(page([match('1')]));
     show('/books/m/review');
-    expect(await screen.findByRole('link', { name: 'Full view' })).toHaveAttribute('href', '/books/m/apply');
+    expect(await screen.findByRole('link', { name: 'Full view' })).toHaveAttribute('href', '/books/m/review/metadata');
     await userEvent.click(await screen.findByRole('button', { name: 'Other matches' }));
     expect(screen.getByTestId('where')).toHaveTextContent('/books/m/book/1?search=1');
   });

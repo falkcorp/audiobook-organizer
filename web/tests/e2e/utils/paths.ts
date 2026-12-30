@@ -49,6 +49,13 @@ export const paths = {
   legacyTempLogin: '/auth/temp-login',
 } as const;
 
+/** The phone app's review pages (src/mobile/paths.ts). `oldApply` is the tab the match list had. */
+export const phonePaths = {
+  review: `${BOOKS_BASE}/m/review`,
+  matches: `${BOOKS_BASE}/m/review/metadata`,
+  oldApply: `${BOOKS_BASE}/m/apply`,
+} as const;
+
 /** `path` plus `?query` when there is one. `query` has no leading `?`. */
 function withQuery(path: string, query?: string): string {
   return query ? `${path}?${query}` : path;

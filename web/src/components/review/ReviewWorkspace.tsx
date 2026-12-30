@@ -8,8 +8,9 @@
 //
 // The URL decides, then `all` as the fallback: the queue of everything that needs
 // the owner, one section per source (components/inbox/InboxView), each linking to
-// its lane. It was `metadata` until 2026-12-22, which hid the other lanes' work
-// behind tabs nobody opened. Every lane keeps its own URL.
+// its lane, the section's full list. The lanes were tabs until 2026-12-30; now the
+// queue is the page and LaneSwitch is the way to a list and back. Every lane
+// keeps its own URL.
 //
 // The lane was once a bare `useState('metadata')`, which quietly broke the dupes
 // lane's own entry point. A `?book=` link arrived, the workspace opened on
@@ -66,8 +67,6 @@ import {
   DialogContentText,
   DialogTitle,
   Link,
-  Tab,
-  Tabs,
   ToggleButton,
   ToggleButtonGroup,
   Tooltip,
@@ -96,7 +95,8 @@ import { useRepairsLane } from './lanes/useRepairsLane';
 import { useAuthorsLane } from './lanes/useAuthorsLane';
 import { useAIScans } from './lanes/useAIScans';
 import { useDedupPipeline } from './useDedupPipeline';
-import { LANES, LANE_ORDER } from './lanes';
+import { LANES } from './lanes';
+import { LaneSwitch } from './LaneSwitch';
 import { InboxView } from '../inbox/InboxView';
 import type { SectionId } from '../inbox/sections';
 import type { ReviewLane, ReviewView } from './reviewActions';
@@ -455,7 +455,7 @@ export function ReviewWorkspace() {
   // rows the reviewer is not looking at.
   const dupesExportDisabledReason =
     lane !== 'dupes'
-      ? 'Switch to the Dupes lane to export duplicates.'
+      ? 'Open the Duplicates list to export duplicates.'
       : dupesSubView !== 'queue'
         ? 'Switch to the Queue view to export duplicates.'
         : undefined;
@@ -488,14 +488,14 @@ export function ReviewWorkspace() {
                 scope: 'library',
                 primary: true,
                 description:
-                  'Runs every duplicate check in the right order, then shows what it found in the Dupes tab for you to review. Takes a while on a big library.',
+                  'Runs every duplicate check in the right order, then shows what it found in the Duplicates list for you to review. Takes a while on a big library.',
                 disabledReason: dedupPipeline.busy
                   ? 'Already running — progress is shown above the list.'
                   : undefined,
                 run: () => void dedupPipeline.request('all'),
               },
               {
-                // dedup.full-scan, the scan that fills the Dupes tab's queue.
+                // dedup.full-scan, the scan that fills the Duplicates list.
                 // It used to start dedup.book-scan, whose groups lived only in
                 // a 30-minute server cache shown on the /dedup page; see
                 // dedupPipeline.ts.
@@ -503,7 +503,7 @@ export function ReviewWorkspace() {
                 label: 'Force full rescan',
                 scope: 'library',
                 description:
-                  'Rechecks every book for copies by identical files, matching titles and similar title and author, and rescores every pair. Only the find step: it does not refresh audio or AI evidence. Results appear in the Dupes tab.',
+                  'Rechecks every book for copies by identical files, matching titles and similar title and author, and rescores every pair. Only the find step: it does not refresh audio or AI evidence. Results appear in the Duplicates list.',
                 disabledReason: dedupPipeline.busy
                   ? 'A duplicate check is already running — progress is shown above the list.'
                   : undefined,
@@ -769,35 +769,13 @@ export function ReviewWorkspace() {
         ],
       },
       {
-        id: 'queue',
-        label: 'Queue',
+        id: 'more',
+        label: 'More',
         commands: [
-          {
-            id: 'queue-approve',
-            label: 'Approve',
-            scope: 'selection',
-            disabledReason: 'The review-queue lane is not ported yet — use the Review page.',
-            run: () => {},
-          },
-          {
-            id: 'queue-reject',
-            label: 'Reject',
-            scope: 'selection',
-            disabledReason: 'The review-queue lane is not ported yet — use the Review page.',
-            run: () => {},
-          },
-          {
-            id: 'queue-bulk',
-            label: 'Bulk decide…',
-            scope: 'library',
-            disabledReason: 'The review-queue lane is not ported yet — use the Review page.',
-            run: () => {},
-          },
           {
             id: 'export-csv',
             label: 'Export metadata rows (CSV)',
             scope: 'view',
-            startsGroup: true,
             // One export at a time: page mode reads up to ~80 pages for 40k
             // rows, and a second click would start a second read.
             disabledReason: metadata.exporting ? 'An export is already running.' : undefined,
@@ -886,7 +864,7 @@ export function ReviewWorkspace() {
       data-testid="review-workspace"
       sx={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}
     >
-      {/* Header: lane switcher + commands + view mode. */}
+      {/* Header: where you are + commands + view mode. */}
       <Box
         sx={{
           display: 'flex',
@@ -898,17 +876,15 @@ export function ReviewWorkspace() {
           flexWrap: 'wrap',
         }}
       >
-        <Tabs
-          value={lane}
-          onChange={(_, v: ReviewView) => setLane(v)}
-          aria-label="Review lane"
-          sx={{ minHeight: 48 }}
-        >
-          <Tab value="all" label="All" data-testid="lane-tab-all" />
-          {LANE_ORDER.map((id) => (
-            <Tab key={id} value={id} label={LANES[id].label} data-testid={`lane-tab-${id}`} />
-          ))}
-        </Tabs>
+        <LaneSwitch
+          lane={lane}
+          onOpen={setLane}
+          onBack={() => {
+            // Back at the section whose full list this was.
+            if (lane !== 'all') setSection(lane);
+            setLane('all');
+          }}
+        />
 
         <CommandBar menus={menus} />
 
