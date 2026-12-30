@@ -58,6 +58,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/audioext"
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 
@@ -607,7 +608,7 @@ func folderAudioFiles(dir string) (audio, names []string, subdirs int, err error
 			subdirs++
 			continue
 		}
-		if exts.MatchPath(e.Name()) {
+		if exts.MatchPath(e.Name()) && !audioext.IsScratch(e.Name()) {
 			audio = append(audio, filepath.Join(dir, e.Name()))
 		}
 	}

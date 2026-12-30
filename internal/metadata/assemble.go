@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/falkcorp/audiobook-organizer/internal/audioext"
 	"github.com/falkcorp/audiobook-organizer/internal/chaptershape"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -412,7 +413,7 @@ func listAudioFiles(dirPath string, supportedExts []string) []string {
 			continue
 		}
 		ext := strings.ToLower(filepath.Ext(e.Name()))
-		if extSet[ext] {
+		if extSet[ext] && !audioext.IsScratch(e.Name()) {
 			audioFiles = append(audioFiles, filepath.Join(dirPath, e.Name()))
 		}
 	}
