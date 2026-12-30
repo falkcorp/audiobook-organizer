@@ -5668,20 +5668,6 @@ export async function getAudiobookFieldStates(bookId: string): Promise<MetadataF
   return body.data?.field_states || {};
 }
 
-// Version
-export async function getAppVersion(): Promise<string> {
-  try {
-    const response = await apiFetch(`${API_BASE}/health`);
-    if (response.ok) {
-      const data = unwrapData<{ version?: string }>(await response.json());
-      return data.version || 'unknown';
-    }
-  } catch {
-    // ignore
-  }
-  return 'unknown';
-}
-
 // Open Library Data Dumps
 export interface OLDumpTypeStatus {
   filename?: string;
@@ -7998,19 +7984,27 @@ export interface DuplicateFilesResult {
   total_groups: number;
 }
 
-export async function scanDuplicateFiles(limit?: number): Promise<DuplicateFilesResult> {
-  const q = new URLSearchParams();
-  if (limit != null) q.set('limit', String(limit));
-  const url = `${API_BASE}/maintenance/duplicate-files${q.toString() ? `?${q}` : ''}`;
-  const response = await apiFetch(url);
-  if (!response.ok) {
-    throw await buildApiError(response, 'Failed to scan duplicate files');
+/**
+ * Runs a read-only maintenance job to its end and returns the result it stored.
+ * The scans read the whole library, so they are jobs and not one long request.
+ */
+async function runScanJob<T>(jobId: string): Promise<T> {
+  const { operation_id: opId } = await runMaintenanceJob(jobId);
+  if (!opId) throw new Error('The server did not return an operation id');
+  const op = await pollOperation(opId);
+  if (op.status !== 'completed') {
+    throw new Error(op.error_message || `Operation ${opId} ended ${op.status}`);
   }
-  const body_data = await response.json();
-  const result = body_data.data ?? body_data;
-  // Ensure groups is always an array even if the server returns null.
-  result.groups = result.groups ?? [];
-  return result;
+  const { result_data } = await getOperationResult(opId);
+  if (!result_data || typeof result_data !== 'object') {
+    throw new Error(`Operation ${opId} finished without a result`);
+  }
+  return result_data as T;
+}
+
+/** The largest groups first; `total_groups` counts the ones the list leaves out. */
+export function scanDuplicateFiles(): Promise<DuplicateFilesResult> {
+  return runScanJob<DuplicateFilesResult>('scan-duplicate-files');
 }
 
 // ── MATCH-4: metadata-hash duplicate scan ─────────────────────────────────────
@@ -8023,20 +8017,19 @@ export interface MetadataHashDupBook {
 
 export interface MetadataHashDupGroup {
   hash: string;
+  book_count: number;
+  /** At most 20 of them. */
   books: MetadataHashDupBook[];
 }
 
 export interface MetadataHashDuplicatesResult {
   groups: MetadataHashDupGroup[];
   total_duplicate_books: number;
+  total_groups: number;
 }
 
-export async function findMetadataHashDuplicates(): Promise<MetadataHashDuplicatesResult> {
-  const response = await apiFetch(`${API_BASE}/maintenance/metadata-hash-duplicates`);
-  if (!response.ok) {
-    throw await buildApiError(response, 'Failed to scan metadata-hash duplicates');
-  }
-  return unwrapData(await response.json());
+export function findMetadataHashDuplicates(): Promise<MetadataHashDuplicatesResult> {
+  return runScanJob<MetadataHashDuplicatesResult>('scan-metadata-hash-dups');
 }
 
 // ── Hash coverage stats + backfill ────────────────────────────────────────────
