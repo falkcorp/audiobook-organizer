@@ -37,7 +37,7 @@ var headSeedAtoms = map[rbac.RoleName][]string{
 		"library.view", "library.edit_metadata", "library.delete", "library.organize",
 		"scan.trigger", "playlists.create", "requests.create", "requests.approve",
 	},
-	"viewer": {"library.view", "requests.create"},
+	"viewer": {"library.view", "playlists.create", "requests.create"},
 }
 
 // roleBooksScopes is the books-namespace scopes of a seed role: what the atom

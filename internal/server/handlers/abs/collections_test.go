@@ -203,11 +203,8 @@ func withCollections(s abshandler.CollectionStore) harnessOpt {
 // abscolHarness builds the browse harness plus a collection store, and returns a
 // token for a user who MAY manage collections.
 //
-// 🔴 THE ROLE GRANT IS THE WHOLE POINT OF THIS HELPER. seedUser gives the user
-// role "viewer", and the fake store's roles map is empty by default, so the
-// caller resolves to ZERO permissions. A gating test written without this would
-// see 403 for the right answer and the wrong reason, and would keep passing if
-// the gate were deleted — it would be measuring an unseeded fixture, not a rule.
+// seedUser gives the user the seeded viewer role, which may keep playlists but
+// not collections, so the curators role is what a write needs.
 func abscolHarness(t *testing.T, store abshandler.CollectionStore) (*harness, *oracleSeed, string) {
 	t.Helper()
 	seed := seedOracleLibrary(t)

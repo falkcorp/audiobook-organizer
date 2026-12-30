@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	abshandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/abs"
 )
@@ -137,6 +138,29 @@ func absplHarness(t *testing.T, store abshandler.PlaylistStore) (*harness, *orac
 	h.seedUser(t, "u1", "oracle", "", "pw-pw-pw-pw")
 	body := h.login(t, "oracle", "pw-pw-pw-pw")
 	return h, seed, str(t, userObj(t, body), "accessToken")
+}
+
+// TestPlaylists_WritesNeedThePlaylistPermission: a person who may only view the
+// library reads playlists in the app and changes none, as in the web app.
+func TestPlaylists_WritesNeedThePlaylistPermission(t *testing.T) {
+	store := &absplFakeStore{}
+	h, _, tok := absplHarness(t, store)
+	h.store.roles["viewer"].Permissions = []auth.Permission{auth.PermLibraryView}
+	absplGet(t, h, tok)
+	items := map[string]any{"items": []map[string]any{{"libraryItemId": "i1"}}}
+	for _, r := range []request{
+		{method: http.MethodPost, path: "/api/playlists", body: map[string]any{"libraryId": h.libraryID(), "name": "Road trip"}},
+		{method: http.MethodPatch, path: "/api/playlists/p1", body: map[string]any{"name": "x"}},
+		{method: http.MethodDelete, path: "/api/playlists/p1"},
+		{method: http.MethodPost, path: "/api/playlists/p1/batch/add", body: items},
+		{method: http.MethodPost, path: "/api/playlists/p1/batch/remove", body: items},
+		{method: http.MethodDelete, path: "/api/playlists/p1/item/i1"},
+	} {
+		r.headers = bearer(tok)
+		if code, body := h.doAny(t, r); code != http.StatusForbidden {
+			t.Errorf("%s %s = %d %v, want 403", r.method, r.path, code, body)
+		}
+	}
 }
 
 func absplGet(t *testing.T, h *harness, tok string) map[string]any {

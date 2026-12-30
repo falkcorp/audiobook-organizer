@@ -310,7 +310,7 @@ this section. Read [every-job-beside-scan/README](every-job-beside-scan/README.m
 | # | Task | Model | File | Notes |
 | --- | --- | --- | --- | --- |
 | 33a (done) | Download your reading history (CSV, JSON) | Sonnet | [mcp-server/TASK-01](mcp-server/TASK-01-reading-history-export.md) | No deps; useful without MCP |
-| 33b | Playlist routes check `playlists.create`; viewers get it | Opus | [mcp-server/TASK-02](mcp-server/TASK-02-playlist-permission.md) | No deps |
+| 33b (done) | Playlist routes check `playlists.create`; viewers get it | Opus | [mcp-server/TASK-02](mcp-server/TASK-02-playlist-permission.md) | No deps |
 | 33c | MCP endpoint, tool registry, `whoami`, `find_books`, `get_book` | Opus | [mcp-server/TASK-03](mcp-server/TASK-03-endpoint-and-registry.md) | No deps; off by default |
 | 33d | Test the Cloudflare sign-in on a path | Claude | [mcp-server/TASK-04](mcp-server/TASK-04-access-spike.md) | Before 33e |
 | 33e | Accept the MCP path's own Access application | Opus | [mcp-server/TASK-05](mcp-server/TASK-05-access-path-audience.md) | After 33c, 33d |

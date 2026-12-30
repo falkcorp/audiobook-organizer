@@ -66,10 +66,11 @@ func fpWorkerPermissions() []Permission {
 }
 
 // viewerPermissions returns the viewer role's permissions: read-only
-// library access plus the ability to file requests.
+// library access, their own playlists and the ability to file requests.
 func viewerPermissions() []Permission {
 	return []Permission{
 		PermLibraryView,
+		PermPlaylistsCreate,
 		PermRequestsCreate,
 	}
 }
@@ -91,7 +92,7 @@ func SeedRoles(store database.RoleStore) (created, updated int, err error) {
 	}{
 		{SeedRoleAdmin, "admin", "Full access — manage users, integrations, and library", adminPermissions()},
 		{SeedRoleEditor, "editor", "Library editor — can view, edit metadata, organize, scan", editorPermissions()},
-		{SeedRoleViewer, "viewer", "Read-only library access", viewerPermissions()},
+		{SeedRoleViewer, "viewer", "Read-only library access and your own playlists", viewerPermissions()},
 		{SeedRoleFPWorker, "fp-worker", "Remote fingerprint worker service account — the worker API only", fpWorkerPermissions()},
 	}
 	for _, s := range specs {

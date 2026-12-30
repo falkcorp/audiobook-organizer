@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/cfaccess"
 	"github.com/falkcorp/audiobook-organizer/internal/server/absauth"
@@ -464,6 +465,10 @@ func (h *harness) seedUser(t *testing.T, id, username, email, password string) *
 	algo, hash, err := absauth.Passwords.Hash(password)
 	if err != nil {
 		t.Fatalf("HashPassword: %v", err)
+	}
+	if h.store.roles["viewer"] == nil { // the seeded viewer role (internal/auth/seed.go)
+		h.store.roles["viewer"] = &database.Role{ID: "viewer", Name: "viewer",
+			Permissions: []auth.Permission{auth.PermLibraryView, auth.PermPlaylistsCreate, auth.PermRequestsCreate}}
 	}
 	return h.store.addUser(&database.User{
 		ID: id, Username: username, Email: email, Status: "active",
