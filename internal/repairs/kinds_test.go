@@ -217,6 +217,7 @@ type applyResult struct {
 	Applied []string
 	Skipped map[string]string // row -> reason the executor skipped it
 	Failed  map[string]error
+	Saved   map[string]RowResult // row -> the outcome the kind recorded on the run
 }
 
 // apply is the executor's fixerApply over the named rows.
@@ -286,6 +287,15 @@ func (kt *kit) apply(ctx context.Context, ids []string) applyResult {
 	}, opts)
 	slices.Sort(res.Applied)
 	require.NoError(kt.t, kt.k.afterApply(rc, res.Applied))
+	res.Saved = map[string]RowResult{}
+	for _, id := range ids {
+		var r RowResult
+		found, err := rc.RestoreAs(RowOutcomePrefix+id, &r)
+		require.NoError(kt.t, err)
+		if found {
+			res.Saved[id] = r
+		}
+	}
 	return res
 }
 
@@ -601,6 +611,10 @@ func TestRepairsKinds_GuardsHoldARowAtApply(t *testing.T) {
 	require.Empty(t, res.Applied)
 	require.Equal(t, "changed_since_plan", res.Skipped["b1"])
 	require.Equal(t, "changed_since_plan", res.Skipped["b2"])
+	require.Equal(t, OutcomeGuarded, res.Saved["b1"].Outcome, "the result names the guard, not a change")
+	require.Equal(t, SkipITunes, res.Saved["b1"].Skipped)
+	require.NotEmpty(t, res.Saved["b1"].Error)
+	require.Equal(t, OutcomeGuarded, res.Saved["b2"].Outcome)
 	require.Equal(t, " One ", s.title("b1"))
 	require.Equal(t, " Two ", s.title("b2"))
 	require.Empty(t, kt.w.writes)
@@ -686,6 +700,8 @@ func TestRepairsKinds_RetryLaterWritesNothingAndIsNotMarked(t *testing.T) {
 	require.ErrorIs(t, res.Failed["b1"], ErrRetryLater)
 	require.Empty(t, kt.w.writes)
 	require.Empty(t, kt.w.markList, "retry_later is not settled")
+	require.Equal(t, OutcomeRetryLater, res.Saved["b1"].Outcome)
+	require.Contains(t, res.Saved["b1"].Error, "the index is warming up")
 
 	f.retry.Store(false)
 	res = kt.apply(context.Background(), []string{"b1"})
@@ -762,11 +778,62 @@ func TestRepairsKinds_ReplanErrorFailsTheRowAndWrongIDIsRefused(t *testing.T) {
 	f.mode.Store(1)
 	res := kt.apply(context.Background(), []string{"b1"})
 	require.ErrorContains(t, res.Failed["b1"], "replan: boom")
+	require.Equal(t, RowResult{RowID: "b1", Outcome: OutcomeFailed, Error: "replan: boom"}, res.Saved["b1"])
 	f.mode.Store(2)
 	res = kt.apply(context.Background(), []string{"b1"})
 	require.ErrorContains(t, res.Failed["b1"], `replan returned row "other" for "b1"`)
 	require.Empty(t, kt.w.writes)
 	require.Equal(t, " One ", s.title("b1"))
+}
+
+// applyFixer's Apply answers do's error (or panics in it).
+type applyFixer struct {
+	*trimFixer
+	do func() error
+}
+
+func (f *applyFixer) ID() string                                { return "apply-answers" }
+func (f *applyFixer) Apply(context.Context, *Writer, Row) error { return f.do() }
+
+// Each row the apply did not write leaves its outcome and reason on the run
+// (#6067): the executor keeps only a count of them.
+func TestRepairsKinds_ApplyRecordsWhyARowWasNotWritten(t *testing.T) {
+	for name, tc := range map[string]struct {
+		do      func() error
+		outcome string
+		why     string
+	}{
+		"failed": {func() error { return errors.New("permission denied; the move was undone") },
+			OutcomeFailed, "permission denied; the move was undone"},
+		"changed under the lock": {func() error { return fmt.Errorf("%w: title moved", ErrChangedSincePlan) },
+			OutcomeChangedSincePlan, "title moved"},
+		"partly written, then changed": {func() error { return fmt.Errorf("%w: after 1 step: %w", ErrPartiallyApplied, ErrChangedSincePlan) },
+			OutcomePartial, "after 1 step"},
+		"not checkable now": {func() error { return fmt.Errorf("%w: warming up", ErrRetryLater) },
+			OutcomeRetryLater, "warming up"},
+		"fenced": {func() error { return fmt.Errorf("step 2: %w", tasks.ErrFenced) },
+			OutcomeCanceledSkip, "step 2"},
+		"panicked": {func() error { panic("nil map") }, OutcomeFailed, errPanicked.Error()},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newMemStore()
+			seed(s)
+			kt := newKit(t, s, &applyFixer{&trimFixer{s: s}, tc.do})
+			kt.plan(context.Background())
+			res := kt.apply(context.Background(), []string{"b1"})
+			require.Empty(t, res.Applied)
+			require.Equal(t, tc.outcome, res.Saved["b1"].Outcome)
+			require.Contains(t, res.Saved["b1"].Error, tc.why)
+		})
+	}
+
+	s := newMemStore()
+	seed(s)
+	kt := newKit(t, s, &trimFixer{s: s})
+	kt.plan(context.Background())
+	res := kt.apply(context.Background(), []string{"b1"})
+	require.Equal(t, []string{"b1"}, res.Applied)
+	require.Empty(t, res.Saved, "an applied row has its mark and nothing else")
 }
 
 type replanBrokenFixer struct {

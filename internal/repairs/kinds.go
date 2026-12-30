@@ -363,7 +363,13 @@ func (k *repairKind) candidates(rc *tasks.RC, params json.RawMessage) (tasks.Sou
 
 // load is the apply's read of one row: the row as the plan stored it. A row
 // the plan does not hold is gone (the executor skips it).
-func (k *repairKind) load(rc *tasks.RC, params json.RawMessage, rowID string) (candidate, bool, error) {
+func (k *repairKind) load(rc *tasks.RC, params json.RawMessage, rowID string) (c candidate, found bool, err error) {
+	defer func() {
+		if err != nil {
+			// Not logged per row: runState logs a refused run once.
+			saveRowOutcome(rc, RowResult{RowID: rowID, Outcome: outcomeOfError(err), Error: err.Error()})
+		}
+	}()
 	if k.deps.PlanRows == nil {
 		return candidate{}, false, fmt.Errorf("repairs: apply %s: no plan row reader", k.f.ID())
 	}
@@ -432,8 +438,16 @@ func (k *repairKind) evaluatePlan(ic *tasks.ItemRC, row Row) (tasks.Row, error) 
 	return mapped, err
 }
 
-func (k *repairKind) evaluateApply(ic *tasks.ItemRC, params json.RawMessage, c candidate) (tasks.Row, error) {
+func (k *repairKind) evaluateApply(ic *tasks.ItemRC, params json.RawMessage, c candidate) (row tasks.Row, err error) {
 	f, rs, planned := k.f, c.run, c.row
+	returned := false
+	defer rs.settleError(ic, planned.RowID, &returned, &err)
+	row, err = k.evaluateApplyRow(ic, params, f, rs, planned)
+	returned = true
+	return row, err
+}
+
+func (k *repairKind) evaluateApplyRow(ic *tasks.ItemRC, params json.RawMessage, f Fixer, rs *runState, planned Row) (tasks.Row, error) {
 	// The run state's scope and stand-down are held while this row is in
 	// flight (see runState.enter): a run that was stopped finishes the row it
 	// is inside before they end.
@@ -444,9 +458,17 @@ func (k *repairKind) evaluateApply(ic *tasks.ItemRC, params json.RawMessage, c c
 	defer leave()
 	owner := rs.ownerRow(planned.RowID)
 	ctx := rs.bindRow(ic.Context(), planned.RowID)
+	refuseAs := func(r RowResult) (tasks.Row, error) {
+		r.RowID = planned.RowID
+		rs.settle(ic, r)
+		why := r.Error
+		if r.Skipped != "" {
+			why = r.Skipped + ": " + why
+		}
+		return refusedRow(planned, r.Outcome, why)
+	}
 	refuse := func(outcome, why string) (tasks.Row, error) {
-		ic.Log().Info("repairs row refused at apply", "fixer", f.ID(), "row", planned.RowID, "outcome", outcome, "why", why)
-		return refusedRow(planned, outcome, why)
+		return refuseAs(RowResult{Outcome: outcome, Error: why})
 	}
 	if k.deps.Guard == nil {
 		return tasks.Row{}, fmt.Errorf("repairs: apply %s: no guard reader", f.ID())
@@ -459,7 +481,9 @@ func (k *repairKind) evaluateApply(ic *tasks.ItemRC, params json.RawMessage, c c
 	if release == nil {
 		switch stop.Outcome {
 		case OutcomeGuarded, OutcomeChangedSincePlan:
-			return refuse(stop.Outcome, stop.Skipped+": "+stop.Error)
+			return refuseAs(stop)
+		case OutcomeRetryLater:
+			return tasks.Row{}, fmt.Errorf("%w: %s", ErrRetryLater, stop.Error)
 		default:
 			return tasks.Row{}, errors.New(stop.Error)
 		}
@@ -482,11 +506,9 @@ func (k *repairKind) evaluateApply(ic *tasks.ItemRC, params json.RawMessage, c c
 		return k.applyRow(held, rs)
 	}
 	if fresh.Fingerprint != planned.Fingerprint {
-		// The executor compares and skips. The reason is the fixer's, logged
-		// so the owner can read why (changedWhy).
-		if why := changedWhy(fresh); why != "" {
-			ic.Log().Info("repairs row changed since the plan", "fixer", f.ID(), "row", planned.RowID, "why", why)
-		}
+		// The executor compares and skips. The reason is the fixer's
+		// (changedWhy).
+		rs.settle(ic, RowResult{RowID: planned.RowID, Outcome: OutcomeChangedSincePlan, Skipped: fresh.Skipped, Error: changedWhy(fresh)})
 		return PlanRowOf(fresh)
 	}
 	switch {
@@ -495,7 +517,7 @@ func (k *repairKind) evaluateApply(ic *tasks.ItemRC, params json.RawMessage, c c
 	case !owner && planned.OwnerApplicable && rs.ownerWhy != "":
 		return refuse(OutcomeOwnerRefused, rs.ownerWhy)
 	case !owner && !fresh.Applicable():
-		return refuse(OutcomeNotApplicable, fresh.Skipped)
+		return refuseAs(RowResult{Outcome: OutcomeNotApplicable, Skipped: fresh.Skipped, Error: fresh.SkipReason})
 	}
 	// The books the apply may write under books/itunes/** are the ones the
 	// plan showed; Inputs carry them, so a difference is a changed fingerprint
@@ -507,9 +529,9 @@ func (k *repairKind) evaluateApply(ic *tasks.ItemRC, params json.RawMessage, c c
 	// A book the re-plan added to the row must pass the guard too.
 	if extra := newIDs(planned.BookIDs, fresh.BookIDs); len(extra) > 0 {
 		if kind, why, err := GuardRowBooksFor(f, k.deps.Guard, k.deps.Tags, k.deps.Series, rs.paths, fresh, extra, owner); err != nil {
-			return refuse(OutcomeGuarded, SkipGuardUnreadable+": "+err.Error())
+			return refuseAs(RowResult{Outcome: OutcomeGuarded, Skipped: SkipGuardUnreadable, Error: err.Error()})
 		} else if kind != "" {
-			return refuse(OutcomeGuarded, kind+": "+why)
+			return refuseAs(RowResult{Outcome: OutcomeGuarded, Skipped: kind, Error: why})
 		}
 	}
 	row, err := k.applyRow(fresh, rs)
@@ -545,12 +567,21 @@ func (k *repairKind) applyRow(r Row, rs *runState) (tasks.Row, error) {
 // and never applies in it, so this callback runs Live only; were the Writer
 // ever to answer tasks.ErrPreview, the gate records the intent and the fixer is
 // not called.
-func (k *repairKind) apply(ic *tasks.ItemRC, w tasks.Writer, params json.RawMessage, row tasks.Row) error {
+func (k *repairKind) apply(ic *tasks.ItemRC, w tasks.Writer, params json.RawMessage, row tasks.Row) (err error) {
 	f := k.f
 	rs := k.runStateOf(row)
 	if rs == nil {
 		return fmt.Errorf("repairs: apply %s: row %q was not evaluated by this run; refusing to write it", f.ID(), row.ID)
 	}
+	returned := false
+	defer rs.settleError(ic, row.ID, &returned, &err)
+	err = k.applyHeld(ic, w, f, rs, row)
+	returned = true
+	return err
+}
+
+// applyHeld is apply for a row of a run whose state is known.
+func (k *repairKind) applyHeld(ic *tasks.ItemRC, w tasks.Writer, f Fixer, rs *runState, row tasks.Row) error {
 	held, ok := rs.take(row.ID)
 	if !ok {
 		return fmt.Errorf("repairs: apply %s: row %q has no fresh evaluation; refusing to write it", f.ID(), row.ID)
@@ -718,6 +749,7 @@ type heldRow struct {
 type runState struct {
 	tracker booklock.Tracker
 	k       *repairKind
+	rc      *tasks.RC
 	run     tasks.RunID
 	writer  *Writer
 	paths   *PathResolver
@@ -800,7 +832,7 @@ type runSlot struct {
 
 func (k *repairKind) newRunState(rc *tasks.RC) (*runState, error) {
 	f := k.f
-	rs := &runState{k: k, run: rc.RunID(), paths: NewPathResolver(), rows: map[string]heldRow{}}
+	rs := &runState{k: k, rc: rc, run: rc.RunID(), paths: NewPathResolver(), rows: map[string]heldRow{}}
 	ctx := k.bind(rc.Context())
 	live := rc.Mode() == tasks.ModeLive
 	if live {
