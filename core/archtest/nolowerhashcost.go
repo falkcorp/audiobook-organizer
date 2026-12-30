@@ -78,6 +78,9 @@ func NoLoweredHashCostFindings(files []string) ([]string, error) {
 // for a positional literal). The package is resolved by import path, so an
 // alias or a dot import is caught and an unrelated Options type is not.
 func loweredHashCost(filename string, src any) ([]string, error) {
+	if lacksImport(filename, src, passwordImportPath) {
+		return nil, nil
+	}
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, filename, src, parser.SkipObjectResolution)
 	if err != nil {

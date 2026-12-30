@@ -39,6 +39,9 @@ func declarationProblems(files map[string][]byte, field, owner, lost string) []s
 	fset := token.NewFileSet()
 	sawOwner := false
 	for _, p := range paths {
+		if !spells(files[p], field) {
+			continue
+		}
 		f, err := parser.ParseFile(fset, p, files[p], parser.SkipObjectResolution)
 		if err != nil {
 			out = append(out, fmt.Sprintf("%s: unparsable: %v", p, err))

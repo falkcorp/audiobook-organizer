@@ -4,12 +4,35 @@
 package arch
 
 import (
+	"bytes"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+// spells reports whether src holds one of names. A guard that looks for an
+// identifier parses only the files that spell it: Go has no other spelling, and
+// parsing the whole tree under -race costs each guard 7 to 10 seconds.
+func spells(src []byte, names ...string) bool {
+	for _, n := range names {
+		if bytes.Contains(src, []byte(n)) {
+			return true
+		}
+	}
+	return false
+}
+
+// spellsAny is spells over a set's names.
+func spellsAny(src []byte, names map[string]bool) bool {
+	for n := range names {
+		if spells(src, n) {
+			return true
+		}
+	}
+	return false
+}
 
 // productionGoFiles is every non-test Go file of the module, path relative to the
 // repository root (slash-separated) to source: the input of the guards that read

@@ -4,6 +4,7 @@
 package guards
 
 import (
+	"bytes"
 	"fmt"
 	"go/ast"
 	"go/types"
@@ -106,10 +107,43 @@ func pinnedCallee(info *types.Info, id *ast.Ident) string {
 	return ""
 }
 
-// loadTypedSet is loadTyped under one build configuration of the tag-set union.
-func loadTypedSet(set archtest.TagSet, patterns []string) ([]*packages.Package, error) {
-	cfg := &packages.Config{Mode: packages.NeedName | packages.NeedFiles | packages.NeedImports |
-		packages.NeedTypes | packages.NeedSyntax | packages.NeedTypesInfo, Env: os.Environ()}
+// pinnedNames are the names a use of a pinned function must spell in its file:
+// Go identifiers have no escaped spelling.
+func pinnedNames() [][]byte { return [][]byte{[]byte("StartRun"), []byte("BindOutboxTargets")} }
+
+// naming returns the packages patterns match under set that spell one of
+// pinnedNames in a non-test file: the only ones that need types. An empty match
+// of the patterns themselves is an error.
+func naming(set archtest.TagSet, patterns []string) ([]string, error) {
+	pkgs, err := packages.Load(tagSetConfig(set, packages.NeedName|packages.NeedFiles), patterns...)
+	if err != nil {
+		return nil, err
+	}
+	if len(pkgs) == 0 {
+		return nil, fmt.Errorf("no package matched %v under tag set %s; the check would be vacuous", patterns, set.Name)
+	}
+	var out []string
+	for _, p := range pkgs {
+		if len(p.GoFiles) == 0 && len(p.Errors) > 0 {
+			return nil, fmt.Errorf("%s under tag set %s: %v", p.ID, set.Name, p.Errors[0])
+		}
+		for _, file := range p.GoFiles {
+			src, err := os.ReadFile(file)
+			if err != nil {
+				return nil, err
+			}
+			if slices.ContainsFunc(pinnedNames(), func(n []byte) bool { return bytes.Contains(src, n) }) {
+				out = append(out, p.PkgPath)
+				break
+			}
+		}
+	}
+	return out, nil
+}
+
+// tagSetConfig is a go/packages Config for one build configuration.
+func tagSetConfig(set archtest.TagSet, mode packages.LoadMode) *packages.Config {
+	cfg := &packages.Config{Mode: mode, Env: os.Environ()}
 	if len(set.Tags) > 0 {
 		cfg.BuildFlags = []string{"-tags=" + strings.Join(set.Tags, ",")}
 	}
@@ -119,6 +153,13 @@ func loadTypedSet(set archtest.TagSet, patterns []string) ([]*packages.Package, 
 	if set.CGOEnabled != "" {
 		cfg.Env = append(cfg.Env, "CGO_ENABLED="+set.CGOEnabled)
 	}
+	return cfg
+}
+
+// loadTypedSet is loadTyped under one build configuration of the tag-set union.
+func loadTypedSet(set archtest.TagSet, patterns []string) ([]*packages.Package, error) {
+	cfg := tagSetConfig(set, packages.NeedName|packages.NeedFiles|packages.NeedImports|
+		packages.NeedTypes|packages.NeedSyntax|packages.NeedTypesInfo)
 	pkgs, err := typedload.Load(cfg, patterns...)
 	if err != nil {
 		return nil, err
@@ -145,13 +186,28 @@ func loadTypedSet(set archtest.TagSet, patterns []string) ([]*packages.Package, 
 	return pkgs, nil
 }
 
-// OutboxCallSitesOver loads patterns once per tag set of sets (a set restricted
-// to its own Patterns, which core's list never reaches, is skipped) and returns
+// OutboxCallSitesOver loads patterns once per tag set of sets that selects its own
+// files of the module (archtest.DistinctTagSets; a set restricted to its own
+// Patterns, which core's list never reaches, is skipped) and returns
 // the union of the pinned functions' non-test call sites, sorted and unique. A
 // build-tagged file that is the only caller is therefore seen.
 func OutboxCallSitesOver(sets []archtest.TagSet, patterns ...string) ([]OutboxCallSite, error) {
 	if len(patterns) == 0 {
 		return nil, fmt.Errorf("no package pattern; the check would be vacuous")
+	}
+	if len(sets) == 0 {
+		return nil, fmt.Errorf("no tag set was loaded; the check would be vacuous")
+	}
+	wd, err := os.Getwd()
+	if err != nil {
+		return nil, err
+	}
+	root, err := archtest.ModuleRoot(wd)
+	if err != nil {
+		return nil, err
+	}
+	if sets, err = archtest.DistinctTagSets(root, sets); err != nil {
+		return nil, err
 	}
 	seen := map[OutboxCallSite]bool{}
 	loaded := 0
@@ -159,11 +215,18 @@ func OutboxCallSitesOver(sets []archtest.TagSet, patterns ...string) ([]OutboxCa
 		if set.Patterns != nil {
 			continue
 		}
-		pkgs, err := loadTypedSet(set, patterns)
+		loaded++
+		paths, err := naming(set, patterns)
 		if err != nil {
 			return nil, err
 		}
-		loaded++
+		if len(paths) == 0 {
+			continue
+		}
+		pkgs, err := loadTypedSet(set, paths)
+		if err != nil {
+			return nil, err
+		}
 		for _, c := range outboxCallSites(pkgs) {
 			seen[c] = true
 		}

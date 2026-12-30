@@ -81,6 +81,9 @@ var residualNames = regexp.MustCompile(`\b(KeyClassInput|WithResidual|configResi
 func TestResidualBranchIsGone(t *testing.T) {
 	var found []string
 	for path, src := range productionGoFiles(t) {
+		if !spells(src, "KeyClassInput", "Residual") { // every alternative of residualNames holds one
+			continue
+		}
 		for _, line := range strings.Split(string(src), "\n") {
 			if l := strings.TrimSpace(line); strings.HasPrefix(l, "//") {
 				continue

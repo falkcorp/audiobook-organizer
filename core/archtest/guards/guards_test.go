@@ -249,6 +249,18 @@ func TestOutboxCallSites_SelfTest(t *testing.T) {
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("call sites:\n  %s\nwant:\n  %s", strings.Join(got, "\n  "), strings.Join(want, "\n  "))
 	}
+	// The whole path from the patterns finds the same uses.
+	over, err := OutboxCallSitesOver(archtest.DefaultTagSet(), guardFixture("outboxcalls/fail"), guardFixture("outboxcalls/pass"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got = got[:0]
+	for _, c := range over {
+		got = append(got, c.String())
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("OutboxCallSitesOver:\n  %s\nwant:\n  %s", strings.Join(got, "\n  "), strings.Join(want, "\n  "))
+	}
 	if _, err := OutboxCallSitesOver(nil, "x"); err == nil {
 		t.Error("no tag set was accepted")
 	}

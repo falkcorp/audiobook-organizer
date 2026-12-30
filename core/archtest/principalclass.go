@@ -87,6 +87,9 @@ func PrincipalClassFromRegistry(t testing.TB, dir string, allowed []string) {
 // methodClassCalls parses one file (src when non-nil, else the file at path)
 // and returns "line: <x>.Method.<Pred>()" for every banned call.
 func methodClassCalls(path string, src any) ([]string, error) {
+	if spellsNone(path, src, "Interactive", "MayChangeCredentials") {
+		return nil, nil
+	}
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, path, src, parser.SkipObjectResolution)
 	if err != nil {

@@ -3,6 +3,14 @@
 
 package archtest
 
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+)
+
 // TagSet is one (GOOS, CGO_ENABLED, build tags) combination that CI or
 // goreleaser builds (03 §3.5.1 item 4).
 type TagSet struct {
@@ -51,4 +59,67 @@ func TagSets() []TagSet {
 // DefaultTagSet returns only the default set: the graph a plain go list sees.
 func DefaultTagSet() []TagSet {
 	return []TagSet{{Name: "default"}}
+}
+
+// DistinctTagSets returns sets without each one that selects the same non-test
+// files in every package of the main module at dir as an earlier set. A
+// type-checked scan of the module needs one load per distinct selection: what an
+// identifier of the module resolves to depends on the module's own files and on
+// dependencies, which cannot name the module's types. The dropped sets are not
+// free otherwise: "race" and "darwin" pick other files in the standard library,
+// so a load under them compiles export data for the whole graph again.
+//
+// A set restricted to its own Patterns is always kept. A package's list error is
+// left to the caller's load, which keeps the set that has it unless an earlier
+// set lists the same files.
+func DistinctTagSets(dir string, sets []TagSet) ([]TagSet, error) {
+	keys := make([]string, len(sets))
+	errs := make([]error, len(sets))
+	var wg sync.WaitGroup
+	for i, set := range sets { // one go list per tag set, as in Load
+		if set.Patterns != nil {
+			continue
+		}
+		wg.Go(func() {
+			pkgs, err := goList(dir, set, []string{"./..."})
+			if err != nil {
+				errs[i] = fmt.Errorf("%w (tag set %s): %v", errLoad, set.Name, err)
+				return
+			}
+			keys[i] = selectionKey(pkgs)
+		})
+	}
+	wg.Wait()
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
+	var out []TagSet
+	seen := map[string]bool{}
+	for i, set := range sets {
+		if set.Patterns == nil {
+			if keys[i] == "" {
+				return nil, fmt.Errorf("%w: tag set %s lists no package of the module at %s", errLoad, set.Name, dir)
+			}
+			if seen[keys[i]] {
+				continue
+			}
+			seen[keys[i]] = true
+		}
+		out = append(out, set)
+	}
+	return out, nil
+}
+
+// selectionKey is the main module's packages of one listing with the non-test
+// files each selects, sorted.
+func selectionKey(pkgs []listPackage) string {
+	var lines []string
+	for _, lp := range pkgs {
+		if lp.ForTest != "" || strings.HasSuffix(lp.ImportPath, ".test") || lp.Module == nil || !lp.Module.Main {
+			continue
+		}
+		lines = append(lines, lp.ImportPath+"="+strings.Join(lp.GoFiles, ",")+";"+strings.Join(lp.CgoFiles, ","))
+	}
+	slices.Sort(lines)
+	return strings.Join(lines, "\n")
 }

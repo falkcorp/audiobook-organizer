@@ -104,8 +104,9 @@ var (
 )
 
 // tasksImporters is every package of the root module that imports core's tasks
-// package, type-checked once per distinct file plan of archtest.TagSets (two sets
-// that build the same files of the same packages say nothing new). The load is
+// package, type-checked once per distinct file list the package has over
+// archtest.TagSets (a second set that builds the same files of a package says
+// nothing new about it). The load is
 // the bulk of a typed guard's time (about 50 of 62 s on the Mac), so the guards
 // that read these packages (the enqueue-site list, the second-gate guard) share
 // one load per test binary; the packages are only read after it.
@@ -153,20 +154,17 @@ func loadTasksImporters(root string) ([]taggedPackage, error) {
 		}
 		listed := listings[i].pkgs
 		var patterns []string
-		var plan []string
 		for path, p := range listed {
-			if slices.Contains(p.Imports, tasksPkgPath) {
+			plan := path + "=" + strings.Join(p.GoFiles, ",")
+			if slices.Contains(p.Imports, tasksPkgPath) && !seenPlans[plan] {
+				seenPlans[plan] = true
 				patterns = append(patterns, path)
-				plan = append(plan, path+"="+strings.Join(p.GoFiles, ","))
 			}
 		}
 		slices.Sort(patterns)
-		slices.Sort(plan)
-		key := strings.Join(plan, ";")
-		if len(patterns) == 0 || seenPlans[key] {
+		if len(patterns) == 0 {
 			continue
 		}
-		seenPlans[key] = true
 		env := os.Environ()
 		if set.GOOS != "" {
 			env = append(env, "GOOS="+set.GOOS)

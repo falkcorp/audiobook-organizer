@@ -101,12 +101,19 @@ func scanRawBookWrites(t *testing.T) map[string]int {
 			}
 			rel, _ := filepath.Rel(root, p)
 			rel = filepath.ToSlash(rel)
-			f, perr := parser.ParseFile(token.NewFileSet(), p, nil, 0)
+			src, err := os.ReadFile(p)
+			if err != nil {
+				return err
+			}
+			files++
+			if !spellsAny(src, rawBookWrites) && !(spells(src, "/internal/repairs\"") && spellsAny(src, repairsRawWrites)) {
+				return nil
+			}
+			f, perr := parser.ParseFile(token.NewFileSet(), p, src, 0)
 			if perr != nil {
 				t.Errorf("parse %s: %v", rel, perr)
 				return nil
 			}
-			files++
 			fixer := false
 			for _, imp := range f.Imports {
 				fixer = fixer || strings.HasSuffix(imp.Path.Value, "/internal/repairs\"")
