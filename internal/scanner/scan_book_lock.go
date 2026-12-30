@@ -243,14 +243,14 @@ func asWiden(err error) (*errScanLockWiden, bool) {
 type rowSnap struct {
 	Title, FilePath                                   string
 	AuthorID, SeriesID, SeriesSequence                *int
-	Narrator, Language, Publisher, ASIN               *string
+	Narrator, Language, Publisher, ASIN, Description  *string
 	WorkID, OpenLibraryID, HardcoverID, GoogleBooksID *string
 }
 
 func snapOf(b *database.Book) rowSnap {
 	return rowSnap{
 		Title: b.Title, FilePath: b.FilePath, AuthorID: b.AuthorID, SeriesID: b.SeriesID, SeriesSequence: b.SeriesSequence,
-		Narrator: b.Narrator, Language: b.Language, Publisher: b.Publisher, ASIN: b.ASIN,
+		Narrator: b.Narrator, Language: b.Language, Publisher: b.Publisher, ASIN: b.ASIN, Description: b.Description,
 		WorkID: b.WorkID, OpenLibraryID: b.OpenLibraryID, HardcoverID: b.HardcoverID, GoogleBooksID: b.GoogleBooksID,
 	}
 }
@@ -301,6 +301,7 @@ func mergeScannedKeepingForeignEdits(cur, scanned *database.Book, locked map[str
 	mark(!eqStr(cur.Language, snap.Language), database.FieldKeyLanguage)
 	mark(!eqStr(cur.Publisher, snap.Publisher), database.FieldKeyPublisher)
 	mark(!eqStr(cur.ASIN, snap.ASIN), database.FieldKeyASIN)
+	mark(!eqStr(cur.Description, snap.Description), database.FieldKeyDescription)
 
 	// The four columns with no lock key: remember and restore.
 	work, ol, hc, gb := cur.WorkID, cur.OpenLibraryID, cur.HardcoverID, cur.GoogleBooksID

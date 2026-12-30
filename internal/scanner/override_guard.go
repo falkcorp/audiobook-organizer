@@ -41,9 +41,10 @@ const LibraryStateImported = "imported"
 //
 //   - GUARDED: every scanner-overlaid column that has a lock key in
 //     database.UserLockableFields -- Title, AuthorID, SeriesID, SeriesSequence,
-//     Narrator, Language, Publisher, ASIN. The scanner never sets Genre,
-//     Description, AudiobookReleaseYear, ISBN10 or ISBN13, so those keys have
-//     nothing to guard here (TestApplyScannerFields_GuardsEveryLockableColumnItOverlays
+//     Narrator, Language, Publisher, ASIN, and Description, which it only fills
+//     when empty. The scanner never sets Genre, AudiobookReleaseYear,
+//     ISBN10 or ISBN13, so those keys have nothing to guard here
+//     (TestApplyScannerFields_GuardsEveryLockableColumnItOverlays
 //     pins that claim against the Book struct).
 //
 //   - NOT GUARDED, no lock key exists (4): OpenLibraryID, HardcoverID,
