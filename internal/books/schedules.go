@@ -52,6 +52,9 @@ type ScheduleDeps struct {
 	// holds a book (HEAD's identDirtySetNonEmpty: true when the store has no
 	// dirty pager). nil is "pending".
 	ScanPending func() (bool, error)
+	// AIParseReady reports whether a book is owed an AI filename parse and an
+	// endpoint may serve it now.
+	AIParseReady func() (bool, error)
 	// TagWritesAllowed reports whether the pending write-back may run now (the
 	// maintenance window, or always); nil is never. TagWritesPending reports
 	// whether a book is ready for it.
@@ -157,6 +160,12 @@ var scheduleDecls = []scheduleDecl{
 	{task: "scan_process", kind: "books.library.scan-process", key: "scan_process", mode: modeLive,
 		gates: func(d ScheduleDeps, s *tasks.Schedule) *tasks.Schedule {
 			return s.OnStart().When(d.pending("scan_process", d.ScanPending))
+		}},
+	// Native only. Scans queue their own ai-parse runs with books in the params;
+	// this one carries none and asks again about the books no endpoint answered.
+	{task: "library_ai_parse", kind: "books.library.ai-parse", key: "library_ai_parse", mode: modeLive,
+		gates: func(d ScheduleDeps, s *tasks.Schedule) *tasks.Schedule {
+			return s.When(d.pending("library_ai_parse", d.AIParseReady))
 		}},
 	{task: "library_scan_full", kind: "books.library.scan-full", key: "library_scan_full", mode: modeLive},
 	{task: "library_write_back_pending", kind: "books.library.write-back-pending", key: "library_write_back_pending", mode: modeLive,

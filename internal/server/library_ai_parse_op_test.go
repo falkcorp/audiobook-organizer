@@ -238,11 +238,52 @@ func TestLibraryAIParseOpReportsDiscardedRowsNotAFullyGreenParse(t *testing.T) {
 	require.Contains(t, logged, "gotham-2.m4b", "the discarded books must be named in the operation record")
 }
 
+// A run over the books owed an answer (started with none) is the retry itself:
+// an endpoint that is still down leaves them owed, not a failed run every hour.
+// OwedAIParseReady keeps the schedule closed while the endpoint cools down.
+func TestLibraryAIParseOp_OwedRunDuringAnOutageIsNotAFailure(t *testing.T) {
+	restoreEnqueueHook(t)
+	h := installAIParseLayer(t, "http://127.0.0.1:1")
+	reg := aiParseTestReg(t)
+	store, err := database.NewPebbleStore(t.TempDir())
+	require.NoError(t, err)
+	t.Cleanup(func() { scanner.SetStore(nil); _ = store.Close() })
+	scanner.SetStore(store)
+	srv := &Server{ai: AIServices{Layer: h.Layer}}
+	require.NoError(t, srv.RegisterLibraryAIParseOp(reg))
+	def, ok := reg.Def("library.ai-parse")
+	require.True(t, ok)
+	ready, err := srv.OwedAIParseReady()
+	require.NoError(t, err)
+	require.False(t, ready, "nothing is owed")
+
+	row, err := store.CreateBook(&database.Book{Title: "Gotham", FilePath: "/lib/gotham.m4b"})
+	require.NoError(t, err)
+	params, err := json.Marshal(libraryAIParseParams{Books: []scanner.AIParseCandidate{{ID: row.ID, FilePath: row.FilePath}}})
+	require.NoError(t, err)
+	require.Error(t, def.Run(t.Context(), params, &aiParseStubReporter{}))
+
+	ready, err = srv.OwedAIParseReady()
+	require.NoError(t, err)
+	require.False(t, ready, "the only endpoint is in a failure cooldown")
+	refs := (&localLLMFallback{ai: AIServices{Router: h.Router, Registry: h.Registry}, daemon: func() localLLM { return &fakeLLM{port: 1} }}).managedEndpoints()
+	require.Len(t, refs, 1)
+	h.Router.ClearBench(refs[0])
+	ready, err = srv.OwedAIParseReady()
+	require.NoError(t, err)
+	require.True(t, ready)
+
+	rep := &aiParseStubReporter{}
+	require.NoError(t, def.Run(t.Context(), []byte(`{}`), rep))
+	require.Contains(t, strings.Join(rep.logged(), "\n"), "1 book(s) will be asked about again later")
+}
+
 // installAIParseLayer installs books' AI layer, over one local endpoint whose
 // OpenAI-compatible root is base, as the scanner's parser for the test.
-func installAIParseLayer(t *testing.T, base string) {
+func installAIParseLayer(t *testing.T, base string) *aicalltest.Harness {
 	t.Helper()
 	h := aicalltest.New(t, aicall.Options{}, aicalltest.TextEndpoint("local", base+"/v1", "test-model"))
 	scanner.SetAIParser(h.Layer)
 	t.Cleanup(func() { scanner.SetAIParser(nil) })
+	return h
 }

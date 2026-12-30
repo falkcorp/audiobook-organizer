@@ -407,6 +407,7 @@ func (r *Router) selectEndpoints(ctx context.Context, spec CapabilitySpec, co ca
 		}
 		if until := r.bench.benchedUntil(ref); !until.IsZero() {
 			refuse("in failure cooldown until %s", until.Format(time.RFC3339))
+			refusals[len(refusals)-1].Until = until
 			continue
 		}
 		out = append(out, ep)

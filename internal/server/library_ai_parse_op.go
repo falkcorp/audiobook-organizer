@@ -26,6 +26,9 @@ import (
 // re-deriving that set later would be a different query answering a different
 // question -- but each one carries its database row ID, resolved by the scan at
 // enqueue time. See scanner.AIParseCandidate for why the ID is load-bearing.
+//
+// No books means the books owed a parse (scanner.RunAIParseForBooks), which is
+// how the schedule starts it.
 type libraryAIParseParams struct {
 	Books []scanner.AIParseCandidate `json:"books"`
 }
@@ -50,11 +53,10 @@ type libraryAIParseEnv struct {
 // kind.
 func libraryAIParseCore(ctx context.Context, p libraryAIParseParams, env libraryAIParseEnv) error {
 	if len(p.Books) == 0 {
-		env.progress(1, 1, "No books to parse")
-		env.summary("no books to parse")
-		return nil
+		env.progress(0, 1, "Looking for books still waiting for an AI answer...")
+	} else {
+		env.progress(0, len(p.Books), fmt.Sprintf("Parsing %d filename(s) with the configured LLM...", len(p.Books)))
 	}
-	env.progress(0, len(p.Books), fmt.Sprintf("Parsing %d filename(s) with the configured LLM...", len(p.Books)))
 	// Bridge the reporter in rather than using logger.New: runAIBatchPhase
 	// stamps progress per LLM batch via log.UpdateProgress, and a bare
 	// StandardLogger sends those stamps to stdout where the registry
@@ -67,6 +69,12 @@ func libraryAIParseCore(ctx context.Context, p libraryAIParseParams, env library
 	summary, err := env.Writer.ParseBooks(ctx, p.Books, opLog)
 	if err != nil {
 		return err
+	}
+
+	if summary.Owed && summary.BooksNominated == 0 {
+		env.progress(1, 1, "No books to parse")
+		env.summary("no books to parse")
+		return nil
 	}
 
 	// Report what actually happened, into the OPERATION record.
@@ -92,7 +100,7 @@ func libraryAIParseCore(ctx context.Context, p libraryAIParseParams, env library
 	for _, line := range summary.FailureDetails() {
 		env.Log(slog.LevelWarn, line)
 	}
-	env.progress(summary.BooksParsed+summary.BooksDiscarded, len(p.Books), summary.String())
+	env.progress(summary.BooksParsed+summary.BooksDiscarded, summary.BooksNominated, summary.String())
 
 	// Failing on any failed batch or lost save, not only on an abort.
 	//
@@ -102,10 +110,14 @@ func libraryAIParseCore(ctx context.Context, p libraryAIParseParams, env library
 	// with a full green bar, dozens of times in a row, in the report
 	// that prompted this. See AIPhaseSummary.Failed for why a zero
 	// change count still must NOT be a failure.
-	if summary.Failed() {
+	//
+	// A run over the owed books is the retry itself: what it could not parse
+	// stays owed and the schedule asks again, so an outage is not a failed run
+	// every hour. The warn lines above carry the reason.
+	if summary.Failed() && !summary.Owed {
 		return fmt.Errorf("AI parsing failed: %s", summary)
 	}
-	env.summary(libraryAiParseOpRunSummary(summary.BooksParsed, summary.BooksDiscarded))
+	env.summary(libraryAiParseOpRunSummary(summary))
 	return nil
 }
 
@@ -123,7 +135,7 @@ func (s *Server) libraryAIParseNative(deps t7Deps, sched func(tasks.Kind) *tasks
 	kind := t7KindFor(libraryAIParseOpID)
 	c := t7Common(kind, sched, tasks.Common{
 		Title:    "AI Filename Parsing",
-		Help:     "Parses titles, authors, series and narrators out of filenames using the configured LLM, for books the metadata extractor could not fill in.",
+		Help:     "Parses titles, authors, series and narrators out of filenames using the configured LLM, for books the metadata extractor could not fill in. Started with no books, it asks again about the ones no AI answered earlier.",
 		Priority: tasks.PriorityLow,
 		// ResumeFromZero (it was ResumeDrop until 2026-12-07): an interrupted batch
 		// re-runs from the start with the same candidates. Its writes only fill
@@ -221,6 +233,24 @@ func wireAIParseQueue(start taskstart.Starter) {
 	})
 }
 
-func libraryAiParseOpRunSummary(parsed, discarded int) string {
-	return fmt.Sprintf("%d books parsed, %d discarded", parsed, discarded)
+func libraryAiParseOpRunSummary(s scanner.AIPhaseSummary) string {
+	msg := fmt.Sprintf("%d books parsed, %d discarded", s.BooksParsed, s.BooksDiscarded)
+	if s.BooksOwed > 0 {
+		msg += fmt.Sprintf(", %d still waiting for an answer", s.BooksOwed)
+	}
+	if s.BooksDropped > 0 {
+		msg += fmt.Sprintf(", %d given up", s.BooksDropped)
+	}
+	return msg
+}
+
+// OwedAIParseReady reports whether the schedule should start books.library.ai-parse:
+// a book is owed a parse and an endpoint may serve it now. An endpoint in a
+// failure cooldown or out of quota keeps it closed, so an outage costs no run.
+func (s *Server) OwedAIParseReady() (bool, error) {
+	owed, err := scanner.HasOwedAIParse()
+	if err != nil || !owed {
+		return false, err
+	}
+	return s.aiLayer().FilenameParseReady()
 }

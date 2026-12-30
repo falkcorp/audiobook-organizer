@@ -234,13 +234,26 @@ func (c AIParseCandidate) book() Book {
 // the queue across a config change uses the backend that is configured when it
 // actually runs.
 //
+// With no books it asks again about the books owed a parse (ai_parse_owed.go).
+//
 // Returns nil when AI parsing is disabled: a queued batch that arrives after the
 // operator turned AI off is not an error, it is work that no longer needs doing.
 func RunAIParseForBooks(ctx context.Context, cands []AIParseCandidate, scanLog logger.Logger) (AIPhaseSummary, error) {
-	if len(cands) == 0 {
-		return AIPhaseSummary{}, nil
-	}
+	owedRun, owedLeft := len(cands) == 0, 0
 	parser, enabled := newAIParser(scanLog)
+	if owedRun {
+		store := getStore()
+		if !enabled || store == nil {
+			return AIPhaseSummary{Owed: true, Disabled: !enabled}, nil
+		}
+		var err error
+		if cands, owedLeft, err = loadOwedAIParse(store, aiParseOwedPerRun, scanLog); err != nil {
+			return AIPhaseSummary{Owed: true}, err
+		}
+		if len(cands) == 0 {
+			return AIPhaseSummary{Owed: true, BooksOwed: owedLeft}, nil
+		}
+	}
 	if !enabled {
 		scanLog.Info("AI parse batch of %d book(s) skipped: AI parsing is not enabled", len(cands))
 		return AIPhaseSummary{BooksNominated: len(cands), Disabled: true}, nil
@@ -262,7 +275,23 @@ func RunAIParseForBooks(ctx context.Context, cands []AIParseCandidate, scanLog l
 	save := func(ctx context.Context, b *Book) (string, error) {
 		return saveAIFieldsLocked(ctx, idByBook[b], b)
 	}
-	return runAIBatchPhase(ctx, parser, books, candidates, scanLog, save), nil
+	summary := runAIBatchPhase(ctx, parser, books, candidates, scanLog, save)
+	summary.Owed = owedRun
+	settleAIParse(ctx, cands, &summary, scanLog)
+	summary.BooksOwed += owedLeft
+	return summary, nil
+}
+
+// runInlineAIParse is the AI phase of a scan with no queue to hand its
+// candidates to. Like the queued run, it records the books it got no answer for.
+func runInlineAIParse(ctx context.Context, parser aiBatchParser, books []Book, candidates []int, scanLog logger.Logger) AIPhaseSummary {
+	cands := make([]AIParseCandidate, len(books))
+	for _, idx := range candidates {
+		cands[idx] = aiParseCandidate(books[idx].createdRowID, books[idx])
+	}
+	summary := runAIBatchPhase(ctx, parser, books, candidates, scanLog, saveBookAndReportPath)
+	settleAIParse(ctx, cands, &summary, scanLog)
+	return summary
 }
 
 // saveAIFieldsToPrimary writes what the AI filled in, and nothing else.
