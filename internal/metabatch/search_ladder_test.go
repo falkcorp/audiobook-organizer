@@ -4,6 +4,7 @@
 package metabatch
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 
@@ -73,9 +74,8 @@ func TestResolveBatchSearchLadder_FlagOffIsTheOldResolver(t *testing.T) {
 	}
 }
 
-// A publisher jingle, a person's name, a bare "by" announcement and a title
-// the stored transcript no longer parses to are never the primary; the
-// ladder then starts at the own title.
+// A publisher jingle, a person's name and a bare "by" announcement are never
+// the primary; the ladder then starts at the own title.
 func TestResolveBatchSearchLadder_UntrustedTranscriptIsNotPrimary(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -85,7 +85,7 @@ func TestResolveBatchSearchLadder_UntrustedTranscriptIsNotPrimary(t *testing.T) 
 		{"publisher label", "Audible Studios", nil},
 		{"publisher imprint", "Brilliance Audio", nil},
 		{"bare by announcement under the floor", "The Long Halloween", new(ladderBareIntro)},
-		{"stored title the transcript no longer parses to", "Dark Victory", new(ladderIntro)},
+		{"publisher label the transcript only repeats", "Audible Studios", new("Audible Studios presents.")},
 		{"boilerplate-only transcript", "The Long Halloween", new("This is Audible.")},
 	}
 	for _, c := range cases {
@@ -96,6 +96,48 @@ func TestResolveBatchSearchLadder_UntrustedTranscriptIsNotPrimary(t *testing.T) 
 				t.Fatalf("ladder = %v, want it to start at the own title", ladderSources(l))
 			}
 		})
+	}
+}
+
+// A stored title an older parser left behind (the label in front, a credit verb
+// at the end, another title, none at all) does not cost the book its question:
+// the transcript is asked by the title it parses to now. A stored title that
+// agrees keeps its stored spelling and author, so the question is unchanged.
+func TestResolveBatchSearchLadder_TranscriptParsedNowReplacesAStaleStoredTitle(t *testing.T) {
+	stored := func(title string) *string {
+		if title == "" {
+			return nil
+		}
+		return new(title)
+	}
+	cases := []struct{ name, title, author, wantTitle, wantAuthor string }{
+		{"label in front", "Macmillan Audio Presents The Long Halloween", "H. Dent", "The Long Halloween", "Harvey Dent"},
+		{"credit verb at the end", "The Long Halloween Written", "", "The Long Halloween", "Harvey Dent"},
+		{"another title", "Dark Victory", "", "The Long Halloween", "Harvey Dent"},
+		{"none stored", "", "", "The Long Halloween", "Harvey Dent"},
+		{"agrees", "The long halloween", "H. Dent", "The long halloween", "H. Dent"},
+	}
+	for _, c := range cases {
+		for _, onFile := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/file=%v", c.name, onFile), func(t *testing.T) {
+				book := database.Book{ID: "b4p", Title: "Year One"}
+				files, source := fakeBookFiles{}, SearchQuerySourceTranscribedTitle
+				if onFile {
+					source = SearchQuerySourceFileTranscribedText
+					files = fakeBookFiles{files: []database.BookFile{{ID: "f1", BookID: "b4p", FilePath: "/lib/a/one.m4b",
+						TranscribedTitle: stored(c.title), TranscribedAuthor: stored(c.author), IntroTranscription: new(ladderIntro)}}}
+				} else {
+					book.TranscribedTitle, book.TranscribedAuthor, book.IntroTranscription = stored(c.title), stored(c.author), new(ladderIntro)
+				}
+				l := ResolveBatchSearchLadder(files, &book, nil, true)
+				if len(l.Rungs) < 2 || l.Rungs[0].Source != source || l.Rungs[0].Title != c.wantTitle || l.Rungs[0].Author != c.wantAuthor {
+					t.Fatalf("ladder = %+v, want %q by %q first", l.Rungs, c.wantTitle, c.wantAuthor)
+				}
+				if l.Rungs[1].Title != "Year One" {
+					t.Fatalf("second rung = %+v, want the own title", l.Rungs[1])
+				}
+			})
+		}
 	}
 }
 
