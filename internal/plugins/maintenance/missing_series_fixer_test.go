@@ -186,8 +186,8 @@ func TestMissingSeriesFixer_Sources(t *testing.T) {
 		class, series, number string
 		risk                  string
 	}{
-		first:   {msFromHistory, "Lanterns", "1", repairs.RiskLow},
-		second:  {msFromHistory, "Lanterns", "2", repairs.RiskLow},
+		first:  {msFromHistory, "Lanterns", "1", repairs.RiskLow},
+		second: {msFromHistory, "Lanterns", "2", repairs.RiskLow},
 		// One deleted series, two names: both need a look.
 		hidden:  {msFromVersion, "Harbour", "4", repairs.RiskReview},
 		mixed:   {msFromTags, "Moorings", "7", repairs.RiskReview},
