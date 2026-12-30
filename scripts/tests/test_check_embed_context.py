@@ -327,13 +327,6 @@ class EmbedContextTests(TreeCase):
         self.assertEqual(len(out), 1, out)
         self.assertIn("pattern", out[0])
 
-    def test_windows_set_applies_only_where_the_pattern_directory_exists(self):
-        t = self.tree()
-        t.write("cmd/mtls-bridge/main.go", "package main\n\nfunc main() {}\n")
-        t.write("cmd/mtls-bridge/e.go", embedder("main", "//go:embed docs.txt"))
-        t.write("cmd/mtls-bridge/docs.txt", "x\n")
-        self.assertEqual(t.check(), [])
-
     def test_main_exit_codes(self):
         t = self.tree()
         t.write("a.go", "package app\n")

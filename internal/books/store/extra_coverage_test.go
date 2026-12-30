@@ -195,31 +195,6 @@ func TestSQLiteStore_UpdateBookRating(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// ---- GetITunesPurgePendingBooks ----
-
-func TestSQLiteStore_GetITunesPurgePendingBooks(t *testing.T) {
-	store := setupCoverageDB(t)
-	s := store.(*PebbleStore)
-
-	pid := "PID_PURGE_1"
-	book, err := store.CreateBook(&Book{
-		Title:              "Purge Pending",
-		FilePath:           "/tmp/purge.m4b",
-		ITunesPersistentID: &pid,
-	})
-	require.NoError(t, err)
-
-	status := "purge_pending"
-	book.ITunesSyncStatus = &status
-	_, err = store.UpdateBook(book.ID, book)
-	require.NoError(t, err)
-
-	books, err := s.GetITunesPurgePendingBooks()
-	require.NoError(t, err)
-	require.Len(t, books, 1)
-	assert.Equal(t, book.ID, books[0].ID)
-}
-
 // ---- CountBooksByPathPrefix ----
 
 func TestSQLiteStore_CountBooksByPathPrefix(t *testing.T) {

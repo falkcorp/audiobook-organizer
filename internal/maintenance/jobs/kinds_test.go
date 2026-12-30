@@ -178,8 +178,8 @@ func TestJobKinds_Conformance(t *testing.T) {
 		t.Fatal(err)
 	}
 	jobs := maintenance.All()
-	if len(defs) != 32 || len(defs) != len(jobs) {
-		t.Fatalf("Kinds returned %d definitions for %d jobs, want 32", len(defs), len(jobs))
+	if len(defs) != 30 || len(defs) != len(jobs) {
+		t.Fatalf("Kinds returned %d definitions for %d jobs, want 30", len(defs), len(jobs))
 	}
 	for i, def := range defs {
 		if want := tasks.Kind("books.maintenance." + jobs[i].ID()); def.Kind() != want {
@@ -194,8 +194,8 @@ func TestJobKinds_Conformance(t *testing.T) {
 
 func TestJobKinds_ModeMapsToDryRun(t *testing.T) {
 	d := &depsProbe{ret: &probeStore{}}
-	preview := &probeJob{MaintenanceJob: realJob(t, "dedup-books")}  // advertises dry_run=true
-	reader := &probeJob{MaintenanceJob: realJob(t, "relink-report")} // advertises dry_run=false: no preview
+	preview := &probeJob{MaintenanceJob: realJob(t, "dedup-books")}         // advertises dry_run=true
+	reader := &probeJob{MaintenanceJob: realJob(t, "scan-duplicate-files")} // advertises dry_run=false: no preview
 	pk, rk := mustKindFor(t, preview, d.deps(), nil), mustKindFor(t, reader, d.deps(), nil)
 
 	t.Run("live writes, preview does not", func(t *testing.T) {
@@ -262,14 +262,14 @@ func TestJobKinds_ModeMapsToDryRun(t *testing.T) {
 	})
 }
 
-// TestJobKinds_StoreFromRCWriter: for every one of the 32 kinds a live run asks
+// TestJobKinds_StoreFromRCWriter: for every one of the 30 kinds a live run asks
 // the owner for a store with that run's own writer (nil for a ReadOnly kind,
 // which core hands no writer), and the job body receives exactly the value it
 // returned (05-tasks conversion rule 3), plus the run's own ID and params.
 func TestJobKinds_StoreFromRCWriter(t *testing.T) {
 	jobs := maintenance.All()
-	if len(jobs) != 32 {
-		t.Fatalf("%d jobs, want 32", len(jobs))
+	if len(jobs) != 30 {
+		t.Fatalf("%d jobs, want 30", len(jobs))
 	}
 	for _, real := range jobs {
 		t.Run(real.ID(), func(t *testing.T) {
@@ -538,7 +538,7 @@ func TestKindShell_EffectsTable(t *testing.T) {
 		}
 	}
 	slices.Sort(readOnly)
-	want := []string{"relink-report", "scan-chapter-groups", "scan-duplicate-files", "scan-duration-mismatch", "scan-metadata-hash-dups"}
+	want := []string{"scan-chapter-groups", "scan-duplicate-files", "scan-duration-mismatch", "scan-metadata-hash-dups"}
 	if !slices.Equal(readOnly, want) {
 		t.Errorf("ReadOnly jobs = %v, want %v", readOnly, want)
 	}

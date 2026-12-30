@@ -16,8 +16,7 @@ type TagSet struct {
 	Tags []string
 	// Patterns, when non-nil, restricts the set to these package patterns and
 	// to a module that holds them: a set whose pattern directory does not exist
-	// under the loaded module is skipped. The GOOS=windows set is the root's
-	// ./cmd/mtls-bridge only, so core never lists it.
+	// under the loaded module is skipped. No set uses it today.
 	Patterns []string
 }
 
@@ -46,7 +45,6 @@ func TagSets() []TagSet {
 		{Name: "schedparity", Tags: []string{"schedparity"}},
 		{Name: "image", Tags: []string{"embed_frontend", "fts5", "native_taglib"}},
 		{Name: "darwin", GOOS: "darwin", CGOEnabled: "0", Tags: []string{"embed_frontend"}},
-		{Name: "windows-mtls-bridge", GOOS: "windows", Patterns: []string{"./cmd/mtls-bridge"}},
 	}
 }
 

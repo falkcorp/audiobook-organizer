@@ -399,8 +399,8 @@ func TestCLISubcommandsUseOfflineOpen(t *testing.T) {
 		if !slices.Contains(refs, cliRef{file: "cli_store.go", decl: "openOfflineStore", importPath: mediacoreApp, name: "OpenOffline"}) {
 			t.Error("openOfflineStore does not call app.OpenOffline")
 		}
-		// The scan reached the bench-tagged command and the nested tools.
-		for _, f := range []string{"dedup_bench.go", "mtls-bridge/main.go"} {
+		// The scan reached the bench-tagged command.
+		for _, f := range []string{"dedup_bench.go"} {
 			if !slices.Contains(files, f) {
 				t.Errorf("the scan did not read %s", f)
 			}

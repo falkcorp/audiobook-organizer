@@ -353,7 +353,6 @@ func effectsFor(writes writesDeriver, jobID string) (tasks.Effects, error) {
 		"purge-unknown-author-duplicates",
 		"recompute-book-aggregates",
 		"refetch-missing-authors",
-		"relink-missing-to-itunes",
 		"repoint-version-primary",
 		"revert-metadata-fetch",
 		"scan-composer-tags":

@@ -35,7 +35,6 @@ var (
 	_ UserTagStore              = (*PebbleStore)(nil)
 	_ MetadataStore             = (*PebbleStore)(nil)
 	_ HashBlocklistStore        = (*PebbleStore)(nil)
-	_ ITunesStateStore          = (*PebbleStore)(nil)
 	_ PathHistoryStore          = (*PebbleStore)(nil)
 	_ ExternalIDStore           = (*PebbleStore)(nil)
 	_ RawKVStore                = (*PebbleStore)(nil)

@@ -55,7 +55,7 @@ class TagSet:
     cgo: str = ""
     tags: tuple[str, ...] = ()
     # When set, the set covers only these package patterns and only a module
-    # that holds them (the GOOS=windows set is the root's ./cmd/mtls-bridge).
+    # that holds them. No set uses it today.
     patterns: tuple[str, ...] = ()
 
 
@@ -75,7 +75,6 @@ TAG_SETS: tuple[TagSet, ...] = (
     TagSet("schedparity", tags=("schedparity",)),
     TagSet("image", tags=("embed_frontend", "fts5", "native_taglib")),
     TagSet("darwin", goos="darwin", cgo="0", tags=("embed_frontend",)),
-    TagSet("windows-mtls-bridge", goos="windows", patterns=("./cmd/mtls-bridge",)),
 )
 
 

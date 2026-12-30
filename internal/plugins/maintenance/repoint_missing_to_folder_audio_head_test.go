@@ -77,8 +77,8 @@
 // with a changed itunes_path is written it is enqueued for iTunes write-back,
 // whose batcher emits a location update for every PID whose itunes_path
 // differs from the ITL's current location. The book-level itunes_sync_status
-// "dirty" value is NOT set: nothing reads it (GetITunesDirtyBooks has no
-// production caller), so the enqueue is the only thing that moves the track.
+// "dirty" value is NOT set: nothing reads it (GetITunesDirtyBooks had no
+// production caller and is gone), so the enqueue is the only thing that moves the track.
 //
 // CONCURRENCY: three phases, like missing-file-repoint. (1) a parallel stat of
 // every scoped book's active rows; (2) a parallel per-book plan (directory

@@ -197,8 +197,6 @@ var taskLedgerKinds = []tasks.Kind{
 	"books.maintenance.recover-missing-files",
 	"books.maintenance.refetch-missing-authors",
 	"books.maintenance.regroup-shattered-ai",
-	"books.maintenance.relink-missing-to-itunes",
-	"books.maintenance.relink-report",
 	"books.maintenance.relink-unlinked-books",
 	"books.maintenance.repair-library-state",
 	"books.maintenance.repair-merged-user-state",

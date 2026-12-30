@@ -99,9 +99,6 @@ type MockStore struct {
 	PlanBookSnapshotPruneFunc            func(id string, keepCount int) (BookSnapshotPrunePlan, error)
 	AuditMergeJournalSnapshotsFunc       func(idCap int) (MergeJournalSnapshotAudit, error)
 	CheckSnapshotPinsFunc                func() error
-	MarkITunesSyncedFunc                 func(bookIDs []string) (int64, error)
-	GetITunesDirtyBooksFunc              func() ([]Book, error)
-	GetITunesPurgePendingBooksFunc       func() ([]Book, error)
 	GetQuarantinedBooksFunc              func(limit, offset int) ([]Book, error)
 	CountQuarantinedBooksFunc            func() (int, error)
 	GetScanFailCountFunc                 func(pathHash string) (int, error)
@@ -518,22 +515,16 @@ type MockStore struct {
 	GetBookIDsByISBNASINFunc         func(isbn10, isbn13, asin string) ([]string, error)
 
 	// iTunes Library Fingerprints
-	SaveLibraryFingerprintFunc func(path string, size int64, modTime time.Time, crc32 uint32) error
-	GetLibraryFingerprintFunc  func(path string) (*LibraryFingerprintRecord, error)
 
 	// Scan cache
-	GetScanCacheMapFunc                  func() (map[string]ScanCacheEntry, error)
-	UpdateScanCacheFunc                  func(bookID string, mtime int64, size int64) error
-	MarkNeedsRescanFunc                  func(bookID string) error
-	ForceBookRescanFunc                  func(bookID string) error
-	GetDirtyBookFoldersFunc              func() ([]string, error)
-	GetDirtyBookFoldersContextFunc       func(ctx context.Context) ([]string, error)
-	GetScanCacheEntriesFunc              func(context.Context, []string) (map[string]ScanCacheEntry, error)
-	GetScanCacheMapContextFunc           func(ctx context.Context) (map[string]ScanCacheEntry, error)
-	CreateDeferredITunesUpdateFunc       func(bookID, persistentID, oldPath, newPath, updateType string) error
-	GetPendingDeferredITunesUpdatesFunc  func() ([]DeferredITunesUpdate, error)
-	MarkDeferredITunesUpdateAppliedFunc  func(id int) error
-	GetDeferredITunesUpdatesByBookIDFunc func(bookID string) ([]DeferredITunesUpdate, error)
+	GetScanCacheMapFunc            func() (map[string]ScanCacheEntry, error)
+	UpdateScanCacheFunc            func(bookID string, mtime int64, size int64) error
+	MarkNeedsRescanFunc            func(bookID string) error
+	ForceBookRescanFunc            func(bookID string) error
+	GetDirtyBookFoldersFunc        func() ([]string, error)
+	GetDirtyBookFoldersContextFunc func(ctx context.Context) ([]string, error)
+	GetScanCacheEntriesFunc        func(context.Context, []string) (map[string]ScanCacheEntry, error)
+	GetScanCacheMapContextFunc     func(ctx context.Context) (map[string]ScanCacheEntry, error)
 
 	// External ID mapping
 	CreateExternalIDMappingFunc      func(mapping *ExternalIDMapping) error
@@ -2619,20 +2610,6 @@ func (m *MockStore) GetBlockedHashByHash(hash string) (*DoNotImport, error) {
 	return nil, nil
 }
 
-func (m *MockStore) SaveLibraryFingerprint(path string, size int64, modTime time.Time, crc32 uint32) error {
-	if m.SaveLibraryFingerprintFunc != nil {
-		return m.SaveLibraryFingerprintFunc(path, size, modTime, crc32)
-	}
-	return nil
-}
-
-func (m *MockStore) GetLibraryFingerprint(path string) (*LibraryFingerprintRecord, error) {
-	if m.GetLibraryFingerprintFunc != nil {
-		return m.GetLibraryFingerprintFunc(path)
-	}
-	return nil, nil
-}
-
 func (m *MockStore) SetLastWrittenAt(id string, t time.Time) error {
 	if m.SetLastWrittenAtFunc != nil {
 		return m.SetLastWrittenAtFunc(id, t)
@@ -2691,24 +2668,6 @@ func (m *MockStore) AuditMergeJournalSnapshots(idCap int) (MergeJournalSnapshotA
 	return MergeJournalSnapshotAudit{}, nil
 }
 
-func (m *MockStore) MarkITunesSynced(bookIDs []string) (int64, error) {
-	if m.MarkITunesSyncedFunc != nil {
-		return m.MarkITunesSyncedFunc(bookIDs)
-	}
-	return int64(len(bookIDs)), nil
-}
-func (m *MockStore) GetITunesDirtyBooks() ([]Book, error) {
-	if m.GetITunesDirtyBooksFunc != nil {
-		return m.GetITunesDirtyBooksFunc()
-	}
-	return nil, nil
-}
-func (m *MockStore) GetITunesPurgePendingBooks() ([]Book, error) {
-	if m.GetITunesPurgePendingBooksFunc != nil {
-		return m.GetITunesPurgePendingBooksFunc()
-	}
-	return nil, nil
-}
 func (m *MockStore) GetQuarantinedBooks(limit, offset int) ([]Book, error) {
 	if m.GetQuarantinedBooksFunc != nil {
 		return m.GetQuarantinedBooksFunc(limit, offset)
@@ -2914,34 +2873,6 @@ func (m *MockStore) GetScanCacheMapContext(ctx context.Context) (map[string]Scan
 		return nil, err
 	}
 	return m.GetScanCacheMap()
-}
-
-func (m *MockStore) CreateDeferredITunesUpdate(bookID, persistentID, oldPath, newPath, updateType string) error {
-	if m.CreateDeferredITunesUpdateFunc != nil {
-		return m.CreateDeferredITunesUpdateFunc(bookID, persistentID, oldPath, newPath, updateType)
-	}
-	return nil
-}
-
-func (m *MockStore) GetPendingDeferredITunesUpdates() ([]DeferredITunesUpdate, error) {
-	if m.GetPendingDeferredITunesUpdatesFunc != nil {
-		return m.GetPendingDeferredITunesUpdatesFunc()
-	}
-	return nil, nil
-}
-
-func (m *MockStore) MarkDeferredITunesUpdateApplied(id int) error {
-	if m.MarkDeferredITunesUpdateAppliedFunc != nil {
-		return m.MarkDeferredITunesUpdateAppliedFunc(id)
-	}
-	return nil
-}
-
-func (m *MockStore) GetDeferredITunesUpdatesByBookID(bookID string) ([]DeferredITunesUpdate, error) {
-	if m.GetDeferredITunesUpdatesByBookIDFunc != nil {
-		return m.GetDeferredITunesUpdatesByBookIDFunc(bookID)
-	}
-	return nil, nil
 }
 
 func (m *MockStore) CreateExternalIDMapping(mapping *ExternalIDMapping) error {

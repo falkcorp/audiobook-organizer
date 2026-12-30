@@ -3523,8 +3523,7 @@ into one of the curated sections below, is a normal direct edit.
       (`resolveReportPath`, `internal/plugins/maintenance/report_path.go`), so a
       caller with the op's permission can make it overwrite any file the
       server can write. Confine report paths to `{root_dir}/.reports/`.
-- [ ] **05-PR9 follow-up** Five read-only maintenance jobs (relink-report,
-      scan-duplicate-files, scan-duration-mismatch, scan-metadata-hash-dups,
+- [ ] **05-PR9 follow-up** Four read-only maintenance jobs (scan-duplicate-files, scan-duration-mismatch, scan-metadata-hash-dups,
       scan-chapter-groups) declare `DefaultPolicy()` capabilities, which
       include library.write, so `/api/v3/ops` treats them as writers without
       a preview and requires `mode: "live"`. Give them read-only capabilities.

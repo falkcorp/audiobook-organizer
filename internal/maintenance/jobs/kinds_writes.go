@@ -97,8 +97,6 @@ var jobTraces = map[string]jobTrace{"backfill-book-files": {Methods: []string{"B
 	"purge-unknown-author-duplicates": {Methods: []string{"ModifyBook"}},
 	"recompute-book-aggregates":       {Methods: []string{"MarkBookAggregatesBackfillDone", "RecomputeBookAggregates"}},
 	"refetch-missing-authors":         {Methods: []string{"CreateAuthor", "ModifyBookCredits"}},
-	"relink-missing-to-itunes":        {Methods: []string{"ModifyBook", "UpdateBookFile"}},
-	"relink-report":                   {},
 	"repoint-version-primary":         {Methods: []string{"ModifyBook"}},
 	// DeleteRaw/dead_book_index: the sweep deletes the dead book:series: and
 	// book:author: prefixes, children of the book: key family (books).

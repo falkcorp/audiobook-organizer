@@ -137,8 +137,6 @@ func TestBookScans_FailOnMidScanReadError(t *testing.T) {
 		{"GetAllBookIDsForQuickQuery", 1, func() error { return err1(p.GetAllBookIDsForQuickQuery("missing_covers")) }, ""},
 		{"CountFiles", 1, func() error { return err1(p.CountFiles()) }, ""},
 		{"computeLibraryStats", 1, func() error { return err1(p.computeLibraryStats()) }, ""},
-		{"GetITunesPurgePendingBooks", 1, func() error { return err1(p.GetITunesPurgePendingBooks()) }, ""},
-		{"GetITunesDirtyBooks", 1, func() error { return err1(p.GetITunesDirtyBooks()) }, ""},
 		{"getAllSeriesBookRefCountsPebble", 1, func() error { return err1(p.getAllSeriesBookRefCountsPebble()) }, ""},
 		{"GetAllWorks_Pebble", 1, func() error { return err1(p.GetAllWorks_Pebble()) }, ""},
 		{"GetAllWorkBookCounts", 1, func() error { return err1(p.GetAllWorkBookCounts()) }, ""},

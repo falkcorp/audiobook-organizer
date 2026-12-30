@@ -289,8 +289,6 @@ var booksStartCoRequirements = []tasks.StartCoRequirement{
 	{Kind: "books.maintenance.recover-missing-files", Need: floorScan},
 	{Kind: "books.maintenance.refetch-missing-authors", Need: floorScan},
 	{Kind: "books.maintenance.regroup-shattered-ai", Need: floorScan},
-	{Kind: "books.maintenance.relink-missing-to-itunes", Need: floorScan},
-	{Kind: "books.maintenance.relink-report", Need: floorScan},
 	{Kind: "books.maintenance.relink-unlinked-books", Need: floorScan},
 	{Kind: "books.maintenance.repair-library-state", Need: floorScan},
 	{Kind: "books.maintenance.repair-merged-user-state", Need: floorScan},

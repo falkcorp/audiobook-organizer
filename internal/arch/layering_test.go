@@ -128,7 +128,6 @@ var layerOf = map[string]int{
 	"internal/metastate":               0, // computed: imports no module package
 	"internal/nameident":               3, // classification rule: domain (imports internal/masterlist)
 	"internal/metrics":                 0, // table: leaf
-	"internal/mtls":                    0, // computed: imports no module package
 	"internal/walkresume":              0, // computed: imports no module package
 	"internal/operations/opmode":       0, // computed: imports no module package
 	"internal/operations/runcap":       0, // computed: imports no module package
@@ -326,7 +325,6 @@ var layerOf = map[string]int{
 	// Layer 6: entry
 	".":                                  6, // entry: module root main package
 	"cmd":                                6, // family: entry
-	"cmd/mtls-bridge":                    6, // family: entry
 	"cmd/permsgen":                       6, // family: entry
 	"internal/books":                     6, // entry: ABO's composition root, imported only by . and cmd (03 §3.5.1 item 1)
 	"tools/cmd/dedup-dataset-audit":      6, // family: entry

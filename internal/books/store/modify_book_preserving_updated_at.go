@@ -3,6 +3,8 @@
 
 package store
 
+import "time"
+
 // BookModifierPreservingUpdatedAt is the capability a writer of an evidence-only
 // field resolves with AsCapability (never a bare assertion: a decorator hides
 // it). It is not on Store: TestStoreFlattenedWidth lets Store only narrow, and a
@@ -39,4 +41,14 @@ func (p *PebbleStore) ModifyBookPreservingUpdatedAt(id string, fn func(*Book) er
 		p.syncNarratorJunctionAfterWrite(id, before, updated)
 	}
 	return updated, err
+}
+
+// SetLastWrittenAt stamps the last_written_at timestamp for book id.
+// A missing book is not an error (ModifyBook returns nil, nil for it).
+func (p *PebbleStore) SetLastWrittenAt(id string, t time.Time) error {
+	_, err := p.ModifyBookPreservingUpdatedAt(id, func(book *Book) error {
+		book.LastWrittenAt = &t
+		return nil
+	})
+	return err
 }
