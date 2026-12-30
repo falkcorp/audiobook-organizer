@@ -1723,7 +1723,7 @@ Ready = ["books.memdb"]
 
 == books.maintenance.book-shape-report
 Title = "Book shape report"
-Help = "Classifies oversized books, duplicate book rows at one path, the four same-path split shapes (partition, containment, different-content, orphaned files) and corrupt paths (concatenated absolutes, collision-suffix explosions), and names a recommended treatment for each. REPORT-ONLY: there is no apply mode; the only output is a TSV under {root}/.reports/."
+Help = "Classifies oversized books, duplicate book rows at one path, the four same-path split shapes (partition, containment, different-content, orphaned files), books with a second copy of their file, and corrupt paths (concatenated absolutes, collision-suffix explosions), and names a recommended treatment for each. REPORT-ONLY: there is no apply mode; the only output is a TSV under {root}/.reports/."
 Effects.declared = true
 Effects.readOnly = true
 Perms.Start = req:db0672bc

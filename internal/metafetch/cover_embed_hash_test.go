@@ -168,3 +168,41 @@ func TestEmbedCoverInBookFiles_RespectsEmbedCoverArt(t *testing.T) {
 		})
 	}
 }
+
+// Issue 6069: a book with a second copy at its own path gets the cover in both
+// files, like the tags. It used to reach only the second copy.
+// Mutates global config.AppConfig: must not be made parallel.
+func TestEmbedCoverInBookFiles_ReachesBothCopiesOfABook(t *testing.T) {
+	setEmbedCoverArt(t, true)
+	dir := t.TempDir()
+	recorded, coverPath := writeEmbedFixture(t, dir)
+	data, err := os.ReadFile(recorded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := filepath.Join(dir, "second"+filepath.Ext(recorded))
+	if err := os.WriteFile(second, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store, err := database.NewPebbleStore(filepath.Join(dir, "db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	store.WaitForWarmup()
+	book, err := store.CreateBook(&database.Book{Title: "Cover", FilePath: second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.CreateBookFile(&database.BookFile{BookID: book.ID, FilePath: recorded}); err != nil {
+		t.Fatal(err)
+	}
+
+	NewService(store).embedCoverInBookFiles(context.Background(), book, coverPath)
+
+	for _, p := range []string{recorded, second} {
+		if got, err := os.ReadFile(p); err != nil || bytes.Equal(got, data) {
+			t.Errorf("%s has no cover (read error: %v)", filepath.Base(p), err)
+		}
+	}
+}

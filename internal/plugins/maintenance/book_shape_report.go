@@ -133,6 +133,12 @@ const (
 	// chapter number lives. CHAPTER-SUBFOLDER-NN-ROWS (2026-09-25): such a book
 	// shared its book folder with a second book, and ABS listed both.
 	shapeChapterFolderLayout = "chapter-folder-layout"
+
+	// shapeSecondCopy is one book whose own path is an audio file none of its
+	// rows names, while a file its rows do name is on disk too (issue 6069: 27 of
+	// 139 checked books, all pairs with identical audio). Listeners are played
+	// the recorded file. Per-book.
+	shapeSecondCopy = "second-copy-at-book-path"
 )
 
 // bookShapeRecommendations maps each shape to the treatment a repair op or a
@@ -173,6 +179,9 @@ var bookShapeRecommendations = map[string]string{
 	shapeCollisionSuffixExplosion: "COLLAPSE the '<prefix> - N' siblings: this is an organize/rename retry " +
 		"loop that re-suffixed its destination once per attempt. Repoint the rows to one destination folder " +
 		"and remove the empty suffixed directories. Not a merge candidate.",
+	shapeSecondCopy: "SETTLE the extra copy: the recorded file is the one that is played. Compare the audio of the " +
+		"two files; when it is the same, point the book at the recorded file and retire the other. When it differs, " +
+		"or another book records it, find out whose it is first. Until then a write-back updates both.",
 	shapeChapterFolderLayout: "KEEP the rows: this is a real one-chapter-per-folder layout (<Book>/<Book> - N/), " +
 		"not a retry loop, and every row is a chapter. Do NOT collapse the directories. If another book " +
 		"row sits at the same book folder, the two are duplicates for dedup review (same_dir_multi_file no " +
@@ -234,9 +243,9 @@ type bookShapeReportParams struct {
 	// Concurrency overrides the worker-pool size (0 = runtime.NumCPU()).
 	Concurrency int `json:"concurrency,omitempty"`
 
-	// SkipDiskStat turns off the per-directory readdir. The partition and
-	// orphaned-files shapes REQUIRE the disk count, so with this set those two
-	// findings cannot be produced and disk_files reads -1 everywhere; the run
+	// SkipDiskStat turns off every filesystem read. The partition,
+	// orphaned-files and second-copy shapes REQUIRE the disk, so with this set
+	// those findings cannot be produced and disk_files reads -1 everywhere; the run
 	// says so in its summary rather than silently degrading.
 	SkipDiskStat bool `json:"skipDiskStat,omitempty"`
 }
@@ -334,7 +343,7 @@ func (r bookShapeReport) summary() string {
 	}
 	skipped := ""
 	if r.DiskStatSkipped {
-		skipped = " disk_stat=SKIPPED(no partition/orphan findings possible)"
+		skipped = " disk_stat=SKIPPED(no partition/orphan/second-copy findings possible)"
 	}
 	return fmt.Sprintf("books=%d file_rows=%d empty_path=%d merged_away=%d groups=%d multi_book_paths=%d unreadable_dirs=%d%s findings=%d [%s]",
 		r.TotalBooks, r.TotalFileRows, r.EmptyFilePath, r.MergedAway, r.Groups, r.MultiBookPaths,
@@ -349,7 +358,8 @@ const t6g2KindBookShapeReport tasks.Kind = "books.maintenance.book-shape-report"
 const (
 	t6g2BookShapeReportTitle = "Book shape report"
 	t6g2BookShapeReportHelp  = "Classifies oversized books, duplicate book rows at one path, the four same-path " +
-		"split shapes (partition, containment, different-content, orphaned files) and corrupt paths " +
+		"split shapes (partition, containment, different-content, orphaned files), books with a second copy " +
+		"of their file, and corrupt paths " +
 		"(concatenated absolutes, collision-suffix explosions), and names a recommended treatment for " +
 		"each. REPORT-ONLY: there is no apply mode; the only output is a TSV under {root}/.reports/."
 )
@@ -783,6 +793,14 @@ func classifyGroup(g bookShapeGroup, stat bookShapeDirStat, params bookShapeRepo
 		}
 	}
 
+	if !params.SkipDiskStat {
+		for _, m := range g.members {
+			if f, ok := secondCopy(g, m, stat.AudioFiles); ok {
+				out = append(out, f)
+			}
+		}
+	}
+
 	// Orphaned files is NOT mutually exclusive with the shape ladder: Foundation
 	// is simultaneously disjoint-unaccounted and ~170 files short.
 	if stat.Present != nil {
@@ -830,6 +848,38 @@ func classifyGroup(g bookShapeGroup, stat bookShapeDirStat, params bookShapeRepo
 		Recommendation: bookShapeRecommendations[shape],
 	})
 	return out
+}
+
+// secondCopy is m's second-copy finding. It stats files only for a book whose
+// path is an audio file its own rows do not name.
+func secondCopy(g bookShapeGroup, m bookShapeMember, diskFiles int) (bookShapeFinding, bool) {
+	path := m.book.FilePath
+	if _, recorded := m.set[path]; recorded || len(m.paths) == 0 || !linkintegrity.IsAudioFile(path) {
+		return bookShapeFinding{}, false
+	}
+	extra, err := os.Stat(path)
+	if err != nil || !extra.Mode().IsRegular() {
+		return bookShapeFinding{}, false
+	}
+	for _, p := range m.paths {
+		rec, err := os.Stat(p)
+		if err != nil || !rec.Mode().IsRegular() {
+			continue
+		}
+		detail := fmt.Sprintf("title=%q path %q (%d bytes) is not the recorded file %q (%d bytes)", m.book.Title, path, extra.Size(), p, rec.Size())
+		for _, o := range g.members {
+			if _, ok := o.set[path]; ok {
+				detail += fmt.Sprintf("; book %s records the file at the path", o.book.ID)
+			}
+		}
+		return bookShapeFinding{
+			Shape: shapeSecondCopy, Dir: g.dir, BookIDs: []string{m.book.ID}, PathKind: "file",
+			LibraryState: strField(m.book.LibraryState), IsPrimary: boolField(m.book.IsPrimaryVersion),
+			OwnedRows: len(m.paths), DiskFiles: diskFiles,
+			Detail: detail, Recommendation: bookShapeRecommendations[shapeSecondCopy],
+		}, true
+	}
+	return bookShapeFinding{}, false
 }
 
 // groupShape is the ORDERED ladder that names a multi-member group's shape.

@@ -83,7 +83,7 @@ func TestExtractBookFileMetadata_FallsBackToDatabaseAuthorWhenArtistMatchesNarra
 	defer func() { metadata.SetMetadataExtractor(nil) }()
 
 	svc := NewAudiobookService(&database.MockStore{})
-	meta := svc.extractBookFileMetadata(&database.Book{FilePath: "/tmp/book.m4b"}, "Database Author")
+	meta := svc.extractBookFileMetadata(&database.Book{FilePath: "/tmp/book.m4b"}, "/tmp/book.m4b", "Database Author")
 
 	if meta.Artist != "Database Author" {
 		t.Fatalf("expected database author fallback, got %q", meta.Artist)

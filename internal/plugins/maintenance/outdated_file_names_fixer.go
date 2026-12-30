@@ -4,7 +4,6 @@
 package maintenance
 
 import (
-	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -176,11 +175,29 @@ func (f *outdatedNamesFixer) look(st FixerStores, id, title string) (repairs.Row
 	if err != nil {
 		return repairs.Row{}, fmt.Errorf("read the files of book %s: %w", id, err)
 	}
-	files = slices.DeleteFunc(files, func(bf database.BookFile) bool { return bf.Missing || bf.FilePath == "" })
-	if len(files) == 0 {
+	present := 0
+	for i := range files {
+		if !files[i].Missing && files[i].FilePath != "" {
+			present++
+		}
+	}
+	if present == 0 {
 		return onSkipped(id, b.Title, onSkipCurrent, "the book has no audio file"), nil
 	}
-	path := slices.MinFunc(files, func(x, y database.BookFile) int { return cmp.Compare(x.FilePath, y.FilePath) }).FilePath
+	// The files a write-back reaches. A book with one recorded file can have a
+	// second copy at its own path (metafetch.FilesToWrite), and either can be the
+	// one holding the old name. Of a book in several parts one is enough.
+	owners, ok := database.AsCapability[database.BookFilePathLookup](store)
+	if !ok {
+		return repairs.Row{}, fmt.Errorf("the store has no book_file path lookup")
+	}
+	paths, err := metafetch.FilesToWrite(owners, b, files)
+	if err != nil {
+		return repairs.Row{}, err
+	}
+	if present > 1 {
+		paths = []string{slices.Min(paths)}
+	}
 
 	names := map[string]string{}
 	names["artist"], names["narrator"] = metafetch.PeopleTags(store, b)
@@ -193,9 +210,15 @@ func (f *outdatedNamesFixer) look(st FixerStores, id, title string) (repairs.Row
 			names["series"] = s.Name
 		}
 	}
-	held, err := metafetch.OutdatedNames(path, names)
-	if err != nil {
-		return repairs.Row{}, err
+	var path string
+	var held map[string]string
+	for _, path = range paths {
+		if held, err = metafetch.OutdatedNames(path, names); err != nil {
+			return repairs.Row{}, err
+		}
+		if len(held) > 0 {
+			break
+		}
 	}
 	if len(held) == 0 {
 		return onSkipped(id, b.Title, onSkipCurrent, "the file holds the library's names"), nil
