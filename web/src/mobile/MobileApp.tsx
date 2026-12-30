@@ -9,7 +9,7 @@
 //
 // An installed iOS home-screen app has no browser chrome, so no back button:
 // the app bar carries one on every screen below a tab root. It steps back in
-// this app's own history when there is some (a book opened from the Apply
+// this app's own history when there is some (a book opened from the review
 // queue returns to the queue), and otherwise goes up to the tab that owns the
 // page, so a deep link opened cold never strands the user.
 
@@ -26,12 +26,12 @@ import {
   Typography,
 } from '@mui/material';
 import ArrowBackIosNewIcon from '@mui/icons-material/ArrowBackIosNew';
-import AutoFixHighIcon from '@mui/icons-material/AutoFixHigh';
 import HomeIcon from '@mui/icons-material/Home';
 import RateReviewIcon from '@mui/icons-material/RateReview';
 import TimelineIcon from '@mui/icons-material/Timeline';
 import { FeedbackButton } from '../components/feedback/FeedbackButton';
 import { InboxView } from '../components/inbox/InboxView';
+import { SECTIONS } from '../components/inbox/sections';
 import { reviewBadgeCount, useReviewStore } from '../stores/useReviewStore';
 import { MobileHome } from './screens/MobileHome';
 import { MobileReviewQueue } from './screens/MobileReviewQueue';
@@ -44,9 +44,16 @@ import { activeTab, isTabRoot, MOBILE_BASE } from './paths';
 
 const TABS = [
   { path: `${MOBILE_BASE}`, label: 'Home', icon: <HomeIcon /> },
-  { path: `${MOBILE_BASE}/apply`, label: 'Apply', icon: <AutoFixHighIcon /> },
   { path: `${MOBILE_BASE}/review`, label: 'Review', icon: <RateReviewIcon /> },
   { path: `${MOBILE_BASE}/ops`, label: 'Tasks', icon: <TimelineIcon /> },
+] as const;
+
+/** The screens below a tab, by path prefix; anything else is a book. */
+const SUBPAGES = [
+  { path: `${MOBILE_BASE}/review/metadata`, title: SECTIONS.metadata.label },
+  { path: `${MOBILE_BASE}/review/dupes`, title: SECTIONS.dupes.label },
+  { path: `${MOBILE_BASE}/review/regroup`, title: SECTIONS.regroup.label },
+  { path: `${MOBILE_BASE}/books`, title: 'Find books' },
 ] as const;
 
 export default function MobileApp() {
@@ -56,13 +63,7 @@ export default function MobileApp() {
   const root = isTabRoot(location.pathname);
   const title = root
     ? (TABS.find((t) => t.path === tab)?.label ?? 'Admin')
-    : location.pathname.startsWith(`${MOBILE_BASE}/review/dupes`)
-      ? 'Duplicates'
-      : location.pathname.startsWith(`${MOBILE_BASE}/review/`)
-        ? 'Folder groups'
-        : location.pathname.startsWith(`${MOBILE_BASE}/books`)
-          ? 'Find books'
-          : 'Book';
+    : (SUBPAGES.find((p) => location.pathname.startsWith(p.path))?.title ?? 'Book');
   const waiting = useReviewStore(reviewBadgeCount);
 
   const back = () => {
@@ -115,11 +116,12 @@ export default function MobileApp() {
       >
         <Routes>
           <Route index element={<MobileHome />} />
-          <Route path="apply" element={<MobileApply />} />
           <Route path="review" element={<InboxView />} />
+          <Route path="review/metadata" element={<MobileApply />} />
           <Route path="review/regroup" element={<MobileReviewQueue />} />
           <Route path="review/dupes" element={<MobileDedup />} />
-          {/* The tab this screen had before Duplicates joined the review queue. */}
+          {/* The tabs these two had before they joined the review queue. */}
+          <Route path="apply" element={<Navigate to={`${MOBILE_BASE}/review/metadata`} replace />} />
           <Route path="dupes" element={<Navigate to={`${MOBILE_BASE}/review/dupes`} replace />} />
           <Route path="ops" element={<MobileOps />} />
           <Route path="books" element={<MobileFind />} />

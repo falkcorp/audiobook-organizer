@@ -13,6 +13,7 @@
 
 import { useEffect } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { openLane } from '../../test/reviewLanes';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation, useNavigate, useNavigationType } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -83,7 +84,7 @@ const settle = () =>
 // selected lane tab is the readiness signal.
 const metadataReady = () =>
   waitFor(() =>
-    expect(screen.getByTestId('lane-tab-metadata')).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByTestId('lane-menu')).toHaveTextContent('Metadata')
   );
 
 const plan = (id: string) => ({
@@ -173,31 +174,32 @@ describe('lane', () => {
     const user = userEvent.setup();
     renderWorkspace('/review');
     await screen.findByTestId('inbox-view');
-    await user.click(screen.getByTestId('lane-tab-regroup'));
+    await openLane(user, 'regroup');
     await screen.findByTestId('regroup-rail');
     expect(loc()).toBe('/review?lane=regroup');
     expect(screen.getByTestId('nav-type').textContent).toBe('REPLACE');
-    await user.click(screen.getByTestId('lane-tab-metadata'));
+    await openLane(user, 'metadata');
     await waitFor(() => expect(loc()).toBe('/review?lane=metadata'));
-    await user.click(screen.getByTestId('lane-tab-all'));
-    await waitFor(() => expect(loc()).toBe('/review'));
+    // Back in the queue, at the section whose full list was open.
+    await openLane(user, 'all');
+    await waitFor(() => expect(loc()).toBe('/review?section=metadata'));
   });
 
   it('a lane switch is still ONE fetch per lane with the mirror running', async () => {
     const user = userEvent.setup();
     renderWorkspace('/review?lane=metadata');
     await metadataReady();
-    await user.click(screen.getByTestId('lane-tab-repairs'));
+    await openLane(user, 'repairs');
     await screen.findByTestId('repairs-panel');
     await waitFor(() => expect(loc()).toBe('/review?lane=repairs'));
     await settle();
     expect(api.listRepairFixers).toHaveBeenCalledTimes(1);
-    await user.click(screen.getByTestId('lane-tab-authors'));
+    await openLane(user, 'authors');
     await screen.findByTestId('authors-panel');
     await waitFor(() => expect(loc()).toBe('/review?lane=authors'));
     await settle();
     expect(reads.fetchAuthorGroups).toHaveBeenCalledTimes(1);
-    await user.click(screen.getByTestId('lane-tab-dupes'));
+    await openLane(user, 'dupes');
     await screen.findByTestId('dupes-rail');
     await waitFor(() => expect(loc()).toBe('/review?lane=dupes'));
     await settle();
@@ -214,7 +216,7 @@ describe('lane', () => {
     const user = userEvent.setup();
     renderWorkspace('/review?lane=dupes&band=HIGH');
     await screen.findByTestId('dupes-rail');
-    await user.click(screen.getByTestId('lane-tab-metadata'));
+    await openLane(user, 'metadata');
     await metadataReady();
     // A bare `?band=HIGH` would reopen on the dupes lane.
     expect(loc()).toBe('/review?lane=metadata&band=HIGH');
@@ -347,7 +349,7 @@ describe('repairs lane', () => {
     const user = userEvent.setup();
     renderWorkspace('/review?lane=repairs&fixer=fx-a&filter=skipped');
     await screen.findByTestId('repairs-fixer-fx-a');
-    await user.click(screen.getByTestId('lane-tab-regroup'));
+    await openLane(user, 'regroup');
     await screen.findByTestId('regroup-rail');
     expect(loc()).toBe('/review?lane=regroup');
   });
@@ -407,11 +409,11 @@ describe('dupes lane', () => {
     renderWorkspace('/review?lane=authors&author=201');
     const card = await screen.findByTestId('author-group-2');
     await waitFor(() => expect(card).toHaveAttribute('data-focused', 'true'));
-    await user.click(screen.getByTestId('lane-tab-dupes'));
+    await openLane(user, 'dupes');
     await screen.findByTestId('dupes-rail');
     await user.click(screen.getByTestId('band-chip-HIGH'));
     await waitFor(() => expect(loc()).toBe('/review?lane=dupes&band=HIGH'));
-    await user.click(screen.getByTestId('lane-tab-authors'));
+    await openLane(user, 'authors');
     const again = await screen.findByTestId('author-group-2');
     expect(again).toHaveAttribute('data-focused', 'true');
     // `band` is not the mirror's to remove.
@@ -565,7 +567,7 @@ describe('the address bar and the screen never disagree', () => {
     await screen.findByTestId('repairs-fixer-fx-a');
     await user.click(screen.getByText('link-bare'));
     await waitFor(() => expect(loc()).toBe('/review?lane=repairs&fixer=fx-a'));
-    expect(screen.getByTestId('lane-tab-repairs')).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByTestId('lane-menu')).toHaveTextContent('Repairs');
   });
 
   it('an unknown fixer in a link is not left in the address bar', async () => {

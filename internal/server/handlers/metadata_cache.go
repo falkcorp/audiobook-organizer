@@ -581,8 +581,8 @@ func (h *MetadataCacheHandler) cachedListingFields(ids []string) map[string]data
 // Unlike ListCachedCandidates above, whose unpaged default is kept because
 // quietly capping it would turn a client's complete list into a silently
 // truncated one, this cap is not silent: the response says it truncated, the
-// server logs when the default did it, and the one caller that needs every row
-// (useMetadataLane) sends all=true.
+// server logs when the default did it. The web app never asks for every row: it
+// lists with view=page and reads full rows with ids=. all=true is for scripts.
 //
 // bucket=unreviewable swaps what `results` holds: instead of the reviewable
 // rows it lists the books the summary counts but the default list drops --
@@ -717,10 +717,8 @@ func (h *MetadataCacheHandler) GetCacheReviewResults(c *gin.Context) {
 	//
 	// Doing this for all rows rather than one page also makes `total_count`
 	// correct for pagination. It is also why capping the default page size does
-	// NOT bound this fan-out: it runs over every row whatever `limit` is. In
-	// the real call path the lane sends all=true, so its page is every row
-	// anyway; that describes the current caller, and is not an argument that
-	// the full fan-out is cheap.
+	// NOT bound this fan-out: it runs over every row whatever `limit` is. The
+	// snapshot is what makes that affordable.
 	//
 	// Phase timings: snapshot (get, a cold build included), overlay (the
 	// changed books' reads), prepare (status, sort, buckets, counts) and

@@ -26,6 +26,25 @@ import (
 // links. Nothing here needs more than that.
 const ReviewKindChaptersRefused = "chapters.refused"
 
+// ReviewKindWaitsForDecision reports whether items of this kind are decided in the
+// review queue, so whether its unscoped lists and counts hold them. A refused
+// chapter list is a record, not a question: the book keeps the chapters it had,
+// no review action applies to it, and a run can file one per book. Those are read
+// through GET /chapters/review?reason=refused, or by naming the kind.
+func ReviewKindWaitsForDecision(kind string) bool { return kind != ReviewKindChaptersRefused }
+
+// CountWaitingReviewItems adds up the items of one status that the review queue
+// lists, from a ReviewStatsByKind result.
+func CountWaitingReviewItems(stats []ReviewKindStat, status string) int {
+	n := 0
+	for _, s := range stats {
+		if s.Status == status && ReviewKindWaitsForDecision(s.Kind) {
+			n += s.Count
+		}
+	}
+	return n
+}
+
 // ChapterRefusalPayload is the JSON body of a chapters.refused review item.
 type ChapterRefusalPayload struct {
 	BookID string `json:"book_id"`

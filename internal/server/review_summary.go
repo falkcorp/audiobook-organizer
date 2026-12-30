@@ -77,7 +77,11 @@ func (s *Server) countReviewItems(status string) (int, error) {
 	if store == nil {
 		return 0, errors.New("the library store is not open")
 	}
-	return store.CountReviewItems(status)
+	stats, err := store.ReviewStatsByKind()
+	if err != nil {
+		return 0, err
+	}
+	return database.CountWaitingReviewItems(stats, status), nil
 }
 
 // countQueueDupes counts the pairs the scorer is certain about. The section is

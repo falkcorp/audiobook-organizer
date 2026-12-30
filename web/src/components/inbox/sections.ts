@@ -35,7 +35,7 @@ export const SECTIONS: Record<SectionId, SectionInfo> = {
     label: 'Metadata matches',
     waiting: 'A match was found for each of these books. Nothing is written until you approve it.',
     lane: 'lane=metadata',
-    phone: `${MOBILE_BASE}/apply`,
+    phone: `${MOBILE_BASE}/review/metadata`,
   },
   needs_attention: {
     label: 'Needs attention',

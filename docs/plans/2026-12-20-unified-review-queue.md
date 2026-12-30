@@ -3,7 +3,7 @@
 
 # One review queue for everything that needs the owner
 
-Status: **design, no code yet.** Owner decisions are listed in §7; the task files in
+Status: **built**; §9 lists what differs from the text. Owner decisions are listed in §7; the task files in
 [`docs/agent-tasks/unified-review-queue/`](../agent-tasks/unified-review-queue/README.md)
 build it in the order of §6.
 
@@ -273,3 +273,15 @@ D1 to D5 went with the recommended option. What differs from the text above, and
   reviewer. In the HIGH band 12 of 13 sampled pairs were different books, so it stays out.
 - **The phone's Dupes tab is gone.** Its list, with every band and filter, is the section's full
   view at `/books/m/review/dupes`; the old address redirects there.
+- **The separate tabs are gone (2026-12-30).** The desktop page is the queue; a lane is its
+  section's full list, opened from "Full view" or the "Full lists" menu (which also reaches the
+  lists with nothing waiting), with one button back to the same section. The phone's Apply tab
+  became `/books/m/review/metadata`; `/books/m/apply` redirects there.
+- **Refused chapter lists are not queue items.** `chapters.refused` rows share the store with the
+  folder groups, but the book keeps its chapters and nothing can be approved, so the unscoped
+  lists and counts leave them out (`ReviewKindWaitsForDecision`). Read them with
+  `GET /chapters/review?reason=refused`.
+- **Live check, 2026-12-29 (v0.235.246).** Metadata 4,007, duplicates 11, folder groups 262 and
+  needs attention 0 each equal their full list's total; authors 362 and repairs 9 have no list
+  total to compare with. A recount takes about 2 s, a cached read 0.02 s. All 262 folder groups
+  carry a reason. Not done: the 20 supervised applies from the phone (TASK-08 step 2).
