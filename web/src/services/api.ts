@@ -6237,11 +6237,15 @@ export interface AIScanDetail extends AIScan {
 
 // --- AI Scan Pipeline API Functions ---
 
+/** Start, apply and cancel only queue or stop work, so one that has not answered by now is lost, not slow. */
+export const AI_SCAN_WRITE_TIMEOUT_MS = 60_000;
+
 export async function startAIScan(mode: 'batch' | 'realtime'): Promise<AIScan> {
   const response = await apiFetch(`${API_BASE}/ai/scans`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ mode }),
+    timeoutMs: AI_SCAN_WRITE_TIMEOUT_MS,
   });
   if (!response.ok) {
     throw await buildApiError(response, 'Failed to start AI scan');
@@ -6295,6 +6299,7 @@ export async function applyAIScanResults(
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ result_ids: resultIDs }),
+    timeoutMs: AI_SCAN_WRITE_TIMEOUT_MS,
   });
   if (!response.ok) {
     throw await buildApiError(response, 'Failed to apply scan results');
@@ -6304,7 +6309,10 @@ export async function applyAIScanResults(
 }
 
 export async function cancelAIScan(id: number): Promise<void> {
-  const response = await apiFetch(`${API_BASE}/ai/scans/${id}/cancel`, { method: 'POST' });
+  const response = await apiFetch(`${API_BASE}/ai/scans/${id}/cancel`, {
+    method: 'POST',
+    timeoutMs: AI_SCAN_WRITE_TIMEOUT_MS,
+  });
   if (!response.ok) {
     throw await buildApiError(response, 'Failed to cancel scan');
   }

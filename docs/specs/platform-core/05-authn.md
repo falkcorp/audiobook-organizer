@@ -1465,6 +1465,7 @@ applied once by the identity cutover (§11).
 | Presented Bearer/API-key credential invalid/expired/revoked | `Failure` recorded; 401 with `code` (`invalid_credential`, `expired`, `revoked`) on every route; no fall-through to a weaker credential | closed | today's key-wins rule, generalized (SEC-12) |
 | Only the session cookie presented, and it fails | Public route: anonymous + cookie cleared; non-Public: 401 with the code + cookie cleared | closed | a stale or sibling cookie must not block login (SEC-11, FE-6) |
 | Store read error during authentication | 503 `auth_unavailable` | closed | never degrade to anonymous-with-access |
+| An extension's first sign-in lost every retry to other account writes (`ErrContended`) | 503 `busy`, `Retry-After: 1` | closed | the same request is expected to land later |
 | `HasUsers` false | only Public + setup/bootstrap | closed | today it is fully open (§4.2) |
 | User inactive / epoch stale | 401 `inactive_user` / `expired` (session deleted) | closed | |
 | Extension authenticator internal error (JWKS fetch fails) | treat as `ErrNoCredential` + warn + `mediacore_auth_extension_errors_total`; other authenticators still run | open (to the next method) | an outage of an *optional* IdP must not lock out password/key users; a presented assertion that *verifies false* is still 401 |
