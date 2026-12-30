@@ -288,6 +288,7 @@ func TestMissingSeriesFixer_NameShapes(t *testing.T) {
 		"own title":         {title: "Low Tide", tags: "Low Tide", want: "Low Tide", risk: repairs.RiskReview},
 		"own title, first":  {title: "Low Tide", tags: "Low Tide", number: 1, want: "Low Tide", seq: "1", risk: repairs.RiskReview},
 		"title and series":  {title: "Low Tide", tags: "Low Tide: Harbour", number: 2, want: "Harbour", seq: "2", risk: repairs.RiskReview},
+		"title with The":    {title: "The Low Tide", tags: "Low Tide", number: 2, want: "Low Tide", seq: "2", risk: repairs.RiskReview},
 		"series and title":  {title: "Low Tide", tags: "Harbour - Low Tide", number: 2, want: "Harbour", seq: "2", risk: repairs.RiskReview},
 		"title inside":      {title: "Low Tide", tags: "Harbour Low Tide Omnia", number: 2, want: "Harbour Low Tide Omnia", seq: "2", risk: repairs.RiskReview},
 		"place alone":       {title: "Low Tide", tags: "Book 06"},
@@ -367,6 +368,12 @@ func TestMissingSeriesFixer_AmongTheRows(t *testing.T) {
 	l := newMSLibrary(t)
 	l.book(msBook{title: "The Innocent Pier"})
 	second := l.book(msBook{title: "The Awakened Pier", series: l.dead, number: 2, tagSeries: "The Innocent Pier"})
+	// A series of several books may be named after one of them.
+	real := l.series("The First Lantern")
+	for i, title := range []string{"The First Lantern", "Night Falls", "Day Breaks"} {
+		l.book(msBook{title: title, series: real, number: i + 1})
+	}
+	fourth := l.book(msBook{title: "Dusk", series: l.dead3, number: 4, tagSeries: "The First Lantern"})
 	var parts []string
 	for i := range msCrowd {
 		parts = append(parts, l.book(msBook{title: "Ember " + string(rune('A'+i)), series: l.dead2, tagSeries: "Kindling"}))
@@ -374,7 +381,19 @@ func TestMissingSeriesFixer_AmongTheRows(t *testing.T) {
 	_, rows := l.plan()
 	assert.Equal(t, repairs.RiskReview, rows[second].Risk)
 	assert.Contains(t, rows[second].Reason, "another book of the author")
+	assert.Equal(t, repairs.RiskLow, rows[fourth].Risk, rows[fourth].Reason)
 	for _, id := range parts {
 		assert.Contains(t, rows[id].Reason, "parts of one book")
 	}
+}
+
+// File names use other colons, which the tag of the test library cannot hold.
+func TestMSWithoutTitle_OtherColons(t *testing.T) {
+	for _, colon := range []string{":", "\uA789", "\uFF1A"} {
+		got, ok := msWithoutTitle("Low Tide"+colon+" Harbour", "The Low Tide")
+		assert.True(t, ok, colon)
+		assert.Equal(t, "Harbour", got)
+	}
+	_, ok := msWithoutTitle("Low Tide: The", "Low Tide")
+	assert.False(t, ok, "what is left is no name")
 }

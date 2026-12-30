@@ -320,14 +320,26 @@ func msSeriesNames(rows []repairs.Row) map[int]string {
 // the parts of one book stored as books.
 const msCrowd = 5
 
+// msRealSeries is how many titles make a series row one that is really named
+// after one of its books.
+const msRealSeries = 3
+
 // msAmongRows says what the library's other books tell about a row's name: it
-// is the title of another book of the author, or a crowd gets the same place in
+// is the title of another book of the author (and no series of several books), or a crowd gets the same place in
 // the series.
 func msAmongRows(rows []repairs.Row, books []database.BookCore) func(repairs.Row, *msDecision) []string {
 	titles := make(map[string]bool, len(books))
+	inSeries := map[int]map[string]bool{} // series id -> its titles
 	for i := range books {
-		if b := &books[i]; b.AuthorID != nil {
+		b := &books[i]
+		if b.AuthorID != nil {
 			titles[strconv.Itoa(*b.AuthorID)+"\n"+msNameKey(b.Title)] = true
+		}
+		if b.SeriesID != nil && !b.IsRetired() {
+			if inSeries[*b.SeriesID] == nil {
+				inSeries[*b.SeriesID] = map[string]bool{}
+			}
+			inSeries[*b.SeriesID][msNameKey(b.Title)] = true
 		}
 	}
 	place := func(d *msDecision) string {
@@ -341,7 +353,7 @@ func msAmongRows(rows []repairs.Row, books []database.BookCore) func(repairs.Row
 	}
 	return func(r repairs.Row, d *msDecision) (out []string) {
 		key := msNameKey(d.name)
-		if key != msNameKey(r.Title) && titles[intPtrString(d.authorID)+"\n"+key] {
+		if key != msNameKey(r.Title) && len(inSeries[d.seriesID]) < msRealSeries && titles[intPtrString(d.authorID)+"\n"+key] {
 			out = append(out, "another book of the author has this title")
 		}
 		if n := crowd[place(d)]; n >= msCrowd {
@@ -581,11 +593,13 @@ func msNoName(name string) bool {
 // msWithoutTitle takes the book's title off a name that is written as "title:
 // series" or "series - title".
 func msWithoutTitle(name, title string) (string, bool) {
+	// Colons a file name can hold stand for the real one.
+	name = strings.NewReplacer("꞉", ":", "：", ":").Replace(name)
 	for _, sep := range []string{": ", " - ", " – "} {
-		if head, rest, ok := strings.Cut(name, sep); ok && metadata.SameBookName(head, title) && !msNoName(strings.TrimSpace(rest)) {
+		if head, rest, ok := strings.Cut(name, sep); ok && sameSeriesName(head, title) && !msNoName(strings.TrimSpace(rest)) {
 			return strings.TrimSpace(rest), true
 		}
-		if i := strings.LastIndex(name, sep); i > 0 && metadata.SameBookName(name[i+len(sep):], title) && !msNoName(strings.TrimSpace(name[:i])) {
+		if i := strings.LastIndex(name, sep); i > 0 && sameSeriesName(name[i+len(sep):], title) && !msNoName(strings.TrimSpace(name[:i])) {
 			return strings.TrimSpace(name[:i]), true
 		}
 	}
@@ -598,7 +612,7 @@ func msOddName(name, title string, seq *int) []string {
 	var out []string
 	c := metadata.StripSeriesContaminationWith(name, metadata.SeriesHints{})
 	switch {
-	case metadata.SameBookName(name, title):
+	case metadata.SameBookName(name, title), sameSeriesName(name, title):
 		out = append(out, "the name is the book's own title")
 	case len([]rune(personname.LettersKey(title))) > 4 && strings.Contains(personname.LettersKey(name), personname.LettersKey(title)):
 		out = append(out, "the name carries the book's title")
