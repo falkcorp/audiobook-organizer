@@ -1,1 +1,0 @@
-- [ ] **ORPHAN-VG-MERGE-REDIRECT** `assign-orphan-vgs` (`internal/reconcile/reconcile.go`) sets books to "organized" without removing an old merge redirect, so such a book stays hidden in Audiobookshelf. Issue 5948 fixed the same fault in organize. Write the state inside `merge.MakeListed`, taken before `versionprimary.LockGroups`.

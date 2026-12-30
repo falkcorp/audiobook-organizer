@@ -12,6 +12,11 @@ into one of the curated sections below, is a normal direct edit.
 
 <!-- todo-insert-here -->
 
+- [ ] **CHAPTERS-C3-PREVIEW-TOLERANCE** Run `books.maintenance.chapters-provider` in preview over about 200 books and read `diff_sec` per row: it is the spread between Audible's length and the file's. Set the default tolerance (5 s, a guess) from it, and write the number into the plan (section 3.3). Then the 20-book live sample. The response shape was taken from published Audnexus clients, not from a live answer, so the preview is also its first real check.
+- [ ] **CHAPTERS-C4-LISTEN-SAMPLE** Update the whisper workers (all four files together, `docs/whisper-remote-extract.md`), then run `books.maintenance.chapters-provider` live with `{"detect": true}` on 20 named books and check them by ear. `silences`, `heard` and the refusal reasons per row show whether 1.5 s at -35 dB finds the breaks; the values are guesses (`chapterverify.DefaultListenConfig`).
+
+- [ ] **ORPHAN-VG-MERGE-REDIRECT** `assign-orphan-vgs` (`internal/reconcile/reconcile.go`) sets books to "organized" without removing an old merge redirect, so such a book stays hidden in Audiobookshelf. Issue 5948 fixed the same fault in organize. Write the state inside `merge.MakeListed`, taken before `versionprimary.LockGroups`.
+
 - [ ] **HEAD-RUN-SHELLS** The behavior tests still drive the jobs' shared bodies
   through run shells named `*_head_test.go` (harness `internal/testutil/headops`).
   Move them onto the native kinds (as `runNatively` in `internal/server` does) and
