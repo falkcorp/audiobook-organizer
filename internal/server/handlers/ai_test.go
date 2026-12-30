@@ -5,6 +5,7 @@ package handlers_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 	coreai "github.com/falkcorp/mediacore/integrations/ai"
 
 	"github.com/falkcorp/audiobook-organizer/internal/aiscan"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	databasemocks "github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
@@ -23,6 +25,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	handlersmocks "github.com/falkcorp/audiobook-organizer/internal/server/handlers/mocks"
+	"github.com/falkcorp/mediacore/integrations"
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -127,22 +130,76 @@ func TestAIHandler_TestConnection_Unavailable_503(t *testing.T) {
 	assert.Equal(t, http.StatusServiceUnavailable, w.Code)
 }
 
-// The route runs the injected test (the ai instances' health, R12: a key in
-// the body is ignored) and reports its verdict.
+// trialParser is an enabled AI layer whose filename parse returns err.
+type trialParser struct {
+	handlers.AIParser
+	on    bool
+	err   error
+	names []string
+}
+
+func (p *trialParser) IsEnabled() bool { return p.on }
+func (p *trialParser) ParseFilename(_ context.Context, name string) (*aitypes.ParsedMetadata, error) {
+	p.names = append(p.names, name)
+	return &aitypes.ParsedMetadata{}, p.err
+}
+
+// A healthy probe is not enough: the test passes only when a file name was
+// really parsed, and a failure names the endpoint and the reason.
 func TestAIHandler_TestConnection_ReportsTheTest(t *testing.T) {
+	up := handlers.AIEndpointCheck{Name: "Ollama", OK: true}
+	down := handlers.AIEndpointCheck{Name: "OpenAI", Detail: "auth failed"}
 	for name, tc := range map[string]struct {
-		err  error
-		code int
+		checks  []handlers.AIEndpointCheck
+		off     bool
+		err     error
+		success bool
+		message string
+		parses  int
 	}{
-		"healthy":   {nil, http.StatusOK},
-		"unhealthy": {errors.New("no enabled AI endpoint reported healthy"), http.StatusInternalServerError},
+		"works":        {checks: []handlers.AIEndpointCheck{up}, success: true, message: "Answered: Ollama. A test file name was parsed.", parses: 1},
+		"one down":     {checks: []handlers.AIEndpointCheck{up, down}, success: true, message: "Answered: Ollama. Not working: OpenAI (auth failed). A test file name was parsed.", parses: 1},
+		"all down":     {checks: []handlers.AIEndpointCheck{down}, message: "No AI server is working: OpenAI (auth failed)."},
+		"none":         {message: "No AI server is set up and switched on."},
+		"parsing off":  {checks: []handlers.AIEndpointCheck{up}, off: true, success: true, message: "Answered: Ollama. AI file name parsing is off in the saved settings, so no test parse was run."},
+		"model broken": {checks: []handlers.AIEndpointCheck{up}, err: fmt.Errorf("generate: %w", &integrations.Error{Class: integrations.ClassTransient, Status: 500, Detail: "secret body"}), message: "Answered: Ollama. A test parse failed: transient (status 500).", parses: 1},
+		"no route":     {checks: []handlers.AIEndpointCheck{up}, err: coreai.ErrNoCapableEndpoint, message: "Answered: Ollama. A test parse failed: no working AI server is set to parse file names.", parses: 1},
+		"bad reply":    {checks: []handlers.AIEndpointCheck{up}, err: errors.New("http://10.0.0.1 said no"), message: "Answered: Ollama. A test parse failed: the reply was not usable, see the server log.", parses: 1},
 	} {
-		h := handlers.NewAIHandler(nil, nil, nil, nil, taskstart.Starter{}, func(b *database.Book) any { return b }, nil,
-			func(context.Context) error { return tc.err })
-		c, w := newAICtx(http.MethodPost, "/ai/test-connection", `{"api_key":"ignored"}`, nil)
-		h.TestConnection(c)
-		assert.Equal(t, tc.code, w.Code, name)
+		t.Run(name, func(t *testing.T) {
+			parser := &trialParser{on: !tc.off, err: tc.err}
+			h := handlers.NewAIHandler(nil, nil, nil, nil, taskstart.Starter{}, func(b *database.Book) any { return b }, parser,
+				func(context.Context) []handlers.AIEndpointCheck { return tc.checks })
+			c, w := newAICtx(http.MethodPost, "/ai/test-connection", `{"api_key":"ignored"}`, nil)
+			h.TestConnection(c)
+			assert.Equal(t, http.StatusOK, w.Code)
+			var body struct {
+				Data struct {
+					Success bool   `json:"success"`
+					Message string `json:"message"`
+				} `json:"data"`
+			}
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+			assert.Equal(t, tc.success, body.Data.Success)
+			assert.Equal(t, tc.message, body.Data.Message)
+			assert.Len(t, parser.names, tc.parses)
+		})
 	}
+}
+
+// The layer caches a parse by file name, so two tests must not send the same one.
+func TestAIHandler_TestConnection_EachTestReachesTheModel(t *testing.T) {
+	parser := &trialParser{on: true}
+	h := handlers.NewAIHandler(nil, nil, nil, nil, taskstart.Starter{}, func(b *database.Book) any { return b }, parser,
+		func(context.Context) []handlers.AIEndpointCheck {
+			return []handlers.AIEndpointCheck{{Name: "Ollama", OK: true}}
+		})
+	for range 2 {
+		c, _ := newAICtx(http.MethodPost, "/ai/test-connection", `{}`, nil)
+		h.TestConnection(c)
+	}
+	require.Len(t, parser.names, 2)
+	assert.NotEqual(t, parser.names[0], parser.names[1])
 }
 
 // ── TestMetadataSource ────────────────────────────────────────────────────

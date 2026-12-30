@@ -2026,7 +2026,7 @@ export async function setupMockApiRoutes(
       if (mockState.failures.openaiTest) {
         return route.fulfill(jsonResponse({ error: 'Connection failed' }, mockState.failures.openaiTest));
       }
-      return route.fulfill(jsonResponse({ success: true, message: 'Connection successful' }));
+      return route.fulfill(jsonResponse({ data: { success: true, message: 'Connection successful' } }));
     }
 
     // AI backend-mode status/pull-model (TASK-11). Must come before the

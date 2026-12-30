@@ -4506,22 +4506,12 @@ export async function testMetadataSource(
   return body.data;
 }
 
-export async function testAIConnection(
-  apiKey?: string
-): Promise<{ success: boolean; message?: string; error?: string }> {
-  const response = await apiFetch(`${API_BASE}/ai/test-connection`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: apiKey ? JSON.stringify({ api_key: apiKey }) : undefined,
-  });
-  if (!response.ok) {
-    const data = await response.json();
-    throw new Error(data.error || 'Connection test failed');
-  }
-  const body = await response.json();
-  return body.data;
+// Tests the saved AI servers: a probe of each, then one real parse. A failed
+// test resolves with success=false and the reason in message.
+export async function testAIConnection(): Promise<{ success: boolean; message: string }> {
+  const response = await apiFetch(`${API_BASE}/ai/test-connection`, { method: 'POST' });
+  if (!response.ok) throw await buildApiError(response, 'Connection test failed');
+  return (await response.json()).data;
 }
 
 export async function parseAudiobookWithAI(

@@ -90,7 +90,7 @@ export function MetadataSettingsTab(props: MetadataSettingsTabProps) {
     (openaiKeyLock
       ? `Locked: set by ${describeLock(openaiKeyLock)}, which overrides any saved key.`
       : settings.enableAIParsing
-        ? describeSecretStatus(openaiKeyStatus, 'Required for AI parsing')
+        ? describeSecretStatus(openaiKeyStatus, 'Needed only when OpenAI does the parsing')
         : '');
 
   return (
@@ -122,8 +122,8 @@ export function MetadataSettingsTab(props: MetadataSettingsTabProps) {
         />
         <Alert severity="info" sx={{ mt: 1, mb: 2 }}>
           <Typography variant="caption">
-            <strong>What is this?</strong> Uses OpenAI to intelligently parse complex audiobook
-            filenames into title, author, series, narrator, etc. This dramatically improves metadata
+            <strong>What is this?</strong> Uses your AI server (OpenAI or a local one) to
+            intelligently parse complex audiobook filenames into title, author, series, narrator, etc. This dramatically improves metadata
             extraction from poorly named files where traditional parsing fails.
           </Typography>
         </Alert>

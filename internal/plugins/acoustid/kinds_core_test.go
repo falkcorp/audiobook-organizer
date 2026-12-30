@@ -26,6 +26,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/acoustid"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/fingerprint"
+	"github.com/falkcorp/audiobook-organizer/internal/serverdecode"
 )
 
 // F5-05 core tests: HEAD's shell and the native shell over the same core, on the
@@ -603,6 +604,18 @@ func resetCands(l *writeLog) *pageCands {
 	return &pageCands{deleted: l, cands: []database.DedupCandidate{
 		{ID: 1}, {ID: 2}, {ID: 3, Source: database.CandidateSourceManual},
 	}}
+}
+
+// Whole-file prints come only from a decode on this host, so a reset where
+// decoding is off must refuse before it clears anything.
+func TestAcoustidCore_ResetRefusesWhereDecodingIsOff(t *testing.T) {
+	k := newKit()
+	d := k.deps(resetFixture())
+	t.Setenv(serverdecode.EnvVar, "")
+	d.Fingerprint.ServerDecodeCheck = nil // the host's own switch
+	_, err := runKind(t, byKind(t, (&Plugin{}).Kinds(d, nil), resetAllKind), tasks.ModeLive, &sentinelWriter{}, "")
+	require.ErrorIs(t, err, serverdecode.ErrRefused)
+	require.Empty(t, k.rec.logged())
 }
 
 func TestAcoustidCore_ResetSlowPathMatchesHEAD(t *testing.T) {
