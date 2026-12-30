@@ -54,6 +54,10 @@ function gotham(useBadge?: () => number | undefined) {
       { id: 'review', label: 'Review', to: 'review', order: 4, ...(useBadge ? { useBadge } : {}) },
     ],
     banners: [{ id: 'signal', lazy: () => Promise.resolve({ default: () => <div>Bat-Signal</div> }) }],
+    accountMenu: [
+      { id: 'mine', label: 'Your profile', to: 'review' },
+      { id: 'secret', label: 'Cave access', to: 'review', permission: 'gotham:read' },
+    ],
     topBarItems: [{ id: 'search', lazy: () => Promise.resolve({ default: () => <div>Search Gotham</div> }) }],
     settingsPanels: [],
     permissionsHints: { view: ['gotham:read'] },
@@ -103,6 +107,16 @@ describe('ShellLayout is MainLayoutFrame over SidebarFrame', () => {
     expect(screen.getByRole('button', { name: 'Activity' })).toBeInTheDocument();
     // The scaffold's Modules and Shell lists are gone: one sidebar, collapsible.
     expect(screen.getByRole('button', { name: 'Collapse sidebar' })).toBeInTheDocument();
+  });
+
+  it("lists a module's account-menu pages under the user's name, by permission", async () => {
+    renderInShell(<ShellLayout />, { modules: [gotham()], permissions: [] });
+    fireEvent.click(await screen.findByText('bruce'));
+    expect(screen.getByRole('menuitem', { name: 'Your profile' })).toHaveAttribute(
+      'href',
+      '/gotham/review'
+    );
+    expect(screen.queryByRole('menuitem', { name: 'Cave access' })).not.toBeInTheDocument();
   });
 
   it('keeps the Library rule: All Books on a plain visit, In Progress only with its search', async () => {
@@ -157,7 +171,7 @@ describe('ShellLayout is MainLayoutFrame over SidebarFrame', () => {
     fireEvent.click(await screen.findByText('bruce'));
     // Core's client has the profile and password routes (PATCH /me, PUT /me/password),
     // so the shared user menu offers both by default.
-    expect(screen.getByText('Edit profile')).toBeInTheDocument();
+    expect(screen.getByText('Change email')).toBeInTheDocument();
     expect(screen.getByText('Change password')).toBeInTheDocument();
     fireEvent.click(screen.getByText('Logout'));
     await vi.waitFor(() => expect(logout).toHaveBeenCalled());

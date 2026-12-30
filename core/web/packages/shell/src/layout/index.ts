@@ -16,7 +16,7 @@ export {
   type TopBarFrameProps,
 } from './TopBarFrame';
 export { MainLayoutFrame, type MainLayoutFrameProps } from './MainLayoutFrame';
-export { UserMenuFrame, type UserMenuFrameProps } from './UserMenuFrame';
+export { UserMenuFrame, type UserMenuFrameProps, type UserMenuItem } from './UserMenuFrame';
 export {
   OperationsIndicatorFrame,
   type ActivityTarget,

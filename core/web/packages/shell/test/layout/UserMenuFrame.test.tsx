@@ -55,7 +55,7 @@ describe('UserMenuFrame', () => {
     (p.auth.refresh as ReturnType<typeof vi.fn>).mockImplementation(async () => void order.push('refresh'));
     renderWithProviders(<UserMenuFrame {...p} />);
     fireEvent.click(screen.getByRole('button', { name: /robin/ }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Edit profile' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Change email' }));
     const dialog = screen.getByRole('dialog');
     fireEvent.change(within(dialog).getByLabelText('Email'), { target: { value: 'tim@wayne.example' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
@@ -83,7 +83,7 @@ describe('UserMenuFrame', () => {
     (p.onSaveProfile as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('Bat-mail bounced'));
     renderWithProviders(<UserMenuFrame {...p} />);
     fireEvent.click(screen.getByRole('button', { name: /robin/ }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Edit profile' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Change email' }));
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Bat-mail bounced')).toBeInTheDocument();
     expect(p.auth.refresh).not.toHaveBeenCalled();
@@ -203,7 +203,7 @@ describe('UserMenuFrame profile submit', () => {
     (p.onSaveProfile as ReturnType<typeof vi.fn>).mockImplementation(() => new Promise<void>((r) => (finish = r)));
     renderWithProviders(<UserMenuFrame {...p} />);
     fireEvent.click(screen.getByRole('button', { name: /robin/ }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Edit profile' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Change email' }));
     const dialog = screen.getByRole('dialog');
     const email = within(dialog).getByLabelText('Email');
     fireEvent.change(email, { target: { value: 'tim@wayne.example' } });

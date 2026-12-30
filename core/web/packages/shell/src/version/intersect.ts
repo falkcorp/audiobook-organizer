@@ -83,6 +83,8 @@ function dropUndeclared(c: ModuleUI, ui: ServerModuleUI, diagnostics: Diagnostic
   if (c.widgets) out.widgets = c.widgets.filter((w) => keep('widgets', w.id));
   if (c.banners) out.banners = c.banners.filter((b) => keep('banners', b.id));
   if (c.topBarItems) out.topBarItems = c.topBarItems.filter((t) => keep('top_bar_items', t.id));
+  // An account-menu entry follows its page, whose drop is the one recorded.
+  if (c.accountMenu) out.accountMenu = c.accountMenu.filter((a) => declared.pages.has(a.to));
   if (c.userPageExtensions) {
     const ext = c.userPageExtensions;
     out.userPageExtensions = {

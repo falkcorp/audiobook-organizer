@@ -15,7 +15,7 @@ import { MainLayoutFrame } from '../layout/MainLayoutFrame';
 import type { SidebarItem } from '../layout/SidebarFrame';
 import { TopBarFrame } from '../layout/TopBarFrame';
 import { UserMenu } from '../layout/UserMenu';
-import { buildGoTable, buildNav } from '../nav/navModel';
+import { buildGoTable, buildNav, pageHref } from '../nav/navModel';
 import { toSidebarItems } from '../nav/sidebarItems';
 import type { Lazy, Permission } from '../types';
 import { useConnectionFeed } from './connectionFeed';
@@ -62,6 +62,10 @@ export function ShellLayout() {
       .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
   const banners = collect((m) => m.banners);
   const topBar = collect((m) => m.topBarItems);
+  const accountItems = modules
+    .flatMap((m) => (m.accountMenu ?? []).map((a) => ({ ...a, key: `${m.id}.${a.id}`, href: pageHref(m, a.to) })))
+    .filter((a) => grants(a.permission))
+    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
 
   return (
     <>
@@ -78,7 +82,7 @@ export function ShellLayout() {
             actions={topBar.map((t) => (
               <LazySlot key={`${t.moduleId}.${t.id}`} load={t.lazy} label={`${t.moduleId} ${t.id}`} />
             ))}
-            account={<UserMenu />}
+            account={<UserMenu items={accountItems} />}
           />
         )}
         banners={
