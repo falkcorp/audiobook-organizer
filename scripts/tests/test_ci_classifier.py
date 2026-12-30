@@ -352,7 +352,7 @@ class ClassifierTests(unittest.TestCase):
             [],
             "a vitest test reads these files outside web/, but the classifier does not set "
             "web=true for them, so a PR that changes only them skips Frontend Unit Tests: "
-            "add them to the web-input case in ci.yml and extraction-gates.yml",
+            "add them to the web-input case in ci.yml, extraction-gates.yml and docker-image.yml",
         )
 
     def test_merge_queue_uses_its_own_range(self):
