@@ -409,6 +409,17 @@ type BookCompletenessReader interface {
 	GetAllBookFilesCoreComplete() ([]BookFileCore, error)
 }
 
+// BookFileVisitor walks every non-retired book_file row without copying the
+// table (about 460 MB on the production library). It is a capability resolved
+// with AsCapability, not a method on Store. fn must neither retain nor mutate the
+// row, and what it gathered is to be dropped when the visit returns an error.
+type BookFileVisitor interface {
+	VisitBookFiles(fn func(*BookFileCore)) error
+	// VisitBookFilesComplete never walks a memdb known to be missing rows; see
+	// BookCompletenessReader.
+	VisitBookFilesComplete(fn func(*BookFileCore)) error
+}
+
 // BookStore combines BookReader and BookWriter for callers that need both.
 type BookStore interface {
 	BookReader

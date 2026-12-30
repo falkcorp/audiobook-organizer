@@ -301,7 +301,7 @@ func (s *PebbleStore) stagePIDTransfer(batch *GatedBatch, file *BookFile) (*Book
 
 	prior.ITunesPersistentID = ""
 	prior.ITunesPath = ""
-	prior.UpdatedAt = time.Now()
+	prior.stampUpdatedAt(time.Now())
 
 	data, err := marshalBookFileDropSegs(prior)
 	if err != nil {
@@ -1227,15 +1227,41 @@ func (s *PebbleStore) VisitBookFiles(fn func(*BookFileCore)) error {
 	if mem := s.memOrFallback("VisitBookFiles"); mem != nil {
 		return mem.VisitBookFiles(fn)
 	}
-	full, err := s.getAllBookFilesPebbleScan()
-	if err != nil {
-		return err
+	return s.visitBookFilesPebble(fn)
+}
+
+// VisitBookFilesComplete is VisitBookFiles under GetAllBookFilesCoreComplete's
+// rule: a memdb known to be missing book_file rows is never walked, the Pebble
+// rows are. An error can come after fn has seen some rows, so a caller must drop
+// what it gathered.
+func (s *PebbleStore) VisitBookFilesComplete(fn func(*BookFileCore)) error {
+	if m := s.memOrFallback("VisitBookFilesComplete"); m != nil {
+		err := m.VisitBookFilesComplete(fn)
+		if !errors.Is(err, ErrMemdbIncomplete) {
+			return err
+		}
+		bookFilesCompleteLog.Error("all book files (whole-library visit): memdb is missing rows and will stay short until restart; falling through to the authoritative Pebble scan: %v (lost rows %v)",
+			err, m.LostRows())
 	}
-	for i := range full {
-		row := full[i].Core()
-		fn(&row)
-	}
-	return nil
+	return s.visitBookFilesPebble(fn)
+}
+
+// visitBookFilesPebble calls fn for every non-retired stored row, one decoded
+// row in memory at a time and its fingerprint skipped.
+func (s *PebbleStore) visitBookFilesPebble(fn func(*BookFileCore)) error {
+	return forEachKeyInRange(s.db, []byte("book_file:"), []byte("book_file;"), func(k, value []byte) error {
+		if bytes.Count(k, []byte(":")) != 2 {
+			return nil // not a book_file:<book>:<file> row
+		}
+		row, err := decodeBookFileCore(value)
+		if err != nil {
+			return err
+		}
+		if !row.Retired {
+			fn(&row)
+		}
+		return nil
+	})
 }
 
 // getAllBookFilesPebbleScan is every non-retired book_file row, read straight
@@ -2851,7 +2877,7 @@ func (s *PebbleStore) moveBookFilesToBookBulkAttempt(rows *bookFileRowCache, mov
 
 			// Update book ID and write under new primary key
 			f.BookID = targetBookID
-			f.UpdatedAt = time.Now()
+			f.stampUpdatedAt(time.Now())
 
 			// Stored form (T020), like every other row write: the secondary
 			// indexes below are derived from it (bookFileStoredForm), so a row
@@ -3061,7 +3087,7 @@ func (s *PebbleStore) SetBookFileHash(id, hash string) error {
 			bf.OriginalFileHash = hash
 			bf.OriginalFileHashKind = FileHashKindSampled
 		}
-		bf.UpdatedAt = time.Now()
+		bf.stampUpdatedAt(time.Now())
 
 		// Through updateBookFileOver, as in UpdateBookFileHashes, not a raw Set:
 		// file_hash and original_file_hash are secondary-indexed (book_file_hash:,
@@ -3242,6 +3268,7 @@ func (s *PebbleStore) ClearAllAcoustIDFingerprints(ctx context.Context, batchSiz
 		f.AcoustIDFingerprint = nil
 		f.AcoustIDFingerprintDurationSec = 0
 		f.AcoustIDFPVersion = 0
+		f.FingerprintedAt = nil
 		f.UpdatedAt = time.Now()
 
 		data, err := json.Marshal(&f)

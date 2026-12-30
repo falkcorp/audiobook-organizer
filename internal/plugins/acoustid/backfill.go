@@ -688,6 +688,8 @@ func saveFingerprint(ctx context.Context, lock bookLocker, store pluginStore, f 
 // print was not a valid AcoustID submission, so "looked up, no match" said
 // nothing about the audio and must not bury the file from the next lookup).
 func stampFreshPrint(f *database.BookFile) {
+	now := time.Now()
+	f.FingerprintedAt = &now
 	f.AcoustIDFPVersion = fingerprint.PrintEncodingVersion
 	f.AcoustIDOnlineLookedUpAt = nil
 	f.AcoustIDOnlineRecordingID = ""

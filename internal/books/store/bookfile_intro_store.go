@@ -642,7 +642,7 @@ func (s *PebbleStore) introNow() time.Time {
 // re-parse takes it BEFORE it offers the row to its decision, so the size it reports
 // for the write (IntroReparseRow.SizeWith) is encoded with the very timestamp stored.
 func (s *PebbleStore) writeIntroRow(bookID, fileID string, row *BookFile, raw []byte, who string, at time.Time) (BookFileIntroWrite, error) {
-	row.UpdatedAt = at
+	row.stampUpdatedAt(at)
 	data, err := marshalBookFileDropSegs(row)
 	if err != nil {
 		return IntroWriteSkipped, fmt.Errorf("%s: encode %s: %w", who, fileID, err)

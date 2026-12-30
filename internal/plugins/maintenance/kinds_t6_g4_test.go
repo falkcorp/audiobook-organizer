@@ -86,6 +86,14 @@ func (s *fakeT6G4Store) GetAllBookFilesCore() ([]database.BookFileCore, error) {
 	return s.bookFilesCore, nil
 }
 
+func (s *fakeT6G4Store) VisitBookFiles(fn func(*database.BookFileCore)) error {
+	s.rec.add("VisitBookFiles")
+	for i := range s.bookFilesCore {
+		fn(&s.bookFilesCore[i])
+	}
+	return nil
+}
+
 // fakeT6G4Writer records every write a core makes through it.
 type fakeT6G4Writer struct {
 	recT6G4Writer
@@ -168,6 +176,8 @@ func (zeroT6G4Store) GetAllBookFilesCore() ([]database.BookFileCore, error) {
 	var r0 []database.BookFileCore
 	return r0, nil
 }
+
+func (zeroT6G4Store) VisitBookFiles(func(*database.BookFileCore)) error { return nil }
 
 func (zeroT6G4Store) GetAllBooksCore(a0 int, a1 int) ([]database.BookCore, error) {
 	var r0 []database.BookCore

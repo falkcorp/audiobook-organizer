@@ -94,6 +94,16 @@ func (s *booksT6G4Store) GetAllBookFilesCore() ([]database.BookFileCore, error) 
 	return s.src.GetAllBookFilesCore()
 }
 
+// VisitBookFiles is the optional database.BookFileVisitor capability (the
+// file-intro kinds); a store without it refuses.
+func (s *booksT6G4Store) VisitBookFiles(fn func(*database.BookFileCore)) error {
+	r, err := srcCap[database.BookFileVisitor](s.src, "book_file visitor")
+	if err != nil {
+		return err
+	}
+	return r.VisitBookFiles(fn)
+}
+
 func (s *booksT6G4Store) GetAllBooksCore(limit, offset int) ([]database.BookCore, error) {
 	return s.src.GetAllBooksCore(limit, offset)
 }

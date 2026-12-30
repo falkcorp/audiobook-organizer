@@ -293,7 +293,7 @@ func TestApplyBookIntroFieldsDerivesTheParseFromTheCopiedText(t *testing.T) {
 
 	applyBookIntroFieldsToFile(&dst, database.Book{IntroTranscription: &text})
 
-	want := introParseFromClip(transcribe.ParseClip(text))
+	want := transcribe.StoredParse(transcribe.ParseClip(text))
 	if dst.IntroParse == nil || *dst.IntroParse != want {
 		t.Fatalf("IntroParse = %+v, want the parse of the copied text %+v", dst.IntroParse, want)
 	}
@@ -342,7 +342,7 @@ func TestMigrateOneBookOverwriteReplacesTheParseWithTheTranscript(t *testing.T) 
 	if row.IntroTranscription == nil || *row.IntroTranscription != text {
 		t.Fatalf("transcript = %v, want the book's", row.IntroTranscription)
 	}
-	want := introParseFromClip(transcribe.ParseClip(text))
+	want := transcribe.StoredParse(transcribe.ParseClip(text))
 	if row.IntroParse == nil || *row.IntroParse != want {
 		t.Errorf("stored parse = %+v, want the parse of the stored text %+v", row.IntroParse, want)
 	}
