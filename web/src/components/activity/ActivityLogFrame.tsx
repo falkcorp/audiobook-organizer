@@ -211,7 +211,7 @@ const describeError = (err: unknown): string => {
 };
 
 export function ActivityLogFrame({ bindings }: { bindings: ActivityBindings }) {
-  const { activity, operations, status, undo, nameOf, tagChip, bookHref, eventTypes, panes } =
+  const { activity, operations, status, undo, nameOf, tagChip, bookHref, eventTypes, typeLabel, panes } =
     bindings;
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -1850,7 +1850,7 @@ export function ActivityLogFrame({ bindings }: { bindings: ActivityBindings }) {
         </TableCell>
         <TableCell>{levelChip(entry.level)}</TableCell>
         <TableCell>
-          <Chip size="small" label={(entry.type || '').replace(/_/g, ' ')} />
+          <Chip size="small" label={typeLabel(entry.type || '')} />
         </TableCell>
         <TableCell sx={isMobile ? { wordBreak: 'break-word', minWidth: 0 } : { maxWidth: 400 }}>
           <Typography variant="body2" noWrap={!isMobile} title={entry.summary}>
@@ -3046,7 +3046,7 @@ export function ActivityLogFrame({ bindings }: { bindings: ActivityBindings }) {
                   <MenuItem value="">All Types</MenuItem>
                   {eventTypes.map((t) => (
                     <MenuItem key={t} value={t}>
-                      {t.replace(/_/g, ' ')}
+                      {typeLabel(t)}
                     </MenuItem>
                   ))}
                 </TextField>
@@ -3293,7 +3293,7 @@ export function ActivityLogFrame({ bindings }: { bindings: ActivityBindings }) {
                 <MenuItem value="">All Types</MenuItem>
                 {eventTypes.map((t) => (
                   <MenuItem key={t} value={t}>
-                    {t.replace(/_/g, ' ')}
+                    {typeLabel(t)}
                   </MenuItem>
                 ))}
               </TextField>

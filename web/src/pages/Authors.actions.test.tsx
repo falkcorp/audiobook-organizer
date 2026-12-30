@@ -18,6 +18,8 @@ vi.mock('../services/api', async (importOriginal) => ({
   getAuthorBooks: vi.fn().mockResolvedValue([]),
   bulkDeleteAuthors: vi.fn(),
   mergeAuthors: vi.fn(),
+  pollOperationV2: vi.fn(),
+  revertOperation: vi.fn(),
   deleteAuthor: vi.fn(),
   renameAuthor: vi.fn(),
 }));
@@ -135,7 +137,9 @@ describe('Authors page actions', () => {
     });
 
     it('sends the canonical id and the other selected ids', async () => {
-      mergeAuthors.mockResolvedValue(undefined as never);
+      mergeAuthors.mockResolvedValue({ id: 'op-merge' } as never);
+      vi.mocked(api.pollOperationV2).mockResolvedValue({ status: 'completed' } as never);
+      vi.mocked(api.revertOperation).mockResolvedValue({ message: 'restored 1 change' } as never);
       const dialog = await openMergeDialog();
 
       fireEvent.mouseDown(within(dialog).getByRole('combobox'));
@@ -144,6 +148,22 @@ describe('Authors page actions', () => {
 
       await waitFor(() => expect(mergeAuthors).toHaveBeenCalledTimes(1));
       expect(mergeAuthors).toHaveBeenCalledWith(2, [1]);
+      expect(await screen.findByText('Merged 1 author(s)')).toBeTruthy();
+
+      fireEvent.click(await screen.findByRole('button', { name: /undo/i }));
+      expect((await screen.findAllByText('Restored 1 change')).length).toBeGreaterThan(0);
+      expect(api.revertOperation).toHaveBeenCalledWith('op-merge');
+    });
+
+    it('says why when the merge job fails, and offers no Undo', async () => {
+      mergeAuthors.mockResolvedValue({ id: 'op-merge' } as never);
+      vi.mocked(api.pollOperationV2).mockResolvedValue({ status: 'failed', error_message: 'author is gone' } as never);
+      const dialog = await openMergeDialog();
+      fireEvent.mouseDown(within(dialog).getByRole('combobox'));
+      fireEvent.click(await screen.findByRole('option', { name: /Alfred Pennyworth/ }));
+      fireEvent.click(within(dialog).getByRole('button', { name: /^Merge$/ }));
+      expect(await screen.findByText('author is gone')).toBeTruthy();
+      expect(screen.queryByText(/^Merged/)).toBeNull();
     });
 
     it('cancel sends nothing and keeps the selection', async () => {

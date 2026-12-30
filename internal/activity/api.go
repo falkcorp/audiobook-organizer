@@ -6,6 +6,7 @@ package activity
 import (
 	"strings"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/kindrename"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 )
 
@@ -112,9 +113,22 @@ func TagsIf(cond bool, tag string) []string {
 	return nil
 }
 
-// typeToAction maps Type values to action verb tags.
+// typeToAction maps Type values to action verb tags. A job's lines carry its kind
+// (books.library.organize, TaskLogEntry) while the table below is written in def IDs,
+// so a job is looked up by the def IDs its kind came from.
 func typeToAction(typeStr string) string {
 	typeStr = strings.TrimSpace(typeStr)
+	if names, ok := kindrename.Spellings(typeStr); ok {
+		for _, defID := range names[1:] {
+			if action := actionOfType(defID); action != "" {
+				return action
+			}
+		}
+	}
+	return actionOfType(typeStr)
+}
+
+func actionOfType(typeStr string) string {
 	switch typeStr {
 	case "metadata_apply", "metadata-apply":
 		return "metadata-apply"

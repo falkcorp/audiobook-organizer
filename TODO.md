@@ -2428,9 +2428,9 @@ into one of the curated sections below, is a normal direct edit.
       branch sets `tracingOff` and drops the error, so the start-up summary says tracing is off
       without the reason. Log it (redacted, through `emit`) (R1-10 review MINOR-7).
 
-- [ ] **Regroup lane: a reload in flight can paint the old kind's rows under the new kind** (`web/src/components/review/lanes/useRegroupLane.ts`). `reload()` has no abort signal and no kind check, only the `reqSeq`/`appliedSeq` check. If a kind-A reload lands after the switch to kind B has issued its request but before B's response arrives, A's rows show under B's heading until B lands. If B fails, they stay under the error banner, because the catch clears rows only for a search-term change. Fix: abort, or check the kind, on landing, and clear on a failed kind change. Add a deferred-promise test for that ordering. Found 2026-11-04 by the Authors-lane race triage. The 4 regroup tests a delay probe tripped were judged probe artifacts from weak waits, not this bug.
+- [x] **Regroup lane: a reload in flight can paint the old kind's rows under the new kind** — ✅ DONE, checked 2026-12-30: `reload()` drops a page for a kind the lane has left, with both orderings tested. (`web/src/components/review/lanes/useRegroupLane.ts`). `reload()` has no abort signal and no kind check, only the `reqSeq`/`appliedSeq` check. If a kind-A reload lands after the switch to kind B has issued its request but before B's response arrives, A's rows show under B's heading until B lands. If B fails, they stay under the error banner, because the catch clears rows only for a search-term change. Fix: abort, or check the kind, on landing, and clear on a failed kind change. Add a deferred-promise test for that ordering. Found 2026-11-04 by the Authors-lane race triage. The 4 regroup tests a delay probe tripped were judged probe artifacts from weak waits, not this bug.
 
-- [ ] **TRANSCODE-DURATION-X1000** `internal/transcode/transcode.go` (~line 255) computes the progress
+- [x] **TRANSCODE-DURATION-X1000** — ✅ DONE 2026-12-30: `storedDurationUs`. `internal/transcode/transcode.go` (~line 255) computes the progress
       total as `int64(f.Duration) * 1_000` under a comment saying book files store milliseconds. They store
       seconds, so the "microseconds" total is 1000x too small and transcode progress runs past 100% early.
       Multiply by `1_000_000` (the `book.Duration` fallback just below already does), fix the comment, and
@@ -2481,7 +2481,7 @@ into one of the curated sections below, is a normal direct edit.
         (`docs/specs/platform-core/05-authn.md`); it is the single list and this entry restates nothing.
 
 - [ ] **AI-SCAN-UNPICKABLE-KEEP-REREAD** A scan result whose keep author cannot be chosen (every author in it is gone) is re-evaluated on each read of the scan instead of being remembered, which costs one author lookup per id per read and no book-count load. Split out of AUTHOR-RECLASSIFY-ROUTE-UNDO: it needs a remembered state stored on the result, not a one-line change.
-- [ ] **AUTHOR-OPS-UNDO-BUTTON** The author ops are undoable through `POST /operations/:id/revert` (`entities.author-merge`, `entities.author-reclassify`, `ai.author-scan-apply`) but the web never offers it: `ActivityLog.tsx` shows Undo only on `organize_completed` / `metadata_applied` entries and the operations bell only on organize ops. Offer Undo (preflight first, as `openRevert` does) for these ops, and an Undo action on the Authors view's merge / reclassify result.
+- [x] **AUTHOR-OPS-UNDO-BUTTON** — ✅ DONE 2026-12-30: Undo in the bell, on the activity lines and on the merge messages. The author ops are undoable through `POST /operations/:id/revert` (`entities.author-merge`, `entities.author-reclassify`, `ai.author-scan-apply`) but the web never offers it: `ActivityLog.tsx` shows Undo only on `organize_completed` / `metadata_applied` entries and the operations bell only on organize ops. Offer Undo (preflight first, as `openRevert` does) for these ops, and an Undo action on the Authors view's merge / reclassify result.
 
 - [ ] **LIBCOPY-CREDIT-SYNC-STRIPE** `internal/metafetch/service_apply.go` (the library-copy sync, around the `SetBookAuthors` / `SetBookNarrators` calls) commits the copy's row and then writes its author and narrator join rows as separate writes, and discards both errors (`_ =`). A concurrent edit of the copy can land between them and leave its author/narrator columns disagreeing with the join rows, and a failed join write is silent. Route it through `ModifyBookCredits` like the book edit does since #4332, and surface the error. Found by the #4332 review 2026-10-31.
 
@@ -3834,7 +3834,7 @@ into one of the curated sections below, is a normal direct edit.
 
 - [x] **MISSING-FILES-SKIP-LABELS** (done 2026-11-20, #4842: `SKIP_KIND_LABEL` and the fixer's row-class labels now have words) The Missing files Repairs fixer (`reconcile.missing-files`, 03-PR9b) adds skip kinds `no_candidate`, `book_gone`, `path_changed`, `not_missing`, `file_gone`, `file_tracked`, `no_file_row`, `own_row_at_match`, `shared_match`, `index_warming` and `error` that `SKIP_KIND_LABEL` in `web/src/components/review/RepairsPanel.tsx` has no words for, so their chips show the raw kind (`no_candidate (12)`). 03-PR9b's brief allowed no frontend source edit beyond one command description; add the labels in 03-PR10 or after it.
 
-- [ ] **Owner question: a `library.bulk-metadata-fetch` selection that resolves to zero books falls through to a whole-library fetch.** A filter that matches nothing, or `book_ids: []`, leaves `bookIDs` empty, and the op then runs the whole-library path (`internal/server/metadata_ops.go`, around the `len(bookIDs) > 0` branch); `resolveFilterToBookIDs` only refuses filters with an empty value. Recommended fix: treat a given-but-empty selection as nothing to do (finish with a "0 books selected" summary) and keep the whole-library fetch for a genuinely absent selection. Pre-existing, found in the 04-P14f review; the owner decides whether any caller relies on the fall-through.
+- [x] **Owner question: a `library.bulk-metadata-fetch` selection that resolves to zero books falls through to a whole-library fetch.** — ✅ DONE, checked 2026-12-30: a given selection that resolves to nothing is refused; only an absent one is the whole library (`bulkFetchSelectionIsWholeLibrary`). A filter that matches nothing, or `book_ids: []`, leaves `bookIDs` empty, and the op then runs the whole-library path (`internal/server/metadata_ops.go`, around the `len(bookIDs) > 0` branch); `resolveFilterToBookIDs` only refuses filters with an empty value. Recommended fix: treat a given-but-empty selection as nothing to do (finish with a "0 books selected" summary) and keep the whole-library fetch for a genuinely absent selection. Pre-existing, found in the 04-P14f review; the owner decides whether any caller relies on the fall-through.
 
 - [ ] **MISSING-FILES-BOOK-HASH-REFILL** The Missing files Repairs fixer (`reconcile.missing-files`, 03-PR9b) clears `Book.FileHash` and `Book.OrganizedFileHash` on an `original_hash` or `filename` match (journaled, revertible). Nothing refills them on its own. `backfill-file-hashes` writes only `book_file` rows (and is manual, dry-run by default). The book fields are written only when the scanner re-reads the file (`applyScannerFields`), by organize (`scanner.ApplyOrganizedFileMetadata`) or by an iTunes import, and an ordinary scan skips a file whose scan-cache entry has the same mtime and size (`classifySkipFile`, scanner.go). So the book hashes stay empty until the file misses the cache, is marked NeedsRescan, changes, is seen by a `force_update` scan, or is organized. While they are empty, dedup's exact-hash collectors do not see the book. Owner decides: (a) leave as is; (b) have the fixer mark the NewPath scan-cache entry NeedsRescan so the next scan re-reads it; (c) have the fixer compute the hash from the file at apply time and write it in the same journaled step; or (d) teach `backfill-file-hashes` to fill empty book-level hashes from the book's single file row.
 
@@ -4008,7 +4008,7 @@ into one of the curated sections below, is a normal direct edit.
       reject rewrites it. Every apply still refuses it; re-rank the copied
       row (`metafetch.Service.RerankCachedCandidates` with
       `metabatch.MergeRankerFor` for the receiving book) when it is written.
-- [ ] **UNREJECT-STILL-REJECTED-UI** `POST /metadata/unreject-candidate`
+- [x] **UNREJECT-STILL-REJECTED-UI** — ✅ DONE, checked 2026-12-30: both dialogs go through `clearUnrejected` with `stillRejected`. `POST /metadata/unreject-candidate`
       returns `still_rejected: true` when another rejection still refuses
       the candidate (another source's rejection sharing its ISBN, or a
       legacy title-wide key). The single and bulk metadata search windows
@@ -4777,7 +4777,7 @@ into one of the curated sections below, is a normal direct edit.
       handled by PUT /audiobooks/:id), with a Vitest covering a toggle-only
       save.
 
-- [ ] **EDIT-DIALOG-YEAR-CLEAR** Clearing the Year box in the book editor does
+- [x] **EDIT-DIALOG-YEAR-CLEAR** — ✅ DONE, checked 2026-12-30: an emptied box sends null and `ApplyOverrideToPayload` clears the year (`TestUpdateAudiobook_ClearedYearAndPositionAreManualClears`). Clearing the Year box in the book editor does
       not clear the year. BookDetail.handleEditSave sends
       `audiobook_release_year: updated.audiobook_release_year || updated.year
       || book.audiobook_release_year || undefined`, so an emptied box falls
@@ -4931,7 +4931,7 @@ into one of the curated sections below, is a normal direct edit.
       the cleaned rip-detail title, while `searchMetadataForBook` keys it on
       the raw row title, so the two paths never share cache entries for the
       same book. Use one key builder for both.
-- [ ] **APPLY-METADATA-404** `POST /audiobooks/:id/apply-metadata` returns
+- [x] **APPLY-METADATA-404** — ✅ DONE 2026-12-30: 404 before anything is queued. `POST /audiobooks/:id/apply-metadata` returns
       500 for a book that does not exist; it should be 404.
 - [ ] **FRAGMENT-SHAPES** The part-row resolver (`internal/metabatch/
       part_rows.go`) still lets these fragment shapes through to a whole-book
@@ -5408,7 +5408,7 @@ into one of the curated sections below, is a normal direct edit.
       journal-before-delete ordering, and hold the name-index lock (#3303) across the sweep and
       commit. Then switch `purge-empty-authors` and `purge-empty-narrators` to it.
 
-- [ ] **BULK-META-STALE** Two leftover races in `BulkMetadataSearchDialog.tsx` (follow-ups on
+- [x] **BULK-META-STALE** — ✅ DONE 2026-12-30: searches are numbered, and a late No Match reloads the list. Two leftover races in `BulkMetadataSearchDialog.tsx` (follow-ups on
       #3306, not introduced by it):
       (1) Within one session, a metadata search for the previous book can land after the user
       moves to the next book, overwrite the current results, and clear `loading` early. The
@@ -6616,7 +6616,7 @@ fixture mocked that same flat shape, so type checker, test, and buggy code all
 agreed with each other. Honest return types are what make a wrong fixture a
 compile error.
 
-Separately noted while fixing, pre-existing and NOT fixed: the batch-fetch
+Separately noted while fixing, pre-existing (fixed since: both paths send `book_count`, checked 2026-12-30): the batch-fetch
 handler sends `total_books` on the started path but `book_count` only on the
 "nothing to do" paths, so `handleFetchAllUnmatched` always prints "unmatched".
 

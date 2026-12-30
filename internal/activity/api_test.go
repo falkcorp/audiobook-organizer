@@ -426,3 +426,21 @@ func TestParseLogLineFull_NoOpNoComponent(t *testing.T) {
 		t.Errorf("expected source=server, got %q", p.Source)
 	}
 }
+
+// A job's lines carry its kind; the action tag the Activity page filters on must be
+// the one its def ID gets.
+func TestTypeToAction_JobKind(t *testing.T) {
+	for kind, want := range map[string]string{
+		"books.library.organize":         "organizer",
+		"books.library.scan":             "scan",
+		"books.metadata.candidate-fetch": "metadata-apply",
+		"books.dedup.full-scan":          "dedup",
+		"library.organize":               "organizer",
+		"tag_write":                      "tag-write",
+		"caped.patrol":                   "",
+	} {
+		if got := typeToAction(kind); got != want {
+			t.Errorf("typeToAction(%q) = %q, want %q", kind, got, want)
+		}
+	}
+}
