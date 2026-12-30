@@ -286,7 +286,14 @@ func TestMissingSeriesFixer_NameShapes(t *testing.T) {
 		"edition":           {title: "Low Tide", tags: "Harbour Lights (Unabridged)", part: "2", want: "Harbour Lights", seq: "2", risk: repairs.RiskLow},
 		"year":              {title: "Low Tide", tags: "1632", part: "2", want: "1632", seq: "2", risk: repairs.RiskReview},
 		"own title":         {title: "Low Tide", tags: "Low Tide", want: "Low Tide", risk: repairs.RiskReview},
-		"own title, first":  {title: "Low Tide", tags: "Low Tide", number: 1, want: "Low Tide", seq: "1", risk: repairs.RiskLow},
+		"own title, first":  {title: "Low Tide", tags: "Low Tide", number: 1, want: "Low Tide", seq: "1", risk: repairs.RiskReview},
+		"title and series":  {title: "Low Tide", tags: "Low Tide: Harbour", number: 2, want: "Harbour", seq: "2", risk: repairs.RiskReview},
+		"series and title":  {title: "Low Tide", tags: "Harbour - Low Tide", number: 2, want: "Harbour", seq: "2", risk: repairs.RiskReview},
+		"title inside":      {title: "Low Tide", tags: "Harbour Low Tide Omnia", number: 2, want: "Harbour Low Tide Omnia", seq: "2", risk: repairs.RiskReview},
+		"place alone":       {title: "Low Tide", tags: "Book 06"},
+		"brackets":          {title: "Low Tide", tags: "Harbour [01] The Pier [02]", number: 2, want: "Harbour [01] The Pier [02]", seq: "2", risk: repairs.RiskReview},
+		"episode":           {title: "Low Tide", tags: "Harbour Wars Episode I", number: 1, want: "Harbour Wars Episode I", seq: "1", risk: repairs.RiskReview},
+		"genre":             {title: "Low Tide", tags: "romance", number: 8, want: "romance", seq: "8", risk: repairs.RiskReview},
 		"part of a book":    {title: "Low Tide", tags: "Harbour: Year Two 2 of 3", want: "Harbour: Year Two 2 of 3", risk: repairs.RiskReview},
 		"cut title":         {title: "Low Tide", tags: "Harbour: A Tale (Harbour", want: "Harbour: A Tale (Harbour", risk: repairs.RiskReview},
 		"title's number":    {title: "Harbour 12", tags: "Harbour", part: "4", want: "Harbour", seq: "4", risk: repairs.RiskReview},
@@ -338,32 +345,36 @@ func TestMissingSeriesFixer_SourcesDisagreeOnTheNumber(t *testing.T) {
 	assert.Contains(t, rows[id].Reason, "folder says 3")
 }
 
-// The books of one deleted series were in one series: what two of them agree on
-// is offered for a third that names none, and names that differ need a look.
-func TestMissingSeriesFixer_OtherBooksOfTheSeries(t *testing.T) {
+// The books of one deleted series were in one series: names that differ need a
+// look.
+func TestMissingSeriesFixer_OneDeletedSeriesTwoNames(t *testing.T) {
 	l := newMSLibrary(t)
-	l.book(msBook{title: "Night Falls", series: l.dead, number: 1, tagSeries: "Lanterns"})
+	same := l.book(msBook{title: "Night Falls", series: l.dead, number: 1, tagSeries: "Lanterns"})
 	l.book(msBook{title: "Day Breaks", series: l.dead, number: 2, tagSeries: "The Lanterns"})
-	third := l.book(msBook{title: "Dusk", series: l.dead, number: 3})
 	one := l.book(msBook{title: "Ember", series: l.dead2, number: 1, tagSeries: "Kindling"})
 	other := l.book(msBook{title: "Ash", series: l.dead2, number: 2, tagSeries: "Bonfire"})
-	none := l.book(msBook{title: "Smoke", series: l.dead2, number: 3})
-	l.book(msBook{title: "Low Tide", series: l.dead3, number: 1, tagSeries: "Harbour"})
-	alone := l.book(msBook{title: "High Tide", series: l.dead3, number: 2})
-
-	res, rows := l.plan()
-	assert.Equal(t, msFromOthers, rows[third].Class)
-	assert.Equal(t, "3", rows[third].Proposed["series_sequence"])
-	assert.Equal(t, repairs.RiskReview, rows[third].Risk)
+	_, rows := l.plan()
+	assert.Equal(t, repairs.RiskLow, rows[same].Risk, rows[same].Reason)
 	for _, id := range []string{one, other} {
 		assert.Equal(t, repairs.RiskReview, rows[id].Risk)
 		assert.Contains(t, rows[id].Reason, "Bonfire")
 	}
-	assert.Equal(t, msNothing, rows[none].Class, "the others disagree")
-	assert.Equal(t, msNothing, rows[alone].Class, "one book is no agreement")
+}
 
-	require.Equal(t, 2, l.apply(res, third, one).Applied)
-	name, number := l.in(third)
-	assert.Equal(t, "Lanterns", name)
-	assert.Equal(t, 3, number)
+// Another book's title is offered as a series only for review, and so is a
+// place that a crowd of books would share.
+func TestMissingSeriesFixer_AmongTheRows(t *testing.T) {
+	l := newMSLibrary(t)
+	l.book(msBook{title: "The Innocent Pier"})
+	second := l.book(msBook{title: "The Awakened Pier", series: l.dead, number: 2, tagSeries: "The Innocent Pier"})
+	var parts []string
+	for i := range msCrowd {
+		parts = append(parts, l.book(msBook{title: "Ember " + string(rune('A'+i)), series: l.dead2, tagSeries: "Kindling"}))
+	}
+	_, rows := l.plan()
+	assert.Equal(t, repairs.RiskReview, rows[second].Risk)
+	assert.Contains(t, rows[second].Reason, "another book of the author")
+	for _, id := range parts {
+		assert.Contains(t, rows[id].Reason, "parts of one book")
+	}
 }
