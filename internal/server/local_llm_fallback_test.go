@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"strconv"
@@ -18,6 +19,8 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/aicall"
 	"github.com/falkcorp/audiobook-organizer/internal/books/aicall/aicalltest"
+	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
+	coreai "github.com/falkcorp/mediacore/integrations/ai"
 )
 
 // fakeLLM is a local model server on one port that answers filename batches
@@ -27,6 +30,7 @@ type fakeLLM struct {
 	port    int
 	mu      sync.Mutex
 	srv     *http.Server
+	l       net.Listener
 	starts  int
 	users   int
 	fail    error
@@ -55,7 +59,11 @@ func (f *fakeLLM) crash() {
 	defer f.mu.Unlock()
 	if f.srv != nil {
 		_ = f.srv.Close()
+		_ = f.l.Close() // Serve may not have taken it yet
 		f.srv = nil
+		// The harness's client: a server that restarts for real is gone long
+		// enough for its pooled connections to be seen closed.
+		http.DefaultTransport.(*http.Transport).CloseIdleConnections()
 	}
 }
 
@@ -71,7 +79,9 @@ func (f *fakeLLM) Acquire(context.Context) (func(), error) {
 			return nil, err
 		}
 		f.starts++
-		f.srv = &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		f.l = l
+		f.srv = &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			_, _ = io.Copy(io.Discard, req.Body) // an early reply can break the client's write
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"id": "x", "object": "chat.completion", "created": 1, "model": "m",
@@ -147,6 +157,57 @@ func TestLocalLLMFallback_ConcurrentAndCrash(t *testing.T) {
 	_, err := f.ParseBatch(t.Context(), oneFile)
 	require.NoError(t, err)
 	require.Equal(t, 2, d.starts)
+}
+
+// scriptedParser answers its calls with the scripted functions, by file name.
+type scriptedParser struct {
+	mu    sync.Mutex
+	steps map[string][]func() error
+	asked map[string]int
+}
+
+func (*scriptedParser) IsEnabled() bool { return true }
+
+func (p *scriptedParser) ParseBatch(_ context.Context, names []string) ([]*aitypes.ParsedMetadata, error) {
+	p.mu.Lock()
+	step := p.steps[names[0]][min(p.asked[names[0]], len(p.steps[names[0]])-1)]
+	p.asked[names[0]]++
+	p.mu.Unlock()
+	return nil, step()
+}
+
+// A batch that tried the server before it ran can report that after another
+// batch started it. The cooldown it leaves is stale and is asked past; one the
+// running server earned stands.
+func TestLocalLLMFallback_StaleCooldown(t *testing.T) {
+	cooling := func() error { return &coreai.NoCapableEndpointError{} }
+	ok := func() error { return nil }
+	d := newFakeLLM(t)
+	f := newFallback(t, d, aicalltest.TextEndpoint("local", d.url(), "small"))
+	lateIn, lateGo := make(chan struct{}), make(chan struct{})
+	p := &scriptedParser{asked: map[string]int{}, steps: map[string][]func() error{
+		"late":  {func() error { close(lateIn); <-lateGo; return cooling() }, ok},
+		"first": {cooling, cooling, ok},
+		"alone": {cooling},
+	}}
+	f.AIParser = p
+
+	lateErr := make(chan error, 1)
+	go func() { _, err := f.ParseBatch(t.Context(), []string{"late"}); lateErr <- err }()
+	<-lateIn
+	_, err := f.ParseBatch(t.Context(), []string{"first"})
+	close(lateGo)
+	require.NoError(t, err, "a stale cooldown failed the batch that started the server")
+	require.NoError(t, <-lateErr)
+	require.Equal(t, 1, d.starts)
+
+	_, err = f.ParseBatch(t.Context(), []string{"alone"})
+	require.Error(t, err)
+	require.Equal(t, 1, p.asked["alone"], "the running server's own cooldown was cleared")
+	f.letGo()
+	_, err = f.ParseBatch(t.Context(), []string{"alone"})
+	require.Error(t, err)
+	require.Equal(t, 3, p.asked["alone"], "one ask before the start and one after")
 }
 
 // Nothing is started when it could not help.
