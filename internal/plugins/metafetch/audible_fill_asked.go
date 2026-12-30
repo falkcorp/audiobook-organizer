@@ -38,21 +38,22 @@ func fillAskedKey(bookID string) string { return fillAskedKeyPrefix + bookID }
 // fillAskedMarker is the stored answer.
 type fillAskedMarker struct {
 	At time.Time `json:"at"`
-	// For is fillQuestion at the time: another ASIN, title, author or length is
-	// another question.
+	// For is fillQuestion at the time: another ASIN, title, author, narrator or
+	// length is another question.
 	For string `json:"for"`
 	// Fields is what was blank then. A blank that is not in it is new.
 	Fields []string `json:"fields"`
 }
 
 // fillQuestion identifies what Audible's answer for a book rests on.
-func fillQuestion(b *database.Book, asin, title string, authors []string) string {
+func fillQuestion(b *database.Book, title string, authors []string) string {
 	sec := 0
 	if b.Duration != nil {
 		sec = *b.Duration
 	}
 	names := slices.Sorted(slices.Values(authors))
-	sum := sha256.Sum256([]byte(strings.Join(append([]string{strings.ToUpper(asin), title, strconv.Itoa(sec)}, names...), "\x00")))
+	asin, narrator := deref(b.ASIN), deref(b.Narrator)
+	sum := sha256.Sum256([]byte(strings.Join(append([]string{strings.ToUpper(strings.TrimSpace(asin)), title, narrator, strconv.Itoa(sec)}, names...), "\x00")))
 	return hex.EncodeToString(sum[:8])
 }
 
@@ -64,7 +65,8 @@ func (r *audibleFillRun) asked(bookID, question string, open []fillField) (bool,
 	}
 	var m fillAskedMarker
 	// A malformed marker reads as absent: the book is asked again.
-	if json.Unmarshal(raw, &m) != nil || m.For != question || time.Since(m.At) >= audibleFillAskAgain {
+	// A book that lacks nothing has nothing to wait for, so its answer stands.
+	if json.Unmarshal(raw, &m) != nil || m.For != question || (len(open) > 0 && time.Since(m.At) >= audibleFillAskAgain) {
 		return false, nil
 	}
 	return !slices.ContainsFunc(open, func(f fillField) bool { return !slices.Contains(m.Fields, f.key) }), nil

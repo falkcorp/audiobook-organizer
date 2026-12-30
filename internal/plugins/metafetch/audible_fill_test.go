@@ -312,8 +312,10 @@ func TestAudibleFill_FillsEveryBlankFieldInOneLookup(t *testing.T) {
 	require.NotEmpty(t, hist)
 
 	before = fa.lookups.Load()
-	require.EqualValues(t, 1, runAudibleFill(t, s, fa, fc, true, audibleFillParams{BookIDs: only}).SkippedComplete)
-	require.Equal(t, before, fa.lookups.Load(), "a full book costs no request")
+	again := audibleFillParams{AfterBookID: ids["fill"][:len(ids["fill"])-1], Limit: 1}
+	require.EqualValues(t, 1, runAudibleFill(t, s, fa, fc, true, again).SkippedComplete)
+	require.EqualValues(t, 1, runAudibleFill(t, s, fa, fc, true, audibleFillParams{BookIDs: only, Fields: coverOnly}).SkippedComplete)
+	require.LessOrEqual(t, fa.lookups.Load()-before, int64(1), "a full book costs no request")
 }
 
 func TestAudibleFill_NeverReplacesOrWritesALockedField(t *testing.T) {

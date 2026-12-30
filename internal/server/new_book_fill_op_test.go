@@ -6,6 +6,7 @@ package server
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -34,7 +35,8 @@ func TestPickNewBooks(t *testing.T) {
 		{ID: "matched", CreatedAt: ago(time.Hour), MetadataReviewStatus: new("matched")},
 		{ID: "no-match", CreatedAt: ago(time.Hour), MetadataReviewStatus: new("no_match")},
 	}
-	require.Equal(t, []string{"older", "newest"}, pickNewBooks(books, now))
+	require.Equal(t, []string{"older", "newest"}, pickNewBooks(books, now, false))
+	require.Greater(t, len(pickNewBooks(books, now, true)), 2, "all_ages takes the old ones too")
 }
 
 type fakeFillLibrary struct {
@@ -75,6 +77,10 @@ func TestNewBookFill_Judge(t *testing.T) {
 			want: newBookFillLength},
 		{name: "abridged", cands: []metafetch.MetadataCandidate{with(func(c *metafetch.MetadataCandidate) { c.Abridged = new(true) })},
 			want: newBookFillAbridged},
+		{name: "another narrator", cands: []metafetch.MetadataCandidate{good},
+			book: func(b *database.Book) { b.Narrator = new("Someone Else") }, want: newBookFillNarrator},
+		{name: "a narrator that is a placeholder", cands: []metafetch.MetadataCandidate{good},
+			book: func(b *database.Book) { b.Narrator = new("Unknown") }},
 		{name: "a second reading of the same length", cands: []metafetch.MetadataCandidate{good,
 			with(func(c *metafetch.MetadataCandidate) { c.Narrator, c.ASIN = "Someone Else", "B00TEST002" })},
 			want: newBookFillOtherEdition},
@@ -154,7 +160,7 @@ func TestNewBookFill_RealStore(t *testing.T) {
 			StandDown: func(context.Context, string) (t7Hold, error) {
 				return t7Hold{Check: func(context.Context) error { return nil }, Finish: func(err error) error { return err }}, nil
 			}}
-		require.NoError(t, newBookFillCore(t.Context(), env, &res))
+		require.NoError(t, newBookFillCore(t.Context(), newBookFillParams{}, env, &res))
 		return res, w.fills, points
 	}
 
@@ -174,7 +180,7 @@ func TestNewBookFill_RealStore(t *testing.T) {
 	require.Equal(t, "Jenny Sterlin", *after.Narrator)
 	require.Equal(t, "Kept Press", *after.Publisher, "a filled field stays")
 	require.Equal(t, book.FilePath, after.FilePath)
-	require.Nil(t, after.ASIN)
+	require.Equal(t, "B00TEST001", *after.ASIN)
 	require.Nil(t, after.SeriesID)
 	require.Equal(t, "matched", *after.MetadataReviewStatus)
 
@@ -191,5 +197,25 @@ func TestNewBookFill_RealStore(t *testing.T) {
 	}
 	res, fills, _ = run(true)
 	require.Zero(t, fills)
-	require.Equal(t, map[string]int{newBookFillFilledBefore: 1}, res.Left)
+	// The undo took the ASIN away again, which marks the saved match out of date.
+	require.Equal(t, map[string]int{applygate.ReasonIdentityStale: 1}, res.Left)
+}
+
+// Every field a match can carry is filled, or left out with a reason.
+func TestNewBookFill_EveryFieldIsDecided(t *testing.T) {
+	known := map[string]bool{}
+	for _, f := range metafetch.ApplyFields {
+		known[f.Key] = true
+		reason, left := newBookNotFilled[f.Key]
+		require.NotEqual(t, slices.Contains(newBookFillFields, f.Key), left, "%s must be in exactly one of newBookFillFields and newBookNotFilled", f.Key)
+		if left {
+			require.NotEmpty(t, reason, f.Key)
+		}
+	}
+	for _, k := range newBookFillFields {
+		require.True(t, known[k], k)
+	}
+	for k := range newBookNotFilled {
+		require.True(t, known[k], k)
+	}
 }

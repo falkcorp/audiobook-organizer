@@ -79,6 +79,14 @@ type fakeAudible struct {
 	byASIN    map[string]*metadata.AudibleIdentity
 	lookupErr error
 	lookups   atomic.Int64
+	// elsewhere answers LookupIdentityInOtherStores.
+	elsewhere map[string]*metadata.AudibleIdentity
+}
+
+func (f *fakeAudible) LookupIdentityInOtherStores(_ context.Context, asin string) (*metadata.AudibleIdentity, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.elsewhere[asin], nil
 }
 
 func (f *fakeAudible) LookupIdentityByASIN(ctx context.Context, asin string) (*metadata.AudibleIdentity, error) {

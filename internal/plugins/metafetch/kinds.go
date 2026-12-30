@@ -514,8 +514,8 @@ func (p *Plugin) audibleFillNative(d KindDeps, sched func(tasks.Kind) *tasks.Sch
 	c.Help = audibleFillHelp
 	// Writes: ModifyBook (the whole book row: books, authors, metadata_cache,
 	// indexes), the metadata-history row that rides with the book, and the
-	// asked marker (asin_misses).
-	c.Effects = tasks.Writes(res(bookres.Books, bookres.Authors, bookres.MetadataCache, bookres.Indexes, bookres.ASINMisses, bookres.MetafetchBackfill)...).PerItem(res(bookres.Books, bookres.MetadataCache, bookres.Indexes)...)
+	// asked marker (asin_misses) and the shared search answers.
+	c.Effects = tasks.Writes(res(bookres.Books, bookres.Authors, bookres.MetadataCache, bookres.Indexes, bookres.ProviderAnswers, bookres.ASINMisses, bookres.MetafetchBackfill)...).PerItem(res(bookres.Books, bookres.MetadataCache, bookres.Indexes)...)
 	c.Subjects = backfillSubjects
 	// Continue from the page cursor. A run from zero is also safe: a filled
 	// book lacks nothing Audible has, so asking again changes nothing.
