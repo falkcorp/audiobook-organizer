@@ -199,9 +199,7 @@ func recordHashes(store database.BookFileHashUpdater, id, pre, path string) erro
 func updateHashesAtPath(store database.BookFileHashUpdater, id, path, pre, full, post string, size int64) error {
 	err := store.UpdateBookFileHashes(id, pre, full, post, size)
 
-	lister, ok := database.AsCapability[interface {
-		BookFilesAtPath(path string) ([]database.BookFile, error)
-	}](store)
+	lister, ok := database.AsCapability[database.BookFilePathLookup](store)
 	if !ok {
 		return err
 	}
