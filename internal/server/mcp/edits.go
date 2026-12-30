@@ -26,21 +26,31 @@ import (
 // Editor changes books as the web app does. An error made with Refuse is for
 // the person; any other is logged.
 type Editor interface {
+	Matcher
+	Undoer
 	Save(ctx context.Context, bookID string, payload map[string]any) (Files, error)
-	FindMatches(ctx context.Context, bookID, query, author string) ([]metafetch.MetadataCandidate, error)
-	// MatchProblem says why a record cannot be applied, "" when it can.
-	MatchProblem(bookID string, m *metafetch.MetadataCandidate) (string, error)
-	PreviewMatch(bookID string, m metafetch.MetadataCandidate) (*metafetch.ApplyPreview, error)
-	ApplyMatch(ctx context.Context, bookID string, m metafetch.MetadataCandidate) (Files, error)
-	// UndoField and UndoMatch only change the library; FinishUndo follows them.
-	UndoField(ctx context.Context, bookID, field string) (*metafetch.UndoApplyResult, error)
-	UndoMatch(ctx context.Context, bookID string) (*metafetch.UndoApplyResult, error)
-	FinishUndo(ctx context.Context, bookID string, since time.Time) (Files, error)
 	// WritesFiles is whether a change of this book reaches its audio files.
 	WritesFiles(b *database.Book) bool
 	Record(e Edit)
 	// Edits are a person's own, newest first.
 	Edits(ctx context.Context, userID string, limit int) ([]Edit, error)
+}
+
+// Matcher finds a book's record in the metadata sources and applies it.
+type Matcher interface {
+	FindMatches(ctx context.Context, bookID, query, author string) ([]metafetch.MetadataCandidate, error)
+	// MatchProblem says why a record cannot be applied, "" when it can.
+	MatchProblem(bookID string, m *metafetch.MetadataCandidate) (string, error)
+	PreviewMatch(bookID string, m metafetch.MetadataCandidate) (*metafetch.ApplyPreview, error)
+	ApplyMatch(ctx context.Context, bookID string, m metafetch.MetadataCandidate) (Files, error)
+}
+
+// Undoer takes changes back. UndoField and UndoMatch only change the library;
+// FinishUndo follows them.
+type Undoer interface {
+	UndoField(ctx context.Context, bookID, field string) (*metafetch.UndoApplyResult, error)
+	UndoMatch(ctx context.Context, bookID string) (*metafetch.UndoApplyResult, error)
+	FinishUndo(ctx context.Context, bookID string, since time.Time) (Files, error)
 }
 
 // Files is where a saved change is not yet.
