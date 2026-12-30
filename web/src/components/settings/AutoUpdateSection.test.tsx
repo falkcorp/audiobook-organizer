@@ -5,6 +5,7 @@
 // a check that enqueues a task and re-reads the status, an apply that enqueues the install,
 // and the refusals that come back before a task exists.
 
+import type { SetStateAction } from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
@@ -15,6 +16,7 @@ import {
   type UpdaterClient,
   type UpdaterStatus,
 } from '../../services/coreUpdater';
+import type { SettingsState } from '../../modules/books/pages/settingsState';
 
 vi.mock('../../contexts/AuthContext', () => ({
   useOptionalAuth: () => ({ initialized: true, authEnabled: true }),
@@ -61,6 +63,44 @@ describe('AutoUpdateSection', () => {
       <AutoUpdateSection settings={settings} setSettings={vi.fn()} client={client()} pollMs={0} />
     );
     expect(await screen.findByText('v1.0.0')).toBeInTheDocument();
+  });
+
+  it('offers the three release tracks and saves the chosen one', async () => {
+    let next: SettingsState | undefined;
+    const setSettings = vi.fn((update: SetStateAction<SettingsState>) => {
+      next = typeof update === 'function' ? update(settings as SettingsState) : update;
+    });
+    const user = userEvent.setup();
+    render(
+      <AutoUpdateSection
+        settings={settings}
+        setSettings={setSettings}
+        client={client()}
+        pollMs={0}
+      />
+    );
+    await user.click(screen.getByRole('combobox', { name: 'Update channel' }));
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'Stable',
+      'Nightly',
+      'Bleeding edge',
+    ]);
+    await user.click(screen.getByRole('option', { name: 'Nightly' }));
+    expect(next?.autoUpdateChannel).toBe('nightly');
+  });
+
+  it.each(['develop', 'prerelease', 'bleeding-edge'])('shows %s as Bleeding edge', (name) => {
+    render(
+      <AutoUpdateSection
+        settings={{ ...settings, autoUpdateChannel: name }}
+        setSettings={vi.fn()}
+        client={client()}
+        pollMs={0}
+      />
+    );
+    expect(screen.getByRole('combobox', { name: 'Update channel' })).toHaveTextContent(
+      'Bleeding edge'
+    );
   });
 
   it('enqueues a check and re-reads the status until the check lands', async () => {

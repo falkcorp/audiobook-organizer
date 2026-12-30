@@ -45,10 +45,13 @@ var roundTripCases = []roundTrip{
 		lossy: "log-retention negative: every negative value is HEAD's keep-forever, which returns as -1"},
 	{name: "updater on", conv: ConvertUpdaterMode, head: `true`},
 	{name: "updater off", conv: ConvertUpdaterMode, head: `false`},
-	{name: "channel develop", conv: ConvertUpdaterChannel, head: `"develop"`},
+	{name: "channel develop", conv: ConvertUpdaterChannel, head: `"develop"`, back: `"bleeding-edge"`,
+		lossy: "updater-channel: HEAD's develop is the bleeding-edge track, which returns under its own name"},
+	{name: "channel bleeding-edge", conv: ConvertUpdaterChannel, head: `"bleeding-edge"`},
+	{name: "channel nightly", conv: ConvertUpdaterChannel, head: `"nightly"`},
 	{name: "channel stable", conv: ConvertUpdaterChannel, head: `"stable"`},
-	{name: "channel literal prerelease", conv: ConvertUpdaterChannel, head: `"prerelease"`, back: `"develop"`,
-		lossy: "updater-channel: HEAD's literal prerelease (never a HEAD channel) returns as develop"},
+	{name: "channel literal prerelease", conv: ConvertUpdaterChannel, head: `"prerelease"`, back: `"bleeding-edge"`,
+		lossy: "updater-channel: core's old name prerelease returns as bleeding-edge"},
 	{name: "check 90 minutes", conv: ConvertUpdaterCheck, head: `90`},
 	{name: "standard schedule", conv: ConvertScheduleStandard, head: `{"enabled":true,"interval":60}`},
 	{name: "standard schedule disabled keeps its interval", conv: ConvertScheduleStandard, head: `{"enabled":false,"interval":15}`},
@@ -344,11 +347,11 @@ func TestUnconvert_LossyCases(t *testing.T) {
 		refused(t, ConvertUpdaterMode, `"apply"`, ErrNotRepresentable)
 		refused(t, ConvertUpdaterMode, `false`, ErrConvertInput)
 	})
-	t.Run("channel: every prerelease track is develop, anything else passes through", func(t *testing.T) {
-		ok(t, ConvertUpdaterChannel, `"prerelease"`, `"develop"`)
-		ok(t, ConvertUpdaterChannel, `"bleeding-edge"`, `"develop"`)
-		// HEAD has no nightly track: develop is the one that takes prereleases.
-		ok(t, ConvertUpdaterChannel, `"nightly"`, `"develop"`)
+	t.Run("channel: a track is itself, an old name is bleeding-edge, anything else passes through", func(t *testing.T) {
+		ok(t, ConvertUpdaterChannel, `"prerelease"`, `"bleeding-edge"`)
+		ok(t, ConvertUpdaterChannel, `"develop"`, `"bleeding-edge"`)
+		ok(t, ConvertUpdaterChannel, `"bleeding-edge"`, `"bleeding-edge"`)
+		ok(t, ConvertUpdaterChannel, `"nightly"`, `"nightly"`)
 		ok(t, ConvertUpdaterChannel, `"stable"`, `"stable"`)
 		ok(t, ConvertUpdaterChannel, `"beta"`, `"beta"`)
 		refused(t, ConvertUpdaterChannel, `1`, ErrConvertInput)
