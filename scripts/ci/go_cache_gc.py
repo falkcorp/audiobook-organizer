@@ -293,7 +293,9 @@ def usage_by_kind(entries) -> list[str]:
     for e in entries:
         parsed = parse_key(e["key"])
         # An unknown key up to its first digit: hashes and dates vary per entry.
-        kind = parsed[0] if parsed else re.split(r"[0-9]", e["key"], maxsplit=1)[0][:40].rstrip("-_.")
+        kind = (
+            parsed[0] if parsed else re.split(r"[0-9]", e["key"], maxsplit=1)[0][:40].rstrip("-_.")
+        )
         where = "main" if e["ref"] == MAIN_REF else "other refs"
         kinds.setdefault((kind or "(numeric)", where), []).append(int(e.get("size_in_bytes", 0)))
     mib = 1024 * 1024
@@ -347,7 +349,9 @@ def sweep_closed_prs(repo: str, dry_run: bool) -> list[dict]:
     doomed = set(select_closed_sweep(entries, closed))
     for e in entries:
         if int(e["id"]) in doomed:
-            print(f"go cache gc: deleting {e['key']} (id {e['id']}) of a closed pull request ({e['ref']})")
+            print(
+                f"go cache gc: deleting {e['key']} (id {e['id']}) of a closed pull request ({e['ref']})"
+            )
             if not dry_run:
                 delete_cache(repo, int(e["id"]))
     print(f"go cache gc: {len(doomed)} cache(s) of {len(closed)} closed pull request(s)")
