@@ -4397,7 +4397,7 @@ into one of the curated sections below, is a normal direct edit.
       run. Done when each restores a cache that contains its own flavour of
       build objects and the day's second run of each is measurably shorter.
 
-- [ ] **DECODE-REFUSAL-UI** Since 08-X3 (#3896) `acoustid.fingerprint-rescan`
+- [x] **DECODE-REFUSAL-UI** Done 2026-12-30: the rescan and reset routes answer 503, the reset job refuses before it wipes anything, and `dedup.lsh-index-build` starts no rescan there. Since 08-X3 (#3896) `acoustid.fingerprint-rescan`
       is refused unless `ALLOW_SERVER_DECODE` is true, but the callers still
       promise a rescan. The AcoustID reset confirm dialog and status line in
       `web/src/components/dedup/DedupAcousticTab.tsx` (around 876 and 885)
@@ -6329,8 +6329,9 @@ so `limit` is inert there and the two shapes cannot be compared by curl against
 production. Comparing them needs a deploy, or a local run against a realistic
 dataset.
 
-- [ ] **`POST /ai/test-connection` tests OpenAI unconditionally — it can never
-      validate a `llm_mode=local` backend.** `AIHandler.TestConnection`
+- [x] **`POST /ai/test-connection` tests OpenAI unconditionally — it can never
+      validate a `llm_mode=local` backend.** Done 2026-12-30: it probes every enabled
+      AI endpoint and then runs one real parse; the button no longer asks for an OpenAI key. `AIHandler.TestConnection`
       (`internal/server/handlers/ai.go:307`) builds
       `ai.NewOpenAIParser(&config.AppConfig, apiKey, true)` and calls
       `parser.TestConnection`, with no branch on `llm_mode` /

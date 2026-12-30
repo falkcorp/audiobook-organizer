@@ -177,6 +177,8 @@ test.describe('Settings Configuration', () => {
       .getByLabel('Enable AI-powered filename parsing')
       .click();
     await page.getByLabel('OpenAI API Key').fill('sk-test1234');
+    await page.getByRole('button', { name: 'Save Settings' }).click();
+    await expect(page.getByLabel('OpenAI API Key')).toHaveValue('');
     await page.getByRole('button', { name: 'Test Connection' }).click();
 
     // Assert
@@ -195,6 +197,8 @@ test.describe('Settings Configuration', () => {
       .getByLabel('Enable AI-powered filename parsing')
       .click();
     await page.getByLabel('OpenAI API Key').fill('sk-test1234');
+    await page.getByRole('button', { name: 'Save Settings' }).click();
+    await expect(page.getByLabel('OpenAI API Key')).toHaveValue('');
     await page.getByRole('button', { name: 'Test Connection' }).click();
 
     // Assert

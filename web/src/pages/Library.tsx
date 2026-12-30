@@ -2263,7 +2263,7 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
       toast(`Fingerprint rescan started. Operation ID: ${op.id}`, 'success');
     } catch (error) {
       console.error('Failed to trigger fingerprint rescan:', error);
-      toast('Failed to start fingerprint rescan', 'error');
+      toast(error instanceof Error ? error.message : 'Failed to start fingerprint rescan', 'error');
     }
   };
 
@@ -2273,7 +2273,7 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
       toast(`Fingerprint rescan started. Operation ID: ${op.id}`, 'success');
     } catch (error) {
       console.error('Failed to trigger fingerprint rescan:', error);
-      toast('Failed to start fingerprint rescan', 'error');
+      toast(error instanceof Error ? error.message : 'Failed to start fingerprint rescan', 'error');
     }
   };
 

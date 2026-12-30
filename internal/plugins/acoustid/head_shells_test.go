@@ -280,7 +280,7 @@ func (p *headPlugin) runResetAll(ctx context.Context, _ json.RawMessage, reporte
 // failing that, the embedding store), as HEAD chose. A plugin with no store
 // hands the core a nil Store, which it refuses with HEAD's message.
 func (p *headPlugin) headResetAllEnv(reporter taskkit.Reporter) resetAllEnv {
-	env := resetAllEnv{kindEnv: headEnv(reporter, true)}
+	env := resetAllEnv{kindEnv: headEnv(reporter, true), Host: fakeFingerprintDeps().hooks()}
 	if p.store == nil {
 		return env
 	}
