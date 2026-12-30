@@ -265,7 +265,7 @@ func TestAutoFetch_StatusIsUndoneWithTheBatch(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "auto_filled", autoFillStatus(f, id))
 
-	res, err := f.mfs.UndoLastApply(id)
+	res, err := f.mfs.UndoLastApply(id, nil)
 	require.NoError(t, err)
 	require.Contains(t, res.Reverted, "metadata_review_status")
 	require.Empty(t, autoFillStatus(f, id))
@@ -285,7 +285,7 @@ func TestAutoFetch_UndoLeavesAStatusAHandApplyWrote(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	res, err := f.mfs.UndoLastApply(id)
+	res, err := f.mfs.UndoLastApply(id, nil)
 	require.NoError(t, err)
 	require.NotContains(t, res.Reverted, "metadata_review_status")
 	require.Equal(t, "matched", autoFillStatus(f, id))

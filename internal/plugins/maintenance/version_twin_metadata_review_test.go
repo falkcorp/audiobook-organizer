@@ -170,7 +170,7 @@ func TestVersionTwinFixer_Review_P3_AppliedTwinJournaledAndOpRevertible(t *testi
 	require.Empty(t, dcStr(p.MetadataSourceHash))
 	require.Equal(t, flags, l.primaryFlags())
 
-	_, err = metafetch.NewService(l.st).UndoLastApply(l.ids["p"])
+	_, err = metafetch.NewService(l.st).UndoLastApply(l.ids["p"], nil)
 	require.ErrorIs(t, err, metafetch.ErrApplyAlreadyUndone, "undo-last-apply sees the op revert's undo")
 }
 
@@ -183,7 +183,7 @@ func TestVersionTwinFixer_Review_P3_UndoLastApplyThenOpRevert(t *testing.T) {
 	fresh := l.vtFresh("g3b")
 	require.NoError(t, l.fixer.Apply(context.Background(), l.writer(), fresh))
 
-	_, err := metafetch.NewService(l.st).UndoLastApply(l.ids["p"])
+	_, err := metafetch.NewService(l.st).UndoLastApply(l.ids["p"], nil)
 	require.NoError(t, err)
 	// A later edit the op revert must not touch.
 	_, err = l.st.ModifyBook(l.ids["p"], func(b *database.Book) error { b.Narrator = new("Synthetic Narrator Edit"); return nil })

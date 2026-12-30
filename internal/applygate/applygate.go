@@ -39,7 +39,7 @@
 //     independent signals positively agree. The last three only ever block.
 //
 // It must never be imported by internal/metafetch: the gate wraps the apply
-// from outside, it is not part of ApplyMetadataCandidate (the single-book
+// from outside, it is not part of ApplyMetadataCandidateWithOptions (the single-book
 // manual apply in the UI is the user choosing, and is deliberately ungated).
 package applygate
 

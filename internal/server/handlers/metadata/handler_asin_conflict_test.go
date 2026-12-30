@@ -161,7 +161,7 @@ func TestApplyAudiobookMetadata_NoConflictIsTheOrdinaryApply(t *testing.T) {
 	h.SetPermissionHolds(organizerHolder)
 	d.store.EXPECT().GetBookByID("b1").Return(asinBook("B00NEWASIN"), nil)
 	d.mfs.EXPECT().RenamePreflight("b1", mock.Anything, mock.Anything).Return(nil)
-	d.mfs.EXPECT().ApplyMetadataCandidate("b1", mock.Anything, mock.Anything).
+	d.mfs.EXPECT().ApplyMetadataCandidateWithOptions("b1", mock.Anything, mock.Anything, mock.Anything).
 		Return(&metafetch.FetchMetadataResponse{Message: "applied", Book: &database.Book{ID: "b1"}}, nil)
 	d.pool.EXPECT().SubmitWithRename("b1", metafetch.Interactive, mock.Anything, mock.Anything).Return(true)
 	w := doReq(h.ApplyAudiobookMetadata, http.MethodPost, "/audiobooks/b1/apply-metadata",

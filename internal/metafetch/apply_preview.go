@@ -1,7 +1,7 @@
 // file: internal/metafetch/apply_preview.go
 // guid: 3d6a0f94-8b27-4c1e-a5d3-e9f2b7c04a18
 //
-// Read-only preview of ApplyMetadataCandidate, for the bulk-apply dry run.
+// Read-only preview of ApplyMetadataCandidateWithOptions, for the bulk-apply dry run.
 //
 // READ-ONLY IS THE CONTRACT. Nothing in this file may call a store method that
 // writes: no UpdateBook, CreateAuthor, SetBookAuthors, CreateSeries,
@@ -71,7 +71,7 @@ var ErrApplyFileWorkWouldFail = fmt.Errorf("apply refused before any write: the 
 // cannot drift.
 const ApplyRefusedReasonFileWorkWouldFail = "file_work_would_fail"
 
-// RenamePreflight answers, BEFORE ApplyMetadataCandidate writes anything,
+// RenamePreflight answers, BEFORE ApplyMetadataCandidateWithOptions writes anything,
 // whether the write-back rename that follows the apply is known to fail.
 //
 // The apply is database-first by design (the file sequel is slow and runs
@@ -83,18 +83,18 @@ const ApplyRefusedReasonFileWorkWouldFail = "file_work_would_fail"
 // plan the bulk-apply dry run shows (previewRename), so the preview and the
 // refusal cannot disagree.
 //
-// A preview that cannot be built at all is not a refusal: ApplyMetadataCandidate
+// A preview that cannot be built at all is not a refusal: ApplyMetadataCandidateWithOptions
 // runs the same reads (book, policy tag, field locks) and reports its own error
 // for the same cause. It is logged so it is never silent.
 //
 // fields is the apply's field allowlist, exactly as passed to
-// ApplyMetadataCandidate (nil or empty means every field). The single-book
+// ApplyMetadataCandidateWithOptions (nil or empty means every field). The single-book
 // endpoint applies a user-selected subset, and a subset that leaves out the
 // title or author plans a different rename than the whole candidate would, so
 // the preflight must plan the same subset or it refuses applies that would
 // have landed.
 //
-// RenamePreflight plans the hand-picked apply (ApplyMetadataCandidate), which
+// RenamePreflight plans the hand-picked apply (ApplyMetadataCandidateWithOptions), which
 // may overwrite filled fields. A batch apply plans with
 // RenamePreflightWithOptions and the apply's own options: a rename pattern can
 // use a descriptive field (narrator, year), so a fill-only apply renames to a
@@ -130,7 +130,7 @@ func (mfs *Service) RenamePreflightTargets(id string, candidate MetadataCandidat
 
 var preflightLog = logger.New("metafetch.preflight")
 
-// ApplyPreview is what ApplyMetadataCandidate would do to one book.
+// ApplyPreview is what ApplyMetadataCandidateWithOptions would do to one book.
 type ApplyPreview struct {
 	BookID        string        `json:"book_id"`
 	Changes       []FieldChange `json:"changes"`
@@ -139,11 +139,11 @@ type ApplyPreview struct {
 }
 
 // ErrApplyPolicyBlocked is returned when the book carries policy:no-metadata,
-// the same refusal ApplyMetadataCandidate makes.
+// the same refusal ApplyMetadataCandidateWithOptions makes.
 var ErrApplyPolicyBlocked = fmt.Errorf("metadata application disabled by policy:no-metadata tag")
 
 // CandidateMetadata converts a candidate to the BookMetadata the apply writes.
-// Shared by ApplyMetadataCandidate and the preview so the two cannot disagree
+// Shared by ApplyMetadataCandidateWithOptions and the preview so the two cannot disagree
 // about which candidate fields reach the book.
 func CandidateMetadata(candidate MetadataCandidate) metadata.BookMetadata {
 	return metadata.BookMetadata{

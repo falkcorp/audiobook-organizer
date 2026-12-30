@@ -104,7 +104,7 @@ func createApplyBook(t *testing.T, name string) *database.Book {
 
 func applyCandidate(t *testing.T, s *Server, bookID string, cand metafetch.MetadataCandidate) {
 	t.Helper()
-	_, err := s.metadataFetchService.ApplyMetadataCandidate(bookID, cand, nil)
+	_, err := s.metadataFetchService.ApplyMetadataCandidateWithOptions(bookID, cand, nil, metafetch.ApplyOptions{AllowRetired: true})
 	require.NoError(t, err)
 }
 

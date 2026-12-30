@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/authorcredit"
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -87,6 +88,7 @@ func (svc *AudiobookService) UpdateAudiobookWithWarnings(ctx context.Context, id
 // updateAudiobook is UpdateAudiobook's body. Each partial-save warning is
 // appended to *warnings when warnings is non-nil.
 func (svc *AudiobookService) updateAudiobook(ctx context.Context, id string, req *UpdateAudiobookRequest, warnings *[]string) (*database.Book, error) {
+	by := auth.ActorFromContext(ctx)
 	warn := func(msg string) {
 		if warnings != nil {
 			*warnings = append(*warnings, msg)
@@ -886,6 +888,7 @@ func (svc *AudiobookService) updateAudiobook(ctx context.Context, id string, req
 		return mErr
 	}
 	var updatedBook *database.Book
+	var credits *database.EditCredits
 	if pendingAuthors == nil && narratorPlan == nil {
 		// No credit list is part of this edit (a title-only save, say): write
 		// the row alone. ModifyBookCredits reads and decodes both lists to
@@ -893,7 +896,10 @@ func (svc *AudiobookService) updateAudiobook(ctx context.Context, id string, req
 		// book_narrators value would otherwise block every edit of the book.
 		updatedBook, err = svc.store.ModifyBook(id, mergeEdit)
 	} else {
-		updatedBook, _, err = modifier.ModifyBookCredits(id, func(fresh *database.Book, credits *database.BookCreditsEdit) error {
+		var listsBefore database.BookCreditsEdit
+		var listsAfter database.BookCreditsEdit
+		updatedBook, listsAfter, err = modifier.ModifyBookCredits(id, func(fresh *database.Book, credits *database.BookCreditsEdit) error {
+			listsBefore = database.BookCreditsEdit{Authors: slices.Clone(credits.Authors), Narrators: slices.Clone(credits.Narrators)}
 			if mErr := mergeEdit(fresh); mErr != nil {
 				return mErr
 			}
@@ -910,6 +916,9 @@ func (svc *AudiobookService) updateAudiobook(ctx context.Context, id string, req
 			}
 			return nil
 		})
+		if err == nil {
+			credits = &database.EditCredits{Before: listsBefore, After: listsAfter}
+		}
 	}
 	if err != nil {
 		return nil, err
@@ -1009,12 +1018,14 @@ func (svc *AudiobookService) updateAudiobook(ctx context.Context, id string, req
 	// a row whose previous value is now the new one records nothing.
 	if len(pendingHistory) > 0 {
 		mss := newMetadataStateSvc(svc.store)
+		mss.by = by
 		for _, r := range pendingHistory {
-			// An emptied column gets the "manual" row below instead: that row
-			// holds the value the book had, which this one does not know, and
-			// it is what tells a clear from a blank nobody typed
-			// (metafetch clearedByHand).
-			if columnCleared(pre, updatedBook, r.field) {
+			// A changed column gets the "manual" row below instead: that row
+			// holds the value the book had, which this one does not know (an
+			// undo from it would blank the field), and it is what tells a clear
+			// from a blank nobody typed (metafetch clearedByHand).
+			if columnChanged(pre, updatedBook, r.field) ||
+				(r.field == database.FieldKeyAuthorName && credits.AuthorsChanged()) {
 				continue
 			}
 			old := stateBefore[r.field].OverrideValue
@@ -1043,7 +1054,7 @@ func (svc *AudiobookService) updateAudiobook(ctx context.Context, id string, req
 	// failure is logged at Error, as batch.UpdateAudiobooks reports it.
 	if pre != nil {
 		if _, herr := database.RecordBookEditHistory(svc.store, pre, updatedBook,
-			database.ChangeTypeManual, "manual", time.Now(), overrideRecorded); herr != nil {
+			database.ChangeTypeManual, "manual", time.Now(), overrideRecorded, &database.EditOrigin{By: by, Credits: credits}); herr != nil {
 			editHistoryLog.Error("UpdateAudiobook %s: the edit was saved but its change history was not fully recorded "+
 				"(a queued metadata apply may not see it): %v", logger.SanitizeLogValue(id), herr)
 			warn("the edit was saved but its change history was not fully recorded (a queued metadata apply may not " +
@@ -1055,7 +1066,9 @@ func (svc *AudiobookService) updateAudiobook(ctx context.Context, id string, req
 	// (series_id did not change). One row per rename: skipped when the
 	// series_name override/lock row above already recorded it.
 	if seriesRenamed && !overrideRecorded[database.HistoryFieldSeries] {
-		if rerr := newMetadataStateSvc(svc.store).recordChange(id, database.HistoryFieldSeries,
+		mss := newMetadataStateSvc(svc.store)
+		mss.by = by
+		if rerr := mss.recordChange(id, database.HistoryFieldSeries,
 			database.ChangeTypeManual, "manual", seriesPlan.renameFrom, seriesPlan.name); rerr != nil {
 			warn("the edit was saved but its series rename was not recorded in the change history (a queued " +
 				"metadata apply may not see it): " + rerr.Error())
@@ -1078,25 +1091,25 @@ func (svc *AudiobookService) updateAudiobook(ctx context.Context, id string, req
 	return updatedBook, nil
 }
 
-// columnCleared reports whether the edit from before to after emptied the
+// columnChanged reports whether the edit from before to after changed the
 // column behind a lock-vocabulary field, i.e. whether the column diff records
-// the clear with the value that was lost.
-func columnCleared(before, after *database.Book, field string) bool {
+// the change with the value the book had.
+func columnChanged(before, after *database.Book, field string) bool {
 	if before == nil || after == nil {
 		return false
-	}
-	if field == database.FieldKeySeriesName {
-		return before.SeriesID != nil && after.SeriesID == nil
 	}
 	if j, ok := database.HistoryFieldToJSON[field]; ok {
 		field = j
 	}
+	if field == database.FieldKeySeriesName {
+		field = "series_id"
+	}
 	old, err := database.RenderBookField(before, field)
-	if err != nil || old == "" {
+	if err != nil {
 		return false
 	}
 	now, err := database.RenderBookField(after, field)
-	return err == nil && now == ""
+	return err == nil && now != old
 }
 
 // editedNarrators is a narrator edit's cast, resolved before the commit.

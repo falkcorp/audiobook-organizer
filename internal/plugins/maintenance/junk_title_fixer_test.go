@@ -436,7 +436,7 @@ func TestJunkTitleFixer_ApplyWritesTitleOnlyAndUndoRestoresIt(t *testing.T) {
 
 	// Undo-last-apply refuses the batch: the lock lives in the op journal,
 	// and putting the title back alone would leave the junk title locked.
-	_, uerr := metafetch.NewService(lib.store).UndoLastApply(lib.ids["folder"])
+	_, uerr := metafetch.NewService(lib.store).UndoLastApply(lib.ids["folder"], nil)
 	require.Error(t, uerr)
 	still, err := lib.store.GetBookByID(lib.ids["folder"])
 	require.NoError(t, err)

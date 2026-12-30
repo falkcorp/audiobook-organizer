@@ -217,6 +217,8 @@ type BatchUpdateRequest struct {
 	// Caller is what the HTTP caller may do to books' place in the library,
 	// set by the handler (see TrashGrants); never read from the body.
 	Caller *TrashGrants `json:"-"`
+	// By is the person the change history names, set by the handler.
+	By *database.ChangeActor `json:"-"`
 }
 
 // Legacy alias for backward compat in tests
@@ -322,7 +324,7 @@ func (bs *BatchService) UpdateAudiobooks(req *BatchUpdateRequest) *BatchResponse
 		var problems []string
 		if pre.ID != "" {
 			if _, herr := database.RecordBookEditHistory(bs.db, &pre, updated,
-				database.ChangeTypeManual, "manual", time.Now(), nil); herr != nil {
+				database.ChangeTypeManual, "manual", time.Now(), nil, &database.EditOrigin{By: req.By}); herr != nil {
 				batchLog.Error("batch: %v", herr)
 				problems = append(problems, "the edit was saved but its change history was not fully recorded: "+herr.Error())
 			}

@@ -19,9 +19,9 @@ import (
 // The single-book edit (PUT /audiobooks/:id) records a "manual" history row
 // for EVERY column it changes. Until 2026-09-30 the handler recorded six
 // fields and only non-empty values, so a PUT of format (or a clear) left no
-// history and a queued metadata apply overwrote it silently. Fields the
-// override bookkeeping already recorded (isbn13 here: "override",
-// "user_edit") are not listed twice.
+// history and a queued metadata apply overwrote it silently. A changed field
+// that is also locked (isbn13 here) gets that one row too, not an "override"
+// row beside it.
 func TestUpdateAudiobook_ChangeOfAnUnlistedFieldRefusesAQueuedApply(t *testing.T) {
 	store, err := database.NewPebbleStore(t.TempDir())
 	require.NoError(t, err)
@@ -40,8 +40,8 @@ func TestUpdateAudiobook_ChangeOfAnUnlistedFieldRefusesAQueuedApply(t *testing.T
 	edits, err := mfs.ApplyEditsSince(book.ID, mark, "apply-queued-own")
 	require.NoError(t, err)
 	require.Contains(t, edits.Others, "format (manual, manual)")
-	require.Contains(t, edits.Others, "isbn13 (override, user_edit)")
-	require.NotContains(t, edits.Others, "isbn13 (manual, manual)", "isbn13 was recorded twice")
+	require.Contains(t, edits.Others, "isbn13 (manual, manual)")
+	require.NotContains(t, edits.Others, "isbn13 (override, user_edit)", "isbn13 was recorded twice")
 
 	// A PUT that sets the value the book already has records nothing more.
 	before, err := store.GetBookChangeHistory(book.ID, 1000)
@@ -82,8 +82,13 @@ func editFixture(t *testing.T) (*database.PebbleStore, *database.Book) {
 // apply's mark taken between the two must not miss the edit).
 func TestUpdateAudiobook_ManualRowsAreStampedAfterOverrideRows(t *testing.T) {
 	store, book := editFixture(t)
-	_, err := audiobooks.NewAudiobookUpdateService(store).UpdateAudiobook(context.Background(), book.ID,
-		map[string]any{"format": "mp3", "isbn13": "9780000000002"})
+	// The ISBN is locked at the value the book holds: an override row, no
+	// column change.
+	isbn := "9780000000002"
+	_, err := store.ModifyBook(book.ID, func(b *database.Book) error { b.ISBN13 = &isbn; return nil })
+	require.NoError(t, err)
+	_, err = audiobooks.NewAudiobookUpdateService(store).UpdateAudiobook(context.Background(), book.ID,
+		map[string]any{"format": "mp3", "overrides": map[string]any{"isbn13": map[string]any{"value": isbn, "locked": true}}})
 	require.NoError(t, err)
 	history, err := store.GetBookChangeHistory(book.ID, 100)
 	require.NoError(t, err)

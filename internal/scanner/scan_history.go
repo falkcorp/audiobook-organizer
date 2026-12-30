@@ -62,7 +62,7 @@ func recordScanHistory(st scannerStore, before, after *database.Book, source str
 	if st == nil || before == nil || after == nil || after.ID == "" {
 		return
 	}
-	n, err := database.RecordBookEditHistory(st, before, after, database.ChangeTypeScan, source, time.Now(), nil)
+	n, err := database.RecordBookEditHistory(st, before, after, database.ChangeTypeScan, source, time.Now(), nil, nil)
 	if err != nil {
 		defaultLog.Warn("scan: change history of book %s incomplete (%d row(s) recorded): %v", after.ID, n, err)
 	}

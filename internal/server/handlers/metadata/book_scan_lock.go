@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
@@ -358,13 +359,14 @@ func (h *Handler) applyCandidateCoreInner(ctx context.Context, id string, cand m
 	}
 	var resp *metafetch.FetchMetadataResponse
 	var err error
+	by := auth.ActorFromContext(ctx)
 	switch {
 	case overridden:
 		// OwnerReviewed only labels the override in the change history and
 		// makes its history write required; the apply is the same hand-picked
 		// overwrite as ever (FillOnly false).
 		resp, err = h.metadataFetchService.ApplyMetadataCandidateWithOptions(id, cand, fields, metafetch.ApplyOptions{
-			BatchID: batchID, OwnerReviewed: true, GateOverride: applyReasonASINConflict, AllowRetired: true,
+			By: by, BatchID: batchID, OwnerReviewed: true, GateOverride: applyReasonASINConflict, AllowRetired: true,
 			BookRowOnly: bookRowOnly, SkipHashElection: bookRowOnly, RequireHistory: bookRowOnly})
 		if !bookRowOnly && errors.Is(err, metafetch.ErrApplyHistoryIncomplete) && resp != nil {
 			// The write stood; only its history did not. Finish the apply
@@ -377,11 +379,9 @@ func (h *Handler) applyCandidateCoreInner(ctx context.Context, id string, cand m
 		// A failed history write is an error here: the history is the undo
 		// this apply was asked for.
 		resp, err = h.metadataFetchService.ApplyMetadataCandidateWithOptions(id, cand, fields, metafetch.ApplyOptions{
-			BatchID: batchID, AllowRetired: true, BookRowOnly: true, SkipHashElection: true, RequireHistory: true})
-	case batchID == "":
-		resp, err = h.metadataFetchService.ApplyMetadataCandidate(id, cand, fields)
+			By: by, BatchID: batchID, AllowRetired: true, BookRowOnly: true, SkipHashElection: true, RequireHistory: true})
 	default:
-		resp, err = h.metadataFetchService.ApplyMetadataCandidateWithOptions(id, cand, fields, metafetch.ApplyOptions{BatchID: batchID, AllowRetired: true})
+		resp, err = h.metadataFetchService.ApplyMetadataCandidateWithOptions(id, cand, fields, metafetch.ApplyOptions{By: by, BatchID: batchID, AllowRetired: true})
 	}
 	if errors.Is(err, metafetch.ErrOwnerRejectedNotApplied) {
 		// The apply's own re-read (under the book's write stripe) found a

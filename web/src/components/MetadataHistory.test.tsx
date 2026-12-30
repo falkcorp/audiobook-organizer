@@ -35,7 +35,23 @@ describe('MetadataHistory', () => {
   });
 
   it('keys rows on id plus field', () => {
-    expect(historyRowKey({ id: 5, field: 'title' })).not.toEqual(historyRowKey({ id: 5, field: 'series' }));
+    expect(historyRowKey({ id: 5, field: 'title' })).not.toEqual(
+      historyRowKey({ id: 5, field: 'series' })
+    );
+  });
+
+  it('names who made a change when the server says', async () => {
+    vi.mocked(api.getBookMetadataHistory).mockResolvedValue([
+      { ...row(2, 'title', '2026-12-30T12:00:00Z'), by: { user_id: 'u1', name: 'edna' } },
+      {
+        ...row(1, 'series', '2026-12-30T11:00:00Z'),
+        by: { user_id: 'u1', name: 'edna', via: 'key:helper' },
+      },
+    ]);
+    vi.mocked(api.getBookCOWVersions).mockResolvedValue([]);
+    renderWithProviders(<MetadataHistory bookId="b1" open onClose={() => {}} />);
+    expect(await screen.findByText('edna')).toBeInTheDocument();
+    expect(screen.getByText('edna, through an AI app (key helper)')).toBeInTheDocument();
   });
 
   // One edit stamps every row it records with the same id. An older row of
@@ -55,7 +71,7 @@ describe('MetadataHistory', () => {
     await waitFor(() => expect(screen.getAllByRole('row').length).toBeGreaterThan(3));
     expect(screen.getAllByLabelText(/^Undo this /)).toHaveLength(2);
     const duplicateKey = consoleError.mock.calls.some((args) =>
-      args.some((a) => typeof a === 'string' && a.includes('same key')),
+      args.some((a) => typeof a === 'string' && a.includes('same key'))
     );
     expect(duplicateKey).toBe(false);
   });

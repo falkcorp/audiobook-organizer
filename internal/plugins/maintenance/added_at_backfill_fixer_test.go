@@ -296,7 +296,7 @@ func TestAddedAtBackfill_ApplyWritesOnlyAddedAtAndIsUndoable(t *testing.T) {
 	assert.Equal(t, map[string]string{l.journalCopy: "", l.chainCopy: ""}, journaled,
 		"one journal row per written copy, restoring 'no value'")
 
-	_, err = metafetch.NewService(l.st).UndoLastApply(l.journalCopy)
+	_, err = metafetch.NewService(l.st).UndoLastApply(l.journalCopy, nil)
 	require.NoError(t, err)
 	undone, err := l.st.GetBookByID(l.journalCopy)
 	require.NoError(t, err)

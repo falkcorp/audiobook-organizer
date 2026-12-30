@@ -22,7 +22,7 @@ import (
 //     to apply: 11 of 11 on the review lane.
 //   - metafetch.transcribedTitleAgrees accepted a raw substring either way,
 //     so a one-word title like "It" matched any long transcript.
-//   - ApplyMetadataCandidate's audio_confirmed marker had a third inline copy
+//   - ApplyMetadataCandidateWithOptions's audio_confirmed marker had a third inline copy
 //     of the first rule.
 //
 // The rule is deliberately STRICT, because the unreviewed paths (auto-fetch,

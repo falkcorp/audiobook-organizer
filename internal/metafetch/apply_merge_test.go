@@ -63,7 +63,7 @@ func TestApplyMerge_UndoOnTheAppliedBookSeparatesThem(t *testing.T) {
 	require.Equal(t, "library", f.mergedInto(t, "loose"))
 	require.Equal(t, "Real Narrator", derefStr(f.get(t, "library").Narrator), "the survivor takes the better metadata")
 
-	res, err := svc.UndoLastApply("loose")
+	res, err := svc.UndoLastApply("loose", nil)
 	require.NoError(t, err)
 	require.Equal(t, []string{"loose"}, res.Unmerged)
 	require.Contains(t, res.Reverted, "narrator")
@@ -76,9 +76,9 @@ func TestApplyMerge_UndoOnTheAppliedBookSeparatesThem(t *testing.T) {
 	require.Empty(t, derefStr(library.Narrator), "the fields filled by the merge go back too")
 	require.Empty(t, derefStr(library.Description))
 
-	_, err = svc.UndoLastApply("loose")
+	_, err = svc.UndoLastApply("loose", nil)
 	require.ErrorIs(t, err, ErrApplyAlreadyUndone)
-	_, err = svc.UndoLastApply("library")
+	_, err = svc.UndoLastApply("library", nil)
 	require.ErrorIs(t, err, ErrNoApplyToUndo, "the merge is undone on every book it touched")
 }
 
@@ -88,14 +88,14 @@ func TestApplyMerge_UndoFromTheSurvivor(t *testing.T) {
 	f, svc := mergePair(t)
 	applyMerge(t, svc, "loose")
 
-	res, err := svc.UndoLastApply("library")
+	res, err := svc.UndoLastApply("library", nil)
 	require.NoError(t, err)
 	require.Equal(t, []string{"loose"}, res.Unmerged)
 	require.Empty(t, f.mergedInto(t, "loose"))
 	require.Empty(t, derefStr(f.get(t, "library").Narrator))
 	require.Equal(t, "Real Narrator", derefStr(f.get(t, "loose").Narrator))
 
-	res, err = svc.UndoLastApply("loose")
+	res, err = svc.UndoLastApply("loose", nil)
 	require.NoError(t, err, "the apply itself can still be undone")
 	require.Contains(t, res.Reverted, "narrator")
 }
@@ -110,7 +110,7 @@ func TestApplyMerge_UndoAllAfterApplyingBothCopies(t *testing.T) {
 	require.Equal(t, "library", f.mergedInto(t, "loose"))
 
 	for _, id := range []string{"library", "loose"} {
-		_, err := svc.UndoLastApply(id)
+		_, err := svc.UndoLastApply(id, nil)
 		require.NoError(t, err, id)
 	}
 	for _, id := range []string{"library", "loose"} {
@@ -127,13 +127,13 @@ func TestApplyMerge_UndoFromTheHistoryRow(t *testing.T) {
 		t.Run(tc.book+"/"+tc.field, func(t *testing.T) {
 			f, svc := mergePair(t)
 			applyMerge(t, svc, "loose")
-			_, err := svc.UndoFieldChange(tc.book, tc.field)
+			_, err := svc.UndoFieldChange(tc.book, tc.field, nil)
 			require.NoError(t, err)
 			loose := f.get(t, "loose")
 			require.Nil(t, loose.MergedIntoBookID)
 			require.True(t, *loose.IsPrimaryVersion)
 			require.Empty(t, derefStr(f.get(t, "library").Narrator))
-			_, err = svc.UndoFieldChange(tc.book, tc.field)
+			_, err = svc.UndoFieldChange(tc.book, tc.field, nil)
 			require.ErrorIs(t, err, ErrFieldAlreadyUndone)
 		})
 	}
@@ -174,7 +174,7 @@ func TestApplyMerge_FillsSeriesAndPlaceholderAuthor(t *testing.T) {
 	require.Equal(t, series.ID, *library.SeriesID)
 	require.Equal(t, 3, *library.SeriesSequence)
 
-	_, err = svc.UndoLastApply("loose")
+	_, err = svc.UndoLastApply("loose", nil)
 	require.NoError(t, err)
 	library = f.get(t, "library")
 	require.Equal(t, unknown.ID, *library.AuthorID)
@@ -221,7 +221,7 @@ func TestApplyMerge_UndoLeavesALaterPrimary(t *testing.T) {
 	f.book(t, "crowned", "vg-b", "organized", f.root, 1, match4Base)
 	f.edit(t, "crowned", func(b *database.Book) { b.IsPrimaryVersion = new(true) })
 
-	_, err := svc.UndoLastApply("loose")
+	_, err := svc.UndoLastApply("loose", nil)
 	require.NoError(t, err)
 	require.Empty(t, f.mergedInto(t, "loose"))
 	require.False(t, *f.get(t, "loose").IsPrimaryVersion)
@@ -232,7 +232,7 @@ func TestApplyMerge_UndoLeavesALaterMerge(t *testing.T) {
 	f, svc := mergePair(t)
 	applyMerge(t, svc, "loose")
 	f.edit(t, "loose", func(b *database.Book) { b.MergedIntoBookID = new("elsewhere") })
-	res, err := svc.UndoLastApply("loose")
+	res, err := svc.UndoLastApply("loose", nil)
 	require.NoError(t, err)
 	require.Empty(t, res.Unmerged)
 	require.Contains(t, res.LeftMerged, "loose")

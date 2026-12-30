@@ -228,10 +228,10 @@ type MetadataStateService interface {
 type MetadataFetchService interface {
 	// UndoLastApply reverts the book's most recent metadata apply, field by
 	// field, with a compare-and-set on the value the apply wrote.
-	UndoLastApply(bookID string) (*metafetch.UndoApplyResult, error)
+	UndoLastApply(bookID string, by *database.ChangeActor) (*metafetch.UndoApplyResult, error)
 	// UndoFieldChange undoes the newest recorded change to one field of the
 	// book row (compare-and-set; ErrFieldChangedSince when edited since).
-	UndoFieldChange(bookID, field string) (*metafetch.UndoApplyResult, error)
+	UndoFieldChange(bookID, field string, by *database.ChangeActor) (*metafetch.UndoApplyResult, error)
 }
 
 // BatchService is the narrow *batch.BatchService subset used by

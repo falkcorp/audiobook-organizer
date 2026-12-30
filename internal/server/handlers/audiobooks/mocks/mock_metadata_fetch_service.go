@@ -5,6 +5,7 @@
 package audiobooksmocks
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	mock "github.com/stretchr/testify/mock"
 )
@@ -46,8 +47,8 @@ func (_m *MockMetadataFetchService) EXPECT() *MockMetadataFetchService_Expecter 
 }
 
 // UndoFieldChange provides a mock function for the type MockMetadataFetchService
-func (_mock *MockMetadataFetchService) UndoFieldChange(bookID string, field string) (*metafetch.UndoApplyResult, error) {
-	ret := _mock.Called(bookID, field)
+func (_mock *MockMetadataFetchService) UndoFieldChange(bookID string, field string, by *store.ChangeActor) (*metafetch.UndoApplyResult, error) {
+	ret := _mock.Called(bookID, field, by)
 
 	if len(ret) == 0 {
 		panic("no return value specified for UndoFieldChange")
@@ -55,18 +56,18 @@ func (_mock *MockMetadataFetchService) UndoFieldChange(bookID string, field stri
 
 	var r0 *metafetch.UndoApplyResult
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(string, string) (*metafetch.UndoApplyResult, error)); ok {
-		return returnFunc(bookID, field)
+	if returnFunc, ok := ret.Get(0).(func(string, string, *store.ChangeActor) (*metafetch.UndoApplyResult, error)); ok {
+		return returnFunc(bookID, field, by)
 	}
-	if returnFunc, ok := ret.Get(0).(func(string, string) *metafetch.UndoApplyResult); ok {
-		r0 = returnFunc(bookID, field)
+	if returnFunc, ok := ret.Get(0).(func(string, string, *store.ChangeActor) *metafetch.UndoApplyResult); ok {
+		r0 = returnFunc(bookID, field, by)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).(*metafetch.UndoApplyResult)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(string, string) error); ok {
-		r1 = returnFunc(bookID, field)
+	if returnFunc, ok := ret.Get(1).(func(string, string, *store.ChangeActor) error); ok {
+		r1 = returnFunc(bookID, field, by)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -81,11 +82,12 @@ type MockMetadataFetchService_UndoFieldChange_Call struct {
 // UndoFieldChange is a helper method to define mock.On call
 //   - bookID string
 //   - field string
-func (_e *MockMetadataFetchService_Expecter) UndoFieldChange(bookID any, field any) *MockMetadataFetchService_UndoFieldChange_Call {
-	return &MockMetadataFetchService_UndoFieldChange_Call{Call: _e.mock.On("UndoFieldChange", bookID, field)}
+//   - by *store.ChangeActor
+func (_e *MockMetadataFetchService_Expecter) UndoFieldChange(bookID any, field any, by any) *MockMetadataFetchService_UndoFieldChange_Call {
+	return &MockMetadataFetchService_UndoFieldChange_Call{Call: _e.mock.On("UndoFieldChange", bookID, field, by)}
 }
 
-func (_c *MockMetadataFetchService_UndoFieldChange_Call) Run(run func(bookID string, field string)) *MockMetadataFetchService_UndoFieldChange_Call {
+func (_c *MockMetadataFetchService_UndoFieldChange_Call) Run(run func(bookID string, field string, by *store.ChangeActor)) *MockMetadataFetchService_UndoFieldChange_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 string
 		if args[0] != nil {
@@ -95,9 +97,14 @@ func (_c *MockMetadataFetchService_UndoFieldChange_Call) Run(run func(bookID str
 		if args[1] != nil {
 			arg1 = args[1].(string)
 		}
+		var arg2 *store.ChangeActor
+		if args[2] != nil {
+			arg2 = args[2].(*store.ChangeActor)
+		}
 		run(
 			arg0,
 			arg1,
+			arg2,
 		)
 	})
 	return _c
@@ -108,14 +115,14 @@ func (_c *MockMetadataFetchService_UndoFieldChange_Call) Return(undoApplyResult 
 	return _c
 }
 
-func (_c *MockMetadataFetchService_UndoFieldChange_Call) RunAndReturn(run func(bookID string, field string) (*metafetch.UndoApplyResult, error)) *MockMetadataFetchService_UndoFieldChange_Call {
+func (_c *MockMetadataFetchService_UndoFieldChange_Call) RunAndReturn(run func(bookID string, field string, by *store.ChangeActor) (*metafetch.UndoApplyResult, error)) *MockMetadataFetchService_UndoFieldChange_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // UndoLastApply provides a mock function for the type MockMetadataFetchService
-func (_mock *MockMetadataFetchService) UndoLastApply(bookID string) (*metafetch.UndoApplyResult, error) {
-	ret := _mock.Called(bookID)
+func (_mock *MockMetadataFetchService) UndoLastApply(bookID string, by *store.ChangeActor) (*metafetch.UndoApplyResult, error) {
+	ret := _mock.Called(bookID, by)
 
 	if len(ret) == 0 {
 		panic("no return value specified for UndoLastApply")
@@ -123,18 +130,18 @@ func (_mock *MockMetadataFetchService) UndoLastApply(bookID string) (*metafetch.
 
 	var r0 *metafetch.UndoApplyResult
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(string) (*metafetch.UndoApplyResult, error)); ok {
-		return returnFunc(bookID)
+	if returnFunc, ok := ret.Get(0).(func(string, *store.ChangeActor) (*metafetch.UndoApplyResult, error)); ok {
+		return returnFunc(bookID, by)
 	}
-	if returnFunc, ok := ret.Get(0).(func(string) *metafetch.UndoApplyResult); ok {
-		r0 = returnFunc(bookID)
+	if returnFunc, ok := ret.Get(0).(func(string, *store.ChangeActor) *metafetch.UndoApplyResult); ok {
+		r0 = returnFunc(bookID, by)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).(*metafetch.UndoApplyResult)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(string) error); ok {
-		r1 = returnFunc(bookID)
+	if returnFunc, ok := ret.Get(1).(func(string, *store.ChangeActor) error); ok {
+		r1 = returnFunc(bookID, by)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -148,18 +155,24 @@ type MockMetadataFetchService_UndoLastApply_Call struct {
 
 // UndoLastApply is a helper method to define mock.On call
 //   - bookID string
-func (_e *MockMetadataFetchService_Expecter) UndoLastApply(bookID any) *MockMetadataFetchService_UndoLastApply_Call {
-	return &MockMetadataFetchService_UndoLastApply_Call{Call: _e.mock.On("UndoLastApply", bookID)}
+//   - by *store.ChangeActor
+func (_e *MockMetadataFetchService_Expecter) UndoLastApply(bookID any, by any) *MockMetadataFetchService_UndoLastApply_Call {
+	return &MockMetadataFetchService_UndoLastApply_Call{Call: _e.mock.On("UndoLastApply", bookID, by)}
 }
 
-func (_c *MockMetadataFetchService_UndoLastApply_Call) Run(run func(bookID string)) *MockMetadataFetchService_UndoLastApply_Call {
+func (_c *MockMetadataFetchService_UndoLastApply_Call) Run(run func(bookID string, by *store.ChangeActor)) *MockMetadataFetchService_UndoLastApply_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 string
 		if args[0] != nil {
 			arg0 = args[0].(string)
 		}
+		var arg1 *store.ChangeActor
+		if args[1] != nil {
+			arg1 = args[1].(*store.ChangeActor)
+		}
 		run(
 			arg0,
+			arg1,
 		)
 	})
 	return _c
@@ -170,7 +183,7 @@ func (_c *MockMetadataFetchService_UndoLastApply_Call) Return(undoApplyResult *m
 	return _c
 }
 
-func (_c *MockMetadataFetchService_UndoLastApply_Call) RunAndReturn(run func(bookID string) (*metafetch.UndoApplyResult, error)) *MockMetadataFetchService_UndoLastApply_Call {
+func (_c *MockMetadataFetchService_UndoLastApply_Call) RunAndReturn(run func(bookID string, by *store.ChangeActor) (*metafetch.UndoApplyResult, error)) *MockMetadataFetchService_UndoLastApply_Call {
 	_c.Call.Return(run)
 	return _c
 }

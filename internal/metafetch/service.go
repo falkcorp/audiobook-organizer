@@ -273,7 +273,7 @@ type FetchMetadataResponse struct {
 	Book            *database.Book
 	Source          string
 	FetchedCount    int
-	PendingCoverURL string // set by ApplyMetadataCandidate for background download
+	PendingCoverURL string // set by ApplyMetadataCandidateWithOptions for background download
 	// SkippedLockedFields lists the lock keys (database.UserLockableFields) the
 	// apply refused to write because the user had locked or overridden them.
 	// Nil when nothing was skipped. Callers surface it in op summaries and

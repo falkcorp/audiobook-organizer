@@ -506,7 +506,7 @@ func (mfs *Service) FetchMetadataForBook(ctx context.Context, id string, intent 
 			if applyErr != nil {
 				return nil, applyErr
 			}
-			// Same guard as ApplyMetadataCandidate: keep serving the previous
+			// Same guard as ApplyMetadataCandidateWithOptions: keep serving the previous
 			// cover until the new one is on disk. The UI cannot render the
 			// provider's remote url, so a failed or pending download used to
 			// leave a blank cover.
@@ -758,7 +758,7 @@ func (mfs *Service) FetchMetadataForBookByTitle(ctx context.Context, id string, 
 
 		mfs.persistFetchedMetadata(id, fetched)
 
-		// Mirror of ApplyMetadataCandidate: tag the book with the
+		// Mirror of ApplyMetadataCandidateWithOptions: tag the book with the
 		// source and language so downstream filters (review dialog,
 		// upgrade jobs) have provenance to key on.
 		mfs.ApplyMetadataSystemTags(id, src.Name(), meta.Language)
