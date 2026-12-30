@@ -321,6 +321,7 @@ var layerOf = map[string]int{
 	"internal/server/handlers/tools":            5, // family: internal/server/** is transport
 	"internal/server/authbridge":                5, // family: internal/server/** is transport
 	"internal/server/authbridge/accesstest":     5, // family: internal/server/** is transport; test helper
+	"internal/server/mcp":                       5, // family: internal/server/** is transport
 	"internal/server/middleware":                5, // family: internal/server/** is transport
 
 	// Layer 6: entry

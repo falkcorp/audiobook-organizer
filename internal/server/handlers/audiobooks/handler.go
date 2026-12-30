@@ -61,7 +61,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/audience"
 	audiobookspkg "github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
-	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
@@ -452,25 +451,6 @@ func sortByMetricLabel(sortBy string) string {
 // maxListIDs caps the ids= parameter of the library list.
 const maxListIDs = 500
 
-// searchNamesUnindexedFilterField reports the first field in a search query
-// that the library filter layer knows but the search index cannot answer.
-// A query that does not parse is left to the search path's own fallback.
-func searchNamesUnindexedFilterField(q string) (string, bool) {
-	if strings.TrimSpace(q) == "" || !strings.Contains(q, ":") {
-		return "", false
-	}
-	ast, err := search.ParseQuery(q)
-	if err != nil {
-		return "", false
-	}
-	for _, f := range search.FieldNames(ast) {
-		if audiobookspkg.FieldIsKnown(f) && !search.IsIndexedField(f) {
-			return f, true
-		}
-	}
-	return "", false
-}
-
 // listRequest is one GET /audiobooks request parsed into the arguments of the
 // list pipeline. Built ONLY by parseListRequest, which both ListAudiobooks and
 // AudiobookFacets (scoped=1) call, so the tag facets of a request are
@@ -523,7 +503,7 @@ func (h *Handler) parseListRequest(c *gin.Context) (listRequest, bool) {
 	// count 100,856 for search=-review:matched. Those fields are evaluated by
 	// the `filters` parameter (the web search bar sends them there), so say so
 	// rather than answer a narrowing request with everything.
-	if field, bad := searchNamesUnindexedFilterField(params.Search); bad {
+	if field, bad := audiobookspkg.SearchNamesFilterField(params.Search); bad {
 		httputil.RespondWithBadRequest(c,
 			"\""+field+"\" is a library filter field that the search index does not hold, so "+
 				"inside the search parameter it would match nothing (and, negated, everything). "+
@@ -1817,31 +1797,15 @@ func respondIdentIndexBuilding(c *gin.Context, err error) bool {
 }
 
 func respondSearchLimit(c *gin.Context, err error) bool {
-	// A per-user or tag: term the search cannot evaluate as written (the service refuses
-	// it for every caller; parseListRequest already did for this one).
-	if search.IsQueryTermError(err) {
-		httputil.RespondWithBadRequest(c, "invalid search: "+search.QueryTermReason(err))
-		return true
-	}
-	// A search the full-text index refused as too broad (a short prefix or a
-	// leading wildcard over a large field): the person narrows it; it is never
-	// a 5xx or a fallback that would run the same scan (searchindex.Dispose).
-	if searchindex.Dispose(err) == searchindex.Narrow {
-		httputil.RespondWithBadRequest(c, searchindex.NarrowMessage)
-		return true
-	}
-	if slow, ok := errors.AsType[*querygrammar.TooSlowError](err); ok {
-		httputil.RespondWithBadRequest(c, slow.Error())
-		return true
-	}
-	if inexact, ok := errors.AsType[*querygrammar.InexactError](err); ok {
-		httputil.RespondWithBadRequest(c, inexact.Error())
-		return true
-	}
-	if busy, ok := errors.AsType[*querygrammar.BusyError](err); ok {
+	reason, busy := audiobookspkg.SearchRefusal(err)
+	switch {
+	case reason == "":
+		return false
+	case busy:
 		c.Header("Retry-After", "2")
-		httputil.RespondWithServiceUnavailable(c, busy.Error())
-		return true
+		httputil.RespondWithServiceUnavailable(c, reason)
+	default:
+		httputil.RespondWithBadRequest(c, reason)
 	}
-	return false
+	return true
 }
