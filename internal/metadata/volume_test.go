@@ -14,6 +14,51 @@ func TestDetectVolumeNumberRomanNumerals(t *testing.T) {
 	}
 }
 
+// A Roman numeral counts only as the whole word after its marker (issue 6066).
+func TestDetectVolumeNumber_WordsAreNotNumerals(t *testing.T) {
+	for text, want := range map[string]int{
+		"Ferry Book Cedar":                 0,
+		"Ferry Book Damson":                0,
+		"Ferry Book Larch":                 0,
+		"Part Danger":                      0,
+		"Book Lovers":                      0,
+		"Volume Copy":                      0,
+		"Volcano":                          0,
+		"Bookmark":                         0,
+		"Partial Recall":                   0,
+		"I Partigiani, Parti":              0,
+		"Book C":                           0,
+		"Part D":                           0,
+		"The Book CD":                      0,
+		"Party Mix #mix":                   0,
+		"Book Iv\u00e1n":                   0,
+		"The Book I Wrote":                 0,
+		"This is the book I've waited for": 0,
+		"the first book I read":            0,
+		"This book contains five stories":  0,
+		"Part X-ray":                       0,
+		"The #1 New York Times bestselling story":  0,
+		"The #1 bestseller":                        0,
+		"Fire Base - Drop Trooper, Book 6":         6,
+		"This book continues Drop Trooper, Book 6": 6,
+		"Book Cedar, Book IV":                      4,
+		"Book I":                                   1,
+		"Dune, Book I: Arrakis":                    1,
+		"Book I of the Saga":                       1,
+		"Dune Book I The Machine":                  1,
+		"Volume V":                                 5,
+		"Vol.X":                                    10,
+		"BookIV":                                   4,
+		"book xlix":                                49,
+		"Saga #iii":                                3,
+		"#1 in the Saga":                           1,
+	} {
+		if got := DetectVolumeNumber(text); got != want {
+			t.Errorf("DetectVolumeNumber(%q) = %d, want %d", text, got, want)
+		}
+	}
+}
+
 func TestExtractSeriesFromVolumeString(t *testing.T) {
 	testCases := []struct {
 		name        string
