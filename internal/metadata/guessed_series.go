@@ -44,11 +44,13 @@ func withoutEdition(name string) string {
 	return n
 }
 
-// namesNoSeries reports a guessed series that is only a number or a place in
-// the book ("01", "Track 3", "Chapter 12"): the name of a file without a title
-// tag. A series tag that says "86" is not guessed and is kept.
-func namesNoSeries(guess string) bool {
-	return !hasLetter(guess) || IsChapterOnlyTitle(guess)
+// NamesNoSeries reports a guessed series that is only a number, a place in the
+// book ("01", "Track 3", "Chapter 12": the name of a file without a title tag)
+// or a place in a series ("Book 16.2"). A series tag that says "86" is not
+// guessed and is kept.
+func NamesNoSeries(guess string) bool {
+	_, place := volumeOnly(guess)
+	return place || !hasLetter(guess) || IsChapterOnlyTitle(guess)
 }
 
 // SameBookName reports whether a and b are one book's name, apart from upper

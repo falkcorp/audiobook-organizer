@@ -31,9 +31,13 @@ type AssembledMetadata struct {
 	FileCount      int
 	TotalDuration  float64
 
-	TitleSource    string
-	AuthorSource   string
-	SeriesSource   string
+	TitleSource  string
+	AuthorSource string
+	SeriesSource string
+	// PositionTagged: SeriesPosition is from the first file's tag for the
+	// number. Album is that file's album tag.
+	PositionTagged bool
+	Album          string
 	NarratorSource string
 }
 
@@ -100,6 +104,10 @@ func AssembleBookMetadataWith(dirPath, firstFilePath string, fileCount int, tota
 	}
 	if bm.SeriesName != "" && bm.SeriesPosition == 0 {
 		bm.SeriesPosition = fm.SeriesPosition
+	}
+	if tagMeta != nil {
+		bm.Album = tagMeta.Album
+		bm.PositionTagged = tagMeta.SeriesIndexTagged && bm.SeriesPosition == tagMeta.SeriesIndex
 	}
 	bm.Narrator, bm.NarratorSource = resolveNarrator(tagMeta, fm)
 

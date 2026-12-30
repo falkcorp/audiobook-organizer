@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -28,6 +29,7 @@ const layoutFileSize = 4096
 type layoutFile struct {
 	path                        string
 	title, artist, album, track string
+	series, number              string // the SERIES and SERIES_INDEX tags
 	sec                         int
 	size                        int64 // corpusFileSize when 0
 }
@@ -35,8 +37,9 @@ type layoutFile struct {
 // id3Tags is an ID3v2.3 tag holding f's non-empty tags, nil when it has none.
 func id3Tags(f layoutFile) []byte {
 	var body []byte
-	for _, t := range [][2]string{{"TIT2", f.title}, {"TPE1", f.artist}, {"TALB", f.album}, {"TRCK", f.track}} {
-		if t[1] == "" {
+	for _, t := range [][2]string{{"TIT2", f.title}, {"TPE1", f.artist}, {"TALB", f.album}, {"TRCK", f.track},
+		{"TXXX", "SERIES\x00" + f.series}, {"TXXX", "SERIES_INDEX\x00" + f.number}} {
+		if t[1] == "" || strings.HasSuffix(t[1], "\x00") {
 			continue
 		}
 		frame := make([]byte, 11, 11+len(t[1])) // header, then encoding 0

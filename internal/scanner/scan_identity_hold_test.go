@@ -6,9 +6,11 @@ package scanner
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -179,7 +181,7 @@ func TestScanIdentityHold_FillsEmptyIdentityWithHistory(t *testing.T) {
 	require.NoError(t, err)
 
 	requireSaved(t)(saveBookToDatabase(context.Background(),
-		&Book{FilePath: path, Title: "10 Zero History", Author: "William Gibson", Series: "Blue Ant", Position: 3,
+		&Book{FilePath: path, Title: "10 Zero History", Author: "William Gibson", Series: "Blue Ant", Position: 3, positionTagged: true,
 			Format: ".m4b", Duration: 100}))
 	got, err := st.GetBookByID(row.ID)
 	require.NoError(t, err)
@@ -295,7 +297,7 @@ func TestScanIdentityHold_PositionFromOtherSeriesIsNotAGapFill(t *testing.T) {
 
 	// The row's own series with a position: a gap, filled.
 	requireSaved(t)(saveBookToDatabase(context.Background(),
-		&Book{FilePath: path, Title: "Book", Author: "Author A", Series: "Series X", Position: 3, Format: ".mp3", Duration: 100}))
+		&Book{FilePath: path, Title: "Book", Author: "Author A", Series: "Series X", Position: 3, positionTagged: true, Format: ".mp3", Duration: 100}))
 	after, err = st.GetBookByID(row.ID)
 	require.NoError(t, err)
 	require.NotNil(t, after.SeriesSequence)
@@ -308,7 +310,7 @@ func TestScanIdentityHold_PositionFromOtherSeriesIsNotAGapFill(t *testing.T) {
 func TestIdentityMergeLocks_HoldsPositionFromOtherSeries(t *testing.T) {
 	x := 7
 	cur := &database.Book{Title: "Book", SeriesID: &x}
-	same := identityGuard{seriesID: &x, seriesName: "Series X", scanned: scannedIdentity{Series: "series x", Position: 3}}
+	same := identityGuard{seriesID: &x, seriesName: "Series X", scanned: scannedIdentity{Series: "series x", Position: 3, positionTagged: true}}
 	_, held := identityMergeLocks(nil, cur, same)
 	require.False(t, held[database.FieldKeySeriesPosition], "the row's own series position must stay a gap")
 
@@ -322,4 +324,57 @@ func TestIdentityMergeLocks_HoldsPositionFromOtherSeries(t *testing.T) {
 	moved.seriesID = &y // the row's series changed after the guard read it
 	_, held = identityMergeLocks(nil, cur, moved)
 	require.True(t, held[database.FieldKeySeriesPosition])
+}
+
+// A scan numbers a book already in the library only where its file states the
+// number for the book's series. A track number in front of a name, or a folder
+// that is only a number, is no volume (issue 5920).
+func TestScan_NumbersExistingBookOnlyWithItsSeries(t *testing.T) {
+	for _, c := range []struct {
+		name, folder, title, series, number string
+		want                                int
+	}{
+		{"track number, the series is the title", "8 - Night Falls", "Night Falls", "Night Falls", "", 0},
+		{"track number", "2 - Night Falls", "Night Falls", "Tidewater Pact", "", 0},
+		{"track number in the title", "Night Falls", "10 - Night Falls", "Tidewater Pact", "", 0},
+		{"a volume of another series", "Night Falls", "Glass Harbour, Book 2", "Tidewater Pact", "", 0},
+		{"number tag", "2 - Night Falls", "Night Falls", "Tidewater Pact", "5", 5},
+		{"series and number", "Night Falls", "Tidewater Pact - 2 - Night Falls", "Tidewater Pact", "", 2},
+		{"three digits", "Night Falls", "Tidewater Pact - 003 - Night Falls", "Tidewater Pact", "", 3},
+		{"book of the series", "Night Falls", "Night Falls - Book Four of the Tidewater Pact Series", "Tidewater Pact", "", 4},
+	} {
+		bothScans(t, c.name, func(t *testing.T, perFolder bool) {
+			li := newLayoutImport(t)
+			read := func(size int64) {
+				for i := range 3 {
+					li.add(layoutFile{path: fmt.Sprintf("%s/%02d.mp3", c.folder, i+1), title: c.title,
+						album: c.title, series: c.series, number: c.number, artist: "Ann Writer", track: strconv.Itoa(i + 1), sec: 9000, size: size})
+				}
+				li.scan(perFolder)
+			}
+			read(layoutFileSize)
+			books, err := li.store.GetAllBooksCore(0, 0)
+			require.NoError(t, err)
+			require.Len(t, books, 1)
+			series, err := li.store.CreateSeries(c.series, nil)
+			require.NoError(t, err)
+			_, err = li.store.ModifyBook(books[0].ID, func(b *database.Book) error {
+				b.SeriesID, b.SeriesSequence, b.SeriesPositionRaw = &series.ID, nil, nil
+				return nil
+			})
+			require.NoError(t, err)
+			read(layoutFileSize + 1) // changed, so it is read again
+			after, err := li.store.GetBookByID(books[0].ID)
+			require.NoError(t, err)
+			require.Equal(t, series.ID, *after.SeriesID)
+			got := 0
+			if after.SeriesSequence != nil {
+				got = *after.SeriesSequence
+			}
+			require.Equal(t, c.want, got)
+			if p := readScanProposal(t, li.store, after.ID); p != nil {
+				require.NotContains(t, p.Fields, database.ScanProposalSeriesPosition)
+			}
+		})
+	}
 }

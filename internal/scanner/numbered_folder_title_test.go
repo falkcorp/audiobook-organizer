@@ -104,6 +104,8 @@ func TestNumberedAlbum_Series(t *testing.T) {
 		{"a part", "Ann Writer - Book 08 Part 1 - High Water - Tidewater Pact Series", "Book 08 Part 1 - High Water - Tidewater Pact Series", "High Water", "Tidewater Pact", 8, ""},
 		{"another number in the title", "Ann Writer - Book 16.5 - Low Water - Tidewater Pact Series", "Book 16.5 - Low Water - The Tidewater Pact Series", "Low Water: The Tidewater Pact, Book 0.5 (Unabridged)", "The Tidewater Pact", 16, "16.5"},
 		{"no series named", "Ann Writer - Book 16.2 - The Tidewater Compendium - Volume 03", "Book 16.2 - The Tidewater Compendium - Volume 03", "The Tidewater Compendium", "", 16, "16.2"},
+		{"no series named, the title is the album", "Ann Writer - Book 16.2 - The Tidewater Compendium - Volume 03", "Book 16.2 - The Tidewater Compendium - Volume 03", "Book 16.2 - The Tidewater Compendium - Volume 03", "", 16, "16.2"},
+		{"no series named and no album", "Ann Writer - Book 16.2 - The Tidewater Compendium - Volume 03", "", "Book 16.2 - The Tidewater Compendium - Volume 03", "", 16, "16.2"},
 	} {
 		bothScans(t, c.name, func(t *testing.T, perFolder bool) {
 			li := newLayoutImport(t)
