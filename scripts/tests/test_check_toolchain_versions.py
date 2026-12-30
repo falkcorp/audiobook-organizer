@@ -45,6 +45,7 @@ SCRIPT = REPO_ROOT / "scripts" / "check_toolchain_versions.py"
 COPIES = (
     "Makefile",
     ".envrc",
+    ".goreleaser.yml",
     ".vscode/settings.json",
     "go.mod",
     ".github/repository-config.yml",
@@ -115,6 +116,14 @@ class CheckToolchainVersionsTest(unittest.TestCase):
     def test_envrc_patch_drift_fails(self) -> None:
         self.mutate(".envrc", f"GOTOOLCHAIN=go{PIN}", f"GOTOOLCHAIN=go{WRONG_PATCH}")
         self.assert_fails(f"go{WRONG_PATCH} != Makefile pin")
+
+    def test_goreleaser_patch_drift_fails(self) -> None:
+        self.mutate(".goreleaser.yml", f"GOTOOLCHAIN=go{PIN}", f"GOTOOLCHAIN=go{LOWER_PATCH}")
+        self.assert_fails(f"go{LOWER_PATCH} != Makefile pin")
+
+    def test_goreleaser_without_a_pin_fails(self) -> None:
+        self.mutate(".goreleaser.yml", f"      - GOTOOLCHAIN=go{PIN}\n", "")
+        self.assert_fails(f".goreleaser.yml::no GOTOOLCHAIN=go{PIN} pin found")
 
     def test_vscode_second_pin_drift_fails(self) -> None:
         self.mutate(".vscode/settings.json", f'"go{PIN}"', f'"go{LOWER_PATCH}"', occurrence=2)
@@ -244,7 +253,9 @@ class CheckToolchainVersionsTest(unittest.TestCase):
 
     def test_woodpecker_gotoolchain_mismatch_fails(self) -> None:
         self.mutate(
-            ".woodpecker/test-native-taglib.yaml", f"GOTOOLCHAIN: go{PIN}", f"GOTOOLCHAIN: go{WRONG_PATCH}"
+            ".woodpecker/test-native-taglib.yaml",
+            f"GOTOOLCHAIN: go{PIN}",
+            f"GOTOOLCHAIN: go{WRONG_PATCH}",
         )
         self.assert_fails("::error file=.woodpecker/test-native-taglib.yaml,line=")
         self.assert_fails(f"GOTOOLCHAIN go{WRONG_PATCH} != Makefile pin")

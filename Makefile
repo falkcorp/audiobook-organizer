@@ -86,7 +86,7 @@ ROLLBACK_GUARD ?= scripts/storage_format_guard.py
 # every Makefile build target, including `make build-linux` (and so every
 # deploy), ships the same tags and flags. The `go build` lines in the
 # Dockerfiles, .goreleaser.yml and CI workflows are separate and do NOT use them
-# (they set their own tags/flags). `pprof` compiles the profiling listener in,
+# (they set their own tags/flags; .goreleaser.yml's must match build-linux's). `pprof` compiles the profiling listener in,
 # but it serves nothing unless ABK_PPROF_ADDR is set at runtime.
 # They are defined ABOVE the `-include Makefile.local` line, so an assignment in
 # Makefile.local is read after them and DOES override them (`:=` there wins);
@@ -203,13 +203,17 @@ build-bench:
 	@go build -tags "bench $(GO_BUILD_TAGS)" $(GO_BUILD_FLAGS) -ldflags="$(GO_LDFLAGS)" -o $(BINARY) .
 	@echo "✅ Built ./$(BINARY) (bench mode)"
 
-## build-linux: Cross-compile for Linux amd64 (requires: brew install filosottile/musl-cross/musl-cross)
+## build-linux: Cross-compile for Linux amd64, the same program .goreleaser.yml releases
+# `make deploy` ships this and the automatic deploy ships the release file, so the
+# two must not differ (scripts/tests/test_deploy_matches_release.py). No CGO: the
+# WebAssembly TagLib is newer and faster than the native one, and a fault in it is
+# a Go error, not a crash of the app (#6111).
 build-linux: web-build
 	@echo "🔨 Cross-compiling for Linux amd64..."
 	@mkdir -p dist
-	@CC=x86_64-linux-musl-gcc GOOS=linux GOARCH=amd64 CGO_ENABLED=1 go build \
-		-tags "embed_frontend fts5 native_taglib $(GO_BUILD_TAGS)" $(GO_BUILD_FLAGS) \
-		-ldflags="$(GO_LDFLAGS) $(GO_STRIP_LDFLAGS) -linkmode external -extldflags '-static'" \
+	@GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build \
+		-tags "embed_frontend $(GO_BUILD_TAGS)" $(GO_BUILD_FLAGS) \
+		-ldflags="$(GO_LDFLAGS) $(GO_STRIP_LDFLAGS)" \
 		-o dist/audiobook-organizer-linux-amd64 .
 	@echo "✅ Built dist/audiobook-organizer-linux-amd64"
 

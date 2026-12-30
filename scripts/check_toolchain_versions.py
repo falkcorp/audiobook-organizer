@@ -17,6 +17,9 @@ would go red on a correct tree.
   1. Exact full version (``X.Y.Z``) -- the pin is ``export GOTOOLCHAIN :=
      goX.Y.Z`` in ``Makefile``; every one of these must equal it:
        - ``.envrc``                 ``export GOTOOLCHAIN=goX.Y.Z``
+       - ``.goreleaser.yml``        the build env's ``GOTOOLCHAIN=goX.Y.Z``;
+         until 2026-12-30 it had none, and releases were built with go.mod's
+         minimum version instead of the pin
        - ``.vscode/settings.json``  every ``"GOTOOLCHAIN": "goX.Y.Z"``
        - ``.github/workflows/*.yml`` every step-level ``GOTOOLCHAIN: goX.Y.Z``
          (a job that must run a tool under the exact pin; the Mock
@@ -77,6 +80,7 @@ import sys
 from collections import Counter
 
 MAKEFILE_PIN_RE = re.compile(r"^export\s+GOTOOLCHAIN\s*:=\s*go(\S+)\s*$", re.M)
+GORELEASER_PIN_RE = re.compile(r"^\s*-\s*GOTOOLCHAIN=go(\S+)\s*$", re.M)
 ENVRC_PIN_RE = re.compile(r"^\s*export\s+GOTOOLCHAIN=go(\S+)\s*$", re.M)
 VSCODE_PIN_RE = re.compile(r'"GOTOOLCHAIN"\s*:\s*"go([^"]*)"')
 # Deliberately loose: every FROM line naming the golang image is a stage, even
@@ -415,7 +419,11 @@ def check(root: pathlib.Path, action_node_output: str | None) -> list[str]:
     pin_full = f"{pin[0]}.{pin[1]}.{pin[2]}"
     pin_minor = f"{pin[0]}.{pin[1]}"
 
-    for rel, regex in ((".envrc", ENVRC_PIN_RE), (".vscode/settings.json", VSCODE_PIN_RE)):
+    for rel, regex in (
+        (".envrc", ENVRC_PIN_RE),
+        (".vscode/settings.json", VSCODE_PIN_RE),
+        (".goreleaser.yml", GORELEASER_PIN_RE),
+    ):
         text = c.read(rel)
         if text is None:
             continue
