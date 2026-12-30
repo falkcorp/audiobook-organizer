@@ -63,6 +63,8 @@ var (
 	// scan's rule for a file it makes no book for. The concrete error is a
 	// *FolderUnreadableError.
 	ErrFolderUnreadableAudio = errors.New("folder holds audio that cannot be read")
+	// ErrFolderChanged: the files are not those ImportFolderRequest.Expect names.
+	ErrFolderChanged = errors.New("the folder's files changed since they were looked at")
 	// ErrFolderImportIncomplete: the book was created but its book_file rows
 	// are not all there. The concrete error is a *FolderImportIncompleteError.
 	ErrFolderImportIncomplete = errors.New("folder import left the book without all of its files")
@@ -178,6 +180,9 @@ func (e *FolderImportIncompleteError) Unwrap() error { return e.Err }
 type ImportFolderRequest struct {
 	FolderPath string `json:"folder_path" binding:"required"`
 	Organize   *bool  `json:"organize"`
+	// Expect is the FolderPlan.Print the person agreed to. A folder whose files
+	// are no longer those is refused (ErrFolderChanged). Empty asks nothing.
+	Expect string `json:"-"`
 }
 
 // ShouldOrganize resolves Organize against the library's auto_organize setting,
@@ -332,60 +337,26 @@ type ImportFolderResponse struct {
 // server does), because the scanner's creation path and the folder-name
 // evidence read the scanner's store.
 func (is *ImportService) ImportFolder(ctx context.Context, req *ImportFolderRequest) (*ImportFolderResponse, error) {
-	absDir, err := roots.Installed().AllowedPath(req.FolderPath)
+	absDir, realDir, err := openFolder(req.FolderPath)
 	if err != nil {
 		return nil, err
-	}
-	// ValidateUserPath judged the caller's spelling. Everything below works on the
-	// resolved folder, which under a symlinked root is not spelled under the
-	// allow-list, so the resolved folder is checked against the (resolved)
-	// allow-list on its own.
-	realDir, err := filepath.EvalSymlinks(absDir)
-	if err != nil {
-		return nil, fmt.Errorf("folder not found or inaccessible: %w", err)
-	}
-	allowed := roots.Installed().IsAllowed
-	if !allowed(realDir) {
-		return nil, roots.ErrPathNotAllowed
-	}
-	// realDir is resolved, absolute and inside the allow-list. Cleaning it as a
-	// rooted path is the identity for such a path (it holds no ".." and no
-	// doubled separator); it is written this way because it is the form
-	// CodeQL's go/path-injection treats as sanitized, which keeps the file-system
-	// calls below, and the scanner's they reach, from being reported as taking a
-	// user-provided path.
-	realDir = filepath.Clean(string(filepath.Separator) + realDir)
-	info, err := os.Stat(realDir)
-	if err != nil {
-		return nil, fmt.Errorf("folder not found or inaccessible: %w", err)
-	}
-	if !info.IsDir() {
-		return nil, ErrFolderNotDirectory
 	}
 
 	// Keyed on the RESOLVED folder: two spellings of one folder (a symlink and
 	// its target) share one lock, one duplicate check and one set of stored paths.
 	defer folderImportLocks.Lock(realDir)()
 
-	listed, nested, err := listFolderAudio(ctx, realDir, config.SupportedExtensionSet(), allowed, appdirs.Current(), scanner.MaxFolderBookFiles)
-	switch {
-	case errors.Is(err, ErrFolderTooManyFiles):
-		return nil, err
-	case err != nil:
-		return nil, fmt.Errorf("could not list the folder: %w", err)
-	case nested != "":
-		return nil, fmt.Errorf("%w: %s; import the folder that directly holds one book's files",
-			ErrFolderNestedAudio, nested)
-	case len(listed) == 0:
-		return nil, ErrFolderNoAudio
-	}
-	files := listed
 	importLog := logger.New("importer")
-
-	// The scan's partial-download gate, before any file is read: a folder still
-	// being written is refused whole.
-	if hold := scanner.HoldFolderBook(ctx, realDir, files, importLog); hold != nil {
-		return nil, &FolderHeldError{Reason: hold.Reason, Paths: hold.Paths, Count: hold.Count}
+	files, err := folderFiles(ctx, realDir, importLog)
+	if err != nil {
+		return nil, err
+	}
+	if req.Expect != "" {
+		if _, print, err := folderPrint(realDir, files); err != nil {
+			return nil, err
+		} else if print != req.Expect {
+			return nil, ErrFolderChanged
+		}
 	}
 
 	// The slow, read-only work comes BEFORE the duplicate check, so the window
@@ -417,9 +388,9 @@ func (is *ImportService) ImportFolder(ctx context.Context, req *ImportFolderRequ
 	}
 	files = ordered
 
-	bm, err := metadata.AssembleBookMetadataWith(realDir, files[0], len(files), 0, scanner.FolderNameEvidence())
+	meta, err := folderMeta(realDir, files)
 	if err != nil {
-		return nil, fmt.Errorf("failed to assemble metadata: %w", err)
+		return nil, err
 	}
 	// The tag read is the slow step and takes no context; a request cancelled
 	// during it must not go on to the store.
@@ -431,8 +402,6 @@ func (is *ImportService) ImportFolder(ctx context.Context, req *ImportFolderRequ
 		return nil, err
 	}
 
-	meta := metadataFromAssembled(bm)
-	meta.Title = metadata.ImportedTitle(folderBookTitle(bm, len(files), realDir), "", 0, nil)
 	book, importAuthors, err := is.newBookFromMetadata(meta, realDir)
 	if err != nil {
 		return nil, err
@@ -472,6 +441,77 @@ func (is *ImportService) ImportFolder(ctx context.Context, req *ImportFolderRequ
 		Files:          playbackOrder(rows),
 		AuthorResolved: created.AuthorID != nil || created.Author != nil,
 	}, nil
+}
+
+// openFolder is ImportFolder's step 1: path as the caller spelled it, and the
+// resolved folder everything else works on.
+func openFolder(path string) (absDir, realDir string, err error) {
+	absDir, err = roots.Installed().AllowedPath(path)
+	if err != nil {
+		return "", "", err
+	}
+	// ValidateUserPath judged the caller's spelling. Everything below works on the
+	// resolved folder, which under a symlinked root is not spelled under the
+	// allow-list, so the resolved folder is checked against the (resolved)
+	// allow-list on its own.
+	realDir, err = filepath.EvalSymlinks(absDir)
+	if err != nil {
+		return "", "", fmt.Errorf("folder not found or inaccessible: %w", err)
+	}
+	allowed := roots.Installed().IsAllowed
+	if !allowed(realDir) {
+		return "", "", roots.ErrPathNotAllowed
+	}
+	// realDir is resolved, absolute and inside the allow-list. Cleaning it as a
+	// rooted path is the identity for such a path (it holds no ".." and no
+	// doubled separator); it is written this way because it is the form
+	// CodeQL's go/path-injection treats as sanitized, which keeps the file-system
+	// calls below, and the scanner's they reach, from being reported as taking a
+	// user-provided path.
+	realDir = filepath.Clean(string(filepath.Separator) + realDir)
+	info, err := os.Stat(realDir)
+	if err != nil {
+		return "", "", fmt.Errorf("folder not found or inaccessible: %w", err)
+	}
+	if !info.IsDir() {
+		return "", "", ErrFolderNotDirectory
+	}
+	return absDir, realDir, nil
+}
+
+// folderFiles is steps 2 to 4: the book's files in natural order, or why the
+// folder cannot be imported now.
+func folderFiles(ctx context.Context, realDir string, log logger.Logger) ([]string, error) {
+	listed, nested, err := listFolderAudio(ctx, realDir, config.SupportedExtensionSet(), roots.Installed().IsAllowed, appdirs.Current(), scanner.MaxFolderBookFiles)
+	switch {
+	case errors.Is(err, ErrFolderTooManyFiles):
+		return nil, err
+	case err != nil:
+		return nil, fmt.Errorf("could not list the folder: %w", err)
+	case nested != "":
+		return nil, fmt.Errorf("%w: %s; import the folder that directly holds one book's files",
+			ErrFolderNestedAudio, nested)
+	case len(listed) == 0:
+		return nil, ErrFolderNoAudio
+	}
+	// The scan's partial-download gate, before any file is read: a folder still
+	// being written is refused whole.
+	if hold := scanner.HoldFolderBook(ctx, realDir, listed, log); hold != nil {
+		return nil, &FolderHeldError{Reason: hold.Reason, Paths: hold.Paths, Count: hold.Count}
+	}
+	return listed, nil
+}
+
+// folderMeta is step 8: what the folder and its files, in chapter order, say
+// the book is.
+func folderMeta(realDir string, files []string) (metadata.Metadata, error) {
+	bm, err := metadata.AssembleBookMetadataWith(realDir, files[0], len(files), 0, scanner.FolderNameEvidence())
+	if err != nil {
+		return metadata.Metadata{}, fmt.Errorf("failed to assemble metadata: %w", err)
+	}
+	meta := metadataFromAssembled(bm)
+	meta.Title = metadata.ImportedTitle(folderBookTitle(bm, len(files), realDir), "", 0, nil)
+	return meta, nil
 }
 
 // folderBookTitle is the title of a folder imported as one book. It takes the

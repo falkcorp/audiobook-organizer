@@ -319,7 +319,7 @@ this section. Read [every-job-beside-scan/README](every-job-beside-scan/README.m
 | 33h | Ratings per person, and the rating tool | Opus | [mcp-server/TASK-08](mcp-server/TASK-08-per-user-ratings.md) | Tool part after 33c; may need a rehearsal |
 | 33i (done) | Playlist tools, dynamic ones included | Sonnet | [mcp-server/TASK-09](mcp-server/TASK-09-playlist-tools.md) | After 33b, 33f |
 | 33j (done) | History says who made an edit; book edit tools | Opus | [mcp-server/TASK-10](mcp-server/TASK-10-book-edits.md) | After 33c, 33l |
-| 33k | Import tools | Opus | [mcp-server/TASK-11](mcp-server/TASK-11-imports.md) | After 33j |
+| 33k (done) | Import tools | Opus | [mcp-server/TASK-11](mcp-server/TASK-11-imports.md) | After 33j |
 | 33l (done) | Per-person switches, key presets, setup page | Sonnet | [mcp-server/TASK-12](mcp-server/TASK-12-switches-and-setup.md) | After 33c |
 | 33m | Production check | Claude | [mcp-server/TASK-13](mcp-server/TASK-13-prod-check.md) | After each stage deploys |
 

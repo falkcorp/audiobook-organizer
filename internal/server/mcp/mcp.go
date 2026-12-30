@@ -63,11 +63,14 @@ type Call struct {
 	on map[Group]bool
 }
 
-// waiting is what the edit tools remember between two calls.
+// waiting is what the edit and import tools remember between two calls.
 type waiting struct {
 	previews tickets[pendingEdit]
 	matches  tickets[foundMatch]
 	searches allowance
+	folders  tickets[plannedImport]
+	looks    allowance
+	imports  imports
 }
 
 // Tool is one tool, typed by define.
@@ -164,6 +167,7 @@ func registry() []Tool {
 		whoami(), findBooks(), getBook(), browse(), myReading(), listPlaylists(), getPlaylist(),
 		markBooks(), savePlaylist(), changePlaylistBooks(),
 		previewBookEdit(), findMetadata(), previewMetadataMatch(), applyBookEdit(), bookHistory(), undoBookEdit(),
+		listImportable(), previewImport(), importBook(), jobStatus(),
 	}
 }
 
@@ -188,7 +192,8 @@ type Handler struct {
 // New builds the endpoint over deps.
 func New(deps *Deps) *Handler {
 	h := &Handler{deps: deps, kept: &waiting{
-		previews: tickets[pendingEdit]{most: maxPreviews}, matches: tickets[foundMatch]{most: maxKeptMatches}, searches: allowance{most: searchesPerMin}}}
+		previews: tickets[pendingEdit]{most: maxPreviews}, matches: tickets[foundMatch]{most: maxKeptMatches}, searches: allowance{most: searchesPerMin},
+		folders: tickets[plannedImport]{most: maxFolderPreviews}, looks: allowance{most: previewsPerMin}}}
 	opts := &sdk.ServerOptions{
 		Instructions: instructions,
 		SchemaCache:  sdk.NewSchemaCache(),

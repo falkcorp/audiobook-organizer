@@ -4,7 +4,8 @@
 # Connecting an AI app
 
 The server speaks the Model Context Protocol (MCP) at `/api/v1/mcp`. An AI app that connects
-there can look up books, mark what you have read and look after your playlists, as you. It has
+there can look up books, mark what you have read, look after your playlists, edit book details
+and import new books, as you. It has
 no tool that deletes or merges books, changes a setting, an account or a key.
 
 Design and reasons: [plans/2026-12-29-mcp-server.md](plans/2026-12-29-mcp-server.md).
@@ -34,7 +35,7 @@ A tool is offered only when all three allow it:
 | Mark books for me | on | `mark_books` |
 | Change my playlists | on | `save_playlist`, `change_playlist_books` |
 | Edit book details | off | `preview_book_edit`, `find_metadata`, `preview_metadata_match`, `apply_book_edit`, `book_history`, `undo_book_edit` |
-| Import books | off | none yet |
+| Import books | off | `list_importable`, `preview_import`, `import_book`, `job_status` |
 
 A switch counts from the next thing the app tries. Only you, signed in on the web, can change
 it: a key or an app cannot. `whoami` is always offered and says what is off and why.
@@ -54,6 +55,25 @@ These tools need the permission to edit book details as well as the switch.
 - The book's history names you and the app. `undo_book_edit` takes the newest change of a field
   back, or the last record taken over, unless someone changed the field since.
 - Your profile page lists the last 20 edits AI apps made for you.
+
+## Importing books
+
+These tools need the permission to start scans and imports as well as the switch.
+
+- `list_importable` shows the folders the server found and has not read in yet. The server takes
+  them in by itself, in turn, so an app only needs to import one you want now.
+- `preview_import` shows the one book a folder would become, and the books you have with the same
+  title. The folder must directly hold the audio files of one book, inside a library or import
+  folder. It changes nothing.
+- `import_book` makes that book, unless the files changed since the preview. Damaged files are
+  found only at this point; the folder is then refused and nothing is made. Calling it again with
+  the same preview never makes a second book.
+- Moving the files into the library folder follows the server's own setting. Asking for it by name
+  needs the permission to organize.
+- A large book takes minutes. The app gets the answer "importing" after 45 seconds and asks
+  `job_status`; the import goes on when the app leaves. A person has one import running at a time.
+
+An app cannot start a scan or import a whole folder tree.
 
 ## Claude Code
 
