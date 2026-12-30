@@ -11,13 +11,16 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"maps"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -37,7 +40,8 @@ const (
 	msFromVersion = "version" // another version of the book is in a series
 	msFromTags    = "tags"
 	msFromFolder  = "folder"
-	msNothing     = "no_name" // nothing names one: the dead link is cleared
+	msFromOthers  = "same_series" // other books of the same deleted series name it
+	msNothing     = "no_name"     // nothing names one: the dead link is cleared
 )
 
 // msSkipExists: the series a book was planned without exists again.
@@ -57,11 +61,16 @@ const msSkipExists = "skipped_series_exists"
 //     book with the id gets it, whatever its files say now;
 //   - another version of the book (same version group and title) in a series;
 //   - the book's file tags;
-//   - its folder.
+//   - its folder;
+//   - what the other books with the same dead id agree on.
+//
+// A name of no letters ("002"), "The" or "Unknown album" is no series, and
+// "(Unabridged)" is no part of one.
 //
 // The stored number is kept: it was the number in the lost series. A row whose
-// sources disagree, whose number another source contradicts, or that only the
-// folder names, is marked for review. When nothing gives a name, the row
+// sources disagree on the name or the number, whose name looks like a book's
+// title or part (msOddName), whose deleted series the books name differently, or
+// that only the folder or other books name, is marked for review. When nothing gives a name, the row
 // proposes to clear the link and the number.
 //
 // Trashed and merged-away books are not rows (their history is read). A locked
@@ -82,8 +91,8 @@ func (f *missingSeriesFixer) Title() string { return "Fix books whose series was
 func (f *missingSeriesFixer) Description() string {
 	return "Books that point at a series the library no longer has, so they show none. One row per book, with the series " +
 		"it proposes and where the name comes from: the change history of the deleted series, another version of the " +
-		"book, the file tags or the folder. Rows whose sources disagree, or that only a folder names, are marked for " +
-		"review. Where nothing gives a name, the dead link is cleared. Books in the trash and locked series are left " +
+		"book, the file tags, the folder or the other books of the same deleted series. Rows whose sources disagree, " +
+		"whose name looks like a title or a part, or that only a folder or other books name, are marked for review. Where nothing gives a name, the dead link is cleared. Books in the trash and locked series are left " +
 		"alone. Apply links the book to the series of that name and author, and creates it when there is none."
 }
 
@@ -110,6 +119,9 @@ type msState struct {
 	SeriesID int `json:"series_id"`
 	// Was is the name the change history gives the missing series.
 	Was string `json:"was,omitempty"`
+	// Others is the name the other books of the missing series agree on; it is
+	// set only for a book nothing else gives one.
+	Others string `json:"others,omitempty"`
 }
 
 // msDecision is what Apply writes for one row; an empty name clears the link.
@@ -250,6 +262,24 @@ func (f *missingSeriesFixer) Plan(ctx context.Context, _ json.RawMessage, rep re
 	if runErr != nil && ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
+	named, split := msSeriesNames(rows)
+	for i := range rows {
+		id := 0
+		if d, ok := rows[i].Detail.(*msDecision); ok && d != nil {
+			id = d.fromID
+		}
+		switch {
+		case id == 0:
+		case rows[i].Class == msNothing && named[id] != "":
+			r, rerr := f.row(ctx, st, books[i], msState{SeriesID: id, Others: named[id]}, names)
+			if rerr != nil {
+				return nil, fmt.Errorf("book %s: %w", books[i].ID, rerr)
+			}
+			rows[i] = r
+		case rows[i].Class != msNothing && rows[i].Class != msFromHistory && split[id] != "":
+			msDoubt(&rows[i], split[id])
+		}
+	}
 	if rep != nil {
 		by := map[string]int{}
 		for i := range rows {
@@ -259,6 +289,63 @@ func (f *missingSeriesFixer) Plan(ctx context.Context, _ json.RawMessage, rep re
 			missingSeriesFixerID, len(books), visible, len(books)-visible, by))
 	}
 	return rows, nil
+}
+
+// msSeriesNames compares what the rows of one deleted series propose. named has
+// the ids where every name is the same and at least two titles give it without a
+// doubt; split says, for the others, which names there are.
+func msSeriesNames(rows []repairs.Row) (named, split map[int]string) {
+	type names struct {
+		all    map[string]string // key -> name as written first
+		titles map[string]bool
+	}
+	by := map[int]*names{}
+	for i := range rows {
+		d, ok := rows[i].Detail.(*msDecision)
+		if !ok || d == nil || d.name == "" {
+			continue
+		}
+		n := by[d.fromID]
+		if n == nil {
+			n = &names{all: map[string]string{}, titles: map[string]bool{}}
+			by[d.fromID] = n
+		}
+		if key := msNameKey(d.name); n.all[key] == "" {
+			n.all[key] = d.name
+		}
+		if rows[i].Risk == repairs.RiskLow {
+			n.titles[personname.LettersKey(rows[i].Title)] = true
+		}
+	}
+	named, split = map[int]string{}, map[int]string{}
+	for id, n := range by {
+		all := slices.Sorted(maps.Values(n.all))
+		switch {
+		case len(all) > 1:
+			more := ""
+			if len(all) > 5 {
+				all, more = all[:5], ", ..."
+			}
+			split[id] = fmt.Sprintf("the books of the deleted series name different ones: %q%s", all, more)
+		case len(n.titles) > 1:
+			named[id] = all[0]
+		}
+	}
+	return named, split
+}
+
+// msDoubt marks a row that names a series for review, and says why.
+func msDoubt(r *repairs.Row, doubts ...string) {
+	if len(doubts) == 0 {
+		return
+	}
+	if r.Risk == repairs.RiskReview {
+		r.Reason += "; "
+	} else {
+		r.Reason += "; check it: "
+	}
+	r.Risk = repairs.RiskReview
+	r.Reason += strings.Join(doubts, "; ")
 }
 
 // Replan decides one row again from the book as it is now.
@@ -351,6 +438,9 @@ func (f *missingSeriesFixer) row(ctx context.Context, st FixerStores, b database
 		r.Evidence = append(r.Evidence, note)
 	}
 	add(msFolderName(b, author, names.ev))
+	if len(found) == 0 {
+		add(msName{source: msFromOthers, name: state.Others, detail: "the other books of the deleted series"})
+	}
 
 	d := &msDecision{bookID: b.ID, authorID: copyIntPtr(b.AuthorID), fromID: state.SeriesID, fromSeq: copyIntPtr(b.SeriesSequence)}
 	r.Detail = d
@@ -366,37 +456,42 @@ func (f *missingSeriesFixer) row(ctx context.Context, st FixerStores, b database
 	r.Class = best.source
 	d.name, d.seriesID = best.name, best.seriesID
 	d.toSeq = copyIntPtr(b.SeriesSequence)
+	if d.toSeq != nil && *d.toSeq <= 0 {
+		d.toSeq = nil
+	}
 	var doubts []string
-	for _, n := range found[1:] {
+	for _, n := range found {
 		if !sameSeriesName(n.name, best.name) {
 			// What the missing series was called is known; what a file says now
 			// does not change it.
 			if best.source != msFromHistory {
-				doubts = append(doubts, fmt.Sprintf("%s say %q", n.source, n.name))
+				doubts = append(doubts, fmt.Sprintf("%s: %q", n.source, n.name))
 			}
 			continue
 		}
-		if best.position == 0 {
-			best.position = n.position
-		}
-	}
-	if best.position > 0 {
 		switch {
-		case b.SeriesSequence == nil || *b.SeriesSequence <= 0:
-			d.toSeq = &best.position
-		case *b.SeriesSequence != best.position:
-			doubts = append(doubts, fmt.Sprintf("the book is number %d, and the %s say %d", *b.SeriesSequence, best.source, best.position))
+		case n.position == 0:
+		case d.toSeq == nil:
+			d.toSeq = &n.position
+		case *d.toSeq != n.position:
+			doubts = append(doubts, fmt.Sprintf("number %d is kept, and %s says %d", *d.toSeq, n.source, n.position))
 		}
 	}
-	if best.source == msFromFolder {
+	if d.toSeq == nil {
+		d.toSeq = copyIntPtr(b.SeriesSequence)
+	}
+	if best.source != msFromHistory {
+		doubts = append(doubts, msOddName(best.name, b.Title, d.toSeq)...)
+	}
+	switch best.source {
+	case msFromFolder:
 		doubts = append(doubts, "only the folder names it")
+	case msFromOthers:
+		doubts = append(doubts, "only other books name it")
 	}
 	r.Proposed = map[string]string{"series": d.name, "series_sequence": intPtrString(d.toSeq)}
 	r.Reason = fmt.Sprintf("the series was deleted; the %s gives %q", best.source, d.name)
-	if len(doubts) > 0 {
-		r.Risk = repairs.RiskReview
-		r.Reason += "; check it: " + strings.Join(doubts, "; ")
-	}
+	msDoubt(&r, doubts...)
 	if d.seriesID == 0 {
 		s, serr := store.GetSeriesByName(d.name, b.AuthorID)
 		if serr != nil {
@@ -428,10 +523,14 @@ func (n msName) String() string {
 
 // msClean applies the scanner's rules for a series name (resolveSeriesID): no
 // narrator credit, no author's name, and a number at its end is the book's
-// place, not part of the name. A live series row's name is taken as it is.
+// place, not part of the name. A live series row's name is taken as it is,
+// unless it is no name of a series or carries an edition.
 func msClean(n msName, author, title string) (msName, bool) {
 	n.name = strings.TrimSpace(n.name)
-	if n.name == "" || metadata.IsCreditSeriesName(n.name) {
+	if bare := strings.TrimSpace(msEdition.ReplaceAllString(n.name, "")); bare != n.name {
+		n.name, n.seriesID = bare, 0
+	}
+	if metadata.IsCreditSeriesName(n.name) || msNoName(n.name) {
 		return n, false
 	}
 	if n.seriesID == 0 {
@@ -445,15 +544,50 @@ func msClean(n msName, author, title string) (msName, bool) {
 	return n, !personname.NamesCredit(n.name, author)
 }
 
+var (
+	msEdition = regexp.MustCompile(`(?i)\s*[(\[]\s*(?:un)?abridged(?:\s+edition)?\s*[)\]]`)
+	msUnknown = regexp.MustCompile(`(?i)^(?:the|an?|unknown(?:\s+(?:album|artist|author|series|title))?(?:\s*[(\[].*)?)$`)
+	msYear    = regexp.MustCompile(`^[1-9]\d{3}$`)
+	msPartOf  = regexp.MustCompile(`(?i)\b\d+\s*(?:of|/)\s*\d+\b`)
+)
+
+// msNoName reports a text no series is called by: nothing, no letter in it
+// ("002", "- 02/16"), an article alone or a player's "Unknown album". Four
+// digits can be a name ("1632").
+func msNoName(name string) bool {
+	return msUnknown.MatchString(name) || !strings.ContainsFunc(name, unicode.IsLetter) && !msYear.MatchString(name)
+}
+
+// msOddName says what about a proposed name needs a look: it reads like the
+// title or a part of one book, or the title carries another number.
+func msOddName(name, title string, seq *int) []string {
+	var out []string
+	c := metadata.StripSeriesContaminationWith(name, metadata.SeriesHints{})
+	switch {
+	case metadata.SameBookName(name, title) && seq == nil:
+		out = append(out, "the name is the book's own title")
+	case msYear.MatchString(name):
+		out = append(out, "the name is only a number")
+	case msPartOf.MatchString(name), metadata.IsJunkSeriesBase(name), c.Flag, c.Changed(name),
+		strings.Count(name, "(") != strings.Count(name, ")"), strings.Count(name, "[") != strings.Count(name, "]"):
+		out = append(out, "the name reads like a title or a part of a book")
+	}
+	if t := metadata.StripSeriesContaminationWith(title, metadata.SeriesHints{}); seq != nil && t.Position != "" && t.Position != strconv.Itoa(*seq) {
+		out = append(out, fmt.Sprintf("the title says number %s", t.Position))
+	}
+	return out
+}
+
 // sameSeriesName reports whether two names are one series', apart from case,
 // punctuation, "The" in front and "Series" behind.
 func sameSeriesName(a, b string) bool {
-	key := func(s string) string {
-		s = strings.ToLower(strings.TrimSpace(s))
-		s = strings.TrimSuffix(strings.TrimPrefix(s, "the "), " series")
-		return cmp.Or(personname.LettersKey(s), s)
-	}
-	return key(a) == key(b)
+	return msNameKey(a) == msNameKey(b)
+}
+
+func msNameKey(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	s = strings.TrimSuffix(strings.TrimPrefix(s, "the "), " series")
+	return cmp.Or(personname.LettersKey(s), s)
 }
 
 // msVersionNames is the series of the book's other versions. A version group can

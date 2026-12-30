@@ -188,8 +188,9 @@ func TestMissingSeriesFixer_Sources(t *testing.T) {
 	}{
 		first:   {msFromHistory, "Lanterns", "1", repairs.RiskLow},
 		second:  {msFromHistory, "Lanterns", "2", repairs.RiskLow},
-		hidden:  {msFromVersion, "Harbour", "4", repairs.RiskLow},
-		mixed:   {msFromTags, "Moorings", "7", repairs.RiskLow},
+		// One deleted series, two names: both need a look.
+		hidden:  {msFromVersion, "Harbour", "4", repairs.RiskReview},
+		mixed:   {msFromTags, "Moorings", "7", repairs.RiskReview},
 		folder:  {msFromFolder, "Kindling", "3", repairs.RiskReview},
 		nothing: {msNothing, "", "", repairs.RiskReview},
 	} {
@@ -268,4 +269,101 @@ func TestMissingSeriesFixer_LockedAndChanged(t *testing.T) {
 	b, err := l.st.GetBookByID(numbered)
 	require.NoError(t, err)
 	require.Equal(t, l.dead, *b.SeriesID)
+}
+
+// The names of the first preview of a real library that were no series, or not
+// one to take without a look (made-up books, same shapes).
+func TestMissingSeriesFixer_NameShapes(t *testing.T) {
+	for name, tc := range map[string]struct {
+		title, tags, part string
+		number            int
+		want, seq, risk   string
+	}{
+		"article":           {title: "Low Tide", tags: "The"},
+		"number":            {title: "Low Tide", tags: "002"},
+		"track":             {title: "Low Tide", tags: "- 02/16"},
+		"unknown album":     {title: "Low Tide", tags: "Unknown album (03/03/2015 10:11:12)"},
+		"edition":           {title: "Low Tide", tags: "Harbour Lights (Unabridged)", part: "2", want: "Harbour Lights", seq: "2", risk: repairs.RiskLow},
+		"year":              {title: "Low Tide", tags: "1632", part: "2", want: "1632", seq: "2", risk: repairs.RiskReview},
+		"own title":         {title: "Low Tide", tags: "Low Tide", want: "Low Tide", risk: repairs.RiskReview},
+		"own title, first":  {title: "Low Tide", tags: "Low Tide", number: 1, want: "Low Tide", seq: "1", risk: repairs.RiskLow},
+		"part of a book":    {title: "Low Tide", tags: "Harbour: Year Two 2 of 3", want: "Harbour: Year Two 2 of 3", risk: repairs.RiskReview},
+		"cut title":         {title: "Low Tide", tags: "Harbour: A Tale (Harbour", want: "Harbour: A Tale (Harbour", risk: repairs.RiskReview},
+		"title's number":    {title: "Harbour 12", tags: "Harbour", part: "4", want: "Harbour", seq: "4", risk: repairs.RiskReview},
+		"a word like pack":  {title: "Low Tide", tags: "Wolf Pack", number: 3, want: "Wolf Pack", seq: "3", risk: repairs.RiskReview},
+		"the name is plain": {title: "Low Tide", tags: "The Harbour", number: 3, want: "The Harbour", seq: "3", risk: repairs.RiskLow},
+	} {
+		t.Run(name, func(t *testing.T) {
+			l := newMSLibrary(t)
+			id := l.book(msBook{title: tc.title, series: l.dead, number: tc.number, tagSeries: tc.tags, tagPart: tc.part})
+			_, rows := l.plan()
+			r := rows[id]
+			if tc.want == "" {
+				assert.Equal(t, msNothing, r.Class, "%+v", r.Evidence)
+				return
+			}
+			assert.Equal(t, tc.want, r.Proposed["series"], "%+v", r.Evidence)
+			assert.Equal(t, tc.seq, r.Proposed["series_sequence"])
+			assert.Equal(t, tc.risk, r.Risk, r.Reason)
+		})
+	}
+}
+
+// A version in a series that is no series is no source, and one whose series
+// carries an edition gives the name without it.
+func TestMissingSeriesFixer_VersionInABadSeries(t *testing.T) {
+	l := newMSLibrary(t)
+	junk, edition := l.series("The"), l.series("Harbour (Abridged)")
+	l.book(msBook{title: "Low Tide", series: junk, group: "g1"})
+	a := l.book(msBook{title: "Low Tide", series: l.dead, group: "g1", hidden: true})
+	l.book(msBook{title: "High Tide", series: edition, number: 2, group: "g2"})
+	b := l.book(msBook{title: "High Tide", series: l.dead2, group: "g2", hidden: true})
+	res, rows := l.plan()
+	assert.Equal(t, msNothing, rows[a].Class)
+	assert.Equal(t, "Harbour", rows[b].Proposed["series"])
+	require.Equal(t, 1, l.apply(res, b).Applied)
+	name, number := l.in(b)
+	assert.Equal(t, "Harbour", name)
+	assert.Equal(t, 2, number)
+}
+
+// Two sources of one series that give different numbers need a look, also when
+// the book has none.
+func TestMissingSeriesFixer_SourcesDisagreeOnTheNumber(t *testing.T) {
+	l := newMSLibrary(t)
+	id := l.book(msBook{title: "Ember", folder: "Rowan Pell/Kindling/03 - Ember", series: l.dead, tagSeries: "Kindling", tagPart: "4"})
+	_, rows := l.plan()
+	assert.Equal(t, repairs.RiskReview, rows[id].Risk, rows[id].Reason)
+	assert.Equal(t, "4", rows[id].Proposed["series_sequence"])
+	assert.Contains(t, rows[id].Reason, "folder says 3")
+}
+
+// The books of one deleted series were in one series: what two of them agree on
+// is offered for a third that names none, and names that differ need a look.
+func TestMissingSeriesFixer_OtherBooksOfTheSeries(t *testing.T) {
+	l := newMSLibrary(t)
+	l.book(msBook{title: "Night Falls", series: l.dead, number: 1, tagSeries: "Lanterns"})
+	l.book(msBook{title: "Day Breaks", series: l.dead, number: 2, tagSeries: "The Lanterns"})
+	third := l.book(msBook{title: "Dusk", series: l.dead, number: 3})
+	one := l.book(msBook{title: "Ember", series: l.dead2, number: 1, tagSeries: "Kindling"})
+	other := l.book(msBook{title: "Ash", series: l.dead2, number: 2, tagSeries: "Bonfire"})
+	none := l.book(msBook{title: "Smoke", series: l.dead2, number: 3})
+	l.book(msBook{title: "Low Tide", series: l.dead3, number: 1, tagSeries: "Harbour"})
+	alone := l.book(msBook{title: "High Tide", series: l.dead3, number: 2})
+
+	res, rows := l.plan()
+	assert.Equal(t, msFromOthers, rows[third].Class)
+	assert.Equal(t, "3", rows[third].Proposed["series_sequence"])
+	assert.Equal(t, repairs.RiskReview, rows[third].Risk)
+	for _, id := range []string{one, other} {
+		assert.Equal(t, repairs.RiskReview, rows[id].Risk)
+		assert.Contains(t, rows[id].Reason, "Bonfire")
+	}
+	assert.Equal(t, msNothing, rows[none].Class, "the others disagree")
+	assert.Equal(t, msNothing, rows[alone].Class, "one book is no agreement")
+
+	require.Equal(t, 2, l.apply(res, third, one).Applied)
+	name, number := l.in(third)
+	assert.Equal(t, "Lanterns", name)
+	assert.Equal(t, 3, number)
 }
