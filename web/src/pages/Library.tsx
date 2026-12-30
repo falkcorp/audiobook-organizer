@@ -29,6 +29,7 @@ import {
 import { scopeColumnSorts } from '../config/columnDefinitions';
 import { FilterTagBar, useContextMenu, type ContextMenuPosition } from '@mediacore/ui-kit';
 import { PendingScanList } from '../components/library/PendingScanList';
+import { ReadingHistoryDownload } from '../components/library/ReadingHistoryDownload';
 import {
   useLibraryQuery,
   buildLibraryListOptions,
@@ -2490,6 +2491,7 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
           </Box>
         )}
         <Box sx={{ display: 'flex', justifyContent: 'flex-end', mb: -1 }}>
+          <ReadingHistoryDownload searchQuery={searchQuery} />
           <Tooltip title="Refresh list">
             <IconButton
               size="small"

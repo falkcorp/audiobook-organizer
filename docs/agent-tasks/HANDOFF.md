@@ -305,13 +305,12 @@ this section. Read [every-job-beside-scan/README](every-job-beside-scan/README.m
 
 ### P2 (2026-12-29): an MCP server so AI apps can use the organizer
 
-**Planned, not cleared to build.** The owner asked for the design, plan and tasks; wait for
-their go before starting a row, then remove this line. Read the
+**Being built by Claude since 2026-12-30** (owner's go); do not start a row here. Read the
 [plan](../plans/2026-12-29-mcp-server.md) and the [index](mcp-server/README.md) first.
 
 | # | Task | Model | File | Notes |
 | --- | --- | --- | --- | --- |
-| 33a | Download your reading history (CSV, JSON) | Sonnet | [mcp-server/TASK-01](mcp-server/TASK-01-reading-history-export.md) | No deps; useful without MCP |
+| 33a (done) | Download your reading history (CSV, JSON) | Sonnet | [mcp-server/TASK-01](mcp-server/TASK-01-reading-history-export.md) | No deps; useful without MCP |
 | 33b | Playlist routes check `playlists.create`; viewers get it | Opus | [mcp-server/TASK-02](mcp-server/TASK-02-playlist-permission.md) | No deps |
 | 33c | MCP endpoint, tool registry, `whoami`, `find_books`, `get_book` | Opus | [mcp-server/TASK-03](mcp-server/TASK-03-endpoint-and-registry.md) | No deps; off by default |
 | 33d | Test the Cloudflare sign-in on a path | Claude | [mcp-server/TASK-04](mcp-server/TASK-04-access-spike.md) | Before 33e |
@@ -374,7 +373,6 @@ plan, and say so in the PR.
 
 | Item | Waiting on |
 | --- | --- |
-| MCP server for AI apps, rows 33a-33m ([plan](../plans/2026-12-29-mcp-server.md)) | owner's go to build |
 | mediacore repo split cutover (`docs/specs/platform-core/12-repo-split.md`) | owner claims the npm org; the cutover is done by Claude with the owner |
 | `ORGANIZE-OCCUPIED-AND-PATH-OWNER` (TODO.md inbox) | needs a production listing first (Claude), then per-book owner decisions |
 | Audio evidence for retagged chapter copies ([post-r4/TASK-05-audio-hash-plan](post-r4/TASK-05-audio-hash-plan.md)) | owner review of the plan |

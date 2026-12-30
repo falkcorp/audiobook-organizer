@@ -22,6 +22,8 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/masterlist"
+	"github.com/falkcorp/audiobook-organizer/internal/readinghistory"
+	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 )
 
@@ -271,6 +273,16 @@ func (s *Server) deleteMasterList(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"deleted": id})
+}
+
+// newReadingHistoryHandler wires the caller's own reading history. The typed
+// nil of a store with no Pebble under it is dropped here, not boxed.
+func (s *Server) newReadingHistoryHandler() *handlers.ReadingHistoryHandler {
+	var elsewhere readinghistory.ElsewhereStore
+	if st := database.NewMasterListStoreFromStore(s.storeForWiring()); st != nil {
+		elsewhere = st
+	}
+	return handlers.NewReadingHistoryHandler(s.storeForWiring(), elsewhere)
 }
 
 // masterListElsewhereDefaultLimit and masterListElsewhereMaxLimit bound one page
