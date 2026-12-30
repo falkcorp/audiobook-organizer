@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"os"
 	"os/exec"
@@ -17,7 +16,11 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
 )
+
+var ollamaLog = logger.New("ollama")
 
 // OllamaDaemonConfig holds constructor parameters for OllamaDaemon.
 type OllamaDaemonConfig struct {
@@ -106,7 +109,7 @@ func (d *OllamaDaemon) ensure(ctx context.Context) error {
 		return nil
 	}
 	if pid, err := d.readPID(); err == nil && d.child == nil && d.isOurs(pid) && d.waitReady(ctx, adoptTimeout) == nil {
-		slog.Info("ollama: adopted existing process", "pid", pid)
+		ollamaLog.Info("adopted existing process %d", pid)
 		return nil
 	}
 	if err := ctx.Err(); err != nil {
@@ -123,7 +126,7 @@ func (d *OllamaDaemon) ensure(ctx context.Context) error {
 	child := &ollamaChild{proc: cmd.Process, exited: make(chan struct{})}
 	d.child = child
 	if err := os.WriteFile(d.cfg.PIDFile, []byte(strconv.Itoa(cmd.Process.Pid)), 0o644); err != nil {
-		slog.Warn("ollama: could not write PID file", "err", err)
+		ollamaLog.Warn("could not write PID file: %v", err)
 	}
 	go d.supervise(cmd, child)
 
@@ -147,7 +150,7 @@ func (d *OllamaDaemon) stop(ctx context.Context) {
 			return
 		}
 		if !d.isOurs(pid) {
-			slog.Info("ollama: stale PID file, removing", "pid", pid)
+			ollamaLog.Info("stale PID file names process %d, removing it", pid)
 			d.removePIDFile()
 			return
 		}
@@ -176,7 +179,7 @@ func (d *OllamaDaemon) stop(ctx context.Context) {
 	case <-ctx.Done():
 		_ = child.proc.Kill()
 	}
-	slog.Info("ollama: stopped")
+	ollamaLog.Info("stopped")
 }
 
 func (d *OllamaDaemon) supervise(cmd *exec.Cmd, child *ollamaChild) {
@@ -187,14 +190,14 @@ func (d *OllamaDaemon) supervise(cmd *exec.Cmd, child *ollamaChild) {
 	if d.child != child {
 		return // stopped on purpose, or replaced
 	}
-	slog.Warn("ollama: process exited unexpectedly; the next Acquire starts it again", "err", err)
+	ollamaLog.Warn("process exited unexpectedly, the next user starts it again: %v", err)
 	d.child = nil
 	d.removePIDFile()
 }
 
 func (d *OllamaDaemon) removePIDFile() {
 	if err := os.Remove(d.cfg.PIDFile); err != nil && !errors.Is(err, os.ErrNotExist) {
-		slog.Warn("ollama: could not remove PID file", "err", err)
+		ollamaLog.Warn("could not remove PID file: %v", err)
 	}
 }
 
@@ -217,7 +220,7 @@ func (d *OllamaDaemon) Answers(ctx context.Context) bool {
 func (d *OllamaDaemon) waitReady(ctx context.Context, timeout time.Duration) error {
 	for deadline := time.Now().Add(timeout); time.Now().Before(deadline); {
 		if d.Answers(ctx) {
-			slog.Info("ollama: ready", "port", d.cfg.Port)
+			ollamaLog.Info("ready on port %d", d.cfg.Port)
 			return nil
 		}
 		select {

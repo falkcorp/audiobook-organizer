@@ -154,7 +154,7 @@ var layerOf = map[string]int{
 	"internal/testutil/durtest":        0, // computed: imports no module package
 	"internal/testutil/tooltest":       0, // computed: imports no module package
 	"internal/titleutil":               0, // table: leaf
-	"internal/tools":                   0, // computed: imports no module package
+	"internal/tools":                   0, // override: imports only internal/logger (layer 0), for the managed Ollama's log lines
 	"internal/trackseq":                0, // computed: imports no module package
 	"internal/util":                    0, // table: leaf
 
@@ -543,6 +543,10 @@ var layerOverride = map[string]int{
 	// '{{.Imports}}'), for its restore-point warnings: the ImportFloor would
 	// put it at 3 for logging through the sanitising helpers.
 	"internal/taskkit": 0,
+	// tools imports only internal/logger, a layer-0 leaf (go list -f
+	// '{{.Imports}}'), for the managed Ollama's log lines: the ImportFloor would
+	// put it at 3, above internal/config (layer 1), which imports it.
+	"internal/tools": 0,
 	// The kind-rename generator imports kindrename, which imports no module
 	// package (go list -f '{{.Imports}}' on both): the ImportFloor would put
 	// each at 3 for importing one leaf of its own.
