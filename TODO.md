@@ -566,10 +566,7 @@ into one of the curated sections below, is a normal direct edit.
 
 - [ ] **KNOWN-DURATION-IMPOSSIBLE-CALLERS** `KnownDurationAtPath`'s other callers (the duration backfill and `folder_books_fixer`) still accept a stored duration longer than the file's size can hold; the scanner's grouping now rejects those through `store.DurationTooLongForFile` (#5175). Route the two callers through the same plausibility check. Related, only if the cost shows: a file whose duration is rejected as implausible is probed again on every scan that reaches it (noted at `groupFileDurationSec`); a failure cache keyed by path, size and mtime would fix it.
 
-- [ ] **MANUAL-IMPORT-BUTTON** What is left of the owner's "give it a file or folder and it finds everything in it" (2026-12-02). The "Manual import" dialog on the Library page does that since issue 5917: it runs the tracked `library.import` job on one file or a whole tree through the normal scan, and ends with found, imported, already in the library, left out (with the reason) and failed, with links. Left:
-  - Three dialogs do one job: "Import Files" (`/import/file`), "Import folder" (`/import/folder`, one folder as one book) and "Manual import". Make them one "Import" button, with one-folder-one-book as an option.
-  - An organize choice per import. Today `library.import` follows the auto-organize setting.
-  - A per-download "Import" button in the Deluge view that opens the dialog with that download's path (`/library?import=1&import_path=...`).
+- [x] **MANUAL-IMPORT-BUTTON** Done: the Library page has one "Import" button. It finds every book at a path, or takes the path as one book (with a choice to organize it), and each finished download in the Deluge list has an "Import" button that opens it. The find-every-book run still follows the auto-organize setting.
 
 - [ ] **Mixed-format books from #5175: build the repair.** A scan between the
       #5175 deploy and the #5191 fix could fold an album's untagged files into

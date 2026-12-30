@@ -1,4 +1,4 @@
-// file: web/src/components/library/ManualImportDialog.tsx
+// file: web/src/components/library/ImportDialog.tsx
 // guid: 37e37d89-dd9b-45e2-b65d-d4a475e688bd
 
 import { useEffect, useRef, useState } from 'react';
@@ -6,12 +6,16 @@ import {
   Alert,
   Box,
   Button,
+  Checkbox,
   Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
+  FormControlLabel,
   LinearProgress,
   Link,
+  Radio,
+  RadioGroup,
   TextField,
   Typography,
 } from '@mui/material';
@@ -22,7 +26,7 @@ import { isTerminal } from '../../utils/operationPolling';
 import { HELD_WHY } from '../inbox/heldWhy';
 import { ServerFileBrowser } from '../common/ServerFileBrowser';
 
-export interface ManualImportDialogProps {
+export interface ImportDialogProps {
   initialPath: string;
   /** The path was picked, or its import started. */
   onPath: (path: string) => void;
@@ -97,18 +101,47 @@ function ImportResult({ result }: { result: api.LibraryImportResult }) {
   );
 }
 
+// What the server takes as one audio file; anything else is asked for as a folder.
+const AUDIO_FILE = /\.(m4b|m4a|mp3|mp4|aac|flac|ogg|opus|wma|wav|aax|aaxc)$/i;
+
+interface OneBook {
+  id: string;
+  title: string;
+  file_count?: number;
+  organize_skipped?: string;
+}
+
+function OneBookResult({ book }: { book: OneBook }) {
+  return (
+    <Alert severity={book.organize_skipped ? 'warning' : 'success'} sx={{ mt: 2 }} data-testid="one-book-result">
+      Imported{' '}
+      <Link component={RouterLink} to={bookPath(book.id)}>
+        {book.title || 'Untitled book'}
+      </Link>
+      {book.file_count ? ` as one book (${n(book.file_count, 'file')}).` : '.'}
+      {book.organize_skipped && ` It was not organized: ${book.organize_skipped}`}
+    </Alert>
+  );
+}
+
 /**
- * Imports one file, or every book below one folder, from a path on the server
- * (the library.import job), and shows what came of it. Mount it only while it is
- * open. Closing it does not stop a running import.
+ * The one import dialog, for a path on the server. By default it runs the
+ * library.import job, which finds every book at or below the path, and shows what
+ * came of it. "One book" makes the path a single book instead: a folder whose
+ * chapters each carry their own title would otherwise be split. Mount it only
+ * while it is open. Closing it does not stop a running job.
  */
-export function ManualImportDialog({ initialPath, onPath, onClose, onImported }: ManualImportDialogProps) {
+export function ImportDialog({ initialPath, onPath, onClose, onImported }: ImportDialogProps) {
   const [path, setPath] = useState(initialPath);
   const [starting, setStarting] = useState(false);
   const [runId, setRunId] = useState<string | null>(null);
   const [run, setRun] = useState<api.OperationV2 | null>(null);
   const [result, setResult] = useState<api.LibraryImportResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [asOne, setAsOne] = useState(false);
+  // Opt-in: an import moves no file unless asked.
+  const [organize, setOrganize] = useState(false);
+  const [oneBook, setOneBook] = useState<OneBook | null>(null);
   const imported = useRef(onImported);
   useEffect(() => {
     imported.current = onImported;
@@ -149,9 +182,12 @@ export function ManualImportDialog({ initialPath, onPath, onClose, onImported }:
   }, [runId]);
 
   const busy = starting || runId !== null;
-  const done = !busy && run !== null && isTerminal(run.status);
+  const done = !busy && (oneBook !== null || (run !== null && isTerminal(run.status)));
   const total = run?.progress_total ?? 0;
   const current = run?.progress_current ?? 0;
+
+  // A one-book import answers when it is finished, so there is no job to go back to.
+  const blocked = asOne && starting;
 
   const start = async () => {
     const wanted = path.trim();
@@ -160,8 +196,15 @@ export function ManualImportDialog({ initialPath, onPath, onClose, onImported }:
     setError(null);
     setResult(null);
     setRun(null);
+    setOneBook(null);
     onPath(wanted);
     try {
+      if (asOne) {
+        const add = AUDIO_FILE.test(wanted) ? api.importFile : api.importFolder;
+        setOneBook(await add(wanted, organize));
+        imported.current();
+        return;
+      }
       const { operation_id: id } = await api.startLibraryImport(wanted);
       if (!id) throw new Error('The import did not start.');
       setRunId(id);
@@ -173,8 +216,8 @@ export function ManualImportDialog({ initialPath, onPath, onClose, onImported }:
   };
 
   return (
-    <Dialog open onClose={onClose} maxWidth="md" fullWidth aria-labelledby="manual-import-title">
-      <DialogTitle id="manual-import-title">Manual import</DialogTitle>
+    <Dialog open onClose={blocked ? undefined : onClose} maxWidth="md" fullWidth aria-labelledby="import-title">
+      <DialogTitle id="import-title">Import</DialogTitle>
       <DialogContent>
         <TextField
           fullWidth
@@ -184,9 +227,35 @@ export function ManualImportDialog({ initialPath, onPath, onClose, onImported }:
           value={path}
           onChange={(e) => setPath(e.target.value)}
           placeholder="/path/to/audiobook-or-folder"
-          helperText="One audio file, or a folder: every book below it is imported. Unfinished downloads are left out."
+          helperText="One audio file, or a folder."
           disabled={busy}
         />
+        <RadioGroup
+          aria-label="What to import"
+          value={asOne ? 'one' : 'all'}
+          onChange={(e) => setAsOne(e.target.value === 'one')}
+        >
+          <FormControlLabel
+            value="all"
+            control={<Radio size="small" />}
+            disabled={busy || done}
+            label="Every book found there. Unfinished downloads are left out."
+          />
+          <FormControlLabel
+            value="one"
+            control={<Radio size="small" />}
+            disabled={busy || done}
+            label="One book: all audio files directly in the folder, in chapter order"
+          />
+        </RadioGroup>
+        {asOne && (
+          <FormControlLabel
+            sx={{ ml: 2 }}
+            control={<Checkbox size="small" checked={organize} onChange={(e) => setOrganize(e.target.checked)} />}
+            disabled={busy || done}
+            label="Organize into library after import"
+          />
+        )}
         {!busy && !done && (
           <ServerFileBrowser
             initialPath="/"
@@ -204,7 +273,7 @@ export function ManualImportDialog({ initialPath, onPath, onClose, onImported }:
         {busy && (
           <Box sx={{ mt: 2 }}>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-              {run?.progress_message || run?.current_phase || 'Waiting for progress...'}
+              {asOne ? 'Reading the files...' : run?.progress_message || run?.current_phase || 'Waiting for progress...'}
             </Typography>
             <LinearProgress
               aria-label="Importing"
@@ -218,12 +287,13 @@ export function ManualImportDialog({ initialPath, onPath, onClose, onImported }:
             {error}
           </Alert>
         )}
-        {done && !result && !error && (
+        {done && !oneBook && !result && !error && (
           <Alert severity="info" sx={{ mt: 2 }}>
             The import finished, but its result could not be read.
           </Alert>
         )}
         {result && <ImportResult result={result} />}
+        {oneBook && <OneBookResult book={oneBook} />}
       </DialogContent>
       <DialogActions>
         {run && (
@@ -231,13 +301,14 @@ export function ManualImportDialog({ initialPath, onPath, onClose, onImported }:
             Show the job
           </Button>
         )}
-        <Button onClick={onClose}>{busy ? 'Continue in the background' : done ? 'Close' : 'Cancel'}</Button>
+        <Button onClick={onClose} disabled={blocked}>{busy && !blocked ? 'Continue in the background' : done ? 'Close' : 'Cancel'}</Button>
         {done ? (
           <Button
             variant="contained"
             onClick={() => {
               setRun(null);
               setResult(null);
+              setOneBook(null);
               setError(null);
             }}
           >

@@ -305,4 +305,44 @@ describe('DelugeSettingsTab', () => {
       expect(screen.queryByText('Discovery label')).not.toBeInTheDocument();
     });
   });
+
+  it('offers the import dialog on finished downloads only', async () => {
+    const row = (name: string, extra: object) => ({
+      hash: `${name}0123456789`,
+      name,
+      save_path: '/container/done',
+      content_path: `/downloads/done/${name}`,
+      state: 'Seeding',
+      progress: 100,
+      ...extra,
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) =>
+        url.endsWith('/deluge/status')
+          ? configured.clone()
+          : envelope({
+              torrents: {
+                a: row('Night & Day', {}),
+                b: row('Still Coming', { state: 'Downloading', progress: 40 }),
+                c: row('On The Move', { state: 'Moving' }),
+              },
+            })
+      )
+    );
+    const user = userEvent.setup();
+    renderWithProviders(<DelugeSettingsTab />);
+    const button = screen.getByRole('button', { name: /view torrents/i });
+    await waitFor(() => expect(button).toBeEnabled());
+    await user.click(button);
+
+    expect(await screen.findByText('Still Coming')).toBeInTheDocument();
+    const links = screen.getAllByRole('link', { name: /^Import / });
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveAccessibleName('Import Night & Day');
+    const to = new URL(links[0].getAttribute('href')!, 'http://x');
+    expect(to.pathname).toMatch(/library$/);
+    expect(to.searchParams.get('import')).toBe('1');
+    expect(to.searchParams.get('import_path')).toBe('/downloads/done/Night & Day');
+  });
 });

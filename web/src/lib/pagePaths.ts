@@ -52,6 +52,11 @@ export function bookPath(id: string | number, query?: string): string {
   return withQuery(`${pagePaths.library}/${encodeURIComponent(String(id))}`, query);
 }
 
+/** The library with its Import dialog open on one server path. */
+export function importDialogPath(serverPath: string): string {
+  return withQuery(pagePaths.library, new URLSearchParams({ import: '1', import_path: serverPath }).toString());
+}
+
 /** One author's page. */
 export function authorPath(id: string | number): string {
   return `${pagePaths.authors}/${encodeURIComponent(String(id))}`;
