@@ -35,6 +35,10 @@ func (f *fetchRows) List(_ context.Context, q tasks.RunQuery) iter.Seq2[tasks.Ru
 	}
 }
 
+func (f *fetchRows) Run(_ context.Context, id tasks.RunID) (tasks.RunRecord, error) {
+	return runOf(f.recs, id)
+}
+
 func flipServerWithRows(rows TaskRows) *Server {
 	return &Server{
 		taskRows: func() TaskRows { return rows },

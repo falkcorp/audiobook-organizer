@@ -70,6 +70,10 @@ func (r revertFakeRows) List(_ context.Context, q tasks.RunQuery) iter.Seq2[task
 	}
 }
 
+func (r revertFakeRows) Run(_ context.Context, id tasks.RunID) (tasks.RunRecord, error) {
+	return runOf(r.recs, id)
+}
+
 func newRevertRunner(c *revertFakeClient, recs ...tasks.RunRecord) coreRevertRunner {
 	return coreRevertRunner{client: func() tasks.Client { return c }, rows: func() TaskRows { return revertFakeRows{recs: recs} }}
 }

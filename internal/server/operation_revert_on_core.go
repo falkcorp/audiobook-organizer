@@ -231,26 +231,20 @@ func blockerName(ctx context.Context, c tasks.Client, v tasks.RunView) string {
 // whether it failed with its error text.
 func (r coreRevertRunner) ended(ctx context.Context, out operations.RevertRun, v tasks.RunView) (operations.RevertRun, error) {
 	out.Failed = v.State != tasks.StateSucceeded
-	q := tasks.RunQuery{Kinds: []tasks.Kind{operationRevertKind}, RunFilter: tasks.RunFilter{Since: v.Created, Limit: 100}}
-	for rec, err := range r.rows().List(ctx, q) {
-		if err != nil {
-			return out, err
+	rec, err := r.rows().Run(ctx, v.ID)
+	if err != nil && !errors.Is(err, tasks.ErrRunNotFound) {
+		return out, err
+	}
+	var res operationRevertResult
+	if len(rec.Result) > 0 {
+		if err := json.Unmarshal(rec.Result, &res); err != nil {
+			return out, fmt.Errorf("revert run %s: decode its result: %w", v.ID, err)
 		}
-		if rec.ID != v.ID {
-			continue
-		}
-		var res operationRevertResult
-		if len(rec.Result) > 0 {
-			if err := json.Unmarshal(rec.Result, &res); err != nil {
-				return out, fmt.Errorf("revert run %s: decode its result: %w", v.ID, err)
-			}
-		}
-		out.Result, out.Refusal = res.Result, res.Refusal
-		out.Message = res.Message
-		if out.Message == "" {
-			out.Message = rec.Error
-		}
-		break
+	}
+	out.Result, out.Refusal = res.Result, res.Refusal
+	out.Message = res.Message
+	if out.Message == "" {
+		out.Message = rec.Error
 	}
 	if out.Failed && out.Message == "" {
 		out.Message = fmt.Sprintf("the revert run ended %s", v.State)

@@ -87,6 +87,20 @@ func (m *memRuns) List(_ context.Context, q tasks.RunQuery) iter.Seq2[tasks.RunR
 	}
 }
 
+func (m *memRuns) Run(_ context.Context, id tasks.RunID) (tasks.RunRecord, error) {
+	return runOf(m.recs, id)
+}
+
+// runOf is a run store's point read over recs.
+func runOf(recs []tasks.RunRecord, id tasks.RunID) (tasks.RunRecord, error) {
+	for _, r := range recs {
+		if r.ID == id {
+			return r, nil
+		}
+	}
+	return tasks.RunRecord{}, tasks.ErrRunNotFound
+}
+
 func (m *memRuns) Rows(context.Context, tasks.RunID) iter.Seq2[tasks.Row, error] {
 	return func(func(tasks.Row, error) bool) {}
 }

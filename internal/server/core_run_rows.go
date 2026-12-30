@@ -88,23 +88,20 @@ func (s *Server) coreRunRow(ctx context.Context, id, defID string) (*database.Op
 	if rows == nil {
 		return nil, taskstart.ErrNoClient
 	}
-	for rec, err := range rows.List(ctx, tasks.RunQuery{Kinds: []tasks.Kind{v.Kind}, RunFilter: tasks.RunFilter{Since: v.Created, Limit: 1000}}) {
-		if err != nil {
-			return nil, err
-		}
-		if rec.ID != v.ID {
-			continue
-		}
-		row.Params = string(rec.Params)
-		if len(rec.Result) > 0 {
-			r := string(rec.Result)
-			row.ResultData = &r
-		}
-		if rec.Error != "" {
-			e := rec.Error
-			row.ErrorMessage = &e
-		}
-		break
+	rec, err := rows.Run(ctx, v.ID)
+	if errors.Is(err, tasks.ErrRunNotFound) {
+		return row, nil // pruned since the view was read
+	}
+	if err != nil {
+		return nil, err
+	}
+	row.Params = string(rec.Params)
+	if len(rec.Result) > 0 {
+		r := string(rec.Result)
+		row.ResultData = &r
+	}
+	if rec.Error != "" {
+		row.ErrorMessage = &rec.Error
 	}
 	return row, nil
 }
