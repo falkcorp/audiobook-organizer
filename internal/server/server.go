@@ -194,7 +194,8 @@ type Server struct {
 	restoreChanges operationChangeReader
 	restoreRestart func(string)
 	restoreMu      sync.Mutex
-	restorePending bool
+	restorePending atomic.Bool
+	restoreGrant   atomic.Pointer[restoreGrant]
 	// cfRecovery is the Cloudflare service-token page recovery the routes
 	// setup built (nil func without Cloudflare Access); UIPageMiddleware
 	// reads it. A pointer so books can read it from the UI handler while the

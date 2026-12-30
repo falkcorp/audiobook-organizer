@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -26,8 +28,16 @@ import (
 
 type offerPoints struct {
 	runPoints
-	point  backup.Point
-	staged int
+	point    backup.Point
+	staged   int
+	stageErr error
+}
+
+func (p *offerPoints) ReadPoint(_ context.Context, name string, owner storage.Owner, use func(storage.LegacyRange) error) error {
+	if name != p.point.Name || owner != "books" {
+		return storage.ErrCheckpointGone
+	}
+	return use(storage.LegacyRange{})
 }
 
 func (p *offerPoints) List(context.Context) ([]backup.Point, error) {
@@ -49,6 +59,9 @@ func (p *offerPoints) PreviewRestoreFromPoint(_ context.Context, name string) (b
 func (p *offerPoints) StageRestoreFromPoint(ctx context.Context, name string, _ backup.RestoreOptions) (backup.PendingRestore, error) {
 	if proof := backup.RestoreProofFrom(ctx); !proof.Admin || !proof.Owner || name != p.point.Name {
 		return backup.PendingRestore{}, backup.ErrRestoreNotAuthorized
+	}
+	if p.stageErr != nil {
+		return backup.PendingRestore{}, p.stageErr
 	}
 	p.staged++
 	return backup.PendingRestore{}, nil
@@ -77,24 +90,92 @@ func TestRestoreOfferThreshold(t *testing.T) {
 type offerStore struct {
 	database.Store
 	changes map[string][]*database.OperationChange
+	paths   *[]database.ChangedPath
+}
+
+func (s offerStore) PathsChangedSince(context.Context, storage.LegacyRange) ([]database.ChangedPath, error) {
+	return *s.paths, nil
+}
+
+func (s offerStore) ScanOperationChanges(fn func(*database.OperationChange) error) error {
+	for _, rows := range s.changes {
+		for _, row := range rows {
+			if err := fn(row); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (s offerStore) GetOperationChanges(id string) ([]*database.OperationChange, error) {
 	return s.changes[id], nil
 }
 
+// restoreClient is a task client whose started run is the restore itself.
+type restoreClient struct {
+	revertFakeClient
+	run func(operationRevertParams) tasks.RunView
+}
+
+func (c *restoreClient) Start(ctx context.Context, kind tasks.Kind, req tasks.StartRequest) (tasks.RunRef, error) {
+	ref, err := c.revertFakeClient.Start(ctx, kind, req)
+	var p operationRevertParams
+	if err == nil {
+		err = json.Unmarshal(req.Params, &p)
+	}
+	c.views, c.gets = []tasks.RunView{c.run(p)}, 0
+	return ref, err
+}
+
 func TestRestoreOperation(t *testing.T) {
+	fastRevertPolling(t, time.Second)
 	now := time.Now().UTC()
+	after, before := now.Add(time.Second).UnixNano(), now.Add(-time.Second).UnixNano()
 	p := &offerPoints{point: backup.Point{Name: "before", RunID: "run", Status: "pinned", TakenAt: now, JournalSeq: 10}}
 	raw, err := json.Marshal(pointResult{Point: "before", Offer: &taskkit.Offer{Point: "before", TakenAt: now, Reason: "failed"}})
 	require.NoError(t, err)
 	run := tasks.RunView{ID: "run", Kind: "books.write", State: tasks.StateFailed}
-	rev := tasks.RunView{ID: "rev-1", Kind: operationRevertKind, State: tasks.StateFailed}
-	client := &revertFakeClient{views: []tasks.RunView{rev}, others: map[tasks.RunID]tasks.RunView{"run": run}}
-	rows := revertFakeRows{recs: []tasks.RunRecord{{RunView: run, Result: raw}, {RunView: tasks.RunView{ID: "later", Started: now.Add(time.Minute)}}, {RunView: tasks.RunView{ID: "early", Started: now.Add(time.Minute)}}, {RunView: rev, Result: json.RawMessage(`{"result":{"failed":1}}`)}}}
-	store := offerStore{changes: map[string][]*database.OperationChange{"run": {{ID: "file", ChangeType: "tag_write"}}, "later": {{CreatedSeq: 11}}, "early": {{CreatedSeq: 9}}}}
+	view := func(id string, finished time.Time) tasks.RunView {
+		return tasks.RunView{ID: tasks.RunID(id), Started: now.Add(-time.Minute), Finished: finished}
+	}
+	rev := tasks.RunRecord{RunView: tasks.RunView{ID: "rev-1", Kind: operationRevertKind, State: tasks.StateFailed}}
+	rows := &revertFakeRows{recs: []tasks.RunRecord{
+		{RunView: run, Result: raw}, rev,
+		{RunView: view("later", now.Add(time.Minute))},
+		{RunView: view("early", now.Add(time.Minute))},
+		{RunView: view("ended", now.Add(-time.Second))},
+		{RunView: view("no-journal", time.Time{}), Result: json.RawMessage(`{"restore_point":"x"}`)},
+	}}
+	lib := t.TempDir()
+	was, is := filepath.Join(lib, "old", "1.mp3"), filepath.Join(lib, "new", "1.mp3")
+	require.NoError(t, os.MkdirAll(filepath.Dir(is), 0o755))
+	require.NoError(t, os.WriteFile(is, []byte("one"), 0o644))
+	paths := []database.ChangedPath{{BookID: "bruce", FileID: "f", Old: was, New: is}, {BookID: "bruce", FileID: "g", Old: filepath.Join(lib, "lost.mp3")}}
+	store := offerStore{paths: &paths, changes: map[string][]*database.OperationChange{
+		"later": {{CreatedSeq: before}, {CreatedSeq: after}}, "early": {{CreatedSeq: before}}, "ended": {{CreatedSeq: after}},
+		// A row that is no file change, and one that cannot be reverted, do not
+		// stop a restore: the database they describe is replaced.
+		"run": {{CreatedSeq: after, ChangeType: "metadata_update"}, {CreatedSeq: after, ChangeType: "tag_write", BookID: "bruce", FieldName: "nonsense"}},
+	}}
 	restarts := 0
+	client := &restoreClient{revertFakeClient: revertFakeClient{others: map[tasks.RunID]tasks.RunView{"run": run}}}
+	for _, r := range rows.recs[2:] {
+		client.others[r.ID] = r.RunView
+	}
 	s := &Server{store: store, restorePoints: p, restoreRestart: func(string) { restarts++ }, taskClient: func() tasks.Client { return client }, taskRows: func() TaskRows { return rows }}
+	var last *restoreFilesResult
+	client.run = func(params operationRevertParams) tasks.RunView {
+		require.Equal(t, operationRevertParams{OperationID: "run", RestorePoint: "before"}, params)
+		last, err = s.restoreToPoint(context.Background(), params.RestorePoint)
+		v := rev.RunView
+		if err == nil {
+			v.State = tasks.StateSucceeded
+		} else {
+			rows.recs[1].Error = err.Error()
+		}
+		return v
+	}
 	var who *coreauth.Principal
 	router := gin.New()
 	router.Use(func(c *gin.Context) {
@@ -111,39 +192,105 @@ func TestRestoreOperation(t *testing.T) {
 		return w.Body.String()
 	}
 	body := call("GET", "restore-preview", "", 200)
-	require.Contains(t, body, `"has_file_changes":true`)
-	require.Contains(t, body, "later")
-	require.NotContains(t, body, "early")
-	call("POST", "restore", `{"confirm":"wrong"}`, 400)
-	require.Empty(t, client.started)
+	var preview struct {
+		Other   []laterRun `json:"other_runs"`
+		Move    int        `json:"files_to_move"`
+		Missing []string   `json:"missing_paths"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(body), &preview))
+	require.Len(t, preview.Other, 2, body)
+	require.EqualValues(t, "later", preview.Other[0].ID)
+	require.EqualValues(t, "no-journal", preview.Other[1].ID)
+	require.Equal(t, 1, preview.Move)
+	require.Equal(t, []string{filepath.Join(lib, "lost.mp3")}, preview.Missing)
+
 	const confirm = `{"confirm":"run"}`
-	require.Contains(t, call("POST", "restore", confirm, 409), "file")
-	require.Len(t, client.started, 1)
-	require.Zero(t, p.staged)
-	require.Zero(t, restarts)
+	call("POST", "restore", `{"confirm":"wrong"}`, 400)
 	p.point.Name = ""
 	require.NotContains(t, string((coreOpRuns{points: p}).liveResult(context.Background(), raw)), "restore_offer")
 	call("GET", "restore-preview", "", 410)
 	call("POST", "restore", confirm, 410)
 	p.point.Name = "before"
-	store.changes["run"][0].RevertedAt = &now
 	// The proof is minted only for an interactive core:admin: no principal, an
-	// API-key admin and a session non-admin are refused before staging.
+	// API-key admin and a session non-admin are refused before anything runs.
 	call("POST", "restore", confirm, 401)
 	who, _ = adoptPrincipal(coreauth.MethodAPIKey, &database.User{ID: "u-bruce", Username: "bruce"}, rbac.CoreAdmin)
 	call("POST", "restore", confirm, 403)
 	who, _ = adoptPrincipal(coreauth.MethodSession, &database.User{ID: "u-bruce", Username: "bruce"})
 	call("POST", "restore", confirm, 403)
-	require.Zero(t, p.staged)
 	// A point another run took is not this run's to restore.
 	who, _ = adoptPrincipal(coreauth.MethodSession, &database.User{ID: "u-bruce", Username: "bruce"}, rbac.CoreAdmin)
 	p.point.RunID = "someone-else"
 	call("POST", "restore", confirm, 410)
 	p.point.RunID = "run"
+	require.Empty(t, client.started)
+	// A run nobody confirmed has no proof to restore with.
+	_, err = s.restoreToPoint(context.Background(), "before")
+	require.ErrorContains(t, err, "confirmation")
+
+	// The database cannot be staged: the files are where they were.
+	p.stageErr = backup.ErrBackupInProgress
+	require.Contains(t, call("POST", "restore", confirm, 409), "could not be restored")
+	require.FileExists(t, is)
+	require.NoFileExists(t, was)
+	require.Zero(t, restarts)
+	p.stageErr = nil
+
+	// Another job is writing: nothing runs, and it is named.
+	runIt := client.run
+	client.run = func(operationRevertParams) tasks.RunView {
+		return tasks.RunView{ID: "rev-1", State: tasks.StateQueued, Deferred: "writeset", BlockedBy: "later"}
+	}
+	require.Contains(t, call("POST", "restore", confirm, 409), "(run later)")
+	require.Zero(t, p.staged)
+	client.run = runIt
+
 	call("POST", "restore", confirm, 202)
+	require.FileExists(t, was)
+	require.Equal(t, 1, last.Moved)
+	require.Equal(t, 1, last.Missing)
+	require.Equal(t, 1, last.TagsFailed)
 	call("POST", "restore", confirm, 409)
 	require.Equal(t, 1, p.staged)
 	require.Equal(t, 1, restarts)
+}
+
+// A restore that outlasts the request is answered at once and still restarts.
+func TestRestoreOperation_OutlastsTheRequest(t *testing.T) {
+	fastRevertPolling(t, 20*time.Millisecond)
+	now := time.Now().UTC()
+	p := &offerPoints{point: backup.Point{Name: "before", RunID: "run", Status: "pinned", TakenAt: now}}
+	raw, err := json.Marshal(pointResult{Point: "before", Offer: &taskkit.Offer{Point: "before", TakenAt: now}})
+	require.NoError(t, err)
+	run := tasks.RunView{ID: "run", Kind: "books.write", State: tasks.StateFailed}
+	running := tasks.RunView{ID: "rev-1", Kind: operationRevertKind, State: tasks.StateRunning}
+	ended := running
+	ended.State = tasks.StateSucceeded
+	client := &revertFakeClient{others: map[tasks.RunID]tasks.RunView{"run": run}}
+	for range 60 {
+		client.views = append(client.views, running)
+	}
+	client.views = append(client.views, ended)
+	restarted := make(chan string, 1)
+	s := &Server{store: offerStore{}, restorePoints: p, restoreRestart: func(why string) { restarted <- why },
+		taskClient: func() tasks.Client { return client },
+		taskRows: func() TaskRows {
+			return revertFakeRows{recs: []tasks.RunRecord{{RunView: run, Result: raw}, {RunView: ended}}}
+		}}
+	s.restorePending.Store(false)
+	who, _ := adoptPrincipal(coreauth.MethodSession, &database.User{ID: "u-bruce", Username: "bruce"}, rbac.CoreAdmin)
+	router := gin.New()
+	router.POST("/:id/restore", func(c *gin.Context) {
+		c.Request = c.Request.WithContext(coreauth.WithPrincipal(c.Request.Context(), who))
+		s.restoreOperation(c)
+	})
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, httptest.NewRequest("POST", "/run/restore", strings.NewReader(`{"confirm":"run"}`)))
+	require.Equal(t, 202, w.Code)
+	require.Contains(t, w.Body.String(), `"pending":true`)
+	require.NotNil(t, s.restoreGrant.Load(), "the run still has its proof")
+	s.restorePending.Store(true) // what the run does when it stages
+	require.Contains(t, <-restarted, "run")
 }
 
 // A scan-process batch restores the point its chain of parents took, and no

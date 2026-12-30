@@ -611,6 +611,15 @@ func organizeResult(stats *organizer.Stats) map[string]any {
 	return out
 }
 
+// journalRunID is the operation id a run journals its changes under: its own, so
+// undoing or restoring the run finds them. Outside a run it is a new one.
+func journalRunID(ctx context.Context) string {
+	if id := tasks.RunIDFrom(ctx); id != "" {
+		return string(id)
+	}
+	return ulid.Make().String()
+}
+
 // libraryOrganizeCore is the body of library.organize, shared by HEAD's shell
 // and the native kind.
 //
@@ -618,7 +627,7 @@ func organizeResult(stats *organizer.Stats) map[string]any {
 // before organizing anything, and hands it to env.SetResult where the shell has
 // one, as the scan core does: the native shell has none and returns it instead.
 func libraryOrganizeCore(ctx context.Context, p libraryOrganizeParams, env libraryOrganizeEnv) (map[string]any, error) {
-	opID := ulid.Make().String()
+	opID := journalRunID(ctx)
 
 	// Create operation context for structured logging
 	op := &opContext{

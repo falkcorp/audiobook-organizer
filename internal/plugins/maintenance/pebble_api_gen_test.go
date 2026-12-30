@@ -19,7 +19,7 @@ import (
 	time "time"
 )
 
-// pebbleAPI is every exported method of *database.PebbleStore (748). Test fakes
+// pebbleAPI is every exported method of *database.PebbleStore (750). Test fakes
 // embed it instead of *database.PebbleStore; see tools/cmd/pebbleapi.
 type pebbleAPI interface {
 	AbandonReviewItemClaim(id string) (*database.ReviewItem, error)
@@ -100,6 +100,7 @@ type pebbleAPI interface {
 	CompareAndDeleteRaw(key string, expect []byte) (bool, error)
 	ConsumeInvite(token string, passwordHashAlgo string, passwordHash string) (*database.User, error)
 	CopyBookmarkIfAbsent(b progress.Bookmark) (bool, error)
+	CorrectUserBookFinish(state *database.UserBookState) error
 	CountAllBooks() (int, error)
 	CountAuthors() (int, error)
 	CountBookSignatureEras(ctx context.Context, workers int) (*database.BookSignatureEraCoverage, error)
@@ -561,6 +562,7 @@ type pebbleAPI interface {
 	OpChangeByBookIndexUsable() bool
 	Optimize(ctx context.Context) error
 	PatchBookFileFields(bookID string, fileID string, patch database.BookFileFieldPatch) (before *database.BookFile, after *database.BookFile, err error)
+	PathsChangedSince(ctx context.Context, old storage.LegacyRange) ([]database.ChangedPath, error)
 	PebbleMetricsSample() (metrics.PebbleSample, bool)
 	PlanBookSnapshotPrune(id string, keepCount int) (database.BookSnapshotPrunePlan, error)
 	PlanPublisherMerge(keepID int, mergeIDs []int, name string) (database.PublisherMergePlan, error)

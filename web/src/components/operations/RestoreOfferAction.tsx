@@ -17,25 +17,28 @@ import {
 import {
   getRestorePreview,
   restoreToBeforeRun,
-  type RestoreFileRevertFailure,
   type RestoreOffer,
   type RestorePreview,
+  type RestoreRunFailure,
 } from '../../services/api';
-import { fileRevertFailure, formatPointTime, restoreErrorMessage } from '../../utils/restoreOffer';
+import { formatPointTime, restoreErrorMessage, restoreRunFailure } from '../../utils/restoreOffer';
 import { readRestoreOffer } from './restoreOfferCache';
 
 type Phase =
   | { name: 'loading' }
   | { name: 'ready'; preview: RestorePreview }
   | { name: 'restarting' }
+  | { name: 'working' }
   | { name: 'refused'; message: string }
-  | { name: 'revert-failed'; failure: RestoreFileRevertFailure };
+  | { name: 'run-failed'; failure: RestoreRunFailure };
 
 interface RestoreDialogProps {
   opId: string;
   offer: RestoreOffer;
   onClose: () => void;
 }
+
+const files = (n: number) => `${n.toLocaleString()} ${n === 1 ? 'file' : 'files'}`;
 
 /** Previews the restore for run `opId` and submits it once its id is typed back. */
 export function RestoreDialog({ opId, offer, onClose }: RestoreDialogProps) {
@@ -62,13 +65,14 @@ export function RestoreDialog({ opId, offer, onClose }: RestoreDialogProps) {
   const submit = async () => {
     setPhase({ name: 'restarting' });
     try {
-      await restoreToBeforeRun(opId);
+      const started = await restoreToBeforeRun(opId);
+      if (started.pending) setPhase({ name: 'working' });
       // Accepted: the server restarts; the shell's reconnect overlay takes over.
     } catch (err: unknown) {
-      const failure = fileRevertFailure(err);
+      const failure = restoreRunFailure(err);
       setPhase(
         failure
-          ? { name: 'revert-failed', failure }
+          ? { name: 'run-failed', failure }
           : { name: 'refused', message: restoreErrorMessage(err) }
       );
     }
@@ -95,7 +99,7 @@ export function RestoreDialog({ opId, offer, onClose }: RestoreDialogProps) {
           </Box>
         )}
 
-        {(phase.name === 'ready' || phase.name === 'revert-failed' || restarting) && preview && (
+        {(phase.name === 'ready' || phase.name === 'run-failed' || restarting) && preview && (
           <Box data-testid="restore-preview">
             <Typography variant="body2" sx={{ mb: 1 }}>
               {offer.reason ? `${offer.reason}. ` : ''}
@@ -105,9 +109,34 @@ export function RestoreDialog({ opId, offer, onClose }: RestoreDialogProps) {
             </Typography>
             {preview.has_file_changes && (
               <Typography variant="body2" sx={{ mb: 1 }} data-testid="restore-files-note">
-                This run moved or retagged files. Those changes are reverted first; if any file
-                cannot be put back, nothing is restored and the server does not restart.
+                {files(preview.files_to_move)} moved since then{' '}
+                {preview.files_to_move === 1 ? 'goes' : 'go'} back first. If one cannot, nothing is
+                restored and the server does not restart.
               </Typography>
+            )}
+            {preview.copies_left > 0 && (
+              <Typography variant="body2" sx={{ mb: 1 }} data-testid="restore-copies-note">
+                {files(preview.copies_left)} copied since then{' '}
+                {preview.copies_left === 1 ? 'stays' : 'stay'} on disk; the originals are untouched.
+              </Typography>
+            )}
+            {preview.files_missing > 0 && (
+              <Box data-testid="restore-missing" sx={{ mb: 1 }}>
+                <Typography variant="body2" sx={{ color: 'warning.main' }}>
+                  {files(preview.files_missing)} deleted or replaced since then cannot be put back.
+                  The restored library will list {preview.files_missing === 1 ? 'it' : 'them'}{' '}
+                  without audio:
+                </Typography>
+                <Box component="ul" sx={{ my: 0.5, pl: 3, maxHeight: 160, overflow: 'auto' }}>
+                  {preview.missing_paths.map((path) => (
+                    <li key={path}>
+                      <Typography variant="caption" sx={{ overflowWrap: 'anywhere' }}>
+                        {path}
+                      </Typography>
+                    </li>
+                  ))}
+                </Box>
+              </Box>
             )}
             {preview.other_runs.length > 0 ? (
               <Box data-testid="restore-other-runs" sx={{ mb: 1 }}>
@@ -161,26 +190,19 @@ export function RestoreDialog({ opId, offer, onClose }: RestoreDialogProps) {
           </Alert>
         )}
 
-        {phase.name === 'revert-failed' && (
-          <Alert severity="error" data-testid="restore-revert-failed">
+        {phase.name === 'working' && (
+          <Alert severity="info" data-testid="restore-working">
+            Files are still being put back. The server restarts by itself when that is done; if it
+            cannot finish, nothing is restored and the job says why.
+          </Alert>
+        )}
+
+        {phase.name === 'run-failed' && (
+          <Alert severity="error" data-testid="restore-run-failed">
             <Typography variant="body2">
               {phase.failure.error}. Nothing was restored and the server did not restart.
-              {phase.failure.pending
-                ? ' The file revert is still running; try again once it ends.'
-                : ''}
-              {phase.failure.blocked ? ` Blocked: ${phase.failure.blocked}` : ''}
+              {phase.failure.blocked ? ` Try again when it ends: ${phase.failure.blocked}` : ''}
             </Typography>
-            {(phase.failure.failures?.length ?? 0) > 0 && (
-              <Box component="ul" sx={{ my: 0.5, pl: 3 }} data-testid="restore-failures">
-                {phase.failure.failures!.map((id) => (
-                  <li key={id}>
-                    <Typography variant="caption" sx={{ fontFamily: 'monospace' }}>
-                      {id}
-                    </Typography>
-                  </li>
-                ))}
-              </Box>
-            )}
           </Alert>
         )}
 
@@ -192,7 +214,7 @@ export function RestoreDialog({ opId, offer, onClose }: RestoreDialogProps) {
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose} disabled={restarting}>
-          {restarting ? 'Close' : 'Cancel'}
+          {restarting || phase.name === 'working' ? 'Close' : 'Cancel'}
         </Button>
         {phase.name === 'ready' && (
           <Button color="error" variant="contained" disabled={typed !== opId} onClick={submit}>
