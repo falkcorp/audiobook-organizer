@@ -289,7 +289,7 @@ func (v PathVars) replacements(opts BuildOpts) map[string]string {
 		"{ext}":             v.Ext,
 	}
 
-	out := make(map[string]string, len(raw)+2)
+	out := make(map[string]string, len(raw))
 	for k, val := range raw {
 		out[k] = scrubVar(strings.TrimSpace(val))
 	}
