@@ -200,11 +200,16 @@ func wordDiff(a, b []string) (onlyA, onlyB []string) {
 }
 
 // isTypo reports whether two words are one spelling apart: one edit, or two
-// for words of eight letters or more.
+// for words of eight letters or more. In a script without word spaces the
+// "word" is a whole phrase and one character is a word, so there it takes eight
+// characters to allow one.
 func isTypo(a, b string) bool {
 	limit := 1
+	if hasWideRune(a) || hasWideRune(b) {
+		limit = 0
+	}
 	if len([]rune(a)) >= 8 && len([]rune(b)) >= 8 {
-		limit = 2
+		limit++
 	}
 	return levenshteinDistance(a, b) <= limit
 }

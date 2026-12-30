@@ -38,6 +38,7 @@ export const pagePaths = {
   collections: `${BOOKS_BASE}/collections`,
   versions: `${BOOKS_BASE}/versions`,
   review: `${BOOKS_BASE}/review`,
+  profile: `${BOOKS_BASE}/profile`,
 } as const;
 
 /** `path` plus `?query` when there is one. `query` has no leading `?`. */

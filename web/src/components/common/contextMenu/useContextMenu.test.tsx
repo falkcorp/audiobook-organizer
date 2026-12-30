@@ -4,9 +4,9 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
+import { useContextMenu } from '@mediacore/ui-kit';
 import { ToastProvider } from '../../toast/ToastProvider';
 import { BookRowMenu } from '../BookRowMenu';
-import { keepNativeMenu, menuPosition, useContextMenu } from './useContextMenu';
 
 vi.mock('../../../services/api');
 
@@ -87,47 +87,5 @@ describe('right-click menus', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Actions for Shadow Slave 7' }));
     expect(screen.getByRole('menuitem', { name: /Open book/ })).toBeInTheDocument();
     expect(screen.queryByText('Shift+right-click for the browser menu')).not.toBeInTheDocument();
-  });
-});
-
-describe('menuPosition', () => {
-  const el = document.createElement('div');
-  el.getBoundingClientRect = () => ({
-    top: 200,
-    left: 50,
-    height: 40,
-    width: 300,
-    bottom: 240,
-    right: 350,
-    x: 50,
-    y: 200,
-    toJSON: () => ({}),
-  });
-
-  it('uses the pointer for a mouse right-click', () => {
-    expect(menuPosition({ button: 2, clientX: 10, clientY: 20, currentTarget: el })).toEqual({
-      top: 20,
-      left: 10,
-    });
-  });
-
-  it('anchors to the row when the keyboard opened it (menu key, Shift+F10)', () => {
-    expect(menuPosition({ button: 0, clientX: 0, clientY: 0, currentTarget: el })).toEqual({
-      top: 232,
-      left: 66,
-    });
-  });
-});
-
-describe('keepNativeMenu', () => {
-  it('is false for a plain element', () => {
-    const div = document.createElement('div');
-    expect(keepNativeMenu({ shiftKey: false, target: div, currentTarget: div })).toBe(false);
-  });
-
-  it('is false on a checkbox, which has no use for the browser menu', () => {
-    const box = document.createElement('input');
-    box.type = 'checkbox';
-    expect(keepNativeMenu({ shiftKey: false, target: box, currentTarget: box })).toBe(false);
   });
 });

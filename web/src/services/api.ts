@@ -656,12 +656,17 @@ export interface OperationV2 {
  * other run returns its def id, which operationDisplayName treats as "no name
  * supplied" and looks up in the label table.
  */
-export function runDisplayName(defId: string, run: { state: string; total?: number | null }): string {
+export function runDisplayName(
+  defId: string,
+  run: { state: string; total?: number | null }
+): string {
   if (defId !== 'metadata.batch-apply-cached') return defId;
   const n = run.total ?? 0;
   if (n <= 0) return 'Applying metadata';
   const books = `${n.toLocaleString()} book${n === 1 ? '' : 's'}`;
-  return run.state === 'succeeded' ? `Applied metadata to ${books}` : `Applying metadata to ${books}`;
+  return run.state === 'succeeded'
+    ? `Applied metadata to ${books}`
+    : `Applying metadata to ${books}`;
 }
 
 /** One core run as the SPA's operation row. */
@@ -5889,6 +5894,8 @@ export interface TaskInfo {
   /** "HH:MM" in core.tasks.timezone; set for a kind that runs at a fixed time each day. */
   daily_at?: string;
   run_in_maintenance_window: boolean;
+  /** Which of an enabled task's starts another setting holds closed right now; absent when none. */
+  held?: 'all' | 'timer' | 'window';
   /** RFC 3339: when the newest finished run in the last week ended. */
   last_run?: string;
   is_running: boolean;
@@ -5922,6 +5929,23 @@ function categoryOfKind(kind: string): TaskInfo['category'] {
   return 'maintenance';
 }
 
+/**
+ * What another setting holds closed on an enabled schedule. The stored schedule
+ * says "enabled" even while, say, Settings > Maintenance has the task's nightly
+ * switch off, so the list has to ask. A start the schedule doesn't have
+ * (no timer, not in the window) isn't "held".
+ */
+function heldStarts(s: coreTasks.TaskScheduleWire): TaskInfo['held'] {
+  if (!s.schedule.enabled) return undefined;
+  const hasTimer = Boolean(s.schedule.every || s.schedule.daily_at || s.schedule.cron);
+  const hasWindow = Boolean(s.schedule.window);
+  const timerHeld = hasTimer && s.timer_open === false;
+  const windowHeld = hasWindow && s.window_open === false;
+  if (!timerHeld && !windowHeld) return undefined;
+  if ((timerHeld || !hasTimer) && (windowHeld || !hasWindow)) return 'all';
+  return timerHeld ? 'timer' : 'window';
+}
+
 const LAST_RUN_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
 
 export async function getRegisteredTasks(): Promise<TaskInfo[]> {
@@ -5952,6 +5976,7 @@ export async function getRegisteredTasks(): Promise<TaskInfo[]> {
       interval_minutes: goDurationMinutes(s.schedule.every),
       daily_at: s.schedule.daily_at || undefined,
       run_in_maintenance_window: s.schedule.window === NIGHTLY_WINDOW,
+      held: heldStarts(s),
       last_run: lastRun.get(s.kind),
       is_running: running.has(s.kind),
       locked_by: s.locked_by || undefined,
@@ -6110,27 +6135,35 @@ export interface RestorePreviewRun {
 export interface RestorePreview {
   point: string;
   taken_at: string;
-  journal_seq: number;
-  current_seq: number;
   other_runs: RestorePreviewRun[];
-  /** The run moved or retagged files: they are reverted first. */
+  /** Files have moved since the point: they are put back first. */
   has_file_changes: boolean;
+  files_to_move: number;
+  /** Later copies whose original is untouched: they stay on disk. */
+  copies_left: number;
+  /** Files the point's records name that are nowhere to be found. */
+  files_missing: number;
+  /** The first of those, by path. */
+  missing_paths: string[];
 }
 
-/** POST /operations/:id/restore answers 202 once the restore is staged and the restart begun. */
+/**
+ * POST /operations/:id/restore answers 202 once the restore is staged and the
+ * restart begun, or with `pending` while its run is still putting files back.
+ */
 export interface RestoreStarted {
   point: string;
   restarting: boolean;
-}
-
-/** The 409 body of a restore whose file revert did not finish: nothing restarted. */
-export interface RestoreFileRevertFailure {
-  error: string;
-  /** Journal row ids still not reverted. */
-  failures?: string[];
-  blocked?: string;
   pending?: boolean;
   run_id?: string;
+}
+
+/** The 409 body of a restore whose run did not finish: nothing restarted. */
+export interface RestoreRunFailure {
+  error: string;
+  /** The job that was writing to the library, when one was. */
+  blocked: string;
+  run_id: string;
 }
 
 export async function getRestorePreview(runId: string): Promise<RestorePreview> {

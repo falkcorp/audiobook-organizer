@@ -155,7 +155,7 @@ func (s *PebbleStore) patchBookFileFieldsOnce(bookID, fileID string, patch BookF
 		return res, nil
 	}
 
-	row.UpdatedAt = time.Now()
+	row.stampUpdatedAt(time.Now())
 	data, err := marshalBookFileDropSegs(&row)
 	if err != nil {
 		return res, fmt.Errorf("PatchBookFileFields: encode %s: %w", fileID, err)

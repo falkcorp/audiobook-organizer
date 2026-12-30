@@ -229,6 +229,8 @@ func mergeMissingFields(keeper database.BookFile, twins []database.BookFile) (da
 		if len(keeper.AcoustIDFingerprint) == 0 && len(t.AcoustIDFingerprint) > 0 {
 			keeper.AcoustIDFingerprint = t.AcoustIDFingerprint
 			keeper.AcoustIDFPVersion = t.AcoustIDFPVersion
+			at := t.GetFingerprintedAt()
+			keeper.FingerprintedAt = &at
 			keeper.AcoustIDFingerprintDurationSec = t.AcoustIDFingerprintDurationSec
 			changed = true
 		}

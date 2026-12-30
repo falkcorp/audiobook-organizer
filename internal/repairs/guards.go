@@ -71,7 +71,8 @@ func GuardBookPathsIgnoringITunes(res *PathResolver, bookID string, paths []stri
 
 // ITunesDatabaseOnly is implemented by a fixer the owner has cleared to write
 // the DATABASE rows of books whose files sit under books/itunes/** (owner
-// decisions 2026-10-01, folder-books; 2026-10-08, fragment consolidation). For such a fixer the guard skips
+// decisions 2026-10-01, folder-books; 2026-10-08, fragment consolidation;
+// 2026-12-19, any fixer that writes no file). For such a fixer the guard skips
 // the iTunes path check; Doctor Who / Big Finish / Torchwood stays guarded.
 // The fixer itself must never move, rename or delete anything there and never
 // change an iTunes persistent id.
@@ -84,20 +85,6 @@ type ITunesDatabaseOnly interface {
 func AllowsITunesDatabaseOnly(f Fixer) bool {
 	x, ok := f.(ITunesDatabaseOnly)
 	return ok && x.ITunesDatabaseOnly()
-}
-
-// ITunesDatabaseOnlyRow is ITunesDatabaseOnly for single rows: a fixer that is
-// held off books/itunes in general clears the rows a person chose one by one.
-// It gets the stored or freshly planned row and must decide from what the
-// fixer itself wrote there. A row of more than one book, or a book a re-plan
-// added, never gets the exception.
-type ITunesDatabaseOnlyRow interface {
-	ITunesDatabaseOnlyRow(row Row) bool
-}
-
-func allowsITunesDatabaseOnlyRow(f Fixer, row Row) bool {
-	x, ok := f.(ITunesDatabaseOnlyRow)
-	return ok && len(row.BookIDs) == 1 && x.ITunesDatabaseOnlyRow(row)
 }
 
 // BookTagsOnly is implemented by a fixer whose apply writes nothing but
@@ -858,7 +845,7 @@ func GuardRowBooksFor(f Fixer, r GuardReader, tags GuardTagReader, series Series
 			}
 		}
 	}
-	allowITunes := AllowsITunesDatabaseOnly(f) || (extra == nil && allowsITunesDatabaseOnlyRow(f, row))
+	allowITunes := AllowsITunesDatabaseOnly(f)
 	kind, reason, err = guardBooksWith(r, tags, series, res, ids, allowITunes, dbOnly)
 	// The owner-manual checks run after the iTunes and unreadable-path ones, so
 	// this answer for the row's one book says those two passed.

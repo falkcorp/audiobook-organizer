@@ -198,96 +198,122 @@ func isTranscribable(f *database.BookFileCore) bool {
 // and the store's write rules share (see its doc for the legacy-result rule).
 func fileHasResult(f *database.BookFileCore) bool { return f.HasIntroResult() }
 
-// selectFileIntroWork reads the whole library's book_file projection once and
-// decides, per file, whether it is work. Pure over its inputs apart from the
-// stat seam; no store writes.
-func selectFileIntroWork(cores []database.BookFileCore, opts fileIntroSelectOpts) fileIntroSelection {
-	stat := opts.stat
-	if stat == nil {
-		stat = func(p string) bool { _, err := os.Stat(p); return err == nil }
-	}
-	var sel fileIntroSelection
+// fileIntroRow is what selection keeps of one book_file row: a fraction of the
+// projection, for every audio file in the library.
+type fileIntroRow struct {
+	fileID, path, hash string
+	disc, track        int
+	struckBy           string // see fileIntroItem.StruckBy
+	missing, done      bool
+	// failed: the last attempt failed for a durable reason; sourceGone: that
+	// reason was a missing source file.
+	failed, sourceGone bool
+}
 
-	byBook := make(map[string][]*database.BookFileCore)
-	for i := range cores {
-		f := &cores[i]
-		if opts.books != nil && !opts.books[f.BookID] {
-			continue
-		}
-		if !isTranscribable(f) {
-			sel.skippedUnsupported++
-			continue
-		}
-		byBook[f.BookID] = append(byBook[f.BookID], f)
-	}
+// fileIntroPicker decides, per file, whether it is work: add sees every
+// book_file row once, then selection answers. No store access apart from the
+// stat seam.
+type fileIntroPicker struct {
+	opts        fileIntroSelectOpts
+	unsupported int
+	byBook      map[string][]fileIntroRow
+	// donors: a file done with its hash marker, one per hash.
+	donors map[string]fileIntroRef
+}
 
-	// Donors: a file done with its hash marker, one per hash.
-	donors := make(map[string]*database.BookFileCore)
-	for i := range cores {
-		f := &cores[i]
-		if f.FileHash != "" && f.IntroSourceHash == f.FileHash && isTranscribable(f) {
-			if _, ok := donors[f.FileHash]; !ok {
-				donors[f.FileHash] = f
-			}
+type fileIntroRef struct{ bookID, fileID string }
+
+func newFileIntroPicker(opts fileIntroSelectOpts) *fileIntroPicker {
+	if opts.stat == nil {
+		opts.stat = func(p string) bool { _, err := os.Stat(p); return err == nil }
+	}
+	return &fileIntroPicker{opts: opts, byBook: map[string][]fileIntroRow{}, donors: map[string]fileIntroRef{}}
+}
+
+func (p *fileIntroPicker) add(f *database.BookFileCore) {
+	wanted := p.opts.books == nil || p.opts.books[f.BookID]
+	if !isTranscribable(f) {
+		if wanted {
+			p.unsupported++
+		}
+		return
+	}
+	if f.FileHash != "" && f.IntroSourceHash == f.FileHash {
+		if _, ok := p.donors[f.FileHash]; !ok {
+			p.donors[f.FileHash] = fileIntroRef{f.BookID, f.ID}
 		}
 	}
+	if !wanted {
+		return
+	}
+	r := fileIntroRow{
+		fileID: f.ID, path: f.FilePath, hash: f.FileHash, disc: f.DiscNumber, track: f.TrackNumber,
+		missing: f.Missing, done: fileHasResult(f),
+	}
+	if f.IntroTimeouts > 0 && f.IntroTimeoutHash == f.FileHash {
+		r.struckBy = f.IntroTimeoutWorker
+	}
+	if f.TranscribeStatus != nil {
+		r.failed = isDurableTranscribeFailure(*f.TranscribeStatus)
+		r.sourceGone = *f.TranscribeStatus == statusSourceMissing
+	}
+	p.byBook[f.BookID] = append(p.byBook[f.BookID], r)
+}
 
+func (p *fileIntroPicker) selection() fileIntroSelection {
+	opts := p.opts
+	sel := fileIntroSelection{skippedUnsupported: p.unsupported}
 	byHash := make(map[string]*fileIntroGroup)
 	var order []string
-	for bookID, files := range byBook {
+	for bookID, files := range p.byBook {
 		// The book op's ordering: disc, track, path. Ordinal 0 is therefore the
 		// same file it calls "the first". Missing rows count for ordering, so
 		// a missing first track does not promote track 2 to ordinal 0.
-		database.SortBookFileCoreRefsForPlay(files)
-		for ord, f := range files {
+		database.SortRowsForPlay(files, func(r *fileIntroRow) (int, int, string) { return r.disc, r.track, r.path })
+		for ord := range files {
+			f := &files[ord]
 			// Ordinal is the file's place among ALL the book's files, scoped or not;
 			// only membership is confined.
-			if opts.scope != nil && !inScope(opts.scope, bookID, f.ID) {
+			if opts.scope != nil && !inScope(opts.scope, bookID, f.fileID) {
 				continue
 			}
 			switch {
-			case f.Missing:
+			case f.missing:
 				sel.skippedMissing++
 				continue
-			case f.FileHash == "":
+			case f.hash == "":
 				sel.skippedNoHash++
 				continue
 			}
 			sel.eligible++
-			done := fileHasResult(f)
-			if done {
+			if f.done {
 				sel.transcribedAtStart++
 				if opts.onlyMissing {
 					continue
 				}
 			}
-			if !done && f.TranscribeStatus != nil && isDurableTranscribeFailure(*f.TranscribeStatus) && !opts.retryFailed {
-				// source_file_missing heals the moment the file is back.
-				if *f.TranscribeStatus != statusSourceMissing || !stat(f.FilePath) {
-					sel.skippedFailed++
-					continue
-				}
+			// source_file_missing heals the moment the file is back.
+			if !f.done && f.failed && !opts.retryFailed && (!f.sourceGone || !opts.stat(f.path)) {
+				sel.skippedFailed++
+				continue
 			}
-			g := byHash[f.FileHash]
+			g := byHash[f.hash]
 			if g == nil {
-				g = &fileIntroGroup{Hash: f.FileHash}
-				if d, ok := donors[f.FileHash]; ok && opts.onlyMissing && d.ID != f.ID {
-					g.DonorBookID, g.DonorFileID = d.BookID, d.ID
+				g = &fileIntroGroup{Hash: f.hash}
+				if d, ok := p.donors[f.hash]; ok && opts.onlyMissing && d.fileID != f.fileID {
+					g.DonorBookID, g.DonorFileID = d.bookID, d.fileID
 				}
-				byHash[f.FileHash] = g
-				order = append(order, f.FileHash)
+				byHash[f.hash] = g
+				order = append(order, f.hash)
 			}
-			item := fileIntroItem{BookID: bookID, FileID: f.ID, Path: f.FilePath, Ordinal: ord}
-			if f.IntroTimeouts > 0 && f.IntroTimeoutHash == f.FileHash {
-				item.StruckBy = f.IntroTimeoutWorker
-			}
+			item := fileIntroItem{BookID: bookID, FileID: f.fileID, Path: f.path, Ordinal: ord, StruckBy: f.struckBy}
 			g.Members = append(g.Members, item)
 			sel.selected++
 			if g.DonorFileID != "" {
 				sel.reuseFiles++
 			}
 			if len(sel.samples) < fileIntroSamples {
-				sel.samples = append(sel.samples, f.ID)
+				sel.samples = append(sel.samples, f.fileID)
 			}
 		}
 	}
@@ -545,12 +571,12 @@ func (p *Plugin) runFileIntroTranscribeCore(ctx context.Context, params fileIntr
 	}
 
 	env.Progress(base, base+1, mark+"Selecting work — reading every book file")
-	cores, err := store.GetAllBookFilesCore()
-	if err != nil {
+	pick := newFileIntroPicker(fileIntroSelectOpts{onlyMissing: onlyMissing, retryFailed: retryFailed, scope: owners, books: books})
+	if err := store.VisitBookFiles(pick.add); err != nil {
 		return fileIntroResult{}, fmt.Errorf("%s: read book files: %w", fileIntroOpID, err)
 	}
-	sel := selectFileIntroWork(cores, fileIntroSelectOpts{onlyMissing: onlyMissing, retryFailed: retryFailed, scope: owners, books: books})
-	cores = nil
+	sel := pick.selection()
+	pick = nil
 	res := fileIntroResult{DryRun: dryRun, Eligible: sel.eligible, Selected: sel.selected}
 
 	if dryRun {
@@ -1507,7 +1533,7 @@ func whisperGroupResult(r fileIntroWhisperResult, now time.Time) groupResult {
 			status, kind = statusUnparsed, "unparsed"
 		}
 		text := r.Text
-		parse := introParseFromClip(transcribe.ParseClip(r.Text))
+		parse := transcribe.StoredParse(transcribe.ParseClip(r.Text))
 		return groupResult{kind: kind, hasResult: true, fillable: true, res: database.BookFileIntroResult{
 			Status: status, Transcript: &text, At: now, Done: true,
 			Title: fields.Title, Author: fields.Author, Narrator: fields.Narrator,
@@ -1565,7 +1591,7 @@ func donorParse(donor *database.IntroParse, text string) *database.IntroParse {
 	if donor != nil && donor.Version >= transcribe.ClipParserVersion {
 		return cloneIntroParse(donor)
 	}
-	p := introParseFromClip(transcribe.ParseClip(text))
+	p := transcribe.StoredParse(transcribe.ParseClip(text))
 	return &p
 }
 

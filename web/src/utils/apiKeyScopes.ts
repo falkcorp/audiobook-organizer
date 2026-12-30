@@ -20,3 +20,16 @@
 
 // eslint-disable-next-line no-restricted-syntax -- HEAD's atom names for the books key route; see the file comment.
 export const API_KEY_ATOM_SCOPES: readonly string[] = ['library.view', 'library.edit_metadata', 'library.delete', 'library.organize', 'scan.trigger', 'integrations.manage', 'users.manage', 'settings.manage', 'playlists.create', 'requests.create', 'requests.approve', 'fingerprint.worker'];
+
+/**
+ * Starting points for a key an AI app uses (docs/mcp.md). They fill the picker, which can
+ * still be changed. TestMCP_KeyPresets holds the first two to the tools they open.
+ */
+export const AI_KEY_PRESETS: readonly { label: string; scopes: readonly string[] }[] = [
+  // eslint-disable-next-line no-restricted-syntax -- the same atom names as above.
+  { label: 'AI, read only', scopes: ['library.view'] },
+  // eslint-disable-next-line no-restricted-syntax -- the same atom names as above.
+  { label: 'AI, playlists', scopes: ['library.view', 'playlists.create'] },
+  // eslint-disable-next-line no-restricted-syntax -- the same atom names as above.
+  { label: 'AI, editor', scopes: ['library.view', 'playlists.create', 'library.edit_metadata', 'scan.trigger'] },
+];

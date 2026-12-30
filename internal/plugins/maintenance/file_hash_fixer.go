@@ -1,0 +1,325 @@
+// file: internal/plugins/maintenance/file_hash_fixer.go
+// guid: 5c1e8a37-92d4-4f6b-b0e3-7a8d15c4f926
+
+package maintenance
+
+import (
+	"cmp"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+	"sync/atomic"
+
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
+	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/filehash"
+	"github.com/falkcorp/audiobook-organizer/internal/fileops"
+	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+)
+
+// fileHashFixerID is the Repairs-lane id of the wrong-checksum fixer.
+const fileHashFixerID = "maintenance.wrong-file-hashes"
+
+const (
+	// fhHeadBytes is how much of a file the old iTunes importer hashed.
+	fhHeadBytes = 1 << 20
+
+	// fhWorkers is small on purpose: every item reads a file.
+	fhWorkers = 4
+
+	fhClassHead  = "first_megabyte"
+	fhClassWhole = "whole_file"
+
+	fhSkipRight   = "already_right"
+	fhSkipGone    = "gone"
+	fhSkipNoFile  = "file_not_found"
+	fhSkipSize    = "size_differs"
+	fhSkipChanged = "content_differs"
+	fhSkipError   = "error"
+)
+
+// fileHashFixer corrects file_hash values that an old writer made with another
+// algorithm (issue 3050).
+//
+// WHY THEY EXIST. file_hash must hold filehash.BookFileHash. Until 2026-09-01 the
+// iTunes importer stored the SHA-256 of a file's first megabyte, and two other
+// writers stored the whole-file SHA-256, which differs above filehash.Threshold.
+// All are 64 hex characters, so only reading the file tells them apart. A wrong
+// value hides the file's exact duplicates, and two files that share a first
+// megabyte look identical.
+//
+// WHAT IS PROVEN. A row is offered only when its stored hash IS the old digest of
+// the bytes on disk now, at the size the row records. A hash that matches no
+// known algorithm means the content changed, and correcting that here would hide
+// the change from the scanner, which compares hashes to notice a replaced file
+// and drop what was measured from the old one. Those rows are listed, not offered.
+//
+// WHICH ROWS. By default those with no original_file_hash: the old importer left
+// it empty and the scanner sets it. {"all": true} checks every row, which reads
+// the whole library; {"book_ids": [...]} checks those books' rows.
+//
+// CONCURRENCY. One item per file row on a small pool; the plan only reads.
+type fileHashFixer struct{ p *Plugin }
+
+func newFileHashFixer(p *Plugin) *fileHashFixer { return &fileHashFixer{p: p} }
+
+var _ repairs.Fixer = (*fileHashFixer)(nil)
+
+type fileHashParams struct {
+	All     bool     `json:"all"`
+	BookIDs []string `json:"book_ids"`
+}
+
+func (f *fileHashFixer) ID() string    { return fileHashFixerID }
+func (f *fileHashFixer) Title() string { return "Fix wrong file checksums" }
+func (f *fileHashFixer) Description() string {
+	return "An old import saved the checksum of only the first megabyte of a file, so exact copies of it were not " +
+		"found. This reads the suspect files and lists those whose saved checksum is wrong in that known way. Apply " +
+		"saves the right checksum. Files whose content changed since are listed but left alone. It changes no files. " +
+		"Run the trial first."
+}
+
+// Meta implements repairs.Fixer.
+func (f *fileHashFixer) Meta() repairs.Meta {
+	return repairs.Meta{Group: repairs.GroupFiles, Rank: 5,
+		Summary: "Corrects checksums an old import made from part of a file."}
+}
+
+// Writes implements repairs.Fixer: SetFileHash writes the row and its undo rows.
+func (f *fileHashFixer) Writes() []bookres.Resource {
+	return []bookres.Resource{bookres.BookFiles, bookres.Operations}
+}
+
+// ITunesDatabaseOnly: only the file record is written, never the file.
+func (f *fileHashFixer) ITunesDatabaseOnly() bool { return true }
+
+func (f *fileHashFixer) store(ctx context.Context) (OpsStore, error) {
+	st := f.p.fixerStores(ctx)
+	if st == nil || st.OpsStore() == nil {
+		return nil, errors.New("database not initialized")
+	}
+	return st.OpsStore(), nil
+}
+
+// Plan implements repairs.Fixer. It writes nothing.
+func (f *fileHashFixer) Plan(ctx context.Context, raw json.RawMessage, rep repairs.Reporter) ([]repairs.Row, error) {
+	var params fileHashParams
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &params); err != nil {
+			return nil, fmt.Errorf("%s params: %w", fileHashFixerID, err)
+		}
+	}
+	store, err := f.store(ctx)
+	if err != nil {
+		return nil, err
+	}
+	cores, err := store.GetAllBookFilesCore()
+	if err != nil {
+		return nil, fmt.Errorf("list book files: %w", err)
+	}
+	books := make(map[string]bool, len(params.BookIDs))
+	for _, id := range params.BookIDs {
+		books[id] = true
+	}
+	cands := slices.DeleteFunc(slices.Clone(cores), func(c database.BookFileCore) bool {
+		if c.Retired || c.Missing || c.FileHash == "" {
+			return true
+		}
+		if len(books) > 0 {
+			return !books[c.BookID]
+		}
+		return !params.All && c.OriginalFileHash != ""
+	})
+	slices.SortFunc(cands, func(a, b database.BookFileCore) int {
+		return cmp.Or(cmp.Compare(a.BookID, b.BookID), cmp.Compare(a.FilePath, b.FilePath))
+	})
+	rows := make([]repairs.Row, len(cands))
+	var done atomic.Int64
+	// Each worker writes only rows[i].
+	runErr := taskkit.RunItems(ctx, rep, indexesOf(len(cands)), func(ctx context.Context, i int) error {
+		defer done.Add(1)
+		row, err := fhRow(ctx, store, cands[i].BookID, cands[i].ID)
+		if err != nil {
+			row.Skipped, row.SkipReason, row.Reason, row.Risk = fhSkipError, err.Error(), err.Error(), repairs.RiskReview
+			row.Fingerprint = fhFingerprint(row)
+		}
+		rows[i] = row
+		return nil
+	}, taskkit.ItemsOptions{
+		Concurrency: fhWorkers,
+		ErrMode:     taskkit.ErrModeCollect,
+		// Label runs inside the workers: it reads only the atomic.
+		Label: func(_, total int) string { return fmt.Sprintf("Checking file checksums %d/%d", done.Load(), total) },
+	})
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if runErr != nil {
+		return nil, runErr
+	}
+	return slices.DeleteFunc(rows, func(r repairs.Row) bool { return r.Skipped == fhSkipRight || r.Skipped == fhSkipGone }), nil
+}
+
+// Replan implements repairs.Fixer: the file is read again.
+func (f *fileHashFixer) Replan(ctx context.Context, _ json.RawMessage, planned repairs.Row, _ repairs.Reporter) (repairs.Row, error) {
+	store, err := f.store(ctx)
+	if err != nil {
+		return repairs.Row{}, err
+	}
+	if len(planned.BookIDs) != 1 {
+		return repairs.Row{}, fmt.Errorf("%s: row %s names no book", fileHashFixerID, planned.RowID)
+	}
+	return fhRow(ctx, store, planned.BookIDs[0], planned.RowID)
+}
+
+// fhDecision is what Apply writes: the row as it was read, and its right hash.
+type fhDecision struct {
+	file database.BookFile
+	hash string
+}
+
+// fhRow decides one file row by reading its file. Its row id is the file's.
+func fhRow(ctx context.Context, store OpsStore, bookID, fileID string) (repairs.Row, error) {
+	r := repairs.Row{RowID: fileID, BookIDs: []string{bookID}, Risk: repairs.RiskLow}
+	skip := func(kind, why string) (repairs.Row, error) {
+		r.Skipped, r.SkipReason, r.Reason = kind, why, why
+		r.Fingerprint = fhFingerprint(r)
+		return r, nil
+	}
+	b, err := store.GetBookByID(bookID)
+	if err != nil {
+		return r, fmt.Errorf("read book %s: %w", bookID, err)
+	}
+	if b == nil || b.IsRetired() {
+		return skip(fhSkipGone, "the book is no longer in the library")
+	}
+	r.Title = b.Title
+	file, err := store.GetBookFileByID(bookID, fileID)
+	if err != nil {
+		return r, fmt.Errorf("read file record %s: %w", fileID, err)
+	}
+	if file == nil || file.Retired || file.FileHash == "" {
+		return skip(fhSkipGone, "the file record is gone or has no checksum")
+	}
+	r.Current = map[string]string{"file_path": file.FilePath, "file_hash": file.FileHash}
+	r.Evidence = []string{"file: " + file.FilePath}
+	hash, class, err := fhJudge(ctx, file.FilePath, file.FileSize, file.FileHash)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return skip(fhSkipNoFile, "the file is not on disk")
+	case errors.Is(err, errFHSize):
+		return skip(fhSkipSize, err.Error())
+	case err != nil:
+		return r, err
+	case hash == file.FileHash:
+		return skip(fhSkipRight, "the checksum is right")
+	case class == "":
+		return skip(fhSkipChanged, "the file's content changed since its checksum was saved; a library scan handles that")
+	}
+	r.Class = class
+	r.Proposed = map[string]string{"file_path": file.FilePath, "file_hash": hash}
+	r.Reason = "the saved checksum covers only the first megabyte of the file"
+	if class == fhClassWhole {
+		r.Reason = "the saved checksum was made with another method"
+	}
+	r.Detail = &fhDecision{file: *file, hash: hash}
+	r.Fingerprint = fhFingerprint(r)
+	return r, nil
+}
+
+var errFHSize = errors.New("the file's size is not the one on record")
+
+// fhJudge returns the right hash of the file at path and, when stored is not it,
+// the old algorithm that made stored from these same bytes ("" for none).
+func fhJudge(ctx context.Context, path string, size int64, stored string) (hash, class string, err error) {
+	before, err := os.Stat(path)
+	if err != nil {
+		return "", "", err
+	}
+	if !before.Mode().IsRegular() {
+		return "", "", fmt.Errorf("%s is not a regular file", path)
+	}
+	if before.Size() != size {
+		return "", "", fmt.Errorf("%w: %d bytes on disk, %d on record", errFHSize, before.Size(), size)
+	}
+	if hash, err = filehash.BookFileHash(path); err != nil {
+		return "", "", err
+	}
+	if hash != stored {
+		if class, err = fhOldClass(ctx, path, size, stored); err != nil {
+			return "", "", err
+		}
+	}
+	after, err := os.Stat(path)
+	if err != nil {
+		return "", "", err
+	}
+	if after.Size() != before.Size() || !after.ModTime().Equal(before.ModTime()) || !os.SameFile(before, after) {
+		return "", "", fmt.Errorf("%s changed while it was read", path)
+	}
+	return hash, class, nil
+}
+
+func fhOldClass(ctx context.Context, path string, size int64, stored string) (string, error) {
+	head, err := fhHeadHash(path)
+	if err != nil {
+		return "", err
+	}
+	if head == stored {
+		return fhClassHead, nil
+	}
+	// At or below the threshold the right hash is the whole-file one.
+	if size <= filehash.Threshold || ctx.Err() != nil {
+		return "", ctx.Err()
+	}
+	whole, _, err := fileops.ComputeFileHashAndSize(path)
+	if err != nil {
+		return "", err
+	}
+	if whole == stored {
+		return fhClassWhole, nil
+	}
+	return "", nil
+}
+
+func fhHeadHash(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, io.LimitReader(f, fhHeadBytes)); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+func fhFingerprint(r repairs.Row) string {
+	parts := []string{r.RowID, r.Class, r.Skipped, r.Current["file_path"], r.Current["file_hash"], r.Proposed["file_hash"]}
+	if d, ok := r.Detail.(*fhDecision); ok {
+		parts = append(parts, strconv.FormatInt(d.file.FileSize, 10), d.file.OriginalFileHash)
+	}
+	sum := sha256.Sum256([]byte(strings.Join(parts, "\n")))
+	return hex.EncodeToString(sum[:])[:32]
+}
+
+// Apply implements repairs.Fixer: one compare-and-set on the file row.
+func (f *fileHashFixer) Apply(_ context.Context, w *repairs.Writer, fresh repairs.Row) error {
+	d, ok := fresh.Detail.(*fhDecision)
+	if !ok || d == nil {
+		return fmt.Errorf("%s: row %s carries no decision", fileHashFixerID, fresh.RowID)
+	}
+	return w.SetFileHash(d.file.BookID, &d.file, d.hash)
+}

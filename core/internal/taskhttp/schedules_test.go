@@ -54,6 +54,47 @@ func TestSchedules_List(t *testing.T) {
 	}
 }
 
+// TestSchedules_GateState: the list says when a kind's own switches hold its
+// timer or its window run closed while the key itself is enabled, reads them at
+// each request, and never calls the When gate (an idle check).
+func TestSchedules_GateState(t *testing.T) {
+	const key = "core.batcave.schedules.patrol"
+	timer, window := true, false
+	g := newRig(t, func(d *Deps) {
+		d.Definitions = append(d.Definitions, tasks.Task(tasks.Kind("batcave.patrol"), tasks.TaskSpec[struct{}, struct{}]{
+			Title: "Patrol the docks", Effects: tasks.Writes(tasks.Res("batcave", "docks")),
+			Perms:  tasks.Permissions{Start: rbacNeed(scopeRun), Manage: rbacNeed(scopeBatcaveManage), View: rbacNeed(scopeView)},
+			Resume: tasks.ResumeContinue,
+			Schedule: tasks.ScheduleFromConfig(key).Live().
+				IntervalWhen(func() bool { return timer }).
+				WindowWhen(func() bool { return window }).
+				When(func() bool { t.Error("the list called the When gate"); return false }),
+			Run: func(*tasks.RC, struct{}) (struct{}, error) { return struct{}{}, nil }}))
+	})
+	g.cfg.keys[key] = config.KeyState{Path: key, Effective: json.RawMessage(`{"enabled":true,"every":"6h","window":"nightly"}`)}
+	states := func() map[string][2]bool {
+		rec := g.do(req{method: "GET", path: "/schedules", as: session("alfred", scopeManage, scopeView)})
+		var b struct{ Schedules []scheduleDTO }
+		decode(t, rec, &b)
+		out := map[string][2]bool{}
+		for _, s := range b.Schedules {
+			if s.Kind == "batcave.patrol" && !s.Schedule.Enabled {
+				t.Fatalf("a closed gate changed the stored schedule: %+v", s)
+			}
+			out[s.Kind] = [2]bool{s.TimerOpen, s.WindowOpen}
+		}
+		return out
+	}
+	got := states()
+	if got["batcave.patrol"] != [2]bool{true, false} || got["batcave.sweep"] != [2]bool{true, true} {
+		t.Fatalf("timer/window open = %v", got)
+	}
+	timer, window = false, true
+	if got := states(); got["batcave.patrol"] != [2]bool{false, true} {
+		t.Fatalf("after the switches flipped: %v", got)
+	}
+}
+
 // TestSchedules_ListFloor (F5-18 reach R1): GET /schedules needs
 // core:tasks.manage, the floor of HEAD's GET /api/v1/tasks (settings.manage).
 // A library.view holder (core:tasks.view and nothing more) gets 403 and no

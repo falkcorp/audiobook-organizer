@@ -25,10 +25,12 @@ const OFFER = { point: 'pt-1', taken_at: '2026-12-21T10:15:00Z', reason: 'Most i
 const PREVIEW: api.RestorePreview = {
   point: 'pt-1',
   taken_at: OFFER.taken_at,
-  journal_seq: 1,
-  current_seq: 9,
   other_runs: [],
   has_file_changes: false,
+  files_to_move: 0,
+  copies_left: 0,
+  files_missing: 0,
+  missing_paths: [],
 };
 
 async function openDialog() {
@@ -67,17 +69,23 @@ describe('RestoreOfferAction', () => {
     expect(screen.queryByTestId('restore-loading')).toBeNull();
   });
 
-  it('lists the other runs the restore also undoes and the file revert', async () => {
+  it('lists the other runs the restore also undoes and what happens to the files', async () => {
     preview.mockResolvedValue({
       ...PREVIEW,
       has_file_changes: true,
+      files_to_move: 1234,
+      copies_left: 1,
+      files_missing: 2,
+      missing_paths: ['/gotham/lost.mp3', '/gotham/gone.mp3'],
       other_runs: [{ id: 'run-2', kind: 'books.organize', started_at: '2026-12-21T11:00:00Z' }],
     });
     await openDialog();
     const others = await screen.findByTestId('restore-other-runs');
     expect(others).toHaveTextContent('1 other run');
     expect(others).toHaveTextContent('books.organize (run-2)');
-    expect(screen.getByTestId('restore-files-note')).toBeInTheDocument();
+    expect(screen.getByTestId('restore-files-note')).toHaveTextContent('1,234 files moved');
+    expect(screen.getByTestId('restore-copies-note')).toHaveTextContent('1 file copied');
+    expect(screen.getByTestId('restore-missing')).toHaveTextContent('/gotham/gone.mp3');
   });
 
   it('enables the submit only once the run id is typed', async () => {
@@ -105,23 +113,31 @@ describe('RestoreOfferAction', () => {
     expect(screen.queryByRole('button', { name: 'Restore database' })).toBeNull();
   });
 
-  it('lists the file-revert failures and says nothing restarted', async () => {
+  it('says so when the files take longer than the request', async () => {
+    preview.mockResolvedValue(PREVIEW);
+    restore.mockResolvedValue({ point: 'pt-1', restarting: false, pending: true, run_id: 'r' });
+    await openDialog();
+    await userEvent.type(await screen.findByLabelText('Type the run id to confirm'), 'run-1');
+    await userEvent.click(screen.getByRole('button', { name: 'Restore database' }));
+    expect(await screen.findByTestId('restore-working')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Close' })).toBeEnabled();
+  });
+
+  it('names the job in the way and says nothing restarted', async () => {
     preview.mockResolvedValue(PREVIEW);
     restore.mockRejectedValue(
-      new ApiError('file revert incomplete', 409, {
-        error: 'file revert incomplete',
-        failures: ['chg-1', 'chg-2'],
+      new ApiError('another job is writing to the library', 409, {
+        error: 'another job is writing to the library',
+        blocked: 'books.library.scan (run 7)',
+        run_id: 'rev-1',
       })
     );
     await openDialog();
     await userEvent.type(await screen.findByLabelText('Type the run id to confirm'), 'run-1');
     await userEvent.click(screen.getByRole('button', { name: 'Restore database' }));
-    const failures = await screen.findByTestId('restore-failures');
-    expect(failures).toHaveTextContent('chg-1');
-    expect(failures).toHaveTextContent('chg-2');
-    expect(screen.getByTestId('restore-revert-failed')).toHaveTextContent(
-      'the server did not restart'
-    );
+    const failed = await screen.findByTestId('restore-run-failed');
+    expect(failed).toHaveTextContent('books.library.scan (run 7)');
+    expect(failed).toHaveTextContent('the server did not restart');
     expect(screen.queryByTestId('restore-restarting')).toBeNull();
   });
 

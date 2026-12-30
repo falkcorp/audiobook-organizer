@@ -1020,7 +1020,7 @@ Perms.Start = req:95c78e78
 Perms.Manage = req:db0672bc
 Resume = continue
 ConcurrencyKey = "books.fix.files"
-Enqueues = ["books.repairs.reconcile.missing-files" "books.repairs.maintenance.book-folder-size" "books.maintenance.missing-file-repoint" "books.maintenance.mark-missing-files" "books.maintenance.recover-missing-files" "books.maintenance.repoint-missing-to-folder-audio" "books.maintenance.repoint-unrecorded-renames" "books.maintenance.relink-unlinked-books" "books.maintenance.probe-directory-books" "books.maintenance.backfill-book-files" "books.maintenance.enrich-book-files" "books.maintenance.fix-file-modes" "books.maintenance.cleanup-empty-folders" "books.maintenance.missing-file-audit" "books.maintenance.missing-file-repair" "books.maintenance.orphan-book-files-cleanup" "books.maintenance.orphan-book-files-repoint-plan" "books.maintenance.file-integrity-check" "books.maintenance.filepath-collision-report" "books.maintenance.book-shape-report" "books.repairs.maintenance.late-files" "books.maintenance.cleanup-organize-mess" "books.maintenance.malformed-m4b-remux" "books.maintenance.malformed-m4b-transcode"]
+Enqueues = ["books.repairs.reconcile.missing-files" "books.repairs.maintenance.book-folder-size" "books.maintenance.missing-file-repoint" "books.maintenance.mark-missing-files" "books.maintenance.recover-missing-files" "books.maintenance.repoint-missing-to-folder-audio" "books.maintenance.repoint-unrecorded-renames" "books.maintenance.relink-unlinked-books" "books.maintenance.probe-directory-books" "books.maintenance.backfill-book-files" "books.maintenance.enrich-book-files" "books.maintenance.fix-file-modes" "books.maintenance.cleanup-empty-folders" "books.maintenance.missing-file-audit" "books.maintenance.missing-file-repair" "books.maintenance.orphan-book-files-cleanup" "books.maintenance.orphan-book-files-repoint-plan" "books.maintenance.file-integrity-check" "books.maintenance.filepath-collision-report" "books.maintenance.book-shape-report" "books.repairs.maintenance.late-files" "books.repairs.maintenance.wrong-file-hashes" "books.maintenance.cleanup-organize-mess" "books.maintenance.malformed-m4b-remux" "books.maintenance.malformed-m4b-transcode"]
 Priority = 2
 Timeout = 24h0m0s
 Ready = ["books.memdb"]
@@ -2799,31 +2799,6 @@ Priority = 1
 Timeout = 2h0m0s
 Ready = ["books.memdb"]
 
-== books.maintenance.relink-missing-to-itunes
-Title = "Relink Missing to iTunes"
-Help = "Finds books whose path no longer exists on disk and searches the iTunes library to re-link them"
-Effects.declared = true
-Effects.writes = [{Module="books" Kind="book_files"} {Module="books" Kind="books"} {Module="books" Kind="indexes"} {Module="books" Kind="metadata_cache"}]
-Effects.perItem = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"}]
-Perms.Start = req:db0672bc
-Perms.Manage = req:db0672bc
-Resume = from_zero
-Priority = 2
-Timeout = 4h0m0s
-Ready = ["books.memdb"]
-
-== books.maintenance.relink-report
-Title = "Relink Report"
-Help = "Report missing iTunes-linked files that may be relinkable"
-Effects.declared = true
-Effects.readOnly = true
-Perms.Start = req:db0672bc
-Perms.Manage = req:db0672bc
-Resume = from_zero
-Priority = 2
-Timeout = 4h0m0s
-Ready = ["books.memdb"]
-
 == books.maintenance.relink-unlinked-books
 Title = "Relink unlinked books (detect · repair)"
 Help = "Finds Book rows that own ZERO book_file rows but whose file_path still resolves on disk, and creates the missing book_file row. These books are unlinked, not orphaned — they are unplayable and invisible to every duration-dependent check until relinked. reconcile.scan cannot see them because it only flags books whose path FAILS to stat. DRY RUN unless {\"apply\": true}."
@@ -2883,7 +2858,7 @@ Ready = ["books.memdb"]
 
 == books.maintenance.reparse-file-intros
 Title = "Re-parse stored file intro transcripts"
-Help = "Classifies the stored per-file intro transcripts (title announcement, credits, chapter marker, part marker, front/back matter, narration, music or silence, garbage) and reads the fields in it (chapter and part number, chapter title, publisher, \"books N through M\", title, author, narrator) from the stored text, with no Whisper call and no change to which files get transcribed. The classification is stored on the file as one new additive field (IntroParse) and NOTHING else is written: the status, the title, author, narrator, translator and cover artist columns, the transcript and its provenance keep exactly the values the transcription run stored, so no guard, search query or apply gate sees a different value. Reports before and after counts per kind, and a disagreement report that changes nothing: for rows whose clip is a title announcement, how many agree with the stored identity, how many would fill an empty field and how many conflict (publisher prefix, truncation, different title, franchise term lost, another field), plus the stored titles the grammar itself rejects, with up to 10 sample file ids per class (file ids only). Rows with no transcript cannot be re-parsed and are counted by class. dry_run defaults to true and reports the number of rows a live run would rewrite and their total size in bytes, within 10 bytes per row (every write re-encodes the whole stored row, fingerprint included). A live run is NOT recommended until something reads the field: nothing does today, so a live run only spends that write volume. A restart begins again from the first file, reads the rows already done and rewrites none of them, and a repeat run changes nothing."
+Help = "Classifies the stored per-file intro transcripts (title announcement, credits, chapter marker, part marker, front/back matter, narration, music or silence, garbage) and reads the fields in it (chapter and part number, chapter title, publisher, \"books N through M\", title, author, narrator) from the stored text, with no Whisper call and no change to which files get transcribed. The classification is stored on the file as one new additive field (IntroParse) and NOTHING else is written: the status, the title, author, narrator, translator and cover artist columns, the transcript and its provenance keep exactly the values the transcription run stored, so no guard, search query or apply gate sees a different value. Reports before and after counts per kind, and a disagreement report that changes nothing: for rows whose clip is a title announcement, how many agree with the stored identity, how many would fill an empty field and how many conflict (publisher prefix, truncation, different title, franchise term lost, another field), plus the stored titles the grammar itself rejects, with up to 10 sample file ids per class (file ids only). Rows with no transcript cannot be re-parsed and are counted by class. dry_run defaults to true and reports the number of rows a live run would rewrite and their total size in bytes, within 10 bytes per row (every write re-encodes the whole stored row, fingerprint included). A live run is NOT needed: the files API works the classification out from the stored transcript when a row has none, so a live run only spends that write volume. A restart begins again from the first file, reads the rows already done and rewrites none of them, and a repeat run changes nothing."
 Effects.declared = true
 Effects.writes = [{Module="books" Kind="book_files"}]
 Perms.Start = req:db0672bc
@@ -2898,7 +2873,7 @@ Ready = ["books.memdb"]
 
 == books.maintenance.repoint-book-file-rows
 Title = "Repoint missing book_file rows at a named file"
-Help = "Repoints named MISSING book_file rows at a file on disk that no row owns: {\"repoints\":[{\"row_id\":..., \"book_id\":..., \"new_path\":...}]}. Keeps the row's id, track, book and history. Refuses unless the row's file is missing, new_path is a regular file outside iTunes that no row owns, and its size equals the row's (or, for a row with no size, its hash equals the row's). A row whose book no longer exists does not own its file; a trashed book's row does. \"replace_wrong_file\":true on the item also accepts a row whose file is present but is another file: its size must differ from the size the row records. The row's length, fingerprint and transcript are then cleared for the backfills to measure again. When the row's recorded size is itself wrong or absent, \"new_file_hash\" (and \"old_file_hash\" when a file is at the row's path) prove the change by content instead; the row takes the new file's size. Only with that proof may a row leave the iTunes tree; its file there stays. \"move_book_path\":true also moves the book's own file_path when it is the row's old path. A differing hash at an equal size needs \"allow_hash_mismatch\":true on the item. Journals the old row first. {\"undo_from_op\":<run id>,\"undo_row_ids\":[...]} puts named rows back as that run found them, if they still point where it moved them. Never deletes anything and never touches files. DRY-RUN BY DEFAULT: {\"dry_run\":false} to write."
+Help = "Repoints named MISSING book_file rows at a file on disk that no row owns: {\"repoints\":[{\"row_id\":..., \"book_id\":..., \"new_path\":...}]}. Keeps the row's id, track, book and history. Refuses unless the row's file is missing, new_path is a regular file outside iTunes that no row owns, and its size equals the row's (or, for a row with no size, its hash equals the row's). A row whose book no longer exists does not own its file; a trashed book's row does. \"replace_wrong_file\":true on the item also accepts a row whose file is present but is another file: its size must differ from the size the row records. The row's length, fingerprint and transcript are then cleared for the backfills to measure again. When the row's recorded size is itself wrong or absent, \"new_file_hash\" (and \"old_file_hash\" when a file is at the row's path) prove the change by content instead; the row takes the new file's size. Only with that proof may a row leave the iTunes tree; its file there stays. \"same_audio_copy\":true on the item moves a row out of the iTunes tree to a library file that holds the same audio; both files are read in full to prove it, and the row keeps its length, fingerprint and transcript. \"move_book_path\":true also moves the book's own file_path when it is the row's old path. A differing hash at an equal size needs \"allow_hash_mismatch\":true on the item. Journals the old row first. {\"undo_from_op\":<run id>,\"undo_row_ids\":[...]} puts named rows back as that run found them, if they still point where it moved them. Never deletes anything and never touches files. DRY-RUN BY DEFAULT: {\"dry_run\":false} to write."
 Effects.declared = true
 Effects.writes = [{Module="books" Kind="book_files"} {Module="books" Kind="books"} {Module="books" Kind="operations"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"}]
 Effects.perItem = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"}]
@@ -4214,7 +4189,7 @@ Parallelism.reason = "I/O-bound: point reads and ffprobe header reads"
 
 == books.repairs.maintenance.scan-title-revert
 Title = "Revert titles a scan rewrote"
-Help = "Puts back the titles a library scan rewrote, for an explicit list of books. Params: book_ids (the books), since (RFC3339, when the scan started), optionally until (RFC3339, when it ended: a title changed after it is held) and source_op_id (the scan op, recorded on each row). The title restored is the one in the book's earliest version snapshot taken at or after since: the row as it stood when the scan started. Held: deleted or merged books, iTunes books, locked titles, books with no snapshot since then, blank or unchanged titles, and titles edited after the scan. Writes the title only (undoable with the apply operation's revert or \"undo last apply\"), then starts a forced metadata candidate fetch for the changed books; nothing is applied."
+Help = "Puts back the titles a library scan rewrote, for an explicit list of books. Params: book_ids (the books), since (RFC3339, when the scan started), optionally until (RFC3339, when it ended: a title changed after it is held) and source_op_id (the scan op, recorded on each row). The title restored is the one in the book's earliest version snapshot taken at or after since: the row as it stood when the scan started. Held: deleted or merged books, locked titles, books with no snapshot since then, blank or unchanged titles, and titles edited after the scan. Writes the title only (undoable with the apply operation's revert or \"undo last apply\"), then starts a forced metadata candidate fetch for the changed books; nothing is applied."
 Effects.declared = true
 Effects.writes = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"} {Module="books" Kind="operations"}]
 Effects.perItem = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"}]
@@ -4281,6 +4256,27 @@ Title = "Copy metadata from another version"
 Help = "Version groups whose primary book has no metadata applied while another version of the same book does, or holds fetched candidates. Apply carries an applied twin's record onto the primary through the normal metadata apply (fill-only; no tags; undoable from the operation or with \"undo last apply\"), or copies a twin's candidates onto the primary for review (undoable from the operation). The primary is never changed or re-elected, and no other book is written. Narrator, ASIN, ISBN, abridgement and runtime are copied only when the runtimes or the narrator show the primary is the twin's edition. Held: twins that disagree, a different edition (runtime, abridgement or narrator), locked fields, iTunes-linked or not-ABS-listed primaries, a different title/author, an ASIN conflict or an ASIN or ISBN a book outside the group carries, a primary whose fetch found nothing, and Doctor Who / Big Finish / Torchwood (the books or the record)."
 Effects.declared = true
 Effects.writes = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"} {Module="books" Kind="authors"} {Module="books" Kind="series"} {Module="books" Kind="operations"}]
+Effects.perItem = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"}]
+Effects.previewReads = true
+Perms.Start = req:7cab5b73
+Perms.Manage = req:db0672bc
+Perms.Approve = req:7cab5b73
+Perms.View = req:88abd909
+Resume = continue
+ConcurrencyKey = "books.repairs.apply"
+PreviewKey = "books.repairs.plan"
+Priority = 2
+Timeout = 6h0m0s
+Approval.PlanRequired = true
+Parallelism.kind = 2
+Parallelism.n = 4
+Parallelism.reason = "I/O-bound: point reads and ffprobe header reads"
+
+== books.repairs.maintenance.wrong-file-hashes
+Title = "Fix wrong file checksums"
+Help = "An old import saved the checksum of only the first megabyte of a file, so exact copies of it were not found. This reads the suspect files and lists those whose saved checksum is wrong in that known way. Apply saves the right checksum. Files whose content changed since are listed but left alone. It changes no files. Run the trial first."
+Effects.declared = true
+Effects.writes = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"} {Module="books" Kind="book_files"} {Module="books" Kind="operations"}]
 Effects.perItem = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"}]
 Effects.previewReads = true
 Perms.Start = req:7cab5b73

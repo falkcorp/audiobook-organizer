@@ -25,6 +25,7 @@ func cloneBookFile(f *BookFile) BookFile {
 	c := *f
 	c.Duration = cloneBookFileScalar(f.Duration)
 	c.AcoustIDFingerprint = slices.Clone(f.AcoustIDFingerprint)
+	c.FingerprintedAt = cloneBookFileScalar(f.FingerprintedAt)
 	c.LastScanMtime = cloneBookFileScalar(f.LastScanMtime)
 	c.LastScanSize = cloneBookFileScalar(f.LastScanSize)
 	c.NeedsRescan = cloneBookFileScalar(f.NeedsRescan)

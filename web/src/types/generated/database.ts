@@ -377,6 +377,10 @@ export interface BookFileCore {
    */
   acoustid_fp_version?: number /* int */;
   /**
+   * FingerprintedAt is RETAINED on Core (see BookFile.FingerprintedAt).
+   */
+  fingerprinted_at?: string;
+  /**
    * FingerprintFailedAt is RETAINED on Core (not stripped).
    */
   fingerprint_failed_at?: string;

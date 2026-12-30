@@ -56,6 +56,7 @@
   },
   "acoustid_fingerprint_duration_sec": 1.5,
   "acoustid_fp_version": 7,
+  "fingerprinted_at": "2026-01-02T03:04:05Z",
   "fingerprint_failed_at": "2026-01-02T03:04:05Z",
   "acoustid_online_recording_id": "synthetic-AcoustIDOnlineRecordingID",
   "acoustid_online_score": 1.5,

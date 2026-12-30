@@ -35,7 +35,6 @@ const (
 	strSkipOldTitleEmpty = "old_title_empty"
 	strSkipChangedSince  = "changed_since_scan"
 	strSkipLocked        = "locked"
-	strSkipITunes        = "itunes"
 	strSkipOutsideWindow = "changed_outside_window"
 )
 
@@ -58,9 +57,6 @@ const (
 // per listed book proposes the snapshot's title over the current one. It is
 // held when:
 //   - gone: the book is deleted or merged away;
-//   - itunes: the book carries an iTunes persistent id (on the book, on a
-//     book_file row or as a live iTunes external id); the iTunes library is
-//     hands-off, as in the folder-books and fragment fixers;
 //   - locked: the title carries a user override (or a repair's lock);
 //   - no_snapshot: no snapshot was stamped at or after since;
 //   - old_title_empty: the snapshot's title is blank;
@@ -75,12 +71,12 @@ const (
 //   - skipped_owner_manual: the title to restore marks Doctor Who / Big
 //     Finish / Torchwood (the framework guard reads only the current title).
 //
-// The framework guards (books/itunes/** paths, Doctor Who / Big Finish /
-// Torchwood) run over every row as for every fixer.
+// The framework guards (Doctor Who / Big Finish / Torchwood) run over every row
+// as for every fixer.
 //
 // Apply writes the title only, through the Writer's ModifyBook (a
-// compare-and-set against the planned current title and fresh lock and iTunes
-// checks, inside the write). Writer.Modify records the metadata-history row after the
+// compare-and-set against the planned current title and a fresh lock
+// check, inside the write). Writer.Modify records the metadata-history row after the
 // write, and the title is then journaled under the apply op, so both "undo
 // last apply" and the op revert restore the scan's title. The title is NOT
 // locked: #3799 keeps a rescan off an existing book's title, and a lock would
@@ -102,6 +98,11 @@ var (
 	_ repairs.AfterApplier = (*scanTitleRevertFixer)(nil)
 )
 
+// ITunesDatabaseOnly: a book with a file under books/itunes/** is fixed like any
+// other (owner, 2026-12-19: stop treating iTunes books differently). The apply
+// writes the title in the database: no file is moved, retagged or removed.
+func (f *scanTitleRevertFixer) ITunesDatabaseOnly() bool { return true }
+
 func (f *scanTitleRevertFixer) ID() string    { return scanTitleRevertFixerID }
 func (f *scanTitleRevertFixer) Title() string { return "Revert titles a scan rewrote" }
 func (f *scanTitleRevertFixer) Description() string {
@@ -109,7 +110,7 @@ func (f *scanTitleRevertFixer) Description() string {
 		"since (RFC3339, when the scan started), optionally until (RFC3339, when it ended: a title changed after it is " +
 		"held) and source_op_id (the scan op, recorded on each row). " +
 		"The title restored is the one in the book's earliest version snapshot taken at or after since: the row as " +
-		"it stood when the scan started. Held: deleted or merged books, iTunes books, locked titles, books with no " +
+		"it stood when the scan started. Held: deleted or merged books, locked titles, books with no " +
 		"snapshot since then, blank or unchanged titles, and titles edited after the scan. Writes the title only " +
 		"(undoable with the apply operation's revert or \"undo last apply\"), then starts a forced metadata " +
 		"candidate fetch for the changed books; nothing is applied."
@@ -299,32 +300,6 @@ func strSnapshotTitle(s *database.BookSnapshot) (string, error) {
 	return b.Title, nil
 }
 
-// strITunesWhy says why the book belongs to the iTunes library, or "".
-func strITunesWhy(store OpsStore, b *database.Book) (string, error) {
-	if b.ITunesPersistentID != nil && strings.TrimSpace(*b.ITunesPersistentID) != "" {
-		return "the book carries iTunes id " + *b.ITunesPersistentID, nil
-	}
-	files, err := store.GetBookFiles(b.ID)
-	if err != nil {
-		return "", fmt.Errorf("read files of %s: %w", b.ID, err)
-	}
-	for _, bf := range files {
-		if strings.TrimSpace(bf.ITunesPersistentID) != "" {
-			return fmt.Sprintf("file row %s carries iTunes id %s", bf.ID, bf.ITunesPersistentID), nil
-		}
-	}
-	exts, err := store.GetExternalIDsForBook(b.ID)
-	if err != nil {
-		return "", fmt.Errorf("read external ids of %s: %w", b.ID, err)
-	}
-	for _, e := range exts {
-		if e.Source == "itunes" && !e.Tombstoned {
-			return "the book carries iTunes external id " + e.ExternalID, nil
-		}
-	}
-	return "", nil
-}
-
 // strTitleLock reports whether the title is locked, and why in words.
 func strTitleLock(store OpsStore, bookID string) (bool, string, error) {
 	locked, err := database.LockedUserFields(store, bookID)
@@ -375,13 +350,6 @@ func (f *scanTitleRevertFixer) evaluateVia(st FixerStores, id string, params str
 		}
 	}
 
-	itunesWhy, err := strITunesWhy(store, b)
-	if err != nil {
-		return repairs.Row{}, err
-	}
-	if itunesWhy != "" {
-		return held(strSkipITunes, itunesWhy+"; the iTunes library is hands-off", b.Title)
-	}
 	locked, lockWhy, err := strTitleLock(store, id)
 	if err != nil {
 		return repairs.Row{}, err
@@ -464,14 +432,13 @@ func (f *scanTitleRevertFixer) Writes() []bookres.Resource {
 }
 
 // Apply writes the title, and only the title, while it is still the planned
-// current one and no lock or iTunes id has appeared.
+// current one and no lock has appeared.
 //
-// The lock and iTunes re-checks (field states, the book's file rows and its
-// external ids) are read inside the ModifyBook callback, under the book's
-// write stripe, as the author-named-series fixer and writeTitleOnly read the
-// field locks there. Those reads take no lock of their own (Pebble prefix
-// iterations; none takes the book stripe), so they cannot deadlock, and an
-// id or lock landing after them still races only for the width of one batch.
+// The lock re-check (field states) is read inside the ModifyBook callback, under
+// the book's write stripe, as the author-named-series fixer and writeTitleOnly
+// read the field locks there. That read takes no lock of its own (a Pebble
+// prefix iteration that never takes the book stripe), so it cannot deadlock, and
+// a lock landing after it still races only for the width of one batch.
 //
 // As in the author-named-series fixer, the undo rows follow the write they
 // describe: the metadata-history row by Writer.Modify itself, the op-journal
@@ -488,13 +455,6 @@ func (f *scanTitleRevertFixer) Apply(ctx context.Context, w *repairs.Writer, fre
 	changed, err := w.ModifyLive(d.bookID, func(cur *database.Book) error {
 		if cur.Title != d.current {
 			return fmt.Errorf("%w: title is now %q", repairs.ErrChangedSincePlan, cur.Title)
-		}
-		why, ierr := strITunesWhy(store, cur)
-		if ierr != nil {
-			return ierr
-		}
-		if why != "" {
-			return fmt.Errorf("%w: %s", repairs.ErrChangedSincePlan, why)
 		}
 		locked, lerr := database.LockedUserFields(store, d.bookID)
 		if lerr != nil {

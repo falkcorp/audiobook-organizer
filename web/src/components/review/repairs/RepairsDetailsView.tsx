@@ -41,6 +41,7 @@ import {
   rowReason,
 } from './rowHelpers';
 import { RepairsSortControl } from './RepairsColumns';
+import { useRepairRowMenu } from './useRepairRowMenu';
 import { bookPath } from '../../../lib/pagePaths';
 
 /** How long a book or file fetch may take before it is reported as failed. */
@@ -309,9 +310,11 @@ function DetailsCard({
   const skippedTab = isSkippedFilter(repairs.filter);
   const outcome = repairs.rowOutcomes.get(row.row_id);
   const members = rowMembers(row);
+  const { onContextMenu, menu } = useRepairRowMenu(row, repairs);
   return (
     <Box
       data-testid={`repairs-row-${row.row_id}`}
+      onContextMenu={onContextMenu}
       sx={{ m: 1, p: 1.5, border: 1, borderColor: 'divider', borderRadius: 1 }}
     >
       <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
@@ -399,6 +402,7 @@ function DetailsCard({
         </Box>
       )}
       {row.owner_applicable && row.skipped && <OwnerApplyCell row={row} repairs={repairs} />}
+      {menu}
     </Box>
   );
 }

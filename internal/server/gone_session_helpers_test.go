@@ -14,7 +14,7 @@ import (
 )
 
 // viewerGoneSession returns a password-origin session for a synthetic user
-// holding only the seeded viewer role (library.view and requests.create). It
+// holding only the seeded viewer role (library.view, playlists.create and requests.create). It
 // is refused by every library.edit_metadata, library.organize, library.delete
 // and integrations.manage guard, so a 403 from it on a retired stub proves the
 // stub kept its s.perm guard.

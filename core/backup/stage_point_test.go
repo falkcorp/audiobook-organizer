@@ -69,8 +69,8 @@ func TestRestorePointSwapAndUndo(t *testing.T) {
 			t.Fatal(err)
 		}
 		b, err := os.Stat(filepath.Join(in.Staging, "db", f.Name()))
-		if err != nil || !os.SameFile(a, b) {
-			t.Fatalf("%s not linked: %v", f.Name(), err)
+		if err != nil || os.SameFile(a, b) == (f.Name() == "LOCK") {
+			t.Fatalf("%s: every file but the lock is linked: %v", f.Name(), err)
 		}
 	}
 	if err := points.Release(ctx, p.Name); err != nil {
@@ -120,9 +120,10 @@ func TestRestorePointRefusals(t *testing.T) {
 	if _, err := e.svc.StageRestoreFromPoint(ctx, "../"+p.Name, backup.RestoreOptions{}); !errors.Is(err, storage.ErrCheckpointGone) {
 		t.Fatal(err)
 	}
-	e.opts.BuildID = "different"
+	// A newer build with the same schema levels can still use the point.
+	e.opts.BuildID, e.opts.AppVersion = "different", "9.9.9"
 	e.rebuild()
-	if _, err := e.svc.StageRestoreFromPoint(ctx, p.Name, backup.RestoreOptions{}); !errors.Is(err, backup.ErrBackupTooNew) {
+	if _, err := e.svc.PreviewRestoreFromPoint(ctx, p.Name); err != nil {
 		t.Fatal(err)
 	}
 	e.opts.BuildID = "build-1"
@@ -147,5 +148,30 @@ func TestRestorePointRefusals(t *testing.T) {
 	}
 	if len(e.stager.staged) != 0 {
 		t.Fatal("refusal left intent")
+	}
+}
+
+func TestReadPoint(t *testing.T) {
+	e := newEnv(t)
+	ctx := t.Context()
+	p, err := e.svc.RestorePoints().Take(ctx, "write", "pre:run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(name string, owner storage.Owner) (n int, err error) {
+		err = e.svc.RestorePoints().ReadPoint(ctx, name, owner, func(storage.LegacyRange) error { n++; return nil })
+		return n, err
+	}
+	if n, err := read("../"+p.Name, gothamOwner); !errors.Is(err, storage.ErrCheckpointGone) || n != 0 {
+		t.Fatalf("a name outside the points: %d, %v", n, err)
+	}
+	if n, err := read(p.Name, "nobody"); err == nil || n != 0 {
+		t.Fatalf("an owner without claims: %d, %v", n, err)
+	}
+	// The failed read above closed its handle: the point still opens, twice.
+	for range 2 {
+		if _, err := read(p.Name, gothamOwner); err != nil && !errors.Is(err, storage.ErrInvalidKeyspace) {
+			t.Fatal(err)
+		}
 	}
 }

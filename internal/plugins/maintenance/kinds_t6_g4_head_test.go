@@ -94,6 +94,30 @@ type headT6G4Store struct {
 	prov database.FileProvenanceStore
 }
 
+// headVisitBookFiles walks a HEAD store's rows: its visitor when it has one, else
+// its listing (the fakes).
+func headVisitBookFiles(store OpsStore, complete bool, fn func(*database.BookFileCore)) error {
+	if v, ok := database.AsCapability[database.BookFileVisitor](store); ok {
+		if complete {
+			return v.VisitBookFilesComplete(fn)
+		}
+		return v.VisitBookFiles(fn)
+	}
+	list := store.GetAllBookFilesCore
+	if complete {
+		list = store.GetAllBookFilesCoreComplete
+	}
+	rows, err := list()
+	for i := range rows {
+		fn(&rows[i])
+	}
+	return err
+}
+
+func (h headT6G4Store) VisitBookFiles(fn func(*database.BookFileCore)) error {
+	return headVisitBookFiles(h.OpsStore, false, fn)
+}
+
 func (h headT6G4Store) FileProvenanceAvailable() bool { return h.prov != nil }
 
 // errT6G4StoreLacks is the error of an adapter method whose store method is not

@@ -43,6 +43,10 @@ var exemptRoutes = map[string]string{
 	"DELETE /api/v1/auth/sessions/:id": "revokes one of the caller's own sessions",
 	"DELETE /api/v1/auth/api-keys/:id": "revokes a key",
 	"DELETE /api/v1/users/invites/:id": "revokes an invite",
+	// The AI tools endpoint: no tool changes an account, a key or a setting,
+	// and each tool asks for its own permissions.
+	"POST /api/v1/mcp":   "AI tools; no tool touches credentials",
+	"DELETE /api/v1/mcp": "answers 405: the endpoint keeps no sessions",
 	// Settings changed key by key: PUT /config hands the Actor to config.Facade,
 	// whose core protection refuses a key that needs a session or the admin
 	// role for a non-interactive caller, whatever value it carries.

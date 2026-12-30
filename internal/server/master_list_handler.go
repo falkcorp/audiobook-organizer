@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -22,8 +23,12 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/masterlist"
+	"github.com/falkcorp/audiobook-organizer/internal/readinghistory"
+	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 )
+
+var masterListLog = logger.New("server.master-lists")
 
 // masterListDefaultMaxBytes is the upload cap when upload_body_limit_mb is
 // unset: a personal list is a few hundred KB, so 10 MB is generous.
@@ -271,6 +276,39 @@ func (s *Server) deleteMasterList(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"deleted": id})
+}
+
+// elsewhereStore lists the books read outside the library. The typed nil of a
+// store with no Pebble under it is dropped here, not boxed.
+func (s *Server) elsewhereStore() readinghistory.ElsewhereStore {
+	if st := database.NewMasterListStoreFromStore(s.storeForWiring()); st != nil {
+		return st
+	}
+	return nil
+}
+
+// newReadingHistoryHandler wires the reading history routes.
+func (s *Server) newReadingHistoryHandler() *handlers.ReadingHistoryHandler {
+	h := handlers.NewReadingHistoryHandler(s.storeForWiring(), s.elsewhereStore())
+	if um := s.UserMerge(); um != nil {
+		h.SetAdminRead(um, s.recordHistoryRead)
+	}
+	return h
+}
+
+// recordHistoryRead puts an admin's read of someone else's history in the audit
+// log: who, whose, how much, and never which books.
+func (s *Server) recordHistoryRead(actorID, userID, format string, rows int) {
+	if s.activityService == nil {
+		return
+	}
+	if err := s.activityService.Record(database.ActivityEntry{
+		Timestamp: time.Now().UTC(), Tier: "audit", Type: "reading_history_read", Level: "info", Source: "users",
+		Summary: fmt.Sprintf("Account %s read the reading history of account %s", actorID, userID),
+		Details: map[string]any{"actor_id": actorID, "user_id": userID, "format": format, "rows": rows},
+	}); err != nil {
+		masterListLog.Warn("recording an admin's read of a reading history failed: %v", err)
+	}
 }
 
 // masterListElsewhereDefaultLimit and masterListElsewhereMaxLimit bound one page

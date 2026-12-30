@@ -223,6 +223,57 @@ export async function changePassword(payload: {
   );
 }
 
+/** The signed-in account as the profile page shows it. */
+export interface MyAccount {
+  id: string;
+  username: string;
+  email: string;
+  roles: string[];
+  created_at: string;
+  has_password: boolean;
+  /** How this browser signed in: `session`, `session_delegated`, `ext:cfaccess`, ... */
+  method: string;
+}
+
+export async function getMyAccount(): Promise<MyAccount> {
+  const { user, method } = await body(core().GET('/api/core/v1/me'), 'Failed to load your account');
+  return {
+    id: user.id,
+    username: user.username,
+    email: user.email ?? '',
+    roles: user.roles ?? [],
+    created_at: user.created_at,
+    has_password: user.has_password,
+    method,
+  };
+}
+
+export type MySession = NonNullable<Schemas['core.Page_Session']['items']>[number];
+
+export async function listMySessions(): Promise<MySession[]> {
+  return allPages(
+    (offset) =>
+      core().GET('/api/core/v1/me/sessions', { params: { query: { limit: PAGE_LIMIT, offset } } }),
+    'Failed to list your sessions'
+  );
+}
+
+/** Signs one of the caller's sessions out. */
+export async function revokeMySession(publicID: string): Promise<void> {
+  await done(
+    core().DELETE('/api/core/v1/me/sessions/{publicID}', { params: { path: { publicID } } }),
+    'Failed to sign that session out'
+  );
+}
+
+export type MySignIn = NonNullable<Schemas['core.SignIns']['sign_ins']>[number];
+
+/** The caller's linked single-sign-on identities, and how many could not be read. */
+export async function listMySignIns(): Promise<{ signIns: MySignIn[]; unreadable: number }> {
+  const got = await body(core().GET('/api/core/v1/me/sign-ins'), 'Failed to list your sign-ins');
+  return { signIns: got.sign_ins ?? [], unreadable: got.unreadable };
+}
+
 /** The ids of the enabled single-sign-on providers (empty when none is configured). */
 export async function listAuthProviders(): Promise<string[]> {
   const data = await body(core().GET('/api/core/v1/auth/providers'), 'Failed to list sign-in providers');

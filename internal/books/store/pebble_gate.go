@@ -1306,12 +1306,15 @@ func (b *GatedBatch) record(kind uint8, key, value []byte, verdict bool) {
 
 // staged notes a write a core batch accepted: in its trace, when it is
 // traced, and in its index writes, when it has an index stager.
-func (b *GatedBatch) staged(err error, kind uint8, key, value []byte) error {
+//
+// w is the write as the stager sees it: a Set's value is not part of it, so
+// the stager's errors can never quote one.
+func (b *GatedBatch) staged(err error, kind uint8, key, value []byte, w IndexWrite) error {
 	if err == nil && b.trace != nil {
 		appendOp(b.trace, kind, key, value)
 	}
 	if err == nil {
-		b.noteIndexWrite(kind, key, value)
+		b.noteIndexWrite(kind, key, value, w)
 	}
 	return legacyErr(err)
 }
@@ -1348,7 +1351,7 @@ func (b *GatedBatch) set(key, value []byte, opts *pebble.WriteOptions, verdict b
 		b.verdict = true
 	}
 	if b.lb != nil {
-		return b.staged(b.lb.Set(key, value), batchOpSet, key, value)
+		return b.staged(b.lb.Set(key, value), batchOpSet, key, value, IndexWrite{Kind: IndexWriteSet, Key: key})
 	}
 	return b.b.Set(key, value, opts)
 }
@@ -1363,7 +1366,7 @@ func (b *GatedBatch) Delete(key []byte, opts *pebble.WriteOptions) error {
 		b.verdict = true
 	}
 	if b.lb != nil {
-		return b.staged(b.lb.Delete(key), batchOpDelete, key, nil)
+		return b.staged(b.lb.Delete(key), batchOpDelete, key, nil, IndexWrite{Kind: IndexWriteDelete, Key: key})
 	}
 	return b.b.Delete(key, opts)
 }
@@ -1378,7 +1381,8 @@ func (b *GatedBatch) DeleteRange(start, end []byte, opts *pebble.WriteOptions) e
 		b.verdict = true
 	}
 	if b.lb != nil {
-		return b.staged(stageClaimedDeleteRange(b.lb, start, end), batchOpDeleteRange, start, end)
+		return b.staged(stageClaimedDeleteRange(b.lb, start, end), batchOpDeleteRange, start, end,
+			IndexWrite{Kind: IndexWriteDeleteRange, Key: start, End: end})
 	}
 	return b.b.DeleteRange(start, end, opts)
 }

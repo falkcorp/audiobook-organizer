@@ -116,7 +116,15 @@ func (s *reparseFakeStore) totalWrites() int {
 	return n
 }
 
-func (s *reparseFakeStore) GetAllBookFilesCoreComplete() ([]database.BookFileCore, error) {
+func (s *reparseFakeStore) VisitBookFilesComplete(fn func(*database.BookFileCore)) error {
+	rows, err := s.list()
+	for i := range rows {
+		fn(&rows[i])
+	}
+	return err
+}
+
+func (s *reparseFakeStore) list() ([]database.BookFileCore, error) {
 	s.listings.Add(1)
 	s.mu.Lock()
 	if s.filesErr != nil {
@@ -270,8 +278,8 @@ func (s *reparseFakeStore) ReparseBookFileIntro(book, file string, decide func(d
 // can read but not write.
 type reparseReader struct{ s *reparseFakeStore }
 
-func (r reparseReader) GetAllBookFilesCoreComplete() ([]database.BookFileCore, error) {
-	return r.s.GetAllBookFilesCoreComplete()
+func (r reparseReader) VisitBookFilesComplete(fn func(*database.BookFileCore)) error {
+	return r.s.VisitBookFilesComplete(fn)
 }
 func (r reparseReader) GetAllBooksCoreComplete(limit, offset int) ([]database.BookCore, error) {
 	return r.s.GetAllBooksCoreComplete(limit, offset)
@@ -316,7 +324,7 @@ func TestReparseDecide(t *testing.T) {
 		return database.IntroReparseRow{Transcript: text, Identity: id, Parse: p}
 	}
 	title := transcribe.ParseClip(rpTitle)
-	titleStored := introParseFromClip(title)
+	titleStored := transcribe.StoredParse(title)
 	newer := database.IntroParse{Version: transcribe.ClipParserVersion + 1, Kind: "narration"}
 	agreeing := database.IntroReparseIdentity{Title: "The Killing Joke", Author: "Alfred Pennyworth", Narrator: "Selina Kyle"}
 
@@ -438,7 +446,7 @@ func TestReparseDecide_IsIdempotent(t *testing.T) {
 // seedMixed is one row of every class the op reports, in book b1, plus a file
 // with no intro field at all (never selected).
 func seedMixed(s *reparseFakeStore) {
-	uptodate := introParseFromClip(transcribe.ParseClip(rpTitle))
+	uptodate := transcribe.StoredParse(transcribe.ParseClip(rpTitle))
 	newer := database.IntroParse{Version: transcribe.ClipParserVersion + 1, Kind: "narration"}
 	agree := database.IntroReparseIdentity{Title: "The Killing Joke", Author: "Alfred Pennyworth", Narrator: "Selina Kyle"}
 	s.put(rpIntro("b1", "f01", rpTitle, "unparsed", rpNone, nil))                                                                      // would fill 3
@@ -730,7 +738,7 @@ func TestReparseFileIntros_RowsThatKeepNeedingWritesHitTheBackstopAndFail(t *tes
 func TestReparseFileIntros_RowsThatAreAlreadyCurrentDoNotKeepTheRunOpen(t *testing.T) {
 	s := newReparseFakeStore()
 	seedMany(s, 3)
-	current := introParseFromClip(transcribe.ParseClip(rpNarr))
+	current := transcribe.StoredParse(transcribe.ParseClip(rpNarr))
 	var n atomic.Int64
 	s.afterListing = func(st *reparseFakeStore) {
 		st.put(rpIntro("a0", fmt.Sprintf("late%03d", n.Add(1)), rpNarr, "unparsed", rpNone, &current))
@@ -967,7 +975,7 @@ func TestReparseFileIntros_ReportsTheWriteVolume(t *testing.T) {
 			continue
 		}
 		p := transcribe.ParseClip(*row.IntroTranscription)
-		np := introParseFromClip(p)
+		np := transcribe.StoredParse(p)
 		if row.IntroParse != nil && (*row.IntroParse == np || row.IntroParse.Version > transcribe.ClipParserVersion) {
 			continue
 		}
@@ -1281,7 +1289,7 @@ func TestDonorResult_CopiesTheClassification(t *testing.T) {
 // the re-parse op has nothing to find. A donor at the current version is copied,
 // and a donor from a NEWER grammar is left as that parser wrote it.
 func TestDonorResult_DerivesTheParseWhenTheDonorsIsMissingOrOld(t *testing.T) {
-	want := introParseFromClip(transcribe.ParseClip(rpTitle))
+	want := transcribe.StoredParse(transcribe.ParseClip(rpTitle))
 	if want.Kind != "title_announcement" {
 		t.Fatalf("fixture: %q parses as %q", rpTitle, want.Kind)
 	}
@@ -1427,7 +1435,7 @@ func TestReparseFileIntros_AFailedChunkDoesNotStopTheOthers(t *testing.T) {
 func TestReparseFileIntros_AnotherWriterGotThereFirst(t *testing.T) {
 	s := newReparseFakeStore()
 	s.put(rpIntro("b1", "f01", rpNarr, "ok", rpNone, nil))
-	theirs := introParseFromClip(transcribe.ParseClip(rpNarr))
+	theirs := transcribe.StoredParse(transcribe.ParseClip(rpNarr))
 	s.beforeDecide = func(st *reparseFakeStore, key string) {
 		st.mu.Lock()
 		defer st.mu.Unlock()

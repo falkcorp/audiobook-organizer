@@ -179,7 +179,7 @@ func TestKindRenameMap_RuleTallies(t *testing.T) {
 		tally[tg.Rule]++
 	}
 	want := map[kindrename.Rule]int{
-		kindrename.RuleCore: 6, kindrename.RuleRepairs: 2, kindrename.RuleAlias: 16, kindrename.RuleBooks: 222, kindrename.RuleRetired: 27,
+		kindrename.RuleCore: 6, kindrename.RuleRepairs: 2, kindrename.RuleAlias: 16, kindrename.RuleBooks: 220, kindrename.RuleRetired: 29,
 	}
 	for r, n := range want {
 		if tally[r] != n {

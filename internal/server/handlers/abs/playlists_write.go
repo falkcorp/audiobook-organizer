@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 	"github.com/gin-gonic/gin"
@@ -290,8 +291,8 @@ func (h *Handler) RemovePlaylistItem(c *gin.Context) {
 
 // ── shared plumbing ─────────────────────────────────────────────────────────
 
-// playlistWriter checks the store is wired and the caller is authenticated,
-// writing the error response itself.
+// playlistWriter checks the store is wired and the caller is authenticated and
+// may keep playlists, writing the error response itself.
 func (h *Handler) playlistWriter(c *gin.Context) (*database.User, bool) {
 	if h.playlists == nil {
 		respondError(c, http.StatusServiceUnavailable, "playlists are not available")
@@ -300,6 +301,10 @@ func (h *Handler) playlistWriter(c *gin.Context) (*database.User, bool) {
 	u, found := servermiddleware.CurrentUser(c)
 	if !found || u == nil {
 		respondError(c, http.StatusUnauthorized, "authentication required")
+		return nil, false
+	}
+	// The same permission the web app's playlist routes ask for.
+	if !h.holds(c, auth.PermPlaylistsCreate) {
 		return nil, false
 	}
 	return u, true

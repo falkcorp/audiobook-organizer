@@ -252,7 +252,7 @@ func CFRecoveryURL(u *url.URL, marker bool) (string, bool) {
 	if p == "" {
 		p = "/"
 	}
-	if !strings.HasPrefix(p, "/") || strings.HasPrefix(p, "//") || strings.ContainsAny(p, "\\\r\n") {
+	if !strings.HasPrefix(p, "/") || strings.HasPrefix(p, "//") || strings.HasPrefix(p, "/\\") || strings.ContainsAny(p, "\\\r\n") {
 		return "", false
 	}
 	kept := make([]string, 0, 4)

@@ -155,7 +155,7 @@ func (s *PebbleStore) reparseBookFileIntroOnce(bookID, fileID string, decide fun
 func IntroParseRowBytes(row *BookFile, parse IntroParse, at time.Time) (int, error) {
 	c := *row
 	c.IntroParse = &parse
-	c.UpdatedAt = at
+	c.stampUpdatedAt(at)
 	b, err := marshalBookFileDropSegs(&c)
 	if err != nil {
 		return 0, fmt.Errorf("IntroParseRowBytes: encode %s: %w", row.ID, err)

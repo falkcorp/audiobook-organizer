@@ -78,6 +78,8 @@ type BookFileCore struct {
 	AcoustIDFingerprintDurationSec float64 `json:"acoustid_fingerprint_duration_sec,omitempty"`
 	// AcoustIDFPVersion is RETAINED on Core (see BookFile.AcoustIDFPVersion).
 	AcoustIDFPVersion int `json:"acoustid_fp_version,omitempty"`
+	// FingerprintedAt is RETAINED on Core (see BookFile.FingerprintedAt).
+	FingerprintedAt *time.Time `json:"fingerprinted_at,omitempty"`
 
 	// FingerprintFailedAt is RETAINED on Core (not stripped).
 	FingerprintFailedAt *time.Time `json:"fingerprint_failed_at,omitempty"`
@@ -174,6 +176,7 @@ func (f *BookFile) Core() BookFileCore {
 		Scan:                           f.Scan,
 		AcoustIDFingerprintDurationSec: f.AcoustIDFingerprintDurationSec,
 		AcoustIDFPVersion:              f.AcoustIDFPVersion,
+		FingerprintedAt:                f.FingerprintedAt,
 		FingerprintFailedAt:            f.FingerprintFailedAt,
 		AcoustIDOnlineRecordingID:      f.AcoustIDOnlineRecordingID,
 		AcoustIDOnlineScore:            f.AcoustIDOnlineScore,
@@ -255,6 +258,7 @@ func (c *BookFileCore) AsBookFile() BookFile {
 		Scan:                           c.Scan,
 		AcoustIDFingerprintDurationSec: c.AcoustIDFingerprintDurationSec,
 		AcoustIDFPVersion:              c.AcoustIDFPVersion,
+		FingerprintedAt:                c.FingerprintedAt,
 		FingerprintFailedAt:            c.FingerprintFailedAt,
 		AcoustIDOnlineRecordingID:      c.AcoustIDOnlineRecordingID,
 		AcoustIDOnlineScore:            c.AcoustIDOnlineScore,

@@ -241,8 +241,6 @@ func (m *MockBookStore) GetBookAtVersion(id string, ts time.Time) (*database.Boo
 }
 func (m *MockBookStore) GetBookTombstone(id string) (*database.Book, error)    { return nil, nil }
 func (m *MockBookStore) ListBookTombstones(limit int) ([]database.Book, error) { return nil, nil }
-func (m *MockBookStore) GetITunesDirtyBooks() ([]database.Book, error)         { return nil, nil }
-func (m *MockBookStore) GetITunesPurgePendingBooks() ([]database.Book, error)  { return nil, nil }
 func (m *MockBookStore) GetQuarantinedBooks(limit, offset int) ([]database.Book, error) {
 	return nil, nil
 }
@@ -252,9 +250,6 @@ func (m *MockBookStore) UpdateBookRating(id string, req database.UpdateBookRatin
 	return nil
 }
 func (m *MockBookStore) SetLastWrittenAt(id string, t time.Time) error { return nil }
-func (m *MockBookStore) MarkITunesSynced(bookIDs []string) (int64, error) {
-	return int64(len(bookIDs)), nil
-}
 func (m *MockBookStore) RevertBookToVersion(id string, ts time.Time) (*database.Book, error) {
 	return nil, nil
 }

@@ -160,6 +160,7 @@ var offCoreRows = []offRow{
 	{Route: "PUT /api/core/v1/me/password", Want: offDeny, Code: "interactive_required", Clause: clInteractive, Head: "D", HeadRoute: "PUT /api/v1/auth/me/password"},
 	{Route: "GET /api/core/v1/me/sessions", Want: offDeny, Code: "interactive_required", Clause: clNeedUser, Head: "D", HeadRoute: "GET /api/v1/auth/sessions"},
 	{Route: "DELETE /api/core/v1/me/sessions/{publicID}", Want: offDeny, Code: "interactive_required", Clause: clInteractive, Head: "D", HeadRoute: "DELETE /api/v1/auth/sessions/:id"},
+	{Route: "GET /api/core/v1/me/sign-ins", Want: offDeny, Code: "interactive_required", Clause: clNeedUser},
 	{Route: "GET /api/core/v1/me/api-keys", Want: offDeny, Code: "interactive_required", Clause: clNeedUser, Head: "D", HeadRoute: "GET /api/v1/auth/api-keys"},
 	{Route: "POST /api/core/v1/me/api-keys", Body: offKeyCreateBody, Want: offDeny, Code: "interactive_required", Clause: clNeedUser, Head: "D", HeadRoute: "POST /api/v1/auth/api-keys"},
 	{Route: "PATCH /api/core/v1/me/api-keys/{id}", Body: offKeyStatusBody, Want: offDeny, Code: "interactive_required", Clause: clNeedUser, Head: "D", HeadRoute: "PATCH /api/v1/auth/api-keys/:id"},

@@ -71,9 +71,9 @@ func TestReparseFolderNamesFixer_PlansAndAppliesByIDsOnly(t *testing.T) {
 	assert.Empty(t, byID[notApproved+"|title"].Skipped)
 	assert.Equal(t, junkSkipUserLocked, byID[locked+"|title"].Skipped)
 	assert.NotContains(t, byID, tagged+"|title", "a title the old parse did not write is never a row")
-	if r, ok := byID[itunes+"|title"]; ok {
-		assert.NotEmpty(t, r.Skipped, "an iTunes-owned book is never applicable")
-	}
+	require.Contains(t, byID, itunes+"|title")
+	assert.Empty(t, byID[itunes+"|title"].Skipped, "only the title in the database changes")
+	assert.Equal(t, "Paper Moon", byID[itunes+"|title"].Proposed["title"])
 
 	const opID = "op-reparse"
 	w := repairs.NewWriter(st, st, f.ID(), "bulk_update", "repairs-").WithJournal(st, st, opID).WithFieldStates(st)

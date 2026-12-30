@@ -212,7 +212,7 @@ async function follow(run: DedupRunKind, opId: string) {
   if (final.status === 'completed') {
     const result = run === 'all' ? await readRunAllResult(opId) : null;
     setRunState({ kind: 'done', run, result });
-    bindings?.toast(`${label} finished — the results are in the Dupes tab.`, 'success');
+    bindings?.toast(`${label} finished — the results are in the Duplicates list.`, 'success');
     bindings?.onFinished();
     return;
   }

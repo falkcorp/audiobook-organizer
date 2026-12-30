@@ -1532,6 +1532,7 @@ func rfResetContent(f *database.BookFile, target string, size int64) {
 	f.AcoustIDFingerprint = nil
 	f.AcoustIDFingerprintDurationSec = 0
 	f.AcoustIDFPVersion = 0
+	f.FingerprintedAt = nil
 	f.AcoustIDSeg0, f.AcoustIDSeg1, f.AcoustIDSeg2, f.AcoustIDSeg3 = "", "", "", ""
 	f.AcoustIDSeg4, f.AcoustIDSeg5, f.AcoustIDSeg6 = "", "", ""
 	f.AcoustIDOnlineRecordingID, f.AcoustIDOnlineScore, f.AcoustIDOnlineLookedUpAt = "", 0, nil

@@ -136,22 +136,14 @@ func (d *GatedDB) stageOne(w IndexWrite, fn func(b *storage.Batch) error) func(b
 }
 
 // noteIndexWrite collects one write a core batch accepted, when the batch has
-// a stager. The bytes are copied: callers may reuse their buffers.
-func (b *GatedBatch) noteIndexWrite(kind uint8, key, end []byte) {
+// a stager: the whole write for a replay, and w for the stager. The bytes are
+// copied: callers may reuse their buffers.
+func (b *GatedBatch) noteIndexWrite(kind uint8, key, value []byte, w IndexWrite) {
 	if b.stager == nil {
 		return
 	}
-	appendOp(&b.indexOps, kind, key, end)
-	w := IndexWrite{Key: append([]byte(nil), key...)}
-	switch kind {
-	case batchOpSet:
-		w.Kind = IndexWriteSet
-	case batchOpDelete:
-		w.Kind = IndexWriteDelete
-	case batchOpDeleteRange:
-		w.Kind = IndexWriteDeleteRange
-		w.End = append([]byte(nil), end...)
-	}
+	appendOp(&b.indexOps, kind, key, value)
+	w.Key, w.End = append([]byte(nil), w.Key...), append([]byte(nil), w.End...)
 	b.indexWrites = append(b.indexWrites, w)
 }
 

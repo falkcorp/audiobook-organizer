@@ -183,8 +183,8 @@ the phase order keeps books whose only copy is in `books/itunes/**` from being l
 | 19b | [x] Remove the iTunes UI | Sonnet | [remove-itunes/TASK-02b](remove-itunes/TASK-02b-remove-itunes-web-ui.md) | No deps; beside 19a |
 | 19c | [x] Retire the `itunes.*` config keys (accepted and ignored, never deleted) | Opus | [remove-itunes/TASK-02c](remove-itunes/TASK-02c-retire-itunes-config.md) | After 19a |
 | 19d | [x] Remove iTunes tools, e2e specs, testdata | Haiku | [remove-itunes/TASK-02d](remove-itunes/TASK-02d-remove-itunes-tools-and-tests.md) | After 19a, 19b |
-| 19e | Lift every iTunes guard | Opus | [remove-itunes/TASK-03](remove-itunes/TASK-03-lift-itunes-guards.md) | **Not before 19g is applied on prod and the census shows 0 at-risk books** |
-| 19f | Last iTunes code cleanup; stored iTunes data on books is **kept** (owner 2026-12-19), no migration | Opus | [remove-itunes/TASK-04](remove-itunes/TASK-04-drop-itunes-data.md) | After 19e deploys |
+| 19e | Lift the iTunes guards. **Part done 2026-12-29:** the seven fixers that write only database details; the guards that protect files stay | Opus | [remove-itunes/TASK-03](remove-itunes/TASK-03-lift-itunes-guards.md) | **The rest not before the census shows 0 at-risk books.** 2026-12-29: 182 live books have their only audio there, 213 more only a partial copy elsewhere |
+| 19f | Last iTunes code cleanup (**part done 2026-12-29:** relink jobs, iTunes remote-control tool, unused store methods); stored iTunes data on books is **kept** (owner 2026-12-19), no migration | Opus | [remove-itunes/TASK-04](remove-itunes/TASK-04-drop-itunes-data.md) | After 19e deploys |
 
 ### P1 (2026-12-20): restore points instead of pre-write archives
 
@@ -220,11 +220,10 @@ batches queue at low priority). Read [scan-side-by-side/README](scan-side-by-sid
 
 Owner's ask: the default review queue shows everything that needs him (metadata applies,
 dupe merges, other review items, job outcomes), one section per type, desktop and phone;
-the Dedup and Metadata tabs go away later. Read
+the separate Dedup and Metadata tabs are gone since 2026-12-30. Read
 [unified-review-queue/README](unified-review-queue/README.md) and the
 [design](../plans/2026-12-20-unified-review-queue.md) first (§9 lists what was
-built differently). 27a-27g shipped 2026-12-22; 27h is the check on the live library, and
-the Duplicates section stays off until its spot check passes.
+built differently). All of 27a-27h are done; the Duplicates section is on for CERTAIN pairs.
 
 | # | Task | Model | File | Notes |
 | --- | --- | --- | --- | --- |
@@ -235,7 +234,7 @@ the Duplicates section stays off until its spot check passes.
 | 27e | [x] Needs-attention + Folder-group sections | Sonnet | [unified-review-queue/TASK-05](unified-review-queue/TASK-05-attention-and-regroup-cards.md) | After 27c |
 | 27f | [x] Authors & series + Repairs sections | Sonnet | [unified-review-queue/TASK-06](unified-review-queue/TASK-06-authors-repairs-sources.md) | After 27c; beside 27e |
 | 27g | [x] Duplicates section behind a setting | Opus | [unified-review-queue/TASK-07](unified-review-queue/TASK-07-dupes-source.md) | After 27c and the dupes fix |
-| 27h | Prod check, dupes switch-on, drop phone Dupes tab | Claude | [unified-review-queue/TASK-08](unified-review-queue/TASK-08-prod-check.md) | After all deploy |
+| 27h | [x] Prod check, dupes switch-on, drop the separate review tabs | Claude | [unified-review-queue/TASK-08](unified-review-queue/TASK-08-prod-check.md) | After all deploy |
 
 ### P1: review and library usability (2026-12-21)
 
@@ -305,24 +304,23 @@ this section. Read [every-job-beside-scan/README](every-job-beside-scan/README.m
 
 ### P2 (2026-12-29): an MCP server so AI apps can use the organizer
 
-**Planned, not cleared to build.** The owner asked for the design, plan and tasks; wait for
-their go before starting a row, then remove this line. Read the
+**Being built by Claude since 2026-12-30** (owner's go); do not start a row here. Read the
 [plan](../plans/2026-12-29-mcp-server.md) and the [index](mcp-server/README.md) first.
 
 | # | Task | Model | File | Notes |
 | --- | --- | --- | --- | --- |
-| 33a | Download your reading history (CSV, JSON) | Sonnet | [mcp-server/TASK-01](mcp-server/TASK-01-reading-history-export.md) | No deps; useful without MCP |
-| 33b | Playlist routes check `playlists.create`; viewers get it | Opus | [mcp-server/TASK-02](mcp-server/TASK-02-playlist-permission.md) | No deps |
-| 33c | MCP endpoint, tool registry, `whoami`, `find_books`, `get_book` | Opus | [mcp-server/TASK-03](mcp-server/TASK-03-endpoint-and-registry.md) | No deps; off by default |
+| 33a (done) | Download your reading history (CSV, JSON) | Sonnet | [mcp-server/TASK-01](mcp-server/TASK-01-reading-history-export.md) | No deps; useful without MCP |
+| 33b (done) | Playlist routes check `playlists.create`; viewers get it | Opus | [mcp-server/TASK-02](mcp-server/TASK-02-playlist-permission.md) | No deps |
+| 33c (done) | MCP endpoint, tool registry, `whoami`, `find_books`, `get_book` | Opus | [mcp-server/TASK-03](mcp-server/TASK-03-endpoint-and-registry.md) | No deps; off by default |
 | 33d | Test the Cloudflare sign-in on a path | Claude | [mcp-server/TASK-04](mcp-server/TASK-04-access-spike.md) | Before 33e |
 | 33e | Accept the MCP path's own Access application | Opus | [mcp-server/TASK-05](mcp-server/TASK-05-access-path-audience.md) | After 33c, 33d |
-| 33f | The other read tools | Sonnet | [mcp-server/TASK-06](mcp-server/TASK-06-read-tools.md) | After 33a, 33c |
-| 33g | Mark books read or unread, with a date | Sonnet | [mcp-server/TASK-07](mcp-server/TASK-07-mark-books.md) | After 33c |
+| 33f (done) | The other read tools | Sonnet | [mcp-server/TASK-06](mcp-server/TASK-06-read-tools.md) | After 33a, 33c |
+| 33g (done) | Mark books read or unread, with a date | Sonnet | [mcp-server/TASK-07](mcp-server/TASK-07-mark-books.md) | After 33c |
 | 33h | Ratings per person, and the rating tool | Opus | [mcp-server/TASK-08](mcp-server/TASK-08-per-user-ratings.md) | Tool part after 33c; may need a rehearsal |
-| 33i | Playlist tools, dynamic ones included | Sonnet | [mcp-server/TASK-09](mcp-server/TASK-09-playlist-tools.md) | After 33b, 33f |
+| 33i (done) | Playlist tools, dynamic ones included | Sonnet | [mcp-server/TASK-09](mcp-server/TASK-09-playlist-tools.md) | After 33b, 33f |
 | 33j | History says who made an edit; book edit tools | Opus | [mcp-server/TASK-10](mcp-server/TASK-10-book-edits.md) | After 33c, 33l |
 | 33k | Import tools | Opus | [mcp-server/TASK-11](mcp-server/TASK-11-imports.md) | After 33j |
-| 33l | Per-person switches, key presets, setup page | Sonnet | [mcp-server/TASK-12](mcp-server/TASK-12-switches-and-setup.md) | After 33c |
+| 33l (done) | Per-person switches, key presets, setup page | Sonnet | [mcp-server/TASK-12](mcp-server/TASK-12-switches-and-setup.md) | After 33c |
 | 33m | Production check | Claude | [mcp-server/TASK-13](mcp-server/TASK-13-prod-check.md) | After each stage deploys |
 
 ### P3: plans to write (no code until the owner approves)
@@ -374,7 +372,6 @@ plan, and say so in the PR.
 
 | Item | Waiting on |
 | --- | --- |
-| MCP server for AI apps, rows 33a-33m ([plan](../plans/2026-12-29-mcp-server.md)) | owner's go to build |
 | mediacore repo split cutover (`docs/specs/platform-core/12-repo-split.md`) | owner claims the npm org; the cutover is done by Claude with the owner |
 | `ORGANIZE-OCCUPIED-AND-PATH-OWNER` (TODO.md inbox) | needs a production listing first (Claude), then per-book owner decisions |
 | Audio evidence for retagged chapter copies ([post-r4/TASK-05-audio-hash-plan](post-r4/TASK-05-audio-hash-plan.md)) | owner review of the plan |

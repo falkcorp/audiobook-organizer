@@ -14,7 +14,7 @@ import {
 import { Compare as CompareIcon, LocalOffer as LocalOfferIcon } from '@mui/icons-material';
 import type { Audiobook } from '../../types';
 import { BookRowMenu } from '../common/BookRowMenu';
-import { useContextMenu } from '../common/contextMenu/useContextMenu';
+import { useContextMenu } from '@mediacore/ui-kit';
 import { libraryRowExtras } from './libraryRowActions';
 import type { ColumnDefinition } from '../../config/columnDefinitions';
 import { formatTagLabel, shouldRenderTagChip } from '../../utils/tagDisplay';

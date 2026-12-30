@@ -19,7 +19,6 @@ import (
 // below fails when a job outside this list has no Writes, and when a job in it
 // has gained some, so the list cannot go stale in either direction.
 var readOnlyJobReasons = map[string]string{
-	"relink-report":           "reports title/author relink candidates and writes no row",
 	"scan-chapter-groups":     "reports chapter-group candidates as its result and writes no row",
 	"scan-duplicate-files":    "reports duplicate file groups as its result and writes no row",
 	"scan-duration-mismatch":  "reports books whose stored duration disagrees with their files and writes no row",

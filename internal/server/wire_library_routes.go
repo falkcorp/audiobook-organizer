@@ -106,31 +106,33 @@ func (s *Server) wireLibraryRoutes(
 	protected.DELETE("/books/:id/status", readingH.ClearBookStatus)
 	protected.POST("/books/:id/status/repair", readingH.RepairBookStatus)
 	protected.GET("/me/:status", readingH.ListByStatus)
+	historyH := s.newReadingHistoryHandler()
+	protected.GET("/me/reading-history", s.perm(auth.PermLibraryView), historyH.Get)
+	protected.GET("/me/reading-stats", s.perm(auth.PermLibraryView), historyH.Stats)
 
 	// Playlists
 	protected.GET("/playlists", s.perm(auth.PermLibraryView), playlistH.ListPlaylists)
-	protected.POST("/playlists", playlistH.CreatePlaylist)
-	protected.GET("/playlists/:id", playlistH.GetPlaylist)
-	protected.PUT("/playlists/:id", playlistH.UpdatePlaylist)
-	protected.DELETE("/playlists/:id", playlistH.DeletePlaylist)
-	protected.POST("/playlists/:id/books", playlistH.AddBooksToPlaylist)
-	protected.DELETE("/playlists/:id/books/:bookID", playlistH.RemoveBookFromPlaylist)
-	protected.POST("/playlists/:id/reorder", playlistH.ReorderPlaylist)
-	protected.POST("/playlists/:id/materialize", playlistH.MaterializePlaylist)
+	protected.POST("/playlists", s.perm(auth.PermPlaylistsCreate), playlistH.CreatePlaylist)
+	protected.GET("/playlists/:id", s.perm(auth.PermLibraryView), playlistH.GetPlaylist)
+	protected.PUT("/playlists/:id", s.perm(auth.PermPlaylistsCreate), playlistH.UpdatePlaylist)
+	protected.DELETE("/playlists/:id", s.perm(auth.PermPlaylistsCreate), playlistH.DeletePlaylist)
+	protected.POST("/playlists/:id/books", s.perm(auth.PermPlaylistsCreate), playlistH.AddBooksToPlaylist)
+	protected.DELETE("/playlists/:id/books/:bookID", s.perm(auth.PermPlaylistsCreate), playlistH.RemoveBookFromPlaylist)
+	protected.POST("/playlists/:id/reorder", s.perm(auth.PermPlaylistsCreate), playlistH.ReorderPlaylist)
+	protected.POST("/playlists/:id/materialize", s.perm(auth.PermPlaylistsCreate), playlistH.MaterializePlaylist)
 	// GET /playlists/:id/export.m3u had no caller in the repo or in AudioBooth
 	// (01-P81c). It answers 410 Gone for one release (owner decision D9) and is
 	// then removed. It stays on the protected group, so an unauthenticated
 	// caller still gets 401 and only a signed-in caller learns it is gone.
-	protected.GET("/playlists/:id/export.m3u", gone(""))
+	protected.GET("/playlists/:id/export.m3u", s.perm(auth.PermLibraryView), gone(""))
 
 	// Collections. This is the ONLY surface that can create a dynamic
 	// (query-backed) collection: Audiobookshelf has no such concept, so its
 	// create payload has nowhere to put a query and everything made through the
 	// ABS routes is static.
 	//
-	// 🔴 EVERY WRITE IS GATED, unlike the playlist block directly above, where
-	// only the list carries s.perm and POST/PUT/DELETE carry nothing. That is not
-	// an inconsistency to tidy up later: collections are server-wide, so an
+	// 🔴 EVERY WRITE IS GATED by collections.manage, not by the playlists'
+	// playlists.create: collections are server-wide, so an
 	// ungated write here would let any authenticated user rewrite what every
 	// other user sees. The ABS surface enforces the same permission, and it has
 	// to be both — anyone locked out on one surface could otherwise just call the
@@ -187,6 +189,7 @@ func (s *Server) wireLibraryRoutes(
 		s.ownerCredRoute(users, http.MethodPost, "/merges/:jid/resume", s.perm("users.manage"), userH.ResumeUserMerge)
 		s.ownerCredRoute(users, http.MethodPost, "/merges/:jid/undo", s.perm("users.manage"), userH.UndoUserMerge)
 		users.GET("/:id/footprint", s.perm("users.manage"), userH.UserFootprint)
+		users.GET("/:id/reading-history", s.perm("users.manage"), historyH.GetForUser)
 		s.ownerCredRoute(users, http.MethodPost, "/:id/merge-into/:target/preview", s.perm("users.manage"), userH.PreviewUserMerge)
 		s.ownerCredRoute(users, http.MethodPost, "/:id/merge-into/:target/apply", s.perm("users.manage"), userH.ApplyUserMerge)
 	}

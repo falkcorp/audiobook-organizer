@@ -29,6 +29,7 @@ import {
 import { REPAIRS_ROW_GRID, RepairsColumns } from './RepairsColumns';
 import { changeSummary, classLabel, isSkippedFilter, rowReason } from './rowHelpers';
 import { useExpandedSet } from './useExpandedSet';
+import { useRepairRowMenu } from './useRepairRowMenu';
 
 const ELLIPSIS = { minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } as const;
 
@@ -43,6 +44,10 @@ export function CompactRow({
   const summary = changeSummary(row);
   const reason = rowReason(row, skippedTab);
   const label = row.title || row.row_id;
+  const { onContextMenu, menu } = useRepairRowMenu(row, repairs, {
+    expanded,
+    toggle: () => onToggle(row.row_id),
+  });
   // A click anywhere on the line opens the row, except on its own controls.
   const onLineClick = (e: MouseEvent<HTMLElement>) => {
     if ((e.target as HTMLElement).closest('a,button,input,label')) return;
@@ -52,6 +57,7 @@ export function CompactRow({
     <Box
       data-testid={`repairs-row-${row.row_id}`}
       data-expanded={expanded ? 'true' : 'false'}
+      onContextMenu={onContextMenu}
       sx={{ borderBottom: 1, borderColor: 'divider' }}
     >
       <Box
@@ -118,6 +124,7 @@ export function CompactRow({
           {row.owner_applicable && row.skipped && <OwnerApplyCell row={row} repairs={repairs} />}
         </Box>
       )}
+      {menu}
     </Box>
   );
 }

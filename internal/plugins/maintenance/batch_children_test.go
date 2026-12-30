@@ -571,8 +571,11 @@ func TestBatchScope_FileIntroSelectionStaysInTheBatch(t *testing.T) {
 
 type clearFixtureReads struct{ cores []database.BookFileCore }
 
-func (r clearFixtureReads) GetAllBookFilesCore() ([]database.BookFileCore, error) {
-	return r.cores, nil
+func (r clearFixtureReads) VisitBookFiles(fn func(*database.BookFileCore)) error {
+	for i := range r.cores {
+		fn(&r.cores[i])
+	}
+	return nil
 }
 func (clearFixtureReads) GetBookFileByID(string, string) (*database.BookFile, error) {
 	return nil, nil

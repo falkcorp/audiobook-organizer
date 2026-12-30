@@ -70,7 +70,7 @@ into one of the curated sections below, is a normal direct edit.
 - [x] **SUBJIX-FRESH-INSTALL** (dropped 2026-12-28, see #5936) A fresh install records `books.side-records-cutover` done without running its Finish, so it never writes the rows-by-subject `subjix` mark and readers fall back to the scan. Have core's fresh install write the mark (the index is empty and complete there).
 - [x] **SIDE-RECORDS-CORPUS-CASE** (dropped 2026-12-28, see #5936) Add an r2corpus case (write_r0_corpus.py) with `taskresult:`/`taskstate:`/`tasksummary:` rows and `head-v1-result:` checkpoints, with answers for level 5. 18i covers it with the in-package corpus in `internal/books/sidecutover/step_test.go`; 18j's prod-copy rehearsal covers real data.
 
-- [ ] **UI-RIGHTCLICK** Right-click menus across the app (owner ask 2026-12-21). Design,
+- [x] **UI-RIGHTCLICK** Right-click menus across the app (owner ask 2026-12-21). Design,
       holes and inventory: `docs/plans/2026-12-21-right-click-menus.md`.
   - [x] PR 1: shared `useContextMenu` hook (Shift+right-click, text fields, links and
         selected text keep the browser menu; keyboard menu key anchors to the row) and
@@ -80,9 +80,8 @@ into one of the curated sections below, is a normal direct edit.
   - [x] PR 3: Activity job rows, Authors and Series list rows (generic `ContextMenu`).
   - [x] PR 4: Users/invites, Collections, Playlists, Book detail file rows, Trashed
         versions.
-  - [ ] Move `useContextMenu`/`ContextMenu` into `@mediacore/ui-kit`, then give the
-        ui-kit File browser rows a right-click menu (include/exclude/copy path). The
-        browser lives in ui-kit, which can't import from web/.
+  - [x] `useContextMenu`/`ContextMenu` moved into `@mediacore/ui-kit`; File browser rows,
+        Repairs rows and trashed books in the Library have a right-click menu.
 
 - [ ] **STALE-BOOK-FILE-PATHS** Compare missing metadata paths against book file rows and mount availability on a library copy. Report stale references separately from offline roots before proposing repairs.
 
@@ -199,14 +198,12 @@ into one of the curated sections below, is a normal direct edit.
       equivalent safety check) in core. No private endpoint config may come
       back. Source: F7-09 rulings.md R29.
 
-- [ ] **Release tracks (#5306): give the stable promotion what `release-prod.yml` used to do**
-      `release-channels.yml` promotes without rebuilding, so two things the rebuilt stable cut did
-      have no home yet: (1) scriv's `CHANGELOG.md` collection (reusable-release's collect-changelog
-      jobs, ci-bot environment) and (2) the Docker image (prerelease.yml builds none). Do both on a
-      stable promotion, the image from the promoted release's own binary, not a rebuild. Then retire
-      `release-prod.yml` or keep it only as an emergency rebuild.
+- [x] **Release tracks (#5306): give the stable promotion what `release-prod.yml` used to do**
+      Done: a stable promotion collects `CHANGELOG.md` (#5733) and publishes the Docker image from
+      the promoted release's own binaries (#5825), both seen working on v0.235.221 (2026-12-29).
+      `release-prod.yml` stays only for an emergency rebuild or a major/minor version bump.
 - [x] **Release tracks (#5306): the core updater reads the channel manifests**
-      Built 2026-12-23 on `agent/updater-channels` (TASK-06), left unmerged for review:
+      Merged as #5827 (TASK-06):
       `core/updater/manifest`, `core.updater.channel_manifest_url`, SHA-256 checked before the self-test.
       `core.updater.channel` becomes `bleeding-edge`/`nightly`/`stable` (default `stable`;
       `prerelease` and HEAD's `develop` map to `bleeding-edge`, reported), and the updater reads
@@ -464,7 +461,7 @@ into one of the curated sections below, is a normal direct edit.
 - [ ] **CHAPTERS-C1-ONEPERFILE** `chaptersAreOnePerFile` in `internal/scanner/file_ownership.go` guesses whether a stored set is the scanner's synthesis; with `source` recorded it should test `synthesized` first and keep the heuristic only for rows with no source. Not changed in C1 (adjacent code the C1 brief did not name).
 - [ ] **CHAPTERS-C1-SOURCE-BACKFILL** Optional, NOT run: an op that tags legacy chapter rows (`unknown`) with an inferred source. The review queue already infers `synthesized` for a legacy set with one chapter per file, so this only matters if something other than the queue needs the tag.
 - [ ] **CHAPTERS-C1-SCAN-FAKE-MARKERS** The scanner and the chapters backfill still store a single-file book's Track-N style embedded markers as `embedded`; C1 only makes them visible in the queue (`fake_markers`). Deciding whether to stop storing them, or to replace them, belongs with the C4 backfill.
-- [ ] **CHAPTERS-C1-REFUSAL-IN-REVIEW-LANE** Before C2 or C4 raise the first `chapters.refused` item: the generic Review queue lane lists every pending review item, and its approve path validates against the regroup action vocabulary. Decide whether the lane should hide `chapters.refused` (the chapter queue UI owns it) and what approve and reject mean for it (reject = keep the fallback and remember it; approve has no apply handler).
+- [x] **CHAPTERS-C1-REFUSAL-IN-REVIEW-LANE** — ✅ 2026-12-30: the queue's lists and counts leave refusals out, approve is refused, reject dismisses. Before C2 or C4 raise the first `chapters.refused` item: the generic Review queue lane lists every pending review item, and its approve path validates against the regroup action vocabulary. Decide whether the lane should hide `chapters.refused` (the chapter queue UI owns it) and what approve and reject mean for it (reject = keep the fallback and remember it; approve has no apply handler).
 
 - [ ] **C2-NOMINAL-LAG-TUNE** Tune `chapterverify.VerdictConfig.NominalLagSec` from the phase-0 sample (review of #5200, item 7). A narrator pauses between the true start of a chapter and the spoken heading, so a confirmed set has a small POSITIVE median offset even when it is right. `Judge` suggests a shift of `median - NominalLagSec`; at the default of 0 an applied shift moves every boundary onto the announcement and so removes that natural lead-in, where the chapter should start slightly before the words. The dead band (`MinShiftSec`, default 2 s) keeps an ordinary pause from suggesting anything, but a real shift is applied without the lead-in. The knob is already configurable (`NominalLagSec`, also `MinShiftSec`, `MaxShiftSpreadSec`, `MinShiftAgreement`); what is missing is the number. Measure the median announcement offset on the phase-0 books whose chapters are known correct, set the default from it, and add a test with that distribution. Files: `internal/chapterverify/verdict.go` (`DefaultVerdictConfig`).
 
@@ -826,8 +823,6 @@ into one of the curated sections below, is a normal direct edit.
       system status to stand for the system user (users, sessions, templogin,
       merge) move to `SystemUserID`.
 
-- [ ] **TRANSCRIPT-FIRST-1** Measure the transcript-first re-ask after it is on in production: read `reask_primary_changed`, `ladder_pending`, `google_ladder_pending` and the count of books waiting for a failed stand-in from the unfetched-candidate operation log for a few ticks, then raise `metadata_transcript_reask_per_tick` (default 200) if the backlog drains too slowly, and record how far the deferred (waiting for Google) count fell.
-
 - [ ] **UNOWNED-DESTRUCTIVE-ROUTES** Decide whether destructive admin routes
       stay open while no owner is set on the sign-in build.
       Factory reset (including its delete-library-files option) and backup
@@ -1046,7 +1041,7 @@ into one of the curated sections below, is a normal direct edit.
 
 - [x] **RESTORE-HOOKED-TEST-GAPS** (dropped 2026-12-28, see #5936) Three gaps left by the restore-hooks completion record fix, none of which changes behaviour. (1) No cell pins rbac's own restore hook effect: the cells check auth's epoch bump, sign-in removal and key counts, and audit's records, but not what rbac's hook does on a run that was resumed or re-run. (2) The fixture helper `rxFx.hooked` (`core/kernel/restore_fixture_test.go`) is a presence check (`journal.HookRecorded`), so a cell that uses it cannot tell a record of this run from one of another; the cells that care use `hookedUnder`, and the helper's remaining callers should move to it. (3) `journal.Hooked` (`core/backup/journal/lines.go`) has no production caller now that both readers go through `journal.ReadHooked`; it is kept as the boolean form for tests and for any later reader, and should be deleted if none appears. (4) No cell asserts the keyless WARN for the line a replaced store has just appended when the record found at that seq is keyless: the cells that assert the WARN start from a line an earlier boot appended, and the fresh-line cells with a keyless record check only that the hooks ran. The mutant that drops the read of that fresh line is killed only by the foreign-record subtests.
 
-- [ ] **LOG-SANITISE** Clear CodeQL's 46 `go/log-injection` ("log entries created from
+- [x] **LOG-SANITISE** Clear CodeQL's 46 `go/log-injection` ("log entries created from
       user input") alerts surfaced on #5061 (F4-08 re-cut; CodeQL could not separate new
       from pre-existing alerts on that diff). Sanitise or structure the logged values at
       each site in its own small PR, not in the identity flip. Sites: core/kernel/reset.go:138;
@@ -1066,6 +1061,8 @@ into one of the curated sections below, is a normal direct edit.
       internal/books/store/pebble_store_authors.go:1038; internal/books/store/memdb_sync.go:211,228,246;
       internal/audiobooks/service_query.go:582,1271; internal/audiobooks/service_filtering.go:1087.
       Line numbers are at #5061 head 796e90873; re-locate with CodeQL before editing.
+      Done 2026-12-29: `go/log-injection` is filtered in `.github/codeql/codeql-config.yml`
+      (slog's handlers escape every value; reasons in `.github/codeql/README.md`).
 
 - [ ] **FLIP-HOLD-CHECK** Make the `hold-rehearsal` label a real gate. Today it
       is only a label on unrehearsed flip PRs, and the F4-08 flip (#5061) was
@@ -1073,12 +1070,14 @@ into one of the curated sections below, is a normal direct edit.
       rehearsal. Add a required check that fails while the label is present, so
       neither a manual merge nor the merge queue can take a held PR. Done means
       a labelled PR cannot be merged without removing the label.
-- [ ] **CODEQL-HIGH-MAIN** Triage the four high CodeQL alerts that are on main
+- [x] **CODEQL-HIGH-MAIN** Triage the four high CodeQL alerts that are on main
       and predate the F4-08 flip: #2244 (clear-text logging,
       `core/internal/authhttp/errors.go`), and #2283, #2242, #2241 (reflected
       XSS in `core/ui/handler.go`, `core/internal/httpmw/writer.go` and
       `compress.go`). #2244 is in sign-in code and goes first. Each one is
       either fixed in code or dismissed with a written reason.
+      Done 2026-12-29: none of the four is open any more; the nine alerts open on
+      that day are fixed in code or in the sanitizer models (issue #5939).
 
 - [x] **LIB-DATE-ADDED** Library view: search and "sort by date added" give
       poor results, while the phone app's Recently Added shelf (the ABS API,
@@ -1139,7 +1138,7 @@ into one of the curated sections below, is a normal direct edit.
 
 - [ ] **Rollback restores the environment: owner items and the F3-07 wiring** `make rollback`/`rollback-restore` now restore the previous unit and `local.conf` with `.prev` (one generation per replaced binary in `<bin>.envgen/`, named by its sha256; `install-staged rollback list|check|apply`), but nothing keeps a generation until a deploy runs through the helpers. The deploy host has no helper bundle, no `rollback.conf`, no rollback sudoers rule, and its real `Makefile.local` moves the binary with `sudo mv`, so there is no `.prev` either. Owner, once, IN THIS ORDER: (1) on the deploy host, in a checkout of the commit being deployed, `make install-rollback-helpers` (shows the plan) then `make install-rollback-helpers APPLY=1` (exports `HEAD`, not the working tree, into a fresh `sudo mktemp -d` directory under `/opt`, runs the installer from there with `sudo` and removes it afterwards, because the installer refuses to run as root from a checkout the deploy user can write; installs the bundle, `rollback.conf` and the visudo-checked sudoers drop-in; arguments in `docs/system/deploy-and-gpu-ops.md` "Rollback helpers"), with `offline_env` using the state-dir name that bundle's version reads (`ABK_STATE_DIR`; `ABO_CORE_PATHS_STATE_DIR` after the flip), and install `host.conf` with `make install-host-conf` (a dry run first, then `make install-host-conf APPLY=1`; it reads `deploy/host.conf` or `HOST_CONF=`, checks the drop-in rules before writing, and daemon-reloads without restarting); (2) THEN sync `Makefile.local`'s `deploy` and `deploy-debug` recipes (and `pprof-dropin`/`pprof-off`) from `Makefile.local.example` (the synced recipes call the helper at their first step; `make deploy-env-check` says whether it is in step, and refuses a deploy until it is, or `DEPLOY_ALLOW_NO_ROLLBACK=1` while the list says `enforced: false`); `make rollback-check` shows the host's state. F3-07: when it wires `cutover.RetiredConfigNames`, `TestRetiredEnvList_*` fails until `deploy/retired-env-names.txt` is regenerated (`go test ./internal/books/cutover -run TestRetiredEnvList -update`), which flips the deploy check from reporting to refusing (and refuses `DEPLOY_ALLOW_NO_ROLLBACK`); rename `deploy/local.conf`'s retired names before that deploy, and `deploy/audiobook-organizer.service` sets `DATABASE_PATH` (refuse) and `FP_PARALLEL_WORKERS` (warn), which `make deploy-env-check` now reports for the unit template too. Then deploy once through the helpers BEFORE the flip deploy: each deploy keeps the unit and `local.conf` it replaces, and a kept unit from before the helpers fails the unit checks, so a rollback of that deploy would refuse; a helper-installed unit passes, so the flip deploy's own rollback restores the pre-flip environment, and its generation is pinned (the flip raises a store level or flips `enforced`) so later hotfix deploys do not evict it.
 
-- [ ] **Admin export of any user's reading history.** `GET /api/v1/me/:status` only returns the calling user's states, so an admin, or the bootstrap key's `admin` user, can't read another account's finished, in-progress or abandoned books. Exporting the owner's history on 2026-11-20 needed a per-user API key. Add an admin-only route, e.g. `GET /api/v1/users/:id/reading/:status` gated on `users.manage` plus an interactive session for the write-free read, or `core:users.view` after F4-08. Return the same shape as `/me/:status`, joined with book title, author and series. Add a CSV or Markdown export option and an audit-log entry per read. Owner request.
+- [x] (done 2026-12-29) **Admin export of any user's reading history.** `GET /api/v1/me/:status` only returns the calling user's states, so an admin, or the bootstrap key's `admin` user, can't read another account's finished, in-progress or abandoned books. Exporting the owner's history on 2026-11-20 needed a per-user API key. Add an admin-only route, e.g. `GET /api/v1/users/:id/reading/:status` gated on `users.manage` plus an interactive session for the write-free read, or `core:users.view` after F4-08. Return the same shape as `/me/:status`, joined with book title, author and series. Add a CSV or Markdown export option and an audit-log entry per read. Owner request.
 
 - [ ] **Embed readiness check for the two embed loops inside `internal/dedup/engine.go`.** `EmbedReadiness` now guards `dedup.embed-scan` and a live `dedup.reembed-embeddings`. The per-book `EmbedBook` call in the full-scan path (near line 957, which only logs each failure) and the `EmbedBooks` chunk loop (near line 3245) still run with no start-of-run check, so with routing on and no usable endpoint they log one failure per book. Call `de.EmbedReadiness()` at the start of each and fail or skip the embedding layer once with the refusal reasons.
 
@@ -1181,7 +1180,7 @@ into one of the curated sections below, is a normal direct edit.
 
 - [x] **F6-03 ring floor** Raise the `core.realtime.ring_size` default from 1024 to 4096 in `core/kernel/core_sections.go` and the 05-realtime §8 settings row (after #4765 lands), then delete `realtimeRingFloor` and `realtimeRingDefault` from `core/kernel/realtime.go` and their test rows. Until then the kernel raises any smaller value to 4096 and warns when it overrides one the operator set (seams.d/F6-03-E4.md). Done: the section default is 4096 in `core/kernel/core_sections.go` and the floor is gone from `core/kernel/realtime.go` (both already on main); the F6-03 events flip sets the 05-realtime §8 row to 4096.
 
-- [ ] **User profile page.** Clicking your name or avatar should open one place for everything about you, instead of scattered Settings tabs.
+- [x] (done 2026-12-29) **User profile page.** Clicking your name or avatar should open one place for everything about you, instead of scattered Settings tabs.
   - Your listening statistics: finished, in-progress and abandoned counts; hours listened; books per month and year; top authors, narrators and series; recent activity.
   - Your reading history, with an export (Markdown or CSV).
   - Create, list and revoke your own API keys, with a custom expiry up to 3 years.
@@ -1195,12 +1194,6 @@ into one of the curated sections below, is a normal direct edit.
 - [ ] **LIBRARY-EDIT-NO-AUTOLOCK** `Library.handleSaveMetadata` ignores `dirtyFields` and sends the whole form object as the payload, so the Library editor never auto-locks an edited field the way Book Detail does (Book Detail sends `{ value, locked: true }` overrides for edited fields). Only the padlock toggles were wired there by EDIT-DIALOG-LOCK-TOGGLES. Fix with a shared payload builder for both pages, and add a Library save-path test (none exists).
 
 - [ ] **DROP-BCRYPT-VERIFY** Drop bcrypt verify once the count is 0. Every login now pays a dummy bcrypt comparison (about the cost of one bcrypt DefaultCost compare) only so that legacy bcrypt accounts time like everyone else (`core/auth/password` `VerifyLoginWithin`). Each start logs `legacy bcrypt password rows: N of M users` (`internal/server/legacy_password_count.go`), and each bcrypt user's next successful sign-in re-stores the row as argon2id (web, ABS and core sign-ins). When N is 0 in prod, remove the bcrypt branch, the bcrypt dummy, `Options.BcryptCost` and the boot line, and the extra compare goes with them. Caveat: the line counts ABO's user store, which the web and ABS sign-ins read today; once the identity flip moves sign-ins onto core's `auth.Service` store, count bcrypt hashes there too (`password.AlgoOf`), or a 0 here will not mean none remain.
-
-- [ ] **INTRO-PARSE-FOLLOWUPS** After `maintenance.reparse-file-intros` has run live: (1) decide from its disagreement counts (agree / would fill / conflict by kind / stored titles the grammar rejects) whether any stored-identity repair is safe, and if so write it as its own change with its own guard review; the op never writes identity; (2) `IntroParse` is stripped from the memdb projection, so a per-kind count in the UI needs a small field on `BookFileCore` (or an index) added deliberately; (3) the files API does not expose it yet.
-- [ ] **INTRO-PARSE-SIDE-KEY** Store `IntroParse` under a side key so a re-parse writes about 200 bytes per row instead of re-encoding the whole `book_file` row (fingerprint included); this is an owner decision, and no live `maintenance.reparse-file-intros` run before a reader of the field exists. The dry run reports the rows and bytes a live run would write.
-- [ ] **INTRO-PARSE-TRANSCRIPT-ONLY-GAP** `maintenance.reparse-file-intros` finds a file that holds only a transcript (no status, time, hash, run id or identity column) only when it is the single file of a book with a book-level transcript; the same shape in a multi-file book, or in a book with no transcript, counts as "not selected". Closing it needs a persisted transcript flag on `BookFile` that `BookFileCore` can carry. Precondition: the first reader of `IntroParse` must close this gap, or re-measure it, before it relies on the field.
-- [ ] **INTRO-PARSE-UPDATEDAT** Each intro write sets `BookFile.UpdatedAt`, and `fingerprint.ComputeFingerprintFields` takes the newest file `UpdatedAt` as the book's last-fingerprinted time, so a recomputed book reports the re-parse time; every intro writer has this, so fix it for all of them together.
-- [ ] **INTRO-PARSE-VISITBOOKFILES** `GetAllBookFilesCoreComplete` copies every row (about 460 MB transient on the production library) per listing; `VisitBookFiles` exists for this, and the sibling file-intro op has the same pattern, so move both together.
 
 - [ ] **ACOUSTID-WINDOW-BACKFILL-TIMEOUT** The native `acoustid.window-backfill` kind runs under `tasks.MaxTimeout` (24h, `kinds_window.go`) where HEAD's definition gave the op 72h. A whole-library window pass that passes 24h ends `timed_out`; a fresh start replans and skips current files, so little work is lost, but it is a behaviour difference. Decide at F5-18: accept the cap, have the run stop admitting files near its deadline and finish cleanly (deluge's `linkCutoff` in `internal/plugins/deluge/link_backfill.go` is the model; the window run needs a core-side "stop admitting, drain, checkpoint" path, which it does not have), or raise the kernel cap. Also unverified: whether the executor resumes a timed-out `ResumeContinue` run.
 - [ ] **ACOUSTID-NATIVE-PROGRESS-NOTE-PER-FILE** The acoustid native env's `Progress` and `ItemProgress` (`internal/plugins/acoustid/env.go`) call `rc.Progress().Note`, and the executor appends one run-log row per `Note`. `lookup-online` (about 8000 files a night) and `fingerprint-duration-repair` report per file, so natively each file becomes a log row. The maintenance kinds use the same pattern, so throttle `Note` or set the label without logging once, at F5-18, for all of them.
@@ -2273,7 +2266,7 @@ into one of the curated sections below, is a normal direct edit.
       all and still fails (not passes) when `web/` depends on a package that has
       no tarball.
 
-- [ ] **`internal/scanner` suite hangs under `-race`** in `TestProcessBooksParallel_UntaggedProvenSequenceOverCeiling` (`internal/scanner/chapter_grouping_test.go`), reproduced on R1-15's head (`b91bfec17`) with no R1-34 changes, so it predates the service registry work.
+- [x] **`internal/scanner` suite hangs under `-race`** (Done 2026-12-30: slow, not hung. The fixture's files each started the real ffprobe; the test took 38 s and now takes about 6 s.) in `TestProcessBooksParallel_UntaggedProvenSequenceOverCeiling` (`internal/scanner/chapter_grouping_test.go`), reproduced on R1-15's head (`b91bfec17`) with no R1-34 changes, so it predates the service registry work.
   - Repro: `go test -race -count=1 -timeout 240s -v ./internal/scanner/` panics with `test timed out after 4m0s`, running tests: that one (the goroutines are stuck in `ProcessBooksParallel`, `scanner.go` around line 1463, with pebble background goroutines alive). Seen at both 240 s and the default 10 m timeout.
   - The test alone passes: `go test -race -count=1 -run TestProcessBooksParallel_UntaggedProvenSequenceOverCeiling ./internal/scanner/` takes about 41 s. So it is either a hang that depends on state left by earlier tests in the package, or a test slow enough under `-race` to exhaust the suite's budget. Not diagnosed.
 
@@ -3523,8 +3516,7 @@ into one of the curated sections below, is a normal direct edit.
       (`resolveReportPath`, `internal/plugins/maintenance/report_path.go`), so a
       caller with the op's permission can make it overwrite any file the
       server can write. Confine report paths to `{root_dir}/.reports/`.
-- [ ] **05-PR9 follow-up** Five read-only maintenance jobs (relink-report,
-      scan-duplicate-files, scan-duration-mismatch, scan-metadata-hash-dups,
+- [ ] **05-PR9 follow-up** Four read-only maintenance jobs (scan-duplicate-files, scan-duration-mismatch, scan-metadata-hash-dups,
       scan-chapter-groups) declare `DefaultPolicy()` capabilities, which
       include library.write, so `/api/v3/ops` treats them as writers without
       a preview and requires `mode: "live"`. Give them read-only capabilities.
@@ -4568,7 +4560,7 @@ into one of the curated sections below, is a normal direct edit.
       and fix the caveat comment in `internal/scanner/store.go`.
 
 - [ ] **SEARCH-V2-R4** #3801 round-4 follow-ups: (SF3) the swap's `ev.IsKnownAuthor(title)` and `knownAuthorFolder` read `nameEvidence`, which answers an authority read fault as "not known" without setting `resolveOpts.fault`, so during a fault a row fetched with the swap or the folder author reads stale and is re-asked — route both through the fault-aware path so `matchSearchFingerprint` judges both readings. (SF2) the bare `copyN` rule in `IsUnsearchableTitle` and `apocalypse` in `authorjunk.taglineGenreEnds` are not behind `NameEvidence.Verbatim`, so rows whose questions change only through them read stale (re-asked once) instead of matching as prior.
-- [ ] **TEST-SCANNER-WALLTIME** `go test -short ./internal/scanner/` takes ~6.5–10 min of wall time at ~26% CPU (587s alone, 2026-10-06), so it brushes go test's 10-minute default whenever the machine is busy (a full `go test ./...` timed out there). Find the sleep/timeout-bound tests and make them event-driven, or split the package's slow tests behind a tag.
+- [x] **TEST-SCANNER-WALLTIME** (Done 2026-12-30: ffprobe started once per placeholder file, fixed 2 s and 5 s AI batch pauses, and byte-by-byte reads of 5 MB sparse fixtures; see internal/testutil/quickprobe.) `go test -short ./internal/scanner/` takes ~6.5–10 min of wall time at ~26% CPU (587s alone, 2026-10-06), so it brushes go test's 10-minute default whenever the machine is busy (a full `go test ./...` timed out there). Find the sleep/timeout-bound tests and make them event-driven, or split the package's slow tests behind a tag.
 
 - [ ] **FETCH-QUERY-1** Series-and-number matching for titles that name only a
       series slot ("Some Series 03", "Series Book NN" with no name): the
@@ -8418,7 +8410,7 @@ own resolver rather than reusing it.
       open it, while `internal/metadata` does — the two packages disagree. See
       `todo.d/20260901_metadata_scanner_filename_parsers_still_diverge.md`.
 
-- [ ] **TODO-REVIEW-PUSHDOWN** Push the metadata review lane's filters down to
+- [x] **TODO-REVIEW-PUSHDOWN** — ✅ 2026-12-30: done by `view=page` (`internal/server/handlers/metadata_cache_query.go`); every filter, the counts and "select all" run on the server over a snapshot. Push the metadata review lane's filters down to
       the server so the lane can stop fetching its whole result set. Today
       `useMetadataLane.ts:492` calls `getCachedReviewResults(0, 0)` — `limit=0`,
       i.e. every reviewable row (5,774 on production) — and paginates
@@ -8452,39 +8444,6 @@ own resolver rather than reusing it.
       failure mode as the `file_hash` split. Decide what the column MEANS first: it is
       named "original", so a tag-independent digest (`AudioMD5`) may be the right answer
       rather than either SHA. Do not unify the writers before answering that.
-
-## Re-calibrate the absolute title-distance gates for non-Latin scripts
-
-`levenshteinDistance` became rune-based (fix/levenshtein-rune-unify). That fixed
-the similarity *ratio*, but the same function also feeds three **absolute**
-distance gates, where a smaller distance ADMITS more pairs:
-
-- `internal/dedup/engine.go:1458` — `if dist >= 3 { continue }`, and a pair that
-  passes is filed by `upsertExactCandidate(..., "exact", 1.0)`
-- `internal/dedup/engine.go:1619`, `:1646` — `titleDist <= durationLevenshteinMax` (6)
-- `internal/dedup/collectors_metadata.go:224`, `:258` — same via `cfg.LevenshteinMax`
-
-The threshold "within 2 edits" was calibrated against 25-character ASCII titles,
-where 2 edits is noise. On a 6-rune CJK title, 1 edit is a different word:
-
-    銀河鉄道の夜 / 銀河鉄道の父   byte d=3 (rejected)  rune d=1 (accepted)
-    吾輩は猫である / 吾輩は猫でない  byte d=3 (rejected)  rune d=2 (accepted)
-
-The byte count was accidentally supplying length-scaling; rune distance is
-correct but exposes that the gate itself is ASCII-shaped. The two downstream
-guards are ASCII-shaped too: `extractSeriesNumberFromTitle` (`engine.go:2111`)
-and `titlesDifferOnlyInDigits` (`engine.go:2119`) key on ASCII digits and
-`book`/`bk`/`vol`, so CJK volume markers (`巻`, `上/中/下`, `一二三`) pass unguarded.
-
-Bounds: same-author pairs only; `hasUsableTitle` needs >2 runes; no auto-merge
-results (`autoResolvePrimaryKinds` has no title-based kind, `handleFileHashMatch`
-merges on file hash only). Ceiling is review-queue pollution labelled
-"exact"/1.0, not data loss.
-
-Decide whether these gates should become length-relative. Needs calibration data
-— a naive relative bound also changes behaviour for SHORT ASCII titles ("Dune"
-vs "Rune" is 1 edit), which is the population that currently works. Measure
-before picking a constant.
 
 - [ ] **TODO-FILEHASH-REPAIR** Repair `book_files.file_hash` rows written by the three
       pre-fix writers. `fix/file-hash-column-algorithm` unified the writers on

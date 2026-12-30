@@ -9,7 +9,7 @@
 // binds the legacy auth context and its own calls until F9-03 deletes it.
 
 import { useState } from 'react';
-import { useNavigate } from 'react-router';
+import { Link as RouterLink, useNavigate } from 'react-router';
 import {
   Avatar,
   Box,
@@ -34,10 +34,21 @@ import LogoutIcon from '@mui/icons-material/Logout';
 import PersonIcon from '@mui/icons-material/Person';
 import { errorMessage } from '../api/problems';
 import type { AuthState } from '../contracts';
+import type { Icon } from '../types';
 
 type DialogMode = 'profile' | 'password' | null;
 
+/** A link in the menu: a page about the signed-in user. */
+export interface UserMenuItem {
+  key: string;
+  label: string;
+  href: string;
+  icon?: Icon;
+}
+
 export interface UserMenuFrameProps {
+  /** Pages listed first in the menu. */
+  items?: readonly UserMenuItem[];
   /** The shell's useAuth() value, or anything with its status, user, logout and refresh. */
   auth: Pick<AuthState, 'status' | 'user' | 'logout' | 'refresh'>;
   /** Saves the signed-in user's email; the frame refreshes `auth` after it resolves. */
@@ -54,7 +65,7 @@ export interface UserMenuFrameProps {
   minPasswordLength?: number;
 }
 
-export function UserMenuFrame({ auth, onSaveProfile, onChangePassword, minPasswordLength }: UserMenuFrameProps) {
+export function UserMenuFrame({ auth, items = [], onSaveProfile, onChangePassword, minPasswordLength }: UserMenuFrameProps) {
   const navigate = useNavigate();
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
   const [dialogMode, setDialogMode] = useState<DialogMode>(null);
@@ -199,12 +210,21 @@ export function UserMenuFrame({ auth, onSaveProfile, onChangePassword, minPasswo
           </Typography>
         </Box>
         <Divider />
+        {items.map(({ key, label, href, icon: ItemIcon = AccountCircleIcon }) => (
+          <MenuItem key={key} component={RouterLink} to={href} onClick={closeMenu}>
+            <ListItemIcon>
+              <ItemIcon fontSize="small" />
+            </ListItemIcon>
+            {label}
+          </MenuItem>
+        ))}
+        {items.length > 0 && <Divider />}
         {onSaveProfile && (
         <MenuItem onClick={() => openDialog('profile')}>
           <ListItemIcon>
             <PersonIcon fontSize="small" />
           </ListItemIcon>
-          Edit profile
+          Change email
         </MenuItem>
         )}
         {onChangePassword && (
@@ -239,7 +259,7 @@ export function UserMenuFrame({ auth, onSaveProfile, onChangePassword, minPasswo
             }}
           >
             <AccountCircleIcon />
-            <span>Edit profile</span>
+            <span>Change email</span>
           </Stack>
         </DialogTitle>
         <DialogContent>

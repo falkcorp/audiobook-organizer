@@ -408,7 +408,7 @@ func (h *Handler) addActionCounts(c *gin.Context, hidden audiobooks.HiddenSet, o
 		return true
 	}
 	items, _, err := h.store.ListReviewItems(database.ReviewFilter{
-		Status: database.ReviewStatusPending, HiddenBookIDs: hidden, Limit: bulkScanLimit})
+		Status: database.ReviewStatusPending, HiddenBookIDs: hidden, Keep: waitsForDecision, Limit: bulkScanLimit})
 	if err != nil {
 		httputil.InternalError(c, "failed to count review items by action", err)
 		return false
@@ -421,10 +421,15 @@ func (h *Handler) addActionCounts(c *gin.Context, hidden audiobooks.HiddenSet, o
 	return true
 }
 
+// waitsForDecision keeps the items the queue decides (ReviewKindWaitsForDecision).
+func waitsForDecision(it database.ReviewItem) bool {
+	return database.ReviewKindWaitsForDecision(it.Kind)
+}
+
 // respondNarrowedCount is GetReviewCount for a caller some books are hidden
 // from: the same numbers over the items they can see.
 func (h *Handler) respondNarrowedCount(c *gin.Context, hidden audiobooks.HiddenSet) {
-	items, _, err := h.store.ListReviewItems(database.ReviewFilter{HiddenBookIDs: hidden, Limit: bulkScanLimit})
+	items, _, err := h.store.ListReviewItems(database.ReviewFilter{HiddenBookIDs: hidden, Keep: waitsForDecision, Limit: bulkScanLimit})
 	if err != nil {
 		httputil.InternalError(c, "failed to count review items", err)
 		return
@@ -469,11 +474,6 @@ func (h *Handler) GetReviewCount(c *gin.Context) {
 		h.respondNarrowedCount(c, hidden)
 		return
 	}
-	count, err := h.store.CountReviewItems(database.ReviewStatusPending)
-	if err != nil {
-		httputil.InternalError(c, "failed to count review items", err)
-		return
-	}
 	stats, err := h.store.ReviewStatsByKind()
 	if err != nil {
 		httputil.InternalError(c, "failed to compute review stats", err)
@@ -481,21 +481,16 @@ func (h *Handler) GetReviewCount(c *gin.Context) {
 	}
 	byKind := gin.H{}
 	for _, s := range stats {
-		if s.Status == database.ReviewStatusPending {
+		if s.Status == database.ReviewStatusPending && database.ReviewKindWaitsForDecision(s.Kind) {
 			byKind[s.Kind] = s.Count
 		}
 	}
-	applying, err := h.store.CountReviewItems(database.ReviewStatusApplying)
-	if err != nil {
-		httputil.InternalError(c, "failed to count applying review items", err)
-		return
+	out := gin.H{
+		"count":           database.CountWaitingReviewItems(stats, database.ReviewStatusPending),
+		"by_kind":         byKind,
+		"applying":        database.CountWaitingReviewItems(stats, database.ReviewStatusApplying),
+		"needs_attention": database.CountWaitingReviewItems(stats, database.ReviewStatusNeedsAttention),
 	}
-	needsAttention, err := h.store.CountReviewItems(database.ReviewStatusNeedsAttention)
-	if err != nil {
-		httputil.InternalError(c, "failed to count needs-attention review items", err)
-		return
-	}
-	out := gin.H{"count": count, "by_kind": byKind, "applying": applying, "needs_attention": needsAttention}
 	if h.addActionCounts(c, hidden, out) {
 		httputil.RespondWithOK(c, out)
 	}
@@ -545,8 +540,9 @@ func (h *Handler) ListReviewItems(c *gin.Context) {
 		return
 	}
 	filter.HiddenBookIDs = hidden
-	if action := strings.TrimSpace(c.Query("action")); action != "" {
-		filter.Keep = func(it database.ReviewItem) bool { return recommendedActionFor(it) == action }
+	action := strings.TrimSpace(c.Query("action"))
+	filter.Keep = func(it database.ReviewItem) bool {
+		return (filter.Kind != "" || waitsForDecision(it)) && (action == "" || recommendedActionFor(it) == action)
 	}
 	items, total, err := h.store.ListReviewItems(filter)
 	if err != nil {
@@ -702,6 +698,10 @@ func (h *Handler) approveOne(ctx context.Context, id, requested string, ifUpdate
 		h.setUnrecorded(id, "")
 		return nil, effectiveActionFor(*item), "", conflictRejection(
 			&database.ReviewClaimConflictError{ID: id, Status: item.Status, Reason: database.ReviewClaimApplied})
+	}
+	if !waitsForDecision(*item) {
+		return nil, "", "", rejectf(http.StatusBadRequest, "REVIEW_KIND_NOT_APPROVABLE",
+			"a "+item.Kind+" item is a record with nothing to apply; reject it to dismiss it")
 	}
 	// An apply that ran in THIS process but could not be recorded: record it now and
 	// never run it again. The work happened as the claim's action, whatever this

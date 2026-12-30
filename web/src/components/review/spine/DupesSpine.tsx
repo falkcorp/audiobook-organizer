@@ -40,7 +40,7 @@ import { PathLinks, usePathAliases } from '../../common/PathLinks';
 import type { SpineViewMode } from './CompareSpine';
 import { bookPath } from '../../../lib/pagePaths';
 import { BookRowMenu } from '../../common/BookRowMenu';
-import { useContextMenu } from '../../common/contextMenu/useContextMenu';
+import { useContextMenu } from '@mediacore/ui-kit';
 import { pairReason } from '../evidence/pairReason';
 import { PairWhy } from '../evidence/PairWhy';
 

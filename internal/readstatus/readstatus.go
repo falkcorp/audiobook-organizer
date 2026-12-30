@@ -206,8 +206,22 @@ func deriveState(store Store, userID, bookID string, existing *database.UserBook
 // per-(user, book) stripe the ABS write paths, the Repairs writer and the
 // revert hold. It takes no other lock while holding it.
 func SetManualStatus(store Store, userID, bookID, status string) (*database.UserBookState, error) {
+	return SetManualStatusAt(store, userID, bookID, status, nil)
+}
+
+// SetManualStatusAt is SetManualStatus with the date the person finished the
+// book, which also corrects the date of a book already finished. finishedOn
+// (see ParseFinishedOn) is only allowed with Finished; nil keeps an existing
+// date and dates a new finish now.
+//
+// With a date, the last activity is that date only when the book has no later
+// one: marking an old read must not lift the book to the top of "recent".
+func SetManualStatusAt(store Store, userID, bookID, status string, finishedOn *time.Time) (*database.UserBookState, error) {
 	if store == nil {
 		return nil, nil
+	}
+	if finishedOn != nil && status != database.UserBookStatusFinished {
+		return nil, ErrFinishDateNeedsFinished
 	}
 	defer database.LockUserBookState(userID, bookID)()
 	existing, err := store.GetUserBookState(userID, bookID)
@@ -241,11 +255,60 @@ func SetManualStatus(store Store, userID, bookID, status string) (*database.User
 	}
 	state.Status = status
 	state.StatusManual = true
-	state.LastActivityAt = time.Now()
-	if err := store.SetUserBookState(state); err != nil {
+	if finishedOn == nil {
+		state.LastActivityAt = time.Now()
+		if err := store.SetUserBookState(state); err != nil {
+			return nil, err
+		}
+		return state, nil
+	}
+	corrector, ok := database.AsCapability[database.UserBookFinishCorrector](store)
+	if !ok {
+		return nil, errors.New("readstatus: this store cannot set a finish date")
+	}
+	at := *finishedOn
+	state.FinishedAt = &at
+	if state.LastActivityAt.Before(at) {
+		state.LastActivityAt = at
+	}
+	if err := corrector.CorrectUserBookFinish(state); err != nil {
 		return nil, err
 	}
 	return state, nil
+}
+
+// ErrFinishDateNeedsFinished refuses a finish date with any other status.
+var ErrFinishDateNeedsFinished = errors.New("a finish date only goes with the status finished")
+
+// FinishDateError says what is wrong with a finish date, for the person who
+// gave it.
+type FinishDateError struct{ Msg string }
+
+func (e *FinishDateError) Error() string { return e.Msg }
+
+// ParseFinishedOn reads a finish date: a day (2024-07-31) or a full time. A
+// day is noon UTC, so no time zone shows it as the day before or after. A day
+// that has begun anywhere on Earth is not in the future; its time is cut to
+// now.
+func ParseFinishedOn(s string, now time.Time) (time.Time, error) {
+	at, err := time.Parse(time.DateOnly, s)
+	if err == nil {
+		if at.After(now.Add(14 * time.Hour)) { // the most eastern clock
+			return time.Time{}, &FinishDateError{s + " is in the future"}
+		}
+		at = at.Add(12 * time.Hour)
+		if at.After(now) {
+			at = now
+		}
+	} else if at, err = time.Parse(time.RFC3339, s); err != nil {
+		return time.Time{}, &FinishDateError{"finished_on must be a day such as 2024-07-31"}
+	} else if at.After(now) {
+		return time.Time{}, &FinishDateError{s + " is in the future"}
+	}
+	if at.Year() < 1900 {
+		return time.Time{}, &FinishDateError{s + " is too long ago"}
+	}
+	return at.UTC(), nil
 }
 
 // RebuildReport describes one RebuildUserBookState run.

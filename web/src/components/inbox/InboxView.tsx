@@ -32,6 +32,29 @@ function jumpTo(id: SectionId) {
   document.getElementById(`inbox-${id}`)?.scrollIntoView?.({ block: 'start' });
 }
 
+/** How long a section stays in view while the ones above it are still loading. */
+const HOLD_MS = 10_000;
+
+/**
+ * Jumps to a section and holds it there while the cards above it load and push
+ * it down, until the reader does anything or HOLD_MS passes. Returns the release.
+ */
+function holdAt(id: SectionId, content: HTMLElement | null): () => void {
+  jumpTo(id);
+  if (!content || typeof ResizeObserver === 'undefined') return () => {};
+  const watch = new ResizeObserver(() => jumpTo(id));
+  const events = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
+  const release = () => {
+    watch.disconnect();
+    clearTimeout(timer);
+    events.forEach((e) => window.removeEventListener(e, release));
+  };
+  const timer = setTimeout(release, HOLD_MS);
+  events.forEach((e) => window.addEventListener(e, release, { passive: true }));
+  watch.observe(content);
+  return release;
+}
+
 function SectionHeader({ id, count }: { id: SectionId; count?: number }) {
   const { phone } = useInboxNav();
   const s = SECTIONS[id];
@@ -113,6 +136,7 @@ export function InboxView({ focus }: { focus?: SectionId | null }) {
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
   const [note, setNote] = useState<Note>();
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const content = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     void loadSummary();
@@ -133,7 +157,7 @@ export function InboxView({ focus }: { focus?: SectionId | null }) {
   const loaded = !!summary;
   useEffect(() => {
     if (!loaded || !focus) return;
-    jumpTo(focus);
+    return holdAt(focus, content.current);
   }, [loaded, focus]);
 
   const sections = summary?.sections ?? [];
@@ -145,7 +169,7 @@ export function InboxView({ focus }: { focus?: SectionId | null }) {
     loaded && !ownerOnly && !focus && acted.size === 0 && summary.total_actionable === 0;
 
   return (
-    <Stack spacing={3} data-testid="inbox-view">
+    <Stack ref={content} spacing={3} data-testid="inbox-view">
       <NoteBar note={note} onClose={() => setNote(undefined)} />
       <LoadFrame
         loading={!loaded}

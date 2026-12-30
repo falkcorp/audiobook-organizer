@@ -3,7 +3,10 @@
 
 package store
 
-import "time"
+import (
+	"bytes"
+	"time"
+)
 
 // GetAcoustIDSeg0 satisfies fingerprint.FileWithFingerprint. Returns a
 // non-empty string when the file has any fingerprint data, allowing
@@ -34,12 +37,41 @@ func (bf *BookFile) GetAcoustIDSeg0() string {
 	return ""
 }
 
-// GetUpdatedAt returns the UpdatedAt field for use with fingerprint.FileWithFingerprint interface.
-func (bf *BookFile) GetUpdatedAt() time.Time {
+// GetFingerprintedAt is when the row's print was computed: FingerprintedAt, or
+// UpdatedAt for a print written before that field existed (an upper bound).
+func (bf *BookFile) GetFingerprintedAt() time.Time {
 	if bf == nil {
 		return time.Time{}
 	}
+	if bf.FingerprintedAt != nil {
+		return *bf.FingerprintedAt
+	}
 	return bf.UpdatedAt
+}
+
+// hasPrint reports whether the row holds a whole-file print; the duration stands
+// in for the bytes on a memdb-stripped row.
+func (bf *BookFile) hasPrint() bool {
+	return len(bf.AcoustIDFingerprint) > 0 || bf.AcoustIDFingerprintDurationSec > 0
+}
+
+// samePrint reports whether a and b hold the same print.
+func samePrint(a, b *BookFile) bool {
+	return a.hasPrint() && b.hasPrint() &&
+		a.AcoustIDFingerprintDurationSec == b.AcoustIDFingerprintDurationSec &&
+		bytes.Equal(a.AcoustIDFingerprint, b.AcoustIDFingerprint)
+}
+
+// stampUpdatedAt sets UpdatedAt on a stored row about to be rewritten with its
+// print unchanged. A print with no recorded time keeps the UpdatedAt being
+// replaced, so an unrelated write (an intro transcript, a track number) no
+// longer moves the book's last-fingerprinted time.
+func (bf *BookFile) stampUpdatedAt(at time.Time) {
+	if bf.FingerprintedAt == nil && bf.hasPrint() && !bf.UpdatedAt.IsZero() {
+		was := bf.UpdatedAt
+		bf.FingerprintedAt = &was
+	}
+	bf.UpdatedAt = at
 }
 
 // GetAcoustIDSeg0 satisfies fingerprint.FileWithFingerprint for BookFileCore
@@ -61,11 +93,13 @@ func (c *BookFileCore) GetAcoustIDSeg0() string {
 	return ""
 }
 
-// GetUpdatedAt returns the UpdatedAt field for use with
-// fingerprint.FileWithFingerprint interface.
-func (c *BookFileCore) GetUpdatedAt() time.Time {
+// GetFingerprintedAt is (*BookFile).GetFingerprintedAt for the projection.
+func (c *BookFileCore) GetFingerprintedAt() time.Time {
 	if c == nil {
 		return time.Time{}
+	}
+	if c.FingerprintedAt != nil {
+		return *c.FingerprintedAt
 	}
 	return c.UpdatedAt
 }

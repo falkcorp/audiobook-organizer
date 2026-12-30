@@ -8,6 +8,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { isSystemAccount, type MergeableUser } from '../../../components/users/userAccountParts';
 import { UserMergeRowAction } from './UserMergeRowAction';
+import { ReadingHistoryRowAction } from './ReadingHistoryRowAction';
 import { booksUsersExtensions } from './usersExtensions';
 import { UserMergesPanel } from './UserMerge';
 import { ExplicitAccessPanel } from './ExplicitAccessPanel';
@@ -104,8 +105,8 @@ describe('UserMergeRowAction', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('booksUsersExtensions lists the merge action, then the merges, explicit access and phone app keys panels', () => {
-    expect(booksUsersExtensions.rowActions).toEqual([UserMergeRowAction]);
+  it('booksUsersExtensions lists the history and merge actions, then the merges, explicit access and phone app keys panels', () => {
+    expect(booksUsersExtensions.rowActions).toEqual([ReadingHistoryRowAction, UserMergeRowAction]);
     expect(booksUsersExtensions.panels).toEqual([UserMergesPanel, ExplicitAccessPanel, GuestPhoneKeysPanel]);
   });
 });

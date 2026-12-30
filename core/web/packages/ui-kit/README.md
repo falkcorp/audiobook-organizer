@@ -19,6 +19,7 @@ packages: always the same `X.Y.Z`.
 | `contrastRatio`, `contrastFindings`, `AA_NORMAL` | WCAG contrast helpers. |
 | `useKeyboardShortcuts` | Go-to chords (`g` then a key) and other shortcuts. |
 | `DataState`, `BlockingPage` | Loading, empty, error and ready states for a page or panel. |
+| `useContextMenu`, `ContextMenu`, `ContextMenuHint` | Right-click menus: the hook decides whether and where, the caller supplies the items. |
 | components, hooks | The shared building blocks the shell and modules render. |
 
 Peer dependencies: React 19, MUI 9 with Emotion, and React Router 8.

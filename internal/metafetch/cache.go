@@ -931,7 +931,11 @@ func (mfs *Service) cacheSearchResponse(bookID, query, author, narrator, series 
 		stamp = ""
 	}
 	stampsFrom := existing
-	if existing != nil && len(existing.Candidates) > 0 && !carriedPrev {
+	// A Stale row's kept candidates vouch for nothing, and the stamps are the
+	// book's own as it is now (the fingerprint test in rungAttemptsAfter), so
+	// they stay: dropping them here left each stand-in's write with only its
+	// own stamp, and the ladder of such a book was never finished.
+	if existing != nil && len(existing.Candidates) > 0 && !carriedPrev && !staleCarried {
 		stampsFrom = nil
 	}
 	entry.RungAttempts = rungAttemptsAfter(stampsFrom, entry.SearchFingerprint, stamp, resp.standInQuery, nowUTC())
@@ -1718,6 +1722,14 @@ func (mfs *Service) VouchedCachedRow(book *database.Book, query string) *Metadat
 	if err != nil || entry == nil {
 		return nil
 	}
+	if entry.Stale {
+		// Its kept candidates are never vouched for; the empty answer a search
+		// of the book as it is now stamped on it is (StaleRowAnswer).
+		if len(entry.EmptyAnswers) > 0 && mfs.cachedRowIdentityMatches(entry, book, query) {
+			return staleRowView(entry)
+		}
+		return nil
+	}
 	if mfs.cachedRowVouched(entry, book, query) || mfs.plainFetchRowVouched(entry, book, query) {
 		return entry
 	}
@@ -1813,20 +1825,18 @@ func (mfs *Service) CachedBatchVerdict(book *database.Book, query, author string
 	// The row must answer the book as it is now (cachedRowVouched says how;
 	// VouchedCachedRow shares the check).
 	if entry.Stale {
-		// A Stale row is re-asked, with one exception: it holds candidates
-		// kept across a rename (carryStaleCandidates) and the book as it is
-		// now was already asked and every source answered nothing. Re-asking
-		// would call every provider again on every scheduled run (the batch
-		// selector picks Stale rows), so the answer stands for the
-		// known-empty TTL. KnownEmpty, not FreshCandidates: the row's
-		// candidates answer the OLD title and must not be served as the
-		// current one's match. The batch fetch leaves the row alone on it.
-		if mfs.staleKeptSettled(entry, book, query, author) {
-			return entry, BatchVerdictKnownEmpty, nil
+		// A Stale row is re-asked in full, with one exception: a search of the
+		// book as it is now already answered nothing and only kept the old
+		// title's candidates (carryStaleCandidates). It is then judged as the
+		// empty row that search would otherwise have written
+		// (StaleRowAnswer), so it settles as known-empty, or names the
+		// providers still missing, like any other empty row.
+		answer := mfs.StaleRowAnswer(entry, book, query, author)
+		if answer == nil {
+			return entry, BatchVerdictNone, nil
 		}
-		return entry, BatchVerdictNone, nil
-	}
-	if !mfs.cachedRowVouched(entry, book, query) {
+		entry = answer
+	} else if !mfs.cachedRowVouched(entry, book, query) {
 		return entry, BatchVerdictNone, nil
 	}
 	// A row from the version "1" ladder for the same inputs keeps its fresh
@@ -1897,43 +1907,38 @@ func (mfs *Service) CachedBatchVerdict(book *database.Book, query, author string
 	return entry, BatchVerdictNone, ask
 }
 
-// staleKeptSettled reports whether a Stale row is the one an empty refetch of
-// the book as it is now left behind (carryStaleCandidates): it still holds the
-// old title's candidates, its hash and its current-version search fingerprint
-// name today's question, and every active source answered nothing to it within
-// MetadataKnownEmptyTTL. Anything less (another hash, an older fingerprint, a
-// source never asked or asked long ago) is re-asked.
-func (mfs *Service) staleKeptSettled(entry *MetadataCandidateCache, book *database.Book, query, author string) bool {
-	if len(entry.Candidates) == 0 || entry.LastEmptyFetchAt == nil || len(entry.EmptyAnswers) == 0 {
-		return false
+// StaleRowAnswer returns what a Stale row says about the book as it is NOW, or
+// nil when it says nothing and the book must be asked in full. A search that
+// answers nothing keeps the old title's candidates on the row
+// (carryStaleCandidates) but stamps the new hash, search fingerprint and
+// per-source empty answers; the returned view is that answer: the row without
+// the kept candidates, and without the ASIN they were fetched for. The stored
+// row is not changed.
+//
+// The empty answers are always younger than the Stale mark, because the store
+// drops the earlier ones when it marks the row (stageCacheRowStamp). So a
+// rename undone before any refetch has none and is asked again, and one
+// refetched after the undo settles like any other.
+//
+// The batch fetch (through CachedBatchVerdict) and the scheduled selection both
+// read a Stale row through this, so a book is selected only when the fetch has
+// something to ask for it.
+func (mfs *Service) StaleRowAnswer(entry *MetadataCandidateCache, book *database.Book, query, author string) *MetadataCandidateCache {
+	if entry == nil || !entry.Stale || len(entry.EmptyAnswers) == 0 {
+		return nil
 	}
-	// The empty answers must be for a question OTHER than the one the kept
-	// candidates answered (StaleQuestionFP, stamped when the store marked the
-	// row Stale). A row whose search fingerprint is that very question was
-	// marked Stale and then restored (a rename undone): the answers it holds
-	// predate the mark and the flag is spurious, so it is re-asked, and
-	// a refetch that finds something clears it.
-	if entry.StaleQuestionFP == "" || entry.StaleQuestionFP == entry.SearchFingerprint {
-		return false
+	if !mfs.cachedRowIdentityMatches(entry, book, query) ||
+		mfs.matchSearchFingerprint(entry.SearchFingerprint, book, query, author, "") != fingerprintCurrent {
+		return nil
 	}
-	if !mfs.cachedRowIdentityMatches(entry, book, query) {
-		return false
-	}
-	if mfs.matchSearchFingerprint(entry.SearchFingerprint, book, query, author, "") != fingerprintCurrent {
-		return false
-	}
-	active := mfs.ActiveSourceNames()
-	if len(active) == 0 {
-		return false
-	}
-	now := nowUTC()
-	for _, name := range active {
-		at, ok := entry.EmptyAnswers[name]
-		if !ok || now.Sub(at) >= database.MetadataKnownEmptyTTL {
-			return false
-		}
-	}
-	return true
+	return staleRowView(entry)
+}
+
+func staleRowView(entry *MetadataCandidateCache) *MetadataCandidateCache {
+	view := *entry
+	view.Candidates = nil
+	view.FetchedForASIN = ""
+	return &view
 }
 
 // ListCachedSummaries returns one summary per cached entry, ordered

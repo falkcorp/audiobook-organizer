@@ -56,6 +56,7 @@ var writerMethodStores = map[string][]string{
 	"RepointBookFile":         {"ModifyBookFile", "CreateOperationChange"},
 	"SetTrackNumber":          {"ModifyBookFile", "CreateOperationChange"},
 	"SetFileTitle":            {"ModifyBookFile", "CreateOperationChange"},
+	"SetFileHash":             {"ModifyBookFile", "CreateOperationChange"},
 	"ClearBookFileITunesPath": {"ModifyBookFile", "CreateOperationChange"},
 	"ClearBookITunesPath":     {"ModifyBook", "RecordMetadataChange", "CreateOperationChange"},
 	"MoveBookFiles":           {"MoveBookFilesToBook", "CreateOperationChange"},

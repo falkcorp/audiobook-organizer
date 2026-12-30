@@ -91,7 +91,7 @@ import type { SpineViewMode } from './viewMode';
 import { CandidatesCard, type CandidatesContext } from './CandidatesCard';
 import { RowSearchActions } from './RowSearchActions';
 import { BookRowMenu } from '../../common/BookRowMenu';
-import { useContextMenu, type ContextMenuControl } from '../../common/contextMenu/useContextMenu';
+import { useContextMenu, type ContextMenuControl } from '@mediacore/ui-kit';
 
 /**
  * "Why did it score that?" -- the recorded derivation for one candidate.

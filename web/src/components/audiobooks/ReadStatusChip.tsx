@@ -2,7 +2,16 @@
 // guid: 7c5d6e1f-8a9b-4a70-b8c5-3d7e0f1b9a99
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { Chip, Menu, MenuItem, LinearProgress, Box, Typography } from '@mui/material';
+import {
+  Box,
+  Button,
+  Chip,
+  LinearProgress,
+  Menu,
+  MenuItem,
+  TextField,
+  Typography,
+} from '@mui/material';
 import {
   MenuBook as ReadingIcon,
   CheckCircle as FinishedIcon,
@@ -31,9 +40,17 @@ const STATUS_ICONS: Record<ReadStatus, React.ReactNode> = {
   abandoned: <AbandonedIcon fontSize="small" />,
 };
 
+/** The day of an instant on this computer's calendar, YYYY-MM-DD. */
+function localDay(at: Date): string {
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`;
+}
+
 export default function ReadStatusChip({ bookId, compact }: ReadStatusChipProps) {
   const [state, setState] = useState<UserBookState | null>(null);
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
+  const [finishedOn, setFinishedOn] = useState('');
+  const [dateError, setDateError] = useState('');
 
   useEffect(() => {
     getBookState(bookId)
@@ -44,9 +61,15 @@ export default function ReadStatusChip({ bookId, compact }: ReadStatusChipProps)
   const status: ReadStatus = (state?.status as ReadStatus) || 'unstarted';
   const progressPct = state?.progress_pct ?? 0;
 
-  const handleClick = useCallback((e: React.MouseEvent<HTMLElement>) => {
-    setAnchorEl(e.currentTarget);
-  }, []);
+  const finishedAt = state?.finished_at;
+  const handleClick = useCallback(
+    (e: React.MouseEvent<HTMLElement>) => {
+      setAnchorEl(e.currentTarget);
+      setFinishedOn(finishedAt ? localDay(new Date(finishedAt)) : '');
+      setDateError('');
+    },
+    [finishedAt]
+  );
 
   const handleClose = useCallback(() => setAnchorEl(null), []);
 
@@ -67,6 +90,15 @@ export default function ReadStatusChip({ bookId, compact }: ReadStatusChipProps)
     },
     [bookId]
   );
+
+  const saveFinishedOn = useCallback(async () => {
+    try {
+      setState(await setBookStatus(bookId, 'finished', finishedOn));
+      setAnchorEl(null);
+    } catch (e) {
+      setDateError(e instanceof Error ? e.message : 'The date could not be saved.');
+    }
+  }, [bookId, finishedOn]);
 
   return (
     <>
@@ -119,6 +151,29 @@ export default function ReadStatusChip({ bookId, compact }: ReadStatusChipProps)
             </Typography>
           </MenuItem>
         )}
+        <Box
+          component="li"
+          // The menu takes keys to jump between its items.
+          onKeyDown={(e: React.KeyboardEvent) => e.key !== 'Escape' && e.stopPropagation()}
+          sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, px: 2, pt: 1.5, pb: 1 }}
+        >
+          <TextField
+            type="date"
+            size="small"
+            label="Finished on"
+            value={finishedOn}
+            onChange={(e) => setFinishedOn(e.target.value)}
+            error={Boolean(dateError)}
+            helperText={dateError || undefined}
+            slotProps={{
+              inputLabel: { shrink: true },
+              htmlInput: { max: localDay(new Date()) },
+            }}
+          />
+          <Button size="small" disabled={!finishedOn} onClick={saveFinishedOn} sx={{ mt: 0.5 }}>
+            Save
+          </Button>
+        </Box>
       </Menu>
     </>
   );

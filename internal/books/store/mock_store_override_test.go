@@ -131,23 +131,6 @@ func TestMockStore_NewOverridesAreHonored(t *testing.T) {
 		}
 	})
 
-	t.Run("computed fallback", func(t *testing.T) {
-		m := &MockStore{
-			MarkITunesSyncedFunc: func([]string) (int64, error) {
-				return 99, nil
-			},
-		}
-		// Three IDs, so the un-overridden fallback would return 3. A return of 99
-		// can only have come from the override.
-		got, err := m.MarkITunesSynced([]string{"a", "b", "c"})
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		if got != 99 {
-			t.Errorf("override not honored: got %d, want 99", got)
-		}
-	})
-
 	t.Run("renamed blank params are forwarded", func(t *testing.T) {
 		var gotFiles []string
 		var gotSrc, gotTarget string
@@ -175,18 +158,6 @@ func TestMockStore_NewOverridesAreHonored(t *testing.T) {
 // quietly replaced by a bare zero during the sweep would break callers that depend
 // on it and would not be caught by any override test.
 func TestMockStore_NilOverridePreservesFallback(t *testing.T) {
-	t.Run("computed fallback still computes", func(t *testing.T) {
-		m := &MockStore{}
-		got, err := m.MarkITunesSynced([]string{"a", "b", "c"})
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		if got != 3 {
-			t.Errorf("fallback should return len(bookIDs)=3, got %d; the sweep "+
-				"replaced a computed return with a literal", got)
-		}
-	})
-
 	t.Run("error-field fallback still reads the field", func(t *testing.T) {
 		sentinel := errRatingFallback
 		m := &MockStore{UpdateBookRatingError: sentinel}

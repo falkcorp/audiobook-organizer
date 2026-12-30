@@ -161,6 +161,7 @@ func FlipRetired() []string {
 		"operations.backfill-legacy-status",
 		"itunes.heal", "itunes.import", "itunes.playlist-import", "itunes.position-sync", "itunes.regroup",
 		"maintenance.backfill-itunes-positions", "maintenance.recompute-itunes-paths",
+		"maintenance.relink-missing-to-itunes", "maintenance.relink-report",
 	}
 }
 

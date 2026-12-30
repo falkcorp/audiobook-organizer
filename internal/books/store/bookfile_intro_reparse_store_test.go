@@ -369,7 +369,11 @@ func storedRowLen(t *testing.T, f *casFixture) int {
 func TestIntroParseRowBytes_IsTheStoredSizeAndMutatesNothing(t *testing.T) {
 	f := newCASFixture(t)
 	seedReparseRow(t, f, "Batman: Year One. Written by Alfred Pennyworth. Read by Selina Kyle.", IntroStatusOK, IntroReparseIdentity{Title: "Batman: Year One"})
-	f.strayWrite(t, func(r *BookFile) { r.AcoustIDFingerprint = make([]byte, 5000) })
+	// The print's own time is recorded, so UpdatedAt is the only stamp in play.
+	f.strayWrite(t, func(r *BookFile) {
+		at := time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
+		r.AcoustIDFingerprint, r.FingerprintedAt = make([]byte, 5000), &at
+	})
 
 	stamp := time.Date(2026, 11, 17, 12, 0, 0, 123456789, time.UTC)
 	f.s.introClock = func() time.Time { return stamp }

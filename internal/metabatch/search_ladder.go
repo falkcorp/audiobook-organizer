@@ -133,34 +133,44 @@ const minTranscriptConfidence = 0.58
 // jingle, not a book.
 var publisherTitleRe = regexp.MustCompile(`(?i)^(?:audible(?:\s+(?:studios|originals?|inc))?|brilliance(?:\s+audio)?|recorded\s+books|tantor(?:\s+audio)?|blackstone(?:\s+(?:audio|publishing))?|(?:hachette|penguin|macmillan|podium|harpercollins|bbc)\s+audio(?:books?)?|simon\s*(?:&|and)\s*schuster(?:\s+audio)?|graphicaudio|audiogo)$`)
 
-// transcriptTrusted reports whether a stored transcribed title may be the
-// primary query. It refuses a label ("Audible Studios"), a person's name,
-// and -- when the stored transcript text is on hand -- a title the classifier
-// no longer parses from that text as a confident book-opening announcement
-// (a title an older parser left behind, or a bare "by" announcement under
-// the floor). With no transcript text the title cannot be re-checked, so it is
+// heardQuestion is the title and author a book's (or its first file's) spoken
+// introduction gives to search by, "" when it gives none worth asking first.
+//
+// When the transcript text is on hand, it is what decides: the title is the one
+// the classifier parses from it today, in a confident book-opening announcement
+// (minTranscriptConfidence). The stored title may come from an older parser and
+// still hold the label ("Macmillan Audio presents ...") or a credit verb ("...
+// written"); refusing such a book for the difference, as this did until
+// 2026-12-30, cost it its best question. A stored title that agrees is returned
+// as stored, with its stored author, so the question does not change.
+//
+// With no transcript text the stored title cannot be re-checked, so it is
 // trusted only as a stand-in for a title the book lacks (standIn: the book has
 // no searchable title of its own; the earlier resolver used it then, the same
 // way). Requiring the text there was considered (2026-12) and turned down: such
 // a book would lose its best question and keep only the folder name, which the
 // ladder asks next anyway, and the apply gate still judges what is found.
-// Promoted OVER a title the book does have, it must pass the check.
-func (j *titleJudge) transcriptTrusted(title string, rawTranscript *string, standIn bool) bool {
-	t := strings.TrimSpace(title)
-	if t == "" || publisherTitleRe.MatchString(t) {
-		return false
-	}
-	if j.files != nil && j.knownPerson(t) {
-		return false
-	}
+//
+// A label ("Audible Studios") or a person's name is never a title.
+func (j *titleJudge) heardQuestion(storedTitle, storedAuthor, rawTranscript *string, standIn bool) (title, author string) {
+	title, author = j.usableTitle(storedTitle), trimmed(storedAuthor)
 	if rawTranscript == nil || strings.TrimSpace(*rawTranscript) == "" {
-		return standIn
+		if !standIn {
+			return "", ""
+		}
+	} else {
+		c := transcribe.ClassifyIntro(*rawTranscript, transcribe.UnknownPosition)
+		if c.Kind != transcribe.IntroKindCredits || c.Confidence < minTranscriptConfidence {
+			return "", ""
+		}
+		if title == "" || authority.Fold(c.Fields.Title) != authority.Fold(title) {
+			title, author = j.usableTitle(&c.Fields.Title), strings.TrimSpace(c.Fields.Author)
+		}
 	}
-	c := transcribe.ClassifyIntro(*rawTranscript, transcribe.UnknownPosition)
-	if c.Kind != transcribe.IntroKindCredits || c.Confidence < minTranscriptConfidence {
-		return false
+	if title == "" || publisherTitleRe.MatchString(title) || (j.files != nil && j.knownPerson(title)) {
+		return "", ""
 	}
-	return authority.Fold(c.Fields.Title) == authority.Fold(t)
+	return title, author
 }
 
 // stemTitle returns the first present file's name, track number and
@@ -260,11 +270,12 @@ func ResolveBatchSearchLadder(files SearchQueryReader, book *database.Book, memo
 		seen[k] = true
 		rungs = append(rungs, r)
 	}
-	if t := j.usableTitle(book.TranscribedTitle); t != "" && j.transcriptTrusted(t, book.IntroTranscription, !ownOK) {
-		add(SearchRung{Title: t, Source: SearchQuerySourceTranscribedTitle, Author: trimmed(book.TranscribedAuthor)})
+	if t, author := j.heardQuestion(book.TranscribedTitle, book.TranscribedAuthor, book.IntroTranscription, !ownOK); t != "" {
+		add(SearchRung{Title: t, Source: SearchQuerySourceTranscribedTitle, Author: author})
 	} else if present := j.presentFiles(); len(present) > 0 {
-		if t := j.usableTitle(present[0].TranscribedTitle); t != "" && j.transcriptTrusted(t, present[0].IntroTranscription, !ownOK) {
-			add(SearchRung{Title: t, Source: SearchQuerySourceFileTranscribedText, Author: trimmed(present[0].TranscribedAuthor)})
+		f := &present[0]
+		if t, author := j.heardQuestion(f.TranscribedTitle, f.TranscribedAuthor, f.IntroTranscription, !ownOK); t != "" {
+			add(SearchRung{Title: t, Source: SearchQuerySourceFileTranscribedText, Author: author})
 		}
 	}
 	if ownOK {

@@ -156,7 +156,7 @@ func TestLegacyManifest_MatchesGinRoutes(t *testing.T) {
 				assert.Equal(t, limited[key], lr.RateClass == httpapi.RateDefault,
 					"%s: RateDefault iff the /api rate limiter is in the chain", key)
 			}
-			assert.Equal(t, 387, atoms, "permission-guarded routes after deleting HEAD's 32 job routes and retiring the eleven iTunes endpoints, plus POST /api/v1/audiobooks/:id/chapters/copy-from, GET /api/v1/maintenance/fix-groups, GET/PUT /api/v1/content-permissions and GET /api/v1/narrators/duplicates + POST /api/v1/narrators/merge and GET /api/v1/review/summary, GET /api/v1/publishers/duplicates + POST /api/v1/publishers/merge, and POST /api/v1/audiobooks/progress-check, and POST /api/v1/feedback + GET /api/v1/feedback/status, and GET /api/v1/library/held + POST /api/v1/library/held/:id/dismiss, less POST /api/v1/auth/temp-tokens and POST /api/v1/operations/clear-stale")
+			assert.Equal(t, 399, atoms, "permission-guarded routes after deleting HEAD's 32 job routes and retiring the eleven iTunes endpoints, plus POST /api/v1/audiobooks/:id/chapters/copy-from, GET /api/v1/maintenance/fix-groups, GET/PUT /api/v1/content-permissions and GET /api/v1/narrators/duplicates + POST /api/v1/narrators/merge and GET /api/v1/review/summary, GET /api/v1/publishers/duplicates + POST /api/v1/publishers/merge, and POST /api/v1/audiobooks/progress-check, and POST /api/v1/feedback + GET /api/v1/feedback/status, and GET /api/v1/library/held + POST /api/v1/library/held/:id/dismiss, and GET /api/v1/me/reading-history + /me/reading-stats and GET /api/v1/users/:id/reading-history, the playlist routes guarded since 2026-12-30, less POST /api/v1/auth/temp-tokens and POST /api/v1/operations/clear-stale")
 		})
 	}
 }
@@ -411,9 +411,10 @@ func TestLegacyManifest_RegistersAsMuxPatterns(t *testing.T) {
 			// 480 and 559 until the feedback form's two routes;
 			// 482 and 561 until HEAD's 32 job routes were deleted.
 			// 450 and 529 until POST /operations/clear-stale was removed.
-			want := 451
+			// 454 and 533 until /api/v1/mcp.
+			want := 459
 			if abs {
-				want = 530
+				want = 538
 			}
 			assert.Equal(t, want, n, "gin routes besides GET / (gin has had no GET / since the F9-03 shell flip)")
 			assert.Len(t, served, n)

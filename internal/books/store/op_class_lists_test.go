@@ -6,6 +6,7 @@ package store_test
 import (
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"testing"
 
@@ -53,6 +54,10 @@ func TestClassLists_PagesAcrossChunkBoundaries(t *testing.T) {
 		if !slices.Equal(got, want) {
 			t.Fatalf("page %+v: got %d ids starting %v, want %d starting %v", c, len(got), head(got), len(want), head(want))
 		}
+	}
+	// offset+limit past the largest int must not wrap.
+	if got, err := sum.Page(p, "op-a", "filing_author_changes", 2, math.MaxInt); err != nil || !slices.Equal(got, lists["filing_author_changes"][2:]) {
+		t.Fatalf("huge limit: %v %v", got, err)
 	}
 	if got, err := sum.Page(p, "op-a", "filing_author_changes", 0, 100); err != nil || !slices.Equal(got, lists["filing_author_changes"]) {
 		t.Fatalf("small class: %v %v", got, err)

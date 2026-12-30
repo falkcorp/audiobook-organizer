@@ -42,8 +42,7 @@ import {
 } from './bookDetailUtils';
 import { useNavigate, Link as RouterLink } from 'react-router';
 import { pagePaths, bookPath } from '../../lib/pagePaths';
-import { useContextMenu } from '../common/contextMenu/useContextMenu';
-import { ContextMenu, type ContextMenuItem } from '../common/contextMenu/ContextMenu';
+import { useContextMenu, ContextMenu, type ContextMenuItem } from '@mediacore/ui-kit';
 import { useToast } from '../toast/ToastProvider';
 import { bookFileToSegment } from '../../utils/bookFileSegments';
 

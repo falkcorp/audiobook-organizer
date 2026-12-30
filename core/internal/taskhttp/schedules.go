@@ -22,6 +22,13 @@ type scheduleDTO struct {
 	// LockedBy names the operator layer that sets the key ("env ...",
 	// "file ..."), which makes PATCH answer 409; empty when the key is free.
 	LockedBy string `json:"locked_by,omitempty"`
+	// TimerOpen and WindowOpen report whether the kind's own switches outside
+	// this key (IntervalWhen, WindowWhen) let its timer, and its run in the
+	// nightly window, start now. False means an enabled schedule still starts
+	// nothing that way. The When gate is not in them: it is mostly an idle
+	// check, which reads work queues and says nothing about being switched off.
+	TimerOpen  bool `json:"timer_open"`
+	WindowOpen bool `json:"window_open"`
 }
 
 // scheduleOf reads def's schedule key, or ok false when the kind has no
@@ -34,6 +41,7 @@ func (s *Server) scheduleOf(def tasks.Definition) (scheduleDTO, bool, error) {
 	key := c.Schedule.ConfigKey()
 	st, found := s.d.Config.Lookup(config.Path(key))
 	d := scheduleDTO{Kind: string(def.Kind()), Title: c.Title, ConfigKey: key, LockedBy: st.LockedBy}
+	d.TimerOpen, d.WindowOpen = c.Schedule.IntervalEnabled(), c.Schedule.WindowEnabled()
 	if !found {
 		return scheduleDTO{}, false, errScheduleUndeclared(key)
 	}

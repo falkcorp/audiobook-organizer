@@ -148,13 +148,13 @@ func unconvert(name string, in json.RawMessage) (json.RawMessage, error) {
 		if err := json.Unmarshal(in, &s); err != nil {
 			return nil, bad("want a string")
 		}
-		// HEAD has stable and develop. Every canonical channel that takes
-		// prereleases is develop there: prerelease (core's name before the
-		// release tracks), bleeding-edge, and nightly, which HEAD has no
-		// slower prerelease track for (05-updater 5U.8).
+		// Settings shows the release tracks under their own names (#5306), so
+		// a chosen track reads back as itself. The two names bleeding-edge had
+		// before the tracks, which a stored value may still hold, read as
+		// bleeding-edge, the way the updater reads them (05-updater 5U.8).
 		switch s {
-		case "prerelease", "bleeding-edge", "nightly":
-			s = "develop"
+		case "prerelease", "develop":
+			s = "bleeding-edge"
 		}
 		return mustJSON(s), nil
 	case ConvertUpdaterCheck:

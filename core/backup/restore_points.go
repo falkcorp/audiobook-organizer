@@ -30,6 +30,8 @@ type RestorePoints interface {
 	Release(ctx context.Context, name string) error
 	Pin(ctx context.Context, name string, d time.Duration) error
 	List(ctx context.Context) ([]Point, error)
+	// ReadPoint reads owner's claims as they were at the point.
+	ReadPoint(ctx context.Context, name string, owner storage.Owner, use func(storage.LegacyRange) error) error
 }
 
 // RestorePoints keeps the point listing separate from the archive catalogue.
@@ -43,6 +45,10 @@ func (p pointService) PreviewRestoreFromPoint(ctx context.Context, name string) 
 
 func (p pointService) StageRestoreFromPoint(ctx context.Context, name string, o RestoreOptions) (PendingRestore, error) {
 	return p.s.StageRestoreFromPoint(ctx, name, o)
+}
+
+func (p pointService) ReadPoint(ctx context.Context, name string, owner storage.Owner, use func(storage.LegacyRange) error) error {
+	return p.s.ReadPoint(ctx, name, owner, use)
 }
 
 func (p pointService) Take(ctx context.Context, runID, reason string) (Point, error) {

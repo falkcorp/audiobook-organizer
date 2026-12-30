@@ -25,6 +25,8 @@ import { ExpandMore as ExpandMoreIcon, Refresh as RefreshIcon } from '@mui/icons
 import type { Audiobook } from '../../types';
 import type { PurgeBreakdown } from '../../services/api';
 import { keptReasonsOfBreakdown } from '../../utils/purgeSummary';
+import type { BookRowAction, BookRowExtraItem } from '../common/BookRowMenu';
+import { useBookListMenu } from '../common/contextMenu/useBookListMenu';
 
 export interface LibrarySoftDeletedSectionProps {
   softDeletedCount: number;
@@ -137,6 +139,9 @@ export function PurgeBreakdownLine({ breakdown }: { breakdown: PurgeBreakdown | 
   );
 }
 
+// A trashed book takes no metadata work.
+const TRASH_MENU_HIDE: readonly BookRowAction[] = ['search', 'retry', 'noMatch'];
+
 const KEPT_SHORT = {
   owns_files: 'own files',
   holds_retired_versions: 'hold retired versions',
@@ -170,6 +175,33 @@ export function LibrarySoftDeletedSection({
     setConfirmDiscard(null);
     onDiscardPromptClose?.();
   };
+
+  const rowBusy = (book: Audiobook) =>
+    restoringBookId === book.id || purgeInProgress || purgingBookId === book.id;
+  const canDiscard = (book: Audiobook) =>
+    Boolean(book.has_progress && !book.listed_copy_id && onDiscardProgressOne);
+  // Right-click offers Restore and Discard (which asks first). "Purge now"
+  // deletes for good without asking, so it stays on its own button: one slip in
+  // a menu at the pointer must not cost a book.
+  const trashMenu = useBookListMenu({
+    hide: TRASH_MENU_HIDE,
+    extra: ({ id }) => {
+      const book = softDeletedBooks.find((b) => b.id === id);
+      if (!book || rowBusy(book) || discardingBookId === id) return [];
+      const items: BookRowExtraItem[] = [
+        { key: 'restore', label: 'Restore', section: 'top', onClick: () => onRestoreOne(book) },
+      ];
+      if (canDiscard(book)) {
+        items.push({
+          key: 'discard',
+          label: 'Discard progress and purge…',
+          danger: true,
+          onClick: () => setConfirmDiscard(book),
+        });
+      }
+      return items;
+    },
+  });
 
   return (
     <Paper sx={{ p: 2, mt: 3 }}>
@@ -280,7 +312,16 @@ export function LibrarySoftDeletedSection({
                 const deletedAt =
                   book.marked_for_deletion_at && new Date(book.marked_for_deletion_at);
                 return (
-                  <ListItem key={book.id} alignItems="flex-start" data-testid="soft-deleted-item">
+                  <ListItem
+                    key={book.id}
+                    alignItems="flex-start"
+                    data-testid="soft-deleted-item"
+                    {...trashMenu.rowProps({
+                      id: book.id,
+                      title: book.title || 'Untitled',
+                      filePath: book.file_path,
+                    })}
+                  >
                     <ListItemText
                       primary={
                         <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
@@ -361,27 +402,18 @@ export function LibrarySoftDeletedSection({
                         variant="outlined"
                         sx={{ mr: 1 }}
                         onClick={() => onRestoreOne(book)}
-                        disabled={
-                          restoringBookId === book.id ||
-                          purgeInProgress ||
-                          purgingBookId === book.id
-                        }
+                        disabled={rowBusy(book)}
                       >
                         {restoringBookId === book.id ? 'Restoring...' : 'Restore'}
                       </Button>
-                      {book.has_progress && !book.listed_copy_id && onDiscardProgressOne && (
+                      {canDiscard(book) && (
                         <Button
                           size="small"
                           color="error"
                           variant="outlined"
                           sx={{ mr: 1 }}
                           onClick={() => setConfirmDiscard(book)}
-                          disabled={
-                            discardingBookId === book.id ||
-                            purgeInProgress ||
-                            purgingBookId === book.id ||
-                            restoringBookId === book.id
-                          }
+                          disabled={discardingBookId === book.id || rowBusy(book)}
                         >
                           {discardingBookId === book.id
                             ? 'Discarding...'
@@ -406,6 +438,7 @@ export function LibrarySoftDeletedSection({
                 );
               })}
             </List>
+            {trashMenu.menu}
           </>
         )}
       </Collapse>

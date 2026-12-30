@@ -175,6 +175,10 @@ func (s *Server) SetRestorePolicy(read func() taskkit.Thresholds, restart func(s
 // pairs in the unified review queue.
 func (s *Server) SetQueueDupes(on func() bool) { s.queueDupes = on }
 
+// SetMCPEnabled installs the live reader of the setting that serves the AI
+// tools endpoint.
+func (s *Server) SetMCPEnabled(on func() bool) { s.mcpEnabled = on }
+
 // SetFeedbackTarget installs the live reader of where feedback reports are
 // filed. Without it reports are stored and wait.
 func (s *Server) SetFeedbackTarget(f func(context.Context) (feedback.Target, error)) {
@@ -190,7 +194,8 @@ type Server struct {
 	restoreChanges operationChangeReader
 	restoreRestart func(string)
 	restoreMu      sync.Mutex
-	restorePending bool
+	restorePending atomic.Bool
+	restoreGrant   atomic.Pointer[restoreGrant]
 	// cfRecovery is the Cloudflare service-token page recovery the routes
 	// setup built (nil func without Cloudflare Access); UIPageMiddleware
 	// reads it. A pointer so books can read it from the UI handler while the
@@ -225,6 +230,8 @@ type Server struct {
 	// queueDupes reads modules.books.review_queue.dupes_enabled
 	// (SetQueueDupes); nil is off.
 	queueDupes func() bool
+	// mcpEnabled reads modules.books.mcp.enabled (SetMCPEnabled); nil is off.
+	mcpEnabled func() bool
 	// feedbackSender files what people send with the feedback button
 	// (wireFeedbackRoutes); feedbackTarget is where (SetFeedbackTarget), nil
 	// until it is set up.

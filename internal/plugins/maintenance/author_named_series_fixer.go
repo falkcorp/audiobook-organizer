@@ -84,8 +84,8 @@ const (
 // also held when the book's metadata was applied or marked "no match" by the
 // owner, when it is co-authored (the rule reads the primary credit, and a
 // series naming one of several credited authors is not judged here), or when
-// its series name or position is locked. iTunes-owned and Doctor Who / Big
-// Finish / Torchwood books are skipped by the framework guards.
+// its series name or position is locked. Doctor Who / Big Finish / Torchwood
+// books are skipped by the framework guards.
 //
 // Apply first marks the series row held (database.SeriesHolder): a held row
 // is never deleted (DeleteSeries refuses it; the orphan prune passes it over),
@@ -107,6 +107,11 @@ var (
 	_ repairs.Fixer        = (*authorNamedSeriesFixer)(nil)
 	_ repairs.AfterApplier = (*authorNamedSeriesFixer)(nil)
 )
+
+// ITunesDatabaseOnly: a book with a file under books/itunes/** is fixed like any
+// other (owner, 2026-12-19: stop treating iTunes books differently). The apply
+// writes the series link and position in the database: no file is moved, retagged or removed.
+func (f *authorNamedSeriesFixer) ITunesDatabaseOnly() bool { return true }
 
 func (f *authorNamedSeriesFixer) ID() string    { return authorNamedSeriesFixerID }
 func (f *authorNamedSeriesFixer) Title() string { return "Remove series named after people" }

@@ -59,13 +59,11 @@ import {
   ColumnPicker,
   type ColumnDef,
 } from '../components/common/ConfigurableTable';
-import { useSettledSearch } from '@mediacore/ui-kit';
+import { useSettledSearch, useContextMenu, ContextMenu, type ContextMenuItem } from '@mediacore/ui-kit';
 import { useUrlStateSync } from '../hooks/useUrlState';
 import { readTableListUrl, tableListUrlOwned, type TableListSpec } from './tableListUrl';
 import * as api from '../services/api';
 import { authorPath, bookPath } from '../lib/pagePaths';
-import { useContextMenu } from '../components/common/contextMenu/useContextMenu';
-import { ContextMenu, type ContextMenuItem } from '../components/common/contextMenu/ContextMenu';
 import { useToast } from '../components/toast/ToastProvider';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import LaunchIcon from '@mui/icons-material/Launch';

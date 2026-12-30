@@ -3,7 +3,8 @@
 
 import '@testing-library/jest-dom/vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { MemoryRouter } from 'react-router';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ServerFileBrowser, type BrowseResult } from './ServerFileBrowser';
 
 const LISTING: BrowseResult = {
@@ -25,7 +26,11 @@ async function ready() {
   await screen.findByText('cave');
 }
 
-const rightClick = (name: string) => fireEvent.contextMenu(screen.getByText(name));
+const rightClick = (name: string) =>
+  fireEvent.contextMenu(screen.getByText(name), { button: 2, clientX: 10, clientY: 10 });
+const menuLabels = () => screen.getAllByRole('menuitem').map((i) => i.textContent);
+
+afterEach(() => vi.unstubAllGlobals());
 
 describe('ServerFileBrowser props', () => {
   it('lists what browse returns, folders first, and asks for the initial path', async () => {
@@ -38,13 +43,54 @@ describe('ServerFileBrowser props', () => {
     expect(screen.getByText('Readable')).toBeInTheDocument();
   });
 
-  it('shows no context menu with browse alone', async () => {
+  it('with browse alone, a folder offers Open and Copy path but no scan action or new tab', async () => {
     render(<ServerFileBrowser browse={browseOf()} />);
     await ready();
     rightClick('cave');
-    rightClick('attic');
-    expect(screen.queryByText('Exclude from scan')).not.toBeInTheDocument();
-    expect(screen.queryByText('Include in scan')).not.toBeInTheDocument();
+    expect(menuLabels()).toEqual(['Open folder', 'Copy path']);
+  });
+
+  it('Open folder in the menu enters the folder', async () => {
+    const browse = vi.fn(async (path: string) => (path === '/wayne' ? LISTING : { path, items: [] }));
+    render(<ServerFileBrowser browse={browse} initialPath="/wayne" />);
+    await ready();
+    rightClick('cave');
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Open folder' }));
+    await waitFor(() => expect(browse).toHaveBeenLastCalledWith('/wayne/cave'));
+  });
+
+  it('with folderHref, a folder offers Open in new tab at that address', async () => {
+    render(
+      <MemoryRouter>
+        <ServerFileBrowser browse={browseOf()} folderHref={(p) => `/files?path=${encodeURIComponent(p)}`} />
+      </MemoryRouter>
+    );
+    await ready();
+    rightClick('cave');
+    const item = screen.getByRole('menuitem', { name: 'Open in new tab' });
+    expect(item).toHaveAttribute('href', '/files?path=%2Fwayne%2Fcave');
+    expect(item).toHaveAttribute('target', '_blank');
+  });
+
+  it('copies a path, and says so when the browser refuses', async () => {
+    const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('no'));
+    vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { clipboard: { writeText } }));
+    render(<ServerFileBrowser browse={browseOf()} />);
+    await ready();
+    rightClick('ledger.txt');
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Copy path' }));
+    expect(await screen.findByText('Copied the path.')).toBeInTheDocument();
+    expect(writeText).toHaveBeenCalledWith('/wayne/ledger.txt');
+    rightClick('ledger.txt');
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Copy path' }));
+    expect(await screen.findByText('Could not copy the path.')).toBeInTheDocument();
+  });
+
+  it('Shift+right-click keeps the browser menu', async () => {
+    render(<ServerFileBrowser browse={browseOf()} />);
+    await ready();
+    expect(fireEvent.contextMenu(screen.getByText('cave'), { button: 2, shiftKey: true })).toBe(true);
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
   });
 
   it('with include and exclude, offers Exclude on a live folder and calls exclude, then reloads', async () => {
@@ -73,20 +119,18 @@ describe('ServerFileBrowser props', () => {
     await screen.findByText('Folder included in scan.');
   });
 
-  it('offers only the action the host supplied: exclude alone does not open a menu on an excluded folder', async () => {
+  it('offers only the scan action the host supplied, and never to open an excluded folder', async () => {
     render(<ServerFileBrowser browse={browseOf()} exclude={vi.fn(async () => ({}))} />);
     await ready();
     rightClick('attic');
-    expect(screen.queryByText('Include in scan')).not.toBeInTheDocument();
-    rightClick('cave');
-    expect(await screen.findByText('Exclude from scan')).toBeInTheDocument();
+    expect(menuLabels()).toEqual(['Copy path']);
   });
 
-  it('never opens a menu on a file', async () => {
+  it('offers a file only Copy path', async () => {
     render(<ServerFileBrowser browse={browseOf()} include={vi.fn()} exclude={vi.fn()} />);
     await ready();
     rightClick('ledger.txt');
-    expect(screen.queryByText('Exclude from scan')).not.toBeInTheDocument();
+    expect(menuLabels()).toEqual(['Copy path']);
   });
 
   it('shows the failure and keeps going when exclude rejects', async () => {

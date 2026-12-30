@@ -1,6 +1,11 @@
 # file: .github/workflows/release-prod.yml
 # guid: f1a2b3c4-d5e6-7f8a-9b0c-1d2e3f4a5b6c
 
+# Not the way stable ships: release-channels.yml promotes a nightly there,
+# without a rebuild (issue #5306). This rebuilds from scratch, so it is kept only
+# for an emergency cut and for a major or minor version bump. It moves no channel
+# by itself; to put its release on the stable channel afterwards, run
+# "Release Channels" by hand with channel=stable and tag=vX.Y.Z.
 name: Production Release
 
 on:
@@ -87,9 +92,8 @@ jobs:
   # turning the run red, so a production release, a hotfix or a roll-forward never
   # fails because of it. It waits for `release` only so a release that failed
   # records no checkpoint; core/ at github.sha is what shipped (the changelog
-  # commit the release adds touches no file under core/). It also runs when
-  # prerelease.yml auto-promotes an RC, because that step dispatches this workflow
-  # (the R1 freeze stops that dispatch until the owner clears RELEASE_FREEZE).
+  # commit the release adds touches no file under core/). A promoted stable release
+  # gets the same record from release-channels.yml.
   core-checkpoint:
     name: Record core checkpoint
     needs: release

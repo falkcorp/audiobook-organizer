@@ -253,6 +253,7 @@ var groups = []Group{
 			check(mt("filepath-collision-report")),
 			check(mt("book-shape-report")),
 			off(rp("maintenance.late-files"), "Copies files into library copies that miss some, which may have been left out on purpose. Check first, then tick it to apply."),
+			off(rp("maintenance.wrong-file-hashes"), "Reads every suspect file to check its checksum. Check first, then tick it to apply."),
 			off(mt("cleanup-organize-mess"), "Moves files that organize left in the wrong place."),
 			off(mt("malformed-m4b-remux"), whyFiles),
 			off(mt("malformed-m4b-transcode"), whyFiles+" Very slow."),
@@ -351,8 +352,6 @@ var NotFixers = map[string]string{
 	mt("library-optimize"):             Housekeeping,
 
 	"books.itunes.clone-into-library":     Tool,
-	mt("relink-missing-to-itunes"):        Tool,
-	mt("relink-report"):                   Tool,
 	mt("bulk-deluge-import"):              Tool,
 	mt("user-merge"):                      Tool,
 	mt("file-provenance-capture"):         Tool,

@@ -15,7 +15,6 @@ export function isMobilePath(pathname: string): boolean {
 /** The bottom-tab roots, in tab order. */
 export const MOBILE_TAB_PATHS = [
   MOBILE_BASE,
-  `${MOBILE_BASE}/apply`,
   `${MOBILE_BASE}/review`,
   `${MOBILE_BASE}/ops`,
 ];

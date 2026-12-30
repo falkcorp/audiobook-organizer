@@ -49,6 +49,11 @@ const operationRevertOwnerRoute = "started only by POST /operations/:id/revert, 
 // operationRevertParams are the kind's params.
 type operationRevertParams struct {
 	OperationID string `json:"operation_id"`
+	// RestorePoint makes the run a restore of that point instead: the files go
+	// back to where the point's database has them, and the database is staged.
+	// Only POST /operations/:id/restore can start one that runs
+	// (Server.restoreGrant).
+	RestorePoint string `json:"restore_point,omitempty"`
 }
 
 // operationRevertResult is the run's Result: the revert's report, or the
@@ -57,6 +62,7 @@ type operationRevertResult struct {
 	Result  *audiobooks.RevertResult `json:"result,omitempty"`
 	Refusal string                   `json:"refusal,omitempty"`
 	Message string                   `json:"message,omitempty"`
+	Restore *restoreFilesResult      `json:"restore,omitempty"`
 }
 
 // operationRevertNative is the books.operations.revert definition. It runs live
@@ -86,6 +92,13 @@ func (s *Server) operationRevertNative() tasks.Definition {
 			var p operationRevertParams
 			if err := json.Unmarshal(raw, &p); err != nil || p.OperationID == "" {
 				return operationRevertResult{}, fmt.Errorf("%s: params need operation_id", operationRevertKind)
+			}
+			if p.RestorePoint != "" {
+				res, err := s.restoreToPoint(rc.Context(), p.RestorePoint)
+				if err != nil {
+					rc.ClosingSummary("Nothing was restored")
+				}
+				return operationRevertResult{Restore: res}, err
 			}
 			res, err := s.revertOperation(p.OperationID, s.revertActorOf(rc.Actor()))
 			var notRestorable *audiobooks.NotRestorableError
@@ -146,19 +159,24 @@ func (s *Server) operationsRevertRunner() operations.RevertRunner {
 }
 
 func (r coreRevertRunner) RevertOperation(ctx context.Context, id string) (operations.RevertRun, error) {
+	run, err := r.start(ctx, operationRevertParams{OperationID: id})
+	if err != nil {
+		return operations.RevertRun{}, err
+	}
+	return r.await(ctx, r.client(), run)
+}
+
+func (r coreRevertRunner) start(ctx context.Context, p operationRevertParams) (tasks.RunID, error) {
 	c := r.client()
 	if c == nil {
-		return operations.RevertRun{}, errors.New("no task client is bound")
+		return "", errors.New("no task client is bound")
 	}
-	params, err := json.Marshal(operationRevertParams{OperationID: id})
+	params, err := json.Marshal(p)
 	if err != nil {
-		return operations.RevertRun{}, err
+		return "", err
 	}
 	ref, err := c.Start(ctx, operationRevertKind, tasks.StartRequest{Mode: tasks.ModeRequestLive, Params: params})
-	if err != nil {
-		return operations.RevertRun{}, err
-	}
-	return r.await(ctx, c, ref.ID)
+	return ref.ID, err
 }
 
 // await reads run id until it ends, is deferred behind a writer (canceled,

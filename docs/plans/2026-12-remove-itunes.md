@@ -48,7 +48,7 @@ That is several PRs, ordered so no book loses its only file.
 | 0 | Credits and author index treat iTunes books like any other | done, #5454 | none |
 | 1 | Clone iTunes-only books into the library on prod (dry run, then apply in batches), then a disk census | Claude ([TASK-01](../agent-tasks/remove-itunes/TASK-01-clone-itunes-only-books.md)) | #5455 deployed |
 | 2 | Remove the features; retire kinds and config keys | Opus/Sonnet/Haiku ([TASK-02a-d](../agent-tasks/remove-itunes/README.md)) | none (no data change) |
-| 3 | Lift the guards | Opus ([TASK-03](../agent-tasks/remove-itunes/TASK-03-lift-itunes-guards.md)) | phase 1 census shows 0 at-risk books |
+| 3 | Lift the guards | Opus ([TASK-03](../agent-tasks/remove-itunes/TASK-03-lift-itunes-guards.md)) | phase 1 census shows 0 at-risk books. 2026-12-29: 182 at risk, so only the database-only fixers were lifted |
 | 4 | Last code cleanup; stored iTunes data on books is kept (owner, 2026-12-19), no migration | Opus ([TASK-04](../agent-tasks/remove-itunes/TASK-04-drop-itunes-data.md)) | phase 3 deployed |
 
 ## Rollback

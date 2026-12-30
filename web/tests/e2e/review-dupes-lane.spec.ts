@@ -502,7 +502,7 @@ test.describe('legacy dedup URLs redirect into Review', () => {
     await page.goto(paths.dedup);
     await expect(page.getByTestId('dupes-rail')).toBeVisible();
     await expectFinalUrl(page, reviewPath('lane=dupes&layer=exact'));
-    await expect(page.getByRole('tab', { name: /duplicates/i })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByTestId('lane-menu')).toHaveText('Duplicates');
     await expect(page.getByTestId('layer-chip-exact')).toHaveClass(/MuiChip-filled/);
   });
 
@@ -541,21 +541,21 @@ test.describe('legacy dedup URLs redirect into Review', () => {
     await page.goto(dedupPath('tab=authors'));
     await expect(page.getByTestId('authors-rail')).toBeVisible();
     await expectFinalUrl(page, reviewLanePath('authors'));
-    await expect(page.getByRole('tab', { name: 'Authors & series' })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByTestId('lane-menu')).toHaveText('Authors & series');
     await expect(page.getByTestId('authors-subview-authors')).toHaveAttribute('aria-pressed', 'true');
   });
 
   test('/dedup?tab=series selects Series', async ({ page }) => {
     await page.goto(dedupPath('tab=series'));
     await expectFinalUrl(page, reviewPath('lane=authors&view=series'));
-    await expect(page.getByRole('tab', { name: 'Authors & series' })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByTestId('lane-menu')).toHaveText('Authors & series');
     await expect(page.getByTestId('authors-subview-series')).toHaveAttribute('aria-pressed', 'true');
   });
 
   test('/dedup?tab=ai selects AI scans', async ({ page }) => {
     await page.goto(dedupPath('tab=ai'));
     await expectFinalUrl(page, reviewPath('lane=authors&view=ai'));
-    await expect(page.getByRole('tab', { name: 'Authors & series' })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByTestId('lane-menu')).toHaveText('Authors & series');
     await expect(page.getByTestId('authors-subview-ai')).toHaveAttribute('aria-pressed', 'true');
   });
 

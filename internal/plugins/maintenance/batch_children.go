@@ -310,19 +310,15 @@ func (p *Plugin) fileIntroBatchParent(rc *tasks.RC, base t6g4Base, in fileIntroN
 		return fileIntroResult{}, fmt.Errorf("%s: the store does not support per-file intro writes", fileIntroOpID)
 	}
 
-	cores, err := store.GetAllBookFilesCore()
-	if err != nil {
-		return fileIntroResult{}, fmt.Errorf("%s: read book files: %w", fileIntroOpID, err)
-	}
-
 	if in.ClearRunID != "" {
 		work := map[string][]string{}
-		for i := range cores {
-			if cores[i].IntroRunOpID == in.ClearRunID {
-				work[cores[i].BookID] = append(work[cores[i].BookID], cores[i].ID)
+		if err := store.VisitBookFiles(func(f *database.BookFileCore) {
+			if f.IntroRunOpID == in.ClearRunID {
+				work[f.BookID] = append(work[f.BookID], f.ID)
 			}
+		}); err != nil {
+			return fileIntroResult{}, fmt.Errorf("%s: read book files: %w", fileIntroOpID, err)
 		}
-		cores = nil
 		seed := fileIntroResult{RunID: in.ClearRunID, Cleared: &fileIntroClearResult{RunID: in.ClearRunID}}
 		return runBatchSweep(host, batchPlan[fileIntroResult]{
 			IDs: batchWorkIDs(work), Size: batchSweepSize,
@@ -334,8 +330,12 @@ func (p *Plugin) fileIntroBatchParent(rc *tasks.RC, base t6g4Base, in fileIntroN
 
 	onlyMissing := in.OnlyMissing == nil || *in.OnlyMissing
 	retryFailed := in.RetryFailed != nil && *in.RetryFailed
-	sel := selectFileIntroWork(cores, fileIntroSelectOpts{onlyMissing: onlyMissing, retryFailed: retryFailed, books: books})
-	cores = nil
+	pick := newFileIntroPicker(fileIntroSelectOpts{onlyMissing: onlyMissing, retryFailed: retryFailed, books: books})
+	if err := store.VisitBookFiles(pick.add); err != nil {
+		return fileIntroResult{}, fmt.Errorf("%s: read book files: %w", fileIntroOpID, err)
+	}
+	sel := pick.selection()
+	pick = nil
 	slots := fileIntroSlots()
 	if slots < 1 {
 		return fileIntroResult{}, fmt.Errorf("%s: no whisper endpoint is configured (whisper_endpoints / whisper_remote_url); refusing to start a run that cannot transcribe", fileIntroOpID)

@@ -11,8 +11,6 @@ import (
 	"sync"
 	"time"
 
-	ulid "github.com/oklog/ulid/v2"
-
 	"github.com/falkcorp/mediacore/tasks"
 
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
@@ -94,7 +92,7 @@ func bulkWriteBackCore(ctx context.Context, p bulkWriteBackOpParams, env bulkWri
 	defer func() { retErr = hold.Finish(retErr) }()
 	ctx, env.t7Env = t7Rebind(ctx, env.t7Env, hold)
 
-	opID := ulid.Make().String()
+	opID := journalRunID(ctx)
 
 	// CHECKPOINTING. onDone fires after every examined book (written, failed
 	// or skipped — see runBulkWriteBack), so the remaining set is exactly the

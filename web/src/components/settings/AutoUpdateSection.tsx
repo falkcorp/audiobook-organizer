@@ -46,6 +46,20 @@ interface AutoUpdateSectionProps {
   pollMs?: number;
 }
 
+/**
+ * The release tracks (core.updater.channel). One build moves through them: every merge is
+ * bleeding edge, the newest one the nightly tests pass becomes nightly, and a nightly that
+ * holds up becomes stable.
+ */
+const UPDATE_CHANNELS: Record<string, { label: string; help: string }> = {
+  stable: { label: 'Stable', help: 'A nightly build that has held up for a few days.' },
+  nightly: { label: 'Nightly', help: 'The newest build that passed the full nightly tests.' },
+  'bleeding-edge': { label: 'Bleeding edge', help: 'Every build, as soon as it is published.' },
+};
+
+/** The names bleeding edge had before the tracks; an imported settings file may hold one. */
+const LEGACY_BLEEDING_EDGE = ['develop', 'prerelease'];
+
 /** A check is a task: the status is re-read this many times, pollMs apart, until it moves. */
 const CHECK_POLLS = 15;
 
@@ -95,6 +109,9 @@ export function AutoUpdateSection({
   // version to apply; the server refuses an unnamed apply on a local build.
   const [applyVersion, setApplyVersion] = useState('');
 
+  const channel = LEGACY_BLEEDING_EDGE.includes(settings.autoUpdateChannel)
+    ? 'bleeding-edge'
+    : settings.autoUpdateChannel;
   const localBuild = updateInfo?.local_build === true;
   const updaterOff = updateInfo?.mode === 'off';
   const notWritable = updateInfo?.disabled_reason === 'binary_not_writable';
@@ -268,7 +285,8 @@ export function AutoUpdateSection({
             select
             fullWidth
             label="Update channel"
-            value={settings.autoUpdateChannel}
+            value={channel}
+            helperText={UPDATE_CHANNELS[channel]?.help}
             onChange={(e) =>
               setSettings((prev) => ({
                 ...prev,
@@ -277,8 +295,11 @@ export function AutoUpdateSection({
             }
             size="small"
           >
-            <MenuItem value="stable">Stable</MenuItem>
-            <MenuItem value="develop">Develop</MenuItem>
+            {Object.entries(UPDATE_CHANNELS).map(([value, { label }]) => (
+              <MenuItem key={value} value={value}>
+                {label}
+              </MenuItem>
+            ))}
           </TextField>
         </Grid>
 

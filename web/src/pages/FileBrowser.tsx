@@ -11,6 +11,8 @@ import * as api from '../services/api';
 import { useSignInRequiredForAction } from '../hooks/useSignInRequiredForAction';
 import { pagePaths } from '../lib/pagePaths';
 
+const folderHref = (path: string) => `${pagePaths.files}?${new URLSearchParams({ path })}`;
+
 export function FileBrowser() {
   const navigate = useNavigate();
   // The directory on screen is `?path=`: the browser opens there, every directory
@@ -105,6 +107,7 @@ export function FileBrowser() {
         key={browserKey}
         initialPath={startPath}
         onSelect={handleSelect}
+        folderHref={folderHref}
         showFiles
         allowDirSelect
         allowFileSelect

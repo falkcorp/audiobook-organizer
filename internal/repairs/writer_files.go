@@ -797,6 +797,61 @@ func (w *Writer) SetFileTitle(bookID, fileID, from, to string) error {
 	})
 }
 
+// SetFileHash corrects one row's file_hash from from to to: the digest was made
+// by another algorithm, of the same bytes. An original_file_hash that holds the
+// same wrong digest is corrected with it, unless its kind marks it as frozen
+// (database.FileHashKindSampled), which the store never overwrites. The kind is
+// not set here: that would freeze the corrected value and the revert could not
+// put the old one back. expect is the row as it was planned; a row that has
+// another path, size or hash since is refused and nothing is written.
+func (w *Writer) SetFileHash(bookID string, expect *database.BookFile, to string) error {
+	if err := w.checkBook(bookID); err != nil {
+		return err
+	}
+	if err := w.denyWrite("SetFileHash"); err != nil {
+		return err
+	}
+	if w.files == nil {
+		return errors.New("repairs: writer has no book_file store")
+	}
+	from := expect.FileHash
+	if from == "" || to == "" || from == to {
+		return fmt.Errorf("repairs: no file hash to correct on book_file %s", expect.ID)
+	}
+	original := expect.OriginalFileHash == from && expect.OriginalFileHashKind != database.FileHashKindSampled
+	fields := []string{"file_hash"}
+	if original {
+		fields = append(fields, "original_file_hash")
+	}
+	steps := make([]BookStep, 0, len(fields))
+	for _, field := range fields {
+		steps = append(steps, BookStep{BookID: bookID, Entry: UndoEntry{ChangeType: database.ChangeTypeBookFileModify,
+			Field: "file." + field + ":" + expect.ID, Old: strconv.Quote(from), New: strconv.Quote(to)}})
+	}
+	return w.JournalSteps(steps, func() ([]bool, error) {
+		written, err := w.files.ModifyBookFile(bookID, expect.ID, func(f *database.BookFile) error {
+			if f.Retired || f.FilePath != expect.FilePath || f.FileSize != expect.FileSize || f.FileHash != from ||
+				f.OriginalFileHash != expect.OriginalFileHash || f.OriginalFileHashKind != expect.OriginalFileHashKind {
+				return fmt.Errorf("%w: book_file %s was changed", ErrChangedSincePlan, expect.ID)
+			}
+			f.FileHash = to
+			if original {
+				f.OriginalFileHash = to
+			}
+			return nil
+		})
+		if err == nil && written == nil {
+			err = fmt.Errorf("%w: book_file %s vanished", ErrChangedSincePlan, expect.ID)
+		}
+		if err != nil && !errors.Is(err, database.ErrBookFileDurabilityUnknown) {
+			return nil, err
+		}
+		// A write whose sync failed was applied: its undo rows must stand.
+		w.writes.Add(1)
+		return slices.Repeat([]bool{true}, len(steps)), err
+	})
+}
+
 // bookFileTitleJSON is a title as a ChangeTypeBookFileModify row holds it: the
 // field's JSON, "" for the empty title the row's JSON omits.
 func bookFileTitleJSON(title string) (string, error) {

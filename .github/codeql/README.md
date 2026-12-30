@@ -32,10 +32,10 @@ clear stayed open. A model pack needs exactly: `library: true`, no
 - `barrierModel` (the return value is safe): `library.SafeJoin`, `SecureJoin`,
   `Join` + `SafePath.String`, `CleanAbsolutePath`, `SanitizeFilename`,
   `ReportPathNotify`, `LedgerPathNotify` (core module,
-  `github.com/falkcorp/mediacore/library`); `fileops.ValidateUserPath`;
-  `metadata.CoverPathForBook`.
+  `github.com/falkcorp/mediacore/library`); `roots.Service.AllowedPath` and
+  `StatAllowed`; `metadata.CoverPathForBook`.
 - `barrierGuardModel` (the argument is safe where the call returned true):
-  `library.WithinRoot`, `fileops.IsAllowedPath`, `fileops.isAllowedPath`.
+  `library.WithinRoot`, `roots.Service.IsAllowed`.
 
 Only declare a function whose result is safe on **every** caller's path. A
 string-shape check that a later step relies on (for example

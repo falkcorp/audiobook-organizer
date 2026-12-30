@@ -43,6 +43,7 @@ type relocationRig struct {
 	store *PebbleStore
 	ob    *outbox.Outbox
 	outKS storage.Keyspace
+	admin *storage.Admin
 }
 
 func newRelocationRig(t *testing.T, undeclared bool) *relocationRig {
@@ -99,7 +100,7 @@ func newRelocationRig(t *testing.T, undeclared bool) *relocationRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &relocationRig{store: s, ob: ob, outKS: outKS}
+	return &relocationRig{store: s, ob: ob, outKS: outKS, admin: db.Admin()}
 }
 
 // stagedRelocation is one intake row of the topic, in stage (ULID) order.

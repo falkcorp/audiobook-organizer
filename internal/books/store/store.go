@@ -137,7 +137,6 @@ type MetadataUpgradeCursorStore interface {
 type platformStore interface {
 	LifecycleStore
 	BookPathCountStore
-	ITunesStateStore
 	RawKVStore
 	SettingsStore
 	StatsStore
@@ -758,15 +757,6 @@ type DoNotImport struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
-// LibraryFingerprintRecord stores the last-known state of an iTunes Library.xml file.
-type LibraryFingerprintRecord struct {
-	Path      string    `json:"path"`
-	Size      int64     `json:"size"`
-	ModTime   time.Time `json:"mod_time"`
-	CRC32     uint32    `json:"crc32"`
-	UpdatedAt time.Time `json:"updated_at"`
-}
-
 // Extended models (Pebble only; SQLite may ignore)
 
 // User represents an application user (ULID IDs)
@@ -1285,6 +1275,11 @@ type BookFile struct {
 	// must treat a legacy row as MISSING (HasCurrentPrint); exact string
 	// matches on the stored segment stay valid.
 	AcoustIDFPVersion int `json:"acoustid_fp_version,omitempty"`
+	// FingerprintedAt is when this row's print was computed. nil on a print
+	// written before the field existed; the first write that touches such a row
+	// fills it with the UpdatedAt it is about to replace (stampUpdatedAt), the
+	// latest the print can be. Readers go through GetFingerprintedAt.
+	FingerprintedAt *time.Time `json:"fingerprinted_at,omitempty"`
 	// 7-segment fields. Deprecated — kept for back-compat reads during the
 	// whole-file migration. New writes only populate Seg0 as a transition
 	// fallback; Seg1..6 are no longer written.
@@ -1687,19 +1682,6 @@ type BookSnapshot struct {
 	BookID    string    `json:"book_id"`
 	Timestamp time.Time `json:"timestamp"`
 	Data      []byte    `json:"data"` // Full JSON-serialized Book
-}
-
-// DeferredITunesUpdate records a path change that should be applied to the
-// iTunes library (.itl) the next time write-back is enabled and a sync runs.
-type DeferredITunesUpdate struct {
-	ID           int        `json:"id"`
-	BookID       string     `json:"book_id"`
-	PersistentID string     `json:"persistent_id"`
-	OldPath      string     `json:"old_path"`
-	NewPath      string     `json:"new_path"`
-	UpdateType   string     `json:"update_type"`
-	CreatedAt    time.Time  `json:"created_at"`
-	AppliedAt    *time.Time `json:"applied_at,omitempty"`
 }
 
 // KVPair is a raw key-value pair from the store.

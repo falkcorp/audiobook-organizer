@@ -128,7 +128,6 @@ var layerOf = map[string]int{
 	"internal/metastate":               0, // computed: imports no module package
 	"internal/nameident":               3, // classification rule: domain (imports internal/masterlist)
 	"internal/metrics":                 0, // table: leaf
-	"internal/mtls":                    0, // computed: imports no module package
 	"internal/walkresume":              0, // computed: imports no module package
 	"internal/operations/opmode":       0, // computed: imports no module package
 	"internal/operations/runcap":       0, // computed: imports no module package
@@ -153,6 +152,7 @@ var layerOf = map[string]int{
 	"internal/testutil/repairrun":      3, // computed: imports repairs; plans and applies a fixer through its task kind
 	"internal/testutil/durtest":        0, // computed: imports no module package
 	"internal/testutil/tooltest":       0, // computed: imports no module package
+	"internal/testutil/quickprobe":     0, // computed: imports no module package
 	"internal/titleutil":               0, // table: leaf
 	"internal/tools":                   0, // computed: imports no module package
 	"internal/trackseq":                0, // computed: imports no module package
@@ -180,6 +180,7 @@ var layerOf = map[string]int{
 	"internal/books/searchindex/searchindextest": 3, // computed: max of imports=3 (searchindex), floored at 3
 	"internal/booklock":                          3, // computed: max of imports=2 (books/store), floored at 3; per-book locks for jobs that run beside the scan
 	"internal/feedback":                          3, // computed: max of imports=2 (books/store), floored at 3; the feedback form's reports and their delivery
+	"internal/readinghistory":                    3, // domain: one person's book states joined with their books (audiobooks, books/store)
 	"internal/audience":                          3, // computed: max of imports=2 (books/store), floored at 3; who may see which books
 
 	"internal/books/appconfig":          3, // computed: the config Facade's projection engine; imports internal/config (1), the layer-0 rename table (configkeys) and logger, and core only; internal/books wires it
@@ -321,12 +322,12 @@ var layerOf = map[string]int{
 	"internal/server/handlers/tools":            5, // family: internal/server/** is transport
 	"internal/server/authbridge":                5, // family: internal/server/** is transport
 	"internal/server/authbridge/accesstest":     5, // family: internal/server/** is transport; test helper
+	"internal/server/mcp":                       5, // family: internal/server/** is transport
 	"internal/server/middleware":                5, // family: internal/server/** is transport
 
 	// Layer 6: entry
 	".":                                  6, // entry: module root main package
 	"cmd":                                6, // family: entry
-	"cmd/mtls-bridge":                    6, // family: entry
 	"cmd/permsgen":                       6, // family: entry
 	"internal/books":                     6, // entry: ABO's composition root, imported only by . and cmd (03 §3.5.1 item 1)
 	"tools/cmd/dedup-dataset-audit":      6, // family: entry

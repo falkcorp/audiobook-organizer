@@ -25,6 +25,11 @@
    each book.
 6. Docs: `docs/mcp.md`, with example hostnames only.
 
+> Built 2026-12-30, with two changes. The switches and setup steps are on the profile page, next to
+> the API keys, not in Settings. Step 5 moved to TASK-10: the activity log is readable by everyone
+> with `library.view`, so a person's own marks and playlists do not belong in it, and there are no
+> shared edits to list until the edit tools exist.
+
 ## Tests
 
 A key cannot change the switches; switch off then call is refused at once, with no restart; a

@@ -224,6 +224,7 @@ var bookFileFieldClasses = map[string]bookFileFieldRule{
 	"AcoustIDFingerprint":            {class: bfPreserveAlways, derived: derivedAudio}, // memdb-stripped
 	"AcoustIDFingerprintDurationSec": preserveAudio,
 	"AcoustIDFPVersion":              preserveAudio, // stamped with AcoustIDFingerprint by the acoustid backfill via UpdateBookFile
+	"FingerprintedAt":                preserveAudio, // stamped with the print; mergeBookFileFromStored keeps it with the bytes
 	"AcoustIDSeg0":                   {class: bfNotStored},
 	"AcoustIDSeg1":                   {class: bfNotStored},
 	"AcoustIDSeg2":                   {class: bfNotStored},
@@ -448,6 +449,15 @@ func mergeBookFileFromStored(incoming, stored *BookFile, mode bookFileWriteMode,
 	// bytes came from; with no bytes on either side, keep what the merge chose.
 	if !incomingHadPrint && len(incoming.AcoustIDFingerprint) > 0 {
 		incoming.AcoustIDFPVersion = stored.AcoustIDFPVersion
+		incoming.FingerprintedAt = stored.FingerprintedAt
+	}
+	// Both callers have already stamped incoming.UpdatedAt, so a print carried
+	// over without a time of its own takes the stored row's, as stampUpdatedAt
+	// does for the writers that rewrite the stored row itself.
+	if incoming.FingerprintedAt == nil && samePrint(incoming, stored) {
+		if at := stored.GetFingerprintedAt(); !at.IsZero() {
+			incoming.FingerprintedAt = &at
+		}
 	}
 	if upsert && presence == presenceSeen {
 		incoming.Missing = false

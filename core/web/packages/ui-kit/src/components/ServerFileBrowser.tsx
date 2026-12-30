@@ -1,7 +1,7 @@
 // file: core/web/packages/ui-kit/src/components/ServerFileBrowser.tsx
 // guid: f821d18a-3195-4a94-8e05-ffe97869703d
 
-import { useState, useEffect, useCallback, useRef, type MouseEvent } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Box,
   Typography,
@@ -20,8 +20,6 @@ import {
   Stack,
   TextField,
   IconButton,
-  Menu,
-  MenuItem,
   Snackbar,
 } from '@mui/material';
 import {
@@ -32,7 +30,12 @@ import {
   Block as BlockIcon,
   Edit as EditIcon,
   Check as CheckIcon,
+  ContentCopy as ContentCopyIcon,
+  FolderOpen as FolderOpenIcon,
+  Launch as LaunchIcon,
 } from '@mui/icons-material';
+import { ContextMenu, type ContextMenuItem } from './contextMenu/ContextMenu';
+import { useContextMenu } from './contextMenu/useContextMenu';
 
 /** One entry of a directory listing. Structurally assignable from the generated core type. */
 export interface BrowseEntry {
@@ -68,13 +71,19 @@ export interface ServerFileBrowserProps {
   browse: (path: string) => Promise<BrowseResult>;
 
   /**
-   * Takes a folder back into scans. With `exclude`, enables the folder context
-   * menu; a folder that is currently excluded offers this action.
+   * Takes a folder back into scans. A folder that is currently excluded offers
+   * this action in its right-click menu.
    */
   include?: (path: string) => Promise<unknown>;
 
-  /** Takes a folder out of scans. A folder that is not excluded offers this action in the context menu. */
+  /** Takes a folder out of scans. A folder that is not excluded offers this action in its right-click menu. */
   exclude?: (path: string) => Promise<unknown>;
+
+  /**
+   * The in-app address that opens this browser at a folder. With it, a folder's
+   * right-click menu offers Open in new tab; a picker in a dialog has none.
+   */
+  folderHref?: (path: string) => string;
 
   /**
    * Initial path to start browsing from
@@ -106,6 +115,7 @@ export function ServerFileBrowser({
   browse,
   include,
   exclude,
+  folderHref,
   initialPath = '/',
   onSelect,
   showFiles = true,
@@ -125,11 +135,7 @@ export function ServerFileBrowser({
     message: string;
     severity: AlertColor;
   } | null>(null);
-  const [contextMenu, setContextMenu] = useState<{
-    mouseX: number;
-    mouseY: number;
-  } | null>(null);
-  const [contextItem, setContextItem] = useState<BrowseEntry | null>(null);
+  const contextMenu = useContextMenu<BrowseEntry>();
 
   // Read through refs: a parent that passes onSelect or browse inline would
   // otherwise give fetchDirectory a new identity every render, and the effect
@@ -209,32 +215,16 @@ export function ServerFileBrowser({
     setEditPath(currentPath);
   };
 
-  // A folder's menu offers one action; it exists only when the host supplied it.
-  const canToggleExclusion = (item: BrowseEntry) => (item.excluded ? !!include : !!exclude);
-
-  const handleContextMenu = (event: MouseEvent, item: BrowseEntry) => {
-    if (!item.is_dir || !canToggleExclusion(item)) return;
-    event.preventDefault();
-    setContextItem(item);
-    setContextMenu({ mouseX: event.clientX + 2, mouseY: event.clientY - 2 });
-  };
-
-  const handleCloseContextMenu = () => {
-    setContextMenu(null);
-    setContextItem(null);
-  };
-
-  const handleToggleExclude = async () => {
-    if (!contextItem || !canToggleExclusion(contextItem)) return;
+  const handleToggleExclude = async (item: BrowseEntry) => {
     try {
-      if (contextItem.excluded) {
-        await include?.(contextItem.path);
+      if (item.excluded) {
+        await include?.(item.path);
         setNotice({
           message: 'Folder included in scan.',
           severity: 'success',
         });
       } else {
-        await exclude?.(contextItem.path);
+        await exclude?.(item.path);
         setNotice({
           message: 'Folder excluded from scan.',
           severity: 'success',
@@ -245,9 +235,56 @@ export function ServerFileBrowser({
       const message = err instanceof Error ? err.message : 'Failed to update exclusion';
       setError(message);
       setNotice({ message, severity: 'error' });
-    } finally {
-      handleCloseContextMenu();
     }
+  };
+
+  const copyPath = async (path: string) => {
+    try {
+      // Absent outside a secure context (plain http), so this can throw too.
+      await navigator.clipboard.writeText(path);
+      setNotice({ message: 'Copied the path.', severity: 'success' });
+    } catch {
+      setNotice({ message: 'Could not copy the path.', severity: 'error' });
+    }
+  };
+
+  // An excluded folder cannot be entered by clicking it, so its menu doesn't
+  // offer to; include/exclude exist only when the host supplied them.
+  const contextItems = (item: BrowseEntry): ContextMenuItem[] => {
+    const items: ContextMenuItem[] = [];
+    if (item.is_dir && !item.excluded) {
+      items.push({
+        key: 'open',
+        label: 'Open folder',
+        icon: <FolderOpenIcon fontSize="small" />,
+        onClick: () => handleItemClick(item),
+      });
+      if (folderHref) {
+        items.push({
+          key: 'open-tab',
+          label: 'Open in new tab',
+          icon: <LaunchIcon fontSize="small" />,
+          to: folderHref(item.path),
+          newTab: true,
+        });
+      }
+    }
+    items.push({
+      key: 'copy-path',
+      label: 'Copy path',
+      icon: <ContentCopyIcon fontSize="small" />,
+      onClick: () => void copyPath(item.path),
+    });
+    if (item.is_dir && (item.excluded ? include : exclude)) {
+      items.push({
+        key: 'toggle-exclude',
+        label: item.excluded ? 'Include in scan' : 'Exclude from scan',
+        icon: item.excluded ? <CheckIcon fontSize="small" /> : <BlockIcon fontSize="small" />,
+        onClick: () => void handleToggleExclude(item),
+        dividerBefore: true,
+      });
+    }
+    return items;
   };
 
   const getPathParts = (path: string): string[] => {
@@ -497,7 +534,7 @@ export function ServerFileBrowser({
               <ListItem
                 key={item.path}
                 disablePadding
-                onContextMenu={(event) => handleContextMenu(event, item)}
+                onContextMenu={(event) => contextMenu.openAt(event, item)}
                 secondaryAction={
                   item.is_dir && item.excluded ? (
                     <Chip icon={<BlockIcon />} label="Excluded" size="small" color="warning" />
@@ -536,18 +573,9 @@ export function ServerFileBrowser({
         </Paper>
       )}
 
-      <Menu
-        open={contextMenu !== null}
-        onClose={handleCloseContextMenu}
-        anchorReference="anchorPosition"
-        anchorPosition={
-          contextMenu !== null ? { top: contextMenu.mouseY, left: contextMenu.mouseX } : undefined
-        }
-      >
-        <MenuItem onClick={handleToggleExclude} disabled={!contextItem}>
-          {contextItem?.excluded ? 'Include in scan' : 'Exclude from scan'}
-        </MenuItem>
-      </Menu>
+      {contextMenu.target && (
+        <ContextMenu control={contextMenu} items={contextItems(contextMenu.target)} />
+      )}
 
       {/* Help Text */}
       <Box

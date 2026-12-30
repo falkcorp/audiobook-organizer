@@ -41,6 +41,13 @@ func (p *Plugin) reparseFileIntrosDef() headops.OperationDef {
 	}
 }
 
+// headReparseReads is the op's reads over a HEAD store.
+type headReparseReads struct{ OpsStore }
+
+func (h headReparseReads) VisitBookFilesComplete(fn func(*database.BookFileCore)) error {
+	return headVisitBookFiles(h.OpsStore, true, fn)
+}
+
 func (p *Plugin) runReparseFileIntros(ctx context.Context, rawParams json.RawMessage, reporter taskkit.Reporter) error {
 	store := p.deps.OpsStore()
 	if store == nil {
@@ -56,7 +63,7 @@ func (p *Plugin) runReparseFileIntros(ctx context.Context, rawParams json.RawMes
 	if err != nil {
 		return err
 	}
-	env := reparseFileIntrosEnv{reads: store, reporter: reporter}
+	env := reparseFileIntrosEnv{reads: headReparseReads{store}, reporter: reporter}
 	if w, ok := database.AsCapability[database.BookFileIntroReparser](store); ok {
 		env.writer = w
 	}
