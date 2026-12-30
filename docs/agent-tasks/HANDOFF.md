@@ -199,7 +199,7 @@ archive) is PR #5487. Read [restore-points/README](restore-points/README.md) fir
 | 25c | [x] Books: each write run takes one point; one per scan run | Opus | [restore-points/TASK-03](restore-points/TASK-03-write-runs-take-points.md) | After 25a; beside 25b |
 | 25d | [x] Big-failure threshold, restore offer, file revert before DB restore | Opus | [restore-points/TASK-04](restore-points/TASK-04-failure-restore-offer.md) | After 25b + 25c |
 | 25e | [x] Web "Restore to before this run" action | Sonnet | [restore-points/TASK-05](restore-points/TASK-05-web-restore-action.md) | Built against 25d's real routes: Activity run detail and bell row action; failure list shows journal row ids (the route returns ids, not paths) |
-| 25f | Rehearsal on a prod clone | Claude | [restore-points/TASK-06](restore-points/TASK-06-rehearsal.md) | After all |
+| 25f | [x] Rehearsal on a prod clone | Claude | [restore-points/TASK-06](restore-points/TASK-06-rehearsal.md) | Done 2026-12-30: all rows and 32 moved files came back; the offer took 8 min to open on 59,789 runs, 19 s since #6115. Not covered: the owner sign-in check |
 
 ### P1 (2026-12-20): let jobs run beside the library scan
 

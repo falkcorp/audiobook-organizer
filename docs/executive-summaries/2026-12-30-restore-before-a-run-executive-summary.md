@@ -27,3 +27,11 @@ must not make things worse.
 The app no longer relies on those lists. It opens the saved copy of the database next to
 the current one, finds every file whose place differs, checks the disk, and moves the files back
 without ever overwriting or deleting one. No other job can write to the library while it does that.
+
+## Tried on a full copy of the library
+
+A job that failed on 20 books and moved 25 others was undone on a copy of a real library, together
+with a later job on 5 more. Every book and every file record was as before, all 32 moved files were
+back unchanged, and the app was usable again after three and a half minutes. A scan for new books
+worked normally afterwards. The preview of the restore took eight minutes to open because of the
+long job history; it now takes about 20 seconds.
