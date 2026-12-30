@@ -465,6 +465,28 @@ describe('getRegisteredTasks', () => {
     ]);
   });
 
+  it.each([
+    ['the only start is held', { window: 'nightly' }, { window_open: false }, 'all'],
+    ['both starts are held', { every: '1h', window: 'nightly' }, { timer_open: false, window_open: false }, 'all'],
+    ['the window is held, the timer is not', { every: '1h', window: 'nightly' }, { timer_open: true, window_open: false }, 'window'],
+    ['the timer is held, the window is not', { daily_at: '03:00', window: 'nightly' }, { timer_open: false, window_open: true }, 'timer'],
+    ['a start the schedule does not have is held', { every: '1h' }, { timer_open: true, window_open: false }, undefined],
+    ['the server does not say', { every: '1h', window: 'nightly' }, {}, undefined],
+    ['the schedule itself is off', { enabled: false, window: 'nightly' }, { window_open: false }, undefined],
+  ])('held: %s', async (_name, schedule, open, want) => {
+    mockFetch.mockImplementation(async (input: unknown) =>
+      requestUrl(input).includes('/tasks/schedules')
+        ? coreJsonResponse({
+            schedules: [
+              { kind: 'books.library.organize', title: 'Organize', config_key: 'k', schedule: { enabled: true, ...schedule }, ...open },
+            ],
+          })
+        : coreJsonResponse({ runs: [] })
+    );
+    const [task] = await getRegisteredTasks();
+    expect(task.held).toBe(want);
+  });
+
   it('goDurationMinutes reads Go durations and refuses anything else', () => {
     expect(goDurationMinutes('24h0m0s')).toBe(1440);
     expect(goDurationMinutes('90m')).toBe(90);

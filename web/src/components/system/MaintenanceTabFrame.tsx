@@ -211,6 +211,12 @@ export interface MaintenanceTabFrameProps {
  * window and the registered-task controls. The books jobs arrive as slots, so
  * this file imports no audiobook code.
  */
+const HELD_TEXT: Record<NonNullable<api.TaskInfo['held']>, string> = {
+  all: 'Another setting keeps this task from starting on its own. Its nightly switch is in Settings, under Maintenance Window.',
+  timer: 'Its timer is off right now because of another setting. It still runs in the maintenance window.',
+  window: 'Skipped in the maintenance window: its nightly switch in Settings, under Maintenance Window, is off. Its timer still runs.',
+};
+
 export function MaintenanceTabFrame({ leading, children }: MaintenanceTabFrameProps) {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
@@ -449,11 +455,13 @@ export function MaintenanceTabFrame({ leading, children }: MaintenanceTabFramePr
                           label={
                             task.locked_by
                               ? `Set by ${task.locked_by}`
-                              : task.enabled
-                                ? 'Active'
-                                : 'Disabled'
+                              : task.held === 'all'
+                                ? 'Off right now'
+                                : task.enabled
+                                  ? 'Active'
+                                  : 'Disabled'
                           }
-                          color={task.enabled ? 'success' : 'default'}
+                          color={task.enabled && task.held !== 'all' ? 'success' : 'default'}
                           variant="outlined"
                         />
 
@@ -474,6 +482,11 @@ export function MaintenanceTabFrame({ leading, children }: MaintenanceTabFramePr
                           {runningTask === task.name ? 'Starting…' : 'Run Now'}
                         </Button>
                       </Box>
+                      {task.held && (
+                        <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.5 }}>
+                          {HELD_TEXT[task.held]}
+                        </Typography>
+                      )}
                     </CardContent>
                   </Card>
                 ))}
