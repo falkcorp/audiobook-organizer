@@ -534,6 +534,7 @@ type t7WriterLibrary interface {
 	t7WriterLibraryFiles
 	t7WriterLibraryAI
 	t7WriterLibraryBatch
+	t7WriterLibraryApply
 }
 
 // t7WriterLibraryFiles is the writes of the library file, import and collection definitions.
@@ -564,10 +565,14 @@ type t7WriterLibraryBatch interface {
 	candidateFetchWriter
 	batchSaveWriter
 	previewReportWriter
+	identAdvanceWriter
+}
+
+// t7WriterLibraryApply is the writes of the definitions that apply a saved match.
+type t7WriterLibraryApply interface {
 	whenScannedWriter
 	batchApplyWriter
 	newBookFillWriter
-	identAdvanceWriter
 }
 
 // t7WriterFiles is the writes of the file-writing definitions.
