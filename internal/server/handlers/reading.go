@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -29,6 +30,9 @@ type SetPositionRequest struct {
 // (also reachable via the deprecated alias /api/v1/books/:id/status).
 type PatchStatusRequest struct {
 	Status string `json:"status" binding:"required"`
+	// FinishedOn is the day the person finished the book (2024-07-31), only
+	// with status finished. It also corrects the date of a finished book.
+	FinishedOn string `json:"finished_on,omitempty"`
 }
 
 // ReadingStore is the narrow database interface ReadingHandler requires.
@@ -178,7 +182,20 @@ func (h *ReadingHandler) SetBookStatus(c *gin.Context) {
 		httputil.RespondWithBadRequest(c, "invalid status: "+req.Status)
 		return
 	}
-	state, err := readstatus.SetManualStatus(h.store, CallingUserID(c), bookID, req.Status)
+	var on *time.Time
+	if req.FinishedOn != "" {
+		at, err := readstatus.ParseFinishedOn(req.FinishedOn, time.Now())
+		if err != nil {
+			httputil.RespondWithBadRequest(c, err.Error())
+			return
+		}
+		on = &at
+	}
+	state, err := readstatus.SetManualStatusAt(h.store, CallingUserID(c), bookID, req.Status, on)
+	if errors.Is(err, readstatus.ErrFinishDateNeedsFinished) {
+		httputil.RespondWithBadRequest(c, err.Error())
+		return
+	}
 	if err != nil {
 		respondReadStatusError(c, "failed to set status", err)
 		return

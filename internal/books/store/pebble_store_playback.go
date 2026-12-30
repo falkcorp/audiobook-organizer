@@ -247,6 +247,7 @@ func (p *PebbleStore) ReplaceUserPositions(userID, bookID string, positions []Us
 //     that could not be read may already be Finished, so stamping now would
 //     date an old finish as a new one, and the iTunes push would count it.
 //   - still Finished: the original finish is kept, whatever the caller sent.
+//     (CorrectUserBookFinish, a person giving the date, does not come here.)
 //   - newly Finished, and the caller sent a stamp: the caller's is kept.
 //     This is safe because anyone who read a non-Finished row, or no row,
 //     got nil: every non-Finished write clears the stamp. A non-nil value
@@ -286,6 +287,28 @@ func stampFinishedAt(state, prev *UserBookState, prevErr error, now time.Time) {
 }
 
 func (p *PebbleStore) SetUserBookState(state *UserBookState) error {
+	return p.setUserBookState(state, false)
+}
+
+// UserBookFinishCorrector stores a finish date a person gave, over the one an
+// already finished book has. SetUserBookState keeps the old date there, which
+// protects it from every ordinary writer. A capability, not a Store method, so
+// no other writer gets it by accident.
+type UserBookFinishCorrector interface {
+	CorrectUserBookFinish(state *UserBookState) error
+}
+
+var _ UserBookFinishCorrector = (*PebbleStore)(nil)
+
+// CorrectUserBookFinish writes a Finished state with exactly state.FinishedAt.
+func (p *PebbleStore) CorrectUserBookFinish(state *UserBookState) error {
+	if state == nil || state.Status != UserBookStatusFinished || state.FinishedAt == nil {
+		return fmt.Errorf("correct finish: a finished state with a date is required")
+	}
+	return p.setUserBookState(state, true)
+}
+
+func (p *PebbleStore) setUserBookState(state *UserBookState, finishGiven bool) error {
 	if state == nil || state.UserID == "" || state.BookID == "" {
 		return fmt.Errorf("user and book required")
 	}
@@ -299,7 +322,9 @@ func (p *PebbleStore) SetUserBookState(state *UserBookState) error {
 		playbackLog.Warn("SetUserBookState %s/%s: stored state unreadable (%v); overwriting it and keeping the caller's finish stamp", state.UserID, state.BookID, prevErr)
 		prev = nil
 	}
-	stampFinishedAt(state, prev, prevErr, now)
+	if !finishGiven {
+		stampFinishedAt(state, prev, prevErr, now)
+	}
 	data, err := json.Marshal(state)
 	if err != nil {
 		return err
