@@ -9,3 +9,5 @@ A book with one file record can have a `file_path` that names another file which
 #### The book shape report lists books with a second copy
 
 `books.maintenance.book-shape-report` has a new finding, `second-copy-at-book-path`: the book's path is an audio file its records do not name, and a recorded file exists too. It gives both paths and sizes. (#6069)
+- A linked entry whose file is no longer on disk, for example because a rename moved the file both
+  entries named, no longer counts as a failed write and keeps the book waiting to be written.
