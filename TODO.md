@@ -198,14 +198,12 @@ into one of the curated sections below, is a normal direct edit.
       equivalent safety check) in core. No private endpoint config may come
       back. Source: F7-09 rulings.md R29.
 
-- [ ] **Release tracks (#5306): give the stable promotion what `release-prod.yml` used to do**
-      `release-channels.yml` promotes without rebuilding, so two things the rebuilt stable cut did
-      have no home yet: (1) scriv's `CHANGELOG.md` collection (reusable-release's collect-changelog
-      jobs, ci-bot environment) and (2) the Docker image (prerelease.yml builds none). Do both on a
-      stable promotion, the image from the promoted release's own binary, not a rebuild. Then retire
-      `release-prod.yml` or keep it only as an emergency rebuild.
+- [x] **Release tracks (#5306): give the stable promotion what `release-prod.yml` used to do**
+      Done: a stable promotion collects `CHANGELOG.md` (#5733) and publishes the Docker image from
+      the promoted release's own binaries (#5825), both seen working on v0.235.221 (2026-12-29).
+      `release-prod.yml` stays only for an emergency rebuild or a major/minor version bump.
 - [x] **Release tracks (#5306): the core updater reads the channel manifests**
-      Built 2026-12-23 on `agent/updater-channels` (TASK-06), left unmerged for review:
+      Merged as #5827 (TASK-06):
       `core/updater/manifest`, `core.updater.channel_manifest_url`, SHA-256 checked before the self-test.
       `core.updater.channel` becomes `bleeding-edge`/`nightly`/`stable` (default `stable`;
       `prerelease` and HEAD's `develop` map to `bleeding-edge`, reported), and the updater reads

@@ -488,8 +488,8 @@ by the release that builds them (R10-8).
 ABO's keys are renamed once, by the R2 config cutover through 05-config's rename table, and no alias remains:
 `auto_update.enabled=true` becomes `mode=check` with `Status.AutoApplyPaused` (5U.5), the R0 hotfix's behaviour;
 `auto_update.channel` becomes `channel` (`develop` → `prerelease`, reported; since the release tracks, #5306, the
-updater reads `prerelease` as `bleeding-edge`, and the write-through to HEAD's blob gives `bleeding-edge` and `nightly`
-back as `develop`); `auto_update.check_minutes` becomes
+updater reads `prerelease` as `bleeding-edge`, and the config API shows every track under its own name, with a stored
+`prerelease` or `develop` shown as `bleeding-edge`); `auto_update.check_minutes` becomes
 `core.updater.schedules.check.every`; `auto_update.window_start/end` are dropped and reported, because only the
 deferred unattended apply uses a window.
 
