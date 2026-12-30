@@ -32,27 +32,77 @@ var (
 	pronounBefore = regexp.MustCompile(`(?i)\b(?:the|this|that|a|any|every|first|last|only)\s+$`)
 	// bestsellerRank follows the "#1" of a blurb.
 	bestsellerRank = regexp.MustCompile(`(?i)^\s+(?:(?:new york times|nyt|usa today|wall street journal|sunday times|washington post|amazon|audible|kindle|international|internationally|national|global|worldwide)\b|best[\s-]?sell)`)
+	// longerNumber goes on with a number word: "One Hundred", "Twenty-One".
+	longerNumber = regexp.MustCompile(`(?i)^(?:-\pL|\s+(?:hundred|thousand|million|and\s+a\s+half)\b)`)
+	// numberEnds is what may follow a number word written small: "book two",
+	// "book two: ...", "book two of the saga".
+	numberEnds = regexp.MustCompile(`(?i)^\s*(?:$|[^\s\pL\d'’]|(?:of|in)\b)`)
 )
 
 // DetectVolumeNumber returns the first volume number found in a string.
-// It understands patterns like "Vol. 01", "Volume 1", "Book IV", "Bk. 3", and
-// "#4". A Roman numeral must be the whole word after its marker: "Book Cedar"
-// has no number.
+// It understands patterns like "Vol. 01", "Volume 1", "Book IV", "Bk. 3", "#4"
+// and "Book Seven". A Roman numeral must be the whole word after its marker:
+// "Book Cedar" has no number.
 func DetectVolumeNumber(text string) int {
+	return firstVolume(text, true)
+}
+
+// proseVolumeNumber is DetectVolumeNumber for running text such as a
+// description, where a number word after "part" or "book" is often just a word:
+// "it plays a part one cannot forget".
+func proseVolumeNumber(text string) int {
+	return firstVolume(text, false)
+}
+
+func firstVolume(text string, words bool) int {
 	for _, pattern := range volumePatterns {
 		for _, m := range pattern.FindAllStringSubmatchIndex(text, -1) {
-			before, marker, after := text[:m[0]], text[m[0]:m[2]], text[m[1]:]
-			token := text[m[4]:m[5]]
-			if value, err := strconv.Atoi(token); err == nil {
-				if marker == "#" && value == 1 && bestsellerRank.MatchString(after) {
-					continue
-				}
-				return value
-			}
-			if n := romanVolume(before, marker, text[m[2]:m[3]], token, after); n > 0 {
+			if n, ok := volumeOf(text, m, words); ok && n > 0 {
 				return n
 			}
 		}
+	}
+	return 0
+}
+
+// volumeAt is the volume number whose marker starts at byte start of text; ok
+// is false when no number follows the marker ("The Jungle Book").
+func volumeAt(text string, start int) (n int, ok bool) {
+	for _, pattern := range volumePatterns {
+		for _, m := range pattern.FindAllStringSubmatchIndex(text, -1) {
+			if m[0] == start {
+				return volumeOf(text, m, true)
+			}
+		}
+	}
+	return 0, false
+}
+
+// volumeOf reads the match m of one of volumePatterns.
+func volumeOf(text string, m []int, words bool) (n int, ok bool) {
+	before, marker, after := text[:m[0]], text[m[0]:m[2]], text[m[1]:]
+	token := text[m[4]:m[5]]
+	if value, err := strconv.Atoi(token); err == nil {
+		return value, marker != "#" || value != 1 || !bestsellerRank.MatchString(after)
+	}
+	gap := text[m[2]:m[3]]
+	n = romanVolume(before, marker, gap, token, after)
+	if n == 0 && words && gap != "" && marker != "#" {
+		n = wordVolume(token, after)
+	}
+	return n, n > 0
+}
+
+// wordVolume reads token as a number word up to twenty, or 0 when what follows
+// makes it part of a longer number or of a sentence: "Book One Hundred",
+// "a book one reads twice".
+func wordVolume(token, after string) int {
+	n, err := strconv.Atoi(ordinalToDigit[strings.ToLower(token)])
+	if err != nil || longerNumber.MatchString(after) {
+		return 0
+	}
+	if r, _ := utf8.DecodeRuneInString(token); unicode.IsUpper(r) || numberEnds.MatchString(after) {
+		return n
 	}
 	return 0
 }
@@ -102,10 +152,15 @@ func extractSeriesFromVolumeString(value string) (string, int) {
 		return "", 0
 	}
 
-	if loc := seriesVolumeIndicatorRegex.FindStringIndex(trimmed); loc != nil && loc[0] > 0 {
-		series := trimSeriesDelimiters(trimmed[:loc[0]])
-		if series != "" {
-			return series, DetectVolumeNumber(trimmed[loc[0]:])
+	// A marker with no number behind it is a word of the name: "The Jungle
+	// Book", "The Book Thief".
+	for _, loc := range seriesVolumeIndicatorRegex.FindAllStringIndex(trimmed, -1) {
+		n, ok := volumeAt(trimmed, loc[0])
+		if !ok {
+			continue
+		}
+		if series := trimSeriesDelimiters(trimmed[:loc[0]]); series != "" {
+			return series, n
 		}
 	}
 
