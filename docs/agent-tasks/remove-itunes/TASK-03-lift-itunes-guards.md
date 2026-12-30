@@ -24,6 +24,8 @@ that protect no file are gone:
   rule, the Deluge and tag-write protected paths, the keeper rules, `pathutil`'s frozen
   tree, and the fixers listed in `itunes_guard_list_test.go`. They keep a file from being
   moved, merged away, re-pointed or trashed.
+- To bring the count down, `repoint-book-file-rows` takes `same_audio_copy` on an item: it
+  moves a record from `books/itunes` to a library file proven to hold the same audio.
 - `core.library.protected_paths` may be empty on a server, so do not count on that setting.
 - Never treat `books/itunes` as a folder that can be deleted whole: it can hold device
   backups beside the audio.
