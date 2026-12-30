@@ -464,7 +464,7 @@ func BuildMetadataFromTag(m tag.Metadata, filePath string, metaLog logger.Logger
 		}
 	}
 	if metadata.SeriesIndex == 0 && metadata.Comments != "" {
-		if idx := DetectVolumeNumber(metadata.Comments); idx > 0 {
+		if idx := proseVolumeNumber(metadata.Comments); idx > 0 {
 			metadata.SeriesIndex = idx
 			seriesIndexSource = "comment"
 		}
