@@ -197,10 +197,7 @@ func (s *Service) ConsumeTempLogin(ctx context.Context, token, newPassword strin
 		}
 		return nil, err
 	}
-	switch {
-	case t.Reset && newPassword == "":
-		return nil, fmt.Errorf("%w: a reset link takes a new password", ErrBadInput)
-	case !t.Reset && newPassword != "":
+	if !t.Reset && newPassword != "" {
 		return nil, fmt.Errorf("%w: a temp-login link takes no password", ErrBadInput)
 	}
 	hash := ""

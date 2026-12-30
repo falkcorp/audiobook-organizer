@@ -72,7 +72,7 @@ const filesystem = {
 };
 
 /**
- * Helper to open the Import Audiobook File dialog.
+ * Helper to open the Import dialog.
  * The dialog is inside a ServerFileBrowser starting at "/" (the root list).
  */
 const openImportFileBrowser = async (page: Page) => {
@@ -83,10 +83,10 @@ const openImportFileBrowser = async (page: Page) => {
   });
   await page.goto(paths.library);
   await page.waitForLoadState('networkidle');
-  // Two "Import Files" buttons exist (header + empty-state); use .first()
-  await page.getByRole('button', { name: 'Import Files' }).first().click();
+  // Two "Import" buttons exist (header + empty-state); use .first()
+  await page.getByRole('button', { name: 'Import', exact: true }).first().click();
   await expect(
-    page.getByRole('dialog').filter({ hasText: 'Import Audiobook File' })
+    page.getByRole('dialog', { name: 'Import', exact: true })
   ).toBeVisible();
 };
 
@@ -95,7 +95,7 @@ const openImportFileBrowser = async (page: Page) => {
  * ambiguity with the Library page behind it.
  */
 const dialog = (page: Page) =>
-  page.getByRole('dialog').filter({ hasText: 'Import Audiobook File' });
+  page.getByRole('dialog', { name: 'Import', exact: true });
 
 /** The import root as the root listing names it. */
 const importRoot = (page: Page) =>
@@ -107,7 +107,7 @@ const openImportRoot = async (page: Page) => {
   await expect(dialog(page).getByRole('button', { name: 'Brandon Sanderson' })).toBeVisible();
 };
 
-test.describe('Import Audiobook File - Interactive Navigation', () => {
+test.describe('Import dialog - Interactive Navigation', () => {
   test('lists the registered roots at the top', async ({ page }) => {
     await openImportFileBrowser(page);
 
@@ -152,7 +152,7 @@ test.describe('Import Audiobook File - Interactive Navigation', () => {
     await editButton.click();
 
     // The path editor textbox appears near the CheckIcon button
-    // (not the "Import file path" labeled field at the top)
+    // (not the "Absolute path" labeled field at the top)
     const checkButton = dialog(page).getByRole('button', { name: 'Save path' }).first();
     // The textbox is a sibling of the check button in the same Stack
     const pathInput = checkButton.locator('..').getByRole('textbox');
@@ -179,8 +179,7 @@ test.describe('Import Audiobook File - Interactive Navigation', () => {
 
     await dialog(page).getByRole('button', { name: /standalone\.m4b/ }).click();
 
-    await expect(dialog(page).getByText('Selected Files')).toBeVisible();
-    await expect(dialog(page).getByText(`${IMPORT_ROOT}/standalone.m4b`)).toBeVisible();
+    await expect(dialog(page).getByLabel('Absolute path')).toHaveValue(`${IMPORT_ROOT}/standalone.m4b`);
   });
 
   test('navigates from root to specific file through clicks only', async ({
@@ -190,7 +189,7 @@ test.describe('Import Audiobook File - Interactive Navigation', () => {
     await dialog(page).getByRole('button', { name: 'Brandon Sanderson' }).click();
     await dialog(page).getByRole('button', { name: /Mistborn 01/ }).click();
 
-    await expect(dialog(page).getByText('Selected Files')).toBeVisible();
+    await expect(dialog(page).getByLabel('Absolute path')).toHaveValue(/Mistborn 01/);
   });
 
   test('shows disk space information', async ({ page }) => {
@@ -252,18 +251,18 @@ test.describe('Import Audiobook File - Interactive Navigation', () => {
     const closeButton = dialog(page).getByRole('button', { name: 'Cancel' });
     await closeButton.click();
 
-    // Reopen dialog (use .first() for the "Import Files" button)
-    await page.getByRole('button', { name: 'Import Files' }).first().click();
+    // Reopen dialog (use .first() for the "Import" button)
+    await page.getByRole('button', { name: 'Import', exact: true }).first().click();
 
     // Dialog should reopen (starts at the root list again since component remounts)
     await expect(
-      page.getByRole('dialog').filter({ hasText: 'Import Audiobook File' })
+      page.getByRole('dialog', { name: 'Import', exact: true })
     ).toBeVisible();
     await expect(importRoot(page)).toBeVisible();
   });
 });
 
-test.describe('Import Audiobook File - Error Handling', () => {
+test.describe('Import dialog - Error Handling', () => {
   test('a path outside every root falls back to the root list', async ({ page }) => {
     await openImportFileBrowser(page);
 
@@ -283,7 +282,7 @@ test.describe('Import Audiobook File - Error Handling', () => {
   });
 });
 
-test.describe('Manual import', () => {
+test.describe('Import run', () => {
   test('imports a folder tree and shows the result, and its link reopens it', async ({ page }) => {
     await setupMockApi(page, {
       filesystem,
@@ -316,8 +315,8 @@ test.describe('Manual import', () => {
       })
     );
     await page.goto(paths.library);
-    await page.getByRole('button', { name: 'Manual import' }).click();
-    const box = page.getByRole('dialog', { name: 'Manual import' });
+    await page.getByRole('button', { name: 'Import', exact: true }).first().click();
+    const box = page.getByRole('dialog', { name: 'Import', exact: true });
     await box.getByText(IMPORT_ROOT).first().click();
     await box.getByText('Brandon Sanderson').first().click();
     const wanted = `${IMPORT_ROOT}/Brandon Sanderson`;

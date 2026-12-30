@@ -127,8 +127,8 @@ describe('UserMenu default saves', () => {
     const s = setup(() => coreProblem('PUT /api/core/v1/me/password too-short'));
     mount(s);
     const dialog = submitPassword('old-signal', 'new-signal-1');
-    const shown = await within(dialog).findByText('both passwords are required and the new one must meet the minimum length');
-    expect(shown.textContent).toBe('both passwords are required and the new one must meet the minimum length');
+    const shown = await within(dialog).findByText('the password must be at least 8 characters');
+    expect(shown.textContent).toBe('the password must be at least 8 characters');
   });
 
   it('shows core\'s refusal of an e-mail address that is not plain, exactly', async () => {

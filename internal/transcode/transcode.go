@@ -265,15 +265,7 @@ func Transcode(ctx context.Context, opts TranscodeOpts, store transcodeStore, pr
 	var args []string
 
 	// Compute total duration (microseconds) for progress reporting
-	var totalDurationUs int64
-	for _, f := range bookFiles {
-		if sec, ok := f.DurationSec(); ok {
-			totalDurationUs += int64(sec) * 1_000 // BookFile stores ms
-		}
-	}
-	if totalDurationUs == 0 && book.Duration != nil && *book.Duration > 0 {
-		totalDurationUs = int64(*book.Duration) * 1_000_000
-	}
+	totalDurationUs := storedDurationUs(book, bookFiles)
 	// Fallback: probe input files with ffprobe if we still have no duration
 	if totalDurationUs == 0 {
 		for _, f := range inputFiles {
@@ -514,4 +506,20 @@ func CleanupStaleTempFiles(rootDir string, app pathutil.AppDirs, maxAge time.Dur
 		return nil
 	})
 	return cleaned
+}
+
+// storedDurationUs is the book's length in microseconds from the durations on record
+// (whole seconds on both the files and the book), or 0 when none is known. The files'
+// sum wins over the book's own duration.
+func storedDurationUs(book *database.Book, files []database.BookFile) int64 {
+	var sec int64
+	for _, f := range files {
+		if s, ok := f.DurationSec(); ok {
+			sec += int64(s)
+		}
+	}
+	if sec == 0 && book.Duration != nil && *book.Duration > 0 {
+		sec = int64(*book.Duration)
+	}
+	return sec * 1_000_000
 }

@@ -380,6 +380,10 @@ export function trialBlocksApply(trial: RepairTrialState | null | undefined): bo
 export interface RepairsLane {
   active: boolean;
 
+  /** The fixer whose params form is open (`input_form`), if any. */
+  inputFormFixerId: string | null;
+  closeInputForm: () => void;
+
   fixers: RepairFixer[];
   fixersLoading: boolean;
   /** GET /repairs failed. Distinct from an empty list (no fixers registered). */
@@ -1028,22 +1032,31 @@ export function useRepairsLane(
     });
   }, []);
 
+  const [inputFormFixerId, setInputFormFixerId] = useState<string | null>(null);
+  const closeInputForm = useCallback(() => setInputFormFixerId(null), []);
+
   const runTrial = useCallback(
-    async (fixerId: string) => {
+    async (fixerId: string, params?: Record<string, unknown>) => {
       // A fixer whose plan needs params only the API takes cannot be started
       // from here: the lane sends none, so the trial could only fail. The rail
       // and the header offer no live control for it; a stray dispatch (a
       // shortcut, a stale click) is refused here with the reason, before the
       // previous apply's banner is cleared.
-      const apiOnly = fixers.find((f) => f.id === fixerId)?.api_only_reason;
-      if (apiOnly) {
-        toast(`This repair cannot be started from here. ${apiOnly}`, 'info');
+      const fixer = fixers.find((f) => f.id === fixerId);
+      if (fixer?.api_only_reason) {
+        toast(`This repair cannot be started from here. ${fixer.api_only_reason}`, 'info');
         return;
       }
+      // Its plan needs params: the form collects them and dispatches again.
+      if (fixer?.input_form && !params) {
+        setInputFormFixerId(fixerId);
+        return;
+      }
+      setInputFormFixerId(null);
       // Starting another trial ends the previous apply's banner.
       clearApplyResult(fixerId);
       try {
-        const started = await api.startRepairPlan(fixerId);
+        const started = await (params ? api.startRepairPlan(fixerId, params) : api.startRepairPlan(fixerId));
         if (started.deduped) {
           toast('A trial with the same settings is already running; following it.', 'info');
         } else {
@@ -1278,7 +1291,7 @@ export function useRepairsLane(
       if (action.type !== 'runTrial' && isPlanOnly(action.fixerId)) return;
       switch (action.type) {
         case 'runTrial':
-          void runTrial(action.fixerId);
+          void runTrial(action.fixerId, action.params);
           return;
         case 'applyRows': {
           const ids = action.rowIds.filter((id) => !settledRowIds.has(id));
@@ -1394,6 +1407,8 @@ export function useRepairsLane(
     urlFixerId: parkedFixerId ?? (selectedFixer ? selectedFixerId : null),
     selectedFixer,
     selectFixer,
+    inputFormFixerId,
+    closeInputForm,
     planOpId,
     trial,
     trials,

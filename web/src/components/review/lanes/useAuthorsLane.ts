@@ -64,6 +64,7 @@
  */
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { describeRevertResult } from '../../../utils/revertResult';
 import * as api from '../../../services/api';
 import type {
   AuthorDedupGroup,
@@ -343,6 +344,8 @@ interface MergeOutcome {
    * the server's list is gone.
    */
   reread?: boolean;
+  /** The completed merge's operation, which an Undo reverts. */
+  opId?: string;
 }
 
 /**
@@ -1334,9 +1337,11 @@ export function useAuthorsLane(
         );
       }
       throwIfLeft(life);
+      let opId: string;
       try {
         const op = await withDeadline(api.mergeAuthors(group.canonical.id, mergeIds));
-        unconfirmedRef.current.set(key, { entity: 'author', opId: op.id, name });
+        opId = op.id;
+        unconfirmedRef.current.set(key, { entity: 'author', opId, name });
         const done = await waitFor(op, life);
         unconfirmedRef.current.delete(key);
         if (!done.ok) {
@@ -1363,7 +1368,7 @@ export function useAuthorsLane(
         return outcome('failed', `${errorMessage(e, 'merge request failed')}${suffix}`, name, reclassifyFailures);
       }
       commitGroups((gs) => gs.filter((g) => g.key !== key));
-      return outcome('merged', `Merged author(s) into "${name}"${suffix}`, name, reclassifyFailures);
+      return { ...outcome('merged', `Merged author(s) into "${name}"${suffix}`, name, reclassifyFailures), opId };
     },
     [abandoned, commitGroups, reclassifyOne, waitFor]
   );
@@ -1484,6 +1489,23 @@ export function useAuthorsLane(
     [abandoned, commitSeries, commitSeriesChoices, reclassifyOne, waitFor]
   );
 
+  /**
+   * Takes back a finished merge through its journal. The group it came from is
+   * gone from the list, so the list is re-read rather than edited.
+   */
+  const undoMerge = useCallback(
+    async (opId: string) => {
+      try {
+        const result = await api.revertOperation(opId);
+        toast(describeRevertResult(result), result.partial ? 'warning' : 'success');
+        if (mountedRef.current) reload();
+      } catch (e) {
+        toast(isAuthRedirectError(e) ? SESSION_EXPIRED_MESSAGE : errorMessage(e, 'Could not undo the merge'), 'error');
+      }
+    },
+    [reload, toast]
+  );
+
   /** One group's merge, queued. Which list it edits depends on the sub-view that asked. */
   const mergeGroup = useCallback(
     (key: string, entity: 'author' | 'series' = 'author') => {
@@ -1509,7 +1531,11 @@ export function useAuthorsLane(
                 timedOut('merge', again);
                 break;
               default:
-                toast(out.message, out.reclassifyFailures > 0 ? 'warning' : 'success');
+                toast(
+                  out.message,
+                  out.reclassifyFailures > 0 ? 'warning' : 'success',
+                  ...(out.opId ? [{ label: 'Undo merge', onClick: () => void undoMerge(out.opId!) }] : [])
+                );
             }
             if (out.reread) again();
           } catch (e) {
@@ -1527,7 +1553,7 @@ export function useAuthorsLane(
         }
       );
     },
-    [abandoned, enqueue, markPending, mergeOne, mergeSeriesOne, notSent, reload, reloadSeries, seriesLabel, timedOut, toast]
+    [abandoned, enqueue, markPending, mergeOne, mergeSeriesOne, notSent, reload, reloadSeries, seriesLabel, timedOut, toast, undoMerge]
   );
 
   /**

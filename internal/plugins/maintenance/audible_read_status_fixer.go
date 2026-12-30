@@ -149,10 +149,10 @@ func (f *audibleReadStatusFixer) Description() string {
 // Meta implements repairs.Fixer.
 func (f *audibleReadStatusFixer) Meta() repairs.Meta {
 	return repairs.Meta{
-		Group:   repairs.GroupImports,
-		Rank:    2,
-		Summary: "Marks one user's books finished or in progress from an Audible export.",
-		APIOnly: "Needs an Audible library export and the user to import it for. The export is a whole file of items, not a setting, so the trial can only be started through the API.",
+		Group:     repairs.GroupImports,
+		Rank:      2,
+		Summary:   "Marks one user's books finished or in progress from an Audible export.",
+		InputForm: repairs.InputFormAudibleExport,
 	}
 }
 

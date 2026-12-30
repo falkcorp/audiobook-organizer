@@ -5,8 +5,7 @@ package server
 
 import (
 	"context"
-	"errors"
-	"fmt"
+	"strings"
 
 	"github.com/falkcorp/audiobook-organizer/internal/aiscan"
 	"github.com/falkcorp/audiobook-organizer/internal/books/aicall"
@@ -16,6 +15,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	"github.com/falkcorp/mediacore/integrations"
 	coreai "github.com/falkcorp/mediacore/integrations/ai"
+	"golang.org/x/sync/errgroup"
 )
 
 // AIServices is what books hands the server for its AI features (F7-09 flip
@@ -49,43 +49,53 @@ func (s *Server) aiParserOrDisabled() aiParser {
 	return handlers.AIParserOrDisabled(nil)
 }
 
-// errNoAIEndpointHealthy is a connection test that reached no healthy endpoint.
-var errNoAIEndpointHealthy = errors.New("no enabled AI endpoint reported healthy")
-
 // testAIConnection probes every enabled ai integration instance through core's
-// registry and passes when one is healthy: POST /ai/test-connection's body,
-// re-backed on core (R8). Nil without a registry.
-func (s *Server) testAIConnection() func(ctx context.Context) error {
+// registry for POST /ai/test-connection (R8). Nil without a registry.
+func (s *Server) testAIConnection() func(ctx context.Context) []handlers.AIEndpointCheck {
 	reg := s.ai.Registry
 	if reg == nil {
 		return nil
 	}
-	return func(ctx context.Context) error {
-		var errs []error
-		n := 0
+	return func(ctx context.Context) []handlers.AIEndpointCheck {
+		var refs []integrations.Ref
+		checks := []handlers.AIEndpointCheck{}
 		for inst := range reg.Instances(integrations.KindAI) {
 			if !inst.Enabled {
 				continue
 			}
-			n++
-			h, err := reg.Health(ctx, inst.Ref)
-			if err != nil {
-				errs = append(errs, fmt.Errorf("%s: %w", inst.Ref, err))
-				continue
+			name := inst.Name
+			if name == "" {
+				name = string(inst.Ref.Instance)
 			}
-			if h.Status == integrations.HealthOK {
-				if s.ai.Router != nil {
-					s.ai.Router.ObserveProbe(inst.Ref, h)
+			refs = append(refs, inst.Ref)
+			checks = append(checks, handlers.AIEndpointCheck{Name: name})
+		}
+		// A dead endpoint takes the whole probe timeout, so they are asked at once.
+		var g errgroup.Group
+		g.SetLimit(8)
+		for i, ref := range refs {
+			g.Go(func() error {
+				h, err := reg.Health(ctx, ref)
+				switch {
+				case err != nil:
+					aiServicesLog.Warn("ai connection test: probe %s: %v", ref, err)
+					checks[i].Detail = "not checked"
+				case h.Status == integrations.HealthOK:
+					checks[i].OK = true
+					if s.ai.Router != nil {
+						s.ai.Router.ObserveProbe(ref, h)
+					}
+				default:
+					checks[i].Detail = strings.ReplaceAll(h.Status.String(), "_", " ")
+					if h.Message != "" {
+						checks[i].Detail += ": " + strings.ReplaceAll(h.Message, "_", " ")
+					}
 				}
 				return nil
-			}
-			errs = append(errs, fmt.Errorf("%s: %s", inst.Ref, h.Status))
+			})
 		}
-		if n == 0 {
-			return fmt.Errorf("%w: no ai endpoint is configured", errNoAIEndpointHealthy)
-		}
-		aiServicesLog.Warn("ai connection test: no endpoint healthy: endpoints=%d", n)
-		return errors.Join(append([]error{errNoAIEndpointHealthy}, errs...)...)
+		_ = g.Wait() // no func returns an error
+		return checks
 	}
 }
 

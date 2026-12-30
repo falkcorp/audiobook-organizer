@@ -142,12 +142,10 @@ test.describe('Error Handling', () => {
     await openLibrary(page, { failures: { importFile: 500 } });
 
     // Act
-    await page.getByRole('button', { name: 'Import Files' }).first().click();
-    await page.getByLabel('Import file path').fill('/books/broken.m4b');
-    await page
-      .getByRole('dialog', { name: 'Import Audiobook File' })
-      .getByRole('button', { name: 'Import' })
-      .click();
+    await page.getByRole('button', { name: 'Import', exact: true }).first().click();
+    await page.getByLabel('Absolute path').fill('/books/broken.m4b');
+    await page.getByRole('radio', { name: /^One book/ }).check();
+    await page.getByRole('button', { name: 'Start import' }).click();
 
     // Assert
     await expect(page.getByText(/Failed to import/i).first()).toBeVisible();

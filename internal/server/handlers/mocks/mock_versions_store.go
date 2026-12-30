@@ -406,6 +406,68 @@ func (_c *MockVersionsStore_GetBooksByVersionGroup_Call) RunAndReturn(run func(g
 	return _c
 }
 
+// GetChaptersForBook provides a mock function for the type MockVersionsStore
+func (_mock *MockVersionsStore) GetChaptersForBook(bookID string) ([]store.Chapter, error) {
+	ret := _mock.Called(bookID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetChaptersForBook")
+	}
+
+	var r0 []store.Chapter
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(string) ([]store.Chapter, error)); ok {
+		return returnFunc(bookID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(string) []store.Chapter); ok {
+		r0 = returnFunc(bookID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]store.Chapter)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(string) error); ok {
+		r1 = returnFunc(bookID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockVersionsStore_GetChaptersForBook_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetChaptersForBook'
+type MockVersionsStore_GetChaptersForBook_Call struct {
+	*mock.Call
+}
+
+// GetChaptersForBook is a helper method to define mock.On call
+//   - bookID string
+func (_e *MockVersionsStore_Expecter) GetChaptersForBook(bookID any) *MockVersionsStore_GetChaptersForBook_Call {
+	return &MockVersionsStore_GetChaptersForBook_Call{Call: _e.mock.On("GetChaptersForBook", bookID)}
+}
+
+func (_c *MockVersionsStore_GetChaptersForBook_Call) Run(run func(bookID string)) *MockVersionsStore_GetChaptersForBook_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 string
+		if args[0] != nil {
+			arg0 = args[0].(string)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockVersionsStore_GetChaptersForBook_Call) Return(chapters []store.Chapter, err error) *MockVersionsStore_GetChaptersForBook_Call {
+	_c.Call.Return(chapters, err)
+	return _c
+}
+
+func (_c *MockVersionsStore_GetChaptersForBook_Call) RunAndReturn(run func(bookID string) ([]store.Chapter, error)) *MockVersionsStore_GetChaptersForBook_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // GetExternalIDsForBook provides a mock function for the type MockVersionsStore
 func (_mock *MockVersionsStore) GetExternalIDsForBook(bookID string) ([]store.ExternalIDMapping, error) {
 	ret := _mock.Called(bookID)

@@ -36,6 +36,7 @@ type fakeCore struct {
 	params   map[tasks.RunID]json.RawMessage
 	rows     map[tasks.RunID][]tasks.Row
 	marks    map[tasks.RunID][]string
+	outcomes map[tasks.RunID][]repairs.RowResult
 	approved map[tasks.RunID][]string
 	starts   []tasks.StartRequest
 	rowsErr  error // what every row read fails with
@@ -48,7 +49,7 @@ type fakeCore struct {
 
 func newFakeCore() *fakeCore {
 	return &fakeCore{runs: map[tasks.RunID]tasks.RunView{}, params: map[tasks.RunID]json.RawMessage{},
-		rows: map[tasks.RunID][]tasks.Row{}, marks: map[tasks.RunID][]string{}, approved: map[tasks.RunID][]string{}}
+		rows: map[tasks.RunID][]tasks.Row{}, marks: map[tasks.RunID][]string{}, outcomes: map[tasks.RunID][]repairs.RowResult{}, approved: map[tasks.RunID][]string{}}
 }
 
 func (f *fakeCore) newID() tasks.RunID {
@@ -159,6 +160,19 @@ func (f *fakeCore) Marks(_ context.Context, id tasks.RunID) iter.Seq2[string, er
 	return func(yield func(string, error) bool) {
 		for _, m := range marks {
 			if !yield(m, nil) {
+				return
+			}
+		}
+	}
+}
+
+func (f *fakeCore) Outcomes(_ context.Context, id tasks.RunID) iter.Seq2[repairs.RowResult, error] {
+	f.mu.Lock()
+	outcomes := f.outcomes[id]
+	f.mu.Unlock()
+	return func(yield func(repairs.RowResult, error) bool) {
+		for _, r := range outcomes {
+			if !yield(r, nil) {
 				return
 			}
 		}
@@ -298,6 +312,40 @@ func TestCoreLane_ApplyApprovesThePlanAndRefreshesTheTrial(t *testing.T) {
 	require.NotNil(t, info.LastApply)
 	require.Equal(t, "completed", info.LastApply.Status)
 	require.Equal(t, map[string]int{repairs.OutcomeApplied: 1, repairs.OutcomeChangedSincePlan: 1}, info.LastApply.ByOutcome)
+}
+
+// A row whose repair failed is reported as failed with its reason, not as
+// changed since the plan, and an applied row's mark wins over what an earlier
+// attempt of the run recorded for it.
+func TestCoreLane_ApplyReportsWhyARowWasNotApplied(t *testing.T) {
+	r, h, core, ops, plan := setupCore(t)
+	w := do(r, http.MethodPost, "/api/v1/repairs/"+coreFixer+"/apply",
+		`{"plan_op_id":"`+string(plan)+`","row_ids":["vg-000","vg-001","vg-002","vg-004"],"dry_run":false}`)
+	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+	apply := tasks.RunID(data[StartedResponse](t, w).OperationID)
+	core.finish(apply, tasks.StateSucceeded, "vg-000")
+	core.outcomes[apply] = []repairs.RowResult{
+		{RowID: "vg-000", Outcome: repairs.OutcomeFailed, Error: "first attempt"},
+		{RowID: "vg-001", Outcome: repairs.OutcomeFailed, Error: "permission denied"},
+		{RowID: "vg-002", Outcome: repairs.OutcomePartial, Error: "after 1 step"},
+	}
+	want := []repairs.RowResult{
+		{RowID: "vg-000", Outcome: repairs.OutcomeApplied},
+		{RowID: "vg-001", Outcome: repairs.OutcomeFailed, Error: "permission denied"},
+		{RowID: "vg-002", Outcome: repairs.OutcomePartial, Error: "after 1 step"},
+		{RowID: "vg-004", Outcome: repairs.OutcomeChangedSincePlan},
+	}
+	res, ok := h.CoreApplyResult(context.Background(), string(apply))
+	require.True(t, ok)
+	require.Equal(t, want, res.Rows)
+	require.Equal(t, []int{1, 1, 1, 1}, []int{res.Applied, res.Failed, res.Partial, res.ChangedSincePlan})
+
+	// Once a later apply replaced the record of what was asked for, the result
+	// still names the rows the run said something about.
+	delete(ops.settings, NativeApplyKey(coreFixer))
+	res, ok = h.CoreApplyResult(context.Background(), string(apply))
+	require.True(t, ok)
+	require.Equal(t, want[:3], res.Rows)
 }
 
 func TestCoreLane_ApplyRefusals(t *testing.T) {

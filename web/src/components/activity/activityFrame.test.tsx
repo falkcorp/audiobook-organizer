@@ -6,6 +6,8 @@
 // page-level behaviour is pinned by activityPage.equivalence.test.tsx, written
 // before the cut.
 
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { Children, type ReactElement, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
@@ -89,6 +91,7 @@ function fakeBindings(over: Partial<ActivityBindings> = {}): ActivityBindings {
     nameOf: (op) => `Run ${op.id}`,
     tagChip: (tag) => ({ color: 'default', label: `tag ${tag}` }),
     eventTypes: ['caped_patrol', 'cape_cleaned'],
+    typeLabel: (t) => t.replace(/_/g, ' '),
     bookHref: (id) => `/vault/${id}`,
     renderBatchedEntry: (e) => <p>batched {e.id}</p>,
     renderOpDetails: (op) => <p>details of {op.id}</p>,
@@ -255,11 +258,11 @@ describe('ActivityLogFrame over fake bindings', () => {
 
 describe('the frame\'s URL contract', () => {
   it('reads the same state through the parameterised core and the bound version', () => {
-    const params = new URLSearchParams('q=Penguin&type=scan_started&level=warn&page=3&size=50&tiers=audit');
+    const params = new URLSearchParams('q=Penguin&type=library.scan&level=warn&page=3&size=50&tiers=audit');
     const bound = readBoundActivityUrl(params, 'since-x');
     const core = readActivityUrl(params, 'since-x', ACTIVITY_EVENT_TYPES);
     expect(core).toEqual(bound);
-    expect(bound.typeFilter).toBe('scan_started');
+    expect(bound.typeFilter).toBe('library.scan');
     expect(readActivityUrl(params, 'since-x', ['caped_patrol']).typeFilter).toBe('');
   });
 });
@@ -274,21 +277,36 @@ describe('the operation tracker after the move', () => {
 });
 
 describe('the books bindings', () => {
-  it('lists the one books pane with its id, and the fifteen event types', () => {
+  it('lists the one books pane with its id, and the event types', () => {
     expect(booksActivityBindings.panes.map((p) => [p.id, p.label])).toEqual([
       ['pending-file-ops', 'Pending file operations'],
     ]);
     expect(BOOKS_ACTIVITY_PANES).toBe(booksActivityBindings.panes);
     expect(booksActivityBindings.eventTypes).toBe(ACTIVITY_EVENT_TYPES);
-    expect(booksActivityBindings.eventTypes).toHaveLength(15);
   });
 
-  it('offers Undo for an organize or a metadata apply and nothing else', () => {
+  it('names every event type, and lists each job by a def id the server knows', () => {
+    const kinds = readFileSync(
+      resolve(__dirname, '../../../../internal/books/kindrename/map_gen.go'),
+      'utf8'
+    );
+    for (const type of ACTIVITY_EVENT_TYPES) {
+      expect(booksActivityBindings.typeLabel(type)).not.toMatch(/[._]/);
+      if (type.includes('.')) expect(kinds).toContain(`"${type}":`);
+    }
+    // The feed's own rows carry the kind, not the def id.
+    expect(booksActivityBindings.typeLabel('books.library.organize')).toBe(
+      booksActivityBindings.typeLabel('library.organize')
+    );
+  });
+
+  it('offers Undo for the lines of a job that can be undone and nothing else', () => {
     const offers = (type: string) => booksActivityBindings.undo.offers(entry({ type }));
-    expect(offers('organize_completed')).toBe(true);
-    expect(offers('metadata_applied')).toBe(true);
-    expect(offers('book_added')).toBe(false);
-    expect(offers('organize_started')).toBe(false);
+    expect(offers('books.library.organize')).toBe(true);
+    expect(offers('books.entities.author-merge')).toBe(true);
+    expect(offers('library.organize')).toBe(true);
+    expect(offers('books.library.scan')).toBe(false);
+    expect(offers('metadata_apply')).toBe(false);
   });
 
   it('links a book to /library/:id', () => {

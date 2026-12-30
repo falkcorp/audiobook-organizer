@@ -4,11 +4,14 @@
 package jobs
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"slices"
 
 	"log/slog"
 
+	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance"
 )
 
@@ -34,27 +37,56 @@ func (j *scanDuplicateFilesJob) Run(ctx context.Context, store maintenance.JobSt
 		return err
 	}
 	reporter.SetTotal(len(files))
-	byHash := map[string][]string{}
+	byHash := map[string][]database.BookFileCore{}
 	for i := range files {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		reporter.Increment()
-		if files[i].FileHash == "" {
+		// A retired row's file was replaced or removed.
+		if files[i].FileHash == "" || files[i].Retired {
 			continue
 		}
-		byHash[files[i].FileHash] = append(byHash[files[i].FileHash], files[i].FilePath)
+		byHash[files[i].FileHash] = append(byHash[files[i].FileHash], files[i])
 	}
-	dups := 0
-	for hash, paths := range byHash {
-		if len(paths) > 1 {
-			dups++
-			detail := fmt.Sprintf("hash=%s paths=%v", hash, paths)
-			slog.Warn("duplicate files detected", "details", detail)
+	res := duplicateFilesResult{Groups: []duplicateFileGroup{}}
+	for hash, rows := range byHash {
+		if len(rows) < 2 {
+			continue
+		}
+		if g, ok := newDuplicateFileGroup(hash, rows); ok {
+			res.Groups = append(res.Groups, g)
+			res.TotalWastedBytes += g.wasted
 		}
 	}
-	slog.Info("scan-duplicate-files complete duplicate groups", "dups", dups)
-	return nil
+	res.TotalGroups = len(res.Groups)
+	slices.SortFunc(res.Groups, func(a, b duplicateFileGroup) int {
+		return cmp.Or(cmp.Compare(b.wasted, a.wasted), cmp.Compare(a.Hash, b.Hash))
+	})
+	res.Groups = firstN(res.Groups, dupScanMaxGroups)
+
+	// Titles for the listed files only: at most dupScanMaxGroups*dupScanMaxListed
+	// point reads, so no worker pool.
+	books := map[string]*database.Book{}
+	for gi := range res.Groups {
+		g := &res.Groups[gi]
+		g.Files = firstN(g.Files, dupScanMaxListed)
+		for fi := range g.Files {
+			f := &g.Files[fi]
+			b, seen := books[f.BookID]
+			if !seen {
+				if b, err = store.GetBookByID(f.BookID); err != nil {
+					return fmt.Errorf("read book %s: %w", f.BookID, err)
+				}
+				books[f.BookID] = b
+			}
+			if b != nil {
+				f.BookTitle, f.BookPath = b.Title, b.FilePath
+			}
+		}
+	}
+	slog.Info("scan-duplicate-files complete duplicate groups", "dups", res.TotalGroups, "wasted_bytes", res.TotalWastedBytes)
+	return maintenance.SetResult(ctx, res)
 }
 
 // Policy declares the bridge's existing behaviour verbatim: see DefaultPolicy.

@@ -2,6 +2,7 @@
 // guid: 4f2a3b1c-5d6e-4a70-b8c5-3d7e0f1b9a99
 
 import { useCallback, useEffect, useState } from 'react';
+import { Link as RouterLink } from 'react-router';
 import {
   Alert,
   Box,
@@ -20,6 +21,7 @@ import {
   Typography,
 } from '@mui/material';
 import { apiFetch } from '../../utils/apiFetch';
+import { importDialogPath } from '../../lib/pagePaths';
 import { describeRequestError, responseErrorMessage, unwrapData } from '@mediacore/api-client';
 import { describeLock } from '@mediacore/api-client';
 import {
@@ -49,6 +51,8 @@ interface TorrentInfo {
   hash: string;
   name: string;
   save_path: string;
+  /** The torrent's file or folder as this server sees it; save_path is Deluge's view. */
+  content_path?: string;
   state: string;
   progress: number;
 }
@@ -370,6 +374,7 @@ export default function DelugeSettingsTab({
                   <TableCell>Progress</TableCell>
                   <TableCell>Save Path</TableCell>
                   <TableCell>Hash</TableCell>
+                  <TableCell />
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -411,6 +416,18 @@ export default function DelugeSettingsTab({
                       >
                         {t.hash?.slice(0, 12)}...
                       </Typography>
+                    </TableCell>
+                    <TableCell>
+                      {t.content_path && t.progress >= 100 && t.state !== 'Moving' && (
+                        <Button
+                          size="small"
+                          component={RouterLink}
+                          to={importDialogPath(t.content_path)}
+                          aria-label={`Import ${t.name}`}
+                        >
+                          Import
+                        </Button>
+                      )}
                     </TableCell>
                   </TableRow>
                 ))}

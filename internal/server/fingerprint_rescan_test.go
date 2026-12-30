@@ -13,6 +13,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart/taskstarttest"
 	"github.com/falkcorp/audiobook-organizer/internal/fingerprint"
+	"github.com/falkcorp/audiobook-organizer/internal/serverdecode"
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -56,9 +57,18 @@ func TestFingerprintRescan_RejectsUnknownScope(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, w.Code, "body=%s", w.Body.String())
 }
 
+func TestFingerprintRescan_RefusedWhereDecodingIsOff(t *testing.T) {
+	t.Setenv(serverdecode.EnvVar, "")
+	_, router := newRescanTestServer(t) // no task client: a start would be a 500
+	w := postRescanJSON(t, router, struct{}{})
+	assert.Equal(t, http.StatusServiceUnavailable, w.Code, "body=%s", w.Body.String())
+	assert.Contains(t, w.Body.String(), "not allowed on this server")
+}
+
 // An empty body starts a rescan of the files missing a fingerprint, and the
 // request's scope, ids and force reach the kind as sent.
 func TestFingerprintRescan_StartsTheKind(t *testing.T) {
+	t.Setenv(serverdecode.EnvVar, "1")
 	if !fingerprint.Available() {
 		t.Skip("no fingerprint backend on this machine")
 	}

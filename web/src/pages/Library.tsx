@@ -68,8 +68,7 @@ import { BookAudienceMenu } from '../components/audiobooks/BookAudienceMenu';
 import { useContentPreferences } from '../hooks/useContentPreferences';
 import { LibraryBookGrid } from '../components/library/LibraryBookGrid';
 import { LibraryDialogs } from '../components/library/LibraryDialogs';
-import { ImportFolderDialog } from '../components/library/ImportFolderDialog';
-import { ManualImportDialog } from '../components/library/ManualImportDialog';
+import { ImportDialog } from '../components/library/ImportDialog';
 import type {
   ImportPath,
   BulkActionResult,
@@ -444,17 +443,6 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
   const [mergeInProgress, setMergeInProgress] = useState(false);
   const streamStateRef = useRef<'open' | 'reconnecting' | null>(null);
 
-  const [importFileDialogOpen, setImportFileDialogOpen] = useState(false);
-  const [importFilePath, setImportFilePath] = useState('');
-  const [importFilePaths, setImportFilePaths] = useState<string[]>([]);
-  // Defaults OFF. Until 2026-08-25 the server decoded `organize` and ignored
-  // it, so this defaulting to ON was harmless. Now that it is honored, an ON
-  // default would move files on disk for every import — including the bulk
-  // path below, which maps it over every selected file — without anyone
-  // choosing that. Organizing on import is opt-in.
-  const [importFileOrganize, setImportFileOrganize] = useState(false);
-  const [importFileInProgress, setImportFileInProgress] = useState(false);
-  const [importFolderDialogOpen, setImportFolderDialogOpen] = useState(false);
 
   // Per-action loading states for dynamic UI
   const [scanningAll, setScanningAll] = useState(false);
@@ -1077,121 +1065,13 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
     ready: !loading && audiobooks.length > 0,
   });
 
-  const handleManualImport = () => {
-    setImportFilePath('');
-    setImportFilePaths([]);
-    // THIS is the effective default, not the useState above: the dialog resets
-    // its state every time it opens, so the initial value never survives. Both
-    // are false so there is no path back to on. See the comment on the useState
-    // declaration for why organizing on import is opt-in.
-    setImportFileOrganize(false);
-    setImportFileDialogOpen(true);
-  };
-
   // The dialog and its path live in the address bar, so an import can be linked.
   const writeUrlParams = useUrlParamWriter();
-  const manualImportOpen = searchParams.get('import') === '1';
-  const handleManualImported = async () => {
+  const importOpen = searchParams.get('import') === '1';
+  const openImport = () => writeUrlParams({ import: '1' });
+  const handleImported = async () => {
     clearLibraryCache();
     await loadAudiobooks();
-  };
-
-  const handleFolderImported = async (result: api.ImportFolderResult) => {
-    const files = `${result.file_count} file${result.file_count === 1 ? '' : 's'}`;
-    if (result.organize_skipped) {
-      toast(
-        `Imported "${result.title}" (${files}), but did not organize: ${result.organize_skipped}`,
-        'warning'
-      );
-    } else {
-      toast(`Imported "${result.title}" as one book (${files}).`, 'success');
-    }
-    clearLibraryCache();
-    await loadAudiobooks();
-  };
-
-  const handleAddImportFilePath = () => {
-    const trimmed = importFilePath.trim();
-    if (!trimmed) return;
-    setImportFilePaths((prev) => (prev.includes(trimmed) ? prev : [...prev, trimmed]));
-    setImportFilePath('');
-  };
-
-  const handleToggleImportFilePath = (path: string) => {
-    setImportFilePaths((prev) =>
-      prev.includes(path) ? prev.filter((p) => p !== path) : [...prev, path]
-    );
-  };
-
-  const handleRemoveImportFilePath = (path: string) => {
-    setImportFilePaths((prev) => prev.filter((p) => p !== path));
-  };
-
-  const handleImportFile = async () => {
-    const manualPath = importFilePath.trim();
-    const targets = [...importFilePaths];
-    if (manualPath && !targets.includes(manualPath)) {
-      targets.push(manualPath);
-    }
-
-    if (targets.length === 0) {
-      toast('Select one or more files to import from the server.', 'info');
-      return;
-    }
-
-    setImportFileInProgress(true);
-    try {
-      const results = await Promise.allSettled(
-        targets.map((path) => api.importFile(path, importFileOrganize))
-      );
-      const failures = results.filter((result) => result.status === 'rejected');
-
-      // Surface a DECLINED organize. The server answers 201 with an
-      // `organize_skipped` reason when it will not queue one (no root_dir, no
-      // resolved author, registry unavailable, enqueue failed). Reporting only
-      // rejected promises would show "Import started successfully." for an
-      // import that imported fine and organized nothing -- the same silent
-      // shape as the bug that made this flag worth wiring at all.
-      const skipReasons = results
-        .filter((r) => r.status === 'fulfilled')
-        .map((r) => (r as PromiseFulfilledResult<api.ImportFileResult>).value?.organize_skipped)
-        .filter((reason): reason is string => Boolean(reason));
-
-      if (failures.length === 0 && skipReasons.length > 0) {
-        // Distinct reasons, so N files failing the same gate read as one cause.
-        const distinct = Array.from(new Set(skipReasons));
-        toast(
-          `Imported ${targets.length === 1 ? 'the file' : `${targets.length} files`}, but did not organize: ${distinct.join('; ')}`,
-          'warning'
-        );
-      } else if (failures.length === 0) {
-        toast(
-          targets.length === 1
-            ? 'Import started successfully.'
-            : `Import started for ${targets.length} files.`,
-          'success'
-        );
-      } else {
-        const successCount = targets.length - failures.length;
-        toast(
-          failures.length === targets.length
-            ? 'Failed to import selected files.'
-            : `Imported ${successCount} of ${targets.length} files.`,
-          'warning'
-        );
-      }
-      setImportFileDialogOpen(false);
-      setImportFilePath('');
-      setImportFilePaths([]);
-      clearLibraryCache();
-      await loadAudiobooks();
-    } catch (error) {
-      console.error('Failed to import file:', error);
-      const message = error instanceof Error ? error.message : 'Failed to import file.';
-      toast(message, 'error');
-    } finally {
-      setImportFileInProgress(false);
-    }
   };
 
   // Load audiobooks when filters change
@@ -2263,7 +2143,7 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
       toast(`Fingerprint rescan started. Operation ID: ${op.id}`, 'success');
     } catch (error) {
       console.error('Failed to trigger fingerprint rescan:', error);
-      toast('Failed to start fingerprint rescan', 'error');
+      toast(error instanceof Error ? error.message : 'Failed to start fingerprint rescan', 'error');
     }
   };
 
@@ -2273,7 +2153,7 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
       toast(`Fingerprint rescan started. Operation ID: ${op.id}`, 'success');
     } catch (error) {
       console.error('Failed to trigger fingerprint rescan:', error);
-      toast('Failed to start fingerprint rescan', 'error');
+      toast(error instanceof Error ? error.message : 'Failed to start fingerprint rescan', 'error');
     }
   };
 
@@ -2432,9 +2312,7 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
         onDeletePreset={handleDeletePreset}
         onFetchAllUnmatched={handleFetchAllUnmatched}
         onResumeReview={handleResumeReview}
-        onManualImport={handleManualImport}
-        onManualPathImport={() => writeUrlParams({ import: '1' })}
-        onImportFolder={() => setImportFolderDialogOpen(true)}
+        onImport={openImport}
         onFilterOpen={() => setFilterOpen(true)}
         onOrganizeLibrary={handleOrganizeLibrary}
         onFullRescan={handleFullRescan}
@@ -2523,7 +2401,7 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
           setSortOrder={setSortOrder}
           setStorageDrawerOpen={setStorageDrawerOpen}
           importPaths={importPaths}
-          handleManualImport={handleManualImport}
+          onImport={openImport}
           setAddPathDialogOpen={setAddPathDialogOpen}
           handleScanAll={handleScanAll}
           scanningAll={scanningAll}
@@ -2620,19 +2498,12 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
           />
         )}
 
-        {manualImportOpen && (
-          <ManualImportDialog
+        {importOpen && (
+          <ImportDialog
             initialPath={searchParams.get('import_path') ?? ''}
             onPath={(path) => writeUrlParams({ import_path: path })}
             onClose={() => writeUrlParams({ import: null, import_path: null })}
-            onImported={() => void handleManualImported()}
-          />
-        )}
-        {importFolderDialogOpen && (
-          <ImportFolderDialog
-            open
-            onClose={() => setImportFolderDialogOpen(false)}
-            onImported={(result) => void handleFolderImported(result)}
+            onImported={() => void handleImported()}
           />
         )}
         <LibraryDialogs
@@ -2702,18 +2573,6 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
           bulkOrganizeError={bulkOrganizeError}
           handleCloseOrganizeError={handleCloseOrganizeError}
           handleOrganizeRollback={handleOrganizeRollback}
-          importFileDialogOpen={importFileDialogOpen}
-          setImportFileDialogOpen={setImportFileDialogOpen}
-          importFilePath={importFilePath}
-          setImportFilePath={setImportFilePath}
-          handleAddImportFilePath={handleAddImportFilePath}
-          importFilePaths={importFilePaths}
-          handleToggleImportFilePath={handleToggleImportFilePath}
-          handleRemoveImportFilePath={handleRemoveImportFilePath}
-          importFileOrganize={importFileOrganize}
-          setImportFileOrganize={setImportFileOrganize}
-          importFileInProgress={importFileInProgress}
-          handleImportFile={handleImportFile}
           bulkSearchOpen={bulkSearchOpen}
           setBulkSearchOpen={setBulkSearchOpen}
           versionManagingAudiobook={versionManagingAudiobook}

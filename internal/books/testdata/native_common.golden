@@ -85,7 +85,7 @@ Ready = ["books.memdb"]
 
 == books.acoustid.reset-all
 Title = "Reset all AcoustID fingerprints"
-Help = "Clears every stored AcoustID fingerprint segment, drops acoustid dedup candidates, wipes the LSH index, and re-enqueues a forced rescan."
+Help = "Clears every stored AcoustID fingerprint segment, drops acoustid dedup candidates, and wipes the LSH index. Refused on a server that may not decode audio, because nothing there can make new ones."
 Effects.declared = true
 Effects.writes = [{Module="books" Kind="authors"} {Module="books" Kind="book_files"} {Module="books" Kind="books"} {Module="books" Kind="embeddings"} {Module="books" Kind="fingerprint_index"} {Module="books" Kind="indexes"} {Module="books" Kind="metadata_cache"}]
 Effects.wholeKind = "one batched whole-library fingerprint wipe; no per-book unit"

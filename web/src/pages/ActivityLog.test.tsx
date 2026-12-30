@@ -1200,7 +1200,7 @@ describe('ActivityLog revert asks the preflight first', () => {
   };
   const organizeEntry = entry({
     id: 'entry-rev',
-    type: 'organize_completed',
+    type: 'books.library.organize',
     operation_id: 'op-purge-0001',
     summary: 'Organize finished',
   });

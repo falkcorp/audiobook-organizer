@@ -189,7 +189,7 @@ func shellReplies(t *testing.T) map[string]shellReply {
 	s.record(h, "setup-closed", 403, shellRequest{method: "POST", path: core + "/auth/setup",
 		body: SetupRequest{Username: "bruce", Password: "correct horse battery"}})
 	// The password is checked before the token is looked up (auth/bootstrap.go).
-	s.record(h, "too-short", 400, shellRequest{method: "POST", path: core + "/auth/setup",
+	s.record(h, "too-short", 422, shellRequest{method: "POST", path: core + "/auth/setup",
 		body: SetupRequest{Username: "bruce", Password: "short", BootstrapToken: "mcb_nope"}})
 	s.record(h, "wrong-type-body", 422, shellRequest{method: "POST", path: core + "/auth/setup", raw: `{"username":5,"password":"correct horse battery"}`})
 
@@ -257,7 +257,7 @@ func shellReplies(t *testing.T) map[string]shellReply {
 	if !ok {
 		t.Fatalf("invite link %q is not /invite#token=...", created.Body.Link)
 	}
-	s.record(h, "too-short", 400, shellRequest{method: "POST", path: core + "/auth/invites/accept",
+	s.record(h, "too-short", 422, shellRequest{method: "POST", path: core + "/auth/invites/accept",
 		body: InviteAccept{Token: invite, Password: "short"}})
 	// PATCH /me and PUT /me/password, as a signed-in caller.
 	tim := "tim drake@wayne.example"
@@ -287,7 +287,7 @@ func shellReplies(t *testing.T) map[string]shellReply {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.record(h, "reset-link-without-new-password", 400, shellRequest{method: "POST", path: core + "/auth/temp-login/consume",
+	s.record(h, "reset-link-without-new-password", 422, shellRequest{method: "POST", path: core + "/auth/temp-login/consume",
 		body: TempLoginConsume{Token: strings.TrimPrefix(reset.Link, "/login/temp#token=")}})
 	return s.replies
 }

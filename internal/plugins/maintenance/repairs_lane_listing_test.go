@@ -173,18 +173,19 @@ func TestRepairsLane_TextNamesFixersByTitleNotID(t *testing.T) {
 	}
 }
 
-// The three fixers whose plan refuses to start without params cannot be started
-// from the lane (it sends none), so each says it is API only and why. Every
-// other fixer plans with no params and must not claim otherwise.
+// A fixer whose plan refuses to start without params either names the lane form
+// that collects them or says it is API only and why. Every other fixer plans
+// with no params and must claim neither.
 func TestRepairsLane_APIOnlyFixers(t *testing.T) {
 	p := &Plugin{deps: fakeDeps{}}
 	apiOnly := map[string]bool{
-		scanTitleRevertFixerID:   true,
-		audibleReadStatusFixerID: true,
-		masterListImportFixerID:  true,
+		scanTitleRevertFixerID:  true,
+		masterListImportFixerID: true,
 	}
+	forms := map[string]repairs.InputForm{audibleReadStatusFixerID: repairs.InputFormAudibleExport}
 	for _, f := range p.Repairs().List() {
 		m := f.Meta()
+		require.Equal(t, forms[f.ID()], m.InputForm, f.ID())
 		if apiOnly[f.ID()] {
 			require.NotEmpty(t, strings.TrimSpace(m.APIOnly), "%s needs params the lane cannot send", f.ID())
 			require.False(t, fixerIDShape.MatchString(m.APIOnly), "%s: the tooltip names an id", f.ID())

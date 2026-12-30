@@ -250,8 +250,11 @@ type FixerInfo struct {
 	// collect: the lane shows an "API only" badge and a disabled Run trial
 	// button with this text as the explanation (repairs.Meta.APIOnly).
 	APIOnlyReason string `json:"api_only_reason,omitempty"`
-	LastPlan      *OpRef `json:"last_plan,omitempty"`
-	LastApply     *OpRef `json:"last_apply,omitempty"`
+	// InputForm names the form the lane opens to collect the plan's params
+	// (repairs.Meta.InputForm).
+	InputForm repairs.InputForm `json:"input_form,omitempty"`
+	LastPlan  *OpRef            `json:"last_plan,omitempty"`
+	LastApply *OpRef            `json:"last_apply,omitempty"`
 	// LastCompletedPlan is the newest plan that COMPLETED. LastPlan moves when a
 	// plan is enqueued, so a queued, failed or dropped one hides the trial the
 	// reviewer was working from; this one still names it, and the lane keeps
@@ -314,8 +317,8 @@ func (h *Handler) ListFixers(c *gin.Context) {
 		m := f.Meta()
 		info := FixerInfo{ID: f.ID(), Title: f.Title(), Description: f.Description(),
 			Summary: m.Summary, Group: m.Group, GroupTitle: repairs.GroupTitle(m.Group), Rank: m.Rank,
-			APIOnlyReason: m.APIOnly,
-			PlanOnly:      repairs.IsPlanOnly(f), Permitted: held}
+			APIOnlyReason: m.APIOnly, InputForm: m.InputForm,
+			PlanOnly: repairs.IsPlanOnly(f), Permitted: held}
 		// Only for a caller who may read the fixer's rows: the pointers name the
 		// plan op whose rows ListPlanRows serves, and their summaries count them.
 		if info.Permitted {

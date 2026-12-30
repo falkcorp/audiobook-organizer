@@ -358,6 +358,14 @@ describe('operations bell equivalence: completed rows', () => {
       expect(screen.queryByTestId('activity-panel')).not.toBeInTheDocument();
     });
 
+    // The timeline's rows carry a def id and its last segment as the type.
+    it('is offered for a completed candidate fetch the server reported', () => {
+      openCompleted([
+        op({ id: 'd1', type: 'candidate-fetch', def_id: 'metadata.candidate-fetch', status: 'completed', finishedAt: NOW }),
+      ]);
+      expect(within(popover()).getByRole('button', { name: 'Review' })).toBeInTheDocument();
+    });
+
     it.each([
       ['a failed metadata_candidate_fetch', 'metadata_candidate_fetch', 'failed'],
       ['a completed scan', 'scan', 'completed'],
@@ -372,8 +380,12 @@ describe('operations bell equivalence: completed rows', () => {
       vi.spyOn(window, 'alert').mockImplementation(() => undefined);
     });
 
-    it.each(['organize', 'scan_and_organize'])('is offered for a completed %s', (type) => {
-      openCompleted([op({ id: 'd1', type, status: 'completed', finishedAt: NOW })]);
+    it.each([
+      ['organize', undefined],
+      ['organize', 'library.organize'],
+      ['author-merge', 'entities.author-merge'],
+    ])('is offered for a completed %s (def %s)', (type, def_id) => {
+      openCompleted([op({ id: 'd1', type, def_id, status: 'completed', finishedAt: NOW })]);
       expect(within(popover()).getByRole('button', { name: 'Undo' })).toBeInTheDocument();
     });
 

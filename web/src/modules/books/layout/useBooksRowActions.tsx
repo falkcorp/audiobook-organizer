@@ -13,6 +13,8 @@ import {
 } from '../../../utils/revertResult';
 import { pagePaths } from '../../../lib/pagePaths';
 import RestoreOfferAction from '../../../components/operations/RestoreOfferAction';
+import { LEGACY_TYPE_DEFS } from '../../../components/layout/operationLabels';
+import { isUndoableRun } from '../../../utils/undoableRuns';
 import { isTerminal } from '../../../utils/operationPolling';
 
 type RowActions = NonNullable<OperationsIndicatorFrameProps['rowActions']>;
@@ -24,9 +26,13 @@ const SMALL_BUTTON_SX = {
   minHeight: 20,
 } as const;
 
+/** The run's def id; a row this tab started has only its short type until the first load. */
+const defOf = (op: { def_id?: string; type?: string }) =>
+  op.def_id || LEGACY_TYPE_DEFS[op.type ?? ''] || op.type;
+
 /**
  * The books buttons at the end of a completed row in the operations bell: Review
- * for a finished metadata candidate fetch, Undo for a finished organize run.
+ * for a finished metadata candidate fetch, Undo for a finished run that can be undone.
  * Returned as the frame's `rowActions`.
  *
  * The refused-undo set lives HERE, one level above the rows: the Completed
@@ -46,7 +52,7 @@ export function useBooksRowActions(): RowActions {
         {!op.group && isTerminal(op.status) && (
           <RestoreOfferAction opId={op.id} variant="compact" />
         )}
-        {op.type === 'metadata_candidate_fetch' && op.status === 'completed' && (
+        {defOf(op) === 'metadata.candidate-fetch' && op.status === 'completed' && (
           <Button
             size="small"
             variant="outlined"
@@ -66,7 +72,8 @@ export function useBooksRowActions(): RowActions {
             Review
           </Button>
         )}
-        {(op.type === 'organize' || op.type === 'scan_and_organize') &&
+        {!op.group &&
+          isUndoableRun(defOf(op)) &&
           op.status === 'completed' &&
           !undoRefused.has(op.id) && (
             <Button

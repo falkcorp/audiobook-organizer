@@ -252,9 +252,6 @@ func (s *Service) Setup(ctx context.Context, in SetupInput) (*User, error) {
 	if name == "" {
 		return nil, fmt.Errorf("%w: a username is required", ErrBadInput)
 	}
-	if in.Password == "" {
-		return nil, fmt.Errorf("%w: a password is required", ErrBadInput)
-	}
 	if err := s.checkNewPassword(in.Password); err != nil {
 		return nil, err
 	}

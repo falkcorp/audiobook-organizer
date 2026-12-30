@@ -461,6 +461,7 @@ func legacyManifestRows() []legacyRow {
 		{http.MethodPost, "/api/v1/audiobooks/:id/user-tags", pAtom("library.edit_metadata"), fRated},
 		{http.MethodPut, "/api/v1/audiobooks/:id/user-tags", pAtom("library.edit_metadata"), fRated},
 		{http.MethodDelete, "/api/v1/audiobooks/:id/user-tags/:tag", pAtom("library.edit_metadata"), fRated},
+		{http.MethodDelete, "/api/v1/audiobooks/:id/versions", pAtom("library.edit_metadata"), fRated},
 		{http.MethodGet, "/api/v1/audiobooks/:id/versions", pAtom("library.view"), fRated},
 		{http.MethodPost, "/api/v1/audiobooks/:id/versions", pAtom("library.edit_metadata"), fRated},
 		{http.MethodDelete, "/api/v1/audiobooks/:id/versions/:vid", pAtom("library.delete"), fRated},

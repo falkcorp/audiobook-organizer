@@ -350,8 +350,12 @@ func (svc *AudiobookService) updateAudiobook(ctx context.Context, id string, req
 				overrideLockOnly[field] = true
 				break
 			}
-			entry.OverrideLocked = *override.Locked
-			entry.UpdatedAt = now
+			if *override.Locked {
+				entry.OverrideLocked = true
+				entry.UpdatedAt = now
+			} else {
+				entry = unlockedField(entry, now)
+			}
 			touched = true
 		}
 		if !override.Clear && len(override.FetchedValue) > 0 {
@@ -795,16 +799,8 @@ func (svc *AudiobookService) updateAudiobook(ctx context.Context, id string, req
 		}
 	}
 
-	// unlock_overrides: clears each field's lock flag. The override value
-	// stays, and the lock guards (HasUserOverride / LockedUserFields) still
-	// treat a stored value as a user override -- tracked in todo.d
-	// EDIT-UNLOCK-KEEPS-OVERRIDE.
 	for _, field := range req.Updates.UnlockOverrides {
-		entry := state[field]
-		entry.OverrideLocked = false
-		entry.LockSource = ""
-		entry.UpdatedAt = now
-		state[field] = entry
+		state[field] = unlockedField(state[field], now)
 	}
 
 	// Sync the denormalized Author/Series display objects to the resolved IDs
@@ -979,10 +975,8 @@ func (svc *AudiobookService) updateAudiobook(ctx context.Context, id string, req
 			seriesLockReq, seriesOverridden := overrideLock[database.FieldKeySeriesName]
 			unlockRequested := slices.Contains(req.Updates.UnlockOverrides, database.FieldKeySeriesName) ||
 				(seriesOverridden && !seriesLockReq)
-			if entry, exists := state[database.FieldKeySeriesName]; exists && entry.OverrideLocked && unlockRequested {
-				entry.OverrideLocked = false
-				entry.UpdatedAt = now
-				state[database.FieldKeySeriesName] = entry
+			if entry, exists := state[database.FieldKeySeriesName]; exists && entry.HasUserOverride() && unlockRequested {
+				state[database.FieldKeySeriesName] = unlockedField(entry, now)
 			}
 			kept := pendingHistory[:0]
 			for _, r := range pendingHistory {
@@ -1383,17 +1377,28 @@ func (svc *AudiobookService) shownAuthorName(book *database.Book) (string, bool)
 	return database.ShownCreditName(primary, names), linked
 }
 
+// unlockedField is a field's state once a person unlocks it: no lock and no override
+// value. The value has to go with the flag, because every lock guard reads a stored
+// override value as the person's own (HasUserOverride); kept, it left an "unlocked"
+// field closed to fetches for good. The book keeps showing what it showed: an override
+// is always applied to the book row when it is set.
+func unlockedField(entry metadataFieldState, now time.Time) metadataFieldState {
+	entry.OverrideValue = nil
+	entry.OverrideLocked = false
+	entry.LockSource = ""
+	entry.UpdatedAt = now
+	return entry
+}
+
 // setLockAtShown applies an explicit lock request to a field whose value the
 // edit did not change: locked:true stores the value the book shows (shown)
-// with the lock, locked:false clears the lock flag only.
+// with the lock, locked:false hands the field back (unlockedField).
 func (svc *AudiobookService) setLockAtShown(state map[string]metadataFieldState, field string, shown func() (any, bool),
 	lockReq bool, now time.Time, record func(field string, old, new any)) {
 	entry, existed := state[field]
 	if !lockReq {
-		if existed && entry.OverrideLocked {
-			entry.OverrideLocked = false
-			entry.UpdatedAt = now
-			state[field] = entry
+		if existed && entry.HasUserOverride() {
+			state[field] = unlockedField(entry, now)
 		}
 		return
 	}

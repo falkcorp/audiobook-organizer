@@ -18,7 +18,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"strconv"
 	"strings"
 	"time"
@@ -32,9 +31,13 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	"github.com/falkcorp/audiobook-organizer/internal/util"
+	"github.com/falkcorp/mediacore/integrations"
+	coreai "github.com/falkcorp/mediacore/integrations/ai"
 	cphttp "github.com/falkcorp/mediacore/integrations/providerhttp"
 	"github.com/gin-gonic/gin"
 )
+
+var aiLog = logger.New("handlers.ai")
 
 // aiHandlerStore is what this handler calls, measured by emptying it and reading
 // the compiler's enumeration. It was an inline anonymous interface embedding
@@ -248,9 +251,9 @@ type AIHandler struct {
 	start      taskstart.Starter        // starts the scan and apply jobs
 	enrichBook func(*database.Book) any // wraps server.enrichBookForResponseSingle
 	parser     AIParser                 // books' AI layer (never nil: AIParserOrDisabled)
-	// testAI checks that the configured AI endpoints answer (POST
-	// /ai/test-connection). Nil when the server has no AI integrations.
-	testAI func(ctx context.Context) error
+	// testAI probes the enabled AI endpoints (POST /ai/test-connection). Nil
+	// when the server has no AI integrations.
+	testAI func(ctx context.Context) []AIEndpointCheck
 	// scanReady refuses a new AI scan no endpoint can run (WithScanReadiness).
 	// Nil checks nothing.
 	scanReady func() error
@@ -275,7 +278,7 @@ func NewAIHandler(
 	start taskstart.Starter,
 	enrichBook func(*database.Book) any,
 	parser AIParser,
-	testAI func(ctx context.Context) error,
+	testAI func(ctx context.Context) []AIEndpointCheck,
 ) *AIHandler {
 	return &AIHandler{
 		store:      store,
@@ -316,21 +319,86 @@ func (h *AIHandler) ParseFilename(c *gin.Context) {
 	httputil.RespondWithOK(c, gin.H{"metadata": metadata})
 }
 
-// TestConnection checks that the configured AI endpoints answer: each enabled
-// ai integration instance is health-probed through core's registry, and the
-// test passes when one reports healthy. Keys and URLs live on the instances
-// (set through the integrations routes), so a body's api_key is no longer read.
+// AIEndpointCheck is one enabled AI endpoint's answer to the connection test.
+type AIEndpointCheck struct {
+	Name string `json:"name"`
+	OK   bool   `json:"ok"`
+	// Detail is the health status with its reason, for an endpoint that is not OK.
+	Detail string `json:"detail,omitempty"`
+}
+
+// aiTrialTimeout bounds the connection test's one parse: long enough for a
+// local model to load.
+const aiTrialTimeout = 60 * time.Second
+
+// TestConnection tests the saved AI endpoints: it probes each enabled ai
+// integration instance, then parses one made-up file name through the AI layer,
+// on whichever endpoint the routing picks. The probe alone proves little (it
+// lists models and loads none, so it passes on a host where every inference
+// fails). A failed test is a 200 with success=false and the reason in message.
+// Keys and URLs live on the instances, so a body's api_key is not read.
 func (h *AIHandler) TestConnection(c *gin.Context) {
 	if h.testAI == nil {
 		httputil.RespondWithServiceUnavailable(c, "AI integrations are not available")
 		return
 	}
-	if err := h.testAI(c.Request.Context()); err != nil {
-		slog.Error("connection test failed", "err", err)
-		httputil.RespondWithInternalError(c, "connection test failed")
-		return
+	checks := h.testAI(c.Request.Context())
+	ok, message := h.judgeAI(c.Request.Context(), checks)
+	if !ok {
+		aiLog.Warn("ai connection test failed: %s", message)
 	}
-	httputil.RespondWithOK(c, gin.H{"success": true, "message": "AI endpoint connection successful"})
+	httputil.RespondWithOK(c, gin.H{"success": ok, "message": message, "endpoints": checks})
+}
+
+func (h *AIHandler) judgeAI(ctx context.Context, checks []AIEndpointCheck) (bool, string) {
+	if len(checks) == 0 {
+		return false, "No AI server is set up and switched on."
+	}
+	var answered, silent []string
+	for _, ep := range checks {
+		if ep.OK {
+			answered = append(answered, ep.Name)
+		} else {
+			silent = append(silent, ep.Name+" ("+ep.Detail+")")
+		}
+	}
+	if len(answered) == 0 {
+		return false, "No AI server is working: " + strings.Join(silent, ", ") + "."
+	}
+	message := "Answered: " + strings.Join(answered, ", ") + "."
+	if len(silent) > 0 {
+		message += " Not working: " + strings.Join(silent, ", ") + "."
+	}
+	if !h.parser.IsEnabled() {
+		return true, message + " AI file name parsing is off in the saved settings, so no test parse was run."
+	}
+	trialCtx, cancel := context.WithTimeout(ctx, aiTrialTimeout)
+	defer cancel()
+	// The layer caches parses by file name; a fresh name reaches the model.
+	name := fmt.Sprintf("Jane Example - The Test Book (%d).m4b", time.Now().UnixNano())
+	if _, err := h.parser.ParseFilename(trialCtx, name); err != nil {
+		aiLog.Error("ai connection test: trial parse failed: %v", err)
+		return false, message + " A test parse failed: " + trialFailure(trialCtx, err) + "."
+	}
+	return true, message + " A test file name was parsed."
+}
+
+// trialFailure is the trial parse's failure in words fit for the settings page:
+// the class and status of the endpoint's answer, never its body or address.
+func trialFailure(ctx context.Context, err error) string {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return fmt.Sprintf("no reply within %d seconds", int(aiTrialTimeout.Seconds()))
+	}
+	if errors.Is(err, coreai.ErrNoCapableEndpoint) {
+		return "no working AI server is set to parse file names"
+	}
+	if e, ok := errors.AsType[*integrations.Error](err); ok {
+		if e.Status != 0 {
+			return fmt.Sprintf("%s (status %d)", e.Class, e.Status)
+		}
+		return e.Class.String()
+	}
+	return "the reply was not usable, see the server log"
 }
 
 // metadataTestTimeout bounds one metadata-source test search.
@@ -610,8 +678,8 @@ func (h *AIHandler) StartScan(c *gin.Context) {
 	// ability to associate the two, which is worth a warning but not worth
 	// failing a request whose work is under way.
 	if err := h.pipeline.LinkOperation(scan.ID, opID); err != nil {
-		slog.Warn("AI scan started but could not be linked to its operation",
-			"scan_id", scan.ID, "op_id", opID, "error", err)
+		aiLog.Warn("AI scan %v started but could not be linked to its operation %s: %v",
+			scan.ID, opID, err)
 	}
 	scan.OperationID = opID
 

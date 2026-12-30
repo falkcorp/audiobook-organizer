@@ -34,7 +34,7 @@ TOOLCHAIN = subprocess.run(
 ).stdout.strip()
 
 
-def build(flavour, sums=SUMS, slot="2026-11-28-3", pr=None, shape="gobuild"):
+def build(flavour, sums=SUMS, slot="2026-11-28-3", pr=None, shape="gobuild2"):
     tail = f"pr{pr}" if pr is not None else f"main-{slot}"
     return f"Linux-amd64-{shape}-{flavour}-{TOOLCHAIN}-{sums}-{tail}"
 
@@ -52,8 +52,19 @@ class ParseKey(unittest.TestCase):
         self.assertEqual(gc.parse_key(build("race-short"))[0], "build:race-short")
         self.assertEqual(gc.parse_key(build("race-short-core"))[0], "build:race-short-core")
 
-    def test_old_gocache_shape_is_the_same_family(self) -> None:
-        self.assertEqual(gc.parse_key(build("darwin", shape="gocache"))[0], "build:darwin")
+    def test_old_shapes_are_the_same_family(self) -> None:
+        for shape in ("gocache", "gobuild"):
+            key = build("darwin", shape=shape)
+            self.assertEqual(gc.parse_key(key)[0], "build:darwin")
+            self.assertTrue(gc.is_retired_key(key))
+        self.assertFalse(gc.is_retired_key(build("darwin")))
+        self.assertFalse(gc.is_retired_key(f"Linux-amd64-gomod-{SUMS}"))
+
+    def test_a_retired_shape_never_replaces_the_current_one(self) -> None:
+        old = entry(1, build("darwin", shape="gobuild"), created="2026-12-30T13:00:00Z")
+        new = entry(2, build("darwin"), created="2026-12-30T12:30:00Z")
+        self.assertEqual(gc.select_main_superseded([old, new], ["build:darwin"], SUMS), [1])
+        self.assertEqual(gc.select_main_superseded([old], ["build:darwin"], SUMS), [])
 
     def test_pr_and_module_keys(self) -> None:
         self.assertEqual(gc.parse_key(build("plain", pr=5095)), ("build:plain", SUMS, 5095))

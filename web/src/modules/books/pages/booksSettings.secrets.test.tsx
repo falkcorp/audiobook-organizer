@@ -91,6 +91,8 @@ describe('books settings secrets', () => {
   let writes: InstanceWrite[];
   let sources: ReturnType<typeof SOURCES>;
   let openai: ReturnType<typeof instance>;
+  let aiTests: number;
+  let aiTestReply: { success: boolean; message: string };
   // When set, the next PUT /config is refused with this status and body.
   let refusal: { status: number; body: Record<string, unknown> } | null;
 
@@ -104,6 +106,8 @@ describe('books settings secrets', () => {
     puts = [];
     writes = [];
     refusal = null;
+    aiTests = 0;
+    aiTestReply = { success: true, message: 'Answered: Ollama. A test file name was parsed.' };
     view = makeView({ keySet: true });
     sources = SOURCES(true);
     openai = instance('openai', 'OpenAI', 0, {
@@ -162,6 +166,10 @@ describe('books settings secrets', () => {
             return json(openai);
           }
         }
+        if (path === '/api/v1/ai/test-connection' && method === 'POST') {
+          aiTests += 1;
+          return json({ data: aiTestReply });
+        }
         if (path === '/api/v1/config' && method === 'PUT') {
           puts.push(body);
           if (refusal) return json(refusal.body, refusal.status);
@@ -188,6 +196,37 @@ describe('books settings secrets', () => {
     expect(field.type).toBe('password');
     expect(await screen.findByText(/fingerprint f00dbabe/)).toBeInTheDocument();
     expect(document.body.textContent).not.toContain('***');
+  });
+
+  it('tests the saved AI servers with no OpenAI key saved', async () => {
+    view = makeView({ keySet: false });
+    await renderBooksSettingsPanel('metadata');
+    await keyField();
+    const button = await screen.findByRole('button', { name: 'Test Connection' });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    expect(await screen.findByText(/Answered: Ollama/)).toBeInTheDocument();
+    expect(aiTests).toBe(1);
+  });
+
+  it('shows a failed AI test as an error with its reason', async () => {
+    aiTestReply = { success: false, message: 'No AI server is working: Ollama (down).' };
+    await renderBooksSettingsPanel('metadata');
+    const button = await screen.findByRole('button', { name: 'Test Connection' });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    const alert = (await screen.findByText(/Ollama \(down\)/)).closest('[role="alert"]');
+    expect(alert?.className).toMatch(/error/i);
+  });
+
+  it('asks for a save before testing a typed key', async () => {
+    await renderBooksSettingsPanel('metadata');
+    const field = await keyField();
+    await waitFor(() => expect(field.placeholder).toMatch(/Saved/));
+    fireEvent.change(field, { target: { value: TYPED_KEY } });
+    fireEvent.click(screen.getByRole('button', { name: 'Test Connection' }));
+    expect(await screen.findByText(/Save the new key first/)).toBeInTheDocument();
+    expect(aiTests).toBe(0);
   });
 
   it('stores a typed key on the ai/openai instance, and sends nothing to /config that did not change', async () => {

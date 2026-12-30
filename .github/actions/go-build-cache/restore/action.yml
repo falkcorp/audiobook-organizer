@@ -12,7 +12,7 @@
 #   build cache (~/.cache/go-build), per flavour and exact Go version
 #   (`go env GOVERSION` in module-dir, so a GOTOOLCHAIN pin set by an earlier
 #   step is what the key names):
-#     <os>-<arch>-gobuild-<flavour>-<go>-<go.sum digest>-main-<UTC date>-<6-hour slot>
+#     <os>-<arch>-gobuild2-<flavour>-<go>-<go.sum digest>-main-<UTC date>-<6-hour slot>
 #   Only main saves it (push, schedule, workflow_dispatch on refs/heads/main,
 #   and `save: main`). Every other run, pull requests included, restores
 #   main's newest entry for the flavour and saves nothing: in 2026-11 each
@@ -30,7 +30,8 @@
 #   base's (main's next go-cache-gc job deletes that entry
 #   after the PR closes).
 #
-# The build key family is `gobuild`, not the `gocache` of the scheme before
+# The build key family is `gobuild2`: `gobuild` entries (before 2026-12-30) were
+# compiled with DWARF data, so nothing in them can be reused. It is not the `gocache` of the scheme before
 # 2026-11-28, whose entries also held ~/go/pkg/mod: extracting one of those
 # over a restored module cache would hit Go's read-only module directories.
 # Main's go-cache-gc job deletes the old entries as superseded.
@@ -107,6 +108,14 @@ runs:
         case "$FLAVOUR" in ''|*[!a-z0-9-]*)
           echo "::error::go-build-cache: flavour must be lowercase letters, digits and dashes, got '$FLAVOUR'"; exit 1 ;;
         esac
+        # No DWARF debug data in anything this job compiles from here on. Nothing
+        # in CI reads it (stack traces and profiles don't need it, and `go test`
+        # strips it at link time anyway). Measured 2026-12-30 on a cold -race
+        # build of internal/plugins/maintenance's tests, 4 cores: 348 -> 296 s,
+        # largest compile 8.6 -> 7.0 GiB, build cache 2.9 -> 2.4 GB. It is set
+        # here because the flags are part of every cache entry's key: a flavour's
+        # saver and its readers must agree.
+        echo "GOFLAGS=${GOFLAGS:+$GOFLAGS }-gcflags=all=-dwarf=false" >> "$GITHUB_ENV"
         # ../save prunes build-cache files this job did not use (older than this).
         echo "GO_BUILD_CACHE_JOB_START=$(date -u +%s)" >> "$GITHUB_ENV"
         ver="$(go -C "$MODULE_DIR" env GOVERSION)"
@@ -115,7 +124,7 @@ runs:
         # covered, without depending on untracked files a step may have written.
         sums="$(git ls-files -z -- '*go.sum' | sort -z | xargs -0 sha256sum | sha256sum | cut -c1-16)"
         slot="$(date -u +%F)-$(( 10#$(date -u +%H) / 6 ))"
-        prefix="${RUNNER_OS}-${arch}-gobuild-${FLAVOUR}-${ver}"
+        prefix="${RUNNER_OS}-${arch}-gobuild2-${FLAVOUR}-${ver}"
         mod="${RUNNER_OS}-${arch}-gomod-${sums}"
         key="${prefix}-${sums}-main-${slot}"
         save=false

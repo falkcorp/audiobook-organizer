@@ -21,8 +21,6 @@ import {
 import {
   FilterList as FilterListIcon,
   Upload as UploadIcon,
-  DriveFolderUpload as ManualImportIcon,
-  CreateNewFolder as ImportFolderIcon,
   Delete as DeleteSweepIcon,
   Refresh as RefreshIcon,
   Bookmark as BookmarkIcon,
@@ -73,9 +71,7 @@ interface LibraryToolbarProps {
   onDeletePreset: (preset: SavedFilterPreset) => void;
   onFetchAllUnmatched: () => Promise<void>;
   onResumeReview: () => Promise<void>;
-  onManualImport: () => void;
-  onManualPathImport: () => void;
-  onImportFolder: () => void;
+  onImport: () => void;
   onFilterOpen: () => void;
   onOrganizeLibrary: () => void;
   onFullRescan: () => void;
@@ -111,9 +107,7 @@ export const LibraryToolbar = ({
   onDeletePreset,
   onFetchAllUnmatched,
   onResumeReview,
-  onManualImport,
-  onManualPathImport,
-  onImportFolder,
+  onImport,
   onFilterOpen,
   onOrganizeLibrary,
   onFullRescan,
@@ -170,27 +164,11 @@ export const LibraryToolbar = ({
           <ShowExplicitSwitch onChanged={onAudienceChanged} />
           <Button
             startIcon={<UploadIcon />}
-            onClick={onManualImport}
+            onClick={onImport}
             variant="contained"
             size="small"
           >
-            Import Files
-          </Button>
-          <Button
-            startIcon={<ManualImportIcon />}
-            onClick={onManualPathImport}
-            variant="outlined"
-            size="small"
-          >
-            Manual import
-          </Button>
-          <Button
-            startIcon={<ImportFolderIcon />}
-            onClick={onImportFolder}
-            variant="outlined"
-            size="small"
-          >
-            Import folder
+            Import
           </Button>
           <Button
             startIcon={<FilterListIcon />}

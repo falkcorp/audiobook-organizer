@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -123,8 +124,9 @@ func (s *Service) stages() []stage {
 // authenticators in Order and stops at the first one that returns anything
 // other than ErrNoCredential: a principal is bound (WithPrincipal, the rbac
 // checker, the audit actor), or a Failure is recorded in the context. It
-// writes no response except 503 auth_unavailable when the store cannot be
-// read (SEC-12; never anonymous-with-access). With no user yet it binds
+// writes no response except 503: auth_unavailable when the store cannot be
+// read (SEC-12; never anonymous-with-access), busy when an extension's first
+// sign-in kept losing to other writes (ErrContended). With no user yet it binds
 // nothing (§4.2 item 1): stage 13 then admits only Public and setup routes.
 func (s *Service) Middleware() func(http.Handler) http.Handler {
 	stages := s.stages()
@@ -143,8 +145,13 @@ func (s *Service) Middleware() func(http.Handler) http.Handler {
 			for _, st := range stages {
 				p, fail, err := st.run(r, c)
 				if err != nil {
+					if errors.Is(err, ErrContended) {
+						s.log.Warn("auth: sign-in lost every try to other writes", "authenticator", st.name, "err", err)
+						s.writeUnavailable(w, r, "busy", "Other account changes are landing; try again", 1)
+						return
+					}
 					s.log.Error("auth: credential store unavailable", "authenticator", st.name, "err", err)
-					s.writeUnavailable(w, r)
+					s.writeUnavailable(w, r, "auth_unavailable", "Authentication unavailable", 5)
 					return
 				}
 				if p != nil {
@@ -192,11 +199,11 @@ func (s *Service) bind(ctx context.Context, p *Principal, c ClientInfo) context.
 	return audit.WithActor(ctx, a)
 }
 
-func (s *Service) writeUnavailable(w http.ResponseWriter, r *http.Request) {
+func (s *Service) writeUnavailable(w http.ResponseWriter, r *http.Request, code, title string, retryAfter int) {
 	w.Header().Set("Content-Type", "application/problem+json")
-	w.Header().Set("Retry-After", "5")
+	w.Header().Set("Retry-After", strconv.Itoa(retryAfter))
 	w.WriteHeader(http.StatusServiceUnavailable)
-	if _, err := fmt.Fprintf(w, `{"type":"https://mediacore.dev/problems/auth_unavailable","title":"Authentication unavailable","status":503,"code":"auth_unavailable","instance":%q,"request_id":""}`, r.URL.Path); err != nil {
+	if _, err := fmt.Fprintf(w, `{"type":"https://mediacore.dev/problems/%s","title":%q,"status":503,"code":%q,"instance":%q,"request_id":""}`, code, title, code, r.URL.Path); err != nil {
 		// The client went away mid-answer; the status line is already sent.
 		s.log.Debug("auth: 503 body not written", "err", err)
 	}
@@ -474,7 +481,7 @@ func (s *Service) extensionStage(e Extension) func(*http.Request, ClientInfo) (*
 		if errors.Is(err, ErrNoCredential) {
 			return nil, nil, nil
 		}
-		if errors.Is(err, ErrStoreUnavailable) {
+		if errors.Is(err, ErrStoreUnavailable) || errors.Is(err, ErrContended) {
 			return nil, nil, err
 		}
 		if errors.Is(err, ErrExtensionUnavailable) {

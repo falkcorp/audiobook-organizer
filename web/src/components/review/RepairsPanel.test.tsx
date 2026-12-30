@@ -9,6 +9,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as api from '../../services/api';
+import { listAdminUsers } from '../../services/coreIdentity';
 import type { Book, OperationV2, RepairFixer, RepairOpRef, RepairRow, RepairRowsFilter } from '../../services/api';
 import { RepairsPanel, SKIP_KIND_LABEL } from './RepairsPanel';
 import { useRepairsLane } from './lanes/useRepairsLane';
@@ -17,6 +18,10 @@ import { repairsApplyResult, repairsRowsPage } from '../../test/repairsFixtures'
 import { pagePaths } from '../../lib/pagePaths';
 
 vi.mock('../../services/api');
+vi.mock('../../services/coreIdentity', async (original) => ({
+  ...(await original<typeof import('../../services/coreIdentity')>()),
+  listAdminUsers: vi.fn(),
+}));
 
 const FIXER: RepairFixer = {
   id: 'vg-primary',
@@ -1937,6 +1942,50 @@ describe('RepairsPanel — groups, summaries and API-only fixers', () => {
     await user.click(await screen.findByTestId('repairs-run-trial-mm-robin-titles'));
     await waitFor(() => expect(api.startRepairPlan).toHaveBeenCalledTimes(1));
     expect(api.startRepairPlan).toHaveBeenCalledWith('mm-robin-titles');
+  });
+
+  it('collects the export and the user before it starts a fixer with an input form', async () => {
+    vi.mocked(api.listRepairFixers).mockResolvedValue([{ ...FIXER, input_form: 'audible_export' }]);
+    vi.mocked(api.startRepairPlan).mockResolvedValue({
+      operation_id: 'plan-new',
+      def_id: 'repairs.plan',
+      fixer_id: 'vg-primary',
+      status: 'queued',
+    });
+    const account = (id: string, username: string, status = 'active') => ({
+      id, username, status, email: '', roles: [], created_at: '2026-01-01T00:00:00Z',
+    });
+    vi.mocked(listAdminUsers).mockResolvedValue([
+      account('u-bruce', 'bruce'),
+      account('u-selina', 'selina'),
+      account('u-jason', 'jason', 'disabled'),
+      account('u-sys', '_system'),
+    ]);
+    const user = userEvent.setup();
+    renderPanel();
+    await user.click(await screen.findByTestId('repairs-run-trial-vg-primary'));
+    const dialog = await screen.findByRole('dialog');
+    expect(api.startRepairPlan).not.toHaveBeenCalled();
+    const start = within(dialog).getByRole('button', { name: 'Start trial' });
+
+    await user.upload(
+      within(dialog).getByLabelText('Audible library export'),
+      new File(['[{"asin":"B0GOTHAM01","is_finished":true,"summary":"x"}]'], 'library.json', { type: 'application/json' })
+    );
+    expect(await within(dialog).findByText('library.json: 1 title')).toBeInTheDocument();
+    // No user is preselected.
+    expect(start).toBeDisabled();
+    await user.click(within(dialog).getByLabelText('Import for'));
+    expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual(['bruce', 'selina']);
+    await user.click(screen.getByRole('option', { name: 'selina' }));
+    await user.click(start);
+
+    await waitFor(() => expect(api.startRepairPlan).toHaveBeenCalledTimes(1));
+    expect(api.startRepairPlan).toHaveBeenCalledWith('vg-primary', {
+      target_user_id: 'u-selina',
+      items: [{ asin: 'B0GOTHAM01', is_finished: true }],
+    });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
   it('disables Run trial for an API-only fixer, explains why in a tooltip, and starts nothing', async () => {

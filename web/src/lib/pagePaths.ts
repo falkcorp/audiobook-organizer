@@ -38,6 +38,7 @@ export const pagePaths = {
   collections: `${BOOKS_BASE}/collections`,
   versions: `${BOOKS_BASE}/versions`,
   review: `${BOOKS_BASE}/review`,
+  chapters: `${BOOKS_BASE}/chapters`,
   profile: `${BOOKS_BASE}/profile`,
 } as const;
 
@@ -49,6 +50,11 @@ export function withQuery(path: string, query?: string): string {
 /** One book's detail page. The id is URL-encoded. */
 export function bookPath(id: string | number, query?: string): string {
   return withQuery(`${pagePaths.library}/${encodeURIComponent(String(id))}`, query);
+}
+
+/** The library with its Import dialog open on one server path. */
+export function importDialogPath(serverPath: string): string {
+  return withQuery(pagePaths.library, new URLSearchParams({ import: '1', import_path: serverPath }).toString());
 }
 
 /** One author's page. */

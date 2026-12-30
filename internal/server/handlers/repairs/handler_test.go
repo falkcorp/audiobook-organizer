@@ -31,17 +31,18 @@ func init() { gin.SetMode(gin.TestMode) }
 // the repairs.Meta it reports; left zero, it sorts after every real group,
 // alphabetically by id.
 type stubFixer struct {
-	id      string
-	group   repairs.GroupID
-	rank    int
-	apiOnly string
+	id        string
+	group     repairs.GroupID
+	rank      int
+	apiOnly   string
+	inputForm repairs.InputForm
 }
 
 func (f stubFixer) ID() string          { return f.id }
 func (f stubFixer) Title() string       { return "Stub " + f.id }
 func (f stubFixer) Description() string { return "stub fixer" }
 func (f stubFixer) Meta() repairs.Meta {
-	return repairs.Meta{Group: f.group, Rank: f.rank, Summary: "Stub summary of " + f.id, APIOnly: f.apiOnly}
+	return repairs.Meta{Group: f.group, Rank: f.rank, Summary: "Stub summary of " + f.id, APIOnly: f.apiOnly, InputForm: f.inputForm}
 }
 func (f stubFixer) Plan(context.Context, json.RawMessage, repairs.Reporter) ([]repairs.Row, error) {
 	return nil, nil
@@ -226,7 +227,7 @@ func TestListFixers_GroupedOrderSummaryAndAPIOnly(t *testing.T) {
 		{id: "harley", group: repairs.GroupImports, rank: 2, apiOnly: "Needs an export file."},
 		{id: "joker", group: repairs.GroupTitles, rank: 2},
 		{id: "bane", group: repairs.GroupDuplicates, rank: 1},
-		{id: "penguin", group: repairs.GroupTitles, rank: 1},
+		{id: "penguin", group: repairs.GroupTitles, rank: 1, inputForm: repairs.InputFormAudibleExport},
 	} {
 		require.NoError(t, reg.Register(f))
 	}
@@ -267,6 +268,8 @@ func TestListFixers_GroupedOrderSummaryAndAPIOnly(t *testing.T) {
 	}
 	require.NotContains(t, raw.Data.Fixers[0], "api_only_reason", "omitted when the fixer plans with no params")
 	require.Contains(t, raw.Data.Fixers[3], "api_only_reason")
+	require.NotContains(t, raw.Data.Fixers[0], "input_form")
+	require.Equal(t, "audible_export", raw.Data.Fixers[1]["input_form"])
 }
 
 // A second identical request is answered with the run already going.
