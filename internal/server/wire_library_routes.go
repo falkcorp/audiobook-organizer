@@ -106,6 +106,7 @@ func (s *Server) wireLibraryRoutes(
 	protected.DELETE("/books/:id/status", readingH.ClearBookStatus)
 	protected.POST("/books/:id/status/repair", readingH.RepairBookStatus)
 	protected.GET("/me/:status", readingH.ListByStatus)
+	protected.GET("/me/reading-history", s.perm(auth.PermLibraryView), s.newReadingHistoryHandler().Get)
 
 	// Playlists
 	protected.GET("/playlists", s.perm(auth.PermLibraryView), playlistH.ListPlaylists)

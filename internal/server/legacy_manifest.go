@@ -665,6 +665,7 @@ func legacyManifestRows() []legacyRow {
 		{http.MethodDelete, "/api/v1/master-lists/:id", pMasterList, fRated},
 		{http.MethodGet, "/api/v1/master-lists/elsewhere", pMasterList, fRated},
 		{http.MethodGet, "/api/v1/me/:status", pAuth, fRated},
+		{http.MethodGet, "/api/v1/me/reading-history", pAtom("library.view"), fRated},
 		{http.MethodGet, "/api/v1/merge/combine-journal", pAtom("library.view"), fRated},
 		{http.MethodGet, "/api/v1/merge/sibling-journal", pAtom("library.view"), fRated},
 		{http.MethodPost, "/api/v1/merge/sibling-undo/:journal_id", pAtom("library.edit_metadata"), fRated},
