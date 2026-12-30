@@ -2495,7 +2495,13 @@ func extractSeriesNumberFromTitle(title string) string {
 // This avoids false rejections for unrelated books with matching
 // non-digit content (e.g. two books titled "Untitled" — no digits, so
 // the function returns false and the pair is allowed through).
+//
+// A Chinese, Japanese or Korean volume mark counts as digits
+// (wideVolumesConflict).
 func titlesDifferOnlyInDigits(a, b string) bool {
+	if wideVolumesConflict(a, b) {
+		return true
+	}
 	// Normalize: replace each digit with a space, then collapse runs of
 	// whitespace, then trim. Replacing (rather than dropping) digits
 	// avoids "title12" and "title" producing different strippeds when
@@ -4804,7 +4810,7 @@ func minLevenshteinBetweenForms(a, b []string) int {
 	minDist := 1 << 30
 	for _, x := range a {
 		for _, y := range b {
-			d := levenshteinDistance(x, y)
+			d := titleEdits(x, y)
 			if d < minDist {
 				minDist = d
 				if minDist == 0 {
