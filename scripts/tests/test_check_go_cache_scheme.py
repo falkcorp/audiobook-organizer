@@ -272,7 +272,9 @@ class RepoCopy(unittest.TestCase):
         self.assertTrue(any("no event field" in x for x in e), e)
 
     def test_sweep_gaining_a_trigger_fails(self) -> None:
-        e = self.edit(cgc.CLOSED_SWEEP, "  workflow_dispatch:\n", "  pull_request:\n  workflow_dispatch:\n")
+        e = self.edit(
+            cgc.CLOSED_SWEEP, "  workflow_dispatch:\n", "  pull_request:\n  workflow_dispatch:\n"
+        )
         self.assertTrue(any("triggers must be exactly" in x for x in e), e)
 
     def test_expression_inside_run_fails(self) -> None:
@@ -284,9 +286,7 @@ class RepoCopy(unittest.TestCase):
         self.assertTrue(any("only as a whole env value" in x for x in e), e)
 
     def test_sweep_selection_drifting_from_the_shared_block_fails(self) -> None:
-        e = self.edit(
-            cgc.CLOSED_SWEEP, "int(m[1]) in closed", "int(m[1]) not in closed"
-        )
+        e = self.edit(cgc.CLOSED_SWEEP, "int(m[1]) in closed", "int(m[1]) not in closed")
         self.assertTrue(any("SHARED block verbatim" in x for x in e), e)
 
     def test_sweep_gaining_contents_write_fails(self) -> None:
