@@ -1,4 +1,4 @@
-// file: web/src/components/common/contextMenu/ContextMenuHint.tsx
+// file: core/web/packages/ui-kit/src/components/contextMenu/ContextMenuHint.tsx
 // guid: 47bc7e2d-39e4-45cb-ba28-2547067d3b9f
 //
 // The last line of every right-click menu: how to get the browser's own menu
