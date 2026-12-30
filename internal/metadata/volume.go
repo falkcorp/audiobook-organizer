@@ -7,36 +7,92 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 var (
+	// Each pattern takes the whole token after its marker: digits, or a word
+	// that only counts when romanVolume reads it as a numeral.
 	volumePatterns = []*regexp.Regexp{
-		regexp.MustCompile(`(?i)\bvol(?:ume)?\.?\s*(\d+|[ivxlcdm]+)`),
-		regexp.MustCompile(`(?i)\bbook\.?\s*(\d+|[ivxlcdm]+)`),
-		regexp.MustCompile(`(?i)\bbk\.?\s*(\d+|[ivxlcdm]+)`),
-		regexp.MustCompile(`(?i)\bpart\.?\s*(\d+|[ivxlcdm]+)`),
-		regexp.MustCompile(`(?i)#\s*(\d+|[ivxlcdm]+)`),
+		regexp.MustCompile(`(?i)\bvol(?:ume)?\.?(\s*)(\d+|\pL+)`),
+		regexp.MustCompile(`(?i)\bbook\.?(\s*)(\d+|\pL+)`),
+		regexp.MustCompile(`(?i)\bbk\.?(\s*)(\d+|\pL+)`),
+		regexp.MustCompile(`(?i)\bpart\.?(\s*)(\d+|\pL+)`),
+		regexp.MustCompile(`#(\s*)(\d+|\pL+)`),
 	}
 	seriesVolumeIndicatorRegex = regexp.MustCompile(`(?i)\b(vol(?:ume)?|book|bk|part)\b`)
-	seriesHashVolumeRegex      = regexp.MustCompile(`#\s*(\d+|[ivxlcdm]+)\b`)
+	seriesHashVolumeRegex      = regexp.MustCompile(`#\s*(\d+|[ivxlIVXL]+)\b`)
+	// canonicalRoman is a well-formed numeral up to 49. Series do not run
+	// further in numerals, while the letters beyond it spell words and labels:
+	// "Book C", "Part D", "Book CD", "mix", "Liv".
+	canonicalRoman = regexp.MustCompile(`(?i)^(?:x{0,3}|xl)(?:ix|iv|v?i{0,3})$`)
+	// pronounBefore is what stands before the marker in "The Book I Wrote",
+	// where "I" is the narrator, not a number.
+	pronounBefore = regexp.MustCompile(`(?i)\b(?:the|this|that|a|any|every|first|last|only)\s+$`)
+	// bestsellerRank follows the "#1" of a blurb.
+	bestsellerRank = regexp.MustCompile(`(?i)^\s+(?:(?:new york times|nyt|usa today|wall street journal|sunday times|washington post|amazon|audible|kindle|international|internationally|national|global|worldwide)\b|best[\s-]?sell)`)
 )
 
 // DetectVolumeNumber returns the first volume number found in a string.
-// It understands patterns like "Vol. 01", "Volume 1", "Book 2", "Bk. 3", and "#4".
+// It understands patterns like "Vol. 01", "Volume 1", "Book IV", "Bk. 3", and
+// "#4". A Roman numeral must be the whole word after its marker: "Book Cedar"
+// has no number.
 func DetectVolumeNumber(text string) int {
 	for _, pattern := range volumePatterns {
-		matches := pattern.FindStringSubmatch(text)
-		if len(matches) > 1 {
-			token := matches[1]
+		for _, m := range pattern.FindAllStringSubmatchIndex(text, -1) {
+			before, marker, after := text[:m[0]], text[m[0]:m[2]], text[m[1]:]
+			token := text[m[4]:m[5]]
 			if value, err := strconv.Atoi(token); err == nil {
+				if marker == "#" && value == 1 && bestsellerRank.MatchString(after) {
+					continue
+				}
 				return value
 			}
-			if roman := romanToInt(token); roman > 0 {
-				return roman
+			if n := romanVolume(before, marker, text[m[2]:m[3]], token, after); n > 0 {
+				return n
 			}
 		}
 	}
 	return 0
+}
+
+// romanVolume reads token as the Roman numeral after a volume marker, or 0 when
+// it is a word there. gap is the space between the two.
+func romanVolume(before, marker, gap, token, after string) int {
+	if !canonicalRoman.MatchString(token) {
+		return 0
+	}
+	// Joined to its marker a numeral shows only by its capitals: "BookIV",
+	// not "parti".
+	if last := marker[len(marker)-1]; gap == "" && last != '.' && last != '#' &&
+		(token != strings.ToUpper(token) || marker == strings.ToUpper(marker)) {
+		return 0
+	}
+	if len(token) == 1 {
+		// "Book I've", "Part X-ray".
+		next, size := utf8.DecodeRuneInString(after)
+		if strings.ContainsRune("'’-", next) {
+			if r, _ := utf8.DecodeRuneInString(after[size:]); unicode.IsLetter(r) {
+				return 0
+			}
+		}
+		if strings.EqualFold(token, "i") && isPronoun(before, after) {
+			return 0
+		}
+	}
+	return romanToInt(token)
+}
+
+// isPronoun reports that the "I" between before+marker and after is the
+// narrator: "the first book I read", "The Book I Wrote".
+func isPronoun(before, after string) bool {
+	rest := strings.TrimLeft(after, " \t")
+	if rest == after || rest == "" || strings.HasPrefix(strings.ToLower(rest), "of ") {
+		return false
+	}
+	r, _ := utf8.DecodeRuneInString(rest)
+	return unicode.IsLower(r) || unicode.IsLetter(r) && pronounBefore.MatchString(before)
 }
 
 func extractSeriesFromVolumeString(value string) (string, int) {

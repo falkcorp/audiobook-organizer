@@ -134,6 +134,7 @@ func BuildMetadataFromTaglibMap(tags map[string][]string, filePath string, metaL
 	// the movement tags iTunes uses, then fall back to splitting the
 	// album name on " - ".
 	metadata.Series = get("SERIES", "SERIESNAME", "SERIES_NAME", "TXXX:SERIES", "MOVEMENTNAME", "MOVEMENT")
+	seriesTag := metadata.Series
 	if idxStr := get("SERIES_INDEX", "SERIESINDEX", "TXXX:SERIES_INDEX", "MOVEMENTNUMBER", "MOVEMENT_NUMBER"); idxStr != "" {
 		if idx, err := strconv.Atoi(strings.TrimSpace(idxStr)); err == nil && idx > 0 {
 			metadata.SeriesIndex = idx
@@ -165,6 +166,9 @@ func BuildMetadataFromTaglibMap(tags map[string][]string, filePath string, metaL
 				metadata.SeriesIndex = idx
 			}
 		}
+	}
+	if metadata.Series != seriesTag && namesNoSeries(metadata.Series) {
+		metadata.Series = ""
 	}
 	if metadata.SeriesIndex == 0 {
 		metadata.SeriesIndex = DetectVolumeNumber(metadata.Title)

@@ -446,6 +446,10 @@ func BuildMetadataFromTag(m tag.Metadata, filePath string, metaLog logger.Logger
 		}
 	}
 	metadata.SeriesGuessed = metadata.Series != "" && seriesSource != "raw.series" && seriesSource != "comment-extraction"
+	if metadata.SeriesGuessed && namesNoSeries(metadata.Series) {
+		metadata.Series = "" // still guessed: the file has no series tag
+		delete(fieldSources, "series")
+	}
 
 	if metadata.SeriesIndex == 0 {
 		metadata.SeriesIndex = DetectVolumeNumber(metadata.Title)
