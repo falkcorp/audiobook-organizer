@@ -3979,7 +3979,7 @@ Parallelism.reason = "I/O-bound: point reads and ffprobe header reads"
 
 == books.repairs.maintenance.missing-series
 Title = "Fix books whose series was deleted"
-Help = "Books that point at a series the library no longer has, so they show none. One row per book, with the series it proposes and where the name comes from: the change history of the deleted series, another version of the book, the file tags or the folder. Rows whose sources disagree, or that only a folder names, are marked for review. Where nothing gives a name, the dead link is cleared. Books in the trash and locked series are left alone. Apply links the book to the series of that name and author, and creates it when there is none."
+Help = "Books that point at a series the library no longer has, so they show none. One row per book, with the series it proposes and where the name comes from: the change history of the deleted series, another version of the book, the file tags, the folder or the other books of the same deleted series. Rows whose sources disagree, whose name looks like a title or a part, or that only a folder or other books name, are marked for review. Where nothing gives a name, the dead link is cleared. Books in the trash and locked series are left alone. Apply links the book to the series of that name and author, and creates it when there is none."
 Effects.declared = true
 Effects.writes = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"} {Module="books" Kind="series"} {Module="books" Kind="operations"}]
 Effects.perItem = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"}]
