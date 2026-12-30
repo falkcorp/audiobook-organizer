@@ -2273,7 +2273,7 @@ into one of the curated sections below, is a normal direct edit.
       all and still fails (not passes) when `web/` depends on a package that has
       no tarball.
 
-- [ ] **`internal/scanner` suite hangs under `-race`** in `TestProcessBooksParallel_UntaggedProvenSequenceOverCeiling` (`internal/scanner/chapter_grouping_test.go`), reproduced on R1-15's head (`b91bfec17`) with no R1-34 changes, so it predates the service registry work.
+- [x] **`internal/scanner` suite hangs under `-race`** (Done 2026-12-30: slow, not hung. The fixture's files each started the real ffprobe; the test took 38 s and now takes about 6 s.) in `TestProcessBooksParallel_UntaggedProvenSequenceOverCeiling` (`internal/scanner/chapter_grouping_test.go`), reproduced on R1-15's head (`b91bfec17`) with no R1-34 changes, so it predates the service registry work.
   - Repro: `go test -race -count=1 -timeout 240s -v ./internal/scanner/` panics with `test timed out after 4m0s`, running tests: that one (the goroutines are stuck in `ProcessBooksParallel`, `scanner.go` around line 1463, with pebble background goroutines alive). Seen at both 240 s and the default 10 m timeout.
   - The test alone passes: `go test -race -count=1 -run TestProcessBooksParallel_UntaggedProvenSequenceOverCeiling ./internal/scanner/` takes about 41 s. So it is either a hang that depends on state left by earlier tests in the package, or a test slow enough under `-race` to exhaust the suite's budget. Not diagnosed.
 
@@ -4572,7 +4572,7 @@ into one of the curated sections below, is a normal direct edit.
       and fix the caveat comment in `internal/scanner/store.go`.
 
 - [ ] **SEARCH-V2-R4** #3801 round-4 follow-ups: (SF3) the swap's `ev.IsKnownAuthor(title)` and `knownAuthorFolder` read `nameEvidence`, which answers an authority read fault as "not known" without setting `resolveOpts.fault`, so during a fault a row fetched with the swap or the folder author reads stale and is re-asked — route both through the fault-aware path so `matchSearchFingerprint` judges both readings. (SF2) the bare `copyN` rule in `IsUnsearchableTitle` and `apocalypse` in `authorjunk.taglineGenreEnds` are not behind `NameEvidence.Verbatim`, so rows whose questions change only through them read stale (re-asked once) instead of matching as prior.
-- [ ] **TEST-SCANNER-WALLTIME** `go test -short ./internal/scanner/` takes ~6.5–10 min of wall time at ~26% CPU (587s alone, 2026-10-06), so it brushes go test's 10-minute default whenever the machine is busy (a full `go test ./...` timed out there). Find the sleep/timeout-bound tests and make them event-driven, or split the package's slow tests behind a tag.
+- [x] **TEST-SCANNER-WALLTIME** (Done 2026-12-30: ffprobe started once per placeholder file, fixed 2 s and 5 s AI batch pauses, and byte-by-byte reads of 5 MB sparse fixtures; see internal/testutil/quickprobe.) `go test -short ./internal/scanner/` takes ~6.5–10 min of wall time at ~26% CPU (587s alone, 2026-10-06), so it brushes go test's 10-minute default whenever the machine is busy (a full `go test ./...` timed out there). Find the sleep/timeout-bound tests and make them event-driven, or split the package's slow tests behind a tag.
 
 - [ ] **FETCH-QUERY-1** Series-and-number matching for titles that name only a
       series slot ("Some Series 03", "Series Book NN" with no name): the
