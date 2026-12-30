@@ -6,13 +6,17 @@ package server
 import (
 	"context"
 	"fmt"
-	"io"
 	"net/http"
+	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/audio"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/gin-gonic/gin"
 )
+
+// audioSampleTimeout bounds one clip's ffmpeg run. It was a bare 120 until
+// 2026-12-30, which is 120 nanoseconds, so no clip ever played.
+const audioSampleTimeout = 2 * time.Minute
 
 // handleAudioSample streams a short MP3 clip from an audiobook file.
 //
@@ -42,23 +46,28 @@ func (s *Server) handleAudioSample(c *gin.Context) {
 		Duration: dur,
 	}
 
-	ctx, cancel := context.WithTimeout(c.Request.Context(), 120)
+	ctx, cancel := context.WithTimeout(c.Request.Context(), audioSampleTimeout)
 	defer cancel()
 
-	c.Header("Content-Type", "audio/mpeg")
-	c.Header("Cache-Control", "no-store")
-	c.Status(http.StatusOK)
-
-	// Stream the audio sample via gin's streaming interface
-	c.Stream(func(w io.Writer) bool {
-		err := audio.ExtractSample(ctx, req, func(buf []byte) (int, error) {
-			return w.Write(buf)
-		})
-		if err != nil {
-			// Log error but don't try to write to response (headers already sent)
-			c.Error(fmt.Errorf("audio sample extraction: %w", err))
-			return false
+	// The headers go out with the first audio, so a clip that cannot be made is
+	// an error response rather than an empty 200.
+	err = audio.ExtractSample(ctx, req, func(buf []byte) (int, error) {
+		if !c.Writer.Written() {
+			c.Header("Content-Type", "audio/mpeg")
+			c.Header("Cache-Control", "no-store")
+			c.Status(http.StatusOK)
 		}
-		return true
+		n, err := c.Writer.Write(buf)
+		c.Writer.Flush()
+		return n, err
 	})
+	if err == nil {
+		return
+	}
+	err = fmt.Errorf("audio sample extraction: %w", err)
+	if c.Writer.Written() {
+		_ = c.Error(err) // too late for an error response
+		return
+	}
+	httputil.InternalError(c, "failed to extract the audio sample", err)
 }
