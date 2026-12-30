@@ -41,14 +41,16 @@ func (p *runPoints) Release(_ context.Context, name string) error {
 
 type pointWriter struct {
 	t7Writer
-	probe *batchApplyCtxProbe
+	probe   *batchApplyCtxProbe
+	journal *string // the operation id the writer journals under
 }
 
 func (w pointWriter) Ready() error                                               { return nil }
 func (w pointWriter) OpenBatchApply(context.Context) (batchApplyRun, error)      { return w.probe, nil }
 func (w pointWriter) FlushActivityOp(string)                                     {}
 func (w pointWriter) EmitActivityInfo(string, string, string, string, ...string) {}
-func (w pointWriter) WriteBackBooks(_ context.Context, _ string, ids []string, _ bool, _ int, _ operations.ProgressReporter, done func(string)) error {
+func (w pointWriter) WriteBackBooks(_ context.Context, opID string, ids []string, _ bool, _ int, _ operations.ProgressReporter, done func(string)) error {
+	*w.journal = opID
 	for _, id := range ids {
 		done(id)
 	}
@@ -57,10 +59,12 @@ func (w pointWriter) WriteBackBooks(_ context.Context, _ string, ids []string, _
 
 type organizePointWriter struct {
 	t7Writer
-	rec recordingOrganizeWriter
+	rec     recordingOrganizeWriter
+	journal *string
 }
 
 func (w *organizePointWriter) PerformOrganize(ctx context.Context, r *OrganizeRequest, l logger.Logger) (*organizer.Stats, error) {
+	*w.journal = r.OperationID
 	return w.rec.PerformOrganize(ctx, r, l)
 }
 
@@ -68,11 +72,12 @@ func TestWriteRunRestorePoints(t *testing.T) {
 	withBulkApplyCapServer(t, 100)
 	s := &Server{dedupHandler: deduphandler.New(nil, nil, &database.EmbeddingStore{}, taskstart.Starter{}, nil, struct{ deduphandler.DedupEngine }{}, nil, nil)}
 	deps := t7TestDeps(t)
+	var journal string
 	deps.NewWriter = func(rc *tasks.RC) t7Writer {
 		if rc.Kind() == t7KindFor(libraryOrganizeOpID) {
-			return &organizePointWriter{}
+			return &organizePointWriter{journal: &journal}
 		}
-		return pointWriter{probe: &batchApplyCtxProbe{seen: map[string][2]bool{}}}
+		return pointWriter{probe: &batchApplyCtxProbe{seen: map[string][2]bool{}}, journal: &journal}
 	}
 	for _, tc := range []struct {
 		d       tasks.Definition
@@ -87,6 +92,7 @@ func TestWriteRunRestorePoints(t *testing.T) {
 	} {
 		t.Run(string(tc.d.Kind()), func(t *testing.T) {
 			p := &runPoints{refusal: tc.refusal}
+			journal = ""
 			s.SetRestorePoints(p)
 			h := &renewHost{FakeRun: taskstest.NewFakeRun(context.Background(), tc.d.Kind())}
 			_, task, _, _ := tc.d.(interface {
@@ -95,6 +101,9 @@ func TestWriteRunRestorePoints(t *testing.T) {
 			raw, err := task.Run(tasks.NewRC(h), json.RawMessage(tc.params))
 			require.NoError(t, err)
 			require.Equal(t, []string{string(h.RunID())}, p.taken)
+			if kind := tc.d.Kind(); kind == t7KindFor(libraryOrganizeOpID) || kind == t7KindFor(bulkWriteBackOpID) {
+				require.Equal(t, string(h.RunID()), journal, "a run's changes are journaled under its own id")
+			}
 			if tc.refusal != nil {
 				require.Empty(t, p.released)
 				require.NotContains(t, string(raw), "restore_point")

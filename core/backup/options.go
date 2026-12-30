@@ -61,6 +61,7 @@ type Store interface {
 	TakeRestorePoint(context.Context, string, string, uint64, ...storage.PointSource) (storage.Checkpoint, error)
 	UpdateRestorePoint(context.Context, string, time.Duration) error
 	RestorePoints(context.Context) ([]storage.Checkpoint, error)
+	OpenReadOnly(ctx context.Context, dir string) (*storage.ReadOnlyDB, error)
 	// Checkpoint writes a consistent copy of the store into dir (which must not
 	// exist and must be on the store's filesystem), private: 0700 directories,
 	// 0600 files.
@@ -377,9 +378,10 @@ func (o *Options) validate() error {
 // while another holder has it (§5B.6; the tasks layer holds the same resource
 // by declaration, so this is the guard for direct callers).
 type Svc struct {
-	o        Options
-	pointsMu sync.Mutex // serialize journal trim with restore point publication
-	hold     sync.Mutex // the backup resource
+	o           Options
+	pointsMu    sync.Mutex // serialize journal trim with restore point publication
+	pointReadMu sync.Mutex // one ReadPoint at a time
+	hold        sync.Mutex // the backup resource
 
 	// hooked: o.Stager runs a per-request BeforeStageFunc (stagehook.go), so a
 	// context that carries one is staged; otherwise StageRestore refuses it

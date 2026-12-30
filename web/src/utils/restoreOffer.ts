@@ -2,7 +2,7 @@
 // guid: b86b9074-a17a-44db-b400-ae1d97547a8e
 
 import { ApiError } from '../services/apiError';
-import type { RestoreFileRevertFailure, RestoreOffer } from '../services/api';
+import type { RestoreOffer, RestoreRunFailure } from '../services/api';
 
 /** The restore offer in a run's stored result (GET /operations/:id/result), or null. */
 export function parseRestoreOffer(resultData: unknown): RestoreOffer | null {
@@ -21,12 +21,11 @@ export function formatPointTime(takenAt: string): string {
   return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
-/** The 409 a restore answers when its file revert did not finish (nothing restarted). */
-export function fileRevertFailure(err: unknown): RestoreFileRevertFailure | null {
+/** The 409 a restore answers when its run did not finish (nothing restarted). */
+export function restoreRunFailure(err: unknown): RestoreRunFailure | null {
   if (!(err instanceof ApiError) || err.status !== 409) return null;
-  const data = err.data as Partial<RestoreFileRevertFailure> | undefined;
-  if (!data || !Array.isArray(data.failures)) return null;
-  return data as RestoreFileRevertFailure;
+  const data = err.data as Partial<RestoreRunFailure> | undefined;
+  return data?.run_id ? (data as RestoreRunFailure) : null;
 }
 
 /** A readable line for a failed restore request or preview. */

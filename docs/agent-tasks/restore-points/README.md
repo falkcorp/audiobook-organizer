@@ -39,9 +39,12 @@ Read [`../HANDOFF.md`](../HANDOFF.md) sections 1 to 5 first (setup, build, rules
 ## Holes found in review (each task handles its own)
 
 - **A DB restore does not move files back.** Organize renames files. Restoring only the DB
-  would point rows at paths that no longer exist. A restore first runs the run's own
-  operation revert (`RevertOperation`, `internal/server/operation_revert_on_core.go`),
-  and refuses the DB restore, listing failures, if any file revert fails. (TASK-04)
+  would point rows at paths that no longer exist. The run's own
+  journal cannot drive the way back: many moves are not journaled, and later runs are undone
+  too. So a restore compares the point's database with the live one
+  (`PebbleStore.PathsChangedSince`), moves the files back, all or none
+  (`internal/audiobooks/restore_files.go`), and only then stages the DB. (TASK-04, redone
+  before TASK-06)
 - **A restore drops every write after the point**, including other jobs and user edits.
   The restore preview lists the other runs that wrote since the point and needs typed
   confirmation; the old live DB is kept as the restore's `previous/` (existing
