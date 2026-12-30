@@ -57,7 +57,8 @@ func (svc *AudiobookService) GetAudiobook(ctx context.Context, id string) (*data
 
 	authorName, seriesName := resolveAuthorAndSeriesNames(svc.store, book)
 
-	meta := svc.extractBookFileMetadata(book, authorName)
+	audioPath := svc.recordedFile(book)
+	meta := svc.extractBookFileMetadata(book, audioPath, authorName)
 
 	// Backfill duration from the file when the stored row has none. Only the
 	// derived field is written, onto a row the store re-reads (fillMediaInfo),
@@ -65,7 +66,7 @@ func (svc *AudiobookService) GetAudiobook(ctx context.Context, id string) (*data
 	// was read before ffprobe and the tag read, and a whole-struct save of it
 	// reverted any apply or edit that landed in between.
 	if book.FilePath != "" && book.Duration == nil && svc.fileProbeIsWholeBook(book.ID) {
-		if mi, miErr := extractMediaInfo(book.FilePath); miErr == nil && mi.Duration > 0 {
+		if mi, miErr := extractMediaInfo(audioPath); miErr == nil && mi.Duration > 0 {
 			book.Duration = &mi.Duration
 			if fresh := svc.fillMediaInfo(book.ID, database.BookMediaInfoPatch{Duration: &mi.Duration}); fresh != nil {
 				book = fresh
@@ -116,13 +117,14 @@ func (svc *AudiobookService) GetAudiobookTags(ctx context.Context, id string, co
 		"tags": map[string]database.MetadataProvenanceEntry{},
 	}
 
-	meta := svc.extractBookFileMetadata(book, authorName)
+	audioPath := svc.recordedFile(book)
+	meta := svc.extractBookFileMetadata(book, audioPath, authorName)
 
 	// Backfill empty media_info from the file when DB fields are missing. As
 	// in GetAudiobook, only the derived still-empty fields are written
 	// (fillMediaInfo), never the whole struct read before ffprobe.
 	if book.FilePath != "" && (book.Codec == nil || book.Bitrate == nil || book.SampleRate == nil) {
-		if mi, err := extractMediaInfo(book.FilePath); err == nil {
+		if mi, err := extractMediaInfo(audioPath); err == nil {
 			var patch database.BookMediaInfoPatch
 			if book.Codec == nil && mi.Codec != "" {
 				book.Codec = &mi.Codec
@@ -184,7 +186,7 @@ func (svc *AudiobookService) GetAudiobookTags(ctx context.Context, id string, co
 		if err != nil {
 			slog.Warn("GetAudiobookTags failed to load comparison book", "compareID", compareID, "err", err)
 		} else if compBook != nil && compBook.FilePath != "" {
-			if cm, err := metadata.ExtractMetadata(compBook.FilePath, nil); err == nil {
+			if cm, err := metadata.ExtractMetadata(svc.recordedFile(compBook), nil); err == nil {
 				comparisonValues = buildComparisonValuesFromMetadata(&cm)
 			} else {
 				slog.Warn("GetAudiobookTags failed to extract comparison metadata for", "compBook", compBook.FilePath, "err", err)
@@ -223,19 +225,30 @@ func (svc *AudiobookService) fillMediaInfo(id string, patch database.BookMediaIn
 	return fresh
 }
 
-func (svc *AudiobookService) extractBookFileMetadata(book *database.Book, authorName string) metadata.Metadata {
+// recordedFile is the file listeners are played for book, which can be another
+// one than book.FilePath (metafetch.RecordedFile).
+func (svc *AudiobookService) recordedFile(book *database.Book) string {
+	rows, err := svc.store.GetBookFiles(book.ID)
+	if err != nil {
+		singleLog.Warn("could not read the file records of book %s, using its own path: %v", book.ID, err)
+		return book.FilePath
+	}
+	return metafetch.RecordedFile(book, rows)
+}
+
+func (svc *AudiobookService) extractBookFileMetadata(book *database.Book, path, authorName string) metadata.Metadata {
 	var meta metadata.Metadata
-	if book == nil || book.FilePath == "" {
+	if path == "" {
 		return meta
 	}
 
-	m, err := metadata.ExtractMetadata(book.FilePath, nil)
+	m, err := metadata.ExtractMetadata(path, nil)
 	if errors.Is(err, fs.ErrNotExist) {
-		singleLog.Debug("book %s has a missing media path: %s", book.ID, book.FilePath)
+		singleLog.Debug("book %s has a missing media path: %s", book.ID, path)
 		return meta
 	}
 	if err != nil {
-		slog.Warn("audiobook_service failed to extract metadata for", "book", book.FilePath, "err", err)
+		slog.Warn("audiobook_service failed to extract metadata for", "book", path, "err", err)
 		return meta
 	}
 

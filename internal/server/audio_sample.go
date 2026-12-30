@@ -11,6 +11,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/audio"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
+	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/gin-gonic/gin"
 )
 
@@ -37,11 +38,17 @@ func (s *Server) handleAudioSample(c *gin.Context) {
 		return
 	}
 
+	rows, err := s.Ops().GetBookFiles(book.ID)
+	if err != nil {
+		httputil.InternalError(c, "failed to read the book's files", err)
+		return
+	}
+
 	start := httputil.ParseQueryInt(c, "start", 0)
 	dur := httputil.ParseQueryInt(c, "duration", audio.SampleDefault)
 
 	req := &audio.SampleRequest{
-		FilePath: book.FilePath,
+		FilePath: metafetch.RecordedFile(book, rows),
 		Start:    start,
 		Duration: dur,
 	}
