@@ -11,6 +11,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"sync"
 
 	"github.com/gin-gonic/gin"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -66,7 +67,7 @@ type Tool struct {
 	Name        string
 	Title       string
 	Description string
-	Group       Group
+	Group       Group             // "" is always on
 	Needs       []auth.Permission // all of them
 	Own         bool              // about the caller's own records, so someone must be signed in
 	ReadOnly    bool
@@ -115,10 +116,12 @@ func define[In, Out any](t Tool, run func(*Call, In) (Out, error)) Tool {
 	return t
 }
 
+const whereSwitches = "the person can turn them on in the web app, on their profile page under \"What AI apps may do for me\""
+
 // lacks says why the caller may not use a tool, "" when they may.
 func (c *Call) lacks(t Tool) string {
-	if !c.on[t.Group] {
-		return "the " + string(t.Group) + " tools are switched off for AI apps"
+	if t.Group != "" && !c.on[t.Group] {
+		return "the " + string(t.Group) + " tools are switched off for AI apps; " + whereSwitches
 	}
 	if t.Own && !c.SignedIn {
 		return "nobody is signed in"
@@ -162,6 +165,9 @@ type callKey struct{}
 type Handler struct {
 	deps *Deps
 	http http.Handler
+	// accessMu makes a change of switches one read and write, so two quick
+	// ones both count.
+	accessMu sync.Mutex
 }
 
 // New builds the endpoint over deps.
@@ -211,19 +217,14 @@ func (t Tool) sdkTool() *sdk.Tool {
 // Serve answers one MCP request as the signed-in caller. It answers 404 while
 // the endpoint is off, so an app cannot tell it from an older server.
 func (h *Handler) Serve(c *gin.Context) {
-	if h.deps.Enabled == nil || !h.deps.Enabled() {
+	if !h.enabled() {
 		httputil.RespondWithNotFound(c, "page", c.FullPath())
 		return
 	}
 	call := &Call{Caller: h.deps.Caller(c), Ctx: c.Request.Context(), Deps: h.deps}
-	call.on = groupsFor(call.Caller)
+	call.on = h.groupsFor(call.Caller)
 	c.Header("Cache-Control", "no-store")
 	h.http.ServeHTTP(c.Writer, c.Request.WithContext(context.WithValue(call.Ctx, callKey{}, call)))
 }
 
-func groupsFor(c Caller) map[Group]bool {
-	if !c.SignedIn {
-		return map[Group]bool{GroupRead: true}
-	}
-	return defaultOn
-}
+func (h *Handler) enabled() bool { return h.deps.Enabled != nil && h.deps.Enabled() }

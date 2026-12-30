@@ -39,6 +39,9 @@ write-back, cache clearing. The route's answers must not change.
 7. Say "saved; the audio files are still being written" on `ErrWriteBackPending`.
 8. One book per call, on purpose. Bulk edits are not in this version.
 
+Also here (moved from TASK-12): the profile page's AI section lists the person's last 20 AI edits,
+from the edit history's `actor_id` and `via`, each linking to its book.
+
 ## Tests
 
 Apply equals preview, field by field; second use, other user, expiry and a changed book are

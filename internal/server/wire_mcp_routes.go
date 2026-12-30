@@ -4,6 +4,8 @@
 package server
 
 import (
+	"net/http"
+
 	"github.com/gin-gonic/gin"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
@@ -34,6 +36,9 @@ func (s *Server) wireMCPRoutes(protected *gin.RouterGroup, names mcp.Names) {
 	// answers 405.
 	protected.GET("/mcp", h.Serve)
 	protected.DELETE("/mcp", h.Serve)
+	protected.GET("/me/ai-access", h.GetAccess)
+	// A person in the web app only: a key or an AI app must not widen its own reach.
+	s.credRoute(protected, http.MethodPut, "/me/ai-access", h.PutAccess)
 }
 
 // mcpCaller says who an AI app acts as: the signed-in person, narrowed to the

@@ -668,6 +668,8 @@ func legacyManifestRows() []legacyRow {
 		{http.MethodGet, "/api/v1/mcp", pAuth, fRated},
 		{http.MethodPost, "/api/v1/mcp", pAuth, fRated},
 		{http.MethodGet, "/api/v1/me/:status", pAuth, fRated},
+		{http.MethodGet, "/api/v1/me/ai-access", pAuth, fRated},
+		{http.MethodPut, "/api/v1/me/ai-access", pAuth, fRated | fInteractive},
 		{http.MethodGet, "/api/v1/me/reading-history", pAtom("library.view"), fRated},
 		{http.MethodGet, "/api/v1/me/reading-stats", pAtom("library.view"), fRated},
 		{http.MethodGet, "/api/v1/merge/combine-journal", pAtom("library.view"), fRated},
