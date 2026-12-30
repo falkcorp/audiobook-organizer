@@ -47,6 +47,9 @@ type Metadata struct {
 	Genre        string
 	Series       string
 	SeriesIndex  int
+	// SeriesIndexTagged: SeriesIndex is from a tag for the number, not read off
+	// the album, the title or the file name.
+	SeriesIndexTagged bool `json:"-"`
 	// SeriesGuessed: the file has no series tag and names none in its comment.
 	// Series was read off the album or title, so it can be the book's own title.
 	SeriesGuessed bool `json:"-"`
@@ -388,7 +391,7 @@ func BuildMetadataFromTag(m tag.Metadata, filePath string, metaLog logger.Logger
 	// Read series index from custom tags (SERIES_INDEX, MVIN)
 	if seriesIdxStr := getRawString(raw, "SERIES_INDEX", "MVIN", "TXXX:SERIES_INDEX"); seriesIdxStr != "" {
 		if idx, err := strconv.Atoi(strings.TrimSpace(seriesIdxStr)); err == nil && idx > 0 {
-			metadata.SeriesIndex = idx
+			metadata.SeriesIndex, metadata.SeriesIndexTagged = idx, true
 			seriesIndexSource = "raw.series_index"
 			setFieldSource(fieldSources, "series_index", seriesIndexSource)
 		}
@@ -453,7 +456,7 @@ func BuildMetadataFromTag(m tag.Metadata, filePath string, metaLog logger.Logger
 		}
 	}
 	metadata.SeriesGuessed = (metadata.Series != "" || albumNumbered || titleNumbered) && seriesSource != "raw.series" && seriesSource != "comment-extraction"
-	if metadata.SeriesGuessed && namesNoSeries(metadata.Series) {
+	if metadata.SeriesGuessed && NamesNoSeries(metadata.Series) {
 		metadata.Series = "" // still guessed: the file has no series tag
 		delete(fieldSources, "series")
 	}
