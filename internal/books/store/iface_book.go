@@ -270,8 +270,6 @@ type BookLifecycleReader interface {
 
 // BookITunesReader reads iTunes sync work queues.
 type BookITunesReader interface {
-	GetITunesDirtyBooks() ([]Book, error)
-	GetITunesPurgePendingBooks() ([]Book, error)
 }
 
 // BookReader is the read-only slice of Store for callers that only
@@ -332,7 +330,6 @@ type BookMutator interface {
 // BookSyncMarker records that a book has been written out or synced.
 type BookSyncMarker interface {
 	SetLastWrittenAt(id string, t time.Time) error
-	MarkITunesSynced(bookIDs []string) (int64, error)
 }
 
 // BookVersionMutator manipulates a book's version history.

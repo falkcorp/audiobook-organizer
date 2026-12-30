@@ -111,7 +111,6 @@ GO_STRIP_LDFLAGS := -s -w
         build-modules tidy-check genproto-exclude-root module-skew embed-check \
         docker docker-run docker-stop \
         release-dry-run release-snapshot version \
-        build-mtls-bridge build-mtls-bridge-windows \
         manual-smoke smoke-create-books smoke-run-demo \
         rollback
 
@@ -965,16 +964,6 @@ ci-woodpecker:
 
 ci-remote:
 	@CI_NODES="$(CI_NODES)" python3 scripts/ci_remote.py $(CI_REMOTE_ARGS)
-
-## build-mtls-bridge: Build the mTLS bridge binary (macOS)
-build-mtls-bridge:
-	@echo "Building mtls-bridge..."
-	@go build -ldflags="$(LDFLAGS)" -o mtls-bridge ./cmd/mtls-bridge
-
-## build-mtls-bridge-windows: Cross-compile mTLS bridge for Windows amd64
-build-mtls-bridge-windows:
-	@echo "Building mtls-bridge.exe for Windows..."
-	@GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -ldflags="$(LDFLAGS)" -o mtls-bridge.exe ./cmd/mtls-bridge
 
 ## clean: Remove build artifacts
 clean:

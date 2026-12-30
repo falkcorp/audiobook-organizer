@@ -166,10 +166,10 @@ func TestAdvertisedDryRunDefault_PinnedRealJobs(t *testing.T) {
 		// are not recoverable once deleted.
 		{"cleanup-series", true},
 		// backfill-file-hashes held this slot until 2026-09-25, when it and 7
-		// other writing jobs were flipped to preview by default. relink-report
+		// other writing jobs were flipped to preview by default. scan-duplicate-files
 		// still advertises false because its Run ignores dryRun (read-only).
 		{"backfill-file-hashes", true},
-		{"relink-report", false},
+		{"scan-duplicate-files", false},
 	} {
 		job, err := maintenance.Get(tc.jobID)
 		if err != nil {
@@ -216,8 +216,8 @@ func TestRunMaintenanceJob_StartsTheNativeKind(t *testing.T) {
 	server, cleanup := setupTestServer(t)
 	defer cleanup()
 	const (
-		cleanSer = "books.maintenance.cleanup-series " // advertises dry_run=true
-		relink   = "books.maintenance.relink-report "  // advertises dry_run=false
+		cleanSer = "books.maintenance.cleanup-series "       // advertises dry_run=true
+		dupFiles = "books.maintenance.scan-duplicate-files " // advertises dry_run=false
 		repoint  = "books.maintenance.repoint-version-primary "
 		chapters = "books.maintenance.scan-chapter-groups " // advertises no dry_run
 	)
@@ -236,8 +236,8 @@ func TestRunMaintenanceJob_StartsTheNativeKind(t *testing.T) {
 		{"repoint-version-primary", `{"apply":true}`, repoint + `preview {"job_id":"repoint-version-primary"}`},
 		{"repoint-version-primary", `{"dry_run":false}`, repoint + `preview {"job_id":"repoint-version-primary"}`},
 		{"repoint-version-primary", ``, repoint + `preview {"job_id":"repoint-version-primary"}`},
-		{"relink-report", ``, relink + `live {"job_id":"relink-report"}`},
-		{"relink-report", `{"dry_run":true}`, relink + `preview {"job_id":"relink-report"}`},
+		{"scan-duplicate-files", ``, dupFiles + `live {"job_id":"scan-duplicate-files"}`},
+		{"scan-duplicate-files", `{"dry_run":true}`, dupFiles + `preview {"job_id":"scan-duplicate-files"}`},
 		{"scan-chapter-groups", ``, chapters + `live {"job_id":"scan-chapter-groups"}`},
 		{"cleanup-series", `{"dry_run":false,"force":true,"job_id":"dedup-books","fetch_op_ids":["op-a","op-b"],"keep_count":3}`,
 			cleanSer + `live {"fetch_op_ids":["op-a","op-b"],"force":true,"job_id":"cleanup-series","keep_count":3}`},

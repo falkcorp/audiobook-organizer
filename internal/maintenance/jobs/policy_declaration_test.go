@@ -61,7 +61,7 @@ import (
 // older combine and sibling-move journals the undo pointer POST
 // /operations/:id/revert follows. CanResume()==false, so the resumable count
 // stays 7.
-const wantJobCount = 32
+const wantJobCount = 30
 
 // TestEveryJobDeclaresAUsablePolicy: the compile break from adding Policy()
 // guarantees every job AUTHOR was forced to answer, but not that the ANSWER is

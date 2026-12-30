@@ -160,8 +160,8 @@ func TestSites_RunMaintenanceJob(t *testing.T) {
 	do := func(s *Server, ctx context.Context) int {
 		rec := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(rec)
-		c.Params = gin.Params{{Key: "job_id", Value: "relink-report"}}
-		req := httptest.NewRequest(http.MethodPost, "/maintenance/jobs/relink-report", http.NoBody).WithContext(ctx)
+		c.Params = gin.Params{{Key: "job_id", Value: "scan-duplicate-files"}}
+		req := httptest.NewRequest(http.MethodPost, "/maintenance/jobs/scan-duplicate-files", http.NoBody).WithContext(ctx)
 		req.Header.Set("Content-Type", "application/json")
 		c.Request = req
 		s.runMaintenanceJob(c)

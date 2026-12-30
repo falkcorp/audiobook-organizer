@@ -2799,31 +2799,6 @@ Priority = 1
 Timeout = 2h0m0s
 Ready = ["books.memdb"]
 
-== books.maintenance.relink-missing-to-itunes
-Title = "Relink Missing to iTunes"
-Help = "Finds books whose path no longer exists on disk and searches the iTunes library to re-link them"
-Effects.declared = true
-Effects.writes = [{Module="books" Kind="book_files"} {Module="books" Kind="books"} {Module="books" Kind="indexes"} {Module="books" Kind="metadata_cache"}]
-Effects.perItem = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"}]
-Perms.Start = req:db0672bc
-Perms.Manage = req:db0672bc
-Resume = from_zero
-Priority = 2
-Timeout = 4h0m0s
-Ready = ["books.memdb"]
-
-== books.maintenance.relink-report
-Title = "Relink Report"
-Help = "Report missing iTunes-linked files that may be relinkable"
-Effects.declared = true
-Effects.readOnly = true
-Perms.Start = req:db0672bc
-Perms.Manage = req:db0672bc
-Resume = from_zero
-Priority = 2
-Timeout = 4h0m0s
-Ready = ["books.memdb"]
-
 == books.maintenance.relink-unlinked-books
 Title = "Relink unlinked books (detect · repair)"
 Help = "Finds Book rows that own ZERO book_file rows but whose file_path still resolves on disk, and creates the missing book_file row. These books are unlinked, not orphaned — they are unplayable and invisible to every duration-dependent check until relinked. reconcile.scan cannot see them because it only flags books whose path FAILS to stat. DRY RUN unless {\"apply\": true}."

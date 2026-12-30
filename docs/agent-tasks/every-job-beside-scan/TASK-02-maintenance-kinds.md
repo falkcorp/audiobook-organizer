@@ -76,7 +76,6 @@ have no per-book unit; say so in the row's reason.
 - `books.maintenance.recompute-book-aggregates` (reasonNotConverted)
 - `books.maintenance.recover-missing-files` (reasonNotConverted)
 - `books.maintenance.refetch-missing-authors` (reasonNotConverted)
-- `books.maintenance.relink-missing-to-itunes` (reasonNotConverted)
 - `books.maintenance.relink-unlinked-books` (reasonNotConverted)
 - `books.maintenance.repair-library-state` (reasonNotConverted)
 - `books.maintenance.repair-merged-user-state` (reasonNotConverted)

@@ -137,7 +137,6 @@ type MetadataUpgradeCursorStore interface {
 type platformStore interface {
 	LifecycleStore
 	BookPathCountStore
-	ITunesStateStore
 	RawKVStore
 	SettingsStore
 	StatsStore
@@ -756,15 +755,6 @@ type DoNotImport struct {
 	Hash      string    `json:"hash"`
 	Reason    string    `json:"reason"`
 	CreatedAt time.Time `json:"created_at"`
-}
-
-// LibraryFingerprintRecord stores the last-known state of an iTunes Library.xml file.
-type LibraryFingerprintRecord struct {
-	Path      string    `json:"path"`
-	Size      int64     `json:"size"`
-	ModTime   time.Time `json:"mod_time"`
-	CRC32     uint32    `json:"crc32"`
-	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // Extended models (Pebble only; SQLite may ignore)
@@ -1687,19 +1677,6 @@ type BookSnapshot struct {
 	BookID    string    `json:"book_id"`
 	Timestamp time.Time `json:"timestamp"`
 	Data      []byte    `json:"data"` // Full JSON-serialized Book
-}
-
-// DeferredITunesUpdate records a path change that should be applied to the
-// iTunes library (.itl) the next time write-back is enabled and a sync runs.
-type DeferredITunesUpdate struct {
-	ID           int        `json:"id"`
-	BookID       string     `json:"book_id"`
-	PersistentID string     `json:"persistent_id"`
-	OldPath      string     `json:"old_path"`
-	NewPath      string     `json:"new_path"`
-	UpdateType   string     `json:"update_type"`
-	CreatedAt    time.Time  `json:"created_at"`
-	AppliedAt    *time.Time `json:"applied_at,omitempty"`
 }
 
 // KVPair is a raw key-value pair from the store.

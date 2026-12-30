@@ -462,41 +462,6 @@ func (p *PebbleStore) computeLibraryStats() (*LibraryStats, error) {
 	return stats, nil
 }
 
-// SaveLibraryFingerprint stores or updates the fingerprint for an iTunes library file.
-func (p *PebbleStore) SaveLibraryFingerprint(path string, size int64, modTime time.Time, crc32val uint32) error {
-	rec := LibraryFingerprintRecord{
-		Path:      path,
-		Size:      size,
-		ModTime:   modTime,
-		CRC32:     crc32val,
-		UpdatedAt: time.Now(),
-	}
-	data, err := json.Marshal(rec)
-	if err != nil {
-		return err
-	}
-	key := []byte(fmt.Sprintf("itunes:fingerprint:%s", path))
-	return p.db.Set(key, data, pebble.Sync)
-}
-
-// GetLibraryFingerprint retrieves the stored fingerprint for an iTunes library file.
-func (p *PebbleStore) GetLibraryFingerprint(path string) (*LibraryFingerprintRecord, error) {
-	key := []byte(fmt.Sprintf("itunes:fingerprint:%s", path))
-	data, closer, err := p.db.Get(key)
-	if err == pebble.ErrNotFound {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	defer closer.Close()
-	var rec LibraryFingerprintRecord
-	if err := json.Unmarshal(data, &rec); err != nil {
-		return nil, err
-	}
-	return &rec, nil
-}
-
 // GetDuplicateFilesByHash returns groups of BookFiles sharing the same
 // OriginalFileHash. Groups are ordered by file count descending. limit=0
 // defaults to 50.

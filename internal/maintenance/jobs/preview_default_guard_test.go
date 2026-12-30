@@ -31,7 +31,6 @@ import (
 // mode stay listed here rather than flipped.
 var noPreviewMode = map[string]string{
 	// Run(..., _ bool): read-only reports that record results only.
-	"relink-report":           "read-only report; Run ignores dryRun",
 	"scan-duplicate-files":    "read-only scan; Run ignores dryRun",
 	"scan-duration-mismatch":  "read-only scan; Run ignores dryRun",
 	"scan-metadata-hash-dups": "read-only scan; Run ignores dryRun",

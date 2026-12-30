@@ -351,8 +351,6 @@ var NotFixers = map[string]string{
 	mt("library-optimize"):             Housekeeping,
 
 	"books.itunes.clone-into-library":     Tool,
-	mt("relink-missing-to-itunes"):        Tool,
-	mt("relink-report"):                   Tool,
 	mt("bulk-deluge-import"):              Tool,
 	mt("user-merge"):                      Tool,
 	mt("file-provenance-capture"):         Tool,

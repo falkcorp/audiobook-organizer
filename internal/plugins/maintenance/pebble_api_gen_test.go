@@ -19,7 +19,7 @@ import (
 	time "time"
 )
 
-// pebbleAPI is every exported method of *database.PebbleStore (756). Test fakes
+// pebbleAPI is every exported method of *database.PebbleStore (747). Test fakes
 // embed it instead of *database.PebbleStore; see tools/cmd/pebbleapi.
 type pebbleAPI interface {
 	AbandonReviewItemClaim(id string) (*database.ReviewItem, error)
@@ -131,7 +131,6 @@ type pebbleAPI interface {
 	CreateBookWithRelocation(book *database.Book, originalID string) (*database.Book, error)
 	CreateBookmark(b progress.Bookmark) error
 	CreateCollection(col *database.Collection) (*database.Collection, error)
-	CreateDeferredITunesUpdate(bookID string, persistentID string, oldPath string, newPath string, updateType string) error
 	CreateExternalIDMapping(mapping *database.ExternalIDMapping) error
 	CreateFeedback(rec database.FeedbackReport) (bool, error)
 	CreateGuestServiceToken(rec database.GuestServiceToken) error
@@ -346,7 +345,6 @@ type pebbleAPI interface {
 	GetCollection(id string) (*database.Collection, error)
 	GetCollectionByName(name string) (*database.Collection, error)
 	GetDashboardStats() (*database.DashboardStats, error)
-	GetDeferredITunesUpdatesByBookID(bookID string) ([]database.DeferredITunesUpdate, error)
 	GetDirtyBookFolders() ([]string, error)
 	GetDirtyBookFoldersContext(ctx context.Context) ([]string, error)
 	GetDistinctGenres() ([]string, error)
@@ -369,15 +367,12 @@ type pebbleAPI interface {
 	GetGenreCounts() (map[string]int, error)
 	GetGuestPolicyOutcome(inviteID string) (*database.GuestPolicyOutcome, error)
 	GetGuestServiceToken(userID string) (*database.GuestServiceToken, error)
-	GetITunesDirtyBooks() ([]database.Book, error)
-	GetITunesPurgePendingBooks() ([]database.Book, error)
 	GetImportMemo(ctx context.Context, name string) ([]byte, error)
 	GetInterruptedOperations() ([]database.Operation, error)
 	GetInvite(token string) (*database.Invite, error)
 	GetInviteByID(id string) (*database.Invite, error)
 	GetInviteEmailGrant(email string) (*database.InviteEmailGrant, error)
 	GetInviteMail(id string) (*database.InviteMailRecord, error)
-	GetLibraryFingerprint(path string) (*database.LibraryFingerprintRecord, error)
 	GetListChanges(kind string, listID string) ([]*database.OperationChange, error)
 	GetMetadataCache(bookID string) (*database.MetadataCandidateCache, error)
 	GetMetadataChangeHistory(bookID string, field string, limit int) ([]database.MetadataChangeRecord, error)
@@ -392,7 +387,6 @@ type pebbleAPI interface {
 	GetOperationByID(id string) (*database.Operation, error)
 	GetOperationChanges(operationID string) ([]*database.OperationChange, error)
 	GetOperationLogs(operationID string) ([]database.OperationLog, error)
-	GetPendingDeferredITunesUpdates() ([]database.DeferredITunesUpdate, error)
 	GetPlaybackProgress(userID string, bookNumericID int) (*database.PlaybackProgress, error)
 	GetPlaylistByID(id int) (*database.Playlist, error)
 	GetPlaylistBySeriesID(seriesID int) (*database.Playlist, error)
@@ -530,10 +524,8 @@ type pebbleAPI interface {
 	MarkAIJobSubmitted(id string, batchID string) error
 	MarkAllQuickQueriesDirty(reason string)
 	MarkBookAggregatesBackfillDone() error
-	MarkDeferredITunesUpdateApplied(id int) error
 	MarkDirty(prefix string, subjectID string) (uint64, error)
 	MarkExternalIDRemoved(source string, externalID string) error
-	MarkITunesSynced(bookIDs []string) (int64, error)
 	MarkIdentDirty(bookID string) (uint64, error)
 	MarkInviteEmailSent(token string, to string, at time.Time) (*database.Invite, error)
 	MarkNeedsRescan(bookID string) error
@@ -664,7 +656,6 @@ type pebbleAPI interface {
 	RunExactCensus(ctx context.Context, opts database.ExactCensusOptions) (_ *database.DBCensus, err error)
 	SampleLiveBookFilePathsUnder(root string, k int) ([]string, error)
 	SaveChaptersForBook(bookID string, chapters []database.Chapter) error
-	SaveLibraryFingerprint(path string, size int64, modTime time.Time, crc32val uint32) error
 	SaveMetadataUpgradeCursor(data []byte) error
 	ScanBookFileAcoustIDIndex(after string, limit int) ([]database.BookFileAcoustIDEntry, string, error)
 	ScanBooksUserData(userID string) (*database.UserData, error)

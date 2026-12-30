@@ -442,8 +442,6 @@ var jobWritesPinned = map[string]string{
 	"purge-unknown-author-duplicates": "books indexes metadata_cache",
 	"recompute-book-aggregates":       "books indexes metadata_cache",
 	"refetch-missing-authors":         "authors books indexes metadata_cache",
-	"relink-missing-to-itunes":        "book_files books indexes metadata_cache",
-	"relink-report":                   "",
 	"repoint-version-primary":         "books indexes metadata_cache",
 	"retention-and-hygiene":           "books operations settings",
 	"revert-metadata-fetch":           "books indexes metadata_cache",

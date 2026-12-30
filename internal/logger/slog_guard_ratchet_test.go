@@ -101,7 +101,6 @@ var slogRatchet = map[string]int{
 	"internal/maintenance/jobs/purge_ua_duplicates.go":           4,
 	"internal/maintenance/jobs/recompute_book_aggregates.go":     11,
 	"internal/maintenance/jobs/refetch_missing_authors.go":       11,
-	"internal/maintenance/jobs/relink_missing_to_itunes.go":      7,
 	"internal/maintenance/jobs/relink_report.go":                 4,
 	"internal/maintenance/jobs/retention_and_hygiene.go":         20,
 	"internal/maintenance/jobs/revert_metadata_fetch.go":         5,

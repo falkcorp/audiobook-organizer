@@ -3,18 +3,6 @@
 
 package store
 
-import "time"
-
-// ITunesStateStore covers iTunes library fingerprints and deferred updates.
-type ITunesStateStore interface {
-	SaveLibraryFingerprint(path string, size int64, modTime time.Time, crc32 uint32) error
-	GetLibraryFingerprint(path string) (*LibraryFingerprintRecord, error)
-	CreateDeferredITunesUpdate(bookID, persistentID, oldPath, newPath, updateType string) error
-	GetPendingDeferredITunesUpdates() ([]DeferredITunesUpdate, error)
-	MarkDeferredITunesUpdateApplied(id int) error
-	GetDeferredITunesUpdatesByBookID(bookID string) ([]DeferredITunesUpdate, error)
-}
-
 // ExternalIDReader reads external ID mappings.
 type ExternalIDReader interface {
 	GetBookByExternalID(source, externalID string) (string, error)

@@ -184,7 +184,6 @@ internal/books/store ModifyBookRespectingLocks ModifyBook 1 store
 internal/books/store ModifyLiveBook ModifyBook 1 store
 internal/books/store ModifyLiveBookAuthors ModifyBookAuthors 1 store
 internal/books/store PebbleStore.ClearRescanFlagIfUntouched ModifyBook 1 store
-internal/books/store PebbleStore.MarkITunesSynced ModifyBook 1 store
 internal/books/store PebbleStore.MarkNeedsRescan ModifyBook 1 store
 internal/books/store PebbleStore.RecomputeBookAggregates ModifyBook 1 store
 internal/books/store PebbleStore.SetLastWrittenAt ModifyBookPreservingUpdatedAt 1 store

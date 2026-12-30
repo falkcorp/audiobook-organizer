@@ -199,12 +199,12 @@ func (s *Server) runMaintenanceJob(c *gin.Context) {
 	//
 	// Update 2026-09-25 (owner: preview by default for every writing op): the
 	// jobs that advertised false or nothing but DO honor dryRun now advertise
-	// true, so every registered job except 5 previews on omission. Those 5 ignore
-	// dryRun: 4 still advertise false (relink-report and the three scan-*
+	// true, so every registered job except 4 previews on omission. Those 4 ignore
+	// dryRun: 3 still advertise false (the three scan-*
 	// reports) and 1 (scan-chapter-groups) advertises no dry_run key
 	// (bulk-fetch-metadata was a sixth until 04-P14f retired it).
 	// TestMaintenanceJobs_PreviewByDefault in
-	// internal/maintenance/jobs names each of the 5 with its reason and fails on
+	// internal/maintenance/jobs names each of the 4 with its reason and fails on
 	// any new one; TestMaintenanceJobs_NoPreviewModeJobsIgnoreDryRun fails if an
 	// exempt job's Run starts reading dryRun.
 	//

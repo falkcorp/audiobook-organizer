@@ -30,7 +30,7 @@ const bookLockStripes = 256
 //     lockEveryBook, which takes all of them in ascending order. That is what
 //     makes a stripe collision between two different IDs safe: the second
 //     writer waits, it never deadlocks. A helper that writes several books
-//     (MarkITunesSynced, MoveBookFilesToBookBulk) takes and releases one stripe
+//     (MoveBookFilesToBookBulk) takes and releases one stripe
 //     per book, in sequence. lockEveryBook cannot deadlock against them: they
 //     hold exactly one stripe and never wait for a second, so the ascending
 //     walk waits for each in turn and gets it when that writer finishes.
