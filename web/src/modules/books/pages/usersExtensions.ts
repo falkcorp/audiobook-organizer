@@ -7,10 +7,11 @@
 import type { UsersPageExtensions } from '../../../components/users/usersExtensions';
 import { ExplicitAccessPanel } from './ExplicitAccessPanel';
 import { GuestPhoneKeysPanel } from './GuestPhoneKeysPanel';
+import { ReadingHistoryRowAction } from './ReadingHistoryRowAction';
 import { UserMergesPanel } from './UserMerge';
 import { UserMergeRowAction } from './UserMergeRowAction';
 
 export const booksUsersExtensions: UsersPageExtensions = {
-  rowActions: [UserMergeRowAction],
+  rowActions: [ReadingHistoryRowAction, UserMergeRowAction],
   panels: [UserMergesPanel, ExplicitAccessPanel, GuestPhoneKeysPanel],
 };

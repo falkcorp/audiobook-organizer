@@ -50,6 +50,7 @@ the address, and `page` is always 1-based in a URL.
 | `/collections` | All / Static / Dynamic tab | `tab=static\|dynamic` (all omitted) | done |
 | `/collections/:id` | page of members (a page past the end is clamped, and the clamped page is written back) | `page` | done |
 | `/versions` | Trash / Purged / Swaps tab, trash-run filter | `tab=trash\|purged\|swaps` (trash omitted; a `set` link implies its tab), `op`, `set` | done (`op`, `set` existing) |
+| `/books/profile` | none (your own profile, opened from the account menu) | | n/a |
 | `/users` | user whose sign-ins-and-data panel is open | `footprint=<userId>` | done |
 | `/review` | lane, spine view mode | `lane=all\|metadata\|dupes\|authors\|regroup\|repairs` (all, the queue of everything that needs the owner, omitted), `mode=two-column\|candidates` (compact omitted) | done |
 | `/review` all | the section scrolled to on load | `section=metadata\|needs_attention\|dupes\|regroup\|authors\|repairs\|held` | done |
