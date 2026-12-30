@@ -192,6 +192,8 @@ type audibleIdentitySearcher interface {
 	// LookupIdentityByASIN returns (nil, nil) when Audible does not carry the
 	// product.
 	LookupIdentityByASIN(ctx context.Context, asin string) (*metadata.AudibleIdentity, error)
+	// LookupIdentityInOtherStores asks Audible's other national stores.
+	LookupIdentityInOtherStores(ctx context.Context, asin string) (*metadata.AudibleIdentity, error)
 }
 
 // asinBackfillBookStore is the op's book walk and its identifier writes.
@@ -219,9 +221,7 @@ type asinBackfillStore interface {
 	database.BookFilesGetter
 	asinBackfillBookStore
 	asinBackfillMarkerStore
-	// What the details fill reads (audibleFillReads).
-	versionGroupReads
-	fillAskedReads
+	detailsFillReads
 	// The owner-manual guard reads the book's franchise tags.
 	applygate.ManualOnlyTagReader
 	// The owner's rejected matches: a record the owner rejected for the
@@ -238,8 +238,7 @@ var _ asinBackfillStore = (database.Store)(nil)
 type asinBackfillReads interface {
 	asinBackfillHelperReads
 	asinBackfillBookWalk
-	versionGroupReads
-	fillAskedReads
+	detailsFillReads
 }
 
 // asinBackfillHelperReads is the readers the shared helpers take: field locks,
@@ -292,7 +291,9 @@ type asinPCacheView struct {
 	reads interface {
 		GetRaw(key string) ([]byte, error)
 	}
-	writer asinBackfillWriter
+	writer interface {
+		SetRawPCache(key string, value []byte) error
+	}
 }
 
 func (v asinPCacheView) GetRaw(key string) ([]byte, error) { return v.reads.GetRaw(key) }
@@ -1045,10 +1046,14 @@ func loadBookFacts(store bookFactsReads, b *database.Book, title string, authors
 // search stores nothing, and a dry run stores nothing at all: no answer row
 // and no pointer row.
 func (r *asinBackfillRun) search(ctx context.Context, bookID string, f asinBookFacts, refresh bool) ([]metadata.AudibleIdentity, error) {
-	client := r.newClient()
-	use := metafetch.IdentitySearchCache{Refresh: refresh, ReadOnly: r.dry}
+	return searchAudible(ctx, r.newClient(), asinPCacheView{reads: r.store, writer: r.raw}, bookID, f,
+		metafetch.IdentitySearchCache{Refresh: refresh, ReadOnly: r.dry})
+}
+
+// searchAudible is asinBackfillRun.search over any client and cache.
+func searchAudible(ctx context.Context, client audibleIdentitySearcher, cache asinPCacheView, bookID string, f asinBookFacts, use metafetch.IdentitySearchCache) ([]metadata.AudibleIdentity, error) {
 	ask := func(q metadata.AudibleIdentityQuery) ([]metadata.AudibleIdentity, error) {
-		return metafetch.CachedIdentitySearch(ctx, asinPCacheView{reads: r.store, writer: r.raw}, bookID, client, q, use)
+		return metafetch.CachedIdentitySearch(ctx, cache, bookID, client, q, use)
 	}
 	var out []metadata.AudibleIdentity
 	seenISBN := map[string]bool{}

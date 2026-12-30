@@ -290,11 +290,15 @@ func selectFillFields(keys []string) ([]fillField, error) {
 	return out, nil
 }
 
+func anyLocked(f fillField, locks database.FieldLocks) bool {
+	return slices.ContainsFunc(f.locks, locks.Locked)
+}
+
 // openFields is the fields blank on b that no lock holds.
 func openFields(b *database.Book, locks database.FieldLocks, fields []fillField) []fillField {
 	var out []fillField
 	for _, f := range fields {
-		if f.blank(b) && !slices.ContainsFunc(f.locks, locks.Locked) {
+		if f.blank(b) && !anyLocked(f, locks) {
 			out = append(out, f)
 		}
 	}

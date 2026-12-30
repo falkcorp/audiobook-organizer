@@ -265,3 +265,15 @@ func (audibleIdentities) LookupIdentityByASIN(ctx context.Context, asin string) 
 	})
 	return out, err
 }
+
+// LookupIdentityInOtherStores is AudibleClient.LookupIdentityInOtherStores on
+// the leased instance.
+func (audibleIdentities) LookupIdentityInOtherStores(ctx context.Context, asin string) (*AudibleIdentity, error) {
+	var out *AudibleIdentity
+	err := WithAudible(ctx, func(c *AudibleClient) error {
+		var err error
+		out, err = c.LookupIdentityInOtherStores(ctx, asin)
+		return err
+	})
+	return out, err
+}

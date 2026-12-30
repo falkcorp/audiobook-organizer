@@ -139,7 +139,9 @@ func TestAudibleFill_AnUndoneValueStaysAway(t *testing.T) {
 		clearBackfillMarkers(s, id)
 		before := fa.lookups.Load()
 		require.EqualValues(t, 1, runAudibleFill(t, s, fa, fc, true, audibleFillParams{}).ClearedByPerson)
-		require.Equal(t, before, fa.lookups.Load())
+		runAudibleFill(t, s, fa, fc, true, audibleFillParams{})
+		require.EqualValues(t, 1, fa.lookups.Load()-before, "one look at the ASIN itself, then none")
+		require.Nil(t, blankOf(t, s, id).Publisher)
 
 		runAudibleFill(t, s, fa, fc, true, audibleFillParams{BookIDs: []string{id}})
 		require.Equal(t, "Harbor Audio", *blankOf(t, s, id).Publisher, "naming the book fills it")
