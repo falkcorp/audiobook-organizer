@@ -107,6 +107,14 @@ runs:
         case "$FLAVOUR" in ''|*[!a-z0-9-]*)
           echo "::error::go-build-cache: flavour must be lowercase letters, digits and dashes, got '$FLAVOUR'"; exit 1 ;;
         esac
+        # No DWARF debug data in anything this job compiles from here on. Nothing
+        # in CI reads it (stack traces and profiles don't need it, and `go test`
+        # strips it at link time anyway). Measured 2026-12-30 on a cold -race
+        # build of internal/plugins/maintenance's tests, 4 cores: 348 -> 296 s,
+        # largest compile 8.6 -> 7.0 GiB, build cache 2.9 -> 2.4 GB. It is set
+        # here because the flags are part of every cache entry's key: a flavour's
+        # saver and its readers must agree.
+        echo "GOFLAGS=${GOFLAGS:+$GOFLAGS }-gcflags=all=-dwarf=false" >> "$GITHUB_ENV"
         # ../save prunes build-cache files this job did not use (older than this).
         echo "GO_BUILD_CACHE_JOB_START=$(date -u +%s)" >> "$GITHUB_ENV"
         ver="$(go -C "$MODULE_DIR" env GOVERSION)"
