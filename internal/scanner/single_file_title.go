@@ -61,6 +61,7 @@ func singleFileSeries(b *Book, meta *metadata.Metadata, path string, exts []stri
 	if position > 0 {
 		b.Position = position
 	}
+	b.albumTag, b.positionTagged = meta.Album, meta.SeriesIndexTagged && position == meta.SeriesIndex
 	return guessed
 }
 
