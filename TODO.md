@@ -915,7 +915,7 @@ into one of the curated sections below, is a normal direct edit.
   - Recalibrate the whole table with `scripts/ci/fixture_shard_weights.py --stat max` from the six `fixture-times-*` artifacts of the first green #5067 run, plus the three 11-22 samples if their runs can still be found, so cutover's weight is measured again and every other package's is current.
   - Find what else makes the cutover fixture tier slow: per-test times under `-race` (a `go test -json` run), `TestRegisteredReach_Oracle` first (it did not finish within 60 m on u0), and whether any other single test is heavy enough that hash slicing cannot balance it.
 
-- [ ] **DEDUP-IMPORT-GOROUTINES** Bound the post-import dedup check. With
+- [x] **DEDUP-IMPORT-GOROUTINES** (done 2026-12-29, #6011: one saved queue, at most four checks at a time, `internal/dedup/check_queue.go`) Bound the post-import dedup check. With
       `dedup.on_import_via_scheduler` off (the default), every created book
       starts its own `CheckBook` goroutine, with no limit:
       `Server.fireDedupOnImport` (`internal/server/server_search.go`), the
@@ -3661,19 +3661,15 @@ into one of the curated sections below, is a normal direct edit.
       equivalents. The other six are only called from the `EnsureSingleton*Tag`
       helpers in `tag_helpers.go`, which 01-T1 deletes.
 
-- [ ] **04-P10 follow-up** Decide how `dedup.check-book` handles books that
-      never get `book_sig_v1`, then flip `dedup.on_import_via_scheduler` to
-      true. Today an unsigned subject is re-bucketed on every batch window
-      forever (`internal/operations/registry/batch.go`, the re-bucket after
-      `AllSatisfied`), so with the flag on, those books lose the Layer 1
-      exact-hash check that import relies on. Options: drop the `Requires`
-      and let `CheckBook` skip only the signature layers when there is no
-      signature, or give the batch engine a max-wait after which an
-      unsatisfied subject runs anyway. After the flip and the 2-week soak
-      (D27) with no dedup regressions, delete the flag and the three goroutine
-      fallbacks in `internal/importer/service.go`,
-      `internal/server/server_search.go` (`fireDedupOnImport`) and
-      `internal/metafetch/service.go`.
+- [ ] **04-P10 follow-up** Remove `dedup.on_import_via_scheduler` (setting,
+      settings switch and the three flag-on branches), or keep it off. The
+      default path is now the dedup engine's own saved queue
+      (`internal/dedup/check_queue.go`, #6011), which is bounded and survives a
+      restart, the two things the flag was for. Turning the flag on is worse in
+      two ways: `books.dedup.check-book` holds a book that never gets
+      `book_sig_v1` forever, and a run of it writes the `embeddings` resource
+      for its whole length, so `books.library.import` and
+      `books.library.scan-process` wait for it (and it for them).
 
 - [ ] **AI-SCAN-READS-SIGNAL** Give `listAIScans` and `getAIScanResults` in `web/src/services/api.ts` an `opts?: { signal?: AbortSignal; timeoutMs?: number }` parameter, then delete `web/src/components/review/lanes/aiScanReads.ts` and point `useAIScans.ts` at the wrappers. The AI scans sub-view (03-PR8) copied their wire shapes into `aiScanReads.ts` for the same reason the Authors lane did (see AUTHORS-LANE-READS-SIGNAL): that PR was told not to edit `api.ts`, a hotspot, and every lane read needs a signal and a deadline. Do it in the same PR as AUTHORS-LANE-READS-SIGNAL. While there, give the three write wrappers the sub-view calls (`startAIScan`, `applyAIScanResults`, `cancelAIScan`) a `timeoutMs`: they have none today, so a hung server leaves the Start command's toast, the Apply button's spinner and Cancel waiting forever.
 

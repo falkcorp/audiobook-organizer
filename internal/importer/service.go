@@ -746,7 +746,7 @@ func metadataFromAssembled(bm *metadata.AssembledMetadata) metadata.Metadata {
 	}
 }
 
-// checkDuplicatesAfterImport starts the post-import dedup check for a created
+// checkDuplicatesAfterImport asks for the post-import dedup check for a created
 // book, by whichever of two paths the config flag selects:
 //
 //	flag ON  (DedupOnImportViaScheduler=true):
@@ -755,18 +755,16 @@ func metadataFromAssembled(bm *metadata.AssembledMetadata) metadata.Metadata {
 //	  fingerprinting has completed.
 //
 //	flag OFF (default):
-//	  Eager goroutine — existing behavior, unchanged for instant rollback.
+//	  Put the book on the dedup engine's own queue, which the server works in
+//	  the background and takes up again after a restart. The import never waits
+//	  for the check.
 func (is *ImportService) checkDuplicatesAfterImport(bookID string) {
 	if config.AppConfig.Dedup.OnImportViaScheduler {
 		if err := dedup.EnqueueCheckBook(context.Background(), is.start, bookID); err != nil {
 			slog.Warn("dedup-on-import: enqueue failed", "id", bookID, "err", err)
 		}
-	} else if is.dedupEngine != nil {
-		go func(id string) {
-			if _, err := is.dedupEngine.CheckBook(context.Background(), id); err != nil {
-				slog.Warn("dedup-on-import CheckBook", "id", id, "err", err)
-			}
-		}(bookID)
+	} else {
+		is.dedupEngine.QueueCheck(bookID)
 	}
 }
 

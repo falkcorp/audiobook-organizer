@@ -15,7 +15,7 @@ import (
 func TestEnqueueCheckBook_StartsTheSingleBookShape(t *testing.T) {
 	c := &taskstarttest.Client{}
 	require.NoError(t, EnqueueCheckBook(t.Context(), taskstart.New(c.Provider()), "book-1"))
-	require.Equal(t, []string{`books.dedup.check-book live {"book_id":"book-1"}`}, c.Lines())
+	require.Equal(t, []string{`books.dedup.check-book live {"subjects":[{"type":"book","id":"book-1"}]}`}, c.Lines())
 }
 
 func TestEnqueueCheckBook_ReturnsTheStartError(t *testing.T) {

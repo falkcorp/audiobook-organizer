@@ -1882,9 +1882,9 @@ func outcomeLedgerOptions() []outcomes.Option {
 	}
 }
 
-// DedupOnImport runs the dedup check on a newly imported book: books'
+// DedupOnImport queues the dedup check of a newly imported book: books'
 // books.book.imported.v1 subscriber calls it (F7-09). A server without a dedup
 // engine does nothing.
 func (s *Server) DedupOnImport(bookID string) {
-	s.dedupEngine.OnBookImported(bookID)
+	s.dedupEngine.QueueCheck(bookID)
 }
