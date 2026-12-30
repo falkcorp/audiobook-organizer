@@ -9,7 +9,7 @@ not negotiable, and every outstanding task in priority order, each linked to a
 self-contained task file. Claude (the owner's main assistant) reviews and fixes
 up your PRs after they land.
 
-Last refreshed 2026-12-21 (rows 30a-30c added for the author-books index; 2026-12-20: rows 27a-27h added for the unified review queue; rows 26a-26e added for running jobs beside the scan; rows 25a-25f added for restore points; rows 23-24 added for the legacy code left after the core transition; 2026-12-19: prod facts for rows 7, 8, 15, 18a added; rows 1-6e and 9-13 done;
+Last refreshed 2026-12-29 (rows 33a-33m added for the MCP server; 2026-12-21: rows 30a-30c added for the author-books index; 2026-12-20: rows 27a-27h added for the unified review queue; rows 26a-26e added for running jobs beside the scan; rows 25a-25f added for restore points; rows 23-24 added for the legacy code left after the core transition; 2026-12-19: prod facts for rows 7, 8, 15, 18a added; rows 1-6e and 9-13 done;
 next up is the P1 rows of [`finish-2026-12/`](finish-2026-12/README.md)). When a
 task here is done, check it off in this file as part of the same PR.
 
@@ -303,6 +303,28 @@ this section. Read [every-job-beside-scan/README](every-job-beside-scan/README.m
 | 29 | [x] **Sonnet. P2.** Every finished job says what it did: add summaries to the ~70 job definitions that still show a bare "success" (mechanism from #5560/#5563) | [job-summaries/TASK-01](job-summaries/TASK-01-summaries-for-no-result-kinds.md) |
 | 23 | [x] **Opus. P2.** Remove the legacy sign-in code the identity flip left (`internal/legacyoauth`, the `legacyauth` adapter, dead account routes and gates, the second Access verifier). Keep Audiobookshelf sign-in working | [post-r4/TASK-07](post-r4/TASK-07-remove-legacy-sign-in.md) |
 
+### P2 (2026-12-29): an MCP server so AI apps can use the organizer
+
+**Planned, not cleared to build.** The owner asked for the design, plan and tasks; wait for
+their go before starting a row, then remove this line. Read the
+[plan](../plans/2026-12-29-mcp-server.md) and the [index](mcp-server/README.md) first.
+
+| # | Task | Model | File | Notes |
+| --- | --- | --- | --- | --- |
+| 33a | Download your reading history (CSV, JSON) | Sonnet | [mcp-server/TASK-01](mcp-server/TASK-01-reading-history-export.md) | No deps; useful without MCP |
+| 33b | Playlist routes check `playlists.create`; viewers get it | Opus | [mcp-server/TASK-02](mcp-server/TASK-02-playlist-permission.md) | No deps |
+| 33c | MCP endpoint, tool registry, `whoami`, `find_books`, `get_book` | Opus | [mcp-server/TASK-03](mcp-server/TASK-03-endpoint-and-registry.md) | No deps; off by default |
+| 33d | Test the Cloudflare sign-in on a path | Claude | [mcp-server/TASK-04](mcp-server/TASK-04-access-spike.md) | Before 33e |
+| 33e | Accept the MCP path's own Access application | Opus | [mcp-server/TASK-05](mcp-server/TASK-05-access-path-audience.md) | After 33c, 33d |
+| 33f | The other read tools | Sonnet | [mcp-server/TASK-06](mcp-server/TASK-06-read-tools.md) | After 33a, 33c |
+| 33g | Mark books read or unread, with a date | Sonnet | [mcp-server/TASK-07](mcp-server/TASK-07-mark-books.md) | After 33c |
+| 33h | Ratings per person, and the rating tool | Opus | [mcp-server/TASK-08](mcp-server/TASK-08-per-user-ratings.md) | Tool part after 33c; may need a rehearsal |
+| 33i | Playlist tools, dynamic ones included | Sonnet | [mcp-server/TASK-09](mcp-server/TASK-09-playlist-tools.md) | After 33b, 33f |
+| 33j | History says who made an edit; book edit tools | Opus | [mcp-server/TASK-10](mcp-server/TASK-10-book-edits.md) | After 33c, 33l |
+| 33k | Import tools | Opus | [mcp-server/TASK-11](mcp-server/TASK-11-imports.md) | After 33j |
+| 33l | Per-person switches, key presets, setup page | Sonnet | [mcp-server/TASK-12](mcp-server/TASK-12-switches-and-setup.md) | After 33c |
+| 33m | Production check | Claude | [mcp-server/TASK-13](mcp-server/TASK-13-prod-check.md) | After each stage deploys |
+
 ### P3: plans to write (no code until the owner approves)
 
 | # | Task | File |
@@ -352,6 +374,7 @@ plan, and say so in the PR.
 
 | Item | Waiting on |
 | --- | --- |
+| MCP server for AI apps, rows 33a-33m ([plan](../plans/2026-12-29-mcp-server.md)) | owner's go to build |
 | mediacore repo split cutover (`docs/specs/platform-core/12-repo-split.md`) | owner claims the npm org; the cutover is done by Claude with the owner |
 | `ORGANIZE-OCCUPIED-AND-PATH-OWNER` (TODO.md inbox) | needs a production listing first (Claude), then per-book owner decisions |
 | Audio evidence for retagged chapter copies ([post-r4/TASK-05-audio-hash-plan](post-r4/TASK-05-audio-hash-plan.md)) | owner review of the plan |
