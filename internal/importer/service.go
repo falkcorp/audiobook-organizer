@@ -302,15 +302,14 @@ func (is *ImportService) ImportFile(req *ImportFileRequest) (*ImportFileResponse
 	if err != nil {
 		return nil, fmt.Errorf("file not found or inaccessible: %w", err)
 	}
-	// Normalize to absolute path for downstream processing and DB storage
-	req.FilePath = absPath
+	// From here on only absPath is read, never the request's own spelling.
 
 	if fileInfo.IsDir() {
 		return nil, fmt.Errorf("path is a directory, not a file")
 	}
 
 	// Check if file extension is supported
-	ext := strings.ToLower(filepath.Ext(req.FilePath))
+	ext := strings.ToLower(filepath.Ext(absPath))
 	exts := config.AppConfig.SupportedExtensions
 	supported := slices.Contains(exts, ext)
 
@@ -321,22 +320,22 @@ func (is *ImportService) ImportFile(req *ImportFileRequest) (*ImportFileResponse
 	// A file whose download never finished has its full size, its tags and its
 	// full length, so nothing below would notice. Any other error is left to the
 	// reads that follow.
-	if err := fileops.CheckNoGap(req.FilePath); errors.Is(err, fileops.ErrAudioGap) {
+	if err := fileops.CheckNoGap(absPath); errors.Is(err, fileops.ErrAudioGap) {
 		return nil, err
 	}
 
 	// Extract metadata — use folder-aware assembly for generic part filenames,
 	// unless the folder is read by another book's file.
 	var meta metadata.Metadata
-	dirPath := filepath.Dir(req.FilePath)
-	firstFile := req.FilePath
-	generic := metadata.IsGenericPartFilename(req.FilePath)
+	dirPath := filepath.Dir(absPath)
+	firstFile := absPath
+	generic := metadata.IsGenericPartFilename(absPath)
 	if generic {
 		if f := metadata.FindFirstAudioFile(dirPath, exts); f != "" {
 			firstFile = f
 		}
 	}
-	if generic && !scanner.TaggedAsAnotherBook(req.FilePath, firstFile) {
+	if generic && !scanner.TaggedAsAnotherBook(absPath, firstFile) {
 		bm, bmErr := metadata.AssembleBookMetadataWith(dirPath, firstFile, 0, 0, scanner.FolderNameEvidence())
 		if bmErr != nil {
 			return nil, fmt.Errorf("failed to assemble metadata: %w", bmErr)
@@ -344,16 +343,16 @@ func (is *ImportService) ImportFile(req *ImportFileRequest) (*ImportFileResponse
 		meta = metadataFromAssembled(bm)
 	} else {
 		var err error
-		meta, err = metadata.ExtractMetadata(req.FilePath, nil)
+		meta, err = metadata.ExtractMetadata(absPath, nil)
 		if err != nil {
 			return nil, fmt.Errorf("failed to extract metadata: %w", err)
 		}
 	}
 
-	meta.Title = metadata.ImportedTitle(meta.Title, req.FilePath, 0, exts)
+	meta.Title = metadata.ImportedTitle(meta.Title, absPath, 0, exts)
 
 	// Create the book record (author, series and the other descriptive fields).
-	book, importAuthors, err := is.newBookFromMetadata(meta, req.FilePath)
+	book, importAuthors, err := is.newBookFromMetadata(meta, absPath)
 	if err != nil {
 		return nil, err
 	}
@@ -371,10 +370,10 @@ func (is *ImportService) ImportFile(req *ImportFileRequest) (*ImportFileResponse
 	// and so the window in which a book has no file row stays short. A
 	// failure leaves the hash empty (CreateIngestVersion retries it once, a
 	// backfill after that) and never fails the import.
-	fileHash, hashErr := filehash.BookFileHash(req.FilePath)
+	fileHash, hashErr := filehash.BookFileHash(absPath)
 	if hashErr != nil {
 		logger.New("importer").Warn("identity hash failed for %s; file_hash left empty for backfill: %s",
-			logger.SanitizeLogValue(req.FilePath), logger.SanitizeLogValue(hashErr.Error()))
+			logger.SanitizeLogValue(absPath), logger.SanitizeLogValue(hashErr.Error()))
 		fileHash = ""
 	}
 
@@ -408,7 +407,7 @@ func (is *ImportService) ImportFile(req *ImportFileRequest) (*ImportFileResponse
 		if m := versions.CheckFingerprint(is.db, linkHash, nil); m != nil && m.Matched {
 			logger.New("importer").Warn("torrent %s matches previously %s content (book %s, version %s); importing %s without the torrent link",
 				linkHash, logger.SanitizeLogValue(m.Status), logger.SanitizeLogValue(m.BookID), logger.SanitizeLogValue(m.VersionID),
-				logger.SanitizeLogValue(req.FilePath))
+				logger.SanitizeLogValue(absPath))
 			linkHash = ""
 			linkNote = TorrentLinkNotePurged
 			purged = true
@@ -431,13 +430,13 @@ func (is *ImportService) ImportFile(req *ImportFileRequest) (*ImportFileResponse
 		switch {
 		case holdErr != nil:
 			logger.New("importer").Warn("could not read the torrent index for %s; importing %s without the torrent link: %s",
-				linkHash, logger.SanitizeLogValue(req.FilePath), logger.SanitizeLogValue(holdErr.Error()))
+				linkHash, logger.SanitizeLogValue(absPath), logger.SanitizeLogValue(holdErr.Error()))
 			linkHash = ""
 			linkNote = TorrentLinkNoteLookupFailed
 		case holder != nil:
 			logger.New("importer").Warn("torrent %s is already linked to book %s (version %s); refusing to import %s as a duplicate",
 				linkHash, logger.SanitizeLogValue(holder.BookID), logger.SanitizeLogValue(holder.ID),
-				logger.SanitizeLogValue(req.FilePath))
+				logger.SanitizeLogValue(absPath))
 			return nil, &TorrentAlreadyLinkedError{BookID: holder.BookID, VersionID: holder.ID}
 		}
 	}
