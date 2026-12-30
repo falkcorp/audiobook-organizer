@@ -249,6 +249,7 @@ type titleMatch struct {
 	narrator string
 	group    string // version group
 	titled   bool   // it was found by its whole title
+	work     workFacts
 	same     string // what it has in common with the scanned files, for the log
 }
 
@@ -270,6 +271,7 @@ type listedTitles struct {
 	// works holds the same books, and hidden versions of listed ones, by the
 	// names of workNames. claims and claimedHash are the new books of this run.
 	works       map[string][]titleMatch
+	series      map[int]string // names by id
 	claims      map[string][]*newClaim
 	claimedHash map[string]*newClaim
 
@@ -336,6 +338,17 @@ func (t *listedTitles) load(store any) error {
 				names[a.ID] = a.Name
 			}
 		}
+		t.series = map[int]string{}
+		if sl, ok := database.AsCapability[seriesLister](store); ok {
+			series, err := sl.GetAllSeries()
+			if err != nil {
+				t.err = fmt.Errorf("list series: %w", err)
+				return
+			}
+			for _, s := range series {
+				t.series[s.ID] = s.Name
+			}
+		}
 		listedGroup := map[string]bool{}
 		for i := range all {
 			if b := all[i].ToBook(); b.VersionGroupID != nil && database.InLibraryDefaultView(&b) && !database.IsInTrash(&b) {
@@ -357,6 +370,10 @@ func (t *listedTitles) load(store any) error {
 		t.err = t.loadFilesLocked(store, all)
 	})
 	return t.err
+}
+
+type seriesLister interface {
+	GetAllSeries() ([]database.Series, error)
 }
 
 type authorLister interface {
@@ -552,10 +569,13 @@ func (t *listedTitles) addLocked(b *database.Book) {
 }
 
 // add makes a book this run created known to the files that follow.
-func (t *listedTitles) add(b *database.Book, author string) {
+func (t *listedTitles) add(b *database.Book, author, series string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.books != nil && b != nil && b.ID != "" {
+		if b.SeriesID != nil && t.series != nil && t.series[*b.SeriesID] == "" {
+			t.series[*b.SeriesID] = series
+		}
 		t.addLocked(b)
 		if database.InLibraryDefaultView(b) && !database.IsInTrash(b) {
 			t.addWorkLocked(b, author)
@@ -654,16 +674,25 @@ func namesMayAgree(a, b string) bool {
 type alikeQuery struct {
 	files                   []string
 	title, author, narrator string
+	series                  string
+	position                int
 	seconds                 int
 	except                  *database.Book
 }
 
-func (q *alikeQuery) names() []string {
-	path := q.files[0]
+func (q *alikeQuery) names() []string { return workNames(q.title, q.path(), q.author) }
+
+func (q *alikeQuery) facts() workFacts {
+	return factsOf(q.title, q.series, q.path(), float64(q.position))
+}
+
+// path is what names the work: the file, or the folder of several, since a
+// part's own name names no work.
+func (q *alikeQuery) path() string {
 	if len(q.files) > 1 {
-		path = filepath.Dir(path) // a part's own name names no work
+		return filepath.Dir(q.files[0])
 	}
-	return workNames(q.title, path, q.author)
+	return q.files[0]
 }
 
 // total is the length of all files, and of each; 0 when one cannot be read.
@@ -696,7 +725,7 @@ func alikeBook(ctx context.Context, store scannerStore, q alikeQuery) (*titleMat
 		return q.except != nil && (m.id == q.except.ID ||
 			m.group != "" && q.except.VersionGroupID != nil && m.group == *q.except.VersionGroupID)
 	}
-	books, works := titles.withTitle(q.title), titles.withWorkName(longNames(q.names(), q.title, q.files[0]))
+	books, works := titles.withTitle(q.title), titles.withWorkName(longNames(q.names(), q.title, q.files[0]), q.facts())
 	if len(q.files) == 1 && len(books)+len(works) == 0 {
 		return nil, nil
 	}
@@ -791,7 +820,7 @@ func heldAsPieces(book *Book) *knownCopy {
 // when the same book is already on its way in from another place.
 func heldForClaim(ctx context.Context, q alikeQuery, hashes []string) *knownCopy {
 	seconds, _ := q.total()
-	first := listedTitlesFrom(ctx).claim(newClaim{path: q.files[0], author: q.author, narrator: q.narrator, seconds: seconds, hashes: hashes}, q.names())
+	first := listedTitlesFrom(ctx).claim(newClaim{path: q.files[0], author: q.author, narrator: q.narrator, seconds: seconds, hashes: hashes, work: q.facts()}, q.names())
 	if first == nil {
 		return nil
 	}
@@ -822,7 +851,7 @@ func holdKnownCopy(ctx context.Context, store scannerStore, book *Book, found *s
 			book.SegmentHashes[f] = hashes[i] // the row writer uses it
 		}
 	}
-	q := alikeQuery{files: files, title: book.Title, author: book.Author, narrator: book.Narrator, seconds: book.Duration}
+	q := alikeQuery{files: files, title: book.Title, author: book.Author, narrator: book.Narrator, series: book.Series, position: book.Position, seconds: book.Duration}
 	if q.seconds <= 0 && book.fileMediaInfo != nil {
 		q.seconds = book.fileMediaInfo.Duration
 	}

@@ -4937,7 +4937,7 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 				// the whole point of the lock.
 				unlockPath()
 				if err == nil {
-					listedTitlesFrom(ctx).add(createdBook, book.Author)
+					listedTitlesFrom(ctx).add(createdBook, book.Author, book.Series)
 					// The id is spent: a later create for this book (its row
 					// deleted and re-imported) mints and locks a fresh one.
 					book.newRowID = ""
