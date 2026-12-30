@@ -720,6 +720,9 @@ func (is *ImportService) newBookFromMetadata(meta metadata.Metadata, bookPath st
 	if meta.Publisher != "" {
 		book.Publisher = new(meta.Publisher)
 	}
+	if d := meta.BookDescription(); d != "" {
+		book.Description = new(d)
+	}
 	if meta.ISBN10 != "" {
 		book.ISBN10 = new(meta.ISBN10)
 	}
@@ -741,6 +744,7 @@ func metadataFromAssembled(bm *metadata.AssembledMetadata) metadata.Metadata {
 		Narrator:    bm.Narrator,
 		Language:    bm.Language,
 		Publisher:   bm.Publisher,
+		Comments:    bm.Description,
 		ISBN10:      bm.ISBN10,
 		ISBN13:      bm.ISBN13,
 	}

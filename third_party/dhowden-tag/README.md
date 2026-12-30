@@ -16,6 +16,8 @@ A copy of [dhowden/tag](https://github.com/dhowden/tag) at `3d75831295e8`
   whole file.
 - A cover of data type 0 may be a JPEG, and any other tag of that type is
   skipped. Upstream knows only PNG there and fails the whole file.
+- The description tags `desc` and `ldes` are read, under those names in `Raw()`.
+  Upstream skips them.
 
 `TestExtractMetadata_MP4TagsAfterOneItCannotUse` in `internal/metadata` fails if
 the `replace` is lost.
