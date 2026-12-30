@@ -103,7 +103,8 @@ func TestOrganize_KeepsTheRedirectOfAMergedBook(t *testing.T) {
 	survivor := "survivor"
 	_, err := store.ModifyBook(b.ID, func(b *database.Book) error { b.MergedIntoBookID = &survivor; return nil })
 	require.NoError(t, err)
-	require.NoError(t, svc.stampOrganizeMetadata(b.ID, "op", time.Now()))
+	_, err = svc.stampOrganizeMetadata(b.ID, "op", time.Now())
+	require.NoError(t, err)
 	require.True(t, hasRedirect(t, store, b.ID))
 }
 
@@ -114,7 +115,8 @@ func TestOrganize_FailedStampKeepsTheRedirect(t *testing.T) {
 	b := addInPlaceBook(t, store, "back", "Title", filepath.Join(root, "Some Author", "Title", "Title.mp3"), filled(64, 2), nil, 0)
 	redirectTo(t, store, b.ID, "survivor")
 	svc.db = modifyFailStore{store}
-	require.ErrorIs(t, svc.stampOrganizeMetadata(b.ID, "op", time.Now()), errModifyFails)
+	_, err := svc.stampOrganizeMetadata(b.ID, "op", time.Now())
+	require.ErrorIs(t, err, errModifyFails)
 	require.True(t, hasRedirect(t, store, b.ID))
 }
 

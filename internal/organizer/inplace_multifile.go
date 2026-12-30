@@ -206,12 +206,14 @@ func (orgSvc *Service) reOrganizeMultiFileInPlace(book *database.Book, present [
 		}
 		// Already in place among its siblings: see the doc comment. The path
 		// stays on the first file.
-		if err := orgSvc.markOrganized(book.ID, func(b *database.Book) {
+		group, err := orgSvc.markOrganized(book.ID, func(b *database.Book) {
 			b.LibraryState = &organized
 			b.LastOrganizedAt = &now
-		}); err != nil {
+		})
+		if err != nil {
 			return "", nil, fmt.Errorf("cannot stamp in-place sub-grouped book %s as organized: %w", book.ID, err)
 		}
+		orgSvc.settlePrimary(group, log)
 		book.LibraryState = &organized
 		book.LastOrganizedAt = &now
 		return src, nil, nil
@@ -268,14 +270,16 @@ func (orgSvc *Service) reOrganizeMultiFileInPlace(book *database.Book, present [
 			landed = append(landed, BookFileMove{BookFileID: id, From: m.From, To: m.To})
 		}
 	}
-	if err := orgSvc.markOrganized(book.ID, func(b *database.Book) {
+	group, err := orgSvc.markOrganized(book.ID, func(b *database.Book) {
 		b.FilePath = targetDir
 		b.LibraryState = &organized
 		b.LastOrganizedAt = &now
-	}); err != nil {
+	})
+	if err != nil {
 		return "", nil, orgSvc.undoMultiFileMove(book, moved, written,
 			fmt.Errorf("cannot point book %s at %s: %w", book.ID, targetDir, err), log)
 	}
+	orgSvc.settlePrimary(group, log)
 	book.FilePath = targetDir
 	book.LibraryState = &organized
 	book.LastOrganizedAt = &now

@@ -4,6 +4,7 @@
 package organizer
 
 import (
+	"context"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
@@ -89,4 +90,76 @@ func TestCreateOrganizedVersion_GroupReadFailureRefuses(t *testing.T) {
 	require.Equal(t, "true", f.Flag(t, source), "the source is not demoted")
 	_, statErr := os.Stat(newPath)
 	require.True(t, os.IsNotExist(statErr), "the landed file is rolled back")
+}
+
+// groupBook puts a book on disk at path as a member of group g.
+func groupBook(t *testing.T, store *database.PebbleStore, id, path, state string, primary bool) *database.Book {
+	t.Helper()
+	b := addInPlaceBook(t, store, id, "Title", path, filled(64, byte(len(id))), nil, 0)
+	g := "g"
+	_, err := store.ModifyBook(b.ID, func(b *database.Book) error {
+		b.VersionGroupID, b.LibraryState, b.IsPrimaryVersion = &g, &state, &primary
+		return nil
+	})
+	require.NoError(t, err)
+	return b
+}
+
+// Issue #6105: a book is listed only through its group's primary. A group held
+// without one gets it when organize makes a member "organized", on every path.
+func TestOrganizeInPlace_GivesTheGroupItsPrimary(t *testing.T) {
+	primaries := func(t *testing.T, store *database.PebbleStore) []string {
+		t.Helper()
+		return (&vptest.Fixture{S: store}).LivePrimaries(t, "g")
+	}
+	inPlace := func(root string) string { return filepath.Join(root, "Some Author", "Title", "Title.mp3") }
+
+	t.Run("already in place", func(t *testing.T) {
+		svc, store, root := setupInPlace(t)
+		b := groupBook(t, store, "b", inPlace(root), "imported", false)
+		_, err := svc.ReOrganizeInPlace(b, &noopLogger{})
+		require.NoError(t, err)
+		require.Equal(t, []string{"b"}, primaries(t, store))
+	})
+	t.Run("moved", func(t *testing.T) {
+		svc, store, root := setupInPlace(t)
+		b := groupBook(t, store, "b", filepath.Join(root, "incoming", "x.mp3"), "imported", false)
+		_, err := svc.ReOrganizeInPlace(b, &noopLogger{})
+		require.NoError(t, err)
+		require.Equal(t, []string{"b"}, primaries(t, store))
+	})
+	t.Run("several files, moved", func(t *testing.T) {
+		svc, store, root := setupInPlace(t)
+		b, _, _ := multiFileBook(t, store, root, "Title")
+		g, state, primary := "g", "imported", false
+		_, err := store.ModifyBook(b.ID, func(b *database.Book) error {
+			b.VersionGroupID, b.LibraryState, b.IsPrimaryVersion = &g, &state, &primary
+			return nil
+		})
+		require.NoError(t, err)
+		_, err = svc.ReOrganizeInPlace(b, &noopLogger{})
+		require.NoError(t, err)
+		require.Equal(t, []string{b.ID}, primaries(t, store))
+	})
+	t.Run("bulk stamp, the outside primary is demoted", func(t *testing.T) {
+		svc, store, root := setupInPlace(t)
+		groupBook(t, store, "outside", filepath.Join(t.TempDir(), "x.mp3"), "imported", true)
+		b := groupBook(t, store, "b", inPlace(root), "imported", false)
+		require.Equal(t, 1, svc.stampAlreadyCorrect(context.Background(), []database.Book{*b}, "op", &noopLogger{}, true))
+		require.Equal(t, []string{"b"}, primaries(t, store))
+	})
+	t.Run("a listed copy stays the primary", func(t *testing.T) {
+		svc, store, root := setupInPlace(t)
+		groupBook(t, store, "listed", filepath.Join(root, "Some Author", "Old", "Old.mp3"), "organized", true)
+		b := groupBook(t, store, "b", inPlace(root), "imported", false)
+		_, err := svc.ReOrganizeInPlace(b, &noopLogger{})
+		require.NoError(t, err)
+		require.Equal(t, []string{"listed"}, primaries(t, store))
+	})
+	t.Run("a book that was organized already changes nothing", func(t *testing.T) {
+		svc, store, root := setupInPlace(t)
+		b := groupBook(t, store, "b", inPlace(root), "organized", false)
+		require.Equal(t, 1, svc.stampAlreadyCorrect(context.Background(), []database.Book{*b}, "op", &noopLogger{}, true))
+		require.Empty(t, primaries(t, store))
+	})
 }
