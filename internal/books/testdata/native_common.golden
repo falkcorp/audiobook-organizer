@@ -1062,7 +1062,7 @@ Perms.Start = req:95c78e78
 Perms.Manage = req:db0672bc
 Resume = continue
 ConcurrencyKey = "books.fix.series"
-Enqueues = ["books.maintenance.series-denumber" "books.repairs.maintenance.author-named-series" "books.repairs.dedup.series-prune" "books.maintenance.series-phantom-repair" "books.maintenance.cleanup-series"]
+Enqueues = ["books.maintenance.series-denumber" "books.repairs.maintenance.author-named-series" "books.repairs.maintenance.missing-series" "books.repairs.dedup.series-prune" "books.maintenance.series-phantom-repair" "books.maintenance.cleanup-series"]
 Priority = 2
 Timeout = 24h0m0s
 Ready = ["books.memdb"]
@@ -1832,8 +1832,8 @@ Timeout = 24h0m0s
 Ready = ["books.memdb"]
 
 == books.maintenance.chapters-provider
-Title = "Fill chapters from Audible's chapter lists"
-Help = "Fills the chapters of single-file books that show as one long chapter, from Audible's own chapter list (fetched from Audnexus by the book's ASIN). A list is used only when its recording is as long as the file (within tolerance_sec, default 5, with or without Audible's opening and closing jingle) and the narrator announces the chapters where the list says: about 20 seconds around each chapter start go to the whisper worker, which reads the file itself. A list of another length, or one the narration contradicts, is refused and shown in the chapter review queue; when the narrator does not announce chapters, nothing is stored and nothing is refused. Books that already have a real chapter list, multi-file books and the franchises held for manual handling are left alone. Preview fetches the lists and reports how each one fits, with no worker and no write. limit (default 20, at most 1000) looks up that many books in id order; after goes on from an earlier run's last_book_id; book_ids names the books instead. {\"remove\": true} with book_ids undoes a fill."
+Title = "Fill missing chapters"
+Help = "Fills the chapters of single-file books that show as one long chapter, from Audible's own chapter list (fetched from Audnexus by the book's ASIN). A list is used only when its recording is as long as the file (within tolerance_sec, default 5, with or without Audible's opening and closing jingle) and the narrator announces the chapters where the list says: about 20 seconds around each chapter start go to the whisper worker, which reads the file itself. A list of another length, or one the narration contradicts, is refused and shown in the chapter review queue; when the narrator does not announce chapters, nothing is stored and nothing is refused. {\"detect\": true} goes on with the books no list fills (no ASIN, no list, a refused one): the worker finds the silences in the whole file and listens after each for a spoken heading, and the chapters are stored when the narrator's own numbering runs through with at most a tenth missing. A list whose narrator announces nothing is then stored when at least 80% of its chapters start at a pause. It decodes every such book once, so it is slow. Books that already have a real chapter list, multi-file books and the franchises held for manual handling are left alone. Preview fetches the lists and reports how each one fits, with no worker and no write. limit (default 20, at most 1000) looks up that many books in id order; after goes on from an earlier run's last_book_id; book_ids names the books instead. {\"remove\": true} with book_ids undoes a fill."
 Effects.declared = true
 Effects.writes = [{Module="books" Kind="books"} {Module="books" Kind="review_items"} {Module="books" Kind="ai_journal"}]
 Effects.perItem = [{Module="books" Kind="books"}]
@@ -3961,6 +3961,27 @@ Title = "Fix mistaken merges"
 Help = "Preview only. Lists every book that is marked as merged into another book but is not in the trash and still has files, and says what its merge really is: two different works (the merge should be undone), a full copy merged into a short fragment (the full copy should be the one kept), or a merge whose target is gone (it should point at the live book it leads to, or stand alone when nothing live is reachable). Each row shows both books' titles, alternative titles, credits, series positions, ASINs, version groups, file counts and runtimes (the runtime of the audio on disk, and with the chapter rows that are off disk counted when there are any), the signals the verdict rests on, and why a row is held when it is. A row whose titles, credits or sizes are missing, placeholders or ambiguous is held, never decided. Nothing is written; this fixer has no Apply control."
 Effects.declared = true
 Effects.writes = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"}]
+Effects.perItem = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"}]
+Effects.previewReads = true
+Perms.Start = req:7cab5b73
+Perms.Manage = req:db0672bc
+Perms.Approve = req:7cab5b73
+Perms.View = req:88abd909
+Resume = continue
+ConcurrencyKey = "books.repairs.apply"
+PreviewKey = "books.repairs.plan"
+Priority = 2
+Timeout = 6h0m0s
+Approval.PlanRequired = true
+Parallelism.kind = 2
+Parallelism.n = 4
+Parallelism.reason = "I/O-bound: point reads and ffprobe header reads"
+
+== books.repairs.maintenance.missing-series
+Title = "Fix books whose series was deleted"
+Help = "Books that point at a series the library no longer has, so they show none. One row per book, with the series it proposes and where the name comes from: the change history of the deleted series, another version of the book, the file tags or the folder. Rows whose sources disagree, or that only a folder names, are marked for review. Where nothing gives a name, the dead link is cleared. Books in the trash and locked series are left alone. Apply links the book to the series of that name and author, and creates it when there is none."
+Effects.declared = true
+Effects.writes = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"} {Module="books" Kind="series"} {Module="books" Kind="operations"}]
 Effects.perItem = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"}]
 Effects.previewReads = true
 Perms.Start = req:7cab5b73

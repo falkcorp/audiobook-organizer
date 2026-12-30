@@ -524,6 +524,11 @@ Order of work (each a PR, preview → 20-book sample → apply, per the prod app
 - C2: transcript-window job on the whisper worker (window extract via ffmpeg on the
   worker, not prod) + boundary matcher with tests on Batman-titled synthetic audio.
 - C3: provider fetch (3.1) feeding the same matcher.
+  Built as `books.maintenance.chapters-provider` (2026-12-29). The best-fitting
+  alignment is used, not the first within tolerance. With `detect` the same job runs
+  rung 3 for the books no list fills: `silencedetect` runs on the worker over the whole
+  file (10-minute probes), and the numbering the narrator speaks is the check. An
+  unannounced list is accepted when 80% of its starts are at a pause.
 - C4: backfill op over the library, single-file/no-markers first, `registry.RunItems`
   with an explicit `Concurrency` sized to the worker pool.
 - C5: write accepted chapters into the m4b atoms when a file is next rewritten (3.4);

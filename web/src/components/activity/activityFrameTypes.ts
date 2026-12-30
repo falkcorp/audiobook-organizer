@@ -174,6 +174,8 @@ export interface ActivityBindings {
   tagChip: (tag: string) => ActivityTagChip;
   /** The event types the Type filter offers and `?type=` accepts. */
   eventTypes: readonly string[];
+  /** The name of an entry type, in the filter and on the entry's chip. */
+  typeLabel: (type: string) => string;
   /** Where a feed row's book lives. */
   bookHref: (bookId: string) => string;
   /** How a batched feed entry renders. */

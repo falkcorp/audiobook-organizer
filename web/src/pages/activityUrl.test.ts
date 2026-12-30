@@ -64,8 +64,8 @@ describe('readActivityUrl validation', () => {
   it('type and level must be values the page offers', () => {
     expect(read('type=nope').typeFilter).toBe('');
     expect(read('level=loud').levelFilter).toBe('');
-    expect(read('type=book_added&level=debug')).toMatchObject({
-      typeFilter: 'book_added',
+    expect(read('type=metadata_apply&level=debug')).toMatchObject({
+      typeFilter: 'metadata_apply',
       levelFilter: 'debug',
     });
   });
@@ -79,13 +79,13 @@ describe('readActivityUrl validation', () => {
 describe('activityUrlOwned', () => {
   it('a state read from the URL writes back to the same keys', () => {
     const qs =
-      'op=op-1&q=Joker&tiers=audit%2Cdebug&type=scan_started&level=warn&operation=o&since=all&until=2026-11-05T10%3A00&hide_noop=0&tag=a%2Cb&page=2&size=50';
+      'op=op-1&q=Joker&tiers=audit%2Cdebug&type=library.scan&level=warn&operation=o&since=all&until=2026-11-05T10%3A00&hide_noop=0&tag=a%2Cb&page=2&size=50';
     const owned = activityUrlOwned(read(qs), DEFAULT_SINCE);
     expect(owned).toEqual({
       op: 'op-1',
       q: 'Joker',
       tiers: 'audit,debug',
-      type: 'scan_started',
+      type: 'library.scan',
       level: 'warn',
       operation: 'o',
       since: 'all',
@@ -109,7 +109,7 @@ describe('activityFiltersDiffer', () => {
     expect(activityFiltersDiffer(base, read('page=4&op=x'))).toBe(false);
     for (const qs of [
       'q=a',
-      'type=scan_started',
+      'type=library.scan',
       'level=error',
       'operation=o',
       'since=all',

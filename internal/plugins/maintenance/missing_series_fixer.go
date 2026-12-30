@@ -1,0 +1,602 @@
+// file: internal/plugins/maintenance/missing_series_fixer.go
+// guid: 0252f7b7-2b40-460f-9768-d748c3c97e3e
+
+package maintenance
+
+import (
+	"cmp"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
+	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/metadata"
+	"github.com/falkcorp/audiobook-organizer/internal/personname"
+	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/mediacore/library"
+)
+
+// missingSeriesFixerID is the Repairs-lane id of the missing series fixer.
+const missingSeriesFixerID = "maintenance.missing-series"
+
+// Where a proposed series comes from; it is the row's class. Best first.
+const (
+	msFromHistory = "history" // the change history names the missing series itself
+	msFromVersion = "version" // another version of the book is in a series
+	msFromTags    = "tags"
+	msFromFolder  = "folder"
+	msNothing     = "no_name" // nothing names one: the dead link is cleared
+)
+
+// msSkipExists: the series a book was planned without exists again.
+const msSkipExists = "skipped_series_exists"
+
+// missingSeriesFixer gives books back the series they lost. Their series_id
+// names a series row that does not exist: until 2026-08 a series delete counted
+// its books through a filtered getter, and removed rows that hidden books, and
+// some shown ones, still pointed at (issues 3026 and 6077).
+//
+// maintenance.series-phantom-repair counts such links and can clear them all, or
+// recreate a series under a name typed per id. This fixer finds the name, one
+// row per book. Sources, best first:
+//
+//   - the change history of any book that had the same dead id: a row that
+//     carries the id and the name the series had. That is the series, so every
+//     book with the id gets it, whatever its files say now;
+//   - another version of the book (same version group and title) in a series;
+//   - the book's file tags;
+//   - its folder.
+//
+// The stored number is kept: it was the number in the lost series. A row whose
+// sources disagree, whose number another source contradicts, or that only the
+// folder names, is marked for review. When nothing gives a name, the row
+// proposes to clear the link and the number.
+//
+// Trashed and merged-away books are not rows (their history is read). A locked
+// series is never written. The undo of a row takes the new series away; it
+// cannot put the dead link back.
+type missingSeriesFixer struct{ p *Plugin }
+
+func newMissingSeriesFixer(p *Plugin) *missingSeriesFixer { return &missingSeriesFixer{p: p} }
+
+var _ repairs.Fixer = (*missingSeriesFixer)(nil)
+
+// ITunesDatabaseOnly: the apply writes the series link and number in the
+// database; no file is moved, retagged or removed.
+func (f *missingSeriesFixer) ITunesDatabaseOnly() bool { return true }
+
+func (f *missingSeriesFixer) ID() string    { return missingSeriesFixerID }
+func (f *missingSeriesFixer) Title() string { return "Fix books whose series was deleted" }
+func (f *missingSeriesFixer) Description() string {
+	return "Books that point at a series the library no longer has, so they show none. One row per book, with the series " +
+		"it proposes and where the name comes from: the change history of the deleted series, another version of the " +
+		"book, the file tags or the folder. Rows whose sources disagree, or that only a folder names, are marked for " +
+		"review. Where nothing gives a name, the dead link is cleared. Books in the trash and locked series are left " +
+		"alone. Apply links the book to the series of that name and author, and creates it when there is none."
+}
+
+// Meta implements repairs.Fixer.
+func (f *missingSeriesFixer) Meta() repairs.Meta {
+	return repairs.Meta{
+		Group:   repairs.GroupSeries,
+		Rank:    2,
+		Summary: "Finds the series of books whose series was deleted.",
+	}
+}
+
+// msName is a series name and the book's number in it, as one source gives it.
+type msName struct {
+	source, name string
+	position     int
+	// seriesID is set when the source is a live link to a series row.
+	seriesID int
+	detail   string
+}
+
+// msState is what Replan needs from plan time.
+type msState struct {
+	SeriesID int `json:"series_id"`
+	// Was is the name the change history gives the missing series.
+	Was string `json:"was,omitempty"`
+}
+
+// msDecision is what Apply writes for one row; an empty name clears the link.
+type msDecision struct {
+	bookID   string
+	authorID *int
+	fromID   int
+	fromSeq  *int
+	name     string
+	seriesID int
+	toSeq    *int
+}
+
+// msHistory collects the names the change history gives missing series ids. The
+// newest row wins: a series can have been renamed.
+type msHistory struct {
+	mu   sync.Mutex
+	name map[int]string
+	at   map[int]time.Time
+}
+
+func (h *msHistory) add(id *int, value *string, at time.Time) {
+	if id == nil || value == nil {
+		return
+	}
+	var name string
+	if json.Unmarshal([]byte(*value), &name) != nil {
+		return
+	}
+	// A writer that could not read the row wrote its id: "#123" or "123".
+	if name = strings.TrimSpace(name); name == "" || strings.TrimPrefix(name, "#") == strconv.Itoa(*id) {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if have, ok := h.at[*id]; !ok || at.After(have) {
+		h.name[*id], h.at[*id] = name, at
+	}
+}
+
+// Plan lists every book outside the trash whose series does not exist.
+func (f *missingSeriesFixer) Plan(ctx context.Context, _ json.RawMessage, rep repairs.Reporter) ([]repairs.Row, error) {
+	st := f.p.fixerStores(ctx)
+	store := st.OpsStore()
+	if store == nil {
+		return nil, fmt.Errorf("database not initialized")
+	}
+	// Books first: a series made while this runs is then in the later list, and
+	// its books are not taken for orphans.
+	live, err := store.GetAllBooksCoreComplete(0, 0)
+	if err != nil {
+		return nil, fmt.Errorf("list books: %w", err)
+	}
+	trashed, err := store.ListSoftDeletedBooks(0, 0, nil)
+	if err != nil {
+		return nil, fmt.Errorf("list books in the trash: %w", err)
+	}
+	all, err := store.GetAllSeries()
+	if err != nil {
+		return nil, fmt.Errorf("list series: %w", err)
+	}
+	if len(all) == 0 {
+		return nil, fmt.Errorf("the library lists no series at all; refusing to call every link dead")
+	}
+	exists := make(map[int]bool, len(all))
+	for i := range all {
+		exists[all[i].ID] = true
+	}
+	var books []database.BookCore
+	var holders []string
+	visible := 0
+	for i := range live {
+		b := &live[i]
+		if b.SeriesID == nil || exists[*b.SeriesID] {
+			continue
+		}
+		holders = append(holders, b.ID)
+		if b.IsRetired() {
+			continue
+		}
+		books = append(books, *b)
+		if b.IsPrimaryVersion == nil || *b.IsPrimaryVersion {
+			visible++
+		}
+	}
+	for i := range trashed {
+		if b := &trashed[i]; b.SeriesID != nil && !exists[*b.SeriesID] {
+			holders = append(holders, b.ID)
+		}
+	}
+	if len(books) == 0 {
+		return nil, nil
+	}
+
+	hist := &msHistory{name: map[int]string{}, at: map[int]time.Time{}}
+	if err := taskkit.RunItems(ctx, rep, indexesOf(len(holders)), func(_ context.Context, i int) error {
+		rows, herr := store.GetMetadataChangeHistory(holders[i], database.HistoryFieldSeries, swapHistoryAll)
+		if herr != nil {
+			return fmt.Errorf("read series history of %s: %w", holders[i], herr)
+		}
+		for _, r := range rows {
+			if r.PreviousRef != nil {
+				hist.add(r.PreviousRef.SeriesID, r.PreviousValue, r.ChangedAt)
+			}
+			if r.NewRef != nil {
+				hist.add(r.NewRef.SeriesID, r.NewValue, r.ChangedAt)
+			}
+		}
+		return nil
+	}, taskkit.ItemsOptions{Concurrency: titleRepairWorkers()}); err != nil {
+		return nil, err
+	}
+
+	names := newReparseNames(store)
+	if names.ev, err = reparseEvidence(store); err != nil {
+		return nil, err
+	}
+	rows := make([]repairs.Row, len(books))
+	var done atomic.Int64
+	// Each worker writes only rows[i] for its own i; names is locked.
+	runErr := taskkit.RunItems(ctx, rep, indexesOf(len(books)), func(ctx context.Context, i int) error {
+		defer done.Add(1)
+		b := books[i]
+		r, rerr := f.row(ctx, st, b, msState{SeriesID: *b.SeriesID, Was: hist.name[*b.SeriesID]}, names)
+		if rerr != nil {
+			r = repairs.Row{RowID: b.ID, BookIDs: []string{b.ID}, Title: b.Title, Skipped: "error",
+				SkipReason: rerr.Error(), Reason: rerr.Error(), Risk: repairs.RiskReview}
+			r.Fingerprint = msFingerprint(r, nil)
+		}
+		rows[i] = r
+		return nil
+	}, taskkit.ItemsOptions{
+		Concurrency: titleRepairWorkers(),
+		ErrMode:     taskkit.ErrModeCollect,
+		// Label runs inside the workers: it reads only the atomic.
+		Label: func(_, total int) string { return fmt.Sprintf("Books with a deleted series %d/%d", done.Load(), total) },
+	})
+	if runErr != nil && ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if rep != nil {
+		by := map[string]int{}
+		for i := range rows {
+			by[cmp.Or(rows[i].Skipped, rows[i].Class)]++
+		}
+		_ = rep.Log(slog.LevelInfo, fmt.Sprintf("%s: %d books outside the trash name a series that does not exist, %d of them shown and %d hidden versions; %v",
+			missingSeriesFixerID, len(books), visible, len(books)-visible, by))
+	}
+	return rows, nil
+}
+
+// Replan decides one row again from the book as it is now.
+func (f *missingSeriesFixer) Replan(ctx context.Context, _ json.RawMessage, planned repairs.Row, _ repairs.Reporter) (repairs.Row, error) {
+	stores := f.p.fixerStores(ctx)
+	store := stores.OpsStore()
+	if store == nil {
+		return repairs.Row{}, fmt.Errorf("database not initialized")
+	}
+	var st msState
+	if err := json.Unmarshal(planned.State, &st); err != nil || st.SeriesID == 0 {
+		return repairs.Row{}, fmt.Errorf("row %s carries no plan state", planned.RowID)
+	}
+	held := func(kind, why string) repairs.Row {
+		r := repairs.Row{RowID: planned.RowID, BookIDs: []string{planned.RowID}, Title: planned.Title,
+			Skipped: kind, SkipReason: why, Reason: why, Risk: repairs.RiskLow, State: planned.State}
+		r.Fingerprint = msFingerprint(r, nil)
+		return r
+	}
+	b, err := store.GetBookByID(planned.RowID)
+	if err != nil {
+		return repairs.Row{}, fmt.Errorf("read book %s: %w", planned.RowID, err)
+	}
+	if b == nil || b.IsRetired() {
+		return held(junkSkipGone, "the book no longer exists"), nil
+	}
+	if b.SeriesID == nil || *b.SeriesID != st.SeriesID {
+		return held(ansSkipNotLinked, fmt.Sprintf("the book no longer points at series %d", st.SeriesID)), nil
+	}
+	s, err := store.GetSeriesByID(st.SeriesID)
+	if err != nil {
+		return repairs.Row{}, fmt.Errorf("read series %d: %w", st.SeriesID, err)
+	}
+	if s != nil {
+		return held(msSkipExists, fmt.Sprintf("series %d exists: %q", s.ID, s.Name)), nil
+	}
+	names := newReparseNames(store)
+	if names.ev, err = reparseEvidence(store); err != nil {
+		return repairs.Row{}, err
+	}
+	return f.row(ctx, stores, b.Core(), st, names)
+}
+
+// row builds the row of book b, whose series does not exist.
+func (f *missingSeriesFixer) row(ctx context.Context, st FixerStores, b database.BookCore, state msState, names *reparseNames) (repairs.Row, error) {
+	store := st.OpsStore()
+	author := names.author(b.AuthorID)
+	stateJSON, err := json.Marshal(state)
+	if err != nil {
+		return repairs.Row{}, err
+	}
+	r := repairs.Row{RowID: b.ID, BookIDs: []string{b.ID}, Title: b.Title, Author: author, Risk: repairs.RiskLow, State: stateJSON,
+		Current:  map[string]string{"series": "", "series_id": strconv.Itoa(state.SeriesID), "series_sequence": intPtrString(b.SeriesSequence)},
+		Evidence: []string{fmt.Sprintf("no series row %d", state.SeriesID)}}
+	if b.IsPrimaryVersion != nil && !*b.IsPrimaryVersion {
+		r.Evidence = append(r.Evidence, "a hidden version")
+	}
+	locked, err := database.LockedUserFields(store, b.ID)
+	if err != nil {
+		return repairs.Row{}, fmt.Errorf("read field locks of %s: %w", b.ID, err)
+	}
+	if locked[database.FieldKeySeriesName] || locked[database.FieldKeySeriesPosition] {
+		r.Skipped, r.SkipReason = junkSkipUserLocked, "the series is locked; it is never rewritten"
+		r.Reason = r.SkipReason
+		r.Fingerprint = msFingerprint(r, nil)
+		return r, nil
+	}
+
+	var found []msName
+	add := func(n msName) {
+		if n, ok := msClean(n, author, b.Title); ok {
+			found = append(found, n)
+			r.Evidence = append(r.Evidence, n.String())
+		}
+	}
+	add(msName{source: msFromHistory, name: state.Was, detail: "the change history's name for the deleted series"})
+	versions, err := msVersionNames(store, b)
+	if err != nil {
+		return repairs.Row{}, err
+	}
+	for _, n := range versions {
+		add(n)
+	}
+	n, note, err := msTagName(ctx, store, b)
+	if err != nil {
+		return repairs.Row{}, err
+	}
+	add(n)
+	if note != "" {
+		r.Evidence = append(r.Evidence, note)
+	}
+	add(msFolderName(b, author, names.ev))
+
+	d := &msDecision{bookID: b.ID, authorID: copyIntPtr(b.AuthorID), fromID: state.SeriesID, fromSeq: copyIntPtr(b.SeriesSequence)}
+	r.Detail = d
+	if len(found) == 0 {
+		r.Class, r.Risk = msNothing, repairs.RiskReview
+		r.Proposed = map[string]string{"series": "", "series_id": "", "series_sequence": ""}
+		r.Reason = "nothing names the series the book was in; the dead link and the number are cleared"
+		r.Fingerprint = msFingerprint(r, d)
+		return r, nil
+	}
+
+	best := found[0]
+	r.Class = best.source
+	d.name, d.seriesID = best.name, best.seriesID
+	d.toSeq = copyIntPtr(b.SeriesSequence)
+	var doubts []string
+	for _, n := range found[1:] {
+		if !sameSeriesName(n.name, best.name) {
+			// What the missing series was called is known; what a file says now
+			// does not change it.
+			if best.source != msFromHistory {
+				doubts = append(doubts, fmt.Sprintf("%s say %q", n.source, n.name))
+			}
+			continue
+		}
+		if best.position == 0 {
+			best.position = n.position
+		}
+	}
+	if best.position > 0 {
+		switch {
+		case b.SeriesSequence == nil || *b.SeriesSequence <= 0:
+			d.toSeq = &best.position
+		case *b.SeriesSequence != best.position:
+			doubts = append(doubts, fmt.Sprintf("the book is number %d, and the %s say %d", *b.SeriesSequence, best.source, best.position))
+		}
+	}
+	if best.source == msFromFolder {
+		doubts = append(doubts, "only the folder names it")
+	}
+	r.Proposed = map[string]string{"series": d.name, "series_sequence": intPtrString(d.toSeq)}
+	r.Reason = fmt.Sprintf("the series was deleted; the %s gives %q", best.source, d.name)
+	if len(doubts) > 0 {
+		r.Risk = repairs.RiskReview
+		r.Reason += "; check it: " + strings.Join(doubts, "; ")
+	}
+	if d.seriesID == 0 {
+		s, serr := store.GetSeriesByName(d.name, b.AuthorID)
+		if serr != nil {
+			return repairs.Row{}, fmt.Errorf("read series %q: %w", d.name, serr)
+		}
+		if s != nil {
+			d.seriesID = s.ID
+		}
+	}
+	if d.seriesID != 0 {
+		r.Evidence = append(r.Evidence, fmt.Sprintf("links to series row %d", d.seriesID))
+	} else {
+		r.Evidence = append(r.Evidence, "the author has no series of that name; it is created")
+	}
+	r.Fingerprint = msFingerprint(r, d)
+	return r, nil
+}
+
+func (n msName) String() string {
+	s := fmt.Sprintf("%s: %q", n.source, n.name)
+	if n.position > 0 {
+		s += " number " + strconv.Itoa(n.position)
+	}
+	if n.detail != "" {
+		s += " (" + n.detail + ")"
+	}
+	return s
+}
+
+// msClean applies the scanner's rules for a series name (resolveSeriesID): no
+// narrator credit, no author's name, and a number at its end is the book's
+// place, not part of the name. A live series row's name is taken as it is.
+func msClean(n msName, author, title string) (msName, bool) {
+	n.name = strings.TrimSpace(n.name)
+	if n.name == "" || metadata.IsCreditSeriesName(n.name) {
+		return n, false
+	}
+	if n.seriesID == 0 {
+		if c := metadata.StripSeriesContaminationWith(n.name, metadata.SeriesHints{Titles: []string{title}, Author: author}); !c.Flag && c.Name != "" && c.Changed(n.name) {
+			n.name = c.Name
+			if p, err := strconv.Atoi(c.Position); err == nil && p > 0 && n.position == 0 {
+				n.position = p
+			}
+		}
+	}
+	return n, !personname.NamesCredit(n.name, author)
+}
+
+// sameSeriesName reports whether two names are one series', apart from case,
+// punctuation, "The" in front and "Series" behind.
+func sameSeriesName(a, b string) bool {
+	key := func(s string) string {
+		s = strings.ToLower(strings.TrimSpace(s))
+		s = strings.TrimSuffix(strings.TrimPrefix(s, "the "), " series")
+		return cmp.Or(personname.LettersKey(s), s)
+	}
+	return key(a) == key(b)
+}
+
+// msVersionNames is the series of the book's other versions. A version group can
+// hold another book by mistake, so only a version with the same title counts.
+func msVersionNames(store OpsStore, b database.BookCore) ([]msName, error) {
+	if b.VersionGroupID == nil || *b.VersionGroupID == "" {
+		return nil, nil
+	}
+	group, err := store.GetBooksByVersionGroup(*b.VersionGroupID)
+	if err != nil {
+		return nil, fmt.Errorf("read version group %s: %w", *b.VersionGroupID, err)
+	}
+	slices.SortFunc(group, func(x, y database.Book) int { return strings.Compare(x.ID, y.ID) })
+	var out []msName
+	for i := range group {
+		o := &group[i]
+		if o.ID == b.ID || o.IsRetired() || o.SeriesID == nil || !metadata.SameBookName(o.Title, b.Title) {
+			continue
+		}
+		s, err := store.GetSeriesByID(*o.SeriesID)
+		if err != nil {
+			return nil, fmt.Errorf("read series %d: %w", *o.SeriesID, err)
+		}
+		if s == nil {
+			continue
+		}
+		n := msName{source: msFromVersion, name: s.Name, seriesID: s.ID, detail: "version " + o.ID}
+		if o.SeriesSequence != nil {
+			n.position = *o.SeriesSequence
+		}
+		out = append(out, n)
+	}
+	return out, nil
+}
+
+// msTagName is the series the book's first present file names. A file that
+// cannot be read is no reason to hold the row; the note says so.
+func msTagName(ctx context.Context, store OpsStore, b database.BookCore) (msName, string, error) {
+	files, err := store.GetBookFiles(b.ID)
+	if err != nil {
+		return msName{}, "", fmt.Errorf("list files of %s: %w", b.ID, err)
+	}
+	path := ""
+	for i := range files {
+		if !files[i].Missing && files[i].FilePath != "" {
+			path = files[i].FilePath
+			break
+		}
+	}
+	if path == "" {
+		return msName{}, "no file to read tags from", nil
+	}
+	m, err := library.Call(ctx, tagReadTimeout, func() (metadata.Metadata, error) { return metadata.ExtractMetadata(path, nil) })
+	if err != nil {
+		if ctx.Err() != nil {
+			return msName{}, "", ctx.Err()
+		}
+		return msName{}, fmt.Sprintf("tags of %s not read: %v", filepath.Base(path), err), nil
+	}
+	name, pos := m.SeriesApartFrom(b.Title)
+	return msName{source: msFromTags, name: name, position: pos, detail: filepath.Base(path)}, "", nil
+}
+
+// msFolderName is the series the book's folder names.
+func msFolderName(b database.BookCore, author string, ev metadata.NameEvidence) msName {
+	dir := reparseFolderDir(b.FilePath)
+	if b.FilePath == "" {
+		return msName{}
+	}
+	if n, ok := metadata.ReadNumberedFolder(dir, []string{author}); ok {
+		return msName{source: msFromFolder, name: n.Series, position: n.Position, detail: dir}
+	}
+	fm, err := metadata.ExtractMetadataFromFolderWith(dir, ev)
+	if err != nil || fm == nil || metadata.SameBookName(fm.SeriesName, b.Title) {
+		return msName{}
+	}
+	return msName{source: msFromFolder, name: fm.SeriesName, position: fm.SeriesPosition, detail: dir}
+}
+
+// msFingerprint hashes a row's decision. It leaves out whether the series row
+// exists already: applying one book of a series creates it for the others.
+func msFingerprint(r repairs.Row, d *msDecision) string {
+	key := []string{r.RowID, r.Class, r.Skipped, string(r.State)}
+	if d != nil {
+		key = append(key, d.name, intPtrString(d.toSeq), intPtrString(d.fromSeq), intPtrString(d.authorID))
+	}
+	sum := sha256.Sum256([]byte(strings.Join(key, "\n")))
+	return hex.EncodeToString(sum[:])[:32]
+}
+
+// Writes implements repairs.Fixer: CreateSeries (series) and JournalSteps
+// (operations) beside the book.
+func (f *missingSeriesFixer) Writes() []bookres.Resource {
+	return []bookres.Resource{bookres.Series, bookres.Operations}
+}
+
+// Apply links the book to the proposed series, or clears its dead link.
+func (f *missingSeriesFixer) Apply(ctx context.Context, w *repairs.Writer, fresh repairs.Row) error {
+	d, ok := fresh.Detail.(*msDecision)
+	if !ok || d == nil {
+		return fmt.Errorf("%s: row %s carries no decision", missingSeriesFixerID, fresh.RowID)
+	}
+	store := f.p.fixerStores(ctx).OpsStore()
+	var toID *int
+	switch {
+	case d.name == "":
+	case d.seriesID != 0:
+		toID = &d.seriesID
+	default:
+		if err := w.Beat("series " + d.name); err != nil {
+			return err
+		}
+		// Returns the row when another book of this apply has made it.
+		s, err := store.CreateSeries(d.name, d.authorID)
+		if err != nil {
+			return fmt.Errorf("create series %q: %w", d.name, err)
+		}
+		toID = &s.ID
+	}
+	steps := []repairs.BookStep{{BookID: d.bookID, Entry: repairs.UndoEntry{ChangeType: "metadata_update", Field: "series_id",
+		Old: strconv.Itoa(d.fromID), New: intPtrString(toID)}}}
+	if !sameIntPtr(d.fromSeq, d.toSeq) {
+		steps = append(steps, repairs.BookStep{BookID: d.bookID, Entry: repairs.UndoEntry{ChangeType: "metadata_update",
+			Field: "series_sequence", Old: intPtrString(d.fromSeq), New: intPtrString(d.toSeq)}})
+	}
+	return w.JournalSteps(steps, func() ([]bool, error) {
+		_, err := w.ModifyLive(d.bookID, func(b *database.Book) error {
+			if b.SeriesID == nil || *b.SeriesID != d.fromID || !sameIntPtr(b.SeriesSequence, d.fromSeq) {
+				return fmt.Errorf("%w: book %s series changed", repairs.ErrChangedSincePlan, d.bookID)
+			}
+			locked, lerr := database.LockedUserFields(store, d.bookID)
+			if lerr != nil {
+				return fmt.Errorf("read field locks of %s: %w", d.bookID, lerr)
+			}
+			if locked[database.FieldKeySeriesName] || locked[database.FieldKeySeriesPosition] {
+				return fmt.Errorf("%w: the series is now locked", repairs.ErrChangedSincePlan)
+			}
+			b.SeriesID, b.SeriesSequence = copyIntPtr(toID), copyIntPtr(d.toSeq)
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+		return slices.Repeat([]bool{true}, len(steps)), nil
+	})
+}

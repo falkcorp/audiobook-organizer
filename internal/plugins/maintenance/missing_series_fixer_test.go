@@ -1,0 +1,271 @@
+// file: internal/plugins/maintenance/missing_series_fixer_test.go
+// guid: 3a330247-fb4f-4595-951f-f504bada3d33
+
+package maintenance
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/repairrun"
+)
+
+// msLibrary is a library whose books point at series rows that are gone.
+type msLibrary struct {
+	t      *testing.T
+	st     *database.PebbleStore
+	dir    string
+	author int
+	// dead, dead2 and dead3 are ids of deleted series.
+	dead, dead2, dead3 int
+}
+
+type msBook struct {
+	title, folder, group string
+	series, number       int
+	hidden, trashed      bool
+	// tags are the series and its part in the file's tags.
+	tagSeries, tagPart string
+}
+
+func newMSLibrary(t *testing.T) *msLibrary {
+	t.Helper()
+	st, err := database.NewPebbleStoreInMemory(t.TempDir())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = st.Close() })
+	l := &msLibrary{t: t, st: st, dir: t.TempDir()}
+	a, err := st.CreateAuthor("Rowan Pell")
+	require.NoError(t, err)
+	l.author = a.ID
+	l.series("Kept Apart")
+	for _, id := range []*int{&l.dead, &l.dead2, &l.dead3} {
+		*id = l.series("Gone")
+		require.NoError(t, st.DeleteSeries(*id))
+	}
+	return l
+}
+
+func (l *msLibrary) series(name string) int {
+	l.t.Helper()
+	s, err := l.st.CreateSeries(name, &l.author)
+	require.NoError(l.t, err)
+	return s.ID
+}
+
+func (l *msLibrary) book(b msBook) string {
+	l.t.Helper()
+	dir := filepath.Join(l.dir, "Rowan Pell", b.title)
+	if b.folder != "" {
+		dir = filepath.Join(l.dir, b.folder)
+	}
+	require.NoError(l.t, os.MkdirAll(dir, 0o755))
+	path := filepath.Join(dir, b.title+strconv.FormatBool(b.hidden)+".mp3")
+	require.NoError(l.t, os.WriteFile(path, msTaggedFile(b), 0o644))
+	primary := !b.hidden
+	row := &database.Book{Title: b.title, AuthorID: &l.author, FilePath: path, Format: "mp3", IsPrimaryVersion: &primary}
+	if b.number != 0 {
+		row.SeriesSequence = &b.number
+	}
+	if b.group != "" {
+		row.VersionGroupID = &b.group
+	}
+	if b.trashed {
+		row.MarkedForDeletion = &b.trashed
+	}
+	got, err := l.st.CreateBook(row)
+	require.NoError(l.t, err)
+	if b.series != 0 {
+		// A dead link is a row an older build left: a book write refuses one now.
+		_, err = l.st.SeedLegacyBookRowForTest(got.ID, func(r *database.Book) error { r.SeriesID = &b.series; return nil })
+		require.NoError(l.t, err)
+	}
+	require.NoError(l.t, l.st.CreateBookFile(&database.BookFile{BookID: got.ID, FilePath: path, Format: "mp3"}))
+	return got.ID
+}
+
+// msTaggedFile is an ID3v2.3 tag with the book's title and series.
+func msTaggedFile(b msBook) []byte {
+	frame := func(id, text string) []byte {
+		n := len(text) + 1
+		return append([]byte{id[0], id[1], id[2], id[3], byte(n >> 24), byte(n >> 16), byte(n >> 8), byte(n), 0, 0, 0}, text...)
+	}
+	body := frame("TIT2", b.title)
+	if b.tagSeries != "" {
+		body = append(body, frame("TXXX", "SERIES\x00"+b.tagSeries)...)
+	}
+	if b.tagPart != "" {
+		body = append(body, frame("TXXX", "SERIES_INDEX\x00"+b.tagPart)...)
+	}
+	n := len(body)
+	head := []byte{'I', 'D', '3', 3, 0, 0, byte(n >> 21 & 127), byte(n >> 14 & 127), byte(n >> 7 & 127), byte(n & 127)}
+	return append(append(head, body...), make([]byte, 2048)...)
+}
+
+// was records that book moved out of (or into) series id when it had a name.
+func (l *msLibrary) was(book string, id int, value string) {
+	l.t.Helper()
+	v, none := strconv.Quote(value), `""`
+	require.NoError(l.t, l.st.RecordMetadataChange(&database.MetadataChangeRecord{BookID: book, Field: database.HistoryFieldSeries,
+		PreviousValue: &none, NewValue: &v, ChangeType: "fetched", ChangedAt: time.Now(),
+		PreviousRef: &database.MetadataChangeRef{}, NewRef: &database.MetadataChangeRef{SeriesID: &id}}))
+}
+
+func (l *msLibrary) fixer() *missingSeriesFixer {
+	return newMissingSeriesFixer(&Plugin{deps: fakeDeps{store: l.st}})
+}
+
+func (l *msLibrary) plan() (*repairs.PlanResult, map[string]repairs.Row) {
+	l.t.Helper()
+	res, err := repairrun.Plan(context.Background(), l.fixer(), nil, repairrun.Deps{Guard: l.st})
+	require.NoError(l.t, err)
+	rows := map[string]repairs.Row{}
+	for _, r := range res.Rows {
+		rows[r.RowID] = r
+	}
+	return res, rows
+}
+
+func (l *msLibrary) apply(res *repairs.PlanResult, ids ...string) *repairs.ApplyResult {
+	l.t.Helper()
+	w := repairs.NewWriter(l.st, l.st, missingSeriesFixerID, "bulk_update", "repairs-").WithJournal(l.st, l.st, "op-ms")
+	out, err := repairrun.Apply(context.Background(), l.fixer(), res, "plan-ms", ids, repairrun.Deps{Guard: l.st, Writer: w, OpID: "op-ms"})
+	require.NoError(l.t, err)
+	return out
+}
+
+// in is the name of the book's series and its number, "" and 0 without one.
+func (l *msLibrary) in(book string) (string, int) {
+	l.t.Helper()
+	b, err := l.st.GetBookByID(book)
+	require.NoError(l.t, err)
+	n := 0
+	if b.SeriesSequence != nil {
+		n = *b.SeriesSequence
+	}
+	if b.SeriesID == nil {
+		return "", n
+	}
+	s, err := l.st.GetSeriesByID(*b.SeriesID)
+	require.NoError(l.t, err)
+	require.NotNil(l.t, s, "book %s still points at a series that does not exist", book)
+	return s.Name, n
+}
+
+// Each source gives the name in turn, and applying the rows leaves no book with
+// a dead link.
+func TestMissingSeriesFixer_Sources(t *testing.T) {
+	l := newMSLibrary(t)
+	// The history names the series: every book with the id gets it.
+	first := l.book(msBook{title: "Night Falls", series: l.dead, number: 1})
+	second := l.book(msBook{title: "Day Breaks", series: l.dead, number: 2, tagSeries: "Something Else"})
+	trashed := l.book(msBook{title: "Old Copy", series: l.dead, trashed: true})
+	l.was(trashed, l.dead, "Lanterns")
+	l.was(first, l.dead, "#"+strconv.Itoa(l.dead))
+	// Another version of the book is in a series.
+	live := l.series("Harbour")
+	l.book(msBook{title: "Low Tide", series: live, number: 4, group: "g1"})
+	hidden := l.book(msBook{title: "Low Tide", series: l.dead2, group: "g1", hidden: true})
+	// A version group with another book in it says nothing.
+	mixed := l.book(msBook{title: "High Tide", series: l.dead2, group: "g1", hidden: true, tagSeries: "Moorings", tagPart: "7"})
+	folder := l.book(msBook{title: "Ember", folder: "Rowan Pell/Kindling/03 - Ember", series: l.dead3})
+	nothing := l.book(msBook{title: "Alone", series: l.dead3, number: 9})
+	fine := l.book(msBook{title: "Fine", series: live, number: 5})
+
+	res, rows := l.plan()
+	require.Len(t, rows, 6, "books in the trash and in a real series are no rows")
+	for id, want := range map[string]struct {
+		class, series, number string
+		risk                  string
+	}{
+		first:   {msFromHistory, "Lanterns", "1", repairs.RiskLow},
+		second:  {msFromHistory, "Lanterns", "2", repairs.RiskLow},
+		hidden:  {msFromVersion, "Harbour", "4", repairs.RiskLow},
+		mixed:   {msFromTags, "Moorings", "7", repairs.RiskLow},
+		folder:  {msFromFolder, "Kindling", "3", repairs.RiskReview},
+		nothing: {msNothing, "", "", repairs.RiskReview},
+	} {
+		r := rows[id]
+		assert.True(t, r.Applicable(), "%+v", r)
+		assert.Equal(t, want.class, r.Class, r.Title)
+		assert.Equal(t, want.series, r.Proposed["series"], r.Title)
+		assert.Equal(t, want.number, r.Proposed["series_sequence"], r.Title)
+		assert.Equal(t, want.risk, r.Risk, "%s: %s", r.Title, r.Reason)
+	}
+
+	out := l.apply(res, first, second, hidden, mixed, folder, nothing)
+	require.Equal(t, 6, out.Applied, "%+v", out)
+	for id, want := range map[string]struct {
+		series string
+		number int
+	}{first: {"Lanterns", 1}, second: {"Lanterns", 2}, hidden: {"Harbour", 4}, mixed: {"Moorings", 7},
+		folder: {"Kindling", 3}, nothing: {"", 0}, fine: {"Harbour", 5}} {
+		series, number := l.in(id)
+		assert.Equal(t, want.series, series)
+		assert.Equal(t, want.number, number)
+	}
+	_, rows = l.plan()
+	require.Empty(t, rows, "a second run has nothing left")
+}
+
+// A stored number another source contradicts, and sources that disagree, need
+// a look; the stored number stays.
+func TestMissingSeriesFixer_Doubts(t *testing.T) {
+	l := newMSLibrary(t)
+	number := l.book(msBook{title: "Night Falls", series: l.dead, number: 3, tagSeries: "Lanterns", tagPart: "5"})
+	names := l.book(msBook{title: "Ember", folder: "Rowan Pell/Kindling/03 - Ember", series: l.dead2, tagSeries: "Lanterns"})
+	same := l.book(msBook{title: "Ash", folder: "Rowan Pell/The Kindling/04 - Ash", series: l.dead3, tagSeries: "Kindling Series"})
+
+	_, rows := l.plan()
+	assert.Equal(t, repairs.RiskReview, rows[number].Risk)
+	assert.Equal(t, "3", rows[number].Proposed["series_sequence"])
+	assert.Equal(t, repairs.RiskReview, rows[names].Risk)
+	assert.Contains(t, rows[names].Reason, "Kindling")
+	assert.Equal(t, repairs.RiskLow, rows[same].Risk, rows[same].Reason)
+	assert.Equal(t, "4", rows[same].Proposed["series_sequence"])
+}
+
+// A name that is no series is not proposed.
+func TestMissingSeriesFixer_NoSeriesNames(t *testing.T) {
+	l := newMSLibrary(t)
+	for _, name := range []string{"Rowan Pell", "read by Ann Writer"} {
+		id := l.book(msBook{title: "Night Falls", series: l.dead, tagSeries: name, hidden: name == "Rowan Pell"})
+		_, rows := l.plan()
+		assert.Equal(t, msNothing, rows[id].Class, name)
+	}
+}
+
+// Locked books are held, and a row whose book changed after the plan is not
+// written.
+func TestMissingSeriesFixer_LockedAndChanged(t *testing.T) {
+	l := newMSLibrary(t)
+	locked := l.book(msBook{title: "Kept", series: l.dead, tagSeries: "Lanterns"})
+	require.NoError(t, l.st.UpsertMetadataFieldState(&database.MetadataFieldState{BookID: locked,
+		Field: database.FieldKeySeriesName, OverrideLocked: true, UpdatedAt: time.Now()}))
+	moved := l.book(msBook{title: "Moved", series: l.dead, tagSeries: "Lanterns"})
+	numbered := l.book(msBook{title: "Numbered", series: l.dead, tagSeries: "Lanterns"})
+
+	res, rows := l.plan()
+	require.Equal(t, junkSkipUserLocked, rows[locked].Skipped)
+	live, six := l.series("Harbour"), 6
+	_, err := l.st.ModifyBook(moved, func(b *database.Book) error { b.SeriesID = &live; return nil })
+	require.NoError(t, err)
+	_, err = l.st.ModifyBook(numbered, func(b *database.Book) error { b.SeriesSequence = &six; return nil })
+	require.NoError(t, err)
+
+	out := l.apply(res, locked, moved, numbered)
+	require.Zero(t, out.Applied, "%+v", out)
+	series, _ := l.in(moved)
+	require.Equal(t, "Harbour", series)
+	b, err := l.st.GetBookByID(numbered)
+	require.NoError(t, err)
+	require.Equal(t, l.dead, *b.SeriesID)
+}

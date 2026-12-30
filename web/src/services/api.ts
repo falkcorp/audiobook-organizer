@@ -2125,7 +2125,7 @@ export async function deleteBook(
   if (!response.ok) {
     throw await buildApiError(response, 'Failed to delete audiobook');
   }
-  return response.json();
+  return unwrapData(await response.json());
 }
 
 export type OverridePayload = {
@@ -2210,7 +2210,7 @@ export async function patchAudiobookRating(bookId: string, body: RatingPatchBody
   if (!response.ok) {
     throw await buildApiError(response, 'Failed to update rating');
   }
-  return response.json();
+  return unwrapData(await response.json());
 }
 
 // batchUpdateBooks applies the same metadata updates to every
@@ -2235,7 +2235,7 @@ export async function batchUpdateBooks(
   if (!response.ok) {
     throw await buildApiError(response, 'Failed to batch update audiobooks');
   }
-  return response.json();
+  return unwrapData(await response.json());
 }
 
 export async function getBookTags(
@@ -2253,7 +2253,7 @@ export async function getBookTags(
   if (!response.ok) {
     throw await buildApiError(response, 'Failed to fetch book tags');
   }
-  return response.json();
+  return unwrapData(await response.json());
 }
 
 export interface ChangeLogEntry {
@@ -2322,7 +2322,7 @@ export async function patchBookFile(
   if (!response.ok) {
     throw await buildApiError(response, 'Failed to update file');
   }
-  return response.json();
+  return unwrapData(await response.json());
 }
 
 export async function getSegmentTags(bookId: string, segmentId: string): Promise<SegmentTags> {
@@ -5590,7 +5590,7 @@ export async function recordCandidateFeedback(
     body: JSON.stringify(input),
   });
   if (!response.ok) throw await buildApiError(response, 'Failed to record candidate feedback');
-  return response.json();
+  return unwrapData(await response.json());
 }
 
 /** Undoes a label; only removes the record while it still carries `label`. */
@@ -5603,7 +5603,7 @@ export async function deleteCandidateFeedback(
     { method: 'DELETE' }
   );
   if (!response.ok) throw await buildApiError(response, 'Failed to remove candidate feedback');
-  return response.json();
+  return unwrapData(await response.json());
 }
 
 export async function revertToSnapshot(
@@ -5616,7 +5616,7 @@ export async function revertToSnapshot(
     body: JSON.stringify({ timestamp }),
   });
   if (!response.ok) throw await buildApiError(response, 'Failed to revert to version');
-  return response.json();
+  return unwrapData(await response.json());
 }
 
 export interface BookVersionEntry {
@@ -5632,7 +5632,7 @@ export async function getBookCOWVersions(
   const params = limit ? `?limit=${limit}` : '';
   const response = await apiFetch(`${API_BASE}/audiobooks/${bookId}/cow-versions${params}`);
   if (!response.ok) throw await buildApiError(response, 'Failed to fetch book versions');
-  const data = await response.json();
+  const data = unwrapData<{ versions?: BookVersionEntry[] }>(await response.json());
   return data.versions || [];
 }
 
@@ -5646,7 +5646,7 @@ export async function pruneBookVersions(
     body: JSON.stringify({ keep_count: keepCount }),
   });
   if (!response.ok) throw await buildApiError(response, 'Failed to prune versions');
-  return response.json();
+  return unwrapData(await response.json());
 }
 
 // Metadata Field States (provenance)
@@ -5666,20 +5666,6 @@ export async function getAudiobookFieldStates(bookId: string): Promise<MetadataF
   if (!response.ok) throw await buildApiError(response, 'Failed to fetch field states');
   const body = await response.json();
   return body.data?.field_states || {};
-}
-
-// Version
-export async function getAppVersion(): Promise<string> {
-  try {
-    const response = await apiFetch(`${API_BASE}/health`);
-    if (response.ok) {
-      const data = await response.json();
-      return data.version || 'unknown';
-    }
-  } catch {
-    // ignore
-  }
-  return 'unknown';
 }
 
 // Open Library Data Dumps
@@ -6170,7 +6156,7 @@ export interface RestoreRunFailure {
 export async function getRestorePreview(runId: string): Promise<RestorePreview> {
   const response = await apiFetch(`${API_BASE}/restore-offers/${encodeURIComponent(runId)}`);
   if (!response.ok) throw await buildApiError(response, 'Failed to load the restore preview');
-  return (await response.json()) as RestorePreview;
+  return unwrapData<RestorePreview>(await response.json());
 }
 
 /** `confirm` must equal the run id; the server refuses anything else. */
@@ -6181,7 +6167,7 @@ export async function restoreToBeforeRun(runId: string): Promise<RestoreStarted>
     body: JSON.stringify({ confirm: runId }),
   });
   if (!response.ok) throw await buildApiError(response, 'The restore failed');
-  return (await response.json()) as RestoreStarted;
+  return unwrapData<RestoreStarted>(await response.json());
 }
 
 // --- AI Scan Pipeline Types ---
@@ -6436,7 +6422,7 @@ export async function startReconcile(
       body: JSON.stringify({ matches }),
     });
     if (!response.ok) throw await buildApiError(response, 'Failed to start reconciliation');
-    return response.json();
+    return unwrapData(await response.json());
   });
 }
 
@@ -6469,7 +6455,7 @@ export async function getLatestReconcileScan(): Promise<LatestReconcileScan> {
   if (!response.ok) {
     throw await buildApiError(response, 'Failed to get latest reconcile scan');
   }
-  return response.json();
+  return unwrapData(await response.json());
 }
 
 // Diagnostics
@@ -6666,8 +6652,8 @@ export async function getBookTagsDetailed(bookId: string): Promise<DetailedBookT
   if (!response.ok) {
     throw await buildApiError(response, 'Failed to get detailed tags');
   }
-  const data = await response.json();
-  return (data.tags || []) as DetailedBookTag[];
+  const data = unwrapData<{ tags?: DetailedBookTag[] }>(await response.json());
+  return data.tags ?? [];
 }
 
 export async function bulkUpdateTags(
@@ -6687,7 +6673,7 @@ export async function bulkUpdateTags(
   if (!response.ok) {
     throw await buildApiError(response, 'Failed to bulk update tags');
   }
-  const data = await response.json();
+  const data = unwrapData<{ updated: number }>(await response.json());
   return data.updated;
 }
 
@@ -6713,7 +6699,7 @@ const COLUMN_CONFIG_KEY = 'library_column_config';
 export async function getUserColumnConfig(): Promise<ColumnConfig | null> {
   const response = await apiFetch(`${API_BASE}/preferences/${COLUMN_CONFIG_KEY}`);
   if (!response.ok) return null;
-  const data = await response.json();
+  const data = unwrapData<{ value?: string }>(await response.json());
   if (!data.value) return null;
   try {
     return JSON.parse(data.value) as ColumnConfig;
@@ -6757,7 +6743,7 @@ const FILTER_PRESETS_KEY = 'library_filter_presets';
 export async function getSavedFilterPresets(): Promise<SavedFilterPreset[]> {
   const response = await apiFetch(`${API_BASE}/preferences/${FILTER_PRESETS_KEY}`);
   if (!response.ok) return [];
-  const data = await response.json();
+  const data = unwrapData<{ value?: string }>(await response.json());
   if (!data.value) return [];
   try {
     const parsed = JSON.parse(data.value);
@@ -7998,19 +7984,27 @@ export interface DuplicateFilesResult {
   total_groups: number;
 }
 
-export async function scanDuplicateFiles(limit?: number): Promise<DuplicateFilesResult> {
-  const q = new URLSearchParams();
-  if (limit != null) q.set('limit', String(limit));
-  const url = `${API_BASE}/maintenance/duplicate-files${q.toString() ? `?${q}` : ''}`;
-  const response = await apiFetch(url);
-  if (!response.ok) {
-    throw await buildApiError(response, 'Failed to scan duplicate files');
+/**
+ * Runs a read-only maintenance job to its end and returns the result it stored.
+ * The scans read the whole library, so they are jobs and not one long request.
+ */
+async function runScanJob<T>(jobId: string): Promise<T> {
+  const { operation_id: opId } = await runMaintenanceJob(jobId);
+  if (!opId) throw new Error('The server did not return an operation id');
+  const op = await pollOperation(opId);
+  if (op.status !== 'completed') {
+    throw new Error(op.error_message || `Operation ${opId} ended ${op.status}`);
   }
-  const body_data = await response.json();
-  const result = body_data.data ?? body_data;
-  // Ensure groups is always an array even if the server returns null.
-  result.groups = result.groups ?? [];
-  return result;
+  const { result_data } = await getOperationResult(opId);
+  if (!result_data || typeof result_data !== 'object') {
+    throw new Error(`Operation ${opId} finished without a result`);
+  }
+  return result_data as T;
+}
+
+/** The largest groups first; `total_groups` counts the ones the list leaves out. */
+export function scanDuplicateFiles(): Promise<DuplicateFilesResult> {
+  return runScanJob<DuplicateFilesResult>('scan-duplicate-files');
 }
 
 // ── MATCH-4: metadata-hash duplicate scan ─────────────────────────────────────
@@ -8023,20 +8017,19 @@ export interface MetadataHashDupBook {
 
 export interface MetadataHashDupGroup {
   hash: string;
+  book_count: number;
+  /** At most 20 of them. */
   books: MetadataHashDupBook[];
 }
 
 export interface MetadataHashDuplicatesResult {
   groups: MetadataHashDupGroup[];
   total_duplicate_books: number;
+  total_groups: number;
 }
 
-export async function findMetadataHashDuplicates(): Promise<MetadataHashDuplicatesResult> {
-  const response = await apiFetch(`${API_BASE}/maintenance/metadata-hash-duplicates`);
-  if (!response.ok) {
-    throw await buildApiError(response, 'Failed to scan metadata-hash duplicates');
-  }
-  return response.json();
+export function findMetadataHashDuplicates(): Promise<MetadataHashDuplicatesResult> {
+  return runScanJob<MetadataHashDuplicatesResult>('scan-metadata-hash-dups');
 }
 
 // ── Hash coverage stats + backfill ────────────────────────────────────────────
@@ -8086,7 +8079,7 @@ export async function backfillFileHashes(dryRun = false): Promise<{ operation_id
   if (!response.ok) {
     throw await buildApiError(response, 'Failed to start backfill file hashes job');
   }
-  return response.json();
+  return unwrapData(await response.json());
 }
 
 // New: metadata hash stats + backfill
@@ -8143,7 +8136,7 @@ export async function backfillMetadataHashes(dryRun = false): Promise<{ operatio
   if (!response.ok) {
     throw await buildApiError(response, 'Failed to start backfill metadata job');
   }
-  return response.json();
+  return unwrapData(await response.json());
 }
 
 // ── Unified Maintenance Jobs ──────────────────────────────────────────────────
@@ -8168,8 +8161,8 @@ export async function listMaintenanceJobs(): Promise<MaintenanceJobDef[]> {
   if (!response.ok) {
     throw await buildApiError(response, 'Failed to list maintenance jobs');
   }
-  const body = await response.json();
-  return (body as MaintenanceJobsResult).jobs ?? [];
+  const body = unwrapData<MaintenanceJobsResult>(await response.json());
+  return body.jobs ?? [];
 }
 
 /** One member of a grouped fix operation (internal/fixgroups). */
@@ -8215,8 +8208,8 @@ export async function listFixGroups(): Promise<FixGroup[]> {
   if (!response.ok) {
     throw await buildApiError(response, 'Failed to list the fix groups');
   }
-  const body = await response.json();
-  return (body?.groups as FixGroup[] | undefined) ?? [];
+  const body = unwrapData<{ groups?: FixGroup[] }>(await response.json());
+  return body.groups ?? [];
 }
 
 // params carries a job's custom keys (e.g. min_files); dry_run always comes
@@ -8307,7 +8300,7 @@ export async function getQuickQueries(): Promise<QuickQueryItem[]> {
   if (!response.ok) {
     throw await buildApiError(response, 'Failed to load quick queries');
   }
-  const data = (await response.json()) as { queries: QuickQueryItem[] };
+  const data = unwrapData<{ queries?: QuickQueryItem[] }>(await response.json());
   return data.queries ?? [];
 }
 
@@ -8417,7 +8410,7 @@ export async function getTools(): Promise<ToolStatus[]> {
   if (!response.ok) {
     throw await buildApiError(response, 'Failed to fetch tools');
   }
-  return response.json();
+  return unwrapData(await response.json());
 }
 
 export async function installTool(name: string): Promise<{ path: string; version: string }> {
@@ -8428,7 +8421,7 @@ export async function installTool(name: string): Promise<{ path: string; version
   if (!response.ok) {
     throw await buildApiError(response, `Failed to install ${name}`);
   }
-  return response.json();
+  return unwrapData(await response.json());
 }
 
 // --- Local AI backend status (GET /ai/backends/status) ---
@@ -8741,7 +8734,7 @@ export async function getReviewItems(
   if (!response.ok) {
     throw await buildApiError(response, 'Failed to fetch review items');
   }
-  const body = await response.json();
+  const body = unwrapData<Partial<ReviewItemsPage>>(await response.json());
   return {
     items: body.items ?? [],
     count: body.count ?? 0,
@@ -8841,6 +8834,75 @@ export async function bulkReviewAction(req: ReviewBulkRequest): Promise<ReviewBu
   }
   const body = await response.json();
   return body.data;
+}
+
+// --- Chapter review: books whose chapters are missing or doubtful ---
+
+/** Why a book is listed (internal/chapterreview.Reasons), in display order. */
+export const CHAPTER_REVIEW_REASONS = [
+  'synthesized',
+  'fake_markers',
+  'single_chapter',
+  'needs_titles',
+  'coverage_mismatch',
+  'legacy_unverified',
+  'refused',
+] as const;
+export type ChapterReviewReason = (typeof CHAPTER_REVIEW_REASONS)[number];
+
+export interface ChapterReviewRow {
+  book_id: string;
+  title: string;
+  author?: string;
+  reasons: ChapterReviewReason[];
+  /** The source recorded on the stored set; 'none' when nothing is stored. */
+  stored_source: string;
+  /** What the player shows: 'synthesized' is one chapter per file. */
+  effective_source: string;
+  stored_chapter_count: number;
+  /** Where the stored set's last chapter ends; 0 with no stored set. */
+  stored_end_sec: number;
+  markers_reason?: string;
+  file_count: number;
+  duration_sec: number;
+  /** A found set that failed its check and was not stored. */
+  refusal?: { review_item_id: string; attempted_source: string; reason: string; refused_at?: string };
+}
+
+export interface ChapterReviewQuery {
+  reason?: ChapterReviewReason;
+  files?: 'single' | 'multi';
+  search?: string;
+  sort?: 'title' | 'duration' | 'files';
+  order?: 'asc' | 'desc';
+  limit?: number;
+  offset?: number;
+}
+
+export interface ChapterReviewPage {
+  items: ChapterReviewRow[];
+  total: number;
+  /** Matching books per reason, under every filter but the reason. */
+  counts: Partial<Record<ChapterReviewReason, number>>;
+}
+
+/** GET /chapters/review (flat list envelope plus `counts`). */
+export async function getChapterReview(
+  query: ChapterReviewQuery = {},
+  signal?: AbortSignal
+): Promise<ChapterReviewPage> {
+  const params = new URLSearchParams();
+  if (query.reason) params.set('reason', query.reason);
+  if (query.files) params.set('files', query.files);
+  if (query.search) params.set('q', query.search);
+  if (query.sort) params.set('sort', query.sort);
+  if (query.order) params.set('order', query.order);
+  if (query.limit) params.set('limit', String(query.limit));
+  if (query.offset) params.set('offset', String(query.offset));
+  const response = await apiFetch(`${API_BASE}/chapters/review?${params}`, { signal });
+  if (!response.ok) throw await buildApiError(response, 'Failed to load the chapter review list');
+  const body = unwrapData<Partial<ChapterReviewPage>>(await response.json());
+  return { items: body.items ?? [], total: body.total ?? 0, counts: body.counts ?? {} };
 }
 
 // ---------------------------------------------------------------------------
@@ -9160,7 +9222,7 @@ export async function listPendingScans(
   // The chip renders on every Library visit, so a body that is not a pending
   // page (a proxy error page, an older server) must fail here as a load error
   // rather than crash the Library page on a missing count.
-  const page = (await response.json()) as Partial<PendingPage> | null;
+  const page = unwrapData<Partial<PendingPage> | null>(await response.json());
   if (
     !page ||
     typeof page.total !== 'number' ||
@@ -9226,7 +9288,7 @@ export async function listHeldImports(
   });
   const response = await apiFetch(`${API_BASE}/library/held?${query}`, { signal });
   if (!response.ok) throw new Error('Could not load the files left out of the library.');
-  return (await response.json()) as HeldPage;
+  return unwrapData<HeldPage>(await response.json());
 }
 
 /** Hides one entry until a scan finds something else there. */

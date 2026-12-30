@@ -94,6 +94,7 @@ EXPECTED_HEALTH_KEYS = {
     "path_pipeline",
     "path_prefixes",
     "path_roots",
+    "path_silences",
     "path_windows",
     "status",
 }

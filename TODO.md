@@ -21,7 +21,7 @@ into one of the curated sections below, is a normal direct edit.
   give core's stand-down the same delay.
 
 - [ ] **JUNK-AUTHOR-PREVIEW-AFTER-M4B-NAMES** Preview the junk-author repair again once stored M4B tag names keep their "©" on prod: its artist and narrator rules now see M4B files, so its rows can change.
-- [ ] **LIBRARY-EDIT-DIALOG-FIELD-NAMES** The edit dialog opened from the Library page sends the form object as it is (`handleSaveMetadata` in `web/src/pages/Library.tsx`), so an author, series, series number or year changed there goes out under names the server does not read (`author`, `series`, `series_number`, `year`) and is not saved. Build the payload as `BookDetail.tsx` does.
+- [x] **LIBRARY-EDIT-DIALOG-FIELD-NAMES** — ✅ DONE, checked 2026-12-30: the Library editor sends the same field names as Book Detail. — The edit dialog opened from the Library page sends the form object as it is (`handleSaveMetadata` in `web/src/pages/Library.tsx`), so an author, series, series number or year changed there goes out under names the server does not read (`author`, `series`, `series_number`, `year`) and is not saved. Build the payload as `BookDetail.tsx` does.
 - [ ] **MERGE-NUMBER-WITHOUT-SERIES** `reconcile.MergeBookMetadata` fills the series and its number separately, so a kept book with its own series and no number can take the number the other copy had in a different series. Copy the number only when both copies are in the same series, or together with the series (as `ddMergeBookFields` does).
 
 - [ ] **SCRIPTS-OLD-JOB-ROUTES** Move the helper scripts off the deleted
@@ -457,7 +457,7 @@ into one of the curated sections below, is a normal direct edit.
 
 - [ ] **AUTOSCAN-DEDUP-PASS-CONTEXT** The folder auto-scan's dedup pass (`folderAutoScanCore` in `internal/server/folder_autoscan_op.go`, the `folder-autoscan-dedup` goroutine) is now tracked in the server's `bgWG`, so a test cleanup and a production shutdown both wait for it. It still runs on the op's own run context, which the registry cancels when the run returns (and fences writes on, `registry/worker.go` run context plus `opswriter.WithFence`), so every `CheckBookDuplicates` call after the op ends sees an ended context. Whether `dedupEngine.CheckBook` honours it, and so whether this pass has been doing nothing in production, was not measured and the loop was left exactly as it was. Decide one: run the pass under `s.bgCtx` (shutdown cancels it, and the loop must then check `ctx.Err()` between books so the `bgWG` wait does not cover a whole folder), or run the dedup check inside the op before it returns. Measure first: scan a folder with a duplicate on a test server and see whether a duplicate candidate is written.
 
-- [ ] **CHAPTERS-C1-UI** Chapter review queue UI: a lane or page over `GET /api/v1/chapters/review` (deep-linkable `reason`, `files`, `q`, `sort`, `order`, `page`; add the row to `docs/reference/ui-deep-links.md`), with the refusal's rejected set shown from its `chapters.refused` review item.
+- [x] **CHAPTERS-C1-UI** — ✅ 2026-12-30: the page is `/books/chapters`, opened from the Review page's "Full lists" menu. Chapter review queue UI: a lane or page over `GET /api/v1/chapters/review` (deep-linkable `reason`, `files`, `q`, `sort`, `order`, `page`; add the row to `docs/reference/ui-deep-links.md`), with the refusal's rejected set shown from its `chapters.refused` review item.
 - [ ] **CHAPTERS-C1-ONEPERFILE** `chaptersAreOnePerFile` in `internal/scanner/file_ownership.go` guesses whether a stored set is the scanner's synthesis; with `source` recorded it should test `synthesized` first and keep the heuristic only for rows with no source. Not changed in C1 (adjacent code the C1 brief did not name).
 - [ ] **CHAPTERS-C1-SOURCE-BACKFILL** Optional, NOT run: an op that tags legacy chapter rows (`unknown`) with an inferred source. The review queue already infers `synthesized` for a legacy set with one chapter per file, so this only matters if something other than the queue needs the tag.
 - [ ] **CHAPTERS-C1-SCAN-FAKE-MARKERS** The scanner and the chapters backfill still store a single-file book's Track-N style embedded markers as `embedded`; C1 only makes them visible in the queue (`fake_markers`). Deciding whether to stop storing them, or to replace them, belongs with the C4 backfill.
@@ -1188,7 +1188,7 @@ into one of the curated sections below, is a normal direct edit.
 
 - [ ] **CLEANUP-SERIES-PHASE2-HELD-MERGED-FROM** Phase 2 of `cleanup-series` (`csMergeSeriesGroup` in `internal/maintenance/jobs/cleanup_series.go`) re-homes the books of a held merged-from series onto the keeper and only then gets `ErrSeriesHeld` from `csDeleteSeriesIfUnreferenced`, the same unlink-then-refused defect phase 1 had. Phase 1 now skips a held one-book series, but a held multi-book series in a name-twin group is still stripped. Check `database.SeriesHeld` on each merged-from row before its repoint loop (and on a keeper candidate before it is chosen), give it its own count in `csMergeResult` and the summary, and add a merged-from test.
 
-- [ ] **LIBRARY-EDIT-NO-AUTOLOCK** `Library.handleSaveMetadata` ignores `dirtyFields` and sends the whole form object as the payload, so the Library editor never auto-locks an edited field the way Book Detail does (Book Detail sends `{ value, locked: true }` overrides for edited fields). Only the padlock toggles were wired there by EDIT-DIALOG-LOCK-TOGGLES. Fix with a shared payload builder for both pages, and add a Library save-path test (none exists).
+- [x] **LIBRARY-EDIT-NO-AUTOLOCK** — ✅ DONE, checked 2026-12-30: edited fields lock from the Library editor too. — `Library.handleSaveMetadata` ignores `dirtyFields` and sends the whole form object as the payload, so the Library editor never auto-locks an edited field the way Book Detail does (Book Detail sends `{ value, locked: true }` overrides for edited fields). Only the padlock toggles were wired there by EDIT-DIALOG-LOCK-TOGGLES. Fix with a shared payload builder for both pages, and add a Library save-path test (none exists).
 
 - [ ] **DROP-BCRYPT-VERIFY** Drop bcrypt verify once the count is 0. Every login now pays a dummy bcrypt comparison (about the cost of one bcrypt DefaultCost compare) only so that legacy bcrypt accounts time like everyone else (`core/auth/password` `VerifyLoginWithin`). Each start logs `legacy bcrypt password rows: N of M users` (`internal/server/legacy_password_count.go`), and each bcrypt user's next successful sign-in re-stores the row as argon2id (web, ABS and core sign-ins). When N is 0 in prod, remove the bcrypt branch, the bcrypt dummy, `Options.BcryptCost` and the boot line, and the extra compare goes with them. Caveat: the line counts ABO's user store, which the web and ABS sign-ins read today; once the identity flip moves sign-ins onto core's `auth.Service` store, count bcrypt hashes there too (`password.AlgoOf`), or a 0 here will not mean none remain.
 
@@ -2425,9 +2425,9 @@ into one of the curated sections below, is a normal direct edit.
       branch sets `tracingOff` and drops the error, so the start-up summary says tracing is off
       without the reason. Log it (redacted, through `emit`) (R1-10 review MINOR-7).
 
-- [ ] **Regroup lane: a reload in flight can paint the old kind's rows under the new kind** (`web/src/components/review/lanes/useRegroupLane.ts`). `reload()` has no abort signal and no kind check, only the `reqSeq`/`appliedSeq` check. If a kind-A reload lands after the switch to kind B has issued its request but before B's response arrives, A's rows show under B's heading until B lands. If B fails, they stay under the error banner, because the catch clears rows only for a search-term change. Fix: abort, or check the kind, on landing, and clear on a failed kind change. Add a deferred-promise test for that ordering. Found 2026-11-04 by the Authors-lane race triage. The 4 regroup tests a delay probe tripped were judged probe artifacts from weak waits, not this bug.
+- [x] **Regroup lane: a reload in flight can paint the old kind's rows under the new kind** — ✅ DONE, checked 2026-12-30: `reload()` drops a page for a kind the lane has left, with both orderings tested. (`web/src/components/review/lanes/useRegroupLane.ts`). `reload()` has no abort signal and no kind check, only the `reqSeq`/`appliedSeq` check. If a kind-A reload lands after the switch to kind B has issued its request but before B's response arrives, A's rows show under B's heading until B lands. If B fails, they stay under the error banner, because the catch clears rows only for a search-term change. Fix: abort, or check the kind, on landing, and clear on a failed kind change. Add a deferred-promise test for that ordering. Found 2026-11-04 by the Authors-lane race triage. The 4 regroup tests a delay probe tripped were judged probe artifacts from weak waits, not this bug.
 
-- [ ] **TRANSCODE-DURATION-X1000** `internal/transcode/transcode.go` (~line 255) computes the progress
+- [x] **TRANSCODE-DURATION-X1000** — ✅ DONE 2026-12-30: `storedDurationUs`. `internal/transcode/transcode.go` (~line 255) computes the progress
       total as `int64(f.Duration) * 1_000` under a comment saying book files store milliseconds. They store
       seconds, so the "microseconds" total is 1000x too small and transcode progress runs past 100% early.
       Multiply by `1_000_000` (the `book.Duration` fallback just below already does), fix the comment, and
@@ -2478,7 +2478,7 @@ into one of the curated sections below, is a normal direct edit.
         (`docs/specs/platform-core/05-authn.md`); it is the single list and this entry restates nothing.
 
 - [ ] **AI-SCAN-UNPICKABLE-KEEP-REREAD** A scan result whose keep author cannot be chosen (every author in it is gone) is re-evaluated on each read of the scan instead of being remembered, which costs one author lookup per id per read and no book-count load. Split out of AUTHOR-RECLASSIFY-ROUTE-UNDO: it needs a remembered state stored on the result, not a one-line change.
-- [ ] **AUTHOR-OPS-UNDO-BUTTON** The author ops are undoable through `POST /operations/:id/revert` (`entities.author-merge`, `entities.author-reclassify`, `ai.author-scan-apply`) but the web never offers it: `ActivityLog.tsx` shows Undo only on `organize_completed` / `metadata_applied` entries and the operations bell only on organize ops. Offer Undo (preflight first, as `openRevert` does) for these ops, and an Undo action on the Authors view's merge / reclassify result.
+- [x] **AUTHOR-OPS-UNDO-BUTTON** — ✅ DONE 2026-12-30: Undo in the bell, on the activity lines and on the merge messages. The author ops are undoable through `POST /operations/:id/revert` (`entities.author-merge`, `entities.author-reclassify`, `ai.author-scan-apply`) but the web never offers it: `ActivityLog.tsx` shows Undo only on `organize_completed` / `metadata_applied` entries and the operations bell only on organize ops. Offer Undo (preflight first, as `openRevert` does) for these ops, and an Undo action on the Authors view's merge / reclassify result.
 
 - [ ] **LIBCOPY-CREDIT-SYNC-STRIPE** `internal/metafetch/service_apply.go` (the library-copy sync, around the `SetBookAuthors` / `SetBookNarrators` calls) commits the copy's row and then writes its author and narrator join rows as separate writes, and discards both errors (`_ =`). A concurrent edit of the copy can land between them and leave its author/narrator columns disagreeing with the join rows, and a failed join write is silent. Route it through `ModifyBookCredits` like the book edit does since #4332, and surface the error. Found by the #4332 review 2026-10-31.
 
@@ -3831,7 +3831,7 @@ into one of the curated sections below, is a normal direct edit.
 
 - [x] **MISSING-FILES-SKIP-LABELS** (done 2026-11-20, #4842: `SKIP_KIND_LABEL` and the fixer's row-class labels now have words) The Missing files Repairs fixer (`reconcile.missing-files`, 03-PR9b) adds skip kinds `no_candidate`, `book_gone`, `path_changed`, `not_missing`, `file_gone`, `file_tracked`, `no_file_row`, `own_row_at_match`, `shared_match`, `index_warming` and `error` that `SKIP_KIND_LABEL` in `web/src/components/review/RepairsPanel.tsx` has no words for, so their chips show the raw kind (`no_candidate (12)`). 03-PR9b's brief allowed no frontend source edit beyond one command description; add the labels in 03-PR10 or after it.
 
-- [ ] **Owner question: a `library.bulk-metadata-fetch` selection that resolves to zero books falls through to a whole-library fetch.** A filter that matches nothing, or `book_ids: []`, leaves `bookIDs` empty, and the op then runs the whole-library path (`internal/server/metadata_ops.go`, around the `len(bookIDs) > 0` branch); `resolveFilterToBookIDs` only refuses filters with an empty value. Recommended fix: treat a given-but-empty selection as nothing to do (finish with a "0 books selected" summary) and keep the whole-library fetch for a genuinely absent selection. Pre-existing, found in the 04-P14f review; the owner decides whether any caller relies on the fall-through.
+- [x] **Owner question: a `library.bulk-metadata-fetch` selection that resolves to zero books falls through to a whole-library fetch.** — ✅ DONE, checked 2026-12-30: a given selection that resolves to nothing is refused; only an absent one is the whole library (`bulkFetchSelectionIsWholeLibrary`). A filter that matches nothing, or `book_ids: []`, leaves `bookIDs` empty, and the op then runs the whole-library path (`internal/server/metadata_ops.go`, around the `len(bookIDs) > 0` branch); `resolveFilterToBookIDs` only refuses filters with an empty value. Recommended fix: treat a given-but-empty selection as nothing to do (finish with a "0 books selected" summary) and keep the whole-library fetch for a genuinely absent selection. Pre-existing, found in the 04-P14f review; the owner decides whether any caller relies on the fall-through.
 
 - [ ] **MISSING-FILES-BOOK-HASH-REFILL** The Missing files Repairs fixer (`reconcile.missing-files`, 03-PR9b) clears `Book.FileHash` and `Book.OrganizedFileHash` on an `original_hash` or `filename` match (journaled, revertible). Nothing refills them on its own. `backfill-file-hashes` writes only `book_file` rows (and is manual, dry-run by default). The book fields are written only when the scanner re-reads the file (`applyScannerFields`), by organize (`scanner.ApplyOrganizedFileMetadata`) or by an iTunes import, and an ordinary scan skips a file whose scan-cache entry has the same mtime and size (`classifySkipFile`, scanner.go). So the book hashes stay empty until the file misses the cache, is marked NeedsRescan, changes, is seen by a `force_update` scan, or is organized. While they are empty, dedup's exact-hash collectors do not see the book. Owner decides: (a) leave as is; (b) have the fixer mark the NewPath scan-cache entry NeedsRescan so the next scan re-reads it; (c) have the fixer compute the hash from the file at apply time and write it in the same journaled step; or (d) teach `backfill-file-hashes` to fill empty book-level hashes from the book's single file row.
 
@@ -4005,7 +4005,7 @@ into one of the curated sections below, is a normal direct edit.
       reject rewrites it. Every apply still refuses it; re-rank the copied
       row (`metafetch.Service.RerankCachedCandidates` with
       `metabatch.MergeRankerFor` for the receiving book) when it is written.
-- [ ] **UNREJECT-STILL-REJECTED-UI** `POST /metadata/unreject-candidate`
+- [x] **UNREJECT-STILL-REJECTED-UI** — ✅ DONE, checked 2026-12-30: both dialogs go through `clearUnrejected` with `stillRejected`. `POST /metadata/unreject-candidate`
       returns `still_rejected: true` when another rejection still refuses
       the candidate (another source's rejection sharing its ISBN, or a
       legacy title-wide key). The single and bulk metadata search windows
@@ -4462,7 +4462,7 @@ into one of the curated sections below, is a normal direct edit.
       the guard. Derive the plugin list from the real service wiring (services.go), or
       fail when a registered plugin is absent from the list.
 
-- [ ] **TRASHED-VERSIONS-NO-ROUTE** The Trashed Versions page cannot load.
+- [x] **TRASHED-VERSIONS-NO-ROUTE** — ✅ DONE, checked 2026-12-30: the routes exist. — The Trashed Versions page cannot load.
       `web/src/pages/TrashedVersions.tsx:125` sends
       `GET /api/v1/audiobooks/trashed-versions` and `/audiobooks/purged-versions`,
       but the server registers neither list route. The only matching route is
@@ -4764,7 +4764,7 @@ into one of the curated sections below, is a normal direct edit.
 
 - [x] **CLAIM-LOCK-RACE** (done 2026-10-30: claim now runs under the commit's stripe hold, `ClaimRepairLocksLocked`) A hand-picked metadata apply claims the repair locks of the fields it changed AFTER its commit (`metafetch/service_apply.go`, `database.ClaimRepairLocks`). A revert of that repair landing in between lifts the lock first; the claim then finds nothing and the person's new value is left unlocked. Tiny window; close it by claiming inside the commit's hold or re-locking as the person when the repair lock is already gone. (PR #3699 third review, NIT 6.)
 
-- [ ] **EDIT-DIALOG-LOCK-TOGGLES** The lock buttons in the metadata edit
+- [x] **EDIT-DIALOG-LOCK-TOGGLES** — ✅ DONE, checked 2026-12-30: the lock buttons are saved. — The lock buttons in the metadata edit
       dialog do nothing on save. MetadataEditDialog keeps them in local
       `lockOverrides` state (toggleLock / isFieldLocked) but handleSave calls
       `onSave(audiobook, dirtyFields)` only, and BookDetail.handleEditSave
@@ -4774,7 +4774,7 @@ into one of the curated sections below, is a normal direct edit.
       handled by PUT /audiobooks/:id), with a Vitest covering a toggle-only
       save.
 
-- [ ] **EDIT-DIALOG-YEAR-CLEAR** Clearing the Year box in the book editor does
+- [x] **EDIT-DIALOG-YEAR-CLEAR** — ✅ DONE, checked 2026-12-30: an emptied box sends null and `ApplyOverrideToPayload` clears the year (`TestUpdateAudiobook_ClearedYearAndPositionAreManualClears`). Clearing the Year box in the book editor does
       not clear the year. BookDetail.handleEditSave sends
       `audiobook_release_year: updated.audiobook_release_year || updated.year
       || book.audiobook_release_year || undefined`, so an emptied box falls
@@ -4795,7 +4795,7 @@ into one of the curated sections below, is a normal direct edit.
       one stripe hold (or a stripe-aware join writer), used by the endpoint,
       with a race test.
 
-- [ ] **EDIT-STALE-SERIES-NOTE** Tell the user when a book edit resolved a
+- [x] **EDIT-STALE-SERIES-NOTE** — ✅ DONE, checked 2026-12-30: the edit answer's warnings are shown (`splitUpdateWarnings`). — Tell the user when a book edit resolved a
       field to something other than what they typed. Today the only case is
       a series name that matched the book's stale embedded series name after
       the series row was renamed: the edit keeps the link and shows the row's
@@ -4894,7 +4894,7 @@ into one of the curated sections below, is a normal direct edit.
 
 - [ ] **SWAP-COAUTHOR-TITLES** The swapped title/author fixer's "real author" hold (`authorTitles`, built in `junk_title_fixer.go` buildJunkIndexSnapshot) counts only books whose PRIMARY author is the record. A real author credited only as a co-author in `book_authors` is not counted (errs toward rewriting), and a junk record that also credits a transposed person-name book (not classed as junk) is held with a misleading "real author" reason. Count `book_authors` credits too, and word the reason for the transposed case. (PR #3699 third review, NIT 2.)
 
-- [ ] **EDIT-UNLOCK-KEEPS-OVERRIDE** `unlock_overrides` (and an override with
+- [x] **EDIT-UNLOCK-KEEPS-OVERRIDE** — ✅ DONE 2026-12-30: an unlock drops the value with the flag (`unlockedField`), and the padlock shows a leftover value as locked so it can be opened. `unlock_overrides` (and an override with
       `locked:false`) on the book edit endpoint only clears a field's
       OverrideLocked flag; the stored OverrideValue stays, and
       MetadataFieldState.HasUserOverride / database.LockedUserFields treat any
@@ -4916,7 +4916,7 @@ into one of the curated sections below, is a normal direct edit.
   - [ ] Fragment fixer `no-parent`: folder-per-file layouts (each chapter in its own folder named after the file) group by the grandparent folder when the import dir holds only that file.
   - [x] `GetBookChanges(bookID)` has no by-book index: a full `opchange:` scan per call. Add `opchange:bybook:<bookID>:<changeID>` written with every change + a one-time backfill, then read the index. (Done 2026-10-03 as `opchange_by_book:<bookID>:<opID>:<changeID>`, outside the `opchange:` scan range, with a resumable startup backfill; `internal/database/pebble_store_opchange_index.go`.)
   - [ ] Junk-title fixer: proposals from a transcription that is a garbled title ("Cushial's Avatar", "NAMAS CURSE", "Star Tied Rising") need a corroborating source (folder/candidate agreement) before they are applicable; 18 such rows held by hand on 2026-10-03 (`.claude/notes/overnight-2026-10-03/junk-titles-held-batch2.tsv`).
-  - [ ] Repairs apply results: expose `RowResult` reasons via `GET /repairs/:fixer/apply/:op_id/rows` (today only the v1 `GET /operations/:id/result` shows why a row was `changed_since_plan`).
+  - [x] Repairs apply results: expose `RowResult` reasons — ✅ DONE, checked 2026-12-30: served by the operation result route and shown on the Repairs page, PR #6087. — via `GET /repairs/:fixer/apply/:op_id/rows` (today only the v1 `GET /operations/:id/result` shows why a row was `changed_since_plan`).
   - [ ] Tracing: stand up Grafana Tempo per `deploy/grafana/TRACING-RUNBOOK.md` and set `OTEL_EXPORTER_OTLP_ENDPOINT` (needs `OTEL_EXPORTER_OTLP_TRACES_INSECURE=true` or `WithInsecure()` for plain gRPC).
   - [ ] Grafana: screenshot of `aorg-overnight` could not be taken from a script — Grafana sits behind Cloudflare Access SSO; take it by hand or provision a service account.
 
@@ -4928,7 +4928,7 @@ into one of the curated sections below, is a normal direct edit.
       the cleaned rip-detail title, while `searchMetadataForBook` keys it on
       the raw row title, so the two paths never share cache entries for the
       same book. Use one key builder for both.
-- [ ] **APPLY-METADATA-404** `POST /audiobooks/:id/apply-metadata` returns
+- [x] **APPLY-METADATA-404** — ✅ DONE 2026-12-30: 404 before anything is queued. `POST /audiobooks/:id/apply-metadata` returns
       500 for a book that does not exist; it should be 404.
 - [ ] **FRAGMENT-SHAPES** The part-row resolver (`internal/metabatch/
       part_rows.go`) still lets these fragment shapes through to a whole-book
@@ -5405,7 +5405,7 @@ into one of the curated sections below, is a normal direct edit.
       journal-before-delete ordering, and hold the name-index lock (#3303) across the sweep and
       commit. Then switch `purge-empty-authors` and `purge-empty-narrators` to it.
 
-- [ ] **BULK-META-STALE** Two leftover races in `BulkMetadataSearchDialog.tsx` (follow-ups on
+- [x] **BULK-META-STALE** — ✅ DONE 2026-12-30: searches are numbered, and a late No Match reloads the list. Two leftover races in `BulkMetadataSearchDialog.tsx` (follow-ups on
       #3306, not introduced by it):
       (1) Within one session, a metadata search for the previous book can land after the user
       moves to the next book, overwrite the current results, and clear `loading` early. The
@@ -5506,7 +5506,7 @@ into one of the curated sections below, is a normal direct edit.
 
 - [x] **SQ-02** No persisted author->books secondary index; pre-memdb-warmup fallback does two full-keyspace scans for a single-author lookup — `internal/database/pebble_store.go:2254`. This fallback is not a rare cold-start-only edge case: memory/project notes record memdb warmup as consistently ~130s after every restart, a recurring window this project has been bitten by before (`memdb warmup is ASYNC ~130s after every restart`). Any hit to GET /authors/:id/books (an interactive  Brief: `docs/agent-tasks/todo-completion-2026-09/database/TASK-322-no-persisted-author-books-secondary-index-pre-me.md`.
 
-- [ ] **WEB-06** No Vitest or Playwright coverage exists for the Authors or Series pages — `web/src/pages/__tests__:0`. These are the two primary-nav pages with zero automated coverage of any kind, and they carry irreversible bulk-delete/merge actions plus the perf issue above -- a regression in either (e.g. a broken confirm dialog, a merge sending the wrong IDs) would ship undetected. Brief: `docs/agent-tasks/todo-completion-2026-09/web/TASK-332-no-vitest-or-playwright-coverage-exists-for-the.md`.
+- [x] **WEB-06** — ✅ DONE, checked 2026-12-30: both pages have Vitest tests. — No Vitest or Playwright coverage exists for the Authors or Series pages — `web/src/pages/__tests__:0`. These are the two primary-nav pages with zero automated coverage of any kind, and they carry irreversible bulk-delete/merge actions plus the perf issue above -- a regression in either (e.g. a broken confirm dialog, a merge sending the wrong IDs) would ship undetected. Brief: `docs/agent-tasks/todo-completion-2026-09/web/TASK-332-no-vitest-or-playwright-coverage-exists-for-the.md`.
 
 - [x] **CI-03** Node version drift: security.yml pins Node 20.x for npm dependency submission while every other workflow uses 22 — `.github/workflows/security.yml:77`. The Dependency Submission job resolves the npm graph under Node 20 while builds run under 22; engine-dependent resolution (optional/platform deps) can produce a dependency graph that does not match what ships, under- or over-reporting the supply-chain surface. Brief: `docs/agent-tasks/todo-completion-2026-09/ci-tooling/TASK-312-node-version-drift-security-yml-pins-node-20-x-f.md`. ✅ **DONE 2026-09-12 (#3276):** security.yml on the shared Node pin; `scripts/check_toolchain_versions.py` fails CI on drift (CI itself moves to Node 26 in #3291).
 
@@ -6590,15 +6590,15 @@ had just inserted (it reconciles on `result.operation_id ?? result.id`).
 
 The audit for that PR found the defect is **systemic, not a one-off**:
 
-- [ ] **Fix the 18 confirmed functions.** Each was verified against its actual Go
+- [x] **Fix the 18 confirmed functions.** — ✅ DONE, checked 2026-12-30: all of api.ts reads answers through `unwrapData`. — Each was verified against its actual Go
   handler during the #3092 audit (not merely grepped). They return the envelope
   un-unwrapped, so every field read off the result is `undefined`.
-- [ ] **Verify the 11 bare-return candidates**: `patchAudiobookRating`,
+- [x] **Verify the 11 bare-return candidates** — ✅ DONE, checked 2026-12-30: each checked against its handler. —: `patchAudiobookRating`,
   `revertToSnapshot`, `pruneBookVersions`, `runTask`,
   `getMaintenanceWindowStatus`, `findMetadataHashDuplicates`,
   `backfillFileHashes`, `backfillMetadataHashes`, `runMaintenanceJob`,
   `getTools`, `installTool`.
-- [ ] **Triage the ~30 second-shape candidates.** `searchBooks` (~`api.ts:1113`)
+- [x] **Triage the ~30 second-shape candidates.** — ✅ DONE, checked 2026-12-30: 8 were wrong and are fixed (saved columns, saved filters, maintenance jobs, tags, versions); guard: `api.envelope.test.ts`. — `searchBooks` (~`api.ts:1113`)
   is a SUSPECT only — it was deliberately not upgraded to a finding.
 
 **Trap for whoever does this — do not blanket-apply the unwrap.**
@@ -6613,7 +6613,7 @@ fixture mocked that same flat shape, so type checker, test, and buggy code all
 agreed with each other. Honest return types are what make a wrong fixture a
 compile error.
 
-Separately noted while fixing, pre-existing and NOT fixed: the batch-fetch
+Separately noted while fixing, pre-existing (fixed since: both paths send `book_count`, checked 2026-12-30): the batch-fetch
 handler sends `total_books` on the started path but `book_count` only on the
 "nothing to do" paths, so `handleFetchAllUnmatched` always prints "unmatched".
 
@@ -7797,7 +7797,7 @@ generate-on-behalf should force a short expiry / first-use rotation for safety.
       still lists every one with `numBooks: 0`. Census the rows with zero referencing
       books, then decide merge-into-canonical vs delete; the series-number-in-name
       cases are the `series that were really book numbers` defect again.
-- [ ] `GET /api/v1/series?search=…` (also `q=`, `name=`) ignores its filter and returns
+- [x] `GET /api/v1/series?search=…` — ✅ DONE, checked 2026-12-30: the handler filters by `search`. — (also `q=`, `name=`) ignores its filter and returns
       all 43,592 rows. Verify the param is consumed, not just parsed.
 
 ## Library scan killed by the watchdog while its own auto-backup ran (2026-09-05)
@@ -9025,7 +9025,7 @@ them. A full sweep is the expensive one and the one worth knowing about.
 load-bearing and splitting it reintroduces the 2026-08-07 silent field-loss.
 The fix is in how the operation is LABELLED, not how it is keyed.
 
-- [ ] Give the running operation a display name that names the mode
+- [x] Give the running operation a display name that names the mode — ✅ DONE, checked 2026-12-30: the scan is named "Full Library Scan". —
       (incremental vs full), sourced from the task that started it
 - [x] Check the progress/log lines too — "Reading tags: N files" never says
       which sweep it belongs to — ✅ DONE 2026-12-23: the line reads
@@ -9042,7 +9042,7 @@ The fix is in how the operation is LABELLED, not how it is keyed.
       because an Audible result exists. Persist one result per book so failures
       remain reviewable and retryable rather than silently changing a library.
 
-- [ ] **Operation bell: name metadata subjects** — render a single-book cached
+- [x] **Operation bell: name metadata subjects** — ✅ DONE, checked 2026-12-30: the bell names the book. — — render a single-book cached
       apply as “Applying metadata to <title>”, not “Batch Apply Cached”. For a
       multi-book operation, render the count and provide an expandable list of
       included book titles/ids so an operator can identify the correct job

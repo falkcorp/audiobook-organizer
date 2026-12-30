@@ -101,6 +101,9 @@ type remoteHealth struct {
 	// start of the file for an offset job, so a Window job is never sent to it
 	// (see pathWindowRefusal).
 	PathWindows bool `json:"path_windows"`
+	// PathSilences is true when the worker answers silence probes (SilenceProbe).
+	// Absent (an older worker) is false, and such a worker is never sent one.
+	PathSilences bool `json:"path_silences"`
 	// ExtractFingerprint hashes the worker's clip-extraction arguments; it is
 	// part of path-job journal keys only. See endpointJournal.pathKey.
 	ExtractFingerprint string `json:"extract_fingerprint"`

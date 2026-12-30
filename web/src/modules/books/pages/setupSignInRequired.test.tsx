@@ -41,7 +41,6 @@ vi.mock('../../../components/common/ServerFileBrowser', () => ({ ServerFileBrows
 vi.mock('../../../services/api', async () => ({
   ...(await vi.importActual<typeof api>('../../../services/api')),
   getConfig: vi.fn(),
-  getAppVersion: vi.fn(),
   updateConfig: vi.fn(),
   addImportPath: vi.fn(),
   installTool: vi.fn(),
@@ -53,7 +52,6 @@ beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
   vi.mocked(api.getConfig).mockResolvedValue({ root_dir: '', setup_complete: false } as never);
-  vi.mocked(api.getAppVersion).mockResolvedValue('0.0.0-test');
   vi.mocked(api.updateConfig).mockResolvedValue({} as never);
   vi.mocked(api.installTool).mockResolvedValue({ path: '/tools/x', version: '1' });
 });

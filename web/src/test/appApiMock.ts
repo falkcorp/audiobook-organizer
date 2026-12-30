@@ -45,7 +45,6 @@ export function createAppApiMock<T extends object>(actual: T) {
     getBooks: vi.fn().mockResolvedValue([]),
     searchBooks: vi.fn().mockResolvedValue([]),
     getSoftDeletedBooks: vi.fn().mockResolvedValue({ items: [], count: 0 }),
-    getAppVersion: vi.fn().mockResolvedValue('1.0.0-test'),
     getOperationTimeline: vi.fn().mockResolvedValue([]),
     getSystemStorage: vi.fn().mockResolvedValue({
       path: '/',

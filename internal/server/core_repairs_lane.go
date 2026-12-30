@@ -66,6 +66,14 @@ func (l coreRepairsLane) Marks(ctx context.Context, id tasks.RunID) iter.Seq2[st
 	return l.rows().Marks(ctx, id)
 }
 
+func (l coreRepairsLane) Outcomes(ctx context.Context, id tasks.RunID) iter.Seq2[repairs.RowResult, error] {
+	r, ok := l.client().(tasks.CheckpointReader)
+	if !ok {
+		return func(yield func(repairs.RowResult, error) bool) { yield(repairs.RowResult{}, errNoRunRecords) }
+	}
+	return repairs.RowOutcomes(r.Checkpoints(ctx, id, repairs.RowOutcomePrefix))
+}
+
 // Params reads the run's stored params: the run-store handle lists, and has no
 // point read, so it lists the run's kind from the run's creation on.
 func (l coreRepairsLane) Params(ctx context.Context, id tasks.RunID) (json.RawMessage, error) {

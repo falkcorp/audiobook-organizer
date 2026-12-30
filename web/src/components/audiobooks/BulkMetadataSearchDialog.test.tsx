@@ -477,6 +477,37 @@ describe('BulkMetadataSearchDialog — reopened on a new selection before the ap
   });
 });
 
+describe('BulkMetadataSearchDialog — answers that land late', () => {
+  it('drops a search answer for a book the user has moved past', async () => {
+    let answerA!: (v: Awaited<ReturnType<typeof searchMetadataForBook>>) => void;
+    let answerB!: typeof answerA;
+    mockSearch
+      .mockReturnValueOnce(new Promise((r) => (answerA = r)))
+      .mockReturnValueOnce(new Promise((r) => (answerB = r)));
+    renderDialog([book('a'), book('b')]);
+    await screen.findByText('Book A');
+    fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+    await waitFor(() => expect(mockSearch).toHaveBeenCalledTimes(2));
+
+    await act(async () => answerA({ results: [{ ...candidate, title: 'For Book A only' }] } as never));
+    expect(screen.queryByText('For Book A only')).toBeNull();
+    await act(async () => answerB({ results: [{ ...candidate, title: 'For Book B' }] } as never));
+    expect(screen.getByText('For Book B')).toBeTruthy();
+  });
+
+  it('reloads the list when No match lands after the dialog closed', async () => {
+    let done!: () => void;
+    mockNoMatch.mockReturnValueOnce(new Promise((r) => (done = () => r(undefined as never))));
+    renderDialog([book('a')]);
+    await waitForBook('Book A');
+    fireEvent.click(screen.getByRole('button', { name: /No Match/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^(Close|Done)/i }));
+    expect(onLibraryChanged).not.toHaveBeenCalled();
+    await act(async () => done());
+    expect(onLibraryChanged).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('BulkMetadataSearchDialog — Undo a rejection', () => {
   const rejectedAudnexus: MetadataCandidate = {
     title: 'Year One',

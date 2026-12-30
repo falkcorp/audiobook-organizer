@@ -226,7 +226,7 @@ jobs:
               # left main red. scripts/tests/test_ci_classifier.py scans the web tests
               # for every such path and fails when one has no case here.
               case "$f" in
-                internal/books/kindrename/*|internal/querygrammar/testdata/*|internal/server/handlers/testdata/review_query_cases.json|internal/search/bleve_translator.go|internal/search/document.go|internal/search/field_routing.go|internal/audiobooks/service_types.go|internal/playlist/evaluator.go|docs/search-syntax.md) web=true ;;
+                internal/books/kindrename/*|internal/querygrammar/testdata/*|internal/server/handlers/testdata/review_query_cases.json|internal/server/legacy_manifest.go|internal/search/bleve_translator.go|internal/search/document.go|internal/search/field_routing.go|internal/audiobooks/service_types.go|internal/playlist/evaluator.go|docs/search-syntax.md) web=true ;;
               esac
               case "$f" in
                 # Generated from Go (cmd/permsgen); the Go job's permissions-check
@@ -1034,6 +1034,7 @@ jobs:
             scripts/tests/test_whisper_mlx_pins.py \
             scripts/tests/test_whisper_path_pipeline.py \
             scripts/tests/test_whisper_segments.py \
+            scripts/tests/test_whisper_silences.py \
             scripts/tests/test_whisper_server_cpu.py \
             scripts/tests/test_whisper_decode_child.py \
             scripts/tests/test_manage_whisper_server.py

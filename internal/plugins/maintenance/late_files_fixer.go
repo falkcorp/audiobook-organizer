@@ -51,6 +51,8 @@ const (
 // their version group, whose copy is still exactly what organize made from the
 // files the book had then. organizer.PlanLateFiles decides that, the same code
 // the organize step runs; a book it refuses is listed held with its reason.
+// Of several library copies the primary one is completed. A book with a second
+// copy that already has as many files as the original is not listed.
 //
 // WHAT IT WRITES. It copies the missing files into the copy's folder with their
 // records. Files that play first get their places by renaming and renumbering
@@ -141,8 +143,8 @@ func (f *lateFilesFixer) Plan(ctx context.Context, _ json.RawMessage, rep repair
 			}
 		}
 	}
-	_ = rep.Log(slog.LevelInfo, fmt.Sprintf("%s: %d original(s) have more files than their library copy; %d copies can be completed, %d are held",
-		lateFilesFixerID, len(candidates), len(out)-held, held))
+	_ = rep.Log(slog.LevelInfo, fmt.Sprintf("%s: %d original(s) have more files than a library copy; %d copies can be completed, %d are held, %d books have a complete copy",
+		lateFilesFixerID, len(candidates), len(out)-held, held, len(candidates)-len(out)))
 	return out, nil
 }
 

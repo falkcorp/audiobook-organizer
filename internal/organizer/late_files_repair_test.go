@@ -13,8 +13,10 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/bookfileaudio"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/mediainfo"
 )
 
 // partialCopy is a hidden original with two discs of two files whose library
@@ -172,6 +174,92 @@ func TestAddLateFiles_FailurePutsTheCopyBack(t *testing.T) {
 			entries, err := os.ReadDir(filepath.Join(root, "Some Author", "Long Way"))
 			require.NoError(t, err)
 			require.Len(t, entries, 2)
+		})
+	}
+}
+
+// TestAddLateFiles_MeasuresUnknownLengths: many old rows have no length. The
+// repair measures them, stores them with the rows it writes and refuses a file
+// that gives none.
+func TestAddLateFiles_MeasuresUnknownLengths(t *testing.T) {
+	for _, readable := range []bool{true, false} {
+		t.Run(fmt.Sprintf("readable %v", readable), func(t *testing.T) {
+			t.Cleanup(bookfileaudio.SetProbeForTesting(func(string) (*mediainfo.MediaInfo, error) {
+				if !readable {
+					return nil, errors.New("no audio")
+				}
+				return &mediainfo.MediaInfo{Duration: 700}, nil
+			}))
+			_, store, root := setupInPlace(t)
+			svc := NewService(&lateStore{PebbleStore: store})
+			original, libraryCopy := partialCopy(t, store, root, 2)
+			for _, id := range []string{"o11", "c1"} {
+				book := map[string]string{"o11": original, "c1": libraryCopy}[id]
+				_, err := store.ModifyBookFile(book, id, func(f *database.BookFile) error { f.Duration = nil; return nil })
+				require.NoError(t, err)
+			}
+			p, err := svc.PlanLateFiles(original)
+			if !readable {
+				require.ErrorContains(t, err, "could not be measured")
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, 1300, p.Seconds)
+			_, err = svc.AddLateFiles(original, &noopLogger{})
+			require.NoError(t, err)
+			rows, err := store.GetBookFiles(libraryCopy)
+			require.NoError(t, err)
+			database.SortBookFilesForPlay(rows)
+			var lengths []int
+			for _, r := range rows {
+				sec, _ := r.DurationSec()
+				lengths = append(lengths, sec)
+			}
+			require.Equal(t, []int{700, 600, 700, 600}, lengths)
+		})
+	}
+}
+
+// TestPlanLateFiles_TwoLibraryCopies: the primary copy is completed, unless
+// another copy has the whole book already.
+func TestPlanLateFiles_TwoLibraryCopies(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		files         int
+		alsoPrimary   bool
+		copyID, wants string
+	}{
+		{name: "both partial", files: 1, copyID: "copy"},
+		{name: "the other is complete", files: 4},
+		{name: "two primaries", files: 1, alsoPrimary: true, wants: "2 of them are the primary one"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, store, root := setupInPlace(t)
+			svc := NewService(&lateStore{PebbleStore: store})
+			original, _ := partialCopy(t, store, root, 1)
+			source, err := store.GetBookByID(original)
+			require.NoError(t, err)
+			group, listed, dir := "vg", "organized", filepath.Join(root, "Some Author", "Long Way 2")
+			_, err = store.CreateBook(&database.Book{ID: "other", Title: "Long Way", FilePath: dir, LibraryState: &listed,
+				VersionGroupID: &group, IsPrimaryVersion: &tc.alsoPrimary})
+			require.NoError(t, err)
+			require.NoError(t, store.RecordPathChange(&database.BookPathChange{BookID: "other", OldPath: source.FilePath, NewPath: dir, ChangeType: "organize"}))
+			for i := range tc.files {
+				require.NoError(t, store.CreateBookFile(&database.BookFile{BookID: "other", FilePath: filepath.Join(dir, fmt.Sprintf("%d.mp3", i))}))
+			}
+			_, err = svc.addLateFilesToCopy(original, root, false, &noopLogger{})
+			require.ErrorContains(t, err, "two library copies", "the pass after a scan never chooses")
+			p, err := svc.PlanLateFiles(original)
+			if tc.wants != "" {
+				require.ErrorContains(t, err, tc.wants)
+				return
+			}
+			require.NoError(t, err)
+			if tc.copyID == "" {
+				require.Nil(t, p)
+				return
+			}
+			require.Equal(t, tc.copyID, p.CopyID)
 		})
 	}
 }
