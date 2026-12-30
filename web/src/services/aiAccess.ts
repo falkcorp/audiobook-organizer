@@ -19,9 +19,22 @@ export interface AIAccess {
 
 const ROUTE = '/api/v1/me/ai-access';
 
-async function answer(resp: Response): Promise<AIAccess> {
+async function answer<T = AIAccess>(resp: Response): Promise<T> {
   if (!resp.ok) throw await apiErrorFromResponse(resp, `HTTP ${resp.status}`);
-  return unwrapData<AIAccess>(await resp.json());
+  return unwrapData<T>(await resp.json());
+}
+
+/** One book edit an AI app made as the signed-in person. */
+export interface AIEdit {
+  at: string;
+  via?: string;
+  book_id: string;
+  title?: string;
+  what: string;
+}
+
+export async function getAIEdits(): Promise<AIEdit[]> {
+  return (await answer<{ edits: AIEdit[] }>(await apiFetch('/api/v1/me/ai-edits'))).edits;
 }
 
 export async function getAIAccess(): Promise<AIAccess> {

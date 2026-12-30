@@ -145,11 +145,11 @@ func TestUndoHandEdit(t *testing.T) {
 	}
 	_, err := f.store.CreateBook(&database.Book{ID: "undo", Title: "First Title"})
 	require.NoError(t, err)
-	edit(map[string]any{"author_name": "Ann Archer & Bob Baker", "narrator": "Nina North", "audiobook_release_year": 2001, "series_name": "First Series"})
+	edit(map[string]any{"author_name": "Ann Archer & Bob Baker", "narrator": "Nina North", "audiobook_release_year": 2001, "series_name": "First Series", "series_position": "2.5"})
 	edit(map[string]any{"title": "Second Title", "author_name": "Cy Cooper", "narrator": "Omar Oak", "audiobook_release_year": 2002,
-		"description": "Words", "series_name": "Second Series"})
+		"description": "Words", "series_name": "Second Series", "series_position": "3"})
 
-	for _, field := range []string{"title", "author_name", "narrator", "audiobook_release_year", "description", "series"} {
+	for _, field := range []string{"title", "author_name", "narrator", "audiobook_release_year", "description", "series", "series_position"} {
 		require.Equal(t, http.StatusOK, undo(field), field)
 		require.Equal(t, http.StatusConflict, undo(field), "%s twice", field)
 	}
@@ -161,6 +161,11 @@ func TestUndoHandEdit(t *testing.T) {
 	series, err := f.store.GetSeriesByID(*b.SeriesID)
 	require.NoError(t, err)
 	require.Equal(t, "First Series", series.Name)
+	require.Equal(t, 2, *b.SeriesSequence)
+	require.Equal(t, "2.5", *b.SeriesPositionRaw)
+	_, shown := do(http.MethodGet, "", nil)
+	require.Contains(t, shown, `"author_name":"Ann Archer"`)
+	require.NotContains(t, shown, "Cy Cooper")
 	authors, narrators := names()
 	require.Equal(t, []string{"Ann Archer", "Bob Baker"}, authors)
 	require.Equal(t, []string{"Nina North"}, narrators)
@@ -179,10 +184,19 @@ func TestUndoHandEdit(t *testing.T) {
 	}
 
 	// A co-author dropped while the first author stays is an edit too.
-	edit(map[string]any{"author_name": "Ann Archer"})
+	edit(map[string]any{"author_id": *b.AuthorID})
+	authors, _ = names()
+	require.Equal(t, []string{"Ann Archer"}, authors)
 	require.Equal(t, http.StatusOK, undo("author_name"))
 	authors, _ = names()
 	require.Equal(t, []string{"Ann Archer", "Bob Baker"}, authors)
+
+	// Only the typed part of the number changes.
+	edit(map[string]any{"series_position": "2.7"})
+	require.Equal(t, http.StatusOK, undo("series_position"))
+	b, err = f.store.GetBookByID("undo")
+	require.NoError(t, err)
+	require.Equal(t, "2.5", *b.SeriesPositionRaw)
 
 	// A field changed since is left alone.
 	edit(map[string]any{"title": "Third Title"})

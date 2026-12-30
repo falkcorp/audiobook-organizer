@@ -150,6 +150,13 @@ var mcpToolRoles = map[string][]string{
 	"get_playlist":          {auth.SeedRoleViewer, auth.SeedRoleEditor, auth.SeedRoleAdmin},
 	"save_playlist":         {auth.SeedRoleViewer, auth.SeedRoleEditor, auth.SeedRoleAdmin},
 	"change_playlist_books": {auth.SeedRoleViewer, auth.SeedRoleEditor, auth.SeedRoleAdmin},
+
+	"preview_book_edit":      {auth.SeedRoleEditor, auth.SeedRoleAdmin},
+	"apply_book_edit":        {auth.SeedRoleEditor, auth.SeedRoleAdmin},
+	"find_metadata":          {auth.SeedRoleEditor, auth.SeedRoleAdmin},
+	"preview_metadata_match": {auth.SeedRoleEditor, auth.SeedRoleAdmin},
+	"book_history":           {auth.SeedRoleEditor, auth.SeedRoleAdmin},
+	"undo_book_edit":         {auth.SeedRoleEditor, auth.SeedRoleAdmin},
 }
 
 func TestMCP_ToolsByRole(t *testing.T) {
@@ -164,6 +171,9 @@ func TestMCP_ToolsByRole(t *testing.T) {
 			if slices.Contains(holders, role) || name == "whoami" {
 				want = append(want, name)
 			}
+		}
+		if role != "" {
+			f.allowEdits(t, token)
 		}
 		got := f.names(t, token)
 		require.ElementsMatch(t, want, got, "role %q", role)
@@ -342,6 +352,18 @@ var mcpSweep = map[string]struct{ member, owner []map[string]any }{
 			{"playlist": "member's", "action": "remove", "books": []any{map[string]any{"title": "Zebra Diary"}}}},
 		owner: []map[string]any{{"playlist": "Zebra list", "action": "add", "books": []any{map[string]any{"title": "Zebra Diary"}}}},
 	},
+	"preview_book_edit": {
+		member: []map[string]any{{"book": map[string]any{"id": sweepHidden}, "changes": map[string]any{"genre": "x"}}},
+		owner:  []map[string]any{{"book": map[string]any{"id": sweepHidden}, "changes": map[string]any{"genre": "x"}}},
+	},
+	"find_metadata":          {member: []map[string]any{{"book": map[string]any{"id": sweepHidden}}}},
+	"preview_metadata_match": {member: []map[string]any{{"match_id": "x"}}},
+	"apply_book_edit":        {member: []map[string]any{{"preview_id": "x"}}},
+	"book_history": {
+		member: []map[string]any{{"book": map[string]any{"title": "Zebra Diary"}}},
+		owner:  []map[string]any{{"book": map[string]any{"id": sweepHidden}}},
+	},
+	"undo_book_edit": {member: []map[string]any{{"book": map[string]any{"id": sweepHidden}, "fields": []string{"title"}}}},
 }
 
 // seedSweep gives both people the hidden book in their own records: finished,
@@ -364,6 +386,8 @@ func (f *mcpFixture) seedSweep(t *testing.T) {
 func TestMCP_NoToolNamesAHiddenBook(t *testing.T) {
 	f := newMCPFixture(t)
 	f.seedSweep(t)
+	f.allowEdits(t, f.member)
+	f.allowEdits(t, f.admin)
 	for _, name := range f.names(t, f.member) {
 		s, ok := mcpSweep[name]
 		require.True(t, ok, "%s has no hidden-book case in mcpSweep", name)

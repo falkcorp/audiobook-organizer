@@ -7,11 +7,14 @@ import {
   Box,
   CircularProgress,
   FormControlLabel,
+  Link,
   Stack,
   Switch,
   Typography,
 } from '@mui/material';
-import { getAIAccess, setAIAccess, type AIAccess } from '../../services/aiAccess';
+import { Link as RouterLink } from 'react-router';
+import { getAIAccess, getAIEdits, setAIAccess, type AIAccess } from '../../services/aiAccess';
+import { bookPath } from '../../lib/pagePaths';
 import { LoadError } from './LoadError';
 import { ProfileSection } from './ProfileSection';
 import { useLoaded } from './useLoaded';
@@ -33,6 +36,37 @@ function Code({ children }: { children: string }) {
     >
       <code>{children}</code>
     </Box>
+  );
+}
+
+/** The last book edits AI apps made for this person; nothing until there is one. */
+function RecentEdits() {
+  const { data, error, reload } = useLoaded(getAIEdits);
+  if (error) return <LoadError message={error} onRetry={reload} />;
+  if (!data?.length) return null;
+  return (
+    <Stack spacing={1}>
+      <Typography variant="subtitle2" component="h3">
+        Last book edits by AI apps
+      </Typography>
+      <Stack component="ul" spacing={0.5} sx={{ m: 0, p: 0, listStyle: 'none' }}>
+        {data.map((e) => (
+          <Typography key={`${e.at} ${e.book_id}`} component="li" variant="body2">
+            <Link component={RouterLink} to={bookPath(e.book_id)}>
+              {e.title || 'Untitled book'}
+            </Link>{' '}
+            {e.what}
+            <Typography component="span" variant="caption" color="text.secondary">
+              {' '}
+              {new Date(e.at).toLocaleString()}
+            </Typography>
+          </Typography>
+        ))}
+      </Stack>
+      <Typography variant="caption" color="text.secondary">
+        A book's edit history can take a change back.
+      </Typography>
+    </Stack>
   );
 }
 
@@ -105,6 +139,7 @@ export function AIAccessSection() {
                 );
               })}
             </Stack>
+            {access.groups.some((g) => g.id === 'edits') && <RecentEdits />}
             {access.enabled && (
               <Stack spacing={1}>
                 <Typography variant="subtitle2" component="h3">

@@ -59,7 +59,15 @@ type Call struct {
 	Caller
 	Ctx context.Context
 	*Deps
+	*waiting
 	on map[Group]bool
+}
+
+// waiting is what the edit tools remember between two calls.
+type waiting struct {
+	previews tickets[pendingEdit]
+	matches  tickets[foundMatch]
+	searches allowance
 }
 
 // Tool is one tool, typed by define.
@@ -85,6 +93,9 @@ type refusal struct{ msg string }
 func (r *refusal) Error() string { return r.msg }
 
 func refuse(msg string) error { return &refusal{msg} }
+
+// Refuse is an error whose text the caller is told.
+func Refuse(msg string) error { return refuse(msg) }
 
 // define types a tool: its arguments and answer become the schemas the AI
 // reads, and every call is checked, counted and has its errors made safe here.
@@ -152,6 +163,7 @@ func registry() []Tool {
 	return []Tool{
 		whoami(), findBooks(), getBook(), browse(), myReading(), listPlaylists(), getPlaylist(),
 		markBooks(), savePlaylist(), changePlaylistBooks(),
+		previewBookEdit(), findMetadata(), previewMetadataMatch(), applyBookEdit(), bookHistory(), undoBookEdit(),
 	}
 }
 
@@ -167,6 +179,7 @@ type callKey struct{}
 type Handler struct {
 	deps *Deps
 	http http.Handler
+	kept *waiting
 	// accessMu makes a change of switches one read and write, so two quick
 	// ones both count.
 	accessMu sync.Mutex
@@ -174,7 +187,8 @@ type Handler struct {
 
 // New builds the endpoint over deps.
 func New(deps *Deps) *Handler {
-	h := &Handler{deps: deps}
+	h := &Handler{deps: deps, kept: &waiting{
+		previews: tickets[pendingEdit]{most: maxPreviews}, matches: tickets[foundMatch]{most: maxKeptMatches}, searches: allowance{most: searchesPerMin}}}
 	opts := &sdk.ServerOptions{
 		Instructions: instructions,
 		SchemaCache:  sdk.NewSchemaCache(),
@@ -225,7 +239,7 @@ func (h *Handler) Serve(c *gin.Context) {
 	}
 	caller := h.deps.Caller(c)
 	// What a tool changes is recorded as done by this person through the app.
-	call := &Call{Caller: caller, Ctx: auth.WithVia(c.Request.Context(), caller.Via), Deps: h.deps}
+	call := &Call{Caller: caller, Ctx: auth.WithVia(c.Request.Context(), caller.Via), Deps: h.deps, waiting: h.kept}
 	call.on = h.groupsFor(call.Caller)
 	c.Header("Cache-Control", "no-store")
 	h.http.ServeHTTP(c.Writer, c.Request.WithContext(context.WithValue(call.Ctx, callKey{}, call)))

@@ -33,13 +33,27 @@ A tool is offered only when all three allow it:
 | Look things up | on | `find_books`, `get_book`, `browse`, `my_reading`, `list_playlists`, `get_playlist` |
 | Mark books for me | on | `mark_books` |
 | Change my playlists | on | `save_playlist`, `change_playlist_books` |
-| Edit book details | off | none yet |
+| Edit book details | off | `preview_book_edit`, `find_metadata`, `preview_metadata_match`, `apply_book_edit`, `book_history`, `undo_book_edit` |
 | Import books | off | none yet |
 
 A switch counts from the next thing the app tries. Only you, signed in on the web, can change
 it: a key or an app cannot. `whoami` is always offered and says what is off and why.
 
 Books the owner hid from you do not exist for the app either.
+
+## Editing books
+
+These tools need the permission to edit book details as well as the switch.
+
+- Nothing is saved in one step. An app first asks for a preview, which lists old and new values;
+  `apply_book_edit` then saves exactly that. A preview works once, for ten minutes, for the person
+  who asked for it, and not at all when the book changed in between.
+- An edit does what the same edit in the web app does: it locks the fields against automatic
+  updates and writes the tags of the audio files. A record found online leaves locked fields and
+  the cover alone.
+- The book's history names you and the app. `undo_book_edit` takes the newest change of a field
+  back, or the last record taken over, unless someone changed the field since.
+- Your profile page lists the last 20 edits AI apps made for you.
 
 ## Claude Code
 
