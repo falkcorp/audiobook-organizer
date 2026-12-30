@@ -22,6 +22,7 @@ func mergeRenamed(t *testing.T) (*database.PebbleStore, int) {
 	if err != nil {
 		t.Fatalf("pebble: %v", err)
 	}
+	store.WaitForWarmup()
 	t.Cleanup(func() { store.Close() })
 	keep, err := store.CreateSeries("Old Name", nil)
 	if err != nil {
@@ -128,6 +129,7 @@ func TestHardDeletedBook_PreflightMatchesRevert(t *testing.T) {
 	if err != nil {
 		t.Fatalf("pebble: %v", err)
 	}
+	store.WaitForWarmup()
 	t.Cleanup(func() { store.Close() })
 	book, err := store.CreateBook(&database.Book{Title: "New", FilePath: "/library/b.m4b", Format: "m4b"})
 	if err != nil {
