@@ -150,6 +150,8 @@ type unfetchedSelection struct {
 // were fetched, database.MetadataCandidateCache.Stale) IS selected, whatever
 // its candidate count and whether or not a fallback provider is enabled: its
 // candidates are for another identity and every apply gate already refuses them.
+// Once a search of the book as it is now has answered nothing, the row counts
+// as an empty row instead (metafetch.Service.StaleRowAnswer).
 //
 // A row that is merely past its TTL is never selected for its age alone: that is the
 // stale-refetch's to re-ask (POST .../batch-fetch-candidates with stale).
@@ -345,11 +347,19 @@ func unfetchedCandidateBookIDs(ctx context.Context, store unfetchedSelectStore, 
 				return nil
 			}
 			// A row marked stale holds candidates found for an identity the
-			// book no longer has: re-ask, whatever its fingerprint says.
+			// book no longer has: re-ask, unless a search of the book as it is
+			// now already answered nothing. That row is judged below as the
+			// empty row it stands for, the way the fetch's own verdict reads
+			// it; selecting it regardless brought the same few hundred books
+			// back on every tick, for the fetch to answer "known empty".
 			if entry.Stale || staleByBook[b.ID] {
-				keep[i], rowStale[i] = true, true
-				chainGoogle(i, b, q.Title)
-				return nil
+				answer := mfs.StaleRowAnswer(entry, b, q.Title, liveAuthorHint(store, b))
+				if answer == nil {
+					keep[i], rowStale[i] = true, true
+					chainGoogle(i, b, q.Title)
+					return nil
+				}
+				entry = answer
 			}
 			// A version "1" (legacy) row answered the old ladder's questions
 			// and is re-asked by the batch fetch's own verdict

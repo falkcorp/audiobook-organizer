@@ -239,6 +239,10 @@ func (p *PebbleStore) stageCacheRowStamp(batch *GatedBatch, bookID string, markS
 	if markStale && !entry.Stale {
 		entry.Stale = true
 		entry.StaleQuestionFP = entry.SearchFingerprint
+		// The answers of "nothing" so far were to the question the row is now
+		// stale against. Dropped, so any a Stale row holds came from a search
+		// made after this mark (metafetch.StaleRowAnswer relies on it).
+		entry.EmptyAnswers = nil
 		changed = true
 	}
 	if oldASIN != "" && strings.TrimSpace(entry.FetchedForASIN) == "" {
