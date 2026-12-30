@@ -97,6 +97,9 @@ type VersionsStore interface {
 	VersionExternalIDStore
 	VersionBookPathChecker
 	VersionBookDeleter
+	// The unlink's primary hand-off (versionprimary.EnsureStore) ranks the
+	// members left behind, and a rank reads their chapters.
+	database.ChapterReader
 }
 
 // VersionsHandler handles audiobook version-group endpoints: listing, linking,
@@ -346,6 +349,130 @@ func (h *VersionsHandler) LinkAudiobookVersion(c *gin.Context) {
 
 	release()
 	httputil.RespondWithOK(c, gin.H{"version_group_id": targetGroup, "primary_book_id": winner.ID})
+}
+
+// errUnlinkNotMember ends the unlink write when the row is no longer a live
+// member of the group both books were read in.
+var errUnlinkNotMember = errors.New("book is not in this version group")
+
+// UnlinkAudiobookVersion takes one book (other_id) out of the version group it
+// shares with id. It is the reverse of LinkAudiobookVersion, for two books that
+// turned out not to be versions of one work.
+//
+// The leaving book ends with no group and an explicit primary flag, because the
+// library lists only primaries. When it is still marked as merged into another
+// member, that mark is cleared: it would keep a live book off Audiobookshelf's
+// shelves, and unlinking says the two are different books. A mark naming a book
+// outside the group is kept.
+//
+// The group left behind keeps its primary, or gets one when the primary left.
+// The ranked hand-off (EnsureSinglePrimary) goes first; when it holds the group,
+// the earliest-created electable member is crowned, since a group with no
+// primary hides every book in it. A hand-off that fails is reported in
+// "warning": the unlink itself has committed.
+func (h *VersionsHandler) UnlinkAudiobookVersion(c *gin.Context) {
+	id := c.Param("id")
+
+	var req struct {
+		OtherID string `json:"other_id" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		httputil.RespondWithBadRequest(c, err.Error())
+		return
+	}
+	if h.store == nil {
+		httputil.RespondWithInternalError(c, "database not initialized")
+		return
+	}
+	if req.OtherID == id {
+		httputil.RespondWithBadRequest(c, "cannot unlink an audiobook from itself")
+		return
+	}
+	for _, bid := range []string{id, req.OtherID} {
+		if b, err := h.store.GetBookByID(bid); err != nil || b == nil {
+			httputil.RespondWithNotFound(c, "audiobook", bid)
+			return
+		}
+	}
+
+	unlock, groups, err := versionprimary.LockBookGroups(h.store, []string{id, req.OtherID})
+	if errors.Is(err, versionprimary.ErrMembershipChanged) {
+		httputil.RespondWithConflict(c, "a book kept changing version group while the unlink was starting; nothing was changed, retry")
+		return
+	}
+	if err != nil {
+		httputil.InternalError(c, "failed to lock the version group; nothing was changed", err)
+		return
+	}
+	release := onceRelease(unlock)
+	defer release()
+	gid := groups[id]
+	if strings.TrimSpace(gid) == "" || strings.TrimSpace(gid) != strings.TrimSpace(groups[req.OtherID]) {
+		release()
+		httputil.RespondWithConflict(c, "these audiobooks are not in the same version group")
+		return
+	}
+	members, err := h.store.GetBooksByVersionGroup(gid)
+	if err != nil {
+		release()
+		httputil.InternalError(c, "failed to read the version group; nothing was changed", err)
+		return
+	}
+
+	_, err = h.modifyBook(req.OtherID, func(cur *database.Book) error {
+		if cur.IsSoftDeleted() || versionprimary.CheckMembership(cur, gid) != nil {
+			return errUnlinkNotMember
+		}
+		cur.VersionGroupID = nil
+		t := true
+		cur.IsPrimaryVersion = &t
+		if cur.MergedIntoBookID != nil && slices.ContainsFunc(members, func(m database.Book) bool { return m.ID == *cur.MergedIntoBookID }) {
+			cur.MergedIntoBookID = nil
+		}
+		return nil
+	})
+	release()
+	if errors.Is(err, errUnlinkNotMember) {
+		httputil.RespondWithConflict(c, "the audiobook is deleted or left the version group; nothing was changed")
+		return
+	}
+	if err != nil {
+		httputil.InternalError(c, "failed to unlink audiobook; nothing was changed", err)
+		return
+	}
+
+	out := gin.H{"version_group_id": gid, "unlinked_book_id": req.OtherID}
+	primary, err := h.handOffAfterUnlink(c.Request.Context(), gid)
+	if err != nil {
+		versionsLog.Error("unlink %s: version group %s was left without a checked primary: %v",
+			logger.SanitizeLogValue(req.OtherID), logger.SanitizeLogValue(gid), err)
+		out["warning"] = "the audiobook was unlinked, but the remaining versions may have no primary; choose one"
+	}
+	out["primary_book_id"] = primary
+	httputil.RespondWithOK(c, out)
+}
+
+// handOffAfterUnlink leaves group gid with one primary and returns it. The
+// caller must not hold the group's lock.
+func (h *VersionsHandler) handOffAfterUnlink(ctx context.Context, gid string) (string, error) {
+	// The unlink has committed, so a client that goes away must not stop this.
+	ctx = context.WithoutCancel(ctx)
+	res, err := versionprimary.EnsureSinglePrimary(ctx, h.store, gid, versionprimary.Env{RootDir: libroot.Dir()})
+	if err != nil || res.PrimaryID != "" {
+		return res.PrimaryID, err
+	}
+	members, err := h.store.GetBooksByVersionGroup(gid)
+	if err != nil {
+		return "", err
+	}
+	alive := versionprimary.StoreAlive(h.store)
+	members = slices.DeleteFunc(members, func(b database.Book) bool { return !versionprimary.Electable(&b, alive) })
+	best := electVersionPrimary(members)
+	if best == nil {
+		return "", nil // only deleted or merged-away books are left
+	}
+	res, err = versionprimary.Crown(h.store, gid, best.ID)
+	return res.PrimaryID, err
 }
 
 // versionFlagWrite is one book's version group and primary flag as they were

@@ -55,7 +55,7 @@ function SHADuplicateCard() {
     setError(null);
     setResult(null);
     try {
-      const r = await api.scanDuplicateFiles(50);
+      const r = await api.scanDuplicateFiles();
       setResult(r);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Scan failed');
@@ -324,6 +324,8 @@ function SHADuplicateCard() {
           <Typography variant="body2" sx={{ mb: 1 }}>
             Found <strong>{result.total_groups}</strong> duplicate group(s) —{' '}
             <strong>{fmt(result.total_wasted_bytes)}</strong> wasted space.
+            {result.groups.length < result.total_groups &&
+              ` The ${result.groups.length} largest are listed.`}
           </Typography>
         )}
 
@@ -757,6 +759,15 @@ function MetadataHashDuplicateCard() {
           </Alert>
         )}
 
+        {result && (
+          <Typography variant="body2" sx={{ mb: 1 }}>
+            Found <strong>{result.total_groups}</strong> duplicate group(s) holding{' '}
+            <strong>{result.total_duplicate_books}</strong> books.
+            {result.groups.length < result.total_groups &&
+              ` The ${result.groups.length} largest are listed.`}
+          </Typography>
+        )}
+
         {result && result.groups.length > 0 && (
           <List dense disablePadding>
             {result.groups.map((g) => (
@@ -767,10 +778,10 @@ function MetadataHashDuplicateCard() {
                   onClick={() => setExpanded(expanded === g.hash ? null : g.hash)}
                 >
                   <ListItemText
-                    primary={`${g.books[0]?.title || '(unknown)'} — ${g.books.length} copies`}
+                    primary={`${g.books[0]?.title || '(unknown)'} — ${g.book_count} copies`}
                     secondary={`hash: ${g.hash.slice(0, 16)}…`}
                   />
-                  <Chip size="small" label={`${g.books.length} books`} sx={{ ml: 1 }} />
+                  <Chip size="small" label={`${g.book_count} books`} sx={{ ml: 1 }} />
                 </ListItem>
                 <Collapse in={expanded === g.hash}>
                   <List dense disablePadding sx={{ pl: 2 }}>
