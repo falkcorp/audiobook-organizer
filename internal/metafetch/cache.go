@@ -308,6 +308,10 @@ func (mfs *Service) ValidateCachedIdentity(entry *MetadataCandidateCache, bookID
 // live author now. A no-author row with no fingerprint stays stale, and so
 // does one whose author has since changed.
 //
+// A search dialog's plain fetch hashed no inputs at all until 2026-12-30
+// (FetchAndCache now hashes the title and author the search resolves). Such a
+// row passes on its search fingerprint alone (noInputsRowMatches).
+//
 // CachedBatchVerdict validates with this same function and the same live
 // authors, so a row the batch fetch reuses is a row the apply gate accepts.
 func (mfs *Service) ValidateCachedIdentityForBook(entry *MetadataCandidateCache, book *database.Book, liveAuthors []string) error {
@@ -333,6 +337,10 @@ func (mfs *Service) ValidateCachedIdentityForBook(entry *MetadataCandidateCache,
 			if mfs.ValidateCachedIdentity(entry, book.ID, book.Title, author, narrator, series) == nil {
 				return nil
 			}
+		}
+		// A blank title is no identity for a fingerprint to prove.
+		if strings.TrimSpace(book.Title) != "" && mfs.noInputsRowMatches(entry, book, liveAuthors, book.Title) {
+			return nil
 		}
 	}
 	// The first form's error is the one reported: it names the snapshot, the
@@ -545,6 +553,10 @@ func (mfs *Service) FetchAndCache(ctx context.Context, bookID, query, author, na
 	if mfs == nil {
 		return nil, fmt.Errorf("FetchAndCache: nil Service")
 	}
+	hashQuery, hashAuthor := query, author
+	if query == "" && author == "" && narrator == "" && series == "" {
+		hashQuery, hashAuthor = mfs.plainFetchIdentity(bookID, &opts)
+	}
 	resp, err := mfs.SearchMetadataForBookWithOptions(bookID, query, author, narrator, series, opts)
 	if err != nil {
 		return nil, err
@@ -552,7 +564,7 @@ func (mfs *Service) FetchAndCache(ctx context.Context, bookID, query, author, na
 	if err := noSourceAnswered(resp); err != nil {
 		return nil, err
 	}
-	entry := mfs.cacheSearchResponse(bookID, query, author, narrator, series, resp)
+	entry := mfs.cacheSearchResponse(bookID, hashQuery, hashAuthor, narrator, series, resp)
 	// The search dialog's plain fetch is this method's caller, and no op wraps
 	// it: so what it learned about the chain's sources is recorded here -- a
 	// source that failed owes the row an answer (the fetch op re-asks it on its
@@ -564,6 +576,31 @@ func (mfs *Service) FetchAndCache(ctx context.Context, bookID, query, author, na
 		cachePreloadLog.Warn("owed sources not recorded: book_id=%s err=%v", logger.SanitizeLogValue(bookID), logger.SanitizeLogValue(oerr.Error()))
 	}
 	return entry, nil
+}
+
+// plainFetchIdentity is the title and author a search with nothing typed
+// stands for: the inputs the batch fetch would hash for the book. Its row then
+// passes the apply's identity check, and is the same row to a later batch fetch.
+// It also makes the write carry the book's row when that is the book's as it is
+// now, so an answer with no results does not wipe candidates hashed another way.
+// Read before the search: a title edited meanwhile leaves the row stale, not
+// vouched for. A book that cannot be read, or has no title, records no inputs.
+func (mfs *Service) plainFetchIdentity(bookID string, opts *SearchOptions) (title, author string) {
+	if mfs.db == nil {
+		return "", ""
+	}
+	book, err := mfs.db.GetBookByID(bookID)
+	if err != nil || book == nil || strings.TrimSpace(book.Title) == "" {
+		return "", ""
+	}
+	live, err := database.LiveBookAuthorNames(mfs.db, book)
+	if err != nil {
+		return "", ""
+	}
+	if row := mfs.VouchedCachedRow(book, book.Title); row != nil && !row.Stale {
+		opts.CarryFrom(row)
+	}
+	return book.Title, firstAuthorHint(live)
 }
 
 // FetchAndCacheLimited is FetchAndCache for batch callers that must throttle
@@ -1699,18 +1736,14 @@ const (
 // 2026-10-06's cleaning, a pre-2026-09-28 no-author row); its SourceHash is
 // what the caller passes to SearchOptions.CarryFrom, so a refetch that
 // answers nothing keeps its candidates instead of writing an empty row over
-// them. Two more row shapes are vouched, for carrying only (the batch
-// verdict does not serve them as fresh):
+// them. Two more row shapes are vouched:
 //   - a legacy row with no SourceHash, the way the apply gate accepts it
-//     (ValidateCachedIdentity fails open; the store marks a row Stale when a
+//     (for carrying only: the batch verdict does not serve it as fresh.
+//     ValidateCachedIdentity fails open; the store marks a row Stale when a
 //     write changes the book's title or author, and a Stale row is never
 //     vouched, so one that is vouched was not left behind by such a change);
-//   - a search dialog's plain fetch (handlers/metadata searchAudiobookMetadata
-//     with no typed query), hashed with no inputs at all because the search
-//     resolved the book's own title and author itself: its search
-//     fingerprint, which binds the questions that search asked, must equal
-//     the fingerprint of a search of the book now -- the same proof a
-//     pre-2026-09-28 no-author row gives (cachedQueryMatches).
+//   - a search dialog's plain fetch from before 2026-12-30, hashed with no
+//     inputs (noInputsRowMatches), here for a stand-in query too.
 //
 // nil when there is no row, or it answers another identity (or the authors
 // cannot be read: unchecked is not vouched).
@@ -1736,22 +1769,20 @@ func (mfs *Service) VouchedCachedRow(book *database.Book, query string) *Metadat
 	return nil
 }
 
-// plainFetchRowVouched reports whether entry is a search dialog's plain-fetch
-// row (hashed with no inputs) whose search fingerprint proves it asked the
-// questions a search of book asks now (VouchedCachedRow).
+// plainFetchRowVouched is noInputsRowMatches with book's live authors read.
 func (mfs *Service) plainFetchRowVouched(entry *MetadataCandidateCache, book *database.Book, query string) bool {
-	if entry.SourceHash != hashSearchInputs(book.ID, "", "", "", "") || entry.SearchFingerprint == "" {
-		return false
-	}
 	live, lerr := database.LiveBookAuthorNames(mfs.db, book)
-	if lerr != nil {
-		return false
-	}
-	hint := ""
-	if len(live) > 0 {
-		hint = SearchAuthorHint(live[0])
-	}
-	return mfs.matchSearchFingerprint(entry.SearchFingerprint, book, query, hint, "") != fingerprintStale
+	return lerr == nil && mfs.noInputsRowMatches(entry, book, live, query)
+}
+
+// noInputsRowMatches reports whether entry is a plain-fetch row hashed with no
+// inputs (the search resolved the book's title and author itself) whose search
+// fingerprint, which binds the questions that search asked, equals the one a
+// search of book as query would record now: the same proof a pre-2026-09-28
+// no-author row gives (cachedQueryMatches).
+func (mfs *Service) noInputsRowMatches(entry *MetadataCandidateCache, book *database.Book, liveAuthors []string, query string) bool {
+	return entry.SourceHash == hashSearchInputs(book.ID, "", "", "", "") &&
+		mfs.matchSearchFingerprint(entry.SearchFingerprint, book, query, firstAuthorHint(liveAuthors), "") != fingerprintStale
 }
 
 // cachedRowVouched is the identity check CachedBatchVerdict and
