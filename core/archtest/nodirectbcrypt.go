@@ -101,6 +101,9 @@ func bcryptBanned(name string) bool {
 // (bc "…/bcrypt") or a dot import is caught, and an unrelated local variable
 // named bcrypt is not.
 func bcryptMisuse(filename string, src any) ([]string, error) {
+	if lacksImport(filename, src, bcryptImportPath) {
+		return nil, nil
+	}
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, filename, src, parser.SkipObjectResolution)
 	if err != nil {

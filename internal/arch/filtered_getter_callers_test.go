@@ -101,13 +101,20 @@ func scanFilteredGetterCallers(t *testing.T) map[string]bool {
 		}
 		rel, _ := filepath.Rel(root, path)
 		rel = filepath.ToSlash(rel)
+		src, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		files++
+		if !spellsAny(src, filteredGetters) {
+			return nil
+		}
 		fset := token.NewFileSet()
-		f, perr := parser.ParseFile(fset, path, nil, 0)
+		f, perr := parser.ParseFile(fset, path, src, 0)
 		if perr != nil {
 			t.Errorf("parse %s: %v", rel, perr)
 			return nil
 		}
-		files++
 		for _, decl := range f.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
 			if !ok || fn.Body == nil {

@@ -38,7 +38,7 @@ const taskListsFile = "internal/books/tasklists.go"
 func taskListCallers(files map[string][]byte) (callers, probs []string) {
 	fset := token.NewFileSet()
 	for p, src := range files {
-		if p == taskListsFile {
+		if p == taskListsFile || !spells(src, "bookTaskLists", "BooksTaskLists") {
 			continue
 		}
 		f, err := parser.ParseFile(fset, p, src, parser.SkipObjectResolution)

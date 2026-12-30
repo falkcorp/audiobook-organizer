@@ -8,6 +8,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -49,7 +50,14 @@ func TestPlainDialHasOneCaller(t *testing.T) {
 		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 			return nil
 		}
-		f, perr := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
+		src, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if !spells(src, "PlainDial") {
+			return nil
+		}
+		f, perr := parser.ParseFile(fset, path, src, parser.SkipObjectResolution)
 		if perr != nil {
 			t.Fatalf("parse %s: %v", path, perr)
 		}

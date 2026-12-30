@@ -37,6 +37,9 @@ func authRefreshProblems(files map[string][]byte) []string {
 	fset := token.NewFileSet()
 	sawOwner := false
 	for _, p := range paths {
+		if !spells(files[p], authRefreshField) {
+			continue
+		}
 		f, err := parser.ParseFile(fset, p, files[p], parser.SkipObjectResolution)
 		if err != nil {
 			out = append(out, fmt.Sprintf("%s: unparsable: %v", p, err))

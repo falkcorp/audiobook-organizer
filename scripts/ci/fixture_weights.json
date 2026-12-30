@@ -37,7 +37,7 @@
     "internal/books/store": 606,
     "internal/undo": 463,
     "internal/server": 1174,
-    "internal/scanner": 357,
+    "internal/scanner": 170,
     "internal/server/handlers": 288,
     "internal/maintenance/jobs": 169,
     "internal/operations/registry": 128,

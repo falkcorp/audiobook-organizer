@@ -57,7 +57,7 @@ func methodUsers(files map[string][]byte, name string) (map[string]bool, []strin
 	out := map[string]bool{}
 	fset := token.NewFileSet()
 	for p, src := range files {
-		if strings.HasPrefix(p, "core/") {
+		if strings.HasPrefix(p, "core/") || !spells(src, name) {
 			continue
 		}
 		f, err := parser.ParseFile(fset, p, src, parser.SkipObjectResolution)
