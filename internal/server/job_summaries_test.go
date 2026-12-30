@@ -10,6 +10,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/aiscan"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
 	metadatahandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/metadata"
@@ -76,6 +77,13 @@ func (summaryImporter) ImportOLDumps(context.Context, operations.ProgressReporte
 	return nil
 }
 
+// summaryAIParser is an AI parse with no book waiting for an answer.
+type summaryAIParser struct{}
+
+func (summaryAIParser) ParseBooks(context.Context, []scanner.AIParseCandidate, logger.Logger) (scanner.AIPhaseSummary, error) {
+	return scanner.AIPhaseSummary{Owed: true}, nil
+}
+
 func TestServerSummaryPaths(t *testing.T) {
 	var got string
 	env := t7Env{Summary: func(msg string) { got = msg }, Log: func(slog.Level, string, ...slog.Attr) {}}
@@ -92,7 +100,7 @@ func TestServerSummaryPaths(t *testing.T) {
 	check(seriesRenameCore(seriesRenameOpParams{SeriesID: 1, Name: "Dune"}, seriesRenameEnv{t7Env: env, Store: summarySeriesStore{}}), "series already has that name, nothing to do")
 	check(whenScannedCore(t.Context(), applyWhenScannedOpID, metadatahandler.QueuedApply{BookID: "b"}, acceptsApplyKind, whenScannedEnv{t7Env: env, Live: func() (bool, error) { return false, nil }}), "preview only, queued change would apply after the scan")
 	check(batchApplyRefusalsResetCore(t.Context(), batchApplyRefusalsResetNativeParams{BookIDs: []string{"b"}}, batchApplyRefusalsResetEnv{t7Env: env, Store: summaryRefusalStore{}}), "no remembered refusals to clear")
-	check(libraryAIParseCore(t.Context(), libraryAIParseParams{}, libraryAIParseEnv{t7Env: env}), "no books to parse")
+	check(libraryAIParseCore(t.Context(), libraryAIParseParams{}, libraryAIParseEnv{t7Env: env, Writer: summaryAIParser{}}), "no books to parse")
 	if err := aiAuthorScanCore(t.Context(), aiAuthorScanParams{}, aiAuthorScanEnv{t7Env: env}); err == nil || got != "" {
 		t.Errorf("failed scan summary %q, err %v", got, err)
 	}
