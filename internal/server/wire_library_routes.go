@@ -97,6 +97,8 @@ func (s *Server) wireLibraryRoutes(
 	protected.PATCH("/audiobooks/:id/status", readingH.SetBookStatus)
 	protected.DELETE("/audiobooks/:id/status", readingH.ClearBookStatus)
 	protected.POST("/audiobooks/:id/status/repair", readingH.RepairBookStatus)
+	protected.GET("/audiobooks/:id/rating", s.perm(auth.PermLibraryView), readingH.GetRating)
+	protected.PATCH("/audiobooks/:id/rating", s.perm(auth.PermLibraryView), readingH.SetRating)
 	// Deprecated aliases — DO NOT remove without a deprecation window; kept
 	// for backward compatibility per naming-audit class 1.
 	protected.POST("/books/:id/position", readingH.SetPosition)

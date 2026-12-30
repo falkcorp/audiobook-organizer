@@ -101,7 +101,8 @@ read instead, so it is always current and nothing is stored.
 
 ### Per-user fields and dynamic collections
 
-`last_played`, `read_status` and `progress_pct` describe one listener. A smart
+`last_played`, `read_status`, `progress_pct`, `user_rating_overall`, `user_rating_story` and `user_rating_performance` describe one listener.
+The three ratings are the stars that listener gave the book, its story and its narration. A smart
 playlist evaluates them as the playlist's user. A dynamic collection is shared by the
 whole server but is still evaluated for whoever is looking: "unfinished" means
 unfinished for you. Two users see different members of the same collection, the user
@@ -140,6 +141,7 @@ while the index is rebuilding), with a message that names what is valid:
 | `read_status` | exactly `unstarted`, `in_progress`, `finished` or `abandoned`, alone or in a list: `read_status:(finished\|in_progress)` | any other word (`completed`, `in-progress`), a comparison (`read_status:>finished`), a pattern (`read_status:fin*`, `*finished`, `finished~`), an empty list `read_status:()` |
 | `progress_pct` | a number: `progress_pct:>50`, `progress_pct:[10 TO 90]` | text (`progress_pct:>half`, `progress_pct:<inf`), a pattern (`progress_pct:50*`), `!=` and `==`, an open end (`progress_pct:[* TO 50]`; write `progress_pct:<=50`), a comparison inside a list (`progress_pct:(>50\|<10)`) |
 | `last_played` | a date as under Dates, or `*` (has been played at all) | a date that does not parse (`last_played:>30d` needs a sign), any other pattern (`last_played:2026-01-01*`), a comparison inside a list |
+| `user_rating_overall`, `user_rating_story`, `user_rating_performance` | a number of stars from 0 to 5: `user_rating_overall:>=4`, `user_rating_story:[3 TO 4.5]`. A book the viewer has not rated never matches, so `-user_rating_overall:>=4` includes it | the same as `progress_pct` |
 
 The names are lowercase: `READ_STATUS:finished` is refused (write `read_status:finished`),
 because the matcher compares field names as written; any letter case counts, so a

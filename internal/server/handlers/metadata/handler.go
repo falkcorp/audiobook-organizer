@@ -6,7 +6,7 @@
 // export / import, external metadata search, per-book fetch / search / apply /
 // mark-no-match / revert, metadata-rejections, copy-on-write version list /
 // prune, write-back, bulk write-back enqueue, batch write-back
-// enqueue, the field-enumeration endpoint, and the rating PATCH (18 handlers
+// enqueue, and the field-enumeration endpoint (17 handlers
 // total). Behavior is preserved byte-for-byte (status codes, JSON shapes, error
 // strings, cache keys, op-enqueue payloads).
 //
@@ -44,7 +44,6 @@ import (
 	"io"
 	"log/slog"
 	"maps"
-	"math"
 	"net/http"
 	"slices"
 	"strings"
@@ -65,7 +64,6 @@ import (
 	metadatapkg "github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/outcomes"
-	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/opaccess"
 	"github.com/gin-gonic/gin"
 	ulid "github.com/oklog/ulid/v2"
@@ -161,10 +159,6 @@ func New(
 	h.browseSources = h.defaultBrowseSources
 	return h
 }
-
-// ratingPatchRequest aliases the canonical type from internal/server/handlers
-// (no import cycle — handlers is a leaf package).
-type ratingPatchRequest = handlers.RatingPatchRequest
 
 // bulkWriteBackOpParams mirrors the server-private op-param struct
 // (library_writeback_op.go) byte-for-byte so the JSON enqueued via
@@ -1344,114 +1338,4 @@ func (h *Handler) getMetadataFieldsImpl(c *gin.Context) {
 	httputil.RespondWithOK(c, gin.H{
 		"fields": fields,
 	})
-}
-
-// parseOptionalRating decodes a json.RawMessage into a *float64 and a clear flag.
-// Returns (nil, false, nil) if raw is empty (field omitted).
-// Returns (nil, true, nil) if raw is JSON null (clear).
-// Returns (&v, false, nil) if raw is a valid number in [0,5] step 0.5.
-// Returns (nil, false, err) on invalid value.
-func parseOptionalRating(raw json.RawMessage, fieldName string) (*float64, bool, error) {
-	if len(raw) == 0 {
-		return nil, false, nil
-	}
-	if string(raw) == "null" {
-		return nil, true, nil
-	}
-	var v float64
-	if err := json.Unmarshal(raw, &v); err != nil {
-		return nil, false, fmt.Errorf("%s: must be a number", fieldName)
-	}
-	if v < 0 || v > 5 {
-		return nil, false, fmt.Errorf("%s: must be between 0 and 5", fieldName)
-	}
-	// check 0.5 step: v*2 must be an integer
-	if math.Round(v*2) != v*2 {
-		return nil, false, fmt.Errorf("%s: must be a multiple of 0.5", fieldName)
-	}
-	return &v, false, nil
-}
-
-// handleUpdateBookRating handles PATCH /api/v1/audiobooks/:id/rating.
-func (h *Handler) handleUpdateBookRatingImpl(c *gin.Context) {
-	id := c.Param("id")
-	if id == "" {
-		httputil.RespondWithBadRequest(c, "missing book id")
-		return
-	}
-
-	var body ratingPatchRequest
-	// Allow empty body (no changes)
-	if c.Request.ContentLength != 0 {
-		if err := c.ShouldBindJSON(&body); err != nil {
-			httputil.RespondWithBadRequest(c, err.Error())
-			return
-		}
-	}
-
-	req := database.UpdateBookRatingRequest{}
-
-	if overall, clear, err := parseOptionalRating(body.Overall, "overall"); err != nil {
-		httputil.RespondWithBadRequest(c, err.Error())
-		return
-	} else {
-		req.Overall = overall
-		req.ClearOverall = clear
-	}
-
-	if story, clear, err := parseOptionalRating(body.Story, "story"); err != nil {
-		httputil.RespondWithBadRequest(c, err.Error())
-		return
-	} else {
-		req.Story = story
-		req.ClearStory = clear
-	}
-
-	if perf, clear, err := parseOptionalRating(body.Performance, "performance"); err != nil {
-		httputil.RespondWithBadRequest(c, err.Error())
-		return
-	} else {
-		req.Performance = perf
-		req.ClearPerf = clear
-	}
-
-	// Notes: null clears, string sets, absent leaves alone
-	if len(body.Notes) > 0 {
-		if string(body.Notes) == "null" {
-			req.ClearNotes = true
-		} else {
-			var notes string
-			if err := json.Unmarshal(body.Notes, &notes); err != nil {
-				httputil.RespondWithBadRequest(c, "notes: must be a string or null")
-				return
-			}
-			req.Notes = &notes
-		}
-	}
-
-	store := h.store
-	if store == nil {
-		httputil.RespondWithInternalError(c, "database not initialized")
-		return
-	}
-	if err := store.UpdateBookRating(id, req); err != nil {
-		if strings.Contains(err.Error(), "not found") {
-			httputil.RespondWithError(c, http.StatusNotFound, "book not found", "NOT_FOUND")
-			return
-		}
-		httputil.InternalError(c, "UpdateBookRating failed", err)
-		return
-	}
-
-	// Return the updated book
-	book, err := store.GetBookByID(id)
-	if err != nil || book == nil {
-		if errors.Is(err, nil) && book == nil {
-			httputil.RespondWithError(c, http.StatusNotFound, "book not found", "NOT_FOUND")
-			return
-		}
-		httputil.InternalError(c, "GetBook after rating update failed", err)
-		return
-	}
-	httputil.RespondWithOK(c, book)
 }

@@ -172,7 +172,7 @@ func (c *Call) tools() []Tool {
 func registry() []Tool {
 	return []Tool{
 		whoami(), findBooks(), getBook(), browse(), myReading(), listPlaylists(), getPlaylist(),
-		markBooks(), savePlaylist(), changePlaylistBooks(),
+		markBooks(), rateBooks(), savePlaylist(), changePlaylistBooks(),
 		previewBookEdit(), findMetadata(), previewMetadataMatch(), applyBookEdit(), bookHistory(), undoBookEdit(),
 		listImportable(), previewImport(), importBook(), jobStatus(),
 	}

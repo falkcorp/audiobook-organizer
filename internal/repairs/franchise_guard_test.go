@@ -105,6 +105,32 @@ func TestGuardBooksFor_BookTagsOnlySkipsGuard(t *testing.T) {
 	require.Empty(t, k)
 }
 
+type userStateFixer struct {
+	testFixer
+	writes []bookres.Resource
+}
+
+func (userStateFixer) UserStateOnly() bool          { return true }
+func (f userStateFixer) Writes() []bookres.Resource { return f.writes }
+
+// A fixer that writes only one person's state is not guarded; one that also
+// writes the book is, whatever it says.
+func TestGuardBooksFor_UserStateOnlySkipsGuard(t *testing.T) {
+	s := newMemStore()
+	s.add("dw", "Doctor Who: Placebo Effect", "/lib/x.m4b", nil)
+	for _, tc := range []struct {
+		writes  []bookres.Resource
+		guarded bool
+	}{
+		{[]bookres.Resource{bookres.UserState, bookres.Operations}, false},
+		{[]bookres.Resource{bookres.UserState, bookres.Books}, true},
+	} {
+		k, _, err := GuardBooksFor(userStateFixer{writes: tc.writes}, s, nil, nil, NewPathResolver(), []string{"dw"})
+		require.NoError(t, err)
+		require.Equal(t, tc.guarded, k != "", "%v", tc.writes)
+	}
+}
+
 // AddBookTag journals before it writes, leaves an existing tag (any source)
 // alone, and its row reverts only while the source is still the repair's.
 func TestWriterAddBookTag(t *testing.T) {
