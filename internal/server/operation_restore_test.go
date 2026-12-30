@@ -16,6 +16,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 
+	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/operations"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	coreauth "github.com/falkcorp/mediacore/auth"
 	"github.com/falkcorp/mediacore/backup"
@@ -207,7 +208,7 @@ func TestRestoreOperation(t *testing.T) {
 	const confirm = `{"confirm":"run"}`
 	call("POST", "restore", `{"confirm":"wrong"}`, 400)
 	p.point.Name = ""
-	require.NotContains(t, string((coreOpRuns{points: p}).liveResult(context.Background(), raw)), "restore_offer")
+	require.NotContains(t, string((coreOpRuns{points: func() backup.RestorePoints { return p }}).liveResult(context.Background(), raw)), "restore_offer")
 	call("GET", "restore-preview", "", 410)
 	call("POST", "restore", confirm, 410)
 	p.point.Name = "before"
@@ -253,6 +254,30 @@ func TestRestoreOperation(t *testing.T) {
 	call("POST", "restore", confirm, 409)
 	require.Equal(t, 1, p.staged)
 	require.Equal(t, 1, restarts)
+}
+
+// The web reads a run's offer from GET /operations/:id/result, whose handler is
+// built before the module binds the restore point service.
+func TestOperationResult_ShowsOfferOfServiceBoundLater(t *testing.T) {
+	now := time.Now().UTC()
+	raw, err := json.Marshal(pointResult{Point: "before", Offer: &taskkit.Offer{Point: "before", TakenAt: now, Reason: "failed"}})
+	require.NoError(t, err)
+	run := tasks.RunView{ID: "run", Kind: "books.write", State: tasks.StateFailed}
+	rows := &revertFakeRows{recs: []tasks.RunRecord{{RunView: run, Result: raw}}}
+	client := &revertFakeClient{others: map[tasks.RunID]tasks.RunView{"run": run}}
+	s := &Server{store: offerStore{}, taskClient: func() tasks.Client { return client }, taskRows: func() TaskRows { return rows }}
+	h := operations.New(nil, nil, nil, nil).WithCoreRuns(s.operationsCoreRuns())
+	router := gin.New()
+	router.GET("/operations/:id/result", h.GetOperationResult)
+	get := func() string {
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest("GET", "/operations/run/result", nil))
+		require.Equal(t, 200, w.Code, w.Body.String())
+		return w.Body.String()
+	}
+	require.NotContains(t, get(), "restore_offer", "no service, no offer")
+	s.SetRestorePoints(&offerPoints{point: backup.Point{Name: "before", RunID: "run", Status: "pinned", TakenAt: now}})
+	require.Contains(t, get(), "restore_offer")
 }
 
 // A restore that outlasts the request is answered at once and still restarts.

@@ -89,7 +89,10 @@ func (l coreRepairsLane) Params(ctx context.Context, id tasks.RunID) (json.RawMe
 // under the tasks flip, through the module's task client (the caller's view
 // rule) and its own-kinds run-store handle (the stored result).
 type coreOpRuns struct {
-	points   backup.RestorePoints
+	// points is read per request: the routes are wired before SetRestorePoints
+	// binds the service, so a copy taken then is nil for good and hides every
+	// restore offer. Nil, or answering nil, means no offer is shown.
+	points   func() backup.RestorePoints
 	lane     coreRepairsLane
 	settings repairshandler.SettingsReader
 }
@@ -99,7 +102,7 @@ func (s *Server) operationsCoreRuns() operations.CoreRuns {
 	if s.taskClient == nil || s.taskRows == nil {
 		return nil
 	}
-	return coreOpRuns{points: s.restorePoints, lane: coreRepairsLane{client: s.taskClient, rows: s.taskRows}, settings: s.storeForWiring()}
+	return coreOpRuns{points: func() backup.RestorePoints { return s.restorePoints }, lane: coreRepairsLane{client: s.taskClient, rows: s.taskRows}, settings: s.storeForWiring()}
 }
 
 func (r coreOpRuns) get(ctx context.Context, id string) (tasks.RunView, error) {

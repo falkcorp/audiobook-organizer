@@ -100,8 +100,12 @@ func (r coreOpRuns) liveResult(ctx context.Context, raw json.RawMessage) json.Ra
 	if json.Unmarshal(raw, &result) != nil || result.Offer == nil {
 		return raw
 	}
-	if r.points != nil && result.Point == result.Offer.Point {
-		points, err := r.points.List(ctx)
+	var service backup.RestorePoints
+	if r.points != nil {
+		service = r.points()
+	}
+	if service != nil && result.Point == result.Offer.Point {
+		points, err := service.List(ctx)
 		if err == nil {
 			for _, p := range points {
 				if p.Name == result.Point && p.Status == "pinned" && p.TakenAt.Equal(result.Offer.TakenAt) {
