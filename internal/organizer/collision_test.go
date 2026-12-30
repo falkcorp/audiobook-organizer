@@ -441,6 +441,54 @@ func TestRenameFiles_InLibraryDifferent_UsesCopyNLadder(t *testing.T) {
 	}
 }
 
+// A file that already has one of the occupied name's _copyN names stays, on
+// every run and with any number (issue 6078).
+func TestRenameFiles_CopyNameIsKept(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "Author")
+	taken := writeCollisionFile(t, filepath.Join(dir, "Title.m4b"), "theirs-bb")
+	second := writeCollisionFile(t, filepath.Join(dir, "Title 2.m4b"), "theirs-cc")
+	var entries []FileRenameEntry
+	store := newFakeCollisionStore()
+	for id, f := range map[string][2]string{
+		"f1": {filepath.Join(dir, "Title_copy1.m4b"), taken},
+		"f2": {filepath.Join(dir, "Title 2_copy3.m4b"), second},
+	} {
+		writeCollisionFile(t, f[0], "ours-"+id)
+		store.add(&database.BookFile{ID: id, BookID: "b1", FilePath: f[0]})
+		entries = append(entries, FileRenameEntry{SegmentID: id, SourcePath: f[0], TargetPath: f[1]})
+	}
+	for range 2 {
+		result, err := RenameFiles(entries, &CollisionPolicy{RootDir: root, BookID: "b1", Store: store})
+		if err != nil {
+			t.Fatalf("RenameFiles: %v", err)
+		}
+		if len(result.Succeeded) != 2 || len(result.Resolutions) != 0 {
+			t.Fatalf("want both files kept, got %+v", result)
+		}
+		for _, e := range result.Succeeded {
+			if e.TargetPath != e.SourcePath || readCollisionFile(t, e.SourcePath) != "ours-"+e.SegmentID {
+				t.Fatalf("%s moved: %+v", e.SegmentID, e)
+			}
+		}
+		if left, _ := os.ReadDir(dir); len(left) != 4 {
+			t.Fatalf("want the 4 files as they were, got %v", left)
+		}
+	}
+
+	// The same bytes under both names are one file too many, as before.
+	writeCollisionFile(t, taken, "ours-f1")
+	for _, e := range entries {
+		if e.SegmentID != "f1" {
+			continue
+		}
+		result, err := RenameFiles([]FileRenameEntry{e}, &CollisionPolicy{RootDir: root, BookID: "b1", Store: store})
+		if err != nil || len(result.Resolutions) != 1 || result.Resolutions[0].Action != CollisionQuarantinedSource {
+			t.Fatalf("want the duplicate quarantined, got %+v, %v", result, err)
+		}
+	}
+}
+
 // TestRenameFiles_OutsideLibraryOccupant covers both outcomes of the
 // out-of-tree branch, where identity is the size + re-stat PROXY rather than a
 // hash. The occupant is a symlink out of the library tree — what the `symlink`

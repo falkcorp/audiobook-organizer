@@ -967,18 +967,19 @@ func RenameFiles(entries []FileRenameEntry, policy *CollisionPolicy) (*RenameFil
 	// stranded at a .tmp-rename path.
 	//
 	// The collision journal is rolled back too, but ONLY while nothing has been
-	// published yet. Once a temp has been published, undoing an earlier
+	// published yet (Succeeded also holds files that were at their target
+	// before this call). Once a temp has been published, undoing an earlier
 	// quarantine would move a file back to a source path whose row now points
 	// at the published target — an inconsistency worse than the quarantine.
 	// Past that point the resolutions stand and are reported instead.
 	for i, t := range temps {
 		if err := publishRenameTemp(t.TempPath, t.Entry.TargetPath); err != nil {
 			rollbackRenameTemps(temps[i:], result)
-			if len(result.Succeeded) == 0 {
+			if i == 0 {
 				journal.rollback(result)
 			} else if !journal.empty() {
 				slog.Warn("RenameFiles: keeping resolved collisions after a partial publish — rolling them back would contradict rows already updated",
-					"published", len(result.Succeeded), "resolutions", len(result.Resolutions))
+					"published", i, "resolutions", len(result.Resolutions))
 			}
 			return result, fmt.Errorf("rename temp -> %s: %w", t.Entry.TargetPath, err)
 		}

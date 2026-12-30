@@ -270,6 +270,7 @@ var taskLedgerKinds = []tasks.Kind{
 	"books.repairs.maintenance.import-library-state",
 	"books.repairs.maintenance.late-files",
 	"books.repairs.maintenance.merge-cleanup",
+	"books.repairs.maintenance.missing-series",
 	"books.repairs.maintenance.outdated-file-names",
 	"books.repairs.maintenance.partial-download-copies",
 	"books.repairs.maintenance.refetch-lost-candidates",

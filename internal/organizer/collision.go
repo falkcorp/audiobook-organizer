@@ -566,6 +566,18 @@ func resolveTargetCollisions(entries []FileRenameEntry, policy *CollisionPolicy,
 	dropped := make(map[int]bool, len(candidates))
 
 	for _, c := range candidates {
+		// A file that already holds one of the occupied name's _copyN names is
+		// where the ladder would put it. Asking for the next free one would
+		// rename it on every run, because its own name is taken by itself:
+		// _copy1 to _copy2, and back. It counts as done, like a file already at
+		// its target.
+		if c.verdict == identityDifferent && isCopyNameOf(c.entry.SourcePath, c.entry.TargetPath) {
+			e := c.entry
+			e.TargetPath = e.SourcePath
+			result.Succeeded = append(result.Succeeded, e)
+			dropped[c.idx] = true
+			continue
+		}
 		res, drop, ferr := applyCollisionDecision(c, policy, journal)
 		if ferr != nil {
 			failures = append(failures, *ferr)
