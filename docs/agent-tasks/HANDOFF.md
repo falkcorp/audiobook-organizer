@@ -294,7 +294,7 @@ this section. Read [every-job-beside-scan/README](every-job-beside-scan/README.m
 | 7 | [x] **Sonnet.** Prod check done 2026-12-19 ("Step 4 findings" in the file). The 74 refused owner picks are covered by PR #5475 (2026-12-20, re-landed in 4fa7573, v0.235.41+): any seen owner-review pin now lifts transcript identity_stale, so the planned Opus loosening is not needed ("Superseded" in the file). The author-index credits backfill ran 2026-12-21 (6 written); the rest was rows 30a-30c, done 2026-12-27 | [prod-log-fixes-2026-12/TASK-06](prod-log-fixes-2026-12/TASK-06-small-log-fixes.md) |
 | 8 | [x] **Sonnet.** Prod check done 2026-12-19 ("Production findings" in the file): ~20k stale `needs_rescan` book folders per daily scan, now also ERROR in `fast_scan.go`. Do steps 1-3 of that section | [prod-log-fixes-2026-12/TASK-04](prod-log-fixes-2026-12/TASK-04-missing-scan-folder.md) |
 | 16 | [x] **Sonnet.** Deep scan progress counts every pending file, not one batch | [finish-2026-12/TASK-03](finish-2026-12/TASK-03-scan-progress-total.md) |
-| 17 | **Opus.** Releases collect `changelog.d/` again (leave the PR unmerged) | [finish-2026-12/TASK-04](finish-2026-12/TASK-04-changelog-on-release.md) |
+| 17 | [x] **Opus.** Releases collect `changelog.d/` again. Merged as #5733; first ran on stable v0.235.221, 2026-12-29 | [finish-2026-12/TASK-04](finish-2026-12/TASK-04-changelog-on-release.md) |
 | 9 | [x] Scanner log noise | [prod-log-fixes-2026-12/TASK-05](prod-log-fixes-2026-12/TASK-05-scanner-log-noise.md) |
 | 10 | [x] Remove the dead `isSecret` parameter from `SetSetting` (~95 files, mechanical) | [post-r4/TASK-01](post-r4/TASK-01-retire-setsetting-issecret.md) |
 | 11 | [x] Web shell follow-ups: unwritten F9-03 spec tests, duplicate SSE stream, `theme.ts`, connection chip | [post-r4/TASK-02](post-r4/TASK-02-f9-shell-followups.md) |
@@ -326,8 +326,8 @@ this section. Read [every-job-beside-scan/README](every-job-beside-scan/README.m
 
 | # | Task | File |
 | --- | --- | --- |
-| 19 | **Opus.** Docker image on a stable promotion (after 17; leave unmerged) | [finish-2026-12/TASK-05](finish-2026-12/TASK-05-stable-docker-image.md) |
-| 20 | [x] **Opus.** Core's updater follows the channel manifests (leave unmerged). Built 2026-12-23 on `agent/updater-channels`: `core/updater/manifest`, `core.updater.channel_manifest_url` (ABO defaults it to the release-channels branch), mandatory SHA-256; ready, not merged | [finish-2026-12/TASK-06](finish-2026-12/TASK-06-updater-reads-channels.md) |
+| 19 | [x] **Opus.** Docker image on a stable promotion. Merged as #5825; `:v0.235.221` and `:stable` published 2026-12-29 | [finish-2026-12/TASK-05](finish-2026-12/TASK-05-stable-docker-image.md) |
+| 20 | [x] **Opus.** Core's updater follows the channel manifests. Built 2026-12-23 on `agent/updater-channels`: `core/updater/manifest`, `core.updater.channel_manifest_url` (ABO defaults it to the release-channels branch), mandatory SHA-256; merged as #5827 on 2026-12-28 | [finish-2026-12/TASK-06](finish-2026-12/TASK-06-updater-reads-channels.md) |
 | 21 | [x] **Opus.** Retire the two Google Books daily-limit settings | [finish-2026-12/TASK-07](finish-2026-12/TASK-07-retire-google-books-rows.md) |
 
 ### Backlog: older packages (verify against HEAD before starting any of them)
