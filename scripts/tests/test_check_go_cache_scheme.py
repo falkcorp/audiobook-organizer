@@ -7,8 +7,8 @@ from __future__ import annotations
 
 import contextlib
 import io
-import re
 import os
+import re
 import shutil
 import sys
 import tempfile
