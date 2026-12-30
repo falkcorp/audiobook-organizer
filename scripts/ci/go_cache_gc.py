@@ -184,7 +184,7 @@ class Row:
     source: str
 
 
-BUDGET_MEASURED = "2026-11-28"  # linux-vet-build row added 2026-12-03, an estimate
+BUDGET_MEASURED = "2026-12-30"  # main-gc's listing on cf2a524bb2, first with gobuild2 entries
 CAP_BYTES = 10 * 10**9  # GitHub's per-repository cache limit
 BUDGET_BYTES = 8 * 10**9  # the scheme must fit in 80% of it
 # Open go.sum-changing pull requests the budget tolerates at once (each saves
@@ -192,41 +192,24 @@ BUDGET_BYTES = 8 * 10**9  # the scheme must fit in 80% of it
 # main took 21 go.sum-changing commits in the 30 days before.
 GOSUM_PRS_TOLERATED = 2
 BUDGET_ROWS: tuple[Row, ...] = (
-    # Build cache, one entry per flavour on main. "measured" rows include the
-    # module cache (they were saved before the module split), so they
-    # overstate the post-split entry by up to the gomod row.
-    Row("build:race-short", 2020, 1, "measured: main entry, 1638c8f9b push, 2026-11-28 00:11Z"),
-    Row("build:race-fixture", 1511, 1, "measured: main entry, slot 2026-11-29-0"),
-    Row("build:integration", 2346, 1, "measured: pr5073 entry, 2026-11-28"),
-    Row("build:darwin", 1779, 1, "measured: pr5084 entry, 2026-11-28"),
-    Row(
-        "build:core-ci",
-        3555,
-        1,
-        "ESTIMATE: raw 11741+954 MiB x 0.28, the highest measured raw-to-entry ratio "
-        "(main's entry was evicted before it could be listed)",
-    ),
-    Row("build:race-short-core", 2706, 1, "ESTIMATE: raw 8712+954 MiB x 0.28 (evicted)"),
-    Row("build:plain", 938, 1, "ESTIMATE: raw 2394+954 MiB x 0.28 (evicted)"),
-    Row(
-        "build:linux-vet-build",
-        1947,
-        1,
-        "ESTIMATE: build:integration's measured 2346 MiB x 0.83, dropping core/'s 17% share "
-        "of the vet's tool time (this flavour is root only, vet plus go build, same linux/amd64 "
-        "cgo shape, no tags; not yet listed from main)",
-    ),
-    Row("gomod", 509, 1, "measured: root+core go mod download, 954 MiB on disk, zstd -3"),
-    Row("gomod-pr", 509, GOSUM_PRS_TOLERATED, "per open go.sum-changing PR (GOSUM_PRS_TOLERATED)"),
+    # Build cache, one entry per flavour on main.
+    Row("build:race-short", 396, 1, "measured on main"),
+    Row("build:race-fixture", 365, 1, "measured on main"),
+    Row("build:integration", 799, 1, "measured on main"),
+    Row("build:darwin", 800, 1, "measured on main"),
+    Row("build:core-ci", 1459, 1, "measured on main"),
+    Row("build:race-short-core", 269, 1, "measured on main"),
+    Row("build:plain", 402, 1, "measured on main"),
+    Row("build:linux-vet-build", 707, 1, "measured on main"),
+    Row("gomod", 641, 1, "measured on main"),
+    Row("gomod-pr", 641, GOSUM_PRS_TOLERATED, "per open go.sum-changing PR (GOSUM_PRS_TOLERATED)"),
     # Everything else in the cache, so the total is the repository's, not
     # only the Go scheme's.
     Row(
-        "other:buildkit",
-        1540,
-        1,
-        "UPPER BOUND, to measure after the merge: main's push exports the ci-cache stage "
-        "only (docker-image.yml, scope docker-image-deps); 1540 MiB was one full export",
+        "other:buildkit", 739, 1, "measured on main: 22 blobs of docker-image.yml's ci-cache stage"
     ),
+    Row("other:staticcheck", 136, 5, "measured on main: 678 MiB in 5 entries"),
+    Row("other:npm", 78, 1, "measured on main"),
     # Fixed-key caches (setup-node's npm cache, the r0 release and prefreeze
     # downloads): a PR saves only when main's entry is missing, so with main's
     # entries no longer evicted they are one main entry each, plus an

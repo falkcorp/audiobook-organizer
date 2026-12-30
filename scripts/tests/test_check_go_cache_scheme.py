@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import re
 import os
 import shutil
 import sys
@@ -340,8 +341,9 @@ class RepoCopy(unittest.TestCase):
     def test_over_budget_exits_zero_with_a_warning(self) -> None:
         p = self.root / "scripts" / "ci" / "go_cache_gc.py"
         text = p.read_text()
-        self.assertIn('Row("gomod", 509, 1,', text)
-        p.write_text(text.replace('Row("gomod", 509, 1,', 'Row("gomod", 90000, 1,', 1))
+        over, n = re.subn(r'Row\("gomod", \d+, 1,', 'Row("gomod", 90000, 1,', text)
+        self.assertEqual(n, 1)
+        p.write_text(over)
         rc, out = self._main()
         self.assertEqual(rc, 0, out)
         self.assertIn("::warning::Actions cache budget", out)
