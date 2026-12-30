@@ -284,3 +284,4 @@
 {"channel": "bleeding-edge", "tag": "v0.235.254", "commit": "3676b00f9c0ad5c44740bd0b9a3a7ee2041956e4", "at": "2026-12-30T09:01:46+00:00"}
 {"channel": "bleeding-edge", "tag": "v0.235.255", "commit": "c071338a7e18336709771a15804025cc35c9b318", "at": "2026-12-30T09:56:37+00:00"}
 {"channel": "bleeding-edge", "tag": "v0.235.256", "commit": "ce1645cda4766c79f6a0e718ddac2a18913f1181", "at": "2026-12-30T10:11:59+00:00"}
+{"channel": "nightly", "tag": "v0.235.255", "commit": "c071338a7e18336709771a15804025cc35c9b318", "at": "2026-12-30T10:13:19+00:00"}
