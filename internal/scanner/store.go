@@ -130,6 +130,10 @@ type scanProgressStore interface {
 	// DeleteRaw clears a book's scan identity proposal once the file agrees
 	// with the row again (scan_identity_hold.go).
 	DeleteRaw(key string) error
+	// ScanPrefixPage and DeleteRawBatch read and clear the books owed an AI
+	// parse (ai_parse_owed.go).
+	ScanPrefixPage(prefix, after string, limit int) (pairs []database.KVPair, next string, err error)
+	DeleteRawBatch(keys []string) error
 	// The scan's own history rows (scanHistoryStore): embedded here, not in
 	// scannerStore, to keep both under interfacebloat's limit.
 	scanHistoryStore

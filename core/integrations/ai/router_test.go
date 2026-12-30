@@ -481,6 +481,10 @@ func TestRouter_CooldownStepsAndCap(t *testing.T) {
 		}
 		_, err = h.r.Generate(context.Background(), c, text("who?"))
 		wantNoCapable(t, err)
+		var none *ai.NoCapableEndpointError
+		if !errors.As(err, &none) || !none.RetryAt().Equal(until) {
+			t.Fatalf("failure %d: err = %v, want RetryAt %v", i+1, err, until)
+		}
 		h.clk.Advance(wantStep) // out of the window; the next failure is one more consecutive
 	}
 

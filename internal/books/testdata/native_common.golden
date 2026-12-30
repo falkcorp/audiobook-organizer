@@ -1133,16 +1133,20 @@ Ready = ["books.memdb"]
 
 == books.library.ai-parse
 Title = "AI Filename Parsing"
-Help = "Parses titles, authors, series and narrators out of filenames using the configured LLM, for books the metadata extractor could not fill in."
+Help = "Parses titles, authors, series and narrators out of filenames using the configured LLM, for books the metadata extractor could not fill in. Started with no books, it asks again about the ones no AI answered earlier."
 Effects.declared = true
 Effects.writes = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"}]
 Effects.perItem = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"}]
 Perms.Start = req:c459ef8f
 Perms.Manage = req:db0672bc
+Perms.SystemStart = "started by the scheduler's tick as the books system actor, which cannot hold a Start that asks for an AuthRequired scope (core:system.manage in the settings.manage expansion); a person's or an API key's start of the kind keeps Start"
 Resume = from_zero
 ConcurrencyKey = "books.library.ai-parse"
 Priority = 1
 Timeout = 4h0m0s
+Schedule.key = "modules.books.scheduler.schedules.library_ai_parse"
+Schedule.when = func
+Schedule.live = true
 Ready = ["books.memdb"]
 
 == books.library.bulk-metadata-fetch

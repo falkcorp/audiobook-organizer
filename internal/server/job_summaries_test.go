@@ -11,6 +11,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/aiscan"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
+	"github.com/falkcorp/audiobook-organizer/internal/scanner"
 	metadatahandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/metadata"
 )
 
@@ -37,7 +38,8 @@ func TestJobSummaryPhrases(t *testing.T) {
 		{duplicatesOpsRunSummary(2, 3), "2 of 3 series merged"},
 		{authorMergeRunSummary(2, 3), "2 of 3 authors merged"},
 		{resolveAuthorRunSummary(2, 3, 4), "2 of 3 books resolved, 4 unresolved"},
-		{libraryAiParseOpRunSummary(2, 3), "2 books parsed, 3 discarded"},
+		{libraryAiParseOpRunSummary(scanner.AIPhaseSummary{BooksParsed: 2, BooksDiscarded: 3}), "2 books parsed, 3 discarded"},
+		{libraryAiParseOpRunSummary(scanner.AIPhaseSummary{BooksOwed: 4, BooksDropped: 1}), "0 books parsed, 0 discarded, 4 still waiting for an answer, 1 given up"},
 		{openlibraryOpsRunSummary(2), "2 Open Library files downloaded"},
 		{openlibraryOpsRunSummary(0), "no files selected for download"},
 	} {
