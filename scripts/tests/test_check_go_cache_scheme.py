@@ -308,18 +308,22 @@ class RepoCopy(unittest.TestCase):
     def test_a_pr_buildkit_export_fails(self) -> None:
         e = self.edit(
             cgc.DOCKER_IMAGE,
-            "${{ github.event_name == 'push' && 'type=gha,mode=max,scope=docker-image,ignore-error=true' || '' }}",
-            "type=gha,mode=max,scope=docker-image,ignore-error=true",
+            "${{ github.event_name == 'push' && 'type=gha,mode=max,scope=docker-image-deps,ignore-error=true' || '' }}",
+            "type=gha,mode=max,scope=docker-image-deps,ignore-error=true",
         )
         self.assertTrue(any("only by main's push" in x for x in e), e)
 
     def test_a_mode_min_main_export_fails(self) -> None:
         e = self.edit(
             cgc.DOCKER_IMAGE,
-            "'type=gha,mode=max,scope=docker-image-cgo",
-            "'type=gha,mode=min,scope=docker-image-cgo",
+            "'type=gha,mode=max,scope=docker-image-deps",
+            "'type=gha,mode=min,scope=docker-image-deps",
         )
         self.assertTrue(any("mode=max" in x for x in e), e)
+
+    def test_exporting_a_stage_that_copies_the_source_fails(self) -> None:
+        e = self.edit(cgc.DOCKER_IMAGE, "          target: ci-cache\n", "")
+        self.assertTrue(any("target: ci-cache" in x for x in e), e)
 
     def _main(self) -> tuple[int, str]:
         out = io.StringIO()

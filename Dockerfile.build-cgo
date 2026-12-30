@@ -24,25 +24,21 @@ RUN npm run build
 
 # SHA pinned 2026-12-16 (golang:1.27.5-alpine manifest-list). Keep in step with
 # the Makefile's GOTOOLCHAIN pin and the main Dockerfile.
-FROM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS go-builder
-
-ARG TARGETPLATFORM
-ARG TARGETOS
-ARG TARGETARCH
-ARG APP_VERSION=dev
-ARG APP_COMMIT=unknown
+FROM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS go-toolchain
 
 WORKDIR /build
 
 RUN apk add --no-cache git gcc g++ musl-dev sqlite-dev ca-certificates tzdata \
     cmake make curl zlib-dev zlib-static
 
-# Build TagLib static libraries
+# Build TagLib static libraries for native CGO bindings
 RUN set -ex \
     && mkdir -p /tmp/taglib-build/install/lib /tmp/taglib-build/install/include \
     && cd /tmp/taglib-build \
-    && curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors https://github.com/nemtrif/utfcpp/archive/refs/tags/v4.0.6.tar.gz | tar xz \
-    && curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors https://github.com/taglib/taglib/releases/download/v2.0.2/taglib-2.0.2.tar.gz | tar xz \
+    # utfcpp (header-only taglib dependency)
+    && curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors -o utfcpp.tar.gz https://github.com/nemtrif/utfcpp/archive/refs/tags/v4.0.6.tar.gz && echo "6920a6a5d6a04b9a89b2a89af7132f8acefd46e0c2a7b190350539e9213816c0  utfcpp.tar.gz" | sha256sum -c - && tar xzf utfcpp.tar.gz \
+    # taglib (uses system zlib from apk)
+    && curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors -o taglib.tar.gz https://github.com/taglib/taglib/releases/download/v2.0.2/taglib-2.0.2.tar.gz && echo "0de288d7fe34ba133199fd8512f19cc1100196826eafcb67a33b224ec3a59737  taglib.tar.gz" | sha256sum -c - && tar xzf taglib.tar.gz \
     && mkdir -p build && cd build \
     && cmake ../taglib-2.0.2 \
          -DCMAKE_INSTALL_PREFIX=/tmp/taglib-build/install \
@@ -52,8 +48,10 @@ RUN set -ex \
          -DCMAKE_C_FLAGS="-fPIC" -DCMAKE_CXX_FLAGS="-fPIC" \
          >/dev/null 2>&1 \
     && make -j$(nproc) >/dev/null 2>&1 \
-    && make install >/dev/null 2>&1
+    && make install >/dev/null 2>&1 \
+    && rm -f /tmp/taglib-build/utfcpp.tar.gz /tmp/taglib-build/taglib.tar.gz
 
+FROM go-toolchain AS go-builder
 COPY go.mod go.sum ./
 COPY core/go.mod core/go.sum ./core/
 COPY third_party/go-immutable-radix/go.mod third_party/go-immutable-radix/go.sum ./third_party/go-immutable-radix/
@@ -72,8 +70,14 @@ RUN mkdir -p third_party/taglib/lib third_party/taglib/include \
 
 COPY --from=frontend-builder /build/web/dist ./web/dist
 
-# Build statically-linked binary
-RUN CGO_ENABLED=1 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build \
+ARG TARGETOS
+ARG TARGETARCH
+ARG APP_VERSION=dev
+ARG APP_COMMIT=unknown
+
+# Build statically-linked binary. The compiled packages are shared with Dockerfile's
+# build through the cache mount.
+RUN --mount=type=cache,target=/root/.cache/go-build CGO_ENABLED=1 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build \
     -tags "embed_frontend fts5 native_taglib" \
     -ldflags="-s -w -linkmode external -extldflags '-static' -X main.version=${APP_VERSION} -X github.com/falkcorp/audiobook-organizer/cmd.releaseCommit=${APP_COMMIT} -X github.com/falkcorp/audiobook-organizer/cmd.buildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
     -o /out/audiobook-organizer .
