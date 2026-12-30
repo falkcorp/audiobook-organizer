@@ -254,42 +254,38 @@ class RepoCopy(unittest.TestCase):
     def test_unchanged_copy_conforms(self) -> None:
         self.assertEqual(cgc.check(self.root), [])
 
-    def test_cleanup_gaining_a_checkout_fails(self) -> None:
+    def test_sweep_gaining_a_checkout_fails(self) -> None:
         e = self.edit(
-            cgc.PR_CLEANUP,
+            cgc.CLOSED_SWEEP,
             "    steps:\n",
             "    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n",
         )
         self.assertTrue(any("no action may run here" in x for x in e), e)
 
-    def test_cleanup_reading_another_event_field_fails(self) -> None:
+    def test_sweep_reading_an_event_field_fails(self) -> None:
         e = self.edit(
-            cgc.PR_CLEANUP,
-            "      PR_NUMBER: ${{ github.event.pull_request.number }}\n",
-            "      PR_NUMBER: ${{ github.event.pull_request.number }}\n"
-            "      TITLE: ${{ github.event.pull_request.title }}\n",
+            cgc.CLOSED_SWEEP,
+            "          DRY_RUN: ${{ inputs.dry-run }}\n",
+            "          DRY_RUN: ${{ inputs.dry-run }}\n"
+            "          TITLE: ${{ github.event.pull_request.title }}\n",
         )
-        self.assertTrue(e, "an extra event field passed")
+        self.assertTrue(any("no event field" in x for x in e), e)
 
-    def test_cleanup_gaining_a_trigger_fails(self) -> None:
-        e = self.edit(cgc.PR_CLEANUP, "types: [closed]", "types: [closed, opened]")
+    def test_sweep_gaining_a_trigger_fails(self) -> None:
+        e = self.edit(cgc.CLOSED_SWEEP, "  workflow_dispatch:\n", "  pull_request:\n  workflow_dispatch:\n")
         self.assertTrue(any("triggers must be exactly" in x for x in e), e)
 
     def test_expression_inside_run_fails(self) -> None:
         e = self.edit(
-            cgc.PR_CLEANUP,
+            cgc.CLOSED_SWEEP,
             "          set -euo pipefail\n",
             '          set -euo pipefail\n          echo "${{ github.repository }}"\n',
         )
         self.assertTrue(any("only as a whole env value" in x for x in e), e)
 
-    def test_cleanup_without_the_digits_guard_fails(self) -> None:
-        e = self.edit(cgc.PR_CLEANUP, "''|*[!0-9]*)", "''|*[!0-9a-z]*)")
-        self.assertTrue(any("digits only" in x for x in e), e)
-
-    def test_cleanup_selection_drifting_from_the_shared_block_fails(self) -> None:
+    def test_sweep_selection_drifting_from_the_shared_block_fails(self) -> None:
         e = self.edit(
-            cgc.PR_CLEANUP, 'ref = f"refs/pull/{pr}/merge"', 'ref = f"refs/pull/{pr}/head"'
+            cgc.CLOSED_SWEEP, "int(m[1]) in closed", "int(m[1]) not in closed"
         )
         self.assertTrue(any("SHARED block verbatim" in x for x in e), e)
 

@@ -20,10 +20,13 @@ The scheme that replaced it (ci.yml's header comment has the flavour table):
     current go.sum is present, and then prints every main entry's size
     against BUDGET (a size 25% over its row is a warning annotation, and a
     flavour with no main entry is reported as evicted);
-  * when a pull request closes, go-cache-pr-cleanup.yml deletes that PR's
-    entries. That workflow runs with no checkout, so the selection it uses is
-    the block between the SHARED markers below, copied verbatim into it;
-    check_go_cache_scheme.py fails when the two copies differ.
+  * ``main-gc`` then deletes every entry on the merge ref of a pull request
+    that is closed. (A workflow on the ``closed`` event did this until
+    2026-12-30, on paper: GitHub refused to start each of its 751 runs.)
+    go-cache-closed-pr-sweep.yml does the same by hand. It runs with no
+    checkout, so the selection it uses is the block between the SHARED markers
+    below, copied verbatim into it; check_go_cache_scheme.py fails when the two
+    copies differ.
 
 Selection is always by ref AND key, and deletion by cache id: the same key can
 exist on refs/heads/main and on a pull request's ref, and a delete by key
@@ -89,18 +92,7 @@ def parse_key(key):
     return family, m["sums"], (int(m["pr"]) if m["pr"] is not None else None)
 
 
-# --- SHARED with .github/workflows/go-cache-pr-cleanup.yml and
-# go-cache-closed-pr-sweep.yml: begin ---
-def select_pr_closed(entries, pr):
-    """Ids of every cache a closed pull request left on its own merge ref.
-    Cache scope is the ref, so nothing can restore them once the PR is
-    closed; entries on any other ref (main, another PR) are never selected."""
-    if not isinstance(pr, int) or isinstance(pr, bool) or pr <= 0:
-        raise ValueError(f"pull request number must be a positive int, got {pr!r}")
-    ref = f"refs/pull/{pr}/merge"
-    return sorted(int(e["id"]) for e in entries if e["ref"] == ref)
-
-
+# --- SHARED with .github/workflows/go-cache-closed-pr-sweep.yml: begin ---
 PR_REF = re.compile(r"^refs/pull/([0-9]+)/merge$")
 
 
@@ -111,8 +103,8 @@ def pr_numbers(entries):
 
 def select_closed_sweep(entries, closed):
     """Ids of every cache on the merge ref of a pull request in ``closed`` (a
-    set of numbers the API reported closed). The one-time sweep for PRs that
-    closed before go-cache-pr-cleanup.yml existed."""
+    set of numbers the API reported closed). Cache scope is the ref, so
+    nothing can restore them again."""
     ids = []
     for e in entries:
         m = PR_REF.match(e["ref"])
@@ -339,6 +331,29 @@ def delete_cache(repo: str, cache_id: int) -> None:
     _gh("api", "-X", "DELETE", f"repos/{repo}/actions/caches/{int(cache_id)}")
 
 
+def pr_is_closed(repo: str, pr: int) -> bool:
+    """True only when the API answers "closed": on any other answer or an error
+    the PR keeps its caches."""
+    try:
+        return _gh("api", f"repos/{repo}/pulls/{pr}", "--jq", ".state").strip() == "closed"
+    except subprocess.CalledProcessError:
+        return False
+
+
+def sweep_closed_prs(repo: str, dry_run: bool) -> list[dict]:
+    """Delete the caches of closed pull requests; return the entries left."""
+    entries = list_caches(repo, None)
+    closed = {pr for pr in pr_numbers(entries) if pr_is_closed(repo, pr)}
+    doomed = set(select_closed_sweep(entries, closed))
+    for e in entries:
+        if int(e["id"]) in doomed:
+            print(f"go cache gc: deleting {e['key']} (id {e['id']}) of a closed pull request ({e['ref']})")
+            if not dry_run:
+                delete_cache(repo, int(e["id"]))
+    print(f"go cache gc: {len(doomed)} cache(s) of {len(closed)} closed pull request(s)")
+    return [e for e in entries if int(e["id"]) not in doomed]
+
+
 def cmd_main_gc(args: argparse.Namespace) -> int:
     sums = {s for s in args.sums if s}
     if len(sums) != 1:
@@ -369,8 +384,9 @@ def cmd_main_gc(args: argparse.Namespace) -> int:
         print(f"go cache size: {line}")
     for w in warnings:
         print(f"::warning::{w}")
+    left = sweep_closed_prs(args.repo, args.dry_run)
     print("::group::Actions cache use by kind, every ref")
-    for line in usage_by_kind(list_caches(args.repo, None)):
+    for line in usage_by_kind(left):
         print(line)
     print("::endgroup::")
     return 0

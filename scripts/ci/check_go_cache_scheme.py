@@ -363,13 +363,9 @@ def check_workflow(path: str, text: str, savers: dict[str, list[str]] | None = N
 
 GC_JOB = "go-cache-gc"
 GC_SCRIPT = "scripts/ci/go_cache_gc.py main-gc"
-PR_CLEANUP = ".github/workflows/go-cache-pr-cleanup.yml"
 CLOSED_SWEEP = ".github/workflows/go-cache-closed-pr-sweep.yml"
-# Every ${{ }} expression those two files may contain, each only as the whole
+# Every ${{ }} expression that file may contain, each only as the whole
 # value of an env line ("NAME: ${{ expr }}"), never inside a run script.
-PR_CLEANUP_EXPRS = frozenset(
-    {"github.token", "github.repository", "github.event.pull_request.number"}
-)
 CLOSED_SWEEP_EXPRS = frozenset({"github.token", "github.repository", "inputs.dry-run"})
 EXPR_RE = re.compile(r"\$\{\{\s*(.*?)\s*\}\}")
 ENV_EXPR_LINE = re.compile(r"^\s+[A-Z_]+: \$\{\{ [a-z_.-]+ \}\}$")
@@ -400,8 +396,8 @@ def _shared_block(gc_source: str) -> str:
 def check_restricted_workflow(
     path: str, text: str, gc_source: str, events: list[str], exprs: frozenset[str], perms: list[str]
 ) -> list[str]:
-    """go-cache-pr-cleanup.yml and go-cache-closed-pr-sweep.yml run with a write
-    token and no checkout. Fail when either gains a trigger, a step that uses
+    """go-cache-closed-pr-sweep.yml runs with a write token and no checkout. Fail
+    when it gains a trigger, a step that uses
     an action (checkout included), an event field or expression beyond its
     allowed set, an expression outside an env line, permissions beyond its own
     job's, or a selection that differs from go_cache_gc.py's SHARED block."""
@@ -424,11 +420,8 @@ def check_restricted_workflow(
                 errs.append(f"{path}:{n}: expression ${{{{ {expr} }}}} is not allowed here")
             elif not ENV_EXPR_LINE.match(code):
                 errs.append(f"{path}:{n}: ${{{{ {expr} }}}} may appear only as a whole env value")
-        if (
-            re.search(r"github\.(event|head_ref)", code)
-            and "github.event.pull_request.number" not in code
-        ):
-            errs.append(f"{path}:{n}: no event field but the pull request number")
+        if re.search(r"github\.(event|head_ref)", code):
+            errs.append(f"{path}:{n}: no event field may be read here")
     if jobs:
         jl = jobs[0].line
         perm_lines: list[str] = []
@@ -454,8 +447,6 @@ def check_restricted_workflow(
             f"{path}: its selection must be scripts/ci/go_cache_gc.py's SHARED block verbatim "
             "(indented ten spaces inside the heredoc)"
         )
-    if path == PR_CLEANUP and "*[!0-9]*" not in text:
-        errs.append(f"{path}: the PR number must be refused unless it is digits only")
     return errs
 
 
@@ -589,12 +580,6 @@ def check(root: Path) -> list[str]:
     gc_path = root / "scripts/ci/go_cache_gc.py"
     gc_source = gc_path.read_text() if gc_path.is_file() else ""
     for rel, events, exprs, perms in (
-        (
-            PR_CLEANUP,
-            ["pull_request_target:", "types: [closed]"],
-            PR_CLEANUP_EXPRS,
-            ["actions: write"],
-        ),
         (
             CLOSED_SWEEP,
             [
