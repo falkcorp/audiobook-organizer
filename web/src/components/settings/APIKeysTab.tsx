@@ -50,7 +50,7 @@ import {
   formatKeyExpiry,
 } from '@mediacore/api-client';
 import { API_KEY_DESCRIPTION_MAX_CHARS } from '../../utils/apiKeyDescription';
-import { API_KEY_ATOM_SCOPES } from '../../utils/apiKeyScopes';
+import { AI_KEY_PRESETS, API_KEY_ATOM_SCOPES } from '../../utils/apiKeyScopes';
 
 function relativeTime(dateStr: string): string {
   const date = new Date(dateStr);
@@ -460,6 +460,19 @@ export function APIKeysTab() {
               <Typography variant="body2" gutterBottom>
                 Scopes
               </Typography>
+              <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap', mb: 1 }}>
+                {AI_KEY_PRESETS.map((p) => (
+                  <Chip
+                    key={p.label}
+                    size="small"
+                    label={p.label}
+                    onClick={() => {
+                      setNewScopes([...p.scopes]);
+                      setNewExpires(90);
+                    }}
+                  />
+                ))}
+              </Stack>
               <FormGroup>
                 {API_KEY_ATOM_SCOPES.map((s) => (
                   <FormControlLabel

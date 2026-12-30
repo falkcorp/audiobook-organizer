@@ -47,6 +47,18 @@ func (f *mcpFixture) as(t *testing.T, name string, roles ...string) string {
 	return sess.ID
 }
 
+// key returns an API key of userID's, limited to scopes.
+func (f *mcpFixture) key(t *testing.T, userID, name string, scopes ...string) string {
+	t.Helper()
+	raw, hash, err := database.GenerateAPIKeyToken()
+	require.NoError(t, err)
+	exp := time.Now().Add(time.Hour)
+	_, err = f.store.CreateAPIKey(&database.APIKey{UserID: userID, Name: name, TokenHash: hash, Scopes: scopes,
+		Status: "active", CreatedAt: time.Now(), ExpiresAt: &exp})
+	require.NoError(t, err)
+	return raw
+}
+
 type mcpAuth struct{ token, host string }
 
 func (a mcpAuth) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -197,15 +209,7 @@ func TestMCP_Transport(t *testing.T) {
 	// A key for the fingerprint worker opens nothing else.
 	u, err := f.store.CreateUser("worker", "worker@x.test", "bcrypt", "hash", []string{auth.SeedRoleAdmin}, "active")
 	require.NoError(t, err)
-	key := func(name string, scopes ...string) string {
-		raw, hash, err := database.GenerateAPIKeyToken()
-		require.NoError(t, err)
-		exp := time.Now().Add(time.Hour)
-		_, err = f.store.CreateAPIKey(&database.APIKey{UserID: u.ID, Name: name, TokenHash: hash, Scopes: scopes,
-			Status: "active", CreatedAt: time.Now(), ExpiresAt: &exp})
-		require.NoError(t, err)
-		return raw
-	}
+	key := func(name string, scopes ...string) string { return f.key(t, u.ID, name, scopes...) }
 	require.Equal(t, http.StatusForbidden, post(key("worker", string(auth.PermFingerprintWorker))))
 
 	// A key narrower than its owner is offered only what the key may do.

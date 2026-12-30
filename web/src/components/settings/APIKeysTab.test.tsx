@@ -58,6 +58,19 @@ describe('APIKeysTab expiry', () => {
     expect(labels.some((l) => /never/i.test(l ?? ''))).toBe(false);
   });
 
+  it('fills the scopes from an AI preset', async () => {
+    vi.mocked(api.listAPIKeys).mockResolvedValue([]);
+    render(<APIKeysTab />);
+    fireEvent.click(await screen.findByRole('button', { name: /create api key/i }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'users.manage' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'AI, playlists' }));
+    const checked = within(dialog)
+      .getAllByRole('checkbox', { checked: true })
+      .map((c) => c.closest('label')?.textContent);
+    expect(checked).toEqual(['library.view', 'playlists.create']);
+  });
+
   it('shows the server note when it shortened the expiry', async () => {
     vi.mocked(api.listAPIKeys).mockResolvedValue([]);
     vi.mocked(api.createAPIKey).mockResolvedValue({

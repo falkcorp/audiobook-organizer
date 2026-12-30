@@ -412,9 +412,9 @@ func TestLegacyManifest_RegistersAsMuxPatterns(t *testing.T) {
 			// 482 and 561 until HEAD's 32 job routes were deleted.
 			// 450 and 529 until POST /operations/clear-stale was removed.
 			// 454 and 533 until /api/v1/mcp.
-			want := 457
+			want := 459
 			if abs {
-				want = 536
+				want = 538
 			}
 			assert.Equal(t, want, n, "gin routes besides GET / (gin has had no GET / since the F9-03 shell flip)")
 			assert.Len(t, served, n)

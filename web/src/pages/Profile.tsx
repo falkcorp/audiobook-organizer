@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { Avatar, Box, Paper, Stack, Typography } from '@mui/material';
 import { APIKeysTab } from '../components/settings/APIKeysTab';
 import { SignInRequiredNotice } from '../components/common/SignInRequiredNotice';
+import { AIAccessSection } from '../components/profile/AIAccessSection';
 import { AccountSection } from '../components/profile/AccountSection';
 import { ListeningSection } from '../components/profile/ListeningSection';
 import { LoadError } from '../components/profile/LoadError';
@@ -29,6 +30,7 @@ function AccountSections() {
         onPasswordChanged={() => setSessionsKey((k) => k + 1)}
       />
       <SessionsSection key={sessionsKey} method={account.method} />
+      <AIAccessSection />
       <Paper
         component="section"
         aria-label="API keys"

@@ -17,7 +17,7 @@ type whoamiOut struct {
 
 func whoami() Tool {
 	return define(Tool{
-		Name: "whoami", Title: "Who am I", Group: GroupRead, ReadOnly: true,
+		Name: "whoami", Title: "Who am I", ReadOnly: true,
 		Description: "Who you are acting as in this library and which tools they allow. Use it when a tool is missing or refused.",
 	}, func(c *Call, _ whoamiIn) (whoamiOut, error) {
 		out := whoamiOut{Name: c.Name, Via: c.Via, On: []Group{}, Off: []Group{}, SeeFiles: c.seesPaths()}

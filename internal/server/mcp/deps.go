@@ -28,6 +28,7 @@ type Library interface {
 type Store interface {
 	readinghistory.Store
 	readstatus.Store
+	AccessStore
 	GetBookByID(id string) (*database.Book, error)
 }
 

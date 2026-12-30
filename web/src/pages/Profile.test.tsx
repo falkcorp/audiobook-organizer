@@ -26,6 +26,9 @@ vi.mock('@mediacore/shell', async (importOriginal) => ({
   useAuth: () => ({ refresh: auth.refresh }),
 }));
 vi.mock('../components/settings/APIKeysTab', () => ({ APIKeysTab: () => <p>keys go here</p> }));
+vi.mock('../components/profile/AIAccessSection', () => ({
+  AIAccessSection: () => <p>AI switches go here</p>,
+}));
 vi.mock('../services/coreIdentity', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../services/coreIdentity')>()),
   getMyAccount: vi.fn(),
