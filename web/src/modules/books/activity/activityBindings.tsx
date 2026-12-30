@@ -22,7 +22,8 @@ import {
 } from '../../../utils/revertResult';
 import { isTrashCleanupDef } from '../../../utils/trashCleanupResult';
 import { BOOKS_ACTIVITY_PANES } from './activityPanes';
-import { ACTIVITY_EVENT_TYPES } from './eventTypes';
+import { ACTIVITY_EVENT_TYPES, activityTypeLabel } from './eventTypes';
+import { isUndoableRun } from '../../../utils/undoableRuns';
 import { useBooksActivityFeed } from './useActivityFeed';
 import { bookPath } from '../../../lib/pagePaths';
 
@@ -52,7 +53,7 @@ export const booksActivityBindings: ActivityBindings = {
   },
   status: { isTerminal, isInterrupted, isRetryable },
   undo: {
-    offers: (entry) => entry.type === 'organize_completed' || entry.type === 'metadata_applied',
+    offers: (entry) => isUndoableRun(entry.type),
     preflight: async (operationId) => describeUndoPreflight(await getUndoPreflight(operationId)),
     isRefused: isUndoRefused,
     revert: async (operationId) => describeRevertResult(await api.revertOperation(operationId)),
@@ -60,6 +61,7 @@ export const booksActivityBindings: ActivityBindings = {
   nameOf: operationDisplayName,
   tagChip: tagChipProps,
   eventTypes: ACTIVITY_EVENT_TYPES,
+  typeLabel: activityTypeLabel,
   bookHref: (bookId) => bookPath(bookId),
   renderBatchedEntry: (entry, tierColor) => (
     <BatchActivityEntry entry={entry} tierColor={tierColor} />

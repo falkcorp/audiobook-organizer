@@ -705,6 +705,10 @@ func (h *Handler) applyAudiobookMetadataImpl(c *gin.Context) {
 	// applyCandidateCore runs it again under the lock against the book as it
 	// is then.
 	if book, berr := store.GetBookByID(id); berr == nil {
+		if book == nil {
+			httputil.RespondWithNotFound(c, "audiobook", id)
+			return
+		}
 		if conflict := asinConflictRefusal(book, &body.Candidate, body.OverrideASINConflict); conflict != nil {
 			respondASINConflict(c, conflict)
 			return

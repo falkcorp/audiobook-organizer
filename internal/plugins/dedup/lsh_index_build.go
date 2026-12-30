@@ -76,8 +76,8 @@ type lshIndexBuildEnv struct {
 	Reads  lshIndexBuildReads
 	Writer lshIndexBuildWriter
 	// QueueRescan starts acoustid.fingerprint-rescan for the books that had files
-	// with no fingerprint. Nil when the shell has no way to start one (HEAD with
-	// no registry), which the core logs and carries on from.
+	// with no fingerprint. Nil when none can run (this server may not decode
+	// audio), which the summary says.
 	QueueRescan func(ctx context.Context, bookIDs []string) error
 }
 
@@ -349,6 +349,7 @@ func lshIndexBuildCore(ctx context.Context, env lshIndexBuildEnv) (lshIndexBuild
 
 	// Enqueue fingerprint-rescan for books that had unfingerprinted files.
 	// A subsequent lsh-index-build run will pick them up once fingerprinted.
+	rescan := "queued for rescan"
 	if len(noFPBookSet) > 0 {
 		noFPBookIDs := make([]string, 0, len(noFPBookSet))
 		for id := range noFPBookSet {
@@ -356,6 +357,7 @@ func lshIndexBuildCore(ctx context.Context, env lshIndexBuildEnv) (lshIndexBuild
 		}
 		if env.QueueRescan != nil {
 			if enqErr := env.QueueRescan(ctx, noFPBookIDs); enqErr != nil {
+				rescan = "not queued for rescan"
 				env.Logger.Warn("lsh-index-build: failed to enqueue fingerprint-rescan",
 					"books", len(noFPBookIDs), "error", enqErr)
 			} else {
@@ -365,7 +367,8 @@ func lshIndexBuildCore(ctx context.Context, env lshIndexBuildEnv) (lshIndexBuild
 					"books", len(noFPBookIDs), "files", noFP)
 			}
 		} else {
-			env.Logger.Warn("lsh-index-build: registry unavailable, cannot enqueue fingerprint-rescan",
+			rescan = "not queued for rescan: this server may not decode audio"
+			env.Logger.Info("lsh-index-build: no fingerprint-rescan started, it cannot run on this server",
 				"no_fp_books", len(noFPBookIDs), "no_fp_files", noFP)
 		}
 	}
@@ -379,8 +382,8 @@ func lshIndexBuildCore(ctx context.Context, env lshIndexBuildEnv) (lshIndexBuild
 	}
 
 	summary := fmt.Sprintf(
-		"LSH index build complete — %d indexed, %d skipped (already indexed), %d no-fingerprint (%d books queued for rescan, %d permanently failed), %d errors (of %d files)",
-		indexed, skipped, noFP, len(noFPBookSet), noFPPermFailed, errs, total)
+		"LSH index build complete — %d indexed, %d skipped (already indexed), %d no-fingerprint (%d books %s, %d permanently failed), %d errors (of %d files)",
+		indexed, skipped, noFP, len(noFPBookSet), rescan, noFPPermFailed, errs, total)
 	prog.Done(summary)
 	logger.InfoCtx(ctx, "lsh-index-build: complete",
 		"indexed", indexed, "skipped", skipped,

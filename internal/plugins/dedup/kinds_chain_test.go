@@ -25,6 +25,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/fingerprint"
+	"github.com/falkcorp/audiobook-organizer/internal/serverdecode"
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/headparams"
 )
 
@@ -114,7 +115,8 @@ func newChainSpy() (*chainSpy, ChainKindDeps) {
 		putErr:  map[string]error{},
 		rescore: dedupengine.RescoreResult{Inspected: 9, Changed: 2},
 	}
-	return s, ChainKindDeps{LSHReads: s, NewLSHWriter: s.factory, RescorePreview: s.doRescore}
+	return s, ChainKindDeps{LSHReads: s, NewLSHWriter: s.factory, RescorePreview: s.doRescore,
+		ServerDecodeCheck: func(string) error { return nil }}
 }
 
 func chainFakeDeps(t *testing.T) ChainKindDeps {
@@ -201,6 +203,19 @@ func TestDedupChain_LSHIndexesUnindexedFilesThroughTheWriter(t *testing.T) {
 	// The closing line is the run's summary: the runner's generic counts
 	// ("complete: indexed 2, …") must not replace it.
 	require.Equal(t, tasks.SummaryPrefix+h.lastNote(), h.rawLastNote())
+}
+
+// Where the server may not decode audio the rescan could only fail, so the build
+// starts none and its summary says why.
+func TestDedupChain_LSHStartsNoRescanWhereDecodingIsOff(t *testing.T) {
+	t.Setenv(serverdecode.EnvVar, "")
+	spy, d := newChainSpy()
+	d.ServerDecodeCheck = nil // the host's own switch
+	h, err := runKind(t, (&Plugin{}).lshIndexBuildNative(d, nil), tasks.ModeLive, &sentinelWriter{}, "")
+	require.NoError(t, err)
+	require.Empty(t, h.enqueuedRuns())
+	require.True(t, spy.flagSet)
+	require.Contains(t, h.lastNote(), "1 no-fingerprint (1 books not queued for rescan: this server may not decode audio, 0 permanently failed)")
 }
 
 func TestDedupChain_LSHCountsAWriteErrorAndStillSetsTheFlag(t *testing.T) {

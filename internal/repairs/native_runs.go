@@ -58,6 +58,9 @@ type NativeApply struct {
 	// (its applied-row marks).
 	State  tasks.RunState
 	Marked map[string]bool
+	// Outcomes is what the run recorded about the rows it did not apply, by
+	// row id (RowOutcomes). A run from before they were recorded has none.
+	Outcomes map[string]RowResult
 	// ReplanRun is the plan run the lane started to refresh the trial, and
 	// ReplanError why none started.
 	ReplanRun   string
@@ -66,12 +69,12 @@ type NativeApply struct {
 	OwnerUserID string
 }
 
-// NativeApplyResult is the ApplyResult of a native apply run. The executor
-// keeps no per-row outcome beyond the applied mark, so a requested row the run
-// did not mark is reported by how the run ended: changed_since_plan when it
-// succeeded (the executor skips a row whose re-evaluation differs from the
-// plan, which is also how the shell refuses a guarded row), canceled_skipped
-// when it was canceled, failed when it failed, and nothing while it runs.
+// NativeApplyResult is the ApplyResult of a native apply run. A row the run
+// marked was applied; a row it recorded an outcome for (row_outcomes.go) is
+// reported with that outcome and its reason. A requested row with neither is
+// reported by how the run ended: changed_since_plan when it succeeded,
+// canceled_skipped when it was canceled, failed when it failed, and nothing
+// while it runs.
 func NativeApplyResult(a NativeApply) *ApplyResult {
 	res := &ApplyResult{FixerID: a.FixerID, PlanOpID: a.PlanRun, Requested: len(a.Requested),
 		ByOutcome: map[string]int{}, Rows: []RowResult{}, ReplanOpID: a.ReplanRun, ReplanError: a.ReplanError, OwnerUserID: a.OwnerUserID}
@@ -85,22 +88,29 @@ func NativeApplyResult(a NativeApply) *ApplyResult {
 		unmarked = OutcomeFailed
 	}
 	for _, id := range a.Requested {
-		outcome := unmarked
+		row := RowResult{Outcome: unmarked}
 		if a.Marked[id] {
-			outcome = OutcomeApplied
+			row.Outcome = OutcomeApplied
+		} else if said, ok := a.Outcomes[id]; ok {
+			row = said
 		}
-		if outcome == "" {
+		if row.Outcome == "" {
 			continue
 		}
-		res.Rows = append(res.Rows, RowResult{RowID: id, Outcome: outcome, OwnerUserID: a.OwnerUserID})
-		res.ByOutcome[outcome]++
-		switch outcome {
+		row.RowID, row.OwnerUserID = id, a.OwnerUserID
+		res.Rows = append(res.Rows, row)
+		res.ByOutcome[row.Outcome]++
+		switch row.Outcome {
 		case OutcomeApplied:
 			res.Applied++
 		case OutcomeChangedSincePlan:
 			res.ChangedSincePlan++
 		case OutcomeFailed:
 			res.Failed++
+		case OutcomePartial:
+			res.Partial++
+		case OutcomeRetryLater:
+			res.RetryLater++
 		}
 	}
 	return res

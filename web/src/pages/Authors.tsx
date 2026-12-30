@@ -62,6 +62,7 @@ import {
 import { useSettledSearch, useContextMenu, ContextMenu, type ContextMenuItem } from '@mediacore/ui-kit';
 import { useUrlStateSync } from '../hooks/useUrlState';
 import { readTableListUrl, tableListUrlOwned, type TableListSpec } from './tableListUrl';
+import { describeRevertResult } from '../utils/revertResult';
 import * as api from '../services/api';
 import { authorPath, bookPath } from '../lib/pagePaths';
 import { useToast } from '../components/toast/ToastProvider';
@@ -768,7 +769,9 @@ export function Authors() {
     if (mergeIds.length === 0) return;
     setActionLoading(true);
     try {
-      await api.mergeAuthors(mergeCanonical, mergeIds);
+      const op = await api.mergeAuthors(mergeCanonical, mergeIds);
+      const done = await api.pollOperationV2(op.id);
+      if (done.status !== 'completed') throw new Error(done.error_message || `Merge ${done.status}`);
       const keepName = selectedAuthors.find((a) => a.id === mergeCanonical)?.name ?? '?';
       const mergedNames = selectedAuthors
         .filter((a) => a.id !== mergeCanonical)
@@ -783,6 +786,21 @@ export function Authors() {
         open: true,
         message: `Merged ${mergeIds.length} author(s)`,
         severity: 'success',
+        undoAction: async () => {
+          try {
+            const result = await api.revertOperation(op.id);
+            const message = describeRevertResult(result);
+            addHistory({ action: 'merge', description: message, undoable: false });
+            setSnackbar({ open: true, message, severity: result.partial ? 'error' : 'success' });
+            await loadAuthors();
+          } catch (err) {
+            setSnackbar({
+              open: true,
+              message: err instanceof Error ? err.message : 'Undo failed',
+              severity: 'error',
+            });
+          }
+        },
       });
       setMergeDialog(false);
       setSelected(new Map());

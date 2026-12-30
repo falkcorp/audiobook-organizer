@@ -19,7 +19,7 @@ func booksUI() module.UIDescriptor {
 	return module.UIDescriptor{
 		Pages: []string{
 			"library", "fingerprints", "book", "works", "files", "series", "authors", "author",
-			"playlists", "playlist", "collections", "collection", "versions", "review", "profile", "mobile",
+			"playlists", "playlist", "collections", "collection", "versions", "review", "chapters", "profile", "mobile",
 		},
 		Nav: []string{
 			"library", "library-all", "library-in-progress", "library-finished", "fingerprints",

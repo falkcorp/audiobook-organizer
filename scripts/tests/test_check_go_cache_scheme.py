@@ -187,6 +187,16 @@ class Violations(unittest.TestCase):
             e = cgc.check_workflow(".github/workflows/ci.yml", HEAD + text)
             self.assertTrue(any(f"`{name}: false`" in x for x in e), (name, e))
 
+    def test_reusable_ci_must_run_without_its_own_go_cache(self) -> None:
+        for path, name in (
+            (".github/workflows/nightly.yml", "full-ci"),
+            (".github/workflows/frontend-ci.yml", "frontend"),
+        ):
+            text = self.MINIMAL.split("    with:")[0].replace("  ci:", f"  {name}:") + "    with:\n"
+            self.assertEqual(cgc.check_workflow(path, HEAD + text + "      go-cache: false\n"), [])
+            e = cgc.check_workflow(path, HEAD + text + "      skip-tests: true\n")
+            self.assertTrue(any("`go-cache: false`" in x for x in e), (name, e))
+
     def test_no_restore_allowance_holds_only_without_a_restore(self) -> None:
         path, name = next(iter(cgc.NO_RESTORE_ALLOWED))
         self.assertEqual(cgc.check_workflow(path, HEAD + job(SETUP, BUILD, name=name)), [])

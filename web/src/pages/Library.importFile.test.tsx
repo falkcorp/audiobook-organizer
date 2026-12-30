@@ -114,123 +114,8 @@ afterEach(() => {
 });
 
 describe('Library import dialog', () => {
-  it('imports a selected file path', async () => {
-    render(
-      <MemoryRouter>
-        <OperationTrackerProvider>
-          <Library />
-        </OperationTrackerProvider>
-      </MemoryRouter>
-    );
-
-    const openButton = await screen.findByRole('button', {
-      name: /import files/i,
-    });
-    fireEvent.click(openButton);
-
-    const pathField = await screen.findByLabelText(/import file path/i);
-    fireEvent.change(pathField, { target: { value: '/tmp/book.m4b' } });
-
-    const importButton = await screen.findByRole('button', { name: 'Import' });
-    fireEvent.click(importButton);
-
-    // organize=false is the DEFAULT, not an incidental value. Until 2026-08-25
-    // the server decoded `organize` and ignored it, so the checkbox defaulting
-    // to ON was harmless. Now that it is honored, an ON default would move
-    // files on disk for every import -- including the bulk path, which maps it
-    // over every selected file -- without anyone choosing that.
-    const importFileMock = vi.mocked(api.importFile);
-    await waitFor(() => {
-      expect(importFileMock).toHaveBeenCalledWith('/tmp/book.m4b', false);
-    });
-  });
-
-  // The other half of the default: ticking the box must actually send true.
-  // Asserting only the default would pass just as well if the checkbox were
-  // inert, which is the exact class of bug this whole change is fixing.
-  it('sends organize=true when the organize checkbox is ticked', async () => {
-    render(
-      <MemoryRouter>
-        <OperationTrackerProvider>
-          <Library />
-        </OperationTrackerProvider>
-      </MemoryRouter>
-    );
-
-    const openButton = await screen.findByRole('button', {
-      name: /import files/i,
-    });
-    fireEvent.click(openButton);
-
-    const pathField = await screen.findByLabelText(/import file path/i);
-    fireEvent.change(pathField, { target: { value: '/tmp/book.m4b' } });
-
-    const organizeBox = await screen.findByRole('checkbox', {
-      name: /organize into library after import/i,
-    });
-    expect(organizeBox).not.toBeChecked();
-    fireEvent.click(organizeBox);
-    expect(organizeBox).toBeChecked();
-
-    const importButton = await screen.findByRole('button', { name: 'Import' });
-    fireEvent.click(importButton);
-
-    await waitFor(() => {
-      expect(vi.mocked(api.importFile)).toHaveBeenCalledWith('/tmp/book.m4b', true);
-    });
-  });
-
-  // A DECLINED organize must reach the user. The server answers 201 with an
-  // organize_skipped reason when it will not queue one; before this, api.importFile
-  // was typed as Book and Library discarded the resolved value entirely, so all
-  // three of the server's carefully-written reasons were unreachable and the user
-  // saw "Import started successfully." for an import that organized nothing.
-  it('warns instead of reporting success when the server declined the organize', async () => {
-    // The spy is module-scoped and shared across this file's tests; without
-    // clearing, the negative assertion below sees an earlier test's success
-    // toast and fails for a reason that has nothing to do with this one.
-    toastSpy.mockClear();
-    vi.mocked(api.importFile).mockResolvedValueOnce({
-      id: 'book-1',
-      title: 'Test Book',
-      file_path: '/tmp/book.m4b',
-      organize_skipped: 'root_dir is not configured',
-    });
-
-    render(
-      <MemoryRouter>
-        <OperationTrackerProvider>
-          <Library />
-        </OperationTrackerProvider>
-      </MemoryRouter>
-    );
-
-    const openButton = await screen.findByRole('button', { name: /import files/i });
-    fireEvent.click(openButton);
-    const pathField = await screen.findByLabelText(/import file path/i);
-    fireEvent.change(pathField, { target: { value: '/tmp/book.m4b' } });
-    const organizeBox = await screen.findByRole('checkbox', {
-      name: /organize into library after import/i,
-    });
-    fireEvent.click(organizeBox);
-    fireEvent.click(await screen.findByRole('button', { name: 'Import' }));
-
-    // The reason itself must reach the user -- not just "something went wrong",
-    // and not a success message.
-    await waitFor(() => {
-      expect(toastSpy).toHaveBeenCalledWith(
-        expect.stringContaining('root_dir is not configured'),
-        'warning'
-      );
-    });
-    expect(toastSpy).not.toHaveBeenCalledWith(
-      expect.stringContaining('Import started successfully'),
-      'success'
-    );
-  });
-
   it('clears useLibraryCache before reloading after a file import (library-cache-bug)', async () => {
-    // Regression test for the stale-cache bug: handleImportFile used to call
+    // Regression test for the stale-cache bug: the import used to call
     // loadAudiobooks() after a successful import without first clearing
     // useLibraryCache, so a page cached before the import could be served
     // as-is (missing the newly imported book) for up to the cache's 60s TTL.
@@ -253,14 +138,15 @@ describe('Library import dialog', () => {
     const callsBeforeImport = getBooksMock.mock.calls.length;
 
     const openButton = await screen.findByRole('button', {
-      name: /import files/i,
+      name: 'Import',
     });
     fireEvent.click(openButton);
 
-    const pathField = await screen.findByLabelText(/import file path/i);
+    const pathField = await screen.findByLabelText(/absolute path/i);
     fireEvent.change(pathField, { target: { value: '/tmp/book.m4b' } });
+    fireEvent.click(screen.getByRole('radio', { name: /^one book/i }));
 
-    const importButton = await screen.findByRole('button', { name: 'Import' });
+    const importButton = await screen.findByRole('button', { name: 'Start import' });
     fireEvent.click(importButton);
 
     await waitFor(() => {
@@ -275,7 +161,7 @@ describe('Library import dialog', () => {
     });
   });
 
-  it('starts a manual library import operation and polls it to completion', async () => {
+  it('starts a library import operation and polls it to completion', async () => {
     // shouldAdvanceTime keeps the testing-library polling timers running
     // while still letting us fast-forward the app's 1500ms reload timers.
     vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -288,7 +174,7 @@ describe('Library import dialog', () => {
     );
 
     const openButton = await screen.findByRole('button', {
-      name: /manual import/i,
+      name: 'Import',
     });
     fireEvent.click(openButton);
 
@@ -313,11 +199,11 @@ describe('Library import dialog', () => {
     expect(await screen.findByRole('link', { name: 'Night Falls' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     await waitFor(() => {
-      expect(screen.queryByRole('dialog', { name: /manual import/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole('dialog', { name: 'Import' })).not.toBeInTheDocument();
     });
   });
 
-  it('opens the manual import with its path from a link', async () => {
+  it('opens the import dialog with its path from a link', async () => {
     render(
       <MemoryRouter initialEntries={['/library?import=1&import_path=%2Fdownloads%2FMara%20Quill']}>
         <OperationTrackerProvider>

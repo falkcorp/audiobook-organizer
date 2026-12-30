@@ -80,8 +80,11 @@ func (a *api) changePassword(ctx context.Context, p *auth.Principal, in *httpapi
 		// failure of this request, not a reason for the page to drop its
 		// session as a 401 would.
 		return httpapi.NoContent{}, httpapi.Invalid(httpapi.Field("/body/current", "incorrect", "the current password is wrong"))
-	case errors.Is(err, auth.ErrBadInput):
-		return httpapi.NoContent{}, httpapi.Invalid(httpapi.Field("/body/new", "invalid", "both passwords are required and the new one must meet the minimum length"))
+	case errors.Is(err, auth.ErrCurrentPasswordRequired):
+		return httpapi.NoContent{}, httpapi.Invalid(httpapi.Field("/body/current", "required", "enter your current password"))
+	}
+	if short := passwordTooShort(err, "/body/new"); short != nil {
+		return httpapi.NoContent{}, short
 	}
 	return httpapi.NoContent{}, a.fail(ctx, specMePassword(), p, "", err)
 }

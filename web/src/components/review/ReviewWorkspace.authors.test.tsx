@@ -107,7 +107,9 @@ describe('Authors & series in the workspace', () => {
       'Folder groups',
       'Authors & series',
       'Repairs',
+      'Chapters',
     ]);
+    expect(items.at(-1)).toHaveAttribute('href', '/books/chapters');
   });
 
   it('?lane=authors opens the lane with its Authors sub-view, groups and candidates section', async () => {

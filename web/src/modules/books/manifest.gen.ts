@@ -3,7 +3,7 @@ export const manifest = {
   id: 'books',
   version: '1.0.0',
   displayName: 'Audiobooks',
-  pages: ['library', 'fingerprints', 'book', 'works', 'files', 'series', 'authors', 'author', 'playlists', 'playlist', 'collections', 'collection', 'versions', 'review', 'profile', 'mobile'],
+  pages: ['library', 'fingerprints', 'book', 'works', 'files', 'series', 'authors', 'author', 'playlists', 'playlist', 'collections', 'collection', 'versions', 'review', 'chapters', 'profile', 'mobile'],
   nav: ['library', 'library-all', 'library-in-progress', 'library-finished', 'fingerprints', 'series', 'authors', 'files', 'works', 'playlists', 'collections', 'review'],
   settingsPanels: ['library', 'metadata', 'dedup', 'paths', 'performance', 'security', 'api-keys', 'notifications', 'tools', 'system', 'temp-login'],
   widgets: ['announcements', 'library-home', 'system-info', 'storage', 'quota', 'maintenance', 'ai-diagnostics', 'ai-jobs', 'db-health', 'cache-stats'],

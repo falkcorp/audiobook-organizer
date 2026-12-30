@@ -81,8 +81,8 @@ func mutable(u *User) error {
 // in bytes, HEAD's rule (len(new_password) < 8 at handlers/auth.go), so an
 // account created before the cutover meets the same bound after it.
 func (s *Service) checkNewPassword(plain string) error {
-	if n := s.settings().MinPasswordLength; len(plain) < n {
-		return fmt.Errorf("%w: a password must be at least %d characters", ErrBadInput, n)
+	if n := max(s.settings().MinPasswordLength, 1); len(plain) < n {
+		return &PasswordTooShortError{Min: n}
 	}
 	return nil
 }
@@ -384,7 +384,7 @@ func (s *Service) ChangeOwnPassword(ctx context.Context, actor *Principal, curre
 		return fmt.Errorf("%w: changing a password needs an interactive sign-in", ErrDenied)
 	}
 	if current == "" {
-		return fmt.Errorf("%w: the current password is required", ErrBadInput)
+		return ErrCurrentPasswordRequired
 	}
 	if err := s.checkNewPassword(next); err != nil {
 		return err

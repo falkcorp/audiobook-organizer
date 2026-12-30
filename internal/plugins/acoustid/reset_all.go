@@ -20,7 +20,7 @@ const resetAllKind = tasks.Kind("books.acoustid.reset-all")
 
 // resetAllHelp is the definition's description, HEAD's and the native kind's
 // Help (rule R5: verbatim).
-const resetAllHelp = "Clears every stored AcoustID fingerprint segment, drops acoustid dedup candidates, wipes the LSH index, and re-enqueues a forced rescan."
+const resetAllHelp = "Clears every stored AcoustID fingerprint segment, drops acoustid dedup candidates, and wipes the LSH index. Refused on a server that may not decode audio, because nothing there can make new ones."
 
 // resetAllEnv is what the reset-all core takes from its shell (rules R2 and
 // R10): reads through Store, every write (the batched wipe, the per-row clear,
@@ -32,6 +32,7 @@ type resetAllEnv struct {
 	Store      kindStore
 	Writer     kindWriter
 	Candidates candidateReads
+	Host       hostHooks
 }
 
 // resetAllResult is the native run's result: what the summary line reports.
@@ -58,6 +59,11 @@ func resetAllChunkParallelism() tasks.Parallelism {
 func resetAllCore(ctx context.Context, env resetAllEnv) (resetAllResult, error) {
 	if env.Store == nil {
 		return resetAllResult{}, fmt.Errorf("database store not available")
+	}
+	// Whole-file prints come only from an in-process decode (the remote workers
+	// send windows), so where decoding is off this wipe could never be undone.
+	if err := env.Host.ServerDecodeCheck("acoustid.reset-all"); err != nil {
+		return resetAllResult{}, err
 	}
 	log := env.Logger
 	startedAt := time.Now()
@@ -276,7 +282,7 @@ func resetAllCore(ctx context.Context, env resetAllEnv) (resetAllResult, error) 
 		prog.Done(summary)
 		return result, nil
 	}
-	prog.Done(summary + " Now enqueue acoustid.fingerprint-rescan with scope=all force=true.")
+	prog.Done(summary + " The files need a forced rescan of the whole library, unless one is already queued behind this reset.")
 	return result, nil
 }
 

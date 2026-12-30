@@ -1,11 +1,12 @@
-// file: web/src/components/library/ManualImportDialog.test.tsx
+// file: web/src/components/library/ImportDialog.test.tsx
 // guid: 9774a716-9f66-4aae-8dbb-2875dbaae682
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, screen } from '@testing-library/react';
 import { renderWithProviders } from '../../test/renderWithProviders';
+import { ApiError } from '../../services/api';
 
-const api = vi.hoisted(() => ({ startLibraryImport: vi.fn(), getOperationV2: vi.fn(), getOperationResult: vi.fn() }));
+const api = vi.hoisted(() => ({ startLibraryImport: vi.fn(), getOperationV2: vi.fn(), getOperationResult: vi.fn(), importFile: vi.fn(), importFolder: vi.fn() }));
 vi.mock('../../services/api', async (orig) => ({
   ...(await orig<typeof import('../../services/api')>()),
   ...api,
@@ -16,7 +17,7 @@ vi.mock('../common/ServerFileBrowser', () => ({
   ),
 }));
 
-import { ManualImportDialog } from './ManualImportDialog';
+import { ImportDialog } from './ImportDialog';
 
 const props = () => ({ initialPath: '', onPath: vi.fn(), onClose: vi.fn(), onImported: vi.fn() });
 const start = async () => {
@@ -25,7 +26,7 @@ const start = async () => {
 };
 const tick = () => act(() => vi.advanceTimersByTimeAsync(2000));
 
-describe('ManualImportDialog', () => {
+describe('ImportDialog', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     Object.values(api).forEach((f) => f.mockReset());
@@ -52,7 +53,7 @@ describe('ManualImportDialog', () => {
       },
     });
     const p = props();
-    renderWithProviders(<ManualImportDialog {...p} />);
+    renderWithProviders(<ImportDialog {...p} />);
     fireEvent.click(screen.getByText('pick'));
     expect(p.onPath).toHaveBeenCalledWith('/downloads/Mara Quill');
     await start();
@@ -75,7 +76,7 @@ describe('ManualImportDialog', () => {
 
   it('shows why an import did not start and lets the path be changed', async () => {
     api.startLibraryImport.mockRejectedValue(new Error('path not allowed'));
-    renderWithProviders(<ManualImportDialog {...props()} initialPath="/etc" />);
+    renderWithProviders(<ImportDialog {...props()} initialPath="/etc" />);
     await start();
     expect(screen.getByText('path not allowed')).toBeInTheDocument();
     expect(screen.getByLabelText(/absolute path/i)).toBeEnabled();
@@ -86,7 +87,7 @@ describe('ManualImportDialog', () => {
     api.getOperationResult.mockResolvedValue({
       result_data: { found: 1, imported: 1, already_in_library: 0, books: [], left_out: [], files_left_out: 0 },
     });
-    renderWithProviders(<ManualImportDialog {...props()} initialPath="/downloads" />);
+    renderWithProviders(<ImportDialog {...props()} initialPath="/downloads" />);
     await start();
     await tick();
     expect(screen.getByText('stopped early')).toBeInTheDocument();
@@ -94,10 +95,61 @@ describe('ManualImportDialog', () => {
   });
 
   it('stops asking once it is closed', async () => {
-    const { unmount } = renderWithProviders(<ManualImportDialog {...props()} initialPath="/downloads" />);
+    const { unmount } = renderWithProviders(<ImportDialog {...props()} initialPath="/downloads" />);
     await start();
     unmount();
     await vi.advanceTimersByTimeAsync(10000);
     expect(api.getOperationV2).not.toHaveBeenCalled();
+  });
+
+  describe('as one book', () => {
+    const open = (initialPath: string, extra = {}) => {
+      const p = { ...props(), initialPath, ...extra };
+      renderWithProviders(<ImportDialog {...p} />);
+      fireEvent.click(screen.getByRole('radio', { name: /^one book/i }));
+      return p;
+    };
+
+    it('imports a folder as one book, without organizing by default', async () => {
+      api.importFolder.mockResolvedValue({ id: 'b7', title: 'Night Falls', folder_path: '/downloads/Night Falls', file_count: 3, files: [] });
+      const p = open('/downloads/Night Falls');
+      await start();
+      expect(api.importFolder).toHaveBeenCalledWith('/downloads/Night Falls', false);
+      expect(api.startLibraryImport).not.toHaveBeenCalled();
+      expect(p.onImported).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('one-book-result')).toHaveTextContent('as one book (3 files)');
+      expect(screen.getByRole('link', { name: 'Night Falls' })).toHaveAttribute('href', expect.stringContaining('b7'));
+    });
+
+    it('imports an audio file, organizes when ticked, and says why it was not organized', async () => {
+      api.importFile.mockResolvedValue({ id: 'b8', title: 'Night Falls', file_path: '/downloads/Night Falls.M4B', organize_skipped: 'root_dir is not configured' });
+      open('/downloads/Night Falls.M4B');
+      fireEvent.click(screen.getByLabelText('Organize into library after import'));
+      await start();
+      expect(api.importFile).toHaveBeenCalledWith('/downloads/Night Falls.M4B', true);
+      expect(api.importFolder).not.toHaveBeenCalled();
+      expect(screen.getByTestId('one-book-result')).toHaveTextContent('It was not organized: root_dir is not configured');
+    });
+
+    it('cannot be closed until the server answers', async () => {
+      let answer: (v: unknown) => void = () => {};
+      api.importFolder.mockReturnValue(new Promise((r) => (answer = r)));
+      open('/downloads/Night Falls');
+      await start();
+      expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+      await act(async () => answer({ id: 'b7', title: 'Night Falls', file_count: 1, files: [] }));
+      expect(screen.getByRole('button', { name: 'Close' })).toBeEnabled();
+    });
+
+    it('stays open with the refusal of the server', async () => {
+      api.importFolder.mockImplementation(async () => {
+        throw new ApiError('folder is still downloading', 409, { code: 'FOLDER_HELD' });
+      });
+      const p = open('/downloads/Night Falls');
+      await start();
+      expect(screen.getByText('folder is still downloading')).toBeInTheDocument();
+      expect(p.onClose).not.toHaveBeenCalled();
+      expect(p.onImported).not.toHaveBeenCalled();
+    });
   });
 });

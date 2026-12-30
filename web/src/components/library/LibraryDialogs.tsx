@@ -155,22 +155,6 @@ interface LibraryDialogsProps {
   handleCloseOrganizeError: () => void;
   handleOrganizeRollback: () => void;
 
-  // Import file dialog
-  importFileDialogOpen: boolean;
-  setImportFileDialogOpen: (open: boolean) => void;
-  importFilePath: string;
-  setImportFilePath: (path: string) => void;
-  handleAddImportFilePath: () => void;
-  importFilePaths: string[];
-  handleToggleImportFilePath: (path: string) => void;
-  handleRemoveImportFilePath: (path: string) => void;
-  importFileOrganize: boolean;
-  setImportFileOrganize: (v: boolean) => void;
-  importFileInProgress: boolean;
-  handleImportFile: () => void;
-
-  // Manual import operation dialog
-
   // Bulk search dialog
   bulkSearchOpen: boolean;
   setBulkSearchOpen: (open: boolean) => void;
@@ -303,18 +287,6 @@ export const LibraryDialogs = ({
   bulkOrganizeError,
   handleCloseOrganizeError,
   handleOrganizeRollback,
-  importFileDialogOpen,
-  setImportFileDialogOpen,
-  importFilePath,
-  setImportFilePath,
-  handleAddImportFilePath,
-  importFilePaths,
-  handleToggleImportFilePath,
-  handleRemoveImportFilePath,
-  importFileOrganize,
-  setImportFileOrganize,
-  importFileInProgress,
-  handleImportFile,
   bulkSearchOpen,
   setBulkSearchOpen,
   versionManagingAudiobook,
@@ -757,105 +729,6 @@ export const LibraryDialogs = ({
         <Button onClick={handleCloseOrganizeError}>Close</Button>
         <Button color="warning" variant="contained" onClick={handleOrganizeRollback}>
           Rollback
-        </Button>
-      </DialogActions>
-    </Dialog>
-
-    <Dialog
-      open={importFileDialogOpen}
-      onClose={() => setImportFileDialogOpen(false)}
-      maxWidth="md"
-      fullWidth
-    >
-      <DialogTitle>Import Audiobook File</DialogTitle>
-      <DialogContent>
-        <Alert severity="info" sx={{ mb: 2 }}>
-          Select a file on the server to import into the library. Use the organize toggle to
-          immediately move it into the library layout.
-        </Alert>
-        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ mb: 2 }}>
-          <TextField
-            fullWidth
-            label="Import file path"
-            value={importFilePath}
-            onChange={(e) => setImportFilePath(e.target.value)}
-            placeholder="/path/to/audiobook.m4b"
-          />
-          <Button
-            variant="outlined"
-            onClick={handleAddImportFilePath}
-            disabled={!importFilePath.trim()}
-            sx={{ minWidth: 140 }}
-          >
-            Add to list
-          </Button>
-        </Stack>
-        <ServerFileBrowser
-          initialPath="/"
-          showFiles
-          allowDirSelect={false}
-          allowFileSelect
-          onSelect={(path, isDir) => {
-            if (!isDir) {
-              handleToggleImportFilePath(path);
-            }
-          }}
-        />
-        <Typography
-          variant="caption"
-          sx={{
-            color: 'text.secondary',
-            display: 'block',
-            mt: 1,
-          }}
-        >
-          Click files to add or remove them from the import list.
-        </Typography>
-        {importFilePaths.length > 0 && (
-          <Box sx={{ mt: 2 }}>
-            <Typography variant="subtitle2" gutterBottom>
-              Selected Files ({importFilePaths.length}):
-            </Typography>
-            <List dense>
-              {importFilePaths.map((path) => (
-                <ListItem key={path}>
-                  <ListItemText primary={path} />
-                  <ListItemSecondaryAction>
-                    <IconButton
-                      edge="end"
-                      aria-label="remove"
-                      onClick={() => handleRemoveImportFilePath(path)}
-                    >
-                      <DeleteIcon />
-                    </IconButton>
-                  </ListItemSecondaryAction>
-                </ListItem>
-              ))}
-            </List>
-          </Box>
-        )}
-        <FormControlLabel
-          control={
-            <Checkbox
-              checked={importFileOrganize}
-              onChange={(e) => setImportFileOrganize(e.target.checked)}
-            />
-          }
-          label="Organize into library after import"
-        />
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={() => setImportFileDialogOpen(false)} disabled={importFileInProgress}>
-          Cancel
-        </Button>
-        <Button
-          variant="contained"
-          onClick={handleImportFile}
-          disabled={
-            importFileInProgress || (!importFilePath.trim() && importFilePaths.length === 0)
-          }
-        >
-          {importFileInProgress ? 'Importing\u2026' : 'Import'}
         </Button>
       </DialogActions>
     </Dialog>

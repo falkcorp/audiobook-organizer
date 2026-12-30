@@ -209,6 +209,22 @@ describe('MetadataEditDialog', () => {
     expect(lastSave(onSave)[2]).toEqual({});
   });
 
+  it('shows a field that still holds your value as locked, and unlocks it', async () => {
+    vi.mocked(api.getAudiobookFieldStates).mockResolvedValueOnce({
+      narrator: { override_locked: false, override_value: 'Alfred Pennyworth' },
+    } as unknown as Awaited<ReturnType<typeof api.getAudiobookFieldStates>>);
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    renderWithProviders(
+      <MetadataEditDialog open audiobook={book} onClose={vi.fn()} onSave={onSave} />
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Unlock Narrator' }));
+    fireEvent.click(screen.getByRole('button', { name: /^save/i }));
+
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    expect(lastSave(onSave)[2]).toEqual({ narrator: false });
+  });
+
   it('reports an explicit unlock of an edited field', async () => {
     const onSave = vi.fn().mockResolvedValue(undefined);
     renderWithProviders(

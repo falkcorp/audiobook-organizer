@@ -132,10 +132,9 @@ func TestUpdateAudiobook_CreatesAuthorSeries_AndUpdatesOverrideState(t *testing.
 	require.NotNil(t, stIsbn13.OverrideValue)
 	assert.Equal(t, "9999999999999", metastate.Decode(stIsbn13.OverrideValue))
 
-	// Publisher should be unlocked via UnlockOverrides.
-	stPublisher, ok := stateByField["publisher"]
-	require.True(t, ok)
-	assert.False(t, stPublisher.OverrideLocked)
+	// Publisher should be unlocked via UnlockOverrides: neither a lock nor an
+	// override value, so it may have no row at all.
+	assert.False(t, stateByField["publisher"].HasUserOverride())
 
 	// Cover the Clear override path.
 	clearBody := bytes.NewBufferString(`{"overrides":{"language":{"clear":true}}}`)

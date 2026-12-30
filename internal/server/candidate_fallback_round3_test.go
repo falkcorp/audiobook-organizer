@@ -320,7 +320,7 @@ func TestEmptyForcedRefetch_KeepsCandidatesOfHashlessLegacyRow(t *testing.T) {
 }
 
 // Review round 3, SF-2: the search dialog's plain fetch (no typed query)
-// hashes its row with no inputs. Neither the scheduled fetch nor a forced
+// hashed its row with no inputs until 2026-12-30. Neither the scheduled fetch nor a forced
 // refetch may wipe that row's candidates with an empty answer: its search
 // fingerprint proves it asked the book's current questions.
 func TestEmptyRefetch_KeepsCandidatesOfPlainFetchRow(t *testing.T) {
@@ -341,10 +341,10 @@ func TestEmptyRefetch_KeepsCandidatesOfPlainFetchRow(t *testing.T) {
 				t.Fatalf("seed: %v", err)
 			}
 			row, err := f.store.GetMetadataCache(b.ID)
-			if err != nil || row == nil || len(row.Candidates) != 1 ||
-				row.SourceHash != metafetch.BatchSourceHash(b.ID, "", "") {
-				t.Fatalf("fixture: seed row %+v %v, want one candidate under the no-inputs hash", row, err)
+			if err != nil || row == nil || len(row.Candidates) != 1 {
+				t.Fatalf("fixture: seed row %+v %v, want one candidate", row, err)
 			}
+			row.SourceHash = metafetch.BatchSourceHash(b.ID, "", "")
 			row.FetchedAt = time.Now().UTC().AddDate(0, 0, -200)
 			if err := f.store.PutMetadataCache(row); err != nil {
 				t.Fatal(err)

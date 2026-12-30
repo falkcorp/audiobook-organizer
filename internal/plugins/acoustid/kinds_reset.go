@@ -61,6 +61,7 @@ func (p *Plugin) resetAllNative(d KindDeps, sched func(tasks.Kind) *tasks.Schedu
 			}
 			return resetAllCore(rc.Context(), resetAllEnv{
 				kindEnv: nativeEnv(rc), Store: d.Store, Writer: w, Candidates: d.Candidates,
+				Host: d.Fingerprint.hooks(),
 			})
 		},
 	})

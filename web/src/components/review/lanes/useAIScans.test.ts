@@ -19,6 +19,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as api from '../../../services/api';
 import type { AIScan, AIScanResult } from '../../../services/api';
+import { ApiTimeoutError } from '@mediacore/api-client';
 import * as reads from './aiScanReads';
 import { useAIScans } from './useAIScans';
 
@@ -509,6 +510,21 @@ describe('Start cannot queue two paid scans', () => {
     await waitFor(() => expect(h.result.current.starting).toBe(false));
     expect(h.result.current.scans.map((s) => s.id)).toEqual([6, 5]);
     expect(h.result.current.startDisabledReason).toBeUndefined();
+  });
+
+  it('a POST that never answered may have started a scan, so Start waits for a fresh list', async () => {
+    vi.mocked(api.startAIScan).mockRejectedValue(new ApiTimeoutError('/api/v1/ai/scans', 60000));
+    const h = mount();
+    await waitFor(() => expect(h.result.current.historyStatus).toBe('populated'));
+    const list = deferred<AIScan[]>();
+    vi.mocked(reads.fetchAIScans).mockReturnValue(list.promise);
+    await act(async () => {
+      await expect(h.result.current.startScan()).rejects.toThrow('may have started');
+    });
+    expect(h.result.current.starting).toBe(false);
+    expect(h.result.current.startDisabledReason).toBe('The scan history is still loading.');
+    await act(async () => list.resolve([scan(7, { status: 'pending' }), scan(5)]));
+    expect(h.result.current.startDisabledReason).toBe('Scan #7 is still running. Refresh if it has finished.');
   });
 });
 

@@ -114,7 +114,6 @@ export interface UseSettingsHandlersParams {
   setImportInProgress: Dispatch<SetStateAction<boolean>>;
   setExtensionsInput: Dispatch<SetStateAction<string>>;
   setExcludePatternInput: Dispatch<SetStateAction<string>>;
-  openaiKeyStatus: SecretStatus | undefined;
   configLoaded: boolean;
   navigate: NavigateFunction;
   scanIntervalsRef: MutableRefObject<Record<number, number>>;
@@ -250,7 +249,6 @@ export function useSettingsHandlers(params: UseSettingsHandlersParams): UseSetti
     setImportInProgress,
     setExtensionsInput,
     setExcludePatternInput,
-    openaiKeyStatus,
     configLoaded,
     navigate,
     scanIntervalsRef,
@@ -654,7 +652,6 @@ export function useSettingsHandlers(params: UseSettingsHandlersParams): UseSetti
   // -------------------------------------------------------------------------
 
   const handleTestAIConnection = async () => {
-    const apiKey = settings.openaiApiKey.trim();
     if (!settings.enableAIParsing) {
       setOpenaiTestState({
         status: 'error',
@@ -662,24 +659,19 @@ export function useSettingsHandlers(params: UseSettingsHandlersParams): UseSetti
       });
       return;
     }
-    if (apiKey && !isValidOpenAIKey(apiKey)) {
-      setOpenaiKeyError('Invalid API key format.');
-      return;
-    }
-    if (!apiKey && !openaiKeyStatus?.set) {
+    // The server tests the saved AI servers, so a key still in the field would
+    // not be the one tested.
+    if (settings.openaiApiKey.trim()) {
       setOpenaiTestState({
         status: 'error',
-        message: 'API key not provided.',
+        message: 'Save the new key first. The test uses the saved settings.',
       });
       return;
     }
     setOpenaiTestState({ status: 'loading' });
     try {
-      const response = await api.testAIConnection(apiKey || undefined);
-      setOpenaiTestState({
-        status: 'success',
-        message: response.message || 'Connection successful.',
-      });
+      const { success, message } = await api.testAIConnection();
+      setOpenaiTestState({ status: success ? 'success' : 'error', message });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Connection failed.';
       setOpenaiTestState({
