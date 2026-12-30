@@ -151,6 +151,9 @@ type fileOwnershipVerdict struct {
 	// claims is what trashed books recorded of the files, set when only such
 	// books own them.
 	claims map[string][]trashedClaim
+	// byFile, set on a skip by who owns the files, is who has a record of each
+	// (readRefusedAsOwners).
+	byFile map[string]fileClaims
 }
 
 // asSkip is the record of the skip this verdict asks for; the caller returns it
@@ -270,6 +273,9 @@ func checkFileOwnership(book *Book) (fileOwnershipVerdict, error) {
 	if store == nil || book == nil {
 		return fileOwnershipVerdict{}, nil
 	}
+	if book.handBack.whole {
+		return ownRecordsVerdict(store, book)
+	}
 	segmentList := len(book.SegmentFiles) > 1
 	atPath, err := store.GetBookByFilePath(book.FilePath)
 	if err != nil {
@@ -310,7 +316,7 @@ func checkFileOwnership(book *Book) (fileOwnershipVerdict, error) {
 
 // verdictByOwners is steps 2 to 5 of checkFileOwnership: the verdict on book by
 // who owns its files. atPath is the book stored at book.FilePath, or nil.
-func verdictByOwners(store scannerStore, book *Book, atPath *database.Book) (fileOwnershipVerdict, error) {
+func verdictByOwners(store scannerStore, book *Book, atPath *database.Book) (verdict fileOwnershipVerdict, err error) {
 	segmentList := len(book.SegmentFiles) > 1
 	files, err := scannedFilesOf(book)
 	if err != nil {
@@ -384,6 +390,27 @@ func verdictByOwners(store scannerStore, book *Book, atPath *database.Book) (fil
 			fileOwners[f] = append(fileOwners[f], r.BookID)
 		}
 	}
+
+	defer func() {
+		if !verdict.skip {
+			return
+		}
+		verdict.byFile = make(map[string]fileClaims, len(scanned))
+		for f := range scanned {
+			var c fileClaims
+			for _, id := range fileOwners[f] {
+				if state[id] == ownerLive {
+					c.live = append(c.live, id)
+				} else {
+					c.trashed = append(c.trashed, id)
+				}
+			}
+			for _, r := range retired[f] {
+				c.retired = append(c.retired, r.holder)
+			}
+			verdict.byFile[f] = c
+		}
+	}()
 
 	if v, ok := retiredOnlyVerdict(scanned, fileOwners, retired); ok {
 		v.regroup, v.ownerPaths = ownerOfEachFile(scanned, fileOwners, state, anyLive), ownerPaths
