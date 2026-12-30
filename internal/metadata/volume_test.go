@@ -57,6 +57,13 @@ func TestDetectVolumeNumber_WordsAreNotNumerals(t *testing.T) {
 		"book xlix":                                49,
 		"Saga #iii":                                3,
 		"#1 in the Saga":                           1,
+		"The Primal Hunter: Book Seven":            7,
+		"Dune Book One The Machine":                1,
+		"Saga, part two of three":                  2,
+		"Book One Hundred":                         0,
+		"Book Twenty-One":                          0,
+		"a book one reads twice":                   0,
+		"Book Sevenfold":                           0,
 	} {
 		if got := DetectVolumeNumber(text); got != want {
 			t.Errorf("DetectVolumeNumber(%q) = %d, want %d", text, got, want)
@@ -107,6 +114,42 @@ func TestExtractSeriesFromVolumeString(t *testing.T) {
 				t.Fatalf("expected index %d, got %d", tc.expPosition, idx)
 			}
 		})
+	}
+}
+
+// "Book" and "Part" only end a series' name when a number follows them.
+func TestExtractSeriesFromVolumeString_MarkerIsAWord(t *testing.T) {
+	type got struct {
+		series string
+		number int
+	}
+	for text, want := range map[string]got{
+		"The Jungle Book":                  {},
+		"The Book Thief":                   {},
+		"The Graveyard Book":               {},
+		"A Part of Me":                     {},
+		"The Second Part of King Henry IV": {},
+		"The Black Book of Secrets":        {},
+		"The Jungle Book, Book 2":          {"The Jungle Book", 2},
+		"The Primal Hunter: Book Seven":    {"The Primal Hunter", 7},
+		"Dune Book II":                     {"Dune", 2},
+		"Saga, Volume 0":                   {"Saga", 0},
+	} {
+		series, number := extractSeriesFromVolumeString(text)
+		if (got{series, number}) != want {
+			t.Errorf("%q: got %q number %d, want %+v", text, series, number, want)
+		}
+	}
+}
+
+func TestProseVolumeNumber(t *testing.T) {
+	for text, want := range map[string]int{
+		"Book 3 of the Saga":                 3,
+		"She had a big Part Two in the play": 0,
+	} {
+		if got := proseVolumeNumber(text); got != want {
+			t.Errorf("proseVolumeNumber(%q) = %d, want %d", text, got, want)
+		}
 	}
 }
 
