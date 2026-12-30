@@ -147,6 +147,10 @@ var capabilities = []capability{
 		sinks: []string{"AsCapability[TrashLister]"}, methods: []string{"ListSoftDeletedBooks"}},
 	{name: "database.FileHashHolderLookup", class: forwardedRead, has: has[database.FileHashHolderLookup],
 		sinks: []string{"BooksHoldingFileHash"}, methods: []string{"BooksByFileHash"}},
+	// Both are metafetch.Store reads, promoted: the hash recorder lists the
+	// other rows naming a rewritten file.
+	{name: "database.BookFilePathLookup", class: forwardedRead, has: has[database.BookFilePathLookup],
+		sinks: []string{"AsCapability[database.BookFilePathLookup]"}, methods: []string{"BookFilesAtPath", "GetBookFileByPath"}},
 	// GetSeriesByID is a metafetch.Store read, promoted: DropDanglingSeriesRef
 	// resolves its getter through Unwrap-looking code that accepts the wrapper
 	// itself.
@@ -507,6 +511,7 @@ var nonStoreAssertions = map[string]string{
 	"assert ctx.Value(writeFailuresKey{}).(func(error))":            "a context value (metafetch.WithWriteFailures)",
 	"assert ctx.Value(noBackupKey{}).(bool)":                        "a context value",
 	"assert ctx.Value(renameAllowedKey{}).(bool)":                   "a context value (metafetch.RenameDecision: whether the apply's entry let the file work rename), not the store",
+	"assert entry.OverrideValue.(float64)":                          "a locked field's stored value",
 	"assert src.(metadata.ContextualSearch)":                        "a metadata source (not the store)",
 	"assert src.(interface{SupportsContextSearch() bool})":          "a metadata source (not the store)",
 	"assert c.(LoadReporter)":                                       "a cache, not the store",
