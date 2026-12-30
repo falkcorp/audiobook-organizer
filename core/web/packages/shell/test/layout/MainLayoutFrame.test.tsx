@@ -57,6 +57,17 @@ describe('MainLayoutFrame', () => {
     expect(screen.getByRole('button', { name: 'Batcave' })).toBeInTheDocument();
   });
 
+  it('keeps the page reachable after a click on a sidebar entry', () => {
+    render();
+    // Every entry closes the mobile drawer; closed already, it must stay closed.
+    // Open, it is an invisible modal on a wide screen: the page loses its roles.
+    for (let i = 0; i < 2; i++) {
+      fireEvent.click(screen.getByRole('button', { name: 'Batcave' }));
+      expect(screen.getByRole('main')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Collapse sidebar' })).toBeInTheDocument();
+    }
+  });
+
   it('renders with no banners', () => {
     renderWithProviders(
       <MainLayoutFrame navItems={items} topBar={() => null}>

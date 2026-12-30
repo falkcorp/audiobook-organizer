@@ -39,7 +39,10 @@ export function MainLayoutFrame({ children, navItems, topBar, banners }: MainLay
       <SidebarFrame
         items={navItems}
         open={mobileOpen}
-        onClose={handleDrawerToggle}
+        // Not the toggle: every sidebar click closes the mobile drawer, and on a
+        // wide screen, where it is not shown, a toggle would open it instead and
+        // hide the page from assistive technology behind it.
+        onClose={() => setMobileOpen(false)}
         drawerWidth={effectiveWidth}
         collapsed={sidebarCollapsed}
         onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
