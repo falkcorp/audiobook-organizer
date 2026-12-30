@@ -18,7 +18,7 @@ var (
 		regexp.MustCompile(`(?i)\bvol(?:ume)?\.?(\s*)(\d+|\pL+)`),
 		regexp.MustCompile(`(?i)\bbook\.?(\s*)(\d+|\pL+)`),
 		regexp.MustCompile(`(?i)\bbk\.?(\s*)(\d+|\pL+)`),
-		regexp.MustCompile(`(?i)\bpart\.?(\s*)(\d+|\pL+)`),
+		regexp.MustCompile(`(?i)\bpart(?:ie)?\.?(\s*)(\d+|\pL+)`),
 		regexp.MustCompile(`#(\s*)(\d+|\pL+)`),
 	}
 	seriesVolumeIndicatorRegex = regexp.MustCompile(`(?i)\b(vol(?:ume)?|book|bk|part)\b`)
@@ -70,9 +70,10 @@ func romanVolume(before, marker, gap, token, after string) int {
 		return 0
 	}
 	if len(token) == 1 {
-		// "Book I've", "Part X-ray".
+		// "Book I've", "Part X-ray". No word starts with "I-": "Volume I-World
+		// Apocalypse" is volume 1.
 		next, size := utf8.DecodeRuneInString(after)
-		if strings.ContainsRune("'’-", next) {
+		if strings.ContainsRune("'’-", next) && (next != '-' || token != "I") {
 			if r, _ := utf8.DecodeRuneInString(after[size:]); unicode.IsLetter(r) {
 				return 0
 			}
