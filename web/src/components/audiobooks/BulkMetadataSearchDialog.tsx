@@ -178,6 +178,8 @@ export function BulkMetadataSearchDialog({
   // awaiting and drops its UI updates if handleClose (or unmount) has moved it
   // on since.
   const sessionRef = useRef(0);
+  // The newest search wins: an answer for a book the user has moved past is dropped.
+  const searchSeqRef = useRef(0);
   const mountedRef = useRef(true);
   useEffect(() => {
     mountedRef.current = true;
@@ -239,6 +241,8 @@ export function BulkMetadataSearchDialog({
     ) => {
       if (!currentBook?.id) return;
       const session = sessionRef.current;
+      const seq = ++searchSeqRef.current;
+      const superseded = () => session !== sessionRef.current || seq !== searchSeqRef.current;
       setLoading(true);
       setOutcome(null);
       setResults([]);
@@ -255,7 +259,7 @@ export function BulkMetadataSearchDialog({
           undefined,
           anyAuthor ? { browse: true } : undefined
         );
-        if (session !== sessionRef.current) return;
+        if (superseded()) return;
         setResults(resp.results || []);
         setOutcome({
           query: searchQuery.trim(),
@@ -264,11 +268,11 @@ export function BulkMetadataSearchDialog({
           anyAuthor,
         });
       } catch (err) {
-        if (session !== sessionRef.current) return;
+        if (superseded()) return;
         toastRef.current(err instanceof Error ? err.message : 'Search failed', 'error');
         setResults([]);
       } finally {
-        if (session === sessionRef.current) setLoading(false);
+        if (!superseded()) setLoading(false);
       }
     },
     [currentBook?.id, currentBook?.author]
@@ -422,7 +426,10 @@ export function BulkMetadataSearchDialog({
     const bookId = currentBook.id;
     try {
       await api.markNoMatch(bookId);
-      if (isStale(session)) return;
+      if (isStale(session)) {
+        refreshAfterStaleWrite();
+        return;
+      }
       // The newer decision wins: a book marked no match drops its staged pick.
       unstage(bookId);
       setBookStatuses((prev) => new Map(prev).set(bookId, 'skipped'));

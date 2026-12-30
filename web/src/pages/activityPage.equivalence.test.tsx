@@ -17,6 +17,7 @@
  * filter block, and the shape of every feed request each control produces.
  */
 
+import { ACTIVITY_EVENT_TYPES, activityTypeLabel } from '../modules/books/activity/eventTypes';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -89,7 +90,7 @@ const entry = (o: Partial<ActivityEntry> = {}): ActivityEntry => ({
   id: 'entry-1',
   timestamp: '2026-11-20T12:00:00Z',
   tier: 'change',
-  type: 'book_added',
+  type: 'books.library.import',
   level: 'info',
   source: 'server',
   summary: 'Added Year One',
@@ -447,43 +448,27 @@ describe('Activity page: filters', () => {
     await waitFor(() => expect(lastFeedFilter().search).toBe('Bane'));
 
     await user.click(screen.getAllByRole('combobox')[0]);
-    await user.click(await screen.findByRole('option', { name: 'scan started' }));
-    await waitFor(() => expect(lastFeedFilter().type).toBe('scan_started'));
+    await user.click(await screen.findByRole('option', { name: 'Library Scan' }));
+    await waitFor(() => expect(lastFeedFilter().type).toBe('library.scan'));
 
     await user.click(screen.getAllByRole('combobox')[1]);
     await user.click(await screen.findByRole('option', { name: 'error' }));
     await waitFor(() => expect(lastFeedFilter().level).toBe('error'));
   });
 
-  it('lists exactly the fifteen event types, in order, behind an All Types entry', async () => {
+  it('lists exactly the event types, in order, behind an All Types entry', async () => {
     const user = userEvent.setup();
     renderPage();
     await user.click((await screen.findAllByRole('combobox'))[0]);
     const options = (await screen.findAllByRole('option')).map((o) => o.textContent);
-    expect(options).toEqual([
-      'All Types',
-      'book added',
-      'book updated',
-      'book deleted',
-      'book restored',
-      'tag written',
-      'metadata applied',
-      'scan started',
-      'scan completed',
-      'organize started',
-      'organize completed',
-      'import started',
-      'import completed',
-      'maintenance run',
-      'config changed',
-      'user action',
-    ]);
+    expect(options).toEqual(['All Types', ...ACTIVITY_EVENT_TYPES.map(activityTypeLabel)]);
+    expect(options).toContain('Metadata changed');
   });
 
   it('keeps a known ?type= and drops an unknown one', async () => {
-    renderPage(['/activity?type=scan_completed']);
+    renderPage(['/activity?type=library.scan']);
     await waitFor(() => expect(feedMock).toHaveBeenCalled());
-    expect(lastFeedFilter().type).toBe('scan_completed');
+    expect(lastFeedFilter().type).toBe('library.scan');
 
     feedMock.mockClear();
     renderPage(['/activity?type=caped_crusade']);
@@ -677,7 +662,7 @@ describe('Activity page: pending file operations banner', () => {
 describe('Activity page: undo', () => {
   const organized = entry({
     id: 'entry-org',
-    type: 'organize_completed',
+    type: 'books.library.organize',
     operation_id: 'op-organize-0001',
     summary: 'Organized the Batcave shelves',
   });
@@ -690,13 +675,13 @@ describe('Activity page: undo', () => {
     safe: 2,
   };
 
-  it('offers Undo only on an organize or metadata entry that names an operation', async () => {
+  it('offers Undo only on a line of an undoable job that names its operation', async () => {
     feedMock.mockResolvedValue({
       entries: [
         organized,
-        entry({ id: 'e-meta', type: 'metadata_applied', operation_id: 'op-meta', summary: 'Tagged the Joker' }),
-        entry({ id: 'e-add', type: 'book_added', operation_id: 'op-add', summary: 'Added Hush' }),
-        entry({ id: 'e-bare', type: 'organize_completed', summary: 'Organized with no operation' }),
+        entry({ id: 'e-meta', type: 'books.entities.author-merge', operation_id: 'op-meta', summary: 'Merged the Joker' }),
+        entry({ id: 'e-add', type: 'books.library.import', operation_id: 'op-add', summary: 'Added Hush' }),
+        entry({ id: 'e-bare', type: 'books.library.organize', summary: 'Organized with no operation' }),
       ],
       total: 4,
     });
@@ -707,7 +692,7 @@ describe('Activity page: undo', () => {
         name: 'Revert operation',
       }) !== null;
     expect(has('Organized the Batcave shelves')).toBe(true);
-    expect(has('Tagged the Joker')).toBe(true);
+    expect(has('Merged the Joker')).toBe(true);
     expect(has('Added Hush')).toBe(false);
     expect(has('Organized with no operation')).toBe(false);
   });
@@ -801,7 +786,7 @@ describe('Activity page: digests and batched entries', () => {
         entry({
           id: 'batch-1',
           summary: 'Shelved 3 books',
-          details: { batched: true, items: [{ type: 'book_added', summary: 'Shelved Zero Year' }] },
+          details: { batched: true, items: [{ type: 'books.library.import', summary: 'Shelved Zero Year' }] },
         }),
       ],
       total: 1,
