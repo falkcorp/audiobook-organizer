@@ -591,6 +591,7 @@ func TestOwnerGate_AccessWithoutOwnerFallsBack(t *testing.T) {
 		{"inactive is refused as such", coreauth.ErrInactiveUser, coreauth.ErrInactiveUser},
 		{"reset required is refused as such", coreauth.ErrResetRequired, coreauth.ErrResetRequired},
 		{"store down passes through for a 503", coreauth.ErrStoreUnavailable, coreauth.ErrStoreUnavailable},
+		{"a lost write race passes through for a 503", coreauth.ErrContended, coreauth.ErrContended},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			g.res.err = tc.err

@@ -41,6 +41,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as api from '../../../services/api';
 import type { AIScan, AIScanResult } from '../../../services/api';
 import { isAbortError } from '../../../utils/apiFetch';
+import { ApiTimeoutError } from '@mediacore/api-client';
 import { useRowSelection, type RowSelection } from '@mediacore/ui-kit';
 import { fetchAIScanResults, fetchAIScans } from './aiScanReads';
 
@@ -402,7 +403,8 @@ export function useAIScans(toast: Toast, active: boolean): AIScansLane {
       // 409: the scan was superseded (or a row applied) after it was loaded.
       // Re-read the history and rows so they show as they are now, instead of
       // leaving an Apply button that can only fail again.
-      const conflict = e instanceof api.ApiError && e.status === 409;
+      // A request that timed out may have been accepted: re-read for the same reason.
+      const conflict = (e instanceof api.ApiError && e.status === 409) || e instanceof ApiTimeoutError;
       if (stillOpen()) {
         setNotice({ severity: 'error', text });
         if (conflict) {
@@ -493,6 +495,13 @@ export function useAIScans(toast: Toast, active: boolean): AIScansLane {
       setNotice(null);
       reloadHistory();
       return started;
+    } catch (e: unknown) {
+      if (!(e instanceof ApiTimeoutError)) throw e;
+      // The request went out, so a scan may be running that the list does not
+      // show. Until a fresh list answers, Start could queue a second paid scan.
+      setHistory((h) => ({ ...h, loaded: false }));
+      reloadHistory();
+      throw new Error('The server did not answer. The scan may have started; re-reading the scan history.', { cause: e });
     } finally {
       startingRef.current = false;
       setStarting(false);

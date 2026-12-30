@@ -166,4 +166,18 @@ func TestStage12_ExtensionUnavailableOpensToNextMethod(t *testing.T) {
 			t.Fatalf("status %d, handler called %v, want 503 and not called", w.Code, got.called)
 		}
 	})
+
+	t.Run("a sign-in that kept losing to other writes answers 503 busy", func(t *testing.T) {
+		c2 = 0
+		svc := build(
+			sequenceExt{name: "wayne", err: fmt.Errorf("%w: conflict", auth.ErrContended), calls: &c1},
+			sequenceExt{name: "kane", err: auth.ErrNoCredential, calls: &c2})
+		w, got := serve(t, svc, request("", ""))
+		if w.Code != http.StatusServiceUnavailable || got.called || c2 != 0 {
+			t.Fatalf("status %d, handler called %v, next authenticator calls %d, want 503 and neither", w.Code, got.called, c2)
+		}
+		if !strings.Contains(w.Body.String(), `"code":"busy"`) || w.Header().Get("Retry-After") != "1" {
+			t.Fatalf("body %s, Retry-After %q, want busy and 1", w.Body, w.Header().Get("Retry-After"))
+		}
+	})
 }
