@@ -381,6 +381,11 @@ func planFixerEntries() []planEntry {
 			l.book("Start", 2)
 			return planCase{st: l.st, fx: l.fixer, roots: []string{l.root, l.downloads}}
 		}},
+		{id: fileHashFixerID, build: func(t *testing.T) planCase {
+			l := newFHLibrary(t)
+			l.file("Robin", 3<<20, l.head, nil)
+			return planCase{st: l.st, fx: l.fixer(), roots: []string{l.root}}
+		}},
 		{id: staleMergeMarksFixerID, build: func(t *testing.T) planCase {
 			l := newSMLibrary(t)
 			gone := l.add(smBook{state: "deleted", trashed: true, secs: hcHour})

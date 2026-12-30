@@ -284,6 +284,7 @@ var taskLedgerKinds = []tasks.Kind{
 	"books.repairs.maintenance.stale-merge-marks",
 	"books.repairs.maintenance.tag-franchise",
 	"books.repairs.maintenance.version-twin-metadata",
+	"books.repairs.maintenance.wrong-file-hashes",
 	"books.repairs.master-list-import",
 	"books.repairs.reconcile.missing-files",
 	"books.repairs.retired-versions",
