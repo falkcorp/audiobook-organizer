@@ -58,7 +58,7 @@
 #                                                                   objects in the entry, none displacing these.
 #
 # Only main saves a build cache, under
-# <os>-<arch>-gobuild-<flavour>-<go>-<go.sum>-main-<6-hour slot>, after
+# <os>-<arch>-gobuild2-<flavour>-<go>-<go.sum>-main-<6-hour slot>, after
 # pruning files no build of the job used (the save action's
 # prune-unused-minutes). A pull request restores main's newest entry and saves
 # nothing: per-PR entries were what crowded main's out of the 10 GB cache
