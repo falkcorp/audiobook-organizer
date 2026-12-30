@@ -267,6 +267,10 @@ type TaskRows interface {
 	// List is RunStore.List over the module's kinds: an empty q.Kinds is every
 	// kind the module registered, and a kind it did not register is refused.
 	List(ctx context.Context, q tasks.RunQuery) iter.Seq2[tasks.RunRecord, error]
+	// Run is RunStore.Get for a run of the module's kinds: a run of any other
+	// kind is refused, and one the store does not hold is tasks.ErrRunNotFound.
+	// It reads one row; finding a known run with List reads the history.
+	Run(ctx context.Context, id tasks.RunID) (tasks.RunRecord, error)
 	// Rows yields a run's stored rows in row-ID order.
 	Rows(ctx context.Context, id tasks.RunID) iter.Seq2[tasks.Row, error]
 	// ReplaceRows is RunStore.ReplaceRows: it makes the run's rows whose IDs

@@ -125,6 +125,10 @@ func (repairsPermRows) List(context.Context, tasks.RunQuery) iter.Seq2[tasks.Run
 	return func(func(tasks.RunRecord, error) bool) {}
 }
 
+func (repairsPermRows) Run(context.Context, tasks.RunID) (tasks.RunRecord, error) {
+	return tasks.RunRecord{}, tasks.ErrRunNotFound
+}
+
 func (repairsPermRows) Rows(context.Context, tasks.RunID) iter.Seq2[tasks.Row, error] {
 	return func(func(tasks.Row, error) bool) {}
 }

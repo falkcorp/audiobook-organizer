@@ -149,6 +149,12 @@ func TestModuleTaskRows_RefusesAnotherModulesRuns(t *testing.T) {
 	if err := firstError(tr.List(ctx, tasks.RunQuery{Kinds: []tasks.Kind{patrolKind, signalKind}})); !errors.Is(err, module.ErrTaskRowsForeign) {
 		t.Fatalf("List of an own and a foreign kind = %v, want ErrTaskRowsForeign", err)
 	}
+	if rec, err := tr.Run(ctx, f.signalRun); !errors.Is(err, module.ErrTaskRowsForeign) || rec.ID != "" {
+		t.Fatalf("Run of robin's run = %v, %v, want ErrTaskRowsForeign and no record", rec.ID, err)
+	}
+	if _, err := tr.Run(ctx, "nobody"); !errors.Is(err, tasks.ErrRunNotFound) {
+		t.Fatalf("Run of a run that does not exist = %v, want ErrRunNotFound", err)
+	}
 	if err := firstError(tr.Rows(ctx, f.signalRun)); !errors.Is(err, module.ErrTaskRowsForeign) {
 		t.Fatalf("Rows of robin's run = %v, want ErrTaskRowsForeign", err)
 	}

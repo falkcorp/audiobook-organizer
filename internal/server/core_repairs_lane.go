@@ -74,23 +74,13 @@ func (l coreRepairsLane) Outcomes(ctx context.Context, id tasks.RunID) iter.Seq2
 	return repairs.RowOutcomes(r.Checkpoints(ctx, id, repairs.RowOutcomePrefix))
 }
 
-// Params reads the run's stored params: the run-store handle lists, and has no
-// point read, so it lists the run's kind from the run's creation on.
+// Params reads the run's stored params, of a run the caller may view.
 func (l coreRepairsLane) Params(ctx context.Context, id tasks.RunID) (json.RawMessage, error) {
-	v, err := l.client().Get(ctx, id)
-	if err != nil {
+	if _, err := l.client().Get(ctx, id); err != nil {
 		return nil, err
 	}
-	q := tasks.RunQuery{Kinds: []tasks.Kind{v.Kind}, RunFilter: tasks.RunFilter{Since: v.Created, Limit: 1000}}
-	for rec, err := range l.rows().List(ctx, q) {
-		if err != nil {
-			return nil, err
-		}
-		if rec.ID == id {
-			return rec.Params, nil
-		}
-	}
-	return nil, tasks.ErrRunNotFound
+	rec, err := l.rows().Run(ctx, id)
+	return rec.Params, err
 }
 
 // coreOpRuns is operations.CoreRuns: the operation routes' read of a core run

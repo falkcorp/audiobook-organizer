@@ -865,6 +865,7 @@ func (s *Server) starter() taskstart.Starter { return taskstart.New(s.coreTaskCl
 // server reads.
 type TaskRows interface {
 	List(ctx context.Context, q tasks.RunQuery) iter.Seq2[tasks.RunRecord, error]
+	Run(ctx context.Context, id tasks.RunID) (tasks.RunRecord, error)
 	Rows(ctx context.Context, id tasks.RunID) iter.Seq2[tasks.Row, error]
 	Marks(ctx context.Context, id tasks.RunID) iter.Seq2[string, error]
 }

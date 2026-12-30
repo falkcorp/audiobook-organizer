@@ -76,23 +76,8 @@ type pointResult struct {
 
 // Read only the executor's stored result. The request never supplies a point name.
 func (r coreOpRuns) record(ctx context.Context, v tasks.RunView) (json.RawMessage, error) {
-	q := tasks.RunQuery{Kinds: []tasks.Kind{v.Kind}, RunFilter: tasks.RunFilter{Since: v.Created, Limit: 1000}}
-	for {
-		n := 0
-		for rec, err := range r.lane.rows().List(ctx, q) {
-			if err != nil {
-				return nil, err
-			}
-			if rec.ID == v.ID {
-				return rec.Result, nil
-			}
-			q.After = rec.ID
-			n++
-		}
-		if n < q.Limit {
-			return nil, tasks.ErrRunNotFound
-		}
-	}
+	rec, err := r.lane.rows().Run(ctx, v.ID)
+	return rec.Result, err
 }
 
 func (r coreOpRuns) liveResult(ctx context.Context, raw json.RawMessage) json.RawMessage {
