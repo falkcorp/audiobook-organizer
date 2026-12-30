@@ -875,6 +875,9 @@ type Book struct {
 	Narrator  string
 	Language  string
 	Publisher string
+	// Description is the file's own blurb (metadata.Metadata.BookDescription).
+	// It only ever fills a book that has none.
+	Description string
 	// Year is the release year the AI filename parse returned, and nothing
 	// else sets it: the scan derives no year of its own. Only the queued
 	// library.ai-parse saver (saveAIFieldsToPrimary) reads it, as a gap-fill
@@ -2176,6 +2179,7 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 				if bm.Publisher != "" {
 					books[idx].Publisher = bm.Publisher
 				}
+				books[idx].Description = bm.Description
 				if bm.SeriesName != "" {
 					books[idx].Series = bm.SeriesName
 				}
@@ -2302,6 +2306,7 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 				if bm.Publisher != "" {
 					books[idx].Publisher = bm.Publisher
 				}
+				books[idx].Description = bm.Description
 				if bm.SeriesName != "" {
 					books[idx].Series = bm.SeriesName
 				}
@@ -2365,6 +2370,7 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 					if meta.Publisher != "" {
 						books[idx].Publisher = meta.Publisher
 					}
+					books[idx].Description = meta.BookDescription()
 					seriesGuessDropped = singleFileSeries(&books[idx], meta, filePath, exts)
 					// Propagate custom organizer tags for re-linking
 					if meta.BookOrganizerID != "" {
@@ -4521,6 +4527,7 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 			Narrator:          nullablePtr(book.Narrator),
 			Language:          nullablePtr(book.Language),
 			Publisher:         nullablePtr(book.Publisher),
+			Description:       nullablePtr(book.Description),
 			ASIN:              nullablePtr(book.ASIN),
 			OpenLibraryID:     nullablePtr(book.OpenLibraryID),
 			HardcoverID:       nullablePtr(book.HardcoverID),
@@ -5830,6 +5837,12 @@ func applyScannerFields(dst *database.Book, scanned *database.Book, locked map[s
 	}
 	if scanned.Publisher != nil && !locked[database.FieldKeyPublisher] {
 		dst.Publisher = scanned.Publisher
+	}
+	// Gap-fill only: a stored description came from a provider or a person, and
+	// both are better than the text a file was made with.
+	if scanned.Description != nil && !locked[database.FieldKeyDescription] &&
+		(dst.Description == nil || strings.TrimSpace(*dst.Description) == "") {
+		dst.Description = scanned.Description
 	}
 	if scanned.ASIN != nil && !locked[database.FieldKeyASIN] {
 		dst.ASIN = scanned.ASIN

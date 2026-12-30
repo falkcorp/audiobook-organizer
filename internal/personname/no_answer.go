@@ -10,7 +10,7 @@ import (
 
 // noAnswerRe is a phrase that says a value is missing: "not specified", "N/A",
 // "Not found in filename", "unknown narrator".
-var noAnswerRe = regexp.MustCompile(`(?i)^(?:not (?:specified|available|found|provided|given|listed|mentioned|applicable|stated|identified|indicated|included)(?: (?:in|from) (?:the )?(?:file ?name|title|path))?|unspecified|n/a|unknown (?:author|narrator|publisher|series|title)|no (?:author|narrator|publisher|series|title)|(?:author|narrator|publisher|series|title) (?:unknown|not specified|not found|unspecified))$`)
+var noAnswerRe = regexp.MustCompile(`(?i)^(?:not (?:specified|available|found|provided|given|listed|mentioned|applicable|stated|identified|indicated|included)(?: (?:in|from) (?:the )?(?:file ?name|title|path))?|unspecified|n/a|unknown (?:author|narrator|publisher|series|title)|no (?:author|narrator|publisher|series|title)|(?:author|narrator|publisher|series|title)(?: name)? (?:unknown|unspecified|not (?:specified|available|found|provided|given|listed|mentioned))(?: (?:in|from) (?:the )?(?:file ?name|title|path))?)$`)
 
 // noAnswerWords are the single words that mean the same. A book can carry one
 // as its title.

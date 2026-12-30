@@ -27,6 +27,7 @@ type AssembledMetadata struct {
 	Genre          string
 	Language       string
 	Publisher      string
+	Description    string // the file's own blurb (Metadata.BookDescription)
 	ISBN13         string
 	ISBN10         string
 	FileCount      int
@@ -111,6 +112,7 @@ func AssembleBookMetadataWith(dirPath, firstFilePath string, fileCount int, tota
 		bm.Genre = tagMeta.Genre
 		bm.Language = tagMeta.Language
 		bm.Publisher = tagMeta.Publisher
+		bm.Description = tagMeta.BookDescription()
 		bm.ISBN13 = tagMeta.ISBN13
 		bm.ISBN10 = tagMeta.ISBN10
 	}

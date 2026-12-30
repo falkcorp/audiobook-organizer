@@ -130,3 +130,17 @@ func TestPreviewMetadataCandidate_BatchPreviewIsFillOnly(t *testing.T) {
 	assert.Contains(t, fieldsOf(picked), "description", "the hand-picked apply may overwrite")
 	assert.Contains(t, fieldsOf(picked), "narrator")
 }
+
+// Words the AI wrote for a missing value are no value: a match fills over them.
+func TestFilledString_NoAnswerIsBlank(t *testing.T) {
+	for _, s := range []string{"not specified", "Publisher name not found", "not provided", "N/A", " "} {
+		if FilledString(&s) {
+			t.Errorf("%q counts as filled", s)
+		}
+	}
+	for _, s := range []string{"Podium Audio", "Luke Daniels"} {
+		if !FilledString(&s) {
+			t.Errorf("%q counts as blank", s)
+		}
+	}
+}
