@@ -34,6 +34,7 @@ const PAGE_SEGMENTS = [
   'collections',
   'versions',
   'review',
+  'profile',
   'dedup',
 ];
 // A quoted or template string that starts with /<page segment> and then ends, or

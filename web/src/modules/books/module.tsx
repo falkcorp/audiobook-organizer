@@ -102,9 +102,17 @@ export const booksModule = defineModule(booksManifest, {
       lazy: page(() => import('../../components/review/ReviewWorkspace'), 'ReviewWorkspace'),
       title: 'Review',
     },
+    {
+      id: 'profile',
+      path: 'profile',
+      lazy: () => import('../../pages/Profile'),
+      title: 'Your profile',
+    },
     // The phone admin PWA (docs/plans/2026-12-06-mobile-admin-pwa.md): its own app, so outside the shell layout.
     { id: 'mobile', path: 'm/*', lazy: () => import('../../mobile/MobileApp'), title: 'Books Admin', layout: 'none' },
   ],
+
+  accountMenu: [{ id: 'profile', label: 'Your profile', to: 'profile' }],
 
   // booksNavItems minus the entries the shell owns (Dashboard, Activity, Diagnostics, System,
   // Users, Settings), in the same order, with the same selection rules. modules/books/
