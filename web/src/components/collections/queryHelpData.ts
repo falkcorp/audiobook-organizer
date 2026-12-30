@@ -18,7 +18,7 @@ export interface QueryFieldHelp {
  * and so a renamed index field fails QueryHelp.test.tsx (which reads the Go
  * sources) instead of the help quietly describing a field that no longer exists.
  *
- * Rating is omitted here because it is only available for sorting.
+ * `rating` is omitted here because it is only available for sorting.
  * See SORT_FIELDS and internal/playlist/evaluator.go.
  */
 export const QUERY_FIELD_HELP: readonly QueryFieldHelp[] = [
@@ -76,6 +76,24 @@ export const QUERY_FIELD_HELP: readonly QueryFieldHelp[] = [
     description: 'relative (-30d; units d, w, m, y) or absolute (YYYY-MM-DD) dates',
     group: 'per_user',
   },
+  {
+    name: 'user_rating_overall',
+    example: 'user_rating_overall:>=4',
+    description: 'your own stars, 0 to 5; books you have not rated never match',
+    group: 'per_user',
+  },
+  {
+    name: 'user_rating_story',
+    example: 'user_rating_story:>=4',
+    description: 'your own stars for the story',
+    group: 'per_user',
+  },
+  {
+    name: 'user_rating_performance',
+    example: 'user_rating_performance:>=4',
+    description: 'your own stars for the narration',
+    group: 'per_user',
+  },
 ];
 
 /** Query fields answered from one user's reading state, not from the book. */
@@ -84,7 +102,7 @@ export const PER_USER_FIELDS: readonly string[] = QUERY_FIELD_HELP.filter(
 ).map((f) => f.name);
 
 export const PER_USER_NOTE =
-  'These fields use the reading state of whoever is viewing the collection, so each person sees their own members, including in the Audiobookshelf app.';
+  'These fields use the reading state and ratings of whoever is viewing the collection, so each person sees their own members, including in the Audiobookshelf app.';
 
 export interface WorkedExample {
   title: string;

@@ -75,12 +75,30 @@ func perUserFilterMatches(state *database.UserBookState, node *FieldNode, now ti
 		return strings.EqualFold(status, node.Value)
 	case "progress_pct":
 		return numericFieldMatches(float64(state.ProgressPct), node)
+	case "user_rating_overall", "user_rating_story", "user_rating_performance":
+		// An unrated book has no number to compare: user_rating_overall:<3 is
+		// what the viewer rated low, not everything they never rated.
+		stars := viewerStars(state.Rating, node.Field)
+		return stars != nil && numericFieldMatches(*stars, node)
 	case "last_played":
 		// last_played:* is "has been played at all"; MatchTimeNode knows the form.
 		return MatchTimeNode(state.LastActivityAt, node, now)
 	default:
 		return false
 	}
+}
+
+func viewerStars(r *database.UserRating, field string) *float64 {
+	if r == nil {
+		return nil
+	}
+	switch field {
+	case "user_rating_story":
+		return r.Story
+	case "user_rating_performance":
+		return r.Performance
+	}
+	return r.Overall
 }
 
 func numericFieldMatches(got float64, node *FieldNode) bool {

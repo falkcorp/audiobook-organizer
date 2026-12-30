@@ -671,7 +671,7 @@ func refuseUnscopedPerUserTerms(f operations.FilterSpec) error {
 		}
 	}
 	if search.QueryNamesPerUserTerm(f.Search) {
-		return fmt.Errorf("the search %q names a per-user field (read_status, progress_pct, last_played) "+
+		return fmt.Errorf("the search %q names a per-user field (read_status, progress_pct, last_played, user_rating_*) "+
 			"and a background operation has no viewer to read it for; refusing to resolve it rather "+
 			"than target the whole library", f.Search)
 	}

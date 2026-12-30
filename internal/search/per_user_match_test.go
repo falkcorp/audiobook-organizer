@@ -239,3 +239,24 @@ func TestMatchPerUserFilters_UnstartedMatchesNoRowAndUnstartedRow(t *testing.T) 
 		t.Error("a book with no row must not match read_status:in_progress")
 	}
 }
+
+func TestMatchPerUserFilters_Ratings(t *testing.T) {
+	rated := &database.UserBookState{Rating: &database.UserRating{Overall: new(4.5), Story: new(2.0)}}
+	for _, tc := range []struct {
+		state *database.UserBookState
+		f     PerUserFilter
+		want  bool
+	}{
+		{rated, filter("user_rating_overall", "4.5", false), true},
+		{rated, filter("user_rating_story", "4.5", false), false},
+		{rated, filter("user_rating_story", "2", false), true},
+		{rated, filter("user_rating_performance", "0", false), false},
+		{rated, filter("user_rating_performance", "0", true), true},
+		{&database.UserBookState{}, filter("user_rating_overall", "0", false), false},
+		{nil, filter("user_rating_overall", "0", false), false},
+	} {
+		if got := MatchPerUserFilters(tc.state, []PerUserFilter{tc.f}, testNow); got != tc.want {
+			t.Errorf("%s:%s negated=%v = %v, want %v", tc.f.Node.Field, tc.f.Node.Value, tc.f.Negated, got, tc.want)
+		}
+	}
+}

@@ -35,7 +35,10 @@ import (
 //   - the reset tombstone (ProgressResetAt) is the later of the two and the
 //     discarded positions (ProgressResetPositions) are the union, newest kept,
 //     so offline replay cannot resurrect a position the user reset on either
-//     copy.
+//     copy;
+//   - the rating is combined on its own (database.CombineRatings): it is not
+//     listening, so a side that holds only a rating never takes the position
+//     or status, and never loses its rating to the side that does.
 //
 // The previous rule was "furthest ProgressPct wins", which let an old,
 // abandoned listen on one copy overwrite where the user actually is on the
@@ -57,6 +60,11 @@ import (
 // already happened, and treating it as live state would let a replayed follow
 // overwrite the survivor with an empty row whose LastActivityAt is newer.
 func hasCarryableState(st *database.UserBookState, positions []database.UserPosition) bool {
+	return hasListening(st, positions) || ratingOf(st).Rated()
+}
+
+// hasListening is hasCarryableState without the rating.
+func hasListening(st *database.UserBookState, positions []database.UserPosition) bool {
 	if len(positions) > 0 {
 		return true
 	}
@@ -65,6 +73,13 @@ func hasCarryableState(st *database.UserBookState, positions []database.UserPosi
 	}
 	return st.Status != "" || st.ProgressPct != 0 || st.TotalListenedSeconds != 0 ||
 		st.LastSegmentID != "" || st.HideFromContinueListening
+}
+
+func ratingOf(st *database.UserBookState) *database.UserRating {
+	if st == nil {
+		return nil
+	}
+	return st.Rating
 }
 
 // lastUpdate is a side's recency for the "newest wins" half of the rule.
@@ -106,8 +121,29 @@ func isFinished(st *database.UserBookState) bool {
 // planUserStateMerge applies the rule. loser must be carryable (the caller
 // checked); winner may be empty.
 func planUserStateMerge(userID, winnerBookID string, loser, winner userStateSide) userStateMergePlan {
+	plan := planListeningMerge(userID, winnerBookID, loser, winner)
+	if plan.state != nil {
+		plan.state.Rating = database.CombineRatings(ratingOf(winner.state), ratingOf(loser.state))
+	}
+	return plan
+}
+
+func planListeningMerge(userID, winnerBookID string, loser, winner userStateSide) userStateMergePlan {
 	plan := userStateMergePlan{loserFinished: isFinished(loser.state)}
-	if !hasCarryableState(winner.state, winner.positions) {
+	if !hasListening(loser.state, loser.positions) {
+		// Only a rating to carry: the survivor's listening stays as it is.
+		kept := loser.state
+		if winner.state != nil {
+			kept = winner.state
+		}
+		if kept != nil {
+			st := *kept
+			st.UserID, st.BookID = userID, winnerBookID
+			plan.state = &st
+		}
+		return plan
+	}
+	if !hasListening(winner.state, winner.positions) {
 		// Nothing on the survivor worth keeping: the loser's state moves over
 		// whole, preserving its FinishedAt (SetUserBookState keeps a caller's
 		// stamp).
@@ -276,7 +312,7 @@ func unionResetPositions(sides ...*database.UserBookState) []float64 {
 // from the ubs status index (PebbleStore.SetUserBookState), which keeps a
 // merged-away book out of "in progress" listings. The hide flag is cleared
 // too: it has been OR'd onto the survivor, and leaving it would make the row
-// look carryable to the next follow (hasCarryableState).
+// look carryable to the next follow (hasCarryableState). So is the rating.
 func drainedUserState(st database.UserBookState) *database.UserBookState {
 	st.Status = ""
 	st.StatusManual = false
@@ -284,6 +320,7 @@ func drainedUserState(st database.UserBookState) *database.UserBookState {
 	st.TotalListenedSeconds = 0
 	st.LastSegmentID = ""
 	st.HideFromContinueListening = false
+	st.Rating = nil
 	return &st
 }
 

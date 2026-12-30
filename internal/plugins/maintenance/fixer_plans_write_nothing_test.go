@@ -290,6 +290,13 @@ func planFixerEntries() []planEntry {
 			l.item("B0TEST0005", "Halfway There", "Pat Example", 600, "progress", 40, new(arsAudibleTS))
 			return planCase{st: l.store, fx: l.fixer, params: l.params()}
 		}},
+		{id: ownerRatingsFixerID, build: func(t *testing.T) planCase {
+			l := newORLib(t)
+			l.rated("one", 4)
+			l.rated("two", 2)
+			l.setState("two", database.UserBookState{Rating: &database.UserRating{Overall: new(5.0), RatedAt: arsAudibleTS}})
+			return planCase{st: l.store, fx: l.fixer, params: json.RawMessage(`{"user_id":"` + l.user + `"}`)}
+		}},
 		{id: lostCandidatesFixerID, build: func(t *testing.T) planCase {
 			l := newLCLib(t)
 			asin := "B00LOSTAS1"

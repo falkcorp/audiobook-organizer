@@ -5,7 +5,8 @@ package store
 
 import "time"
 
-// UpdateBookRatingRequest carries partial-update fields for user ratings.
+// UpdateBookRatingRequest carries partial-update fields for user ratings
+// (RatingEdit is its short name).
 // Each field uses a pointer so the caller can distinguish "omitted" (nil)
 // from "set to zero/empty" (non-nil pointing to zero value).
 // To clear a rating to NULL, set ClearOverall = true (etc.).

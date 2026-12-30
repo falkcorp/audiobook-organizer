@@ -12,7 +12,8 @@ import (
 )
 
 var csvHeader = []string{"title", "authors", "series", "series_number", "narrators", "length_hours", "status",
-	"finished_on", "last_activity_on", "progress_percent", "asin", "isbn", "source", "book_id"}
+	"finished_on", "last_activity_on", "progress_percent", "asin", "isbn", "source", "book_id",
+	"my_rating", "my_story_rating", "my_performance_rating", "my_notes"}
 
 // WriteCSV writes rows as a spreadsheet, dates as days in loc.
 func WriteCSV(w io.Writer, rows []Row, loc *time.Location) error {
@@ -29,7 +30,11 @@ func WriteCSV(w io.Writer, rows []Row, loc *time.Location) error {
 			hours = strconv.FormatFloat(float64(*r.DurationSeconds)/3600, 'f', 1, 64)
 		}
 		rec := []string{r.Title, strings.Join(r.Authors, "; "), r.Series, number, strings.Join(r.Narrators, "; "), hours, r.Status,
-			day(r.FinishedAt, loc), day(r.LastActivityAt, loc), strconv.Itoa(r.ProgressPct), r.ASIN, r.ISBN, r.Source, r.BookID}
+			day(r.FinishedAt, loc), day(r.LastActivityAt, loc), strconv.Itoa(r.ProgressPct), r.ASIN, r.ISBN, r.Source, r.BookID,
+			"", "", "", ""}
+		if my := r.Rating; my != nil {
+			rec = append(rec[:len(rec)-4], stars(my.Overall), stars(my.Story), stars(my.Performance), my.Notes)
+		}
 		for i := range rec {
 			rec[i] = plainCell(rec[i])
 		}
@@ -39,6 +44,13 @@ func WriteCSV(w io.Writer, rows []Row, loc *time.Location) error {
 	}
 	cw.Flush()
 	return cw.Error()
+}
+
+func stars(n *float64) string {
+	if n == nil {
+		return ""
+	}
+	return strconv.FormatFloat(*n, 'f', -1, 64)
 }
 
 func day(t *time.Time, loc *time.Location) string {

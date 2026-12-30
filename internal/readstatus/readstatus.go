@@ -57,7 +57,8 @@ type Store interface {
 // ErrStateUnreadable is returned when the stored user_book_state row could not
 // be read (I/O or decode error). That is NOT "no row yet": writing a fresh row
 // over it would silently drop the fields only the stored row carries (manual
-// status, hide-from-continue-listening, the progress-reset tombstone), so
+// status, hide-from-continue-listening, the progress-reset tombstone, the
+// rating), so
 // nothing is written. Handlers map it to 503.
 var ErrStateUnreadable = errors.New("readstatus: stored book state is unreadable")
 
@@ -277,6 +278,33 @@ func SetManualStatusAt(store Store, userID, bookID, status string, finishedOn *t
 	return state, nil
 }
 
+// SetRating changes the user's own rating of a book and returns it. It touches
+// nothing else on the row: rating a book is not listening to it, so status and
+// last activity stay, and a row made here has neither.
+func SetRating(store Store, userID, bookID string, edit database.RatingEdit) (*database.UserRating, error) {
+	if err := edit.Check(); err != nil {
+		return nil, err
+	}
+	defer database.LockUserBookState(userID, bookID)()
+	existing, err := store.GetUserBookState(userID, bookID)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s/%s: %w", ErrStateUnreadable, userID, bookID, err)
+	}
+	state := database.UserBookState{UserID: userID, BookID: bookID}
+	if existing != nil {
+		state = *existing
+	}
+	rating, changed := edit.Apply(state.Rating, time.Now())
+	if !changed {
+		return rating, nil
+	}
+	state.Rating = rating
+	if err := store.SetUserBookState(&state); err != nil {
+		return nil, err
+	}
+	return rating, nil
+}
+
 // ErrFinishDateNeedsFinished refuses a finish date with any other status.
 var ErrFinishDateNeedsFinished = errors.New("a finish date only goes with the status finished")
 
@@ -372,7 +400,7 @@ func RebuildUserBookState(store Store, userID, bookID string, apply bool) (Rebui
 	}
 	rep.WouldRebuild = true
 	rep.Rebuilt = rebuilt
-	rep.Lost = []string{"status_manual", "hide_from_continue_listening", "progress_reset_at", "progress_reset_positions", "finished_at"}
+	rep.Lost = []string{"status_manual", "hide_from_continue_listening", "progress_reset_at", "progress_reset_positions", "finished_at", "rating"}
 	if !apply {
 		return rep, nil
 	}

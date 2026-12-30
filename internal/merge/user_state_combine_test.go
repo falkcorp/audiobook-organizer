@@ -90,6 +90,19 @@ func TestCombineUserStates(t *testing.T) {
 		}
 	})
 
+	t.Run("a rating is carried without the listening", func(t *testing.T) {
+		absorbed := state("gone", "", 0, 0, time.Time{})
+		absorbed.Rating = &database.UserRating{Overall: new(4.0), RatedAt: t0}
+		got := CombineUserStates("keep", "book1", UserStateSide{State: absorbed},
+			UserStateSide{State: state("keep", database.UserBookStatusInProgress, 60, 100, t0), Positions: []database.UserPosition{pos("s2", 60, t0)}})
+		if !got.Carry || got.State == nil || got.State.Rating == nil || *got.State.Rating.Overall != 4 {
+			t.Fatalf("combination = %+v, want the rating carried", got)
+		}
+		if got.PositionsFromAbsorbed || got.State.ProgressPct != 60 || got.State.UserID != "keep" {
+			t.Errorf("combination = %+v, want the kept side's listening", got)
+		}
+	})
+
 	t.Run("the kept side has nothing: the absorbed state moves whole", func(t *testing.T) {
 		got := CombineUserStates("keep", "book1",
 			UserStateSide{State: state("gone", database.UserBookStatusInProgress, 33, 77, t0), Positions: []database.UserPosition{pos("s1", 33, t0)}},

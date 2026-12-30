@@ -133,7 +133,8 @@ func SameUserBookState(a, b *database.UserBookState) bool {
 		a.ProgressPct == b.ProgressPct &&
 		a.HideFromContinueListening == b.HideFromContinueListening &&
 		sameTimePtr(a.ProgressResetAt, b.ProgressResetAt) &&
-		slices.Equal(a.ProgressResetPositions, b.ProgressResetPositions)
+		slices.Equal(a.ProgressResetPositions, b.ProgressResetPositions) &&
+		a.Rating.Equal(b.Rating)
 }
 
 // SameUserPositions reports whether two position lists hold the same rows
