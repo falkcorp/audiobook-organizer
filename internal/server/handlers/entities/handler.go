@@ -11,6 +11,7 @@
 package entities
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -377,21 +378,10 @@ func (h *Handler) ListAuthors(c *gin.Context) {
 		return
 	}
 
-	resp, ok := h.authorsCache.Get("all")
-	if !ok {
-		built, err := h.authorSeriesService.ListAuthorsWithCounts()
-		if err != nil {
-			httputil.InternalError(c, "failed to list authors", err)
-			return
-		}
-		h.authorsCache.Set("all", built)
-		resp = built
-	}
-	if resp != nil {
-		var ok bool
-		if resp, ok = h.narrowAuthors(c, resp); !ok {
-			return
-		}
+	resp, err := h.AuthorList(c.Request.Context())
+	if err != nil {
+		httputil.InternalError(c, "failed to list authors", err)
+		return
 	}
 	if resp == nil || !q.Narrows() {
 		httputil.RespondWithOK(c, resp)
@@ -1039,21 +1029,10 @@ func (h *Handler) ListSeries(c *gin.Context) {
 		return
 	}
 
-	resp, hit := h.seriesCache.Get("all")
-	if !hit {
-		built, err := h.authorSeriesService.ListSeriesWithCounts()
-		if err != nil {
-			httputil.InternalError(c, "failed to list series", err)
-			return
-		}
-		h.seriesCache.Set("all", built)
-		resp = built
-	}
-	if resp != nil {
-		var ok bool
-		if resp, ok = h.narrowSeries(c, resp); !ok {
-			return
-		}
+	resp, err := h.SeriesList(c.Request.Context())
+	if err != nil {
+		httputil.InternalError(c, "failed to list series", err)
+		return
 	}
 	if resp == nil || !q.Narrows() {
 		httputil.RespondWithOK(c, resp)
@@ -1319,16 +1298,11 @@ func (h *Handler) ListNarrators(c *gin.Context) {
 		httputil.RespondWithInternalError(c, "database not initialized")
 		return
 	}
-	narrators, err := h.store.ListNarrators()
+	narrators, err := h.NarratorList(c.Request.Context())
 	if err != nil {
 		httputil.InternalError(c, "failed to list narrators", err)
 		return
 	}
-	hidden, ok := h.hiddenCredits(c)
-	if !ok {
-		return
-	}
-	narrators = visibleNarrators(hidden, narrators)
 	httputil.RespondWithOK(c, narrators)
 }
 
@@ -1338,16 +1312,11 @@ func (h *Handler) CountNarrators(c *gin.Context) {
 		httputil.RespondWithInternalError(c, "database not initialized")
 		return
 	}
-	narrators, err := h.store.ListNarrators()
+	narrators, err := h.NarratorList(c.Request.Context())
 	if err != nil {
 		httputil.InternalError(c, "failed to count narrators", err)
 		return
 	}
-	hidden, ok := h.hiddenCredits(c)
-	if !ok {
-		return
-	}
-	narrators = visibleNarrators(hidden, narrators)
 	httputil.RespondWithOK(c, gin.H{"count": len(narrators)})
 }
 
@@ -1452,6 +1421,60 @@ func (h *Handler) narrowAuthors(c *gin.Context, resp *audiobooks.AuthorWithCount
 		return nil, false
 	}
 	return ex.NarrowAuthors(resp), true
+}
+
+// AuthorList is every author with counts, as the audience of ctx sees them.
+// The answer may be the shared cached list: never change it in place.
+func (h *Handler) AuthorList(ctx context.Context) (*audiobooks.AuthorWithCountListResponse, error) {
+	resp, ok := h.authorsCache.Get("all")
+	if !ok {
+		var err error
+		if resp, err = h.authorSeriesService.ListAuthorsWithCounts(); err != nil {
+			return nil, err
+		}
+		h.authorsCache.Set("all", resp)
+	}
+	if resp == nil {
+		return nil, nil
+	}
+	ex, err := audiobooks.ExcludedFrom(h.store, audience.FromContext(ctx))
+	if err != nil {
+		return nil, fmt.Errorf("apply book visibility: %w", err)
+	}
+	return ex.NarrowAuthors(resp), nil
+}
+
+// SeriesList is AuthorList for series.
+func (h *Handler) SeriesList(ctx context.Context) (*audiobooks.SeriesWithCountsResponse, error) {
+	resp, ok := h.seriesCache.Get("all")
+	if !ok {
+		var err error
+		if resp, err = h.authorSeriesService.ListSeriesWithCounts(); err != nil {
+			return nil, err
+		}
+		h.seriesCache.Set("all", resp)
+	}
+	if resp == nil {
+		return nil, nil
+	}
+	ex, err := audiobooks.ExcludedFrom(h.store, audience.FromContext(ctx))
+	if err != nil {
+		return nil, fmt.Errorf("apply book visibility: %w", err)
+	}
+	return ex.NarrowSeries(resp), nil
+}
+
+// NarratorList is AuthorList for narrators, which carry no counts.
+func (h *Handler) NarratorList(ctx context.Context) ([]database.Narrator, error) {
+	narrators, err := h.store.ListNarrators()
+	if err != nil {
+		return nil, err
+	}
+	hidden, err := audiobooks.HiddenCreditsFrom(ctx, h.store)
+	if err != nil {
+		return nil, fmt.Errorf("apply book visibility: %w", err)
+	}
+	return visibleNarrators(hidden, narrators), nil
 }
 
 // narrowSeries is narrowAuthors for series.

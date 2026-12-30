@@ -311,13 +311,13 @@ this section. Read [every-job-beside-scan/README](every-job-beside-scan/README.m
 | --- | --- | --- | --- | --- |
 | 33a (done) | Download your reading history (CSV, JSON) | Sonnet | [mcp-server/TASK-01](mcp-server/TASK-01-reading-history-export.md) | No deps; useful without MCP |
 | 33b (done) | Playlist routes check `playlists.create`; viewers get it | Opus | [mcp-server/TASK-02](mcp-server/TASK-02-playlist-permission.md) | No deps |
-| 33c | (done) MCP endpoint, tool registry, `whoami`, `find_books`, `get_book` | Opus | [mcp-server/TASK-03](mcp-server/TASK-03-endpoint-and-registry.md) | No deps; off by default |
+| 33c (done) | MCP endpoint, tool registry, `whoami`, `find_books`, `get_book` | Opus | [mcp-server/TASK-03](mcp-server/TASK-03-endpoint-and-registry.md) | No deps; off by default |
 | 33d | Test the Cloudflare sign-in on a path | Claude | [mcp-server/TASK-04](mcp-server/TASK-04-access-spike.md) | Before 33e |
 | 33e | Accept the MCP path's own Access application | Opus | [mcp-server/TASK-05](mcp-server/TASK-05-access-path-audience.md) | After 33c, 33d |
-| 33f | The other read tools | Sonnet | [mcp-server/TASK-06](mcp-server/TASK-06-read-tools.md) | After 33a, 33c |
-| 33g | Mark books read or unread, with a date | Sonnet | [mcp-server/TASK-07](mcp-server/TASK-07-mark-books.md) | After 33c |
+| 33f (done) | The other read tools | Sonnet | [mcp-server/TASK-06](mcp-server/TASK-06-read-tools.md) | After 33a, 33c |
+| 33g (done) | Mark books read or unread, with a date | Sonnet | [mcp-server/TASK-07](mcp-server/TASK-07-mark-books.md) | After 33c |
 | 33h | Ratings per person, and the rating tool | Opus | [mcp-server/TASK-08](mcp-server/TASK-08-per-user-ratings.md) | Tool part after 33c; may need a rehearsal |
-| 33i | Playlist tools, dynamic ones included | Sonnet | [mcp-server/TASK-09](mcp-server/TASK-09-playlist-tools.md) | After 33b, 33f |
+| 33i (done) | Playlist tools, dynamic ones included | Sonnet | [mcp-server/TASK-09](mcp-server/TASK-09-playlist-tools.md) | After 33b, 33f |
 | 33j | History says who made an edit; book edit tools | Opus | [mcp-server/TASK-10](mcp-server/TASK-10-book-edits.md) | After 33c, 33l |
 | 33k | Import tools | Opus | [mcp-server/TASK-11](mcp-server/TASK-11-imports.md) | After 33j |
 | 33l | Per-person switches, key presets, setup page | Sonnet | [mcp-server/TASK-12](mcp-server/TASK-12-switches-and-setup.md) | After 33c |

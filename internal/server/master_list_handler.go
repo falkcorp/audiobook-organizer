@@ -277,14 +277,18 @@ func (s *Server) deleteMasterList(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"deleted": id})
 }
 
-// newReadingHistoryHandler wires the reading history routes. The typed
-// nil of a store with no Pebble under it is dropped here, not boxed.
-func (s *Server) newReadingHistoryHandler() *handlers.ReadingHistoryHandler {
-	var elsewhere readinghistory.ElsewhereStore
+// elsewhereStore lists the books read outside the library. The typed nil of a
+// store with no Pebble under it is dropped here, not boxed.
+func (s *Server) elsewhereStore() readinghistory.ElsewhereStore {
 	if st := database.NewMasterListStoreFromStore(s.storeForWiring()); st != nil {
-		elsewhere = st
+		return st
 	}
-	h := handlers.NewReadingHistoryHandler(s.storeForWiring(), elsewhere)
+	return nil
+}
+
+// newReadingHistoryHandler wires the reading history routes.
+func (s *Server) newReadingHistoryHandler() *handlers.ReadingHistoryHandler {
+	h := handlers.NewReadingHistoryHandler(s.storeForWiring(), s.elsewhereStore())
 	if um := s.UserMerge(); um != nil {
 		h.SetAdminRead(um, s.recordHistoryRead)
 	}

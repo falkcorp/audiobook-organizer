@@ -11,6 +11,7 @@ type whoamiOut struct {
 	On       []Group  `json:"groups_on" jsonschema:"kinds of tools this person allows AI apps to use"`
 	Off      []Group  `json:"groups_off" jsonschema:"kinds of tools switched off for AI apps"`
 	Tools    []string `json:"tools"`
+	Missing  []string `json:"tools_not_offered,omitempty" jsonschema:"each with the reason"`
 	SeeFiles bool     `json:"sees_file_paths"`
 }
 
@@ -27,8 +28,12 @@ func whoami() Tool {
 				out.Off = append(out.Off, g)
 			}
 		}
-		for _, t := range c.tools() {
-			out.Tools = append(out.Tools, t.Name)
+		for _, t := range registry() {
+			if why := c.lacks(t); why != "" {
+				out.Missing = append(out.Missing, t.Name+": "+why)
+			} else {
+				out.Tools = append(out.Tools, t.Name)
+			}
 		}
 		return out, nil
 	})

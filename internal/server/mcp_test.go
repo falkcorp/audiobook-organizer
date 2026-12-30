@@ -130,6 +130,14 @@ var mcpToolRoles = map[string][]string{
 	"whoami":     {auth.SeedRoleViewer, auth.SeedRoleEditor, auth.SeedRoleAdmin},
 	"find_books": {auth.SeedRoleViewer, auth.SeedRoleEditor, auth.SeedRoleAdmin},
 	"get_book":   {auth.SeedRoleViewer, auth.SeedRoleEditor, auth.SeedRoleAdmin},
+	"browse":     {auth.SeedRoleViewer, auth.SeedRoleEditor, auth.SeedRoleAdmin},
+	"my_reading": {auth.SeedRoleViewer, auth.SeedRoleEditor, auth.SeedRoleAdmin},
+	"mark_books": {auth.SeedRoleViewer, auth.SeedRoleEditor, auth.SeedRoleAdmin},
+
+	"list_playlists":        {auth.SeedRoleViewer, auth.SeedRoleEditor, auth.SeedRoleAdmin},
+	"get_playlist":          {auth.SeedRoleViewer, auth.SeedRoleEditor, auth.SeedRoleAdmin},
+	"save_playlist":         {auth.SeedRoleViewer, auth.SeedRoleEditor, auth.SeedRoleAdmin},
+	"change_playlist_books": {auth.SeedRoleViewer, auth.SeedRoleEditor, auth.SeedRoleAdmin},
 }
 
 func TestMCP_ToolsByRole(t *testing.T) {
@@ -204,7 +212,8 @@ func TestMCP_Transport(t *testing.T) {
 	who, refused := f.tool(t, key("narrow", string(auth.PermPlaylistsCreate)), "whoami", nil)
 	require.False(t, refused, who)
 	require.Contains(t, who, "key:narrow")
-	require.NotContains(t, who, "find_books")
+	require.Contains(t, who, `"tools":["whoami"]`)
+	require.Contains(t, who, "save_playlist: it needs the permission library.view")
 
 	f.srv.SetMCPEnabled(func() bool { return false })
 	require.Equal(t, http.StatusNotFound, post(f.member))
@@ -302,10 +311,55 @@ var mcpSweep = map[string]struct{ member, owner []map[string]any }{
 		member: []map[string]any{{"title": "Zebra Diary"}, {"id": sweepHidden}, {"id": sweepOpen}},
 		owner:  []map[string]any{{"id": sweepHidden}, {"title": "Zebra Diary"}},
 	},
+	"browse": {
+		member: []map[string]any{{"kind": "authors"}, {"kind": "series"}, {"kind": "narrators"}, {"kind": "tags"}},
+		owner:  []map[string]any{{"kind": "series"}},
+	},
+	"my_reading": {
+		member: []map[string]any{{}, {"status": []string{"finished", "unstarted", "in_progress"}}},
+		owner:  []map[string]any{{}},
+	},
+	"mark_books": {
+		member: []map[string]any{{"status": "read", "books": []any{map[string]any{"title": "Zebra Diary"}, map[string]any{"id": sweepHidden}}}},
+		owner:  []map[string]any{{"status": "read", "books": []any{map[string]any{"title": "Zebra Diary"}}}},
+	},
+	"list_playlists": {member: []map[string]any{{}}, owner: []map[string]any{{}}},
+	"get_playlist": {
+		member: []map[string]any{{"playlist": "member's"}, {"playlist": "Zebra list"}},
+		owner:  []map[string]any{{"playlist": "zebra list"}},
+	},
+	"save_playlist": {
+		member: []map[string]any{{"name": "by id", "books": []any{map[string]any{"id": sweepHidden}}}, {"name": "by rule", "status": "finished"},
+			{"name": "Zebra list", "books": []any{map[string]any{"id": sweepOpen}}}},
+		owner: []map[string]any{{"name": "o1", "books": []any{map[string]any{"title": "Zebra Diary"}}}, {"name": "o2", "title": "Zebra"}},
+	},
+	"change_playlist_books": {
+		member: []map[string]any{{"playlist": "member's", "action": "add", "books": []any{map[string]any{"title": "Zebra Diary"}}},
+			{"playlist": "member's", "action": "remove", "books": []any{map[string]any{"title": "Zebra Diary"}}}},
+		owner: []map[string]any{{"playlist": "Zebra list", "action": "add", "books": []any{map[string]any{"title": "Zebra Diary"}}}},
+	},
+}
+
+// seedSweep gives both people the hidden book in their own records: finished,
+// and on a playlist.
+func (f *mcpFixture) seedSweep(t *testing.T) {
+	t.Helper()
+	series, err := f.store.CreateSeries("Zebra Saga", nil)
+	require.NoError(t, err)
+	_, err = f.store.ModifyBook(sweepHidden, func(b *database.Book) error { b.SeriesID = &series.ID; return nil })
+	require.NoError(t, err)
+	f.indexBooks(t)
+	for who, token := range map[string]string{"member's": f.member, "Zebra list": f.admin} {
+		id := f.userID(t, token)
+		require.NoError(t, f.store.SetUserBookState(&database.UserBookState{UserID: id, BookID: sweepHidden, Status: database.UserBookStatusFinished, StatusManual: true}))
+		_, err := f.store.CreateUserPlaylist(&database.UserPlaylist{Name: who, Type: database.UserPlaylistTypeStatic, BookIDs: []string{sweepOpen, sweepHidden}, CreatedByUserID: id})
+		require.NoError(t, err)
+	}
 }
 
 func TestMCP_NoToolNamesAHiddenBook(t *testing.T) {
 	f := newMCPFixture(t)
+	f.seedSweep(t)
 	for _, name := range f.names(t, f.member) {
 		s, ok := mcpSweep[name]
 		require.True(t, ok, "%s has no hidden-book case in mcpSweep", name)
@@ -328,7 +382,7 @@ func TestMCP_AuthOffOffersReading(t *testing.T) {
 	srv.SetMCPEnabled(func() bool { return true })
 	f := &mcpFixture{hiddenSweep: &hiddenSweep{srv: srv}, web: httptest.NewServer(srv.router)}
 	t.Cleanup(f.web.Close)
-	require.ElementsMatch(t, []string{"whoami", "find_books", "get_book"}, f.names(t, ""))
+	require.ElementsMatch(t, []string{"whoami", "find_books", "get_book", "browse"}, f.names(t, ""))
 	who, refused := f.tool(t, "", "whoami", nil)
 	require.False(t, refused, who)
 	require.Contains(t, who, "the local user")

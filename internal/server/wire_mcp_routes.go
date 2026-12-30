@@ -8,22 +8,26 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/playlist"
 	"github.com/falkcorp/audiobook-organizer/internal/server/mcp"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 )
 
 // wireMCPRoutes registers the endpoint AI apps connect to. The routes take any
 // signed-in caller: each tool asks for its own permissions.
-func (s *Server) wireMCPRoutes(protected *gin.RouterGroup) {
+func (s *Server) wireMCPRoutes(protected *gin.RouterGroup, names mcp.Names) {
 	if s.audiobookService == nil {
 		return
 	}
 	h := mcp.New(&mcp.Deps{
-		Version: appVersion,
-		Enabled: func() bool { return s.mcpEnabled != nil && s.mcpEnabled() },
-		Caller:  s.mcpCaller(),
-		Library: s.audiobookService,
-		Store:   s.storeForWiring(),
+		Version:   appVersion,
+		Enabled:   func() bool { return s.mcpEnabled != nil && s.mcpEnabled() },
+		Caller:    s.mcpCaller(),
+		Library:   s.audiobookService,
+		Store:     s.storeForWiring(),
+		Names:     names,
+		Elsewhere: s.elsewhereStore(),
+		Playlists: playlist.NewService(s.storeForWiring(), s.SearchIndex),
 	})
 	protected.POST("/mcp", h.Serve)
 	// The protocol's other two methods, which a server that keeps no sessions
