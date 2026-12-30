@@ -4,6 +4,8 @@
 package handlers
 
 import (
+	"context"
+
 	"github.com/gin-gonic/gin"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
@@ -23,9 +25,12 @@ const organizeDeniedReason = "permission denied: " + string(auth.PermLibraryOrga
 type importOrganizer struct {
 	start   taskstart.Starter
 	rootDir string
-	// holds answers whether the caller holds a permission. nil holds nothing:
-	// a handler the server did not wire never organizes on a caller's say-so.
-	holds PermissionHolds
+}
+
+// of is what c's caller holds. A nil h holds nothing: a handler the server did
+// not wire never organizes on a caller's say-so.
+func (h PermissionHolds) of(c *gin.Context) func(auth.Permission) bool {
+	return func(p auth.Permission) bool { return h != nil && h(c, p) }
 }
 
 // enqueue queues a library.organize run for one freshly-imported
@@ -46,9 +51,9 @@ type importOrganizer struct {
 //
 // A failed start is reported, not inferred: the import succeeded, the organize
 // did not happen.
-func (o importOrganizer) enqueue(c *gin.Context, explicit bool, bookID string, authorResolved bool) (string, string) {
+func (o importOrganizer) enqueue(ctx context.Context, can func(auth.Permission) bool, explicit bool, bookID string, authorResolved bool) (string, string) {
 	importLog := logger.New("import")
-	if explicit && (o.holds == nil || !o.holds(c, auth.PermLibraryOrganize)) {
+	if explicit && !can(auth.PermLibraryOrganize) {
 		importLog.Warn("organize requested for book %s by a caller without %s; the book was imported but not organized",
 			logger.SanitizeLogValue(bookID), auth.PermLibraryOrganize)
 		return "", organizeDeniedReason
@@ -76,7 +81,7 @@ func (o importOrganizer) enqueue(c *gin.Context, explicit bool, bookID string, a
 		importLog.Warn("organize requested for book %s but root_dir is not set", logger.SanitizeLogValue(bookID))
 		return "", "root_dir is not configured"
 	}
-	opID, err := o.start.Start(c.Request.Context(), taskstart.Request{Kind: "books.library.organize", Params: libraryOrganizeParams{
+	opID, err := o.start.Start(ctx, taskstart.Request{Kind: "books.library.organize", Params: libraryOrganizeParams{
 		BookIDs: []string{bookID},
 		// An omitted organize followed the auto_organize setting, so no one chose
 		// this book and the audio gate holds it if its audio is bad; an explicit

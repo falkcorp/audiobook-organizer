@@ -63,7 +63,7 @@ func TestMCP_Switches(t *testing.T) {
 	require.Equal(t, http.StatusOK, code)
 	require.True(t, got.Data.Enabled)
 	require.Equal(t, "/api/v1/mcp", got.Data.Path)
-	require.Equal(t, map[string]bool{"edits": false, "read": true, "mine": true, "playlists": true}, got.on())
+	require.Equal(t, map[string]bool{"edits": false, "imports": false, "read": true, "mine": true, "playlists": true}, got.on())
 
 	// Off is off for the next call, for this person only, and says where to
 	// turn it on. The groups the body leaves out keep their setting.
@@ -71,7 +71,7 @@ func TestMCP_Switches(t *testing.T) {
 	require.Contains(t, f.names(t, f.member), "save_playlist")
 	code, got = f.access(t, f.member, http.MethodPut, route, `{"groups":{"playlists":false}}`)
 	require.Equal(t, http.StatusOK, code)
-	require.Equal(t, map[string]bool{"edits": false, "read": true, "mine": true, "playlists": false}, got.on())
+	require.Equal(t, map[string]bool{"edits": false, "imports": false, "read": true, "mine": true, "playlists": false}, got.on())
 	require.NotContains(t, f.names(t, f.member), "save_playlist")
 	text, refused := f.tool(t, f.member, "save_playlist", map[string]any{"name": "x"})
 	require.True(t, refused, text)
@@ -102,11 +102,11 @@ func TestMCP_Switches(t *testing.T) {
 	require.Equal(t, []string{"whoami"}, f.names(t, f.member))
 	_, got = f.access(t, f.member, http.MethodGet, route, "")
 	require.True(t, got.Data.Unreadable)
-	require.Equal(t, map[string]bool{"edits": false, "read": false, "mine": false, "playlists": false}, got.on())
+	require.Equal(t, map[string]bool{"edits": false, "imports": false, "read": false, "mine": false, "playlists": false}, got.on())
 	code, got = f.access(t, f.member, http.MethodPut, route, `{"groups":{"read":true}}`)
 	require.Equal(t, http.StatusOK, code)
 	require.False(t, got.Data.Unreadable)
-	require.Equal(t, map[string]bool{"edits": false, "read": true, "mine": false, "playlists": false}, got.on())
+	require.Equal(t, map[string]bool{"edits": false, "imports": false, "read": true, "mine": false, "playlists": false}, got.on())
 	require.Contains(t, f.names(t, f.member), "find_books")
 }
 

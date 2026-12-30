@@ -56,4 +56,5 @@ type Deps struct {
 	Elsewhere readinghistory.ElsewhereStore
 	Playlists *playlist.Service
 	Editor    Editor
+	Importer  Importer
 }

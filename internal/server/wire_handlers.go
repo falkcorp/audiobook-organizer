@@ -647,7 +647,7 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	s.wireCatalogRoutes(protected)
 	s.wireAudiobooksRoutes(protected, audiobooksH)
 	s.wireFeedbackRoutes(protected)
-	s.wireMCPRoutes(protected, entitiesH, audiobooksH, metadataH)
+	s.wireMCPRoutes(protected, entitiesH, audiobooksH, metadataH, &mcpImporter{s: s, folders: importFolderH, organizes: autoOrganize})
 	s.wireMetadataRoutes(protected, metadataH)
 
 	// Admin debug API: one-off field fixes of book / book_file rows with a

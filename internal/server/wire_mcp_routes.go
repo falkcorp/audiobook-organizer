@@ -19,7 +19,7 @@ import (
 
 // wireMCPRoutes registers the endpoint AI apps connect to. The routes take any
 // signed-in caller: each tool asks for its own permissions.
-func (s *Server) wireMCPRoutes(protected *gin.RouterGroup, names mcp.Names, books *audiobookshandler.Handler, meta *metadatahandler.Handler) {
+func (s *Server) wireMCPRoutes(protected *gin.RouterGroup, names mcp.Names, books *audiobookshandler.Handler, meta *metadatahandler.Handler, imports *mcpImporter) {
 	if s.audiobookService == nil {
 		return
 	}
@@ -33,6 +33,7 @@ func (s *Server) wireMCPRoutes(protected *gin.RouterGroup, names mcp.Names, book
 		Elsewhere: s.elsewhereStore(),
 		Playlists: playlist.NewService(s.storeForWiring(), s.SearchIndex),
 		Editor:    &mcpEditor{s: s, books: books, meta: meta},
+		Importer:  imports,
 	})
 	protected.POST("/mcp", h.Serve)
 	// The protocol's other two methods, which a server that keeps no sessions
