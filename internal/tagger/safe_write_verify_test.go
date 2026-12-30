@@ -468,6 +468,7 @@ type innerStore struct {
 
 func (*innerStore) GetBookFileByPath(string) (*database.BookFile, error)             { return nil, nil }
 func (*innerStore) UpdateBookFileHashes(string, string, string, string, int64) error { return nil }
+func (*innerStore) BookFilesAtPath(string) ([]database.BookFile, error)              { return nil, nil }
 
 // decoratedStore mirrors server.indexedStore: it embeds only database.Store,
 // so AppendFileEvent is not in its method set, and it opts in to capability

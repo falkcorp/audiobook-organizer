@@ -380,7 +380,7 @@ func WriteTagsSafe(path string, writeFn func(tmpPath string) error, opts WriteTa
 				logger.New("fileops").Warn("WriteTagsSafe: identity hash not computed; file_hash left unchanged: book_file_id=%s path=%s error=%v",
 					logger.SanitizeLogValue(opts.BookFileID), logger.SanitizeLogValue(path), herr)
 			}
-			if uerr := opts.Store.UpdateBookFileHashes(opts.BookFileID, preIdentityHash, postHash, identityHash, postSize); uerr != nil {
+			if uerr := updateHashesAtPath(opts.Store, opts.BookFileID, path, preIdentityHash, postHash, identityHash, postSize); uerr != nil {
 				logger.New("fileops").Warn("WriteTagsSafe: hash columns not updated; file was written and the ledger holds the record: book_file_id=%s path=%s error=%v",
 					logger.SanitizeLogValue(opts.BookFileID), logger.SanitizeLogValue(path), uerr)
 			}
