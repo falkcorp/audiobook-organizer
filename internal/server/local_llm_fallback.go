@@ -33,6 +33,8 @@ type localLLMFallback struct {
 	mu      sync.Mutex
 	release func() // the lease on the daemon, nil when none is held
 	calls   int    // calls in flight
+	early   int    // those that began without the lease and have not cleared
+	cleared int    // how often a start's cooldowns were cleared
 	idle    *time.Timer
 }
 
@@ -62,8 +64,8 @@ const localLLMStart = 20 * time.Second
 // ParseBatch implements scanner.AIParser.
 func (f *localLLMFallback) ParseBatch(ctx context.Context, filenames []string) ([]*aitypes.ParsedMetadata, error) {
 	held := f.begin()
-	defer f.end()
-	res, err := f.AIParser.ParseBatch(ctx, filenames)
+	defer func() { f.end(held) }()
+	res, err := f.ask(ctx, filenames)
 	if err == nil || errors.Is(ctx.Err(), context.Canceled) || !noEndpointServed(ctx, err) {
 		return res, err
 	}
@@ -79,13 +81,72 @@ func (f *localLLMFallback) ParseBatch(ctx context.Context, filenames []string) (
 		aiServicesLog.Warn("no AI endpoint answered and the local model server did not start: %v", serr)
 		return res, err
 	}
-	for _, ref := range refs {
-		f.ai.Router.ClearBench(ref)
-	}
+	f.clearBench(refs, held)
+	held = true
 	if ctx.Err() != nil {
 		return res, err // too late for this batch; the next one finds it running
 	}
-	return f.AIParser.ParseBatch(ctx, filenames)
+	return f.ask(ctx, filenames)
+}
+
+// maxStaleBenchAsks bounds how often one call is asked again over a stale
+// cooldown.
+const maxStaleBenchAsks = 3
+
+// ask is one ParseBatch, asked again when only a stale cooldown kept it from
+// the started server: a batch that had tried the server before it ran can report
+// that failure after another batch started it.
+func (f *localLLMFallback) ask(ctx context.Context, filenames []string) ([]*aitypes.ParsedMetadata, error) {
+	for n := 1; ; n++ {
+		starts := f.startsCleared()
+		res, err := f.AIParser.ParseBatch(ctx, filenames)
+		if err == nil || n == maxStaleBenchAsks || ctx.Err() != nil || !noEndpointServed(ctx, err) || !f.benchMayBeStale(starts) {
+			return res, err
+		}
+		refs := f.managedEndpoints()
+		if len(refs) == 0 || tried(err, refs) {
+			return res, err
+		}
+		for _, ref := range refs {
+			f.ai.Router.ClearBench(ref)
+		}
+	}
+}
+
+// tried reports whether err is from a call that did ask one of refs.
+func tried(err error, refs []integrations.Ref) bool {
+	ex, ok := errors.AsType[*coreai.ExhaustedError](err)
+	return ok && slices.ContainsFunc(ex.Attempts, func(a coreai.AttemptError) bool { return slices.Contains(refs, a.Endpoint) })
+}
+
+// clearBench ends the cooldown the server's endpoints got while it was not
+// running. The call now counts as one with the lease.
+func (f *localLLMFallback) clearBench(refs []integrations.Ref, held bool) {
+	for _, ref := range refs {
+		f.ai.Router.ClearBench(ref)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.cleared++
+	if !held {
+		f.early--
+	}
+}
+
+func (f *localLLMFallback) startsCleared() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.cleared
+}
+
+// benchMayBeStale reports whether a cooldown seen since cleared was read can be
+// from before the server ran: a call that began without it is still in flight,
+// or has cleared its own since. Any other cooldown is the running server's own
+// failure and stands.
+func (f *localLLMFallback) benchMayBeStale(cleared int) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.release != nil && (f.early > 0 || f.cleared != cleared)
 }
 
 // noEndpointServed reports whether err is that no endpoint could serve the
@@ -163,13 +224,20 @@ func (f *localLLMFallback) begin() bool {
 		f.idle.Stop()
 		f.idle = nil
 	}
+	if f.release == nil {
+		f.early++
+	}
 	return f.release != nil
 }
 
-// end counts a call out; the last one starts the idle clock.
-func (f *localLLMFallback) end() {
+// end counts a call out, held being begin's answer; the last one starts the
+// idle clock.
+func (f *localLLMFallback) end(held bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if !held {
+		f.early--
+	}
 	if f.calls--; f.calls == 0 && f.release != nil {
 		f.idle = time.AfterFunc(localLLMIdle, f.letGo)
 	}
