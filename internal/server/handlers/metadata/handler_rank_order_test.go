@@ -119,8 +119,8 @@ func TestApplyAudiobookMetadata_AppliesTheClickedRowOfTheReorderedList(t *testin
 	d.store.EXPECT().GetBookByID("b1").Return(&database.Book{ID: "b1", Title: "Sample Saga 1"}, nil)
 	d.mfs.EXPECT().RenamePreflight("b1", mock.Anything, mock.Anything).Return(nil)
 	var applied metafetch.MetadataCandidate
-	d.mfs.EXPECT().ApplyMetadataCandidate("b1", mock.Anything, mock.Anything).
-		Run(func(_ string, c metafetch.MetadataCandidate, _ []string) { applied = c }).
+	d.mfs.EXPECT().ApplyMetadataCandidateWithOptions("b1", mock.Anything, mock.Anything, mock.Anything).
+		Run(func(_ string, c metafetch.MetadataCandidate, _ []string, _ metafetch.ApplyOptions) { applied = c }).
 		Return(&metafetch.FetchMetadataResponse{Message: "applied", Book: &database.Book{ID: "b1"}}, nil)
 	d.pool.EXPECT().SubmitWithRename("b1", metafetch.Interactive, mock.Anything, mock.Anything).Return(true)
 	w = doReq(h.ApplyAudiobookMetadata, http.MethodPost, "/audiobooks/b1/apply-metadata",

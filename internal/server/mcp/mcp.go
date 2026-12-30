@@ -223,7 +223,9 @@ func (h *Handler) Serve(c *gin.Context) {
 		httputil.RespondWithNotFound(c, "page", c.FullPath())
 		return
 	}
-	call := &Call{Caller: h.deps.Caller(c), Ctx: c.Request.Context(), Deps: h.deps}
+	caller := h.deps.Caller(c)
+	// What a tool changes is recorded as done by this person through the app.
+	call := &Call{Caller: caller, Ctx: auth.WithVia(c.Request.Context(), caller.Via), Deps: h.deps}
 	call.on = h.groupsFor(call.Caller)
 	c.Header("Cache-Control", "no-store")
 	h.http.ServeHTTP(c.Writer, c.Request.WithContext(context.WithValue(call.Ctx, callKey{}, call)))

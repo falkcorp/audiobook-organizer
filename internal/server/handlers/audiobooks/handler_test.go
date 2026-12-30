@@ -1242,7 +1242,7 @@ func TestUndoMetadataChange_NoHistory(t *testing.T) {
 
 func TestUndoLastApply_NoHistory(t *testing.T) {
 	h, d := newHandler(t)
-	d.metaFetch.EXPECT().UndoLastApply("b1").Return(nil, metafetch.ErrNoApplyToUndo)
+	d.metaFetch.EXPECT().UndoLastApply("b1", (*database.ChangeActor)(nil)).Return(nil, metafetch.ErrNoApplyToUndo)
 	c, w := newCtx("POST", "/audiobooks/b1/undo-last-apply", nil, p("id", "b1"))
 	h.UndoLastApply(c)
 	if w.Code != http.StatusNotFound {

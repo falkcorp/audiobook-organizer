@@ -62,7 +62,7 @@ func TestUndoLastApply_RefusesWhenTheNewestApplysHistoryWasLost(t *testing.T) {
 	require.NotNil(t, updated, "the book write itself committed")
 	require.ErrorIs(t, errB, ErrApplyHistoryIncomplete)
 
-	res, err := svc.UndoLastApply(book.ID)
+	res, err := svc.UndoLastApply(book.ID, nil)
 	require.Error(t, err, "undo must refuse, result %+v", res)
 	require.ErrorIs(t, err, ErrApplyHistoryIncomplete)
 

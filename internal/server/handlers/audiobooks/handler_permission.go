@@ -43,14 +43,18 @@ func StrictPermissionHolds(c *gin.Context, p auth.Permission) bool {
 // trashGrants is what the caller may do to books' place in the library, for the
 // batch service to judge each row against (batch.TrashGrants).
 func (h *Handler) trashGrants(c *gin.Context) *batch.TrashGrants {
-	holds := h.permHolds
-	if holds == nil {
-		holds = StrictPermissionHolds
-	}
 	return &batch.TrashGrants{
-		Trash:   holds(c, auth.PermLibraryDelete),
-		Restore: holds(c, auth.PermLibraryOrganize),
+		Trash:   h.holdsPerm(c, auth.PermLibraryDelete),
+		Restore: h.holdsPerm(c, auth.PermLibraryOrganize),
 	}
+}
+
+// holdsPerm reports whether the caller holds p, answering nothing itself.
+func (h *Handler) holdsPerm(c *gin.Context, p auth.Permission) bool {
+	if h.permHolds == nil {
+		return StrictPermissionHolds(c, p)
+	}
+	return h.permHolds(c, p)
 }
 
 // SetPermissionCheck sets how the handler checks a permission it learns it

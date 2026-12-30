@@ -21,7 +21,7 @@ import {
   type SecretWrites,
 } from './configView';
 import { isSettled, type OperationV2Status } from '../utils/runStatus';
-import { ApiTimeoutError } from '@mediacore/api-client';
+import { ApiTimeoutError, unwrapData } from '@mediacore/api-client';
 import type {
   ApplyResult as RepairApplyResult,
   Row as RepairRow,
@@ -4631,13 +4631,14 @@ export interface MetadataChangeRecord {
   change_type: string;
   source?: string;
   changed_at: string;
+  /** Who made the change; only sent to people who may edit books, and only since 2026-12-30. */
+  by?: { user_id: string; name: string; via?: string };
 }
 
 export async function getBookMetadataHistory(bookId: string): Promise<MetadataChangeRecord[]> {
   const response = await apiFetch(`${API_BASE}/audiobooks/${bookId}/metadata-history`);
   if (!response.ok) throw await buildApiError(response, 'Failed to fetch metadata history');
-  const data = await response.json();
-  return data.history || [];
+  return unwrapData<{ items?: MetadataChangeRecord[] }>(await response.json()).items ?? [];
 }
 
 export async function undoLastApply(
@@ -4647,7 +4648,7 @@ export async function undoLastApply(
     method: 'POST',
   });
   if (!response.ok) throw await buildApiError(response, 'Failed to undo last apply');
-  return response.json();
+  return unwrapData(await response.json());
 }
 
 export async function undoMetadataChange(
@@ -4661,7 +4662,7 @@ export async function undoMetadataChange(
     }
   );
   if (!response.ok) throw await buildApiError(response, 'Failed to undo change');
-  return response.json();
+  return unwrapData(await response.json());
 }
 
 // Batch metadata candidate types and functions

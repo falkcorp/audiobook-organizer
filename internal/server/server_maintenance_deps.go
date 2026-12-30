@@ -1122,7 +1122,7 @@ func (r transcriptionRunner) ApplyTranscriptionCandidate(_ context.Context, book
 	// only once something actually gates on it.
 	//
 	// No RenamePreflight here, and deliberately so: no rename follows this
-	// write. ApplyMetadataCandidate writes the database only; the file sequel
+	// write. ApplyMetadataCandidateWithOptions writes the database only; the file sequel
 	// (FinishApplyFileWork: cover download, rename, tags) is queued by the
 	// caller, and neither this method nor its only caller
 	// (maintenance.auto-match-transcribed) queues one. The preflight predicts

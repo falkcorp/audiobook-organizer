@@ -406,11 +406,11 @@ func TestUndoFieldChange_MarksTheBookForWriteBack(t *testing.T) {
 	before := *book
 	updated, err := store.ModifyBook(book.ID, func(b *database.Book) error { b.Publisher = new("Wrong House"); return nil })
 	require.NoError(t, err)
-	_, err = database.RecordBookEditHistory(store, &before, updated, database.ChangeTypeManual, "manual", *updated.UpdatedAt, nil)
+	_, err = database.RecordBookEditHistory(store, &before, updated, database.ChangeTypeManual, "manual", *updated.UpdatedAt, nil, nil)
 	require.NoError(t, err)
 	require.Nil(t, updated.MetadataUpdatedAt, "fixture: not marked yet")
 
-	_, err = svc.UndoFieldChange(book.ID, "publisher")
+	_, err = svc.UndoFieldChange(book.ID, "publisher", nil)
 	require.NoError(t, err)
 	after, err := store.GetBookByID(book.ID)
 	require.NoError(t, err)

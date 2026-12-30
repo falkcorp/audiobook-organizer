@@ -398,7 +398,7 @@ func TestSwappedTitleAuthorFixer_ApplyAndRevert(t *testing.T) {
 	require.NotEmpty(t, hist, "a title history row is recorded")
 	require.Equal(t, swappedFixerID, hist[0].Source)
 	// Undo-last-apply refuses the batch: its credits live in the op journal.
-	_, uerr := metafetch.NewService(l.store).UndoLastApply(l.ids["swap"])
+	_, uerr := metafetch.NewService(l.store).UndoLastApply(l.ids["swap"], nil)
 	require.Error(t, uerr)
 	require.Equal(t, "Ultimate Level 1: Divine Creation", l.book("swap").Title)
 
@@ -1067,8 +1067,8 @@ func TestSwappedTitleAuthorFixer_RevertAfterHandPickedApplyKeepsThePersonsTitle(
 	require.Equal(t, 1, out.Applied, "outcomes %v", out.ByOutcome)
 	id := l.ids["swap"]
 
-	_, err := metafetch.NewService(l.store).ApplyMetadataCandidate(id,
-		metafetch.MetadataCandidate{Title: "Ultimate Level One", Source: "audible"}, []string{"title"})
+	_, err := metafetch.NewService(l.store).ApplyMetadataCandidateWithOptions(id,
+		metafetch.MetadataCandidate{Title: "Ultimate Level One", Source: "audible"}, []string{"title"}, metafetch.ApplyOptions{AllowRetired: true})
 	require.NoError(t, err)
 	require.Equal(t, "Ultimate Level One", l.book("swap").Title)
 	st := fieldStateOf(mustStates(t, l, "swap"), database.FieldKeyTitle)

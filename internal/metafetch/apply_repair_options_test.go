@@ -163,6 +163,6 @@ func TestUndoApplyBatch(t *testing.T) {
 
 	_, err = svc.UndoApplyBatch(id, "batch-a")
 	require.ErrorIs(t, err, ErrApplyAlreadyUndone)
-	_, err = svc.UndoLastApply(id)
+	_, err = svc.UndoLastApply(id, nil)
 	require.ErrorIs(t, err, ErrApplyAlreadyUndone)
 }

@@ -162,14 +162,14 @@ func TestAutoFilledStatusFixer_ApplyWritesOnlyTheStatusAndIsUndoable(t *testing.
 	// Undo last apply restores the earlier status: none for the first book,
 	// "pending" for the second.
 	svc := metafetch.NewService(l.st)
-	_, err = svc.UndoLastApply(l.plain)
+	_, err = svc.UndoLastApply(l.plain, nil)
 	require.NoError(t, err)
 	undone, err := l.st.GetBookByID(l.plain)
 	require.NoError(t, err)
 	require.Nil(t, before.MetadataReviewStatus)
 	assert.Nil(t, undone.MetadataReviewStatus, "restored to no status, as it was before")
 	assert.True(t, database.MetadataRuledNothing(undone.MetadataReviewStatus))
-	_, err = svc.UndoLastApply(l.pending)
+	_, err = svc.UndoLastApply(l.pending, nil)
 	require.NoError(t, err)
 	undone, err = l.st.GetBookByID(l.pending)
 	require.NoError(t, err)

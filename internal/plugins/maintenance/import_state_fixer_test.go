@@ -182,7 +182,7 @@ func TestImportStateFixer_ApplyWritesOnlyTheStateAndIsUndoable(t *testing.T) {
 
 	// "Undo last apply" puts back no state (a pointer to "" or nil, which the
 	// fixer reads the same).
-	_, err = metafetch.NewService(l.st).UndoLastApply(l.nilState)
+	_, err = metafetch.NewService(l.st).UndoLastApply(l.nilState, nil)
 	require.NoError(t, err)
 	undone := l.state(t, l.nilState)
 	assert.True(t, undone == nil || *undone == "", "restored to no state, got %v", undone)

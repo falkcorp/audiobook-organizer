@@ -251,6 +251,7 @@ type metadataStateStore interface {
 // used only by AudiobookService.UpdateAudiobook.
 type metadataStateSvc struct {
 	db metadataStateStore
+	by *database.ChangeActor // who the history rows name
 }
 
 func newMetadataStateSvc(db metadataStateStore) *metadataStateSvc {
@@ -278,6 +279,7 @@ func (mss *metadataStateSvc) recordChange(bookID, field, changeType, source stri
 		ChangeType:    changeType,
 		Source:        source,
 		ChangedAt:     time.Now(),
+		By:            mss.by,
 	}
 	if err := mss.db.RecordMetadataChange(record); err != nil {
 		slog.Warn("failed to record metadata change for /", "bookID", bookID, "field", field, "err", err)

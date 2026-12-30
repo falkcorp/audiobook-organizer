@@ -370,7 +370,7 @@ func TestApplyMetadata_RenameDecisionReachesTheFileJob(t *testing.T) {
 			if tc.preflight {
 				d.mfs.EXPECT().RenamePreflight("b1", mock.Anything, mock.Anything).Return(nil)
 			}
-			d.mfs.EXPECT().ApplyMetadataCandidate("b1", mock.Anything, mock.Anything).
+			d.mfs.EXPECT().ApplyMetadataCandidateWithOptions("b1", mock.Anything, mock.Anything, mock.Anything).
 				Return(&metafetch.FetchMetadataResponse{Message: "applied", Book: &database.Book{ID: "b1"}}, nil)
 			var gotMay *bool
 			d.pool.EXPECT().SubmitWithRename("b1", metafetch.Interactive, mock.Anything, mock.Anything).
@@ -410,7 +410,7 @@ func TestApplyMetadata_NoPolicyNoSkipNotice(t *testing.T) {
 	h, d := newHandler(t)
 	h.SetPermissionHolds(editorOfTags)
 	d.store.EXPECT().GetBookByID("b1").Return(&database.Book{ID: "b1"}, nil)
-	d.mfs.EXPECT().ApplyMetadataCandidate("b1", mock.Anything, mock.Anything).
+	d.mfs.EXPECT().ApplyMetadataCandidateWithOptions("b1", mock.Anything, mock.Anything, mock.Anything).
 		Return(&metafetch.FetchMetadataResponse{Message: "applied", Book: &database.Book{ID: "b1"}}, nil)
 	d.pool.EXPECT().SubmitWithRename("b1", metafetch.Interactive, false, mock.Anything).Return(true)
 	w := doReq(h.ApplyAudiobookMetadata, http.MethodPost, "/audiobooks/b1/apply-metadata",

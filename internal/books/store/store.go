@@ -1661,6 +1661,18 @@ type MetadataChangeRecord struct {
 	// (author_name, series), whose PreviousValue / NewValue hold display names.
 	PreviousRef *MetadataChangeRef `json:"previous_ref,omitempty"`
 	NewRef      *MetadataChangeRef `json:"new_ref,omitempty"`
+	// By is the signed-in person whose request made the change. Nil for a job
+	// or a scan, and for every row recorded before 2026-12-30.
+	By *ChangeActor `json:"by,omitempty"`
+}
+
+// ChangeActor is who made a change. The name is an account's, so it is served
+// only to callers who may edit books.
+type ChangeActor struct {
+	UserID string `json:"user_id"`
+	Name   string `json:"name"`
+	// Via names the AI app that acted for them; "" is the person directly.
+	Via string `json:"via,omitempty"`
 }
 
 // MetadataChangeRef is the id side of an author_name, series or narrator history row.

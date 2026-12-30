@@ -54,7 +54,7 @@ type cachedApplyReader interface {
 // production no longer used.
 type cachedApplyService interface {
 	cachedApplyReader
-	// ApplyMetadataCandidateWithOptions is ApplyMetadataCandidate; opts records
+	// ApplyMetadataCandidateWithOptions is ApplyMetadataCandidateWithOptions; opts records
 	// an owner-reviewed override of the certainty gate in the change history.
 	ApplyMetadataCandidateWithOptions(id string, candidate metafetch.MetadataCandidate, fields []string, opts metafetch.ApplyOptions) (*metafetch.FetchMetadataResponse, error)
 	// There is deliberately no cache-invalidation method here. The apply
@@ -1157,7 +1157,7 @@ func applyCachedCandidateForBookPhased(
 	pt.Since(metafetch.PhaseApplyDB, applyStart)
 
 	// Every later return is an applied outcome; carry the skipped locks on all
-	// of them. resp is non-nil on a nil error (ApplyMetadataCandidate's
+	// of them. resp is non-nil on a nil error (ApplyMetadataCandidateWithOptions's
 	// contract), but the mocks in this package's tests return (nil, nil), and a
 	// nil deref here would turn "no response" into a crashed op.
 	out := applyOutcome{Applied: true, Gate: plan.Gate, OwnerReviewed: plan.OwnerReviewed, OwnerReplace: plan.BulkReplace}.withPlan(plan)
@@ -1183,7 +1183,7 @@ func applyCachedCandidateForBookPhased(
 
 	if !writeBack || batch != nil {
 		// No file I/O and no tags were asked for, but the new cover is still
-		// downloaded: ApplyMetadataCandidate kept the previous cover_url until
+		// downloaded: ApplyMetadataCandidateWithOptions kept the previous cover_url until
 		// the image is on disk, and until 2026-09-12 nothing on this path ever
 		// fetched it, so a batch-applied book kept its old cover forever.
 		if err := svc.FinishApplyFileWorkTimed(ctx, id, pendingCover, false, false, metafetch.Unattended, checkpoint, pt); err != nil {

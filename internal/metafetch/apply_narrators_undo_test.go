@@ -68,7 +68,7 @@ func TestUndoLastApply_TakesBackTheNarratorCreditItAdded(t *testing.T) {
 	_, svc, book := narratorUndoFixture(t, "")
 	applyNarrator(t, svc, book, "John Reader")
 
-	res, err := svc.UndoLastApply(book.ID)
+	res, err := svc.UndoLastApply(book.ID, nil)
 	require.NoError(t, err)
 	require.Contains(t, res.Reverted, "narrator")
 	require.Empty(t, creditedNarrators(t, svc, book.ID))
@@ -91,7 +91,7 @@ func TestUndoFieldChange_TakesBackTheNarratorCreditItAdded(t *testing.T) {
 	_, svc, book := narratorUndoFixture(t, "")
 	applyNarrator(t, svc, book, "John Reader")
 
-	_, err := svc.UndoFieldChange(book.ID, "narrator")
+	_, err := svc.UndoFieldChange(book.ID, "narrator", nil)
 	require.NoError(t, err)
 	require.Empty(t, creditedNarrators(t, svc, book.ID))
 }
@@ -104,7 +104,7 @@ func TestUndoLastApply_RestoresTheExactNarratorCredits(t *testing.T) {
 	setCredits(t, store, book.ID, "Ann First", "Bea Second")
 	applyNarrator(t, svc, book, "John Reader")
 
-	_, err := svc.UndoLastApply(book.ID)
+	_, err := svc.UndoLastApply(book.ID, nil)
 	require.NoError(t, err)
 	require.Equal(t, []string{"Ann First", "Bea Second"}, creditedNarrators(t, svc, book.ID))
 }
@@ -115,7 +115,7 @@ func TestUndoLastApply_KeepsNarratorCreditsChangedSince(t *testing.T) {
 	applyNarrator(t, svc, book, "John Reader")
 	setCredits(t, store, book.ID, "John Reader", "Cal Later")
 
-	res, err := svc.UndoLastApply(book.ID)
+	res, err := svc.UndoLastApply(book.ID, nil)
 	require.NoError(t, err)
 	require.Equal(t, []string{"John Reader", "Cal Later"}, creditedNarrators(t, svc, book.ID))
 	require.True(t, res.NarratorCreditsLeft)
@@ -132,7 +132,7 @@ func TestUndoLastApply_KeepsAHandChangedNarrator(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	res, err := svc.UndoLastApply(book.ID)
+	res, err := svc.UndoLastApply(book.ID, nil)
 	require.NoError(t, err)
 	require.Contains(t, res.ChangedSince, "narrator")
 	require.Equal(t, []string{"Dee Hand"}, creditedNarrators(t, svc, book.ID))
@@ -150,7 +150,7 @@ func TestUndoLastApply_UnrecordedNarratorCreditsAreReported(t *testing.T) {
 	_, err = svc.RecordApplyHistory(before, after, nil, "audible")
 	require.NoError(t, err)
 
-	res, err := svc.UndoLastApply(book.ID)
+	res, err := svc.UndoLastApply(book.ID, nil)
 	require.NoError(t, err)
 	require.Contains(t, res.Reverted, "narrator")
 	require.Equal(t, []string{name}, creditedNarrators(t, svc, book.ID))
@@ -171,7 +171,7 @@ func TestUndoLastApply_RestoresNoValueAsNil(t *testing.T) {
 		Publisher: "Harbor Audio", Description: "A quiet place.", CoverURL: "https://covers.example/quiet.jpg", Source: "audible"}, nil)
 	require.NoError(t, err)
 
-	_, err = svc.UndoLastApply(book.ID)
+	_, err = svc.UndoLastApply(book.ID, nil)
 	require.NoError(t, err)
 	after, err := store.GetBookByID(book.ID)
 	require.NoError(t, err)
@@ -205,7 +205,7 @@ func TestUndoLastApply_BookRowOnlyApplyLeavesNothingBehind(t *testing.T) {
 		applied, err := store.GetBookFiles(book.ID)
 		require.NoError(t, err)
 
-		_, err = svc.UndoLastApply(book.ID)
+		_, err = svc.UndoLastApply(book.ID, nil)
 		require.NoError(t, err)
 		after, err := store.GetBookByID(book.ID)
 		require.NoError(t, err)

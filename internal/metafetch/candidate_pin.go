@@ -202,8 +202,10 @@ func (p CandidatePin) Matches(c MetadataCandidate) bool {
 }
 
 // ApplyOptions adjusts how ApplyMetadataCandidateWithOptions records an apply.
-// The zero value is ApplyMetadataCandidate.
+// The zero value is a hand-picked apply that refuses a retired book.
 type ApplyOptions struct {
+	// By is the person the change history names; nil for a job.
+	By *database.ChangeActor
 	// OwnerReviewed says the apply went through on an owner review although
 	// the bulk-apply certainty gate refused it. It alone decides that the
 	// override is recorded on every field's change-history row (in its
@@ -291,7 +293,7 @@ type ApplyOptions struct {
 	// because an overwriting apply that is not automatic (the review page's
 	// bulk "Replace existing") is still nobody picking THIS book. It is true
 	// only for one human click on one book: a single review row's pin
-	// (PinAllowsRetired) and the single-book dialog (ApplyMetadataCandidate and
+	// (PinAllowsRetired) and the single-book dialog (ApplyMetadataCandidateWithOptions and
 	// the handler's own options). The zero value refuses, so a new caller
 	// cannot write a retired book by forgetting a field.
 	AllowRetired bool

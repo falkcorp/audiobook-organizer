@@ -351,6 +351,13 @@ export const MetadataHistory = ({
                           >
                             {record.source || '—'}
                           </Typography>
+                          {record.by && (
+                            <Typography variant="caption" color="text.secondary" component="div">
+                              {record.by.via
+                                ? `${record.by.name}, through an AI app (${record.by.via.replace(/^key:/, 'key ')})`
+                                : record.by.name}
+                            </Typography>
+                          )}
                         </TableCell>
                         <TableCell>
                           <Typography

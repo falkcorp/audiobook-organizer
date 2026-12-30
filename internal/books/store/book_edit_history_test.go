@@ -24,7 +24,7 @@ func TestRecordBookEditHistory_NilVersusEmptyIsNotAChange(t *testing.T) {
 	before := &Book{ID: "b1", Title: "Old", Narrator: nil}
 	after := &Book{ID: "b1", Title: "New", Narrator: &empty}
 	s := &recStore{}
-	n, err := RecordBookEditHistory(s, before, after, ChangeTypeManual, "manual", time.Now(), nil)
+	n, err := RecordBookEditHistory(s, before, after, ChangeTypeManual, "manual", time.Now(), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +38,7 @@ func TestRecordBookEditHistory_ClearIsAChange(t *testing.T) {
 	v := "Reader"
 	s := &recStore{}
 	if _, err := RecordBookEditHistory(s, &Book{ID: "b1", Narrator: &v}, &Book{ID: "b1"},
-		ChangeTypeManual, "manual", time.Now(), nil); err != nil {
+		ChangeTypeManual, "manual", time.Now(), nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if len(s.rows) != 1 || s.rows[0].Field != "narrator" || *s.rows[0].NewValue != `""` {

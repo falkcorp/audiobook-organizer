@@ -1030,7 +1030,7 @@ func (mfs *Service) writeBackForBookTallied(ctx context.Context, id string, segm
 		book = libCopy
 	}
 
-	// The original book's credits, since that's where ApplyMetadataCandidate
+	// The original book's credits, since that's where ApplyMetadataCandidateWithOptions
 	// stores the updated associations.
 	artistStr, narratorStr := PeopleTags(mfs.db, originalBook)
 

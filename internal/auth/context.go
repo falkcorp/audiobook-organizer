@@ -22,6 +22,7 @@ const (
 	permissionsKey
 	methodKey
 	accessEmailKey
+	viaKey
 )
 
 // Method is how a request was authenticated: which verifier bound its
@@ -132,6 +133,23 @@ func UserFromContext(ctx context.Context) (*database.User, bool) {
 	}
 	u, ok := ctx.Value(userKey).(*database.User)
 	return u, ok && u != nil
+}
+
+// WithVia records the AI app acting for the calling user, for the change
+// history (ActorFromContext).
+func WithVia(ctx context.Context, via string) context.Context {
+	return context.WithValue(ctx, viaKey, via)
+}
+
+// ActorFromContext is the calling user as the change history names them, nil
+// when nobody is signed in or no request is behind ctx.
+func ActorFromContext(ctx context.Context) *database.ChangeActor {
+	u, ok := UserFromContext(ctx)
+	if !ok {
+		return nil
+	}
+	via, _ := ctx.Value(viaKey).(string)
+	return &database.ChangeActor{UserID: u.ID, Name: u.Username, Via: via}
 }
 
 // WithPermissions attaches the calling user's flattened permission

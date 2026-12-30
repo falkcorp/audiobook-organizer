@@ -209,7 +209,7 @@ func TestVersionTwinFixer_AppliedTwinCopyAndUndo(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, hist, "the apply journals metadata history")
 
-	_, err = metafetch.NewService(l.st).UndoLastApply(l.ids["p"])
+	_, err = metafetch.NewService(l.st).UndoLastApply(l.ids["p"], nil)
 	require.NoError(t, err)
 	p = l.get("p")
 	require.Empty(t, dcStr(p.Narrator), "undo reverts the filled narrator")

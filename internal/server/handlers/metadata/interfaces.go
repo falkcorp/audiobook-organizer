@@ -173,12 +173,11 @@ type QueuedApplyHistory interface {
 
 // MetadataApplier applies a chosen candidate to a book, on disk and in tags.
 type MetadataApplier interface {
-	ApplyMetadataCandidate(id string, candidate metafetch.MetadataCandidate, fields []string) (*metafetch.FetchMetadataResponse, error)
 	// RenamePreflight reports, before anything is written, that the rename in
 	// the file sequel that follows the apply is known to fail; the error wraps
 	// metafetch.ErrApplyFileWorkWouldFail. Read-only.
 	RenamePreflight(id string, candidate metafetch.MetadataCandidate, fields []string) error
-	// ApplyMetadataCandidateWithOptions is ApplyMetadataCandidate with
+	// ApplyMetadataCandidateWithOptions is ApplyMetadataCandidateWithOptions with
 	// options; the queued apply uses it to fix the history batch id.
 	ApplyMetadataCandidateWithOptions(id string, candidate metafetch.MetadataCandidate, fields []string, opts metafetch.ApplyOptions) (*metafetch.FetchMetadataResponse, error)
 	// FinishApplyFileWork is the shared file-side sequel to an apply: cover

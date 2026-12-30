@@ -281,7 +281,7 @@ func TestAuthorNamedSeriesFixer_UndoLastApplyRestoresLink(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 1, out.Applied, "%v", out.ByOutcome)
 
-	undo, err := metafetch.NewService(l.st).UndoLastApply(l.elantris)
+	undo, err := metafetch.NewService(l.st).UndoLastApply(l.elantris, nil)
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []string{"series_id", "series_sequence"}, undo.Reverted)
 	b, err := l.st.GetBookByID(l.elantris)
@@ -395,7 +395,7 @@ func TestAuthorNamedSeriesFixer_HoldsTheSeriesForTheUndo(t *testing.T) {
 	}
 	require.ErrorIs(t, l.st.DeleteSeries(l.junkSeries), database.ErrSeriesHeld)
 
-	undo, err := metafetch.NewService(l.st).UndoLastApply(l.elantris)
+	undo, err := metafetch.NewService(l.st).UndoLastApply(l.elantris, nil)
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []string{"series_id", "series_sequence"}, undo.Reverted)
 }
@@ -429,7 +429,7 @@ func TestSeriesUndo_RefusesALinkToADeletedSeries(t *testing.T) {
 			ansUnheldUnlink(t, l.st, opID, l.elantris)
 			switch path {
 			case "undo-last-apply":
-				res, err := metafetch.NewService(l.st).UndoLastApply(l.elantris)
+				res, err := metafetch.NewService(l.st).UndoLastApply(l.elantris, nil)
 				require.NoError(t, err)
 				assert.Contains(t, res.Failed, "series_id")
 				assert.Contains(t, res.FailedReasons["series_id"], "no longer exists")
@@ -471,7 +471,7 @@ func TestSeriesUndo_PositionIsNotWrittenIntoAnotherSeries(t *testing.T) {
 
 			switch path {
 			case "undo-last-apply":
-				u, err := metafetch.NewService(l.st).UndoLastApply(l.elantris)
+				u, err := metafetch.NewService(l.st).UndoLastApply(l.elantris, nil)
 				require.NoError(t, err)
 				assert.ElementsMatch(t, []string{"series_id", "series_sequence"}, u.ChangedSince)
 			case "op-revert":

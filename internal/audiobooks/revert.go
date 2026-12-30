@@ -1969,7 +1969,7 @@ func recordedModifyBook(db revertServiceStore, opID, id string, fn func(*databas
 		return updated, err
 	}
 	if _, herr := database.RecordBookEditHistory(revertHistoryRecorder{db, opID}, before, after,
-		metafetch.ChangeTypeApplyUndo, RevertHistorySource, at, nil); herr != nil {
+		metafetch.ChangeTypeApplyUndo, RevertHistorySource, at, nil, nil); herr != nil {
 		revertLog.Error("revert of operation %s restored book %s but its history was not fully recorded: %s",
 			logger.SanitizeLogValue(opID), logger.SanitizeLogValue(id), logger.SanitizeLogValue(herr.Error()))
 	}
@@ -2008,7 +2008,7 @@ func recordedModifyBookCredits(db revertServiceStore, m database.BookCreditsModi
 		return updated, err
 	}
 	if _, herr := database.RecordBookEditHistory(revertHistoryRecorder{db, opID}, before, after,
-		metafetch.ChangeTypeApplyUndo, RevertHistorySource, at, nil); herr != nil {
+		metafetch.ChangeTypeApplyUndo, RevertHistorySource, at, nil, nil); herr != nil {
 		revertLog.Error("revert of operation %s restored book %s but its history was not fully recorded: %s",
 			logger.SanitizeLogValue(opID), logger.SanitizeLogValue(id), logger.SanitizeLogValue(herr.Error()))
 	}
