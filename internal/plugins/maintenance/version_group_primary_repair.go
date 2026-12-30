@@ -48,9 +48,11 @@ import (
 // not read.
 //
 // Guards:
-//   - Groups with a member under books/itunes/**, or a member whose path or
-//     series is Doctor Who / Big Finish / Torchwood, are skipped whole and
-//     reported (skipped_itunes / skipped_owner_manual), before any ranking.
+//   - Groups with a member whose path or series is Doctor Who / Big Finish /
+//     Torchwood are skipped whole and reported (skipped_owner_manual), before
+//     any ranking. A group whose decision would write a member with a file
+//     under books/itunes/** is skipped the same way (skipped_itunes); one whose
+//     iTunes member keeps its flag is repaired.
 //   - DRY RUN by default. Only an explicit dry_run:false (or the older
 //     apply:true) writes; omitting both previews. The report lists every candidate group: each
 //     member's state, tier and where its chapter count came from, metadata
@@ -286,8 +288,8 @@ const vgPrimaryRepairHelp = "Repairs version groups with no primary or more than
 	"only a live, organized copy with all its files present under the library root can be primary, " +
 	"ranked m4b with chapters > m4b without > metadata > other formats. Groups whose better copy is " +
 	"outside the library, or with no such copy, are held and never written. The winner's EMPTY fields " +
-	"are filled from the best-metadata copy; nothing is overwritten. Groups touching books/itunes/** or " +
-	"Doctor Who / Big Finish / Torchwood are skipped and reported. DRY-RUN BY DEFAULT: only dry_run=false " +
+	"are filled from the best-metadata copy; nothing is overwritten. Groups where a copy in books/itunes/** would change, and " +
+	"Doctor Who / Big Finish / Torchwood groups, are skipped and reported. DRY-RUN BY DEFAULT: only dry_run=false " +
 	"(or apply=true) writes; a write needs group_ids, pauses a running library.scan through the scan " +
 	"stand-down (waiting until it parks) instead of refusing, and records metadata history after each " +
 	"write. limit caps the groups planned."
@@ -865,7 +867,8 @@ func (a *vgApplier) planGroup(ctx context.Context, loader versionprimary.Loader,
 		return g
 	}
 	g.planned = members
-	if kind, why, gerr := vgGroupGuard(a.store, a.seriesNames, a.paths, members); gerr != nil {
+	kind, why, itunes, gerr := vgGroupGuard(a.store, a.seriesNames, a.paths, members)
+	if gerr != nil {
 		g.Error = "guard: " + gerr.Error()
 		return g
 	} else if kind != "" {
@@ -929,6 +932,7 @@ func (a *vgApplier) planGroup(ctx context.Context, loader versionprimary.Loader,
 		}
 		g.DemotedIDs = append(g.DemotedIDs, g.DemoteNonLive...)
 	}
+	vgITunesGuard(itunes, &g)
 	return g
 }
 

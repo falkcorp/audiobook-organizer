@@ -51,6 +51,12 @@ func newVGPrimaryFixer(p *Plugin) *vgPrimaryFixer { return &vgPrimaryFixer{p: p}
 
 var _ repairs.Fixer = (*vgPrimaryFixer)(nil)
 
+// ITunesDatabaseOnly: the apply writes flags and empty fields in the database.
+// The framework would refuse every group that merely contains a book under
+// books/itunes/**; planGroup, which runs at plan and again at apply, refuses
+// the ones that would write it (vgITunesGuard).
+func (f *vgPrimaryFixer) ITunesDatabaseOnly() bool { return true }
+
 func (f *vgPrimaryFixer) ID() string    { return vgPrimaryFixerID }
 func (f *vgPrimaryFixer) Title() string { return "Pick the main version of each book" }
 func (f *vgPrimaryFixer) Description() string {
