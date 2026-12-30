@@ -4,6 +4,8 @@
 package scanner
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"encoding/binary"
 	"os"
@@ -18,6 +20,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
+	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 )
 
 // layoutFileSize keeps an MP3 small: its duration reader walks every byte of a
@@ -31,7 +34,8 @@ type layoutFile struct {
 	title, artist, album, track string
 	series, number              string // the SERIES and SERIES_INDEX tags
 	sec                         int
-	size                        int64 // corpusFileSize when 0
+	size                        int64  // corpusFileSize when 0
+	audioOf                     string // the path whose audio it holds, its own when ""
 }
 
 // id3Tags is an ID3v2.3 tag holding f's non-empty tags, nil when it has none.
@@ -72,6 +76,12 @@ func newLayoutImport(t *testing.T) *layoutImport {
 	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.SupportedExtensions = old }) })
 	config.SetForTest(func(c *config.Config) { c.SupportedExtensions = []string{".mp3", ".m4b"} })
 	ignoreMissingAudio(t)
+	// What stands for the audio follows the tags.
+	t.Cleanup(organizer.SetLateAudioHashForTesting(func(_ context.Context, path string) (string, error) {
+		data, err := os.ReadFile(path)
+		_, audio, _ := bytes.Cut(data, []byte("audio of "))
+		return string(bytes.TrimRight(audio, "\x00")), err
+	}))
 	li := &layoutImport{t: t, store: store, root: filepath.Join(t.TempDir(), "import"), secs: map[string]int{}}
 	stubChapterDurations(t, 0, li.secs)
 	return li
@@ -82,7 +92,7 @@ func (li *layoutImport) add(files ...layoutFile) {
 	for _, f := range files {
 		p := filepath.Join(li.root, f.path)
 		require.NoError(li.t, os.MkdirAll(filepath.Dir(p), 0o755))
-		require.NoError(li.t, os.WriteFile(p, append(id3Tags(f), "audio of "+f.path...), 0o644))
+		require.NoError(li.t, os.WriteFile(p, append(id3Tags(f), "audio of "+cmp.Or(f.audioOf, f.path)...), 0o644))
 		size := f.size
 		if size == 0 {
 			size = layoutFileSize
