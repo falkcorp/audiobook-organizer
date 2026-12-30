@@ -57,9 +57,12 @@ type revertFakeRows struct {
 	recs []tasks.RunRecord
 }
 
-func (r revertFakeRows) List(context.Context, tasks.RunQuery) iter.Seq2[tasks.RunRecord, error] {
+func (r revertFakeRows) List(_ context.Context, q tasks.RunQuery) iter.Seq2[tasks.RunRecord, error] {
 	return func(yield func(tasks.RunRecord, error) bool) {
 		for _, rec := range r.recs {
+			if !rec.Finished.IsZero() && rec.Finished.Before(q.EndedSince) {
+				continue
+			}
 			if !yield(rec, nil) {
 				return
 			}

@@ -236,10 +236,11 @@ type laterRun struct {
 // restore also undoes: the ones with a journal row stamped after it, and, for
 // writers without per-item journals, the ones that took a point of their own
 // or this one and were running since. The stamps are the journal clock's, in
-// wall-clock nanoseconds, so they compare with the time the point was taken.
+// wall-clock nanoseconds, so they compare with the time the point was taken. A
+// run that ended before the point is not asked for.
 func (s *Server) laterRuns(ctx context.Context, id string, p backup.PointPreview) ([]laterRun, error) {
 	out := []laterRun{}
-	q := tasks.RunQuery{RunFilter: tasks.RunFilter{Limit: 1000}}
+	q := tasks.RunQuery{RunFilter: tasks.RunFilter{EndedSince: p.TakenAt, Limit: 1000}}
 	for {
 		n := 0
 		for rec, err := range s.taskRows().List(ctx, q) {
@@ -250,9 +251,6 @@ func (s *Server) laterRuns(ctx context.Context, id string, p backup.PointPreview
 			q.After = rec.ID
 			if string(rec.ID) == id || !corerun.PlainID(string(rec.ID)) {
 				continue
-			}
-			if !rec.Finished.IsZero() && rec.Finished.Before(p.TakenAt) {
-				continue // it ended before the point was taken
 			}
 			changes, err := s.store.GetOperationChanges(string(rec.ID))
 			if err != nil {

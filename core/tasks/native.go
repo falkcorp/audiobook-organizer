@@ -679,6 +679,12 @@ func (r *nativeRuns) selectPage(ctx context.Context, q RunQuery, cursor *runHead
 func (r *nativeRuns) candidates(ctx context.Context, q RunQuery) iter.Seq2[runHead, error] {
 	var prefixes [][]byte
 	switch {
+	case !q.EndedSince.IsZero():
+		// The unfinished runs, then the ones the done index holds since then. In
+		// this order a run finishing meanwhile is met twice and never missed.
+		for _, s := range unfinishedStates() {
+			prefixes = append(prefixes, taskstore.StateIndexPrefix(string(s)))
+		}
 	case len(q.States) > 0:
 		for _, s := range q.States {
 			prefixes = append(prefixes, taskstore.StateIndexPrefix(string(s)))
@@ -710,8 +716,15 @@ func (r *nativeRuns) candidates(ctx context.Context, q RunQuery) iter.Seq2[runHe
 	}
 	return func(yield func(runHead, error) bool) {
 		seen := map[string]bool{}
+		sources := make([]iter.Seq2[string, error], 0, len(prefixes)+1)
 		for _, p := range prefixes {
-			for id, err := range r.st.IDs(ctx, p) {
+			sources = append(sources, r.st.IDs(ctx, p))
+		}
+		if !q.EndedSince.IsZero() {
+			sources = append(sources, r.doneSince(ctx, q.EndedSince))
+		}
+		for _, ids := range sources {
+			for id, err := range ids {
 				if err != nil {
 					if !yield(runHead{}, err) {
 						return
@@ -742,6 +755,20 @@ func (r *nativeRuns) candidates(ctx context.Context, q RunQuery) iter.Seq2[runHe
 	}
 }
 
+// doneSince yields the ids of the runs finished at or after from.
+func (r *nativeRuns) doneSince(ctx context.Context, from time.Time) iter.Seq2[string, error] {
+	return func(yield func(string, error) bool) {
+		for d, err := range r.st.DoneNewest(ctx, from, time.Time{}) {
+			if err != nil {
+				err = indexError(err)
+			}
+			if !yield(d.ID, err) {
+				return
+			}
+		}
+	}
+}
+
 // listMatches applies every RunQuery filter but the cursor.
 func listMatches(q RunQuery, h runHead) bool {
 	if len(q.Kinds) > 0 && !slices.Contains(q.Kinds, h.Kind) {
@@ -751,6 +778,9 @@ func listMatches(q RunQuery, h runHead) bool {
 		return false
 	}
 	if q.Parent != "" && h.Parent != q.Parent {
+		return false
+	}
+	if !q.EndedSince.IsZero() && !h.Finished.IsZero() && h.Finished.Before(q.EndedSince) {
 		return false
 	}
 	return q.Since.IsZero() || !h.Created.Before(q.Since)

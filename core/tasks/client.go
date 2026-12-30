@@ -127,8 +127,12 @@ type RunFilter struct {
 	States []RunState // empty = every state
 	Parent RunID      // non-empty = only the children of this run
 	Since  time.Time  // Created >= Since; zero = no bound
-	After  RunID      // keyset cursor: continue after this run in listing order
-	Limit  int        // 0 = 100; values above 1000 are clamped to 1000
+	// EndedSince keeps the runs that had not finished before it: Finished >=
+	// EndedSince, or no finish yet; zero = no bound. The store answers it from
+	// its indexes, so it costs the runs in that window, not the whole history.
+	EndedSince time.Time
+	After      RunID // keyset cursor: continue after this run in listing order
+	Limit      int   // 0 = 100; values above 1000 are clamped to 1000
 }
 
 // RunQuery is Client.Runs' query, GET /runs' and RunStore.List's: Kinds are
