@@ -4,6 +4,7 @@
 package audiobooks
 
 import (
+	"context"
 	"fmt"
 	"github.com/falkcorp/audiobook-organizer/internal/util"
 	"log/slog"
@@ -1078,7 +1079,7 @@ func (svc *AudiobookService) buildBookSummaryFilterWithLookupCount(f ListFilters
 	hasFPFilters := f.FingerprintStatus != "" || f.CoveragePercentMin != nil || f.CoveragePercentMax != nil
 	if len(remainingFF) > 0 || hasPerUser || hasFPFilters {
 		store := svc.store
-		userID := f.UserID
+		stateOf := svc.viewerStateReader(context.Background(), f.UserID)
 		// Per-user filters are built ONCE for the walk, with one "now" for every
 		// row. A parse failure (a bypassed boundary: the entry points validate)
 		// fails closed below, like a field filter that did not compile.
@@ -1134,8 +1135,7 @@ func (svc *AudiobookService) buildBookSummaryFilterWithLookupCount(f ListFilters
 				if perUserErr != nil {
 					return false // fail closed; see above
 				}
-				state, _ := store.GetUserBookState(userID, b.ID)
-				if !perUserM.matches(state) {
+				if !perUserM.matches(stateOf(b.ID)) {
 					return false
 				}
 			}

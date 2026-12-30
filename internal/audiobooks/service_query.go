@@ -783,9 +783,9 @@ func (svc *AudiobookService) queryAudiobooksBudgeted(ctx context.Context, limit 
 				return nil, 0, fmt.Errorf("invalid filter value: %w", err)
 			}
 			perUserFiltered := make([]database.Book, 0, len(filtered))
+			stateOf := svc.viewerStateReader(ctx, f.UserID)
 			for _, b := range filtered {
-				state, _ := svc.store.GetUserBookState(f.UserID, b.ID)
-				if perUserM.matches(state) {
+				if perUserM.matches(stateOf(b.ID)) {
 					perUserFiltered = append(perUserFiltered, b)
 				}
 			}
@@ -1216,7 +1216,8 @@ func (svc *AudiobookService) bleveSearchable() bool {
 // search.MatchPerUserFilters: Bleve is over-fetched up to
 // searchPostFilterWindow, each hit's per-user state is read and
 // matched, then offset/limit slicing is applied to the filtered
-// slice. Requires userID (the authenticated caller, plumbed in by
+// slice; with more hits than the window the index judges the filters
+// instead (searchPerUserInIndex), so none is missed. Requires userID (the authenticated caller, plumbed in by
 // GetAudiobooks via f.UserID); with no userID the filters are
 // skipped and a warning is logged rather than silently
 // over-suppressing results.
@@ -1329,7 +1330,6 @@ func (svc *AudiobookService) searchWithBleve(ctx context.Context, query string, 
 	}
 
 	window := postFilterWindow()
-	unscopedWindow := window
 	if restrictIDs != nil {
 		bleveQ = blevequery.NewConjunctionQuery([]blevequery.Query{bleveQ, blevequery.NewDocIDQuery(restrictIDs)})
 		// The scope bounds the hit count, so fetching len(restrictIDs) hits
@@ -1338,13 +1338,30 @@ func (svc *AudiobookService) searchWithBleve(ctx context.Context, query string, 
 	}
 
 	if len(perUser) > 0 && userID != "" && !config.AppConfig.DisablePerUserSearchFilters {
-		ids, _, err := svc.searchIndex.IDs(ctx, bleveQ, 0, window)
+		ids, candidates, err := svc.searchIndex.IDs(ctx, bleveQ, 0, window)
 		if err != nil {
 			return svc.indexSearchFailed(ctx, query, limit, offset, restrictIDs, err)
 		}
-		if restrictIDs == nil && len(ids) >= unscopedWindow {
-			slog.Warn("search: post-filter window exhausted; results beyond it are truncated",
-				"window", unscopedWindow)
+		if restrictIDs == nil && candidates > uint64(len(ids)) {
+			// More candidates than the window (read_status:finished alone has the
+			// whole library), so the matches may lie past it: let the index judge
+			// the per-user terms, which needs no window.
+			page, total, err := svc.searchPerUserInIndex(ctx, bleveQ, limit, offset, userID, perUser, now)
+			if err == nil {
+				books, err := svc.hydrateSearchHits(page, mode)
+				if err != nil {
+					return nil, 0, err
+				}
+				if books == nil {
+					books = []database.Book{}
+				}
+				return books, total, nil
+			}
+			if cerr := ctx.Err(); cerr != nil {
+				return nil, 0, cerr
+			}
+			perUserSearchLog.Warn("search: post-filter window exhausted; results beyond it are truncated: window=%d err=%s",
+				window, logger.SanitizeLogValue(err.Error()))
 		}
 		// Judge every candidate by id, load no book yet: a small candidate list is
 		// read one state row per id, a larger one (or any on a store that can list)
@@ -1383,8 +1400,8 @@ func (svc *AudiobookService) searchWithBleve(ctx context.Context, query string, 
 		}
 		// perUserTotal is counted BEFORE the offset/limit slice above, so it is
 		// the number of matches, not the page length. It is exact unless the
-		// over-fetch window was exhausted (warned about above), in which case
-		// it is a lower bound — Bleve's own total cannot be used here because
+		// over-fetch window was exhausted and the index could not judge the
+		// filters (warned about above), in which case it is a lower bound — Bleve's own total cannot be used here because
 		// the per-user predicate is evaluated in Go, outside the index.
 		return filtered, perUserTotal, nil
 	}

@@ -5,6 +5,7 @@ package server
 
 import (
 	"net/http"
+	"slices"
 
 	"github.com/gin-gonic/gin"
 
@@ -68,6 +69,11 @@ func (s *Server) mcpCaller() func(*gin.Context) mcp.Caller {
 		caller.Via = string(servermiddleware.CurrentAuthMethod(own))
 		if k, ok := servermiddleware.CurrentAPIKey(own); ok {
 			caller.Via = "key:" + k.Name
+		}
+		if servermiddleware.CurrentAuthMethod(own) == auth.MethodAPIKey {
+			caller.ViewOnly = !slices.ContainsFunc(auth.All(), func(p auth.Permission) bool {
+				return p != auth.PermLibraryView && caller.Can(p)
+			})
 		}
 		return caller
 	}

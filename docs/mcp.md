@@ -78,7 +78,9 @@ An app cannot start a scan or import a whole folder tree.
 ## Claude Code
 
 1. On your profile page, create an API key. "AI, read only", "AI, playlists" and "AI, editor"
-   fill in the scopes. A key can only have scopes your role has.
+   fill in the scopes. A key can only have scopes your role has. With "AI, read only"
+   (`library.view` and nothing else) the app is offered no tool that changes anything, so it
+   cannot mark books either; "AI, playlists" can.
 2. Run this with your key:
 
 ```bash

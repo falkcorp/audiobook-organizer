@@ -104,6 +104,17 @@ func (m *MixedQuery) Query(rows map[string]*database.UserBookState) (query.Query
 	return q, nil
 }
 
+// PerUserFiltersQuery is the index query for books that satisfy every one of filters,
+// given ALL of the viewer's rows: MatchPerUserFilters as a query, exact for every book
+// in the index. ANDed with the rest of a flat search it needs no candidate window.
+func PerUserFiltersQuery(filters []PerUserFilter, rows map[string]*database.UserBookState, now time.Time) query.Query {
+	all := make([]query.Query, 0, len(filters))
+	for _, f := range filters {
+		all = append(all, perUserLeafQuery(f, rows, now))
+	}
+	return bleve.NewConjunctionQuery(all...)
+}
+
 // perUserLeafQuery is the index query one per-user term stands for, given the
 // viewer's rows. See MixedQuery.Query.
 func perUserLeafQuery(f PerUserFilter, rows map[string]*database.UserBookState, now time.Time) query.Query {

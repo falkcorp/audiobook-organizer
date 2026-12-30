@@ -118,6 +118,14 @@ func TestMCP_KeyPresets(t *testing.T) {
 	require.NoError(t, err)
 	readOnly := f.names(t, f.key(t, u.ID, "read", string(auth.PermLibraryView)))
 	require.Contains(t, readOnly, "find_books")
-	require.NotContains(t, readOnly, "save_playlist")
-	require.Contains(t, f.names(t, f.key(t, u.ID, "pl", string(auth.PermLibraryView), string(auth.PermPlaylistsCreate))), "save_playlist")
+	// Marking a book needs only library.view, but a key made to look changes nothing.
+	for _, tool := range []string{"save_playlist", "mark_books", "apply_book_edit", "import_book"} {
+		require.NotContains(t, readOnly, tool)
+	}
+	who, refused := f.tool(t, f.key(t, u.ID, "read2", string(auth.PermLibraryView)), "whoami", nil)
+	require.False(t, refused, who)
+	require.Contains(t, who, "mark_books: this API key can only look")
+	playlists := f.names(t, f.key(t, u.ID, "pl", string(auth.PermLibraryView), string(auth.PermPlaylistsCreate)))
+	require.Contains(t, playlists, "save_playlist")
+	require.Contains(t, playlists, "mark_books")
 }

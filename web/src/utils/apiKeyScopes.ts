@@ -23,7 +23,8 @@ export const API_KEY_ATOM_SCOPES: readonly string[] = ['library.view', 'library.
 
 /**
  * Starting points for a key an AI app uses (docs/mcp.md). They fill the picker, which can
- * still be changed. TestMCP_KeyPresets holds the first two to the tools they open.
+ * still be changed. TestMCP_KeyPresets holds the first two to the tools they open:
+ * a key with library.view alone changes nothing over MCP, marks included.
  */
 export const AI_KEY_PRESETS: readonly { label: string; scopes: readonly string[] }[] = [
   // eslint-disable-next-line no-restricted-syntax -- the same atom names as above.

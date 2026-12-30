@@ -47,6 +47,10 @@ type Caller struct {
 	// SignedIn is false with authentication off: only the Read group is
 	// offered then, since there is nobody to write as.
 	SignedIn bool
+	// ViewOnly is an API key that holds nothing beyond library.view. Marks and
+	// ratings need no more than that from a person, but such a key was made to
+	// look: it is offered no tool that changes anything.
+	ViewOnly bool
 	// Can reports whether the caller holds a permission. It is asked again
 	// inside each call.
 	Can func(auth.Permission) bool
@@ -141,6 +145,9 @@ func (c *Call) lacks(t Tool) string {
 	}
 	if t.Own && !c.SignedIn {
 		return "nobody is signed in"
+	}
+	if c.ViewOnly && !t.ReadOnly {
+		return "this API key can only look; the person can make one with more scopes, such as \"AI, playlists\", on their profile page"
 	}
 	for _, p := range t.Needs {
 		if !c.Can(p) {
