@@ -152,6 +152,7 @@ var layerOf = map[string]int{
 	"internal/testutil/repairrun":      3, // computed: imports repairs; plans and applies a fixer through its task kind
 	"internal/testutil/durtest":        0, // computed: imports no module package
 	"internal/testutil/tooltest":       0, // computed: imports no module package
+	"internal/testutil/quickprobe":     0, // computed: imports no module package
 	"internal/titleutil":               0, // table: leaf
 	"internal/tools":                   0, // computed: imports no module package
 	"internal/trackseq":                0, // computed: imports no module package
