@@ -48,6 +48,7 @@ WORKFLOWS = (
     ".github/workflows/binary-smoke.yml",
     ".github/workflows/codeql.yml",
     ".github/workflows/e2e.yml",
+    ".github/workflows/frontend-ci.yml",
     ".github/workflows/lint-trial.yml",
     ".github/workflows/ratchet-lower.yml",
     ".github/workflows/security.yml",
@@ -94,7 +95,11 @@ REUSABLE_ALLOWED = {
     (
         ".github/workflows/nightly.yml",
         "full-ci",
-    ): "github-common reusable-ci.yml: GO-CACHE-OUTSIDE-CI",
+    ): "github-common reusable-ci.yml: its Go CI job keeps no cache (REUSABLE_GO_OFF go-cache)",
+    (
+        ".github/workflows/frontend-ci.yml",
+        "frontend",
+    ): "github-common reusable-ci.yml: its Go CI job keeps no cache (REUSABLE_GO_OFF go-cache)",
     (
         ".github/workflows/security.yml",
         "advanced-security",
@@ -106,8 +111,12 @@ REUSABLE_ALLOWED = {
 # request ref (0.7-1.5 GiB each, outside this scheme), so the job that calls it
 # must keep every one of them off: go-vet-lint in ci.yml runs vet, build and
 # golangci-lint as a reader, and the short shards replace its Go Tests.
+# reusable-ci.yml's Go CI job still runs for its two callers, with setup-go's own
+# cache off.
 REUSABLE_GO_OFF = {
     (".github/workflows/ci.yml", "ci"): ("run-go-tests", "run-go-vet-build", "go-lint"),
+    (".github/workflows/nightly.yml", "full-ci"): ("go-cache",),
+    (".github/workflows/frontend-ci.yml", "frontend"): ("go-cache",),
 }
 
 
