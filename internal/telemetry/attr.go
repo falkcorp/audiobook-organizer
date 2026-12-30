@@ -48,6 +48,8 @@ const (
 	// Sink names a log sink in mediacore_log_dropped_total: "primary" or a
 	// registered tap's name, a small fixed set (rule C1).
 	Sink = attribute.Key("sink")
+	// Tool is the registered name of an AI tool, a small fixed set.
+	Tool = attribute.Key("tool")
 )
 
 // Keys already carried by the client_golang families pinned in the series
@@ -88,7 +90,7 @@ const (
 // instrumentKeys may be used by any instrument created through Meter.
 var instrumentKeys = []attribute.Key{
 	Outcome, DefID, Provider, Model, Task, Reason, Direction, Class, Kind, Plugin,
-	State, Phase, Accepted, Capability, Endpoint, Site, Sink,
+	State, Phase, Accepted, Capability, Endpoint, Site, Sink, Tool,
 	Type, Field, Alias, Entry, Cache, Scope, Backend, OpType, Shape, Source, View,
 	Fixer, Store, Level,
 }

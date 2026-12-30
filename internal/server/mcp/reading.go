@@ -5,7 +5,6 @@ package mcp
 
 import (
 	"fmt"
-	"log/slog"
 	"slices"
 	"strconv"
 	"strings"
@@ -197,7 +196,7 @@ func markBooks() Tool {
 				for _, m := range out.Books {
 					done = append(done, m.Title)
 				}
-				slog.Error("mcp: mark_books stopped part way", "done", len(done), "of", len(books), "err", err)
+				mcpLog.Error("mark_books stopped after %d of %d books: %v", len(done), len(books), err)
 				return out, refuse(fmt.Sprintf("Only %d of %d books were marked (%s): the server failed at %q. Try the rest again.",
 					len(done), len(books), strings.Join(done, "; "), b.Title))
 			}

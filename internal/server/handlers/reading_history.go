@@ -6,7 +6,6 @@ package handlers
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -15,8 +14,11 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/readinghistory"
 )
+
+var readingHistoryLog = logger.New("handlers.reading-history")
 
 // ReadingHistoryHandler serves the caller's own reading history, and any
 // account's to an admin.
@@ -146,7 +148,7 @@ func (h *ReadingHistoryHandler) serve(c *gin.Context, userID string) {
 		return
 	}
 	if res.Unreadable > 0 {
-		slog.Warn("reading history: some records could not be read", "unreadable", res.Unreadable)
+		readingHistoryLog.Warn("%d records could not be read", res.Unreadable)
 	}
 	if actor := CallingUserID(c); actor != userID && h.audit != nil {
 		h.audit(actor, userID, format, len(res.Rows))
@@ -163,6 +165,6 @@ func (h *ReadingHistoryHandler) serve(c *gin.Context, userID string) {
 	c.Header("Content-Type", "text/csv; charset=utf-8")
 	c.Status(http.StatusOK)
 	if err := readinghistory.WriteCSV(c.Writer, res.Rows, loc); err != nil {
-		slog.Warn("reading history: download cut short", "err", err)
+		readingHistoryLog.Warn("download cut short: %v", err)
 	}
 }
