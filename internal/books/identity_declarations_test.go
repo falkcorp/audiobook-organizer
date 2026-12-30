@@ -68,8 +68,8 @@ func TestBooksPermissions_DefaultGrantsAreHEADsSeed(t *testing.T) {
 		// editorPermissions: library.view, edit_metadata, delete, organize, scan.trigger,
 		// playlists.create, requests.create, requests.approve; plus books:reading.
 		"editor": {"books:view", "books:edit", "books:delete", "books:organize", "books:scan", "books:playlists.create", "books:request", "books:request.approve", scopeReading},
-		// viewerPermissions: library.view, requests.create; plus books:reading.
-		"viewer": {"books:view", "books:request", scopeReading},
+		// viewerPermissions: library.view, playlists.create, requests.create; plus books:reading.
+		"viewer": {"books:view", "books:playlists.create", "books:request", scopeReading},
 	}
 	// The atoms the golden rests on are HEAD's constants.
 	if got := headSeedAtoms["editor"]; !slices.Equal(got, []string{
@@ -78,7 +78,7 @@ func TestBooksPermissions_DefaultGrantsAreHEADsSeed(t *testing.T) {
 	}) {
 		t.Errorf("editor atoms %v are not HEAD's editor seed", got)
 	}
-	if got := headSeedAtoms["viewer"]; !slices.Equal(got, []string{headauth.PermLibraryView, headauth.PermRequestsCreate}) {
+	if got := headSeedAtoms["viewer"]; !slices.Equal(got, []string{headauth.PermLibraryView, headauth.PermPlaylistsCreate, headauth.PermRequestsCreate}) {
 		t.Errorf("viewer atoms %v are not HEAD's viewer seed", got)
 	}
 	got := map[rbac.RoleName][]rbac.Permission{}
@@ -128,4 +128,21 @@ func TestBooksPermissions_RestrictedScopesAreNeverDefaultGrants(t *testing.T) {
 	if len(roles) != 1 || roles[0].Name != "fp-worker" || !slices.Equal(roles[0].Permissions, []rbac.Permission{scopeFingerprintWorker}) {
 		t.Errorf("seed roles = %+v, want fp-worker holding books:fingerprint.worker only", roles)
 	}
+}
+
+// Viewers gained playlists.create on 2026-12-30, with its route gate. An
+// install that already stored the viewer role gets it at the next start only
+// while the scope is not a restricted one, which core holds for an
+// administrator's acceptance (core/rbac mergeSeed; 05-rbac 4.8).
+func TestViewerPlaylistGrantReachesAStoredRole(t *testing.T) {
+	for _, spec := range booksPermissions() {
+		if spec.Name != "books:playlists.create" {
+			continue
+		}
+		if spec.Sensitive || spec.AuthRequired || spec.Confining {
+			t.Errorf("%s is restricted: stored viewer roles would lose their playlists until an administrator accepts it", spec.Name)
+		}
+		return
+	}
+	t.Error("books:playlists.create is not declared")
 }

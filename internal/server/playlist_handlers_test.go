@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex/searchindextest"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/search"
@@ -387,5 +388,49 @@ func TestPlaylist_ListFiltering(t *testing.T) {
 	decodeJSON(t, w.Body, &listResp)
 	if listResp.Count != 1 {
 		t.Errorf("smart count = %d, want 1", listResp.Count)
+	}
+}
+
+// TestPlaylistRoutes_NeedTheirPermission: a viewer keeps their own playlists,
+// and a role with only one of the two permissions gets only that half.
+func TestPlaylistRoutes_NeedTheirPermission(t *testing.T) {
+	f := setupCredGuardServer(t)
+	_, viewer := f.viewerGoneSession(t)
+	looker := f.exactPermGoneSession(t, "looker", auth.PermLibraryView)
+	maker := f.exactPermGoneSession(t, "maker", auth.PermPlaylistsCreate)
+
+	w := f.do(t, viewer, http.MethodPost, "/api/v1/playlists", map[string]any{"name": "Mine", "type": "static"})
+	if w.Code != http.StatusCreated {
+		t.Fatalf("viewer creates: %d %s", w.Code, w.Body)
+	}
+	var pl struct {
+		ID   string `json:"id"`
+		Data struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	decodeJSON(t, w.Body, &pl)
+	id := pl.ID + pl.Data.ID
+	if id == "" {
+		t.Fatal("no playlist id in the answer")
+	}
+	for _, r := range []struct{ method, path string }{
+		{http.MethodPost, ""}, {http.MethodPut, "/" + id}, {http.MethodDelete, "/" + id}, {http.MethodPost, "/" + id + "/books"},
+		{http.MethodDelete, "/" + id + "/books/b1"}, {http.MethodPost, "/" + id + "/reorder"}, {http.MethodPost, "/" + id + "/materialize"},
+	} {
+		if w := f.do(t, looker, r.method, "/api/v1/playlists"+r.path, map[string]any{}); w.Code != http.StatusForbidden {
+			t.Errorf("library.view alone: %s %s = %d, want 403", r.method, r.path, w.Code)
+		}
+	}
+	for _, p := range []string{"", "/" + id} {
+		if w := f.do(t, maker, http.MethodGet, "/api/v1/playlists"+p, nil); w.Code != http.StatusForbidden {
+			t.Errorf("playlists.create alone: GET %s = %d, want 403", p, w.Code)
+		}
+		if w := f.do(t, viewer, http.MethodGet, "/api/v1/playlists"+p, nil); w.Code != http.StatusOK {
+			t.Errorf("viewer: GET %s = %d, want 200", p, w.Code)
+		}
+	}
+	if w := f.do(t, viewer, http.MethodDelete, "/api/v1/playlists/"+id, nil); w.Code >= 300 {
+		t.Errorf("viewer deletes their own: %d %s", w.Code, w.Body)
 	}
 }

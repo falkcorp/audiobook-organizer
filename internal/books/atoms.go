@@ -34,8 +34,8 @@ type Atom struct {
 	Scopes []rbac.Permission
 	// Route is the route requirement: AllOf every one of Scopes (XFILE-5,
 	// 05-http-api §8.3), the atom's full HEAD reach. Never zero, not even for
-	// an atom no HEAD route enforces (playlists.create, which HEAD checked
-	// only in handlers and through "every atom" tests): the in-handler bridge
+	// an atom no HEAD route enforced (playlists.create, which gates the
+	// playlist writes only since 2026-12-30): the in-handler bridge
 	// resolves atoms through this field, and a zero one made the atom
 	// unholdable, which failed every all-atoms check (APIKeyMayActAsAdmin,
 	// the Repairs unknown-fixer scope) for every caller (F4-08 B10y).
@@ -56,10 +56,6 @@ func atomRow(name string, scopes ...rbac.Permission) Atom {
 func AtomTable() []Atom {
 	usersManage := atomRow("users.manage", "core:users.manage", "core:roles.view")
 	usersManage.ReadSide = rbac.Need("core:users.view")
-	// HEAD gates no route with playlists.create (raw/09 §1.3: 0 routes); its
-	// Route gates nothing at stage 13 for that reason, and is what the
-	// in-handler checks and HEAD's all-atoms tests resolve it to.
-	playlists := atomRow("playlists.create", "books:playlists.create")
 	return []Atom{
 		atomRow("library.view", "books:view", "core:tasks.view"),
 		atomRow("library.edit_metadata", "books:edit"),
@@ -69,7 +65,7 @@ func AtomTable() []Atom {
 		atomRow("integrations.manage", "core:integrations.manage", "books:integrations.manage"),
 		usersManage,
 		atomRow("settings.manage", "core:settings.manage", "books:settings.manage", "core:tasks.manage", "core:system.view", "core:system.manage", "core:library.manage", "core:library.browse", "core:integrations.manage"),
-		playlists,
+		atomRow("playlists.create", "books:playlists.create"),
 		atomRow("collections.manage", "books:collections.manage"),
 		atomRow("requests.create", "books:request"),
 		atomRow("requests.approve", "books:request.approve"),

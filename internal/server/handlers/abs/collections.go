@@ -569,19 +569,23 @@ func (h *Handler) canManageCollections(c *gin.Context) bool {
 		respondError(c, http.StatusUnauthorized, "authentication required")
 		return false
 	}
+	return h.holds(c, auth.PermCollectionsManage)
+}
+
+// holds reports whether the caller holds p, writing the 403 itself when not.
+func (h *Handler) holds(c *gin.Context, p auth.Permission) bool {
 	// ABSRequireAuth's Bind() loads the caller's effective permissions into the
 	// request context (narrowed by API-key scope), so auth.Can is meaningful on
 	// this surface — it is not a no-op the way a bare c.Get would be.
 	//
 	// Under core identity (F4-08 B7) the atom's table entry is judged through
 	// the principal stage 12 bound instead.
-	held, bridged := authbridge.Held(c.Request.Context(), string(auth.PermCollectionsManage))
+	held, bridged := authbridge.Held(c.Request.Context(), string(p))
 	if !bridged {
-		held = auth.Can(c.Request.Context(), auth.PermCollectionsManage)
+		held = auth.Can(c.Request.Context(), p)
 	}
 	if !held {
-		respondError(c, http.StatusForbidden,
-			"permission denied: "+string(auth.PermCollectionsManage))
+		respondError(c, http.StatusForbidden, "permission denied: "+string(p))
 		return false
 	}
 	return true

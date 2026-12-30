@@ -712,7 +712,7 @@ Core seed roles (IDs kept from ABO, so imported `User.Roles` need no rewrite, §
 |---|---|---|
 | `admin` (locked) | `core:admin` | — (implies everything) |
 | `editor` | `core:self`, `core:tasks.view`, `core:system.status`, `core:metrics.read` | `books:view, books:edit, books:delete, books:organize, books:scan, books:playlists.create, books:request, books:request.approve, books:reading` |
-| `viewer` | `core:self`, `core:tasks.view`, `core:system.status`, `core:metrics.read` | `books:view, books:request, books:reading` |
+| `viewer` | `core:self`, `core:tasks.view`, `core:system.status`, `core:metrics.read` | `books:view, books:playlists.create, books:request, books:reading` |
 
 `core:system.view` is **not** seeded to `editor`/`viewer` (SEC-8): today system status and logs need
 `settings.manage` (`wire_system_routes.go:28,31`), which only `admin` holds. `core:system.status`
@@ -894,7 +894,7 @@ separate entry of the atom table, not the row's route requirement.
 | `integrations.manage` | 12 | `core:integrations.manage` (implies `core:integrations.read`), `books:integrations.manage` | `AllOf(core:integrations.manage, books:integrations.manage)` | the implied read scope serves the integrations registry's list/get routes (05-metadata) |
 | `users.manage` | 20 | `core:users.manage` (implies `core:users.view`), `core:roles.view` | `AllOf(core:users.manage, core:roles.view)`; at in-handler sites that only show user-identifying text, `core:users.view`, the read-side successor (COR2-2, SEC5-14; e.g. trash progress, `handlers/audiobooks/handler.go:986`; run error text through `tasks.RedactRunView`, 05-realtime §4.7) | `core:roles.view` lets holders see role names when assigning. Natively the scope is bounded by dominance and `CanAssign` (§4.7), which HEAD's atom was not (`auth_temp_login.go:225-227`, `auth_reset_password.go:18-60`, `handlers/user.go:155-190`) |
 | `settings.manage` | 83 (and old op-def default) | `core:settings.manage`, `books:settings.manage`, `core:tasks.manage`, `core:system.view`, `core:system.manage`, `core:library.manage`, `core:library.browse`, `core:integrations.manage` | `AllOf` of these eight scopes (the auth-disabled principal is judged on the seven non-`AuthRequired` ones, §4.11) | its HEAD reach includes system status (`wire_system_routes.go:28`), backup create and delete, logs, storage, filesystem browse and import paths (`wire_library_routes.go:60-66`, `wire_media_routes.go:62,69-70,81`), whose successors need the core scopes listed (SEC3-1). The integration instance routes and the library browse route ask exactly these seven core scopes, `rbac.OperatorRequirement()` (`core/rbac/operator.go`), for every kind; the per-kind health and test rules are in [`f7-09-integrations-per-kind-reach`](../../plans/platform-core/f7-09-integrations-per-kind-reach.md). Restore (`core:backup.restore`, `Sensitive`) and every `ProtectAdmin` setting stay out of a key's reach natively, as HEAD's credential guard kept restore from keys |
-| `playlists.create` | 0 | `books:playlists.create` | — (not enforced) | HEAD gates no route with it; the playlist write routes stay `AnyAuthenticated` (among the 36 permission-less routes, `raw/09` §4; `wire_library_routes.go:102-109`), so viewers and keys keep their own-playlist writes, as at HEAD (SEC-4; the oracle shows no loss except for a key whose owner's roles hold no ambient scope, §6.3) |
+| `playlists.create` | 0 | `books:playlists.create` | 7 playlist writes, since 2026-12-30 | **Changed 2026-12-30:** the playlist writes ask for it (the Audiobookshelf ones too), the reads for `library.view`, and viewers are seeded with it; a key without it no longer writes its owner's playlists. As first shipped: HEAD gates no route with it; the playlist write routes stay `AnyAuthenticated` (among the 36 permission-less routes, `raw/09` §4; `wire_library_routes.go:102-109`), so viewers and keys keep their own-playlist writes, as at HEAD (SEC-4; the oracle shows no loss except for a key whose owner's roles hold no ambient scope, §6.3) |
 | `collections.manage` | 6 | `books:collections.manage` | `books:collections.manage` | — |
 | `requests.create` | 0 | `books:request` | `books:request` | — |
 | `requests.approve` | 0 | `books:request.approve` (implies `books:request`) | `books:request.approve` | — |
@@ -934,7 +934,7 @@ through `core:admin` and the `settings.manage` row; see §14 item 7),
 |---|---|
 | `admin` | core seed, locked, `core:admin` |
 | `editor` | core seed `editor`; books' `DefaultGrants` supply the books permissions (§4.8 table) |
-| `viewer` | core seed `viewer`; books' `DefaultGrants` supply `books:view, books:request, books:reading` |
+| `viewer` | core seed `viewer`; books' `DefaultGrants` supply `books:view, books:playlists.create, books:request, books:reading` |
 | `fp-worker` | books module seed role with ID `fp-worker` (admitted by books' `Manifest.ImportedRoleIDs`, §4.9), `books:fingerprint.worker` only — no `core:self` |
 
 The 20 `RequireAdmin` routes keep today's two kinds (`wire_admin_role.go:19-57`, decision table in
