@@ -20,7 +20,7 @@ internal/dedup MergeSeriesGroup ModifyBook 1 reference
 internal/maintenance/jobs csMergeSeriesGroup ModifyBookRespectingLocks 1 reference
 internal/maintenance/jobs csUnlinkAndDeleteSeries ModifyBookRespectingLocks 1 reference
 internal/maintenance/jobs vgApplyAuthorDirFix ModifyBook 1 reference
-internal/metafetch Service.persistRenamedBookPath ModifyBook 1 reference
+internal/metafetch Service.persistMovedBookPath ModifyBook 1 reference
 internal/narratormerge clearOrphan ModifyBookNarrators 1 reference
 internal/narratormerge rewriteBook ModifyBookCredits 1 reference
 internal/organizer MoveBookFile UpdateBook 1 reference

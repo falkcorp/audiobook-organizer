@@ -217,6 +217,25 @@ func TestRepointUnrecordedRenames(t *testing.T) {
 		}
 	})
 
+	// f1's file, renamed for book b2, is held there by row "other". Only a record
+	// marked as sharing may join it.
+	t.Run("new path held by another entry", func(t *testing.T) {
+		for _, shares := range []bool{false, true} {
+			fx, _ := setup(t)
+			fx.files["other"] = database.BookFile{ID: "other", BookID: "b2", FilePath: newF1}
+			fx.bookAt = map[string][]string{newDir: {"b2"}}
+			row := fx.record(t, organizer.RenamePathWriteFailure{BookID: "b1", BookFileID: "f1", OldPath: oldF1, NewPath: newF1, SharesPath: shares})
+			book := fx.record(t, organizer.RenamePathWriteFailure{BookID: "b1", OldPath: oldDir, NewPath: newDir, SharesPath: shares})
+			runRepoint(t, fx.plugin(), true)
+			if got := fx.files["f1"].FilePath == newF1 && fx.prefs[row] == ""; got != shares {
+				t.Errorf("shares=%v: file record repaired=%v (%s)", shares, got, fx.files["f1"].FilePath)
+			}
+			if got := fx.book.FilePath == newDir && fx.prefs[book] == ""; got != shares {
+				t.Errorf("shares=%v: book path repaired=%v (%s)", shares, got, fx.book.FilePath)
+			}
+		}
+	})
+
 	t.Run("book row that moved on is kept", func(t *testing.T) {
 		fx, keys := setup(t)
 		fx.book.FilePath = "/somewhere/else"

@@ -579,7 +579,12 @@ var renameSyncLog = logger.New("metafetch.rename")
 // returned. Re-running the ModifyBook closure is idempotent: a row already at
 // newPath is a skipped write, not a failure.
 func (mfs *Service) persistRenamedBookPath(ctx context.Context, id string, book *database.Book, oldPath, newPath string) error {
-	rec := organizer.RenamePathWriteFailure{BookID: id, OldPath: oldPath, NewPath: newPath}
+	return mfs.persistMovedBookPath(ctx, book, organizer.RenamePathWriteFailure{BookID: id, OldPath: oldPath, NewPath: newPath})
+}
+
+// persistMovedBookPath is persistRenamedBookPath for the move rec describes.
+func (mfs *Service) persistMovedBookPath(ctx context.Context, book *database.Book, rec organizer.RenamePathWriteFailure) error {
+	id, newPath := rec.BookID, rec.NewPath
 	err := mfs.writeMovedPath(ctx, rec, func() error {
 		res, err := mfs.db.ModifyBook(id, func(fresh *database.Book) error {
 			if fresh.FilePath == newPath {
@@ -712,6 +717,11 @@ func (mfs *Service) runApplyPipeline(ctx context.Context, id string, book *datab
 
 	if len(entries) > 0 && rename && !hasCheckpoint(mfs.db, id, phaseRename) &&
 		!organizer.ApplyRenameBlocked(mfs.db, id, targetPathsOf(entries)) {
+		sharers, err := mfs.sharersOf(book, entries)
+		if err != nil {
+			mfs.recordRenameOutcome(ctx, id, err)
+			return tagWriteResult{}, fmt.Errorf("rename files: %w", err)
+		}
 		renameResult, renameErr := RenameFiles(entries, applyCollisionPolicy(mfs.db, id))
 		// Even when RenameFiles returns an error, entries in
 		// renameResult.Succeeded have physically moved on disk — their DB
@@ -792,6 +802,7 @@ func (mfs *Service) runApplyPipeline(ctx context.Context, id string, book *datab
 				dbSyncErrs = append(dbSyncErrs, err)
 			}
 		}
+		dbSyncErrs = append(dbSyncErrs, mfs.followMovedFiles(ctx, sharers, renameResult)...)
 
 		// A file that moved on disk but whose new path did not reach the
 		// database is a failed rename: return it before the checkpoint.
