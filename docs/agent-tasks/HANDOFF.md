@@ -183,8 +183,8 @@ the phase order keeps books whose only copy is in `books/itunes/**` from being l
 | 19b | [x] Remove the iTunes UI | Sonnet | [remove-itunes/TASK-02b](remove-itunes/TASK-02b-remove-itunes-web-ui.md) | No deps; beside 19a |
 | 19c | [x] Retire the `itunes.*` config keys (accepted and ignored, never deleted) | Opus | [remove-itunes/TASK-02c](remove-itunes/TASK-02c-retire-itunes-config.md) | After 19a |
 | 19d | [x] Remove iTunes tools, e2e specs, testdata | Haiku | [remove-itunes/TASK-02d](remove-itunes/TASK-02d-remove-itunes-tools-and-tests.md) | After 19a, 19b |
-| 19e | Lift every iTunes guard | Opus | [remove-itunes/TASK-03](remove-itunes/TASK-03-lift-itunes-guards.md) | **Not before 19g is applied on prod and the census shows 0 at-risk books** |
-| 19f | Last iTunes code cleanup; stored iTunes data on books is **kept** (owner 2026-12-19), no migration | Opus | [remove-itunes/TASK-04](remove-itunes/TASK-04-drop-itunes-data.md) | After 19e deploys |
+| 19e | Lift the iTunes guards. **Part done 2026-12-29:** the seven fixers that write only database details; the guards that protect files stay | Opus | [remove-itunes/TASK-03](remove-itunes/TASK-03-lift-itunes-guards.md) | **The rest not before the census shows 0 at-risk books.** 2026-12-29: 182 live books have their only audio there, 213 more only a partial copy elsewhere |
+| 19f | Last iTunes code cleanup (**part done 2026-12-29:** relink jobs, iTunes remote-control tool, unused store methods); stored iTunes data on books is **kept** (owner 2026-12-19), no migration | Opus | [remove-itunes/TASK-04](remove-itunes/TASK-04-drop-itunes-data.md) | After 19e deploys |
 
 ### P1 (2026-12-20): restore points instead of pre-write archives
 

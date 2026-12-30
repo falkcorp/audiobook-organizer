@@ -33,7 +33,7 @@ const audibleReadStatusFixerID = "maintenance.audible-read-status"
 // Row classes (Row.Class). The two applicable ones write; every other class
 // is also the row's Skipped kind, so each count of the plan is a filter of
 // the rows endpoint (?class=<class>, or ?filter=skipped:<class>). A would_*
-// row the framework guard holds (Doctor Who and the like, books/itunes/**)
+// row the framework guard holds (Doctor Who and the like)
 // keeps its class and carries the guard's kind in Skipped; the applicable
 // count of a class is ?class=<class>&filter=applicable.
 const (
@@ -79,11 +79,6 @@ const (
 // written on: the ABS whole-book segment, whose position is seconds into the
 // whole book (handlers/abs absProgressSegmentID).
 const arsSegmentID = "abs"
-
-// arsLocalUserID is the single local user the iTunes code works as (the
-// itunes service's adminUserID). The iTunes library is hands-off, so the
-// import refuses it as a target.
-const arsLocalUserID = "_local"
 
 // arsPlanWorkers bounds the per-item pass: point reads (files, credits, user
 // state) per item, I/O-bound.
@@ -132,6 +127,11 @@ func newAudibleReadStatusFixer(p *Plugin) *audibleReadStatusFixer {
 }
 
 var _ repairs.Fixer = (*audibleReadStatusFixer)(nil)
+
+// ITunesDatabaseOnly: a book with a file under books/itunes/** is fixed like any
+// other (owner, 2026-12-19: stop treating iTunes books differently). The apply
+// writes a user's listening state: no file is moved, retagged or removed.
+func (f *audibleReadStatusFixer) ITunesDatabaseOnly() bool { return true }
 
 func (f *audibleReadStatusFixer) ID() string    { return audibleReadStatusFixerID }
 func (f *audibleReadStatusFixer) Title() string { return "Import read status from Audible" }
@@ -262,7 +262,7 @@ func activeUser(users UserReadStateStore, id string) (*database.User, error) {
 }
 
 // parseARSParams reads and checks the plan params: a target user that exists
-// (and is not the iTunes sync user) and at least one item.
+// and at least one item.
 func parseARSParams(raw json.RawMessage, users UserReadStateStore) (arsParams, error) {
 	var p arsParams
 	if len(raw) == 0 || string(raw) == "null" {
@@ -274,9 +274,6 @@ func parseARSParams(raw json.RawMessage, users UserReadStateStore) (arsParams, e
 	p.TargetUserID = strings.TrimSpace(p.TargetUserID)
 	if p.TargetUserID == "" {
 		return p, fmt.Errorf("%s: target_user_id is required (the user whose listening state is written; it is never defaulted)", audibleReadStatusFixerID)
-	}
-	if p.TargetUserID == arsLocalUserID {
-		return p, fmt.Errorf("%s: target_user_id %q is the iTunes sync user; its finishes are pushed into the iTunes library, which this import must not reach", audibleReadStatusFixerID, arsLocalUserID)
 	}
 	u, err := activeUser(users, p.TargetUserID)
 	if err != nil {

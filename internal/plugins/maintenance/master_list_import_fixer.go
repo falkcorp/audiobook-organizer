@@ -100,6 +100,11 @@ var (
 	_ repairs.PermissionScoped = (*masterListImportFixer)(nil)
 )
 
+// ITunesDatabaseOnly: a book with a file under books/itunes/** is fixed like any
+// other (owner, 2026-12-19: stop treating iTunes books differently). The apply
+// writes a user's read status: no file is moved, retagged or removed.
+func (f *masterListImportFixer) ITunesDatabaseOnly() bool { return true }
+
 func (f *masterListImportFixer) ID() string    { return masterListImportFixerID }
 func (f *masterListImportFixer) Title() string { return "Import read status from a master list" }
 func (f *masterListImportFixer) Description() string {
@@ -149,7 +154,7 @@ type mlParams struct {
 }
 
 // parseMLParams reads and checks the params the way parseARSParams does: a
-// target user that exists and is not the iTunes sync user, never defaulted.
+// target user that exists, never defaulted.
 func parseMLParams(raw json.RawMessage, users UserReadStateStore) (mlParams, error) {
 	var p mlParams
 	if len(raw) == 0 || string(raw) == "null" {
@@ -165,9 +170,6 @@ func parseMLParams(raw json.RawMessage, users UserReadStateStore) (mlParams, err
 	}
 	if p.TargetUserID == "" {
 		return p, fmt.Errorf("%s: target_user_id is required (the user whose read status the list is for; it is never defaulted)", masterListImportFixerID)
-	}
-	if p.TargetUserID == arsLocalUserID {
-		return p, fmt.Errorf("%s: target_user_id %q is the iTunes sync user; its finishes are pushed into the iTunes library, which this import must not reach", masterListImportFixerID, arsLocalUserID)
 	}
 	u, err := activeUser(users, p.TargetUserID)
 	if err != nil {
@@ -567,15 +569,12 @@ func (f *masterListImportFixer) recheckTargetVia(st FixerStores, user, book stri
 	return nil
 }
 
-// recheckUser: the target user is still active, and is still not the iTunes sync
-// user (the plan checked both; Replan keeps the plan's user from the row).
+// recheckUser: the target user is still active (the plan checked it; Replan keeps
+// the plan's user from the row).
 func (f *masterListImportFixer) recheckUserVia(st FixerStores, user string) error {
 	us := st.UserReadStateStore()
 	if us == nil {
 		return fmt.Errorf("%s: the store cannot read user listening state", masterListImportFixerID)
-	}
-	if user == arsLocalUserID {
-		return fmt.Errorf("%s: target user %q is the iTunes sync user", masterListImportFixerID, user)
 	}
 	u, err := activeUser(us, user)
 	if err != nil {

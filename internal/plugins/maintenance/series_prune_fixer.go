@@ -124,6 +124,11 @@ func newSeriesPruneFixer(p *Plugin) *seriesPruneFixer { return &seriesPruneFixer
 
 var _ repairs.Fixer = (*seriesPruneFixer)(nil)
 
+// ITunesDatabaseOnly: a book with a file under books/itunes/** is fixed like any
+// other (owner, 2026-12-19: stop treating iTunes books differently). The apply
+// writes series rows and the books' series links in the database: no file is moved, retagged or removed.
+func (f *seriesPruneFixer) ITunesDatabaseOnly() bool { return true }
+
 func (f *seriesPruneFixer) ID() string    { return seriesPruneFixerID }
 func (f *seriesPruneFixer) Title() string { return "Merge duplicate series, remove empty ones" }
 func (f *seriesPruneFixer) Description() string {

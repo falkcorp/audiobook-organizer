@@ -375,8 +375,8 @@ func TestJunkAuthorFixer_GivenAuthorAddsMissingCredit(t *testing.T) {
 }
 
 // A listed book with a file under books/itunes is changed in the app only:
-// the file keeps its bytes, its time and its record. Without a list the guard
-// still holds such a book.
+// the file keeps its bytes, its time and its record. A book found by the rules
+// instead of a list is planned the same way.
 func TestJunkAuthorFixer_GivenAuthorITunesBookDatabaseOnly(t *testing.T) {
 	f := newJunkFixture(t)
 	weeks := f.author("Brent Weeks")
@@ -412,7 +412,8 @@ func TestJunkAuthorFixer_GivenAuthorITunesBookDatabaseOnly(t *testing.T) {
 	// The same kind of book, found by the rules instead of a list.
 	junk := f.book(junkBookSpec{title: "Shadow's Edge", path: filepath.Join(filepath.Dir(dir), "Shadows Edge"), author: "read by narrator",
 		tags: map[string]string{"artist": "Brent Weeks"}})
-	require.Equal(t, repairs.SkipITunes, f.row(f.plan(), "read by narrator", junk).Skipped)
+	row := f.row(f.plan(), "read by narrator", junk)
+	require.Empty(t, row.Skipped, row.SkipReason)
 }
 
 // A list does not lift the hold on Doctor Who, Big Finish and Torchwood.
