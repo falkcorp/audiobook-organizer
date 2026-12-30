@@ -35,12 +35,12 @@ func (h lfHost) GetBooksByVersionGroup(id string) ([]database.Book, error) {
 	return books, err
 }
 
-func (h lfHost) PlanLateFiles(id string) (*organizer.LateFiles, error) {
-	return organizer.NewService(h).PlanLateFiles(id)
+func (h lfHost) PlanLateFiles(ctx context.Context, id string) (*organizer.LateFiles, error) {
+	return organizer.NewService(h).PlanLateFiles(ctx, id)
 }
 
-func (h lfHost) AddLateFiles(id string) (int, error) {
-	return organizer.NewService(h).AddLateFiles(id, logger.New("test"))
+func (h lfHost) AddLateFiles(ctx context.Context, id string) (int, error) {
+	return organizer.NewService(h).AddLateFiles(ctx, id, logger.New("test"))
 }
 
 type lfLibrary struct {
@@ -57,6 +57,11 @@ func newLFLibrary(t *testing.T) *lfLibrary {
 	t.Helper()
 	prev := config.Snapshot()
 	t.Cleanup(func() { config.ReplaceForTest(prev) })
+	// The files hold text, so their bytes stand for their audio.
+	t.Cleanup(organizer.SetLateAudioHashForTesting(func(_ context.Context, path string) (string, error) {
+		body, err := os.ReadFile(path)
+		return string(body), err
+	}))
 	l := &lfLibrary{t: t, root: t.TempDir(), downloads: t.TempDir(), hidden: "organized_source", listed: "organized"}
 	libroot.SetForTest(t, l.root)
 	config.ReplaceForTest(config.Config{
@@ -148,10 +153,21 @@ func TestLateFilesFixer(t *testing.T) {
 	l.book("End", 1)
 	l.book("Later", 1)
 	l.book("Trimmed", 1)
+	// Its second disc is the first one again, and no row of the copy has a hash.
+	l.book("Twice", 1)
+	for i := 1; i <= 2; i++ {
+		require.NoError(t, os.WriteFile(filepath.Join(l.downloads, "Twice", "CD 2", fmt.Sprintf("%02d.mp3", i)),
+			fmt.Appendf(nil, "Twice disc 1 track %d", i), 0o644))
+		_, err := l.st.ModifyBookFile("cTwice", fmt.Sprintf("cTwice%d", i), func(f *database.BookFile) error {
+			f.FileHash, f.OriginalFileHash = "", ""
+			return nil
+		})
+		require.NoError(t, err)
+	}
 	require.NoError(t, l.st.DeleteBookFile("cTrimmed1"))
 
 	res, rows := l.plan()
-	require.Len(t, rows, 4, "a complete copy is not listed")
+	require.Len(t, rows, 5, "a complete copy is not listed")
 	require.Equal(t, lfClassBefore, rows["oStart"].Class)
 	require.Equal(t, "2", rows["oStart"].Proposed["renamed"])
 	require.Equal(t, lfClassAfter, rows["oEnd"].Class)
@@ -159,6 +175,8 @@ func TestLateFilesFixer(t *testing.T) {
 	require.Equal(t, []string{"oEnd", "cEnd"}, rows["oEnd"].BookIDs)
 	require.Equal(t, lfSkipHeld, rows["oTrimmed"].Skipped)
 	require.Contains(t, rows["oTrimmed"].SkipReason, "has 1 files, but was made from 2")
+	require.Equal(t, lfSkipHeld, rows["oTwice"].Skipped)
+	require.Contains(t, rows["oTwice"].SkipReason, "same recording")
 
 	// Changed between the plan and the apply: refused, nothing written.
 	require.NoError(t, l.st.DeleteBookFile("cLater1"))

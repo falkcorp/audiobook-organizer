@@ -940,9 +940,9 @@ type LibraryCloner interface {
 type LateFileAdder interface {
 	// PlanLateFiles says what AddLateFiles would do; nil means nothing. It
 	// writes nothing.
-	PlanLateFiles(sourceID string) (*organizer.LateFiles, error)
+	PlanLateFiles(ctx context.Context, sourceID string) (*organizer.LateFiles, error)
 	// AddLateFiles adds them and returns how many. The caller holds both books.
-	AddLateFiles(sourceID string) (int, error)
+	AddLateFiles(ctx context.Context, sourceID string) (int, error)
 }
 
 // CandidateFetchOutcome is a book's latest metadata.candidate-fetch result:

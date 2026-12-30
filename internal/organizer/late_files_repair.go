@@ -4,9 +4,11 @@
 package organizer
 
 import (
+	"context"
 	"fmt"
 	"path/filepath"
 
+	"github.com/falkcorp/audiobook-organizer/internal/audioutil"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -32,9 +34,9 @@ type LateFiles struct {
 
 // PlanLateFiles reads what AddLateFiles would do with the hidden original
 // sourceID. nil means its library copy lacks nothing; an error says why the
-// missing files cannot be added. It measures files whose length is unknown and
-// writes nothing.
-func (orgSvc *Service) PlanLateFiles(sourceID string) (*LateFiles, error) {
+// missing files cannot be added. It measures files whose length is unknown,
+// reads the audio of every file of a book it would complete, and writes nothing.
+func (orgSvc *Service) PlanLateFiles(ctx context.Context, sourceID string) (*LateFiles, error) {
 	p, err := orgSvc.planLateFiles(sourceID, libroot.Dir(), true)
 	if err != nil || p == nil {
 		return nil, err
@@ -53,13 +55,69 @@ func (orgSvc *Service) PlanLateFiles(sourceID string) (*LateFiles, error) {
 		}
 		out.Seconds += sec
 	}
-	return out, checkNoGaps(&database.Book{}, p.late)
+	if err := checkNoGaps(&database.Book{}, p.late); err != nil {
+		return nil, err
+	}
+	if err := checkLateAudioIsNew(ctx, p.have, p.late); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
+
+// lateAudioHash is audioutil.AudioHash; tests replace it.
+var lateAudioHash = audioutil.AudioHash
+
+// SetLateAudioHashForTesting replaces how the repair hashes audio and returns
+// the function that puts it back.
+func SetLateAudioHashForTesting(hash func(context.Context, string) (string, error)) func() {
+	before := lateAudioHash
+	lateAudioHash = hash
+	return func() { lateAudioHash = before }
+}
+
+// checkLateAudioIsNew returns an error when a late file is no missing part but
+// audio the book has already: that of a file of the copy or of another late
+// file, or a second version of the whole book. Added, it would play twice.
+//
+// The stored hashes cannot tell. A row may have none, and a hash of the whole
+// file changes with its tags (issue 6118). So the audio itself is compared, and
+// a file whose audio cannot be read is an error too.
+func checkLateAudioIsNew(ctx context.Context, have, late []database.BookFile) error {
+	whole, known := 0, true
+	seen := make(map[string]string, len(have)+len(late))
+	for _, r := range have {
+		sec, ok := r.DurationSec()
+		whole, known = whole+sec, known && ok
+		sum, err := lateAudioHash(ctx, r.FilePath)
+		if err != nil {
+			return fmt.Errorf("the audio of %s in the copy cannot be compared: %w", filepath.Base(r.FilePath), err)
+		}
+		seen[sum] = "the copy's " + filepath.Base(r.FilePath)
+	}
+	for _, r := range late {
+		sum, err := lateAudioHash(ctx, r.FilePath)
+		if err != nil {
+			return fmt.Errorf("the audio of %s cannot be compared: %w", filepath.Base(r.FilePath), err)
+		}
+		if other := seen[sum]; other != "" {
+			return fmt.Errorf("%s is no missing part: it is the same recording as %s", filepath.Base(r.FilePath), other)
+		}
+		seen[sum] = filepath.Base(r.FilePath)
+		// Another encoding of the whole book has other audio data, but its length.
+		if sec, ok := r.DurationSec(); ok && known && max(sec-whole, whole-sec) <= sameLengthSlack {
+			return fmt.Errorf("%s is as long as the whole copy, so it may be another version of the same recording", filepath.Base(r.FilePath))
+		}
+	}
+	return nil
+}
+
+// sameLengthSlack is how many seconds two encodings of one recording may differ.
+const sameLengthSlack = 2
 
 // AddLateFiles does what PlanLateFiles reads and returns how many files it
 // added. The caller holds the original and its library copy.
-func (orgSvc *Service) AddLateFiles(sourceID string, log logger.Logger) (int, error) {
-	if p, err := orgSvc.PlanLateFiles(sourceID); err != nil || p == nil {
+func (orgSvc *Service) AddLateFiles(ctx context.Context, sourceID string, log logger.Logger) (int, error) {
+	if p, err := orgSvc.PlanLateFiles(ctx, sourceID); err != nil || p == nil {
 		return 0, err
 	}
 	return orgSvc.addLateFilesToCopy(sourceID, libroot.Dir(), true, log)
