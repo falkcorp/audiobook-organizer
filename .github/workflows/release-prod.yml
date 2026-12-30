@@ -50,7 +50,7 @@ permissions:
 jobs:
   release:
     name: Create Production Release
-    uses: falkcorp/github-common/.github/workflows/reusable-release.yml@d188a83de8cb9709acf78aee91dd336bf7c63054 # main 2026-12-30; every github-common pin uses this SHA, move them with .github/ghcommon-ref.txt
+    uses: falkcorp/github-common/.github/workflows/reusable-release.yml@c7f657f8b70dac975f18733b06efffe6077608a1 # main 2026-12-30; every github-common pin uses this SHA, move them with .github/ghcommon-ref.txt
     with:
       release-type: ${{ github.event.inputs.release-type }}
       prerelease: false

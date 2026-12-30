@@ -18,7 +18,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"strconv"
 	"strings"
 	"time"
@@ -37,6 +36,8 @@ import (
 	cphttp "github.com/falkcorp/mediacore/integrations/providerhttp"
 	"github.com/gin-gonic/gin"
 )
+
+var aiLog = logger.New("handlers.ai")
 
 // aiHandlerStore is what this handler calls, measured by emptying it and reading
 // the compiler's enumeration. It was an inline anonymous interface embedding
@@ -344,7 +345,7 @@ func (h *AIHandler) TestConnection(c *gin.Context) {
 	checks := h.testAI(c.Request.Context())
 	ok, message := h.judgeAI(c.Request.Context(), checks)
 	if !ok {
-		slog.Warn("ai connection test failed", "reason", message)
+		aiLog.Warn("ai connection test failed: %s", message)
 	}
 	httputil.RespondWithOK(c, gin.H{"success": ok, "message": message, "endpoints": checks})
 }
@@ -376,7 +377,7 @@ func (h *AIHandler) judgeAI(ctx context.Context, checks []AIEndpointCheck) (bool
 	// The layer caches parses by file name; a fresh name reaches the model.
 	name := fmt.Sprintf("Jane Example - The Test Book (%d).m4b", time.Now().UnixNano())
 	if _, err := h.parser.ParseFilename(trialCtx, name); err != nil {
-		slog.Error("ai connection test: trial parse failed", "err", err)
+		aiLog.Error("ai connection test: trial parse failed: %v", err)
 		return false, message + " A test parse failed: " + trialFailure(trialCtx, err) + "."
 	}
 	return true, message + " A test file name was parsed."
@@ -677,8 +678,8 @@ func (h *AIHandler) StartScan(c *gin.Context) {
 	// ability to associate the two, which is worth a warning but not worth
 	// failing a request whose work is under way.
 	if err := h.pipeline.LinkOperation(scan.ID, opID); err != nil {
-		slog.Warn("AI scan started but could not be linked to its operation",
-			"scan_id", scan.ID, "op_id", opID, "error", err)
+		aiLog.Warn("AI scan %v started but could not be linked to its operation %s: %v",
+			scan.ID, opID, err)
 	}
 	scan.OperationID = opID
 
