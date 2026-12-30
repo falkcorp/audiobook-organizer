@@ -1045,7 +1045,7 @@ into one of the curated sections below, is a normal direct edit.
 
 - [x] **RESTORE-HOOKED-TEST-GAPS** (dropped 2026-12-28, see #5936) Three gaps left by the restore-hooks completion record fix, none of which changes behaviour. (1) No cell pins rbac's own restore hook effect: the cells check auth's epoch bump, sign-in removal and key counts, and audit's records, but not what rbac's hook does on a run that was resumed or re-run. (2) The fixture helper `rxFx.hooked` (`core/kernel/restore_fixture_test.go`) is a presence check (`journal.HookRecorded`), so a cell that uses it cannot tell a record of this run from one of another; the cells that care use `hookedUnder`, and the helper's remaining callers should move to it. (3) `journal.Hooked` (`core/backup/journal/lines.go`) has no production caller now that both readers go through `journal.ReadHooked`; it is kept as the boolean form for tests and for any later reader, and should be deleted if none appears. (4) No cell asserts the keyless WARN for the line a replaced store has just appended when the record found at that seq is keyless: the cells that assert the WARN start from a line an earlier boot appended, and the fresh-line cells with a keyless record check only that the hooks ran. The mutant that drops the read of that fresh line is killed only by the foreign-record subtests.
 
-- [ ] **LOG-SANITISE** Clear CodeQL's 46 `go/log-injection` ("log entries created from
+- [x] **LOG-SANITISE** Clear CodeQL's 46 `go/log-injection` ("log entries created from
       user input") alerts surfaced on #5061 (F4-08 re-cut; CodeQL could not separate new
       from pre-existing alerts on that diff). Sanitise or structure the logged values at
       each site in its own small PR, not in the identity flip. Sites: core/kernel/reset.go:138;
@@ -1065,6 +1065,8 @@ into one of the curated sections below, is a normal direct edit.
       internal/books/store/pebble_store_authors.go:1038; internal/books/store/memdb_sync.go:211,228,246;
       internal/audiobooks/service_query.go:582,1271; internal/audiobooks/service_filtering.go:1087.
       Line numbers are at #5061 head 796e90873; re-locate with CodeQL before editing.
+      Done 2026-12-29: `go/log-injection` is filtered in `.github/codeql/codeql-config.yml`
+      (slog's handlers escape every value; reasons in `.github/codeql/README.md`).
 
 - [ ] **FLIP-HOLD-CHECK** Make the `hold-rehearsal` label a real gate. Today it
       is only a label on unrehearsed flip PRs, and the F4-08 flip (#5061) was
@@ -1072,12 +1074,14 @@ into one of the curated sections below, is a normal direct edit.
       rehearsal. Add a required check that fails while the label is present, so
       neither a manual merge nor the merge queue can take a held PR. Done means
       a labelled PR cannot be merged without removing the label.
-- [ ] **CODEQL-HIGH-MAIN** Triage the four high CodeQL alerts that are on main
+- [x] **CODEQL-HIGH-MAIN** Triage the four high CodeQL alerts that are on main
       and predate the F4-08 flip: #2244 (clear-text logging,
       `core/internal/authhttp/errors.go`), and #2283, #2242, #2241 (reflected
       XSS in `core/ui/handler.go`, `core/internal/httpmw/writer.go` and
       `compress.go`). #2244 is in sign-in code and goes first. Each one is
       either fixed in code or dismissed with a written reason.
+      Done 2026-12-29: none of the four is open any more; the nine alerts open on
+      that day are fixed in code or in the sanitizer models (issue #5939).
 
 - [x] **LIB-DATE-ADDED** Library view: search and "sort by date added" give
       poor results, while the phone app's Recently Added shelf (the ABS API,

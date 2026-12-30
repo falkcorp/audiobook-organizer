@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -69,11 +70,7 @@ func (e *Engine) snapshotForUndo(ctx context.Context, patch coreconfig.Patch, se
 		keys:    coreconfig.Patch{Set: map[coreconfig.Path]json.RawMessage{}},
 		secrets: map[secrets.Name]secretPrior{},
 	}
-	paths := make([]coreconfig.Path, 0, len(patch.Set)+len(patch.Unset))
-	for p := range patch.Set {
-		paths = append(paths, p)
-	}
-	paths = append(paths, patch.Unset...)
+	paths := slices.AppendSeq(slices.Clone(patch.Unset), maps.Keys(patch.Set))
 	for _, p := range paths {
 		st, ok := e.acc.Lookup(p)
 		if !ok {

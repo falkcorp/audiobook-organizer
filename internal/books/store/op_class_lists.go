@@ -180,9 +180,11 @@ func (s *ClassListSummary) Page(rs OpRowReader, opID, class string, offset, limi
 	if offset >= total {
 		return []string{}, nil
 	}
-	end := min(offset+limit, total)
+	// Not min(offset+limit, total): that sum wraps for a huge limit.
+	n := min(limit, total-offset)
+	end := offset + n
 	first, last := offset/s.Chunk, (end-1)/s.Chunk
-	rowIDs := make([]string, 0, last-first+1)
+	var rowIDs []string
 	for c := first; c <= last; c++ {
 		rowIDs = append(rowIDs, classListRowID(class, c))
 	}
@@ -190,7 +192,7 @@ func (s *ClassListSummary) Page(rs OpRowReader, opID, class string, offset, limi
 	if err != nil {
 		return nil, fmt.Errorf("database: read class list %s of %s: %w", class, opID, err)
 	}
-	out := make([]string, 0, end-offset)
+	out := make([]string, 0, n)
 	for i, c := 0, first; c <= last; i, c = i+1, c+1 {
 		want := min(s.Chunk, total-c*s.Chunk)
 		var row classListRow
