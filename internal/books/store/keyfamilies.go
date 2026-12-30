@@ -148,6 +148,7 @@ var keyFamilies = []KeyFamily{
 	{"merge:group-redirect:", "where a group a merge emptied went (merge:group-redirect:<group> -> the group that took its members), for undo and restore", "internal/merge/group_redirect.go"},
 	{"merge:sibling-journal:", "book merge sibling-move journals: the version-group siblings a merge moved, read by the sibling undo", "internal/merge/sibling_journal.go"},
 	{"merge:survivor-reconcile:", "per-user markers that make a touched survivor's put-back safe to re-run", "internal/merge/combine_journal.go"},
+	{"scanner:ai_parse_owed:", "books whose AI filename parse no endpoint answered, one per book, asked about again by books.library.ai-parse", "internal/scanner/ai_parse_owed.go"},
 	{"scanner:ai_parse_single_fail:", "single-file AI parse give-up markers by path hash", "internal/scanner/ai_parse_giveup.go"},
 	{"apply_refusal:", "structural refusals the cached-metadata batch apply remembers, one per book, with the fingerprint of the inputs that produced them", "internal/server/batch_apply_refusal.go"},
 	{"metadata_cache:", "metadata provider response cache", "internal/books/store/pebble_store_metadata_cache.go"},

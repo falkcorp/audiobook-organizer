@@ -2802,7 +2802,7 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 			// Queued. The operation saves its own results and stamps the scan
 			// cache for each book it attempts.
 		case errors.Is(err, ErrAIParseEnqueueUnavailable):
-			runAIBatchPhase(ctx, aiParser, books, aiCandidates, scanLog, saveBookAndReportPath).ReportTo(warnAI)
+			runInlineAIParse(ctx, aiParser, books, aiCandidates, scanLog).ReportTo(warnAI)
 		default:
 			// Only the candidates that were NOT accepted. The chunks already
 			// queued cannot be recalled, and parsing them inline as well would
@@ -2811,7 +2811,7 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 			scanLog.Warn("failed to queue AI parsing after %d of %d candidate(s) (%v); parsing the remaining %d inline",
 				queued, len(aiCandidates), err, len(remaining))
 			if len(remaining) > 0 {
-				runAIBatchPhase(ctx, aiParser, books, remaining, scanLog, saveBookAndReportPath).ReportTo(warnAI)
+				runInlineAIParse(ctx, aiParser, books, remaining, scanLog).ReportTo(warnAI)
 			}
 		}
 	}

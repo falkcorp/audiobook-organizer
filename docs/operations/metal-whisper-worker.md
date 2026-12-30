@@ -138,8 +138,9 @@ that can reach the port.
 
 `enable_ai_parsing` stays `false`. This worker is transcription capacity; it is
 not a reason to re-enable AI parsing, and doing so would couple scan behaviour
-to the Mac being up. (A local Ollama rung for *parsing* is a separate design —
-see the unfinished LLM fallback chain, stages 2–4, in `TODO.md`.)
+to the Mac being up. (A local Ollama for *parsing* is a separate feature:
+an AI endpoint like any other, which the server starts itself when it manages
+Ollama and no other endpoint answers.)
 
 ## Rollback
 

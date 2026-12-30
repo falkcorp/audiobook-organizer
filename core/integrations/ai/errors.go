@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/falkcorp/mediacore/integrations"
 )
@@ -50,6 +51,9 @@ var (
 type Refusal struct {
 	Endpoint integrations.Ref
 	Reason   string // human text
+	// Until is when a failure cooldown ends; zero for every other reason, none
+	// of which passes by waiting.
+	Until time.Time
 }
 
 // NoCapableEndpointError is returned when selection leaves zero endpoints.
@@ -68,6 +72,18 @@ func (e *NoCapableEndpointError) Error() string {
 		parts = append(parts, r.Endpoint.String()+": "+r.Reason)
 	}
 	return fmt.Sprintf("%v for %s (%s)", ErrNoCapableEndpoint, e.Capability, strings.Join(parts, "; "))
+}
+
+// RetryAt is when the first endpoint left out by a failure cooldown may be tried
+// again; zero when no endpoint is in one.
+func (e *NoCapableEndpointError) RetryAt() time.Time {
+	var at time.Time
+	for _, r := range e.Refusals {
+		if !r.Until.IsZero() && (at.IsZero() || r.Until.Before(at)) {
+			at = r.Until
+		}
+	}
+	return at
 }
 
 // Is makes errors.Is(err, ErrNoCapableEndpoint) true.

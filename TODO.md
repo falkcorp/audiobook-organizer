@@ -9447,13 +9447,13 @@ permanently-refused does not.
 
 What is NOT done, in the order it should be done:
 
-- [ ] **Stage 2 — make the local rung start a backend.** Today the local rung's — ❓ owner decision 2026-10-03: does a "local rung" still exist now that LLM nodes are a config pool (09-25) and prod LLM runs on the Mac?
+- [x] **Stage 2 — make the local rung start a backend.** _Done 2026-12-30 (issue 5932): when no AI endpoint can serve a filename batch and one of them is the managed Ollama, `internal/server/local_llm_fallback.go` starts it and asks once more. `OllamaDaemon.Acquire` counts its users._ Today the local rung's — ❓ owner decision 2026-10-03: does a "local rung" still exist now that LLM nodes are a config pool (09-25) and prod LLM runs on the Mac?
       `ensure` only constructs a client against an already-running endpoint; if
       nothing is listening it declines. `internal/tools/ollama_daemon.go` already
       has start-on-demand, adopt-across-restarts and stop-when-idle, but it is
       wired only for embeddings. Reuse it, and add a refcount so
       `StopWhenIdle` cannot kill a daemon another consumer adopted.
-- [ ] **Stage 3 — durable deferral.** When no rung answers, the candidates are
+- [x] **Stage 3 — durable deferral.** _Done 2026-12-30 (issue 5932): `internal/scanner/ai_parse_owed.go`; the missing stamp is asserted and mutation-checked._ When no rung answers, the candidates are
       currently just left unparsed; the only thing that re-nominates them is a
       human running another scan. Record them as owed a parse.
       🚨 **The scan-cache stamp must not be written for work that was only
@@ -9466,7 +9466,7 @@ What is NOT done, in the order it should be done:
       mutation-checked by writing the stamp anyway.
       The persistence needs a store method — `internal/database` is another
       session's lane, so specify the shape and ask rather than writing it.
-- [ ] **Stage 4 — poll for the remote and drain what is owed.** — ❓ owner decision 2026-10-03: decide together with L4426's shape
+- [x] **Stage 4 — poll for the remote and drain what is owed.** _Done 2026-12-30 (issue 5932): `books.library.ai-parse` runs hourly with no books on the durable task schedule, only while a book is owed and an endpoint may serve it._ — ❓ owner decision 2026-10-03: decide together with L4426's shape
       🚨 **An in-memory ticker's ceiling is process uptime.** This deployment
       restarted 146 times in 30 days, so a long-interval ticker fires zero times
       while logging a perfectly healthy schedule. Persist a `last_probed_at` row

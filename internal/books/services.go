@@ -65,6 +65,7 @@ func taskInputsFrom(deps module.Deps, srv *server.Server) (taskListInputs, error
 			HasActivitySvc:            hooks.HasActivitySvc,
 			HasMetadataFetchSvc:       hooks.HasMetadataFetchSvc,
 			ScanPending:               srv.HasPendingScans,
+			AIParseReady:              srv.OwedAIParseReady,
 			IdentificationPending:     hooks.IdentificationPending,
 			TagWritesAllowed:          hooks.TagWritesAllowed,
 			TagWritesPending:          hooks.TagWritesPending,

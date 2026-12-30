@@ -1093,7 +1093,7 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 	// layer through these package hooks, as the scan hooks are installed
 	// below. A nil interface (not a typed nil) without a layer.
 	if so.ai.Layer != nil {
-		scanner.SetAIParser(so.ai.Layer)
+		scanner.SetAIParser(&localLLMFallback{AIParser: so.ai.Layer, daemon: server.managedLLM, ai: so.ai})
 		maintenanceplugin.SetCoverTextLayer(so.ai.Layer)
 	} else {
 		scanner.SetAIParser(nil)
@@ -1458,10 +1458,11 @@ func (s *Server) deferSweeper(l *servermiddleware.IPRateLimiter) {
 // signals the embedding backfill, then stops Ollama when idle.
 func (s *Server) drainEmbedQueue(ctx context.Context) error {
 	if d := s.ollamaDaemon.Load(); d != nil {
-		if err := d.EnsureRunningOrAdopt(ctx); err != nil {
+		release, err := d.Acquire(ctx)
+		if err != nil {
 			return fmt.Errorf("drain embed queue: start ollama: %w", err)
 		}
-		defer d.StopWhenIdle(ctx) //nolint:errcheck
+		defer release()
 	}
 	return nil
 }
