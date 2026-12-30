@@ -144,6 +144,7 @@ type t6g4WriterB interface {
 // t6g4BookFileReads is the book_file read the file-integrity scan makes.
 type t6g4BookFileReads interface {
 	GetAllBookFilesCore() ([]database.BookFileCore, error)
+	VisitBookFiles(fn func(*database.BookFileCore)) error
 }
 
 // t6g4IdentReads is the read of ident-index-rebuild's preview pass.

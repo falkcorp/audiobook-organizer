@@ -481,7 +481,7 @@ func applyBookIntroFieldsToFile(dst *database.BookFile, src database.Book) {
 	dst.IntroParse = nil
 	if src.IntroTranscription != nil {
 		if p := transcribe.ParseClip(*src.IntroTranscription); p.Kind != transcribe.ClipKindNone {
-			parse := introParseFromClip(p)
+			parse := transcribe.StoredParse(p)
 			dst.IntroParse = &parse
 		}
 	}

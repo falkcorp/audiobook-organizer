@@ -18,7 +18,7 @@ const (
 // This avoids a circular import with the database package.
 type FileWithFingerprint interface {
 	GetAcoustIDSeg0() string
-	GetUpdatedAt() time.Time
+	GetFingerprintedAt() time.Time
 }
 
 // ComputeFingerprintFields calculates fingerprinting status and coverage for a book
@@ -38,10 +38,9 @@ func ComputeFingerprintFields(files []FileWithFingerprint) (status string, finge
 		// A file is considered fingerprinted if AcoustIDSeg0 is populated
 		if f.GetAcoustIDSeg0() != "" {
 			fingerprintedCount++
-			// Track the most recent update time
-			updatedAt := f.GetUpdatedAt()
-			if maxTime == nil || updatedAt.After(*maxTime) {
-				maxTime = &updatedAt
+			at := f.GetFingerprintedAt()
+			if maxTime == nil || at.After(*maxTime) {
+				maxTime = &at
 			}
 		}
 	}

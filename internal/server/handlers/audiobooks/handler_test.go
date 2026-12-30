@@ -817,6 +817,33 @@ func TestListBookFiles(t *testing.T) {
 	}
 }
 
+// A transcript stored without a classification is served with one.
+func TestListBookFiles_IntroParse(t *testing.T) {
+	h, d := newHandler(t)
+	text := "Chapter 7. The Cave."
+	d.store.EXPECT().GetBookFiles("b1").Return([]database.BookFile{
+		{ID: "f1", BookID: "b1", IntroTranscription: &text}, {ID: "f2", BookID: "b1"},
+	}, nil)
+	c, w := newCtx("GET", "/audiobooks/b1/files?disk_check=false", nil, p("id", "b1"))
+	h.ListBookFiles(c)
+	var env struct {
+		Data struct {
+			Files []struct {
+				IntroParse *database.IntroParse `json:"intro_parse"`
+			} `json:"files"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &env); err != nil || len(env.Data.Files) != 2 {
+		t.Fatalf("decode: %v (%s)", err, w.Body.String())
+	}
+	if got := env.Data.Files[0].IntroParse; got == nil || got.Kind != "chapter_marker" || got.ChapterNumber != 7 {
+		t.Errorf("intro_parse = %+v, want chapter 7", got)
+	}
+	if got := env.Data.Files[1].IntroParse; got != nil {
+		t.Errorf("a file with no transcript has intro_parse %+v", got)
+	}
+}
+
 // The wire unit of "duration" is seconds, including for a row written before
 // the storage chokepoint repaired millisecond values.
 func TestListBookFiles_DurationIsSeconds(t *testing.T) {

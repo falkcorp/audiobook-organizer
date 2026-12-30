@@ -198,34 +198,9 @@ type reparseRow struct {
 	rowBytes int64
 }
 
-// introParseFromClip is the stored form of a parse. IntroParse holds the RAW
-// parse: whatever the clip grammar read, including a title announcement's
-// fields, whether or not they agree with the identity stored on the row. No
-// reader trusts it yet; the disagreement report is how its quality is measured.
-func introParseFromClip(p transcribe.ClipParse) database.IntroParse {
-	return database.IntroParse{
-		Version:          transcribe.ClipParserVersion,
-		Kind:             string(p.Kind),
-		ChapterNumber:    p.ChapterNumber,
-		HasChapterNumber: p.HasChapterNumber,
-		ChapterTitle:     p.ChapterTitle,
-		PartNumber:       p.PartNumber,
-		HasPartNumber:    p.HasPartNumber,
-		Marker:           p.Marker,
-		Title:            p.Title,
-		Author:           p.Author,
-		Narrator:         p.Narrator,
-		Translator:       p.Translator,
-		CoverArtist:      p.CoverArtist,
-		Publisher:        p.Publisher,
-		CollectionFrom:   p.CollectionFrom,
-		CollectionTo:     p.CollectionTo,
-	}
-}
-
 // silenceParse is the stored parse of the silence sentinel.
 func silenceParse() *database.IntroParse {
-	p := introParseFromClip(transcribe.ParseClip(transcribe.SilenceSentinel))
+	p := transcribe.StoredParse(transcribe.ParseClip(transcribe.SilenceSentinel))
 	return &p
 }
 
@@ -274,7 +249,7 @@ func reparseDecide(cur database.IntroReparseRow) reparseRow {
 		out.franchiseLost = true
 	}
 
-	np := introParseFromClip(p)
+	np := transcribe.StoredParse(p)
 	out.write = cur.Parse == nil || *cur.Parse != np
 	out.parse = np
 	return out
@@ -455,7 +430,7 @@ func (e reparseFileIntrosEnv) stamp() time.Time {
 // fall through to the authoritative Pebble scan, and fail when that fails), so a
 // short memdb cannot silently shrink the selection.
 type reparseFileIntrosReads interface {
-	GetAllBookFilesCoreComplete() ([]database.BookFileCore, error)
+	VisitBookFilesComplete(fn func(*database.BookFileCore)) error
 	GetAllBooksCoreComplete(limit, offset int) ([]database.BookCore, error)
 	GetBookFileByID(bookID, fileID string) (*database.BookFile, error)
 }
@@ -465,7 +440,7 @@ type reparseFileIntrosReads interface {
 const reparseFileIntrosHelp = "Classifies the stored per-file intro transcripts (title announcement, credits, chapter marker, part marker, front/back matter, narration, music or silence, garbage) and reads the fields in it (chapter and part number, chapter title, publisher, \"books N through M\", title, author, narrator) from the stored text, with no Whisper call and no change to which files get transcribed. " +
 	"The classification is stored on the file as one new additive field (IntroParse) and NOTHING else is written: the status, the title, author, narrator, translator and cover artist columns, the transcript and its provenance keep exactly the values the transcription run stored, so no guard, search query or apply gate sees a different value. " +
 	"Reports before and after counts per kind, and a disagreement report that changes nothing: for rows whose clip is a title announcement, how many agree with the stored identity, how many would fill an empty field and how many conflict (publisher prefix, truncation, different title, franchise term lost, another field), plus the stored titles the grammar itself rejects, with up to 10 sample file ids per class (file ids only). " +
-	"Rows with no transcript cannot be re-parsed and are counted by class. dry_run defaults to true and reports the number of rows a live run would rewrite and their total size in bytes, within 10 bytes per row (every write re-encodes the whole stored row, fingerprint included). A live run is NOT recommended until something reads the field: nothing does today, so a live run only spends that write volume. A restart begins again from the first file, reads the rows already done and rewrites none of them, and a repeat run changes nothing."
+	"Rows with no transcript cannot be re-parsed and are counted by class. dry_run defaults to true and reports the number of rows a live run would rewrite and their total size in bytes, within 10 bytes per row (every write re-encodes the whole stored row, fingerprint included). A live run is NOT needed: the files API works the classification out from the stored transcript when a row has none, so a live run only spends that write volume. A restart begins again from the first file, reads the rows already done and rewrites none of them, and a repeat run changes nothing."
 
 // reparseFileIntrosKind is rule R3's kind for the def above. The op came in from
 // main after the R3 kind sweep, so it is converted on its own, on the group 7
@@ -565,10 +540,6 @@ func hasIntroFields(c *database.BookFileCore) bool {
 // transcript only the book-level op wrote and the migration never copied): the row is
 // read in full and counted as unreparsable.no_transcript.
 func selectReparseFiles(reads reparseFileIntrosReads) (refs []reparseRef, notSelected, byBookTranscript int, err error) {
-	files, err := reads.GetAllBookFilesCoreComplete()
-	if err != nil {
-		return nil, 0, 0, fmt.Errorf("read book files: %w", err)
-	}
 	books, err := reads.GetAllBooksCoreComplete(0, 0)
 	if err != nil {
 		return nil, 0, 0, fmt.Errorf("read books: %w", err)
@@ -579,21 +550,31 @@ func selectReparseFiles(reads reparseFileIntrosReads) (refs []reparseRef, notSel
 			hasBookText[books[i].ID] = true
 		}
 	}
-	perBook := make(map[string]int, len(books))
-	for i := range files {
-		if isTranscribable(&files[i]) {
-			perBook[files[i].BookID]++
+	// Only a book with a transcript needs its audio files counted, and only its
+	// files without an intro column wait for that count.
+	perBook := make(map[string]int, len(hasBookText))
+	var waiting []reparseRef
+	if err := reads.VisitBookFilesComplete(func(c *database.BookFileCore) {
+		counted := isTranscribable(c) && hasBookText[c.BookID]
+		if counted {
+			perBook[c.BookID]++
 		}
-	}
-	for i := range files {
-		c := &files[i]
 		switch {
 		case hasIntroFields(c):
 			refs = append(refs, reparseRef{c.BookID, c.ID})
-		case isTranscribable(c) && perBook[c.BookID] == 1 && hasBookText[c.BookID]:
-			refs = append(refs, reparseRef{c.BookID, c.ID})
-			byBookTranscript++
+		case counted:
+			waiting = append(waiting, reparseRef{c.BookID, c.ID})
 		default:
+			notSelected++
+		}
+	}); err != nil {
+		return nil, 0, 0, fmt.Errorf("read book files: %w", err)
+	}
+	for _, r := range waiting {
+		if perBook[r.bookID] == 1 {
+			refs = append(refs, r)
+			byBookTranscript++
+		} else {
 			notSelected++
 		}
 	}

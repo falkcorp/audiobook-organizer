@@ -47,12 +47,12 @@ func TestSortBookFilesForPlay_WhenNumbersContradict(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			for shift := range tc.in {
 				in := append(append([]BookFile{}, tc.in[shift:]...), tc.in[:shift]...)
-				cores := make([]*BookFileCore, len(in))
+				cores := make([]BookFileCore, len(in))
 				for i := range in {
-					cores[i] = &BookFileCore{DiscNumber: in[i].DiscNumber, TrackNumber: in[i].TrackNumber, FilePath: in[i].FilePath}
+					cores[i] = BookFileCore{DiscNumber: in[i].DiscNumber, TrackNumber: in[i].TrackNumber, FilePath: in[i].FilePath}
 				}
 				SortBookFilesForPlay(in)
-				SortBookFileCoreRefsForPlay(cores)
+				SortRowsForPlay(cores, func(c *BookFileCore) (int, int, string) { return c.DiscNumber, c.TrackNumber, c.FilePath })
 				var got, gotCore []string
 				for i := range in {
 					got = append(got, in[i].FilePath)

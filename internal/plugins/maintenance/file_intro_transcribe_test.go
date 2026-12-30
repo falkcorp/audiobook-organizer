@@ -22,6 +22,15 @@ import (
 
 // ---- selection (pure) -------------------------------------------------------
 
+// selectFileIntroWork is a selection over rows already in hand.
+func selectFileIntroWork(cores []database.BookFileCore, opts fileIntroSelectOpts) fileIntroSelection {
+	p := newFileIntroPicker(opts)
+	for i := range cores {
+		p.add(&cores[i])
+	}
+	return p.selection()
+}
+
 func core(id, book, path, hash string, track int) database.BookFileCore {
 	return database.BookFileCore{ID: id, BookID: book, FilePath: path, FileHash: hash, TrackNumber: track}
 }

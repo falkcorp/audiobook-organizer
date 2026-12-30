@@ -1382,6 +1382,16 @@ func (m *MemStore) VisitBookFiles(fn func(*BookFileCore)) error {
 	return nil
 }
 
+// VisitBookFilesComplete is VisitBookFiles, refusing (ErrMemdbIncomplete, before
+// fn is called) when memdb is known to be missing book_file rows. PebbleStore
+// falls through to the authoritative scan on that error.
+func (m *MemStore) VisitBookFilesComplete(fn func(*BookFileCore)) error {
+	if err := m.requireTablesComplete("all book files (whole-library visit)", memTableBookFiles); err != nil {
+		return err
+	}
+	return m.VisitBookFiles(fn)
+}
+
 // GetBookFilesNeedingDelugeImportCore returns BookFileCores that have a
 // non-empty DelugeHash AND have not yet been imported (ImportedFromDelugeAt
 // is nil). Core-typed (STOREFID W6) — see the interface doc comment.

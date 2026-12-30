@@ -28,6 +28,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
+	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
 	"github.com/falkcorp/mediacore/library"
 	"github.com/gin-gonic/gin"
 )
@@ -432,6 +433,7 @@ func (h *Handler) ListBookFiles(c *gin.Context) {
 			// additive-safe. GetBookFiles reads Pebble-direct, so intro_transcription
 			// is populated here despite being stripped from the memdb projection.
 			"intro_transcription":      f.IntroTranscription,
+			"intro_parse":              transcribe.IntroParseOf(&f),
 			"transcribed_title":        f.TranscribedTitle,
 			"transcribed_author":       f.TranscribedAuthor,
 			"transcribed_narrator":     f.TranscribedNarrator,

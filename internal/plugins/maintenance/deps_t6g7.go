@@ -241,14 +241,14 @@ func (s *booksT6G7Store) GetAllBooksCore(limit, offset int) ([]database.BookCore
 	return s.reads.GetAllBooksCore(limit, offset)
 }
 
-// GetAllBookFilesCoreComplete is the optional BookCompletenessReader capability
-// (reparse-file-intros), resolved as HEAD resolves it; a store without it refuses.
-func (s *booksT6G7Store) GetAllBookFilesCoreComplete() ([]database.BookFileCore, error) {
-	r, err := srcCap[database.BookCompletenessReader](s.reads, "complete book_file listing")
+// VisitBookFilesComplete is the optional database.BookFileVisitor capability
+// (reparse-file-intros); a store without it refuses.
+func (s *booksT6G7Store) VisitBookFilesComplete(fn func(*database.BookFileCore)) error {
+	r, err := srcCap[database.BookFileVisitor](s.reads, "complete book_file visitor")
 	if err != nil {
-		return nil, err
+		return err
 	}
-	return r.GetAllBookFilesCoreComplete()
+	return r.VisitBookFilesComplete(fn)
 }
 
 // GetAuthorByID and GetBookAuthors are the optional BookAuthorReader capability

@@ -16,7 +16,7 @@ import (
 // fileIntroClearReads is what the rollback reads: the book_file listing it finds
 // the run's rows in, and the two rows its preview compares.
 type fileIntroClearReads interface {
-	GetAllBookFilesCore() ([]database.BookFileCore, error)
+	VisitBookFiles(fn func(*database.BookFileCore)) error
 	GetBookFileByID(bookID, fileID string) (*database.BookFile, error)
 	GetBookByID(id string) (*database.Book, error)
 }
@@ -87,18 +87,16 @@ func (p *Plugin) t6g4ClearFileIntros(ctx context.Context, io fileIntroClearIO, r
 	}
 
 	_ = reporter.UpdateProgress(0, 1, mark+"Clearing — finding the files run "+runID+" wrote")
-	cores, err := store.GetAllBookFilesCore()
+	type ref struct{ bookID, fileID string }
+	var refs []ref
+	err := store.VisitBookFiles(func(f *database.BookFileCore) {
+		if f.IntroRunOpID == runID && (io.scope == nil || inScope(io.scope, f.BookID, f.ID)) {
+			refs = append(refs, ref{f.BookID, f.ID})
+		}
+	})
 	if err != nil {
 		return fileIntroClearResult{}, fmt.Errorf("%s: read book files: %w", fileIntroOpID, err)
 	}
-	type ref struct{ bookID, fileID string }
-	var refs []ref
-	for i := range cores {
-		if cores[i].IntroRunOpID == runID && (io.scope == nil || inScope(io.scope, cores[i].BookID, cores[i].ID)) {
-			refs = append(refs, ref{cores[i].BookID, cores[i].ID})
-		}
-	}
-	cores = nil
 
 	var files, bookReverts, errs atomic.Int64
 	var chunksDone atomic.Int64

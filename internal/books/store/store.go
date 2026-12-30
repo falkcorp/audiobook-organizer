@@ -1275,6 +1275,11 @@ type BookFile struct {
 	// must treat a legacy row as MISSING (HasCurrentPrint); exact string
 	// matches on the stored segment stay valid.
 	AcoustIDFPVersion int `json:"acoustid_fp_version,omitempty"`
+	// FingerprintedAt is when this row's print was computed. nil on a print
+	// written before the field existed; the first write that touches such a row
+	// fills it with the UpdatedAt it is about to replace (stampUpdatedAt), the
+	// latest the print can be. Readers go through GetFingerprintedAt.
+	FingerprintedAt *time.Time `json:"fingerprinted_at,omitempty"`
 	// 7-segment fields. Deprecated — kept for back-compat reads during the
 	// whole-file migration. New writes only populate Seg0 as a transition
 	// fallback; Seg1..6 are no longer written.

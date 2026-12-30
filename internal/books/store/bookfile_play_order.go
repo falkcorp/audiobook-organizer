@@ -24,10 +24,13 @@ func SortBookFilesForPlay(files []BookFile) { sortForPlay(files, bookFilePlayKey
 // sortBookFileCoresForPlay is SortBookFilesForPlay for the narrow rows.
 func sortBookFileCoresForPlay(files []BookFileCore) { sortForPlay(files, (*BookFileCore).playKey) }
 
-// SortBookFileCoreRefsForPlay is SortBookFilesForPlay for a caller holding
-// pointers into a larger set of narrow rows.
-func SortBookFileCoreRefsForPlay(files []*BookFileCore) {
-	sortForPlay(files, func(f **BookFileCore) playKey { return (*f).playKey() })
+// SortRowsForPlay is SortBookFilesForPlay for a caller that keeps its own row
+// type; key reads the three facts the order is decided from.
+func SortRowsForPlay[T any](rows []T, key func(*T) (disc, track int, path string)) {
+	sortForPlay(rows, func(r *T) playKey {
+		d, t, p := key(r)
+		return playKey{disc: d, track: t, path: p}
+	})
 }
 
 func (f *BookFileCore) playKey() playKey {
