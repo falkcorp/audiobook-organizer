@@ -104,6 +104,7 @@ func booksSettings() []module.SettingsSection {
 		)),
 		booksSection("modules.books.maintenance", maintenanceDefaults()),
 		booksSection("modules.books.master_list", masterListDefaults()),
+		booksSection("modules.books.mcp", mcpSettings{}),
 		booksSection("modules.books.metadata", metadataDefaults()),
 		booksSection("modules.books.openlibrary", openlibraryDefaults()),
 		booksSection("modules.books.operations", operationsDefaults()),
@@ -123,6 +124,13 @@ func booksSettings() []module.SettingsSection {
 		booksSection("modules.books.versions", versionsDefaults()),
 		booksSection("modules.books.whisper", whisperDefaults()),
 	}
+}
+
+// mcpSettings is modules.books.mcp: the endpoint AI apps connect to.
+type mcpSettings struct {
+	// Enabled serves /api/v1/mcp. Off, the address answers 404. What a
+	// connected app may do is the permissions of whoever it signs in as.
+	Enabled bool `json:"enabled"`
 }
 
 // reviewQueueSettings is modules.books.review_queue: the unified review queue.

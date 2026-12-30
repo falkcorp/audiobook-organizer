@@ -62,7 +62,7 @@ func IsRegexField(name string) bool {
 // (Batman: /Year One/) is a "field" with a slash value too, and is no regex; it is
 // searched as it always was. A field the filter layer knows but the index does not
 // (codec, ident, metadata) is refused by its own check in the list handler
-// (searchNamesUnindexedFilterField), with a message that names the field.
+// (audiobooks.SearchNamesFilterField), with a message that names the field.
 //
 // A value inside a field's own alternation (title:(/a/|b)) is a regex too; a quoted
 // one is not, but an alternation does not record quoting, so a quoted value there

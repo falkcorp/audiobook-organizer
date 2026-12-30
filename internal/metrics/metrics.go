@@ -51,6 +51,13 @@ var (
 		Name:      "sort_by_requested_total",
 		Help:      "Library list requests by requested sort_by field (known field, \"default\" when omitted, \"other\" when unrecognised)",
 	}, []string{"field"})
+	// mcpToolCallsTotal counts AI tool calls. Both labels are ours: the tool's
+	// registered name and how the call ended.
+	mcpToolCallsTotal = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Namespace: "audiobook_organizer",
+		Name:      "mcp_tool_calls_total",
+		Help:      "AI tool calls by tool and outcome (ok, refused, denied, error)",
+	}, []string{"tool", "outcome"})
 	// searchCachePatchCapRebuildsTotal counts search-result cache lookups that
 	// skipped the incremental patch and rebuilt because more books changed
 	// since the entry was built than searchcache's MaxPatchChanged cap
@@ -204,7 +211,7 @@ func Register(reg prometheus.Registerer) error {
 	collectors := []prometheus.Collector{
 		booksGauge, searchIndexDocsGauge, opChangeByBookIndexTrustedGauge, searchCachePatchCapRebuildsTotal, searchCacheRebuildsTotal, foldersGauge, memoryAllocGauge, goroutinesGauge, mergeUserStatePendingGauge,
 		catalogHarvestAuthorsGauge, catalogEntriesStaleGauge,
-		opActivityMirrorDroppedTotal, sortByRequestedTotal,
+		opActivityMirrorDroppedTotal, sortByRequestedTotal, mcpToolCallsTotal,
 		cacheHits, cacheMisses, cacheSets, cacheInvalidations, cacheEvictions, cacheSize, cacheGetDuration,
 		organizeTargetPathCollision,
 		absListeningStatsReadFailures,
@@ -260,6 +267,10 @@ func IncOpActivityMirrorDropped() { opActivityMirrorDroppedTotal.Inc() }
 // field MUST already be bounded by the caller (see sortByRequestedTotal);
 // passing a raw query-string value would let clients mint unbounded series.
 func IncSortByRequested(field string) { sortByRequestedTotal.WithLabelValues(field).Inc() }
+
+// IncMCPToolCall counts one AI tool call. tool must be a registered tool's
+// name, never what a client sent.
+func IncMCPToolCall(tool, outcome string) { mcpToolCallsTotal.WithLabelValues(tool, outcome).Inc() }
 
 func SetMergeUserStatePending(n int) { mergeUserStatePendingGauge.Set(float64(n)) }
 
