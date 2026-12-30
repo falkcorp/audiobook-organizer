@@ -19,6 +19,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
 	"github.com/falkcorp/audiobook-organizer/internal/aiscan"
+	"github.com/falkcorp/audiobook-organizer/internal/applygate"
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/books/runrecords"
@@ -1019,6 +1020,14 @@ func (r t7RunReporter) Trigger(context.Context, string, any) error {
 func (r t7RunReporter) SetCurrentItem(label string) { r.rc.Progress().Note(label) }
 
 func (r t7RunReporter) TouchLiveness() { r.rc.Progress().Tick() }
+
+func (w *booksT7Writer) NewBookFills() (*newBookFills, error) {
+	return newBookFillHead{w.s}.NewBookFills()
+}
+
+func (w *booksT7Writer) FillNewBook(ctx context.Context, f *newBookFills, d newBookFillDecision, claims *applygate.ClaimIndex) (newBookFillDecision, error) {
+	return writer.Value(ctx, w.gate, "FillNewBook", w.subject(), func() (newBookFillDecision, error) { return f.fill(ctx, d, claims) })
+}
 
 func (w *booksT7Writer) PendingBooks() ([]database.BookCore, error) {
 	return pendingHead{w.s}.PendingBooks()

@@ -566,6 +566,7 @@ type t7WriterLibraryBatch interface {
 	previewReportWriter
 	whenScannedWriter
 	batchApplyWriter
+	newBookFillWriter
 	identAdvanceWriter
 }
 
@@ -855,6 +856,7 @@ func t7KindList(s *Server, deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) 
 		s.seriesRenameNative(deps, sched),
 		s.candidateFetchNative(deps, sched),
 		s.fetchNative(deps, sched, staleRefetchKind),
+		s.newBookFillNative(deps, sched),
 		s.batchSaveNative(deps, sched),
 		s.bulkApplyPreviewNative(deps, sched),
 		s.applyWhenScannedNative(deps, sched),

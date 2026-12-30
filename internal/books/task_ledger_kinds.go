@@ -242,6 +242,7 @@ var taskLedgerKinds = []tasks.Kind{
 	"books.metadata.batch-save",
 	"books.metadata.bulk-apply-preview",
 	"books.metadata.candidate-fetch",
+	"books.metadata.new-book-fill",
 	"books.metadata.stale-refetch",
 	"books.metafetch.asin-backfill",
 	"books.metafetch.asin-backfill-books",

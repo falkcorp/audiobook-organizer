@@ -114,6 +114,7 @@ func bookKeyedWritePaths() []bookKeyedWritePath {
 	apply := []string{
 		"books.metadata.batch-apply-cached",
 		"books.metadata.apply-when-scanned",
+		"books.metadata.new-book-fill",
 		"books.library.organize-when-scanned",
 		"books.entities.resolve-production-author",
 		"books.library.organize",

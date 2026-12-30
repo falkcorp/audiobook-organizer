@@ -189,6 +189,9 @@ var scheduleDecls = []scheduleDecl{
 	// Native only. A daytime boot must not catch up and invalidate reviews.
 	{task: "stale_refetch", kind: "books.metadata.stale-refetch", key: "stale_refetch", mode: modeLive,
 		gates: func(_ ScheduleDeps, s *tasks.Schedule) *tasks.Schedule { return s.Missed(tasks.SkipMissed) }},
+	// Native only. Off by default: it writes to books nobody has looked at.
+	{task: "new_book_fill", kind: "books.metadata.new-book-fill", key: "new_book_fill", mode: modeLive,
+		gates: func(_ ScheduleDeps, s *tasks.Schedule) *tasks.Schedule { return s.Missed(tasks.SkipMissed) }},
 	{task: "candidate_fetch", kind: "books.metadata.candidate-fetch", key: "candidate_fetch", mode: modeLive,
 		gates: func(d ScheduleDeps, s *tasks.Schedule) *tasks.Schedule {
 			markDirty := d.flag(gateIdentificationAdvance)

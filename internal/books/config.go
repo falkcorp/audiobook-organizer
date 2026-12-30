@@ -452,6 +452,7 @@ type schedulerSchedules struct {
 	ASINBackfill             tasks.ScheduleConfig `json:"asin_backfill"`
 	AuthorSplit              tasks.ScheduleConfig `json:"author_split"`
 	StaleRefetch             tasks.ScheduleConfig `json:"stale_refetch"`
+	NewBookFill              tasks.ScheduleConfig `json:"new_book_fill"`
 	CandidateFetch           tasks.ScheduleConfig `json:"candidate_fetch"`
 	CatalogHarvest           tasks.ScheduleConfig `json:"catalog_harvest"`
 	DBOptimize               tasks.ScheduleConfig `json:"db_optimize"`
@@ -918,6 +919,7 @@ func schedulerDefaults() schedulerSettings {
 			ASINBackfill:             tasks.ScheduleConfig{Enabled: true, Every: dur(6 * time.Hour)},
 			AuthorSplit:              nightly("author_split", tasks.ScheduleConfig{Enabled: false}),
 			StaleRefetch:             tasks.ScheduleConfig{Enabled: true, DailyAt: "02:00"},
+			NewBookFill:              tasks.ScheduleConfig{Enabled: false, Every: dur(2 * time.Hour)},
 			CandidateFetch:           tasks.ScheduleConfig{Enabled: true, Every: dur(6 * time.Hour)},
 			CatalogHarvest:           tasks.ScheduleConfig{Enabled: true, Every: dur(6 * time.Hour)},
 			DBOptimize:               nightly("db_optimize", tasks.ScheduleConfig{Enabled: false, Every: dur(24 * time.Hour)}),

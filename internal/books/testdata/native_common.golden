@@ -3475,6 +3475,25 @@ Schedule.paramsFn = func
 Schedule.live = true
 Ready = ["books.memdb"]
 
+== books.metadata.new-book-fill
+Title = "Fill details of new books"
+Help = "Fill the blank details of books added in the last 14 days from their saved match, when title, author and length all agree. Never changes a filled field or an audio file. A preview lists what it would do."
+Effects.declared = true
+Effects.writes = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"} {Module="books" Kind="activity"}]
+Effects.perItem = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"}]
+Perms.Start = req:7cab5b73
+Perms.Manage = req:db0672bc
+Perms.SystemStart = "started by the scheduler's tick as the books system actor, which cannot hold a Start that asks for an AuthRequired scope (core:system.manage in the settings.manage expansion); a person's or an API key's start of the kind keeps Start"
+Resume = from_zero
+ConcurrencyKey = "books.metadata.new-book-fill"
+NotWhile = ["books.library.scan" "books.library.scan-full" "books.library.scan-process" "books.metadata.candidate-fetch" "books.metadata.stale-refetch"]
+Priority = 1
+Timeout = 2h0m0s
+Schedule.key = "modules.books.scheduler.schedules.new_book_fill"
+Schedule.live = true
+Schedule.missed = 1
+Ready = ["books.memdb"]
+
 == books.metadata.stale-refetch
 Title = "Refresh stale metadata candidates"
 Help = "Refresh expired candidate rows using background provider budgets."
