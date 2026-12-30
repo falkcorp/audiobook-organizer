@@ -1422,19 +1422,32 @@ func (mfs *Service) writeBackForBookTallied(ctx context.Context, id string, segm
 // path, and the file its only record names. One outside the library folder is
 // left out, like a copy there. A copy with several records is written at its
 // path alone.
+//
+// One that is not on disk is left out too. Two entries can name one file, and
+// when this book's rename moved it the other has nothing left to write. Until
+// 2026-12-30 that counted as a failed file and kept this book pending for good.
 func (mfs *Service) linkedCopyFiles(sib *database.Book) ([]string, error) {
 	rows, err := mfs.db.GetBookFiles(sib.ID)
 	if err != nil {
 		return nil, fmt.Errorf("read the files of book %s: %w", sib.ID, err)
 	}
-	if len(presentRows(rows)) > 1 {
-		return []string{sib.FilePath}, nil
+	files := []string{sib.FilePath}
+	if len(presentRows(rows)) <= 1 {
+		if files, err = FilesToWrite(mfs.db, sib, rows); err != nil {
+			return nil, err
+		}
 	}
-	files, err := FilesToWrite(mfs.db, sib, rows)
-	if err != nil {
-		return nil, err
-	}
-	return slices.DeleteFunc(files, func(f string) bool { return !pathUnderRoot(f, libroot.Dir()) }), nil
+	return slices.DeleteFunc(files, func(f string) bool {
+		if !pathUnderRoot(f, libroot.Dir()) {
+			return true
+		}
+		if _, err := os.Stat(f); !os.IsNotExist(err) {
+			return false
+		}
+		writeBackLog.Warn("linked copy %s names %s, which is not on disk; nothing to write there",
+			logger.SanitizeLogValue(sib.ID), logger.SanitizeLogValue(f))
+		return true
+	}), nil
 }
 
 // dropProtectedRenameEntries removes every rename entry whose source lies

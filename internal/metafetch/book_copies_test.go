@@ -154,3 +154,33 @@ func TestWriteBackHeld_CoversTheSecondCopy(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, got)
 }
+
+// Two linked entries can name one file. When one's rename moved it, the other
+// has no file left to write, which must not keep the first one pending.
+func TestWriteBack_LinkedCopyWithoutAFileDoesNotFailTheBook(t *testing.T) {
+	for name, recorded := range map[string]bool{"with a record": true, "without one": false} {
+		t.Run(name, func(t *testing.T) {
+			f := newEditedBookFixture(t, "moved.mp3")
+			main := f.book(t, "Hush", "moved.mp3")
+			linked := f.book(t, "Hush", "old.mp3")
+			if !recorded {
+				rows, err := f.store.GetBookFiles(linked.ID)
+				require.NoError(t, err)
+				require.NoError(t, f.store.DeleteBookFile(rows[0].ID))
+			}
+			for id, file := range map[string]string{linked.ID: "old.mp3", main.ID: "moved.mp3"} {
+				_, err := f.store.ModifyBook(id, func(row *database.Book) error {
+					row.FilePath, row.VersionGroupID = filepath.Join(f.dir, file), new("vg-hush")
+					return nil
+				})
+				require.NoError(t, err)
+			}
+			f.w.fail["old.mp3"] = os.ErrNotExist
+
+			_, err := f.svc.WriteBackMetadataForBook(main.ID, Interactive)
+			require.NoError(t, err)
+			require.True(t, f.written(t, main.ID))
+			require.False(t, f.written(t, linked.ID))
+		})
+	}
+}
