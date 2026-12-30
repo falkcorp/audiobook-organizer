@@ -178,10 +178,48 @@ func recordHashes(store database.BookFileHashUpdater, id, pre, path string) erro
 		full, size = "", 0
 		log.Warn("SHA-256 not computed after a rewrite: path=%s error=%v", logger.SanitizeLogValue(path), fullErr)
 	}
-	if err := store.UpdateBookFileHashes(id, pre, full, post, size); err != nil {
+	if err := updateHashesAtPath(store, id, path, pre, full, post, size); err != nil {
 		log.Warn("hash columns not updated after a rewrite; the file was written: book_file_id=%s path=%s error=%v",
 			logger.SanitizeLogValue(id), logger.SanitizeLogValue(path), err)
 		return err
 	}
 	return postErr
+}
+
+// updateHashesAtPath records one write's hashes on row id and on every other
+// row, live or retired, that names the file at path. Several books can list the
+// same file and a write changes the bytes all their rows describe, but the
+// by-path index names only one row; the others used to keep the hash of bytes
+// that were gone, which reads as a replaced file, and no later scan corrected
+// them.
+//
+// The returned error is row id's. The other rows are best effort, like all
+// hash recording: a store that cannot list the rows at a path, or an update
+// that fails, is logged at Warn and leaves those rows as they were.
+func updateHashesAtPath(store database.BookFileHashUpdater, id, path, pre, full, post string, size int64) error {
+	err := store.UpdateBookFileHashes(id, pre, full, post, size)
+
+	lister, ok := database.AsCapability[interface {
+		BookFilesAtPath(path string) ([]database.BookFile, error)
+	}](store)
+	if !ok {
+		return err
+	}
+	log := logger.New("fileops")
+	rows, lerr := lister.BookFilesAtPath(path)
+	if lerr != nil {
+		log.Warn("other book_file rows of a rewritten file not listed; any keep their old hashes: book_file_id=%s path=%s error=%v",
+			logger.SanitizeLogValue(id), logger.SanitizeLogValue(path), lerr)
+		return err
+	}
+	for i := range rows {
+		if rows[i].ID == id {
+			continue
+		}
+		if uerr := store.UpdateBookFileHashes(rows[i].ID, pre, full, post, size); uerr != nil {
+			log.Warn("hash columns not updated on another row of a rewritten file: book_file_id=%s path=%s error=%v",
+				logger.SanitizeLogValue(rows[i].ID), logger.SanitizeLogValue(path), uerr)
+		}
+	}
+	return err
 }
