@@ -1213,12 +1213,8 @@ func (mfs *Service) RunApplyPipelineRenameOnly(ctx context.Context, id string, _
 		if err := dedup.EnqueueCheckBook(context.Background(), mfs.start, id); err != nil {
 			logger.WarnCtx(context.Background(), "dedup re-check enqueue failed after metadata apply", "id", id, "error", err)
 		}
-	} else if mfs.dedupEngine != nil {
-		go func() {
-			if _, err := mfs.dedupEngine.CheckBook(context.Background(), id); err != nil {
-				slog.Warn("dedup re-check failed for book after metadata apply", "id", logger.SanitizeLogValue(id), "error", logger.SanitizeLogValue(err.Error()))
-			}
-		}()
+	} else {
+		mfs.dedupEngine.QueueCheck(id)
 	}
 
 	return nil

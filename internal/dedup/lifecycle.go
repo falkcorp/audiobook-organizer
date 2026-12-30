@@ -56,7 +56,7 @@ func (de *Engine) stopTimeout() time.Duration {
 // Three steps:
 //
 //  1. (Moved to books at the F7-09 flip: books subscribes
-//     books.book.imported.v1 on its events scope and calls OnBookImported, so
+//     books.book.imported.v1 on its events scope and calls QueueCheck, so
 //     any source — the iTunes import, the filesystem handlers — triggers a
 //     dedup check on the new book.)
 //  2. Wire the ANN store (optional, soft) via SetChromemStore. Launch the chromem hydration goroutine on the
@@ -193,26 +193,6 @@ func hydrateIncompleteReason(de *Engine, stats HydrateStats) string {
 		return "mirror errors dropped rows"
 	}
 	return ""
-}
-
-// OnBookImported runs the dedup check on a newly imported book. Books calls it
-// from its books.book.imported.v1 subscriber, on the bus's delivery goroutine.
-// It uses the engine's bg-context, not the publisher's, so an HTTP request that
-// just finished does not cut the check off mid-stream. A nil engine (dedup off)
-// and an empty book ID do nothing.
-func (de *Engine) OnBookImported(bookID string) {
-	if de == nil || bookID == "" {
-		return
-	}
-	de.bgMu.RLock()
-	bgCtx := de.bgCtx
-	de.bgMu.RUnlock()
-	if bgCtx == nil {
-		bgCtx = context.Background()
-	}
-	if _, err := de.CheckBook(bgCtx, bookID); err != nil {
-		slog.Warn("dedup-on-import CheckBook()", "evt", bookID, "err", err)
-	}
 }
 
 // Stop releases the engine's background-context resources. Called by

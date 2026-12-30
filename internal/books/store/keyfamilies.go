@@ -240,6 +240,7 @@ var keyFamilies = []KeyFamily{
 	{"dedup:p:", "dedup candidate pair index", "internal/books/store/embedding_store.go"},
 	{"dedup:r:", "dedup candidate records", "internal/books/store/embedding_store.go"},
 	{"dedup:s:", "dedup candidate index by status", "internal/books/store/embedding_store.go"},
+	{"dedup_check_pending:", "books owed a duplicate check after an import or a rename, by book id", "internal/dedup/check_queue.go"},
 	{"dedup_candidate:", "legacy dedup candidates, read by quick queries", "internal/books/store/pebble_quick_queries.go"},
 	{"emb:", "embeddings", "internal/books/store/embedding_store.go"},
 	{"emb:c:", "embedding cache", "internal/books/store/embedding_store.go"},
