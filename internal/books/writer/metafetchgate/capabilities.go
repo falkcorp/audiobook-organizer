@@ -156,6 +156,19 @@ func (s *Store) ListSoftDeletedBooks(limit, offset int, olderThan *time.Time) ([
 
 var _ organizer.TrashLister = (*Store)(nil)
 
+// BookIDsAtPath is the inner store's listing of every book at a path, trashed
+// ones included. A rename asks it who else must follow the file, so a store
+// without it is an error, not an empty answer.
+func (s *Store) BookIDsAtPath(path string) ([]string, error) {
+	l, ok := database.AsCapability[database.BookRowPathReader](s.innerStore)
+	if !ok {
+		return nil, errors.New("metafetchgate: the inner store cannot list every book at a path")
+	}
+	return l.BookIDsAtPath(path)
+}
+
+var _ database.BookRowPathReader = (*Store)(nil)
+
 // retired resolves the inner store's retired-row reader, or the error the
 // database helpers return for a store without it.
 func (s *Store) retired(what string) (database.RetiredBookFileReader, error) {

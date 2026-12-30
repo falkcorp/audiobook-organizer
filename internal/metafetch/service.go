@@ -1096,6 +1096,10 @@ func (mfs *Service) RunApplyPipelineRenameOnly(ctx context.Context, id string, _
 	// would be a button that does nothing with no explanation. The record is
 	// still written on failure, and still cleared on success, so the two paths
 	// share one state.
+	sharers, err := mfs.sharersOf(book, entries)
+	if err != nil {
+		return fmt.Errorf("rename files: %w", err)
+	}
 	renameResult, renameErr := RenameFiles(entries, applyCollisionPolicy(mfs.db, id))
 	// Even when RenameFiles returns an error, entries in renameResult.Succeeded
 	// have physically moved on disk — their DB paths MUST still be updated
@@ -1160,6 +1164,7 @@ func (mfs *Service) RunApplyPipelineRenameOnly(ctx context.Context, id string, _
 			dbSyncErrs = append(dbSyncErrs, err)
 		}
 	}
+	dbSyncErrs = append(dbSyncErrs, mfs.followMovedFiles(ctx, sharers, renameResult)...)
 
 	// Always ensure itunes_path is set on each BookFile if a mapping exists.
 	for i := range bookFiles {

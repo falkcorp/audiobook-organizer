@@ -10,7 +10,9 @@
 // the row when the row still holds old_path -- checked and written as ONE step
 // under the row's store lock (ModifyBookFile / ModifyBook) -- and, for that
 // row: (b) new_path exists on disk as the right kind of entry, (c) old_path is
-// GONE from disk, and (d) no other row of the same kind already holds new_path.
+// GONE from disk, and (d) no other row of the same kind already holds new_path
+// (a record marked shares_path is exempt from (d): its entry shared the file
+// before the rename).
 // (c) and (d) close the A->B->A hazard: a row put back at A with its files back
 // at A fails (c), and a B someone else now owns fails (d). A multi-file book's
 // old_path is its old directory, which the rename leaves behind (sometimes with
@@ -449,7 +451,11 @@ func (c repointCheck) blockers() (repointBlocker, error) {
 	if present {
 		return repointBlocker{repointOutcomeOldPresent, detail}, nil
 	}
-	// (d) no other row of the same kind holds new_path.
+	// (d) no other row of the same kind holds new_path, unless the entries
+	// shared the file before the rename too.
+	if c.rec.SharesPath {
+		return repointBlocker{}, nil
+	}
 	own := repointRowID(c.rec)
 	if c.claimedBy != "" && c.claimedBy != own {
 		return repointBlocker{repointOutcomeNewClaimed, "an earlier record in this run took new path for " + c.claimedBy}, nil
