@@ -11,6 +11,7 @@ export interface UserBookState {
   status: string;
   status_manual: boolean;
   last_activity_at: string;
+  finished_at?: string;
   last_segment_id?: string;
   total_listened_seconds?: number;
   progress_pct: number;
@@ -42,14 +43,17 @@ export async function getBookState(bookId: string): Promise<UserBookState | null
 
 export async function setBookStatus(
   bookId: string,
-  status: ReadStatus
+  status: ReadStatus,
+  /** The day it was finished, YYYY-MM-DD; only with status finished. */
+  finishedOn?: string
 ): Promise<UserBookState> {
   const resp = await apiFetch(`${API_BASE}/audiobooks/${bookId}/status`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ status }),
+    body: JSON.stringify({ status, finished_on: finishedOn || undefined }),
   });
   const body = await resp.json();
+  if (!resp.ok) throw new Error(body?.error || 'The status could not be saved.');
   return body.data;
 }
 

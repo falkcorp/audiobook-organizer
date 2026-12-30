@@ -169,4 +169,40 @@ describe('ReadStatusChip', () => {
       });
     });
   });
+
+  describe('finish date', () => {
+    const openMenu = async () => fireEvent.click(await screen.findByText('Finished'));
+
+    it('corrects the date of a finished book', async () => {
+      mockGetBookState.mockResolvedValue(
+        buildBookState({
+          book_id: 'book-1',
+          status: 'finished',
+          finished_at: '2025-03-04T12:00:00Z',
+        })
+      );
+      mockSetBookStatus.mockResolvedValue(
+        buildBookState({ book_id: 'book-1', status: 'finished' })
+      );
+      renderWithProviders(<ReadStatusChip bookId="book-1" />);
+      await openMenu();
+      const field = screen.getByLabelText('Finished on');
+      expect(field).toHaveValue('2025-03-04');
+      fireEvent.change(field, { target: { value: '2024-07-31' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => {
+        expect(mockSetBookStatus).toHaveBeenCalledWith('book-1', 'finished', '2024-07-31');
+      });
+    });
+
+    it('says why a date was refused', async () => {
+      mockGetBookState.mockResolvedValue(buildBookState({ book_id: 'book-1', status: 'finished' }));
+      mockSetBookStatus.mockRejectedValue(new Error('2099-01-01 is in the future'));
+      renderWithProviders(<ReadStatusChip bookId="book-1" />);
+      await openMenu();
+      fireEvent.change(screen.getByLabelText('Finished on'), { target: { value: '2099-01-01' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      expect(await screen.findByText('2099-01-01 is in the future')).toBeInTheDocument();
+    });
+  });
 });
