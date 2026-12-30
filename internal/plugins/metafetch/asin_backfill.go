@@ -219,6 +219,9 @@ type asinBackfillStore interface {
 	database.BookFilesGetter
 	asinBackfillBookStore
 	asinBackfillMarkerStore
+	// What the details fill reads (audibleFillReads).
+	versionGroupReads
+	fillAskedReads
 	// The owner-manual guard reads the book's franchise tags.
 	applygate.ManualOnlyTagReader
 	// The owner's rejected matches: a record the owner rejected for the
@@ -235,7 +238,8 @@ var _ asinBackfillStore = (database.Store)(nil)
 type asinBackfillReads interface {
 	asinBackfillHelperReads
 	asinBackfillBookWalk
-	GetRaw(key string) ([]byte, error)
+	versionGroupReads
+	fillAskedReads
 }
 
 // asinBackfillHelperReads is the readers the shared helpers take: field locks,

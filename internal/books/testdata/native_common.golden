@@ -3555,17 +3555,20 @@ Notify = alert
 
 == books.metafetch.audible-fill
 Title = "Fill missing book details from Audible"
-Help = "Fills every blank detail of a book that has an ASIN from Audible's record for that ASIN: cover, narrator, publisher, language, release year, series number, ISBN, description, genre, subtitle, abridged and Audible's length. Never replaces a value. Fills only when Audible's record agrees with the book's title, author and length; the others are listed with the reason. Narrator, publisher, year, ISBN, abridged and length also need the lengths within 5%, since a bigger gap is usually another recording. Skips locked fields, trashed, merged and manual-only books, and records you rejected. Does not change audio files. Records history per book. Preview mode lists what would change and downloads nothing. Params: fields (default all, for example cover_url), book_ids, limit, workers (default 4)."
+Help = "Fills every blank detail of a book that has an ASIN from Audible's record for that ASIN: cover, narrator, publisher, language, release year, series number, ISBN, description, genre, subtitle, abridged, explicit and Audible's length. Never replaces a value. Fills only when Audible's record agrees with the book's title, author and length; the others are listed with the reason. Narrator, publisher, year, ISBN, abridged and length also need the lengths within 5%, since a bigger gap is usually another recording. Skips locked fields, trashed, merged and manual-only books, and records you rejected. Does not change audio files. Records history per book. Preview mode lists what would change and downloads nothing. A book asked about in the last 30 days is skipped unless its ASIN, title, author, length or blanks changed, and a value you undid or cleared is not put back; recheck, or naming the book, asks anyway. Params: fields (default all, for example cover_url), book_ids, limit, workers (default 4), recheck."
 Effects.declared = true
-Effects.writes = [{Module="books" Kind="books"} {Module="books" Kind="authors"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"} {Module="books" Kind="metafetch_backfill"}]
+Effects.writes = [{Module="books" Kind="books"} {Module="books" Kind="authors"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"} {Module="books" Kind="asin_misses"} {Module="books" Kind="metafetch_backfill"}]
 Effects.perItem = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"}]
 Perms.Start = req:db0672bc
 Perms.Manage = req:db0672bc
+Perms.SystemStart = "started by the scheduler's tick as the books system actor, which cannot hold a Start that asks for an AuthRequired scope (core:system.manage in the settings.manage expansion); a person's or an API key's start of the kind keeps Start"
 Resume = continue
 ConcurrencyKey = "books.metafetch.audible-fill"
 NotWhile = ["books.metafetch.asin-backfill" "books.metafetch.asin-backfill-books" "books.metafetch.description-backfill" "books.metafetch.genre-backfill" "books.metafetch.explicit-backfill" "books.catalog.harvest-authors" "books.identification.advance"]
 Priority = 1
 Timeout = 24h0m0s
+Schedule.key = "modules.books.scheduler.schedules.audible_fill"
+Schedule.live = true
 Ready = ["books.memdb"]
 Subjects = func
 

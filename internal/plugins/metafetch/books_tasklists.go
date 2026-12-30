@@ -142,8 +142,9 @@ func pcacheResource(key string) bookres.Resource {
 	return bookres.ProviderAnswers
 }
 
-// asinMissPrefixes are the no-match marker families asin-backfill writes.
-var asinMissPrefixes = []string{asinMissKeyPrefix, "asinbackfill:isbnmiss:"}
+// asinMissPrefixes are the per-book marker families asin-backfill and
+// audible-fill write.
+var asinMissPrefixes = []string{asinMissKeyPrefix, isbnMissKeyPrefix, fillAskedKeyPrefix}
 
 func newBooksKindDeps(in BooksTaskInputs) (KindDeps, error) {
 	rows, err := booksKindRows()
