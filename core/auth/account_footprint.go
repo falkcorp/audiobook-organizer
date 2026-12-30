@@ -85,29 +85,13 @@ func (s *Service) AdminAccountFootprint(ctx context.Context, id UserID) (Account
 		}
 		return false, err
 	}
-	type linked struct {
-		subject string
-		link    IdentityLink
+	links, bad, err := s.identityLinks(ctx, id)
+	if err != nil {
+		return AccountFootprint{}, err
 	}
-	var links []linked
-	for ident, err := range s.d.Store.ScanIdentities(ctx, id) {
-		if err != nil {
-			if skip, fatal := unreadable("sign-in", err); !skip {
-				return AccountFootprint{}, fatal
-			}
-			continue
-		}
-		links = append(links, linked{ident.Subject, IdentityLink{
-			Provider: ident.Provider, SubjectMask: MaskSubject(ident.Subject), Email: ident.Email, LinkedAt: ident.CreatedAt}})
-	}
-	slices.SortFunc(links, func(a, b linked) int {
-		if c := strings.Compare(a.link.Provider, b.link.Provider); c != 0 {
-			return c
-		}
-		return strings.Compare(a.subject, b.subject)
-	})
-	for _, l := range links {
-		fp.Identities = append(fp.Identities, l.link)
+	fp.Identities = links
+	for range bad {
+		fp.Unreadable = append(fp.Unreadable, "sign-in (undecodable)")
 	}
 	for _, err := range s.d.Store.ScanAPIKeys(ctx, id) {
 		if err != nil {
@@ -151,6 +135,46 @@ func (s *Service) AdminAccountFootprint(ctx context.Context, id UserID) (Account
 		}
 	}
 	return fp, nil
+}
+
+// SignIns lists user's linked sign-ins with their subjects masked, and how many
+// stored links could not be decoded. Like Sessions it does not check who asks:
+// the caller passes its own principal's ID (GET /me/sign-ins).
+func (s *Service) SignIns(ctx context.Context, user UserID) (links []IdentityLink, unreadable int, err error) {
+	return s.identityLinks(ctx, user)
+}
+
+// identityLinks reads id's linked sign-ins, ordered by provider and then by
+// subject. An undecodable link is counted; any other read error is returned.
+func (s *Service) identityLinks(ctx context.Context, id UserID) ([]IdentityLink, int, error) {
+	type linked struct {
+		subject string
+		link    IdentityLink
+	}
+	var found []linked
+	unreadable := 0
+	for ident, err := range s.d.Store.ScanIdentities(ctx, id) {
+		if errors.Is(err, ErrUndecodableRecord) {
+			unreadable++
+			continue
+		}
+		if err != nil {
+			return nil, 0, err
+		}
+		found = append(found, linked{ident.Subject, IdentityLink{
+			Provider: ident.Provider, SubjectMask: MaskSubject(ident.Subject), Email: ident.Email, LinkedAt: ident.CreatedAt}})
+	}
+	slices.SortFunc(found, func(a, b linked) int {
+		if c := strings.Compare(a.link.Provider, b.link.Provider); c != 0 {
+			return c
+		}
+		return strings.Compare(a.subject, b.subject)
+	})
+	links := make([]IdentityLink, 0, len(found))
+	for _, l := range found {
+		links = append(links, l.link)
+	}
+	return links, unreadable, nil
 }
 
 // ctxFootprintReader is the check of AdminAccountFootprint: the principal bound

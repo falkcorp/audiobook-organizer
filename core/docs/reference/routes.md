@@ -62,6 +62,7 @@ document (`core/openapi/core.json`) has the request and response shapes.
 | PUT | `/api/core/v1/me/password` | changeMyPassword | native | `core:self` | interactive | default |
 | GET | `/api/core/v1/me/sessions` | listMySessions | native | `core:self` |  | default |
 | DELETE | `/api/core/v1/me/sessions/{publicID}` | revokeMySession | native | `core:self` | interactive | default |
+| GET | `/api/core/v1/me/sign-ins` | listMySignIns | native | `core:self` |  | default |
 | GET | `/api/core/v1/modules` | listModules | native | `authenticated` |  | default |
 | GET | `/api/core/v1/openapi/{file}` | getOpenAPIDocument | raw | `public` |  | default |
 | GET | `/api/core/v1/outbox/consumers` | listOutboxConsumers | native | `all(core:settings.manage,core:tasks.manage,core:system.view,core:system.manage,core:library.manage,core:library.browse,core:integrations.manage)` |  | default |

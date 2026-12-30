@@ -40,6 +40,10 @@ func (w tripwire) RevokeSession(context.Context, *auth.Principal, string) error 
 	w.hit("RevokeSession")
 	return nil
 }
+func (w tripwire) SignIns(context.Context, auth.UserID) ([]auth.IdentityLink, int, error) {
+	w.hit("SignIns")
+	return nil, 0, nil
+}
 func (w tripwire) APIKeys(context.Context, auth.UserID) iter.Seq2[*auth.APIKey, error] {
 	w.hit("APIKeys")
 	return nil
@@ -128,6 +132,7 @@ func (a *api) guarded() map[string]func(p *auth.Principal) error {
 		_, err := call(specMeSessionRevoke(), a.revokeMySession, p, sessionReq{PublicID: "x"})
 		return err
 	})
+	add(specMeSignIns(), func(p *auth.Principal) error { _, err := call(specMeSignIns(), a.mySignIns, p, noBody{}); return err })
 	add(specMeKeys(), func(p *auth.Principal) error { _, err := call(specMeKeys(), a.myKeys, p, listReq{}); return err })
 	add(specKeysAll(), func(p *auth.Principal) error { _, err := call(specKeysAll(), a.allKeys, p, listReq{}); return err })
 	add(specKeyGet(), func(p *auth.Principal) error { _, err := call(specKeyGet(), a.getKey, p, keyReq{ID: "k"}); return err })

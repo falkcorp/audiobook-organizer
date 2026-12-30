@@ -25,6 +25,7 @@ func (a *api) selfRoutes() []route {
 		jsonRoute(specMePassword(), a.changePassword),
 		jsonRoute(specMeSessions(), a.mySessions),
 		jsonRoute(specMeSessionRevoke(), a.revokeMySession),
+		jsonRoute(specMeSignIns(), a.mySignIns),
 		jsonRoute(specMeKeys(), a.myKeys),
 		jsonRoute(specMeKeyCreate(), a.createMyKey),
 		jsonRoute(specMeKeyStatus(), a.setMyKeyStatus),
@@ -127,6 +128,18 @@ func (a *api) revokeMySession(ctx context.Context, p *auth.Principal, in *httpap
 		return httpapi.NoContent{}, a.fail(ctx, specMeSessionRevoke(), p, "", err)
 	}
 	return httpapi.NoContent{}, nil
+}
+
+func (a *api) mySignIns(ctx context.Context, p *auth.Principal, _ *httpapi.In[noBody]) (SignIns, error) {
+	links, unreadable, err := a.Self.SignIns(ctx, p.User.ID)
+	if err != nil {
+		return SignIns{}, a.fail(ctx, specMeSignIns(), p, "", err)
+	}
+	out := SignIns{SignIns: make([]SignIn, 0, len(links)), Unreadable: unreadable}
+	for _, l := range links {
+		out.SignIns = append(out.SignIns, SignIn{Provider: l.Provider, Subject: l.SubjectMask, Email: l.Email, LinkedAt: l.LinkedAt})
+	}
+	return out, nil
 }
 
 func (a *api) myKeys(ctx context.Context, p *auth.Principal, in *httpapi.In[listReq]) (httpapi.Page[APIKey], error) {
@@ -344,6 +357,11 @@ func specMeSessions() spec {
 func specMeSessionRevoke() spec {
 	return spec{method: http.MethodDelete, path: "/me/sessions/{publicID}", name: "revokeMySession", perm: needSelf(), needUser: true,
 		guards: httpapi.Guards{Interactive: true}, summary: "End one of the caller's sessions", success: http.StatusNoContent}
+}
+
+func specMeSignIns() spec {
+	return spec{method: http.MethodGet, path: "/me/sign-ins", name: "listMySignIns", perm: needSelf(), needUser: true,
+		summary: "List the caller's linked sign-ins", doc: "Single-sign-on identities linked to the account, each subject masked. Whether the account has a password is on GET /me."}
 }
 
 func specMeKeys() spec {

@@ -45,6 +45,7 @@ var table = []wantRoute{
 	{"PUT", core + "/me/password", rbac.Need(scopeSelf), true, httpapi.RateDefault},
 	{"GET", core + "/me/sessions", rbac.Need(scopeSelf), false, httpapi.RateDefault},
 	{"DELETE", core + "/me/sessions/{publicID}", rbac.Need(scopeSelf), true, httpapi.RateDefault},
+	{"GET", core + "/me/sign-ins", rbac.Need(scopeSelf), false, httpapi.RateDefault},
 	{"GET", core + "/me/api-keys", rbac.Need(scopeSelf), false, httpapi.RateDefault},
 	{"POST", core + "/me/api-keys", rbac.Need(scopeSelf), false, httpapi.RateDefault},
 	{"PATCH", core + "/me/api-keys/{id}", rbac.Need(scopeSelf), false, httpapi.RateDefault},

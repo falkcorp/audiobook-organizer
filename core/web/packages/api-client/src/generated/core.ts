@@ -694,6 +694,26 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/api/core/v1/me/sign-ins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the caller's linked sign-ins
+         * @description Single-sign-on identities linked to the account, each subject masked. Whether the account has a password is on GET /me.
+         */
+        get: operations["core_listMySignIns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/core/v1/modules": {
         parameters: {
             query?: never;
@@ -2542,6 +2562,16 @@ export type components = {
             password: string;
             username: string;
         };
+        "core.SignIns": {
+            sign_ins: null | {
+                email?: string;
+                /** Format: date-time */
+                linked_at: string;
+                provider: string;
+                subject: string;
+            }[];
+            unreadable: number;
+        };
         "core.startRequest": {
             sections?: null | string[];
         };
@@ -3956,6 +3986,35 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Problem */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["core.Problem"];
+                };
+            };
+        };
+    };
+    core_listMySignIns: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["core.SignIns"];
+                };
             };
             /** @description Problem */
             default: {

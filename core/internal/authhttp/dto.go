@@ -166,6 +166,21 @@ type Session struct {
 	Current    bool      `json:"current"`
 }
 
+// SignIn is one linked single-sign-on identity, its subject masked.
+type SignIn struct {
+	Provider string    `json:"provider"`
+	Subject  string    `json:"subject"`
+	Email    string    `json:"email,omitempty"`
+	LinkedAt time.Time `json:"linked_at"`
+}
+
+// SignIns is GET /me/sign-ins. Unreadable counts the stored links that could
+// not be decoded, so a short list is not taken for the whole one.
+type SignIns struct {
+	SignIns    []SignIn `json:"sign_ins"`
+	Unreadable int      `json:"unreadable"`
+}
+
 func sessionBody(v auth.SessionView) Session {
 	s := Session{PublicID: v.PublicID, UserAgent: v.UserAgent, Origin: string(v.Origin), CreatedAt: v.CreatedAt,
 		LastSeen: v.LastSeen, ExpiresAt: v.ExpiresAt, Current: v.Current}

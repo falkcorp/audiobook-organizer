@@ -39,6 +39,7 @@ type Self interface {
 	ChangeOwnPassword(ctx context.Context, actor *auth.Principal, current, next string) error
 	Sessions(ctx context.Context, user auth.UserID) iter.Seq2[auth.SessionView, error]
 	RevokeSession(ctx context.Context, actor *auth.Principal, publicID string) error
+	SignIns(ctx context.Context, user auth.UserID) (links []auth.IdentityLink, unreadable int, err error)
 	APIKeys(ctx context.Context, owner auth.UserID) iter.Seq2[*auth.APIKey, error]
 	CreateAPIKey(ctx context.Context, actor *auth.Principal, spec auth.KeySpec) (string, *auth.APIKey, error)
 	SetAPIKeyStatus(ctx context.Context, actor *auth.Principal, id string, st auth.KeyStatus) error
