@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"runtime"
 	"runtime/debug"
 	"strings"
@@ -19,7 +18,10 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
 )
+
+var checkQueueLog = logger.New("dedup.check-queue")
 
 // The queue of per-book duplicate checks owed after an import, a create or a
 // rename. QueueCheck only records that a book is owed a check, so the caller
@@ -127,7 +129,7 @@ func (de *Engine) putPending(id string, row checkPending) {
 		err = db.Set([]byte(checkPendingPrefix+id), data, pebble.NoSync)
 	}
 	if err != nil {
-		slog.Warn("dedup check queue: the owed check was not saved, a restart would lose it", "bookID", id, "err", err)
+		checkQueueLog.Warn("the owed check of book %s was not saved, a restart would lose it: %v", id, err)
 	}
 }
 
@@ -137,7 +139,7 @@ func (de *Engine) deletePending(id string) {
 		return
 	}
 	if err := db.Delete([]byte(checkPendingPrefix+id), pebble.NoSync); err != nil {
-		slog.Warn("dedup check queue: the finished check's row was not removed, it runs again after a restart", "bookID", id, "err", err)
+		checkQueueLog.Warn("the row of the finished check of book %s was not removed, it runs again after a restart: %v", id, err)
 	}
 }
 
@@ -173,9 +175,9 @@ func (de *Engine) RunQueuedChecks(ctx context.Context) {
 	}
 	wake := de.checks.wakeChan()
 	if n, err := de.loadPendingChecks(); err != nil {
-		slog.Warn("dedup check queue: reading the checks left from before the restart", "loaded", n, "err", err)
+		checkQueueLog.Warn("reading the checks left from before the restart stopped after %d: %v", n, err)
 	} else if n > 0 {
-		slog.Info("dedup check queue: taking up the checks left from before the restart", "count", n)
+		checkQueueLog.Info("taking up %d checks left from before the restart", n)
 	}
 	if !de.waitForANN(ctx, annReadyWait) {
 		return
@@ -249,7 +251,7 @@ func (de *Engine) waitForANN(ctx context.Context, limit time.Duration) bool {
 		case <-ctx.Done():
 			return false
 		case <-deadline.C:
-			slog.Warn("dedup check queue: the vector store is still loading; checking without waiting longer", "waited", limit)
+			checkQueueLog.Warn("the vector store is still loading after %s; checking without waiting longer", limit)
 			return true
 		case <-tick.C:
 		}
@@ -294,10 +296,9 @@ func (de *Engine) runQueuedCheck(ctx context.Context, id string) {
 	q.mu.Unlock()
 
 	if starts > maxCheckStarts {
-		slog.Error("dedup check queue: giving up on a book whose check never ended; the server died during it each time",
-			"bookID", id, "starts", starts-1)
+		checkQueueLog.Error("giving up on book %s: its check was started %d times and the server died during it each time", id, starts-1)
 	} else if err := de.checkBookRecovered(ctx, id); err != nil && ctx.Err() == nil {
-		slog.Warn("dedup check queue: check failed", "bookID", id, "err", err)
+		checkQueueLog.Warn("the check of book %s failed: %v", id, err)
 	}
 
 	q.mu.Lock()
