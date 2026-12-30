@@ -1658,7 +1658,8 @@ func (orgSvc *Service) stampAlreadyCorrect(ctx context.Context, alreadyCorrect [
 	}
 	stampNow := time.Now()
 	var stamped atomic.Int64
-	var groups sync.Map // version groups with a newly organized book
+	var groupsMu sync.Mutex
+	groups := map[string]bool{} // version groups with a newly organized book
 
 	// With lockBooks the stamp runs like organizeBooksHeld's two passes: the
 	// first tries each book's lock and sets a busy one aside, the second
@@ -1710,7 +1711,9 @@ func (orgSvc *Service) stampAlreadyCorrect(ctx context.Context, alreadyCorrect [
 					}
 					stamped.Add(1)
 					if group != "" {
-						groups.Store(group, true)
+						groupsMu.Lock()
+						groups[group] = true
+						groupsMu.Unlock()
 					}
 				}
 			})
@@ -1744,11 +1747,11 @@ func (orgSvc *Service) stampAlreadyCorrect(ctx context.Context, alreadyCorrect [
 	// better one, and once per group: the workers never share a row.
 	sem := make(chan struct{}, stampAlreadyCorrectWorkers)
 	var wg sync.WaitGroup
-	for group := range groups.Range {
+	for group := range groups {
 		sem <- struct{}{}
 		wg.Go(func() {
 			defer func() { <-sem }()
-			orgSvc.settlePrimary(group.(string), log)
+			orgSvc.settlePrimary(group, log)
 		})
 	}
 	wg.Wait()
