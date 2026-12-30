@@ -3,11 +3,16 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
 import userEvent from '@testing-library/user-event';
 import * as service from '../../services/aiAccess';
 import { AIAccessSection } from './AIAccessSection';
 
-vi.mock('../../services/aiAccess', () => ({ getAIAccess: vi.fn(), setAIAccess: vi.fn() }));
+vi.mock('../../services/aiAccess', () => ({
+  getAIAccess: vi.fn(),
+  getAIEdits: vi.fn(),
+  setAIAccess: vi.fn(),
+}));
 const api = vi.mocked(service);
 
 const access = (over: Partial<service.AIAccess> = {}): service.AIAccess => ({
@@ -21,7 +26,10 @@ const access = (over: Partial<service.AIAccess> = {}): service.AIAccess => ({
 });
 
 describe('AIAccessSection', () => {
-  beforeEach(() => vi.resetAllMocks());
+  beforeEach(() => {
+    vi.resetAllMocks();
+    api.getAIEdits.mockResolvedValue([]);
+  });
 
   it('shows only the offered groups and saves one switch', async () => {
     api.getAIAccess.mockResolvedValue(access());
@@ -53,6 +61,23 @@ describe('AIAccessSection', () => {
     await userEvent.click(read);
     expect(await screen.findByText('no luck')).toBeInTheDocument();
     expect(read).toBeChecked();
+  });
+
+  it('lists the edits AI apps made, each with its book', async () => {
+    api.getAIAccess.mockResolvedValue(access());
+    api.getAIEdits.mockResolvedValue([
+      { at: '2026-12-30T05:00:00Z', book_id: 'b1', title: 'Dune', what: 'Changed title' },
+    ]);
+    render(
+      <MemoryRouter>
+        <AIAccessSection />
+      </MemoryRouter>
+    );
+    expect(await screen.findByRole('link', { name: 'Dune' })).toHaveAttribute(
+      'href',
+      expect.stringContaining('b1')
+    );
+    expect(screen.getByText(/Changed title/)).toBeInTheDocument();
   });
 
   it('says when the server is off or the choices were lost', async () => {

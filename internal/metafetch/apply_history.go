@@ -882,6 +882,12 @@ func undoOneField(b *database.Book, r *database.MetadataChangeRecord, env undoEn
 				}
 			}
 			*cur = copyIntPtr(prev)
+			// The row can embed the author or series it was saved with, which
+			// reads prefer to the id. (The store drops a series that no longer
+			// fits its id by itself.)
+			if jsonName == "author_id" {
+				b.Author = nil
+			}
 			return undoReverted, ""
 		case eqIntPtr(*cur, prev):
 			return undoAlready, ""
@@ -1066,8 +1072,11 @@ const changeTypeOverride = "override"
 // is free for a fetch to fill. The undo has landed, so a failure is logged.
 func (mfs *Service) relockUndoneField(bookID, field, value string) {
 	key := field
-	if field == historyFieldSeries {
+	switch field {
+	case historyFieldSeries:
 		key = database.FieldKeySeriesName
+	case historyFieldSeriesNoTyped:
+		key = database.FieldKeySeriesPosition
 	}
 	err := WithStateSnapshot(mfs.db, bookID, func(state map[string]metadataFieldState) error {
 		entry, ok := state[key]
@@ -1092,6 +1101,18 @@ func (mfs *Service) relockUndoneField(bookID, field, value string) {
 	}
 }
 
+// historyFieldSeriesNoTyped is the history field of Book.SeriesPositionRaw.
+const historyFieldSeriesNoTyped = "series_position_raw"
+
+func newestRow(history []database.MetadataChangeRecord, field string) (newest *database.MetadataChangeRecord) {
+	for i := range history {
+		if r := &history[i]; r.Field == field && (newest == nil || r.ChangedAt.After(newest.ChangedAt)) {
+			newest = r
+		}
+	}
+	return newest
+}
+
 // UndoFieldChange undoes the newest recorded change to one field of a book,
 // the single-field sibling of UndoLastApply: a compare-and-set on the book
 // row inside ModifyBook, no override written, a refusal when the field has
@@ -1102,14 +1123,18 @@ func (mfs *Service) UndoFieldChange(bookID, field string, by *database.ChangeAct
 	if err != nil {
 		return nil, fmt.Errorf("read change history: %w", err)
 	}
-	var latest *database.MetadataChangeRecord
-	for i := range history {
-		r := &history[i]
-		if r.Field != field {
-			continue
-		}
-		if latest == nil || r.ChangedAt.After(latest.ChangedAt) {
-			latest = r
+	latest := newestRow(history, field)
+	// A series number is two columns: the whole number, and the number as
+	// typed ("2.5"), which reads prefer. One edit's rows for both go back
+	// together, and an edit of 2.5 to 2.7 changed only the second.
+	var typed *database.MetadataChangeRecord
+	if field == database.HistoryFieldSeriesNo {
+		if raw := newestRow(history, historyFieldSeriesNoTyped); raw != nil {
+			if latest == nil || raw.ChangedAt.After(latest.ChangedAt) {
+				latest, field = raw, historyFieldSeriesNoTyped
+			} else if raw.ChangedAt.Equal(latest.ChangedAt) && raw.BatchID == latest.BatchID {
+				typed = raw
+			}
 		}
 	}
 	if latest == nil {
@@ -1176,6 +1201,12 @@ func (mfs *Service) UndoFieldChange(bookID, field string, by *database.ChangeAct
 		if outcome != undoReverted {
 			return database.ErrSkipBookWrite
 		}
+		if typed != nil {
+			if o, _ := undoOneField(row, typed, undoEnv{}); o == undoChangedSince || o == undoFailed {
+				outcome = o
+				return database.ErrSkipBookWrite
+			}
+		}
 		database.MarkTagChanges(&beforeUndo, row, false)
 		return nil
 	})
@@ -1210,8 +1241,11 @@ func (mfs *Service) UndoFieldChange(bookID, field string, by *database.ChangeAct
 	}
 	res.Reverted = []string{field}
 	res.RevertedTo = rows[0].PreviousValue
+	if typed != nil {
+		res.RevertedTo = typed.PreviousValue
+	}
 	if handEdit {
-		mfs.relockUndoneField(bookID, field, decodeHistoryValue(rows[0].PreviousValue))
+		mfs.relockUndoneField(bookID, field, decodeHistoryValue(res.RevertedTo))
 	}
 	if field == historyFieldAuthor {
 		mfs.undoAuthorCredits(bookID, &rows[0], history, res)
@@ -1219,19 +1253,25 @@ func (mfs *Service) UndoFieldChange(bookID, field string, by *database.ChangeAct
 	if field == historyFieldNarrator {
 		mfs.undoNarratorCredits(bookID, &rows[0], narratorsBefore, narratorsKnown, res)
 	}
-	if err := mfs.db.RecordMetadataChange(&database.MetadataChangeRecord{
-		BookID:        bookID,
-		Field:         field,
-		PreviousValue: latest.NewValue,
-		NewValue:      latest.PreviousValue,
-		PreviousRef:   latest.NewRef,
-		NewRef:        latest.PreviousRef,
-		ChangeType:    ChangeTypeApplyUndo,
-		Source:        "manual",
-		ChangedAt:     time.Now(),
-		By:            by,
-	}); err != nil {
-		applyHistoryLog.Warn("undo: recording undo of %s.%s failed: %v", logger.SanitizeLogValue(bookID), field, err)
+	now := time.Now()
+	for _, r := range []*database.MetadataChangeRecord{latest, typed} {
+		if r == nil {
+			continue
+		}
+		if err := mfs.db.RecordMetadataChange(&database.MetadataChangeRecord{
+			BookID:        bookID,
+			Field:         r.Field,
+			PreviousValue: r.NewValue,
+			NewValue:      r.PreviousValue,
+			PreviousRef:   r.NewRef,
+			NewRef:        r.PreviousRef,
+			ChangeType:    ChangeTypeApplyUndo,
+			Source:        "manual",
+			ChangedAt:     now,
+			By:            by,
+		}); err != nil {
+			applyHistoryLog.Warn("undo: recording undo of %s.%s failed: %v", logger.SanitizeLogValue(bookID), r.Field, err)
+		}
 	}
 	return res, nil
 }

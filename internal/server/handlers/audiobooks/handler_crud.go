@@ -91,6 +91,14 @@ func (h *Handler) SaveBookEdit(ctx context.Context, id string, payload map[strin
 	// for six fields and only for non-empty values, so any other field -- or
 	// a clear -- left no history, and a queued metadata apply overwrote it.
 
+	return updatedBook, append(warnings, h.FinishBookEdit(ctx, updatedBook, started)...), nil
+}
+
+// FinishBookEdit is what follows a change of a book's row by hand, an edit or
+// an undo, made since started: it writes the row to the book's audio files and
+// drops the caches it makes stale. The warnings say where the change is not yet.
+func (h *Handler) FinishBookEdit(ctx context.Context, updatedBook *database.Book, started time.Time) (warnings []string) {
+	id := updatedBook.ID
 	// Write the edit to the book's audio files: each of its own files, with
 	// every field the row holds. Whether the edit changed anything a tag holds
 	// is read off the saved row, not guessed from the payload, so a path-only
@@ -126,7 +134,7 @@ func (h *Handler) SaveBookEdit(ctx context.Context, id string, payload map[strin
 	if h.audiobookService != nil {
 		h.audiobookService.InvalidateListCache()
 	}
-	return updatedBook, warnings, nil
+	return warnings
 }
 
 // EditWriteBack writes an edited book's metadata into its own audio files. It

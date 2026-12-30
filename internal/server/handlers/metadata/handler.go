@@ -73,6 +73,7 @@ import (
 
 // Handler hosts the metadata-domain HTTP endpoints.
 type Handler struct {
+	matchPreviewer MatchPreviewer
 	// store is the wire-time snapshot of the database store. All handlers read
 	// from this field directly (no lazy provider needed — no post-wire swap for
 	// this package's store). Typed MetadataStore (which embeds database.BookStore)

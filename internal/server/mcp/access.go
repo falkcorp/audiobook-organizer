@@ -5,6 +5,7 @@ package mcp
 
 import (
 	"encoding/json"
+	"errors"
 	"maps"
 	"slices"
 
@@ -135,4 +136,36 @@ func (h *Handler) PutAccess(c *gin.Context) {
 		return
 	}
 	httputil.RespondWithOK(c, h.accessDTO(caller))
+}
+
+const listedEdits = 20
+
+// GetEdits handles GET /api/v1/me/ai-edits: the latest book edits AI apps made
+// for the caller, of the books the caller may still see.
+func (h *Handler) GetEdits(c *gin.Context) {
+	caller := h.deps.Caller(c)
+	if !caller.SignedIn {
+		httputil.RespondWithUnauthorized(c, "authentication required")
+		return
+	}
+	edits, err := h.deps.Editor.Edits(c.Request.Context(), caller.UserID, listedEdits)
+	if err != nil {
+		httputil.InternalError(c, "could not read the AI edits", err)
+		return
+	}
+	call := &Call{Ctx: c.Request.Context(), Caller: caller, Deps: h.deps}
+	seen := []Edit{}
+	for _, e := range edits {
+		b, err := call.book(bookRef{ID: e.BookID})
+		if _, ok := errors.AsType[*refusal](err); ok {
+			continue
+		}
+		if err != nil {
+			httputil.InternalError(c, "could not read the AI edits", err)
+			return
+		}
+		e.Title = b.Title
+		seen = append(seen, e)
+	}
+	httputil.RespondWithOK(c, gin.H{"edits": seen})
 }

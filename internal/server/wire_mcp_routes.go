@@ -11,13 +11,15 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/playlist"
+	audiobookshandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/audiobooks"
+	metadatahandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/server/mcp"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 )
 
 // wireMCPRoutes registers the endpoint AI apps connect to. The routes take any
 // signed-in caller: each tool asks for its own permissions.
-func (s *Server) wireMCPRoutes(protected *gin.RouterGroup, names mcp.Names) {
+func (s *Server) wireMCPRoutes(protected *gin.RouterGroup, names mcp.Names, books *audiobookshandler.Handler, meta *metadatahandler.Handler) {
 	if s.audiobookService == nil {
 		return
 	}
@@ -30,6 +32,7 @@ func (s *Server) wireMCPRoutes(protected *gin.RouterGroup, names mcp.Names) {
 		Names:     names,
 		Elsewhere: s.elsewhereStore(),
 		Playlists: playlist.NewService(s.storeForWiring(), s.SearchIndex),
+		Editor:    &mcpEditor{s: s, books: books, meta: meta},
 	})
 	protected.POST("/mcp", h.Serve)
 	// The protocol's other two methods, which a server that keeps no sessions
@@ -37,6 +40,7 @@ func (s *Server) wireMCPRoutes(protected *gin.RouterGroup, names mcp.Names) {
 	protected.GET("/mcp", h.Serve)
 	protected.DELETE("/mcp", h.Serve)
 	protected.GET("/me/ai-access", h.GetAccess)
+	protected.GET("/me/ai-edits", h.GetEdits)
 	// A person in the web app only: a key or an AI app must not widen its own reach.
 	s.credRoute(protected, http.MethodPut, "/me/ai-access", h.PutAccess)
 }

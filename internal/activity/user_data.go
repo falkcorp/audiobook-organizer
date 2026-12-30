@@ -53,6 +53,8 @@ const (
 	// edit of a book or book file; Details["actor"] is "username (ULID)".
 	TypeAdminDebugEdit = "admin_debug_edit"
 	TypeAdminDebugUndo = "admin_debug_undo"
+	// TypeAIBookEdit: an AI app edited a book for a person, whom the details name.
+	TypeAIBookEdit = "ai_book_edit"
 )
 
 // DetailActor is the Details key of the audit entries that name the person who
@@ -75,6 +77,7 @@ var userDataDetails = map[string][]string{
 	TypeTrashForgetPendingFileRecords: {DetailActor},
 	TypeAdminDebugEdit:                {DetailActor},
 	TypeAdminDebugUndo:                {DetailActor},
+	TypeAIBookEdit:                    {"user_id", "user_app"},
 }
 
 // typeNamesAccounts reports whether an entry of type t is an account or
