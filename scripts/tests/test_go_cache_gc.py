@@ -248,6 +248,25 @@ class Budget(unittest.TestCase):
         self.assertTrue(any("more than 25% over" in w for w in warnings), warnings)
         self.assertTrue(any("no build:integration entry on main" in w for w in warnings), warnings)
 
+    def test_usage_by_kind_counts_every_ref_and_unknown_keys(self) -> None:
+        lines = gc.usage_by_kind(
+            [
+                entry(1, build("darwin"), size=300 << 20),
+                entry(2, "buildkit-blob-1-sha256:aa", size=400 << 20),
+                entry(3, "buildkit-blob-1-sha256:bb", size=400 << 20),
+                entry(4, build("plain", pr=7), ref="refs/pull/7/merge", size=100 << 20),
+            ]
+        )
+        self.assertEqual(
+            [ln.split(maxsplit=1) for ln in lines],
+            [
+                ["800", "MiB    2 entries buildkit-blob (main)"],
+                ["300", "MiB    1 entries build:darwin (main)"],
+                ["100", "MiB    1 entries build:plain (other refs)"],
+                ["1200", f"MiB total of {gc.CAP_BYTES >> 20} MiB"],
+            ],
+        )
+
 
 def _run_block(workflow: str) -> str:
     """The `run: |` body of the one step of a restricted workflow, dedented."""

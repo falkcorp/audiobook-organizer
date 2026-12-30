@@ -215,9 +215,8 @@ BUDGET_ROWS: tuple[Row, ...] = (
         "other:buildkit",
         1540,
         1,
-        "UPPER BOUND, to measure after the merge: main's push is now the only export "
-        "(docker-image.yml, mode=max, scopes docker-image and docker-image-cgo); 1540 MiB "
-        "was one PR ref's mode=max export (4.81 GB on 3 PR refs, 2026-11-28)",
+        "UPPER BOUND, to measure after the merge: main's push exports the ci-cache stage "
+        "only (docker-image.yml, scope docker-image-deps); 1540 MiB was one full export",
     ),
     # Fixed-key caches (setup-node's npm cache, the r0 release and prefreeze
     # downloads): a PR saves only when main's entry is missing, so with main's
@@ -294,6 +293,27 @@ def report(entries, families, ref=MAIN_REF) -> tuple[list[str], list[str]]:
     return lines, warnings
 
 
+def usage_by_kind(entries) -> list[str]:
+    """One line per kind of entry on any ref, largest first, then the total
+    against the cap. The budget rows cover the entries this scheme owns; what
+    evicts them is usually an entry it does not."""
+    kinds: dict[tuple[str, str], list[int]] = {}
+    for e in entries:
+        parsed = parse_key(e["key"])
+        # An unknown key up to its first digit: hashes and dates vary per entry.
+        kind = parsed[0] if parsed else re.split(r"[0-9]", e["key"], maxsplit=1)[0][:40].rstrip("-_.")
+        where = "main" if e["ref"] == MAIN_REF else "other refs"
+        kinds.setdefault((kind or "(numeric)", where), []).append(int(e.get("size_in_bytes", 0)))
+    mib = 1024 * 1024
+    lines = [
+        f"{sum(v) // mib:6} MiB {len(v):4} entries {kind} ({where})"
+        for (kind, where), v in sorted(kinds.items(), key=lambda kv: -sum(kv[1]))
+    ]
+    total = sum(sum(v) for v in kinds.values())
+    lines.append(f"{total // mib:6} MiB total of {CAP_BYTES // mib} MiB")
+    return lines
+
+
 # ---------------------------------------------------------------------------
 # GitHub API through gh.
 
@@ -302,11 +322,13 @@ def _gh(*args: str) -> str:
     return subprocess.run(["gh", *args], check=True, capture_output=True, text=True).stdout
 
 
-def list_caches(repo: str, ref: str) -> list[dict]:
+def list_caches(repo: str, ref: str | None) -> list[dict]:
+    """The repository's cache entries on ``ref``, or on every ref for None."""
+    query = f"ref={ref}&per_page=100" if ref else "per_page=100"
     out = _gh(
         "api",
         "--paginate",
-        f"repos/{repo}/actions/caches?ref={ref}&per_page=100",
+        f"repos/{repo}/actions/caches?{query}",
         "--jq",
         ".actions_caches[] | {id, key, ref, created_at, size_in_bytes}",
     )
@@ -347,6 +369,10 @@ def cmd_main_gc(args: argparse.Namespace) -> int:
         print(f"go cache size: {line}")
     for w in warnings:
         print(f"::warning::{w}")
+    print("::group::Actions cache use by kind, every ref")
+    for line in usage_by_kind(list_caches(args.repo, None)):
+        print(line)
+    print("::endgroup::")
     return 0
 
 

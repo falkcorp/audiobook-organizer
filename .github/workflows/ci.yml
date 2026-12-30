@@ -1696,10 +1696,12 @@ jobs:
           # race-short's saver is whichever root shard finishes first, and
           # race-short-core's whichever core shard does; the others' test
           # variants are unused in it, so prune only what no saving shard has
-          # touched in 3 days. (Core was one shard and pruned at 65 minutes
-          # until it was split into core/K/C: a 65-minute prune would now drop
-          # the other core shards' test binaries from the saved entry.)
-          prune-unused-minutes: '4320'
+          # touched in a day. (It was 3 days until 2026-12-30: the entry reached
+          # 9 GB unpacked and every shard spent about a minute restoring it.)
+          # Core was one shard and pruned at 65 minutes until it was split into
+          # core/K/C: a 65-minute prune would now drop the other core shards'
+          # test binaries from the saved entry.
+          prune-unused-minutes: '1440'
 
       - name: Upload shard coverage profile
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -2017,7 +2019,7 @@ jobs:
           cache-hit: ${{ steps.gocache.outputs.cache-hit }}
           save-allowed: ${{ steps.gocache.outputs.save-allowed }}
           # Six shards race for the save, as the short shards do.
-          prune-unused-minutes: '4320'
+          prune-unused-minutes: '1440'
 
       - name: Upload fixture timings (shard ${{ matrix.shard }})
         if: ${{ !cancelled() }}

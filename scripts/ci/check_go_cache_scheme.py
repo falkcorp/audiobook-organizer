@@ -511,10 +511,10 @@ DOCKER_IMAGE = ".github/workflows/docker-image.yml"
 
 def _docker_cache_errors(text: str) -> list[str]:
     """docker-image.yml's buildkit layer cache: every export is main's push
-    only and mode=max (mode=min exports only the final image's layers, so the
-    go-builder and frontend-builder stages would never be cached). PR exports
-    (about 1.6 GB per PR ref) were the largest thing crowding main's Go caches
-    out of the 10 GB cache."""
+    only, mode=max (mode=min exports only the target's own layers, and ci-cache
+    has none worth keeping) and of the ci-cache stage only. Exports from pull
+    requests, and later main's exports of the stages that copy the source tree,
+    were the largest thing crowding main's Go caches out of the 10 GB cache."""
     errs = []
     lines = [(n, ln) for n, ln in enumerate(text.split("\n"), 1) if re.match(r"^\s+cache-to:", ln)]
     if not lines:
@@ -524,6 +524,13 @@ def _docker_cache_errors(text: str) -> list[str]:
             errs.append(
                 f"{DOCKER_IMAGE}:{n}: the layer cache may be exported only by main's push, "
                 "with mode=max (`${{ github.event_name == 'push' && 'type=gha,mode=max,...' || '' }}`)"
+            )
+        above = text.split("\n")[: n - 1]
+        step = max((i for i, x in enumerate(above) if re.match(r"^\s+- ", x)), default=0)
+        if not any(re.match(r"^\s+target: ci-cache$", x) for x in above[step:]):
+            errs.append(
+                f"{DOCKER_IMAGE}:{n}: only a step with `target: ci-cache` may export the layer cache; "
+                "the other stages' layers change with every commit"
             )
     return errs
 

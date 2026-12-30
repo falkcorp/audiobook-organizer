@@ -8,7 +8,7 @@
 # Stage 1: Build frontend
 # SHA pinned 2026-06-23 (node:26-alpine manifest-list). Refresh with:
 #   docker buildx imagetools inspect node:26-alpine --format '{{.Manifest.Digest}}'
-FROM --platform=$BUILDPLATFORM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS frontend-builder
+FROM --platform=$BUILDPLATFORM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS frontend-deps
 
 WORKDIR /build/web
 
@@ -28,6 +28,7 @@ COPY core/web/ ../core/web/
 COPY web/package*.json ./
 RUN npm_config_prefer_offline=true sh ../scripts/ci/build_web.sh deps
 
+FROM frontend-deps AS frontend-builder
 # Step 4. The optional UI build ID (07 §7.6.3): the context has no .git to derive
 # one from, so a release passes --build-arg BUILD_ID=...; empty or unset falls
 # through to the timestamp rule of the mediacore vite preset. Only this stage declares it.
@@ -39,7 +40,7 @@ RUN npm run build
 # Uses native platform (no cross-compile) so CGO works without cross-toolchain.
 # SHA pinned 2026-12-16 (golang:1.27.5-alpine manifest-list). Keep in step with
 # the Makefile's GOTOOLCHAIN pin.
-FROM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS go-builder
+FROM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS go-toolchain
 
 WORKDIR /build
 
@@ -66,6 +67,7 @@ RUN set -ex \
     && make install >/dev/null 2>&1 \
     && rm -f /tmp/taglib-build/utfcpp.tar.gz /tmp/taglib-build/taglib.tar.gz
 
+FROM go-toolchain AS go-builder
 COPY go.mod go.sum ./
 COPY core/go.mod core/go.sum ./core/
 COPY third_party/go-immutable-radix/go.mod third_party/go-immutable-radix/go.sum ./third_party/go-immutable-radix/
@@ -89,8 +91,10 @@ COPY --from=frontend-builder /build/web/dist ./web/dist
 ARG APP_VERSION=dev
 ARG APP_COMMIT=unknown
 
-# Build statically-linked binary with CGO (for FTS5 + native TagLib) and embedded frontend
-RUN CGO_ENABLED=1 go build \
+# Build statically-linked binary with CGO (for FTS5 + native TagLib) and embedded frontend.
+# The cache mount shares compiled packages with Dockerfile.build-cgo's build on the same
+# builder and keeps them out of the image's layers.
+RUN --mount=type=cache,target=/root/.cache/go-build CGO_ENABLED=1 go build \
     -tags "embed_frontend fts5 native_taglib" \
     -ldflags="-s -w -linkmode external -extldflags '-static' -X main.version=${APP_VERSION} -X github.com/falkcorp/audiobook-organizer/cmd.releaseCommit=${APP_COMMIT} -X github.com/falkcorp/audiobook-organizer/cmd.buildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
     -o audiobook-organizer \
@@ -98,11 +102,22 @@ RUN CGO_ENABLED=1 go build \
 
 # Stage 3: Minimal runtime image (scratch-compatible since binary is static)
 # SHA pinned 2026-06-23 (alpine:3.24 manifest-list).
-FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS runtime-base
 
 RUN apk add --no-cache ca-certificates tzdata ffmpeg \
     && addgroup -g 1000 audiobook \
     && adduser -D -u 1000 -G audiobook audiobook
+
+# CI builds this stage alone and exports its layers to the Actions cache
+# (docker-image.yml). It names every stage whose result rarely changes. The stages
+# that copy the source tree stay out: their layers change with every commit, so
+# caching them never helps and pushes the Go test caches out of the 10 GB.
+FROM scratch AS ci-cache
+COPY --from=frontend-deps /build/web/package.json /frontend
+COPY --from=go-toolchain /etc/alpine-release /toolchain
+COPY --from=runtime-base /etc/alpine-release /runtime
+
+FROM runtime-base
 
 WORKDIR /app
 
