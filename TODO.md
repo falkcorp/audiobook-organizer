@@ -21,7 +21,7 @@ into one of the curated sections below, is a normal direct edit.
   give core's stand-down the same delay.
 
 - [ ] **JUNK-AUTHOR-PREVIEW-AFTER-M4B-NAMES** Preview the junk-author repair again once stored M4B tag names keep their "©" on prod: its artist and narrator rules now see M4B files, so its rows can change.
-- [ ] **LIBRARY-EDIT-DIALOG-FIELD-NAMES** The edit dialog opened from the Library page sends the form object as it is (`handleSaveMetadata` in `web/src/pages/Library.tsx`), so an author, series, series number or year changed there goes out under names the server does not read (`author`, `series`, `series_number`, `year`) and is not saved. Build the payload as `BookDetail.tsx` does.
+- [x] **LIBRARY-EDIT-DIALOG-FIELD-NAMES** — ✅ DONE, checked 2026-12-30: the Library editor sends the same field names as Book Detail. — The edit dialog opened from the Library page sends the form object as it is (`handleSaveMetadata` in `web/src/pages/Library.tsx`), so an author, series, series number or year changed there goes out under names the server does not read (`author`, `series`, `series_number`, `year`) and is not saved. Build the payload as `BookDetail.tsx` does.
 - [ ] **MERGE-NUMBER-WITHOUT-SERIES** `reconcile.MergeBookMetadata` fills the series and its number separately, so a kept book with its own series and no number can take the number the other copy had in a different series. Copy the number only when both copies are in the same series, or together with the series (as `ddMergeBookFields` does).
 
 - [ ] **SCRIPTS-OLD-JOB-ROUTES** Move the helper scripts off the deleted
@@ -1191,7 +1191,7 @@ into one of the curated sections below, is a normal direct edit.
 
 - [ ] **CLEANUP-SERIES-PHASE2-HELD-MERGED-FROM** Phase 2 of `cleanup-series` (`csMergeSeriesGroup` in `internal/maintenance/jobs/cleanup_series.go`) re-homes the books of a held merged-from series onto the keeper and only then gets `ErrSeriesHeld` from `csDeleteSeriesIfUnreferenced`, the same unlink-then-refused defect phase 1 had. Phase 1 now skips a held one-book series, but a held multi-book series in a name-twin group is still stripped. Check `database.SeriesHeld` on each merged-from row before its repoint loop (and on a keeper candidate before it is chosen), give it its own count in `csMergeResult` and the summary, and add a merged-from test.
 
-- [ ] **LIBRARY-EDIT-NO-AUTOLOCK** `Library.handleSaveMetadata` ignores `dirtyFields` and sends the whole form object as the payload, so the Library editor never auto-locks an edited field the way Book Detail does (Book Detail sends `{ value, locked: true }` overrides for edited fields). Only the padlock toggles were wired there by EDIT-DIALOG-LOCK-TOGGLES. Fix with a shared payload builder for both pages, and add a Library save-path test (none exists).
+- [x] **LIBRARY-EDIT-NO-AUTOLOCK** — ✅ DONE, checked 2026-12-30: edited fields lock from the Library editor too. — `Library.handleSaveMetadata` ignores `dirtyFields` and sends the whole form object as the payload, so the Library editor never auto-locks an edited field the way Book Detail does (Book Detail sends `{ value, locked: true }` overrides for edited fields). Only the padlock toggles were wired there by EDIT-DIALOG-LOCK-TOGGLES. Fix with a shared payload builder for both pages, and add a Library save-path test (none exists).
 
 - [ ] **DROP-BCRYPT-VERIFY** Drop bcrypt verify once the count is 0. Every login now pays a dummy bcrypt comparison (about the cost of one bcrypt DefaultCost compare) only so that legacy bcrypt accounts time like everyone else (`core/auth/password` `VerifyLoginWithin`). Each start logs `legacy bcrypt password rows: N of M users` (`internal/server/legacy_password_count.go`), and each bcrypt user's next successful sign-in re-stores the row as argon2id (web, ABS and core sign-ins). When N is 0 in prod, remove the bcrypt branch, the bcrypt dummy, `Options.BcryptCost` and the boot line, and the extra compare goes with them. Caveat: the line counts ABO's user store, which the web and ABS sign-ins read today; once the identity flip moves sign-ins onto core's `auth.Service` store, count bcrypt hashes there too (`password.AlgoOf`), or a 0 here will not mean none remain.
 
@@ -4465,7 +4465,7 @@ into one of the curated sections below, is a normal direct edit.
       the guard. Derive the plugin list from the real service wiring (services.go), or
       fail when a registered plugin is absent from the list.
 
-- [ ] **TRASHED-VERSIONS-NO-ROUTE** The Trashed Versions page cannot load.
+- [x] **TRASHED-VERSIONS-NO-ROUTE** — ✅ DONE, checked 2026-12-30: the routes exist. — The Trashed Versions page cannot load.
       `web/src/pages/TrashedVersions.tsx:125` sends
       `GET /api/v1/audiobooks/trashed-versions` and `/audiobooks/purged-versions`,
       but the server registers neither list route. The only matching route is
@@ -4767,7 +4767,7 @@ into one of the curated sections below, is a normal direct edit.
 
 - [x] **CLAIM-LOCK-RACE** (done 2026-10-30: claim now runs under the commit's stripe hold, `ClaimRepairLocksLocked`) A hand-picked metadata apply claims the repair locks of the fields it changed AFTER its commit (`metafetch/service_apply.go`, `database.ClaimRepairLocks`). A revert of that repair landing in between lifts the lock first; the claim then finds nothing and the person's new value is left unlocked. Tiny window; close it by claiming inside the commit's hold or re-locking as the person when the repair lock is already gone. (PR #3699 third review, NIT 6.)
 
-- [ ] **EDIT-DIALOG-LOCK-TOGGLES** The lock buttons in the metadata edit
+- [x] **EDIT-DIALOG-LOCK-TOGGLES** — ✅ DONE, checked 2026-12-30: the lock buttons are saved. — The lock buttons in the metadata edit
       dialog do nothing on save. MetadataEditDialog keeps them in local
       `lockOverrides` state (toggleLock / isFieldLocked) but handleSave calls
       `onSave(audiobook, dirtyFields)` only, and BookDetail.handleEditSave
@@ -4798,7 +4798,7 @@ into one of the curated sections below, is a normal direct edit.
       one stripe hold (or a stripe-aware join writer), used by the endpoint,
       with a race test.
 
-- [ ] **EDIT-STALE-SERIES-NOTE** Tell the user when a book edit resolved a
+- [x] **EDIT-STALE-SERIES-NOTE** — ✅ DONE, checked 2026-12-30: the edit answer's warnings are shown (`splitUpdateWarnings`). — Tell the user when a book edit resolved a
       field to something other than what they typed. Today the only case is
       a series name that matched the book's stale embedded series name after
       the series row was renamed: the edit keeps the link and shows the row's
@@ -4919,7 +4919,7 @@ into one of the curated sections below, is a normal direct edit.
   - [ ] Fragment fixer `no-parent`: folder-per-file layouts (each chapter in its own folder named after the file) group by the grandparent folder when the import dir holds only that file.
   - [x] `GetBookChanges(bookID)` has no by-book index: a full `opchange:` scan per call. Add `opchange:bybook:<bookID>:<changeID>` written with every change + a one-time backfill, then read the index. (Done 2026-10-03 as `opchange_by_book:<bookID>:<opID>:<changeID>`, outside the `opchange:` scan range, with a resumable startup backfill; `internal/database/pebble_store_opchange_index.go`.)
   - [ ] Junk-title fixer: proposals from a transcription that is a garbled title ("Cushial's Avatar", "NAMAS CURSE", "Star Tied Rising") need a corroborating source (folder/candidate agreement) before they are applicable; 18 such rows held by hand on 2026-10-03 (`.claude/notes/overnight-2026-10-03/junk-titles-held-batch2.tsv`).
-  - [ ] Repairs apply results: expose `RowResult` reasons via `GET /repairs/:fixer/apply/:op_id/rows` (today only the v1 `GET /operations/:id/result` shows why a row was `changed_since_plan`).
+  - [x] Repairs apply results: expose `RowResult` reasons — ✅ DONE, checked 2026-12-30: served by the operation result route and shown on the Repairs page, PR #6087. — via `GET /repairs/:fixer/apply/:op_id/rows` (today only the v1 `GET /operations/:id/result` shows why a row was `changed_since_plan`).
   - [ ] Tracing: stand up Grafana Tempo per `deploy/grafana/TRACING-RUNBOOK.md` and set `OTEL_EXPORTER_OTLP_ENDPOINT` (needs `OTEL_EXPORTER_OTLP_TRACES_INSECURE=true` or `WithInsecure()` for plain gRPC).
   - [ ] Grafana: screenshot of `aorg-overnight` could not be taken from a script — Grafana sits behind Cloudflare Access SSO; take it by hand or provision a service account.
 
@@ -5509,7 +5509,7 @@ into one of the curated sections below, is a normal direct edit.
 
 - [x] **SQ-02** No persisted author->books secondary index; pre-memdb-warmup fallback does two full-keyspace scans for a single-author lookup — `internal/database/pebble_store.go:2254`. This fallback is not a rare cold-start-only edge case: memory/project notes record memdb warmup as consistently ~130s after every restart, a recurring window this project has been bitten by before (`memdb warmup is ASYNC ~130s after every restart`). Any hit to GET /authors/:id/books (an interactive  Brief: `docs/agent-tasks/todo-completion-2026-09/database/TASK-322-no-persisted-author-books-secondary-index-pre-me.md`.
 
-- [ ] **WEB-06** No Vitest or Playwright coverage exists for the Authors or Series pages — `web/src/pages/__tests__:0`. These are the two primary-nav pages with zero automated coverage of any kind, and they carry irreversible bulk-delete/merge actions plus the perf issue above -- a regression in either (e.g. a broken confirm dialog, a merge sending the wrong IDs) would ship undetected. Brief: `docs/agent-tasks/todo-completion-2026-09/web/TASK-332-no-vitest-or-playwright-coverage-exists-for-the.md`.
+- [x] **WEB-06** — ✅ DONE, checked 2026-12-30: both pages have Vitest tests. — No Vitest or Playwright coverage exists for the Authors or Series pages — `web/src/pages/__tests__:0`. These are the two primary-nav pages with zero automated coverage of any kind, and they carry irreversible bulk-delete/merge actions plus the perf issue above -- a regression in either (e.g. a broken confirm dialog, a merge sending the wrong IDs) would ship undetected. Brief: `docs/agent-tasks/todo-completion-2026-09/web/TASK-332-no-vitest-or-playwright-coverage-exists-for-the.md`.
 
 - [x] **CI-03** Node version drift: security.yml pins Node 20.x for npm dependency submission while every other workflow uses 22 — `.github/workflows/security.yml:77`. The Dependency Submission job resolves the npm graph under Node 20 while builds run under 22; engine-dependent resolution (optional/platform deps) can produce a dependency graph that does not match what ships, under- or over-reporting the supply-chain surface. Brief: `docs/agent-tasks/todo-completion-2026-09/ci-tooling/TASK-312-node-version-drift-security-yml-pins-node-20-x-f.md`. ✅ **DONE 2026-09-12 (#3276):** security.yml on the shared Node pin; `scripts/check_toolchain_versions.py` fails CI on drift (CI itself moves to Node 26 in #3291).
 
@@ -6593,15 +6593,15 @@ had just inserted (it reconciles on `result.operation_id ?? result.id`).
 
 The audit for that PR found the defect is **systemic, not a one-off**:
 
-- [ ] **Fix the 18 confirmed functions.** Each was verified against its actual Go
+- [x] **Fix the 18 confirmed functions.** — ✅ DONE, checked 2026-12-30: all of api.ts reads answers through `unwrapData`. — Each was verified against its actual Go
   handler during the #3092 audit (not merely grepped). They return the envelope
   un-unwrapped, so every field read off the result is `undefined`.
-- [ ] **Verify the 11 bare-return candidates**: `patchAudiobookRating`,
+- [x] **Verify the 11 bare-return candidates** — ✅ DONE, checked 2026-12-30: each checked against its handler. —: `patchAudiobookRating`,
   `revertToSnapshot`, `pruneBookVersions`, `runTask`,
   `getMaintenanceWindowStatus`, `findMetadataHashDuplicates`,
   `backfillFileHashes`, `backfillMetadataHashes`, `runMaintenanceJob`,
   `getTools`, `installTool`.
-- [ ] **Triage the ~30 second-shape candidates.** `searchBooks` (~`api.ts:1113`)
+- [x] **Triage the ~30 second-shape candidates.** — ✅ DONE, checked 2026-12-30: 8 were wrong and are fixed (saved columns, saved filters, maintenance jobs, tags, versions); guard: `api.envelope.test.ts`. — `searchBooks` (~`api.ts:1113`)
   is a SUSPECT only — it was deliberately not upgraded to a finding.
 
 **Trap for whoever does this — do not blanket-apply the unwrap.**
@@ -7800,7 +7800,7 @@ generate-on-behalf should force a short expiry / first-use rotation for safety.
       still lists every one with `numBooks: 0`. Census the rows with zero referencing
       books, then decide merge-into-canonical vs delete; the series-number-in-name
       cases are the `series that were really book numbers` defect again.
-- [ ] `GET /api/v1/series?search=…` (also `q=`, `name=`) ignores its filter and returns
+- [x] `GET /api/v1/series?search=…` — ✅ DONE, checked 2026-12-30: the handler filters by `search`. — (also `q=`, `name=`) ignores its filter and returns
       all 43,592 rows. Verify the param is consumed, not just parsed.
 
 ## Library scan killed by the watchdog while its own auto-backup ran (2026-09-05)
@@ -9028,7 +9028,7 @@ them. A full sweep is the expensive one and the one worth knowing about.
 load-bearing and splitting it reintroduces the 2026-08-07 silent field-loss.
 The fix is in how the operation is LABELLED, not how it is keyed.
 
-- [ ] Give the running operation a display name that names the mode
+- [x] Give the running operation a display name that names the mode — ✅ DONE, checked 2026-12-30: the scan is named "Full Library Scan". —
       (incremental vs full), sourced from the task that started it
 - [x] Check the progress/log lines too — "Reading tags: N files" never says
       which sweep it belongs to — ✅ DONE 2026-12-23: the line reads
@@ -9045,7 +9045,7 @@ The fix is in how the operation is LABELLED, not how it is keyed.
       because an Audible result exists. Persist one result per book so failures
       remain reviewable and retryable rather than silently changing a library.
 
-- [ ] **Operation bell: name metadata subjects** — render a single-book cached
+- [x] **Operation bell: name metadata subjects** — ✅ DONE, checked 2026-12-30: the bell names the book. — — render a single-book cached
       apply as “Applying metadata to <title>”, not “Batch Apply Cached”. For a
       multi-book operation, render the count and provide an expandable list of
       included book titles/ids so an operator can identify the correct job
