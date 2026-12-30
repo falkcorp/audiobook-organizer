@@ -743,6 +743,13 @@ func (s *Server) afterListen() {
 		return
 	}
 
+	// The duplicate checks owed after imports and renames, the ones a restart
+	// cut off first (server_search.go).
+	s.startDedupCheckQueue()
+	if stopping() {
+		return
+	}
+
 	// Heartbeat: refresh the process and library gauges every 5 s while running.
 	// (It also pushed a system.status frame to hub A's /api/events; nothing read
 	// it, and its successor, core.system.status-changed.v1, is F8-04a's.)

@@ -4,6 +4,7 @@
 package importer
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -34,6 +35,15 @@ func checkBookProbe(t *testing.T) (*dedup.Engine, <-chan string) {
 	return engine, checked
 }
 
+// runQueue works engine's check queue until the test ends.
+func runQueue(t *testing.T, engine *dedup.Engine) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { engine.RunQueuedChecks(ctx); close(done) }()
+	t.Cleanup(func() { cancel(); <-done })
+}
+
 func withOnImportViaScheduler(t *testing.T, on bool) {
 	t.Helper()
 	prev := config.Get().Dedup.OnImportViaScheduler
@@ -58,7 +68,7 @@ func TestImportFile_DedupViaScheduler_EnqueuesOpAndStartsNoGoroutine(t *testing.
 		t.Fatalf("import failed: %v", err)
 	}
 
-	want := `books.dedup.check-book live {"book_id":"` + resp.ID + `"}`
+	want := `books.dedup.check-book live {"subjects":[{"type":"book","id":"` + resp.ID + `"}]}`
 	if got := client.Lines(); len(got) != 1 || got[0] != want {
 		t.Fatalf("starts = %q, want exactly %q", got, want)
 	}
@@ -69,7 +79,7 @@ func TestImportFile_DedupViaScheduler_EnqueuesOpAndStartsNoGoroutine(t *testing.
 	}
 }
 
-func TestImportFile_DedupFlagOff_RunsGoroutineAndEnqueuesNothing(t *testing.T) {
+func TestImportFile_DedupFlagOff_QueuesTheCheckAndStartsNothing(t *testing.T) {
 	withSupportedExt(t)
 	withOnImportViaScheduler(t, false)
 	dir, path := stageFixture(t)
@@ -85,14 +95,20 @@ func TestImportFile_DedupFlagOff_RunsGoroutineAndEnqueuesNothing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("import failed: %v", err)
 	}
+	select {
+	case id := <-checked:
+		t.Fatalf("the import checked %s itself; it must only queue the check", id)
+	case <-time.After(100 * time.Millisecond):
+	}
 
+	runQueue(t, engine)
 	select {
 	case id := <-checked:
 		if id != resp.ID {
 			t.Fatalf("CheckBook ran for %s, want %s", id, resp.ID)
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("CheckBook never ran: the flag-off goroutine path is broken")
+		t.Fatal("CheckBook never ran: the import did not queue the check")
 	}
 	if got := client.Lines(); len(got) != 0 {
 		t.Fatalf("starts = %q, want none with the flag off", got)

@@ -45,7 +45,7 @@ func TestRenameOnly_DedupViaScheduler_EnqueuesOpAndStartsNoGoroutine(t *testing.
 	stale := fx.stored
 	require.NoError(t, svc.RunApplyPipelineRenameOnly(context.Background(), "b1", &stale, Unattended))
 
-	require.Equal(t, []string{`books.dedup.check-book live {"book_id":"b1"}`}, client.Lines())
+	require.Equal(t, []string{`books.dedup.check-book live {"subjects":[{"type":"book","id":"b1"}]}`}, client.Lines())
 	select {
 	case id := <-checked:
 		t.Fatalf("CheckBook ran for %s in a goroutine; the op must replace it", id)
@@ -53,14 +53,23 @@ func TestRenameOnly_DedupViaScheduler_EnqueuesOpAndStartsNoGoroutine(t *testing.
 	}
 }
 
-func TestRenameOnly_DedupFlagOff_RunsGoroutineAndEnqueuesNothing(t *testing.T) {
+func TestRenameOnly_DedupFlagOff_QueuesTheCheckAndStartsNothing(t *testing.T) {
 	fx, svc := newRenameFixture(t)
 	config.SetForTest(func(c *config.Config) { c.Dedup.OnImportViaScheduler = false })
 	checked, client := applyDedupProbe(t, svc)
 
 	stale := fx.stored
 	require.NoError(t, svc.RunApplyPipelineRenameOnly(context.Background(), "b1", &stale, Unattended))
+	select {
+	case id := <-checked:
+		t.Fatalf("the rename checked %s itself; it must only queue the check", id)
+	case <-time.After(100 * time.Millisecond):
+	}
 
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { svc.dedupEngine.RunQueuedChecks(ctx); close(done) }()
+	t.Cleanup(func() { cancel(); <-done })
 	select {
 	case id := <-checked:
 		require.Equal(t, "b1", id)

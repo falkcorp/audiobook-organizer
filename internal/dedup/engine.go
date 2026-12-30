@@ -133,6 +133,10 @@ type Engine struct {
 	bgMu     sync.RWMutex
 	bgWg     sync.WaitGroup
 
+	// checks is the queue of per-book checks owed after an import or a rename
+	// (check_queue.go).
+	checks checkQueue
+
 	// ann is the vector store's load state for books' derived hnsw and
 	// chromem builds (ann_build.go).
 	ann annLoad
