@@ -27,8 +27,8 @@
 #     pull_request:  <os>-<arch>-gomod-<go.sum digest>-pr<number>
 #   Saved by the one job with `modules: save` (ci.yml's vet-integration): on
 #   main, and on a pull request only when its go.sum files differ from its
-#   base's (that entry is deleted when the PR closes, by
-#   go-cache-pr-cleanup.yml).
+#   base's (main's next go-cache-gc job deletes that entry
+#   after the PR closes).
 #
 # The build key family is `gobuild`, not the `gocache` of the scheme before
 # 2026-11-28, whose entries also held ~/go/pkg/mod: extracting one of those

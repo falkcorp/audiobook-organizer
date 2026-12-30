@@ -63,10 +63,9 @@
 # (2026-11-28: main's darwin, integration, core-ci and race-short-core entries
 # were gone within two and a half hours of their save). The module cache is a
 # separate entry, <os>-<arch>-gomod-<go.sum>, saved by vet-integration on main
-# and, on a pull request, only when that PR changes a go.sum (deleted when it
-# closes, go-cache-pr-cleanup.yml). Each saving workflow ends with a
-# go-cache-gc job that deletes main's entries a newer one replaced and prints
-# each entry's size against scripts/ci/go_cache_gc.py's budget table.
+# and, on a pull request, only when that PR changes a go.sum. Each saving
+# workflow ends with a go-cache-gc job that deletes main's entries a newer one
+# replaced and the entries of closed pull requests, and prints each entry's size against scripts/ci/go_cache_gc.py's budget table.
 # A matrix flavour's first shard to finish saves; the rest find the key taken.
 name: Continuous Integration
 
@@ -2045,6 +2044,7 @@ jobs:
     permissions:
       actions: write
       contents: read
+      pull-requests: read
     steps:
       - name: Checkout (scripts/ci only)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
