@@ -145,6 +145,31 @@ describe('MaintenanceTab (F9-04 slice 1)', () => {
     expect(api.getBookMetadataHashStats).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['all', 'Off right now', /keeps this task from starting on its own/],
+    ['window', 'Active', /^Skipped in the maintenance window/],
+    ['timer', 'Active', /^Its timer is off right now/],
+    [undefined, 'Active', null],
+  ] as const)('an enabled task held by another setting (%s) reads %s', async (held, chip, note) => {
+    vi.mocked(api.getRegisteredTasks).mockResolvedValue([
+      {
+        name: 'gotham-sweep',
+        description: 'Sweep the Gotham docks',
+        category: 'library',
+        enabled: true,
+        interval_minutes: 60,
+        run_in_maintenance_window: true,
+        held,
+        is_running: false,
+      },
+    ]);
+    render(<MaintenanceTabFrame />);
+    await screen.findByText('Sweep the Gotham docks');
+    expect(screen.getByText(chip)).toBeInTheDocument();
+    if (note) expect(screen.getByText(note)).toBeInTheDocument();
+    else expect(screen.queryByText(/another setting|nightly switch/)).not.toBeInTheDocument();
+  });
+
   it('the frame renders `leading` above the window and `children` between the window and the tasks', async () => {
     const { container } = render(
       <MaintenanceTabFrame leading={<p data-testid="lead">lead</p>}>

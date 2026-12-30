@@ -142,6 +142,10 @@ export interface TaskScheduleWire {
   config_key: string;
   schedule: TaskScheduleConfig;
   locked_by?: string;
+  /** False when a setting outside this key keeps the timer from starting now. */
+  timer_open?: boolean;
+  /** The same for the kind's run in the nightly window. */
+  window_open?: boolean;
 }
 
 export interface TaskPauseWire {

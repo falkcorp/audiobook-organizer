@@ -5889,6 +5889,8 @@ export interface TaskInfo {
   /** "HH:MM" in core.tasks.timezone; set for a kind that runs at a fixed time each day. */
   daily_at?: string;
   run_in_maintenance_window: boolean;
+  /** Which of an enabled task's starts another setting holds closed right now; absent when none. */
+  held?: 'all' | 'timer' | 'window';
   /** RFC 3339: when the newest finished run in the last week ended. */
   last_run?: string;
   is_running: boolean;
@@ -5922,6 +5924,23 @@ function categoryOfKind(kind: string): TaskInfo['category'] {
   return 'maintenance';
 }
 
+/**
+ * What another setting holds closed on an enabled schedule. The stored schedule
+ * says "enabled" even while, say, Settings > Maintenance has the task's nightly
+ * switch off, so the list has to ask. A start the schedule doesn't have
+ * (no timer, not in the window) isn't "held".
+ */
+function heldStarts(s: coreTasks.TaskScheduleWire): TaskInfo['held'] {
+  if (!s.schedule.enabled) return undefined;
+  const hasTimer = Boolean(s.schedule.every || s.schedule.daily_at || s.schedule.cron);
+  const hasWindow = Boolean(s.schedule.window);
+  const timerHeld = hasTimer && s.timer_open === false;
+  const windowHeld = hasWindow && s.window_open === false;
+  if (!timerHeld && !windowHeld) return undefined;
+  if ((timerHeld || !hasTimer) && (windowHeld || !hasWindow)) return 'all';
+  return timerHeld ? 'timer' : 'window';
+}
+
 const LAST_RUN_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
 
 export async function getRegisteredTasks(): Promise<TaskInfo[]> {
@@ -5952,6 +5971,7 @@ export async function getRegisteredTasks(): Promise<TaskInfo[]> {
       interval_minutes: goDurationMinutes(s.schedule.every),
       daily_at: s.schedule.daily_at || undefined,
       run_in_maintenance_window: s.schedule.window === NIGHTLY_WINDOW,
+      held: heldStarts(s),
       last_run: lastRun.get(s.kind),
       is_running: running.has(s.kind),
       locked_by: s.locked_by || undefined,

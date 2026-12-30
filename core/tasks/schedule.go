@@ -326,11 +326,16 @@ func (s *Schedule) HasIntervalGate() bool { return s.intervalWhen != nil }
 // Accessor coined by F5-14.
 func (s *Schedule) IntervalEnabled() bool { return s.intervalWhen == nil || s.intervalWhen() }
 
+// WindowEnabled reports WindowWhen's gate (true without one). Like
+// IntervalEnabled it does not read the When gate, which is often an idle check
+// ("nothing to do now") rather than a switch.
+func (s *Schedule) WindowEnabled() bool { return s.windowWhen == nil || s.windowWhen() }
+
 // WindowOpen reports whether a window may start the kind now: the When gate
 // and WindowWhen's gate both open (true without either). Accessor coined by
 // F5-14.
 func (s *Schedule) WindowOpen() bool {
-	return s.Open() && (s.windowWhen == nil || s.windowWhen())
+	return s.Open() && s.WindowEnabled()
 }
 
 // RunParams is a copy of the encoded Params (nil when unset, and with
