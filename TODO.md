@@ -4687,7 +4687,7 @@ into one of the curated sections below, is a normal direct edit.
       2026-10-04). The count shrinks with every book write since #3698
       deployed; drops before this PR are only in `book_ver:` snapshots.
 
-- [ ] **ARS-UI** Repairs tab: add an upload control for the
+- [x] **ARS-UI** Done 2026-12-30: "Run trial" opens a form for the export file and the user. Repairs tab: add an upload control for the
       `maintenance.audible-read-status` fixer. The Plan button sends no params,
       and this fixer needs `target_user_id` and the export's `items`. Today the
       plan has to be started with `POST /api/v1/repairs/maintenance.audible-read-status/plan`;

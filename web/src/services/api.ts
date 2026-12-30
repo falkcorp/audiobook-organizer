@@ -8958,6 +8958,11 @@ export interface RepairFixer {
    * explanation. Its existing plans stay readable and applicable.
    */
   api_only_reason?: string;
+  /**
+   * The form that collects the plan's params before a trial starts:
+   * `audible_export` asks for an export file and a user.
+   */
+  input_form?: string;
   last_plan?: RepairOpRef;
   /**
    * The newest plan that COMPLETED. `last_plan` moves when a plan is enqueued, so
