@@ -43,6 +43,11 @@ interface MetadataEditDialogProps {
   ) => Promise<void>;
 }
 
+// Whether the server keeps fetches off the field: it is locked, or it holds a value of
+// yours without the lock (HasUserOverride), as fields unlocked before 2026-12-30 do.
+const isHeld = (entry: MetadataFieldStateEntry | undefined): boolean =>
+  !!entry && (entry.override_locked === true || entry.override_value != null);
+
 export const MetadataEditDialog: React.FC<MetadataEditDialogProps> = ({
   open,
   audiobook,
@@ -157,7 +162,7 @@ export const MetadataEditDialog: React.FC<MetadataEditDialogProps> = ({
       }
       // Net change only: re-sending the loaded state would, for a repair
       // lock, turn it into a user lock.
-      const loaded = getFieldState(field)?.override_locked ?? false;
+      const loaded = isHeld(getFieldState(field));
       if (locked !== loaded) changes[field] = locked;
     }
     return changes;
@@ -194,7 +199,7 @@ export const MetadataEditDialog: React.FC<MetadataEditDialogProps> = ({
     if (dirtyFields.has(formField)) return true;
     // Backend state
     const entry = getFieldState(formField);
-    return entry?.override_locked ?? false;
+    return isHeld(entry);
   };
 
   // A lock a Repairs apply set (lock_source "repair:<op>") rather than you:

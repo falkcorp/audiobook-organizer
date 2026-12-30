@@ -4897,7 +4897,7 @@ into one of the curated sections below, is a normal direct edit.
 
 - [ ] **SWAP-COAUTHOR-TITLES** The swapped title/author fixer's "real author" hold (`authorTitles`, built in `junk_title_fixer.go` buildJunkIndexSnapshot) counts only books whose PRIMARY author is the record. A real author credited only as a co-author in `book_authors` is not counted (errs toward rewriting), and a junk record that also credits a transposed person-name book (not classed as junk) is held with a misleading "real author" reason. Count `book_authors` credits too, and word the reason for the transposed case. (PR #3699 third review, NIT 2.)
 
-- [ ] **EDIT-UNLOCK-KEEPS-OVERRIDE** `unlock_overrides` (and an override with
+- [x] **EDIT-UNLOCK-KEEPS-OVERRIDE** — ✅ DONE 2026-12-30: an unlock drops the value with the flag (`unlockedField`), and the padlock shows a leftover value as locked so it can be opened. `unlock_overrides` (and an override with
       `locked:false`) on the book edit endpoint only clears a field's
       OverrideLocked flag; the stored OverrideValue stays, and
       MetadataFieldState.HasUserOverride / database.LockedUserFields treat any
