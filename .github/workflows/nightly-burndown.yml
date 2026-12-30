@@ -47,7 +47,7 @@ on:
 
 jobs:
   burndown:
-    uses: falkcorp/github-common/.github/workflows/reusable-burndown.yml@8a97b3839fb274cacd29d36f31e7962f1d533a52 # main 2026-12-14; every github-common pin uses this SHA, move them with .github/ghcommon-ref.txt
+    uses: falkcorp/github-common/.github/workflows/reusable-burndown.yml@d188a83de8cb9709acf78aee91dd336bf7c63054 # main 2026-12-30; every github-common pin uses this SHA, move them with .github/ghcommon-ref.txt
     with:
       # Scheduled runs always use full mode (auto-merge ready PRs).
       # Manual dispatch respects the input selection (default: draft-only for safety).
