@@ -58,7 +58,7 @@ func fillEnv(s *database.PebbleStore, fa *fakeAudible, fc *fakeCovers, live bool
 		Covers:    fc,
 	}
 	if live {
-		env.Writer = s
+		env.Writer = headASINBackfillWriter{store: s}
 	}
 	return env
 }
@@ -254,6 +254,7 @@ func fullProduct(asin, title string) *metadata.AudibleIdentity {
 		ASIN: asin, Title: title, Subtitle: "A Novel", Authors: []string{"Jane Doe"}, RuntimeMin: 600, FormatType: "unabridged",
 		CoverURL: "https://img/" + asin + ".jpg", ISBN: "9781234567897", Description: "A long story.", Genres: []string{"Fantasy"},
 		Narrators: []string{"Ann Reader", "Bob Voice"}, Publisher: "Harbor Audio", Language: "english", ReleaseYear: 2019,
+		Explicit: new(true), Teaser: "Read it.",
 		Series: []metadata.AudibleSeriesRef{{Title: "Other World", Sequence: "9"}, {Title: "Harbor Cycle", Sequence: "2.5"}},
 	}
 }
@@ -302,6 +303,7 @@ func TestAudibleFill_FillsEveryBlankFieldInOneLookup(t *testing.T) {
 	require.Equal(t, "9781234567897", *b.ISBN13)
 	require.False(t, *b.Abridged)
 	require.Equal(t, 600, *b.AudibleRuntimeMin)
+	require.True(t, *b.Explicit)
 	require.Equal(t, "2.5", *b.SeriesPositionRaw, "the number in the book's own series, not the product's first one")
 	require.Nil(t, b.SeriesSequence, "2.5 is not a whole number")
 	require.Equal(t, "/api/v1/covers/local/C001.jpg", *b.CoverURL)

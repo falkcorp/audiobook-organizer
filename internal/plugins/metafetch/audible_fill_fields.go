@@ -33,7 +33,21 @@ type fillField struct {
 	// to the book: it is filled only when the lengths show that the product is
 	// that recording (sameRecording).
 	recording bool
+	// history is the names the field's history rows carry, when they are not
+	// just key.
+	history []string
 }
+
+// historyNames is the names the field's history rows carry.
+func (f fillField) historyNames() []string {
+	if f.history != nil {
+		return f.history
+	}
+	return []string{f.key}
+}
+
+// fillKeyExplicit is Audible's adult-content flag.
+const fillKeyExplicit = "explicit"
 
 func blankText(get func(*database.Book) *string) func(*database.Book) bool {
 	return func(b *database.Book) bool { return !metafetch.FilledString(get(b)) }
@@ -57,11 +71,13 @@ func setInt(dst **int, v string) {
 // fillFields is every field the job fills. A placeholder ("Unknown", "N/A")
 // counts as blank, as in the fill-only apply (metafetch.StripFilledFields).
 //
-// Two things Audible knows are left to others on purpose. The explicit flag
-// hides a book from other people and has to reach every copy in its version
-// group: explicit-backfill does that. A book in no series is not put in one:
-// that would create and pick series rows, which is a judgement, not a blank;
-// the result counts those books (NoSeries).
+// What Audible knows and this list leaves out is in identityNotFilled, each
+// with its reason; TestFillFields_CoverEverythingAudibleSends fails for a value
+// that is in neither.
+//
+// The explicit flag has no set: it hides a book from other people and has to
+// reach every copy in the version group, so explicit-backfill's own write
+// (explicitBackfillRun.apply) makes it.
 var fillFields = []fillField{
 	{
 		key: database.FieldKeyCoverURL, locks: []string{database.FieldKeyCoverURL},
@@ -109,7 +125,8 @@ var fillFields = []fillField{
 		blank: func(b *database.Book) bool {
 			return b.SeriesID != nil && b.SeriesSequence == nil && !metafetch.FilledString(b.SeriesPositionRaw)
 		},
-		value: seriesNumber,
+		value:   seriesNumber,
+		history: []string{database.FieldKeySeriesPosition, "series_sequence", "series_position_raw"},
 		set: func(b *database.Book, v string) {
 			b.SeriesPositionRaw = &v
 			setInt(&b.SeriesSequence, v)
@@ -166,6 +183,27 @@ var fillFields = []fillField{
 		},
 		set: func(b *database.Book, v string) { setInt(&b.AudibleRuntimeMin, v) },
 	},
+	{
+		key: fillKeyExplicit,
+		blank: func(b *database.Book) bool {
+			return b.Explicit == nil && b.ExplicitSetBy != database.ExplicitSetByOwner
+		},
+		value: func(_ *database.Book, id *metadata.AudibleIdentity, _ string) string {
+			if id.Explicit == nil {
+				return ""
+			}
+			return strconv.FormatBool(*id.Explicit)
+		},
+	},
+}
+
+// identityNotFilled is the values of metadata.AudibleIdentity the job does not
+// write, with why.
+var identityNotFilled = map[string]string{
+	"ASIN":    "the book already has it: the record is looked up by it",
+	"Title":   "what the record is checked against",
+	"Authors": "what the record is checked against",
+	"Teaser":  "a store blurb; the book gets the full description",
 }
 
 // sameRecordingRatio is how close the book's length must be to the product's

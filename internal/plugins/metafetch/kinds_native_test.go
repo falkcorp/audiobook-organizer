@@ -178,7 +178,7 @@ func TestMetafetchNative_ASINBackfillMatchesHEAD(t *testing.T) {
 				require.Equal(t, int64(1), got.ISBNWritten)
 				require.Equal(t, "B0BATMAN01", snapshotASIN(t, nf).ASIN[bookLongHalloween])
 				require.Equal(t, isbnHush, snapshotASIN(t, nf).ISBN13[bookHush])
-				require.Len(t, snapshotASIN(t, nf).Markers, 1, "the no-match book is remembered")
+				require.Equal(t, []string{fillAskedKey(bookLongHalloween), asinMissKey(bookYearOne)}, snapshotASIN(t, nf).Markers, "the no-match book, and what the filled book was asked for")
 			}
 		})
 	}
@@ -192,7 +192,7 @@ func TestMetafetchNative_ASINBackfillWriterMethodsPerKeyFamily(t *testing.T) {
 	_, w, g, _, err := nativeASIN(t, fx, tasks.ModeLive, "")
 	require.NoError(t, err)
 	require.Zero(t, g.writes.Load())
-	require.Equal(t, []string{"asinbackfill:miss:" + bookYearOne}, w.keysOf("SetRawASINMiss"))
+	require.Equal(t, []string{fillAskedKey(bookLongHalloween), "asinbackfill:miss:" + bookYearOne}, w.keysOf("SetRawASINMiss"))
 	pc := w.keysOf("SetRawPCache")
 	require.NotEmpty(t, pc)
 	for _, k := range pc {

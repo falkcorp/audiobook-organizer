@@ -192,6 +192,10 @@ var scheduleDecls = []scheduleDecl{
 	// Native only. Off by default: it writes to books nobody has looked at.
 	{task: "new_book_fill", kind: "books.metadata.new-book-fill", key: "new_book_fill", mode: modeLive,
 		gates: func(_ ScheduleDeps, s *tasks.Schedule) *tasks.Schedule { return s.Missed(tasks.SkipMissed) }},
+	// Native only. Gives a book that has an ASIN every blank detail Audible
+	// knows, whichever way it got the ASIN. Off by default: its first run writes
+	// to books all over the library.
+	{task: "audible_fill", kind: "books.metafetch.audible-fill", key: "audible_fill", mode: modeLive},
 	{task: "candidate_fetch", kind: "books.metadata.candidate-fetch", key: "candidate_fetch", mode: modeLive,
 		gates: func(d ScheduleDeps, s *tasks.Schedule) *tasks.Schedule {
 			markDirty := d.flag(gateIdentificationAdvance)
