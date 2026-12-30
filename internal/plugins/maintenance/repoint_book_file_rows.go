@@ -37,12 +37,18 @@
 // a mistyped path is caught where a caller-stated size would let it through. The
 // row then takes the new file's size and is cleared as above.
 //
+// SAME AUDIO. A row whose file under books/itunes is fine may still move to the
+// library's own copy of it: same_audio_copy asks for that, and both files are
+// read in full to prove they hold the same audio. Nothing measured from the
+// audio is cleared. See repoint_book_file_rows_sameaudio.go.
+//
 // BOOK PATH. A single-file book's own file_path names the same file as its row.
 // move_book_path moves it along, only when it is the row's old path, and
 // journals it as a book_path_update. See repoint_book_file_rows_bookpath.go.
 //
 // GATES, per repoint {row_id, book_id, new_path[, allow_hash_mismatch]
-// [, replace_wrong_file][, new_file_hash, old_file_hash][, move_book_path]}. Each is
+// [, replace_wrong_file][, new_file_hash, old_file_hash][, same_audio_copy]
+// [, move_book_path]}. Each is
 // checked at plan time and re-checked with os.Stat (and a fresh hash) at apply
 // time, and a row that fails any of them is refused, never guessed:
 //   - the row exists under book_id, and its recorded file is MISSING on disk
@@ -55,7 +61,8 @@
 //     with OrganizeMethod "symlink" point at one);
 //   - neither new_path nor the row's old path is under an iTunes root or the
 //     frozen books/itunes tree, except that a row may leave it when
-//     old_file_hash proves the file there is the wrong one;
+//     old_file_hash proves the file there is the wrong one, or when
+//     same_audio_copy proves new_path holds the same audio;
 //   - no book_file row owns new_path. Every row counts, a Missing one too. The
 //     claim set comes from one GetAllBookFilesCore pass, because
 //     GetBookFileByPath is a single-owner CRC index that can hide a row; the
@@ -168,6 +175,10 @@ type rbfRepoint struct {
 	// file is present at the row's path.
 	NewFileHash string `json:"new_file_hash,omitempty"`
 	OldFileHash string `json:"old_file_hash,omitempty"`
+	// SameAudioCopy moves a row out of the iTunes tree to a library file proven
+	// to hold the same audio (see SAME AUDIO above). It stands alone: it does
+	// not combine with the wrong-file and hash options.
+	SameAudioCopy bool `json:"same_audio_copy,omitempty"`
 	// MoveBookPath also moves the book's own file_path from the row's old path
 	// to NewPath.
 	MoveBookPath bool `json:"move_book_path,omitempty"`
@@ -225,6 +236,9 @@ type rbfResult struct {
 	// not by the row's size; OldDiskHash is the replaced file's.
 	ContentProven bool   `json:"content_proven,omitempty"`
 	OldDiskHash   string `json:"old_disk_hash,omitempty"`
+	// SameAudio says how same_audio_copy was proven: rbfSameBytes or
+	// rbfSameAudioOnly (the tags differ).
+	SameAudio string `json:"same_audio,omitempty"`
 	// BookPathMove is true when the book's file_path moves (or moves back) with
 	// the row.
 	BookPathMove bool `json:"book_path_move,omitempty"`
@@ -340,6 +354,8 @@ const rbfHelp = "Repoints named MISSING book_file rows at a file on disk that no
 	"When the row's recorded size is itself wrong or absent, \"new_file_hash\" (and \"old_file_hash\" when a file is " +
 	"at the row's path) prove the change by content instead; the row takes the new file's size. " +
 	"Only with that proof may a row leave the iTunes tree; its file there stays. " +
+	"\"same_audio_copy\":true on the item moves a row out of the iTunes tree to a library file that holds the same audio; " +
+	"both files are read in full to prove it, and the row keeps its length, fingerprint and transcript. " +
 	"\"move_book_path\":true also moves the book's own file_path when it is the row's old path. " +
 	"A differing hash at an equal size needs \"allow_hash_mismatch\":true on the item. Journals the old row " +
 	"first. {\"undo_from_op\":<run id>,\"undo_row_ids\":[...]} puts named rows back as that run found them, if " +
@@ -756,6 +772,10 @@ func rbfCheckDisk(env rbfEnv, rp rbfRepoint, row *database.BookFile, r *rbfResul
 	// I/O error is not proof the file is gone.
 	old, err := rbfStat(row.FilePath)
 	switch {
+	case rp.SameAudioCopy:
+		if reason := rbfSameAudioGate(env, rp, row, old, err, r); reason != "" {
+			return reason
+		}
 	case err == nil && old.IsDir():
 		// A folder is not an audio file, so this row has no file at its path. The
 		// size gate below still has to prove new_path is the row's file.
@@ -807,8 +827,9 @@ func rbfCheckDisk(env rbfEnv, rp rbfRepoint, row *database.BookFile, r *rbfResul
 
 	for _, p := range []string{rp.NewPath, row.FilePath} {
 		// The row may leave the iTunes tree when its file there is proven to be
-		// the wrong one: only the row moves, that file is not touched.
-		if p == row.FilePath && r.OldDiskHash != "" {
+		// the wrong one, or new_path to hold the same audio (proven below): only
+		// the row moves, that file is not touched.
+		if p == row.FilePath && (r.OldDiskHash != "" || rp.SameAudioCopy) {
 			continue
 		}
 		if rbfIsITunes(env, p) {
@@ -833,6 +854,9 @@ func rbfCheckDisk(env rbfEnv, rp rbfRepoint, row *database.BookFile, r *rbfResul
 	}
 	r.Gates.NoOtherOwner = rbfGatePass
 
+	if rp.SameAudioCopy {
+		return rbfProveSameAudio(env, row.FilePath, old, rp.NewPath, info, r)
+	}
 	if rp.NewFileHash != "" {
 		return rbfProveNewFile(rp, r)
 	}
@@ -955,7 +979,7 @@ func rbfApplyOne(env rbfEnv, r *rbfResult, claims map[string][]rbfClaim, opID st
 	}
 	planned := *r
 	rp := rbfRepoint{RowID: r.RowID, BookID: r.BookID, NewPath: r.NewPath, AllowHashMismatch: r.HashMismatchAllowed,
-		ReplaceWrongFile: r.WrongFileReplaced, MoveBookPath: r.BookPathMove}
+		ReplaceWrongFile: r.WrongFileReplaced, SameAudioCopy: r.SameAudio != "", MoveBookPath: r.BookPathMove}
 	if r.ContentProven {
 		rp.NewFileHash, rp.OldFileHash = r.DiskHash, r.OldDiskHash
 	}
@@ -1012,7 +1036,7 @@ func rbfApplyOne(env rbfEnv, r *rbfResult, claims map[string][]rbfClaim, opID st
 		f.FilePath = planned.NewPath
 		f.Missing = false
 		f.FileHash = newHash
-		if f.FileSize == 0 || r.ContentProven {
+		if f.FileSize == 0 || r.ContentProven || r.SameAudio != "" {
 			f.FileSize = newSize
 		}
 		return nil
