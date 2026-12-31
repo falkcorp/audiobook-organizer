@@ -6,7 +6,7 @@ package taskkit
 // RunItems is HEAD taskkit.RunItems, moved here at the tasks flip (F5-18 step
 // 4b) so the native kinds and the repairs fixers loop without importing HEAD's
 // registry, which step 4c deletes. Every item waits at the executor's pause gate
-// (tasks.AwaitUnpaused) before it starts, as tasks.ForEach's items do.
+// (tasks.AwaitTurn) before it starts, as tasks.ForEach's items do.
 
 // Work-item execution contract — see docs/specs/2026-06-22-work-item-contract.md
 //
@@ -156,7 +156,7 @@ func (c *completionTracker) complete(i int) int {
 }
 
 // RunItems fans out fn over items, managing:
-//   - the executor's pause gate, before each item (tasks.AwaitUnpaused)
+//   - the executor's pause gate, before each item (tasks.AwaitTurn)
 //   - ctx.Done() polling between items
 //   - reporter.SetCurrentItem label per item
 //   - reporter.UpdateProgress after each item
@@ -263,10 +263,13 @@ func RunItems[T any](ctx context.Context, r ItemsReporter, items []T, fn func(ct
 		//
 		// The executor's own gate comes first, for the same reason: the operator
 		// pause and a Guaranteed run (the nightly backup) hold a run between
-		// items. The item has taken no lock yet.
-		if err := tasks.AwaitUnpaused(ctx); err != nil {
+		// items, and a low-priority run works one item at a time beside a higher one.
+		// The item has taken no lock yet.
+		ctx, release, err := tasks.AwaitTurn(ctx)
+		if err != nil {
 			return err
 		}
+		defer release()
 		if opt.BeforeItem != nil {
 			if err := opt.BeforeItem(ctx, lbl(i, progTotal)); err != nil {
 				return err
@@ -279,7 +282,7 @@ func RunItems[T any](ctx context.Context, r ItemsReporter, items []T, fn func(ct
 			defer cancel()
 		}
 		r.SetCurrentItem(lbl(i, progTotal))
-		err := fn(itemCtx, item)
+		err = fn(itemCtx, item)
 		// Re-render the label AFTER fn rather than reusing the pre-work string.
 		// Labels commonly close over running tallies, and with Concurrency = N
 		// all N workers snapshot their label at dispatch — before any of them

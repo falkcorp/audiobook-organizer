@@ -628,6 +628,7 @@ func (e *executor) startAttempt(a *attempt, rec tasks.RunRecord) {
 	a.cancel = func(cause error) { cancel(cause); stop() }
 	a.live = true
 	guarded := e.guardStartedLocked(a)
+	e.gateChangedLocked() // it may slow others (slowedByLocked)
 	a.pmu.Lock()
 	// The run's stored progress is where a resumed attempt starts, so one
 	// that reports nothing does not zero it at its end (ResumeFromZero's
@@ -688,6 +689,7 @@ func (e *executor) attemptExited(a *attempt) {
 	e.mu.Lock()
 	a.exited = true
 	e.guardEndedLocked(a)
+	e.gateChangedLocked()
 	if e.running[a.id] == a {
 		delete(e.running, a.id)
 	}
@@ -722,6 +724,7 @@ func (e *executor) abandon(a *attempt, state tasks.RunState, reason string) {
 	}
 	a.zombie = true
 	e.guardEndedLocked(a)
+	e.gateChangedLocked()
 	e.zombies[a.d.module]++
 	e.mu.Unlock()
 	edit := func(cur tasks.RunRecord) (tasks.RunRecord, tasks.RunEvent, error) {
