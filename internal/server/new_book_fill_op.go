@@ -336,15 +336,14 @@ func (h newBookFillHead) NewBookFills() (*newBookFills, error) {
 type newBookFillEnv struct {
 	t7Env
 	// Read is the pool for the read-only checks, Items the one that writes.
-	Read      t7ItemsFunc
-	Writer    newBookFillWriter
-	StandDown t7StandDown
+	Read   t7ItemsFunc
+	Writer newBookFillWriter
 	// Point takes the run's restore point. Called once, before the first write.
 	Point func()
 	Now   time.Time
 }
 
-func newBookFillCore(ctx context.Context, params newBookFillParams, env newBookFillEnv, res *newBookFillResult) (runErr error) {
+func newBookFillCore(ctx context.Context, params newBookFillParams, env newBookFillEnv, res *newBookFillResult) error {
 	f, err := env.Writer.NewBookFills()
 	if err != nil {
 		return err
@@ -388,12 +387,6 @@ func newBookFillCore(ctx context.Context, params newBookFillParams, env newBookF
 	if len(accepted) == 0 || !env.Live {
 		return nil
 	}
-	hold, err := env.StandDown(ctx, "fill the details of new books")
-	if err != nil {
-		return err
-	}
-	defer func() { runErr = hold.Finish(runErr) }()
-	runCtx, runEnv := t7Rebind(ctx, env.t7Env, hold)
 	env.Point()
 	written := make([]bool, len(ids))
 	// A run that stops early must not report the books it never reached.
@@ -404,11 +397,8 @@ func newBookFillCore(ctx context.Context, params newBookFillParams, env newBookF
 			}
 		}
 	}()
-	return runEnv.Items(runCtx, len(accepted), t7ItemsOptions{Concurrency: newBookFillWorkers}, func(ctx context.Context, n int) error {
+	return env.Items(ctx, len(accepted), t7ItemsOptions{Concurrency: newBookFillWorkers}, func(ctx context.Context, n int) error {
 		i := accepted[n]
-		if err := hold.Check(ctx); err != nil {
-			return err
-		}
 		d, err := env.Writer.FillNewBook(ctx, f, res.Books[i], claims)
 		if err != nil {
 			if ctx.Err() != nil {
@@ -493,11 +483,11 @@ func (s *Server) newBookFillNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sc
 		// A filled book is no longer picked, so starting over repeats nothing.
 		Resume:         tasks.ResumeFromZero,
 		ConcurrencyKey: tasks.Key(kind),
-		// The search replaces the matches this reads.
-		NotWhile: []tasks.Kind{"books.library.scan", "books.library.scan-full", scanProcessKind, candidateFetchKind, staleRefetchKind},
-		Perms:    t7Perms(auth.PermLibraryEditMetadata),
-		Ready:    []tasks.ReadySignal{t7SignalMemDB},
+		Perms:          t7Perms(auth.PermLibraryEditMetadata),
+		Ready:          []tasks.ReadySignal{t7SignalMemDB},
 	})
+	// It runs beside a scan and a search: each book is locked for its write
+	// only, and judged again under the lock (newBookFills.fill).
 	c.Effects = t7HeldBookWrites(bookres.Activity)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, newBookFillResult]{Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (newBookFillResult, error) {
@@ -510,7 +500,7 @@ func (s *Server) newBookFillNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sc
 			if err != nil {
 				return res, err
 			}
-			env := newBookFillEnv{t7Env: t7NativeEnv(rc), Writer: w, StandDown: tagWriteStandDown(rc, deps), Now: time.Now(),
+			env := newBookFillEnv{t7Env: t7NativeEnv(rc), Writer: w, Now: time.Now(),
 				Read: t7NativeItems(rc, tasks.Fixed(runtime.NumCPU(), "reads and compares saved matches"))}
 			env.Items = t7NativeItems(rc, tasks.Fixed(newBookFillWorkers, "database writes, each under its book's lock"))
 			var point taskkit.PointHandle
