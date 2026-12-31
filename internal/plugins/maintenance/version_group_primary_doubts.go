@@ -5,6 +5,7 @@ package maintenance
 
 import (
 	"fmt"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -258,6 +259,20 @@ func vgSwapDoubts(store OpsStore, winner *database.Book, replaced []*database.Bo
 	case provider > 0 && vgLengthOff(have, provider) > vgProviderLength:
 		out = append(out, fmt.Sprintf("the new main copy is %d minutes long, the provider says %d", have/60, provider/60))
 	}
+	files, err := store.GetBookFiles(winner.ID)
+	if err != nil {
+		return nil, fmt.Errorf("read files of %s: %w", winner.ID, err)
+	}
+	// A player plays what is on the disk, marked missing or not.
+	sum := 0
+	for i := range files {
+		if sec, known := files[i].DurationSec(); known && vgOnDisk(&files[i]) {
+			sum += sec
+		}
+	}
+	if have > 0 && float64(sum) > float64(have)*(1+vgProviderLength) {
+		out = append(out, fmt.Sprintf("the new main copy's files on the disk are %d minutes long, the book %d: it may play twice", sum/60, have/60))
+	}
 	for _, b := range replaced {
 		if old := vgInt(b.Duration); provider == 0 && have > 0 && old > 0 && vgLengthOff(have, old) > vgSwapLength {
 			out = append(out, fmt.Sprintf("the new main copy is %d minutes long, the present one (%s) %d", have/60, b.ID, old/60))
@@ -269,11 +284,17 @@ func vgSwapDoubts(store OpsStore, winner *database.Book, replaced []*database.Bo
 		if err != nil {
 			return nil, fmt.Errorf("read files of %s: %w", b.ID, err)
 		}
-		if len(files) > 0 && !slices.ContainsFunc(files, func(f database.BookFile) bool { return f.Missing }) {
+		if len(files) > 0 && !slices.ContainsFunc(files, func(f database.BookFile) bool { return !vgOnDisk(&f) }) {
 			out = append(out, fmt.Sprintf("the present main copy (%s) has an ASIN and all its files, the new one has no ASIN", b.ID))
 		}
 	}
 	return out, nil
+}
+
+// vgOnDisk looks at the disk: the missing mark of a record can be out of date.
+func vgOnDisk(f *database.BookFile) bool {
+	fi, err := os.Stat(f.FilePath)
+	return err == nil && fi.Mode().IsRegular()
 }
 
 // vgBookDoubts says what about the book itself looks like no whole book.
