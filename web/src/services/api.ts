@@ -53,6 +53,8 @@ export const {
   oidcStartPath,
   listAdminUsers,
   createTempLoginToken,
+  getBlockedKeyKinds,
+  setKeyKindBlocked,
 } = coreIdentity;
 
 const API_BASE = '/api/v1';
@@ -7842,36 +7844,6 @@ export async function revokeAPIKey(id: string): Promise<void> {
   if (!response.ok) {
     throw await buildApiError(response, 'Failed to revoke API key');
   }
-}
-
-const KEY_BLOCK_PREFIX = 'core.auth.apikey.block.';
-
-/** Which kinds of key the server refuses. Rejects for a caller who may not read core's settings. */
-export async function getBlockedKeyKinds(): Promise<Record<APIKeyKind, boolean>> {
-  const response = await apiFetch('/api/core/v1/settings');
-  if (!response.ok) throw await buildApiError(response, 'Failed to read the key switches');
-  const settings = (await response.json()) as Record<string, { effective?: unknown }>;
-  const on = (kind: APIKeyKind) => {
-    const state = settings[KEY_BLOCK_PREFIX + kind];
-    if (!state) throw new Error('This server has no key switches');
-    return state.effective === true;
-  };
-  return {
-    personal: on('personal'),
-    ai: on('ai'),
-    bootstrap: on('bootstrap'),
-    startup: on('startup'),
-    imported: on('imported'),
-  };
-}
-
-export async function setKeyKindBlocked(kind: APIKeyKind, blocked: boolean): Promise<void> {
-  const response = await apiFetch('/api/core/v1/settings', {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ set: { [KEY_BLOCK_PREFIX + kind]: blocked } }),
-  });
-  if (!response.ok) throw await buildApiError(response, 'Failed to change the key switch');
 }
 
 // Cache stats types and functions
