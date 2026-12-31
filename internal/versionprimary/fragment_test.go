@@ -44,6 +44,7 @@ func TestElect_FragmentRanksBelowTheWholeCopy(t *testing.T) {
 			return s
 		}(), set(6*h - 60), 0, "B"},
 		{"scrap beside a copy that lost files too", m4b(1632, 41, 61614, false), set(14821), 0, "B"},
+		{"one whole book beside six lost ones", m4b(12*h, 6, 82*h, false), set(70 * h), 0, "A"},
 		{"abridged m4b made from its mp3s", m4b(3*h, 20, 6*h, false), set(10 * h), 0, "A"},
 		{"nothing lost", m4b(3*h, 0, 3*h, false), set(16 * h), 0, "A"},
 		{"lengths unknown", m4b(0, 4, 0, true), set(16 * h), 0, "A"},

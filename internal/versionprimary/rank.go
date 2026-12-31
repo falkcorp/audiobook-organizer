@@ -88,6 +88,7 @@ const (
 	IneligibleOutsideLibrary  = "files_outside_library_root"
 	unknownAuthorPenalty      = 1000
 	runtimeMatchTolerancePerc = 2
+	longestPartSec            = 3 * 3600
 )
 
 // Signals is what signals.go measured for one member. The zero value is a
@@ -334,7 +335,8 @@ func WholeMultiple(lo, hi int) bool {
 //   - every row of m has a length and their total is not whole's (within 10%),
 //     so the lost rows were not the rest of this book. Unless m holds under half
 //     of whole and lost over 4 times what it holds: then whole has lost files too,
-//     and no conversion of m leaves that much behind;
+//     and no conversion of m leaves that much behind. Lost rows that average
+//     over longestPartSec were other whole books, not parts of this one;
 //   - some lost row has no length and m still holds at least half of whole.
 func fragmentOf(m, whole Member) bool {
 	s, w := m.Signals, whole.Signals
@@ -346,7 +348,8 @@ func fragmentOf(m, whole Member) bool {
 	case s.AudioPartial:
 		return s.PresentSec*2 < w.PresentSec
 	}
-	if s.PresentSec*2 < w.PresentSec && s.AudioSec-s.PresentSec > 4*s.PresentSec {
+	lost := s.AudioSec - s.PresentSec
+	if s.PresentSec*2 < w.PresentSec && lost > 4*s.PresentSec && lost <= s.FilesLost*longestPartSec {
 		return true
 	}
 	d := s.AudioSec - w.PresentSec
