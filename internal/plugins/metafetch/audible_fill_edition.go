@@ -46,6 +46,7 @@ const (
 	editionOtherNarrator = "narrator_differs"
 	editionOtherBook     = "another_book"
 	editionNotInStore    = "not_in_store"
+	editionRejected      = "rejected" // a person rejected this record for the book
 )
 
 // errEditionChangedMeanwhile aborts a correction whose book changed.
@@ -123,7 +124,15 @@ func (r *audibleFillRun) rightEdition(ctx context.Context, sub *fillSubject, fac
 		case !ok:
 			row.Reason = editionOtherBook
 		default:
-			return id, true, nil
+			rejected, err := audibleRecordRejected(r.store, b.ID, id.Title, sub.asin, normISBN13(id.ISBN))
+			if err != nil {
+				r.bookError(b.ID, "read owner rejections", err)
+				return nil, false, nil
+			}
+			if !rejected {
+				return id, true, nil
+			}
+			row.Reason = editionRejected
 		}
 		row.Detail = fmt.Sprintf("%q, read by %s, %d minutes", id.Title, narratorCredit(id), id.RuntimeMin)
 		if detail != "" {
