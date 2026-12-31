@@ -118,6 +118,9 @@ func newDef(d tasks.Definition) (*def, error) {
 	}
 	// PrioritySystem is core-only (the kernel's registration rule, 05-tasks
 	// 5T.3.1): the constructor bounds the range, not who may use it.
+	if c.Guaranteed && x.module != coreModule {
+		return nil, fmt.Errorf("executor: %s: a module kind may not be Guaranteed", x.kind)
+	}
 	if c.Priority == tasks.PrioritySystem && x.module != coreModule {
 		return nil, fmt.Errorf("executor: %s: %w: a module kind may not default to PrioritySystem", x.kind, ErrInvalidPriority)
 	}
@@ -191,11 +194,14 @@ type executor struct {
 	startMu sync.Mutex // serialises dedupe-folding starts (taken before WriteRuns)
 	folds   foldViews  // StartIn's per-batch reads of the queue (fold_view.go)
 
-	mu        sync.Mutex
-	running   map[tasks.RunID]*attempt
-	zombies   map[string]int
-	paused    bool
-	unpaused  chan struct{} // closed while not paused
+	mu      sync.Mutex
+	running map[tasks.RunID]*attempt
+	zombies map[string]int
+	paused  bool
+	gateCh  chan struct{} // closed and replaced when the pause gate changes
+	// guard is the live Guaranteed attempt that holds everything else, nil when
+	// none runs (guaranteed.go).
+	guard     *attempt
 	holds     map[tasks.Key]*standHold
 	markerGen map[tasks.Key]uint64 // newest marker decision per stand-down key (markerTicketLocked)
 	markerMu  sync.Mutex           // serializes marker writes (writeMarkers); taken before mu, never under it
@@ -239,9 +245,8 @@ func New(opts Options) (tasks.Executor, error) {
 		running: map[tasks.RunID]*attempt{}, zombies: map[string]int{}, holds: map[tasks.Key]*standHold{}, markerGen: map[tasks.Key]uint64{},
 		bootQuiet: map[tasks.RunID]bool{}, waiting: map[string]bool{}, deferred: map[tasks.RunID]string{}, subjFail: map[tasks.RunID]bool{}, unended: map[tasks.RunID]*endIntent{}, left: map[tasks.RunID]uint64{},
 		heldCount: map[string]int64{},
-		termCh:    make(chan struct{}), unpaused: make(chan struct{}), wake: make(chan struct{}, 1),
+		termCh:    make(chan struct{}), gateCh: make(chan struct{}), wake: make(chan struct{}, 1),
 	}
-	close(e.unpaused)
 	e.cfg.Store(&cfg)
 	e.bgCtx, e.bgStop = context.WithCancel(context.Background())
 	if opts.Keyspace != nil {

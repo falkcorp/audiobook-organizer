@@ -241,6 +241,21 @@ func RunIDFrom(ctx context.Context) RunID {
 	return ""
 }
 
+// AwaitUnpaused parks the caller while the run ctx descends from is held: by the
+// operator pause, or by a Guaranteed run (Common.Guaranteed). It returns nil at
+// once when nothing holds the run or ctx belongs to no run, and ctx's cause when
+// ctx ends first. Time spent parked does not count against the run's Timeout or
+// ProgressTimeout, and the run's stand-down holds are kept alive.
+//
+// ForEach calls it before every item. A body with a loop of its own calls it
+// between items, holding no lock and no open write.
+func AwaitUnpaused(ctx context.Context) error {
+	if h := hostFrom(ctx); h != nil {
+		return h.AwaitUnpaused(ctx)
+	}
+	return nil
+}
+
 // RC is one run's context: what a definition's body receives.
 type RC struct {
 	closingSummary string

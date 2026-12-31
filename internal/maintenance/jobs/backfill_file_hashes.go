@@ -36,6 +36,8 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
+
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 func init() { maintenance.Register(&backfillFileHashesJob{}) }
@@ -1446,6 +1448,11 @@ func (j *backfillFileHashesJob) Run(ctx context.Context, store maintenance.JobSt
 	for start := firstChunk; start < len(files); start += hashBackfillChunkSize {
 		if ctx.Err() != nil {
 			return ctx.Err()
+		}
+		// Between chunks nothing is locked or half stored: wait here while the
+		// backup (or the operator pause) holds the run.
+		if werr := tasks.AwaitUnpaused(ctx); werr != nil {
+			return werr
 		}
 		end := min(start+hashBackfillChunkSize, len(files))
 		outs := make([]hbOutcome, end-start)

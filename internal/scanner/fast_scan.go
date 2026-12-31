@@ -20,6 +20,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
+	"github.com/falkcorp/mediacore/tasks"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -84,7 +85,9 @@ func walkFastRoot(ctx context.Context, root string, supported []string, cache ma
 			if isExcludedPath(path) || pathutil.ShouldSkipDir(root, path, app) || skip(path) {
 				return filepath.SkipDir
 			}
-			return nil
+			// Between folders the walk holds nothing: wait here while the backup
+			// (or the operator pause) holds the run.
+			return tasks.AwaitUnpaused(work)
 		}
 		if !d.Type().IsRegular() || !exts[strings.ToLower(filepath.Ext(path))] || isExcludedPath(path) || skipFile(path, d) {
 			return nil
