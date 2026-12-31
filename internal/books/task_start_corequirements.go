@@ -32,7 +32,7 @@ const (
 	reasonStartCarriesScan      = "Start already names books:scan, which HEAD's fresh start asked; a floor would add nothing."
 	reasonOwnerRoute            = "Started only through its owner route, which carries HEAD's gate; a floor would narrow it."
 	reasonNoHEADStart           = "No HEAD def or scheduler task maps to this kind, so HEAD had no fresh start to keep; Start is its whole gate."
-	reasonScheduledResidueBooks = "Scheduled (an on-start boot op), so P7 row 11 forbids a floor; HEAD's v2 start asked scan.trigger beside the definition's settings.manage, so the kind's own Start carries books:scan (taskkit.ScanStartKinds)."
+	reasonScheduledResidueBooks = "Scheduled (an on-start boot op or a nightly file check), so P7 row 11 forbids a floor; HEAD's v2 start asked scan.trigger beside the definition's settings.manage, so the kind's own Start carries books:scan (taskkit.ScanStartKinds)."
 	reasonDroppedArmScheduled   = "A dropped settings-arm kind (owner ruling on items 20/24) that declares a Schedule, so P7 row 11 forbids a floor; its own Start carries the scan arm, books:scan (taskkit.ScanStartKinds), and the kept button route is its RouteStarts arm."
 	reasonCoreNotInClass        = "Core kind whose HEAD start asked nothing beyond Start (sizing 2026-11-28)."
 	reasonCoreBackupScheduled   = "Core backup kind with a Schedule (F8-04a), so P7 row 11 forbids a floor; HEAD's backup routes asked settings.manage, which core cannot name, and its Start is core:system.manage."
@@ -209,7 +209,7 @@ var booksStartCoRequirements = []tasks.StartCoRequirement{
 	{Kind: "books.maintenance.auto-match-transcribed", Need: floorScan},
 	{Kind: "books.maintenance.aux-store-compact", None: reasonNoHEADStart},
 	{Kind: "books.maintenance.backfill-book-files", Need: floorScan},
-	{Kind: "books.maintenance.backfill-file-hashes", Need: floorScan},
+	{Kind: "books.maintenance.backfill-file-hashes", None: reasonScheduledResidueBooks},
 	{Kind: "books.maintenance.backfill-merge-undo-pointers", Need: floorScan},
 	{Kind: "books.maintenance.backfill-metadata-source-hash", Need: floorScan},
 	{Kind: "books.maintenance.backfill-sync-ids", Need: floorScan},
@@ -261,7 +261,7 @@ var booksStartCoRequirements = []tasks.StartCoRequirement{
 	{Kind: "books.maintenance.library-optimize", Need: floorScan},
 	{Kind: "books.maintenance.malformed-m4b-remux", None: reasonScheduledResidueBooks},
 	{Kind: "books.maintenance.malformed-m4b-transcode", None: reasonScheduledResidueBooks},
-	{Kind: "books.maintenance.mark-missing-files", Need: floorScan},
+	{Kind: "books.maintenance.mark-missing-files", None: reasonScheduledResidueBooks},
 	{Kind: "books.maintenance.merge-chapter-groups", Need: floorScan},
 	{Kind: "books.maintenance.merge-same-path-dupes", Need: floorScan},
 	{Kind: "books.maintenance.metadata-cache-reap", Need: floorScan},

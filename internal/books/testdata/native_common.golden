@@ -1617,15 +1617,20 @@ Ready = ["books.memdb"]
 
 == books.maintenance.backfill-file-hashes
 Title = "Backfill File Hashes"
-Help = "Compute and store file hashes for book_files missing them. A file that is not on disk is counted (not_found, or unverified_outside_root when it is outside the library root or no root is configured; only the first 50 paths are logged) and listed in a per-row TSV report under the library's .reports directory, instead of being warned about once per file; nothing is written to the database for it. A hash is stored only if the row still has none and still points at the file that was hashed; a row that changed meanwhile is counted as busy and left for the next operation (a run that pauses and continues under the same operation does not retry it). When a library root is configured the op refuses to run, a dry run included, if the root is unreadable, is not an absolute path, holds nothing but dot-prefixed entries (a share that is probably not mounted), or has a .reports directory that cannot be written"
+Help = "Compute and store file hashes for book_files missing them. A file that is not on disk is counted (not_found, or unverified_outside_root when it is outside the library root or no root is configured; only the first 50 paths are logged) and listed in a per-row TSV report under the library's .reports directory, instead of being warned about once per file; nothing is written to the database for it. A hash is stored only if the row still has none and still points at the file that was hashed; a row that changed meanwhile is counted as busy and left for the next operation (a run that pauses and continues under the same operation does not retry it). When a library root is configured the op refuses to run, a dry run included, if the root is unreadable, is not an absolute path, holds nothing but dot-prefixed entries (a share that is probably not mounted), or has a .reports directory that cannot be written. The nightly maintenance window runs it with live_books (main versions first, then hidden ones; no trashed or merged books, no files flagged missing) and a stop_at at the window's end, and goes on the next night"
 Effects.declared = true
 Effects.writes = [{Module="books" Kind="book_files"} {Module="books" Kind="books"} {Module="books" Kind="files"} {Module="books" Kind="indexes"} {Module="books" Kind="metadata_cache"}]
 Effects.perItem = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"}]
-Perms.Start = req:db0672bc
+Perms.Start = req:25a84ea6
 Perms.Manage = req:db0672bc
+Perms.Cancel = req:db0672bc
+Perms.SystemStart = "started by the scheduler's tick as the books system actor, which cannot hold a Start that asks for an AuthRequired scope (core:system.manage in the settings.manage expansion); a person's or an API key's start of the kind keeps Start"
 Resume = continue
 Priority = 2
 Timeout = 4h0m0s
+Schedule.key = "modules.books.scheduler.schedules.backfill_file_hashes"
+Schedule.paramsFn = func
+Schedule.live = true
 Ready = ["books.memdb"]
 
 == books.maintenance.backfill-merge-undo-pointers
@@ -2389,12 +2394,17 @@ Help = "Stats every book_file row and reconciles its stored Missing flag with di
 Effects.declared = true
 Effects.writes = [{Module="books" Kind="book_files"} {Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"}]
 Effects.perItem = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"}]
-Perms.Start = req:db0672bc
+Perms.Start = req:25a84ea6
 Perms.Manage = req:db0672bc
+Perms.Cancel = req:db0672bc
+Perms.SystemStart = "started by the scheduler's tick as the books system actor, which cannot hold a Start that asks for an AuthRequired scope (core:system.manage in the settings.manage expansion); a person's or an API key's start of the kind keeps Start"
 Resume = from_zero
 ConcurrencyKey = "books.maintenance.mark-missing-files"
 Priority = 1
 Timeout = 4h0m0s
+Schedule.key = "modules.books.scheduler.schedules.mark_missing_files"
+Schedule.paramsFn = func
+Schedule.live = true
 Ready = ["books.memdb"]
 
 == books.maintenance.merge-chapter-groups

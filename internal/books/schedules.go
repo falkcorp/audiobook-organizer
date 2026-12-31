@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"slices"
+	"time"
 
 	"github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/tasks"
@@ -90,6 +91,8 @@ const (
 	gateCatalogEnabled        config.Path = "modules.books.catalog.enabled"
 	gatePurgeSoftDeletedDays  config.Path = "modules.books.purge.soft_deleted_after_days"
 	gateAIJournalRetention    config.Path = "core.ai.journal_retention"
+	gateTasksWindows          config.Path = "core.tasks.windows"
+	gateTasksTimezone         config.Path = "core.tasks.timezone"
 	gateMaintLibraryScan      config.Path = "modules.books.maintenance.library_scan"
 	gateMaintLibraryOrganize  config.Path = "modules.books.maintenance.library_organize"
 	gateMaintLibrarySize      config.Path = "modules.books.maintenance.library_size_refresh"
@@ -112,7 +115,7 @@ var scheduleGateInputs = []config.Path{
 	gateMaintLibraryScan, gateMaintLibraryOrganize, gateMaintLibrarySize, gateMaintDedupRefresh,
 	gateMaintSeriesPrune, gateMaintAuthorSplit, gateMaintDBOptimize, gateMaintAcoustIDOnline,
 	gateMaintAcoustIDLimit, gateMaintPurgeDeleted, gateMaintTombstoneCleanup, gateMaintReconcile,
-	gateMaintAcoustIDBackfill,
+	gateMaintAcoustIDBackfill, gateTasksWindows, gateTasksTimezone,
 }
 
 // scheduleMode is the run mode a scheduled start takes. HEAD's TriggerFn
@@ -258,6 +261,18 @@ var scheduleDecls = []scheduleDecl{
 		}},
 	{task: "tombstone_cleanup", kind: "books.maintenance.tombstone-cleanup", key: "tombstone_cleanup", mode: modeLive,
 		gates: windowToggle(gateMaintTombstoneCleanup)},
+	// Native only: the Missing flag of every file, then (last in the window) the
+	// missing file hashes until the window closes.
+	{task: "mark_missing_files", kind: "books.maintenance.mark-missing-files", key: "mark_missing_files", mode: modeLive,
+		gates: func(_ ScheduleDeps, s *tasks.Schedule) *tasks.Schedule {
+			return s.ParamsFunc(func() any { return markMissingSchedParams{RefuseAbove: nightlyMissingLimit} })
+		}},
+	{task: "backfill_file_hashes", kind: "books.maintenance.backfill-file-hashes", key: "backfill_file_hashes", mode: modeLive,
+		gates: func(d ScheduleDeps, s *tasks.Schedule) *tasks.Schedule {
+			return s.ParamsFunc(func() any {
+				return hashBackfillSchedParams{LiveBooks: true, StopAt: d.nightlyWindowEnd(time.Now())}
+			})
+		}},
 	{task: "file_integrity_check", kind: "books.maintenance.file-integrity-check", key: "file_integrity_check", mode: modeNone},
 	{task: "orphan_book_files_cleanup", kind: "books.maintenance.orphan-book-files-cleanup", key: "orphan_book_files_cleanup", mode: modeNone},
 	{task: "resolve_production_authors", kind: "books.maintenance.resolve-production-authors", key: "resolve_production_authors", mode: modePreview},
@@ -363,6 +378,57 @@ type candidateFetchSchedParams struct {
 type acoustIDLookupSchedParams struct {
 	Limit int  `json:"limit"`
 	Force bool `json:"force"`
+}
+
+// nightlyMissingLimit is how many files the nightly check may newly mark
+// missing. More means a disk that is not connected: it then writes nothing.
+const nightlyMissingLimit = 2000
+
+// markMissingSchedParams is what the nightly missing-files check is started with.
+type markMissingSchedParams struct {
+	RefuseAbove int `json:"refuseAbove"`
+}
+
+// hashBackfillSchedParams is what the nightly hash backfill is started with.
+type hashBackfillSchedParams struct {
+	LiveBooks bool      `json:"live_books"`
+	StopAt    time.Time `json:"stop_at,omitzero"`
+}
+
+// nightlyWindowEnd is when the nightly window that is open at now closes, in
+// the scheduler's zone. It is zero when the window is closed (a person started
+// its run by hand, which runs every member) or its hours are not readable.
+func (d ScheduleDeps) nightlyWindowEnd(now time.Time) time.Time {
+	var windows map[string]struct {
+		Start int `json:"start"`
+		End   int `json:"end"`
+	}
+	d.read(gateTasksWindows, &windows)
+	w, ok := windows[tasks.NightlyWindow().Name]
+	if !ok {
+		return time.Time{}
+	}
+	var zone string
+	d.read(gateTasksTimezone, &zone)
+	loc := time.Local
+	if zone != "" {
+		l, err := time.LoadLocation(zone)
+		if err != nil {
+			d.logger().Warn("core.tasks.timezone does not load; the hash backfill gets no stop time", "err", err)
+			return time.Time{}
+		}
+		loc = l
+	}
+	now = now.In(loc)
+	y, m, day := now.Date()
+	h := now.Hour()
+	switch {
+	case w.Start < w.End && h >= w.Start && h < w.End, w.Start >= w.End && h < w.End:
+		return time.Date(y, m, day, w.End, 0, 0, 0, loc)
+	case w.Start >= w.End && h >= w.Start:
+		return time.Date(y, m, day+1, w.End, 0, 0, 0, loc)
+	}
+	return time.Time{}
 }
 
 // NewSchedules returns the sched hook F5-18 passes to every conversion's list

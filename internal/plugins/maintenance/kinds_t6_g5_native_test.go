@@ -547,6 +547,7 @@ func TestT6G5Native_MoveBookFileRows(t *testing.T) {
 func TestT6G5Native_MarkMissingFiles(t *testing.T) {
 	s := newRepairPebble(t)
 	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "present.mp3"), 10) // an empty root reads as an unmounted share
 	gone := filepath.Join(dir, "gone.mp3")
 	_, err := s.CreateBook(&database.Book{ID: "01BATMAN00000000000000MM01", Title: "Year One", FilePath: dir})
 	require.NoError(t, err)
@@ -859,6 +860,7 @@ func TestT6G5Head_RepairLibraryStateApplies(t *testing.T) {
 func TestT6G5Head_MarkMissingFilesApplies(t *testing.T) {
 	s := newRepairPebble(t)
 	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "present.mp3"), 10) // an empty root reads as an unmounted share
 	const book = "01BATMAN00000000000000MM02"
 	_, err := s.CreateBook(&database.Book{ID: book, Title: "Knightfall", FilePath: dir})
 	require.NoError(t, err)

@@ -20,6 +20,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance/jobs"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/tasks"
@@ -327,7 +328,12 @@ func TestJobKinds_CarryTheirJobsPolicy(t *testing.T) {
 		atom, ok := atoms[string(required)]
 		require.Truef(t, ok, "%s: permission %s is in no atom row", id, required)
 		assert.Equal(t, rbac.KindAllOf, c.Perms.Start.Kind(), id)
-		assert.Equal(t, atom.Route.Permissions(), c.Perms.Start.Permissions(), "%s: start requirement drifted from the atom table", id)
+		wantScopes := atom.Route.Permissions()
+		if slices.Contains(taskkit.ScanStartKinds, d.Kind()) {
+			// Scheduled, so no start floor: Start carries books:scan itself.
+			wantScopes = append(slices.Clone(wantScopes), taskkit.ScanScope)
+		}
+		assert.Equal(t, wantScopes, c.Perms.Start.Permissions(), "%s: start requirement drifted from the atom table", id)
 
 		if k := d.Kind(); k == scheduled {
 			assert.NotNil(t, c.Schedule, "%s: schedule hook result was dropped", id)
