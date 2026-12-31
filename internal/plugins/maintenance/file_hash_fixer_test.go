@@ -175,7 +175,7 @@ func TestFileHashFixer_OriginalHash(t *testing.T) {
 // The import that shortened the hash also saved the size of another copy.
 func TestFileHashFixer_WrongSize(t *testing.T) {
 	l := newFHLibrary(t)
-	both := l.file("Nightwing", 3<<20, l.head, func(f *database.BookFile) { f.FileSize = 99 })
+	both := l.file("Nightwing", 3<<20, l.head, func(f *database.BookFile) { f.FileSize -= 313 })
 	sizeOnly := l.file("Spoiler", 1000, l.right, func(f *database.BookFile) { f.FileSize = 0 })
 
 	res, rows := l.plan("")
@@ -200,5 +200,39 @@ func TestFileHashFixer_WrongSize(t *testing.T) {
 	for _, f := range []*database.BookFile{both, sizeOnly} {
 		require.Equal(t, f.FileHash, l.get(f).FileHash)
 		require.Equal(t, f.FileSize, l.get(f).FileSize)
+	}
+}
+
+// A row that may point at another part's audio is held: its recorded size is the
+// clue to the right file.
+func TestFileHashFixer_MaybeWrongAudio(t *testing.T) {
+	const size = 3 << 20
+	l := newFHLibrary(t)
+	far := l.file("Penguin", size, l.head, func(f *database.BookFile) { f.FileSize -= fhTagBytes + 1 })
+	near := l.file("Robin", size, l.head, func(f *database.BookFile) { f.FileSize -= fhTagBytes })
+	sizeOnly := l.file("Bane", size, l.right, func(f *database.BookFile) { f.FileSize += 1 << 20 })
+
+	// sibling adds a second file to the book of f.
+	sibling := func(f *database.BookFile, name, hash string, size int64) {
+		require.NoError(t, l.st.CreateBookFile(&database.BookFile{BookID: f.BookID, Format: "mp3",
+			FilePath: filepath.Join(l.root, name+" 2.mp3"), FileHash: hash, FileSize: size, OriginalFileHash: hash}))
+	}
+	off := func(f *database.BookFile) { f.FileSize -= 313 }
+	sameHead := l.file("Joker", size, l.head, off)
+	sibling(sameHead, "Joker", sameHead.FileHash, 5)
+	sameRight := l.file("Riddler", size, l.head, off)
+	sibling(sameRight, "Riddler", l.right(sameRight.FilePath), 5)
+	sameSize := l.file("Scarecrow", size, l.head, off)
+	sibling(sameSize, "Scarecrow", "0badc0de", sameSize.FileSize)
+	other := l.file("Batgirl", size, l.head, off)
+	sibling(other, "Batgirl", "0badc0de", 5)
+
+	_, rows := l.plan("")
+	for _, f := range []*database.BookFile{far, sizeOnly, sameHead, sameRight, sameSize} {
+		require.Equal(t, fhSkipAudio, rows[f.ID].Skipped, f.FilePath)
+		require.Contains(t, rows[f.ID].SkipReason, "clue to the right file")
+	}
+	for _, f := range []*database.BookFile{near, other} {
+		require.Equal(t, fhClassHead, rows[f.ID].Class, f.FilePath)
 	}
 }
