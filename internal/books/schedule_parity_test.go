@@ -316,11 +316,13 @@ func bootStarts(settings map[string]string, defID string) bool {
 
 // ---- core's side ----
 
-// The frozen scheduler predates stale refetch, the pending scanner and the tag writer. Keep native-only timers
+// The frozen scheduler predates stale refetch, the pending scanner, the tag writer
+// and the two nightly file checks. Keep native-only timers
 // out of both sides of the comparison, but in the declaration tests below.
 func legacyScheduledKinds() []tasks.Kind {
 	return slices.DeleteFunc(slices.Clone(ScheduledKinds()), func(k tasks.Kind) bool {
-		return k == "books.metadata.stale-refetch" || k == "books.library.scan-process" || k == tagWriterKind
+		return k == "books.metadata.stale-refetch" || k == "books.library.scan-process" || k == tagWriterKind ||
+			k == "books.maintenance.mark-missing-files" || k == "books.maintenance.backfill-file-hashes"
 	})
 }
 
@@ -1159,6 +1161,7 @@ var scheduledKindsGolden = []tasks.Kind{
 	"books.maintenance.ai-dedup-batch",
 	"books.maintenance.author-split-scan",
 	"books.maintenance.aux-store-compact",
+	"books.maintenance.backfill-file-hashes",
 	"books.maintenance.book-atpath-index-backfill",
 	"books.maintenance.book-hash-index-repair",
 	"books.maintenance.cleanup-activity-log",
@@ -1167,6 +1170,7 @@ var scheduledKindsGolden = []tasks.Kind{
 	"books.maintenance.file-integrity-check",
 	"books.maintenance.malformed-m4b-remux",
 	"books.maintenance.malformed-m4b-transcode",
+	"books.maintenance.mark-missing-files",
 	"books.maintenance.metadata-refresh",
 	"books.maintenance.movement-atom-cleanup",
 	"books.maintenance.nightly-compact-activity-log",
@@ -1202,6 +1206,9 @@ func TestScheduleFor_KindListMatchesConversions(t *testing.T) {
 	}
 	decls := kindDeclarations(t, filepath.Join(wd, "..", ".."), "internal/plugins", "internal/server", "internal/books/metaupgrade")
 	for _, k := range scheduledKindsGolden {
+		if k == "books.maintenance.backfill-file-hashes" {
+			continue // jobs.Kinds builds it from the maintenance job's ID
+		}
 		if in := decls[k]; len(in) != 1 {
 			t.Errorf("%s is declared by %d files, want 1: %v", k, len(in), in)
 		}

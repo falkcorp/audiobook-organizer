@@ -80,6 +80,11 @@ type markMissingParams struct {
 	// runs; flips are taken in a stable file-ID order so a capped run resumes
 	// cleanly.
 	Max int `json:"max"`
+	// RefuseAbove makes an apply write nothing, and fail, when more rows than
+	// this would be newly marked missing. The nightly window sends it: with
+	// nobody looking, thousands of files gone since yesterday means a disk that
+	// is not connected, not deleted files. <=0 is no limit.
+	RefuseAbove int `json:"refuseAbove,omitempty"`
 	// ReportPath overrides where the full per-row TSV lands. Empty derives a
 	// path under {root_dir}/.reports/. Written on EVERY run — a dry run whose decisions are
 	// unreadable cannot inform the apply it exists to inform.
@@ -248,6 +253,13 @@ func runMarkMissingFilesCore(ctx context.Context, params markMissingParams, env 
 	reportPath, rpErr := t6g5ReportPath(env.t6g5Base, params.ReportPath, "mark-missing-files")
 	if rpErr != nil {
 		return markMissingPlan{}, fmt.Errorf("mark-missing-files: %w", rpErr)
+	}
+	// An unmounted library makes every path under it answer "gone", so an apply
+	// checks the root before it looks at any file.
+	if root := strings.TrimSpace(env.Store.RootDir()); env.Live && root != "" {
+		if merr := library.Mounted(root); merr != nil {
+			return markMissingPlan{}, fmt.Errorf("mark-missing-files: refusing to write: %w", merr)
+		}
 	}
 	plan, err := planMarkMissingFilesVia(ctx, env.Store, env.Writer, params, env)
 
@@ -431,6 +443,10 @@ func planMarkMissingFilesVia(ctx context.Context, store markMissingReader, write
 
 	// Deterministic order so a capped run takes a stable prefix across re-runs.
 	sort.Slice(flips, func(a, b int) bool { return flips[a].file.ID < flips[b].file.ID })
+	if env.Live && params.RefuseAbove > 0 && plan.WouldMarkMissing > params.RefuseAbove {
+		return plan, fmt.Errorf("mark-missing-files: nothing written: %d files are newly missing, more than the limit of %d; check that every disk is connected, then run it by hand",
+			plan.WouldMarkMissing, params.RefuseAbove)
+	}
 	if params.Max > 0 && len(flips) > params.Max {
 		plan.CappedAt = params.Max
 		log.Warn("mark-missing-files: more flips than the cap — taking the first N by file ID",

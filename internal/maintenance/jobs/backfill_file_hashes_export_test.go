@@ -28,9 +28,9 @@ func SetHashBackfillYieldMargin(d time.Duration) (restore func()) {
 }
 
 // SetHashBackfillClock replaces the clock the job's yield decision reads (chunk
-// start, chunk duration, time left to the deadline) and returns a function that
-// restores it. The clock is called only from the goroutine that walks the
-// chunks.
+// start, chunk duration, time left to the deadline) and the stop time is judged on, and
+// returns a function that restores it. A run with a stop_at calls the clock from
+// its workers too, so it must be safe for concurrent use.
 func SetHashBackfillClock(now func() time.Time) (restore func()) {
 	prev := hbNow
 	hbNow = now

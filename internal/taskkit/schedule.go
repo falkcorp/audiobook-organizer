@@ -118,11 +118,13 @@ const ScanScope rbac.Permission = "books:scan"
 //     so AllOf(Start, books:scan) is HEAD's gate;
 //   - the 5 scheduled kinds whose settings-only arm the owner dropped
 //     (ruling on items 20/24, 2026-11-28: "require both", settings and trigger
-//     scans).
+//     scans);
+//   - the 2 nightly file checks (missing files, missing hashes), scheduled since
+//     2026-12-30, whose HEAD start asked scan.trigger like the boot ops'.
 //
 // The scheduler's own start is unchanged: a scheduled kind's SystemStart
 // exempts the books system actor from Start. books' TestTaskStartCoRequirements
-// table names the same 13 kinds under reasonScheduledResidueBooks and
+// table names the same 15 kinds under reasonScheduledResidueBooks and
 // reasonDroppedArmScheduled, and a books test holds the two lists equal.
 var ScanStartKinds = []tasks.Kind{
 	"books.maintenance.activity-filter-index-backfill",
@@ -138,6 +140,8 @@ var ScanStartKinds = []tasks.Kind{
 	"books.dedup.series-normalize",
 	"books.dedup.series-prune",
 	"books.metadata.candidate-fetch",
+	"books.maintenance.backfill-file-hashes",
+	"books.maintenance.mark-missing-files",
 }
 
 // withScan is r with books:scan added to its AllOf. A requirement of any other

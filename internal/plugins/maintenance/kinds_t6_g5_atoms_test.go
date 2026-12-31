@@ -4,9 +4,11 @@
 package maintenance_test
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books"
 	"github.com/falkcorp/audiobook-organizer/internal/plugins/maintenance"
@@ -46,7 +48,12 @@ func TestT6G5_EveryKindStartsOnSettingsManage(t *testing.T) {
 	for _, d := range defs {
 		start := tasks.CommonOf(d).Perms.Start
 		assert.Equal(t, rbac.KindAllOf, start.Kind(), "%s: every scope is required", d.Kind())
-		assert.Equal(t, want.Permissions(), start.Permissions(), "%s", d.Kind())
+		wantScopes := want.Permissions()
+		if slices.Contains(taskkit.ScanStartKinds, d.Kind()) {
+			// Scheduled, so no start floor: Start carries books:scan itself.
+			wantScopes = append(slices.Clone(wantScopes), taskkit.ScanScope)
+		}
+		assert.Equal(t, wantScopes, start.Permissions(), "%s", d.Kind())
 		assert.Equal(t, taskmanage.Requirement(), tasks.CommonOf(d).Perms.Manage, "%s: Manage is the books task-manage requirement", d.Kind())
 	}
 }

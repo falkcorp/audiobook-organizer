@@ -490,6 +490,10 @@ type schedulerSchedules struct {
 	TranscodeTempCleanup      tasks.ScheduleConfig `json:"transcode_temp_cleanup"`
 	TrashCleanup              tasks.ScheduleConfig `json:"trash_cleanup"`
 
+	// Native only (no HEAD task): nightly window members.
+	BackfillFileHashes tasks.ScheduleConfig `json:"backfill_file_hashes"`
+	MarkMissingFiles   tasks.ScheduleConfig `json:"mark_missing_files"`
+
 	// F5-18 step 4a: HEAD's boot ops (bootScheduleDecls). Disabled with no
 	// timing: each fires only on start, on its gate.
 	BootActivityFilterIndexBackfill tasks.ScheduleConfig `json:"boot_activity_filter_index_backfill"`
@@ -900,6 +904,12 @@ func scanDefaults() scanSettings {
 }
 
 // scheduler
+//
+// Owner rule, 2026-12-30: the nightly window is on by default and only safe jobs
+// are enabled in it. Off until an operator switches them on: purge_deleted and
+// trash_cleanup (they delete books' records or files for good), library_organize
+// (moves and renames files) and dedup_llm_review (spends AI money).
+// TestNightlyDefaults_OnlySafeJobs holds the list.
 func schedulerDefaults() schedulerSettings {
 	return schedulerSettings{
 		Schedules: schedulerSchedules{
@@ -927,21 +937,26 @@ func schedulerDefaults() schedulerSettings {
 			CleanupActivityLog:        nightly("cleanup_activity_log", tasks.ScheduleConfig{Enabled: true, Every: dur(24 * time.Hour)}),
 			CleanupOldBackups:         nightly("cleanup_old_backups", tasks.ScheduleConfig{Enabled: true}),
 			CollectionsRefresh:        tasks.ScheduleConfig{Enabled: true, Every: dur(time.Hour)},
-			DedupLLMReview:            nightly("dedup_llm_review", tasks.ScheduleConfig{Enabled: true}),
+			DedupLLMReview:            nightly("dedup_llm_review", tasks.ScheduleConfig{Enabled: false}),
 			FileIntegrityCheck:        nightly("file_integrity_check", tasks.ScheduleConfig{Enabled: true}),
 			IdentificationAdvance:     tasks.ScheduleConfig{Enabled: true, Every: dur(5 * time.Minute)},
 			LibraryWriteBackPending:   tasks.ScheduleConfig{Enabled: true, Every: dur(2 * time.Minute)},
-			LibraryOrganize:           nightly("library_organize", tasks.ScheduleConfig{Enabled: true}),
+			LibraryOrganize:           nightly("library_organize", tasks.ScheduleConfig{Enabled: false}),
 			LibrarySizeRefresh:        nightly("library_size_refresh", tasks.ScheduleConfig{Enabled: true}),
 			NightlyActivityCompaction: tasks.ScheduleConfig{Enabled: true, DailyAt: "00:10"},
 			OrphanBookFilesCleanup:    nightly("orphan_book_files_cleanup", tasks.ScheduleConfig{Enabled: true}),
-			PurgeDeleted:              nightly("purge_deleted", tasks.ScheduleConfig{Enabled: true, Every: dur(6 * time.Hour)}),
+			PurgeDeleted:              nightly("purge_deleted", tasks.ScheduleConfig{Enabled: false, Every: dur(6 * time.Hour)}),
 			ReportsPrune:              nightly("reports_prune", tasks.ScheduleConfig{Enabled: true, Every: dur(24 * time.Hour)}),
 			SeriesNormalize:           tasks.ScheduleConfig{Enabled: false},
 			TempFileCleanup:           nightly("temp_file_cleanup", tasks.ScheduleConfig{Enabled: true}),
 			TombstoneCleanup:          nightly("tombstone_cleanup", tasks.ScheduleConfig{Enabled: true, Every: dur(24 * time.Hour)}),
 			TranscodeTempCleanup:      tasks.ScheduleConfig{Enabled: true, Every: dur(time.Hour)},
-			TrashCleanup:              nightly("trash_cleanup", tasks.ScheduleConfig{Enabled: true}),
+			TrashCleanup:              nightly("trash_cleanup", tasks.ScheduleConfig{Enabled: false}),
+
+			// The missing-files check runs early, beside the integrity check. The
+			// hash backfill is last: it takes whatever time the window has left.
+			MarkMissingFiles:   tasks.ScheduleConfig{Enabled: true, Window: configkeys.HeadMaintenanceWindow, Order: 5},
+			BackfillFileHashes: tasks.ScheduleConfig{Enabled: true, Window: configkeys.HeadMaintenanceWindow, Order: 100},
 		},
 	}
 }
