@@ -376,7 +376,7 @@ func operatorPrincipal(ctx context.Context) (tasks.Actor, rbac.Checker, bool) {
 
 func (f *fixture) options() Options {
 	o := Options{
-		Stores: f.st, Starter: f.starter(), NewBatch: f.nb, Definitions: f.defs, Config: f.cfg,
+		Stores: f.st, Starter: f.starter(), Queue: executor.WindowRuns(f.x), NewBatch: f.nb, Definitions: f.defs, Config: f.cfg,
 		Poll: time.Minute, Location: f.zone, Held: f.isHeld, Observer: f.rec, Metrics: f.rec,
 		Logger: quietLog(), Now: f.clock,
 	}

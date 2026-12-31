@@ -30,6 +30,7 @@ const (
 	deferStandDown = "standdown"
 	deferPaused    = "paused"
 	deferGuarded   = "guaranteed" // a Guaranteed run (the backup) is running
+	deferWindow    = "window"     // the run waits for its maintenance window (StartRequest.Window)
 	deferHeld      = "held"
 	// deferRefLock: an ID subject of the run is ref-locked by another run (an
 	// item of a PerItem run, say); the claim never waits on a lock, so the run
@@ -213,6 +214,9 @@ func (e *executor) dispatchOnce(ctx context.Context) {
 // map order, as the reason's choice between key and writeset always was).
 func (e *executor) gate(c candidate, ws []entity.Ref) (string, blocker, bool) {
 	cfg := e.config()
+	if c.rec.Window != "" && !c.rec.WindowReleased {
+		return deferWindow, blocker{}, true
+	}
 	if !e.ready(c.d) {
 		return deferReady, blocker{}, true
 	}

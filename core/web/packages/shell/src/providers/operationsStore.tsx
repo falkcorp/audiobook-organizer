@@ -104,6 +104,7 @@ export function createOperationsStore(opts: OperationsStoreOptions): OperationsS
   const pauseLine = (run: TaskRunWire): string => {
     if (run.state !== 'queued') return '';
     if (run.deferred === 'guaranteed') return 'Waiting for the backup to finish';
+    if (run.deferred === 'window') return 'Waiting for the maintenance window';
     if (run.deferred === 'paused') return 'Waiting: background jobs are paused';
     return '';
   };

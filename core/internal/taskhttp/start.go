@@ -38,6 +38,8 @@ type startBody struct {
 	Mode     *string         `json:"mode"`
 	Params   json.RawMessage `json:"params"`
 	Priority *string         `json:"priority"`
+	// Window: wait for this maintenance window ("nightly") instead of running now.
+	Window string `json:"window"`
 }
 
 // The spellings 5T.3.7 rule 1 refuses (D10: no alias).
@@ -211,7 +213,7 @@ func (s *Server) startRequest(w http.ResponseWriter, r *http.Request) (tasks.Sta
 		}
 		req.Priority = pr
 	}
-	req.Params = b.Params
+	req.Params, req.Window = b.Params, b.Window
 	return req, nil
 }
 

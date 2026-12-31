@@ -33,9 +33,9 @@ const parkTick = 30 * time.Second
 
 // passesGuard reports whether a run goes on beside a Guaranteed one: core's
 // plumbing and the guaranteed kinds themselves, what readiness waits on, and
-// whatever a person started by hand.
+// whatever a person started by hand to run now.
 func (e *executor) passesGuard(d *def, rec tasks.RunRecord) bool {
-	return rec.Priority == tasks.PrioritySystem || d.c.Guaranteed || e.whilePaused[d.kind] || byHand(rec.Actor)
+	return rec.Priority == tasks.PrioritySystem || d.c.Guaranteed || e.whilePaused[d.kind] || rec.Window == "" && byHand(rec.Actor)
 }
 
 // byHand reports whether a signed-in person started the run (or the run that

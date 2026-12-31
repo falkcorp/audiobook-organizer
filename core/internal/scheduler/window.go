@@ -21,8 +21,8 @@ import (
 // window is core.tasks.windows.<name>: hours in core.tasks.timezone and an
 // enable flag. Its kind, core.window.<name> (declared by core/tasks, the one
 // owner), is fired by this scheduler once per opening, and its run starts the
-// window's members, the kinds whose ScheduleConfig.Window names it, one after
-// another in (Order, kind) order. A window-only member's own clock is not
+// window's members, the kinds whose ScheduleConfig.Window names it, a few at a
+// time by priority (RunWindow). A window-only member's own clock is not
 // polled; a member that also sets Every (owner ruling 2026-11-20) is polled on
 // its interval as well, the window never stamps that clock, and a start that
 // finds the member's run active folds into it ("already active; skipped").
@@ -145,12 +145,14 @@ func (s *Scheduler) pollWindow(ctx context.Context, name string, now time.Time) 
 
 // member is one window member, as the current config states it.
 type member struct {
-	e     entry
-	order int
+	e        entry
+	order    int
+	priority int
 }
 
 // members are the kinds whose current ScheduleConfig is enabled and joins
-// window name, not held, in (Order, kind) order (HEAD's MaintenanceOrder).
+// window name, not held: the higher Priority first, then in (Order, kind) order
+// (HEAD's MaintenanceOrder).
 func (s *Scheduler) members(name string) []member {
 	var out []member
 	for _, e := range s.entries {
@@ -164,9 +166,12 @@ func (s *Scheduler) members(name string) []member {
 		if _, err := effectiveOf(c, s.opts.Poll, s.opts.Location); err != nil {
 			continue
 		}
-		out = append(out, member{e: e, order: c.Order})
+		out = append(out, member{e: e, order: c.Order, priority: c.WindowPriority()})
 	}
 	slices.SortStableFunc(out, func(a, b member) int {
+		if a.priority != b.priority {
+			return b.priority - a.priority
+		}
 		if a.order != b.order {
 			return a.order - b.order
 		}
@@ -201,16 +206,30 @@ type windowHost interface {
 	Log() *slog.Logger
 }
 
-// RunWindow is the body of a window kind's run (WindowDefinition): it starts
-// the window's members one after another in order and waits for each, as
-// HEAD's maintenance.window op did. A member is skipped when its When gate
-// or its WindowWhen gate is closed or a run of it is already active (HEAD: "already running,
-// skipping"); a scheduled run stops starting members once the window has
-// closed (a manual start, HEAD's ignore_window, runs them all). Each member is
-// started through the executor's StartIn, so it runs as its own module's
-// system actor, with the window run as its parent and trigger window. It
-// returns an error naming the members that failed.
+// RunWindow is the body of a window kind's run (WindowDefinition). It keeps up to
+// WindowConfig.Parallel jobs going and picks the next one each time a place is
+// free, from settings and queue as they are then:
+//
+//   - first the runs that wait for this window (tasks.StartRequest.Window), work
+//     somebody asked for or approved once, by their own Priority and then age;
+//   - then the window's members not started tonight, by nightPriority.
+//
+// A member is skipped when its When gate or its WindowWhen gate is closed or a run
+// of it is already active (HEAD: "already running, skipping"); a scheduled run
+// stops starting jobs once the window has closed (a manual start, HEAD's
+// ignore_window, runs them all) and waits for those it started. Two jobs that
+// write the same things never overlap: the dispatcher queues the second. Each
+// member is started through the executor's StartIn, so it runs as its own module's
+// system actor, with the window run as its parent and trigger window. It returns
+// an error naming the jobs that failed.
 func (s *Scheduler) RunWindow(rc *tasks.RC) error { return s.runWindow(rc) }
+
+// windowJob is one job a window run started.
+type windowJob struct {
+	kind tasks.Kind
+	out  tasks.Outcome
+	err  error // the wait for it ended early
+}
 
 func (s *Scheduler) runWindow(h windowHost) error {
 	ctx := h.Context()
@@ -219,65 +238,171 @@ func (s *Scheduler) runWindow(h windowHost) error {
 		return fmt.Errorf("scheduler: %s is not a window kind", h.Kind())
 	}
 	scheduled := h.Trigger() == tasks.TriggerWindow
-	members := s.members(name)
-	h.Log().Info("maintenance window starting", "window", name, "members", len(members))
-	completed := 0
-	var failed []string
-	for i, m := range members {
-		if err := ctx.Err(); err != nil {
-			return context.Cause(ctx)
-		}
-		if scheduled {
-			w, ok := s.opts.Config.Window(name)
-			if in, _ := windowOpen(s.opts.Now(), w, s.opts.Location); !ok || !w.Enabled || !in {
-				rest := make([]string, 0, len(members)-i)
-				for _, r := range members[i:] {
-					rest = append(rest, string(r.e.kind))
-				}
-				h.Log().Warn("maintenance window closed; members not started", "window", name, "skipped", strings.Join(rest, ", "))
+	h.Log().Info("maintenance window starting", "window", name, "members", len(s.members(name)))
+	var (
+		completed, total, running int
+		failed                    []string
+		closed                    bool
+		seen                      = map[tasks.Kind]bool{} // members started, skipped or gated tonight
+		ended                     = make(chan windowJob)
+	)
+	follow := func(kind tasks.Kind, ref tasks.RunRef) {
+		total++
+		running++
+		go func() {
+			out, err := h.Await(ref)
+			ended <- windowJob{kind: kind, out: out, err: err}
+		}()
+	}
+	var stop error
+	for {
+		w, _ := s.opts.Config.Window(name)
+		for stop == nil && !closed && running < max(w.Parallel, 1) {
+			if ctx.Err() != nil {
+				stop = context.Cause(ctx)
 				break
 			}
+			if in, _ := windowOpen(s.opts.Now(), w, s.opts.Location); scheduled && (!w.Enabled || !in) {
+				closed = true
+				if rest := s.notStarted(name, seen); len(rest) > 0 {
+					h.Log().Warn("maintenance window closed; members not started", "window", name, "skipped", strings.Join(rest, ", "))
+				}
+				break
+			}
+			if rec, ok := s.releaseWaiting(ctx, h, name); ok {
+				follow(rec.Kind, tasks.RunRef{ID: rec.ID})
+				continue
+			}
+			m, ok := s.nextMember(ctx, name, seen)
+			if !ok {
+				break
+			}
+			seen[m.e.kind] = true
+			if !m.e.sched.WindowOpen() {
+				total++
+				h.Log().Info("window member gated off; skipped", "kind", string(m.e.kind))
+				continue
+			}
+			ref, folded, err := s.startMember(ctx, h, m)
+			switch {
+			case err != nil:
+				total++
+				h.Log().Warn("window member not started", "kind", string(m.e.kind), "err", err)
+				failed = append(failed, string(m.e.kind))
+			case folded:
+				total++
+				h.Log().Info("window member already active; skipped", "kind", string(m.e.kind), "run", string(ref.ID))
+			default:
+				follow(m.e.kind, ref)
+			}
 		}
-		if !m.e.sched.WindowOpen() {
-			h.Log().Info("window member gated off; skipped", "kind", string(m.e.kind))
-			continue
+		if running == 0 {
+			break
 		}
-		start := s.startFor(m.e, tasks.TriggerWindow, h.RunID())
-		var ref tasks.RunRef
-		var folded bool
-		err := s.opts.Starter.WriteRuns(ctx, s.open, func(ctx context.Context, b *storage.Batch) error {
-			var err error
-			ref, folded, err = start(ctx, b)
-			return err
-		})
-		if o := s.opts.Observer; o != nil {
-			o.Fired(Fire{Kind: m.e.kind, Trigger: tasks.TriggerWindow, Run: ref, Folded: folded, Err: err, Parent: h.RunID()})
-		}
-		if err != nil {
-			h.Log().Warn("window member not started", "kind", string(m.e.kind), "err", err)
-			failed = append(failed, string(m.e.kind))
-			continue
-		}
-		if folded {
-			h.Log().Info("window member already active; skipped", "kind", string(m.e.kind), "run", string(ref.ID))
-			continue
-		}
-		out, err := h.Await(ref)
-		if err != nil {
-			return err
-		}
-		if out.State == tasks.StateSucceeded {
+		j := <-ended // a canceled run's waits end by themselves, with ctx's cause
+		running--
+		switch {
+		case j.err != nil:
+			if stop == nil {
+				stop = j.err
+			}
+		case j.out.State == tasks.StateSucceeded:
 			completed++
-		} else {
-			failed = append(failed, string(m.e.kind))
+		default:
+			failed = append(failed, string(j.kind))
 		}
+	}
+	if stop != nil {
+		return stop
+	}
+	if closed {
+		total += len(s.notStarted(name, seen))
 	}
 	if len(failed) > 0 {
 		return fmt.Errorf("scheduler: window %s: %d of %d members did not succeed: %s",
-			name, len(failed), len(members), strings.Join(failed, ", "))
+			name, len(failed), total, strings.Join(failed, ", "))
 	}
-	h.SuccessSummary(windowSummary(completed, len(members)))
+	h.SuccessSummary(windowSummary(completed, total))
 	return nil
+}
+
+// notStarted is the members of window name that are not in seen, in order.
+func (s *Scheduler) notStarted(name string, seen map[tasks.Kind]bool) []string {
+	var out []string
+	for _, m := range s.members(name) {
+		if !seen[m.e.kind] {
+			out = append(out, string(m.e.kind))
+		}
+	}
+	return out
+}
+
+// releaseWaiting lets the first run that waits for window name go ahead. One that
+// moved since it was read (canceled, say) is passed over.
+func (s *Scheduler) releaseWaiting(ctx context.Context, h windowHost, name string) (tasks.RunRecord, bool) {
+	if s.opts.Queue == nil {
+		return tasks.RunRecord{}, false
+	}
+	for _, rec := range s.opts.Queue.WaitingForWindow(ctx, name) {
+		if err := s.opts.Queue.ReleaseToWindow(ctx, rec.ID); err != nil {
+			h.Log().Warn("a run that waited for this window was not released", "kind", string(rec.Kind), "run", string(rec.ID), "err", err)
+			continue
+		}
+		return rec, true
+	}
+	return tasks.RunRecord{}, false
+}
+
+// nextMember is the member of window name to start next: the highest
+// nightPriority of those not in seen, in (Order, kind) order among equals.
+func (s *Scheduler) nextMember(ctx context.Context, name string, seen map[tasks.Kind]bool) (member, bool) {
+	var best member
+	top := -1
+	for _, m := range s.members(name) {
+		if seen[m.e.kind] {
+			continue
+		}
+		if p := s.nightPriority(ctx, m); p > top {
+			best, top = m, p
+		}
+	}
+	return best, top >= 0
+}
+
+// waitBonus is what a member gains for each night it was left out, and
+// maxWaitBonus the most it can gain.
+const (
+	waitBonus    = 5
+	maxWaitBonus = 25
+)
+
+// nightPriority is m's configured priority, raised while the window keeps closing
+// before its turn, so a low one is not left out for ever. A member that never ran
+// has no wait to measure and keeps the configured one.
+func (s *Scheduler) nightPriority(ctx context.Context, m member) int {
+	q := tasks.RunQuery{Kinds: []tasks.Kind{m.e.kind}, Limit: 1}
+	for rec, err := range s.opts.Stores.Runs.List(ctx, q) {
+		if err != nil {
+			break
+		}
+		missed := int(s.opts.Now().Sub(rec.Created)/(24*time.Hour)) - 1
+		return m.priority + min(max(missed, 0)*waitBonus, maxWaitBonus)
+	}
+	return m.priority
+}
+
+// startMember starts m's run as a child of the window run h.
+func (s *Scheduler) startMember(ctx context.Context, h windowHost, m member) (ref tasks.RunRef, folded bool, err error) {
+	start := s.startFor(m.e, tasks.TriggerWindow, h.RunID())
+	err = s.opts.Starter.WriteRuns(ctx, s.open, func(ctx context.Context, b *storage.Batch) error {
+		var err error
+		ref, folded, err = start(ctx, b)
+		return err
+	})
+	if o := s.opts.Observer; o != nil {
+		o.Fired(Fire{Kind: m.e.kind, Trigger: tasks.TriggerWindow, Run: ref, Folded: folded, Err: err, Parent: h.RunID()})
+	}
+	return ref, folded, err
 }
 
 func windowSummary(completed, total int) string {
@@ -299,7 +424,7 @@ func windowSummary(completed, total int) string {
 func WindowDefinition(name string, run func(rc *tasks.RC) error) tasks.Definition {
 	return tasks.Task(tasks.WindowKind(name), tasks.TaskSpec[struct{}, struct{}]{
 		Title:    "Maintenance window " + name,
-		Help:     "Runs the kinds scheduled into this window, in their order, once per opening.",
+		Help:     "Runs the kinds scheduled into this window, the highest priority first, once per opening.",
 		Effects:  tasks.ReadOnly(),
 		Perms:    tasks.Permissions{Start: rbac.Need("core:tasks.manage"), Manage: rbac.Need("core:tasks.manage")},
 		Resume:   tasks.ResumeDrop,

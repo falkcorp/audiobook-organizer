@@ -138,7 +138,7 @@ func (s *Server) patchSchedule(w http.ResponseWriter, r *http.Request, p *auth.P
 // scheduleMember reports a member of tasks.ScheduleConfig a patch may name.
 func scheduleMember(name string) bool {
 	switch name {
-	case "enabled", "every", "daily_at", "cron", "window", "order":
+	case "enabled", "every", "daily_at", "cron", "window", "order", "priority":
 		return true
 	}
 	return false

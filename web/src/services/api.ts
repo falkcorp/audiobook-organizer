@@ -5892,6 +5892,8 @@ export interface TaskInfo {
   /** "HH:MM" in core.tasks.timezone; set for a kind that runs at a fixed time each day. */
   daily_at?: string;
   run_in_maintenance_window: boolean;
+  /** 1-100: the window starts the higher one first. */
+  window_priority: number;
   /** Which of an enabled task's starts another setting holds closed right now; absent when none. */
   held?: 'all' | 'timer' | 'window';
   /** RFC 3339: when the newest finished run in the last week ended. */
@@ -5903,6 +5905,8 @@ export interface TaskInfo {
 
 /** The nightly window's name in a ScheduleConfig.window (core.window.nightly). */
 export const NIGHTLY_WINDOW = 'nightly';
+/** The priority of a window job that states none (tasks.DefaultWindowPriority). */
+export const DEFAULT_WINDOW_PRIORITY = 50;
 /** The kind the nightly maintenance window runs as. */
 export const NIGHTLY_WINDOW_KIND = 'core.window.nightly';
 
@@ -5974,6 +5978,7 @@ export async function getRegisteredTasks(): Promise<TaskInfo[]> {
       interval_minutes: goDurationMinutes(s.schedule.every),
       daily_at: s.schedule.daily_at || undefined,
       run_in_maintenance_window: s.schedule.window === NIGHTLY_WINDOW,
+      window_priority: s.schedule.priority || DEFAULT_WINDOW_PRIORITY,
       held: heldStarts(s),
       last_run: lastRun.get(s.kind),
       is_running: running.has(s.kind),
@@ -6000,6 +6005,7 @@ export async function updateTaskConfig(
     enabled?: boolean;
     interval_minutes?: number;
     run_in_maintenance_window?: boolean;
+    window_priority?: number;
   }
 ): Promise<void> {
   const patch: Record<string, unknown> = {};
@@ -6008,6 +6014,7 @@ export async function updateTaskConfig(
   if (updates.run_in_maintenance_window !== undefined) {
     patch.window = updates.run_in_maintenance_window ? NIGHTLY_WINDOW : null;
   }
+  if (updates.window_priority !== undefined) patch.priority = updates.window_priority;
   await coreTasks.updateSchedule(name, patch);
 }
 

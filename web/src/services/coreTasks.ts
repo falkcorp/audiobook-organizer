@@ -133,6 +133,8 @@ export interface TaskScheduleConfig {
   cron?: string;
   window?: string;
   order?: number;
+  /** 1-100, the higher first inside its window; absent is 50 (tasks.DefaultWindowPriority). */
+  priority?: number;
 }
 
 /** scheduleDTO. */
@@ -474,11 +476,12 @@ function idempotencyKey(): string {
  */
 export async function startKind(
   kind: string,
-  opts: { params?: Record<string, unknown>; mode?: 'preview' | 'live' } = {},
+  opts: { params?: Record<string, unknown>; mode?: 'preview' | 'live'; window?: string } = {},
   failureMessage = 'Failed to start the task'
 ): Promise<TaskStarted> {
   const body: Record<string, unknown> = {};
   if (opts.mode) body.mode = opts.mode;
+  if (opts.window) body.window = opts.window;
   if (opts.params && Object.keys(opts.params).length > 0) body.params = opts.params;
   const settled = core().POST('/api/core/v1/tasks/definitions/{kind}/runs', {
     params: { path: { kind } },

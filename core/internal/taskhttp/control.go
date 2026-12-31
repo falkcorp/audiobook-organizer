@@ -256,6 +256,7 @@ type approveBody struct {
 	Rows   []string `json:"rows"`
 	Reject bool     `json:"reject"`
 	Reason string   `json:"reason"`
+	Window string   `json:"window"` // wait for this maintenance window instead of running now
 }
 
 // approveRun: POST /runs/{id}/approve {rows, reject, reason}. Needs the
@@ -309,7 +310,7 @@ func (s *Server) approveRun(w http.ResponseWriter, r *http.Request, p *auth.Prin
 			return
 		}
 	}
-	req := tasks.ApproveRequest{Rows: b.Rows, Reject: b.Reject, Reason: b.Reason}
+	req := tasks.ApproveRequest{Rows: b.Rows, Reject: b.Reject, Reason: b.Reason, Window: b.Window}
 	if err := s.d.Approver.Approve(r.Context(), v.ID, req); err != nil {
 		s.fail(w, r, err)
 		return

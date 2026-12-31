@@ -247,7 +247,10 @@ func (c *coreConfig) schedule(key string) (tasks.ScheduleConfig, error) {
 // window is scheduler.Config.Window: core.tasks.windows.<name>.
 func (c *coreConfig) window(name string) (scheduler.WindowConfig, bool) {
 	w, ok := c.tasks.Get().Windows[name]
-	return scheduler.WindowConfig{Start: w.Start, End: w.End, Enabled: w.Enabled}, ok
+	if w.Parallel == 0 {
+		w.Parallel = defaultWindowParallel // not set, or stored before the setting existed
+	}
+	return scheduler.WindowConfig{Start: w.Start, End: w.End, Enabled: w.Enabled, Parallel: w.Parallel}, ok
 }
 
 // schedulerConfig adapts the core config to scheduler.Config.
