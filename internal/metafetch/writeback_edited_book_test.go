@@ -6,6 +6,7 @@ package metafetch
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -437,5 +438,81 @@ func TestGeneratedChapterTitle_BookTitleWithATrackNumber(t *testing.T) {
 	} {
 		got := chapterTitleFor(tc.current, generatedChapterTitle(tc.track, tc.total, tc.book), tc.book)
 		require.Equal(t, tc.want, got, "book %q, file title %q", tc.book, tc.current)
+	}
+}
+
+// A book that lists two copies of each part plays each part once, and still does
+// after a tag write: copies get the same tags, so they stay byte-identical.
+func TestWriteBack_CopiesStayCopies(t *testing.T) {
+	ffmpeg := tooltest.Require(t, "ffmpeg")
+	for _, tt := range []struct {
+		name   string
+		parts  int
+		tracks []string // per file name, in order
+		title  string   // of the first file
+	}{
+		{"two parts, each twice", 2, []string{"1/2", "2/2", "1/2", "2/2"}, "1 - The Long Halloween"},
+		{"one file, twice", 1, []string{"1/1", "1/1"}, "The Long Halloween"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newEditedBookFixture(t)
+			metadata.SetMetadataExtractor(nil)
+			f.svc.fileTagWrite = nil
+			var names []string
+			for _, set := range []string{"a", "b"} { // "a 1", "a 2", "b 1", "b 2"
+				for p := range tt.parts {
+					n := fmt.Sprintf("%s %d.mp3", set, p+1)
+					names = append(names, n)
+					if set == "b" {
+						raw, err := os.ReadFile(filepath.Join(f.dir, names[p]))
+						require.NoError(t, err)
+						require.NoError(t, os.WriteFile(filepath.Join(f.dir, n), raw, 0o600))
+						continue
+					}
+					out, err := exec.Command(ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+						"-f", "lavfi", "-i", fmt.Sprintf("sine=frequency=%d", 300*(p+1)), "-t", "2",
+						"-c:a", "libmp3lame", "-b:a", "64k", filepath.Join(f.dir, n)).CombinedOutput()
+					require.NoError(t, err, string(out))
+				}
+			}
+			b := f.book(t, "The Long Halloween", names...)
+			metadata.SetBookFileHashStore(f.store)
+			t.Cleanup(func() { metadata.SetBookFileHashStore(nil) })
+			rows, err := f.store.GetBookFiles(b.ID)
+			require.NoError(t, err)
+			for _, r := range rows {
+				hash, err := filehash.BookFileHash(r.FilePath)
+				require.NoError(t, err)
+				_, err = f.store.ModifyBookFile(b.ID, r.ID, func(x *database.BookFile) error { x.FileHash = hash; return nil })
+				require.NoError(t, err)
+			}
+			played := func() []string {
+				book, err := f.store.GetBookByID(b.ID)
+				require.NoError(t, err)
+				rows, err := f.store.GetBookFiles(b.ID)
+				require.NoError(t, err)
+				var out []string
+				for _, r := range database.OwnFolderFiles(book, rows) {
+					out = append(out, filepath.Base(r.FilePath))
+				}
+				return out
+			}
+			before := played()
+			require.Len(t, before, tt.parts)
+
+			n, err := f.svc.WriteBackEditedBook(context.Background(), b.ID, Interactive)
+			require.NoError(t, err)
+			require.Equal(t, len(names), n)
+			require.Equal(t, before, played())
+			for i, name := range names {
+				md, err := metadata.ExtractMetadata(filepath.Join(f.dir, name), nil)
+				require.NoError(t, err)
+				p := metadata.PlacementFromMetadata(md)
+				require.Equal(t, tt.tracks[i], fmt.Sprintf("%d/%d", p.Track, p.TrackTotal), name)
+				if i == 0 {
+					require.Equal(t, tt.title, md.Title)
+				}
+			}
+		})
 	}
 }

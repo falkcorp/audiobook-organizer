@@ -1094,7 +1094,8 @@ func (mfs *Service) writeBackForBookTallied(ctx context.Context, id string, segm
 		if err := ctx.Err(); err != nil {
 			return 0, err // not every file was read
 		}
-		tracks, incomplete := numberTracks(paths, placed)
+		original := copiesOf(book, activeFiles)
+		tracks, incomplete := numberOriginals(original, paths, placed)
 		if incomplete {
 			trackNumberLog.Warn("book %s (%s) is missing parts: its %d files keep their own track numbers",
 				book.ID, logger.SanitizeLogValue(book.Title), totalTracks)
@@ -1104,6 +1105,9 @@ func (mfs *Service) writeBackForBookTallied(ctx context.Context, id string, segm
 			read[i].track = tracks[i]
 			if !replaceable[i] {
 				read[i].title = strings.TrimSpace(activeFiles[i].Title)
+			}
+			if o := original[i]; o != i { // o < i: already decided
+				read[i].title = read[o].title
 			}
 			tagsOf[activeFiles[i].ID] = &read[i]
 		}
@@ -1157,7 +1161,10 @@ func (mfs *Service) writeBackForBookTallied(ctx context.Context, id string, segm
 			own := tagsOf[bf.ID]
 			cur, curErr := own.cur, own.err
 			generated := "" // a file with no number keeps its title
-			if own.track.num > 0 {
+			switch {
+			case own.track.num > 0 && own.track.total == 1:
+				generated = bookTitle // every file is a copy of one
+			case own.track.num > 0:
 				generated = generatedChapterTitle(own.track.num, own.track.total, bookTitle)
 			}
 
