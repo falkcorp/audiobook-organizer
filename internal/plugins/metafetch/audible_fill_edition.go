@@ -178,6 +178,7 @@ func (r *audibleFillRun) rightEdition(ctx context.Context, sub *fillSubject, fac
 	}
 	r.asinCorrected.Add(1)
 	r.noteEdition(row)
+	r.openWrongCover(ctx, sub, wrong, proven)
 	return proven, true, nil
 }
 
@@ -190,6 +191,24 @@ func fromRecord(f fillField, had string, b *database.Book, id *metadata.AudibleI
 		return (from != "" && sameText(had, from)) || isAudibleTeaser(had, id.Teaser)
 	}
 	return had == from
+}
+
+// openWrongCover opens the cover for replacing when it is the wrong record's
+// picture. A picture that cannot be compared stays.
+func (r *audibleFillRun) openWrongCover(ctx context.Context, sub *fillSubject, wrong, proven *metadata.AudibleIdentity) {
+	if wrong == nil || wrong.CoverURL == "" || proven.CoverURL == "" || wrong.CoverURL == proven.CoverURL ||
+		sub.locks.Locked(database.FieldKeyCoverURL) || (!bookHasCover(sub.b) && !r.covers.Has(sub.b.ID)) {
+		return
+	}
+	same, err := r.covers.Shows(ctx, sub.b.ID, deref(sub.b.CoverURL), wrong.CoverURL)
+	if err != nil {
+		r.log.Warn("the cover could not be compared with the wrong record's; it stays: book_id=%s err=%s",
+			logger.SanitizeLogValue(sub.b.ID), logger.SanitizeLogValue(err.Error()))
+		return
+	}
+	if same {
+		sub.open = replacingCover(sub.open)
+	}
 }
 
 func (r *audibleFillRun) noteEdition(row fillEdition) {
@@ -295,8 +314,8 @@ func (r *audibleFillRun) replaceASIN(ctx context.Context, sub *fillSubject, prov
 			return
 		}
 		for _, f := range fillFields {
-			// The narrator proved the edition. A stored cover is a file of ours, so
-			// its value does not say whose it is; the explicit flag has its own write.
+			// The narrator proved the edition, the cover is compared as a picture
+			// (openWrongCover), and the explicit flag has its own write.
 			if f.key == database.FieldKeyNarrator || f.key == database.FieldKeyCoverURL || f.set == nil || anyLocked(f, locks) {
 				continue
 			}
