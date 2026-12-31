@@ -196,3 +196,12 @@ func TestOutdatedNamesFixer_ReadsBothCopiesOfABook(t *testing.T) {
 		})
 	}
 }
+
+// Other punctuation or spacing of the same name is not listed.
+func TestOutdatedNamesFixer_SpellingIsNoOtherName(t *testing.T) {
+	l := newONLibrary(t)
+	l.book(t, l.root, "spelling", "Bill  Finger.", "Detective, Comics", nil, nil)
+	_, rows := l.plan(t)
+	require.NotContains(t, rows, "spelling")
+	require.Contains(t, rows, "never")
+}
