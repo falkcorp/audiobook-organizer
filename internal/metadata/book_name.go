@@ -248,7 +248,8 @@ func ParseBookName(raw string, ev NameEvidence) BookName {
 	// leadIsCredit: the first field is a known author, so the name is "<author>
 	// - ... - <title>" and a person-SHAPED last field is the title there too
 	// ("Writer, Ann - Night Falls").
-	leadIsCredit := f.n() >= 2 && (anyPerson(ev.Authors, f.segs[0]) || ev.knownAuthor(f.segs[0]))
+	leadIsCredit := f.n() >= 2 && (anyPerson(ev.Authors, f.segs[0]) || ev.knownAuthor(f.segs[0])) ||
+		f.n() >= 3 && leadingYearSegRe.MatchString(f.segs[0]) && ev.authorAfterYear(f.segs[1], false)
 
 	// readByTrailer: a " - read by X" field was peeled (the placeholder
 	// "read by narrator" included), the signature of the organizer's own file
@@ -312,7 +313,7 @@ leading:
 		case b.Year == "" && leadingYearSegRe.MatchString(first):
 			b.Year = first
 			b.Shapes = append(b.Shapes, ShapeLeadingYear)
-		case b.Author == "" && (anyPerson(ev.Authors, first) || ev.knownAuthor(first)):
+		case b.Author == "" && (anyPerson(ev.Authors, first) || ev.knownAuthor(first) || b.Has(ShapeLeadingYear) && ev.authorAfterYear(first, ev.FolderName)):
 			// Person evidence: the book's own author or an authority-known
 			// author.
 			b.Author = first
@@ -605,6 +606,19 @@ func (ev NameEvidence) WithTagAuthors(authors []string) NameEvidence {
 // lists know as an author.
 func (ev NameEvidence) knownAuthor(name string) bool {
 	return ev.IsKnownAuthor != nil && looksLikeAuthorSegment(name) && !strings.ContainsAny(name, "0123456789") && ev.IsKnownAuthor(name)
+}
+
+// authorAfterYear reports whether name, the field after a release year, is the
+// author: "1993 - Ann Writer - Night Falls". In that place an author row of the
+// library is evidence enough, unless the library has a series of that name.
+// byShape takes any person-shaped name: for a folder whose last field was no
+// person, so that this one is the only author it can name.
+func (ev NameEvidence) authorAfterYear(name string, byShape bool) bool {
+	if anyPerson(ev.Authors, name) || ev.knownAuthor(name) {
+		return true
+	}
+	return looksLikeFolderAuthor(name) && !strings.ContainsAny(name, "0123456789") && !franchise.Matches(name) &&
+		(byShape || ev.IsAuthorRow != nil && ev.IsAuthorRow(name)) && (ev.IsKnownSeries == nil || !ev.IsKnownSeries(name))
 }
 
 // isKnownPerson reports whether name is one of the book's people or a known

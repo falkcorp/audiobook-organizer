@@ -1,0 +1,107 @@
+// file: internal/metadata/tag_credits_test.go
+// guid: 083117f0-2216-4dcb-a399-a51d1ffd2db5
+
+package metadata
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/falkcorp/audiobook-organizer/internal/fileops"
+)
+
+func mp4Text(s string) []byte { return mp4Data(1, []byte(s)) }
+
+func TestExtractMetadata_NarratorFromOtherCredits(t *testing.T) {
+	const author = "Rowan Pell"
+	for name, tc := range map[string]struct{ artist, composer, narrator, want string }{
+		"artist":                    {"Ada Marsh", "", "", "Ada Marsh"},
+		"artist is the series":      {"The Lantern Files", "Ada Marsh, Tom Reed", "", "Ada Marsh, Tom Reed"},
+		"artist is the title":       {"Low Tide", "", "", ""},
+		"composer":                  {author, "Ada Marsh", "", "Ada Marsh"},
+		"composer is the author":    {author, author, "", ""},
+		"composer is no person":     {author, "Encoded with 3 tools", "", ""},
+		"composer is the series":    {author, "Lantern Files", "", ""},
+		"narrator tag before these": {"Ada Marsh", "Tom Reed", "Sue Hill", "Sue Hill"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			items := [][]byte{mp4Atom("\xa9nam", mp4Text("Low Tide")), mp4Atom("aART", mp4Text(author)),
+				mp4Atom("\xa9ART", mp4Text(tc.artist)), mp4Atom("\xa9grp", mp4Text("Lantern Files"))}
+			tags := map[string][]string{"TITLE": {"Low Tide"}, "ALBUMARTIST": {author}, "ARTIST": {tc.artist}, "SERIES": {"Lantern Files"}}
+			if tc.composer != "" {
+				items = append(items, mp4Atom("\xa9wrt", mp4Text(tc.composer)))
+				tags["COMPOSER"] = []string{tc.composer}
+			}
+			if tc.narrator != "" {
+				items = append(items, mp4Atom("\xa9nrt", mp4Text(tc.narrator)))
+				tags["NARRATOR"] = []string{tc.narrator}
+			}
+			m, err := ExtractMetadata(writeTaggedMP4(t, items...), nil)
+			require.NoError(t, err)
+			require.Equal(t, tc.want, m.Narrator)
+			require.Equal(t, tc.want, BuildMetadataFromTaglibMap(tags, "x.m4b", nil).Narrator, "taglib")
+		})
+	}
+}
+
+// tone and Libation keep an audiobook's tags under an owner of their own.
+func TestExtractMetadata_ToneTags(t *testing.T) {
+	tone := func(name, v string) []byte { return mp4Freeform("com.pilabor.tone", name, mp4Text(v)) }
+	base := [][]byte{mp4Atom("\xa9nam", mp4Text("Low Tide")), mp4Atom("aART", mp4Text("Rowan Pell")),
+		mp4Atom("\xa9nrt", mp4Text("Ada Marsh")), mp4Atom("\xa9pub", mp4Text("Harbour Audio")),
+		tone("Series", "Lantern Files"), tone("PART", "29"), tone("LANGUAGE", "English"), tone("AUDIBLE_ASIN", "B0TESTAAA1")}
+	m, err := ExtractMetadata(writeTaggedMP4(t, base...), nil)
+	require.NoError(t, err)
+	require.Equal(t, "Lantern Files", m.Series)
+	require.Equal(t, 29, m.SeriesIndex)
+	require.True(t, m.SeriesIndexTagged)
+	require.False(t, m.SeriesGuessed)
+	require.Equal(t, []string{"Ada Marsh", "Harbour Audio", "English", "B0TESTAAA1"},
+		[]string{m.Narrator, m.Publisher, m.Language, m.FileTagASIN})
+
+	// Another program's series stands, without tone's number.
+	m, err = ExtractMetadata(writeTaggedMP4(t, append(base, mp4Freeform("com.apple.iTunes", "SERIES", mp4Text("Harbour Tales")))...), nil)
+	require.NoError(t, err)
+	require.Equal(t, "Harbour Tales", m.Series)
+	require.Zero(t, m.SeriesIndex)
+
+	// What the app writes is what it reads back.
+	path := writeTaggedMP4(t, base...)
+	require.NoError(t, writeMetadataWithTaglibInPlace(path, map[string]any{"title": "Low Tide", "artist": "Rowan Pell", "narrator": "Sue Hill",
+		"publisher": "Pier Books", "series": "Harbour Tales", "series_index": 3, "language": "German"}, fileops.OperationConfig{}))
+	m, err = ExtractMetadata(path, nil)
+	require.NoError(t, err)
+	require.Equal(t, []string{"Sue Hill", "Pier Books", "Harbour Tales", "German"}, []string{m.Narrator, m.Publisher, m.Series, m.Language})
+	require.Equal(t, 3, m.SeriesIndex)
+}
+
+// A file without tags or a name of its own leaves the folder's name to say all.
+func TestAssembleBookMetadata_YearAuthorTitleFolder(t *testing.T) {
+	row := func(name string) bool { return name == "Rowan Pell" }
+	for name, tc := range map[string]struct {
+		folder, title, author string
+		ev                    NameEvidence
+	}{
+		"author by shape":      {"1993 - Rowan Pell - A Tide Upon the Pier [48k 23;45;11 489MB]", "A Tide Upon the Pier", "Rowan Pell", NameEvidence{}},
+		"title like a name":    {"2007 - Rowan Pell - Lanterns End [64k 14;21;09 394MB]", "Lanterns End", "Rowan Pell", NameEvidence{IsAuthorRow: row}},
+		"one word":             {"1978 - Rowan Pell - Harbour [48k 08;21;12 172MB]", "Harbour", "Rowan Pell", NameEvidence{IsAuthorRow: row}},
+		"author at the end":    {"1978 - Night Harbour - Rowan Pell", "Night Harbour", "Rowan Pell", NameEvidence{IsAuthorRow: row}},
+		"a series of the name": {"1978 - Rowan Pell - Harbour", "Rowan Pell", "", NameEvidence{IsAuthorRow: row, IsKnownSeries: row}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "Prize Winners - Part 2 of 3 MP3 AudioBooks", tc.folder)
+			require.NoError(t, os.MkdirAll(dir, 0o755))
+			for _, f := range []string{"02.mp3", "03.mp3"} {
+				require.NoError(t, os.WriteFile(filepath.Join(dir, f), []byte("x"), 0o644))
+			}
+			bm, err := AssembleBookMetadataWith(dir, filepath.Join(dir, "02.mp3"), 2, 0, tc.ev)
+			require.NoError(t, err)
+			require.Equal(t, tc.title, bm.Title)
+			require.Equal(t, tc.author, bm.PrimaryAuthor())
+			require.Empty(t, bm.SeriesName)
+		})
+	}
+}

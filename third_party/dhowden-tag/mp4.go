@@ -47,6 +47,9 @@ var atoms = atomNames(map[string]string{
 	"tmpo":    "tempo",
 	"cpil":    "compilation",
 	"disk":    "disc",
+	"\xa9nrt": "narrator",
+	"\xa9pub": "publisher",
+	"asin":    "asin",
 })
 
 var means = map[string]bool{
@@ -54,6 +57,14 @@ var means = map[string]bool{
 	"com.mixedinkey.mixedinkey": true,
 	"com.serato.dj":             true,
 }
+
+// toneMean owns the tags that tone and Libation write for an audiobook. They are
+// read after all others: see addToneTags.
+const toneMean = "com.pilabor.tone"
+
+// tonePrefix marks a tone tag in the data until addToneTags has placed it. No
+// atom's name starts with it.
+const tonePrefix = toneMean + ":"
 
 // Detect PNG image if "implicit" class is used
 var pngHeader = []byte{137, 80, 78, 71, 13, 10, 26, 10}
@@ -87,7 +98,32 @@ func ReadAtoms(r io.ReadSeeker) (Metadata, error) {
 		fileType: UnknownFileType,
 	}
 	err := m.readAtoms(r)
+	m.addToneTags()
 	return m, err
+}
+
+// addToneTags gives a tone tag its plain name where no other owner has a tag of
+// that name: other programs edit theirs and leave tone's as it was. For the same
+// reason a series and its number are taken together or not at all.
+func (m metadataMP4) addToneTags() {
+	have := map[string]bool{}
+	for k := range m.data {
+		if !strings.HasPrefix(k, tonePrefix) {
+			have[strings.ToUpper(k)] = true
+		}
+	}
+	series := have["SERIES"] || have["SERIES_INDEX"] || have["SERIES-PART"] || have["PART"]
+	for k, v := range m.data {
+		if !strings.HasPrefix(k, tonePrefix) {
+			continue
+		}
+		delete(m.data, k)
+		name := strings.ToUpper(strings.TrimPrefix(k, tonePrefix))
+		if have[name] || series && (name == "SERIES" || name == "PART") {
+			continue
+		}
+		m.data[name] = v
+	}
 }
 
 func (m metadataMP4) readAtoms(r io.ReadSeeker) error {
@@ -288,6 +324,9 @@ func readCustomAtom(r io.ReadSeeker, size uint32) (_ string, data []string, _ er
 		return "", nil, err
 	}
 
+	if subNames["mean"] == toneMean && subNames["name"] != "" && len(data) > 0 {
+		return tonePrefix + subNames["name"], data, nil
+	}
 	if !means[subNames["mean"]] || subNames["name"] == "" || len(data) == 0 {
 		return "----", nil, nil
 	}
