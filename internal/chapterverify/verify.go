@@ -4,6 +4,7 @@
 package chapterverify
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -291,10 +292,16 @@ func (p Planned) ask(ctx context.Context, transcriber Transcriber, journal trans
 	if err != nil || ctx.Err() != nil {
 		return answers, err
 	}
+	// No segments in any of several windows is an older worker that never sends
+	// them; asking it again would only double the work.
+	timed := len(p.Order) == 1
+	for _, r := range answers {
+		timed = timed || r.SegmentsReported || r.SegmentsProblem != ""
+	}
 	again := map[string]transcribe.PathJob{}
 	for _, key := range p.Order {
 		job := p.Jobs[key]
-		if r, ok := answers[key]; ok && job.Seconds > 1 && segmentFault(r, job) != "" {
+		if r, ok := answers[key]; ok && timed && job.Seconds > 1 && segmentFault(r, job) != "" {
 			job.Seconds--
 			again[key] = job
 		}
@@ -304,7 +311,7 @@ func (p Planned) ask(ctx context.Context, transcriber Transcriber, journal trans
 	}
 	second, _ := transcriber(ctx, again, opts)
 	for key, r := range second {
-		if job, ok := again[key]; ok && r.Error == "" && r.SegmentsReported && segmentFault(r, job) == "" {
+		if job, ok := again[key]; ok && r.Error == "" && segmentFault(r, job) == "" {
 			answers[key], p.Jobs[key] = r, job
 		}
 	}
@@ -312,14 +319,14 @@ func (p Planned) ask(ctx context.Context, transcriber Transcriber, journal trans
 }
 
 // segmentFault says what is wrong with the segment times of an answer, or "".
-// A worker that reports no segments at all is not such a fault: a second request
-// would get the same answer.
+// Segments that are left out are a fault too: our workers drop the whole list
+// when one of its times is bad (shape_segments in whisper_path_pipeline.py).
 func segmentFault(r transcribe.BatchResult, job transcribe.PathJob) string {
 	if r.Error != "" {
 		return ""
 	}
 	if !r.SegmentsReported {
-		return r.SegmentsProblem
+		return cmp.Or(r.SegmentsProblem, "the worker did not report segments")
 	}
 	length := float64(job.Seconds)
 	if r.ClipSeconds > 0 {
@@ -365,10 +372,6 @@ func (p Planned) collect(answers map[string]transcribe.BatchResult) (transcripts
 		}
 		if fault := segmentFault(r, job); fault != "" {
 			note(CauseSegmentsUnusable, fault)
-			continue
-		}
-		if !r.SegmentsReported {
-			note(CauseSegmentsUnusable, "the worker did not report segments")
 			continue
 		}
 		length := float64(job.Seconds)
