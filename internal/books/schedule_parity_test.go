@@ -1380,8 +1380,12 @@ func TestNewBookFillOffByDefault(t *testing.T) {
 	if cfg.Enabled || cfg.Every != dur(2*time.Hour) {
 		t.Fatalf("unexpected defaults: %+v", cfg)
 	}
-	if s := NewSchedules(ScheduleDeps{})("books.metadata.new-book-fill"); s == nil || !s.IsLive() || s.OnMissed() != tasks.SkipMissed {
+	s := NewSchedules(ScheduleDeps{})("books.metadata.new-book-fill")
+	if s == nil || !s.IsLive() || s.OnMissed() != tasks.SkipMissed {
 		t.Fatal("not a live schedule that skips missed runs")
+	}
+	if got := string(s.RunParams()); got != `{"all_ages":true}` {
+		t.Fatalf("scheduled params = %s, want books of any age", got)
 	}
 }
 

@@ -3481,7 +3481,7 @@ Ready = ["books.memdb"]
 
 == books.metadata.new-book-fill
 Title = "Fill details of new books"
-Help = "Fill the blank details of books added in the last 14 days from their saved match, when title, author and length all agree. Never changes a filled field or an audio file. A preview lists what it would do. Params: all_ages (books of any age), limit (default 200, at most 1000)."
+Help = "Fill the blank details of books added in the last 14 days from their saved match, when title, author and length all agree. Never changes a filled field or an audio file. A preview lists what it would do. The schedule takes books of any age. Params: all_ages (books of any age), limit (default 200, at most 1000)."
 Effects.declared = true
 Effects.writes = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"} {Module="books" Kind="activity"}]
 Effects.perItem = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"}]
@@ -3493,6 +3493,7 @@ ConcurrencyKey = "books.metadata.new-book-fill"
 Priority = 1
 Timeout = 2h0m0s
 Schedule.key = "modules.books.scheduler.schedules.new_book_fill"
+Schedule.params = "{\"all_ages\":true}"
 Schedule.live = true
 Schedule.missed = 1
 Ready = ["books.memdb"]
