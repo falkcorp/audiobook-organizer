@@ -23,3 +23,22 @@ After each stage deploys, with the setting on:
 
 Record results here with no hosts, ids, people or titles, and put specifics in the private infra
 repo.
+
+## Results
+
+**2026-12-30, first run:** the look-up tools worked. Two checks failed, so the setting went back
+to off: a key with only `library.view` was offered `mark_books`, and listing finished books took
+13.9 seconds. Both were fixed in PR 6125.
+
+**2026-12-30, second run:** passed, and the setting stayed on.
+
+- A key with only `library.view` was offered 7 look-up tools and nothing that changes anything.
+- Finished books: 0.12 and 0.07 seconds, and the count matched the export. The slowest look-up was
+  3.8 seconds the first time, for a search on year and length together, and 0.05 when repeated.
+- Every answer was under 12 KB. No key, a wrong key and a revoked key all got 401.
+
+**2026-12-31, ratings:** look-only checks passed: an unrated book answers an empty rating, searches
+by stars work, and the preview of `maintenance.owner-ratings` found no old ratings to copy.
+
+**Not done yet:** a long reading list over several pages (step 1), step 2, step 3, and every tool
+that changes something (steps 4 to 6).
