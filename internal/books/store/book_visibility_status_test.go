@@ -75,6 +75,7 @@ func TestDeriveIdent_AutoFilledIsAppliedWhateverTheRowSays(t *testing.T) {
 //   - batch_apply_one.go: the cached bulk apply's own checks.
 //   - author_named_series_fixer.go, version_twin_metadata_fixer.go: what counts
 //     as "the owner's" or as a copy source.
+//   - details_confirmed.go: whether files may be named after a book's details.
 //
 // wide (MetadataAppliedOrFilled / BookMetadataApplied), the "already done" ones:
 // the identification index and its per-book pipeline, the metadata:applied
@@ -84,6 +85,7 @@ var statusPredicateCallers = map[string]string{
 	"internal/audiobooks/filter_duration.go":                      "wide=1",
 	"internal/audiobooks/service_filtering.go":                    "wide=1",
 	"internal/books/store/book_visibility.go":                     "strict=1",
+	"internal/books/store/details_confirmed.go":                   "strict=1",
 	"internal/books/store/ident_state.go":                         "wide=1",
 	"internal/identification/item.go":                             "wide=1",
 	"internal/plugins/maintenance/author_named_series_fixer.go":   "strict=1",
