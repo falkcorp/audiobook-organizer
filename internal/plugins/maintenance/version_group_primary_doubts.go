@@ -22,6 +22,7 @@ import (
 // was a single track or a piece stored as a book. The election only sees its own
 // group. vgShowDoubts looks around it, and what it finds sends the row to review:
 //
+//   - a visible book has the ASIN, whoever its author is;
 //   - a visible book of the author has the title, or one title holds the other
 //     and the length is the same or half of the visible book's;
 //   - another group of this plan would show the same book;
@@ -45,6 +46,7 @@ var (
 // vgShown is a book a listener sees, or would see after this plan.
 type vgShown struct {
 	id, title, words string
+	asin             string
 	numbers          []string
 	seconds          int
 	group            string // the plan's group, "" for a book visible today
@@ -150,49 +152,57 @@ func (f *vgPrimaryFixer) vgShowDoubts(st FixerStores, groups []vgRepairGroupRepo
 	}
 	// Books by the last names of their authors.
 	shown := map[string][]vgShown{}
+	byASIN := map[string][]vgShown{}
 	add := func(s vgShown, by string) {
 		s.words, s.numbers = vgTitle(s.title)
+		if s.asin != "" {
+			byASIN[s.asin] = append(byASIN[s.asin], s)
+		}
 		for _, n := range vgLastNames(by) {
 			shown[n] = append(shown[n], s)
 		}
 	}
 	for i := range books {
 		b := &books[i]
-		if b.IsRetired() || !database.EffectiveIsPrimaryVersion(b.IsPrimaryVersion) {
+		// A book merged into another that still carries the main mark is listed.
+		if b.IsSoftDeleted() || !database.EffectiveIsPrimaryVersion(b.IsPrimaryVersion) {
 			continue
 		}
-		add(vgShown{id: b.ID, title: b.Title, seconds: vgInt(b.Duration)}, author(b.AuthorID))
+		add(vgShown{id: b.ID, title: b.Title, asin: vgASIN(b.ASIN), seconds: vgInt(b.Duration)}, author(b.AuthorID))
 	}
 	for i, w := range winners {
-		add(vgShown{id: w.ID, title: w.Title, seconds: vgInt(w.Duration), group: groups[i].GroupID}, author(w.AuthorID))
+		add(vgShown{id: w.ID, title: w.Title, asin: vgASIN(w.ASIN), seconds: vgInt(w.Duration), group: groups[i].GroupID}, author(w.AuthorID))
 	}
 	for i, w := range winners {
 		doubts, err := vgBookDoubts(store, w, author(w.AuthorID))
 		if err != nil {
 			return err
 		}
-		me := vgShown{id: w.ID, title: w.Title, seconds: vgInt(w.Duration)}
+		me := vgShown{id: w.ID, title: w.Title, asin: vgASIN(w.ASIN), seconds: vgInt(w.Duration)}
 		me.words, me.numbers = vgTitle(w.Title)
 		members := map[string]bool{}
 		for k := range groups[i].planned {
 			members[groups[i].planned[k].ID] = true
 		}
 		seen := map[string]bool{}
+		doubt := func(s vgShown, why string) {
+			if why == "" || seen[s.id] || members[s.id] {
+				return
+			}
+			seen[s.id] = true
+			where := "the visible book"
+			if s.group != "" {
+				where = "the book another group would show,"
+			}
+			doubts = append(doubts, fmt.Sprintf("%s %q (%s) %s", where, s.title, s.id, why))
+		}
+		for _, s := range byASIN[me.asin] {
+			// Whatever its author and title say.
+			doubt(s, "has the same ASIN")
+		}
 		for _, n := range vgLastNames(author(w.AuthorID)) {
 			for _, s := range shown[n] {
-				why := ""
-				if !seen[s.id] && !members[s.id] {
-					why = vgSameWork(me, s)
-				}
-				if why == "" {
-					continue
-				}
-				seen[s.id] = true
-				where := "the visible book"
-				if s.group != "" {
-					where = "the book another group would show,"
-				}
-				doubts = append(doubts, fmt.Sprintf("%s %q (%s) %s", where, s.title, s.id, why))
+				doubt(s, vgSameWork(me, s))
 			}
 		}
 		if len(doubts) > 0 {
@@ -246,6 +256,13 @@ func vgBookDoubts(store OpsStore, b *database.Book, author string) ([]string, er
 		out = append(out, fmt.Sprintf("its files are %d minutes long, the book %d", sum/60, have/60))
 	}
 	return out, nil
+}
+
+func vgASIN(p *string) string {
+	if p == nil {
+		return ""
+	}
+	return strings.ToUpper(strings.TrimSpace(*p))
 }
 
 func vgInt(p *int) int {
