@@ -167,10 +167,20 @@ function BlockKinds() {
   );
 }
 
+function hasExpired(k: api.APIKey): boolean {
+  return k.status === 'expired' || (k.expires_at ? new Date(k.expires_at) < new Date() : false);
+}
+
+/** Expired or revoked: the key can never work again. */
+function hasEnded(k: api.APIKey): boolean {
+  return k.status === 'revoked' || hasExpired(k);
+}
+
 export function APIKeysTab() {
   const [keys, setKeys] = useState<api.APIKey[]>([]);
   const [loading, setLoading] = useState(true);
   const [showAll, setShowAll] = useState(false);
+  const [showEnded, setShowEnded] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [createOpen, setCreateOpen] = useState(false);
@@ -294,6 +304,9 @@ export function APIKeysTab() {
     });
   };
 
+  const endedCount = keys.filter(hasEnded).length;
+  const shown = showEnded ? keys : keys.filter((k) => !hasEnded(k));
+
   return (
     <Box>
       <Stack
@@ -325,6 +338,18 @@ export function APIKeysTab() {
             }
             label="All Keys"
           />
+          {(endedCount > 0 || showEnded) && (
+            <FormControlLabel
+              control={
+                <Switch
+                  checked={showEnded}
+                  onChange={(e) => setShowEnded(e.target.checked)}
+                  size="small"
+                />
+              }
+              label={`Show expired and revoked (${endedCount})`}
+            />
+          )}
           <Button variant="contained" startIcon={<AddIcon />} onClick={() => setCreateOpen(true)}>
             Create API Key
           </Button>
@@ -359,7 +384,7 @@ export function APIKeysTab() {
               </TableRow>
             </TableHead>
             <TableBody>
-              {keys.length === 0 ? (
+              {shown.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={showAll ? 10 : 9} align="center">
                     <Typography
@@ -368,12 +393,12 @@ export function APIKeysTab() {
                         color: 'text.secondary',
                       }}
                     >
-                      No API keys yet
+                      {keys.length === 0 ? 'No API keys yet' : 'No active API keys'}
                     </Typography>
                   </TableCell>
                 </TableRow>
               ) : (
-                keys.map((k) => {
+                shown.map((k) => {
                   const age = Math.floor(
                     (Date.now() - new Date(k.created_at).getTime()) / 86400000
                   );
@@ -382,10 +407,8 @@ export function APIKeysTab() {
                     !neverUsed && k.days_since_last_use != null && k.days_since_last_use > 365;
                   const warnUsage =
                     !neverUsed && k.days_since_last_use != null && k.days_since_last_use > 30;
-                  const expired =
-                    k.status === 'expired' ||
-                    (k.expires_at ? new Date(k.expires_at) < new Date() : false);
-                  const ended = k.status === 'revoked' || expired;
+                  const expired = hasExpired(k);
+                  const ended = hasEnded(k);
                   const expiringSoon =
                     k.expires_at && !expired
                       ? new Date(k.expires_at).getTime() - Date.now() < 14 * 86400000
