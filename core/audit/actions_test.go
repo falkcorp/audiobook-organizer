@@ -29,16 +29,17 @@ func coreActionGrammar() *regexp.Regexp {
 	return regexp.MustCompile(`^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$`)
 }
 
-// TestAuditAction_Grammar (05-rbac §7.1): the action table has the 71 core
+// TestAuditAction_Grammar (05-rbac §7.1): the action table has the 72 core
 // actions (65 of the table plus the three F4-08 B10t added, B10p's
-// core.user.unmerge, F7-09's core.integration.clear_secret and the shutdown's core.audit.records_lost), sorted and unique, every one of them and every action named in an
+// core.user.unmerge, F7-09's core.integration.clear_secret, the shutdown's core.audit.records_lost and
+// core.apikey.expire), sorted and unique, every one of them and every action named in an
 // audit.Event literal under core/ matches <ns>.<noun>.<verb>, and ValidAction
 // agrees with the spec's regexp.
 func TestAuditAction_Grammar(t *testing.T) {
 	re := coreActionGrammar()
 	table := audit.CoreActions()
-	if len(table) != 71 {
-		t.Errorf("CoreActions has %d actions, want the 71 (§7.1's 65, B10t's 3, B10p's 1, F7-09's clear_secret and records_lost)", len(table))
+	if len(table) != 72 {
+		t.Errorf("CoreActions has %d actions, want the 72 (§7.1's 65, B10t's 3, B10p's 1, F7-09's clear_secret, records_lost and apikey.expire)", len(table))
 	}
 	if !slices.IsSorted(table) {
 		t.Error("CoreActions is not sorted")
