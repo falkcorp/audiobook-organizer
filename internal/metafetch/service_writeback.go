@@ -1094,7 +1094,10 @@ func (mfs *Service) writeBackForBookTallied(ctx context.Context, id string, segm
 		if err := ctx.Err(); err != nil {
 			return 0, err // not every file was read
 		}
-		original := copiesOf(book, activeFiles)
+		original := copiesOf(book, mfs.withChecksums(ctx, activeFiles))
+		if err := ctx.Err(); err != nil {
+			return 0, err // not every checksum was read
+		}
 		tracks, incomplete := numberOriginals(original, paths, placed)
 		if incomplete {
 			trackNumberLog.Warn("book %s (%s) is missing parts: its %d files keep their own track numbers",

@@ -4,12 +4,17 @@
 package metafetch
 
 import (
+	"context"
+	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/filehash"
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 )
 
@@ -45,6 +50,42 @@ func copiesOf(book *database.Book, files []database.BookFile) []int {
 		}
 	}
 	return original
+}
+
+// withChecksums returns files with the checksum filled in where a record has none
+// and another file of the book has the same size on disk. Without it copiesOf
+// misses that copy, and the write then makes the two differ for good. The records
+// themselves are left alone: the tag write stores each file's new checksum.
+func (mfs *Service) withChecksums(ctx context.Context, files []database.BookFile) []database.BookFile {
+	sizes := make([]int64, len(files))
+	count := map[int64]int{}
+	for i, f := range files {
+		if st, err := os.Stat(f.FilePath); err == nil && st.Mode().IsRegular() {
+			sizes[i] = st.Size()
+			count[sizes[i]]++
+		}
+	}
+	var missing []int
+	for i, f := range files {
+		if f.FileHash == "" && count[sizes[i]] > 1 && sizes[i] > 0 {
+			missing = append(missing, i)
+		}
+	}
+	if len(missing) == 0 {
+		return files
+	}
+	out := slices.Clone(files)
+	mfs.runFileWrites(ctx, len(missing), func(n int) {
+		i := missing[n]
+		hash, err := filehash.BookFileHash(out[i].FilePath)
+		if err != nil {
+			trackNumberLog.Warn("no checksum for %s, a copy of it may get its own track number: %v",
+				logger.SanitizeLogValue(out[i].FilePath), err)
+			return
+		}
+		out[i].FileHash, out[i].FileSize = hash, sizes[i]
+	})
+	return out
 }
 
 // numberOriginals is numberTracks over the files that are no copies (copiesOf);
