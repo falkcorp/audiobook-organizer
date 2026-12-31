@@ -97,7 +97,7 @@ func TestAddLateFiles_OldPartialCopy(t *testing.T) {
 			_, store, root := setupInPlace(t)
 			svc := NewService(&lateStore{PebbleStore: store})
 			original, libraryCopy := partialCopy(t, store, root, has)
-			n, err := svc.addLateFilesToCopy(original, root, false, &noopLogger{})
+			n, err := svc.addLateFilesToCopy(t.Context(), original, root, false, &noopLogger{})
 			require.NoError(t, err)
 			require.Zero(t, n, "the pass after a scan must leave old files to the review")
 
@@ -255,7 +255,7 @@ func TestPlanLateFiles_TwoLibraryCopies(t *testing.T) {
 			for i := range tc.files {
 				require.NoError(t, store.CreateBookFile(&database.BookFile{BookID: "other", FilePath: filepath.Join(dir, fmt.Sprintf("%d.mp3", i))}))
 			}
-			_, err = svc.addLateFilesToCopy(original, root, false, &noopLogger{})
+			_, err = svc.addLateFilesToCopy(t.Context(), original, root, false, &noopLogger{})
 			require.ErrorContains(t, err, "two library copies", "the pass after a scan never chooses")
 			p, err := svc.PlanLateFiles(t.Context(), original)
 			if tc.wants != "" {

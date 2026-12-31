@@ -36,6 +36,21 @@ type fillField struct {
 	// history is the names the field's history rows carry, when they are not
 	// just key.
 	history []string
+	// replace marks the cover field of a run or book whose cover is to be
+	// replaced (replacingCover): it counts as blank whatever the book has.
+	replace bool
+}
+
+// replacingCover is fields with a cover field that replaces the book's cover.
+func replacingCover(fields []fillField) []fillField {
+	i := slices.IndexFunc(fillFields, func(f fillField) bool { return f.key == database.FieldKeyCoverURL })
+	cover := fillFields[i]
+	cover.replace, cover.blank = true, func(*database.Book) bool { return true }
+	return append(slices.DeleteFunc(slices.Clone(fields), func(f fillField) bool { return f.key == cover.key }), cover)
+}
+
+func replacesCover(fields []fillField) bool {
+	return slices.ContainsFunc(fields, func(f fillField) bool { return f.replace })
 }
 
 // historyNames is the names the field's history rows carry.

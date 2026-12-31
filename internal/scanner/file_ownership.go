@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/audioext"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/chaptersource"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
@@ -197,7 +198,7 @@ func scannedFilesOf(book *Book) ([]string, error) {
 		if e.IsDir() {
 			continue
 		}
-		if path := filepath.Join(book.FilePath, e.Name()); audioExts[strings.ToLower(filepath.Ext(e.Name()))] && !takenOffItsBook(getStore(), path, e, logger.New("scanner")) {
+		if path := filepath.Join(book.FilePath, e.Name()); audioExts[strings.ToLower(filepath.Ext(e.Name()))] && !audioext.IsScratch(path) && !takenOffItsBook(getStore(), path, e, logger.New("scanner")) {
 			files = append(files, path)
 		}
 	}

@@ -105,7 +105,8 @@ type newBookFillLibrary interface {
 	GetBookChangeHistory(bookID string, limit int) ([]database.MetadataChangeRecord, error)
 }
 
-// newBookFillParams is what a run is started with. The schedule sends none.
+// newBookFillParams is what a run is started with. The schedule sends
+// all_ages.
 type newBookFillParams struct {
 	// AllAges takes books of any age, not only new ones: the same checks, for a
 	// library whose older books have a saved match nobody applied.
@@ -463,7 +464,7 @@ func (r *newBookFillResult) summary(live bool) string {
 		left += r.Left[reason]
 		why = append(why, fmt.Sprintf("%d %s", r.Left[reason], strings.ReplaceAll(reason, "_", " ")))
 	}
-	out := fmt.Sprintf("%d new books %s, %d left for review", r.Filled, verb, left)
+	out := fmt.Sprintf("%d books %s, %d left for review", r.Filled, verb, left)
 	if len(why) > 0 {
 		out += " (" + strings.Join(why, ", ") + ")"
 	}
@@ -477,7 +478,7 @@ func (s *Server) newBookFillNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sc
 	kind := newBookFillKind
 	c := t7Common(kind, sched, tasks.Common{
 		Title:    "Fill details of new books",
-		Help:     "Fill the blank details of books added in the last 14 days from their saved match, when title, author and length all agree. Never changes a filled field or an audio file. A preview lists what it would do. Params: all_ages (books of any age), limit (default 200, at most 1000).",
+		Help:     "Fill the blank details of books added in the last 14 days from their saved match, when title, author and length all agree. Never changes a filled field or an audio file. A preview lists what it would do. The schedule takes books of any age. Params: all_ages (books of any age), limit (default 200, at most 1000).",
 		Priority: tasks.PriorityLow,
 		Timeout:  2 * time.Hour,
 		// A filled book is no longer picked, so starting over repeats nothing.

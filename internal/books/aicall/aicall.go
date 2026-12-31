@@ -32,6 +32,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/aicaps"
 	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
@@ -152,6 +153,10 @@ type Options struct {
 	// Enabled, when set, is IsEnabled's answer (books: the enable_ai_parsing
 	// setting, read live); nil is always enabled.
 	Enabled func() bool
+	// BatchTimeout, when set, is how long one endpoint gets to answer a
+	// ParseBatch (books: the parse batch timeout setting, read live); nil is the
+	// router's own per-attempt timeout.
+	BatchTimeout func() time.Duration
 }
 
 // Layer is books' AI feature set over one router. Its methods are safe for
@@ -194,6 +199,16 @@ func (l *Layer) ScanReadiness() error {
 		}
 	}
 	return nil
+}
+
+// FilenameParseReady reports whether an endpoint may serve a filename parse now:
+// it has the capability ticked and is in no failure cooldown.
+func (l *Layer) FilenameParseReady() (bool, error) {
+	if !l.IsEnabled() {
+		return false, nil
+	}
+	cands, _, err := l.r.Candidates(l.caps.FilenameParse)
+	return len(cands) > 0, err
 }
 
 var (

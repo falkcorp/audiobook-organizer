@@ -52,6 +52,9 @@ type ScheduleDeps struct {
 	// holds a book (HEAD's identDirtySetNonEmpty: true when the store has no
 	// dirty pager). nil is "pending".
 	ScanPending func() (bool, error)
+	// AIParseReady reports whether a book is owed an AI filename parse and an
+	// endpoint may serve it now.
+	AIParseReady func() (bool, error)
 	// TagWritesAllowed reports whether the pending write-back may run now (the
 	// maintenance window, or always); nil is never. TagWritesPending reports
 	// whether a book is ready for it.
@@ -158,6 +161,12 @@ var scheduleDecls = []scheduleDecl{
 		gates: func(d ScheduleDeps, s *tasks.Schedule) *tasks.Schedule {
 			return s.OnStart().When(d.pending("scan_process", d.ScanPending))
 		}},
+	// Native only. Scans queue their own ai-parse runs with books in the params;
+	// this one carries none and asks again about the books no endpoint answered.
+	{task: "library_ai_parse", kind: "books.library.ai-parse", key: "library_ai_parse", mode: modeLive,
+		gates: func(d ScheduleDeps, s *tasks.Schedule) *tasks.Schedule {
+			return s.When(d.pending("library_ai_parse", d.AIParseReady))
+		}},
 	{task: "library_scan_full", kind: "books.library.scan-full", key: "library_scan_full", mode: modeLive},
 	{task: "library_write_back_pending", kind: "books.library.write-back-pending", key: "library_write_back_pending", mode: modeLive,
 		// Not a window member: the window waits for each member, and this one
@@ -190,8 +199,11 @@ var scheduleDecls = []scheduleDecl{
 	{task: "stale_refetch", kind: "books.metadata.stale-refetch", key: "stale_refetch", mode: modeLive,
 		gates: func(_ ScheduleDeps, s *tasks.Schedule) *tasks.Schedule { return s.Missed(tasks.SkipMissed) }},
 	// Native only. Off by default: it writes to books nobody has looked at.
+	// It takes books of any age: a search can give an old book its match, too.
 	{task: "new_book_fill", kind: "books.metadata.new-book-fill", key: "new_book_fill", mode: modeLive,
-		gates: func(_ ScheduleDeps, s *tasks.Schedule) *tasks.Schedule { return s.Missed(tasks.SkipMissed) }},
+		gates: func(_ ScheduleDeps, s *tasks.Schedule) *tasks.Schedule {
+			return s.Missed(tasks.SkipMissed).Params(newBookFillSchedParams{AllAges: true})
+		}},
 	// Native only. Gives a book that has an ASIN every blank detail Audible
 	// knows, whichever way it got the ASIN. Off by default: its first run writes
 	// to books all over the library.
@@ -378,6 +390,12 @@ func (decl bootScheduleDecl) schedule(d ScheduleDeps) *tasks.Schedule {
 type candidateFetchSchedParams struct {
 	Unfetched     bool `json:"unfetched"`
 	MarkDirtyOnly bool `json:"mark_dirty_only,omitempty"`
+}
+
+// newBookFillSchedParams is the part of the server's newBookFillParams the
+// schedule sends.
+type newBookFillSchedParams struct {
+	AllAges bool `json:"all_ages"`
 }
 
 // acoustIDLookupSchedParams is what HEAD's acoustid_online_lookup sent:

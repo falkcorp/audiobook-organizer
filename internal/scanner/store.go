@@ -118,9 +118,17 @@ type scanProgressStore interface {
 	MarkNeedsRescan(bookID string) error
 	IncrScanFailCount(pathHash string) (int, error)
 	ResetScanFailCount(pathHash string) error
+	scanRawStore
+	// The scan's own history rows (scanHistoryStore): embedded here, not in
+	// scannerStore, to keep both under interfacebloat's limit.
+	scanHistoryStore
+}
+
+// scanRawStore is the raw key-value rows the scanner keeps its own markers in.
+type scanRawStore interface {
 	// GetRaw/SetRaw hold the batch AI parse's per-file give-up markers
 	// (ai_parse_giveup.go) -- the same kind of per-path "stop retrying a file
-	// that keeps failing" bookkeeping as the scan fail count above. Raw KV
+	// that keeps failing" bookkeeping as scanProgressStore's fail count. Raw KV
 	// rather than a Book column: the marker is keyed by PATH so a rename makes
 	// the file eligible again with no reset step, and it needs no schema
 	// change. Both are on database.Store (RawKVStore), so a Store-embedding
@@ -130,9 +138,10 @@ type scanProgressStore interface {
 	// DeleteRaw clears a book's scan identity proposal once the file agrees
 	// with the row again (scan_identity_hold.go).
 	DeleteRaw(key string) error
-	// The scan's own history rows (scanHistoryStore): embedded here, not in
-	// scannerStore, to keep both under interfacebloat's limit.
-	scanHistoryStore
+	// ScanPrefixPage and DeleteRawBatch read and clear the books owed an AI
+	// parse (ai_parse_owed.go).
+	ScanPrefixPage(prefix, after string, limit int) (pairs []database.KVPair, next string, err error)
+	DeleteRawBatch(keys []string) error
 }
 
 // scanHistoryStore records the scanner's own book writes in the metadata

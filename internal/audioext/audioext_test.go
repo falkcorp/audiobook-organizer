@@ -164,3 +164,17 @@ func TestNewSetDoesNotFailOpen(t *testing.T) {
 		t.Fatal("NewSet(nil) must be empty; the fallback belongs to Resolve alone")
 	}
 }
+
+func TestIsScratch(t *testing.T) {
+	for path, want := range map[string]bool{
+		"/lib/a/.writetmp-340177.mp3":          true,
+		"/lib/a/01ABC-01DEF-transcode.tmp.m4b": true,
+		"/lib/a/book.mp3":                      false,
+		"/lib/.writetmp-1/book.mp3":            false,
+		"/lib/a/writetmp-1.mp3":                false,
+	} {
+		if got := IsScratch(path); got != want {
+			t.Errorf("IsScratch(%q) = %t, want %t", path, got, want)
+		}
+	}
+}

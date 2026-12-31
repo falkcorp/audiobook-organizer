@@ -120,5 +120,5 @@ func (orgSvc *Service) AddLateFiles(ctx context.Context, sourceID string, log lo
 	if p, err := orgSvc.PlanLateFiles(ctx, sourceID); err != nil || p == nil {
 		return 0, err
 	}
-	return orgSvc.addLateFilesToCopy(sourceID, libroot.Dir(), true, log)
+	return orgSvc.addLateFilesToCopy(ctx, sourceID, libroot.Dir(), true, log)
 }

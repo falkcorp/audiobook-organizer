@@ -82,6 +82,37 @@ func TestFastScan(t *testing.T) {
 	require.Equal(t, []string{root}, run(false).RootUnreadable)
 }
 
+// A tag write or conversion that was cut off leaves its copy beside the book,
+// with an audio extension. It is no new book and no part of the book beside it.
+func TestScanLeavesOutUnfinishedCopies(t *testing.T) {
+	old := config.Snapshot()
+	t.Cleanup(func() { config.ReplaceForTest(old) })
+	config.SetForTest(func(c *config.Config) { c.SupportedExtensions = []string{".mp3", ".m4b"} })
+	root := t.TempDir()
+	stamp := time.Now().Add(-time.Hour)
+	book := filepath.Join(root, "book.mp3")
+	for _, path := range []string{book, filepath.Join(root, ".writetmp-3401.mp3"), filepath.Join(root, "id-run-transcode.tmp.m4b")} {
+		require.NoError(t, os.WriteFile(path, []byte("a"), 0600))
+		require.NoError(t, os.Chtimes(path, stamp, stamp))
+	}
+
+	f := &fastFixture{cache: map[string]database.ScanCacheEntry{}}
+	full := false
+	got, err := NewScanService(f).PerformFastScan(t.Context(), &ScanRequest{FolderPath: &root, ForceUpdate: &full}, logger.New("test"))
+	require.NoError(t, err)
+	require.Equal(t, 1, got.TotalOnDisk)
+	require.Len(t, f.rows, 1)
+	require.Len(t, f.rows[0].Files, 1)
+	require.Equal(t, book, f.rows[0].Files[0].Path)
+
+	require.Equal(t, []string{book}, listAudioFilesInDir(root, config.AppConfig.SupportedExtensions))
+	books, err := ScanDirectory(t.Context(), root, nil)
+	require.NoError(t, err)
+	require.Len(t, books, 1)
+	require.Equal(t, book, books[0].FilePath)
+	require.Empty(t, books[0].SegmentFiles)
+}
+
 func TestFastScanWalkLargeTree(t *testing.T) {
 	if testing.Short() {
 		t.Skip("synthetic tree")
