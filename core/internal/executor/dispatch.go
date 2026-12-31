@@ -629,6 +629,10 @@ func (e *executor) startAttempt(a *attempt, rec tasks.RunRecord) {
 	// that reports nothing does not zero it at its end (ResumeFromZero's
 	// requeue has already zeroed it).
 	a.pDone, a.pTotal, a.pCurrent = rec.Done, rec.Total, rec.Current
+	if isPauseLine(rec.Current) { // a crash while parked left it: this attempt says anew if it waits
+		a.pCurrent, a.pDirty = "", true
+		a.armFlushLocked(start)
+	}
 	a.pmu.Unlock()
 	pending := a.stopCause // a stop that committed while the attempt was claimed but not live
 	e.mu.Unlock()

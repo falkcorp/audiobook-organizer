@@ -49,11 +49,19 @@ func byHand(a tasks.Actor) bool {
 func (e *executor) heldLocked(a *attempt) (why string, held bool) {
 	switch {
 	case e.paused && !e.whilePaused[a.d.kind]:
-		return "Paused", true
+		return pauseLine, true
 	case e.guard != nil && e.guard != a && !e.passesGuard(a.d, a.rec):
-		return fmt.Sprintf("Paused while %q runs", e.guard.d.c.Title), true
+		return fmt.Sprintf(pauseLine+" while %q runs", e.guard.d.c.Title), true
 	}
 	return "", false
+}
+
+// pauseLine is the status line of a parked run, alone or with what it waits for.
+const pauseLine = "Paused"
+
+// isPauseLine reports whether heldLocked wrote line.
+func isPauseLine(line string) bool {
+	return line == pauseLine || strings.HasPrefix(line, pauseLine+" while \"") && strings.HasSuffix(line, "\" runs")
 }
 
 // gateChangedLocked wakes every parked item, which then asks heldLocked again.

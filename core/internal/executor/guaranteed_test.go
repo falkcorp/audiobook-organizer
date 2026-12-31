@@ -195,6 +195,43 @@ func TestGuaranteed_CancelWhileParkedAndFailedGuard(t *testing.T) {
 	})
 }
 
+// A crash while a run is parked leaves the pause line in its row. The attempt
+// that goes on after the restart drops it, also when its body names no line.
+func TestGuaranteed_CrashWhileParkedDropsThePauseLine(t *testing.T) {
+	var done atomic.Int64
+	walk := func(rc *tasks.RC, _ noParams) (string, error) {
+		for range 400 {
+			if err := tasks.AwaitUnpaused(rc.Context()); err != nil {
+				return "", err
+			}
+			time.Sleep(10 * time.Millisecond)
+			rc.Progress().Set(done.Add(1), tasks.Known(400))
+		}
+		return "patrolled", nil
+	}
+	defs := []tasks.Definition{
+		taskDef(backupKind, sleepBody(time.Hour), guaranteed),
+		taskDef(patrolKind, walk, own("streets")),
+	}
+	h := newHarness(t, defs, nil)
+	patrol := h.auto(patrolKind)
+	h.waitState(patrol, tasks.StateRunning)
+	backup := h.start(backupKind, tasks.StartRequest{})
+	h.waitState(backup, tasks.StateRunning)
+	eventually(t, "the pause line", func() bool { return isPauseLine(h.get(patrol).Current) })
+
+	h = h.crashBoot(defs, nil)
+	if err := h.x.CancelAs(context.Background(), backup, tasks.Actor{System: "gotham"}); err != nil {
+		t.Fatal(err)
+	}
+	h.waitState(backup, tasks.StateCanceled)
+	h.waitState(patrol, tasks.StateRunning)
+	eventually(t, "a run without the pause line", func() bool { r := h.get(patrol); return r.State == tasks.StateRunning && r.Current == "" })
+	if r := h.waitState(patrol, tasks.StateSucceeded, tasks.StateFailed); r.State != tasks.StateSucceeded || r.Current != "" {
+		t.Fatalf("ended %s with %q", r.State, r.Current)
+	}
+}
+
 // Who started a run decides whether the guard holds it.
 func TestByHand(t *testing.T) {
 	for _, tc := range []struct {
