@@ -9,6 +9,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
+	"github.com/falkcorp/audiobook-organizer/internal/personname"
 )
 
 // PeopleReader reads the names a book is credited to.
@@ -48,8 +49,12 @@ func PeopleTags(db PeopleReader, b *database.Book) (artist, narrator string) {
 
 // OutdatedNames compares names (keys of guessableTags: "artist", "narrator",
 // "series") with the tags of the file at path, the way a write-back decides what
-// to write. It returns what the file holds for each name that differs, "" for a
-// tag it lacks. An empty name is not compared: a write-back writes no empty tag.
+// to write. It returns, for each name that differs, the value it was compared
+// with: the author is read from ALBUMARTIST before ARTIST, so a file whose
+// artist is right can still hold another author. A tag the file lacks is "". A
+// value with the same letters in another spelling ("R.A. Mejia" for "R. A. Mejia",
+// a comma for "&") is no other name and is left out: it isn't worth a write. An
+// empty name is not compared: a write-back writes no empty tag.
 func OutdatedNames(path string, names map[string]string) (map[string]string, error) {
 	want := make(map[string]any, len(names))
 	for k, v := range names {
@@ -69,15 +74,19 @@ func OutdatedNames(path string, names map[string]string) (map[string]string, err
 	if err != nil {
 		return nil, fmt.Errorf("read the tags of %s: %w", path, err)
 	}
+	read := currentTagValueMap(current)
 	held := make(map[string]string, len(outdated))
 	for k := range outdated {
 		held[k] = ""
-		for _, prop := range guessableTags[k] {
-			if v := strings.TrimSpace(strings.Join(raw[prop], ", ")); v != "" {
-				held[k] = v
-				break
-			}
+		if holdsAny(raw, guessableTags[k]) { // else the value was guessed
+			held[k] = read[k]
 		}
+		if key := personname.LettersKey(names[k]); key != "" && key == personname.LettersKey(held[k]) {
+			delete(held, k)
+		}
+	}
+	if len(held) == 0 {
+		return nil, nil
 	}
 	return held, nil
 }

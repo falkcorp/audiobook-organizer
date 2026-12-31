@@ -26,6 +26,7 @@ import (
 	"github.com/oklog/ulid/v2"
 
 	"github.com/falkcorp/audiobook-organizer/internal/appdirs"
+	"github.com/falkcorp/audiobook-organizer/internal/audioext"
 	"github.com/falkcorp/audiobook-organizer/internal/authorcredit"
 	"github.com/falkcorp/audiobook-organizer/internal/authorjunk"
 	"github.com/falkcorp/audiobook-organizer/internal/authorname"
@@ -844,8 +845,12 @@ func recordSkipDecision(reason skipReason) {
 	}
 }
 
-// isExcludedPath checks whether a path matches any configured exclude pattern.
+// isExcludedPath checks whether a path matches any configured exclude pattern,
+// or is a file the app was still making.
 func isExcludedPath(path string) bool {
+	if audioext.IsScratch(path) {
+		return true
+	}
 	for _, pattern := range config.AppConfig.ExcludePatterns {
 		if pattern == "" {
 			continue
@@ -3428,7 +3433,7 @@ func createBookFiles(bookFilePath string, segmentFiles []string, scanLog logger.
 				continue
 			}
 			ext := strings.ToLower(filepath.Ext(entry.Name()))
-			if path := filepath.Join(scanDir, entry.Name()); audioExts[ext] && !takenOffItsBook(getStore(), path, entry, scanLog) {
+			if path := filepath.Join(scanDir, entry.Name()); audioExts[ext] && !audioext.IsScratch(path) && !takenOffItsBook(getStore(), path, entry, scanLog) {
 				segmentFiles = append(segmentFiles, path)
 			}
 		}
@@ -5919,7 +5924,7 @@ func listAudioFilesInDir(dirPath string, supportedExts []string) []string {
 	}
 	var files []string
 	for _, e := range entries {
-		if !e.IsDir() && extSet[strings.ToLower(filepath.Ext(e.Name()))] {
+		if !e.IsDir() && extSet[strings.ToLower(filepath.Ext(e.Name()))] && !audioext.IsScratch(e.Name()) {
 			files = append(files, filepath.Join(dirPath, e.Name()))
 		}
 	}

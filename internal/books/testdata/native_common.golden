@@ -1020,7 +1020,7 @@ Perms.Start = req:95c78e78
 Perms.Manage = req:db0672bc
 Resume = continue
 ConcurrencyKey = "books.fix.files"
-Enqueues = ["books.repairs.reconcile.missing-files" "books.repairs.maintenance.book-folder-size" "books.maintenance.missing-file-repoint" "books.maintenance.mark-missing-files" "books.maintenance.recover-missing-files" "books.maintenance.repoint-missing-to-folder-audio" "books.maintenance.repoint-unrecorded-renames" "books.maintenance.relink-unlinked-books" "books.maintenance.probe-directory-books" "books.maintenance.backfill-book-files" "books.maintenance.enrich-book-files" "books.maintenance.fix-file-modes" "books.maintenance.cleanup-empty-folders" "books.maintenance.missing-file-audit" "books.maintenance.missing-file-repair" "books.maintenance.orphan-book-files-cleanup" "books.maintenance.orphan-book-files-repoint-plan" "books.maintenance.file-integrity-check" "books.maintenance.filepath-collision-report" "books.maintenance.book-shape-report" "books.repairs.maintenance.late-files" "books.repairs.maintenance.wrong-file-hashes" "books.maintenance.cleanup-organize-mess" "books.maintenance.malformed-m4b-remux" "books.maintenance.malformed-m4b-transcode"]
+Enqueues = ["books.repairs.reconcile.missing-files" "books.repairs.maintenance.book-folder-size" "books.repairs.maintenance.book-path" "books.maintenance.missing-file-repoint" "books.maintenance.mark-missing-files" "books.maintenance.recover-missing-files" "books.maintenance.repoint-missing-to-folder-audio" "books.maintenance.repoint-unrecorded-renames" "books.maintenance.relink-unlinked-books" "books.maintenance.probe-directory-books" "books.maintenance.backfill-book-files" "books.maintenance.enrich-book-files" "books.maintenance.fix-file-modes" "books.maintenance.cleanup-empty-folders" "books.maintenance.missing-file-audit" "books.maintenance.missing-file-repair" "books.maintenance.orphan-book-files-cleanup" "books.maintenance.orphan-book-files-repoint-plan" "books.maintenance.file-integrity-check" "books.maintenance.filepath-collision-report" "books.maintenance.book-shape-report" "books.repairs.maintenance.late-files" "books.repairs.maintenance.wrong-file-hashes" "books.maintenance.cleanup-organize-mess" "books.maintenance.malformed-m4b-remux" "books.maintenance.malformed-m4b-transcode"]
 Priority = 2
 Timeout = 24h0m0s
 Ready = ["books.memdb"]
@@ -3355,7 +3355,7 @@ Ready = ["books.memdb"]
 
 == books.maintenance.version-group-primary-repair
 Title = "Version-group primary repair"
-Help = "Repairs version groups with no primary or more than one, using the shared primary rule: only a live, organized copy with all its files present under the library root can be primary, ranked m4b with chapters > m4b without > metadata > other formats. Groups whose better copy is outside the library, or with no such copy, are held and never written. The winner's EMPTY fields are filled from the best-metadata copy; nothing is overwritten. Groups where a copy in books/itunes/** would change, and Doctor Who / Big Finish / Torchwood groups, are skipped and reported. DRY-RUN BY DEFAULT: only dry_run=false (or apply=true) writes; a write needs group_ids, pauses a running library.scan through the scan stand-down (waiting until it parks) instead of refusing, and records metadata history after each write. limit caps the groups planned."
+Help = "Repairs version groups with no primary, more than one, or one whose files are gone while another copy is whole, using the shared primary rule: only a live, organized copy with all its files present under the library root can be primary, ranked m4b with chapters > m4b without > metadata > other formats. Groups whose better copy is outside the library, or with no such copy, are held and never written. The winner's EMPTY fields are filled from the best-metadata copy; nothing is overwritten. Groups where a copy in books/itunes/** would change, and Doctor Who / Big Finish / Torchwood groups, are skipped and reported. DRY-RUN BY DEFAULT: only dry_run=false (or apply=true) writes; a write needs group_ids, pauses a running library.scan through the scan stand-down (waiting until it parks) instead of refusing, and records metadata history after each write. limit caps the groups planned."
 Effects.declared = true
 Effects.writes = [{Module="books" Kind="books"} {Module="books" Kind="indexes"} {Module="books" Kind="metadata_cache"}]
 Effects.perItem = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"}]
@@ -3481,7 +3481,7 @@ Ready = ["books.memdb"]
 
 == books.metadata.new-book-fill
 Title = "Fill details of new books"
-Help = "Fill the blank details of books added in the last 14 days from their saved match, when title, author and length all agree. Never changes a filled field or an audio file. A preview lists what it would do. Params: all_ages (books of any age), limit (default 200, at most 1000)."
+Help = "Fill the blank details of books added in the last 14 days from their saved match, when title, author and length all agree. Never changes a filled field or an audio file. A preview lists what it would do. The schedule takes books of any age. Params: all_ages (books of any age), limit (default 200, at most 1000)."
 Effects.declared = true
 Effects.writes = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"} {Module="books" Kind="activity"}]
 Effects.perItem = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"}]
@@ -3493,6 +3493,7 @@ ConcurrencyKey = "books.metadata.new-book-fill"
 Priority = 1
 Timeout = 2h0m0s
 Schedule.key = "modules.books.scheduler.schedules.new_book_fill"
+Schedule.params = "{\"all_ages\":true}"
 Schedule.live = true
 Schedule.missed = 1
 Ready = ["books.memdb"]
@@ -3518,7 +3519,7 @@ Ready = ["books.memdb"]
 
 == books.metafetch.asin-backfill
 Title = "Backfill missing ASINs and ISBNs from Audible"
-Help = "Walks every book with no ASIN and searches Audible ONLY (never Google Books or Open Library) by title+author and, when the book has an ISBN, by that ISBN. Writes an ASIN only when exactly one Audible product passes the gate: equal title or a one-sided subtitle difference (volume numbers reject), a matching author, no series-position or runtime conflict, and at least one corroboration (audiobook ISBN, runtime within 10%, or series name+position). Fills only empty, unlocked ASINs and records history per book. A no-match is remembered for retry_after_days (default 30). Also fills the audiobook ISBN-13 from Audible: alongside a matched ASIN, and for books that already have an ASIN but no ISBN by looking that ASIN up directly. An ISBN is written only when the book has none and ISBN-13 is unlocked. A book written to also gets the product's full description unless the description is locked, and a book given an ASIN gets its other blank details (cover, narrator, publisher, year and so on, as audible-fill fills them). Defaults to a dry run; dry_run=false applies. Params: dry_run, book_ids, retry_after_days, limit, workers (default 4)."
+Help = "Walks every book with no ASIN and searches Audible ONLY (never Google Books or Open Library) by title+author and, when the book has an ISBN, by that ISBN. Writes an ASIN only when exactly one Audible product passes the gate: equal title or a one-sided subtitle difference (volume numbers reject), a matching author, no series-position or runtime conflict, and at least one corroboration (audiobook ISBN, runtime within 10%, or series name+position). A product that runs more than 5 minutes longer or shorter than the book, or names another narrator, is another recording and is refused. Fills only empty, unlocked ASINs and records history per book. A no-match is remembered for retry_after_days (default 30). Also fills the audiobook ISBN-13 from Audible: alongside a matched ASIN, and for books that already have an ASIN but no ISBN by looking that ASIN up directly. An ISBN is written only when the book has none and ISBN-13 is unlocked. A book written to also gets the product's full description unless the description is locked, and a book given an ASIN gets its other blank details (cover, narrator, publisher, year and so on, as audible-fill fills them). Defaults to a dry run; dry_run=false applies. Params: dry_run, book_ids, retry_after_days, limit, workers (default 4)."
 Effects.declared = true
 Effects.writes = [{Module="books" Kind="books"} {Module="books" Kind="authors"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"} {Module="books" Kind="provider_answers"} {Module="books" Kind="asin_misses"} {Module="books" Kind="metafetch_backfill"}]
 Effects.perItem = [{Module="books" Kind="books"} {Module="books" Kind="indexes"}]
@@ -3558,7 +3559,7 @@ Notify = alert
 
 == books.metafetch.audible-fill
 Title = "Fill missing book details from Audible"
-Help = "Fills every blank detail of a book that has an ASIN from Audible's record for that ASIN: cover, narrator, publisher, language, release year, series number, ISBN, description, genre, subtitle, abridged, explicit and Audible's length. Never replaces a value. Fills only when Audible's record agrees with the book's title, author and length; the others are listed with the reason. An ASIN that belongs to another edition, or to another country's store, is replaced when narrator and length prove the right one, and listed when they do not. Narrator, publisher, year, ISBN, abridged and length also need the lengths within 5%, since a bigger gap is usually another recording. Skips locked fields, trashed, merged and manual-only books, and records you rejected. Does not change audio files. Records history per book. Preview mode lists what would change and downloads nothing. A book asked about in the last 30 days is skipped unless its ASIN, title, author, length or blanks changed, and a value you undid or cleared is not put back; recheck, or naming the book, asks anyway. Params: fields (default all, for example cover_url), book_ids, limit, workers (default 4), recheck."
+Help = "Fills every blank detail of a book that has an ASIN from Audible's record for that ASIN: cover, narrator, publisher, language, release year, series number, ISBN, description, genre, subtitle, abridged, explicit and Audible's length. Never replaces a value, except what a wrong ASIN's record had put there. Fills only when Audible's record agrees with the book's title, author and length; the others are listed with the reason. An ASIN that belongs to another edition, or to another country's store, is replaced when narrator and length prove the right one, and listed when they do not. Narrator, publisher, year, ISBN, abridged and length also need the lengths within 5%, since a bigger gap is usually another recording. Skips locked fields, trashed, merged and manual-only books, and records you rejected. Does not change audio files. Records history per book. Preview mode lists what would change and stores nothing. A book asked about in the last 30 days is skipped unless its ASIN, title, author, length or blanks changed, and a value you undid or cleared is not put back; recheck, or naming the book, asks anyway. Params: fields (default all, for example cover_url), book_ids, limit, workers (default 4), recheck, replace_cover (with book_ids: also replaces the cover a book has)."
 Effects.declared = true
 Effects.writes = [{Module="books" Kind="books"} {Module="books" Kind="authors"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"} {Module="books" Kind="provider_answers"} {Module="books" Kind="asin_misses"} {Module="books" Kind="metafetch_backfill"}]
 Effects.perItem = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"}]
@@ -3928,6 +3929,27 @@ Parallelism.kind = 2
 Parallelism.n = 4
 Parallelism.reason = "I/O-bound: point reads and ffprobe header reads"
 
+== books.repairs.maintenance.book-path
+Title = "Fix books stored at the wrong path"
+Help = "Some books are stored at a folder they share with other books, or at a path where their files are not. The scan can't read such a book. Apply points each one at its own file, or at its own folder when nothing else is in it. Books with missing files, files another book also has, or files in several folders are listed for review. It moves and changes no files. Run the trial first."
+Effects.declared = true
+Effects.writes = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"} {Module="books" Kind="operations"}]
+Effects.perItem = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"}]
+Effects.previewReads = true
+Perms.Start = req:7cab5b73
+Perms.Manage = req:db0672bc
+Perms.Approve = req:7cab5b73
+Perms.View = req:88abd909
+Resume = continue
+ConcurrencyKey = "books.repairs.apply"
+PreviewKey = "books.repairs.plan"
+Priority = 2
+Timeout = 6h0m0s
+Approval.PlanRequired = true
+Parallelism.kind = 2
+Parallelism.n = 4
+Parallelism.reason = "I/O-bound: point reads and ffprobe header reads"
+
 == books.repairs.maintenance.hidden-copies
 Title = "Fix books whose good copy is hidden"
 Help = "Books whose only copy with audio is hidden: Audiobookshelf lists a copy that has no files, or no copy at all, while a whole copy sits in the library marked as merged or not as the main version. Apply makes the best such copy the main version of its group and removes its merged mark. One copy is brought back per book. Nothing is merged, trashed or moved. A copy that is not organized, is shorter than the book, is already listed under another title, or whose files are not on disk as recorded is listed held and is not written."
@@ -4044,6 +4066,27 @@ Perms.Start = req:7cab5b73
 Perms.Manage = req:db0672bc
 Perms.Approve = req:7cab5b73
 Perms.View = req:88abd909
+Resume = continue
+ConcurrencyKey = "books.repairs.apply"
+PreviewKey = "books.repairs.plan"
+Priority = 2
+Timeout = 6h0m0s
+Approval.PlanRequired = true
+Parallelism.kind = 2
+Parallelism.n = 4
+Parallelism.reason = "I/O-bound: point reads and ffprobe header reads"
+
+== books.repairs.maintenance.owner-ratings
+Title = "Copy old shared ratings to the owner"
+Help = "Ratings used to belong to the book and everyone saw the same stars. Now each person has their own. This copies the old ratings to the server's owner: the active account with the configured owner email, or the only active administrator. Another person can be named with the plan param user_id. A book that person has already rated is left alone. Nothing else about the book or their listening changes. Undo with the apply operation's revert, which refuses a book rated or listened to since."
+Effects.declared = true
+Effects.writes = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"} {Module="books" Kind="user_state"} {Module="books" Kind="operations"}]
+Effects.perItem = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"}]
+Effects.previewReads = true
+Perms.Start = req:22251990
+Perms.Manage = req:db0672bc
+Perms.Approve = req:22251990
+Perms.View = req:31851d1e
 Resume = continue
 ConcurrencyKey = "books.repairs.apply"
 PreviewKey = "books.repairs.plan"
@@ -4414,7 +4457,7 @@ Parallelism.reason = "I/O-bound: point reads and ffprobe header reads"
 
 == books.repairs.version-group-primary-repair
 Title = "Pick the main version of each book"
-Help = "Groups with no primary copy or more than one. Elects the one copy ABS should list (m4b with chapters > m4b without > metadata > other formats; only an organized copy with all its files under the library root can win), demotes the others, and fills the winner's EMPTY fields from the best-metadata copy. Groups whose better copy is outside the library are held. A group that shows nothing today is for review unless its book is as long as the provider says and not in the library already."
+Help = "Groups with no primary copy, more than one, or one whose files are gone while another copy is whole. Elects the one copy ABS should list (m4b with chapters > m4b without > metadata > other formats; only an organized copy with all its files under the library root can win), demotes the others, and fills the winner's EMPTY fields from the best-metadata copy. Groups whose better copy is outside the library are held. A group that shows nothing today is for review unless its book is as long as the provider says and not in the library already."
 Effects.declared = true
 Effects.writes = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"}]
 Effects.perItem = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"}]

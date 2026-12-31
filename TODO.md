@@ -12,6 +12,14 @@ into one of the curated sections below, is a normal direct edit.
 
 <!-- todo-insert-here -->
 
+- [ ] **LEFTOVER-WRITE-COPIES** The temp file cleanup (`internal/sweep`) does not know the `.writetmp-*` copies a cut-off tag write leaves, so they keep their space. Let it remove old ones (`audioext.IsScratch`), but never one a book's file row or path names: that book plays it, and needs its real file back first.
+
+- [ ] **Remove the old shared ratings from the book record.** Ratings belong to each person now
+      (`UserBookState.Rating`). Once `maintenance.owner-ratings` has run on every server that had
+      ratings, delete `Book.UserRating*`, `UpdateBookRating` in the store, the repair itself and the
+      places that still copy the fields (`metafetch/service_apply.go`,
+      `organizer/organized_copy_work_fields.go`, `chapter_groups_blockers.go`).
+
 - [ ] **CHAPTERS-C3-PREVIEW-TOLERANCE** Run `books.maintenance.chapters-provider` in preview over about 200 books and read `diff_sec` per row: it is the spread between Audible's length and the file's. Set the default tolerance (5 s, a guess) from it, and write the number into the plan (section 3.3). Then the 20-book live sample. The response shape was taken from published Audnexus clients, not from a live answer, so the preview is also its first real check.
 - [ ] **CHAPTERS-C4-LISTEN-SAMPLE** Update the whisper workers (all four files together, `docs/whisper-remote-extract.md`), then run `books.maintenance.chapters-provider` live with `{"detect": true}` on 20 named books and check them by ear. `silences`, `heard` and the refusal reasons per row show whether 1.5 s at -35 dB finds the breaks; the values are guesses (`chapterverify.DefaultListenConfig`).
 

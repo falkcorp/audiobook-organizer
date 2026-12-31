@@ -35,6 +35,8 @@ func TestFilterValues_PerUserValuesAreRefusedLikeAQueryString(t *testing.T) {
 		{FieldFilter{Field: "progress_pct", Value: "==50", Negated: true}, "progress_pct takes a number"},
 		{FieldFilter{Field: "progress_pct", Value: ">half"}, "progress_pct takes a number"},
 		{FieldFilter{Field: "progress_pct", Value: "(>50|<10)"}, "inside ( | )"},
+		{FieldFilter{Field: "user_rating_overall", Value: "==4"}, "user_rating_overall takes a number from 0 to 5"},
+		{FieldFilter{Field: "user_rating_story", Value: ">good"}, "user_rating_story takes a number from 0 to 5"},
 		{FieldFilter{Field: "read_status", Value: "()"}, "lists no values"},
 		{FieldFilter{Field: "last_played", Value: "(yesterday|-3d)"}, "last_played"},
 	} {
@@ -51,6 +53,8 @@ func TestFilterValues_PerUserValuesAreRefusedLikeAQueryString(t *testing.T) {
 		{Field: "progress_pct", Value: ">50"},
 		{Field: "progress_pct", Value: "[10 TO 90]"},
 		{Field: "progress_pct", Value: "(10|20)"},
+		{Field: "user_rating_overall", Value: ">=4"},
+		{Field: "user_rating_performance", Value: "[3 TO 4.5]"},
 		{Field: "last_played", Value: "*"},
 		{Field: "last_played", Value: "(-30d|2026-01-01)"},
 	} {
@@ -128,4 +132,18 @@ func TestSearchPerUserProblem_JudgesOnlyWhatParsesAndNamesAField(t *testing.T) {
 	assert.NoError(t, SearchPerUserProblem("read_status:finished OR title:Hush"), "an OR over a per-user term is evaluated")
 	assert.NoError(t, SearchPerUserProblem("-(read_status:finished title:Hush)"))
 	assert.Error(t, SearchPerUserProblem("read_status:completed OR title:Hush"), "its value is still checked")
+}
+
+// A book the viewer never rated is not one they rated low.
+func TestListFilter_RatingsAreTheViewers(t *testing.T) {
+	summaries := []database.BookSummary{{ID: "b1"}, {ID: "b2"}, {ID: "b3"}}
+	rated := func(book string, stars float64) *database.UserBookState {
+		return &database.UserBookState{UserID: "alice", BookID: book, Rating: &database.UserRating{Overall: &stars}}
+	}
+	states := map[string]*database.UserBookState{"b1": rated("b1", 5), "b2": rated("b2", 1), "b3": nil}
+	for value, want := range map[string]string{">=4": "b1", "<3": "b2"} {
+		got, err := listWithSummaries(t, summaries, ListFilters{UserID: "alice", PerUserFilters: []FieldFilter{{Field: "user_rating_overall", Value: value}}}, states)
+		require.NoError(t, err)
+		assert.Equal(t, []string{want}, ids(got), value)
+	}
 }

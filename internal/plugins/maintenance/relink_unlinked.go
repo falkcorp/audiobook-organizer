@@ -42,6 +42,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/audioext"
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 
 	"github.com/falkcorp/mediacore/tasks"
@@ -361,6 +362,9 @@ func readDirNames(dir string) (names []string, subdirs int) {
 	}
 	names = make([]string, 0, len(entries))
 	for _, e := range entries {
+		if audioext.IsScratch(e.Name()) {
+			continue
+		}
 		names = append(names, e.Name())
 		if e.IsDir() {
 			subdirs++

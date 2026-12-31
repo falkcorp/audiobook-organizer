@@ -40,12 +40,15 @@ package metafetch
 // page cursor, and a re-run from zero skips the books already filled.
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"maps"
 	"math"
+	"os"
+	"path"
 	"slices"
 	"strings"
 	"sync"
@@ -66,14 +69,15 @@ const (
 
 	audibleFillHelp = "Fills every blank detail of a book that has an ASIN from Audible's record for that ASIN: cover, narrator, " +
 		"publisher, language, release year, series number, ISBN, description, genre, subtitle, abridged, explicit and " +
-		"Audible's length. Never replaces a value. Fills only when Audible's record agrees with the book's title, author and " +
+		"Audible's length. Never replaces a value, except what a wrong ASIN's record had put there. Fills only when Audible's record agrees with the book's title, author and " +
 		"length; the others are listed with the reason. An ASIN that belongs to another " +
 		"edition, or to another country's store, is replaced when narrator and length prove the right one, and listed when they do not. Narrator, publisher, year, ISBN, abridged and length also need " +
 		"the lengths within 5%, since a bigger gap is usually another recording. Skips locked fields, trashed, merged and manual-only books, and " +
 		"records you rejected. Does not change audio files. Records history per book. Preview mode lists what would " +
-		"change and downloads nothing. A book asked about in the last 30 days is skipped unless its ASIN, title, author, " +
+		"change and stores nothing. A book asked about in the last 30 days is skipped unless its ASIN, title, author, " +
 		"length or blanks changed, and a value you undid or cleared is not put back; recheck, or naming the book, " +
-		"asks anyway. Params: fields (default all, for example cover_url), book_ids, limit, workers (default 4), recheck."
+		"asks anyway. Params: fields (default all, for example cover_url), book_ids, limit, workers (default 4), recheck, " +
+		"replace_cover (with book_ids: also replaces the cover a book has)."
 
 	audibleFillDefaultWorkers = 4
 	audibleFillMaxWorkers     = 8
@@ -108,6 +112,12 @@ type coverStore interface {
 	Has(bookID string) bool
 	// Save downloads the image, stores it and returns the cover_url naming it.
 	Save(ctx context.Context, coverURL string) (localURL string, err error)
+	// Shows reports whether the book's cover (current is its cover_url) is the
+	// image at coverURL, byte for byte. It stores nothing.
+	Shows(ctx context.Context, bookID, current, coverURL string) (bool, error)
+	// Retire puts the book's id-named cover file aside, so that the row's
+	// cover_url is the cover everywhere.
+	Retire(bookID string) error
 }
 
 // diskCovers is coverStore over the library root.
@@ -128,6 +138,31 @@ func (d diskCovers) Save(ctx context.Context, coverURL string) (string, error) {
 		return "", err
 	}
 	return metadata.LocalCoverURL(stored), nil
+}
+
+func (d diskCovers) Shows(ctx context.Context, bookID, current, coverURL string) (bool, error) {
+	img, err := metadata.FetchCoverImage(ctx, coverURL)
+	if err != nil {
+		return false, err
+	}
+	if own := metadata.CoverPathForBook(d.root(), bookID); own != "" {
+		data, err := os.ReadFile(own)
+		if err != nil {
+			return false, err
+		}
+		return bytes.Equal(data, img.Data), nil
+	}
+	// A stored image is named by its hash.
+	name := path.Base(current)
+	return strings.TrimSuffix(name, path.Ext(name)) == img.SHA256(), nil
+}
+
+func (d diskCovers) Retire(bookID string) error {
+	own := metadata.CoverPathForBook(d.root(), bookID)
+	if own == "" {
+		return nil
+	}
+	return os.Rename(own, own+".replaced")
 }
 
 // audibleFillReads is every read the core takes (rule R10).
@@ -178,6 +213,9 @@ type audibleFillParams struct {
 	// Recheck asks again about books asked in the last 30 days, and fills
 	// values a person undid or cleared. Books named in BookIDs always are.
 	Recheck bool `json:"recheck,omitempty"`
+	// ReplaceCover also replaces the cover a book has. Only for books named in
+	// BookIDs.
+	ReplaceCover bool `json:"replace_cover,omitempty"`
 }
 
 type audibleFillCheckpoint struct {
@@ -330,6 +368,12 @@ func audibleFillCore(ctx context.Context, params audibleFillParams, env audibleF
 	fields, err := selectFillFields(params.Fields)
 	if err != nil {
 		return audibleFillResult{DryRun: !env.Live}, err
+	}
+	if params.ReplaceCover {
+		if len(params.BookIDs) == 0 {
+			return audibleFillResult{DryRun: !env.Live}, errors.New("replace_cover needs book_ids: it replaces the cover of the books you name")
+		}
+		fields = replacingCover(fields)
 	}
 	run := newAudibleFillRun(env, fields)
 	run.limit = int64(max(params.Limit, 0))
@@ -577,7 +621,7 @@ func bookHasCover(b *database.Book) bool {
 // blankFields is the selected fields b lacks. A cover file on disk is a cover.
 func (r *audibleFillRun) blankFields(b *database.Book) []fillField {
 	return openFields(b, database.FieldLocks{}, slices.DeleteFunc(slices.Clone(r.fields), func(f fillField) bool {
-		return f.key == database.FieldKeyCoverURL && r.covers.Has(b.ID)
+		return f.key == database.FieldKeyCoverURL && !f.replace && r.covers.Has(b.ID)
 	}))
 }
 
@@ -908,9 +952,9 @@ func (r *audibleFillRun) write(ctx context.Context, b *database.Book, asin, seri
 		if fresh.SeriesID == nil || b.SeriesID == nil || *fresh.SeriesID != *b.SeriesID {
 			series = "" // moved to another series: the number is not its
 		}
-		coverNow := cover
-		if r.covers.Has(bookID) {
-			coverNow = ""
+		coverNow, has := cover, r.covers.Has(bookID)
+		if replacing := replacesCover(open); has && !replacing || !has && replacing && deref(fresh.CoverURL) == cover {
+			coverNow = "" // it has a cover, or already has this one
 		}
 		plan = planFill(fresh, series, l, open, id, coverNow)
 		if len(plan) == 0 {
@@ -930,6 +974,12 @@ func (r *audibleFillRun) write(ctx context.Context, b *database.Book, asin, seri
 	case err != nil:
 		r.bookError(bookID, "write details", err)
 	default:
+		if slices.ContainsFunc(plan, func(p plannedFill) bool { return p.field.replace }) {
+			if err := r.covers.Retire(bookID); err != nil {
+				r.bookError(bookID, "put the old cover file aside", err)
+				return plan, false, nil
+			}
+		}
 		return plan, true, nil
 	}
 	return nil, false, nil

@@ -44,8 +44,8 @@ import (
 // Candidates are groups whose live members do not carry exactly one explicit
 // true, or whose effective count (nil counts as primary, as the memdb index
 // and the library list read it) is not exactly one. A group with one explicit
-// true and every other live member explicit false is already correct and is
-// not read.
+// true and every other live member explicit false is a candidate only when
+// that primary's files are gone and another member can be listed.
 //
 // Guards:
 //   - Groups with a member whose path or series is Doctor Who / Big Finish /
@@ -199,6 +199,9 @@ type vgRepairGroupReport struct {
 	// finishes it). wrote counts the book writes write() made before it.
 	err   error
 	wrote int
+	// leftover is the member versionprimary.ElectWhole passed over without
+	// proof: the row goes to review.
+	leftover string
 }
 
 type vgRepairReport struct {
@@ -215,6 +218,9 @@ type vgRepairReport struct {
 	// MergeOnly are candidates whose live members are already right; only a
 	// merge loser (same-group, or still counted primary) makes them one.
 	MergeOnly int `json:"candidates_merge_only"`
+	// BrokenMain are candidates with one primary whose files are gone while
+	// another member has all of its own.
+	BrokenMain int `json:"candidates_broken_main"`
 	// MultiPrimary / NoPrimary restate MultiExplicit / ZeroExplicit under the
 	// names version-group-primary-report uses. The report counts every
 	// non-deleted member; this op counts live members only, and also takes
@@ -284,7 +290,7 @@ func (r *vgRepairReport) summary() string {
 
 // vgPrimaryRepairHelp is the definition's description, HEAD's and the native
 // kind's.
-const vgPrimaryRepairHelp = "Repairs version groups with no primary or more than one, using the shared primary rule: " +
+const vgPrimaryRepairHelp = "Repairs version groups with no primary, more than one, or one whose files are gone while another copy is whole, using the shared primary rule: " +
 	"only a live, organized copy with all its files present under the library root can be primary, " +
 	"ranked m4b with chapters > m4b without > metadata > other formats. Groups whose better copy is " +
 	"outside the library, or with no such copy, are held and never written. The winner's EMPTY fields " +
@@ -306,10 +312,14 @@ var vgPrimaryRepairKind = t6g7KindFor("maintenance.version-group-primary-repair"
 type vgCandidateCounts struct {
 	live, explicitTrue, effective  int
 	nonLivePrimary, sameGroupLoser bool
+	// mainID is a live member with an explicit true. brokenMain: it is the only
+	// one, its files are gone, and another member can be listed (vgFindBrokenMains).
+	mainID     string
+	brokenMain bool
 }
 
 func (c vgCandidateCounts) candidate() bool {
-	return (c.live > 0 && (c.explicitTrue != 1 || c.effective != 1)) || c.nonLivePrimary || c.sameGroupLoser
+	return (c.live > 0 && (c.explicitTrue != 1 || c.effective != 1)) || c.nonLivePrimary || c.sameGroupLoser || c.brokenMain
 }
 
 func normalizeGroupIDs(ids []string) []string {
@@ -554,6 +564,7 @@ func versionGroupPrimaryRepairCore(ctx context.Context, params vgPrimaryRepairPa
 		c.live++
 		if b.IsPrimaryVersion != nil && *b.IsPrimaryVersion {
 			c.explicitTrue++
+			c.mainID = b.ID
 		}
 		if database.EffectiveIsPrimaryVersion(b.IsPrimaryVersion) {
 			c.effective++
@@ -569,6 +580,10 @@ func versionGroupPrimaryRepairCore(ctx context.Context, params vgPrimaryRepairPa
 		report.NonLivePrimarySample = report.NonLivePrimarySample[:200]
 	}
 
+	loader := versionprimary.Loader{Files: store, Chapters: store, RootDir: env.RootDir, Probe: env.Prober}
+	if err := vgFindBrokenMains(ctx, store, loader, counts, requested); err != nil {
+		return report, err
+	}
 	var work []string
 	if len(requested) > 0 {
 		for _, gid := range requested {
@@ -597,6 +612,8 @@ func versionGroupPrimaryRepairCore(ctx context.Context, params vgPrimaryRepairPa
 			report.ZeroExplicit++
 		case c.explicitTrue > 1:
 			report.MultiExplicit++
+		case c.brokenMain:
+			report.BrokenMain++
 		case c.effective == 1:
 			report.MergeOnly++
 		default:
@@ -650,7 +667,6 @@ func versionGroupPrimaryRepairCore(ctx context.Context, params vgPrimaryRepairPa
 		hold = h
 	}
 
-	loader := versionprimary.Loader{Files: store, Chapters: store, RootDir: env.RootDir, Probe: env.Prober}
 	var (
 		mu      sync.Mutex
 		groups  []vgRepairGroupReport
@@ -881,7 +897,7 @@ func (a *vgApplier) planGroup(ctx context.Context, loader versionprimary.Loader,
 		g.Error = "load signals: " + err.Error()
 		return g
 	}
-	g.Decision = versionprimary.Elect(ms)
+	g.Decision, g.leftover = versionprimary.ElectWhole(ms)
 	byID := make(map[string]*database.Book, len(members))
 	for i := range members {
 		byID[members[i].ID] = &members[i]
@@ -931,6 +947,7 @@ func (a *vgApplier) planGroup(ctx context.Context, loader versionprimary.Loader,
 			}
 		}
 		g.DemotedIDs = append(g.DemotedIDs, g.DemoteNonLive...)
+		g.Reason += vgBrokenReason(ms, g.WinnerID, g.leftover)
 	}
 	vgITunesGuard(itunes, &g)
 	return g

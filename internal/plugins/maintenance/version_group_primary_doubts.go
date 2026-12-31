@@ -5,6 +5,7 @@ package maintenance
 
 import (
 	"fmt"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -32,6 +33,7 @@ import (
 const (
 	vgSameLength     = 0.02 // two recordings of one length
 	vgProviderLength = 0.03 // a file against the provider's rounded minutes
+	vgSwapLength     = 0.10 // a new main copy against the one it replaces
 	vgHalf           = 0.55 // up to this share of another book is a part of it
 )
 
@@ -118,22 +120,36 @@ func (f *vgPrimaryFixer) vgShowDoubts(st FixerStores, groups []vgRepairGroupRepo
 	winners := map[int]*database.Book{}
 	for i := range groups {
 		g := &groups[i]
-		if g.ExplicitTrue != 0 || g.Error != "" || g.WinnerID == "" || g.Kind == vgDecisionDemoteNonLive || !vgWritable(g.Kind) {
+		if g.Error != "" || g.WinnerID == "" || g.Kind == vgDecisionDemoteNonLive || !vgWritable(g.Kind) {
 			continue
 		}
+		var winner *database.Book
+		var replaced []*database.Book
 		for k := range g.planned {
-			if g.planned[k].ID == g.WinnerID {
-				winners[i] = &g.planned[k]
+			switch b := &g.planned[k]; {
+			case b.ID == g.WinnerID:
+				winner = b
+			case b.IsPrimaryVersion != nil && *b.IsPrimaryVersion && !b.IsSoftDeleted():
+				replaced = append(replaced, b)
 			}
 		}
+		if winner == nil {
+			continue
+		}
+		if g.ExplicitTrue == 0 {
+			winners[i] = winner
+			continue
+		}
+		doubts, err := vgSwapDoubts(st.OpsStore(), winner, replaced)
+		if err != nil {
+			return err
+		}
+		vgAddDoubts(&rows[i], doubts)
 	}
 	if len(winners) == 0 {
 		return nil
 	}
 	store := st.OpsStore()
-	if store == nil {
-		return fmt.Errorf("database not initialized")
-	}
 	books, err := store.GetAllBooksCoreComplete(0, 0)
 	if err != nil {
 		return fmt.Errorf("list books: %w", err)
@@ -205,14 +221,80 @@ func (f *vgPrimaryFixer) vgShowDoubts(st FixerStores, groups []vgRepairGroupRepo
 				doubt(s, vgSameWork(me, s))
 			}
 		}
-		if len(doubts) > 0 {
-			slices.Sort(doubts)
-			rows[i].Risk = repairs.RiskReview
-			rows[i].Evidence = append(rows[i].Evidence, doubts...)
-			rows[i].Reason = strings.TrimPrefix(rows[i].Reason+"; check first: "+doubts[0], "; ")
-		}
+		vgAddDoubts(&rows[i], doubts)
 	}
 	return nil
+}
+
+func vgAddDoubts(r *repairs.Row, doubts []string) {
+	if len(doubts) == 0 {
+		return
+	}
+	slices.Sort(doubts)
+	r.Risk = repairs.RiskReview
+	r.Evidence = append(r.Evidence, doubts...)
+	r.Reason = strings.TrimPrefix(r.Reason+"; check first: "+doubts[0], "; ")
+}
+
+// vgSwapDoubts says why the winner looks worse than the main copies it replaces.
+// The election ranks the format before all else, so an m4b that holds its audio
+// twice, or half of it, wins over a whole mp3 copy.
+func vgSwapDoubts(store OpsStore, winner *database.Book, replaced []*database.Book) ([]string, error) {
+	if store == nil {
+		return nil, fmt.Errorf("database not initialized")
+	}
+	if len(replaced) == 0 {
+		return nil, nil // the winner is the main copy already
+	}
+	var out []string
+	have, provider := vgInt(winner.Duration), vgInt(winner.AudibleRuntimeMin)*60
+	for _, b := range replaced {
+		if provider == 0 {
+			provider = vgInt(b.AudibleRuntimeMin) * 60
+		}
+	}
+	switch {
+	case have <= 0:
+		out = append(out, "the new main copy's length is unknown")
+	case provider > 0 && vgLengthOff(have, provider) > vgProviderLength:
+		out = append(out, fmt.Sprintf("the new main copy is %d minutes long, the provider says %d", have/60, provider/60))
+	}
+	files, err := store.GetBookFiles(winner.ID)
+	if err != nil {
+		return nil, fmt.Errorf("read files of %s: %w", winner.ID, err)
+	}
+	// A player plays what is on the disk, marked missing or not.
+	sum := 0
+	for i := range files {
+		if sec, known := files[i].DurationSec(); known && vgOnDisk(&files[i]) {
+			sum += sec
+		}
+	}
+	if have > 0 && float64(sum) > float64(have)*(1+vgProviderLength) {
+		out = append(out, fmt.Sprintf("the new main copy's files on the disk are %d minutes long, the book %d: it may play twice", sum/60, have/60))
+	}
+	for _, b := range replaced {
+		if old := vgInt(b.Duration); provider == 0 && have > 0 && old > 0 && vgLengthOff(have, old) > vgSwapLength {
+			out = append(out, fmt.Sprintf("the new main copy is %d minutes long, the present one (%s) %d", have/60, b.ID, old/60))
+		}
+		if vgASIN(winner.ASIN) != "" || vgASIN(b.ASIN) == "" {
+			continue
+		}
+		files, err := store.GetBookFiles(b.ID)
+		if err != nil {
+			return nil, fmt.Errorf("read files of %s: %w", b.ID, err)
+		}
+		if len(files) > 0 && !slices.ContainsFunc(files, func(f database.BookFile) bool { return !vgOnDisk(&f) }) {
+			out = append(out, fmt.Sprintf("the present main copy (%s) has an ASIN and all its files, the new one has no ASIN", b.ID))
+		}
+	}
+	return out, nil
+}
+
+// vgOnDisk looks at the disk: the missing mark of a record can be out of date.
+func vgOnDisk(f *database.BookFile) bool {
+	fi, err := os.Stat(f.FilePath)
+	return err == nil && fi.Mode().IsRegular()
 }
 
 // vgBookDoubts says what about the book itself looks like no whole book.

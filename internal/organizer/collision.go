@@ -541,8 +541,8 @@ func resolveTargetCollisions(entries []FileRenameEntry, policy *CollisionPolicy,
 	}
 
 	// --- Between pass 2 and pass 3: refuse what is known to be unresolvable.
-	// A byte-identical occupant that is a retired version's row is refused (see
-	// retiredOccupantFailure), and that is decided from pass 1's lookup and
+	// A byte-identical occupant that a retired version or another book claims is
+	// refused (see claimedOccupantFailure), and that is decided from pass 1's lookup and
 	// pass 2's verdict alone. Deciding it in pass 3 would let the siblings
 	// ahead of it in the batch be quarantined and tombstoned first, and the
 	// rollback that undoes them is best effort: one that fails leaves a
@@ -550,7 +550,7 @@ func resolveTargetCollisions(entries []FileRenameEntry, policy *CollisionPolicy,
 	// longer holds them. So the batch is refused here, with the journal still
 	// empty and nothing touched, through the same CollisionError. ---
 	for _, c := range candidates {
-		if f := retiredOccupantFailure(c); f != nil {
+		if f := claimedOccupantFailure(c, policy.BookID); f != nil {
 			failures = append(failures, *f)
 		}
 	}
@@ -698,10 +698,11 @@ func applyCollisionDecision(c collisionCandidate, policy *CollisionPolicy, journ
 		return collisionDecision{entry: c.entry, resolution: base}, true, nil
 	}
 
-	// --- Identical, occupant is a RETIRED version's row. Refuse. Collision
-	// already refused this before pass 3 (retiredOccupantFailure); the check
-	// stays so this function is safe on its own. ---
-	if f := retiredOccupantFailure(c); f != nil {
+	// --- Identical, occupant is claimed by a RETIRED version or by ANOTHER
+	// book. Refuse. This was already refused before pass 3
+	// (claimedOccupantFailure); the check stays so this function is safe on its
+	// own. ---
+	if f := claimedOccupantFailure(c, policy.BookID); f != nil {
 		return collisionDecision{}, false, f
 	}
 
@@ -745,10 +746,8 @@ func applyCollisionDecision(c collisionCandidate, policy *CollisionPolicy, journ
 	journal.rows = append(journal.rows, rowRestore{fileID: prior.ID, prior: &snapshot})
 
 	updated := *prior
-	// ANY other row already holding the kept path blocks the repoint, whether it
-	// belongs to this book or another one. The book-equality clause that used to
-	// narrow this to same-book occupants was wrong, and the cross-book case it
-	// let through is the DANGEROUS one:
+	// ANOTHER row already holding the kept path blocks the repoint. It is a row
+	// of this same book: one of another book was refused above.
 	//
 	// book_file_path is a single-slot index — one path maps to exactly one
 	// "<bookID>:<fileID>" (pebble_store.go), written with a blind Set and no
@@ -778,11 +777,7 @@ func applyCollisionDecision(c collisionCandidate, policy *CollisionPolicy, journ
 	occupantIsAnotherRow := c.occupant != nil && c.occupant.ID != prior.ID
 	if occupantIsAnotherRow {
 		updated.Missing = true
-		if c.occupant.BookID == prior.BookID {
-			base.Detail = "occupant is byte-identical and already organized; source quarantined, this row tombstoned (Missing=true) because a sibling row of the same book already points at the kept file"
-		} else {
-			base.Detail = fmt.Sprintf("occupant is byte-identical and already organized; source quarantined, this row tombstoned (Missing=true) because book_file %s of a DIFFERENT book (%s) already points at the kept file — repointing across books would corrupt the single-slot path index", c.occupant.ID, c.occupant.BookID)
-		}
+		base.Detail = "occupant is byte-identical and already organized; source quarantined, this row tombstoned (Missing=true) because a sibling row of the same book already points at the kept file"
 	} else {
 		// Repoint — never delete. The surviving row follows the kept file.
 		// Safe ONLY because no other row holds TargetPath: this write takes over
@@ -801,30 +796,38 @@ func applyCollisionDecision(c collisionCandidate, policy *CollisionPolicy, journ
 	return collisionDecision{entry: c.entry, resolution: base}, true, nil
 }
 
-// retiredOccupantFailure is the refusal for a byte-identical occupant that is a
-// RETIRED version's row, or nil when the candidate is not that.
+// claimedOccupantFailure is the refusal for a byte-identical occupant that a
+// RETIRED version, or a book other than bookID, claims; nil when the candidate
+// is neither.
 //
-// The retired row names the occupant file as its own, and it is the only row
-// that does. Quarantining our source would tombstone our live row
-// (Missing=true) while the live book's only present copy of that audio is a
-// file a retired version holds: the live book then shows a Missing file, and a
-// later purge of the retired version finds no row naming the target and deletes
-// it, leaving the bytes only in quarantine. Repointing onto the path instead
-// would take the retired row's single-slot path index. Neither is a state this
-// resolver may create, so the collision is unresolved: the source stays where
-// it is, nothing is journaled, and the failure names the retired row so the
-// record says why.
+// Quarantining our source would tombstone our row (Missing=true) while the kept
+// file belongs to someone else, so this book would have nothing left to play.
+// Repointing onto the path instead would take the other row's single-slot path
+// index. Until 2026-12-30 only a retired claim was refused, and a claim of
+// another book cost the book its file: that book may be in the trash, and even
+// when it is live, being a duplicate is for the dedup review to settle, which
+// compares the copies and keeps one on purpose. So the collision is unresolved:
+// the source stays where it is, nothing is journaled, and the failure names the
+// other row.
 //
 // It applies to the branches that would act on identical content in-library; a
 // different-content occupant takes the _copyN ladder and an occupant outside
-// the library root is left as it is, neither touching the retired row.
-func retiredOccupantFailure(c collisionCandidate) *CollisionFailure {
-	if c.verdict == identityDifferent || c.outside || c.occupant == nil || !c.occupant.Retired {
+// the library root is left as it is, neither touching the other row.
+func claimedOccupantFailure(c collisionCandidate, bookID string) *CollisionFailure {
+	if c.verdict == identityDifferent || c.outside || c.occupant == nil {
 		return nil
 	}
-	return collisionFailure(c, fmt.Sprintf(
-		"occupant is byte-identical but book_file %s, a retired version held under book %s, claims the kept file; refusing to quarantine the live source or repoint onto a retired version's file",
-		c.occupant.ID, c.occupant.BookID))
+	switch {
+	case c.occupant.Retired:
+		return collisionFailure(c, fmt.Sprintf(
+			"occupant is byte-identical but book_file %s, a retired version held under book %s, claims the kept file; refusing to quarantine the live source or repoint onto a retired version's file",
+			c.occupant.ID, c.occupant.BookID))
+	case c.occupant.BookID != bookID:
+		return collisionFailure(c, fmt.Sprintf(
+			"occupant is byte-identical but belongs to another book (book_file %s of book %s); refusing to quarantine this book's own copy, which would leave it without a file",
+			c.occupant.ID, c.occupant.BookID))
+	}
+	return nil
 }
 
 func collisionFailure(c collisionCandidate, reason string) *CollisionFailure {

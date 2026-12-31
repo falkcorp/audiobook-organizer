@@ -16,7 +16,8 @@ package metafetch
 //
 // A book whose ASIN does not fit and that has no such proof is listed for a
 // person. The proven product's values also replace what the wrong record had
-// put in the recording's own fields (publisher, year, ISBN and so on).
+// put on the book (description, publisher, year, ISBN and so on): the wrong
+// record is often another volume, and its description would stay for good.
 
 import (
 	"context"
@@ -177,7 +178,37 @@ func (r *audibleFillRun) rightEdition(ctx context.Context, sub *fillSubject, fac
 	}
 	r.asinCorrected.Add(1)
 	r.noteEdition(row)
+	r.openWrongCover(ctx, sub, wrong, proven)
 	return proven, true, nil
+}
+
+// fromRecord reports whether had, the book's value of f, is the record's.
+// A description may be stored with other spacing or entities, or be the
+// record's teaser.
+func fromRecord(f fillField, had string, b *database.Book, id *metadata.AudibleIdentity) bool {
+	from := f.value(b, id, "")
+	if f.key == database.FieldKeyDescription {
+		return (from != "" && sameText(had, from)) || isAudibleTeaser(had, id.Teaser)
+	}
+	return had == from
+}
+
+// openWrongCover opens the cover for replacing when it is the wrong record's
+// picture. A picture that cannot be compared stays.
+func (r *audibleFillRun) openWrongCover(ctx context.Context, sub *fillSubject, wrong, proven *metadata.AudibleIdentity) {
+	if wrong == nil || wrong.CoverURL == "" || proven.CoverURL == "" || wrong.CoverURL == proven.CoverURL ||
+		sub.locks.Locked(database.FieldKeyCoverURL) || (!bookHasCover(sub.b) && !r.covers.Has(sub.b.ID)) {
+		return
+	}
+	same, err := r.covers.Shows(ctx, sub.b.ID, deref(sub.b.CoverURL), wrong.CoverURL)
+	if err != nil {
+		r.log.Warn("the cover could not be compared with the wrong record's; it stays: book_id=%s err=%s",
+			logger.SanitizeLogValue(sub.b.ID), logger.SanitizeLogValue(err.Error()))
+		return
+	}
+	if same {
+		sub.open = replacingCover(sub.open)
+	}
 }
 
 func (r *audibleFillRun) noteEdition(row fillEdition) {
@@ -272,7 +303,7 @@ func (r *audibleFillRun) provenEdition(ctx context.Context, sub *fillSubject, fa
 }
 
 // replaceASIN writes the proven edition's ASIN, and its values over those the
-// wrong record had supplied to the recording's own fields. ok false means the
+// wrong record had supplied. ok false means the
 // book changed meanwhile or could not be written; both are counted.
 func (r *audibleFillRun) replaceASIN(ctx context.Context, sub *fillSubject, proven, wrong *metadata.AudibleIdentity) (ok bool, err error) {
 	old, bookID := sub.asin, sub.b.ID
@@ -283,12 +314,16 @@ func (r *audibleFillRun) replaceASIN(ctx context.Context, sub *fillSubject, prov
 			return
 		}
 		for _, f := range fillFields {
-			if !f.recording || f.key == database.FieldKeyNarrator || anyLocked(f, locks) {
+			// The narrator proved the edition, the cover is compared as a picture
+			// (openWrongCover), and the explicit flag has its own write.
+			if f.key == database.FieldKeyNarrator || f.key == database.FieldKeyCoverURL || f.set == nil || anyLocked(f, locks) {
 				continue
 			}
 			had, err := database.RenderBookField(b, f.key)
-			from, to := f.value(b, wrong, ""), f.value(b, proven, "")
-			if err == nil && had != "" && had == from && to != "" && to != had {
+			if err != nil || had == "" || !fromRecord(f, had, b, wrong) {
+				continue
+			}
+			if to := f.value(b, proven, ""); to != "" && to != had {
 				f.set(b, to)
 			}
 		}

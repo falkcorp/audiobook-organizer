@@ -205,7 +205,7 @@ test.describe('Collections page', () => {
     await dialog.getByLabel(/^Name/).fill('Test New Dynamic');
     await dialog.getByRole('button', { name: 'Use this query' }).first().click();
     await expect(
-      dialog.getByText(/reading state of whoever is viewing the collection/)
+      dialog.getByText(/reading state and ratings of whoever is viewing the collection/)
     ).toBeVisible();
     await dialog.getByRole('button', { name: 'Create' }).click();
 

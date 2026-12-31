@@ -43,6 +43,7 @@ func TestLateFiles_LeaveARepairedCopyAlone(t *testing.T) {
 	for _, c := range []struct {
 		name   string
 		change func(li *layoutImport) // before the late files arrive
+		repeat bool                   // a late file is a chapter the copy has, under other tags
 		want   int
 	}{
 		{name: "unchanged copy", want: 6},
@@ -60,6 +61,7 @@ func TestLateFiles_LeaveARepairedCopyAlone(t *testing.T) {
 			taken := filepath.Join(filepath.Dir(rows[0].FilePath), "The Copper Tide - 05.mp3")
 			require.NoError(li.t, os.WriteFile(taken, []byte("other"), 0o644))
 		}},
+		{name: "a late file is audio the copy has", want: 4, repeat: true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			li := newLayoutImport(t)
@@ -76,6 +78,10 @@ func TestLateFiles_LeaveARepairedCopyAlone(t *testing.T) {
 			li.organizeAll()
 			if c.change != nil {
 				c.change(li)
+			}
+			if c.repeat {
+				// The scan itself leaves out a file with the same bytes.
+				files[5].audioOf, files[5].title, files[5].size = files[0].path, "Tagged by somebody else", 8192
 			}
 			li.add(files[4:]...)
 			li.scan(false)

@@ -11,6 +11,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"sync"
 	"sync/atomic"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/abandonedcalls"
 	"github.com/falkcorp/audiobook-organizer/internal/applygate"
+	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/franchise"
 	"github.com/falkcorp/audiobook-organizer/internal/handsoff"
@@ -104,6 +106,22 @@ type BookTagsOnly interface {
 func AllowsBookTagsOnly(f Fixer) bool {
 	x, ok := f.(BookTagsOnly)
 	return ok && x.BookTagsOnly()
+}
+
+// UserStateOnly is implemented by a fixer that writes one person's reading
+// state or rating and nothing of the book, so the rules that keep a book's
+// metadata and files for the owner have nothing to protect. The framework guard
+// is skipped only while the fixer's Writes, which the Writer enforces, names
+// nothing else.
+type UserStateOnly interface {
+	UserStateOnly() bool
+}
+
+func skipsGuard(f Fixer) bool {
+	if x, ok := f.(UserStateOnly); ok && x.UserStateOnly() {
+		return !slices.ContainsFunc(f.Writes(), func(r bookres.Resource) bool { return r != bookres.UserState && r != bookres.Operations })
+	}
+	return AllowsBookTagsOnly(f)
 }
 
 // OwnerListed is implemented by a fixer that can run an exact list of books the
@@ -809,9 +827,10 @@ func GuardBooks(r GuardReader, tags GuardTagReader, series SeriesNamer, res *Pat
 
 // GuardBooksFor is GuardBooks for fixer f: the iTunes path check is skipped
 // when f opted out of it (ITunesDatabaseOnly), and the whole guard when f
-// writes only book tags (BookTagsOnly).
+// writes only book tags (BookTagsOnly) or only a person's own state
+// (UserStateOnly).
 func GuardBooksFor(f Fixer, r GuardReader, tags GuardTagReader, series SeriesNamer, res *PathResolver, bookIDs []string) (kind, reason string, err error) {
-	if AllowsBookTagsOnly(f) {
+	if skipsGuard(f) {
 		return "", "", nil
 	}
 	return guardBooks(r, tags, series, res, bookIDs, AllowsITunesDatabaseOnly(f))
@@ -829,7 +848,7 @@ func GuardRowBooksFor(f Fixer, r GuardReader, tags GuardTagReader, series Series
 	if extra != nil {
 		ids = extra
 	}
-	if AllowsBookTagsOnly(f) {
+	if skipsGuard(f) {
 		return "", "", nil
 	}
 	var dbOnly map[string]bool
