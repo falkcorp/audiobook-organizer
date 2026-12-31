@@ -452,10 +452,13 @@ func TestWriteBack_CopiesStayCopies(t *testing.T) {
 		parts  int
 		tracks []string // per file name, in order
 		title  string   // of the first file
+		noHash string   // files of this set have no stored checksum
 	}{
-		{"two parts, each twice", ".mp3", "libmp3lame", 2, []string{"1/2", "2/2", "1/2", "2/2"}, "1 - The Long Halloween"},
-		{"two m4b parts, each twice", ".m4b", "aac", 2, []string{"1/2", "2/2", "1/2", "2/2"}, "1 - The Long Halloween"},
-		{"one file, twice", ".mp3", "libmp3lame", 1, []string{"1/1", "1/1"}, "The Long Halloween"},
+		{"two parts, each twice", ".mp3", "libmp3lame", 2, []string{"1/2", "2/2", "1/2", "2/2"}, "1 - The Long Halloween", ""},
+		{"two m4b parts, each twice", ".m4b", "aac", 2, []string{"1/2", "2/2", "1/2", "2/2"}, "1 - The Long Halloween", ""},
+		{"one file, twice", ".mp3", "libmp3lame", 1, []string{"1/1", "1/1"}, "The Long Halloween", ""},
+		{"copies without a checksum", ".mp3", "libmp3lame", 2, []string{"1/2", "2/2", "1/2", "2/2"}, "1 - The Long Halloween", "b"},
+		{"originals without a checksum", ".mp3", "libmp3lame", 2, []string{"1/2", "2/2", "1/2", "2/2"}, "1 - The Long Halloween", "a"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			f := newEditedBookFixture(t)
@@ -484,6 +487,9 @@ func TestWriteBack_CopiesStayCopies(t *testing.T) {
 			rows, err := f.store.GetBookFiles(b.ID)
 			require.NoError(t, err)
 			for _, r := range rows {
+				if tt.noHash != "" && strings.HasPrefix(filepath.Base(r.FilePath), tt.noHash) {
+					continue
+				}
 				hash, err := filehash.BookFileHash(r.FilePath)
 				require.NoError(t, err)
 				_, err = f.store.ModifyBookFile(b.ID, r.ID, func(x *database.BookFile) error { x.FileHash = hash; return nil })
@@ -501,7 +507,12 @@ func TestWriteBack_CopiesStayCopies(t *testing.T) {
 				return out
 			}
 			before := played()
-			require.Len(t, before, tt.parts)
+			if tt.noHash == "" {
+				require.Len(t, before, tt.parts)
+			} else { // not known as copies until the write stores their checksums
+				require.Len(t, before, 2*tt.parts)
+				before = names[:tt.parts]
+			}
 
 			n, err := f.svc.WriteBackEditedBook(context.Background(), b.ID, Interactive)
 			require.NoError(t, err)
