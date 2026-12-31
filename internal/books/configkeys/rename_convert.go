@@ -93,6 +93,24 @@ func Convert(t Target, in json.RawMessage) (out json.RawMessage, dropped []strin
 	return placeSchedule(t, out, dropped)
 }
 
+// KeepPriority carries the window priority of cur, the schedule value stored
+// now, into out, the one Convert made from t's HEAD row: HEAD's entry has no
+// field for it, and config stores a schedule key's value whole.
+func KeepPriority(t Target, cur, out json.RawMessage) json.RawMessage {
+	if !isScheduleConvert(t.Convert) {
+		return out
+	}
+	var was struct {
+		Priority int `json:"priority"`
+	}
+	var v map[string]any
+	if json.Unmarshal(cur, &was) != nil || was.Priority == 0 || json.Unmarshal(out, &v) != nil {
+		return out
+	}
+	v["priority"] = was.Priority
+	return mustJSON(v)
+}
+
 // placeSchedule completes a converted schedule value with t's placement: the
 // window HEAD ran the task in (its maintenanceOrder, frozen as
 // headMaintenanceOrder) and its position there. An entry HEAD held enabled
