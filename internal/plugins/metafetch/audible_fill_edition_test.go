@@ -10,6 +10,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
+	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 )
 
 func TestAudibleFill_RightEdition(t *testing.T) {
@@ -51,6 +52,11 @@ func TestAudibleFill_RightEdition(t *testing.T) {
 			us: []*metadata.AudibleIdentity{edition(old, "Bob Voice", 420), edition(right, "Ann Reader", 600)}, want: old, blank: true,
 			setup: func(t *testing.T, s *database.PebbleStore, id string) {
 				require.NoError(t, s.UpsertMetadataFieldState(&database.MetadataFieldState{BookID: id, Field: database.FieldKeyASIN, OverrideValue: new("\"UK01\""), OverrideLocked: true}))
+			}},
+		{name: "a record a person rejected", narrator: "Ann Reader",
+			us: []*metadata.AudibleIdentity{edition(old, "Ann Reader", 600)}, want: old, reason: editionRejected, doubt: true, blank: true,
+			setup: func(t *testing.T, s *database.PebbleStore, id string) {
+				require.NoError(t, metafetch.RecordRejection(s, id, &metafetch.MetadataCandidate{Source: "Audible", Title: "Another Harbor", ASIN: old}))
 			}},
 		{name: "another book has the right one", narrator: "Ann Reader",
 			us: []*metadata.AudibleIdentity{edition(old, "Bob Voice", 420), edition(right, "Ann Reader", 600)}, want: old, reason: editionOtherLength, doubt: true, blank: true,
