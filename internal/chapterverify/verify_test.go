@@ -391,6 +391,12 @@ func TestVerify_ABadSegmentTimeDoesNotLoseTheBook(t *testing.T) {
 		{"shorter clip fails too", func(r *transcribe.BatchResult) {
 			r.Segments, r.SegmentsReported, r.SegmentsProblem = nil, false, "segment 1: end 3 is before start 4"
 		}, 0, 7},
+		{"left out, shorter clip works", func(r *transcribe.BatchResult) {
+			r.Segments, r.SegmentsReported = nil, false
+		}, 19, 8},
+		{"left out twice", func(r *transcribe.BatchResult) {
+			r.Segments, r.SegmentsReported = nil, false
+		}, 0, 7},
 		{"time outside the clip", func(r *transcribe.BatchResult) {
 			r.Segments = append(r.Segments, transcribe.Segment{Start: 29, End: 30, Text: "you"})
 		}, 0, 7},
@@ -410,6 +416,17 @@ func TestVerify_ABadSegmentTimeDoesNotLoseTheBook(t *testing.T) {
 				t.Fatalf("asked %d times, last for %d windows; want one retry of the bad one", w.calls, len(w.jobs))
 			}
 		})
+	}
+}
+
+func TestVerify_AWorkerWithoutSegmentsIsAskedOnce(t *testing.T) {
+	b := testBook(3)
+	w := &fakeWorker{says: announcedSet(b.Chapters, 1), mutate: func(_ string, r *transcribe.BatchResult) {
+		r.Segments, r.SegmentsReported = nil, false
+	}}
+	res := mustVerify(t, newVerifier(w), b)
+	if res.Outcome != OutcomeIncomplete || res.Cause != CauseSegmentsUnusable || w.calls != 1 {
+		t.Fatalf("got %s/%s after %d requests, want incomplete/segments_unusable after one", res.Outcome, res.Cause, w.calls)
 	}
 }
 
