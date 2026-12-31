@@ -63,7 +63,9 @@ const msSkipExists = "skipped_series_exists"
 //   - its folder.
 //
 // A name of no letters ("002"), "The" or "Unknown album" is no series, and
-// "(Unabridged)" is no part of one.
+// "(Unabridged)" is no part of one. Rows that spell one author's series
+// differently ("Lanterns", "The Lanterns Series") get one spelling
+// (msOneSpelling).
 //
 // The stored number is kept: it was the number in the lost series. A row whose
 // sources disagree on the name or the number, whose name looks like a book's
@@ -119,6 +121,10 @@ type msState struct {
 	SeriesID int `json:"series_id"`
 	// Was is the name the change history gives the missing series.
 	Was string `json:"was,omitempty"`
+	// As is the spelling the plan chose for all rows of one series, and AsID
+	// the series row of it, 0 when there is none.
+	As   string `json:"as,omitempty"`
+	AsID int    `json:"as_id,omitempty"`
 }
 
 // msDecision is what Apply writes for one row; an empty name clears the link.
@@ -259,6 +265,7 @@ func (f *missingSeriesFixer) Plan(ctx context.Context, _ json.RawMessage, rep re
 	if runErr != nil && ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
+	msOneSpelling(rows, live, all)
 	split := msSeriesNames(rows)
 	among := msAmongRows(rows, live)
 	for i := range rows {
@@ -284,6 +291,96 @@ func (f *missingSeriesFixer) Plan(ctx context.Context, _ json.RawMessage, rep re
 			missingSeriesFixerID, len(books), visible, len(books)-visible, by))
 	}
 	return rows, nil
+}
+
+// msOneSpelling gives the rows of one series, by name and author, one spelling:
+// that of the author's series row with the most books, else the one most rows
+// have. Without it an apply makes a series per spelling. A row whose name the
+// change history gives has a vote and takes the spelling too.
+func msOneSpelling(rows []repairs.Row, books []database.BookCore, all []database.Series) {
+	key := func(author *int, name string) string { return intPtrString(author) + "\n" + msNameKey(name) }
+	type spelling struct {
+		name string
+		id   int // the series row, 0 for a name only rows give
+		n    int // its books, or its rows
+	}
+	better := func(a, b spelling) bool {
+		if (a.id != 0) != (b.id != 0) {
+			return a.id != 0
+		}
+		return cmp.Or(cmp.Compare(b.n, a.n), cmp.Compare(len(a.name), len(b.name)), cmp.Compare(a.name, b.name), cmp.Compare(a.id, b.id)) < 0
+	}
+	held := map[int]int{}
+	for i := range books {
+		if b := &books[i]; b.SeriesID != nil && !b.IsRetired() {
+			held[*b.SeriesID]++
+		}
+	}
+	votes := map[string]map[string]int{}
+	for i := range rows {
+		if d, ok := rows[i].Detail.(*msDecision); ok && d != nil && d.name != "" {
+			k := key(d.authorID, d.name)
+			if votes[k] == nil {
+				votes[k] = map[string]int{}
+			}
+			votes[k][d.name]++
+		}
+	}
+	best := map[string]spelling{}
+	offer := func(k string, s spelling) {
+		if have, ok := best[k]; !ok || better(s, have) {
+			best[k] = s
+		}
+	}
+	for k, names := range votes {
+		for name, n := range names {
+			offer(k, spelling{name: name, n: n})
+		}
+	}
+	for i := range rows {
+		// Another version's series row can be filed under another author.
+		if d, ok := rows[i].Detail.(*msDecision); ok && d != nil && d.name != "" && d.seriesID != 0 {
+			offer(key(d.authorID, d.name), spelling{name: d.name, id: d.seriesID, n: held[d.seriesID]})
+		}
+	}
+	for i := range all {
+		s := &all[i]
+		if k := key(s.AuthorID, s.Name); votes[k] != nil && !msNoName(s.Name) && !msEdition.MatchString(s.Name) {
+			offer(k, spelling{name: s.Name, id: s.ID, n: held[s.ID]})
+		}
+	}
+	for i := range rows {
+		r := &rows[i]
+		d, ok := r.Detail.(*msDecision)
+		if !ok || d == nil || d.name == "" {
+			continue
+		}
+		s := best[key(d.authorID, d.name)]
+		if s.name == d.name && (s.id == d.seriesID || s.id == 0) {
+			continue
+		}
+		var st msState
+		if json.Unmarshal(r.State, &st) != nil {
+			continue
+		}
+		st.As, st.AsID = s.name, s.id
+		state, err := json.Marshal(st)
+		if err != nil {
+			continue
+		}
+		r.State = state
+		d.spell(r, s.name, s.id)
+		r.Fingerprint = msFingerprint(*r, d)
+	}
+}
+
+// spell gives the row the plan's spelling of its series.
+func (d *msDecision) spell(r *repairs.Row, name string, id int) {
+	if name != d.name {
+		r.Evidence = append(r.Evidence, fmt.Sprintf("spelled %q like the author's other books, not %q", name, d.name))
+	}
+	d.name, d.seriesID = name, id
+	r.Proposed["series"] = name
 }
 
 // msSeriesNames says, for each deleted series whose rows propose more than one
@@ -500,6 +597,9 @@ func (f *missingSeriesFixer) row(ctx context.Context, st FixerStores, b database
 		}
 		switch {
 		case n.position == 0:
+		case d.toSeq == nil && msHalf(b, n.position) != "":
+			// The row has no field for a half: no number is better than 2 for 2.5.
+			doubts = append(doubts, fmt.Sprintf("the book is number %s, which is not filled in", msHalf(b, n.position)))
 		case d.toSeq == nil:
 			d.toSeq = &n.position
 		case *d.toSeq != n.position:
@@ -508,9 +608,11 @@ func (f *missingSeriesFixer) row(ctx context.Context, st FixerStores, b database
 	}
 	if d.toSeq == nil {
 		d.toSeq = copyIntPtr(b.SeriesSequence)
+	} else if half := msHalf(b, *d.toSeq); half != "" {
+		doubts = append(doubts, fmt.Sprintf("number %d is kept, and the book is number %s", *d.toSeq, half))
 	}
 	if best.source != msFromHistory {
-		doubts = append(doubts, msOddName(best.name, b.Title, d.toSeq)...)
+		doubts = append(doubts, msOddName(best.name, b.Title, author, d.toSeq)...)
 	}
 	if best.source == msFromFolder {
 		doubts = append(doubts, "only the folder names it")
@@ -526,6 +628,28 @@ func (f *missingSeriesFixer) row(ctx context.Context, st FixerStores, b database
 		if s != nil {
 			d.seriesID = s.ID
 		}
+	}
+	if state.As != "" && sameSeriesName(state.As, d.name) {
+		id := 0
+		if state.AsID != 0 {
+			s, serr := store.GetSeriesByID(state.AsID)
+			if serr != nil {
+				return repairs.Row{}, fmt.Errorf("read series %d: %w", state.AsID, serr)
+			}
+			if s != nil && s.Name == state.As {
+				id = s.ID
+			}
+		}
+		if id == 0 {
+			s, serr := store.GetSeriesByName(state.As, b.AuthorID)
+			if serr != nil {
+				return repairs.Row{}, fmt.Errorf("read series %q: %w", state.As, serr)
+			}
+			if s != nil {
+				id = s.ID
+			}
+		}
+		d.spell(&r, state.As, id)
 	}
 	if d.seriesID != 0 {
 		r.Evidence = append(r.Evidence, fmt.Sprintf("links to series row %d", d.seriesID))
@@ -579,6 +703,10 @@ var (
 	msTrack   = regexp.MustCompile(`(?i)^(?:book|part|vol(?:ume)?|dis[ck]|cd|chapter|track|episode)\W*\d+$`)
 	msEpisode = regexp.MustCompile(`(?i)\b(?:book|part|vol(?:ume)?|episode)\s+[ivx]+$`)
 	msYear    = regexp.MustCompile(`^[1-9]\d{3}$`)
+	// msKind is a name that says what a recording is, not what it is part of.
+	msKind = regexp.MustCompile(`(?i)^(?:(?:radio|audio|full[\s-]cast)\s*(?:drama|play|theat(?:er|re)|show|production)s?|full[\s-]cast|(?:graphic\s*)?audio\s?books?|graphic\s*audio|dramati[sz](?:ed|ation)(?:\s+adaptations?)?|podcasts?|(?:un)?abridged|(?:science\s+|non-?\s?)?fiction|sci-?\s?fi|(?:urban\s+|epic\s+|dark\s+)?fantasy|litrpg|gamelit|romance|horror|thrillers?|myster(?:y|ies)|biograph(?:y|ies)|memoirs?|history|classics?|singles?|short\s+stor(?:y|ies)|novellas?|children'?s?)$`)
+	// msFraction is a number with a fraction.
+	msFraction = regexp.MustCompile(`(?:^|[^\d.])(\d{1,3})\.(\d{1,2})(?:[^\d.]|$)`)
 )
 
 // msNoName reports a text no series is called by: nothing, no letter in it
@@ -606,10 +734,47 @@ func msWithoutTitle(name, title string) (string, bool) {
 	return name, false
 }
 
+// msHalf is the book's number with a fraction, "2.5" for 2, as its title, file or
+// folder writes it, or "". A book that has the fraction stored needs none.
+func msHalf(b database.BookCore, position int) string {
+	if b.SeriesPositionRaw != nil && strings.TrimSpace(*b.SeriesPositionRaw) != "" {
+		return ""
+	}
+	file := filepath.Base(b.FilePath)
+	for _, text := range []string{b.Title, strings.TrimSuffix(file, filepath.Ext(file)), filepath.Base(filepath.Dir(b.FilePath))} {
+		for _, m := range msFraction.FindAllStringSubmatch(text, -1) {
+			if n, err := strconv.Atoi(m[1]); err == nil && n == position && strings.Trim(m[2], "0") != "" {
+				return strconv.Itoa(n) + "." + strings.TrimRight(m[2], "0")
+			}
+		}
+	}
+	return ""
+}
+
+// msTwice reports a name that starts with the same words twice.
+func msTwice(name string) bool {
+	w := strings.Fields(strings.ToLower(name))
+	for n := 1; 2*n <= len(w); n++ {
+		if slices.Equal(w[:n], w[n:2*n]) {
+			return true
+		}
+	}
+	return false
+}
+
 // msOddName says what about a proposed name needs a look: it reads like the
-// title or a part of one book, a genre, or the title carries another number.
-func msOddName(name, title string, seq *int) []string {
+// title or a part of one book, a genre or a kind of recording, it carries the
+// author, or the title carries another number.
+func msOddName(name, title, author string, seq *int) []string {
 	var out []string
+	switch who := personname.LettersKey(author); {
+	case msKind.MatchString(name):
+		out = append(out, "the name is a genre or a kind of recording")
+	case len([]rune(who)) > 4 && strings.Contains(personname.LettersKey(name), who):
+		out = append(out, "the name carries the author's name")
+	case msTwice(name):
+		out = append(out, "the name says the same words twice")
+	}
 	c := metadata.StripSeriesContaminationWith(name, metadata.SeriesHints{})
 	switch {
 	case metadata.SameBookName(name, title), sameSeriesName(name, title):
