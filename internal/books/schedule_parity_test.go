@@ -193,7 +193,7 @@ func coreViewOf(t testing.TB, head hconfig.Config) coreView {
 	for _, d := range scheduleDecls {
 		want[scheduleKeyPrefix+d.key] = true
 	}
-	for _, p := range scheduleGateInputs {
+	for _, p := range legacyGateInputs() {
 		want[string(p)] = true
 	}
 	v := coreView{schedules: map[string]tasks.ScheduleConfig{}, inputs: map[config.Path]json.RawMessage{}}
@@ -241,6 +241,12 @@ func coreViewOf(t testing.TB, head hconfig.Config) coreView {
 		if !ok {
 			t.Fatalf("schedule key %s: no rename-table row and no schedulerDefaults() entry", d.key)
 		}
+		// HEAD ran these in its window by default. Core's default is off since the
+		// nightly window is on by default (TestNightlyDefaults_OnlySafeJobs holds
+		// that); their timing once someone switches them on is still compared here.
+		if slices.Contains([]string{"purge_deleted", "trash_cleanup", "library_organize", "dedup_llm_review"}, d.key) {
+			sc.Enabled = true
+		}
 		v.schedules[scheduleKeyPrefix+d.key] = sc
 	}
 	// The boot ops' keys have no HEAD setting (HEAD enqueued them from its
@@ -252,7 +258,7 @@ func coreViewOf(t testing.TB, head hconfig.Config) coreView {
 		}
 		v.schedules[scheduleKeyPrefix+d.key] = sc
 	}
-	for _, p := range scheduleGateInputs {
+	for _, p := range legacyGateInputs() {
 		if _, ok := v.inputs[p]; !ok {
 			t.Fatalf("gate input %s: no rename-table row converts a HEAD value into it", p)
 		}
@@ -323,6 +329,14 @@ func legacyScheduledKinds() []tasks.Kind {
 	return slices.DeleteFunc(slices.Clone(ScheduledKinds()), func(k tasks.Kind) bool {
 		return k == "books.metadata.stale-refetch" || k == "books.library.scan-process" || k == tagWriterKind ||
 			k == "books.maintenance.mark-missing-files" || k == "books.maintenance.backfill-file-hashes"
+	})
+}
+
+// legacyGateInputs is the gate inputs of those kinds: the window and its timezone are
+// read only by the nightly hash fill-in, to stop itself when the window ends.
+func legacyGateInputs() []config.Path {
+	return slices.DeleteFunc(slices.Clone(scheduleGateInputs), func(p config.Path) bool {
+		return p == gateTasksWindows || p == gateTasksTimezone
 	})
 }
 
