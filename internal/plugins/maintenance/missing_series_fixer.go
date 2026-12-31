@@ -22,6 +22,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/falkcorp/audiobook-organizer/internal/applygate"
 	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
@@ -92,7 +93,7 @@ func (f *missingSeriesFixer) Description() string {
 	return "Books that point at a series the library no longer has, so they show none. One row per book, with the series " +
 		"it proposes and where the name comes from: the change history of the deleted series, another version of the " +
 		"book, the file tags or the folder. Rows whose sources disagree, " +
-		"whose name looks like a title or a part, or that only a folder names, are marked for review. Where nothing gives a name, the dead link is cleared. Books in the trash and locked series are left " +
+		"whose name looks like a title or a part, or that only the file tags or a folder name, are marked for review. Where nothing gives a name, the dead link is cleared. Books in the trash and locked series are left " +
 		"alone. Apply links the book to the series of that name and author, and creates it when there is none."
 }
 
@@ -460,6 +461,8 @@ func msAmongRows(rows []repairs.Row, books []database.BookCore) func(repairs.Row
 	}
 }
 
+const msOnlyTags = "only the file tags name it"
+
 // msDoubt marks a row that names a series for review, and says why.
 func msDoubt(r *repairs.Row, doubts ...string) {
 	if len(doubts) == 0 {
@@ -575,6 +578,16 @@ func (f *missingSeriesFixer) row(ctx context.Context, st FixerStores, b database
 		return r, nil
 	}
 
+	for _, n := range found {
+		// The row's guard reads the book's path and its series, which is gone.
+		if applygate.IsOwnerManualOnly("", n.name) {
+			r.Skipped, r.SkipReason = repairs.SkipOwnerManual, fmt.Sprintf("%s: %q is a series the owner sorts by hand", n.source, n.name)
+			r.Reason, r.Detail = r.SkipReason, nil
+			r.Fingerprint = msFingerprint(r, nil)
+			return r, nil
+		}
+	}
+
 	best := found[0]
 	r.Class = best.source
 	d.name, d.seriesID = best.name, best.seriesID
@@ -614,8 +627,13 @@ func (f *missingSeriesFixer) row(ctx context.Context, st FixerStores, b database
 	if best.source != msFromHistory {
 		doubts = append(doubts, msOddName(best.name, b.Title, author, d.toSeq)...)
 	}
-	if best.source == msFromFolder {
+	switch best.source {
+	case msFromFolder:
 		doubts = append(doubts, "only the folder names it")
+	case msFromTags:
+		// Half of these were wrong in a real library: a title, a collection, a
+		// publisher, or the tags of another book's files.
+		doubts = append(doubts, msOnlyTags)
 	}
 	r.Proposed = map[string]string{"series": d.name, "series_sequence": intPtrString(d.toSeq)}
 	r.Reason = fmt.Sprintf("the series was deleted; the %s gives %q", best.source, d.name)

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -230,7 +231,7 @@ func TestMissingSeriesFixer_Doubts(t *testing.T) {
 	assert.Equal(t, "3", rows[number].Proposed["series_sequence"])
 	assert.Equal(t, repairs.RiskReview, rows[names].Risk)
 	assert.Contains(t, rows[names].Reason, "Kindling")
-	assert.Equal(t, repairs.RiskLow, rows[same].Risk, rows[same].Reason)
+	assert.True(t, msNoOtherDoubt(rows[same]), rows[same].Reason)
 	assert.Equal(t, "4", rows[same].Proposed["series_sequence"])
 }
 
@@ -274,6 +275,8 @@ func TestMissingSeriesFixer_LockedAndChanged(t *testing.T) {
 // The names of the first preview of a real library that were no series, or not
 // one to take without a look (made-up books, same shapes).
 func TestMissingSeriesFixer_NameShapes(t *testing.T) {
+	// The name itself raises no doubt.
+	const onlyTags = "only tags"
 	for name, tc := range map[string]struct {
 		title, tags, part string
 		number            int
@@ -283,7 +286,7 @@ func TestMissingSeriesFixer_NameShapes(t *testing.T) {
 		"number":            {title: "Low Tide", tags: "002"},
 		"track":             {title: "Low Tide", tags: "- 02/16"},
 		"unknown album":     {title: "Low Tide", tags: "Unknown album (03/03/2015 10:11:12)"},
-		"edition":           {title: "Low Tide", tags: "Harbour Lights (Unabridged)", part: "2", want: "Harbour Lights", seq: "2", risk: repairs.RiskLow},
+		"edition":           {title: "Low Tide", tags: "Harbour Lights (Unabridged)", part: "2", want: "Harbour Lights", seq: "2", risk: onlyTags},
 		"year":              {title: "Low Tide", tags: "1632", part: "2", want: "1632", seq: "2", risk: repairs.RiskReview},
 		"own title":         {title: "Low Tide", tags: "Low Tide", want: "Low Tide", risk: repairs.RiskReview},
 		"own title, first":  {title: "Low Tide", tags: "Low Tide", number: 1, want: "Low Tide", seq: "1", risk: repairs.RiskReview},
@@ -304,8 +307,8 @@ func TestMissingSeriesFixer_NameShapes(t *testing.T) {
 		"twice":             {title: "Low Tide", tags: "Wild Pier Wild Pier Saga", number: 3, want: "Wild Pier Wild Pier Saga", seq: "3", risk: repairs.RiskReview},
 		"half, none stored": {title: "Low Tide (Harbour 2.5)", tags: "Harbour", part: "2", want: "Harbour", risk: repairs.RiskReview},
 		"half, whole kept":  {title: "Low Tide (Harbour 2.5)", tags: "Harbour", number: 2, want: "Harbour", seq: "2", risk: repairs.RiskReview},
-		"a whole with .0":   {title: "Low Tide 2.0", tags: "Harbour", number: 2, want: "Harbour", seq: "2", risk: repairs.RiskLow},
-		"the name is plain": {title: "Low Tide", tags: "The Harbour", number: 3, want: "The Harbour", seq: "3", risk: repairs.RiskLow},
+		"a whole with .0":   {title: "Low Tide 2.0", tags: "Harbour", number: 2, want: "Harbour", seq: "2", risk: onlyTags},
+		"the name is plain": {title: "Low Tide", tags: "The Harbour", number: 3, want: "The Harbour", seq: "3", risk: onlyTags},
 	} {
 		t.Run(name, func(t *testing.T) {
 			l := newMSLibrary(t)
@@ -318,7 +321,8 @@ func TestMissingSeriesFixer_NameShapes(t *testing.T) {
 			}
 			assert.Equal(t, tc.want, r.Proposed["series"], "%+v", r.Evidence)
 			assert.Equal(t, tc.seq, r.Proposed["series_sequence"])
-			assert.Equal(t, tc.risk, r.Risk, r.Reason)
+			assert.Equal(t, repairs.RiskReview, r.Risk, "no name that only tags give is low risk")
+			assert.Equal(t, tc.risk == onlyTags, msNoOtherDoubt(r), r.Reason)
 		})
 	}
 }
@@ -361,7 +365,7 @@ func TestMissingSeriesFixer_OneDeletedSeriesTwoNames(t *testing.T) {
 	one := l.book(msBook{title: "Ember", series: l.dead2, number: 1, tagSeries: "Kindling"})
 	other := l.book(msBook{title: "Ash", series: l.dead2, number: 2, tagSeries: "Bonfire"})
 	_, rows := l.plan()
-	assert.Equal(t, repairs.RiskLow, rows[same].Risk, rows[same].Reason)
+	assert.True(t, msNoOtherDoubt(rows[same]), rows[same].Reason)
 	for _, id := range []string{one, other} {
 		assert.Equal(t, repairs.RiskReview, rows[id].Risk)
 		assert.Contains(t, rows[id].Reason, "Bonfire")
@@ -387,7 +391,7 @@ func TestMissingSeriesFixer_AmongTheRows(t *testing.T) {
 	_, rows := l.plan()
 	assert.Equal(t, repairs.RiskReview, rows[second].Risk)
 	assert.Contains(t, rows[second].Reason, "another book of the author")
-	assert.Equal(t, repairs.RiskLow, rows[fourth].Risk, rows[fourth].Reason)
+	assert.True(t, msNoOtherDoubt(rows[fourth]), rows[fourth].Reason)
 	for _, id := range parts {
 		assert.Contains(t, rows[id].Reason, "parts of one book")
 	}
@@ -421,7 +425,7 @@ func TestMissingSeriesFixer_OneSpelling(t *testing.T) {
 	res, rows := l.plan()
 	for id, want := range map[string]string{known: "Harbour Series", exact: "Harbour Series", one: "Lanterns", two: "Lanterns", three: "Lanterns"} {
 		assert.Equal(t, want, rows[id].Proposed["series"], rows[id].Title)
-		assert.Equal(t, repairs.RiskLow, rows[id].Risk, rows[id].Reason)
+		assert.True(t, msNoOtherDoubt(rows[id]), rows[id].Reason)
 	}
 	// The apply decides each row again and must come to the same.
 	out := l.apply(res, known, exact, one, two, three)
@@ -434,4 +438,19 @@ func TestMissingSeriesFixer_OneSpelling(t *testing.T) {
 	}
 	assert.Equal(t, 2, ids[big])
 	assert.Len(t, ids, 2, "one series for the harbour books and one for the lanterns")
+}
+
+// msNoOtherDoubt reports a row whose only doubt is that no other source than the
+// tags names the series.
+func msNoOtherDoubt(r repairs.Row) bool {
+	return r.Risk == repairs.RiskReview && strings.HasSuffix(r.Reason, "; check it: "+msOnlyTags)
+}
+
+// A series the owner sorts by hand is left alone, also when only the tags tell.
+func TestMissingSeriesFixer_OwnerManualByName(t *testing.T) {
+	l := newMSLibrary(t)
+	id := l.book(msBook{title: "Low Tide", series: l.dead, tagSeries: "Doctor Who"})
+	_, rows := l.plan()
+	assert.Equal(t, repairs.SkipOwnerManual, rows[id].Skipped)
+	assert.False(t, rows[id].Applicable())
 }
