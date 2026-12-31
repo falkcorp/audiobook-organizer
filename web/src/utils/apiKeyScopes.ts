@@ -26,11 +26,25 @@ export const API_KEY_ATOM_SCOPES: readonly string[] = ['library.view', 'library.
  * still be changed. TestMCP_KeyPresets holds the first two to the tools they open:
  * a key with library.view alone changes nothing over MCP, marks included.
  */
-export const AI_KEY_PRESETS: readonly { label: string; scopes: readonly string[] }[] = [
+export interface AIKeyPreset {
+  label: string;
+  /** What an app with the key may do, for a person choosing one. */
+  does: string;
+  scopes: readonly string[];
+  /** The switches (services/aiAccess) the key is for. */
+  groups: readonly string[];
+}
+
+export const AI_KEY_PRESETS: readonly AIKeyPreset[] = [
   // eslint-disable-next-line no-restricted-syntax -- the same atom names as above.
-  { label: 'AI, read only', scopes: ['library.view'] },
+  { label: 'AI, read only', does: 'Only look things up', scopes: ['library.view'], groups: ['read'] },
   // eslint-disable-next-line no-restricted-syntax -- the same atom names as above.
-  { label: 'AI, playlists', scopes: ['library.view', 'playlists.create'] },
+  { label: 'AI, playlists', does: 'Also mark books and make playlists', scopes: ['library.view', 'playlists.create'], groups: ['read', 'mine', 'playlists'] },
   // eslint-disable-next-line no-restricted-syntax -- the same atom names as above.
-  { label: 'AI, editor', scopes: ['library.view', 'playlists.create', 'library.edit_metadata', 'scan.trigger'] },
+  { label: 'AI, editor', does: 'Also edit and import books', scopes: ['library.view', 'playlists.create', 'library.edit_metadata', 'scan.trigger'], groups: ['read', 'mine', 'playlists', 'edits', 'imports'] },
 ];
+
+/** The presets a person may use: those whose every switch their role offers. */
+export function aiKeyChoices(offered: readonly string[]): AIKeyPreset[] {
+  return AI_KEY_PRESETS.filter((p) => p.groups.every((g) => offered.includes(g)));
+}

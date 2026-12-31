@@ -20,6 +20,8 @@ function AccountSections() {
   const { data: account, error, reload } = useLoaded(getMyAccount);
   // Bumped when the password changes, which signs the other sessions out.
   const [sessionsKey, setSessionsKey] = useState(0);
+  // Bumped when a key is made for an AI app, so the list below shows it.
+  const [keysKey, setKeysKey] = useState(0);
   if (error) return <LoadError message={error} onRetry={reload} />;
   if (!account) return null;
   return (
@@ -30,14 +32,14 @@ function AccountSections() {
         onPasswordChanged={() => setSessionsKey((k) => k + 1)}
       />
       <SessionsSection key={sessionsKey} method={account.method} />
-      <AIAccessSection />
+      <AIAccessSection onKeyMade={() => setKeysKey((k) => k + 1)} />
       <Paper
         component="section"
         aria-label="API keys"
         variant="outlined"
         sx={{ p: { xs: 2, sm: 3 }, minWidth: 0 }}
       >
-        <APIKeysTab />
+        <APIKeysTab key={keysKey} />
       </Paper>
     </>
   );
