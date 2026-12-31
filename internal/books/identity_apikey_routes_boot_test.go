@@ -213,9 +213,13 @@ func TestAPIKeyRoutes_UnderIdentity(t *testing.T) {
 		}
 		// A look-only key stays look-only over MCP, whatever its prefix.
 		set("modules.books.mcp.enabled", true)
-		rec := coreDo(t, r, http.MethodPost, "/api/v1/mcp", map[string]any{
-			"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": "whoami", "arguments": map[string]any{}},
-		}, nil, res.Token)
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/mcp", strings.NewReader(
+			`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"whoami","arguments":{}}}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		req.Header.Set("Authorization", "Bearer "+res.Token)
+		rec := httptest.NewRecorder()
+		r.app.Handler().ServeHTTP(rec, req)
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		require.Contains(t, rec.Body.String(), "mark_books: this API key can only look")
 
