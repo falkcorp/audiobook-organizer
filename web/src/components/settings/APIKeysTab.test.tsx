@@ -218,9 +218,34 @@ describe('APIKeysTab key types', () => {
       key({ status: 'active', expires_at: new Date(Date.now() - HOUR).toISOString() }),
     ]);
     render(<APIKeysTab />);
+    fireEvent.click(await screen.findByLabelText('Show expired and revoked (1)'));
     expect(await screen.findByText('expired')).toBeInTheDocument();
     expect(screen.queryByText('active')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Revoke permanently')).not.toBeInTheDocument();
+  });
+
+  it('hides expired and revoked keys until asked, and has no switch when there are none', async () => {
+    const past = new Date(Date.now() - HOUR).toISOString();
+    vi.mocked(api.listAPIKeys).mockResolvedValue([
+      key({ id: 'k1', name: 'Batcave' }),
+      key({ id: 'k2', name: 'Riddler', status: 'expired', expires_at: past }),
+      key({ id: 'k3', name: 'Joker', status: 'revoked' }),
+      key({ id: 'k4', name: 'Alfred', status: 'inactive' }),
+    ]);
+    const { unmount } = render(<APIKeysTab />);
+    expect(await screen.findByText('Batcave')).toBeInTheDocument();
+    expect(screen.getByText('Alfred')).toBeInTheDocument();
+    expect(screen.queryByText('Riddler')).not.toBeInTheDocument();
+    expect(screen.queryByText('Joker')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('Show expired and revoked (2)'));
+    expect(screen.getByText('Riddler')).toBeInTheDocument();
+    expect(screen.getByText('Joker')).toBeInTheDocument();
+    unmount();
+
+    vi.mocked(api.listAPIKeys).mockResolvedValue([key({ name: 'Batcave' })]);
+    render(<APIKeysTab />);
+    expect(await screen.findByText('Batcave')).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Show expired/)).not.toBeInTheDocument();
   });
 
   it('makes an AI key when an AI preset is picked', async () => {
