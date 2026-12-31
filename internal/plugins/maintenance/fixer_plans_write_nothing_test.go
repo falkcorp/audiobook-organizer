@@ -383,6 +383,13 @@ func planFixerEntries() []planEntry {
 			l.book("Hush", 3, true)
 			return planCase{st: l.st, fx: newBookFolderSizeFixer(&Plugin{deps: fakeDeps{store: l.st}})}
 		}},
+		{id: bookPathFixerID, build: func(t *testing.T) planCase {
+			l := newBFSLibrary(t)
+			id, _ := l.book("Hush", 1, false)
+			_, err := l.st.ModifyBook(id, func(b *database.Book) error { b.FilePath = l.root + "/gone"; return nil })
+			require.NoError(t, err)
+			return planCase{st: l.st, fx: newBookPathFixer(&Plugin{deps: fakeDeps{store: l.st}})}
+		}},
 		{id: lateFilesFixerID, build: func(t *testing.T) planCase {
 			l := newLFLibrary(t)
 			l.book("Start", 2)

@@ -53,6 +53,7 @@ var laneOrder = []struct {
 	{bookFolderSizeFixerID, repairs.GroupFiles, "Fix books showing one file's path and size"},
 	{lateFilesFixerID, repairs.GroupFiles, "Fix library copies missing late files"},
 	{fileHashFixerID, repairs.GroupFiles, "Fix wrong file checksums"},
+	{bookPathFixerID, repairs.GroupFiles, "Fix books stored at the wrong path"},
 
 	{"version-group-primary-repair", repairs.GroupVersions, "Pick the main version of each book"},
 	{"retired-versions", repairs.GroupVersions, "Retire trashed books into their survivor"},

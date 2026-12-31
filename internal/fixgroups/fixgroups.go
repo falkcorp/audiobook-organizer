@@ -235,6 +235,7 @@ var groups = []Group{
 		Members: []Member{
 			on(rp("reconcile.missing-files")),
 			on(rp("maintenance.book-folder-size")),
+			on(rp("maintenance.book-path")),
 			on(mt("missing-file-repoint")),
 			on(mt("mark-missing-files")),
 			on(mt("recover-missing-files")),
