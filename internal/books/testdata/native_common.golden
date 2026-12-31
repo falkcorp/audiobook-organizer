@@ -3486,7 +3486,6 @@ Perms.Manage = req:db0672bc
 Perms.SystemStart = "started by the scheduler's tick as the books system actor, which cannot hold a Start that asks for an AuthRequired scope (core:system.manage in the settings.manage expansion); a person's or an API key's start of the kind keeps Start"
 Resume = from_zero
 ConcurrencyKey = "books.metadata.new-book-fill"
-NotWhile = ["books.library.scan" "books.library.scan-full" "books.library.scan-process" "books.metadata.candidate-fetch" "books.metadata.stale-refetch"]
 Priority = 1
 Timeout = 2h0m0s
 Schedule.key = "modules.books.scheduler.schedules.new_book_fill"

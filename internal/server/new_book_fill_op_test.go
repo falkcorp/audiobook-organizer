@@ -156,10 +156,7 @@ func TestNewBookFill_RealStore(t *testing.T) {
 		w := &directFills{newBookFillHead: newBookFillHead{s}}
 		points := 0
 		var res newBookFillResult
-		env := newBookFillEnv{t7Env: t7Env{Live: live, Items: pool, Summary: func(string) {}}, Read: pool, Writer: w, Now: time.Now(), Point: func() { points++ },
-			StandDown: func(context.Context, string) (t7Hold, error) {
-				return t7Hold{Check: func(context.Context) error { return nil }, Finish: func(err error) error { return err }}, nil
-			}}
+		env := newBookFillEnv{t7Env: t7Env{Live: live, Items: pool, Summary: func(string) {}}, Read: pool, Writer: w, Now: time.Now(), Point: func() { points++ }}
 		require.NoError(t, newBookFillCore(t.Context(), newBookFillParams{}, env, &res))
 		return res, w.fills, points
 	}
