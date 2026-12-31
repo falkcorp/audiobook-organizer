@@ -66,30 +66,31 @@ func (l coreRepairsLane) Marks(ctx context.Context, id tasks.RunID) iter.Seq2[st
 	return l.rows().Marks(ctx, id)
 }
 
-// Params reads the run's stored params: the run-store handle lists, and has no
-// point read, so it lists the run's kind from the run's creation on.
+func (l coreRepairsLane) Outcomes(ctx context.Context, id tasks.RunID) iter.Seq2[repairs.RowResult, error] {
+	r, ok := l.client().(tasks.CheckpointReader)
+	if !ok {
+		return func(yield func(repairs.RowResult, error) bool) { yield(repairs.RowResult{}, errNoRunRecords) }
+	}
+	return repairs.RowOutcomes(r.Checkpoints(ctx, id, repairs.RowOutcomePrefix))
+}
+
+// Params reads the run's stored params, of a run the caller may view.
 func (l coreRepairsLane) Params(ctx context.Context, id tasks.RunID) (json.RawMessage, error) {
-	v, err := l.client().Get(ctx, id)
-	if err != nil {
+	if _, err := l.client().Get(ctx, id); err != nil {
 		return nil, err
 	}
-	q := tasks.RunQuery{Kinds: []tasks.Kind{v.Kind}, RunFilter: tasks.RunFilter{Since: v.Created, Limit: 1000}}
-	for rec, err := range l.rows().List(ctx, q) {
-		if err != nil {
-			return nil, err
-		}
-		if rec.ID == id {
-			return rec.Params, nil
-		}
-	}
-	return nil, tasks.ErrRunNotFound
+	rec, err := l.rows().Run(ctx, id)
+	return rec.Params, err
 }
 
 // coreOpRuns is operations.CoreRuns: the operation routes' read of a core run
 // under the tasks flip, through the module's task client (the caller's view
 // rule) and its own-kinds run-store handle (the stored result).
 type coreOpRuns struct {
-	points   backup.RestorePoints
+	// points is read per request: the routes are wired before SetRestorePoints
+	// binds the service, so a copy taken then is nil for good and hides every
+	// restore offer. Nil, or answering nil, means no offer is shown.
+	points   func() backup.RestorePoints
 	lane     coreRepairsLane
 	settings repairshandler.SettingsReader
 }
@@ -99,7 +100,7 @@ func (s *Server) operationsCoreRuns() operations.CoreRuns {
 	if s.taskClient == nil || s.taskRows == nil {
 		return nil
 	}
-	return coreOpRuns{points: s.restorePoints, lane: coreRepairsLane{client: s.taskClient, rows: s.taskRows}, settings: s.storeForWiring()}
+	return coreOpRuns{points: func() backup.RestorePoints { return s.restorePoints }, lane: coreRepairsLane{client: s.taskClient, rows: s.taskRows}, settings: s.storeForWiring()}
 }
 
 func (r coreOpRuns) get(ctx context.Context, id string) (tasks.RunView, error) {
@@ -154,8 +155,8 @@ func (r coreOpRuns) Rows(ctx context.Context, id string, rowIDs []string) ([][]b
 // under. A Repairs apply's is rebuilt from its marks
 // (repairshandler.CoreApplyResult), since the executor stores counts only, and
 // is served as repairs.apply's. A books kind's is served under the HEAD def ID
-// rule R3 names it by ("books." + ID); a run of a kind books did not register
-// (a core kind) has none to serve here.
+// rule R3 names it by ("books." + ID); a run of a kind books did not register (a
+// core kind, or a derived index build, which the kernel runs) has none to serve.
 func (r coreOpRuns) Result(ctx context.Context, id string) (json.RawMessage, string, error) {
 	v, err := r.get(ctx, id)
 	if err != nil {
@@ -179,7 +180,7 @@ func (r coreOpRuns) Result(ctx context.Context, id string) (json.RawMessage, str
 		return raw, repairs.ApplyOpID, err
 	}
 	defID, ok := strings.CutPrefix(string(v.Kind), "books.")
-	if !ok {
+	if !ok || strings.HasPrefix(defID, "derived.") { // the kernel's "<module>.derived.<name>.build"
 		return nil, "", nil
 	}
 	raw, err := r.record(ctx, v)

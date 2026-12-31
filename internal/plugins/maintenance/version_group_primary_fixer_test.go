@@ -323,7 +323,7 @@ func TestRepairsOps_ApplyWritesThroughTheOpWriterWithHistory(t *testing.T) {
 	require.Equal(t, 5, res.HistoryRows)
 
 	// Per-book undo of the Repairs apply works (the batch is not marked).
-	undone, err := metafetch.NewService(f.s).UndoLastApply("B")
+	undone, err := metafetch.NewService(f.s).UndoLastApply("B", nil)
 	require.NoError(t, err)
 	require.NotEmpty(t, undone.Reverted)
 	require.Equal(t, "true", f.flag(t, "B"), "B's flag is back")

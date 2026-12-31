@@ -230,7 +230,7 @@ func previewBulkApplyRow(svc previewService, id string, plan cachedApplyPlan, wr
 	pv, err := svc.PreviewMetadataCandidateWithOptions(id, *plan.Candidate, writeBack, plan.applyOptions())
 	switch {
 	case errors.Is(err, metafetch.ErrApplyPolicyBlocked):
-		// ApplyMetadataCandidate would refuse too.
+		// ApplyMetadataCandidateWithOptions would refuse too.
 		row.Verdict, row.Reason, row.Detail = previewVerdictBlocked, "policy_no_metadata", err.Error()
 	case err != nil:
 		// Could not tell what the apply would do; never report that as "apply".

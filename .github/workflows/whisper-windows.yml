@@ -180,6 +180,11 @@ jobs:
         timeout-minutes: 8
         run: python -m pytest -v -rs --timeout=240 scripts/tests/test_whisper_segments.py
 
+      - name: test_whisper_silences
+        if: always()
+        timeout-minutes: 8
+        run: python -m pytest -v -rs --timeout=240 scripts/tests/test_whisper_silences.py
+
       - name: test_whisper_server_cpu
         if: always()
         timeout-minutes: 8

@@ -193,7 +193,7 @@ func coreViewOf(t testing.TB, head hconfig.Config) coreView {
 	for _, d := range scheduleDecls {
 		want[scheduleKeyPrefix+d.key] = true
 	}
-	for _, p := range scheduleGateInputs {
+	for _, p := range legacyGateInputs() {
 		want[string(p)] = true
 	}
 	v := coreView{schedules: map[string]tasks.ScheduleConfig{}, inputs: map[config.Path]json.RawMessage{}}
@@ -241,6 +241,12 @@ func coreViewOf(t testing.TB, head hconfig.Config) coreView {
 		if !ok {
 			t.Fatalf("schedule key %s: no rename-table row and no schedulerDefaults() entry", d.key)
 		}
+		// HEAD ran these in its window by default. Core's default is off since the
+		// nightly window is on by default (TestNightlyDefaults_OnlySafeJobs holds
+		// that); their timing once someone switches them on is still compared here.
+		if slices.Contains([]string{"purge_deleted", "trash_cleanup", "library_organize", "dedup_llm_review"}, d.key) {
+			sc.Enabled = true
+		}
 		v.schedules[scheduleKeyPrefix+d.key] = sc
 	}
 	// The boot ops' keys have no HEAD setting (HEAD enqueued them from its
@@ -252,7 +258,7 @@ func coreViewOf(t testing.TB, head hconfig.Config) coreView {
 		}
 		v.schedules[scheduleKeyPrefix+d.key] = sc
 	}
-	for _, p := range scheduleGateInputs {
+	for _, p := range legacyGateInputs() {
 		if _, ok := v.inputs[p]; !ok {
 			t.Fatalf("gate input %s: no rename-table row converts a HEAD value into it", p)
 		}
@@ -316,11 +322,21 @@ func bootStarts(settings map[string]string, defID string) bool {
 
 // ---- core's side ----
 
-// The frozen scheduler predates stale refetch, the pending scanner and the tag writer. Keep native-only timers
+// The frozen scheduler predates stale refetch, the pending scanner, the AI parse retry,
+// the tag writer and the two nightly file checks. Keep native-only timers
 // out of both sides of the comparison, but in the declaration tests below.
 func legacyScheduledKinds() []tasks.Kind {
 	return slices.DeleteFunc(slices.Clone(ScheduledKinds()), func(k tasks.Kind) bool {
-		return k == "books.metadata.stale-refetch" || k == "books.library.scan-process" || k == tagWriterKind
+		return k == "books.metadata.stale-refetch" || k == "books.metafetch.audible-fill" || k == "books.metadata.new-book-fill" || k == "books.library.scan-process" || k == "books.library.ai-parse" || k == tagWriterKind ||
+			k == "books.maintenance.mark-missing-files" || k == "books.maintenance.backfill-file-hashes"
+	})
+}
+
+// legacyGateInputs is the gate inputs of those kinds: the window and its timezone are
+// read only by the nightly hash fill-in, to stop itself when the window ends.
+func legacyGateInputs() []config.Path {
+	return slices.DeleteFunc(slices.Clone(scheduleGateInputs), func(p config.Path) bool {
+		return p == gateTasksWindows || p == gateTasksTimezone
 	})
 }
 
@@ -1149,6 +1165,7 @@ var scheduledKindsGolden = []tasks.Kind{
 	"books.dedup.series-normalize",
 	"books.dedup.series-prune",
 	"books.identification.advance",
+	"books.library.ai-parse",
 	"books.library.organize",
 	"books.library.scan",
 	"books.library.scan-full",
@@ -1159,6 +1176,7 @@ var scheduledKindsGolden = []tasks.Kind{
 	"books.maintenance.ai-dedup-batch",
 	"books.maintenance.author-split-scan",
 	"books.maintenance.aux-store-compact",
+	"books.maintenance.backfill-file-hashes",
 	"books.maintenance.book-atpath-index-backfill",
 	"books.maintenance.book-hash-index-repair",
 	"books.maintenance.cleanup-activity-log",
@@ -1167,6 +1185,7 @@ var scheduledKindsGolden = []tasks.Kind{
 	"books.maintenance.file-integrity-check",
 	"books.maintenance.malformed-m4b-remux",
 	"books.maintenance.malformed-m4b-transcode",
+	"books.maintenance.mark-missing-files",
 	"books.maintenance.metadata-refresh",
 	"books.maintenance.movement-atom-cleanup",
 	"books.maintenance.nightly-compact-activity-log",
@@ -1181,8 +1200,10 @@ var scheduledKindsGolden = []tasks.Kind{
 	"books.maintenance.transcode-temp-cleanup",
 	"books.maintenance.trash-cleanup",
 	"books.metadata.candidate-fetch",
+	"books.metadata.new-book-fill",
 	"books.metadata.stale-refetch",
 	"books.metafetch.asin-backfill",
+	"books.metafetch.audible-fill",
 	"books.reconcile.scan",
 	"books.scheduler.metadata-upgrade",
 }
@@ -1202,6 +1223,9 @@ func TestScheduleFor_KindListMatchesConversions(t *testing.T) {
 	}
 	decls := kindDeclarations(t, filepath.Join(wd, "..", ".."), "internal/plugins", "internal/server", "internal/books/metaupgrade")
 	for _, k := range scheduledKindsGolden {
+		if k == "books.maintenance.backfill-file-hashes" {
+			continue // jobs.Kinds builds it from the maintenance job's ID
+		}
 		if in := decls[k]; len(in) != 1 {
 			t.Errorf("%s is declared by %d files, want 1: %v", k, len(in), in)
 		}
@@ -1346,6 +1370,34 @@ func TestStaleRefetchNightlyOnly(t *testing.T) {
 	s := NewSchedules(ScheduleDeps{})("books.metadata.stale-refetch")
 	if s == nil || s.OnMissed() != tasks.SkipMissed {
 		t.Fatal("daytime boots must not replay missed candidate refreshes")
+	}
+}
+
+// The new-book fill writes to books nobody has looked at, so it stays off until
+// a person turns it on.
+func TestNewBookFillOffByDefault(t *testing.T) {
+	cfg := schedulerDefaults().Schedules.NewBookFill
+	if cfg.Enabled || cfg.Every != dur(2*time.Hour) {
+		t.Fatalf("unexpected defaults: %+v", cfg)
+	}
+	s := NewSchedules(ScheduleDeps{})("books.metadata.new-book-fill")
+	if s == nil || !s.IsLive() || s.OnMissed() != tasks.SkipMissed {
+		t.Fatal("not a live schedule that skips missed runs")
+	}
+	if got := string(s.RunParams()); got != `{"all_ages":true}` {
+		t.Fatalf("scheduled params = %s, want books of any age", got)
+	}
+}
+
+// The Audible fill's first run writes to books all over the library, so it stays
+// off until a person turns it on.
+func TestAudibleFillOffByDefault(t *testing.T) {
+	cfg := schedulerDefaults().Schedules.AudibleFill
+	if cfg.Enabled || cfg.Every != dur(6*time.Hour) {
+		t.Fatalf("unexpected defaults: %+v", cfg)
+	}
+	if s := NewSchedules(ScheduleDeps{})("books.metafetch.audible-fill"); s == nil || !s.IsLive() {
+		t.Fatal("not a live schedule")
 	}
 }
 

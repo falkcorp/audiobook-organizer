@@ -51,8 +51,18 @@ describe('query help field list', () => {
       'read_status',
       'progress_pct',
       'last_played',
+      'user_rating_overall',
+      'user_rating_story',
+      'user_rating_performance',
     ]);
-    expect(PER_USER_FIELDS).toEqual(['read_status', 'progress_pct', 'last_played']);
+    expect(PER_USER_FIELDS).toEqual([
+      'read_status',
+      'progress_pct',
+      'last_played',
+      'user_rating_overall',
+      'user_rating_story',
+      'user_rating_performance',
+    ]);
     for (const f of QUERY_FIELD_HELP) expect(f.example.startsWith(`${f.name}:`)).toBe(true);
   });
 
@@ -121,7 +131,7 @@ describe('query help field list', () => {
     expect(SORT_FIELDS.some((s) => s.value.startsWith('itunes_'))).toBe(false);
     render(<Harness />);
     const help = screen.getByLabelText('Query help');
-    expect(help.textContent).not.toMatch(/rating|itunes/i);
+    expect(help.textContent).not.toMatch(/(?<!user_)rating:|itunes/i);
     // ...and the sort sources agree: the Go evaluator sorts on exactly these.
     const evaluator = repoFile('internal/playlist/evaluator.go');
     for (const s of SORT_FIELDS) expect(evaluator).toContain(`"${s.value}"`);
@@ -174,14 +184,14 @@ describe('per-user note', () => {
 
   it('does not show for a book-only query', () => {
     render(<Harness initial="author:smith year:>=2015" />);
-    expect(screen.queryByText(/reading state of whoever is viewing/)).toBeNull();
+    expect(screen.queryByText(/reading state and ratings of whoever is viewing/)).toBeNull();
   });
 
   it('appears once a per-user field is typed', () => {
     render(<Harness />);
-    expect(screen.queryByText(/reading state of whoever is viewing/)).toBeNull();
+    expect(screen.queryByText(/reading state and ratings of whoever is viewing/)).toBeNull();
     fireEvent.change(box(), { target: { value: 'read_status:finished' } });
-    expect(screen.getByText(/reading state of whoever is viewing/)).toBeInTheDocument();
+    expect(screen.getByText(/reading state and ratings of whoever is viewing/)).toBeInTheDocument();
     expect(usesPerUserField('-last_played:>-30d')).toBe(true);
     expect(usesPerUserField('author:smith')).toBe(false);
   });

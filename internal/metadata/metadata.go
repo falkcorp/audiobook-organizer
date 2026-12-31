@@ -47,6 +47,9 @@ type Metadata struct {
 	Genre        string
 	Series       string
 	SeriesIndex  int
+	// SeriesIndexTagged: SeriesIndex is from a tag for the number, not read off
+	// the album, the title or the file name.
+	SeriesIndexTagged bool `json:"-"`
 	// SeriesGuessed: the file has no series tag and names none in its comment.
 	// Series was read off the album or title, so it can be the book's own title.
 	SeriesGuessed bool `json:"-"`
@@ -388,7 +391,7 @@ func BuildMetadataFromTag(m tag.Metadata, filePath string, metaLog logger.Logger
 	// Read series index from custom tags (SERIES_INDEX, MVIN)
 	if seriesIdxStr := getRawString(raw, "SERIES_INDEX", "MVIN", "TXXX:SERIES_INDEX"); seriesIdxStr != "" {
 		if idx, err := strconv.Atoi(strings.TrimSpace(seriesIdxStr)); err == nil && idx > 0 {
-			metadata.SeriesIndex = idx
+			metadata.SeriesIndex, metadata.SeriesIndexTagged = idx, true
 			seriesIndexSource = "raw.series_index"
 			setFieldSource(fieldSources, "series_index", seriesIndexSource)
 		}
@@ -397,7 +400,13 @@ func BuildMetadataFromTag(m tag.Metadata, filePath string, metaLog logger.Logger
 	if metadata.Series != "" {
 		setFieldSource(fieldSources, "series", seriesSource)
 	}
-	if metadata.Series == "" && strings.Contains(metadata.Album, " - ") {
+	albumSeries, albumPosition, albumNumbered := numberedAlbum(metadata.Album)
+	if metadata.Series == "" && albumNumbered {
+		if metadata.Series = albumSeries; albumSeries != "" {
+			seriesSource = "album-suffix"
+			setFieldSource(fieldSources, "series", seriesSource)
+		}
+	} else if metadata.Series == "" && strings.Contains(metadata.Album, " - ") {
 		parts := strings.Split(metadata.Album, " - ")
 		if len(parts) > 1 {
 			metadata.Series = strings.TrimSpace(parts[0])
@@ -412,7 +421,7 @@ func BuildMetadataFromTag(m tag.Metadata, filePath string, metaLog logger.Logger
 			setFieldSource(fieldSources, "series", seriesSource)
 		}
 	}
-	if metadata.Series == "" {
+	if metadata.Series == "" && !albumNumbered {
 		if series, idx := extractSeriesFromVolumeString(metadata.Album); series != "" {
 			metadata.Series = series
 			seriesSource = "album-volume"
@@ -423,7 +432,8 @@ func BuildMetadataFromTag(m tag.Metadata, filePath string, metaLog logger.Logger
 			}
 		}
 	}
-	if metadata.Series == "" {
+	_, _, titleNumbered := numberedAlbum(metadata.Title)
+	if metadata.Series == "" && !titleNumbered {
 		if series, idx := extractSeriesFromVolumeString(metadata.Title); series != "" {
 			metadata.Series = series
 			seriesSource = "title-volume"
@@ -434,7 +444,7 @@ func BuildMetadataFromTag(m tag.Metadata, filePath string, metaLog logger.Logger
 			}
 		}
 	}
-	if metadata.Series == "" {
+	if metadata.Series == "" && !albumNumbered && !titleNumbered {
 		if metadata.Album != "" {
 			metadata.Series = metadata.Album
 			seriesSource = "album fallback"
@@ -445,8 +455,15 @@ func BuildMetadataFromTag(m tag.Metadata, filePath string, metaLog logger.Logger
 			setFieldSource(fieldSources, "series", seriesSource)
 		}
 	}
-	metadata.SeriesGuessed = metadata.Series != "" && seriesSource != "raw.series" && seriesSource != "comment-extraction"
+	metadata.SeriesGuessed = (metadata.Series != "" || albumNumbered || titleNumbered) && seriesSource != "raw.series" && seriesSource != "comment-extraction"
+	if metadata.SeriesGuessed && NamesNoSeries(metadata.Series) {
+		metadata.Series = "" // still guessed: the file has no series tag
+		delete(fieldSources, "series")
+	}
 
+	if metadata.SeriesIndex == 0 && albumPosition > 0 {
+		metadata.SeriesIndex, seriesIndexSource = albumPosition, "album"
+	}
 	if metadata.SeriesIndex == 0 {
 		metadata.SeriesIndex = DetectVolumeNumber(metadata.Title)
 		if metadata.SeriesIndex > 0 {
@@ -460,7 +477,7 @@ func BuildMetadataFromTag(m tag.Metadata, filePath string, metaLog logger.Logger
 		}
 	}
 	if metadata.SeriesIndex == 0 && metadata.Comments != "" {
-		if idx := DetectVolumeNumber(metadata.Comments); idx > 0 {
+		if idx := proseVolumeNumber(metadata.Comments); idx > 0 {
 			metadata.SeriesIndex = idx
 			seriesIndexSource = "comment"
 		}
@@ -481,7 +498,8 @@ func BuildMetadataFromTag(m tag.Metadata, filePath string, metaLog logger.Logger
 			metadata.Narrator = fallback.Narrator
 			setFieldSource(fieldSources, "narrator", "filename pattern")
 		}
-		if metadata.Series == "" && fallback.Series != "" {
+		if _, number := volumeOnly(fallback.Series); metadata.Series == "" && fallback.Series != "" && !number &&
+			!(albumNumbered && strings.EqualFold(fallback.Series, metadata.Artist)) {
 			metadata.Series, metadata.SeriesGuessed = fallback.Series, true
 			setFieldSource(fieldSources, "series", "filename pattern")
 		}

@@ -17,6 +17,7 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
+	"github.com/falkcorp/audiobook-organizer/internal/bookfileaudio"
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/chaptersource"
@@ -88,7 +89,7 @@ func (orgSvc *Service) addLateFiles(ctx context.Context, books []database.Book, 
 					return nil
 				}
 			}
-			n, err := orgSvc.addLateFilesToCopy(b.ID, root, false, log)
+			n, err := orgSvc.addLateFilesToCopy(ctx, b.ID, root, false, log)
 			switch {
 			case err != nil:
 				log.Warn("Organize: late files of %s not added to its library copy: %v", b.ID, err)
@@ -132,15 +133,21 @@ type lateFilesPlan struct {
 // addLateFilesToCopy is addLateFiles for one book, which the caller holds. It
 // adds nothing unless the library copy is still exactly what was made from the
 // files the book had then: a copy that was joined, trimmed or renumbered since
-// is somebody's repair, and files taken off it must not come back.
+// is somebody's repair, and files taken off it must not come back. Nor does it
+// add audio the copy has already (checkLateAudioIsNew).
 //
 // Late files can play before the copy's own ("CD 1" after "CD 2"). The copy's
 // files are then renamed and renumbered to the places they have in the whole
 // book, and listening positions, bookmarks and chapters move with them.
-func (orgSvc *Service) addLateFilesToCopy(sourceID, root string, anyAge bool, log logger.Logger) (int, error) {
+func (orgSvc *Service) addLateFilesToCopy(ctx context.Context, sourceID, root string, anyAge bool, log logger.Logger) (int, error) {
 	p, err := orgSvc.planLateFiles(sourceID, root, anyAge)
 	if err != nil || p == nil {
 		return 0, err
+	}
+	if !anyAge { // the reviewed repair has just checked it (AddLateFiles)
+		if err := checkLateAudioIsNew(ctx, p.have, p.late); err != nil {
+			return 0, err
+		}
 	}
 	unlock := lockInPlaceDestinations(p.paths...)
 	defer unlock()
@@ -227,7 +234,7 @@ func (orgSvc *Service) planLateFiles(sourceID, root string, anyAge bool) (*lateF
 	if err != nil {
 		return nil, err
 	}
-	libraryCopy, err := orgSvc.libraryCopyMadeFrom(source, rows, root)
+	libraryCopy, err := orgSvc.libraryCopyMadeFrom(source, rows, root, anyAge)
 	if err != nil || libraryCopy == nil || libraryCopy.CreatedAt == nil {
 		return nil, err
 	}
@@ -273,6 +280,15 @@ func (orgSvc *Service) planLateFiles(sourceID, root string, anyAge bool) (*lateF
 	}
 	for _, list := range [][]database.BookFile{early, late, have} {
 		database.SortBookFilesForPlay(list)
+	}
+	if anyAge {
+		// The pass after a scan has its own audio check and measures there. What
+		// is measured here is stored with the rows this writes.
+		for _, list := range [][]database.BookFile{late, have} {
+			for i := range list {
+				bookfileaudio.EnsureDuration(&list[i], bookfileaudio.Known{}, nil)
+			}
+		}
 	}
 	p := &lateFilesPlan{copy: libraryCopy, have: have, late: late}
 	next := slices.Clone(have)
@@ -587,7 +603,7 @@ func (orgSvc *Service) addLateChapters(p *lateFilesPlan, newRows []*database.Boo
 // made from source, or nil: a member of its version group whose path history
 // says it came from source's path or one of its files. Another edition in the
 // group is not it.
-func (orgSvc *Service) libraryCopyMadeFrom(source *database.Book, rows []database.BookFile, root string) (*database.Book, error) {
+func (orgSvc *Service) libraryCopyMadeFrom(source *database.Book, rows []database.BookFile, root string, reviewed bool) (*database.Book, error) {
 	history, ok := database.AsCapability[PathHistoryReader](orgSvc.db)
 	if !ok || source.VersionGroupID == nil || *source.VersionGroupID == "" {
 		return nil, nil
@@ -600,7 +616,7 @@ func (orgSvc *Service) libraryCopyMadeFrom(source *database.Book, rows []databas
 	if err != nil {
 		return nil, err
 	}
-	var found *database.Book
+	var found []*database.Book
 	for i := range members {
 		m := &members[i]
 		if m.ID == source.ID || m.IsSoftDeleted() || (m.MergedIntoBookID != nil && *m.MergedIntoBookID != "") ||
@@ -614,10 +630,45 @@ func (orgSvc *Service) libraryCopyMadeFrom(source *database.Book, rows []databas
 		if !slices.ContainsFunc(changes, func(c database.BookPathChange) bool { return c.ChangeType == "organize" && from[c.OldPath] }) {
 			continue
 		}
-		if found != nil {
-			return nil, fmt.Errorf("the book has two library copies, %s and %s", found.ID, m.ID)
-		}
-		found = m
+		found = append(found, m)
 	}
-	return found, nil
+	switch {
+	case len(found) == 0:
+		return nil, nil
+	case len(found) == 1:
+		return found[0], nil
+	case !reviewed:
+		return nil, fmt.Errorf("the book has two library copies, %s and %s", found[0].ID, found[1].ID)
+	}
+	return orgSvc.copyToComplete(found, len(rows))
+}
+
+// copyToComplete picks which of a book's library copies the reviewed repair
+// completes: the primary one. nil means one of them already has as many files
+// as the original, so the book is there in full and which copy to keep is a
+// question for the duplicate repairs.
+func (orgSvc *Service) copyToComplete(copies []*database.Book, want int) (*database.Book, error) {
+	var primary []*database.Book
+	for _, c := range copies {
+		files, err := orgSvc.db.GetBookFiles(c.ID)
+		if err != nil {
+			return nil, err
+		}
+		present := 0
+		for _, f := range files {
+			if !f.Missing {
+				present++
+			}
+		}
+		if present >= want {
+			return nil, nil
+		}
+		if c.IsPrimaryVersion != nil && *c.IsPrimaryVersion {
+			primary = append(primary, c)
+		}
+	}
+	if len(primary) != 1 {
+		return nil, fmt.Errorf("the book has %d library copies and %d of them are the primary one", len(copies), len(primary))
+	}
+	return primary[0], nil
 }

@@ -443,7 +443,7 @@ func TestScanTitleRevert_UndoLastApply(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 1, out.Applied, "%v", out.Rows)
 
-	u, err := metafetch.NewService(l.st).UndoLastApply(l.lastWrite)
+	u, err := metafetch.NewService(l.st).UndoLastApply(l.lastWrite, nil)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"title"}, u.Reverted)
 	b, err := l.st.GetBookByID(l.lastWrite)

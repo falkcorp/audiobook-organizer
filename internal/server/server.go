@@ -117,12 +117,23 @@ type aiParser = handlers.AIParser
 // enrichedBookResponse wraps a Book with resolved names for JSON responses.
 type enrichedBookResponse struct {
 	*database.Book
+	noSharedRating
 	AuthorName                       *string         `json:"author_name,omitempty"`
 	SeriesName                       *string         `json:"series_name,omitempty"`
 	Authors                          []authorEntry   `json:"authors,omitempty"`
 	Narrators                        []narratorEntry `json:"narrators,omitempty"`
 	FileExists                       *bool           `json:"file_exists,omitempty"`
 	MetadataSourceHashDuplicateCount *int            `json:"metadata_source_hash_duplicate_count,omitempty"`
+}
+
+// noSharedRating hides Book's rating fields, one set per book from before each
+// person had their own, from everyone: GET /audiobooks/:id/rating answers with
+// the caller's. encoding/json leaves out a name two fields at one depth share.
+type noSharedRating struct {
+	Overall     *struct{} `json:"user_rating_overall,omitempty"`
+	Story       *struct{} `json:"user_rating_story,omitempty"`
+	Performance *struct{} `json:"user_rating_performance,omitempty"`
+	Notes       *struct{} `json:"user_rating_notes,omitempty"`
 }
 
 type authorEntry struct {
@@ -865,6 +876,7 @@ func (s *Server) starter() taskstart.Starter { return taskstart.New(s.coreTaskCl
 // server reads.
 type TaskRows interface {
 	List(ctx context.Context, q tasks.RunQuery) iter.Seq2[tasks.RunRecord, error]
+	Run(ctx context.Context, id tasks.RunID) (tasks.RunRecord, error)
 	Rows(ctx context.Context, id tasks.RunID) iter.Seq2[tasks.Row, error]
 	Marks(ctx context.Context, id tasks.RunID) iter.Seq2[string, error]
 }
@@ -1093,7 +1105,7 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 	// layer through these package hooks, as the scan hooks are installed
 	// below. A nil interface (not a typed nil) without a layer.
 	if so.ai.Layer != nil {
-		scanner.SetAIParser(so.ai.Layer)
+		scanner.SetAIParser(&localLLMFallback{AIParser: so.ai.Layer, daemon: server.managedLLM, ai: so.ai})
 		maintenanceplugin.SetCoverTextLayer(so.ai.Layer)
 	} else {
 		scanner.SetAIParser(nil)
@@ -1458,10 +1470,11 @@ func (s *Server) deferSweeper(l *servermiddleware.IPRateLimiter) {
 // signals the embedding backfill, then stops Ollama when idle.
 func (s *Server) drainEmbedQueue(ctx context.Context) error {
 	if d := s.ollamaDaemon.Load(); d != nil {
-		if err := d.EnsureRunningOrAdopt(ctx); err != nil {
+		release, err := d.Acquire(ctx)
+		if err != nil {
 			return fmt.Errorf("drain embed queue: start ollama: %w", err)
 		}
-		defer d.StopWhenIdle(ctx) //nolint:errcheck
+		defer release()
 	}
 	return nil
 }

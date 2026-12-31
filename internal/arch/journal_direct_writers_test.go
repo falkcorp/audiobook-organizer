@@ -71,12 +71,19 @@ func scanJournalDirectWrites(t *testing.T, root string) (hits map[string]int, fi
 		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 			return nil
 		}
-		f, perr := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution)
+		src, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		files++
+		if !spellsAny(src, journalWriteMethods) {
+			return nil
+		}
+		f, perr := parser.ParseFile(token.NewFileSet(), path, src, parser.SkipObjectResolution)
 		if perr != nil {
 			t.Errorf("parse %s: %v", path, perr)
 			return nil
 		}
-		files++
 		n := 0
 		ast.Inspect(f, func(node ast.Node) bool {
 			if sel, ok := node.(*ast.SelectorExpr); ok && journalWriteMethods[sel.Sel.Name] {

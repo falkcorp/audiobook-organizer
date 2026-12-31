@@ -20,10 +20,13 @@ The scheme that replaced it (ci.yml's header comment has the flavour table):
     current go.sum is present, and then prints every main entry's size
     against BUDGET (a size 25% over its row is a warning annotation, and a
     flavour with no main entry is reported as evicted);
-  * when a pull request closes, go-cache-pr-cleanup.yml deletes that PR's
-    entries. That workflow runs with no checkout, so the selection it uses is
-    the block between the SHARED markers below, copied verbatim into it;
-    check_go_cache_scheme.py fails when the two copies differ.
+  * ``main-gc`` then deletes every entry on the merge ref of a pull request
+    that is closed. (A workflow on the ``closed`` event did this until
+    2026-12-30, on paper: GitHub refused to start each of its 751 runs.)
+    go-cache-closed-pr-sweep.yml does the same by hand. It runs with no
+    checkout, so the selection it uses is the block between the SHARED markers
+    below, copied verbatim into it; check_go_cache_scheme.py fails when the two
+    copies differ.
 
 Selection is always by ref AND key, and deletion by cache id: the same key can
 exist on refs/heads/main and on a pull request's ref, and a delete by key
@@ -44,20 +47,21 @@ from dataclasses import dataclass
 
 MAIN_REF = "refs/heads/main"
 
-# <os>-<arch>-gobuild-<flavour>-<go version>-<go.sum digest>-main-<date>-<slot>
+# <os>-<arch>-gobuild2-<flavour>-<go version>-<go.sum digest>-main-<date>-<slot>
 # <os>-<arch>-gomod-<go.sum digest>[-pr<N>]
-# and the scheme before 2026-11-28, whose entries held the module cache too:
+# and two older shapes: gobuild (before 2026-12-30, objects compiled with DWARF
+# data, which no job can reuse now), and the scheme before 2026-11-28, whose entries held the module cache too:
 # <os>-<arch>-gocache-<flavour>-<go version>-<go.sum digest>-main-<date>-<slot>
 # <os>-<arch>-gocache-<flavour>-<go version>-<go.sum digest>-pr<N>
-# Both build shapes are one family, "build:<flavour>", so main-gc deletes an
-# old gocache entry once a gobuild entry for the current go.sum exists. A
+# All build shapes are one family, "build:<flavour>", so main-gc deletes an
+# old-shape entry once a gobuild2 entry for the current go.sum exists. A
 # build entry saved by a job whose build did not finish carries the save
 # action's suffix, <key>-partial-<run id>-<attempt>; it parses as the same
 # family (see is_partial_key), so main-gc can delete it. The
 # flavour is lazy and must be followed by "-go<digit>", so "race-short" never
 # matches an entry of "race-short-core".
 BUILD_KEY = re.compile(
-    r"^(?P<os>[A-Za-z]+)-(?P<arch>[a-z0-9]+)-go(?:build|cache)-(?P<flavour>[a-z0-9]+(?:-[a-z0-9]+)*?)"
+    r"^(?P<os>[A-Za-z]+)-(?P<arch>[a-z0-9]+)-(?P<shape>gobuild2?|gocache)-(?P<flavour>[a-z0-9]+(?:-[a-z0-9]+)*?)"
     r"-(?P<ver>go[0-9][0-9a-z.]*)-(?P<sums>[0-9a-f]{16})"
     r"-(?:main-(?P<slot>[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-3])|pr(?P<pr>[0-9]+))"
     r"(?P<partial>-partial-[0-9]+-[0-9]+)?$"
@@ -72,6 +76,13 @@ def is_partial_key(key):
     suffix (a job whose build timed out or failed saved it)."""
     m = BUILD_KEY.match(key)
     return bool(m and m["partial"])
+
+
+def is_retired_key(key):
+    """True for a build-cache key of a shape before gobuild2. A run queued before
+    the change can still save one after the first gobuild2 entry."""
+    m = BUILD_KEY.match(key)
+    return bool(m and m["shape"] != "gobuild2")
 
 
 def parse_key(key):
@@ -89,18 +100,7 @@ def parse_key(key):
     return family, m["sums"], (int(m["pr"]) if m["pr"] is not None else None)
 
 
-# --- SHARED with .github/workflows/go-cache-pr-cleanup.yml and
-# go-cache-closed-pr-sweep.yml: begin ---
-def select_pr_closed(entries, pr):
-    """Ids of every cache a closed pull request left on its own merge ref.
-    Cache scope is the ref, so nothing can restore them once the PR is
-    closed; entries on any other ref (main, another PR) are never selected."""
-    if not isinstance(pr, int) or isinstance(pr, bool) or pr <= 0:
-        raise ValueError(f"pull request number must be a positive int, got {pr!r}")
-    ref = f"refs/pull/{pr}/merge"
-    return sorted(int(e["id"]) for e in entries if e["ref"] == ref)
-
-
+# --- SHARED with .github/workflows/go-cache-closed-pr-sweep.yml: begin ---
 PR_REF = re.compile(r"^refs/pull/([0-9]+)/merge$")
 
 
@@ -111,8 +111,8 @@ def pr_numbers(entries):
 
 def select_closed_sweep(entries, closed):
     """Ids of every cache on the merge ref of a pull request in ``closed`` (a
-    set of numbers the API reported closed). The one-time sweep for PRs that
-    closed before go-cache-pr-cleanup.yml existed."""
+    set of numbers the API reported closed). Cache scope is the ref, so
+    nothing can restore them again."""
     ids = []
     for e in entries:
         m = PR_REF.match(e["ref"])
@@ -140,7 +140,8 @@ def select_main_superseded(entries, families, sums, ref=MAIN_REF):
     entry (a failed or timed-out run's save) is deletable by the same rule, but
     never counts as the current entry: only a complete entry proves the family
     was saved, and a partial newer than the newest complete one is kept, since
-    the next run resumes from it. A family with no complete current entry (its
+    the next run resumes from it. An entry of a retired key shape is never
+    current, and is superseded whatever its age. A family with no complete current entry (its
     save was cut short, or evicted) deletes nothing.
     Entries on any other ref, pull request keys and other families are never
     selected."""
@@ -153,11 +154,19 @@ def select_main_superseded(entries, families, sums, ref=MAIN_REF):
             parsed = parse_key(e["key"])
             if e["ref"] == ref and parsed is not None and parsed[0] == family and parsed[2] is None:
                 mine.append((e, parsed))
-        current = [e for e, p in mine if p[1] == sums and not is_partial_key(e["key"])]
+        current = [
+            e
+            for e, p in mine
+            if p[1] == sums and not is_partial_key(e["key"]) and not is_retired_key(e["key"])
+        ]
         if not current:
             continue
         newest = max(_ts(e["created_at"]) for e in current)
-        ids += [int(e["id"]) for e, _ in mine if _ts(e["created_at"]) < newest]
+        ids += [
+            int(e["id"])
+            for e, _ in mine
+            if _ts(e["created_at"]) < newest or is_retired_key(e["key"])
+        ]
     return sorted(set(ids))
 
 
@@ -175,7 +184,7 @@ class Row:
     source: str
 
 
-BUDGET_MEASURED = "2026-11-28"  # linux-vet-build row added 2026-12-03, an estimate
+BUDGET_MEASURED = "2026-12-30"  # main-gc's listing on cf2a524bb2, first with gobuild2 entries
 CAP_BYTES = 10 * 10**9  # GitHub's per-repository cache limit
 BUDGET_BYTES = 8 * 10**9  # the scheme must fit in 80% of it
 # Open go.sum-changing pull requests the budget tolerates at once (each saves
@@ -183,42 +192,24 @@ BUDGET_BYTES = 8 * 10**9  # the scheme must fit in 80% of it
 # main took 21 go.sum-changing commits in the 30 days before.
 GOSUM_PRS_TOLERATED = 2
 BUDGET_ROWS: tuple[Row, ...] = (
-    # Build cache, one entry per flavour on main. "measured" rows include the
-    # module cache (they were saved before the module split), so they
-    # overstate the post-split entry by up to the gomod row.
-    Row("build:race-short", 2020, 1, "measured: main entry, 1638c8f9b push, 2026-11-28 00:11Z"),
-    Row("build:race-fixture", 1511, 1, "measured: main entry, slot 2026-11-29-0"),
-    Row("build:integration", 2346, 1, "measured: pr5073 entry, 2026-11-28"),
-    Row("build:darwin", 1779, 1, "measured: pr5084 entry, 2026-11-28"),
-    Row(
-        "build:core-ci",
-        3555,
-        1,
-        "ESTIMATE: raw 11741+954 MiB x 0.28, the highest measured raw-to-entry ratio "
-        "(main's entry was evicted before it could be listed)",
-    ),
-    Row("build:race-short-core", 2706, 1, "ESTIMATE: raw 8712+954 MiB x 0.28 (evicted)"),
-    Row("build:plain", 938, 1, "ESTIMATE: raw 2394+954 MiB x 0.28 (evicted)"),
-    Row(
-        "build:linux-vet-build",
-        1947,
-        1,
-        "ESTIMATE: build:integration's measured 2346 MiB x 0.83, dropping core/'s 17% share "
-        "of the vet's tool time (this flavour is root only, vet plus go build, same linux/amd64 "
-        "cgo shape, no tags; not yet listed from main)",
-    ),
-    Row("gomod", 509, 1, "measured: root+core go mod download, 954 MiB on disk, zstd -3"),
-    Row("gomod-pr", 509, GOSUM_PRS_TOLERATED, "per open go.sum-changing PR (GOSUM_PRS_TOLERATED)"),
+    # Build cache, one entry per flavour on main.
+    Row("build:race-short", 396, 1, "measured on main"),
+    Row("build:race-fixture", 365, 1, "measured on main"),
+    Row("build:integration", 799, 1, "measured on main"),
+    Row("build:darwin", 800, 1, "measured on main"),
+    Row("build:core-ci", 1459, 1, "measured on main"),
+    Row("build:race-short-core", 269, 1, "measured on main"),
+    Row("build:plain", 402, 1, "measured on main"),
+    Row("build:linux-vet-build", 707, 1, "measured on main"),
+    Row("gomod", 641, 1, "measured on main"),
+    Row("gomod-pr", 641, GOSUM_PRS_TOLERATED, "per open go.sum-changing PR (GOSUM_PRS_TOLERATED)"),
     # Everything else in the cache, so the total is the repository's, not
     # only the Go scheme's.
     Row(
-        "other:buildkit",
-        1540,
-        1,
-        "UPPER BOUND, to measure after the merge: main's push is now the only export "
-        "(docker-image.yml, mode=max, scopes docker-image and docker-image-cgo); 1540 MiB "
-        "was one PR ref's mode=max export (4.81 GB on 3 PR refs, 2026-11-28)",
+        "other:buildkit", 739, 1, "measured on main: 22 blobs of docker-image.yml's ci-cache stage"
     ),
+    Row("other:staticcheck", 136, 5, "measured on main: 678 MiB in 5 entries"),
+    Row("other:npm", 78, 1, "measured on main"),
     # Fixed-key caches (setup-node's npm cache, the r0 release and prefreeze
     # downloads): a PR saves only when main's entry is missing, so with main's
     # entries no longer evicted they are one main entry each, plus an
@@ -294,6 +285,29 @@ def report(entries, families, ref=MAIN_REF) -> tuple[list[str], list[str]]:
     return lines, warnings
 
 
+def usage_by_kind(entries) -> list[str]:
+    """One line per kind of entry on any ref, largest first, then the total
+    against the cap. The budget rows cover the entries this scheme owns; what
+    evicts them is usually an entry it does not."""
+    kinds: dict[tuple[str, str], list[int]] = {}
+    for e in entries:
+        parsed = parse_key(e["key"])
+        # An unknown key up to its first digit: hashes and dates vary per entry.
+        kind = (
+            parsed[0] if parsed else re.split(r"[0-9]", e["key"], maxsplit=1)[0][:40].rstrip("-_.")
+        )
+        where = "main" if e["ref"] == MAIN_REF else "other refs"
+        kinds.setdefault((kind or "(numeric)", where), []).append(int(e.get("size_in_bytes", 0)))
+    mib = 1024 * 1024
+    lines = [
+        f"{sum(v) // mib:6} MiB {len(v):4} entries {kind} ({where})"
+        for (kind, where), v in sorted(kinds.items(), key=lambda kv: -sum(kv[1]))
+    ]
+    total = sum(sum(v) for v in kinds.values())
+    lines.append(f"{total // mib:6} MiB total of {CAP_BYTES // mib} MiB")
+    return lines
+
+
 # ---------------------------------------------------------------------------
 # GitHub API through gh.
 
@@ -302,11 +316,13 @@ def _gh(*args: str) -> str:
     return subprocess.run(["gh", *args], check=True, capture_output=True, text=True).stdout
 
 
-def list_caches(repo: str, ref: str) -> list[dict]:
+def list_caches(repo: str, ref: str | None) -> list[dict]:
+    """The repository's cache entries on ``ref``, or on every ref for None."""
+    query = f"ref={ref}&per_page=100" if ref else "per_page=100"
     out = _gh(
         "api",
         "--paginate",
-        f"repos/{repo}/actions/caches?ref={ref}&per_page=100",
+        f"repos/{repo}/actions/caches?{query}",
         "--jq",
         ".actions_caches[] | {id, key, ref, created_at, size_in_bytes}",
     )
@@ -315,6 +331,31 @@ def list_caches(repo: str, ref: str) -> list[dict]:
 
 def delete_cache(repo: str, cache_id: int) -> None:
     _gh("api", "-X", "DELETE", f"repos/{repo}/actions/caches/{int(cache_id)}")
+
+
+def pr_is_closed(repo: str, pr: int) -> bool:
+    """True only when the API answers "closed": on any other answer or an error
+    the PR keeps its caches."""
+    try:
+        return _gh("api", f"repos/{repo}/pulls/{pr}", "--jq", ".state").strip() == "closed"
+    except subprocess.CalledProcessError:
+        return False
+
+
+def sweep_closed_prs(repo: str, dry_run: bool) -> list[dict]:
+    """Delete the caches of closed pull requests; return the entries left."""
+    entries = list_caches(repo, None)
+    closed = {pr for pr in pr_numbers(entries) if pr_is_closed(repo, pr)}
+    doomed = set(select_closed_sweep(entries, closed))
+    for e in entries:
+        if int(e["id"]) in doomed:
+            print(
+                f"go cache gc: deleting {e['key']} (id {e['id']}) of a closed pull request ({e['ref']})"
+            )
+            if not dry_run:
+                delete_cache(repo, int(e["id"]))
+    print(f"go cache gc: {len(doomed)} cache(s) of {len(closed)} closed pull request(s)")
+    return [e for e in entries if int(e["id"]) not in doomed]
 
 
 def cmd_main_gc(args: argparse.Namespace) -> int:
@@ -347,6 +388,11 @@ def cmd_main_gc(args: argparse.Namespace) -> int:
         print(f"go cache size: {line}")
     for w in warnings:
         print(f"::warning::{w}")
+    left = sweep_closed_prs(args.repo, args.dry_run)
+    print("::group::Actions cache use by kind, every ref")
+    for line in usage_by_kind(left):
+        print(line)
+    print("::endgroup::")
     return 0
 
 

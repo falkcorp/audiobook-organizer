@@ -390,7 +390,7 @@ func (h *FilesystemHandler) ImportFile(c *gin.Context) {
 // enqueueImportOrganize queues a library.organize run for one freshly-imported
 // book; see importOrganizer.enqueue, which both import handlers share.
 func (h *FilesystemHandler) enqueueImportOrganize(c *gin.Context, explicit bool, bookID string, authorResolved bool) (string, string) {
-	return importOrganizer{start: h.start, rootDir: h.rootDir, holds: h.holds}.enqueue(c, explicit, bookID, authorResolved)
+	return importOrganizer{start: h.start, rootDir: h.rootDir}.enqueue(c.Request.Context(), h.holds.of(c), explicit, bookID, authorResolved)
 }
 
 // -----------------------------------------------------------------------

@@ -76,23 +76,8 @@ type pointResult struct {
 
 // Read only the executor's stored result. The request never supplies a point name.
 func (r coreOpRuns) record(ctx context.Context, v tasks.RunView) (json.RawMessage, error) {
-	q := tasks.RunQuery{Kinds: []tasks.Kind{v.Kind}, RunFilter: tasks.RunFilter{Since: v.Created, Limit: 1000}}
-	for {
-		n := 0
-		for rec, err := range r.lane.rows().List(ctx, q) {
-			if err != nil {
-				return nil, err
-			}
-			if rec.ID == v.ID {
-				return rec.Result, nil
-			}
-			q.After = rec.ID
-			n++
-		}
-		if n < q.Limit {
-			return nil, tasks.ErrRunNotFound
-		}
-	}
+	rec, err := r.lane.rows().Run(ctx, v.ID)
+	return rec.Result, err
 }
 
 func (r coreOpRuns) liveResult(ctx context.Context, raw json.RawMessage) json.RawMessage {
@@ -100,8 +85,12 @@ func (r coreOpRuns) liveResult(ctx context.Context, raw json.RawMessage) json.Ra
 	if json.Unmarshal(raw, &result) != nil || result.Offer == nil {
 		return raw
 	}
-	if r.points != nil && result.Point == result.Offer.Point {
-		points, err := r.points.List(ctx)
+	var service backup.RestorePoints
+	if r.points != nil {
+		service = r.points()
+	}
+	if service != nil && result.Point == result.Offer.Point {
+		points, err := service.List(ctx)
 		if err == nil {
 			for _, p := range points {
 				if p.Name == result.Point && p.Status == "pinned" && p.TakenAt.Equal(result.Offer.TakenAt) {
@@ -232,10 +221,11 @@ type laterRun struct {
 // restore also undoes: the ones with a journal row stamped after it, and, for
 // writers without per-item journals, the ones that took a point of their own
 // or this one and were running since. The stamps are the journal clock's, in
-// wall-clock nanoseconds, so they compare with the time the point was taken.
+// wall-clock nanoseconds, so they compare with the time the point was taken. A
+// run that ended before the point is not asked for.
 func (s *Server) laterRuns(ctx context.Context, id string, p backup.PointPreview) ([]laterRun, error) {
 	out := []laterRun{}
-	q := tasks.RunQuery{RunFilter: tasks.RunFilter{Limit: 1000}}
+	q := tasks.RunQuery{RunFilter: tasks.RunFilter{EndedSince: p.TakenAt, Limit: 1000}}
 	for {
 		n := 0
 		for rec, err := range s.taskRows().List(ctx, q) {
@@ -246,9 +236,6 @@ func (s *Server) laterRuns(ctx context.Context, id string, p backup.PointPreview
 			q.After = rec.ID
 			if string(rec.ID) == id || !corerun.PlainID(string(rec.ID)) {
 				continue
-			}
-			if !rec.Finished.IsZero() && rec.Finished.Before(p.TakenAt) {
-				continue // it ended before the point was taken
 			}
 			changes, err := s.store.GetOperationChanges(string(rec.ID))
 			if err != nil {

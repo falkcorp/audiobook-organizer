@@ -6,9 +6,11 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"iter"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 	"time"
 
@@ -108,6 +110,50 @@ func TestCoreRunRow_ReadsTheRunAsAV2Row(t *testing.T) {
 	row, err = (&Server{}).coreRunRow(ctx, "imp", "itunes.clone-into-library")
 	require.NoError(t, err)
 	require.Nil(t, row)
+}
+
+// A run is read by its id: one with a thousand newer runs of its kind, more
+// than one page of a listing, still has its params and result.
+func TestCoreRunReads_FindARunBehindAPageOfNewerOnes(t *testing.T) {
+	now := time.Now().UTC()
+	runs := &memRuns{}
+	for i := range 1001 {
+		runs.recs = append(runs.recs, tasks.RunRecord{RunView: tasks.RunView{ID: tasks.RunID("new-" + strconv.Itoa(i)), Kind: "books.library.scan", Created: now}})
+	}
+	old := tasks.RunView{ID: "old", Kind: "books.library.scan", State: tasks.StateSucceeded, Created: now.Add(-time.Hour)}
+	runs.recs = append(runs.recs, tasks.RunRecord{RunView: old, Params: []byte(`{"a":1}`), Result: []byte(`{"ok":true}`)})
+	s := flipServerWithClient(&viewClient{views: []tasks.RunView{old}}, runs)
+
+	row, err := s.coreRunRow(t.Context(), "old", "library.scan")
+	require.NoError(t, err)
+	require.Equal(t, `{"a":1}`, row.Params)
+	require.NotNil(t, row.ResultData)
+
+	lane := coreRepairsLane{client: s.taskClient, rows: s.taskRows}
+	params, err := lane.Params(t.Context(), "old")
+	require.NoError(t, err)
+	require.JSONEq(t, `{"a":1}`, string(params))
+	result, err := coreOpRuns{lane: lane}.record(t.Context(), old)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"ok":true}`, string(result))
+}
+
+// foreignRows refuses every run, as Deps.TaskRows does for a kind books did not register.
+type foreignRows struct{ TaskRows }
+
+func (foreignRows) Run(_ context.Context, id tasks.RunID) (tasks.RunRecord, error) {
+	return tasks.RunRecord{}, errors.New("not a kind of this module: run " + string(id))
+}
+
+// A derived index build is named like a books kind but registered by the kernel:
+// it reads as a run without a result, not as a failed read.
+func TestCoreOpRunsResult_DerivedBuildHasNone(t *testing.T) {
+	build := tasks.RunView{ID: "build", Kind: "books.derived.memdb.build", State: tasks.StateSucceeded}
+	s := flipServerWithClient(&viewClient{views: []tasks.RunView{build}}, foreignRows{})
+	raw, defID, err := coreOpRuns{lane: coreRepairsLane{client: s.taskClient, rows: s.taskRows}}.Result(t.Context(), "build")
+	require.NoError(t, err)
+	require.Nil(t, raw)
+	require.Empty(t, defID)
 }
 
 // The recent panels read the caller's newest core runs, typed by kind.

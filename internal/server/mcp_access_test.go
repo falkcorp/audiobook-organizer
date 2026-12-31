@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -19,6 +20,7 @@ import (
 type aiAccess struct {
 	Data struct {
 		Enabled, Unreadable bool
+		BehindSignIn        bool `json:"behind_sign_in"`
 		Path                string
 		Groups              []struct {
 			ID string
@@ -63,7 +65,15 @@ func TestMCP_Switches(t *testing.T) {
 	require.Equal(t, http.StatusOK, code)
 	require.True(t, got.Data.Enabled)
 	require.Equal(t, "/api/v1/mcp", got.Data.Path)
-	require.Equal(t, map[string]bool{"read": true, "mine": true, "playlists": true}, got.on())
+	require.Equal(t, map[string]bool{"edits": false, "imports": false, "read": true, "mine": true, "playlists": true}, got.on())
+
+	require.False(t, got.Data.BehindSignIn)
+	req := httptest.NewRequest(http.MethodGet, route, nil)
+	req.Header.Set("Authorization", "Bearer "+f.member)
+	req.Header.Set("Cf-Access-Jwt-Assertion", "x")
+	rec := httptest.NewRecorder()
+	f.web.Config.Handler.ServeHTTP(rec, req)
+	require.Contains(t, rec.Body.String(), `"behind_sign_in":true`)
 
 	// Off is off for the next call, for this person only, and says where to
 	// turn it on. The groups the body leaves out keep their setting.
@@ -71,7 +81,7 @@ func TestMCP_Switches(t *testing.T) {
 	require.Contains(t, f.names(t, f.member), "save_playlist")
 	code, got = f.access(t, f.member, http.MethodPut, route, `{"groups":{"playlists":false}}`)
 	require.Equal(t, http.StatusOK, code)
-	require.Equal(t, map[string]bool{"read": true, "mine": true, "playlists": false}, got.on())
+	require.Equal(t, map[string]bool{"edits": false, "imports": false, "read": true, "mine": true, "playlists": false}, got.on())
 	require.NotContains(t, f.names(t, f.member), "save_playlist")
 	text, refused := f.tool(t, f.member, "save_playlist", map[string]any{"name": "x"})
 	require.True(t, refused, text)
@@ -102,11 +112,11 @@ func TestMCP_Switches(t *testing.T) {
 	require.Equal(t, []string{"whoami"}, f.names(t, f.member))
 	_, got = f.access(t, f.member, http.MethodGet, route, "")
 	require.True(t, got.Data.Unreadable)
-	require.Equal(t, map[string]bool{"read": false, "mine": false, "playlists": false}, got.on())
+	require.Equal(t, map[string]bool{"edits": false, "imports": false, "read": false, "mine": false, "playlists": false}, got.on())
 	code, got = f.access(t, f.member, http.MethodPut, route, `{"groups":{"read":true}}`)
 	require.Equal(t, http.StatusOK, code)
 	require.False(t, got.Data.Unreadable)
-	require.Equal(t, map[string]bool{"read": true, "mine": false, "playlists": false}, got.on())
+	require.Equal(t, map[string]bool{"edits": false, "imports": false, "read": true, "mine": false, "playlists": false}, got.on())
 	require.Contains(t, f.names(t, f.member), "find_books")
 }
 
@@ -118,6 +128,14 @@ func TestMCP_KeyPresets(t *testing.T) {
 	require.NoError(t, err)
 	readOnly := f.names(t, f.key(t, u.ID, "read", string(auth.PermLibraryView)))
 	require.Contains(t, readOnly, "find_books")
-	require.NotContains(t, readOnly, "save_playlist")
-	require.Contains(t, f.names(t, f.key(t, u.ID, "pl", string(auth.PermLibraryView), string(auth.PermPlaylistsCreate))), "save_playlist")
+	// Marking a book needs only library.view, but a key made to look changes nothing.
+	for _, tool := range []string{"save_playlist", "mark_books", "apply_book_edit", "import_book"} {
+		require.NotContains(t, readOnly, tool)
+	}
+	who, refused := f.tool(t, f.key(t, u.ID, "read2", string(auth.PermLibraryView)), "whoami", nil)
+	require.False(t, refused, who)
+	require.Contains(t, who, "mark_books: this API key can only look")
+	playlists := f.names(t, f.key(t, u.ID, "pl", string(auth.PermLibraryView), string(auth.PermPlaylistsCreate)))
+	require.Contains(t, playlists, "save_playlist")
+	require.Contains(t, playlists, "mark_books")
 }

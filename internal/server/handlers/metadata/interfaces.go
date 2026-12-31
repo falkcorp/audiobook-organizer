@@ -7,7 +7,7 @@
 // search, per-book fetch / search / apply / mark-no-match / revert,
 // metadata-rejections, copy-on-write version list / prune, write-back, bulk
 // write-back enqueue, batch write-back enqueue, the field
-// enumeration endpoint, and the rating PATCH).
+// enumeration endpoint).
 //
 // Each interface lists only what the 18 handlers actually call so package
 // metadatahandler stays decoupled from the concrete store / service / registry
@@ -104,12 +104,6 @@ type MetadataBookQueryStore interface {
 	GetBooksBySeriesIDCore(seriesID int) ([]database.BookCore, error)
 }
 
-// BookRatingWriter writes a book rating.
-type BookRatingWriter interface {
-	// Rating PATCH (handleUpdateBookRating).
-	UpdateBookRating(id string, req database.UpdateBookRatingRequest) error
-}
-
 // MetadataBookStore is the book surface these handlers touch. It replaces the
 // database.BookStore embed the composition carried until 2026-08-18 — 51 methods
 // for these four, three called directly and CreateBook required so this value
@@ -144,7 +138,6 @@ type MetadataStore interface {
 	MetadataRejectionStore
 	BookSnapshotStore
 	MetadataBookQueryStore
-	BookRatingWriter
 	MetadataBookStore
 }
 
@@ -173,12 +166,11 @@ type QueuedApplyHistory interface {
 
 // MetadataApplier applies a chosen candidate to a book, on disk and in tags.
 type MetadataApplier interface {
-	ApplyMetadataCandidate(id string, candidate metafetch.MetadataCandidate, fields []string) (*metafetch.FetchMetadataResponse, error)
 	// RenamePreflight reports, before anything is written, that the rename in
 	// the file sequel that follows the apply is known to fail; the error wraps
 	// metafetch.ErrApplyFileWorkWouldFail. Read-only.
 	RenamePreflight(id string, candidate metafetch.MetadataCandidate, fields []string) error
-	// ApplyMetadataCandidateWithOptions is ApplyMetadataCandidate with
+	// ApplyMetadataCandidateWithOptions is ApplyMetadataCandidateWithOptions with
 	// options; the queued apply uses it to fix the history batch id.
 	ApplyMetadataCandidateWithOptions(id string, candidate metafetch.MetadataCandidate, fields []string, opts metafetch.ApplyOptions) (*metafetch.FetchMetadataResponse, error)
 	// FinishApplyFileWork is the shared file-side sequel to an apply: cover

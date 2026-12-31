@@ -180,6 +180,7 @@ var groups = []Group{
 		Members: []Member{
 			on(mt("series-denumber")),
 			on(rp("maintenance.author-named-series")),
+			off(rp("maintenance.missing-series"), "Gives books a series read from their history, tags or folder. Check first, then tick it to apply."),
 			on(rp("dedup.series-prune")),
 			on(mt("series-phantom-repair")),
 			on(mt("cleanup-series")),
@@ -234,6 +235,7 @@ var groups = []Group{
 		Members: []Member{
 			on(rp("reconcile.missing-files")),
 			on(rp("maintenance.book-folder-size")),
+			on(rp("maintenance.book-path")),
 			on(mt("missing-file-repoint")),
 			on(mt("mark-missing-files")),
 			on(mt("recover-missing-files")),
@@ -367,6 +369,7 @@ var NotFixers = map[string]string{
 	mt("auto-match-transcribed"):          Tool,
 	rp("maintenance.audible-read-status"): Tool,
 	rp("master-list-import"):              Tool,
+	rp("maintenance.owner-ratings"):       Tool, // one move of the ratings from before each person had their own
 	mt("transcribe-file-intros.batch"):    Child,
 	mt("intro-migrate-single-file.batch"): Child,
 	mt("extract-wav-clips.batch"):         Child,

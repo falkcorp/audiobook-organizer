@@ -12,6 +12,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	"github.com/falkcorp/audiobook-organizer/internal/cache"
+	"github.com/falkcorp/audiobook-organizer/internal/scanner"
 	"github.com/falkcorp/audiobook-organizer/internal/server"
 	"github.com/falkcorp/mediacore/module"
 	"github.com/falkcorp/mediacore/tasks"
@@ -74,8 +75,9 @@ func (m *booksModule) aiServices(deps module.Deps) server.AIServices {
 		return server.AIServices{}
 	}
 	layer := aicall.New(deps.AI, *m.aiCaps, aicall.Options{
-		Cache:   cache.New[*aitypes.ParsedMetadata]("ai_response", aiParseCacheTTL),
-		Enabled: aiParsingEnabled(deps.Config),
+		Cache:        cache.New[*aitypes.ParsedMetadata]("ai_response", aiParseCacheTTL),
+		Enabled:      aiParsingEnabled(deps.Config),
+		BatchTimeout: scanner.AIParseBatchTimeout,
 	})
 	return server.AIServices{Layer: layer, Router: deps.AI, Registry: deps.Integrations}
 }

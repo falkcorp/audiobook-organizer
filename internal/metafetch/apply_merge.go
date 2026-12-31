@@ -732,7 +732,7 @@ func (mfs *Service) undoMergeOn(id string, m liveMerge, res *UndoApplyResult) er
 		// this one its flag back would leave the group with two.
 		rows = slices.DeleteFunc(rows, func(r database.MetadataChangeRecord) bool { return r.Field == historyFieldPrimary })
 	}
-	one, err := mfs.undoRows(id, m.batchID, mergeHistorySource, mergeUndoFieldSource, rows, history)
+	one, err := mfs.undoRows(id, m.batchID, mergeHistorySource, mergeUndoFieldSource, rows, history, nil)
 	if err != nil || !isLoser {
 		return err
 	}

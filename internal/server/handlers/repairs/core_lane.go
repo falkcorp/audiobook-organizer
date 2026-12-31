@@ -49,6 +49,8 @@ type CoreLane interface {
 	ApprovePlan(ctx context.Context, id tasks.RunID, a tasks.ApproveRequest) (tasks.RunRef, error)
 	Rows(ctx context.Context, id tasks.RunID) iter.Seq2[tasks.Row, error]
 	Marks(ctx context.Context, id tasks.RunID) iter.Seq2[string, error]
+	// Outcomes is what an apply run recorded about the rows it did not apply.
+	Outcomes(ctx context.Context, id tasks.RunID) iter.Seq2[repairs.RowResult, error]
 	// Params is a run's stored params (the fixer params of a plan run).
 	Params(ctx context.Context, id tasks.RunID) (json.RawMessage, error)
 }
@@ -356,7 +358,7 @@ func (h *Handler) nativeApplyResult(ctx context.Context, fixerID string, v tasks
 
 // nativeApplyResultOf is the ApplyResult of apply run v. The rows the person
 // picked are known for the fixer's last apply only; for an older one the
-// result lists the rows it applied.
+// result lists the rows it applied and those it recorded an outcome for.
 func nativeApplyResultOf(ctx context.Context, lane CoreLane, settings SettingsReader, fixerID string, v tasks.RunView) *repairs.ApplyResult {
 	marked := map[string]bool{}
 	var markedIDs []string
@@ -367,7 +369,20 @@ func nativeApplyResultOf(ctx context.Context, lane CoreLane, settings SettingsRe
 		marked[id] = true
 		markedIDs = append(markedIDs, id)
 	}
-	a := repairs.NativeApply{FixerID: fixerID, PlanRun: string(v.PlanRef), Requested: markedIDs, State: v.State, Marked: marked}
+	outcomes := map[string]repairs.RowResult{}
+	requested := markedIDs
+	for r, err := range lane.Outcomes(ctx, v.ID) {
+		if err != nil {
+			logger.New("repairs").Warn("repairs: the row outcomes of an apply were not read: run=%s err=%s",
+				logger.SanitizeLogValue(string(v.ID)), logger.SanitizeLogValue(err.Error()))
+			break
+		}
+		outcomes[r.RowID] = r
+		if !marked[r.RowID] {
+			requested = append(requested, r.RowID)
+		}
+	}
+	a := repairs.NativeApply{FixerID: fixerID, PlanRun: string(v.PlanRef), Requested: requested, State: v.State, Marked: marked, Outcomes: outcomes}
 	if settings != nil {
 		if rec := nativeApplyOf(settings, fixerID); rec != nil && rec.Run == string(v.ID) {
 			a.Requested, a.ReplanRun, a.ReplanError = rec.RowIDs, rec.ReplanRun, rec.ReplanError

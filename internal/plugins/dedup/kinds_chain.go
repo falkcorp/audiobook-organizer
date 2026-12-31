@@ -13,6 +13,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
+	"github.com/falkcorp/audiobook-organizer/internal/serverdecode"
 )
 
 // The chain group (F5-04): lsh-index-build, and the two definitions that run
@@ -32,6 +33,9 @@ type ChainKindDeps struct {
 	// RescorePreview is dedup.run-all's read-only rescore (Engine.Rescore with
 	// apply=false, which writes nothing, so it takes no writer).
 	RescorePreview func(ctx context.Context) (dedupengine.RescoreResult, error)
+	// ServerDecodeCheck refuses a decode the server must not run; nil is
+	// serverdecode.Check. lsh-index-build starts no rescan where it refuses.
+	ServerDecodeCheck func(op string) error
 }
 
 // chainKinds lists the chain group's native kinds in HEAD file order.
@@ -80,7 +84,7 @@ func (p *Plugin) lshIndexBuildNative(d ChainKindDeps, sched func(tasks.Kind) *ta
 			if w == nil {
 				return lshIndexBuildResult{}, errNeedWriter(lshIndexBuildKind)
 			}
-			return lshIndexBuildCore(rc.Context(), lshIndexBuildEnv{
+			env := lshIndexBuildEnv{
 				kindEnv: nativeEnv(rc),
 				Reads:   d.LSHReads,
 				Writer:  w,
@@ -94,7 +98,17 @@ func (p *Plugin) lshIndexBuildNative(d ChainKindDeps, sched func(tasks.Kind) *ta
 					})
 					return err
 				},
-			})
+			}
+			check := d.ServerDecodeCheck
+			if check == nil {
+				check = serverdecode.Check
+			}
+			// The rescan refuses to run here, so queueing one per build would only
+			// leave a failed job each time.
+			if err := check("acoustid.fingerprint-rescan"); err != nil {
+				env.QueueRescan = nil
+			}
+			return lshIndexBuildCore(rc.Context(), env)
 		},
 	})
 }

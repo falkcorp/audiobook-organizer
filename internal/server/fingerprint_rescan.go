@@ -9,6 +9,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
 	"github.com/falkcorp/audiobook-organizer/internal/fingerprint"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
+	"github.com/falkcorp/audiobook-organizer/internal/serverdecode"
 	"github.com/gin-gonic/gin"
 )
 
@@ -60,6 +61,12 @@ func (s *Server) triggerFingerprintRescan(c *gin.Context) {
 		}
 	default:
 		httputil.RespondWithBadRequest(c, "scope must be one of: missing, all, books")
+		return
+	}
+
+	// The job refuses to run where decoding is off; say so now, not in a failed job.
+	if err := serverdecode.Check("fingerprint rescan"); err != nil {
+		httputil.RespondWithServiceUnavailable(c, err.Error())
 		return
 	}
 

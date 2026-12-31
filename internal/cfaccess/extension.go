@@ -239,7 +239,7 @@ func (e *extension) authenticate(r *http.Request, raw string, fromHeader bool) (
 		EmailVerified: true, // Cloudflare mints the token only after its own IdP login
 	})
 	switch {
-	case errors.Is(err, coreauth.ErrStoreUnavailable), errors.Is(err, coreauth.ErrInactiveUser), errors.Is(err, coreauth.ErrResetRequired):
+	case errors.Is(err, coreauth.ErrStoreUnavailable), errors.Is(err, coreauth.ErrContended), errors.Is(err, coreauth.ErrInactiveUser), errors.Is(err, coreauth.ErrResetRequired):
 		return nil, err
 	case err != nil:
 		e.warn("cfaccess: verified identity not admitted")

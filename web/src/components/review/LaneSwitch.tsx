@@ -4,13 +4,16 @@
 // Where you are on the Review page, and how to get elsewhere. The page is one
 // queue; each lane is a section's full list, opened from the section's "Full
 // view" or from this menu, with one button back to the queue. The menu names
-// every list, because the queue leaves out a section with nothing waiting.
+// every list, because the queue leaves out a section with nothing waiting. It ends with the
+// chapter list, a page of its own: a report, not a question the queue asks.
 
 import { useState } from 'react';
-import { Button, Chip, ListItemText, Menu, MenuItem, Stack, Typography } from '@mui/material';
+import { Link as RouterLink } from 'react-router';
+import { Button, Chip, Divider, ListItemText, Menu, MenuItem, Stack, Typography } from '@mui/material';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import ArrowDropDownIcon from '@mui/icons-material/ArrowDropDown';
 import { useReviewStore } from '../../stores/useReviewStore';
+import { pagePaths } from '../../lib/pagePaths';
 import { LANES, LANE_ORDER } from './lanes';
 import type { ReviewLane, ReviewView } from './reviewActions';
 
@@ -77,6 +80,10 @@ export function LaneSwitch(props: {
             )}
           </MenuItem>
         ))}
+        <Divider component="li" />
+        <MenuItem component={RouterLink} to={pagePaths.chapters} onClick={() => setAnchor(null)}>
+          <ListItemText>Chapters</ListItemText>
+        </MenuItem>
       </Menu>
     </Stack>
   );

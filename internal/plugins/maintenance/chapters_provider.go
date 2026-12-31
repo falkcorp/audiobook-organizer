@@ -26,6 +26,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -34,6 +35,7 @@ import (
 // step C3): the list is fetched by the book's ASIN, placed on the file's timeline
 // by its length (chapterverify.AlignListed), checked against the narration by the
 // same transcript check chapters-verify runs, and stored only when that passes.
+// With detect, a book that no list fills is listened to instead (chapters_listen.go).
 const chaptersProviderKind tasks.Kind = "books.maintenance.chapters-provider"
 
 const (
@@ -80,8 +82,12 @@ type chaptersProviderParams struct {
 	BookIDs []string `json:"book_ids,omitempty"`
 	// ToleranceSec overrides the length tolerance (0 = 5 s, at most 30).
 	ToleranceSec float64 `json:"tolerance_sec,omitempty"`
+	// Detect also takes the books the provider cannot fill: no ASIN, no list, or a
+	// list that was refused. The worker looks for silences in the whole file and
+	// listens for a spoken heading after each one.
+	Detect bool `json:"detect,omitempty"`
 	// Remove undoes a fill: it deletes the stored chapters of the named books when
-	// they came from this provider. Requires book_ids.
+	// they came from this provider or from listening. Requires book_ids.
 	Remove bool `json:"remove,omitempty"`
 }
 
@@ -100,6 +106,8 @@ func (p chaptersProviderParams) check() error {
 		return bad("tolerance_sec must be from 0 to %v (0 = %v)", chaptersProviderMaxToleranceSec, chaptersProviderToleranceSec)
 	case p.Remove && len(p.BookIDs) == 0:
 		return bad("remove deletes stored chapters and needs book_ids")
+	case p.Remove && p.Detect:
+		return bad("remove does not go with detect")
 	}
 	return nil
 }
@@ -118,6 +126,15 @@ type chaptersProviderRow struct {
 	Alignment string  `json:"alignment,omitempty"`
 	DiffSec   float64 `json:"diff_sec"`
 	Saved     bool    `json:"saved,omitempty"`
+	// List is what came of the list of a book that was then listened to. Silences
+	// is how many were found (SilencesDropped of them, the shortest, not listened
+	// behind), AtSilence how many of the list's chapters start at one, and Heard
+	// how many spoken headings follow one.
+	List            string `json:"list,omitempty"`
+	Silences        int    `json:"silences,omitempty"`
+	SilencesDropped int    `json:"silences_dropped,omitempty"`
+	AtSilence       int    `json:"at_silence,omitempty"`
+	Heard           int    `json:"heard,omitempty"`
 }
 
 type chaptersProviderResult struct {
@@ -142,6 +159,13 @@ type chaptersProviderEvidence struct {
 	Row  chaptersProviderRow `json:"row"`
 }
 
+// cpRefusal is what an earlier run settled about a book: its list for ASIN was
+// refused, and (Listened) its audio gave no list either.
+type cpRefusal struct {
+	ASIN     string
+	Listened bool
+}
+
 // chaptersProviderWrites is the run's writes beside the whisper journal.
 type chaptersProviderWrites interface {
 	SaveChaptersForBook(bookID string, chapters []database.Chapter) error
@@ -153,16 +177,20 @@ type chaptersProviderEnv struct {
 	chaptersVerifyEnv
 	// Fetch asks the provider for one book's list.
 	Fetch func(ctx context.Context, asin string) (*metadata.ChapterList, error)
-	// Refused is the ASIN each book's earlier refusal of this provider was for.
-	Refused func() (map[string]string, error)
-	Writes  chaptersProviderWrites
+	// Refused is each book's earlier refusal.
+	Refused func() (map[string]cpRefusal, error)
+	// PreflightListen reports why no worker can look for silences (nil = it can).
+	PreflightListen func(ctx context.Context) error
+	Writes          chaptersProviderWrites
 	// Cohort is what a run cut off by a restart had chosen; nil for a new run.
 	Cohort []string
 }
 
 type cpCandidate struct {
 	book chapterverify.Book
-	asin string
+	asin string // "" for a book that can only be listened to
+	// listRefused: the list for this ASIN was refused before.
+	listRefused bool
 }
 
 func runChaptersProviderCore(ctx context.Context, params chaptersProviderParams, env chaptersProviderEnv) (chaptersProviderResult, error) {
@@ -186,6 +214,11 @@ func runChaptersProviderCore(ctx context.Context, params chaptersProviderParams,
 		if err := env.Preflight(ctx); err != nil {
 			return res, err
 		}
+		if params.Detect {
+			if err := env.PreflightListen(ctx); err != nil {
+				return res, err
+			}
+		}
 		slots := env.Slots()
 		if slots < 1 {
 			return res, fmt.Errorf("%s: no whisper endpoint is configured", chaptersProviderKind)
@@ -208,7 +241,7 @@ func runChaptersProviderCore(ctx context.Context, params chaptersProviderParams,
 	// CONCURRENCY (CLAUDE.md): one book per worker, each writing only rows[i] and
 	// its own book; the provider's gate paces the fetches of all of them.
 	runErr := env.Each(ctx, len(cohort), workers, func(ctx context.Context, i int) error {
-		row, err := env.fill(ctx, cohort[i], params.ToleranceSec, verifier, &errLogs)
+		row, err := env.fill(ctx, cohort[i], params, verifier, &errLogs)
 		if err != nil {
 			return err
 		}
@@ -254,7 +287,7 @@ func (r *chaptersProviderResult) add(row chaptersProviderRow) {
 func (env chaptersProviderEnv) selectCohort(ctx context.Context, params chaptersProviderParams, res *chaptersProviderResult) ([]cpCandidate, error) {
 	explicit := len(params.BookIDs) > 0
 	ids := params.BookIDs
-	refused := map[string]string{}
+	refused := map[string]cpRefusal{}
 	var err error
 	if !explicit {
 		if ids, err = env.Reads.ListBookIDs(); err != nil {
@@ -285,7 +318,7 @@ func (env chaptersProviderEnv) selectCohort(ctx context.Context, params chapters
 		Concurrency: t6g4CPU, Collect: true,
 		PureLabel: func(i, total int) string { return fmt.Sprintf("Selecting books %d/%d", i+1, total) },
 	}, func(_ context.Context, i int) error {
-		c, reason, err := env.eligible(ids[i], refused, names, resolver)
+		c, reason, err := env.eligible(ids[i], params.Detect, refused, names, resolver)
 		if err != nil {
 			return err
 		}
@@ -327,7 +360,7 @@ func (env chaptersProviderEnv) selectCohort(ctx context.Context, params chapters
 
 // eligible is the book to look up, or why it is left out. It is asked again under
 // the book's lock before anything is stored.
-func (env chaptersProviderEnv) eligible(id string, refused map[string]string, series repairs.SeriesNamer, res *repairs.PathResolver) (cpCandidate, string, error) {
+func (env chaptersProviderEnv) eligible(id string, detect bool, refused map[string]cpRefusal, series repairs.SeriesNamer, res *repairs.PathResolver) (cpCandidate, string, error) {
 	none := cpCandidate{}
 	b, err := env.Reads.GetBookByID(id)
 	switch {
@@ -337,14 +370,19 @@ func (env chaptersProviderEnv) eligible(id string, refused map[string]string, se
 		return none, cvSkipNoFile, nil
 	case b.IsRetired():
 		return none, cvSkipRetired, nil
-	case b.ASIN == nil:
+	}
+	asin := ""
+	if b.ASIN != nil {
+		if canonical, ok := metadata.CanonicalASIN(*b.ASIN); ok {
+			asin = canonical
+		}
+	}
+	if asin == "" && !detect {
 		return none, cpSkipNoASIN, nil
 	}
-	asin, ok := metadata.CanonicalASIN(*b.ASIN)
-	if !ok {
-		return none, cpSkipNoASIN, nil
-	}
-	if refused[id] == asin {
+	before, listRefused := refused[id]
+	listRefused = listRefused && before.ASIN == asin
+	if listRefused && (!detect || before.Listened) {
 		return none, cpSkipRefused, nil
 	}
 	stored, err := env.Chapters(id)
@@ -361,7 +399,7 @@ func (env chaptersProviderEnv) eligible(id string, refused map[string]string, se
 	if book.DurationSec <= 0 {
 		return none, cpSkipNoDuration, nil
 	}
-	return cpCandidate{book: book, asin: asin}, "", nil
+	return cpCandidate{book: book, asin: asin, listRefused: listRefused}, "", nil
 }
 
 // realChapterSet reports whether a stored set is one the ladder keeps: a set
@@ -383,26 +421,52 @@ func realChapterSet(stored []database.Chapter) bool {
 	return chaptersource.ClassifyEmbedded(spans).Real
 }
 
-// fill looks up, fits, checks and (live) stores one book's chapters. The error
-// ends the run: a stopped run, a provider that is switched off, a failed write.
-func (env chaptersProviderEnv) fill(ctx context.Context, c cpCandidate, tolerance float64, v chapterverify.Verifier, errLogs *atomic.Int64) (chaptersProviderRow, error) {
+// fill finds and (live) stores one book's chapters: from the provider's list, and
+// with detect from the audio when the list settles nothing. The error ends the
+// run: a stopped run, a provider that is switched off, a failed write.
+func (env chaptersProviderEnv) fill(ctx context.Context, c cpCandidate, params chaptersProviderParams, v chapterverify.Verifier, errLogs *atomic.Int64) (chaptersProviderRow, error) {
 	row := chaptersProviderRow{ASIN: c.asin, DurationSec: c.book.DurationSec}
 	row.BookID = c.book.ID
+	var fitted []chapterverify.Chapter
+	switch {
+	case c.asin == "":
+		row.Outcome = cpSkipNoASIN
+	case c.listRefused:
+		row.Outcome = cpSkipRefused
+	default:
+		var err error
+		if row, fitted, err = env.fromList(ctx, c, row, params.ToleranceSec, v, errLogs); err != nil || !params.Detect {
+			return row, err
+		}
+	}
+	switch row.Outcome {
+	case cpSkipNoASIN, cpSkipRefused, cpNotFound, chapterverify.RefuseRuntime, chapterverify.RefuseList, string(chapterverify.OutcomeFail):
+		return env.listen(ctx, c, row, nil, v, errLogs)
+	case string(chapterverify.OutcomeUnannounced):
+		return env.listen(ctx, c, row, fitted, v, errLogs)
+	}
+	// Filled, or a provider or a worker that did not answer: a later run asks again.
+	return row, nil
+}
+
+// fromList looks up, fits, checks and (live) stores the provider's list. The
+// chapters returned are the list as it was placed on the file.
+func (env chaptersProviderEnv) fromList(ctx context.Context, c cpCandidate, row chaptersProviderRow, tolerance float64, v chapterverify.Verifier, errLogs *atomic.Int64) (chaptersProviderRow, []chapterverify.Chapter, error) {
 	list, err := env.Fetch(ctx, c.asin)
 	switch {
 	case ctx.Err() != nil:
-		return row, ctx.Err()
+		return row, nil, ctx.Err()
 	case errors.Is(err, metadata.ErrNoProvider):
-		return row, fmt.Errorf("%s: %w", chaptersProviderKind, err)
+		return row, nil, fmt.Errorf("%s: %w", chaptersProviderKind, err)
 	case metadata.IsNotFound(err), metadata.IsBadASIN(err):
 		row.Outcome = cpNotFound
-		return row, nil
+		return row, nil, nil
 	case err != nil:
 		if errLogs.Add(1) <= chaptersVerifyMaxErrLogs {
 			env.log(slog.LevelWarn, fmt.Sprintf("book %s: chapter list of %s: %v", c.book.ID, c.asin, err))
 		}
 		row.Outcome = cpFetchFailed
-		return row, nil
+		return row, nil, nil
 	}
 	row.Region, row.Accurate, row.RuntimeSec = list.Region, list.Accurate, list.RuntimeSec
 	listed := chapterverify.Listed{RuntimeSec: list.RuntimeSec, IntroSec: list.IntroSec, OutroSec: list.OutroSec, Chapters: make([]chapterverify.Chapter, len(list.Chapters))}
@@ -414,41 +478,41 @@ func (env chaptersProviderEnv) fill(ctx context.Context, c cpCandidate, toleranc
 	var refused *chapterverify.AlignError
 	if errors.As(err, &refused) {
 		row.Outcome, row.Detail = refused.Reason, refused.Detail
-		return row, env.refuse(row)
+		return row, nil, env.refuse(row, cpSource)
 	}
 	if err != nil {
-		return row, fmt.Errorf("fit the chapters of %s: %w", c.book.ID, err)
+		return row, nil, fmt.Errorf("fit the chapters of %s: %w", c.book.ID, err)
 	}
 
 	proposed := c
 	proposed.book.Chapters = fit.Chapters
 	checked, err := cvCandidate{book: proposed.book}.check(ctx, env.chaptersVerifyEnv, v, !env.Live, errLogs)
 	if err != nil {
-		return row, err
+		return row, nil, err
 	}
 	row.chaptersVerifyRow = checked
 	if !env.Live {
-		return row, nil
+		return row, nil, nil
 	}
 	switch chapterverify.Outcome(row.Outcome) {
 	case chapterverify.OutcomePass:
-		err := env.store(ctx, proposed, &row)
-		return row, err
+		err := env.store(ctx, proposed, cpSource, &row)
+		return row, nil, err
 	case chapterverify.OutcomeShift:
 		shifted, err := shiftChapters(fit.Chapters, *row.ShiftSec, c.book.DurationSec)
 		if err != nil {
 			row.Outcome, row.Detail = string(chapterverify.OutcomeFail), err.Error()
-			return row, env.refuse(row)
+			return row, nil, env.refuse(row, cpSource)
 		}
 		proposed.book.Chapters = shifted
-		err = env.store(ctx, proposed, &row)
-		return row, err
+		err = env.store(ctx, proposed, cpSource, &row)
+		return row, nil, err
 	case chapterverify.OutcomeFail:
-		return row, env.refuse(row)
+		return row, nil, env.refuse(row, cpSource)
 	}
 	// Unannounced and incomplete say nothing against the list: it is not stored
 	// and not refused, and a later run asks again.
-	return row, nil
+	return row, fit.Chapters, nil
 }
 
 // shiftChapters moves the set by the amount the narration is off by. The first
@@ -468,7 +532,7 @@ func shiftChapters(chapters []chapterverify.Chapter, shiftSec, durationSec float
 // store writes the checked set, unless the book changed while it was checked:
 // nothing is locked during the fetch and the transcription, which can take
 // minutes, so the book is read again under its lock.
-func (env chaptersProviderEnv) store(ctx context.Context, c cpCandidate, row *chaptersProviderRow) error {
+func (env chaptersProviderEnv) store(ctx context.Context, c cpCandidate, source string, row *chaptersProviderRow) error {
 	id := c.book.ID
 	release, err := booklock.Hold(ctx, id)
 	if err != nil {
@@ -479,7 +543,7 @@ func (env chaptersProviderEnv) store(ctx context.Context, c cpCandidate, row *ch
 	if err != nil {
 		return fmt.Errorf("GetAllSeries: %w", err)
 	}
-	now, reason, err := env.eligible(id, nil, repairs.SeriesNamesFrom(all), repairs.NewPathResolver())
+	now, reason, err := env.eligible(id, true, nil, repairs.SeriesNamesFrom(all), repairs.NewPathResolver())
 	if err != nil {
 		return err
 	}
@@ -493,7 +557,7 @@ func (env chaptersProviderEnv) store(ctx context.Context, c cpCandidate, row *ch
 		if i+1 < len(chs) {
 			end = c.book.Chapters[i+1].StartSec
 		}
-		chs[i] = database.Chapter{ID: i, StartSec: ch.StartSec, EndSec: end, Title: ch.Title, Source: cpSource}
+		chs[i] = database.Chapter{ID: i, StartSec: ch.StartSec, EndSec: end, Title: ch.Title, Source: source}
 	}
 	// The set covers the whole file: a jingle before the first chapter is in it.
 	chs[0].StartSec = 0
@@ -510,7 +574,7 @@ func (env chaptersProviderEnv) store(ctx context.Context, c cpCandidate, row *ch
 
 // refuse records a refused list on the book's review item (live runs only). The
 // book keeps the chapters it had.
-func (env chaptersProviderEnv) refuse(row chaptersProviderRow) error {
+func (env chaptersProviderEnv) refuse(row chaptersProviderRow, source string) error {
 	if !env.Live {
 		return nil
 	}
@@ -523,7 +587,7 @@ func (env chaptersProviderEnv) refuse(row chaptersProviderRow) error {
 		reason = "boundary_match_below_threshold"
 	}
 	if err := env.Writes.RaiseChapterRefusal(database.ChapterRefusalPayload{
-		BookID: row.BookID, AttemptedSource: cpSource, Reason: reason, Boundaries: raw, RefusedAt: time.Now().UTC(),
+		BookID: row.BookID, AttemptedSource: source, Reason: reason, Boundaries: raw, RefusedAt: time.Now().UTC(),
 	}); err != nil {
 		return fmt.Errorf("record the refusal of %s: %w", row.BookID, err)
 	}
@@ -531,7 +595,7 @@ func (env chaptersProviderEnv) refuse(row chaptersProviderRow) error {
 }
 
 // removeProviderChapters is the undo: the named books' chapters go when they came
-// from this provider, and nothing else is touched.
+// from this provider or from listening, and nothing else is touched.
 func removeProviderChapters(ctx context.Context, ids []string, env chaptersProviderEnv, res *chaptersProviderResult) error {
 	res.Scanned = len(ids)
 	for _, id := range ids {
@@ -545,7 +609,7 @@ func removeProviderChapters(ctx context.Context, ids []string, env chaptersProvi
 			if err != nil {
 				return fmt.Errorf("read chapters of %s: %w", id, err)
 			}
-			if database.ChapterSetSource(stored) != cpSource {
+			if src := database.ChapterSetSource(stored); src != cpSource && src != chaptersource.Detected {
 				res.Skipped[cpSkipNotProvider]++
 				return nil
 			}
@@ -573,7 +637,10 @@ const chaptersProviderHelp = "Fills the chapters of single-file books that show 
 	"tolerance_sec, default 5, with or without Audible's opening and closing jingle) and the narrator announces the chapters where " +
 	"the list says: about 20 seconds around each chapter start go to the whisper worker, which reads the file itself. " +
 	"A list of another length, or one the narration contradicts, is refused and shown in the chapter review queue; when the narrator " +
-	"does not announce chapters, nothing is stored and nothing is refused. Books that already have a real chapter list, multi-file " +
+	"does not announce chapters, nothing is stored and nothing is refused. {\"detect\": true} goes on with the books no list fills " +
+	"(no ASIN, no list, a refused one): the worker finds the silences in the whole file and listens after each for a spoken heading, " +
+	"and the chapters are stored when the narrator's own numbering runs through with at most a tenth missing. A list whose narrator " +
+	"announces nothing is then stored when at least 80% of its chapters start at a pause. It decodes every such book once, so it is slow. Books that already have a real chapter list, multi-file " +
 	"books and the franchises held for manual handling are left alone. Preview fetches the lists and reports how each one fits, with " +
 	"no worker and no write. limit (default 20, at most 1000) looks up that many books in id order; after goes on from an earlier " +
 	"run's last_book_id; book_ids names the books instead. {\"remove\": true} with book_ids undoes a fill."
@@ -597,7 +664,7 @@ func chaptersProviderNative(src OpsStore, g4 t6g4Deps, sched func(tasks.Kind) *t
 		at = sched(chaptersProviderKind)
 	}
 	return tasks.Task(chaptersProviderKind, tasks.TaskSpec[chaptersProviderNativeParams, chaptersProviderResult]{
-		Title:           "Fill chapters from Audible's chapter lists",
+		Title:           "Fill missing chapters",
 		Help:            chaptersProviderHelp,
 		Effects:         tasks.Writes(t6g4Res(bookres.Books, bookres.ReviewItems, bookres.AIJournal)...).PerItem(t6g3Res(bookres.Books)),
 		Perms:           taskkit.Scheduled(tasks.Permissions{Start: t6g4StartRequirement(), Manage: taskmanage.Requirement()}, at),
@@ -619,8 +686,14 @@ func chaptersProviderNative(src OpsStore, g4 t6g4Deps, sched func(tasks.Kind) *t
 			env := chaptersProviderEnv{
 				chaptersVerifyEnv: chaptersVerifyNativeEnv(base, g4.GuardTags),
 				Fetch:             fetchAudnexusChapters,
-				Refused:           func() (map[string]string, error) { return refusedProviderASINs(src) },
-				Writes:            gatedChaptersProviderWrites{gate: newBooksGate(rc.Writer(), writer.SharedRows()), src: src},
+				Refused:           func() (map[string]cpRefusal, error) { return earlierChapterRefusals(src) },
+				PreflightListen: func(ctx context.Context) error {
+					if ok, reason := transcribe.PathSilencesAvailable(ctx); !ok {
+						return fmt.Errorf("%s: no whisper worker can look for silences: %s", chaptersProviderKind, reason)
+					}
+					return nil
+				},
+				Writes: gatedChaptersProviderWrites{gate: newBooksGate(rc.Writer(), writer.SharedRows()), src: src},
 			}
 			var saved chaptersProviderState
 			if ok, err := rc.Restore(&saved); err != nil {
@@ -642,13 +715,13 @@ func fetchAudnexusChapters(ctx context.Context, asin string) (list *metadata.Cha
 	return list, err
 }
 
-// refusedProviderASINs reads the refusals of this provider, decided ones too: a
-// reviewer who closed one has seen it.
-func refusedProviderASINs(src interface {
+// earlierChapterRefusals reads this job's refusals, decided ones too: a reviewer
+// who closed one has seen it.
+func earlierChapterRefusals(src interface {
 	ListReviewItems(database.ReviewFilter) ([]database.ReviewItem, int, error)
-}) (map[string]string, error) {
+}) (map[string]cpRefusal, error) {
 	const page = 1000
-	out := map[string]string{}
+	out := map[string]cpRefusal{}
 	for offset := 0; ; offset += page {
 		items, total, err := src.ListReviewItems(database.ReviewFilter{Kind: database.ReviewKindChaptersRefused, Limit: page, Offset: offset})
 		if err != nil {
@@ -657,10 +730,10 @@ func refusedProviderASINs(src interface {
 		for _, it := range items {
 			var p database.ChapterRefusalPayload
 			var ev chaptersProviderEvidence
-			if json.Unmarshal([]byte(it.Payload), &p) != nil || p.AttemptedSource != cpSource || json.Unmarshal(p.Boundaries, &ev) != nil {
+			if json.Unmarshal([]byte(it.Payload), &p) != nil || (p.AttemptedSource != cpSource && p.AttemptedSource != chaptersource.Detected) || json.Unmarshal(p.Boundaries, &ev) != nil {
 				continue // not a refusal of ours: it does not keep the book from being looked up
 			}
-			out[p.BookID] = ev.ASIN
+			out[p.BookID] = cpRefusal{ASIN: ev.ASIN, Listened: p.AttemptedSource == chaptersource.Detected}
 		}
 		if offset+len(items) >= total || len(items) == 0 {
 			return out, nil

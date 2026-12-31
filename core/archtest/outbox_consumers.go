@@ -159,6 +159,9 @@ func outboxConsumerFindings(dir string, isModule func(importPath string) bool, v
 // alias or "outbox"), any identifier of a guarded name in a file that
 // dot-imports outbox, and a //go:linkname naming one.
 func outboxConsumerRefs(file string) ([]string, error) {
+	if lacksImport(file, nil, outboxPath) {
+		return nil, nil
+	}
 	fset := token.NewFileSet()
 	af, err := parser.ParseFile(fset, file, nil, parser.SkipObjectResolution|parser.ParseComments)
 	if err != nil {

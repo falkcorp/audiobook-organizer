@@ -122,17 +122,17 @@ func (d fakeDeps) CloneBookIntoLibrary(*database.Book, []organizer.CloneFile, st
 }
 func (d fakeDeps) LibraryITunesPath(string) string { return "" }
 
-func (d fakeDeps) PlanLateFiles(id string) (*organizer.LateFiles, error) {
+func (d fakeDeps) PlanLateFiles(ctx context.Context, id string) (*organizer.LateFiles, error) {
 	if d.late == nil {
 		return nil, errors.New("fakeDeps: no organize service")
 	}
-	return d.late.PlanLateFiles(id)
+	return d.late.PlanLateFiles(ctx, id)
 }
-func (d fakeDeps) AddLateFiles(id string) (int, error) {
+func (d fakeDeps) AddLateFiles(ctx context.Context, id string) (int, error) {
 	if d.late == nil {
 		return 0, errors.New("fakeDeps: no organize service")
 	}
-	return d.late.AddLateFiles(id)
+	return d.late.AddLateFiles(ctx, id)
 }
 
 // VersionTwinMetadata: the real metadata service over the fixture store, so

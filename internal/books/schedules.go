@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"slices"
+	"time"
 
 	"github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/tasks"
@@ -51,6 +52,9 @@ type ScheduleDeps struct {
 	// holds a book (HEAD's identDirtySetNonEmpty: true when the store has no
 	// dirty pager). nil is "pending".
 	ScanPending func() (bool, error)
+	// AIParseReady reports whether a book is owed an AI filename parse and an
+	// endpoint may serve it now.
+	AIParseReady func() (bool, error)
 	// TagWritesAllowed reports whether the pending write-back may run now (the
 	// maintenance window, or always); nil is never. TagWritesPending reports
 	// whether a book is ready for it.
@@ -90,6 +94,8 @@ const (
 	gateCatalogEnabled        config.Path = "modules.books.catalog.enabled"
 	gatePurgeSoftDeletedDays  config.Path = "modules.books.purge.soft_deleted_after_days"
 	gateAIJournalRetention    config.Path = "core.ai.journal_retention"
+	gateTasksWindows          config.Path = "core.tasks.windows"
+	gateTasksTimezone         config.Path = "core.tasks.timezone"
 	gateMaintLibraryScan      config.Path = "modules.books.maintenance.library_scan"
 	gateMaintLibraryOrganize  config.Path = "modules.books.maintenance.library_organize"
 	gateMaintLibrarySize      config.Path = "modules.books.maintenance.library_size_refresh"
@@ -112,7 +118,7 @@ var scheduleGateInputs = []config.Path{
 	gateMaintLibraryScan, gateMaintLibraryOrganize, gateMaintLibrarySize, gateMaintDedupRefresh,
 	gateMaintSeriesPrune, gateMaintAuthorSplit, gateMaintDBOptimize, gateMaintAcoustIDOnline,
 	gateMaintAcoustIDLimit, gateMaintPurgeDeleted, gateMaintTombstoneCleanup, gateMaintReconcile,
-	gateMaintAcoustIDBackfill,
+	gateMaintAcoustIDBackfill, gateTasksWindows, gateTasksTimezone,
 }
 
 // scheduleMode is the run mode a scheduled start takes. HEAD's TriggerFn
@@ -155,6 +161,12 @@ var scheduleDecls = []scheduleDecl{
 		gates: func(d ScheduleDeps, s *tasks.Schedule) *tasks.Schedule {
 			return s.OnStart().When(d.pending("scan_process", d.ScanPending))
 		}},
+	// Native only. Scans queue their own ai-parse runs with books in the params;
+	// this one carries none and asks again about the books no endpoint answered.
+	{task: "library_ai_parse", kind: "books.library.ai-parse", key: "library_ai_parse", mode: modeLive,
+		gates: func(d ScheduleDeps, s *tasks.Schedule) *tasks.Schedule {
+			return s.When(d.pending("library_ai_parse", d.AIParseReady))
+		}},
 	{task: "library_scan_full", kind: "books.library.scan-full", key: "library_scan_full", mode: modeLive},
 	{task: "library_write_back_pending", kind: "books.library.write-back-pending", key: "library_write_back_pending", mode: modeLive,
 		// Not a window member: the window waits for each member, and this one
@@ -186,6 +198,16 @@ var scheduleDecls = []scheduleDecl{
 	// Native only. A daytime boot must not catch up and invalidate reviews.
 	{task: "stale_refetch", kind: "books.metadata.stale-refetch", key: "stale_refetch", mode: modeLive,
 		gates: func(_ ScheduleDeps, s *tasks.Schedule) *tasks.Schedule { return s.Missed(tasks.SkipMissed) }},
+	// Native only. Off by default: it writes to books nobody has looked at.
+	// It takes books of any age: a search can give an old book its match, too.
+	{task: "new_book_fill", kind: "books.metadata.new-book-fill", key: "new_book_fill", mode: modeLive,
+		gates: func(_ ScheduleDeps, s *tasks.Schedule) *tasks.Schedule {
+			return s.Missed(tasks.SkipMissed).Params(newBookFillSchedParams{AllAges: true})
+		}},
+	// Native only. Gives a book that has an ASIN every blank detail Audible
+	// knows, whichever way it got the ASIN. Off by default: its first run writes
+	// to books all over the library.
+	{task: "audible_fill", kind: "books.metafetch.audible-fill", key: "audible_fill", mode: modeLive},
 	{task: "candidate_fetch", kind: "books.metadata.candidate-fetch", key: "candidate_fetch", mode: modeLive,
 		gates: func(d ScheduleDeps, s *tasks.Schedule) *tasks.Schedule {
 			markDirty := d.flag(gateIdentificationAdvance)
@@ -258,6 +280,18 @@ var scheduleDecls = []scheduleDecl{
 		}},
 	{task: "tombstone_cleanup", kind: "books.maintenance.tombstone-cleanup", key: "tombstone_cleanup", mode: modeLive,
 		gates: windowToggle(gateMaintTombstoneCleanup)},
+	// Native only: the Missing flag of every file, then (last in the window) the
+	// missing file hashes until the window closes.
+	{task: "mark_missing_files", kind: "books.maintenance.mark-missing-files", key: "mark_missing_files", mode: modeLive,
+		gates: func(_ ScheduleDeps, s *tasks.Schedule) *tasks.Schedule {
+			return s.ParamsFunc(func() any { return markMissingSchedParams{RefuseAbove: nightlyMissingLimit} })
+		}},
+	{task: "backfill_file_hashes", kind: "books.maintenance.backfill-file-hashes", key: "backfill_file_hashes", mode: modeLive,
+		gates: func(d ScheduleDeps, s *tasks.Schedule) *tasks.Schedule {
+			return s.ParamsFunc(func() any {
+				return hashBackfillSchedParams{LiveBooks: true, StopAt: d.nightlyWindowEnd(time.Now())}
+			})
+		}},
 	{task: "file_integrity_check", kind: "books.maintenance.file-integrity-check", key: "file_integrity_check", mode: modeNone},
 	{task: "orphan_book_files_cleanup", kind: "books.maintenance.orphan-book-files-cleanup", key: "orphan_book_files_cleanup", mode: modeNone},
 	{task: "resolve_production_authors", kind: "books.maintenance.resolve-production-authors", key: "resolve_production_authors", mode: modePreview},
@@ -358,11 +392,68 @@ type candidateFetchSchedParams struct {
 	MarkDirtyOnly bool `json:"mark_dirty_only,omitempty"`
 }
 
+// newBookFillSchedParams is the part of the server's newBookFillParams the
+// schedule sends.
+type newBookFillSchedParams struct {
+	AllAges bool `json:"all_ages"`
+}
+
 // acoustIDLookupSchedParams is what HEAD's acoustid_online_lookup sent:
 // maintenance.acoustid_nightly_limit, never forced.
 type acoustIDLookupSchedParams struct {
 	Limit int  `json:"limit"`
 	Force bool `json:"force"`
+}
+
+// nightlyMissingLimit is how many files the nightly check may newly mark
+// missing. More means a disk that is not connected: it then writes nothing.
+const nightlyMissingLimit = 2000
+
+// markMissingSchedParams is what the nightly missing-files check is started with.
+type markMissingSchedParams struct {
+	RefuseAbove int `json:"refuseAbove"`
+}
+
+// hashBackfillSchedParams is what the nightly hash backfill is started with.
+type hashBackfillSchedParams struct {
+	LiveBooks bool      `json:"live_books"`
+	StopAt    time.Time `json:"stop_at,omitzero"`
+}
+
+// nightlyWindowEnd is when the nightly window that is open at now closes, in
+// the scheduler's zone. It is zero when the window is closed (a person started
+// its run by hand, which runs every member) or its hours are not readable.
+func (d ScheduleDeps) nightlyWindowEnd(now time.Time) time.Time {
+	var windows map[string]struct {
+		Start int `json:"start"`
+		End   int `json:"end"`
+	}
+	d.read(gateTasksWindows, &windows)
+	w, ok := windows[tasks.NightlyWindow().Name]
+	if !ok {
+		return time.Time{}
+	}
+	var zone string
+	d.read(gateTasksTimezone, &zone)
+	loc := time.Local
+	if zone != "" {
+		l, err := time.LoadLocation(zone)
+		if err != nil {
+			d.logger().Warn("core.tasks.timezone does not load; the hash backfill gets no stop time", "err", err)
+			return time.Time{}
+		}
+		loc = l
+	}
+	now = now.In(loc)
+	y, m, day := now.Date()
+	h := now.Hour()
+	switch {
+	case w.Start < w.End && h >= w.Start && h < w.End, w.Start >= w.End && h < w.End:
+		return time.Date(y, m, day, w.End, 0, 0, 0, loc)
+	case w.Start >= w.End && h >= w.Start:
+		return time.Date(y, m, day+1, w.End, 0, 0, 0, loc)
+	}
+	return time.Time{}
 }
 
 // NewSchedules returns the sched hook F5-18 passes to every conversion's list

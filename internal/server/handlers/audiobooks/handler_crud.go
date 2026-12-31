@@ -20,6 +20,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/applycap"
 	audiobookspkg "github.com/falkcorp/audiobook-organizer/internal/audiobooks"
+	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/batch"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
@@ -36,7 +37,6 @@ import (
 // the file, enqueues iTunes write-back, and invalidates caches.
 func (h *Handler) UpdateAudiobook(c *gin.Context) {
 	id := c.Param("id")
-	started := time.Now()
 
 	var payload map[string]any
 	if err := c.ShouldBindJSON(&payload); err != nil {
@@ -44,7 +44,7 @@ func (h *Handler) UpdateAudiobook(c *gin.Context) {
 		return
 	}
 
-	updatedBook, warnings, err := h.audiobookUpdater.UpdateAudiobookWithWarnings(c.Request.Context(), id, payload)
+	updatedBook, warnings, err := h.SaveBookEdit(c.Request.Context(), id, payload)
 	if err != nil {
 		if errors.Is(err, audiobookspkg.ErrInvalidAudiobookUpdate) {
 			httputil.RespondWithBadRequest(c, err.Error())
@@ -66,6 +66,24 @@ func (h *Handler) UpdateAudiobook(c *gin.Context) {
 		return
 	}
 
+	if len(warnings) == 0 {
+		httputil.RespondWithOK(c, h.enrichBook(updatedBook))
+		return
+	}
+	httputil.RespondWithOK(c, bookWithWarnings{book: h.enrichBook(updatedBook), warnings: warnings})
+}
+
+// SaveBookEdit saves an edit of one book, writes it to the book's audio files
+// and drops the caches it makes stale. The warnings are about an edit that is
+// saved but not everywhere it should be. PUT /audiobooks/:id and the AI edit
+// tools share it.
+func (h *Handler) SaveBookEdit(ctx context.Context, id string, payload map[string]any) (*database.Book, []string, error) {
+	started := time.Now()
+	updatedBook, warnings, err := h.audiobookUpdater.UpdateAudiobookWithWarnings(ctx, id, payload)
+	if err != nil {
+		return nil, nil, err
+	}
+
 	// Change history for this edit is recorded by the update service
 	// (audiobooks.AudiobookService.UpdateAudiobook -> database.RecordBookEditHistory):
 	// one "manual" row per changed field, clears included, diffed under the
@@ -73,6 +91,14 @@ func (h *Handler) UpdateAudiobook(c *gin.Context) {
 	// for six fields and only for non-empty values, so any other field -- or
 	// a clear -- left no history, and a queued metadata apply overwrote it.
 
+	return updatedBook, append(warnings, h.FinishBookEdit(ctx, updatedBook, started)...), nil
+}
+
+// FinishBookEdit is what follows a change of a book's row by hand, an edit or
+// an undo, made since started: it writes the row to the book's audio files and
+// drops the caches it makes stale. The warnings say where the change is not yet.
+func (h *Handler) FinishBookEdit(ctx context.Context, updatedBook *database.Book, started time.Time) (warnings []string) {
+	id := updatedBook.ID
 	// Write the edit to the book's audio files: each of its own files, with
 	// every field the row holds. Whether the edit changed anything a tag holds
 	// is read off the saved row, not guessed from the payload, so a path-only
@@ -90,7 +116,7 @@ func (h *Handler) UpdateAudiobook(c *gin.Context) {
 		case h.editWriteBack == nil:
 			slog.Warn("no file write-back is wired; the edit stays pending for the nightly write-back", "book_id", logger.SanitizeLogValue(id))
 		default:
-			if writeErr := h.editWriteBack(c.Request.Context(), id); writeErr != nil {
+			if writeErr := h.editWriteBack(ctx, id); writeErr != nil {
 				slog.Warn("write-back of an edit not finished", "book_id", logger.SanitizeLogValue(id), "writeErr", logger.SanitizeLogValue(writeErr.Error()))
 				// The edit is committed, so this stays a 200; the warning
 				// is how the client learns the files do not hold it.
@@ -108,12 +134,7 @@ func (h *Handler) UpdateAudiobook(c *gin.Context) {
 	if h.audiobookService != nil {
 		h.audiobookService.InvalidateListCache()
 	}
-
-	if len(warnings) == 0 {
-		httputil.RespondWithOK(c, h.enrichBook(updatedBook))
-		return
-	}
-	httputil.RespondWithOK(c, bookWithWarnings{book: h.enrichBook(updatedBook), warnings: warnings})
+	return warnings
 }
 
 // EditWriteBack writes an edited book's metadata into its own audio files. It
@@ -374,6 +395,7 @@ func (h *Handler) BatchUpdateAudiobooks(c *gin.Context) {
 	// can still change its place in the library (library_state on a book in the
 	// trash), so the service judges each row against what the caller holds.
 	req.Caller = h.trashGrants(c)
+	req.By = auth.ActorFromContext(c.Request.Context())
 	// Fail-safe cap (internal/applycap). This is the endpoint the web UI's
 	// bulk edit actually calls (web/src/services/api.ts), so of every gate in
 	// this PR it is the one a "filter matched everything" click reaches first.

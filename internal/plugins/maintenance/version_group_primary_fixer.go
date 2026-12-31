@@ -51,13 +51,20 @@ func newVGPrimaryFixer(p *Plugin) *vgPrimaryFixer { return &vgPrimaryFixer{p: p}
 
 var _ repairs.Fixer = (*vgPrimaryFixer)(nil)
 
+// ITunesDatabaseOnly: the apply writes flags and empty fields in the database.
+// The framework would refuse every group that merely contains a book under
+// books/itunes/**; planGroup, which runs at plan and again at apply, refuses
+// the ones that would write it (vgITunesGuard).
+func (f *vgPrimaryFixer) ITunesDatabaseOnly() bool { return true }
+
 func (f *vgPrimaryFixer) ID() string    { return vgPrimaryFixerID }
 func (f *vgPrimaryFixer) Title() string { return "Pick the main version of each book" }
 func (f *vgPrimaryFixer) Description() string {
-	return "Groups with no primary copy or more than one. Elects the one copy ABS should list " +
+	return "Groups with no primary copy, more than one, or one whose files are gone while another copy is whole. Elects the one copy ABS should list " +
 		"(m4b with chapters > m4b without > metadata > other formats; only an organized copy with all " +
 		"its files under the library root can win), demotes the others, and fills the winner's EMPTY " +
-		"fields from the best-metadata copy. Groups whose better copy is outside the library are held."
+		"fields from the best-metadata copy. Groups whose better copy is outside the library are held. " +
+		"A group that shows nothing today is for review unless its book is as long as the provider says and not in the library already."
 }
 
 // Meta implements repairs.Fixer.
@@ -118,6 +125,9 @@ func (f *vgPrimaryFixer) Plan(ctx context.Context, raw json.RawMessage, rep repa
 		// needs it, and dropping it lets each group's member rows go.
 		r.Detail = nil
 		rows = append(rows, r)
+	}
+	if err := f.vgShowDoubts(f.p.fixerStores(ctx), report.Groups, rows); err != nil {
+		return nil, err
 	}
 	return rows, nil
 }
@@ -288,7 +298,7 @@ func (f *vgPrimaryFixer) rowVia(st FixerStores, g *vgRepairGroupReport) repairs.
 		r.Proposed["fill_from_"+g.CarryOver.DonorID] = strings.Join(fields, ", ")
 		r.Risk = repairs.RiskReview
 	}
-	if g.ChapterCountUnknown {
+	if g.ChapterCountUnknown || g.leftover != "" {
 		r.Risk = repairs.RiskReview
 	}
 	return r

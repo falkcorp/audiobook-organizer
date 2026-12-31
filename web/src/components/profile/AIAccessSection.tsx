@@ -7,43 +7,65 @@ import {
   Box,
   CircularProgress,
   FormControlLabel,
+  Link,
   Stack,
   Switch,
   Typography,
 } from '@mui/material';
-import { getAIAccess, setAIAccess, type AIAccess } from '../../services/aiAccess';
+import { Link as RouterLink } from 'react-router';
+import { getAIAccess, getAIEdits, setAIAccess, type AIAccess } from '../../services/aiAccess';
+import { bookPath } from '../../lib/pagePaths';
+import { ConnectAIApp } from './ConnectAIApp';
 import { LoadError } from './LoadError';
 import { ProfileSection } from './ProfileSection';
 import { useLoaded } from './useLoaded';
 
 const GROUPS: Record<string, [label: string, detail: string]> = {
   read: ['Look things up', 'Find books, and see your reading history and playlists.'],
-  mine: ['Mark books for me', 'Mark books as read, unread or abandoned.'],
+  mine: ['Mark books for me', 'Mark books as read, unread or abandoned, and rate them.'],
   playlists: ['Change my playlists', 'Make playlists and dynamic playlists, and edit yours.'],
   edits: ['Edit book details', 'Change titles, authors and other details everyone sees.'],
   imports: ['Import books', 'Bring new books into the library.'],
 };
 
-function Code({ children }: { children: string }) {
+/** The last book edits AI apps made for this person; nothing until there is one. */
+function RecentEdits() {
+  const { data, error, reload } = useLoaded(getAIEdits);
+  if (error) return <LoadError message={error} onRetry={reload} />;
+  if (!data?.length) return null;
   return (
-    <Box
-      component="pre"
-      tabIndex={0}
-      sx={{ m: 0, p: 1.5, borderRadius: 1, bgcolor: 'action.hover', overflowX: 'auto' }}
-    >
-      <code>{children}</code>
-    </Box>
+    <Stack spacing={1}>
+      <Typography variant="subtitle2" component="h3">
+        Last book edits by AI apps
+      </Typography>
+      <Stack component="ul" spacing={0.5} sx={{ m: 0, p: 0, listStyle: 'none' }}>
+        {data.map((e) => (
+          <Typography key={`${e.at} ${e.book_id}`} component="li" variant="body2">
+            <Link component={RouterLink} to={bookPath(e.book_id)}>
+              {e.title || 'Untitled book'}
+            </Link>{' '}
+            {e.what}
+            <Typography component="span" variant="caption" color="text.secondary">
+              {' '}
+              {new Date(e.at).toLocaleString()}
+            </Typography>
+          </Typography>
+        ))}
+      </Stack>
+      <Typography variant="caption" color="text.secondary">
+        A book's edit history can take a change back.
+      </Typography>
+    </Stack>
   );
 }
 
 /** The person's own switches for AI apps, and how to connect one. */
-export function AIAccessSection() {
+export function AIAccessSection({ onKeyMade }: { onKeyMade?: () => void }) {
   const { data, error, reload } = useLoaded(getAIAccess);
   const [saved, setSaved] = useState<AIAccess | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
   const access = saved ?? data;
-  const address = access ? `${window.location.origin}${access.path}` : '';
 
   const change = async (id: string, on: boolean) => {
     setBusy(true);
@@ -105,23 +127,8 @@ export function AIAccessSection() {
                 );
               })}
             </Stack>
-            {access.enabled && (
-              <Stack spacing={1}>
-                <Typography variant="subtitle2" component="h3">
-                  Connect Claude Code
-                </Typography>
-                <Typography variant="body2">
-                  Create an API key below, starting from one of the AI choices. Then run this with
-                  your key in place of YOUR_KEY:
-                </Typography>
-                <Code>
-                  {`claude mcp add --transport http audiobooks ${address} --header "Authorization: Bearer YOUR_KEY"`}
-                </Code>
-                <Typography variant="body2" color="text.secondary">
-                  Other apps that take a server address and a key work the same way.
-                </Typography>
-              </Stack>
-            )}
+            {access.groups.some((g) => g.id === 'edits') && <RecentEdits />}
+            {access.enabled && <ConnectAIApp access={access} onKeyMade={onKeyMade} />}
           </>
         )}
       </Stack>

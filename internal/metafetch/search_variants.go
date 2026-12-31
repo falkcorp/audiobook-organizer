@@ -1505,6 +1505,26 @@ func sharesPerson(a, b string) bool {
 	return false
 }
 
+// PeopleAgree compares two credits: known is false when either names nobody
+// ("", "Unknown", "Full Cast"), and agree means they share a person.
+func PeopleAgree(a, b string) (agree, known bool) {
+	if len(personNames(a)) == 0 || len(personNames(b)) == 0 {
+		return false, false
+	}
+	return sharesPerson(a, b), true
+}
+
+// SamePeople reports whether two credits name the same people, all of them.
+func SamePeople(a, b string) bool {
+	an, bn := personNames(a), personNames(b)
+	in := func(x []string, names [][]string) bool {
+		return slices.ContainsFunc(names, func(y []string) bool { return samePersonName(x, y) })
+	}
+	return len(an) > 0 && len(an) == len(bn) &&
+		!slices.ContainsFunc(an, func(x []string) bool { return !in(x, bn) }) &&
+		!slices.ContainsFunc(bn, func(y []string) bool { return !in(y, an) })
+}
+
 // candidateKeys are the identities a result is deduplicated by: its ASIN,
 // its ISBNs and its normalized title+author (always the first key).
 func candidateKeys(r metadata.BookMetadata) []string {

@@ -38,14 +38,20 @@ const (
 	// fhWorkers is small on purpose: every item reads a file.
 	fhWorkers = 4
 
+	// fhTagBytes is the most a changed tag at a file's end was seen to add (2,009
+	// in the live library, where the smallest other recording differed by 7,812).
+	fhTagBytes = 4096
+
 	fhClassHead  = "first_megabyte"
 	fhClassWhole = "whole_file"
+	fhClassSize  = "size_only"
 
 	fhSkipRight   = "already_right"
 	fhSkipGone    = "gone"
 	fhSkipNoFile  = "file_not_found"
 	fhSkipSize    = "size_differs"
 	fhSkipChanged = "content_differs"
+	fhSkipAudio   = "maybe_wrong_audio"
 	fhSkipError   = "error"
 )
 
@@ -59,8 +65,17 @@ const (
 // value hides the file's exact duplicates, and two files that share a first
 // megabyte look identical.
 //
+// WRONG SIZES. The same import also gave some rows the size of another copy of
+// the audio. The size on disk replaces it, together with the hash or, when the
+// hash is right, alone: a right hash proves the bytes, so only the size is wrong.
+//
+// WRONG AUDIO. A size that is far off, or a sibling with the same audio, means the
+// record may point at a file with another part's audio. The recorded size is then
+// the best clue to the right file, so the row is held and nothing is overwritten.
+//
 // WHAT IS PROVEN. A row is offered only when its stored hash IS the old digest of
-// the bytes on disk now, at the size the row records. A hash that matches no
+// the bytes on disk now. When the size differs too, a first-megabyte match says
+// nothing about the rest of the file, so that row is offered for review. A hash that matches no
 // known algorithm means the content changed, and correcting that here would hide
 // the change from the scanner, which compares hashes to notice a replaced file
 // and drop what was measured from the old one. Those rows are listed, not offered.
@@ -86,14 +101,14 @@ func (f *fileHashFixer) Title() string { return "Fix wrong file checksums" }
 func (f *fileHashFixer) Description() string {
 	return "An old import saved the checksum of only the first megabyte of a file, so exact copies of it were not " +
 		"found. This reads the suspect files and lists those whose saved checksum is wrong in that known way. Apply " +
-		"saves the right checksum. Files whose content changed since are listed but left alone. It changes no files. " +
+		"saves the right checksum and file size. Files whose content changed since are listed but left alone. It changes no files. " +
 		"Run the trial first."
 }
 
 // Meta implements repairs.Fixer.
 func (f *fileHashFixer) Meta() repairs.Meta {
 	return repairs.Meta{Group: repairs.GroupFiles, Rank: 5,
-		Summary: "Corrects checksums an old import made from part of a file."}
+		Summary: "Corrects checksums and file sizes an old import saved wrong."}
 }
 
 // Writes implements repairs.Fixer: SetFileHash writes the row and its undo rows.
@@ -183,10 +198,11 @@ func (f *fileHashFixer) Replan(ctx context.Context, _ json.RawMessage, planned r
 	return fhRow(ctx, store, planned.BookIDs[0], planned.RowID)
 }
 
-// fhDecision is what Apply writes: the row as it was read, and its right hash.
+// fhDecision is what Apply writes: the row as it was read, and its right hash and size.
 type fhDecision struct {
 	file database.BookFile
 	hash string
+	size int64
 }
 
 // fhRow decides one file row by reading its file. Its row id is the file's.
@@ -212,63 +228,111 @@ func fhRow(ctx context.Context, store OpsStore, bookID, fileID string) (repairs.
 	if file == nil || file.Retired || file.FileHash == "" {
 		return skip(fhSkipGone, "the file record is gone or has no checksum")
 	}
-	r.Current = map[string]string{"file_path": file.FilePath, "file_hash": file.FileHash}
+	r.Current = map[string]string{"file_path": file.FilePath, "file_hash": file.FileHash,
+		"file_size": strconv.FormatInt(file.FileSize, 10)}
 	r.Evidence = []string{"file: " + file.FilePath}
-	hash, class, err := fhJudge(ctx, file.FilePath, file.FileSize, file.FileHash)
+	hash, size, class, err := fhJudge(ctx, file.FilePath, file.FileHash)
+	resized := size != file.FileSize
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return skip(fhSkipNoFile, "the file is not on disk")
-	case errors.Is(err, errFHSize):
-		return skip(fhSkipSize, err.Error())
 	case err != nil:
 		return r, err
-	case hash == file.FileHash:
+	case hash == file.FileHash && !resized:
 		return skip(fhSkipRight, "the checksum is right")
+	case hash == file.FileHash:
+		class = fhClassSize
+	case class == "" && resized:
+		return skip(fhSkipSize, fmt.Sprintf("the file has %d bytes, the record says %d, and the checksum fits neither known "+
+			"method: the content changed, and a library scan handles that", size, file.FileSize))
 	case class == "":
 		return skip(fhSkipChanged, "the file's content changed since its checksum was saved; a library scan handles that")
 	}
-	r.Class = class
-	r.Proposed = map[string]string{"file_path": file.FilePath, "file_hash": hash}
-	r.Reason = "the saved checksum covers only the first megabyte of the file"
-	if class == fhClassWhole {
-		r.Reason = "the saved checksum was made with another method"
+	if resized {
+		why, err := fhWrongAudio(store, file, hash, size)
+		if err != nil {
+			return r, err
+		}
+		if why != "" {
+			return skip(fhSkipAudio, why)
+		}
 	}
-	r.Detail = &fhDecision{file: *file, hash: hash}
+	r.Class = class
+	r.Proposed = map[string]string{"file_path": file.FilePath, "file_hash": hash, "file_size": strconv.FormatInt(size, 10)}
+	switch class {
+	case fhClassHead:
+		r.Reason = "the saved checksum covers only the first megabyte of the file"
+		if resized {
+			r.Reason += ", and the saved size is not the file's"
+			r.Risk = repairs.RiskReview
+		}
+	case fhClassWhole:
+		r.Reason = "the saved checksum was made with another method"
+	case fhClassSize:
+		r.Reason = "the checksum is right, but the saved size is not the file's"
+	}
+	r.Detail = &fhDecision{file: *file, hash: hash, size: size}
 	r.Fingerprint = fhFingerprint(r)
 	return r, nil
 }
 
-var errFHSize = errors.New("the file's size is not the one on record")
+// fhWrongAudio says why a row whose recorded size is not its file's may point at
+// another part's audio, or "". A recorded size of 0 says nothing.
+func fhWrongAudio(store OpsStore, file *database.BookFile, hash string, size int64) (string, error) {
+	if file.FileSize == 0 {
+		return "", nil
+	}
+	const held = "; the file may hold other audio, so the recorded size is kept as the clue to the right file"
+	if d := size - file.FileSize; d > fhTagBytes || d < -fhTagBytes {
+		return fmt.Sprintf("the file has %d bytes, the record says %d%s", size, file.FileSize, held), nil
+	}
+	rows, err := store.GetBookFiles(file.BookID)
+	if err != nil {
+		return "", fmt.Errorf("list files of book %s: %w", file.BookID, err)
+	}
+	for _, s := range rows {
+		if s.ID == file.ID || s.Retired || s.FilePath == file.FilePath {
+			continue
+		}
+		// Copies of one file share the wrong hash as well as the right one.
+		if s.FileHash != "" && (s.FileHash == file.FileHash || s.FileHash == hash) {
+			return "another file of this book has the same checksum: " + s.FilePath + held, nil
+		}
+		if s.FileSize == file.FileSize {
+			return "another file of this book has the recorded size: " + s.FilePath + held, nil
+		}
+	}
+	return "", nil
+}
 
-// fhJudge returns the right hash of the file at path and, when stored is not it,
-// the old algorithm that made stored from these same bytes ("" for none).
-func fhJudge(ctx context.Context, path string, size int64, stored string) (hash, class string, err error) {
+// fhJudge returns the right hash and the size of the file at path and, when
+// stored is not that hash, the old algorithm that made stored from these same
+// bytes ("" for none).
+func fhJudge(ctx context.Context, path, stored string) (hash string, size int64, class string, err error) {
 	before, err := os.Stat(path)
 	if err != nil {
-		return "", "", err
+		return "", 0, "", err
 	}
 	if !before.Mode().IsRegular() {
-		return "", "", fmt.Errorf("%s is not a regular file", path)
+		return "", 0, "", fmt.Errorf("%s is not a regular file", path)
 	}
-	if before.Size() != size {
-		return "", "", fmt.Errorf("%w: %d bytes on disk, %d on record", errFHSize, before.Size(), size)
-	}
+	size = before.Size()
 	if hash, err = filehash.BookFileHash(path); err != nil {
-		return "", "", err
+		return "", 0, "", err
 	}
 	if hash != stored {
 		if class, err = fhOldClass(ctx, path, size, stored); err != nil {
-			return "", "", err
+			return "", 0, "", err
 		}
 	}
 	after, err := os.Stat(path)
 	if err != nil {
-		return "", "", err
+		return "", 0, "", err
 	}
-	if after.Size() != before.Size() || !after.ModTime().Equal(before.ModTime()) || !os.SameFile(before, after) {
-		return "", "", fmt.Errorf("%s changed while it was read", path)
+	if after.Size() != size || !after.ModTime().Equal(before.ModTime()) || !os.SameFile(before, after) {
+		return "", 0, "", fmt.Errorf("%s changed while it was read", path)
 	}
-	return hash, class, nil
+	return hash, size, class, nil
 }
 
 func fhOldClass(ctx context.Context, path string, size int64, stored string) (string, error) {
@@ -307,7 +371,7 @@ func fhHeadHash(path string) (string, error) {
 }
 
 func fhFingerprint(r repairs.Row) string {
-	parts := []string{r.RowID, r.Class, r.Skipped, r.Current["file_path"], r.Current["file_hash"], r.Proposed["file_hash"]}
+	parts := []string{r.RowID, r.Class, r.Skipped, r.Current["file_path"], r.Current["file_hash"], r.Proposed["file_hash"], r.Proposed["file_size"]}
 	if d, ok := r.Detail.(*fhDecision); ok {
 		parts = append(parts, strconv.FormatInt(d.file.FileSize, 10), d.file.OriginalFileHash)
 	}
@@ -321,5 +385,5 @@ func (f *fileHashFixer) Apply(_ context.Context, w *repairs.Writer, fresh repair
 	if !ok || d == nil {
 		return fmt.Errorf("%s: row %s carries no decision", fileHashFixerID, fresh.RowID)
 	}
-	return w.SetFileHash(d.file.BookID, &d.file, d.hash)
+	return w.SetFileHash(d.file.BookID, &d.file, d.hash, d.size)
 }

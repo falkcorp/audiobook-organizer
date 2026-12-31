@@ -26,6 +26,7 @@ import (
 	"github.com/oklog/ulid/v2"
 
 	"github.com/falkcorp/audiobook-organizer/internal/appdirs"
+	"github.com/falkcorp/audiobook-organizer/internal/audioext"
 	"github.com/falkcorp/audiobook-organizer/internal/authorcredit"
 	"github.com/falkcorp/audiobook-organizer/internal/authorjunk"
 	"github.com/falkcorp/audiobook-organizer/internal/authorname"
@@ -842,8 +843,12 @@ func recordSkipDecision(reason skipReason) {
 	}
 }
 
-// isExcludedPath checks whether a path matches any configured exclude pattern.
+// isExcludedPath checks whether a path matches any configured exclude pattern,
+// or is a file the app was still making.
 func isExcludedPath(path string) bool {
+	if audioext.IsScratch(path) {
+		return true
+	}
 	for _, pattern := range config.AppConfig.ExcludePatterns {
 		if pattern == "" {
 			continue
@@ -870,6 +875,9 @@ type Book struct {
 	Narrator  string
 	Language  string
 	Publisher string
+	// Description is the file's own blurb (metadata.Metadata.BookDescription).
+	// It only ever fills a book that has none.
+	Description string
 	// Year is the release year the AI filename parse returned, and nothing
 	// else sets it: the scan derives no year of its own. Only the queued
 	// library.ai-parse saver (saveAIFieldsToPrimary) reads it, as a gap-fill
@@ -946,6 +954,11 @@ type Book struct {
 	// (seriesFromTitle), not from a tag or the folder parse: a row whose
 	// title is held holds that position too (folderDerivedLocks).
 	positionFromTitle bool
+	// positionTagged is true when Position is from the file's tag for the
+	// number. albumTag is the file's album tag. Both say whether a book already
+	// in the library may take the number (scannedIdentity.numbers).
+	positionTagged bool
+	albumTag       string
 
 	// chapterSequence marks a book consolidateChapterGroups built from one
 	// chapter key, three or more files, every file short. That is proof it is
@@ -1656,6 +1669,8 @@ func ScanDirectoryParallel(ctx context.Context, rootDir string, workers int, sca
 				}
 			}
 
+			localBooks = readRefusedAsOwners(ctx, localBooks)
+
 			// Merge results
 			if len(localBooks) > 0 {
 				mu.Lock()
@@ -1695,7 +1710,7 @@ func ScanDirectoryParallel(ctx context.Context, rootDir string, workers int, sca
 		}
 	}
 
-	return books, nil
+	return onePerOwner(books), nil
 }
 
 // scannedBookDuration is the duration a scan may write to Book.Duration from mi:
@@ -2169,12 +2184,14 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 				if bm.Publisher != "" {
 					books[idx].Publisher = bm.Publisher
 				}
+				books[idx].Description = bm.Description
 				if bm.SeriesName != "" {
 					books[idx].Series = bm.SeriesName
 				}
 				if bm.SeriesPosition > 0 {
 					books[idx].Position = bm.SeriesPosition
 				}
+				books[idx].albumTag, books[idx].positionTagged = bm.Album, bm.PositionTagged
 			}
 			// Compute hash from first file for dedup
 			if h, herr := ComputeFileHash(firstFile); herr == nil {
@@ -2295,12 +2312,14 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 				if bm.Publisher != "" {
 					books[idx].Publisher = bm.Publisher
 				}
+				books[idx].Description = bm.Description
 				if bm.SeriesName != "" {
 					books[idx].Series = bm.SeriesName
 				}
 				if bm.SeriesPosition > 0 {
 					books[idx].Position = bm.SeriesPosition
 				}
+				books[idx].albumTag, books[idx].positionTagged = bm.Album, bm.PositionTagged
 				fallbackUsed = bm.Title == "" || bm.PrimaryAuthor() == ""
 			}
 		} else {
@@ -2358,6 +2377,7 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 					if meta.Publisher != "" {
 						books[idx].Publisher = meta.Publisher
 					}
+					books[idx].Description = meta.BookDescription()
 					seriesGuessDropped = singleFileSeries(&books[idx], meta, filePath, exts)
 					// Propagate custom organizer tags for re-linking
 					if meta.BookOrganizerID != "" {
@@ -2795,7 +2815,7 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 			// Queued. The operation saves its own results and stamps the scan
 			// cache for each book it attempts.
 		case errors.Is(err, ErrAIParseEnqueueUnavailable):
-			runAIBatchPhase(ctx, aiParser, books, aiCandidates, scanLog, saveBookAndReportPath).ReportTo(warnAI)
+			runInlineAIParse(ctx, aiParser, books, aiCandidates, scanLog).ReportTo(warnAI)
 		default:
 			// Only the candidates that were NOT accepted. The chunks already
 			// queued cannot be recalled, and parsing them inline as well would
@@ -2804,7 +2824,7 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 			scanLog.Warn("failed to queue AI parsing after %d of %d candidate(s) (%v); parsing the remaining %d inline",
 				queued, len(aiCandidates), err, len(remaining))
 			if len(remaining) > 0 {
-				runAIBatchPhase(ctx, aiParser, books, remaining, scanLog, saveBookAndReportPath).ReportTo(warnAI)
+				runInlineAIParse(ctx, aiParser, books, remaining, scanLog).ReportTo(warnAI)
 			}
 		}
 	}
@@ -3405,7 +3425,7 @@ func createBookFiles(bookFilePath string, segmentFiles []string, scanLog logger.
 				continue
 			}
 			ext := strings.ToLower(filepath.Ext(entry.Name()))
-			if path := filepath.Join(scanDir, entry.Name()); audioExts[ext] && !takenOffItsBook(getStore(), path, entry, scanLog) {
+			if path := filepath.Join(scanDir, entry.Name()); audioExts[ext] && !audioext.IsScratch(path) && !takenOffItsBook(getStore(), path, entry, scanLog) {
 				segmentFiles = append(segmentFiles, path)
 			}
 		}
@@ -4490,6 +4510,17 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 		if book.Position > 0 {
 			seriesSequence = &book.Position
 		}
+		// A number with a fraction keeps it beside its whole part, as an edit
+		// does (audiobooks.applySeriesPosition).
+		var seriesPositionRaw *string
+		if seriesSequence != nil || seriesID != nil && !hold.series {
+			base := filepath.Base(book.FilePath)
+			seriesPositionRaw = nullablePtr(metadata.PositionWithFraction(book.Position,
+				strings.TrimSuffix(base, filepath.Ext(base)), filepath.Base(filepath.Dir(book.FilePath)), book.Title))
+			if seriesPositionRaw != nil {
+				seriesSequence = &book.Position
+			}
+		}
 		var duration *int
 		if book.Duration > 0 {
 			duration = &book.Duration
@@ -4507,6 +4538,7 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 			AuthorID:          authorID,
 			SeriesID:          seriesID,
 			SeriesSequence:    seriesSequence,
+			SeriesPositionRaw: seriesPositionRaw,
 			FilePath:          book.FilePath,
 			Format:            strings.TrimPrefix(book.Format, "."),
 			Duration:          duration,
@@ -4514,6 +4546,7 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 			Narrator:          nullablePtr(book.Narrator),
 			Language:          nullablePtr(book.Language),
 			Publisher:         nullablePtr(book.Publisher),
+			Description:       nullablePtr(book.Description),
 			ASIN:              nullablePtr(book.ASIN),
 			OpenLibraryID:     nullablePtr(book.OpenLibraryID),
 			HardcoverID:       nullablePtr(book.HardcoverID),
@@ -4916,7 +4949,7 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 				// the whole point of the lock.
 				unlockPath()
 				if err == nil {
-					listedTitlesFrom(ctx).add(createdBook, book.Author)
+					listedTitlesFrom(ctx).add(createdBook, book.Author, book.Series)
 					// The id is spent: a later create for this book (its row
 					// deleted and re-imported) mints and locks a fresh one.
 					book.newRowID = ""
@@ -5398,7 +5431,7 @@ func seriesFromTitle(b *Book) {
 		}
 	}
 	series, position := matcher.IdentifySeries(b.Title, b.FilePath, b.Author)
-	if b.Series == "" && !metadata.SameBookName(series, b.Title) && !taglineTitle(series, b.Title) {
+	if b.Series == "" && !metadata.NamesNoSeries(series) && !metadata.SameBookName(series, b.Title) && !taglineTitle(series, b.Title) {
 		b.Series = series
 	}
 	if b.Position == 0 && position > 0 {
@@ -5804,6 +5837,9 @@ func applyScannerFields(dst *database.Book, scanned *database.Book, locked map[s
 		dst.SeriesID = scanned.SeriesID
 	}
 	if scanned.SeriesSequence != nil && *scanned.SeriesSequence != 0 && !locked[database.FieldKeySeriesPosition] {
+		if dst.SeriesSequence == nil || *dst.SeriesSequence != *scanned.SeriesSequence {
+			dst.SeriesPositionRaw = scanned.SeriesPositionRaw // the old fraction is of the old number
+		}
 		dst.SeriesSequence = scanned.SeriesSequence
 	}
 	// The work is derived from the title and author (lookupWorkID /
@@ -5823,6 +5859,12 @@ func applyScannerFields(dst *database.Book, scanned *database.Book, locked map[s
 	}
 	if scanned.Publisher != nil && !locked[database.FieldKeyPublisher] {
 		dst.Publisher = scanned.Publisher
+	}
+	// Gap-fill only: a stored description came from a provider or a person, and
+	// both are better than the text a file was made with.
+	if scanned.Description != nil && !locked[database.FieldKeyDescription] &&
+		(dst.Description == nil || strings.TrimSpace(*dst.Description) == "") {
+		dst.Description = scanned.Description
 	}
 	if scanned.ASIN != nil && !locked[database.FieldKeyASIN] {
 		dst.ASIN = scanned.ASIN
@@ -5874,7 +5916,7 @@ func listAudioFilesInDir(dirPath string, supportedExts []string) []string {
 	}
 	var files []string
 	for _, e := range entries {
-		if !e.IsDir() && extSet[strings.ToLower(filepath.Ext(e.Name()))] {
+		if !e.IsDir() && extSet[strings.ToLower(filepath.Ext(e.Name()))] && !audioext.IsScratch(e.Name()) {
 			files = append(files, filepath.Join(dirPath, e.Name()))
 		}
 	}

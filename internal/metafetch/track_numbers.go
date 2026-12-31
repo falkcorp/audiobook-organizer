@@ -4,11 +4,17 @@
 package metafetch
 
 import (
+	"context"
+	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
+	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/filehash"
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 )
 
@@ -16,6 +22,90 @@ import (
 type fileTrack struct {
 	num, total int    // for the generated chapter title; num 0 when unknown
 	tag        string // the "track" tag to write; "" leaves the file's own alone
+}
+
+// copiesOf gives, for each file, the index of the file it is a copy of, or its
+// own. The app plays one of a set of copies and finds the set by equal checksums,
+// or by equal names, sizes and lengths. Tags that differ between copies end that,
+// and the book then plays every copy: a 4 hour book with three copies became 12
+// hours (2026-12-30).
+func copiesOf(book *database.Book, files []database.BookFile) []int {
+	skipped := map[string]bool{}
+	for _, f := range database.SplitOwnFolderFiles(book, files).Copies {
+		skipped[f.ID] = true
+	}
+	original := make([]int, len(files))
+	for i := range files {
+		original[i] = i
+		if len(skipped) == 0 {
+			continue
+		}
+		for j := range i {
+			// Only a pair the app itself treats as copies: it knows reasons from the
+			// whole book why two alike files are not.
+			if original[j] == j && (skipped[files[i].ID] || skipped[files[j].ID]) && database.IsBookFileCopy(files[i], files[j]) {
+				original[i] = j
+				break
+			}
+		}
+	}
+	return original
+}
+
+// withChecksums returns files with the checksum filled in where a record has none
+// and another file of the book has the same size on disk. Without it copiesOf
+// misses that copy, and the write then makes the two differ for good. The records
+// themselves are left alone: the tag write stores each file's new checksum.
+func (mfs *Service) withChecksums(ctx context.Context, files []database.BookFile) []database.BookFile {
+	sizes := make([]int64, len(files))
+	count := map[int64]int{}
+	for i, f := range files {
+		if st, err := os.Stat(f.FilePath); err == nil && st.Mode().IsRegular() {
+			sizes[i] = st.Size()
+			count[sizes[i]]++
+		}
+	}
+	var missing []int
+	for i, f := range files {
+		if f.FileHash == "" && count[sizes[i]] > 1 && sizes[i] > 0 {
+			missing = append(missing, i)
+		}
+	}
+	if len(missing) == 0 {
+		return files
+	}
+	out := slices.Clone(files)
+	mfs.runFileWrites(ctx, len(missing), func(n int) {
+		i := missing[n]
+		hash, err := filehash.BookFileHash(out[i].FilePath)
+		if err != nil {
+			trackNumberLog.Warn("no checksum for %s, a copy of it may get its own track number: %v",
+				logger.SanitizeLogValue(out[i].FilePath), err)
+			return
+		}
+		out[i].FileHash, out[i].FileSize = hash, sizes[i]
+	})
+	return out
+}
+
+// numberOriginals is numberTracks over the files that are no copies (copiesOf);
+// a copy gets its original's number.
+func numberOriginals(original []int, paths []string, tags []metadata.TagPlacement) (tracks []fileTrack, incomplete bool) {
+	var ownPaths []string
+	var ownTags []metadata.TagPlacement
+	at := make([]int, len(original))
+	for i, o := range original {
+		if o == i {
+			at[i] = len(ownPaths)
+			ownPaths, ownTags = append(ownPaths, paths[i]), append(ownTags, tags[i])
+		}
+	}
+	own, incomplete := numberTracks(ownPaths, ownTags)
+	tracks = make([]fileTrack, len(original))
+	for i, o := range original {
+		tracks[i] = own[at[o]]
+	}
+	return tracks, incomplete
 }
 
 // numberTracks decides the track number of every file of a book, given in play

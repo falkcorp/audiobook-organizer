@@ -579,7 +579,12 @@ var renameSyncLog = logger.New("metafetch.rename")
 // returned. Re-running the ModifyBook closure is idempotent: a row already at
 // newPath is a skipped write, not a failure.
 func (mfs *Service) persistRenamedBookPath(ctx context.Context, id string, book *database.Book, oldPath, newPath string) error {
-	rec := organizer.RenamePathWriteFailure{BookID: id, OldPath: oldPath, NewPath: newPath}
+	return mfs.persistMovedBookPath(ctx, book, organizer.RenamePathWriteFailure{BookID: id, OldPath: oldPath, NewPath: newPath})
+}
+
+// persistMovedBookPath is persistRenamedBookPath for the move rec describes.
+func (mfs *Service) persistMovedBookPath(ctx context.Context, book *database.Book, rec organizer.RenamePathWriteFailure) error {
+	id, newPath := rec.BookID, rec.NewPath
 	err := mfs.writeMovedPath(ctx, rec, func() error {
 		res, err := mfs.db.ModifyBook(id, func(fresh *database.Book) error {
 			if fresh.FilePath == newPath {
@@ -712,6 +717,11 @@ func (mfs *Service) runApplyPipeline(ctx context.Context, id string, book *datab
 
 	if len(entries) > 0 && rename && !hasCheckpoint(mfs.db, id, phaseRename) &&
 		!organizer.ApplyRenameBlocked(mfs.db, id, targetPathsOf(entries)) {
+		sharers, err := mfs.sharersOf(book, entries)
+		if err != nil {
+			mfs.recordRenameOutcome(ctx, id, err)
+			return tagWriteResult{}, fmt.Errorf("rename files: %w", err)
+		}
 		renameResult, renameErr := RenameFiles(entries, applyCollisionPolicy(mfs.db, id))
 		// Even when RenameFiles returns an error, entries in
 		// renameResult.Succeeded have physically moved on disk — their DB
@@ -792,6 +802,7 @@ func (mfs *Service) runApplyPipeline(ctx context.Context, id string, book *datab
 				dbSyncErrs = append(dbSyncErrs, err)
 			}
 		}
+		dbSyncErrs = append(dbSyncErrs, mfs.followMovedFiles(ctx, sharers, renameResult)...)
 
 		// A file that moved on disk but whose new path did not reach the
 		// database is a failed rename: return it before the checkpoint.
@@ -1030,7 +1041,7 @@ func (mfs *Service) writeBackForBookTallied(ctx context.Context, id string, segm
 		book = libCopy
 	}
 
-	// The original book's credits, since that's where ApplyMetadataCandidate
+	// The original book's credits, since that's where ApplyMetadataCandidateWithOptions
 	// stores the updated associations.
 	artistStr, narratorStr := PeopleTags(mfs.db, originalBook)
 
@@ -1094,7 +1105,11 @@ func (mfs *Service) writeBackForBookTallied(ctx context.Context, id string, segm
 		if err := ctx.Err(); err != nil {
 			return 0, err // not every file was read
 		}
-		tracks, incomplete := numberTracks(paths, placed)
+		original := copiesOf(book, mfs.withChecksums(ctx, activeFiles))
+		if err := ctx.Err(); err != nil {
+			return 0, err // not every checksum was read
+		}
+		tracks, incomplete := numberOriginals(original, paths, placed)
 		if incomplete {
 			trackNumberLog.Warn("book %s (%s) is missing parts: its %d files keep their own track numbers",
 				book.ID, logger.SanitizeLogValue(book.Title), totalTracks)
@@ -1104,6 +1119,9 @@ func (mfs *Service) writeBackForBookTallied(ctx context.Context, id string, segm
 			read[i].track = tracks[i]
 			if !replaceable[i] {
 				read[i].title = strings.TrimSpace(activeFiles[i].Title)
+			}
+			if o := original[i]; o != i { // o < i: already decided
+				read[i].title = read[o].title
 			}
 			tagsOf[activeFiles[i].ID] = &read[i]
 		}
@@ -1157,7 +1175,10 @@ func (mfs *Service) writeBackForBookTallied(ctx context.Context, id string, segm
 			own := tagsOf[bf.ID]
 			cur, curErr := own.cur, own.err
 			generated := "" // a file with no number keeps its title
-			if own.track.num > 0 {
+			switch {
+			case own.track.num > 0 && own.track.total == 1:
+				generated = bookTitle // every file is a copy of one
+			case own.track.num > 0:
 				generated = generatedChapterTitle(own.track.num, own.track.total, bookTitle)
 			}
 
@@ -1217,80 +1238,57 @@ func (mfs *Service) writeBackForBookTallied(ctx context.Context, id string, segm
 			}
 		})
 	} else {
-		// One file record or none: write to book.FilePath, or, when that is a
-		// folder, to the book's own files in it (ownFilesInFolder).
-		target, dirFiles, ownErr := mfs.ownFilesInFolder(book, bookFiles, activeFiles, bfErr)
-		if ownErr != nil {
-			return 0, ownErr
+		// One file record or none: the recorded file and a second copy at
+		// book.FilePath, or a record-less folder's own files (FilesToWrite). A
+		// write of selected files takes just the selected record's.
+		if bfErr != nil {
+			return 0, fmt.Errorf("write-back for book %s: its file records could not be read: %w", book.ID, bfErr)
 		}
-		if mfs.isProtectedPath(target) {
-			slog.Debug("skipping write-back for protected path", "path", target)
-			skippedN.Add(1)
-		} else {
-			fullTagMap := mfs.BuildFullTagMap(book, bookTitle, bookTitle, artistStr, narratorStr, year, "")
-			// Filter out tags whose current on-disk value already
-			// matches the DB state, so a re-run of bulk write-back
-			// is near-free when nothing actually changed.
-			// filterUnchangedTags covers composer (narrator-sourced
-			// in our convention), so the filter no-ops on unchanged
-			// books instead of always-writing because of that key.
-			// FilterUnchangedTags only READS fullTagMap and returns a new map
-			// (filterTagsAgainst), so the concurrent writers below can share it.
-			if len(dirFiles) > 0 {
-				// book.FilePath is a directory — write to each audio file found inside.
-				slog.Info("write-back is a directory; writing to audio file(s) inside", "path", book.FilePath, "file", len(dirFiles))
-				pt.AddFiles(len(dirFiles))
-				mfs.runFileWrites(ctx, len(dirFiles), func(i int) {
-					f := dirFiles[i]
-					if mfs.isProtectedPath(f) {
-						slog.Debug("skipping write-back for protected file", "value", f)
-						skippedN.Add(1)
-						return
-					}
-					fm := withClearedTags(f, FilterUnchangedTags(f, fullTagMap), cleared)
-					if len(fm) == 0 {
-						matchedN.Add(1)
-						slog.Debug("write-back all tags match, skipping", "value", f)
-						return
-					}
-					if err := mfs.writeFileTagsSafe(ctx, f, fm, mfs.bookFileWriteOpts(f), opConfig); errors.Is(err, tagger.ErrProtectedPathWrite) {
-						logProtectedWriteSkip(f, err)
-						skippedN.Add(1)
-					} else if err != nil {
-						slog.Warn("write-back failed for file",
-							"path", f, "error", err,
-							"book_id", book.ID, "book_title", book.Title,
-							"tag_keys", sortedKeys(fm))
-						failedN.Add(1)
-						tally.fail(f, "", err)
-					} else {
-						slog.Info("wrote metadata back to", "path", f)
-						writtenN.Add(1)
-						tally.ok()
-					}
-				})
-			} else {
-				pt.AddFiles(1)
-				fm := withClearedTags(target, FilterUnchangedTags(target, fullTagMap), cleared)
-				if len(fm) == 0 {
-					matchedN.Add(1)
-					slog.Debug("write-back all tags match, skipping", "path", target)
-				} else if err := mfs.writeFileTagsSafe(ctx, target, fm, mfs.bookFileWriteOpts(target), opConfig); errors.Is(err, tagger.ErrProtectedPathWrite) {
-					logProtectedWriteSkip(target, err)
-					skippedN.Add(1)
-				} else if err != nil {
-					slog.Warn("write-back failed for file",
-						"path", target, "error", err,
-						"book_id", book.ID, "book_title", book.Title,
-						"tag_keys", sortedKeys(fm))
-					failedN.Add(1)
-					tally.fail(target, "", err)
-				} else {
-					writtenN.Add(1)
-					tally.ok()
-				}
+		var targets []string
+		if len(segmentFilter) > 0 {
+			targets = []string{activeFiles[0].FilePath}
+		} else if targets, err = FilesToWrite(mfs.db, book, bookFiles); err != nil {
+			return 0, err
+		}
+		if len(activeFiles) == 1 && len(targets) > 1 {
+			writeBackLog.Info("write-back for book %s: its path %s is another file than its record's; both are written",
+				logger.SanitizeLogValue(book.ID), logger.SanitizeLogValue(book.FilePath))
+		}
+		// FilterUnchangedTags only READS fullTagMap and returns a new map
+		// (filterTagsAgainst), so the concurrent writers below can share it. It
+		// drops the tags a file already holds, so a re-run of the bulk write-back
+		// is near-free when nothing changed.
+		fullTagMap := mfs.BuildFullTagMap(book, bookTitle, bookTitle, artistStr, narratorStr, year, "")
+		pt.AddFiles(len(targets))
+		mfs.runFileWrites(ctx, len(targets), func(i int) {
+			f := targets[i]
+			if mfs.isProtectedPath(f) {
+				slog.Debug("skipping write-back for protected file", "path", f)
+				skippedN.Add(1)
+				return
 			}
-		}
+			fm := withClearedTags(f, FilterUnchangedTags(f, fullTagMap), cleared)
+			if len(fm) == 0 {
+				matchedN.Add(1)
+				slog.Debug("write-back all tags match, skipping", "path", f)
+				return
+			}
+			if err := mfs.writeFileTagsSafe(ctx, f, fm, mfs.bookFileWriteOpts(f), opConfig); errors.Is(err, tagger.ErrProtectedPathWrite) {
+				logProtectedWriteSkip(f, err)
+				skippedN.Add(1)
+			} else if err != nil {
+				slog.Warn("write-back failed for file",
+					"path", f, "error", err,
+					"book_id", book.ID, "book_title", book.Title,
+					"tag_keys", sortedKeys(fm))
+				failedN.Add(1)
+				tally.fail(f, "", err)
+			} else {
+				slog.Info("wrote metadata back to", "path", f)
+				writtenN.Add(1)
+				tally.ok()
+			}
+		})
 	}
 	pt.Since(PhaseTags, tagsStart)
 	writtenCount := int(writtenN.Load())
@@ -1325,25 +1323,39 @@ func (mfs *Service) writeBackForBookTallied(ctx context.Context, id string, segm
 						logger.SanitizeLogValue(book.ID), logger.SanitizeLogValue(sib.ID))
 					continue
 				}
-				tagMap := mfs.BuildTagMap(bookTitle, bookTitle, artistStr, narratorStr, year, "")
-				setGenreTag(tagMap, originalBook)
-				tagMap = withClearedTags(sib.FilePath, FilterUnchangedTags(sib.FilePath, tagMap), linkedCopyCleared(cleared))
-				if len(tagMap) == 0 {
-					continue // tags already match, nothing to write
-				}
-				// Same guarded write as the book's own files: a sibling under a
-				// protected directory inside RootDir is refused, not rewritten.
-				if err := mfs.writeFileTagsSafe(ctx, sib.FilePath, tagMap, mfs.bookFileWriteOpts(sib.FilePath), opConfig); errors.Is(err, tagger.ErrProtectedPathWrite) {
-					logProtectedWriteSkip(sib.FilePath, err)
-					skippedProtected++
-				} else if err != nil {
-					slog.Warn("write-back failed for version-linked", "path", sib.FilePath, "error", err)
+				sibFiles, sibErr := mfs.linkedCopyFiles(&sib)
+				if sibErr != nil {
+					writeBackLog.Warn("write-back for book %s: linked copy %s is not written: %v",
+						logger.SanitizeLogValue(book.ID), logger.SanitizeLogValue(sib.ID), sibErr)
 					failedCount++
-					tally.fail(sib.FilePath, "", err)
-				} else {
-					writtenCount++
-					tally.ok()
-					slog.Info("wrote metadata to version-linked copy", "path", sib.FilePath)
+					tally.fail(sib.FilePath, "", sibErr)
+					continue
+				}
+				for _, f := range sibFiles {
+					if mfs.isProtectedPath(f) {
+						skippedProtected++
+						continue
+					}
+					tagMap := mfs.BuildTagMap(bookTitle, bookTitle, artistStr, narratorStr, year, "")
+					setGenreTag(tagMap, originalBook)
+					tagMap = withClearedTags(f, FilterUnchangedTags(f, tagMap), linkedCopyCleared(cleared))
+					if len(tagMap) == 0 {
+						continue // tags already match, nothing to write
+					}
+					// Same guarded write as the book's own files: a sibling under a
+					// protected directory inside RootDir is refused, not rewritten.
+					if err := mfs.writeFileTagsSafe(ctx, f, tagMap, mfs.bookFileWriteOpts(f), opConfig); errors.Is(err, tagger.ErrProtectedPathWrite) {
+						logProtectedWriteSkip(f, err)
+						skippedProtected++
+					} else if err != nil {
+						slog.Warn("write-back failed for version-linked", "path", f, "error", err)
+						failedCount++
+						tally.fail(f, "", err)
+					} else {
+						writtenCount++
+						tally.ok()
+						slog.Info("wrote metadata to version-linked copy", "path", f)
+					}
 				}
 			}
 		}
@@ -1417,6 +1429,38 @@ func (mfs *Service) writeBackForBookTallied(ctx context.Context, id string, segm
 	return writtenCount, nil
 }
 
+// linkedCopyFiles is the files of a linked copy whose path is a file: its own
+// path, and the file its only record names. One outside the library folder is
+// left out, like a copy there. A copy with several records is written at its
+// path alone.
+//
+// One that is not on disk is left out too. Two entries can name one file, and
+// when this book's rename moved it the other has nothing left to write. Until
+// 2026-12-30 that counted as a failed file and kept this book pending for good.
+func (mfs *Service) linkedCopyFiles(sib *database.Book) ([]string, error) {
+	rows, err := mfs.db.GetBookFiles(sib.ID)
+	if err != nil {
+		return nil, fmt.Errorf("read the files of book %s: %w", sib.ID, err)
+	}
+	files := []string{sib.FilePath}
+	if len(presentRows(rows)) <= 1 {
+		if files, err = FilesToWrite(mfs.db, sib, rows); err != nil {
+			return nil, err
+		}
+	}
+	return slices.DeleteFunc(files, func(f string) bool {
+		if !pathUnderRoot(f, libroot.Dir()) {
+			return true
+		}
+		if _, err := os.Stat(f); !os.IsNotExist(err) {
+			return false
+		}
+		writeBackLog.Warn("linked copy %s names %s, which is not on disk; nothing to write there",
+			logger.SanitizeLogValue(sib.ID), logger.SanitizeLogValue(f))
+		return true
+	}), nil
+}
+
 // dropProtectedRenameEntries removes every rename entry whose source lies
 // under a protected (iTunes/import) tree, warning for each. The embed and tag
 // legs already skipped such files one path at a time; the rename leg trusted
@@ -1434,52 +1478,6 @@ func (mfs *Service) dropProtectedRenameEntries(bookID string, entries []FileRena
 		kept = append(kept, e)
 	}
 	return kept
-}
-
-// ownFilesInFolder resolves what a write-back of a book with at most one
-// present file record writes: target alone, or files when target is a folder
-// with no record to name the book's files.
-//
-// A folder can hold other books' files too, so it is never taken as the list
-// of this book's files when the records say otherwise:
-//
-//   - one record: that file, and nothing else in the folder. Until 2026-12-22
-//     every audio file in the folder got this book's tags, and two books
-//     sharing a folder rewrote each other's files on every write-back;
-//   - records that are all missing, or unreadable: an error, because which
-//     files are the book's is not known;
-//   - no records at all: the folder's files, less those another book or a
-//     retired version records.
-//
-// active is rows without the missing ones, after any segment filter.
-func (mfs *Service) ownFilesInFolder(book *database.Book, rows, active []database.BookFile, rowsErr error) (target string, files []string, err error) {
-	if fi, statErr := os.Stat(book.FilePath); statErr != nil || !fi.IsDir() {
-		return book.FilePath, nil, nil
-	}
-	switch {
-	case rowsErr != nil:
-		return "", nil, fmt.Errorf("write-back for book %s: its path is a folder and its file records could not be read: %w", book.ID, rowsErr)
-	case len(active) == 1:
-		return active[0].FilePath, nil, nil
-	case len(rows) > 0:
-		return "", nil, fmt.Errorf("write-back for book %s: its path is a folder and all %d of its recorded files are missing", book.ID, len(rows))
-	}
-	for _, f := range AudioFilesInDir(book.FilePath) {
-		held, rowErr := mfs.db.BookFilesAtPath(f)
-		if rowErr != nil {
-			return "", nil, fmt.Errorf("write-back for book %s: could not check which book owns %s: %w", book.ID, f, rowErr)
-		}
-		if i := slices.IndexFunc(held, func(r database.BookFile) bool { return r.Retired || r.BookID != book.ID }); i >= 0 {
-			writeBackLog.Info("write-back for book %s leaves %s alone: it is recorded on book %s (retired version: %t)",
-				logger.SanitizeLogValue(book.ID), logger.SanitizeLogValue(f), logger.SanitizeLogValue(held[i].BookID), held[i].Retired)
-			continue
-		}
-		files = append(files, f)
-	}
-	if len(files) == 0 {
-		return "", nil, fmt.Errorf("write-back for book %s: its path is a folder with no audio file of its own", book.ID)
-	}
-	return book.FilePath, files, nil
 }
 
 // acknowledgeTags is called only for a whole-book operation. A successful

@@ -122,8 +122,13 @@ test.describe('Error Handling', () => {
     // Arrange: mockEventSource (through setupMockApi) already installed the core
     // event stream mock on this page; asking again returns the same handle.
     const events = await mockCoreEvents(page);
-    await openLibrary(page);
+    const [book] = generateTestBooks(1);
+    await openLibrary(page, { books: [book] });
     await expect.poll(() => events.openCount()).toBeGreaterThan(0);
+    // The shell opens the stream before the library page has loaded, and a slow
+    // start can look like an idle network in between. The page only announces a
+    // recovery from a drop it saw itself, so wait until it is on screen.
+    await expect(page.getByText(book.title).first()).toBeVisible();
 
     // Act: the connection drops. The client waits out its backoff (3 s base,
     // jittered) and reopens; the shim answers the reopen with a fresh stream.
@@ -142,12 +147,10 @@ test.describe('Error Handling', () => {
     await openLibrary(page, { failures: { importFile: 500 } });
 
     // Act
-    await page.getByRole('button', { name: 'Import Files' }).first().click();
-    await page.getByLabel('Import file path').fill('/books/broken.m4b');
-    await page
-      .getByRole('dialog', { name: 'Import Audiobook File' })
-      .getByRole('button', { name: 'Import' })
-      .click();
+    await page.getByRole('button', { name: 'Import', exact: true }).first().click();
+    await page.getByLabel('Absolute path').fill('/books/broken.m4b');
+    await page.getByRole('radio', { name: /^One book/ }).check();
+    await page.getByRole('button', { name: 'Start import' }).click();
 
     // Assert
     await expect(page.getByText(/Failed to import/i).first()).toBeVisible();

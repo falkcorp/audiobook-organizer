@@ -42,3 +42,15 @@ folder named.
 Preview writes nothing (compare the store before and after); two imports of one folder make one
 book; a client that hangs up does not leave a half-made book; partial download, nested audio, a
 link out of the root, a duplicate; a hidden pending folder is not listed.
+
+## As built
+
+- `PlanFolder` does the quick checks and does not read the files through, so a preview of a large
+  folder answers at once. Damaged files and hard links to files the library has show at
+  `import_book`, which refuses before it creates anything. For the same reason the preview shows
+  no length.
+- The preview keeps a print of the files' names, sizes and times. `import_book` refuses when it
+  no longer fits.
+- `import_book` waits 45 seconds, then answers "importing". The job id is the preview id. Jobs are
+  kept in memory: the last 20 finished ones of each person, until a restart.
+- The route and the tools share `ImportFolderHandler.Import`.

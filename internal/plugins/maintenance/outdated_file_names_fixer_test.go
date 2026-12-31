@@ -117,6 +117,21 @@ func TestOutdatedNamesFixer_ListsTheBooksWhoseFilesHoldAnotherName(t *testing.T)
 	require.Equal(t, onSkipOutside, rows["outside"].Skipped)
 }
 
+// The author is compared with the album artist first, so the row has to show that
+// one: the artist can be right already.
+func TestOutdatedNamesFixer_ShowsTheNameItCompared(t *testing.T) {
+	l := newONLibrary(t)
+	set := func(name, tag, v string) {
+		require.NoError(t, metadata.WriteSingleTagContextVia(tagger.WithoutBackup(context.Background()), nil, filepath.Join(l.root, name+".m4b"), tag, v))
+	}
+	set("renamed", "ARTIST", "Bob Kane")
+	set("renamed", "ALBUMARTIST", "Bill Finger")
+
+	_, rows := l.plan(t)
+	require.Equal(t, "Bill Finger", rows["renamed"].Current["author"])
+	require.Equal(t, "Bob Kane", rows["renamed"].Proposed["author"])
+}
+
 // Apply writes no file: it marks the chosen books, and only those.
 func TestOutdatedNamesFixer_ApplyOnlyQueuesTheChosenBooks(t *testing.T) {
 	l := newONLibrary(t)
@@ -146,4 +161,47 @@ func TestOutdatedNamesFixer_ApplyOnlyQueuesTheChosenBooks(t *testing.T) {
 
 	_, rows := l.plan(t)
 	require.NotContains(t, rows, "renamed", "it is waiting for the writer now")
+}
+
+// Issue 6069: a book whose path and record name different files is listed while
+// either file holds the old name.
+func TestOutdatedNamesFixer_ReadsBothCopiesOfABook(t *testing.T) {
+	for _, stale := range []string{"record", "path"} {
+		t.Run(stale, func(t *testing.T) {
+			l := newONLibrary(t)
+			l.st.WaitForWarmup()
+			id := l.ids["renamed"]
+			recorded, second := filepath.Join(l.root, "renamed.m4b"), filepath.Join(l.root, "second.m4b")
+			data, err := os.ReadFile(recorded)
+			require.NoError(t, err)
+			require.NoError(t, os.WriteFile(second, data, 0o644))
+			_, err = l.st.ModifyBook(id, func(b *database.Book) error { b.FilePath = second; return nil })
+			require.NoError(t, err)
+			fresh, old := second, recorded
+			if stale == "path" {
+				fresh, old = recorded, second
+			}
+			ctx := tagger.WithoutBackup(context.Background())
+			require.NoError(t, metadata.WriteSingleTagContextVia(ctx, nil, fresh, "ARTIST", "Bob Kane"))
+			require.NoError(t, metadata.WriteSingleTagContextVia(ctx, nil, fresh, "SERIES", "Batman"))
+
+			_, rows := l.plan(t)
+			require.Contains(t, rows, "renamed")
+			require.Contains(t, rows["renamed"].Evidence, "file read: "+old)
+
+			require.NoError(t, metadata.WriteSingleTagContextVia(ctx, nil, old, "ARTIST", "Bob Kane"))
+			require.NoError(t, metadata.WriteSingleTagContextVia(ctx, nil, old, "SERIES", "Batman"))
+			_, rows = l.plan(t)
+			require.NotContains(t, rows, "renamed")
+		})
+	}
+}
+
+// Other punctuation or spacing of the same name is not listed.
+func TestOutdatedNamesFixer_SpellingIsNoOtherName(t *testing.T) {
+	l := newONLibrary(t)
+	l.book(t, l.root, "spelling", "Bill  Finger.", "Detective, Comics", nil, nil)
+	_, rows := l.plan(t)
+	require.NotContains(t, rows, "spelling")
+	require.Contains(t, rows, "never")
 }

@@ -8,8 +8,10 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -195,6 +197,9 @@ func witnessFiles(p *Package) []string {
 // selectors outside restore.go (isRestore), and //go:linkname lines naming a
 // guarded symbol.
 func witnessRefs(file, pkg string, isRestore bool) ([]string, error) {
+	if lacksImport(file, nil, witnessStoragePath) && spellsNone(file, nil, slices.Collect(maps.Keys(witnessReaders()))...) {
+		return nil, nil
+	}
 	fset := token.NewFileSet()
 	af, err := parser.ParseFile(fset, file, nil, parser.SkipObjectResolution|parser.ParseComments)
 	if err != nil {

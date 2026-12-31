@@ -95,7 +95,7 @@ func TestUndoLastApply_KeepsAnotherAppliesAuthorCredit(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, map[int]bool{aID: true, bID: true, c.ID: true, d.ID: true}, authorIDSet(t, pebble, book.ID), "both applies must land first")
 
-	_, err = svc.UndoLastApply(book.ID)
+	_, err = svc.UndoLastApply(book.ID, nil)
 	require.NoError(t, err, "undo apply2")
 	require.Equal(t, map[int]bool{aID: true, bID: true, c.ID: true}, authorIDSet(t, pebble, book.ID),
 		"undoing apply2 must remove only D; C belongs to apply1")
@@ -127,7 +127,7 @@ func TestUndoLastApply_ConcurrentCreditAddSurvives(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			_, undoErr = svc.UndoLastApply(book.ID)
+			_, undoErr = svc.UndoLastApply(book.ID, nil)
 		}()
 		go func() {
 			defer wg.Done()

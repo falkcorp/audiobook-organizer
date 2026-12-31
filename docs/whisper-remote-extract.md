@@ -238,6 +238,17 @@ body are **shared code** (`scripts/whisper_path_pipeline.py`,
 `whisper_path_pipeline.py`, `whisper_machine_id.py` and `whisper_decode_child.py`,
 in one folder. The Windows supervisor refuses to start without the three modules.
 
+### Silence probes
+
+A path job with `"silences": {"noise_db": -35, "min_s": 1.5}` and an `offset` is
+listened to and never transcribed: the worker cuts the clip as for any timed job, runs
+ffmpeg's `silencedetect` on it and answers
+`{"text": "", "error": null, "offset", "clip_seconds", "silences": [{"start", "end"}]}`,
+in seconds from the start of the clip. `noise_db` is -90 to -10, `min_s` 0.1 to 60; it
+cannot be combined with `segments`. It is how chapter breaks are looked for in a book
+that has no chapter list. `/health` says `path_silences: true`; the server never sends
+a probe to a worker that does not.
+
 ### Who can reach the worker (read this before binding wider)
 
 **The worker has no authentication.** It binds `127.0.0.1` by default, exactly like
@@ -270,7 +281,7 @@ it. The sets, from the raise sites:
 | `ffmpeg_timeout` | `extract_timeout`, `io_fault`, `os_io_error` |
 | `path_unmapped` | `not_absolute`, `dot_dot`, `not_under_prefix`, `root_unreadable`, `symlink_escape`, `path_map_unset`, `path_map_invalid`, `mapping_failed`, `source_unreadable` |
 | `path_unrepresentable` | `bad_character`, `component_too_long`, `reserved_name`, `trailing_dot_or_space` |
-| `bad_request` | `job_not_object`, `path_invalid`, `path_too_long`, `seconds_invalid` |
+| `bad_request` | `job_not_object`, `path_invalid`, `path_too_long`, `seconds_invalid`, `offset_invalid`, `offset_past_end`, `segments_invalid`, `silences_invalid` |
 | `decoder_killed` | `killed_by_signal`, `not_reaped` |
 | `decoder_crashed` | `died_on_clip`, `wrong_answer` |
 | `worker_misconfigured` | `exited_during_start`, `ffmpeg_missing`, `model_load_failed`, `pinned_model_mismatch`, `process_start_failed`, `protocol_error`, `start_timeout`, `spawn_failed`, `temp_wav_unusable` |

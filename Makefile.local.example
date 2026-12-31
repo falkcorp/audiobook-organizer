@@ -102,8 +102,7 @@ DEPLOY_URL := https://$(lastword $(subst @, ,$(DEPLOY_HOST))):8484
 # The build itself lives in the committed Makefile (`make build-linux`): it owns
 # the tags (including `pprof`, listener off unless ABK_PPROF_ADDR is set), the
 # flags and the web-build prerequisite, so this file repeats NO `go build` line.
-# Cross-compiling CGO (fts5/native_taglib) from macOS requires:
-# brew install filosottile/musl-cross/musl-cross
+# It builds without CGO, so no cross-compiler is needed.
 # GO_BUILD_TAGS / GO_BUILD_FLAGS / GO_LDFLAGS are defined in the committed
 # Makefile ABOVE its `-include Makefile.local`, so an assignment in this file
 # is read after them and DOES override them. Don't, unless you mean the deploy

@@ -1817,6 +1817,33 @@ func TestUpdateAudiobook_NameMatchingAStaleShownSeriesShowsTheRowsName(t *testin
 	requireLocksAndHistoryMatchGET(t, store, book.ID, "stale shown")
 }
 
+// Unlocking a field opens it to the lock guards: the override value goes with the flag,
+// and the book keeps the value it showed. The padlock sends locked:false, the API also
+// takes unlock_overrides.
+func TestUpdateAudiobook_UnlockOpensTheFieldForTheGuards(t *testing.T) {
+	for name, unlock := range map[string]map[string]any{
+		"unlock_overrides": {"unlock_overrides": []any{"publisher"}},
+		"locked:false":     {"overrides": map[string]any{"publisher": map[string]any{"locked": false}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			store, book, _, _ := caseFixture(t, false)
+			svc := audiobooks.NewAudiobookUpdateService(store)
+			_, err := svc.UpdateAudiobook(context.Background(), book.ID, map[string]any{"publisher": "Wayne Press"})
+			require.NoError(t, err)
+			require.Contains(t, lockedKeys(t, store, book.ID), database.FieldKeyPublisher, "fixture: publisher locked")
+
+			_, err = svc.UpdateAudiobook(context.Background(), book.ID, unlock)
+			require.NoError(t, err)
+
+			require.NotContains(t, lockedKeys(t, store, book.ID), database.FieldKeyPublisher)
+			require.Nil(t, fieldStates(t, store, book.ID)[database.FieldKeyPublisher].OverrideValue)
+			got, err := store.GetBookByID(book.ID)
+			require.NoError(t, err)
+			require.Equal(t, "Wayne Press", *got.Publisher)
+		})
+	}
+}
+
 // A same-request unlock survives a failed rename's rollback.
 func TestUpdateAudiobook_FailedRenameKeepsASameRequestUnlock(t *testing.T) {
 	store, book, _, _ := caseFixture(t, false)

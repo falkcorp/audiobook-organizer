@@ -180,11 +180,11 @@ describe('UserMenuFrame password minimum', () => {
   it('leaves the minimum to the server when the host gives none', async () => {
     const p = props();
     (p.onChangePassword as ReturnType<typeof vi.fn>).mockRejectedValue(
-      new Error('both passwords are required and the new one must meet the minimum length'),
+      new Error('the new password is too short'),
     );
     const dialog = submitShort(p);
     await waitFor(() => expect(p.onChangePassword).toHaveBeenCalledExactlyOnceWith('old-signal', 'short'));
-    expect(await within(dialog).findByText('both passwords are required and the new one must meet the minimum length')).toBeInTheDocument();
+    expect(await within(dialog).findByText('the new password is too short')).toBeInTheDocument();
     expect(within(dialog).queryByText(/must be at least/)).not.toBeInTheDocument();
   });
 

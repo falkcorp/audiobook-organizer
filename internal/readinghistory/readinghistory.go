@@ -84,7 +84,9 @@ type Row struct {
 	LastActivityAt  *time.Time `json:"last_activity_at,omitempty"`
 	ProgressPct     int        `json:"progress_pct"`
 	Source          string     `json:"source"`
-	SeriesID        *int       `json:"-"`
+	// Rating is the person's own rating of the book.
+	Rating   *database.UserRating `json:"rating,omitempty"`
+	SeriesID *int                 `json:"-"`
 
 	group string
 }
@@ -278,7 +280,7 @@ func stateRow(b *database.Book, st database.UserBookState) Row {
 	r := Row{
 		BookID: b.ID, Title: b.Title, SeriesID: b.SeriesID, SeriesNumber: b.SeriesSequence, DurationSeconds: b.Duration,
 		ASIN: deref(b.ASIN), ISBN: cmp.Or(deref(b.ISBN13), deref(b.ISBN10)),
-		Status: st.Status, FinishedAt: st.FinishedAt, ProgressPct: st.ProgressPct, Source: SourceLibrary,
+		Status: st.Status, FinishedAt: st.FinishedAt, ProgressPct: st.ProgressPct, Source: SourceLibrary, Rating: st.Rating,
 	}
 	if !st.LastActivityAt.IsZero() {
 		at := st.LastActivityAt
@@ -372,6 +374,12 @@ func foldVersions(rows []Row) []Row {
 // better is the row to keep of two for one book: the finished one, then the one
 // finished first, then the one listened to furthest.
 func better(a, b Row) Row {
+	r := betterRead(a, b)
+	r.Rating = database.CombineRatings(a.Rating, b.Rating)
+	return r
+}
+
+func betterRead(a, b Row) Row {
 	fa, fb := a.Status == database.UserBookStatusFinished, b.Status == database.UserBookStatusFinished
 	switch {
 	case fa != fb:

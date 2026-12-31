@@ -134,12 +134,16 @@ func BuildMetadataFromTaglibMap(tags map[string][]string, filePath string, metaL
 	// the movement tags iTunes uses, then fall back to splitting the
 	// album name on " - ".
 	metadata.Series = get("SERIES", "SERIESNAME", "SERIES_NAME", "TXXX:SERIES", "MOVEMENTNAME", "MOVEMENT")
+	seriesTag := metadata.Series
 	if idxStr := get("SERIES_INDEX", "SERIESINDEX", "TXXX:SERIES_INDEX", "MOVEMENTNUMBER", "MOVEMENT_NUMBER"); idxStr != "" {
 		if idx, err := strconv.Atoi(strings.TrimSpace(idxStr)); err == nil && idx > 0 {
-			metadata.SeriesIndex = idx
+			metadata.SeriesIndex, metadata.SeriesIndexTagged = idx, true
 		}
 	}
-	if metadata.Series == "" && strings.Contains(metadata.Album, " - ") {
+	albumSeries, albumPosition, albumNumbered := numberedAlbum(metadata.Album)
+	if metadata.Series == "" && albumNumbered {
+		metadata.Series = albumSeries
+	} else if metadata.Series == "" && strings.Contains(metadata.Album, " - ") {
 		parts := strings.Split(metadata.Album, " - ")
 		if len(parts) > 1 {
 			metadata.Series = strings.TrimSpace(parts[0])
@@ -150,7 +154,7 @@ func BuildMetadataFromTaglibMap(tags map[string][]string, filePath string, metaL
 			metadata.Series = extracted
 		}
 	}
-	if metadata.Series == "" {
+	if metadata.Series == "" && !albumNumbered {
 		if series, idx := extractSeriesFromVolumeString(metadata.Album); series != "" {
 			metadata.Series = series
 			if metadata.SeriesIndex == 0 && idx > 0 {
@@ -158,13 +162,19 @@ func BuildMetadataFromTaglibMap(tags map[string][]string, filePath string, metaL
 			}
 		}
 	}
-	if metadata.Series == "" {
+	if _, _, titleNumbered := numberedAlbum(metadata.Title); metadata.Series == "" && !titleNumbered {
 		if series, idx := extractSeriesFromVolumeString(metadata.Title); series != "" {
 			metadata.Series = series
 			if metadata.SeriesIndex == 0 && idx > 0 {
 				metadata.SeriesIndex = idx
 			}
 		}
+	}
+	if metadata.Series != seriesTag && NamesNoSeries(metadata.Series) {
+		metadata.Series = ""
+	}
+	if metadata.SeriesIndex == 0 {
+		metadata.SeriesIndex = albumPosition
 	}
 	if metadata.SeriesIndex == 0 {
 		metadata.SeriesIndex = DetectVolumeNumber(metadata.Title)

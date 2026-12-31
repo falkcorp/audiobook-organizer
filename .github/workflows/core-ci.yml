@@ -250,6 +250,68 @@ jobs:
           cache-hit: ${{ steps.gocache.outputs.cache-hit }}
           save-allowed: ${{ steps.gocache.outputs.save-allowed }}
 
+  # The shell's browser suite (core/web/e2e, 07 §7.18) against the hello example:
+  # sign-in, the module list, six tabs on one event stream, two apps on one
+  # host, the bundle check and the stale-build banner, in Chromium and WebKit.
+  # A page that turns eager or a tab that stops hearing events failed only a
+  # local `make -C core e2e` until 2026-12-30. Not a required check.
+  core-e2e:
+    name: core-e2e
+    needs: changes
+    if: ${{ needs.changes.outputs.run == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.5'
+          cache: false
+
+      - name: Pin
+        run: echo "GOTOOLCHAIN=$(make -s -C core print-toolchain)" >> "$GITHUB_ENV"
+
+      # A reader of the core-ci job's flavour: it never saves.
+      - name: Restore Go build cache (core-ci)
+        uses: ./.github/actions/go-build-cache/restore
+        with:
+          flavour: core-ci
+          save: never
+          module-dir: core
+
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          cache: 'npm'
+          cache-dependency-path: core/web/package-lock.json
+
+      - name: Build the hello example with its embedded UI
+        run: make -C core hello
+
+      # After the build, which installs core/web's pinned Playwright: the browser
+      # builds belong to that version. --with-deps adds WebKit's system libraries.
+      - name: Install the browsers
+        working-directory: core/web
+        run: npx playwright install --with-deps chromium webkit
+
+      - name: make -C core e2e
+        run: make -C core e2e
+
+      - name: Upload failure traces
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: core-e2e-failures
+          path: core/web/test-results/
+          retention-days: 7
+          if-no-files-found: ignore
+
   # After this workflow's Go cache savers: delete main's entries they
   # superseded (an older slot, go.sum or Go version of the same flavour, once
   # an entry for the current go.sum is present), then print every main entry's
@@ -265,6 +327,7 @@ jobs:
     permissions:
       actions: write
       contents: read
+      pull-requests: read
     steps:
       - name: Checkout (scripts/ci only)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

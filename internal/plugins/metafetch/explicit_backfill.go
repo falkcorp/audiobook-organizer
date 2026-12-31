@@ -380,7 +380,14 @@ func (r *explicitBackfillRun) processBook(ctx context.Context, b database.Book) 
 		r.noFlag.Add(1)
 		return nil
 	}
-	want := *id.Explicit
+	r.apply(ctx, b, asin, *id.Explicit)
+	return ctx.Err()
+}
+
+// apply gives b Audible's flag want, and a true one to the other copies in its
+// version group. written reports that b now has it (or, in preview, would).
+// audible-fill calls it too, for a book whose flag is not known.
+func (r *explicitBackfillRun) apply(ctx context.Context, b database.Book, asin string, want bool) (written bool) {
 	if b.Explicit != nil && *b.Explicit == want {
 		r.alreadyCurrent.Add(1)
 		if want {
@@ -388,7 +395,7 @@ func (r *explicitBackfillRun) processBook(ctx context.Context, b database.Book) 
 			// this row was flagged.
 			r.spreadToGroup(ctx, b)
 		}
-		return nil
+		return false
 	}
 	change := explicitBackfillChange{BookID: b.ID, Title: b.Title, ASIN: asin, Old: b.Explicit, New: want}
 	if r.dry {
@@ -396,21 +403,20 @@ func (r *explicitBackfillRun) processBook(ctx context.Context, b database.Book) 
 		if want {
 			r.spreadToGroup(ctx, markedExplicit(b))
 		}
-		return nil
+		return true
 	}
 	release, gone, err := holdBackfillBook(ctx, r.store.GetBookByID, b.ID)
 	switch {
 	case err != nil:
-		if ctx.Err() != nil {
-			return ctx.Err()
+		if ctx.Err() == nil {
+			r.bookError(b.ID, "lock book", err)
 		}
-		r.bookError(b.ID, "lock book", err)
-		return nil
+		return false
 	case gone:
 		r.meanwhile.Add(1)
-		return nil
+		return false
 	}
-	var written database.Book
+	var row database.Book
 	_, err = r.writer.Modify(b.ID, func(fresh *database.Book) error {
 		if fresh.IsRetired() || fresh.ASIN == nil || !strings.EqualFold(strings.TrimSpace(*fresh.ASIN), asin) ||
 			fresh.ExplicitSetBy == database.ExplicitSetByOwner {
@@ -421,7 +427,7 @@ func (r *explicitBackfillRun) processBook(ctx context.Context, b database.Book) 
 		}
 		v := want
 		fresh.Explicit = &v
-		written = *fresh
+		row = *fresh
 		return nil
 	})
 	// The book's own lock goes before any member's is taken, so two workers
@@ -440,10 +446,11 @@ func (r *explicitBackfillRun) processBook(ctx context.Context, b database.Book) 
 	default:
 		r.counted(change)
 		if want {
-			r.spreadToGroup(ctx, written)
+			r.spreadToGroup(ctx, row)
 		}
+		return true
 	}
-	return nil
+	return false
 }
 
 // markedExplicit is b as it reads once Audible's true flag is on it.

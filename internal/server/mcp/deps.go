@@ -29,6 +29,7 @@ type Store interface {
 	readinghistory.Store
 	readstatus.Store
 	AccessStore
+	EditStore
 	GetBookByID(id string) (*database.Book, error)
 }
 
@@ -54,4 +55,6 @@ type Deps struct {
 	// Elsewhere lists books read outside the library; nil is none.
 	Elsewhere readinghistory.ElsewhereStore
 	Playlists *playlist.Service
+	Editor    Editor
+	Importer  Importer
 }

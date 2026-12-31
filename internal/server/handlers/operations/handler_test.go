@@ -104,6 +104,20 @@ func TestSetInternalFlag_Sets(t *testing.T) {
 	assert.Equal(t, http.StatusOK, w.Code)
 }
 
+// The factory reset takes the folders it deletes from the stored settings
+// (internal/books/reset_hook.go), so a flag write must not be able to name one.
+func TestSetInternalFlag_RefusesSettingsKeys(t *testing.T) {
+	for _, key := range []string{"config_blob", "root_dir", "openlibrary_dump_dir", "basic_auth_password", "ROOT_DIR", " root_dir "} {
+		t.Run(key, func(t *testing.T) {
+			h, _ := newTestHandler(t) // no SetSetting expected: a call fails the test
+			w := run(http.MethodPost, "/operations/set-internal-flag", "/operations/set-internal-flag", []byte(`{"key":"`+key+`","value":"/etc"}`), func(r *gin.Engine) {
+				r.POST("/operations/set-internal-flag", h.SetInternalFlag)
+			})
+			assert.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+		})
+	}
+}
+
 func TestSetInternalFlag_RequiresKey(t *testing.T) {
 	h, _ := newTestHandler(t)
 	w := run(http.MethodPost, "/operations/set-internal-flag", "/operations/set-internal-flag", []byte(`{"value":"v"}`), func(r *gin.Engine) {

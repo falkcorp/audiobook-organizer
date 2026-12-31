@@ -8,6 +8,7 @@ from __future__ import annotations
 import contextlib
 import io
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -187,6 +188,16 @@ class Violations(unittest.TestCase):
             e = cgc.check_workflow(".github/workflows/ci.yml", HEAD + text)
             self.assertTrue(any(f"`{name}: false`" in x for x in e), (name, e))
 
+    def test_reusable_ci_must_run_without_its_own_go_cache(self) -> None:
+        for path, name in (
+            (".github/workflows/nightly.yml", "full-ci"),
+            (".github/workflows/frontend-ci.yml", "frontend"),
+        ):
+            text = self.MINIMAL.split("    with:")[0].replace("  ci:", f"  {name}:") + "    with:\n"
+            self.assertEqual(cgc.check_workflow(path, HEAD + text + "      go-cache: false\n"), [])
+            e = cgc.check_workflow(path, HEAD + text + "      skip-tests: true\n")
+            self.assertTrue(any("`go-cache: false`" in x for x in e), (name, e))
+
     def test_no_restore_allowance_holds_only_without_a_restore(self) -> None:
         path, name = next(iter(cgc.NO_RESTORE_ALLOWED))
         self.assertEqual(cgc.check_workflow(path, HEAD + job(SETUP, BUILD, name=name)), [])
@@ -254,43 +265,39 @@ class RepoCopy(unittest.TestCase):
     def test_unchanged_copy_conforms(self) -> None:
         self.assertEqual(cgc.check(self.root), [])
 
-    def test_cleanup_gaining_a_checkout_fails(self) -> None:
+    def test_sweep_gaining_a_checkout_fails(self) -> None:
         e = self.edit(
-            cgc.PR_CLEANUP,
+            cgc.CLOSED_SWEEP,
             "    steps:\n",
             "    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n",
         )
         self.assertTrue(any("no action may run here" in x for x in e), e)
 
-    def test_cleanup_reading_another_event_field_fails(self) -> None:
+    def test_sweep_reading_an_event_field_fails(self) -> None:
         e = self.edit(
-            cgc.PR_CLEANUP,
-            "      PR_NUMBER: ${{ github.event.pull_request.number }}\n",
-            "      PR_NUMBER: ${{ github.event.pull_request.number }}\n"
-            "      TITLE: ${{ github.event.pull_request.title }}\n",
+            cgc.CLOSED_SWEEP,
+            "          DRY_RUN: ${{ inputs.dry-run }}\n",
+            "          DRY_RUN: ${{ inputs.dry-run }}\n"
+            "          TITLE: ${{ github.event.pull_request.title }}\n",
         )
-        self.assertTrue(e, "an extra event field passed")
+        self.assertTrue(any("no event field" in x for x in e), e)
 
-    def test_cleanup_gaining_a_trigger_fails(self) -> None:
-        e = self.edit(cgc.PR_CLEANUP, "types: [closed]", "types: [closed, opened]")
+    def test_sweep_gaining_a_trigger_fails(self) -> None:
+        e = self.edit(
+            cgc.CLOSED_SWEEP, "  workflow_dispatch:\n", "  pull_request:\n  workflow_dispatch:\n"
+        )
         self.assertTrue(any("triggers must be exactly" in x for x in e), e)
 
     def test_expression_inside_run_fails(self) -> None:
         e = self.edit(
-            cgc.PR_CLEANUP,
+            cgc.CLOSED_SWEEP,
             "          set -euo pipefail\n",
             '          set -euo pipefail\n          echo "${{ github.repository }}"\n',
         )
         self.assertTrue(any("only as a whole env value" in x for x in e), e)
 
-    def test_cleanup_without_the_digits_guard_fails(self) -> None:
-        e = self.edit(cgc.PR_CLEANUP, "''|*[!0-9]*)", "''|*[!0-9a-z]*)")
-        self.assertTrue(any("digits only" in x for x in e), e)
-
-    def test_cleanup_selection_drifting_from_the_shared_block_fails(self) -> None:
-        e = self.edit(
-            cgc.PR_CLEANUP, 'ref = f"refs/pull/{pr}/merge"', 'ref = f"refs/pull/{pr}/head"'
-        )
+    def test_sweep_selection_drifting_from_the_shared_block_fails(self) -> None:
+        e = self.edit(cgc.CLOSED_SWEEP, "int(m[1]) in closed", "int(m[1]) not in closed")
         self.assertTrue(any("SHARED block verbatim" in x for x in e), e)
 
     def test_sweep_gaining_contents_write_fails(self) -> None:
@@ -308,18 +315,22 @@ class RepoCopy(unittest.TestCase):
     def test_a_pr_buildkit_export_fails(self) -> None:
         e = self.edit(
             cgc.DOCKER_IMAGE,
-            "${{ github.event_name == 'push' && 'type=gha,mode=max,scope=docker-image,ignore-error=true' || '' }}",
-            "type=gha,mode=max,scope=docker-image,ignore-error=true",
+            "${{ github.event_name == 'push' && 'type=gha,mode=max,scope=docker-image-deps,ignore-error=true' || '' }}",
+            "type=gha,mode=max,scope=docker-image-deps,ignore-error=true",
         )
         self.assertTrue(any("only by main's push" in x for x in e), e)
 
     def test_a_mode_min_main_export_fails(self) -> None:
         e = self.edit(
             cgc.DOCKER_IMAGE,
-            "'type=gha,mode=max,scope=docker-image-cgo",
-            "'type=gha,mode=min,scope=docker-image-cgo",
+            "'type=gha,mode=max,scope=docker-image-deps",
+            "'type=gha,mode=min,scope=docker-image-deps",
         )
         self.assertTrue(any("mode=max" in x for x in e), e)
+
+    def test_exporting_a_stage_that_copies_the_source_fails(self) -> None:
+        e = self.edit(cgc.DOCKER_IMAGE, "          target: ci-cache\n", "")
+        self.assertTrue(any("target: ci-cache" in x for x in e), e)
 
     def _main(self) -> tuple[int, str]:
         out = io.StringIO()
@@ -330,8 +341,9 @@ class RepoCopy(unittest.TestCase):
     def test_over_budget_exits_zero_with_a_warning(self) -> None:
         p = self.root / "scripts" / "ci" / "go_cache_gc.py"
         text = p.read_text()
-        self.assertIn('Row("gomod", 509, 1,', text)
-        p.write_text(text.replace('Row("gomod", 509, 1,', 'Row("gomod", 90000, 1,', 1))
+        over, n = re.subn(r'Row\("gomod", \d+, 1,', 'Row("gomod", 90000, 1,', text)
+        self.assertEqual(n, 1)
+        p.write_text(over)
         rc, out = self._main()
         self.assertEqual(rc, 0, out)
         self.assertIn("::warning::Actions cache budget", out)

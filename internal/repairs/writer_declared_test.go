@@ -50,7 +50,7 @@ func writeCalls(t *testing.T, w *Writer, book string) map[string]func() error {
 		"SetTrackNumber":   func() error { return w.SetTrackNumber(book, "f1", 1, 2) },
 		"SetFileTitle":     func() error { return w.SetFileTitle(book, "f1", "a", "b") },
 		"SetFileHash": func() error {
-			return w.SetFileHash(book, &database.BookFile{ID: "f1", FileHash: "a"}, "b")
+			return w.SetFileHash(book, &database.BookFile{ID: "f1", FileHash: "a"}, "b", 1)
 		},
 		"ClearBookFileITunesPath": func() error { return w.ClearBookFileITunesPath(book, "f1", "/old") },
 		"ClearBookITunesPath":     func() error { return w.ClearBookITunesPath(book, "/old") },

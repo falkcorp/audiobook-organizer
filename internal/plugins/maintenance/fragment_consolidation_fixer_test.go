@@ -1068,7 +1068,7 @@ func TestFragmentFixer_UndoLastApplyRefusesARepairsBatch(t *testing.T) {
 	r := findRow(t, res, noParentRowID(f.path("lib/Loose"), "loose"))
 	out := f.apply(t, "op-plan", "op-apply", []string{r.RowID})
 	require.Equal(t, 1, out.Applied, "%+v", out.Rows)
-	_, err := metafetch.NewService(f.s).UndoLastApply(r.Proposed["survivor"])
+	_, err := metafetch.NewService(f.s).UndoLastApply(r.Proposed["survivor"], nil)
 	require.ErrorIs(t, err, metafetch.ErrApplyUndoneFromOperation)
 }
 
@@ -1346,9 +1346,9 @@ func TestWriter_OpJournaledMarkerOnlyOnJournaledBooks(t *testing.T) {
 	require.NoError(t, err)
 
 	svc := metafetch.NewService(f.s)
-	_, err = svc.UndoLastApply(a)
+	_, err = svc.UndoLastApply(a, nil)
 	require.ErrorIs(t, err, metafetch.ErrApplyUndoneFromOperation)
-	_, err = svc.UndoLastApply(b)
+	_, err = svc.UndoLastApply(b, nil)
 	require.NoError(t, err)
 	got, err := f.s.GetBookByID(b)
 	require.NoError(t, err)

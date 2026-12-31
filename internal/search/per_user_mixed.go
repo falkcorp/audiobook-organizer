@@ -31,7 +31,7 @@ func CheckPerUserNeedsIndex(n Node) error {
 	if !perUserNeedsTree(n) {
 		return nil
 	}
-	return &PerUserValueError{Reason: "this search puts a read_status, progress_pct or last_played term under an OR " +
+	return &PerUserValueError{Reason: "this search puts a read_status, progress_pct, last_played or user_rating term under an OR " +
 		"or a NOT over a group, which needs the search index; the index is starting up or rebuilding, " +
 		"so try again in a moment"}
 }
@@ -102,6 +102,17 @@ func (m *MixedQuery) Query(rows map[string]*database.UserBookState) (query.Query
 		return bleve.NewMatchAllQuery(), nil
 	}
 	return q, nil
+}
+
+// PerUserFiltersQuery is the index query for books that satisfy every one of filters,
+// given ALL of the viewer's rows: MatchPerUserFilters as a query, exact for every book
+// in the index. ANDed with the rest of a flat search it needs no candidate window.
+func PerUserFiltersQuery(filters []PerUserFilter, rows map[string]*database.UserBookState, now time.Time) query.Query {
+	all := make([]query.Query, 0, len(filters))
+	for _, f := range filters {
+		all = append(all, perUserLeafQuery(f, rows, now))
+	}
+	return bleve.NewConjunctionQuery(all...)
 }
 
 // perUserLeafQuery is the index query one per-user term stands for, given the

@@ -135,7 +135,7 @@ func TestApplyAuthorCredit_OwnerReplacesChosenAuthors(t *testing.T) {
 			require.Equal(t, tc.want, creditNames(t, store, book.ID))
 			require.Equal(t, tc.want[0], primaryName(t, store, book.ID))
 
-			_, err = svc.UndoLastApply(book.ID)
+			_, err = svc.UndoLastApply(book.ID, nil)
 			require.NoError(t, err)
 			require.Equal(t, before, creditNames(t, store, book.ID), "undo restores the credits")
 			require.Equal(t, primary, primaryName(t, store, book.ID), "undo restores the main author")

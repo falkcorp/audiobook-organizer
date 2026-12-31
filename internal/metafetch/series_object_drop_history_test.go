@@ -57,7 +57,7 @@ func TestUndoFieldChange_SeriesObjectDropIsNotUndoable(t *testing.T) {
 	before, err := store.GetBookByID(book.ID)
 	require.NoError(t, err)
 
-	_, err = svc.UndoFieldChange(book.ID, database.HistoryFieldSeriesObject)
+	_, err = svc.UndoFieldChange(book.ID, database.HistoryFieldSeriesObject, nil)
 	require.True(t, errors.Is(err, ErrFieldNotUndoable), "got %v", err)
 
 	after, err := store.GetBookByID(book.ID)

@@ -47,6 +47,10 @@ type Caller struct {
 	// SignedIn is false with authentication off: only the Read group is
 	// offered then, since there is nobody to write as.
 	SignedIn bool
+	// ViewOnly is an API key that holds nothing beyond library.view. Marks and
+	// ratings need no more than that from a person, but such a key was made to
+	// look: it is offered no tool that changes anything.
+	ViewOnly bool
 	// Can reports whether the caller holds a permission. It is asked again
 	// inside each call.
 	Can func(auth.Permission) bool
@@ -59,7 +63,18 @@ type Call struct {
 	Caller
 	Ctx context.Context
 	*Deps
+	*waiting
 	on map[Group]bool
+}
+
+// waiting is what the edit and import tools remember between two calls.
+type waiting struct {
+	previews tickets[pendingEdit]
+	matches  tickets[foundMatch]
+	searches allowance
+	folders  tickets[plannedImport]
+	looks    allowance
+	imports  imports
 }
 
 // Tool is one tool, typed by define.
@@ -85,6 +100,9 @@ type refusal struct{ msg string }
 func (r *refusal) Error() string { return r.msg }
 
 func refuse(msg string) error { return &refusal{msg} }
+
+// Refuse is an error whose text the caller is told.
+func Refuse(msg string) error { return refuse(msg) }
 
 // define types a tool: its arguments and answer become the schemas the AI
 // reads, and every call is checked, counted and has its errors made safe here.
@@ -128,6 +146,9 @@ func (c *Call) lacks(t Tool) string {
 	if t.Own && !c.SignedIn {
 		return "nobody is signed in"
 	}
+	if c.ViewOnly && !t.ReadOnly {
+		return "this API key can only look; the person can make one with more scopes, such as \"AI, playlists\", on their profile page"
+	}
 	for _, p := range t.Needs {
 		if !c.Can(p) {
 			return "it needs the permission " + string(p)
@@ -151,7 +172,9 @@ func (c *Call) tools() []Tool {
 func registry() []Tool {
 	return []Tool{
 		whoami(), findBooks(), getBook(), browse(), myReading(), listPlaylists(), getPlaylist(),
-		markBooks(), savePlaylist(), changePlaylistBooks(),
+		markBooks(), rateBooks(), savePlaylist(), changePlaylistBooks(),
+		previewBookEdit(), findMetadata(), previewMetadataMatch(), applyBookEdit(), bookHistory(), undoBookEdit(),
+		listImportable(), previewImport(), importBook(), jobStatus(),
 	}
 }
 
@@ -167,6 +190,7 @@ type callKey struct{}
 type Handler struct {
 	deps *Deps
 	http http.Handler
+	kept *waiting
 	// accessMu makes a change of switches one read and write, so two quick
 	// ones both count.
 	accessMu sync.Mutex
@@ -174,7 +198,9 @@ type Handler struct {
 
 // New builds the endpoint over deps.
 func New(deps *Deps) *Handler {
-	h := &Handler{deps: deps}
+	h := &Handler{deps: deps, kept: &waiting{
+		previews: tickets[pendingEdit]{most: maxPreviews}, matches: tickets[foundMatch]{most: maxKeptMatches}, searches: allowance{most: searchesPerMin},
+		folders: tickets[plannedImport]{most: maxFolderPreviews}, looks: allowance{most: previewsPerMin}}}
 	opts := &sdk.ServerOptions{
 		Instructions: instructions,
 		SchemaCache:  sdk.NewSchemaCache(),
@@ -223,7 +249,9 @@ func (h *Handler) Serve(c *gin.Context) {
 		httputil.RespondWithNotFound(c, "page", c.FullPath())
 		return
 	}
-	call := &Call{Caller: h.deps.Caller(c), Ctx: c.Request.Context(), Deps: h.deps}
+	caller := h.deps.Caller(c)
+	// What a tool changes is recorded as done by this person through the app.
+	call := &Call{Caller: caller, Ctx: auth.WithVia(c.Request.Context(), caller.Via), Deps: h.deps, waiting: h.kept}
 	call.on = h.groupsFor(call.Caller)
 	c.Header("Cache-Control", "no-store")
 	h.http.ServeHTTP(c.Writer, c.Request.WithContext(context.WithValue(call.Ctx, callKey{}, call)))

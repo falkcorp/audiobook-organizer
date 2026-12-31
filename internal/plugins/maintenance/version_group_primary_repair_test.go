@@ -291,7 +291,7 @@ func TestVGPrimaryRepair_UndoLastApplyRestoresFieldsAndFlags(t *testing.T) {
 	require.NoError(t, err)
 	svc := metafetch.NewService(f.s)
 
-	res, err := svc.UndoLastApply("A")
+	res, err := svc.UndoLastApply("A", nil)
 	require.NoError(t, err)
 	require.ElementsMatch(t, []string{"description", "publisher", "asin"}, res.Reverted)
 	a, err := f.s.GetBookByID("A")
@@ -300,10 +300,10 @@ func TestVGPrimaryRepair_UndoLastApplyRestoresFieldsAndFlags(t *testing.T) {
 	require.True(t, a.Publisher == nil || *a.Publisher == "")
 	require.Equal(t, "Keep", *a.Narrator)
 
-	_, err = svc.UndoLastApply("B")
+	_, err = svc.UndoLastApply("B", nil)
 	require.NoError(t, err)
 	require.Equal(t, "true", f.flag(t, "B"))
-	_, err = svc.UndoLastApply("C")
+	_, err = svc.UndoLastApply("C", nil)
 	require.NoError(t, err)
 	require.Equal(t, "nil", f.flag(t, "C"))
 }
@@ -430,7 +430,7 @@ func TestVGPrimaryRepair_ReviveBackwardsMerge(t *testing.T) {
 
 	// Undo on the revived book restores the merge and the flag.
 	svc := metafetch.NewService(f.s)
-	res, err := svc.UndoLastApply("ORG")
+	res, err := svc.UndoLastApply("ORG", nil)
 	require.NoError(t, err)
 	require.Contains(t, res.Reverted, "merged_into_book_id")
 	require.Contains(t, res.Reverted, "is_primary_version")
@@ -472,8 +472,8 @@ func TestVGPrimaryRepair_ReviveRefusesITunes(t *testing.T) {
 	pointMerged(t, f.s, "SRC", "ORG")
 	rep, err := f.run(t, fakeDeps{store: f.s}, vgPrimaryRepairParams{Apply: true, GroupIDs: []string{"vg-rev"}})
 	require.NoError(t, err)
-	// Since 2026-09-26 the whole group is skipped before ranking.
-	require.Equal(t, vgDecisionSkipITunes, findGroup(t, rep, "vg-rev").Kind)
+	// The revive itself never takes an iTunes copy, so the group is held.
+	require.Equal(t, versionprimary.DecisionHeld, findGroup(t, rep, "vg-rev").Kind)
 	require.Zero(t, rep.Applied)
 	require.Equal(t, "false", f.flag(t, "ORG"))
 }

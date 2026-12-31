@@ -85,7 +85,7 @@ interface LibraryBookGridProps {
   setSortOrder: (o: SortOrder) => void;
   setStorageDrawerOpen: (open: boolean) => void;
   importPaths: ImportPath[];
-  handleManualImport: () => void;
+  onImport: () => void;
   setAddPathDialogOpen: (open: boolean) => void;
   handleScanAll: () => void;
   scanningAll: boolean;
@@ -178,7 +178,7 @@ export const LibraryBookGrid = ({
   sortOrder,
   setStorageDrawerOpen,
   importPaths,
-  handleManualImport,
+  onImport,
   setAddPathDialogOpen,
   handleScanAll,
   scanningAll,
@@ -267,7 +267,7 @@ export const LibraryBookGrid = ({
             <>
               You haven't added any import paths yet. Get started by:
               <ul style={{ marginTop: 8, marginBottom: 0, textAlign: 'left' }}>
-                <li>Importing individual audiobook files using the "Import Files" button below</li>
+                <li>Importing a file or a folder of books using the "Import" button below</li>
                 <li>
                   Adding import paths using the "Add Import Path" button below (watches folders for
                   new files)
@@ -289,10 +289,10 @@ export const LibraryBookGrid = ({
             variant="contained"
             size="large"
             startIcon={<UploadIcon />}
-            onClick={handleManualImport}
+            onClick={onImport}
             sx={{ mr: 2 }}
           >
-            Import Files
+            Import
           </Button>
           <Button
             variant="outlined"

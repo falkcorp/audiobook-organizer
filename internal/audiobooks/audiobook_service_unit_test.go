@@ -760,12 +760,12 @@ func TestAudiobookService_GetAudiobooks_PerUserNoUserID(t *testing.T) {
 	assert.Len(t, got, 2, "no user → per-user filter skipped, all books returned")
 }
 
-// --- user_rating_* numeric field filters (unified grammar) ---
+// --- numeric field filters (unified grammar) ---
 
 // TestNumericCompare_Operators verifies every comparison operator against a
-// known book field value of 4.0, through the matcher the list uses.
+// known book field value of 4, through the matcher the list uses.
 func TestNumericCompare_Operators(t *testing.T) {
-	book := database.Book{UserRatingOverall: new(4.0)}
+	book := database.Book{Channels: new(4)}
 	tests := []struct {
 		expr string
 		want bool
@@ -796,75 +796,31 @@ func TestNumericCompare_Operators(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.expr, func(t *testing.T) {
-			got := fieldMatchesValue(book, "user_rating_overall", tc.expr)
-			assert.Equal(t, tc.want, got, "user_rating_overall:%s against 4.0", tc.expr)
+			got := fieldMatchesValue(book, "channels", tc.expr)
+			assert.Equal(t, tc.want, got, "channels:%s against 4", tc.expr)
 		})
 	}
 }
 
-// TestNumericCompare_NilField ensures a nil rating always returns false.
+// TestNumericCompare_NilField ensures an unknown value always returns false.
 func TestNumericCompare_NilField(t *testing.T) {
-	assert.False(t, fieldMatchesValue(database.Book{}, "user_rating_overall", ">0"))
-	assert.False(t, fieldMatchesValue(database.Book{}, "user_rating_overall", "==0"))
+	assert.False(t, fieldMatchesValue(database.Book{}, "channels", ">0"))
+	assert.False(t, fieldMatchesValue(database.Book{}, "channels", "==0"))
 }
 
 // TestNumericCompare_InvalidExpr ensures an unparseable expression matches
 // nothing AND is rejected by validation (a 400, never a silent count:0).
 func TestNumericCompare_InvalidExpr(t *testing.T) {
-	book := database.Book{UserRatingOverall: new(3.0)}
+	book := database.Book{Channels: new(3)}
 	for _, expr := range []string{">abc", ">="} {
-		assert.False(t, fieldMatchesValue(book, "user_rating_overall", expr))
-		assert.Error(t, ValidateFilterValue(FieldFilter{Field: "user_rating_overall", Value: expr}))
+		assert.False(t, fieldMatchesValue(book, "channels", expr))
+		assert.Error(t, ValidateFilterValue(FieldFilter{Field: "channels", Value: expr}))
 	}
 }
 
-// TestFieldMatchesValue_UserRatingFields checks that fieldMatchesValue routes
-// user_rating_* fields through numeric comparison correctly.
-func TestFieldMatchesValue_UserRatingFields(t *testing.T) {
-	overall := new(4.5)
-	story := new(3.0)
-	perf := new(5.0)
-
-	book := database.Book{
-		UserRatingOverall:     overall,
-		UserRatingStory:       story,
-		UserRatingPerformance: perf,
-	}
-
-	// overall
-	assert.True(t, fieldMatchesValue(book, "user_rating_overall", ">4"))
-	assert.False(t, fieldMatchesValue(book, "user_rating_overall", ">4.5"))
-	assert.True(t, fieldMatchesValue(book, "user_rating_overall", ">=4.5"))
-	assert.True(t, fieldMatchesValue(book, "user_rating_overall", "<=5"))
-	assert.False(t, fieldMatchesValue(book, "user_rating_overall", "<4"))
-	assert.True(t, fieldMatchesValue(book, "user_rating_overall", "==4.5"))
-	assert.False(t, fieldMatchesValue(book, "user_rating_overall", "==4"))
-	assert.True(t, fieldMatchesValue(book, "user_rating_overall", "!=4"))
-
-	// story
-	assert.True(t, fieldMatchesValue(book, "user_rating_story", "<4"))
-	assert.True(t, fieldMatchesValue(book, "user_rating_story", "==3"))
-	assert.False(t, fieldMatchesValue(book, "user_rating_story", ">3"))
-
-	// performance
-	assert.True(t, fieldMatchesValue(book, "user_rating_performance", "==5"))
-	assert.True(t, fieldMatchesValue(book, "user_rating_performance", ">=5"))
-	assert.False(t, fieldMatchesValue(book, "user_rating_performance", ">5"))
-}
-
-// TestFieldMatchesValue_UserRatingNilBook ensures nil rating fields return false.
-func TestFieldMatchesValue_UserRatingNilBook(t *testing.T) {
-	book := database.Book{} // all rating fields nil
-	assert.False(t, fieldMatchesValue(book, "user_rating_overall", ">0"))
-	assert.False(t, fieldMatchesValue(book, "user_rating_story", ">=0"))
-	assert.False(t, fieldMatchesValue(book, "user_rating_performance", "==0"))
-}
-
-// TestGetAudiobooks_UserRatingFilter is an integration-style test through
-// GetAudiobooks that ensures FieldFilter works end-to-end.
-// NOTE: user_rating_overall is not in BookSummary (excluded for performance);
-// this test uses narrator filtering to exercise the same FieldFilter code path.
-func TestGetAudiobooks_UserRatingFilter(t *testing.T) {
+// TestGetAudiobooks_NarratorFieldFilter ensures a FieldFilter works end-to-end
+// through GetAudiobooks.
+func TestGetAudiobooks_NarratorFieldFilter(t *testing.T) {
 	mockStore := mocks.NewMockStore(t)
 	svc := NewAudiobookService(mockStore)
 

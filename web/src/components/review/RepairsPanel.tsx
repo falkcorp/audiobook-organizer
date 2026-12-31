@@ -66,6 +66,7 @@ import {
 } from '@mui/material';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import type { RepairFixer, RepairOpRef } from '../../services/api';
+import { AudibleExportDialog } from './repairs/AudibleExportDialog';
 import {
   REPAIRS_PAGE_SIZES,
   applySeverity,
@@ -1040,6 +1041,7 @@ function PlanView({ repairs, viewMode }: RepairsPanelProps) {
 }
 
 export function RepairsPanel({ repairs, viewMode = 'compact' }: RepairsPanelProps) {
+  const formFixer = repairs.fixers.find((f) => f.id === repairs.inputFormFixerId);
   const [railWidth, setRailWidth] = useState(initialRailWidth);
   const resizeRail = useCallback((w: number, persist: boolean) => {
     const next = clampRail(w);
@@ -1068,6 +1070,14 @@ export function RepairsPanel({ repairs, viewMode = 'compact' }: RepairsPanelProp
             Pick a fixer on the left.
           </Typography>
         )
+      )}
+      {formFixer?.input_form === 'audible_export' && (
+        <AudibleExportDialog
+          onClose={repairs.closeInputForm}
+          onStart={(params) =>
+            repairs.dispatch({ lane: 'repairs', type: 'runTrial', fixerId: formFixer.id, params })
+          }
+        />
       )}
     </Box>
   );

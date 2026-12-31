@@ -114,6 +114,40 @@ func TestList_PagesCoverTheHistoryOnce(t *testing.T) {
 	}
 }
 
+// TestList_EndedSinceReadsOnlyItsWindow: a run that ended before the bound is
+// not read at all, so a list of the runs since yesterday costs the same however
+// long the history is. The rows before it are made unreadable here: reading
+// one would report it.
+func TestList_EndedSinceReadsOnlyItsWindow(t *testing.T) {
+	e := newNativeEnv(t)
+	ids := listSeed(t, e, 40, 8)
+	rec, err := e.runs.Get(t.Context(), ids[2])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range ids[3:] {
+		key := taskstore.RunKey(string(id))
+		raw, found, err := e.runs.st.Get(t.Context(), key)
+		if err != nil || !found {
+			t.Fatal(found, err)
+		}
+		if err := e.commit(t, func(b *storage.Batch) error {
+			return errors.Join(e.runs.st.ExpectValue(b, key, raw), e.runs.st.Set(b, key, []byte("{")))
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, q := range map[string]RunQuery{
+		"every run": {RunFilter: RunFilter{EndedSince: rec.Finished}},
+		"by kind":   {Kinds: []Kind{"gotham.patrol"}, RunFilter: RunFilter{EndedSince: rec.Finished}},
+		"by state":  {RunFilter: RunFilter{States: []RunState{StateSucceeded}, EndedSince: rec.Finished}},
+	} {
+		if got, errs := listIDs(e, q); !slices.Equal(got, ids[:3]) || len(errs) > 0 {
+			t.Errorf("%s: List = %v, %v, want %v", name, got, errs, ids[:3])
+		}
+	}
+}
+
 // TestDecodeHead_LeavesTheResultUnread: List decodes a head for every stored
 // run, so a head must not cost the run's result. When it did, one request on a
 // long history took 0.5 GB. The decode alone is measured, on one large value:

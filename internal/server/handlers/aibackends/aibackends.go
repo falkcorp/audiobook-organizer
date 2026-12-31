@@ -213,11 +213,12 @@ func (h *Handler) PullModel(c *gin.Context) {
 	// (same pre-flight as drainEmbedQueue). Stop it back down once the pull
 	// finishes so an on-demand pull doesn't leave the daemon resident.
 	if d := h.daemon(); d != nil {
-		if err := d.EnsureRunningOrAdopt(ctx); err != nil {
+		release, err := d.Acquire(ctx)
+		if err != nil {
 			httputil.RespondWithServiceUnavailable(c, "failed to start ollama: "+err.Error())
 			return
 		}
-		defer d.StopWhenIdle(ctx) //nolint:errcheck
+		defer release()
 	}
 
 	cmd := exec.CommandContext(ctx, binPath, "pull", req.Model)

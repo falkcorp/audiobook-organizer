@@ -13,6 +13,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/audioext"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
@@ -40,7 +41,7 @@ func AudioFilesInDir(dir string) []string {
 	exts := config.SupportedExtensionSet()
 	var files []string
 	for _, e := range entries {
-		if e.IsDir() || !exts.MatchPath(e.Name()) {
+		if e.IsDir() || !exts.MatchPath(e.Name()) || audioext.IsScratch(e.Name()) {
 			continue
 		}
 		files = append(files, filepath.Join(dir, e.Name()))
@@ -525,7 +526,7 @@ func (mfs *Service) createUsableLibraryCopy(id string, book *database.Book) (*da
 // the single-book apply, the batch applies and auto-fetch, in this order:
 //
 //  1. download the candidate's cover (pendingCoverURL, i.e.
-//     FetchMetadataResponse.PendingCoverURL, which ApplyMetadataCandidate derives
+//     FetchMetadataResponse.PendingCoverURL, which ApplyMetadataCandidateWithOptions derives
 //     AFTER the field allowlist and the lock guard, so a deselected cover is
 //     never downloaded). It must precede step 2: the embed there would
 //     otherwise bake the previous image into the files;

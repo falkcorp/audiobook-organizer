@@ -12,6 +12,19 @@ into one of the curated sections below, is a normal direct edit.
 
 <!-- todo-insert-here -->
 
+- [ ] **LEFTOVER-WRITE-COPIES** The temp file cleanup (`internal/sweep`) does not know the `.writetmp-*` copies a cut-off tag write leaves, so they keep their space. Let it remove old ones (`audioext.IsScratch`), but never one a book's file row or path names: that book plays it, and needs its real file back first.
+
+- [ ] **Remove the old shared ratings from the book record.** Ratings belong to each person now
+      (`UserBookState.Rating`). Once `maintenance.owner-ratings` has run on every server that had
+      ratings, delete `Book.UserRating*`, `UpdateBookRating` in the store, the repair itself and the
+      places that still copy the fields (`metafetch/service_apply.go`,
+      `organizer/organized_copy_work_fields.go`, `chapter_groups_blockers.go`).
+
+- [ ] **CHAPTERS-C3-PREVIEW-TOLERANCE** Run `books.maintenance.chapters-provider` in preview over about 200 books and read `diff_sec` per row: it is the spread between Audible's length and the file's. Set the default tolerance (5 s, a guess) from it, and write the number into the plan (section 3.3). Then the 20-book live sample. The response shape was taken from published Audnexus clients, not from a live answer, so the preview is also its first real check.
+- [ ] **CHAPTERS-C4-LISTEN-SAMPLE** Update the whisper workers (all four files together, `docs/whisper-remote-extract.md`), then run `books.maintenance.chapters-provider` live with `{"detect": true}` on 20 named books and check them by ear. `silences`, `heard` and the refusal reasons per row show whether 1.5 s at -35 dB finds the breaks; the values are guesses (`chapterverify.DefaultListenConfig`).
+
+- [ ] **ORPHAN-VG-MERGE-REDIRECT** `assign-orphan-vgs` (`internal/reconcile/reconcile.go`) sets books to "organized" without removing an old merge redirect, so such a book stays hidden in Audiobookshelf. Issue 5948 fixed the same fault in organize. Write the state inside `merge.MakeListed`, taken before `versionprimary.LockGroups`.
+
 - [ ] **HEAD-RUN-SHELLS** The behavior tests still drive the jobs' shared bodies
   through run shells named `*_head_test.go` (harness `internal/testutil/headops`).
   Move them onto the native kinds (as `runNatively` in `internal/server` does) and
@@ -21,7 +34,7 @@ into one of the curated sections below, is a normal direct edit.
   give core's stand-down the same delay.
 
 - [ ] **JUNK-AUTHOR-PREVIEW-AFTER-M4B-NAMES** Preview the junk-author repair again once stored M4B tag names keep their "©" on prod: its artist and narrator rules now see M4B files, so its rows can change.
-- [ ] **LIBRARY-EDIT-DIALOG-FIELD-NAMES** The edit dialog opened from the Library page sends the form object as it is (`handleSaveMetadata` in `web/src/pages/Library.tsx`), so an author, series, series number or year changed there goes out under names the server does not read (`author`, `series`, `series_number`, `year`) and is not saved. Build the payload as `BookDetail.tsx` does.
+- [x] **LIBRARY-EDIT-DIALOG-FIELD-NAMES** — ✅ DONE, checked 2026-12-30: the Library editor sends the same field names as Book Detail. — The edit dialog opened from the Library page sends the form object as it is (`handleSaveMetadata` in `web/src/pages/Library.tsx`), so an author, series, series number or year changed there goes out under names the server does not read (`author`, `series`, `series_number`, `year`) and is not saved. Build the payload as `BookDetail.tsx` does.
 - [ ] **MERGE-NUMBER-WITHOUT-SERIES** `reconcile.MergeBookMetadata` fills the series and its number separately, so a kept book with its own series and no number can take the number the other copy had in a different series. Copy the number only when both copies are in the same series, or together with the series (as `ddMergeBookFields` does).
 
 - [ ] **SCRIPTS-OLD-JOB-ROUTES** Move the helper scripts off the deleted
@@ -326,7 +339,7 @@ into one of the curated sections below, is a normal direct edit.
 
 - [x] **F7-09-W2-CONFIG-ROUTE** (dropped 2026-12-28, see #5936) Before retiring `PUT /api/v1/config` (`internal/server/legacy_manifest.go`), decide who may write a webhook secret and a custom metadata source's credentials through core's integration routes. Core's integration registry now needs an interactive `core:admin` holding the `admin` role for every secret write (F7-09 W-2), and for moving the URL of an instance that holds one, and for deleting an instance that has a stored secret record (one predicate, `deleteNeedsSecretRights` in `core/integrations/write.go`; the owner accepted it on 2026-11-28 as the uniform rule, which narrows webhook and metadata-source deletes beyond HEAD, and narrowing it to per-field admin-clear flags was not taken). HEAD's config write admits those two kinds from every caller holding `settings.manage` (the `plugins` and `metadata_sources` rows carry no admin flag; only top-level secret keys need the admin), so admin API keys, `settings.manage` keys and non-admin interactive managers lose a write they have today. That is acceptable only while the legacy route stays mounted and keeps that path. When the route is retired, either relax the rule for those two kinds (an app-supplied credential predicate on the registry, so core learns no books concept) or record the narrowing as the owner's decision.
 
-- [ ] **CORE-SHORT-PASSWORD-REASON** Three of core's routes refuse a password
+- [x] **CORE-SHORT-PASSWORD-REASON** Three of core's routes refuse a password
       problem with only the generic 400 `bad_request` "the request is malformed
       or incomplete", which names no reason, while `PUT /api/core/v1/me/password`
       answers a 422 that says why:
@@ -457,7 +470,7 @@ into one of the curated sections below, is a normal direct edit.
 
 - [ ] **AUTOSCAN-DEDUP-PASS-CONTEXT** The folder auto-scan's dedup pass (`folderAutoScanCore` in `internal/server/folder_autoscan_op.go`, the `folder-autoscan-dedup` goroutine) is now tracked in the server's `bgWG`, so a test cleanup and a production shutdown both wait for it. It still runs on the op's own run context, which the registry cancels when the run returns (and fences writes on, `registry/worker.go` run context plus `opswriter.WithFence`), so every `CheckBookDuplicates` call after the op ends sees an ended context. Whether `dedupEngine.CheckBook` honours it, and so whether this pass has been doing nothing in production, was not measured and the loop was left exactly as it was. Decide one: run the pass under `s.bgCtx` (shutdown cancels it, and the loop must then check `ctx.Err()` between books so the `bgWG` wait does not cover a whole folder), or run the dedup check inside the op before it returns. Measure first: scan a folder with a duplicate on a test server and see whether a duplicate candidate is written.
 
-- [ ] **CHAPTERS-C1-UI** Chapter review queue UI: a lane or page over `GET /api/v1/chapters/review` (deep-linkable `reason`, `files`, `q`, `sort`, `order`, `page`; add the row to `docs/reference/ui-deep-links.md`), with the refusal's rejected set shown from its `chapters.refused` review item.
+- [x] **CHAPTERS-C1-UI** — ✅ 2026-12-30: the page is `/books/chapters`, opened from the Review page's "Full lists" menu. Chapter review queue UI: a lane or page over `GET /api/v1/chapters/review` (deep-linkable `reason`, `files`, `q`, `sort`, `order`, `page`; add the row to `docs/reference/ui-deep-links.md`), with the refusal's rejected set shown from its `chapters.refused` review item.
 - [ ] **CHAPTERS-C1-ONEPERFILE** `chaptersAreOnePerFile` in `internal/scanner/file_ownership.go` guesses whether a stored set is the scanner's synthesis; with `source` recorded it should test `synthesized` first and keep the heuristic only for rows with no source. Not changed in C1 (adjacent code the C1 brief did not name).
 - [ ] **CHAPTERS-C1-SOURCE-BACKFILL** Optional, NOT run: an op that tags legacy chapter rows (`unknown`) with an inferred source. The review queue already infers `synthesized` for a legacy set with one chapter per file, so this only matters if something other than the queue needs the tag.
 - [ ] **CHAPTERS-C1-SCAN-FAKE-MARKERS** The scanner and the chapters backfill still store a single-file book's Track-N style embedded markers as `embedded`; C1 only makes them visible in the queue (`fake_markers`). Deciding whether to stop storing them, or to replace them, belongs with the C4 backfill.
@@ -470,9 +483,9 @@ into one of the curated sections below, is a normal direct edit.
 - [x] **HELD-BOOKS-REVIEW-LIST** The scan result now carries counts of what the partial-download guard and the audio gate left for later (`deferred`, and `unreadable_audio`), but no per-book list: an operator cannot see which books are held or why without reading the log. Add an API the Review page reads (book ID, reason, last attempt) and a view with a click-through from the count. Cost: one endpoint, one page, and either a persisted held-set or a re-run of the gate's read-only checks per request.
 - [x] **AUDIO-GATE-RETRY-PERSIST** The audio gate's re-measure gap (30 minutes per book file) and the scanner's last-known unfinished-torrent list live in memory, so a restart lets every failed row be retried once and drops the stand-in list. Persisting the retry time on the file's scan state is a schema change (it must be classified in `scanStateFieldClasses`); persisting the list is a small settings key. The attempt ceiling still bounds the retries either way.
 
-- [ ] **SCAN-SINGLE-OWNER-SKIP-FREEZE** A scanned group the save refuses with ONE owner ("the files are part of a larger book that owns other files too", "some files are owned by another book and some are not", "a different book sits at this group's first file than the one owning its files") still freezes: `handleOwnershipSkip` runs nothing for it, so an owning book flagged needs_rescan in that folder is never re-read and its flag never clears. `deferGroupsToOwnership` (#5194) only hands back groups that span several existing books, because splitting a single-owner refusal by owner rebuilds the same group. The fix needs its own design (re-reading the owner from the skip, or grouping by the owner's rows); measure how many books on prod sit in such folders first.
-- [ ] **SCAN-COALESCE-SIBLINGS-OWNERSHIP** `coalesceShatteredSiblings` runs after `groupFilesIntoBooks` and is not covered by `deferGroupsToOwnership`: a coalesced book over subfolder files that separate books own would be refused and freeze the same way. It is off by default (`CoalesceShatteredSiblings`); run the post-pass on its output before turning it on.
-- [ ] **SCAN-ALBUM-ROW-LEAVES-FOLDER** A rescan of an album book whose row sits at its folder (where `createBookFilesForBookWithAudio` normalizes a new album book) moves the row to the group's first file: the upsert writes the scanned FilePath, and the normalized-row recovery returns early once the book has rows. Reproduced with the 2026-12-02 fold rule switched off, so it predates it; pinned in `TestRescanOfAlbumWithSplitSiblings_DoesNotFreeze`. Decide which path the row should keep, and make the rescan keep it.
+- [x] **SCAN-SINGLE-OWNER-SKIP-FREEZE** A scanned group the save refuses with ONE owner ("the files are part of a larger book that owns other files too", "some files are owned by another book and some are not", "a different book sits at this group's first file than the one owning its files") still freezes: `handleOwnershipSkip` runs nothing for it, so an owning book flagged needs_rescan in that folder is never re-read and its flag never clears. `deferGroupsToOwnership` (#5194) only hands back groups that span several existing books, because splitting a single-owner refusal by owner rebuilds the same group. The fix needs its own design (re-reading the owner from the skip, or grouping by the owner's rows); measure how many books on prod sit in such folders first. **Done (issue 5920):** `readRefusedAsOwners` reads the owner with all its files; what cannot be read that way is on the review list.
+- [x] **SCAN-COALESCE-SIBLINGS-OWNERSHIP** `coalesceShatteredSiblings` runs after `groupFilesIntoBooks` and is not covered by `deferGroupsToOwnership`: a coalesced book over subfolder files that separate books own would be refused and freeze the same way. It is off by default (`CoalesceShatteredSiblings`); run the post-pass on its output before turning it on. **Done (issue 5920):** a coalesced book goes through both ownership passes.
+- [x] **SCAN-ALBUM-ROW-LEAVES-FOLDER** A rescan of an album book whose row sits at its folder (where `createBookFilesForBookWithAudio` normalizes a new album book) moves the row to the group's first file: the upsert writes the scanned FilePath, and the normalized-row recovery returns early once the book has rows. Reproduced with the 2026-12-02 fold rule switched off, so it predates it; pinned in `TestRescanOfAlbumWithSplitSiblings_DoesNotFreeze`. Decide which path the row should keep, and make the rescan keep it. **Done before issue 5920:** `pathStays` keeps the row at its folder, pinned in the same test.
 
 - [ ] **C4-PER-BOOK-VERDICTS** Store each `maintenance.chapters-verify` verdict under its own key, `op_result:<opID>:<bookID>`, so step C3 can read one book's verdict without decoding the whole run (review of #5218, item 5). The op writes every verdict into ONE JSON document on the operation row, which is why the cohort is capped (`limit` and `book_ids` at 200, 25 unconfirmed boundaries per row): a larger cohort would make that document the unit of both write and read. Per-book keys remove the cap's reason and let C3 read verdicts by (run, book). Keep the run's own result as the summary only (counts, outcomes, causes), write the per-book rows from the `RunItems` callback, include them in the op's retention rules so they are pruned with the run, and raise the caps once the row is no longer the carrier. Files: `internal/plugins/maintenance/chapters_verify.go` (`chaptersVerifyResult`, the `RunItems` body), the op-result store, and whatever C3 reads.
 
@@ -489,7 +502,7 @@ into one of the curated sections below, is a normal direct edit.
 - [ ] **IMPORT-FOLDER-SCAN-NORMALIZE-COLLISION** The scan's normalize step can move a scan-created book onto a folder's path without checking whether a book already lives there (for example a book made by the folder import). Add the path lookup before the move, inside `scanner.LockBookPath`, and refuse or merge the same way the folder import's 409 does.
 - [ ] **IMPORT-FOLDER-SPLIT-SILENT** When the scan's grouping would split a named folder into several books, the folder import imports it as one book and logs that at Info only; the response says nothing. Return it in the response (the grouped book count, for example `scan_would_split: N`) so the caller can see the explicit request overrode the grouping, and show it in the UI once the import button exists.
 
-- [ ] **SHORT-SHARD-ANTI-PAIRING** Keep the heaviest `-race` short-test units apart in `scripts/ci/short_test_shards.py`. Since #5187, a shard's memory score (its split groups plus its 4 heaviest whole packages, from `scripts/ci/short_test_memory.json`) must fit a 24000 MiB budget. That keeps every shard under the 16 GB runner, but with little headroom. A diag sampler run of the new plan (run 47401754298, `/proc/meminfo` every 5 s, peak used = 16 GB minus MemAvailable plus swap used) peaked at 9232, 12505, 15111 and 11145 MiB for shards 1 to 4. Shard 3 is about 4 GB from the limit. Under the old plans, shard 4 peaked at 18.0 GB and shard 3 at 18.8 GB, and that shard 3 lost its runner (exit 143, "The runner has received a shutdown signal"). The score is a sum of per-package peaks, so it over-counts what is resident at one moment (shard 3 scores 23260 MiB but peaked at 15111). The budget therefore cannot see which particular hogs overlap in time. Design, not yet built:
+- [x] **SHORT-SHARD-ANTI-PAIRING** (Closed 2026-12-30, not needed: its own condition is a shard peaking at 16 GB or a lost runner. With 20 root shards the highest peak on PR #6054's run was 10.5 GB, with no swap used.) Keep the heaviest `-race` short-test units apart in `scripts/ci/short_test_shards.py`. Since #5187, a shard's memory score (its split groups plus its 4 heaviest whole packages, from `scripts/ci/short_test_memory.json`) must fit a 24000 MiB budget. That keeps every shard under the 16 GB runner, but with little headroom. A diag sampler run of the new plan (run 47401754298, `/proc/meminfo` every 5 s, peak used = 16 GB minus MemAvailable plus swap used) peaked at 9232, 12505, 15111 and 11145 MiB for shards 1 to 4. Shard 3 is about 4 GB from the limit. Under the old plans, shard 4 peaked at 18.0 GB and shard 3 at 18.8 GB, and that shard 3 lost its runner (exit 143, "The runner has received a shutdown signal"). The score is a sum of per-package peaks, so it over-counts what is resident at one moment (shard 3 scores 23260 MiB but peaked at 15111). The budget therefore cannot see which particular hogs overlap in time. Design, not yet built:
       - Treat a unit of 8000 MiB or more (today only `internal/maintenance/jobs`, 8990) as exclusive against any unit of 5000 MiB or more (today the `internal/plugins/maintenance` groups at 6910 and the `internal/books` groups at 6000).
       - In `assign()`, a bin that already holds one side of a pair is not eligible for the other side. Fall back to the current choice only if no bin is eligible, so the plan never loses a unit.
       - Report a violated pair in `memory_errors()` next to the budget error, naming both units, so `--check` fails if a weights change ever pairs them.
@@ -559,24 +572,23 @@ into one of the curated sections below, is a normal direct edit.
 - [ ] **NAME-IDENTIFIERS-REVERT** A live `maintenance.name-identifiers-backfill` result lists every book it wrote (book id and the values; the stored value before a write is always empty) but records no op-level undo journal row, so reverting a bad sample means clearing `NameIdentifiers` on the listed ids by hand. Add `RecordOperationChange` rows (as `maintenance.author-path-link` does) if an op-level revert is wanted.
 
 - [ ] **VET-DARWIN-MQ-LIMIT** `vet-darwin` has the defect `vet-integration` just lost: in the merge queue its step limit is 20 minutes inside a 20-minute job (`timeout-minutes: ${{ github.event_name == 'merge_group' && 20 || 17 }}`), so the step limit can never fire, and a slow run is cancelled at the job limit and takes 5 more minutes to stop. Give it one step limit strictly inside a longer job limit, sized from its own measured runs (107 jobs of 2026-11-29 to 2026-12-02, successful p50 700 s, p90 836 s, max 938 s).
-- [ ] **MAINTENANCE-PKG-COMPILE-MEMORY** The test variant of `internal/plugins/maintenance` (288k lines in 577 files) is the critical path of every vet and every test build: one compile of 69 s peaking near 10 GiB of resident memory on a loaded darwin/arm64 machine with go1.27.4, with `internal/audiobooks` (5 GiB) and `internal/server` (4.4 GiB) after it. A 16 GiB runner running them together is at risk of thrashing or being killed, which would look like the `vet-integration` runs that never finish. `GOMEMLIMIT=4GiB` does not help (the compile ran 2x or more slower). Measure peak memory on the CI runner first, then split the package.
+- [x] **MAINTENANCE-PKG-COMPILE-MEMORY** (Closed 2026-12-30, #5938: the compile peaks at 8.6 GiB under `-race`, and 7.0 GiB now that CI compiles without DWARF data (`go-build-cache/restore`), on a 16 GiB runner. No split.) The test variant of `internal/plugins/maintenance` (288k lines in 577 files) is the critical path of every vet and every test build: one compile of 69 s peaking near 10 GiB of resident memory on a loaded darwin/arm64 machine with go1.27.4, with `internal/audiobooks` (5 GiB) and `internal/server` (4.4 GiB) after it. A 16 GiB runner running them together is at risk of thrashing or being killed, which would look like the `vet-integration` runs that never finish. `GOMEMLIMIT=4GiB` does not help (the compile ran 2x or more slower). Measure peak memory on the CI runner first, then split the package.
 - [ ] **VET-INTEGRATION-NARROW-TO-TAG** Only 4 of 225 root packages (`internal/itunes`, `internal/server`, `internal/testutil`, `internal/transcode`) and none of core's change their file set under `-tags integration`; every other package repeats the compile `Go Vet & Build` and core's own `make ci` already do (same GOOS, GOARCH, cgo and toolchain). Vetting only the packages the tag changes, plus everything that imports them, would cut a cold `vet-integration` by about 40 percent, measured locally on a loaded machine: 34 packages (those four, their importers and the packages whose tests import them) took 746 CPU-seconds and 122 s of wall time against 1,285 CPU-seconds and 192-199 s for the whole run, because `internal/server` pulls most of the compile in with it. It changes the check's stated scope ("every package of both modules") and makes it depend on those other gates staying, so it is an owner decision, not part of the limit fix.
 
 - [ ] **Chapters for every book (owner 2026-12-03).** Single-file books with no chapter markers first (they show one whole-book chapter today). Source ladder embedded → provider by ASIN → detected (silence candidates + spoken announcements) → one-per-file, and every accepted set is checked by transcribing ~20 s windows around each boundary on the Mac/u0 whisper worker (never prod). Steps C0-C5 in `docs/plans/2026-12-01-single-m4b-chapters-and-disk-reclaim.md` §8a.
 
 - [ ] **KNOWN-DURATION-IMPOSSIBLE-CALLERS** `KnownDurationAtPath`'s other callers (the duration backfill and `folder_books_fixer`) still accept a stored duration longer than the file's size can hold; the scanner's grouping now rejects those through `store.DurationTooLongForFile` (#5175). Route the two callers through the same plausibility check. Related, only if the cost shows: a file whose duration is rejected as implausible is probed again on every scan that reaches it (noted at `groupFileDurationSec`); a failure cache keyed by path, size and mtime would fix it.
 
-- [ ] **MANUAL-IMPORT-BUTTON** What is left of the owner's "give it a file or folder and it finds everything in it" (2026-12-02). The "Manual import" dialog on the Library page does that since issue 5917: it runs the tracked `library.import` job on one file or a whole tree through the normal scan, and ends with found, imported, already in the library, left out (with the reason) and failed, with links. Left:
-  - Three dialogs do one job: "Import Files" (`/import/file`), "Import folder" (`/import/folder`, one folder as one book) and "Manual import". Make them one "Import" button, with one-folder-one-book as an option.
-  - An organize choice per import. Today `library.import` follows the auto-organize setting.
-  - A per-download "Import" button in the Deluge view that opens the dialog with that download's path (`/library?import=1&import_path=...`).
+- [x] **MANUAL-IMPORT-BUTTON** Done: the Library page has one "Import" button. It finds every book at a path, or takes the path as one book (with a choice to organize it), and each finished download in the Deluge list has an "Import" button that opens it. The find-every-book run still follows the auto-organize setting.
 
 - [ ] **Mixed-format books from #5175: build the repair.** A scan between the
       #5175 deploy and the #5191 fix could fold an album's untagged files into
       one book across formats (13 books at the 2026-12-03 prod count, all
       pre-existing books that were modified, none newly created). After #5191 they
       regroup into two groups and hit the single-owner refusal ("part of a larger
-      book that owns other files too") and freeze. Design, including the
+      book that owns other files too") and freeze. (Since issue 5920
+      they no longer freeze: the book is read with both formats. The repair
+      that separates them is still to do.) Design, including the
       preview, 20-book sample, apply sequence and the never-delete-rows rule, is
       in docs/plans/2026-12-03-mixed-format-5175-repair-design.md. Not
       implemented.
@@ -679,7 +691,7 @@ into one of the curated sections below, is a normal direct edit.
       would join level 2 instead of raising level 3. Never edit the level-1
       row.
 
-- [ ] **ACTIVITY-SOURCES-FILTERED-UNCACHED** `GET /api/v1/activity/sources` never
+- [x] **ACTIVITY-SOURCES-FILTERED-UNCACHED** `GET /api/v1/activity/sources` never
       reuses a result for a caller whose reads carry an exclusion, and since
       2026-10-30 every caller's does (`ActivityHandler.ListActivitySources` sets
       `ExcludeEntry` for the Repairs check even with users.manage, and
@@ -700,7 +712,7 @@ into one of the curated sections below, is a normal direct edit.
 
 - [ ] **AUTO-FILLED-BACKFILL** After the deploy that records `auto_filled`, run `maintenance.auto-filled-status` (Repairs lane, metadata group) as a trial only: read the count and a 20-book sample (providers and filled fields per row) and check the held rows (`possible_gated_apply`, `status_history`). The owner approves the apply; it is a status-only compare-and-set, undoable per book ("undo last apply") or by reverting its op. Built dry-run-first and not run against any library.
 
-- [ ] **CFACCESS-CONTENDED-503** On the identity build, a first Cloudflare Access sign-in whose `Resolve` loses every retry answers 401 (anonymous) instead of 503 `busy`. `auth.ErrContended` (`core/auth/errors.go:64`, returned from `core/auth/service.go:649`) is not in the pass-through list of the extension's `Resolve` error switch (`internal/cfaccess/extension.go:244`, which passes `ErrStoreUnavailable`, `ErrInactiveUser` and `ErrResetRequired`), so it falls into the `ErrNoCredential` branch. It fails closed, but the person sees a sign-in failure for a transient conflict and the request goes on to the next method. Fix: add `coreauth.ErrContended` to the pass-through case, as the OIDC callback already surfaces it (seams.d/F4-02.md:74), and add a cell where the resolver returns `ErrContended` and the answer is 503 `busy`.
+- [x] **CFACCESS-CONTENDED-503** (done 2026-12-30; stage 12 also had to pass the error on) On the identity build, a first Cloudflare Access sign-in whose `Resolve` loses every retry answers 401 (anonymous) instead of 503 `busy`. `auth.ErrContended` (`core/auth/errors.go:64`, returned from `core/auth/service.go:649`) is not in the pass-through list of the extension's `Resolve` error switch (`internal/cfaccess/extension.go:244`, which passes `ErrStoreUnavailable`, `ErrInactiveUser` and `ErrResetRequired`), so it falls into the `ErrNoCredential` branch. It fails closed, but the person sees a sign-in failure for a transient conflict and the request goes on to the next method. Fix: add `coreauth.ErrContended` to the pass-through case, as the OIDC callback already surfaces it (seams.d/F4-02.md:74), and add a cell where the resolver returns `ErrContended` and the answer is 503 `busy`.
 
 - [ ] **CUTOVER-TRANSPORT-INJECT** Stop the `internal/books/cutover` tests from
       swapping `http.DefaultTransport`; inject the client through `app.Options`.
@@ -728,7 +740,7 @@ into one of the curated sections below, is a normal direct edit.
 
 - [x] **DEAD-LEGACY-AUTH-GATES** (done 2026-12-22: post-r4 TASK-07 part A) `internal/server/invite_gate.go`, `internal/server/login_gate.go` and `internal/server/bootstrap_gate.go` are residue on the identity build: core's stage 12/13 and its own login ceiling now decide those requests, and these gates guard handlers that answer 410 or read emptied rows. They stay live on the pre-flip path until R2 retires it. Once the pre-flip path is gone, delete the three gates and their tests, and check `deadcode` and the layering test stay green; until then, do not extend them.
 
-- [ ] **FS-HANDLER-ERR-TEXT** Stop `internal/server/handlers/filesystem.go` from returning the wrapped store error ("failed to check allowed paths: %w") to the client. Log the cause and return a fixed message, as the allow-list refusal itself now does (`fileops.ErrPathNotAllowed` carries no detail).
+- [x] **FS-HANDLER-ERR-TEXT** Stop `internal/server/handlers/filesystem.go` from returning the wrapped store error ("failed to check allowed paths: %w") to the client. Log the cause and return a fixed message, as the allow-list refusal itself now does (`fileops.ErrPathNotAllowed` carries no detail).
 
 - [ ] **FIXTURE-MEM-HOG** Find which race test process holds the memory in
       CI's fixture shards, and shrink it.
@@ -750,7 +762,7 @@ into one of the curated sections below, is a normal direct edit.
       If a shard dies again at budget 3, budget 2 is pre-authorized (new PR,
       with its wall-time cost noted).
 
-- [ ] **INTERNAL-FLAG-RESET-DIRS** Stop the internal-flag operations route
+- [x] **INTERNAL-FLAG-RESET-DIRS** Stop the internal-flag operations route
       from steering the factory-reset hook's directories.
       `POST /api/v1/operations/set-internal-flag` (settings.manage) writes
       stored `setting:` rows. The factory-reset hook (`internal/books/reset_hook.go`
@@ -896,7 +908,7 @@ into one of the curated sections below, is a normal direct edit.
 
 - [ ] **AUTO-REVERT-QUEUE-MAX** (closes a residual drop, after the pinned actionlint knows the key) Give `auto-revert.yml`'s `auto-revert-main` concurrency group `queue: max` (GitHub: up to 100 pending runs, FIFO; allowed there because `cancel-in-progress` is false), so no trigger is replaced at all. Since 2026-11-28 triage is tip-driven (`auto_revert.triage_tip`) and the `workflow_run` trigger is limited to `branches: [main]`, so merge-queue and ordinary PR runs no longer evict a pending main-push trigger. Two kinds of run still enter the group and skip at the job's `if:`, and can still replace the one pending main-push trigger: a manual `workflow_dispatch` of ci.yml on main, and a PR whose head branch is named `main` (a fork). Until this lands, the 30-minute detect-only backstop is what catches a red tip left that way. Blocked on the repo's pinned actionlint 1.7.12, which rejects the key (`unexpected key "queue" for "concurrency" section`). Find the first actionlint release that accepts `queue` (verify in its changelog and by running it on the edited file), bump the pin everywhere it is installed, then add the key with a cell in `.github/workflows/scripts/test_auto_revert.py` (`WorkflowInvariants`) that pins it. Also consider moving `concurrency:` onto the `revert` job, but only after verifying on GitHub that a job skipped by its `if:` does not enter a job-level group.
 
-- [ ] **BUILDKIT-GHA-CACHE-CROWDING** docker-image.yml's buildkit cache (`cache-to: type=gha,mode=max`, scopes `docker-image` and `docker-image-cgo`) held 4.81 GB of the repo's 10 GB Actions cache in 77 entries on 2026-11-28, all on three PR refs (about 1.6 GB per PR), so it evicts the Go build cache flavours #5067 introduced (flavour table in `.github/workflows/ci.yml`'s header). Fixed in **post-green follow-up PR 2, branch `agent/platform-core-f4-08-cache-crowding`**, together with GO-CACHE-OUTSIDE-CI. Recommendation to verify there with measured numbers: move buildkit to a registry cache (`type=registry` on ghcr.io, `mode=max`), which takes it off the Actions cache entirely (0 GB of the 10) at the cost of a registry push from PR runs (fork PRs cannot push and fall back to a cold build). The alternative is `mode=min` with a per-branch scope, which keeps it on the Actions cache (an estimate to measure: under 1 GB per branch, since `mode=min` exports only the final image's layers). Record entry sizes before and after.
+- [x] **BUILDKIT-GHA-CACHE-CROWDING** (Done 2026-12-30: main exports only the toolchain, web dependency and runtime layers of `Dockerfile`, the `ci-cache` stage; `go-cache-gc` now prints cache use by kind.) docker-image.yml's buildkit cache (`cache-to: type=gha,mode=max`, scopes `docker-image` and `docker-image-cgo`) held 4.81 GB of the repo's 10 GB Actions cache in 77 entries on 2026-11-28, all on three PR refs (about 1.6 GB per PR), so it evicts the Go build cache flavours #5067 introduced (flavour table in `.github/workflows/ci.yml`'s header). Fixed in **post-green follow-up PR 2, branch `agent/platform-core-f4-08-cache-crowding`**, together with GO-CACHE-OUTSIDE-CI. Recommendation to verify there with measured numbers: move buildkit to a registry cache (`type=registry` on ghcr.io, `mode=max`), which takes it off the Actions cache entirely (0 GB of the 10) at the cost of a registry push from PR runs (fork PRs cannot push and fall back to a cold build). The alternative is `mode=min` with a per-branch scope, which keeps it on the Actions cache (an estimate to measure: under 1 GB per branch, since `mode=min` exports only the final image's layers). Record entry sizes before and after.
 
 - [ ] **CORE-APIKEY-EXPIRY-WARN** Under core identity the API-key expiry warning is gone:
       books' `warnExpiringAPIKeys` (`internal/server/apikey_expiry_sweep.go`) returns at once
@@ -930,12 +942,9 @@ into one of the curated sections below, is a normal direct edit.
 
 - [x] **FRONTEND-VITEST-SHARDS** (done 2026-12-14: four shards, not two, for the 10-minute job goal; aggregator keeps the name; timeout 15) (due: the first CI PR after main is green; owner: platform-core). The `Frontend Unit Tests` job (`.github/workflows/ci.yml`, `frontend-test`) runs the whole vitest suite in one job, and on 2026-11-28 it took 8.2-15.3 minutes on GitHub-hosted runners: two runs were cancelled at the 15-minute `timeout-minutes` with all 348 files passing. #5067 raised the timeout to 25 as a stopgap; this task removes the stopgap. Split the suite into 2 matrix shards (`npx vitest --run --shard=N/2`) and keep one aggregator job named `Frontend Unit Tests` that `needs:` both shards, so the required check name is unchanged and no shard becomes a required check; then put `timeout-minutes` back to 15. For whoever takes it: vitest reported import at 52% of tracked time (1,347 modules evaluated 32,019 times, about 1,332 s summed over workers, "~411 s faster with isolate: false"). Measure before choosing a fix; candidates to check first are the 39 `@mui/icons-material` barrel imports and the 190 `@mui/material` barrel imports in `web/src`, and the global `setupFiles` (`web/src/test/setup.ts`), since each test file re-evaluates them under isolation.
 
-- [ ] **GO-CACHE-OUTSIDE-CI** Go caches that #5067's go-build-cache flavours (table in `.github/workflows/ci.yml`'s header) do not cover yet. Fixed in **post-green follow-up PR 2, branch `agent/platform-core-f4-08-cache-crowding`**, together with BUILDKIT-GHA-CACHE-CROWDING. None is left cold: each gets a flavour, either restore-only from a flavour whose inputs it shares (the column it differs on noted in the table) or a new row with its own saver.
-  - Six workflows still use setup-go's built-in cache: binary-smoke.yml, codeql.yml, e2e.yml, security.yml, unit-lifecycle.yml and vulnerability-scan.yml. With core-nightly (moved in #5067), that cache held 4.88 GB of the repo's 10 GB Actions cache on 2026-11-28, about 1 GB per entry, keyed on go.sum alone.
-  - Two jobs call github-common reusable workflows, whose Go jobs `scripts/ci/check_go_cache_scheme.py` cannot see (they sit in its `REUSABLE_ALLOWED`). ci.yml `ci` (Minimal CI, `reusable-ci-minimal.yml`) has three Go jobs on one shared `<os>-go-<version>-<go.sum>` key, the same shape that poisoned ci.yml (710 MB and 1,496 MB entries on two PRs). nightly.yml `full-ci` (`reusable-ci.yml`) uses setup-go with `cache: true`. Fix them in github-common and bump the pinned SHA here.
-  - split-readiness.yml and ratchet-lower.yml still save the old shared `<os>-go-1.27-<go.sum>` key. Nothing reads it any more, so it only takes space.
-  - lint-trial.yml (its cache comment) and `docs/ci/woodpecker.md` describe ci.yml cache keys that no longer exist.
-  - Then extend the check's WORKFLOWS list to every workflow above, and drop each `REUSABLE_ALLOWED` entry once its reusable workflow is fixed.
+- [x] **GO-CACHE-OUTSIDE-CI** (Done 2026-12-30, #5938.) Go caches that #5067's go-build-cache flavours (table in `.github/workflows/ci.yml`'s header) do not cover yet. Fixed in **post-green follow-up PR 2, branch `agent/platform-core-f4-08-cache-crowding`**, together with BUILDKIT-GHA-CACHE-CROWDING. None is left cold: each gets a flavour, either restore-only from a flavour whose inputs it shares (the column it differs on noted in the table) or a new row with its own saver.
+  - Done by 2026-12-30: every workflow with its own Go job restores through `go-build-cache/restore`, and `check_go_cache_scheme.py` lists all of them. ci.yml's Minimal CI runs no Go job any more.
+  - nightly.yml `full-ci` and frontend-ci.yml `frontend` call github-common's `reusable-ci.yml` with `go-cache: false` (github-common#404); the check requires it.
 
 - [x] **M3-RETIREMENT-GUARD** (Done, R3-02b2: books' upgrade floor requires `books.identity-cutover` done and refuses before any write; pinned by `TestPreR2StoreRefusedByR3`'s "killed before M3 committed" cell, rows and files byte-identical.) Before any change removes `books.identity-cutover` (M3) from books' manifest, make the kernel's identity boot (P4d/P5) refuse, before any write, a store not yet at the identity level (due with that change; R3-02 retires M3).
       Today the kernel's DAG check at P2 is the only thing stopping that boot, and only while
@@ -1160,11 +1169,11 @@ into one of the curated sections below, is a normal direct edit.
 
 - [ ] **TODO-F8-04-OFFLINE-LEGACY-BINDING** Bind the offline extractor's legacy scan to its sidecar check, as F8-04 A1 did for the service's staging. `core/backup.ExtractStore` (live through `storage restore-offline --archive`, `internal/books/options.go`) checks a `legacy-abo/0` archive's `.sha256` sidecar with `checkSumFile` and then runs `backuparchive.ScanLegacy` and `ExtractLegacy` without comparing the scan's `SHA256` to the digest the sidecar check returned, so an archive replaced between the two reads is extracted. Compare them (`backuparchive.ErrChanged` on a mismatch) as `verifyLegacy` and `extractLegacy` now do. A1 left it alone because it changes a live command; it needs a test through `ExtractStore` and an owner note that a replaced archive now fails the command. Context: `docs/agent-tasks/platform-core/seams.d/F8-01.md` (follow-ups), PR #4816.
 
-- [ ] **F9-01-E2E-SHELL-TABS-TWO-APPS** The 07 §7.18 e2e specs `shell.spec.ts`, `tabs.spec.ts` and `two-apps.spec.ts` are not written: the kernel mounts no authhttp, modulehttp, eventhttp or confighttp routes for hello yet, so sign-in, `/api/core/v1/modules` and the event stream answer 404. Write them in `core/web/e2e/` once F4-08 and F6-03 mount those routes; `bundle.spec.ts` and the core half of `stale-build.spec.ts` already run there (`make -C core e2e`).
+- [x] **F9-01-E2E-SHELL-TABS-TWO-APPS** (done 2026-12-30, #5937) The 07 §7.18 e2e specs `shell.spec.ts`, `tabs.spec.ts` and `two-apps.spec.ts` are not written: the kernel mounts no authhttp, modulehttp, eventhttp or confighttp routes for hello yet, so sign-in, `/api/core/v1/modules` and the event stream answer 404. Write them in `core/web/e2e/` once F4-08 and F6-03 mount those routes; `bundle.spec.ts` and the core half of `stale-build.spec.ts` already run there (`make -C core e2e`).
 - [x] **F9-01-SHELL-GENERATED-CLIENT** (dropped 2026-12-28, see #5936) `@mediacore/shell` talks to core through a hand-typed interim client (`core/web/packages/shell/src/api/interim.ts`) because `core.json` has no paths yet. Replace it with the generated `@mediacore/api-client` core client when the core OpenAPI document carries the auth, settings, modules, tasks and events paths, and delete the interim types.
 - [ ] **F9-01-UI-SETTINGS-HANDLE** `kernel.mountUI` serves `ui.Handler` on `ui.DefaultSettings`; the kernel's private `uiSettings` section in `core/kernel/core_sections.go` is not wired to it. Wire the config handle after F3-07 merges (left alone here to avoid a conflict with that flip), and add `ProblemUIAppIDMismatch` with F9-03.
 - [ ] **F9-01-REALTIME-KEYED-LOG-STREAM** The shell's realtime client requests `topic=*&exclude=core.task.log-appended.v1` and filters topics client-side; the keyed task-log stream of FE2-21 is not implemented. Add it with the task log viewer in F9-04.
-- [ ] **F9-01-E2E-IN-CI** No workflow runs `make -C core e2e` (the shell's Playwright suite against `bin/hello`: the bundle check and the core half of `stale-build.spec.ts`). Add a core e2e job (path-filtered on `core/**`, Playwright pinned with ABO's version) so a page that turns eager or a stale-build banner that stops rendering fails a PR, not only a local run.
+- [x] **F9-01-E2E-IN-CI** (done 2026-12-30, #5937) No workflow runs `make -C core e2e` (the shell's Playwright suite against `bin/hello`: the bundle check and the core half of `stale-build.spec.ts`). Add a core e2e job (path-filtered on `core/**`, Playwright pinned with ABO's version) so a page that turns eager or a stale-build banner that stops rendering fails a PR, not only a local run.
 - [ ] **F9-01-SHELL-TEST-GAPS** Untested in F9-01: the shell's toast provider, the `ApiAuthRedirectError` full-reload path, and `ui.Handler`'s Debug log on a failed page write (`ui.Options.Logger`). The login page has no OIDC provider buttons yet.
 
 - [x] **F6-03 G2 writer-chain cell at the router** `core/internal/httpmw/writer_chain_test.go` pins that `SetWriteDeadline` and `Flush` reach the connection through the perimeter chain, but not through the router and route group the stream is mounted on. When G2 mounts `eventhttp.Register` on `CoreGroup`, add a cell in `core/internal/eventhttp` or `core/httpapi` that opens a real stream through the full served stack (HTTP/1.1 and HTTP/2) and asserts a per-write deadline is set and enforced (seams.d/F6-02.md, seams.d/F6-03-E4.md). Done by the F6-03 events flip: `TestRegisteredHarness_EventStreamWriterChain` (`internal/books/cutover/registered_harness_eventstream_test.go`) opens `GET /api/core/v1/events` over a real connection through the registered root handler, HTTP/1.1 and HTTP/2, and asserts a per-write deadline is set and enforced.
@@ -1191,7 +1200,7 @@ into one of the curated sections below, is a normal direct edit.
 
 - [ ] **CLEANUP-SERIES-PHASE2-HELD-MERGED-FROM** Phase 2 of `cleanup-series` (`csMergeSeriesGroup` in `internal/maintenance/jobs/cleanup_series.go`) re-homes the books of a held merged-from series onto the keeper and only then gets `ErrSeriesHeld` from `csDeleteSeriesIfUnreferenced`, the same unlink-then-refused defect phase 1 had. Phase 1 now skips a held one-book series, but a held multi-book series in a name-twin group is still stripped. Check `database.SeriesHeld` on each merged-from row before its repoint loop (and on a keeper candidate before it is chosen), give it its own count in `csMergeResult` and the summary, and add a merged-from test.
 
-- [ ] **LIBRARY-EDIT-NO-AUTOLOCK** `Library.handleSaveMetadata` ignores `dirtyFields` and sends the whole form object as the payload, so the Library editor never auto-locks an edited field the way Book Detail does (Book Detail sends `{ value, locked: true }` overrides for edited fields). Only the padlock toggles were wired there by EDIT-DIALOG-LOCK-TOGGLES. Fix with a shared payload builder for both pages, and add a Library save-path test (none exists).
+- [x] **LIBRARY-EDIT-NO-AUTOLOCK** — ✅ DONE, checked 2026-12-30: edited fields lock from the Library editor too. — `Library.handleSaveMetadata` ignores `dirtyFields` and sends the whole form object as the payload, so the Library editor never auto-locks an edited field the way Book Detail does (Book Detail sends `{ value, locked: true }` overrides for edited fields). Only the padlock toggles were wired there by EDIT-DIALOG-LOCK-TOGGLES. Fix with a shared payload builder for both pages, and add a Library save-path test (none exists).
 
 - [ ] **DROP-BCRYPT-VERIFY** Drop bcrypt verify once the count is 0. Every login now pays a dummy bcrypt comparison (about the cost of one bcrypt DefaultCost compare) only so that legacy bcrypt accounts time like everyone else (`core/auth/password` `VerifyLoginWithin`). Each start logs `legacy bcrypt password rows: N of M users` (`internal/server/legacy_password_count.go`), and each bcrypt user's next successful sign-in re-stores the row as argon2id (web, ABS and core sign-ins). When N is 0 in prod, remove the bcrypt branch, the bcrypt dummy, `Options.BcryptCost` and the boot line, and the extra compare goes with them. Caveat: the line counts ABO's user store, which the web and ABS sign-ins read today; once the identity flip moves sign-ins onto core's `auth.Service` store, count bcrypt hashes there too (`password.AlgoOf`), or a 0 here will not mean none remain.
 
@@ -1228,7 +1237,7 @@ into one of the curated sections below, is a normal direct edit.
 
 - [ ] **BOOKS-SCHEDULED-KINDS-NEED-SYSTEM-MANAGE** Every books kind built from the copied settings.manage scope list takes a start requirement that includes `core:system.manage` (`t6g1StartRequirement()` in `internal/plugins/maintenance/kinds_t6_g1.go`; each of `kinds_t6_g2.go` through `kinds_t6_g6.go` and `internal/maintenance/jobs/kinds.go` names the scope once, in its copy of that list, counted with `grep -c` on the 7 files). `core:system.manage` is `AuthRequired`, and the executor's `systemChecker` (`core/internal/executor/start.go`) strips every AuthRequired scope from the system actor the scheduler starts a kind as (SEC2-15), so once F5-14/F5-18 give any of these kinds a schedule its scheduled start is refused with `ErrNotPermitted` and it never fires. The F5-03 native kind `books.maintenance.aux-store-compact` is one more instance. Fix at F5-14 or F5-18, before a schedule is passed: narrow the start requirement for scheduled starts (core's own kinds use `core:tasks.manage` for this reason, as `core.outbox.relay` does), or add a core-side rule for module system actors. Found by the F5-03 review.
 
-- [ ] **CI-MAIN-PUSH-CANCEL-STARVES-CACHES** `ci.yml` cancels an in-progress push run on main when the next merge lands (`concurrency` group per ref, `cancel-in-progress` true for non-merge_group events). Caches written by PR and merge-queue refs are invisible to other refs, so main is the only ref whose caches help everyone, and a cancelled main run never reaches its cache saves. The apt .deb cache now saves right after its install step (PR "apt mirror rotation"), which makes the save likely but does not guarantee it. A guarantee needs a concurrency or trigger change (e.g. do not cancel push runs on main, or a scheduled cache-warm run on main), which was out of scope there. Check `gh api repos/{owner}/{repo}/actions/caches` for `apt-debs-*` entries on `refs/heads/main` a day after the PR merges.
+- [x] **CI-MAIN-PUSH-CANCEL-STARVES-CACHES** (Found done 2026-12-30: ci.yml groups pushes by commit and cancels only pull request runs.) `ci.yml` cancels an in-progress push run on main when the next merge lands (`concurrency` group per ref, `cancel-in-progress` true for non-merge_group events). Caches written by PR and merge-queue refs are invisible to other refs, so main is the only ref whose caches help everyone, and a cancelled main run never reaches its cache saves. The apt .deb cache now saves right after its install step (PR "apt mirror rotation"), which makes the save likely but does not guarantee it. A guarantee needs a concurrency or trigger change (e.g. do not cancel push runs on main, or a scheduled cache-warm run on main), which was out of scope there. Check `gh api repos/{owner}/{repo}/actions/caches` for `apt-debs-*` entries on `refs/heads/main` a day after the PR merges.
 
 - [ ] **CLEANUP-SERIES-HELD-SERIES-UNLINKED-FIRST** Phase 1 of `cleanup-series` (`internal/maintenance/jobs/cleanup_series.go`) does not check `database.SeriesHeld(ser)` when it picks its candidates. It unlinks the series' book and only then calls `DeleteSeriesIfUnreferenced`, which answers `ErrSeriesHeld` for a held row; the series is kept (counted as renamed, re-authored or held) but its book has already lost the link. The job reads `HeldBy` with the rest of the row at the start of the run, so it can skip a held series before it writes anything and count it as its own bucket. Predates the conditional delete (the unconditional delete would have removed the held row).
 
@@ -2428,9 +2437,9 @@ into one of the curated sections below, is a normal direct edit.
       branch sets `tracingOff` and drops the error, so the start-up summary says tracing is off
       without the reason. Log it (redacted, through `emit`) (R1-10 review MINOR-7).
 
-- [ ] **Regroup lane: a reload in flight can paint the old kind's rows under the new kind** (`web/src/components/review/lanes/useRegroupLane.ts`). `reload()` has no abort signal and no kind check, only the `reqSeq`/`appliedSeq` check. If a kind-A reload lands after the switch to kind B has issued its request but before B's response arrives, A's rows show under B's heading until B lands. If B fails, they stay under the error banner, because the catch clears rows only for a search-term change. Fix: abort, or check the kind, on landing, and clear on a failed kind change. Add a deferred-promise test for that ordering. Found 2026-11-04 by the Authors-lane race triage. The 4 regroup tests a delay probe tripped were judged probe artifacts from weak waits, not this bug.
+- [x] **Regroup lane: a reload in flight can paint the old kind's rows under the new kind** — ✅ DONE, checked 2026-12-30: `reload()` drops a page for a kind the lane has left, with both orderings tested. (`web/src/components/review/lanes/useRegroupLane.ts`). `reload()` has no abort signal and no kind check, only the `reqSeq`/`appliedSeq` check. If a kind-A reload lands after the switch to kind B has issued its request but before B's response arrives, A's rows show under B's heading until B lands. If B fails, they stay under the error banner, because the catch clears rows only for a search-term change. Fix: abort, or check the kind, on landing, and clear on a failed kind change. Add a deferred-promise test for that ordering. Found 2026-11-04 by the Authors-lane race triage. The 4 regroup tests a delay probe tripped were judged probe artifacts from weak waits, not this bug.
 
-- [ ] **TRANSCODE-DURATION-X1000** `internal/transcode/transcode.go` (~line 255) computes the progress
+- [x] **TRANSCODE-DURATION-X1000** — ✅ DONE 2026-12-30: `storedDurationUs`. `internal/transcode/transcode.go` (~line 255) computes the progress
       total as `int64(f.Duration) * 1_000` under a comment saying book files store milliseconds. They store
       seconds, so the "microseconds" total is 1000x too small and transcode progress runs past 100% early.
       Multiply by `1_000_000` (the `book.Duration` fallback just below already does), fix the comment, and
@@ -2481,7 +2490,7 @@ into one of the curated sections below, is a normal direct edit.
         (`docs/specs/platform-core/05-authn.md`); it is the single list and this entry restates nothing.
 
 - [ ] **AI-SCAN-UNPICKABLE-KEEP-REREAD** A scan result whose keep author cannot be chosen (every author in it is gone) is re-evaluated on each read of the scan instead of being remembered, which costs one author lookup per id per read and no book-count load. Split out of AUTHOR-RECLASSIFY-ROUTE-UNDO: it needs a remembered state stored on the result, not a one-line change.
-- [ ] **AUTHOR-OPS-UNDO-BUTTON** The author ops are undoable through `POST /operations/:id/revert` (`entities.author-merge`, `entities.author-reclassify`, `ai.author-scan-apply`) but the web never offers it: `ActivityLog.tsx` shows Undo only on `organize_completed` / `metadata_applied` entries and the operations bell only on organize ops. Offer Undo (preflight first, as `openRevert` does) for these ops, and an Undo action on the Authors view's merge / reclassify result.
+- [x] **AUTHOR-OPS-UNDO-BUTTON** — ✅ DONE 2026-12-30: Undo in the bell, on the activity lines and on the merge messages. The author ops are undoable through `POST /operations/:id/revert` (`entities.author-merge`, `entities.author-reclassify`, `ai.author-scan-apply`) but the web never offers it: `ActivityLog.tsx` shows Undo only on `organize_completed` / `metadata_applied` entries and the operations bell only on organize ops. Offer Undo (preflight first, as `openRevert` does) for these ops, and an Undo action on the Authors view's merge / reclassify result.
 
 - [ ] **LIBCOPY-CREDIT-SYNC-STRIPE** `internal/metafetch/service_apply.go` (the library-copy sync, around the `SetBookAuthors` / `SetBookNarrators` calls) commits the copy's row and then writes its author and narrator join rows as separate writes, and discards both errors (`_ =`). A concurrent edit of the copy can land between them and leave its author/narrator columns disagreeing with the join rows, and a failed join write is silent. Route it through `ModifyBookCredits` like the book edit does since #4332, and surface the error. Found by the #4332 review 2026-10-31.
 
@@ -2782,10 +2791,10 @@ into one of the curated sections below, is a normal direct edit.
 - [x] **TODO-ACTIVITY-SOURCES-COUNTS** `GET /activity/sources` counts entries per source through `GetDistinctSources`, which does not honour `ActivityFilter.ExcludeEntry`, so its counts include hidden Repairs runs and user-data lines. Give the store call the exclusion, or compute the counts from the filtered page. _Fixed 2026-10-30: the handler now sets `ExcludeEntry`, and `GetDistinctSources` bypasses its result cache for a filter that carries one._
 - [x] **TODO-SYSTEM-LOGS-OPERATION-ID** `GET /system/logs?operation_id=` hands `OperationsV2Handler.GetOperationLogs` an empty `c.Param("id")`, so the branch returns nothing for every caller. It is not a leak (it fails closed), but the filter never works; pass the query value, keeping `mayReadLogsOf`. _Fixed 2026-10-30: the provider is now `OperationLogsByID(c, id)`; `/system/logs` passes the query value through the shared gate._
 - [x] **TODO-REPAIRS-OPERATIONS-PAUSE-SOURCES** `GET /operations/pause` (definition ids), `GET /operations/stale` and the other overview lists still list Repairs operations without the visibility check. Done 2026-10-30: timeline, pause (GET and the POST answers) and stale filter through `opaccess.Reader.ReadableOps` / `ReadableLegacyOps`; `repairs_overview_lists_test.go` walks the wired routes and fails on an unclassified list route.
-- [ ] **TODO-ACTIVITY-SOURCES-COUNTS** `GET /activity/sources` counts entries per source through `GetDistinctSources`, which does not honour `ActivityFilter.ExcludeEntry`, so its counts include hidden Repairs runs and user-data lines. Give the store call the exclusion, or compute the counts from the filtered page.
+- [x] **TODO-ACTIVITY-SOURCES-COUNTS** `GET /activity/sources` counts entries per source through `GetDistinctSources`, which does not honour `ActivityFilter.ExcludeEntry`, so its counts include hidden Repairs runs and user-data lines. Give the store call the exclusion, or compute the counts from the filtered page.
 - [x] **TODO-SYSTEM-LOGS-OPERATION-ID** `GET /system/logs?operation_id=` hands `OperationsV2Handler.GetOperationLogs` an empty `c.Param("id")`, so the branch returns nothing for every caller. It is not a leak (it fails closed), but the filter never works; pass the query value, keeping `mayReadLogsOf`. Done 2026-12-28: the route was deleted with the rest of HEAD's job routes; core serves `GET /api/core/v1/system/logs`.
 - [ ] **TODO-REVERT-RESULT-WORD-MATCH** `RevertResult.WithoutUserData` withholds a note when it contains the word "user" (`undo.NamesUser`), a deny-list that also hides notes that use the word for another reason. Carry the user ids as structured fields on the warnings and withhold by field.
-- [ ] **TODO-ACTIVITY-SOURCES-COUNTS** `GET /activity/sources` counts entries per source through `GetDistinctSources`, which does not honour `ActivityFilter.ExcludeEntry`, so its counts include hidden Repairs runs and user-data lines. Give the store call the exclusion, or compute the counts from the filtered page.
+- [x] **TODO-ACTIVITY-SOURCES-COUNTS** `GET /activity/sources` counts entries per source through `GetDistinctSources`, which does not honour `ActivityFilter.ExcludeEntry`, so its counts include hidden Repairs runs and user-data lines. Give the store call the exclusion, or compute the counts from the filtered page.
 - [x] **TODO-SYSTEM-LOGS-OPERATION-ID** `GET /system/logs?operation_id=` hands `OperationsV2Handler.GetOperationLogs` an empty `c.Param("id")`, so the branch returns nothing for every caller. It is not a leak (it fails closed), but the filter never works; pass the query value, keeping `mayReadLogsOf`. Done 2026-12-28: the route was deleted with the rest of HEAD's job routes; core serves `GET /api/core/v1/system/logs`.
 - [x] **TODO-REVERT-RESULT-WORD-MATCH** `RevertResult.WithoutUserData` withholds a note when it contains the word "user" (`undo.NamesUser`), a deny-list that also hides notes that use the word for another reason. Carry the user ids as structured fields on the warnings and withhold by field.
 - [ ] **TODO-ACTIVITY-USER-DATA-TAG-HEURISTIC** The activity writer tags a log line as user data by matching its text (`activity.NamesUserText`), so a line that names a user in a way the pattern misses is served to everyone. Tag at the call site that knows (the merge, the ABS and Audible importers) instead of from the string.
@@ -3663,7 +3672,7 @@ into one of the curated sections below, is a normal direct edit.
       for its whole length, so `books.library.import` and
       `books.library.scan-process` wait for it (and it for them).
 
-- [ ] **AI-SCAN-READS-SIGNAL** Give `listAIScans` and `getAIScanResults` in `web/src/services/api.ts` an `opts?: { signal?: AbortSignal; timeoutMs?: number }` parameter, then delete `web/src/components/review/lanes/aiScanReads.ts` and point `useAIScans.ts` at the wrappers. The AI scans sub-view (03-PR8) copied their wire shapes into `aiScanReads.ts` for the same reason the Authors lane did (see AUTHORS-LANE-READS-SIGNAL): that PR was told not to edit `api.ts`, a hotspot, and every lane read needs a signal and a deadline. Do it in the same PR as AUTHORS-LANE-READS-SIGNAL. While there, give the three write wrappers the sub-view calls (`startAIScan`, `applyAIScanResults`, `cancelAIScan`) a `timeoutMs`: they have none today, so a hung server leaves the Start command's toast, the Apply button's spinner and Cancel waiting forever.
+- [ ] **AI-SCAN-READS-SIGNAL** Give `listAIScans` and `getAIScanResults` in `web/src/services/api.ts` an `opts?: { signal?: AbortSignal; timeoutMs?: number }` parameter, then delete `web/src/components/review/lanes/aiScanReads.ts` and point `useAIScans.ts` at the wrappers. The AI scans sub-view (03-PR8) copied their wire shapes into `aiScanReads.ts` for the same reason the Authors lane did (see AUTHORS-LANE-READS-SIGNAL): that PR was told not to edit `api.ts`, a hotspot, and every lane read needs a signal and a deadline. Do it in the same PR as AUTHORS-LANE-READS-SIGNAL. (The three writes got their `timeoutMs` on 2026-12-30.)
 
 - [x] **AUTHOR-MERGE-SCAN-STANDDOWN** `entities.author-merge` and `ai.author-scan-apply` share one merge loop (`mergeAuthorsInto` in `internal/server/entities_ops.go`) and neither holds the library-scan stand-down, unlike `dedup.series-merge` (`MergeSeriesOptions.Scan`, commit 9ff2f2995) and `dedup.series-dedup`. A `library.scan` running at the same time rewrites `book_authors` on the same rows this loop repoints. Add the stand-down the way the series merge does: acquire it before the first write (refusing without an op id), renew it per merged author, abort on a lost lease, and invalidate the caches on that exit. Decide whether an Authors-view merge should hold it too (it should: one loop). The AI apply was written without it because the brief for 03-PR8 said to hold it only if `entities.author-merge` did, and it does not. Done 2026-10-30: both ops acquire the stand-down once (refusing without an op id, or when the scan will not park) before the first write, `mergeAuthorsInto` renews it per author and aborts on a lost lease (`ai.author-scan-apply` ends the whole run), the caches are invalidated on that exit, and the hold is released on every exit. See `docs/decisions/2026-10-30-author-merge-scan-standdown.md`.
 
@@ -3830,7 +3839,7 @@ into one of the curated sections below, is a normal direct edit.
 
 - [x] **MISSING-FILES-SKIP-LABELS** (done 2026-11-20, #4842: `SKIP_KIND_LABEL` and the fixer's row-class labels now have words) The Missing files Repairs fixer (`reconcile.missing-files`, 03-PR9b) adds skip kinds `no_candidate`, `book_gone`, `path_changed`, `not_missing`, `file_gone`, `file_tracked`, `no_file_row`, `own_row_at_match`, `shared_match`, `index_warming` and `error` that `SKIP_KIND_LABEL` in `web/src/components/review/RepairsPanel.tsx` has no words for, so their chips show the raw kind (`no_candidate (12)`). 03-PR9b's brief allowed no frontend source edit beyond one command description; add the labels in 03-PR10 or after it.
 
-- [ ] **Owner question: a `library.bulk-metadata-fetch` selection that resolves to zero books falls through to a whole-library fetch.** A filter that matches nothing, or `book_ids: []`, leaves `bookIDs` empty, and the op then runs the whole-library path (`internal/server/metadata_ops.go`, around the `len(bookIDs) > 0` branch); `resolveFilterToBookIDs` only refuses filters with an empty value. Recommended fix: treat a given-but-empty selection as nothing to do (finish with a "0 books selected" summary) and keep the whole-library fetch for a genuinely absent selection. Pre-existing, found in the 04-P14f review; the owner decides whether any caller relies on the fall-through.
+- [x] **Owner question: a `library.bulk-metadata-fetch` selection that resolves to zero books falls through to a whole-library fetch.** — ✅ DONE, checked 2026-12-30: a given selection that resolves to nothing is refused; only an absent one is the whole library (`bulkFetchSelectionIsWholeLibrary`). A filter that matches nothing, or `book_ids: []`, leaves `bookIDs` empty, and the op then runs the whole-library path (`internal/server/metadata_ops.go`, around the `len(bookIDs) > 0` branch); `resolveFilterToBookIDs` only refuses filters with an empty value. Recommended fix: treat a given-but-empty selection as nothing to do (finish with a "0 books selected" summary) and keep the whole-library fetch for a genuinely absent selection. Pre-existing, found in the 04-P14f review; the owner decides whether any caller relies on the fall-through.
 
 - [ ] **MISSING-FILES-BOOK-HASH-REFILL** The Missing files Repairs fixer (`reconcile.missing-files`, 03-PR9b) clears `Book.FileHash` and `Book.OrganizedFileHash` on an `original_hash` or `filename` match (journaled, revertible). Nothing refills them on its own. `backfill-file-hashes` writes only `book_file` rows (and is manual, dry-run by default). The book fields are written only when the scanner re-reads the file (`applyScannerFields`), by organize (`scanner.ApplyOrganizedFileMetadata`) or by an iTunes import, and an ordinary scan skips a file whose scan-cache entry has the same mtime and size (`classifySkipFile`, scanner.go). So the book hashes stay empty until the file misses the cache, is marked NeedsRescan, changes, is seen by a `force_update` scan, or is organized. While they are empty, dedup's exact-hash collectors do not see the book. Owner decides: (a) leave as is; (b) have the fixer mark the NewPath scan-cache entry NeedsRescan so the next scan re-reads it; (c) have the fixer compute the hash from the file at apply time and write it in the same journaled step; or (d) teach `backfill-file-hashes` to fill empty book-level hashes from the book's single file row.
 
@@ -4004,7 +4013,7 @@ into one of the curated sections below, is a normal direct edit.
       reject rewrites it. Every apply still refuses it; re-rank the copied
       row (`metafetch.Service.RerankCachedCandidates` with
       `metabatch.MergeRankerFor` for the receiving book) when it is written.
-- [ ] **UNREJECT-STILL-REJECTED-UI** `POST /metadata/unreject-candidate`
+- [x] **UNREJECT-STILL-REJECTED-UI** — ✅ DONE, checked 2026-12-30: both dialogs go through `clearUnrejected` with `stillRejected`. `POST /metadata/unreject-candidate`
       returns `still_rejected: true` when another rejection still refuses
       the candidate (another source's rejection sharing its ISBN, or a
       legacy title-wide key). The single and bulk metadata search windows
@@ -4382,7 +4391,7 @@ into one of the curated sections below, is a normal direct edit.
       `-rapid.checks=3000`: 3000/3000 on arm64 and 3000/3000 under
       `GOARCH=amd64`; both CI seeds pass on both arches.
 
-- [ ] **CI-GO-CACHE-STALE** Give the other Go jobs in `ci.yml` a build cache
+- [x] **CI-GO-CACHE-STALE** (Found done 2026-12-30: every Go job in ci.yml restores its own flavour through `go-build-cache/restore`, and main saves a new entry every six hours.) Give the other Go jobs in `ci.yml` a build cache
       that refreshes. The shared `Restore Go cache (manual)` step is keyed on
       `go.sum` alone, so after one job saves it for a `go.sum`, every later job
       hits the exact key and `actions/cache` never saves again; the entry then
@@ -4396,7 +4405,7 @@ into one of the curated sections below, is a normal direct edit.
       run. Done when each restores a cache that contains its own flavour of
       build objects and the day's second run of each is measurably shorter.
 
-- [ ] **DECODE-REFUSAL-UI** Since 08-X3 (#3896) `acoustid.fingerprint-rescan`
+- [x] **DECODE-REFUSAL-UI** Done 2026-12-30: the rescan and reset routes answer 503, the reset job refuses before it wipes anything, and `dedup.lsh-index-build` starts no rescan there. Since 08-X3 (#3896) `acoustid.fingerprint-rescan`
       is refused unless `ALLOW_SERVER_DECODE` is true, but the callers still
       promise a rescan. The AcoustID reset confirm dialog and status line in
       `web/src/components/dedup/DedupAcousticTab.tsx` (around 876 and 885)
@@ -4461,7 +4470,7 @@ into one of the curated sections below, is a normal direct edit.
       the guard. Derive the plugin list from the real service wiring (services.go), or
       fail when a registered plugin is absent from the list.
 
-- [ ] **TRASHED-VERSIONS-NO-ROUTE** The Trashed Versions page cannot load.
+- [x] **TRASHED-VERSIONS-NO-ROUTE** — ✅ DONE, checked 2026-12-30: the routes exist. — The Trashed Versions page cannot load.
       `web/src/pages/TrashedVersions.tsx:125` sends
       `GET /api/v1/audiobooks/trashed-versions` and `/audiobooks/purged-versions`,
       but the server registers neither list route. The only matching route is
@@ -4607,7 +4616,7 @@ into one of the curated sections below, is a normal direct edit.
       path and `audiobooks/service_mutation.go` still create series without
       that check.
 
-- [ ] **CAND-KEEP-2** Stop title/author-name changes from deleting cached metadata candidates outright. Repairs that retitle a junk title or relink an author (421 books on 2026-10-04) still drop the candidates, often the one the new title came from, and nothing refetches them until someone runs `maintenance.refetch-lost-candidates`. Two ways to fix it: re-stamp the row's SourceHash, or flag the row `identity_stale` in the review lane, the dialog and the fixers that read candidates. Either way the store would need metafetch hashing and author resolution, or a hook in metafetch. Follow-up to the 2026-10-05 identifier-fill fix.
+- [x] **CAND-KEEP-2** Stop title/author-name changes from deleting cached metadata candidates outright. Repairs that retitle a junk title or relink an author (421 books on 2026-10-04) still drop the candidates, often the one the new title came from, and nothing refetches them until someone runs `maintenance.refetch-lost-candidates`. Two ways to fix it: re-stamp the row's SourceHash, or flag the row `identity_stale` in the review lane, the dialog and the fixers that read candidates. Either way the store would need metafetch hashing and author resolution, or a hook in metafetch. Follow-up to the 2026-10-05 identifier-fill fix.
 
 - [ ] **AUTH-LISTS-PR3** Authority lists PR 3: catalog-harvest feed. After
       `catalog.harvest-authors` stores new `cat_raw:` payloads, rebuild the
@@ -4686,7 +4695,7 @@ into one of the curated sections below, is a normal direct edit.
       2026-10-04). The count shrinks with every book write since #3698
       deployed; drops before this PR are only in `book_ver:` snapshots.
 
-- [ ] **ARS-UI** Repairs tab: add an upload control for the
+- [x] **ARS-UI** Done 2026-12-30: "Run trial" opens a form for the export file and the user. Repairs tab: add an upload control for the
       `maintenance.audible-read-status` fixer. The Plan button sends no params,
       and this fixer needs `target_user_id` and the export's `items`. Today the
       plan has to be started with `POST /api/v1/repairs/maintenance.audible-read-status/plan`;
@@ -4763,7 +4772,7 @@ into one of the curated sections below, is a normal direct edit.
 
 - [x] **CLAIM-LOCK-RACE** (done 2026-10-30: claim now runs under the commit's stripe hold, `ClaimRepairLocksLocked`) A hand-picked metadata apply claims the repair locks of the fields it changed AFTER its commit (`metafetch/service_apply.go`, `database.ClaimRepairLocks`). A revert of that repair landing in between lifts the lock first; the claim then finds nothing and the person's new value is left unlocked. Tiny window; close it by claiming inside the commit's hold or re-locking as the person when the repair lock is already gone. (PR #3699 third review, NIT 6.)
 
-- [ ] **EDIT-DIALOG-LOCK-TOGGLES** The lock buttons in the metadata edit
+- [x] **EDIT-DIALOG-LOCK-TOGGLES** — ✅ DONE, checked 2026-12-30: the lock buttons are saved. — The lock buttons in the metadata edit
       dialog do nothing on save. MetadataEditDialog keeps them in local
       `lockOverrides` state (toggleLock / isFieldLocked) but handleSave calls
       `onSave(audiobook, dirtyFields)` only, and BookDetail.handleEditSave
@@ -4773,7 +4782,7 @@ into one of the curated sections below, is a normal direct edit.
       handled by PUT /audiobooks/:id), with a Vitest covering a toggle-only
       save.
 
-- [ ] **EDIT-DIALOG-YEAR-CLEAR** Clearing the Year box in the book editor does
+- [x] **EDIT-DIALOG-YEAR-CLEAR** — ✅ DONE, checked 2026-12-30: an emptied box sends null and `ApplyOverrideToPayload` clears the year (`TestUpdateAudiobook_ClearedYearAndPositionAreManualClears`). Clearing the Year box in the book editor does
       not clear the year. BookDetail.handleEditSave sends
       `audiobook_release_year: updated.audiobook_release_year || updated.year
       || book.audiobook_release_year || undefined`, so an emptied box falls
@@ -4794,7 +4803,7 @@ into one of the curated sections below, is a normal direct edit.
       one stripe hold (or a stripe-aware join writer), used by the endpoint,
       with a race test.
 
-- [ ] **EDIT-STALE-SERIES-NOTE** Tell the user when a book edit resolved a
+- [x] **EDIT-STALE-SERIES-NOTE** — ✅ DONE, checked 2026-12-30: the edit answer's warnings are shown (`splitUpdateWarnings`). — Tell the user when a book edit resolved a
       field to something other than what they typed. Today the only case is
       a series name that matched the book's stale embedded series name after
       the series row was renamed: the edit keeps the link and shows the row's
@@ -4893,7 +4902,7 @@ into one of the curated sections below, is a normal direct edit.
 
 - [ ] **SWAP-COAUTHOR-TITLES** The swapped title/author fixer's "real author" hold (`authorTitles`, built in `junk_title_fixer.go` buildJunkIndexSnapshot) counts only books whose PRIMARY author is the record. A real author credited only as a co-author in `book_authors` is not counted (errs toward rewriting), and a junk record that also credits a transposed person-name book (not classed as junk) is held with a misleading "real author" reason. Count `book_authors` credits too, and word the reason for the transposed case. (PR #3699 third review, NIT 2.)
 
-- [ ] **EDIT-UNLOCK-KEEPS-OVERRIDE** `unlock_overrides` (and an override with
+- [x] **EDIT-UNLOCK-KEEPS-OVERRIDE** — ✅ DONE 2026-12-30: an unlock drops the value with the flag (`unlockedField`), and the padlock shows a leftover value as locked so it can be opened. `unlock_overrides` (and an override with
       `locked:false`) on the book edit endpoint only clears a field's
       OverrideLocked flag; the stored OverrideValue stays, and
       MetadataFieldState.HasUserOverride / database.LockedUserFields treat any
@@ -4915,7 +4924,7 @@ into one of the curated sections below, is a normal direct edit.
   - [ ] Fragment fixer `no-parent`: folder-per-file layouts (each chapter in its own folder named after the file) group by the grandparent folder when the import dir holds only that file.
   - [x] `GetBookChanges(bookID)` has no by-book index: a full `opchange:` scan per call. Add `opchange:bybook:<bookID>:<changeID>` written with every change + a one-time backfill, then read the index. (Done 2026-10-03 as `opchange_by_book:<bookID>:<opID>:<changeID>`, outside the `opchange:` scan range, with a resumable startup backfill; `internal/database/pebble_store_opchange_index.go`.)
   - [ ] Junk-title fixer: proposals from a transcription that is a garbled title ("Cushial's Avatar", "NAMAS CURSE", "Star Tied Rising") need a corroborating source (folder/candidate agreement) before they are applicable; 18 such rows held by hand on 2026-10-03 (`.claude/notes/overnight-2026-10-03/junk-titles-held-batch2.tsv`).
-  - [ ] Repairs apply results: expose `RowResult` reasons via `GET /repairs/:fixer/apply/:op_id/rows` (today only the v1 `GET /operations/:id/result` shows why a row was `changed_since_plan`).
+  - [x] Repairs apply results: expose `RowResult` reasons — ✅ DONE, checked 2026-12-30: served by the operation result route and shown on the Repairs page, PR #6087. — via `GET /repairs/:fixer/apply/:op_id/rows` (today only the v1 `GET /operations/:id/result` shows why a row was `changed_since_plan`).
   - [ ] Tracing: stand up Grafana Tempo per `deploy/grafana/TRACING-RUNBOOK.md` and set `OTEL_EXPORTER_OTLP_ENDPOINT` (needs `OTEL_EXPORTER_OTLP_TRACES_INSECURE=true` or `WithInsecure()` for plain gRPC).
   - [ ] Grafana: screenshot of `aorg-overnight` could not be taken from a script — Grafana sits behind Cloudflare Access SSO; take it by hand or provision a service account.
 
@@ -4927,7 +4936,7 @@ into one of the curated sections below, is a normal direct edit.
       the cleaned rip-detail title, while `searchMetadataForBook` keys it on
       the raw row title, so the two paths never share cache entries for the
       same book. Use one key builder for both.
-- [ ] **APPLY-METADATA-404** `POST /audiobooks/:id/apply-metadata` returns
+- [x] **APPLY-METADATA-404** — ✅ DONE 2026-12-30: 404 before anything is queued. `POST /audiobooks/:id/apply-metadata` returns
       500 for a book that does not exist; it should be 404.
 - [ ] **FRAGMENT-SHAPES** The part-row resolver (`internal/metabatch/
       part_rows.go`) still lets these fragment shapes through to a whole-book
@@ -5002,16 +5011,11 @@ into one of the curated sections below, is a normal direct edit.
       location, and so one bad track does not reject the whole batch forever.
       Done means a regression test plus a clean write-back pass.
 
-- [ ] **UI-SEARCH-IDENTITY** The per-book UI metadata search caches rows with
-      empty identity fields. `internal/server/handlers/metadata/handler.go:556`
-      calls `FetchAndCache` only on a plain fetch, where query, author,
-      narrator and series are all `""`. The cached row's `SourceHash` is
-      therefore `hashSearchInputs(id, "", "", "", "")`, which no
-      current-fields recompute ever matches. Every UI-fetched candidate then
-      fails the bulk apply's identity leg as `identity_stale`, which no owner
-      review can lift. Done means the plain fetch hashes the book's actual
-      title and author (the same shape the batch fetch records), with a test
-      that a UI-fetched row passes `ValidateCachedIdentityForBook`.
+- [x] **UI-SEARCH-IDENTITY** Done: a book's own search from the UI records the
+      title and author it searched for, as the batch fetch does, so a bulk apply
+      takes its results. Older rows recorded without them pass on their search
+      fingerprint. An empty refresh from the dialog no longer wipes the
+      candidates the batch fetch found.
 
 - [ ] **WRITEBACK-STALE-PATHS** Tag write-back fails on stale `book_file`
       paths of version-linked books. In op `01M3HX18SKGSV08MC7R6XFKR3D`, 10
@@ -5261,7 +5265,7 @@ into one of the curated sections below, is a normal direct edit.
       Worth settling before any data repair of the 2,409 directory paths that
       carry more than one book row.
 
-- [ ] **AISCAN-BATCH-COLLECT** Batch-mode `ai.author-scan` results are never
+- [x] **AISCAN-BATCH-COLLECT** (already done, checked 2026-12-30: `RunScan` polls its own batches on every heartbeat, a batch is found again by its owner through `FindScanBatch`, phases have a `submitting` state, and `submitAuthorDedupOnce` reads the in-flight job) Batch-mode `ai.author-scan` results are never
       collected. Its batches are tagged `author_review` / `author_dedup`, but
       nothing creates a `type:"pipeline"` batch, so the poller's `pipeline`
       handler — the only caller of `PipelineManager.PollBatchPhases` — never
@@ -5404,7 +5408,7 @@ into one of the curated sections below, is a normal direct edit.
       journal-before-delete ordering, and hold the name-index lock (#3303) across the sweep and
       commit. Then switch `purge-empty-authors` and `purge-empty-narrators` to it.
 
-- [ ] **BULK-META-STALE** Two leftover races in `BulkMetadataSearchDialog.tsx` (follow-ups on
+- [x] **BULK-META-STALE** — ✅ DONE 2026-12-30: searches are numbered, and a late No Match reloads the list. Two leftover races in `BulkMetadataSearchDialog.tsx` (follow-ups on
       #3306, not introduced by it):
       (1) Within one session, a metadata search for the previous book can land after the user
       moves to the next book, overwrite the current results, and clear `loading` early. The
@@ -5505,7 +5509,7 @@ into one of the curated sections below, is a normal direct edit.
 
 - [x] **SQ-02** No persisted author->books secondary index; pre-memdb-warmup fallback does two full-keyspace scans for a single-author lookup — `internal/database/pebble_store.go:2254`. This fallback is not a rare cold-start-only edge case: memory/project notes record memdb warmup as consistently ~130s after every restart, a recurring window this project has been bitten by before (`memdb warmup is ASYNC ~130s after every restart`). Any hit to GET /authors/:id/books (an interactive  Brief: `docs/agent-tasks/todo-completion-2026-09/database/TASK-322-no-persisted-author-books-secondary-index-pre-me.md`.
 
-- [ ] **WEB-06** No Vitest or Playwright coverage exists for the Authors or Series pages — `web/src/pages/__tests__:0`. These are the two primary-nav pages with zero automated coverage of any kind, and they carry irreversible bulk-delete/merge actions plus the perf issue above -- a regression in either (e.g. a broken confirm dialog, a merge sending the wrong IDs) would ship undetected. Brief: `docs/agent-tasks/todo-completion-2026-09/web/TASK-332-no-vitest-or-playwright-coverage-exists-for-the.md`.
+- [x] **WEB-06** — ✅ DONE, checked 2026-12-30: both pages have Vitest tests. — No Vitest or Playwright coverage exists for the Authors or Series pages — `web/src/pages/__tests__:0`. These are the two primary-nav pages with zero automated coverage of any kind, and they carry irreversible bulk-delete/merge actions plus the perf issue above -- a regression in either (e.g. a broken confirm dialog, a merge sending the wrong IDs) would ship undetected. Brief: `docs/agent-tasks/todo-completion-2026-09/web/TASK-332-no-vitest-or-playwright-coverage-exists-for-the.md`.
 
 - [x] **CI-03** Node version drift: security.yml pins Node 20.x for npm dependency submission while every other workflow uses 22 — `.github/workflows/security.yml:77`. The Dependency Submission job resolves the npm graph under Node 20 while builds run under 22; engine-dependent resolution (optional/platform deps) can produce a dependency graph that does not match what ships, under- or over-reporting the supply-chain surface. Brief: `docs/agent-tasks/todo-completion-2026-09/ci-tooling/TASK-312-node-version-drift-security-yml-pins-node-20-x-f.md`. ✅ **DONE 2026-09-12 (#3276):** security.yml on the shared Node pin; `scripts/check_toolchain_versions.py` fails CI on drift (CI itself moves to Node 26 in #3291).
 
@@ -6328,8 +6332,9 @@ so `limit` is inert there and the two shapes cannot be compared by curl against
 production. Comparing them needs a deploy, or a local run against a realistic
 dataset.
 
-- [ ] **`POST /ai/test-connection` tests OpenAI unconditionally — it can never
-      validate a `llm_mode=local` backend.** `AIHandler.TestConnection`
+- [x] **`POST /ai/test-connection` tests OpenAI unconditionally — it can never
+      validate a `llm_mode=local` backend.** Done 2026-12-30: it probes every enabled
+      AI endpoint and then runs one real parse; the button no longer asks for an OpenAI key. `AIHandler.TestConnection`
       (`internal/server/handlers/ai.go:307`) builds
       `ai.NewOpenAIParser(&config.AppConfig, apiKey, true)` and calls
       `parser.TestConnection`, with no branch on `llm_mode` /
@@ -6589,15 +6594,15 @@ had just inserted (it reconciles on `result.operation_id ?? result.id`).
 
 The audit for that PR found the defect is **systemic, not a one-off**:
 
-- [ ] **Fix the 18 confirmed functions.** Each was verified against its actual Go
+- [x] **Fix the 18 confirmed functions.** — ✅ DONE, checked 2026-12-30: all of api.ts reads answers through `unwrapData`. — Each was verified against its actual Go
   handler during the #3092 audit (not merely grepped). They return the envelope
   un-unwrapped, so every field read off the result is `undefined`.
-- [ ] **Verify the 11 bare-return candidates**: `patchAudiobookRating`,
+- [x] **Verify the 11 bare-return candidates** — ✅ DONE, checked 2026-12-30: each checked against its handler. —: `patchAudiobookRating`,
   `revertToSnapshot`, `pruneBookVersions`, `runTask`,
   `getMaintenanceWindowStatus`, `findMetadataHashDuplicates`,
   `backfillFileHashes`, `backfillMetadataHashes`, `runMaintenanceJob`,
   `getTools`, `installTool`.
-- [ ] **Triage the ~30 second-shape candidates.** `searchBooks` (~`api.ts:1113`)
+- [x] **Triage the ~30 second-shape candidates.** — ✅ DONE, checked 2026-12-30: 8 were wrong and are fixed (saved columns, saved filters, maintenance jobs, tags, versions); guard: `api.envelope.test.ts`. — `searchBooks` (~`api.ts:1113`)
   is a SUSPECT only — it was deliberately not upgraded to a finding.
 
 **Trap for whoever does this — do not blanket-apply the unwrap.**
@@ -6612,7 +6617,7 @@ fixture mocked that same flat shape, so type checker, test, and buggy code all
 agreed with each other. Honest return types are what make a wrong fixture a
 compile error.
 
-Separately noted while fixing, pre-existing and NOT fixed: the batch-fetch
+Separately noted while fixing, pre-existing (fixed since: both paths send `book_count`, checked 2026-12-30): the batch-fetch
 handler sends `total_books` on the started path but `book_count` only on the
 "nothing to do" paths, so `handleFetchAllUnmatched` always prints "unmatched".
 
@@ -7796,7 +7801,7 @@ generate-on-behalf should force a short expiry / first-use rotation for safety.
       still lists every one with `numBooks: 0`. Census the rows with zero referencing
       books, then decide merge-into-canonical vs delete; the series-number-in-name
       cases are the `series that were really book numbers` defect again.
-- [ ] `GET /api/v1/series?search=…` (also `q=`, `name=`) ignores its filter and returns
+- [x] `GET /api/v1/series?search=…` — ✅ DONE, checked 2026-12-30: the handler filters by `search`. — (also `q=`, `name=`) ignores its filter and returns
       all 43,592 rows. Verify the param is consumed, not just parsed.
 
 ## Library scan killed by the watchdog while its own auto-backup ran (2026-09-05)
@@ -9024,7 +9029,7 @@ them. A full sweep is the expensive one and the one worth knowing about.
 load-bearing and splitting it reintroduces the 2026-08-07 silent field-loss.
 The fix is in how the operation is LABELLED, not how it is keyed.
 
-- [ ] Give the running operation a display name that names the mode
+- [x] Give the running operation a display name that names the mode — ✅ DONE, checked 2026-12-30: the scan is named "Full Library Scan". —
       (incremental vs full), sourced from the task that started it
 - [x] Check the progress/log lines too — "Reading tags: N files" never says
       which sweep it belongs to — ✅ DONE 2026-12-23: the line reads
@@ -9041,7 +9046,7 @@ The fix is in how the operation is LABELLED, not how it is keyed.
       because an Audible result exists. Persist one result per book so failures
       remain reviewable and retryable rather than silently changing a library.
 
-- [ ] **Operation bell: name metadata subjects** — render a single-book cached
+- [x] **Operation bell: name metadata subjects** — ✅ DONE, checked 2026-12-30: the bell names the book. — — render a single-book cached
       apply as “Applying metadata to <title>”, not “Batch Apply Cached”. For a
       multi-book operation, render the count and provide an expandable list of
       included book titles/ids so an operator can identify the correct job
@@ -9441,13 +9446,13 @@ permanently-refused does not.
 
 What is NOT done, in the order it should be done:
 
-- [ ] **Stage 2 — make the local rung start a backend.** Today the local rung's — ❓ owner decision 2026-10-03: does a "local rung" still exist now that LLM nodes are a config pool (09-25) and prod LLM runs on the Mac?
+- [x] **Stage 2 — make the local rung start a backend.** _Done 2026-12-30 (issue 5932): when no AI endpoint can serve a filename batch and one of them is the managed Ollama, `internal/server/local_llm_fallback.go` starts it and asks once more. `OllamaDaemon.Acquire` counts its users._ Today the local rung's — ❓ owner decision 2026-10-03: does a "local rung" still exist now that LLM nodes are a config pool (09-25) and prod LLM runs on the Mac?
       `ensure` only constructs a client against an already-running endpoint; if
       nothing is listening it declines. `internal/tools/ollama_daemon.go` already
       has start-on-demand, adopt-across-restarts and stop-when-idle, but it is
       wired only for embeddings. Reuse it, and add a refcount so
       `StopWhenIdle` cannot kill a daemon another consumer adopted.
-- [ ] **Stage 3 — durable deferral.** When no rung answers, the candidates are
+- [x] **Stage 3 — durable deferral.** _Done 2026-12-30 (issue 5932): `internal/scanner/ai_parse_owed.go`; the missing stamp is asserted and mutation-checked._ When no rung answers, the candidates are
       currently just left unparsed; the only thing that re-nominates them is a
       human running another scan. Record them as owed a parse.
       🚨 **The scan-cache stamp must not be written for work that was only
@@ -9460,7 +9465,7 @@ What is NOT done, in the order it should be done:
       mutation-checked by writing the stamp anyway.
       The persistence needs a store method — `internal/database` is another
       session's lane, so specify the shape and ask rather than writing it.
-- [ ] **Stage 4 — poll for the remote and drain what is owed.** — ❓ owner decision 2026-10-03: decide together with L4426's shape
+- [x] **Stage 4 — poll for the remote and drain what is owed.** _Done 2026-12-30 (issue 5932): `books.library.ai-parse` runs hourly with no books on the durable task schedule, only while a book is owed and an endpoint may serve it._ — ❓ owner decision 2026-10-03: decide together with L4426's shape
       🚨 **An in-memory ticker's ceiling is process uptime.** This deployment
       restarted 146 times in 30 days, so a long-interval ticker fires zero times
       while logging a perfectly healthy schedule. Persist a `last_probed_at` row

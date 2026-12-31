@@ -45,6 +45,68 @@ func (_m *MockReadingStore) EXPECT() *MockReadingStore_Expecter {
 	return &MockReadingStore_Expecter{mock: &_m.Mock}
 }
 
+// GetBookByID provides a mock function for the type MockReadingStore
+func (_mock *MockReadingStore) GetBookByID(id string) (*store.Book, error) {
+	ret := _mock.Called(id)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetBookByID")
+	}
+
+	var r0 *store.Book
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(string) (*store.Book, error)); ok {
+		return returnFunc(id)
+	}
+	if returnFunc, ok := ret.Get(0).(func(string) *store.Book); ok {
+		r0 = returnFunc(id)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*store.Book)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(string) error); ok {
+		r1 = returnFunc(id)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockReadingStore_GetBookByID_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetBookByID'
+type MockReadingStore_GetBookByID_Call struct {
+	*mock.Call
+}
+
+// GetBookByID is a helper method to define mock.On call
+//   - id string
+func (_e *MockReadingStore_Expecter) GetBookByID(id any) *MockReadingStore_GetBookByID_Call {
+	return &MockReadingStore_GetBookByID_Call{Call: _e.mock.On("GetBookByID", id)}
+}
+
+func (_c *MockReadingStore_GetBookByID_Call) Run(run func(id string)) *MockReadingStore_GetBookByID_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 string
+		if args[0] != nil {
+			arg0 = args[0].(string)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockReadingStore_GetBookByID_Call) Return(book *store.Book, err error) *MockReadingStore_GetBookByID_Call {
+	_c.Call.Return(book, err)
+	return _c
+}
+
+func (_c *MockReadingStore_GetBookByID_Call) RunAndReturn(run func(id string) (*store.Book, error)) *MockReadingStore_GetBookByID_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // GetBookFiles provides a mock function for the type MockReadingStore
 func (_mock *MockReadingStore) GetBookFiles(bookID string) ([]store.BookFile, error) {
 	ret := _mock.Called(bookID)

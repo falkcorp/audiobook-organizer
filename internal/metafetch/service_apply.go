@@ -609,7 +609,7 @@ var libraryCopyLog = logger.New("metafetch.library-copy")
 
 // syncMetadataToLibraryCopy copies metadata fields from the original book to
 // the library copy so that both DB records stay in sync. This is needed because
-// ApplyMetadataCandidate only updates the original book's DB record, leaving
+// ApplyMetadataCandidateWithOptions only updates the original book's DB record, leaving
 // the library copy with stale metadata.
 //
 // FIELD LOCKS. The library copy is a SEPARATE book row with its own id, so it
@@ -967,17 +967,9 @@ func (mfs *Service) persistFetchedMetadata(bookID string, meta metadata.BookMeta
 	}
 }
 
-// ApplyMetadataCandidate applies a user-selected metadata candidate to a book.
-// If fields is non-empty, only the listed fields are applied. It is the
-// hand-picked apply and may overwrite filled fields; batch and automatic
-// callers use ApplyMetadataCandidateWithOptions with FillOnly.
-func (mfs *Service) ApplyMetadataCandidate(id string, candidate MetadataCandidate, fields []string) (*FetchMetadataResponse, error) {
-	// The single-book dialog: a person picking this candidate for this book,
-	// even a retired one.
-	return mfs.ApplyMetadataCandidateWithOptions(id, candidate, fields, ApplyOptions{AllowRetired: true})
-}
-
-// ApplyMetadataCandidateWithOptions is ApplyMetadataCandidate with opts
+// ApplyMetadataCandidateWithOptions applies one metadata candidate to a book.
+// With fields, only those are applied. A hand-picked apply may overwrite filled
+// fields; batch and automatic callers set FillOnly. It runs with opts
 // deciding how the apply is recorded and, with FillOnly, that it only fills
 // empty descriptive fields (see ApplyOptions).
 func (mfs *Service) ApplyMetadataCandidateWithOptions(id string, candidate MetadataCandidate, fields []string, opts ApplyOptions) (*FetchMetadataResponse, error) {
@@ -1267,7 +1259,7 @@ func (mfs *Service) ApplyMetadataCandidateWithOptions(id string, candidate Metad
 	if opts.BatchID == "" {
 		opts.BatchID = newApplyBatchID()
 	}
-	updatedBook, updateErr := mfs.commitApplyUnderStripe(id, before, book, credits, historySource, opts.BatchID, commitGuard, claimStripe)
+	updatedBook, updateErr := mfs.commitApplyUnderStripe(id, before, book, credits, historySource, opts.BatchID, commitGuard, claimStripe, opts.By)
 	if updatedBook == nil {
 		return nil, updateErr
 	}
@@ -1334,7 +1326,7 @@ func (mfs *Service) ApplyMetadataCandidateWithOptions(id string, candidate Metad
 	// The response no longer carries the final local cover_url. That is the
 	// deliberate trade: the caller gets the book back immediately and the cover
 	// appears a moment later. FetchMetadataResponse.PendingCoverURL has existed
-	// (documented as "set by ApplyMetadataCandidate for background download")
+	// (documented as "set by ApplyMetadataCandidateWithOptions for background download")
 	// since before this change but was never set or read by anything — the idea
 	// predates the measurement; only the wiring was missing.
 	pendingCover := ""
@@ -1385,7 +1377,7 @@ func (mfs *Service) ApplyMetadataCandidateWithOptions(id string, candidate Metad
 
 // DownloadPendingCover fetches a candidate's cover art and points the book at
 // the local copy. Intended to run in the background off the request path — see
-// the comment in ApplyMetadataCandidate for why.
+// the comment in ApplyMetadataCandidateWithOptions for why.
 //
 // A failure is logged and returned, so a job can report it; the previous cover
 // stays in place. errors.Is(err, metadata.ErrCoverNotFound) marks a dead link.

@@ -52,8 +52,10 @@ func (j *backfillFileHashesJob) Name() string     { return "Backfill File Hashes
 func (j *backfillFileHashesJob) Category() string { return "files" }
 func (j *backfillFileHashesJob) DefaultParams() any {
 	return struct {
-		DryRun  bool     `json:"dry_run"`
-		BookIDs []string `json:"book_ids,omitempty"`
+		DryRun    bool      `json:"dry_run"`
+		BookIDs   []string  `json:"book_ids,omitempty"`
+		LiveBooks bool      `json:"live_books,omitempty"`
+		StopAt    time.Time `json:"stop_at,omitzero"`
 	}{DryRun: true} // preview by default (owner 2026-09-25); send dry_run=false to apply
 }
 
@@ -64,8 +66,59 @@ func (j *backfillFileHashesJob) DefaultParams() any {
 // run to those books' rows: a repair that needs hashes for one set of books
 // (the fragment fixer proves a duplicate copy by hash) must not have to hash
 // the whole library first. Empty means every row, as before.
+//
+// LiveBooks and StopAt are what the nightly maintenance window sends
+// (internal/books/schedules.go). LiveBooks leaves out the rows of trashed and
+// merged books and the rows flagged missing, and takes the rows of main versions
+// before those of hidden ones, so the nights go to the files people use first.
+// StopAt ends the run: no file is started at or after it, what was hashed until
+// then is stored, and the run succeeds. The rows left have no hash yet, so the
+// next night's run finds them.
 type hashBackfillScope struct {
-	BookIDs []string `json:"book_ids,omitempty"`
+	BookIDs   []string  `json:"book_ids,omitempty"`
+	LiveBooks bool      `json:"live_books,omitempty"`
+	StopAt    time.Time `json:"stop_at,omitzero"`
+}
+
+// hashBackfillBookPage is how many books scopeToLiveBooks reads at a time.
+const hashBackfillBookPage = 5000
+
+// scopeToLiveBooks keeps the rows that are not flagged missing and belong to a
+// book that is neither trashed nor merged away: main versions' rows first, then
+// hidden versions', each in their original order.
+func scopeToLiveBooks(ctx context.Context, store maintenance.JobStore, files []database.BookFileCore) ([]database.BookFileCore, error) {
+	mainVersion := map[string]bool{} // a live book's ID -> is it the main version
+	for offset := 0; ; offset += hashBackfillBookPage {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		page, err := store.GetAllBooksCore(hashBackfillBookPage, offset)
+		if err != nil {
+			return nil, fmt.Errorf("load books: %w", err)
+		}
+		for i := range page {
+			b := &page[i]
+			if b.IsRetired() {
+				continue
+			}
+			mainVersion[b.ID] = b.IsPrimaryVersion == nil || *b.IsPrimaryVersion
+		}
+		if len(page) < hashBackfillBookPage {
+			break
+		}
+	}
+	var first, hidden []database.BookFileCore
+	for _, f := range files {
+		isMain, live := mainVersion[f.BookID]
+		switch {
+		case !live || f.Missing:
+		case isMain:
+			first = append(first, f)
+		default:
+			hidden = append(hidden, f)
+		}
+	}
+	return append(first, hidden...), nil
 }
 
 // scopeToBooks keeps the rows of the given books, in their original order.
@@ -95,7 +148,9 @@ func (j *backfillFileHashesJob) Description() string {
 		"continues under the same operation does not retry it). " +
 		"When a library root is configured the op refuses to run, a dry run included, if the root is unreadable, " +
 		"is not an absolute path, holds nothing but dot-prefixed entries (a share that is probably not mounted), " +
-		"or has a .reports directory that cannot be written"
+		"or has a .reports directory that cannot be written. The nightly maintenance window runs it with live_books " +
+		"(main versions first, then hidden ones; no trashed or merged books, no files flagged missing) and a stop_at " +
+		"at the window's end, and goes on the next night"
 }
 
 // hashBackfillNotFoundLogCap bounds how many not-found paths one run writes to
@@ -580,6 +635,7 @@ type hashBackfillRun struct {
 	dryRun   bool
 	root     string // cleaned library root; "" when none is configured
 	workers  int
+	stopAt   time.Time // no file is started at or after it; zero is no limit
 
 	// attemptRows is how many rows THIS attempt counted and made durable (a
 	// resumed attempt's seeded counts are not in it): the proof of progress a
@@ -634,7 +690,7 @@ func (r *hashBackfillRun) processRow(bf database.BookFileCore) hbOutcome {
 	r.reporter.Increment()
 	r.mu.Unlock()
 
-	if bf.FileHash != "" || r.report.has(bf.ID) {
+	if bf.FileHash != "" || r.report.has(bf.ID) || r.timeUp() {
 		return hbOutcome{}
 	}
 	if strings.TrimSpace(bf.FilePath) == "" {
@@ -657,6 +713,11 @@ func (r *hashBackfillRun) processRow(bf database.BookFileCore) hbOutcome {
 		reason = "hash computed, not stored (dry run)"
 	}
 	return hbOutcome{bucket: hbBucketHashed, reason: reason, hash: hash, bf: bf}
+}
+
+// timeUp reports whether the run's stop time has come.
+func (r *hashBackfillRun) timeUp() bool {
+	return !r.stopAt.IsZero() && !hbNow().Before(r.stopAt)
 }
 
 // onNotFound classifies a hash attempt that found the file absent. Nothing is
@@ -1233,12 +1294,19 @@ func (j *backfillFileHashesJob) Run(ctx context.Context, store maintenance.JobSt
 	if err != nil {
 		return err
 	}
+	var stopAt time.Time
 	if raw := maintenance.RawParamsFromCtx(ctx); len(raw) > 0 {
 		var p hashBackfillScope
 		if jerr := json.Unmarshal(raw, &p); jerr != nil {
 			return fmt.Errorf("backfill-file-hashes: params: %w", jerr)
 		}
 		files = scopeToBooks(files, p.BookIDs)
+		if p.LiveBooks {
+			if files, err = scopeToLiveBooks(ctx, store, files); err != nil {
+				return fmt.Errorf("backfill-file-hashes: %w", err)
+			}
+		}
+		stopAt = p.StopAt
 	}
 	reporter.SetTotal(len(files))
 
@@ -1247,6 +1315,7 @@ func (j *backfillFileHashesJob) Run(ctx context.Context, store maintenance.JobSt
 		reporter: reporter,
 		dryRun:   dryRun,
 		workers:  hashBackfillWorkers(),
+		stopAt:   stopAt,
 	}
 
 	// Has this operation been started before? A "started" marker is saved at the
@@ -1418,7 +1487,25 @@ func (j *backfillFileHashesJob) Run(ctx context.Context, store maintenance.JobSt
 		if took := hbNow().Sub(chunkBegan); took > run.slowestChunk {
 			run.slowestChunk = took
 		}
-		// The chunk is on disk. If the run's time budget is nearly spent, stop
+		// The chunk is on disk. At the stop time the run ends here as a success:
+		// the rows it did not reach have no hash, so the next run finds them.
+		if run.timeUp() {
+			left := 0
+			for i := start; i < len(files); i++ {
+				if files[i].FileHash == "" && (i >= end || outs[i-start].bucket == "") && !run.report.has(files[i].ID) {
+					left++
+				}
+			}
+			if left > 0 {
+				stopped := fmt.Sprintf("stopped at its time limit, %d files left for the next run", left)
+				if partialNote != "" {
+					stopped = partialNote + "; " + stopped
+				}
+				partialNote = stopped
+			}
+			break
+		}
+		// If the run's time budget is nearly spent, stop
 		// here and let the registry restart the SAME operation: it continues from
 		// the report (which skips every row this attempt recorded), with a fresh
 		// timeout. This is what lets a library too big for one timeout finish.

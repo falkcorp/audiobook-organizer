@@ -534,6 +534,7 @@ type t7WriterLibrary interface {
 	t7WriterLibraryFiles
 	t7WriterLibraryAI
 	t7WriterLibraryBatch
+	t7WriterLibraryApply
 }
 
 // t7WriterLibraryFiles is the writes of the library file, import and collection definitions.
@@ -564,9 +565,14 @@ type t7WriterLibraryBatch interface {
 	candidateFetchWriter
 	batchSaveWriter
 	previewReportWriter
+	identAdvanceWriter
+}
+
+// t7WriterLibraryApply is the writes of the definitions that apply a saved match.
+type t7WriterLibraryApply interface {
 	whenScannedWriter
 	batchApplyWriter
-	identAdvanceWriter
+	newBookFillWriter
 }
 
 // t7WriterFiles is the writes of the file-writing definitions.
@@ -855,6 +861,7 @@ func t7KindList(s *Server, deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) 
 		s.seriesRenameNative(deps, sched),
 		s.candidateFetchNative(deps, sched),
 		s.fetchNative(deps, sched, staleRefetchKind),
+		s.newBookFillNative(deps, sched),
 		s.batchSaveNative(deps, sched),
 		s.bulkApplyPreviewNative(deps, sched),
 		s.applyWhenScannedNative(deps, sched),

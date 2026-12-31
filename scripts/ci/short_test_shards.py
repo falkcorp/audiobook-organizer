@@ -91,7 +91,12 @@ A package with tests that is in
 neither file weighs _DEFAULT_WEIGHT (as in fixture_test_packages.py); a package
 without test files weighs _NO_TESTS_WEIGHT (it still runs, because `go test`
 reports its statements as uncovered and the coverage total depends on that).
-A stale weight costs balance, never coverage.
+A stale weight costs balance, never coverage. Four entries were lowered on 2026-12-30
+with the change that made their tests faster (internal/arch 913 to 500,
+internal/scanner 243 to 130, core/archtest/tasklint 636 to 300,
+core/internal/executor 1110 to 900): the old value times the local before/after
+ratio of the package under -short -race, with room for a cold build cache.
+Replace them with `ok` times from main's next runs.
 
 Memory (short_test_memory.json, package -> MiB; added 2026-12-04, #5187).
 Seconds were the planner's only measure until a plan that was balanced on

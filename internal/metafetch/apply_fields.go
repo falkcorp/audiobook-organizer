@@ -83,7 +83,7 @@ func putString(out map[string]any, key, v string) {
 
 // ApplyFields is every field a metadata apply can write, in UI display order.
 // Category tags are deliberately absent: they are additive book_tags, not a
-// Book column, and are applied whatever the selection (see ApplyMetadataCandidate).
+// Book column, and are applied whatever the selection (see ApplyMetadataCandidateWithOptions).
 var ApplyFields = []ApplyField{
 	{Key: ApplyFieldTitle,
 		clear:      func(m *metadata.BookMetadata) { m.Title = "" },

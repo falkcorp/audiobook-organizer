@@ -4,6 +4,7 @@
 package chapterverify
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -107,7 +108,8 @@ const (
 	// has the worker's error code. No strike is recorded: this job keeps no
 	// strike state.
 	CauseWindowFailed Cause = "window_failed"
-	// CauseSegmentsUnusable (Incomplete): a window came back without usable
+	// CauseSegmentsUnusable (Incomplete): the other windows did not confirm the
+	// set, and a window came back without usable
 	// timestamped segments (an older worker, a malformed list, or segments
 	// that lie outside the clip).
 	CauseSegmentsUnusable Cause = "segments_unusable"
@@ -237,7 +239,7 @@ func (c Config) Validate() error {
 }
 
 // jobKey names window i of a book in the job map.
-func jobKey(bookID string, i int) string { return fmt.Sprintf("%s#w%d", bookID, i) }
+func jobKey(bookID, kind string, i int) string { return fmt.Sprintf("%s#%s%d", bookID, kind, i) }
 
 // Plan decides what to ask of the worker for b, with no worker involved. When
 // the book cannot be planned the Result is already the verdict (an invalid set
@@ -259,10 +261,15 @@ func (v Verifier) Plan(b Book) (Planned, *Result, error) {
 		// is a config the planner will not take: the caller's error, not the book's.
 		return Planned{}, nil, err
 	}
-	wins = splitWindows(wins)
+	return plannedFor(b, "w", splitWindows(wins)), nil, nil
+}
+
+// plannedFor makes one timed job per window. kind keeps the job keys of two
+// batches of one book apart.
+func plannedFor(b Book, kind string, wins []Window) Planned {
 	pl := Planned{Jobs: make(map[string]transcribe.PathJob, len(wins)), windows: wins}
 	for i, w := range wins {
-		key := jobKey(b.ID, i)
+		key := jobKey(b.ID, kind, i)
 		pl.Order = append(pl.Order, key)
 		pl.Jobs[key] = transcribe.PathJob{
 			Path:    b.Path,
@@ -270,7 +277,115 @@ func (v Verifier) Plan(b Book) (Planned, *Result, error) {
 			Window:  &transcribe.PathWindow{Offset: w.StartSec},
 		}
 	}
-	return pl, nil, nil
+	return pl
+}
+
+// ask sends the plan's windows to the pool, and those whose answer has unusable
+// segment times once more, a second shorter. The recogniser gives the same bad
+// time for the same clip on every worker, and good ones for a clip of another
+// length, so asking for the same clip again would not help. Shorter, because a
+// longer clip could run into the next window. A window whose second answer is no
+// better keeps its first; the retry's own failure is not the batch's.
+func (p Planned) ask(ctx context.Context, transcriber Transcriber, journal transcribe.ResultJournal) (map[string]transcribe.BatchResult, error) {
+	opts := transcribe.BatchOptions{Journal: journal}
+	answers, err := transcriber(ctx, p.Jobs, opts)
+	if err != nil || ctx.Err() != nil {
+		return answers, err
+	}
+	// No segments in any of several windows is an older worker that never sends
+	// them; asking it again would only double the work.
+	timed := len(p.Order) == 1
+	for _, r := range answers {
+		timed = timed || r.SegmentsReported || r.SegmentsProblem != ""
+	}
+	again := map[string]transcribe.PathJob{}
+	for _, key := range p.Order {
+		job := p.Jobs[key]
+		if r, ok := answers[key]; ok && timed && job.Seconds > 1 && segmentFault(r, job) != "" {
+			job.Seconds--
+			again[key] = job
+		}
+	}
+	if len(again) == 0 {
+		return answers, nil
+	}
+	second, _ := transcriber(ctx, again, opts)
+	for key, r := range second {
+		if job, ok := again[key]; ok && r.Error == "" && segmentFault(r, job) == "" {
+			answers[key], p.Jobs[key] = r, job
+		}
+	}
+	return answers, nil
+}
+
+// segmentFault says what is wrong with the segment times of an answer, or "".
+// Segments that are left out are a fault too: our workers drop the whole list
+// when one of its times is bad (shape_segments in whisper_path_pipeline.py).
+func segmentFault(r transcribe.BatchResult, job transcribe.PathJob) string {
+	if r.Error != "" {
+		return ""
+	}
+	if !r.SegmentsReported {
+		return cmp.Or(r.SegmentsProblem, "the worker did not report segments")
+	}
+	length := float64(job.Seconds)
+	if r.ClipSeconds > 0 {
+		length = min(length, r.ClipSeconds)
+	}
+	for i, s := range r.Segments {
+		if s.End > length+segmentSlackSec {
+			return fmt.Sprintf("segment %d ends at %.1f s, outside its %.1f s clip", i, s.End, length)
+		}
+	}
+	return ""
+}
+
+// unheard are the windows with a segmentFault, as transcripts with no speech.
+func (p Planned) unheard(answers map[string]transcribe.BatchResult) []Transcript {
+	var out []Transcript
+	for i, key := range p.Order {
+		if r, ok := answers[key]; ok && segmentFault(r, p.Jobs[key]) != "" {
+			w := p.windows[i]
+			out = append(out, Transcript{Window: Window{StartSec: w.StartSec, EndSec: clipEnd(p.windows, i, float64(p.Jobs[key].Seconds)), Boundaries: w.Boundaries}})
+		}
+	}
+	return out
+}
+
+// collect turns the pool's answers into transcripts on the book's timeline, with
+// the number of clips the file cut short and the windows that had no usable answer.
+func (p Planned) collect(answers map[string]transcribe.BatchResult) (transcripts []Transcript, truncated int, problems map[Cause][]string) {
+	problems = map[Cause][]string{}
+	note := func(c Cause, detail string) { problems[c] = append(problems[c], detail) }
+	transcripts = make([]Transcript, 0, len(p.Order))
+	for i, key := range p.Order {
+		w, job := p.windows[i], p.Jobs[key]
+		r, ok := answers[key]
+		if !ok {
+			note(CauseMissingResult, "no answer for a window")
+			continue
+		}
+		if r.Error != "" {
+			c, detail := classifyWindowError(r.Error)
+			note(c, detail)
+			continue
+		}
+		if fault := segmentFault(r, job); fault != "" {
+			note(CauseSegmentsUnusable, fault)
+			continue
+		}
+		length := float64(job.Seconds)
+		if r.ClipSeconds > 0 && r.ClipSeconds < length {
+			length = r.ClipSeconds
+			truncated++
+		}
+		t := Transcript{Window: Window{StartSec: w.StartSec, EndSec: clipEnd(p.windows, i, length), Boundaries: w.Boundaries}}
+		for _, s := range r.Segments {
+			t.Segments = append(t.Segments, Segment(s))
+		}
+		transcripts = append(transcripts, t)
+	}
+	return transcripts, truncated, problems
 }
 
 // checkBook returns the verdict that needs no transcript, or nil.
@@ -376,7 +491,7 @@ func (v Verifier) Verify(ctx context.Context, b Book) (Result, error) {
 	}
 	res := Result{Windows: len(pl.Order), AudioSec: pl.AudioSec()}
 
-	answers, terr := v.Transcribe(ctx, pl.Jobs, transcribe.BatchOptions{Journal: v.Journal})
+	answers, terr := pl.ask(ctx, v.Transcribe, v.Journal)
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
 	}
@@ -388,43 +503,21 @@ func (v Verifier) Verify(ctx context.Context, b Book) (Result, error) {
 		return res, nil
 	}
 
-	problems := map[Cause][]string{}
-	note := func(c Cause, detail string) { problems[c] = append(problems[c], detail) }
-	transcripts := make([]Transcript, 0, len(pl.Order))
-	for i, key := range pl.Order {
-		w, job := pl.windows[i], pl.Jobs[key]
-		r, ok := answers[key]
-		if !ok {
-			note(CauseMissingResult, "no answer for a window")
-			continue
-		}
-		if r.Error != "" {
-			c, detail := classifyWindowError(r.Error)
-			note(c, detail)
-			continue
-		}
-		if !r.SegmentsReported {
-			detail := r.SegmentsProblem
-			if detail == "" {
-				detail = "the worker did not report segments"
-			}
-			note(CauseSegmentsUnusable, detail)
-			continue
-		}
-		length := float64(job.Seconds)
-		if r.ClipSeconds > 0 && r.ClipSeconds < length {
-			length = r.ClipSeconds
-			res.Truncated++
-		}
-		t := Transcript{Window: Window{StartSec: w.StartSec, EndSec: clipEnd(pl.windows, i, length), Boundaries: w.Boundaries}}
-		for _, s := range r.Segments {
-			t.Segments = append(t.Segments, Segment(s))
-		}
-		transcripts = append(transcripts, t)
-	}
-	if c, detail, bad := summarise(problems, len(pl.Order)); bad {
-		res.Outcome, res.Cause, res.Detail = OutcomeIncomplete, c, detail
+	transcripts, truncated, problems := pl.collect(answers)
+	res.Truncated = truncated
+	cause, detail, bad := summarise(problems, len(pl.Order))
+	incomplete := func() (Result, error) {
+		res.Outcome, res.Cause, res.Detail = OutcomeIncomplete, cause, detail
 		return res, nil
+	}
+	if bad {
+		// A window with unusable times counts as one where nothing was heard: it
+		// confirms no chapter. The others can still confirm the set, never refuse it.
+		deaf := pl.unheard(answers)
+		if len(problems) > 1 || len(deaf) < len(problems[CauseSegmentsUnusable]) {
+			return incomplete()
+		}
+		transcripts = append(transcripts, deaf...)
 	}
 
 	results, unmatched, merr := MatchWithUnmatched(b.Chapters, transcripts, v.Cfg.Match)
@@ -435,6 +528,9 @@ func (v Verifier) Verify(ctx context.Context, b Book) (Result, error) {
 		return res, nil
 	}
 	verdict, jerr := Judge(results, v.Cfg.Verdict)
+	if bad && (jerr != nil || !verdict.Pass) {
+		return incomplete()
+	}
 	var inc *IncompleteError
 	switch {
 	case errors.As(jerr, &inc) && len(inc.Missing) == 0:

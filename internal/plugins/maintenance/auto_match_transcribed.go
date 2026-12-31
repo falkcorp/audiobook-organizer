@@ -344,7 +344,7 @@ func autoMatchTranscribedCore(ctx context.Context, params autoMatchTranscribedPa
 		}
 
 		// Gate 2: normalized title must exactly match the transcribed title.
-		// This is the same normalization used by ApplyMetadataCandidate's
+		// This is the same normalization used by ApplyMetadataCandidateWithOptions's
 		// audio-confirm path (TASK-02), ensuring the two checks agree.
 		if util.NormalizeTitle(candTitle) != util.NormalizeTitle(transTitle) {
 			return nil

@@ -50,6 +50,7 @@ func (f *mcpFixture) indexBooks(t *testing.T) {
 		require.NoError(t, idx.IndexBook(doc))
 	}
 	f.srv.setSearchIndex(idx.Searcher)
+	f.srv.audiobookService.SetSearchIndex(idx.Searcher)
 	audiobooks.ForgetHidden()
 }
 

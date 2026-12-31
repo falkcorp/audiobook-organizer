@@ -50,6 +50,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
+	"github.com/falkcorp/audiobook-organizer/internal/serverdecode"
 	"github.com/gin-gonic/gin"
 )
 
@@ -2497,10 +2498,16 @@ func (h *Handler) TriggerDedupAcoustID(c *gin.Context) {
 // ResetAcoustIDFingerprints handles POST /api/v1/dedup/reset-acoustid.
 // Starts books.acoustid.reset-all (clears every stored fingerprint + drops
 // acoustid-layer dedup candidates) immediately followed by a forced
-// fingerprint rescan over the whole library. Both kinds share one
+// fingerprint rescan over the whole library. Refused (503) on a host that may
+// not decode audio: the rescan could not run there, so the wipe would leave the
+// library with no fingerprints. Both kinds share one
 // concurrency key so the rescan queues behind the
 // reset and runs sequentially.
 func (h *Handler) ResetAcoustIDFingerprints(c *gin.Context) {
+	if err := serverdecode.Check("fingerprint reset"); err != nil {
+		httputil.RespondWithServiceUnavailable(c, err.Error())
+		return
+	}
 	resetID, err := h.start.Start(c.Request.Context(), taskstart.Request{Kind: "books.acoustid.reset-all"})
 	if err != nil {
 		httputil.InternalError(c, "failed to enqueue acoustid reset", err)

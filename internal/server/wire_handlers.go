@@ -560,6 +560,9 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	// library.organize, asked of the caller through the server's own permission
 	// semantics (auth disabled, first-run bypass, core identity).
 	metadataH.SetPermissionHolds(metadatahandler.PermissionHolds(s.permHolds()))
+	if s.metadataFetchService != nil {
+		metadataH.SetMatchPreviewer(s.metadataFetchService)
+	}
 	if s.outcomeLedger != nil {
 		metadataH.SetOutcomes(s.outcomeLedger)
 		metadataH.SetOutcomeReader(s.outcomeLedger)
@@ -644,7 +647,7 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	s.wireCatalogRoutes(protected)
 	s.wireAudiobooksRoutes(protected, audiobooksH)
 	s.wireFeedbackRoutes(protected)
-	s.wireMCPRoutes(protected, entitiesH)
+	s.wireMCPRoutes(protected, entitiesH, audiobooksH, metadataH, &mcpImporter{s: s, folders: importFolderH, organizes: autoOrganize})
 	s.wireMetadataRoutes(protected, metadataH)
 
 	// Admin debug API: one-off field fixes of book / book_file rows with a

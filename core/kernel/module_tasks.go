@@ -347,6 +347,14 @@ func (l *moduleTaskRows) List(ctx context.Context, q tasks.RunQuery) iter.Seq2[t
 	}
 }
 
+func (l *moduleTaskRows) Run(ctx context.Context, id tasks.RunID) (tasks.RunRecord, error) {
+	b, err := l.get()
+	if err != nil {
+		return tasks.RunRecord{}, err
+	}
+	return b.record(ctx, id)
+}
+
 func (l *moduleTaskRows) Rows(ctx context.Context, id tasks.RunID) iter.Seq2[tasks.Row, error] {
 	fail := func(err error) iter.Seq2[tasks.Row, error] {
 		return func(yield func(tasks.Row, error) bool) { yield(tasks.Row{}, err) }

@@ -26,6 +26,7 @@
 package versionprimary
 
 import (
+	"slices"
 	"sort"
 	"strings"
 
@@ -88,6 +89,7 @@ const (
 	IneligibleOutsideLibrary  = "files_outside_library_root"
 	unknownAuthorPenalty      = 1000
 	runtimeMatchTolerancePerc = 2
+	longestPartSec            = 3 * 3600
 )
 
 // Signals is what signals.go measured for one member. The zero value is a
@@ -169,6 +171,8 @@ type MemberEval struct {
 	FragmentOf string `json:"fragment_of,omitempty"`
 
 	book *database.Book
+	// scrap: a fragment with under a fifth of the whole copy's audio.
+	scrap bool
 }
 
 // Decision is Elect's answer for one group.
@@ -330,7 +334,10 @@ func WholeMultiple(lo, hi int) bool {
 //   - m's present audio is the length Audible gives for the book;
 //   - whole is a multiple of m, which may be m's audio counted twice;
 //   - every row of m has a length and their total is not whole's (within 10%),
-//     so the lost rows were not the rest of this book;
+//     so the lost rows were not the rest of this book. Unless m holds under half
+//     of whole and lost over 4 times what it holds: then whole has lost files too,
+//     and no conversion of m leaves that much behind. Lost rows that average
+//     over longestPartSec were other whole books, not parts of this one;
 //   - some lost row has no length and m still holds at least half of whole.
 func fragmentOf(m, whole Member) bool {
 	s, w := m.Signals, whole.Signals
@@ -341,6 +348,10 @@ func fragmentOf(m, whole Member) bool {
 		return false
 	case s.AudioPartial:
 		return s.PresentSec*2 < w.PresentSec
+	}
+	lost := s.AudioSec - s.PresentSec
+	if s.PresentSec*2 < w.PresentSec && lost > 4*s.PresentSec && lost <= s.FilesLost*longestPartSec {
+		return true
 	}
 	d := s.AudioSec - w.PresentSec
 	return max(d, -d)*10 <= w.PresentSec
@@ -435,6 +446,7 @@ func evaluateAll(members []Member) []MemberEval {
 		for _, o := range members {
 			if o.Book != nil && o.Book.ID != m.Book.ID && o.Signals.Live && Tier(o.Signals) > TierNone && fragmentOf(m, o) {
 				e.FragmentOf = o.Book.ID
+				e.scrap = m.Signals.PresentSec*5 < o.Signals.PresentSec
 				break
 			}
 		}
@@ -508,6 +520,20 @@ func metadataBetter(a, b *MemberEval) bool {
 	return tieBreak(a.book, b.book)
 }
 
+// whyNotListed says why the longer copy id is not the main version either.
+func whyNotListed(evals []MemberEval, id string) string {
+	for _, e := range evals {
+		if e.BookID != id {
+			continue
+		}
+		if e.Eligible {
+			return "is itself only a piece of a longer one"
+		}
+		return "cannot be listed: " + e.Ineligible
+	}
+	return "is not in the group"
+}
+
 // Elect decides a group. Members are reported ordered by ID. Non-live
 // members are reported but never ranked, never counted toward BestTier, and
 // never written by the callers.
@@ -544,11 +570,12 @@ func Elect(members []Member) Decision {
 		d.Kind, d.HoldReason = DecisionHeld, HoldNeedsOrganizeOrRestore
 		d.Reason = "no live member is organized with all of its files present under the library root"
 		return d
-	case winner.FragmentOf != "" && anyLivePrimary(evals):
-		// Without a primary now, a hold would leave the book listed nowhere, so
-		// the best piece is crowned instead.
+	case winner.FragmentOf != "" && (winner.scrap || anyLivePrimary(evals)):
+		// Without a primary now, a hold leaves the book listed nowhere, so the
+		// best piece is crowned instead. Not a scrap: seconds of a book listed as
+		// the book hide that the whole copy waits to be organized.
 		d.Kind, d.HoldReason = DecisionHeld, HoldBetterCopyNotInLibrary
-		d.Reason = "every library copy is only a piece of the book; the whole copy " + winner.FragmentOf + " is not an organized library copy"
+		d.Reason = "every library copy is only a piece of the book; the longer copy " + winner.FragmentOf + " " + whyNotListed(evals, winner.FragmentOf)
 		return d
 	case d.BestTier > max(d.BestEligibleTier, winner.Tier):
 		d.Kind, d.HoldReason = DecisionHeld, HoldBetterCopyNotInLibrary
@@ -563,19 +590,72 @@ func Elect(members []Member) Decision {
 	if donor.BookID != winner.BookID {
 		d.Reason += "; metadata from " + donor.BookID + " fills its empty fields"
 	}
+	d.settleKind()
+	return d
+}
+
+// settleKind tells a group whose flags already name WinnerID from one to write.
+func (d *Decision) settleKind() {
 	d.Kind = DecisionAlreadyOK
-	for i := range evals {
-		e := &evals[i]
+	for i := range d.Members {
+		e := &d.Members[i]
 		if !e.Live {
 			continue
 		}
-		want := e.BookID == winner.BookID
+		want := e.BookID == d.WinnerID
 		if e.book.IsPrimaryVersion == nil || *e.book.IsPrimaryVersion != want {
 			d.Kind = DecisionElect
-			break
+			return
 		}
 	}
-	return d
+}
+
+// ElectWhole is Elect for a repair whose rows a person approves. Elect needs
+// proof before it passes over a copy that lost files (fragmentOf). Where it
+// crowns a copy that only looks like what is left of a book, ElectWhole names
+// the best copy that holds more, and leftover is the ID of the one passed over:
+// such an answer needs a look. leftover is "" where the answer is Elect's own.
+func ElectWhole(members []Member) (d Decision, leftover string) {
+	d = Elect(members)
+	if d.WinnerID == "" {
+		return d, ""
+	}
+	i := slices.IndexFunc(members, func(m Member) bool { return m.Book.ID == d.WinnerID })
+	var more []Member
+	for _, m := range members {
+		if Eligible(m.Book, m.Signals) && looksLeftOf(members[i], m) {
+			more = append(more, m)
+		}
+	}
+	if len(more) == 0 {
+		return d, ""
+	}
+	best, _ := ElectWhole(more) // fewer members each time: the winner is not in it
+	if best.WinnerID == "" {
+		return d, ""
+	}
+	leftover = d.WinnerID
+	d.WinnerID = best.WinnerID
+	d.Reason = "the best member by content, " + leftover + ", lost most of its files; " + best.WinnerID + " holds more of the book"
+	d.settleKind()
+	return d, leftover
+}
+
+// looksLeftOf reports whether m is probably what is left of the book that whole
+// holds. It is fragmentOf without the proof that the lost rows add up.
+func looksLeftOf(m, whole Member) bool {
+	s, w := m.Signals, whole.Signals
+	return s.LostMostOf(w) && !s.LostOnlyRepeats && s.PresentSec > 0 && w.PresentSec > 0 && w.SeparateBooks < 2 &&
+		!matchesAudible(m.Book, s.PresentSec) && !WholeMultiple(s.PresentSec, w.PresentSec)
+}
+
+// Broken reports whether m cannot stand for its book while whole can: m has a
+// file that is gone, or no file, or is what is left of the book whole holds.
+func Broken(m, whole Member) bool {
+	if m.Book.ID == whole.Book.ID || !Eligible(whole.Book, whole.Signals) {
+		return false
+	}
+	return m.Signals.ActiveFiles == 0 || m.Signals.FilesMissingOnDisk > 0 || fragmentOf(m, whole) || looksLeftOf(m, whole)
 }
 
 func tierName(t int) string {

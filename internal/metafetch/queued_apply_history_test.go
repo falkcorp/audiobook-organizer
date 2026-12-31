@@ -49,7 +49,7 @@ func TestApplyEditsSince_ScanHistoryRowIsNotAnEdit(t *testing.T) {
 	before := *book
 	after := *book
 	after.Narrator = new("Tag Narrator")
-	_, err = database.RecordBookEditHistory(store, &before, &after, database.ChangeTypeScan, "scan", book.UpdatedAt.Add(1e9), nil)
+	_, err = database.RecordBookEditHistory(store, &before, &after, database.ChangeTypeScan, "scan", book.UpdatedAt.Add(1e9), nil, nil)
 	require.NoError(t, err)
 	hist, err := store.GetBookChangeHistory(book.ID, 10)
 	require.NoError(t, err)
@@ -74,7 +74,7 @@ func TestApplyEditsSince_AddedAtRowIsNotAnEditButARepairedTitleIs(t *testing.T) 
 	dated := *book
 	added := time.Date(2023, 5, 1, 8, 0, 0, 0, time.UTC)
 	dated.AddedAt = &added
-	_, err = database.RecordBookEditHistory(store, &before, &dated, "bulk_update", repairSource, book.UpdatedAt.Add(1e9), nil)
+	_, err = database.RecordBookEditHistory(store, &before, &dated, "bulk_update", repairSource, book.UpdatedAt.Add(1e9), nil, nil)
 	require.NoError(t, err)
 	hist, err := store.GetBookChangeHistory(book.ID, 10)
 	require.NoError(t, err)
@@ -90,7 +90,7 @@ func TestApplyEditsSince_AddedAtRowIsNotAnEditButARepairedTitleIs(t *testing.T) 
 
 	retitled := dated
 	retitled.Title = "Batman: Hush (repaired)"
-	_, err = database.RecordBookEditHistory(store, &dated, &retitled, "bulk_update", "repairs-maintenance.junk-title", book.UpdatedAt.Add(2e9), nil)
+	_, err = database.RecordBookEditHistory(store, &dated, &retitled, "bulk_update", "repairs-maintenance.junk-title", book.UpdatedAt.Add(2e9), nil, nil)
 	require.NoError(t, err)
 	edits, err = svc.ApplyEditsSince(book.ID, mark, "apply-queued-own")
 	require.NoError(t, err)

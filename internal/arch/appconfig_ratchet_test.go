@@ -148,7 +148,14 @@ func countAppConfigUses(t *testing.T) map[string]int {
 			if pkg == "internal/config" {
 				return nil
 			}
-			f, err := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
+			src, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			if !spells(src, appConfigImport) {
+				return nil
+			}
+			f, err := parser.ParseFile(fset, path, src, parser.SkipObjectResolution)
 			if err != nil {
 				return fmt.Errorf("%s: %w", rel, err)
 			}

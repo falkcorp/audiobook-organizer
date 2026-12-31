@@ -14,7 +14,9 @@ import (
 // Every fixer is on one side of the books/itunes guard on purpose. The files
 // there are still some books' only copy, so a fixer that moves, retags,
 // re-points, merges or retires anything keeps the guard; one that writes only
-// database details implements repairs.ITunesDatabaseOnly. A new fixer fails here
+// database details implements repairs.ITunesDatabaseOnly.
+// version-group-primary-repair does too, with its own narrower guard: it never
+// writes an iTunes book, but may pick a library copy beside one. A new fixer fails here
 // until it is placed.
 func TestITunesGuard_EveryFixerIsPlaced(t *testing.T) {
 	keepsGuard := []string{
@@ -25,7 +27,6 @@ func TestITunesGuard_EveryFixerIsPlaced(t *testing.T) {
 		"maintenance.partial-download-copies",
 		"maintenance.stale-merge-marks",
 		"maintenance.hidden-copies",
-		"version-group-primary-repair",
 		"retired-versions",
 		// Point a book or a file record at another path.
 		"reconcile.missing-files",
@@ -39,6 +40,9 @@ func TestITunesGuard_EveryFixerIsPlaced(t *testing.T) {
 		// Runs no framework guard at all: it writes book tags only
 		// (repairs.BookTagsOnly).
 		"maintenance.tag-franchise",
+		// Nor does this one: it writes only a person's rating
+		// (repairs.UserStateOnly).
+		"maintenance.owner-ratings",
 	}
 	l := newARSLib(t)
 	var got []string

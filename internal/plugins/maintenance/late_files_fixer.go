@@ -51,6 +51,10 @@ const (
 // their version group, whose copy is still exactly what organize made from the
 // files the book had then. organizer.PlanLateFiles decides that, the same code
 // the organize step runs; a book it refuses is listed held with its reason.
+// Of several library copies the primary one is completed. A book with a second
+// copy that already has as many files as the original is not listed. An original
+// can also have several records of one recording, so the audio of all files is
+// compared, and a book whose "missing" file is audio the copy has is held.
 //
 // WHAT IT WRITES. It copies the missing files into the copy's folder with their
 // records. Files that play first get their places by renaming and renumbering
@@ -117,9 +121,9 @@ func (f *lateFilesFixer) Plan(ctx context.Context, _ json.RawMessage, rep repair
 	candidates := lfCandidates(books, files)
 	rows := make([]*repairs.Row, len(candidates))
 	var done atomic.Int64
-	if err := taskkit.RunItems(ctx, rep, indexesOf(len(candidates)), func(_ context.Context, i int) error {
+	if err := taskkit.RunItems(ctx, rep, indexesOf(len(candidates)), func(ctx context.Context, i int) error {
 		defer done.Add(1)
-		if row := f.row(candidates[i].ID, candidates[i].Title); row.Skipped != lfSkipComplete {
+		if row := f.row(ctx, candidates[i].ID, candidates[i].Title); row.Skipped != lfSkipComplete {
 			rows[i] = &row
 		}
 		return nil
@@ -141,8 +145,8 @@ func (f *lateFilesFixer) Plan(ctx context.Context, _ json.RawMessage, rep repair
 			}
 		}
 	}
-	_ = rep.Log(slog.LevelInfo, fmt.Sprintf("%s: %d original(s) have more files than their library copy; %d copies can be completed, %d are held",
-		lateFilesFixerID, len(candidates), len(out)-held, held))
+	_ = rep.Log(slog.LevelInfo, fmt.Sprintf("%s: %d original(s) have more files than a library copy; %d copies can be completed, %d are held, %d books have a complete copy",
+		lateFilesFixerID, len(candidates), len(out)-held, held, len(candidates)-len(out)))
 	return out, nil
 }
 
@@ -180,13 +184,13 @@ func (f *lateFilesFixer) Replan(ctx context.Context, _ json.RawMessage, planned 
 	if _, err := f.store(ctx); err != nil {
 		return repairs.Row{}, err
 	}
-	return f.row(planned.RowID, planned.Title), nil
+	return f.row(ctx, planned.RowID, planned.Title), nil
 }
 
 // row decides one hidden original.
-func (f *lateFilesFixer) row(sourceID, title string) repairs.Row {
+func (f *lateFilesFixer) row(ctx context.Context, sourceID, title string) repairs.Row {
 	r := repairs.Row{RowID: sourceID, BookIDs: []string{sourceID}, Title: title, Class: lfClassAfter, Risk: repairs.RiskReview}
-	p, err := f.p.deps.PlanLateFiles(sourceID)
+	p, err := f.p.deps.PlanLateFiles(ctx, sourceID)
 	switch {
 	case err != nil:
 		return smHeld(r, lfSkipHeld, err.Error())
@@ -230,14 +234,14 @@ func lfFingerprint(p *organizer.LateFiles) string {
 }
 
 // Apply implements repairs.Fixer. The run holds the original and the copy.
-func (f *lateFilesFixer) Apply(_ context.Context, w *repairs.Writer, fresh repairs.Row) error {
+func (f *lateFilesFixer) Apply(ctx context.Context, w *repairs.Writer, fresh repairs.Row) error {
 	if fresh.Skipped != "" || len(fresh.BookIDs) != 2 {
 		return fmt.Errorf("%s: row %s is held and is never written", lateFilesFixerID, fresh.RowID)
 	}
 	if err := repairs.CheckBooks(w, fresh.BookIDs...); err != nil {
 		return err
 	}
-	n, err := f.p.deps.AddLateFiles(fresh.RowID)
+	n, err := f.p.deps.AddLateFiles(ctx, fresh.RowID)
 	if err == nil && n == 0 {
 		return repairs.ErrChangedSincePlan
 	}

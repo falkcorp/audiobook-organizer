@@ -32,7 +32,7 @@ const (
 	reasonStartCarriesScan      = "Start already names books:scan, which HEAD's fresh start asked; a floor would add nothing."
 	reasonOwnerRoute            = "Started only through its owner route, which carries HEAD's gate; a floor would narrow it."
 	reasonNoHEADStart           = "No HEAD def or scheduler task maps to this kind, so HEAD had no fresh start to keep; Start is its whole gate."
-	reasonScheduledResidueBooks = "Scheduled (an on-start boot op), so P7 row 11 forbids a floor; HEAD's v2 start asked scan.trigger beside the definition's settings.manage, so the kind's own Start carries books:scan (taskkit.ScanStartKinds)."
+	reasonScheduledResidueBooks = "Scheduled (an on-start boot op or a nightly file check), so P7 row 11 forbids a floor; HEAD's v2 start asked scan.trigger beside the definition's settings.manage, so the kind's own Start carries books:scan (taskkit.ScanStartKinds)."
 	reasonDroppedArmScheduled   = "A dropped settings-arm kind (owner ruling on items 20/24) that declares a Schedule, so P7 row 11 forbids a floor; its own Start carries the scan arm, books:scan (taskkit.ScanStartKinds), and the kept button route is its RouteStarts arm."
 	reasonCoreNotInClass        = "Core kind whose HEAD start asked nothing beyond Start (sizing 2026-11-28)."
 	reasonCoreBackupScheduled   = "Core backup kind with a Schedule (F8-04a), so P7 row 11 forbids a floor; HEAD's backup routes asked settings.manage, which core cannot name, and its Start is core:system.manage."
@@ -209,7 +209,7 @@ var booksStartCoRequirements = []tasks.StartCoRequirement{
 	{Kind: "books.maintenance.auto-match-transcribed", Need: floorScan},
 	{Kind: "books.maintenance.aux-store-compact", None: reasonNoHEADStart},
 	{Kind: "books.maintenance.backfill-book-files", Need: floorScan},
-	{Kind: "books.maintenance.backfill-file-hashes", Need: floorScan},
+	{Kind: "books.maintenance.backfill-file-hashes", None: reasonScheduledResidueBooks},
 	{Kind: "books.maintenance.backfill-merge-undo-pointers", Need: floorScan},
 	{Kind: "books.maintenance.backfill-metadata-source-hash", Need: floorScan},
 	{Kind: "books.maintenance.backfill-sync-ids", Need: floorScan},
@@ -261,7 +261,7 @@ var booksStartCoRequirements = []tasks.StartCoRequirement{
 	{Kind: "books.maintenance.library-optimize", Need: floorScan},
 	{Kind: "books.maintenance.malformed-m4b-remux", None: reasonScheduledResidueBooks},
 	{Kind: "books.maintenance.malformed-m4b-transcode", None: reasonScheduledResidueBooks},
-	{Kind: "books.maintenance.mark-missing-files", Need: floorScan},
+	{Kind: "books.maintenance.mark-missing-files", None: reasonScheduledResidueBooks},
 	{Kind: "books.maintenance.merge-chapter-groups", Need: floorScan},
 	{Kind: "books.maintenance.merge-same-path-dupes", Need: floorScan},
 	{Kind: "books.maintenance.metadata-cache-reap", Need: floorScan},
@@ -335,6 +335,7 @@ var booksStartCoRequirements = []tasks.StartCoRequirement{
 	{Kind: "books.metadata.bulk-apply-preview", None: reasonStartCarriesScan},
 	{Kind: "books.metadata.candidate-fetch", None: reasonDroppedArmScheduled},
 	{Kind: "books.metadata.stale-refetch", None: reasonNoHEADStart},
+	{Kind: "books.metadata.new-book-fill", None: reasonNoHEADStart},
 	{Kind: "books.metafetch.asin-backfill", None: reasonSettingsRoute},
 	{Kind: "books.metafetch.asin-backfill-books", None: reasonNoHEADStart},
 	{Kind: "books.metafetch.calibrate-scoring", Need: floorScan},
@@ -358,11 +359,14 @@ var booksStartCoRequirements = []tasks.StartCoRequirement{
 	{Kind: "books.repairs.maintenance.author-named-series", None: reasonStartCarriesHEAD},
 	{Kind: "books.repairs.maintenance.auto-filled-status", None: reasonStartCarriesHEAD},
 	{Kind: "books.repairs.maintenance.book-folder-size", None: reasonStartCarriesHEAD},
+	{Kind: "books.repairs.maintenance.book-path", None: reasonStartCarriesHEAD},
 	{Kind: "books.repairs.maintenance.hidden-copies", None: reasonStartCarriesHEAD},
 	{Kind: "books.repairs.maintenance.import-library-state", None: reasonStartCarriesHEAD},
 	{Kind: "books.repairs.maintenance.late-files", None: reasonStartCarriesHEAD},
 	{Kind: "books.repairs.maintenance.merge-cleanup", None: reasonStartCarriesHEAD},
+	{Kind: "books.repairs.maintenance.missing-series", None: reasonStartCarriesHEAD},
 	{Kind: "books.repairs.maintenance.outdated-file-names", None: reasonStartCarriesHEAD},
+	{Kind: "books.repairs.maintenance.owner-ratings", Need: floorEdit},
 	{Kind: "books.repairs.maintenance.partial-download-copies", None: reasonStartCarriesHEAD},
 	{Kind: "books.repairs.maintenance.refetch-lost-candidates", None: reasonStartCarriesHEAD},
 	{Kind: "books.repairs.maintenance.relink-pre-fix-imports", None: reasonStartCarriesHEAD},

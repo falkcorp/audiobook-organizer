@@ -23,7 +23,10 @@ import (
 	"context"
 	"fmt"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
+	"maps"
 	"path/filepath"
+	"slices"
+	"sync"
 	"unsafe"
 
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
@@ -31,6 +34,14 @@ import (
 )
 
 var taglibAvailable = true
+
+// tagTablesMu is held for every taglib_property_* call. TagLib is not safe for
+// concurrent use even on separate files: its name tables are process-wide,
+// filled on first use, and the ASF one grows while it is read. Two workers in
+// such a call at once crashed the app (SIGSEGV in taglib_property_keys). These
+// calls work in memory. Opening and saving, which read and write the file, stay
+// outside the lock: fillTagTables has filled the only tables they use.
+var tagTablesMu sync.Mutex
 
 // writeMetadataWithTaglibInPlace writes tags straight to filePath, skipping the
 // fileops.WriteTagsSafe wrapper.
@@ -154,7 +165,23 @@ func saveTagMap(effectivePath, tmpPath string, tags map[string][]string) error {
 		return fmt.Errorf("taglib: file not valid/supported: %s", effectivePath)
 	}
 
-	for key, values := range tags {
+	setTagProperties(file, tags)
+
+	if C.taglib_file_save(file) == 0 {
+		return fmt.Errorf("taglib: save failed for %s", effectivePath)
+	}
+	return nil
+}
+
+func setTagProperties(file *C.TagLib_File, tags map[string][]string) {
+	tagTablesMu.Lock()
+	defer tagTablesMu.Unlock()
+
+	// In a fixed order: TagLib stores new tags in the order they are set, and two
+	// identical files given the same tags must stay identical (copies are found by
+	// checksum).
+	for _, key := range slices.Sorted(maps.Keys(tags)) {
+		values := tags[key]
 		cKey := C.CString(key)
 		if len(values) == 0 || (len(values) == 1 && values[0] == "") {
 			C.taglib_property_set(file, cKey, nil)
@@ -170,11 +197,6 @@ func saveTagMap(effectivePath, tmpPath string, tags map[string][]string) error {
 		}
 		C.free(unsafe.Pointer(cKey))
 	}
-
-	if C.taglib_file_save(file) == 0 {
-		return fmt.Errorf("taglib: save failed for %s", effectivePath)
-	}
-	return nil
 }
 
 func writeSingleTagToPath(effectivePath, tmpPath, tagName, value string) error {
@@ -226,6 +248,9 @@ func readTagsWithTaglib(filePath string) (map[string][]string, error) {
 		return nil, fmt.Errorf("taglib: file not valid/supported: %s", abs)
 	}
 
+	tagTablesMu.Lock()
+	defer tagTablesMu.Unlock()
+
 	// taglib_property_keys returns a NULL-terminated array of C strings.
 	// The array AND each string are owned by taglib and must be freed via
 	// taglib_property_free.
@@ -268,7 +293,39 @@ func readTagsWithTaglib(filePath string) (map[string][]string, error) {
 	return tags, nil
 }
 
-func init() { C.installTagDebugListener() }
+func init() {
+	C.installTagDebugListener()
+	fillTagTables()
+}
+
+// fillTagTables makes TagLib fill its MP4 name tables, which it does without a
+// lock on first use, by setting a title in a tiny M4A held in memory. It
+// reports whether TagLib took the file.
+func fillTagTables() bool {
+	const m4a = "\x00\x00\x00\x10ftypM4A \x00\x00\x00\x00" +
+		"\x00\x00\x00\x3dmoov\x00\x00\x00\x35udta\x00\x00\x00\x2dmeta\x00\x00\x00\x00" +
+		"\x00\x00\x00\x21ilst\x00\x00\x00\x19\xa9nam\x00\x00\x00\x11data\x00\x00\x00\x01\x00\x00\x00\x00x"
+	// C.CString copies all the bytes, the zeros too.
+	data := C.CString(m4a)
+	defer C.free(unsafe.Pointer(data))
+	stream := C.taglib_memory_iostream_new(data, C.uint(len(m4a)))
+	defer C.taglib_iostream_free(stream)
+	file := C.taglib_file_new_iostream(stream)
+	if file == nil {
+		return false
+	}
+	defer C.taglib_file_free(file)
+	if C.taglib_file_is_valid(file) == 0 {
+		return false
+	}
+	keys := C.taglib_property_keys(file)
+	if keys == nil {
+		return false
+	}
+	C.taglib_property_free(keys)
+	setTagProperties(file, map[string][]string{"TITLE": {"x"}})
+	return true
+}
 
 //export goTagDebug
 func goTagDebug(message *C.char) {

@@ -67,7 +67,12 @@ func (p *ctxAwareParser) sizes() []int {
 func withAIParseBatchConfig(t *testing.T, size, timeoutSeconds int, workers ...int) {
 	t.Helper()
 	prev := config.Get().AIBackend
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.AIBackend = prev }) })
+	prevSlack := aiCallSlack
+	aiCallSlack = 0 // a call's deadline is then exactly twice timeoutSeconds
+	t.Cleanup(func() {
+		aiCallSlack = prevSlack
+		config.SetForTest(func(c *config.Config) { c.AIBackend = prev })
+	})
 
 	config.SetForTest(func(c *config.Config) {
 		c.AIBackend.ParseBatchSize = size
@@ -88,14 +93,15 @@ func withAIParseBatchConfig(t *testing.T, size, timeoutSeconds int, workers ...i
 // pins the value to config rather than to a constant.
 func TestRunAIBatchPhase_TimeoutComesFromConfig(t *testing.T) {
 	// 1s is the smallest configurable deadline (the knob is whole seconds), so
-	// the two cases straddle it: 2s of work against a 1s deadline must fail,
-	// and 400ms of work against a 10s deadline must succeed.
+	// the two cases straddle it: a call may use two endpoints' shares, so 3s
+	// of work against a 1s share must fail,
+	// and 400ms of work against a 10s share must succeed.
 	const work = 400 * time.Millisecond
 
 	t.Run("work exceeding the configured deadline fails the batch", func(t *testing.T) {
 		withAIParseBatchConfig(t, 4, 1)
 		books, cands := makeCandidates(4)
-		p := &ctxAwareParser{work: 2 * time.Second}
+		p := &ctxAwareParser{work: 3 * time.Second}
 
 		s := runAIBatchPhase(context.Background(), p, books, cands, logger.New("test"), saveBookAndReportPath)
 
@@ -212,7 +218,7 @@ func TestRunAIBatchPhase_WorkersComeFromConfig(t *testing.T) {
 	const work = 700 * time.Millisecond
 
 	t.Run("default workers queue at a serial backend and lose batches", func(t *testing.T) {
-		withAIParseBatchConfig(t, 1, 1) // 4 batches of 1, 1s deadline each
+		withAIParseBatchConfig(t, 1, 1) // 4 batches of 1, 2s deadline each: the last needs 2.8s
 		books, cands := makeCandidates(4)
 		p := newSerialBackendParser(work)
 

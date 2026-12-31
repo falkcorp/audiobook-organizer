@@ -44,7 +44,7 @@ var (
 	_ func(*Writer, string, func(*database.Book) error) ([]string, error)                                                = (*Writer).ModifyLive
 	_ func(*Writer, string, int, *database.Author) error                                                                 = (*Writer).SetPrimaryAuthor
 	_ func(*Writer, string, string, string, string) error                                                                = (*Writer).SetFileTitle
-	_ func(*Writer, string, *database.BookFile, string) error                                                            = (*Writer).SetFileHash
+	_ func(*Writer, string, *database.BookFile, string, int64) error                                                     = (*Writer).SetFileHash
 	_ func(*Writer, string, *int, *database.Author) error                                                                = (*Writer).SetPrimaryAuthorFrom
 	_ func(*Writer, string, string, int, int) error                                                                      = (*Writer).SetTrackNumber
 	_ func(*Writer, context.Context, string, string, undo.UserStateSnapshot, undo.UserStateSnapshot) error               = (*Writer).SetUserState

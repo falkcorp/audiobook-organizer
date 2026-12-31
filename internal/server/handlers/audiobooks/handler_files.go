@@ -22,6 +22,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
@@ -531,7 +532,7 @@ func (h *Handler) PatchBookFile(c *gin.Context) {
 	// the owning book's history. The field names the file ("track_number" for
 	// the book would be ambiguous across its files), and the values are the
 	// numbers themselves so the entry reads as the edit that was made.
-	now := time.Now()
+	now, by := time.Now(), auth.ActorFromContext(c.Request.Context())
 	for _, pc := range positions {
 		prev, next := strconv.Itoa(pc.old), strconv.Itoa(pc.new)
 		if err := store.RecordMetadataChange(&database.MetadataChangeRecord{
@@ -542,6 +543,7 @@ func (h *Handler) PatchBookFile(c *gin.Context) {
 			ChangeType:    "manual",
 			Source:        "book_file_patch",
 			ChangedAt:     now,
+			By:            by,
 		}); err != nil {
 			// The edit itself landed; a lost history row is logged, not
 			// reported as a failed edit (a retry would change nothing).
@@ -721,6 +723,7 @@ func (h *Handler) ExtractTrackInfo(c *gin.Context) {
 			ChangeType:    "auto_number",
 			Source:        "filename_extraction",
 			ChangedAt:     time.Now(),
+			By:            auth.ActorFromContext(c.Request.Context()),
 		})
 	}
 

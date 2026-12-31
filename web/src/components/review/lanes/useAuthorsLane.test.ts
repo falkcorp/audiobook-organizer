@@ -71,6 +71,8 @@ const op = (id: string) => ({ id, type: 'x', status: 'queued' }) as api.Operatio
 const settled = (status = 'completed', error_message?: string) =>
   ({ id: 'op', status, error_message: error_message ?? null }) as unknown as api.OperationV2;
 
+const undoMerge = { label: 'Undo merge', onClick: expect.any(Function) };
+
 const merge = (n: number) => ({
   lane: 'authors' as const,
   entity: 'author' as const,
@@ -245,7 +247,7 @@ describe('merging', () => {
     await waitFor(() => expect(result.current.groups).toEqual([]));
 
     expect(calls).toEqual(['reclassify:101', 'merge:1:102']);
-    expect(toast).toHaveBeenCalledWith('Merged author(s) into "Author A"', 'success');
+    expect(toast).toHaveBeenCalledWith('Merged author(s) into "Author A"', 'success', undoMerge);
   });
 
   it('removing a variant excludes it from the merge, and removing it again puts it back', async () => {
@@ -295,6 +297,20 @@ describe('merging', () => {
     await act(async () => gate.resolve(settled()));
     await waitFor(() => expect(result.current.groups).toEqual([]));
     expect(vi.mocked(api.mergeAuthors).mock.calls[1]).toEqual([1, [102]]);
+  });
+
+  it('Undo merge reverts the merge operation, says what it did and re-reads the list', async () => {
+    serve([GROUP_A()]);
+    vi.mocked(api.revertOperation).mockResolvedValue({ message: 'restored 2 of 3 changes', partial: true } as never);
+    const { result } = setup();
+    await waitFor(() => expect(result.current.status).toBe('populated'));
+    act(() => result.current.dispatch(merge(1)));
+    await waitFor(() => expect(result.current.groups).toEqual([]));
+    const action = toast.mock.calls.at(-1)![2];
+    await act(async () => action.onClick());
+    expect(api.revertOperation).toHaveBeenCalledWith('m1');
+    expect(toast).toHaveBeenLastCalledWith('Restored 2 of 3 changes', 'warning');
+    await waitFor(() => expect(result.current.groups).toHaveLength(1));
   });
 
   it('a failed merge keeps the group and says why', async () => {
@@ -1167,7 +1183,8 @@ describe('narrator reclassification is an operation', () => {
     await waitFor(() =>
       expect(toast).toHaveBeenCalledWith(
         'Merged author(s) into "Author A" (1 narrator reclassification failed)',
-        'warning'
+        'warning',
+        undoMerge
       )
     );
     expect(api.mergeAuthors).toHaveBeenCalledWith(1, [102]);
@@ -1185,7 +1202,8 @@ describe('narrator reclassification failures are reported', () => {
     await waitFor(() =>
       expect(toast).toHaveBeenCalledWith(
         'Merged author(s) into "Author A" (1 narrator reclassification failed)',
-        'warning'
+        'warning',
+        undoMerge
       )
     );
   });

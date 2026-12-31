@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"net/http"
 
+	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart"
@@ -28,6 +29,7 @@ type ImportFolderHandler struct {
 	importer  FolderImporter
 	publisher topics.Publisher // may be nil
 	organizer importOrganizer
+	holds     PermissionHolds
 	// autoOrganize reads the library's auto_organize setting NOW, per request,
 	// for the same reason FilesystemHandler.autoOrganize does. May be nil (off).
 	autoOrganize func() bool
@@ -50,7 +52,8 @@ func NewImportFolderHandler(
 	return &ImportFolderHandler{
 		importer:     folderImporter,
 		publisher:    publisher,
-		organizer:    importOrganizer{start: start, rootDir: rootDir, holds: holds},
+		organizer:    importOrganizer{start: start, rootDir: rootDir},
+		holds:        holds,
 		autoOrganize: autoOrganize,
 	}
 }
@@ -88,14 +91,23 @@ func (h *ImportFolderHandler) ImportFolder(c *gin.Context) {
 		return
 	}
 
-	result, err := h.importer.ImportFolder(c.Request.Context(), &req)
+	result, err := h.Import(c.Request.Context(), h.holds.of(c), &req)
 	if err != nil {
 		respondImportFolderError(c, err)
 		return
 	}
+	httputil.RespondWithCreated(c, result)
+}
 
+// Import is the import, its event and the organize that may follow, for a
+// caller who holds what can says. It is what the route and the AI tools share.
+func (h *ImportFolderHandler) Import(ctx context.Context, can func(auth.Permission) bool, req *importer.ImportFolderRequest) (*importer.ImportFolderResponse, error) {
+	result, err := h.importer.ImportFolder(ctx, req)
+	if err != nil {
+		return nil, err
+	}
 	if h.publisher != nil {
-		h.publisher.BookImported(c.Request.Context(), topics.BookImportedV1{
+		h.publisher.BookImported(ctx, topics.BookImportedV1{
 			BookID:   result.ID,
 			Source:   "import-folder",
 			FilePath: result.FolderPath,
@@ -104,13 +116,13 @@ func (h *ImportFolderHandler) ImportFolder(c *gin.Context) {
 	if req.ShouldOrganize(h.autoOrganize != nil && h.autoOrganize()) {
 		// See FilesystemHandler.ImportFile: an explicit organize:true is never
 		// ANDed with auto_organize and an explicit false is never ORed with it.
-		if opID, skipped := h.organizer.enqueue(c, req.Organize != nil, result.ID, result.AuthorResolved); skipped != "" {
+		if opID, skipped := h.organizer.enqueue(ctx, can, req.Organize != nil, result.ID, result.AuthorResolved); skipped != "" {
 			result.OrganizeSkipped = skipped
 		} else {
 			result.OrganizeOperationID = opID
 		}
 	}
-	httputil.RespondWithCreated(c, result)
+	return result, nil
 }
 
 func respondImportFolderError(c *gin.Context, err error) {

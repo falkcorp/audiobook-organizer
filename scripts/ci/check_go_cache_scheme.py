@@ -48,6 +48,7 @@ WORKFLOWS = (
     ".github/workflows/binary-smoke.yml",
     ".github/workflows/codeql.yml",
     ".github/workflows/e2e.yml",
+    ".github/workflows/frontend-ci.yml",
     ".github/workflows/lint-trial.yml",
     ".github/workflows/ratchet-lower.yml",
     ".github/workflows/security.yml",
@@ -94,7 +95,11 @@ REUSABLE_ALLOWED = {
     (
         ".github/workflows/nightly.yml",
         "full-ci",
-    ): "github-common reusable-ci.yml: GO-CACHE-OUTSIDE-CI",
+    ): "github-common reusable-ci.yml: its Go CI job keeps no cache (REUSABLE_GO_OFF go-cache)",
+    (
+        ".github/workflows/frontend-ci.yml",
+        "frontend",
+    ): "github-common reusable-ci.yml: its Go CI job keeps no cache (REUSABLE_GO_OFF go-cache)",
     (
         ".github/workflows/security.yml",
         "advanced-security",
@@ -106,8 +111,12 @@ REUSABLE_ALLOWED = {
 # request ref (0.7-1.5 GiB each, outside this scheme), so the job that calls it
 # must keep every one of them off: go-vet-lint in ci.yml runs vet, build and
 # golangci-lint as a reader, and the short shards replace its Go Tests.
+# reusable-ci.yml's Go CI job still runs for its two callers, with setup-go's own
+# cache off.
 REUSABLE_GO_OFF = {
     (".github/workflows/ci.yml", "ci"): ("run-go-tests", "run-go-vet-build", "go-lint"),
+    (".github/workflows/nightly.yml", "full-ci"): ("go-cache",),
+    (".github/workflows/frontend-ci.yml", "frontend"): ("go-cache",),
 }
 
 
@@ -363,13 +372,9 @@ def check_workflow(path: str, text: str, savers: dict[str, list[str]] | None = N
 
 GC_JOB = "go-cache-gc"
 GC_SCRIPT = "scripts/ci/go_cache_gc.py main-gc"
-PR_CLEANUP = ".github/workflows/go-cache-pr-cleanup.yml"
 CLOSED_SWEEP = ".github/workflows/go-cache-closed-pr-sweep.yml"
-# Every ${{ }} expression those two files may contain, each only as the whole
+# Every ${{ }} expression that file may contain, each only as the whole
 # value of an env line ("NAME: ${{ expr }}"), never inside a run script.
-PR_CLEANUP_EXPRS = frozenset(
-    {"github.token", "github.repository", "github.event.pull_request.number"}
-)
 CLOSED_SWEEP_EXPRS = frozenset({"github.token", "github.repository", "inputs.dry-run"})
 EXPR_RE = re.compile(r"\$\{\{\s*(.*?)\s*\}\}")
 ENV_EXPR_LINE = re.compile(r"^\s+[A-Z_]+: \$\{\{ [a-z_.-]+ \}\}$")
@@ -400,8 +405,8 @@ def _shared_block(gc_source: str) -> str:
 def check_restricted_workflow(
     path: str, text: str, gc_source: str, events: list[str], exprs: frozenset[str], perms: list[str]
 ) -> list[str]:
-    """go-cache-pr-cleanup.yml and go-cache-closed-pr-sweep.yml run with a write
-    token and no checkout. Fail when either gains a trigger, a step that uses
+    """go-cache-closed-pr-sweep.yml runs with a write token and no checkout. Fail
+    when it gains a trigger, a step that uses
     an action (checkout included), an event field or expression beyond its
     allowed set, an expression outside an env line, permissions beyond its own
     job's, or a selection that differs from go_cache_gc.py's SHARED block."""
@@ -424,11 +429,8 @@ def check_restricted_workflow(
                 errs.append(f"{path}:{n}: expression ${{{{ {expr} }}}} is not allowed here")
             elif not ENV_EXPR_LINE.match(code):
                 errs.append(f"{path}:{n}: ${{{{ {expr} }}}} may appear only as a whole env value")
-        if (
-            re.search(r"github\.(event|head_ref)", code)
-            and "github.event.pull_request.number" not in code
-        ):
-            errs.append(f"{path}:{n}: no event field but the pull request number")
+        if re.search(r"github\.(event|head_ref)", code):
+            errs.append(f"{path}:{n}: no event field may be read here")
     if jobs:
         jl = jobs[0].line
         perm_lines: list[str] = []
@@ -454,8 +456,6 @@ def check_restricted_workflow(
             f"{path}: its selection must be scripts/ci/go_cache_gc.py's SHARED block verbatim "
             "(indented ten spaces inside the heredoc)"
         )
-    if path == PR_CLEANUP and "*[!0-9]*" not in text:
-        errs.append(f"{path}: the PR number must be refused unless it is digits only")
     return errs
 
 
@@ -511,10 +511,10 @@ DOCKER_IMAGE = ".github/workflows/docker-image.yml"
 
 def _docker_cache_errors(text: str) -> list[str]:
     """docker-image.yml's buildkit layer cache: every export is main's push
-    only and mode=max (mode=min exports only the final image's layers, so the
-    go-builder and frontend-builder stages would never be cached). PR exports
-    (about 1.6 GB per PR ref) were the largest thing crowding main's Go caches
-    out of the 10 GB cache."""
+    only, mode=max (mode=min exports only the target's own layers, and ci-cache
+    has none worth keeping) and of the ci-cache stage only. Exports from pull
+    requests, and later main's exports of the stages that copy the source tree,
+    were the largest thing crowding main's Go caches out of the 10 GB cache."""
     errs = []
     lines = [(n, ln) for n, ln in enumerate(text.split("\n"), 1) if re.match(r"^\s+cache-to:", ln)]
     if not lines:
@@ -524,6 +524,13 @@ def _docker_cache_errors(text: str) -> list[str]:
             errs.append(
                 f"{DOCKER_IMAGE}:{n}: the layer cache may be exported only by main's push, "
                 "with mode=max (`${{ github.event_name == 'push' && 'type=gha,mode=max,...' || '' }}`)"
+            )
+        above = text.split("\n")[: n - 1]
+        step = max((i for i, x in enumerate(above) if re.match(r"^\s+- ", x)), default=0)
+        if not any(re.match(r"^\s+target: ci-cache$", x) for x in above[step:]):
+            errs.append(
+                f"{DOCKER_IMAGE}:{n}: only a step with `target: ci-cache` may export the layer cache; "
+                "the other stages' layers change with every commit"
             )
     return errs
 
@@ -582,12 +589,6 @@ def check(root: Path) -> list[str]:
     gc_path = root / "scripts/ci/go_cache_gc.py"
     gc_source = gc_path.read_text() if gc_path.is_file() else ""
     for rel, events, exprs, perms in (
-        (
-            PR_CLEANUP,
-            ["pull_request_target:", "types: [closed]"],
-            PR_CLEANUP_EXPRS,
-            ["actions: write"],
-        ),
         (
             CLOSED_SWEEP,
             [

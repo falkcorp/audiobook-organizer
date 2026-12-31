@@ -63,6 +63,7 @@ func TestPrepareID3(t *testing.T) {
 		"v2.3 with an extra header":    {tagBytes(3, 0x40, extra3, frame3("TPE1", 0, "a")), tagBytes(3, 0, frame3("TPE1", 0, "a"), make([]byte, 10))},
 		"v2.4 with an extra header":    {tagBytes(4, 0x40, extra4, frame4("TPE1", safe4, 0x40, "a")), tagBytes(4, 0x40, extra4, frame4("TPE1", safe4, 0, "a"))},
 		"an empty frame":               {tagBytes(3, 0, frame3("TPE2", 0, ""), frame3("TPE1", 0, "a"), pad), tagBytes(3, 0, frame3("TPE1", 0, "a"), make([]byte, 10), pad)},
+		"a comment without text":       {tagBytes(3, 0, frame3("COMM", 0, "\x00eng\x00"), frame3("COMM", 0, "\x00eng\x00a"), pad), tagBytes(3, 0, frame3("COMM", 0, "\x00eng\x00a"), make([]byte, 15), pad)},
 		"hidden frames":                {tagBytes(3, 0, frame3("IPLS", 0, "a"), frame3("RVAD", 0, "b")), tagBytes(3, 0, frame3("X0PL", 0, "a"), frame3("X0RV", 0, "b"))},
 		"v2.2":                         same(tagBytes(2, 0, []byte("TP1\x00\x00\x04\xC0\xC0xx"))),
 		"a frame past the end":         same(tagBytes(3, 0, append([]byte("TPE1\x7F\xFF\xFF\xFF\x80\x00"), pad...))),
@@ -105,4 +106,69 @@ func TestID3Frames(t *testing.T) {
 	require.Equal(t, []string{"TPE1"}, ids())
 	write([]byte("no tag at all"))
 	require.Empty(t, ids())
+}
+
+// A frame of nothing is no loss; one that holds anything, or cannot be read, is.
+func TestID3FramesLeavesOutEmptyText(t *testing.T) {
+	for name, c := range map[string]struct {
+		id, body string
+		holds    bool
+	}{
+		"comment without an end":          {"COMM", "\x00eng\x00", false},
+		"comment":                         {"COMM", "\x00eng\x00\x00", false},
+		"comment, spaces":                 {"COMM", "\x03eng\x00 ", false},
+		"comment, only a description":     {"COMM", "\x00engnote\x00", false},
+		"comment, UTF-16":                 {"COMM", "\x01eng\xFF\xFEa\x00\x00\x00\xFF\xFE", false},
+		"comment with text":               {"COMM", "\x00eng\x00a", true},
+		"comment with text, UTF-16":       {"COMM", "\x01eng\xFF\xFE\x00\x00\xFF\xFEa\x00", true},
+		"comment, description not closed": {"COMM", "\x00enga", true},
+		"comment cut off":                 {"COMM", "\x00en", true},
+		"lyrics":                          {"USLT", "\x00eng\x00", false},
+		"lyrics with text":                {"USLT", "\x00eng\x00a", true},
+		"own field":                       {"TXXX", "\x00SERIES\x00", false},
+		"own field, UTF-16BE":             {"TXXX", "\x02\x00S\x00\x00", false},
+		"own field with text":             {"TXXX", "\x00SERIES\x00a", true},
+		"own link":                        {"WXXX", "\x00site\x00", false},
+		"own link with an address":        {"WXXX", "\x00\x00a", true},
+		"title":                           {"TIT2", "\x00", false},
+		"title with text":                 {"TIT2", "\x00a", true},
+		"track 0/0":                       {"TRCK", "\x000/0", false},
+		"track 0/0, UTF-16":               {"TRCK", "\x01\xFF\xFE0\x00/\x000\x00", false},
+		"track 3/0":                       {"TRCK", "\x003/0", true},
+		"track 0/12":                      {"TRCK", "\x000/12", true},
+		"track 10":                        {"TRCK", "\x0010", true},
+		"track A0":                        {"TRCK", "\x00A0", true},
+		"disc 0/0":                        {"TPOS", "\x000/0", false},
+		"disc 1/0":                        {"TPOS", "\x001/0", true},
+		"year 0000":                       {"TDRC", "\x000000", false},
+		"year 2000":                       {"TDRC", "\x002000", true},
+		"title 0":                         {"TIT2", "\x000", true},
+		"private data":                    {"PRIV", "\x00", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var want []string
+			if c.holds {
+				want = []string{c.id}
+			}
+			for _, tag := range [][]byte{tagBytes(3, 0, frame3(c.id, 0, c.body)), tagBytes(4, 0, frame4(c.id, safe4, 0, c.body))} {
+				path := filepath.Join(t.TempDir(), "a")
+				require.NoError(t, os.WriteFile(path, tag, 0o600))
+				got, err := ID3Frames(path)
+				require.NoError(t, err)
+				require.Equal(t, want, got)
+			}
+		})
+	}
+
+	path := filepath.Join(t.TempDir(), "a")
+	packed := frame3("COMM", 0, "\x00eng\x00")
+	packed[9] = 0x80 // compressed
+	require.NoError(t, os.WriteFile(path, tagBytes(3, 0, packed), 0o600))
+	got, err := ID3Frames(path)
+	require.NoError(t, err)
+	require.Equal(t, []string{"COMM"}, got)
+	require.NoError(t, os.WriteFile(path, tagBytes(2, 0, []byte("COM\x00\x00\x05\x00eng\x00ULT\x00\x00\x06\x00eng\x00a")), 0o600))
+	got, err = ID3Frames(path)
+	require.NoError(t, err)
+	require.Equal(t, []string{"USLT"}, got)
 }

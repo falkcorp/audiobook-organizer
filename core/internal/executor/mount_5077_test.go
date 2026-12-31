@@ -375,8 +375,9 @@ func embedOutputListed(root string, p *packages.Package, pattern string, outputs
 
 // scanCore is the whole check's input: the scan of core's non-test packages
 // (patterns) over every tag set in sets, the findings unioned and deduplicated
-// by position (a plain file is seen by every set). Any set that does not load
-// fails the scan.
+// by position (a plain file is seen by every set). A set that selects the same
+// core files as an earlier one is not loaded again (archtest.DistinctTagSets).
+// Any set that does not load fails the scan.
 //
 // Not covered, and documented rather than hidden: a *taskhttp.Server passed or
 // returned whole (an escape that needs data-flow analysis, not a reference to
@@ -384,6 +385,11 @@ func embedOutputListed(root string, p *packages.Package, pattern string, outputs
 func scanCore(root string, overlay map[string][]byte, sets []archtest.TagSet, patterns ...string) (reach, builds []mountUse, err error) {
 	if len(sets) == 0 {
 		return nil, nil, fmt.Errorf("no tag set: the scan would pass without looking")
+	}
+	if overlay == nil { // go list does not see an overlay's files, which may be tagged
+		if sets, err = archtest.DistinctTagSets(root, sets); err != nil {
+			return nil, nil, err
+		}
 	}
 	seenReach, seenBuild := map[mountUse]bool{}, map[mountUse]bool{}
 	for _, set := range sets {
@@ -661,7 +667,18 @@ func TestMountScan_SeesATagGatedRead(t *testing.T) {
 	if seen(archtest.DefaultTagSet()) {
 		t.Error("the default tag set compiled a file constrained to the bench tag: the probe is not tag-gated")
 	}
-	if !seen(coreTagSets(root)) {
+	// The sets that select the same files as another add nothing but load time;
+	// the probe's file is an overlay, so its own set is added back by its tag.
+	sets, err := archtest.DistinctTagSets(root, coreTagSets(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, set := range coreTagSets(root) {
+		if slices.Contains(set.Tags, "bench") {
+			sets = append(sets, set)
+		}
+	}
+	if !seen(sets) {
 		t.Error("a route read behind the bench tag was not seen by the scan over core's tag sets")
 	}
 }

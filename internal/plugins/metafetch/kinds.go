@@ -513,8 +513,9 @@ func (p *Plugin) audibleFillNative(d KindDeps, sched func(tasks.Kind) *tasks.Sch
 	c.Title = "Fill missing book details from Audible"
 	c.Help = audibleFillHelp
 	// Writes: ModifyBook (the whole book row: books, authors, metadata_cache,
-	// indexes) and the metadata-history row that rides with the book.
-	c.Effects = tasks.Writes(res(bookres.Books, bookres.Authors, bookres.MetadataCache, bookres.Indexes, bookres.MetafetchBackfill)...).PerItem(res(bookres.Books, bookres.MetadataCache, bookres.Indexes)...)
+	// indexes), the metadata-history row that rides with the book, and the
+	// asked marker (asin_misses) and the shared search answers.
+	c.Effects = tasks.Writes(res(bookres.Books, bookres.Authors, bookres.MetadataCache, bookres.Indexes, bookres.ProviderAnswers, bookres.ASINMisses, bookres.MetafetchBackfill)...).PerItem(res(bookres.Books, bookres.MetadataCache, bookres.Indexes)...)
 	c.Subjects = backfillSubjects
 	// Continue from the page cursor. A run from zero is also safe: a filled
 	// book lacks nothing Audible has, so asking again changes nothing.

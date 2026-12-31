@@ -161,7 +161,7 @@ func TestUndoLastApply_OwnerPickRestoresReplacedCredits(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []string{"Martha Wells"}, creditNames(t, store, book.ID))
 
-	_, err = svc.UndoLastApply(book.ID)
+	_, err = svc.UndoLastApply(book.ID, nil)
 	require.NoError(t, err)
 	require.Equal(t, credits, creditNames(t, store, book.ID))
 	require.Equal(t, "TheEdgeofWorlds", primaryName(t, store, book.ID))

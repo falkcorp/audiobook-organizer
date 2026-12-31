@@ -22,6 +22,7 @@ func TestPreflightUndoConflicts_SeriesIDRows(t *testing.T) {
 	if err != nil {
 		t.Fatalf("pebble: %v", err)
 	}
+	store.WaitForWarmup()
 	t.Cleanup(func() { store.Close() })
 
 	live, err := store.CreateSeries("Live", nil)
@@ -85,6 +86,7 @@ func TestPreflightUndoConflicts_SeriesLookupErrorFailsClosed(t *testing.T) {
 	if err != nil {
 		t.Fatalf("pebble: %v", err)
 	}
+	store.WaitForWarmup()
 	t.Cleanup(func() { store.Close() })
 	book, err := store.CreateBook(&database.Book{Title: "T", FilePath: "/library/b.m4b", Format: "m4b"})
 	if err != nil {
@@ -132,6 +134,7 @@ func TestPreflightUndoConflicts_BookRows(t *testing.T) {
 	if err != nil {
 		t.Fatalf("pebble: %v", err)
 	}
+	store.WaitForWarmup()
 	t.Cleanup(func() { store.Close() })
 	live, err := store.CreateBook(&database.Book{Title: "T", FilePath: "/library/b.m4b", Format: "m4b"})
 	if err != nil {
@@ -189,6 +192,7 @@ func TestPreflightUndoConflicts_FsRegroupRows(t *testing.T) {
 	if err != nil {
 		t.Fatalf("pebble: %v", err)
 	}
+	store.WaitForWarmup()
 	t.Cleanup(func() { store.Close() })
 	live, err := store.CreateBook(&database.Book{Title: "T", FilePath: "/library/t"})
 	if err != nil {

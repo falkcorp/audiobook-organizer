@@ -5,12 +5,15 @@ package mcp
 
 import (
 	"encoding/json"
+	"errors"
 	"maps"
+	"net/http"
 	"slices"
 
 	"github.com/gin-gonic/gin"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/cfaccess"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 )
 
@@ -70,11 +73,16 @@ type accessDTO struct {
 	// Unreadable means the stored choice is damaged: everything is off until
 	// it is saved again.
 	Unreadable bool `json:"unreadable,omitempty"`
+	// BehindSignIn means this request came through Cloudflare Access: an app
+	// with only a key cannot connect at the address the person is using. The
+	// header decides what the page says and nothing else, so it is not verified.
+	BehindSignIn bool `json:"behind_sign_in,omitempty"`
 }
 
-func (h *Handler) accessDTO(c Caller) accessDTO {
+func (h *Handler) accessDTO(r *http.Request, c Caller) accessDTO {
 	on, err := h.access(c.UserID)
-	out := accessDTO{Enabled: h.enabled(), Path: "/api/v1/mcp", Groups: []accessGroup{}, Unreadable: err != nil}
+	out := accessDTO{Enabled: h.enabled(), Path: "/api/v1/mcp", Groups: []accessGroup{}, Unreadable: err != nil,
+		BehindSignIn: r.Header.Get(cfaccess.CFAccessHeader) != ""}
 	for _, g := range Groups {
 		probe := &Call{Caller: c, on: map[Group]bool{g: true}}
 		if slices.ContainsFunc(registry(), func(t Tool) bool { return t.Group == g && probe.lacks(t) == "" }) {
@@ -91,7 +99,7 @@ func (h *Handler) GetAccess(c *gin.Context) {
 		httputil.RespondWithUnauthorized(c, "authentication required")
 		return
 	}
-	httputil.RespondWithOK(c, h.accessDTO(caller))
+	httputil.RespondWithOK(c, h.accessDTO(c.Request, caller))
 }
 
 // PutAccess handles PUT /api/v1/me/ai-access. Groups the body leaves out keep
@@ -134,5 +142,37 @@ func (h *Handler) PutAccess(c *gin.Context) {
 		httputil.InternalError(c, "could not save the AI switches", err)
 		return
 	}
-	httputil.RespondWithOK(c, h.accessDTO(caller))
+	httputil.RespondWithOK(c, h.accessDTO(c.Request, caller))
+}
+
+const listedEdits = 20
+
+// GetEdits handles GET /api/v1/me/ai-edits: the latest book edits AI apps made
+// for the caller, of the books the caller may still see.
+func (h *Handler) GetEdits(c *gin.Context) {
+	caller := h.deps.Caller(c)
+	if !caller.SignedIn {
+		httputil.RespondWithUnauthorized(c, "authentication required")
+		return
+	}
+	edits, err := h.deps.Editor.Edits(c.Request.Context(), caller.UserID, listedEdits)
+	if err != nil {
+		httputil.InternalError(c, "could not read the AI edits", err)
+		return
+	}
+	call := &Call{Ctx: c.Request.Context(), Caller: caller, Deps: h.deps}
+	seen := []Edit{}
+	for _, e := range edits {
+		b, err := call.book(bookRef{ID: e.BookID})
+		if _, ok := errors.AsType[*refusal](err); ok {
+			continue
+		}
+		if err != nil {
+			httputil.InternalError(c, "could not read the AI edits", err)
+			return
+		}
+		e.Title = b.Title
+		seen = append(seen, e)
+	}
+	httputil.RespondWithOK(c, gin.H{"edits": seen})
 }

@@ -4,6 +4,7 @@
 package versionprimary
 
 import (
+	"strings"
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -43,6 +44,9 @@ func TestElect_FragmentRanksBelowTheWholeCopy(t *testing.T) {
 			s.ActiveFiles, s.SingleM4B, s.BitrateKbps = 5, false, 320
 			return s
 		}(), set(6*h - 60), 0, "B"},
+		{"scrap beside a copy that lost files too", m4b(1632, 41, 61614, false), set(14821), 0, "B"},
+		{"one whole book beside six lost ones", m4b(12*h, 6, 82*h, false), set(70 * h), 0, "A"},
+		{"abridged m4b made from its mp3s", m4b(3*h, 20, 6*h, false), set(10 * h), 0, "A"},
 		{"nothing lost", m4b(3*h, 0, 3*h, false), set(16 * h), 0, "A"},
 		{"lengths unknown", m4b(0, 4, 0, true), set(16 * h), 0, "A"},
 	} {
@@ -137,5 +141,24 @@ func TestLostOnlyRepeats(t *testing.T) {
 		if got := lostOnlyRepeats(rows(tc.present, tc.lost)); got != tc.want {
 			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
 		}
+	}
+}
+
+// 1 of 19 files, 11 seconds, is all the library has: listing it as the book is
+// worse than the hold, which names the whole copy that needs organizing.
+func TestElect_ScrapIsHeldEvenWithoutAPrimary(t *testing.T) {
+	scrap := good(TierOther)
+	scrap.PresentSec, scrap.FilesLost, scrap.AudioSec = 11, 18, 29105
+	whole := good(TierOther)
+	whole.ActiveFiles, whole.PresentSec, whole.AudioSec = 19, 29096, 29096
+	a, b := organizedBook("A", t0), organizedBook("B", t0)
+	b.LibraryState = new("organized_source")
+	a.IsPrimaryVersion, b.IsPrimaryVersion = new(false), new(false)
+	d := Elect([]Member{{Book: a, Signals: scrap}, {Book: b, Signals: whole}})
+	if d.Kind != DecisionHeld || d.HoldReason != HoldBetterCopyNotInLibrary || d.WinnerID != "" {
+		t.Fatalf("got %+v, want held", d)
+	}
+	if !strings.Contains(d.Reason, "B cannot be listed: ") {
+		t.Errorf("reason %q does not say why B is not listed", d.Reason)
 	}
 }

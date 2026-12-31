@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
+	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -28,6 +29,17 @@ import (
 // applies elsewhere. An attacker-supplied huge limit could otherwise force
 // an unbounded history read/allocation.
 const maxHistoryLimit = 1000
+
+// withoutNames takes the names of the people who made the changes off records
+// for a caller who may not edit books.
+func (h *Handler) withoutNames(c *gin.Context, records []database.MetadataChangeRecord) {
+	if h.holdsPerm(c, auth.PermLibraryEditMetadata) {
+		return
+	}
+	for i := range records {
+		records[i].By = nil
+	}
+}
 
 // GetBookMetadataHistory handles GET /audiobooks/:id/metadata-history.
 func (h *Handler) GetBookMetadataHistory(c *gin.Context) {
@@ -51,6 +63,7 @@ func (h *Handler) GetBookMetadataHistory(c *gin.Context) {
 	if records == nil {
 		records = []database.MetadataChangeRecord{}
 	}
+	h.withoutNames(c, records)
 	httputil.RespondWithOK(c, gin.H{"items": records, "count": len(records)})
 }
 
@@ -90,6 +103,7 @@ func (h *Handler) GetFieldMetadataHistory(c *gin.Context) {
 	if records == nil {
 		records = []database.MetadataChangeRecord{}
 	}
+	h.withoutNames(c, records)
 	httputil.RespondWithOK(c, gin.H{"items": records, "count": len(records)})
 }
 
@@ -146,6 +160,7 @@ func (h *Handler) UndoMetadataChange(c *gin.Context) {
 		ChangeType:    "undo",
 		Source:        "manual",
 		ChangedAt:     time.Now(),
+		By:            auth.ActorFromContext(c.Request.Context()),
 	}
 	if err := store.RecordMetadataChange(undoRecord); err != nil {
 		slog.Warn("failed to record undo change for /", "id", logger.SanitizeLogValue(id), "field", logger.SanitizeLogValue(field), "err", err)
@@ -168,7 +183,7 @@ func (h *Handler) undoBookFieldChange(c *gin.Context, id, field string) {
 		httputil.RespondWithInternalError(c, "metadata service not initialized")
 		return
 	}
-	res, err := h.metadataFetchService.UndoFieldChange(id, field)
+	res, err := h.metadataFetchService.UndoFieldChange(id, field, auth.ActorFromContext(c.Request.Context()))
 	switch {
 	case errors.Is(err, metafetch.ErrNoApplyToUndo):
 		httputil.RespondWithNotFound(c, "change history", field)
@@ -214,7 +229,7 @@ func (h *Handler) UndoLastApply(c *gin.Context) {
 		httputil.RespondWithInternalError(c, "metadata service not initialized")
 		return
 	}
-	res, err := h.metadataFetchService.UndoLastApply(id)
+	res, err := h.metadataFetchService.UndoLastApply(id, auth.ActorFromContext(c.Request.Context()))
 	switch {
 	case errors.Is(err, metafetch.ErrNoApplyToUndo):
 		httputil.RespondWithNotFound(c, "changes", "none")

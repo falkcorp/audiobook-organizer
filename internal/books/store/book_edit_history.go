@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -98,6 +100,35 @@ const ChangeTypeApplyMerge = "apply_merge"
 // rest.
 const ChangeTypeApplyMergeSet = "apply_merge_set"
 
+// EditOrigin is what an edit's history rows hold besides the column values.
+type EditOrigin struct {
+	By *ChangeActor
+	// Credits are the credit lists around the edit; nil when it wrote none.
+	// Without them an author change cannot be undone: the row alone does not
+	// say who the co-authors were.
+	Credits *EditCredits
+}
+
+// EditCredits are a book's credit lists before and after one edit.
+type EditCredits struct{ Before, After BookCreditsEdit }
+
+// AuthorsChanged reports whether the edit changed the author credits, which it
+// can do while the first author stays.
+func (c *EditCredits) AuthorsChanged() bool {
+	return c != nil && !slices.EqualFunc(c.Before.Authors, c.After.Authors, func(a, b BookAuthor) bool {
+		return a.AuthorID == b.AuthorID && a.Role == b.Role && a.Position == b.Position
+	})
+}
+
+// authorNames is the credit list as the history shows it.
+func authorNames(s BookEditHistoryStore, rows []BookAuthor) string {
+	names := make([]string, 0, len(rows))
+	for _, r := range rows {
+		names = append(names, authorNameOf(s, &r.AuthorID))
+	}
+	return strings.Join(names, ", ")
+}
+
 // RecordBookEditHistory records one change-history row for EVERY tracked Book
 // field whose stored value differs between before and after -- including a
 // clear (old value -> empty) -- and nothing for a field that did not change.
@@ -111,12 +142,22 @@ const ChangeTypeApplyMergeSet = "apply_merge_set"
 // no row is invisible to it, and the queued apply then overwrites the user's
 // change silently. It is also the book's history view.
 //
+// origin says who made the edit and what it did to the credit lists; nil for a
+// job that knows neither.
+//
 // Returns the number of rows recorded; a non-nil error means at least one row
 // could not be recorded (every other row is still attempted).
-func RecordBookEditHistory(s BookEditHistoryStore, before, after *Book, changeType, source string, at time.Time, skip map[string]bool) (int, error) {
+func RecordBookEditHistory(s BookEditHistoryStore, before, after *Book, changeType, source string, at time.Time, skip map[string]bool, origin *EditOrigin) (int, error) {
 	changed, err := ChangedBookFields(before, after)
 	if err != nil {
 		return 0, err
+	}
+	if origin == nil {
+		origin = &EditOrigin{}
+	}
+	credits := origin.Credits
+	if credits.AuthorsChanged() && !slices.Contains(changed, "author_id") {
+		changed = append(changed, "author_id")
 	}
 	var errs []error
 	recorded := 0
@@ -131,6 +172,7 @@ func RecordBookEditHistory(s BookEditHistoryStore, before, after *Book, changeTy
 			ChangeType: changeType,
 			Source:     source,
 			ChangedAt:  at,
+			By:         origin.By,
 		}
 		var oldVal, newVal string
 		switch jsonName {
@@ -138,6 +180,13 @@ func RecordBookEditHistory(s BookEditHistoryStore, before, after *Book, changeTy
 			oldVal, newVal = authorNameOf(s, before.AuthorID), authorNameOf(s, after.AuthorID)
 			rec.PreviousRef = &MetadataChangeRef{AuthorID: before.AuthorID}
 			rec.NewRef = &MetadataChangeRef{AuthorID: after.AuthorID}
+			if credits != nil {
+				rec.PreviousRef.BookAuthors, rec.PreviousRef.BookAuthorsKnown = credits.Before.Authors, true
+				rec.NewRef.BookAuthors, rec.NewRef.BookAuthorsKnown = credits.After.Authors, true
+				if len(credits.Before.Authors) > 1 || len(credits.After.Authors) > 1 {
+					oldVal, newVal = authorNames(s, credits.Before.Authors), authorNames(s, credits.After.Authors)
+				}
+			}
 		case "series_id":
 			oldVal, newVal = seriesNameOf(s, before.SeriesID), seriesNameOf(s, after.SeriesID)
 			rec.PreviousRef = &MetadataChangeRef{SeriesID: before.SeriesID}
@@ -146,6 +195,10 @@ func RecordBookEditHistory(s BookEditHistoryStore, before, after *Book, changeTy
 			var rerr error
 			if oldVal, rerr = RenderBookField(before, jsonName); rerr == nil {
 				newVal, rerr = RenderBookField(after, jsonName)
+			}
+			if jsonName == "narrator" && credits != nil {
+				rec.PreviousRef = &MetadataChangeRef{BookNarrators: credits.Before.Narrators, BookNarratorsKnown: true}
+				rec.NewRef = &MetadataChangeRef{BookNarrators: credits.After.Narrators, BookNarratorsKnown: true}
 			}
 			if rerr != nil {
 				// ChangedBookFields named this field, so it renders; a failure

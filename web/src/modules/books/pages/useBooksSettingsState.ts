@@ -463,7 +463,6 @@ export function useBooksSettingsState() {
     setImportInProgress,
     setExtensionsInput,
     setExcludePatternInput,
-    openaiKeyStatus,
     configLoaded,
     navigate,
     scanIntervalsRef,

@@ -76,6 +76,13 @@ func (s *Server) handleDelugeTestConnection(c *gin.Context) {
 	}{Connected: connected, URL: url})
 }
 
+// delugeTorrentRow is one torrent of the list, with where its content is on this
+// host: save_path is Deluge's own view of the disk, which can differ.
+type delugeTorrentRow struct {
+	deluge.TorrentStatus
+	ContentPath string `json:"content_path"`
+}
+
 // handleDelugeListTorrents returns all torrents from Deluge.
 // GET /api/v1/deluge/torrents
 func (s *Server) handleDelugeListTorrents(c *gin.Context) {
@@ -89,10 +96,14 @@ func (s *Server) handleDelugeListTorrents(c *gin.Context) {
 		httputil.RespondWithError(c, http.StatusBadGateway, err.Error(), "BAD_GATEWAY")
 		return
 	}
+	rows := make(map[string]delugeTorrentRow, len(torrents))
+	for id, t := range torrents {
+		rows[id] = delugeTorrentRow{TorrentStatus: t, ContentPath: t.LocalContentPath()}
+	}
 	httputil.RespondWithOK(c, struct {
-		Torrents any `json:"torrents"`
-		Count    int `json:"count"`
-	}{Torrents: torrents, Count: len(torrents)})
+		Torrents map[string]delugeTorrentRow `json:"torrents"`
+		Count    int                         `json:"count"`
+	}{Torrents: rows, Count: len(rows)})
 }
 
 // handleDelugeStatus returns Deluge config status.

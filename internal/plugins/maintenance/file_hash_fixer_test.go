@@ -100,7 +100,7 @@ func TestFileHashFixer(t *testing.T) {
 	right := l.file("Alfred", small, l.right, nil)
 	tiny := l.file("Ace", 1000, l.head, nil) // all of it is in the first megabyte
 	changed := l.file("Joker", small, func(string) string { return "0badc0de" }, nil)
-	resized := l.file("Bane", small, l.head, func(f *database.BookFile) { f.FileSize++ })
+	resized := l.file("Bane", small, func(string) string { return "0badc0de" }, func(f *database.BookFile) { f.FileSize++ })
 	raced := l.file("Riddler", small, l.head, nil)
 	scanned := l.file("Batgirl", small, l.head, func(f *database.BookFile) { f.OriginalFileHash = f.FileHash })
 
@@ -169,5 +169,70 @@ func TestFileHashFixer_OriginalHash(t *testing.T) {
 	for _, f := range []*database.BookFile{loose, frozen} {
 		require.Equal(t, f.FileHash, l.get(f).FileHash)
 		require.Equal(t, f.OriginalFileHash, l.get(f).OriginalFileHash)
+	}
+}
+
+// The import that shortened the hash also saved the size of another copy.
+func TestFileHashFixer_WrongSize(t *testing.T) {
+	l := newFHLibrary(t)
+	both := l.file("Nightwing", 3<<20, l.head, func(f *database.BookFile) { f.FileSize -= 313 })
+	sizeOnly := l.file("Spoiler", 1000, l.right, func(f *database.BookFile) { f.FileSize = 0 })
+
+	res, rows := l.plan("")
+	require.Equal(t, fhClassHead, rows[both.ID].Class)
+	require.Equal(t, repairs.RiskReview, rows[both.ID].Risk, "the bytes past the first megabyte are not proven")
+	require.Equal(t, fhClassSize, rows[sizeOnly.ID].Class)
+	require.Equal(t, "1000", rows[sizeOnly.ID].Proposed["file_size"])
+
+	const opID = "op-file-size"
+	w := repairs.NewWriter(l.st, l.st, fileHashFixerID, "bulk_update", "repairs-").WithJournal(l.st, l.st, opID)
+	out, err := repairrun.Apply(context.Background(), l.fixer(), res, "plan-1", []string{both.ID, sizeOnly.ID},
+		repairrun.Deps{Guard: l.st, Writer: w, OpID: opID})
+	require.NoError(t, err)
+	require.Equal(t, 2, out.Applied, "%v", out.ByOutcome)
+	require.Equal(t, l.right(both.FilePath), l.get(both).FileHash)
+	require.EqualValues(t, 3<<20, l.get(both).FileSize)
+	require.Equal(t, sizeOnly.FileHash, l.get(sizeOnly).FileHash)
+	require.EqualValues(t, 1000, l.get(sizeOnly).FileSize)
+
+	_, err = audiobooks.NewRevertService(l.st).RevertOperation(opID)
+	require.NoError(t, err)
+	for _, f := range []*database.BookFile{both, sizeOnly} {
+		require.Equal(t, f.FileHash, l.get(f).FileHash)
+		require.Equal(t, f.FileSize, l.get(f).FileSize)
+	}
+}
+
+// A row that may point at another part's audio is held: its recorded size is the
+// clue to the right file.
+func TestFileHashFixer_MaybeWrongAudio(t *testing.T) {
+	const size = 3 << 20
+	l := newFHLibrary(t)
+	far := l.file("Penguin", size, l.head, func(f *database.BookFile) { f.FileSize -= fhTagBytes + 1 })
+	near := l.file("Robin", size, l.head, func(f *database.BookFile) { f.FileSize -= fhTagBytes })
+	sizeOnly := l.file("Bane", size, l.right, func(f *database.BookFile) { f.FileSize += 1 << 20 })
+
+	// sibling adds a second file to the book of f.
+	sibling := func(f *database.BookFile, name, hash string, size int64) {
+		require.NoError(t, l.st.CreateBookFile(&database.BookFile{BookID: f.BookID, Format: "mp3",
+			FilePath: filepath.Join(l.root, name+" 2.mp3"), FileHash: hash, FileSize: size, OriginalFileHash: hash}))
+	}
+	off := func(f *database.BookFile) { f.FileSize -= 313 }
+	sameHead := l.file("Joker", size, l.head, off)
+	sibling(sameHead, "Joker", sameHead.FileHash, 5)
+	sameRight := l.file("Riddler", size, l.head, off)
+	sibling(sameRight, "Riddler", l.right(sameRight.FilePath), 5)
+	sameSize := l.file("Scarecrow", size, l.head, off)
+	sibling(sameSize, "Scarecrow", "0badc0de", sameSize.FileSize)
+	other := l.file("Batgirl", size, l.head, off)
+	sibling(other, "Batgirl", "0badc0de", 5)
+
+	_, rows := l.plan("")
+	for _, f := range []*database.BookFile{far, sizeOnly, sameHead, sameRight, sameSize} {
+		require.Equal(t, fhSkipAudio, rows[f.ID].Skipped, f.FilePath)
+		require.Contains(t, rows[f.ID].SkipReason, "clue to the right file")
+	}
+	for _, f := range []*database.BookFile{near, other} {
+		require.Equal(t, fhClassHead, rows[f.ID].Class, f.FilePath)
 	}
 }

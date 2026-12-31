@@ -379,7 +379,7 @@ func TestApplyAudiobookMetadata_RenamePreflightRefusesBeforeAnyWrite(t *testing.
 // preflight is not called (the strict mock has no expectation for it).
 func TestApplyAudiobookMetadata_NoFileSequelSkipsRenamePreflight(t *testing.T) {
 	h, d := newHandler(t, noPool)
-	d.mfs.EXPECT().ApplyMetadataCandidate("b1", mock.Anything, mock.Anything).
+	d.mfs.EXPECT().ApplyMetadataCandidateWithOptions("b1", mock.Anything, mock.Anything, mock.Anything).
 		Return(&metafetch.FetchMetadataResponse{Message: "applied", Source: "audible", Book: &database.Book{ID: "b1"}}, nil)
 	d.store.EXPECT().GetBookByID("b1").Return(&database.Book{ID: "b1", Title: "T"}, nil)
 	w := doReq(h.ApplyAudiobookMetadata, http.MethodPost, "/audiobooks/b1/apply-metadata",
@@ -394,7 +394,7 @@ func TestApplyAudiobookMetadata(t *testing.T) {
 	// A caller who may rename: the rename preflight is part of what this test pins.
 	h.SetPermissionHolds(organizerHolder)
 	d.mfs.EXPECT().RenamePreflight("b1", mock.Anything, []string{"title"}).Return(nil)
-	d.mfs.EXPECT().ApplyMetadataCandidate("b1", mock.Anything, mock.Anything).
+	d.mfs.EXPECT().ApplyMetadataCandidateWithOptions("b1", mock.Anything, mock.Anything, mock.Anything).
 		Return(&metafetch.FetchMetadataResponse{Message: "applied", Source: "audible", Book: &database.Book{ID: "b1"}}, nil)
 	// Background pool submit fires synchronously in test (we don't run fn).
 	d.pool.EXPECT().SubmitWithRename("b1", metafetch.Interactive, mock.Anything, mock.Anything).Return(true)
@@ -649,37 +649,6 @@ func TestBatchWriteBackAudiobooks_MissingBookIDs(t *testing.T) {
 	h, _ := newHandler(t)
 	w := doReq(h.BatchWriteBackAudiobooks, http.MethodPost, "/audiobooks/batch-write-back",
 		map[string]any{"book_ids": []string{}}, nil)
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("want 400, got %d", w.Code)
-	}
-}
-
-// ── rating PATCH ─────────────────────────────────────────────────────────────
-
-func TestHandleUpdateBookRating(t *testing.T) {
-	h, d := newHandler(t)
-	d.store.EXPECT().UpdateBookRating("b1", mock.Anything).Return(nil)
-	d.store.EXPECT().GetBookByID("b1").Return(&database.Book{ID: "b1"}, nil)
-	w := doReq(h.HandleUpdateBookRating, http.MethodPatch, "/audiobooks/b1/rating",
-		map[string]any{"overall": 4.5}, idParam("b1"))
-	if w.Code != http.StatusOK {
-		t.Fatalf("want 200, got %d: %s", w.Code, w.Body.String())
-	}
-}
-
-func TestHandleUpdateBookRating_InvalidRating(t *testing.T) {
-	h, _ := newHandler(t)
-	// 4.3 is not a 0.5 step → 400 before any store call.
-	w := doReq(h.HandleUpdateBookRating, http.MethodPatch, "/audiobooks/b1/rating",
-		map[string]any{"overall": 4.3}, idParam("b1"))
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("want 400, got %d", w.Code)
-	}
-}
-
-func TestHandleUpdateBookRating_MissingID(t *testing.T) {
-	h, _ := newHandler(t)
-	w := doReq(h.HandleUpdateBookRating, http.MethodPatch, "/audiobooks//rating", nil, idParam(""))
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("want 400, got %d", w.Code)
 	}

@@ -132,14 +132,14 @@ describe('feed filters', () => {
 
   it('seeds every filter from the URL with exactly ONE feed request, and keeps the link intact', async () => {
     const link =
-      '/activity?q=Joker&type=book_added&level=error&operation=op-ace&since=2026-10-01T08%3A00' +
+      '/activity?q=Joker&type=metadata_apply&level=error&operation=op-ace&since=2026-10-01T08%3A00' +
       '&until=2026-10-02T08%3A00&hide_noop=0&tag=outcome%3Aerror%2Coutcome%3Awarn&page=2&size=50&keep=1';
     renderAt(link);
     await waitFor(() => expect(feedMock).toHaveBeenCalledTimes(1));
     const f = lastFilter();
     expect(f).toMatchObject({
       search: 'Joker',
-      type: 'book_added',
+      type: 'metadata_apply',
       level: 'error',
       operation_id: 'op-ace',
       limit: 50,

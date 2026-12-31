@@ -273,7 +273,7 @@ type FetchMetadataResponse struct {
 	Book            *database.Book
 	Source          string
 	FetchedCount    int
-	PendingCoverURL string // set by ApplyMetadataCandidate for background download
+	PendingCoverURL string // set by ApplyMetadataCandidateWithOptions for background download
 	// SkippedLockedFields lists the lock keys (database.UserLockableFields) the
 	// apply refused to write because the user had locked or overridden them.
 	// Nil when nothing was skipped. Callers surface it in op summaries and
@@ -710,30 +710,25 @@ func (mfs *Service) embedCoverInBookFiles(ctx context.Context, book *database.Bo
 		return
 	}
 
-	// collectFiles gathers all audio files that need cover embedding
-	var files []string
-	ext := strings.ToLower(filepath.Ext(book.FilePath))
-	if coverEmbeddableExts[ext] {
-		files = append(files, book.FilePath)
-	} else {
-		// Multi-file book
-		bookFiles, err := mfs.db.GetBookFiles(book.ID)
-		if err != nil {
-			slog.Warn("failed to list book files for cover embedding",
-				"book_id", book.ID, "book_title", book.Title, "error", err)
+	// The same files a tag write reaches (FilesToWrite). A folder without a
+	// present record gets no cover.
+	rows, err := mfs.db.GetBookFiles(book.ID)
+	if err != nil {
+		slog.Warn("failed to list book files for cover embedding",
+			"book_id", book.ID, "book_title", book.Title, "error", err)
+		return
+	}
+	var targets []string
+	if len(presentRows(rows)) > 0 || coverEmbeddableExts[strings.ToLower(filepath.Ext(book.FilePath))] {
+		if targets, err = FilesToWrite(mfs.db, book, rows); err != nil {
+			coverEmbedLog.Warn("cover art not embedded for book %s: %v", logger.SanitizeLogValue(book.ID), err)
 			return
 		}
-		for _, bf := range bookFiles {
-			if bf.Missing {
-				continue
-			}
-			if mfs.isProtectedPath(bf.FilePath) {
-				continue
-			}
-			bfExt := strings.ToLower(filepath.Ext(bf.FilePath))
-			if coverEmbeddableExts[bfExt] {
-				files = append(files, bf.FilePath)
-			}
+	}
+	var files []string
+	for _, f := range targets {
+		if !mfs.isProtectedPath(f) && coverEmbeddableExts[strings.ToLower(filepath.Ext(f))] {
+			files = append(files, f)
 		}
 	}
 
@@ -1101,6 +1096,10 @@ func (mfs *Service) RunApplyPipelineRenameOnly(ctx context.Context, id string, _
 	// would be a button that does nothing with no explanation. The record is
 	// still written on failure, and still cleared on success, so the two paths
 	// share one state.
+	sharers, err := mfs.sharersOf(book, entries)
+	if err != nil {
+		return fmt.Errorf("rename files: %w", err)
+	}
 	renameResult, renameErr := RenameFiles(entries, applyCollisionPolicy(mfs.db, id))
 	// Even when RenameFiles returns an error, entries in renameResult.Succeeded
 	// have physically moved on disk — their DB paths MUST still be updated
@@ -1165,6 +1164,7 @@ func (mfs *Service) RunApplyPipelineRenameOnly(ctx context.Context, id string, _
 			dbSyncErrs = append(dbSyncErrs, err)
 		}
 	}
+	dbSyncErrs = append(dbSyncErrs, mfs.followMovedFiles(ctx, sharers, renameResult)...)
 
 	// Always ensure itunes_path is set on each BookFile if a mapping exists.
 	for i := range bookFiles {

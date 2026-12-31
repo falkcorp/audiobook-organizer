@@ -6,6 +6,8 @@ package audiobooks
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -60,5 +62,39 @@ func TestFileProbeBackfill_OnlyForSingleFileBooks(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Issue 6069: when a book's path and its only file record name different files,
+// the book page reads the recorded one, which is what listeners are played.
+func TestOpeningABook_ReadsTheRecordedFile(t *testing.T) {
+	recorded := filepath.Join(t.TempDir(), "recorded.mp3")
+	if err := os.WriteFile(recorded, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, call := range []string{"GetAudiobook", "GetAudiobookTags"} {
+		var probed []string
+		stubMediaInfo(t, func(p string) (*mediainfo.MediaInfo, error) {
+			probed = append(probed, p)
+			return &mediainfo.MediaInfo{Duration: 1200, Codec: "mp3"}, nil
+		})
+		rs := &rowStore{t: t, row: database.Book{ID: "b1", Title: "T", FilePath: "/lib/T/second.mp3"}}
+		st := rs.store()
+		st.GetBookFilesFunc = func(string) ([]database.BookFile, error) {
+			return []database.BookFile{{ID: "f1", BookID: "b1", FilePath: recorded}}, nil
+		}
+		svc := NewAudiobookService(st)
+		var err error
+		if call == "GetAudiobook" {
+			_, err = svc.GetAudiobook(context.Background(), "b1")
+		} else {
+			_, err = svc.GetAudiobookTags(context.Background(), "b1", "", "")
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(probed) != 1 || probed[0] != recorded {
+			t.Fatalf("%s probed %q, want the recorded file %q", call, probed, recorded)
+		}
 	}
 }

@@ -72,7 +72,7 @@ const filesystem = {
 const libraryFolder = filesystem['/library'].path;
 
 const dialog = (page: Page) =>
-  page.getByRole('dialog').filter({ hasText: 'Import Audiobook File' });
+  page.getByRole('dialog', { name: 'Import', exact: true });
 
 /** The library root as the root listing names it (exact: the page has "Library" headings too). */
 const libraryRoot = (page: Page) =>
@@ -82,7 +82,7 @@ const openImportFileBrowser = async (page: Page) => {
   await setupMockApi(page, { filesystem, books: [] });
   await page.goto(paths.library);
   await page.waitForLoadState('networkidle');
-  await page.getByRole('button', { name: 'Import Files' }).first().click();
+  await page.getByRole('button', { name: 'Import', exact: true }).first().click();
   await expect(dialog(page)).toBeVisible();
 };
 

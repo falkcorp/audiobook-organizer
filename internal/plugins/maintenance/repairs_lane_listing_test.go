@@ -39,6 +39,7 @@ var laneOrder = []struct {
 	{"maintenance.resolve-author-conflicts", repairs.GroupAuthors, "Pick the right main author"},
 
 	{"maintenance.author-named-series", repairs.GroupSeries, "Remove series named after people"},
+	{missingSeriesFixerID, repairs.GroupSeries, "Fix books whose series was deleted"},
 	{"dedup.series-prune", repairs.GroupSeries, "Merge duplicate series, remove empty ones"},
 
 	{"maintenance.refetch-lost-candidates", repairs.GroupMetadata, "Refetch lost metadata matches"},
@@ -46,11 +47,13 @@ var laneOrder = []struct {
 	{"maintenance.version-twin-metadata", repairs.GroupMetadata, "Copy metadata from another version"},
 	{"maintenance.auto-filled-status", repairs.GroupMetadata, "Fix the status of books a fetch filled"},
 	{outdatedNamesFixerID, repairs.GroupMetadata, "Fix files that hold an old author or series"},
+	{ownerRatingsFixerID, repairs.GroupMetadata, "Copy old shared ratings to the owner"},
 
 	{"reconcile.missing-files", repairs.GroupFiles, "Relink missing files to files on disk"},
 	{bookFolderSizeFixerID, repairs.GroupFiles, "Fix books showing one file's path and size"},
 	{lateFilesFixerID, repairs.GroupFiles, "Fix library copies missing late files"},
 	{fileHashFixerID, repairs.GroupFiles, "Fix wrong file checksums"},
+	{bookPathFixerID, repairs.GroupFiles, "Fix books stored at the wrong path"},
 
 	{"version-group-primary-repair", repairs.GroupVersions, "Pick the main version of each book"},
 	{"retired-versions", repairs.GroupVersions, "Retire trashed books into their survivor"},
@@ -65,7 +68,7 @@ var laneOrder = []struct {
 	{importStateFixerID, repairs.GroupImports, "Fix imported books with no library state"},
 }
 
-// The 33 fixers the plugin registers are listed in exactly the owner's order,
+// The 34 fixers the plugin registers are listed in exactly the owner's order,
 // each under its group, and the list is the same on every call.
 func TestRepairsLane_ListingOrderAndGroups(t *testing.T) {
 	p := &Plugin{deps: fakeDeps{}}
@@ -171,18 +174,19 @@ func TestRepairsLane_TextNamesFixersByTitleNotID(t *testing.T) {
 	}
 }
 
-// The three fixers whose plan refuses to start without params cannot be started
-// from the lane (it sends none), so each says it is API only and why. Every
-// other fixer plans with no params and must not claim otherwise.
+// A fixer whose plan refuses to start without params either names the lane form
+// that collects them or says it is API only and why. Every other fixer plans
+// with no params and must claim neither.
 func TestRepairsLane_APIOnlyFixers(t *testing.T) {
 	p := &Plugin{deps: fakeDeps{}}
 	apiOnly := map[string]bool{
-		scanTitleRevertFixerID:   true,
-		audibleReadStatusFixerID: true,
-		masterListImportFixerID:  true,
+		scanTitleRevertFixerID:  true,
+		masterListImportFixerID: true,
 	}
+	forms := map[string]repairs.InputForm{audibleReadStatusFixerID: repairs.InputFormAudibleExport}
 	for _, f := range p.Repairs().List() {
 		m := f.Meta()
+		require.Equal(t, forms[f.ID()], m.InputForm, f.ID())
 		if apiOnly[f.ID()] {
 			require.NotEmpty(t, strings.TrimSpace(m.APIOnly), "%s needs params the lane cannot send", f.ID())
 			require.False(t, fixerIDShape.MatchString(m.APIOnly), "%s: the tooltip names an id", f.ID())

@@ -134,6 +134,20 @@ func TestApplyAudiobookMetadata_RefusesASINConflictWithoutOverride(t *testing.T)
 	}
 }
 
+// A book that does not exist is 404, before anything is queued or applied.
+func TestApplyAudiobookMetadata_MissingBookIs404(t *testing.T) {
+	for _, background := range []bool{false, true} {
+		h, d := newHandler(t)
+		d.store.EXPECT().GetBookByID("b1").Return(nil, nil)
+		body := applyBody(metafetch.MetadataCandidate{Title: "Year One"}, "")
+		body["background"] = background
+		w := doReq(h.ApplyAudiobookMetadata, http.MethodPost, "/audiobooks/b1/apply-metadata", body, idParam("b1"))
+		if w.Code != http.StatusNotFound {
+			t.Errorf("background=%v: want 404, got %d: %s", background, w.Code, w.Body.String())
+		}
+	}
+}
+
 // With an override for the ASIN the book carries, the apply runs and records
 // the override as owner-reviewed over asin_conflict.
 func TestApplyAudiobookMetadata_OverrideAppliesAndRecordsIt(t *testing.T) {
@@ -161,7 +175,7 @@ func TestApplyAudiobookMetadata_NoConflictIsTheOrdinaryApply(t *testing.T) {
 	h.SetPermissionHolds(organizerHolder)
 	d.store.EXPECT().GetBookByID("b1").Return(asinBook("B00NEWASIN"), nil)
 	d.mfs.EXPECT().RenamePreflight("b1", mock.Anything, mock.Anything).Return(nil)
-	d.mfs.EXPECT().ApplyMetadataCandidate("b1", mock.Anything, mock.Anything).
+	d.mfs.EXPECT().ApplyMetadataCandidateWithOptions("b1", mock.Anything, mock.Anything, mock.Anything).
 		Return(&metafetch.FetchMetadataResponse{Message: "applied", Book: &database.Book{ID: "b1"}}, nil)
 	d.pool.EXPECT().SubmitWithRename("b1", metafetch.Interactive, mock.Anything, mock.Anything).Return(true)
 	w := doReq(h.ApplyAudiobookMetadata, http.MethodPost, "/audiobooks/b1/apply-metadata",

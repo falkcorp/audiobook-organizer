@@ -85,7 +85,9 @@ const deferredGroupOwnerSample = 10
 // would rebuild the group or leave nothing, when the save would refuse every
 // book the split gives back, and on any store error, so the save asks again
 // and fails closed rather than a genuinely new folder being split into one
-// book per file.
+// book per file. The walk of a scan then asks the owners of a group that was
+// kept, or of a part the save would refuse, to be read whole
+// (readRefusedAsOwners).
 func deferGroupsToOwnership(ctx context.Context, books []Book) []Book {
 	store := getStore()
 	if store == nil {
@@ -125,6 +127,9 @@ type handBackTarget struct {
 	// rowless: bookID is a book with no rows that an ownerless file is read
 	// as (rowlessLiveBookAt), not an owner.
 	rowless bool
+	// whole: the part is bookID with all its files, read from its records
+	// (ownerWhole).
+	whole bool
 }
 
 // refusal says why the save must refuse a part handed back to t.bookID, or ""
@@ -186,6 +191,7 @@ type deferredGroup struct {
 	accepted   int      // books the save will take
 	refused    int      // books the save will refuse all the same
 	unimported []string // files left out
+	byFile     map[string]fileClaims
 }
 
 // handBackToOwners splits group by its files' owners when the save would
@@ -225,7 +231,7 @@ func handBackToOwners(store scannerStore, group *Book) ([]Book, deferredGroup, b
 	if d.accepted == 0 {
 		return nil, d, false
 	}
-	d.reason, d.unimported = v.reason, unimported
+	d.reason, d.unimported, d.byFile = v.reason, unimported, v.byFile
 	return parts, d, true
 }
 
@@ -443,7 +449,11 @@ func noteDeferredGroup(ctx context.Context, group *Book, d deferredGroup) {
 	n := rc.groupsDeferred.Add(1)
 	rc.groupsDeferredFiles.Add(int64(len(group.SegmentFiles)))
 	rc.groupsDeferredUnimported.Add(int64(len(d.unimported)))
-	noteLeftAlone(ctx, d.unimported, d.owners)
+	left := make(map[string]fileClaims, len(d.unimported))
+	for _, f := range d.unimported {
+		left[f] = d.byFile[f]
+	}
+	noteBesideOwners(ctx, left, nil, d.owners)
 	ids := d.owners
 	if len(ids) > deferredGroupOwnerSample {
 		ids = ids[:deferredGroupOwnerSample]

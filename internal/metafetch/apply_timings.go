@@ -24,7 +24,7 @@ import (
 // order here is the order they are printed in.
 const (
 	PhaseGateWait = "gate_wait" // waiting for the process-wide write-back gate (server)
-	PhaseApplyDB  = "apply_db"  // ApplyMetadataCandidate: DB apply, MATCH-4 dup check, provenance
+	PhaseApplyDB  = "apply_db"  // ApplyMetadataCandidateWithOptions: DB apply, MATCH-4 dup check, provenance
 	PhaseLockWait = "lock_wait" // waiting for book / path locks
 	PhaseCover    = "cover"     // cover download (network) + cover_url update
 	PhaseCopyLock = "copy_lock" // library-copy lookup/creation under the version-group lock

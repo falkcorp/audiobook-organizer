@@ -24,6 +24,15 @@ import (
 type AudibleClient struct {
 	httpClient *http.Client
 	baseURL    string
+	// otherStores is the catalogs LookupIdentityInOtherStores asks; nil means
+	// audibleOtherStores for the public US catalog, and none for a mirror.
+	otherStores []string
+}
+
+// audibleOtherStores is the national catalogs besides the US one that English
+// audiobooks are bought from. Each store numbers the same recording on its own.
+var audibleOtherStores = []string{
+	"https://api.audible.co.uk/1.0", "https://api.audible.ca/1.0", "https://api.audible.com.au/1.0", "https://api.audible.de/1.0",
 }
 
 // Name returns the display name for this metadata source.
@@ -551,6 +560,27 @@ func (c *AudibleClient) LookupIdentityByASIN(ctx context.Context, asin string) (
 	}
 	id := productToIdentity(&result.Product)
 	return &id, nil
+}
+
+// LookupIdentityInOtherStores is LookupIdentityByASIN over the other national
+// stores, in order, until one carries exactly that ASIN; nil when none does.
+// Ask it only about an ASIN the US store does not carry.
+func (c *AudibleClient) LookupIdentityInOtherStores(ctx context.Context, asin string) (*AudibleIdentity, error) {
+	stores := c.otherStores
+	if stores == nil && c.baseURL == DefaultAudibleBaseURL {
+		stores = audibleOtherStores
+	}
+	for _, base := range stores {
+		store := AudibleClient{httpClient: c.httpClient, baseURL: base}
+		id, err := store.LookupIdentityByASIN(ctx, asin)
+		if err != nil {
+			return nil, err
+		}
+		if id != nil && strings.EqualFold(id.ASIN, strings.TrimSpace(asin)) {
+			return id, nil
+		}
+	}
+	return nil, nil
 }
 
 // largestCover is the largest cover image the product lists, or "".

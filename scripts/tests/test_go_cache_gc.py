@@ -6,16 +6,16 @@ closed-PR cleanup run against a fake gh."""
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import re
-import stat
 import subprocess
 import sys
-import tempfile
-import textwrap
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "ci"))
 
@@ -28,11 +28,13 @@ MAIN = "refs/heads/main"
 # The pin is read, never spelled (13 §13.2.2 item 4).
 TOOLCHAIN = subprocess.run(
     ["make", "-s", "-C", str(REPO / "core"), "print-toolchain"],
-    check=True, capture_output=True, text=True,
+    check=True,
+    capture_output=True,
+    text=True,
 ).stdout.strip()
 
 
-def build(flavour, sums=SUMS, slot="2026-11-28-3", pr=None, shape="gobuild"):
+def build(flavour, sums=SUMS, slot="2026-11-28-3", pr=None, shape="gobuild2"):
     tail = f"pr{pr}" if pr is not None else f"main-{slot}"
     return f"Linux-amd64-{shape}-{flavour}-{TOOLCHAIN}-{sums}-{tail}"
 
@@ -50,8 +52,19 @@ class ParseKey(unittest.TestCase):
         self.assertEqual(gc.parse_key(build("race-short"))[0], "build:race-short")
         self.assertEqual(gc.parse_key(build("race-short-core"))[0], "build:race-short-core")
 
-    def test_old_gocache_shape_is_the_same_family(self) -> None:
-        self.assertEqual(gc.parse_key(build("darwin", shape="gocache"))[0], "build:darwin")
+    def test_old_shapes_are_the_same_family(self) -> None:
+        for shape in ("gocache", "gobuild"):
+            key = build("darwin", shape=shape)
+            self.assertEqual(gc.parse_key(key)[0], "build:darwin")
+            self.assertTrue(gc.is_retired_key(key))
+        self.assertFalse(gc.is_retired_key(build("darwin")))
+        self.assertFalse(gc.is_retired_key(f"Linux-amd64-gomod-{SUMS}"))
+
+    def test_a_retired_shape_never_replaces_the_current_one(self) -> None:
+        old = entry(1, build("darwin", shape="gobuild"), created="2026-12-30T13:00:00Z")
+        new = entry(2, build("darwin"), created="2026-12-30T12:30:00Z")
+        self.assertEqual(gc.select_main_superseded([old, new], ["build:darwin"], SUMS), [1])
+        self.assertEqual(gc.select_main_superseded([old], ["build:darwin"], SUMS), [])
 
     def test_pr_and_module_keys(self) -> None:
         self.assertEqual(gc.parse_key(build("plain", pr=5095)), ("build:plain", SUMS, 5095))
@@ -175,34 +188,20 @@ class MainSuperseded(unittest.TestCase):
                 gc.select_main_superseded([], ["build:plain"], bad)
 
 
-class PrClosed(unittest.TestCase):
-    ENTRIES = [
-        entry(1, build("plain", pr=12), ref="refs/pull/12/merge"),
-        entry(2, f"Linux-amd64-gomod-{SUMS}-pr12", ref="refs/pull/12/merge"),
-        entry(3, "Linux-go-1.27.3-abc", ref="refs/pull/12/merge"),  # Minimal CI's own
-        entry(4, build("plain"), ref=MAIN),
-        entry(5, build("plain", pr=120), ref="refs/pull/120/merge"),
-        entry(6, build("plain", pr=1), ref="refs/pull/1/merge"),
-        entry(7, build("plain"), ref="refs/heads/agent/some-branch"),
-    ]
-
-    def test_every_cache_on_the_closed_prs_merge_ref_goes(self) -> None:
-        self.assertEqual(gc.select_pr_closed(self.ENTRIES, 12), [1, 2, 3])
-
-    def test_main_and_other_prs_survive(self) -> None:
-        self.assertNotIn(4, gc.select_pr_closed(self.ENTRIES, 12))
-        self.assertEqual(gc.select_pr_closed(self.ENTRIES, 120), [5])
-        self.assertEqual(gc.select_pr_closed(self.ENTRIES, 1), [6])
-
-    def test_pr_number_must_be_a_positive_int(self) -> None:
-        for bad in (0, -1, "12", True, None, 1.5):
-            with self.assertRaises(ValueError):
-                gc.select_pr_closed(self.ENTRIES, bad)
+PR_ENTRIES = [
+    entry(1, build("plain", pr=12), ref="refs/pull/12/merge"),
+    entry(2, f"Linux-amd64-gomod-{SUMS}-pr12", ref="refs/pull/12/merge"),
+    entry(3, "Linux-go-1.27.3-abc", ref="refs/pull/12/merge"),  # Minimal CI's own
+    entry(4, build("plain"), ref=MAIN),
+    entry(5, build("plain", pr=120), ref="refs/pull/120/merge"),
+    entry(6, build("plain", pr=1), ref="refs/pull/1/merge"),
+    entry(7, build("plain"), ref="refs/heads/agent/some-branch"),
+]
 
 
 class ClosedSweep(unittest.TestCase):
     def test_only_closed_prs_merge_refs(self) -> None:
-        entries = PrClosed.ENTRIES
+        entries = PR_ENTRIES
         self.assertEqual(gc.pr_numbers(entries), [1, 12, 120])
         self.assertEqual(gc.select_closed_sweep(entries, {12, 1}), [1, 2, 3, 6])
         self.assertEqual(gc.select_closed_sweep(entries, set()), [])
@@ -248,80 +247,56 @@ class Budget(unittest.TestCase):
         self.assertTrue(any("more than 25% over" in w for w in warnings), warnings)
         self.assertTrue(any("no build:integration entry on main" in w for w in warnings), warnings)
 
+    def test_usage_by_kind_counts_every_ref_and_unknown_keys(self) -> None:
+        lines = gc.usage_by_kind(
+            [
+                entry(1, build("darwin"), size=300 << 20),
+                entry(2, "buildkit-blob-1-sha256:aa", size=400 << 20),
+                entry(3, "buildkit-blob-1-sha256:bb", size=400 << 20),
+                entry(4, build("plain", pr=7), ref="refs/pull/7/merge", size=100 << 20),
+            ]
+        )
+        self.assertEqual(
+            [ln.split(maxsplit=1) for ln in lines],
+            [
+                ["800", "MiB    2 entries buildkit-blob (main)"],
+                ["300", "MiB    1 entries build:darwin (main)"],
+                ["100", "MiB    1 entries build:plain (other refs)"],
+                ["1200", f"MiB total of {gc.CAP_BYTES >> 20} MiB"],
+            ],
+        )
 
-def _run_block(workflow: str) -> str:
-    """The `run: |` body of the one step of a restricted workflow, dedented."""
-    text = (REPO / workflow).read_text()
-    m = re.search(r"^        run: \|\n((?:          .*\n|\n)+)", text, re.M)
-    assert m, workflow
-    return textwrap.dedent(m.group(1))
 
+class SweepClosedPrs(unittest.TestCase):
+    """main-gc's sweep against a fake gh: caches of a closed PR go, by id; an open
+    PR's, a PR's whose state cannot be read, a branch's and main's stay."""
 
-class CleanupScript(unittest.TestCase):
-    """Runs go-cache-pr-cleanup.yml's script with a fake gh on PATH: the list
-    gh returns holds caches on main, on this PR's ref and on another PR's ref;
-    only this PR's are deleted, by id."""
+    def _sweep(self, dry_run: bool) -> tuple[list[dict], list[str]]:
+        deleted: list[str] = []
 
-    def _run(self, pr: str, caches: list[dict]) -> tuple[int, str, list[str]]:
-        with tempfile.TemporaryDirectory() as d:
-            root = Path(d)
-            log = root / "calls.log"
-            data = root / "caches.json"
-            data.write_text(json.dumps(caches))
-            fake = root / "bin" / "gh"
-            fake.parent.mkdir()
-            fake.write_text(
-                textwrap.dedent(
-                    f"""\
-                    #!/usr/bin/env python3
-                    import json, re, sys
-                    args = sys.argv[1:]
-                    open({str(log)!r}, "a").write(" ".join(args) + "\\n")
-                    if args[:2] == ["api", "--paginate"]:
-                        url = args[2]
-                        ref = re.search(r"ref=([^&]+)", url)
-                        for c in json.load(open({str(data)!r})):
-                            if ref is None or c["ref"] == ref[1]:
-                                print(json.dumps(c))
-                    """
-                )
-            )
-            fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
-            env = {
-                **os.environ,
-                "PATH": f"{fake.parent}:{os.environ['PATH']}",
-                "GH_TOKEN": "x",
-                "REPO": "falkcorp/example",
-                "PR_NUMBER": pr,
-                "RUNNER_TEMP": str(root),
-            }
-            script = _run_block(".github/workflows/go-cache-pr-cleanup.yml")
-            p = subprocess.run(
-                ["bash", "-eo", "pipefail", "-c", script], env=env, capture_output=True, text=True
-            )
-            calls = log.read_text().splitlines() if log.exists() else []
-            return p.returncode, p.stdout + p.stderr, calls
+        def fake(*args: str) -> str:
+            if "DELETE" in args:
+                deleted.append(next(a for a in args if "/caches/" in a).rsplit("/", 1)[1])
+                return ""
+            url = next(a for a in args if a.startswith("repos/"))
+            if "/actions/caches" in url:
+                return "\n".join(json.dumps(e) for e in PR_ENTRIES)
+            pr = int(url.rsplit("/", 1)[1])
+            if pr == 1:
+                raise subprocess.CalledProcessError(1, "gh")
+            return {12: "closed", 120: "open"}[pr] + "\n"
 
-    CACHES = [
-        {"id": 11, "key": build("plain", pr=12), "ref": "refs/pull/12/merge"},
-        {"id": 12, "key": "Linux-go-1.27.3-abc", "ref": "refs/pull/12/merge"},
-        {"id": 21, "key": build("plain"), "ref": MAIN},
-        {"id": 31, "key": build("plain", pr=120), "ref": "refs/pull/120/merge"},
-    ]
+        with mock.patch.object(gc, "_gh", fake), contextlib.redirect_stdout(io.StringIO()):
+            left = gc.sweep_closed_prs("falkcorp/example", dry_run)
+        return left, deleted
 
-    def test_deletes_only_this_prs_caches_by_id(self) -> None:
-        rc, out, calls = self._run("12", self.CACHES)
-        self.assertEqual(rc, 0, out)
-        deletes = [c for c in calls if "DELETE" in c or "-X DELETE" in c]
-        self.assertEqual(len(deletes), 2, calls)
-        self.assertTrue(any(c.endswith("/actions/caches/11") for c in deletes), deletes)
-        self.assertTrue(any(c.endswith("/actions/caches/12") for c in deletes), deletes)
+    def test_deletes_only_closed_prs_caches_by_id(self) -> None:
+        left, deleted = self._sweep(False)
+        self.assertEqual(deleted, ["1", "2", "3"])
+        self.assertEqual([e["id"] for e in left], [4, 5, 6, 7])
 
-    def test_a_non_digit_pr_number_is_refused_before_any_call(self) -> None:
-        for bad in ("", "12 ", "12;rm", "-1", "1e3"):
-            rc, out, calls = self._run(bad, self.CACHES)
-            self.assertNotEqual(rc, 0, (bad, out))
-            self.assertEqual(calls, [], (bad, calls))
+    def test_dry_run_deletes_nothing(self) -> None:
+        self.assertEqual(self._sweep(True)[1], [])
 
 
 if __name__ == "__main__":

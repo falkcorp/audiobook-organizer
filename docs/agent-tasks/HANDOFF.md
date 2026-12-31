@@ -199,7 +199,7 @@ archive) is PR #5487. Read [restore-points/README](restore-points/README.md) fir
 | 25c | [x] Books: each write run takes one point; one per scan run | Opus | [restore-points/TASK-03](restore-points/TASK-03-write-runs-take-points.md) | After 25a; beside 25b |
 | 25d | [x] Big-failure threshold, restore offer, file revert before DB restore | Opus | [restore-points/TASK-04](restore-points/TASK-04-failure-restore-offer.md) | After 25b + 25c |
 | 25e | [x] Web "Restore to before this run" action | Sonnet | [restore-points/TASK-05](restore-points/TASK-05-web-restore-action.md) | Built against 25d's real routes: Activity run detail and bell row action; failure list shows journal row ids (the route returns ids, not paths) |
-| 25f | Rehearsal on a prod clone | Claude | [restore-points/TASK-06](restore-points/TASK-06-rehearsal.md) | After all |
+| 25f | [x] Rehearsal on a prod clone | Claude | [restore-points/TASK-06](restore-points/TASK-06-rehearsal.md) | Done 2026-12-30: all rows and 32 moved files came back; the offer took 8 min to open on 59,789 runs, 19 s since #6115. Not covered: the owner sign-in check |
 
 ### P1 (2026-12-20): let jobs run beside the library scan
 
@@ -316,12 +316,12 @@ this section. Read [every-job-beside-scan/README](every-job-beside-scan/README.m
 | 33e | Accept the MCP path's own Access application | Opus | [mcp-server/TASK-05](mcp-server/TASK-05-access-path-audience.md) | After 33c, 33d |
 | 33f (done) | The other read tools | Sonnet | [mcp-server/TASK-06](mcp-server/TASK-06-read-tools.md) | After 33a, 33c |
 | 33g (done) | Mark books read or unread, with a date | Sonnet | [mcp-server/TASK-07](mcp-server/TASK-07-mark-books.md) | After 33c |
-| 33h | Ratings per person, and the rating tool | Opus | [mcp-server/TASK-08](mcp-server/TASK-08-per-user-ratings.md) | Tool part after 33c; may need a rehearsal |
+| 33h (done) | Ratings per person, and the rating tool | Opus | [mcp-server/TASK-08](mcp-server/TASK-08-per-user-ratings.md) | Live since 2026-12-31. No old ratings existed, so `maintenance.owner-ratings` had nothing to copy |
 | 33i (done) | Playlist tools, dynamic ones included | Sonnet | [mcp-server/TASK-09](mcp-server/TASK-09-playlist-tools.md) | After 33b, 33f |
-| 33j | History says who made an edit; book edit tools | Opus | [mcp-server/TASK-10](mcp-server/TASK-10-book-edits.md) | After 33c, 33l |
-| 33k | Import tools | Opus | [mcp-server/TASK-11](mcp-server/TASK-11-imports.md) | After 33j |
+| 33j (done) | History says who made an edit; book edit tools | Opus | [mcp-server/TASK-10](mcp-server/TASK-10-book-edits.md) | After 33c, 33l |
+| 33k (done) | Import tools | Opus | [mcp-server/TASK-11](mcp-server/TASK-11-imports.md) | After 33j |
 | 33l (done) | Per-person switches, key presets, setup page | Sonnet | [mcp-server/TASK-12](mcp-server/TASK-12-switches-and-setup.md) | After 33c |
-| 33m | Production check | Claude | [mcp-server/TASK-13](mcp-server/TASK-13-prod-check.md) | After each stage deploys |
+| 33m | Production check | Claude | [mcp-server/TASK-13](mcp-server/TASK-13-prod-check.md) | Look-ups pass, the setting is on; the tools that change something are untried, see Results |
 
 ### P3: plans to write (no code until the owner approves)
 

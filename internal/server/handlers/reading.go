@@ -49,6 +49,7 @@ type PatchStatusRequest struct {
 type ReadingStore interface {
 	readstatus.Store
 
+	GetBookByID(id string) (*database.Book, error)
 	GetUserPosition(userID, bookID string) (*database.UserPosition, error)
 	SetUserPosition(userID, bookID, segmentID string, positionSeconds float64) error
 	ListUserBookStatesByStatus(userID, status string, limit, offset int) ([]database.UserBookState, error)
@@ -217,6 +218,56 @@ func (h *ReadingHandler) ClearBookStatus(c *gin.Context) {
 		return
 	}
 	httputil.RespondWithOK(c, state)
+}
+
+// GetRating returns the calling user's own rating of a book, null when they have
+// not rated it.
+// GET /api/v1/audiobooks/:id/rating
+func (h *ReadingHandler) GetRating(c *gin.Context) {
+	state, err := h.store.GetUserBookState(CallingUserID(c), c.Param("id"))
+	if err != nil {
+		httputil.InternalError(c, "failed to load rating", err)
+		return
+	}
+	if state == nil {
+		httputil.RespondWithOK(c, (*database.UserRating)(nil))
+		return
+	}
+	httputil.RespondWithOK(c, state.Rating)
+}
+
+// SetRating changes the calling user's own rating of a book and returns it.
+// PATCH /api/v1/audiobooks/:id/rating
+func (h *ReadingHandler) SetRating(c *gin.Context) {
+	bookID := c.Param("id")
+	var req RatingPatchRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		httputil.RespondWithBadRequest(c, err.Error())
+		return
+	}
+	edit, err := req.edit()
+	if err == nil {
+		err = edit.Check()
+	}
+	if err != nil {
+		httputil.RespondWithBadRequest(c, err.Error())
+		return
+	}
+	book, err := h.store.GetBookByID(bookID)
+	if err != nil {
+		httputil.InternalError(c, "failed to load book", err)
+		return
+	}
+	if book == nil {
+		httputil.RespondWithError(c, http.StatusNotFound, "book not found", "NOT_FOUND")
+		return
+	}
+	rating, err := readstatus.SetRating(h.store, CallingUserID(c), bookID, edit)
+	if err != nil {
+		respondReadStatusError(c, "failed to save rating", err)
+		return
+	}
+	httputil.RespondWithOK(c, rating)
 }
 
 // readingLog records the fail-closed refusals of the reading endpoints with

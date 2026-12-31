@@ -174,7 +174,6 @@ func ScanActiveLogAttrs(scanActive func() bool) []any {
 type MetadataCacheFetchService interface {
 	ListCachedSummaries(ctx context.Context) ([]metafetch.MetadataCacheSummary, error)
 	GetCachedCandidates(bookID string) (*metafetch.MetadataCandidateCache, bool, error)
-	ApplyMetadataCandidate(id string, candidate metafetch.MetadataCandidate, fields []string) (*metafetch.FetchMetadataResponse, error)
 	InvalidateCachedCandidates(bookID string) error
 
 	// ApplyMetadataFileIO runs the slow post-apply file work: cover-art
@@ -1368,7 +1367,7 @@ func (r *reviewRows) summary(set *reviewOverlay) gin.H {
 // already pushed the file work to a pool, so the problem was never a missing
 // worker pool — it was the REQUEST DURATION. A 250-book apply measured 2m0s on
 // production. Go's HTTP server does not kill a handler when the client
-// disconnects, and ApplyMetadataCandidate takes no context, so the browser
+// disconnects, and ApplyMetadataCandidateWithOptions takes no context, so the browser
 // timed out, the UI reported "session expired, nothing was applied", and the
 // server went on applying for another minute. The user was told the opposite of
 // what happened.

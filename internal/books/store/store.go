@@ -1567,7 +1567,13 @@ type UserBookState struct {
 	// backlog's updatedAt (session_local_all.go). Additive: nil on rows
 	// written before it existed.
 	ProgressResetPositions []float64 `json:"progress_reset_positions,omitempty"`
-	UpdatedAt              time.Time `json:"updated_at"`
+	// Rating is this person's own rating of the book, nil when they never
+	// rated it. It lives on this row so that everything that already carries a
+	// person's reading state (merges, their undo, account merges, purges)
+	// carries the rating too. Rating is not listening: a row may hold only a
+	// rating, with Status "" and no LastActivityAt. Additive.
+	Rating    *UserRating `json:"rating,omitempty"`
+	UpdatedAt time.Time   `json:"updated_at"`
 }
 
 // MaxProgressResetPositions bounds UserBookState.ProgressResetPositions: the
@@ -1661,6 +1667,18 @@ type MetadataChangeRecord struct {
 	// (author_name, series), whose PreviousValue / NewValue hold display names.
 	PreviousRef *MetadataChangeRef `json:"previous_ref,omitempty"`
 	NewRef      *MetadataChangeRef `json:"new_ref,omitempty"`
+	// By is the signed-in person whose request made the change. Nil for a job
+	// or a scan, and for every row recorded before 2026-12-30.
+	By *ChangeActor `json:"by,omitempty"`
+}
+
+// ChangeActor is who made a change. The name is an account's, so it is served
+// only to callers who may edit books.
+type ChangeActor struct {
+	UserID string `json:"user_id"`
+	Name   string `json:"name"`
+	// Via names the AI app that acted for them; "" is the person directly.
+	Via string `json:"via,omitempty"`
 }
 
 // MetadataChangeRef is the id side of an author_name, series or narrator history row.

@@ -36,7 +36,8 @@ package metafetch
 //     (Book 2)") must equal a series sequence of the product.
 //
 // decideASIN then requires EXACTLY ONE distinct passing ASIN; two or more is
-// ambiguous and nothing is written.
+// ambiguous and nothing is written. The backfill then refuses the one that
+// passed when its length or narrator shows another recording (otherRecording).
 
 import (
 	"cmp"
@@ -97,6 +98,10 @@ const (
 	rejectEdition          = "edition"
 	rejectBoxSet           = "box_set"
 	rejectVolume           = "volume_mismatch"
+
+	// The only product that passed is another recording (otherRecording).
+	rejectOtherLength   = "other_recording_length"
+	rejectOtherNarrator = "other_recording_narrator"
 
 	evidenceISBN    = "isbn"
 	evidenceRuntime = "runtime"

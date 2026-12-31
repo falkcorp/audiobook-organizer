@@ -36,6 +36,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	deduphandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/dedup"
 	dedupmocks "github.com/falkcorp/audiobook-organizer/internal/server/handlers/dedup/mocks"
+	"github.com/falkcorp/audiobook-organizer/internal/serverdecode"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -839,7 +840,21 @@ func TestDismissDedupCandidate_BadID(t *testing.T) {
 
 // ───────────────────────── scan triggers (enqueue 202) ──────────────────────
 
+// A reset without its rescan would leave the library with no fingerprints.
+func TestResetAcoustIDFingerprints_RefusedWhereDecodingIsOff(t *testing.T) {
+	t.Setenv(serverdecode.EnvVar, "")
+	h, d := newHandler(t)
+	w := doReq(t, h.ResetAcoustIDFingerprints, http.MethodPost, "/", nil, nil)
+	if w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status=%d want 503; body=%s", w.Code, w.Body.String())
+	}
+	if got := d.reg.Lines(); len(got) != 0 {
+		t.Fatalf("starts = %q, want none", got)
+	}
+}
+
 func TestScanTriggers_StartTheirKinds(t *testing.T) {
+	t.Setenv(serverdecode.EnvVar, "1")
 	for _, tc := range []struct {
 		name  string
 		fn    func(*deduphandler.Handler) gin.HandlerFunc

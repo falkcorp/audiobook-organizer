@@ -1127,13 +1127,11 @@ func (s *Server) stopSteps(ctx context.Context) (abandoned []string) {
 	if s.embedQueue != nil {
 		s.embedQueue.Stop()
 	}
-	// StopWhenIdle SIGKILLs the daemon when its context ends, so a context
+	// Stop SIGKILLs the daemon when its context ends, so a context
 	// ending at this step's share bounds it (its own fallback is 10s).
 	if d := s.ollamaDaemon.Load(); d != nil {
 		octx, ocancel := context.WithTimeout(context.WithoutCancel(ctx), budgeted(ctx, 10*time.Second, time.Second))
-		if err := d.StopWhenIdle(octx); err != nil {
-			slog.Warn("ollama: stop failed", "err", err)
-		}
+		d.Stop(octx)
 		ocancel()
 	}
 

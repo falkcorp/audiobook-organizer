@@ -76,7 +76,6 @@ var filterOnlyFields = map[string]struct{}{
 	"itunes_sync_status": {}, "has_duration": {}, "metadata": {}, "bitrate": {},
 	"file_size": {}, "sample_rate": {}, "work_id": {}, "version_group_id": {},
 	"ident": {}, "created_at": {}, "updated_at": {}, "marked_for_deletion": {},
-	"user_rating_overall": {}, "user_rating_story": {}, "user_rating_performance": {},
 }
 
 // IsQueryField reports whether the query grammar reads name: as a field term. A

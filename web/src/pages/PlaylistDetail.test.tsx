@@ -54,10 +54,10 @@ describe('PlaylistDetail member counts', () => {
   });
 
   it('shows "N of TOTAL" when the server cut the list to its bound', async () => {
-    const listed = Array.from({ length: 10000 }, (_, i) => `s${String(i).padStart(5, '0')}`);
-    mockGetPlaylist.mockResolvedValue({ playlist: smart, book_ids: listed, book_ids_total: 10300 });
+    const listed = Array.from({ length: 20 }, (_, i) => `s${String(i).padStart(5, '0')}`);
+    mockGetPlaylist.mockResolvedValue({ playlist: smart, book_ids: listed, book_ids_total: 1300 });
     renderDetail();
-    expect(await screen.findByText('Books (10,000 of 10,300)')).toBeInTheDocument();
+    expect(await screen.findByText('Books (20 of 1,300)')).toBeInTheDocument();
   });
 
   it('does not claim a total that is not larger than the list', async () => {

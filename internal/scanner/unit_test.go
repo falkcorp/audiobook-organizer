@@ -1872,4 +1872,5 @@ func expectNoFileOwners(store *dbmocks.MockStore) {
 	store.EXPECT().BookFilesWithHash(mock.Anything).Return(nil, nil).Maybe()
 	store.EXPECT().GetAllBooksCore(mock.Anything, mock.Anything).Return(nil, nil).Maybe() // titles of listed books
 	store.EXPECT().GetAllAuthors().Return(nil, nil).Maybe()                               // and their authors
+	store.EXPECT().GetAllSeries().Return(nil, nil).Maybe()                                // and their series
 }

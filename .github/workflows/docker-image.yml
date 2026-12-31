@@ -137,7 +137,7 @@ jobs:
               # left main red. scripts/tests/test_ci_classifier.py scans the web tests
               # for every such path and fails when one has no case here.
               case "$f" in
-                internal/books/kindrename/*|internal/querygrammar/testdata/*|internal/server/handlers/testdata/review_query_cases.json|internal/search/bleve_translator.go|internal/search/document.go|internal/search/field_routing.go|internal/audiobooks/service_types.go|internal/playlist/evaluator.go|docs/search-syntax.md) web=true ;;
+                internal/books/kindrename/*|internal/querygrammar/testdata/*|internal/server/handlers/testdata/review_query_cases.json|internal/server/legacy_manifest.go|internal/search/bleve_translator.go|internal/search/document.go|internal/search/field_routing.go|internal/audiobooks/service_types.go|internal/playlist/evaluator.go|docs/search-syntax.md) web=true ;;
               esac
               case "$f" in
                 # Generated from Go (cmd/permsgen); the Go job's permissions-check
@@ -178,15 +178,13 @@ jobs:
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       # The layer cache lives in the GitHub Actions cache, which is 10 GB for
-      # the whole repository and shared with the Go build caches. Only main's
-      # push exports it, with mode=max (mode=min exports only the final image's
-      # layers, so the go-builder and frontend-builder stages would never be
-      # cached) under one scope per Dockerfile; pull request and
-      # merge-queue runs import main's and export nothing. Until 2026-11-28
-      # every PR run exported mode=max under its own ref, about 1.6 GB per PR,
-      # and that pushed main's Go caches out (scripts/ci/go_cache_gc.py's budget
-      # table has the measured row). The export is best effort (ignore-error):
-      # a cache outage must not turn main's run red.
+      # the whole repository and shared with the Go build caches. Only the
+      # Dockerfile's ci-cache stage is exported (the last build step of this
+      # job), and only by main's push: the toolchain, TagLib, web dependency and
+      # runtime package layers. Until 2026-12-30 main exported every stage of
+      # both Dockerfiles, so each push added the source copy, the module
+      # download and the compiled Go cache, layers no later commit could reuse,
+      # and evicted Go test caches a few hours old.
       - name: Build the image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -195,9 +193,10 @@ jobs:
           push: false
           load: true
           tags: ${{ env.IMAGE }}
-          cache-from: type=gha,scope=docker-image
-          cache-to: ${{ github.event_name == 'push' && 'type=gha,mode=max,scope=docker-image,ignore-error=true' || '' }}
+          cache-from: type=gha,scope=docker-image-deps
 
+      # Every stage above the final go build is the same text as Dockerfile's, so
+      # the builder reuses the layers and compiled packages of the step above.
       - name: Build Dockerfile.build-cgo (binary only)
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -205,8 +204,22 @@ jobs:
           file: Dockerfile.build-cgo
           push: false
           outputs: type=local,dest=dist/
-          cache-from: type=gha,scope=docker-image-cgo
-          cache-to: ${{ github.event_name == 'push' && 'type=gha,mode=max,scope=docker-image-cgo,ignore-error=true' || '' }}
+          cache-from: type=gha,scope=docker-image-deps
+
+      # mode=max, because ci-cache itself holds three small files: the layers
+      # worth keeping belong to the stages it copies from. Best effort
+      # (ignore-error): a cache outage must not turn main's run red. Pull
+      # requests build the stage too, from layers the first step made, so a
+      # broken ci-cache stage fails there and not on main.
+      - name: Build the dependency layers (exported by main only)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: Dockerfile
+          target: ci-cache
+          push: false
+          cache-from: type=gha,scope=docker-image-deps
+          cache-to: ${{ github.event_name == 'push' && 'type=gha,mode=max,scope=docker-image-deps,ignore-error=true' || '' }}
 
       - name: The cgo build produced the binary
         run: |

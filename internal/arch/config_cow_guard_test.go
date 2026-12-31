@@ -75,11 +75,18 @@ func TestConfigCOWNoWritesThroughGet(t *testing.T) {
 			if strings.HasPrefix(rel, "internal/config/") || strings.HasPrefix(rel, "internal/arch/") {
 				return nil
 			}
-			f, err := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
+			src, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			files++
+			if !spells(src, modulePath+"/internal/config") {
+				return nil
+			}
+			f, err := parser.ParseFile(fset, path, src, parser.SkipObjectResolution)
 			if err != nil {
 				return fmt.Errorf("%s: %w", rel, err)
 			}
-			files++
 			isTest := strings.HasSuffix(rel, "_test.go") || strings.HasPrefix(rel, "internal/testutil/")
 			for _, h := range cowViolations(fset, f, isTest) {
 				hits = append(hits, rel+":"+h)
@@ -452,11 +459,18 @@ func cowScan(t *testing.T) (writes map[string]int, gets []string, files int) {
 		if strings.HasPrefix(rel, "internal/config/") || !strings.HasSuffix(rel, ".go") {
 			return nil
 		}
-		f, err := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
+		src, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		files++
+		if !spells(src, appConfigImport) {
+			return nil
+		}
+		f, err := parser.ParseFile(fset, path, src, parser.SkipObjectResolution)
 		if err != nil {
 			return fmt.Errorf("%s: %w", rel, err)
 		}
-		files++
 		dir := filepath.ToSlash(filepath.Dir(rel))
 		if strings.HasSuffix(rel, "_test.go") {
 			if n := cowTestWrites(f); n > 0 {

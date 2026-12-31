@@ -249,12 +249,24 @@ class FindManifest(unittest.TestCase):
 
 
 def runtime_stage(path: Path) -> list[str]:
-    """The final stage's instructions, continuation lines joined, comments dropped."""
+    """What the final stage's image is built from: its instructions, after those
+    of the stages of this file it starts FROM, so the first line names the
+    external base. Continuation lines joined, comments dropped."""
     text = re.sub(r"\\\n\s*", " ", path.read_text())
     lines = [ln.strip() for ln in text.splitlines()]
     lines = [ln for ln in lines if ln and not ln.startswith("#")]
-    last = max(i for i, ln in enumerate(lines) if ln.upper().startswith("FROM "))
-    return lines[last:]
+    stages: list[list[str]] = []
+    named: dict[str, list[str]] = {}
+    for ln in lines:
+        if not ln.upper().startswith("FROM "):
+            if stages:  # else an ARG before the first FROM
+                stages[-1].append(ln)
+            continue
+        base, alias = re.fullmatch(r"(?i)from\s+(?:--\S+\s+)*(\S+)(?:\s+as\s+(\S+))?", ln).groups()
+        stages.append(list(named.get(base.lower(), [f"FROM {base}"])))
+        if alias:
+            named[alias.lower()] = stages[-1]
+    return stages[-1]
 
 
 class DockerfileRelease(unittest.TestCase):

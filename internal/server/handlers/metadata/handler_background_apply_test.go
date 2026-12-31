@@ -87,7 +87,7 @@ func TestApplyAudiobookMetadata_BackgroundWithoutQueuerAppliesInline(t *testing.
 	h.SetPermissionHolds(organizerHolder)
 	d.store.EXPECT().GetBookByID("b1").Return(&database.Book{ID: "b1"}, nil)
 	d.mfs.EXPECT().RenamePreflight("b1", mock.Anything, mock.Anything).Return(nil)
-	d.mfs.EXPECT().ApplyMetadataCandidate("b1", mock.Anything, mock.Anything).
+	d.mfs.EXPECT().ApplyMetadataCandidateWithOptions("b1", mock.Anything, mock.Anything, mock.Anything).
 		Return(&metafetch.FetchMetadataResponse{Message: "applied", Book: &database.Book{ID: "b1"}}, nil)
 	d.pool.EXPECT().SubmitWithRename("b1", metafetch.Interactive, mock.Anything, mock.Anything).Return(true)
 
@@ -108,7 +108,7 @@ func TestApplyAudiobookMetadata_FileJobRunsInteractive(t *testing.T) {
 	h.SetPermissionHolds(organizerHolder)
 	d.store.EXPECT().GetBookByID("b1").Return(&database.Book{ID: "b1"}, nil)
 	d.mfs.EXPECT().RenamePreflight("b1", mock.Anything, mock.Anything).Return(nil)
-	d.mfs.EXPECT().ApplyMetadataCandidate("b1", mock.Anything, mock.Anything).
+	d.mfs.EXPECT().ApplyMetadataCandidateWithOptions("b1", mock.Anything, mock.Anything, mock.Anything).
 		Return(&metafetch.FetchMetadataResponse{Message: "applied", Book: &database.Book{ID: "b1"}, PendingCoverURL: "https://covers.example/batman.jpg"}, nil)
 	d.pool.EXPECT().SubmitWithRename("b1", metafetch.Interactive, mock.Anything, mock.Anything).
 		Run(func(_ string, _ metafetch.FetchIntent, _ bool, fn func()) { fn() }).Return(true)
@@ -135,7 +135,7 @@ func TestApplyAudiobookMetadata_WithoutWriteBackTouchesNoFiles(t *testing.T) {
 			// A caller who may rename: the preflight and the job would both run.
 			h.SetPermissionHolds(organizerHolder)
 			d.store.EXPECT().GetBookByID("b1").Return(&database.Book{ID: "b1"}, nil)
-			d.mfs.EXPECT().ApplyMetadataCandidate("b1", mock.Anything, mock.Anything).
+			d.mfs.EXPECT().ApplyMetadataCandidateWithOptions("b1", mock.Anything, mock.Anything, mock.Anything).
 				Return(&metafetch.FetchMetadataResponse{Message: "applied", Book: &database.Book{ID: "b1"}, PendingCoverURL: tc.cover}, nil)
 			if tc.cover != "" {
 				d.mfs.EXPECT().FinishApplyFileWork(mock.Anything, "b1", tc.cover, false, false, metafetch.Interactive, mock.Anything).
