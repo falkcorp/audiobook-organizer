@@ -192,7 +192,7 @@ func (l Listener) Detect(ctx context.Context, b Book, gaps []Gap) (det Detection
 	}
 	pl := plannedFor(b, "g", splitWindows(wins))
 	h.Windows, h.AudioSec = len(pl.Order), pl.AudioSec()
-	answers, terr := l.Transcribe(ctx, pl.Jobs, transcribe.BatchOptions{Journal: l.Journal})
+	answers, terr := pl.ask(ctx, l.Transcribe, l.Journal)
 	if ctx.Err() != nil {
 		return det, dropped, h, ctx.Err()
 	}
