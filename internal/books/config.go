@@ -452,6 +452,8 @@ type schedulerSchedules struct {
 	ASINBackfill             tasks.ScheduleConfig `json:"asin_backfill"`
 	AuthorSplit              tasks.ScheduleConfig `json:"author_split"`
 	StaleRefetch             tasks.ScheduleConfig `json:"stale_refetch"`
+	NewBookFill              tasks.ScheduleConfig `json:"new_book_fill"`
+	AudibleFill              tasks.ScheduleConfig `json:"audible_fill"`
 	CandidateFetch           tasks.ScheduleConfig `json:"candidate_fetch"`
 	CatalogHarvest           tasks.ScheduleConfig `json:"catalog_harvest"`
 	DBOptimize               tasks.ScheduleConfig `json:"db_optimize"`
@@ -459,6 +461,7 @@ type schedulerSchedules struct {
 	LabelRefinement          tasks.ScheduleConfig `json:"label_refinement"`
 	LibraryScan              tasks.ScheduleConfig `json:"library_scan"`
 	ScanProcess              tasks.ScheduleConfig `json:"scan_process"`
+	LibraryAIParse           tasks.ScheduleConfig `json:"library_ai_parse"`
 	LibraryScanFull          tasks.ScheduleConfig `json:"library_scan_full"`
 	MetadataRefresh          tasks.ScheduleConfig `json:"metadata_refresh"`
 	MetadataUpgrade          tasks.ScheduleConfig `json:"metadata_upgrade"`
@@ -918,6 +921,8 @@ func schedulerDefaults() schedulerSettings {
 			ASINBackfill:             tasks.ScheduleConfig{Enabled: true, Every: dur(6 * time.Hour)},
 			AuthorSplit:              nightly("author_split", tasks.ScheduleConfig{Enabled: false}),
 			StaleRefetch:             tasks.ScheduleConfig{Enabled: true, DailyAt: "02:00"},
+			NewBookFill:              tasks.ScheduleConfig{Enabled: false, Every: dur(2 * time.Hour)},
+			AudibleFill:              tasks.ScheduleConfig{Enabled: false, Every: dur(6 * time.Hour)},
 			CandidateFetch:           tasks.ScheduleConfig{Enabled: true, Every: dur(6 * time.Hour)},
 			CatalogHarvest:           tasks.ScheduleConfig{Enabled: true, Every: dur(6 * time.Hour)},
 			DBOptimize:               nightly("db_optimize", tasks.ScheduleConfig{Enabled: false, Every: dur(24 * time.Hour)}),
@@ -925,6 +930,7 @@ func schedulerDefaults() schedulerSettings {
 			LabelRefinement:          tasks.ScheduleConfig{Enabled: false, Every: dur(168 * time.Hour)},
 			LibraryScan:              nightly("library_scan", tasks.ScheduleConfig{Enabled: true, Every: dur(6 * time.Hour)}),
 			ScanProcess:              tasks.ScheduleConfig{Enabled: true, Every: dur(15 * time.Minute)},
+			LibraryAIParse:           tasks.ScheduleConfig{Enabled: true, Every: dur(time.Hour)},
 			LibraryScanFull:          tasks.ScheduleConfig{Enabled: true, Every: dur(168 * time.Hour)},
 			MetadataRefresh:          tasks.ScheduleConfig{Enabled: false},
 			MetadataUpgrade:          tasks.ScheduleConfig{Enabled: false},

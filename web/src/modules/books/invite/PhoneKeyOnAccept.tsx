@@ -8,31 +8,11 @@
 // gone when the page goes. A link-only invite (404) or any failure shows nothing.
 
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Box, Button, Typography } from '@mui/material';
+import { Alert, Box, Typography } from '@mui/material';
 import type { InviteAcceptedProps } from '@mediacore/shell';
+import { CopyButton } from '../../../components/common/CopyButton';
 import type { PhoneAppKey } from '../../../services/coreIdentity';
 import { claimPhoneKey } from '../../../services/phoneKeyClaim';
-
-/** A copy button that never touches storage; a refused clipboard just leaves the label alone. */
-function CopyButton({ label, value }: { label: string; value: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <Button
-      size="small"
-      variant="outlined"
-      sx={{ ml: 1 }}
-      aria-label={label}
-      onClick={() => {
-        navigator.clipboard
-          ?.writeText(value)
-          .then(() => setCopied(true))
-          .catch(() => undefined);
-      }}
-    >
-      {copied ? 'Copied' : 'Copy'}
-    </Button>
-  );
-}
 
 export function PhoneAppKeyPanel({ phoneApp }: { phoneApp: PhoneAppKey }) {
   if (phoneApp.status !== 'issued') {

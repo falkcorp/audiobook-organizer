@@ -145,6 +145,8 @@ var capabilities = []capability{
 		sinks: []string{"AsCapability[PathHistoryReader]"}, methods: []string{"GetBookPathHistory"}},
 	{name: "organizer trash list", class: forwardedRead, has: has[organizer.TrashLister],
 		sinks: []string{"AsCapability[TrashLister]"}, methods: []string{"ListSoftDeletedBooks"}},
+	{name: "database.BookRowPathReader", class: forwardedRead, has: has[database.BookRowPathReader],
+		sinks: []string{"AsCapability[database.BookRowPathReader]"}, methods: []string{"BookIDsAtPath"}},
 	{name: "database.FileHashHolderLookup", class: forwardedRead, has: has[database.FileHashHolderLookup],
 		sinks: []string{"BooksHoldingFileHash"}, methods: []string{"BooksByFileHash"}},
 	// Both are metafetch.Store reads, promoted: the hash recorder lists the

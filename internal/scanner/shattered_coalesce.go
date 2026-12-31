@@ -91,7 +91,8 @@ func coalesceShatteredSiblings(ctx context.Context, books []Book) []Book {
 	out := make([]Book, 0, len(books))
 	for i := range books {
 		if cb, ok := coalesced[i]; ok {
-			out = append(out, cb)
+			// The rules above look at paths alone; books that own the files keep them.
+			out = append(out, readRefusedAsOwners(ctx, deferGroupsToOwnership(ctx, []Book{cb}))...)
 			continue
 		}
 		if merged[i] {

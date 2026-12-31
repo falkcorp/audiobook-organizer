@@ -6,6 +6,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"iter"
 	"net/http"
 	"net/http/httptest"
@@ -135,6 +136,24 @@ func TestCoreRunReads_FindARunBehindAPageOfNewerOnes(t *testing.T) {
 	result, err := coreOpRuns{lane: lane}.record(t.Context(), old)
 	require.NoError(t, err)
 	require.JSONEq(t, `{"ok":true}`, string(result))
+}
+
+// foreignRows refuses every run, as Deps.TaskRows does for a kind books did not register.
+type foreignRows struct{ TaskRows }
+
+func (foreignRows) Run(_ context.Context, id tasks.RunID) (tasks.RunRecord, error) {
+	return tasks.RunRecord{}, errors.New("not a kind of this module: run " + string(id))
+}
+
+// A derived index build is named like a books kind but registered by the kernel:
+// it reads as a run without a result, not as a failed read.
+func TestCoreOpRunsResult_DerivedBuildHasNone(t *testing.T) {
+	build := tasks.RunView{ID: "build", Kind: "books.derived.memdb.build", State: tasks.StateSucceeded}
+	s := flipServerWithClient(&viewClient{views: []tasks.RunView{build}}, foreignRows{})
+	raw, defID, err := coreOpRuns{lane: coreRepairsLane{client: s.taskClient, rows: s.taskRows}}.Result(t.Context(), "build")
+	require.NoError(t, err)
+	require.Nil(t, raw)
+	require.Empty(t, defID)
 }
 
 // The recent panels read the caller's newest core runs, typed by kind.

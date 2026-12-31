@@ -475,9 +475,9 @@ into one of the curated sections below, is a normal direct edit.
 - [x] **HELD-BOOKS-REVIEW-LIST** The scan result now carries counts of what the partial-download guard and the audio gate left for later (`deferred`, and `unreadable_audio`), but no per-book list: an operator cannot see which books are held or why without reading the log. Add an API the Review page reads (book ID, reason, last attempt) and a view with a click-through from the count. Cost: one endpoint, one page, and either a persisted held-set or a re-run of the gate's read-only checks per request.
 - [x] **AUDIO-GATE-RETRY-PERSIST** The audio gate's re-measure gap (30 minutes per book file) and the scanner's last-known unfinished-torrent list live in memory, so a restart lets every failed row be retried once and drops the stand-in list. Persisting the retry time on the file's scan state is a schema change (it must be classified in `scanStateFieldClasses`); persisting the list is a small settings key. The attempt ceiling still bounds the retries either way.
 
-- [ ] **SCAN-SINGLE-OWNER-SKIP-FREEZE** A scanned group the save refuses with ONE owner ("the files are part of a larger book that owns other files too", "some files are owned by another book and some are not", "a different book sits at this group's first file than the one owning its files") still freezes: `handleOwnershipSkip` runs nothing for it, so an owning book flagged needs_rescan in that folder is never re-read and its flag never clears. `deferGroupsToOwnership` (#5194) only hands back groups that span several existing books, because splitting a single-owner refusal by owner rebuilds the same group. The fix needs its own design (re-reading the owner from the skip, or grouping by the owner's rows); measure how many books on prod sit in such folders first.
-- [ ] **SCAN-COALESCE-SIBLINGS-OWNERSHIP** `coalesceShatteredSiblings` runs after `groupFilesIntoBooks` and is not covered by `deferGroupsToOwnership`: a coalesced book over subfolder files that separate books own would be refused and freeze the same way. It is off by default (`CoalesceShatteredSiblings`); run the post-pass on its output before turning it on.
-- [ ] **SCAN-ALBUM-ROW-LEAVES-FOLDER** A rescan of an album book whose row sits at its folder (where `createBookFilesForBookWithAudio` normalizes a new album book) moves the row to the group's first file: the upsert writes the scanned FilePath, and the normalized-row recovery returns early once the book has rows. Reproduced with the 2026-12-02 fold rule switched off, so it predates it; pinned in `TestRescanOfAlbumWithSplitSiblings_DoesNotFreeze`. Decide which path the row should keep, and make the rescan keep it.
+- [x] **SCAN-SINGLE-OWNER-SKIP-FREEZE** A scanned group the save refuses with ONE owner ("the files are part of a larger book that owns other files too", "some files are owned by another book and some are not", "a different book sits at this group's first file than the one owning its files") still freezes: `handleOwnershipSkip` runs nothing for it, so an owning book flagged needs_rescan in that folder is never re-read and its flag never clears. `deferGroupsToOwnership` (#5194) only hands back groups that span several existing books, because splitting a single-owner refusal by owner rebuilds the same group. The fix needs its own design (re-reading the owner from the skip, or grouping by the owner's rows); measure how many books on prod sit in such folders first. **Done (issue 5920):** `readRefusedAsOwners` reads the owner with all its files; what cannot be read that way is on the review list.
+- [x] **SCAN-COALESCE-SIBLINGS-OWNERSHIP** `coalesceShatteredSiblings` runs after `groupFilesIntoBooks` and is not covered by `deferGroupsToOwnership`: a coalesced book over subfolder files that separate books own would be refused and freeze the same way. It is off by default (`CoalesceShatteredSiblings`); run the post-pass on its output before turning it on. **Done (issue 5920):** a coalesced book goes through both ownership passes.
+- [x] **SCAN-ALBUM-ROW-LEAVES-FOLDER** A rescan of an album book whose row sits at its folder (where `createBookFilesForBookWithAudio` normalizes a new album book) moves the row to the group's first file: the upsert writes the scanned FilePath, and the normalized-row recovery returns early once the book has rows. Reproduced with the 2026-12-02 fold rule switched off, so it predates it; pinned in `TestRescanOfAlbumWithSplitSiblings_DoesNotFreeze`. Decide which path the row should keep, and make the rescan keep it. **Done before issue 5920:** `pathStays` keeps the row at its folder, pinned in the same test.
 
 - [ ] **C4-PER-BOOK-VERDICTS** Store each `maintenance.chapters-verify` verdict under its own key, `op_result:<opID>:<bookID>`, so step C3 can read one book's verdict without decoding the whole run (review of #5218, item 5). The op writes every verdict into ONE JSON document on the operation row, which is why the cohort is capped (`limit` and `book_ids` at 200, 25 unconfirmed boundaries per row): a larger cohort would make that document the unit of both write and read. Per-book keys remove the cap's reason and let C3 read verdicts by (run, book). Keep the run's own result as the summary only (counts, outcomes, causes), write the per-book rows from the `RunItems` callback, include them in the op's retention rules so they are pruned with the run, and raise the caps once the row is no longer the carrier. Files: `internal/plugins/maintenance/chapters_verify.go` (`chaptersVerifyResult`, the `RunItems` body), the op-result store, and whatever C3 reads.
 
@@ -578,7 +578,9 @@ into one of the curated sections below, is a normal direct edit.
       one book across formats (13 books at the 2026-12-03 prod count, all
       pre-existing books that were modified, none newly created). After #5191 they
       regroup into two groups and hit the single-owner refusal ("part of a larger
-      book that owns other files too") and freeze. Design, including the
+      book that owns other files too") and freeze. (Since issue 5920
+      they no longer freeze: the book is read with both formats. The repair
+      that separates them is still to do.) Design, including the
       preview, 20-book sample, apply sequence and the never-delete-rows rule, is
       in docs/plans/2026-12-03-mixed-format-5175-repair-design.md. Not
       implemented.
@@ -9440,13 +9442,13 @@ permanently-refused does not.
 
 What is NOT done, in the order it should be done:
 
-- [ ] **Stage 2 — make the local rung start a backend.** Today the local rung's — ❓ owner decision 2026-10-03: does a "local rung" still exist now that LLM nodes are a config pool (09-25) and prod LLM runs on the Mac?
+- [x] **Stage 2 — make the local rung start a backend.** _Done 2026-12-30 (issue 5932): when no AI endpoint can serve a filename batch and one of them is the managed Ollama, `internal/server/local_llm_fallback.go` starts it and asks once more. `OllamaDaemon.Acquire` counts its users._ Today the local rung's — ❓ owner decision 2026-10-03: does a "local rung" still exist now that LLM nodes are a config pool (09-25) and prod LLM runs on the Mac?
       `ensure` only constructs a client against an already-running endpoint; if
       nothing is listening it declines. `internal/tools/ollama_daemon.go` already
       has start-on-demand, adopt-across-restarts and stop-when-idle, but it is
       wired only for embeddings. Reuse it, and add a refcount so
       `StopWhenIdle` cannot kill a daemon another consumer adopted.
-- [ ] **Stage 3 — durable deferral.** When no rung answers, the candidates are
+- [x] **Stage 3 — durable deferral.** _Done 2026-12-30 (issue 5932): `internal/scanner/ai_parse_owed.go`; the missing stamp is asserted and mutation-checked._ When no rung answers, the candidates are
       currently just left unparsed; the only thing that re-nominates them is a
       human running another scan. Record them as owed a parse.
       🚨 **The scan-cache stamp must not be written for work that was only
@@ -9459,7 +9461,7 @@ What is NOT done, in the order it should be done:
       mutation-checked by writing the stamp anyway.
       The persistence needs a store method — `internal/database` is another
       session's lane, so specify the shape and ask rather than writing it.
-- [ ] **Stage 4 — poll for the remote and drain what is owed.** — ❓ owner decision 2026-10-03: decide together with L4426's shape
+- [x] **Stage 4 — poll for the remote and drain what is owed.** _Done 2026-12-30 (issue 5932): `books.library.ai-parse` runs hourly with no books on the durable task schedule, only while a book is owed and an endpoint may serve it._ — ❓ owner decision 2026-10-03: decide together with L4426's shape
       🚨 **An in-memory ticker's ceiling is process uptime.** This deployment
       restarted 146 times in 30 days, so a long-interval ticker fires zero times
       while logging a perfectly healthy schedule. Persist a `last_probed_at` row

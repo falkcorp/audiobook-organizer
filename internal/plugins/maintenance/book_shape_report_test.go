@@ -526,3 +526,28 @@ func TestBookShape_ConcurrentSweepIsRaceFree(t *testing.T) {
 	}
 	_ = roots
 }
+
+// Issue 6069: a book whose path is another file than the one it records is
+// listed when both exist, and only then.
+func TestBookShape_SecondCopyAtTheBookPath(t *testing.T) {
+	dir := t.TempDir()
+	lib := touchAudio(t, filepath.Join(dir, "lib"), "Hush.m4b", "Year One.m4b", "Court of Owls.m4b", "Knightfall.m4b")
+	old := touchAudio(t, filepath.Join(dir, "old"), "Hush.m4b")
+	f := &bookShapeFixture{}
+	f.addBook("two", lib[0], "organized", true)
+	f.addRows("two", old[0])
+	f.addBook("one", lib[1], "organized", true)
+	f.addRows("one", lib[1])
+	f.addBook("gone", lib[2], "organized", true)
+	f.addRows("gone", filepath.Join(dir, "old", "gone.m4b"))
+	f.addBook("folder", filepath.Join(dir, "lib"), "organized", true)
+	f.addRows("folder", lib[3])
+
+	got := findingsOf(f.run(t, bookShapeReportParams{}), shapeSecondCopy)
+	require.Len(t, got, 1)
+	require.Equal(t, []string{"two"}, got[0].BookIDs)
+	require.Contains(t, got[0].Detail, lib[0])
+	require.Contains(t, got[0].Detail, old[0])
+	require.NotEmpty(t, got[0].Recommendation)
+	require.Empty(t, findingsOf(f.run(t, bookShapeReportParams{SkipDiskStat: true}), shapeSecondCopy))
+}

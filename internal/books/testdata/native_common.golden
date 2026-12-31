@@ -1133,16 +1133,20 @@ Ready = ["books.memdb"]
 
 == books.library.ai-parse
 Title = "AI Filename Parsing"
-Help = "Parses titles, authors, series and narrators out of filenames using the configured LLM, for books the metadata extractor could not fill in."
+Help = "Parses titles, authors, series and narrators out of filenames using the configured LLM, for books the metadata extractor could not fill in. Started with no books, it asks again about the ones no AI answered earlier."
 Effects.declared = true
 Effects.writes = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"}]
 Effects.perItem = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"}]
 Perms.Start = req:c459ef8f
 Perms.Manage = req:db0672bc
+Perms.SystemStart = "started by the scheduler's tick as the books system actor, which cannot hold a Start that asks for an AuthRequired scope (core:system.manage in the settings.manage expansion); a person's or an API key's start of the kind keeps Start"
 Resume = from_zero
 ConcurrencyKey = "books.library.ai-parse"
 Priority = 1
 Timeout = 4h0m0s
+Schedule.key = "modules.books.scheduler.schedules.library_ai_parse"
+Schedule.when = func
+Schedule.live = true
 Ready = ["books.memdb"]
 
 == books.library.bulk-metadata-fetch
@@ -1728,7 +1732,7 @@ Ready = ["books.memdb"]
 
 == books.maintenance.book-shape-report
 Title = "Book shape report"
-Help = "Classifies oversized books, duplicate book rows at one path, the four same-path split shapes (partition, containment, different-content, orphaned files) and corrupt paths (concatenated absolutes, collision-suffix explosions), and names a recommended treatment for each. REPORT-ONLY: there is no apply mode; the only output is a TSV under {root}/.reports/."
+Help = "Classifies oversized books, duplicate book rows at one path, the four same-path split shapes (partition, containment, different-content, orphaned files), books with a second copy of their file, and corrupt paths (concatenated absolutes, collision-suffix explosions), and names a recommended treatment for each. REPORT-ONLY: there is no apply mode; the only output is a TSV under {root}/.reports/."
 Effects.declared = true
 Effects.readOnly = true
 Perms.Start = req:db0672bc
@@ -3475,6 +3479,24 @@ Schedule.paramsFn = func
 Schedule.live = true
 Ready = ["books.memdb"]
 
+== books.metadata.new-book-fill
+Title = "Fill details of new books"
+Help = "Fill the blank details of books added in the last 14 days from their saved match, when title, author and length all agree. Never changes a filled field or an audio file. A preview lists what it would do. Params: all_ages (books of any age), limit (default 200, at most 1000)."
+Effects.declared = true
+Effects.writes = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"} {Module="books" Kind="activity"}]
+Effects.perItem = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"}]
+Perms.Start = req:7cab5b73
+Perms.Manage = req:db0672bc
+Perms.SystemStart = "started by the scheduler's tick as the books system actor, which cannot hold a Start that asks for an AuthRequired scope (core:system.manage in the settings.manage expansion); a person's or an API key's start of the kind keeps Start"
+Resume = from_zero
+ConcurrencyKey = "books.metadata.new-book-fill"
+Priority = 1
+Timeout = 2h0m0s
+Schedule.key = "modules.books.scheduler.schedules.new_book_fill"
+Schedule.live = true
+Schedule.missed = 1
+Ready = ["books.memdb"]
+
 == books.metadata.stale-refetch
 Title = "Refresh stale metadata candidates"
 Help = "Refresh expired candidate rows using background provider budgets."
@@ -3536,17 +3558,20 @@ Notify = alert
 
 == books.metafetch.audible-fill
 Title = "Fill missing book details from Audible"
-Help = "Fills every blank detail of a book that has an ASIN from Audible's record for that ASIN: cover, narrator, publisher, language, release year, series number, ISBN, description, genre, subtitle, abridged and Audible's length. Never replaces a value. Fills only when Audible's record agrees with the book's title, author and length; the others are listed with the reason. Narrator, publisher, year, ISBN, abridged and length also need the lengths within 5%, since a bigger gap is usually another recording. Skips locked fields, trashed, merged and manual-only books, and records you rejected. Does not change audio files. Records history per book. Preview mode lists what would change and downloads nothing. Params: fields (default all, for example cover_url), book_ids, limit, workers (default 4)."
+Help = "Fills every blank detail of a book that has an ASIN from Audible's record for that ASIN: cover, narrator, publisher, language, release year, series number, ISBN, description, genre, subtitle, abridged, explicit and Audible's length. Never replaces a value. Fills only when Audible's record agrees with the book's title, author and length; the others are listed with the reason. An ASIN that belongs to another edition, or to another country's store, is replaced when narrator and length prove the right one, and listed when they do not. Narrator, publisher, year, ISBN, abridged and length also need the lengths within 5%, since a bigger gap is usually another recording. Skips locked fields, trashed, merged and manual-only books, and records you rejected. Does not change audio files. Records history per book. Preview mode lists what would change and downloads nothing. A book asked about in the last 30 days is skipped unless its ASIN, title, author, length or blanks changed, and a value you undid or cleared is not put back; recheck, or naming the book, asks anyway. Params: fields (default all, for example cover_url), book_ids, limit, workers (default 4), recheck."
 Effects.declared = true
-Effects.writes = [{Module="books" Kind="books"} {Module="books" Kind="authors"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"} {Module="books" Kind="metafetch_backfill"}]
+Effects.writes = [{Module="books" Kind="books"} {Module="books" Kind="authors"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"} {Module="books" Kind="provider_answers"} {Module="books" Kind="asin_misses"} {Module="books" Kind="metafetch_backfill"}]
 Effects.perItem = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"}]
 Perms.Start = req:db0672bc
 Perms.Manage = req:db0672bc
+Perms.SystemStart = "started by the scheduler's tick as the books system actor, which cannot hold a Start that asks for an AuthRequired scope (core:system.manage in the settings.manage expansion); a person's or an API key's start of the kind keeps Start"
 Resume = continue
 ConcurrencyKey = "books.metafetch.audible-fill"
 NotWhile = ["books.metafetch.asin-backfill" "books.metafetch.asin-backfill-books" "books.metafetch.description-backfill" "books.metafetch.genre-backfill" "books.metafetch.explicit-backfill" "books.catalog.harvest-authors" "books.identification.advance"]
 Priority = 1
 Timeout = 24h0m0s
+Schedule.key = "modules.books.scheduler.schedules.audible_fill"
+Schedule.live = true
 Ready = ["books.memdb"]
 Subjects = func
 
@@ -3989,7 +4014,7 @@ Parallelism.reason = "I/O-bound: point reads and ffprobe header reads"
 
 == books.repairs.maintenance.missing-series
 Title = "Fix books whose series was deleted"
-Help = "Books that point at a series the library no longer has, so they show none. One row per book, with the series it proposes and where the name comes from: the change history of the deleted series, another version of the book, the file tags or the folder. Rows whose sources disagree, whose name looks like a title or a part, or that only a folder names, are marked for review. Where nothing gives a name, the dead link is cleared. Books in the trash and locked series are left alone. Apply links the book to the series of that name and author, and creates it when there is none."
+Help = "Books that point at a series the library no longer has, so they show none. One row per book, with the series it proposes and where the name comes from: the change history of the deleted series, another version of the book, the file tags or the folder. Rows whose sources disagree, whose name looks like a title or a part, or that only the file tags or a folder name, are marked for review. Where nothing gives a name, the dead link is cleared. Books in the trash and locked series are left alone. Apply links the book to the series of that name and author, and creates it when there is none."
 Effects.declared = true
 Effects.writes = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"} {Module="books" Kind="series"} {Module="books" Kind="operations"}]
 Effects.perItem = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"}]
@@ -4389,7 +4414,7 @@ Parallelism.reason = "I/O-bound: point reads and ffprobe header reads"
 
 == books.repairs.version-group-primary-repair
 Title = "Pick the main version of each book"
-Help = "Groups with no primary copy or more than one. Elects the one copy ABS should list (m4b with chapters > m4b without > metadata > other formats; only an organized copy with all its files under the library root can win), demotes the others, and fills the winner's EMPTY fields from the best-metadata copy. Groups whose better copy is outside the library are held."
+Help = "Groups with no primary copy or more than one. Elects the one copy ABS should list (m4b with chapters > m4b without > metadata > other formats; only an organized copy with all its files under the library root can win), demotes the others, and fills the winner's EMPTY fields from the best-metadata copy. Groups whose better copy is outside the library are held. A group that shows nothing today is for review unless its book is as long as the provider says and not in the library already."
 Effects.declared = true
 Effects.writes = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"}]
 Effects.perItem = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"}]

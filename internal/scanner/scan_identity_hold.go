@@ -9,12 +9,15 @@ package scanner
 import (
 	"encoding/json"
 	"maps"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/authorname"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/narratormerge"
 )
 
@@ -32,7 +35,8 @@ import (
 // title, author, series and series position -- and with them its work and
 // its author credits -- whatever source the scanned value came from. A field
 // the row does NOT have yet (an empty title, no author or the "Unknown
-// Author" placeholder, no series, no position) is still filled, with a
+// Author" placeholder, no series, no position) is still filled (a position only
+// where the file states it for the series, scannedIdentity.numbers), with a
 // history row (recordScanHistory): filling a gap is not a rewrite. A row this
 // same scan created (Book.createdRowID: the inline AI phase re-saves a new
 // import) is a new import and takes every value. Where the scanned value
@@ -52,11 +56,48 @@ type scannedIdentity struct {
 	Title, Author, Series string
 	Position              int
 	positionFromTitle     bool
+	positionTagged        bool
+	// texts are the album tag and the names of the file and its folders.
+	texts []string
+}
+
+// numbers reports whether the scan may number an existing book of series that
+// has no number: the file has a tag for the number and names that series, or one
+// of its texts gives the number together with the series' name
+// (metadata.StatesPosition).
+//
+// Any other number stays out. On a copy of the library (2026-12-30, issue 5920)
+// six of the 13 numbers a scan gave to existing books were the track number of
+// a file or folder.
+func (s scannedIdentity) numbers(series, title string) bool {
+	if s.Position <= 0 || strings.TrimSpace(series) == "" {
+		return false
+	}
+	return s.positionTagged && database.SameIdentityText(s.Series, series) ||
+		slices.ContainsFunc(append([]string{s.Title}, s.texts...), func(text string) bool {
+			return metadata.StatesPosition(text, series, title, s.Position)
+		})
 }
 
 func scannedIdentityOf(b *Book) scannedIdentity {
 	return scannedIdentity{Title: b.Title, Author: b.Author, Series: b.Series, Position: b.Position,
-		positionFromTitle: b.positionFromTitle}
+		positionFromTitle: b.positionFromTitle, positionTagged: b.positionTagged, texts: positionTexts(b)}
+}
+
+func positionTexts(b *Book) []string {
+	texts := []string{b.albumTag}
+	path := b.FilePath
+	if files := b.SegmentFiles; len(files) > 0 {
+		path = files[0]
+	} else if len(b.directoryFiles) > 0 {
+		path = b.directoryFiles[0]
+	}
+	texts = append(texts, strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)))
+	for range 3 {
+		path = filepath.Dir(path)
+		texts = append(texts, filepath.Base(path))
+	}
+	return texts
 }
 
 // scannedIdentityFor is what the scan read for book's identity across every
@@ -150,6 +191,7 @@ func holdIdentityForExisting(book *Book, existing *database.Book) folderHold {
 	if store == nil || existing == nil || (book.createdRowID != "" && existing.ID == book.createdRowID) {
 		return h
 	}
+	scanned := scannedIdentityOf(book)
 	titleHeld := strings.TrimSpace(existing.Title) != ""
 	if titleHeld {
 		if book.positionFromTitle && !database.SameIdentityText(book.Title, existing.Title) {
@@ -189,6 +231,9 @@ func holdIdentityForExisting(book *Book, existing *database.Book) folderHold {
 	}
 	if existing.SeriesSequence != nil && *existing.SeriesSequence != 0 {
 		book.Position = *existing.SeriesSequence
+	} else if !scanned.numbers(book.Series, book.Title) {
+		book.Position = 0
+		book.positionFromTitle = false
 	}
 	if titleHeld && authorHeld && existing.WorkID != nil {
 		h.work, h.workID = true, existing.WorkID
@@ -247,6 +292,21 @@ func identityMergeLocks(locked map[string]bool, cur *database.Book, g identityGu
 	if held[database.FieldKeyTitle] && g.scanned.positionFromTitle && !database.SameIdentityText(g.scanned.Title, cur.Title) {
 		held[database.FieldKeySeriesPosition] = true
 	}
+	if !held[database.FieldKeySeriesPosition] {
+		series, title := g.scanned.Series, cur.Title
+		if held[database.FieldKeySeriesName] {
+			series = ""
+			if g.seriesID != nil && *g.seriesID == *cur.SeriesID {
+				series = g.seriesName
+			}
+		}
+		if title == "" {
+			title = g.scanned.Title
+		}
+		if !g.scanned.numbers(series, title) {
+			held[database.FieldKeySeriesPosition] = true
+		}
+	}
 	out := make(map[string]bool, len(locked)+len(held)+4)
 	maps.Copy(out, locked)
 	for k := range held {
@@ -304,7 +364,14 @@ func scanIdentityChanges(written *database.Book, s scannedIdentity, held, userLo
 		if written.SeriesSequence != nil && *written.SeriesSequence != 0 {
 			from = strconv.Itoa(*written.SeriesSequence)
 		}
-		add(database.FieldKeySeriesPosition, database.ScanProposalSeriesPosition, from, strconv.Itoa(s.Position))
+		// A number for an empty place is proposed only beside the series or title
+		// it came with. Alone it is one the file does not state for the book's
+		// series (scannedIdentity.numbers), as often a track as a volume.
+		_, withSeries := out[database.ScanProposalSeries]
+		_, withTitle := out[database.ScanProposalTitle]
+		if from != "" || withSeries || withTitle && s.positionFromTitle {
+			add(database.FieldKeySeriesPosition, database.ScanProposalSeriesPosition, from, strconv.Itoa(s.Position))
+		}
 	}
 	return out
 }

@@ -33,7 +33,10 @@ type RenamePathWriteFailure struct {
 	// NewITunesPath is the itunes_path the rename computed for the new
 	// location, so the repair writes the same row the rename meant to.
 	NewITunesPath string `json:"new_itunes_path,omitempty"`
-	Error         string `json:"error"`
+	// SharesPath marks a row that followed another entry's rename: the entry
+	// that was renamed holds NewPath too, and that does not block the repair.
+	SharesPath bool   `json:"shares_path,omitempty"`
+	Error      string `json:"error"`
 	// RecordedAt is RFC3339Nano UTC, for the operator reading the record. The
 	// repair op does not compare it against the row: it repoints on content
 	// preconditions (the row still holds OldPath, NewPath is on disk, OldPath

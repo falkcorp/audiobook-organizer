@@ -111,6 +111,90 @@ func TestSave_TheSameNewBookTwice(t *testing.T) {
 	}
 }
 
+// Two books of one series with nearly the same length are two books, in one run
+// and beside a listed one (issue 6113).
+func TestSave_AnotherBookOfTheSeriesIsNoCopy(t *testing.T) {
+	const author = "Ann Writer"
+	for _, tc := range []struct {
+		name     string
+		one, two Book // FilePath is relative
+		copy     bool
+	}{
+		{"numbered, the series named last",
+			Book{FilePath: "a/Ann Writer - Book 03 - Glass Harbour - Tidewater Series.m4b", Title: "Glass Harbour"},
+			Book{FilePath: "b/Ann Writer - Book 04 - Night Falls - Tidewater Series.m4b", Title: "Night Falls"}, false},
+		{"numbered, no word for the series",
+			Book{FilePath: "a/Tidewater - Book 03 - Glass Harbour.m4b", Title: "Glass Harbour"},
+			Book{FilePath: "b/Tidewater - Book 04 - Night Falls.m4b", Title: "Night Falls"}, false},
+		{"a half number",
+			Book{FilePath: "a/Tidewater - Book 3.m4b", Title: "Tidewater: Book 3"},
+			Book{FilePath: "b/Tidewater - Book 3.5.m4b", Title: "Tidewater: Book 3.5"}, false},
+		{"numbers as words",
+			Book{FilePath: "a/1.m4b", Title: "Tidewater: Book Three"},
+			Book{FilePath: "b/1.m4b", Title: "Tidewater: Book Four"}, false},
+		{"title tags like the album",
+			Book{FilePath: "a/Ann Writer - Book 03 - Glass Harbour - Tidewater Series - 2011/Ann Writer - Book 03 - Glass Harbour - Tidewater Series (Bo Reader).m4b", Title: "Book 03 - Glass Harbour - Tidewater Series", Series: "Tidewater", Position: 3},
+			Book{FilePath: "b/Ann Writer - Book 16.5 - Night Falls - Tidewater Series - 2021/Ann Writer - Book 16.5 - Night Falls - Tidewater Series (Bo Reader).m4b", Title: "Night Falls: The Tidewater, Book 0.5 (Unabridged)", Series: "Tidewater", Position: 16}, false},
+		{"a number only in the entry",
+			Book{FilePath: "a/Glass Harbour_ Low Tide Station, Book.m4b", Title: "Glass Harbour", Series: "Low Tide Station", Position: 3},
+			Book{FilePath: "b/Low Tide Station, Book 29 - Night Falls/Ann Writer - Low Tide Station, Book 29 - Night Falls.m4b", Title: "Night Falls", Series: "Low Tide Station", Position: 29}, false},
+		{"packs of several books",
+			Book{FilePath: "a/Tide Bites- Publisher's Pack 2 - Tide Bites, Book 3, 4.m4b", Title: "Tide Bites: Publisher's Pack 2 - Tide Bites, Book 3, 4", Series: "Tide Bites"},
+			Book{FilePath: "b/Tide Bites- Publisher's Pack 3 - Tide Bites, Book 5, 6.m4b", Title: "Tide Bites: Publisher's Pack 3 - Tide Bites, Book 5, 6", Series: "Tide Bites"}, false},
+		{"packs",
+			Book{FilePath: "a/Tidewater - Pack 2.m4b", Title: "Tidewater - Pack 2"},
+			Book{FilePath: "b/Tidewater - Pack 3.m4b", Title: "Tidewater - Pack 3"}, false},
+		{"no number, only the series is shared",
+			Book{FilePath: "a/x.m4b", Title: "Tidewater - Glass Harbour", Series: "Tidewater"},
+			Book{FilePath: "b/y.m4b", Title: "Night Falls - Tidewater", Series: "Tidewater"}, false},
+		{"the first book has the name of the series",
+			Book{FilePath: "a/x.m4b", Title: "Tidewater"},
+			Book{FilePath: "b/y.m4b", Title: "Tidewater: Book 4", Series: "Tidewater"}, false},
+		{"a copy of that first book",
+			Book{FilePath: "a/x.m4b", Title: "Tidewater"},
+			Book{FilePath: "b/y.m4b", Title: "Tidewater: Book 1", Series: "Tidewater"}, true},
+		{"a copy without the number",
+			Book{FilePath: "a/Ann Writer - Book 03 - Glass Harbour - Tidewater Series.m4b", Title: "Glass Harbour", Series: "Tidewater"},
+			Book{FilePath: "b/Ann Writer - Glass Harbour.m4b", Title: "Glass Harbour: A Novel", Series: "Glass Harbour"}, true},
+		{"a copy with a longer number",
+			Book{FilePath: "a/Tidewater, Vol. 03 - Glass Harbour.m4b", Title: "Tidewater - Glass Harbour"},
+			Book{FilePath: "b/Glass Harbour - Tidewater Series Book 3.m4b", Title: "Glass Harbour: Tidewater Series, Book 3"}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, order := range [][2]Book{{tc.one, tc.two}, {tc.two, tc.one}} {
+				f := newCopyFixture(t)
+				first, second := order[0], order[1]
+				for i, b := range []*Book{&first, &second} {
+					b.FilePath, b.Author, b.Duration = f.put(t, b.FilePath, fmt.Sprint("bytes", i)), author, 40000+300*i
+				}
+				want := func(skip *ownershipSkip, when string) {
+					t.Helper()
+					if tc.copy {
+						require.NotNil(t, skip, when)
+						require.Equal(t, holdAlike, skip.hold)
+					} else {
+						require.Nil(t, skip, when)
+					}
+				}
+				// Both on their way in: the claim alone decides.
+				var idx listedTitles
+				one := alikeQuery{files: []string{first.FilePath}, title: first.Title, author: author, series: first.Series, position: first.Position, seconds: first.Duration}
+				two := alikeQuery{files: []string{second.FilePath}, title: second.Title, author: author, series: second.Series, position: second.Position, seconds: second.Duration}
+				claimed := context.WithValue(context.Background(), listedTitlesKey{}, &idx)
+				require.Nil(t, heldForClaim(claimed, one, nil))
+				require.Equal(t, tc.copy, heldForClaim(claimed, two, nil) != nil, "in one run")
+
+				ctx := withListedTitles(context.Background())
+				require.Nil(t, f.save(t, ctx, first))
+				if tc.copy {
+					want(f.save(t, ctx, second), "after the first was saved")
+				}
+				want(f.save(t, withListedTitles(context.Background()), second), "beside a listed book")
+			}
+		})
+	}
+}
+
 func TestSave_TheSameNewBookOnManyWorkers(t *testing.T) {
 	f := newCopyFixture(t)
 	ctx := withListedTitles(context.Background())
@@ -149,11 +233,11 @@ func TestWithWorkName_ANameOfManyBooksIsNoWork(t *testing.T) {
 	for i := range 4 {
 		b := database.Book{ID: fmt.Sprint(i), Title: fmt.Sprintf("In Death - Book %d", i), Duration: new(40000 + 3000*i)}
 		idx.addWorkLocked(&b, "")
-		require.Equal(t, i < 3, len(idx.withWorkName([]string{"indeath"})) > 0)
+		require.Equal(t, i < 3, len(idx.withWorkName([]string{"indeath"}, factsOf("In Death", "", "", 0))) > 0)
 	}
 	b := database.Book{ID: "whole", Title: "In Death", Duration: new(90000)}
 	idx.addWorkLocked(&b, "")
-	got := idx.withWorkName([]string{"indeath"})
+	got := idx.withWorkName([]string{"indeath"}, factsOf("In Death", "", "", 0))
 	require.Len(t, got, 1, "but it is that book's own title")
 	require.Equal(t, "whole", got[0].id)
 }

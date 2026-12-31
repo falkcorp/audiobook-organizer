@@ -65,12 +65,15 @@ const (
 	audibleFillKind = tasks.Kind("books." + audibleFillOpID)
 
 	audibleFillHelp = "Fills every blank detail of a book that has an ASIN from Audible's record for that ASIN: cover, narrator, " +
-		"publisher, language, release year, series number, ISBN, description, genre, subtitle, abridged and Audible's " +
-		"length. Never replaces a value. Fills only when Audible's record agrees with the book's title, author and " +
-		"length; the others are listed with the reason. Narrator, publisher, year, ISBN, abridged and length also need " +
+		"publisher, language, release year, series number, ISBN, description, genre, subtitle, abridged, explicit and " +
+		"Audible's length. Never replaces a value. Fills only when Audible's record agrees with the book's title, author and " +
+		"length; the others are listed with the reason. An ASIN that belongs to another " +
+		"edition, or to another country's store, is replaced when narrator and length prove the right one, and listed when they do not. Narrator, publisher, year, ISBN, abridged and length also need " +
 		"the lengths within 5%, since a bigger gap is usually another recording. Skips locked fields, trashed, merged and manual-only books, and " +
 		"records you rejected. Does not change audio files. Records history per book. Preview mode lists what would " +
-		"change and downloads nothing. Params: fields (default all, for example cover_url), book_ids, limit, workers (default 4)."
+		"change and downloads nothing. A book asked about in the last 30 days is skipped unless its ASIN, title, author, " +
+		"length or blanks changed, and a value you undid or cleared is not put back; recheck, or naming the book, " +
+		"asks anyway. Params: fields (default all, for example cover_url), book_ids, limit, workers (default 4), recheck."
 
 	audibleFillDefaultWorkers = 4
 	audibleFillMaxWorkers     = 8
@@ -127,10 +130,40 @@ func (d diskCovers) Save(ctx context.Context, coverURL string) (string, error) {
 	return metadata.LocalCoverURL(stored), nil
 }
 
+// audibleFillReads is every read the core takes (rule R10).
+type audibleFillReads interface {
+	descBackfillReads
+	detailsFillReads
+}
+
+// detailsFillReads is what the details fill reads beside a backfill's own
+// readers.
+type detailsFillReads interface {
+	versionGroupReads
+	fillAskedReads
+}
+
+// fillAskedReads is what tells whether a book was asked about, or a value taken
+// away, before (audible_fill_asked.go).
+type fillAskedReads interface {
+	GetRaw(key string) ([]byte, error)
+	GetMetadataChangeHistory(bookID, field string, limit int) ([]database.MetadataChangeRecord, error)
+	// GetBookIDsByISBNASIN finds another book that holds an ASIN.
+	GetBookIDsByISBNASIN(isbn10, isbn13, asin string) ([]string, error)
+}
+
+// audibleFillWriter is every write the core makes: the book row, its history
+// row, the asked marker and the shared search answers.
+type audibleFillWriter interface {
+	descBackfillWriter
+	SetRawPCache(key string, value []byte) error
+	SetRawASINMiss(key string, value []byte) error
+}
+
 type audibleFillEnv struct {
 	kindEnv
-	Store     descBackfillReads
-	Writer    descBackfillWriter
+	Store     audibleFillReads
+	Writer    audibleFillWriter
 	NewClient func() audibleIdentitySearcher
 	Covers    coverStore
 }
@@ -142,6 +175,9 @@ type audibleFillParams struct {
 	Limit       int      `json:"limit,omitempty"`
 	Workers     int      `json:"workers,omitempty"`
 	AfterBookID string   `json:"after_book_id,omitempty"`
+	// Recheck asks again about books asked in the last 30 days, and fills
+	// values a person undid or cleared. Books named in BookIDs always are.
+	Recheck bool `json:"recheck,omitempty"`
 }
 
 type audibleFillCheckpoint struct {
@@ -179,6 +215,12 @@ type audibleFillResult struct {
 	SkippedLocked     int64 `json:"skipped_locked"`
 	SkippedManualOnly int64 `json:"skipped_manual_only"`
 	SkippedLimit      int64 `json:"skipped_limit"`
+	// SkippedAsked counts books Audible was asked about in the last 30 days,
+	// with nothing about them changed since.
+	SkippedAsked int64 `json:"skipped_asked"`
+	// ClearedByPerson counts books whose only blanks are values a person undid
+	// or cleared.
+	ClearedByPerson int64 `json:"cleared_by_person"`
 	// Looked up on Audible.
 	Lookups      int64 `json:"lookups"`
 	NotOnAudible int64 `json:"not_on_audible"`
@@ -200,38 +242,55 @@ type audibleFillResult struct {
 	// do not show the product to be the same recording (sameRecording).
 	HeldFields map[string]int64 `json:"held_fields,omitempty"`
 	// NoSeries counts confirmed books in no series that Audible puts in one.
-	NoSeries         int64               `json:"no_series"`
-	ChangedMeanwhile int64               `json:"changed_meanwhile"`
-	Errored          int64               `json:"errored"`
-	HistoryFailed    int                 `json:"history_failed"`
-	Changes          []audibleFillChange `json:"changes,omitempty"`
-	Unconfirmed      []fillUnconfirmed   `json:"unconfirmed,omitempty"`
-	// ListsDropped counts rows past the cap of either list.
+	NoSeries         int64 `json:"no_series"`
+	ChangedMeanwhile int64 `json:"changed_meanwhile"`
+	Errored          int64 `json:"errored"`
+	HistoryFailed    int   `json:"history_failed"`
+	// ExplicitSpread counts the other copies of a book, in its version group,
+	// that got its explicit mark.
+	ExplicitSpread int64               `json:"explicit_spread"`
+	Changes        []audibleFillChange `json:"changes,omitempty"`
+	Unconfirmed    []fillUnconfirmed   `json:"unconfirmed,omitempty"`
+	// ASINsCorrected counts the books given the right edition's ASIN
+	// (audible_fill_edition.go), ASINsInDoubt those whose ASIN does not fit but
+	// no other is proven. Editions lists both.
+	ASINsCorrected int64         `json:"asins_corrected"`
+	ASINsInDoubt   int64         `json:"asins_in_doubt"`
+	Editions       []fillEdition `json:"editions,omitempty"`
+	// ListsDropped counts rows past the cap of any list.
 	ListsDropped int `json:"lists_dropped,omitempty"`
 }
 
 type audibleFillRun struct {
-	store      descBackfillReads
+	store      audibleFillReads
 	covers     coverStore
 	newClient  func() audibleIdentitySearcher
 	items      kindItemsFunc
 	checkpoint func(state any) error
 	writer     *repairs.Writer
-	log        logger.LevelLogger
-	dry        bool
-	fields     []fillField
-	limit      int64
-	workers    int
+	raw        audibleFillWriter
+	// explicit writes the explicit flag, and gives it to the book's group.
+	explicit *explicitBackfillRun
+	log      logger.LevelLogger
+	dry      bool
+	// recheck asks about every book, whatever was asked before.
+	recheck bool
+	// editions also checks that the ASIN is the edition the book holds.
+	editions bool
+	fields   []fillField
+	limit    int64
+	workers  int
 
 	// lookupFails and saveFails are failures in a row, one per host.
 	lookupFails, saveFails atomic.Int64
 
 	scanned, complete, noASIN, retired, locked, manualOnly, overLimit,
-	lookups, notOnAudible, coverNotFound, nothing, noSeries, rejected, filled, meanwhile, errored atomic.Int64
+	lookups, notOnAudible, coverNotFound, nothing, noSeries, rejected, filled, meanwhile, askedBefore, cleared, asinCorrected, asinDoubt, errored atomic.Int64
 
 	mu          sync.Mutex
 	changes     []audibleFillChange
 	unconfirmed []fillUnconfirmed
+	editionRows []fillEdition
 	reasons     map[string]int64
 	filledBy    map[string]int64
 	blankBy     map[string]int64
@@ -257,8 +316,11 @@ func newAudibleFillRun(env audibleFillEnv, fields []fillField) *audibleFillRun {
 		log: logger.New("audible-fill"), dry: !env.Live, fields: fields,
 		reasons: map[string]int64{}, filledBy: map[string]int64{}, blankBy: map[string]int64{}, heldBy: map[string]int64{},
 	}
+	run.explicit = &explicitBackfillRun{store: env.Store, log: run.log, dry: run.dry, changes: make(chan explicitBackfillChange)}
 	if env.Live {
+		run.raw = env.Writer
 		run.writer = repairs.NewWriter(env.Writer, env.Writer, fillHistorySource, fillHistoryChangeType, fillHistoryBatch)
+		run.explicit.writer = repairs.NewWriter(keepUpdatedAt(env.Writer), env.Writer, fillHistorySource, fillHistoryChangeType, fillHistoryBatch)
 	}
 	return run
 }
@@ -272,6 +334,8 @@ func audibleFillCore(ctx context.Context, params audibleFillParams, env audibleF
 	run := newAudibleFillRun(env, fields)
 	run.limit = int64(max(params.Limit, 0))
 	run.workers = audibleFillWorkers(params.Workers)
+	run.recheck = params.Recheck || len(params.BookIDs) > 0
+	run.editions = len(params.Fields) == 0
 	cursor := params.AfterBookID
 	if len(params.BookIDs) == 0 && env.Restore != nil {
 		var cp audibleFillCheckpoint
@@ -302,8 +366,8 @@ func (r *audibleFillRun) summary() string {
 	r.mu.Lock()
 	notConfirmed := r.notConfirmedLocked()
 	r.mu.Unlock()
-	return fmt.Sprintf("scanned %d, lookups %d, %s %d, product does not match the book %d, nothing to add %d, not on audible %d, cover not found %d, errored %d",
-		r.scanned.Load(), r.lookups.Load(), verb, r.filled.Load(), notConfirmed, r.nothing.Load(), r.notOnAudible.Load(), r.coverNotFound.Load(), r.errored.Load())
+	return fmt.Sprintf("scanned %d, asked before %d, lookups %d, %s %d, product does not match the book %d, nothing to add %d, not on audible %d, cover not found %d, errored %d",
+		r.scanned.Load(), r.askedBefore.Load(), r.lookups.Load(), verb, r.filled.Load(), notConfirmed, r.nothing.Load(), r.notOnAudible.Load(), r.coverNotFound.Load(), r.errored.Load())
 }
 
 func (r *audibleFillRun) notConfirmedLocked() int64 {
@@ -317,7 +381,7 @@ func (r *audibleFillRun) notConfirmedLocked() int64 {
 func (r *audibleFillRun) result() audibleFillResult {
 	historyFailed := 0
 	if r.writer != nil {
-		historyFailed = r.writer.HistoryFailed()
+		historyFailed = r.writer.HistoryFailed() + r.explicit.writer.HistoryFailed()
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -325,11 +389,13 @@ func (r *audibleFillRun) result() audibleFillResult {
 		DryRun: r.dry, Scanned: r.scanned.Load(),
 		SkippedComplete: r.complete.Load(), SkippedNoASIN: r.noASIN.Load(), SkippedRetired: r.retired.Load(),
 		SkippedLocked: r.locked.Load(), SkippedManualOnly: r.manualOnly.Load(), SkippedLimit: r.overLimit.Load(),
+		SkippedAsked: r.askedBefore.Load(), ClearedByPerson: r.cleared.Load(), ExplicitSpread: r.explicit.spread.Load(),
 		Lookups: r.lookups.Load(), NotOnAudible: r.notOnAudible.Load(), CoverNotFound: r.coverNotFound.Load(), NothingToAdd: r.nothing.Load(),
 		OwnerRejected: r.rejected.Load(), NotConfirmed: r.notConfirmedLocked(), NotConfirmedReasons: maps.Clone(r.reasons),
 		Filled: r.filled.Load(), FilledFields: maps.Clone(r.filledBy), BlankFields: maps.Clone(r.blankBy), HeldFields: maps.Clone(r.heldBy), NoSeries: r.noSeries.Load(),
-		ChangedMeanwhile: r.meanwhile.Load(), Errored: r.errored.Load(), HistoryFailed: historyFailed,
-		Changes: r.changes, Unconfirmed: r.unconfirmed, ListsDropped: r.dropped,
+		ChangedMeanwhile: r.meanwhile.Load() + r.explicit.meanwhile.Load(), Errored: r.errored.Load() + r.explicit.errored.Load(), HistoryFailed: historyFailed,
+		Changes: r.changes, Unconfirmed: r.unconfirmed,
+		ASINsCorrected: r.asinCorrected.Load(), ASINsInDoubt: r.asinDoubt.Load(), Editions: r.editionRows, ListsDropped: r.dropped,
 	}
 }
 
@@ -535,7 +601,10 @@ func (r *audibleFillRun) fillBook(ctx context.Context, b database.Book) error {
 		return nil
 	}
 	blank := r.blankFields(&b)
-	if len(blank) == 0 {
+	// A book that lacks nothing is still asked about once: its ASIN, and what
+	// came with it, can be another edition's.
+	checkASIN := r.editions && b.Duration != nil && *b.Duration > 0
+	if len(blank) == 0 && !checkASIN {
 		r.complete.Add(1)
 		return nil
 	}
@@ -550,8 +619,12 @@ func (r *audibleFillRun) fillBook(ctx context.Context, b database.Book) error {
 		return nil
 	}
 	open := openFields(&b, locks, blank)
-	if len(open) == 0 {
-		r.locked.Add(1)
+	done := &r.complete
+	if len(blank) > 0 {
+		done = &r.locked
+	}
+	if len(open) == 0 && !checkASIN {
+		done.Add(1)
 		return nil
 	}
 	title := strings.TrimSpace(b.Title)
@@ -577,6 +650,9 @@ func (r *audibleFillRun) fillBook(ctx context.Context, b database.Book) error {
 	listed := fillUnconfirmed{BookID: b.ID, Title: b.Title, ASIN: asin}
 	// Without a title and an author there is nothing to confirm the ASIN by.
 	switch {
+	case len(open) == 0 && (title == "" || len(authors) == 0):
+		done.Add(1)
+		return nil
 	case title == "":
 		r.refuse(fillReasonNoTitle, fillReasonNoTitle, listed)
 		return nil
@@ -584,46 +660,125 @@ func (r *audibleFillRun) fillBook(ctx context.Context, b database.Book) error {
 		r.refuse(fillReasonNoAuthor, fillReasonNoAuthor, listed)
 		return nil
 	}
+	question := fillQuestion(&b, title, authors)
+	if !r.recheck {
+		seen, err := r.asked(b.ID, question, open)
+		if err != nil {
+			r.bookError(b.ID, "read what was asked before", err)
+			return nil
+		}
+		if seen {
+			if len(open) > 0 {
+				done = &r.askedBefore
+			}
+			done.Add(1)
+			return nil
+		}
+		kept := open[:0:0]
+		for _, f := range open {
+			cleared, err := r.clearedByPerson(b.ID, f)
+			if err != nil {
+				r.bookError(b.ID, "read change history", err)
+				return nil
+			}
+			if !cleared {
+				kept = append(kept, f)
+			}
+		}
+		if len(kept) == 0 && len(open) > 0 && !checkASIN {
+			r.cleared.Add(1)
+			r.markAsked(b.ID, question, open)
+			return nil
+		}
+		if len(kept) == 0 && len(open) > 0 {
+			done = &r.cleared
+		}
+		return r.lookUp(ctx, fillSubject{b: &b, asin: asin, title: title, authors: authors, locks: locks, open: kept, nothingOpen: done}, open, listed)
+	}
+	return r.lookUp(ctx, fillSubject{b: &b, asin: asin, title: title, authors: authors, locks: locks, open: open, nothingOpen: done}, open, listed)
+}
+
+// fillSubject is one book being filled. A corrected ASIN changes b and asin.
+type fillSubject struct {
+	b       *database.Book
+	asin    string
+	title   string
+	authors []string
+	locks   database.FieldLocks
+	// open is the fields to fill; nothingOpen counts a book that has none.
+	open        []fillField
+	nothingOpen *atomic.Int64
+}
+
+// lookUp asks Audible for the product and fills the open fields from it. blank
+// is every field the answer settles: open, and those left out of it.
+func (r *audibleFillRun) lookUp(ctx context.Context, sub fillSubject, blank []fillField, listed fillUnconfirmed) error {
 	if n := r.lookups.Add(1); r.limit > 0 && n > r.limit {
 		r.lookups.Add(-1)
 		r.overLimit.Add(1)
 		return nil
 	}
-
-	id, err := r.newClient().LookupIdentityByASIN(ctx, asin)
+	id, err := r.newClient().LookupIdentityByASIN(ctx, sub.asin)
 	if err != nil {
-		return r.hostError(ctx, b.ID, "Audible ASIN lookup", err, &r.lookupFails)
+		return r.hostError(ctx, sub.b.ID, "Audible ASIN lookup", err, &r.lookupFails)
 	}
 	r.lookupFails.Store(0)
+	facts, err := loadBookFacts(r.store, sub.b, sub.title, sub.authors)
+	if err != nil {
+		r.bookError(sub.b.ID, "read book facts", err)
+		return nil
+	}
 	// The product must be the one asked for: Audible can answer an old ASIN
 	// with its replacement.
-	if id == nil || !strings.EqualFold(strings.TrimSpace(id.ASIN), asin) {
+	if id != nil && !strings.EqualFold(strings.TrimSpace(id.ASIN), sub.asin) {
+		id = nil
+	}
+	settled := true
+	if r.editions {
+		if id, settled, err = r.rightEdition(ctx, &sub, facts, id); err != nil {
+			return err
+		}
+	}
+	if settled {
+		settled, err = r.fillFrom(ctx, &sub, facts, id, listed)
+	}
+	if settled {
+		r.markAsked(sub.b.ID, fillQuestion(sub.b, sub.title, sub.authors), blank)
+	}
+	return err
+}
+
+// fillFrom fills the open fields from Audible's answer. settled reports that
+// asking again would change nothing: a failure or a book that changed meanwhile
+// is not settled.
+func (r *audibleFillRun) fillFrom(ctx context.Context, sub *fillSubject, facts asinBookFacts, id *metadata.AudibleIdentity, listed fillUnconfirmed) (settled bool, err error) {
+	b, asin, open := *sub.b, sub.asin, sub.open
+	if len(open) == 0 {
+		sub.nothingOpen.Add(1)
+		return true, nil
+	}
+	if id == nil {
 		r.notOnAudible.Add(1)
-		return nil
+		return true, nil
 	}
 	if candidateManualOnly(*id) {
 		r.manualOnly.Add(1)
-		return nil
-	}
-	facts, err := loadBookFacts(r.store, &b, title, authors)
-	if err != nil {
-		r.bookError(b.ID, "read book facts", err)
-		return nil
+		return true, nil
 	}
 	if ok, reason, detail := confirmProduct(facts, *id); !ok {
 		listed.AudibleTitle = id.Title
 		r.refuse(reason, detail, listed)
-		return nil
+		return true, nil
 	}
 	isbn := normISBN13(id.ISBN)
 	rejected, err := audibleRecordRejected(r.store, b.ID, id.Title, asin, isbn)
 	if err != nil {
 		r.bookError(b.ID, "read owner rejections", err)
-		return nil
+		return false, nil
 	}
 	if rejected {
 		r.rejected.Add(1)
-		return nil
+		return true, nil
 	}
 	if b.SeriesID == nil && len(id.Series) > 0 {
 		r.noSeries.Add(1)
@@ -632,24 +787,56 @@ func (r *audibleFillRun) fillBook(ctx context.Context, b database.Book) error {
 	if b.SeriesID != nil {
 		seriesName = facts.SeriesName
 	}
-	if !sameRecording(facts.RuntimeSec, id.RuntimeMin) {
-		r.hold(planFill(&b, seriesName, locks, open, id, ""))
+	if !sameRecording(facts.RuntimeSec, id.RuntimeMin) || (r.editions && otherNarrator(&b, sub.authors, id)) {
+		r.hold(planFill(&b, seriesName, database.FieldLocks{}, open, id, ""))
 		open = slices.DeleteFunc(open, func(f fillField) bool { return f.recording })
 	}
-	plan := planFill(&b, seriesName, locks, open, id, strings.TrimSpace(id.CoverURL))
+	// open holds no locked field; write reads the locks again.
+	plan := planFill(&b, seriesName, database.FieldLocks{}, open, id, strings.TrimSpace(id.CoverURL))
 	if len(plan) == 0 {
 		r.nothing.Add(1)
-		return nil
+		return true, nil
 	}
 	change := audibleFillChange{BookID: b.ID, Title: b.Title, ASIN: asin, AudibleTitle: id.Title}
-	if r.dry {
-		r.counted(change, plan)
-		return nil
+	isFlag := func(p plannedFill) bool { return p.field.key == fillKeyExplicit }
+	var written []plannedFill
+	settled = true
+	if i := slices.IndexFunc(plan, isFlag); i >= 0 {
+		if r.explicit.apply(ctx, b, asin, *id.Explicit) {
+			written = append(written, plan[i])
+		} else {
+			settled = false
+		}
+		plan = slices.DeleteFunc(plan, isFlag)
+		open = slices.DeleteFunc(slices.Clone(open), func(f fillField) bool { return f.key == fillKeyExplicit })
 	}
+	if r.dry {
+		r.counted(change, append(plan, written...))
+		return true, nil
+	}
+	if len(plan) > 0 {
+		rows, ok, ferr := r.fillRow(ctx, &b, asin, seriesName, open, plan, id)
+		written, settled, err = append(rows, written...), settled && ok, ferr
+	}
+	if len(written) > 0 {
+		r.counted(change, written)
+	}
+	// What was written is the book's now: the next run asks the same question.
+	for _, p := range written {
+		if p.field.key == database.FieldKeyNarrator {
+			sub.b.Narrator = &p.value
+		}
+	}
+	return settled && err == nil, err
+}
 
+// fillRow downloads the planned cover and writes the book row. settled is as in
+// fillFrom.
+func (r *audibleFillRun) fillRow(ctx context.Context, b *database.Book, asin, seriesName string, open []fillField, plan []plannedFill, id *metadata.AudibleIdentity) (written []plannedFill, settled bool, err error) {
 	// Downloaded before the book is locked: a lock is never held across a
 	// network request (holdBackfillBook). A cover that cannot be had does not
 	// cost the book its other fields.
+	settled = true
 	local := ""
 	var outage error
 	if i := slices.IndexFunc(plan, func(p plannedFill) bool { return p.field.key == database.FieldKeyCoverURL }); i >= 0 {
@@ -665,38 +852,40 @@ func (r *audibleFillRun) fillBook(ctx context.Context, b database.Book) error {
 			r.log.Warn("cover not found; the book's other fields are still filled: book_id=%s err=%s",
 				logger.SanitizeLogValue(b.ID), logger.SanitizeLogValue(err.Error()))
 		default:
+			settled = false
 			if outage = r.hostError(ctx, b.ID, "cover download", err, &r.saveFails); ctx.Err() != nil {
-				return outage
+				return nil, false, outage
 			}
 		}
 		if local == "" && len(plan) == 1 {
 			if errors.Is(err, metadata.ErrCoverTooSmall) {
 				r.nothing.Add(1)
 			}
-			return outage
+			return nil, settled, outage
 		}
 	}
-	if err := r.write(ctx, &b, asin, seriesName, open, id, local, change); err != nil {
-		return err
+	written, ok, err := r.write(ctx, b, asin, seriesName, open, id, local)
+	if err != nil {
+		return nil, false, err
 	}
-	return outage
+	return written, settled && ok, outage
 }
 
 // write fills the row as it stands under the book's lock, after making every
 // check again.
-func (r *audibleFillRun) write(ctx context.Context, b *database.Book, asin, seriesName string, open []fillField, id *metadata.AudibleIdentity, cover string, change audibleFillChange) error {
+func (r *audibleFillRun) write(ctx context.Context, b *database.Book, asin, seriesName string, open []fillField, id *metadata.AudibleIdentity, cover string) (written []plannedFill, settled bool, err error) {
 	bookID := b.ID
 	release, gone, err := holdBackfillBook(ctx, r.store.GetBookByID, bookID)
 	switch {
 	case err != nil:
 		if ctx.Err() != nil {
-			return ctx.Err()
+			return nil, false, ctx.Err()
 		}
 		r.bookError(bookID, "lock book", err)
-		return nil
+		return nil, false, nil
 	case gone:
 		r.meanwhile.Add(1)
-		return nil
+		return nil, false, nil
 	}
 	defer release()
 	var plan []plannedFill
@@ -735,14 +924,15 @@ func (r *audibleFillRun) write(ctx context.Context, b *database.Book, asin, seri
 	switch {
 	case errors.Is(err, errOwnerRejectedRecord):
 		r.rejected.Add(1)
+		return nil, true, nil
 	case errors.Is(err, errFillChangedMeanwhile):
 		r.meanwhile.Add(1)
 	case err != nil:
 		r.bookError(bookID, "write details", err)
 	default:
-		r.counted(change, plan)
+		return plan, true, nil
 	}
-	return nil
+	return nil, false, nil
 }
 
 // hostError counts a failed request and stops the run once a host has failed

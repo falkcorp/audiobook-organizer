@@ -375,6 +375,44 @@ func TestVerify_SegmentsProblem(t *testing.T) {
 	}
 }
 
+// One window with a bad time is asked for once more, a second shorter, and when
+// that fails too the other windows may still confirm the set.
+func TestVerify_ABadSegmentTimeDoesNotLoseTheBook(t *testing.T) {
+	b := testBook(8)
+	for _, tc := range []struct {
+		name      string
+		bad       func(r *transcribe.BatchResult)
+		secs      int // the clip length that is answered well, 0 for none
+		confirmed int
+	}{
+		{"shorter clip works", func(r *transcribe.BatchResult) {
+			r.Segments, r.SegmentsReported, r.SegmentsProblem = nil, false, "segment 1: end 3 is before start 4"
+		}, 19, 8},
+		{"shorter clip fails too", func(r *transcribe.BatchResult) {
+			r.Segments, r.SegmentsReported, r.SegmentsProblem = nil, false, "segment 1: end 3 is before start 4"
+		}, 0, 7},
+		{"time outside the clip", func(r *transcribe.BatchResult) {
+			r.Segments = append(r.Segments, transcribe.Segment{Start: 29, End: 30, Text: "you"})
+		}, 0, 7},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := &fakeWorker{says: announcedSet(b.Chapters, 1)}
+			w.mutate = func(key string, r *transcribe.BatchResult) {
+				if strings.HasSuffix(key, "#w3") && w.jobs[key].Seconds != tc.secs {
+					tc.bad(r)
+				}
+			}
+			res := mustVerify(t, newVerifier(w), b)
+			if res.Outcome != OutcomePass || res.Verdict.Confirmed != tc.confirmed {
+				t.Fatalf("got %s/%s %q %+v", res.Outcome, res.Cause, res.Detail, res.Verdict)
+			}
+			if w.calls != 2 || len(w.jobs) != 1 {
+				t.Fatalf("asked %d times, last for %d windows; want one retry of the bad one", w.calls, len(w.jobs))
+			}
+		})
+	}
+}
+
 func TestVerify_SegmentsOutsideTheClipAreIncompleteNotAVerdict(t *testing.T) {
 	b := testBook(3)
 	w := &fakeWorker{says: announcedSet(b.Chapters, 1), mutate: func(_ string, r *transcribe.BatchResult) {

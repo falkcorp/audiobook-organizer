@@ -58,7 +58,8 @@ type markerStore interface {
 	DeleteRaw(key string) error
 }
 
-// clearBackfillMarkers deletes the book's ASIN and ISBN no-match markers.
+// clearBackfillMarkers deletes the book's ASIN and ISBN no-match markers and
+// what audible-fill asked for.
 // Called when a metadata apply queues the book: its metadata just changed, so
 // an older "Audible has no match" verdict no longer holds, and with the
 // markers gone the scheduled full walk re-checks the book even if the
@@ -66,7 +67,7 @@ type markerStore interface {
 // not be read) is deleted, since the delete is a synced write. A failure is logged; the marker then just
 // waits out its retry window.
 func clearBackfillMarkers(st markerStore, bookID string) {
-	for _, key := range []string{asinMissKey(bookID), isbnMissKey(bookID)} {
+	for _, key := range []string{asinMissKey(bookID), isbnMissKey(bookID), fillAskedKey(bookID)} {
 		// A read error falls through to the delete: absent is not proven.
 		if raw, err := st.GetRaw(key); err == nil && len(raw) == 0 {
 			continue

@@ -15,6 +15,7 @@ import {
 import { Link as RouterLink } from 'react-router';
 import { getAIAccess, getAIEdits, setAIAccess, type AIAccess } from '../../services/aiAccess';
 import { bookPath } from '../../lib/pagePaths';
+import { ConnectAIApp } from './ConnectAIApp';
 import { LoadError } from './LoadError';
 import { ProfileSection } from './ProfileSection';
 import { useLoaded } from './useLoaded';
@@ -26,18 +27,6 @@ const GROUPS: Record<string, [label: string, detail: string]> = {
   edits: ['Edit book details', 'Change titles, authors and other details everyone sees.'],
   imports: ['Import books', 'Bring new books into the library.'],
 };
-
-function Code({ children }: { children: string }) {
-  return (
-    <Box
-      component="pre"
-      tabIndex={0}
-      sx={{ m: 0, p: 1.5, borderRadius: 1, bgcolor: 'action.hover', overflowX: 'auto' }}
-    >
-      <code>{children}</code>
-    </Box>
-  );
-}
 
 /** The last book edits AI apps made for this person; nothing until there is one. */
 function RecentEdits() {
@@ -71,13 +60,12 @@ function RecentEdits() {
 }
 
 /** The person's own switches for AI apps, and how to connect one. */
-export function AIAccessSection() {
+export function AIAccessSection({ onKeyMade }: { onKeyMade?: () => void }) {
   const { data, error, reload } = useLoaded(getAIAccess);
   const [saved, setSaved] = useState<AIAccess | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
   const access = saved ?? data;
-  const address = access ? `${window.location.origin}${access.path}` : '';
 
   const change = async (id: string, on: boolean) => {
     setBusy(true);
@@ -140,23 +128,7 @@ export function AIAccessSection() {
               })}
             </Stack>
             {access.groups.some((g) => g.id === 'edits') && <RecentEdits />}
-            {access.enabled && (
-              <Stack spacing={1}>
-                <Typography variant="subtitle2" component="h3">
-                  Connect Claude Code
-                </Typography>
-                <Typography variant="body2">
-                  Create an API key below, starting from one of the AI choices. Then run this with
-                  your key in place of YOUR_KEY:
-                </Typography>
-                <Code>
-                  {`claude mcp add --transport http audiobooks ${address} --header "Authorization: Bearer YOUR_KEY"`}
-                </Code>
-                <Typography variant="body2" color="text.secondary">
-                  Other apps that take a server address and a key work the same way.
-                </Typography>
-              </Stack>
-            )}
+            {access.enabled && <ConnectAIApp access={access} onKeyMade={onKeyMade} />}
           </>
         )}
       </Stack>
