@@ -82,7 +82,8 @@ const (
 		"by title+author and, when the book has an ISBN, by that ISBN. Writes an ASIN only when exactly one Audible " +
 		"product passes the gate: equal title or a one-sided subtitle difference (volume numbers reject), a matching " +
 		"author, no series-position or runtime conflict, and at least one corroboration (audiobook ISBN, runtime within " +
-		"10%, or series name+position). Fills only empty, unlocked ASINs and records history per book. A no-match is " +
+		"10%, or series name+position). A product that runs more than 5 minutes longer or shorter than the book, or names " +
+		"another narrator, is another recording and is refused. Fills only empty, unlocked ASINs and records history per book. A no-match is " +
 		"remembered for retry_after_days (default 30). Also fills the audiobook ISBN-13 from Audible: alongside a matched " +
 		"ASIN, and for books that already have an ASIN but no ISBN by looking that ASIN up directly. An ISBN is written " +
 		"only when the book has none and ISBN-13 is unlocked. A book written to also gets the product's full description " +
@@ -934,6 +935,26 @@ func (r *asinBackfillRun) processBook(ctx context.Context, b database.Book) erro
 	}
 
 	d := decideASIN(facts, cands)
+	if d.Outcome == asinOutcomeMatched {
+		reason, err := r.otherRecording(ctx, &b, authors, facts, d.ASIN, cands)
+		if err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			r.bookError(b.ID, "Audible ASIN lookup", err)
+			if t.consecutive.Add(1) >= asinBackfillMaxConsecutiveErrors {
+				return fmt.Errorf("%s: %d books in a row failed their Audible request; stopping (last: %w)",
+					asinBackfillOpID, asinBackfillMaxConsecutiveErrors, err)
+			}
+			return nil
+		}
+		if reason != "" {
+			r.log.Info("the only match is another recording (%s); nothing written: book_id=%s asin=%s",
+				reason, logger.SanitizeLogValue(b.ID), logger.SanitizeLogValue(d.ASIN))
+			d.Rejects[reason]++
+			d = asinDecision{Outcome: asinOutcomeNoMatch, Rejects: d.Rejects}
+		}
+	}
 	t.addDecision(d)
 	switch d.Outcome {
 	case asinOutcomeMatched:
@@ -972,6 +993,35 @@ func (r *asinBackfillRun) bookError(bookID, what string, err error) {
 // every such book (2,241 title rejects and 1 write in a 2026-12-16 dry run).
 // The rest of the gate is unchanged: author, vetoes and corroboration still
 // apply to the cleaned title.
+// otherRecording says why the matched product is another recording of the book
+// (a reject reason), "" when nothing shows that. An ASIN names one recording,
+// and the gate, which only proves the book, lets a length 10% off and any
+// narrator through. A product without narrators may come from the shared
+// cache, so Audible is asked for its record when the book names one.
+func (r *asinBackfillRun) otherRecording(ctx context.Context, b *database.Book, authors []string, facts asinBookFacts, asin string, cands []metadata.AudibleIdentity) (string, error) {
+	i := slices.IndexFunc(cands, func(c metadata.AudibleIdentity) bool { return strings.EqualFold(strings.TrimSpace(c.ASIN), asin) })
+	if i < 0 {
+		return "", nil
+	}
+	c := cands[i]
+	if facts.RuntimeSec > 0 && c.RuntimeMin > 0 && !editionLengthFits(facts.RuntimeSec, c.RuntimeMin) {
+		return rejectOtherLength, nil
+	}
+	if len(c.Narrators) == 0 && metafetch.FilledString(b.Narrator) {
+		full, err := r.newClient().LookupIdentityByASIN(ctx, asin)
+		if err != nil {
+			return "", err
+		}
+		if full != nil && strings.EqualFold(strings.TrimSpace(full.ASIN), asin) {
+			c = *full
+		}
+	}
+	if otherNarrator(b, authors, &c) {
+		return rejectOtherNarrator, nil
+	}
+	return "", nil
+}
+
 func (r *asinBackfillRun) bookFacts(b *database.Book, title string, authors []string) (asinBookFacts, error) {
 	return loadBookFacts(r.store, b, title, authors)
 }
