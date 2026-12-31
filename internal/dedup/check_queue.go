@@ -74,6 +74,35 @@ type checkQueue struct {
 	// state has every book that is waiting or running.
 	state map[string]*checkState
 	wake  chan struct{}
+	round checkRound
+}
+
+// checkRound counts the checks that ended since the queue was last empty, for
+// the log: a good check says nothing itself.
+type checkRound struct {
+	since        time.Time
+	done, failed int
+}
+
+// checkRoundLogEvery is how many ended checks a long round logs a line after.
+const checkRoundLogEvery = 1000
+
+// endedLocked counts one ended check and logs the round's totals when the queue
+// is empty, or its progress. The caller holds mu and has settled the book.
+func (q *checkQueue) endedLocked(failed bool) {
+	r := &q.round
+	r.done++
+	if failed {
+		r.failed++
+	}
+	took := time.Since(r.since).Round(time.Millisecond)
+	switch {
+	case len(q.state) == 0:
+		checkQueueLog.Info("checked %d books in %s, %d failed, none waiting", r.done, took, r.failed)
+		*r = checkRound{}
+	case r.done%checkRoundLogEvery == 0:
+		checkQueueLog.Info("checked %d books in %s so far, %d failed, %d waiting", r.done, took, r.failed, len(q.order))
+	}
 }
 
 type checkState struct {
@@ -290,14 +319,20 @@ func (de *Engine) runQueuedCheck(ctx context.Context, id string) {
 	q := &de.checks
 	q.mu.Lock()
 	st := q.state[id]
+	if q.round.since.IsZero() {
+		q.round.since = time.Now()
+	}
 	st.row.Starts++
 	starts := st.row.Starts
 	de.putPending(id, st.row)
 	q.mu.Unlock()
 
+	failed := false
 	if starts > maxCheckStarts {
+		failed = true
 		checkQueueLog.Error("giving up on book %s: its check was started %d times and the server died during it each time", id, starts-1)
 	} else if err := de.checkBookRecovered(ctx, id); err != nil && ctx.Err() == nil {
+		failed = true
 		checkQueueLog.Warn("the check of book %s failed: %v", id, err)
 	}
 
@@ -316,9 +351,11 @@ func (de *Engine) runQueuedCheck(ctx context.Context, id string) {
 		de.putPending(id, row)
 		delete(q.state, id)
 		q.pushLocked(id, &checkState{row: row})
+		q.endedLocked(failed)
 	default:
 		de.deletePending(id)
 		delete(q.state, id)
+		q.endedLocked(failed)
 	}
 }
 
