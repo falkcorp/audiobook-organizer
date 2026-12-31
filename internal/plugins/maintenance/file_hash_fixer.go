@@ -38,6 +38,10 @@ const (
 	// fhWorkers is small on purpose: every item reads a file.
 	fhWorkers = 4
 
+	// fhTagBytes is the most a changed tag at a file's end was seen to add (2,009
+	// in the live library, where the smallest other recording differed by 7,812).
+	fhTagBytes = 4096
+
 	fhClassHead  = "first_megabyte"
 	fhClassWhole = "whole_file"
 	fhClassSize  = "size_only"
@@ -47,6 +51,7 @@ const (
 	fhSkipNoFile  = "file_not_found"
 	fhSkipSize    = "size_differs"
 	fhSkipChanged = "content_differs"
+	fhSkipAudio   = "maybe_wrong_audio"
 	fhSkipError   = "error"
 )
 
@@ -63,6 +68,10 @@ const (
 // WRONG SIZES. The same import also gave some rows the size of another copy of
 // the audio. The size on disk replaces it, together with the hash or, when the
 // hash is right, alone: a right hash proves the bytes, so only the size is wrong.
+//
+// WRONG AUDIO. A size that is far off, or a sibling with the same audio, means the
+// record may point at a file with another part's audio. The recorded size is then
+// the best clue to the right file, so the row is held and nothing is overwritten.
 //
 // WHAT IS PROVEN. A row is offered only when its stored hash IS the old digest of
 // the bytes on disk now. When the size differs too, a first-megabyte match says
@@ -239,6 +248,15 @@ func fhRow(ctx context.Context, store OpsStore, bookID, fileID string) (repairs.
 	case class == "":
 		return skip(fhSkipChanged, "the file's content changed since its checksum was saved; a library scan handles that")
 	}
+	if resized {
+		why, err := fhWrongAudio(store, file, hash, size)
+		if err != nil {
+			return r, err
+		}
+		if why != "" {
+			return skip(fhSkipAudio, why)
+		}
+	}
 	r.Class = class
 	r.Proposed = map[string]string{"file_path": file.FilePath, "file_hash": hash, "file_size": strconv.FormatInt(size, 10)}
 	switch class {
@@ -256,6 +274,35 @@ func fhRow(ctx context.Context, store OpsStore, bookID, fileID string) (repairs.
 	r.Detail = &fhDecision{file: *file, hash: hash, size: size}
 	r.Fingerprint = fhFingerprint(r)
 	return r, nil
+}
+
+// fhWrongAudio says why a row whose recorded size is not its file's may point at
+// another part's audio, or "". A recorded size of 0 says nothing.
+func fhWrongAudio(store OpsStore, file *database.BookFile, hash string, size int64) (string, error) {
+	if file.FileSize == 0 {
+		return "", nil
+	}
+	const held = "; the file may hold other audio, so the recorded size is kept as the clue to the right file"
+	if d := size - file.FileSize; d > fhTagBytes || d < -fhTagBytes {
+		return fmt.Sprintf("the file has %d bytes, the record says %d%s", size, file.FileSize, held), nil
+	}
+	rows, err := store.GetBookFiles(file.BookID)
+	if err != nil {
+		return "", fmt.Errorf("list files of book %s: %w", file.BookID, err)
+	}
+	for _, s := range rows {
+		if s.ID == file.ID || s.Retired || s.FilePath == file.FilePath {
+			continue
+		}
+		// Copies of one file share the wrong hash as well as the right one.
+		if s.FileHash != "" && (s.FileHash == file.FileHash || s.FileHash == hash) {
+			return "another file of this book has the same checksum: " + s.FilePath + held, nil
+		}
+		if s.FileSize == file.FileSize {
+			return "another file of this book has the recorded size: " + s.FilePath + held, nil
+		}
+	}
+	return "", nil
 }
 
 // fhJudge returns the right hash and the size of the file at path and, when
