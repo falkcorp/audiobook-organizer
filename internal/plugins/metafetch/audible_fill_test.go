@@ -7,6 +7,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 
@@ -26,6 +28,8 @@ type fakeCovers struct {
 	saved  []string
 	err    error
 	onSave func()
+	// shows is the picture in a book's id-named file.
+	shows map[string]string
 }
 
 func (f *fakeCovers) Has(id string) bool { return f.stored[id] }
@@ -41,6 +45,17 @@ func (f *fakeCovers) Save(_ context.Context, url string) (string, error) {
 		f.onSave()
 	}
 	return "/api/v1/covers/local/" + url[len("https://img/"):], nil
+}
+
+func (f *fakeCovers) Shows(_ context.Context, id, current, url string) (bool, error) {
+	return f.shows[id] == url || current == "/api/v1/covers/local/"+url[len("https://img/"):], f.err
+}
+
+func (f *fakeCovers) Retire(id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.stored, id)
+	return nil
 }
 
 var coverOnly = []string{database.FieldKeyCoverURL}
@@ -495,4 +510,46 @@ func TestAudibleFill_DeadCoverLinksDoNotStopTheRun(t *testing.T) {
 	res = runAudibleFill(t, s, fa, fc, true, audibleFillParams{BookIDs: []string{ids["fill"]}})
 	require.EqualValues(t, 1, res.CoverNotFound)
 	require.EqualValues(t, 1, res.Filled)
+}
+
+func TestAudibleFill_ReplaceCover(t *testing.T) {
+	s, fa, fc, ids := coverFixture(t)
+	const stored = "/api/v1/covers/local/"
+	_, err := audibleFillCore(context.Background(), audibleFillParams{Fields: coverOnly, ReplaceCover: true}, fillEnv(s, fa, fc, true))
+	require.ErrorContains(t, err, "book_ids", "never the whole library")
+
+	fc.stored[ids["covered"]] = true
+	p := audibleFillParams{Fields: coverOnly, BookIDs: []string{ids["covered"], ids["othertitle"], ids["noimage"]}, ReplaceCover: true}
+	require.EqualValues(t, 1, runAudibleFill(t, s, fa, fc, false, p).Filled)
+	require.Equal(t, "https://mine/c.jpg", coverOf(t, s, ids["covered"]))
+	require.True(t, fc.stored[ids["covered"]])
+
+	require.EqualValues(t, 1, runAudibleFill(t, s, fa, fc, true, p).Filled)
+	require.Equal(t, stored+"C002.jpg", coverOf(t, s, ids["covered"]))
+	require.False(t, fc.stored[ids["covered"]], "an id-named file would still be shown")
+	require.Empty(t, coverOf(t, s, ids["othertitle"]), "the product must be the book")
+	hist, err := s.GetMetadataChangeHistory(ids["covered"], database.FieldKeyCoverURL, 5)
+	require.NoError(t, err)
+	require.Len(t, hist, 1)
+
+	require.Zero(t, runAudibleFill(t, s, fa, fc, true, p).Filled, "it has this cover already")
+
+	require.NoError(t, s.UpsertMetadataFieldState(&database.MetadataFieldState{BookID: ids["fill"], Field: database.FieldKeyCoverURL, OverrideValue: new("\"x\""), OverrideLocked: true}))
+	p.BookIDs = []string{ids["fill"]}
+	require.Zero(t, runAudibleFill(t, s, fa, fc, true, p).Filled, "locked")
+}
+
+func TestDiskCovers_ShowsAndRetire(t *testing.T) {
+	root := t.TempDir()
+	d := diskCovers{root: func() string { return root }}
+	own := filepath.Join(root, "covers", "B1.jpg")
+	require.NoError(t, os.MkdirAll(filepath.Dir(own), 0o755))
+	require.NoError(t, os.WriteFile(own, []byte("old"), 0o644))
+	require.True(t, d.Has("B1"))
+	require.NoError(t, d.Retire("B1"))
+	require.False(t, d.Has("B1"))
+	kept, err := os.ReadFile(own + ".replaced")
+	require.NoError(t, err)
+	require.Equal(t, "old", string(kept))
+	require.NoError(t, d.Retire("B1"), "nothing to put aside")
 }

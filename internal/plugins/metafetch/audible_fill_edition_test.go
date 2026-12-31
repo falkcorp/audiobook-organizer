@@ -187,3 +187,44 @@ func TestAudibleFill_RightEditionReplacesTheWrongVolumesText(t *testing.T) {
 		})
 	}
 }
+
+// A cover that is the wrong volume's picture is replaced, another one stays.
+func TestAudibleFill_RightEditionReplacesTheWrongVolumesCover(t *testing.T) {
+	const local = "/api/v1/covers/local/"
+	for _, tc := range []struct {
+		name, had, want string
+		file            string // the picture in the book's id-named file
+		lock            bool
+	}{
+		{name: "the wrong volume's", had: local + "US03.jpg", want: local + "US01.jpg"},
+		{name: "the wrong volume's, in a file of the book", had: local + "id.jpg", file: "https://img/US03.jpg", want: local + "US01.jpg"},
+		{name: "another picture", had: local + "mine.jpg", want: local + "mine.jpg"},
+		{name: "locked", had: local + "US03.jpg", want: local + "US03.jpg", lock: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fa := &fakeAudible{byASIN: map[string]*metadata.AudibleIdentity{}, byTitle: map[string][]metadata.AudibleIdentity{}}
+			_, s := newASINTestPlugin(t, fa)
+			author := mkAuthor(t, s, "Jane Doe")
+			wrong, right := fullProduct("US03", "Glass Harbor"), fullProduct("US01", "Glass Harbor")
+			wrong.RuntimeMin = 420
+			fa.byASIN["US03"], fa.byASIN["US01"] = wrong, right
+			fa.byTitle["glass harbor"] = []metadata.AudibleIdentity{*wrong, *right}
+			id := mkBook(t, s, &database.Book{Title: "Glass Harbor", AuthorID: &author, FilePath: "/x/a.m4b", Duration: new(36000), ASIN: new("US03"),
+				Narrator: new("Ann Reader"), CoverURL: new(tc.had)}).ID
+			fc := &fakeCovers{stored: map[string]bool{}, shows: map[string]string{}}
+			if tc.file != "" {
+				fc.stored[id], fc.shows[id] = true, tc.file
+			}
+			if tc.lock {
+				require.NoError(t, s.UpsertMetadataFieldState(&database.MetadataFieldState{BookID: id, Field: database.FieldKeyCoverURL, OverrideValue: new("\"x\""), OverrideLocked: true}))
+			}
+			preview := runAudibleFill(t, s, fa, fc, false, audibleFillParams{})
+			require.Equal(t, tc.had, coverOf(t, s, id))
+			live := runAudibleFill(t, s, fa, fc, true, audibleFillParams{})
+			require.EqualValues(t, 1, live.ASINsCorrected)
+			require.Equal(t, preview.FilledFields, live.FilledFields)
+			require.Equal(t, tc.want, coverOf(t, s, id))
+			require.False(t, fc.stored[id])
+		})
+	}
+}
