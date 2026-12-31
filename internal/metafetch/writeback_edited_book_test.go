@@ -368,9 +368,9 @@ func TestWriteBack_MultiFileBookWithoutTitleTagsGetsTitles(t *testing.T) {
 			metadata.SetMetadataExtractor(nil)
 			f.svc.fileTagWrite = nil
 			names := []string{"01 - read by narrator.mp3", "02 - read by narrator.mp3"}
-			for _, n := range names {
+			for i, n := range names { // different sounds: two parts, not copies
 				args := []string{"-hide_banner", "-loglevel", "error", "-y",
-					"-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono", "-t", "1"}
+					"-f", "lavfi", "-i", fmt.Sprintf("sine=frequency=%d", 300*(i+1)), "-t", "1"}
 				if tc.inFile != "" {
 					args = append(args, "-metadata", "title="+tc.inFile)
 				}

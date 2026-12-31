@@ -43,7 +43,7 @@ func dirBookFixture(t *testing.T, nFiles int) (*Service, *database.Book, []strin
 	var files []string
 	for i := range nFiles {
 		p := filepath.Join(dir, fmt.Sprintf("%02d.mp3", i+1))
-		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+		if err := os.WriteFile(p, fmt.Appendf(nil, "part %02d", i+1), 0o644); err != nil { // parts, not copies
 			t.Fatal(err)
 		}
 		files = append(files, p)
