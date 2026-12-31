@@ -245,10 +245,18 @@ func (s *Server) headSeriesNormalize() headSeriesNormalize {
 }
 
 func (h headSeriesNormalize) OrganizeBook(book *database.Book, opID string) error {
+	// The run chose the book, not a person: see organizer.Request.RequireConfirmedMetadata.
+	confirmed, err := database.DetailsConfirmed(h.s.storeForWiring(), book.ID, book.MetadataReviewStatus)
+	if err != nil {
+		return err
+	}
+	if !confirmed {
+		return organizer.ErrNeedsMetadata
+	}
 	// Recorded under this operation (CommitLanding), so the move -- a
 	// multi-file book's per-file moves included -- can be undone.
 	// ReOrganizeInPlace wrote no undo rows at all.
-	_, err := h.s.organizeService.ReOrganizeInPlaceRecorded(book, opID, h.log)
+	_, err = h.s.organizeService.ReOrganizeInPlaceRecorded(book, opID, h.log)
 	return err
 }
 
@@ -1954,6 +1962,11 @@ func seriesNormalizeCore(ctx context.Context, ck seriesNormalizeCheckpoint, env 
 					"book %s not organized: its author is unresolved, so organize declined to "+
 						"rename it. Resolve the author via metadata fetch and organize will "+
 						"pick it up.", bookID), nil)
+				continue
+			}
+			if errors.Is(oErr, organizer.ErrNeedsMetadata) {
+				ck.OrganizeRefused++
+				_ = progress.Log("info", fmt.Sprintf("book %s keeps its folder: it needs metadata first", bookID), nil)
 				continue
 			}
 			// An occupied destination organize declined (same audio it could not

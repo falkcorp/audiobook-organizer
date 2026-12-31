@@ -49,6 +49,16 @@ func (s *Server) heldImports(ctx context.Context, hidden *audiobooks.HiddenNames
 			if b == nil || !organizer.AwaitsFirstPlacement(b) {
 				continue
 			}
+			if h.NeedsMetadata() {
+				// Confirmed since: the next scan places it.
+				confirmed, err := database.DetailsConfirmed(store, b.ID, b.MetadataReviewStatus)
+				if err != nil {
+					return nil, nil, err
+				}
+				if confirmed {
+					continue
+				}
+			}
 		}
 		switch {
 		case heldHiddenFrom(h, hidden):

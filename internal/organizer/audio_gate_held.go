@@ -14,7 +14,7 @@ import (
 // judge is heldReason, with the verdict kept for the Review page
 // (database.HeldImport): written for a held book, removed for one that passes.
 // Only for a book that waits to be brought in: any other has its library copy.
-// Nothing decides by the record, so a failed write only leaves the page behind.
+// A failed write only leaves the page behind.
 func (g *audioGate) judge(book *database.Book, log logger.Logger) string {
 	reason := g.heldReason(book, log)
 	s, ok := g.svc.db.(database.HeldImportStore)
@@ -26,7 +26,9 @@ func (g *audioGate) judge(book *database.Book, log logger.Logger) string {
 	var err error
 	if reason != "" {
 		err = s.PutHeldImport(context.Background(), h)
-	} else if g.wasHeld(s, h.ID(), log) {
+	} else if g.wasHeld(s, h.ID(), log) && !g.held[h.ID()].NeedsMetadata() {
+		// One that waited for its details keeps its record until it is placed:
+		// it is what lets a later scan try again (confirmed_gate.go).
 		err = s.DeleteHeldImport(context.Background(), h.ID())
 	}
 	if err != nil {

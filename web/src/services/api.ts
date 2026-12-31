@@ -9250,7 +9250,8 @@ export type HeldKind =
   | 'missing_audio'
   | 'maybe_new'
   | 'unclear'
-  | 'audio_check';
+  | 'audio_check'
+  | 'needs_metadata';
 
 export interface HeldNote {
   kind: HeldKind;

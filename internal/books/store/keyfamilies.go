@@ -135,7 +135,7 @@ var keyFamilies = []KeyFamily{
 	{"cover_text_book:", "cover OCR text index by book", "internal/covertext/covertext.go"},
 	{"deferred_itunes:", "deferred iTunes updates; retained, no longer read or written (owner 2026-12-19: stored iTunes data stays)", "docs/agent-tasks/remove-itunes/TASK-04-drop-itunes-data.md"},
 	{"ext_id:", "external id mappings", "internal/books/store/pebble_store_externalids.go"},
-	{"held_import:", "files a scan left for later and books organize did not copy in, with the reason, for the Review page; nothing decides by them", "internal/books/store/held_import.go"},
+	{"held_import:", "files a scan left for later and books organize did not copy in, with the reason, for the Review page; a scan also reads which books waited for their details", "internal/books/store/held_import.go"},
 	{"import_memo:", "small answers of the import path kept across a restart: the last list of unfinished torrents, when the audio check last measured a file again", "internal/books/store/held_import.go"},
 	{"import_path:", "import paths", "internal/books/store/pebble_store_importpaths.go"},
 	{"itunes:", "iTunes library fingerprints; retained, no longer read or written (owner 2026-12-19: stored iTunes data stays)", "docs/agent-tasks/remove-itunes/TASK-04-drop-itunes-data.md"},

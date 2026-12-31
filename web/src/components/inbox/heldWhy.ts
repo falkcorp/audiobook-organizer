@@ -12,4 +12,6 @@ export const HELD_WHY: Record<HeldKind, string> = {
   maybe_new: 'It looks like audio the library already has, but it may be new.',
   unclear: 'The scan could not tell which book these files belong to.',
   audio_check: 'Its audio did not pass the check, so it was not copied into the library.',
+  needs_metadata:
+    'It needs metadata first. The next scan brings it into the library once a match is applied or its title, author or series is edited.',
 };

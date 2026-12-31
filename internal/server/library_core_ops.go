@@ -49,7 +49,8 @@ type libraryOrganizeParams struct {
 }
 
 // organizeEnforcesAudioGate reports whether a library.organize run holds back
-// books whose audio shows a recorded fault (organizer.Request.RequireReadableAudio).
+// books whose audio shows a recorded fault (organizer.Request.RequireReadableAudio)
+// and books whose details nobody confirmed (RequireConfirmedMetadata).
 //
 // The rule is about who chose the books. A run that names none (the scheduled
 // library_organize task, the "organize library" action, a folder_path scope)
@@ -659,7 +660,8 @@ func libraryOrganizeCore(ctx context.Context, p libraryOrganizeParams, env libra
 		LockBooksAgainstScan: true,
 		// Automatic and bulk runs honour the audio gate, a user's explicit
 		// pick does not: organizeEnforcesAudioGate says which is which.
-		RequireReadableAudio: organizeEnforcesAudioGate(p),
+		RequireReadableAudio:     organizeEnforcesAudioGate(p),
+		RequireConfirmedMetadata: organizeEnforcesAudioGate(p),
 	}
 	stats, err := env.Writer.PerformOrganize(ctx, organizeReq, operations.LoggerFromReporter(env.reporter()))
 	// The counts are recorded whatever the outcome: a cancelled or failed run

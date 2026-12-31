@@ -57,6 +57,18 @@ it('says why the files are held, names them and the book, and hides an entry', a
   expect(await screen.findByText(/is hidden here until/)).toBeInTheDocument();
 });
 
+it('says a new book needs metadata first', async () => {
+  vi.mocked(api.getReviewSummary).mockResolvedValue(summary(1));
+  const notes: HeldImport['notes'] = [
+    { kind: 'needs_metadata', reason: '', files: null, file_count: 0, books: [{ id: 'b2', title: 'Knightfall', trashed: false }] },
+  ];
+  vi.mocked(api.listHeldImports).mockResolvedValue(page([held('m', { folder: '', book_id: 'b2', notes })]));
+  show();
+  const card = await screen.findByTestId('held-card-m');
+  expect(card).toHaveTextContent(/needs metadata first/);
+  expect(card).toHaveTextContent('Knightfall');
+});
+
 it('is shown from a link with nothing to decide, and lists the downloads', async () => {
   vi.mocked(api.getReviewSummary).mockResolvedValue(summary(0));
   vi.mocked(api.listHeldImports).mockImplementation(async (o) =>

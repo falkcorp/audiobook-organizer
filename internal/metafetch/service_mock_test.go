@@ -1757,7 +1757,7 @@ func TestApplyMetadataFileIO(t *testing.T) {
 
 		mock := &database.MockStore{
 			GetBookByIDFunc: func(id string) (*database.Book, error) {
-				return &database.Book{ID: id, Title: "A Book", FilePath: "/lib/a.m4b"}, nil
+				return &database.Book{ID: id, Title: "A Book", FilePath: "/lib/a.m4b", MetadataReviewStatus: new("matched")}, nil
 			},
 			GetBookFilesFunc: func(bookID string) ([]database.BookFile, error) {
 				return nil, errors.New("list exploded")

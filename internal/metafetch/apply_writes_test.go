@@ -320,7 +320,7 @@ func fileWorkHarness(t *testing.T, rootDir string, autoRename, autoTags bool, fi
 		c.AutoWriteTagsOnApply = autoTags
 	})
 
-	book := &database.Book{ID: "b1", Title: "A Book", FilePath: "/lib/a/a.m4b"}
+	book := &database.Book{ID: "b1", Title: "A Book", FilePath: "/lib/a/a.m4b", MetadataReviewStatus: new("matched")}
 	var mu sync.Mutex
 	mock := &database.MockStore{
 		GetBookByIDFunc: func(id string) (*database.Book, error) {
@@ -860,8 +860,8 @@ func newCopyHarness(t *testing.T) (*Service, *copyHarness) {
 	})
 	vg := "vg1"
 	h := &copyHarness{books: map[string]database.Book{
-		"a": {ID: "a", Title: "A Book", FilePath: filepath.Join(itunes, "a.m4b"), VersionGroupID: &vg},
-		"c": {ID: "c", Title: "A Book", FilePath: filepath.Join(itunes, "c.m4b"), VersionGroupID: &vg},
+		"a": {ID: "a", Title: "A Book", FilePath: filepath.Join(itunes, "a.m4b"), VersionGroupID: &vg, MetadataReviewStatus: new("matched")},
+		"c": {ID: "c", Title: "A Book", FilePath: filepath.Join(itunes, "c.m4b"), VersionGroupID: &vg, MetadataReviewStatus: new("matched")},
 	}}
 	get := func(id string) (database.Book, bool) {
 		h.mu.Lock()
@@ -1552,4 +1552,24 @@ func TestFileWork_MixedEntryPointsOnOneGroupNeverDeadlock(t *testing.T) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	assert.Equal(t, 1, h.made, "one library copy for the version group")
+}
+
+// An unattended job makes no library copy of a book nobody matched, and does
+// not take that for a failure. A person's own apply still does.
+func TestFinishApplyFileWork_UnconfirmedBookGetsNoLibraryCopy(t *testing.T) {
+	svc, h := newCopyHarness(t)
+	b := h.books["a"]
+	b.MetadataReviewStatus = nil
+	h.books["a"] = b
+	tagged := 0
+	svc.tagWriter = func(context.Context, string) (int, error) { tagged++; return 1, nil }
+
+	require.NoError(t, svc.FinishApplyFileWork(context.Background(), "a", "", true, true, Unattended, nil))
+	require.NoError(t, svc.ApplyMetadataFileIO(context.Background(), "a", Unattended))
+	assert.Zero(t, h.made)
+	assert.Zero(t, tagged)
+
+	require.NoError(t, svc.FinishApplyFileWork(context.Background(), "a", "", true, true, Interactive, nil))
+	assert.Equal(t, 1, h.made)
+	assert.Equal(t, 1, tagged)
 }

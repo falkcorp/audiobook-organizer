@@ -415,8 +415,9 @@ func doImportFileBody(t *testing.T, body string, auto func() bool, enq *autoscan
 	return w, imp
 }
 
-// THE TRI-STATE. An omitted `organize` follows auto_organize; an explicit
-// value wins in either direction. Each row kills one mutant of the resolution:
+// THE TRI-STATE. An omitted `organize` follows auto_organize, which organizes
+// only books with confirmed details, so a new book is left where it is and the
+// answer says why; an explicit value wins in either direction. Each row kills one mutant of the resolution:
 //
 //	omitted + auto on            nil read as false
 //	omitted + auto off           nil read as true
@@ -432,9 +433,9 @@ func TestImportFile_OrganizeTriState(t *testing.T) {
 		auto         func() bool
 		wantOrganize bool
 	}{
-		{"omitted, auto_organize on", `{` + path + `}`, autoOn, true},
+		{"omitted, auto_organize on", `{` + path + `}`, autoOn, false},
 		{"omitted, auto_organize off", `{` + path + `}`, autoOff, false},
-		{"null, auto_organize on", `{` + path + `, "organize": null}`, autoOn, true},
+		{"null, auto_organize on", `{` + path + `, "organize": null}`, autoOn, false},
 		{"null, auto_organize off", `{` + path + `, "organize": null}`, autoOff, false},
 		{"explicit true, auto_organize on", `{` + path + `, "organize": true}`, autoOn, true},
 		{"explicit true, auto_organize off", `{` + path + `, "organize": true}`, autoOff, true},
@@ -459,6 +460,10 @@ func TestImportFile_OrganizeTriState(t *testing.T) {
 			if enq.calls != wantEnqueues {
 				t.Fatalf("want %d library.organize enqueues, got %d (%q): %s", wantEnqueues, enq.calls, enq.gotDefID, w.Body.String())
 			}
+			automatic := !strings.Contains(tc.body, "true") && !strings.Contains(tc.body, "false") && tc.auto != nil && tc.auto()
+			if got := strings.Contains(w.Body.String(), "needs metadata first"); got != automatic {
+				t.Fatalf("says it needs metadata first: %v, want %v: %s", got, automatic, w.Body.String())
+			}
 			if tc.wantOrganize && enq.gotDefID != "books.library.organize" {
 				t.Fatalf("enqueued %q, want library.organize", enq.gotDefID)
 			}
@@ -467,7 +472,7 @@ func TestImportFile_OrganizeTriState(t *testing.T) {
 }
 
 // The setting is read per request. A handler built while auto_organize was off
-// must organize an omitted-organize import once it is turned on, with no
+// must answer for an omitted-organize import once it is turned on, with no
 // rewiring: this is why the constructor takes a func and not a bool.
 func TestImportFile_OmittedOrganizeReadsTheSettingPerRequest(t *testing.T) {
 	on := false
@@ -475,14 +480,12 @@ func TestImportFile_OmittedOrganizeReadsTheSettingPerRequest(t *testing.T) {
 	body := `{"file_path": "/downloads/incoming/some-audiobook.m4b"}`
 
 	enq := &autoscanEnqueuer{returnID: "op-1"}
-	doImportFileBody(t, body, auto, enq)
-	if enq.calls != 0 {
-		t.Fatalf("auto_organize off: want no enqueue, got %d", enq.calls)
+	if w, _ := doImportFileBody(t, body, auto, enq); strings.Contains(w.Body.String(), "organize_skipped") {
+		t.Fatalf("auto_organize off: nothing was skipped: %s", w.Body.String())
 	}
 	on = true
-	doImportFileBody(t, body, auto, enq)
-	if enq.calls != 1 {
-		t.Fatalf("auto_organize turned on: want 1 enqueue, got %d", enq.calls)
+	if w, _ := doImportFileBody(t, body, auto, enq); !strings.Contains(w.Body.String(), "organize_skipped") {
+		t.Fatalf("auto_organize turned on: want the reason it was not organized: %s", w.Body.String())
 	}
 }
 
@@ -505,41 +508,18 @@ func doImportFileJSON(t *testing.T, body map[string]any, auto func() bool, enq *
 	return w
 }
 
-// The organize audio gate follows who decided to organize. An import that did
-// not say (organize omitted) was organized because the auto_organize setting
-// is on: no one chose the book, so the library.organize op it enqueues asks for
-// the gate, and a book the scan-time gate held is not organized and
-// version-linked a moment later by this path. An explicit organize:true is a
-// person's request for that one book and is not gated.
-func TestImportFile_OrganizeAudioGateFollowsWhoDecidedToOrganize(t *testing.T) {
-	gate := func(t *testing.T, enq *autoscanEnqueuer) bool {
-		t.Helper()
+// An explicit organize:true is a person's request for that one book, so the
+// run it queues has no gates.
+func TestImportFile_ExplicitOrganizeIsNotGated(t *testing.T) {
+	for _, auto := range []func() bool{autoOn, autoOff} {
+		enq := &autoscanEnqueuer{returnID: "op-1"}
+		w := doImportFileJSON(t, map[string]any{"file_path": importedFilePath, "organize": true}, auto, enq)
+		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 		require.Equal(t, 1, enq.calls)
 		raw, err := json.Marshal(enq.gotParams)
 		require.NoError(t, err)
-		var p struct {
-			Require bool `json:"require_readable_audio"`
-		}
-		require.NoError(t, json.Unmarshal(raw, &p))
-		return p.Require
+		require.NotContains(t, string(raw), "require_readable_audio")
 	}
-	t.Run("omitted, auto_organize on: gated", func(t *testing.T) {
-		enq := &autoscanEnqueuer{returnID: "op-1"}
-		w := doImportFileJSON(t, map[string]any{"file_path": importedFilePath}, autoOn, enq)
-		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
-		require.True(t, gate(t, enq), "an import organized because auto_organize is on must be gated")
-	})
-	t.Run("explicit true: a person's request, not gated", func(t *testing.T) {
-		enq := &autoscanEnqueuer{returnID: "op-1"}
-		w := doImportFileJSON(t, map[string]any{"file_path": importedFilePath, "organize": true}, autoOn, enq)
-		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
-		require.False(t, gate(t, enq))
-	})
-	t.Run("explicit true with auto_organize off: not gated", func(t *testing.T) {
-		enq := &autoscanEnqueuer{returnID: "op-1"}
-		doImportFileJSON(t, map[string]any{"file_path": importedFilePath, "organize": true}, autoOff, enq)
-		require.False(t, gate(t, enq))
-	})
 }
 
 // POST /import/file requires scan.trigger, not library.organize, exactly as
@@ -593,7 +573,7 @@ func TestImportFile_ExplicitOrganizeNeedsTheOrganizePermission(t *testing.T) {
 	})
 	t.Run("omitted flag follows auto_organize, which is the library's policy", func(t *testing.T) {
 		w, enq := run(t, scanOnly, map[string]any{}, autoOn)
-		if w.Code != http.StatusCreated || enq.calls != 1 {
+		if w.Code != http.StatusCreated || enq.calls != 0 || !strings.Contains(w.Body.String(), "needs metadata first") {
 			t.Errorf("status %d, enqueues %d, body %s", w.Code, enq.calls, w.Body.String())
 		}
 	})

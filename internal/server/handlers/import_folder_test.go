@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -270,12 +271,13 @@ func TestImportFolderHandler_OrganizeFlagIsTriState(t *testing.T) {
 		body         string
 		autoOrganize bool
 		wantEnqueue  bool
+		wantSkipped  bool // only confirmed books are organized automatically
 	}{
-		{"omitted, auto on", `{"folder_path":"/d"}`, true, true},
-		{"omitted, auto off", `{"folder_path":"/d"}`, false, false},
-		{"null, auto on", `{"folder_path":"/d","organize":null}`, true, true},
-		{"explicit false beats auto on", `{"folder_path":"/d","organize":false}`, true, false},
-		{"explicit true beats auto off", `{"folder_path":"/d","organize":true}`, false, true},
+		{"omitted, auto on", `{"folder_path":"/d"}`, true, false, true},
+		{"omitted, auto off", `{"folder_path":"/d"}`, false, false, false},
+		{"null, auto on", `{"folder_path":"/d","organize":null}`, true, false, true},
+		{"explicit false beats auto on", `{"folder_path":"/d","organize":false}`, true, false, false},
+		{"explicit true beats auto off", `{"folder_path":"/d","organize":true}`, false, true, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -293,7 +295,7 @@ func TestImportFolderHandler_OrganizeFlagIsTriState(t *testing.T) {
 				if len(enq.defs) != 1 || enq.defs[0] != "books.library.organize" || got.Data.OperationID != "op-1" {
 					t.Errorf("enqueued %v, body %s", enq.defs, w.Body)
 				}
-			} else if len(enq.defs) != 0 || got.Data.OperationID != "" || got.Data.Skipped != "" {
+			} else if len(enq.defs) != 0 || got.Data.OperationID != "" || (got.Data.Skipped != "") != tc.wantSkipped {
 				t.Errorf("organize ran when it should not have: %v, body %s", enq.defs, w.Body)
 			}
 		})
@@ -394,7 +396,7 @@ func TestImportFolderHandler_ExplicitOrganizeNeedsTheOrganizePermission(t *testi
 	})
 	t.Run("omitted flag follows auto_organize, which is the library's policy", func(t *testing.T) {
 		enq, got, _ := run(t, holdsOnly(auth.PermScanTrigger), true, `{"folder_path":"/d"}`)
-		if len(enq.defs) != 1 || got.Data.OperationID != "op-1" || got.Data.Skipped != "" {
+		if len(enq.defs) != 0 || got.Data.OperationID != "" || !strings.Contains(got.Data.Skipped, "needs metadata first") {
 			t.Errorf("enqueued %v, body %+v", enq.defs, got.Data)
 		}
 	})

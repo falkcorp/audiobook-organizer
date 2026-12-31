@@ -115,11 +115,11 @@ var capabilities = []capability{
 	// leaves the credits and reports NarratorCreditsLeft.
 	{name: "metafetch narrator credit undo", class: hiddenWrite, has: has[narratorCreditModifier],
 		sinks: []string{"AsCapability[narratorCreditModifier]"}},
-	// organize's notes for the Review page on audio that failed its check, and its
-	// memory of when to try that audio again. A gated run leaves no note and keeps
+	// organize's notes for the Review page on audio that failed its check and on
+	// books that need metadata first, and its memory of when to try audio again. A gated run leaves no note and keeps
 	// no memory, so the next organize or library scan checks the audio itself.
 	{name: "database.HeldImportStore", class: hiddenWrite, has: has[database.HeldImportStore],
-		sinks: []string{"assert g.svc.db.(database.HeldImportStore)"}},
+		sinks: []string{"assert g.svc.db.(database.HeldImportStore)", "assert orgSvc.db.(database.HeldImportStore)"}},
 	{name: "database.ImportMemoStore", class: hiddenWrite, has: has[database.ImportMemoStore],
 		sinks: []string{"assert db.(database.ImportMemoStore)"}},
 	// organize copying the source's chapters onto the library copy it creates;
@@ -158,6 +158,11 @@ var capabilities = []capability{
 	// itself.
 	{name: "database series-ref getter", class: forwardedRead, has: has[seriesRefGetter],
 		sinks: []string{"DropDanglingSeriesRef"}, methods: []string{"GetSeriesByID"}},
+
+	// organize asking whether a book's details are confirmed: metafetch.Store
+	// reads, promoted.
+	{name: "database.MetadataFieldStateReader", class: forwardedRead, has: has[database.MetadataFieldStateReader],
+		sinks: []string{"AsCapability[database.MetadataFieldStateReader]"}, methods: []string{"GetMetadataFieldStates", "GetUserPreference"}},
 
 	// HoldRewriteOwner re-reads the owner book under its lock: a metafetch.Store
 	// read, promoted.
