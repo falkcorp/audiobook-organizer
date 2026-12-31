@@ -63,7 +63,8 @@ func (f *vgPrimaryFixer) Description() string {
 	return "Groups with no primary copy or more than one. Elects the one copy ABS should list " +
 		"(m4b with chapters > m4b without > metadata > other formats; only an organized copy with all " +
 		"its files under the library root can win), demotes the others, and fills the winner's EMPTY " +
-		"fields from the best-metadata copy. Groups whose better copy is outside the library are held."
+		"fields from the best-metadata copy. Groups whose better copy is outside the library are held. " +
+		"A group that shows nothing today is for review unless its book is as long as the provider says and not in the library already."
 }
 
 // Meta implements repairs.Fixer.
@@ -124,6 +125,9 @@ func (f *vgPrimaryFixer) Plan(ctx context.Context, raw json.RawMessage, rep repa
 		// needs it, and dropping it lets each group's member rows go.
 		r.Detail = nil
 		rows = append(rows, r)
+	}
+	if err := f.vgShowDoubts(f.p.fixerStores(ctx), report.Groups, rows); err != nil {
+		return nil, err
 	}
 	return rows, nil
 }
