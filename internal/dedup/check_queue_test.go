@@ -199,6 +199,28 @@ func TestCheckQueue_ABadBookDoesNotComeBackForever(t *testing.T) {
 	require.Zero(t, de.checks.state["b1"].row.Starts)
 }
 
+// A round of checks says how many ran once the queue is empty, so the log shows
+// that the queue works when every check goes well.
+func TestCheckQueue_LogsARoundWhenTheQueueIsEmpty(t *testing.T) {
+	logs := captureLogs(t)
+	es, closeDB := openQueueStore(t, filepath.Join(t.TempDir(), "db"))
+	defer closeDB()
+	de := queueEngine(t, es, func(string) {})
+	for _, id := range []string{"b1", "b2", "b3"} {
+		de.QueueCheck(id)
+	}
+	stop, done := startQueue(t, de)
+	require.Eventually(t, func() bool { return strings.Contains(logs.String(), "none waiting") }, 10*time.Second, 5*time.Millisecond)
+	require.Contains(t, logs.String(), "checked 3 books in ")
+	require.Contains(t, logs.String(), "3 failed, none waiting")
+	require.Empty(t, owedRows(t, es))
+
+	de.QueueCheck("b4")
+	require.Eventually(t, func() bool { return strings.Contains(logs.String(), "checked 1 books in ") }, 10*time.Second, 5*time.Millisecond)
+	stop()
+	recv(t, done, "RunQueuedChecks to return")
+}
+
 func TestCheckQueue_NoEngineOrNoBookDoesNothing(t *testing.T) {
 	var none *Engine
 	none.QueueCheck("b1")
