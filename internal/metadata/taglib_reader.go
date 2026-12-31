@@ -72,7 +72,6 @@ func BuildMetadataFromTaglibMap(tags map[string][]string, filePath string, metaL
 	// NARRATOR tag first, then PERFORMER, then READER (keys are matched
 	// case-insensitively).
 	narratorTag := get("NARRATOR", "TXXX:NARRATOR", "©NRT", "PERFORMER", "TXXX:PERFORMER", "READER", "TXXX:READER")
-	authorFromArtist := false
 	switch {
 	case albumArtist != "":
 		metadata.Artist = albumArtist
@@ -80,7 +79,6 @@ func BuildMetadataFromTaglibMap(tags map[string][]string, filePath string, metaL
 	case artist != "":
 		metadata.Artist = artist
 		metadata.AuthorSource = "taglib.artist"
-		authorFromArtist = true
 	case composer != "":
 		metadata.Artist = composer
 		metadata.AuthorSource = "taglib.composer"
@@ -88,12 +86,7 @@ func BuildMetadataFromTaglibMap(tags map[string][]string, filePath string, metaL
 
 	metadata.Genre = get("GENRE")
 
-	// Narrator: dedicated fields first, then fall back to artist if
-	// artist wasn't already used for the author slot.
-	metadata.Narrator = narratorTag
-	if metadata.Narrator == "" && !authorFromArtist && artist != "" && artist != metadata.Artist {
-		metadata.Narrator = artist
-	}
+	metadata.Narrator = narratorTag // creditedNarrator below fills a gap
 
 	metadata.Language = get("LANGUAGE")
 	metadata.Publisher = get("PUBLISHER", "LABEL")
@@ -140,6 +133,11 @@ func BuildMetadataFromTaglibMap(tags map[string][]string, filePath string, metaL
 			metadata.SeriesIndex, metadata.SeriesIndexTagged = idx, true
 		}
 	}
+	if metadata.SeriesIndex == 0 && get("SERIES", "TXXX:SERIES") != "" {
+		if idx, ok := partNumber(get("PART", "TXXX:PART", "SERIES-PART", "TXXX:SERIES-PART")); ok {
+			metadata.SeriesIndex, metadata.SeriesIndexTagged = idx, true
+		}
+	}
 	albumSeries, albumPosition, albumNumbered := numberedAlbum(metadata.Album)
 	if metadata.Series == "" && albumNumbered {
 		metadata.Series = albumSeries
@@ -178,6 +176,10 @@ func BuildMetadataFromTaglibMap(tags map[string][]string, filePath string, metaL
 	}
 	if metadata.SeriesIndex == 0 {
 		metadata.SeriesIndex = DetectVolumeNumber(metadata.Title)
+	}
+
+	if metadata.Narrator == "" {
+		metadata.Narrator, _ = metadata.creditedNarrator(artist, composer)
 	}
 
 	// External IDs.

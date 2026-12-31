@@ -1,0 +1,9 @@
+### Fixed
+
+- The series, number, publisher, language and ASIN that Libation and tone keep in
+  an .m4b file are read, and so are the file's own narrator and publisher tags.
+- A file without a narrator tag no longer takes its series or title as the
+  narrator when that stands in the artist tag. The composer tag is read instead
+  where it names people other than the author.
+- A folder such as "1993 - Author - Title [48k 23;45;11 489MB]" with untagged
+  files gives the title and the author, not its whole name as the title.

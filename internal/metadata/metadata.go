@@ -216,7 +216,6 @@ func BuildMetadataFromTag(m tag.Metadata, filePath string, metaLog logger.Logger
 	fieldSources := map[string]string{}
 	seriesIndexSource := ""
 	fallbackUsed := false
-	authorFromArtist := false
 
 	raw := m.Raw()
 	if len(raw) > 0 {
@@ -290,7 +289,6 @@ func BuildMetadataFromTag(m tag.Metadata, filePath string, metaLog logger.Logger
 		metadata.Artist = cleanTagValue(artistValue)
 		if metadata.Artist != "" {
 			setFieldSource(fieldSources, "author", artistSource)
-			authorFromArtist = true
 		}
 	} else if composerValue != "" {
 		// Composer as last resort — in audiobooks this is often the narrator
@@ -310,12 +308,6 @@ func BuildMetadataFromTag(m tag.Metadata, filePath string, metaLog logger.Logger
 	metadata.Narrator = cleanTagValue(narratorValue)
 	if metadata.Narrator != "" {
 		setFieldSource(fieldSources, "narrator", narratorSource)
-	} else if !authorFromArtist {
-		artistFallback := cleanTagValue(artistValue)
-		if artistFallback != "" && artistFallback != metadata.Artist {
-			metadata.Narrator = artistFallback
-			setFieldSource(fieldSources, "narrator", artistSource)
-		}
 	}
 
 	languageValue, languageSource := pickFirstNonEmpty(
@@ -393,6 +385,15 @@ func BuildMetadataFromTag(m tag.Metadata, filePath string, metaLog logger.Logger
 		if idx, err := strconv.Atoi(strings.TrimSpace(seriesIdxStr)); err == nil && idx > 0 {
 			metadata.SeriesIndex, metadata.SeriesIndexTagged = idx, true
 			seriesIndexSource = "raw.series_index"
+			setFieldSource(fieldSources, "series_index", seriesIndexSource)
+		}
+	}
+	// Other rippers write the number to PART. Without a series tag it may count
+	// the parts of the book.
+	if part := getRawString(raw, "SERIES", "TXXX:SERIES"); part != "" && metadata.SeriesIndex == 0 {
+		if idx, ok := partNumber(getRawString(raw, "PART", "TXXX:PART", "SERIES-PART", "TXXX:SERIES-PART")); ok {
+			metadata.SeriesIndex, metadata.SeriesIndexTagged = idx, true
+			seriesIndexSource = "raw.part"
 			setFieldSource(fieldSources, "series_index", seriesIndexSource)
 		}
 	}
@@ -480,6 +481,17 @@ func BuildMetadataFromTag(m tag.Metadata, filePath string, metaLog logger.Logger
 		if idx := proseVolumeNumber(metadata.Comments); idx > 0 {
 			metadata.SeriesIndex = idx
 			seriesIndexSource = "comment"
+		}
+	}
+
+	if metadata.Narrator == "" {
+		if n, fromComposer := metadata.creditedNarrator(cleanTagValue(artistValue), cleanTagValue(composerValue)); n != "" {
+			metadata.Narrator = n
+			source := artistSource
+			if fromComposer {
+				source = composerSource
+			}
+			setFieldSource(fieldSources, "narrator", source)
 		}
 	}
 
