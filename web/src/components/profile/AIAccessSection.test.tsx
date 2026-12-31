@@ -15,7 +15,10 @@ vi.mock('../../services/aiAccess', () => ({
   getAIEdits: vi.fn(),
   setAIAccess: vi.fn(),
 }));
-vi.mock('../../services/api', () => ({ createAPIKey: vi.fn() }));
+vi.mock('../../services/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/api')>()),
+  createAPIKey: vi.fn(),
+}));
 const api = vi.mocked(service);
 const createKey = vi.mocked(createAPIKey);
 
