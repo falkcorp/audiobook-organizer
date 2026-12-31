@@ -23,7 +23,9 @@ import (
 	"context"
 	"fmt"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
+	"maps"
 	"path/filepath"
+	"slices"
 	"sync"
 	"unsafe"
 
@@ -175,7 +177,11 @@ func setTagProperties(file *C.TagLib_File, tags map[string][]string) {
 	tagTablesMu.Lock()
 	defer tagTablesMu.Unlock()
 
-	for key, values := range tags {
+	// In a fixed order: TagLib stores new tags in the order they are set, and two
+	// identical files given the same tags must stay identical (copies are found by
+	// checksum).
+	for _, key := range slices.Sorted(maps.Keys(tags)) {
+		values := tags[key]
 		cKey := C.CString(key)
 		if len(values) == 0 || (len(values) == 1 && values[0] == "") {
 			C.taglib_property_set(file, cKey, nil)
