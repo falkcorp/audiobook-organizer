@@ -208,6 +208,8 @@ type RunHost interface { //nolint:interfacebloat // one run handle: every RC met
 	CapWorkers(declared int) int
 	// AwaitUnpaused parks a worker on the executor's pause gate.
 	AwaitUnpaused(ctx context.Context) error
+	// TakeTurn admits one item (AwaitTurn).
+	TakeTurn(ctx context.Context) (release func(), err error)
 	// AcquireCPU takes one core.tasks.cpu_slots slot (CPU() workers only).
 	AcquireCPU(ctx context.Context) (release func(), err error)
 	// RenewHold renews the run's stand-down hold, if it holds one; an error
@@ -247,13 +249,40 @@ func RunIDFrom(ctx context.Context) RunID {
 // ctx ends first. Time spent parked does not count against the run's Timeout or
 // ProgressTimeout, and the run's stand-down holds are kept alive.
 //
-// ForEach calls it before every item. A body with a loop of its own calls it
-// between items, holding no lock and no open write.
+// A body with a loop of its own calls it between items (AwaitTurn when it has
+// several workers), holding no lock and no open write.
 func AwaitUnpaused(ctx context.Context) error {
 	if h := hostFrom(ctx); h != nil {
 		return h.AwaitUnpaused(ctx)
 	}
 	return nil
+}
+
+// turnKey marks a context below an item that holds a turn.
+type turnKey struct{}
+
+// AwaitTurn is AwaitUnpaused for one item of a loop with several workers. When
+// the run is PriorityLow and a run of a higher priority is live, it also waits
+// until no other item of the run is in flight, so the run goes on, one item at a
+// time. The item works under the returned context and calls release when it ends;
+// a loop nested in the item shares its turn. Outside a run it returns at once.
+//
+// ForEach calls it before every item. The caller holds no lock and no open write.
+func AwaitTurn(ctx context.Context) (item context.Context, release func(), err error) {
+	h := hostFrom(ctx)
+	if h == nil {
+		return ctx, func() {}, nil
+	}
+	if err := h.AwaitUnpaused(ctx); err != nil {
+		return ctx, nil, err
+	}
+	if ctx.Value(turnKey{}) != nil {
+		return ctx, func() {}, nil
+	}
+	if release, err = h.TakeTurn(ctx); err != nil {
+		return ctx, nil, err
+	}
+	return context.WithValue(ctx, turnKey{}, true), release, nil
 }
 
 // RC is one run's context: what a definition's body receives.

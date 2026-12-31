@@ -1462,6 +1462,11 @@ func (j *backfillFileHashesJob) Run(ctx context.Context, store maintenance.JobSt
 		g.SetLimit(run.workers)
 		for i := start; i < end; i++ {
 			g.Go(func() error {
+				_, release, terr := tasks.AwaitTurn(gctx)
+				if terr != nil {
+					return terr
+				}
+				defer release()
 				if gctx.Err() != nil {
 					return gctx.Err()
 				}

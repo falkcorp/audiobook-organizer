@@ -64,6 +64,9 @@ type attempt struct {
 	start    time.Time
 	deadline *runDeadline
 	park     parkState
+	turns    int           // items in flight (TakeTurn); e.mu
+	turnCh   chan struct{} // closed when one ends; nil while none waits; e.mu
+	slowTold bool          // the slow lane was logged; e.mu
 
 	ctx    context.Context
 	cancel context.CancelCauseFunc
