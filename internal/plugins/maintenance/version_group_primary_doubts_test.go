@@ -1,0 +1,76 @@
+// file: internal/plugins/maintenance/version_group_primary_doubts_test.go
+// guid: ca6f26c5-ed8b-4342-a213-8e0f1b4db902
+
+package maintenance
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+)
+
+// A group with no primary adds a book to the library: only one that is whole and
+// not there yet is low risk.
+func TestVGPrimaryFixer_DoubtsAboutABookItWouldShow(t *testing.T) {
+	f := newVGRepairFixture(t)
+	withRoot(t, f.root)
+	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	pell, err := f.s.CreateAuthor("Rowan Pell")
+	require.NoError(t, err)
+	both, err := f.s.CreateAuthor("Ada Marsh, Rowan Pell")
+	require.NoError(t, err)
+	nobody, err := f.s.CreateAuthor("Unknown Author")
+	require.NoError(t, err)
+	book := func(id, primary, title string, minutes, provider, author int) {
+		f.book(t, id, "vg-"+id, "organized", primary, 10, false, now, func(b *database.Book) {
+			b.Title, b.AuthorID = title, &author
+			sec := minutes * 60
+			b.Duration = &sec
+			if provider > 0 {
+				b.AudibleRuntimeMin = &provider
+			}
+		})
+	}
+	book("SEEN1", "true", "The Harbour (Unabridged)", 700, 0, both.ID)
+	book("SEEN2", "true", "Morning Star: Lantern Files, Book 4", 600, 0, pell.ID)
+	book("SEEN3", "true", "Ember 1", 500, 0, pell.ID)
+	want := map[string]string{
+		"WHOLE": "", "OTHER": "", "SAME": "has the same title", "HELD": "has a matching title and the same length",
+		"HALF": "has a matching title and is twice as long", "SHORT": "the provider says 600", "PLAIN": "no provider's length",
+		"TWIN1": "another group would show", "TWIN2": "another group would show", "NOBODY": "no author", "CUT": "cut off",
+	}
+	book("WHOLE", "false", "Low Tide", 600, 605, pell.ID)
+	book("OTHER", "false", "Ember 2", 500, 500, pell.ID)
+	book("SAME", "false", "Harbour", 300, 300, pell.ID)
+	book("HELD", "false", "Morning Star", 602, 602, pell.ID)
+	book("HALF", "false", "Lantern Files 4", 290, 290, pell.ID)
+	book("SHORT", "false", "High Tide", 200, 600, pell.ID)
+	book("PLAIN", "false", "Opening Moves", 1, 0, pell.ID)
+	book("TWIN1", "false", "Dusk", 400, 400, pell.ID)
+	book("TWIN2", "false", "Dusk", 400, 400, pell.ID)
+	book("NOBODY", "false", "Ash", 400, 400, nobody.ID)
+	book("CUT", "false", "Night Falls (Lantern", 400, 400, pell.ID)
+
+	rows, err := f.fixer(f.plugin(fakeDeps{store: f.s})).Plan(context.Background(), nil, &opIDReporter{id: "op-plan"})
+	require.NoError(t, err)
+	got := map[string]repairs.Row{}
+	for _, r := range rows {
+		got[r.RowID] = r
+	}
+	for id, why := range want {
+		r, ok := got["vg-"+id]
+		require.True(t, ok && r.Applicable(), "%s: %+v", id, r)
+		if why == "" {
+			require.Equal(t, repairs.RiskLow, r.Risk, "%s: %v", id, r.Evidence)
+			continue
+		}
+		require.Equal(t, repairs.RiskReview, r.Risk, id)
+		require.Contains(t, r.Reason, "check first", id)
+		require.Regexp(t, why, r.Evidence, id)
+	}
+}

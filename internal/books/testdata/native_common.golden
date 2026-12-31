@@ -4410,7 +4410,7 @@ Parallelism.reason = "I/O-bound: point reads and ffprobe header reads"
 
 == books.repairs.version-group-primary-repair
 Title = "Pick the main version of each book"
-Help = "Groups with no primary copy or more than one. Elects the one copy ABS should list (m4b with chapters > m4b without > metadata > other formats; only an organized copy with all its files under the library root can win), demotes the others, and fills the winner's EMPTY fields from the best-metadata copy. Groups whose better copy is outside the library are held."
+Help = "Groups with no primary copy or more than one. Elects the one copy ABS should list (m4b with chapters > m4b without > metadata > other formats; only an organized copy with all its files under the library root can win), demotes the others, and fills the winner's EMPTY fields from the best-metadata copy. Groups whose better copy is outside the library are held. A group that shows nothing today is for review unless its book is as long as the provider says and not in the library already."
 Effects.declared = true
 Effects.writes = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"}]
 Effects.perItem = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"}]
