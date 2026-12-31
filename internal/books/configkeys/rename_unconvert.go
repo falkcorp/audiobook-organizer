@@ -213,6 +213,9 @@ func joinCSV(list []string, unrep func(string) error) (json.RawMessage, error) {
 }
 
 // canonSchedule is a tasks.ScheduleConfig, which this package does not import.
+// It must name every member of it: the decode is strict, and a member it does not
+// know makes the config projection, and with it the server's start, fail on the
+// first stored schedule that has one (TestUnconvert_ReadsEveryScheduleMember).
 type canonSchedule struct {
 	Enabled bool            `json:"enabled"`
 	Every   config.Duration `json:"every"`
@@ -220,6 +223,9 @@ type canonSchedule struct {
 	Cron    string          `json:"cron"`
 	Window  string          `json:"window"`
 	Order   int             `json:"order"`
+	// Priority is core's alone: no HEAD entry has a field for it, so it is read
+	// and left out, as a moved position is.
+	Priority int `json:"priority"`
 }
 
 // scheduleIntent is what a canonical schedule says that HEAD can hold.
