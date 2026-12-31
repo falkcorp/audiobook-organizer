@@ -4,6 +4,7 @@
 package versionprimary
 
 import (
+	"strings"
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -156,5 +157,8 @@ func TestElect_ScrapIsHeldEvenWithoutAPrimary(t *testing.T) {
 	d := Elect([]Member{{Book: a, Signals: scrap}, {Book: b, Signals: whole}})
 	if d.Kind != DecisionHeld || d.HoldReason != HoldBetterCopyNotInLibrary || d.WinnerID != "" {
 		t.Fatalf("got %+v, want held", d)
+	}
+	if !strings.Contains(d.Reason, "B cannot be listed: ") {
+		t.Errorf("reason %q does not say why B is not listed", d.Reason)
 	}
 }

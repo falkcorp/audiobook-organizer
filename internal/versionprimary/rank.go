@@ -519,6 +519,20 @@ func metadataBetter(a, b *MemberEval) bool {
 	return tieBreak(a.book, b.book)
 }
 
+// whyNotListed says why the longer copy id is not the main version either.
+func whyNotListed(evals []MemberEval, id string) string {
+	for _, e := range evals {
+		if e.BookID != id {
+			continue
+		}
+		if e.Eligible {
+			return "is itself only a piece of a longer one"
+		}
+		return "cannot be listed: " + e.Ineligible
+	}
+	return "is not in the group"
+}
+
 // Elect decides a group. Members are reported ordered by ID. Non-live
 // members are reported but never ranked, never counted toward BestTier, and
 // never written by the callers.
@@ -560,7 +574,7 @@ func Elect(members []Member) Decision {
 		// best piece is crowned instead. Not a scrap: seconds of a book listed as
 		// the book hide that the whole copy waits to be organized.
 		d.Kind, d.HoldReason = DecisionHeld, HoldBetterCopyNotInLibrary
-		d.Reason = "every library copy is only a piece of the book; the whole copy " + winner.FragmentOf + " is not an organized library copy"
+		d.Reason = "every library copy is only a piece of the book; the longer copy " + winner.FragmentOf + " " + whyNotListed(evals, winner.FragmentOf)
 		return d
 	case d.BestTier > max(d.BestEligibleTier, winner.Tier):
 		d.Kind, d.HoldReason = DecisionHeld, HoldBetterCopyNotInLibrary
