@@ -169,6 +169,8 @@ type MemberEval struct {
 	FragmentOf string `json:"fragment_of,omitempty"`
 
 	book *database.Book
+	// scrap: a fragment with under a fifth of the whole copy's audio.
+	scrap bool
 }
 
 // Decision is Elect's answer for one group.
@@ -330,7 +332,9 @@ func WholeMultiple(lo, hi int) bool {
 //   - m's present audio is the length Audible gives for the book;
 //   - whole is a multiple of m, which may be m's audio counted twice;
 //   - every row of m has a length and their total is not whole's (within 10%),
-//     so the lost rows were not the rest of this book;
+//     so the lost rows were not the rest of this book. Unless m holds under half
+//     of whole and lost over 4 times what it holds: then whole has lost files too,
+//     and no conversion of m leaves that much behind;
 //   - some lost row has no length and m still holds at least half of whole.
 func fragmentOf(m, whole Member) bool {
 	s, w := m.Signals, whole.Signals
@@ -341,6 +345,9 @@ func fragmentOf(m, whole Member) bool {
 		return false
 	case s.AudioPartial:
 		return s.PresentSec*2 < w.PresentSec
+	}
+	if s.PresentSec*2 < w.PresentSec && s.AudioSec-s.PresentSec > 4*s.PresentSec {
+		return true
 	}
 	d := s.AudioSec - w.PresentSec
 	return max(d, -d)*10 <= w.PresentSec
@@ -435,6 +442,7 @@ func evaluateAll(members []Member) []MemberEval {
 		for _, o := range members {
 			if o.Book != nil && o.Book.ID != m.Book.ID && o.Signals.Live && Tier(o.Signals) > TierNone && fragmentOf(m, o) {
 				e.FragmentOf = o.Book.ID
+				e.scrap = m.Signals.PresentSec*5 < o.Signals.PresentSec
 				break
 			}
 		}
@@ -544,9 +552,10 @@ func Elect(members []Member) Decision {
 		d.Kind, d.HoldReason = DecisionHeld, HoldNeedsOrganizeOrRestore
 		d.Reason = "no live member is organized with all of its files present under the library root"
 		return d
-	case winner.FragmentOf != "" && anyLivePrimary(evals):
-		// Without a primary now, a hold would leave the book listed nowhere, so
-		// the best piece is crowned instead.
+	case winner.FragmentOf != "" && (winner.scrap || anyLivePrimary(evals)):
+		// Without a primary now, a hold leaves the book listed nowhere, so the
+		// best piece is crowned instead. Not a scrap: seconds of a book listed as
+		// the book hide that the whole copy waits to be organized.
 		d.Kind, d.HoldReason = DecisionHeld, HoldBetterCopyNotInLibrary
 		d.Reason = "every library copy is only a piece of the book; the whole copy " + winner.FragmentOf + " is not an organized library copy"
 		return d
