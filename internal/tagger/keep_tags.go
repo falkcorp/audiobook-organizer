@@ -42,7 +42,7 @@ func WriteKeepingTags(path string, tags map[string][]string, write func() error)
 	}
 	var lost []string
 	for key, values := range before {
-		if _, asked := named[strings.ToUpper(key)]; !asked && holdsText(values) && !holdsText(after[key]) {
+		if _, asked := named[strings.ToUpper(key)]; !asked && holdsValue(key, values) && !holdsValue(key, after[key]) {
 			lost = append(lost, key)
 		}
 	}
@@ -102,6 +102,13 @@ func namesFrame(named map[string][]string, id string) bool {
 	return false
 }
 
-func holdsText(values []string) bool {
-	return slices.ContainsFunc(values, func(v string) bool { return strings.TrimSpace(v) != "" })
+// holdsValue is whether values, of the tag key, say anything. A track, disc or
+// year of only zeros does not: TagLib leaves such a track and year out.
+func holdsValue(key string, values []string) bool {
+	nothing := " \t\r\n\v\f"
+	switch strings.ToUpper(key) {
+	case "TRACKNUMBER", "DISCNUMBER", "DATE":
+		nothing += "0/-"
+	}
+	return slices.ContainsFunc(values, func(v string) bool { return strings.Trim(v, nothing) != "" })
 }

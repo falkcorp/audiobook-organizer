@@ -132,6 +132,17 @@ func TestID3FramesLeavesOutEmptyText(t *testing.T) {
 		"own link with an address":        {"WXXX", "\x00\x00a", true},
 		"title":                           {"TIT2", "\x00", false},
 		"title with text":                 {"TIT2", "\x00a", true},
+		"track 0/0":                       {"TRCK", "\x000/0", false},
+		"track 0/0, UTF-16":               {"TRCK", "\x01\xFF\xFE0\x00/\x000\x00", false},
+		"track 3/0":                       {"TRCK", "\x003/0", true},
+		"track 0/12":                      {"TRCK", "\x000/12", true},
+		"track 10":                        {"TRCK", "\x0010", true},
+		"track A0":                        {"TRCK", "\x00A0", true},
+		"disc 0/0":                        {"TPOS", "\x000/0", false},
+		"disc 1/0":                        {"TPOS", "\x001/0", true},
+		"year 0000":                       {"TDRC", "\x000000", false},
+		"year 2000":                       {"TDRC", "\x002000", true},
+		"title 0":                         {"TIT2", "\x000", true},
 		"private data":                    {"PRIV", "\x00", true},
 	} {
 		t.Run(name, func(t *testing.T) {

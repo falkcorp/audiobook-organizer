@@ -147,8 +147,9 @@ func (f id3Frame) name(version byte) string {
 	return f.id
 }
 
-// holdsData is false for a frame that is empty, or a text, comment, lyrics or
-// link of nothing: a write may leave it out. It is true when in doubt.
+// holdsData is false for a frame that is empty, a text, comment, lyrics or link
+// of nothing, or a track, disc or year of only zeros ("0/0"): a write may leave
+// it out. It is true when in doubt.
 func (f id3Frame) holdsData(version byte) bool {
 	header := id3FrameHeader(version)
 	body := f.raw[header:]
@@ -161,6 +162,8 @@ func (f id3Frame) holdsData(version byte) bool {
 		at = 4 // after the encoding and language
 	case "TXXX", "WXXX":
 		at = 1
+	case "TRCK", "TPOS", "TDRC":
+		return slices.ContainsFunc(body[1:], func(c byte) bool { return holdsID3Text([]byte{c}) && c != '0' && c != '/' && c != '-' })
 	default:
 		return f.id[0] != 'T' || holdsID3Text(body[1:])
 	}
