@@ -124,6 +124,8 @@ func mapError(err error) (problem, bool) {
 		return problem{Status: 409, Code: "tasks.held", Detail: detail}, true
 	case errors.Is(err, tasks.ErrNotPermitted):
 		return problem{Status: 403, Code: "tasks.actor_not_permitted", Detail: detail}, true
+	case errors.Is(err, tasks.ErrUnknownWindow):
+		return problem{Status: 422, Code: "tasks.unknown_window", Detail: detail}, true
 	case errors.Is(err, tasks.ErrRunActive):
 		return problem{Status: 409, Code: "tasks.run_active", Detail: detail}, true
 	case errors.Is(err, tasks.ErrRunConflict):

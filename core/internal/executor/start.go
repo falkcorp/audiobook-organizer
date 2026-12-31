@@ -267,6 +267,11 @@ func (e *executor) prepare(ctx context.Context, kind tasks.Kind, req tasks.Start
 	if prio == 0 {
 		prio = tasks.PriorityNormal
 	}
+	if req.Window != "" {
+		if _, ok := e.defs[tasks.WindowKind(req.Window)]; !ok {
+			return prepared{}, fmt.Errorf("%w: %q", tasks.ErrUnknownWindow, req.Window)
+		}
+	}
 	return prepared{d: d, req: req, mode: mode, params: params, prio: prio, origin: s.recordOrigin(req.Actor), windowChecked: windowChecked,
 		childrenChecked: e.childReach(d, req.Actor, s), grants: grantsOf(req.Actor, s)}, nil
 }
@@ -794,6 +799,7 @@ func (e *executor) stageStart(ctx context.Context, b *storage.Batch, p prepared)
 		ID: id, Kind: kind, Mode: p.mode, State: tasks.StateQueued, Actor: p.req.Actor,
 		Trigger: p.req.Trigger, Parent: p.req.Parent, PlanRef: p.req.PlanRef, Created: e.now(),
 		Priority: p.prio, Params: p.params, Origin: p.origin, WindowChecked: p.windowChecked, ChildrenChecked: p.childrenChecked, Grants: p.grants,
+		Window: p.req.Window,
 	}
 	if rec.Trigger == "" {
 		rec.Trigger = tasks.TriggerManual
@@ -1072,6 +1078,9 @@ func (e *executor) coversEnqueues(d *def, children, window []tasks.Kind) bool {
 //     decide and view rules read the kind's requirements and the actor, never who
 //     attached.
 func (e *executor) mayFoldInto(p prepared, cur tasks.RunRecord) foldVerdict {
+	if cur.State == tasks.StateQueued && !cur.WindowReleased && cur.Window != p.req.Window {
+		return foldNo // one waits for tonight, the other should run now
+	}
 	if p.d.c.Dedupe.SameActorOnly && (cur.Actor != p.req.Actor || cur.Grants != p.grants) {
 		return foldNo
 	}

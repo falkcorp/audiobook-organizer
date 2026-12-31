@@ -823,7 +823,7 @@ func (e *executor) approve(ctx context.Context, id tasks.RunID, req tasks.Approv
 			return tasks.RunRef{}, fmt.Errorf("%w: %s", tasks.ErrRowNotInPlan, r)
 		}
 	}
-	start := tasks.StartRequest{Mode: tasks.ModeRequestLive, Params: plan.Params, PlanRef: id, Actor: actor, Trigger: tasks.TriggerManual}
+	start := tasks.StartRequest{Mode: tasks.ModeRequestLive, Params: plan.Params, PlanRef: id, Actor: actor, Trigger: tasks.TriggerManual, Window: req.Window}
 	prep, err := e.prepare(ctx, plan.Kind, start, starter{who: who}, modeApprove)
 	if err != nil {
 		return tasks.RunRef{}, err

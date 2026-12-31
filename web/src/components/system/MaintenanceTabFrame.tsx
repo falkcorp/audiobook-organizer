@@ -314,6 +314,15 @@ export function MaintenanceTabFrame({ leading, children }: MaintenanceTabFramePr
     }
   };
 
+  const handlePriorityChange = async (name: string, priority: number) => {
+    try {
+      await api.updateTaskConfig(name, { window_priority: priority });
+      fetchTasks();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update priority');
+    }
+  };
+
   const grouped = categoryOrder
     .map((cat) => ({
       category: cat,
@@ -449,6 +458,33 @@ export function MaintenanceTabFrame({ leading, children }: MaintenanceTabFramePr
                           label="Maint. Window"
                           sx={{ mx: 0 }}
                         />
+
+                        {task.run_in_maintenance_window && (
+                          <TextField
+                            key={`priority-${task.window_priority}`}
+                            label="Priority (1-100)"
+                            type="number"
+                            size="small"
+                            defaultValue={task.window_priority}
+                            disabled={!!task.locked_by}
+                            title="Higher runs first in the maintenance window"
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+                            }}
+                            onBlur={(e) => {
+                              const val = parseInt(e.target.value, 10);
+                              if (val >= 1 && val <= 100) {
+                                if (val !== task.window_priority) handlePriorityChange(task.name, val);
+                              } else {
+                                e.target.value = String(task.window_priority);
+                              }
+                            }}
+                            sx={{ width: 130 }}
+                            slotProps={{
+                              htmlInput: { min: 1, max: 100 },
+                            }}
+                          />
+                        )}
 
                         <Chip
                           size="small"

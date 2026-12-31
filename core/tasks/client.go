@@ -80,6 +80,9 @@ type ApproveRequest struct {
 	Rows   []string // approved row IDs; empty with Reject false approves nothing
 	Reject bool
 	Reason string
+	// Window makes the apply run wait for that maintenance window
+	// (StartRequest.Window).
+	Window string
 }
 
 // PlanApprover approves a Fixer plan run (the approve route's code), callable
@@ -155,6 +158,12 @@ type StartRequest struct {
 	IdempotencyKey string // dedupe window core.tasks.idempotency_ttl. Only the HTTP start route sets it
 	// (copying the Idempotency-Key header, SIMP2-8); the outbox relay leaves it
 	// empty, because its same-batch cursor commit is the guarantee (5T.3.12, SIMP3-8)
+	// Window, when set, names a maintenance window (core.tasks.windows.<name>) the
+	// run waits for: it is stored queued at once, so whoever may start it decides
+	// now, and dispatched when a run of that window releases it, before the
+	// window's own members. A start of the same work without a Window does not fold
+	// into it. Unknown windows are refused.
+	Window string
 	// Route names the Perms.RouteStarts arm this start is made through (a
 	// module's own route, F5-18 RouteStarts). Only Client.Start on a ModuleClient
 	// of the kind's own module honours it, and only for a request principal: the
@@ -168,6 +177,9 @@ type StartRequest struct {
 // Mode unset. Only the HTTP route and Client.Start apply the rule-2 default
 // (5T.3.7); automation always states its mode (COR2-5).
 var ErrModeUnset = errors.New("tasks: start mode not stated")
+
+// ErrUnknownWindow: StartRequest.Window names no configured maintenance window.
+var ErrUnknownWindow = errors.New("tasks: no such maintenance window")
 
 // ErrNotPermitted is the executor's refusal of a start, cancel, decision or
 // pause the actor may not make (403 tasks.actor_not_permitted). A Client call
@@ -205,8 +217,8 @@ type RunView struct {
 	// yet. Like Held they are computed at read time from the executor's last
 	// dispatch pass and never stored: a queued run the pass deferred carries the
 	// gate's reason token (key, writeset, ready, module_cap, zombie_cap,
-	// standdown, paused, held), the running run behind a key or write-set
-	// deferral (BlockedBy, empty for the other reasons) and when its unbroken
+	// standdown, paused, guaranteed, window, held), the running run behind a key,
+	// write-set or guaranteed deferral (BlockedBy, empty for the other reasons) and when its unbroken
 	// deferral began. All three are zero for a run that is not queued or that
 	// the last pass did not defer. BlockedBy is further empty unless the caller
 	// may view the blocking run's kind (Client.Get and Runs decide it per

@@ -1049,6 +1049,8 @@ type tasksWindow struct {
 	Start   int  `json:"start" schema:"minimum=0,maximum=23"`
 	End     int  `json:"end" schema:"minimum=0,maximum=23"`
 	Enabled bool `json:"enabled"`
+	// Parallel is how many of the window's jobs run at once.
+	Parallel int `json:"parallel,omitempty" schema:"minimum=0,maximum=8"`
 }
 
 // tasksKindDial is the per-kind dial of core.tasks.kinds.

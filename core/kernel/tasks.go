@@ -451,6 +451,7 @@ func (k *Kernel) constructTasks(ctx context.Context, defs []tasks.Definition) er
 	s, err := scheduler.New(scheduler.Options{
 		Stores:      kt.stores,
 		Starter:     starter,
+		Queue:       windowQueue(x),
 		NewBatch:    kt.st.NewBatch,
 		Definitions: defs,
 		Config:      schedulerConfig{c: cfg},
@@ -765,4 +766,13 @@ func (k *Kernel) taskEvents() events.Publisher {
 		return nil
 	}
 	return k.events.bus.Scope("core")
+}
+
+// windowQueue is the executor's list of runs that wait for a window, nil when x
+// keeps none.
+func windowQueue(x tasks.Executor) scheduler.WindowQueue {
+	if q := executor.WindowRuns(x); q != nil {
+		return q
+	}
+	return nil
 }
