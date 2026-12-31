@@ -66,7 +66,7 @@ const (
 
 	audibleFillHelp = "Fills every blank detail of a book that has an ASIN from Audible's record for that ASIN: cover, narrator, " +
 		"publisher, language, release year, series number, ISBN, description, genre, subtitle, abridged, explicit and " +
-		"Audible's length. Never replaces a value. Fills only when Audible's record agrees with the book's title, author and " +
+		"Audible's length. Never replaces a value, except what a wrong ASIN's record had put there. Fills only when Audible's record agrees with the book's title, author and " +
 		"length; the others are listed with the reason. An ASIN that belongs to another " +
 		"edition, or to another country's store, is replaced when narrator and length prove the right one, and listed when they do not. Narrator, publisher, year, ISBN, abridged and length also need " +
 		"the lengths within 5%, since a bigger gap is usually another recording. Skips locked fields, trashed, merged and manual-only books, and " +

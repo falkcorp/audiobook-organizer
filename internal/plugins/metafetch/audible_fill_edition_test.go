@@ -148,3 +148,42 @@ func TestAudibleFill_RightEditionReplacesTheWrongRecordsValues(t *testing.T) {
 	require.Zero(t, runAudibleFill(t, s, fa, &fakeCovers{}, true, audibleFillParams{}).ASINsCorrected)
 	require.Equal(t, "US00", *blankOf(t, s, id).ASIN)
 }
+
+// The wrong record is often another volume of the series: its description and
+// subtitle go with its ASIN, a text from elsewhere and a locked one stay.
+func TestAudibleFill_RightEditionReplacesTheWrongVolumesText(t *testing.T) {
+	const wrongText = "The <b>third</b> harbor &amp; its end."
+	for _, tc := range []struct {
+		name, had, want string
+		lock            bool
+	}{
+		{name: "the wrong volume's", had: "The third harbor & its  end.", want: "The first harbor."},
+		{name: "the wrong volume's teaser", had: "Volume three!", want: "The first harbor."},
+		{name: "someone's own", had: "My own words.", want: "My own words."},
+		{name: "locked", had: wrongText, want: wrongText, lock: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fa := &fakeAudible{byASIN: map[string]*metadata.AudibleIdentity{}, byTitle: map[string][]metadata.AudibleIdentity{}}
+			_, s := newASINTestPlugin(t, fa)
+			author := mkAuthor(t, s, "Jane Doe")
+			wrong, right := fullProduct("US03", "Glass Harbor"), fullProduct("US01", "Glass Harbor")
+			wrong.RuntimeMin, wrong.Description, wrong.Teaser, wrong.Subtitle = 420, wrongText, "Volume three!", "The Last Tide"
+			right.Description, right.Subtitle = "The first harbor.", "The First Tide"
+			fa.byASIN["US03"], fa.byASIN["US01"] = wrong, right
+			fa.byTitle["glass harbor"] = []metadata.AudibleIdentity{*wrong, *right}
+			id := mkBook(t, s, &database.Book{Title: "Glass Harbor", AuthorID: &author, FilePath: "/x/a.m4b", Duration: new(36000), ASIN: new("US03"),
+				Narrator: new("Ann Reader"), Description: new(tc.had), Subtitle: new("The Last Tide")}).ID
+			if tc.lock {
+				require.NoError(t, s.UpsertMetadataFieldState(&database.MetadataFieldState{BookID: id, Field: database.FieldKeyDescription, OverrideValue: new("\"x\""), OverrideLocked: true}))
+			}
+			res := runAudibleFill(t, s, fa, &fakeCovers{}, true, audibleFillParams{})
+			require.EqualValues(t, 1, res.ASINsCorrected)
+			b := blankOf(t, s, id)
+			require.Equal(t, tc.want, *b.Description)
+			require.Equal(t, "The First Tide", *b.Subtitle)
+			hist, err := s.GetMetadataChangeHistory(id, "description", 5)
+			require.NoError(t, err)
+			require.Equal(t, tc.had != tc.want, len(hist) == 1, "a replaced text can be undone")
+		})
+	}
+}
