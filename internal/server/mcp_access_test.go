@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -19,6 +20,7 @@ import (
 type aiAccess struct {
 	Data struct {
 		Enabled, Unreadable bool
+		BehindSignIn        bool `json:"behind_sign_in"`
 		Path                string
 		Groups              []struct {
 			ID string
@@ -64,6 +66,14 @@ func TestMCP_Switches(t *testing.T) {
 	require.True(t, got.Data.Enabled)
 	require.Equal(t, "/api/v1/mcp", got.Data.Path)
 	require.Equal(t, map[string]bool{"edits": false, "imports": false, "read": true, "mine": true, "playlists": true}, got.on())
+
+	require.False(t, got.Data.BehindSignIn)
+	req := httptest.NewRequest(http.MethodGet, route, nil)
+	req.Header.Set("Authorization", "Bearer "+f.member)
+	req.Header.Set("Cf-Access-Jwt-Assertion", "x")
+	rec := httptest.NewRecorder()
+	f.web.Config.Handler.ServeHTTP(rec, req)
+	require.Contains(t, rec.Body.String(), `"behind_sign_in":true`)
 
 	// Off is off for the next call, for this person only, and says where to
 	// turn it on. The groups the body leaves out keep their setting.

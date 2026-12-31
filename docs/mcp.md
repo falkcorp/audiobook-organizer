@@ -77,21 +77,28 @@ An app cannot start a scan or import a whole folder tree.
 
 ## Claude Code
 
-1. On your profile page, create an API key. "AI, read only", "AI, playlists" and "AI, editor"
-   fill in the scopes. A key can only have scopes your role has. With "AI, read only"
-   (`library.view` and nothing else) the app is offered no tool that changes anything, so it
-   cannot mark books either; "AI, playlists" can.
-2. Run this with your key:
+1. On your profile page, under "What AI apps may do for me", choose what the app may do and press
+   "Make the command". It makes an API key that works for a year and shows one command with the key
+   in it. The key is shown only once.
+2. Run the command. It looks like this, and works in every folder:
 
 ```bash
-claude mcp add --transport http audiobooks https://books.example.com/api/v1/mcp \
+claude mcp add --scope user --transport http audiobooks https://books.example.com/api/v1/mcp \
   --header "Authorization: Bearer YOUR_KEY"
 ```
 
 3. Ask it "who am I in my audiobook library?".
 
+To change to another key, first run `claude mcp remove --scope user audiobooks`.
+
+You can also make the key yourself in the API key dialog: "AI, read only", "AI, playlists" and
+"AI, editor" fill in the scopes. A key can only have scopes your role has. With "AI, read only"
+(`library.view` and nothing else) the app is offered no tool that changes anything, so it cannot
+mark books either; "AI, playlists" can.
+
 If the server sits behind a sign-in page such as Cloudflare Access, use the address that does
-not go through it: an API key does not pass that page.
+not go through it: an API key does not pass that page. The profile page says so when you open it
+through Cloudflare Access, and makes no key there.
 
 ## Claude on the web and phone
 

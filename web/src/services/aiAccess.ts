@@ -15,6 +15,8 @@ export interface AIAccess {
   groups: { id: string; on: boolean }[];
   /** The stored choice is damaged, so everything is off until it is saved again. */
   unreadable?: boolean;
+  /** This address has a sign-in page in front of it that a key cannot pass. */
+  behind_sign_in?: boolean;
 }
 
 const ROUTE = '/api/v1/me/ai-access';
