@@ -157,3 +157,39 @@ func TestWriteGoesThroughWithEmptyFrames(t *testing.T) {
 	drop := func() error { return taglib.WriteTags(path, map[string][]string{"COMMENT": nil}, 0) }
 	require.ErrorIs(t, WriteKeepingTags(path, map[string][]string{"SERIES": {"x"}}, drop), ErrTagsLost, "a comment with text")
 }
+
+// Issue 6132: TagLib drops a track or year of 0 when it saves.
+func TestWriteGoesThroughWithZeroNumbers(t *testing.T) {
+	plain := "\x00\x00"
+	file := func(id, value string) string {
+		return taggedMP3(t, []id3TestFrame{{"TIT2", "\x00Batman", plain}, {id, "\x00" + value, plain}})
+	}
+	write := func(path string) error {
+		return WriteTagsSafe(context.Background(), path, map[string][]string{"TITLE": {"Robin"}, "SERIES": {"x"}}, 0, SafeWriteDeps{})
+	}
+	for _, f := range [][2]string{{"TRCK", "0/0"}, {"TRCK", "0"}, {"TPOS", "0/0"}, {"TYER", "0"}, {"TYER", "0000"}} {
+		t.Run(f[0]+" "+f[1], func(t *testing.T) {
+			path := file(f[0], f[1])
+			require.NoError(t, write(path))
+			tags, err := taglib.ReadTags(path)
+			require.NoError(t, err)
+			require.Equal(t, []string{"Robin"}, tags["TITLE"])
+			require.Equal(t, []string{"x"}, tags["SERIES"])
+		})
+	}
+	for _, f := range [][3]string{{"TRCK", "3/0", "TRACKNUMBER"}, {"TRCK", "3/12", "TRACKNUMBER"}, {"TPOS", "1/0", "DISCNUMBER"}, {"TYER", "2000", "DATE"}} {
+		t.Run(f[0]+" "+f[1], func(t *testing.T) {
+			path := file(f[0], f[1])
+			require.NoError(t, write(path))
+			tags, err := taglib.ReadTags(path)
+			require.NoError(t, err)
+			require.Equal(t, []string{f[1]}, tags[f[2]])
+			for _, left := range [][]string{nil, {"0/0"}} {
+				path = file(f[0], f[1])
+				drop := func() error { return taglib.WriteTags(path, map[string][]string{f[2]: left}, 0) }
+				require.ErrorIs(t, WriteKeepingTags(path, map[string][]string{"SERIES": {"x"}}, drop), ErrTagsLost)
+			}
+		})
+	}
+	require.ErrorIs(t, write(file("TRCK", "0/12")), ErrTagsLost, "TagLib would drop the 12")
+}
