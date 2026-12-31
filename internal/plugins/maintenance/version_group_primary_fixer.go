@@ -60,7 +60,7 @@ func (f *vgPrimaryFixer) ITunesDatabaseOnly() bool { return true }
 func (f *vgPrimaryFixer) ID() string    { return vgPrimaryFixerID }
 func (f *vgPrimaryFixer) Title() string { return "Pick the main version of each book" }
 func (f *vgPrimaryFixer) Description() string {
-	return "Groups with no primary copy or more than one. Elects the one copy ABS should list " +
+	return "Groups with no primary copy, more than one, or one whose files are gone while another copy is whole. Elects the one copy ABS should list " +
 		"(m4b with chapters > m4b without > metadata > other formats; only an organized copy with all " +
 		"its files under the library root can win), demotes the others, and fills the winner's EMPTY " +
 		"fields from the best-metadata copy. Groups whose better copy is outside the library are held. " +
@@ -298,7 +298,7 @@ func (f *vgPrimaryFixer) rowVia(st FixerStores, g *vgRepairGroupReport) repairs.
 		r.Proposed["fill_from_"+g.CarryOver.DonorID] = strings.Join(fields, ", ")
 		r.Risk = repairs.RiskReview
 	}
-	if g.ChapterCountUnknown {
+	if g.ChapterCountUnknown || g.leftover != "" {
 		r.Risk = repairs.RiskReview
 	}
 	return r

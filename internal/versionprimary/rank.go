@@ -26,6 +26,7 @@
 package versionprimary
 
 import (
+	"slices"
 	"sort"
 	"strings"
 
@@ -589,19 +590,72 @@ func Elect(members []Member) Decision {
 	if donor.BookID != winner.BookID {
 		d.Reason += "; metadata from " + donor.BookID + " fills its empty fields"
 	}
+	d.settleKind()
+	return d
+}
+
+// settleKind tells a group whose flags already name WinnerID from one to write.
+func (d *Decision) settleKind() {
 	d.Kind = DecisionAlreadyOK
-	for i := range evals {
-		e := &evals[i]
+	for i := range d.Members {
+		e := &d.Members[i]
 		if !e.Live {
 			continue
 		}
-		want := e.BookID == winner.BookID
+		want := e.BookID == d.WinnerID
 		if e.book.IsPrimaryVersion == nil || *e.book.IsPrimaryVersion != want {
 			d.Kind = DecisionElect
-			break
+			return
 		}
 	}
-	return d
+}
+
+// ElectWhole is Elect for a repair whose rows a person approves. Elect needs
+// proof before it passes over a copy that lost files (fragmentOf). Where it
+// crowns a copy that only looks like what is left of a book, ElectWhole names
+// the best copy that holds more, and leftover is the ID of the one passed over:
+// such an answer needs a look. leftover is "" where the answer is Elect's own.
+func ElectWhole(members []Member) (d Decision, leftover string) {
+	d = Elect(members)
+	if d.WinnerID == "" {
+		return d, ""
+	}
+	i := slices.IndexFunc(members, func(m Member) bool { return m.Book.ID == d.WinnerID })
+	var more []Member
+	for _, m := range members {
+		if Eligible(m.Book, m.Signals) && looksLeftOf(members[i], m) {
+			more = append(more, m)
+		}
+	}
+	if len(more) == 0 {
+		return d, ""
+	}
+	best, _ := ElectWhole(more) // fewer members each time: the winner is not in it
+	if best.WinnerID == "" {
+		return d, ""
+	}
+	leftover = d.WinnerID
+	d.WinnerID = best.WinnerID
+	d.Reason = "the best member by content, " + leftover + ", lost most of its files; " + best.WinnerID + " holds more of the book"
+	d.settleKind()
+	return d, leftover
+}
+
+// looksLeftOf reports whether m is probably what is left of the book that whole
+// holds. It is fragmentOf without the proof that the lost rows add up.
+func looksLeftOf(m, whole Member) bool {
+	s, w := m.Signals, whole.Signals
+	return s.LostMostOf(w) && !s.LostOnlyRepeats && s.PresentSec > 0 && w.PresentSec > 0 && w.SeparateBooks < 2 &&
+		!matchesAudible(m.Book, s.PresentSec) && !WholeMultiple(s.PresentSec, w.PresentSec)
+}
+
+// Broken reports whether m cannot stand for its book while whole can: m has a
+// file that is gone, or no file, or is what is left of the book whole holds.
+func Broken(m, whole Member) bool {
+	if m.Book.ID == whole.Book.ID || !Eligible(whole.Book, whole.Signals) {
+		return false
+	}
+	return m.Signals.ActiveFiles == 0 || m.Signals.FilesMissingOnDisk > 0 || fragmentOf(m, whole) || looksLeftOf(m, whole)
 }
 
 func tierName(t int) string {
