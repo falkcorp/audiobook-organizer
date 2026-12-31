@@ -5,9 +5,8 @@ package taskkit
 
 // RunItems is HEAD taskkit.RunItems, moved here at the tasks flip (F5-18 step
 // 4b) so the native kinds and the repairs fixers loop without importing HEAD's
-// registry, which step 4c deletes. Its behaviour is unchanged; HEAD's operator
-// pause gate and scan stand-down hold, which only HEAD's registry knows, reach
-// it through ItemsOptions.BeforeItem (taskkit.RunItems sets it).
+// registry, which step 4c deletes. Every item waits at the executor's pause gate
+// (tasks.AwaitUnpaused) before it starts, as tasks.ForEach's items do.
 
 // Work-item execution contract — see docs/specs/2026-06-22-work-item-contract.md
 //
@@ -22,6 +21,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 // ErrMode controls error collection behaviour in RunItems.
@@ -155,6 +156,7 @@ func (c *completionTracker) complete(i int) int {
 }
 
 // RunItems fans out fn over items, managing:
+//   - the executor's pause gate, before each item (tasks.AwaitUnpaused)
 //   - ctx.Done() polling between items
 //   - reporter.SetCurrentItem label per item
 //   - reporter.UpdateProgress after each item
@@ -258,6 +260,13 @@ func RunItems[T any](ctx context.Context, r ItemsReporter, items []T, fn func(ct
 		// it would start each parked item's clock at dispatch and fail every
 		// one of them with DeadlineExceeded the moment a pause outlasted it.
 		// The item's clock must start when the item actually begins.
+		//
+		// The executor's own gate comes first, for the same reason: the operator
+		// pause and a Guaranteed run (the nightly backup) hold a run between
+		// items. The item has taken no lock yet.
+		if err := tasks.AwaitUnpaused(ctx); err != nil {
+			return err
+		}
 		if opt.BeforeItem != nil {
 			if err := opt.BeforeItem(ctx, lbl(i, progTotal)); err != nil {
 				return err

@@ -27,6 +27,9 @@ import (
 // systemMethod is the AuthMethod of a module system actor (SEC2-15).
 const systemMethod = "system"
 
+// tokenMethod is the AuthMethod of an API key (tasks.Actor's vocabulary).
+const tokenMethod = "token"
+
 // starter is who makes a start: the caller's checker (nil: none) and, for
 // rc.Enqueue, the definition of the run whose body makes it (permitStart).
 type starter struct {

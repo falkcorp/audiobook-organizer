@@ -76,6 +76,23 @@ describe('operations store', () => {
     expect(operations.r2).toMatchObject({ displayName: 'batcave.sync', finishedAt: T0 + 9_000, startedAt: T0 + 2_000 });
   });
 
+  it('says that a queued run waits for the backup', async () => {
+    const store = createOperationsStore({
+      fetchRuns: async () => [
+        run('r1', 'queued', { deferred: 'guaranteed' }),
+        run('r2', 'queued', { deferred: 'paused' }),
+        run('r3', 'queued', { deferred: 'key' }),
+        run('r4', 'running', { deferred: 'guaranteed' }),
+      ],
+    });
+    await store.loadFromServer();
+    const line = (id: string) => store.getState().operations[id]?.message;
+    expect(line('r1')).toBe('Waiting for the backup to finish');
+    expect(line('r2')).toBe('Waiting: background jobs are paused');
+    expect(line('r3')).toBe('');
+    expect(line('r4')).toBe('');
+  });
+
   it('orders a queued run by its creation time, which stands in for a start', async () => {
     const store = createOperationsStore({
       fetchRuns: async () => [run('r1', 'queued', { created: iso(T0 + 7_000) })],

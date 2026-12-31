@@ -62,7 +62,8 @@ type attempt struct {
 	zeroFrom int // checkpoints and chunks of earlier attempts are void
 	resumed  bool
 	start    time.Time
-	deadline time.Time
+	deadline *runDeadline
+	park     parkState
 
 	ctx    context.Context
 	cancel context.CancelCauseFunc
@@ -127,11 +128,11 @@ func (a *attempt) Actor() tasks.Actor       { return a.rec.Actor }
 func (a *attempt) Log() *slog.Logger        { return a.log }
 func (a *attempt) Writer() tasks.Writer     { return &writer{a: a} }
 func (a *attempt) Resumed() bool            { return a.resumed }
-func (a *attempt) Deadline() time.Time      { return a.deadline }
+func (a *attempt) Deadline() time.Time      { return a.deadline.at() }
 
 // ShouldYield: Deadline − now < max(10% of Timeout, 1 min) (5T.3.6).
 func (a *attempt) ShouldYield() bool {
-	return a.deadline.Sub(a.e.now()) < max(a.d.timeout/10, time.Minute)
+	return a.deadline.at().Sub(a.e.now()) < max(a.d.timeout/10, time.Minute)
 }
 
 func (a *attempt) Phase(name string) (end func()) {
@@ -609,15 +610,6 @@ func (a *attempt) CapWorkers(declared int) int {
 		return min(declared, dial.ParallelismCap)
 	}
 	return declared
-}
-
-// AwaitUnpaused parks an item on the executor's pause gate, except in a run
-// of a RunWhilePaused kind (F7-09 R24), which the pause does not hold.
-func (a *attempt) AwaitUnpaused(ctx context.Context) error {
-	if a.e.whilePaused[a.d.kind] {
-		return nil
-	}
-	return a.e.awaitUnpaused(ctx)
 }
 
 func (a *attempt) AcquireCPU(ctx context.Context) (func(), error) { return a.e.cpu.acquire(ctx) }

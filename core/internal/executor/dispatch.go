@@ -29,6 +29,7 @@ const (
 	deferZombieCap = "zombie_cap"
 	deferStandDown = "standdown"
 	deferPaused    = "paused"
+	deferGuarded   = "guaranteed" // a Guaranteed run (the backup) is running
 	deferHeld      = "held"
 	// deferRefLock: an ID subject of the run is ref-locked by another run (an
 	// item of a PerItem run, say); the claim never waits on a lock, so the run
@@ -219,6 +220,9 @@ func (e *executor) gate(c candidate, ws []entity.Ref) (string, blocker, bool) {
 	defer e.mu.Unlock()
 	if e.paused && !e.whilePaused[c.d.kind] {
 		return deferPaused, blocker{}, true
+	}
+	if e.guard != nil && !e.passesGuard(c.d, c.rec) {
+		return deferGuarded, blocker{id: e.guard.id, kind: e.guard.rec.Kind}, true
 	}
 	if _, inProc := e.running[c.rec.ID]; inProc {
 		return "", blocker{}, true // a zombie of this run's last attempt, or a claim in flight
@@ -599,7 +603,7 @@ func (e *executor) startAttempt(a *attempt, rec tasks.RunRecord) {
 	deadline := start.Add(a.d.timeout)
 	zeroFrom := e.zeroFrom(a.id, rec.Attempt)
 	base, cancel := context.WithCancelCause(context.WithoutCancel(e.bgCtx))
-	ctx, stop := context.WithDeadlineCause(context.WithValue(base, runKey{}, runInfo{id: a.id, module: a.d.module, kind: a.d.kind, origin: rec.Origin, windowChecked: rec.WindowChecked, childrenChecked: rec.ChildrenChecked, grants: rec.Grants}), deadline, tasks.ErrTimedOut)
+	ctx, stop := newRunDeadline(context.WithValue(base, runKey{}, runInfo{id: a.id, module: a.d.module, kind: a.d.kind, origin: rec.Origin, windowChecked: rec.WindowChecked, childrenChecked: rec.ChildrenChecked, grants: rec.Grants}), deadline)
 	a.lastReport.Store(start.UnixNano())
 	// Publish every field the gates, cancel, the watchdog and the metrics
 	// callback read in one critical section: they read them under e.mu
@@ -614,11 +618,12 @@ func (e *executor) startAttempt(a *attempt, rec tasks.RunRecord) {
 		return
 	}
 	a.rec, a.n, a.fence = rec, rec.Attempt, rec.FenceEpoch
-	a.start, a.deadline, a.zeroFrom = start, deadline, zeroFrom
+	a.start, a.deadline, a.zeroFrom = start, ctx, zeroFrom
 	a.resumed = rec.Attempt > 1 && rec.Attempt != zeroFrom
 	a.ctx = ctx
 	a.cancel = func(cause error) { cancel(cause); stop() }
 	a.live = true
+	guarded := e.guardStartedLocked(a)
 	a.pmu.Lock()
 	// The run's stored progress is where a resumed attempt starts, so one
 	// that reports nothing does not zero it at its end (ResumeFromZero's
@@ -632,6 +637,10 @@ func (e *executor) startAttempt(a *attempt, rec tasks.RunRecord) {
 	}
 	e.ins.runStarted(a)
 	e.bg.Add(1)
+	if guarded {
+		e.bg.Add(1)
+		go e.watchGuard(a)
+	}
 	go a.supervise()
 	go a.run(pending == nil)
 }
@@ -670,6 +679,7 @@ func (e *executor) attemptExited(a *attempt) {
 	e.releaseHolds(a)
 	e.mu.Lock()
 	a.exited = true
+	e.guardEndedLocked(a)
 	if e.running[a.id] == a {
 		delete(e.running, a.id)
 	}
@@ -703,6 +713,7 @@ func (e *executor) abandon(a *attempt, state tasks.RunState, reason string) {
 		return
 	}
 	a.zombie = true
+	e.guardEndedLocked(a)
 	e.zombies[a.d.module]++
 	e.mu.Unlock()
 	edit := func(cur tasks.RunRecord) (tasks.RunRecord, tasks.RunEvent, error) {
@@ -805,26 +816,7 @@ func (e *executor) setPaused(p bool) {
 		return
 	}
 	e.paused = p
-	if p {
-		e.unpaused = make(chan struct{})
-	} else {
-		close(e.unpaused)
-	}
-}
-
-// awaitUnpaused parks a caller (an item before its clock starts) while the
-// executor is paused. A run of a RunWhilePaused kind never calls it: its
-// attempt's AwaitUnpaused returns at once (attempt.go).
-func (e *executor) awaitUnpaused(ctx context.Context) error {
-	e.mu.Lock()
-	ch := e.unpaused
-	e.mu.Unlock()
-	select {
-	case <-ch:
-		return nil
-	case <-ctx.Done():
-		return context.Cause(ctx)
-	}
+	e.gateChangedLocked()
 }
 
 // awaitRelaysPerLimit is how many times per ProgressTimeout await stamps
