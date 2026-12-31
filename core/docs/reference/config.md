@@ -30,6 +30,11 @@ Protection says who may change it. Secrets never carry a default here.
 | `core.audit.retention.max_age` | string | `"8760h"` | live | admin |  |
 | `core.audit.retention.max_records` | integer | `1000000` | live | admin |  |
 | `core.audit.schedules.prune` | object | `{"enabled":true,"every":"24h"}` | live | none |  |
+| `core.auth.apikey.block.ai` | boolean | `false` | live | admin |  |
+| `core.auth.apikey.block.bootstrap` | boolean | `false` | live | admin |  |
+| `core.auth.apikey.block.imported` | boolean | `false` | live | admin |  |
+| `core.auth.apikey.block.personal` | boolean | `false` | live | admin |  |
+| `core.auth.apikey.block.startup` | boolean | `false` | live | admin |  |
 | `core.auth.apikey.default_ttl` | string | `"720h"` | live | none |  |
 | `core.auth.apikey.max_ttl` | string | `"26304h"` | live | admin |  |
 | `core.auth.bootstrap.enabled` | boolean | `true` | restart | admin |  |

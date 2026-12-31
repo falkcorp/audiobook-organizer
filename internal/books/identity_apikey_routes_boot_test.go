@@ -197,6 +197,43 @@ func TestAPIKeyRoutes_UnderIdentity(t *testing.T) {
 		require.True(t, strings.HasPrefix(listed[res.ID].Identifier, "mck_"))
 	})
 
+	t.Run("an AI app's key has its own prefix, signs in as an API key and is blocked with its kind", func(t *testing.T) {
+		code, res, raw := v1Create(t, r, map[string]any{"name": "oracle-ai", "kind": "ai", "scopes": []string{"library.view"}}, bruce, "")
+		require.Equal(t, http.StatusCreated, code, raw)
+		require.True(t, strings.HasPrefix(res.Token, "mcp_"), res.Token[:4])
+		code, method := keyCoreMe(t, r, res.Token)
+		require.Equal(t, http.StatusOK, code)
+		require.Equal(t, "api_key", method)
+		code, body := absProgress(t, r, book, res.Token)
+		require.Equal(t, http.StatusOK, code, body)
+
+		set := func(key string, v any) {
+			rec := coreDo(t, r, http.MethodPatch, "/api/core/v1/settings", map[string]any{"set": map[string]any{key: v}}, bruce.cookie, "")
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		}
+		// A look-only key stays look-only over MCP, whatever its prefix.
+		set("modules.books.mcp.enabled", true)
+		rec := coreDo(t, r, http.MethodPost, "/api/v1/mcp", map[string]any{
+			"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": "whoami", "arguments": map[string]any{}},
+		}, nil, res.Token)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		require.Contains(t, rec.Body.String(), "mark_books: this API key can only look")
+
+		set("core.auth.apikey.block.ai", true)
+		code, _ = keyCoreMe(t, r, res.Token)
+		require.Equal(t, http.StatusUnauthorized, code)
+		code, body = absProgress(t, r, book, res.Token)
+		require.Equal(t, http.StatusUnauthorized, code, body)
+		code, _ = keyCoreMe(t, r, h.limited.raw)
+		require.Equal(t, http.StatusOK, code, "another kind of key was blocked")
+		set("core.auth.apikey.block.ai", false)
+		code, _ = keyCoreMe(t, r, res.Token)
+		require.Equal(t, http.StatusOK, code)
+
+		code, _, raw = v1Create(t, r, map[string]any{"name": "x", "kind": "startup"}, bruce, "")
+		require.Equal(t, http.StatusBadRequest, code, raw)
+	})
+
 	t.Run("an explicit library.view key reaches ABS progress through the ambient grant", func(t *testing.T) {
 		res := mustCreate(t, r, map[string]any{"name": "batarang-view", "scopes": []string{"library.view"}}, lucius, "")
 		require.Equal(t, []string{"library.view"}, res.Scopes)

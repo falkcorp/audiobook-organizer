@@ -7728,12 +7728,18 @@ export async function resetAcoustIDFingerprints(): Promise<{
 
 // ── API Key management ────────────────────────────────────────────────────────
 
+export type APIKeyKind = 'personal' | 'ai' | 'bootstrap' | 'startup' | 'imported';
+
 export interface APIKey {
   id: string;
   user_id: string;
   name: string;
   scopes: string[];
-  status: 'active' | 'inactive' | 'revoked';
+  status: 'active' | 'inactive' | 'needs_confirmation' | 'expired' | 'revoked';
+  /** The sort of key; each has its own prefix (core auth KeyKind). */
+  kind?: APIKeyKind;
+  /** The server made it by itself; only live ones are listed, under All Keys. */
+  automatic?: boolean;
   created_at: string;
   last_used_at?: string;
   last_used_ip?: string;
@@ -7754,6 +7760,8 @@ export interface CreateAPIKeyRequest {
   /** Optional: at most 1024 characters, one line (core refuses a control character). */
   description?: string;
   scopes?: string[];
+  /** 'ai' for a key an AI app signs in with (mcp_); left out for any other. */
+  kind?: 'personal' | 'ai';
   // The expiry: expires_in_days (1 to 1096; 0 is the default) or expires_at
   // (an RFC 3339 instant at most 1096 days out), never both; neither is the
   // 30-day default.
@@ -7834,6 +7842,36 @@ export async function revokeAPIKey(id: string): Promise<void> {
   if (!response.ok) {
     throw await buildApiError(response, 'Failed to revoke API key');
   }
+}
+
+const KEY_BLOCK_PREFIX = 'core.auth.apikey.block.';
+
+/** Which kinds of key the server refuses. Rejects for a caller who may not read core's settings. */
+export async function getBlockedKeyKinds(): Promise<Record<APIKeyKind, boolean>> {
+  const response = await apiFetch('/api/core/v1/settings');
+  if (!response.ok) throw await buildApiError(response, 'Failed to read the key switches');
+  const settings = (await response.json()) as Record<string, { effective?: unknown }>;
+  const on = (kind: APIKeyKind) => {
+    const state = settings[KEY_BLOCK_PREFIX + kind];
+    if (!state) throw new Error('This server has no key switches');
+    return state.effective === true;
+  };
+  return {
+    personal: on('personal'),
+    ai: on('ai'),
+    bootstrap: on('bootstrap'),
+    startup: on('startup'),
+    imported: on('imported'),
+  };
+}
+
+export async function setKeyKindBlocked(kind: APIKeyKind, blocked: boolean): Promise<void> {
+  const response = await apiFetch('/api/core/v1/settings', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ set: { [KEY_BLOCK_PREFIX + kind]: blocked } }),
+  });
+  if (!response.ok) throw await buildApiError(response, 'Failed to change the key switch');
 }
 
 // Cache stats types and functions

@@ -37,6 +37,7 @@ export function ConnectAIApp({ access, onKeyMade }: { access: AIAccess; onKeyMad
           name: `${choice.label}, ${day}`,
           scopes: [...choice.scopes],
           expires_in_days: KEY_DAYS,
+          kind: 'ai',
         })
       );
       onKeyMade?.();

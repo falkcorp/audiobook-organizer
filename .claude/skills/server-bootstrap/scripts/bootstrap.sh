@@ -6,7 +6,7 @@
 #   HEAD mode      journal has "Emergency access token written"
 #                  -> POST /api/v1/auth/bootstrap, key at .data.api_key
 #   identity mode  journal has "auth: bootstrap token written"
-#                  -> POST /api/core/v1/auth/bootstrap, key at .key (mck_ core key)
+#                  -> POST /api/core/v1/auth/bootstrap, key at .key (mca_ core key)
 # Requires: ssh, curl, jq. Never derive the token path from a bare token_file=
 # grep: the startup read-only key logs one too (.readonly-key, library.view).
 

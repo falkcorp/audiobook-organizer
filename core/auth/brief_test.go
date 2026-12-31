@@ -25,7 +25,7 @@ import (
 // test files do not already carry, and the service-level guards the F4-02a
 // mutant sweep found unpinned.
 
-var nativeKinds = []auth.CredentialKind{auth.KindSession, auth.KindKey, auth.KindBootstrap, auth.KindInvite, auth.KindTempLogin}
+var nativeKinds = []auth.CredentialKind{auth.KindSession, auth.KindKey, auth.KindBootstrap, auth.KindInvite, auth.KindTempLogin, auth.KindAIKey, auth.KindBootstrapKey, auth.KindStartupKey}
 
 // crcOracle is the checksum written out independently of credential.go, as a
 // secret scanner would compute it: the CRC32 (IEEE) of everything before the

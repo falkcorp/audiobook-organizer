@@ -85,6 +85,7 @@ const (
 	actionAPIKeyCreate   = "core.apikey.create"
 	actionAPIKeyStatus   = "core.apikey.set_status"
 	actionAPIKeyRevoke   = "core.apikey.revoke"
+	actionAPIKeyExpire   = "core.apikey.expire"
 	actionSessionRevoke  = "core.session.revoke"
 	reasonNotInteractive = "not_interactive"
 )
@@ -197,6 +198,9 @@ type Settings struct {
 	// the start-up read-only key BootWrites mints (§4.6 item 6).
 	ReadOnlyKey       bool
 	ReadOnlyKeyScopes []rbac.Permission
+	// BlockedKeyKinds are the key kinds core.auth.apikey.block refuses, read
+	// live: every key of a listed kind is refused as if revoked.
+	BlockedKeyKinds []KeyKind
 	// ExtensionMaxAge is core.auth.extension_max_age: how long after its
 	// AuthTime an identity extension's principal stands when the extension
 	// asserts no ExpiresAt. Zero or negative takes the 24 h default and a value

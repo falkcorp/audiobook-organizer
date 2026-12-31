@@ -504,7 +504,7 @@ func TestNew_RequiresDepsAndWritesNothing(t *testing.T) {
 func TestNew_RefusesAnImportedPrefixOverlappingANativeOne(t *testing.T) {
 	f := newFx(t)
 	deps := auth.Deps{Store: f.st, Rehasher: f.st, NewBatch: f.st.NewBatch, RBAC: f.rb, Audit: f.audit, Revocations: f.jrnl}
-	for _, p := range []string{"", "mcs_", "mck_", "mcb_x", "mc", "m"} {
+	for _, p := range []string{"", "mcs_", "mck_", "mcp_", "mca_", "mcr_", "mcb_x", "mc", "m"} {
 		if _, err := auth.New(context.Background(), auth.Options{ImportedKeyPrefixes: []string{"abk_", p}}, deps); !errors.Is(err, auth.ErrBadInput) {
 			t.Errorf("imported prefix %q: New = %v, want ErrBadInput", p, err)
 		}

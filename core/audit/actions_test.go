@@ -212,7 +212,7 @@ func TestCoreActions_EveryActionIsClassified(t *testing.T) {
 // written out here, not derived from the table, so moving one fails a test.
 func TestCoreActions_CredentialAndIdentityActionsAreUserScoped(t *testing.T) {
 	scoped := []string{
-		"core.apikey.create", "core.apikey.require_confirmation", "core.apikey.revoke", "core.apikey.set_status",
+		"core.apikey.create", "core.apikey.expire", "core.apikey.require_confirmation", "core.apikey.revoke", "core.apikey.set_status",
 		"core.auth.login", "core.auth.logout", "core.auth.setup",
 		"core.bootstrap.redeem",
 		"core.identity.displace", "core.identity.link", "core.identity.unlink",
