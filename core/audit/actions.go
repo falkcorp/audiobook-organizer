@@ -35,6 +35,7 @@ type actionRow struct {
 func coreActionTable() []actionRow {
 	return []actionRow{
 		{"core.apikey.create", UserScoped},
+		{"core.apikey.expire", UserScoped},
 		{"core.apikey.require_confirmation", UserScoped},
 		{"core.apikey.revoke", UserScoped},
 		{"core.apikey.set_status", UserScoped},

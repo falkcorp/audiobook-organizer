@@ -131,7 +131,7 @@ func (h *APIKeyHandler) createUnderIdentity(c *gin.Context, id *authbridge.Ident
 		return
 	}
 	raw, k, err := id.Admin.AdminCreateAPIKey(ctx, p, coreauth.KeySpec{
-		Owner: coreauth.UserID(target), Name: req.Name, Description: req.Description, Scopes: scopes, ExpiresAt: asked,
+		Owner: coreauth.UserID(target), Name: req.Name, Description: req.Description, Scopes: scopes, ExpiresAt: asked, Kind: coreauth.KeyKind(req.Kind),
 	})
 	if err != nil {
 		respondCoreKeyError(c, err, "failed to create api key")
@@ -156,7 +156,8 @@ func (h *APIKeyHandler) createUnderIdentity(c *gin.Context, id *authbridge.Ident
 }
 
 // listUnderIdentity is List under core identity: the caller's keys, or with
-// ?all=true and users.manage every key core lets the caller read.
+// ?all=true and users.manage every key core lets the caller read, the server's
+// own live ones included.
 func (h *APIKeyHandler) listUnderIdentity(c *gin.Context, id *authbridge.Identity, callerID string) {
 	p, ok := corePrincipal(c, id)
 	if !ok {
@@ -177,6 +178,12 @@ func (h *APIKeyHandler) listUnderIdentity(c *gin.Context, id *authbridge.Identit
 			}
 			respondCoreKeyError(c, err, "failed to list api keys")
 			return
+		}
+		// The server's own keys are listed only beside everyone's, and only
+		// while they live: each restart makes new ones, and the audit log
+		// keeps the ended ones.
+		if k.EffectiveKind().Automatic() && (!showAll || k.Ended(time.Now())) {
+			continue
 		}
 		username := ""
 		if showAll {
@@ -313,13 +320,25 @@ func coreAPIKeyResponse(k *coreauth.APIKey, username string, keys authbridge.Key
 	if k.Status == coreauth.KeyDisabled {
 		status = "inactive"
 	}
+	if k.Expired(time.Now()) {
+		status = "expired"
+	}
+	// An older automatic key still has an ordinary key's prefix.
 	prefix := string(coreauth.KindKey)
+	if p, ok := k.Kind.Prefix(); ok {
+		prefix = string(p)
+	}
 	if k.Imported {
 		prefix = "abk_"
 	}
+	kind := k.EffectiveKind()
 	ident := ""
 	if len(k.HashPrefix) >= 8 {
 		ident = prefix + k.HashPrefix[:8]
+	}
+	revoked := k.RevokedAt
+	if status == "expired" {
+		revoked = time.Time{}
 	}
 	at := func(t time.Time) *time.Time {
 		if t.IsZero() {
@@ -338,9 +357,9 @@ func coreAPIKeyResponse(k *coreauth.APIKey, username string, keys authbridge.Key
 	}
 	return APIKeyResponse{
 		ID: k.ID, UserID: string(k.Owner), Name: k.Name, Description: k.Description,
-		Scopes: keys.Atoms(k.Scopes), Status: status, CreatedAt: k.CreatedAt,
+		Scopes: keys.Atoms(k.Scopes), Status: status, Kind: string(kind), Automatic: kind.Automatic(), CreatedAt: k.CreatedAt,
 		LastUsedAt: at(k.LastUsedAt), LastUsedIP: ip, UseCount: k.UseCount,
-		ExpiresAt: at(k.ExpiresAt), RevokedAt: at(k.RevokedAt),
+		ExpiresAt: at(k.ExpiresAt), RevokedAt: at(revoked),
 		Identifier: ident, DaysSinceLastUse: daysSince, NeverUsed: k.LastUsedAt.IsZero(),
 		Username: username,
 	}

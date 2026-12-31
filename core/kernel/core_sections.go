@@ -515,6 +515,17 @@ type authPassword struct {
 type authAPIKey struct {
 	DefaultTTL config.Duration `json:"default_ttl"`
 	MaxTTL     config.Duration `json:"max_ttl" protect:"admin"`
+	Block      authKeyBlock    `json:"block"`
+}
+
+// authKeyBlock is core.auth.apikey.block: each switch refuses every key of one
+// kind (auth.KeyKind) while it is on, without changing the keys.
+type authKeyBlock struct {
+	Personal  bool `json:"personal" protect:"admin"`
+	AI        bool `json:"ai" protect:"admin"`
+	Bootstrap bool `json:"bootstrap" protect:"admin"`
+	Startup   bool `json:"startup" protect:"admin"`
+	Imported  bool `json:"imported" protect:"admin"`
 }
 
 type authBootstrap struct {

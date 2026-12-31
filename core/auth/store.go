@@ -17,7 +17,7 @@ import (
 // implementation, core/internal/authstore, keeps every record in the core
 // keyspace c/auth/ (§11 "Native store"), and it is the only implementation the
 // kernel builds. A credential crosses the interface as the raw presented
-// value: the store mints mcs_/mck_/mcb_/mci_/mct_ values and keeps only their
+// value: the store mints mcs_, mcb_, mci_, mct_ and API key (APIKeyPrefixes) values and keeps only their
 // SHA-256 (§4.1). Core enforces its invariants above the interface:
 // never-empty key scopes, status, epoch and expiry checks, dominance.
 // auth/authtest.StoreSuite is the conformance suite. Every write takes the
@@ -173,7 +173,7 @@ type SessionStore interface {
 
 // APIKeyStore is the API-key family of Store (§4.4).
 type APIKeyStore interface {
-	IssueKey(b *storage.Batch, k *APIKey) (raw Token, err error) // mints an mck_ key
+	IssueKey(b *storage.Batch, k *APIKey) (raw Token, err error) // mints a key with k.Kind's prefix
 	PutAPIKey(b *storage.Batch, k *APIKey) error                 // status, expiry, name
 	// TouchAPIKey records a key's last use (last_used_at, last_used_ip,
 	// use_count), changes only those fields and stages nothing for an absent,

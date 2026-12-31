@@ -869,6 +869,7 @@ func (s *Server) afterListen() {
 				select {
 				case <-sessionCleanupTicker.C:
 					pruneExpiredSessions(s.Ops(), sessionLog, time.Now())
+					s.closeExpiredKeys(sessionLog)
 				case <-shutdown:
 					return
 				}
@@ -2898,6 +2899,23 @@ func pruneExpiredSessions(ops expiredSessionPruner, sessionLog *logger.StandardL
 		sessionLog.Warn("failed to clean up expired ABS sessions: %v", err)
 	} else if deletedABS > 0 {
 		sessionLog.Info("cleaned up %d expired/revoked ABS sessions", deletedABS)
+	}
+}
+
+// closeExpiredKeys closes the records of API keys that ran out, which would
+// otherwise stay stored as active for good.
+func (s *Server) closeExpiredKeys(log *logger.StandardLogger) {
+	if s.identity == nil || s.identity.Admin == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	n, err := s.identity.Admin.CloseExpiredKeys(ctx)
+	if err != nil {
+		log.Warn("failed to close expired API keys: %v", err)
+	}
+	if n > 0 {
+		log.Info("closed %d expired API keys", n)
 	}
 }
 

@@ -131,7 +131,7 @@ func loopback() auth.ClientInfo {
 }
 
 // TestBootstrapRedeemedOnce (§4.6 item 2): a bootstrap token exchanges for
-// one mck_ key scoped core:admin once. On an empty store it creates "admin"
+// one mca_ key scoped core:admin once. On an empty store it creates "admin"
 // with role admin and a generated password returned once; the key, the
 // password and the audit record never carry the token.
 func TestBootstrapRedeemedOnce(t *testing.T) {
@@ -149,8 +149,8 @@ func TestBootstrapRedeemedOnce(t *testing.T) {
 	if res.GeneratedPassword == "" || len(res.GeneratedPassword) < 24 {
 		t.Fatalf("generated password %q, want 24 or more characters", res.GeneratedPassword)
 	}
-	if err := auth.ParseCredential(auth.KindKey, res.Key); err != nil {
-		t.Fatalf("key %q is not an mck_ credential: %v", res.Key, err)
+	if err := auth.ParseCredential(auth.KindBootstrapKey, res.Key); err != nil {
+		t.Fatalf("key %q is not an mca_ credential: %v", res.Key, err)
 	}
 	if !f.svc.HasUsers() {
 		t.Fatal("HasUsers is false after bootstrap created the admin")

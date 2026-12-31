@@ -98,6 +98,9 @@ claude mcp add --scope user --transport http audiobooks https://books.example.co
 
 To change to another key, first run `claude mcp remove --scope user audiobooks`.
 
+An AI app's key starts with `mcp_`, so an admin can tell these keys apart and refuse them all with one
+switch (Settings, API Keys, All Keys).
+
 You can also make the key yourself in the API key dialog: "AI, read only", "AI, playlists" and
 "AI, editor" fill in the scopes. A key can only have scopes your role has. With "AI, read only"
 (`library.view` and nothing else) the app is offered no tool that changes anything, so it cannot

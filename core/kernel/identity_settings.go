@@ -110,6 +110,7 @@ func authSettingsFrom(s *authSettings, ownerSet, remoteSet bool, appID string) a
 		MinPasswordLength:   s.Password.MinLength,
 		KeyDefaultTTL:       time.Duration(s.APIKey.DefaultTTL),
 		KeyMaxTTL:           time.Duration(s.APIKey.MaxTTL),
+		BlockedKeyKinds:     s.APIKey.Block.kinds(),
 		BootstrapEnabled:    new(s.Bootstrap.Enabled),
 		BootstrapKeyTTL:     time.Duration(s.Bootstrap.KeyTTL),
 		ReadOnlyKey:         s.Bootstrap.ReadonlyKey.Enabled,
@@ -158,6 +159,23 @@ func permissions(ss []string) []rbac.Permission {
 	out := make([]rbac.Permission, len(ss))
 	for i, s := range ss {
 		out[i] = rbac.Permission(s)
+	}
+	return out
+}
+
+// kinds is the kinds of key the switches refuse.
+func (b authKeyBlock) kinds() []auth.KeyKind {
+	var out []auth.KeyKind
+	for _, r := range []struct {
+		on   bool
+		kind auth.KeyKind
+	}{
+		{b.Personal, auth.KeyPersonal}, {b.AI, auth.KeyAIApp}, {b.Bootstrap, auth.KeyBootstrap},
+		{b.Startup, auth.KeyStartup}, {b.Imported, auth.KeyImported},
+	} {
+		if r.on {
+			out = append(out, r.kind)
+		}
 	}
 	return out
 }

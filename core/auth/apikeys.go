@@ -17,7 +17,7 @@ import (
 	"github.com/falkcorp/mediacore/storage"
 )
 
-// CreateAPIKey mints an mck_ key (§4.4). spec.Scopes is required, non-empty
+// CreateAPIKey mints a personal (mck_) or AI-app (mcp_) key, by spec.Kind (§4.4). spec.Scopes is required, non-empty
 // and wildcard-free, and every scope must be held, at this moment, by the
 // actor's effective set: its roles as stored now, intersected with its own
 // key's scopes when it presented a key. An empty effective set admits no
@@ -41,6 +41,14 @@ func (s *Service) CreateAPIKey(ctx context.Context, actor *Principal, spec KeySp
 	}
 	if err := CheckKeyDescription(spec.Description); err != nil {
 		return "", nil, fmt.Errorf("%w: %w", ErrBadInput, err)
+	}
+	kind := spec.Kind
+	switch kind {
+	case "":
+		kind = KeyPersonal
+	case KeyPersonal, KeyAIApp:
+	default:
+		return "", nil, fmt.Errorf("%w: a key of kind %q cannot be asked for", ErrBadInput, kind)
 	}
 	scopes := slices.Clone(spec.Scopes)
 	slices.Sort(scopes)
@@ -81,12 +89,21 @@ func (s *Service) CreateAPIKey(ctx context.Context, actor *Principal, spec KeySp
 	if err != nil {
 		return "", nil, err
 	}
-	if _, isKey := actor.keyRef(); isKey {
+	if keyID, isKey := actor.keyRef(); isKey {
 		if owner != self {
 			return "", nil, fmt.Errorf("%w: a key-authenticated caller mints keys only for itself", ErrDenied)
 		}
 		if expires.After(keyExpiry) {
 			expires = keyExpiry
+		}
+		// A key made with a key is of that key's kind: otherwise blocking a
+		// kind would leave the keys it handed out working.
+		parent, err := s.d.Store.APIKeyByID(ctx, keyID)
+		if err != nil {
+			return "", nil, err
+		}
+		if pk := parent.EffectiveKind(); pk != KeyPersonal && pk != KeyImported {
+			kind = pk
 		}
 	}
 	for _, p := range scopes {
@@ -115,7 +132,7 @@ func (s *Service) CreateAPIKey(ctx context.Context, actor *Principal, spec KeySp
 		}
 	}
 
-	key := &APIKey{Owner: owner, Name: spec.Name, Description: spec.Description, Scopes: scopes, Status: KeyActive, CreatedAt: now, ExpiresAt: expires}
+	key := &APIKey{Kind: kind, Owner: owner, Name: spec.Name, Description: spec.Description, Scopes: scopes, Status: KeyActive, CreatedAt: now, ExpiresAt: expires}
 	var raw string
 	err = s.commitRetrying(ctx, func(b *storage.Batch) error {
 		k := *key
@@ -126,7 +143,7 @@ func (s *Service) CreateAPIKey(ctx context.Context, actor *Principal, spec KeySp
 		}
 		if err := s.d.Audit.RecordIn(ctx, b, audit.Event{
 			Action: actionAPIKeyCreate, Outcome: audit.Success, Target: ref(refKindAPIKey, k.ID),
-			Details: map[string]any{"owner": string(owner), "scopes": scopeStrings(scopes)},
+			Details: map[string]any{"owner": string(owner), "scopes": scopeStrings(scopes), "kind": string(kind)},
 		}); err != nil {
 			return err
 		}
@@ -157,7 +174,7 @@ func (s *Service) effectiveSet(ctx context.Context, actor *Principal) (rbac.Chec
 		if err != nil {
 			return nil, time.Time{}, err
 		}
-		if err := keyUsable(k, s.now()); err != nil {
+		if err := s.keyUsable(k, s.now()); err != nil {
 			return nil, time.Time{}, err
 		}
 		if len(k.Scopes) == 0 { // never stored (R3-1); refused before Compile all the same
@@ -168,8 +185,17 @@ func (s *Service) effectiveSet(ctx context.Context, actor *Principal) (rbac.Chec
 	return s.d.RBAC.Compile(in), expiry, nil
 }
 
-// keyUsable is the key half of stage 12's success rule: active and
-// unexpired.
+// keyUsable is the key half of stage 12's success rule: of a kind that is not
+// blocked (core.auth.apikey.block), active and unexpired. A blocked key is not
+// changed: lifting the block lets it work again.
+func (s *Service) keyUsable(k *APIKey, now time.Time) error {
+	if kind := k.EffectiveKind(); slices.Contains(s.settings().BlockedKeyKinds, kind) {
+		return fmt.Errorf("%w: key %s: %s keys are blocked", ErrRevoked, k.ID, kind)
+	}
+	return keyUsable(k, now)
+}
+
+// keyUsable is the stored half of the rule: active and unexpired.
 func keyUsable(k *APIKey, now time.Time) error {
 	switch k.Status {
 	case KeyActive:
@@ -324,7 +350,7 @@ func (s *Service) CheckCredentialFor(p *Principal, perm rbac.Requirement) error 
 		if err != nil {
 			return fmt.Errorf("%w: %w", ErrStoreUnavailable, err)
 		}
-		if err := keyUsable(k, s.now()); err != nil {
+		if err := s.keyUsable(k, s.now()); err != nil {
 			return err
 		}
 	}

@@ -179,6 +179,7 @@ var ownerKeys = []string{
 	"core.auth.session.ttl", "core.auth.session.remember_ttl", "core.auth.session.idle_timeout",
 	"core.auth.session.cookie_name", "core.auth.session.cookie_host_prefix",
 	"core.auth.password.min_length", "core.auth.apikey.default_ttl", "core.auth.apikey.max_ttl",
+	"core.auth.apikey.block.personal", "core.auth.apikey.block.ai", "core.auth.apikey.block.bootstrap", "core.auth.apikey.block.startup", "core.auth.apikey.block.imported",
 	"core.auth.bootstrap.enabled", "core.auth.bootstrap.token_ttl", "core.auth.bootstrap.key_ttl",
 	"core.auth.bootstrap.readonly_key.enabled", "core.auth.bootstrap.readonly_key.scopes",
 	"core.auth.setup_requires_token", "core.auth.extension_max_age",

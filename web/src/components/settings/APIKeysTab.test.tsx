@@ -8,7 +8,13 @@ import { APIKeysTab } from './APIKeysTab';
 
 vi.mock('../../services/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../services/api')>();
-  return { ...actual, listAPIKeys: vi.fn(), createAPIKey: vi.fn() };
+  return {
+    ...actual,
+    listAPIKeys: vi.fn(),
+    createAPIKey: vi.fn(),
+    getBlockedKeyKinds: vi.fn(),
+    setKeyKindBlocked: vi.fn(),
+  };
 });
 
 const HOUR = 3_600_000;
@@ -195,5 +201,77 @@ describe('APIKeysTab custom expiry date', () => {
       scopes: [],
       expires_in_days: 90,
     });
+  });
+});
+
+describe('APIKeysTab key types', () => {
+  beforeEach(() => {
+    vi.mocked(api.listAPIKeys).mockReset();
+    vi.mocked(api.createAPIKey).mockReset();
+    vi.mocked(api.getBlockedKeyKinds).mockReset();
+    vi.mocked(api.setKeyKindBlocked).mockReset();
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('says expired, not active, for a key that ran out, and offers no actions on it', async () => {
+    vi.mocked(api.listAPIKeys).mockResolvedValue([
+      key({ status: 'active', expires_at: new Date(Date.now() - HOUR).toISOString() }),
+    ]);
+    render(<APIKeysTab />);
+    expect(await screen.findByText('expired')).toBeInTheDocument();
+    expect(screen.queryByText('active')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Revoke permanently')).not.toBeInTheDocument();
+  });
+
+  it('makes an AI key when an AI preset is picked', async () => {
+    vi.mocked(api.listAPIKeys).mockResolvedValue([]);
+    vi.mocked(api.createAPIKey).mockResolvedValue({
+      id: 'k1',
+      name: 'n',
+      token: 't',
+      scopes: [],
+      created_at: '',
+    });
+    render(<APIKeysTab />);
+    fireEvent.click(await screen.findByRole('button', { name: /create api key/i }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText(/^name/i), { target: { value: 'n' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'AI, read only' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: /^create$/i }));
+    await waitFor(() =>
+      expect(api.createAPIKey).toHaveBeenCalledWith(expect.objectContaining({ kind: 'ai' }))
+    );
+  });
+
+  it('blocks a whole type under All Keys, after asking', async () => {
+    vi.mocked(api.listAPIKeys).mockResolvedValue([]);
+    vi.mocked(api.getBlockedKeyKinds).mockResolvedValue({
+      personal: false,
+      ai: false,
+      bootstrap: false,
+      startup: false,
+      imported: false,
+    });
+    vi.mocked(api.setKeyKindBlocked).mockResolvedValue();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true);
+    render(<APIKeysTab />);
+    expect(api.getBlockedKeyKinds).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByLabelText('All Keys'));
+    const startup = await screen.findByLabelText('Start-up read-only (mcr_)');
+    fireEvent.click(startup);
+    expect(api.setKeyKindBlocked).not.toHaveBeenCalled();
+    fireEvent.click(startup);
+    await waitFor(() => expect(startup).toBeChecked());
+    expect(api.setKeyKindBlocked).toHaveBeenCalledWith('startup', true);
+    expect(confirm).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows no switches to someone who may not read them', async () => {
+    vi.mocked(api.listAPIKeys).mockResolvedValue([]);
+    vi.mocked(api.getBlockedKeyKinds).mockRejectedValue(new Error('403'));
+    render(<APIKeysTab />);
+    fireEvent.click(await screen.findByLabelText('All Keys'));
+    await waitFor(() => expect(api.getBlockedKeyKinds).toHaveBeenCalled());
+    expect(screen.queryByText('Block every key of a type')).not.toBeInTheDocument();
   });
 });

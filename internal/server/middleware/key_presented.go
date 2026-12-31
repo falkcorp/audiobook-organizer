@@ -8,12 +8,8 @@ import (
 	"strings"
 )
 
-// apiKeyPrefixes are the shapes of API key core admits: its own, and the keys
-// books imported at the identity cutover.
-var apiKeyPrefixes = []string{"mck_", "abk_"}
-
 func isAPIKey(tok string) bool {
-	for _, p := range apiKeyPrefixes {
+	for _, p := range absIdentityKeyPrefixes {
 		if strings.HasPrefix(tok, p) {
 			return true
 		}

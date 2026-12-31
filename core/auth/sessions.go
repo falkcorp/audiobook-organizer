@@ -354,7 +354,7 @@ func (s *Service) stands(ctx context.Context, p *Principal) (*User, *APIKey, err
 		if k.Owner != u.ID {
 			return nil, nil, fmt.Errorf("%w: key %s is not %s's", ErrRevoked, keyID, u.ID)
 		}
-		if err := keyUsable(k, now); err != nil {
+		if err := s.keyUsable(k, now); err != nil {
 			return nil, nil, err
 		}
 		return u, k, nil

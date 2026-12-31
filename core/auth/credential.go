@@ -36,6 +36,12 @@ const (
 	KindBootstrap CredentialKind = "mcb_"
 	KindInvite    CredentialKind = "mci_"
 	KindTempLogin CredentialKind = "mct_"
+
+	// The other API key prefixes: one per KeyKind (key_kind.go), so a value
+	// says which sort of key it is and a whole sort can be found or blocked.
+	KindAIKey        CredentialKind = "mcp_" // a person's key for an AI app
+	KindBootstrapKey CredentialKind = "mca_" // the admin key a bootstrap token buys
+	KindStartupKey   CredentialKind = "mcr_" // the start-up read-only key
 )
 
 const (
@@ -64,12 +70,27 @@ func MintCredential(kind CredentialKind) (Token, error) {
 	return Token(body + "_" + checksum(body)), nil
 }
 
-// nativeKinds are the five native prefixes.
-func nativeKinds() []CredentialKind {
-	return []CredentialKind{KindSession, KindKey, KindBootstrap, KindInvite, KindTempLogin}
+// APIKeyPrefixes are the native prefixes of an API key, whatever its KeyKind.
+func APIKeyPrefixes() []CredentialKind {
+	return []CredentialKind{KindKey, KindAIKey, KindBootstrapKey, KindStartupKey}
 }
 
-// native reports whether k is one of the five native prefixes.
+// apiKeyPrefix is the native API key prefix raw starts with, "" for none.
+func apiKeyPrefix(raw string) CredentialKind {
+	for _, k := range APIKeyPrefixes() {
+		if strings.HasPrefix(raw, string(k)) {
+			return k
+		}
+	}
+	return ""
+}
+
+// nativeKinds are the native prefixes.
+func nativeKinds() []CredentialKind {
+	return append([]CredentialKind{KindSession, KindBootstrap, KindInvite, KindTempLogin}, APIKeyPrefixes()...)
+}
+
+// native reports whether k is one of the native prefixes.
 func (k CredentialKind) native() bool { return slices.Contains(nativeKinds(), k) }
 
 // checksum is the base62 CRC32 (IEEE) of body, zero-padded to 6 characters.
