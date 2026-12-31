@@ -11,6 +11,7 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
+	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
 )
 
@@ -51,15 +52,18 @@ func vgMainBroken(ctx context.Context, store vgApplierStore, loader versionprima
 	if err != nil || s.ActiveFiles > 0 && s.FilesMissingOnDisk == 0 && s.FilesLost == 0 {
 		return false, err
 	}
-	if s.ActiveFiles == 0 {
+	files, err := store.GetBookFiles(mainID)
+	if err != nil {
+		return false, err
+	}
+	switch {
+	case len(files) == 0:
 		// No file record at all: the book's own path may still hold it.
-		files, err := store.GetBookFiles(mainID)
-		if err != nil {
-			return false, err
-		}
-		if _, serr := os.Stat(main.FilePath); len(files) == 0 && main.FilePath != "" && serr == nil {
+		if _, serr := os.Stat(main.FilePath); main.FilePath != "" && serr == nil {
 			return false, nil
 		}
+	case !slices.ContainsFunc(files, func(f database.BookFile) bool { return !vgOnDisk(&f) }):
+		return false, nil // only the missing marks are wrong
 	}
 	members, err := store.GetBooksByVersionGroup(gid)
 	if err != nil {

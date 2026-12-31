@@ -50,6 +50,12 @@ func TestVGPrimaryFixer_ReplacesAMainCopyWhoseFilesAreGone(t *testing.T) {
 	copyOf("disk", "DISK2", "organized", "false", 10, 0, true)
 	copyOf("fine", "FINE1", "organized", "true", 10, 0, true)
 	copyOf("fine", "FINE2", "organized", "false", 10, 0, true)
+	// Marked missing, but the files are there.
+	copyOf("marks", "MARKS1", "organized", "true", 10, 8, true)
+	copyOf("marks", "MARKS2", "organized", "false", 10, 0, true)
+	for i := range 8 {
+		require.NoError(t, os.WriteFile(filepath.Join(f.root, "Author", "MARKS1", fmt.Sprintf("%02d.mp3", i)), []byte("mp3"), 0o644))
+	}
 	// Both lost files, or the whole one is outside the library.
 	copyOf("both", "BOTH1", "organized", "true", 10, 8, true)
 	copyOf("both", "BOTH2", "organized", "false", 10, 8, true)
@@ -71,7 +77,7 @@ func TestVGPrimaryFixer_ReplacesAMainCopyWhoseFilesAreGone(t *testing.T) {
 	for _, r := range rows {
 		got[r.RowID] = r
 	}
-	require.Len(t, got, 4, "fine, both and source stay as they are: %v", got)
+	require.Len(t, got, 4, "fine, marks, both and source stay as they are: %v", got)
 	for gid, winner := range map[string]string{"most": "MOST2", "all": "ALL2", "disk": "DISK2", "unsure": "UNSURE2"} {
 		r := got[gid]
 		require.Empty(t, r.Skipped, gid)
