@@ -102,6 +102,10 @@ const (
 	// failure, or no measured duration at all. Later runs offer them again; see
 	// Request.RequireReadableAudio for what releases one.
 	OutcomeUnreadableAudio = "unreadable_audio"
+	// OutcomeNeedsMetadata counts books left where they are under
+	// Request.RequireConfirmedMetadata: no match was applied to them and nobody
+	// set their title, author or series.
+	OutcomeNeedsMetadata = "needs_metadata"
 	// OutcomeUnresolvedConflict covers occupied destinations this code does
 	// not decide: a directory book meeting a non-empty directory, a byte-equal
 	// occupant no other book row owns (nothing to link to), and two books that

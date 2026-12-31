@@ -34,6 +34,9 @@ const (
 	// HeldAudioCheck: a book that is not copied into the library because its audio
 	// did not pass the check before organizing.
 	HeldAudioCheck = "audio_check"
+	// HeldNeedsMetadata: a new book that is not copied into the library because
+	// its details are not confirmed (DetailsConfirmed).
+	HeldNeedsMetadata = "needs_metadata"
 )
 
 // HeldKindWaits reports a kind that settles without anybody's help.
@@ -51,7 +54,9 @@ type HeldNote struct {
 }
 
 // HeldImport is what a scan left in one folder for later, or a book organize did
-// not copy into the library, and why. It is for people to read: nothing decides by it.
+// not copy into the library, and why. It is for people to read; one decision
+// uses it: a scan still places a book that waited for its details (NeedsMetadata)
+// after the time it has for a new one.
 type HeldImport struct {
 	// Exactly one of Folder and BookID is set.
 	Folder string     `json:"folder,omitempty"`
@@ -71,6 +76,11 @@ func (h HeldImport) ID() string {
 		return "book:" + h.BookID
 	}
 	return "folder:" + ScanPendingID(filepath.Clean(h.Folder))
+}
+
+// NeedsMetadata reports a book that waits for its details to be confirmed.
+func (h HeldImport) NeedsMetadata() bool {
+	return h.BookID != "" && slices.ContainsFunc(h.Notes, func(n HeldNote) bool { return n.Kind == HeldNeedsMetadata })
 }
 
 // Waits reports that every note settles without anybody's help.

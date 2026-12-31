@@ -27,6 +27,8 @@ func TestLibraryOrganizeOp_OrganizesTheLibrary(t *testing.T) {
 		FilePath: srcPath,
 		Format:   "m4b",
 		AuthorID: &author.ID,
+
+		MetadataReviewStatus: new("matched"),
 	}
 	created, err := env.Store.CreateBook(book)
 	require.NoError(t, err)

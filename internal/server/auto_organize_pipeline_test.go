@@ -126,7 +126,7 @@ func TestAutoOrganizeHandsWorkToTheRealPipeline(t *testing.T) {
 	// known to read (Request.RequireReadableAudio), and no duration is that.
 	duration := 3600
 	book, err := store.CreateBook(&database.Book{
-		FilePath: bookPath, Title: "Some Title", AuthorID: &author.ID, Duration: &duration,
+		FilePath: bookPath, Title: "Some Title", AuthorID: &author.ID, Duration: &duration, MetadataReviewStatus: new("matched"),
 	})
 	require.NoError(t, err)
 
@@ -192,7 +192,7 @@ func TestAutoOrganizeHoldsBackABookWhoseAudioIsNotKnownToRead(t *testing.T) {
 	mk := func(file, title string, duration *int) *database.Book {
 		p := filepath.Join(src, file)
 		require.NoError(t, os.WriteFile(p, []byte("audio-bytes-"+file), 0o644))
-		b, cerr := store.CreateBook(&database.Book{FilePath: p, Title: title, AuthorID: &author.ID, Duration: duration})
+		b, cerr := store.CreateBook(&database.Book{FilePath: p, Title: title, AuthorID: &author.ID, Duration: duration, MetadataReviewStatus: new("matched")})
 		require.NoError(t, cerr)
 		return b
 	}
@@ -265,11 +265,19 @@ func TestScanOrganizesAMultiFileBookWithReadableAudio(t *testing.T) {
 	srv := &Server{store: store, organizeService: newOrganizeServiceForTest(t, store)}
 	svc := scanner.NewScanService(store)
 	svc.AutoOrganizeFn = srv.autoOrganizeScannedBooks
-	require.NoError(t, svc.PerformScan(context.Background(),
-		&scanner.ScanRequest{FolderPath: &folder}, logger.New("test")))
-
-	books, err := store.GetAllBooksCore(0, 0)
+	scan := func() []database.BookCore {
+		require.NoError(t, svc.PerformScan(context.Background(),
+			&scanner.ScanRequest{FolderPath: &folder}, logger.New("test")))
+		books, err := store.GetAllBooksCore(0, 0)
+		require.NoError(t, err)
+		return books
+	}
+	books := scan()
+	require.Len(t, books, 1, "a book nobody matched yet was copied into the library")
+	_, err := store.ModifyBook(books[0].ID, func(b *database.Book) error { b.MetadataReviewStatus = new("matched"); return nil })
 	require.NoError(t, err)
+
+	books = scan()
 	var scanned, copied *database.Book
 	for i := range books {
 		full, gerr := store.GetBookByID(books[i].ID)
@@ -387,6 +395,8 @@ func TestHeldBackBookIsConsideredAgainByTheNextScan(t *testing.T) {
 	books, err := store.GetAllBooksCore(0, 0)
 	require.NoError(t, err)
 	require.Len(t, books, 1)
+	_, err = store.ModifyBook(books[0].ID, func(b *database.Book) error { b.MetadataReviewStatus = new("matched"); return nil })
+	require.NoError(t, err)
 
 	config.SetForTest(func(c *config.Config) { c.AutoOrganize = true; c.OrganizationStrategy = "copy" })
 	seen = 0
@@ -436,7 +446,7 @@ func TestHeldBackBookWithATransientProbeFailureIsReleasedByTheHook(t *testing.T)
 	mk := func(file, title string, failedProbes int) *database.Book {
 		p := filepath.Join(src, file)
 		tooltest.WriteSilentAudio(t, p, 3)
-		b, cerr := store.CreateBook(&database.Book{FilePath: p, Title: title, AuthorID: &author.ID})
+		b, cerr := store.CreateBook(&database.Book{FilePath: p, Title: title, AuthorID: &author.ID, MetadataReviewStatus: new("matched")})
 		require.NoError(t, cerr)
 		f := &database.BookFile{BookID: b.ID, FilePath: p, TrackNumber: 1, Format: "mp3"}
 		for range failedProbes {
@@ -541,10 +551,10 @@ func TestAutoOrganizeLeavesOlderBooksWhereTheyAre(t *testing.T) {
 	})
 
 	var books []scanner.Book
-	mk := func(title string) *database.Book {
+	mk := func(title string, status *string) *database.Book {
 		p := filepath.Join(src, title+".mp3")
 		tooltest.WriteSilentAudio(t, p, 3)
-		b, cerr := store.CreateBook(&database.Book{FilePath: p, Title: title, AuthorID: &author.ID, Duration: new(3)})
+		b, cerr := store.CreateBook(&database.Book{FilePath: p, Title: title, AuthorID: &author.ID, Duration: new(3), MetadataReviewStatus: status})
 		require.NoError(t, cerr)
 		books = append(books, scanner.Book{FilePath: p})
 		return b
@@ -560,10 +570,11 @@ func TestAutoOrganizeLeavesOlderBooksWhereTheyAre(t *testing.T) {
 		srv.autoOrganizeScannedBooks(context.Background(), books, logger.New("test"))
 	}
 	t.Cleanup(func() { autoOrganizeNow = time.Now })
-	one, two := mk("Hush"), mk("Year One")
+	one, two := mk("Hush", nil), mk("Year One", new("matched"))
+	waits := mk("Knightfall", nil)
 
 	scanAfter(9)
-	for _, b := range []*database.Book{one, two} {
+	for _, b := range []*database.Book{one, two, waits} {
 		require.False(t, placed(b), "an older book was copied because its folder was read")
 		files, ferr := store.GetBookFiles(b.ID)
 		require.NoError(t, ferr)
@@ -577,4 +588,10 @@ func TestAutoOrganizeLeavesOlderBooksWhereTheyAre(t *testing.T) {
 
 	scanAfter(5)
 	require.True(t, placed(two), "a book held back since its import is still placed")
+	require.False(t, placed(waits), "a book nobody matched was placed")
+
+	_, err = store.ModifyBook(waits.ID, func(b *database.Book) error { b.MetadataReviewStatus = new("matched"); return nil })
+	require.NoError(t, err)
+	scanAfter(30)
+	require.True(t, placed(waits), "a book matched after its first week is never placed")
 }

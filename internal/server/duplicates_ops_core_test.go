@@ -633,13 +633,14 @@ func TestSeriesNormalizeCore(t *testing.T) {
 	newFake := func() *fakeNormalize {
 		return &fakeNormalize{
 			dedupCallLog: &dedupCallLog{},
-			affected:     []string{"b1", "b2", "b3", "b4", "b5"},
+			affected:     []string{"b1", "b2", "b3", "b4", "b5", "b6"},
 			books: map[string]*database.Book{
-				"b1": {ID: "b1"}, "b2": {ID: "b2"}, "b3": {ID: "b3"}, "b4": nil, // b4 does not resolve; b5 errors
+				"b1": {ID: "b1"}, "b2": {ID: "b2"}, "b3": {ID: "b3"}, "b6": {ID: "b6"}, "b4": nil, // b4 does not resolve; b5 errors
 			},
 			organize: map[string]error{
 				"b2": organizer.ErrAuthorUnresolved,
 				"b3": fmt.Errorf("x: %w", organizer.ErrDestinationConflictUnresolved),
+				"b6": organizer.ErrNeedsMetadata,
 			},
 		}
 	}
@@ -666,17 +667,17 @@ func TestSeriesNormalizeCore(t *testing.T) {
 	t.Run("unresolved and conflicting books are refusals, the rest are failures", func(t *testing.T) {
 		f := newFake()
 		err := run(f)
-		if err == nil || !strings.Contains(err.Error(), "2 of 5 affected books were not organized") {
-			t.Fatalf("err = %v (b4 unresolved and b5 unreadable are failures; b2 and b3 are refusals)", err)
+		if err == nil || !strings.Contains(err.Error(), "2 of 6 affected books were not organized") {
+			t.Fatalf("err = %v (b4 unresolved and b5 unreadable are failures; b2, b3 and b6 are refusals)", err)
 		}
-		// Organize ran for b1, b2, b3 only: b4 is nil and b5 failed to load.
+		// Organize ran for b1, b2, b3, b6 only: b4 is nil and b5 failed to load.
 		var organized []string
 		for _, c := range f.calls {
 			if strings.HasPrefix(c, "Organize(") {
 				organized = append(organized, c)
 			}
 		}
-		if !reflect.DeepEqual(organized, []string{"Organize(b1)", "Organize(b2)", "Organize(b3)"}) {
+		if !reflect.DeepEqual(organized, []string{"Organize(b1)", "Organize(b2)", "Organize(b3)", "Organize(b6)"}) {
 			t.Fatalf("organized = %v", organized)
 		}
 		if f.writeBackN != 1 || !reflect.DeepEqual(f.writeBack, f.affected) {

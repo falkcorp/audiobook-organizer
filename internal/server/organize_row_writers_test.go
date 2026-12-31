@@ -76,6 +76,7 @@ func newRowWritersFixture(t *testing.T, store *database.PebbleStore) rowWritersF
 	duration := 3600
 	book, err := store.CreateBook(&database.Book{
 		FilePath: srcDir, Title: "Some Title", AuthorID: &author.ID, Duration: &duration,
+		MetadataReviewStatus: new("matched"), // automatic organizing takes no other
 	})
 	require.NoError(t, err)
 

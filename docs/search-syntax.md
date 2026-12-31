@@ -221,6 +221,10 @@ stays a filter. `Batman -tag:"to-read"`, `-tag:noir`, `tag:noir OR tag:gotham` a
 `tag:noir*` therefore answer 400 with the tag message instead of quietly dropping the
 negation.
 
+`metadata:unconfirmed` finds the books that need metadata first: no match was applied and nobody
+set the title, author or series, so automatic organizing leaves them where they are.
+`metadata:confirmed` finds the others.
+
 A negated field other than `tag` (`-title:x`, `NOT narrator:y`, `-metadata:applied`) stays a
 filter. The reason is the matching, not whether the index holds the field (`title`,
 `narrator` and `library_state` are indexed; `metadata`, `ident`, `codec` and about twenty

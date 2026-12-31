@@ -613,8 +613,16 @@ func (mfs *Service) FinishApplyFileWorkTimed(ctx context.Context, id, pendingCov
 	// a cover-only apply must not create one just to pick a lock. After the
 	// download, so a copy made here inherits the new cover_url.
 	lockPolicy := existingCopyOnly
+	namesTrusted := true
 	if fileIO || writeTags {
-		lockPolicy = createLibraryCopy
+		if namesTrusted, err = mfs.namesTrusted(id, intent); err != nil {
+			return err
+		}
+		if namesTrusted {
+			lockPolicy = createLibraryCopy
+		} else {
+			ctx = WithRename(ctx, false)
+		}
 	}
 	copyStart := time.Now()
 	targetID, releaseCopy, err := mfs.lockLibraryCopy(id, lockPolicy, intent, checkpoint)
@@ -623,6 +631,10 @@ func (mfs *Service) FinishApplyFileWorkTimed(ctx context.Context, id, pendingCov
 		return err
 	}
 	defer releaseCopy()
+	if targetID == "" && !namesTrusted {
+		logNoCopyYet(ctx, id)
+		return nil
+	}
 	// WithoutCancel: the caller's ctx is threaded for its values (the bulk
 	// tagger.WithoutBackup opt-out), not for cancellation. Pool jobs run after
 	// the request that queued them has returned, and a file job stopped
@@ -878,11 +890,22 @@ func (mfs *Service) ApplyMetadataFileIO(ctx context.Context, id string, intent F
 	if err := mfs.refuseHeld(id, intent); err != nil {
 		return err
 	}
-	targetID, releaseCopy, err := mfs.lockLibraryCopy(id, createLibraryCopy, intent, nil)
+	trusted, err := mfs.namesTrusted(id, intent)
+	if err != nil {
+		return err
+	}
+	if !trusted {
+		ctx = WithRename(valuesOnly(ctx), false)
+	}
+	targetID, releaseCopy, err := mfs.lockLibraryCopy(id, copyPolicy(trusted), intent, nil)
 	if err != nil {
 		return err
 	}
 	defer releaseCopy()
+	if targetID == "" && !trusted {
+		logNoCopyYet(ctx, id)
+		return nil
+	}
 	_, err = mfs.applyMetadataFileIO(valuesOnly(ctx), id, targetID, intent, true, nil)
 	return err
 }

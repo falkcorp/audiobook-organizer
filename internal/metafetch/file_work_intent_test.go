@@ -60,7 +60,7 @@ func newIntentFixture(t *testing.T, retire func(*database.Book)) *intentFixture 
 	writeFile(t, a, "part one")
 	writeFile(t, b, "part two, longer")
 	f.oldFiles = []string{a, b}
-	f.book = &database.Book{ID: "b1", Title: "Year One", FilePath: f.oldDir, Author: &database.Author{ID: 1, Name: "Alfred Pennyworth"}}
+	f.book = &database.Book{ID: "b1", Title: "Year One", FilePath: f.oldDir, Author: &database.Author{ID: 1, Name: "Alfred Pennyworth"}, MetadataReviewStatus: new("matched")}
 	if retire != nil {
 		retire(f.book)
 	}

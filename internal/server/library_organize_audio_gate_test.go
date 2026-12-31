@@ -78,6 +78,7 @@ func TestLibraryOrganizeCorePassesTheAudioGateDecisionToTheService(t *testing.T)
 			require.NoError(t, err)
 			require.NotNil(t, w.got)
 			require.Equal(t, tc.want, w.got.RequireReadableAudio)
+			require.Equal(t, tc.want, w.got.RequireConfirmedMetadata)
 		})
 	}
 }
@@ -100,7 +101,7 @@ func TestLibraryOrganizeHoldsBackSettledAudioFaultsUnlessAPersonPickedTheBook(t 
 	mk := func(title string, settledFault bool) *database.Book {
 		p := filepath.Join(src, title+".mp3")
 		require.NoError(t, os.WriteFile(p, []byte("audio-bytes-"+title), 0o644))
-		b, cerr := store.CreateBook(&database.Book{FilePath: p, Title: title, AuthorID: &author.ID})
+		b, cerr := store.CreateBook(&database.Book{FilePath: p, Title: title, AuthorID: &author.ID, MetadataReviewStatus: new("matched")})
 		require.NoError(t, cerr)
 		f := &database.BookFile{BookID: b.ID, FilePath: p, TrackNumber: 1, Format: "mp3"}
 		if settledFault {
@@ -182,7 +183,7 @@ func TestLibraryOrganizeOp_RequireReadableAudioParamReachesTheGateThroughTheRegi
 	mk := func(title string) *database.Book {
 		p := filepath.Join(env.ImportDir, title+".mp3")
 		require.NoError(t, os.WriteFile(p, []byte("audio-bytes-"+title), 0o644))
-		b, cerr := env.Store.CreateBook(&database.Book{Title: title, FilePath: p, Format: "mp3", AuthorID: &author.ID})
+		b, cerr := env.Store.CreateBook(&database.Book{Title: title, FilePath: p, Format: "mp3", AuthorID: &author.ID, MetadataReviewStatus: new("matched")})
 		require.NoError(t, cerr)
 		f := &database.BookFile{BookID: b.ID, FilePath: p, TrackNumber: 1, Format: "mp3"}
 		for range database.DeepScanMaxAttempts {

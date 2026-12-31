@@ -108,12 +108,15 @@ func parseDurationExpr(expr string) (durationExpr, error) {
 // comparison/range. It runs the SAME compile the matcher runs
 // (compileFieldFilter), so the two cannot disagree about what is valid.
 //
-// ident: is the one exception: it is resolved to an id set before the walk
+// ident: is an exception, as is metadata:confirmed: it is resolved to an id set before the walk
 // (filter_ident.go) and never compiled for the row matcher, so its values
 // are checked by validateIdentFilterValue.
 func ValidateFilterValue(f FieldFilter) error {
 	if f.Field == IdentFilterField {
 		return validateIdentFilterValue(f)
+	}
+	if isConfirmedFilter(f) { // resolved before the walk too (filter_confirmed.go)
+		return querygrammar.CheckValueLength(f.Value)
 	}
 	_, err := compileFieldFilter(f)
 	return err

@@ -71,9 +71,12 @@ func validateIdentFilterValue(f FieldFilter) error {
 // keeps such a request out of its library-generation-keyed list cache: an
 // identification state moves on a cache-row write, which does not move the
 // library generation.
+//
+// metadata:confirmed is kept out for the same reason: it reads a book's
+// hand edits, which are rows of their own.
 func HasIdentFilter(filters []FieldFilter) bool {
 	for _, f := range filters {
-		if f.Field == IdentFilterField {
+		if f.Field == IdentFilterField || isConfirmedFilter(f) {
 			return true
 		}
 	}
@@ -127,7 +130,13 @@ var errIdentIndexUnavailable = errors.New("the identification index is not avail
 //
 // The caller's RestrictToIDs is never written through: a fresh set is built.
 // A non-nil empty result is the walkers' "no book is eligible".
+//
+// metadata:confirmed is resolved here too (resolveConfirmedFilters).
 func (svc *AudiobookService) resolveIdentFilters(f ListFilters) (ListFilters, error) {
+	f, err := svc.resolveConfirmedFilters(f)
+	if err != nil {
+		return f, err
+	}
 	if !HasIdentFilter(f.FieldFilters) {
 		return f, nil
 	}

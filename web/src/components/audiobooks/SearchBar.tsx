@@ -115,6 +115,10 @@ const SEARCH_HELP = [
     desc: 'Needs metadata, excluding books ruled "no match"',
   },
   {
+    example: 'metadata:unconfirmed',
+    desc: 'Needs metadata first: automatic organizing leaves these books where they are until a match is applied or the title, author or series is edited (metadata:confirmed finds the others)',
+  },
+  {
     example: 'ident:missing',
     desc: 'Missing metadata: never asked about, or asked and nothing found (ident: takes unasked, asked_empty, has_candidates, applied, held, or missing)',
   },

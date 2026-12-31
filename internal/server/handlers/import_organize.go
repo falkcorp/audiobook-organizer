@@ -17,6 +17,10 @@ import (
 // organize:true from a caller who may import (scan.trigger) but not organize.
 const organizeDeniedReason = "permission denied: " + string(auth.PermLibraryOrganize)
 
+// organizeNeedsMetadataReason is the organize_skipped answer when only the
+// auto_organize setting asked for the organize.
+const organizeNeedsMetadataReason = "it needs metadata first; apply a match or edit its details, or organize it yourself"
+
 // importOrganizer is what an import endpoint needs to queue library.organize for
 // a book it just created: how a job is started and the library root. It is
 // shared by POST /api/v1/import/file (FilesystemHandler) and
@@ -81,13 +85,15 @@ func (o importOrganizer) enqueue(ctx context.Context, can func(auth.Permission) 
 		importLog.Warn("organize requested for book %s but root_dir is not set", logger.SanitizeLogValue(bookID))
 		return "", "root_dir is not configured"
 	}
+	if !explicit {
+		// The rule of every automatic organize (organizer.Request.
+		// RequireConfirmedMetadata), and nobody has confirmed the details of a
+		// book created a moment ago: a queued run could only hold it back.
+		return "", organizeNeedsMetadataReason
+	}
 	opID, err := o.start.Start(ctx, taskstart.Request{Kind: "books.library.organize", Params: libraryOrganizeParams{
+		// A person's request, so no gate holds it (server.organizeEnforcesAudioGate).
 		BookIDs: []string{bookID},
-		// An omitted organize followed the auto_organize setting, so no one chose
-		// this book and the audio gate holds it if its audio is bad; an explicit
-		// organize:true is a person's request and is not gated (see
-		// server.organizeEnforcesAudioGate).
-		RequireReadableAudio: !explicit,
 	}})
 	if err != nil {
 		importLog.Warn("organize enqueue failed for book %s; the book was imported but not organized: %s",
