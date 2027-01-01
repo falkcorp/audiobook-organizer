@@ -46,9 +46,13 @@
 // move_book_path moves it along, only when it is the row's old path, and
 // journals it as a book_path_update. See repoint_book_file_rows_bookpath.go.
 //
+// SWAP. When a hidden or trashed entry records the library's copy,
+// swap_with_row_id and swap_with_book_id name that row: with same_audio_copy the
+// two rows trade files. See repoint_book_file_rows_swap.go.
+//
 // GATES, per repoint {row_id, book_id, new_path[, allow_hash_mismatch]
 // [, replace_wrong_file][, new_file_hash, old_file_hash][, same_audio_copy]
-// [, move_book_path]}. Each is
+// [, move_book_path][, swap_with_row_id, swap_with_book_id]}. Each is
 // checked at plan time and re-checked with os.Stat (and a fresh hash) at apply
 // time, and a row that fails any of them is refused, never guessed:
 //   - the row exists under book_id, and its recorded file is MISSING on disk
@@ -63,7 +67,7 @@
 //     frozen books/itunes tree, except that a row may leave it when
 //     old_file_hash proves the file there is the wrong one, or when
 //     same_audio_copy proves new_path holds the same audio;
-//   - no book_file row owns new_path. Every row counts, a Missing one too. The
+//   - no book_file row owns new_path, except the one the item swaps with. Every row counts, a Missing one too. The
 //     claim set comes from one GetAllBookFilesCore pass, because
 //     GetBookFileByPath is a single-owner CRC index that can hide a row; the
 //     path lookup is consulted as well;
@@ -182,6 +186,10 @@ type rbfRepoint struct {
 	// MoveBookPath also moves the book's own file_path from the row's old path
 	// to NewPath.
 	MoveBookPath bool `json:"move_book_path,omitempty"`
+	// SwapWithRowID and SwapWithBookID name the row of a hidden or trashed entry
+	// that holds new_path and takes this row's iTunes file for it (see SWAP).
+	SwapWithRowID  string `json:"swap_with_row_id,omitempty"`
+	SwapWithBookID string `json:"swap_with_book_id,omitempty"`
 }
 
 type rbfParams struct {
@@ -242,6 +250,12 @@ type rbfResult struct {
 	// BookPathMove is true when the book's file_path moves (or moves back) with
 	// the row.
 	BookPathMove bool `json:"book_path_move,omitempty"`
+	// SwapRowID is the row that trades files with this one, and SwapBookID its
+	// book, whose file_path moves too when SwapBookPathMove is set.
+	SwapRowID        string `json:"swap_row_id,omitempty"`
+	SwapBookID       string `json:"swap_book_id,omitempty"`
+	SwapBookTitle    string `json:"swap_book_title,omitempty"`
+	SwapBookPathMove bool   `json:"swap_book_path_move,omitempty"`
 	// StubBookIDs are live books whose Book.FilePath is new_path. A book's
 	// file_path is not a book_file row, so it does not block the repoint; it
 	// is reported so the owner can deal with the stub afterwards.
@@ -357,6 +371,8 @@ const rbfHelp = "Repoints named MISSING book_file rows at a file on disk that no
 	"\"same_audio_copy\":true on the item moves a row out of the iTunes tree to a library file that holds the same audio; " +
 	"both files are read in full to prove it, and the row keeps its length, fingerprint and transcript. " +
 	"\"move_book_path\":true also moves the book's own file_path when it is the row's old path. " +
+	"\"swap_with_row_id\" and \"swap_with_book_id\" on a same_audio_copy item name the row of a hidden or trashed entry that " +
+	"holds new_path: the two rows then trade files, and an undo names both. " +
 	"A differing hash at an equal size needs \"allow_hash_mismatch\":true on the item. Journals the old row " +
 	"first. {\"undo_from_op\":<run id>,\"undo_row_ids\":[...]} puts named rows back as that run found them, if " +
 	"they still point where it moved them. Never deletes anything and never touches files. DRY-RUN BY DEFAULT: {\"dry_run\":false} to write."
@@ -560,6 +576,9 @@ func repointBookFileRowsCore(ctx context.Context, env rbfEnv, params rbfParams, 
 		if rp.RowID != "" {
 			seenRow[rp.RowID] = true
 		}
+		if rp.SwapWithRowID != "" {
+			seenRow[rp.SwapWithRowID] = true
+		}
 		if rp.NewPath != "" {
 			if _, dup := seenPath[filepath.Clean(rp.NewPath)]; !dup {
 				seenPath[filepath.Clean(rp.NewPath)] = rp.RowID
@@ -567,9 +586,11 @@ func repointBookFileRowsCore(ctx context.Context, env rbfEnv, params rbfParams, 
 		}
 		if r.Status == rbfStatusPlanned {
 			report.Planned++
-			if !touchedSet[r.BookID] {
-				touchedSet[r.BookID] = true
-				touched = append(touched, r.BookID)
+			for _, id := range []string{r.BookID, r.SwapBookID} {
+				if id != "" && !touchedSet[id] {
+					touchedSet[id] = true
+					touched = append(touched, id)
+				}
 			}
 		} else {
 			report.Refused++
@@ -602,6 +623,7 @@ func repointBookFileRowsCore(ctx context.Context, env rbfEnv, params rbfParams, 
 	for _, r := range report.Repoints {
 		if r.Status == rbfStatusPlanned {
 			applyWant[filepath.Clean(r.NewPath)] = true
+			applyWant[filepath.Clean(r.OldPath)] = true // a swap checks it
 		}
 	}
 	applyClaims, err := rbfClaims(env.allCores, applyWant)
@@ -620,7 +642,7 @@ func repointBookFileRowsCore(ctx context.Context, env rbfEnv, params rbfParams, 
 			r.Error = "run canceled or scan stand-down lost before this row"
 			continue
 		}
-		release, lockErr := booklock.Hold(ctx, r.BookID)
+		release, lockErr := booklock.Hold(ctx, r.BookID, r.SwapBookID)
 		if lockErr != nil {
 			return report, lockErr
 		}
@@ -674,7 +696,7 @@ func rbfPlanOne(env rbfEnv, rp rbfRepoint, claims map[string][]rbfClaim, books m
 	if !filepath.IsAbs(rp.NewPath) {
 		return refuse("new_path must be absolute")
 	}
-	if seenRow[rp.RowID] {
+	if seenRow[rp.RowID] || (rp.SwapWithRowID != "" && (seenRow[rp.SwapWithRowID] || rp.SwapWithRowID == rp.RowID)) {
 		return refuse("row named more than once in this run")
 	}
 	if other, dup := seenPath[filepath.Clean(rp.NewPath)]; dup {
@@ -742,7 +764,7 @@ func rbfPlanOne(env rbfEnv, rp rbfRepoint, claims map[string][]rbfClaim, books m
 		r.Warnings = append(r.Warnings, "stub-book check unavailable: "+lErr.Error())
 	} else {
 		for _, id := range ids {
-			if id != rp.BookID {
+			if id != rp.BookID && id != rp.SwapWithBookID { // a swap moves that book's path away
 				r.StubBookIDs = append(r.StubBookIDs, id)
 			}
 		}
@@ -843,6 +865,13 @@ func rbfCheckDisk(env rbfEnv, rp rbfRepoint, row *database.BookFile, r *rbfResul
 	if err != nil {
 		r.Gates.NoOtherOwner = rbfGateFail
 		return err.Error()
+	}
+	if rp.swaps() {
+		if reason := rbfSwapGate(env, rp, row, owners, claims, r); reason != "" {
+			r.Gates.NoOtherOwner = rbfGateFail
+			return reason
+		}
+		owners = nil
 	}
 	if len(owners) > 0 {
 		r.Gates.NoOtherOwner = rbfGateFail
@@ -979,7 +1008,8 @@ func rbfApplyOne(env rbfEnv, r *rbfResult, claims map[string][]rbfClaim, opID st
 	}
 	planned := *r
 	rp := rbfRepoint{RowID: r.RowID, BookID: r.BookID, NewPath: r.NewPath, AllowHashMismatch: r.HashMismatchAllowed,
-		ReplaceWrongFile: r.WrongFileReplaced, SameAudioCopy: r.SameAudio != "", MoveBookPath: r.BookPathMove}
+		ReplaceWrongFile: r.WrongFileReplaced, SameAudioCopy: r.SameAudio != "", MoveBookPath: r.BookPathMove,
+		SwapWithRowID: r.SwapRowID, SwapWithBookID: r.SwapBookID}
 	if r.ContentProven {
 		rp.NewFileHash, rp.OldFileHash = r.DiskHash, r.OldDiskHash
 	}
@@ -997,6 +1027,14 @@ func rbfApplyOne(env rbfEnv, r *rbfResult, claims map[string][]rbfClaim, opID st
 			return "the store cannot clear what was measured from the wrong file; nothing written"
 		}
 		modify = env.newAudio.ModifyBookFileNewAudio
+	}
+
+	var swap *rbfSwapMove
+	if r.SwapRowID != "" {
+		var reason string
+		if swap, reason = rbfMoveHolder(env, r, opID); reason != "" {
+			return reason
+		}
 	}
 
 	newHash, newSize := r.DiskHash, r.DiskSize
@@ -1055,6 +1093,9 @@ func rbfApplyOne(env rbfEnv, r *rbfResult, claims map[string][]rbfClaim, opID st
 		var voidErr error
 		if err == nil || rbfProvablyUnwritten(err) {
 			voidErr = rbfVoidJournal(env.store, journaled)
+			if swap != nil {
+				voidErr = errors.Join(voidErr, rbfPutHolderBack(env, r, swap))
+			}
 		}
 		if err != nil {
 			if voidErr != nil {
@@ -1069,6 +1110,9 @@ func rbfApplyOne(env rbfEnv, r *rbfResult, claims map[string][]rbfClaim, opID st
 	}
 	if rErr := env.store.RecomputeBookAggregates(r.BookID); rErr != nil {
 		r.addWarning("row repointed; book aggregate recompute failed: " + rErr.Error())
+	}
+	if swap != nil {
+		rbfFinishSwap(env, r, opID)
 	}
 	if r.BookPathMove {
 		if mErr := rbfMoveBookPath(env.store, r.BookID, planned.OldPath, planned.NewPath, opID); mErr != nil {
