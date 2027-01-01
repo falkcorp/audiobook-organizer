@@ -4015,7 +4015,7 @@ Parallelism.reason = "I/O-bound: point reads and ffprobe header reads"
 
 == books.repairs.maintenance.link-copies
 Title = "Link copies of the same book"
-Help = "Books Audiobookshelf lists more than once because each copy is in a version group of its own. Apply puts the copies into one group and keeps the best one listed; the others stay in the library as its versions. Nothing is merged, trashed or moved. Copies with identical files are low risk. Copies with the same title, author and length are for review. Copies that carry different ASINs or volume numbers, that were marked as not duplicates, that share file records, or that were listened to on more than one copy are listed held and are not written."
+Help = "Books Audiobookshelf lists more than once because each copy is in a version group of its own. Apply puts the copies into one group and keeps the best one listed; the others stay in the library as its versions. Nothing is merged, trashed or moved. Copies with identical files are low risk. Copies with the same author and length, and the same title or another sign that they are one book, are for review. Copies that carry different ASINs or volume numbers, that were marked as not duplicates, that share file records, or that were listened to on more than one copy are listed held and are not written."
 Effects.declared = true
 Effects.writes = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"}]
 Effects.perItem = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"}]
