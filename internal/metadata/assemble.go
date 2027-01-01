@@ -115,7 +115,7 @@ func AssembleBookMetadataWith(dirPath, firstFilePath string, fileCount int, tota
 	if bm.SeriesName != "" && bm.SeriesPosition == 0 {
 		bm.SeriesPosition = fm.SeriesPosition
 	}
-	if bookRangeRe.MatchString(bm.Title) {
+	if namesBookRange(bm.Title) {
 		bm.SeriesPosition = 0
 	}
 	if tagMeta != nil {

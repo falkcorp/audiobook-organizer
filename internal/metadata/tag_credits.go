@@ -92,17 +92,25 @@ func partNumber(v string) (int, bool) {
 
 // setOfBooksRe matches a name for several books in one: "... Omnibus",
 // "... Box Set", "... Books 1-3".
-var setOfBooksRe = regexp.MustCompile(`(?i)\b(?:omnibus|box(?:ed)?[\s-]*set|` + bookRange + `)\b`)
+var setOfBooksRe = regexp.MustCompile(`(?i)\b(?:omnibus|box(?:ed)?[\s-]*set|complete\s+(?:series|trilogy|duology|saga|collection)|` + bookRange + `)\b`)
 
-// bookRange is "Books 1-3", "Vols. 1 & 2" or "Book 1-3". After a single "Book"
-// a spaced dash begins a title: "Book 1 - 13 Ghosts".
-const bookRange = `(?:books|vols|volumes)\.?\s*\d+\s*(?:-|–|to|thru|through|&|and)\s*\d+|(?:book|vol|volume)\.?\s*\d+[-–]\d+`
+// bookRange is "Books 1-3", "Vols. 1 & 2", "Book 1-3", "Series 1-4" or "Omnibus
+// (1-3)". After a single "Book" a spaced dash begins a title: "Book 1 - 13
+// Ghosts". "Parts 1-3" is left out: those are often one book's.
+const bookRange = `(?:books|vols|volumes)\.?\s*\d+\s*(?:-|–|to|thru|through|&|and)\s*\d+|(?:book|vol|volume|series|trilogy|saga|omnibus)\.?[\s(]*\d+[-–]\d+`
 
 var bookRangeRe = regexp.MustCompile(`(?i)\b(?:` + bookRange + `)\b`)
 
 // NamesSetOfBooks reports whether name is for several books in one. No single
 // number is such a book's place in its series.
-func NamesSetOfBooks(name string) bool { return setOfBooksRe.MatchString(name) }
+func NamesSetOfBooks(name string) bool {
+	return setOfBooksRe.MatchString(strings.ReplaceAll(name, "_", " "))
+}
+
+// namesBookRange reports whether name says which books a set holds.
+func namesBookRange(name string) bool {
+	return bookRangeRe.MatchString(strings.ReplaceAll(name, "_", " "))
+}
 
 // namesASetOfBooks reports whether the title or album names several books. The
 // number tag of such a file is its first book's, or its own among the sets.
@@ -113,7 +121,7 @@ func (m *Metadata) namesASetOfBooks() bool {
 // dropSetNumber removes the number of a file whose title or album says which
 // books it holds, and one that a set's file gave only in its names.
 func (m *Metadata) dropSetNumber() {
-	if bookRangeRe.MatchString(m.Title) || bookRangeRe.MatchString(m.Album) || !m.SeriesIndexTagged && m.namesASetOfBooks() {
+	if namesBookRange(m.Title) || namesBookRange(m.Album) || !m.SeriesIndexTagged && m.namesASetOfBooks() {
 		m.SeriesIndex, m.SeriesIndexTagged = 0, false
 	}
 }
@@ -163,7 +171,7 @@ var fileVolumeRe = regexp.MustCompile(`(?i)(?:\b(?:book|bk|vol(?:ume)?)\.?\s*|#)
 func fileVolume(file string) int {
 	name := strings.TrimSuffix(filepath.Base(file), filepath.Ext(file))
 	m := fileVolumeRe.FindAllStringSubmatch(name, 2)
-	if len(m) != 1 || m[0][2] != "" || setOfBooksRe.MatchString(name) {
+	if len(m) != 1 || m[0][2] != "" || NamesSetOfBooks(name) {
 		return 0
 	}
 	n, _ := strconv.Atoi(m[0][1])
