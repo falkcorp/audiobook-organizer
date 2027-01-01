@@ -248,3 +248,32 @@ func TestEngine_StartsWithASavedPriority(t *testing.T) {
 		t.Errorf("stored %s (%v), want every 12h and priority 95", f.vals[key], err)
 	}
 }
+
+// TestEngine_ClockScheduleIsNoError: a schedule saved with a cron line or a time
+// of day has no HEAD form, and core's scheduler runs it from the canonical value.
+// It is listed by Unrepresentable and logged once as information, not as an
+// error on every start.
+func TestEngine_ClockScheduleIsNoError(t *testing.T) {
+	for name, v := range map[string]string{
+		"cron":     `{"enabled":true,"cron":"30 0,6,12,18 * * *"}`,
+		"daily_at": `{"enabled":true,"daily_at":"02:00"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFake()
+			f.vals["modules.books.scheduler.schedules.asin_backfill"] = json.RawMessage(v)
+			e, logs := loggedEngine(f)
+			if err := e.Start(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if u := e.Unrepresentable(); !slices.Equal(u, []string{"scheduled.asin_backfill"}) {
+				t.Errorf("Unrepresentable = %v", u)
+			}
+			if errs := logs.lines("ERROR"); len(errs) != 0 {
+				t.Errorf("errors logged: %v", errs)
+			}
+			if info := logs.lines("INFO"); len(info) != 1 || !strings.Contains(info[0], "scheduled.asin_backfill") {
+				t.Errorf("information logged = %v, want one line naming scheduled.asin_backfill", info)
+			}
+		})
+	}
+}
