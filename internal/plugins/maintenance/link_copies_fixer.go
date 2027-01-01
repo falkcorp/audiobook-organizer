@@ -57,6 +57,8 @@ const (
 	lcSkipLength     = "length_mismatch"
 	lcSkipNotOnDisk  = "files_not_as_recorded"
 	lcSkipOneListed  = "one_copy_listed"
+	lcSkipIncomplete = "kept_copy_lacks_files"
+	lcSkipLonger     = "hidden_version_is_longer"
 	lcSkipUnreadable = "error"
 )
 
@@ -66,6 +68,8 @@ const (
 	lcFlagOtherASIN  = "different_asins"
 	lcFlagListened   = "keeps_the_listened_copy"
 	lcFlagMatched    = "one_copy_is_matched"
+	lcFlagMissing    = "files_marked_missing"
+	lcFlagShorter    = "keeps_the_shorter_copy"
 )
 
 const (
@@ -75,6 +79,11 @@ const (
 	// lcLengthPermille is how far two copies of one recording may differ in
 	// length when only the title and the author say they are one book.
 	lcLengthPermille = 10
+	// lcSameSecs is how far two lengths of one recording differ by rounding.
+	lcSameSecs = 2
+	// lcShorterSecs is how much shorter the kept copy may be without a flag: a
+	// short chapter of a long book is within lcLengthPermille.
+	lcShorterSecs = 60
 )
 
 // linkCopiesFixer puts copies of one recording that Audiobookshelf lists as
@@ -96,6 +105,10 @@ const (
 //     each other, and narrators that do not disagree. Always for review:
 //     a second recording whose narrator is not on record looks the same.
 //
+// A recorded checksum can be wrong, and for a large file it covers only both
+// ends, so a copy with a damaged middle has it too. Apply reads identical files
+// in full and compares them before it writes.
+//
 // WHAT IT WRITES. The winner's group is kept. Every live book of the other
 // groups gets that group id and stops being a main version, and so does any
 // other main version of the kept group. Trashed books stay where they are, so
@@ -105,8 +118,11 @@ const (
 // WHAT IT HOLDS. Anything that says the copies are two books (ASIN, volume
 // number, a not_dup verdict, another book in one of the groups), anything
 // another repair settles first (shared file records, a merged mark), and
-// listening progress on more than one copy, which is a person's choice. When
-// one copy was listened to, that copy stays listed, so nobody loses a place.
+// listening progress on more than one copy, which is a person's choice. Also a
+// kept copy that is shorter than another and has files marked missing, and an
+// unlisted version that is longer than the kept copy: either may be the only
+// whole one. When one copy was listened to, that copy stays listed, so nobody
+// loses a place.
 //
 // CONCURRENCY. The plan is a bounded pool over disjoint sets of books; a worker
 // writes only its own row slot and nothing is written to a book.
@@ -486,6 +502,8 @@ type lcWrite struct {
 type lcDecision struct {
 	// target is the group kept, "" when no copy has one yet.
 	target string
+	// audio is the files of each copy of an identical row, by book.
+	audio map[string][]string
 	// writes is in order, the winner first: a run cut short leaves a book
 	// listed twice, never one listed nowhere.
 	writes []lcWrite
@@ -544,7 +562,7 @@ func (r *lcReads) decide(ctx context.Context, ids []string, rowID string) (repai
 		row.Members = append(row.Members, repairs.RowMember{BookID: id, Title: b.Title, Role: "copy", Files: len(c.files), MissingFiles: c.missing})
 		row.Title = cmp.Or(row.Title, b.Title)
 		// What the decision was made from, for the fingerprint.
-		row.Current["copy_"+id] = fmt.Sprintf("group %s, %d file(s), %d seconds", cmp.Or(c.group(), "none"), len(c.files), c.secs)
+		row.Current["copy_"+id] = fmt.Sprintf("group %s, %d file(s), %d missing, %d seconds", cmp.Or(c.group(), "none"), len(c.files), c.missing, c.secs)
 	}
 	if len(copies) > 0 {
 		row.Author = r.authors[mcInt(copies[0].core.AuthorID)]
@@ -579,12 +597,23 @@ func (r *lcReads) decide(ctx context.Context, ids []string, rowID string) (repai
 			return smHeld(row, lcSkipNotOnDisk, why), nil
 		}
 	}
+	if kind, why := lcKeptIsWhole(&row, win, copies); kind != "" {
+		return smHeld(row, kind, why), nil
+	}
 	d, kind, why, err := r.join(win, copies)
 	if err != nil {
 		return row, err
 	}
 	if kind != "" {
 		return smHeld(row, kind, why), nil
+	}
+	if row.Class == lcClassIdentical {
+		d.audio = map[string][]string{}
+		for _, c := range copies {
+			for _, f := range c.files {
+				d.audio[c.core.ID] = append(d.audio[c.core.ID], f.FilePath)
+			}
+		}
 	}
 	for _, w := range d.writes {
 		row.BookIDs = append(row.BookIDs, w.id)
@@ -711,6 +740,25 @@ func (r *lcReads) winner(ctx context.Context, row *repairs.Row, copies []*lcCopy
 	return win, "", "", nil
 }
 
+// lcKeptIsWhole says why another copy may be more complete than win, "" when
+// none is. Missing files and a shorter kept copy send the row to review.
+func lcKeptIsWhole(row *repairs.Row, win *lcCopy, copies []*lcCopy) (kind, why string) {
+	for _, c := range copies {
+		if c.missing > 0 {
+			row.Risk, row.Flags = repairs.RiskReview, append(row.Flags, lcFlagMissing)
+		}
+		short := c.secs - win.secs
+		if win.missing > 0 && (win.secs == 0 || short > lcSameSecs) && c != win {
+			return lcSkipIncomplete, fmt.Sprintf("%s would stay listed, but %d of its files are marked missing and %s is longer (%d and %d seconds)", win.core.ID, win.missing, c.core.ID, win.secs, c.secs)
+		}
+		if short > lcShorterSecs {
+			row.Flags = append(row.Flags, lcFlagShorter)
+		}
+	}
+	row.Flags = mcUnique(row.Flags)
+	return "", ""
+}
+
 // join reads the groups of the copies and plans the writes that make them one.
 func (r *lcReads) join(win *lcCopy, copies []*lcCopy) (d *lcDecision, kind, why string, err error) {
 	d = &lcDecision{target: win.group(), members: map[string]string{}}
@@ -752,7 +800,11 @@ func (r *lcReads) join(win *lcCopy, copies []*lcCopy) (d *lcDecision, kind, why 
 			if err != nil {
 				return nil, "", "", fmt.Errorf("read files of %s: %w", id, err)
 			}
-			if !lcSameBook(newLCCopy(b.Core(), lcCores(files), r.authors), copies) {
+			v := newLCCopy(b.Core(), lcCores(files), r.authors)
+			if !v.repeats && win.secs > 0 && v.secs > win.secs && !lcSameLength(v.secs, win.secs) {
+				return nil, lcSkipLonger, fmt.Sprintf("version group %s also holds %s %q, which is not listed and is longer than the copy to keep (%d and %d seconds)", from, id, b.Title, v.secs, win.secs), nil
+			}
+			if !lcSameBook(v, copies) {
 				return nil, lcSkipOtherBook, fmt.Sprintf("version group %s also holds %s %q, which is not known to be this book", from, id, b.Title), nil
 			}
 		}
@@ -775,14 +827,41 @@ func (r *lcReads) join(win *lcCopy, copies []*lcCopy) (d *lcDecision, kind, why 
 }
 
 // lcSameBook reports whether an unlisted version is the book the copies are: an
-// equal title, the same files, or the same length to within two seconds. Its
-// length is not compared otherwise, since a shorter edition is a version too.
+// equal title, the same files, or the same book length with no other number in
+// its title. Its length is not compared otherwise, since a shorter edition is a
+// version too.
 func lcSameBook(v *lcCopy, copies []*lcCopy) bool {
 	return slices.ContainsFunc(copies, func(c *lcCopy) bool {
 		return (v.title != "" && v.title == c.title) ||
 			(v.audio != nil && maps.Equal(v.audio, c.audio)) ||
-			(v.secs > 0 && c.secs > 0 && max(v.secs, c.secs)-min(v.secs, c.secs) <= 2)
+			(regroup.IsBookLength(min(v.secs, c.secs)) && max(v.secs, c.secs)-min(v.secs, c.secs) <= lcSameSecs &&
+				!lcNumbersDiffer(lcNumbers(v.core.Title), lcNumbers(c.core.Title)))
 	})
+}
+
+// lcSameBytes reads the files of an identical row in full and returns an error
+// unless every copy holds the same ones.
+func lcSameBytes(ctx context.Context, audio map[string][]string) error {
+	var first string
+	var want map[string]bool
+	for _, id := range slices.Sorted(maps.Keys(audio)) {
+		got := map[string]bool{}
+		for _, path := range audio[id] {
+			_, sum, err := fragWholeHashFile(ctx, path)
+			if err != nil {
+				return fmt.Errorf("read a file of %s: %w", id, err)
+			}
+			got[sum] = true
+		}
+		if want == nil {
+			first, want = id, got
+			continue
+		}
+		if !maps.Equal(want, got) {
+			return fmt.Errorf("the files of %s and %s have equal checksums on record but not the same content", first, id)
+		}
+	}
+	return nil
 }
 
 // Apply joins the groups. The framework holds every member's book lock; the
@@ -796,6 +875,9 @@ func (f *linkCopiesFixer) Apply(ctx context.Context, w *repairs.Writer, fresh re
 	st := f.p.fixerStores(ctx)
 	if st == nil || st.OpsStore() == nil {
 		return fmt.Errorf("%s: database not initialized", linkCopiesFixerID)
+	}
+	if err := lcSameBytes(ctx, d.audio); err != nil {
+		return fmt.Errorf("%s: %w", linkCopiesFixerID, err)
 	}
 	store := st.OpsStore()
 	target := cmp.Or(d.target, ulid.Make().String())

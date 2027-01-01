@@ -37,6 +37,8 @@ type lcBook struct {
 	hidden, trashed                  bool
 	// files is how many rows hold the same checksum, 0 is one.
 	files int
+	// gone is how many more rows are marked missing.
+	gone int
 }
 
 func (l *lcLibrary) copy(c lcBook) string {
@@ -70,6 +72,10 @@ func (l *lcLibrary) copy(c lcBook) string {
 		require.NoError(l.t, os.MkdirAll(dir, 0o750))
 		require.NoError(l.t, os.WriteFile(path, []byte("audio"), 0o600))
 		require.NoError(l.t, l.st.CreateBookFile(&database.BookFile{BookID: b.ID, FilePath: path, FileSize: 5, FileHash: c.hash, Duration: new(c.secs)}))
+	}
+	for i := range c.gone {
+		path := filepath.Join(dir, "gone"+strconv.Itoa(i)+".m4b")
+		require.NoError(l.t, l.st.CreateBookFile(&database.BookFile{BookID: b.ID, FilePath: path, FileSize: 5, Missing: true, Duration: new(600)}))
 	}
 	l.edit(b.ID, func(cur *database.Book) {
 		opt := func(s string) *string {
@@ -143,6 +149,7 @@ func TestLinkCopies_JoinsWholeGroups(t *testing.T) {
 		"identical files, no groups":      {a: lcBook{hash: "h"}, b: lcBook{hash: "h"}, class: lcClassIdentical, risk: repairs.RiskLow},
 		"identical files, two titles":     {a: lcBook{group: "g", hash: "h"}, b: lcBook{group: "h", hash: "h", title: "Harbor of Glass"}, class: lcClassIdentical, risk: repairs.RiskReview},
 		"same title, author and length":   {a: lcBook{group: "g"}, b: lcBook{group: "h", secs: 10*hcHour + 300}, class: lcClassSameLength, risk: repairs.RiskReview},
+		"identical, one file is gone":     {a: lcBook{group: "g", hash: "h", gone: 1}, b: lcBook{group: "h", hash: "h", gone: 1}, class: lcClassIdentical, risk: repairs.RiskReview},
 		"one narrator of two in common":   {a: lcBook{group: "g", narrator: "Ann Reader"}, b: lcBook{group: "h", narrator: "Bo Voice & Ann Reader"}, class: lcClassSameLength, risk: repairs.RiskReview},
 		"a year in only one file's name":  {a: lcBook{group: "g", file: "Glass Harbor 1.m4b"}, b: lcBook{group: "h", file: "Glass Harbor (2019).m4b"}, class: lcClassSameLength, risk: repairs.RiskReview},
 		"one copy has the number, one no": {a: lcBook{group: "g", seq: 2, asin: "B01"}, b: lcBook{group: "h"}, class: lcClassSameLength, risk: repairs.RiskReview},
@@ -220,6 +227,13 @@ func TestLinkCopies_Holds(t *testing.T) {
 		"a group holds another book": {more: func(l *lcLibrary, _, _ string) {
 			l.copy(lcBook{group: "h", hidden: true, title: "Iron Coast", secs: hcHour})
 		}, held: lcSkipOtherBook},
+		"the kept copy lacks a chapter": {a: lcBook{narrator: "Ann Reader", asin: "B01", gone: 1}, b: lcBook{secs: 10*hcHour + 300}, held: lcSkipIncomplete},
+		"a hidden version is longer": {more: func(l *lcLibrary, _, _ string) {
+			l.copy(lcBook{group: "h", hidden: true, secs: 12 * hcHour})
+		}, held: lcSkipLonger},
+		"a hidden volume is as long": {a: lcBook{title: "Harbor 5"}, b: lcBook{title: "Harbor 5"}, more: func(l *lcLibrary, _, _ string) {
+			l.copy(lcBook{group: "h", hidden: true, title: "Harbor 9"})
+		}, held: lcSkipOtherBook},
 		"a group lists a second edition": {more: func(l *lcLibrary, _, _ string) { l.copy(lcBook{group: "h", secs: 4 * hcHour}) }, held: lcSkipOtherBook},
 		"marked as not duplicates": {more: func(l *lcLibrary, a, b string) {
 			l.labels.ex = []database.LabeledExample{{EntityAID: a, EntityBID: b, Label: "not_dup", LabelSource: "human"}}
@@ -269,6 +283,28 @@ func TestLinkCopies_WhichCopyStays(t *testing.T) {
 		assert.True(t, l.listed(heard))
 		assert.False(t, l.listed(better))
 	})
+}
+
+// Recorded checksums can be wrong, and sample a large file: the bytes decide.
+func TestLinkCopies_IdenticalFilesAreReadBeforeTheWrite(t *testing.T) {
+	l := newLCLibrary(t)
+	a, b := l.copy(lcBook{group: "g", hash: "h"}), l.copy(lcBook{group: "h", hash: "h"})
+	require.NoError(t, os.WriteFile(l.book(b).FilePath, []byte("noise"), 0o600))
+	res := l.planLink(l.link())
+	require.Len(t, res.Rows, 1)
+	require.Empty(t, res.Rows[0].Skipped)
+	assert.Zero(t, l.applyLink(l.link(), res).Applied)
+	assert.True(t, l.listed(a) && l.listed(b), "nothing was written")
+}
+
+func TestLinkCopies_FlagsAShorterKeptCopy(t *testing.T) {
+	l := newLCLibrary(t)
+	short := l.copy(lcBook{group: "g", narrator: "Ann Reader", asin: "B01"})
+	l.copy(lcBook{group: "h", secs: 10*hcHour + 300})
+	res := l.planLink(l.link())
+	require.Len(t, res.Rows, 1)
+	require.Equal(t, short, res.Rows[0].RowID)
+	assert.Contains(t, res.Rows[0].Flags, lcFlagShorter)
 }
 
 func TestLinkCopies_ChangedSincePlan(t *testing.T) {
