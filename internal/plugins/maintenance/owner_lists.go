@@ -28,6 +28,8 @@ var (
 	ownerApprovedDetailLists = map[string]string{
 		"a2444b596189f10e340cf4cbda86bd477701a11994ce8511cac1c3938472f897": "2027-01-01: narrators of the same 194 books",
 		"05cc6b963537901a9f6bc56286fba3a88077c59407d34c9193462f9a279d126e": "2027-01-01: narrators of the same 3 books",
+		"04f3ab2785607541a1997b435cd6408b8b8c0cf049098770cf123ed66d131c4d": "2027-01-01: running story numbers of 60 books, in the series they have",
+		"720db8234f557aa8eb3a101d8c94f14a3c6c0ef27c8afd27fe1a062c33140b61": "2027-01-01: season x 100 + story for 58 books, in the series they have",
 	}
 )
 

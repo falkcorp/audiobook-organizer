@@ -113,6 +113,20 @@ func TestApplyCandidate_AutomaticKeptTitleRecordsNoMatch(t *testing.T) {
 	require.Nil(t, got.MetadataSourceHash)
 }
 
+// A locked title that differs from the candidate's only in punctuation is the
+// candidate's title: the automatic apply records the match.
+func TestApplyCandidate_AutomaticLockedTitlePunctuationRecordsMatch(t *testing.T) {
+	store, _, updated := stampFixture(true)
+	cand := stampCandidate
+	cand.Title = "Old: Title!"
+	resp, err := NewService(store).ApplyMetadataCandidateWithOptions("stamp-1", cand, nil, ApplyOptions{FillOnly: true})
+	if err != nil && !errors.Is(err, ErrApplyHistoryIncomplete) {
+		t.Fatalf("apply: %v", err)
+	}
+	require.NotNil(t, resp)
+	requireStamped(t, *updated)
+}
+
 // RefuseEmptyWrite must not report nothing-to-apply after the apply added an
 // author credit: on a book credited to [A, B], a candidate naming C adds C to
 // book_authors without changing any book column (AuthorID stays A).

@@ -175,6 +175,7 @@ func (ss *ScanService) PerformFastScan(ctx context.Context, req *ScanRequest, lo
 	defer func() { held.storeDownloading(ctx, log) }()
 	roots = orderFoldersForResume(roots)
 	checkpoint := folderDoneCheckpointer(req.Checkpoint, roots)
+	ss.missingFiles.forget(cache)
 	// Collapse overlapping dirty and import roots to avoid duplicate work.
 	covered := map[string]bool{}
 	for i, root := range roots {
@@ -228,7 +229,7 @@ func (ss *ScanService) PerformFastScan(ctx context.Context, req *ScanRequest, lo
 		if ctx.Err() != nil {
 			return out, ctx.Err()
 		}
-		missing := 0
+		var missing []string
 		prefix := root + string(filepath.Separator)
 		if root == string(filepath.Separator) {
 			prefix = root
@@ -241,10 +242,10 @@ func (ss *ScanService) PerformFastScan(ctx context.Context, req *ScanRequest, lo
 				continue
 			}
 			if _, ok := files[path]; !ok && !isExcludedPath(path) && !deferrals.skipFolder(filepath.Dir(path)) {
-				missing++
+				missing = append(missing, path)
 			}
 		}
-		if err != nil || len(files) == 0 && missing > 0 {
+		if err != nil || len(files) == 0 && len(missing) > 0 {
 			// A dirty book directory can disappear between stat and walk.
 			// Never infer missing files from an empty or failed walk.
 			if origin.source(root) == "dirty" {
@@ -261,7 +262,8 @@ func (ss *ScanService) PerformFastScan(ctx context.Context, req *ScanRequest, lo
 			out.RootUnreadable = append(out.RootUnreadable, root)
 			continue
 		}
-		out.Missing += missing
+		out.Missing += len(missing)
+		ss.missingFiles.note(root, missing, files, log)
 		out.TotalOnDisk += len(files)
 		groups, whole := map[string][]database.ScanPendingFile{}, map[string][]database.ScanPendingFile{}
 		for _, file := range files {

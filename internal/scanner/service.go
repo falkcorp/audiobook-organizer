@@ -61,6 +61,7 @@ func startupCanceled(ctx context.Context, log logger.Logger, phase string) error
 type ScanService struct {
 	lastSkippedDirty atomic.Int64
 	missingRoots     sync.Map // cleaned path -> struct{}, cleared when accessible again
+	missingFiles     missingPaths
 	db               scanServiceStore
 	embedStore       *database.EmbeddingStore
 	// PostScanFn is an optional hook called after each non-batch scan

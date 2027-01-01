@@ -305,6 +305,38 @@ func TestJunkTitleFixer_GivenDetailsSetSeriesAndNarrators(t *testing.T) {
 	c.revertDetails("op-set", id, before)
 }
 
+// A list that keeps the series and gives the number leaves the book on its row,
+// though the row names the author the book had before, and makes no second row.
+func TestJunkTitleFixer_GivenDetailsNumberKeepsTheRow(t *testing.T) {
+	c := newChapterFixture(t)
+	id := c.wrongBook("/lib/A/Demon")
+	old, err := c.st.CreateAuthor("Wrong Author")
+	require.NoError(t, err)
+	row, err := c.st.CreateSeries("Main Range", &old.ID)
+	require.NoError(t, err)
+	_, err = c.st.ModifyBook(id, func(b *database.Book) error { b.SeriesID, b.SeriesSequence = &row.ID, nil; return nil })
+	require.NoError(t, err)
+	rows, err := c.st.GetAllSeries()
+	require.NoError(t, err)
+
+	before, n := c.state(id), 22
+	res := c.planDetails(givenDetails{BookID: id, Fields: []givenDetail{{"series", "Main Range", "Main Range", &n, false}}})
+	require.Empty(t, res.Rows[0].Skipped)
+	require.Equal(t, 1, c.applyDetails(res, "op-number", id).Applied)
+	got := c.state(id).book
+	require.Equal(t, row.ID, *got.SeriesID)
+	require.Equal(t, 22, *got.SeriesSequence)
+	after, err := c.st.GetAllSeries()
+	require.NoError(t, err)
+	require.Len(t, after, len(rows))
+
+	rev, err := audiobooks.NewRevertService(c.st).RevertOperation("op-number")
+	require.NoError(t, err)
+	require.Zero(t, rev.Failed)
+	require.Nil(t, c.state(id).book.SeriesSequence)
+	require.Equal(t, before.book.SeriesID, c.state(id).book.SeriesID)
+}
+
 // Emptying a series with lock keeps it empty; without a number the old one goes
 // when the series changes; a new spelling of the same series is a rename, which
 // a list of books cannot make.
