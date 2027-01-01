@@ -25,6 +25,8 @@ func TestExtractMetadata_NarratorFromOtherCredits(t *testing.T) {
 		"composer is the author":    {author, author, "", ""},
 		"composer is no person":     {author, "Encoded with 3 tools", "", ""},
 		"composer is the series":    {author, "Lantern Files", "", ""},
+		"composer is surname first": {"The Lantern Files", "Marsh, Ada", "", ""},
+		"composer is a company":     {author, "Harbour Audio LLC.", "", ""},
 		"narrator tag before these": {"Ada Marsh", "Tom Reed", "Sue Hill", "Sue Hill"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -43,6 +45,46 @@ func TestExtractMetadata_NarratorFromOtherCredits(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, tc.want, m.Narrator)
 			require.Equal(t, tc.want, BuildMetadataFromTaglibMap(tags, "x.m4b", nil).Narrator, "taglib")
+		})
+	}
+}
+
+// A composer that fills the narrator does not keep the number in the file's name
+// from being read.
+func TestExtractMetadata_ComposerNarratorKeepsFileNumber(t *testing.T) {
+	m, err := ExtractMetadata(renamed(t, writeTaggedMP4(t, mp4Atom("\xa9nam", mp4Text("Low Tide")), mp4Atom("aART", mp4Text("Rowan Pell")),
+		mp4Atom("\xa9wrt", mp4Text("Ada Marsh")), mp4Freeform("com.apple.iTunes", "SERIES", mp4Text("Lantern Files"))), "Lantern Files, Book 7.m4b"), nil)
+	require.NoError(t, err)
+	require.Equal(t, "Ada Marsh", m.Narrator)
+	require.Equal(t, "Lantern Files", m.Series)
+	require.Equal(t, 7, m.SeriesIndex)
+}
+
+func renamed(t *testing.T, path, name string) string {
+	t.Helper()
+	to := filepath.Join(filepath.Dir(path), name)
+	require.NoError(t, os.Rename(path, to))
+	return to
+}
+
+func TestCheckComposerNarrator(t *testing.T) {
+	ev := NameEvidence{IsRatherAuthor: func(n string) bool { return n == "Ann Writer" || n == "Ben Writer" }}
+	for name, tc := range map[string]struct {
+		narrator string
+		composer bool
+		ev       NameEvidence
+		want     string
+	}{
+		"author":               {"Ann Writer", true, ev, ""},
+		"two authors":          {"Ann Writer, Ben Writer", true, ev, ""},
+		"an author and a cast": {"Ann Writer, Ada Marsh", true, ev, "Ann Writer, Ada Marsh"},
+		"from a narrator tag":  {"Ann Writer", false, ev, "Ann Writer"},
+		"no library":           {"Ann Writer", true, NameEvidence{}, "Ann Writer"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := Metadata{Narrator: tc.narrator, NarratorFromComposer: tc.composer}
+			m.CheckComposerNarrator(tc.ev)
+			require.Equal(t, tc.want, m.Narrator)
 		})
 	}
 }
@@ -102,6 +144,46 @@ func TestAssembleBookMetadata_YearAuthorTitleFolder(t *testing.T) {
 			require.Equal(t, tc.title, bm.Title)
 			require.Equal(t, tc.author, bm.PrimaryAuthor())
 			require.Empty(t, bm.SeriesName)
+		})
+	}
+}
+
+func TestAssembleBookMetadata_SeriesFieldsFolderKeepsItsName(t *testing.T) {
+	name := "Lantern Files - Harbour Wing - Low Tide"
+	dir := filepath.Join(t.TempDir(), "Low Tide", "Lantern Files - Harbour Wing - Legends (abridged)", name)
+	require.NoError(t, os.MkdirAll(dir, 0o755))
+	for _, f := range []string{"01.mp3", "02.mp3"} {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, f), []byte("x"), 0o644))
+	}
+	bm, err := AssembleBookMetadataWith(dir, filepath.Join(dir, "01.mp3"), 2, 0, NameEvidence{})
+	require.NoError(t, err)
+	require.Equal(t, name, bm.Title)
+}
+
+func TestExtractMetadata_NumberOfATaggedBook(t *testing.T) {
+	itunes := func(name, v string) []byte { return mp4Freeform("com.apple.iTunes", name, mp4Text(v)) }
+	tone := func(name, v string) []byte { return mp4Freeform("com.pilabor.tone", name, mp4Text(v)) }
+	series := itunes("SERIES", "Lantern Files")
+	for name, tc := range map[string]struct {
+		title, file string
+		tags        [][]byte
+		want        int
+	}{
+		"book in the file name":         {"Low Tide", "Low Tide - Lantern Files, Book 4.m4b", [][]byte{series}, 4},
+		"hash in the file name":         {"Low Tide", "Rowan Pell-Lantern Files-#13-Low Tide.m4b", [][]byte{series}, 13},
+		"half number":                   {"Low Tide", "Lantern Files, Book 8.5.m4b", [][]byte{series}, 0},
+		"part of the book":              {"Low Tide", "Low Tide - Part 1.m4b", [][]byte{series}, 0},
+		"several numbers":               {"Low Tide", "Lantern #1 Low Tide, #2 High Tide.m4b", [][]byte{series}, 0},
+		"books in the file name":        {"Low Tide", "Lantern Files Books 1-3.m4b", [][]byte{series}, 0},
+		"omnibus with a number tag":     {"Lantern Files Omnibus: Books 1-3", "a.m4b", [][]byte{series, itunes("PART", "1")}, 0},
+		"tone series, number elsewhere": {"Low Tide", "a.m4b", [][]byte{tone("SERIES", "Lantern Files"), itunes("SERIES-PART", "5"), tone("PART", "9")}, 5},
+	} {
+		t.Run(name, func(t *testing.T) {
+			atoms := append([][]byte{mp4Atom("\xa9nam", mp4Text(tc.title)), mp4Atom("aART", mp4Text("Rowan Pell")), mp4Atom("\xa9nrt", mp4Text("Ada Marsh"))}, tc.tags...)
+			m, err := ExtractMetadata(renamed(t, writeTaggedMP4(t, atoms...), tc.file), nil)
+			require.NoError(t, err)
+			require.Equal(t, "Lantern Files", m.Series)
+			require.Equal(t, tc.want, m.SeriesIndex)
 		})
 	}
 }

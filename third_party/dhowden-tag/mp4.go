@@ -104,7 +104,7 @@ func ReadAtoms(r io.ReadSeeker) (Metadata, error) {
 
 // addToneTags gives a tone tag its plain name where no other owner has a tag of
 // that name: other programs edit theirs and leave tone's as it was. For the same
-// reason a series and its number are taken together or not at all.
+// reason tone's number is not put beside another owner's series.
 func (m metadataMP4) addToneTags() {
 	have := map[string]bool{}
 	for k := range m.data {
@@ -112,14 +112,14 @@ func (m metadataMP4) addToneTags() {
 			have[strings.ToUpper(k)] = true
 		}
 	}
-	series := have["SERIES"] || have["SERIES_INDEX"] || have["SERIES-PART"] || have["PART"]
+	number := have["SERIES"] || have["SERIES_INDEX"] || have["SERIES-PART"]
 	for k, v := range m.data {
 		if !strings.HasPrefix(k, tonePrefix) {
 			continue
 		}
 		delete(m.data, k)
 		name := strings.ToUpper(strings.TrimPrefix(k, tonePrefix))
-		if have[name] || series && (name == "SERIES" || name == "PART") {
+		if have[name] || number && name == "PART" {
 			continue
 		}
 		m.data[name] = v

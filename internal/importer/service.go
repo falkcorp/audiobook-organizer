@@ -347,6 +347,9 @@ func (is *ImportService) ImportFile(req *ImportFileRequest) (*ImportFileResponse
 		if err != nil {
 			return nil, fmt.Errorf("failed to extract metadata: %w", err)
 		}
+		if meta.NarratorFromComposer { // loading the evidence reads the library
+			meta.CheckComposerNarrator(scanner.FolderNameEvidence())
+		}
 	}
 
 	meta.Title = metadata.ImportedTitle(meta.Title, absPath, 0, exts)

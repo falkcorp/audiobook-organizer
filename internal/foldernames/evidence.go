@@ -90,9 +90,10 @@ func (s *Snapshot) Evidence() metadata.NameEvidence {
 		return metadata.NameEvidence{}
 	}
 	return metadata.NameEvidence{
-		IsKnownAuthor: s.IsKnownPerson,
-		IsAuthorRow:   s.IsAuthorRow,
-		IsKnownSeries: s.IsKnownSeries,
+		IsKnownAuthor:  s.IsKnownPerson,
+		IsAuthorRow:    s.IsAuthorRow,
+		IsRatherAuthor: s.IsRatherAuthor,
+		IsKnownSeries:  s.IsKnownSeries,
 	}
 }
 
@@ -112,6 +113,20 @@ func (s *Snapshot) IsKnownPerson(name string) bool {
 func (s *Snapshot) IsAuthorRow(name string) bool {
 	a, err := s.store.GetAuthorByName(name)
 	return err == nil && a != nil
+}
+
+// IsRatherAuthor reports whether name is credited more often as an author than
+// as a narrator. A name the authority lists do not know is judged by the
+// library's author rows.
+func (s *Snapshot) IsRatherAuthor(name string) bool {
+	e, err := s.idx.Lookup(name)
+	if err != nil {
+		return false
+	}
+	if e == nil {
+		return s.IsAuthorRow(name)
+	}
+	return e.Qualifies(authority.RoleAuthor) && e.Roles[authority.RoleAuthor].Count > e.Roles[authority.RoleNarrator].Count
 }
 
 // IsKnownSeries reports whether the library has a real series of that name.

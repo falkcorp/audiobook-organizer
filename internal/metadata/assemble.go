@@ -67,6 +67,7 @@ func AssembleBookMetadataWith(dirPath, firstFilePath string, fileCount int, tota
 			if tagErr == nil {
 				if !m.onlyFolderName(firstFilePath) {
 					tagMeta = &m
+					tagMeta.CheckComposerNarrator(ev)
 				}
 			} else {
 				assembleLog.Warn("tag extraction failed for %s: %v", firstFilePath, tagErr)

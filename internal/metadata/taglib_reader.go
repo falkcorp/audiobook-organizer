@@ -133,7 +133,7 @@ func BuildMetadataFromTaglibMap(tags map[string][]string, filePath string, metaL
 			metadata.SeriesIndex, metadata.SeriesIndexTagged = idx, true
 		}
 	}
-	if metadata.SeriesIndex == 0 && get("SERIES", "TXXX:SERIES") != "" {
+	if metadata.SeriesIndex == 0 && get("SERIES", "TXXX:SERIES") != "" && !metadata.namesASetOfBooks() {
 		if idx, ok := partNumber(get("PART", "TXXX:PART", "SERIES-PART", "TXXX:SERIES-PART")); ok {
 			metadata.SeriesIndex, metadata.SeriesIndexTagged = idx, true
 		}
@@ -179,7 +179,7 @@ func BuildMetadataFromTaglibMap(tags map[string][]string, filePath string, metaL
 	}
 
 	if metadata.Narrator == "" {
-		metadata.Narrator, _ = metadata.creditedNarrator(artist, composer)
+		metadata.Narrator, metadata.NarratorFromComposer = metadata.creditedNarrator(artist, composer)
 	}
 
 	// External IDs.

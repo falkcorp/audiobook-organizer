@@ -39,6 +39,9 @@ type NameEvidence struct {
 	// filed as an author) -- so it decides only a segment no series evidence
 	// claims (folderLeadKind). nil means no such evidence.
 	IsAuthorRow func(name string) bool
+	// IsRatherAuthor reports whether the library knows name better as an author
+	// than as a narrator. nil means no such evidence.
+	IsRatherAuthor func(name string) bool
 	// IsKnownSeries reports whether the library already has a real series of
 	// that name ("Star Wars", "Harry Potter", "Jack Reacher") -- not a junk
 	// series row named after an author (internal/foldernames filters those).
