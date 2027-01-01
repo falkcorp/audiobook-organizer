@@ -858,8 +858,13 @@ func (l *loop[T]) one(i int, item T, fn func(ic *ItemRC, item T) error) {
 		}
 		return true // not started when the context is done
 	}
-	if l.h != nil && gateErr("pause gate", l.h.AwaitUnpaused(ctx)) {
-		return
+	if l.h != nil {
+		turnCtx, release, err := AwaitTurn(ctx)
+		if gateErr("pause gate", err) {
+			return
+		}
+		ctx = turnCtx
+		releases = append(releases, release)
 	}
 	var heldRefs []entity.Ref
 	if l.opts.ExclusiveRefs != nil {

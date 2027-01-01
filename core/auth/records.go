@@ -98,6 +98,11 @@ type KeySpec struct {
 	// changes after the key is made.
 	Description string
 
+	// Kind is KeyPersonal (the default) or KeyAIApp; the automatic kinds are
+	// core's own to mint. A key made by an automatic or AI-app key takes that
+	// key's kind instead.
+	Kind KeyKind
+
 	// Purpose and Module are deferred-build members (§3.5).
 }
 
@@ -170,6 +175,10 @@ type APIKey struct {
 	// what it was before the field existed and an older record decodes
 	// unchanged. Set at creation; no write changes it.
 	Description string `json:"Description,omitempty"`
+
+	// Kind is the sort of key, fixed when it is minted. Empty on an imported
+	// key and on one minted before kinds existed; read it with EffectiveKind.
+	Kind KeyKind `json:"Kind,omitempty"`
 }
 
 // OneTimeKind is the family of a one-time token (§3.4).
@@ -474,7 +483,7 @@ type SetupInput struct {
 
 // BootstrapResult is what a bootstrap redeem returns (§4.6 item 2).
 type BootstrapResult struct {
-	Key       string // the raw mck_ key, shown once
+	Key       string // the raw mca_ key, shown once
 	KeyID     string
 	ExpiresAt time.Time
 	User      *User

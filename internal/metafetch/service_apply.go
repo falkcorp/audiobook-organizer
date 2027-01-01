@@ -14,7 +14,6 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/authorcredit"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
@@ -882,7 +881,7 @@ func (mfs *Service) ensureLibraryCopy(book *database.Book) *database.Book {
 
 	log := logger.New("metafetch-library-copy")
 	orgSvc := mfs.libraryOrganizeService()
-	org := organizer.NewOrganizer(&config.AppConfig)
+	org := newPathOrganizer(mfs.db)
 
 	// OrganizeOneBook owns the directory / single-file decision (it reads the
 	// book_file rows and stats FilePath), so this function no longer has a

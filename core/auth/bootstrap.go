@@ -181,6 +181,7 @@ func (s *Service) redeemBootstrap(ctx context.Context, token string, client Clie
 			return err
 		}
 		k := &APIKey{
+			Kind:  KeyBootstrap,
 			Owner: admin.ID, Name: bootstrapKeyName, Scopes: []rbac.Permission{rbac.CoreAdmin}, Status: KeyActive,
 			CreatedAt: now, ExpiresAt: now.Add(s.settings().BootstrapKeyTTL),
 		}

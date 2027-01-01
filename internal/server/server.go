@@ -1706,6 +1706,23 @@ func (server *Server) autoOrganizeScannedBooks(ctx context.Context, books []scan
 		rel, err := booklock.Hold(waitCtx, id)
 		return rel, err == nil
 	}
+	// A new book is not placed before its details are confirmed, which can take
+	// longer than a scan has to place it. Its record keeps that chance open.
+	var held map[string]database.HeldImport
+	waitedForDetails := func(id string) bool {
+		if held == nil {
+			held = map[string]database.HeldImport{}
+			if s, ok := server.store.(database.HeldImportStore); ok {
+				all, herr := s.ListHeldImports(ctx)
+				if herr != nil {
+					l.Warn("Auto-organize: the list of held books cannot be read; older books that waited for metadata wait for the next scan: %v", herr)
+				} else {
+					held = all
+				}
+			}
+		}
+		return held[database.HeldImport{BookID: id}.ID()].NeedsMetadata()
+	}
 	for i := range books {
 		if l.IsCanceled() {
 			break
@@ -1738,7 +1755,7 @@ func (server *Server) autoOrganizeScannedBooks(ctx context.Context, books []scan
 			ids = append(ids, dbBook.ID)
 			continue
 		}
-		if !organizer.ScanMayPlace(dbBook, autoOrganizeNow()) {
+		if !organizer.ScanMayPlace(dbBook, autoOrganizeNow()) && !waitedForDetails(dbBook.ID) {
 			leftUnplaced++
 			continue
 		}
@@ -1807,7 +1824,7 @@ func (server *Server) autoOrganizeScannedBooks(ctx context.Context, books []scan
 	// the book is held. A book another run holds is skipped for the next
 	// organize, as library.organize skips it.
 	stats, err := server.organizeService.PerformOrganizeStats(ctx,
-		&organizer.Request{BookIDs: ids, OperationID: string(tasks.RunIDFrom(ctx)), RequireReadableAudio: true, KeepPlacedBooks: true, LockBooksAgainstScan: true}, l)
+		&organizer.Request{BookIDs: ids, OperationID: string(tasks.RunIDFrom(ctx)), RequireReadableAudio: true, RequireConfirmedMetadata: true, KeepPlacedBooks: true, LockBooksAgainstScan: true}, l)
 	if stats != nil {
 		// Organize runs as a hook inside library.scan, so its adopt / suffix /
 		// skip counts reach the operator only through the scan op's result.
@@ -1902,9 +1919,9 @@ func outcomeLedgerOptions() []outcomes.Option {
 	}
 }
 
-// DedupOnImport runs the dedup check on a newly imported book: books'
+// DedupOnImport queues the dedup check of a newly imported book: books'
 // books.book.imported.v1 subscriber calls it (F7-09). A server without a dedup
 // engine does nothing.
 func (s *Server) DedupOnImport(bookID string) {
-	s.dedupEngine.OnBookImported(bookID)
+	s.dedupEngine.QueueCheck(bookID)
 }

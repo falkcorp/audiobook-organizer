@@ -51,6 +51,11 @@ var ErrNotApplicable = errors.New(errNotApplicableMessage)
 // HEAD's field cannot hold. The error never carries the value.
 var ErrNotRepresentable = errors.New(errNotRepresentableMessage)
 
+// ErrClockSchedule is the ErrNotRepresentable of a schedule that runs at a time
+// of day or by a cron line. Nothing is lost by it: core's scheduler runs the
+// canonical value, and only HEAD's interval field stays at its default.
+var ErrClockSchedule = fmt.Errorf("%w: HEAD schedules by interval only", ErrNotRepresentable)
+
 // errUnknownConverter marks a name this package defines no converter for, so a
 // test can tell "no inverse written" from "stages nothing".
 var errUnknownConverter = errors.New(errUnknownConverterMessage)
@@ -213,6 +218,9 @@ func joinCSV(list []string, unrep func(string) error) (json.RawMessage, error) {
 }
 
 // canonSchedule is a tasks.ScheduleConfig, which this package does not import.
+// It must name every member of it: the decode is strict, and a member it does not
+// know makes the config projection, and with it the server's start, fail on the
+// first stored schedule that has one (TestUnconvert_ReadsEveryScheduleMember).
 type canonSchedule struct {
 	Enabled bool            `json:"enabled"`
 	Every   config.Duration `json:"every"`
@@ -220,6 +228,9 @@ type canonSchedule struct {
 	Cron    string          `json:"cron"`
 	Window  string          `json:"window"`
 	Order   int             `json:"order"`
+	// Priority is core's alone: no HEAD entry has a field for it, so it is read
+	// and left out, as a moved position is.
+	Priority int `json:"priority"`
 }
 
 // scheduleIntent is what a canonical schedule says that HEAD can hold.
@@ -247,7 +258,7 @@ func decodeCanonSchedule(t Target, in json.RawMessage, bad, unrep func(string) e
 		return out, bad("want a schedule object")
 	}
 	if c.DailyAt != "" || c.Cron != "" {
-		return out, unrep("HEAD schedules by interval only")
+		return out, fmt.Errorf("%s: %w", t.Convert, ErrClockSchedule)
 	}
 	switch {
 	case c.Window == "" && c.Order != 0:

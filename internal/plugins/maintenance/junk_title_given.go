@@ -82,15 +82,10 @@ type givenState struct {
 var _ repairs.OwnerListed = (*junkTitleFixer)(nil)
 
 // OwnerListed implements repairs.OwnerListed. The state is written by
-// evaluateGiven only for a list whose checksum is approved, and is read back
-// from the stored plan, which no caller can write.
+// evaluateGiven and evaluateGivenDetails only for a list whose checksum is
+// approved, and is read back from the stored plan, which no caller can write.
 func (f *junkTitleFixer) OwnerListed(row repairs.Row) bool {
-	var st givenState
-	if len(row.State) == 0 || json.Unmarshal(row.State, &st) != nil {
-		return false
-	}
-	_, ok := ownerApprovedTitleLists[st.OwnerList]
-	return ok
+	return rowOwnerListed(row, ownerApprovedTitleLists, ownerApprovedDetailLists)
 }
 
 // parseJunkTitleParams returns the given titles in list order, nil when the
@@ -208,10 +203,8 @@ func (f *junkTitleFixer) evaluateGiven(st FixerStores, g givenTitle, listSum str
 	} else if held {
 		return skip(junkSkipUserLocked, "the title carries a user override; it is never rewritten")
 	}
-	if _, ok := ownerApprovedTitleLists[listSum]; ok {
-		if r.State, err = json.Marshal(givenState{OwnerList: listSum}); err != nil {
-			return repairs.Row{}, err
-		}
+	if err := markOwnerListed(&r, ownerApprovedTitleLists, listSum); err != nil {
+		return repairs.Row{}, err
 	}
 	r.Proposed = map[string]string{"title": g.To}
 	r.Reason = "title given by a person"

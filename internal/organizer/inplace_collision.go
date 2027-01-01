@@ -21,9 +21,10 @@
 // folder landing's adoptExistingDestination uses, so the in-place path and the
 // out-of-root paths cannot disagree about what "the same file" means:
 //
-//   - same inode, or whole-file SHA-256 equal → ADOPT. The book is linked as a
-//     non-primary version in the occupant book's version group. Nothing moves,
-//     no file or row is deleted, and the source file stays where it is.
+//   - same inode, or whole-file SHA-256 equal → ADOPT. The book is linked into
+//     the occupant book's version group, which is left with one primary that can
+//     be listed (see adoptPrimary). Nothing moves, no file or row is deleted,
+//     and the source file stays where it is.
 //   - same or near size (within 1%) but different bytes → the same recording
 //     with rewritten tags is the usual cause. Adopt only when it is CONFIRMED:
 //     both files carry a raw Chromaprint that matches AND durations agree
@@ -92,11 +93,19 @@ const (
 	// trashed book back.
 	OutcomeCopyInTrash    = "copy_in_trash"
 	OutcomeSkippedDurable = "skipped_durable"
+	// OutcomeKeptListed is the durable skip of an adopted book that stayed its
+	// group's primary, because the copy at its target cannot be listed. The
+	// pair is not read again until one of them changes.
+	OutcomeKeptListed = "kept_listed"
 	// OutcomeUnreadableAudio counts books the filter held back under
 	// Request.RequireReadableAudio: a book_file with a recorded duration-probe
 	// failure, or no measured duration at all. Later runs offer them again; see
 	// Request.RequireReadableAudio for what releases one.
 	OutcomeUnreadableAudio = "unreadable_audio"
+	// OutcomeNeedsMetadata counts books left where they are under
+	// Request.RequireConfirmedMetadata: no match was applied to them and nobody
+	// set their title, author or series.
+	OutcomeNeedsMetadata = "needs_metadata"
 	// OutcomeUnresolvedConflict covers occupied destinations this code does
 	// not decide: a directory book meeting a non-empty directory, a byte-equal
 	// occupant no other book row owns (nothing to link to), and two books that
@@ -147,10 +156,15 @@ type InPlaceResolution struct {
 	VersionGroupID      string
 	PriorVersionGroupID string
 	PriorPrimary        string
+	// NewPrimary is the book's flag once the group was settled.
+	NewPrimary string
 	// OccupantGroupSet is true when the occupant had no group and was given
-	// VersionGroupID (and OccupantMadePrimary when it also became primary).
-	OccupantGroupSet    bool
-	OccupantMadePrimary bool
+	// VersionGroupID.
+	OccupantGroupSet bool
+	// OccupantPriorPrimary and OccupantNewPrimary are the occupant's flag
+	// before the adopt and once the group was settled.
+	OccupantPriorPrimary string
+	OccupantNewPrimary   string
 	// OccupantClearedMark is the merged-into mark removed from an occupant that
 	// was made primary over the very book it said it was merged into.
 	OccupantClearedMark string
@@ -203,8 +217,11 @@ func IsPlaceholderTitle(title string) bool {
 // durable skip already recorded) for everything it declines.
 func (orgSvc *Service) resolveOccupiedInPlace(book *database.Book, src, target string, srcInfo, dstLink os.FileInfo, log logger.Logger) (*InPlaceResolution, error) {
 	res := &InPlaceResolution{OriginalTarget: target, FinalTarget: target}
-	decline := func(category, reason string) error {
+	record := func(category, reason string) {
 		orgSvc.recordOrganizeSkip(book, category, reason, src, srcInfo, target, dstLink)
+	}
+	decline := func(category, reason string) error {
+		record(category, reason)
 		return &DestinationConflictError{Category: category, Source: src, Target: target, Reason: reason}
 	}
 
@@ -220,12 +237,12 @@ func (orgSvc *Service) resolveOccupiedInPlace(book *database.Book, src, target s
 
 	switch classifyDestination(src, target, srcInfo, dstInfo) {
 	case destinationSame:
-		return orgSvc.adoptIntoOccupantGroup(book, src, target, res, OutcomeAdopted, decline)
+		return orgSvc.adopt(book, src, target, res, OutcomeAdopted, decline, record, log)
 	case destinationNearSize:
 		verdict, reason := orgSvc.sameRecording(book, src, target, srcInfo, dstInfo)
 		switch verdict {
 		case recordingConfirmed:
-			return orgSvc.adoptIntoOccupantGroup(book, src, target, res, OutcomeAdoptedSameRecording, decline)
+			return orgSvc.adopt(book, src, target, res, OutcomeAdoptedSameRecording, decline, record, log)
 		case recordingUnverified:
 			return nil, decline(OutcomeSameAudioUnverified, reason)
 		}
@@ -344,12 +361,88 @@ func (orgSvc *Service) bookFileAt(bookID, path string) *database.BookFile {
 	return nil
 }
 
-// adoptIntoOccupantGroup links book as a non-primary version in the version
-// group of the book that owns target, the way CreateOrganizedVersion links an
-// organized copy (that function refuses in-place landings, so the demote is
-// done here). The incumbent keeps or takes primary: it is the copy already at
-// the organized path. Both rows are written through modifyBook so a
-// Core projection never wipes Author/Series.
+// adopt links book into the version group of the book that owns target, then
+// settles the group's primary outside the group locks (settlePrimary takes them
+// itself) and reads back what the two rows ended up with, for the ledger.
+func (orgSvc *Service) adopt(book *database.Book, src, target string, res *InPlaceResolution, outcome string, decline func(string, string) error, record func(string, string), log logger.Logger) (*InPlaceResolution, error) {
+	res, err := orgSvc.adoptIntoOccupantGroup(book, src, target, res, outcome, decline)
+	if err != nil {
+		return nil, err
+	}
+	orgSvc.settlePrimary(res.VersionGroupID, log)
+
+	if b, err := orgSvc.db.GetBookByID(book.ID); err == nil && b != nil {
+		book.IsPrimaryVersion = b.IsPrimaryVersion
+		res.NewPrimary = boolPtrString(b.IsPrimaryVersion)
+	}
+	if o, err := orgSvc.db.GetBookByID(res.OccupantBookID); err == nil && o != nil {
+		res.OccupantNewPrimary = boolPtrString(o.IsPrimaryVersion)
+	}
+	if res.NewPrimary == "true" {
+		// A primary is organized again on every run, and this one meets the same
+		// occupant each time: both files would be read end to end every night.
+		record(OutcomeKeptListed, fmt.Sprintf("book %s at the target holds the same audio but cannot be listed, so this copy stays the listed one where it is", res.OccupantBookID))
+	}
+	return res, nil
+}
+
+// adoptPrimary picks the primary of the group book and occupant end in. members
+// are the group's rows now, without the two when they are not in it yet.
+//
+// A book is listed only through a primary that is fit to be one
+// (versionprimary.Eligible), so a fit copy goes first: another member that is
+// primary already, then the occupant, which holds the organized path, then
+// book. An imported or merged-away occupant therefore never hides a listed book
+// (issue #6170).
+//
+// With no fit copy the group keeps the live primary it has, else the occupant
+// gets it, else book. "" means every copy is merged into some other book.
+func (orgSvc *Service) adoptPrimary(book, occupant *database.Book, members []database.Book) (string, error) {
+	alive := versionprimary.StoreAlive(orgSvc.db)
+	// A mark saying the occupant was merged INTO book does not count against
+	// it: it is removed when the occupant becomes the primary.
+	occ := *occupant
+	if derefString(occ.MergedIntoBookID) == book.ID {
+		occ.MergedIntoBookID = nil
+	}
+	loader := versionprimary.Loader{Files: orgSvc.db, Chapters: orgSvc.db, RootDir: libroot.Dir()}
+	fit := func(b *database.Book) (bool, error) {
+		if !versionprimary.Electable(b, alive) {
+			return false, nil
+		}
+		s, err := loader.Load(context.Background(), b, true)
+		return err == nil && versionprimary.Eligible(b, s), err
+	}
+
+	var order []*database.Book
+	for i := range members {
+		m := &members[i]
+		if m.ID != book.ID && m.ID != occ.ID && m.IsPrimaryVersion != nil && *m.IsPrimaryVersion {
+			order = append(order, m)
+		}
+	}
+	order = append(order, &occ, book)
+	for _, b := range order {
+		ok, err := fit(b)
+		if err != nil {
+			return "", err
+		}
+		if ok {
+			return b.ID, nil
+		}
+	}
+	for _, b := range order {
+		if versionprimary.Electable(b, alive) {
+			return b.ID, nil
+		}
+	}
+	return "", nil
+}
+
+// adoptIntoOccupantGroup links book into the version group of the book that
+// owns target, the way CreateOrganizedVersion links an organized copy, and
+// gives the group the primary adoptPrimary picks. Both rows are written through
+// modifyBook so a Core projection never wipes Author/Series.
 func (orgSvc *Service) adoptIntoOccupantGroup(book *database.Book, src, target string, res *InPlaceResolution, outcome string, decline func(string, string) error) (*InPlaceResolution, error) {
 	occupant, err := orgSvc.db.GetBookByFilePath(target)
 	if err != nil || occupant == nil || occupant.ID == book.ID {
@@ -374,7 +467,7 @@ func (orgSvc *Service) adoptIntoOccupantGroup(book *database.Book, src, target s
 	// Membership lock: both books' current groups (the no-group sentinel
 	// for an ungrouped one) and the group they end in, in one acquisition,
 	// held across the primary read and both writes. Nothing below hands off
-	// a primary. A book that moved since it was read above declines.
+	// a primary; adopt settles the group after the locks are released. A book that moved since it was read above declines.
 	unlockGroups, lockedGroups, lerr := versionprimary.LockBookGroups(orgSvc.db, []string{book.ID, occupant.ID}, group)
 	if lerr != nil {
 		return nil, decline(OutcomeUnresolvedConflict, fmt.Sprintf("could not lock the version groups: %v", lerr))
@@ -389,26 +482,34 @@ func (orgSvc *Service) adoptIntoOccupantGroup(book *database.Book, src, target s
 	res.OccupantBookID = occupant.ID
 	res.VersionGroupID = group
 	res.PriorVersionGroupID = bookGroup
-	res.PriorPrimary = boolPtrString(book.IsPrimaryVersion)
 	res.FinalTarget = src // nothing moved
 
-	// Does the group already have a primary other than this book? A failed
-	// lookup fails closed: guessing "no primary" would make the occupant
-	// primary next to one that already is, leaving the group with two.
-	hasPrimary := false
+	// Every read the choice needs fails closed: guessing could hide the listed
+	// copy, or leave the group with two primaries.
+	var members []database.Book
 	if !minted {
-		members, merr := orgSvc.db.GetBooksByVersionGroup(group)
-		if merr != nil {
+		var merr error
+		if members, merr = orgSvc.db.GetBooksByVersionGroup(group); merr != nil {
 			return nil, decline(OutcomeUnresolvedConflict,
 				fmt.Sprintf("could not read version group %s to see whether it already has a primary: %v", group, merr))
 		}
-		for i := range members {
-			if members[i].ID != book.ID && members[i].IsPrimaryVersion != nil && *members[i].IsPrimaryVersion {
-				hasPrimary = true
-				break
-			}
-		}
 	}
+	// book may be a projection read before the locks.
+	stored, err := orgSvc.db.GetBookByID(book.ID)
+	if err != nil || stored == nil {
+		return nil, decline(OutcomeUnresolvedConflict, fmt.Sprintf("could not read the book again under the version group locks: %v", err))
+	}
+	occupant, err = orgSvc.db.GetBookByID(occupant.ID)
+	if err != nil || occupant == nil {
+		return nil, decline(OutcomeUnresolvedConflict, fmt.Sprintf("could not read the occupant again under the version group locks: %v", err))
+	}
+	primaryID, err := orgSvc.adoptPrimary(stored, occupant, members)
+	if err != nil {
+		return nil, decline(OutcomeUnresolvedConflict, fmt.Sprintf("could not tell which copy can be listed: %v", err))
+	}
+	res.PriorPrimary = boolPtrString(stored.IsPrimaryVersion)
+	res.OccupantPriorPrimary = boolPtrString(occupant.IsPrimaryVersion)
+
 	// The occupant is written first so the book is never left pointing at a
 	// group its occupant is not in. If the book's own write then fails, the
 	// occupant is put back: CommitLanding records change rows only for an
@@ -416,18 +517,17 @@ func (orgSvc *Service) adoptIntoOccupantGroup(book *database.Book, src, target s
 	priorOccGroup, priorOccPrimary := occupant.VersionGroupID, occupant.IsPrimaryVersion
 	var priorOccMark *string
 	occupantWritten := false
-	if occGroup == "" || !hasPrimary {
-		makePrimary := !hasPrimary
+	occPrimary := primaryID == occupant.ID
+	if occGroup == "" || boolPtrString(occupant.IsPrimaryVersion) != strconv.FormatBool(occPrimary) ||
+		(occPrimary && derefString(occupant.MergedIntoBookID) == book.ID) {
 		res.OccupantGroupSet = occGroup == ""
-		res.OccupantMadePrimary = makePrimary
 		if err := orgSvc.modifyBook(occupant.ID, func(b *database.Book) error {
 			if err := versionprimary.CheckMembership(b, occGroup); err != nil {
 				return err
 			}
 			b.VersionGroupID = &group
-			if makePrimary {
-				t := true
-				b.IsPrimaryVersion = &t
+			b.IsPrimaryVersion = &occPrimary
+			if occPrimary {
 				// The occupant now stands for the group and book becomes its
 				// version, so a mark saying the occupant was merged INTO book
 				// is false. Left in place it made every job that skips retired
@@ -446,13 +546,14 @@ func (orgSvc *Service) adoptIntoOccupantGroup(book *database.Book, src, target s
 		res.OccupantClearedMark = derefString(priorOccMark)
 	}
 
-	notPrimary := false
+	bookPrimary := primaryID == book.ID
+	res.NewPrimary, res.OccupantNewPrimary = strconv.FormatBool(bookPrimary), strconv.FormatBool(occPrimary)
 	if err := orgSvc.modifyBook(book.ID, func(b *database.Book) error {
 		if err := versionprimary.CheckMembership(b, bookGroup); err != nil {
 			return err
 		}
 		b.VersionGroupID = &group
-		b.IsPrimaryVersion = &notPrimary
+		b.IsPrimaryVersion = &bookPrimary
 		return nil
 	}); err != nil {
 		if occupantWritten {
@@ -470,7 +571,7 @@ func (orgSvc *Service) adoptIntoOccupantGroup(book *database.Book, src, target s
 		return nil, fmt.Errorf("adopt %s into version group %s: %w", book.ID, group, err)
 	}
 	book.VersionGroupID = &group
-	book.IsPrimaryVersion = &notPrimary
+	book.IsPrimaryVersion = &bookPrimary
 	return res, nil
 }
 
@@ -558,14 +659,14 @@ func (orgSvc *Service) recordAdoptChanges(book *database.Book, r *InPlaceResolut
 		})
 	}
 	add(book.ID, "organize_skipped", "file_path", r.OriginalTarget,
-		fmt.Sprintf("%s: kept at %s as a non-primary version of book %s (version group %s)", r.Outcome, r.FinalTarget, r.OccupantBookID, r.VersionGroupID))
+		fmt.Sprintf("%s: kept at %s as a version of book %s (version group %s)", r.Outcome, r.FinalTarget, r.OccupantBookID, r.VersionGroupID))
 	add(book.ID, "metadata_update", "version_group_id", r.PriorVersionGroupID, r.VersionGroupID)
-	add(book.ID, "metadata_update", "is_primary_version", r.PriorPrimary, "false")
+	add(book.ID, "metadata_update", "is_primary_version", r.PriorPrimary, r.NewPrimary)
 	if r.OccupantGroupSet {
 		add(r.OccupantBookID, "metadata_update", "version_group_id", "", r.VersionGroupID)
 	}
-	if r.OccupantMadePrimary {
-		add(r.OccupantBookID, "metadata_update", "is_primary_version", "", "true")
+	if r.OccupantNewPrimary != r.OccupantPriorPrimary {
+		add(r.OccupantBookID, "metadata_update", "is_primary_version", r.OccupantPriorPrimary, r.OccupantNewPrimary)
 	}
 	if r.OccupantClearedMark != "" {
 		add(r.OccupantBookID, "metadata_update", "merged_into_book_id", r.OccupantClearedMark, "")

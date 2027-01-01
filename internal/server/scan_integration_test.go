@@ -62,7 +62,7 @@ func TestScanService_AutoOrganize(t *testing.T) {
 		if !config.Get().AutoOrganize || libroot.Dir() == "" {
 			return
 		}
-		org := organizer.NewOrganizer(config.Get())
+		org := organizer.NewOrganizer(config.Get(), env.Store)
 		for i := range books {
 			if l.IsCanceled() {
 				break

@@ -6,7 +6,14 @@
 // instead of the first 1000 (rows 9 and 14).
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { changePassword, listAdminUsers, listRoleNames, updateMe } from './coreIdentity';
+import {
+  changePassword,
+  getBlockedKeyKinds,
+  listAdminUsers,
+  listRoleNames,
+  setKeyKindBlocked,
+  updateMe,
+} from './coreIdentity';
 import { ApiError } from './apiError';
 import { coreJson, stubCoreFetch } from '../test/coreFetch';
 
@@ -141,5 +148,37 @@ describe('the role list pages too', () => {
       },
     });
     expect(await listRoleNames()).toHaveLength(1200);
+  });
+});
+
+describe('the key switches', () => {
+  const states = (on: string[]) =>
+    Object.fromEntries(
+      ['personal', 'ai', 'bootstrap', 'startup', 'imported'].map((k) => [
+        `core.auth.apikey.block.${k}`,
+        { effective: on.includes(k) },
+      ])
+    );
+
+  it('reads each kind from the settings map', async () => {
+    stubCoreFetch({ 'GET /settings': coreJson(states(['startup'])) });
+    expect(await getBlockedKeyKinds()).toEqual({
+      personal: false,
+      ai: false,
+      bootstrap: false,
+      startup: true,
+      imported: false,
+    });
+  });
+
+  it('rejects for a caller whose settings map leaves them out', async () => {
+    stubCoreFetch({ 'GET /settings': coreJson({}) });
+    await expect(getBlockedKeyKinds()).rejects.toThrow('no key switches');
+  });
+
+  it('sets one kind', async () => {
+    const calls = stubCoreFetch({ 'PATCH /settings': coreJson({}) });
+    await setKeyKindBlocked('ai', true);
+    expect(JSON.stringify(calls)).toContain('core.auth.apikey.block.ai');
   });
 });

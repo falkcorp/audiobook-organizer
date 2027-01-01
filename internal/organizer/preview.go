@@ -100,8 +100,7 @@ func (ops *PreviewService) PreviewOrganize(bookID string) (*PreviewResponse, err
 		// a preview the apply does not keep.
 		return nil, rerr
 	}
-	org := NewOrganizer(&config.AppConfig)
-	org.SetStore(ops.db) // AuthorID/SeriesID must resolve — see OrganizerStore
+	org := NewOrganizer(&config.AppConfig, ops.db)
 	if book.ID != requested.ID {
 		return ops.previewLibraryCopy(org, requested, book)
 	}

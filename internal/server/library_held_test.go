@@ -36,6 +36,10 @@ func TestHeldImports_ListDismissAndCount(t *testing.T) {
 	put(database.HeldImport{BookID: sweepOpen, Notes: []database.HeldNote{{Kind: database.HeldAudioCheck, Reason: "placed since"}}})
 	put(database.HeldImport{Folder: "/lib/in/coming", Notes: []database.HeldNote{{Kind: database.HeldDownloading}}})
 
+	matched, err := f.store.CreateBook(&database.Book{Title: "Matched Since", FilePath: "/lib/in/matched.m4b", MetadataReviewStatus: new("matched")})
+	require.NoError(t, err)
+	put(database.HeldImport{BookID: matched.ID, Notes: []database.HeldNote{{Kind: database.HeldNeedsMetadata, Books: []string{matched.ID}}}})
+
 	code, body := ask(http.MethodGet, "/api/v1/library/held?limit=1")
 	require.Equal(t, http.StatusOK, code)
 	require.EqualValues(t, 4, body["total"], "three seeded folders and the book; not the placed book, not the download")

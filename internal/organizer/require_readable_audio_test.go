@@ -711,7 +711,7 @@ func TestOrganizeBooks_BookMovedOutOfTheLibraryMidRunIsGated(t *testing.T) {
 			}
 
 			log := &failureRecordingLogger{}
-			stats := svc.organizeBooksHeld(context.Background(), []database.Book{listed}, nil, log, "", true, nil, nil, &audioRecheck{rootDir: root})
+			stats := svc.organizeBooksHeld(context.Background(), []database.Book{listed}, nil, log, "", true, nil, nil, &runRecheck{rootDir: root, audio: true})
 
 			if tc.wantHeld {
 				if stats.Skipped != 1 || stats.Collisions[OutcomeUnreadableAudio] != 1 || stats.Organized+stats.ReOrganized != 0 || stats.Failed != 0 {

@@ -1253,7 +1253,7 @@ func (s *Server) runBulkWriteBack(
 	// is nearly free (a []string of a few hundred entries).
 	jobCh := make(chan string, workers*32)
 	var wg sync.WaitGroup
-	var written, failed, skipped atomic.Int64
+	var written, failed, skipped, notRenamed atomic.Int64
 	if o, ok := ctx.Value(writeBackOutcomeKey{}).(*taskkit.Outcome); ok {
 		defer func() {
 			o.Attempted = int(written.Load() + failed.Load() + skipped.Load())
@@ -1377,7 +1377,22 @@ func (s *Server) runBulkWriteBack(
 		// files already sit at their targets (the usual state of an organized
 		// library). Nothing below may say "moved" on the strength of it.
 		renameRan := false
-		if doRename {
+		rename := doRename
+		if rename {
+			// This runs over books a filter chose, so like a bulk organize it
+			// names no files after details nobody confirmed. Their tags are
+			// written all the same.
+			confirmed, cerr := database.DetailsConfirmed(store, bookID, book.MetadataReviewStatus)
+			if cerr != nil {
+				_ = progress.Log("warn", fmt.Sprintf("book %s: %v", bookID, cerr), nil)
+			}
+			if !confirmed {
+				rename = false
+				notRenamed.Add(1)
+				_ = progress.Log("info", fmt.Sprintf("book %s: files not renamed, it needs metadata first", bookID), nil)
+			}
+		}
+		if rename {
 			// Same rule as the single-book write-back: refuse before anything
 			// moves when the rename is known to fail, and never write tags
 			// after a rename that failed part-way. Until 2026-09-13 a failed
@@ -1526,6 +1541,9 @@ func (s *Server) runBulkWriteBack(
 
 	_ = operations.ClearState(ctx)
 	summary := fmt.Sprintf("bulk write-back complete: %d written, %d failed, %d skipped out of %d", written.Load(), failed.Load(), skipped.Load(), total)
+	if n := notRenamed.Load(); n > 0 {
+		summary += fmt.Sprintf("; %d not renamed because they need metadata first", n)
+	}
 	_ = progress.Log("info", summary, nil)
 	if !canceled.Load() {
 		reportMetadataSummary(progress, writeBackRunSummary(written.Load(), failed.Load(), skipped.Load()))

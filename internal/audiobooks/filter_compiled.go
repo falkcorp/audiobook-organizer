@@ -107,6 +107,8 @@ func compileFieldFilterAt(f FieldFilter, now time.Time) (compiledFilter, error) 
 		// it here makes mustCompileForPredicate log it and match nothing,
 		// rather than match the state name as text.
 		return cf, wrap(fmt.Errorf("ident must be resolved through the identification index before the walk"))
+	case isConfirmedFilter(f):
+		return cf, wrap(fmt.Errorf("metadata:confirmed must be resolved to book ids before the walk"))
 	case durationFilterFields[f.Field]:
 		e, err := parseDurationExpr(f.Value)
 		if err != nil {
@@ -121,7 +123,7 @@ func compileFieldFilterAt(f FieldFilter, now time.Time) (compiledFilter, error) 
 		return cf, nil
 	case f.Field == "metadata":
 		if _, ok := metadataFilterWantsApplied(f.Value); !ok {
-			return cf, wrap(fmt.Errorf("value must be applied (or none)"))
+			return cf, wrap(fmt.Errorf("value must be applied, none, confirmed or unconfirmed"))
 		}
 		return cf, nil
 	case IsPerUserField(f.Field):

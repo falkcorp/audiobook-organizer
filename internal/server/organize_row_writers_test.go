@@ -76,6 +76,7 @@ func newRowWritersFixture(t *testing.T, store *database.PebbleStore) rowWritersF
 	duration := 3600
 	book, err := store.CreateBook(&database.Book{
 		FilePath: srcDir, Title: "Some Title", AuthorID: &author.ID, Duration: &duration,
+		MetadataReviewStatus: new("matched"), // automatic organizing takes no other
 	})
 	require.NoError(t, err)
 
@@ -181,6 +182,7 @@ func TestOrganizeAfterWriteBackWritesBookFileRows(t *testing.T) {
 	}
 	store := rowWritersStore(t)
 	f := newRowWritersFixture(t, store)
+	config.SetForTest(func(c *config.Config) { c.FolderNamingPattern = "{author}/{title}" })
 
 	srv := &Server{store: store, organizeService: newOrganizeServiceForTest(t, store), metadataFetchService: lockedMetafetch(store)}
 	srv.organizeService.VersionGroupLocker = writeBackPathLocks.lock
@@ -189,7 +191,9 @@ func TestOrganizeAfterWriteBackWritesBookFileRows(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, moved, "the book was outside the library; organize must report that it moved")
 
-	assertRowsLandedInLibrary(t, f)
+	organized := assertRowsLandedInLibrary(t, f)
+	require.Contains(t, organized.FilePath, filepath.Join(f.root, "Some Author")+string(filepath.Separator),
+		"the stored book names its author by id only; the organizer must look it up")
 
 	// The organize runs in the file work's lock order: the book's key, then
 	// the key of the path it re-read under it; and the new version is made

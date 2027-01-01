@@ -15,6 +15,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
+	coreconfig "github.com/falkcorp/mediacore/config"
 )
 
 // lockedBuffer is a bytes.Buffer safe for a slog handler.
@@ -203,4 +204,76 @@ func TestEngine_LibraryScanTurnedOff(t *testing.T) {
 	write(e, `{"enabled":false,"interval":0,"on_startup":false}`)
 	stored(false, "")
 	start(false, 0)
+}
+
+// TestEngine_StartsWithASavedPriority: a schedule saved with a window priority
+// reads into HEAD's Config on the next start, for every schedule row, and a
+// write of the row through the settings keeps the priority.
+func TestEngine_StartsWithASavedPriority(t *testing.T) {
+	const key = "modules.books.scheduler.schedules.label_refinement"
+	f := newFake()
+	e, _ := loggedEngine(f)
+	n := 0
+	for _, p := range e.rows {
+		if p.kind == kindKey && strings.HasPrefix(p.target.Convert, "schedule-") {
+			n++
+			v := map[string]any{"enabled": true, "every": "24h", "priority": 95}
+			if p.target.Window != "" {
+				v["window"], v["order"] = p.target.Window, 7
+			}
+			f.vals[coreconfig.Path(p.target.Path)] = mustMarshal(v)
+		}
+	}
+	if _, ok := f.vals[key]; n < 10 || !ok {
+		t.Fatalf("%d schedule rows, label_refinement among them: %v", n, ok)
+	}
+	e, logs := loggedEngine(f)
+	if err := e.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if errs := logs.lines("ERROR"); len(errs) != 0 {
+		t.Errorf("errors logged: %v", errs)
+	}
+	if got := e.Snapshot().Scheduled.LabelRefinement; !got.Enabled || got.Interval != 1440 {
+		t.Errorf("read %+v, want enabled every 1440 minutes", got)
+	}
+	if _, err := e.Update(t.Context(), config.Actor{}, config.Update{Set: map[string]json.RawMessage{"scheduled.label_refinement": json.RawMessage(`{"enabled":true,"interval":720,"on_startup":false}`)}}); err != nil {
+		t.Fatal(err)
+	}
+	var s struct {
+		Every    string `json:"every"`
+		Priority int    `json:"priority"`
+	}
+	if err := json.Unmarshal(f.vals[key], &s); err != nil || s.Every != "12h" || s.Priority != 95 {
+		t.Errorf("stored %s (%v), want every 12h and priority 95", f.vals[key], err)
+	}
+}
+
+// TestEngine_ClockScheduleIsNoError: a schedule saved with a cron line or a time
+// of day has no HEAD form, and core's scheduler runs it from the canonical value.
+// It is listed by Unrepresentable and logged once as information, not as an
+// error on every start.
+func TestEngine_ClockScheduleIsNoError(t *testing.T) {
+	for name, v := range map[string]string{
+		"cron":     `{"enabled":true,"cron":"30 0,6,12,18 * * *"}`,
+		"daily_at": `{"enabled":true,"daily_at":"02:00"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFake()
+			f.vals["modules.books.scheduler.schedules.asin_backfill"] = json.RawMessage(v)
+			e, logs := loggedEngine(f)
+			if err := e.Start(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if u := e.Unrepresentable(); !slices.Equal(u, []string{"scheduled.asin_backfill"}) {
+				t.Errorf("Unrepresentable = %v", u)
+			}
+			if errs := logs.lines("ERROR"); len(errs) != 0 {
+				t.Errorf("errors logged: %v", errs)
+			}
+			if info := logs.lines("INFO"); len(info) != 1 || !strings.Contains(info[0], "scheduled.asin_backfill") {
+				t.Errorf("information logged = %v, want one line naming scheduled.asin_backfill", info)
+			}
+		})
+	}
 }

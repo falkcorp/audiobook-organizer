@@ -47,7 +47,7 @@ func (o *Organizer) SetHooks(hooks OrganizeHooks) {
 // identification. It is deliberately small so every organize entry point —
 // the bulk Service (whose composite Store is narrower than database.Store),
 // the preview/rename services, and the server's auto-organize — can wire a
-// store. Until 2026-08-14 ONLY auto-organize called SetStore, which made the
+// store. Until 2026-08-14 ONLY auto-organize wired a store, which made the
 // AuthorID fallback in expandPattern dead code everywhere else: any book
 // whose Author struct was not populated organized into "Unknown Author/"
 // with its AuthorID sitting right there. That is the mechanism behind the
@@ -66,14 +66,8 @@ type OrganizerStore interface {
 	// GetBookAuthors reads the book_authors join table — the durable record of
 	// an applied author, which resolveAuthorName prefers over the scalar
 	// AuthorID a rescan can revert. Every production/test store passed to
-	// SetStore (database.Store, MockStore) already implements it.
+	// NewOrganizer (database.Store, MockStore) already implements it.
 	GetBookAuthors(bookID string) ([]database.BookAuthor, error)
-}
-
-// SetStore wires the database used for duplicate-file + author/series
-// lookups. Idempotent; pass nil to disable lookups.
-func (o *Organizer) SetStore(s OrganizerStore) {
-	o.store = s
 }
 
 const (
@@ -100,10 +94,14 @@ var (
 	tempCleanupOnce           sync.Once
 )
 
-// NewOrganizer creates a new organizer instance
-func NewOrganizer(cfg *config.Config) *Organizer {
+// NewOrganizer creates a new organizer instance. store answers the duplicate-file
+// and author/series lookups; it is an argument because a caller that forgot it
+// filed books whose author is stored as an id under the placeholder (see
+// OrganizerStore). Only a test passes nil, which turns the lookups off.
+func NewOrganizer(cfg *config.Config, store OrganizerStore) *Organizer {
 	organizer := &Organizer{
 		config: cfg,
+		store:  store,
 	}
 	if cfg != nil && strings.TrimSpace(libroot.Dir()) != "" {
 		tempCleanupOnce.Do(func() {

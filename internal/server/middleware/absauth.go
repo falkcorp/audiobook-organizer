@@ -736,14 +736,24 @@ func absBearerFromRequest(c *gin.Context) string {
 
 // The prefixes of an application API key on the ABS surface. HEAD mints only
 // "abk_" keys. Under core identity a key minted after the flip is core's
-// "mck_" (coreauth.KindKey) and an M3-imported one keeps HEAD's "abk_"
+// (coreauth.APIKeyPrefixes, "mck_" and its siblings) and an M3-imported one keeps HEAD's "abk_"
 // (internal/books identityAuthOptions ImportedKeyPrefixes), so both are keys
 // there. Core verifies either kind (Compat.AuthenticateKey); this list only
 // decides which credential path a token takes, never whether it is admitted.
 var (
 	absHEADKeyPrefixes     = []string{"abk_"}
-	absIdentityKeyPrefixes = []string{"abk_", string(coreauth.KindKey)}
+	absIdentityKeyPrefixes = identityKeyPrefixes()
 )
+
+// identityKeyPrefixes are the shapes of API key core admits: its own, one per
+// kind of key, and "abk_", the keys books imported at the identity cutover.
+func identityKeyPrefixes() []string {
+	out := []string{"abk_"}
+	for _, k := range coreauth.APIKeyPrefixes() {
+		out = append(out, string(k))
+	}
+	return out
+}
 
 // IsABSAPIKey reports whether tok is an application API key on c's ABS
 // surface: an "abk_" token on a HEAD server, and an "abk_" or "mck_" token on

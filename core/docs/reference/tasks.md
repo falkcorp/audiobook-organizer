@@ -30,4 +30,4 @@ right over existing runs. `core.window.<name>` kinds appear only for configured 
 | `core.updater.apply` | task | Install an update | `core:admin` | `core:tasks.manage` |  | Downloads a release, checks it runs, replaces the running binary keeping the old one, and restarts. Only an admin starts it. |
 | `core.updater.check` | task | Check for updates | `core:system.manage` | `core:tasks.manage` | yes | Asks the release source for the newest release and records whether it is newer than the running build. It never installs anything. |
 | `core.updater.rollback` | task | Roll back an update | `core:admin` | `core:tasks.manage` |  | Puts the previous binary back after checking that it can still read the data, then restarts. |
-| `core.window.nightly` | task | Maintenance window nightly | `core:tasks.manage` | `core:tasks.manage` |  | Runs the kinds scheduled into this window, in their order, once per opening. |
+| `core.window.nightly` | task | Maintenance window nightly | `core:tasks.manage` | `core:tasks.manage` |  | Runs the kinds scheduled into this window, the highest priority first, once per opening. |

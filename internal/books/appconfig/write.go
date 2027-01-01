@@ -313,6 +313,9 @@ func (e *Engine) write(ctx context.Context, a config.Actor, u config.Update, hoo
 			invalid = append(invalid, &coreconfig.FieldError{Path: path, Err: err})
 			return
 		}
+		if st, ok := e.acc.Lookup(path); ok {
+			out = configkeys.KeepPriority(p.target, st.Effective, out)
+		}
 		patch.Set[path] = out
 	}
 	// root_dir is no setting of its own since the F7-09 flip: the library root

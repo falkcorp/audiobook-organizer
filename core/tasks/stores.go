@@ -81,6 +81,11 @@ type RunRecord struct {
 	// is the system actor of the kind's own module AND the kind carries the flag
 	// (permitStart). Origin is a record and one input to that rule, not authority.
 	Origin string
+	// Window is the maintenance window a start asked to wait for
+	// (StartRequest.Window), and WindowReleased that a run of the window let it go
+	// ahead. Both decode empty on an older row (codec.JSON, version 1).
+	Window         string `json:",omitempty"`
+	WindowReleased bool   `json:",omitempty"`
 	// WindowChecked is, for a window run (WindowKind) that a caller with a checker
 	// started, the member kinds permitWindow checked that caller's own grants
 	// against at the window's start: the members the person may start. The

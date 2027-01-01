@@ -248,11 +248,7 @@ func (orgSvc *Service) SetOrganizeHooks(hooks OrganizeHooks) {
 
 // newOrganizer creates an Organizer with the service's hooks pre-wired.
 func (orgSvc *Service) newOrganizer() *Organizer {
-	org := NewOrganizer(&config.AppConfig)
-	// Wire the store so AuthorID/SeriesID resolve in path templates. Without
-	// this every service-path organize treated slim books as authorless —
-	// see OrganizerStore's doc comment.
-	org.SetStore(orgSvc.db)
+	org := NewOrganizer(&config.AppConfig, orgSvc.db)
 	if orgSvc.organizeHooks != nil {
 		org.SetHooks(orgSvc.organizeHooks)
 	}
@@ -373,6 +369,14 @@ type Request struct {
 	// it false when a person named the books: their choice stands
 	// (server.organizeEnforcesAudioGate).
 	RequireReadableAudio bool
+	// RequireConfirmedMetadata leaves a book where it is, copied in or renamed,
+	// until its match was applied or a person set its title, author or series
+	// (database.DetailsConfirmed): the library's names come from those details,
+	// and unconfirmed ones are often a folder name or another book's. Each held
+	// book is counted as OutcomeNeedsMetadata; one already in its place is
+	// stamped as before. Set for the same runs as RequireReadableAudio: every
+	// automatic or bulk one, not one over books a person named.
+	RequireConfirmedMetadata bool
 }
 
 // Stats holds organize operation statistics.
@@ -524,7 +528,7 @@ func (orgSvc *Service) PerformOrganizeStats(ctx context.Context, req *Request, l
 	}
 
 	// Filter books that need organizing
-	booksToOrganize, alreadyCorrect, heldBack := orgSvc.filterBooksNeedingOrganization(allBooks, log, filterOptions{requireReadableAudio: req.RequireReadableAudio, keepPlacedBooks: req.KeepPlacedBooks})
+	booksToOrganize, alreadyCorrect, heldBack := orgSvc.filterBooksNeedingOrganization(allBooks, log, filterOptions{requireReadableAudio: req.RequireReadableAudio, keepPlacedBooks: req.KeepPlacedBooks, requireConfirmed: req.RequireConfirmedMetadata})
 
 	logMsg = fmt.Sprintf("Found %d books that need organizing, %d already correct (out of %d total)",
 		len(booksToOrganize), len(alreadyCorrect), len(allBooks))
@@ -532,9 +536,9 @@ func (orgSvc *Service) PerformOrganizeStats(ctx context.Context, req *Request, l
 	log.Debug("Organize: %s", logMsg)
 
 	// Perform organization
-	var recheck *audioRecheck
-	if req.RequireReadableAudio {
-		recheck = &audioRecheck{rootDir: heldBack.rootDir}
+	var recheck *runRecheck
+	if req.RequireReadableAudio || req.RequireConfirmedMetadata {
+		recheck = &runRecheck{rootDir: heldBack.rootDir, audio: req.RequireReadableAudio, confirmed: req.RequireConfirmedMetadata}
 	}
 	held := heldBack.counts()
 	for outcome, n := range scopeHeld {
@@ -750,9 +754,10 @@ type filterHeldBack struct {
 	unreadableAudio        int // OutcomeUnreadableAudio
 	alreadyPlaced          int // OutcomeAlreadyPlaced
 	copyInTrash            int // OutcomeCopyInTrash
+	needsMetadata          int // OutcomeNeedsMetadata
 
 	// rootDir is the library root the filter judged every book against. The run
-	// reuses it (audioRecheck) so the filter and the per-book re-check agree on
+	// reuses it (runRecheck) so the filter and the per-book re-check agree on
 	// which books were inside the library without a second config read.
 	rootDir string
 }
@@ -766,6 +771,7 @@ func (h filterHeldBack) counts() map[string]int {
 		OutcomeAlreadyPlaced:          h.alreadyPlaced,
 		OutcomeCopyInTrash:            h.copyInTrash,
 		OutcomeUnreadableAudio:        h.unreadableAudio,
+		OutcomeNeedsMetadata:          h.needsMetadata,
 	} {
 		if n > 0 {
 			out[outcome] = n
@@ -780,6 +786,8 @@ type filterOptions struct {
 	requireReadableAudio bool
 	// keepPlacedBooks is Request.KeepPlacedBooks.
 	keepPlacedBooks bool
+	// requireConfirmed is Request.RequireConfirmedMetadata.
+	requireConfirmed bool
 }
 
 // filterBooksNeedingOrganization is FilterBooksNeedingOrganization plus the
@@ -798,12 +806,13 @@ func (orgSvc *Service) filterBooksNeedingOrganization(allBooks []database.Book, 
 	skippedAlreadyPlaced := 0
 	skippedCopyInTrash := 0
 	trash := trashedGroups{db: orgSvc.db}
-	// candidates are the books that cleared every gate but the audio gate, in
-	// order. The audio gate runs over the ones outside RootDir afterwards on a
+	// placeable are the books with files to place, before the gates on what is
+	// known about them. candidates are those that cleared every gate but the
+	// audio gate, in order. The audio gate runs over the ones outside RootDir afterwards on a
 	// bounded pool (audioGate.evaluate), because it reads the store for every one
 	// and measures some of them; the order they were found in is the order they
 	// are organized in.
-	candidates := make([]database.Book, 0)
+	placeable := make([]database.Book, 0)
 	for i, book := range allBooks {
 		// Update progress during filtering so the UI doesn't show 0/0
 		if i%500 == 0 || i == len(allBooks)-1 {
@@ -923,6 +932,16 @@ func (orgSvc *Service) filterBooksNeedingOrganization(allBooks []database.Book, 
 				continue
 			}
 		}
+		placeable = append(placeable, book)
+	}
+	skippedNeedsMetadata := 0
+	if opts.requireConfirmed {
+		total := len(placeable)
+		placeable = orgSvc.confirmedOnly(placeable, opts.keepPlacedBooks, log)
+		skippedNeedsMetadata = total - len(placeable)
+	}
+	candidates := make([]database.Book, 0, len(placeable))
+	for _, book := range placeable {
 		// Author gate: a rename/copy for a book with no resolvable author
 		// would bake "Unknown Author" into the target path — the 2026-08-11
 		// mass-reorganize mechanism. Defer these until metadata resolution
@@ -1011,6 +1030,7 @@ func (orgSvc *Service) filterBooksNeedingOrganization(allBooks []database.Book, 
 		unreadableAudio:        skippedUnreadableAudio,
 		alreadyPlaced:          skippedAlreadyPlaced,
 		copyInTrash:            skippedCopyInTrash,
+		needsMetadata:          skippedNeedsMetadata,
 		rootDir:                rootDir,
 	}
 }
@@ -1051,15 +1071,20 @@ type audioGate struct {
 	held     map[string]database.HeldImport
 }
 
-// audioRecheck carries what the per-book step of an organize run needs to apply
+// runRecheck carries what the per-book step of an organize run needs to apply
 // the audio gate to a book the filter did not gate. The filter gates only books
 // outside the library (a book inside it is renamed in place, no bytes copied),
 // but a book is re-read under its scan lock just before it is organized, and a
 // scan can have moved its file_path out of the library in between. Organized as
 // it is now it would be COPIED in, unchecked: exactly what the gate exists to
 // stop. rootDir is the root the filter used.
-type audioRecheck struct {
-	rootDir string
+//
+// confirmed asks again whether the book's details are confirmed
+// (Request.RequireConfirmedMetadata): a match can be undone in between.
+type runRecheck struct {
+	rootDir   string
+	audio     bool
+	confirmed bool
 }
 
 // heldReason says why book is held back by the audio gate, or "" when it may be
@@ -1327,7 +1352,7 @@ func (orgSvc *Service) reOrganizeInPlace(book *database.Book, log logger.Logger)
 		}
 		res = r
 		if r.adopted() {
-			log.Debug("Organize: %s kept in place as a version of book %s (%s at %s)", oldPath, r.OccupantBookID, r.Outcome, targetPath)
+			log.Info("Organize: %s kept in place as a version of book %s (%s at %s)", oldPath, r.OccupantBookID, r.Outcome, targetPath)
 			return oldPath, res, nil
 		}
 		if r.FinalTarget == oldPath {
@@ -1455,9 +1480,11 @@ func (orgSvc *Service) stampInPlace(book *database.Book, log logger.Logger) {
 		b.LastOrganizedAt = &now
 	}
 	stamp(book)
-	if err := orgSvc.markOrganized(book.ID, stamp); err != nil {
+	group, err := orgSvc.markOrganized(book.ID, stamp)
+	if err != nil {
 		log.Warn("Organize: failed to mark book %s as organized: %s", book.ID, err.Error())
 	}
+	orgSvc.settlePrimary(group, log)
 }
 
 // markOrganized writes stamp, which makes the stored row of an existing book
@@ -1474,14 +1501,54 @@ func (orgSvc *Service) stampInPlace(book *database.Book, log logger.Logger) {
 // in-place destination lock: nothing takes one of those while it holds the
 // merge lock. They must not hold a version-group lock (versionprimary), which
 // merges take under the merge lock.
-func (orgSvc *Service) markOrganized(bookID string, stamp func(*database.Book)) error {
-	return merge.MakeListed(orgSvc.db, bookID, stamp, func() (bool, error) {
+//
+// group is the book's version group when this write is what made the book
+// "organized", and "" otherwise. The caller passes it to settlePrimary: until
+// then nothing in the group may have been fit to be its primary, and a book is
+// listed only through one (issue #6105).
+func (orgSvc *Service) markOrganized(bookID string, stamp func(*database.Book)) (group string, err error) {
+	err = merge.MakeListed(orgSvc.db, bookID, stamp, func() (bool, error) {
 		err := orgSvc.modifyBook(bookID, func(b *database.Book) error {
+			group = ""
+			if b.VersionGroupID != nil && !libraryStateIs(b, "organized") {
+				group = *b.VersionGroupID
+			}
 			stamp(b)
 			return nil
 		})
 		return err == nil, err
 	})
+	if err != nil {
+		return "", err
+	}
+	return group, nil
+}
+
+func libraryStateIs(b *database.Book, state string) bool {
+	return b.LibraryState != nil && *b.LibraryState == state
+}
+
+// settlePrimary leaves version group gid with exactly one live, eligible
+// primary. A healthy group (its incumbent is organized with its files present
+// under the library root) keeps it; a group whose incumbent is not gets the
+// best eligible member. No ffprobe on this path: chapter counts come from the
+// chapter table. A failure is logged, not returned: the organize itself has
+// committed. The caller must not hold a version-group lock. An empty gid is a
+// no-op.
+func (orgSvc *Service) settlePrimary(gid string, log logger.Logger) {
+	if gid == "" {
+		return
+	}
+	res, err := versionprimary.EnsureSinglePrimary(context.Background(), orgSvc.db, gid,
+		versionprimary.Env{RootDir: libroot.Dir()})
+	switch {
+	case err != nil:
+		log.Warn("organize: primary hand-off for version group %s failed: %v", gid, err)
+	case res.Outcome == versionprimary.OutcomeHeld:
+		log.Info("organize: version group %s has no copy fit to be its primary (%s)", gid, res.Decision.HoldReason)
+	case len(res.Writes) > 0:
+		log.Info("organize: version group %s primary is %s (%s)", gid, res.PrimaryID, res.Outcome)
+	}
 }
 
 // cleanupEmptyParents removes empty directories from dir up to (but not
@@ -1559,7 +1626,9 @@ func (orgSvc *Service) modifyBook(bookID string, mutate func(*database.Book) err
 // path touched it, which is the one path that runs unattended and most often.
 // LibraryState and LastOrganizedAt are facts about the BOOK and are always
 // written; only the audit attribution is conditional.
-func (orgSvc *Service) stampOrganizeMetadata(bookID, operationID string, when time.Time) error {
+//
+// It returns the version group to settle, as markOrganized does.
+func (orgSvc *Service) stampOrganizeMetadata(bookID, operationID string, when time.Time) (group string, err error) {
 	organizedState := "organized"
 	return orgSvc.markOrganized(bookID, func(b *database.Book) {
 		b.LibraryState = &organizedState
@@ -1614,6 +1683,8 @@ func (orgSvc *Service) stampAlreadyCorrect(ctx context.Context, alreadyCorrect [
 	}
 	stampNow := time.Now()
 	var stamped atomic.Int64
+	var groupsMu sync.Mutex
+	groups := map[string]bool{} // version groups with a newly organized book
 
 	// With lockBooks the stamp runs like organizeBooksHeld's two passes: the
 	// first tries each book's lock and sets a busy one aside, the second
@@ -1657,13 +1728,18 @@ func (orgSvc *Service) stampAlreadyCorrect(ctx context.Context, alreadyCorrect [
 						}
 						release = r
 					}
-					updateErr := orgSvc.stampOrganizeMetadata(b.ID, operationID, stampNow)
+					group, updateErr := orgSvc.stampOrganizeMetadata(b.ID, operationID, stampNow)
 					release()
 					if updateErr != nil {
 						log.Debug("Organize: failed to stamp already-correct book %s: %s", b.ID, updateErr.Error())
 						continue
 					}
 					stamped.Add(1)
+					if group != "" {
+						groupsMu.Lock()
+						groups[group] = true
+						groupsMu.Unlock()
+					}
 				}
 			})
 		}
@@ -1691,6 +1767,19 @@ func (orgSvc *Service) stampAlreadyCorrect(ctx context.Context, alreadyCorrect [
 			log.Info("Organize: %d already-correct book(s) were held by another job past the lock wait and were not stamped; the next organize stamps them", n)
 		}
 	}
+
+	// After every stamp, so a group with two newly organized books gets the
+	// better one, and once per group: the workers never share a row.
+	sem := make(chan struct{}, stampAlreadyCorrectWorkers)
+	var wg sync.WaitGroup
+	for group := range groups {
+		sem <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-sem }()
+			orgSvc.settlePrimary(group, log)
+		})
+	}
+	wg.Wait()
 
 	// The count reports stamps that actually landed. Returning len() regardless,
 	// as the sequential version did, reported every book as already-correct even
@@ -1765,9 +1854,11 @@ func (orgSvc *Service) CommitLanding(book *database.Book, landing *Landing, oper
 	}
 
 	if oldPath == newPath {
-		if updateErr := orgSvc.stampOrganizeMetadata(book.ID, operationID, now); updateErr != nil {
+		group, updateErr := orgSvc.stampOrganizeMetadata(book.ID, operationID, now)
+		if updateErr != nil {
 			log.Debug("Organize: failed to stamp book %s: %s", book.ID, updateErr.Error())
 		}
+		orgSvc.settlePrimary(group, log)
 		if operationID != "" {
 			orgSvc.recordChange(&database.OperationChange{
 				ID:          ulid.Make().String(),
@@ -1783,9 +1874,11 @@ func (orgSvc *Service) CommitLanding(book *database.Book, landing *Landing, oper
 	}
 
 	if landing.InPlace {
-		if updateErr := orgSvc.stampOrganizeMetadata(book.ID, operationID, now); updateErr != nil {
+		group, updateErr := orgSvc.stampOrganizeMetadata(book.ID, operationID, now)
+		if updateErr != nil {
 			log.Debug("Organize: failed to stamp re-organized book %s: %s", book.ID, updateErr.Error())
 		}
+		orgSvc.settlePrimary(group, log)
 		log.Info("Re-organized %s: %s → %s", book.Title, oldPath, newPath)
 		if operationID != "" {
 			if recErr := RecordInPlaceMove(orgSvc.db, book.ID, landing, oldPath, operationID); recErr != nil {
@@ -1891,10 +1984,10 @@ func sameIntPtr(a, b *int) bool { return (a == nil) == (b == nil) && (a == nil |
 // organize_summary row, which are written before this returns and so cannot be
 // amended by the caller afterwards.
 //
-// recheck, when non-nil (the run has the audio gate on), is the gate's second
-// look at a book that moved out of the library after the filter judged it (see
-// audioRecheck). nil for a run without the gate.
-func (orgSvc *Service) organizeBooksHeld(ctx context.Context, booksToOrganize []database.Book, alreadyCorrect []database.Book, log logger.Logger, operationID string, lockBooks bool, scope *folderScope, held map[string]int, recheck *audioRecheck) *Stats {
+// recheck, when non-nil, is the second look of the audio gate and of the gate on
+// confirmed details at a book that changed after the filter judged it (see
+// runRecheck). nil for a run without them.
+func (orgSvc *Service) organizeBooksHeld(ctx context.Context, booksToOrganize []database.Book, alreadyCorrect []database.Book, log logger.Logger, operationID string, lockBooks bool, scope *folderScope, held map[string]int, recheck *runRecheck) *Stats {
 	stats := &Stats{Total: len(booksToOrganize) + len(alreadyCorrect)}
 	if len(held) > 0 {
 		stats.Held = held
@@ -1922,7 +2015,7 @@ func (orgSvc *Service) organizeBooksHeld(ctx context.Context, booksToOrganize []
 	// The re-check's own probe budget: the filter's gate is local to the filter,
 	// and a re-check is rare (a book moved out of the library mid-run).
 	var recheckGate *audioGate
-	if recheck != nil {
+	if recheck != nil && recheck.audio {
 		recheckGate = &audioGate{svc: orgSvc, probesLeft: maxAudioGateProbesPerRun}
 	}
 
@@ -1989,7 +2082,16 @@ func (orgSvc *Service) organizeBooksHeld(ctx context.Context, booksToOrganize []
 				progressCounter.Add(1)
 				return
 			}
-			if recheck != nil && bookIsInLibrary(&listed, recheck.rootDir) && !bookIsInLibrary(&book, recheck.rootDir) {
+			if recheck != nil && recheck.confirmed && !orgSvc.detailsConfirmed(&book, log) {
+				log.Info("Organize: %s skipped: its match was taken back before its turn", book.ID)
+				statsMu.Lock()
+				stats.Skipped++
+				stats.addCollision(OutcomeNeedsMetadata, 1)
+				statsMu.Unlock()
+				progressCounter.Add(1)
+				return
+			}
+			if recheckGate != nil && bookIsInLibrary(&listed, recheck.rootDir) && !bookIsInLibrary(&book, recheck.rootDir) {
 				// The filter saw this book inside the library and so did not
 				// gate it; it is outside now. Gate it as the filter would have.
 				if reason := recheckGate.judge(&book, log); reason != "" {
@@ -3233,21 +3335,8 @@ func (orgSvc *Service) createOrganizedVersion(book *database.Book, landing *Land
 		})
 	}
 
-	// Hand-off: leave the group with exactly one live, eligible primary. A
-	// healthy group (its incumbent is organized with its files present under
-	// the library root) keeps it; a group whose incumbent is not gets the
-	// best eligible member, normally this new copy. No ffprobe on this path:
-	// chapter counts come from the chapter table. A failure here is logged,
-	// not returned: the organize itself has committed.
 	if joinedExistingGroup {
-		res, herr := versionprimary.EnsureSinglePrimary(context.Background(), orgSvc.db, versionGroupID,
-			versionprimary.Env{RootDir: libroot.Dir()})
-		switch {
-		case herr != nil:
-			log.Warn("organize: primary hand-off for version group %s failed: %v", versionGroupID, herr)
-		case len(res.Writes) > 0:
-			log.Info("organize: version group %s primary is %s (%s)", versionGroupID, res.PrimaryID, res.Outcome)
-		}
+		orgSvc.settlePrimary(versionGroupID, log)
 	}
 
 	return createdBook, nil

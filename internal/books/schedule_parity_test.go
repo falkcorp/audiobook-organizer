@@ -247,6 +247,7 @@ func coreViewOf(t testing.TB, head hconfig.Config) coreView {
 		if slices.Contains([]string{"purge_deleted", "trash_cleanup", "library_organize", "dedup_llm_review"}, d.key) {
 			sc.Enabled = true
 		}
+		sc.Priority = 0 // HEAD's window knew an order only
 		v.schedules[scheduleKeyPrefix+d.key] = sc
 	}
 	// The boot ops' keys have no HEAD setting (HEAD enqueued them from its

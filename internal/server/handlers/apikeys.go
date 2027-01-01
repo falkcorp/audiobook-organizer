@@ -78,6 +78,8 @@ type CreateAPIKeyRequest struct {
 	Name        string   `json:"name" binding:"required"`
 	Description string   `json:"description"`
 	Scopes      []string `json:"scopes"`
+	// Kind is "" or "personal" for an ordinary key, "ai" for an AI app's.
+	Kind string `json:"kind"`
 	// ExpiresInDays is a pointer so that a request sending both fields is
 	// refused even when it sends expires_in_days 0; nil and 0 both mean
 	// the default.
@@ -135,12 +137,16 @@ type CreateAPIKeyResponse struct {
 
 // APIKeyResponse is the JSON shape for a single API key (list and detail endpoints).
 type APIKeyResponse struct {
-	ID               string     `json:"id"`
-	UserID           string     `json:"user_id"`
-	Name             string     `json:"name"`
-	Description      string     `json:"description"`
-	Scopes           []string   `json:"scopes"`
-	Status           string     `json:"status"`
+	ID          string   `json:"id"`
+	UserID      string   `json:"user_id"`
+	Name        string   `json:"name"`
+	Description string   `json:"description"`
+	Scopes      []string `json:"scopes"`
+	Status      string   `json:"status"` // active, inactive, needs_confirmation, expired or revoked
+	// Kind is the sort of key (coreauth.KeyKind) and Automatic that the server
+	// made it by itself.
+	Kind             string     `json:"kind,omitempty"`
+	Automatic        bool       `json:"automatic"`
 	CreatedAt        time.Time  `json:"created_at"`
 	LastUsedAt       *time.Time `json:"last_used_at,omitempty"`
 	LastUsedIP       string     `json:"last_used_ip,omitempty"`

@@ -25,7 +25,7 @@ func TestOrganizer_CopyStrategy(t *testing.T) {
 		FolderNamingPattern:  "{author}/{title}",
 		FileNamingPattern:    "{title}",
 	}
-	org := NewOrganizer(cfg)
+	org := NewOrganizer(cfg, nil)
 
 	srcPath := filepath.Join(importDir, "test.m4b")
 	require.NoError(t, os.WriteFile(srcPath, []byte("audiobook-content"), 0644))
@@ -68,7 +68,7 @@ func TestOrganizer_HardlinkStrategy(t *testing.T) {
 		FolderNamingPattern:  "{author}",
 		FileNamingPattern:    "{title}",
 	}
-	org := NewOrganizer(cfg)
+	org := NewOrganizer(cfg, nil)
 
 	srcPath := filepath.Join(importDir, "test.m4b")
 	require.NoError(t, os.WriteFile(srcPath, []byte("hardlink-test"), 0644))
@@ -140,7 +140,7 @@ func TestOrganizer_ComplexPatterns(t *testing.T) {
 				FolderNamingPattern:  tt.folderPattern,
 				FileNamingPattern:    tt.filePattern,
 			}
-			org := NewOrganizer(cfg)
+			org := NewOrganizer(cfg, nil)
 
 			newPath, _, err := org.OrganizeBook(tt.book)
 			require.NoError(t, err)

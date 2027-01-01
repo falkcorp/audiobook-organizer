@@ -27,6 +27,7 @@ func TestITunesGuard_EveryFixerIsPlaced(t *testing.T) {
 		"maintenance.partial-download-copies",
 		"maintenance.stale-merge-marks",
 		"maintenance.hidden-copies",
+		"maintenance.link-copies",
 		"retired-versions",
 		// Point a book or a file record at another path.
 		"reconcile.missing-files",

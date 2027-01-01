@@ -154,21 +154,28 @@ func (f *hiddenCopiesFixer) Meta() repairs.Meta {
 }
 
 func (f *hiddenCopiesFixer) loader(ctx context.Context, rep repairs.Reporter) (OpsStore, versionprimary.Loader, error) {
-	st := f.p.fixerStores(ctx)
-	if st == nil || st.OpsStore() == nil || st.VersionPrimaryStore() == nil {
-		return nil, versionprimary.Loader{}, fmt.Errorf("%s: database not initialized", hiddenCopiesFixerID)
+	store, l, err := copyLoader(f.p.fixerStores(ctx), hiddenCopiesFixerID, f.root, rep)
+	if err == nil && f.probe != nil {
+		l.Probe = f.probe
 	}
-	l := versionprimary.Loader{Files: st.OpsStore(), Chapters: st.VersionPrimaryStore(), RootDir: f.root, Probe: f.probe}
+	return store, l, err
+}
+
+// copyLoader is the store and the signal loader a fixer that ranks copies reads
+// through. root replaces the library root when set (tests).
+func copyLoader(st FixerStores, id, root string, rep repairs.Reporter) (OpsStore, versionprimary.Loader, error) {
+	if st == nil || st.OpsStore() == nil || st.VersionPrimaryStore() == nil {
+		return nil, versionprimary.Loader{}, fmt.Errorf("%s: database not initialized", id)
+	}
+	l := versionprimary.Loader{Files: st.OpsStore(), Chapters: st.VersionPrimaryStore(), RootDir: root}
 	if l.RootDir == "" {
 		l.RootDir = libroot.Dir()
 	}
-	if l.Probe == nil {
-		probe, err := versionprimary.FFprobeChapterCounter()
-		if err != nil {
-			_ = rep.Log(slog.LevelWarn, fmt.Sprintf("%s: ffprobe unavailable (%v); chapter counts come from the chapter table", hiddenCopiesFixerID, err))
-		} else {
-			l.Probe = probe
-		}
+	probe, err := versionprimary.FFprobeChapterCounter()
+	if err != nil {
+		_ = rep.Log(slog.LevelWarn, fmt.Sprintf("%s: ffprobe unavailable (%v); chapter counts come from the chapter table", id, err))
+	} else {
+		l.Probe = probe
 	}
 	return st.OpsStore(), l, nil
 }

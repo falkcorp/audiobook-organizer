@@ -90,7 +90,22 @@ type ScheduleConfig struct {
 	DailyAt string          `json:"daily_at,omitempty"` // "HH:MM" in core.tasks.timezone
 	Cron    string          `json:"cron,omitempty"`     // 5-field, in core.tasks.timezone
 	Window  string          `json:"window,omitempty"`   // member of a maintenance window
-	Order   int             `json:"order,omitempty"`    // position inside Window
+	Order   int             `json:"order,omitempty"`    // position inside Window among equal priorities
+	// Priority, 1 to 100, says which member of Window goes first: the higher one.
+	// 0 is DefaultWindowPriority. The window reads it again each time it picks its
+	// next member, so a change counts for the night that is under way.
+	Priority int `json:"priority,omitempty"`
+}
+
+// DefaultWindowPriority is the priority of a window member that states none.
+const DefaultWindowPriority = 50
+
+// WindowPriority is c's priority inside its window.
+func (c ScheduleConfig) WindowPriority() int {
+	if c.Priority == 0 {
+		return DefaultWindowPriority
+	}
+	return c.Priority
 }
 
 // scheduleConfigJSON is ScheduleConfig without its methods, so MarshalJSON
@@ -151,6 +166,9 @@ func (c ScheduleConfig) Validate() error {
 	}
 	if c.Order < 0 {
 		errs = append(errs, fmt.Errorf("order %d is negative", c.Order))
+	}
+	if c.Priority < 0 || c.Priority > 100 {
+		errs = append(errs, fmt.Errorf("priority %d is outside 0-100", c.Priority))
 	}
 	return errors.Join(errs...)
 }

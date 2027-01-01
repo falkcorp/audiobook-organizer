@@ -66,11 +66,12 @@ function statusChip(status: string) {
   const colors: Record<string, 'success' | 'warning' | 'error' | 'default'> = {
     active: 'success',
     inactive: 'warning',
+    needs_confirmation: 'warning',
     revoked: 'error',
   };
   return (
     <Chip
-      label={status}
+      label={status.replace('_', ' ')}
       color={colors[status] ?? 'default'}
       size="small"
       sx={{ textTransform: 'capitalize' }}
@@ -78,10 +79,108 @@ function statusChip(status: string) {
   );
 }
 
+const KIND_LABELS: Record<api.APIKeyKind, string> = {
+  personal: 'Personal',
+  ai: 'AI app',
+  bootstrap: 'Automatic admin',
+  startup: 'Start-up read-only',
+  imported: 'Older key',
+};
+
+const KIND_PREFIXES: Record<api.APIKeyKind, string> = {
+  personal: 'mck_',
+  ai: 'mcp_',
+  bootstrap: 'mca_',
+  startup: 'mcr_',
+  imported: 'abk_',
+};
+
+const KINDS = Object.keys(KIND_LABELS) as api.APIKeyKind[];
+
+/** One switch per kind of key, for whoever may read and change core's settings. */
+function BlockKinds() {
+  const [blocked, setBlocked] = useState<Record<api.APIKeyKind, boolean> | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    api.getBlockedKeyKinds().then(
+      (b) => live && setBlocked(b),
+      () => undefined // not allowed to see them: no switches
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  if (!blocked) return null;
+
+  const change = async (kind: api.APIKeyKind, on: boolean) => {
+    if (
+      on &&
+      !window.confirm(
+        `Block every ${KIND_LABELS[kind]} key (${KIND_PREFIXES[kind]})? They stop working at once, until you switch this off.`
+      )
+    )
+      return;
+    setSaving(true);
+    setError(null);
+    try {
+      await api.setKeyKindBlocked(kind, on);
+      setBlocked((b) => b && { ...b, [kind]: on });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to change the switch');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Box sx={{ mb: 2 }}>
+      <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+        Block every key of a type
+      </Typography>
+      <Stack direction="row" useFlexGap sx={{ flexWrap: 'wrap', columnGap: 2 }}>
+        {KINDS.map((kind) => (
+          <FormControlLabel
+            key={kind}
+            control={
+              <Switch
+                size="small"
+                color="error"
+                checked={blocked[kind]}
+                disabled={saving}
+                onChange={(e) => void change(kind, e.target.checked)}
+              />
+            }
+            label={
+              <Typography variant="body2">
+                {KIND_LABELS[kind]} ({KIND_PREFIXES[kind]})
+              </Typography>
+            }
+          />
+        ))}
+      </Stack>
+      {error && <Alert severity="error">{error}</Alert>}
+    </Box>
+  );
+}
+
+function hasExpired(k: api.APIKey): boolean {
+  return k.status === 'expired' || (k.expires_at ? new Date(k.expires_at) < new Date() : false);
+}
+
+/** Expired or revoked: the key can never work again. */
+function hasEnded(k: api.APIKey): boolean {
+  return k.status === 'revoked' || hasExpired(k);
+}
+
 export function APIKeysTab() {
   const [keys, setKeys] = useState<api.APIKey[]>([]);
   const [loading, setLoading] = useState(true);
   const [showAll, setShowAll] = useState(false);
+  const [showEnded, setShowEnded] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [createOpen, setCreateOpen] = useState(false);
@@ -90,6 +189,7 @@ export function APIKeysTab() {
   const [newScopes, setNewScopes] = useState<string[]>([]);
   const [newExpires, setNewExpires] = useState<number | typeof API_KEY_CUSTOM_EXPIRY>(90);
   const [customDate, setCustomDate] = useState('');
+  const [forAI, setForAI] = useState(false);
   const [creating, setCreating] = useState(false);
   const [createdToken, setCreatedToken] = useState<string | null>(null);
   const [createdNote, setCreatedNote] = useState<string | null>(null);
@@ -144,6 +244,7 @@ export function APIKeysTab() {
         // control character and a text over API_KEY_DESCRIPTION_MAX_CHARS.
         ...(newDesc.trim() ? { description: newDesc.trim() } : {}),
         scopes: newScopes,
+        ...(forAI ? { kind: 'ai' as const } : {}),
         expires_in_days: expiryDays,
       });
       setCreatedToken(resp.token);
@@ -153,6 +254,7 @@ export function APIKeysTab() {
       setNewName('');
       setNewDesc('');
       setNewScopes([]);
+      setForAI(false);
       setNewExpires(90);
       setCustomDate('');
       fetchKeys(showAll);
@@ -202,6 +304,9 @@ export function APIKeysTab() {
     });
   };
 
+  const endedCount = keys.filter(hasEnded).length;
+  const shown = showEnded ? keys : keys.filter((k) => !hasEnded(k));
+
   return (
     <Box>
       <Stack
@@ -233,6 +338,18 @@ export function APIKeysTab() {
             }
             label="All Keys"
           />
+          {(endedCount > 0 || showEnded) && (
+            <FormControlLabel
+              control={
+                <Switch
+                  checked={showEnded}
+                  onChange={(e) => setShowEnded(e.target.checked)}
+                  size="small"
+                />
+              }
+              label={`Show expired and revoked (${endedCount})`}
+            />
+          )}
           <Button variant="contained" startIcon={<AddIcon />} onClick={() => setCreateOpen(true)}>
             Create API Key
           </Button>
@@ -245,6 +362,8 @@ export function APIKeysTab() {
         </Alert>
       )}
 
+      {showAll && <BlockKinds />}
+
       {loading ? (
         <CircularProgress />
       ) : (
@@ -253,6 +372,7 @@ export function APIKeysTab() {
             <TableHead>
               <TableRow>
                 <TableCell>Name</TableCell>
+                <TableCell>Type</TableCell>
                 <TableCell>Identifier</TableCell>
                 <TableCell>Scopes</TableCell>
                 <TableCell>Status</TableCell>
@@ -264,21 +384,21 @@ export function APIKeysTab() {
               </TableRow>
             </TableHead>
             <TableBody>
-              {keys.length === 0 ? (
+              {shown.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={showAll ? 9 : 8} align="center">
+                  <TableCell colSpan={showAll ? 10 : 9} align="center">
                     <Typography
                       variant="body2"
                       sx={{
                         color: 'text.secondary',
                       }}
                     >
-                      No API keys yet
+                      {keys.length === 0 ? 'No API keys yet' : 'No active API keys'}
                     </Typography>
                   </TableCell>
                 </TableRow>
               ) : (
-                keys.map((k) => {
+                shown.map((k) => {
                   const age = Math.floor(
                     (Date.now() - new Date(k.created_at).getTime()) / 86400000
                   );
@@ -287,7 +407,8 @@ export function APIKeysTab() {
                     !neverUsed && k.days_since_last_use != null && k.days_since_last_use > 365;
                   const warnUsage =
                     !neverUsed && k.days_since_last_use != null && k.days_since_last_use > 30;
-                  const expired = k.expires_at ? new Date(k.expires_at) < new Date() : false;
+                  const expired = hasExpired(k);
+                  const ended = hasEnded(k);
                   const expiringSoon =
                     k.expires_at && !expired
                       ? new Date(k.expires_at).getTime() - Date.now() < 14 * 86400000
@@ -297,7 +418,7 @@ export function APIKeysTab() {
                     <TableRow
                       key={k.id}
                       sx={[
-                        k.status === 'revoked'
+                        ended
                           ? {
                               opacity: 0.5,
                             }
@@ -317,6 +438,9 @@ export function APIKeysTab() {
                             {k.name}
                           </Typography>
                         </Tooltip>
+                      </TableCell>
+                      <TableCell>
+                        {k.kind && <Typography variant="caption">{KIND_LABELS[k.kind]}</Typography>}
                       </TableCell>
                       <TableCell>
                         <Typography
@@ -352,7 +476,9 @@ export function APIKeysTab() {
                           )}
                         </Stack>
                       </TableCell>
-                      <TableCell>{statusChip(k.status)}</TableCell>
+                      <TableCell>
+                        {statusChip(expired && k.status !== 'revoked' ? 'expired' : k.status)}
+                      </TableCell>
                       <TableCell>
                         {neverUsed ? (
                           <Chip label="Never" color="warning" size="small" />
@@ -404,7 +530,7 @@ export function APIKeysTab() {
                             justifyContent: 'flex-end',
                           }}
                         >
-                          {k.status !== 'revoked' && (
+                          {!ended && (
                             <Tooltip title={k.status === 'active' ? 'Deactivate' : 'Activate'}>
                               <IconButton size="small" onClick={() => handleToggleStatus(k)}>
                                 {k.status === 'active' ? (
@@ -415,7 +541,7 @@ export function APIKeysTab() {
                               </IconButton>
                             </Tooltip>
                           )}
-                          {k.status !== 'revoked' && (
+                          {!ended && (
                             <Tooltip title="Revoke permanently">
                               <IconButton
                                 size="small"
@@ -469,10 +595,21 @@ export function APIKeysTab() {
                     onClick={() => {
                       setNewScopes([...p.scopes]);
                       setNewExpires(90);
+                      setForAI(true);
                     }}
                   />
                 ))}
               </Stack>
+              <FormControlLabel
+                control={
+                  <Switch
+                    size="small"
+                    checked={forAI}
+                    onChange={(e) => setForAI(e.target.checked)}
+                  />
+                }
+                label={<Typography variant="body2">For an AI app</Typography>}
+              />
               <FormGroup>
                 {API_KEY_ATOM_SCOPES.map((s) => (
                   <FormControlLabel

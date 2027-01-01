@@ -17,12 +17,12 @@ import (
 const redacted = "[redacted]"
 
 // credentialPrefixes are the prefixes of core's credentials (05-rbac §7.7):
-// session (mcs_), API key (mck_), bootstrap (mcb_), invite (mci_), temporary
+// session (mcs_), API key (mck_, mcp_, mca_, mcr_), bootstrap (mcb_), invite (mci_), temporary
 // login (mct_), and HEAD's abk_ and abbs_, which imported keys and old
 // archives still carry. A string value that starts with one is redacted
 // whatever its key is called.
 func credentialPrefixes() []string {
-	return []string{"mcs_", "mck_", "mcb_", "mci_", "mct_", "abk_", "abbs_"}
+	return []string{"mcs_", "mck_", "mcb_", "mci_", "mct_", "mcp_", "mca_", "mcr_", "abk_", "abbs_"}
 }
 
 // truncatedKey marks a Details map that lost keys to the size cap; its value

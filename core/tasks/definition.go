@@ -61,6 +61,16 @@ type Common struct {
 	// log line stays readable. Core-only: the kernel refuses it on a module
 	// kind (owner, 2026-12-16).
 	Background bool
+	// Guaranteed marks a run that everything else makes room for (the nightly
+	// backup): while one runs, no other run is started and the items of the
+	// running ones park at the pause gate, as under the operator pause. It waits
+	// for nobody: a run that never reaches a gate keeps running beside it and is
+	// named in the log. Runs of PrioritySystem, runs a signed-in person started
+	// (what someone does by hand always goes through; an API key is automatic) and
+	// runs of the executor's RunWhilePaused kinds pass. The hold lives in memory and belongs
+	// to the running attempt, so a crash can not leave the executor held; the
+	// operator's own pause is separate and outlives it. Core-only.
+	Guaranteed bool
 	// Enqueues declares what a run of this kind may rc.Enqueue when the system
 	// itself started that run (the scheduler's tick, the outbox relay's dispatch,
 	// or a child of such a run). A run a person or an API key started is not

@@ -46,6 +46,8 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/scanlock"
 	"github.com/falkcorp/audiobook-organizer/internal/util"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
+
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 // saveBook is the per-book persistence hook used by ProcessBooksParallel.
@@ -2593,6 +2595,12 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 		// Check context cancellation before starting new work
 		if ctx.Err() != nil {
 			ctxErr = ctx.Err()
+			break
+		}
+		// Start no further book while the backup (or the operator pause) holds
+		// the run. The books already started finish, and hold nothing afterwards.
+		if err := tasks.AwaitUnpaused(ctx); err != nil {
+			ctxErr = err
 			break
 		}
 		semaphore <- struct{}{} // Acquire; processBook releases

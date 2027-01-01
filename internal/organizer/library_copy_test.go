@@ -142,8 +142,7 @@ func newLibraryCopyFixture(t *testing.T, copyGroup string, order idOrder) *libra
 }
 
 func (f *libraryCopyFixture) organizer(spy OrganizeHooks) *Organizer {
-	org := NewOrganizer(config.Get())
-	org.SetStore(f.store)
+	org := NewOrganizer(config.Get(), f.store)
 	org.SetHooks(spy)
 	return org
 }

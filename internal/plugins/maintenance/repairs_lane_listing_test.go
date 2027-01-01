@@ -61,6 +61,7 @@ var laneOrder = []struct {
 	{"maintenance.added-at-from-source", repairs.GroupVersions, "Fix the date added on organized copies"},
 	{staleMergeMarksFixerID, repairs.GroupVersions, "Clear old merged marks on listed books"},
 	{hiddenCopiesFixerID, repairs.GroupVersions, "Fix books whose good copy is hidden"},
+	{linkCopiesFixerID, repairs.GroupVersions, "Link copies of the same book"},
 
 	{"maintenance.scan-title-revert", repairs.GroupImports, "Revert titles a scan rewrote"},
 	{"maintenance.audible-read-status", repairs.GroupImports, "Import read status from Audible"},
@@ -110,7 +111,7 @@ func TestRepairsLane_GroupsAreContiguousAndInOrder(t *testing.T) {
 var (
 	// verbs are the fixed verb list of the naming rule; each has one meaning
 	// across the lane.
-	laneVerbs = []string{"Merge", "Break up", "Fix", "Split", "Remove", "Relink", "Clear", "Copy",
+	laneVerbs = []string{"Merge", "Break up", "Fix", "Split", "Remove", "Link", "Relink", "Clear", "Copy",
 		"Pick", "Retire", "Tag", "Refetch", "Import", "Revert"}
 	// laneJargon is what a title must not say: say what the owner sees instead.
 	laneJargon = []string{"fragment", "primary", "object", "ordinal", "pre-fix", "version-group", "candidates", "consolidation"}

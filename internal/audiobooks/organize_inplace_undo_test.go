@@ -53,7 +53,7 @@ func writeAudio(t *testing.T, path, body string) {
 func organizeAndUndo(t *testing.T, store *database.PebbleStore, svc *organizer.Service, book *database.Book, afterOrganize func(*organizer.Landing)) *organizer.Landing {
 	t.Helper()
 	log := logger.New("test")
-	landing, err := svc.OrganizeOneBook(organizer.NewOrganizer(config.Get()), book, log)
+	landing, err := svc.OrganizeOneBook(organizer.NewOrganizer(config.Get(), nil), book, log)
 	if err != nil {
 		t.Fatalf("OrganizeOneBook: %v", err)
 	}

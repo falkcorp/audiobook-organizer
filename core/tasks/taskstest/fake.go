@@ -277,6 +277,9 @@ func (f *FakeRun) AwaitUnpaused(ctx context.Context) error {
 	return ctx.Err()
 }
 
+// TakeTurn admits every item at once.
+func (f *FakeRun) TakeTurn(context.Context) (release func(), err error) { return func() {}, nil }
+
 // wake broadcasts under the lock, so a waiter that has checked ctx but not
 // yet parked cannot miss it.
 func (f *FakeRun) wake() {

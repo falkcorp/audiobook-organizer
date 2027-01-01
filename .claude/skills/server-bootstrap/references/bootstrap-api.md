@@ -28,7 +28,7 @@ The body is bare, not wrapped in `{"data": ...}`:
 
 ```json
 {
-  "key": "mck_xxxxxxxxxxxxx",
+  "key": "mca_xxxxxxxxxxxxx",
   "key_id": "ulid-...",
   "expires_at": "2026-11-23T12:00:00Z",
   "user": { "id": "...", "username": "admin", "roles": ["..."], "status": "active" },
@@ -36,7 +36,7 @@ The body is bare, not wrapped in `{"data": ...}`:
 }
 ```
 
-- **key**: raw key, prefix `mck_`, shown once. Scope `core:admin` only.
+- **key**: raw key, prefix `mca_`, shown once. Scope `core:admin` only.
 - **expires_at**: 8 hours after issue by default (`core.auth.bootstrap.key_ttl`, capped at 24h).
 - **generated_password**: present only when the call created the account.
 - Parse with `jq -er '.key'` (`.key // .data.key` accepts either shape).
@@ -148,7 +148,7 @@ bootstrap key cannot do".
 After bootstrap.sh runs, the token file contains:
 
 ```
-api_key=abbs_xxxxxxxxxxxxx   # mck_... after the identity flip
+api_key=abbs_xxxxxxxxxxxxx   # mca_... after the identity flip
 key_id=ulid-...
 username=admin
 server_ip=<server-ip>

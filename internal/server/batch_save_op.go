@@ -74,7 +74,7 @@ func (s *Server) organizeAfterWriteBack(bookID, operationID string, log logger.L
 	}
 	moved := false
 	err := s.metadataFetchService.WithBookFilesLocked(bookID, func(book *database.Book) error {
-		org := organizer.NewOrganizer(&config.AppConfig)
+		org := organizer.NewOrganizer(&config.AppConfig, s.storeForWiring())
 		landing, err := s.organizeService.OrganizeOneBook(org, book, log)
 		if err != nil {
 			return err

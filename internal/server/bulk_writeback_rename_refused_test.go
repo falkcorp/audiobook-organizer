@@ -6,12 +6,15 @@ package server
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
+	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 )
 
 // A bulk write-back with rename:true whose rename cannot be planned counts
@@ -58,4 +61,36 @@ func TestBulkWriteBack_RefusedRenameCountsFailedAndWritesNoTags(t *testing.T) {
 		require.NoError(t, err, "file %s moved", p)
 		require.Equal(t, want, got, "file %s was rewritten", p)
 	}
+}
+
+// A bulk rename leaves a book nobody matched under its old names, and still
+// writes its tags.
+func TestBulkWriteBack_RenamesOnlyConfirmedBooks(t *testing.T) {
+	if testing.Short() {
+		t.Skip("touches the filesystem and the full write-back pipeline")
+	}
+	store := rowWritersStore(t)
+	f := newRowWritersFixture(t, store)
+	_, err := store.ModifyBook(f.book.ID, func(b *database.Book) error { b.MetadataReviewStatus = nil; return nil })
+	require.NoError(t, err)
+	libroot.SetForTest(t, filepath.Dir(filepath.Dir(f.srcDir)))
+	config.SetForTest(func(c *config.Config) {
+		c.FolderNamingPattern = "{author}/{title}"
+		c.FileNamingPattern = "{title} - {track}"
+	})
+	srv := &Server{store: store, metadataFetchService: lockedMetafetch(store)}
+	run := func() string {
+		rec := &resumeRecorder{opID: "op-confirmed"}
+		require.NoError(t, srv.runBulkWriteBack(context.Background(), "op-confirmed", []string{f.book.ID}, true, 0, registryProgressAdapter{r: rec}, nil))
+		return strings.Join(rec.logLines(), "\n")
+	}
+	log := run()
+	require.Contains(t, log, "1 not renamed because they need metadata first")
+	require.FileExists(t, f.srcFiles[0])
+
+	_, err = store.ModifyBook(f.book.ID, func(b *database.Book) error { b.MetadataReviewStatus = new("matched"); return nil })
+	require.NoError(t, err)
+	log = run()
+	require.NotContains(t, log, "not renamed")
+	require.NoFileExists(t, f.srcFiles[0])
 }

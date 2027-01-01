@@ -224,6 +224,7 @@ var groups = []Group{
 			on(rp("maintenance.added-at-from-source")),
 			on(rp("maintenance.stale-merge-marks")),
 			on(rp("maintenance.hidden-copies")),
+			off(rp("maintenance.link-copies"), "Hides every listed copy of a book but one. Check first, then tick it to apply."),
 			check(mt("version-group-primary-report")),
 			off(rp("retired-versions"), "Retires trashed books into the copy that survived. Check first, then tick it to apply."),
 		},

@@ -43,7 +43,7 @@ func (s *authorJoinStore) GetBookByFilePath(string) (*database.Book, error) { re
 // the JOIN author, not the reverted scalar.
 func TestResolveAuthorName_JoinBeatsRevertedScalar(t *testing.T) {
 	o := &Organizer{}
-	o.SetStore(&authorJoinStore{
+	o.store = &authorJoinStore{
 		joins: map[string][]database.BookAuthor{
 			"b1": {{BookID: "b1", AuthorID: 100, Position: 0}},
 		},
@@ -51,7 +51,7 @@ func TestResolveAuthorName_JoinBeatsRevertedScalar(t *testing.T) {
 			100: {ID: 100, Name: "Applied Author"}, // the user's applied author
 			200: {ID: 200, Name: "Tag Author"},     // what the rescan reverted to
 		},
-	})
+	}
 	book := &database.Book{
 		ID:       "b1",
 		AuthorID: new(200),                                      // reverted scalar
@@ -66,7 +66,7 @@ func TestResolveAuthorName_JoinBeatsRevertedScalar(t *testing.T) {
 // organizer-copied books, another position-0 row appended later) must not win.
 func TestResolveAuthorName_JoinPrimaryIsLowestPosition(t *testing.T) {
 	o := &Organizer{}
-	o.SetStore(&authorJoinStore{
+	o.store = &authorJoinStore{
 		joins: map[string][]database.BookAuthor{
 			"b1": {
 				{BookID: "b1", AuthorID: 2, Position: 1}, // co-author listed first
@@ -77,7 +77,7 @@ func TestResolveAuthorName_JoinPrimaryIsLowestPosition(t *testing.T) {
 			1: {ID: 1, Name: "Primary"},
 			2: {ID: 2, Name: "CoAuthor"},
 		},
-	})
+	}
 	book := &database.Book{ID: "b1"}
 	if got := o.resolveAuthorName(book); got != "Primary" {
 		t.Fatalf("resolveAuthorName = %q, want %q", got, "Primary")
@@ -92,7 +92,7 @@ func TestResolveAuthorName_JoinPrimaryIsLowestPosition(t *testing.T) {
 // If someone "simplifies" the loop to a bare index or re-sorts, this fails.
 func TestResolveAuthorName_AllPositionZeroPicksFirstStored(t *testing.T) {
 	o := &Organizer{}
-	o.SetStore(&authorJoinStore{
+	o.store = &authorJoinStore{
 		joins: map[string][]database.BookAuthor{
 			"b1": {
 				{BookID: "b1", AuthorID: 1, Position: 0}, // primary, stored first
@@ -103,7 +103,7 @@ func TestResolveAuthorName_AllPositionZeroPicksFirstStored(t *testing.T) {
 			1: {ID: 1, Name: "Primary"},
 			2: {ID: 2, Name: "CoAuthor"},
 		},
-	})
+	}
 	book := &database.Book{ID: "b1"}
 	if got := o.resolveAuthorName(book); got != "Primary" {
 		t.Fatalf("resolveAuthorName = %q, want first-stored primary %q at an all-zero-Position join", got, "Primary")
@@ -148,7 +148,7 @@ func TestResolveAuthorName_FallsThroughToScalar(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			o := &Organizer{}
-			o.SetStore(tc.store)
+			o.store = tc.store
 			book := &database.Book{ID: "b1", AuthorID: new(9)} // Author obj nil -> scalar lookup
 			if got := o.resolveAuthorName(book); got != "Scalar Author" {
 				t.Fatalf("resolveAuthorName = %q, want scalar fall-through %q", got, "Scalar Author")

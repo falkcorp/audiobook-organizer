@@ -244,9 +244,11 @@ func startupKey(ctx context.Context, d RestoreDeps, st Settings) error {
 		raw     Token
 		expires time.Time
 		minted  bool
+		newID   string
+		revoked []string
 	)
 	err := d.commitAt(ctx, LabelBootStartupKey, func(b *storage.Batch) error {
-		minted = false
+		minted, revoked = false, nil
 		for k, err := range d.Store.ScanAPIKeys(ctx, "") {
 			if err != nil {
 				if leftUndecodable(d.log(), "apikey", "", err) {
@@ -254,7 +256,7 @@ func startupKey(ctx context.Context, d RestoreDeps, st Settings) error {
 				}
 				return err
 			}
-			if k.Name != ReadOnlyKeyName || k.Status == KeyRevoked {
+			if k.EffectiveKind() != KeyStartup || k.Status == KeyRevoked {
 				continue
 			}
 			next := *k
@@ -263,6 +265,7 @@ func startupKey(ctx context.Context, d RestoreDeps, st Settings) error {
 				return err
 			}
 			d.line(ctx, b, journal.Revocation{Kind: journal.APIKeyRevoked, Subject: ref(refKindAPIKey, k.ID)})
+			revoked = append(revoked, k.ID)
 		}
 		if !st.ReadOnlyKey {
 			return nil
@@ -276,25 +279,34 @@ func startupKey(ctx context.Context, d RestoreDeps, st Settings) error {
 			return nil
 		}
 		expires = d.now().Add(ReadOnlyKeyTTL)
-		raw, err = d.Store.IssueKey(b, &APIKey{
+		k := &APIKey{
+			Kind:  KeyStartup,
 			Owner: owner.ID, Name: ReadOnlyKeyName, Scopes: append([]rbac.Permission(nil), scopes...),
 			Status: KeyActive, CreatedAt: d.now(), ExpiresAt: expires,
-		})
+		}
+		raw, err = d.Store.IssueKey(b, k)
+		newID = k.ID
 		minted = err == nil
 		return err
 	})
-	if err != nil || !minted {
+	if err != nil {
 		return err
 	}
+	if len(revoked) > 0 {
+		d.log().Info("auth: the previous start-up read-only key was revoked", "key_ids", revoked)
+	}
+	if !minted {
+		return nil
+	}
 	if d.StateFiles == nil {
-		d.log().Info("auth: no state filesystem; the start-up read-only key file is not written", "expires_at", expires.Format(time.RFC3339))
+		d.log().Info("auth: no state filesystem; the start-up read-only key file is not written", "key_id", newID, "expires_at", expires.Format(time.RFC3339))
 		return nil
 	}
 	if err := d.StateFiles.WriteFile(ReadOnlyKeyLabel, ReadOnlyKeyFile, []byte(raw+"\n"), 0o600); err != nil {
 		d.log().Warn("auth: read-only key file not written", "file", ReadOnlyKeyFile, "err", err)
 		return nil
 	}
-	d.log().Info("auth: start-up read-only key written", "file", ReadOnlyKeyFile, "expires_at", expires.Format(time.RFC3339))
+	d.log().Info("auth: start-up read-only key written", "key_id", newID, "file", ReadOnlyKeyFile, "expires_at", expires.Format(time.RFC3339))
 	return nil
 }
 

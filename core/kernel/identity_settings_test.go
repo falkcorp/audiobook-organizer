@@ -125,6 +125,11 @@ func TestAuthSettings_EveryKeyMapsToItsField(t *testing.T) {
 		// Above auth's cap: passed through raw, auth caps it; the kernel never
 		// clamps it lower (seams.d/F4-08-apikey-expiry.md item 3).
 		{"apikey.max_ttl above the cap", func(s *authSettings) { s.APIKey.MaxTTL = dur(40000 * time.Hour) }, func(w *auth.Settings) { w.KeyMaxTTL = 40000 * time.Hour }},
+		{"apikey.block.personal", func(s *authSettings) { s.APIKey.Block.Personal = true }, func(w *auth.Settings) { w.BlockedKeyKinds = []auth.KeyKind{auth.KeyPersonal} }},
+		{"apikey.block.ai", func(s *authSettings) { s.APIKey.Block.AI = true }, func(w *auth.Settings) { w.BlockedKeyKinds = []auth.KeyKind{auth.KeyAIApp} }},
+		{"apikey.block.bootstrap", func(s *authSettings) { s.APIKey.Block.Bootstrap = true }, func(w *auth.Settings) { w.BlockedKeyKinds = []auth.KeyKind{auth.KeyBootstrap} }},
+		{"apikey.block.startup", func(s *authSettings) { s.APIKey.Block.Startup = true }, func(w *auth.Settings) { w.BlockedKeyKinds = []auth.KeyKind{auth.KeyStartup} }},
+		{"apikey.block.imported", func(s *authSettings) { s.APIKey.Block.Imported = true }, func(w *auth.Settings) { w.BlockedKeyKinds = []auth.KeyKind{auth.KeyImported} }},
 		{"bootstrap.enabled", func(s *authSettings) { s.Bootstrap.Enabled = false }, func(w *auth.Settings) { w.BootstrapEnabled = new(false) }},
 		{"bootstrap.key_ttl", func(s *authSettings) { s.Bootstrap.KeyTTL = dur(3 * time.Hour) }, func(w *auth.Settings) { w.BootstrapKeyTTL = 3 * time.Hour }},
 		{"bootstrap.readonly_key.enabled", func(s *authSettings) { s.Bootstrap.ReadonlyKey.Enabled = true }, func(w *auth.Settings) { w.ReadOnlyKey = true }},
@@ -313,6 +318,7 @@ func TestAuthSettings_EverySectionKeyIsAccountedFor(t *testing.T) {
 	mapped := []string{
 		"mode", "disabled_allow_remote", "session.ttl", "session.remember_ttl", "session.cookie_name",
 		"session.cookie_host_prefix", "password.min_length", "apikey.default_ttl", "apikey.max_ttl",
+		"apikey.block.personal", "apikey.block.ai", "apikey.block.bootstrap", "apikey.block.startup", "apikey.block.imported",
 		"bootstrap.enabled", "bootstrap.key_ttl", "bootstrap.readonly_key.enabled", "bootstrap.readonly_key.scopes",
 		"setup_requires_token", "extension_max_age", "login.max_failures_per_source", "login.window",
 		"login.soft_threshold", "login.soft_step", "login.soft_max", "login.saturated_rate", "login.saturated_burst",

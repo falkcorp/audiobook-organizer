@@ -458,7 +458,7 @@ func renameableBook(t *testing.T, s *Server, root, title string, retire bool) (i
 	require.NoError(t, err)
 	dir := filepath.Join(root, "incoming", title)
 	require.NoError(t, os.MkdirAll(dir, 0o755))
-	book := &database.Book{Title: title, Format: "mp3", AuthorID: &author.ID, FilePath: dir}
+	book := &database.Book{Title: title, Format: "mp3", AuthorID: &author.ID, FilePath: dir, MetadataReviewStatus: new("matched")}
 	if retire {
 		yes := true
 		book.MarkedForDeletion = &yes

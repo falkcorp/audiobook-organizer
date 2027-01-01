@@ -5,6 +5,98 @@
 
 <!-- scriv-insert-here -->
 
+<a id='changelog-v0.235.238'></a>
+## v0.235.238 — 2026-12-31
+
+### Added
+
+- The Repairs page's rows have column headers: click one to sort the whole list
+  (numbers sort as numbers), and drag a column's edge to make it wider or
+  narrower. The sort and the widths are remembered. The other two views have a
+  "Sort by" menu.
+
+- `author-id-repair` takes `book_ids` (with `skip_duplicates`), so a checked list
+  of books can be repaired without applying the rest of the plan. The result
+  lists the requested books that had nothing to repair.
+
+### Changed
+
+- Recorded the production run of the author repairs (1,197 books) in the
+  author-index task files, with an executive summary.
+
+- With automatic organizing on, a library scan now copies only books imported in the last 7 days into the library. An older book that never got a library copy stays where it is when a scan reads its folder again, and can still be organized by hand.
+
+### Fixed
+
+#### Audiobookshelf no longer gets a dead track beside a book's one good file
+
+A book with one present file and a record of the same file under an older name showed two tracks and twice its length when it had no stored Audible runtime. The missing record no longer counts when its name is the same title without a part word or number of its own, its folder names no different part, and its length, if known, agrees within 2 seconds. Anything that could be a real missing part still counts, and a book whose files are all gone keeps its tracks. (#5790)
+
+- Looking up a book by its file path no longer returns a book that was merged
+  away or trashed while another book sits at the same path. The lookup key keeps
+  one owner per path, and a merged-away owner counted as live, so a scan could
+  treat the old copy as the book at that path. A merged-away book no longer
+  holds the key against a current one, and the lookup now prefers a current book
+  even where the stored key is stale or missing, so existing keys need no
+  rebuild.
+
+- "Books that show one file's size" rows no longer say the file path will become
+  "(none)" when only the size changes. They also name the author, and sizes read
+  as MB or GB.
+
+#### Restored books no longer answer 404 because of an old merge redirect
+
+A book restored from the trash as "imported" kept its merge redirect even when the surviving book was gone, and nothing removed the redirect once the book became "organized". A redirect that leads nowhere is now removed on every restore. `books.maintenance.repair-library-state` removes a leftover redirect when it makes a book visible in Audiobookshelf, and `backfill-sync-ids` now clears broken redirects of listed books, which it used to report as failures. (#5727)
+
+#### Writing tags no longer replaces every genre with "Audiobook"
+
+Each tag write put the genre "Audiobook" into the file, over a real genre the
+file already had and in spite of the genres stored on the book. A write now
+puts the book's stored genres into the file. For a book with none, the file
+keeps its own genre, and "Audiobook" goes only into a file that has no genre.
+Linked library copies follow the same rule, and both tag previews show it.
+
+#### Writing tags no longer leaves a book's series out of its files
+
+For a file without a series tag, the app guesses the series from the album or
+title. When the guess matched the book, a tag write took the series for already
+stored and left it out, while replacing the album it was guessed from. The same
+could happen to the series number, title, author and narrator. A write now
+checks that the file really holds the tag.
+
+- The test that notifications wait while integrations are switched off no longer times out on a busy test machine (it failed the nightly run of 2026-12-27).
+
+- A library scan now asks the AI for names only when it adds a new book. It also asked for most stored books of several files, on every scan of a changed folder, and saved those books again with the answer, so a blank narrator or series could be filled with a guess. A stored book without a title or an author is no longer asked about by a scan either; use the AI name lookup on the book itself.
+
+- A library scan no longer brings a trashed book back. When the library copy of a book was in the trash, the organize step after a scan took its hidden original for a book without a library copy and made a new, visible one. That step now only brings in visible books that were never organized, and it adds no file record to any other book. A full library organize leaves such a book alone too and counts it as `copy_in_trash`; restore the book from the trash to get it back.
+
+- A whole-book file that lies beside its chapters is now compared by title and length with the listed books when no book in that folder has the chapters. It used to come in as a second listed book.
+- A library scan writes nothing to a trashed book any more. When it re-read a folder for a listed book, it also updated the file records and the stored size and length of a trashed book there. It also no longer links a new book to a trashed one as its version.
+
+- A library scan no longer adds a second copy of the book to a book when the
+  copy was encoded anew and is a few seconds longer or shorter, or when it is
+  one part again under a name without its number. Such files are held back and
+  listed.
+- A new file in the library folder that is a listed book by name, author and
+  length, up to 1% off, is held back instead of becoming a second book.
+- A book whose path is its folder keeps that path when another book's files lie
+  in the folder too. A scan used to replace it with the first file.
+
+- A library scan no longer imports loose, numbered files as a book each when
+  their names and lengths say they are pieces of one book. They are held back
+  and listed.
+- An entry with one file or none is no longer filled up when the library
+  already lists that book whole elsewhere.
+- Two copies of a new book in different folders no longer both come in. They
+  are matched by checksum, or by a shared name, author and length, and the
+  answer does not depend on which one is read first.
+
+- A library scan no longer adds a second copy of a book's file to the book when the book's own file is wrongly marked as missing. The scan now looks whether the file is there instead of trusting the mark.
+
+- A library scan schedule that is switched off no longer logs an error on every start. The settings read it as "no timer"; before, they could not hold the value and kept the default of every 6 hours in memory. The scan itself stayed off all along.
+
+- A library scan now waits with a folder while new audio files in it are still arriving. When Deluge moves a finished download to another disk, the copy takes a while, and a scan could read half a file as a book. The folder is read once its new files have been left alone for an hour, and the run's summary counts it. A folder you import by hand is still read at once.
+
 <a id='changelog-v0.235.222'></a>
 ## v0.235.222 — 2026-12-30
 

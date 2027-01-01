@@ -7,7 +7,7 @@
 // must render the same Maintenance tab after the split, so the composed tab's
 // card order is pinned here.
 
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import * as api from '../../services/api';
 import { MaintenanceTab } from './MaintenanceTab';
@@ -64,6 +64,7 @@ function seedApi() {
       enabled: true,
       interval_minutes: 60,
       run_in_maintenance_window: true,
+      window_priority: 50,
       is_running: false,
     },
   ]);
@@ -132,6 +133,21 @@ describe('MaintenanceTab (F9-04 slice 1)', () => {
     ]);
   });
 
+  it('saves a new window priority once the field is left', async () => {
+    render(<MaintenanceTabFrame />);
+    const field = await screen.findByLabelText('Priority (1-100)');
+    fireEvent.change(field, { target: { value: '80' } });
+    expect(api.updateTaskConfig).not.toHaveBeenCalled();
+    fireEvent.blur(field);
+    await waitFor(() =>
+      expect(api.updateTaskConfig).toHaveBeenCalledWith('gotham-sweep', { window_priority: 80 }),
+    );
+    vi.mocked(api.updateTaskConfig).mockClear();
+    fireEvent.change(field, { target: { value: '900' } });
+    fireEvent.blur(field);
+    expect(api.updateTaskConfig).not.toHaveBeenCalled();
+  });
+
   it('the shell half alone shows only the maintenance window and the registered tasks', async () => {
     const { container } = render(<MaintenanceTabFrame />);
     await screen.findByText('Sweep the Gotham docks');
@@ -159,6 +175,7 @@ describe('MaintenanceTab (F9-04 slice 1)', () => {
         enabled: true,
         interval_minutes: 60,
         run_in_maintenance_window: true,
+        window_priority: 50,
         held,
         is_running: false,
       },
