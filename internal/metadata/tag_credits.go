@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/dhowden/tag"
 	"github.com/falkcorp/audiobook-organizer/internal/authorjunk"
 	"github.com/falkcorp/audiobook-organizer/internal/personname"
 	"github.com/falkcorp/audiobook-organizer/internal/util"
@@ -91,12 +92,66 @@ func partNumber(v string) (int, bool) {
 
 // setOfBooksRe matches a name for several books in one: "... Omnibus",
 // "... Box Set", "... Books 1-3".
-var setOfBooksRe = regexp.MustCompile(`(?i)\b(?:omnibus|box(?:ed)?[\s-]*set|books?\s*\d+\s*(?:-|–|to|thru|through|&|and)\s*\d+)\b`)
+var setOfBooksRe = regexp.MustCompile(`(?i)\b(?:omnibus|box(?:ed)?[\s-]*set|` + bookRange + `)\b`)
+
+// bookRange is "Books 1-3", "Vols. 1 & 2" or "Book 1-3". After a single "Book"
+// a spaced dash begins a title: "Book 1 - 13 Ghosts".
+const bookRange = `(?:books|vols|volumes)\.?\s*\d+\s*(?:-|–|to|thru|through|&|and)\s*\d+|(?:book|vol|volume)\.?\s*\d+[-–]\d+`
+
+var bookRangeRe = regexp.MustCompile(`(?i)\b(?:` + bookRange + `)\b`)
+
+// NamesSetOfBooks reports whether name is for several books in one. No single
+// number is such a book's place in its series.
+func NamesSetOfBooks(name string) bool { return setOfBooksRe.MatchString(name) }
 
 // namesASetOfBooks reports whether the title or album names several books. The
 // number tag of such a file is its first book's, or its own among the sets.
 func (m *Metadata) namesASetOfBooks() bool {
-	return setOfBooksRe.MatchString(m.Title) || setOfBooksRe.MatchString(m.Album)
+	return NamesSetOfBooks(m.Title) || NamesSetOfBooks(m.Album)
+}
+
+// dropSetNumber removes the number of a file whose title or album says which
+// books it holds, and one that a set's file gave only in its names.
+func (m *Metadata) dropSetNumber() {
+	if bookRangeRe.MatchString(m.Title) || bookRangeRe.MatchString(m.Album) || !m.SeriesIndexTagged && m.namesASetOfBooks() {
+		m.SeriesIndex, m.SeriesIndexTagged = 0, false
+	}
+}
+
+// technicalTags say how a file was made or where it stands in its book, and
+// nothing about the book itself.
+var technicalTags = map[string]bool{
+	"tsse": true, "tss": true, "tenc": true, "ten": true, "tlen": true, "tle": true, "tden": true, "tdtg": true, "tflt": true,
+	"encoder": true, "encoded_by": true, "encoded-by": true, "encodedby": true, "encoding": true, "encoder_settings": true,
+	"encodersettings": true, "encodingtime": true, "major_brand": true, "minor_version": true, "compatible_brands": true,
+	"creation_time": true, "handler_name": true, "vendor_id": true, "itunsmpb": true, "itunnorm": true, "length": true,
+	"trck": true, "trk": true, "tpos": true, "tpa": true, "track": true, "tracknumber": true, "disc": true, "discnumber": true,
+	"tempo": true, "compilation": true, "tcmp": true, "tcp": true, "vendor": true,
+}
+
+// onlyTechnicalTags reports whether raw has no tag about the book.
+func onlyTechnicalTags(raw map[string]any) bool {
+	for k, v := range raw {
+		name := k
+		if c, ok := v.(*tag.Comm); ok && c != nil && c.Description != "" {
+			name = c.Description
+		}
+		if !technicalTags[strings.ToLower(name)] && normalizeRawTagValue(v) != "" {
+			return false
+		}
+	}
+	return true
+}
+
+// readUntagged names a file without tags about its book, whose own name is only
+// a place in it ("02.mp3"), as one without any tags: by its folder. What the
+// technical tags say is kept.
+func (m *Metadata) readUntagged(file string) {
+	if !m.untagged || !isGenericTitle(m.Title) {
+		return
+	}
+	f := extractFromFilename(file)
+	m.Title, m.Artist, m.Series, m.SeriesIndex, m.SeriesGuessed = f.Title, f.Artist, f.Series, f.SeriesIndex, f.Series != ""
 }
 
 // fileVolumeRe is a whole number after a marker only a series uses. "Part 1" and
@@ -121,7 +176,7 @@ func fileVolume(file string) int {
 // name better, save for three fields without a year: "Star Wars - X-Wing - Solo
 // Command" may be series or author in any place, and then the whole is kept.
 func (m *Metadata) onlyFolderName(file string) bool {
-	if !m.UsedFilenameFallback || len(m.AllTags) != 0 || m.Title != filepath.Base(filepath.Dir(file)) {
+	if !m.UsedFilenameFallback || !m.untagged && len(m.AllTags) != 0 || m.Title != filepath.Base(filepath.Dir(file)) {
 		return false
 	}
 	f := splitDashFields(m.Title)

@@ -149,15 +149,21 @@ func TestAssembleBookMetadata_YearAuthorTitleFolder(t *testing.T) {
 }
 
 func TestAssembleBookMetadata_SeriesFieldsFolderKeepsItsName(t *testing.T) {
-	name := "Lantern Files - Harbour Wing - Low Tide"
-	dir := filepath.Join(t.TempDir(), "Low Tide", "Lantern Files - Harbour Wing - Legends (abridged)", name)
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	for _, f := range []string{"01.mp3", "02.mp3"} {
-		require.NoError(t, os.WriteFile(filepath.Join(dir, f), []byte("x"), 0o644))
+	for kind, body := range map[string][]byte{"no tags": []byte("x"), "encoder tag": encoderTagOnly} {
+		t.Run(kind, func(t *testing.T) {
+			name := "Lantern Files - Harbour Wing - Low Tide"
+			dir := filepath.Join(t.TempDir(), "Low Tide", "Lantern Files - Harbour Wing - Legends (abridged)", name)
+			require.NoError(t, os.MkdirAll(dir, 0o755))
+			for _, f := range []string{"01.mp3", "02.mp3"} {
+				require.NoError(t, os.WriteFile(filepath.Join(dir, f), body, 0o644))
+			}
+			bm, err := AssembleBookMetadataWith(dir, filepath.Join(dir, "01.mp3"), 2, 0,
+				NameEvidence{IsKnownSeries: func(n string) bool { return n == "Lantern Files" }})
+			require.NoError(t, err)
+			require.Equal(t, name, bm.Title)
+			require.Empty(t, bm.PrimaryAuthor())
+		})
 	}
-	bm, err := AssembleBookMetadataWith(dir, filepath.Join(dir, "01.mp3"), 2, 0, NameEvidence{})
-	require.NoError(t, err)
-	require.Equal(t, name, bm.Title)
 }
 
 func TestExtractMetadata_NumberOfATaggedBook(t *testing.T) {
@@ -176,6 +182,9 @@ func TestExtractMetadata_NumberOfATaggedBook(t *testing.T) {
 		"several numbers":               {"Low Tide", "Lantern #1 Low Tide, #2 High Tide.m4b", [][]byte{series}, 0},
 		"books in the file name":        {"Low Tide", "Lantern Files Books 1-3.m4b", [][]byte{series}, 0},
 		"omnibus with a number tag":     {"Lantern Files Omnibus: Books 1-3", "a.m4b", [][]byte{series, itunes("PART", "1")}, 0},
+		"set with a book of its own":    {"Lantern Files Omnibus", "a.m4b", [][]byte{series, itunes("SERIES_INDEX", "2")}, 2},
+		"range with an index tag":       {"Lantern Files: Books 1-3", "a.m4b", [][]byte{series, itunes("SERIES_INDEX", "1")}, 0},
+		"one book and a number title":   {"Lantern Files, Book 1 - 13 Lamps", "a.m4b", [][]byte{series}, 1},
 		"tone series, number elsewhere": {"Low Tide", "a.m4b", [][]byte{tone("SERIES", "Lantern Files"), itunes("SERIES-PART", "5"), tone("PART", "9")}, 5},
 	} {
 		t.Run(name, func(t *testing.T) {

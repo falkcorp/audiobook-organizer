@@ -182,6 +182,8 @@ func BuildMetadataFromTaglibMap(tags map[string][]string, filePath string, metaL
 		metadata.Narrator, metadata.NarratorFromComposer = metadata.creditedNarrator(artist, composer)
 	}
 
+	metadata.dropSetNumber()
+
 	// External IDs.
 	metadata.ISBN10 = normalizeISBN(get("ISBN10", "TXXX:ISBN10"))
 	metadata.ISBN13 = normalizeISBN(get("ISBN13", "TXXX:ISBN13", "ISBN"))

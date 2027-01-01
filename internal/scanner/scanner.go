@@ -5848,7 +5848,7 @@ func applyScannerFields(dst *database.Book, scanned *database.Book, locked map[s
 		dst.SeriesID = scanned.SeriesID
 	}
 	if scanned.SeriesSequence != nil && *scanned.SeriesSequence != 0 && !locked[database.FieldKeySeriesPosition] {
-		if dst.SeriesSequence == nil || *dst.SeriesSequence != *scanned.SeriesSequence {
+		if (dst.SeriesSequence == nil || *dst.SeriesSequence != *scanned.SeriesSequence) && !samePosition(dst.SeriesPositionRaw, *scanned.SeriesSequence) {
 			dst.SeriesPositionRaw = scanned.SeriesPositionRaw // the old fraction is of the old number
 		}
 		dst.SeriesSequence = scanned.SeriesSequence

@@ -448,7 +448,7 @@ func saveAIFieldsToPrimary(_ context.Context, id string, book *Book, held func(s
 				if pos <= 0 {
 					pos = seriesPos
 				}
-				if pos > 0 {
+				if pos > 0 && (isBlankPtr(row.SeriesPositionRaw) || samePosition(row.SeriesPositionRaw, pos)) {
 					row.SeriesSequence = &pos
 				}
 			}

@@ -68,15 +68,27 @@ type scannedIdentity struct {
 //
 // Any other number stays out. On a copy of the library (2026-12-30, issue 5920)
 // six of the 13 numbers a scan gave to existing books were the track number of
-// a file or folder.
-func (s scannedIdentity) numbers(series, title string) bool {
-	if s.Position <= 0 || strings.TrimSpace(series) == "" {
+// a file or folder. A place the row has in words ("1-3", "4, Part 1") is no gap,
+// and a book that is a set of books has no single number.
+func (s scannedIdentity) numbers(series, title string, stored *string) bool {
+	if s.Position <= 0 || strings.TrimSpace(series) == "" || !isBlankPtr(stored) && !samePosition(stored, s.Position) ||
+		metadata.NamesSetOfBooks(title) || metadata.NamesSetOfBooks(s.Title) {
 		return false
 	}
 	return s.positionTagged && database.SameIdentityText(s.Series, series) ||
 		slices.ContainsFunc(append([]string{s.Title}, s.texts...), func(text string) bool {
 			return metadata.StatesPosition(text, series, title, s.Position)
 		})
+}
+
+// samePosition reports whether stored, a row's place in its series as text, is
+// the whole number n.
+func samePosition(stored *string, n int) bool {
+	if stored == nil {
+		return false
+	}
+	v, err := strconv.ParseFloat(strings.TrimSpace(*stored), 64)
+	return err == nil && v == float64(n)
 }
 
 func scannedIdentityOf(b *Book) scannedIdentity {
@@ -231,7 +243,7 @@ func holdIdentityForExisting(book *Book, existing *database.Book) folderHold {
 	}
 	if existing.SeriesSequence != nil && *existing.SeriesSequence != 0 {
 		book.Position = *existing.SeriesSequence
-	} else if !scanned.numbers(book.Series, book.Title) {
+	} else if !scanned.numbers(book.Series, book.Title, existing.SeriesPositionRaw) {
 		book.Position = 0
 		book.positionFromTitle = false
 	}
@@ -303,7 +315,7 @@ func identityMergeLocks(locked map[string]bool, cur *database.Book, g identityGu
 		if title == "" {
 			title = g.scanned.Title
 		}
-		if !g.scanned.numbers(series, title) {
+		if !g.scanned.numbers(series, title, cur.SeriesPositionRaw) {
 			held[database.FieldKeySeriesPosition] = true
 		}
 	}
