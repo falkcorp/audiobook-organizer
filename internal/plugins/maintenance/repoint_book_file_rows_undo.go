@@ -75,6 +75,7 @@ func rbfUndo(ctx context.Context, env rbfEnv, params rbfParams, dryRun bool, cor
 			}
 		}
 		if r.Status == rbfStatusPlanned {
+			r.SwapRowID = rbfSwapPartner(journaled, journaled[id], old)
 			report.Planned++
 			olds[id] = old
 			touched = append(touched, r.BookID)
@@ -83,6 +84,7 @@ func rbfUndo(ctx context.Context, env rbfEnv, params rbfParams, dryRun bool, cor
 		}
 		report.Repoints = append(report.Repoints, r)
 	}
+	rbfOrderSwapUndo(env, report)
 	touched = uniqueSorted(touched)
 	report.Before = rbfBookStates(env.store, touched)
 	if dryRun || report.Planned == 0 {
@@ -107,6 +109,11 @@ func rbfUndo(ctx context.Context, env rbfEnv, params rbfParams, dryRun bool, cor
 		if ctx.Err() != nil || hold.Lost() {
 			r.Status = rbfStatusNotAttempt
 			r.Error = "run canceled or scan stand-down lost before this row"
+			continue
+		}
+		if !rbfSwapUndoReady(env, report, r) {
+			r.Status = rbfStatusNotAttempt
+			r.Error = "row " + r.SwapRowID + ", which it was swapped with, was not put back"
 			continue
 		}
 		release, err := booklock.Hold(ctx, r.BookID)
