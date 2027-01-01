@@ -420,6 +420,12 @@ func planFixerEntries() []planEntry {
 			}
 			return planCase{st: l.st, fx: l.hidden(), roots: []string{l.dir}}
 		}},
+		{id: linkCopiesFixerID, build: func(t *testing.T) planCase {
+			l := newLCLibrary(t)
+			l.copy(lcBook{group: "g", hash: "h1"})
+			l.copy(lcBook{group: "h", hash: "h1"})
+			return planCase{st: l.st, fx: l.link(), roots: []string{l.dir}}
+		}},
 		{id: partialCopiesFixerID, build: func(t *testing.T) planCase {
 			l := pcKitchenSink(t)
 			return planCase{st: l.st, fx: l.fixer(l.torrent), roots: []string{l.dir}}

@@ -1090,7 +1090,7 @@ Perms.Start = req:95c78e78
 Perms.Manage = req:db0672bc
 Resume = continue
 ConcurrencyKey = "books.fix.versions"
-Enqueues = ["books.repairs.version-group-primary-repair" "books.maintenance.version-group-primary-repair" "books.maintenance.fix-version-groups" "books.maintenance.normalize-primary-flags" "books.maintenance.repoint-version-primary" "books.repairs.maintenance.relink-pre-fix-imports" "books.repairs.maintenance.added-at-from-source" "books.repairs.maintenance.stale-merge-marks" "books.repairs.maintenance.hidden-copies" "books.maintenance.version-group-primary-report" "books.repairs.retired-versions"]
+Enqueues = ["books.repairs.version-group-primary-repair" "books.maintenance.version-group-primary-repair" "books.maintenance.fix-version-groups" "books.maintenance.normalize-primary-flags" "books.maintenance.repoint-version-primary" "books.repairs.maintenance.relink-pre-fix-imports" "books.repairs.maintenance.added-at-from-source" "books.repairs.maintenance.stale-merge-marks" "books.repairs.maintenance.hidden-copies" "books.repairs.maintenance.link-copies" "books.maintenance.version-group-primary-report" "books.repairs.retired-versions"]
 Priority = 2
 Timeout = 24h0m0s
 Ready = ["books.memdb"]
@@ -3997,6 +3997,27 @@ Title = "Fix library copies missing late files"
 Help = "Library copies that lack chapters or discs their hidden original has, because those files arrived after the book was copied into the library. Apply copies the missing files in. When they belong in front, the copy's own files are renamed and renumbered to make room, and listening positions, bookmarks and chapters move along. The original stays as it is. A copy that was changed since it was made is listed held and is not written. Check that the missing files were not left out on purpose."
 Effects.declared = true
 Effects.writes = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"} {Module="books" Kind="book_files"} {Module="books" Kind="files"} {Module="books" Kind="user_state"}]
+Effects.perItem = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"}]
+Effects.previewReads = true
+Perms.Start = req:7cab5b73
+Perms.Manage = req:db0672bc
+Perms.Approve = req:7cab5b73
+Perms.View = req:88abd909
+Resume = continue
+ConcurrencyKey = "books.repairs.apply"
+PreviewKey = "books.repairs.plan"
+Priority = 2
+Timeout = 6h0m0s
+Approval.PlanRequired = true
+Parallelism.kind = 2
+Parallelism.n = 4
+Parallelism.reason = "I/O-bound: point reads and ffprobe header reads"
+
+== books.repairs.maintenance.link-copies
+Title = "Link copies of the same book"
+Help = "Books Audiobookshelf lists more than once because each copy is in a version group of its own. Apply puts the copies into one group and keeps the best one listed; the others stay in the library as its versions. Nothing is merged, trashed or moved. Copies with identical files are low risk. Copies with the same title, author and length are for review. Copies that carry different ASINs or volume numbers, that were marked as not duplicates, that share file records, or that were listened to on more than one copy are listed held and are not written."
+Effects.declared = true
+Effects.writes = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"}]
 Effects.perItem = [{Module="books" Kind="books"} {Module="books" Kind="metadata_cache"} {Module="books" Kind="indexes"}]
 Effects.previewReads = true
 Perms.Start = req:7cab5b73
