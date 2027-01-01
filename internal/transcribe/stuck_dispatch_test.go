@@ -234,10 +234,18 @@ func TestPathChunksKeepEarlierChunksWhenTheOpIsCancelledBetweenThem(t *testing.T
 	w := newPathWorker(t, pathHealth(nil))
 	useEndpoints(t, 2, w.srv.URL)
 	config.Mutate(func(c *config.Config) { c.WhisperBatchSleepMS = 10000 })
-	ctx, cancel := context.WithTimeout(context.Background(), 400*time.Millisecond)
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	res, err := transcribePathChunks(ctx, w.srv.URL, remoteHealth{}, 1, pathJobs(t, 4), nil, nil, nil)
-	if !errors.Is(err, context.DeadlineExceeded) {
+	// The cancel comes once the first chunk's two results are in, not after a
+	// fixed time: a busy machine can need longer than any short deadline for the
+	// first request.
+	onProgress := func(done, _ int) {
+		if done == 2 {
+			cancel()
+		}
+	}
+	res, err := transcribePathChunks(ctx, w.srv.URL, remoteHealth{}, 1, pathJobs(t, 4), nil, onProgress, nil)
+	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v", err)
 	}
 	if len(res) != 2 {
