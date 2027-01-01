@@ -196,3 +196,20 @@ func TestExtractMetadata_NumberOfATaggedBook(t *testing.T) {
 		})
 	}
 }
+
+func TestNamesSetOfBooks(t *testing.T) {
+	for name, want := range map[string][2]bool{ // a set, and one that says which books
+		"Lantern Files_Omnibus (1-3)":         {true, true},
+		"Lantern Files: Series 1-4 - [XF]":    {true, true},
+		"Lantern Files: Books 5 to 7":         {true, true},
+		"Lantern Files Omnibus":               {true, false},
+		"Lantern Files: The Complete Trilogy": {true, false},
+		"Low Tide (Lantern Trilogy, Book 2)":  {false, false},
+		"Lantern Trilogy":                     {false, false},
+		"Lantern Files, Book 1 - 13 Lamps":    {false, false},
+		"Lantern Files 4: Parts 1-3":          {false, false},
+		"Lantern Files, Series 2":             {false, false},
+	} {
+		require.Equal(t, want, [2]bool{NamesSetOfBooks(name), namesBookRange(name)}, name)
+	}
+}
