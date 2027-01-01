@@ -256,19 +256,26 @@ func (f *junkTitleFixer) evaluateGivenDetails(st FixerStores, g givenDetails, li
 		switch d.Field {
 		case detailSeries:
 			w.seriesID, w.seriesSeq = b.SeriesID, b.SeriesSequence
+			var own *database.Series
 			if b.SeriesID != nil {
 				s, serr := store.GetSeriesByID(*b.SeriesID)
 				if serr != nil {
 					return repairs.Row{}, fmt.Errorf("read series %d: %w", *b.SeriesID, serr)
 				}
 				if s != nil {
-					cur = s.Name
+					own, cur = s, s.Name
 				}
 			}
 			if d.To != "" {
-				target, terr := givenDetailSeries(store, d.To, b)
-				if terr != nil {
-					return repairs.Row{}, terr
+				// A list that keeps the name sets the number only. The book stays on
+				// its row even when that row names another author: its own author may
+				// have been corrected since, and each such book would get a new row.
+				target := own
+				if own == nil || own.Name != d.To {
+					var terr error
+					if target, terr = givenDetailSeries(store, d.To, b); terr != nil {
+						return repairs.Row{}, terr
+					}
 				}
 				w.authorID, w.newSeries, w.toSeq = copyIntPtr(b.AuthorID), d.To, copyIntPtr(d.Number)
 				joins := "a new series row"
