@@ -1327,7 +1327,7 @@ func (orgSvc *Service) reOrganizeInPlace(book *database.Book, log logger.Logger)
 		}
 		res = r
 		if r.adopted() {
-			log.Debug("Organize: %s kept in place as a version of book %s (%s at %s)", oldPath, r.OccupantBookID, r.Outcome, targetPath)
+			log.Info("Organize: %s kept in place as a version of book %s (%s at %s)", oldPath, r.OccupantBookID, r.Outcome, targetPath)
 			return oldPath, res, nil
 		}
 		if r.FinalTarget == oldPath {
