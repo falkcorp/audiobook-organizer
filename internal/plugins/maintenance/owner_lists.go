@@ -21,8 +21,14 @@ import (
 // (repairs.OwnerListed); every other run, automatic or bulk, still skips them.
 // An entry is added only after the owner approved that very list.
 var (
-	ownerApprovedAuthorLists = map[string]string{}
-	ownerApprovedDetailLists = map[string]string{}
+	ownerApprovedAuthorLists = map[string]string{
+		"37c85fca12dd4e33e5916b104b53875cfdb3ca77760427692c95d6deb65af7bd": "2027-01-01: authors of 194 books whose author and narrator were swapped",
+		"5de432a67bf5f2bf1030d2d37ddcf0ebe2dcb9edf46850c6c18a83a9e7625eb8": "2027-01-01: authors of 3 more such books, run after the first list",
+	}
+	ownerApprovedDetailLists = map[string]string{
+		"a2444b596189f10e340cf4cbda86bd477701a11994ce8511cac1c3938472f897": "2027-01-01: narrators of the same 194 books",
+		"05cc6b963537901a9f6bc56286fba3a88077c59407d34c9193462f9a279d126e": "2027-01-01: narrators of the same 3 books",
+	}
 )
 
 // ownerListSum identifies a list by its whole content: the sha256 of its kind and
