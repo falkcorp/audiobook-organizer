@@ -16,6 +16,40 @@ func NormalizeTitle(s string) string {
 	return strings.ToLower(strings.TrimSpace(s))
 }
 
+// SameTitleText reports whether two titles hold the same words and numbers in
+// the same order: case, accents, apostrophes, punctuation and "&" for "and" are
+// spelling. Nothing is dropped, so a subtitle, a volume number or an edition
+// word on one side makes the titles differ, and "1.5" is neither "15" nor
+// "1-5". Two titles without a letter or digit are the same only when
+// NormalizeTitle says so.
+func SameTitleText(a, b string) bool {
+	if NormalizeTitle(a) == NormalizeTitle(b) {
+		return true
+	}
+	ka := titleText(a)
+	return ka != "" && ka == titleText(b)
+}
+
+func titleText(s string) string {
+	runes := []rune(norm.NFD.String(strings.ToLower(norm.NFKC.String(s))))
+	digitAt := func(i int) bool { return i >= 0 && i < len(runes) && unicode.IsDigit(runes[i]) }
+	var b strings.Builder
+	for i, r := range runes {
+		switch {
+		case unicode.IsLetter(r), unicode.IsNumber(r):
+			b.WriteRune(r)
+		case unicode.Is(unicode.Mn, r), r == '\'', r == '\u2018', r == '\u2019', r == '`':
+		case r == '&':
+			b.WriteString(" and ")
+		case (r == '.' || r == '-') && digitAt(i-1) && digitAt(i+1):
+			b.WriteRune(r)
+		default:
+			b.WriteByte(' ')
+		}
+	}
+	return strings.Join(strings.Fields(b.String()), " ")
+}
+
 // NormalizeAuthor trims whitespace, collapses internal whitespace runs, and
 // lowercases an author name for comparison.
 //

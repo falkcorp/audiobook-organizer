@@ -1157,7 +1157,8 @@ func (mfs *Service) ApplyMetadataCandidateWithOptions(id string, candidate Metad
 	// UnseenCandidate (see ApplyOptions.FillOnly).
 	//
 	// An automatic apply (FillOnly: nobody picked this candidate) records it
-	// only when the book now holds the candidate's title. The status says the
+	// only when the book now holds the candidate's title, punctuation aside (a
+	// locked "Marvel's Loki" holds "Marvel’s Loki"). The status says the
 	// book IS the candidate's record (audio_confirmed compares the CANDIDATE's
 	// title to the transcript), so for an automatic apply it must describe
 	// what the book holds after the allowlist, fill-only strip and locks, not
@@ -1178,7 +1179,7 @@ func (mfs *Service) ApplyMetadataCandidateWithOptions(id string, candidate Metad
 	// The fields that were written keep their own provenance: the change
 	// history (historySource) and persistFetchedMetadata below.
 	humanPicked := !opts.automatic()
-	if humanPicked || util.NormalizeTitle(book.Title) == util.NormalizeTitle(candidate.Title) {
+	if humanPicked || util.SameTitleText(book.Title, candidate.Title) {
 		matched := "matched"
 		book.MetadataReviewStatus = &matched
 		src := candidate.Source
