@@ -716,9 +716,13 @@ func (f *junkTitleFixer) Replan(ctx context.Context, raw json.RawMessage, planne
 	if details, derr := parseGivenDetails(raw); derr != nil {
 		return repairs.Row{}, derr
 	} else if len(details) > 0 {
+		sum, serr := detailListSum(details)
+		if serr != nil {
+			return repairs.Row{}, serr
+		}
 		for _, g := range details {
 			if g.BookID == planned.RowID {
-				return f.evaluateGivenDetails(st, g)
+				return f.evaluateGivenDetails(st, g, sum)
 			}
 		}
 		return repairs.Row{}, fmt.Errorf("%s: book %s is not in the plan's details", junkTitlesFixerID, planned.RowID)

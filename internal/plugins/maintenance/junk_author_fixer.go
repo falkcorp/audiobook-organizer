@@ -255,7 +255,16 @@ type junkAuthorFixer struct {
 
 func newJunkAuthorFixer(p *Plugin) *junkAuthorFixer { return &junkAuthorFixer{p: p} }
 
-var _ repairs.Fixer = (*junkAuthorFixer)(nil)
+var (
+	_ repairs.Fixer       = (*junkAuthorFixer)(nil)
+	_ repairs.OwnerListed = (*junkAuthorFixer)(nil)
+)
+
+// OwnerListed implements repairs.OwnerListed: a row of an author list the owner
+// approved (ownerApprovedAuthorLists), never one this fixer found by itself.
+func (f *junkAuthorFixer) OwnerListed(row repairs.Row) bool {
+	return rowOwnerListed(row, ownerApprovedAuthorLists)
+}
 
 // ITunesDatabaseOnly: a book with a file under books/itunes/** is fixed like any
 // other (owner, 2026-12-19: stop treating iTunes books differently). The apply
@@ -2279,13 +2288,17 @@ func (f *junkAuthorFixer) Replan(ctx context.Context, raw json.RawMessage, plann
 		return repairs.Row{}, err
 	}
 	if len(jp.Books) > 0 {
+		sum, serr := authorListSum(jp.Books)
+		if serr != nil {
+			return repairs.Row{}, serr
+		}
 		for _, g := range jp.Books {
 			if g.BookID == planned.RowID {
 				idx, ierr := f.cachedIndex(store)
 				if ierr != nil {
 					return repairs.Row{}, ierr
 				}
-				return evaluateGivenAuthor(store, idx, g)
+				return evaluateGivenAuthor(store, idx, g, sum)
 			}
 		}
 		return repairs.Row{}, fmt.Errorf("%s: book %s is not in the plan's list", junkAuthorFixerID, planned.RowID)
