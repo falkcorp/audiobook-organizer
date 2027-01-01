@@ -66,7 +66,7 @@ func TestCreateOrganizedVersion_RowsChangedSincePlanningFailsTheBook(t *testing.
 			svc := NewService(store)
 			org := NewOrganizer(&config.Config{
 				FolderNamingPattern: "{title}", FileNamingPattern: "{title}", OrganizationStrategy: "copy",
-			})
+			}, nil)
 			landing, err := svc.OrganizeDirectoryBook(org, book, &noopLogger{})
 			require.NoError(t, err)
 			require.Len(t, landing.Created, 1)

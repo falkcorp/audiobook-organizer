@@ -97,7 +97,7 @@ func TestOrganizeBook_UnlistableHashHoldersFailClosed(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newLibraryCopyFixture(t, "vg-unrelated", bothIDOrders[0])
 			org := f.organizer(&collisionSpy{})
-			org.SetStore(tc.store(f.store))
+			org.store = tc.store(f.store)
 
 			target, method, err := org.OrganizeBook(f.original)
 

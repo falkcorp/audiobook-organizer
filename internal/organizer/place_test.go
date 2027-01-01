@@ -40,7 +40,7 @@ func TestOrganize_SingleFileSurvivesItsTargetDirBeingRemoved(t *testing.T) {
 			org := NewOrganizer(&config.Config{
 				FolderNamingPattern: "{author}", FileNamingPattern: "{title}",
 				OrganizationStrategy: strategy,
-			})
+			}, nil)
 			removed := removeDirOnce(t)
 
 			target, _, err := org.OrganizeBook(&database.Book{Title: "T", FilePath: src, Author: &database.Author{Name: "A"}})
@@ -96,7 +96,7 @@ func TestOrganize_DirectoryBookSurvivesItsTargetDirBeingRemoved(t *testing.T) {
 	org := NewOrganizer(&config.Config{
 		FolderNamingPattern: "{author}/{title}", FileNamingPattern: "{title}",
 		OrganizationStrategy: "copy",
-	})
+	}, nil)
 	removed := removeDirOnce(t)
 
 	landing, err := org.OrganizeBookDirectory(&database.Book{ID: "b1", Title: "T", FilePath: srcDir, Author: &database.Author{Name: "A"}}, files)

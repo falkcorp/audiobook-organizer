@@ -223,7 +223,8 @@ negation.
 
 `metadata:unconfirmed` finds the books that need metadata first: no match was applied and nobody
 set the title, author or series, so automatic organizing leaves them where they are.
-`metadata:confirmed` finds the others.
+`metadata:confirmed` finds the others. Both are filters, like `metadata:applied`: the Library box
+sends them in `filters=`, and the API refuses them in `search=`.
 
 A negated field other than `tag` (`-title:x`, `NOT narrator:y`, `-metadata:applied`) stays a
 filter. The reason is the matching, not whether the index holds the field (`title`,

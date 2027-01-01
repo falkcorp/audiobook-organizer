@@ -248,11 +248,7 @@ func (orgSvc *Service) SetOrganizeHooks(hooks OrganizeHooks) {
 
 // newOrganizer creates an Organizer with the service's hooks pre-wired.
 func (orgSvc *Service) newOrganizer() *Organizer {
-	org := NewOrganizer(&config.AppConfig)
-	// Wire the store so AuthorID/SeriesID resolve in path templates. Without
-	// this every service-path organize treated slim books as authorless —
-	// see OrganizerStore's doc comment.
-	org.SetStore(orgSvc.db)
+	org := NewOrganizer(&config.AppConfig, orgSvc.db)
 	if orgSvc.organizeHooks != nil {
 		org.SetHooks(orgSvc.organizeHooks)
 	}

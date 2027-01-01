@@ -231,7 +231,7 @@ func TestNewOrganizer(t *testing.T) {
 	libroot.SetForTest(t, "/test")
 	cfg := &config.Config{}
 
-	org := NewOrganizer(cfg)
+	org := NewOrganizer(cfg, nil)
 	if org == nil {
 		t.Fatal("NewOrganizer returned nil")
 	}
@@ -241,7 +241,7 @@ func TestNewOrganizer(t *testing.T) {
 }
 
 func TestOrganizeBook_NilBook(t *testing.T) {
-	org := NewOrganizer(&config.Config{})
+	org := NewOrganizer(&config.Config{}, nil)
 	_, _, err := org.OrganizeBook(nil)
 	if err == nil {
 		t.Fatal("expected error for nil book")
@@ -252,7 +252,7 @@ func TestOrganizeBook_NilBook(t *testing.T) {
 }
 
 func TestOrganizeBook_EmptyFilePath(t *testing.T) {
-	org := NewOrganizer(&config.Config{})
+	org := NewOrganizer(&config.Config{}, nil)
 	book := &database.Book{}
 	_, _, err := org.OrganizeBook(book)
 	if err == nil {
@@ -290,7 +290,7 @@ func TestOrganizeBook_NoOpSamePathMissingFile(t *testing.T) {
 		OrganizationStrategy: "copy",
 	}
 
-	org := NewOrganizer(cfg)
+	org := NewOrganizer(cfg, nil)
 	book := &database.Book{
 		Title:    "Test Book",
 		FilePath: srcFile,
@@ -339,7 +339,7 @@ func TestOrganizeBook_Copy(t *testing.T) {
 		OrganizationStrategy: "copy",
 	}
 
-	org := NewOrganizer(cfg)
+	org := NewOrganizer(cfg, nil)
 	book := &database.Book{
 		Title:    "Test Book",
 		FilePath: srcFile,
@@ -394,7 +394,7 @@ func TestOrganizeBook_Hardlink(t *testing.T) {
 		OrganizationStrategy: "hardlink",
 	}
 
-	org := NewOrganizer(cfg)
+	org := NewOrganizer(cfg, nil)
 	book := &database.Book{
 		Title:    "Test Book",
 		FilePath: srcFile,
@@ -432,7 +432,7 @@ func TestOrganizeBook_Symlink(t *testing.T) {
 		OrganizationStrategy: "symlink",
 	}
 
-	org := NewOrganizer(cfg)
+	org := NewOrganizer(cfg, nil)
 	book := &database.Book{
 		Title:    "Test Book",
 		FilePath: srcFile,
@@ -470,7 +470,7 @@ func TestOrganizeBook_Auto(t *testing.T) {
 		OrganizationStrategy: "auto",
 	}
 
-	org := NewOrganizer(cfg)
+	org := NewOrganizer(cfg, nil)
 	book := &database.Book{
 		Title:    "Test Book",
 		FilePath: srcFile,
@@ -501,7 +501,7 @@ func TestOrganizeBook_UnknownStrategy(t *testing.T) {
 		OrganizationStrategy: "invalid_strategy",
 	}
 
-	org := NewOrganizer(cfg)
+	org := NewOrganizer(cfg, nil)
 	book := &database.Book{
 		Title:    "Test Book",
 		FilePath: srcFile,
@@ -525,7 +525,7 @@ func TestOrganizeBook_MkdirError(t *testing.T) {
 		OrganizationStrategy: "copy",
 	}
 
-	org := NewOrganizer(cfg)
+	org := NewOrganizer(cfg, nil)
 	book := &database.Book{
 		Title:    "Test Book",
 		FilePath: "/tmp/test.m4b",
@@ -1066,7 +1066,7 @@ func TestOrganizeBook_Reflink(t *testing.T) {
 		OrganizationStrategy: "reflink",
 	}
 
-	org := NewOrganizer(cfg)
+	org := NewOrganizer(cfg, nil)
 	book := &database.Book{
 		Title:    "Test Book",
 		FilePath: srcFile,
@@ -1147,7 +1147,7 @@ func TestOrganizeBook_TargetOccupiedByDifferentFilePreservesBothFiles(t *testing
 		FileNamingPattern:    "{title}",
 		OrganizationStrategy: "copy",
 	}
-	org := NewOrganizer(cfg)
+	org := NewOrganizer(cfg, nil)
 
 	bookA := &database.Book{
 		ID:       "book-a",
@@ -1236,7 +1236,7 @@ func TestOrganizeBook_NameCollisionDoesNotCreateDedupCandidate(t *testing.T) {
 		FileNamingPattern:    "{title}",
 		OrganizationStrategy: "copy",
 	}
-	org := NewOrganizer(cfg)
+	org := NewOrganizer(cfg, nil)
 
 	th := &testOrganizeHooks{}
 	org.SetHooks(th)

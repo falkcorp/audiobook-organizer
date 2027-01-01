@@ -19,3 +19,11 @@ not count. Tags are still written. A book whose edits cannot be read stays put.
   first seven days in which a scan places a new book.
 - `metadata:unconfirmed` and `metadata:confirmed` filter the Library by the same
   rule. Runs count held books as `needs_metadata`.
+
+### Fixed
+
+- The library copy made when a match is applied, and the organize step of a batch
+  save, filed a book under "Unknown Author" and without its series when the book
+  held them as ids only. Every organizer is now built with the store that looks
+  them up. Both paths also refuse a second copy of a file another book already
+  has in the library, as organizing does.
