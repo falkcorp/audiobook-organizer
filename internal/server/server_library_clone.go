@@ -33,8 +33,7 @@ var libraryCloneLog = logger.New("server.library-clone")
 func (s *Server) reflinkOrganizer() *organizer.Organizer {
 	cfg := config.AppConfig
 	cfg.OrganizationStrategy = "reflink"
-	org := organizer.NewOrganizer(&cfg)
-	org.SetStore(s.storeForWiring())
+	org := organizer.NewOrganizer(&cfg, s.storeForWiring())
 	return org
 }
 

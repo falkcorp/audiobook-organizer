@@ -65,7 +65,7 @@ func TestOrganizeBookDirectory_AllFilesMissing_IsAnError(t *testing.T) {
 		FolderNamingPattern:  "{author}/{title}",
 		FileNamingPattern:    "{title} - {track:02d}",
 	}
-	org := NewOrganizer(cfg)
+	org := NewOrganizer(cfg, nil)
 
 	book := &database.Book{
 		ID:     "ghost-1",
@@ -111,7 +111,7 @@ func TestOrganizeBookDirectory_PartialFilesMissing(t *testing.T) {
 		FolderNamingPattern:  "{author}/{title}",
 		FileNamingPattern:    "{title} - {track:02d}",
 	}
-	org := NewOrganizer(cfg)
+	org := NewOrganizer(cfg, nil)
 
 	book := &database.Book{
 		Title:  "Partial Book",
@@ -174,7 +174,7 @@ func TestOrganizeBookDirectory_DstAlreadyExists(t *testing.T) {
 		FolderNamingPattern:  "{author}/{title}",
 		FileNamingPattern:    "{title} - {track:02d}",
 	}
-	org := NewOrganizer(cfg)
+	org := NewOrganizer(cfg, nil)
 
 	book := &database.Book{
 		Title:  "Already There",
@@ -207,7 +207,7 @@ func TestOrganizeBookDirectory_EmptySegments(t *testing.T) {
 		FolderNamingPattern:  "{author}/{title}",
 		FileNamingPattern:    "{title} - {track:02d}",
 	}
-	org := NewOrganizer(cfg)
+	org := NewOrganizer(cfg, nil)
 
 	book := &database.Book{
 		Title:  "Empty",
@@ -228,7 +228,7 @@ func TestOrganizeBookDirectory_NilBook(t *testing.T) {
 		FolderNamingPattern:  "{author}/{title}",
 		FileNamingPattern:    "{title} - {track:02d}",
 	}
-	org := NewOrganizer(cfg)
+	org := NewOrganizer(cfg, nil)
 
 	_, _, err := organizeDirTriple(org, nil, segsFor("/some/file.m4b"))
 	assert.Error(t, err, "nil book should error")
@@ -253,7 +253,7 @@ func TestOrganizeBookDirectory_CopyPreservesContent(t *testing.T) {
 		FolderNamingPattern:  "{author}/{title}",
 		FileNamingPattern:    "{title} - {track:02d}",
 	}
-	org := NewOrganizer(cfg)
+	org := NewOrganizer(cfg, nil)
 
 	book := &database.Book{
 		Title:  "Content Test",
@@ -291,7 +291,7 @@ func TestOrganizeBookDirectory_SrcEqualsDst(t *testing.T) {
 		FolderNamingPattern:  "{author}/{title}",
 		FileNamingPattern:    "{title} - {track:02d}",
 	}
-	org := NewOrganizer(cfg)
+	org := NewOrganizer(cfg, nil)
 
 	book := &database.Book{
 		Title:  "SamePlace",
@@ -341,7 +341,7 @@ func TestOrganizeBookDirectory_AppliesFileNamingPattern(t *testing.T) {
 		FolderNamingPattern:  "{author}/{title}",
 		FileNamingPattern:    "{title} - {track:02d}",
 	}
-	org := NewOrganizer(cfg)
+	org := NewOrganizer(cfg, nil)
 
 	book := &database.Book{
 		Title:  "Foundation",
@@ -394,7 +394,7 @@ func TestOrganizeBookDirectory_TracklessPatternDoesNotCollapseBook(t *testing.T)
 		FolderNamingPattern:  "{author}/{title}",
 		FileNamingPattern:    "{title} - {author} - read by {narrator}", // the live prod pattern
 	}
-	org := NewOrganizer(cfg)
+	org := NewOrganizer(cfg, nil)
 
 	book := &database.Book{
 		Title:  "Foundation",
@@ -445,7 +445,7 @@ func TestOrganizeBookDirectory_PathTraversalPrevented(t *testing.T) {
 		FolderNamingPattern:  "{author}/{title}",
 		FileNamingPattern:    "{title} - {track:02d}",
 	}
-	org := NewOrganizer(cfg)
+	org := NewOrganizer(cfg, nil)
 
 	// sanitizeFilename now strips ".." → "__", so this should stay inside rootDir
 	book := &database.Book{
@@ -536,7 +536,7 @@ func adoptionFixture(t *testing.T) (org *Organizer, book *database.Book, srcPath
 		FolderNamingPattern:  "{author}/{title}", // os.SameFile cannot short-circuit
 		FileNamingPattern:    "{title} - {track:02d}",
 	}
-	org = NewOrganizer(cfg)
+	org = NewOrganizer(cfg, nil)
 	book = &database.Book{
 		Title:  "Adoption Check",
 		Format: "m4b",

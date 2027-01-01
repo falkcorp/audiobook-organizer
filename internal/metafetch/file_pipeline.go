@@ -141,7 +141,6 @@ func recordRenameCollisionFailure(store database.UserPreferenceStore, bookID str
 // reorganize made 23,622 times. Wiring mfs.db means the apply path follows
 // AuthorID/SeriesID the same way organize does.
 func newPathOrganizer(store organizer.OrganizerStore) *organizer.Organizer {
-	org := organizer.NewOrganizer(&config.AppConfig)
-	org.SetStore(store)
+	org := organizer.NewOrganizer(&config.AppConfig, store)
 	return org
 }

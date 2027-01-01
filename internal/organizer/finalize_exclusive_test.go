@@ -148,7 +148,7 @@ func TestOrganizeBookDirectory_ConcurrentSameTarget_NeverRecordsTheOtherBooksByt
 		start.Add(1)
 		for i := range 2 {
 			done.Go(func() {
-				org := NewOrganizer(cfg)
+				org := NewOrganizer(cfg, nil)
 				book := &database.Book{ID: "book-" + string(rune('a'+i)), Title: "Same Title", Format: "m4b",
 					Author: &database.Author{Name: "Same Author"}}
 				start.Wait()
@@ -217,7 +217,7 @@ func TestOrganizeBookDirectory_ConcurrentSameTargetDirectory_NeverShared(t *test
 		start.Add(1)
 		for i := range 2 {
 			done.Go(func() {
-				org := NewOrganizer(cfg)
+				org := NewOrganizer(cfg, nil)
 				book := &database.Book{ID: "book-" + string(rune('a'+i)), Title: "Same Title", Format: "m4b",
 					Author: &database.Author{Name: "Same Author"}}
 				start.Wait()
@@ -294,7 +294,7 @@ func TestOrganizeBookDirectory_RaceBranch_DoesNotAdoptAnUnprovenOccupant(t *test
 		FolderNamingPattern:  "{author}/{title}",
 		FileNamingPattern:    "{title} - {track:02d}",
 	}
-	org := NewOrganizer(cfg)
+	org := NewOrganizer(cfg, nil)
 	book := &database.Book{ID: "b1", Title: "Race Branch", Format: "m4b", Author: &database.Author{Name: "Author"}}
 
 	importDir := t.TempDir()

@@ -46,7 +46,7 @@ func TestOrganizeDirectoryBook_AllSourceFilesMissing(t *testing.T) {
 		FolderNamingPattern:  "{author}/{title}",
 		FileNamingPattern:    "{title}",
 	}
-	org := organizer.NewOrganizer(cfg)
+	org := organizer.NewOrganizer(cfg, nil)
 	svc := newOrganizeServiceForTest(t, mockDB)
 	testLog := logger.New("test")
 
@@ -85,7 +85,7 @@ func TestOrganizeDirectoryBook_NoBookFiles(t *testing.T) {
 		FolderNamingPattern:  "{author}/{title}",
 		FileNamingPattern:    "{title}",
 	}
-	org := organizer.NewOrganizer(cfg)
+	org := organizer.NewOrganizer(cfg, nil)
 	svc := newOrganizeServiceForTest(t, mockDB)
 	testLog := logger.New("test")
 
@@ -119,7 +119,7 @@ func TestOrganizeDirectoryBook_AllBookFilesMarkedMissing(t *testing.T) {
 		FolderNamingPattern:  "{author}/{title}",
 		FileNamingPattern:    "{title}",
 	}
-	org := organizer.NewOrganizer(cfg)
+	org := organizer.NewOrganizer(cfg, nil)
 	svc := newOrganizeServiceForTest(t, mockDB)
 	testLog := logger.New("test")
 
@@ -159,7 +159,7 @@ func TestOrganizeDirectoryBook_SuccessWithRealFiles(t *testing.T) {
 		FolderNamingPattern:  "{author}/{title}",
 		FileNamingPattern:    "{title}",
 	}
-	org := organizer.NewOrganizer(cfg)
+	org := organizer.NewOrganizer(cfg, nil)
 	svc := newOrganizeServiceForTest(t, mockDB)
 	testLog := logger.New("test")
 
@@ -209,7 +209,7 @@ func TestOrganizeDirectoryBook_PartialMissing(t *testing.T) {
 		FolderNamingPattern:  "{author}/{title}",
 		FileNamingPattern:    "{title}",
 	}
-	org := organizer.NewOrganizer(cfg)
+	org := organizer.NewOrganizer(cfg, nil)
 	svc := newOrganizeServiceForTest(t, mockDB)
 	testLog := logger.New("test")
 

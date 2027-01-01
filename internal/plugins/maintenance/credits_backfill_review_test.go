@@ -240,8 +240,7 @@ func TestCreditsBackfillReview_PlaceholderAuthorGoesToReview(t *testing.T) {
 
 func cbResolved(t *testing.T, f *cbFixture, id string) bool {
 	t.Helper()
-	o := organizer.NewOrganizer(nil)
-	o.SetStore(f.s)
+	o := organizer.NewOrganizer(nil, f.s)
 	b, err := f.s.GetBookByID(id)
 	if err != nil || b == nil {
 		t.Fatalf("GetBookByID(%s): %v", id, err)

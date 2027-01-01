@@ -201,3 +201,22 @@ func TestEnsureLibraryCopyRollsBackAndLeavesTheOriginalPrimary(t *testing.T) {
 	}
 	require.Empty(t, leftover, "the copies the failed organize created must be removed")
 }
+
+// A book read from the store carries its author and series as ids only. The
+// library copy must still be filed under them, not under the placeholder.
+func TestEnsureLibraryCopy_FiledUnderTheStoredAuthorAndSeries(t *testing.T) {
+	store, book, libRoot, _ := libraryCopyFixture(t)
+	config.SetForTest(func(c *config.Config) { c.FolderNamingPattern = "{author}/{series}/{title}" })
+	series, err := store.CreateSeries("Protected Series", book.AuthorID)
+	require.NoError(t, err)
+	book.SeriesID = &series.ID
+	_, err = store.UpdateBook(book.ID, book)
+	require.NoError(t, err)
+	stored, err := store.GetBookByID(book.ID)
+	require.NoError(t, err)
+	stored.Author, stored.Series = nil, nil
+
+	copyBook := NewService(store).ensureLibraryCopy(stored)
+	require.NotNil(t, copyBook)
+	require.Equal(t, filepath.Join(libRoot, "Protected Author", "Protected Series", "Protected Book"), copyBook.FilePath)
+}

@@ -75,7 +75,7 @@ func directoryBookFixture(t *testing.T) *database.Book {
 // invalidating the test below.
 func TestOrganizeBook_RejectsDirectory(t *testing.T) {
 	book := directoryBookFixture(t)
-	org := NewOrganizer(config.Get())
+	org := NewOrganizer(config.Get(), nil)
 
 	_, _, err := org.OrganizeBook(book)
 	if err == nil {
@@ -100,7 +100,7 @@ func TestOrganizeOneBook_DirectoryBook_TakesDirectoryPath(t *testing.T) {
 	mockStore.On("GetBookFiles", "book-dir-1").Return([]database.BookFile{}, nil)
 
 	svc := NewService(mockStore)
-	org := NewOrganizer(config.Get())
+	org := NewOrganizer(config.Get(), nil)
 
 	_, err := svc.OrganizeOneBook(org, book, logger.New("test"))
 	if err == nil {
@@ -127,7 +127,7 @@ func TestOrganizeOneBook_DirectoryBook_OrganizesSegments(t *testing.T) {
 	}, nil)
 
 	svc := NewService(mockStore)
-	org := NewOrganizer(config.Get())
+	org := NewOrganizer(config.Get(), nil)
 
 	landing, err := svc.OrganizeOneBook(org, book, logger.New("test"))
 	if err != nil {
@@ -184,7 +184,7 @@ func TestOrganizeOneBook_SingleFileBook_TakesSingleFilePath(t *testing.T) {
 		{ID: "bf-1", BookID: "book-file-1", FilePath: srcFile},
 	}, nil).Once()
 	svc := NewService(mockStore)
-	org := NewOrganizer(config.Get())
+	org := NewOrganizer(config.Get(), nil)
 
 	landing, err := svc.OrganizeOneBook(org, book, logger.New("test"))
 	if err != nil {

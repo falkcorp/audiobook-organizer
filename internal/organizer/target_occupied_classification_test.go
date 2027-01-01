@@ -53,7 +53,7 @@ func TestOrganizeBook_SelfOwnedTargetIsStillANoOp(t *testing.T) {
 		FolderNamingPattern:  "{author}",
 		FileNamingPattern:    "{title}",
 		OrganizationStrategy: "copy",
-	})
+	}, nil)
 	book := &database.Book{
 		ID:       "book-b",
 		Title:    "Foundation",
@@ -65,11 +65,11 @@ func TestOrganizeBook_SelfOwnedTargetIsStillANoOp(t *testing.T) {
 		t.Fatalf("organize setup: %v", err)
 	}
 
-	org.SetStore(&database.MockStore{
+	org.store = &database.MockStore{
 		GetBookByFilePathFunc: func(path string) (*database.Book, error) {
 			return &database.Book{ID: book.ID, FilePath: path}, nil
 		},
-	})
+	}
 	got, method, err := org.OrganizeBook(book)
 	if err != nil {
 		t.Fatalf("self-owned target must be a no-op: %v", err)

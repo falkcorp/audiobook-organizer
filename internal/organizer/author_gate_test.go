@@ -16,7 +16,7 @@ import (
 // non-blank name, populated directly or via AuthorID lookup. Everything that
 // would make expandPattern fall back to "Unknown Author" must report false.
 func TestHasResolvedAuthor(t *testing.T) {
-	o := NewOrganizer(&config.Config{})
+	o := NewOrganizer(&config.Config{}, nil)
 
 	if o.HasResolvedAuthor(&database.Book{}) {
 		t.Fatal("nil author must be unresolved")

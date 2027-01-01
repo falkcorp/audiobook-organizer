@@ -60,9 +60,9 @@ type OrganizeServicer interface {
 // already-narrow constraints.
 //
 // It was `= database.Store`, an alias to all 398 methods, justified by a comment
-// saying organizer.Organizer.SetStore and deluge.NotifyDelugeAfterOrganize "both
+// saying organizer.NewOrganizer and deluge.NotifyDelugeAfterOrganize "both
 // require the full database.Store interface, so a narrower subset would not
-// satisfy those call sites". Neither does: SetStore takes
+// satisfy those call sites". Neither does: NewOrganizer takes
 // organizer.OrganizerStore (four lookups) and the deluge notifier needs one
 // method. The justification was stale, not wrong when written.
 type OrganizeStore interface {
@@ -317,8 +317,7 @@ func (h *OrganizeHandler) organizeBookCore(ctx context.Context, r organizeRespon
 	}
 
 	oldPath := book.FilePath
-	org := organizer.NewOrganizer(&config.AppConfig)
-	org.SetStore(h.store)
+	org := organizer.NewOrganizer(&config.AppConfig, h.store)
 	if book.ID != requested.ID {
 		h.answerLibraryCopy(r, org, requested, book, opID)
 		return

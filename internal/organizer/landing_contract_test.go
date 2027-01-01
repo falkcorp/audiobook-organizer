@@ -607,7 +607,7 @@ func TestOrganizeOneBook_MultiRowBookWithFileFilePath_TakesDirectoryPath(t *test
 	mockStore.On("GetBookFileByPath", mock.Anything).Return(nil, nil).Maybe()
 
 	svc := NewService(mockStore)
-	landing, err := svc.OrganizeOneBook(NewOrganizer(config.Get()), book, &noopLogger{})
+	landing, err := svc.OrganizeOneBook(NewOrganizer(config.Get(), nil), book, &noopLogger{})
 	require.NoError(t, err)
 	require.True(t, landing.IsDir(), "a 2-row book must land as a directory, got %+v", landing)
 	require.Len(t, landing.Files, 2)
@@ -657,7 +657,7 @@ func TestOrganizeOneBook_BookUnderRoot_LandsInPlace(t *testing.T) {
 	mockStore.On("GetBookFileByPath", mock.Anything).Return(nil, nil).Maybe()
 
 	svc := NewService(mockStore)
-	landing, err := svc.OrganizeOneBook(NewOrganizer(config.Get()), book, &noopLogger{})
+	landing, err := svc.OrganizeOneBook(NewOrganizer(config.Get(), nil), book, &noopLogger{})
 	require.NoError(t, err)
 	require.True(t, landing.InPlace, "a book under the root is renamed in place, and the Landing must say so: %+v", landing)
 	require.Equal(t, filepath.Join(rootDir, "New Author", "New Title", "New Title.m4b"), landing.Path)
@@ -671,7 +671,7 @@ func TestOrganizeOneBook_BookUnderRoot_LandsInPlace(t *testing.T) {
 	require.NoError(t, os.WriteFile(outside, []byte("audio2"), 0o644))
 	other := &database.Book{ID: "book-outside", Title: "Other", FilePath: outside, Format: "m4b", Author: &database.Author{Name: "Someone"}}
 	mockStore.EXPECT().GetBookFiles("book-outside").Return(nil, nil).Once()
-	landing, err = svc.OrganizeOneBook(NewOrganizer(config.Get()), other, &noopLogger{})
+	landing, err = svc.OrganizeOneBook(NewOrganizer(config.Get(), nil), other, &noopLogger{})
 	require.NoError(t, err)
 	require.False(t, landing.InPlace)
 	require.FileExists(t, outside, "a copy-in leaves the source where it was")
@@ -693,7 +693,7 @@ func TestOrganizeSingleFile_AdoptedTarget_IsNotCreatedAndSurvivesRollback(t *tes
 	require.NoError(t, os.WriteFile(src, []byte("audio"), 0o644))
 	book := &database.Book{ID: "b1", Title: "Title", FilePath: src, Format: "m4b", Author: &database.Author{Name: "Author"}}
 
-	org := NewOrganizer(config.Get())
+	org := NewOrganizer(config.Get(), nil)
 	target, err := org.GenerateTargetPath(book)
 	require.NoError(t, err)
 	require.NoError(t, os.MkdirAll(filepath.Dir(target), 0o775))
@@ -725,7 +725,7 @@ func TestOrganizeSingleFile_FreshCopy_IsCreatedAndRolledBack(t *testing.T) {
 	require.NoError(t, os.WriteFile(src, []byte("audio"), 0o644))
 	book := &database.Book{ID: "b1", Title: "Title", FilePath: src, Format: "m4b", Author: &database.Author{Name: "Author"}}
 
-	landing, err := NewOrganizer(config.Get()).OrganizeSingleFile(book)
+	landing, err := NewOrganizer(config.Get(), nil).OrganizeSingleFile(book)
 	require.NoError(t, err)
 	require.Equal(t, []string{landing.Path}, landing.Created)
 

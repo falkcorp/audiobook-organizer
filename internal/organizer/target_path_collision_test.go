@@ -116,7 +116,7 @@ func TestOrganizeBooks_LogsCollisionWhenTwoBooksShareATargetPath(t *testing.T) {
 	reg := metricstest.Registry(t)
 	before := collisionCounterValue(t, reg)
 
-	org := NewOrganizer(config.Get())
+	org := NewOrganizer(config.Get(), nil)
 
 	// Two books that share Title/Author -> generateTargetPath computes the
 	// same path for both.
