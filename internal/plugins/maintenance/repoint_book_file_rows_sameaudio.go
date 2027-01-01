@@ -74,7 +74,7 @@ func rbfProveSameAudio(env rbfEnv, oldPath string, old fs.FileInfo, newPath stri
 			return "new_path is not proven to hold the same audio: " + err.Error()
 		}
 		proof = rbfSameAudioOnly
-		r.addWarning("the two files hold the same audio but differ in their tags")
+		r.addWarning("the two files hold the same audio but differ in their tags or layout")
 	}
 	hash, err := rbfHash(newPath)
 	if err != nil {

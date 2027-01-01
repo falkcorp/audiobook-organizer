@@ -88,11 +88,6 @@ func audioIntact(original, tagged string) error {
 	}
 }
 
-// SameAudio returns nil when the two files hold the same audio, whatever their
-// tags say, and an error when they do not or when that cannot be told (a
-// container audioIntact does not know). It reads all the audio of both.
-func SameAudio(a, b string) error { return audioIntact(a, b) }
-
 // CheckNotDamaged returns an error wrapping ErrAudioDamaged when path is an MP4
 // file whose sound track points outside its audio, which is what an interrupted
 // tag write leaves behind (see audioIntact). Tagging such a file again would
