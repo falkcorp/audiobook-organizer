@@ -906,7 +906,9 @@ func (f *linkCopiesFixer) Apply(ctx context.Context, w *repairs.Writer, fresh re
 	out := &vgRepairGroupReport{GroupID: target, Outcome: vgOutcomeApplied}
 	for _, wr := range d.writes {
 		_, err := w.Modify(wr.id, func(b *database.Book) error {
-			if vgKeyOf(b) != wr.key || mcDeref(b.VersionGroupID) != wr.from {
+			// A version merged away moves with its group, or the group would be
+			// left with two main versions; one trashed since stays behind.
+			if b.IsSoftDeleted() || vgKeyOf(b) != wr.key || mcDeref(b.VersionGroupID) != wr.from {
 				return errVGChangedSincePlan
 			}
 			gid, primary := target, wr.primary
