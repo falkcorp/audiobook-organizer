@@ -5,6 +5,388 @@
 
 <!-- scriv-insert-here -->
 
+<a id='changelog-v0.235.244'></a>
+## v0.235.244 — 2027-01-01
+
+### Added
+
+#### ASIN in the metadata edit dialog, with its lock
+
+The backend has honored a locked ASIN for some time, but the edit dialog had
+no ASIN box, so a user could not see, correct or lock it there. It now has
+one. The apply-selection field names also got their own constants so they are
+not mistaken for the field-lock keys.
+
+- Each stable promotion publishes the Docker image again, as `ghcr.io/falkcorp/audiobook-organizer:<version>` and `:stable`, for linux/amd64 and linux/arm64. The image holds the promoted release's own binaries, checked against the sha256 recorded in the stable channel manifest, not a rebuild.
+
+#### Guards for removing the old job system
+
+Shrink-only lists hold the files that still import HEAD's job packages or call
+`EnqueueOp`; `native_common.golden` pins every native job's declaration; and
+`testdata/head_schedule` freezes what HEAD's scheduler did in each parity
+scenario, so the later removals can be checked against them.
+
+- "Always allow tag writes" in Settings: the background job "Write pending metadata" may then write changed book details into the audio files at any time, not only in the maintenance window.
+- "Fix files that hold an old author or series" on the Repairs page lists the books whose audio files hold another author, narrator or series than the library. Applying it queues the chosen books for "Write pending metadata"; it writes no file itself.
+
+### Changed
+
+#### One check for a decorated "Unknown Author"
+
+Five places in the scanner and tag reader stripped a trailing marker such as
+"(Unabridged)" before asking whether a name was the "Unknown Author"
+placeholder, and one of them had already been missed once. They now share
+`authorname.IsPlaceholderDecorated`. No behavior change.
+
+#### The updater follows the bleeding-edge, nightly and stable channels
+
+The update channel setting now offers `bleeding-edge`, `nightly` and `stable`
+(still `stable` by default). A saved `prerelease` or `develop` keeps working
+and is read as `bleeding-edge`. Update checks now read the channel lists the
+release job publishes, and every downloaded update must match the SHA-256
+listed there before it is tested or installed; a download that does not match
+is deleted and the update stops. Where the channel lists come from,
+`core.updater.channel_manifest_url`, can be set only in the config file, the
+environment or a flag, never from Settings. Setting it to an empty value in
+the config file goes back to the GitHub releases feed (an empty environment
+variable counts as unset and does not).
+
+- Filtering the activity log by a job finds its entries under both the job's old and its new name.
+- The job alerts and the overnight dashboard read the counters of the job system that runs the jobs. They watched the old system's counters, which had stopped moving.
+
+- Dependency updates: Go modules, npm packages, GitHub Actions and Docker base images, minor and patch versions only. `Dockerfile.release` moves to the same Alpine image as `Dockerfile`.
+
+- The helpers running jobs still took from the old job engine (the progress reporter, the bounded item pool, the liveness stamp, the "nothing to do" log mark) now live in `internal/taskkit`, and the duplicate-key check of job parameters lives with the route checks that use it. No job body imports the old engine or the old plugin SDK any more. Nothing changes for users.
+
+- A metadata answer a provider has found is now kept instead of being fetched again after 180 days (`metadata_fetch_cache_ttl_days` defaults to 0, never expire), and a product found by its ASIN follows the same setting instead of a fixed 30 days. A changed title or author, and "Search again", still ask live, and "not found" answers keep their short per-provider life. A stored answer that lists only other books is still asked again after 180 days, so a book listed later is found. (issue 5925)
+
+- The 32 older maintenance jobs state how they resume after a restart in the new job
+  system's own terms instead of translating the old system's. What happens on a restart
+  does not change: two jobs continue from their checkpoint, the other 30 start again from
+  the top.
+
+- The last 26 maintenance jobs that read their settings from the old job system's
+  definitions now state them directly. Names, schedules, permissions, time limits and
+  behavior do not change; the old definitions remain only in tests.
+
+- The metadata upgrade job is defined in its own package (`internal/books/metaupgrade`)
+  instead of on top of the old job system, and `internal/scheduler` is gone. The job's
+  name, schedule, permissions, time limit and behavior do not change.
+
+#### Retrying or discarding dead letters no longer rescans all of them
+
+Each retry or discard recounted every stored dead letter. It now reads the
+per-consumer counters. The relay still checks the counters against the letters
+every 15 seconds.
+
+- The metadata search that the "author-named series" and "scan title revert" repairs start when they finish is now a child of the repair run: it shows under it, runs for the same person, and is canceled with it if the repair is canceled while the search waits. The maintenance plugin can no longer start jobs any other way (`OpEnqueuer` is gone).
+
+- The 46 library, metadata, author and AI jobs that read their settings from the old job
+  system's definitions now state them directly. Names, schedules, permissions, time limits
+  and behavior do not change; the old definitions remain only in tests.
+
+- "Write pending metadata" has no nightly limit any more. It writes until the maintenance window closes or nothing is left; one started by a person goes on until it is done. `pending_write_back_limit` now defaults to 0 (no limit); a stored value is kept.
+- It does nothing on its own until a person has started it once, so an existing library's old edits are not written unasked after an update.
+- It waits ten minutes after the last edit of a book, steps aside for library scans and other waiting jobs, skips a book someone is listening to and every book tagged `policy:no-writeback`, and stops itself for a day when the disk is full, a write would change the audio, or 20 books in a row fail.
+
+- The tag `policy:no-writeback` now holds in every background job and bulk apply that writes changed details, not only in the bulk write-back: the book's details may change, its audio files are not renamed or tagged. An edit or write a person makes on that one book still goes ahead. The tag holds that book only; its version copies are written, each on its own, unless they list the same file.
+
+- Search by the spoken introduction: a stand-in title that a source failed to answer now waits 6 hours, then 1, 3 and 7 days, before it is asked again, so a long Audible outage no longer re-asks every affected book on each run. "Search again" still asks at once. (issue 5924)
+- A renamed work folder or file is searched under its new name right away instead of after the old name's answer ages out. (issue 5924)
+- The bulk fetch and the unattended single-book fetches no longer ask Google Books. Its small daily allowance goes to books whose every search title was already tried on Audible, and its answers were never applied by those jobs. (issue 5924)
+- Open Library, like Google Books, is now held back until a book's search titles have all been asked. (issue 5924)
+- The Whisper workers report the language they transcribe in, and it is stored with each file's transcript. Workers need a restart on the new script to report it. (issue 5924)
+
+- The platform core and its `@mediacore/*` web packages are version 0.3.0.
+
+- The progress bar and the "walk every book" helper moved out of the old plugin SDK into their own packages, so the SDK can be deleted later. Progress messages are unchanged.
+
+- The names of what a job reads and writes moved into their own small package, and the rest of the unused second job framework around them (about 4,000 lines) is deleted. The names themselves are unchanged.
+
+- The duplicate, split-book and fingerprint buttons start their jobs on the new job system directly instead of through the old one.
+
+- Library scans started by the folder watcher or after an organize, folder scans and organizes after an import, reconcile, the OpenLibrary downloads and the changes queued behind a scan start on the new job system directly instead of through the old one.
+
+- The metadata buttons (fetch candidates, bulk apply and its preview, write tags to files) and the queued AI file-name parsing start their jobs on the new job system directly instead of through the old one.
+
+- Author merges and reclassifications, series renames, AI author scans, diagnostics, user merges, the trash purge, activity-log compaction and the maintenance jobs start on the new job system directly instead of through the old one.
+
+- Jobs started by the web pages now have one shared way to start on the new job system. It refuses a request that hides "dry run" among a job's settings instead of ignoring it.
+
+#### Stripping chapter prefixes from titles runs on several cores
+
+"Strip chapter prefixes from book titles" retitled books one at a time. It now
+handles up to eight at once, each under its own book lock.
+
+### Removed
+
+- The old job engine, the old plugin SDK, their metrics (`operations_*`, `op_items_*`) and the checks that watched them. Every job already ran on core's task system.
+
+- **Nothing in the app reads the old job records any more.** The activity page,
+  job results, diagnostics, reconcile, the dashboard, system status and the
+  maintenance jobs read core's runs only. The records store itself goes in a
+  later change.
+- The Activity page's **Clear Stale** button and its route
+  (`POST /api/v1/operations/clear-stale`). It repaired old job records, and no
+  job has written one since jobs moved to core.
+
+- The old job engine's typed half: its adapter for typed job definitions, chunked batch
+  runner, chunk ledger, test hooks and "finish without resuming" path. Nothing had
+  registered a job through it since jobs moved to the platform core, which has its own
+  versions of all of these. No behavior changes.
+
+- The old job system's journaling writer (about 3,900 lines with its tests). Repair fixes,
+  its last user, now record book history and stop on cancel with their own code; what they
+  write and how it is undone does not change.
+
+#### Unused parts of the old job system
+
+Deletes `pkg/ops/opstest` and `internal/operations/freshness`, which nothing
+imported. First step of `docs/plans/2026-12-retire-head-job-system.md`.
+
+#### The switched-off job routes
+
+Deletes the 32 old job routes and their handlers: `/api/v3/ops/*`,
+`/api/v1/operations/v2*`, `/api/v1/operations/{timeline,events,pause,resume}`,
+`/api/v1/op-defs*`, `/api/v1/tasks*`, `/api/v1/maintenance-window/{run,status}` and
+`/api/v1/system/logs`. Production has answered 404 on all of them since jobs moved to
+the core task engine; the app uses `/api/core/v1/tasks/*` and
+`/api/core/v1/system/logs`. Third step of
+`docs/plans/2026-12-retire-head-job-system.md`.
+
+Also deletes what only those routes used: the old registry's operator pause gate, its
+start precondition, and the opaccess stream checks. The preview resolver is now a test
+helper (`internal/testutil/previewtest`).
+
+- The old task scheduler (`internal/scheduler`'s `TaskScheduler`, its timers, cron and
+  daily triggers, and the nightly window checker). It has not started anything since the
+  core scheduler took over, so no job's timing changes. The schedule comparison test now
+  checks core against the old scheduler's saved answers instead of running it.
+
+- The database code for the old job system's records (`opv2:` and `opv3:`), about 14,500 lines. The records moved to core in v0.233.0. As before, a store that has not been through v0.233.0 is refused at start with a message.
+- The start-up step that compared the two old copies of those records, and the `opsv2_timeline_index_trusted` metric, which described an index nothing reads.
+
+#### The `persist` flag of an integration's hold policy
+
+It never did anything: every hold is stored. Existing instances that carry it still
+load. A client that sends it in `limits.holds` gets a validation error.
+
+- **The old repairs engine is gone.** Trials and applies of the repair fixers have
+  run as task kinds since jobs moved to core; `repairs.RunPlan`, `RunApply`, their
+  checkpoints and their scan stand-down were only reached by tests. The fixers'
+  tests now run on the task kinds (`internal/testutil/repairrun`).
+- The metric `fixer_duration_seconds`, which nothing has filled since then. The
+  "Fixer duration" panel reads `ops_run_duration_seconds` instead.
+
+- **The Repairs page no longer carries the old job system's paths.** Trials and
+  applies are always runs of the fixer's own task kind, so the code that stored a
+  trial beside an old operation (`SavePlan`, `LoadPlan`, `PrunePlan`) and the
+  owner-grant store nothing could redeem any more are deleted.
+
+- Five storage methods from the old job system that nothing could use any more: per-book job results and saved job progress have lived with the job's own record since store level 5, and the old storage refused every write. No change to how jobs run, resume or report.
+
+- The start-up code that queued the one-time repairs on the old job system. The new system's schedules have started them since the switch.
+
+### Fixed
+
+#### Durations of another version's files were 1000 times too short
+
+On the book page, expanding a version other than the one being viewed divided
+each file's duration by 1000, although `/audiobooks/{id}/files` reports
+seconds. Both version rows now use one conversion. The same endpoint now also
+repairs a legacy millisecond value when reading it, as `/segments` already did.
+
+#### Tags another program stored in lower case are replaced, not doubled
+
+Some M4B files name a custom tag "publisher" or "series" in lower case. Writing
+the tag added a second one beside it, the old value kept winning, and the book
+was reported as failed. A write now replaces such a tag.
+
+#### Files without a title get one when their book's tags are written
+
+For a book with several files, the app took a title guessed from the file name
+for the file's real title and left the title tag out. Such a file now gets its
+chapter name from the app, or a numbered title when the app has none. A title
+already in a file stays.
+
+- A bulk metadata fetch over a per-person filter (read, unread, progress) runs for the person who started it again. Since jobs moved to the new system it looked that person up in the old job records, found nobody, and refused the run.
+- An AI author scan that is being applied can no longer be replaced or applied a second time while the first apply is running.
+- A job that is stopped because it hung saves a debug trace again (Diagnostics, traces).
+
+#### Moving the revocation journal to a new backup folder survives a power loss
+
+When the backup folder changed to one that did not exist yet, the journal move
+fsynced only the last folder it created, not the parents above it. A power loss
+right after the move could lose the new folder, and the only copy of the journal
+with it, while the location record already pointed there. The move now fsyncs the
+parent of every folder it creates before it copies anything.
+
+#### Merges fill empty text, undo the exact author and keep chapters
+
+- Merging duplicate books now also fills a text field that holds an empty value, not only a missing one: the narrator, description, publisher, language, ids and cover. A field the owner locked blank stays blank.
+- Undoing an author merge, an author-to-narrator change, a title-as-author relink or a merge that carried an author puts back the name each book displayed, also when it differed from the linked author's name. Rows written before this change still go back to the linked author.
+- A library copy made by a background metadata run keeps the chapters of its source.
+
+#### More edits reach the audio files
+
+- Clearing a series number, a release year or a print year removes it from the files. Clearing a genre puts back the "Audiobook" genre that files without one get.
+- Emptying the Year box on a book's page now clears the year; it used to come back.
+- Changing only the genre now writes it to the files.
+- An undo that changes only author or narrator credits now rewrites the names in the files.
+- Version-linked copies lose a cleared narrator, genre or year too.
+- Tag names stored for M4B files keep their "©" (artist, album, narrator). Rules that read stored tags no longer skip those files.
+
+- "Revert Metadata Fetch" accepts a fetch that ran since jobs moved to the new system. It looked the job up in the old records, found nothing, and refused.
+- The ID lists behind a credits backfill's counts can be read again for a run on the new system. The route answered "not found".
+- A retired version whose cleanup a later repair run finishes is recorded under the person who approved it, not as automatic.
+
+- The report cleanup no longer deletes the report files of a job that is still
+  running: it looked for running jobs in the old records and never found one.
+
+#### One damaged dead letter no longer blocks the outbox's dead-letter tools
+
+A dead letter whose stored row could not be decoded ended the list at that row,
+and could be neither retried nor discarded. A stray key among a consumer's dead
+letters made every retry and discard for that consumer fail. The list now shows a
+damaged letter with the error `unreadable`, stray keys are skipped, and a damaged
+letter can be discarded. Retrying one answers 409 and says to discard it.
+
+- Messages and "gone" answers that told people to call a deleted job route now name the
+  core route that works.
+
+- A scan's automatic organize records its renames and moves under the scan again, and a bulk apply's history entries name the job that made them. Both lost the job's ID when jobs moved to the new system, so those renames could not be undone from the job's page.
+
+- Library scans queue AI filename parsing as its own job again. Since the move to the new
+  job system the queue was never connected, so each scan did the AI calls itself and
+  stayed running, blocking other work, until they were done.
+
+- Renaming, merging or splitting off an author, narrator or series, and undoing it, now also changes the names in the audio files.
+- A book whose files were left alone (files Deluge shares, for example) no longer counts as written. It is tried again after a day, then at longer intervals.
+
+- When two editions share the title heard in the introduction, the automatic match picks the one whose author agrees instead of skipping the book. (issue 5924)
+
+#### Authors written in Georgian, Cyrillic, Greek, CJK and other scripts are recognized
+
+Every Georgian author was refused as a person's name, because Unicode calls the
+normal Georgian letters lowercase. The folder parser also refused any author
+whose name does not start with A to Z, such as `Émile Zola` or
+`Александр Пушкин`. Both now read such names. Armenian and the other scripts
+with capitals still need a capital at the start of a name, as Latin does.
+
+#### A numbered folder is titled by its name, not its number or author
+
+A scan of a folder like `23 - The Example` titled the book `23`, and one like
+`Writer, Ann - SHORT 01 - Night Falls` titled it `Writer, Ann`. A number in
+front of a name is now read as the book's place in its series, and the artist
+tag tells which part of the folder name is the author, in either name order.
+When the folder gives only a number or the author, the name comes from the album
+tag its files share. A series that was only guessed from the album and repeats
+the book's title is no longer stored. Books already imported keep their titles.
+Fixes #5995.
+
+- The browser test for the Activity page no longer clicks the "Clear Stale" button, which was removed with the old job records. It now checks that a finished job stays listed beside a running one.
+
+- Two core tests no longer depend on which goroutine runs first: the restore
+  sweep test for held subjects and the nightly window order test.
+
+- The owner's **Apply** button on a repair row that only the owner may apply
+  works again. It had answered "not available" since repairs moved to the shared
+  job system. The click still needs a verified Cloudflare Access sign-in as
+  `owner_email`, covers that one row, works once, and is noted in the undo log
+  before anything is written. If the app restarts before the row is applied,
+  nothing is written and the row can be applied again from a new trial.
+
+#### One damaged AI batch job no longer holds up the jobs after it
+
+The batch poll stopped at the first job row it could not read, so later jobs
+waited until that row was repaired. It now advances every readable job and reports
+the damaged one.
+
+#### `core.realtime.max_coalesce_keys` now takes effect
+
+The setting was accepted but never read. A coalescing event subscription now holds
+at most that many keys at once and delivers events for further keys immediately.
+
+#### The old-settings-file message no longer names a setting that does nothing
+
+The message shown when a leftover `~/.audiobook-organizer.yaml` stops the start
+told you to use `--config` or `ABO_CONFIG`. Nothing reads `ABO_CONFIG`, so it now
+names `--config` only.
+
+#### A crash during a full dedup run no longer starts the same step twice
+
+`books.dedup.run-all` recorded the job it was waiting on, but that record could
+stay in memory for up to 30 seconds. A hard stop in that window made the resumed
+run start a second copy of the step. The record is now written before the wait
+begins.
+
+#### The exact store count shows progress and no longer holds old files open
+
+`core.storage.census` counted the whole store through one iterator and reported
+nothing until it ended, so old table files stayed on disk for the whole pass and a
+stuck count was only stopped after 12 hours. It now reports the keys counted so
+far, reopens its iterator every 30 seconds, and is stopped after 15 minutes
+without progress.
+
+- Log lines about renames and skipped audio files go through the shared logger,
+  which strips control characters from book and author text.
+
+- **A long repair keeps the library scan paused.** A row that wrote for more than
+  five minutes without a progress report lost its hold on library scans, and the
+  run was stopped. Every write now renews the hold.
+- **A repair cut off by a restart recognizes its own work.** The metadata copy
+  between versions wrote the change but not its undo record when the server
+  stopped in between, and the resumed run then skipped the row as changed. It now
+  writes the missing undo record.
+- **A stopped repair no longer reports "applied" with a step missing.** When a run
+  was stopped just as it handed "primary version" to another copy, the row was
+  marked done without its undo note. It now stays open and is finished next time.
+
+- **An error that names another user is hidden again on the Repairs page.** The
+  last run's error text was shown to every caller who may use the fixer since jobs
+  moved to core; it needs the user-management permission.
+
+#### The retired-book write check knows the undo's write-back mark
+
+An undo of author or narrator credits marks its book for a tag write. That write landed in parallel with the check that lists every book write that may reach a retired book, so the check failed on `main`. It is now listed as an undo.
+
+#### Background jobs leave retired books alone
+
+A book in the trash, or merged into another book, is no longer changed by jobs nobody asked to change it: metadata and duration backfills, intro transcription, title, author, series and "date added" fixers, cover fills and co-author credits from scans. The check is made on the stored row while the book is locked, so a book retired in the middle of a long run is safe too. The shared helpers are `database.ModifyLiveBook`, `database.ModifyLiveBookAuthors` and `repairs.Writer.ModifyLive`. A new test (`TestRawBookWrites_AreAllReviewed`) fails for any other book write that is not on a reviewed list with its reason. Undo, restore, merges, moved files and a person's own edits still reach retired books, on purpose.
+
+#### Merging duplicates never trashes the last visible copy
+
+"Merge duplicates without a version group" picks the copy to keep from a list read at the start. If that copy was trashed or merged away during the run, its duplicate was trashed into it, leaving no visible copy. That duplicate is now reported as an error and kept.
+
+#### Merged books leave the metadata review list
+
+A merged book that still carried its primary flag was offered for review although an apply refuses it. It is now counted under "outside library view". A restored book no longer reads as "retired" in its identification state, and a change queued behind a scan is refused if its book was trashed or merged while it waited.
+
+- A library scan no longer replaces a book's total size with the size of its folder's listing, a few bytes. It happened to books stored under their folder when the folder was read as one item. The total length is kept the same way.
+- When several books sit at one path, a scan now reads and updates the visible one, and new files go to it. It used to take whichever book the path lookup named, often a hidden copy.
+- A scan leaves books alone that were merged into another book, as it does trashed ones: it writes nothing to them, gives them no files and does not import their files again.
+- One organize run no longer makes two library copies of a book it was given twice, or of a book another run has just copied.
+- New files beside a hidden version stay without a record when a visible book is stored at their path. They used to go to the hidden one, where nobody would have seen them.
+- A scan that re-reads a changed file no longer replaces the narrator, publisher, language or ASIN a book has with what the file says. It fills them when they are missing or a stand-in like "unknown", as it already did for title, author and series. It used to undo corrections and gave dramatized editions the publisher and ASIN of the plain recording.
+- A scan no longer marks a book the library has as "suspicious" because its audio is under the minimum size. The mark takes a book out of Audiobookshelf, short works included. Only a file that is new to the library gets it.
+- A scan no longer gives a book the size and length of another file when the book's stored path names a file it does not hold. A measured length also stays when the file is unchanged; a rescan used to put the tag reader's estimate over it.
+- A library scan no longer reads the same folders for hours every time. Files it leaves alone on purpose (copies of listed books, files of trashed books) have no record, so each scan took them for new: 128,000 of 320,000 files in 12,600 folders on one library. A scan now notes per folder what it left alone and why, and the next one skips the folder while its files, the books that decided it, the scan settings and the scan rules are unchanged, for five weeks at most. The scan's result counts these folders.
+- The files of one large folder are no longer put off as "busy" because the scan's own workers wait for each other. The log also blamed an apply for it.
+
+#### Stable releases update the changelog again
+
+When a build moves to stable, the release workflow collects its pending notes
+under the promoted version. Notes added or edited on `main` while the build
+waited for promotion stay available for the next release.
+
+- `POST /api/v1/series/deduplicate` without `dry_run`, or with a `dry_run` that is not true or false, merged duplicate series for real. It previews again, as documented; only an explicit `false` merges. The app itself always sends the flag.
+
+- `repoint-version-primary` writes only when the request says both `apply: true` and `dry_run: false`, as its description promises. Since the switch to the new job system either one alone made it write.
+
+### Tests
+
+- The schedule parity check knows that "Write pending metadata" left the nightly window: the frozen schedule still listed it as a window member, so the check failed on main.
+
 <a id='changelog-v0.235.238'></a>
 ## v0.235.238 — 2026-12-31
 
