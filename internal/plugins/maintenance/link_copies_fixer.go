@@ -22,6 +22,7 @@ import (
 	ulid "github.com/oklog/ulid/v2"
 
 	"github.com/falkcorp/audiobook-organizer/internal/audioguard"
+	"github.com/falkcorp/audiobook-organizer/internal/authorname"
 	"github.com/falkcorp/audiobook-organizer/internal/books/bookres"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
@@ -39,6 +40,9 @@ const (
 	lcClassIdentical = "identical_files"
 	// lcClassSameLength: the same title and author, and the same length.
 	lcClassSameLength = "same_title_and_length"
+	// lcClassOtherTitle: the same author and length, and titles that differ
+	// while something else says they name one book (lcRelated).
+	lcClassOtherTitle = "same_author_and_length"
 	lcClassError      = "error"
 )
 
@@ -59,6 +63,9 @@ const (
 	lcSkipOneListed  = "one_copy_listed"
 	lcSkipIncomplete = "kept_copy_lacks_files"
 	lcSkipLonger     = "hidden_version_is_longer"
+	lcSkipNearLength = "length_not_close_enough"
+	lcSkipOtherPart  = "different_parts"
+	lcSkipTitle      = "no_title_confirmed"
 	lcSkipUnreadable = "error"
 )
 
@@ -101,9 +108,17 @@ const (
 //
 // WHAT MAKES TWO COPIES ONE RECORDING (lcCompare):
 //   - identical: the same files, by checksum and size. Whatever the titles say.
-//   - same length: an equal title and author, both book length, within 1% of
-//     each other, and narrators that do not disagree. Always for review:
-//     a second recording whose narrator is not on record looks the same.
+//   - same length: an equal title and author, both book length, narrators that
+//     do not disagree, and lengths that agree to within two seconds in total or
+//     file by file (lcLengthsAgree). Within 1% is listed held: two volumes or
+//     two halves of one title come that close. For review.
+//   - another title: the same author and length, and an ASIN, a series number,
+//     the spoken intro or the words of the titles that name one book. For
+//     review.
+//
+// WHICH COPY STAYS. Of identical files, one with applied metadata, then one
+// whose title the spoken intro names; different titles that neither tells apart
+// are held. Otherwise versionprimary's election.
 //
 // A recorded checksum can be wrong, and for a large file it covers only both
 // ends, so a copy with a damaged middle has it too. Apply reads identical files
@@ -142,8 +157,8 @@ func (f *linkCopiesFixer) Title() string { return "Link copies of the same book"
 func (f *linkCopiesFixer) Description() string {
 	return "Books Audiobookshelf lists more than once because each copy is in a version group of its own. Apply puts the " +
 		"copies into one group and keeps the best one listed; the others stay in the library as its versions. Nothing is " +
-		"merged, trashed or moved. Copies with identical files are low risk. Copies with the same title, author and length " +
-		"are for review. Copies that carry different ASINs or volume numbers, that were marked as not duplicates, that share " +
+		"merged, trashed or moved. Copies with identical files are low risk. Copies with the same author and length, and the same " +
+		"title or another sign that they are one book, are for review. Copies that carry different ASINs or volume numbers, that were marked as not duplicates, that share " +
 		"file records, or that were listened to on more than one copy are listed held and are not written."
 }
 
@@ -167,16 +182,21 @@ type lcCopy struct {
 	// files are the rows not marked missing; missing counts the others.
 	files   []database.BookFileCore
 	missing int
-	// secs is the summed length of files, 0 when one is unknown.
+	// secs is how long the files play the recording once (lcPlayLength), 0
+	// when a length is unknown. lens is their lengths, sorted.
 	secs int
+	lens []int
 	// audio is the set of files by checksum and size, nil when one of them has
-	// no checksum or size. repeats: two rows are one file.
+	// no checksum or size. repeats: the recording is in files more than once.
 	audio   map[string]bool
 	repeats bool
 }
 
 func newLCCopy(core database.BookCore, rows []database.BookFileCore, authors map[int]string) *lcCopy {
-	c := &lcCopy{core: core, title: dcTitleKey(core.Title), author: dcAuthorKey(authors, core.AuthorID), audio: map[string]bool{}}
+	c := &lcCopy{core: core, title: dcTitleKey(lcTitle(core.Title)), author: dcAuthorKey(authors, core.AuthorID), audio: map[string]bool{}}
+	if core.AuthorID != nil && authorname.IsPlaceholderAuthor(authors[*core.AuthorID]) && !dcDanglingAuthor(c.author) {
+		c.author = ""
+	}
 	known, hashed := true, true
 	for _, r := range rows {
 		if r.Missing {
@@ -186,17 +206,22 @@ func newLCCopy(core database.BookCore, rows []database.BookFileCore, authors map
 		c.files = append(c.files, r)
 		sec, ok := r.DurationSec()
 		known = known && ok
-		c.secs += sec
 		if r.FileHash == "" || r.FileSize <= 0 {
 			hashed = false
-			continue
+		} else {
+			k := r.FileHash + "|" + strconv.FormatInt(r.FileSize, 10)
+			if c.audio[k] {
+				c.repeats = true
+				continue
+			}
+			c.audio[k] = true
 		}
-		k := r.FileHash + "|" + strconv.FormatInt(r.FileSize, 10)
-		c.repeats = c.repeats || c.audio[k]
-		c.audio[k] = true
+		c.lens = append(c.lens, sec)
 	}
-	if !known {
-		c.secs = 0
+	slices.Sort(c.lens)
+	if known {
+		secs, repeats := lcPlayLength(c.lens)
+		c.secs, c.repeats = secs, c.repeats || repeats
 	}
 	if !hashed || len(c.files) == 0 {
 		c.audio = nil
@@ -214,8 +239,16 @@ func (c *lcCopy) seeds() []string {
 	if c.audio != nil {
 		out = append(out, "a|"+strings.Join(slices.Sorted(maps.Keys(c.audio)), ","))
 	}
-	if c.title != "" && c.author != "" && !dcDanglingAuthor(c.author) {
+	if c.author == "" || dcDanglingAuthor(c.author) {
+		return out
+	}
+	if c.title != "" {
 		out = append(out, "t|"+c.author+"|"+c.title)
+	}
+	// Two lengths within lcSameSecs share a slot or its neighbor.
+	if regroup.IsBookLength(c.secs) {
+		slot := c.secs / (lcSameSecs + 1)
+		out = append(out, fmt.Sprintf("l|%s|%d", c.author, slot), fmt.Sprintf("l|%s|%d", c.author, slot+1))
 	}
 	return out
 }
@@ -230,25 +263,45 @@ func lcCompare(a, b *lcCopy) lcMatch {
 	switch {
 	case a.audio != nil && maps.Equal(a.audio, b.audio):
 		m.class = lcClassIdentical
-	case a.title == "" || a.title != b.title || a.author == "" || a.author != b.author || dcDanglingAuthor(a.author):
+	case a.author == "" || a.author != b.author || dcDanglingAuthor(a.author):
 		return m
 	case !lcSameLength(a.secs, b.secs) || !regroup.IsBookLength(min(a.secs, b.secs)):
 		return m
 	case lcNarratorsDisagree(a.core.Narrator, b.core.Narrator):
 		return m
-	default:
+	case a.title != "" && a.title == b.title:
 		m.class = lcClassSameLength
+	case max(a.secs, b.secs)-min(a.secs, b.secs) <= lcSameSecs && lcRelated(a, b) != "":
+		m.class = lcClassOtherTitle
+	default:
+		return m
 	}
 	pair := a.core.ID + " and " + b.core.ID
 	hold := func(kind, why string) lcMatch {
 		m.held, m.why = kind, pair+" "+why
 		return m
 	}
-	if lcNumbersDiffer(lcNumbers(a.core.Title), lcNumbers(b.core.Title)) {
+	x, y := lcNumbers(a.core.Title), lcNumbers(b.core.Title)
+	differ := lcNumbersDiffer(x, y)
+	if m.class == lcClassOtherTitle {
+		// One of these titles often carries a track range or a series number
+		// the other lacks.
+		differ = len(x) > 0 && len(y) > 0 && !lcShareNumber(x, y)
+	}
+	if differ {
 		return hold(lcSkipNumber, fmt.Sprintf("have different numbers in their titles (%q, %q)", a.core.Title, b.core.Title))
 	}
-	if x, y := a.core.SeriesSequence, b.core.SeriesSequence; x != nil && y != nil && *x != *y {
+	// A book filed under two series has a number in each.
+	if x, y := a.core.SeriesSequence, b.core.SeriesSequence; x != nil && y != nil && *x != *y && (m.class != lcClassOtherTitle || lcSameSeries(a, b)) {
 		return hold(lcSkipNumber, fmt.Sprintf("are numbers %d and %d of a series", *x, *y))
+	}
+	if m.class != lcClassIdentical {
+		if why := lcOtherPart(a, b); why != "" {
+			return hold(lcSkipOtherPart, why)
+		}
+		if !lcLengthsAgree(a, b) {
+			return hold(lcSkipNearLength, fmt.Sprintf("have one title, but their lengths differ by %d seconds (%d and %d)", max(a.secs, b.secs)-min(a.secs, b.secs), a.secs, b.secs))
+		}
 	}
 	if m.class == lcClassSameLength && len(a.files) == 1 && len(b.files) == 1 {
 		x, y := lcStem(a.files[0].FilePath), lcStem(b.files[0].FilePath)
@@ -256,7 +309,7 @@ func lcCompare(a, b *lcCopy) lcMatch {
 			return hold(lcSkipNumber, fmt.Sprintf("have different numbers in their file names (%q, %q)", x, y))
 		}
 	}
-	if x, y := dcStr(a.core.ASIN), dcStr(b.core.ASIN); m.class == lcClassSameLength && x != "" && y != "" && !strings.EqualFold(x, y) {
+	if x, y := dcStr(a.core.ASIN), dcStr(b.core.ASIN); m.class != lcClassIdentical && x != "" && y != "" && !strings.EqualFold(x, y) {
 		return hold(lcSkipASIN, fmt.Sprintf("carry different ASINs (%s, %s)", x, y))
 	}
 	for _, r := range a.files {
@@ -265,6 +318,15 @@ func lcCompare(a, b *lcCopy) lcMatch {
 		}
 	}
 	return m
+}
+
+func lcShareNumber(a, b map[int]bool) bool {
+	for n := range a {
+		if b[n] {
+			return true
+		}
+	}
+	return false
 }
 
 func lcSameLength(a, b int) bool {
@@ -442,6 +504,10 @@ func (r *lcReads) sets(ctx context.Context, cores []database.BookCore) (sets [][
 		}
 	}
 	linked := map[string][]string{}
+	link := func(a, b string) {
+		linked[a], linked[b] = append(linked[a], b), append(linked[b], a)
+	}
+	var near [][2]string
 	for _, b := range buckets {
 		if len(b) > dcMaxBucket {
 			generic++
@@ -449,11 +515,25 @@ func (r *lcReads) sets(ctx context.Context, cores []database.BookCore) (sets [][
 		}
 		for i, x := range b {
 			for _, y := range b[i+1:] {
-				if (x.group() == "" || x.group() != y.group()) && lcCompare(x, y).class != "" {
-					linked[x.core.ID] = append(linked[x.core.ID], y.core.ID)
-					linked[y.core.ID] = append(linked[y.core.ID], x.core.ID)
+				if x.group() != "" && x.group() == y.group() {
+					continue
+				}
+				switch m := lcCompare(x, y); {
+				case m.class == "":
+				case m.held == lcSkipNearLength:
+					near = append(near, [2]string{x.core.ID, y.core.ID})
+				default:
+					link(x.core.ID, y.core.ID)
 				}
 			}
+		}
+	}
+	// A pair that only comes close is a row of its own, never a reason to hold
+	// copies that do match.
+	slices.SortFunc(near, func(a, b [2]string) int { return cmp.Or(cmp.Compare(a[0], b[0]), cmp.Compare(a[1], b[1])) })
+	for _, p := range near {
+		if len(linked[p[0]]) == 0 && len(linked[p[1]]) == 0 {
+			link(p[0], p[1])
 		}
 	}
 	seen := map[string]bool{}
@@ -590,10 +670,16 @@ func (r *lcReads) decide(ctx context.Context, ids []string, rowID string) (repai
 	}
 	row.Title = win.core.Title
 	for _, c := range copies {
-		if c != win && row.Class == lcClassSameLength {
+		if c != win && row.Class != lcClassIdentical {
 			continue
 		}
-		if why := audioguard.NotOnDisk(books[c.core.ID], present[c.core.ID]); why != "" {
+		// A tag edit changes a file's size a little without its record. Only
+		// identical files are claimed to be what the record says.
+		slack := int64(smSizeSlack)
+		if row.Class == lcClassIdentical {
+			slack = 0
+		}
+		if why := audioguard.NotOnDiskWithin(books[c.core.ID], present[c.core.ID], slack); why != "" {
 			return smHeld(row, lcSkipNotOnDisk, why), nil
 		}
 	}
@@ -668,8 +754,16 @@ func (r *lcReads) contradiction(row *repairs.Row, copies []*lcCopy) (kind, why s
 			if m.held != "" {
 				return m.held, m.why
 			}
+			if m.class == lcClassOtherTitle {
+				row.Class, row.Risk, row.Flags = lcClassOtherTitle, repairs.RiskReview, append(row.Flags, lcFlagOtherTitle)
+				row.Evidence = append(row.Evidence, fmt.Sprintf("%s and %s: the same author, %d and %d seconds, and %s", a.core.ID, b.core.ID, a.secs, b.secs, lcRelated(a, b)))
+				continue
+			}
 			if m.class == lcClassSameLength {
-				row.Class, row.Risk = lcClassSameLength, repairs.RiskReview
+				if row.Class == lcClassIdentical {
+					row.Class = lcClassSameLength
+				}
+				row.Risk = repairs.RiskReview
 				row.Evidence = append(row.Evidence, fmt.Sprintf("%s and %s: same title and author, %d and %d seconds", a.core.ID, b.core.ID, a.secs, b.secs))
 				continue
 			}
@@ -718,7 +812,21 @@ func (r *lcReads) winner(ctx context.Context, row *repairs.Row, copies []*lcCopy
 		}
 	}
 	if len(electorate) == 0 {
-		return nil, lcSkipNoBest, "every copy holds a file twice", nil
+		return nil, lcSkipNoBest, "every copy holds the recording more than once", nil
+	}
+	if len(listened) == 0 && row.Class == lcClassIdentical {
+		var tied []*lcCopy
+		for _, id := range electorate {
+			tied = append(tied, byID[id])
+		}
+		best, sure := lcBestTitled(tied)
+		if !sure && !lcOneTitle(copies) {
+			return nil, lcSkipTitle, "the copies hold the same files under different titles, and neither applied metadata nor the spoken intro says which is right", nil
+		}
+		electorate = electorate[:0:0]
+		for _, c := range best {
+			electorate = append(electorate, c.core.ID)
+		}
 	}
 	members := make([]versionprimary.Member, 0, len(electorate))
 	for _, id := range electorate {
