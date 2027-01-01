@@ -116,9 +116,10 @@ const (
 //     the spoken intro or the words of the titles that name one book. For
 //     review.
 //
-// WHICH COPY STAYS. Of identical files, one with applied metadata, then one
-// whose title the spoken intro names; different titles that neither tells apart
-// are held. Otherwise versionprimary's election.
+// WHICH COPY STAYS. Of copies with different titles, one with applied metadata,
+// then one whose title the spoken intro names, then one that is not titled by a
+// track or the author. Identical files whose titles nothing tells apart are
+// held. Otherwise versionprimary's election.
 //
 // A recorded checksum can be wrong, and for a large file it covers only both
 // ends, so a copy with a damaged middle has it too. Apply reads identical files
@@ -220,7 +221,7 @@ func newLCCopy(core database.BookCore, rows []database.BookFileCore, authors map
 	}
 	slices.Sort(c.lens)
 	if known {
-		secs, repeats := lcPlayLength(c.lens)
+		secs, repeats := lcPlayLength(c.lens, mcInt(core.AudibleRuntimeMin)*60)
 		c.secs, c.repeats = secs, c.repeats || repeats
 	}
 	if !hashed || len(c.files) == 0 {
@@ -752,6 +753,7 @@ func (r *lcReads) contradiction(row *repairs.Row, copies []*lcCopy) (kind, why s
 				return lcSkipNotAll, fmt.Sprintf("%s and %s each match another copy but not each other", a.core.ID, b.core.ID)
 			}
 			if m.held != "" {
+				row.Class = m.class
 				return m.held, m.why
 			}
 			if m.class == lcClassOtherTitle {
@@ -814,13 +816,16 @@ func (r *lcReads) winner(ctx context.Context, row *repairs.Row, copies []*lcCopy
 	if len(electorate) == 0 {
 		return nil, lcSkipNoBest, "every copy holds the recording more than once", nil
 	}
-	if len(listened) == 0 && row.Class == lcClassIdentical {
+	// Copies with one title go by the election alone: "Copy metadata from
+	// another version" then fills the kept one, which it refuses to do for a
+	// book whose title is not the record's.
+	if len(listened) == 0 && row.Class != lcClassSameLength {
 		var tied []*lcCopy
 		for _, id := range electorate {
 			tied = append(tied, byID[id])
 		}
 		best, sure := lcBestTitled(tied)
-		if !sure && !lcOneTitle(copies) {
+		if row.Class == lcClassIdentical && !sure && !lcOneTitle(copies) {
 			return nil, lcSkipTitle, "the copies hold the same files under different titles, and neither applied metadata nor the spoken intro says which is right", nil
 		}
 		electorate = electorate[:0:0]

@@ -32,12 +32,14 @@ func lcTitle(title string) string {
 
 // lcPlayLength is how long the files play the recording once, and whether they
 // hold it more than once: the whole book in every file, the whole book in one
-// file beside its chapters, or every chapter twice.
-func lcPlayLength(lens []int) (secs int, repeats bool) {
+// file beside its chapters, or every chapter twice. audible is the length
+// Audible lists, 0 when it is unknown: files that add up to it are the parts of
+// one book, however equal they are.
+func lcPlayLength(lens []int, audible int) (secs int, repeats bool) {
 	for _, n := range lens {
 		secs += n
 	}
-	if len(lens) < 2 {
+	if len(lens) < 2 || audible > 0 && secs*1000 >= audible*hcMinPermille && secs*1000 <= audible*hcMaxPermille {
 		return secs, false
 	}
 	l := slices.Sorted(slices.Values(lens))
@@ -202,8 +204,13 @@ func lcTrackNumbers(files []database.BookFileCore) []int {
 	return out
 }
 
+// lcTrackTitleRe is a title taken from a track or a file: "Opening Credits -
+// Elf Empire", "Dreamcatcher - 001", "The Salt Grows Heavy.mp3".
+var lcTrackTitleRe = regexp.MustCompile(`(?i)^(?:opening|end|closing) credits\b|[-_ ]\d{3}$|\.(?:mp3|m4b|m4a)$`)
+
 // lcBestTitled narrows copies of one file to the ones with the surest title:
-// with applied metadata, then named by the spoken intro, then any title at all. Copies that carry
+// with applied metadata, then named by the spoken intro, then any title that is
+// not a track's or the author's. Copies that carry
 // different titles with nothing to tell them apart are a person's choice: sure
 // is false.
 func lcBestTitled(copies []*lcCopy) (best []*lcCopy, sure bool) {
@@ -213,7 +220,7 @@ func lcBestTitled(copies []*lcCopy) (best []*lcCopy, sure bool) {
 		}
 		var some []*lcCopy
 		for _, c := range copies {
-			if stage == 0 && c.matched() || stage == 1 && c.heardAs(c.core.Title) || stage == 2 && c.title != "" {
+			if stage == 0 && c.matched() || stage == 1 && c.heardAs(c.core.Title) || stage == 2 && c.title != "" && c.title != c.author && !lcTrackTitleRe.MatchString(c.core.Title) {
 				some = append(some, c)
 			}
 		}

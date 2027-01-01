@@ -304,6 +304,27 @@ func TestLinkCopies_WhichCopyStays(t *testing.T) {
 		require.Empty(t, res.Rows[0].Skipped, res.Rows[0].SkipReason)
 		assert.Equal(t, right, res.Rows[0].RowID)
 	})
+	for name, tc := range map[string]struct{ other, right lcBook }{
+		"the matched copy of two titles": {
+			other: lcBook{title: "Coast Saga - 8 - Glass Harbor", narrator: "Ann Reader", asin: "B01"},
+			right: lcBook{status: "matched"},
+		},
+		"the copy not titled by a track": {
+			other: lcBook{title: "Opening Credits - Glass Harbor", narrator: "Ann Reader", asin: "B01"},
+			right: lcBook{asin: "B01"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			l := newLCLibrary(t)
+			tc.other.group, tc.right.group = "g", "h"
+			l.copy(tc.other)
+			right := l.copy(tc.right)
+			res := l.planLink(l.link())
+			require.Len(t, res.Rows, 1)
+			require.Empty(t, res.Rows[0].Skipped, res.Rows[0].SkipReason)
+			assert.Equal(t, right, res.Rows[0].RowID)
+		})
+	}
 	t.Run("the single copy beside a double one", func(t *testing.T) {
 		l := newLCLibrary(t)
 		l.copy(lcBook{group: "g", file: "CD", lens: []int{10 * hcHour, 10 * hcHour}, narrator: "Ann Reader", asin: "B01"})
@@ -358,6 +379,29 @@ func TestLinkCopies_FlagsAShorterKeptCopy(t *testing.T) {
 	require.Len(t, res.Rows, 1)
 	require.Equal(t, short, res.Rows[0].RowID)
 	assert.Contains(t, res.Rows[0].Flags, lcFlagShorter)
+}
+
+// Two equal halves that add up to what Audible lists are one book, not two.
+func TestLCPlayLength(t *testing.T) {
+	for name, tc := range map[string]struct {
+		lens    []int
+		audible int
+		secs    int
+		repeats bool
+	}{
+		"two whole copies":         {lens: []int{11763, 11763}, secs: 11763, repeats: true},
+		"two equal halves":         {lens: []int{11763, 11763}, audible: 23160, secs: 23526},
+		"the book and its parts":   {lens: []int{6000, 7000, 13000}, secs: 13000, repeats: true},
+		"every chapter twice":      {lens: []int{100, 100, 200, 200, 300, 300}, secs: 600, repeats: true},
+		"files cut to one length":  {lens: []int{600, 600, 600, 600, 600, 600}, secs: 3600},
+		"chapters of other length": {lens: []int{100, 200, 300, 400, 500, 600}, secs: 2100},
+	} {
+		t.Run(name, func(t *testing.T) {
+			secs, repeats := lcPlayLength(tc.lens, tc.audible)
+			assert.Equal(t, tc.secs, secs)
+			assert.Equal(t, tc.repeats, repeats)
+		})
+	}
 }
 
 func TestLinkCopies_ChangedSincePlan(t *testing.T) {
