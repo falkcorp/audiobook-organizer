@@ -208,6 +208,8 @@ func TestNamesSetOfBooks(t *testing.T) {
 		"Lantern Trilogy":                     {false, false},
 		"Lantern Files, Book 1 - 13 Lamps":    {false, false},
 		"Lantern Files 4: Parts 1-3":          {false, false},
+		"Lantern Files, Book 2-01 Chapter 1":  {false, false},
+		"Lantern Files, Vol. 01-02":           {true, true},
 		"Lantern Files, Series 2":             {false, false},
 	} {
 		require.Equal(t, want, [2]bool{NamesSetOfBooks(name), namesBookRange(name)}, name)

@@ -92,24 +92,31 @@ func partNumber(v string) (int, bool) {
 
 // setOfBooksRe matches a name for several books in one: "... Omnibus",
 // "... Box Set", "... Books 1-3".
-var setOfBooksRe = regexp.MustCompile(`(?i)\b(?:omnibus|box(?:ed)?[\s-]*set|complete\s+(?:series|trilogy|duology|saga|collection)|` + bookRange + `)\b`)
+var setOfBooksRe = regexp.MustCompile(`(?i)\b(?:omnibus|box(?:ed)?[\s-]*set|complete\s+(?:series|trilogy|duology|saga|collection))\b`)
 
-// bookRange is "Books 1-3", "Vols. 1 & 2", "Book 1-3", "Series 1-4" or "Omnibus
+// bookRangeRe matches "Books 1-3", "Vols. 1 & 2", "Book 1-3", "Series 1-4" or "Omnibus
 // (1-3)". After a single "Book" a spaced dash begins a title: "Book 1 - 13
 // Ghosts". "Parts 1-3" is left out: those are often one book's.
-const bookRange = `(?:books|vols|volumes)\.?\s*\d+\s*(?:-|–|to|thru|through|&|and)\s*\d+|(?:book|vol|volume|series|trilogy|saga|omnibus)\.?[\s(]*\d+[-–]\d+`
-
-var bookRangeRe = regexp.MustCompile(`(?i)\b(?:` + bookRange + `)\b`)
+var bookRangeRe = regexp.MustCompile(`(?i)\b(?:(?:books|vols|volumes)\.?\s*(\d+)\s*(?:-|–|to|thru|through|&|and)\s*(\d+)|` +
+	`(?:book|vol|volume|series|trilogy|saga|omnibus)\.?[\s(]*(\d+)[-–](\d+))\b`)
 
 // NamesSetOfBooks reports whether name is for several books in one. No single
 // number is such a book's place in its series.
 func NamesSetOfBooks(name string) bool {
-	return setOfBooksRe.MatchString(strings.ReplaceAll(name, "_", " "))
+	return setOfBooksRe.MatchString(strings.ReplaceAll(name, "_", " ")) || namesBookRange(name)
 }
 
-// namesBookRange reports whether name says which books a set holds.
+// namesBookRange reports whether name says which books a set holds. The second
+// number must be the larger: "Book 2-01" is file 1 of book 2.
 func namesBookRange(name string) bool {
-	return bookRangeRe.MatchString(strings.ReplaceAll(name, "_", " "))
+	for _, m := range bookRangeRe.FindAllStringSubmatch(strings.ReplaceAll(name, "_", " "), -1) {
+		first, _ := strconv.Atoi(m[1] + m[3])
+		last, _ := strconv.Atoi(m[2] + m[4])
+		if last > first {
+			return true
+		}
+	}
+	return false
 }
 
 // namesASetOfBooks reports whether the title or album names several books. The
