@@ -51,6 +51,11 @@ var ErrNotApplicable = errors.New(errNotApplicableMessage)
 // HEAD's field cannot hold. The error never carries the value.
 var ErrNotRepresentable = errors.New(errNotRepresentableMessage)
 
+// ErrClockSchedule is the ErrNotRepresentable of a schedule that runs at a time
+// of day or by a cron line. Nothing is lost by it: core's scheduler runs the
+// canonical value, and only HEAD's interval field stays at its default.
+var ErrClockSchedule = fmt.Errorf("%w: HEAD schedules by interval only", ErrNotRepresentable)
+
 // errUnknownConverter marks a name this package defines no converter for, so a
 // test can tell "no inverse written" from "stages nothing".
 var errUnknownConverter = errors.New(errUnknownConverterMessage)
@@ -253,7 +258,7 @@ func decodeCanonSchedule(t Target, in json.RawMessage, bad, unrep func(string) e
 		return out, bad("want a schedule object")
 	}
 	if c.DailyAt != "" || c.Cron != "" {
-		return out, unrep("HEAD schedules by interval only")
+		return out, fmt.Errorf("%s: %w", t.Convert, ErrClockSchedule)
 	}
 	switch {
 	case c.Window == "" && c.Order != 0:

@@ -396,8 +396,15 @@ func (e *Engine) projectFolds(out *projection, set func(string, json.RawMessage)
 // field keeps its base value and the fault is logged once per rebuild. The
 // operator wrote something core accepts; refusing to publish any projection over
 // it would freeze every other setting.
+//
+// A schedule with a time of day or a cron line is no fault: core's scheduler runs
+// it from the canonical value, so it is information, not an error on every start.
 func (e *Engine) noteUnrepresentable(out *projection, head string, err error) {
 	out.unrep[head] = true
+	if errors.Is(err, configkeys.ErrClockSchedule) {
+		e.log.Info("appconfig: %s runs at the saved times; its interval setting keeps its default", head)
+		return
+	}
 	e.log.Error("appconfig: %s: %s; the setting keeps its default until the value is one HEAD can hold", head, logger.SanitizeLogErr(err))
 }
 
