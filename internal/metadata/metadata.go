@@ -50,6 +50,8 @@ type Metadata struct {
 	// NarratorFromComposer: no tag names the narrator, so Narrator is the
 	// composer. See CheckComposerNarrator.
 	NarratorFromComposer bool `json:"-"`
+	// untagged: the file has no tag about the book, only technical ones.
+	untagged bool
 	// SeriesIndexTagged: SeriesIndex is from a tag for the number, not read off
 	// the album, the title or the file name.
 	SeriesIndexTagged bool `json:"-"`
@@ -568,6 +570,9 @@ func BuildMetadataFromTag(m tag.Metadata, filePath string, metaLog logger.Logger
 		metaLog.Trace("filename fallback filled gaps for %s", filePath)
 	}
 	metadata.UsedFilenameFallback = fallbackUsed
+	metadata.untagged = onlyTechnicalTags(raw)
+	metadata.readUntagged(filePath)
+	metadata.dropSetNumber()
 	metaLog.Trace(
 		"sources for %s | title=%s | author=%s | series=%s | series_index=%s | narrator=%s | album=%s | publisher=%s | language=%s",
 		filePath,

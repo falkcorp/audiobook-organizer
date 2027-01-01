@@ -378,3 +378,34 @@ func TestScan_NumbersExistingBookOnlyWithItsSeries(t *testing.T) {
 		})
 	}
 }
+
+// A place in words is the row's own, and a set of books has no single number.
+func TestIdentityMergeLocks_HoldsPositionText(t *testing.T) {
+	x := 7
+	for name, tc := range map[string]struct {
+		title, stored string
+		held          bool
+	}{
+		"gap":             {"Book", "", false},
+		"the same number": {"Book", "3", false},
+		"range":           {"Book", "1-3", true},
+		"part":            {"Book", "4, Part 1", true},
+		"fraction":        {"Book", "3.5", true},
+		"omnibus":         {"Series X Omnibus", "", true},
+		"books":           {"Series X: Books 3-5", "", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cur := &database.Book{Title: tc.title, SeriesID: &x, SeriesPositionRaw: &tc.stored}
+			g := identityGuard{seriesID: &x, seriesName: "Series X", scanned: scannedIdentity{Series: "Series X", Position: 3, positionTagged: true}}
+			locks, held := identityMergeLocks(nil, cur, g)
+			require.Equal(t, tc.held, held[database.FieldKeySeriesPosition])
+			three := 3
+			applyScannerFields(cur, &database.Book{SeriesSequence: &three}, locks)
+			if tc.stored != "" {
+				require.NotNil(t, cur.SeriesPositionRaw)
+				require.Equal(t, tc.stored, *cur.SeriesPositionRaw)
+			}
+			require.Equal(t, tc.held, cur.SeriesSequence == nil)
+		})
+	}
+}

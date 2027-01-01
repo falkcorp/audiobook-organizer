@@ -87,6 +87,11 @@ func AssembleBookMetadataWith(dirPath, firstFilePath string, fileCount int, tota
 	}
 
 	bm.Title, bm.TitleSource = resolveTitle(tagMeta, fm, firstFilePath, dirPath, config.AppConfig.SupportedExtensions)
+	if tagMeta != nil && (tagMeta.untagged || len(tagMeta.AllTags) == 0) && ev.isSeriesName(tagMeta.Artist) {
+		// The folder above a book is its author's or its series'.
+		tagMeta.Artist = ""
+		fm.Authors = nil
+	}
 	bm.Authors, bm.AuthorSource = resolveAuthors(tagMeta, fm)
 	if bm.TitleSource == TitleSourceFolder && (bareNumberSegRe.MatchString(bm.Title) || anyPerson(bm.Authors, bm.Title)) {
 		if t := albumBookTitle(dirPath, bm.Authors, fm.SeriesName, ev); t != "" {
@@ -109,6 +114,9 @@ func AssembleBookMetadataWith(dirPath, firstFilePath string, fileCount int, tota
 	}
 	if bm.SeriesName != "" && bm.SeriesPosition == 0 {
 		bm.SeriesPosition = fm.SeriesPosition
+	}
+	if bookRangeRe.MatchString(bm.Title) {
+		bm.SeriesPosition = 0
 	}
 	if tagMeta != nil {
 		bm.Album = tagMeta.Album

@@ -10,3 +10,7 @@
 - A composer is not taken for the narrator when it is written "Last, First",
   names a company, or is known in the library as an author rather than a narrator.
 - A number tag on an omnibus or box set is no longer taken for its series number.
+- A scan no longer replaces a place in a series such as "1-3" or "4, Part 1" with
+  a single number, and gives an omnibus or box set none.
+- A file whose only tags are technical (the encoder, the track number) is named
+  by its folder, as one without tags is.
