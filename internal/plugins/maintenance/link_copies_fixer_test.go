@@ -4,6 +4,7 @@
 package maintenance
 
 import (
+	"cmp"
 	"context"
 	"os"
 	"path/filepath"
@@ -39,6 +40,9 @@ type lcBook struct {
 	files int
 	// gone is how many more rows are marked missing.
 	gone int
+	// lens replaces secs: one file per length, without checksums.
+	lens  []int
+	heard string
 }
 
 func (l *lcLibrary) copy(c lcBook) string {
@@ -64,7 +68,16 @@ func (l *lcLibrary) copy(c lcBook) string {
 	dir := filepath.Join(l.dir, "copy"+string(rune('a'+l.n)))
 	b, err := l.st.CreateBook(&database.Book{Title: c.title, FilePath: filepath.Join(dir, c.file), Format: "m4b"})
 	require.NoError(l.t, err)
-	for i := range max(c.files, 1) {
+	for i, n := range c.lens {
+		path := filepath.Join(dir, c.file, strconv.Itoa(i+1)+".mp3")
+		require.NoError(l.t, os.MkdirAll(filepath.Dir(path), 0o750))
+		require.NoError(l.t, os.WriteFile(path, []byte("audio"), 0o600))
+		require.NoError(l.t, l.st.CreateBookFile(&database.BookFile{BookID: b.ID, FilePath: path, FileSize: 5, Duration: new(n)}))
+	}
+	if len(c.lens) > 0 {
+		c.files = -1
+	}
+	for i := range cmp.Or(c.files, 1) {
 		path := filepath.Join(dir, c.file)
 		if i > 0 {
 			path = filepath.Join(dir, "again"+strconv.Itoa(i)+".m4b")
@@ -88,6 +101,7 @@ func (l *lcLibrary) copy(c lcBook) string {
 		cur.AuthorID, cur.LibraryState, cur.IsPrimaryVersion = &author, new("organized"), new(!c.hidden)
 		cur.VersionGroupID, cur.MergedIntoBookID = opt(c.group), opt(c.mark)
 		cur.Narrator, cur.ASIN, cur.MetadataReviewStatus = opt(c.narrator), opt(c.asin), opt(c.status)
+		cur.TranscribedTitle = opt(c.heard)
 		if c.seq > 0 {
 			cur.SeriesSequence = &c.seq
 		}
@@ -147,9 +161,13 @@ func TestLinkCopies_JoinsWholeGroups(t *testing.T) {
 	}{
 		"identical files":                 {a: lcBook{group: "g", hash: "h"}, b: lcBook{group: "h", hash: "h"}, class: lcClassIdentical, risk: repairs.RiskLow},
 		"identical files, no groups":      {a: lcBook{hash: "h"}, b: lcBook{hash: "h"}, class: lcClassIdentical, risk: repairs.RiskLow},
-		"identical files, two titles":     {a: lcBook{group: "g", hash: "h"}, b: lcBook{group: "h", hash: "h", title: "Harbor of Glass"}, class: lcClassIdentical, risk: repairs.RiskReview},
-		"same title, author and length":   {a: lcBook{group: "g"}, b: lcBook{group: "h", secs: 10*hcHour + 300}, class: lcClassSameLength, risk: repairs.RiskReview},
+		"identical files, two titles":     {a: lcBook{group: "g", hash: "h"}, b: lcBook{group: "h", hash: "h", title: "Harbor of Glass", status: "matched"}, class: lcClassIdentical, risk: repairs.RiskReview},
+		"same title, author and length":   {a: lcBook{group: "g"}, b: lcBook{group: "h", secs: 10*hcHour + 2}, class: lcClassSameLength, risk: repairs.RiskReview},
 		"identical, one file is gone":     {a: lcBook{group: "g", hash: "h", gone: 1}, b: lcBook{group: "h", hash: "h", gone: 1}, class: lcClassIdentical, risk: repairs.RiskReview},
+		"as many files, each as long":     {a: lcBook{group: "g", file: "CD", lens: []int{9000, 9100, 9200}}, b: lcBook{group: "h", file: "CD", lens: []int{9020, 9110, 9230}}, class: lcClassSameLength, risk: repairs.RiskReview},
+		"a series name in one title":      {a: lcBook{group: "g", title: "Coast Saga - 8 - Glass Harbor"}, b: lcBook{group: "h"}, class: lcClassOtherTitle, risk: repairs.RiskReview},
+		"a placeholder, and one ASIN":     {a: lcBook{group: "g", title: "read by narrator", asin: "B01"}, b: lcBook{group: "h", asin: "B01"}, class: lcClassOtherTitle, risk: repairs.RiskReview},
+		"a placeholder, heard the title":  {a: lcBook{group: "g", title: "read by narrator", heard: "Glass Harbor by Ann Author"}, b: lcBook{group: "h"}, class: lcClassOtherTitle, risk: repairs.RiskReview},
 		"one narrator of two in common":   {a: lcBook{group: "g", narrator: "Ann Reader"}, b: lcBook{group: "h", narrator: "Bo Voice & Ann Reader"}, class: lcClassSameLength, risk: repairs.RiskReview},
 		"a year in only one file's name":  {a: lcBook{group: "g", file: "Glass Harbor 1.m4b"}, b: lcBook{group: "h", file: "Glass Harbor (2019).m4b"}, class: lcClassSameLength, risk: repairs.RiskReview},
 		"one copy has the number, one no": {a: lcBook{group: "g", seq: 2, asin: "B01"}, b: lcBook{group: "h"}, class: lcClassSameLength, risk: repairs.RiskReview},
@@ -193,6 +211,8 @@ func TestLinkCopies_NotARow(t *testing.T) {
 		"another narrator":     {group: "h", narrator: "Bo Voice"},
 		"more than 1% longer":  {group: "h", secs: 10*hcHour + 400},
 		"already one group":    {group: "g"},
+		"another title":        {group: "h", title: "Iron Coast"},
+		"a placeholder title":  {group: "h", title: "read by narrator"},
 		"the copy is hidden":   {group: "h", hidden: true},
 		"the copy is in trash": {group: "h", trashed: true},
 	} {
@@ -227,7 +247,12 @@ func TestLinkCopies_Holds(t *testing.T) {
 		"a group holds another book": {more: func(l *lcLibrary, _, _ string) {
 			l.copy(lcBook{group: "h", hidden: true, title: "Iron Coast", secs: hcHour})
 		}, held: lcSkipOtherBook},
-		"the kept copy lacks a chapter": {a: lcBook{narrator: "Ann Reader", asin: "B01", gone: 1}, b: lcBook{secs: 10*hcHour + 300}, held: lcSkipIncomplete},
+		"the kept copy lacks a chapter": {a: lcBook{file: "CD", lens: []int{9000, 9100}, narrator: "Ann Reader", asin: "B01", gone: 1}, b: lcBook{file: "CD", lens: []int{9030, 9130}}, held: lcSkipIncomplete},
+		"one title, minutes apart":      {b: lcBook{secs: 10*hcHour + 300}, held: lcSkipNearLength},
+		"two volumes are heard":         {a: lcBook{heard: "Glass Harbor Volume 1"}, b: lcBook{heard: "Glass Harbor Vol. 2"}, held: lcSkipOtherPart},
+		"two thirds of one book":        {a: lcBook{file: "Glass Harbor (2 of 3)", lens: []int{9000, 9100}}, b: lcBook{file: "Glass Harbor (3 of 3)", lens: []int{9000, 9100}}, held: lcSkipOtherPart},
+		"identical, no title confirmed": {a: lcBook{hash: "h", title: "About the Author"}, b: lcBook{hash: "h"}, held: lcSkipTitle},
+		"both hold every chapter twice": {a: lcBook{file: "CD", lens: []int{9000, 9000, 9100, 9100, 9200, 9200}}, b: lcBook{file: "CD", lens: []int{9000, 9000, 9100, 9100, 9200, 9200}}, held: lcSkipNoBest},
 		"a hidden version is longer": {more: func(l *lcLibrary, _, _ string) {
 			l.copy(lcBook{group: "h", hidden: true, secs: 12 * hcHour})
 		}, held: lcSkipLonger},
@@ -270,6 +295,34 @@ func TestLinkCopies_WhichCopyStays(t *testing.T) {
 		require.Len(t, res.Rows, 1)
 		assert.Equal(t, once, res.Rows[0].RowID)
 	})
+	t.Run("the copy whose title is heard", func(t *testing.T) {
+		l := newLCLibrary(t)
+		l.copy(lcBook{group: "g", hash: "h", title: "About the Author", asin: "B01", narrator: "Ann Reader", heard: "Glass Harbor"})
+		right := l.copy(lcBook{group: "h", hash: "h", heard: "Glass Harbor by Ann Author"})
+		res := l.planLink(l.link())
+		require.Len(t, res.Rows, 1)
+		require.Empty(t, res.Rows[0].Skipped, res.Rows[0].SkipReason)
+		assert.Equal(t, right, res.Rows[0].RowID)
+	})
+	t.Run("the single copy beside a double one", func(t *testing.T) {
+		l := newLCLibrary(t)
+		l.copy(lcBook{group: "g", file: "CD", lens: []int{10 * hcHour, 10 * hcHour}, narrator: "Ann Reader", asin: "B01"})
+		once := l.copy(lcBook{group: "h"})
+		res := l.planLink(l.link())
+		require.Len(t, res.Rows, 1)
+		require.Empty(t, res.Rows[0].Skipped, res.Rows[0].SkipReason)
+		assert.Equal(t, once, res.Rows[0].RowID)
+	})
+	t.Run("a copy that only comes close holds nothing up", func(t *testing.T) {
+		l := newLCLibrary(t)
+		l.copy(lcBook{group: "g"})
+		l.copy(lcBook{group: "h"})
+		near := l.copy(lcBook{group: "i", secs: 10*hcHour + 200})
+		res := l.planLink(l.link())
+		require.Len(t, res.Rows, 1)
+		require.Empty(t, res.Rows[0].Skipped, res.Rows[0].SkipReason)
+		assert.NotContains(t, res.Rows[0].BookIDs, near)
+	})
 	t.Run("the copy somebody listened to", func(t *testing.T) {
 		l := newLCLibrary(t)
 		better := l.copy(lcBook{group: "g", hash: "h", narrator: "Ann Reader", asin: "B01"})
@@ -299,8 +352,8 @@ func TestLinkCopies_IdenticalFilesAreReadBeforeTheWrite(t *testing.T) {
 
 func TestLinkCopies_FlagsAShorterKeptCopy(t *testing.T) {
 	l := newLCLibrary(t)
-	short := l.copy(lcBook{group: "g", narrator: "Ann Reader", asin: "B01"})
-	l.copy(lcBook{group: "h", secs: 10*hcHour + 300})
+	short := l.copy(lcBook{group: "g", narrator: "Ann Reader", asin: "B01", file: "CD", lens: []int{9000, 9100}})
+	l.copy(lcBook{group: "h", file: "CD", lens: []int{9040, 9140}})
 	res := l.planLink(l.link())
 	require.Len(t, res.Rows, 1)
 	require.Equal(t, short, res.Rows[0].RowID)
