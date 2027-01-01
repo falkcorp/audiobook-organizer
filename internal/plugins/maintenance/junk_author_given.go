@@ -88,11 +88,15 @@ func checkGivenAuthors(given []givenAuthor) error {
 // person can read, so the reads are a plain loop.
 func (f *junkAuthorFixer) planGiven(ctx context.Context, store OpsStore, idx *junkAuthorIndex, given []givenAuthor) ([]repairs.Row, error) {
 	rows := make([]repairs.Row, 0, len(given))
+	sum, err := authorListSum(given)
+	if err != nil {
+		return nil, err
+	}
 	for _, g := range given {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		r, err := evaluateGivenAuthor(store, idx, g)
+		r, err := evaluateGivenAuthor(store, idx, g, sum)
 		if err != nil {
 			r = repairs.Row{RowID: g.BookID, BookIDs: []string{g.BookID}, Author: g.From, Risk: repairs.RiskReview,
 				Skipped: repairs.SkipGuardUnreadable, SkipReason: err.Error(), Reason: err.Error(),
@@ -107,8 +111,10 @@ func (f *junkAuthorFixer) planGiven(ctx context.Context, store OpsStore, idx *ju
 // evaluateGivenAuthor decides one given book. The row id is the book id. The
 // decision goes through the fixer's own Apply, so the checks Apply makes on the
 // target (not junk, not a work in this library) are made here too: a plan never
-// shows a row that Apply would refuse.
-func evaluateGivenAuthor(store OpsStore, idx *junkAuthorIndex, g givenAuthor) (repairs.Row, error) {
+// shows a row that Apply would refuse. listSum names the whole list g comes from
+// (authorListSum): an approved one may name Doctor Who / Big Finish / Torchwood
+// books, which the framework's guard holds otherwise.
+func evaluateGivenAuthor(store OpsStore, idx *junkAuthorIndex, g givenAuthor, listSum string) (repairs.Row, error) {
 	wanted := g.Authors
 	if len(wanted) == 0 {
 		wanted = []string{g.To}
@@ -133,6 +139,9 @@ func evaluateGivenAuthor(store OpsStore, idx *junkAuthorIndex, g givenAuthor) (r
 		}
 		if skip == "" {
 			r.Risk = repairs.RiskLow
+			if err := markOwnerListed(&r, ownerApprovedAuthorLists, listSum); err != nil {
+				return repairs.Row{}, err
+			}
 		}
 		return r, nil
 	}

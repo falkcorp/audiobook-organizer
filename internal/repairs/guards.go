@@ -129,7 +129,7 @@ func skipsGuard(f Fixer) bool {
 // it the Doctor Who / Big Finish / Torchwood hold is lifted, because that rule
 // says the owner applies those books himself, by explicit book id, and the list
 // is that. The fixer must recognise the list by its whole content (the
-// junk-title fixer compares a checksum compiled into the code), never by a flag
+// junk-title and junk-author fixers compare a checksum compiled into the code), never by a flag
 // a caller can set: op params are not trusted on their own (owner.go). A row of
 // more than one book, or a book a re-plan added, never gets the exception, and
 // every other guard still runs.

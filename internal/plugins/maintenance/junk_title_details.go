@@ -177,11 +177,15 @@ func parseGivenDetails(raw json.RawMessage) ([]givenDetails, error) {
 func (f *junkTitleFixer) planGivenDetails(ctx context.Context, given []givenDetails) ([]repairs.Row, error) {
 	st := f.p.fixerStores(ctx)
 	rows := make([]repairs.Row, 0, len(given))
+	sum, err := detailListSum(given)
+	if err != nil {
+		return nil, err
+	}
 	for _, g := range given {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		r, err := f.evaluateGivenDetails(st, g)
+		r, err := f.evaluateGivenDetails(st, g, sum)
 		if err != nil {
 			r = repairs.Row{RowID: g.BookID, BookIDs: []string{g.BookID},
 				Skipped: "error", SkipReason: err.Error(), Reason: err.Error(), Risk: repairs.RiskReview}
@@ -211,8 +215,9 @@ type givenDetailsWrite struct {
 
 // evaluateGivenDetails decides one listed book: all its listed fields or none.
 // Each must hold the value the person saw, or already the new one, and carry no
-// lock.
-func (f *junkTitleFixer) evaluateGivenDetails(st FixerStores, g givenDetails) (repairs.Row, error) {
+// lock. The framework's guard (Doctor Who / Big Finish / Torchwood) holds the row
+// unless the whole list is one the owner approved for such books.
+func (f *junkTitleFixer) evaluateGivenDetails(st FixerStores, g givenDetails, listSum string) (repairs.Row, error) {
 	store := st.OpsStore()
 	if store == nil {
 		return repairs.Row{}, fmt.Errorf("database not initialized")
@@ -338,6 +343,9 @@ func (f *junkTitleFixer) evaluateGivenDetails(st FixerStores, g givenDetails) (r
 	}
 	list, err := json.Marshal(g.Fields)
 	if err != nil {
+		return repairs.Row{}, err
+	}
+	if err := markOwnerListed(&r, ownerApprovedDetailLists, listSum); err != nil {
 		return repairs.Row{}, err
 	}
 	r.Reason = fmt.Sprintf("%d fields given by a person", len(g.Fields))
