@@ -28,6 +28,7 @@ import {
   type components,
 } from '@mediacore/api-client';
 import type {
+  APIKeyKind,
   AdminUserSummary,
   AuthStatus,
   AuthUser,
@@ -421,5 +422,33 @@ export async function consumeTempLogin(token: string, newPassword?: string): Pro
       body: { token, ...(newPassword ? { new_password: newPassword } : {}) },
     }),
     'Could not sign in with this link'
+  );
+}
+
+// --- Key switches ----------------------------------------------------------
+
+const KEY_BLOCK_PREFIX = 'core.auth.apikey.block.';
+
+/** Which kinds of key the server refuses. Rejects for a caller who may not read core's settings. */
+export async function getBlockedKeyKinds(): Promise<Record<APIKeyKind, boolean>> {
+  const settings = await body(core().GET('/api/core/v1/settings'), 'Failed to read the key switches');
+  const on = (kind: APIKeyKind) => {
+    const state = settings[KEY_BLOCK_PREFIX + kind];
+    if (!state) throw new Error('This server has no key switches');
+    return state.effective === true;
+  };
+  return {
+    personal: on('personal'),
+    ai: on('ai'),
+    bootstrap: on('bootstrap'),
+    startup: on('startup'),
+    imported: on('imported'),
+  };
+}
+
+export async function setKeyKindBlocked(kind: APIKeyKind, blocked: boolean): Promise<void> {
+  await body(
+    core().PATCH('/api/core/v1/settings', { body: { set: { [KEY_BLOCK_PREFIX + kind]: blocked } } }),
+    'Failed to change the key switch'
   );
 }

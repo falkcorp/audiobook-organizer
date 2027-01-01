@@ -32,7 +32,7 @@ type Compat interface {
 	// hash, and issues no session.
 	VerifyPassword(ctx context.Context, username, password string, client ClientInfo) (*User, error)
 	// AuthenticateKey applies every stage 12 key rule to a raw API key (an
-	// mck_ key or an imported one, §4.1): status (disabled,
+	// native key or an imported one, §4.1): status (disabled,
 	// needs_confirmation and revoked refused), expiry, the owner's status and
 	// SignInRestricted, and last-use tracking.
 	AuthenticateKey(ctx context.Context, raw string, client ClientInfo) (*Principal, error)

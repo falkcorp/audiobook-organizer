@@ -444,6 +444,7 @@ func init() {
 		"ident",
 		"has_cover", "has_written", "needs_writeback", "has_organized",
 		"read_status", "progress_pct", "last_played",
+		"user_rating_overall", "user_rating_story", "user_rating_performance",
 		"date_added", "added", "date_modified", "modified",
 	} {
 		reviewSearchFields[f] = struct{}{}

@@ -695,7 +695,7 @@ type Store interface {
 	RevokeSignInsBefore(b *storage.Batch, t time.Time) (int, error)
 
 	// API keys
-	IssueAPIKey(b *storage.Batch, k *APIKey) (raw string, err error) // mints an mck_ key
+	IssueAPIKey(b *storage.Batch, k *APIKey) (raw string, err error) // mints a key with its kind's prefix
 	PutAPIKey(b *storage.Batch, k *APIKey) error                     // status, expiry, name
 	// TouchAPIKey records a key's last use (last_used_at, last_used_ip,
 	// use_count), changes only those fields and stages nothing for an absent,
@@ -804,7 +804,7 @@ unnecessary and keeps verification O(1).
 | Credential | Format | Lifetime | Stored as |
 |---|---|---|---|
 | Session | `mcs_<43>_<6>` | 24 h; remember-me 7 d; invite-accept `Options.InviteSessionTTL` when the app sets one (ABO 720 h), else remember-me (§4.13); sliding `LastSeen` (idle timeout optional) | `SHA-256` key + public ULID |
-| API key | `mck_<43>_<6>` | default 30 d, max 1096 d (today's values, `handlers/apikeys.go` `MaxAPIKeyTTLDays`) | `SHA-256` |
+| API key, by kind (§4.4): personal, AI app, bootstrap, start-up | `mck_`, `mcp_`, `mca_`, `mcr_` + `<43>_<6>` | default 30 d, max 1096 d (today's values, `handlers/apikeys.go` `MaxAPIKeyTTLDays`) | `SHA-256` |
 | Bootstrap | `mcb_<43>_<6>` | 10 min, single use | `SHA-256` as a one-time token in the store + 0600 file |
 | Invite | `mci_<43>_<6>` | default 72 h (today, `handlers/user.go:177-181`), single use | `SHA-256` |
 | Temp-login | `mct_<43>_<6>` | 15 min, single use | `SHA-256` in storage (not a process map, R5) |
@@ -814,7 +814,7 @@ The native prefixes are core's, not per-app: one binary may host several modules
 core credential. `auth.Options.ImportedKeyPrefixes` (ABO: `["abk_"]`) lets the API-key authenticator
 recognise the keys an app imported at its cutover (the "presented key wins" rule needs to know a key when
 it sees one, `internal/server/middleware/auth.go:76-99`); such a key is looked up by the SHA-256 of the
-raw value like a native one. Every key created after the cutover is an `mck_` key. One-time tokens never
+raw value like a native one. Every key created after the cutover has a native prefix. One-time tokens never
 travel in a URL path (§4.13, SEC-21).
 
 ### 4.2 Request authentication order (stage 12)
@@ -899,7 +899,7 @@ no permission; for `OwnAuth` routes, which stage 13 skips, `CheckCredentialFor` 
 ### 4.4 API keys
 
 - Create: `Scopes` required and non-empty, no wildcards, each scope must be held by the actor's
-  effective set (05-rbac §4.5). The store mints an `mck_` key and keeps its scopes.
+  effective set (05-rbac §4.5). The store mints the key with its kind's prefix and keeps its scopes.
 - **Imported keys (ABO's `abk_` keys, §11).** A key an app imported at its cutover is an ordinary key
   from then on: native, non-empty scopes (ABO: 05-rbac §6.1's table and §6.3's rules), the native
   statuses and every rule of this section. Only its raw value keeps the app's format, recognised through
@@ -926,6 +926,15 @@ no permission; for `OwnAuth` routes, which stage 13 skips, `CheckCredentialFor` 
   early fix 6's property (§11.1).
 - Display: `id`, name, first 8 chars of the hash as identifier (today, `raw/10` §7), scopes,
   expiry, last used, status; the raw value is shown once.
+- **Kinds.** A key has a kind, fixed when it is minted and shown by its prefix: `personal` (`mck_`) and
+  `ai` (`mcp_`) are asked for; `bootstrap` (`mca_`, the admin key a bootstrap token buys) and `startup`
+  (`mcr_`, the start-up read-only key) are minted by core alone; `imported` keeps the app's prefix. A key
+  made with an `ai`, `bootstrap` or `startup` key takes that key's kind. `core.auth.apikey.block.<kind>`
+  refuses every key of a kind as revoked, on every surface, without changing the keys. Keys stored before
+  kinds existed are told by `APIKey.EffectiveKind`.
+- **Expiry closes the record.** `CloseExpiredKeys` gives an expired key's record the terminal status with
+  its expiry as `revoked_at` and audits `core.apikey.expire`, never `revoke`; nothing is journaled, since
+  a restored record holds the same expiry. Lists show such a key as expired from the moment it runs out.
 - **Status transitions are monotone toward revoked.** `revoked` is terminal: `SetAPIKeyStatus`
   refuses any transition out of it (409 `key_revoked`), and `needs_confirmation` can only go to
   `active` (admin re-enable, interactive, audited) or `revoked` (early fix 3's property, §11.1).
@@ -959,7 +968,7 @@ Core owns it; nothing refers to an app, a module or `users.manage`.
    atomically (`TakeOneTime`: `Expect` + delete in one batch over a `Serialized` family, §3.4), then
    find or create the admin: **first active user holding `core:admin`**
    (role-resolved, 05-rbac §4.6); none → create `admin` (suffixing on collision) with role
-   `admin` and a generated password returned once. Returns an `mck_` API key scoped `["core:admin"]`
+   `admin` and a generated password returned once. Returns an `mca_` API key scoped `["core:admin"]`
    (a HEAD bootstrap key still live at the cutover holds every atom, `bootstrap.go:402`, and is imported
    through 05-rbac §6.1's every-atom row, which keeps its HEAD reach except the debug edit routes, whose scope is `Sensitive`, 05-rbac §6.2), TTL `core.auth.bootstrap.key_ttl` (8 h default, 24 h max — today's values). The key is
    non-interactive, so `Sensitive` scopes stay out of its reach (05-rbac §4.4). Audit:
@@ -1128,7 +1137,7 @@ module holds no credential mutation and builds no second auth stack (G15):
   `Compat.VerifyPassword`, which applies core's throttle, the hashing semaphore, equal timing, status,
   `PasswordResetRequired`, `SignInRestricted` and the rehash; books then mints its ABS tokens for the
   returned user and epoch.
-- **`abk_` and `mck_` keys**: `Compat.AuthenticateKey`, which applies **every** stage 12 rule — key
+- **`abk_` keys and every native key prefix (§4.1)**: `Compat.AuthenticateKey`, which applies **every** stage 12 rule — key
   status (`revoked`, `disabled`, `needs_confirmation` refused), expiry, the owner's status and
   `SignInRestricted`, and (once it exists) purpose — not a subset (SEC2-4).
 - **ABS JWTs, refresh sessions and the Cloudflare Access login path** (`login.go:63-69`):
@@ -1552,6 +1561,7 @@ interactive method). Every key that decides who may sign in, with which role, or
 | `core.auth.password.min_length` | int | 8 | yes | admin |
 | `core.auth.apikey.default_ttl` | duration | 720h (at most max_ttl) | yes | none |
 | `core.auth.apikey.max_ttl` | duration | 26304h (max 26304h: 1096 days, 3 years) | yes | admin |
+| `core.auth.apikey.block.personal` / `.ai` / `.bootstrap` / `.startup` / `.imported` | bool | false (on: every key of the kind is refused, §4.4) | yes | admin |
 | `core.auth.bootstrap.enabled` | bool | true | no | admin |
 | `core.auth.bootstrap.token_ttl` | duration | 10m | no | admin |
 | `core.auth.bootstrap.key_ttl` | duration | 8h (max 24h) | yes | admin |
@@ -1619,7 +1629,7 @@ Names are shown under core's default metric namespace `mediacore`; an app passes
 | `TestBasicGate_EmptyPasswordRefuses` | **early fix 5 ported (§11.1; in 05-http-api, a property test over random stored and operator gate states)** |
 | `TestAPIKey_FacadePurposeBoundToModule` (deferred-build, §3.5) | facade key refused off its facade group; general key with extra scopes refused on it (SEC-5) |
 | `TestKeyLastUseNeverRevertsRevoke` / `TestLastSeenFlushNeverResurrectsRevokedSession` | (`authtest.StoreSuite`, `synctest`) a coalesced key touch after a revoke leaves the key revoked; a `LastSeen` flush after a logout or an admin revoke re-creates no session (DATA6-8) |
-| `TestImportedKey_AbkVerifies` | a key imported with an `abk_` hash authenticates by its raw value with its imported scopes until its expiry, on stage 12 and on the ABS adapter's direct call; an unknown `abk_` value → 401 `invalid_credential`; every key created afterwards is `mck_` |
+| `TestImportedKey_AbkVerifies` | a key imported with an `abk_` hash authenticates by its raw value with its imported scopes until its expiry, on stage 12 and on the ABS adapter's direct call; an unknown `abk_` value → 401 `invalid_credential`; every key created afterwards has a native prefix |
 | `TestAuthOff_AuthModeWriteRefused` | (every app, ABO included) auth off: the auth-disabled principal's write of `core.auth.mode` or a `core.http.basic_gate.*` key → 403, nothing stored (SEC4-8, SEC9-13) |
 | `TestAuthSwitch_MoreRestrictiveWins` | (with 05-config) stored `required` + operator `disabled` → auth on, warn and health report; stored `disabled` + operator `required` → auth on; the same for the Basic gate's `enabled`; a set retired `ENABLE_AUTH` or `BASIC_AUTH_ENABLED` → boot refused naming the canonical variable |
 | `TestRestore_PreSwapRevocationsWin` | staged restore with nil coverage, and with complete coverage over an interval whose `Append` failed: a key revoked and a user disabled after the archive, unjournaled, stay revoked and disabled; a key `disabled` or `needs_confirmation` in the pre-swap store and `active` in the archive keeps the pre-swap status; a changed password blanks the restored hash (SEC5-10, SEC6-4, SEC7-8) |

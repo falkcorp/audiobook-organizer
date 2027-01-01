@@ -117,9 +117,9 @@ func (h *serverOrganizeHooks) OnCollision(currentBookID, occupantPath string) {
 	})
 }
 
-// fireDedupOnImport runs the dedup engine's Layer 1 + Layer 2 checks for
-// a freshly created book, in a bgWG-tracked goroutine so it doesn't
-// block the caller and shutdown drains it before closing Pebble.
+// fireDedupOnImport queues the dedup engine's Layer 1 + Layer 2 checks for
+// a freshly created book. The check runs later on startDedupCheckQueue's
+// workers, so it doesn't block the caller, and it survives a restart.
 //
 // This is the single entry point used by every CreateBook path —
 // scanner imports (via ScanHooks.OnImportDedup), iTunes sync, manual
@@ -135,7 +135,7 @@ func (h *serverOrganizeHooks) OnCollision(currentBookID, occupantPath string) {
 // Safe to call even when the dedup engine is disabled — it's a no-op.
 //
 // With dedup.on_import_via_scheduler on, the check is started as the
-// debounced books.dedup.check-book kind instead of the goroutine below.
+// debounced books.dedup.check-book kind instead of being queued.
 func (s *Server) fireDedupOnImport(bookID string) {
 	if s.dedupEngine == nil || bookID == "" {
 		return
@@ -146,9 +146,28 @@ func (s *Server) fireDedupOnImport(bookID string) {
 		}
 		return
 	}
-	s.bgWG.Go("dedup-on-import", func() {
-		if _, err := s.dedupEngine.CheckBook(s.bgCtx, bookID); err != nil {
-			slog.Warn("dedup-on-import CheckBook()", "bookID", bookID, "err", err)
+	s.dedupEngine.QueueCheck(bookID)
+}
+
+// startDedupCheckQueue works the engine's queue of owed duplicate checks
+// (dedup.Engine.RunQueuedChecks) until bgCtx ends. It is one bgWG goroutine
+// that joins its own workers, so a stop cancels a running check and waits for
+// it before the database closes; what is left is taken up at the next boot. It
+// waits for the memdb warmup first: a check reads the whole library.
+func (s *Server) startDedupCheckQueue() {
+	if s.dedupEngine == nil {
+		return
+	}
+	s.bgWG.Go("dedup-check-queue", func() {
+		if w, ok := resolveWarmupWaiter(s.Ops()); ok {
+			warm := make(chan struct{})
+			go func() { w.WaitForWarmup(); close(warm) }()
+			select {
+			case <-warm:
+			case <-s.bgCtx.Done():
+				return
+			}
 		}
+		s.dedupEngine.RunQueuedChecks(s.bgCtx)
 	})
 }

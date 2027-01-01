@@ -50,7 +50,6 @@ var numericFilterFields = map[string]bool{
 	"file_size": true, "file_size_bytes": true,
 	"sample_rate": true, "sample_rate_hz": true,
 	"channels": true, "bit_depth": true,
-	"user_rating_overall": true, "user_rating_story": true, "user_rating_performance": true,
 	"progress_pct": true,
 }
 
@@ -78,12 +77,6 @@ func isBareNumericValue(field, v string) bool {
 	}
 	_, err := p(v)
 	return err == nil
-}
-
-// ratingFields accept ONLY numeric values; they have no text rendering.
-var ratingFields = map[string]bool{
-	"user_rating_overall": true, "user_rating_story": true, "user_rating_performance": true,
-	"progress_pct": true,
 }
 
 // compileFieldFilter parses f.Value per the unified grammar (see
@@ -134,7 +127,7 @@ func compileFieldFilterAt(f FieldFilter, now time.Time) (compiledFilter, error) 
 		}
 		return cf, nil
 	case IsPerUserField(f.Field):
-		// read_status, progress_pct and last_played are judged by
+		// read_status, progress_pct, last_played and the ratings are judged by
 		// search.MatchPerUserFilters (perUserMatcher), which compares exactly: a
 		// status, a number, a date. The same builder that makes the matcher's
 		// filter checks the value here, so a value it cannot evaluate is a 400
@@ -151,9 +144,8 @@ func compileFieldFilterAt(f FieldFilter, now time.Time) (compiledFilter, error) 
 		}
 		cf.date = d
 		return cf, nil
-	case ratingFields[f.Field] ||
-		(numericFilterFields[f.Field] && !f.Quoted &&
-			(querygrammar.LooksLikeComparison(f.Value) || isBareNumericValue(f.Field, f.Value))):
+	case numericFilterFields[f.Field] && !f.Quoted &&
+		(querygrammar.LooksLikeComparison(f.Value) || isBareNumericValue(f.Field, f.Value)):
 		// Comparison grammar (never regex/substring): file_size:>20mb,
 		// bitrate:<64k, year:[2015 TO 2020]. A malformed operand is a 400.
 		c, err := querygrammar.ParseNumericExprUnits(f.Value, numericUnitParser(f.Field))
@@ -388,12 +380,6 @@ func numericFieldValues(b *database.Book, field string) []float64 {
 		}
 		return []float64{float64(*p)}
 	}
-	floatVal := func(p *float64) []float64 {
-		if p == nil {
-			return nil
-		}
-		return []float64{*p}
-	}
 	switch field {
 	case "year":
 		return intVals(b.PrintYear, b.AudiobookReleaseYear)
@@ -412,12 +398,6 @@ func numericFieldValues(b *database.Book, field string) []float64 {
 		return positive(b.Channels)
 	case "bit_depth":
 		return positive(b.BitDepth)
-	case "user_rating_overall":
-		return floatVal(b.UserRatingOverall)
-	case "user_rating_story":
-		return floatVal(b.UserRatingStory)
-	case "user_rating_performance":
-		return floatVal(b.UserRatingPerformance)
 	}
 	return nil
 }

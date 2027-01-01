@@ -649,10 +649,6 @@ func timePtrToSearchString(t *time.Time) string {
 // safe to probe because bookFieldValue's "known" result depends only on the
 // field name, never on the row's contents.
 func FieldIsKnown(field string) bool {
-	switch field {
-	case "user_rating_overall", "user_rating_story", "user_rating_performance":
-		return true
-	}
 	if IsPerUserField(field) {
 		return true
 	}

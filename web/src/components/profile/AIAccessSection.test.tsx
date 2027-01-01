@@ -112,6 +112,7 @@ describe('AIAccessSection', () => {
       name: expect.stringMatching(/^AI, editor, \d{4}-\d{2}-\d{2}$/),
       scopes: AI_KEY_PRESETS[2].scopes,
       expires_in_days: 365,
+      kind: 'ai',
     });
     expect(made).toHaveBeenCalledTimes(1);
     const write = vi.spyOn(navigator.clipboard, 'writeText');

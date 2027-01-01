@@ -100,6 +100,15 @@ export function createOperationsStore(opts: OperationsStoreOptions): OperationsS
   let generation = 0;
   let controller: AbortController | undefined;
 
+  // A queued run has no label of its own: say so when a pause is what it waits for.
+  const pauseLine = (run: TaskRunWire): string => {
+    if (run.state !== 'queued') return '';
+    if (run.deferred === 'guaranteed') return 'Waiting for the backup to finish';
+    if (run.deferred === 'window') return 'Waiting for the maintenance window';
+    if (run.deferred === 'paused') return 'Waiting: background jobs are paused';
+    return '';
+  };
+
   const toRow = (run: TaskRunWire): OperationRow => ({
     id: run.id,
     kind: run.kind,
@@ -110,7 +119,7 @@ export function createOperationsStore(opts: OperationsStoreOptions): OperationsS
     status: run.state,
     progress: run.done,
     total: run.total,
-    message: run.current ?? '',
+    message: run.current || pauseLine(run),
     // A queued run has no start yet; its creation time keeps it orderable.
     startedAt: runTimeMs(run.started) ?? runTimeMs(run.created),
     finishedAt: runTimeMs(run.finished),

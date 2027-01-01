@@ -133,6 +133,10 @@ type Engine struct {
 	bgMu     sync.RWMutex
 	bgWg     sync.WaitGroup
 
+	// checks is the queue of per-book checks owed after an import or a rename
+	// (check_queue.go).
+	checks checkQueue
+
 	// ann is the vector store's load state for books' derived hnsw and
 	// chromem builds (ann_build.go).
 	ann annLoad
@@ -374,11 +378,11 @@ func (de *Engine) SetISBNIndexStore(s ISBNIndexStore) {
 //   - the global config flag DedupEmbeddingsEnabled is true (default true;
 //     set false on no-internet boxes via config or the settings API)
 //
-// Reading config.AppConfig directly (not a construction-time snapshot) mirrors
-// the pattern used by DedupReviewModel and DedupLLMAutoMergeHighConfidence so
-// a runtime settings toggle takes effect on the next FullScan without a restart.
+// It reads the current config on every call, not a construction-time copy, so a
+// settings change takes effect without a restart. config.Snapshot, not AppConfig:
+// the check queue calls this while a settings save may be writing AppConfig.
 func (de *Engine) embeddingsEnabled() bool {
-	return de.embedClient != nil && config.AppConfig.Dedup.EmbeddingsEnabled
+	return de.embedClient != nil && config.Snapshot().Dedup.EmbeddingsEnabled
 }
 
 // SetScoreConfig replaces the live unified scoring calibration. It is the
@@ -2878,7 +2882,7 @@ func (de *Engine) EmbedReadiness() error {
 //
 // It diverges from the engine's BookHighThreshold/BookLowThreshold fields ONLY
 // when the active model has an explicit calibrated entry in
-// config.AppConfig.Dedup.EmbeddingThresholdsByModel. For any model without such
+// Dedup.EmbeddingThresholdsByModel. For any model without such
 // an entry — including the legacy OpenAI model and every not-yet-calibrated
 // model — and when no embedding client is wired (the test-injection path), it
 // returns the engine's field values unchanged, guaranteeing byte-for-byte
@@ -2889,8 +2893,9 @@ func (de *Engine) resolvedBookThresholds() (high, low float64) {
 		return high, low
 	}
 	model := de.embedClient.Model()
-	if _, ok := config.AppConfig.Dedup.EmbeddingThresholdsByModel[model]; ok {
-		return config.AppConfig.Dedup.ThresholdsForModel(model)
+	cfg := config.Snapshot()
+	if _, ok := cfg.Dedup.EmbeddingThresholdsByModel[model]; ok {
+		return cfg.Dedup.ThresholdsForModel(model)
 	}
 	return high, low
 }

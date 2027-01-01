@@ -53,6 +53,16 @@ type Config interface {
 type WindowConfig struct {
 	Start, End int
 	Enabled    bool
+	// Parallel is how many members the window runs at once (below 1: one). The
+	// dispatcher still keeps two that write the same things apart.
+	Parallel int
+}
+
+// WindowQueue is the executor's list of runs that wait for a window
+// (tasks.StartRequest.Window).
+type WindowQueue interface {
+	WaitingForWindow(ctx context.Context, name string) []tasks.RunRecord
+	ReleaseToWindow(ctx context.Context, id tasks.RunID) error
 }
 
 // Metrics records the schedule families. The executor owns them (05-tasks
@@ -103,6 +113,8 @@ type Options struct {
 	// Starter is the executor's StartIn and WriteRuns: every fire stages its
 	// clock advance and its run into one batch that WriteRuns commits.
 	Starter tasks.Stager
+	// Queue is the runs that wait for a window; nil: none ever does.
+	Queue WindowQueue
 	// NewBatch opens the indexed batch a fire commits; nil: Stores.Runs'
 	// NewBatch (NativeStores offers one).
 	NewBatch func() *storage.Batch

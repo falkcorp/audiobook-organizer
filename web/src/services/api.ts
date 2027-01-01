@@ -53,6 +53,8 @@ export const {
   oidcStartPath,
   listAdminUsers,
   createTempLoginToken,
+  getBlockedKeyKinds,
+  setKeyKindBlocked,
 } = coreIdentity;
 
 const API_BASE = '/api/v1';
@@ -291,11 +293,6 @@ export interface Book {
   metadata_review_status?: string;
   last_written_at?: string;
   file_exists?: boolean;
-  // User ratings (RATE-1/RATE-2)
-  user_rating_overall?: number | null;
-  user_rating_story?: number | null;
-  user_rating_performance?: number | null;
-  user_rating_notes?: string | null;
   // Audible runtime fields (DUR PR #549)
   audible_runtime_min?: number | null;
   duration_delta_sec?: number | null;
@@ -2199,9 +2196,32 @@ export interface RatingPatchBody {
   notes?: string | null;
 }
 
-// patchAudiobookRating sends a partial rating update for a single book.
-// Only fields present in body are touched; omitted fields are unchanged.
-export async function patchAudiobookRating(bookId: string, body: RatingPatchBody): Promise<Book> {
+// BookRating is the signed-in person's own rating of a book.
+export interface BookRating {
+  overall?: number;
+  story?: number;
+  performance?: number;
+  notes?: string;
+  rated_at?: string;
+}
+
+// getBookRating returns the caller's own rating, or null when they have none.
+export async function getBookRating(bookId: string): Promise<BookRating | null> {
+  const response = await apiFetch(`${API_BASE}/audiobooks/${bookId}/rating`);
+  if (!response.ok) {
+    throw await buildApiError(response, 'Failed to load your rating');
+  }
+  // Not unwrapData: it gives the envelope back when data is null.
+  const answer: { data?: BookRating | null } = await response.json();
+  return answer.data ?? null;
+}
+
+// patchAudiobookRating changes the caller's own rating of one book and returns
+// it. Only fields present in body are touched; omitted fields are unchanged.
+export async function patchAudiobookRating(
+  bookId: string,
+  body: RatingPatchBody
+): Promise<BookRating | null> {
   const response = await apiFetch(`${API_BASE}/audiobooks/${bookId}/rating`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
@@ -2210,7 +2230,9 @@ export async function patchAudiobookRating(bookId: string, body: RatingPatchBody
   if (!response.ok) {
     throw await buildApiError(response, 'Failed to update rating');
   }
-  return unwrapData(await response.json());
+  // Not unwrapData: it gives the envelope back when data is null.
+  const answer: { data?: BookRating | null } = await response.json();
+  return answer.data ?? null;
 }
 
 // batchUpdateBooks applies the same metadata updates to every
@@ -5872,6 +5894,8 @@ export interface TaskInfo {
   /** "HH:MM" in core.tasks.timezone; set for a kind that runs at a fixed time each day. */
   daily_at?: string;
   run_in_maintenance_window: boolean;
+  /** 1-100: the window starts the higher one first. */
+  window_priority: number;
   /** Which of an enabled task's starts another setting holds closed right now; absent when none. */
   held?: 'all' | 'timer' | 'window';
   /** RFC 3339: when the newest finished run in the last week ended. */
@@ -5883,6 +5907,8 @@ export interface TaskInfo {
 
 /** The nightly window's name in a ScheduleConfig.window (core.window.nightly). */
 export const NIGHTLY_WINDOW = 'nightly';
+/** The priority of a window job that states none (tasks.DefaultWindowPriority). */
+export const DEFAULT_WINDOW_PRIORITY = 50;
 /** The kind the nightly maintenance window runs as. */
 export const NIGHTLY_WINDOW_KIND = 'core.window.nightly';
 
@@ -5954,6 +5980,7 @@ export async function getRegisteredTasks(): Promise<TaskInfo[]> {
       interval_minutes: goDurationMinutes(s.schedule.every),
       daily_at: s.schedule.daily_at || undefined,
       run_in_maintenance_window: s.schedule.window === NIGHTLY_WINDOW,
+      window_priority: s.schedule.priority || DEFAULT_WINDOW_PRIORITY,
       held: heldStarts(s),
       last_run: lastRun.get(s.kind),
       is_running: running.has(s.kind),
@@ -5980,6 +6007,7 @@ export async function updateTaskConfig(
     enabled?: boolean;
     interval_minutes?: number;
     run_in_maintenance_window?: boolean;
+    window_priority?: number;
   }
 ): Promise<void> {
   const patch: Record<string, unknown> = {};
@@ -5988,6 +6016,7 @@ export async function updateTaskConfig(
   if (updates.run_in_maintenance_window !== undefined) {
     patch.window = updates.run_in_maintenance_window ? NIGHTLY_WINDOW : null;
   }
+  if (updates.window_priority !== undefined) patch.priority = updates.window_priority;
   await coreTasks.updateSchedule(name, patch);
 }
 
@@ -7701,12 +7730,18 @@ export async function resetAcoustIDFingerprints(): Promise<{
 
 // ── API Key management ────────────────────────────────────────────────────────
 
+export type APIKeyKind = 'personal' | 'ai' | 'bootstrap' | 'startup' | 'imported';
+
 export interface APIKey {
   id: string;
   user_id: string;
   name: string;
   scopes: string[];
-  status: 'active' | 'inactive' | 'revoked';
+  status: 'active' | 'inactive' | 'needs_confirmation' | 'expired' | 'revoked';
+  /** The sort of key; each has its own prefix (core auth KeyKind). */
+  kind?: APIKeyKind;
+  /** The server made it by itself; only live ones are listed, under All Keys. */
+  automatic?: boolean;
   created_at: string;
   last_used_at?: string;
   last_used_ip?: string;
@@ -7727,6 +7762,8 @@ export interface CreateAPIKeyRequest {
   /** Optional: at most 1024 characters, one line (core refuses a control character). */
   description?: string;
   scopes?: string[];
+  /** 'ai' for a key an AI app signs in with (mcp_); left out for any other. */
+  kind?: 'personal' | 'ai';
   // The expiry: expires_in_days (1 to 1096; 0 is the default) or expires_at
   // (an RFC 3339 instant at most 1096 days out), never both; neither is the
   // 30-day default.
@@ -8865,7 +8902,12 @@ export interface ChapterReviewRow {
   file_count: number;
   duration_sec: number;
   /** A found set that failed its check and was not stored. */
-  refusal?: { review_item_id: string; attempted_source: string; reason: string; refused_at?: string };
+  refusal?: {
+    review_item_id: string;
+    attempted_source: string;
+    reason: string;
+    refused_at?: string;
+  };
 }
 
 export interface ChapterReviewQuery {

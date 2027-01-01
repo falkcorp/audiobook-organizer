@@ -2125,12 +2125,13 @@ var oracleUnresolvedAllowed = map[string]string{
 // returned closures the jobs call, keyed by "<package path>.<name>" (the key
 // ends #outside:<that>), and why calling the closure is not a write.
 var oracleOutsideClosureAllowed = map[string]string{
-	"context.WithCancel":  "the cancel function releases a context",
-	"context.WithTimeout": "the cancel function releases a context and its timer",
-	"strings.SplitSeq":    "the iterator walks a string in memory, calling the loop body (a range-over-func yield, read where it is written)",
-	"strings.FieldsSeq":   "the iterator walks a string in memory, calling the loop body (a range-over-func yield, read where it is written)",
-	"slices.Backward":     "the iterator walks a slice in memory, calling the loop body (a range-over-func yield, read where it is written)",
-	"sync.OnceValues":     "the closure calls only the function handed to sync.OnceValues, which the walk reads and walks where it is handed over",
+	"github.com/falkcorp/mediacore/tasks.AwaitTurn": "gives back the item's turn (core executor attempt.endTurn): a counter in memory, no store write",
+	"context.WithCancel":                            "the cancel function releases a context",
+	"context.WithTimeout":                           "the cancel function releases a context and its timer",
+	"strings.SplitSeq":                              "the iterator walks a string in memory, calling the loop body (a range-over-func yield, read where it is written)",
+	"strings.FieldsSeq":                             "the iterator walks a string in memory, calling the loop body (a range-over-func yield, read where it is written)",
+	"slices.Backward":                               "the iterator walks a slice in memory, calling the loop body (a range-over-func yield, read where it is written)",
+	"sync.OnceValues":                               "the closure calls only the function handed to sync.OnceValues, which the walk reads and walks where it is handed over",
 }
 
 // oracleOutsideIfaceAllowed are the methods, named like no write, of interfaces

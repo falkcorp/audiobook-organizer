@@ -330,7 +330,7 @@ func (s *Service) SessionCookie(c ClientInfo, token string, expires time.Time) *
 
 // isKey reports whether raw is shaped like an API key: native or imported.
 func (s *Service) isKey(raw string) bool {
-	return strings.HasPrefix(raw, string(KindKey)) || hasImportedPrefix(s.opts.ImportedKeyPrefixes, raw)
+	return apiKeyPrefix(raw) != "" || hasImportedPrefix(s.opts.ImportedKeyPrefixes, raw)
 }
 
 // authenticateKey is core's API-key authenticator (Order 100): a key
@@ -363,7 +363,7 @@ func (s *Service) authenticateKey(r *http.Request, c ClientInfo) (*Principal, *F
 	return p, nil, nil
 }
 
-// resolveKey applies every stage 12 key rule to the raw API key (an mck_ key
+// resolveKey applies every stage 12 key rule to the raw API key (a native key
 // or an imported one) and builds its principal with method m: the key's
 // shape, its record, status and expiry, the owner's status, epoch and
 // SignInRestricted through PrincipalFor, and last-use tracking. A key that
@@ -375,8 +375,8 @@ func (s *Service) authenticateKey(r *http.Request, c ClientInfo) (*Principal, *F
 // for stage 12 and a compat method for Compat.AuthenticateKey; a principal of
 // a compat method remembers its key, so CheckCredentialFor re-reads it.
 func (s *Service) resolveKey(ctx context.Context, raw string, c ClientInfo, m Method) (p *Principal, refusal, err error) {
-	if strings.HasPrefix(raw, string(KindKey)) {
-		if err := ParseCredential(KindKey, raw); err != nil {
+	if kind := apiKeyPrefix(raw); kind != "" {
+		if err := ParseCredential(kind, raw); err != nil {
 			return nil, fmt.Errorf("%w: malformed key", ErrInvalidCredentials), nil
 		}
 	} else if !hasImportedPrefix(s.opts.ImportedKeyPrefixes, raw) {
@@ -392,7 +392,7 @@ func (s *Service) resolveKey(ctx context.Context, raw string, c ClientInfo, m Me
 		return nil, nil, err
 	}
 	now := s.now()
-	if err := keyUsable(k, now); err != nil {
+	if err := s.keyUsable(k, now); err != nil {
 		return nil, err, nil
 	}
 	u, err := s.d.Store.GetUser(ctx, k.Owner)

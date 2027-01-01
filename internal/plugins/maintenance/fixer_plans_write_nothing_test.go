@@ -290,6 +290,13 @@ func planFixerEntries() []planEntry {
 			l.item("B0TEST0005", "Halfway There", "Pat Example", 600, "progress", 40, new(arsAudibleTS))
 			return planCase{st: l.store, fx: l.fixer, params: l.params()}
 		}},
+		{id: ownerRatingsFixerID, build: func(t *testing.T) planCase {
+			l := newORLib(t)
+			l.rated("one", 4)
+			l.rated("two", 2)
+			l.setState("two", database.UserBookState{Rating: &database.UserRating{Overall: new(5.0), RatedAt: arsAudibleTS}})
+			return planCase{st: l.store, fx: l.fixer, params: json.RawMessage(`{"user_id":"` + l.user + `"}`)}
+		}},
 		{id: lostCandidatesFixerID, build: func(t *testing.T) planCase {
 			l := newLCLib(t)
 			asin := "B00LOSTAS1"
@@ -376,6 +383,13 @@ func planFixerEntries() []planEntry {
 			l.book("Hush", 3, true)
 			return planCase{st: l.st, fx: newBookFolderSizeFixer(&Plugin{deps: fakeDeps{store: l.st}})}
 		}},
+		{id: bookPathFixerID, build: func(t *testing.T) planCase {
+			l := newBFSLibrary(t)
+			id, _ := l.book("Hush", 1, false)
+			_, err := l.st.ModifyBook(id, func(b *database.Book) error { b.FilePath = l.root + "/gone"; return nil })
+			require.NoError(t, err)
+			return planCase{st: l.st, fx: newBookPathFixer(&Plugin{deps: fakeDeps{store: l.st}})}
+		}},
 		{id: lateFilesFixerID, build: func(t *testing.T) planCase {
 			l := newLFLibrary(t)
 			l.book("Start", 2)
@@ -405,6 +419,12 @@ func planFixerEntries() []planEntry {
 				l.edit(id, func(b *database.Book) { h := "same-metadata"; b.MetadataSourceHash = &h })
 			}
 			return planCase{st: l.st, fx: l.hidden(), roots: []string{l.dir}}
+		}},
+		{id: linkCopiesFixerID, build: func(t *testing.T) planCase {
+			l := newLCLibrary(t)
+			l.copy(lcBook{group: "g", hash: "h1"})
+			l.copy(lcBook{group: "h", hash: "h1"})
+			return planCase{st: l.st, fx: l.link(), roots: []string{l.dir}}
 		}},
 		{id: partialCopiesFixerID, build: func(t *testing.T) planCase {
 			l := pcKitchenSink(t)

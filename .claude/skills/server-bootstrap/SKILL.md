@@ -110,7 +110,7 @@ The skill will:
 
 The `.api-token` file format:
 ```
-api_key=abbs_xxxxx        # mck_xxxxx after the identity flip
+api_key=abbs_xxxxx        # mca_xxxxx after the identity flip
 key_id=...
 username=admin
 server_ip=<server>
@@ -161,7 +161,7 @@ The body is the token alone; there is no `key_name` (the key is always named
 `bootstrap`). Returns a **bare** JSON object, not wrapped in `{"data": ...}`:
 ```json
 {
-  "key": "mck_xxxxx",
+  "key": "mca_xxxxx",
   "key_id": "...",
   "expires_at": "2026-11-23T12:00:00Z",
   "user": {"id": "...", "username": "admin", "roles": ["..."]},
@@ -173,7 +173,7 @@ Extract the key with `jq -er '.key'` (`jq -er '.key // .data.key'` accepts eithe
 shape). `generated_password` appears only when the call created the account.
 A wrong, expired or spent token is `401 bootstrap_invalid`.
 
-The key is a core key (`mck_` prefix) with the single scope `core:admin`, TTL 8h
+The key is a core key (`mca_` prefix) with the single scope `core:admin`, TTL 8h
 by default (`core.auth.bootstrap.key_ttl`, capped at 24h). The same "no API key may
 change credentials" rule below applies to it.
 
@@ -194,7 +194,7 @@ warning. Replace it with `bootstrap_key_ttl`.
 
 ### What a bootstrap key cannot do
 
-A bootstrap key is a full-scope admin API key (HEAD) or an `mck_` core key with `core:admin` (identity), and **no API key may change
+A bootstrap key is a full-scope admin API key (HEAD) or an `mca_` core key with `core:admin` (identity), and **no API key may change
 credentials or identity.** These answer 403 ("API keys cannot change
 passwords, users, roles, invites, sessions or sign-in settings; sign in to do
 this"):

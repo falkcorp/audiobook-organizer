@@ -5,9 +5,11 @@ package handlers_test
 
 import (
 	"context"
+	"encoding/json"
 	"iter"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -31,11 +33,18 @@ type fakeKeyAdmin struct {
 	coreauth.Admin
 	all     *bool
 	created []coreauth.KeySpec
+	keys    []*coreauth.APIKey
 }
 
 func (f *fakeKeyAdmin) AdminAPIKeys(_ context.Context, _ *coreauth.Principal, all bool) iter.Seq2[*coreauth.APIKey, error] {
 	f.all = &all
-	return func(func(*coreauth.APIKey, error) bool) {}
+	return func(yield func(*coreauth.APIKey, error) bool) {
+		for _, k := range f.keys {
+			if !yield(k, nil) {
+				return
+			}
+		}
+	}
 }
 
 func (f *fakeKeyAdmin) KeyOwnerScopes(context.Context, *coreauth.Principal, coreauth.UserID) ([]rbac.Permission, error) {
@@ -127,4 +136,59 @@ func bindCoreUser(c *gin.Context, id *authbridge.Identity, m coreauth.Method, sc
 	bindCore(c, id, m, scopes...)
 	p, _ := coreauth.PrincipalFrom(c.Request.Context())
 	p.User = &coreauth.User{ID: "u-bruce", Username: "bruce", Status: coreauth.StatusActive}
+}
+
+// The server's own keys are listed only under ?all=true and only while they
+// live; a person's ended keys stay listed, an expired one as "expired" whether
+// or not its record has been closed.
+func TestAPIKeysIdentity_ListLeavesOutEndedAutomaticKeys(t *testing.T) {
+	now := time.Now()
+	past, future := now.Add(-time.Hour), now.Add(time.Hour)
+	k := func(id string, kind coreauth.KeyKind, st coreauth.KeyStatus, expires, revoked time.Time) *coreauth.APIKey {
+		return &coreauth.APIKey{ID: id, Owner: "u-bruce", Name: id, Kind: kind, Status: st, CreatedAt: now.Add(-2 * time.Hour), ExpiresAt: expires, RevokedAt: revoked, HashPrefix: "0123abcd"}
+	}
+	admin := &fakeKeyAdmin{keys: []*coreauth.APIKey{
+		k("startup-live", coreauth.KeyStartup, coreauth.KeyActive, future, time.Time{}),
+		k("startup-revoked", coreauth.KeyStartup, coreauth.KeyRevoked, future, past),
+		k("bootstrap-live", coreauth.KeyBootstrap, coreauth.KeyActive, future, time.Time{}),
+		k("bootstrap-expired", coreauth.KeyBootstrap, coreauth.KeyActive, past, time.Time{}),
+		k("own-live", coreauth.KeyPersonal, coreauth.KeyActive, future, time.Time{}),
+		k("own-expired", coreauth.KeyPersonal, coreauth.KeyActive, past, time.Time{}),
+		k("own-closed", coreauth.KeyPersonal, coreauth.KeyRevoked, past, past),
+		k("own-revoked", coreauth.KeyAIApp, coreauth.KeyRevoked, future, past),
+	}}
+	h := handlers.NewAPIKeyHandler(handlersmocks.NewMockAPIKeyHandlerStore(t))
+	list := func(path string) map[string]handlers.APIKeyResponse {
+		id := withKeys(bridgeIdentity(t, string(auth.PermUsersManage)), admin, fakeKeyScoper{})
+		c, rec := newAuthCtx(http.MethodGet, path, nil)
+		setAuthUser(c, &database.User{ID: "u-bruce"})
+		bindCoreUser(c, id, coreauth.MethodSession, bridgeScope(string(auth.PermUsersManage)))
+		h.List(c)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		var env struct {
+			Data struct {
+				Keys []handlers.APIKeyResponse `json:"api_keys"`
+			} `json:"data"`
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &env))
+		out := map[string]handlers.APIKeyResponse{}
+		for _, r := range env.Data.Keys {
+			out[r.ID] = r
+		}
+		return out
+	}
+	mine := list("/auth/api-keys")
+	require.Len(t, mine, 4, "%v", mine)
+	require.Equal(t, "expired", mine["own-expired"].Status)
+	require.Equal(t, "expired", mine["own-closed"].Status)
+	require.Nil(t, mine["own-closed"].RevokedAt, "nobody revoked it")
+	require.Equal(t, "revoked", mine["own-revoked"].Status)
+	require.Equal(t, "mcp_0123abcd", mine["own-revoked"].Identifier)
+
+	all := list("/auth/api-keys?all=true")
+	require.Len(t, all, 6, "%v", all)
+	require.Equal(t, "mcr_0123abcd", all["startup-live"].Identifier)
+	require.Equal(t, "mca_0123abcd", all["bootstrap-live"].Identifier)
+	require.True(t, all["startup-live"].Automatic)
+	require.False(t, all["own-live"].Automatic)
 }

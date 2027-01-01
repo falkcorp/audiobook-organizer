@@ -224,6 +224,7 @@ var groups = []Group{
 			on(rp("maintenance.added-at-from-source")),
 			on(rp("maintenance.stale-merge-marks")),
 			on(rp("maintenance.hidden-copies")),
+			off(rp("maintenance.link-copies"), "Hides every listed copy of a book but one. Check first, then tick it to apply."),
 			check(mt("version-group-primary-report")),
 			off(rp("retired-versions"), "Retires trashed books into the copy that survived. Check first, then tick it to apply."),
 		},
@@ -235,6 +236,7 @@ var groups = []Group{
 		Members: []Member{
 			on(rp("reconcile.missing-files")),
 			on(rp("maintenance.book-folder-size")),
+			on(rp("maintenance.book-path")),
 			on(mt("missing-file-repoint")),
 			on(mt("mark-missing-files")),
 			on(mt("recover-missing-files")),
@@ -368,6 +370,7 @@ var NotFixers = map[string]string{
 	mt("auto-match-transcribed"):          Tool,
 	rp("maintenance.audible-read-status"): Tool,
 	rp("master-list-import"):              Tool,
+	rp("maintenance.owner-ratings"):       Tool, // one move of the ratings from before each person had their own
 	mt("transcribe-file-intros.batch"):    Child,
 	mt("intro-migrate-single-file.batch"): Child,
 	mt("extract-wav-clips.batch"):         Child,

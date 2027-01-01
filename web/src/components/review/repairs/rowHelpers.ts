@@ -219,6 +219,9 @@ const CLASS_LABELS: Record<string, string> = {
   // maintenance.hidden-copies: what Audiobookshelf lists instead.
   dead_copy_listed: 'The listed copy has no audio',
   no_copy_listed: 'No copy is listed',
+  // maintenance.link-copies: what says the listed copies are one recording.
+  identical_files: 'The copies have identical files',
+  same_title_and_length: 'Same title, author and length: review',
   // maintenance.late-files: where the missing files play.
   missing_at_the_end: 'Missing files at the end',
   missing_in_front: 'Missing files at the start or between',

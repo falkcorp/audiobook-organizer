@@ -59,7 +59,7 @@ func TestStampOrganizeMetadata_SetsLibraryStateOrganized(t *testing.T) {
 	svc := NewService(mockStore)
 
 	when := time.Date(2026, 8, 11, 21, 0, 0, 0, time.UTC)
-	if err := svc.stampOrganizeMetadata("book-1", "op-organize-1", when); err != nil {
+	if _, err := svc.stampOrganizeMetadata("book-1", "op-organize-1", when); err != nil {
 		t.Fatalf("stampOrganizeMetadata returned error: %v", err)
 	}
 
@@ -107,7 +107,7 @@ func TestStampOrganizeMetadata_KeepsAlreadyOrganizedState(t *testing.T) {
 
 	svc := NewService(mockStore)
 
-	if err := svc.stampOrganizeMetadata("book-2", "op-organize-2", time.Now()); err != nil {
+	if _, err := svc.stampOrganizeMetadata("book-2", "op-organize-2", time.Now()); err != nil {
 		t.Fatalf("stampOrganizeMetadata returned error: %v", err)
 	}
 	if captured == nil || captured.LibraryState == nil || *captured.LibraryState != "organized" {
@@ -148,7 +148,7 @@ func TestStampOrganizeMetadata_EmptyOperationIDStillStampsButKeepsAttribution(t 
 
 	svc := NewService(mockStore)
 	when := time.Date(2026, 9, 7, 18, 0, 0, 0, time.UTC)
-	if err := svc.stampOrganizeMetadata("book-3", "", when); err != nil {
+	if _, err := svc.stampOrganizeMetadata("book-3", "", when); err != nil {
 		t.Fatalf("stampOrganizeMetadata returned error: %v", err)
 	}
 	if captured == nil {

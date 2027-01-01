@@ -40,6 +40,10 @@ func scheduleWindow(name string) tasks.ScheduleConfig {
 	return tasks.ScheduleConfig{Enabled: true, Window: name}
 }
 
+// defaultWindowParallel is how many jobs a maintenance window runs at once when
+// core.tasks.windows.<name>.parallel is not set.
+const defaultWindowParallel = 2
+
 // nightlyWindow is core.tasks.windows.nightly's default: hours 1 to 4 (HEAD's
 // maintenance window, config.go:3003-3005), enabled.
 func nightlyWindow() tasksWindow {

@@ -131,6 +131,7 @@ func CreateTask(s *Svc) tasks.Definition {
 	return tasks.Task(KindCreate, tasks.TaskSpec[CreateParams, CreateResult]{
 		Title: "Back up", Help: "Writes a verified archive of the database, the config file and the modules' own data into the backup directory, then applies retention.",
 		Effects: tasks.Writes(Resource()), Perms: scheduledBackups(), Resume: tasks.ResumeContinue, ConcurrencyKey: taskKey, Timeout: 12 * time.Hour,
+		Priority: tasks.PrioritySystem, Guaranteed: true, // everything else pauses while it runs (owner, 2026-12-30)
 		Schedule: tasks.ScheduleFromConfig(ScheduleCreateKey).Live(), Dedupe: tasks.DedupePolicy{AnyParams: true},
 		Run: createRun(s),
 	})

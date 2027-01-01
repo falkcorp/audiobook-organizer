@@ -38,6 +38,7 @@ type book struct {
 	Hours    float64  `json:"hours,omitempty"`
 	Year     int      `json:"year,omitempty"`
 	Status   string   `json:"my_status,omitempty" jsonschema:"the person's own reading status; absent when they have not started it"`
+	Rating   *rating  `json:"my_rating,omitempty" jsonschema:"the person's own stars; absent when they have not rated it"`
 }
 
 // bookFilter says which books a list holds: find_books looks them up with it
@@ -50,7 +51,7 @@ type bookFilter struct {
 	Genre    string `json:"genre,omitempty"`
 	Tag      string `json:"tag,omitempty" jsonschema:"one whole tag"`
 	Status   string `json:"status,omitempty" jsonschema:"the person's own status: unstarted, in_progress, finished or abandoned"`
-	Query    string `json:"query,omitempty" jsonschema:"free text, or the library's search syntax, for example: year:>2020 -read_status:finished, or duration:>10h, or date_added:>-30d. It is ANDed with the other fields"`
+	Query    string `json:"query,omitempty" jsonschema:"free text, or the library's search syntax, for example: year:>2020 -read_status:finished, or duration:>10h, or date_added:>-30d, or user_rating_overall:>=4 for the person's own stars. It is ANDed with the other fields"`
 	Sort     string `json:"sort,omitempty" jsonschema:"title, author, series, narrator, year, added_at or duration"`
 	Newest   bool   `json:"descending,omitempty" jsonschema:"sort from high to low, for example newest or longest first"`
 }
@@ -261,6 +262,7 @@ func (c *Call) rows(books []database.Book) ([]book, error) {
 		}
 		if st != nil {
 			b.Status = st.Status
+			b.Rating = ratingOf(st, maxListNotes)
 		}
 		out = append(out, b)
 	}
@@ -467,6 +469,7 @@ func getBook() Tool {
 		}
 		if st != nil {
 			out.ProgressPct, out.FinishedAt = st.ProgressPct, st.FinishedAt
+			out.Rating = ratingOf(st, database.MaxRatingNotes)
 		}
 		if c.seesPaths() {
 			out.Path = b.FilePath

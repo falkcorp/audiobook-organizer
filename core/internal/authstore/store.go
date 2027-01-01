@@ -1103,7 +1103,7 @@ func (s *Store) ownerPresent(b *storage.Batch, u auth.UserID) error {
 	return err
 }
 
-// IssueKey mints an mck_ key and stages k. It fills k.ID (when empty),
+// IssueKey mints a key with the prefix of k.Kind (empty is personal) and stages k. It fills k.ID (when empty),
 // k.HashPrefix, k.Version and k.CreatedAt (when zero).
 func (s *Store) IssueKey(b *storage.Batch, k *auth.APIKey) (auth.Token, error) {
 	if err := needBatch(b, "IssueKey"); err != nil {
@@ -1124,7 +1124,14 @@ func (s *Store) IssueKey(b *storage.Batch, k *auth.APIKey) (auth.Token, error) {
 	if err := s.ownerPresent(b, k.Owner); err != nil {
 		return "", fmt.Errorf("%w: %w", auth.ErrBadInput, err)
 	}
-	raw, err := auth.MintCredential(auth.KindKey)
+	if k.Kind == "" {
+		k.Kind = auth.KeyPersonal
+	}
+	prefix, ok := k.Kind.Prefix()
+	if !ok {
+		return "", fmt.Errorf("%w: key kind %q", auth.ErrBadInput, k.Kind)
+	}
+	raw, err := auth.MintCredential(prefix)
 	if err != nil {
 		return "", err
 	}

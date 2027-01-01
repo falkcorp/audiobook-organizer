@@ -99,6 +99,7 @@ internal/plugins/maintenance fsApplier.retire ModifyBook 1 lifecycle
 internal/plugins/maintenance fsApplier.updateSurvivor ModifyBook 1 lifecycle
 internal/plugins/maintenance icRunner.removeVersionClone SetBookAuthors 1 lifecycle
 internal/plugins/maintenance journaledRetireWriter.SetMergedInto Modify 1 lifecycle
+internal/plugins/maintenance linkCopiesFixer.Apply Modify 1 lifecycle
 internal/plugins/maintenance moveVersion ModifyBook 1 lifecycle
 internal/plugins/maintenance retireIntoWith Modify 2 lifecycle
 internal/plugins/maintenance staleMergeMarksFixer.Apply Modify 1 lifecycle

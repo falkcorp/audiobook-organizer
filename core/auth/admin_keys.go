@@ -55,6 +55,9 @@ type KeyAdmin interface {
 	// interactive method and dominance). An app that maps its own legacy
 	// scope names onto core's reads the owner's set here.
 	KeyOwnerScopes(ctx context.Context, actor *Principal, owner UserID) ([]rbac.Permission, error)
+	// CloseExpiredKeys is Service.CloseExpiredKeys. It takes no actor: it only
+	// writes down what the clock already decided.
+	CloseExpiredKeys(ctx context.Context) (int, error)
 }
 
 var _ KeyAdmin = (*Service)(nil)

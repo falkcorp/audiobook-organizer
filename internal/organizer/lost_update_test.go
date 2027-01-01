@@ -104,7 +104,7 @@ func TestStampOrganizeMetadata_KeepsConcurrentWrite(t *testing.T) {
 	store.concurrentWrite = func(stored *database.Book) { stored.Duration = &duration }
 	svc := NewService(store)
 
-	if err := svc.stampOrganizeMetadata("b1", "op-1", time.Now()); err != nil {
+	if _, err := svc.stampOrganizeMetadata("b1", "op-1", time.Now()); err != nil {
 		t.Fatalf("stampOrganizeMetadata: %v", err)
 	}
 

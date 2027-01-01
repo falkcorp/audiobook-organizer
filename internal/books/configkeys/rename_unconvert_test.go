@@ -7,11 +7,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
 
 	"github.com/falkcorp/mediacore/secrets"
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 // roundTrip is one HEAD value through the forward converter and back.
@@ -555,5 +558,24 @@ func TestUnconvert_ScheduleAtAnOlderPosition(t *testing.T) {
 		if _, err := Unconvert(target, json.RawMessage(in)); !errors.Is(err, ErrNotRepresentable) {
 			t.Errorf("%s in another window: err = %v, want ErrNotRepresentable", conv, err)
 		}
+	}
+}
+
+// TestUnconvert_ReadsEveryScheduleMember: canonSchedule names the members of
+// tasks.ScheduleConfig, all of them. One it lacks stops the server from
+// starting once a schedule is saved with it.
+func TestUnconvert_ReadsEveryScheduleMember(t *testing.T) {
+	names := func(typ reflect.Type) []string {
+		var out []string
+		for f := range typ.Fields() {
+			name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+			out = append(out, name)
+		}
+		slices.Sort(out)
+		return out
+	}
+	want, got := names(reflect.TypeFor[tasks.ScheduleConfig]()), names(reflect.TypeFor[canonSchedule]())
+	if !slices.Equal(got, want) {
+		t.Errorf("canonSchedule reads %v, tasks.ScheduleConfig stores %v", got, want)
 	}
 }

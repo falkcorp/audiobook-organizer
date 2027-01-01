@@ -4,8 +4,11 @@
 package handlers
 
 import (
+	"cmp"
 	"encoding/json"
+	"errors"
 
+	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
 )
 
@@ -55,4 +58,31 @@ type RatingPatchRequest struct {
 	Story       json.RawMessage `json:"story"`
 	Performance json.RawMessage `json:"performance"`
 	Notes       json.RawMessage `json:"notes"`
+}
+
+// edit reads each field: left out it stays, null clears it.
+func (r RatingPatchRequest) edit() (database.RatingEdit, error) {
+	var e database.RatingEdit
+	stars := func(name string, raw json.RawMessage, set **float64, clear *bool) error {
+		if len(raw) == 0 {
+			return nil
+		}
+		if err := json.Unmarshal(raw, set); err != nil {
+			return errors.New(name + " must be a number or null")
+		}
+		*clear = *set == nil
+		return nil
+	}
+	err := cmp.Or(
+		stars("overall", r.Overall, &e.Overall, &e.ClearOverall),
+		stars("story", r.Story, &e.Story, &e.ClearStory),
+		stars("performance", r.Performance, &e.Performance, &e.ClearPerf),
+	)
+	if err == nil && len(r.Notes) > 0 {
+		if json.Unmarshal(r.Notes, &e.Notes) != nil {
+			err = errors.New("notes must be text or null")
+		}
+		e.ClearNotes = e.Notes == nil
+	}
+	return e, err
 }

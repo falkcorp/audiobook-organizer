@@ -906,6 +906,15 @@ func scanDefaults() scanSettings {
 	}
 }
 
+// Default priorities inside the nightly window (tasks.ScheduleConfig.Priority;
+// Settings can change each job's). Work somebody approved once goes before all of
+// them, and a job that states none is a report (tasks.DefaultWindowPriority).
+const (
+	priorityCheck  = 80 // finds what other jobs rely on: which files are gone
+	priorityUpkeep = 60 // quick housekeeping
+	priorityFillIn = 10 // reads terabytes over many nights: whatever time is left
+)
+
 // scheduler
 //
 // Owner rule, 2026-12-30: the nightly window is on by default and only safe jobs
@@ -939,9 +948,9 @@ func schedulerDefaults() schedulerSettings {
 			SeriesPrune:              nightly("series_prune", tasks.ScheduleConfig{Enabled: false}),
 
 			AcoustIDOnlineLookup:      tasks.ScheduleConfig{Enabled: false},
-			AIJournalPrune:            nightly("ai_journal_prune", tasks.ScheduleConfig{Enabled: true, Every: dur(24 * time.Hour)}),
-			CleanupActivityLog:        nightly("cleanup_activity_log", tasks.ScheduleConfig{Enabled: true, Every: dur(24 * time.Hour)}),
-			CleanupOldBackups:         nightly("cleanup_old_backups", tasks.ScheduleConfig{Enabled: true}),
+			AIJournalPrune:            nightly("ai_journal_prune", tasks.ScheduleConfig{Enabled: true, Priority: priorityUpkeep, Every: dur(24 * time.Hour)}),
+			CleanupActivityLog:        nightly("cleanup_activity_log", tasks.ScheduleConfig{Enabled: true, Priority: priorityUpkeep, Every: dur(24 * time.Hour)}),
+			CleanupOldBackups:         nightly("cleanup_old_backups", tasks.ScheduleConfig{Enabled: true, Priority: priorityUpkeep}),
 			CollectionsRefresh:        tasks.ScheduleConfig{Enabled: true, Every: dur(time.Hour)},
 			DedupLLMReview:            nightly("dedup_llm_review", tasks.ScheduleConfig{Enabled: false}),
 			FileIntegrityCheck:        nightly("file_integrity_check", tasks.ScheduleConfig{Enabled: true}),
@@ -952,17 +961,15 @@ func schedulerDefaults() schedulerSettings {
 			NightlyActivityCompaction: tasks.ScheduleConfig{Enabled: true, DailyAt: "00:10"},
 			OrphanBookFilesCleanup:    nightly("orphan_book_files_cleanup", tasks.ScheduleConfig{Enabled: true}),
 			PurgeDeleted:              nightly("purge_deleted", tasks.ScheduleConfig{Enabled: false, Every: dur(6 * time.Hour)}),
-			ReportsPrune:              nightly("reports_prune", tasks.ScheduleConfig{Enabled: true, Every: dur(24 * time.Hour)}),
+			ReportsPrune:              nightly("reports_prune", tasks.ScheduleConfig{Enabled: true, Priority: priorityUpkeep, Every: dur(24 * time.Hour)}),
 			SeriesNormalize:           tasks.ScheduleConfig{Enabled: false},
-			TempFileCleanup:           nightly("temp_file_cleanup", tasks.ScheduleConfig{Enabled: true}),
-			TombstoneCleanup:          nightly("tombstone_cleanup", tasks.ScheduleConfig{Enabled: true, Every: dur(24 * time.Hour)}),
+			TempFileCleanup:           nightly("temp_file_cleanup", tasks.ScheduleConfig{Enabled: true, Priority: priorityUpkeep}),
+			TombstoneCleanup:          nightly("tombstone_cleanup", tasks.ScheduleConfig{Enabled: true, Priority: priorityUpkeep, Every: dur(24 * time.Hour)}),
 			TranscodeTempCleanup:      tasks.ScheduleConfig{Enabled: true, Every: dur(time.Hour)},
 			TrashCleanup:              nightly("trash_cleanup", tasks.ScheduleConfig{Enabled: false}),
 
-			// The missing-files check runs early, beside the integrity check. The
-			// hash backfill is last: it takes whatever time the window has left.
-			MarkMissingFiles:   tasks.ScheduleConfig{Enabled: true, Window: configkeys.HeadMaintenanceWindow, Order: 5},
-			BackfillFileHashes: tasks.ScheduleConfig{Enabled: true, Window: configkeys.HeadMaintenanceWindow, Order: 100},
+			MarkMissingFiles:   tasks.ScheduleConfig{Enabled: true, Window: configkeys.HeadMaintenanceWindow, Order: 5, Priority: priorityCheck},
+			BackfillFileHashes: tasks.ScheduleConfig{Enabled: true, Window: configkeys.HeadMaintenanceWindow, Order: 100, Priority: priorityFillIn},
 		},
 	}
 }

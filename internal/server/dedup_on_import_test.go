@@ -4,8 +4,10 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"testing"
+	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskstart/taskstarttest"
@@ -50,7 +52,7 @@ func TestFireDedupOnImport_ViaScheduler_EnqueuesOpAndStartsNoGoroutine(t *testin
 	if running := s.bgWG.Running(); len(running) != 0 {
 		t.Fatalf("background goroutines started: %v", running)
 	}
-	if got := client.Lines(); len(got) != 1 || got[0] != `books.dedup.check-book live {"book_id":"book-1"}` {
+	if got := client.Lines(); len(got) != 1 || got[0] != `books.dedup.check-book live {"subjects":[{"type":"book","id":"book-1"}]}` {
 		t.Fatalf("starts = %q, want one check of book-1", got)
 	}
 	select {
@@ -60,22 +62,50 @@ func TestFireDedupOnImport_ViaScheduler_EnqueuesOpAndStartsNoGoroutine(t *testin
 	}
 }
 
-func TestFireDedupOnImport_FlagOff_RunsGoroutine(t *testing.T) {
+func TestFireDedupOnImport_FlagOff_QueuesTheCheckAndAStopWaitsForIt(t *testing.T) {
 	setOnImportViaScheduler(t, false)
-	engine, checked := dedupProbeEngine(t)
+	started, release := make(chan string, 1), make(chan struct{})
+	engine, err := dedup.NewEngine(nil, &database.MockStore{
+		GetBookByIDFunc: func(id string) (*database.Book, error) {
+			started <- id
+			<-release
+			return nil, errors.New("probe: stop here")
+		},
+	}, nil, nil, nil, unified.DefaultScoreConfig())
+	if err != nil {
+		t.Fatalf("NewEngine: %v", err)
+	}
 	client := &taskstarttest.Client{}
-	s := &Server{dedupEngine: engine, taskClient: client.Provider(), bgCtx: t.Context()}
+	ctx, cancel := context.WithCancel(t.Context())
+	s := &Server{dedupEngine: engine, taskClient: client.Provider(), bgCtx: ctx}
 
 	s.fireDedupOnImport("book-1")
-	s.bgWG.Wait()
-
+	if running := s.bgWG.Running(); len(running) != 0 {
+		t.Fatalf("queueing a check started %v", running)
+	}
+	s.startDedupCheckQueue()
 	select {
-	case id := <-checked:
+	case id := <-started:
 		if id != "book-1" {
-			t.Fatalf("CheckBook ran for %s, want book-1", id)
+			t.Fatalf("checked %s, want book-1", id)
 		}
-	default:
-		t.Fatal("CheckBook did not run on the flag-off path")
+	case <-time.After(10 * time.Second):
+		t.Fatal("the queued check never ran")
+	}
+
+	cancel() // what a stop does, before it waits for bgWG
+	stopped := make(chan struct{})
+	go func() { s.bgWG.Wait(); close(stopped) }()
+	select {
+	case <-stopped:
+		t.Fatal("the stop did not wait for the running check")
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(release)
+	select {
+	case <-stopped:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the stop still waits after the check returned")
 	}
 	if got := client.Lines(); len(got) != 0 {
 		t.Fatalf("starts = %q with the flag off", got)

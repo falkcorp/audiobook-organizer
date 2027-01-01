@@ -336,6 +336,10 @@ var PerUserFieldNames = map[string]struct{}{
 	"read_status":  {},
 	"progress_pct": {},
 	"last_played":  {},
+
+	"user_rating_overall":     {},
+	"user_rating_story":       {},
+	"user_rating_performance": {},
 }
 
 // IsPerUserField reports whether f targets per-user state.
