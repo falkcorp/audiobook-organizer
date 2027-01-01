@@ -5,9 +5,11 @@ package metadata
 
 import (
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 
+	"github.com/falkcorp/audiobook-organizer/internal/authorjunk"
 	"github.com/falkcorp/audiobook-organizer/internal/personname"
 	"github.com/falkcorp/audiobook-organizer/internal/util"
 )
@@ -25,11 +27,48 @@ func (m *Metadata) creditedNarrator(artist, composer string) (name string, fromC
 	}
 	authors := util.SplitCreditNames(m.Artist)
 	for _, p := range util.SplitCreditNames(composer) {
-		if !personname.LooksLikePersonName(p) || anyPerson(authors, p) {
+		// "Writer, Ann" is how rippers file an author, never a narrator.
+		if strings.Contains(p, ",") || !personname.LooksLikePersonName(p) || namesCompany(p) || anyPerson(authors, p) {
 			return "", false
 		}
 	}
 	return composer, true
+}
+
+// companyWords mark a studio or label in a credit beside the ones authorjunk
+// knows: "Graphic Audio LLC.", "Harbour Books on Tape".
+var companyWords = map[string]bool{
+	"audio": true, "audiobook": true, "audiobooks": true, "books": true, "drama": true,
+	"entertainment": true, "graphicaudio": true, "inc": true, "library": true, "llc": true,
+	"ltd": true, "media": true, "press": true, "production": true, "productions": true, "publishers": true,
+	"publishing": true, "radio": true, "records": true, "studio": true, "studios": true, "theater": true, "theatre": true,
+}
+
+func namesCompany(name string) bool {
+	if personname.IsProductionCompany(name) || authorjunk.ClassifyName(name).Junk() {
+		return true
+	}
+	for w := range strings.FieldsSeq(authorjunk.Normalize(name)) {
+		if companyWords[w] {
+			return true
+		}
+	}
+	return false
+}
+
+// CheckComposerNarrator drops a narrator read from the composer tag when the
+// library knows every name in it better as an author: the file's author tags
+// then hold the series or the publisher, and the composer the author.
+func (m *Metadata) CheckComposerNarrator(ev NameEvidence) {
+	if !m.NarratorFromComposer || ev.IsRatherAuthor == nil {
+		return
+	}
+	for _, p := range util.SplitCreditNames(m.Narrator) {
+		if !ev.IsRatherAuthor(p) {
+			return
+		}
+	}
+	m.Narrator, m.NarratorFromComposer = "", false
 }
 
 // namesTheWork reports whether v is the book's title, album, series or grouping,
@@ -50,10 +89,41 @@ func partNumber(v string) (int, bool) {
 	return n, err == nil && n > 0 && strings.Trim(frac, "0") == ""
 }
 
+// setOfBooksRe matches a name for several books in one: "... Omnibus",
+// "... Box Set", "... Books 1-3".
+var setOfBooksRe = regexp.MustCompile(`(?i)\b(?:omnibus|box(?:ed)?[\s-]*set|books?\s*\d+\s*(?:-|–|to|thru|through|&|and)\s*\d+)\b`)
+
+// namesASetOfBooks reports whether the title or album names several books. The
+// number tag of such a file is its first book's, or its own among the sets.
+func (m *Metadata) namesASetOfBooks() bool {
+	return setOfBooksRe.MatchString(m.Title) || setOfBooksRe.MatchString(m.Album)
+}
+
+// fileVolumeRe is a whole number after a marker only a series uses. "Part 1" and
+// "Disc 1" may be a piece of the book, and "Book 8.5" is no whole number.
+var fileVolumeRe = regexp.MustCompile(`(?i)(?:\b(?:book|bk|vol(?:ume)?)\.?\s*|#)(\d{1,3})(\.\d|\d)?`)
+
+// fileVolume is the series number in the name of a file whose tags give all but
+// that number, or 0 when the name has none or gives several.
+func fileVolume(file string) int {
+	name := strings.TrimSuffix(filepath.Base(file), filepath.Ext(file))
+	m := fileVolumeRe.FindAllStringSubmatch(name, 2)
+	if len(m) != 1 || m[0][2] != "" || setOfBooksRe.MatchString(name) {
+		return 0
+	}
+	n, _ := strconv.Atoi(m[0][1])
+	return n
+}
+
 // onlyFolderName reports whether m holds nothing from file itself: a file with
 // no tags and no name of its own ("02.mp3") is titled with its folder's name as
 // it stands, year, author and rip details included. The folder parser reads that
-// name better.
+// name better, save for three fields without a year: "Star Wars - X-Wing - Solo
+// Command" may be series or author in any place, and then the whole is kept.
 func (m *Metadata) onlyFolderName(file string) bool {
-	return m.UsedFilenameFallback && len(m.AllTags) == 0 && m.Title == filepath.Base(filepath.Dir(file))
+	if !m.UsedFilenameFallback || len(m.AllTags) != 0 || m.Title != filepath.Base(filepath.Dir(file)) {
+		return false
+	}
+	f := splitDashFields(m.Title)
+	return f.n() < 3 || leadingYearSegRe.MatchString(f.segs[0])
 }

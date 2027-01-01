@@ -5,9 +5,11 @@ package foldernames
 
 import (
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/authority"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 )
@@ -238,6 +240,25 @@ func TestJudgeSeriesRow_Verdicts(t *testing.T) {
 	for name, real := range map[string]bool{"Brandon Sanderson": false, "Star Wars": true, "Rogue Merchant": true, "Empty Name": false} {
 		if snap.IsKnownSeries(name) != real {
 			t.Errorf("IsKnownSeries(%q) = %v, want %v", name, !real, real)
+		}
+	}
+}
+
+func TestSnapshot_IsRatherAuthor(t *testing.T) {
+	l := newLibrary(t)
+	l.author("Ann Writer")
+	for name, counts := range map[string][2]int{"Ben Writer": {9, 2}, "Ada Marsh": {3, 40}} {
+		key := authority.PersonKey(name)
+		raw := fmt.Sprintf(`{"fold":%q,"display":%q,"sources":["catalog"],"roles":{"author":{"count":%[3]d,"by_tier":{"A":%[3]d}},"narrator":{"count":%[4]d,"by_tier":{"A":%[4]d}}}}`,
+			strings.TrimPrefix(key, authority.PersonPrefix), name, counts[0], counts[1])
+		if err := l.store.SetRaw(key, []byte(raw)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	snap := l.snapshot()
+	for name, want := range map[string]bool{"Ann Writer": true, "Ben Writer": true, "Ada Marsh": false, "No One Known": false} {
+		if got := snap.IsRatherAuthor(name); got != want {
+			t.Errorf("IsRatherAuthor(%q) = %v, want %v", name, got, want)
 		}
 	}
 }

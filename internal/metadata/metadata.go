@@ -47,6 +47,9 @@ type Metadata struct {
 	Genre        string
 	Series       string
 	SeriesIndex  int
+	// NarratorFromComposer: no tag names the narrator, so Narrator is the
+	// composer. See CheckComposerNarrator.
+	NarratorFromComposer bool `json:"-"`
 	// SeriesIndexTagged: SeriesIndex is from a tag for the number, not read off
 	// the album, the title or the file name.
 	SeriesIndexTagged bool `json:"-"`
@@ -390,7 +393,7 @@ func BuildMetadataFromTag(m tag.Metadata, filePath string, metaLog logger.Logger
 	}
 	// Other rippers write the number to PART. Without a series tag it may count
 	// the parts of the book.
-	if part := getRawString(raw, "SERIES", "TXXX:SERIES"); part != "" && metadata.SeriesIndex == 0 {
+	if getRawString(raw, "SERIES", "TXXX:SERIES") != "" && metadata.SeriesIndex == 0 && !metadata.namesASetOfBooks() {
 		if idx, ok := partNumber(getRawString(raw, "PART", "TXXX:PART", "SERIES-PART", "TXXX:SERIES-PART")); ok {
 			metadata.SeriesIndex, metadata.SeriesIndexTagged = idx, true
 			seriesIndexSource = "raw.part"
@@ -486,7 +489,7 @@ func BuildMetadataFromTag(m tag.Metadata, filePath string, metaLog logger.Logger
 
 	if metadata.Narrator == "" {
 		if n, fromComposer := metadata.creditedNarrator(cleanTagValue(artistValue), cleanTagValue(composerValue)); n != "" {
-			metadata.Narrator = n
+			metadata.Narrator, metadata.NarratorFromComposer = n, fromComposer
 			source := artistSource
 			if fromComposer {
 				source = composerSource
@@ -495,7 +498,9 @@ func BuildMetadataFromTag(m tag.Metadata, filePath string, metaLog logger.Logger
 		}
 	}
 
-	if metadata.Title == "" || metadata.Artist == "" || metadata.Narrator == "" || metadata.Series == "" {
+	// The file's name is read for a book without a narrator tag, and may hold the
+	// series number as well. A composer that fills the gap does not change that.
+	if metadata.Title == "" || metadata.Artist == "" || metadata.Narrator == "" || metadata.NarratorFromComposer || metadata.Series == "" {
 		fallback := extractFromFilename(filePath)
 		fallbackUsed = true
 		if metadata.Title == "" && fallback.Title != "" {
@@ -517,6 +522,10 @@ func BuildMetadataFromTag(m tag.Metadata, filePath string, metaLog logger.Logger
 		}
 		if metadata.SeriesIndex == 0 && fallback.SeriesIndex > 0 {
 			metadata.SeriesIndex = fallback.SeriesIndex
+			seriesIndexSource = "filename pattern"
+		}
+	} else if metadata.SeriesIndex == 0 {
+		if metadata.SeriesIndex = fileVolume(filePath); metadata.SeriesIndex > 0 {
 			seriesIndexSource = "filename pattern"
 		}
 	}

@@ -2370,6 +2370,9 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 					if meta.Artist != "" {
 						books[idx].Author = meta.Artist
 					}
+					if meta.NarratorFromComposer { // loading the evidence reads the library
+						meta.CheckComposerNarrator(FolderNameEvidence())
+					}
 					if meta.Narrator != "" {
 						books[idx].Narrator = meta.Narrator
 					}

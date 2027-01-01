@@ -7,3 +7,6 @@
   where it names people other than the author.
 - A folder such as "1993 - Author - Title [48k 23;45;11 489MB]" with untagged
   files gives the title and the author, not its whole name as the title.
+- A composer is not taken for the narrator when it is written "Last, First",
+  names a company, or is known in the library as an author rather than a narrator.
+- A number tag on an omnibus or box set is no longer taken for its series number.
