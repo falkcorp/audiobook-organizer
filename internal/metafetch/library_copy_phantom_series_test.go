@@ -79,7 +79,7 @@ func TestEnsureLibraryCopy_AnOriginalWithADeletedSeriesGetsASyncedCopy(t *testin
 	require.NoError(t, err)
 	require.NotNil(t, orig.SeriesID)
 
-	copyBook := NewService(store).ensureLibraryCopy(orig)
+	copyBook, _ := NewService(store).ensureLibraryCopy(orig)
 	require.NotNil(t, copyBook)
 
 	got, err := store.GetBookByID(copyBook.ID)

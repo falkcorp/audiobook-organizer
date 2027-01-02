@@ -1203,6 +1203,9 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 	// it requires further decoupling — tracked under SERVER-LIFECYCLE-FLIP.
 	if server.dedupEngine != nil {
 		server.organizeService.SetOrganizeHooks(&serverOrganizeHooks{server: server})
+		if server.metadataFetchService != nil {
+			server.metadataFetchService.SetOrganizeHooks(&serverOrganizeHooks{server: server})
+		}
 		slog.Info("Organize collision hook wired via OrganizeService")
 	}
 

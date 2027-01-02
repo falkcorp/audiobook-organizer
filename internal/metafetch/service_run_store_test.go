@@ -35,6 +35,7 @@ var runStoreFieldClass = map[string]string{
 	"safeWriteDeps":           "copied",
 	"organizeOnce":            "own: built lazily over the gated store",
 	"organizeSvc":             "own: built lazily over the gated store",
+	"organizeHooks":           "left out: files a duplicate pair around the gate",
 	"tagWriter":               "left out: test hook of the file work",
 	"coverDownload":           "left out: test hook of the file work",
 	"libraryCopyMaker":        "left out: test hook of the file work",

@@ -213,3 +213,16 @@ func (e *LibraryCopyExistsError) Error() string {
 }
 
 func (e *LibraryCopyExistsError) Unwrap() error { return ErrLibraryCopyExists }
+
+// DuplicateFileError refuses to organize a book whose bytes another library
+// book already holds: it would put a second copy of them in the library.
+type DuplicateFileError struct {
+	BookID         string
+	DuplicateID    string
+	DuplicateTitle string
+	DuplicatePath  string
+}
+
+func (e *DuplicateFileError) Error() string {
+	return fmt.Sprintf("duplicate file already organized at: %s (%q, book %s)", e.DuplicatePath, e.DuplicateTitle, e.DuplicateID)
+}

@@ -111,7 +111,7 @@ func TestOrganizeBook_InRootBookIsStillRefusedWhenTheTwinHoldsTheTarget(t *testi
 
 		_, _, err := p.f.organizer(p.spy).OrganizeBook(p.a)
 
-		want := "duplicate file already organized at: " + p.b.FilePath
+		want := (&DuplicateFileError{DuplicateID: p.b.ID, DuplicateTitle: p.b.Title, DuplicatePath: p.b.FilePath}).Error()
 		if err == nil || err.Error() != want {
 			t.Fatalf("OrganizeBook(a) = %v; want %q", err, want)
 		}

@@ -77,7 +77,7 @@ func TestEnsureLibraryCopy_EmptyOrganizeIsNotSuccess(t *testing.T) {
 	require.True(t, svc.isProtectedPath(book.FilePath),
 		"test precondition: the book must be on a protected path or ensureLibraryCopy returns early")
 
-	got := svc.ensureLibraryCopy(book)
+	got, _ := svc.ensureLibraryCopy(book)
 
 	assert.Nil(t, got, "an organize that copied nothing must not produce a library-copy book record")
 

@@ -494,9 +494,10 @@ func (mfs *Service) WithBookFilesLocked(id string, fn func(book *database.Book) 
 // which is resolveOrganizedFilePath's fallback for a row a scan added
 // mid-organize -- would make every step skip without a word, so it is an error.
 func (mfs *Service) createUsableLibraryCopy(id string, book *database.Book) (*database.Book, error) {
-	created := mfs.ensureLibraryCopy(book)
-	if created == nil {
-		return nil, fmt.Errorf("apply file work for book %s: could not create its library copy; no audio files were written", id)
+	created, err := mfs.ensureLibraryCopy(book)
+	if err != nil {
+		mfs.recordDuplicateFile(id, err)
+		return nil, fmt.Errorf("apply file work for book %s: could not create its library copy; no audio files were written: %w", id, err)
 	}
 	fresh, err := mfs.db.GetBookByID(id)
 	if err != nil {
@@ -520,6 +521,28 @@ func (mfs *Service) createUsableLibraryCopy(id string, book *database.Book) (*da
 		cause = fmt.Sprintf("another library copy, %s, is found first", found.ID)
 	}
 	return nil, fmt.Errorf("apply file work for book %s: library copy %s was created but is not usable (%s); no audio files were written", id, created.ID, cause)
+}
+
+// recordDuplicateFile puts "this book is a duplicate, and of which one" in the
+// book's activity when that is why it got no library copy. Most applies answer
+// before their file work runs, so for them this is where the reason shows; a
+// batch also carries it in the book's result.
+func (mfs *Service) recordDuplicateFile(id string, err error) {
+	dup, ok := errors.AsType[*organizer.DuplicateFileError](err)
+	if !ok || mfs.activityService == nil {
+		return
+	}
+	if err := mfs.activityService.Record(database.ActivityEntry{
+		Tier:    "change",
+		Type:    "duplicate_file",
+		Level:   "warn",
+		Source:  "background",
+		BookID:  id,
+		Summary: fmt.Sprintf("Match saved, but the book was not added to the library: it is a duplicate of %q, which has the same file", dup.DuplicateTitle),
+		Details: map[string]any{"duplicate_of": dup.DuplicateID, "duplicate_path": dup.DuplicatePath},
+	}); err != nil {
+		slog.Warn("duplicate file not recorded in the activity log", "id", logger.SanitizeLogValue(id), "error", err)
+	}
 }
 
 // FinishApplyFileWork is the ONE file-side sequel to a metadata apply, shared by
