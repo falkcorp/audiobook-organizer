@@ -37,6 +37,15 @@ func personCredits(tags ...*string) (narrator string) {
 // numberedLabelRe is a place in the recording: "Disc 11", "Track01".
 var numberedLabelRe = regexp.MustCompile(`(?i)^\s*(?:track|disc|disk|cd|side|tape|chapter|part)\s*\d+\s*$`)
 
+// taggedReader is a NARRATEDBY tag's value when it names people. Tagging tools
+// have left "ARRATEDBY" and the studio in it.
+func taggedReader(v string) string {
+	if v = cleanTagValue(v); namesPeople(v) {
+		return v
+	}
+	return ""
+}
+
 func namesPeople(credit string) bool {
 	people := util.SplitCreditNames(credit)
 	return len(people) > 0 && !slices.ContainsFunc(people, func(p string) bool { return !personname.LooksLikePersonName(p) || namesCompany(p) })
@@ -62,7 +71,9 @@ var (
 	// bracketSeriesRe is a series and number behind a book's name: "Low Tide
 	// (Lantern Files 7)".
 	bracketSeriesRe = regexp.MustCompile(`\S\s*[(\[]([^()\[\]]*\pL[^()\[\]]*?)[\s,]+#?(\d{1,3})(?:\.\d+)?[)\]]\s*$`)
-	seriesLabelRe   = regexp.MustCompile(`(?i)^\s*series\s*:\s*`)
+	// countFrontRe is the front of a count: "5 of" in "Low Tide (5 of 5)".
+	countFrontRe  = regexp.MustCompile(`(?i)\d\s*of$`)
+	seriesLabelRe = regexp.MustCompile(`(?i)^\s*series\s*:\s*`)
 )
 
 // guessedSeriesName is a series guessed from an album or title without what
@@ -79,13 +90,16 @@ func guessedSeriesName(guess string) (name string, position int) {
 	}
 	if m := bracketSeriesRe.FindStringSubmatch(name); m != nil {
 		_, why := personname.IsPlausibleAuthorName(m[1])
-		if why != personname.RejectStructural && !IsJunkSeriesBase(m[1]) {
+		if why != personname.RejectStructural && !IsJunkSeriesBase(m[1]) && !countFrontRe.MatchString(m[1]) {
 			position, _ = strconv.Atoi(m[2])
 			return strings.TrimSpace(m[1]), position
 		}
 	}
 	if i := strings.LastIndexAny(name, "(["); i > 0 && !strings.ContainsAny(name[i:], ")]") {
-		if s := trimSeriesDelimiters(name[i:]); hasLetter(s) && !IsJunkSeriesBase(s) {
+		front, s := trimSeriesDelimiters(name[:i]), trimSeriesDelimiters(name[i:])
+		if authorjunk.IsGenreTagline(seriesTailRe.ReplaceAllString(s, "$1")) && front != "" { // "Lantern Files (A LitRPG Series"
+			name = front
+		} else if hasLetter(s) && !IsJunkSeriesBase(s) {
 			name = s
 		}
 	}
@@ -101,7 +115,7 @@ func (m *Metadata) creditedNarrator(artist, composer string) (name string, fromC
 		return artist, false
 	}
 	// Beside a studio the composer is the writer or the composer of the music.
-	if composer == "" || m.Artist == "" || m.namesTheWork(composer) || namesCompany(m.Artist) {
+	if composer == "" || m.Artist == "" || m.namesTheWork(composer) || namesStudio(m.Artist) {
 		return "", false
 	}
 	authors := util.SplitCreditNames(m.Artist)
@@ -124,7 +138,13 @@ var companyWords = map[string]bool{
 }
 
 func namesCompany(name string) bool {
-	if personname.IsProductionCompany(name) || authorjunk.ClassifyName(name).Junk() {
+	return authorjunk.ClassifyName(name).Junk() || namesStudio(name)
+}
+
+// namesStudio is namesCompany without the other values that are no person: a
+// series or "uncredited" in the author tag says nothing about the composer.
+func namesStudio(name string) bool {
+	if personname.IsProductionCompany(name) {
 		return true
 	}
 	for w := range strings.FieldsSeq(authorjunk.Normalize(name)) {

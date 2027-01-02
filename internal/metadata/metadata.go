@@ -274,7 +274,7 @@ func BuildMetadataFromTag(m tag.Metadata, filePath string, metaLog logger.Logger
 		fieldCandidate{value: getRawString(raw, "NARRATOR", "Narrator", "TXXX:NARRATOR", "TXXX:Narrator", "©nrt", "\xa9nrt"), source: "raw.narrator"},
 		fieldCandidate{value: getRawString(raw, "PERFORMER", "Performer", "TXXX:PERFORMER", "TXXX:Performer"), source: "raw.performer"},
 		fieldCandidate{value: getRawString(raw, "READER", "Reader", "TXXX:READER", "TXXX:Reader"), source: "raw.reader"},
-		fieldCandidate{value: getRawString(raw, "NARRATEDBY", "TXXX:NARRATEDBY", "NARRATED BY", "NARRATED_BY"), source: "raw.narratedby"},
+		fieldCandidate{value: taggedReader(getRawString(raw, "NARRATEDBY", "TXXX:NARRATEDBY", "NARRATED BY", "NARRATED_BY")), source: "raw.narratedby"},
 	)
 	if n := personCredits(&albumArtistValue, &artistValue, &composerValue); narratorValue == "" && n != "" {
 		narratorValue, narratorSource = n, "read-by credit"

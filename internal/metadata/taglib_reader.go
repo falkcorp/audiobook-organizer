@@ -71,8 +71,10 @@ func BuildMetadataFromTaglibMap(tags map[string][]string, filePath string, metaL
 	// Narrator precedence, shared with BuildMetadataFromTag: the explicit
 	// NARRATOR tag first, then PERFORMER, then READER (keys are matched
 	// case-insensitively).
-	narratorTag := get("NARRATOR", "TXXX:NARRATOR", "©NRT", "PERFORMER", "TXXX:PERFORMER", "READER", "TXXX:READER",
-		"NARRATEDBY", "TXXX:NARRATEDBY", "NARRATED BY", "NARRATED_BY")
+	narratorTag := get("NARRATOR", "TXXX:NARRATOR", "©NRT", "PERFORMER", "TXXX:PERFORMER", "READER", "TXXX:READER")
+	if narratorTag == "" {
+		narratorTag = taggedReader(get("NARRATEDBY", "TXXX:NARRATEDBY", "NARRATED BY", "NARRATED_BY"))
+	}
 	creditNarrator := personCredits(&albumArtist, &artist, &composer)
 	switch {
 	case albumArtist != "":
