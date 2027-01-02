@@ -44,10 +44,8 @@ func rbfSwapGate(env rbfEnv, rp rbfRepoint, row *database.BookFile, owners []str
 	case len(owners) != 1 || owners[0] != rp.SwapWithRowID:
 		return fmt.Sprintf("new_path is owned by row(s) %v, not by swap_with_row_id alone", owners)
 	}
-	for _, c := range claims[filepath.Clean(row.FilePath)] {
-		if c.RowID != row.ID {
-			return "another row also records the row's file, so a swap would leave two rows on it: " + c.RowID
-		}
+	if reason := rbfSwapOthersGate(env, rp, row, claims, r); reason != "" {
+		return reason
 	}
 	holder, err := env.store.GetBookFileByID(rp.SwapWithBookID, rp.SwapWithRowID)
 	switch {
@@ -76,6 +74,36 @@ func rbfSwapGate(env rbfEnv, rp rbfRepoint, row *database.BookFile, owners []str
 	}
 	r.SwapRowID, r.SwapBookID, r.SwapBookTitle = rp.SwapWithRowID, rp.SwapWithBookID, other.Title
 	r.SwapBookPathMove = rbfFilePathKey(other.FilePath) == rbfFilePathKey(rp.NewPath)
+	return ""
+}
+
+// rbfSwapOthersGate looks at the rows beside row that record its iTunes file.
+// Those of other hidden or trashed entries stay: the file had them and row, and
+// has them and the holder's row afterwards. A swap is refused when one belongs to
+// a listed book, which would share its file with a hidden entry instead of a
+// listed one, or to either book of the swap, which would keep the iTunes file or
+// play the same audio twice.
+func rbfSwapOthersGate(env rbfEnv, rp rbfRepoint, row *database.BookFile, claims map[string][]rbfClaim, r *rbfResult) string {
+	kept := 0
+	for _, c := range claims[filepath.Clean(row.FilePath)] {
+		if c.RowID == row.ID {
+			continue
+		}
+		if c.BookID == rp.BookID || c.BookID == rp.SwapWithBookID {
+			return "another row of one of the two books also records the row's file: " + c.RowID
+		}
+		b, err := env.store.GetBookByID(c.BookID)
+		if err != nil {
+			return fmt.Sprintf("read book %s, which also records the row's file: %v", c.BookID, err)
+		}
+		if rbfListed(b) {
+			return fmt.Sprintf("another listed book (%s) also records the row's file", c.BookID)
+		}
+		kept++
+	}
+	if kept > 0 {
+		r.addWarning(fmt.Sprintf("%d row(s) of other hidden or trashed entries also record the iTunes file; they are left unchanged", kept))
+	}
 	return ""
 }
 
