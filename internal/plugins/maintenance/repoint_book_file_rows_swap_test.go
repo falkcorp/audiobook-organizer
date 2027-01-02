@@ -114,6 +114,50 @@ func TestRepointSwap_TakesTheFileFromATrashedEntry(t *testing.T) {
 	requireRBFHeld(t, f, f.newPath, itunes)
 }
 
+const rbfThirdRow = "01RBFTHIRD00000000000000AG"
+
+// rbfThirdEntry adds an entry whose row also records path.
+func rbfThirdEntry(t *testing.T, f rbfFixture, path string, listed bool) {
+	t.Helper()
+	state, book := "organized", "01RBFTHIRDBOOK000000000000"
+	_, err := f.s.CreateBook(&database.Book{ID: book, Title: "A third one", FilePath: path, IsPrimaryVersion: &listed, LibraryState: &state})
+	require.NoError(t, err)
+	require.NoError(t, f.s.CreateBookFile(&database.BookFile{ID: rbfThirdRow, BookID: book, FilePath: path}))
+}
+
+// The iTunes file already had the row of another hidden entry beside the listed
+// book's: that one stays, whichever row the path index answers with.
+func TestRepointSwap_LeavesOtherHiddenEntriesOnTheITunesFile(t *testing.T) {
+	f, it, itunes := newRBFSwapFixture(t)
+	rbfThirdEntry(t, f, itunes, false)
+	check := func(listed, hidden string) {
+		t.Helper()
+		require.Equal(t, listed, rbfRowAt(t, f, f.book, f.row).FilePath)
+		require.Equal(t, hidden, rbfRowAt(t, f, rbfOtherBook, rbfHolderRow).FilePath)
+		third, err := f.s.GetBookFileByID("01RBFTHIRDBOOK000000000000", rbfThirdRow)
+		require.NoError(t, err)
+		require.Equal(t, itunes, third.FilePath)
+		for _, path := range []string{listed, hidden} {
+			got, err := f.s.GetBookFileByPath(path)
+			require.NoError(t, err)
+			require.NotNil(t, got, path)
+			require.Equal(t, path, got.FilePath)
+		}
+	}
+
+	rep := runRBF(t, f.s, true, &opIDReporter{id: rbfUndoneRun}, it)
+	require.Equal(t, 1, rep.Repointed, rep.Repoints[0].Reason+rep.Repoints[0].Error)
+	require.Contains(t, rep.Repoints[0].Warnings, "1 row(s) of other hidden or trashed entries also record the iTunes file; they are left unchanged")
+	check(f.newPath, itunes)
+	lib, err := f.s.GetBookFileByPath(f.newPath)
+	require.NoError(t, err)
+	require.Equal(t, f.row, lib.ID)
+
+	rep = runRBFUndo(t, f.s, true, rbfUndoRun, rbfUndoneRun, f.row, rbfHolderRow)
+	require.Equal(t, 2, rep.Undone, rep.Repoints)
+	check(itunes, f.newPath)
+}
+
 func TestRepointSwap_Refusals(t *testing.T) {
 	modifyBook := func(t *testing.T, f rbfFixture, id string, fn func(*database.Book)) {
 		_, err := f.s.ModifyBook(id, func(b *database.Book) error { fn(b); return nil })
@@ -140,9 +184,12 @@ func TestRepointSwap_Refusals(t *testing.T) {
 		"a second owner": {func(t *testing.T, f rbfFixture, _ *rbfRepoint, _ string) {
 			require.NoError(t, f.s.CreateBookFile(&database.BookFile{ID: "01RBFSECOND00000000000000AF", BookID: rbfOtherBook, FilePath: f.newPath}))
 		}, "not by swap_with_row_id alone"},
-		"another row on the iTunes file": {func(t *testing.T, f rbfFixture, _ *rbfRepoint, itunes string) {
+		"the other entry also has the iTunes file": {func(t *testing.T, f rbfFixture, _ *rbfRepoint, itunes string) {
 			require.NoError(t, f.s.CreateBookFile(&database.BookFile{ID: "01RBFSECOND00000000000000AF", BookID: rbfOtherBook, FilePath: itunes}))
-		}, "would leave two rows"},
+		}, "one of the two books"},
+		"another listed book has the iTunes file": {func(t *testing.T, f rbfFixture, _ *rbfRepoint, itunes string) {
+			rbfThirdEntry(t, f, itunes, true)
+		}, "another listed book"},
 		"other audio": {func(t *testing.T, f rbfFixture, _ *rbfRepoint, _ string) {
 			writeRBFFile(t, f.newPath, rbfMP3(90, 'b', 0x56))
 		}, "not proven to hold the same audio"},
