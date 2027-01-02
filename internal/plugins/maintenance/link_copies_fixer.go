@@ -137,8 +137,9 @@ const (
 // listening progress on more than one copy, which is a person's choice. Also a
 // kept copy that is shorter than another and has files marked missing, and an
 // unlisted version that is longer than the kept copy: either may be the only
-// whole one. When one copy was listened to, that copy stays listed, so nobody
-// loses a place.
+// whole one. A listed copy under books/itunes/** holds the set; an unlisted
+// version there moves with its group, in the database only. When one copy was
+// listened to, that copy stays listed, so nobody loses a place.
 //
 // CONCURRENCY. The plan is a bounded pool over disjoint sets of books; a worker
 // writes only its own row slot and nothing is written to a book.
@@ -152,6 +153,12 @@ type linkCopiesFixer struct {
 func newLinkCopiesFixer(p *Plugin) *linkCopiesFixer { return &linkCopiesFixer{p: p} }
 
 var _ repairs.Fixer = (*linkCopiesFixer)(nil)
+
+// ITunesDatabaseOnly: the apply writes a book's version group and main-version
+// flag, never a file. The framework would refuse every set with an unlisted
+// version under books/itunes/** in a group that moves; decide, which runs at
+// plan and again at apply, holds the sets where a listed copy is there.
+func (f *linkCopiesFixer) ITunesDatabaseOnly() bool { return true }
 
 func (f *linkCopiesFixer) ID() string    { return linkCopiesFixerID }
 func (f *linkCopiesFixer) Title() string { return "Link copies of the same book" }
@@ -616,6 +623,27 @@ func lcCores(files []database.BookFile) []database.BookFileCore {
 	return out
 }
 
+// listedITunes says which listed copy has a file under books/itunes/**, missing
+// ones included, "" when none has. An unlisted version there may move with its
+// group: it is never the copy kept.
+func (r *lcReads) listedITunes(copies []*lcCopy, books map[string]*database.Book) (string, error) {
+	for _, c := range copies {
+		id := c.core.ID
+		files, err := r.store.GetBookFiles(id)
+		if err != nil {
+			return "", fmt.Errorf("read files of %s: %w", id, err)
+		}
+		paths := []string{books[id].FilePath}
+		for _, f := range files {
+			paths = append(paths, f.FilePath)
+		}
+		if kind, why := repairs.GuardBookPathsWith(nil, id, paths, ""); kind == repairs.SkipITunes {
+			return why, nil
+		}
+	}
+	return "", nil
+}
+
 // decide reads the copies in ids and decides their row. rowID keeps the planned
 // row's id on a re-plan, so a different winner shows as a change.
 func (r *lcReads) decide(ctx context.Context, ids []string, rowID string) (repairs.Row, error) {
@@ -654,6 +682,9 @@ func (r *lcReads) decide(ctx context.Context, ids []string, rowID string) (repai
 	}
 	if len(copies) > lcMaxCopies {
 		return smHeld(row, lcSkipTooMany, fmt.Sprintf("%d listed books look like one recording, too many to join at once", len(copies))), nil
+	}
+	if why, err := r.listedITunes(copies, books); err != nil || why != "" {
+		return smHeld(row, repairs.SkipITunes, why), err
 	}
 	if kind, why := r.contradiction(&row, copies); kind != "" {
 		return smHeld(row, kind, why), nil

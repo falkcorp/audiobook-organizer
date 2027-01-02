@@ -16,7 +16,9 @@ import (
 // re-points, merges or retires anything keeps the guard; one that writes only
 // database details implements repairs.ITunesDatabaseOnly.
 // version-group-primary-repair does too, with its own narrower guard: it never
-// writes an iTunes book, but may pick a library copy beside one. A new fixer fails here
+// writes an iTunes book, but may pick a library copy beside one. So does
+// link-copies: it holds a listed iTunes copy, but moves an unlisted one to
+// another version group. A new fixer fails here
 // until it is placed.
 func TestITunesGuard_EveryFixerIsPlaced(t *testing.T) {
 	keepsGuard := []string{
@@ -27,7 +29,6 @@ func TestITunesGuard_EveryFixerIsPlaced(t *testing.T) {
 		"maintenance.partial-download-copies",
 		"maintenance.stale-merge-marks",
 		"maintenance.hidden-copies",
-		"maintenance.link-copies",
 		"retired-versions",
 		// Point a book or a file record at another path.
 		"reconcile.missing-files",
