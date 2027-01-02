@@ -2986,19 +2986,21 @@ func (s *PebbleStore) UpdateBookFileHashes(id, originalHash, postMetadataHash, f
 	unlock := s.lockBookFile(id)
 	var (
 		bookID string
-		notify bool
+		notify hashNotify
 	)
 	// Deferred for the same reason as in updateBookFile: a panic must not
 	// leave the stripe held.
 	defer func() {
 		unlock()
-		if notify {
-			s.notifyBookFileChange(bookID)
+		if notify != hashNotifyNone {
+			s.notifyBookFileChangeKeeping(bookID, notify == hashNotifySize)
 		}
 	}()
 	var err error
 	bookID, notify, err = s.updateBookFileHashesLocked(id, originalHash, postMetadataHash, fileHash, fileSize)
-	notify = notify && bookFileApplied(err) // see updateBookFile
+	if !bookFileApplied(err) { // see updateBookFile
+		notify = hashNotifyNone
+	}
 	return err
 }
 
@@ -3007,7 +3009,7 @@ func (s *PebbleStore) UpdateBookFileHashes(id, originalHash, postMetadataHash, f
 // concurrent-writer test; nil in production.
 var updateBookFileHashesReadHook func()
 
-func (s *PebbleStore) updateBookFileHashesLocked(id, originalHash, postMetadataHash, fileHash string, fileSize int64) (string, bool, error) {
+func (s *PebbleStore) updateBookFileHashesLocked(id, originalHash, postMetadataHash, fileHash string, fileSize int64) (string, hashNotify, error) {
 	// Find the file across all books via the secondary id index. Each attempt
 	// reads the row afresh and re-applies the hashes to it: the file stripe does
 	// not serialise this read against writers that take none (batch upserts, a
@@ -3015,7 +3017,8 @@ func (s *PebbleStore) updateBookFileHashesLocked(id, originalHash, postMetadataH
 	// compares the stored bytes with these (commitBookFileBatch), and a row
 	// that changed gets the hashes on top of the change, not the other way round.
 	bookID := ""
-	notify, err := rmwBookFile(&bookID, id, func() (bool, error) {
+	notify := hashNotifyNone
+	_, err := rmwBookFile(&bookID, id, func() (bool, error) {
 		old, raw, err := s.readBookFileRowByIDIndex(id, "UpdateBookFileHashes")
 		if err != nil {
 			return false, err
@@ -3045,7 +3048,8 @@ func (s *PebbleStore) updateBookFileHashesLocked(id, originalHash, postMetadataH
 		// projection must see the new hash too; the raw Set this replaced refreshed
 		// neither. The row is the stored row, so the replace-mode merge inside
 		// restores nothing it needs.
-		return s.writeHashesOver(old, raw, &bf)
+		notify, err = s.writeHashesOver(old, raw, &bf)
+		return notify != hashNotifyNone, err
 	})
 	return bookID, notify, err
 }
@@ -3056,12 +3060,12 @@ func (s *PebbleStore) SetBookFileHash(id, hash string) error {
 	unlock := s.lockBookFile(id)
 	var (
 		bookID string
-		notify bool
+		notify hashNotify
 	)
 	defer func() {
 		unlock()
-		if notify {
-			s.notifyBookFileChange(bookID)
+		if notify != hashNotifyNone {
+			s.notifyBookFileChangeKeeping(bookID, notify == hashNotifySize)
 		}
 	}()
 	// Each attempt reads the row afresh and sets the hash on it; the commit
@@ -3072,7 +3076,7 @@ func (s *PebbleStore) SetBookFileHash(id, hash string) error {
 	// maxStageRetries lost races it returns a *BookFileConflictError
 	// (errors.Is ErrBookFileConflict) and writes nothing.
 	var uerr error
-	notify, uerr = rmwBookFile(&bookID, id, func() (bool, error) {
+	_, uerr = rmwBookFile(&bookID, id, func() (bool, error) {
 		old, raw, err := s.readBookFileRowByIDIndex(id, "SetBookFileHash")
 		if err != nil {
 			return false, err
@@ -3094,27 +3098,42 @@ func (s *PebbleStore) SetBookFileHash(id, hash string) error {
 		// book_file_orig_hash:) and the memdb projection must see them. The raw
 		// Set this replaced refreshed neither, so GetBookBySegmentFileHash missed
 		// every hash extract-wav-clips recorded.
-		return s.writeHashesOver(old, raw, &bf)
+		notify, err = s.writeHashesOver(old, raw, &bf)
+		return notify != hashNotifyNone, err
 	})
-	notify = notify && bookFileApplied(uerr) // see updateBookFile
+	if !bookFileApplied(uerr) { // see updateBookFile
+		notify = hashNotifyNone
+	}
 	return uerr
 }
 
+// hashNotify is what a hash write asks of its book's aggregates.
+type hashNotify int
+
+const (
+	hashNotifyNone hashNotify = iota
+	hashNotifySize            // the size moved, no file's length did
+	hashNotifyAll             // which rows count may have changed
+)
+
 // writeHashesOver commits a hash-and-size rewrite of old (read as raw) and reports
-// whether the book's aggregates need a recompute. The generic recompute is off
+// which of the book's aggregates need a recompute. The generic recompute is off
 // (updateBookFileOver's recomputeAggregates false): a hash write that changes
-// Duration, FileSize or BookID still triggers it there, but a hash alone does
-// so only when it can change an equality between two of the book's rows, which
+// FileSize still triggers it there, but a hash alone does so only when it can
+// change an equality between two of the book's rows, which
 // hashWriteMovesAggregate decides. Fresh, unrelated hashes at an unchanged size
-// therefore cost no recompute, while a new size, or a hash
+// therefore cost no recompute; a new size recomputes the size alone; and a hash
 // that makes a missing row the repoint duplicate of a present one (or breaks
 // that pairing) leaves Book.Duration correct.
-func (s *PebbleStore) writeHashesOver(old *BookFile, raw []byte, bf *BookFile) (bool, error) {
-	notify, err := s.updateBookFileOver(old, raw, bf, bookFileMergeReplace, false, nil)
-	if !notify && bookFileApplied(err) && s.hashWriteMovesAggregate(old, bf) {
-		notify = true
+func (s *PebbleStore) writeHashesOver(old *BookFile, raw []byte, bf *BookFile) (hashNotify, error) {
+	moved, err := s.updateBookFileOver(old, raw, bf, bookFileMergeReplace, false, nil)
+	switch {
+	case bookFileApplied(err) && s.hashWriteMovesAggregate(old, bf):
+		return hashNotifyAll, err
+	case moved:
+		return hashNotifySize, err
 	}
-	return notify, err
+	return hashNotifyNone, err
 }
 
 // ClearAllAcoustIDFingerprints wipes AcoustIDSeg0..6 on every BookFile and
