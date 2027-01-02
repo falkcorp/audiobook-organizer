@@ -48,6 +48,10 @@ type NameEvidence struct {
 	// nil means no such evidence. A franchise the owner curates (internal/franchise: Doctor
 	// Who, Big Finish, Torchwood) is a series without it.
 	IsKnownSeries func(name string) bool
+	// WritesOutsideOwnSeries reports whether the library has more books by an
+	// author of that name outside a series of the same name than that series has
+	// by others. nil means no such evidence.
+	WritesOutsideOwnSeries func(name string) bool
 	// Path is the book's file or folder path. A leading segment equal to an
 	// ancestor folder's name is that folder's author or series: an author
 	// when person evidence or a person-name shape says so ("Brandon
@@ -625,9 +629,17 @@ func (ev NameEvidence) authorAfterYear(name string, byShape bool) bool {
 }
 
 // IsSeriesName reports whether name is a franchise or a series of the library,
-// and no author the authority lists know.
+// and no author: none the authority lists know, and no person with books of
+// their own beside a series row that carries their name.
 func (ev NameEvidence) IsSeriesName(name string) bool {
-	return name != "" && !ev.knownAuthor(name) && (franchise.Matches(name) || ev.IsKnownSeries != nil && ev.IsKnownSeries(name))
+	if name == "" || ev.knownAuthor(name) {
+		return false
+	}
+	if franchise.Matches(name) {
+		return true
+	}
+	return ev.IsKnownSeries != nil && ev.IsKnownSeries(name) &&
+		!(ev.WritesOutsideOwnSeries != nil && looksLikeFolderAuthor(name) && ev.WritesOutsideOwnSeries(name))
 }
 
 // isKnownPerson reports whether name is one of the book's people or a known
