@@ -12,6 +12,7 @@ import (
 	"github.com/dhowden/tag"
 	"github.com/falkcorp/audiobook-organizer/internal/authorjunk"
 	"github.com/falkcorp/audiobook-organizer/internal/personname"
+	"github.com/falkcorp/audiobook-organizer/internal/titleutil"
 	"github.com/falkcorp/audiobook-organizer/internal/util"
 )
 
@@ -57,10 +58,58 @@ func namesCompany(name string) bool {
 	return false
 }
 
-// CheckComposerNarrator drops a narrator read from the composer tag when the
+// NeedsLibrary reports whether CheckWithLibrary has anything to check.
+func (m *Metadata) NeedsLibrary(file string) bool {
+	return m.NarratorFromComposer || m.hasNoBookTags() && fullerFolderName(m.Title, filepath.Dir(file)) != ""
+}
+
+// CheckWithLibrary corrects what the tags and name of file alone got wrong and
+// the library knows: an author taken for the narrator, and the name of a series
+// taken for the title.
+func (m *Metadata) CheckWithLibrary(ev NameEvidence, file string) {
+	m.checkComposerNarrator(ev)
+	if m.hasNoBookTags() {
+		if t := ev.titleOfSeriesFile(m.Title, filepath.Dir(file)); t != "" {
+			m.Title = t
+		}
+	}
+}
+
+// fileNumberRe is a file's number before or behind its name: "01 - Lantern
+// Files", "Lantern Files 01".
+var fileNumberRe = regexp.MustCompile(`^\d{1,3}\s*[-–._ ]\s*|[\s_(-]+\d{1,3}\)?$`)
+
+func withoutFileNumber(title string) string {
+	return strings.TrimSpace(fileNumberRe.ReplaceAllString(titleutil.StripChapterSuffix(title), ""))
+}
+
+// fullerFolderName is dir's own name when it holds title and more: "Lantern Files
+// - Low Tide" for "Lantern Files 01". Else it is "".
+func fullerFolderName(title, dir string) string {
+	folder, title := filepath.Base(dir), strings.ToLower(withoutFileNumber(title))
+	if title == "" || !strings.Contains(strings.ToLower(folder), title) || strings.EqualFold(withoutFileNumber(folder), title) {
+		return ""
+	}
+	return folder
+}
+
+// titleOfSeriesFile is the title of an untagged book in dir whose files are
+// named only for its series: the folder's name, if that says more. Else "".
+func (ev NameEvidence) titleOfSeriesFile(title, dir string) string {
+	if !ev.isSeriesName(withoutFileNumber(title)) {
+		return ""
+	}
+	return fullerFolderName(title, dir)
+}
+
+func (m *Metadata) hasNoBookTags() bool {
+	return m.untagged || m.UsedFilenameFallback && len(m.AllTags) == 0
+}
+
+// checkComposerNarrator drops a narrator read from the composer tag when the
 // library knows every name in it better as an author: the file's author tags
 // then hold the series or the publisher, and the composer the author.
-func (m *Metadata) CheckComposerNarrator(ev NameEvidence) {
+func (m *Metadata) checkComposerNarrator(ev NameEvidence) {
 	if !m.NarratorFromComposer || ev.IsRatherAuthor == nil {
 		return
 	}
@@ -191,7 +240,7 @@ func fileVolume(file string) int {
 // name better, save for three fields without a year: "Star Wars - X-Wing - Solo
 // Command" may be series or author in any place, and then the whole is kept.
 func (m *Metadata) onlyFolderName(file string) bool {
-	if !m.UsedFilenameFallback || !m.untagged && len(m.AllTags) != 0 || m.Title != filepath.Base(filepath.Dir(file)) {
+	if !m.UsedFilenameFallback || !m.hasNoBookTags() || m.Title != filepath.Base(filepath.Dir(file)) {
 		return false
 	}
 	f := splitDashFields(m.Title)

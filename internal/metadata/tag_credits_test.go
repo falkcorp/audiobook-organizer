@@ -83,7 +83,7 @@ func TestCheckComposerNarrator(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			m := Metadata{Narrator: tc.narrator, NarratorFromComposer: tc.composer}
-			m.CheckComposerNarrator(tc.ev)
+			m.checkComposerNarrator(tc.ev)
 			require.Equal(t, tc.want, m.Narrator)
 		})
 	}
@@ -214,4 +214,53 @@ func TestNamesSetOfBooks(t *testing.T) {
 	} {
 		require.Equal(t, want, [2]bool{NamesSetOfBooks(name), namesBookRange(name)}, name)
 	}
+}
+
+// Files named only for their series take the folder's name, which says more.
+func TestUntaggedFilesNamedForTheirSeries(t *testing.T) {
+	const full = "Lantern Files - Harbour Wing - Low Tide"
+	ev := NameEvidence{IsKnownSeries: func(n string) bool { return n == "Lantern Files" }}
+	for name, tc := range map[string]struct {
+		folder, file, want string
+		ev                 NameEvidence
+	}{
+		"number behind":   {full, "Lantern Files 01.mp3", full, ev},
+		"number in front": {full, "01 - Lantern Files.mp3", full, ev},
+		"no number":       {full, "Lantern Files.mp3", full, ev},
+		"own title":       {full, "Low Tide.mp3", "Low Tide", ev},
+		"not a series":    {full, "Lantern Files.mp3", "Lantern Files", NameEvidence{}},
+		"other folder":    {"incoming", "Lantern Files.mp3", "Lantern Files", ev},
+		"series folder":   {"Lantern Files", "Lantern Files.mp3", "Lantern Files", ev},
+	} {
+		for kind, body := range map[string][]byte{"no tags": []byte("x"), "encoder tag": encoderTagOnly} {
+			t.Run(name+"/"+kind, func(t *testing.T) {
+				dir := filepath.Join(t.TempDir(), tc.folder)
+				require.NoError(t, os.MkdirAll(dir, 0o755))
+				file := filepath.Join(dir, tc.file)
+				require.NoError(t, os.WriteFile(file, body, 0o644))
+				m, err := ExtractMetadata(file, nil)
+				require.NoError(t, err)
+				m.CheckWithLibrary(tc.ev, file)
+				require.Equal(t, tc.want, m.Title)
+				bm, err := AssembleBookMetadataWith(dir, file, 1, 0, tc.ev)
+				require.NoError(t, err)
+				require.Equal(t, tc.want, bm.Title)
+			})
+		}
+	}
+}
+
+// A user-defined ID3 text may end in a NUL; the number in it is still one.
+func TestExtractMetadata_ID3SeriesIndexWithNUL(t *testing.T) {
+	frame := func(desc, v string) []byte {
+		body := append([]byte{0}, (desc + "\x00" + v + "\x00")...)
+		return append([]byte{'T', 'X', 'X', 'X', 0, 0, 0, byte(len(body)), 0, 0}, body...)
+	}
+	frames := append(frame("SERIES", "Lantern Files"), frame("SERIES_INDEX", "2")...)
+	file := filepath.Join(t.TempDir(), "a.mp3")
+	require.NoError(t, os.WriteFile(file, append(append([]byte("ID3\x03\x00\x00\x00\x00\x00"+string(rune(len(frames)))), frames...), make([]byte, 512)...), 0o644))
+	m, err := ExtractMetadata(file, nil)
+	require.NoError(t, err)
+	require.Equal(t, "Lantern Files", m.Series)
+	require.Equal(t, 2, m.SeriesIndex)
 }

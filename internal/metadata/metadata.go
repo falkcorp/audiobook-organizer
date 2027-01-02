@@ -48,7 +48,7 @@ type Metadata struct {
 	Series       string
 	SeriesIndex  int
 	// NarratorFromComposer: no tag names the narrator, so Narrator is the
-	// composer. See CheckComposerNarrator.
+	// composer. See CheckWithLibrary.
 	NarratorFromComposer bool `json:"-"`
 	// untagged: the file has no tag about the book, only technical ones.
 	untagged bool
@@ -721,14 +721,14 @@ func getRawString(raw map[string]any, keys ...string) string {
 			}
 			if comm, ok := actualValue.(*tag.Comm); ok {
 				if strings.EqualFold(comm.Description, key) {
-					if normalized := strings.TrimSpace(comm.Text); normalized != "" {
+					if normalized := cleanTagValue(comm.Text); normalized != "" {
 						return normalized
 					}
 				}
 			}
 			if comm, ok := actualValue.(tag.Comm); ok {
 				if strings.EqualFold(comm.Description, key) {
-					if normalized := strings.TrimSpace(comm.Text); normalized != "" {
+					if normalized := cleanTagValue(comm.Text); normalized != "" {
 						return normalized
 					}
 				}
