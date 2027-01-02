@@ -42,6 +42,11 @@ func TestNarratorCredits(t *testing.T) {
 		author, narrator string
 	}{
 		"narratedby tag": {"Low Tide", "01.m4b", map[string]string{"ARTIST": "Rowan Pell", "NARRATEDBY": "Ada Marsh"}, "Rowan Pell", "Ada Marsh"},
+		"narratedby without a name": {"Low Tide", "01.m4b", map[string]string{"ARTIST": "Rowan Pell", "NARRATEDBY": "ARRATEDBY", "COMPOSER": "Ada Marsh"},
+			"Rowan Pell", "Ada Marsh"},
+		"narratedby a studio": {"Low Tide", "01.m4b", map[string]string{"ARTIST": "Rowan Pell", "NARRATEDBY": "Graphic Audio"}, "Rowan Pell", ""},
+		"series beside the reader": {"Low Tide", "01.m4b", map[string]string{"ARTIST": "Star Trek - The Next Generation", "COMPOSER": "Ada Marsh"},
+			"Star Trek - The Next Generation", "Ada Marsh"},
 		"narrator tag first": {"Low Tide", "01.m4b", map[string]string{"ARTIST": "Rowan Pell", "NARRATOR": "Sue Hill", "NARRATEDBY": "Ada Marsh"},
 			"Rowan Pell", "Sue Hill"},
 		"read by as album artist": {"Read By Ada Marsh", "01 Low Tide.m4b", map[string]string{"ARTIST": "Rowan Pell",
@@ -83,6 +88,8 @@ func TestGuessedSeriesName(t *testing.T) {
 		"Low Tide (Lantern Files":                 {"Lantern Files", 0},
 		"Pell, R: 7 Low Tide (Lantern's Files 7)": {"Lantern's Files", 7},
 		"Low Tide [Lantern Files, 7.5]":           {"Lantern Files", 7},
+		"Low Tide (5 of 5)":                       {"Low Tide (5 of 5)", 0},
+		"Lantern Files (A LitRPG series":          {"Lantern Files", 0},
 		"Low Tide (Part 2)":                       {"Low Tide (Part 2)", 0},
 		"Low Tide (Season 2)":                     {"Low Tide (Season 2)", 0},
 		"Low Tide (1987)":                         {"Low Tide (1987)", 0},
