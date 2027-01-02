@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -108,6 +109,7 @@ func TestWriteTagsSafe_VerifyAfterWrite_DroppedTagFails(t *testing.T) {
 	setVerifyAfterWrite(t, true)
 	dropKeyWriter(t, "ALBUM")
 	path := makeVerifyAudio(t)
+	before := mustRead(t, path)
 	rec := &captureRecorder{}
 
 	err := WriteTagsSafe(context.Background(), path, verifyTags, 0, SafeWriteDeps{Provenance: rec})
@@ -121,9 +123,9 @@ func TestWriteTagsSafe_VerifyAfterWrite_DroppedTagFails(t *testing.T) {
 	if !strings.Contains(err.Error(), "ALBUM") || !strings.Contains(err.Error(), `"Sample Album"`) {
 		t.Errorf("message %q does not name the key and the value it wanted", err.Error())
 	}
-	// The write stands: the surviving tag is on disk.
-	if got := mustRead(t, path); len(got["TITLE"]) != 1 || got["TITLE"][0] != "Sample Title" {
-		t.Errorf("TITLE after failed verification = %v; the file must stay as written", got["TITLE"])
+	// A write reported as failed changed nothing.
+	if got := mustRead(t, path); !reflect.DeepEqual(got, before) {
+		t.Errorf("tags after failed verification = %v; want %v", got, before)
 	}
 }
 
@@ -147,7 +149,7 @@ func TestWriteTagsSafe_VerifyAfterWrite_NoRowRecordsHashKeyedEvent(t *testing.T)
 		t.Fatal(herr)
 	}
 	if ev.BookFileID != "" || ev.Digest.SHA256Full != wantSHA || ev.Digest.SizeBytes != wantSize {
-		t.Errorf("event = %+v; want no book_file ID and the post-write digest %s / %d", ev, wantSHA, wantSize)
+		t.Errorf("event = %+v; want no book_file ID and the digest of the file, which stays %s / %d", ev, wantSHA, wantSize)
 	}
 }
 
@@ -174,13 +176,13 @@ func TestWriteTagsSafe_VerifyAfterWrite_RecordsObservedEvent(t *testing.T) {
 			t.Errorf("Detail %q lacks %q", ev.Detail, want)
 		}
 	}
-	// The digest is the post-write file's, with its size.
+	// The digest is that of the file, which stays, with its size.
 	sha, size, herr := fileops.ComputeFileHashAndSize(path)
 	if herr != nil {
 		t.Fatal(herr)
 	}
 	if ev.Digest.SHA256Full != sha || ev.Digest.SizeBytes != size {
-		t.Errorf("event digest = %s/%d; want the post-write %s/%d", ev.Digest.SHA256Full, ev.Digest.SizeBytes, sha, size)
+		t.Errorf("event digest = %s/%d; want %s/%d", ev.Digest.SHA256Full, ev.Digest.SizeBytes, sha, size)
 	}
 }
 

@@ -895,7 +895,7 @@ func batchApplyCore(ctx context.Context, p batchApplyOpParams, env batchApplyEnv
 			return err
 		}
 		err := t7ForEach(ctx, env.t7Env, pending, t7ItemsOptions{
-			Concurrency: writeBackWorkers(), ItemTimeout: 3 * time.Minute, CollectErrors: true,
+			Concurrency: writeBackWorkers(), ItemTimeout: tagWriteLimit, KeepAlive: tagWriteLimit, CollectErrors: true,
 			ProgressBase: originalTotal, ProgressTotal: originalTotal,
 			Label:           func(int, int) string { return msg },
 			CheckpointEvery: batchApplyCheckpointEvery, CheckpointState: func(context.Context, int) error { return checkpoint(total) },

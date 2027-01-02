@@ -18,12 +18,16 @@ var ErrTagsLost = errors.New("the tag write removed other tags")
 
 // WriteKeepingTags runs write, a TagLib write of tags to the temporary copy at
 // path, and fails with ErrTagsLost when something tags does not name was there
-// before and is not there after it: a tag, or an ID3 frame of a kind TagLib does
-// not show as one. Every TagLib writer goes through it. tags is nil for a write
+// before and is not there after it: a tag, an ID3 frame of a kind TagLib does
+// not show as one, or a value of an MP4 file's tag list. Every TagLib writer goes through it. tags is nil for a write
 // that changes no text tag, such as a cover.
 func WriteKeepingTags(path string, tags map[string][]string, write func() error) error {
 	named := FoldTagKeys(tags)
 	frames, err := audioutil.ID3Frames(path)
+	if err != nil {
+		return err
+	}
+	atoms, err := audioutil.MP4Tags(path)
 	if err != nil {
 		return err
 	}
@@ -40,7 +44,11 @@ func WriteKeepingTags(path string, tags map[string][]string, write func() error)
 	if err != nil {
 		return err
 	}
-	var lost []string
+	atomsAfter, err := audioutil.MP4Tags(path)
+	if err != nil {
+		return err
+	}
+	lost := lostAtoms(named, atoms, atomsAfter)
 	for key, values := range before {
 		if _, asked := named[strings.ToUpper(key)]; !asked && holdsValue(key, values) && !holdsValue(key, after[key]) {
 			lost = append(lost, key)
@@ -53,9 +61,29 @@ func WriteKeepingTags(path string, tags map[string][]string, write func() error)
 	}
 	if len(lost) > 0 {
 		slices.Sort(lost)
+		lost = slices.Compact(lost)
 		return fmt.Errorf("%w: %s", ErrTagsLost, strings.Join(lost, ", "))
 	}
 	return nil
+}
+
+// lostAtoms names the MP4 tags, other than those in named, with a value in
+// before that is not in after. TagLib shows one of two custom tags with the same
+// name and drops the other when it saves, and drops atoms it does not know how
+// to read; neither shows in the tags it lists (#6148).
+func lostAtoms(named map[string][]string, before, after []audioutil.MP4Tag) []string {
+	var lost []string
+	for _, tag := range before {
+		if _, asked := named[tag.Property]; asked {
+			continue
+		}
+		if !slices.ContainsFunc(after, func(a audioutil.MP4Tag) bool {
+			return a.Property == tag.Property && (tag.Value == "" || a.Value == "" || a.Value == tag.Value)
+		}) {
+			lost = append(lost, strings.ToValidUTF8(tag.Property, "\u00a9"))
+		}
+	}
+	return lost
 }
 
 // writePrepared runs write on the copy at path, prepared for TagLib:

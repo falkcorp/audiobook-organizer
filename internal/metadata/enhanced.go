@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -447,6 +448,9 @@ func BatchUpdateMetadata(updates []MetadataUpdate, store batchUpdateStore, valid
 	return errs, successCount
 }
 
+// ErrTagsUnreadable means TagLib cannot open the file, so no tag is written to it.
+var ErrTagsUnreadable = errors.New("the tags of this file cannot be read, so it is left as it was")
+
 // writeMetadataToFileInPlace writes metadata into filePath for a caller that is
 // ALREADY inside an outer fileops.WriteTagsSafe and is handing us its temp copy
 // (WriteMetadataToFileAtomic). It reports whether the native taglib writer made
@@ -470,6 +474,15 @@ func writeMetadataToFileInPlace(filePath string, metadata map[string]any, config
 		// that did not happen. Nor does one put back what a write took out.
 		if len(removedProperties(metadata)) > 0 || errors.Is(err, tagger.ErrTagsLost) {
 			return false, err
+		}
+		// A copy TagLib cannot open, such as one over 2 GiB in the WebAssembly
+		// build, cannot be compared or checked after another writer either: the
+		// file is refused before anything changes (#6130).
+		if _, rerr := readTagsWithTaglib(filePath); rerr != nil {
+			if fi, serr := os.Stat(filePath); serr == nil && fi.Size() > math.MaxInt32 {
+				return false, fmt.Errorf("%w (it is over 2 GiB): %w", ErrTagsUnreadable, err)
+			}
+			return false, fmt.Errorf("%w: %w", ErrTagsUnreadable, err)
 		}
 		// Native failed; fall through to the CLI writers, which manage their own
 		// temp files and are safe to run against the caller's temp copy.
@@ -610,6 +623,7 @@ func m4bTagPlan(metadata map[string]any) *cliTagPlan {
 	// paths and silently dropped by others.
 	if si, ok := positiveIntTag(metadata["series_index"]); ok {
 		p.arg("--rDNSatom", si, "name=SERIES_INDEX", "domain="+rdnsDomain)
+		p.arg("--rDNSatom", si, "name="+TagSeriesPart, "domain="+rdnsDomain)
 	}
 
 	// --- Custom AUDIOBOOK_ORGANIZER_* reverse-DNS atoms ---

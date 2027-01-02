@@ -530,3 +530,37 @@ func TestWriteBack_CopiesStayCopies(t *testing.T) {
 		})
 	}
 }
+
+// Issue 6150: a write that outlasts its deadline but lands is a written book. A
+// deadline that leaves a file unstarted is still an error, and the book stays
+// pending.
+func TestWriteBack_DeadlineDuringAWrite(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		files   []string
+		stopped bool
+	}{{"the only file", []string{"01.mp3"}, false}, {"one of two", []string{"01.mp3", "02.mp3"}, true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			names := tc.files
+			f := newEditedBookFixture(t, names...)
+			b := f.book(t, "Slow Write", names...)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			f.svc.fileTagWrite = func(path string, tags map[string]any) error {
+				cancel()
+				return f.w.write(path, tags)
+			}
+
+			_, err := f.svc.WriteBackMetadataForBookContext(ctx, b.ID, Interactive)
+			row, rerr := f.store.GetBookByID(b.ID)
+			require.NoError(t, rerr)
+			if tc.stopped {
+				require.ErrorIs(t, err, context.Canceled)
+				require.Nil(t, row.LastWrittenAt)
+				return
+			}
+			require.NoError(t, err)
+			require.NotNil(t, row.LastWrittenAt)
+		})
+	}
+}

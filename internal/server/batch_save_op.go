@@ -245,10 +245,9 @@ func batchSaveCore(ctx context.Context, p batchSaveOpParams, env batchSaveEnv) (
 	}
 
 	// The pool reports progress after EVERY item, which is what resets the
-	// registry stuck-op watchdog. This def sets Timeout: 4h but no explicit
-	// ProgressTimeout, so it inherits the 5-minute default; the per-item
-	// timeout is 3 minutes, comfortably below it, so a single wedged book
-	// fails its own item instead of killing the whole op.
+	// registry stuck-op watchdog (5 minutes by default). One large file can take
+	// longer than that, so the pool also reports while a book is being written,
+	// for up to tagWriteLimit (#6150).
 	//
 	// Errors are COLLECTED, NOT the default fail-fast: the loop this replaces
 	// `continue`d past every per-book failure, and fail-fast would cancel the
@@ -260,7 +259,8 @@ func batchSaveCore(ctx context.Context, p batchSaveOpParams, env batchSaveEnv) (
 	// running tallies would write one per book.
 	runErr := t7ForEach(ctx, env.t7Env, bookIDs, t7ItemsOptions{
 		Concurrency:   writeBackWorkers(),
-		ItemTimeout:   3 * time.Minute,
+		ItemTimeout:   tagWriteLimit,
+		KeepAlive:     tagWriteLimit,
 		CollectErrors: true,
 		PureLabel:     func(int, int) string { return "saving metadata to files" },
 	}, runOne)

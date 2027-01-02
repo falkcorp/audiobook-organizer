@@ -52,8 +52,8 @@ func (t *tagWriteTally) ok() {
 	t.mu.Unlock()
 }
 
-// fail counts a failed file write. A verify-after-write failure is the file
-// written but the read-back disagreeing, so it is its own stage's failure.
+// fail counts a failed file write. A verify-after-write failure is a written
+// copy that read back differently, so it is its own stage's failure.
 func (t *tagWriteTally) fail(path, fileID string, err error) {
 	if t.report != nil {
 		t.report(err)

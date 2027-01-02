@@ -126,6 +126,7 @@ func buildWriteTagMap(metadata map[string]any) map[string][]string {
 	}
 	if si, ok := positiveIntTag(metadata["series_index"]); ok {
 		tags["SERIES_INDEX"] = []string{si}
+		tags[TagSeriesPart] = []string{si}
 	}
 	// TRACKNUMBER is what the reader looks for first (see taglib_reader.go's
 	// parseSlashPair over TRACKNUMBER/TRACK/TRCK), so an "n/total" value written

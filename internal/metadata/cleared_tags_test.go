@@ -45,11 +45,17 @@ func TestWriteInPlace_NoCLIFallbackForARemoval(t *testing.T) {
 	calls := 0
 	cliTagWriter = func(string, map[string]any, fileops.OperationConfig) error { calls++; return errors.New("cli") }
 
+	old2 := taglibAvailable
+	t.Cleanup(func() { taglibAvailable = old2 })
 	missing := t.TempDir() + "/missing.m4b"
 	_, err := writeMetadataToFileInPlace(missing, map[string]any{RemovePropertiesKey: []string{"SERIES"}}, fileops.OperationConfig{})
 	require.Error(t, err)
 	require.Zero(t, calls)
 	_, err = writeMetadataToFileInPlace(missing, map[string]any{"title": "x"}, fileops.OperationConfig{})
+	require.ErrorIs(t, err, ErrTagsUnreadable)
+	require.Zero(t, calls, "nothing can check what another writer did to a file TagLib cannot read")
+	taglibAvailable = false
+	_, err = writeMetadataToFileInPlace(missing, map[string]any{"title": "x"}, fileops.OperationConfig{})
 	require.Error(t, err)
-	require.Equal(t, 1, calls, "a write without a removal still falls back")
+	require.Equal(t, 1, calls, "a build without TagLib uses the other writer")
 }

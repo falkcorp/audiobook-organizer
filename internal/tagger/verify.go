@@ -13,7 +13,6 @@ package tagger
 import (
 	"errors"
 	"fmt"
-	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -31,7 +30,7 @@ var tagReader = readTags
 
 // ErrVerifyAfterWrite is returned (wrapped in *VerifyAfterWriteError) when the
 // verify_after_write read-back finds a written tag missing or different. The
-// write itself succeeded: the file stays as written.
+// temporary copy is dropped and the file is as it was (#6130).
 var ErrVerifyAfterWrite = errors.New("tag write verification failed")
 
 // KeyDiff is one tag key whose read-back differed from what was written.
@@ -303,15 +302,16 @@ func nonEmptyOrNil(vs []string) []string {
 	return vs
 }
 
-// VerifyWritten is the verify_after_write step of a tag write that has already
-// landed on disk: when the setting is on (or deps.ForceVerify), it re-reads
-// path and checks every key in want, returning a *VerifyAfterWriteError
-// (wrapping ErrVerifyAfterWrite) on a difference, with a FileEventObserved
-// event recorded for it. The file is never touched.
+// VerifyWritten is the verify_after_write step of a tag write, run on copy, the
+// written temporary copy, before it replaces path: when the setting is on (or
+// deps.ForceVerify), it reads copy and checks every key in want, returning a
+// *VerifyAfterWriteError (wrapping ErrVerifyAfterWrite) on a difference, with a
+// FileEventObserved event recorded for it. The caller passes the error to
+// fileops.WriteTagsSafe, which then leaves path as it was: a write reported as
+// failed has changed nothing.
 //
-// bookFileID is the book_file row of the file written (empty when it has none)
-// and postHash its whole-file SHA-256 when the writer computed one (empty
-// otherwise). The event is keyed on bookFileID when there is one. With none it
+// bookFileID is the book_file row of path (empty when it has none); the event's
+// digest is that of path, which stays. The event is keyed on bookFileID when there is one. With none it
 // is an orphan observation keyed on the file's digest: it is reachable through
 // FindFileEventsByHash (the store indexes it by that digest), but nothing in
 // production attaches orphan observations to a row afterwards
@@ -320,21 +320,22 @@ func nonEmptyOrNil(vs []string) []string {
 // Exported so the writers outside this package (the native taglib writers in
 // internal/metadata, which production builds use) verify through the same
 // code as WriteTagsSafe.
-func (deps SafeWriteDeps) VerifyWritten(path string, want map[string][]string, bookFileID, postHash string) error {
+func (deps SafeWriteDeps) VerifyWritten(copy, path string, want map[string][]string, bookFileID string) error {
 	if !deps.ForceVerify && !config.Snapshot().VerifyAfterWrite {
 		return nil
 	}
-	verr := verifyWrittenTags(path, want)
+	verr := verifyWrittenTags(copy, want)
 	if verr == nil {
 		return nil
 	}
-	deps.recordVerifyFailure(bookFileID, postHash, verr)
+	verr.Path = path
+	deps.recordVerifyFailure(bookFileID, verr)
 	return verr
 }
 
 // recordVerifyFailure appends the FileEventObserved event carrying the diff and
-// the file's post-write digest.
-func (deps SafeWriteDeps) recordVerifyFailure(bookFileID, postHash string, verr *VerifyAfterWriteError) {
+// the digest of the file, which keeps its bytes.
+func (deps SafeWriteDeps) recordVerifyFailure(bookFileID string, verr *VerifyAfterWriteError) {
 	rec := deps.Provenance
 	if rec == nil {
 		// Not a bare assertion: production's HashStore is a decorator that
@@ -345,13 +346,9 @@ func (deps SafeWriteDeps) recordVerifyFailure(bookFileID, postHash string, verr 
 	if rec == nil {
 		return
 	}
-	sha, size := postHash, int64(0)
-	if sha != "" {
-		if fi, err := os.Stat(verr.Path); err == nil {
-			size = fi.Size()
-		}
-	} else if h, n, err := fileops.ComputeFileHashAndSize(verr.Path); err == nil {
-		sha, size = h, n
+	sha, size, err := fileops.ComputeFileHashAndSize(verr.Path)
+	if err != nil {
+		sha, size = "", 0
 	}
 	fileops.RecordObserved(rec, bookFileID, "tagger", verr.Path, sha, size, verr.Detail())
 }

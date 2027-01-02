@@ -141,6 +141,10 @@ type t7ItemsOptions struct {
 	CheckpointState func(ctx context.Context, watermark int) error
 	// ItemTimeout bounds each item (registry PerItemTimeout / tasks ItemTimeout).
 	ItemTimeout time.Duration
+	// KeepAlive lets one item stay silent this long: the pool reports for it
+	// meanwhile, so the run's watchdog does not take a slow file write for a
+	// stuck run and end the run under it. Zero leaves the reporting to the items.
+	KeepAlive time.Duration
 	// CollectErrors runs every item whatever fails (registry ErrModeCollect /
 	// tasks.Collect); false stops dispatch on the first error.
 	CollectErrors bool
@@ -196,7 +200,10 @@ func t7NativeItems(rc *tasks.RC, par tasks.Parallelism) t7ItemsFunc {
 			itemsOpts.ExclusiveRefs = o.ExclusiveRefs
 		}
 		_, err := tasks.RunItems(rc, par, idx, func(ic *tasks.ItemRC, i int) error {
-			if err := fn(t7ItemCtx{Context: ic.Context(), values: coreCtx}, i); err != nil {
+			stop := keepAlive(rc.Progress().Tick, keepAliveEvery, o.KeepAlive)
+			err := fn(t7ItemCtx{Context: ic.Context(), values: coreCtx}, i)
+			stop()
+			if err != nil {
 				return err
 			}
 			if cerr := wm.complete(ic.Context(), i); cerr != nil {
@@ -214,6 +221,45 @@ func t7NativeItems(rc *tasks.RC, par tasks.Parallelism) t7ItemsFunc {
 			return ie.First
 		}
 		return err
+	}
+}
+
+// tagWriteLimit is how long the tag write of one book may take. A file of 684 MB
+// took over 7 minutes (#6150). At the limit no further file of the book is
+// started; the file being written is finished and counted.
+const tagWriteLimit = 30 * time.Minute
+
+// keepAliveEvery is how often the pool reports for a silent item; well under
+// the watchdog's 5 minutes and the stand-down lease.
+const keepAliveEvery = 30 * time.Second
+
+// keepAlive calls tick every interval until the returned stop is called or
+// limit has passed. An item silent past limit is the watchdog's again.
+func keepAlive(tick func(), every, limit time.Duration) (stop func()) {
+	if limit <= 0 {
+		return func() {}
+	}
+	done := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		t := time.NewTicker(every)
+		defer t.Stop()
+		end := time.NewTimer(limit)
+		defer end.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-end.C:
+				return
+			case <-t.C:
+				tick()
+			}
+		}
+	})
+	return func() {
+		close(done)
+		wg.Wait()
 	}
 }
 

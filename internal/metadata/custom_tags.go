@@ -17,6 +17,12 @@ const (
 	TagEdition     = "AUDIOBOOK_ORGANIZER_EDITION"
 	TagPrintYear   = "AUDIOBOOK_ORGANIZER_PRINT_YEAR"
 
+	// TagSeriesPart holds the book's number in its series a second time, next to
+	// SERIES_INDEX: it is the name Audiobookshelf's own file scanner reads
+	// (series-part; its other name is the movement tags, which are kept out of
+	// files on purpose, see movement_atom_cleanup.go).
+	TagSeriesPart = "SERIES-PART"
+
 	// CustomTagVersion is the current schema version for custom tags.
 	CustomTagVersion = "1"
 )
