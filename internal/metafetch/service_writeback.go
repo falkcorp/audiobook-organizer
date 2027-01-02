@@ -282,7 +282,14 @@ func FilterUnchangedTags(filePath string, tagMap map[string]any) map[string]any 
 		// Can't read current tags — write everything to be safe
 		return tagMap
 	}
-	return withGuessedTags(filePath, tagMap, filterTagsAgainst(filePath, current, tagMap))
+	filtered := withGuessedTags(filePath, tagMap, filterTagsAgainst(filePath, current, tagMap))
+	// A file written before the number also went out as SERIES-PART holds only
+	// SERIES_INDEX. It gets the second name with the next write it needs for
+	// another reason; the missing name alone rewrites no file.
+	if si, ok := tagMap["series_index"]; ok && len(filtered) > 0 {
+		filtered["series_index"] = si
+	}
+	return filtered
 }
 
 // guessableTags maps each tag map key whose value metadata.ExtractMetadata can
@@ -1167,6 +1174,7 @@ func (mfs *Service) writeBackForBookTallied(ctx context.Context, id string, segm
 	tagsStart := time.Now()
 	// Use the original book's title for tag content (it has freshly-applied metadata)
 	bookTitle := originalBook.Title
+	toWrite := len(activeFiles)
 	if totalTracks > 1 {
 		// Multi-file: write to each file with per-track title and numbering
 		pt.AddFiles(len(activeFiles))
@@ -1259,7 +1267,8 @@ func (mfs *Service) writeBackForBookTallied(ctx context.Context, id string, segm
 		// drops the tags a file already holds, so a re-run of the bulk write-back
 		// is near-free when nothing changed.
 		fullTagMap := mfs.BuildFullTagMap(book, bookTitle, bookTitle, artistStr, narratorStr, year, "")
-		pt.AddFiles(len(targets))
+		toWrite = len(targets)
+		pt.AddFiles(toWrite)
 		mfs.runFileWrites(ctx, len(targets), func(i int) {
 			f := targets[i]
 			if mfs.isProtectedPath(f) {
@@ -1294,6 +1303,10 @@ func (mfs *Service) writeBackForBookTallied(ctx context.Context, id string, segm
 	writtenCount := int(writtenN.Load())
 	skippedProtected := int(skippedN.Load())
 	failedCount := 0 // sibling failures below; the per-file ones are added at the end
+	// stopped: ctx ended with a file not yet started. A ctx that ends during the
+	// last file leaves nothing undone, and the book is written (#6150).
+	attempts := int(writtenN.Load() + matchedN.Load() + skippedN.Load() + failedN.Load())
+	stopped := attempts < toWrite
 
 	dbPostStart := time.Now()
 	// --- Write to version-linked copies in the library folder ---
@@ -1301,11 +1314,12 @@ func (mfs *Service) writeBackForBookTallied(ctx context.Context, id string, segm
 		siblings, sibOK := mfs.versionGroupSiblings(book, "write-back to version-linked copies")
 		if sibOK {
 			for _, sib := range siblings {
-				if ctx.Err() != nil {
-					break
-				}
 				if sib.ID == book.ID {
 					continue // already written above
+				}
+				if ctx.Err() != nil {
+					stopped = true
+					break
 				}
 				if !pathUnderRoot(sib.FilePath, libroot.Dir()) {
 					continue // only write to library copies, leave import copies alone
@@ -1391,7 +1405,7 @@ func (mfs *Service) writeBackForBookTallied(ctx context.Context, id string, segm
 	// Acknowledge the snapshot we read, never a newer edit committed during
 	// file I/O. An unchanged file counts only after actual tag comparison.
 	failedCount += int(failedN.Load())
-	if len(segmentFilter) == 0 && ctx.Err() == nil {
+	if len(segmentFilter) == 0 && !stopped {
 		if err := acknowledgeTags(mfs.db, book.ID, originalID, prepStart, writtenCount, int(matchedN.Load()), failedCount, skippedProtected); err != nil {
 			return writtenCount, err
 		}
@@ -1423,8 +1437,8 @@ func (mfs *Service) writeBackForBookTallied(ctx context.Context, id string, segm
 	}
 	// Canceled part-way (runFileWrites stops starting files): the book's
 	// remaining files were never written, so this is not a written book.
-	if ctxErr := ctx.Err(); ctxErr != nil {
-		return writtenCount, fmt.Errorf("write-back for book %s stopped after %d file(s): %w", book.ID, writtenCount, ctxErr)
+	if stopped {
+		return writtenCount, fmt.Errorf("write-back for book %s stopped after %d file(s): %w", book.ID, writtenCount, ctx.Err())
 	}
 	return writtenCount, nil
 }

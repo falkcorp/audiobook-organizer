@@ -232,10 +232,9 @@ func (mfs *Service) writeFileTagsSafe(ctx context.Context, path string, tagMap m
 		return mfs.fileTagWrite(path, tagMap)
 	}
 	opts.KeepBackup = tagger.BackupWanted(ctx)
-	// verify_after_write: metadata.WriteMetadataToFileAtomic reads the file back
-	// after the rename and returns tagger.ErrVerifyAfterWrite when a tag did not
-	// land. The file stays as written, so the callers count it as a failed write
-	// (a Warn and a failed-file count), not a retryable one.
+	// verify_after_write: metadata.WriteMetadataToFileAtomic reads the written
+	// copy before the rename and returns tagger.ErrVerifyAfterWrite when a tag did
+	// not land. The file is then as it was.
 	return metadata.WriteMetadataToFileAtomic(path, tagMap, opConfig, opts, tagger.SafeWriteDeps{
 		HashStore:  mfs.db,
 		Provenance: opts.Provenance,

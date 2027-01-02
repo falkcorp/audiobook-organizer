@@ -90,13 +90,13 @@ func writeSingleTagWithTaglibVia(ctx context.Context, rec fileops.BookFileHashRe
 	}
 
 	opts := writeOptionsVia(ctx, rec, effectivePath)
-	_, postHash, err := fileops.WriteTagsSafe(effectivePath, func(tmpPath string) error {
-		return writeSingleTagToPath(effectivePath, tmpPath, tagName, value)
+	_, _, err = fileops.WriteTagsSafe(effectivePath, func(tmpPath string) error {
+		if err := writeSingleTagToPath(effectivePath, tmpPath, tagName, value); err != nil {
+			return err
+		}
+		return verifyNativeWriteVia(rec, tmpPath, effectivePath, map[string][]string{tagName: {value}}, opts.BookFileID)
 	}, opts)
 	if err != nil {
-		return fmt.Errorf("taglib single-tag: %w", err)
-	}
-	if err := verifyNativeWriteVia(rec, effectivePath, map[string][]string{tagName: {value}}, opts.BookFileID, postHash); err != nil {
 		return fmt.Errorf("taglib single-tag: %w", err)
 	}
 	return nil
@@ -117,30 +117,30 @@ func writePropertiesWithTaglib(ctx context.Context, abs string, tags map[string]
 	// hashes on the file's book_file row (a revert rewrites the file's bytes,
 	// so the row must learn them) and keeps the create_backups backup.
 	opts := writeOptions(ctx, effectivePath)
-	_, postHash, err := fileops.WriteTagsSafe(effectivePath, func(tmpPath string) error {
-		return writeTagMapWithTaglib(effectivePath, tmpPath, tags)
-	}, opts)
-	if err != nil {
-		return fmt.Errorf("taglib properties: %w", err)
-	}
 	// The installed hash store also gives the failure event its recorder.
 	deps := WithBookFileHashes(packageSafeWriteDeps)
 	deps.ForceVerify = true
-	if err := deps.VerifyWritten(effectivePath, tags, opts.BookFileID, postHash); err != nil {
+	_, _, err = fileops.WriteTagsSafe(effectivePath, func(tmpPath string) error {
+		if err := writeTagMapWithTaglib(effectivePath, tmpPath, tags); err != nil {
+			return err
+		}
+		return deps.VerifyWritten(tmpPath, effectivePath, tags, opts.BookFileID)
+	}, opts)
+	if err != nil {
 		return fmt.Errorf("taglib properties: %w", err)
 	}
 	return nil
 }
 
-// verifyNativeWriteVia reads path back and checks every key in want when
-// verify_after_write is on, with rec (nil: none) as the hash store and
-// provenance recorder and postHash as the event's digest.
-func verifyNativeWriteVia(rec fileops.BookFileHashRecorder, path string, want map[string][]string, bookFileID, postHash string) error {
+// verifyNativeWriteVia checks copy, the written copy of path, for every key in
+// want when verify_after_write is on, with rec (nil: none) as the hash store
+// and provenance recorder.
+func verifyNativeWriteVia(rec fileops.BookFileHashRecorder, copy, path string, want map[string][]string, bookFileID string) error {
 	deps := packageSafeWriteDeps
 	if rec != nil {
 		deps.HashStore = rec
 	}
-	return deps.VerifyWritten(path, want, bookFileID, postHash)
+	return deps.VerifyWritten(copy, path, want, bookFileID)
 }
 
 func writeTagMapWithTaglib(effectivePath, tmpPath string, tags map[string][]string) error {

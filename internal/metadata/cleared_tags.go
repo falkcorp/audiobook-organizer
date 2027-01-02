@@ -33,10 +33,10 @@ type clearedTag struct {
 var clearedTags = map[string]clearedTag{
 	"series": {
 		own: []string{"SERIES", "SERIESNAME", "SERIES_NAME", "MOVEMENTNAME",
-			"SERIES_INDEX", "SERIESINDEX", "MOVEMENTNUMBER"},
+			"SERIES_INDEX", "SERIESINDEX", TagSeriesPart, "MOVEMENTNUMBER"},
 		mirrors: []string{"GROUPING"},
 	},
-	"series_index": {own: []string{"SERIES_INDEX", "SERIESINDEX", "MOVEMENTNUMBER"}},
+	"series_index": {own: []string{"SERIES_INDEX", "SERIESINDEX", TagSeriesPart, "MOVEMENTNUMBER"}},
 	"year": {
 		own:     []string{"DATE", "YEAR", "ORIGINALDATE"},
 		mirrors: []string{"RELEASEDATE"},

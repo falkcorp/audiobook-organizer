@@ -7,7 +7,6 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 )
 
@@ -36,30 +35,9 @@ func UppercaseMP4TagNames(path string, keys map[string]bool) (err error) {
 		return fmt.Errorf("open for its tag names: %w", err)
 	}
 	defer func() { err = errors.Join(err, fh.Close()) }()
-	st, err := fh.Stat()
-	if err != nil {
-		return fmt.Errorf("stat for its tag names: %w", err)
-	}
-	var head [8]byte
-	if _, err := fh.ReadAt(head[:], 0); err != nil {
-		if errors.Is(err, io.EOF) {
-			return nil // too short to be an MP4
-		}
-		return fmt.Errorf("read for its tag names: %w", err)
-	}
-	if string(head[4:]) != "ftyp" {
-		return nil
-	}
-	meta, ok := mp4Child(fh, mp4Box{end: st.Size()}, "moov", "udta", "meta")
-	if !ok {
-		return nil
-	}
-	// The children follow a version field, which QuickTime files leave out.
-	ilst, ok := mp4Child(fh, mp4Box{start: meta.start + 4, end: meta.end}, "ilst")
-	if !ok {
-		if ilst, ok = mp4Child(fh, meta, "ilst"); !ok {
-			return nil
-		}
+	ilst, ok, err := mp4TagList(fh)
+	if err != nil || !ok {
+		return err
 	}
 	mp4Boxes(fh, ilst.start, ilst.end, func(item mp4Box) bool {
 		if item.kind != "----" {

@@ -19,9 +19,9 @@ import (
 
 // WriteMetadataToFileAtomic writes metadata to filePath through
 // fileops.WriteTagsSafe (temp copy, tag write, atomic rename; opts decides the
-// hash recording and backup), then, when verify_after_write is on, reads the
-// file back and fails with tagger.ErrVerifyAfterWrite unless the tags landed.
-// The file stays as written on that error.
+// hash recording and backup). When verify_after_write is on, the written copy is
+// read before the rename, and the write fails with tagger.ErrVerifyAfterWrite
+// unless the tags landed. The file is as it was on any error.
 //
 // It is writeMetadataToFileInPlace inside the safe wrapper, for the callers
 // that already resolved the protected-path question on filePath (the metafetch
@@ -39,27 +39,22 @@ import (
 // like a native one.
 func WriteMetadataToFileAtomic(filePath string, metadata map[string]any, config fileops.OperationConfig,
 	opts fileops.WriteTagsSafeOptions, deps tagger.SafeWriteDeps) error {
-	nativeWrote := false
-	_, postHash, err := fileops.WriteTagsSafe(filePath, func(tmpPath string) error {
-		var werr error
-		nativeWrote, werr = writeMetadataToFileInPlace(tmpPath, metadata, config)
-		return werr
-	}, opts)
+	abs, err := filepath.Abs(filePath)
 	if err != nil {
-		return err
-	}
-	abs, aerr := filepath.Abs(filePath)
-	if aerr != nil {
 		abs = filePath
 	}
-	var want map[string][]string
-	if nativeWrote {
-		want = tagger.FoldTagKeys(buildWriteTagMap(metadata))
-	} else {
-		want = cliWriterTags(filePath, metadata)
-	}
-	if verr := deps.VerifyWritten(abs, want, opts.BookFileID, postHash); verr != nil {
-		return fmt.Errorf("write metadata to %s: %w", filePath, verr)
+	if _, _, err := fileops.WriteTagsSafe(filePath, func(tmpPath string) error {
+		nativeWrote, err := writeMetadataToFileInPlace(tmpPath, metadata, config)
+		if err != nil {
+			return err
+		}
+		want := cliWriterTags(filePath, metadata)
+		if nativeWrote {
+			want = tagger.FoldTagKeys(buildWriteTagMap(metadata))
+		}
+		return deps.VerifyWritten(tmpPath, abs, want, opts.BookFileID)
+	}, opts); err != nil {
+		return fmt.Errorf("write metadata to %s: %w", filePath, err)
 	}
 	return nil
 }

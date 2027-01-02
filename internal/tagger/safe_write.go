@@ -183,15 +183,15 @@ func WriteTagsSafe(ctx context.Context, path string, tags map[string][]string, o
 	tags = FoldTagKeys(tags)
 
 	writeOpts := deps.writeOptions(ctx, path, effectivePath)
-	_, postHash, err := fileops.WriteTagsSafe(effectivePath, func(tmpPath string) error {
-		return tagWriter(tmpPath, tags, opts)
-	}, writeOpts)
-	if err != nil {
+	if _, _, err := fileops.WriteTagsSafe(effectivePath, func(tmpPath string) error {
+		if err := tagWriter(tmpPath, tags, opts); err != nil {
+			return err
+		}
+		return deps.VerifyWritten(tmpPath, effectivePath, tags, writeOpts.BookFileID)
+	}, writeOpts); err != nil {
 		return fmt.Errorf("WriteTagsSafe: %w", err)
 	}
-	// Read effectivePath, not path: after a protected-path redirect the tags
-	// are on the library copy and the original was not touched.
-	return deps.VerifyWritten(effectivePath, tags, writeOpts.BookFileID, postHash)
+	return nil
 }
 
 // tagWriter is the taglib write WriteTagsSafe performs on its temp copy. It is

@@ -338,7 +338,8 @@ func (r *pendingWriteRun) round(ctx context.Context, ids []string, ready int) er
 	base := len(r.tried)
 	return t7ForEach(ctx, r.env, ids, t7ItemsOptions{
 		Concurrency:     writeBackWorkers(),
-		ItemTimeout:     3 * time.Minute,
+		ItemTimeout:     tagWriteLimit,
+		KeepAlive:       tagWriteLimit,
 		CheckpointEvery: bulkWriteBackCheckpointEvery,
 		CheckpointState: func(ctx context.Context, _ int) error { return r.save(ctx) },
 		ProgressBase:    base,

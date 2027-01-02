@@ -87,8 +87,8 @@ func TestWriters_VerifyAfterWrite_LossyWriteFails(t *testing.T) {
 	require.NoError(t, writeTestTags(copyFixture(t, "test_sample.m4b"), unrepresentableTrack))
 }
 
-// verify_after_write fails a write the file already received. The CLI writers
-// (AtomicParsley, eyeD3, metaflac) must not then run over a file taglib wrote: the error
+// verify_after_write fails a write TagLib made. The CLI writers
+// (AtomicParsley, eyeD3, metaflac) must not then run over that copy: the error
 // comes back as the verification error, not as whatever the fallback did.
 func TestWriteMetadataToFileAtomic_VerifyFailureDoesNotFallBackToCLI(t *testing.T) {
 	setVerifyAfterWrite(t, true)
@@ -96,15 +96,15 @@ func TestWriteMetadataToFileAtomic_VerifyFailureDoesNotFallBackToCLI(t *testing.
 	path := copyFixture(t, "test_sample.m4b")
 	err := writeTestTags(path, unrepresentableTrack)
 	require.ErrorIs(t, err, tagger.ErrVerifyAfterWrite, "native verification failure must not fall through to the CLI writers")
-	// taglib's write stands.
+	// A write reported as failed changed nothing.
 	raw, rerr := readTagsWithTaglib(path)
 	require.NoError(t, rerr)
-	require.Equal(t, []string{"T"}, raw["TITLE"])
+	require.NotEqual(t, []string{"T"}, raw["TITLE"])
 }
 
 // metafetch's write-back runs the tag write inside its own
-// fileops.WriteTagsSafe; WriteMetadataToFileAtomic verifies after that rename.
-func TestWriteMetadataToFileAtomic_VerifiesAfterRename(t *testing.T) {
+// fileops.WriteTagsSafe; WriteMetadataToFileAtomic verifies before that rename.
+func TestWriteMetadataToFileAtomic_VerifiesBeforeRename(t *testing.T) {
 	setVerifyAfterWrite(t, true)
 	noSafeWriteDeps(t)
 	for _, name := range fixtureNames {
