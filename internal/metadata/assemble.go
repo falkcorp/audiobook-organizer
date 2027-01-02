@@ -67,7 +67,7 @@ func AssembleBookMetadataWith(dirPath, firstFilePath string, fileCount int, tota
 			if tagErr == nil {
 				if !m.onlyFolderName(firstFilePath) {
 					tagMeta = &m
-					tagMeta.CheckComposerNarrator(ev)
+					tagMeta.CheckWithLibrary(ev, firstFilePath)
 				}
 			} else {
 				assembleLog.Warn("tag extraction failed for %s: %v", firstFilePath, tagErr)
@@ -87,12 +87,17 @@ func AssembleBookMetadataWith(dirPath, firstFilePath string, fileCount int, tota
 	}
 
 	bm.Title, bm.TitleSource = resolveTitle(tagMeta, fm, firstFilePath, dirPath, config.AppConfig.SupportedExtensions)
-	if tagMeta != nil && (tagMeta.untagged || len(tagMeta.AllTags) == 0) && ev.isSeriesName(tagMeta.Artist) {
+	if tagMeta != nil && tagMeta.hasNoBookTags() && ev.isSeriesName(tagMeta.Artist) {
 		// The folder above a book is its author's or its series'.
 		tagMeta.Artist = ""
 		fm.Authors = nil
 	}
 	bm.Authors, bm.AuthorSource = resolveAuthors(tagMeta, fm)
+	if bm.TitleSource != TitleSourceFolder && (tagMeta == nil || tagMeta.hasNoBookTags()) {
+		if t := ev.titleOfSeriesFile(bm.Title, workDir); t != "" {
+			bm.Title, bm.TitleSource = t, TitleSourceFolder
+		}
+	}
 	if bm.TitleSource == TitleSourceFolder && (bareNumberSegRe.MatchString(bm.Title) || anyPerson(bm.Authors, bm.Title)) {
 		if t := albumBookTitle(dirPath, bm.Authors, fm.SeriesName, ev); t != "" {
 			bm.Title, bm.TitleSource = t, TitleSourceTagAgreed

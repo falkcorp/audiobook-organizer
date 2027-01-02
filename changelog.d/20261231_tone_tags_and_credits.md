@@ -14,3 +14,6 @@
   a single number, and gives an omnibus or box set none.
 - A file whose only tags are technical (the encoder, the track number) is named
   by its folder, as one without tags is.
+- An untagged file named only for its series takes its folder's name as the title
+  when that says more.
+- A series number that an MP3's own text tag ends with a NUL character is read.

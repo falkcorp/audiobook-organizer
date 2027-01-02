@@ -2364,14 +2364,14 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 					if fallbackUsed {
 						failures.notice("filename fallback", filePath)
 					}
+					if meta.NeedsLibrary(filePath) { // loading the evidence reads the library
+						meta.CheckWithLibrary(FolderNameEvidence(), filePath)
+					}
 					if t := singleFileTitle(meta, filePath, exts); t != "" {
 						books[idx].Title = t
 					}
 					if meta.Artist != "" {
 						books[idx].Author = meta.Artist
-					}
-					if meta.NarratorFromComposer { // loading the evidence reads the library
-						meta.CheckComposerNarrator(FolderNameEvidence())
 					}
 					if meta.Narrator != "" {
 						books[idx].Narrator = meta.Narrator
