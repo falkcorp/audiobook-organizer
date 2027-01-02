@@ -18,10 +18,10 @@ import (
 // lines (ABO keeps it out of the Activity feed, as HEAD's gin logger was).
 const AccessMessage = "http access"
 
-// skipAccessLog are the paths stage 4 does not log: HEAD's SkipPaths, the
-// two operations streams, which a client holds open (COR3-6).
+// skipAccessLog are the paths stage 4 does not log: the realtime stream,
+// which a client holds open (COR3-6).
 func skipAccessLog(path string) bool {
-	return path == "/api/v1/operations/events" || path == "/api/v3/ops/events"
+	return path == "/api/core/v1/events"
 }
 
 // accessLog is stage 4 (05-http-api §4.2): one slog record per request,

@@ -37,14 +37,14 @@ into one of the curated sections below, is a normal direct edit.
 - [x] **LIBRARY-EDIT-DIALOG-FIELD-NAMES** — ✅ DONE, checked 2026-12-30: the Library editor sends the same field names as Book Detail. — The edit dialog opened from the Library page sends the form object as it is (`handleSaveMetadata` in `web/src/pages/Library.tsx`), so an author, series, series number or year changed there goes out under names the server does not read (`author`, `series`, `series_number`, `year`) and is not saved. Build the payload as `BookDetail.tsx` does.
 - [ ] **MERGE-NUMBER-WITHOUT-SERIES** `reconcile.MergeBookMetadata` fills the series and its number separately, so a kept book with its own series and no number can take the number the other copy had in a different series. Copy the number only when both copies are in the same series, or together with the series (as `ddMergeBookFields` does).
 
-- [ ] **SCRIPTS-OLD-JOB-ROUTES** Move the helper scripts off the deleted
+- [x] **SCRIPTS-OLD-JOB-ROUTES** Move the helper scripts off the deleted
       `/api/v1/operations/v2` routes: `scripts/repairs_fixer_run.py`,
       `scripts/added_at_backfill.py`, `scripts/transcribe_monitor.py` and
       `scripts/api_examples.sh` still poll or start jobs there and have got 404
       since jobs moved to core. Use `/api/core/v1/tasks/runs/{id}` and
       `POST /api/core/v1/tasks/definitions/{kind}/runs`, or delete the ones whose
       one-time job is done.
-- [ ] **ACCESSLOG-DEAD-STREAMS** `skipAccessLog` in
+- [x] **ACCESSLOG-DEAD-STREAMS** `skipAccessLog` in
       `core/internal/httpmw/accesslog.go` names only the two deleted operations
       streams. Drop it, or point it at the core event stream if that one should
       stay out of the access log.
@@ -2099,12 +2099,12 @@ into one of the curated sections below, is a normal direct edit.
   - Still open: R1-25 (the offline commands) has no in-process caller of its own, so nothing else needed the check. The kernel's own refusal in `runP0a` (`core/kernel/swap.go`: an in-flight file this boot's P0a did not take over fails the boot with `ErrSwapInFlight`) has no test. It guards against a P0a bug, and no known input reaches it, so a test needs a P0a fake or a seam that leaves an in-flight file behind.
   - Details: `docs/agent-tasks/platform-core/seams.d/R1-21.md`, the row "The reader check (decision D9, narrowed)", and `seams.d/F8-02.md`.
 
-- [ ] **CORE-READINESS-COREDOC-GENERATOR** SC6 reports NOT_APPLICABLE because the
+- [x] **CORE-READINESS-COREDOC-GENERATOR** SC6 reports NOT_APPLICABLE because the
       coredoc generator does not exist yet. When it lands, point
       `core/scripts/ci/coredoc_check.py` at its command so the nightly report
       measures it, and check that the status turns PASS or FAIL, not N/A.
 
-- [ ] **CORE-READINESS-SC1-FIRST-CHECKPOINT** After release R2 records its
+- [x] **CORE-READINESS-SC1-FIRST-CHECKPOINT** After release R2 records its
       checkpoint, set `SC1_FIRST_CHECKPOINT` (`core/Makefile`) to it, or pass it
       from `split-readiness.yml`. Until then SC1 reports "cannot be met yet" by
       design: earlier checkpoints are listed but start no count (12 SC1).
@@ -2119,7 +2119,7 @@ into one of the curated sections below, is a normal direct edit.
   - Details: `docs/agent-tasks/platform-core/seams.d/R1-21.md`, the D6/(c) row and "Seams for later rows".
   - Only needed if Windows becomes a supported server platform.
 
-- [ ] **CORE-RESTOREJOURNAL-ZERO-COVERAGE** The first `make -C core readiness`
+- [x] **CORE-RESTOREJOURNAL-ZERO-COVERAGE** The first `make -C core readiness`
       run measured 0% coverage for `storage/restorejournal` and
       `storage/restorejournaltest`, below SC5's 60% per SDK package. Add tests,
       or decide that the test-helper package is excluded from the SDK list in

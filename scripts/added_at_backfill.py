@@ -176,25 +176,23 @@ def select_rows(fetch, include_group: bool, limit: int | None = None) -> tuple[l
             return rows, skipped
 
 
-# Operation states (internal/operations/state): these three are still live;
-# every other state ("completed", "failed", "canceled", "interrupted_*") is final.
-LIVE_STATES = ("queued", "waiting_deps", "running")
+# The states a core task run (core/tasks RunState) does not leave again. Anything
+# else, "interrupted" included, is still live: the server resumes such a run.
+FINAL_STATES = ("succeeded", "failed", "timed_out", "canceled", "interrupted_dropped")
 
 
 def wait_op(api: API, op: str, what: str, timeout_s: int = 3600) -> object:
-    """Wait for op to finish; return its result_data. Exit unless it completed.
+    """Wait for op to finish; return its result_data. Exit unless it succeeded.
 
-    The state is GET /operations/v2/:id -> operation.status; the result is
+    The state is GET /api/core/v1/tasks/runs/{id} -> state; the result is
     GET /operations/:id/result -> result_data (it carries no state itself).
     """
     deadline = time.time() + timeout_s
     status = ""
     while time.time() < deadline:
-        code, data = api.call("GET", f"/api/v1/operations/v2/{op}?limit=1")
-        status = ""
-        if code == 200 and isinstance(data, dict) and isinstance(data.get("operation"), dict):
-            status = str(data["operation"].get("status") or "")
-        if status and status not in LIVE_STATES:
+        code, data = api.call("GET", f"/api/core/v1/tasks/runs/{op}")
+        status = str(data.get("state") or "") if code == 200 and isinstance(data, dict) else ""
+        if status in FINAL_STATES:
             break
         time.sleep(5)
     else:
@@ -202,7 +200,7 @@ def wait_op(api: API, op: str, what: str, timeout_s: int = 3600) -> object:
             f"{what} {op} still {status or 'unreadable'} after {timeout_s}s; check Settings > Repairs"
         )
     print(f"{what} {op}: {status}")
-    if status != "completed":
+    if status != "succeeded":
         sys.exit(f"{what} {op} ended {status}; nothing further was sent")
     code, data = api.call("GET", f"/api/v1/operations/{op}/result")
     if code != 200 or not isinstance(data, dict):
