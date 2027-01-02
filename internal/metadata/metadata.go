@@ -274,7 +274,11 @@ func BuildMetadataFromTag(m tag.Metadata, filePath string, metaLog logger.Logger
 		fieldCandidate{value: getRawString(raw, "NARRATOR", "Narrator", "TXXX:NARRATOR", "TXXX:Narrator", "©nrt", "\xa9nrt"), source: "raw.narrator"},
 		fieldCandidate{value: getRawString(raw, "PERFORMER", "Performer", "TXXX:PERFORMER", "TXXX:Performer"), source: "raw.performer"},
 		fieldCandidate{value: getRawString(raw, "READER", "Reader", "TXXX:READER", "TXXX:Reader"), source: "raw.reader"},
+		fieldCandidate{value: getRawString(raw, "NARRATEDBY", "TXXX:NARRATEDBY", "NARRATED BY", "NARRATED_BY"), source: "raw.narratedby"},
 	)
+	if n := personCredits(&albumArtistValue, &artistValue, &composerValue); narratorValue == "" && n != "" {
+		narratorValue, narratorSource = n, "read-by credit"
+	}
 	// Priority: album_artist > artist > composer. ALBUMARTIST is the author
 	// (owner decision 2026-09-14). There is no guard for an ALBUMARTIST that holds the
 	// narrator. The only code that ever wrote the narrator there was da064ef4c,
@@ -462,6 +466,12 @@ func BuildMetadataFromTag(m tag.Metadata, filePath string, metaLog logger.Logger
 		}
 	}
 	metadata.SeriesGuessed = (metadata.Series != "" || albumNumbered || titleNumbered) && seriesSource != "raw.series" && seriesSource != "comment-extraction"
+	if metadata.SeriesGuessed {
+		name, position := guessedSeriesName(metadata.Series)
+		if metadata.Series = name; metadata.SeriesIndex == 0 && position > 0 {
+			metadata.SeriesIndex, seriesIndexSource = position, seriesSource
+		}
+	}
 	if metadata.SeriesGuessed && NamesNoSeries(metadata.Series) {
 		metadata.Series = "" // still guessed: the file has no series tag
 		delete(fieldSources, "series")
@@ -529,6 +539,13 @@ func BuildMetadataFromTag(m tag.Metadata, filePath string, metaLog logger.Logger
 	} else if metadata.SeriesIndex == 0 {
 		if metadata.SeriesIndex = fileVolume(filePath); metadata.SeriesIndex > 0 {
 			seriesIndexSource = "filename pattern"
+		}
+	}
+
+	if metadata.Narrator == "" || metadata.NarratorFromComposer {
+		if n := narratorInNames(filePath); n != "" {
+			metadata.Narrator, metadata.NarratorFromComposer = n, false
+			setFieldSource(fieldSources, "narrator", "file or folder name")
 		}
 	}
 
