@@ -18,5 +18,5 @@
   when that says more.
 - A series number that an MP3's own text tag ends with a NUL character is read.
 - The folder above an untagged book is no longer taken for its author when it is
-  named for a series. An author with more books outside a series of their own name
-  than others have in it stays the author.
+  named for a series. An author with other books stays the author when the series
+  of their name holds no one else's.

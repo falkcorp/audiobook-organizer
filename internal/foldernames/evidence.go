@@ -135,10 +135,11 @@ func (s *Snapshot) IsRatherAuthor(name string) bool {
 }
 
 // WritesOutsideOwnSeries reports whether name, in either order ("Pell, Rowan"),
-// is an author of the library with more books outside the series of that name
-// than the series has by other authors. One stray book in such a series makes it
-// real to IsKnownSeries, and one stray credit makes "Honor Harrington" an
-// author, so the larger side decides. A read error is no evidence.
+// is an author of the library with books outside the series of that name, which
+// holds no book of another author. IsKnownSeries takes such a row for a real
+// series when one of its books has no author. Counting which side is larger is
+// not enough: on prod (2027-01-02) "Star Force" had 10 stray credits as an
+// author and 3 books in the series. A read error is no evidence.
 func (s *Snapshot) WritesOutsideOwnSeries(name string) bool {
 	if s == nil || key(name) == "" {
 		return false
@@ -157,7 +158,7 @@ func (s *Snapshot) WritesOutsideOwnSeries(name string) bool {
 		}
 	}
 	authors, own := map[int]bool{}, map[int]bool{}
-	byOthers, outside := 0, 0
+	byOthers, outside := false, false
 	for _, k := range keys {
 		for id := range s.authorIDs[k] {
 			authors[id] = true
@@ -172,7 +173,7 @@ func (s *Snapshot) WritesOutsideOwnSeries(name string) bool {
 			}
 			for _, b := range books {
 				if b.AuthorID != nil && !authors[*b.AuthorID] {
-					byOthers++
+					byOthers = true
 				}
 			}
 		}
@@ -184,11 +185,11 @@ func (s *Snapshot) WritesOutsideOwnSeries(name string) bool {
 		}
 		for _, b := range books {
 			if b.SeriesID == nil || !own[*b.SeriesID] {
-				outside++
+				outside = true
 			}
 		}
 	}
-	v = outside > byOthers
+	v = outside && !byOthers
 	s.mu.Lock()
 	s.writes[k] = v
 	s.mu.Unlock()
