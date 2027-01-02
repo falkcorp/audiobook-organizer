@@ -174,6 +174,10 @@ type vgRepairGroupReport struct {
 	// and crowns; RevivedFrom is the survivor it was merged into.
 	RevivedID   string `json:"revived_book_id,omitempty"`
 	RevivedFrom string `json:"revived_from_book_id,omitempty"`
+	// StaleMerge is the book the elected winner is still marked as merged
+	// into, though that book is in the trash or gone. The winning write clears
+	// the mark: a main copy that keeps it counts as retired (Book.IsRetired).
+	StaleMerge string `json:"stale_merged_into_book_id,omitempty"`
 	// Leftover* name, for leftover_merged_elsewhere, the member whose
 	// organized copy was merged into another group's book.
 	LeftoverBookID        string `json:"leftover_book_id,omitempty"`
@@ -527,11 +531,17 @@ func versionGroupPrimaryRepairCore(ctx context.Context, params vgPrimaryRepairPa
 		return report, fmt.Errorf("list books: %w", err)
 	}
 	report.TotalBooks = len(books)
-	liveIDs := make(map[string]bool, len(books))
+	byID := make(map[string]*database.BookCore, len(books))
 	for i := range books {
-		liveIDs[books[i].ID] = !books[i].IsSoftDeleted()
+		byID[books[i].ID] = &books[i]
 	}
-	snapAlive := func(id string) bool { return liveIDs[id] }
+	snapAlive := vgHeldByLiveBook(func(id string) (vgMergeLink, error) {
+		b := byID[id]
+		if b == nil {
+			return vgMergeLink{}, nil
+		}
+		return vgMergeLink{true, b.IsSoftDeleted(), mcDeref(b.MergedIntoBookID)}, nil
+	})
 	groupOf := make(map[string]string, len(books))
 	for i := range books {
 		if books[i].VersionGroupID != nil {
@@ -947,25 +957,63 @@ func (a *vgApplier) planGroup(ctx context.Context, loader versionprimary.Loader,
 			}
 		}
 		g.DemotedIDs = append(g.DemotedIDs, g.DemoteNonLive...)
+		if w := byID[g.WinnerID]; g.Kind == versionprimary.DecisionElect && w != nil && mcDeref(w.MergedIntoBookID) != "" {
+			g.StaleMerge = *w.MergedIntoBookID
+			g.Reason += fmt.Sprintf("; the new main copy was merged into %s, which is in the trash or gone, so that mark is cleared", g.StaleMerge)
+		}
 		g.Reason += vgBrokenReason(ms, g.WinnerID, g.leftover)
 	}
 	vgITunesGuard(itunes, &g)
 	return g
 }
 
-// vgStoreAlive checks a merge target with a point read. A read error counts
-// as alive, which keeps the loser ineligible: the group is then left as it is
+// vgMergeLink is what following a merge needs of one book.
+type vgMergeLink struct {
+	found, trashed bool
+	mergedInto     string
+}
+
+// vgHeldByLiveBook answers, for a merge target, whether a live book holds what
+// was merged into it: the target itself, or, when that is in the trash, the
+// live book its own merges end at. A loser whose survivor was later merged into
+// today's main copy and trashed is thus still merged, not free to be crowned.
+//
+// Past a trashed target, only a book that is not itself merged ends the chain:
+// a ring that leads back to the loser holds nothing. A read error counts as
+// live, which keeps the loser ineligible: the group is then left as it is
 // rather than crowning a book that may still be merged away.
+func vgHeldByLiveBook(get func(id string) (vgMergeLink, error)) func(string) bool {
+	return func(id string) bool {
+		seen := map[string]bool{}
+		for first := true; id != "" && !seen[id]; first = false {
+			seen[id] = true
+			b, err := get(id)
+			if err != nil {
+				return true
+			}
+			if !b.found {
+				return false
+			}
+			if !b.trashed && (first || b.mergedInto == "") {
+				return true
+			}
+			id = b.mergedInto
+		}
+		return false
+	}
+}
+
+// vgStoreAlive is vgHeldByLiveBook over point reads.
 func vgStoreAlive(store interface {
 	GetBookByID(id string) (*database.Book, error)
 }) func(string) bool {
-	return func(id string) bool {
+	return vgHeldByLiveBook(func(id string) (vgMergeLink, error) {
 		b, err := store.GetBookByID(id)
-		if err != nil {
-			return true
+		if err != nil || b == nil {
+			return vgMergeLink{}, err
 		}
-		return b != nil && !b.IsSoftDeleted()
-	}
+		return vgMergeLink{true, b.IsSoftDeleted(), mcDeref(b.MergedIntoBookID)}, nil
+	})
 }
 
 // write applies one elect, revive or demote_nonlive decision. Winner first
@@ -999,7 +1047,7 @@ func (a *vgApplier) write(gid string, planned []database.Book, g *vgRepairGroupR
 	// Winner: explicit true plus carry-over (and, for a revive, the cleared
 	// merge). A demote_nonlive group's winner is already right.
 	if g.Kind != vgDecisionDemoteNonLive {
-		filled, err := a.modify(g.WinnerID, plannedKeys[g.WinnerID], true, donor, g.Kind == vgDecisionRevive)
+		filled, err := a.modify(g.WinnerID, plannedKeys[g.WinnerID], true, donor, g.Kind == vgDecisionRevive || g.StaleMerge != "")
 		if err != nil {
 			if errors.Is(err, errVGChangedSincePlan) {
 				g.Outcome = vgOutcomeChangedSincePlan

@@ -5,6 +5,7 @@ package maintenance
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -81,4 +82,42 @@ func TestRepairsOps_ResumeRefusesAChangeTheFixerDidNotMake(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 1, res2.ChangedSincePlan, "%+v", res2.Rows)
 	require.Equal(t, "nil", f.flag(t, "C"), "nothing more written")
+}
+
+// A winner still marked as merged into a book that is gone: crowning it clears
+// the mark (a retired main copy would be left out of everything that skips
+// retired books), the row says so and is for review, and a half-written row
+// still resumes.
+func TestRepairsOps_CrowningClearsAStaleMergeMark(t *testing.T) {
+	scan := &scriptedScan{renewsLeft: 1}
+	f, p, ops := newRepairsFixture(t, scan)
+	_, err := f.s.ModifyBook("A", func(b *database.Book) error {
+		b.MergedIntoBookID = new("GONE")
+		return nil
+	})
+	require.NoError(t, err)
+
+	rows, err := f.fixer(p).Plan(context.Background(), nil, &repairsOpReporter{})
+	require.NoError(t, err)
+	i := slices.IndexFunc(rows, func(r repairs.Row) bool { return r.RowID == "vg-double" })
+	require.GreaterOrEqual(t, i, 0)
+	require.Equal(t, "A", rows[i].Proposed["primary"])
+	require.Equal(t, "GONE", rows[i].Proposed["clear_merged_into"])
+	require.Equal(t, repairs.RiskReview, rows[i].Risk)
+	require.Contains(t, rows[i].Reason, "in the trash or gone")
+
+	runPlanOp(t, p, ops, "op-plan")
+	_, err = runApplyOp(t, p, ops, "op-plan", []string{"vg-double"})
+	require.ErrorIs(t, err, context.Canceled)
+	scan.mu.Lock()
+	scan.renewsLeft = -1
+	scan.mu.Unlock()
+	res, err := runApplyOp(t, p, ops, "op-plan", []string{"vg-double"})
+	require.NoError(t, err)
+	require.Equal(t, 1, res.Applied, "%+v", res.Rows)
+	require.Equal(t, []string{"A"}, explicitTrue(t, f, "A", "B", "C"))
+	a, err := f.s.GetBookByID("A")
+	require.NoError(t, err)
+	require.Nil(t, a.MergedIntoBookID)
+	require.False(t, a.IsRetired())
 }

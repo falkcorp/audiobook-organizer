@@ -518,3 +518,30 @@ func TestVGPrimaryRepair_NonLiveKeptWhenGroupHeld(t *testing.T) {
 	require.Equal(t, 1, rep.NonLiveKeptBooks)
 	require.Equal(t, "true", f.flag(t, "LOSER"))
 }
+
+func TestVGHeldByLiveBook(t *testing.T) {
+	books := map[string]vgMergeLink{
+		"live":         {true, false, ""},
+		"live-merged":  {true, false, "live"},
+		"trash":        {true, true, ""},
+		"trash-live":   {true, true, "live"},
+		"trash-chain":  {true, true, "trash-live"},
+		"trash-trash":  {true, true, "trash"},
+		"trash-gone":   {true, true, "gone"},
+		"trash-loser":  {true, true, "loser"},
+		"loser":        {true, false, "trash-loser"},
+		"trash-itself": {true, true, "trash-itself"},
+	}
+	alive := vgHeldByLiveBook(func(id string) (vgMergeLink, error) {
+		if id == "unreadable" {
+			return vgMergeLink{}, errors.New("read failed")
+		}
+		return books[id], nil
+	})
+	for id, want := range map[string]bool{
+		"live": true, "live-merged": true, "trash-live": true, "trash-chain": true, "unreadable": true,
+		"trash": false, "gone": false, "trash-trash": false, "trash-gone": false, "trash-loser": false, "trash-itself": false,
+	} {
+		require.Equal(t, want, alive(id), id)
+	}
+}

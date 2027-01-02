@@ -82,7 +82,7 @@ func vgITunesGuard(itunes map[string]string, g *vgRepairGroupReport) {
 		if why, ok := itunes[id]; ok {
 			g.Kind, g.SkipReason, g.Reason = vgDecisionSkipITunes, why, why
 			g.CarryOver, g.DemotedIDs, g.DemoteNonLive = nil, nil, nil
-			g.RevivedID, g.RevivedFrom = "", ""
+			g.RevivedID, g.RevivedFrom, g.StaleMerge = "", "", ""
 			return
 		}
 	}
