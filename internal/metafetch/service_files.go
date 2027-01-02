@@ -541,7 +541,7 @@ func (mfs *Service) recordDuplicateFile(id string, err error) {
 		Summary: fmt.Sprintf("Match saved, but the book was not added to the library: it is a duplicate of %q, which has the same file", dup.DuplicateTitle),
 		Details: map[string]any{"duplicate_of": dup.DuplicateID, "duplicate_path": dup.DuplicatePath},
 	}); err != nil {
-		slog.Warn("duplicate file not recorded in the activity log", "id", logger.SanitizeLogValue(id), "error", err)
+		libraryCopyLog.Warn("duplicate file of book %s not recorded in the activity log: %v", logger.SanitizeLogValue(id), err)
 	}
 }
 
