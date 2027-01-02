@@ -42,6 +42,8 @@ type Snapshot struct {
 
 	mu   sync.Mutex
 	memo map[string]bool // LettersKey -> IsKnownSeries verdict
+	// writes is LettersKey -> WritesOutsideOwnSeries verdict.
+	writes map[string]bool
 }
 
 // Load reads the author and series lists. An error from either list fails
@@ -63,6 +65,7 @@ func Load(store Store) (*Snapshot, error) {
 		authorIDs: make(map[string]map[int]bool, len(authors)),
 		series:    make(map[string][]database.Series, len(series)),
 		memo:      map[string]bool{},
+		writes:    map[string]bool{},
 	}
 	for _, a := range authors {
 		k := key(a.Name)
@@ -94,6 +97,8 @@ func (s *Snapshot) Evidence() metadata.NameEvidence {
 		IsAuthorRow:    s.IsAuthorRow,
 		IsRatherAuthor: s.IsRatherAuthor,
 		IsKnownSeries:  s.IsKnownSeries,
+
+		WritesOutsideOwnSeries: s.WritesOutsideOwnSeries,
 	}
 }
 
@@ -127,6 +132,67 @@ func (s *Snapshot) IsRatherAuthor(name string) bool {
 		return s.IsAuthorRow(name)
 	}
 	return e.Qualifies(authority.RoleAuthor) && e.Roles[authority.RoleAuthor].Count > e.Roles[authority.RoleNarrator].Count
+}
+
+// WritesOutsideOwnSeries reports whether name, in either order ("Pell, Rowan"),
+// is an author of the library with more books outside the series of that name
+// than the series has by other authors. One stray book in such a series makes it
+// real to IsKnownSeries, and one stray credit makes "Honor Harrington" an
+// author, so the larger side decides. A read error is no evidence.
+func (s *Snapshot) WritesOutsideOwnSeries(name string) bool {
+	if s == nil || key(name) == "" {
+		return false
+	}
+	k := key(name)
+	s.mu.Lock()
+	v, ok := s.writes[k]
+	s.mu.Unlock()
+	if ok {
+		return v
+	}
+	keys := []string{k}
+	if last, first, ok := strings.Cut(name, ","); ok && !strings.Contains(first, ",") {
+		if flipped := key(first + " " + last); flipped != k {
+			keys = append(keys, flipped)
+		}
+	}
+	authors, own := map[int]bool{}, map[int]bool{}
+	byOthers, outside := 0, 0
+	for _, k := range keys {
+		for id := range s.authorIDs[k] {
+			authors[id] = true
+		}
+	}
+	for _, k := range keys {
+		for _, r := range s.series[k] {
+			own[r.ID] = true
+			books, err := s.store.GetBooksBySeriesIDCore(r.ID)
+			if err != nil {
+				return false
+			}
+			for _, b := range books {
+				if b.AuthorID != nil && !authors[*b.AuthorID] {
+					byOthers++
+				}
+			}
+		}
+	}
+	for id := range authors {
+		books, err := s.store.GetBooksByAuthorIDCore(id)
+		if err != nil {
+			return false
+		}
+		for _, b := range books {
+			if b.SeriesID == nil || !own[*b.SeriesID] {
+				outside++
+			}
+		}
+	}
+	v = outside > byOthers
+	s.mu.Lock()
+	s.writes[k] = v
+	s.mu.Unlock()
+	return v
 }
 
 // IsKnownSeries reports whether the library has a real series of that name.
