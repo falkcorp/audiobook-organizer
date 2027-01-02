@@ -6,6 +6,7 @@ package metadata
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -60,6 +61,7 @@ func AssembleBookMetadataWith(dirPath, firstFilePath string, fileCount int, tota
 		workDir = work
 	}
 	var tagMeta *Metadata
+	belowSeries := false // the folder above the book is its series'
 	if firstFilePath != "" && firstFilePath != dirPath {
 		info, statErr := os.Stat(firstFilePath)
 		if statErr == nil && !info.IsDir() {
@@ -67,7 +69,9 @@ func AssembleBookMetadataWith(dirPath, firstFilePath string, fileCount int, tota
 			if tagErr == nil {
 				if !m.onlyFolderName(firstFilePath) {
 					tagMeta = &m
+					above := m.Artist
 					tagMeta.CheckWithLibrary(ev, firstFilePath)
+					belowSeries = above != "" && m.Artist == ""
 				}
 			} else {
 				assembleLog.Warn("tag extraction failed for %s: %v", firstFilePath, tagErr)
@@ -87,14 +91,18 @@ func AssembleBookMetadataWith(dirPath, firstFilePath string, fileCount int, tota
 	}
 
 	bm.Title, bm.TitleSource = resolveTitle(tagMeta, fm, firstFilePath, dirPath, config.AppConfig.SupportedExtensions)
-	if tagMeta != nil && tagMeta.hasNoBookTags() && ev.isSeriesName(tagMeta.Artist) {
-		// The folder above a book is its author's or its series'.
-		tagMeta.Artist = ""
+	if belowSeries {
 		fm.Authors = nil
+	} else if tagMeta == nil || tagMeta.hasNoBookTags() {
+		fm.Authors = slices.DeleteFunc(fm.Authors, ev.IsSeriesName)
 	}
 	bm.Authors, bm.AuthorSource = resolveAuthors(tagMeta, fm)
-	if bm.TitleSource != TitleSourceFolder && (tagMeta == nil || tagMeta.hasNoBookTags()) {
-		if t := ev.titleOfSeriesFile(bm.Title, workDir); t != "" {
+	if tagMeta == nil || tagMeta.hasNoBookTags() {
+		whole := ev.titleOfSeriesFile
+		if bm.TitleSource == TitleSourceFolder {
+			whole = ev.titleOfSeriesFolder
+		}
+		if t := whole(bm.Title, workDir); t != "" {
 			bm.Title, bm.TitleSource = t, TitleSourceFolder
 		}
 	}
