@@ -46,6 +46,16 @@ const bookAggregatesBackfillKey = "system:backfill:book_aggregates_v1_done"
 // a less-complete sum. This guards against transient "file gone missing" events
 // clobbering real data. The rule applies independently to Duration and FileSize.
 func (p *PebbleStore) RecomputeBookAggregates(bookID string) error {
+	return p.recomputeBookAggregates(bookID, false)
+}
+
+// recomputeBookAggregates is RecomputeBookAggregates; keepDuration is for a
+// write that changed no file's length, such as a tag write: a length the book
+// has then stays, even when its files' records say another. Until 2027-01-02 such
+// a write put the records' sum over it, and a correct length was replaced by a
+// wrong one (#6149). The difference is logged; neither number is known to be
+// right until the files are measured.
+func (p *PebbleStore) recomputeBookAggregates(bookID string, keepDuration bool) error {
 	files, err := p.GetBookFiles(bookID)
 	if err != nil {
 		return fmt.Errorf("RecomputeBookAggregates GetBookFiles %s: %w", bookID, err)
@@ -112,6 +122,12 @@ func (p *PebbleStore) RecomputeBookAggregates(bookID string) error {
 				"existing_duration_sec", *book.Duration,
 				"total_files", len(files),
 			)
+			writeDuration = false
+		} else if keepDuration && book.Duration != nil && *book.Duration > 0 {
+			if *book.Duration != sumDuration {
+				slog.Warn("book length and its file records disagree; kept the book's (books.maintenance.duration-backfill with onlyDisagreeing and remeasure measures the files)",
+					"book_id", bookID, "book_duration_sec", *book.Duration, "records_duration_sec", sumDuration)
+			}
 			writeDuration = false
 		}
 
@@ -243,7 +259,13 @@ func (p *PebbleStore) RecomputeBookAggregates(bookID string) error {
 // whole batch — a per-book warning buried in a 175K-row backfill is not a signal
 // anyone will see.
 func (p *PebbleStore) notifyBookFileChange(bookID string) {
-	if err := p.RecomputeBookAggregates(bookID); err != nil {
+	p.notifyBookFileChangeKeeping(bookID, false)
+}
+
+// notifyBookFileChangeKeeping is notifyBookFileChange with
+// recomputeBookAggregates' keepDuration.
+func (p *PebbleStore) notifyBookFileChangeKeeping(bookID string, keepDuration bool) {
+	if err := p.recomputeBookAggregates(bookID, keepDuration); err != nil {
 		slog.Warn("notifyBookFileChange RecomputeBookAggregates failed (best-effort)",
 			"book_id", bookID,
 			"caller", aggregateCaller(),

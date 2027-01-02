@@ -151,6 +151,7 @@ func TestDurationRemeasure_JudgesTheLengthByTheFilesOwnSize(t *testing.T) {
 func TestDurationRemeasure_NeedsNamedBooksAndNoOtherScope(t *testing.T) {
 	for name, p := range map[string]durationReextractParams{
 		"no books":     {Remeasure: true},
+		"no remeasure": {OnlyDisagreeing: true},
 		"zero rows":    {Remeasure: true, BookIDs: []string{"b1"}, ZeroRowsOnly: true},
 		"only missing": {Remeasure: true, BookIDs: []string{"b1"}, OnlyMissingDuration: true},
 		"row grain":    {Remeasure: true, BookIDs: []string{"b1"}, Mode: durationModeUnknownRows},
@@ -163,4 +164,19 @@ func TestDurationRemeasure_NeedsNamedBooksAndNoOtherScope(t *testing.T) {
 		})
 	}
 	require.NoError(t, validateRemeasureParams(durationReextractParams{Remeasure: true, BookIDsSnake: []string{"b1"}}, false))
+}
+
+func TestDurationRemeasure_OnlyDisagreeing(t *testing.T) {
+	store, book, probes := remeasureBook(t, 0)
+	opts := durationBookOpts{remeasure: true, onlyDisagreeing: true}
+	book.Duration = new(103) // the record says 100
+	res := processBookForReextractOpts(t.Context(), store, book, opts, &readWarnLimiter{})
+	require.Zero(t, *probes)
+	require.Empty(t, res.changedBFs)
+
+	book.Duration = new(200)
+	res = processBookForReextractOpts(t.Context(), store, book, opts, &readWarnLimiter{})
+	require.Equal(t, 1, *probes)
+	require.Len(t, res.changedBFs, 1)
+	require.NoError(t, validateRemeasureParams(durationReextractParams{Remeasure: true, OnlyDisagreeing: true}, false))
 }

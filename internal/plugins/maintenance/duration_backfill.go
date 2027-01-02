@@ -146,10 +146,16 @@ type durationReextractParams struct {
 	// already stored. The other book-grain runs trust a stored length of a
 	// non-iTunes row, so a length that an older build read wrong (only the first
 	// part of a joined MP3, an overflowed M4B header) is never looked at again.
-	// Needs BookIDs: over the whole library it would be a header read per file.
+	// Needs BookIDs or OnlyDisagreeing: over the whole library it would be a
+	// header read per file.
 	// Ignores DurationVerifiedAt, as Force does, and corrects any length more
 	// than durationAbsToleranceS off, without the 2% floor.
 	Remeasure bool `json:"remeasure,omitempty"`
+	// OnlyDisagreeing examines only the books whose stored length differs from
+	// the sum of their file records by more than durationAbsToleranceS. One of
+	// the two is wrong and only the files can say which, so it needs Remeasure
+	// (#6149). A dry run with it lists them.
+	OnlyDisagreeing bool `json:"onlyDisagreeing,omitempty"`
 	// OnlyMissingDuration, if true, skips books whose Duration is already known
 	// and positive (Book.Duration != nil && *Book.Duration > 0). Use this to
 	// scope a run to the Duration=0/nil residual (DEDUP-4) instead of
@@ -498,6 +504,16 @@ type durationBookOpts struct {
 	zeroRows   bool
 	// remeasure probes every present row, stored length or not.
 	remeasure bool
+	// onlyDisagreeing leaves out a book whose length is its records' sum.
+	onlyDisagreeing bool
+}
+
+// lengthsDisagree reports whether book's stored length and the sum of its
+// counted file rows are both known and differ.
+func lengthsDisagree(book *database.Book, counted []database.BookFile) bool {
+	sum, ok := database.ComputeBookRuntime(nil, counted).StoredAggregateSec()
+	return ok && book.Duration != nil && *book.Duration > 0 &&
+		math.Abs(float64(*book.Duration-sum)) > durationAbsToleranceS
 }
 
 // processBookForReextractOpts evaluates one book: computes the real duration
@@ -566,6 +582,9 @@ func processBookForReextractOpts(
 		res.copies = len(split.Copies)
 		segs = split.Counted(segs)
 		res.segs = segs
+	}
+	if opts.onlyDisagreeing && !lengthsDisagree(&book, segs) {
+		return res
 	}
 
 	var (
@@ -801,10 +820,12 @@ func processBookForReextractOpts(
 // is combined with a scope it would contradict.
 func validateRemeasureParams(p durationReextractParams, zeroRows bool) error {
 	switch {
+	case !p.Remeasure && p.OnlyDisagreeing:
+		return errors.New("invalid params: onlyDisagreeing needs remeasure: only the files can say which of the two lengths is right")
 	case !p.Remeasure:
 		return nil
-	case len(p.BookIDs)+len(p.BookIDsSnake) == 0:
-		return errors.New("invalid params: remeasure needs bookIds: it reads every named book's files again")
+	case len(p.BookIDs)+len(p.BookIDsSnake) == 0 && !p.OnlyDisagreeing:
+		return errors.New("invalid params: remeasure needs bookIds or onlyDisagreeing: it reads every chosen book's files again")
 	case zeroRows || p.OnlyMissingDuration:
 		return errors.New("invalid params: remeasure re-reads known lengths; zeroRowsOnly and onlyMissingDuration skip them. Send one")
 	case p.Mode != "" || len(p.FileIDs)+len(p.FileIDsSnake) > 0:
@@ -1009,6 +1030,7 @@ type durationBackfillNativeParams struct {
 	SkipAgeDays         json.RawMessage `json:"skipAgeDays,omitempty"`
 	Force               bool            `json:"force"`
 	Remeasure           bool            `json:"remeasure,omitempty"`
+	OnlyDisagreeing     bool            `json:"onlyDisagreeing,omitempty"`
 	OnlyMissingDuration bool            `json:"onlyMissingDuration"`
 	BookIDs             []string        `json:"bookIds,omitempty"`
 	BookIDsSnake        []string        `json:"book_ids,omitempty"`
@@ -1066,7 +1088,7 @@ func (p *Plugin) durationBackfillKind(deps t6g4Deps, sched *tasks.Schedule) task
 			"A preview counts what would change (incl. fingerprint vs ffprobe split); start in live mode to apply. " +
 			"Workers param (default 4) controls ffprobe concurrency — higher = faster ffprobe tail. " +
 			"Set onlyMissingDuration=true to scope the run to books with no known duration. " +
-			"Set remeasure=true with bookIds to read those books' files again even when a length is stored. " +
+			"Set remeasure=true with bookIds to read those books' files again even when a length is stored, or with onlyDisagreeing=true to do that for every book whose length differs from its file records. " +
 			"mode=unknownRows is the row-grain pass: it walks book_file rows in ANY book (copies and books/itunes rows included, read-only on disk) that no one has measured, " +
 			"borrows a duration from a sibling row at the same path, promotes the fingerprint duration, then ffprobes the rest (absent files are not probed; rows excluded from scanning are skipped); narrow it with fileIds / bookIds. On demand only.",
 		// Declared write-set (as HEAD, dispatcher Gate 3b): this op rewrites
@@ -1099,7 +1121,7 @@ func (p *Plugin) durationBackfillKind(deps t6g4Deps, sched *tasks.Schedule) task
 			}
 			params := durationReextractParams{
 				Workers: 4, SkipAgeDays: 90, // safe defaults, as HEAD's shell
-				Limit: in.Limit, Force: in.Force, Remeasure: in.Remeasure, OnlyMissingDuration: in.OnlyMissingDuration,
+				Limit: in.Limit, Force: in.Force, Remeasure: in.Remeasure, OnlyDisagreeing: in.OnlyDisagreeing, OnlyMissingDuration: in.OnlyMissingDuration,
 				BookIDs: in.BookIDs, BookIDsSnake: in.BookIDsSnake,
 				ZeroRowsOnly: in.ZeroRowsOnly, ZeroRowsOnlySnake: in.ZeroRowsOnlySnake,
 				Mode: in.Mode, FileIDs: in.FileIDs, FileIDsSnake: in.FileIDsSnake,
@@ -1289,7 +1311,7 @@ func (p *Plugin) runDurationBackfillCore(ctx context.Context, params durationRee
 	warns := &readWarnLimiter{}
 	process := func(bctx context.Context, book database.Book) bool {
 		res := processBookForReextractOpts(bctx, store, book,
-			durationBookOpts{skipBefore: skipBefore, zeroRows: zeroRows, remeasure: params.Remeasure}, warns)
+			durationBookOpts{skipBefore: skipBefore, zeroRows: zeroRows, remeasure: params.Remeasure, onlyDisagreeing: params.OnlyDisagreeing}, warns)
 		if bctx.Err() != nil {
 			// The result was built under an expired context: it may stop part-way
 			// through the book, so it is never sent (a random select between the
