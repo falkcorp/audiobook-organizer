@@ -624,9 +624,9 @@ func (ev NameEvidence) authorAfterYear(name string, byShape bool) bool {
 		(byShape || ev.IsAuthorRow != nil && ev.IsAuthorRow(name)) && (ev.IsKnownSeries == nil || !ev.IsKnownSeries(name))
 }
 
-// isSeriesName reports whether name is a franchise or a series of the library,
+// IsSeriesName reports whether name is a franchise or a series of the library,
 // and no author the authority lists know.
-func (ev NameEvidence) isSeriesName(name string) bool {
+func (ev NameEvidence) IsSeriesName(name string) bool {
 	return name != "" && !ev.knownAuthor(name) && (franchise.Matches(name) || ev.IsKnownSeries != nil && ev.IsKnownSeries(name))
 }
 

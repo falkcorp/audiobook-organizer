@@ -3031,6 +3031,10 @@ func extractInfoFromPath(book *Book) {
 
 	if book.Author == "" {
 		book.Author = authorname.ExtractAuthorAboveTitle(authorProbe, aboveTitle)
+		// The folder above a book is its author's or its series'.
+		if book.Author != "" && FolderNameEvidence().IsSeriesName(book.Author) {
+			book.Author = ""
+		}
 	}
 
 	if book.Position <= 0 {

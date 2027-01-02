@@ -6,6 +6,7 @@ package metadata
 import (
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -60,15 +61,18 @@ func namesCompany(name string) bool {
 
 // NeedsLibrary reports whether CheckWithLibrary has anything to check.
 func (m *Metadata) NeedsLibrary(file string) bool {
-	return m.NarratorFromComposer || m.hasNoBookTags() && fullerFolderName(m.Title, filepath.Dir(file)) != ""
+	return m.NarratorFromComposer || m.hasNoBookTags() && (m.Artist != "" || fullerFolderName(m.Title, filepath.Dir(file)) != "")
 }
 
 // CheckWithLibrary corrects what the tags and name of file alone got wrong and
 // the library knows: an author taken for the narrator, and the name of a series
-// taken for the title.
+// taken for the title or, as the folder above the book, for its author.
 func (m *Metadata) CheckWithLibrary(ev NameEvidence, file string) {
 	m.checkComposerNarrator(ev)
 	if m.hasNoBookTags() {
+		if ev.IsSeriesName(m.Artist) {
+			m.Artist = ""
+		}
 		if t := ev.titleOfSeriesFile(m.Title, filepath.Dir(file)); t != "" {
 			m.Title = t
 		}
@@ -93,10 +97,24 @@ func fullerFolderName(title, dir string) string {
 	return folder
 }
 
+// titleOfSeriesFolder is the name of dir when that is three fields or more, one
+// of them a series and title another: "Lantern Files - Harbour Wing - Low Tide"
+// does not say which field is the title, so the whole is kept. Else it is "". A
+// year in front tells the fields apart.
+func (ev NameEvidence) titleOfSeriesFolder(title, dir string) string {
+	folder := filepath.Base(dir)
+	f := splitDashFields(folder)
+	if f.n() < 3 || leadingYearSegRe.MatchString(f.segs[0]) || !slices.ContainsFunc(f.segs, ev.IsSeriesName) ||
+		!slices.ContainsFunc(f.segs, func(s string) bool { return strings.EqualFold(s, title) }) {
+		return ""
+	}
+	return folder
+}
+
 // titleOfSeriesFile is the title of an untagged book in dir whose files are
 // named only for its series: the folder's name, if that says more. Else "".
 func (ev NameEvidence) titleOfSeriesFile(title, dir string) string {
-	if !ev.isSeriesName(withoutFileNumber(title)) {
+	if !ev.IsSeriesName(withoutFileNumber(title)) {
 		return ""
 	}
 	return fullerFolderName(title, dir)
