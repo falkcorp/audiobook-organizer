@@ -290,6 +290,10 @@ func (f *vgPrimaryFixer) rowVia(st FixerStores, g *vgRepairGroupReport) repairs.
 		r.Proposed["revive"] = g.RevivedID
 		r.Risk = repairs.RiskReview
 	}
+	if g.StaleMerge != "" {
+		r.Proposed["clear_merged_into"] = g.StaleMerge
+		r.Risk = repairs.RiskReview
+	}
 	if g.CarryOver != nil && len(g.CarryOver.Fills) > 0 {
 		var fields []string
 		for _, fl := range g.CarryOver.Fills {
@@ -343,6 +347,9 @@ func vgFingerprint(g *vgRepairGroupReport) string {
 		b.WriteString(fmt.Sprintf("m|%s|%s|%s|%s|%v\n", id, k.primary, k.mergedInto, k.state, k.softDeleted))
 	}
 	b.WriteString(fmt.Sprintf("d|%s|%s|%s|%s|%s\n", g.Kind, g.HoldReason, g.WinnerID, g.MetadataBestID, g.RevivedID))
+	if g.StaleMerge != "" {
+		b.WriteString("s|" + g.StaleMerge + "\n")
+	}
 	b.WriteString("x|" + strings.Join(sortedCopy(g.DemotedIDs), ",") + "\n")
 	b.WriteString("n|" + strings.Join(sortedCopy(g.DemoteNonLive), ",") + "\n")
 	if g.CarryOver != nil {
@@ -360,11 +367,13 @@ func vgFingerprint(g *vgRepairGroupReport) string {
 // change: every member's changed-since-plan key, the decision, the winner,
 // the demotions and the carried fields.
 type vgPlanState struct {
-	Kind    string                `json:"kind"`
-	Winner  string                `json:"winner,omitempty"`
-	Demoted []string              `json:"demoted,omitempty"`
-	Fills   map[string]string     `json:"fills,omitempty"`
-	Members map[string]vgStateKey `json:"members"`
+	Kind   string `json:"kind"`
+	Winner string `json:"winner,omitempty"`
+	// ClearsMerge: crowning the winner also clears its stale merge mark.
+	ClearsMerge bool                  `json:"clears_merge,omitempty"`
+	Demoted     []string              `json:"demoted,omitempty"`
+	Fills       map[string]string     `json:"fills,omitempty"`
+	Members     map[string]vgStateKey `json:"members"`
 }
 
 type vgStateKey struct {
@@ -379,7 +388,7 @@ func (k vgStateKey) key() vgMemberKey {
 }
 
 func vgStateOf(g *vgRepairGroupReport) json.RawMessage {
-	st := vgPlanState{Kind: g.Kind, Winner: g.WinnerID, Demoted: g.DemotedIDs, Members: map[string]vgStateKey{}}
+	st := vgPlanState{Kind: g.Kind, Winner: g.WinnerID, ClearsMerge: g.StaleMerge != "", Demoted: g.DemotedIDs, Members: map[string]vgStateKey{}}
 	for id, k := range vgKeys(g.planned) {
 		st.Members[id] = vgStateKey{Primary: k.primary, MergedInto: k.mergedInto, State: k.state, SoftDeleted: k.softDeleted}
 	}
@@ -406,7 +415,7 @@ func vgStateOf(g *vgRepairGroupReport) json.RawMessage {
 // fresh fingerprint can never match the stored one and the resumed row would
 // settle changed_since_plan with two explicit primaries. Every difference
 // must be (1) a planned target value (winner explicit true, merge cleared
-// for a revive, a planned demotion explicit false, a planned carry-over value
+// for a revive or a stale mark, a planned demotion explicit false, a planned carry-over value
 // on the winner) and (2) the newest history row for that book and field must
 // be this fixer's, carrying the current value. A change another writer made
 // fails (2) and the row stays changed_since_plan, as before. Without stored
@@ -484,7 +493,7 @@ func (f *vgPrimaryFixer) resumesOwnWrite(store OpsStore, planned repairs.Row, g 
 		switch {
 		case b.ID == st.Winner && st.Kind != vgDecisionDemoteNonLive:
 			target.primary = "true"
-			if st.Kind == vgDecisionRevive {
+			if st.Kind == vgDecisionRevive || st.ClearsMerge {
 				target.mergedInto = ""
 			}
 		case planDemote[b.ID]:
