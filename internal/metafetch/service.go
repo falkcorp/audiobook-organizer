@@ -233,6 +233,11 @@ type Service struct {
 	organizeOnce sync.Once
 	organizeSvc  *organizer.Service
 
+	// organizeHooks is told of a book whose file the library already holds under
+	// another book (SetOrganizeHooks): the server puts the pair on the
+	// duplicates list, as it does for an organize run. Nil tells nobody.
+	organizeHooks organizer.OrganizeHooks
+
 	// tagWriter replaces the audio-tag write in tests so they can count it
 	// (see writeTags) and see the ctx it carries. Nil in production.
 	tagWriter func(ctx context.Context, id string) (int, error)

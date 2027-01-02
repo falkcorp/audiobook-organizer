@@ -84,7 +84,7 @@ func TestEnsureLibraryCopyWritesBookFileRows(t *testing.T) {
 	require.True(t, svc.isProtectedPath(book.FilePath),
 		"test precondition: the book must be on a protected path or ensureLibraryCopy returns early")
 
-	copyBook := svc.ensureLibraryCopy(book)
+	copyBook, _ := svc.ensureLibraryCopy(book)
 	require.NotNil(t, copyBook, "a protected book with real files must get a library copy")
 	require.True(t, strings.HasPrefix(copyBook.FilePath, libRoot),
 		"the library copy must live under the library root, got %s", copyBook.FilePath)
@@ -130,7 +130,7 @@ func TestEnsureLibraryCopyCarriesRatingsAndWorkID(t *testing.T) {
 	require.NoError(t, err)
 
 	svc := NewService(store)
-	copyBook := svc.ensureLibraryCopy(book)
+	copyBook, _ := svc.ensureLibraryCopy(book)
 	require.NotNil(t, copyBook)
 
 	stored, err := store.GetBookByID(copyBook.ID)
@@ -168,7 +168,7 @@ func TestEnsureLibraryCopyRollsBackAndLeavesTheOriginalPrimary(t *testing.T) {
 	failing := &failingBookFileStore{PebbleStore: store}
 	svc := NewService(failing)
 
-	got := svc.ensureLibraryCopy(book)
+	got, _ := svc.ensureLibraryCopy(book)
 	require.Nil(t, got, "a copy whose rows could not be written is not a library copy")
 	require.True(t, failing.fired, "the injected failure never fired; this test proved nothing")
 
@@ -216,7 +216,7 @@ func TestEnsureLibraryCopy_FiledUnderTheStoredAuthorAndSeries(t *testing.T) {
 	require.NoError(t, err)
 	stored.Author, stored.Series = nil, nil
 
-	copyBook := NewService(store).ensureLibraryCopy(stored)
+	copyBook, _ := NewService(store).ensureLibraryCopy(stored)
 	require.NotNil(t, copyBook)
 	require.Equal(t, filepath.Join(libRoot, "Protected Author", "Protected Series", "Protected Book"), copyBook.FilePath)
 }

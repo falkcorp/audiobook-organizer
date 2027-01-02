@@ -183,7 +183,7 @@ func runOrganizeBook_TrueDuplicateStillRefusedAndReported(t *testing.T, order id
 
 	_, _, err := f.organizer(spy).OrganizeBook(f.original)
 
-	want := "duplicate file already organized at: " + f.libCopy.FilePath
+	want := (&DuplicateFileError{DuplicateID: f.libCopy.ID, DuplicateTitle: f.libCopy.Title, DuplicatePath: f.libCopy.FilePath}).Error()
 	if err == nil || err.Error() != want {
 		t.Fatalf("OrganizeBook(original) = %v; want %q", err, want)
 	}

@@ -874,14 +874,18 @@ func (mfs *Service) copyMetadataColumns(original, libCopy *database.Book) {
 // CreateOrganizedVersion takes the same key for its own versions; the organize
 // service used here (libraryOrganizeService) has no locker, because the key is
 // already held and the lock table is not reentrant.
-func (mfs *Service) ensureLibraryCopy(book *database.Book) *database.Book {
+func (mfs *Service) ensureLibraryCopy(book *database.Book) (*database.Book, error) {
 	if mfs.libraryCopyMaker != nil {
-		return mfs.libraryCopyMaker(book)
+		if made := mfs.libraryCopyMaker(book); made != nil {
+			return made, nil
+		}
+		return nil, errors.New("the copy was not made")
 	}
 
 	log := logger.New("metafetch-library-copy")
 	orgSvc := mfs.libraryOrganizeService()
 	org := newPathOrganizer(mfs.db)
+	org.SetHooks(mfs.organizeHooks)
 
 	// OrganizeOneBook owns the directory / single-file decision (it reads the
 	// book_file rows and stats FilePath), so this function no longer has a
@@ -890,7 +894,7 @@ func (mfs *Service) ensureLibraryCopy(book *database.Book) *database.Book {
 	landing, err := orgSvc.OrganizeOneBook(org, book, log)
 	if err != nil {
 		slog.Warn("failed to create library copy for protected book", "id", book.ID, "error", err)
-		return nil
+		return nil, err
 	}
 	if landing.InPlace {
 		// Unreachable by construction — an in-place landing is only produced
@@ -898,7 +902,7 @@ func (mfs *Service) ensureLibraryCopy(book *database.Book) *database.Book {
 		// ever happens there is no copy to hand back, and versioning an
 		// in-place landing is exactly what CreateOrganizedVersion refuses.
 		slog.Error("library copy: protected book landed in place; refusing to version it", "id", book.ID, "path", landing.Path)
-		return nil
+		return nil, fmt.Errorf("it landed in place at %s", landing.Path)
 	}
 
 	// No operation id: this copy is a side effect of a metadata apply or
@@ -908,7 +912,7 @@ func (mfs *Service) ensureLibraryCopy(book *database.Book) *database.Book {
 		// CreateOrganizedVersion has already removed the files it wrote and
 		// the row it created, and has NOT demoted the original.
 		slog.Warn("failed to create library book record for protected book", "id", book.ID, "error", err)
-		return nil
+		return nil, err
 	}
 
 	if err := mfs.syncMetadataToLibraryCopy(book, created); err != nil {
@@ -918,7 +922,7 @@ func (mfs *Service) ensureLibraryCopy(book *database.Book) *database.Book {
 			// follows onto it.
 			logger.New("metafetch-library-copy").Warn("not using the library copy just made for %s: %s",
 				logger.SanitizeLogValue(book.ID), logger.SanitizeLogValue(err.Error()))
-			return nil
+			return nil, err
 		}
 		// The copy exists and is live, and the file steps work on it, so the
 		// apply goes on; but its columns did not follow the original, and that
@@ -928,7 +932,7 @@ func (mfs *Service) ensureLibraryCopy(book *database.Book) *database.Book {
 	}
 
 	slog.Info("created library copy for protected book", "path", created.FilePath, "newBookID", created.ID, "originalBookID", book.ID)
-	return created
+	return created, nil
 }
 
 // libraryOrganizeService is the organize service ensureLibraryCopy routes

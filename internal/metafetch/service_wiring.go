@@ -15,6 +15,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/openlibrary"
+	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 	"github.com/falkcorp/audiobook-organizer/internal/outcomes"
 	"github.com/falkcorp/audiobook-organizer/internal/tagger"
 )
@@ -219,4 +220,10 @@ func (mfs *Service) SetPathLocker(lock func(path string) func()) {
 // waiting for a second.
 func (mfs *Service) SetFileWriteGate(tryAcquire func() (release func(), ok bool)) {
 	mfs.fileWriteSlot = tryAcquire
+}
+
+// SetOrganizeHooks wires the callbacks of the organizer that makes library
+// copies for applies.
+func (mfs *Service) SetOrganizeHooks(hooks organizer.OrganizeHooks) {
+	mfs.organizeHooks = hooks
 }

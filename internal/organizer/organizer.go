@@ -231,7 +231,8 @@ func (o *Organizer) OrganizeBook(book *database.Book) (string, string, error) {
 			if o.hooks != nil {
 				o.hooks.OnCollision(book.ID, existingBook.FilePath)
 			}
-			return existingBook.FilePath, "", fmt.Errorf("duplicate file already organized at: %s", existingBook.FilePath)
+			return existingBook.FilePath, "", &DuplicateFileError{
+				BookID: book.ID, DuplicateID: existingBook.ID, DuplicateTitle: existingBook.Title, DuplicatePath: existingBook.FilePath}
 		}
 		// Reached only when nothing refused (a LibraryCopyExistsError or a
 		// duplicate refusal returned above), so the pairs are reported once.
