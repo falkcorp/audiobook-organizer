@@ -29,7 +29,11 @@ import (
 	"log/slog"
 
 	"github.com/cockroachdb/pebble/v2"
+
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
 )
+
+var bookAggregatesLog = logger.New("database.book-aggregates")
 
 const bookAggregatesBackfillKey = "system:backfill:book_aggregates_v1_done"
 
@@ -125,8 +129,8 @@ func (p *PebbleStore) recomputeBookAggregates(bookID string, keepDuration bool) 
 			writeDuration = false
 		} else if keepDuration && book.Duration != nil && *book.Duration > 0 {
 			if *book.Duration != sumDuration {
-				slog.Warn("book length and its file records disagree; kept the book's (books.maintenance.duration-backfill with onlyDisagreeing and remeasure measures the files)",
-					"book_id", bookID, "book_duration_sec", *book.Duration, "records_duration_sec", sumDuration)
+				bookAggregatesLog.Warn("book %s: its length (%ds) and its file records (%ds) disagree; kept the book's (books.maintenance.duration-backfill with onlyDisagreeing and remeasure measures the files)",
+					logger.SanitizeLogValue(bookID), *book.Duration, sumDuration)
 			}
 			writeDuration = false
 		}
