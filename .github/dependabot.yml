@@ -48,38 +48,28 @@ updates:
     labels:
       - documentation
 
-  # Gomod — the root module and the nested core module (03 §3.2 item 6). One
-  # entry with both directories under the one multi-ecosystem group, so a
-  # version update arrives as one PR spanning / and /core and the root build
-  # never ships a version core CI did not run (check_module_skew.py backs it).
+  # Gomod. github.com/falkcorp/mediacore and the @mediacore/* npm packages are
+  # one release of one repository: the multi-ecosystem group puts both bumps in
+  # one PR, and scripts/ci/check_core_pin.py (make core-pin-check) fails a PR
+  # that moves only one of them.
   - package-ecosystem: gomod
-    directories: ["/", "/core"]
+    directory: /
     patterns: ["*"]
     multi-ecosystem-group: dependencies
     labels:
       - tech:go
     ignore:
-      # Pinned (13 §13.5.2, "Dependencies that must not float"): jsonschema-go
-      # is pre-1.0, so a minor bump can change the schemas core serves. An
-      # upgrade is a deliberate PR gated by TestSchema_Golden; check_module_skew.py
-      # --pin (make module-skew) fails when a transitive requirement lifts it.
+      # Pinned (13 §13.5.2, "Dependencies that must not float"): core owns both
+      # versions (its own pins and golden tests gate them), and this module takes
+      # what the pinned core release requires.
       - dependency-name: github.com/google/jsonschema-go
-      # Pinned (13 §13.5.2): the OTel Prometheus exporter is pre-1.0 and turns
-      # OTel instrument names into the served family names every dashboard and
-      # recording rule reads, so a minor bump can rename a series. An upgrade
-      # is a deliberate PR gated by the series contract and
-      # TestDeployReferencedSeriesServed; check_module_skew.py --pin fails
-      # when a transitive requirement lifts it.
       - dependency-name: go.opentelemetry.io/otel/exporters/prometheus
 
   # Npm — the manifest lives in /web (root manifests were removed in the
   # "consolidate root npm deps into web" cleanup), so this MUST target /web or
   # none of the ignore rules below apply to the real package.json.
-  # /core/web (platform-core 07 §7.3.2) is the second npm root, added by R1-30
-  # which created it: it has its own lockfile, and the same ignore rules (no
-  # majors, the jsdom pin) apply to both.
   - package-ecosystem: npm
-    directories: ["/web", "/core/web"]
+    directory: /web
     patterns: ["*"]
     multi-ecosystem-group: dependencies
     labels:

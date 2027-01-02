@@ -5,12 +5,11 @@ package configkeys
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/coremodule"
 	"github.com/falkcorp/mediacore/config"
 )
 
@@ -23,7 +22,7 @@ import (
 // verdicts only, never a HEAD name. It replaces the kernel.CoreKeys export,
 // which existed only so this package could see core's unexported section
 // list.
-const coreContractPath = "../../../core/kernel/testdata/rename_core_targets.golden"
+const coreContractPath = "kernel/testdata/rename_core_targets.golden"
 
 // coreScopedPath reports a path core owns.
 func coreScopedPath(p config.Path) bool { return strings.HasPrefix(string(p), "core.") }
@@ -81,22 +80,13 @@ func coreProjection() string {
 // TestRenameTable_CoreProjectionMatchesFixture is the app half of the core
 // contract: the fixture core's tests read is exactly what this table projects.
 // A row that retargets a core key, coins one or changes a verdict fails here
-// until the fixture is regenerated, and the regenerated fixture then has to
+// until the fixture is changed in the mediacore repository, where it has to
 // pass core's tests, which is the check against core's registry.
 func TestRenameTable_CoreProjectionMatchesFixture(t *testing.T) {
 	got := coreProjection()
-	if *update {
-		if err := os.WriteFile(filepath.FromSlash(coreContractPath), []byte(got), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		return
-	}
-	want, err := os.ReadFile(filepath.FromSlash(coreContractPath))
-	if err != nil {
-		t.Fatalf("read the core contract fixture: %v (run with -update to create it)", err)
-	}
+	want := coremodule.Read(t, coreContractPath)
 	if string(want) != got {
-		t.Fatalf("the rename table's projection onto core differs from %s (regenerate with -update, then run core's kernel tests):\n%s",
+		t.Fatalf("the rename table's projection onto core differs from %s (change the fixture in the mediacore repository, where core's kernel tests check it, then raise the pin in go.mod):\n%s",
 			coreContractPath, firstDiff(string(want), got))
 	}
 	for line := range strings.SplitSeq(got, "\n") {

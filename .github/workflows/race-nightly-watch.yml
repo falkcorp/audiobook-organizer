@@ -61,7 +61,7 @@ jobs:
           PREFIX: ci/woodpecker/cron/race-nightly
           # The number of matrix entries in .woodpecker/race-nightly.yaml
           # (scripts/tests/test_go_shard_matrix.py checks it).
-          EXPECTED: '44'
+          EXPECTED: '36'
         run: |
           set -euo pipefail
           # 06:00 UTC today: before the earliest 03:00 America/New_York start

@@ -22,7 +22,7 @@ import { SHELL_APP_ID } from '../../../src/shellAppId';
 export function mockServerModules() {
   const shellPkg = JSON.parse(
     readFileSync(
-      fileURLToPath(new URL('../../../../core/web/packages/shell/package.json', import.meta.url)),
+      fileURLToPath(new URL('../../../node_modules/@mediacore/shell/package.json', import.meta.url)),
       'utf8'
     )
   ) as { version: string };

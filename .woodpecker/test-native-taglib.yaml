@@ -30,9 +30,6 @@
 # Clone, environment, trigger and cleanup are copied from test-fixtures-1.yaml;
 # see that file for why each setting is there.
 
-# Classification (09 §9.4 R1): root only. No package of the nested core module
-# carries the native_taglib tag, so there is no core shard here; core's short
-# tests run in test-rest.
 labels:
   taglib: "true"
 
@@ -72,7 +69,7 @@ steps:
       - go test -tags native_taglib -race -count=1 -timeout 30m ./internal/metadata/... ./internal/tagger/... ./internal/metafetch/...
       # The schedule parity oracle, which the default test runs skip: it starts
       # through the kernel's schedule stager, built only under -tags schedparity
-      # (core/kernel/schedparity_starter.go). Same target as `make test`/`make ci`.
+      # (core's kernel/schedparity_starter.go). Same target as `make test`/`make ci`.
       - make --no-print-directory test-schedparity
 
   - name: cleanup

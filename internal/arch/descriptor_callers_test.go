@@ -17,6 +17,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/coremodule"
 )
 
 // This is audiobook-organizer's twin of core/archtest's
@@ -299,7 +301,7 @@ func TestDescriptorCallers_ABOPackagesAreAllowlisted(t *testing.T) {
 // nothing. It also pins that each guarded package's name is the last element of
 // its path, which the unaliased-import detection assumes.
 func TestDescriptorCallers_GuardedSymbolsExist(t *testing.T) {
-	coreDir := filepath.Join(aboRoot(t), "core")
+	coreDir := coremodule.Dir(t)
 	for sym := range descriptorCallers {
 		rel, ok := strings.CutPrefix(sym.pkg, corePath+"/")
 		if !ok {

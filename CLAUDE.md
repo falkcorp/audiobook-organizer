@@ -147,20 +147,21 @@ resolves it:
 cd ../<repo>-<feature>
 make web-deps         # Playwright must come from the worktree, not an orphan
                       # ~/node_modules with a different pinned version. Not a bare
-                      # npm ci in web/: web/ depends on core/web's
-                      # @mediacore/api-client through file:, which must be
-                      # installed and built first (scripts/ci/build_web.sh deps).
+                      # npm ci in web/: scripts/ci/build_web.sh deps is the
+                      # one entry point every build uses.
 ```
 
-> **Do NOT run `go work init .` in a worktree.** It was recommended here briefly
-> on 2026-08-10 to quiet gopls "file not included in your workspace" noise, and it
-> **breaks the build**: workspace mode changes module-graph resolution and
-> re-admits the pre-split monolithic `google.golang.org/genproto` alongside the
-> split `genproto/googleapis/{api,rpc}` modules, so `go build ./...` fails with
-> `ambiguous import` on grpc, grpc-gateway and otel. Measured in a clean worktree:
-> without `go.work` exit 0, with it exit 1. A shared parent `go.work` is not an
-> option either — every worktree declares the same module path and it fails as a
-> duplicate. Accept the gopls noise; verify with real `go build` / `go vet`.
+**Platform core is another repository.** The Go module `github.com/falkcorp/mediacore`
+and the npm packages `@mediacore/*` live in <https://github.com/falkcorp/mediacore> and are
+used here at one published version (`go.mod` and `web/package.json`, moved together;
+`make core-pin-check` fails when they differ). There is no `core/` directory: change core
+there, release it, then bump the version here. To try an unreleased core locally, put a
+checkout beside the worktree and run `go work init . ../mediacore`; never commit `go.work`
+or a `replace`.
+
+> Do not use `go work init .` alone to quiet gopls. Before the split it broke the
+> build (`ambiguous import` of `google.golang.org/genproto`). Accept the gopls noise;
+> verify with real `go build` / `go vet`, without a `go.work`.
 
 **After merging:** always remove the worktree immediately after the PR merges:
 ```bash

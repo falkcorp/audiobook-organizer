@@ -13,8 +13,8 @@ too but do not hold the queue.
 ## Flow
 
 1. **Pull request.** Every workflow runs on `pull_request`. ci.yml's Go test
-   jobs run **with** `-race`: the short suite in five shards (`Go Tests
-   (short, race) shard 1/4`..`4/4`, `core/4`) and the fixture tests in three
+   jobs run **with** `-race`: the short suite in the shards
+   `scripts/ci/go_shard_matrix.py` lists (`Go Tests (short, race) shard K/N`) and the fixture tests in three
    (`Fixture Tests (no -short, race) 1/3`..`3/3`).
 2. **Merge queue (`merge_group`).** The same workflows run on the queued
    commit, except that ci.yml runs **without** the race detector (owner
@@ -22,8 +22,7 @@ too but do not hold the queue.
    are skipped. The fixture shards run whole packages without `-short`; those
    packages' other tests also run in the short shards, so the queue gives up
    only the tests that skip under `-short`. The `race` step of ci.yml's `changes` job
-   makes that decision. Core CI (`core-ci.yml`, not required) applies the same
-   rule to `make -C core ci` through `TEST_SHORT_RACE`.
+   makes that decision.
 3. **Push to main.** After the merge, ci.yml runs again on main **with**
    `-race`, short and fixture shards both. `auto-revert.yml` watches that
    run's conclusion and reverts a red commit.

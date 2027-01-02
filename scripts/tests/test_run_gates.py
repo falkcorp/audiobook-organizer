@@ -36,37 +36,13 @@ class ManifestTests(unittest.TestCase):
                 "appconfig-reads",
                 "slog-guard",
                 "generated-types",
-                "core-layering",
-                "module-skew",
-                "genproto-exclude-root",
+                "core-pin",
                 "vet-darwin",
                 "vet-integration",
-                "commits-build",
                 "embed-context",
                 "unit-lifecycle",
-                "core-errcheck",
-                "core-interface-width",
-                "core-pprof",
-                "core-mocks",
-                "core-coverage-floor",
             },
         )
-
-    def test_each_module_has_its_own_ratchet_baseline(self):
-        # 09 §9.4 R1: errcheck and interface-width ratchet per module over
-        # separate baselines, so a move into core cannot re-baseline the root.
-        by = {g.name: g for g in rg.parse_manifest((ROOT / "ci/gates.txt").read_text())}
-        for root_name, core_name in (
-            ("errcheck", "core-errcheck"),
-            ("interface-width", "core-interface-width"),
-        ):
-            self.assertNotEqual(by[root_name].baseline, by[core_name].baseline)
-            self.assertTrue(by[core_name].baseline.startswith("core/"), core_name)
-            self.assertEqual(by[core_name].kind, "ratchet")
-            self.assertEqual(by[core_name].job, "core-job")
-            for g in (by[root_name], by[core_name]):
-                n = rg.read_int_baseline((ROOT / g.baseline).read_text())
-                self.assertGreaterEqual(n, 0, g.name)
 
     def test_rejects_bad_rows(self):
         with self.assertRaises(rg.ManifestError):
@@ -141,9 +117,7 @@ class OneWayRuleTests(unittest.TestCase):
         for g in gates:
             if g.kind != "ratchet":
                 continue
-            # The script is named by the measure command: core's gates run
-            # through `make -C core <target>`, which names no script.
-            m = re.search(r"(?:core/)?scripts/\S+", g.lower)
+            m = re.search(r"scripts/\S+", g.lower)
             self.assertIsNotNone(m, g.name)
             src = (ROOT / m.group(0)).read_text()
             checked += 1
@@ -154,14 +128,12 @@ class OneWayRuleTests(unittest.TestCase):
             )
             self.assertIsNotNone(blk, f"{g.name}: no actual<baseline branch found")
             self.assertNotIn("exit", blk.group(1), f"{g.name}: falling count must not exit")
-        self.assertGreaterEqual(checked, 4)
+        self.assertGreaterEqual(checked, 2)
 
     def test_ratchet_scripts_expose_measure(self):
         for script in (
             "scripts/check-errcheck-ratchet.sh",
             "scripts/check-interface-width.sh",
-            "core/scripts/ci/check-errcheck-ratchet.sh",
-            "core/scripts/ci/check-interface-width.sh",
         ):
             self.assertIn('"--measure"', (ROOT / script).read_text(), script)
 
@@ -225,7 +197,7 @@ def gate_runs_in(gate, workflows: str, module_dir: str = ".") -> bool:
     """Does `workflows` (comment-stripped text) execute the gate's command?
 
     A `make [-C dir] target` command runs when a step runs that target, or runs a
-    target of the same Makefile that lists it as a prerequisite (core's `ci`). A
+    target of the same Makefile that lists it as a prerequisite. A
     script command runs when a step names the script, or runs a root make target
     whose recipe does.
     """
@@ -283,17 +255,10 @@ class CiCoverageTests(unittest.TestCase):
 
     def test_own_job_gates_of_the_required_checks_are_registered(self):
         by_name = {g.name: g for g in self._gates()}
-        for name in ("vet-darwin", "vet-integration", "commits-build"):
+        for name in ("vet-darwin", "vet-integration"):
             self.assertIn(name, by_name)
             self.assertEqual(by_name[name].job, "own-job")
             self.assertEqual(by_name[name].kind, "check")
-        # the check script runs in extraction-gates, not ci.yml
-        self.assertTrue(
-            gate_runs_in(
-                by_name["commits-build"],
-                _live_lines(ROOT / ".github/workflows/extraction-gates.yml"),
-            )
-        )
 
     def test_unit_lifecycle_gate_is_registered_and_runs_in_its_own_workflow(self):
         by_name = {g.name: g for g in self._gates()}
@@ -305,21 +270,9 @@ class CiCoverageTests(unittest.TestCase):
         # no other workflow runs it: it needs systemd as PID 1
         self.assertFalse(gate_runs_in(gate, self._ci_lines()))
 
-    def test_core_job_gates_run_in_core_ci(self):
-        # A core-job gate's command runs inside `make -C core ci` or a step of
-        # .github/workflows/core-ci.yml (03 §3.2 item 4; 09 §9.2.1 core-ci row).
-        text = _live_lines(ROOT / ".github/workflows/core-ci.yml")
-        gates = [g for g in self._gates() if g.job == "core-job"]
-        self.assertTrue(gates)
-        for g in gates:
-            self.assertTrue(
-                gate_runs_in(g, text),
-                f"{g.name}: neither `make -C core ci` nor a core-ci.yml step runs {g.command!r}",
-            )
-
     def test_gate_runs_in_detects_a_gate_nothing_runs(self):
-        ghost = rg.Gate("ghost", "make -C core no-such-target", "-", "check", "-", "core-job")
-        self.assertFalse(gate_runs_in(ghost, _live_lines(ROOT / ".github/workflows/core-ci.yml")))
+        ghost = rg.Gate("ghost", "make no-such-target", "-", "check", "-", "own-job")
+        self.assertFalse(gate_runs_in(ghost, self._ci_lines()))
         orphan = rg.Gate("orphan", "make vet-darwin", "-", "check", "-", "own-job")
         self.assertFalse(gate_runs_in(orphan, "run: make vet"))
 

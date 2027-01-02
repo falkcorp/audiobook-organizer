@@ -4,8 +4,7 @@
 # staticcheck, the one gate of `make ci` that GitHub Actions does not run on
 # pull requests (it is in nightly.yml only), so it is the only linter here.
 # Everything else this file used to run has a GitHub twin that gates the PR:
-# the errcheck and deadcode ratchets and mocks-check are ci.yml jobs, and core's
-# errcheck ratchet and mocks-check run inside core-ci.yml's `make -C core ci`.
+# the errcheck and deadcode ratchets and mocks-check are ci.yml jobs.
 # The other Woodpecker workflows (the sharded test suites, the fixture shards
 # and checks-build) were removed on 2026-11-07 for the same reason (owner
 # decision: the repo is public, GitHub minutes are free, and the duplicates

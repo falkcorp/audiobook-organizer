@@ -243,234 +243,14 @@ class CompletenessTest(unittest.TestCase):
             )
 
 
-CORE_MOD = "example.com/core"
-
-
-def _core_pkg(key: str, has_tests: bool = True) -> sts.Package:
-    # Core packages carry the module and a `core/`-prefixed key, so a weights
-    # entry for core can never collide with a root package of the same path.
-    return sts.Package(f"{CORE_MOD}/{key}", f"core/{key}", has_tests, module="core")
-
-
-CORE_PKGS = [_core_pkg("auth"), _core_pkg("storage/keys"), _core_pkg("buildid", has_tests=False)]
-BOTH = PKGS + CORE_PKGS
-
-
-def both_plan(count: int = 4) -> tuple[list[list[sts.Unit]], dict[str, list[str]]]:
-    units, listed = sts.build_units(BOTH, WEIGHTS, TIMINGS, ["-short", "-race"], stub_lister)
-    return sts.assign(units, count), listed
-
-
-class CoreShardTest(unittest.TestCase):
-    """R1-03: root packages fill N shards, every core package lands in the one core shard."""
-
-    def test_core_packages_are_assigned_to_exactly_one_core_shard(self) -> None:
-        bins, listed = both_plan()
-        self.assertEqual(len(bins), 5)  # four root shards plus the core shard
-        core_bin = bins[4]
-        self.assertEqual(sorted(u.pkg.key for u in core_bin), sorted(p.key for p in CORE_PKGS))
-        self.assertTrue(all(u.pkg.module == "core" for u in core_bin))
-        # Never in a root shard, and each exactly once (verify checks the count).
-        self.assertFalse(any(u.pkg.module == "core" for b in bins[:4] for u in b))
-        self.assertEqual(sts.verify(bins, BOTH, listed), [])
-
-    def test_a_core_package_in_a_root_shard_fails(self) -> None:
-        bins, listed = both_plan()
-        moved = bins[4][0]
-        broken = [list(b) for b in bins]
-        broken[4] = broken[4][1:]
-        broken[0].append(moved)
-        errors = sts.verify(broken, BOTH, listed)
-        self.assertTrue(
-            any(f"{moved.pkg.key}: core package in root shard 1/4" in e for e in errors)
-        )
-
-    def test_a_root_package_in_the_core_shard_fails(self) -> None:
-        bins, listed = both_plan()
-        moved = bins[0][0]
-        broken = [list(b) for b in bins]
-        broken[0] = broken[0][1:]
-        broken[4].append(moved)
-        errors = sts.verify(broken, BOTH, listed)
-        self.assertTrue(
-            any(f"{moved.pkg.key}: root package in the core shard" in e for e in errors)
-        )
-
-    def test_a_dropped_core_package_fails(self) -> None:
-        bins, listed = both_plan()
-        broken = [[u for u in b if u.pkg.key != "core/auth"] for b in bins]
-        self.assertIn("core/auth: not assigned to any shard", sts.verify(broken, BOTH, listed))
-
-    def test_an_empty_core_shard_fails(self) -> None:
-        # The module is present (a core package is listed) yet nothing was assigned to it.
-        bins, listed = both_plan()
-        errors = sts.verify(bins[:4] + [[]], BOTH, listed)
-        self.assertIn("core shard has no units", errors)
-
-    def test_core_packages_spread_over_core_count_bins_longest_first(self) -> None:
-        units = [sts.Unit(p, 0, (), w) for p, w in zip(CORE_PKGS, (300.0, 200.0, 1.0))]
-        bins = sts.assign(units, 4, core_count=2)
-        self.assertEqual(len(bins), 6)
-        self.assertEqual([u.pkg.key for u in bins[4]], ["core/auth"])
-        self.assertEqual(sorted(u.pkg.key for u in bins[5]), ["core/buildid", "core/storage/keys"])
-        errors = sts.verify(bins, CORE_PKGS, {}, core_count=2)
-        self.assertEqual([e for e in errors if "core" in e], [])  # root bins are empty here
-
-    def test_an_empty_one_of_several_core_shards_fails(self) -> None:
-        units = [sts.Unit(p, 0, (), 10.0) for p in CORE_PKGS]
-        bins = sts.assign(units, 4, core_count=4)
-        self.assertIn("core shard 4/4 has no units", sts.verify(bins, CORE_PKGS, {}, core_count=4))
-
-    def test_a_heavy_core_package_is_split_like_a_root_one(self) -> None:
-        # Since 2026-12-14 test names come from source, so a split core package
-        # costs the other shards nothing to list.
-        heavy = {"core/auth": sts._SPLIT_CAP * 3}
-
-        def lister(paths: list[str], go_args: list[str]) -> dict[str, list[str]]:
-            return {p: [f"TestAuth{i}" for i in range(9)] for p in paths}
-
-        units, listed = sts.build_units(CORE_PKGS, heavy, {}, ["-short"], lister)
-        self.assertEqual(len(listed), 1)
-        groups = [u.group for u in units if u.pkg.key == "core/auth"]
-        self.assertGreater(len(groups), 1)
-        self.assertNotIn(0, groups)
-
-    def test_a_root_only_plan_has_no_core_shard(self) -> None:
-        bins, _ = plan()
-        self.assertEqual(len(bins), 4)
-
-    def test_core_shard_spec(self) -> None:
-        self.assertEqual(sts._parse_shard("core/4"), (5, 4, 1))
-        n = sts.SHORT_SHARDS
-        self.assertEqual(sts._parse_shard("core/1/3"), (n + 1, n, 3))
-        self.assertEqual(sts._parse_shard("core/3/3"), (n + 3, n, 3))
-        for spec in ("core", "core/0", "core/x", "1/core", "core/0/3", "core/4/3", "core/1/x"):
-            with self.assertRaises(SystemExit):
-                sts._parse_shard(spec)
-
-    def test_core_calls_run_in_the_core_module_with_coverage(self) -> None:
-        bins, _ = both_plan()
-        calls = sts.plan_calls(bins[4], ["-short", "-race", "-covermode=atomic", "-timeout", "25m"])
-        self.assertTrue(calls)
-        for c in calls:
-            self.assertEqual(c.module, "core")
-            self.assertIn("-covermode=atomic", c.go_args)
-            self.assertIn("-race", c.go_args)
-            self.assertIn("25m", c.go_args)
-        # Root units keep their coverage flags.
-        root_calls = sts.plan_calls(bins[0], ["-short", "-covermode=atomic"])
-        self.assertTrue(
-            all(c.module == "." and "-covermode=atomic" in c.go_args for c in root_calls)
-        )
-
-    def test_core_shard_run_invokes_go_in_core_and_writes_a_profile(self) -> None:
-        bins, _ = both_plan()
-        seen: list[list[str]] = []
-
-        def fake_run(cmd: list[str], **kwargs: object) -> mock.Mock:
-            seen.append(cmd)
-            prof = next(a.split("=", 1)[1] for a in cmd if a.startswith("-coverprofile="))
-            self.assertTrue(os.path.isabs(prof))  # go -C must not move it
-            with open(prof, "w", encoding="utf-8") as fh:
-                fh.write(f"mode: atomic\n{CORE_MOD}/auth/a.go:1.1,2.2 1 1\n")
-            return mock.Mock(returncode=0, stdout="ok\n", stderr="")
-
-        with contextlib.ExitStack() as stack:
-            d = stack.enter_context(tempfile.TemporaryDirectory())
-            stack.enter_context(mock.patch.object(sts.subprocess, "run", fake_run))
-            stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
-            out = os.path.join(d, "c.out")
-            rc = sts.run_shard(bins[4], ["-short", "-race", "-covermode=atomic"], out)
-            with open(out, encoding="utf-8") as fh:
-                self.assertIn(f"{CORE_MOD}/auth/a.go", fh.read())
-        self.assertEqual(rc, 0)
-        self.assertEqual(len(seen), 1)  # every whole core package in one go test call
-        self.assertEqual(seen[0][:4], ["go", "-C", "core", "test"])
-        self.assertIn("-covermode=atomic", seen[0])
-        self.assertIn(f"{CORE_MOD}/auth", seen[0])
-
-    def test_go_test_output_with_raw_bytes_is_decoded_not_raised(self) -> None:
-        child = [
-            sys.executable,
-            "-c",
-            "import sys; sys.stdout.buffer.write(b'ok\\x1f\\x8b\\xff end')",
-        ]
-        res = subprocess.run(child, **sts.GO_TEST_IO)
-        self.assertIn("ok", res.stdout)
-        self.assertIn("end", res.stdout)
-        self.assertIn("\ufffd", res.stdout)
-
-    def test_shard_run_captures_go_test_with_the_replacing_decoder(self) -> None:
-        bins, _ = both_plan()
-        seen: list[dict[str, object]] = []
-
-        def fake_run(cmd: list[str], **kwargs: object) -> mock.Mock:
-            seen.append(kwargs)
-            return mock.Mock(returncode=0, stdout="ok\n", stderr="")
-
-        with contextlib.ExitStack() as stack:
-            d = stack.enter_context(tempfile.TemporaryDirectory())
-            stack.enter_context(mock.patch.object(sts.subprocess, "run", fake_run))
-            stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
-            sts.run_shard(bins[4], ["-short"], os.path.join(d, "c.out"))
-        self.assertTrue(seen)
-        self.assertTrue(all(k.get("errors") == "replace" for k in seen), seen)
-
-    def test_core_packages_are_listed_from_the_core_directory(self) -> None:
-        # `go test -list` of a core package from the root fails on the root's
-        # go.sum, so the default lister runs once per module, in its directory.
-        cwds: list[tuple[str, list[str]]] = []
-
-        def fake_list(paths: list[str], go_args: list[str]) -> dict[str, list[str]]:
-            cwds.append((os.path.basename(os.getcwd()), sorted(paths)))
-            return {p: [] for p in paths}
-
-        here = os.getcwd()
-        with tempfile.TemporaryDirectory() as d:
-            core = os.path.join(d, "corehome")
-            os.mkdir(core)
-            os.chdir(d)
-            try:
-                with contextlib.ExitStack() as stack:
-                    stack.enter_context(mock.patch.object(sts.gts, "list_tests_many", fake_list))
-                    stack.enter_context(mock.patch.object(sts, "CORE_DIR", "corehome"))
-                    wrapped = sts.module_lister(sts.gts.list_tests_many, BOTH)
-                    wrapped([p.path for p in BOTH], [])
-                    self.assertEqual(os.getcwd(), os.path.realpath(d))
-            finally:
-                os.chdir(here)
-        self.assertEqual(len(cwds), 2)
-        self.assertEqual(cwds[0][0], os.path.basename(d))
-        self.assertEqual(cwds[1], ("corehome", sorted(p.path for p in CORE_PKGS)))
-        # A stub lister is called once, untouched.
-        self.assertIs(sts.module_lister(stub_lister, BOTH), stub_lister)
-
-    def test_core_shard_check_covers_core_tests(self) -> None:
-        names = dict(NAMES)
-        names[f"{CORE_MOD}/auth"] = ["TestAuth1", "TestAuth2"]
-        names[f"{CORE_MOD}/storage/keys"] = ["TestKeys1"]
-
-        def lister(paths: list[str], go_args: list[str]) -> dict[str, list[str]]:
-            return {p: sorted(names.get(p, [])) for p in paths}
-
-        units, listed = sts.build_units(BOTH, WEIGHTS, TIMINGS, [], lister)
-        bins = sts.assign(units, 4)
-        total = sum(len(v) for v in names.values())
-        self.assertEqual(sts.full_check(bins, BOTH, listed, [], lister), (total, 0, 0))
-
-
 class StaleWeightsTest(unittest.TestCase):
-    """A weight for a package in neither module's `go list ./...` is an error (R1-03)."""
+    """A weight for a package not in `go list ./...` is an error."""
 
     def test_unknown_key_is_reported(self) -> None:
-        self.assertEqual(sts.stale_weights({"gone/pkg": 200}, BOTH), ["gone/pkg"])
+        self.assertEqual(sts.stale_weights({"gone/pkg": 200}, PKGS), ["gone/pkg"])
 
-    def test_known_root_and_core_keys_pass(self) -> None:
-        self.assertEqual(sts.stale_weights({"big": 1, "core/auth": 1}, BOTH), [])
-
-    def test_a_core_package_needs_the_core_prefix(self) -> None:
-        # "auth" alone names no package: core keys are namespaced.
-        self.assertEqual(sts.stale_weights({"auth": 1}, BOTH), ["auth"])
+    def test_known_keys_pass(self) -> None:
+        self.assertEqual(sts.stale_weights({"big": 1}, PKGS), [])
 
     def test_main_fails_on_a_stale_weight_entry(self) -> None:
         with tempfile.TemporaryDirectory() as d:
@@ -487,28 +267,6 @@ class StaleWeightsTest(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertIn("internal/moved/away", buf.getvalue())
             self.assertIn("not in go list ./...", buf.getvalue())
-
-    def test_main_passes_with_core_packages_and_no_stale_weight(self) -> None:
-        with tempfile.TemporaryDirectory() as d:
-            w = os.path.join(d, "w.json")
-            with open(w, "w", encoding="utf-8") as fh:
-                json.dump({**WEIGHTS, "core/auth": 5}, fh)
-            buf = io.StringIO()
-            # BOTH has two core packages with tests: one per core shard, so
-            # no core shard is empty whatever CORE_SHARDS is.
-            with contextlib.redirect_stdout(buf), mock.patch.object(
-                sts, "CORE_SHARDS", 2
-            ), mock.patch.object(sts, "SHORT_SHARDS", 4):
-                rc = sts.main(
-                    ["--check", "--weights", w, "--memory", _memory_file(d), "--", "-short"],
-                    lister=stub_lister,
-                    loader=lambda: BOTH,
-                )
-            self.assertEqual(rc, 0)
-            self.assertIn(
-                "across 4 shards and 2 core shards",
-                buf.getvalue(),
-            )
 
 
 def _unit(key: str, weight: float, group: int = 0) -> sts.Unit:
@@ -529,10 +287,6 @@ class MemoryPlanTest(unittest.TestCase):
 
     def test_unmeasured_packages_weigh_the_default(self) -> None:
         self.assertEqual(sts.unit_memory(_unit("new/pkg", 10), {}), sts._DEFAULT_MEMORY_MIB)
-
-    def test_core_units_are_not_scored(self) -> None:
-        core = sts.Unit(sts.Package("example.com/core/x", "core/x", True, "core"), 0, (), 10)
-        self.assertEqual(sts.memory_score([core], {"core/x": 99999}), 0)
 
     def test_heavy_units_are_kept_apart_even_against_the_seconds(self) -> None:
         # Seconds alone put both hogs on bin 2: long goes to bin 1, hog1 to
@@ -638,6 +392,33 @@ class RunShardTest(unittest.TestCase):
         self.assertTrue(errors)
         self.assertTrue(all("-run pattern is" in e for e in errors))
 
+    def test_go_test_output_with_raw_bytes_is_decoded_not_raised(self) -> None:
+        child = [
+            sys.executable,
+            "-c",
+            "import sys; sys.stdout.buffer.write(b'ok\\x1f\\x8b\\xff end')",
+        ]
+        res = subprocess.run(child, **sts.GO_TEST_IO)
+        self.assertIn("ok", res.stdout)
+        self.assertIn("end", res.stdout)
+        self.assertIn("\ufffd", res.stdout)
+
+    def test_shard_run_captures_go_test_with_the_replacing_decoder(self) -> None:
+        bins, _ = plan()
+        seen: list[dict[str, object]] = []
+
+        def fake_run(cmd: list[str], **kwargs: object) -> mock.Mock:
+            seen.append(kwargs)
+            return mock.Mock(returncode=0, stdout="ok\n", stderr="")
+
+        with contextlib.ExitStack() as stack:
+            d = stack.enter_context(tempfile.TemporaryDirectory())
+            stack.enter_context(mock.patch.object(sts.subprocess, "run", fake_run))
+            stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+            sts.run_shard(bins[0], ["-short"], os.path.join(d, "c.out"))
+        self.assertTrue(seen)
+        self.assertTrue(all(k.get("errors") == "replace" for k in seen), seen)
+
 
 class MergeTest(unittest.TestCase):
     def _write(self, d: str, name: str, body: str) -> str:
@@ -683,7 +464,7 @@ class ShardSpecTest(unittest.TestCase):
         for spec in ("0/4", "5/4", "1-4", "x"):
             with self.assertRaises(SystemExit):
                 sts._parse_shard(spec)
-        self.assertEqual(sts._parse_shard("2/4"), (2, 4, sts.CORE_SHARDS))
+        self.assertEqual(sts._parse_shard("2/4"), (2, 4))
 
 
 class DriftGuardTest(unittest.TestCase):
@@ -693,7 +474,6 @@ class DriftGuardTest(unittest.TestCase):
 
     A = sts.Package(f"{MOD}/a", "a", True)
     B = sts.Package(f"{MOD}/b", "b", True)
-    CORE = sts.Package("example.com/core/k", "core/k", True, module=sts.CORE_DIR)
     event = "pull_request"
     woodpecker_event = ""
 
@@ -755,12 +535,9 @@ class DriftGuardTest(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("::error::a took 300s", out)
 
-    def test_cached_results_and_core_calls_are_not_checked(self) -> None:
+    def test_cached_results_are_not_checked(self) -> None:
         rc, _, _ = self.run_with([sts.Unit(self.A, 0, (), 10.0)], f"ok  \t{MOD}/a\t(cached)\n")
         self.assertEqual(rc, 0)
-        core = sts.Unit(self.CORE, 0, (), 10.0)
-        rc, out, _ = self.run_with([core], "ok  \texample.com/core/k\t900.0s\n")
-        self.assertEqual(rc, 0, out)
 
     def test_a_busy_shard_does_not_flag_its_co_tenants(self) -> None:
         # #5095's first run, shard 4/4 (run 46203471723): pkg/ops/opstest,
@@ -820,7 +597,7 @@ class DriftGuardTest(unittest.TestCase):
         fast = [(f"k{i}", 100.0, 70.0) for i in range(6)]
         self.assertEqual(sts.contention(fast), 1.0)
 
-    def test_every_root_package_measured_over_30s_has_a_weight(self) -> None:
+    def test_every_package_measured_over_30s_has_a_weight(self) -> None:
         # The floor hides nothing only while every package that could cross
         # it on a slow runner (30 s x 1.76) carries a measured weight; the
         # weights file holds exactly those, so none may sit under 30.

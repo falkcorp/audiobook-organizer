@@ -27,7 +27,7 @@ OLD = "0123456789abcdef"
 MAIN = "refs/heads/main"
 # The pin is read, never spelled (13 §13.2.2 item 4).
 TOOLCHAIN = subprocess.run(
-    ["make", "-s", "-C", str(REPO / "core"), "print-toolchain"],
+    ["make", "-s", "-C", str(REPO), "print-toolchain"],
     check=True,
     capture_output=True,
     text=True,

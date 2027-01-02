@@ -4,7 +4,7 @@
 # Nightly full CI: reusable-ci.yml's build, lint and workflow checks (its tests
 # are off, see skip-tests), the repo's own sharded Go suites (go-short-shards
 # and go-fixture-shards, one definition shared with ci.yml, summarised by
-# nightly-go-summary), core's non-short tests (the core-nightly job) and the
+# nightly-go-summary) and the
 # production-shaped store's boot-time measurement (the production-shaped-store
 # job), and the same on the R2-shaped store the R3 upgrade floor boots (the
 # production-shaped-store-r2 job). Runs on a schedule.
@@ -63,56 +63,6 @@ jobs:
       skip-tests: true
     secrets: inherit
 
-  # core's non-short tests (09 §9.4 R1's CI classification: nightly is per
-  # module). `./...` from the root never reaches the nested core module, so the
-  # suite above cannot run them; core's own Makefile runs everything -short
-  # skips, under -race, from core/ alone like core-ci.
-  core-nightly:
-    name: Core nightly tests (${{ matrix.part }})
-    runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-latest' }}
-    # Four parts, by package group: on one runner the CPU-bound packages slowed each other until
-    # examples/hello hit its go test timeout (run 51073217128, 2026-12-22). The
-    # package lists are in core/Makefile (test-nightly); `rest` is everything
-    # they do not name. 60 leaves room for the build around the 40-minute
-    # per-package timeout, which still catches a hung package.
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [hello, archtest, crash, rest]
-    permissions:
-      contents: read
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: '1.27.5'
-          # The go-build-cache scheme instead (flavour table in ci.yml's header).
-          cache: false
-
-      - name: Pin
-        run: echo "GOTOOLCHAIN=$(make -s -C core print-toolchain)" >> "$GITHUB_ENV"
-
-      # Restore only, from core-ci's entry: the nightly run differs from it on
-      # coverage (no -covermode) but shares its race-instrumented dependency
-      # graph, and one nightly run a day saving an entry of its own would cost
-      # cache space for a single reader.
-      - name: Restore Go build cache (core-ci, restore only)
-        id: gocache
-        uses: ./.github/actions/go-build-cache/restore
-        with:
-          flavour: core-ci
-          save: never
-          module-dir: core
-
-      - name: make -C core test-nightly
-        run: make -C core test-nightly NIGHTLY_PART=${{ matrix.part }}
-
   # ---------------------------------------------------------------------
   # The repo's own sharded Go suites, every night (NIGHTLY-SHARDS, 2026-11-28).
   #
@@ -128,8 +78,7 @@ jobs:
   #                       one definition ci.yml's `changes` job reads too, never
   #                       a second list to drift (scripts/tests/
   #                       test_go_shard_matrix.py fails on any difference)
-  #   go-short-shards     `make test-short-shard` -short -race, four root
-  #                       shards and the core shard
+  #   go-short-shards     `make test-short-shard` -short -race
   #   go-fixture-shards   `make test-fixtures`, no -short, -race, six shards
   #   nightly-go-summary  fails unless every shard job above succeeded
   #
@@ -173,23 +122,11 @@ jobs:
       matrix:
         shard: ${{ fromJSON(needs.shard-matrix.outputs.short) }}
     # ci.yml's limits, verbatim (test_go_shard_matrix.py pins the job limit equal
-    # to ci.yml's): 43 for a root shard, 56 for core/4, each the step's limit
-    # below plus about 6 minutes of setup and teardown. ci.yml's comments give
-    # the derivation. This job's own numbers (2026-11-28, #5092's two validation
-    # runs) fit them: warm root shards took 6m51s to 25m15s; core/4 ran COLD
-    # (no race-short-core entry to restore) both nights, passing in 26m40s in
-    # one run and killed at the old 35-minute cap in the other, so cold core/4
-    # needs more than 37 minutes and gets 50. The nightly restores and never
-    # saves, and main's entries are evicted within hours of each save, so cold
-    # is this job's usual case.
-    #
-    # When F4-08 PR B removes core/4 from ci.yml it removes the `core/N` entry
-    # from scripts/ci/go_shard_matrix.py's short_shards(), which drops it from
-    # this matrix the same night (both workflows read that one list). Core's
-    # tests then run nightly only in the core-nightly job above
-    # (`make -C core test-nightly`), and the core/4 branches of these limits
-    # become dead and go with it.
-    timeout-minutes: ${{ startsWith(matrix.shard, 'core/') && 56 || 43 }}
+    # to ci.yml's): the step's limit below plus about 6 minutes of setup and
+    # teardown. ci.yml's comments give the derivation. The nightly restores and
+    # never saves, and main's entries are evicted within hours of each save, so
+    # cold is this job's usual case.
+    timeout-minutes: 43
     permissions:
       contents: read
     steps:
@@ -208,25 +145,23 @@ jobs:
       - name: Free runner disk
         run: scripts/ci/free_runner_disk.sh
 
-      # Restore only: ci.yml's short shards save these flavours (the core shard
-      # its own, race-short-core, from the core module's toolchain).
+      # Restore only: ci.yml's short shards save this flavour.
       - name: Restore Go build cache (short shard flavour, restore only)
         id: gocache
         uses: ./.github/actions/go-build-cache/restore
         with:
-          flavour: ${{ startsWith(matrix.shard, 'core/') && 'race-short-core' || 'race-short' }}
+          flavour: race-short
           save: never
-          module-dir: ${{ startsWith(matrix.shard, 'core/') && 'core' || '.' }}
 
       - name: Install system dependencies
         run: scripts/ci/apt_install.sh libtag1-dev bc
 
-      # ci.yml's step limits outside the merge queue (the nightly never runs in
-      # it): 37 for a root shard, 50 for core/4. They sit above go test's 25m
+      # ci.yml's step limit outside the merge queue (the nightly never runs in
+      # it). It sits above go test's 25m
       # -timeout plus the cold prelude, so a stuck split group's goroutine dump
       # fires before the runner kills the step.
       - name: Run short tests, one shard (race)
-        timeout-minutes: ${{ startsWith(matrix.shard, 'core/') && 50 || 37 }}
+        timeout-minutes: 37
         env:
           SHARD: ${{ matrix.shard }}
           SHARD_RACE: -race

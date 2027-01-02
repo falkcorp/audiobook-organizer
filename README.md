@@ -314,7 +314,11 @@ declarations, schedules/triggers, testing patterns, and a worked example.
 
 PolyForm Noncommercial License 1.0.0 — free for noncommercial use (personal,
 hobby, research, education, nonprofit). Commercial use requires a separate
-license from the author. See [LICENSE](LICENSE) for the full terms.
+license from the author: see [COMMERCIAL.md](COMMERCIAL.md). See [LICENSE](LICENSE)
+for the full terms.
+
+The platform core the app runs on, [mediacore](https://github.com/falkcorp/mediacore),
+is a separate project under Apache-2.0.
 
 ## Repository Automation
 

@@ -22,6 +22,8 @@ import (
 	"testing"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/coremodule"
 )
 
 const (
@@ -90,7 +92,7 @@ func distinct(refs []reference) map[string]bool {
 
 // coreOpsGolden is the executor's series golden, under core's test namespace. The
 // seeded scrape runs no job, so those families are read from it.
-const coreOpsGolden = repoRoot + "/core/kernel/testdata/ops_series.golden"
+const coreOpsGolden = "kernel/testdata/ops_series.golden"
 
 // servedSeries is every sample name on one GET /metrics of the served
 // handler (TestMain seeded it), and those of core's executor (coreOpsGolden):
@@ -109,10 +111,7 @@ func servedSeries(t *testing.T) map[string]bool {
 		}
 		out[line[:end]] = true
 	}
-	golden, err := os.ReadFile(coreOpsGolden)
-	if err != nil {
-		t.Fatal(err)
-	}
+	golden := coremodule.Read(t, coreOpsGolden)
 	for line := range strings.SplitSeq(string(golden), "\n") {
 		family, ok := strings.CutPrefix(line, "mediacore_")
 		if !ok {

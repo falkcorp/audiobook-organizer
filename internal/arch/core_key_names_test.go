@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/coremodule"
 	"github.com/falkcorp/mediacore/archtest"
 )
 
@@ -502,7 +503,7 @@ func TestCoreHoldsNoAppKeyNames(t *testing.T) {
 		}
 	}
 
-	pkgs, err := archtest.Load(archtest.LoadOptions{Dir: filepath.Join(root, "core"), TagSets: archtest.TagSets()})
+	pkgs, err := archtest.Load(archtest.LoadOptions{Dir: coremodule.Dir(t), TagSets: archtest.TagSets()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -590,7 +591,7 @@ func TestLibraryErrorsPassKeyNameGate(t *testing.T) {
 		t.Fatal("the name set is broken: family \"library:\" missing")
 	}
 	pkgs, err := archtest.Load(archtest.LoadOptions{
-		Dir:      filepath.Join(root, "core"),
+		Dir:      coremodule.Dir(t),
 		Patterns: []string{"./library/...", "./internal/libfs/...", "./internal/libraryhttp/..."},
 		TagSets:  archtest.TagSets(),
 	})

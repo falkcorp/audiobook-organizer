@@ -502,7 +502,7 @@ The `client_golang` ratchet is `TestClientGolangConstructorRatchet` in `internal
 
 #### AI call metrics and traces
 
-Every AI call (generate, structured JSON, embed, transcribe, batch submit) goes through books' AI layer (`internal/books/aicall`) onto core's router (`core/integrations/ai`), and the router owns the metrics. Its scope comes from `Provider.Core("ai", ai.ScopeKeys()...)`, so on `/metrics` the families carry the app namespace: `audiobook_organizer_ai_*`. Core's `core/integrations/ai/testdata/series.golden` pins their names and labels (with core's own `mediacore_` prefix); the app golden does not repeat them, and `internal/telemetrypolicy` checks the scrape against core's golden.
+Every AI call (generate, structured JSON, embed, transcribe, batch submit) goes through books' AI layer (`internal/books/aicall`) onto core's router (mediacore's `integrations/ai`), and the router owns the metrics. Its scope comes from `Provider.Core("ai", ai.ScopeKeys()...)`, so on `/metrics` the families carry the app namespace: `audiobook_organizer_ai_*`. Core's `core/integrations/ai/testdata/series.golden` pins their names and labels (with core's own `mediacore_` prefix); the app golden does not repeat them, and `internal/telemetrypolicy` checks the scrape against core's golden.
 
 | Series | Labels | Meaning |
 |---|---|---|

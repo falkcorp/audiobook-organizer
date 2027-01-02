@@ -55,7 +55,6 @@ REQUIRED_CHECKS = (
     "vet-integration",
     "unit-lifecycle",
     "docker-image",
-    "core-ci",
 )
 
 SKIP_DIRS = {".git", "node_modules", ".worktrees", "vendor", "dist"}
@@ -283,7 +282,7 @@ def web_test_inputs_outside_web(root: Path) -> set[str]:
                 rel = t.relative_to(root.resolve())
             except ValueError:
                 continue
-            if rel.parts[0] in ("web", "core"):
+            if rel.parts[0] in ("web",):
                 continue
             if t.is_dir():
                 found.update(
@@ -318,10 +317,6 @@ class ClassifierTests(unittest.TestCase):
 
     def test_web_source_sets_web_only(self):
         self.check(["web/src/x.tsx"], "false", "true")
-
-    def test_core_file_sets_go(self):
-        self.check(["core/log/sanitize.go"], "true", "false")
-        self.check(["core/go.mod"], "true", "false")
 
     def test_generated_ops_table_sets_go_and_web(self):
         self.check(["web/src/generated/ops.ts"], "true", "true")
@@ -442,7 +437,7 @@ class WorkflowShapeTests(unittest.TestCase):
                 f"{wf.name} defines required check(s) {sorted(required)} but has no "
                 "`merge_group` trigger: a queued PR would wait forever for it (D15)",
             )
-        self.assertGreaterEqual(checked, 3)  # ci.yml's vet jobs, extraction-gates, core-ci
+        self.assertGreaterEqual(checked, 3)
 
     def test_ci_yml_runs_on_the_merge_queue(self):
         self.assertIn("merge_group", on_block(CI_YML))
@@ -472,7 +467,7 @@ class WorkflowShapeTests(unittest.TestCase):
 
     def test_extraction_gates_jobs_are_bounded_and_parallel(self):
         found = jobs(EXTRACTION_YML)
-        self.assertIn("check-commits-build", found)
+        self.assertIn("boot-crash-matrix-abo", found)
         self.assertIn("extraction-gates", found)
         for job_id, info in found.items():
             m = re.search(r"^    timeout-minutes:\s*(\d+)\s*$", info["text"], re.M)
@@ -533,8 +528,7 @@ class UnitLifecycleTriggerTests(unittest.TestCase):
             "internal/server/server_lifecycle_test.go",
             "internal/books/flipshape/shape.go",
             "internal/books/floor.go",
-            "core/kernel/boot.go",
-            "core/internal/restoreswap/swap.go",
+            "go.mod",
         ):
             self.assertEqual(self.run_for([f]), "true", f)
             self.assertEqual(self.run_for(["docs/x.md", f]), "true", f"{f} with a docs file")
@@ -597,9 +591,9 @@ def pull_request_paths(workflow: Path) -> list[str]:
 
 
 class MergeQueuePathGateTests(unittest.TestCase):
-    """e2e, core-ci and whisper-windows apply their pull_request ``paths:`` to a queue entry."""
+    """e2e and whisper-windows apply their pull_request ``paths:`` to a queue entry."""
 
-    GATED = ("e2e.yml", "core-ci.yml", "whisper-windows.yml")
+    GATED = ("e2e.yml", "whisper-windows.yml")
 
     def run_for(self, wf, files, event="merge_group", env=None):
         _, script = extract_step(WORKFLOWS / wf, STEP_NAME)
@@ -626,9 +620,6 @@ class MergeQueuePathGateTests(unittest.TestCase):
     def test_relevant_entry_runs(self):
         self.assertEqual(self.run_for("e2e.yml", ["internal/server/x.go"]), "true")
         self.assertEqual(self.run_for("e2e.yml", ["web/src/App.tsx"]), "true")
-        self.assertEqual(self.run_for("core-ci.yml", ["core/kernel/boot.go"]), "true")
-        self.assertEqual(self.run_for("core-ci.yml", ["go.sum"]), "true")
-        self.assertEqual(self.run_for("core-ci.yml", ["internal/server/x.go"]), "false")
         for f in (
             "scripts/whisper_server.py",
             "scripts/tests/test_whisper_supervisor.py",
@@ -647,7 +638,6 @@ class MergeQueuePathGateTests(unittest.TestCase):
     def test_gated_job_skips_through_a_job_level_if(self):
         for wf, job in (
             ("e2e.yml", "e2e"),
-            ("core-ci.yml", "core-ci"),
             ("whisper-windows.yml", "whisper-windows"),
         ):
             text = jobs(WORKFLOWS / wf)[job]["text"]

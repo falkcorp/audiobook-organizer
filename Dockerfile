@@ -12,24 +12,19 @@ FROM --platform=$BUILDPLATFORM node:26-alpine@sha256:5f34ae846dc28d3666d2929d943
 
 WORKDIR /build/web
 
-# The one web-dependency entry point (platform-core 07 §7.3.2). The script finds
+# The one web-dependency entry point. The script finds
 # its repo root two levels above itself, so it sits at /build/scripts/ci/ and this
 # stage's WORKDIR is /build/web. prefer-offline is the old flag, now through npm's
 # own environment so the script needs no flag plumbing.
 #
-# The four steps of 07 §7.3.2 "Docker frontend stage, in order", with the first
-# three run by the entry point in one RUN: core/web (manifests and sources, since
-# web/'s file: dependency points at the dist/ the ordered build writes; .dockerignore
-# keeps the host's node_modules and dist/ out) and web/'s manifests are copied, then
-# `build_web.sh deps` runs npm ci in core/web, builds @mediacore/api-client, ui-kit and shell, and runs
-# npm ci in web/. A change under web/src never reaches this layer.
-COPY scripts/ci/build_web.sh scripts/ci/ensure_core_web.sh ../scripts/ci/
-COPY core/web/ ../core/web/
+# web/'s manifests are copied first and `build_web.sh deps` runs npm ci, so a
+# change under web/src never reaches this layer.
+COPY scripts/ci/build_web.sh ../scripts/ci/
 COPY web/package*.json ./
 RUN npm_config_prefer_offline=true sh ../scripts/ci/build_web.sh deps
 
 FROM frontend-deps AS frontend-builder
-# Step 4. The optional UI build ID (07 §7.6.3): the context has no .git to derive
+# The optional UI build ID (07 §7.6.3): the context has no .git to derive
 # one from, so a release passes --build-arg BUILD_ID=...; empty or unset falls
 # through to the timestamp rule of the mediacore vite preset. Only this stage declares it.
 ARG BUILD_ID=
@@ -69,7 +64,6 @@ RUN set -ex \
 
 FROM go-toolchain AS go-builder
 COPY go.mod go.sum ./
-COPY core/go.mod core/go.sum ./core/
 COPY third_party/go-immutable-radix/go.mod third_party/go-immutable-radix/go.sum ./third_party/go-immutable-radix/
 COPY third_party/dhowden-tag/go.mod ./third_party/dhowden-tag/
 RUN for i in 1 2 3 4; do go mod download && break; [ "$i" = 4 ] && { echo "go mod download failed after 4 attempts" >&2; exit 1; }; sleep $((i*5)); done && go mod verify

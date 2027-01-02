@@ -3,6 +3,10 @@
 
 # mediacore — platform-core design spec
 
+> **Since the repository split** core's code is in <https://github.com/falkcorp/mediacore>; this
+> repository uses its published versions. Paths here that start with `core/` are paths in that
+> repository without the prefix. Changes to core go there.
+
 **Status:** draft. Twelve review rounds, the advisor review and a plan-phase consistency pass are dispositioned and
 applied (`docs/plans/platform-core/reviews/`, `spec-*-dispositions.md`), and round 13 is applied on top. The owner decisions **D10–D13**
 (2026-11-04; 02 §2.6) then removed backward compatibility and soaks: they override every earlier resolution that

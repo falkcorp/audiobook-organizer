@@ -33,11 +33,13 @@ import (
 	coremetrics "github.com/falkcorp/mediacore/metrics"
 	"github.com/falkcorp/mediacore/secrets"
 	"github.com/falkcorp/mediacore/storage"
+
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/coremodule"
 )
 
 // coreAIGolden is core's AI series golden; its families are named under
 // core's own namespace (mediacore_), which an app's Provider replaces.
-const coreAIGolden = repoRoot + "/core/integrations/ai/testdata/series.golden"
+const coreAIGolden = "integrations/ai/testdata/series.golden"
 
 // headAIFamily matches the Prometheus names of HEAD's AI families: the call
 // layer (internal/ai) and the dispatcher (internal/aidispatch). Books' own
@@ -199,7 +201,7 @@ func coreAILabels(t *testing.T) map[string][]string {
 // namespace) to its type and label columns.
 func coreAIGoldenRows(t *testing.T) map[string][]string {
 	t.Helper()
-	f, err := os.Open(coreAIGolden)
+	f, err := os.Open(coremodule.File(t, coreAIGolden))
 	if err != nil {
 		t.Fatal(err)
 	}

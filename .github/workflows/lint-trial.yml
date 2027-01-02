@@ -2,7 +2,7 @@
 # guid: 6b0e4f9a-2c71-4d85-b3a6-9e1f7c5d0a42
 
 # TRIAL, NOT REQUIRED. A GitHub-hosted twin of Woodpecker's `checks-lint`
-# (staticcheck over `.` and `core`), run beside it so the two verdicts can be
+# (staticcheck), run beside it so the two verdicts can be
 # compared on the same commits before anything moves (owner decision
 # 2026-11-16/17: the last two Woodpecker jobs, `checks-lint` and
 # `test-native-taglib`, go to GitHub-hosted runners, lint first).
@@ -118,7 +118,7 @@ jobs:
 
       # `make staticcheck` builds the pinned binary itself (staticcheck-install:
       # `go -C tools/staticcheck install tool`, v0.8.1 per
-      # tools/staticcheck/go.mod) and runs it in `.` and `core`, the same
+      # tools/staticcheck/go.mod) and runs the same
       # target checks-lint's `tools` and `staticcheck` steps run.
       - name: Staticcheck (pinned, tools/staticcheck/go.mod)
         run: make --no-print-directory staticcheck

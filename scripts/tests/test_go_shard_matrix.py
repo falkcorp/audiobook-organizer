@@ -17,8 +17,7 @@ would silently never run at night. These tests fail when:
   * nightly-go-summary does not need every shard job, does not run on
     always(), or lets a skipped or cancelled shard through;
   * a `${{ }}` expression in either workflow compares against a literal shard
-    (`core/4`, `3/4`): the count lives in the scripts, so a timeout or cache
-    choice must use startsWith(matrix.shard, 'core/');
+    (`3/4`): the count lives in the scripts;
   * ci.yml's coverage merge names a coverage-K.out profile by hand instead of
     taking the list from `go_shard_matrix.py --coverage-profiles`;
   * the nightly fixture step loses ci.yml's step limit or memory sampler;
@@ -110,9 +109,9 @@ def restore_inputs(block: str) -> dict[str, str]:
     }
 
 
-# A quoted literal that names a shard: `core/4`, `3/4`. Counts belong to the
+# A quoted literal that names a shard: `3/4`. Counts belong to the
 # scripts, so no expression may spell one.
-SHARD_LITERAL = re.compile(r"""['"](?:core|\d+)/\d+['"]""")
+SHARD_LITERAL = re.compile(r"""['"]\d+/\d+['"]""")
 
 
 def expression_shard_literals(text: str) -> list[tuple[int, str]]:
@@ -138,12 +137,9 @@ def step_block(block: str, name_prefix: str) -> str:
 
 
 class MatrixScriptTest(unittest.TestCase):
-    def test_short_is_every_root_shard_then_the_core_shard(self) -> None:
-        n, c = sts.SHORT_SHARDS, sts.CORE_SHARDS
-        self.assertEqual(
-            gsm.short_shards(),
-            [f"{k}/{n}" for k in range(1, n + 1)] + [f"core/{k}/{c}" for k in range(1, c + 1)],
-        )
+    def test_short_matches_the_script_constant(self) -> None:
+        n = sts.SHORT_SHARDS
+        self.assertEqual(gsm.short_shards(), [f"{k}/{n}" for k in range(1, n + 1)])
 
     def test_fixture_matches_the_script_constant(self) -> None:
         n = ftp.SHARDS
@@ -158,7 +154,7 @@ class MatrixScriptTest(unittest.TestCase):
             self.assertIn(int(k), range(1, ftp.SHARDS + 1))
             self.assertEqual(k, str(int(k)))
 
-    def test_coverage_profiles_are_one_per_root_shard_and_none_for_core(self) -> None:
+    def test_coverage_profiles_are_one_per_shard(self) -> None:
         n = sts.SHORT_SHARDS
         self.assertEqual(
             gsm.coverage_profiles("d"), [f"d/coverage-{k}.out" for k in range(1, n + 1)]
@@ -185,12 +181,6 @@ class MatrixScriptTest(unittest.TestCase):
             encoding="utf-8"
         )
         self.assertEqual(re.findall(r"^\s+EXPECTED: '(\d+)'$", watch, re.M), [str(len(args))])
-
-    def test_core_coverage_profiles_are_one_per_core_shard(self) -> None:
-        self.assertEqual(
-            gsm.core_coverage_profiles("d"),
-            [f"d/coverage-core-{k}.out" for k in range(1, sts.CORE_SHARDS + 1)],
-        )
 
     def test_cli_prints_the_coverage_profiles(self) -> None:
         r = subprocess.run(
@@ -243,19 +233,19 @@ class OneDefinitionTest(unittest.TestCase):
             self.assertEqual(
                 expression_shard_literals(path.read_text()),
                 [],
-                f"{path.name}: a ${{{{ }}}} expression names a shard; use "
-                "startsWith(matrix.shard, 'core/') so the count stays in the scripts",
+                f"{path.name}: a ${{{{ }}}} expression names a shard; the count "
+                "stays in the scripts",
             )
 
     def test_the_literal_shard_check_catches_what_it_should(self) -> None:
-        bad = "timeout-minutes: ${{ matrix.shard == 'core/4' && 56 || 43 }}\n"
-        self.assertEqual(expression_shard_literals(bad), [(1, "'core/4'")])
+        bad = "timeout-minutes: ${{ matrix.shard == '1/4' && 56 || 43 }}\n"
+        self.assertEqual(expression_shard_literals(bad), [(1, "'1/4'")])
         multi = "x: ${{ a &&\n  matrix.shard == '3/4' }}\n"
         self.assertEqual(expression_shard_literals(multi), [(1, "'3/4'")])
         for ok in (
-            "timeout-minutes: ${{ startsWith(matrix.shard, 'core/') && 56 || 43 }}\n",
-            "# was ${{ matrix.shard == 'core/4' }}\n",
-            "run: make test-short-shard SHARD=core/4\n",
+            "timeout-minutes: ${{ startsWith(matrix.shard, '1') && 56 || 43 }}\n",
+            "# was ${{ matrix.shard == '1/4' }}\n",
+            "run: make test-short-shard SHARD=1/4\n",
         ):
             self.assertEqual(expression_shard_literals(ok), [], ok)
 
@@ -319,10 +309,10 @@ class OneDefinitionTest(unittest.TestCase):
         self.assertEqual(len(ci_step), 1, ci_step)
         self.assertEqual(len(ng_step), 1, ng_step)
         m = re.fullmatch(
-            r"\$\{\{ github\.event_name == 'merge_group' && \((.*)\) \|\| \((.*)\) \}\}", ci_step[0]
+            r"\$\{\{ github\.event_name == 'merge_group' && \d+ \|\| (\d+) \}\}", ci_step[0]
         )
         self.assertIsNotNone(m, ci_step[0])
-        self.assertEqual(ng_step[0], "${{ " + m.group(2) + " }}")
+        self.assertEqual(ng_step[0], m.group(1))
 
     def test_the_nightly_fixture_step_has_ci_step_limit_and_memory_sampler(self) -> None:
         name = "Run fixture tests without -short"
@@ -360,12 +350,8 @@ class OneDefinitionTest(unittest.TestCase):
         self.assertEqual(fixture["flavour"], "race-fixture")
         self.assertIn("race-fixture", restore_inputs(ci_jobs["fixture-tests"])["flavour"])
         ci_short = restore_inputs(ci_jobs["go-test-short-shards"])
-        for flavour in ("race-short", "race-short-core"):
-            self.assertIn(f"'{flavour}'", short["flavour"])
-            self.assertIn(f"'{flavour}'", ci_short["flavour"])
-        # The core leg is picked by prefix, so a different count cannot flip it.
-        self.assertIn("startsWith(matrix.shard, 'core/')", short["flavour"])
-        self.assertIn("startsWith(matrix.shard, 'core/')", ci_short["flavour"])
+        for got in (short["flavour"], ci_short["flavour"]):
+            self.assertIn("race-short", got)
 
     def test_ci_has_no_schedule_and_the_nightly_does(self) -> None:
         on_ci = CI_YML.read_text().split("\njobs:\n", 1)[0]

@@ -8,13 +8,11 @@ on:
     branches: [main, develop]
     paths:
       - 'web/**'
-      - 'core/web/**'
       - '.github/workflows/frontend-ci.yml'
   pull_request:
     branches: [main, develop]
     paths:
       - 'web/**'
-      - 'core/web/**'
       - '.github/workflows/frontend-ci.yml'
 
 # Least privilege (CI-02). This block is the ceiling for every job below,
@@ -110,7 +108,7 @@ jobs:
       # took ~715 s there, against 186 s in ci.yml's -short weights.
       #
       # What ci.yml already runs that overlaps: the SHORT Go suite
-      # (`Go Tests (short, race)`, four shards plus the core shard, 14-20 min wall
+      # (`Go Tests (short, race)`, sharded, 14-20 min wall
       # each), the 30% floor (`Coverage Floor (PR gate)`), applygate and seqnum at
       # full size (`Full-Size Tests (applygate, seqnum)`), and the same frontend
       # tests, lint and build (`Frontend Unit Tests` = `npm test -- --run`,

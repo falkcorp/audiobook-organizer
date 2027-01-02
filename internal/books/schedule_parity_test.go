@@ -28,6 +28,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	hconfig "github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/remux"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/coremodule"
 	"github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/tasks"
@@ -1025,11 +1026,7 @@ func cutLast(p string) (string, string, bool) {
 // leaf in <T>. The list is unexported (coreSections), so it is read as source.
 func coreSectionDeclares(t *testing.T, section, leaf string) bool {
 	t.Helper()
-	wd, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(wd, "..", "..", "core", "kernel", "core_sections.go")
+	path := coremodule.File(t, "kernel/core_sections.go")
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, path, nil, 0)
 	if err != nil {

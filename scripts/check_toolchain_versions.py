@@ -35,10 +35,6 @@ would go red on a correct tree.
          ``checks-lint.yaml``; the other files use the alias). Exactly one
          digest-carrying reference must exist, so the check cannot go vacuous.
        - ``scripts/ci_remote.py``   ``GO_TOOLCHAIN = "goX.Y.Z"``
-       - ``core/Makefile``          ``export GOTOOLCHAIN := goX.Y.Z``, the core
-         module's own pin (12 §12.3.11). It must equal the root pin: the parity
-         half of 12 SC10, a root-side rule dropped at the repo split's cutover
-         step 6 (core's own ``make -C core toolchain-check`` keeps the rest).
        - ``.github/workflows/*.yml`` every literal ``go-version:`` (the full
          patch, ``'X.Y.Z'``). This was a floating ``'X.Y'`` until 2026-10-10;
          that let runners move to 1.27.2 on 2026-10-08 while every other path
@@ -48,12 +44,11 @@ would go red on a correct tree.
      the shared reusable workflows' language matrix, which takes a minor).
   3. ``go.mod`` -- the ``go`` directive is a minimum: same ``X.Y`` as the pin,
      patch <= the pin's patch, and no ``toolchain`` directive at all. The same
-     rule holds for ``core/go.mod``, every ``core/tools/*/go.mod``, every
-     ``tools/*/go.mod`` (13 §13.2.2 item 1) and every ``third_party/*/go.mod``.
+     rule holds for every ``tools/*/go.mod`` (13 §13.2.2 item 1) and every ``third_party/*/go.mod``.
 
 No pin literal outside the guarded copies (13 §13.2.2 item 4): a ``go1.N.N``
-literal in ``scripts/**``, ``core/scripts/**`` or a workflow ``run:`` step
-fails. Commands read the pin with ``make -s -C core print-toolchain``. The
+literal in ``scripts/**`` or a workflow ``run:`` step
+fails. Commands read the pin with ``make -s print-toolchain``. The
 tier-1 copy in ``scripts/ci_remote.py`` is a guarded copy, not a literal; the
 comments that record past toolchain behaviour (13 §13.2.2 "Not a pin") are
 allowlisted by path and line in ``NOT_A_PIN``.
@@ -269,10 +264,10 @@ def check_ci_remote(c: Checker, pin_full: str) -> None:
 
 
 def _module_gomods(root: pathlib.Path) -> list[str]:
-    """``tools/*/go.mod``, ``core/tools/*/go.mod`` (tier 3, 13 §13.2.2 item 1) and
+    """``tools/*/go.mod`` (tier 3, 13 §13.2.2 item 1) and
     ``third_party/*/go.mod``."""
     found = []
-    for pattern in ("tools/*/go.mod", "core/tools/*/go.mod", "third_party/*/go.mod"):
+    for pattern in ("tools/*/go.mod", "third_party/*/go.mod"):
         found += [p.relative_to(root).as_posix() for p in root.glob(pattern) if p.is_file()]
     return sorted(found)
 
@@ -305,27 +300,6 @@ def check_gomod(c: Checker, rel: str, pin: tuple[int, int, int]) -> None:
         c.error(
             rel,
             f"{rel} must not carry a 'toolchain' directive; the pin lives in Makefile/.envrc",
-            _line_of(text, m.start()),
-        )
-
-
-def check_core_makefile(c: Checker, pin_full: str) -> None:
-    """Tier 1: ``core/Makefile``'s pin equals the root pin (12 SC10)."""
-    print("--- core/Makefile ---")
-    rel = "core/Makefile"
-    text = c.read(rel)
-    if text is None:
-        return
-    found = list(MAKEFILE_PIN_RE.finditer(text))
-    if len(found) != 1:
-        c.error(rel, f"expected exactly one 'export GOTOOLCHAIN := goX.Y.Z', found {len(found)}")
-        return
-    m = found[0]
-    c.info(rel, m.group(1))
-    if m.group(1) != pin_full:
-        c.error(
-            rel,
-            f"GOTOOLCHAIN go{m.group(1)} != Makefile pin go{pin_full}",
             _line_of(text, m.start()),
         )
 
@@ -363,7 +337,7 @@ def check_no_pin_literals(c: Checker) -> None:
     print("--- No toolchain literals in scripts and workflow run: steps ---")
     root = c.root
     scanned = 0
-    for base in ("scripts", "core/scripts"):
+    for base in ("scripts",):
         for path in sorted((root / base).rglob("*")) if (root / base).is_dir() else []:
             if not path.is_file() or "__pycache__" in path.parts:
                 continue
@@ -381,7 +355,7 @@ def check_no_pin_literals(c: Checker) -> None:
                 c.error(
                     rel,
                     f"toolchain literal {PIN_LITERAL_RE.search(line).group(0)}: read the pin with "
-                    "'make -s -C core print-toolchain' (13 §13.2.2 item 4)",
+                    "'make -s print-toolchain' (13 §13.2.2 item 4)",
                     lineno,
                 )
     for path in sorted((root / ".github/workflows").glob("*.y*ml")):
@@ -391,10 +365,10 @@ def check_no_pin_literals(c: Checker) -> None:
                 c.error(
                     rel,
                     f"toolchain literal {PIN_LITERAL_RE.search(line).group(0)} in a run: step: read the pin with "
-                    "'make -s -C core print-toolchain' (13 §13.2.2 item 4)",
+                    "'make -s print-toolchain' (13 §13.2.2 item 4)",
                     lineno,
                 )
-    c.info("scripts/ and core/scripts/ files scanned", str(scanned))
+    c.info("scripts/ files scanned", str(scanned))
 
 
 def check(root: pathlib.Path, action_node_output: str | None) -> list[str]:
@@ -491,10 +465,8 @@ def check(root: pathlib.Path, action_node_output: str | None) -> list[str]:
     check_ci_remote(c, pin_full)
 
     print(f"--- Go major.minor ({pin_minor}) and go.mod minimum ---")
-    for rel in ["go.mod", "core/go.mod", *_module_gomods(root)]:
+    for rel in ["go.mod", *_module_gomods(root)]:
         check_gomod(c, rel, pin)
-
-    check_core_makefile(c, pin_full)
 
     versions = _repo_config_versions(c)
     cfg = ".github/repository-config.yml"

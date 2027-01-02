@@ -1,0 +1,2 @@
+- [ ] **MEDIACORE-DEADCODE-GATE** The dead-code ratchet covered core's `internal` and `kernel` packages from here. Add one to falkcorp/mediacore: its mains are `examples/hello`, and its exported packages count as live. The old helper that rooted the exported API is in this repository's history at `tools/deadcode/surface`.
+- [ ] **MEDIACORE-MAIN-NIGHTLY** Build and test this app every night against mediacore's `main`, so a breaking core change shows before its release. mediacore's Core CI already builds and vets this app on each of its pull requests.

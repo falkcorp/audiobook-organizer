@@ -36,7 +36,7 @@ workflows are left on pull requests, and one runs nightly from a cron
 | `test-native-taglib` | `taglib=true` | `go test -tags native_taglib -race` of `internal/metadata`, `internal/tagger` and `internal/metafetch`: the cgo tag writers of the Docker images, which no other workflow tests (releases and deploys use the WebAssembly TagLib). `scripts/ci/build_taglib_static.py` builds TagLib 2.0.2 once into `$CI_CACHE_ROOT/taglib/` (keyed by the TagLib and utfcpp versions) and copies it to `third_party/taglib`; no coverage line | needs a TagLib built on the host and a host with ffmpeg, ffprobe and fpcalc |
 
 **The PR gate is GitHub's.** The test checks a pull request runs are ci.yml's
-`go-test-short-shards` (Go Tests (short, race), shards 1/4 to 4/4 and core/4)
+`go-test-short-shards` (Go Tests (short, race), one per `scripts/ci/go_shard_matrix.py` shard)
 and `Fixture Tests (no -short, race)` 1/3 to 3/3, both under `-race`. In the
 merge queue the shards run without `-race` and the fixture shards are skipped
 (owner 2026-11-20); [merge-queue.md](merge-queue.md) lists the required checks
@@ -49,9 +49,9 @@ twins:
 | `test-fixtures-1`, `-2`, `-3` (`make test-fixtures FIXTURE_SHARD=N/3`) | ci.yml `Fixture Tests (no -short, race)` 1/3 to 3/3, the same make target and the same `scripts/ci/fixture_weights.json` |
 | `checks-build`: vet, vet-integration | ci.yml `go-vet-build` (`Go Vet & Build`) and `vet-integration` |
 | `checks-build`: fmt-check, sdkguard, ops-check, types-check, bench-check | ci.yml `Repo Guards` |
-| `checks-build`: pprof-check | ci.yml `Repo Guards` (the step was added on 2026-11-07, because nothing on GitHub ran it); core's `pprof-check` runs in `core-ci.yml`'s `make -C core ci` |
+| `checks-build`: pprof-check | ci.yml `Repo Guards` (the step was added on 2026-11-07, because nothing on GitHub ran it) |
 | `checks-build`: web tests | `frontend-ci.yml` |
-| `checks-lint`: errcheck ratchet, deadcode ratchet, mocks-check | ci.yml `errcheck-ratchet`, deadcode ratchet and `mocks-check`; core's errcheck ratchet and mocks-check run in `core-ci.yml` |
+| `checks-lint`: errcheck ratchet, deadcode ratchet, mocks-check | ci.yml `errcheck-ratchet`, deadcode ratchet and `mocks-check` |
 
 `make ci-woodpecker` therefore no longer runs the whole of `make ci`. It
 starts the two workflows above and waits for them; use `make ci` locally, or

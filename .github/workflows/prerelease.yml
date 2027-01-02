@@ -41,7 +41,7 @@ jobs:
       # No frontend-enabled, and `frontend` in disabled-languages below: a false
       # (or absent) *-enabled resolves to "auto", so detection would still run
       # reusable-release's build-frontend job, which runs its own `npm ci` in web/
-      # (no entry point, so it breaks once web/ needs core/web) and uploads a build
+      # (no entry point) and uploads a build
       # whose files create-release strips from the release assets: the binary embeds
       # web/dist, built by pre-build-script. disabled-languages is the only "never".
       # docker-enabled/python-enabled are "force ON" switches: false means
@@ -75,12 +75,11 @@ jobs:
     needs: prerelease
     if: needs.prerelease.outputs.release-created == 'true'
     # A called workflow may not ask for more than its caller grants, even for
-    # jobs a bleeding-edge run skips: release-channels.yml's core-checkpoint
-    # job needs issues: write and its stable-image-push job packages: write.
+    # jobs a bleeding-edge run skips: release-channels.yml's stable-image-push
+    # job needs packages: write.
     permissions:
       contents: write
       actions: read
-      issues: write
       packages: write
     uses: ./.github/workflows/release-channels.yml
     with:

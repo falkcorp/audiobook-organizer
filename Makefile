@@ -40,14 +40,9 @@ LDFLAGS := -X main.version=$(VERSION)
 # requirement that no longer exists.
 export GOTOOLCHAIN := go1.27.5
 
-# The Go modules of this repository (03 §3.2 item 4). A nested go.mod ends the
-# `./...` pattern, so `go build ./...` from the root never reaches core/: every
-# target that is genuinely per-module (build, vet, test-short, staticcheck,
-# fmt-check, tidy-check) loops over this list. core/ is the nested module
-# github.com/falkcorp/mediacore, required by the root through `replace => ./core`
-# (never through a go.work: CLAUDE.md). Which other make ci prerequisites and CI
-# jobs become per-module is R1's classification table (09 §9.4), not this list.
-GO_MODULE_DIRS := . core
+## print-toolchain: Print the Go toolchain pin, for scripts that must not spell it
+print-toolchain:
+	@echo $(GOTOOLCHAIN)
 
 # Overridable deployment variables (set in Makefile.local or via environment)
 DEPLOY_HOST ?=
@@ -108,7 +103,7 @@ GO_STRIP_LDFLAGS := -s -w
         test test-short test-short-shard test-fixtures test-all test-all-short test-nightly test-frontend test-e2e test-e2e-demo \
         coverage coverage-check coverage-check-short ci \
         vet vet-darwin vet-integration test-schedparity mocks mockery-install mocks-check staticcheck staticcheck-install deadcode-install lint-deadcode-ratchet tasklint bench-check pprof-check fmt-check \
-        build-modules tidy-check genproto-exclude-root module-skew embed-check \
+        tidy-check core-pin-check embed-check \
         docker docker-run docker-stop \
         release-dry-run release-snapshot version \
         manual-smoke smoke-create-books smoke-run-demo \
@@ -178,24 +173,13 @@ install: web-install
 build: web-build
 	@echo "🔨 Building $(BINARY) with embedded frontend..."
 	@go build -tags "embed_frontend $(GO_BUILD_TAGS)" $(GO_BUILD_FLAGS) -ldflags="$(GO_LDFLAGS)" -o $(BINARY) .
-	@$(MAKE) --no-print-directory build-modules
 	@echo "✅ Built ./$(BINARY)"
 
 ## build-api: Backend-only build (no frontend, serves placeholder at /)
 build-api:
 	@echo "🔨 Building $(BINARY) (API only)..."
 	@go build -tags "$(GO_BUILD_TAGS)" $(GO_BUILD_FLAGS) -ldflags="$(GO_LDFLAGS)" -o $(BINARY) .
-	@$(MAKE) --no-print-directory build-modules
 	@echo "✅ Built ./$(BINARY)"
-
-## build-modules: `go build ./...` in every Go module except the root, whose
-## binary build/build-api already compile. Core packages the binary does not
-## import (archtest, say) are compiled only here.
-build-modules:
-	@for d in $(filter-out .,$(GO_MODULE_DIRS)); do \
-		echo "🔨 go build ./... in $$d"; \
-		go -C $$d build ./... || exit 1; \
-	done
 
 ## build-bench: Build with bench tooling (dedup-bench experiments)
 build-bench:
@@ -228,25 +212,19 @@ run-api: build-api
 # --- Frontend targets ---
 
 ## web-deps: Install web dependencies through the one entry point (scripts/ci/build_web.sh deps)
-# The one place a build site gets its web dependencies: the core/web packages are
-# installed and built first when core/web exists, then web/ is installed with
+# The one place a build site gets its web dependencies: web/ is installed with
 # `npm ci`, not `npm install`: CI installs the lockfile as-is, and `npm install`
 # re-resolves it. A dependency bump whose lockfile CI accepted then broke every
 # deploy at this step (ERESOLVE, 2026-11-03). To add or bump a dependency, run
 # `npm install <pkg>` in web/ by hand and commit the lockfile.
 #
-# A stamp target (platform-core 07 §7.3.2): a no-op while both lockfiles, the
-# script and every core/web package source are older than the stamp, so
+# A stamp target (platform-core 07 §7.3.2): a no-op while the lockfile and the
+# script are older than the stamp, so
 # web-build, web-test, web-lint and web-typecheck pay for the install once, and
 # two of them under `make -j` never run the install in the same directory at once.
 # The stamp lives in node_modules, so deleting node_modules also forces a reinstall.
-# GNU make has no `**`, hence the find over core/web/packages. It skips node_modules
-# (packages ship `src/` directories there, which npm ci rewrites) and the built
-# `dist/`, so the stamp tracks only the packages' own sources.
 WEB_DEPS_STAMP := $(WEB_DIR)/node_modules/.web-deps.stamp
-WEB_DEPS_INPUTS := $(WEB_DIR)/package-lock.json $(wildcard $(ROOT_DIR)/core/web/package-lock.json) \
-	$(ROOT_DIR)/scripts/ci/build_web.sh \
-	$(shell find $(ROOT_DIR)/core/web/packages -path '*/src/*' -type f -not -path '*/node_modules/*' 2>/dev/null)
+WEB_DEPS_INPUTS := $(WEB_DIR)/package-lock.json $(ROOT_DIR)/scripts/ci/build_web.sh
 
 web-deps: $(WEB_DEPS_STAMP)
 
@@ -271,7 +249,7 @@ web-typecheck: web-deps
 	@npm run typecheck --prefix $(WEB_DIR)
 	@echo "✅ Frontend type check passed"
 
-## web-dev: Start Vite dev server (installs through web-install, the install half: no core/web build step of its own)
+## web-dev: Start Vite dev server (installs through web-install)
 web-dev: web-install
 	@cd $(WEB_DIR) && npm run dev
 
@@ -369,10 +347,6 @@ test-fast-short: vet
 test-short: vet
 	@echo "🧪 Running backend tests (-short — slow prop tests skipped, with coverage)..."
 	@go test ./... -short -race -coverprofile=coverage.out -covermode=atomic -timeout 25m
-	@for d in $(filter-out .,$(GO_MODULE_DIRS)); do \
-		echo "🧪 Running short tests in $$d (no coverage: core's floor is its own, 09 §9.4)..."; \
-		go -C $$d test ./... -short -race -timeout 25m || exit 1; \
-	done
 	@echo "✅ Short backend tests passed, coverage profile generated"
 
 ## test-short-shard: Run shard SHARD=k/N of the same short suite as test-short
@@ -397,9 +371,8 @@ test-short: vet
 ## SHARD_TIMEOUT is go test's -timeout: 25m for every shard. It must stay
 ## inside ci.yml's 37-minute step limit together with the prelude before go
 ## test starts (compiling the split packages for `go test -list`), measured at
-## up to 9m49s cold on a root shard and 10m57s cold on core/4 on 2026-11-28:
-## 11 + 25 + the profile merge fits in 37 with about a minute to spare (core/4
-## has a 50-minute step, see ci.yml), so a slow or hung split group (one
+## up to 9m49s cold on 2026-11-28: 11 + 25 + the profile merge fits in 37
+## with about a minute to spare, so a slow or hung split group (one
 ## package, one test binary) prints Go's goroutine dump instead of dying on the
 ## step limit. Root shards ran at 20m until #5095's first run (2026-11-28, run
 ## 46203471723): every call of a shard runs at once on four vCPUs, and in
@@ -408,16 +381,12 @@ test-short: vet
 ## short of 20m. The -timeout bounds each binary from its own start, not the
 ## shard's one `go test` over its whole packages, which go queues behind -p:
 ## that call is bounded only by the step limit (see the INVARIANT in ci.yml;
-## a shard deadline that dumps first is F4-08 PR B). Cold, the core shard
-## did not fit 37 minutes: run 46203471723's core/4 took 10m57s of prelude
-## and its call was still running 26m16s later. ci.yml gives core/4 a
-## 50-minute step until PR B removes it.
+## a shard deadline that dumps first is F4-08 PR B).
 SHARD ?=
 SHARD_RACE ?= -race
 SHARD_TIMEOUT ?= 25m
-# coverage-K.out for root shard K/N, coverage-core-K.out for core shard
-# core/K/C (coverage-core-N.out for the single core/N).
-SHARD_PROFILE = coverage-$(if $(filter core/%,$(SHARD)),core-$(word 2,$(subst /, ,$(SHARD))),$(firstword $(subst /, ,$(SHARD)))).out
+# coverage-K.out for shard K/N.
+SHARD_PROFILE = coverage-$(firstword $(subst /, ,$(SHARD))).out
 test-short-shard:
 	@if [ -z "$(SHARD)" ]; then echo "❌ usage: make test-short-shard SHARD=k/N"; exit 1; fi
 	@echo "🧪 Running short backend tests, shard $(SHARD) (with coverage$(if $(SHARD_RACE),,; no race detector))..."
@@ -455,49 +424,42 @@ test-fixtures:
 ## vet: Run go vet across every package. Catches hand-written mock
 ## drift (the stubStore / PR #234 incident) before tests even compile.
 vet:
-	@for d in $(GO_MODULE_DIRS); do \
-		echo "🔍 Running go vet in $$d..."; \
-		go -C $$d vet ./... || exit 1; \
-	done
+	@echo "🔍 Running go vet..."
+	@go vet ./...
 	@echo "✅ go vet passed"
 
-## vet-darwin: go vet every package of both modules for goreleaser's darwin target
+## vet-darwin: go vet every package for goreleaser's darwin target
 ## (GOOS=darwin CGO_ENABLED=0), WITHOUT the embed_frontend tag: web_embed.go's
 ## `//go:embed web/dist` fails on a tree with no built frontend and go vet has no
 ## -e, so no placeholder web/dist is ever created (03 §3.5.1 item 4; 09 §9.2.1).
 ## Catches a file that only compiles on linux, or only with cgo, before a release.
 vet-darwin:
-	@for d in $(GO_MODULE_DIRS); do \
-		echo "🔍 Running GOOS=darwin CGO_ENABLED=0 go vet in $$d..."; \
-		GOOS=darwin CGO_ENABLED=0 go -C $$d vet ./... || exit 1; \
-	done
+	@echo "🔍 Running GOOS=darwin CGO_ENABLED=0 go vet..."
+	@GOOS=darwin CGO_ENABLED=0 go vet ./...
 	@echo "✅ go vet (darwin, no cgo) passed"
 
-## vet-integration: Compile-check every package of both modules with the
+## vet-integration: Compile-check every package with the
 ## integration build tag (no ffmpeg needed). No other gate builds -tags
 ## integration, so the integration tests rotted unnoticed once (the v1-queue
 ## deletion broke one).
 vet-integration:
-	@for d in $(GO_MODULE_DIRS); do \
-		echo "🔍 Running go vet -tags integration in $$d..."; \
-		go -C $$d vet -tags integration ./... || exit 1; \
-	done
+	@echo "🔍 Running go vet -tags integration..."
+	@go vet -tags integration ./...
 	@echo "✅ go vet -tags integration passed"
 
 ## test-schedparity: Run the schedule parity oracle (internal/books/schedule_parity_test.go:
 ## core's scheduler against HEAD's frozen schedules over every scheduled kind) with the schedparity
 ## build tag. The oracle starts through the kernel's schedule stager, which
-## core/kernel/schedparity_starter.go provides only under that tag; without it the
+## core's kernel/schedparity_starter.go provides only under that tag; without it the
 ## tests skip. It runs in `make test` and `make ci`, in ci.yml's required Repo Guards
 ## job and in Woodpecker's test-native-taglib pipeline (internal/arch's
 ## TestScheduleParityTag_RunsWhereItBlocks fails when any of the four stops).
 ## The tag is for this target alone: no release or build target may pass it
-## (core/archtest's TestScheduleParityTag_InNoReleaseBuild and internal/arch's
+## (core's TestScheduleParityTag_InNoReleaseBuild and internal/arch's
 ## TestScheduleParityTag_OnlyTestRunsPassIt fail if one does).
 test-schedparity:
 	@echo "🧪 Running the schedule parity oracle (-tags schedparity)..."
 	@AO_SCHEDPARITY_REQUIRED=1 go test -tags schedparity -count=1 -timeout 25m -run '^(TestScheduleParity_AllDefinitions|TestCutover_NoCatchUpStorm)$$' ./internal/books
-	@go -C core vet -tags schedparity ./kernel
 	@echo "✅ Schedule parity oracle passed"
 
 ## mutate: Run mutation testing on ONE package (PKG=./internal/scanner/).
@@ -654,16 +616,13 @@ staticcheck-install:
 # only place it gates a change before merge. It now always builds the pinned
 # binary first and runs that one, never whatever staticcheck is first on PATH.
 staticcheck: staticcheck-install
-	@for d in $(GO_MODULE_DIRS); do \
-		echo "🔍 Running staticcheck in $$d..."; \
-		(cd $$d && $(STATICCHECK) ./...) || exit 1; \
-	done
+	@echo "🔍 Running staticcheck..."
+	@$(STATICCHECK) ./...
 	@echo "✅ staticcheck passed"
 
-## tasklint: core/archtest/tasklint over core and books' task packages, the guards' self-tests, and the exemption ratchet (05-tasks §5T.8.4; a gate of make ci)
+## tasklint: core's archtest/tasklint over books' task packages (05-tasks §5T.8.4; a gate of make ci)
 tasklint:
 	@echo "🔍 Running tasklint..."
-	@cd core && go test ./archtest/... -run 'TestTasklint_Core|SelfTest|TestArchtest_' -count=1
 	@go test ./internal/books/ -run 'TestTasklint_' -count=1
 	@echo "✅ tasklint passed"
 
@@ -742,15 +701,12 @@ pprof-check:
 # hides the very drift it is meant to surface. `gofmt -w` is the stated remedy.
 #
 # web/ is excluded because it holds no Go; the grep also drops any stray vendored
-# path. core/web/ and core/examples/*/web/ are excluded for the same reason (npm
-# packages ship .go files; 09 §9.4 R1 classification). gofmt walks directories,
-# not modules, so `.` already covers core/; the `sort -u` folds the duplicate
-# names that listing both GO_MODULE_DIRS entries prints. grep exits 1 when it
-# matches nothing, hence the `|| true` -- without it the recipe dies on a CLEAN
-# tree under make's -e shell.
+# path (npm packages ship .go files). grep exits 1 when it matches nothing,
+# hence the `|| true` -- without it the recipe dies on a CLEAN tree under make's
+# -e shell.
 fmt-check:
 	@echo "🔍 Checking gofmt..."
-	@unformatted=$$(gofmt -l $(GO_MODULE_DIRS) | sed 's|^\./||' | sort -u | grep -Ev '^(web|core/web|core/examples/[^/]+/web)/' || true); \
+	@unformatted=$$(gofmt -l . | sed 's|^\./||' | grep -v '^web/' || true); \
 	if [ -n "$$unformatted" ]; then \
 		echo "❌ not gofmt-clean:"; \
 		echo "$$unformatted"; \
@@ -760,41 +716,24 @@ fmt-check:
 	fi
 	@echo "✅ gofmt clean"
 
-## tidy-check: `go mod tidy -diff` in every Go module. With `replace => ./core`
-## the root go.mod/go.sum must carry what core's packages need, so a PR that
-## changes core/go.mod carries the root tidy result too (03 §3.2 item 4).
+## tidy-check: `go mod tidy -diff`
 tidy-check:
-	@for d in $(GO_MODULE_DIRS); do \
-		echo "🔍 go mod tidy -diff in $$d..."; \
-		go -C $$d mod tidy -diff || { echo "❌ $$d: go.mod/go.sum not tidy; run go -C $$d mod tidy"; exit 1; }; \
-	done
-	@echo "✅ go.mod/go.sum tidy in every module"
+	@echo "🔍 go mod tidy -diff..."
+	@go mod tidy -diff || { echo "❌ go.mod/go.sum not tidy; run go mod tidy"; exit 1; }
+	@echo "✅ go.mod/go.sum tidy"
 
-## genproto-exclude-root: root mode of the genproto exclude check (03 §3.2
-## item 1): no go.mod but core/go.mod carries a genproto exclude, and the root
-## workspace probe is green with the exclude and fails without it. The probe
-## runs in a throwaway copy under a temp dir, never in this checkout.
-genproto-exclude-root:
-	@python3 scripts/ci/genproto_exclude_root.py
+## core-pin-check: the platform core comes from one published version: go.mod
+## requires github.com/falkcorp/mediacore with no replace, web/package-lock.json
+## holds the same @mediacore/* version, and no core/ directory came back.
+core-pin-check:
+	@python3 scripts/ci/check_core_pin.py
 
-## module-skew: blocking root-side check that every module supplying a package
-## to core's build or tests (`go list -deps -test ./...` in core, linux, darwin
-## and windows) resolves to the same version in core and the root, that
-## core/go.sum exists (03 §3.2 item 6) and that each pinned module
-## (13 §13.5.2) holds its exact version in both. Modules in core's
-## `go list -m all` that supply no package are skipped: core CI cannot run
-## them, and go mod tidy would delete a require raising them (R1-10 seam). A
-## new pin is one more --pin argument, in the PR that makes core require it.
-module-skew:
-	@python3 scripts/ci/check_module_skew.py --pin github.com/google/jsonschema-go@v0.4.3 --pin go.opentelemetry.io/otel/exporters/prometheus@v0.69.0
-
-## embed-check: every //go:embed input of the root module and of core lies inside
+## embed-check: every //go:embed input lies inside
 ## the Docker build context (.dockerignore, moby semantics) or is an in-image
 ## output listed in scripts/ci/embed_build_outputs.txt, and that list agrees with
 ## both Dockerfiles' COPY --from= lines into a go build stage (03 §3.2 item 4).
 ## go list -e runs over every (GOOS, tag set) of 03 §3.5.1 item 4's list, so a
 ## tree with no built web/dist passes and no placeholder web/dist is ever made.
-## Core's own half is `make -C core embed-check`.
 embed-check:
 	@python3 scripts/ci/check_embed_context.py
 
@@ -953,7 +892,7 @@ coverage-check-short:
 	echo "✅ Coverage $$coverage% meets floor $$floor%"
 
 ## ci: Fast CI check (short tests — prop tests skipped; use test-nightly for full suite)
-ci: mocks-check staticcheck tasklint permissions-check types-check bench-check pprof-check fmt-check tidy-check vet-darwin vet-integration genproto-exclude-root test-schedparity module-skew embed-check test-all-short coverage-check-short lint-errcheck-ratchet lint-deadcode-ratchet
+ci: mocks-check staticcheck tasklint permissions-check types-check bench-check pprof-check fmt-check tidy-check vet-darwin vet-integration test-schedparity core-pin-check embed-check test-all-short coverage-check-short lint-errcheck-ratchet lint-deadcode-ratchet
 	@echo "✅ All CI checks passed!"
 
 ## ci-remote: Same gates as `make ci`, sharded across the CI_NODES runner pool

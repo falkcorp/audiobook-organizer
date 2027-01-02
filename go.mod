@@ -8,7 +8,7 @@ require (
 	github.com/coder/hnsw v0.6.1
 	github.com/coreos/go-oidc/v3 v3.22.0
 	github.com/dhowden/tag v0.0.0-20240417053706-3d75831295e8
-	github.com/falkcorp/mediacore v0.0.0-00010101000000-000000000000
+	github.com/falkcorp/mediacore v0.4.0
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/gin-gonic/gin v1.13.0
 	github.com/go-jose/go-jose/v4 v4.1.9
@@ -161,8 +161,6 @@ require (
 // package list depended on whether `npm ci` had run, or was mid-extraction in
 // a CI step running in parallel.
 ignore ./web
-
-replace github.com/falkcorp/mediacore => ./core
 
 // go-memdb's radix tree without the two unused watch channels per key; see
 // third_party/go-immutable-radix/README.md.

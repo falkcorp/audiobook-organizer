@@ -146,6 +146,7 @@ var layerOf = map[string]int{
 	"internal/telemetry":               0, // computed: imports no module package
 	"internal/telemetrypolicy":         0, // computed: imports no module package (test-only; was internal/telemetry/contract)
 	"internal/testutil/childop":        3, // computed: max of imports=2, floored at 3
+	"internal/testutil/coremodule":     0,
 	"internal/testutil/headops":        3, // computed: imports testutil/previewtest; the run shells of the *_head_test.go files
 	"internal/testutil/headparams":     3, // computed: floored at 3 (testutil); HEAD params decoding for the *_head_test.go shells
 	"internal/testutil/previewtest":    0,

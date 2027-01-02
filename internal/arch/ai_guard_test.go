@@ -88,17 +88,6 @@ const guardAllowlistCeiling = 8
 
 // guardExemptDirs are permanent exemptions, not ratchet entries.
 //
-//   - core/integrations/ai/openai is the platform core's OpenAI-compatible
-//     adapter, the transport beneath core's own router (platform-core F7-03).
-//     It is the one directory of the core module that may hold the SDK, and
-//     core enforces that itself: archtest.NoAISDKOutsideAdapters fails when any
-//     other core package imports openai-go, and fails when this directory stops
-//     importing it, so the exemption cannot go stale unnoticed. The exemption
-//     is the directory subtree (a trailing slash and a prefix match, see
-//     TestGuard_ExemptDirsAreExact): the adapter's files and those of any
-//     subdirectory of it are exempt, a sibling such as openaix/ is not, and the
-//     rest of core/ stays under every rule here, so a raw .Chat.Completions
-//     call or an /api/tags literal anywhere else in core still fails.
 //   - internal/books/adapters/whisper is books' own pair of transcription
 //     adapters of core's ai kind (books.whisper_server, books.whisper_local;
 //     F7-09 T4). Like core's OpenAI adapter it is a transport beneath the
@@ -111,7 +100,6 @@ const guardAllowlistCeiling = 8
 //     TestGuard_NoAIBackendCallsOutsideTheDispatcher fails when an exempt
 //     directory stops bypassing anything, so it cannot go stale unnoticed.
 var guardExemptDirs = []string{
-	"core/integrations/ai/openai/",
 	"internal/books/adapters/whisper/",
 }
 
@@ -250,28 +238,20 @@ func f(c client) { c.Chat.Messages.List(); http.Get(route) }`
 }
 
 // TestGuard_ExemptDirsAreExact pins what the exemptions cover. The scan test
-// above cannot: nothing else under core/ violates a rule today, so an
-// exemption widened to "core/" would still pass it.
+// above cannot: nothing else under internal/books/adapters violates a rule today,
+// so an exemption widened to "internal/books/adapters/" would still pass it.
 func TestGuard_ExemptDirsAreExact(t *testing.T) {
 	for rel, want := range map[string]bool{
-		"internal/aidispatch/classify.go":              false, // HEAD's dispatcher, deleted at the F7-09 flip
-		"core/integrations/ai/openai/adapter.go":       true,
-		"core/integrations/ai/openai/batch.go":         true,
-		"core/integrations/ai/openai/internal/x.go":    true,  // the directory subtree, not just its own files
-		"core/integrations/ai/router.go":               false, // the router itself talks to Backend, not the SDK
-		"core/integrations/ai/openaix/adapter.go":      false, // a look-alike sibling, the trailing slash matters
-		"core/integrations/ai/openai.go":               false,
-		"core/integrations/providerhttp/client.go":     false,
-		"core/archtest/ai_sdk.go":                      false,
-		"internal/ai/openai_batch.go":                  false, // deleted at the F7-09 flip
-		"internal/aidispatchx/dispatch.go":             false,
-		"internal/books/adapters/whisper/server.go":    true,
-		"internal/books/adapters/whisper/sub/x.go":     true,  // the directory subtree
-		"internal/books/adapters/whisperx/server.go":   false, // a look-alike sibling
-		"internal/books/adapters/metadata/x.go":        false, // the other adapters stay under every rule
-		"internal/transcribe/remote.go":                false, // ratchet entry, not an exemption
-		"cmd/dedup_bench.go":                           false,
-		"other/core/integrations/ai/openai/adapter.go": false, // anchored at the repo root
+		"internal/aidispatch/classify.go":            false, // HEAD's dispatcher, deleted at the F7-09 flip
+		"internal/ai/openai_batch.go":                false, // deleted at the F7-09 flip
+		"internal/aidispatchx/dispatch.go":           false,
+		"internal/books/adapters/whisper/server.go":  true,
+		"internal/books/adapters/whisper/sub/x.go":   true,  // the directory subtree
+		"internal/books/adapters/whisperx/server.go": false, // a look-alike sibling
+		"internal/books/adapters/metadata/x.go":      false, // the other adapters stay under every rule
+		"internal/transcribe/remote.go":              false, // ratchet entry, not an exemption
+		"cmd/dedup_bench.go":                         false,
+		"other/internal/books/adapters/whisper/x.go": false, // anchored at the repo root
 	} {
 		if got := guardIsExempt(rel); got != want {
 			t.Errorf("guardIsExempt(%q) = %v, want %v", rel, got, want)

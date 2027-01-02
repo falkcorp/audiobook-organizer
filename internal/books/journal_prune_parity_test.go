@@ -5,11 +5,10 @@ package books
 
 import (
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/coremodule"
 	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/configkeys"
@@ -30,7 +29,7 @@ import (
 // head) was recorded from HEAD's own scheduler before it was deleted and cannot
 // be regenerated. Core holds no app name (03 R1), so the fixture carries core
 // paths, kinds and instants only.
-const journalPruneGoldenPath = "../../core/kernel/testdata/journal_prune_parity.json"
+const journalPruneGoldenPath = "kernel/testdata/journal_prune_parity.json"
 
 type journalPruneGolden struct {
 	// Kind is the kind HEAD's task becomes (kindrename).
@@ -125,10 +124,7 @@ func TestJournalPruneParity_HeadGolden(t *testing.T) {
 	if !ok {
 		t.Fatalf("%s is not in HEAD's maintenance order", task)
 	}
-	raw, err := os.ReadFile(filepath.FromSlash(journalPruneGoldenPath))
-	if err != nil {
-		t.Fatal(err)
-	}
+	raw := coremodule.Read(t, journalPruneGoldenPath)
 	var g journalPruneGolden
 	if err := json.Unmarshal(raw, &g); err != nil {
 		t.Fatal(err)

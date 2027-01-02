@@ -168,7 +168,7 @@
 ### `make tasklint`
 **Lint task definitions**
 
-- core/archtest/tasklint (moved from tools/cmd/oplint) over core and books' task packages, the
+- mediacore's archtest/tasklint over books' task packages, the
   archtest guards' self-tests, and the shrink-only exemption ratchet
 
 ## CI Targets

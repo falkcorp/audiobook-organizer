@@ -96,7 +96,7 @@ class Violations(unittest.TestCase):
         self.assertTrue(any("is not main or never" in x for x in e), e)
 
     def test_expression_flavour_passes(self) -> None:
-        expr = "${{ inputs.race != 'true' && 'plain' || matrix.shard == 'core/4' && 'race-short-core' || 'race-short' }}"
+        expr = "${{ inputs.race != 'true' && 'plain' || matrix.fixture && 'race-fixture' || 'race-short' }}"
         save = "${{ inputs.race == 'true' && 'main' || 'never' }}"
         self.assertEqual(errs(job(SETUP, restore(expr, save), BUILD, SAVE_STEP)), [])
 
@@ -139,9 +139,9 @@ class Violations(unittest.TestCase):
         self.assertTrue(any("unknown flavour 'vet-linux'" in x for x in e), e)
 
     def test_unknown_flavour_in_expression_fails(self) -> None:
-        expr = "${{ matrix.shard == 'core/4' && 'race-short-kore' || 'race-short' }}"
+        expr = "${{ matrix.fixture && 'race-fixtures' || 'race-short' }}"
         e = errs(job(SETUP, restore(expr, "never"), BUILD))
-        self.assertTrue(any("unknown flavour 'race-short-kore'" in x for x in e), e)
+        self.assertTrue(any("unknown flavour 'race-fixtures'" in x for x in e), e)
 
     def test_bad_save_value_fails(self) -> None:
         e = errs(job(SETUP, restore("plain", "always"), BUILD, SAVE_STEP))

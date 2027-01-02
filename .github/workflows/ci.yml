@@ -8,7 +8,7 @@
 # Full suite (property tests, coverage, E2E) runs via nightly.yml.
 #
 # Go build cache flavours (2026-11-28). Every Go job written in ci.yml,
-# core-ci.yml, extraction-gates.yml and nightly.yml restores ONE flavour
+# extraction-gates.yml and nightly.yml restores ONE flavour
 # through .github/actions/go-build-cache/restore; scripts/ci/check_go_cache_scheme.py
 # fails the build on a Go job that does not, on setup-go's own cache, and on
 # a direct actions/cache step over the Go build cache. Jobs that call
@@ -24,45 +24,35 @@
 #
 #   flavour          module  GOOS/GOARCH   cgo  tags         race  cover   GOFLAGS  toolchain
 #   plain            root    linux/amd64   on   none         no    no      unset    go1.27.5 (setup-go)
-#   darwin           both    darwin/amd64  off  none         no    no      unset    go1.27.5 (setup-go)
+#   darwin           root    darwin/amd64  off  none         no    no      unset    go1.27.5 (setup-go)
 #   linux-vet-build  root    linux/amd64   on   none         no    no      unset    go1.27.5 (setup-go)
-#   integration      both    linux/amd64   on   integration  no    no      unset    go1.27.5 (setup-go)
+#   integration      root    linux/amd64   on   integration  no    no      unset    go1.27.5 (setup-go)
 #   race-short       root    linux/amd64   on   none         yes   atomic  unset    go1.27.5 (setup-go)
-#   race-short-core  core    linux/amd64   on   none         yes   no      unset    go -C core env GOVERSION
 #   race-fixture     root    linux/amd64   on   none         yes   no      unset    go1.27.5 (setup-go)
-#   core-ci          core    linux/amd64   on   none         yes   atomic  unset    core/Makefile GOTOOLCHAIN pin
 #
 #   flavour          saver (events that save)                       readers, save: never (column they differ on)
 #   plain            nightly.yml production-shaped-store-r2 (main)  full-size-parsers, coverage, extraction-gates'
-#                                                                   check-commits-build, boot-crash-matrix-abo,
+#                                                                   boot-crash-matrix-abo,
 #                                                                   production-shaped-store-r2 (none); interface-width, errcheck-ratchet,
 #                                                                   deadcode-ratchet, mocks-check (also build a
 #                                                                   tool binary: golangci-lint, deadcode,
 #                                                                   mockery); repo-guards (adds -tags bench and
 #                                                                   -tags pprof steps); dashboard-reference (also
 #                                                                   builds promtool's module, GOFLAGS=-mod=mod);
-#                                                                   root short shards in the merge queue (cover);
-#                                                                   core/4 in the merge queue (module, cover).
+#                                                                   root short shards in the merge queue (cover).
 #   darwin           vet-darwin (main)                              none
 #   linux-vet-build  go-vet-build (main)                            none
 #   integration      vet-integration (main)                         none
 #   race-short       short shards 1/4-4/4 (main; race runs)         none; the four shards differ only in which
 #                                                                   packages are under test (cover-instrumented)
-#   race-short-core  short shard core/4 (main; race runs)           none
 #   race-fixture     fixture shards 1/7-7/7 (main)                  none; shards differ only in packages under test
-#   core-ci          core-ci.yml core-ci (main; race runs)          nightly.yml core-nightly (cover); core-ci in
-#                                                                   the merge queue (race). The saver also runs
-#                                                                   plain go build and go vet, -tags pprof vet
-#                                                                   and test, a golangci-lint install and, when
-#                                                                   core/go.mod changed, a root go build: extra
-#                                                                   objects in the entry, none displacing these.
 #
 # Only main saves a build cache, under
 # <os>-<arch>-gobuild2-<flavour>-<go>-<go.sum>-main-<6-hour slot>, after
 # pruning files no build of the job used (the save action's
 # prune-unused-minutes). A pull request restores main's newest entry and saves
 # nothing: per-PR entries were what crowded main's out of the 10 GB cache
-# (2026-11-28: main's darwin, integration, core-ci and race-short-core entries
+# (2026-11-28: main's darwin and integration entries
 # were gone within two and a half hours of their save). The module cache is a
 # separate entry, <os>-<arch>-gomod-<go.sum>, saved by vet-integration on main
 # and, on a pull request, only when that PR changes a go.sum. Each saving
@@ -150,7 +140,7 @@ jobs:
   # What changed, so the jobs below can skip what cannot be affected.
   #   go=true   any changed path outside web/ and outside the docs globs
   #             (docs/, *.md, changelog.d/, todo.d/, .claude/, agents/, skills/)
-  #   web=true  any changed path under web/, core/web/, .github/workflows/, or
+  #   web=true  any changed path under web/, .github/workflows/, or
   #             scripts/ci/build_web.sh (the one web-dependency entry point)
   # A workflow-file change sets both. The range is the PR's merge base, the
   # push's before...after, or the merge-queue entry's base_sha...head_sha.
@@ -219,7 +209,7 @@ jobs:
           if [ -n "$range" ] && files=$(git diff --name-only "$range") && [ -n "$files" ]; then
             go=false; web=false
             while IFS= read -r f; do
-              case "$f" in web/*|core/web/*|scripts/ci/build_web.sh|scripts/ci/ensure_core_web.sh|.github/workflows/*) web=true ;; esac
+              case "$f" in web/*|scripts/ci/build_web.sh|.github/workflows/*) web=true ;; esac
               # Files OUTSIDE web/ that the vitest suite reads as inputs (it parses Go
               # sources and goldens). A change to one can fail Frontend Unit Tests, so it
               # is a web input. Missing this let #5163 add a def id (Go-only diff) that
@@ -304,10 +294,9 @@ jobs:
     # Its Go Tests job is off for good (run-go-tests below), and so is its
     # Go Vet & Build (run-go-vet-build below): the go-vet-build job in this
     # file replaces it. Its Go Lint job has no skip input, so a web-only
-    # change still runs it. Its frontend half is off (run-frontend below): its install is an
-    # `npm ci` in web/ that cannot call scripts/ci/build_web.sh, so once web/
-    # depends on core/web it would fail. The frontend-lint-build and
-    # frontend-test jobs below run those checks after the one entry point.
+    # change still runs it. Its frontend half is off (run-frontend below): its install
+    # cannot call scripts/ci/build_web.sh, the one entry point. The
+    # frontend-lint-build and frontend-test jobs below run those checks after it.
     if: ${{ needs.changes.outputs.go == 'true' || needs.changes.outputs.web == 'true' }}
     # Pin bumped 2026-08-12 to pick up falkcorp/github-common#346, which raises
     # the `Go Tests (short, race)` job cap from 20 to 35 minutes. That job runs
@@ -685,10 +674,14 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.npm
-          key: ${{ runner.os }}-npm-26-${{ hashFiles('web/package-lock.json', 'core/web/package-lock.json') }}
+          key: ${{ runner.os }}-npm-26-${{ hashFiles('web/package-lock.json') }}
           restore-keys: |
             ${{ runner.os }}-npm-26-
             ${{ runner.os }}-npm-
+
+      # See repo-guards: the same check, for a change that touches only web/.
+      - name: Go and web take one platform core version
+        run: python3 scripts/ci/check_core_pin.py
 
       - name: Install web dependencies
         run: sh scripts/ci/build_web.sh deps
@@ -732,7 +725,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.npm
-          key: ${{ runner.os }}-npm-26-${{ hashFiles('web/package-lock.json', 'core/web/package-lock.json') }}
+          key: ${{ runner.os }}-npm-26-${{ hashFiles('web/package-lock.json') }}
           restore-keys: |
             ${{ runner.os }}-npm-26-
             ${{ runner.os }}-npm-
@@ -936,19 +929,18 @@ jobs:
 
       # Vets and runs the pprof-tagged tests, which no other job compiles. Was
       # run only by Woodpecker's checks-build until 2026-11-07, when that
-      # workflow was removed as a duplicate of the jobs here; core's own
-      # pprof-check runs in core-ci.yml's `make -C core ci`. Static, Go only.
+      # workflow was removed as a duplicate of the jobs here. Static, Go only.
       - name: Vet and test the pprof build tag
         run: make pprof-check
 
       # The schedule parity oracle (F5-14): core's scheduler against HEAD's
       # frozen schedules over every scheduled kind. Core's side starts through the kernel's schedule
-      # stager, which core/kernel/schedparity_starter.go builds only under
+      # stager, which core's kernel/schedparity_starter.go builds only under
       # -tags schedparity, so the default test runs skip TestScheduleParity_
       # AllDefinitions and this step is the one that runs it. It sits in this job because Repo Guards is a required
       # check that already compiles the Go tests: a red oracle must block the
       # queue, and a separate job would not. The tag is for this step alone
-      # (core/archtest's TestScheduleParityTag_InNoReleaseBuild and internal/arch's
+      # (core's TestScheduleParityTag_InNoReleaseBuild and internal/arch's
       # TestScheduleParityTag_*); internal/arch also fails when this step goes.
       - name: Schedule parity oracle (schedparity tag)
         run: make test-schedparity
@@ -966,7 +958,14 @@ jobs:
       - name: Generated TypeScript types are fresh
         run: make types-check
 
-      # Every //go:embed input of both modules is inside the Docker build context
+      # go.mod and web/package-lock.json take one published platform core
+      # release, with no replace and no core/ directory. The web half of a
+      # version bump alone runs no Go job, so frontend-lint-build runs this too.
+      # Registered in ci/gates.txt as core-pin.
+      - name: Go and web take one platform core version
+        run: make core-pin-check
+
+      # Every //go:embed input is inside the Docker build context
       # or a listed in-image output (03 §3.2 item 4; R1-04). A path filter cannot
       # catch it: the change that breaks it touches only a *.go file. The docker-image
       # job is the backstop that builds the image; this one needs no Docker.
@@ -985,7 +984,7 @@ jobs:
         # discover: 552 s of a 17-minute job in run 49217955825).
         run: python3 scripts/ci/run_unittests_parallel.py .github/workflows/scripts scripts
 
-      # Every Go job in ci.yml, core-ci.yml, extraction-gates.yml and
+      # Every Go job in ci.yml, extraction-gates.yml and
       # nightly.yml restores one flavour through .github/actions/go-build-cache
       # (the table in this file's header); no setup-go cache, no direct
       # actions/cache over the Go build cache, no old shared key.
@@ -1152,8 +1151,7 @@ jobs:
           save-allowed: ${{ steps.gocache.outputs.save-allowed }}
           complete: ${{ steps.vet.outcome == 'success' && steps.build.outcome == 'success' }}
 
-  # Required checks of 09 §9.2.1 (R1-02): go vet over BOTH modules (root and
-  # core/; ./... from the root never reaches the nested core/ module) for every
+  # Required checks of 09 §9.2.1 (R1-02): go vet for every
   # (GOOS, tag set) a PR could break that no other job compiles. The job `name:`
   # is the check name the ruleset requires, so it must not be renamed. Each runs
   # the make target `make ci` runs, and is registered in ci/gates.txt.
@@ -1313,11 +1311,8 @@ jobs:
       # vet-integration` took 199 s wall and 1,285 CPU-seconds, so a 4-vCPU
       # runner needs at least 5.4 m and measures 8-14. By summed tool time
       # about 72 percent is compiling this repo's own packages, 13 percent
-      # third-party packages, 13 percent vet itself, and core/ is 17 percent
-      # of the whole. Running core/ concurrently was measured and does not
-      # help: with both modules at -p=4 the wall time went from 192 s to 197 s
-      # and the CPU time from 1,218 s to 1,357 s, because the runner has no
-      # spare cores. So the make target stays serial. The test variant of
+      # third-party packages and 13 percent vet itself (measured while the core
+      # module was still in this repository, 17 percent of the whole). The test variant of
       # internal/plugins/maintenance (288k lines, 577 files) is the critical
       # path: one compile of 69 s on a loaded machine, peaking near 10 GiB of
       # resident memory (internal/audiobooks 5 GiB and internal/server 4.4
@@ -1336,7 +1331,7 @@ jobs:
         timeout-minutes: 22
         run: make vet-integration
 
-      # Every module of both modules' graphs, not only what the vet built,
+      # Every module of the graph, not only what the vet built,
       # so the one module entry serves every flavour.
       # A failed or stalled download must not be saved: main's gomod-<sums> key
       # is exact and never overwritten, so an incomplete module cache would be
@@ -1346,7 +1341,7 @@ jobs:
         id: moddl
         timeout-minutes: 3
         if: ${{ !cancelled() && steps.gocache.outputs.mod-save-allowed == 'true' && steps.gocache.outputs.mod-cache-hit != 'true' }}
-        run: go mod download && go -C core mod download
+        run: go mod download
 
       - name: Save Go build cache (integration)
         if: ${{ !cancelled() }}
@@ -1503,23 +1498,9 @@ jobs:
   # a compile error in a split package fails `go test -list` and the shard.
   # `short_test_shards.py --check` runs the same check over every test name.
   # Each shard uploads its merged profile as coverage-k.out; the `coverage`
-  # job below merges every root shard's (the list comes from
+  # job below merges every shard's (the list comes from
   # go_shard_matrix.py --coverage-profiles, not a literal here) and applies the
-  # floor. The core shard writes none.
-  #
-  # The `core/K/C` legs are the core shards (09 §9.4 R1's CI
-  # classification): every package of the nested core module, which `./...`
-  # from the root never reaches, runs in one of them under `go -C core test`,
-  # balanced by short_test_weights.json's `core/` entries. It was one leg
-  # (`core/N`) until 2026-12-08, and at 34 minutes of tests after an 8-minute
-  # prelude it was the longest job of every pull request; CORE_SHARDS in
-  # short_test_shards.py sets the count. A core shard uploads a core-only
-  # profile (coverage-core-K); the coverage job below merges the root
-  # shards' profiles for the root floor and the core shards' for core's
-  # floor (`make -C core coverage-floor`). These legs are the only run of
-  # core's short suite: core-ci ran it a second time, in one unsharded
-  # `go test`, for that floor until 2026-12-08, and now runs core's other
-  # gates (`make -C core ci-gates`).
+  # floor.
   #
   # In the merge queue (changes.outputs.race == 'false') the shards run
   # WITHOUT -race; see the `race` step of the changes job. The job name keeps
@@ -1547,10 +1528,8 @@ jobs:
     # than the go test `-timeout` PLUS the prelude before go test starts
     # (compiling the split packages for `go test -list`) PLUS the profile
     # merge. The prelude was measured on 2026-11-28 at 17-23 s from this PR's
-    # own cache key, 4.5-6.5 min from a main key at another commit, 9m49s cold
-    # on a root shard and 10m57s cold on core/4, so budget 11 minutes for
-    # the root shards: 11 + 25 + merge < 37, about one minute spare. core/4
-    # has its own limits (below).
+    # own cache key, 4.5-6.5 min from a main key at another commit and 9m49s cold,
+    # so budget 11 minutes: 11 + 25 + merge < 37, about one minute spare.
     # The comment here used to say "32 is above 25 m plus a warm compile";
     # a cold run broke it (main push run 46191351878, shard 4/4 killed with no
     # If you raise any test timeout, raise these limits too.
@@ -1561,7 +1540,7 @@ jobs:
     # and go queues those behind -p: that call's wall time is bounded by
     # nothing but this step. Measured over 14 shard runs (2026-11-28) it is
     # 0.39-0.54x the sum of its packages' seconds; the planner keeps that sum
-    # at 1252-1682 s per root shard, about 680-910 s of wall, so a cold shard
+    # at 1252-1682 s per shard, about 680-910 s of wall, so a cold shard
     # needs about 10 + 15 + merge minutes. A whole-package call that grows
     # past ~26 minutes cold is still killed here with no goroutine dump; a
     # shard deadline in short_test_shards.py that SIGQUITs its calls first is
@@ -1582,9 +1561,7 @@ jobs:
     # 43 = the shard step's 37 below + about 2 minutes of checkout, cache
     # restore and apt before it + the cache save (about a minute cold) and the
     # profile upload after it, so a step that times out still saves.
-    # core/4: 56 = its step's 50 below + the same 6. This limit goes with
-    # core/4 itself, which F4-08 PR B removes.
-    timeout-minutes: ${{ startsWith(matrix.shard, 'core/') && 56 || 43 }}
+    timeout-minutes: 43
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1598,16 +1575,12 @@ jobs:
           cache: false
 
       # 07-C3's race cache, now flavours of the go-build-cache scheme (the
-      # flavour table is in this file's header). The four root shards share
+      # flavour table is in this file's header). The shards share
       # race-short: they compile the same race-instrumented dependency graph,
       # and on PR #3882 that shared entry took a shard from 9 min 18 s of
       # compile before the first test to about 4.5 min for the whole shard.
-      # The first root shard to finish saves the slot's entry; the others find
-      # the key reserved and skip. core/4 runs `go -C core test`, a separate
-      # module, so none of its packages are in a root shard's entry: it is its
-      # own flavour, race-short-core, saved by core/4 alone. Before 2026-11-28
-      # it shared the root key, a root shard always won the save, and core/4
-      # compiled its own packages cold on every run.
+      # The first shard to finish saves the slot's entry; the others find
+      # the key reserved and skip.
       #
       # Without -race (the merge queue) the race-instrumented objects are
       # useless: restore the plain flavour instead, whose dependency objects a
@@ -1621,9 +1594,8 @@ jobs:
         id: gocache
         uses: ./.github/actions/go-build-cache/restore
         with:
-          flavour: ${{ needs.changes.outputs.race != 'true' && 'plain' || startsWith(matrix.shard, 'core/') && 'race-short-core' || 'race-short' }}
+          flavour: ${{ needs.changes.outputs.race != 'true' && 'plain' || 'race-short' }}
           save: ${{ needs.changes.outputs.race == 'true' && 'main' || 'never' }}
-          module-dir: ${{ needs.changes.outputs.race == 'true' && startsWith(matrix.shard, 'core/') && 'core' || '.' }}
 
       - name: Install system dependencies
         run: scripts/ci/apt_install.sh libtag1-dev bc
@@ -1637,39 +1609,25 @@ jobs:
       # save nothing and the next run was just as cold; a step timeout is a
       # failure, so the save below still runs and the next run resumes warm.
       # In the merge queue, which never saves, the step keeps the job's limit.
-      # 37 minutes for the root shards, from three numbers (2026-11-28): a cold
-      # prelude of up to 11 minutes (9m49s on a root shard, 10m57s on
-      # core/4); the worst projected root shard after it, about 16.2 minutes
+      # 37 minutes, from three numbers (2026-11-28): a cold
+      # prelude of up to 11 minutes (9m49s
+      # measured); the worst projected shard after it, about 16.2 minutes
       # (shard 4/4's whole-package call, ~910 s, plus the merge), or 20.7
       # minutes if every package runs 1.3x slow cold; so the worst cold shard
       # needs ~31.7 minutes and 37 leaves 5.3 minutes. It is
       # also above go test's 25m -timeout plus that prelude plus the merge, so
       # a split group's goroutine dump fires first even cold. The whole-package
       # call is bounded only by this limit (see the INVARIANT above).
-      #
-      # core/4 gets 50 (56 in the merge queue, its job's limit), from three
-      # numbers (2026-11-28): its cold prelude took 10m57s (run 46203471723,
-      # no race-short-core entry left to restore); its one go test call
-      # then ran 26m16s without finishing before 37 killed it; and core-ci's
-      # `make -C core ci`, the same core tests plus lint and vet, took
-      # 1699-2413 s (28-40 minutes) in six runs that day. 50 covers the
-      # worst of those with 10 minutes to spare, and covers 11 + 25 + merge.
-      # Main's entry for this flavour is evicted within hours of each save, so
-      # cold is the common case, not the rare one. PR B removes core/4 (core-ci
-      # runs the same tests) and this limit with it.
       - name: Run short tests, one shard, with coverage profile (race=${{ needs.changes.outputs.race }})
         id: shard
-        timeout-minutes: ${{ github.event_name == 'merge_group' && (startsWith(matrix.shard, 'core/') && 56 || 43) || (startsWith(matrix.shard, 'core/') && 50 || 37) }}
+        timeout-minutes: ${{ github.event_name == 'merge_group' && 43 || 37 }}
         env:
           SHARD: ${{ matrix.shard }}
           SHARD_RACE: ${{ needs.changes.outputs.race == 'true' && '-race' || '' }}
         run: |
-          # Root shard K/N uploads coverage-K, core shard core/K/C coverage-core-K
-          # (the Makefile's SHARD_PROFILE names the file the same way).
-          case "$SHARD" in
-            core/*) k="${SHARD#core/}"; echo "n=core-${k%%/*}" >> "$GITHUB_OUTPUT" ;;
-            *) echo "n=${SHARD%%/*}" >> "$GITHUB_OUTPUT" ;;
-          esac
+          # Shard K/N uploads coverage-K (the Makefile's SHARD_PROFILE names the
+          # file the same way).
+          echo "n=${SHARD%%/*}" >> "$GITHUB_OUTPUT"
           # Memory sampler, same mechanism as the fixture shards' step. About
           # a third of pull-request runs lose shard 4/4's hosted runner ("The
           # runner has received a shutdown signal", exit 143) roughly 17
@@ -1695,14 +1653,10 @@ jobs:
           key: ${{ steps.gocache.outputs.key }}
           cache-hit: ${{ steps.gocache.outputs.cache-hit }}
           save-allowed: ${{ steps.gocache.outputs.save-allowed }}
-          # race-short's saver is whichever root shard finishes first, and
-          # race-short-core's whichever core shard does; the others' test
+          # race-short's saver is whichever shard finishes first; the others' test
           # variants are unused in it, so prune only what no saving shard has
           # touched in a day. (It was 3 days until 2026-12-30: the entry reached
           # 9 GB unpacked and every shard spent about a minute restoring it.)
-          # Core was one shard and pruned at 65 minutes until it was split into
-          # core/K/C: a 65-minute prune would now drop the other core shards'
-          # test binaries from the saved entry.
           prune-unused-minutes: '1440'
 
       - name: Upload shard coverage profile
@@ -1718,7 +1672,7 @@ jobs:
   # .ci/coverage-floor.txt) only ran nightly via reusable-ci.yml's separate
   # go-test-coverage/.testcoverage.yml mechanism — never on PRs. It still
   # applies `make ci`'s local gate exactly (coverage-check-short, unchanged),
-  # but to the root shard profiles merged block by block
+  # but to the shard profiles merged block by block
   # (`short_test_shards.py --merge`, which fails if any shard's profile is
   # missing) instead of a profile from a run of its own. The display name is
   # the one the `coverage-gate` job had, so the check name stays the same.
@@ -1796,18 +1750,6 @@ jobs:
 
       - name: Check coverage floor (.ci/coverage-floor.txt)
         run: make coverage-check-short
-
-      # Core's floor (core/.ci/coverage-floor.txt, R1-23), from the core
-      # shards' profiles. core-ci's `make -C core ci` checked it until
-      # 2026-12-08 over a second, unsharded run of the same tests.
-      - name: Merge core shard profiles into core/coverage.out
-        run: |
-          profiles=$(python3 scripts/ci/go_shard_matrix.py --core-coverage-profiles shard-coverage)
-          read -ra files <<< "$profiles"
-          python3 scripts/ci/short_test_shards.py --merge core/coverage.out "${files[@]}"
-
-      - name: Check core coverage floor (core/.ci/coverage-floor.txt)
-        run: make -C core coverage-floor
 
   # Project-specific: the tests that -short skips, run WITHOUT -short.
   #
@@ -2067,4 +2009,4 @@ jobs:
         run: >-
           python3 scripts/ci/go_cache_gc.py main-gc --repo "$REPO"
           --sums "$SUMS_0" --sums "$SUMS_1" --sums "$SUMS_2" --sums "$SUMS_3" --sums "$SUMS_4"
-          --family build:darwin --family build:integration --family build:linux-vet-build --family build:race-short --family build:race-short-core --family build:race-fixture --family gomod
+          --family build:darwin --family build:integration --family build:linux-vet-build --family build:race-short --family build:race-fixture --family gomod

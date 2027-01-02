@@ -2109,10 +2109,10 @@ into one of the curated sections below, is a normal direct edit.
       from `split-readiness.yml`. Until then SC1 reports "cannot be met yet" by
       design: earlier checkpoints are listed but start no count (12 SC1).
 
-- [ ] **CORE-READINESS-STATICCHECK-IN-CORE-CI** `core/tools/staticcheck` is pinned
-      and compared with the root's by `check_module_skew.py`, and `make -C core
-      tools` installs it, but no core CI target runs it. Wire it into `make -C
-      core ci` (or record why core stays on golangci-lint only).
+- [ ] **CORE-READINESS-STATICCHECK-IN-CORE-CI** In falkcorp/mediacore,
+      `tools/staticcheck` is pinned and `make tools` installs it, but no CI
+      target runs it. Wire it into `make ci` (or record why core stays on
+      golangci-lint only).
 
 - [ ] **R1-21 follow-up for R1-24: a swapped-back restore boot's checkpoints off unix** Step x leaves the restore boot's checkpoints in `.mediacore-checkpoints/` (R1-21 decision D6). On unix they never match the original store, whose DB directory identity differs. Off unix the identity reads 0/0 (see the "R1-20 follow-up: Windows DB directory identity" entry), so when the archive's epoch equals the original's, such a checkpoint matches the original store after the swap-back on its epoch alone. Until the next ready boot's `MarkServed`, a binary upgrade could take it as the rollback copy and later roll back to the archive's data.
   - Fix: R1-24's `ReleaseCheckpointsSince` or the sweeper releases a swapped-back restore boot's checkpoints, or the Windows directory identity lands first, which closes this too.

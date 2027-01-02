@@ -388,5 +388,5 @@ Environment='ABO_CORE_HTTP_PEER_ALLOWLIST=["192.0.2.0/24"]'
 
 Each module declares its sections with their defaults. The books module's are
 in `internal/books/config.go` (`booksSettings`), and core's in
-`core/kernel/core_sections.go`. Convert any key's path to its environment name
+`kernel/core_sections.go` in [mediacore](https://github.com/falkcorp/mediacore). Convert any key's path to its environment name
 with the rule above.

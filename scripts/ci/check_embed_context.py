@@ -3,8 +3,7 @@
 # guid: ceaf6b21-fced-4629-9b13-331ea6ec1e2d
 """Fail when a //go:embed input is outside the Docker build context (03 §3.2 item 4; make embed-check).
 
-Every ``//go:embed`` input of the root module and of core must lie inside the
-Docker build context, or be produced in the image by a declared earlier stage.
+Every ``//go:embed`` input must lie inside the Docker build context, or be produced in the image by a declared earlier stage.
 ``.dockerignore`` excludes far more than build output (``docs``, root ``*.md``,
 ``testdata``, ``web/dist``, ...), so a new ``//go:embed docs/x.json`` builds on
 a developer machine and in every Go job and fails only in the image. A path
@@ -12,18 +11,15 @@ filter cannot catch it: the change touches only a ``*.go`` file.
 
 The check:
 
-  1. runs ``go list -e -json`` over the root module and over core for every
-     (GOOS, tag set) of 03 §3.5.1 item 4's one list (the list and the ``go list``
-     reading live in core/scripts/ci/check_embed_outputs.py, which this script
-     loads, so core's half and this one cannot disagree);
+  1. runs ``go list -e -json`` for every (GOOS, tag set) of 03
+     §3.5.1 item 4's one list (scripts/ci/embed_inputs.py);
   2. normalises each package's embed inputs (strip ``all:``, join with the
-     package directory relative to its module root; core's get ``core/``);
+     package directory relative to the module root);
   3. fails when an input matches a ``.dockerignore`` pattern (moby semantics:
      anchored at the context root, ``*`` stops at ``/``, ``**`` crosses it, a
      parent directory that matches excludes everything below, ``!`` re-includes)
-     and is not an in-image output listed in scripts/ci/embed_build_outputs.txt
-     (core's packages: core/scripts/ci/embed_build_outputs.txt, read relative to
-     ``core/``); a ``no matching files found`` error is ignored only for a
+     and is not an in-image output listed in scripts/ci/embed_build_outputs.txt;
+     a ``no matching files found`` error is ignored only for a
      listed output;
   4. compares the list with each Dockerfile's ``COPY --from=`` lines into a stage
      that runs ``go build``, whose destination lies under that stage's WORKDIR:
@@ -36,7 +32,6 @@ Exit 0, or 1 with one line per offending input. Stdlib only.
 from __future__ import annotations
 
 import argparse
-import importlib.util
 import pathlib
 import posixpath
 import re
@@ -46,27 +41,18 @@ from dataclasses import dataclass, field
 from typing import Sequence
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-CORE_DIRNAME = "core"
 OUTPUTS_FILE = "scripts/ci/embed_build_outputs.txt"
 DOCKERIGNORE = ".dockerignore"
 DOCKERFILES = ("Dockerfile", "Dockerfile.build-cgo")
 
 
-def _load_core_lib(root: pathlib.Path):
-    path = root / CORE_DIRNAME / "scripts" / "ci" / "check_embed_outputs.py"
-    spec = importlib.util.spec_from_file_location("check_embed_outputs", path)
-    if spec is None or spec.loader is None:
-        raise RuntimeError(f"cannot load {path}")
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules["check_embed_outputs"] = mod  # dataclasses resolves annotations through it
-    spec.loader.exec_module(mod)
-    return mod
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
+import embed_inputs as lib  # noqa: E402
 
-core_lib = _load_core_lib(ROOT)
-TAG_SETS = core_lib.TAG_SETS
-clean_path = core_lib.clean_path
-covered = core_lib.covered
+TAG_SETS = lib.TAG_SETS
+clean_path = lib.clean_path
+covered = lib.covered
 
 
 # -- .dockerignore (moby pattern semantics) ----------------------------------
@@ -296,40 +282,28 @@ def check(
     lister=None,
 ) -> list[str]:
     """One line per problem; empty when the tree passes."""
-    lib = core_lib
     lister = lister or lib.run_go_list
     ignore = parse_dockerignore((root / DOCKERIGNORE).read_text(encoding="utf-8"))
     root_outputs = lib.read_outputs(root / OUTPUTS_FILE)
-    core_list = root / CORE_DIRNAME / lib.OUTPUTS_FILE
-    core_outputs = (
-        [f"{CORE_DIRNAME}/{o}" for o in lib.read_outputs(core_list)] if core_list.is_file() else []
-    )
-
     problems: list[str] = []
-    modules = [("", root, root_outputs)]
-    if (root / CORE_DIRNAME / "go.mod").is_file():
-        modules.append((f"{CORE_DIRNAME}/", root / CORE_DIRNAME, core_outputs))
-    for prefix, mdir, outputs in modules:
-        # outputs are context-relative for the comparison, module-relative for go list
-        module_outputs = [o[len(prefix) :] for o in outputs]
-        for use in lib.module_embeds(mdir, tag_sets, lister, module_outputs):
-            ctx = clean_path(prefix + use.path)
-            what = lib.describe(use, prefix)
-            if use.kind == "error":
-                problems.append(f"{what}: {use.detail}")
-                continue
-            hit = ignored_by(ctx, ignore)
-            if use.kind == "missing":
-                tail = f" and matches .dockerignore:{hit.line} {hit.text!r}" if hit else ""
-                problems.append(
-                    f"{what}: embed pattern matches no file{tail} and is not a listed in-image "
-                    f"output of {OUTPUTS_FILE}"
-                )
-            elif hit and not covered(ctx, outputs):
-                problems.append(
-                    f"{what}: embedded file is excluded by .dockerignore:{hit.line} {hit.text!r} "
-                    f"and is not a listed in-image output of {OUTPUTS_FILE}"
-                )
+    for use in lib.module_embeds(root, tag_sets, lister, root_outputs):
+        ctx = clean_path(use.path)
+        what = lib.describe(use)
+        if use.kind == "error":
+            problems.append(f"{what}: {use.detail}")
+            continue
+        hit = ignored_by(ctx, ignore)
+        if use.kind == "missing":
+            tail = f" and matches .dockerignore:{hit.line} {hit.text!r}" if hit else ""
+            problems.append(
+                f"{what}: embed pattern matches no file{tail} and is not a listed in-image "
+                f"output of {OUTPUTS_FILE}"
+            )
+        elif hit and not covered(ctx, root_outputs):
+            problems.append(
+                f"{what}: embedded file is excluded by .dockerignore:{hit.line} {hit.text!r} "
+                f"and is not a listed in-image output of {OUTPUTS_FILE}"
+            )
     for name in DOCKERFILES:
         f = root / name
         if f.is_file():

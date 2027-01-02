@@ -32,9 +32,7 @@ from pathlib import Path
 
 KINDS = {"ratchet", "ratchet-set", "ratchet-const", "check"}
 GATE_TIMEOUT_S = 1800
-# core-job: core-ci.yml runs the gate (the core module's merge gate and the
-# root-side checks that compare core with the root; 03 §3.2 item 4).
-JOBS = {"own-job", "go-suite", "core-job"}
+JOBS = {"own-job", "go-suite"}
 NOTE_RE = re.compile(r"NOTE \(not a failure\):.*")
 
 

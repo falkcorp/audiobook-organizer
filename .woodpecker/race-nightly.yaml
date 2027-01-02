@@ -12,13 +12,12 @@
 # One workflow per matrix entry, each with the repo's own 60-minute timeout:
 #   short-K        `make test-short-shard SHARD=K/N` (the same -short -race
 #                  -covermode=atomic -timeout 25m as ci.yml's shards)
-#   short-core-K   the same for the nested core module, SHARD=core/K/C
 #   fixtures-K     `make test-fixtures`, every test that -short skips, no
 #                  -short, with -race (ci.yml's fixture-tests matrix)
 # The shard lists are the ones ci.yml runs (scripts/ci/go_shard_matrix.py);
 # scripts/tests/test_go_shard_matrix.py fails when they differ. A short shard
 # with a smaller N than the script's is over its memory budget and stops before
-# it runs a test: the 1/2, 2/2 and core/2 entries here ran none from
+# it runs a test: the 1/2 and 2/2 entries here ran none from
 # 2026-12-18 at the latest until 2026-12-24.
 # The coverage-k.out files the short shards write are not used.
 #
@@ -106,22 +105,6 @@ matrix:
       MAKE_ARGS: test-short-shard SHARD=19/20
     - SUITE: short-20
       MAKE_ARGS: test-short-shard SHARD=20/20
-    - SUITE: short-core-1
-      MAKE_ARGS: test-short-shard SHARD=core/1/8
-    - SUITE: short-core-2
-      MAKE_ARGS: test-short-shard SHARD=core/2/8
-    - SUITE: short-core-3
-      MAKE_ARGS: test-short-shard SHARD=core/3/8
-    - SUITE: short-core-4
-      MAKE_ARGS: test-short-shard SHARD=core/4/8
-    - SUITE: short-core-5
-      MAKE_ARGS: test-short-shard SHARD=core/5/8
-    - SUITE: short-core-6
-      MAKE_ARGS: test-short-shard SHARD=core/6/8
-    - SUITE: short-core-7
-      MAKE_ARGS: test-short-shard SHARD=core/7/8
-    - SUITE: short-core-8
-      MAKE_ARGS: test-short-shard SHARD=core/8/8
     - SUITE: fixtures-1
       MAKE_ARGS: test-fixtures FIXTURE_SHARD=1/16 FIXTURE_TIMEOUT=25m
     - SUITE: fixtures-2

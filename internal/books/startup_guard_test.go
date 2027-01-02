@@ -17,6 +17,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/coremodule"
 	"github.com/falkcorp/mediacore/health"
 
 	systemhandlers "github.com/falkcorp/audiobook-organizer/internal/server/handlers/system"
@@ -315,10 +316,10 @@ func scanStartupSites(t *testing.T) []runSite {
 	root := guardRepoRoot(t)
 	fset := token.NewFileSet()
 	byDir := map[string][]*ast.File{}
-	// core/kernel runs the EnsureSecureStateDir row (P0); everything else
+	// core's kernel runs the EnsureSecureStateDir row (P0); everything else
 	// that runs a step is ABO's.
-	for _, top := range []string{"cmd", "internal", "core/kernel"} {
-		err := filepath.WalkDir(filepath.Join(root, top), func(path string, d fs.DirEntry, err error) error {
+	for _, top := range []string{filepath.Join(root, "cmd"), filepath.Join(root, "internal"), coremodule.File(t, "kernel")} {
+		err := filepath.WalkDir(top, func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err
 			}

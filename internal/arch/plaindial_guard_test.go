@@ -15,14 +15,13 @@ import (
 	"testing"
 )
 
-// plainDialSites are the only non-test files that may name mail.PlainDial: its
-// declaration, and the invite flow's operator-relay sender. PlainDial is the
+// plainDialSites are the only non-test files that may name core's
+// mail.PlainDial: the invite flow's operator-relay sender. PlainDial is the
 // unguarded SMTP dial; a host a non-admin can set must be dialled through the
 // instance's guarded dial instead (docs/agent-tasks/platform-core/seams.d/
 // F7-09-T2.md, obligation 3). The R2 change that moves the invite sender onto
-// the notify/email instance removes the second entry rather than adding one.
+// the notify/email instance removes the entry rather than adding one.
 var plainDialSites = []string{
-	"core/integrations/notify/mail/mail.go",
 	"internal/server/invite_guest_access.go",
 }
 

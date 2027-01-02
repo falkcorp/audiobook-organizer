@@ -42,7 +42,6 @@ from pathlib import Path
 
 WORKFLOWS = (
     ".github/workflows/ci.yml",
-    ".github/workflows/core-ci.yml",
     ".github/workflows/extraction-gates.yml",
     ".github/workflows/nightly.yml",
     ".github/workflows/binary-smoke.yml",
@@ -52,7 +51,6 @@ WORKFLOWS = (
     ".github/workflows/lint-trial.yml",
     ".github/workflows/ratchet-lower.yml",
     ".github/workflows/security.yml",
-    ".github/workflows/split-readiness.yml",
     ".github/workflows/unit-lifecycle.yml",
     ".github/workflows/vulnerability-scan.yml",
 )
@@ -74,9 +72,7 @@ FLAVOURS = frozenset(
         "linux-vet-build",
         "integration",
         "race-short",
-        "race-short-core",
         "race-fixture",
-        "core-ci",
     }
 )
 SAVE_VALUES = frozenset({"main", "never"})

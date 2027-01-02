@@ -7,12 +7,12 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"os"
 	"reflect"
 	"slices"
 	"strconv"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/coremodule"
 	"github.com/falkcorp/mediacore/rbac"
 )
 
@@ -21,16 +21,13 @@ import (
 // module and cannot import this package, so that table is a copy: this reads
 // it with go/ast and holds it to AtomTable, the same direction the cutover
 // fixture's golden is held (atoms_cutover_fixture_test.go).
-const stage13TwinFile = "../../core/httpapi/legacy_stage13_test.go"
+const stage13TwinFile = "httpapi/legacy_stage13_test.go"
 
 // stage13TwinTable reads s13Atoms' map literal: atom name to scope names, in
 // the order written.
 func stage13TwinTable(t *testing.T) map[string][]rbac.Permission {
 	t.Helper()
-	src, err := os.ReadFile(stage13TwinFile)
-	if err != nil {
-		t.Fatal(err)
-	}
+	src := coremodule.Read(t, stage13TwinFile)
 	f, err := parser.ParseFile(token.NewFileSet(), stage13TwinFile, src, 0)
 	if err != nil {
 		t.Fatal(err)

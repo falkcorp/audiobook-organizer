@@ -5,15 +5,10 @@
 # with `timeout-minutes` <= 30 (09 §9.2.10), and one terminal job named
 # `extraction-gates` so the ruleset requires a single stable name however many
 # gate jobs later rows add:
-#   check-commits-build   every commit of a PR that renames a file into core/
-#                         builds in both modules, and each moved file is a
-#                         detected rename of >= 90 % similarity (MOD9-5)
 #   dashboard-reference   every series deploy/'s dashboards and Prometheus
 #                         rules name is served (TestDeployReferencedSeriesServed),
 #                         and promtool checks and unit-tests the rules
 #                         (TestPromRules_Promtool), never skipped (R1-10)
-#   boot-crash-matrix-core core's boot crash matrix (hello's
-#                         TestBootCrashMatrix), never skipped
 #   boot-crash-matrix-abo ABO's boot crash matrix (TestBootCrashMatrix_ABO)
 #                         and its writer coverage check (R1-23), the R3
 #                         upgrade floor's refusals and fresh install
@@ -113,7 +108,7 @@ jobs:
           if [ -n "$range" ] && files=$(git diff --name-only "$range") && [ -n "$files" ]; then
             go=false; web=false
             while IFS= read -r f; do
-              case "$f" in web/*|core/web/*|scripts/ci/build_web.sh|scripts/ci/ensure_core_web.sh|.github/workflows/*) web=true ;; esac
+              case "$f" in web/*|scripts/ci/build_web.sh|.github/workflows/*) web=true ;; esac
               # Files OUTSIDE web/ that the vitest suite reads as inputs (it parses Go
               # sources and goldens). A change to one can fail Frontend Unit Tests, so it
               # is a web input. Missing this let #5163 add a def id (Go-only diff) that
@@ -172,7 +167,7 @@ jobs:
             if files=$(git diff --name-only "$range"); then
               while IFS= read -r f; do
                 case "$f" in
-                  deploy/*|cmd/*|main.go|internal/backup/*|internal/books/updater_options*.go|internal/server/server_lifecycle*.go|internal/books/flip.go|internal/books/floor.go|internal/books/flipshape/*|internal/books/configkeys/*|core/kernel/*|core/internal/restoreswap/*) run=true ;;
+                  deploy/*|cmd/*|main.go|internal/backup/*|internal/books/updater_options*.go|internal/server/server_lifecycle*.go|internal/books/flip.go|internal/books/floor.go|internal/books/flipshape/*|internal/books/configkeys/*|go.mod) run=true ;;
                   .github/workflows/extraction-gates.yml|.github/workflows/nightly.yml|internal/books/testdata/r2corpus/*|internal/books/testdata/shared_families.golden|scripts/r2corpus/gen_r2_shaped_store.py|scripts/r2corpus/shapedr2/*|scripts/ci/run_production_shaped_store_r2.sh|scripts/tests/test_gen_r2_shaped_store.py|internal/books/production_shaped_r2_test.go|internal/books/shaped_r2_support_test.go|internal/books/shaped_r2_scale_test.go|internal/books/shaped_r2_identity_test.go|internal/books/r2store_fixture_test.go|internal/books/testdata/r2store/*|internal/books/testdata/r2store.json) run=true ;;
                 esac
               done <<<"$files"
@@ -182,64 +177,6 @@ jobs:
           fi
           echo "shaped=$run (${range:-$EVENT})"
           echo "run=$run" >> "$GITHUB_OUTPUT"
-
-  # MOD9-5: rebase merges land every commit of a PR on main, where git bisect
-  # and auto-revert see each one, so each must build. The script prints
-  # "no rename into core/: nothing to check" and exits 0 for any other PR.
-  # Sharded across 4 machines: one runner builds about 1.6 commits a minute, so a
-  # 48-commit PR (#4453) ran past the 30-minute cap that 09 §9.2.10 sets for
-  # every job here. Each shard builds one contiguous slice of the commits (the
-  # script's --shard); shard 1 also runs the rename-similarity check. The
-  # terminal job below sees one result for the whole matrix.
-  check-commits-build:
-    name: check-commits-build (${{ matrix.shard }}/4)
-    needs: changes
-    if: ${{ needs.changes.outputs.go == 'true' }}
-    runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4]
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-
-      - name: Set up Go (no built-in cache)
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: '1.27.5'
-          cache: false
-
-      - name: Free runner disk
-        run: scripts/ci/free_runner_disk.sh
-
-      - name: Restore Go build cache (plain)
-        id: gocache
-        uses: ./.github/actions/go-build-cache/restore
-        with:
-          flavour: plain
-          save: never
-
-      - name: Install system packages
-        run: scripts/ci/apt_install.sh libtag1-dev
-
-      - name: Build every commit of a move PR
-        env:
-          EVENT: ${{ github.event_name }}
-          BASE_REF: ${{ github.base_ref }}
-          MERGE_GROUP_BASE: ${{ github.event.merge_group.base_sha }}
-          SHARD: ${{ matrix.shard }}
-        run: |
-          set -euo pipefail
-          case "$EVENT" in
-            pull_request) base="origin/${BASE_REF}" ;;
-            merge_group) base="$MERGE_GROUP_BASE" ;;
-            *) echo "event $EVENT has no PR range: nothing to check"; exit 0 ;;
-          esac
-          python3 scripts/ci/check_commits_build.py --base "$base" --shard "${SHARD}/4"
 
   # 05-metrics §12 / 09 §9.2.1: a metric rename or removal must fail before it
   # blanks a dashboard panel or silences an alert. promtool is a pinned
@@ -435,45 +372,6 @@ jobs:
             fi
           done
 
-  # Core's boot crash matrix (hello's TestBootCrashMatrix, 05-storage §5S.10).
-  # It skips under -short, like TestBootCrashMatrix_ABO: under -race in the
-  # core short shard it outgrew the 25-minute test binary timeout (about 31
-  # CPU-minutes of boots). This job runs it without -race on its own runner
-  # and fails unless its PASS line appears, so a rename cannot skip it.
-  boot-crash-matrix-core:
-    name: boot-crash-matrix-core
-    needs: changes
-    if: ${{ needs.changes.outputs.go == 'true' }}
-    runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: 30
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up Go (no built-in cache)
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: '1.27.5'
-          cache: false
-
-      - name: Restore Go build cache (plain)
-        uses: ./.github/actions/go-build-cache/restore
-        with:
-          flavour: plain
-          save: never
-
-      - name: Core boot crash matrix (must not skip)
-        working-directory: core
-        run: |
-          set -euo pipefail
-          out="$(go test ./examples/hello/ -run '^TestBootCrashMatrix$' -count=1 -v -timeout 25m 2>&1)" || { echo "$out"; exit 1; }
-          grep -E -- '^(--- |PASS|FAIL|ok)|run\.go:[0-9]+: crashmatrix:' <<<"$out" || true
-          if ! grep -q -- '--- PASS: TestBootCrashMatrix ' <<<"$out"; then
-            echo "$out"
-            echo "::error::TestBootCrashMatrix did not run and pass (skipped, renamed or removed?)"
-            exit 1
-          fi
-
   # The R2-shaped scale gate (R3-02e-1's survivor). production-shaped-store above
   # boots a store derived from the R0 corpus, which the R3 upgrade floor refuses,
   # so it is retired with the cutover steps; this job grows the frozen R2 fixture
@@ -534,7 +432,7 @@ jobs:
   # success, a failed or cancelled one fails this job.
   extraction-gates:
     name: extraction-gates
-    needs: [changes, check-commits-build, dashboard-reference, boot-crash-matrix-abo, boot-crash-matrix-core, production-shaped-store-r2]
+    needs: [changes, dashboard-reference, boot-crash-matrix-abo, production-shaped-store-r2]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

@@ -7,15 +7,17 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/coremodule"
 )
 
 // TestTypedloadCopyMatches: tools/fixerstores is a module of its own, so it
-// carries a copy of core/archtest/typedload (the serial type-checking loader
+// carries a copy of the core module's archtest/typedload (the serial type-checking loader
 // every typed packages.Load goes through; see its doc for golang/go#81122).
-// From the package clause on, the copy is byte for byte the original: a fix to
-// one must be made in both, and this fails when they drift.
+// From the package clause on, the copy is byte for byte the original: a fix is
+// made in core first, and this fails until the copy follows the pinned version.
 func TestTypedloadCopyMatches(t *testing.T) {
-	const orig = "../../core/archtest/typedload/load.go"
+	orig := coremodule.File(t, "archtest/typedload/load.go")
 	const dup = "../../tools/fixerstores/typedload/load.go"
 	body := func(path string) string {
 		b, err := os.ReadFile(path)
@@ -30,6 +32,6 @@ func TestTypedloadCopyMatches(t *testing.T) {
 		return s[i:]
 	}
 	if body(orig) != body(dup) {
-		t.Errorf("%s differs from %s after the package clause; make the same change in both", dup, orig)
+		t.Errorf("%s differs from %s after the package clause; copy the original", dup, orig)
 	}
 }

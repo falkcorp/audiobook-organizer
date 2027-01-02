@@ -11,10 +11,9 @@
 # SHA pinned 2026-06-23 (node:26-alpine manifest-list).
 FROM --platform=$BUILDPLATFORM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS frontend-builder
 WORKDIR /build/web
-# The one web-dependency entry point (see Dockerfile for the four steps of 07 §7.3.2);
-# it expects /build/scripts/ci/, /build/core/web and /build/web.
-COPY scripts/ci/build_web.sh scripts/ci/ensure_core_web.sh ../scripts/ci/
-COPY core/web/ ../core/web/
+# The one web-dependency entry point (see Dockerfile);
+# it expects /build/scripts/ci/ and /build/web.
+COPY scripts/ci/build_web.sh ../scripts/ci/
 COPY web/package*.json ./
 RUN npm_config_prefer_offline=true sh ../scripts/ci/build_web.sh deps
 # The optional UI build ID, as in Dockerfile; only this stage declares it.
@@ -53,7 +52,6 @@ RUN set -ex \
 
 FROM go-toolchain AS go-builder
 COPY go.mod go.sum ./
-COPY core/go.mod core/go.sum ./core/
 COPY third_party/go-immutable-radix/go.mod third_party/go-immutable-radix/go.sum ./third_party/go-immutable-radix/
 COPY third_party/dhowden-tag/go.mod ./third_party/dhowden-tag/
 RUN for i in 1 2 3 4; do go mod download && break; [ "$i" = 4 ] && { echo "go mod download failed after 4 attempts" >&2; exit 1; }; sleep $((i*5)); done && go mod verify

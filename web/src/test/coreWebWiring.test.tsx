@@ -1,10 +1,8 @@
 // file: web/src/test/coreWebWiring.test.tsx
 // guid: 4e8a1c53-7b92-4d06-a3f8-5c1d9e2b7a40
 
-// F9-02 slice 0: web/ resolves @mediacore/shell and @mediacore/ui-kit (file:
-// links whose real path is under core/web, which has its own node_modules)
-// with ONE copy of each peer singleton. Nothing in the app imports the
-// packages yet; this is the proof that the wiring works before F9-03 does.
+// web/ resolves the published @mediacore/shell and @mediacore/ui-kit packages
+// with ONE copy of each peer singleton.
 //
 // The two renders below fail loudly on a second copy: a hook from ui-kit's
 // React run by web's react-dom throws "Invalid hook call", and a ui-kit MUI
@@ -17,7 +15,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { DataState, useKeyboardShortcuts } from '@mediacore/ui-kit';
 import { defineModule } from '@mediacore/shell';
 
-describe('core/web packages are wired into web/', () => {
+describe('the published core web packages are wired into web/', () => {
   it('resolves @mediacore/shell and runs its code', () => {
     const manifest = {
       id: 'gotham',

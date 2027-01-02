@@ -29,31 +29,12 @@ matrix):
     (go_test_shards.list_tests exits non-zero), and a split group whose
     pattern matched nothing fails it too.
 
-Modules (R1-03, 09 §9.4 R1's CI classification). `go list ./...` from the
-root never reaches the nested core/ module, so core's packages are listed with
-`go -C core list ./...` and keyed `core/<path>`: a weights entry for core can
-never collide with a root package. The root packages fill the N numbered
-shards; the core packages fill CORE_SHARDS extra core shards (`--shard
-core/K/C`, longest first, like the root shards; `--shard core/N` is the older
-single core shard that takes every core package). A core shard runs
-`go -C core test` and writes a profile of core packages only (a shard never
-mixes modules): ci.yml's coverage job merges the core shards' profiles into
-core/coverage.out and runs `make -C core coverage-floor` against
-core/.ci/coverage-floor.txt (R1-23), and merges only the root shards' for the
-root floor. Until 2026-12-08 core shards wrote none and core-ci.yml's
-`make -C core ci` ran core's whole short suite a second time for that floor. A weights entry that names no package of either module
-fails the plan ("stale weight"): the entry would otherwise sit unread, and the
-balance it was written for would silently stop applying.
+A weights entry that names no package fails the plan ("stale weight"): the
+entry would otherwise sit unread, and the balance it was written for would
+silently stop applying.
 
 Weights (short_test_weights.json, package -> seconds; JSON carries no header,
-so its provenance is recorded here). The `core/` entries (re-measured 2026-12-13) are the
-`ok` times of every core package that took 30 s or more across the three core
-shards of pull_request run 49129463651 (jobs 151129048848, 151129048851 and
-151129048925, -short -race, 4-vCPU runners), so they carry those calls'
-contention. The 2026-12-08 values came from the single core shard of run
-48073631708 and had drifted up to 2x either way. They only balance the core shards against each other, which no
-drift guard checks, and core packages are never split, so their scale against
-the root entries does not matter. Since 2026-11-28 every value is GitHub
+so its provenance is recorded here). Since 2026-11-28 every value is GitHub
 seconds under `go test -short -race`: the package's own `ok <pkg> <N>s` time
 (summed over its split groups), the larger of main's push run 46191351878 and
 #5067's run 46181238048, rounded up, for every root package that took 30 s or
@@ -125,8 +106,6 @@ package's tests grow, and say where the numbers came from here.
 Usage:
   short_test_shards.py --shard K/N --out FILE [--jobs J] [--weights FILE]
       [--timings FILE] -- -short -race -covermode=atomic -timeout 25m
-  short_test_shards.py --shard core/K/C --out FILE -- -short -race -covermode=atomic -timeout 25m
-  short_test_shards.py --shard core/N --out FILE -- -short -race -covermode=atomic -timeout 25m
   short_test_shards.py --shard K/N --plan -- -short -race
   short_test_shards.py [--shard K/N] --check -- -short -race
   short_test_shards.py --merge OUT IN [IN ...]
@@ -207,25 +186,10 @@ _NO_TESTS_WEIGHT = 1.0
 # core shard `core/N`. scripts/ci/go_shard_matrix.py builds ci.yml's and
 # nightly.yml's matrices from this constant: change it here and both follow.
 SHORT_SHARDS = 20
-# The number of core shards `core/K/C` (C = this). One core shard ran every
-# core package in one `go test` call and was the longest job of a pull
-# request: 34 minutes of tests after an 8-minute prelude on 2026-12-08 (run
-# 48073631708), against 20-30 minutes for a root shard. The core weights in
-# short_test_weights.json balance these bins. 3 to 4 (2026-12-13): the
-# core weights were re-measured from run 49129463651, where stale ones
-# (kernel 559 s and executor 548 s, measured 1,170 s and 1,110 s) put kernel,
-# executor, archtest/guards and examples/hello in one shard: 28.6 minutes.
-# Four bins of about 1,400 s give kernel and executor a shard each. 4 to 6
-# (2026-12-14): the ~32-runner fan-out above.
-CORE_SHARDS = 8
 # Linux caps a single argv string at 131072 bytes (MAX_ARG_STRLEN); macOS has
 # no such cap, so a local run cannot catch an oversized -run pattern. The
 # largest today is ~76 KB (all of internal/plugins/maintenance in one group).
 _MAX_PATTERN = 120_000
-# The nested Go modules besides the root, as (module directory, key prefix).
-# Matches the root Makefile's GO_MODULE_DIRS; the root is always listed first.
-CORE_DIR = "core"
-
 # Import paths -> their `go test -list` names, in one go invocation.
 Lister = Callable[[list[str], list[str]], dict[str, list[str]]]
 
@@ -235,7 +199,6 @@ class Package:
     path: str  # import path, as passed to go test
     key: str  # module-relative key used by the weights and timings files
     has_tests: bool
-    module: str = "."  # "." (root) or CORE_DIR; core keys carry a "core/" prefix
 
 
 @dataclass(frozen=True)
@@ -258,39 +221,28 @@ class Unit:
 GO_TEST_IO: dict[str, object] = {"capture_output": True, "text": True, "errors": "replace"}
 
 
-def _load_module(directory: str) -> list[Package]:
-    """Every package `go test ./...` would run in one module, in `go list` order."""
+def load_packages() -> list[Package]:
+    """Every package `go test ./...` would run, in `go list` order."""
     fmt = "{{.ImportPath}} {{len .TestGoFiles}} {{len .XTestGoFiles}}"
-    base = ["go"] if directory == "." else ["go", "-C", directory]
-    mod = subprocess.run([*base, "list", "-m"], capture_output=True, text=True)
-    res = subprocess.run([*base, "list", "-f", fmt, "./..."], capture_output=True, text=True)
+    mod = subprocess.run(["go", "list", "-m"], capture_output=True, text=True)
+    res = subprocess.run(["go", "list", "-f", fmt, "./..."], capture_output=True, text=True)
     for r in (mod, res):
         if r.returncode != 0:
             sys.stderr.write(r.stdout + r.stderr)
-            raise SystemExit(f"::error::go list failed in {directory} (exit {r.returncode})")
+            raise SystemExit(f"::error::go list failed (exit {r.returncode})")
     module = mod.stdout.strip()
-    prefix = "" if directory == "." else directory + "/"
     pkgs = []
     for line in res.stdout.splitlines():
         path, tests, xtests = line.split()
-        rel = "" if path == module else path.removeprefix(module + "/")
-        key = (prefix + rel) if rel else (directory if directory != "." else ".")
-        pkgs.append(Package(path, key, int(tests) + int(xtests) > 0, directory))
+        key = "." if path == module else path.removeprefix(module + "/")
+        pkgs.append(Package(path, key, int(tests) + int(xtests) > 0))
     if not pkgs:
-        raise SystemExit(f"::error::go list ./... returned no packages in {directory}")
-    return pkgs
-
-
-def load_packages() -> list[Package]:
-    """Every package of every module (root, then core when it exists)."""
-    pkgs = _load_module(".")
-    if os.path.isfile(os.path.join(CORE_DIR, "go.mod")):
-        pkgs += _load_module(CORE_DIR)
+        raise SystemExit("::error::go list ./... returned no packages")
     return pkgs
 
 
 def stale_weights(weights: dict[str, float], pkgs: list[Package]) -> list[str]:
-    """Weight keys that name no package of any module, sorted."""
+    """Weight keys that name no package, sorted."""
     known = {p.key for p in pkgs}
     return sorted(k for k in weights if k not in known)
 
@@ -344,11 +296,6 @@ def build_units(
     split = {}
     for p in pkgs:
         w = package_weight(p, weights, timings)
-        # Core packages split too since 2026-12-14: test names are read from
-        # source (gts.list_tests_many), so listing a split core package no
-        # longer compiles its -race test binary on every shard. Before that,
-        # core shards balanced on whole packages and core/kernel (1171 s) and
-        # core/internal/executor (1110 s) each set a core shard's floor.
         if p.has_tests and w > _SPLIT_CAP:
             split[p.path] = math.ceil(w / _SPLIT_CAP)
     listed = _list_all([p for p in pkgs if p.path in split], go_args, lister)
@@ -376,17 +323,15 @@ def unit_memory(u: Unit, memory: dict[str, float]) -> float:
 
 
 def memory_score(units: list[Unit], memory: dict[str, float]) -> float:
-    """What a root shard can hold in memory at once, in MiB.
+    """What a shard can hold in memory at once, in MiB.
 
     Every split group is its own `go test` call and all of a shard's calls run
     at once, so each split group counts. The whole-package call runs at most
     _WHOLE_CALL_PARALLEL test binaries at a time (go test's -p), so only its
-    largest _WHOLE_CALL_PARALLEL packages count. Core units never share a
-    runner with root units and are not scored.
+    largest _WHOLE_CALL_PARALLEL packages count.
     """
-    root = [u for u in units if u.pkg.module == "."]
-    split = sum(unit_memory(u, memory) for u in root if u.group)
-    whole = sorted((unit_memory(u, memory) for u in root if not u.group), reverse=True)
+    split = sum(unit_memory(u, memory) for u in units if u.group)
+    whole = sorted((unit_memory(u, memory) for u in units if not u.group), reverse=True)
     return split + sum(whole[:_WHOLE_CALL_PARALLEL])
 
 
@@ -394,14 +339,8 @@ def assign(
     units: list[Unit],
     count: int,
     memory: dict[str, float] | None = None,
-    core_count: int = 1,
 ) -> list[list[Unit]]:
     """Longest-processing-time-first into `count` bins; deterministic.
-
-    Root units fill the `count` numbered bins. Core units fill `core_count`
-    extra bins after them (the core shards) the same way, by seconds alone:
-    present only when the plan has core units. A root-only plan is exactly
-    `count` bins.
 
     With `memory` (short_test_memory.json), a unit goes to the least-loaded bin
     whose memory_score stays within _MEMORY_BUDGET_MIB with it; only when no bin
@@ -413,8 +352,7 @@ def assign(
     """
     bins: list[list[Unit]] = [[] for _ in range(count)]
     loads = [0.0] * count
-    root = [u for u in units if u.pkg.module == "."]
-    for u in sorted(root, key=lambda u: (-u.weight, u.label)):
+    for u in sorted(units, key=lambda u: (-u.weight, u.label)):
         fits = range(count)
         if memory is not None:
             fits = [
@@ -423,41 +361,18 @@ def assign(
         b = min(fits, key=lambda k: (loads[k], k))
         bins[b].append(u)
         loads[b] += u.weight
-    core = [u for u in units if u.pkg.module != "."]
-    if core:
-        core_bins: list[list[Unit]] = [[] for _ in range(core_count)]
-        core_loads = [0.0] * core_count
-        for u in sorted(core, key=lambda u: (-u.weight, u.label)):
-            b = min(range(core_count), key=lambda k: (core_loads[k], k))
-            core_bins[b].append(u)
-            core_loads[b] += u.weight
-        bins += core_bins
     return bins
 
 
-def _root_count(bins: list[list[Unit]], has_core: bool, core_count: int) -> int:
-    return len(bins) - core_count if has_core else len(bins)
-
-
-def _core_name(i: int, root_count: int, core_count: int) -> str:
-    if core_count == 1:
-        return f"core shard (of {root_count})"
-    return f"core shard {i - root_count}/{core_count}"
-
-
-def memory_errors(
-    bins: list[list[Unit]], memory: dict[str, float], core_count: int = 1
-) -> list[str]:
-    """Root shards whose memory_score is over _MEMORY_BUDGET_MIB."""
+def memory_errors(bins: list[list[Unit]], memory: dict[str, float]) -> list[str]:
+    """Shards whose memory_score is over _MEMORY_BUDGET_MIB."""
     errors = []
-    has_core = any(u.pkg.module != "." for b in bins for u in b)
-    root = bins[: _root_count(bins, has_core, core_count)]
-    for i, b in enumerate(root, start=1):
+    for i, b in enumerate(bins, start=1):
         score = memory_score(b, memory)
         if score > _MEMORY_BUDGET_MIB:
             top = sorted(b, key=lambda u: -unit_memory(u, memory))[:4]
             errors.append(
-                f"shard {i}/{len(root)}: peak-memory score {score:.0f} MiB is over the "
+                f"shard {i}/{len(bins)}: peak-memory score {score:.0f} MiB is over the "
                 f"{_MEMORY_BUDGET_MIB:.0f} MiB budget ("
                 + ", ".join(f"{u.label} {unit_memory(u, memory):.0f}" for u in top)
                 + "); a runner was lost to this on #5187: re-measure short_test_memory.json, "
@@ -470,28 +385,12 @@ def verify(
     bins: list[list[Unit]],
     pkgs: list[Package],
     listed: dict[str, list[str]],
-    core_count: int = 1,
 ) -> list[str]:
     """Problems with the plan: empty shards, packages or split names not assigned exactly once."""
-    has_core = any(p.module != "." for p in pkgs)
-    root_count = _root_count(bins, has_core, core_count)
     errors = []
     for i, b in enumerate(bins, start=1):
         if not b:
-            errors.append(
-                (
-                    "core shard has no units"
-                    if core_count == 1
-                    else f"{_core_name(i, root_count, core_count)} has no units"
-                )
-                if i > root_count
-                else f"shard {i}/{root_count} has no units"
-            )
-        for u in b:
-            if i > root_count and u.pkg.module == ".":
-                errors.append(f"{u.pkg.key}: root package in the core shard")
-            elif i <= root_count and u.pkg.module != ".":
-                errors.append(f"{u.pkg.key}: core package in root shard {i}/{root_count}")
+            errors.append(f"shard {i}/{len(bins)} has no units")
     units = [u for b in bins for u in b]
     whole = Counter(u.pkg.path for u in units if u.group == 0)
     split_names: dict[str, list[str]] = {}
@@ -571,21 +470,13 @@ def _print_plan(
     bins: list[list[Unit]],
     index: int,
     memory: dict[str, float] | None = None,
-    core_count: int = 1,
 ) -> None:
-    has_core = any(u.pkg.module != "." for b in bins for u in b)
-    root_count = _root_count(bins, has_core, core_count)
     for i, b in enumerate(bins, start=1):
         mark = " <- this shard" if i == index else ""
-        name = (
-            f"shard {i}/{root_count}" if i <= root_count else _core_name(i, root_count, core_count)
+        mem = f", memory score {memory_score(b, memory):.0f} MiB" if memory is not None else ""
+        print(
+            f"shard {i}/{len(bins)}: est. {sum(u.weight for u in b):.0f}s, {len(b)} units{mem}{mark}"
         )
-        mem = (
-            f", memory score {memory_score(b, memory):.0f} MiB"
-            if memory is not None and i <= root_count
-            else ""
-        )
-        print(f"{name}: est. {sum(u.weight for u in b):.0f}s, {len(b)} units{mem}{mark}")
         for u in sorted(b, key=lambda u: (-u.weight, u.label)):
             what = f"{len(u.names)} tests" if u.group else "whole package"
             if u.weight > _DEFAULT_WEIGHT:
@@ -604,7 +495,6 @@ def run_pattern(names: tuple[str, ...]) -> str:
 @dataclass(frozen=True)
 class Call:
     label: str
-    module: str  # "." or CORE_DIR: where `go test` runs
     go_args: tuple[str, ...]  # flags for this call
     args: tuple[str, ...]  # -run pattern and import paths
     is_split: bool
@@ -615,43 +505,38 @@ class Call:
 
 
 def plan_calls(units: list[Unit], go_args: list[str]) -> list[Call]:
-    """The `go test` calls of one shard: per module, one for all whole packages
-    and one per split group."""
+    """The `go test` calls of one shard: one for all whole packages and one per
+    split group."""
     calls: list[Call] = []
-    for module in dict.fromkeys(u.pkg.module for u in units):
-        mine = [u for u in units if u.pkg.module == module]
-        args = tuple(go_args)
-        whole = [u for u in mine if u.group == 0]
-        if whole:
-            label = f"{len(whole)} whole packages" + ("" if module == "." else f" of {module}")
-            calls.append(
-                Call(
-                    label,
-                    module,
-                    args,
-                    tuple(u.pkg.path for u in whole),
-                    False,
-                    tuple((u.pkg.path, u.pkg.key, u.weight) for u in whole),
-                )
+    args = tuple(go_args)
+    whole = [u for u in units if u.group == 0]
+    if whole:
+        calls.append(
+            Call(
+                f"{len(whole)} whole packages",
+                args,
+                tuple(u.pkg.path for u in whole),
+                False,
+                tuple((u.pkg.path, u.pkg.key, u.weight) for u in whole),
             )
-        for u in sorted((u for u in mine if u.group), key=lambda u: -u.weight):
-            calls.append(
-                Call(
-                    u.label,
-                    module,
-                    args,
-                    ("-run", run_pattern(u.names), u.pkg.path),
-                    True,
-                    ((u.pkg.path, u.pkg.key, u.weight),),
-                )
+        )
+    for u in sorted((u for u in units if u.group), key=lambda u: -u.weight):
+        calls.append(
+            Call(
+                u.label,
+                args,
+                ("-run", run_pattern(u.names), u.pkg.path),
+                True,
+                ((u.pkg.path, u.pkg.key, u.weight),),
             )
+        )
     return calls
 
 
 # Weight drift guard. The weights went stale by up to 100x before anything
 # noticed (2026-11-28: internal/books/cutover weighed 250 and took 2480 s, so
 # shard 4/4 ran out its step limit on main), because nothing compared them with
-# the durations every shard run already prints. So each root call's `ok <pkg>
+# the durations every shard run already prints. So each call's `ok <pkg>
 # <N>s` lines are checked against that package's estimate, and a package that
 # took at least _DRIFT_FLOOR seconds and more than _DRIFT_FACTOR times its
 # estimate fails the shard, naming the weights entry to re-base.
@@ -681,10 +566,6 @@ def plan_calls(units: list[Unit], go_args: list[str]) -> list[Call]:
 # fails. The median needs _CONTENTION_MIN_ROWS such packages to mean anything,
 # and is never taken below 1, so a quiet or fast shard does not tighten it.
 #
-# Core calls are not checked yet: core has no weights, so every core package
-# estimates the 10 s default, and core's own split lands with the two core
-# shards (F4-08 PR B, 2026-11-28).
-#
 # Where it fails: only on a pull_request run (and locally, with no CI event).
 # Woodpecker names its event in CI_PIPELINE_EVENT: the nightly race run (cron)
 # runs on Macs, whose times these GitHub weights do not describe. A weight goes stale because of a pull request's code, so
@@ -708,10 +589,8 @@ _OK_LINE = re.compile(r"^ok\s+(\S+)\s+([0-9.]+)s\b")
 
 
 def drift(call: Call, output: str) -> list[tuple[str, float, float]]:
-    """(weights key, estimate, measured) for every package of a root call that
+    """(weights key, estimate, measured) for every package of a call that
     go reports `ok` with a duration; cached results carry none and are skipped."""
-    if call.module != ".":
-        return []
     est = {path: (key, e) for path, key, e in call.estimates}
     rows = []
     for ln in output.splitlines():
@@ -776,11 +655,10 @@ def run_shard(units: list[Unit], go_args: list[str], out: str, jobs: int = 0) ->
     room it has; a shard deadline here that SIGQUITs it first is PR B's).
 
     After the calls, the drift guard (see _DRIFT_FACTOR) fails the shard when a
-    root package took far longer than its weight says (on a pull_request run;
+    package took far longer than its weight says (on a pull_request run;
     elsewhere it warns, see _DRIFT_FAILS_ON).
 
-    Every call writes a coverage profile and they merge into `out`; core calls
-    run `go -C core test` (the profile path is absolute, so -C does not move it).
+    Every call writes a coverage profile and they merge into `out`.
     """
     calls = plan_calls(units, go_args)
     workers = jobs if jobs > 0 else len(calls)
@@ -789,11 +667,10 @@ def run_shard(units: list[Unit], go_args: list[str], out: str, jobs: int = 0) ->
 
     def run(i: int) -> tuple[str, int, float, str, bool, str | None, Call]:
         call = calls[i]
-        base = ["go"] if call.module == "." else ["go", "-C", call.module]
         prof = os.path.join(tmp, f"{i}.out")
         cover = [f"-coverprofile={prof}"]
         start = time.monotonic()
-        res = subprocess.run([*base, "test", *call.go_args, *cover, *call.args], **GO_TEST_IO)
+        res = subprocess.run(["go", "test", *call.go_args, *cover, *call.args], **GO_TEST_IO)
         return (
             call.label,
             res.returncode,
@@ -864,56 +741,12 @@ def merge(out: str, inputs: list[str]) -> int:
     return 0
 
 
-def _parse_shard(spec: str) -> tuple[int, int, int]:
-    """(bin index, root shard count, core shard count) of a --shard spec.
-
-    `K/N` is root shard K of N; `core/N` is the one core shard after the N root
-    shards; `core/K/C` is core shard K of C, after the SHORT_SHARDS root shards
-    (the root plan does not depend on how core is split).
-    """
-    split = re.fullmatch(r"core/(\d+)/(\d+)", spec or "")
-    if split and 1 <= int(split.group(1)) <= int(split.group(2)):
-        return SHORT_SHARDS + int(split.group(1)), SHORT_SHARDS, int(split.group(2))
-    m = re.fullmatch(r"(\d+|core)/(\d+)", spec or "")
-    if m and m.group(1) == "core" and int(m.group(2)) >= 1:
-        return int(m.group(2)) + 1, int(m.group(2)), 1
-    if not m or m.group(1) == "core" or not 1 <= int(m.group(1)) <= int(m.group(2)):
-        raise SystemExit(
-            f"short_test_shards: bad --shard {spec!r}; want K/N with 1 <= K <= N, core/N, "
-            "or core/K/C with 1 <= K <= C"
-        )
-    return int(m.group(1)), int(m.group(2)), CORE_SHARDS
-
-
-def module_lister(lister: Lister, pkgs: list[Package]) -> Lister:
-    """Run `lister` for each module from that module's own directory.
-
-    `go test -list` of a core package from the root fails ("missing go.sum
-    entry": the root's go.sum holds only what the root imports), so core's
-    packages are listed with core as the working directory. A lister that is
-    not gts.list_tests_many (a test stub) takes no working directory and is
-    called once, as before.
-    """
-    core_paths = {p.path for p in pkgs if p.module != "."}
-    if not core_paths or lister is not gts.list_tests_many:
-        return lister
-
-    def run(paths: list[str], go_args: list[str]) -> dict[str, list[str]]:
-        out: dict[str, list[str]] = {}
-        root = [p for p in paths if p not in core_paths]
-        core = [p for p in paths if p in core_paths]
-        if root:
-            out.update(lister(root, go_args))
-        if core:
-            here = os.getcwd()
-            os.chdir(CORE_DIR)
-            try:
-                out.update(lister(core, go_args))
-            finally:
-                os.chdir(here)
-        return out
-
-    return run
+def _parse_shard(spec: str) -> tuple[int, int]:
+    """(shard, shard count) of a --shard spec `K/N`."""
+    m = re.fullmatch(r"(\d+)/(\d+)", spec or "")
+    if not m or not 1 <= int(m.group(1)) <= int(m.group(2)):
+        raise SystemExit(f"short_test_shards: bad --shard {spec!r}; want K/N with 1 <= K <= N")
+    return int(m.group(1)), int(m.group(2))
 
 
 def main(
@@ -959,9 +792,9 @@ def main(
         return merge(a.merge[0], a.merge[1:])
 
     if a.shard:
-        index, count, core_count = _parse_shard(a.shard)
+        index, count = _parse_shard(a.shard)
     elif a.check:
-        index, count, core_count = 0, SHORT_SHARDS, CORE_SHARDS
+        index, count = 0, SHORT_SHARDS
     else:
         ap.error("--shard K/N is required (except with --check or --merge)")
     if not (a.plan or a.check or a.out):
@@ -971,34 +804,33 @@ def main(
     timings = _load_json(a.timings, required=False)
     memory = _load_json(a.memory, required=True)
     pkgs = loader()
-    lister = module_lister(lister, pkgs)
-    # A weight for a package no module lists is never read; say so, because the
+    # A weight for a package go does not list is never read; say so, because the
     # balance it was written for silently stops applying (a package was moved
     # or renamed without its entry).
     errors = [
-        f"{k}: weight entry in {os.path.basename(a.weights)} but not in go list ./... of any module"
+        f"{k}: weight entry in {os.path.basename(a.weights)} but not in go list ./..."
         for k in stale_weights(weights, pkgs)
     ]
     errors += [
-        f"{k}: memory entry in {os.path.basename(a.memory)} but not in go list ./... of any module"
+        f"{k}: memory entry in {os.path.basename(a.memory)} but not in go list ./..."
         for k in stale_weights(memory, pkgs)
     ]
     units, listed = build_units(pkgs, weights, timings, go_args, lister)
-    bins = assign(units, count, memory, core_count)
-    errors += verify(bins, pkgs, listed, core_count)
-    errors += memory_errors(bins, memory, core_count)
+    bins = assign(units, count, memory)
+    errors += verify(bins, pkgs, listed)
+    errors += memory_errors(bins, memory)
     for e in errors:
         print(f"::error::{e}", flush=True)
     if errors:
         return 1
 
     if a.plan:
-        _print_plan(bins, index, memory, core_count)
+        _print_plan(bins, index, memory)
     if a.check:
         total, dup, missing = full_check(bins, pkgs, listed, go_args, lister)
         print(
-            f"{'OK' if not dup and not missing else 'FAIL'}: {total} tests across {count} shards"
-            f"{(' and the core shard' if core_count == 1 else f' and {core_count} core shards') if len(bins) > count else ''}, {dup} duplicates, {missing} missing",
+            f"{'OK' if not dup and not missing else 'FAIL'}: {total} tests across {count} shards, "
+            f"{dup} duplicates, {missing} missing",
             flush=True,
         )
         if dup or missing:
@@ -1006,12 +838,12 @@ def main(
     if a.plan or a.check:
         return 0
 
-    if index > len(bins):
-        raise SystemExit(f"::error::--shard {a.shard}: the plan has no core shard (no core module)")
     mine = bins[index - 1]
-    name = f"shard {index}/{count}" if index <= count else _core_name(index, count, core_count)
-    mem = f", memory score {memory_score(mine, memory):.0f} MiB" if index <= count else ""
-    print(f"{name}: {len(mine)} units, est. {sum(u.weight for u in mine):.0f}s{mem}", flush=True)
+    print(
+        f"shard {index}/{count}: {len(mine)} units, est. {sum(u.weight for u in mine):.0f}s, "
+        f"memory score {memory_score(mine, memory):.0f} MiB",
+        flush=True,
+    )
     return run_shard(mine, go_args, a.out, a.jobs)
 
 

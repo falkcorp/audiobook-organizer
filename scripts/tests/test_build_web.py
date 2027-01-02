@@ -27,16 +27,8 @@ import unittest
 REPO = pathlib.Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "scripts" / "ci" / "build_web.sh"
 
-# The core packages build_web.sh builds, in its order (shell's types and bundle read
-# the other two's dist/), and the npm calls that build them.
-CORE_PACKAGES = ("api-client", "ui-kit", "shell")
-CORE_BUILDS = [f"run build -w @mediacore/{name}" for name in CORE_PACKAGES]
-# Every npm call of a deps run with core/web: core's ci, each build, then web's ci.
-DEPS_CALLS = [
-    ("core/web", "ci --no-audit --no-fund"),
-    *(("core/web", build) for build in CORE_BUILDS),
-    ("web", "ci --no-audit --no-fund"),
-]
+# Every npm call of a deps run.
+DEPS_CALLS = [("web", "ci --no-audit --no-fund")]
 
 # Logs "cwd|argv|BUILD_ID" per call; exits NPM_STUB_EXIT when the call's first two
 # arguments match NPM_STUB_FAIL_ON (e.g. "ci" or "run build"), else 0.
@@ -51,18 +43,15 @@ exit 0
 
 
 class Tree:
-    """A temp repo root holding the script, a stub npm, and web/ (and core/web/)."""
+    """A temp repo root holding the script, a stub npm, and web/."""
 
-    def __init__(self, *, core_web: bool) -> None:
+    def __init__(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         # realpath: the stub logs `pwd -P`, and macOS temp dirs sit behind a symlink.
         self.root = pathlib.Path(os.path.realpath(self._tmp.name))
         (self.root / "scripts" / "ci").mkdir(parents=True)
         shutil.copy(SCRIPT, self.root / "scripts" / "ci" / "build_web.sh")
         (self.root / "web").mkdir()
-        if core_web:
-            (self.root / "core" / "web").mkdir(parents=True)
-            (self.root / "core" / "web" / "package.json").write_text("{}\n")
         self.bin = self.root / "bin"
         self.bin.mkdir()
         npm = self.bin / "npm"
@@ -105,56 +94,29 @@ class Tree:
 
 
 class BuildWebScriptTest(unittest.TestCase):
-    def tree(self, *, core_web: bool) -> Tree:
-        t = Tree(core_web=core_web)
+    def tree(self) -> Tree:
+        t = Tree()
         self.addCleanup(t.close)
         return t
 
-    def test_without_core_web_runs_one_ci_in_web(self) -> None:
-        t = self.tree(core_web=False)
+    def test_runs_one_ci_in_web(self) -> None:
+        t = self.tree()
         res = t.run("deps")
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertEqual(t.calls(), [("web", "ci --no-audit --no-fund", "<unset>")])
 
-    def test_with_core_web_builds_core_then_installs_web(self) -> None:
-        t = self.tree(core_web=True)
-        res = t.run("deps")
-        self.assertEqual(res.returncode, 0, res.stderr)
-        self.assertEqual([(cwd, argv) for cwd, argv, _ in t.calls()], DEPS_CALLS)
-
-    def test_core_web_dir_without_manifest_is_not_a_core_web(self) -> None:
-        t = self.tree(core_web=True)
-        (t.root / "core" / "web" / "package.json").unlink()
-        self.assertEqual(t.run("deps").returncode, 0)
-        self.assertEqual([c[0] for c in t.calls()], ["web"])
-
-    def test_nonzero_npm_exit_stops_the_script_with_that_exit(self) -> None:
-        # (failing call, expected number of npm calls made, expected exit)
-        for fail_on, made, code in (
-            ("ci", 1, 7),  # core's ci: nothing after it runs
-            ("run build", 2, 9),  # the first core build (api-client): nothing after it runs
-        ):
-            with self.subTest(fail_on=fail_on):
-                t = self.tree(core_web=True)
-                res = t.run(
-                    "deps",
-                    env={"NPM_STUB_FAIL_ON": fail_on, "NPM_STUB_EXIT": str(code)},
-                )
-                self.assertEqual(res.returncode, code)
-                self.assertEqual(len(t.calls()), made)
-
     def test_web_ci_failure_is_the_scripts_failure(self) -> None:
-        t = self.tree(core_web=False)
+        t = self.tree()
         res = t.run("deps", env={"NPM_STUB_FAIL_ON": "ci", "NPM_STUB_EXIT": "5"})
         self.assertEqual(res.returncode, 5)
 
     def test_caller_build_id_reaches_every_npm_call(self) -> None:
-        t = self.tree(core_web=True)
+        t = self.tree()
         self.assertEqual(t.run("deps", env={"BUILD_ID": "rc-123"}).returncode, 0)
         self.assertEqual([c[2] for c in t.calls()], ["rc-123"] * len(DEPS_CALLS))
 
     def test_script_never_sets_build_id(self) -> None:
-        t = self.tree(core_web=True)
+        t = self.tree()
         env = {k: v for k, v in os.environ.items() if k != "BUILD_ID"}
         self.assertNotIn("BUILD_ID", env)
         res = subprocess.run(
@@ -176,14 +138,14 @@ class BuildWebScriptTest(unittest.TestCase):
     def test_unknown_or_missing_argument_exits_2_without_calling_npm(self) -> None:
         for args in ((), ("build",), ("deps", "extra"), ("",)):
             with self.subTest(args=args):
-                t = self.tree(core_web=True)
+                t = self.tree()
                 res = t.run(*args)
                 self.assertEqual(res.returncode, 2)
                 self.assertIn("usage", res.stderr)
                 self.assertEqual(t.calls(), [])
 
     def test_works_from_any_working_directory(self) -> None:
-        t = self.tree(core_web=True)
+        t = self.tree()
         res = subprocess.run(
             ["sh", str(t.root / "scripts" / "ci" / "build_web.sh"), "deps"],
             cwd=t.root / "web",
@@ -201,7 +163,7 @@ class BuildWebScriptTest(unittest.TestCase):
     def test_caller_npm_config_reaches_npm(self) -> None:
         # How the ignore-scripts and prefer-offline sites keep their flags: npm reads
         # npm_config_* from the environment, so the script needs no flag plumbing.
-        t = self.tree(core_web=False)
+        t = self.tree()
         npm = t.bin / "npm"
         npm.write_text(
             '#!/bin/sh\nprintf "%s\\n" "${npm_config_ignore_scripts-<unset>}" >> "$NPM_STUB_LOG"\n'
@@ -242,7 +204,7 @@ class BuildWebScriptTest(unittest.TestCase):
         dash = shutil.which("dash")
         if dash is None:
             self.skipTest("dash not installed")
-        t = self.tree(core_web=True)
+        t = self.tree()
         res = t.run("deps", shell=dash)
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertEqual([(cwd, argv) for cwd, argv, _ in t.calls()], DEPS_CALLS)
@@ -284,7 +246,7 @@ class MakefileTargetsTest(unittest.TestCase):
                 if marker != "build_web.sh deps":
                     self.assertLess(out.index("build_web.sh"), out.index(marker))
 
-    def test_web_dev_installs_but_does_not_build_core(self) -> None:
+    def test_web_dev_installs_first(self) -> None:
         out = self.dry_run("web-dev")
         self.assertIn("build_web.sh deps", out)
         self.assertIn("npm run dev", out)

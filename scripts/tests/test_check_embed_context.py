@@ -1,11 +1,11 @@
 # file: scripts/tests/test_check_embed_context.py
 # guid: 65991395-4743-4674-ac13-5ce6e1a54129
-"""Tests for the embed-context check, core's half of it, the image probe and the
+"""Tests for the embed-context check, the image probe and the
 docker-image workflow (R1-04; 03 §3.2 item 4; 09 §9.2.1 docker-image row).
 
 The check runs the real ``go list -e -json`` over small fixture trees (a temp
-repository root with a root module, a core module, a .dockerignore, a Dockerfile
-and the two output lists), so what the tests prove is what CI runs:
+repository root with a module, a .dockerignore, a Dockerfile and the
+output list), so what the tests prove is what CI runs:
 
   (a) the real tree passes;
   (b) an ``//go:embed docs/x.json`` fails, naming the file and the .dockerignore line;
@@ -13,8 +13,7 @@ and the two output lists), so what the tests prove is what CI runs:
   (d) an ``all:`` pattern in a non-root package is normalised (MOD8-11);
   (e) a listed output with no ``COPY --from`` into a go build stage fails, and a
       runtime-stage copy is ignored (MOD7-5);
-  plus moby's .dockerignore semantics, core's half, the tag-set list against
-  core/archtest/tags.go, image_probe.sh against stub ``curl`` and ``docker``, and
+  plus moby's .dockerignore semantics, image_probe.sh against stub ``curl`` and ``docker``, and
   the shape of .github/workflows/docker-image.yml.
 
 Stdlib only; run with ``python3 -m unittest scripts.tests.test_check_embed_context``
@@ -48,7 +47,7 @@ def _load(name: str, rel: str):
 
 
 cec = _load("check_embed_context", "scripts/ci/check_embed_context.py")
-ceo = sys.modules["check_embed_outputs"]  # loaded by check_embed_context from core/
+lib = cec.lib
 
 DOCKERIGNORE = textwrap.dedent(
     """\
@@ -59,8 +58,6 @@ DOCKERIGNORE = textwrap.dedent(
     web/dist
     testdata
     *.md
-    core/web/packages/*/dist
-    core/examples/*/web/node_modules
     """
 )
 
@@ -74,7 +71,6 @@ DOCKERFILE = textwrap.dedent(
     FROM golang:1.27-alpine AS go-builder
     WORKDIR /build
     COPY go.mod go.sum ./
-    COPY core/go.mod core/go.sum ./core/
     RUN go mod download
     COPY . .
     COPY --from=frontend-builder /build/web/dist ./web/dist
@@ -87,7 +83,6 @@ DOCKERFILE = textwrap.dedent(
 )
 
 ROOT_MOD = "module example.test/app\n\ngo 1.21\n"
-CORE_MOD = "module example.test/core\n\ngo 1.21\n"
 
 WEB_EMBED = (
     '//go:build embed_frontend\n\npackage app\n\nimport "embed"\n\n'
@@ -115,17 +110,14 @@ class Tree:
         dockerfile: str = DOCKERFILE,
         dockerignore: str = DOCKERIGNORE,
         outputs: str = "web/dist\n",
-        core_outputs: str = "",
     ) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.root = pathlib.Path(self._tmp.name)
         self.write("go.mod", ROOT_MOD)
-        self.write("core/go.mod", CORE_MOD)
         self.write(".dockerignore", dockerignore)
         self.write("Dockerfile", dockerfile)
         self.write("Dockerfile.build-cgo", dockerfile)
         self.write("scripts/ci/embed_build_outputs.txt", outputs)
-        self.write("core/scripts/ci/embed_build_outputs.txt", core_outputs)
 
     def write(self, rel: str, text: str) -> None:
         p = self.root / rel
@@ -153,60 +145,28 @@ class RealTreeTests(unittest.TestCase):
     def test_real_tree_passes(self):
         self.assertEqual(cec.check(ROOT), [])
 
-    def test_real_dockerignore_keeps_its_exclusions_and_adds_the_core_ones(self):
+    def test_real_dockerignore_keeps_its_exclusions(self):
         lines = {
             ln.strip()
             for ln in (ROOT / ".dockerignore").read_text().splitlines()
             if ln.strip() and not ln.startswith("#")
         }
-        # 09 §9.4 R1: nothing is dropped (docs and root *.md stay excluded), three are added.
-        for want in ("docs", "*.md", "web/dist", "node_modules", "testdata", ".git", ".github"):
-            self.assertIn(want, lines)
         for want in (
+            "docs",
+            "*.md",
+            "web/dist",
+            "node_modules",
+            "testdata",
+            ".git",
+            ".github",
             "**/node_modules",
-            "core/web/packages/*/dist",
-            "core/examples/*/web/node_modules",
         ):
             self.assertIn(want, lines)
 
-    def test_real_core_list_is_hello_web_dist_and_core_half_passes(self):
-        # F9-01: hello's ui_embed.go embeds its built SPA (07 §7.6, 06 §6.12.5).
-        core_list = ROOT / "core/scripts/ci/embed_build_outputs.txt"
-        self.assertTrue(core_list.is_file())
-        self.assertEqual(ceo.read_outputs(core_list), ["examples/hello/web/dist"])
-        self.assertEqual(ceo.core_problems(ROOT / "core", ceo.read_outputs(core_list)), [])
-
-    def test_real_root_list_is_web_dist_and_both_dockerfiles_copy_core_mod(self):
+    def test_real_list_is_web_dist(self):
         self.assertEqual(
-            cec.core_lib.read_outputs(ROOT / "scripts/ci/embed_build_outputs.txt"), ["web/dist"]
+            lib.read_outputs(ROOT / "scripts/ci/embed_build_outputs.txt"), ["web/dist"]
         )
-        for name in ("Dockerfile", "Dockerfile.build-cgo"):
-            lines = (ROOT / name).read_text().splitlines()
-            self.assertIn("COPY go.mod go.sum ./", lines, name)
-            self.assertIn("COPY core/go.mod core/go.sum ./core/", lines, name)
-            # core's go.mod is copied before the (retried) module download that needs it
-            self.assertLess(
-                lines.index("COPY core/go.mod core/go.sum ./core/"),
-                next(
-                    i
-                    for i, ln in enumerate(lines)
-                    if ln.startswith("RUN ") and "go mod download" in ln
-                ),
-                name,
-            )
-
-    def test_tag_sets_equal_the_go_list_in_core_archtest(self):
-        src = (ROOT / "core/archtest/tags.go").read_text()
-        body = src[src.index("func TagSets()") : src.index("func DefaultTagSet()")]
-        go_sets = re.findall(r'\{Name: "([^"]+)"([^}]*)\}', body)
-        py = {t.name: t for t in cec.TAG_SETS}
-        self.assertEqual([n for n, _ in go_sets], [t.name for t in cec.TAG_SETS])
-        for name, rest in go_sets:
-            tags_m = re.search(r"Tags: \[\]string\{([^}]*)", rest + "}")
-            tags = tuple(re.findall(r'"([^"]+)"', tags_m.group(1) if tags_m else ""))
-            self.assertEqual(py[name].tags, tags, name)
-            goos = re.search(r'GOOS: "([^"]+)"', rest)
-            self.assertEqual(py[name].goos, goos.group(1) if goos else "", name)
 
 
 # -- (b) (c) (d) (e) the fixtures ------------------------------------------------
@@ -286,39 +246,21 @@ class EmbedContextTests(TreeCase):
         self.assertIn(".dockerignore:2", out[0])
 
     def test_all_pattern_in_a_non_root_package_is_normalised(self):  # (d)
-        t = self.tree(core_outputs="examples/hello/web/dist\n")
-        t.write("core/examples/hello/hello.go", embedder("hello", "//go:embed all:web/dist"))
-        self.assertEqual(t.check(), [])
-        # unlisted: the normalised path is named
-        t2 = self.tree()
-        t2.write("core/examples/hello/hello.go", embedder("hello", "//go:embed all:web/dist"))
-        out = t2.check()
+        t = self.tree()
+        t.write("cmd/hello/hello.go", embedder("hello", "//go:embed all:web/dist"))
+        out = t.check()
         self.assertEqual(len(out), 1, out)
-        self.assertIn("core/examples/hello/web/dist", out[0])
+        self.assertIn("cmd/hello/web/dist", out[0])
+        outputs = t.root / "scripts/ci/embed_build_outputs.txt"
+        outputs.write_text("web/dist\ncmd/hello/web/dist\n")
+        self.assertFalse([ln for ln in t.check() if "embed pattern" in ln])
 
     def test_normalise_pattern(self):
-        n = ceo.normalise_pattern
+        n = lib.normalise_pattern
         self.assertEqual(n("examples/hello", "all:web/dist"), "examples/hello/web/dist")
         self.assertEqual(n("", "web/dist"), "web/dist")
         self.assertEqual(n("", "all:web/dist"), "web/dist")
         self.assertEqual(n("a/b", "./c/../d"), "a/b/d")
-
-    def test_embed_built_in_core_under_dockerignore_is_flagged(self):
-        t = self.tree()
-        t.write("core/ui/dist/index.html", "x\n")
-        t.write("core/ui/ui.go", embedder("ui", "//go:embed dist"))
-        # core/ui/dist is not matched by any pattern: in the context
-        self.assertEqual(t.check(), [])
-        t.write("core/web/packages/shell/dist/a.js", "x\n")
-        t.write("core/web/packages/shell/p.go", embedder("shell", "//go:embed dist"))
-        out = t.check()
-        self.assertTrue(
-            any(
-                "core/web/packages/shell/dist/a.js" in ln and "core/web/packages/*/dist" in ln
-                for ln in out
-            ),
-            out,
-        )
 
     def test_other_embed_error_fails(self):
         t = self.tree()
@@ -350,7 +292,7 @@ class DockerfileCrossCheckTests(TreeCase):
         out = t.check()
         self.assertEqual(len(out), 2, out)  # one per Dockerfile
         self.assertTrue(all("web/dist" in ln and "is not listed" in ln for ln in out), out)
-        self.assertTrue(any(ln.startswith("Dockerfile:12:") for ln in out), out)
+        self.assertTrue(any(ln.startswith("Dockerfile:11:") for ln in out), out)
 
     def test_runtime_stage_binary_copy_is_ignored(self):  # (e) MOD7-5
         copies = cec.dockerfile_outputs(DOCKERFILE)
@@ -378,7 +320,7 @@ class DockerfileCrossCheckTests(TreeCase):
             FROM x AS fe
             FROM y AS go-builder
             WORKDIR /build
-            WORKDIR core
+            WORKDIR sub
             COPY --from=fe /o ./web/dist
             WORKDIR /build
             RUN go build ./...
@@ -433,10 +375,10 @@ class DockerignoreSemanticsTests(unittest.TestCase):
         self.assertEqual(self.ig("docs\n", "docs/a/b.md"), "docs")
         self.assertEqual(self.ig("web/dist\n", "web/dist/assets/x.js"), "web/dist")
         self.assertEqual(
-            self.ig("core/web/packages/*/dist\n", "core/web/packages/shell/dist/a.js"),
-            "core/web/packages/*/dist",
+            self.ig("pkgs/web/*/dist\n", "pkgs/web/shell/dist/a.js"),
+            "pkgs/web/*/dist",
         )
-        self.assertIsNone(self.ig("core/web/packages/*/dist\n", "core/web/packages/shell/src/a.js"))
+        self.assertIsNone(self.ig("pkgs/web/*/dist\n", "pkgs/web/shell/src/a.js"))
 
     def test_question_mark_and_double_star_forms(self):
         self.assertEqual(self.ig("a?c\n", "abc"), "a?c")
@@ -459,54 +401,6 @@ class DockerignoreSemanticsTests(unittest.TestCase):
     def test_line_numbers_name_the_deciding_pattern(self):
         hit = cec.ignored_by("docs/x.json", cec.parse_dockerignore(DOCKERIGNORE))
         self.assertEqual((hit.line, hit.text), (2, "docs"))
-
-
-# -- core's half ---------------------------------------------------------------
-
-
-class CoreHalfTests(TreeCase):
-    def core(self, t: Tree) -> list[str]:
-        d = t.root / "core"
-        return ceo.core_problems(d, ceo.read_outputs(d / ceo.OUTPUTS_FILE))
-
-    def test_listed_unbuilt_output_passes_with_all_prefix(self):
-        t = self.tree(core_outputs="examples/hello/web/dist\n")
-        t.write("core/examples/hello/hello.go", embedder("hello", "//go:embed all:web/dist"))
-        self.assertEqual(self.core(t), [])
-
-    def test_unlisted_unbuilt_output_fails(self):
-        t = self.tree()
-        t.write("core/examples/hello/hello.go", embedder("hello", "//go:embed all:web/dist"))
-        out = self.core(t)
-        self.assertEqual(len(out), 1, out)
-        self.assertIn("examples/hello/web/dist", out[0])
-
-    def test_real_files_and_other_errors(self):
-        t = self.tree()
-        t.write("core/x/x.go", embedder("x", "//go:embed data.json"))
-        t.write("core/x/data.json", "{}\n")
-        self.assertEqual(self.core(t), [])
-        t.write("core/y/y.go", embedder("y", "//go:embed ../z"))
-        self.assertEqual(len(self.core(t)), 1)
-
-    def test_cli_runs_from_core_alone(self):
-        # an export of core/ alone: copy core/ to a temp dir and run its script there
-        with tempfile.TemporaryDirectory() as tmp:
-            dst = pathlib.Path(tmp) / "core"
-            shutil.copytree(ROOT / "core", dst, ignore=shutil.ignore_patterns("node_modules"))
-            proc = subprocess.run(
-                [sys.executable, "scripts/ci/check_embed_outputs.py"],
-                cwd=dst,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-
-    def test_missing_list_file_fails(self):
-        t = self.tree()
-        (t.root / "core/scripts/ci/embed_build_outputs.txt").unlink()
-        self.assertEqual(ceo.main(["--module-dir", str(t.root / "core")]), 1)
 
 
 # -- image_probe.sh ------------------------------------------------------------

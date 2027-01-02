@@ -484,28 +484,3 @@ jobs:
           else
             echo "::notice::stable is now ${now}, not ${TAG}: pushed ${image}:${TAG} only."
           fi
-
-  # What release-prod.yml's core-checkpoint job did for a rebuilt stable cut,
-  # done for the promoted release (12 §12.4.1). Non-blocking, as there.
-  core-checkpoint:
-    name: Record core checkpoint
-    needs: promote
-    if: needs.promote.outputs.changed == 'true' && needs.promote.outputs.channel == 'stable'
-    runs-on: ubuntu-latest
-    continue-on-error: true
-    timeout-minutes: 10
-    permissions:
-      contents: write
-      issues: write
-    steps:
-      - name: Checkout the promoted release
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          ref: ${{ needs.promote.outputs.tag }}
-          # Persisted on purpose: the script pushes the ref with it.
-
-      - name: Record the checkpoint (or ask for a version bump)
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 .github/workflows/scripts/core_checkpoint.py --commit "$(git rev-parse HEAD)" --open-issue

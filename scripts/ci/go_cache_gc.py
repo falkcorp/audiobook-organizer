@@ -59,7 +59,7 @@ MAIN_REF = "refs/heads/main"
 # action's suffix, <key>-partial-<run id>-<attempt>; it parses as the same
 # family (see is_partial_key), so main-gc can delete it. The
 # flavour is lazy and must be followed by "-go<digit>", so "race-short" never
-# matches an entry of "race-short-core".
+# matches an entry of a longer flavour such as "race-short-x".
 BUILD_KEY = re.compile(
     r"^(?P<os>[A-Za-z]+)-(?P<arch>[a-z0-9]+)-(?P<shape>gobuild2?|gocache)-(?P<flavour>[a-z0-9]+(?:-[a-z0-9]+)*?)"
     r"-(?P<ver>go[0-9][0-9a-z.]*)-(?P<sums>[0-9a-f]{16})"
@@ -197,8 +197,6 @@ BUDGET_ROWS: tuple[Row, ...] = (
     Row("build:race-fixture", 365, 1, "measured on main"),
     Row("build:integration", 799, 1, "measured on main"),
     Row("build:darwin", 800, 1, "measured on main"),
-    Row("build:core-ci", 1459, 1, "measured on main"),
-    Row("build:race-short-core", 269, 1, "measured on main"),
     Row("build:plain", 402, 1, "measured on main"),
     Row("build:linux-vet-build", 707, 1, "measured on main"),
     Row("gomod", 641, 1, "measured on main"),

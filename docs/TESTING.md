@@ -594,7 +594,7 @@ web/tests/e2e/
 - **Backend tests**: `/internal/server/` - Go handler tests with mocks
 - **Frontend tests**: `web/src/` - TypeScript component tests
 - **E2E tests**: `web/tests/e2e/` - Playwright tests
-- **Factory reset**: `core/app/offline_reset.go` - the offline `storage reset` command
+- **Factory reset**: mediacore's `app/offline_reset.go` - the offline `storage reset` command
 - **Makefile**: Root `Makefile` - Test commands and targets
 
 ## Contributing Tests

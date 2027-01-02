@@ -46,7 +46,7 @@ caller that validates the URL and then uses a plain `http.Client`.
 ## Why `go/log-injection` is filtered out
 
 Every production log record ends in the standard library's `slog.TextHandler`
-or `slog.JSONHandler` (`core/log/logging.go`, `internal/logger/stdout_default.go`).
+or `slog.JSONHandler` (core's `log/logging.go`, `internal/logger/stdout_default.go`).
 Both quote or escape `\n`, `\r` and other control characters in the message and
 in every attribute, so a value cannot forge a log line. The legacy
 `logger.StandardLogger` also runs `sanitizeLogLine` before handing a record on.

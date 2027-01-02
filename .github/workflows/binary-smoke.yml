@@ -94,7 +94,6 @@ jobs:
           cache: 'npm'
           cache-dependency-path: |
             web/package-lock.json
-            core/web/package-lock.json
 
       - name: Install system dependencies
         run: scripts/ci/apt_install.sh libtag1-dev

@@ -101,13 +101,9 @@ linters:
         - (github.com/falkcorp/audiobook-organizer/internal/repairs.Reporter).UpdateProgress
         - (github.com/falkcorp/audiobook-organizer/internal/taskkit.ItemsReporter).UpdateProgress
         - (github.com/falkcorp/audiobook-organizer/internal/taskkit.ProgressSink).UpdateProgress
-        # core/storage.LogReporter is the two-method slice of a job reporter the
-        # compaction sampler (core/storage/compact_progress.go) needs; its Log is the
-        # op-log write, same bucket-(f) shape as taskkit.Reporter.Log above. The
-        # package moved out of internal/ in R1-20 and core's own ratchet
-        # (core/scripts/ci/check-errcheck-ratchet.sh) exempted it then, but this
-        # file did not, so a plain `golangci-lint run ./storage/...` from core/
-        # (which finds this config) reported its 3 discards.
+        # Core's storage.LogReporter is the two-method slice of a job reporter
+        # its compaction sampler needs; its Log is the op-log write, same
+        # bucket-(f) shape as taskkit.Reporter.Log above.
         - (github.com/falkcorp/mediacore/storage.LogReporter).Log
 
         # ---------------------------------------------------------------

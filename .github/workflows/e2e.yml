@@ -63,7 +63,7 @@ name: E2E
 on:
   pull_request:
     branches: [main, master]
-    paths: ['web/**', 'core/web/**', 'scripts/ci/build_web.sh', 'scripts/ci/ensure_core_web.sh', '**.go', 'go.mod', 'go.sum', '.github/workflows/e2e.yml']
+    paths: ['web/**', 'scripts/ci/build_web.sh', '**.go', 'go.mod', 'go.sum', '.github/workflows/e2e.yml']
   # `e2e` is a required check (09 §9.2.1; D15), so it must also run on the merge
   # queue's gh-readonly-queue commit, or a queued PR waits forever for it.
   # scripts/tests/test_ci_classifier.py requires this trigger on every workflow
@@ -178,7 +178,7 @@ jobs:
               run=false
               while IFS= read -r f; do
                 case "$f" in
-                  web/*|core/web/*|scripts/ci/build_web.sh|scripts/ci/ensure_core_web.sh|*.go|go.mod|go.sum|.github/workflows/e2e.yml) run=true ;;
+                  web/*|scripts/ci/build_web.sh|*.go|go.mod|go.sum|.github/workflows/e2e.yml) run=true ;;
                 esac
               done <<<"$files"
             fi
@@ -266,7 +266,6 @@ jobs:
           cache: 'npm'
           cache-dependency-path: |
             web/package-lock.json
-            core/web/package-lock.json
 
       - name: Install system dependencies
         run: scripts/ci/apt_install.sh libtag1-dev

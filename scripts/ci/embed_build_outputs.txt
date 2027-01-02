@@ -6,7 +6,5 @@
 # Dockerfiles produces and copies into the go build stage. One path per line;
 # blank lines and # lines are ignored. Read by scripts/ci/check_embed_context.py,
 # which compares this list with the Dockerfiles' COPY --from= lines into a go
-# build stage in both directions. Core's own list is
-# core/scripts/ci/embed_build_outputs.txt (module-relative, no Dockerfile
-# comparison).
+# build stage in both directions.
 web/dist

@@ -3,7 +3,7 @@
 
 # The `docker-image` required check (09 §9.2.1; R1-04): every PR builds the
 # production image and Dockerfile.build-cgo, starts the image and probes it. A
-# `.dockerignore` or Dockerfile mistake, a core/ module the image build cannot
+# `.dockerignore` or Dockerfile mistake, a module the image build cannot
 # resolve, or an encryption key that does not survive a container recreate
 # otherwise reaches only the manual production release (prereleases build no
 # image, prerelease.yml docker-enabled: false).
@@ -130,7 +130,7 @@ jobs:
           if [ -n "$range" ] && files=$(git diff --name-only "$range") && [ -n "$files" ]; then
             go=false; web=false
             while IFS= read -r f; do
-              case "$f" in web/*|core/web/*|scripts/ci/build_web.sh|scripts/ci/ensure_core_web.sh|.github/workflows/*) web=true ;; esac
+              case "$f" in web/*|scripts/ci/build_web.sh|.github/workflows/*) web=true ;; esac
               # Files OUTSIDE web/ that the vitest suite reads as inputs (it parses Go
               # sources and goldens). A change to one can fail Frontend Unit Tests, so it
               # is a web input. Missing this let #5163 add a def id (Go-only diff) that
