@@ -15,15 +15,14 @@ ALERTs when:
   * NOPROGRESS— a run completed but produced almost no OK transcriptions
                 (the "did-nothing completion" pattern: mostly source_file_missing).
   * WHISPER_DOWN — the Whisper server /health check fails.
-  * RELAUNCH_IS_PREVIEW — an auto-relaunch came back as a preview run (its
-                progress message opens with the PREVIEW marker): it
-                transcribes nothing, writes no stats, and the next IDLE poll
+  * RELAUNCH_IS_PREVIEW — an auto-relaunch came back as a preview run (the
+                run's mode says so): it transcribes nothing, writes no stats,
+                and the next IDLE poll
                 would relaunch another one. Raised loudly (ERROR plus a banner
                 on stderr) because the server, not this script, decided the
                 mode.
   * RELAUNCH_UNVERIFIED — a relaunched run settled, or stayed silent past
-                --relaunch-verify-max, without a message carrying either mode
-                marker (for example a server build older than the markers).
+                --relaunch-verify-max, without naming its mode.
 
 This is deliberately a STANDALONE script meant to run persistently on the
 always-up Linux server (systemd timer or a screen/tmux loop), NOT an agent
@@ -137,54 +136,30 @@ def fetch_stats(base, token, insecure):
     return body.get("data") if isinstance(body, dict) else body
 
 
+KIND = "books.maintenance.transcribe-book-intros"
+
+
 def relaunch_op(base, token, insecure):
-    url = base.rstrip("/") + "/api/v1/operations/v2"
-    return http_post(
-        url,
-        token,
-        insecure,
-        {
-            "def_id": "maintenance.transcribe-book-intros",
-            # The op previews unless told otherwise (dry_run defaults to true): a
-            # relaunch that omitted this would queue a run that transcribes nothing.
-            "params": {"dry_run": False},
-        },
-    )
+    url = base.rstrip("/") + f"/api/core/v1/tasks/definitions/{KIND}/runs"
+    # The kind previews unless the start names the live mode: a relaunch that
+    # omitted this would queue a run that transcribes nothing.
+    return http_post(url, token, insecure, {"mode": "live"})
 
 
-# A preview run of transcribe-book-intros says so in its progress message
-# (previewIntroTranscribe in internal/plugins/maintenance/intro_transcribe.go).
-# Every progress message of a transcribe-book-intros run opens with its mode
-# (introPreviewMarker / introLiveMarker in
-# internal/plugins/maintenance/intro_transcribe.go, pinned by
-# TestIntroTranscribe_ProgressNamesTheMode), including the "Selecting work"
-# line both modes report before they diverge. Only these markers decide.
-PREVIEW_MARKER = "PREVIEW (dry_run, nothing written) — "
-LIVE_MARKER = "LIVE — "
-TERMINAL_STATUSES = {"completed", "failed", "canceled", "cancelled", "interrupted", "abandoned"}
+TERMINAL_STATES = {"succeeded", "failed", "timed_out", "canceled", "interrupted_dropped"}
 
 
 def fetch_op(base, token, insecure, op_id):
-    """Return the v2 operation view for op_id (status, progress_message, ...)."""
-    url = base.rstrip("/") + "/api/v1/operations/v2/" + urllib.parse.quote(op_id, safe="")
+    """Return the core task run op_id (state, mode, message, ...)."""
+    url = base.rstrip("/") + "/api/core/v1/tasks/runs/" + urllib.parse.quote(op_id, safe="")
     body = http_get(url, token, insecure)
-    data = body.get("data", body) if isinstance(body, dict) else {}
-    return (data or {}).get("operation") or {}
+    return body if isinstance(body, dict) else {}
 
 
 def classify_relaunch(op):
-    """'preview', 'live' or 'unknown' for a relaunched op's v2 view.
-
-    Decided only by the mode marker its progress message opens with. Anything
-    else (no message yet, an error, a server build without the markers) is
-    unknown: a message without a marker is not evidence of a live run.
-    """
-    msg = op.get("progress_message") or ""
-    if msg.startswith(PREVIEW_MARKER):
-        return "preview"
-    if msg.startswith(LIVE_MARKER):
-        return "live"
-    return "unknown"
+    """'preview', 'live' or 'unknown' for a relaunched run, from its mode field."""
+    mode = op.get("mode")
+    return mode if mode in ("preview", "live") else "unknown"
 
 
 def preview_banner(op_id, msg, alerts_path):
@@ -193,8 +168,8 @@ def preview_banner(op_id, msg, alerts_path):
         "ERROR",
         "RELAUNCH_IS_PREVIEW",
         f"relaunched op {op_id} is a PREVIEW and transcribes nothing: {msg!r}. "
-        "The server ignored dry_run=false or answered with an active preview run; "
-        "check the deployed build and relaunch with dry_run=false by hand.",
+        "The server ignored mode=live or answered with an active preview run; "
+        "check the deployed build and relaunch in live mode by hand.",
         alerts_path,
     )
     bar = "!" * 78
@@ -209,8 +184,8 @@ def check_relaunch(args, token, state, record, wait_secs=0):
     """Classify the pending relaunch, waiting up to wait_secs for it to report.
 
     Resolved (preview or live) clears state['pending_relaunch']. Unknown keeps it
-    for the next poll, unless the run has already settled (it will never report
-    a marker now) or --relaunch-verify-max has passed: then RELAUNCH_UNVERIFIED.
+    for the next poll, unless the run has already settled (it will never name
+    a mode now) or --relaunch-verify-max has passed: then RELAUNCH_UNVERIFIED.
     Returns the classification.
     """
     pending = state.get("pending_relaunch")
@@ -231,26 +206,26 @@ def check_relaunch(args, token, state, record, wait_secs=0):
     record["relaunch_check"] = kind
     if kind == "preview":
         state.pop("pending_relaunch", None)
-        preview_banner(op_id, op.get("progress_message") or "", args.alerts_log)
+        preview_banner(op_id, op.get("message") or "", args.alerts_log)
     elif kind == "live":
         state.pop("pending_relaunch", None)
         emit_alert(
             "INFO",
             "RELAUNCH_LIVE",
-            f"relaunched op {op_id} is running live (status {op.get('status')!r})",
+            f"relaunched op {op_id} is running live (state {op.get('state')!r})",
             args.alerts_log,
         )
     else:
-        status = (op.get("status") or "").lower()
-        settled = status in TERMINAL_STATUSES
+        status = (op.get("state") or "").lower()
+        settled = status in TERMINAL_STATES
         if settled or time.time() - pending["ts"] >= args.relaunch_verify_max:
             state.pop("pending_relaunch", None)
             emit_alert(
                 "WARN",
                 "RELAUNCH_UNVERIFIED",
                 f"relaunched op {op_id} (status {status!r}, after "
-                f"{int(time.time() - pending['ts'])}s) reported no mode marker: "
-                f"{(op.get('progress_message') or '')!r}; cannot tell whether it is a preview",
+                f"{int(time.time() - pending['ts'])}s) names no mode: "
+                f"{(op.get('message') or '')!r}; cannot tell whether it is a preview",
                 args.alerts_log,
             )
     return kind
@@ -391,7 +366,7 @@ def _try_relaunch(args, token, state, record):
         return
     try:
         resp = relaunch_op(args.base, token, args.insecure)
-        op_id = resp.get("op_id") if isinstance(resp, dict) else None
+        op_id = resp.get("id") if isinstance(resp, dict) else None
         state["last_relaunch_ts"] = time.time()
         record["relaunch"] = op_id or "ok"
         emit_alert("INFO", "RELAUNCH", f"relaunched transcription op {op_id}", args.alerts_log)
@@ -403,7 +378,7 @@ def _try_relaunch(args, token, state, record):
         emit_alert(
             "WARN",
             "RELAUNCH_UNVERIFIED",
-            f"relaunch response named no op_id: {resp!r}",
+            f"relaunch response named no run id: {resp!r}",
             args.alerts_log,
         )
         return

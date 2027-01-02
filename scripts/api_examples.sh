@@ -182,12 +182,11 @@ example_bulk_fetch_metadata() {
     local book_ids="${1:-book-001,book-002}"
     echo "Example: Bulk fetch metadata for books: $book_ids"
     # POST /metadata/bulk-fetch is retired (410). Fetch candidates with the
-    # library.bulk-metadata-fetch operation; apply them with
+    # books.library.bulk-metadata-fetch task; apply them with
     # metadata.batch-apply-cached, which runs every candidate through the apply gate.
-    curl -X POST "$API/operations/v2" \
+    curl -X POST "${API%/api/v1}/api/core/v1/tasks/definitions/books.library.bulk-metadata-fetch/runs" \
         -H "Content-Type: application/json" \
         -d "{
-            \"def_id\": \"library.bulk-metadata-fetch\",
             \"params\": {\"selection\": {\"book_ids\": [\"$book_ids\"]}, \"skip_cached\": false}
         }"
     echo ""

@@ -11,7 +11,7 @@
     "test": "vitest --passWithNoTests"
   },
   "dependencies": {
-    "@mediacore/shell": "0.3.0",
-    "@mediacore/ui-kit": "0.3.0"
+    "@mediacore/shell": "0.4.0",
+    "@mediacore/ui-kit": "0.4.0"
   }
 }

@@ -10,4 +10,4 @@
 package version
 
 // Version is core's semantic version (12 §12.4.3, "Initial value").
-const Version = "0.3.0"
+const Version = "0.4.0"

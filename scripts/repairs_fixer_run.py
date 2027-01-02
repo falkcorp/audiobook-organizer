@@ -39,9 +39,9 @@ import urllib.error
 import urllib.request
 
 DEFAULT_FIXER = "maintenance.import-library-state"
-# Operation states (internal/operations/state): these three are still live;
-# every other state ("completed", "failed", "canceled", "interrupted_*") is final.
-LIVE_STATES = ("queued", "waiting_deps", "running")
+# The states a core task run (core/tasks RunState) does not leave again. Anything
+# else, "interrupted" included, is still live: the server resumes such a run.
+FINAL_STATES = ("succeeded", "failed", "timed_out", "canceled", "interrupted_dropped")
 
 
 def read_key(token_file: str) -> str:
@@ -125,20 +125,19 @@ def applicable_ids(api: Api, fixer: str, plan_op: str, limit: int | None) -> lis
 
 
 def wait_for_op(api: Api, op_id: str, timeout: int) -> tuple[str, object]:
-    """Wait for the operation to leave a live state; return (status, result_data).
+    """Wait for the run to reach a final state; return (state, result_data).
 
-    The state is GET /operations/v2/:id -> data.operation.status. The result is
-    GET /operations/:id/result -> data.result_data (the v2 body carries no
+    The state is GET /api/core/v1/tasks/runs/{id} -> state. The result is
+    GET /operations/:id/result -> data.result_data (the run carries no
     result). The result is read for a failed or interrupted op too: a partial
     apply's counts say what was written.
     """
     deadline = time.time() + timeout
     status = ""
     while time.time() < deadline:
-        code, body = api.call("GET", f"/api/v1/operations/v2/{op_id}?limit=1")
-        op = data(body).get("operation") if code == 200 else None
-        status = str(op.get("status") or "") if isinstance(op, dict) else ""
-        if status and status not in LIVE_STATES:
+        code, body = api.call("GET", f"/api/core/v1/tasks/runs/{op_id}")
+        status = str(body.get("state") or "") if code == 200 and isinstance(body, dict) else ""
+        if status in FINAL_STATES:
             break
         time.sleep(3)
     else:
@@ -207,8 +206,8 @@ def cmd_apply(api: Api, a: argparse.Namespace) -> None:
         )
     else:
         print(f"result {result}")
-    if status != "completed":
-        sys.exit(f"operation {op_id} ended {status}, not completed")
+    if status != "succeeded":
+        sys.exit(f"operation {op_id} ended {status}, not succeeded")
 
 
 def main() -> None:
