@@ -263,7 +263,7 @@ func TestSnapshot_IsRatherAuthor(t *testing.T) {
 	}
 }
 
-// A stray book in a series row named for an author makes the row a real series,
+// A book without an author in a series row named for an author makes the row a real series,
 // but not the author a series.
 func TestEvidence_IsSeriesNameKeepsAuthorsWithBooksOfTheirOwn(t *testing.T) {
 	l := newLibrary(t)
@@ -271,14 +271,14 @@ func TestEvidence_IsSeriesNameKeepsAuthorsWithBooksOfTheirOwn(t *testing.T) {
 	for _, name := range []string{"Pell, Rowan", "Ada-Sue Marsh"} {
 		a := l.author(name)
 		own := l.series(name, nil)
-		l.book("Stray of "+name, stray, own)
+		l.book("Stray of "+name, nil, own)
 		l.book("Low Tide of "+name, a, own)
 		l.book("Night Harbour of "+name, a, nil)
 		l.book("Pier Lights of "+name, a, nil)
 	}
 	// The library has the author as "Sue Hill", the folder "Hill, Sue".
 	hill := l.author("Sue Hill")
-	l.book("Stray of Hill", stray, l.series("Hill, Sue", nil))
+	l.book("Stray of Hill", nil, l.series("Hill, Sue", nil))
 	l.book("Hill One", hill, nil)
 	l.book("Hill Two", hill, nil)
 	// A character: the series is by someone else, one stray credit beside it.
@@ -287,6 +287,11 @@ func TestEvidence_IsSeriesNameKeepsAuthorsWithBooksOfTheirOwn(t *testing.T) {
 	l.book("Nora One", stray, files)
 	l.book("Nora Two", stray, files)
 	l.book("Nora Three", nora, nil)
+	// A series whose name is filed as the author of more books than it holds.
+	force := l.author("Lantern Force")
+	l.book("Force One", stray, l.series("Lantern Force", nil))
+	l.book("Force Two", force, nil)
+	l.book("Force Three", force, nil)
 	// A series with an author row of its name that holds many books.
 	tales := l.author("Harbour of the Night")
 	l.book("Tale One", stray, l.series("Harbour of the Night", nil))
@@ -302,7 +307,7 @@ func TestEvidence_IsSeriesNameKeepsAuthorsWithBooksOfTheirOwn(t *testing.T) {
 
 	ev := l.snapshot().Evidence()
 	for name, want := range map[string]bool{"Pell, Rowan": false, "Ada-Sue Marsh": false, "Hill, Sue": false,
-		"Nora Lantern": true, "Harbour of the Night": true, "Star Wars": true} {
+		"Nora Lantern": true, "Lantern Force": true, "Harbour of the Night": true, "Star Wars": true} {
 		if !ev.IsKnownSeries(name) {
 			t.Errorf("IsKnownSeries(%q) = false: the case tests nothing", name)
 		}

@@ -48,9 +48,9 @@ type NameEvidence struct {
 	// nil means no such evidence. A franchise the owner curates (internal/franchise: Doctor
 	// Who, Big Finish, Torchwood) is a series without it.
 	IsKnownSeries func(name string) bool
-	// WritesOutsideOwnSeries reports whether the library has more books by an
-	// author of that name outside a series of the same name than that series has
-	// by others. nil means no such evidence.
+	// WritesOutsideOwnSeries reports whether the library has books by an author of
+	// that name outside a series of the same name, and none by others in it. nil
+	// means no such evidence.
 	WritesOutsideOwnSeries func(name string) bool
 	// Path is the book's file or folder path. A leading segment equal to an
 	// ancestor folder's name is that folder's author or series: an author
