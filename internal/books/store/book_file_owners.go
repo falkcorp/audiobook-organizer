@@ -3,7 +3,11 @@
 
 package store
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+	"slices"
+)
 
 // BookFilePathLookup is the read surface BookFileRowsAtPath needs: the
 // complete multi-row lookup plus the single-row index it falls back to.
@@ -102,4 +106,103 @@ func BookFileRowsAtPathStrict(s BookFilePathLookup, path string) ([]BookFile, er
 		return nil, ownershipIncompleteError{path: path}
 	}
 	return nil, err
+}
+
+// FileClaimLookup is what FileClaimsOfOtherBooks reads.
+type FileClaimLookup interface {
+	BookFilePathLookup
+	GetBookByID(id string) (*Book, error)
+}
+
+// FileClaimsOfOtherBooks returns, sorted, the books other than bookID whose
+// book_file rows name one of files. It is for callers about to MOVE the files:
+// moving one leaves the other book's row at a path that no longer exists. An
+// incomplete lookup is an error (see BookFileRowsAtPathStrict).
+//
+// A soft-deleted book still owns its rows (restore puts the book back with
+// them), so its claim counts, UNLESS a live book claims the same file too, in
+// which case the live claim is the one that matters. bookID itself is taken to
+// be live. A row whose book is gone owns nothing.
+func FileClaimsOfOtherBooks(s FileClaimLookup, bookID string, files []string) ([]string, error) {
+	type ownerState struct{ exists, softDeleted bool }
+	owners := map[string]ownerState{}
+	claimed := map[string]bool{}
+	for _, f := range files {
+		rows, err := BookFileRowsAtPathStrict(s, f)
+		if err != nil {
+			return nil, fmt.Errorf("cannot check who owns %s before moving it: %w", f, err)
+		}
+		liveClaim := false
+		var live, trashed []string
+		for _, r := range rows {
+			if r.BookID == bookID {
+				liveClaim = true
+				continue
+			}
+			st, known := owners[r.BookID]
+			if !known {
+				b, err := s.GetBookByID(r.BookID)
+				if err != nil {
+					return nil, fmt.Errorf("cannot read book %s, which claims %s: %w", r.BookID, f, err)
+				}
+				st = ownerState{exists: b != nil, softDeleted: b != nil && b.IsSoftDeleted()}
+				owners[r.BookID] = st
+			}
+			switch {
+			case !st.exists:
+			case st.softDeleted:
+				trashed = append(trashed, r.BookID)
+			default:
+				liveClaim = true
+				live = append(live, r.BookID)
+			}
+		}
+		if !liveClaim {
+			live = trashed
+		}
+		for _, id := range live {
+			claimed[id] = true
+		}
+	}
+	return sortedKeySet(claimed), nil
+}
+
+// FileUseLookup is what OtherBooksUsingFiles reads.
+type FileUseLookup interface {
+	FileClaimLookup
+	LiveBookIDsAtPath(path string) ([]string, error)
+}
+
+// OtherBooksUsingFiles is FileClaimsOfOtherBooks plus the live books whose own
+// path is one of paths, with or without a book_file row for it.
+func OtherBooksUsingFiles(s FileUseLookup, bookID string, paths []string) ([]string, error) {
+	ids, err := FileClaimsOfOtherBooks(s, bookID, paths)
+	if err != nil {
+		return nil, err
+	}
+	using := map[string]bool{}
+	for _, id := range ids {
+		using[id] = true
+	}
+	for _, p := range paths {
+		at, err := s.LiveBookIDsAtPath(p)
+		if err != nil {
+			return nil, fmt.Errorf("cannot check which books sit at %s before moving it: %w", p, err)
+		}
+		for _, id := range at {
+			if id != bookID {
+				using[id] = true
+			}
+		}
+	}
+	return sortedKeySet(using), nil
+}
+
+func sortedKeySet(set map[string]bool) []string {
+	ids := make([]string, 0, len(set))
+	for id := range set {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	return ids
 }

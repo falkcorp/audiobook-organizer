@@ -467,3 +467,37 @@ func TestSwap_RefusesBookWhosePathIsAFolder(t *testing.T) {
 		t.Errorf("the active file moved: %v", err)
 	}
 }
+
+// A version is neither picked nor swapped in when another book uses a file of
+// the swap, whichever side the file is on; nothing moves and both versions keep
+// their status.
+func TestSwap_RefusesAFileAnotherBookUses(t *testing.T) {
+	for _, leaving := range []bool{true, false} {
+		f := newSwapFixture(t)
+		alt := f.add(database.BookVersionStatusAlt, time.Hour, "alt.mp3")
+		shared := filepath.Join(VersionSlotDir(f.bookDir, alt.ID), "alt.mp3")
+		if leaving {
+			shared = f.rootAud
+		}
+		other, err := f.store.CreateBook(&database.Book{Title: "Dark Victory", FilePath: filepath.Join(t.TempDir(), "x"), Format: "m4b"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := f.store.CreateBookFile(&database.BookFile{BookID: other.ID, FilePath: shared}); err != nil {
+			t.Fatal(err)
+		}
+
+		_, err = f.pick()
+		requireNoTarget(t, err, "another book uses", other.ID)
+		err = RunVersionSwap(t.Context(), f.store, VersionSwapParams{BookID: f.book.ID, FromVersionID: f.active.ID, ToVersionID: alt.ID}, nil, nil, nil)
+		if !errors.Is(err, ErrSwapRefused) {
+			t.Fatalf("leaving=%v: err = %v, want ErrSwapRefused", leaving, err)
+		}
+		if readTestFile(t, shared) == "" {
+			t.Errorf("leaving=%v: the shared file moved", leaving)
+		}
+		if v, err := f.store.GetBookVersion(alt.ID); err != nil || v.Status != database.BookVersionStatusAlt {
+			t.Errorf("leaving=%v: version = %+v, %v; want it still alt", leaving, v, err)
+		}
+	}
+}

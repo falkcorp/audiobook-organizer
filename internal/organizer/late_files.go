@@ -310,6 +310,11 @@ func (orgSvc *Service) planLateFiles(sourceID, root string, anyAge bool) (*lateF
 		}
 	}
 	slices.Reverse(p.moves) // every file moves to a later name
+	for _, m := range p.moves {
+		if err := orgSvc.refuseFilesOwnedElsewhere(libraryCopy, []string{m.From}, m.From, m.To); err != nil {
+			return nil, err
+		}
+	}
 	after := slices.Clone(next)
 	for i, r := range late {
 		r.FilePath = p.paths[i]

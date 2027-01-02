@@ -9,7 +9,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
@@ -201,61 +200,14 @@ func refuseProtectedInPlaceSource(src, target string) error {
 // here (the organizer skips soft-deleted books), so a file this book owns is
 // never blocked by a soft-deleted co-owner.
 func (orgSvc *Service) refuseFilesOwnedElsewhere(book *database.Book, files []string, src, target string) error {
-	type ownerState struct{ exists, softDeleted bool }
-	owners := map[string]ownerState{}
-	claimed := map[string]bool{}
-	for _, f := range files {
-		rows, err := database.BookFileRowsAtPathStrict(orgSvc.db, f)
-		if errors.Is(err, database.ErrOwnershipLookupIncomplete) {
-			return &DestinationConflictError{Category: OutcomeOwnershipUnverified, Source: src, Target: target,
-				Reason: "the complete book_file ownership index is not available yet (memdb warming up); retried on a later run"}
-		}
-		if err != nil {
-			return fmt.Errorf("cannot check who owns %s before moving it: %w", f, err)
-		}
-		liveClaim := false // some live book (this one included) claims f
-		var liveOthers, softOthers []string
-		for _, r := range rows {
-			if r.BookID == book.ID {
-				liveClaim = true
-				continue
-			}
-			st, known := owners[r.BookID]
-			if !known {
-				b, err := orgSvc.db.GetBookByID(r.BookID)
-				if err != nil {
-					return fmt.Errorf("cannot read book %s, which claims %s: %w", r.BookID, f, err)
-				}
-				st = ownerState{exists: b != nil, softDeleted: b != nil && b.IsSoftDeleted()}
-				owners[r.BookID] = st
-			}
-			switch {
-			case !st.exists:
-				// dangling row: its book is gone, so it owns nothing
-			case st.softDeleted:
-				softOthers = append(softOthers, r.BookID)
-			default:
-				liveClaim = true
-				liveOthers = append(liveOthers, r.BookID)
-			}
-		}
-		for _, id := range liveOthers {
-			claimed[id] = true
-		}
-		if !liveClaim {
-			for _, id := range softOthers {
-				claimed[id] = true
-			}
-		}
+	claimedBy, err := database.FileClaimsOfOtherBooks(orgSvc.db, book.ID, files)
+	if errors.Is(err, database.ErrOwnershipLookupIncomplete) {
+		return &DestinationConflictError{Category: OutcomeOwnershipUnverified, Source: src, Target: target,
+			Reason: "the complete book_file ownership index is not available yet (memdb warming up); retried on a later run"}
 	}
-	if len(claimed) == 0 {
-		return nil
+	if err != nil || len(claimedBy) == 0 {
+		return err
 	}
-	claimedBy := make([]string, 0, len(claimed))
-	for id := range claimed {
-		claimedBy = append(claimedBy, id)
-	}
-	slices.Sort(claimedBy)
 	return &DestinationConflictError{Category: OutcomeOwnedByOtherBook, Source: src, Target: target,
 		Reason: fmt.Sprintf("a file it would move is owned by another book's book_file row (%v); moving it would strand that book's row", claimedBy)}
 }

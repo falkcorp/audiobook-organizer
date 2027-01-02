@@ -51,7 +51,7 @@ func (e *NoSwapTargetError) Is(target error) bool { return target == ErrNoSwapTa
 type swapTargetStore interface {
 	GetBookVersionsByBookID(bookID string) ([]database.BookVersion, error)
 	GetBookFiles(bookID string) ([]database.BookFile, error)
-	GetBookByID(id string) (*database.Book, error)
+	database.FileUseLookup
 }
 
 // PickSwapTarget chooses the version that takes over as the active version of
@@ -143,6 +143,14 @@ func PickSwapTarget(store swapTargetStore, bookID, fromID string) (*database.Boo
 	for i := range cands {
 		v := cands[i]
 		if why := swapPreflight(bookDir, fromID, v.ID, byVersion[fromID], byVersion[v.ID]); why != "" {
+			reasons = append(reasons, fmt.Sprintf("version %s: %s", v.ID, why))
+			continue
+		}
+		why, err := sharedFileBlocker(store, bookID, byVersion[fromID], byVersion[v.ID])
+		if err != nil {
+			return nil, err
+		}
+		if why != "" {
 			reasons = append(reasons, fmt.Sprintf("version %s: %s", v.ID, why))
 			continue
 		}
@@ -238,6 +246,21 @@ func swapPreflight(bookDir, fromID, toID string, fromFiles, toFiles []database.B
 		}
 	}
 	return ""
+}
+
+// sharedFileBlocker reports why the swap may not move the files of its two
+// versions: another book uses one of them, and would be left with a path where
+// nothing is. An answer that cannot be complete is an error.
+func sharedFileBlocker(store database.FileUseLookup, bookID string, fromFiles, toFiles []database.BookFile) (string, error) {
+	paths := make([]string, 0, len(fromFiles)+len(toFiles))
+	for _, f := range slices.Concat(fromFiles, toFiles) {
+		paths = append(paths, f.FilePath)
+	}
+	others, err := database.OtherBooksUsingFiles(store, bookID, paths)
+	if err != nil || len(others) == 0 {
+		return "", err
+	}
+	return fmt.Sprintf("another book uses a file it would move (%s)", strings.Join(others, ", ")), nil
 }
 
 // slotBlocker asks of the two folders the swap moves through whether they are

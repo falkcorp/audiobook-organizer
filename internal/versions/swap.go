@@ -160,6 +160,13 @@ func RunVersionSwap(
 	if why := swapPreflight(bookDir, params.FromVersionID, params.ToVersionID, fromFiles, toFiles); why != "" {
 		return swapRefusal(book.ID, why)
 	}
+	why, err = sharedFileBlocker(store, book.ID, fromFiles, toFiles)
+	if err != nil {
+		return err
+	}
+	if why != "" {
+		return swapRefusal(book.ID, why)
+	}
 	fromPaths, toPaths := filePaths(fromFiles), filePaths(toFiles)
 
 	// ── Step 1: Mark DB transitional states ─────────────────────

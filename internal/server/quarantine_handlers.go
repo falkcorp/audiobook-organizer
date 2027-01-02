@@ -4,11 +4,13 @@
 package server
 
 import (
+	"errors"
 	"slices"
 
 	"github.com/falkcorp/audiobook-organizer/internal/audience"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
+	"github.com/falkcorp/audiobook-organizer/internal/quarantine"
 	"github.com/gin-gonic/gin"
 )
 
@@ -32,6 +34,10 @@ func (s *Server) quarantineBook(c *gin.Context) {
 	}
 
 	if err := s.quarantineSvc.QuarantineBook(id, req.Reason); err != nil {
+		if errors.Is(err, quarantine.ErrFileShared) {
+			httputil.RespondWithConflict(c, err.Error())
+			return
+		}
 		httputil.InternalError(c, "quarantine failed", err)
 		return
 	}
@@ -50,6 +56,10 @@ func (s *Server) unquarantineBook(c *gin.Context) {
 	}
 
 	if err := s.quarantineSvc.UnquarantineBook(id); err != nil {
+		if errors.Is(err, quarantine.ErrFileShared) {
+			httputil.RespondWithConflict(c, err.Error())
+			return
+		}
 		httputil.InternalError(c, "unquarantine failed", err)
 		return
 	}

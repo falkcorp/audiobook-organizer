@@ -349,3 +349,23 @@ func TestCheckLateAudioIsNew_RealAudio(t *testing.T) {
 	require.ErrorContains(t, checkLateAudioIsNew(t.Context(), have, tone("again.m4a", "440", "Raw")), "same recording")
 	require.NoError(t, checkLateAudioIsNew(t.Context(), have, tone("disc 2.m4a", "880", "Raw")))
 }
+
+// Making room renames the copy's own files, so a copy with a file another book
+// uses is left alone.
+func TestPlanLateFiles_RefusesToRenameASharedFile(t *testing.T) {
+	_, store, root := setupInPlace(t)
+	svc := NewService(&lateStore{PebbleStore: store})
+	original, libraryCopy := partialCopy(t, store, root, 2)
+	rows, err := store.GetBookFiles(libraryCopy)
+	require.NoError(t, err)
+	_, err = store.CreateBook(&database.Book{ID: "other", Title: "Other", FilePath: filepath.Join(root, "other")})
+	require.NoError(t, err)
+	require.NoError(t, store.CreateBookFile(&database.BookFile{ID: "x", BookID: "other", FilePath: rows[0].FilePath}))
+
+	n, err := svc.AddLateFiles(t.Context(), original, &noopLogger{})
+	var conflict *DestinationConflictError
+	require.ErrorAs(t, err, &conflict)
+	require.Equal(t, OutcomeOwnedByOtherBook, conflict.Category)
+	require.Zero(t, n)
+	require.FileExists(t, rows[0].FilePath)
+}
