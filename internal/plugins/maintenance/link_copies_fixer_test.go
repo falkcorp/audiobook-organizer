@@ -36,6 +36,8 @@ type lcBook struct {
 	secs, seq, audible               int
 	narrator, asin, mark, status     string
 	hidden, trashed                  bool
+	// itunes puts the files under books/itunes.
+	itunes bool
 	// files is how many rows hold the same checksum, 0 is one.
 	files int
 	// gone is how many more rows are marked missing.
@@ -66,6 +68,9 @@ func (l *lcLibrary) copy(c lcBook) string {
 		l.authors[c.author] = a.ID
 	}
 	dir := filepath.Join(l.dir, "copy"+string(rune('a'+l.n)))
+	if c.itunes {
+		dir = filepath.Join(l.dir, "books", "itunes", filepath.Base(dir))
+	}
 	b, err := l.st.CreateBook(&database.Book{Title: c.title, FilePath: filepath.Join(dir, c.file), Format: "m4b"})
 	require.NoError(l.t, err)
 	for i, n := range c.lens {
@@ -204,6 +209,34 @@ func TestLinkCopies_JoinsWholeGroups(t *testing.T) {
 	}
 }
 
+// An unlisted version in the iTunes folder moves with its group and keeps its
+// path. It does not hold the set.
+func TestLinkCopies_MovesAnUnlistedITunesVersion(t *testing.T) {
+	l := newLCLibrary(t)
+	a, b := l.copy(lcBook{group: "g", status: "matched"}), l.copy(lcBook{group: "h"})
+	hidden := []string{
+		l.copy(lcBook{group: "g", hidden: true, itunes: true}),
+		l.copy(lcBook{group: "h", hidden: true, itunes: true}),
+	}
+	paths := []string{l.book(hidden[0]).FilePath, l.book(hidden[1]).FilePath}
+
+	res := l.planLink(l.link())
+	require.Len(t, res.Rows, 1)
+	require.Empty(t, res.Rows[0].Skipped, res.Rows[0].SkipReason)
+	out := l.applyLink(l.link(), res)
+	require.Equal(t, 1, out.Applied, "%v", out.ByOutcome)
+
+	assert.NotEqual(t, l.listed(a), l.listed(b))
+	group := *l.book(a).VersionGroupID
+	assert.Equal(t, group, *l.book(b).VersionGroupID)
+	for i, id := range hidden {
+		assert.Equal(t, group, *l.book(id).VersionGroupID)
+		assert.False(t, l.listed(id))
+		assert.Equal(t, paths[i], l.book(id).FilePath)
+		assert.FileExists(t, paths[i])
+	}
+}
+
 // Nothing says these are one recording, so there is no row.
 func TestLinkCopies_NotARow(t *testing.T) {
 	for name, b := range map[string]lcBook{
@@ -241,6 +274,7 @@ func TestLinkCopies_Holds(t *testing.T) {
 		"different series numbers":   {a: lcBook{seq: 1}, b: lcBook{seq: 2}, held: lcSkipNumber},
 		"two volumes hold one file":  {a: lcBook{hash: "h", title: "Harbor 5"}, b: lcBook{hash: "h", title: "Harbor 9"}, held: lcSkipNumber},
 		"two parts of one book":      {a: lcBook{file: "Part 1.m4b"}, b: lcBook{file: "Part 2.m4b"}, held: lcSkipNumber},
+		"a listed iTunes copy":       {b: lcBook{itunes: true}, held: repairs.SkipITunes},
 		"marked as merged":           {b: lcBook{mark: "01OTHERBOOK"}, held: lcSkipMarked},
 		"every copy holds it twice":  {a: lcBook{hash: "h", files: 2}, b: lcBook{hash: "h", files: 2}, held: lcSkipNoBest},
 		"half of what Audible lists": {a: lcBook{audible: 1200}, b: lcBook{audible: 1200}, held: lcSkipLength},
