@@ -73,14 +73,16 @@ type ScanFailCounts interface {
 
 // Store is the narrow database interface required by QuarantineService.
 //
-// Split into the 4 interfaces above on 2026-09-12. This name is retained as
-// their composition so the method set is byte-identical and no consumer moves; the
-// type checker proves it.
+// A composition of the interfaces above, split out on 2026-09-12, and the
+// ownership lookup the moves ask.
 type Store interface {
 	BookRows
 	FileRows
 	PathHistory
 	ScanFailCounts
+	// database.FileUseLookup answers which other books use a file, asked before
+	// it is moved (refuseSharedFiles).
+	database.FileUseLookup
 }
 
 // QuarantineService handles quarantining and unquarantining audiobook files.
@@ -168,6 +170,9 @@ func (qs *QuarantineService) QuarantineBook(bookID, reason string) error {
 		if !isUnder(failedRoot, dest) {
 			return fmt.Errorf("recorded quarantine path %q is outside .failed", dest)
 		}
+		if err := qs.refuseSharedFiles(bookID, from, dest); err != nil {
+			return err
+		}
 	} else {
 		if isUnder(failedRoot, book.FilePath) {
 			return fmt.Errorf("book %s is under .failed but no open quarantine history entry records where it came from", bookID)
@@ -183,6 +188,9 @@ func (qs *QuarantineService) QuarantineBook(bookID, reason string) error {
 		// Boundary check: dest must stay inside .failed/
 		if !isUnder(failedRoot, dest) || !isUnder(failedRoot, destDir) {
 			return fmt.Errorf("quarantine path %q escapes .failed directory", dest)
+		}
+		if err := qs.refuseSharedFiles(bookID, from, dest); err != nil {
+			return err
 		}
 		if err := qs.store.RecordPathChange(&database.BookPathChange{
 			BookID: bookID, OldPath: from, NewPath: dest, ChangeType: changeQuarantine,
@@ -354,6 +362,10 @@ func (qs *QuarantineService) UnquarantineBook(bookID string) error {
 			return "", false, "under .failed with no recorded original path"
 		}
 		return "", false, "" // never moved, or already back
+	}
+
+	if err := qs.refuseSharedFiles(bookID, from, origPath); err != nil {
+		return err
 	}
 
 	oldPath := book.FilePath
@@ -533,6 +545,54 @@ type relocateSpec struct {
 	bookJournaled bool
 	// history is the snapshot read BEFORE this pass wrote anything.
 	history []database.BookPathChange
+}
+
+// ErrFileShared: a file the move would take is used by another book.
+var ErrFileShared = errors.New("another book uses a file of this book, so its files are not moved")
+
+// refuseSharedFiles returns ErrFileShared when another book uses anything a
+// move of bookID from from to to would take along: for a folder, the folder and
+// every file in it; for a file, it and the files of the book's rows. Moved, the
+// other book would be left with a path where nothing is. It runs before the
+// pass writes its history, so a refusal changes nothing.
+func (qs *QuarantineService) refuseSharedFiles(bookID, from, to string) error {
+	paths := []string{from}
+	_, isDir, err := classify(from, to)
+	if err != nil {
+		return fmt.Errorf("inspect book path: %w", err)
+	}
+	if isDir {
+		err := filepath.WalkDir(from, func(p string, d fs.DirEntry, err error) error {
+			if errors.Is(err, fs.ErrNotExist) && p == from {
+				return nil // moved by an earlier, interrupted pass
+			}
+			if err == nil && p != from {
+				paths = append(paths, p)
+			}
+			return err
+		})
+		if err != nil {
+			return fmt.Errorf("list %s: %w", from, err)
+		}
+	} else {
+		rows, err := qs.store.GetBookFiles(bookID)
+		if err != nil {
+			return fmt.Errorf("load book files: %w", err)
+		}
+		for i := range rows {
+			if rows[i].FilePath != from {
+				paths = append(paths, rows[i].FilePath)
+			}
+		}
+	}
+	others, err := database.OtherBooksUsingFiles(qs.store, bookID, paths)
+	if err != nil {
+		return err
+	}
+	if len(others) > 0 {
+		return fmt.Errorf("%w: book %s, shared with %s", ErrFileShared, bookID, strings.Join(others, ", "))
+	}
+	return nil
 }
 
 // pathState classifies a source/destination pair by what is on disk.

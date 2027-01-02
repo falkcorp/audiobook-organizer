@@ -127,6 +127,8 @@ type swapStore interface {
 	// still names the path the file was moved from, so a row another writer
 	// changed meanwhile is reported instead of being written over.
 	ModifyBookFile(bookID, fileID string, fn func(*database.BookFile) error) (*database.BookFile, error)
+	// The reads behind sharedFileBlocker.
+	database.FileUseLookup
 }
 
 // swapPlanStore is what the resume of an unfinished swap reads: the book, its

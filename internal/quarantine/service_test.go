@@ -26,6 +26,7 @@ func newTestService(t *testing.T) (*QuarantineService, *database.PebbleStore, st
 	store, err := database.NewPebbleStore(filepath.Join(t.TempDir(), "db"))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
+	store.WaitForWarmup() // who else uses a file is unknown until then
 	root := t.TempDir()
 	libroot.SetForTest(t, root)
 	qs := NewQuarantineService(store, &config.Config{}, topics.NewCorePublisher(nil, nil, nil))
