@@ -71,7 +71,9 @@ func BuildMetadataFromTaglibMap(tags map[string][]string, filePath string, metaL
 	// Narrator precedence, shared with BuildMetadataFromTag: the explicit
 	// NARRATOR tag first, then PERFORMER, then READER (keys are matched
 	// case-insensitively).
-	narratorTag := get("NARRATOR", "TXXX:NARRATOR", "©NRT", "PERFORMER", "TXXX:PERFORMER", "READER", "TXXX:READER")
+	narratorTag := get("NARRATOR", "TXXX:NARRATOR", "©NRT", "PERFORMER", "TXXX:PERFORMER", "READER", "TXXX:READER",
+		"NARRATEDBY", "TXXX:NARRATEDBY", "NARRATED BY", "NARRATED_BY")
+	creditNarrator := personCredits(&albumArtist, &artist, &composer)
 	switch {
 	case albumArtist != "":
 		metadata.Artist = albumArtist
@@ -86,7 +88,10 @@ func BuildMetadataFromTaglibMap(tags map[string][]string, filePath string, metaL
 
 	metadata.Genre = get("GENRE")
 
-	metadata.Narrator = narratorTag // creditedNarrator below fills a gap
+	metadata.Narrator = narratorTag // the credits below fill a gap
+	if metadata.Narrator == "" {
+		metadata.Narrator = creditNarrator
+	}
 
 	metadata.Language = get("LANGUAGE")
 	metadata.Publisher = get("PUBLISHER", "LABEL")
@@ -168,6 +173,12 @@ func BuildMetadataFromTaglibMap(tags map[string][]string, filePath string, metaL
 			}
 		}
 	}
+	if metadata.Series != seriesTag {
+		name, position := guessedSeriesName(metadata.Series)
+		if metadata.Series = name; metadata.SeriesIndex == 0 {
+			metadata.SeriesIndex = position
+		}
+	}
 	if metadata.Series != seriesTag && NamesNoSeries(metadata.Series) {
 		metadata.Series = ""
 	}
@@ -180,6 +191,11 @@ func BuildMetadataFromTaglibMap(tags map[string][]string, filePath string, metaL
 
 	if metadata.Narrator == "" {
 		metadata.Narrator, metadata.NarratorFromComposer = metadata.creditedNarrator(artist, composer)
+	}
+	if metadata.Narrator == "" || metadata.NarratorFromComposer {
+		if n := narratorInNames(filePath); n != "" {
+			metadata.Narrator, metadata.NarratorFromComposer = n, false
+		}
 	}
 
 	metadata.dropSetNumber()

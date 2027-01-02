@@ -17,6 +17,81 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/util"
 )
 
+// personCredits are an author, artist or composer tag's people: "" for a value
+// that is only a label of the recording ("Track", "Disc 11"). A "Read By Ada
+// Marsh" names the narrator instead, whichever of these tags holds it.
+func personCredits(tags ...*string) (narrator string) {
+	for _, v := range tags {
+		if name, ok := NarratorCreditName(cleanTagValue(*v)); ok && namesPeople(name) {
+			if narrator == "" {
+				narrator = name
+			}
+			*v = ""
+		} else if _, why := personname.IsPlausibleAuthorName(*v); why == personname.RejectStructural || numberedLabelRe.MatchString(*v) {
+			*v = ""
+		}
+	}
+	return narrator
+}
+
+// numberedLabelRe is a place in the recording: "Disc 11", "Track01".
+var numberedLabelRe = regexp.MustCompile(`(?i)^\s*(?:track|disc|disk|cd|side|tape|chapter|part)\s*\d+\s*$`)
+
+func namesPeople(credit string) bool {
+	people := util.SplitCreditNames(credit)
+	return len(people) > 0 && !slices.ContainsFunc(people, func(p string) bool { return !personname.LooksLikePersonName(p) || namesCompany(p) })
+}
+
+// narratorInNames is the narrator the file's own name or its folder's credits:
+// "Low Tide - read by Ada Marsh.mp3", "Low Tide (Read by Ada Marsh)/01.mp3".
+// "Read by Moonlight" and "read by the author" name nobody.
+func narratorInNames(file string) string {
+	base := strings.TrimSuffix(filepath.Base(file), filepath.Ext(file))
+	for _, name := range []string{base, filepath.Base(filepath.Dir(file))} {
+		name = seriesCreditCopyRe.ReplaceAllString(NormalizeNameText(name), "")
+		if m := narratorCreditRe.FindStringSubmatch(name); m != nil && !seriesCreditNoneRe.MatchString(m[1]) && namesPeople(m[1]) {
+			return m[1]
+		}
+	}
+	return ""
+}
+
+var (
+	// discTailRe is the disc a name ends in: "Low Tide (Disc 1)".
+	discTailRe = regexp.MustCompile(`(?i)\s*[,:\-–—]?\s*[(\[]?\s*\b(?:disc|disk|cd)\s*\d{1,3}(?:\s*of\s*\d{1,3})?\s*[)\]]?\s*$`)
+	// bracketSeriesRe is a series and number behind a book's name: "Low Tide
+	// (Lantern Files 7)".
+	bracketSeriesRe = regexp.MustCompile(`\S\s*[(\[]([^()\[\]]*\pL[^()\[\]]*?)[\s,]+#?(\d{1,3})(?:\.\d+)?[)\]]\s*$`)
+	seriesLabelRe   = regexp.MustCompile(`(?i)^\s*series\s*:\s*`)
+)
+
+// guessedSeriesName is a series guessed from an album or title without what
+// belongs to the book or the recording: "Lantern Files" for "Lantern Files
+// (Unabridged)", "Series: Lantern Files", and "Low Tide (Lantern Files", the
+// front of "Low Tide (Lantern Files, Book 7)". position is the number of "Low
+// Tide (Lantern Files 7)", else 0.
+func guessedSeriesName(guess string) (name string, position int) {
+	name = seriesLabelRe.ReplaceAllString(guess, "")
+	for _, tail := range []*regexp.Regexp{editionEndRe, discTailRe} {
+		if s := strings.TrimSpace(tail.ReplaceAllString(name, "")); s != "" {
+			name = s
+		}
+	}
+	if m := bracketSeriesRe.FindStringSubmatch(name); m != nil {
+		_, why := personname.IsPlausibleAuthorName(m[1])
+		if why != personname.RejectStructural && !IsJunkSeriesBase(m[1]) {
+			position, _ = strconv.Atoi(m[2])
+			return strings.TrimSpace(m[1]), position
+		}
+	}
+	if i := strings.LastIndexAny(name, "(["); i > 0 && !strings.ContainsAny(name[i:], ")]") {
+		if s := trimSeriesDelimiters(name[i:]); hasLetter(s) && !IsJunkSeriesBase(s) {
+			name = s
+		}
+	}
+	return name, 0
+}
+
 // creditedNarrator is the narrator of a file without a narrator tag: the artist
 // where the album artist is the author, else the composer. Rippers also put the
 // series or the title in the artist tag, and the author in the composer tag:
@@ -25,7 +100,8 @@ func (m *Metadata) creditedNarrator(artist, composer string) (name string, fromC
 	if artist != "" && artist != m.Artist && !m.namesTheWork(artist) {
 		return artist, false
 	}
-	if composer == "" || m.Artist == "" || m.namesTheWork(composer) {
+	// Beside a studio the composer is the writer or the composer of the music.
+	if composer == "" || m.Artist == "" || m.namesTheWork(composer) || namesCompany(m.Artist) {
 		return "", false
 	}
 	authors := util.SplitCreditNames(m.Artist)
